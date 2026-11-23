@@ -1,0 +1,105 @@
+axes ('depth', 'experts', 'width') bases {'experts': 4, 'width': 32, 'depth': 1, 'batch': 128, 'tokens': 1367545640} stacks {'dec': 'depth', 'enc': 'depth'} gradient_scale training
+
+sinkhorn: logits enc.0.attn.hc.base_res attrs iters=20 eps=1e-06
+  forward 1 | grad training 1 | grad init n^(-1/2) | logits grad L^-1 init L^-1 n^(-1/2)
+  unattained grad: True | bound: Bound(side='upper', why="no attained backward path reaches its order (`solve._attained_by_order`): each path of it rests on an unattained claim (`Claim.unattained`), a sum over copies read coherent as a bound (`provenance.coherent_copy_sums`) or passes a weight that is exactly zero at init, or the attained part's envelope is incomparable with it (read unattained)", stated=None, floor=None)
+  numeric eps scale: (L^-1, 'sinkhorn.eps scales as the inverse of the composed mixing depth so eps * depth stays fixed (positive-epsilon Sinkhorn mean retention)')
+
+hyper_residual: inputs ['enc.stream', 'sinkhorn', 'mul_2', 'enc.0.attn.body.out.wo_b.weight'] stream=enc.stream depth=L defect=L^-1 factor=1 derived factor=None
+  forward 1 | grad n^-1 init n^-1 | delta 1
+  inputs' forward ['1', '1', '1', 'L^-1'] grad ['n^-1', '1', 'L^-1', 'n^-1'] init grad ['n^-1', 'n^(-1/2)', 'L^-1 n^(-1/2)', 'n^-1']
+  unattained inputs' grads: [False, True, False, False]
+
+sinkhorn_1: logits enc.0.moe.hc.base_res attrs iters=20 eps=1e-06
+  forward 1 | grad training 1 | grad init n^(-1/2) | logits grad L^-1 init L^-1 n^(-1/2)
+  unattained grad: True | bound: Bound(side='upper', why="no attained backward path reaches its order (`solve._attained_by_order`): each path of it rests on an unattained claim (`Claim.unattained`), a sum over copies read coherent as a bound (`provenance.coherent_copy_sums`) or passes a weight that is exactly zero at init, or the attained part's envelope is incomparable with it (read unattained)", stated=None, floor=None)
+  numeric eps scale: (L^-1, 'sinkhorn_1.eps scales as the inverse of the composed mixing depth so eps * depth stays fixed (positive-epsilon Sinkhorn mean retention)')
+
+hyper_residual_1: inputs ['hyper_residual', 'sinkhorn_1', 'mul_9', 'add_8'] stream=enc.stream depth=L defect=L^-1 factor=1 derived factor=None
+  forward 1 | grad n^-1 init n^-1 | delta 1
+  inputs' forward ['1', '1', '1', 'L^-1'] grad ['n^-1', '1', 'L^-1', 'n^-1'] init grad ['n^-1', 'n^(-1/2)', 'L^-1 n^(-1/2)', 'n^-1']
+  unattained inputs' grads: [False, True, False, False]
+
+sinkhorn_2: logits dec.0.attn.hc.base_res attrs iters=20 eps=1e-06
+  forward 1 | grad training 1 | grad init n^(-1/2) | logits grad L^-1 init L^-1 n^(-1/2)
+  unattained grad: False | bound: None
+  numeric eps scale: (L^-1, 'sinkhorn_2.eps scales as the inverse of the composed mixing depth so eps * depth stays fixed (positive-epsilon Sinkhorn mean retention)')
+
+hyper_residual_2: inputs ['dec.stream', 'sinkhorn_2', 'mul_16', 'dec.0.attn.body.out.wo_b.weight'] stream=dec.stream depth=L defect=L^-1 factor=1 derived factor=None
+  forward 1 | grad n^-1 init n^-1 | delta 1
+  inputs' forward ['1', '1', '1', 'L^-1'] grad ['n^-1', '1', 'L^-1', 'n^-1'] init grad ['n^-1', 'n^(-1/2)', 'L^-1 n^(-1/2)', 'n^-1']
+  unattained inputs' grads: [False, False, False, False]
+
+sinkhorn_3: logits dec.0.moe.hc.base_res attrs iters=20 eps=1e-06
+  forward 1 | grad training 1 | grad init n^(-1/2) | logits grad L^-1 init L^-1 n^(-1/2)
+  unattained grad: False | bound: None
+  numeric eps scale: (L^-1, 'sinkhorn_3.eps scales as the inverse of the composed mixing depth so eps * depth stays fixed (positive-epsilon Sinkhorn mean retention)')
+
+hyper_residual_3: inputs ['hyper_residual_2', 'sinkhorn_3', 'mul_23', 'add_19'] stream=dec.stream depth=L defect=L^-1 factor=1 derived factor=None
+  forward 1 | grad n^-1 init n^-1 | delta 1
+  inputs' forward ['1', '1', '1', 'L^-1'] grad ['n^-1', '1', 'L^-1', 'n^-1'] init grad ['n^-1', 'n^(-1/2)', 'L^-1 n^(-1/2)', 'n^-1']
+  unattained inputs' grads: [False, False, False, False]
+hyper_residual stream start enc.stream exact copy axes frozenset({0})
+hyper_residual_1 stream start enc.stream exact copy axes frozenset({0})
+hyper_residual_2 stream start dec.stream exact copy axes frozenset()
+hyper_residual_3 stream start dec.stream exact copy axes frozenset()
+
+mHC parameters (multiplier, init, lr, eps | grad training, init, eps_gradient | upper-only)
+  enc.0.attn.hc.fn.weight: mult 1 init n^-1 lr B^(1/2) D^(-1/2) n^-1 eps B^(-1/2) L^-2 n^-1 | grad L^-1 init L^-1 n^(-1/2) eps_gradient L^-2 n^-1 | False
+  enc.0.attn.hc.alpha_pre: mult 1 init 1 lr B^(1/2) D^(-1/2) eps B^(-1/2) L^-2 n^(-3/2) | grad L^-2 init L^-2 n^(-3/2) eps_gradient L^-2 n^(-3/2) | False
+  enc.0.attn.hc.base_pre: mult 1 init None lr B^(1/2) D^(-1/2) eps B^(-1/2) L^-2 n^-1 | grad L^-2 init L^-2 n^-1 eps_gradient L^-2 n^-1 | False
+  enc.0.attn.hc.alpha_post: mult 1 init 1 lr B^(1/2) D^(-1/2) eps B^(-1/2) L^-1 n^-1 | grad L^-1 init L^-1 n^-1 eps_gradient L^-1 n^-1 | False
+  enc.0.attn.hc.base_post: mult 1 init None lr B^(1/2) D^(-1/2) eps B^(-1/2) L^-1 n^(-1/2) | grad L^-1 init L^-1 n^(-1/2) eps_gradient L^-1 n^(-1/2) | False
+  enc.0.attn.hc.alpha_res: mult 1 init 1 lr B^(1/2) D^(-1/2) eps B^(-1/2) L^-1 n^-1 | grad L^-1 init L^-1 n^-1 eps_gradient L^-1 n^-1 | True
+  enc.0.attn.hc.base_res: mult 1 init None lr B^(1/2) D^(-1/2) eps B^(-1/2) L^-1 n^(-1/2) | grad L^-1 init L^-1 n^(-1/2) eps_gradient L^-1 n^(-1/2) | True
+  enc.0.moe.hc.fn.weight: mult 1 init n^-1 lr B^(1/2) D^(-1/2) n^-1 eps B^(-1/2) L^-2 n^-1 | grad L^-1 init L^-1 n^(-1/2) eps_gradient L^-2 n^-1 | False
+  enc.0.moe.hc.alpha_pre: mult 1 init 1 lr B^(1/2) D^(-1/2) eps B^(-1/2) L^-2 n^(-3/2) | grad L^-2 init L^-2 n^(-3/2) eps_gradient L^-2 n^(-3/2) | False
+  enc.0.moe.hc.base_pre: mult 1 init None lr B^(1/2) D^(-1/2) eps B^(-1/2) L^-2 n^-1 | grad L^-2 init L^-2 n^-1 eps_gradient L^-2 n^-1 | False
+  enc.0.moe.hc.alpha_post: mult 1 init 1 lr B^(1/2) D^(-1/2) eps B^(-1/2) L^-1 n^-1 | grad L^-1 init L^-1 n^-1 eps_gradient L^-1 n^-1 | False
+  enc.0.moe.hc.base_post: mult 1 init None lr B^(1/2) D^(-1/2) eps B^(-1/2) L^-1 n^(-1/2) | grad L^-1 init L^-1 n^(-1/2) eps_gradient L^-1 n^(-1/2) | False
+  enc.0.moe.hc.alpha_res: mult 1 init 1 lr B^(1/2) D^(-1/2) eps B^(-1/2) L^-1 n^-1 | grad L^-1 init L^-1 n^-1 eps_gradient L^-1 n^-1 | True
+  enc.0.moe.hc.base_res: mult 1 init None lr B^(1/2) D^(-1/2) eps B^(-1/2) L^-1 n^(-1/2) | grad L^-1 init L^-1 n^(-1/2) eps_gradient L^-1 n^(-1/2) | True
+  enc_collapse.fn.weight: mult 1 init n^-1 lr B^(1/2) D^(-1/2) n^-1 eps B^(-1/2) L^(-3/2) n^-1 | grad L^-1 init L^(-3/2) n^-1 eps_gradient L^(-3/2) n^-1 | False
+  enc_collapse.alpha: mult 1 init 1 lr B^(1/2) D^(-1/2) eps B^(-1/2) L^(-3/2) n^(-3/2) | grad L^-1 init L^(-3/2) n^(-3/2) eps_gradient L^(-3/2) n^(-3/2) | False
+  enc_collapse.base: mult 1 init None lr B^(1/2) D^(-1/2) eps B^(-1/2) L^(-3/2) n^-1 | grad L^-1 init L^(-3/2) n^-1 eps_gradient L^(-3/2) n^-1 | False
+  dec.0.attn.hc.fn.weight: mult 1 init n^-1 lr B^(1/2) D^(-1/2) n^-1 eps B^(-1/2) L^-2 n^-1 | grad L^-1 init L^-1 n^(-1/2) eps_gradient L^-2 n^-1 | False
+  dec.0.attn.hc.alpha_pre: mult 1 init 1 lr B^(1/2) D^(-1/2) eps B^(-1/2) L^-2 n^(-3/2) | grad L^-2 init L^-2 n^(-3/2) eps_gradient L^-2 n^(-3/2) | False
+  dec.0.attn.hc.base_pre: mult 1 init None lr B^(1/2) D^(-1/2) eps B^(-1/2) L^-2 n^-1 | grad L^-2 init L^-2 n^-1 eps_gradient L^-2 n^-1 | False
+  dec.0.attn.hc.alpha_post: mult 1 init 1 lr B^(1/2) D^(-1/2) eps B^(-1/2) L^-1 n^-1 | grad L^-1 init L^-1 n^-1 eps_gradient L^-1 n^-1 | False
+  dec.0.attn.hc.base_post: mult 1 init None lr B^(1/2) D^(-1/2) eps B^(-1/2) L^-1 n^(-1/2) | grad L^-1 init L^-1 n^(-1/2) eps_gradient L^-1 n^(-1/2) | False
+  dec.0.attn.hc.alpha_res: mult 1 init 1 lr B^(1/2) D^(-1/2) eps B^(-1/2) L^-1 n^-1 | grad L^-1 init L^-1 n^-1 eps_gradient L^-1 n^-1 | True
+  dec.0.attn.hc.base_res: mult 1 init None lr B^(1/2) D^(-1/2) eps B^(-1/2) L^-1 n^(-1/2) | grad L^-1 init L^-1 n^(-1/2) eps_gradient L^-1 n^(-1/2) | True
+  dec.0.moe.hc.fn.weight: mult 1 init n^-1 lr B^(1/2) D^(-1/2) n^-1 eps B^(-1/2) L^-2 n^-1 | grad L^-1 init L^-1 n^(-1/2) eps_gradient L^-2 n^-1 | False
+  dec.0.moe.hc.alpha_pre: mult 1 init 1 lr B^(1/2) D^(-1/2) eps B^(-1/2) L^-2 n^(-3/2) | grad L^-2 init L^-2 n^(-3/2) eps_gradient L^-2 n^(-3/2) | False
+  dec.0.moe.hc.base_pre: mult 1 init None lr B^(1/2) D^(-1/2) eps B^(-1/2) L^-2 n^-1 | grad L^-2 init L^-2 n^-1 eps_gradient L^-2 n^-1 | False
+  dec.0.moe.hc.alpha_post: mult 1 init 1 lr B^(1/2) D^(-1/2) eps B^(-1/2) L^-1 n^-1 | grad L^-1 init L^-1 n^-1 eps_gradient L^-1 n^-1 | False
+  dec.0.moe.hc.base_post: mult 1 init None lr B^(1/2) D^(-1/2) eps B^(-1/2) L^-1 n^(-1/2) | grad L^-1 init L^-1 n^(-1/2) eps_gradient L^-1 n^(-1/2) | False
+  dec.0.moe.hc.alpha_res: mult 1 init 1 lr B^(1/2) D^(-1/2) eps B^(-1/2) L^-1 n^-1 | grad L^-1 init L^-1 n^-1 eps_gradient L^-1 n^-1 | True
+  dec.0.moe.hc.base_res: mult 1 init None lr B^(1/2) D^(-1/2) eps B^(-1/2) L^-1 n^(-1/2) | grad L^-1 init L^-1 n^(-1/2) eps_gradient L^-1 n^(-1/2) | True
+  collapse.fn.weight: mult 1 init n^-1 lr B^(1/2) D^(-1/2) n^-1 eps B^(-1/2) L^-1 n^-1 | grad L^-1 init L^-1 n^-1 eps_gradient L^-1 n^-1 | False
+  collapse.alpha: mult 1 init 1 lr B^(1/2) D^(-1/2) eps B^(-1/2) L^-1 n^(-3/2) | grad L^-1 init L^-1 n^(-3/2) eps_gradient L^-1 n^(-3/2) | False
+  collapse.base: mult 1 init None lr B^(1/2) D^(-1/2) eps B^(-1/2) L^-1 n^-1 | grad L^-1 init L^-1 n^-1 eps_gradient L^-1 n^-1 | False
+
+stated on the sinkhorn / hyper_residual ops:
+  - bounded sinkhorn logits
+  - positive sinkhorn epsilon transfer
+  - mixing independent of the writes
+  - stream consensus
+  - finite Sinkhorn mixing with eps
+  - Sinkhorn leakage over depth
+  - product scale coefficient
+  - coefficient-gradient independence
+  - one-sided gradient coefficients
+
+copy flows and the streams' derived deviation (None: exact copies)
+  flow axis f4 | tensors 73 exact 1
+  flow axis n4 | tensors 40 exact 6
+  flow axis f2 | tensors 36 exact 2
+   enc.stream {'f4': 'L^-1'}
+   hyper_residual {'f4': 'L^-1'}
+   hyper_residual {'f4': 'L^-1'}
+   hyper_residual_1 {'f4': 'L^-1'}
+   dec.stream {'f4': 'L^-1'}
+   hyper_residual_2 {'f4': 'L^-1'}
+   hyper_residual_2 {'f4': 'L^-1'}
+   hyper_residual_3 {'f4': 'L^-1'}

@@ -1,0 +1,60 @@
+blocks (2, 4, 8)
+   forward stream           engine +0.00 measured -0.01 se 0.010
+   grad    stream           engine +0.00 measured +0.02 se 0.014
+   forward A                engine +0.00 measured -0.02 se 0.009
+   grad    A                engine -2.00 measured -1.33 se 0.059
+   forward C                engine +0.00 measured -0.00 se 0.007
+   grad    C                engine -1.00 measured -0.87 se 0.046
+   forward B                engine +0.00 measured +0.00 se 0.003
+   grad    B                engine +0.00 measured -0.37 se 0.064 (upper bound)
+   forward read             engine +0.00 measured -0.04 se 0.016
+   grad    read             engine -1.00 measured -0.83 se 0.023
+   forward W_down           engine +0.00 measured +0.01 se 0.012
+   grad    W_down           engine -1.00 measured -0.91 se 0.016
+   forward res              engine +0.00 measured -0.07 se 0.010
+   grad    res              engine +0.00 measured +0.07 se 0.012
+blocks (4, 8, 16)
+   forward stream           engine +0.00 measured +0.01 se 0.013
+   grad    stream           engine +0.00 measured -0.02 se 0.024
+   forward A                engine +0.00 measured -0.00 se 0.006
+   grad    A                engine -2.00 measured -1.81 se 0.059
+   forward C                engine +0.00 measured +0.01 se 0.008
+   grad    C                engine -1.00 measured -0.97 se 0.036
+   forward B                engine +0.00 measured -0.00 se 0.002
+   grad    B                engine +0.00 measured -0.55 se 0.063 (upper bound)
+   forward read             engine +0.00 measured -0.00 se 0.015
+   grad    read             engine -1.00 measured -0.96 se 0.039
+   forward W_down           engine +0.00 measured +0.01 se 0.009
+   grad    W_down           engine -1.00 measured -0.98 se 0.023
+   forward res              engine +0.00 measured -0.01 se 0.012
+   grad    res              engine +0.00 measured -0.01 se 0.023
+blocks (8, 16, 32)
+   forward stream           engine +0.00 measured +0.01 se 0.010
+   grad    stream           engine +0.00 measured -0.02 se 0.021
+   forward A                engine +0.00 measured -0.01 se 0.006
+   grad    A                engine -2.00 measured -1.91 se 0.040
+   forward C                engine +0.00 measured +0.00 se 0.004
+   grad    C                engine -1.00 measured -0.96 se 0.028
+   forward B                engine +0.00 measured -0.00 se 0.002
+   grad    B                engine +0.00 measured -0.53 se 0.067 (upper bound)
+   forward read             engine +0.00 measured -0.01 se 0.014
+   grad    read             engine -1.00 measured -1.00 se 0.034
+   forward W_down           engine +0.00 measured +0.00 se 0.005
+   grad    W_down           engine -1.00 measured -1.00 se 0.022
+   forward res              engine +0.00 measured -0.00 se 0.012
+   grad    res              engine +0.00 measured -0.01 se 0.021
+blocks (16, 32, 64)
+   forward stream           engine +0.00 measured +0.00 se 0.011
+   grad    stream           engine +0.00 measured -0.00 se 0.017
+   forward A                engine +0.00 measured -0.00 se 0.003
+   grad    A                engine -2.00 measured -1.94 se 0.038
+   forward C                engine +0.00 measured -0.00 se 0.003
+   grad    C                engine -1.00 measured -0.97 se 0.020
+   forward B                engine +0.00 measured +0.00 se 0.001
+   grad    B                engine +0.00 measured -0.43 se 0.067 (upper bound)
+   forward read             engine +0.00 measured -0.01 se 0.011
+   grad    read             engine -1.00 measured -0.99 se 0.027
+   forward W_down           engine +0.00 measured -0.00 se 0.004
+   grad    W_down           engine -1.00 measured -1.00 se 0.017
+   forward res              engine +0.00 measured -0.01 se 0.011
+   grad    res              engine +0.00 measured +0.00 se 0.016

@@ -1,0 +1,96 @@
+depths and seeds: {2: 8, 4: 8, 8: 8, 16: 8, 32: 8}
+largest relative squared errors of the identities: {'identity_error': '7.7e-29', 'BG_error': '2.4e-28', 'a_from_writes_error': '1.0e-12', 'radial_out_error': '2.9e-28'}
+
+== the conformance row (grad of the Sinkhorn's output), slope by window: measured, se, seeds; the gate against 0 (the engine), -1/2 and -1 ==
+  sinkhorn   (2, 4, 8)      -0.364 se 0.046 n  8 | +0.0 fails, -0.5 passes, -1.0 fails
+  sinkhorn   (4, 8, 16)     -0.466 se 0.053 n  8 | +0.0 fails, -0.5 passes, -1.0 fails
+  sinkhorn   (8, 16, 32)    -0.521 se 0.066 n  8 | +0.0 fails, -0.5 passes, -1.0 fails
+  sinkhorn   (2, 4, 8, 16, 32) -0.447 se 0.014 n  8 | +0.0 fails, -0.5 passes, -1.0 fails
+  sinkhorn   (4, 8, 16, 32) -0.493 se 0.029 n  8 | +0.0 fails, -0.5 passes, -1.0 fails
+  sinkhorn_1 (2, 4, 8)      -0.342 se 0.047 n  8 | +0.0 passes, -0.5 passes, -1.0 fails
+  sinkhorn_1 (4, 8, 16)     -0.459 se 0.054 n  8 | +0.0 fails, -0.5 passes, -1.0 fails
+  sinkhorn_1 (8, 16, 32)    -0.517 se 0.066 n  8 | +0.0 fails, -0.5 passes, -1.0 fails
+  sinkhorn_1 (2, 4, 8, 16, 32) -0.435 se 0.014 n  8 | +0.0 fails, -0.5 passes, -1.0 fails
+  sinkhorn_1 (4, 8, 16, 32) -0.487 se 0.029 n  8 | +0.0 fails, -0.5 passes, -1.0 fails
+  sinkhorn_2 (2, 4, 8)      -0.389 se 0.046 n  8 | +0.0 fails, -0.5 passes, -1.0 fails
+  sinkhorn_2 (4, 8, 16)     -0.506 se 0.052 n  8 | +0.0 fails, -0.5 passes, -1.0 fails
+  sinkhorn_2 (8, 16, 32)    -0.519 se 0.061 n  8 | +0.0 fails, -0.5 passes, -1.0 fails
+  sinkhorn_2 (2, 4, 8, 16, 32) -0.465 se 0.017 n  8 | +0.0 fails, -0.5 passes, -1.0 fails
+  sinkhorn_2 (4, 8, 16, 32) -0.507 se 0.030 n  8 | +0.0 fails, -0.5 passes, -1.0 fails
+  sinkhorn_3 (2, 4, 8)      -0.365 se 0.045 n  8 | +0.0 fails, -0.5 passes, -1.0 fails
+  sinkhorn_3 (4, 8, 16)     -0.494 se 0.052 n  8 | +0.0 fails, -0.5 passes, -1.0 fails
+  sinkhorn_3 (8, 16, 32)    -0.511 se 0.061 n  8 | +0.0 fails, -0.5 passes, -1.0 fails
+  sinkhorn_3 (2, 4, 8, 16, 32) -0.449 se 0.019 n  8 | +0.0 fails, -0.5 passes, -1.0 fails
+  sinkhorn_3 (4, 8, 16, 32) -0.496 se 0.030 n  8 | +0.0 fails, -0.5 passes, -1.0 fails
+
+== the row over the stream gradient at its sublayer's output (G / g), slope by window ==
+  sinkhorn   (2, 4, 8) -0.319 se 0.021 n 8 | (4, 8, 16) -0.420 se 0.020 n 8 | (8, 16, 32) -0.468 se 0.021 n 8 | (2, 4, 8, 16, 32) -0.399 se 0.007 n 8 | (4, 8, 16, 32) -0.443 se 0.008 n 8
+  sinkhorn_1 (2, 4, 8) -0.360 se 0.020 n 8 | (4, 8, 16) -0.431 se 0.020 n 8 | (8, 16, 32) -0.469 se 0.021 n 8 | (2, 4, 8, 16, 32) -0.418 se 0.008 n 8 | (4, 8, 16, 32) -0.450 se 0.008 n 8
+  sinkhorn_2 (2, 4, 8) -0.466 se 0.025 n 8 | (4, 8, 16) -0.529 se 0.016 n 8 | (8, 16, 32) -0.500 se 0.018 n 8 | (2, 4, 8, 16, 32) -0.492 se 0.011 n 8 | (4, 8, 16, 32) -0.513 se 0.013 n 8
+  sinkhorn_3 (2, 4, 8) -0.499 se 0.028 n 8 | (4, 8, 16) -0.533 se 0.016 n 8 | (8, 16, 32) -0.496 se 0.017 n 8 | (2, 4, 8, 16, 32) -0.505 se 0.013 n 8 | (4, 8, 16, 32) -0.513 se 0.013 n 8
+
+== per doubling: the row, the law (later writes as independent blocks), their log ratio, and the wrong laws ==
+  sinkhorn     2->  4 n  8 | G -0.293 se 0.135 | writes_orthogonal -0.346 se 0.128 | own_write -0.977 se 0.125
+  sinkhorn     4->  8 n  8 | G -0.434 se 0.118 | writes_orthogonal -0.480 se 0.106 | own_write -1.084 se 0.081
+  sinkhorn     8-> 16 n  8 | G -0.498 se 0.094 | writes_orthogonal -0.539 se 0.081 | own_write -1.038 se 0.101
+  sinkhorn    16-> 32 n  8 | G -0.544 se 0.156 | writes_orthogonal -0.507 se 0.144 | own_write -1.058 se 0.166
+  sinkhorn_1   2->  4 n  8 | G -0.258 se 0.137 | writes_orthogonal -0.313 se 0.130 | own_write -0.842 se 0.156
+  sinkhorn_1   4->  8 n  8 | G -0.425 se 0.120 | writes_orthogonal -0.466 se 0.107 | own_write -0.990 se 0.111
+  sinkhorn_1   8-> 16 n  8 | G -0.493 se 0.093 | writes_orthogonal -0.534 se 0.081 | own_write -1.021 se 0.094
+  sinkhorn_1  16-> 32 n  8 | G -0.541 se 0.156 | writes_orthogonal -0.505 se 0.144 | own_write -1.041 se 0.149
+  sinkhorn_2   2->  4 n  8 | G -0.306 se 0.137 | writes_orthogonal -0.336 se 0.126 | own_write -0.789 se 0.151
+  sinkhorn_2   4->  8 n  8 | G -0.473 se 0.105 | writes_orthogonal -0.467 se 0.107 | own_write -0.986 se 0.164
+  sinkhorn_2   8-> 16 n  8 | G -0.540 se 0.090 | writes_orthogonal -0.564 se 0.074 | own_write -0.995 se 0.125
+  sinkhorn_2  16-> 32 n  8 | G -0.498 se 0.144 | writes_orthogonal -0.496 se 0.140 | own_write -0.977 se 0.175
+  sinkhorn_3   2->  4 n  8 | G -0.274 se 0.140 | writes_orthogonal -0.294 se 0.129 | own_write -0.672 se 0.126
+  sinkhorn_3   4->  8 n  8 | G -0.455 se 0.105 | writes_orthogonal -0.443 se 0.108 | own_write -0.911 se 0.109
+  sinkhorn_3   8-> 16 n  8 | G -0.532 se 0.089 | writes_orthogonal -0.554 se 0.072 | own_write -1.026 se 0.074
+  sinkhorn_3  16-> 32 n  8 | G -0.490 se 0.144 | writes_orthogonal -0.490 se 0.140 | own_write -0.981 se 0.138
+
+== levels: log(G / law) per depth (mean over seeds, se), the constant part's mean over positions and blocks against its RMS, and the parts' shares of G's mean square ==
+  sinkhorn   L=  2 log(G/law) -0.112 se 0.011 | log(G/writes summed) +2.7e-06 | mean/rms of the constant part -0.01 | constant 1.0e+00 source 9.9e-07 target 2.4e-06 rest 1.5e-12
+  sinkhorn   L=  4 log(G/law) -0.075 se 0.016 | log(G/writes summed) +2.0e-06 | mean/rms of the constant part +0.03 | constant 1.0e+00 source 8.6e-07 target 1.1e-06 rest 3.4e-13
+  sinkhorn   L=  8 log(G/law) -0.044 se 0.012 | log(G/writes summed) +1.5e-06 | mean/rms of the constant part +0.08 | constant 1.0e+00 source 4.5e-07 target 5.1e-07 rest 6.3e-14
+  sinkhorn   L= 16 log(G/law) -0.016 se 0.022 | log(G/writes summed) +1.2e-06 | mean/rms of the constant part -0.06 | constant 1.0e+00 source 2.3e-07 target 2.4e-07 rest 7.4e-15
+  sinkhorn   L= 32 log(G/law) -0.042 se 0.018 | log(G/writes summed) +1.1e-06 | mean/rms of the constant part +0.04 | constant 1.0e+00 source 1.2e-07 target 1.2e-07 rest 9.7e-16
+  sinkhorn_1 L=  2 log(G/law) -0.111 se 0.013 | log(G/writes summed) +1.6e-06 | mean/rms of the constant part -0.01 | constant 1.0e+00 source 5.3e-07 target 5.7e-07 rest 2.5e-13
+  sinkhorn_1 L=  4 log(G/law) -0.073 se 0.016 | log(G/writes summed) +1.2e-06 | mean/rms of the constant part +0.03 | constant 1.0e+00 source 2.4e-07 target 2.4e-07 rest 4.1e-14
+  sinkhorn_1 L=  8 log(G/law) -0.044 se 0.012 | log(G/writes summed) +1.1e-06 | mean/rms of the constant part +0.09 | constant 1.0e+00 source 9.6e-08 target 9.5e-08 rest 4.7e-15
+  sinkhorn_1 L= 16 log(G/law) -0.016 se 0.022 | log(G/writes summed) +1.0e-06 | mean/rms of the constant part -0.06 | constant 1.0e+00 source 4.3e-08 target 4.3e-08 rest 5.9e-16
+  sinkhorn_1 L= 32 log(G/law) -0.041 se 0.018 | log(G/writes summed) +1.0e-06 | mean/rms of the constant part +0.04 | constant 1.0e+00 source 2.2e-08 target 2.1e-08 rest 7.3e-17
+  sinkhorn_2 L=  2 log(G/law) -0.053 se 0.010 | log(G/writes summed) +5.5e-06 | mean/rms of the constant part -0.01 | constant 1.0e+00 source 4.8e-06 target 4.1e-06 rest 6.6e-12
+  sinkhorn_2 L=  4 log(G/law) -0.033 se 0.015 | log(G/writes summed) +3.4e-06 | mean/rms of the constant part +0.07 | constant 1.0e+00 source 2.4e-06 target 2.4e-06 rest 1.1e-12
+  sinkhorn_2 L=  8 log(G/law) -0.037 se 0.014 | log(G/writes summed) +2.3e-06 | mean/rms of the constant part +0.06 | constant 1.0e+00 source 1.3e-06 target 1.3e-06 rest 1.7e-13
+  sinkhorn_2 L= 16 log(G/law) -0.021 se 0.009 | log(G/writes summed) +1.7e-06 | mean/rms of the constant part -0.05 | constant 1.0e+00 source 6.8e-07 target 6.6e-07 rest 2.3e-14
+  sinkhorn_2 L= 32 log(G/law) -0.022 se 0.015 | log(G/writes summed) +1.3e-06 | mean/rms of the constant part +0.03 | constant 1.0e+00 source 3.5e-07 target 3.4e-07 rest 3.1e-15
+  sinkhorn_3 L=  2 log(G/law) -0.042 se 0.009 | log(G/writes summed) +2.7e-06 | mean/rms of the constant part +0.00 | constant 1.0e+00 source 7.6e-07 target 2.5e-06 rest 2.4e-12
+  sinkhorn_3 L=  4 log(G/law) -0.028 se 0.014 | log(G/writes summed) +1.7e-06 | mean/rms of the constant part +0.06 | constant 1.0e+00 source 3.9e-07 target 9.6e-07 rest 4.8e-13
+  sinkhorn_3 L=  8 log(G/law) -0.037 se 0.015 | log(G/writes summed) +1.3e-06 | mean/rms of the constant part +0.06 | constant 1.0e+00 source 2.0e-07 target 3.3e-07 rest 1.5e-13
+  sinkhorn_3 L= 16 log(G/law) -0.021 se 0.009 | log(G/writes summed) +1.1e-06 | mean/rms of the constant part -0.05 | constant 1.0e+00 source 1.0e-07 target 1.5e-07 rest 4.2e-14
+  sinkhorn_3 L= 32 log(G/law) -0.021 se 0.015 | log(G/writes summed) +1.1e-06 | mean/rms of the constant part +0.03 | constant 1.0e+00 source 5.3e-08 target 6.3e-08 rest 1.0e-14
+
+== nulls and other rows, slope by window (engine: g 0, X 0, F -1; base_res -1 as an upper bound) ==
+  g         sinkhorn   (2, 4, 8) -0.045 se 0.033 passes +0.0 | (4, 8, 16) -0.047 se 0.040 passes +0.0 | (8, 16, 32) -0.053 se 0.055 passes +0.0 | (2, 4, 8, 16, 32) -0.049 se 0.013 passes +0.0 | (4, 8, 16, 32) -0.049 se 0.028 passes +0.0
+  g         sinkhorn_1 (2, 4, 8) +0.018 se 0.034 passes +0.0 | (4, 8, 16) -0.028 se 0.040 passes +0.0 | (8, 16, 32) -0.048 se 0.055 passes +0.0 | (2, 4, 8, 16, 32) -0.018 se 0.013 passes +0.0 | (4, 8, 16, 32) -0.037 se 0.028 passes +0.0
+  g         sinkhorn_2 (2, 4, 8) +0.077 se 0.037 passes +0.0 | (4, 8, 16) +0.023 se 0.041 passes +0.0 | (8, 16, 32) -0.019 se 0.057 passes +0.0 | (2, 4, 8, 16, 32) +0.028 se 0.013 passes +0.0 | (4, 8, 16, 32) +0.005 se 0.028 passes +0.0
+  g         sinkhorn_3 (2, 4, 8) +0.135 se 0.037 passes +0.0 | (4, 8, 16) +0.039 se 0.041 passes +0.0 | (8, 16, 32) -0.015 se 0.057 passes +0.0 | (2, 4, 8, 16, 32) +0.056 se 0.013 passes +0.0 | (4, 8, 16, 32) +0.017 se 0.028 passes +0.0
+  X         sinkhorn   (2, 4, 8) -0.012 se 0.003 passes +0.0 | (4, 8, 16) -0.009 se 0.002 passes +0.0 | (8, 16, 32) -0.007 se 0.002 passes +0.0 | (2, 4, 8, 16, 32) -0.009 se 0.002 passes +0.0 | (4, 8, 16, 32) -0.008 se 0.001 passes +0.0
+  X         sinkhorn_1 (2, 4, 8) -0.017 se 0.002 passes +0.0 | (4, 8, 16) -0.010 se 0.002 passes +0.0 | (8, 16, 32) -0.008 se 0.002 passes +0.0 | (2, 4, 8, 16, 32) -0.012 se 0.002 passes +0.0 | (4, 8, 16, 32) -0.009 se 0.001 passes +0.0
+  X         sinkhorn_2 (2, 4, 8) -0.062 se 0.003 passes +0.0 | (4, 8, 16) -0.039 se 0.002 passes +0.0 | (8, 16, 32) -0.023 se 0.002 passes +0.0 | (2, 4, 8, 16, 32) -0.042 se 0.002 passes +0.0 | (4, 8, 16, 32) -0.031 se 0.001 passes +0.0
+  X         sinkhorn_3 (2, 4, 8) -0.067 se 0.003 passes +0.0 | (4, 8, 16) -0.040 se 0.002 passes +0.0 | (8, 16, 32) -0.023 se 0.002 passes +0.0 | (2, 4, 8, 16, 32) -0.044 se 0.002 passes +0.0 | (4, 8, 16, 32) -0.032 se 0.001 passes +0.0
+  F         sinkhorn   (2, 4, 8) -0.974 se 0.010 passes -1.0 | (4, 8, 16) -1.009 se 0.010 passes -1.0 | (8, 16, 32) -1.011 se 0.005 passes -1.0 | (2, 4, 8, 16, 32) -0.996 se 0.005 passes -1.0 | (4, 8, 16, 32) -1.005 se 0.005 passes -1.0
+  F         sinkhorn_1 (2, 4, 8) -0.994 se 0.008 passes -1.0 | (4, 8, 16) -1.006 se 0.004 passes -1.0 | (8, 16, 32) -1.000 se 0.005 passes -1.0 | (2, 4, 8, 16, 32) -0.999 se 0.004 passes -1.0 | (4, 8, 16, 32) -1.002 se 0.004 passes -1.0
+  F         sinkhorn_2 (2, 4, 8) -1.018 se 0.016 passes -1.0 | (4, 8, 16) -1.002 se 0.016 passes -1.0 | (8, 16, 32) -1.000 se 0.008 passes -1.0 | (2, 4, 8, 16, 32) -1.008 se 0.006 passes -1.0 | (4, 8, 16, 32) -1.001 se 0.009 passes -1.0
+  F         sinkhorn_3 (2, 4, 8) -1.000 se 0.008 passes -1.0 | (4, 8, 16) -1.003 se 0.006 passes -1.0 | (8, 16, 32) -0.991 se 0.005 passes -1.0 | (2, 4, 8, 16, 32) -0.997 se 0.004 passes -1.0 | (4, 8, 16, 32) -0.999 se 0.004 passes -1.0
+  base_res  sinkhorn   (2, 4, 8) -1.361 se 0.071 passes -1.0 | (4, 8, 16) -1.860 se 0.072 fails -1.0 | (8, 16, 32) -1.973 se 0.074 fails -1.0 | (2, 4, 8, 16, 32) -1.705 se 0.033 fails -1.0 | (4, 8, 16, 32) -1.897 se 0.038 fails -1.0
+  base_res  sinkhorn_1 (2, 4, 8) -1.710 se 0.128 fails -1.0 | (4, 8, 16) -1.977 se 0.061 fails -1.0 | (8, 16, 32) -2.036 se 0.092 fails -1.0 | (2, 4, 8, 16, 32) -1.894 se 0.049 fails -1.0 | (4, 8, 16, 32) -2.005 se 0.066 fails -1.0
+  base_res  sinkhorn_2 (2, 4, 8) -1.708 se 0.097 fails -1.0 | (4, 8, 16) -1.863 se 0.059 fails -1.0 | (8, 16, 32) -1.890 se 0.061 fails -1.0 | (2, 4, 8, 16, 32) -1.812 se 0.031 fails -1.0 | (4, 8, 16, 32) -1.864 se 0.025 fails -1.0
+  base_res  sinkhorn_3 (2, 4, 8) -1.408 se 0.167 passes -1.0 | (4, 8, 16) -1.397 se 0.131 passes -1.0 | (8, 16, 32) -1.502 se 0.195 passes -1.0 | (2, 4, 8, 16, 32) -1.444 se 0.065 fails -1.0 | (4, 8, 16, 32) -1.409 se 0.099 passes -1.0
+  alpha_res sinkhorn   (2, 4, 8) -0.697 se 0.283 passes -1.0 | (4, 8, 16) -1.831 se 0.124 fails -1.0 | (8, 16, 32) -2.058 se 0.084 fails -1.0 | (2, 4, 8, 16, 32) -1.468 se 0.104 passes -1.0 | (4, 8, 16, 32) -1.910 se 0.093 fails -1.0
+  alpha_res sinkhorn_1 (2, 4, 8) -1.684 se 0.164 fails -1.0 | (4, 8, 16) -1.711 se 0.174 fails -1.0 | (8, 16, 32) -2.011 se 0.157 fails -1.0 | (2, 4, 8, 16, 32) -1.820 se 0.081 fails -1.0 | (4, 8, 16, 32) -1.834 se 0.106 fails -1.0
+  alpha_res sinkhorn_2 (2, 4, 8) -1.342 se 0.140 passes -1.0 | (4, 8, 16) -1.746 se 0.145 fails -1.0 | (8, 16, 32) -1.948 se 0.043 fails -1.0 | (2, 4, 8, 16, 32) -1.665 se 0.064 fails -1.0 | (4, 8, 16, 32) -1.827 se 0.066 fails -1.0
+  alpha_res sinkhorn_3 (2, 4, 8) -1.105 se 0.442 passes -1.0 | (4, 8, 16) -1.272 se 0.277 passes -1.0 | (8, 16, 32) -2.013 se 0.329 passes -1.0 | (2, 4, 8, 16, 32) -1.502 se 0.165 passes -1.0 | (4, 8, 16, 32) -1.681 se 0.158 fails -1.0
+  dev       sinkhorn   (2, 4, 8) -0.753 se 0.019 | (4, 8, 16) -0.917 se 0.006 | (8, 16, 32) -0.967 se 0.007 | (2, 4, 8, 16, 32) -0.871 se 0.006 | (4, 8, 16, 32) -0.935 se 0.006
+  dev       sinkhorn_1 (2, 4, 8) -0.969 se 0.024 | (4, 8, 16) -1.015 se 0.017 | (8, 16, 32) -1.022 se 0.010 | (2, 4, 8, 16, 32) -1.000 se 0.010 | (4, 8, 16, 32) -1.010 se 0.009
+  dev       sinkhorn_2 (2, 4, 8) -0.994 se 0.024 | (4, 8, 16) -0.993 se 0.011 | (8, 16, 32) -0.986 se 0.015 | (2, 4, 8, 16, 32) -0.991 se 0.007 | (4, 8, 16, 32) -0.988 se 0.009
+  dev       sinkhorn_3 (2, 4, 8) -1.019 se 0.027 | (4, 8, 16) -0.998 se 0.020 | (8, 16, 32) -1.004 se 0.011 | (2, 4, 8, 16, 32) -1.009 se 0.009 | (4, 8, 16, 32) -0.999 se 0.010
