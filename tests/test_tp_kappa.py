@@ -141,33 +141,68 @@ def test_decay_of_a_scale_invariant_group_moves_b_by_minus_2k_a():
     k = _decay(model, "W_h", STRONG)
     plain, decayed = (_first_step(first_steps(model, ADAM, **PROBE, weight_decay=wd, replicas=12,
                                               groups={"W_h"})["W_h"]) for wd in (0.0, STRONG))
-    assert decayed.a == pytest.approx(plain.a, rel=1e-9), (plain, decayed)
     moved = decayed.replicas - plain.replicas
     gain = torch.zeros_like(moved)
     gain[:, 1::2] = plain.replicas[:, 0::2]       # each b column's a
     z, reach = kappa._quantile(len(moved)), max(plain.reach, decayed.reach)
-    value, _, error = kappa._bounded(moved + 2 * k * gain, 1, z, reach)
-    assert abs(value) <= error, (value, error, k)
+    for column in (0, 1):
+        value, _, error = kappa._bounded(moved + 2 * k * gain, column, z, reach)
+        assert abs(value) <= error, (column, value, error, k)
     value, _, error = kappa._bounded(moved, 1, z, reach)
     assert abs(value) > error, (value, error, k)
 
 
 def test_the_limit_runs_decoupled_decay_on_a_curved_group_as_the_executed_step():
     """W_h behind tanh: its decay's cross term with the step moves b at leading order (the readout's init
-    twice). The change in b, paired on the same seeds, of the executed AdamW step at width ratio 16 lies within the
-    limit's paired change's bound (`kappa._bounded`) plus Z of its own standard errors, and outside them if decay is
-    left out (a change of 0)."""
+    twice), a not at all (behind the sphere, no finite-K term). The changes in a and b, paired on the same seeds, of the
+    executed AdamW step at width ratio 16 lie within the limit's paired changes' bounds (`kappa._bounded`) plus Z of
+    their own standard errors; b's lies outside them if decay is left out (a change of 0)."""
     graph = mlp()
     model, wide = _model(graph, ADAM, MLP_BASE), _model(graph, ADAM, MLP_BASE, 16.0)
     plain, decayed = (_first_step(first_steps(model, ADAM, **PROBE, weight_decay=wd, replicas=12,
                                               groups={"W_h"})["W_h"]) for wd in (0.0, STRONG))
     moved = decayed.replicas - plain.replicas
-    limit_b, _, error = kappa._bounded(moved, 1, kappa._quantile(len(moved)), max(plain.reach, decayed.reach))
     runs = [executed(wide, ADAM, "W_h", **PROBE, weight_decay=wd, seeds=range(64)) for wd in (0.0, STRONG)]
-    change = runs[1].seeded[:, 1] - runs[0].seeded[:, 1]
-    run_b, band = change.mean().item(), Z * kappa._se(change)
-    assert abs(run_b - limit_b) <= band + error, (run_b, band, limit_b, error)
-    assert abs(run_b) > band + error, (run_b, band, limit_b, error)
+    z, reach = kappa._quantile(len(moved)), max(plain.reach, decayed.reach)
+    for column in (0, 1):
+        predicted, _, error = kappa._bounded(moved, column, z, reach)
+        change = runs[1].seeded[:, column] - runs[0].seeded[:, column]
+        run, band = change.mean().item(), Z * kappa._se(change)
+        assert abs(run - predicted) <= band + error, (column, run, band, predicted, error)
+    assert abs(run) > band + error, (run, band, predicted, error)
+
+
+READOUT_K = 64      # classes against at most 8 step rows: K - 1 - D stays far from 0
+READOUT_PROBE = {"betas": DEFAULT_BETAS, "batch": 2, "seq_len": 4, "data": DataLaw.zipf(READOUT_K)}
+
+
+def test_the_readouts_own_decay_adds_its_finite_k_terms_and_nothing_at_leading_order():
+    """The readout's init logits vanish in the limit, so its decay leaves fdot (and r0^T fddot) unchanged; its rows
+    outside the step residuals' span scale by 1 - c k, adding L_perp = P (1 - c k)^2 q with q = ||z||^2 / n = 1 behind
+    the eps-free norm and P = (K - 1 - D) v n / (2K) (`KAPPA_LIMIT_READOUT`): per replica a moves by 2 k P and b by
+    2 k^2 P exactly (to rounding), D its step batch's distinct targets; under SGD's integrated targets (no D) it
+    refuses."""
+    base = {**MLP_BASE, "out": READOUT_K}
+    model = _model(mlp(), ADAM, base)
+    k = _decay(model, "W_out", STRONG)
+    plain, decayed = (_first_step(first_steps(model, ADAM, **READOUT_PROBE, weight_decay=wd, replicas=4,
+                                              groups={"W_out"})["W_out"]) for wd in (0.0, STRONG))
+    distinct = []
+    for seed in plain.seeds:
+        gen = torch.Generator().manual_seed(seed)
+        step = kappa.probe(model.graph, base, 2, 4, READOUT_PROBE["data"], gen)
+        distinct.append(len(torch.unique(step[1])))
+    v = model.weight_std(model.graph.loss_inputs[0].producer) ** 2
+    perp = torch.tensor([(READOUT_K - 1 - d) * v * base["hidden"] / (2 * READOUT_K) for d in distinct],
+                        dtype=torch.float64)
+    expected = torch.zeros_like(plain.replicas)
+    expected[:, 0::2] = 2 * k * perp[:, None]
+    expected[:, 1::2] = 2 * k * k * perp[:, None]
+    assert bool((expected[:, 0] > 0).all()), expected
+    torch.testing.assert_close(decayed.replicas - plain.replicas, expected, rtol=1e-9, atol=1e-12)
+    sgd = first_steps(_model(mlp(), SGD, base), SGD, **READOUT_PROBE, weight_decay=STRONG, replicas=2, virtual=4,
+                      groups={"W_out"})["W_out"]
+    assert isinstance(sgd, Undetermined) and "integrated targets" in sgd.reason, sgd
 
 
 def test_coupled_l2_and_decay_past_the_first_update_are_refused_saying_so():
@@ -1031,7 +1066,7 @@ def test_a_group_bounds_kappa_by_its_extrapolated_means_from_the_same_seeds_at_e
         u, w = torch.rand(2, generator=torch.Generator().manual_seed(seed + virtual), dtype=torch.float64).tolist()
         a, b, h = 1 + 0.3 * u, 2 + 0.5 * w, 0.3
         return kappa._Replica([a + 3 * h * h, b + 5 * h * h, a + 0.75 * h * h, b + 1.25 * h * h], stated, h, 0.0,
-                              (0.0, 0.0), 0.0, h)
+                              (0.0, 0.0), (0.0, 0.0), 0.0, h)
 
     def screen(x):
         screened.append(x)

@@ -72,7 +72,7 @@ from .gaussian import GaussianMatrix
 from .nulltest import Resolution
 from .series import (MAX_PARTS, UNDETERMINED, WINDOW, Families, Origin, Saturated, Scalar, Series, Term, kept, merged,
                      par_generic, par_merge, par_mul, smooth as series_smooth, sum_origin)
-from .slices import Slices
+from .slices import Slices, dense
 from .spaces import split
 from .tape import Exact, Layout, Node, Tape, Unknown, regroup
 from .updates import Hyper, take_unreached
@@ -1212,13 +1212,17 @@ class LimitModel:
                 sizes[key] = self._step_explicit(key, p, t)
         return sizes
 
-    def start(self, key: str, c: float = 1.0) -> Series:
-        """An explicit parameter's init as its stepped value holds it: shrunk by its decay (`Hyper.decay`) at lr
-        times ``c`` once it has stepped, theta0 (1 - c lr wd)."""
-        init, decay = self.param_init[key], self.hyper[key.rsplit("__", 1)[0]].decay
-        if decay is None or key not in self.moves:
-            return init
-        return init - init.times(decay).scale(c)
+    def change(self, key: str) -> Series:
+        """An explicit parameter's change from its init, unpruned: its updates' moves plus its decay's -lr wd theta0
+        (`Hyper.decay`), held dense so that scaling it maps no init slices (`slices._pointwise`)."""
+        out = Series(self.moves[key].terms, self.moves[key].floor)
+        decay = self.hyper[key.rsplit("__", 1)[0]].decay
+        if decay is not None:
+            shrink = self.param_init[key].map(dense).times(Scalar(-decay.coef, decay.exp))
+            out.floor = merged(out.floor, shrink.floor)
+            for e, term in shrink.terms.items():
+                out.add_parts(e, term.parts(), term.origin)
+        return out
 
     def _step_explicit(self, key: str, node: Node, t: int):
         name = key.rsplit("__", 1)[0]
@@ -1233,7 +1237,7 @@ class LimitModel:
         for e, term in delta.terms.items():
             moves.add_parts(e, term.parts(), term.origin)
         self.moves[key] = moves
-        node.value = with_init(self.start(key), self.moves[key])
+        node.value = with_init(self.param_init[key], self.change(key))
         if delta.undetermined:
             self.update_refused[key] = self.tape.refusal(f"{key} (update {t}): {UNDETERMINED}")
         if node.value.undetermined:

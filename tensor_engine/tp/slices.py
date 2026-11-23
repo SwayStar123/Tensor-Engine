@@ -130,12 +130,20 @@ def _pointwise(func, args, kwargs) -> SliceView | None:
         at_zero = call(lambda x: torch.zeros((), dtype=x.dtype))
         derived = None if not isinstance(at_zero, torch.Tensor) or bool(at_zero.any()) else Slices(
             call(lambda x: x.slices.value), first.index, first.count, first.dims)
-        # the key reads id()s: the slices are held, an array's entry is dropped with the array
-        first.derived[key] = (derived, [x.slices for x in views], [
-            weakref.ref(x, lambda _, key=key: first.derived.pop(key, None)) for x in leaves
+        # the key reads id()s: the other slices are held (not ``first``: no cycle), an array's entry dies with the array
+        owner = weakref.ref(first)
+        first.derived[key] = (derived, [x.slices for x in views if x.slices is not first], [
+            weakref.ref(x, lambda _, key=key: _forget(owner, key)) for x in leaves
             if isinstance(x, torch.Tensor) and not isinstance(x, SliceView) and x.dim()])
     found = first.derived[key][0]
     return None if found is None else SliceView(found, views[0].ids)
+
+
+def _forget(owner, key) -> None:
+    """Drop ``key``'s map from its slices (``owner``, a weak reference) if they are still alive."""
+    slices = owner()
+    if slices is not None:
+        slices.derived.pop(key, None)
 
 
 def _leaf_key(x) -> tuple:

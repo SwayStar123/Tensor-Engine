@@ -258,15 +258,16 @@ def _radial(model, group: str, op: Op) -> bool:
 
 
 def _perp(model, group: str, op: Op, classes: _Classes, decay: float = 0.0) -> float:
-    """b_perp per unit of d^2/dc^2 ((1 - c k)^2 ||z||^2 / n) at the model's own shape (`KAPPA_LIMIT_READOUT`), k the
-    readout's own decay ``decay`` (`_decay`): (K - 1 - D) v n / (2K), v the readout's entry variance, n its growing
-    fan-in, D the step's distinct targets (at most K - 1 independent residuals); 0 where `_radial` reads nothing and
-    the readout does not decay. Refused under integrated targets, which draw no D."""
+    """P, the finite-K loss term L_perp(c) = P (1 - c k)^2 q(c) of the readout's rows outside the step residuals'
+    span at the model's own shape (`KAPPA_LIMIT_READOUT`), q = ||z||^2 / n, k the readout's own decay ``decay``
+    (`_decay`): P = (K - 1 - D) v n / (2K), v the readout's entry variance, n its growing fan-in, D the step's distinct
+    targets (at most K - 1 independent residuals); 0 where `_radial` reads nothing and the readout does not decay.
+    Refused under integrated targets, which draw no D."""
     if not decay and not _radial(model, group, op):
         return 0.0
     if classes.labels is None:
-        raise LimitRefusal("its b_perp reads d^2 ||z||^2 with the step's distinct targets D, which the integrated "
-                           "targets (a step linear in the gradient) do not draw")
+        raise LimitRefusal("its finite-K term reads the readout's rows outside the span of the step's D distinct "
+                           "targets, which the integrated targets (a step linear in the gradient) do not draw")
     k, d = classes.classes, len(classes.labels)
     fan_in = op.param.out_dims if op.attrs.get("transpose") else op.param.in_dims
     n = math.prod(model.shape.size(model.graph, dim.name) for dim in fan_in if Layout.grows(dim))
@@ -274,10 +275,8 @@ def _perp(model, group: str, op: Op, classes: _Classes, decay: float = 0.0) -> f
 
 
 def _decay(model, group: str, op: Op, weight_decay: float) -> float:
-    """k = lr wd of the readout's decoupled decay at the model's shape where ``group`` is the readout, else 0. Its
-    rows outside the step residuals' span then scale by 1 - c k, and z, which an untied readout does not read
-    (`_readout`), stays put: d^2/dc^2 ((1 - c k)^2 ||z||^2 / n) = 2 k^2 ||z||^2 / n at c = 0, `_Replica.radial`'s
-    0 plus 2 k^2 `_Replica.start`."""
+    """k = lr wd of the readout's decoupled decay at the model's shape where ``group`` is the readout (its rows
+    outside the step residuals' span scale by 1 - c k), else 0."""
     rule = model.rules[group]
     if op.param.name != group or rule.weight_decay is None:
         return 0.0
@@ -396,7 +395,7 @@ class _Scaled:
 
 class _Line:
     """theta0 + c (u - k theta0) on a run stepped once at base constant 1, k its decoupled decay's lr x wd
-    (`LimitModel.start`, `GrownMatrix.shrink`; ``explicit``: its explicit parameters, each rebuilt from its init and
+    (`LimitModel.change`, `GrownMatrix.shrink`; ``explicit``: its explicit parameters, each rebuilt from its init and
     its moves, `with_init`): `forward` sets c and returns the held-out rows' reduced logits (r^0) per
     particle half. A step moving the input of a rule degenerate at init (`LimitModel.degenerate_at_init`: a
     normaliser's statistic zero or eps-dominated) is refused through the logits it reaches (`_logits`), with each
@@ -412,7 +411,7 @@ class _Line:
 
     def forward(self, c: float) -> torch.Tensor:
         for key in self.explicit:
-            self.limit.params[key].value = with_init(self.limit.start(key, c), self.limit.moves[key].scale(c))
+            self.limit.params[key].value = with_init(self.limit.param_init[key], self.limit.change(key).scale(c))
         for m, updates, shrink in self.grown:
             m.updates = [_Scaled(u, c) for u in updates] if c else []
             m.shrink = Scalar(c * shrink.coef, shrink.exp) if shrink is not None and c else None
@@ -559,13 +558,14 @@ def _admissible(line: _Line, c: float) -> tuple[torch.Tensor, dict[str, float]]:
 @dataclass
 class _Replica:
     """One run: a and b at h and h / 2 (`_row`), the step h it ran, the stencil's largest rho and what the limit
-    stated; ``radial`` the second differences of ||z||^2 / n at h and h / 2 (`_Line.squared`, `_perp`), ``start``
-    its value at init; ``pilot`` the step it was given, before any halving."""
+    stated; ``radial`` and ``first`` the second and (under decay; 0 by parity without) first differences of
+    ||z||^2 / n at h and h / 2 (`_Line.squared`, `_perp`), ``start`` its value at init; ``pilot`` the step it was given, before any halving."""
     row: list
     stated: tuple[Stated, ...]
     step: float
     reach: float
     radial: tuple
+    first: tuple
     start: float
     pilot: float
 
@@ -584,10 +584,10 @@ def _replica(line: _Line, step: float) -> _Replica:
                        "afresh): the loss is not a smooth function of c")
     q0, beta = line.squared(), line.update_part()
     still = torch.zeros_like(beta[0])       # the readout's own update is linear in c: no second difference
-    curved = 1.0 if line.decays else 0.0     # r0^T fddot is 0 in the limit without decay: no particle noise read
+    curved = 1.0 if line.decays else 0.0     # r0^T fddot and q' vanish by parity without decay: their noise unread
     pilot, last = step, math.inf
     while True:
-        row, radial, reached = [], [], {}
+        row, radial, first, reached = [], [], [], {}
         for c in (step, step / 2):
             (plus, r_plus, q_plus), (minus, r_minus, q_minus) = [(*_admissible(line, s), line.squared())
                                                                  for s in (c, -c)]
@@ -596,6 +596,7 @@ def _replica(line: _Line, step: float) -> _Replica:
                     classes.curvature(f[0], f[1], beta[0], beta[1]).item()
                     - curved * classes.gain(s.mean(0), still).item()]
             radial.append((q_plus - 2 * q0 + q_minus) / c ** 2)
+            first.append(curved * (q_plus - q_minus) / (2 * c))
             for name, r in (*r_plus.items(), *r_minus.items()):
                 reached[name] = max(r, reached.get(name, 0.0))
             reach = max(reached.values(), default=0.0)
@@ -616,12 +617,14 @@ def _replica(line: _Line, step: float) -> _Replica:
         raise LimitRefusal("; ".join(f"a damping regime starts only beyond width ratio {x:g}" for x in unreached))
     stated = tuple(dict.fromkeys(s for where, s in limit.stated
                                  if s is not FIXED_EPS_PARTICLES or reached.get(where, 0.0) > 0))
-    return _Replica(row, stated, step, reach, tuple(radial), q0, pilot)
+    return _Replica(row, stated, step, reach, tuple(radial), tuple(first), q0, pilot)
 
 
 def _run(model, group: str, rules: dict, optimizer, betas, eps: float, virtual: int, seed: int, data: DataLaw, batches,
          step: float | None, weight_decay: float = 0.0) -> _Replica:
-    """One replica (the step ``step``, or the pilot's): its run is released on return, so no two are alive at once."""
+    """One replica (the step ``step``, or the pilot's), its finite-K term added (`_perp`): a_perp = -L_perp'(0) =
+    P (2 k q0 - q'), b_perp = L_perp''(0) = P (q'' - 4 k q' + 2 k^2 q0), with k the readout's own decay (then z, which
+    an untied readout does not read, stays put) or 0. Its run is released on return, so no two are alive at once."""
     line = _stepped(model, group, rules, optimizer, betas, eps, virtual, seed, data, *batches, weight_decay)
     readout = line.readout
     replica = _replica(line, _pilot(lambda c: line.forward(c).mean(0)) if step is None else step)
@@ -630,8 +633,9 @@ def _run(model, group: str, rules: dict, optimizer, betas, eps: float, virtual: 
     op = model.graph.tensors[readout.op.output.name].producer
     decay = _decay(model, group, op, weight_decay)
     perp = _perp(model, group, op, readout.classes, decay)
-    curvature = [r + 2 * decay ** 2 * replica.start for r in replica.radial]
-    replica.row = [x + perp * curvature[i // 2] if i % 2 else x for i, x in enumerate(replica.row)]
+    gain = [2 * decay * replica.start - q for q in replica.first]
+    curvature = [r - 4 * decay * q + 2 * decay ** 2 * replica.start for r, q in zip(replica.radial, replica.first)]
+    replica.row = [x + perp * (curvature if i % 2 else gain)[i // 2] for i, x in enumerate(replica.row)]
     return replica
 
 
