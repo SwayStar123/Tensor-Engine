@@ -2230,7 +2230,9 @@ def _piece_range(piece, record) -> tuple[fx.Node, int, int] | None:
     container, index = piece.args
     if isinstance(container, fx.Node) and op_key(container) in ("split", "chunk", "tensor_split") \
             and isinstance(index, int):
-        source, dim = container.args[0], node_argument(container, "dim", 2, 0)
+        key = op_key(container)
+        source = node_argument(container, "tensor" if key == "split" else "input", 0)
+        dim = node_argument(container, "dim", 2, 0)
         if not (isinstance(source, fx.Node) and op_key(source) == "cat") or not isinstance(dim, int):
             return None
         rank = record[source.name].ndim
