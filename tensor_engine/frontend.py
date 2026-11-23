@@ -346,8 +346,8 @@ class LayoutOps:
 # function a primitive traces (`_leaf_functions`), a pad and an interpolate.
 LAYOUT_OPS = {
     Layout.ANY: LayoutOps(
-        frozenset({"reshape", "view", "flatten", "unsqueeze", "mean", "sum", "amax", "getitem", "softmax", "permute",
-                   "transpose", "movedim", "size", "sym_size.int", "getattr", "get_attribute", "t", "unfold",
+        frozenset({"reshape", "view", "flatten", "unflatten", "unsqueeze", "mean", "sum", "amax", "getitem", "softmax",
+                   "permute", "transpose", "movedim", "size", "sym_size.int", "getattr", "get_attribute", "t", "unfold",
                    "matmul", "expand", "repeat", "repeat_interleave", "roll", "cumsum", "cumprod", *VALUE_FREE}),
         (*POOL_FUNCTIONS, F.group_norm, F.scaled_dot_product_attention, torch.cat),
         frozenset({"mul", "truediv", "div", *SEGMENT_SUMS})),
@@ -1187,6 +1187,9 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     if module is not None:
         raise FrontendError(f"{path or 'model'}: torch parametrizations of {sorted(module.parametrizations)} are not "
                             "traced (the module uses a computed tensor, not its stored parameter)")
+    unknown = sorted(set(free or {}) - {path for path, _ in built[None].named_modules()})
+    if unknown:
+        raise FrontendError(f"free names {unknown}, which are not modules of the base build")
     found: dict[str, str] = {}
     outside: dict[str, frozenset[str]] = {prefix: frozenset() for prefix in stacks or {}}
     stack_members: dict[str, tuple[str, ...]] = {}
@@ -2158,9 +2161,26 @@ def _rms_statistic(node, record):
     return x, len(dims), float(eps), (node, variance, square)
 
 
+def _centred(node, count: int, record) -> fx.Node | None:
+    """``x`` when ``node`` computes ``x - mean(x, its last count axes, keepdim=True)``."""
+    if not isinstance(node, fx.Node) or op_key(node) != "sub" or len(node.args) != 2 or node.kwargs:
+        return None
+    x, mean = node.args
+    if not isinstance(mean, fx.Node) or op_key(mean) != "mean" or mean.args[:1] != (x,) or \
+            mean.kwargs.keys() - {"dim", "keepdim"}:
+        return None
+    dims = mean.kwargs.get("dim", mean.args[1] if len(mean.args) > 1 else None)
+    keepdim = mean.kwargs.get("keepdim", mean.args[2] if len(mean.args) > 2 else False)
+    rank = record[x.name].ndim
+    dims = None if dims is None else {d % rank for d in (dims if isinstance(dims, (tuple, list)) else (dims,))}
+    return x if keepdim is True and dims == set(range(rank - count, rank)) else None
+
+
 def _canonical_rms_norms(gm: fx.GraphModule, record: Mapping[str, Any]) -> bool:
     """Rewrite ``x * rsqrt(mean(x ** 2, trailing, keepdim=True) + eps)`` (or ``x / sqrt(...)``), the hand-written
-    RMS norm, to the identical ``F.rms_norm``; x may be read through identity casts. Returns whether it rewrote."""
+    RMS norm, to the identical ``F.rms_norm``, and the same of a centred ``x - mean(x, trailing, keepdim=True)`` (each
+    use its own subtraction or one), the hand-written layer norm, to ``F.layer_norm``; x may be read through identity
+    casts. Returns whether it rewrote."""
     rewritten = False
     for node in list(gm.graph.nodes):
         if node.kwargs:                                 # options (rounding_mode, out) change the computation
@@ -2175,14 +2195,22 @@ def _canonical_rms_norms(gm: fx.GraphModule, record: Mapping[str, Any]) -> bool:
             if not (isinstance(scale, fx.Node) and op_key(scale) == root and len(scale.args) == 1):
                 continue
             statistic = _rms_statistic(scale.args[0], record)
-            if statistic is None or identity_root(statistic[0]) is not identity_root(value):
+            if statistic is None:
                 continue
             x, count, eps, read = statistic
+            centred = _centred(x, count, record)
+            if centred is not None and centred is _centred(value, count, record):
+                read, x, form = (*read, x, value, x.args[1], value.args[1]), centred, F.layer_norm
+            elif identity_root(x) is identity_root(value):
+                form = F.rms_norm
+            else:
+                continue
+            shape = tuple(record[x.name].shape[-count:])
             with gm.graph.inserting_before(node):
-                norm = gm.graph.call_function(
-                    F.rms_norm, (x, tuple(record[x.name].shape[-count:]), None, eps))
+                norm = gm.graph.call_function(form, (x, shape, None, None, eps) if form is F.layer_norm else
+                                              (x, shape, None, eps))
             node.replace_all_uses_with(norm)
-            for dead in (node, scale, *read):
+            for dead in dict.fromkeys((node, scale, *read)):
                 if not dead.users:
                     gm.graph.erase_node(dead)
             rewritten = True
@@ -5146,6 +5174,8 @@ class _Builder:
             return self.softmax(n1, args[0], node_argument(n1, "dim", 1))
         if n1.op == "call_method" and t in ("view", "reshape") or t in (torch.reshape,):
             return self.reshape(n1, args[0])
+        if n1.op == "call_method" and t == "unflatten" or t is torch.unflatten:
+            return self.reshape(n1, args[0], unflattened=(node_argument(n1, "dim", 1), node_argument(n1, "sizes", 2)))
         if n1.op == "call_method" and t in ("transpose", "permute", "t") \
                 or t in (torch.transpose, torch.permute, torch.t) or t is getattr and n1.args[1] in ("T", "mT"):
             return self.permute(n1, args)
@@ -6493,12 +6523,13 @@ class _Builder:
                                      bias=bias, roles=op_roles(n, roles), obstacle=obstacle)
         return attended
 
-    def reshape(self, n, x: Value) -> Value:
+    def reshape(self, n, x: Value, unflattened: tuple | None = None) -> Value:
         """Regroup axes. Input and output axes are matched into groups with equal size products
         (at both widths); each group's output axes take the role of the group's largest input
         axis. So splitting heads keeps features, token merge (2x2 positions folded with the
         channels) gives features, and token split (features unfolded next to positions) gives
-        positions again."""
+        positions again. ``unflattened``: (dim, sizes) of ``x.unflatten(dim, sizes)``, the reshape keeping the other
+        axes."""
         if self.shapes(n) == self.shapes(n.args[0]) and x.physical_axes is None \
                 and x.part_roles() == x.storage_axes:
             return x                            # the identity, e.g. flattened token rows flattened again
@@ -6507,6 +6538,9 @@ class _Builder:
             shape_args = shape_args[0].args     # a torch.Size built from sizes, e.g. x.size()[:-1] + (n,)
         if len(shape_args) == 1 and isinstance(shape_args[0], (tuple, list)):
             shape_args = shape_args[0]
+        if unflattened is not None:
+            dim, sizes = unflattened[0] % len(x.axes), tuple(unflattened[1])
+            shape_args = (None,) * dim + sizes + (None,) * (len(x.axes) - dim - 1)
 
         def runtime_expression(value):
             direct = self.runtime_extent(value)
@@ -6538,6 +6572,9 @@ class _Builder:
             runtime_shape = [axis.runtime_position for axis in shaped.axes]
         else:
             runtime_shape = [runtime_expression(size) for size in shape_args]
+        if unflattened is not None:     # the kept axes keep their extents
+            runtime_shape = [axis.runtime_position for axis in x.axes[:dim]] + runtime_shape[dim:dim + len(sizes)] + [
+                axis.runtime_position for axis in x.axes[dim + 1:]]
         one = tuple([1] * len(self.records))
         mul = lambda p, q: [x * y for x, y in zip(p, q)]  # noqa: E731
         order = lambda p: tuple(reversed(p))              # noqa: E731
@@ -7049,10 +7086,10 @@ class _Builder:
                     raise FrontendError(f"{n.name}: concatenated physical axis {dim} has no runtime source and "
                                         f"differs between builds {sizes}")
                 extents.append(extent if extent is not None else sizes[0])
-            lineage = canonical_extent(("add", *extents))     # literal extents fold: a fixed axis
+            lineage = ("add", *extents)
+            fixed = isinstance(canonical_extent(lineage), int)     # literal extents only: a fixed axis
             axes[dim] = Axis(x.axes[dim].role,
-                             runtime_position=lineage if x.axes[dim].role == "pos" and isinstance(lineage, tuple)
-                             else None,
+                             runtime_position=lineage if x.axes[dim].role == "pos" and not fixed else None,
                              source_extent=lineage)
             execution_axis = dim if x.physical_axes is not None or dim <= 1 else None
             tensor = self.g.concat([v.tensor for v in parts], x.tensor.dims, n.name, along="positions",

@@ -104,9 +104,10 @@ def _created(value: torch.Tensor, *sources: nn.Parameter) -> nn.Parameter:
     return parameter
 
 
-def _replace(model: nn.Module, matches: Callable[[nn.Module], bool], make: Callable[[nn.Module], nn.Module]):
-    """``model`` with every module ``matches`` accepts replaced by ``make(module)`` (None: none matched)."""
-    found = [(path, m) for path, m in model.named_modules(remove_duplicate=False) if path and matches(m)]
+def _replace(model: nn.Module, matches: Callable[[str, nn.Module], bool], make: Callable[[nn.Module], nn.Module]):
+    """``model`` with every module ``matches(path, module)`` accepts replaced by ``make(module)`` (None: none
+    matched)."""
+    found = [(path, m) for path, m in model.named_modules(remove_duplicate=False) if path and matches(path, m)]
     made = {}
     for path, m in found:
         parent, _, name = path.rpartition(".")
@@ -116,18 +117,39 @@ def _replace(model: nn.Module, matches: Callable[[nn.Module], bool], make: Calla
 
 
 def linear_form(form: str):
-    return lambda model, inputs: _replace(model, lambda m: type(m) is nn.Linear, lambda m: _Linear(m, form))
+    return lambda model, inputs: _replace(model, lambda _, m: type(m) is nn.Linear, lambda m: _Linear(m, form))
 
 
 def manual_norms(model, inputs):
-    plain = lambda m: (type(m) is nn.LayerNorm and len(m.normalized_shape) == 1 or  # noqa: E731
+    plain = lambda _, m: (type(m) is nn.LayerNorm and len(m.normalized_shape) == 1 or  # noqa: E731
                        type(m) is nn.RMSNorm and len(m.normalized_shape) == 1)
     return _replace(model, plain, lambda m: _LayerNorm(m) if isinstance(m, nn.LayerNorm) else _RMSNorm(m))
 
 
-def split_linears(k: int, interleaved: bool):
-    return lambda model, inputs: _replace(model, lambda m: type(m) is nn.Linear and m.out_features % k == 0,
-                                          lambda m: _SplitLinear(m, k, interleaved))
+class Planned:
+    """A rewrite whose choices depend on sizes: it records what it could rewrite (``found``, keyed alike in every
+    block of a stack) and rewrites only ``only`` (`compare` sets it to what every build allows, so all builds are
+    rewritten alike; None: all it can)."""
+
+    def __init__(self):
+        self.only, self.found = None, set()
+
+    def allowed(self, key) -> bool:
+        self.found.add(key)
+        return self.only is None or key in self.only
+
+
+class SplitLinears(Planned):
+    """Every nn.Linear whose rows split into ``k`` equal parts as `_SplitLinear`."""
+
+    def __init__(self, k: int, interleaved: bool):
+        super().__init__()
+        self.k, self.interleaved = k, interleaved
+
+    def __call__(self, model, inputs):
+        splits = {path for path, m in model.named_modules() if type(m) is nn.Linear and m.out_features % self.k == 0
+                  and self.allowed(".".join("#" if atom.isdigit() else atom for atom in path.split(".")))}
+        return _replace(model, lambda path, m: path in splits, lambda m: _SplitLinear(m, self.k, self.interleaved))
 
 
 # ----- graph rewrites --------------------------------------------------------------------------------------------
@@ -146,18 +168,42 @@ class _ChildrenAsCalls(fx.Tracer):
         return True
 
 
+def _none_arguments(model: nn.Module, inputs: tuple) -> dict[nn.Module, frozenset] | None:
+    """Each user module's forward arguments passed as None in a run on ``inputs`` (None: a module called with
+    different ones, which one graph cannot serve)."""
+    found, hooks = {}, []
+
+    def record(m, args, kwargs):
+        bound = inspect.signature(type(m).forward).bind(m, *args, **kwargs)
+        bound.apply_defaults()
+        found.setdefault(m, set()).add(frozenset(k for k, v in bound.arguments.items() if v is None))
+
+    for m in model.modules():
+        if _user(m):
+            hooks.append(m.register_forward_pre_hook(record, with_kwargs=True))
+    with torch.no_grad():
+        model(*inputs)
+    for hook in hooks:
+        hook.remove()
+    return None if any(len(calls) > 1 for calls in found.values()) else {m: next(iter(c)) for m, c in found.items()}
+
+
 def _graphs(model: nn.Module, inputs: tuple) -> dict[str, fx.GraphModule] | None:
-    """Each user module's own forward graph, its nodes annotated with ``tensor_meta`` from running ``inputs`` (None:
-    a user module's forward does not trace this way)."""
+    """Each called user module's own forward graph (its None arguments constant), its nodes annotated with
+    ``tensor_meta`` from running ``inputs`` (None: a user module's forward does not trace this way)."""
+    nones = _none_arguments(model, inputs)
+    if nones is None:
+        return None
     graphs = {}
     for path, m in model.named_modules():
-        if not _user(m) or isinstance(m, (nn.ModuleList, nn.ModuleDict)):
+        if m not in nones:
             continue
         try:
-            graphs[path] = fx.GraphModule(m, _ChildrenAsCalls().trace(m))
-            object.__setattr__(graphs[path], "metamorphic_module", m)
+            graph = _ChildrenAsCalls().trace(m, concrete_args=dict.fromkeys(nones[m]))
         except Exception:   # noqa: BLE001  (a forward plain fx cannot trace: this rewrite does not apply)
             return None
+        graphs[path] = fx.GraphModule(m, graph)
+        object.__setattr__(graphs[path], "metamorphic_module", m)
     _install(graphs, record=True)
     with torch.no_grad():
         model(*inputs)
@@ -224,7 +270,7 @@ def _adds(form: str):
     return edit
 
 
-def _identities(form: str):
+def _identities(form: str, at_user_calls: bool = False):
     def wrap(graph, x):
         if form == "mul1":
             return graph.call_function(operator.mul, (x, 1))
@@ -233,7 +279,9 @@ def _identities(form: str):
         return graph.call_method("flatten", (graph.call_method("unflatten", (x, -1, (2, -1))), -2))
 
     def edit(gm, m):
-        found = [n for n in gm.graph.nodes if n.op in ("call_module", "placeholder") and _tensor(n)
+        found = [n for n in gm.graph.nodes if _tensor(n) and (
+                    n.op == "placeholder" and not at_user_calls
+                    or n.op == "call_module" and _user(gm.get_submodule(n.target)) == at_user_calls)
                  and (form != "transpose2" or len(n.meta["tensor_meta"].shape) >= 2)
                  and (form != "reshape" or n.meta["tensor_meta"].shape[-1] % 2 == 0)]
         for n in found:
@@ -247,8 +295,11 @@ def _identities(form: str):
 
 
 def reordered(gm, m):
-    """Another topological order: always the latest-written ready node first (independent branches swap)."""
+    """Another topological order: always the latest-written ready node first (independent branches swap); none where
+    a node is impure (in place, random), whose order matters."""
     nodes = list(gm.graph.nodes)
+    if any(n.op not in ("placeholder", "output") and n.is_impure() for n in nodes):
+        return False
     position = {n: i for i, n in enumerate(nodes)}
     pending = {n: len(set(n.all_input_nodes)) for n in nodes}
     ready = [n for n in nodes if pending[n] == 0 and n.op != "placeholder"]
@@ -279,7 +330,8 @@ def narrowed(gm, m):
     """Tensor slices and equal-size splits written as ``torch.narrow``."""
     changed = False
     for n in list(gm.graph.nodes):
-        if n.op == "call_method" and n.target == "split" and _tensor(n.args[0]) and isinstance(n.args[1], int):
+        if n.op == "call_method" and n.target == "split" and len(n.args) > 1 and _tensor(n.args[0]) \
+                and isinstance(n.args[1], int):
             dim = n.kwargs.get("dim", n.args[2] if len(n.args) > 2 else 0)
             size, x = n.args[1], n.args[0]
             if not all(u.op == "call_function" and u.target is operator.getitem for u in n.users):
@@ -331,16 +383,16 @@ def _view_forms(gm, m):
     return changed
 
 
-class FusedSiblings:
+class FusedSiblings(Planned):
     """Sibling nn.Linear children of one module applied to one input (same fan-in and bias) as one linear whose output
     is sliced back: blocked, or (equal sizes) interleaved row by row. A group fuses in every build or in none
     (``only``: the groups `compare` found fusable in each build; None: every fusable group)."""
 
     def __init__(self, interleaved: bool):
-        self.interleaved, self.only, self.found = interleaved, None, set()
+        super().__init__()
+        self.interleaved = interleaved
 
     def __call__(self, model, inputs):
-        self.found = set()
         return graph_rewrite(self.edit)(model, inputs)
 
     def edit(self, gm, m):
@@ -356,8 +408,7 @@ class FusedSiblings:
             if len(members) < 2 or len({id(c) for c in linears}) < len(linears) or (
                     self.interleaved and len({c.out_features for c in linears}) > 1):
                 continue
-            self.found.add((type(m).__qualname__, target))
-            if self.only is not None and (type(m).__qualname__, target) not in self.only:
+            if not self.allowed((type(m).__qualname__, target)):
                 continue
             fused = nn.Linear(linears[0].in_features, sum(c.out_features for c in linears),
                               bias=linears[0].bias is not None)
@@ -393,7 +444,6 @@ class FusedSiblings:
 def explicit_sharing(gm, m):
     """A child nn.Linear whose weight is another module's parameter (tied) written as ``F.linear`` on that module's
     parameter, the child removed."""
-    root_names = {}
     changed = False
     for n in list(gm.graph.nodes):
         child = getattr(m, n.target, None) if n.op == "call_module" and "." not in n.target else None
@@ -403,7 +453,6 @@ def explicit_sharing(gm, m):
                       if p is child.weight and not name.startswith(n.target + ".")), None)
         if owner is None:
             continue
-        root_names[n.target] = owner
         with gm.graph.inserting_before(n):
             weight = gm.graph.get_attr(owner)
             y = gm.graph.call_function(F.linear, (n.args[0], weight))
@@ -460,8 +509,8 @@ REWRITES: dict[str, Callable] = {
     "linear_einsum": linear_form("einsum"),
     "linear_matmul": linear_form("matmul"),
     "manual_norms": manual_norms,
-    "split_blocked3": split_linears(3, False),
-    "split_interleaved2": split_linears(2, True),
+    "split_blocked3": SplitLinears(3, False),
+    "split_interleaved2": SplitLinears(2, True),
     "rename_opaque": renamed(False),
     "rename_swapped": renamed(True),
     "add_torch": graph_rewrite(_adds("torch.add")),
@@ -470,6 +519,7 @@ REWRITES: dict[str, Callable] = {
     "identity_mul1": graph_rewrite(_identities("mul1")),
     "identity_transpose2": graph_rewrite(_identities("transpose2")),
     "identity_reshape": graph_rewrite(_identities("reshape")),
+    "identity_between_modules": graph_rewrite(_identities("mul1", at_user_calls=True)),
     "reordered": graph_rewrite(reordered),
     "narrowed": graph_rewrite(narrowed),
     "view_forms": graph_rewrite(_view_forms),
@@ -495,7 +545,7 @@ class Case:
 @dataclass(frozen=True)
 class Mismatch:
     param: str          # the rewritten model's parameter
-    sources: tuple      # the original parameters it holds rows of
+    source: str         # the original parameter it holds rows of
     gauge: str
     field: str
     original: str
@@ -503,14 +553,19 @@ class Mismatch:
 
 
 def _rewritten_build(case: Case, rewrite: Callable) -> Callable:
+    """``case.build`` followed by ``rewrite``, each build checked to compute what it computed before."""
     def build(**config):
         model = case.build(**config)
         state = torch.get_rng_state()
         inputs = case.example(model)
         torch.set_rng_state(state)
+        with torch.no_grad():
+            expected = model(*inputs)
         out = rewrite(model, inputs)
         if out is None:
             raise _NotApplicable
+        with torch.no_grad():
+            torch.testing.assert_close(out(*inputs), expected, rtol=1e-5, atol=1e-5)
         return out
     return build
 
@@ -536,24 +591,20 @@ def sources(names: dict[nn.Parameter, str], rewritten: nn.Module) -> dict[str, t
 
 
 def semantics_preserved(case: Case, rewrite: Callable) -> tuple | None:
-    """(the base build's parameter names, its modules by path, its rewrite) after checking both compute the same outputs (None: the
-    rewrite does not apply)."""
+    """The base build's parameter names and modules by path, and its rewrite (checked by `_rewritten_build`; None:
+    the rewrite does not apply)."""
     base = {a: v[0] for a, v in case.axes.items()}
     torch.manual_seed(0)
     original = case.build(**base)
-    inputs = case.example(original)
-    with torch.no_grad():
-        expected = original(*inputs)
     names = {}
     for name, p in original.named_parameters(remove_duplicate=False):
         names.setdefault(p, name)
-    paths = {path: m for path, m in original.named_modules()}
-    rewritten = rewrite(original, inputs)
-    if rewritten is None:
+    paths = dict(original.named_modules())
+    torch.manual_seed(0)
+    try:
+        rewritten = _rewritten_build(replace(case, build=lambda **_: original), rewrite)(**base)
+    except _NotApplicable:
         return None
-    with torch.no_grad():
-        got = rewritten(*inputs)
-    torch.testing.assert_close(got, expected, rtol=1e-5, atol=1e-5)
     return names, paths, rewritten
 
 
@@ -565,49 +616,83 @@ def _moved(free: dict | None, paths: dict[str, nn.Module], rewritten: nn.Module)
     return {now.get(id(paths[path]), path): axes for path, axes in free.items()}
 
 
-def _fusable_in_every_build(case: Case, rewrite: FusedSiblings) -> set:
-    """The groups ``rewrite`` can fuse at the base and at each axis's second value."""
+def _in_every_build(case: Case, rewrite: Planned) -> set:
+    """What ``rewrite`` can rewrite at the base and at each axis's second value."""
     base = {a: v[0] for a, v in case.axes.items()}
     found = None
     for config in [base, *({**base, a: v[1]} for a, v in case.axes.items())]:
         model = case.build(**config)
+        rewrite.found = set()
         rewrite(model, case.example(model))
         found = rewrite.found if found is None else found & rewrite.found
     return found
 
 
-def compare(case: Case, name: str, reference=None) -> list[Mismatch] | None:
-    """The rule mismatches between ``case`` and its ``name`` rewrite (None: the rewrite does not apply). A rewritten
-    parameter holding rows of several originals is compared with each of them; a fused parameter whose sources'
-    rules differ cannot match them all and is reported against each."""
+def _coefficients(rule, tied: bool = False) -> tuple[str, ...]:
+    """The compared fields; ``tied``: without eps, which a fused parameter sizes at its smallest slice's gradient
+    under its one rule (`parts.row_block_steps`), not at any slice's own."""
+    return tuple(str(getattr(rule, field)) for field in COMPARED if not (tied and field == "eps"))
+
+
+@dataclass(frozen=True)
+class Comparison:
+    """The rules' ``mismatches`` across a rewrite. ``tied``: parameters fused on one side whose slices' rules differ on
+    the other: one rule must serve every slice, so it must be one slice's (a ``fused`` mismatch otherwise), and the
+    rest of the network may adapt to the tie: its other differences are ``adapted``, not mismatches."""
+    mismatches: tuple[Mismatch, ...]
+    tied: tuple[str, ...] = ()
+    adapted: tuple[Mismatch, ...] = ()
+
+
+def compare(case: Case, name: str, reference=None) -> Comparison | None:
+    """The rules of ``case`` against those of its ``name`` rewrite, each rendered by the same gauges (so a difference
+    is never a gauge's), parameter by parameter through `sources` (None: the rewrite does not apply). Roles are
+    compared between one-to-one parameters: a fused one's role is every slice's."""
     rewrite = copy.copy(REWRITES[name])
-    if isinstance(rewrite, FusedSiblings):
-        rewrite.only = _fusable_in_every_build(case, rewrite)
+    if isinstance(rewrite, Planned):
+        rewrite.only = _in_every_build(case, rewrite)
     pair = semantics_preserved(case, rewrite)
     if pair is None:
         return None
     names, paths, rewritten = pair
+    free = _moved(case.free, paths, rewritten)
+    if free is not None and not set(free) <= {path for path, _ in rewritten.named_modules()}:
+        return None     # the rewrite removed a module the user declared free
     traced, _, rules = reference or rules_of(case, case.build)
     try:
-        new_traced, _, new_rules = rules_of(replace(case, free=_moved(case.free, paths, rewritten)),
-                                            _rewritten_build(case, rewrite))
+        new_traced, _, new_rules = rules_of(replace(case, free=free), _rewritten_build(case, rewrite))
     except _NotApplicable:
         return None
-    mismatches = []
-    for new_name, origin in sources(names, rewritten).items():
-        engine_new = new_traced.engine_name(new_name)
-        for gauge, table in new_rules.items():
-            if engine_new not in table:
+    every = [(new_traced.engine_name(new), traced.engine_name(old))
+             for new, origin in sources(names, rewritten).items() for old in origin]
+    mismatches, tied = [], []
+    for gauge, table in new_rules.items():
+        edges = [(new, old) for new, old in every if new in table and old in rules[gauge]]
+        mismatches += [Mismatch(new, old, gauge, "presence", "a rule" if new in table else "none",
+                                "a rule" if old in rules[gauge] else "none")
+                       for new, old in every if (new in table) != (old in rules[gauge])]
+        mismatches += [Mismatch("", old, gauge, "presence", "a rule", "no parameter")
+                       for old in set(rules[gauge]) - {o for _, o in every}]
+        parts = {old: {n for n, o in edges if o == old} for _, old in edges}
+        whole = {new: {o for n, o in edges if n == new} for new, _ in edges}
+        for new, old in edges:
+            group = ({_coefficients(rules[gauge][o]) for o in whole[new]} if len(whole[new]) > 1
+                     else {_coefficients(table[n]) for n in parts[old]})
+            if len(group) > 1:      # a fused parameter, its slices' rules differing (either side of the rewrite)
+                tied.append(new if len(whole[new]) > 1 else old)
+                many, few = (whole[new], [new]) if len(whole[new]) > 1 else (parts[old], [old])
+                one, other = (table, rules[gauge]) if len(whole[new]) > 1 else (rules[gauge], table)
+                if not {_coefficients(one[f], True) for f in few} <= {_coefficients(other[m], True) for m in many}:
+                    mismatches.append(Mismatch(new, old, gauge, "fused", "a slice's rule", str(_coefficients(
+                        one[few[0]], True))))
                 continue
-            for source in origin:
-                old = rules[gauge].get(traced.engine_name(source))
-                if old is None:
-                    mismatches.append(Mismatch(engine_new, origin, gauge, "presence", "absent", "present"))
-                    continue
-                for field in COMPARED + ("role",):
-                    a, b = getattr(old, field), getattr(table[engine_new], field)
-                    if field == "role":
-                        a, b = getattr(a, "role_key", a), getattr(b, "role_key", b)
-                    if str(a) != str(b):
-                        mismatches.append(Mismatch(engine_new, origin, gauge, field, str(a), str(b)))
-    return mismatches
+            fields = COMPARED + (("role",) if len(whole[new]) == len(parts[old]) == 1 else ())
+            for field in fields:
+                a, b = getattr(rules[gauge][old], field), getattr(table[new], field)
+                if field == "role":
+                    a, b = a.role_key, b.role_key
+                if str(a) != str(b):
+                    mismatches.append(Mismatch(new, old, gauge, field, str(a), str(b)))
+    checked = [m for m in mismatches if not tied or m.field in ("fused", "presence")]
+    return Comparison(tuple(checked), tuple(dict.fromkeys(tied)),
+                      tuple(m for m in mismatches if m not in checked))

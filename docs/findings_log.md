@@ -3,6 +3,33 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-23 — Metamorphic rewrites: six structure-reading gaps, the fused-slice relation
+
+`tests/metamorphic.py` rewrites a module into the same function written another way (22 rewrites: Linear forms,
+hand-written norms, row splits and sibling fusions, renames, residual-sum forms, identity ops, reordering, slicing and
+view forms, explicit weight sharing) and compares the rules parameter by parameter, both sides rendered by the same
+gauges. A sweep over the zoo and cl-blind-w6's P420 models (13; ngpt's own derivation is refused): 230 pairs apply,
+167 agree, 3 mismatch, 60 refused. Fixed: einsum ellipses and implicit outputs, `torch.narrow`, `unflatten`, a
+stack-sum residual, the hand-written layer norm, a constant-extent concat read as a runtime position, a `free` name
+that is no module (silently ignored). Open (pinned in `tests/test_metamorphic.py` `KNOWN`):
+- (a) an op on the stream inside a block (`x * 1` first) loses the residual; one between stacked blocks breaks the
+  stack.
+- (b) `torch.stack([a, b], -1).flatten(-2)` of features beside positions: the stacked axis enters as a position, so
+  the graph check refuses the trace (output off by O(1)).
+- (c) GPT with LayerNorm written out (`F.layer_norm`, then gain and bias) inits the residual-branch biases at
+  L^-1/2; the module form at L^-1.
+- (d) a conv bias before BatchNorm is stepped once the conv output is transposed twice (the conv output records no
+  executed layout, so the permutation is not read as moving positions only).
+- (e) a feature regroup after a conv is refused; (f) a fused projection of width and fixed rows (GQA's fused qkv,
+  Mamba's dt / B / C) is refused: its rows are not one power law.
+- Also refused: `torch.finfo(x.dtype).eps` as a norm eps (graph check 5e-7), `x.var(...)` in a layer norm, a rope's
+  table products summed as a list.
+
+Fusing q, k, v whose own rules differ (fixed heads: q / k n^-3/4, v n^-1/2) is not a bug: one rule serves every
+slice, the engine takes q / k's with each slice maximal given the rest (`parts.check`), and the output projection
+adapts. The suite checks that a fused rule is one slice's, eps aside (`parts.row_block_steps` sizes it at the smallest
+slice's gradient).
+
 ## 2026-11-20 — A plain norm stack's final gain and small vocabularies miss the executed first step
 
 `tests/test_first_step_mhc.py` `norm_stack` (embed → norm → MLP → norm → head, no streams), 48 hashed seeds: ln_f's

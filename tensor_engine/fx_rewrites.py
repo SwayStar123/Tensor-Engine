@@ -42,9 +42,29 @@ def out_of_place_augmented(gm: fx.GraphModule, record: Mapping[str, Any]) -> boo
     return bool(augmented)
 
 
+def _summed_stack(gm: fx.GraphModule, stack: fx.Node, total: fx.Node) -> bool:
+    """Rewrite ``torch.stack(xs, dim).sum(dim)`` to ``xs[0] + xs[1] + ...`` (a list-accumulated residual sum); returns
+    whether it did."""
+    tensors, dim = node_argument(stack, "tensors", 0), node_argument(stack, "dim", 1, 0)
+    if stack.kwargs.keys() - {"tensors", "dim"} or not isinstance(tensors, (tuple, list)) or len(tensors) < 2 \
+            or op_key(total) != "sum" or total.args[:1] != (stack,) or total.kwargs.keys() - {"dim"} \
+            or node_argument(total, "dim", 1) != dim or len(total.args) > 2:
+        return False
+    with gm.graph.inserting_before(total):
+        added = functools.reduce(lambda a, b: gm.graph.call_function(operator.add, (a, b)), tensors)
+    added.meta = dict(total.meta)
+    total.replace_all_uses_with(added)
+    gm.graph.erase_node(total)
+    gm.graph.erase_node(stack)
+    return True
+
+
 def stacks_as_cat(gm: fx.GraphModule) -> fx.GraphModule:
-    """Rewrite ``torch.stack(xs, dim)`` to its definition ``torch.cat([x.unsqueeze(dim) for x in xs], dim)``, keeping
-    the stack's name and module path (every trace of a module rewrites it alike, so structural positions agree)."""
+    """Rewrite ``torch.stack(xs, dim).sum(dim)`` to the sum of ``xs`` and any other ``torch.stack(xs, dim)`` to its
+    definition ``torch.cat([x.unsqueeze(dim) for x in xs], dim)``, keeping the stack's name and module path (every
+    trace of a module rewrites it alike, so structural positions agree)."""
+    summed = [node for node in list(gm.graph.nodes) if node.op == "call_function" and node.target is torch.stack
+              and len(node.users) == 1 and _summed_stack(gm, node, next(iter(node.users)))]
     stacks = [node for node in gm.graph.nodes if node.op == "call_function" and node.target is torch.stack]
     for node in stacks:
         tensors = node_argument(node, "tensors", 0)
@@ -60,7 +80,7 @@ def stacks_as_cat(gm: fx.GraphModule) -> fx.GraphModule:
         name = node.name
         gm.graph.erase_node(node)
         joined._rename(name)
-    if stacks:
+    if summed or stacks:
         gm.recompile()
     return gm
 
@@ -92,8 +112,12 @@ def narrows_as_slices(gm: fx.GraphModule) -> fx.GraphModule:
         if not isinstance(dim, int):
             raise FrontendError(f"{node.name}: torch.narrow needs a literal dim")
         with gm.graph.inserting_before(node):
-            stop = start + length if isinstance(start, int) and isinstance(length, int) else \
-                gm.graph.call_function(operator.add, (start, length))
+            if isinstance(start, int) and isinstance(length, int):
+                stop = None if start < 0 and start + length == 0 else start + length    # x[-k:0] would be empty
+            elif isinstance(start, int) and start < 0:
+                raise FrontendError(f"{node.name}: torch.narrow with a negative start and a traced length")
+            else:
+                stop = gm.graph.call_function(operator.add, (start, length))
             index = (*[slice(None)] * dim, slice(start, stop)) if dim >= 0 else \
                 (Ellipsis, slice(start, stop), *[slice(None)] * (-dim - 1))
             sliced = gm.graph.call_function(operator.getitem, (x, index))

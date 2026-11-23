@@ -294,6 +294,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     `W_probe_out` −0.33 ± 0.09 vs 0 under Adam / width (band 0.23); not shrunk.
 - **P0.10.3 Frontend reach.** The largest gap between "any architecture" and what traces today.
   → `research/library.md` "Reach roadmap" and "P0.10.3"
+  - the metamorphic suite's open pairs (`tests/test_metamorphic.py` `KNOWN`; findings 2026-11-23 "Metamorphic
+    rewrites"): ops on the stream and between blocks, interleaved feature stacks, LayerNorm-form bias init, a conv
+    output's layout, width + fixed fused rows;
   - data masks (runtime padding, packed documents): needs a visible-count law stated as an input;
   - MoE as libraries write it (grouped_mm, per-expert biases, capacity, stacked expert weights);
   - norms over batch / group axes (BatchNorm / GroupNorm init, first step, TP limit, unit-scaling constants);

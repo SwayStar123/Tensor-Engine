@@ -13,15 +13,17 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from tensor_engine import Mono, derive
+from tensor_engine import ADAM, Mono, derive, derive_for, parameterize
 from tensor_engine.assumptions import LOADED_COMPARISON_SDS, bounded_data, subgaussian_input
 from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import _check_graph, _exact_record, _symbolic_trace, trace
+from tensor_engine.fx_rewrites import explicit_equation
 from tensor_engine.graph import Count, Dim
 from tensor_engine.primitives.act import range_claims
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.primitives.rope import rotary
 from tests.cached import cache
+from tests.metamorphic import COMPARED
 
 TOKENS = lambda m: (torch.randn(2, 4, m.width),)  # noqa: E731
 
@@ -1988,10 +1990,9 @@ def test_einsum_lowerings_keep_the_users_node_names():
     ("btf,of->bt", "sums label 'o' of one operand alone"),
     ("btf,tf->b", "lowered to one matmul: one contracted label"),
     ("btf,tf->bt", "lowered to one matmul: one contracted label"),
-    ("...f,of->...o", "needs an explicit output and no ellipsis"),
     ("btt,of->bto", "repeats a label in one operand"),
     ("btf,of->btfo", "an einsum with no contracted label (an outer product) is modelled only as rope's angle table"),
-], ids=["reduction", "two_contracted", "matrix_vector", "ellipsis", "diagonal", "outer"])
+], ids=["reduction", "two_contracted", "matrix_vector", "diagonal", "outer"])
 def test_einsum_outside_one_batched_matmul_is_refused(equation, reason):
     class Einsum(nn.Module):
         def __init__(self, width):
@@ -2005,3 +2006,54 @@ def test_einsum_outside_one_batched_matmul_is_refused(equation, reason):
 
     with pytest.raises(FrontendError, match=re.escape(reason)):
         trace(Einsum, TOKENS, (8, 16), {"x": "BTF"})
+
+
+@pytest.mark.parametrize("equation, shapes", [
+    ("...i,oi->...o", [(2, 3, 4), (5, 4)]), ("bij,bjk", [(2, 3, 4), (2, 4, 5)]), ("Bi,iA", [(3, 4), (4, 5)]),
+    ("...ij,...jk->...ik", [(6, 2, 3, 4), (2, 4, 5)]), ("b...d,bd->b...", [(2, 3, 4, 5), (2, 5)]),
+    ("i...", [(3, 4, 5)]),
+])
+def test_an_einsum_spelt_out_computes_the_same(equation, shapes):
+    operands = [torch.randn(*shape) for shape in shapes]
+    explicit = explicit_equation(equation, [len(shape) for shape in shapes])
+    assert "." not in explicit and "->" in explicit
+    torch.testing.assert_close(torch.einsum(explicit, *operands), torch.einsum(equation, *operands))
+
+
+class _Forms(nn.Module):
+    """One projection read through ``form``: the plain form, or the same function written another way."""
+
+    def __init__(self, width, form):
+        super().__init__()
+        self.width, self.form, self.a, self.b = width, form, nn.Linear(width, width), nn.Linear(width, width)
+        self.c = nn.Linear(width // 2, width)
+
+    def forward(self, x):
+        h, width = self.a(x), self.width
+        if self.form == "einsum":
+            h = torch.einsum("...i,oi->...o", h, self.b.weight)
+        elif self.form == "linear":
+            h = F.linear(h, self.b.weight)
+        elif self.form == "narrow":
+            h = self.c(torch.narrow(self.b(h), -1, -width // 2, width // 2))
+        elif self.form == "slice":
+            h = self.c(self.b(h)[..., width // 2:])
+        elif self.form == "unflatten":
+            h = self.b(h).unflatten(-1, (-1, 4)).flatten(-2)
+        elif self.form == "view":
+            h = self.b(h).view(*h.shape[:-1], -1, 4).flatten(-2)
+        elif self.form == "stack_sum":
+            h = torch.stack([h, self.b(h)]).sum(0)
+        else:
+            h = h + self.b(h)
+        return h
+
+
+@pytest.mark.parametrize("form, plain", [("einsum", "linear"), ("narrow", "slice"), ("unflatten", "view"),
+                                         ("stack_sum", "add")])
+def test_an_equivalent_form_gets_the_plain_forms_rules(form, plain):
+    rules = [parameterize(derive_for(trace(lambda w, f=f: _Forms(w, f), TOKENS, (8, 16), {"x": "BTF"}).graph, ADAM),
+                          ADAM) for f in (form, plain)]
+    fields = lambda r: {k: [str(getattr(rule, f)) for f in COMPARED] + [rule.role.role_key]  # noqa: E731
+                        for k, rule in r.items()}
+    assert fields(rules[0]) == fields(rules[1])
