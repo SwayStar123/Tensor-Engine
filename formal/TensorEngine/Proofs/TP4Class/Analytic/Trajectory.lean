@@ -109,6 +109,75 @@ theorem trajectory_mup (φ : ℝ → ℝ) (u : Routine d) (ξ : Input d) (loss :
     let v := Training.traj φ (deriv φ) (deriv loss) u.η ξ z.1 t
     w.input = v.1 ∧ w.readout = (fun i => (1 / n : ℝ) * v.2 i) ∧
       ∀ ζ, w.f φ ζ = Training.out φ (1 / n) v.1 v.2 ζ := by
-  sorry
+  have ha₀ : (muP 1).a 0 = -(1 / 2 : ℝ) := by
+    change Fin.lastCases (motive := fun _ => ℝ) (1 / 2)
+      (fun i : Fin 1 => 0 - AbcParam.firstIndicator i / 2) (Fin.castSucc (0 : Fin 1)) = _
+    rw [Fin.lastCases_castSucc]
+    norm_num [AbcParam.firstIndicator]
+  have ha₁ : (muP 1).a (Fin.last 1) = (1 / 2 : ℝ) := by
+    simp only [muP, uniform, Fin.lastCases_last]
+  have hinit₀ : (muP 1).initCost 0 = 0 := by
+    change (muP 1).a 0 + (1 / 2 - 0) = 0
+    norm_num [ha₀]
+  have hinit₁ : (muP 1).initCost (Fin.last 1) = 1 := by
+    change (muP 1).a (Fin.last 1) + (1 / 2 - 0) = 1
+    norm_num [ha₁]
+  have hstep₀ : widthScale n ((muP 1).stepCost 0) = (n : ℝ) := by
+    have hcost : (muP 1).stepCost 0 = -1 := by
+      change 2 * (muP 1).a 0 + 0 = -1
+      norm_num [ha₀]
+    rw [hcost, widthScale, neg_neg, Real.rpow_one]
+  have hscale₁ : widthScale n 1 = (1 / n : ℝ) := by
+    rw [widthScale, Real.rpow_neg_one, one_div]
+  have hstep₁ : (muP 1).stepCost (Fin.last 1) = 1 := by
+    change 2 * (muP 1).a (Fin.last 1) + 0 = 1
+    norm_num [ha₁]
+  have hlast : Fin.last 0 = (0 : Layer 0) := rfl
+  have hid_eq (w : Weights 0 d n) (ζ : Input d) :
+      w.h φ ζ (Fin.last 0) = Training.hid w.input ζ := by
+    rw [hlast, Weights.h, Fin.induction_zero]
+  have out_eq (w : Weights 0 d n) (U : Fin n → Fin d → ℝ) (v : Fin n → ℝ)
+      (hU : w.input = U) (hv : w.readout = fun i => (1 / n : ℝ) * v i) (ζ : Input d) :
+      w.f φ ζ = Training.out φ (1 / n) U v ζ := by
+    simp only [Weights.f, Weights.x, Training.out, Ops.linear_apply, hid_eq, hU, hv, mul_one]
+    rw [mul_comm _ (1 / (n : ℝ)), Finset.mul_sum]
+    exact Finset.sum_congr rfl (fun i _ => mul_assoc _ _ _)
+  let w := trajectory (muP 1) φ u z
+  let v := Training.traj φ (deriv φ) (deriv loss) u.η ξ z.1
+  change (w t).input = (v t).1 ∧ (w t).readout = (fun i => (1 / n : ℝ) * (v t).2 i) ∧
+    ∀ ζ, (w t).f φ ζ = Training.out φ (1 / n) (v t).1 (v t).2 ζ
+  suffices h : (w t).input = (v t).1 ∧ (w t).readout = (fun i => (1 / n : ℝ) * (v t).2 i) by
+    exact ⟨h.1, h.2, out_eq (w t) (v t).1 (v t).2 h.1 h.2⟩
+  induction t with
+  | zero =>
+    constructor
+    · simp only [w, v, trajectory, initWeights, Training.traj, hinit₀, widthScale, neg_zero,
+        Real.rpow_zero, one_mul]
+    · simp only [w, v, trajectory, initWeights, Training.traj, hinit₁, hscale₁]
+  | succ t ih =>
+    obtain ⟨hU, hv⟩ := ih
+    have hf := out_eq (w t) (v t).1 (v t).2 hU hv ξ
+    have hb (i : Fin n) : (w t).back φ ξ 0 i =
+        ((1 / n : ℝ) * (v t).2 i) * deriv φ (Training.hid (v t).1 ξ i) := by
+      rw [← hlast, Weights.back, Fin.reverseInduction_last, hv, hid_eq, hU]
+    constructor
+    · change ((w t).step φ (muP 1) u t).input =
+        Training.stepU φ (deriv φ) (deriv loss) (1 / n) (u.η * n) (v t).1 (v t).2 ξ
+      funext i j
+      simp only [Weights.step, Fin.castSucc_zero, hs t, hl t, hstep₀, hU, hb, hf,
+        Training.stepU, Training.gradU, Training.chi]
+      ring
+    · change ((w t).step φ (muP 1) u t).readout = fun i => (1 / n : ℝ) *
+        Training.stepV φ (deriv loss) (1 / n) (u.η * n) (v t).1 (v t).2 ξ i
+      have hnR : (n : ℝ) ≠ 0 := by exact_mod_cast (Nat.ne_of_gt hn)
+      have hcancel : (n : ℝ) * (1 / n : ℝ) = 1 := mul_div_cancel₀ 1 hnR
+      have hrate (g x : ℝ) : u.η * (n : ℝ) * (g * (1 / n : ℝ) * x) = u.η * g * x := by
+        calc
+          _ = ((n : ℝ) * (1 / n : ℝ)) * (u.η * g * x) := by ring
+          _ = _ := by rw [hcancel, one_mul]
+      funext i
+      simp only [Weights.step, Weights.x, hs t, hl t, hid_eq, hv, hU, hf, hstep₁, hscale₁,
+        Training.stepV, Training.gradV, Training.chi, hrate]
+      ring
 
 end TensorEngine.TP4Class.Analytic
