@@ -1,6 +1,6 @@
 import Mathlib.Analysis.Calculus.IteratedDeriv.Lemmas
 import Mathlib.Analysis.SpecialFunctions.Pow.Asymptotics
-import TensorEngine.Proofs.Linear
+import TensorEngine.Proofs.LinearAdjoint
 import TensorEngine.Proofs.TP4Class.Analytic.FirstStep
 
 noncomputable section

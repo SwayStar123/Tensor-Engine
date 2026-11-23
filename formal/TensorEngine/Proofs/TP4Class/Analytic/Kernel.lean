@@ -10,6 +10,7 @@ import Mathlib.Topology.Metrizable.Urysohn
 import Mathlib.Tactic.FinCases
 import Mathlib.Tactic.Linarith
 import TensorEngine.Proofs.CLT.JointGaussian
+import TensorEngine.Proofs.ProgramsAS.InitialCor
 import TensorEngine.Proofs.Programs.Training.Law
 import TensorEngine.Proofs.TP4Class.Analytic.Program
 import TensorEngine.Soundness.RatesBasic
