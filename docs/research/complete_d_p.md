@@ -109,9 +109,8 @@ iterations ∝ m_D/m_B). From Malladi et al.: 1−β ∝ κ, and ε ∝ σ ∝ �
   transfer). Combining that with the batch rule to re-express any (B, D) gives the table factor √(m_B/m_D) on η and λ,
   √(m_D/m_B) on ε, m_B/m_D on 1−β, iterations ∝ m_D/m_B.
 - Net effect at fixed batch and ρ× tokens: η, λ ×ρ^{-1/2}; ε ×ρ^{1/2}; 1−β ×ρ^{-1}.
-- The η, ε, β and step factors are Malladi's batch rule with κ = m_B/m_D. The ε factor is not derived and the
-  ε-matches-gradient argument is for width; under the engine's ε/√v convention (B^-½, D^0) it needs √v ∝ √D. Not
-  shown to cost loss (`docs/papers/complete_d_p.md` 9a.5, findings 2026-11-23).
+- The η, ε, β and step factors are Malladi's batch rule with κ = m_B/m_D; the ε factor differs from the engine's along
+  D (`adam_eps_duration.md`).
 
 ### Per-module factorization (Eq. 3)
 log ψ_{m,ℓ}(T,N,L,B) = log ψ_type(m) + log ψ_depth(ℓ) + log ψ_SDE(T,B) + log CP_m(N,L), for ψ ∈ {η, λ, ε, 1−β1,

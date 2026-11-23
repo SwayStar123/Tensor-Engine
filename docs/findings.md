@@ -566,12 +566,11 @@ before they are relied on.
   (tuned SP 1.498 vs HyperP 1.593 at width 256).
 - **Disagreements with papers.**
   - Complete(d)P's final-norm Adam ε should be ∝ 1/n.
-  - Complete(d)P's batch/token ε √(D/B) is Malladi's batch rule with κ = m_B/m_D, its ε cell not derived (its
-    ε-matches-gradient argument is for width). The engine keeps ε/√v (noise-dominated B^-½, no D factor), under which
-    √D needs √v ∝ √D: no explicit D dependence at a given state (one toy flat), though a run may visit noisier states.
-    Equal at fixed D, indistinguishable while (ε/√v)√m_D ≪ 1; neither is a proved loss optimum along D on a fixed
-    problem: at the D^-½ lr the paper's ε has the lower loss, with lr retuned the engine's does (one toy, 5 seeds;
-    2026-11-23).
+  - Complete(d)P's batch/token ε √(D/B) is Malladi's batch rule at κ = m_B/m_D: a differing assumption, equal to the
+    engine's along B. Along D the engine's B^-½ D^0 is the exact invariance on its iso-horizon family and keeps ε/√v
+    on a fixed noise-dominated loss (√v̂ flat within 0.05 per doubling); the paper's raises ε/√v by √m_D and tends to
+    a D-independent loss once ε binds. They differ by at most (ε/√v)(√m_D − 1) per step. Neither is a proved loss
+    optimum on a fixed loss; where the loss interpolates √v̂ falls with D and neither keeps ε/√v (2026-11-23).
   - Normalised top-k routing shrinks the MoE output by k^-½ at init. DeepSeek's route_scale and K3's norm compensate
     for it.
   - A Muon bug that grew stream gradients with the number of experts was found and fixed.

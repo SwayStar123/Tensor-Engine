@@ -286,8 +286,7 @@ def in_claim_gauge(rule, claims, name, quantity):
 # the engine's default SGD memory is slow (1 - beta1 ~ B/D), whose executed heavy-ball gain 1/(1 - beta1) ~ D/B the lr
 # absorbs, so its weak-force lr is B^2 D^-3/2: a differing assumption (memory class), not a mismatch. Malladi et al.
 # give Adam's square-root rule at fixed data (`docs/papers/adaptive_sde.md`, §4, [sqrt_scaling:9]); the table's lr,
-# eps, beta and step cells are that rule with kappa = m_B/m_D [tab:40,47,58,59,61], its eps cell not derived
-# [cdp:99-104].
+# eps, beta and step cells are that rule with kappa = m_B/m_D [tab:40,47,58,59,61].
 # Complete(d)P gives AdamLH weight decay m_lambda = m_eta^2 (`docs/papers/complete_d_p.md`, §4.3, [cdp:109]).
 COMPLETE_D_P_SCHEDULE = {
     "lr": Mono.of(batch="1/2", tokens="-1/2"),
@@ -370,17 +369,18 @@ for _name in ("alpha", "s_qk", "s_z"):
 
 COMPLETE_D_P_EPS_OVER_ENGINE = Mono.of(tokens="1/2")   # paper eps / engine eps on the noise-dominated family
 KNOWN_DISAGREEMENTS[("COMPLETE_D_P_SCHEDULE", "eps")] = (
-    "Differing convention (eps cell not derived in the paper [cdp:99-104]). Engine: eps keeps e = eps / sqrt(v), so "
-    "noise-dominated eps ~ sigma B^-1/2 with no D factor: Adam's (g, eps) -> (c g, c eps) invariance is exact (claim "
-    "adam_sde_scale_invariance), the lr and steps are Malladi's weak SDE limit (warm-started Adam, "
-    "docs/papers/adaptive_sde.md [sqrt_scaling:8-10,14-38,48-55]). Complete(d)P's sqrt(m_D/m_B) [tab:47] is "
-    "Malladi's batch rule with kappa = m_B/m_D in its lr, eps, beta and step cells (no change when B and D grow "
-    "together [cdp:151-154]). Its eps-matches-gradient argument is for width [app:169,179,185] and its token rule "
-    "changes the SNR on purpose [cdp:151-154]; under the engine's convention the D^1/2 factor keeps e only if the "
-    "compared sqrt(v) grows as D^1/2, which has no explicit D dependence at a given state (a run can still visit "
-    "noisier states). Both agree at fixed D and are indistinguishable while e * sqrt(m_D) << 1; neither is a proved "
-    "final-loss optimum along D on a fixed problem. sqrt(v) checked in tests/test_rule_findings.py and "
-    "experiments/eps_duration.py."
+    "Differing assumption, not a paper error (docs/research/adam_eps_duration.md). The paper's sqrt(m_D/m_B) [tab:47] "
+    "is Malladi's batch rule at kappa = m_B/m_D: 'B and D grown together need no change' [cdp:151-154] composed with "
+    "the batch rule [cdp:173-174]; its text derives no eps factor [cdp:99-104], argues eps-matches-gradient for width "
+    "[app:169,179,185] and says its token rule changes the SNR [cdp:151-154]. Both rules agree along B at fixed D "
+    "(docs/papers/adaptive_sde.md [sqrt_scaling:8-10]). Along D the trajectory law reads eps only as eps * sqrt(B) "
+    "(Adam's gauge, claim adam_sde_scale_invariance): the engine's D^0 is the exact invariance on its iso-horizon "
+    "family (mean gradient ~ D^-1/2 at fixed one-sample noise); the paper's D^1/2 is exact on the same family in "
+    "another gauge (one-sample noise ~ D^1/2), which a fixed loss does not give. On a fixed noise-dominated loss "
+    "sqrt(v) carries no D power at a state, so the engine keeps eps / sqrt(v) and the paper raises it by sqrt(m_D), "
+    "tending to a gradient flow of D-independent time and loss. The steps differ by at most (eps / sqrt(v)) * "
+    "(sqrt(m_D) - 1) relative. Neither is a proved final-loss optimum on a fixed loss. Measured: findings 2026-11-23."
+
 )
 
 KNOWN_DISAGREEMENTS[("GQA_MUP", "kv_projection", "growing_repetition")] = (
