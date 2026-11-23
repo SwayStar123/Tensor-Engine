@@ -352,6 +352,13 @@ private lemma first_reads_pl {a b m : ℕ} (N : Network k d) (hφ : Smooth N.act
     exact (first_eg_pl x hx _).sub (((gain.mul (first_eg_pl c hc _)).mul adj).mul slope)
 
 open Programs.NoRank.Initial in
+/-- Joint regularity from pseudo-Lipschitz regularity of the stacked kernel. -/
+private lemma first_joint {a b : ℕ} {f : (Fin a → ℝ) → (Fin b → ℝ) → ℝ}
+    (h : ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz
+      (fun z : Fin (a + b) → ℝ => f (fun i => z (Fin.castAdd b i)) (fun i => z (Fin.natAdd a i))) L p) :
+    Joint f := h
+
+open Programs.NoRank.Initial in
 /-- The same joint bounds apply to instructions, Gram moments and terminal tests. -/
 private lemma first_program_regular (N : Network k d) (hφ : Smooth N.act) (ξ : Input d)
     (η : ℝ) (l : Layer k) (K : ℕ) :
@@ -365,26 +372,35 @@ private lemma first_program_regular (N : Network k d) (hφ : Smooth N.act) (ξ :
   · intro b
     cases h : firstOp k b with
     | forward j =>
-      simpa only [firstProgram, Program.input, h] using
-        (first_comp_pl (g := N.act) hφ (by simp) (reads b b j.castSucc).1).pl
+      simp only [firstProgram, Program.input, h]
+      exact first_joint (first_comp_pl (g := N.act) hφ (by simp) (reads b b j.castSucc).1).pl
     | reverse j =>
-      simpa only [firstProgram, Program.input, h] using ((reads b b j.succ).2.1.mul
+      simp only [firstProgram, Program.input, h]
+      exact first_joint ((reads b b j.succ).2.1.mul
         (first_comp_pl (g := deriv N.act) hφ (by simp) (reads b b j.succ).1)).pl
     | reuse j =>
-      simpa only [firstProgram, Program.input, h] using
-        (first_comp_pl (g := N.act) hφ (by simp) (reads b b j.castSucc).2.2).pl
-    | stop => simpa only [firstProgram, Program.input, h] using
-        (GenX.plx_const (m := (k + 1 + b) + (d + 1 + b)) 0).pl
+      simp only [firstProgram, Program.input, h]
+      exact first_joint (first_comp_pl (g := N.act) hφ (by simp) (reads b b j.castSucc).2.2).pl
+    | stop =>
+      simp only [firstProgram, Program.input, h]
+      exact first_joint (GenX.plx_const (m := (k + 1 + b) + (d + 1 + b)) 0).pl
   constructor
   · intro b
     have zero := (GenX.plx_const (m := (k + 1 + b) + (d + 1 + b)) 0).pl
     cases h : firstOp k b with
-    | forward j => simpa only [firstProgram, h] using zero
-    | reverse j => simpa only [firstProgram, h] using zero
-    | stop => simpa only [firstProgram, h] using zero
+    | forward j =>
+      simp only [firstProgram, h]
+      exact first_joint zero
+    | reverse j =>
+      simp only [firstProgram, h]
+      exact first_joint zero
+    | stop =>
+      simp only [firstProgram, h]
+      exact first_joint zero
     | reuse j =>
       have hact := first_comp_pl (g := N.act) hφ (by simp) (reads b b j.castSucc).1
-      simpa only [firstProgram, h] using (hact.mul
+      simp only [firstProgram, h]
+      exact first_joint (hact.mul
         (first_comp_pl (g := N.act) hφ (by simp) (reads b b j.castSucc).2.2)).pl
   · intro i
     fin_cases i
@@ -476,21 +492,22 @@ private lemma first_sgd_input (N : Network k d) (ξ : Input d) (η : ℝ)
   let a := fun v => η * widthScale n (N.param.stepCost 0) * w.back N.act ξ 0 v * (1 / Real.sqrt d)
   have hinput : (state N (probe ξ η) 1 z).input = fun v b => w.input v b - a v * ξ b := by
     funext v b
-    simp only [state, trajectory, Weights.step, probe, deriv_id, mul_one, a, w]
+    simp only [state, trajectory, Weights.step, probe, deriv_id, mul_one, a, w, Fin.castSucc_zero]
     ring
   have he : N.param.layerR 0 = N.param.stepCost 0 + s := by
     simp only [AbcParam.layerR, AbcParam.bodyCost, min_eq_left hc, AbcParam.firstIndicator,
-      Fin.val_zero, if_true, s]
+      Fin.val_zero, ite_true, s, Fin.castSucc_zero]
     ring
   rw [weights_h_zero, hinput, Training.hid, linear_rank_sub]
   change Training.hid w.input ξ i - (a i * ∑ b, ξ b * ξ b) * (1 / Real.sqrt d) = _
   rw [weights_h_zero, he, widthScale_add hn]
   dsimp only [a]
-  rw [first_back_factor N ξ 0 hn z i]
+  rw [first_back_factor N ξ 0 hn z i, weights_h_zero]
   have hfan := Training.inv_sqrt_mul_self d
   simp only [Training.gram, div_eq_mul_inv] at hfan ⊢
   linear_combination -η * widthScale n (N.param.stepCost 0) * widthScale n s *
-    firstAdjoint N ξ 0 n z i * deriv N.act (w.h N.act ξ 0 i) * (∑ b, ξ b * ξ b) * hfan
+    firstAdjoint N ξ 0 n z i * deriv N.act (Training.hid (initWeights N.param z).input ξ i) *
+      (∑ b, ξ b * ξ b) * hfan
 
 /-- An internal outer product reads the old and new incoming features through their Gram. -/
 private lemma first_sgd_hidden (N : Network k d) (ξ : Input d) (η : ℝ)
@@ -590,7 +607,7 @@ private lemma first_program_finite (N : Network k d) (hi : N.param.InitStable) (
         simp only [P, firstProgram, Program.input, h]
         exact congrArg N.act (ih j.val le_rfl t)
       simp only [firstOldRead, Fin.val_succ, Nat.succ_ne_zero, if_false, Nat.add_sub_cancel]
-      rw [col (b := j.val) (by omega) u, slot _ j hm, ht, hx, weights_h_succ]
+      rw [col (b := j.val) (by have := Fin.val_succ j; omega) u, slot _ j hm, ht, hx, weights_h_succ]
       exact (first_matrix_action N hi z j _ u).1
   have adj (j : Layer k) : ∀ T, 2*k - j.val ≤ T → ∀ u,
       firstAdjRead j (row T u) = firstAdjoint N ξ j n z u := by
@@ -865,7 +882,7 @@ private lemma first_single_projection {M H b : ℕ} (mat : ℕ → Fin M) (tr : 
     change s = t.val at he
     rw [he, sumOne]
     exact hq
-  intro z
+  intro _ _ _ _ z
   simpa only [sumOne] using unique (fun _ => u / q) hnormal z
 
 section FirstIV
@@ -939,7 +956,7 @@ private lemma first_hat_gram (hi : ∀ b, Joint (P.input b)) (i j : Fin K) :
 private lemma first_output_zG (i : Fin K) (z : Fin Hₑ → ℝ) : Zₑ z (Fin.natAdd D i) =
     GenX.zG matₑ trₑ σₑ φₑ Hₑ (GenX.thetaStarG matₑ trₑ σₑ φₑ ψₑ Hₑ Hₑ) z (Fin.natAdd D i) := by
   unfold Program.limitRow IV.zV IV.encRow
-  rw [dif_neg (not_lt.2 (Nat.le_add_right D i.val)), eg, dif_pos (Fin.natAdd D i).isLt]
+  rw [dif_neg (by simp), eg, dif_pos (Fin.natAdd D i).isLt]
 
 /-- At a use with no previous transpose the entire output is its Gaussian hat. -/
 private lemma first_fresh_hat (hi : ∀ b, Joint (P.input b)) (b : Fin K)
@@ -952,7 +969,9 @@ private lemma first_fresh_hat (hi : ∀ b, Joint (P.input b)) (b : Fin K)
   have hpl := IV.jointPL_encPhi μ₀ (CFC.sqrt S₀) (first_freeze_joint hi c)
   obtain ⟨a, ha⟩ := GenX.zG_span matₑ trₑ σₑ ψₑ hpl (Nat.add_lt_add_left b.isLt D)
   rw [first_output_zG]
-  simpa only [if_neg (hn _), Finset.sum_const_zero, add_zero] using ha z
+  have h2 := ha z
+  simp only [if_neg (hn _), Finset.sum_const_zero, add_zero] at h2
+  exact h2
 
 /-- A single opposite use contributes its input times the raw Gaussian regression coefficient. -/
 private lemma first_reused_hat (hi : ∀ b, Joint (P.input b)) (b t : Fin K) (ht : t < b)
@@ -980,7 +999,8 @@ private lemma first_reused_hat (hi : ∀ b, Joint (P.input b)) (b t : Fin K) (ht
   have hpl := IV.jointPL_encPhi μ₀ (CFC.sqrt S₀) (first_freeze_joint hi c)
   have h := first_single_projection matₑ trₑ σₑ (ψ := ψₑ) hpl (Nat.add_lt_add_left b.isLt D) t' hs z
   rw [first_output_zG]
-  simpa only [t', Fin.val_natAdd, IV.encoded_xStar_eq, first_encoded_gram P K c t t] using h
+  simp only [t', Fin.val_natAdd, IV.encoded_xStar_eq, first_encoded_gram P K c t t] at h
+  exact h
 
 end FirstIV
 
@@ -988,6 +1008,7 @@ end FirstIV
 private lemma first_prefix_eg {D b K : ℕ} (h : b ≤ K) {i : ℕ} (hi : i < D+b)
     (x : Fin (D+K) → ℝ) : eg (IV.rowPrefix h x) i = eg x i := by
   simp only [eg, dif_pos hi, dif_pos (hi.trans_le (Nat.add_le_add_left h D)), IV.rowPrefix]
+  rfl
 
 /-- The initial preactivation uses only columns from its forward prefix. -/
 private lemma first_old_prefix {b K : ℕ} (h : b ≤ K) (ξ : Input d) (l : Layer k)
@@ -1004,6 +1025,7 @@ private lemma first_adj_prefix {b K : ℕ} (h : b ≤ K) (l : Layer k)
     firstAdjRead l (IV.rowPrefix h x) = firstAdjRead l x := by
   by_cases he : l.val = k
   · simp only [firstAdjRead, if_pos he, IV.rowPrefix]
+    rfl
   · have := l.isLt
     simp only [firstAdjRead, if_neg he]
     exact first_prefix_eg h (by omega) x
@@ -1087,9 +1109,10 @@ private lemma first_use_inputs (j : Fin k) (z : Fin H₁ → ℝ) :
     simp only [firstProgram, Program.input, firstOp_forward, fixed, one_mul]
     exact congrArg N.act (first_old_prefix (firstForwardSlot j).isLt.le ξ j.castSucc le_rfl _)
   constructor
-  · let s := firstReverseSlot j
-    change 1 * (P₁).input s.val _ (IV.rowPrefix s.isLt.le (Z₁ z)) = _
-    simp only [s, firstReverseSlot, firstProgram, Program.input, firstOp_reverse, fixed, one_mul]
+  · have hop : firstOp k (firstReverseSlot j).val = .reverse j := firstOp_reverse j
+    change 1 * (P₁).input (firstReverseSlot j).val _
+      (IV.rowPrefix (firstReverseSlot j).isLt.le (Z₁ z)) = _
+    simp only [firstProgram, Program.input, hop, fixed, one_mul]
     rw [first_adj_prefix (firstReverseSlot j).isLt.le j.succ (by
       change 2*k-(j.val+1) ≤ 2*k-1-j.val
       omega),
@@ -1097,25 +1120,27 @@ private lemma first_use_inputs (j : Fin k) (z : Fin H₁ → ℝ) :
         change j.val+1 ≤ 2*k-1-j.val
         omega)]
     all_goals rfl
-  · let s := firstReuseSlot j
-    change 1 * (P₁).input s.val _ (IV.rowPrefix s.isLt.le (Z₁ z)) = _
-    simp only [s, firstReuseSlot, firstProgram, Program.input, firstOp_reuse, fixed, one_mul]
+  · have hop : firstOp k (firstReuseSlot j).val = .reuse j := firstOp_reuse j
+    change 1 * (P₁).input (firstReuseSlot j).val _
+      (IV.rowPrefix (firstReuseSlot j).isLt.le (Z₁ z)) = _
+    simp only [firstProgram, Program.input, hop, fixed, one_mul]
     exact congrArg N.act (first_new_prefix (firstReuseSlot j).isLt.le N ξ η j.castSucc le_rfl c₁ α₁ _)
 
 /-- At a reuse slot the terminal scalar is the mixed activation moment of its input layer. -/
 private lemma first_use_overlap (hφ : Smooth N.act) (j : Fin k) :
     α₁ (firstReuseSlot j) =
       ∫ z, N.act (Y₁ j.castSucc z 0) * N.act (Y₁ j.castSucc z 1) ∂stdPi H₁ := by
-  let s := firstReuseSlot j
+  have hop : firstOp k (firstReuseSlot j).val = .reuse j := firstOp_reuse j
   obtain ⟨hi,hψ,_⟩ := first_program_regular N hφ ξ η j.castSucc K₁
   have h := IV.momLimV_eq_row_expect (P₁).matIndex (P₁).tr (P₁).σ (fixed (P₁).input c₁)
-    (fixed (P₁).ψ c₁) 0 1 K₁ (first_freeze_joint hi c₁) (first_freeze_joint hψ c₁) s.isLt.le
+    (fixed (P₁).ψ c₁) 0 1 K₁ (first_freeze_joint hi c₁) (first_freeze_joint hψ c₁) (firstReuseSlot j).isLt.le
   refine h.trans (integral_congr_ae (ae_of_all _ fun z => ?_))
-  simp only [s, firstReuseSlot, fixed, firstProgram, firstOp_reuse]
-  rw [first_old_prefix (firstReuseSlot j).isLt.le ξ j.castSucc (by
-    change j.val ≤ 2*k+j.val
-    omega),
-    first_new_prefix (firstReuseSlot j).isLt.le N ξ η j.castSucc le_rfl c₁ α₁] <;> rfl
+  simp only [fixed, firstProgram, hop]
+  exact congrArg₂ (· * ·)
+    (congrArg N.act (first_old_prefix (firstReuseSlot j).isLt.le ξ j.castSucc (by
+      change j.val ≤ 2*k+j.val
+      omega) _))
+    (congrArg N.act (first_new_prefix (firstReuseSlot j).isLt.le N ξ η j.castSucc le_rfl c₁ α₁ _))
 
 /-- Each sweep retains the hidden matrix label on the original draw. -/
 private lemma first_sweep_labels (j : Fin k) :

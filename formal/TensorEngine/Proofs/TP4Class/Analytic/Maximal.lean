@@ -304,8 +304,10 @@ private theorem probe_sweeps {M : Network k d} {ξ : Input d} {m : ℝ} {w : Pro
     induction l using Fin.induction with
     | zero => simpa only [weights_h_zero] using hw.input
     | succ j ih =>
-      simpa only [weights_h_succ, Weights.x] using
-        hw.forward j _ (encoded_map M ih φ (hφ.2 φ (by simp)))
+      have h := hw.forward j (fun n z i => φ ((w n z).h φ ξ j.castSucc i))
+        (encoded_map M ih φ (hφ.2 φ (by simp)))
+      simp only [weights_h_succ]
+      exact h
   refine ⟨fun l => encoded_map M (pre l) φ (hφ.2 φ (by simp)), ?_⟩
   have gate (l : Layer k) := encoded_map M (pre l) (deriv φ) (hφ.2 (deriv φ) (by simp))
   intro l
@@ -440,7 +442,7 @@ open private first_scale_limit from TensorEngine.Proofs.TP4Class.Analytic.FirstS
 private theorem encoded_schedule (M : Network k d) (a : ℕ → ℝ) {a₀ : ℝ}
     (ha : Tendsto a atTop (𝓝 a₀)) : EncodedRows M (fun n _ _ => a n) := by
   let e := OnePoint.continuousMapMkNat (fun n => widthScale (n+1) 1) 0
-    (by simpa only [if_neg one_ne_zero] using
+    (by simpa only [if_neg one_ne_zero, Function.comp_def] using
       (first_scale_limit (e := 1) zero_le_one).comp (tendsto_add_atTop_nat 1))
   let f := OnePoint.continuousMapMkNat (fun n => a (n+1)) a₀ (ha.comp (tendsto_add_atTop_nat 1))
   have hinj : Function.Injective e := by
@@ -533,7 +535,7 @@ private theorem continuous_probe_limit (X : ℝ → Statistic k d) (G : ℝ → 
     unfold μ widthLaw
     infer_instance
   let f (x : ℝ) := min 1 |x - G 0|
-  have hf : Continuous f := continuous_const.min (continuous_id.sub_const _).abs
+  have hf : Continuous f := continuous_const.min (continuous_id.sub continuous_const).abs
   have hf₀ : f (G 0) = 0 := by simp [f]
   let E (a : ℝ) (n : ℕ) := ∫ z : Samples k d, f (X a n (z n)) ∂μ
   have hE (u : ℕ → ℝ) (c : ℝ) (hc : AtLimit (fun n => X (u n) n) c) :
@@ -598,7 +600,7 @@ private theorem continuous_probe_limit (X : ℝ → Statistic k d) (G : ℝ → 
     · simpa only [v, dif_neg h, dist_self] using hη
   obtain ⟨c, hc⟩ := hpath v hv
   have ht : Tendsto (fun i : ℕ => 2*i+1) atTop atTop :=
-    (strictMono_nat_of_lt_succ (fun i => by dsimp; omega) : StrictMono (fun i : ℕ => 2*i+1)).tendsto_atTop
+    (strictMono_nat_of_lt_succ (fun i => by omega) : StrictMono (fun i : ℕ => 2*i+1)).tendsto_atTop
   have heq : c = G 0 := by
     obtain ⟨z, hz, hz₀⟩ := (show ∀ᵐ z ∂μ, _ from hc.and (hG 0)).exists
     apply tendsto_nhds_unique_of_eventuallyEq (hz.comp ht) (hz₀.comp ht)
@@ -728,6 +730,7 @@ private theorem probe_back_smul {n : ℕ} (w : Weights k d n) (φ : ℝ → ℝ)
   induction l using Fin.reverseInduction
   · funext i
     simp only [Weights.back, Fin.reverseInduction_last, mul_assoc]
+    rfl
   · rename_i j ih
     funext i
     have hrec (v : Weights k d n) : v.back φ ξ j.castSucc i =
@@ -735,6 +738,7 @@ private theorem probe_back_smul {n : ℕ} (w : Weights k d n) (φ : ℝ → ℝ)
       unfold Weights.back
       rw [Fin.reverseInduction_castSucc]
     rw [hrec, hrec, ih, Ops.linearT_smul, mul_assoc]
+    rfl
 
 /-- Normalize the old readout separately so that its vanishing lag coefficient can be frozen. -/
 private def probeSeedWeights (N : Network k d) (q r : ℝ) {n : ℕ} (z : Draw k d n) : Weights k d n :=
@@ -841,7 +845,7 @@ private theorem lag_probe_gram (N : Network k d) (hφ : Smooth N.act) (hp : N.pa
     infer_instance
   obtain ⟨z, h₁, h₂, h₃⟩ := (hL.and (hU.and hzero)).exists
   have hsub (j : ℕ) : Tendsto (fun i : ℕ => 2*i+j) atTop atTop :=
-    (strictMono_nat_of_lt_succ (fun i => by dsimp; omega) : StrictMono (fun i : ℕ => 2*i+j)).tendsto_atTop
+    (strictMono_nat_of_lt_succ (fun i => by omega) : StrictMono (fun i : ℕ => 2*i+j)).tendsto_atTop
   have he : L = U := by
     apply tendsto_nhds_unique_of_eventuallyEq (h₁.comp (hsub 0)) (h₂.comp (hsub 0))
     exact Eventually.of_forall fun i => by
@@ -861,8 +865,14 @@ private theorem lag_probe_gram (N : Network k d) (hφ : Smooth N.act) (hp : N.pa
     rw [← widthScale_factor hn s q]
     rfl
   change X a R n (z n) = Training.gram (probeBack N ξ a 1 l n (z n)) (probeBack N ξ a 1 l n (z n))
-  dsimp only [X, probeBack, state, trajectory]
-  rw [hw, show min (N.param.initCost (Fin.last _)) (N.param.stepCost (Fin.last _)) = q from hm]
+  have hb : probeBack N ξ a 1 l n (z n) =
+      fun i => (state N (probe ξ a) 1 (z n)).back N.act ξ l i / widthScale n q := by
+    funext i
+    unfold probeBack
+    rw [show min (N.param.initCost (Fin.last _)) (N.param.stepCost (Fin.last _)) = q from hm]
+  rw [hb]
+  dsimp only [X, state, trajectory]
+  rw [hw]
 open private first_test_limit firstTest first_comp_pl from
   TensorEngine.Proofs.TP4Class.Analytic.FirstStep
 
@@ -918,6 +928,7 @@ private theorem frozen_terminal_gram (N : Network k d) (hφ : Smooth N.act) (hp 
   filter_upwards [h] with z hz
   refine hz.congr fun n => ?_
   simp only [frozenFeatureGram, Weights.back, Fin.reverseInduction_last, Weights.x]
+  rfl
 
 open private initPreRow initProgram initProgram_pre rows_prefix from
   TensorEngine.Proofs.TP4Class.Analytic.Program
@@ -1002,6 +1013,7 @@ private theorem frozen_tape_pre (N : Network k d) (hp : N.param.InitStable) (ξ 
       change Fin.snoc (α := fun _ => ℝ) (P.rows b Fin.elim0 z i) _ = Fin.snoc (Q.rows b Fin.elim0 z i) _
       rw [hh]
       apply congrArg (Fin.snoc (α := fun _ => ℝ) (Q.rows b Fin.elim0 z i))
+      trace_state
       simp [P, Q, frozenTape, initProgram, Program.matIndex, Program.input, hlt, hlt.not_ge,
         IV.inpV, fixed]
   rw [frozenPre, dif_pos ht, ← initProgram_pre N hp ξ z l i]

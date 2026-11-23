@@ -477,7 +477,8 @@ private theorem initial_logit_even_moments (N : Network k d) (hφ : Smooth N.act
     (by simpa only [Function.comp_def, he] using hFi)
   refine ⟨hI, ?_⟩
   change (∫ z, f (initialLogit N ξ n z) ∂drawLaw k d n) ≤ _
-  rw [← hrefresh.map_eq, integral_map hrefresh.measurable.aemeasurable (hf.comp hX).aestronglyMeasurable]
+  rw [← hrefresh.map_eq, integral_map (f := fun z => f (initialLogit N ξ n z))
+    hrefresh.measurable.aemeasurable (hf.comp hX).aestronglyMeasurable]
   simp only [he]
   rw [integral_prod _ hFi]
   simp only [fun z => (hslice z).2, integral_mul_const]
@@ -579,9 +580,9 @@ private theorem widthMoments_add {F G : Statistic k d} (hF : WidthMoments F)
   have hmajor := ((hA n hn).1.add (hB n hn).1).const_mul c
   have hi : Integrable (fun z => (F n z + G n z) ^ p) (drawLaw k d n) :=
     hmajor.mono' ((hFm.add hGm).pow p) (ae_of_all _ fun z => by
-      simpa only [Real.norm_eq_abs, abs_of_nonneg (pow_nonneg (add_nonneg (hf n hn z) (hg n hn z)) p)]
-        using hle z)
-  refine ⟨hi, (integral_mono hi hmajor hle).trans ?_⟩
+      rw [Real.norm_eq_abs, abs_of_nonneg (pow_nonneg (add_nonneg (hf n hn z) (hg n hn z)) p)]
+      exact hle z)
+  refine ⟨hi, (integral_mono hi hmajor fun z => by simpa only [Pi.add_apply] using hle z).trans ?_⟩
   change (∫ z, c * (F n z ^ p + G n z ^ p) ∂drawLaw k d n) ≤ _
   rw [integral_const_mul, integral_add (hA n hn).1 (hB n hn).1]
   exact mul_le_mul_of_nonneg_left (add_le_add (hA n hn).2 (hB n hn).2) (pow_nonneg (by norm_num) _)
@@ -696,8 +697,7 @@ private theorem standard_slope_envelope [NeZero d] (c : ℝ) (hc : 1 ≤ c) (φ 
           have hj' : (j : ℝ) ≤ T := by exact_mod_cast hjT
           calc
             _ ≤ |η| * ((T : ℝ) * (R * B)) + B := by
-              exact add_le_add_right (mul_le_mul_of_nonneg_left
-                (mul_le_mul_of_nonneg_right hj' (mul_nonneg hR hB)) (abs_nonneg η)) _
+              gcongr
             _ = (1 + |η| * T * R) * B := by ring
             _ ≤ (K * (1 + R)) * B := by
               apply mul_le_mul_of_nonneg_right _ hB
@@ -727,7 +727,7 @@ private theorem standard_slope_envelope [NeZero d] (c : ℝ) (hc : 1 ≤ c) (φ 
     have hscale : widthScale n (c-1) ≤ 1 := Real.rpow_le_one_of_one_le_of_nonpos
       (by exact_mod_cast (show 1 ≤ n from hn) : (1 : ℝ) ≤ n) (neg_nonpos.mpr (sub_nonneg.mpr hc))
     rw [show w i = widthScale n (c-1) * v i from rfl, abs_mul,
-      abs_of_nonneg (Real.rpow_nonneg (Nat.cast_nonneg n) _)]
+      abs_of_nonneg (show 0 ≤ widthScale n (c-1) from Real.rpow_nonneg (Nat.cast_nonneg n) _)]
     exact (mul_le_of_le_one_left (abs_nonneg _) hscale).trans (hv i hij)
   rw [add_mul]
   cases j with

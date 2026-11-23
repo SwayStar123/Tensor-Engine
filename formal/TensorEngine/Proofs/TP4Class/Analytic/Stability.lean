@@ -288,27 +288,42 @@ private def probeFilter (k d : ℕ) : Filter (ProbePoint k d) :=
 
 private abbrev atDraw (s : Statistic k d) (x : ProbePoint k d) := s x.2.2 (x.2.1 x.2.2)
 
+private lemma eventually_probe {P : ProbePoint k d → Prop} :
+    (∀ᶠ x in probeFilter k d, P x) ↔
+      ∀ᶠ a in 𝓝[>] (0 : ℝ), ∀ᵐ z ∂widthLaw k d, ∀ᶠ n in atTop, P (a, z, n) := by
+  unfold probeFilter
+  rw [Filter.eventually_curry_iff]
+  simp_rw [Filter.eventually_curry_iff]
+
 /-- Width-only limits lift through both outer quantifiers. -/
 private lemma probe_limit {s : Statistic k d} {a : ℝ} (h : AtLimit s a) :
     Tendsto (atDraw s) (probeFilter k d) (𝓝 a) := by
   intro U hU
-  exact Eventually.of_forall fun _ => h.mono fun _ hz => hz hU
+  refine (eventually_probe (P := fun x => atDraw s x ∈ U)).2 (Eventually.of_forall fun _ => ?_)
+  filter_upwards [h] with z hz
+  exact hz hU
 
 /-- Every inner width tail remains a tail after fixing the rate and draw. -/
-private lemma probe_width : Tendsto (fun x : ProbePoint k d => x.2.2) (probeFilter k d) atTop :=
-  fun _ h => Eventually.of_forall fun _ => Eventually.of_forall fun _ => h
+private lemma probe_width : Tendsto (fun x : ProbePoint k d => x.2.2) (probeFilter k d) atTop := by
+  intro U hU
+  exact (eventually_probe (P := fun x => x.2.2 ∈ U)).2 (Eventually.of_forall fun _ =>
+    Eventually.of_forall fun _ => hU)
 
 /-- The outer probe parameter tends to zero. -/
 private lemma probe_rate : Tendsto (fun x : ProbePoint k d => x.1) (probeFilter k d) (𝓝 0) := by
   intro U hU
-  exact (nhdsWithin_le_nhds hU).mono fun _ ha =>
-    Eventually.of_forall fun _ => Eventually.of_forall fun _ => ha
+  refine (eventually_probe (P := fun x => x.1 ∈ U)).2 ?_
+  filter_upwards [nhdsWithin_le_nhds hU] with a ha
+  exact Eventually.of_forall fun _ => Eventually.of_forall fun _ => ha
 
 /-- Rate and width factors can be cancelled on this event. -/
 private lemma probe_pos : ∀ᶠ x in probeFilter k d, 0 < x.1 ∧ 0 < x.2.2 := by
   have ha : ∀ᶠ a : ℝ in 𝓝[>] 0, 0 < a := self_mem_nhdsWithin
-  exact ha.mono fun _ h => Eventually.of_forall fun _ =>
-    (eventually_gt_atTop (0 : ℕ)).mono fun _ hn => ⟨h, hn⟩
+  refine eventually_probe.2 ?_
+  filter_upwards [ha] with a h
+  refine Eventually.of_forall fun _ => ?_
+  filter_upwards [eventually_gt_atTop (0 : ℕ)] with n hn
+  exact ⟨h, hn⟩
 
 /-- A nonnegative width power selects precisely the zero-exponent blocks. -/
 private lemma probe_power {e : ℝ} (he : 0 ≤ e) :
@@ -421,8 +436,8 @@ private lemma step_contraction (p : AbcParam (k + 1)) {n : ℕ} (hn : 0 < n)
     have hden : D * D = 1 / (d : ℝ) := by
       rw [← pow_two, div_pow, one_pow, Real.sq_sqrt (Nat.cast_nonneg d)]
     rw [hcost]
-    change (∑ j, ((w.step φ p (linearProbe ξ a) t).input i j - w.input i j) * ξ j) * D = _
-    simp only [hw, ← Finset.mul_sum, incomingGram, Fin.cases_zero, Training.gram]
+    simp only [blockIncrement, incomingGram, Fin.cases_zero, Training.hid, Ops.linear_apply,
+      Pi.sub_apply, hw, ← Finset.mul_sum, Training.gram]
     calc
       _ = c * (∑ j, ξ j * ξ j) * (D * D) := by ring
       _ = _ := by rw [hden]; dsimp only [c]; ring
@@ -436,10 +451,10 @@ private lemma step_contraction (p : AbcParam (k + 1)) {n : ℕ} (hn : 0 < n)
       simp only [Weights.step, linearProbe, deriv_id, q, b, x]
       ring
     have hq : p.bodyCost j.succ = q - 1 := by simp [AbcParam.bodyCost, AbcParam.firstIndicator, q]
-    change (∑ m, ((w.step φ p (linearProbe ξ a) t).hidden j i m - w.hidden j i m) * y m) * 1 =
-      -(a * widthScale n (p.bodyCost j.succ)) * Training.gram x y * b
-    rw [hq, mul_one]
-    simp only [hw, mul_assoc, ← Finset.mul_sum, Training.gram]
+    simp only [blockIncrement, incomingGram, Fin.cases_succ, Ops.linear_apply, Pi.sub_apply, hw,
+      mul_one]
+    rw [hq]
+    simp only [mul_assoc, ← Finset.mul_sum, Training.gram]
     linear_combination a * b * widthScale_mean hn q (∑ m, x m * y m)
 
 /-- The current input to a changed block is the second argument of its rank-one contraction. -/
@@ -470,8 +485,9 @@ private lemma encoded_size {N : Network k d} (hφ : Smooth N.act) (hi : N.param.
     ∃ A, Tendsto (rowSize (liftRows v)) (probeFilter k d) (𝓝 A) := by
   obtain ⟨a, ha⟩ := represented_limit N hφ hi hs _ (encode_row_gram N _ _ hv hv)
   have h : AtLimit (fun n z => Soundness.rms (v n z) ^ 2) a := by
-    simpa only [Soundness.rms_sq, Training.gram, pow_two] using ha
-  exact ⟨_, probe_limit (atLimit_rms h)⟩
+    unfold AtLimit at ha ⊢
+    simpa only [Soundness.rms_sq, Training.gram, ← pow_two] using ha
+  exact ⟨Real.sqrt a, probe_limit (s := fun n z => Soundness.rms (v n z)) (atLimit_rms h)⟩
 
 /-- A scalar difference multiplying an initialization row vanishes in empirical RMS. -/
 private lemma near_coeff {c b : ProbePoint k d → ℝ} {v : ProbeRows k d} {A : ℝ}
@@ -496,7 +512,7 @@ private lemma near_matrix (N : Network k d) (hi : N.param.InitStable) (j : Fin k
     NearRows (fun x => Ops.linear 1 ((initWeights N.param (x.2.1 x.2.2)).hidden j) (v x))
       (fun x => Ops.linear 1 ((initWeights N.param (x.2.1 x.2.2)).hidden j) (w x)) := by
   have hop : ∀ᶠ x in probeFilter k d, Stab.OpNormLe ((initWeights N.param (x.2.1 x.2.2)).hidden j) 8 :=
-    Eventually.of_forall fun _ => initial_hidden_op N.param hi j
+    eventually_probe.2 (Eventually.of_forall fun _ => initial_hidden_op N.param hi j)
   apply squeeze_zero' (.of_forall fun _ => Soundness.rms_nonneg _) _ (by simpa using h.const_mul 8)
   filter_upwards [hop] with x hx
   simpa only [Ops.linear_apply, Pi.sub_def, mul_one, mul_sub, Finset.sum_sub_distrib] using
@@ -511,6 +527,7 @@ private lemma near_gram {v w y : ProbeRows k d} {A : ℝ} (h : NearRows v w)
     (by simpa using (hy.mul h).neg) (by simpa using hy.mul h)
   all_goals
     intro x
+    beta_reduce
     have he : Training.gram (y x) (v x) - Training.gram (y x) (w x) =
         Training.gram (y x) (v x - w x) := by
       simp only [Training.gram, Pi.sub_apply, mul_sub, Finset.sum_sub_distrib, sub_div]
@@ -605,7 +622,6 @@ private lemma probe_difference_eq (N : Network k d) (ξ : Input d) (e : ℝ) (l 
     have he : v.h N.act ξ 0 i - w.h N.act ξ 0 i = hiddenUpdate w v N.act ξ 0 i := by
       simp only [hiddenUpdate, Weights.h, Fin.cases_zero, Fin.induction_zero, Training.hid,
         Ops.linear_apply, Pi.sub_apply, sub_mul, Finset.sum_sub_distrib]
-      ring
     simp only [Fin.cases_zero, zero_add]
     apply (div_eq_iff hb).2
     change w.h N.act ξ 0 i - v.h N.act ξ 0 i = _
@@ -644,7 +660,7 @@ private lemma encoded_initial_mat {N : Network k d} (hi : N.param.InitStable) (j
   apply encoded_congr N (encoded_matrix_action N hv j tr)
   intro n hn z i
   have hscale : widthScale n (N.param.initCost j.succ.castSucc) = 1 / Real.sqrt n := by
-    rw [hj, widthScale, Real.rpow_neg (Nat.cast_nonneg n), Real.sqrt_eq_rpow, one_div]
+    rw [hj, widthScale, Real.rpow_neg (Nat.cast_nonneg n), Real.sqrt_eq_rpow, one_div, one_div]
   cases tr <;> simp only [Bool.false_eq_true, if_false, if_true, Ops.linear_apply,
     Ops.linearT_apply, initWeights, hscale, mul_one, Finset.sum_mul] <;>
       exact Finset.sum_congr rfl fun _ _ => by ring
@@ -695,7 +711,7 @@ private lemma encoded_probe_tangent {N : Network k d} (hφ : Smooth N.act) (hi :
     exact ⟨h, encoded_mul N (gate 0) h⟩
   | succ j ih =>
     have h : EncodedRows N (probeTangent N ξ e j.succ) := by
-      simpa only [probeTangent, Fin.induction_succ, if_false, Bool.false_eq_true] using
+      exact
         encoded_add N (encoded_initial_mat hi j false ih.2)
           (encoded_mul N (encoded_const N (liveBlock N e j.succ * featureCov N.act j.succ.val ξ ξ)) (B j.succ))
     exact ⟨h, encoded_mul N (gate j.succ) h⟩
@@ -729,7 +745,7 @@ private lemma probe_gate_error {φ : ℝ → ℝ} (hφ : Smooth φ) (hL : GenX.L
     apply (div_le_iff₀ hx).2
     simpa only [e, abs_mul, abs_of_pos hx, mul_assoc] using hLip (h' i) (Y x i)
   have hB : Soundness.rms B ≤ (S / 2 * b x) * Soundness.rms (fun i => T x i * T x i) := by
-    apply Soundness.rms_le_mul_rms (mul_nonneg (half_nonneg hS₀) hx.le)
+    apply Soundness.rms_le_mul_rms (mul_nonneg (div_nonneg hS₀ zero_le_two) hx.le)
     intro i
     have e : B i = -(φ (H x i + -(b x * T x i)) - φ (H x i) -
         deriv φ (H x i) * -(b x * T x i)) / b x := by
@@ -737,7 +753,7 @@ private lemma probe_gate_error {φ : ℝ → ℝ} (hφ : Smooth φ) (hL : GenX.L
       rw [← sub_eq_add_neg]
       field_simp [hx.ne']
       <;> ring
-    rw [e, abs_div, abs_neg, abs_of_pos hx, abs_of_nonneg (mul_self_nonneg _), div_le_iff₀ hx]
+    rw [e, abs_div, abs_neg, abs_of_pos hx, abs_of_nonneg (mul_self_nonneg (T x i)), div_le_iff₀ hx]
     calc
       _ ≤ _ := htay (H x i) (-(b x * T x i))
       _ = _ := by ring
@@ -758,6 +774,24 @@ private lemma probe_scale_limit {e : ℝ} (he : 0 ≤ e) :
 private lemma probe_scale_pos (e : ℝ) : ∀ᶠ x in probeFilter k d, 0 < probeScale e x := by
   filter_upwards [probe_pos (k := k) (d := d)] with x hx
   exact mul_pos hx.1 (Real.rpow_pos_of_pos (Nat.cast_pos.mpr hx.2) _)
+
+/-- The mixed incoming Gram converges once the previous feature row is tracked. -/
+private lemma trial_gram_limit {N : Network k d} (hφ : Smooth N.act) (hi : N.param.InitStable)
+    (hs : 1 / 2 < N.param.initCost (Fin.last _)) (ξ : Input d) (j : Fin k)
+    (hx : NearRows (liftRows (initRow N ξ j.castSucc)) fun x => (probeState N ξ x).x N.act ξ j.castSucc) :
+    Tendsto (trialGram N ξ j.succ) (probeFilter k d) (𝓝 (featureCov N.act j.succ.val ξ ξ)) := by
+  have hX := (encode_initial_forward N hφ hi (linearProbe ξ 0)).feature j.castSucc ξ
+  have hcross := near_gram hx (encoded_size hφ hi hs hX).choose_spec
+  have hdg := (probe_limit (probe_initial_grams N hφ hi ξ j.castSucc).1).sub hcross
+  rw [sub_zero] at hdg
+  refine Filter.Tendsto.congr (fun x => ?_) hdg
+  change Training.gram ((initWeights N.param (x.2.1 x.2.2)).x N.act ξ j.castSucc)
+      ((initWeights N.param (x.2.1 x.2.2)).x N.act ξ j.castSucc) -
+    (Training.gram ((initWeights N.param (x.2.1 x.2.2)).x N.act ξ j.castSucc)
+      ((initWeights N.param (x.2.1 x.2.2)).x N.act ξ j.castSucc) -
+      Training.gram ((initWeights N.param (x.2.1 x.2.2)).x N.act ξ j.castSucc)
+      ((probeState N ξ x).x N.act ξ j.castSucc)) = _
+  exact sub_sub_cancel _ _
 
 /-- Propagate the normalized first variation only as far as the nonsupercritical prefix. -/
 private lemma first_prefix_tangent {N : Network k d} (hφ : Smooth N.act) (hL : GenX.Lip N.act)
@@ -804,18 +838,14 @@ private lemma first_prefix_tangent {N : Network k d} (hφ : Smooth N.act) (hL : 
       probeTangent, Fin.induction_zero, liftRows, featureCov, Fin.val_zero]
   | succ j ih =>
     obtain ⟨hd, hx, _⟩ := ih (fun i hj => hprev i (hj.trans (le_of_lt j.castSucc_lt_succ)))
-    let X := initRow N ξ j.castSucc
-    have hX := (encode_initial_forward N hφ hi (linearProbe ξ 0)).feature j.castSucc ξ
-    have hcross := near_gram hx (lim (v := X) hX).choose_spec
-    have hgram : Tendsto (trialGram N ξ j.succ) (probeFilter k d) (𝓝 (featureCov N.act j.succ.val ξ ξ)) := by
-      have hdg := (probe_limit (probe_initial_grams N hφ hi ξ j.castSucc).1).sub hcross
-      simpa only [sub_zero, sub_sub_cancel] using hdg
+    have hgram := trial_gram_limit hφ hi hs ξ j hx
     apply finish
     have h := near_add (near_matrix N hi j hd) (localTerm j.succ (hprev _ le_rfl) hgram)
     apply h.congr'
     filter_upwards [probe_pos (k := k) (d := d)] with x hx'
-    simp only [probe_difference_eq N ξ e j.succ x hx'.1 hx'.2, Fin.cases_succ, probeTangent,
-      Fin.induction_succ, gatedTangent, liftRows, Pi.add_apply, Pi.sub_apply]
+    simp only [probe_difference_eq N ξ e j.succ x hx'.1 hx'.2, Fin.cases_succ, Pi.add_apply,
+      Pi.sub_apply]
+    rfl
 
 /-- Each active hidden tangent block has a positive training diagonal. -/
 private lemma body_diagonal_pos (N : Network k d) (hφ : Smooth N.act)
@@ -865,14 +895,10 @@ private lemma immediate_probe_lower (N : Network k d) (hφ : Smooth N.act)
     | succ j =>
       have hx := (first_prefix_tangent hφ hlip.1 hlip.2 hi hs ξ (e := 0) le_rfl j.castSucc
         (fun i hi => hprev i (lt_of_le_of_lt hi j.castSucc_lt_succ))).2.1
-      have hX := (encode_initial_forward N hφ hi (linearProbe ξ 0)).feature j.castSucc ξ
-      have hsize := encoded_size hφ hi hs hX
-      have h := (probe_limit (probe_initial_grams N hφ hi ξ j.castSucc).1).sub
-        (near_gram hx (y := liftRows (initRow N ξ j.castSucc)) hsize.choose_spec)
-      simpa only [sub_zero, sub_sub_cancel] using h
+      exact trial_gram_limit hφ hi hs ξ j hx
   have hB : AtLimit (fun n z => Soundness.rms (unitBack N ξ l n z)) (Real.sqrt P) := by
     apply atLimit_rms
-    simpa only [Soundness.rms_sq, Training.gram, pow_two] using (probe_initial_grams N hφ hi ξ l).2
+    simpa only [Soundness.rms_sq, Training.gram, ← pow_two] using (probe_initial_grams N hφ hi ξ l).2
   have hG := hgram.eventually_const_le (half_lt_self hQ)
   have hpos := Real.sqrt_pos.mpr hP
   have hbound := (probe_limit hB).eventually_const_le (half_lt_self hpos)
@@ -974,8 +1000,7 @@ private lemma input_tangent_limit {N : Network k d} (hφ : Smooth N.act)
       simp [he, Soundness.rms]
   | succ j ih =>
     have ht : EncodedRows N (inputTangent N t j.succ) := by
-      simpa only [inputTangent, Fin.induction_succ, Bool.false_eq_true, if_false] using
-        encoded_initial_mat hi j false ih.2.1
+      exact encoded_initial_mat hi j false ih.2.1
     apply finish _ ht
     apply (near_matrix N hi j ih.2.2).congr'
     filter_upwards [probe_pos (k := k) (d := d)] with x hx
@@ -987,7 +1012,8 @@ private lemma input_tangent_limit {N : Network k d} (hφ : Smooth N.act)
       apply Finset.sum_congr rfl
       intro m _
       ring
-    rw [he] <;> simp only [inputTangent, Fin.induction_succ, liftRows, inputPostTangent]
+    rw [he]
+    rfl
 
 private abbrev frozenBack (N : Network k d) (ξ : Input d) :=
   seededBack N ξ (initRow N ξ (Fin.last k))
@@ -1015,6 +1041,7 @@ private lemma radial_pairing (N : Network k d) (t : ℝ) {n : ℕ} (z : Draw k d
     congr 1
     funext i
     simp only [B, frozenBack, seededBack, Weights.back, Fin.reverseInduction_castSucc, replace_readout_h]
+    rfl
 
 /-- Reversing a displacement preserves its RMS. -/
 private lemma near_symm {v w : ProbeRows k d} (h : NearRows v w) : NearRows w v := by
@@ -1034,7 +1061,9 @@ private lemma near_trans {u v w : ProbeRows k d} (hu : NearRows u v) (hv : NearR
 
 /-- An unchanged row contributes zero error at every width. -/
 private lemma near_refl (u : ProbeRows k d) : NearRows u u := by
-  simp [NearRows, Soundness.rms]
+  have h (x : ProbePoint k d) : Soundness.rms (u x - u x) = 0 := by
+    simp [Soundness.rms]
+  simpa only [NearRows, h] using tendsto_const_nhds (x := (0 : ℝ)) (f := probeFilter k d)
 
 /-- A vanishing coefficient kills a row with a finite RMS limit. -/
 private lemma near_zero_mul {c : ProbePoint k d → ℝ} {v : ProbeRows k d} {A : ℝ}
@@ -1064,11 +1093,15 @@ private lemma near_transpose (N : Network k d) (hi : N.param.InitStable) (j : Fi
     NearRows (fun x => Ops.linearT 1 ((initWeights N.param (x.2.1 x.2.2)).hidden j) (v x))
       (fun x => Ops.linearT 1 ((initWeights N.param (x.2.1 x.2.2)).hidden j) (w x)) := by
   have hop : ∀ᶠ x in probeFilter k d, Stab.OpNormLe ((initWeights N.param (x.2.1 x.2.2)).hidden j) 8 :=
-    Eventually.of_forall fun _ => initial_hidden_op N.param hi j
+    eventually_probe.2 (Eventually.of_forall fun _ => initial_hidden_op N.param hi j)
   apply squeeze_zero' (.of_forall fun _ => Soundness.rms_nonneg _) _ (by simpa using h.const_mul 8)
   filter_upwards [hop] with x hx
-  simpa only [Ops.linearT_apply, Pi.sub_def, mul_one, mul_sub, sub_mul, Finset.sum_sub_distrib,
-    mul_comm] using Soundness.rms_op_le (by norm_num : (0 : ℝ) ≤ 8) (Stab.opNormLe_transpose hx) (v x - w x)
+  refine le_of_eq_of_le ?_
+    (Soundness.rms_op_le (by norm_num : (0 : ℝ) ≤ 8) (Stab.opNormLe_transpose hx) (v x - w x))
+  congr 1
+  funext i
+  simp only [Ops.linearT_apply, Pi.sub_apply, mul_one, ← Finset.sum_sub_distrib]
+  exact Finset.sum_congr rfl fun m _ => by ring
 
 /-- A Lipschitz coordinate map propagates RMS errors. -/
 private lemma near_lip {f : ℝ → ℝ} (hf : GenX.Lip f) {v w : ProbeRows k d} (h : NearRows v w) :
@@ -1098,7 +1131,10 @@ private lemma near_product_gate {g : ℝ → ℝ} (hL : GenX.Lip g) {L : ℝ} (h
       intro x
       have he : Soundness.rms (fun i => V x i * dG x i) ^ 2 =
           Training.gram (fun i => V x i * V x i) (fun i => dG x i * dG x i) := by
-        simp only [Soundness.rms_sq, Training.gram, mul_pow, pow_two]
+        rw [Soundness.rms_sq]
+        simp only [Training.gram]
+        congr 1
+        exact Finset.sum_congr rfl fun i _ => by ring
       rw [he]
       exact (le_abs_self _).trans (abs_gram_le_rms _ _)
     simpa only [NearRows, Pi.sub_def, ← mul_sub, dG, Real.sqrt_sq (Soundness.rms_nonneg _),
@@ -1131,10 +1167,12 @@ private lemma radial_succ {φ : ℝ → ℝ} (hφ : Continuous φ) (d L : ℕ) (
   rw [Real.coe_sqrt, Real.coe_toNNReal _ hq] at h
   change (∫ z : Fin 2 → ℝ, φ (Real.sqrt q * z 0) *
     φ (q / Real.sqrt q * z 0 + Real.sqrt (q - (q / Real.sqrt q) ^ 2) * z 1) ∂stdPi 2) = _
-  rw [hb, Real.sq_sqrt hq]
-  simp only [sub_self, Real.sqrt_zero, zero_mul, add_zero, ← pow_two]
-  rw [integral_stdPi_coord (0 : Fin 2)
-    ((hφ.comp (continuous_const.mul continuous_id)).pow 2).measurable]
+  have h0 : q - radialEnergy φ d L t = 0 := sub_self _
+  rw [hb, Real.sq_sqrt hq, h0]
+  simp only [Real.sqrt_zero, zero_mul, add_zero, ← pow_two]
+  have hm : Measurable (fun x : ℝ => φ (Real.sqrt q * x) ^ 2) :=
+    ((hφ.comp (continuous_const.mul continuous_id)).pow 2).measurable
+  rw [integral_stdPi_coord (0 : Fin 2) hm]
   exact h.symm
 
 /-- Constant input amplitude has squared length independent of the input dimension. -/
@@ -1152,8 +1190,12 @@ private lemma radial_continuous {φ : ℝ → ℝ} (hφ : Smooth φ) (d : ℕ) [
   have hG := Limits.continuous_gaussAvg (hφ.1.continuous.pow 2)
     (Limits.growth_sq (CLT.pseudoLipschitz_scalar_growth hpl))
   induction L with
-  | zero => simpa only [funext (radial_zero φ d)] using
-      (show Continuous (fun x : ℝ => x ^ 2) ∧ ∀ x : ℝ, 0 ≤ x ^ 2 from ⟨continuous_id.pow 2, sq_nonneg⟩)
+  | zero =>
+    refine ⟨?_, fun t => ?_⟩
+    · rw [funext (radial_zero φ d)]
+      exact continuous_id.pow 2
+    · rw [radial_zero]
+      exact sq_nonneg t
   | succ L ih =>
     have he := funext fun t => radial_succ hφ.1.continuous d L t (ih.2 t)
     rw [he]
@@ -1193,7 +1235,7 @@ private lemma different_energies (d L : ℕ) [NeZero d] :
     have hc : 0 < c := Gelu.normCdf_pos _
     let κ := c ^ 2 / 2
     have hκ : 0 < κ := half_pos (sq_pos_of_pos hc)
-    obtain ⟨C, p, hpl⟩ := hφ.2 φ (by simp)
+    obtain ⟨C, p, hpl⟩ := hφ.2 φ (Or.inl rfl)
     have hlo (v : NNReal) : κ * (v : ℝ) ≤ Limits.gaussAvg (fun y => φ y ^ 2) v := by
       have hleft := (ActLower.gauss_sq_le measurable_relu ActLower.relu_sq_le v).1
       have hright := Limits.integrable_of_growth (hφ.1.continuous.pow 2).measurable
@@ -1267,12 +1309,12 @@ private lemma frozen_probe_input {p : AbcParam (k + 1)} (d : ℕ) [NeZero d]
   let B := frozenBack N ξ l
   let D := inputDifference N t .post last
   let T := inputPostTangent N t last
-  have henc := (encode_initial_forward N hφ hi (linearProbe ξ 0)).feature last ξ
-  have hB := encoded_seeded_back hφ hi ξ henc l
+  have henc : EncodedRows N X := (encode_initial_forward N hφ hi (linearProbe ξ 0)).feature last ξ
+  have hB : EncodedRows N B := encoded_seeded_back hφ hi ξ henc l
   obtain ⟨v, hv⟩ := represented_limit N hφ hi hs _ (encode_row_gram N _ _ hB hB)
   have hroot : AtLimit (fun n z => Soundness.rms (B n z)) (Real.sqrt v) := by
     apply atLimit_rms
-    simpa only [Training.gram, Soundness.rms_sq, pow_two] using hv
+    simpa only [Training.gram, Soundness.rms_sq, ← pow_two] using hv
   refine ⟨ξ, _, hx, ?_, hroot⟩
   by_contra! hz
   have hz' : Real.sqrt v = 0 := le_antisymm hz (Real.sqrt_nonneg _)
@@ -1289,7 +1331,9 @@ private lemma frozen_probe_input {p : AbcParam (k + 1)} (d : ℕ) [NeZero d]
     rw [show Training.gram (liftRows X x) (liftRows T x) = _ from radial_pairing N t (x.2.1 x.2.2) l]
     exact abs_gram_le_rms _ _
   have hXD : Tendsto (fun x => Training.gram (liftRows X x) (D x)) (probeFilter k d) (𝓝 0) := by
-    simpa only [sub_add_cancel, zero_add] using hdiff.add hGram
+    have h := hdiff.add hGram
+    rw [zero_add] at h
+    exact h.congr fun x => sub_add_cancel _ _
   let E (s : ℝ) : Statistic k d := fun n z =>
     Training.gram (initRow N (constantInput d s) last n z) (initRow N (constantInput d s) last n z)
   have hElim (s : ℝ) : AtLimit (E s) (Q s) :=
@@ -1349,8 +1393,12 @@ private lemma lag_ratio_limit (N : Network k d)
   have hw : Tendsto (fun n : ℕ => widthScale n (N.param.initCost (Fin.last _) - N.param.stepCost (Fin.last _)))
       atTop (𝓝 0) := (tendsto_rpow_neg_atTop (sub_pos.mpr h)).comp tendsto_natCast_atTop_atTop
   intro U hU
-  exact Eventually.of_forall fun a : ℝ => Eventually.of_forall fun _ =>
-    (show Tendsto (fun n : ℕ => widthScale n _ / a) atTop (𝓝 0) by simpa using hw.div_const a) hU
+  refine (eventually_probe (P := fun x => lagRatio N x ∈ U)).2
+    (Eventually.of_forall fun a : ℝ => Eventually.of_forall fun _ => ?_)
+  have h : Tendsto (fun n : ℕ =>
+      widthScale n (N.param.initCost (Fin.last _) - N.param.stepCost (Fin.last _)) / a) atTop (𝓝 0) := by
+    simpa using hw.div_const a
+  exact h hU
 
 /-- The old transpose acquires a single feature row times a scalar feedback Gram. -/
 private lemma probe_transpose_step (N : Network k d) (ξ : Input d) (j : Fin k)
@@ -1370,7 +1418,7 @@ private lemma probe_transpose_step (N : Network k d) (ξ : Input d) (j : Fin k)
   have h := transpose_step_apply hn N.param w N.act (linearProbe ξ x.1) 0 j Y i s
   simp only [linearProbe, deriv_id, mul_one, hb, he] at h
   change Ops.linearT 1 ((w.step N.act N.param (linearProbe ξ x.1) 0).hidden j) Y i = _
-  rw [h]
+  refine h.trans ?_
   ring
 
 /-- After dividing the new adjoint by the learning rate, its seed is the frozen feature. -/
@@ -1406,7 +1454,7 @@ private lemma lag_adjoint_limit {N : Network k d} (hφ : Smooth N.act)
       have hr : Tendsto (fun x => -lagRatio N x) (probeFilter k d) (𝓝 0) := by simpa using (lag_ratio_limit N hqs).neg
       have he := near_add (near_refl (liftRows (X last))) (near_zero_mul hr
         (lim (encoded_readout_column N)).choose_spec)
-      simp only [neg_zero, add_zero] at he
+      simp only [neg_zero, Pi.zero_apply, add_zero] at he
       apply he.congr'
       filter_upwards [probe_pos (k := k) (d := d)] with x hx
       have hU : U x = fun i => liftRows (X last) x i + (-lagRatio N x) * Training.ve (x.2.1 x.2.2).1 i := by
@@ -1415,7 +1463,7 @@ private lemma lag_adjoint_limit {N : Network k d} (hφ : Smooth N.act)
         rw [deriv_id, widthScale_factor hx.2 s q]
         dsimp only [lagRatio, q, s, X, liftRows, initRow, last]
         field_simp [hx.1.ne', widthScale_ne hx.2 (N.param.stepCost (Fin.last _))]
-        <;> ring
+        <;> first | rfl | ring
       rw [hU] <;> rfl
     have h := gate last (hX last) hu
     apply h.congr
@@ -1435,11 +1483,13 @@ private lemma lag_adjoint_limit {N : Network k d} (hφ : Smooth N.act)
       have hg₀ := near_gram ih (lim hb).choose_spec
       have hg : Tendsto (fun x => Training.gram (liftRows (unitBack N ξ j.succ) x) (A j.succ x))
           (probeFilter k d) (𝓝 C) := by
-        simpa only [sub_add_cancel, zero_add] using hg₀.add (probe_limit hC)
+        have h := hg₀.add (probe_limit hC)
+        rw [zero_add] at h
+        exact h.congr fun x => sub_add_cancel _ _
       have hcoef := (probe_scale_limit (k := k) (d := d) (hfirst j.succ)).neg.mul hg
       simp only [neg_zero, zero_mul] at hcoef
       have h := near_add (near_transpose N hi j ih) (near_zero_mul hcoef (lim (hX j.castSucc)).choose_spec)
-      simp only [add_zero] at h
+      simp only [Pi.zero_apply, add_zero] at h
       apply h.congr'
       filter_upwards [probe_pos (k := k) (d := d)] with x hx
       have he := funext (probe_transpose_step N ξ j x hx.2 (A j.succ x))
@@ -1509,7 +1559,8 @@ private lemma lag_action_eq (N : Network k d) (ξ : Input d) (l : Layer k) (x : 
       (x.1 ^ 2 * widthScale n (q + _)) * ((-(widthScale n (s - q) / x.1) * _) * _ +
         _ * (-u.back N.act ξ l i / (x.1 * widthScale n q)))
   rw [widthScale_factor hn s q, widthScale_add hn q (N.param.bodyCost l)]
-  field_simp [ha.ne', widthScale_ne hn q]
+  dsimp only [n, s, q, w, u, v]
+  field_simp [ha.ne', widthScale_ne hn (N.param.stepCost (Fin.last _))]
   <;> ring
 
 /-- Multiply a convergent row by a convergent scalar feedback register. -/
@@ -1550,13 +1601,15 @@ private lemma lag_action_limit {N : Network k d} (hφ : Smooth N.act)
     simp only [neg_zero, zero_mul] at hc
     have h := near_add (near_zero_mul hc (lim (encoded_seeded_back hφ hi ξ (encoded_readout_column N) j)).choose_spec)
       (near_weight (lag_adjoint_limit hφ hL hi hs ξ hqs hfirst j) (lim (hF j)).choose_spec h₁)
-    simpa only [zero_add] using h
+    simp only [Pi.zero_apply, zero_add] at h
+    exact h
   let close := fun j => NearRows (lagAction N ξ j) (fun x i => Q j * liftRows (F j) x i)
   have vanish (j : Layer k) (hj : 0 ≤ secondExponent N j) (h : close j) :
       NearRows (fun x => hiddenUpdate (initWeights N.param (x.2.1 x.2.2)) (secondProbeState N ξ x) N.act ξ j) 0 := by
     have hlim := (lim (hF j)).choose_spec.const_mul |Q j|
-    have hsize := near_size h (by
-      simpa only [rowSize, Soundness.rms_smul] using hlim)
+    have hsize := near_size h (A := |Q j| * (lim (hF j)).choose) (by
+      refine hlim.congr fun x => ?_
+      simp only [rowSize, Soundness.rms_smul])
     have hc := ((probe_rate (k := k) (d := d)).pow 2).mul (probe_power (k := k) (d := d) hj)
     simp only [zero_pow (by norm_num : 2 ≠ 0), zero_mul] at hc
     apply (near_zero_mul hc hsize).congr'

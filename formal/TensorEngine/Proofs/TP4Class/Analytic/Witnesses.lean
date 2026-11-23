@@ -478,7 +478,9 @@ private theorem lag_source_limit (N : Network k d) (hφ : Smooth N.act) (hp : N.
   cases l using Fin.cases with
   | zero =>
     have hr : prefixRate N.param 0 = N.param.layerR 0 := by
-      apply le_antisymm (Finset.inf'_le _ (Finset.mem_filter.mpr ⟨Finset.mem_univ _, le_rfl⟩))
+      unfold prefixRate
+      refine le_antisymm (Finset.inf'_le N.param.layerR
+        (show (0 : Layer k) ∈ Finset.univ.filter (· ≤ (0 : Layer k)) by simp)) ?_
       apply (Finset.le_inf'_iff _ _).2
       intro i hi
       exact (congrArg N.param.layerR (le_antisymm (Fin.zero_le i) (Finset.mem_filter.mp hi).2)).le
@@ -514,8 +516,7 @@ private theorem lag_source_limit (N : Network k d) (hφ : Smooth N.act) (hp : N.
         T (t + 1) i = T t i + widthScale n e * Y t n (z n) i := by
       have h := transpose_step_apply hn N.param (w t (z n)) N.act u t j (b n (z n)) i m
       simp only [u, probe, deriv_id, mul_one, hexp] at h
-      change Ops.linearT 1 (((w t (z n)).step N.act u t).hidden j) (b n (z n)) i = _
-      rw [h]
+      refine h.trans ?_
       dsimp only [T, Y, X, B]
       ring
     have hdiff (i : Fin n) : Ops.linearT 1 ((w 2 (z n)).hidden j - (w 0 (z n)).hidden j)
@@ -569,7 +570,7 @@ private theorem lag_block_limits (N : Network k d) (hφ : Smooth N.act) (hp : N.
     | zero =>
       by_cases hi : i = 0
       · subst i
-        simpa only [lagBlockPair, Fin.induction_zero, if_pos rfl] using lag_source_limit N hφ hp hs ξ a 0 b hb
+        simpa [lagBlockPair] using lag_source_limit N hφ hp hs ξ a 0 b hb
       · exact ⟨0, ae_of_all _ fun z => by simpa [lagBlockPair, hi] using
           (tendsto_const_nhds : Tendsto (fun _ : ℕ => (0 : ℝ)) atTop (𝓝 0))⟩
     | succ j ih =>
@@ -659,13 +660,14 @@ private theorem lag_frozen_pair_limits (N : Network k d) (hφ : Smooth N.act) (h
     | last =>
       by_cases hj : t.layer = Fin.last k
       · simpa only [B, lagFrozenBack, Fin.reverseInduction_last, if_pos hj, y, w] using hy
-      · simpa only [B, lagFrozenBack, Fin.reverseInduction_last, if_neg hj] using encoded_const N 0
+      · refine encoded_congr N (encoded_const N 0) fun n _ z i => ?_
+        simp [B, lagFrozenBack, hj]
     | cast j ih =>
       by_cases hj : t.layer = j.castSucc
       · simpa only [B, lagFrozenBack, Fin.reverseInduction_castSucc, if_pos hj, y, w] using hy
       · have ht := encoded_hidden_transpose N hp (probe ξ 0) j ih 0 (fun s h => (Nat.not_lt_zero s h).elim)
-        simpa only [B, lagFrozenBack, Fin.reverseInduction_castSucc, if_neg hj, w] using
-          encoded_mul N ht (hd j.castSucc)
+        simp only [B, lagFrozenBack, Fin.reverseInduction_castSucc, if_neg hj, w]
+        exact encoded_mul N ht (hd j.castSucc)
   choose M hM using fun l => represented_limit N hφ hp.1 hs _
     (encode_row_gram N _ _ (eB .overlap l) (eB test l))
   exact ⟨M, hM⟩
@@ -746,7 +748,7 @@ private theorem lag_initial_row_family {r : ℕ}
   have hlim (c : Fin r → ℝ) : P.limit 0 1 o c = ∫ x, f c x ∂stdPi (d + 1) := by
     have hrow (x : Fin (d + 1) → ℝ) : P.limitRow 0 1 0 c x ∘ Fin.castAdd 0 = x := by
       funext j
-      change IV.zV _ _ _ _ _ _ _ _ x (Fin.castAdd 0 j) = _
+      change IV.zV _ _ _ _ _ _ _ 0 x (Fin.castAdd 0 j) = _
       rw [IV.zV_init]
       simp [CFC.sqrt_one, Matrix.one_apply]
     simp only [o, Program.limit, hleft, hrow]
@@ -806,7 +808,7 @@ private theorem lag_one_joint {φ : ℝ → ℝ} (hφ : Smooth φ) (ξ : Input d
     · simpa only [if_pos hj] using hH
     · simpa only [if_neg hj] using hY
   have hs : GenX.Plx (fun u => derivativeMean φ (H u) (Y u)) := by
-    simpa using LocPL.comp_pl hD (Θ := ℝ) (θ₀ := 0) (F := fun j _ u => if j = 0 then H u else Y u) coords
+    exact LocPL.comp_pl hD (Θ := ℝ) (θ₀ := 0) (F := fun j _ u => if j = 0 then H u else Y u) coords
   cases test with
   | overlap => exact ((hf.mul hs).mul hdh).pl
   | diagonal l kind =>
@@ -823,6 +825,7 @@ private theorem lag_one_step_h {n : ℕ} (p : AbcParam 1) (φ : ℝ → ℝ) (ξ
   have hb (i : Fin n) : w.back φ ξ 0 i = w.readout i * deriv φ (w.h φ ξ 0 i) := by
     change w.back φ ξ (Fin.last 0) i = _
     rw [Weights.back, Fin.reverseInduction_last]
+    rfl
   have hin : (w.step φ p (probe ξ a) t).input =
       Training.stepU φ (deriv φ) (fun _ => 1) 1 m w.input w.readout ξ := by
     funext i j
@@ -854,8 +857,10 @@ private theorem lag_one_eval (p : AbcParam 1) (hp : p.Pseudostable)
     simpa [AbcParam.firstIndicator] using hp.1.1 (0 : Layer 0)
   have hq : p.stepCost 0 + q = 0 := by
     have h := hl
-    simp [AbcParam.layerR, AbcParam.bodyCost, min_eq_right hn.le, AbcParam.firstIndicator] at h
-    dsimp only [q]
+    simp [AbcParam.layerR, AbcParam.bodyCost, AbcParam.firstIndicator] at h
+    have h2 : min (p.initCost (Fin.last 1)) (p.stepCost (Fin.last 1)) = q := min_eq_right hn.le
+    change min (p.initCost (Fin.last 1)) (p.stepCost (Fin.last 1)) + p.stepCost 0 = 0 at h
+    rw [h2] at h
     linarith
   have hB : widthScale n (p.stepCost 0) * widthScale n q = 1 := by
     rw [← widthScale_add hnw, hq]
@@ -894,7 +899,7 @@ private theorem lag_one_eval (p : AbcParam 1) (hp : p.Pseudostable)
   rw [lag_change_seed _ hφ, Training.gram, ← mul_div_assoc, Finset.mul_sum]
   apply congrArg (fun x : ℝ => x / n)
   refine Finset.sum_congr rfl fun i _ => ?_
-  have ht (l : Layer 0) : l = 0 := Subsingleton.elim _ _
+  have ht (l : Layer 0) : l = 0 := Fin.fin_one_eq_zero _
   change lagSeed (w 0) (w 2) φ ξ test i *
     ((w 2).h φ ξ test.layer i - (w 0).h φ ξ test.layer i) =
     b * lagOneTest φ Q test b e (H i) (V i)
@@ -957,9 +962,11 @@ private theorem lag_one_center {φ : ℝ → ℝ} (hφ : Smooth φ) (p : AbcPara
     mean T ((hφ.1.continuous.mul hdc).pow 2)
   have hgate (x : ℝ) : derivativeMean φ x x = deriv φ x := by
     simp [derivativeMean, show ∀ t : ℝ, (1 - t) * x + t * x = x from fun _ => by ring]
+  have hsum1 (g : Layer 0 → ℝ) : ∑ a, g a = g 0 :=
+    Finset.sum_eq_single 0 (fun b _ hb => absurd (Fin.fin_one_eq_zero b) hb) (by simp)
   have top : Finset.Ioi (0 : Layer 0) = ∅ := by
     ext i
-    rw [Subsingleton.elim i 0]
+    rw [Fin.fin_one_eq_zero i]
     simp
   have pre (h v : ℝ) : lagOneTest φ Q (.diagonal 0 .pre) 0 0 h v = (2 * Q) * J h := by
     simp only [lagOneTest, lagOneDirection, zero_mul, sub_zero, add_zero, hgate, J]
@@ -975,13 +982,13 @@ private theorem lag_one_center {φ : ℝ → ℝ} (hφ : Smooth φ) (p : AbcPara
   | overlap =>
     simp only [ov, integral_const_mul, hT]
     simp [lagCoefficient, LagTest.layer, lagCrossGram, show Fin.last 0 = (0 : Layer 0) from rfl,
-      Finset.sum_filter, Fin.sum_univ_one, hl, top, show V 0 = Q from rfl]
+      Finset.sum_filter, hsum1, hl, top, show V 0 = Q from rfl]
   | diagonal l kind =>
-    have he : l = 0 := Subsingleton.elim _ _
+    have he : l = 0 := Fin.fin_one_eq_zero _
     subst l
     cases kind <;>
       simp [pre, post, integral_const_mul, hJ, hT, lagCoefficient, LagTest.layer, lagCrossGram,
-        Finset.sum_filter, Fin.sum_univ_one, hl, top, show V 0 = Q from rfl] <;> ring
+        Finset.sum_filter, hsum1, hl, top, show V 0 = Q from rfl] <;> ring
 
 /-- At one hidden layer the Gaussian row law and the two-step scaling give the full rate limit. -/
 private theorem lag_one_variation (p : AbcParam 1) (hp : p.Pseudostable)
@@ -1023,7 +1030,7 @@ private theorem lag_one_variation (p : AbcParam 1) (hp : p.Pseudostable)
     apply tendsto_pi_nhds.mpr
     intro j
     fin_cases j
-    · simpa using ((continuousAt_id.pow 2).tendsto.mono_left
+    · simpa using (((continuous_pow 2).tendsto' 0 0 (by simp)).mono_left
         (nhdsWithin_le_nhds : 𝓝[>] (0 : ℝ) ≤ 𝓝 0))
     · exact tendsto_const_nhds
   have hzero : L 0 = lagCoefficient p test V R A S := lag_one_center hφ p hl ξ test
@@ -1077,6 +1084,7 @@ private theorem lag_frozen_first_variation (p : AbcParam (k + 1)) (d : ℕ) [NeZ
     unfold lagCoefficient
     dsimp only
     rw [Finset.sum_filter, Finset.mul_sum]
+    cases test <;> rfl
   change Tendsto _ _ (𝓝 (lagCoefficient p test V R A S))
   rw [hsum]
   choose B hB using fun (i : Layer k) (a : ℝ) => lag_block_limits N hφ hp hs ξ a test i
