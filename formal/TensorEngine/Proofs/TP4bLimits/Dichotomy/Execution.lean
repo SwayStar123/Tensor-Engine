@@ -1,4 +1,3 @@
-import TensorEngine.Ops
 import TensorEngine.Proofs.Blocks.PLx
 import TensorEngine.Proofs.Programs.OuterAS.Primitive
 import TensorEngine.Proofs.TP4bLimits.Dichotomy.Exponents
