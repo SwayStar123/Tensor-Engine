@@ -175,6 +175,8 @@ for preconditioning, or LAMB / LARS for weight-relative steps, and the table cha
 
 ```python
 from tensor_engine import validate
+from tensor_engine.coverage import coverage
+from tensor_engine.verification import conformed, summary
 
 model = MLP(16)
 scale = {"width": 16}
@@ -189,7 +191,15 @@ checks = validate.module_conformance(
 )
 failures = [f for axis_checks in checks.values() for f in validate.off(axis_checks, validate.SMALL_SIZES)]
 assert not failures, "\n".join(failures)
+rules = conformed(rules, coverage(derivation, rules, checks, traced.build_axes))
+print(summary(rules))   # every coefficient conformance did not pass on this model, with why
 ```
+
+The checks cover each coefficient (`tensor_engine.coverage`): the forward size its init and multiplier set, the change
+its lr sets, and per parameter class its gradient, its own step's change of the loss inputs (`step`), its decay's
+(`decay`), both bounded by the whole step's, and its eps against the measured gradient it tracks (`eps`).
+`verification.conformed` records, per coefficient and axis, passed, underpowered, failed, refused or unchecked with
+why (e.g. a zero init has no first-step decay); `summary` lists all but the passed.
 
 `ratios` are ratios of the trace's base size. A stack is measured from 2 blocks (from base depth 1,
 `ratios={"depth": (2, 4, 8)}`; other axes then run at its smallest size); fused SDPA internals are measured on a
