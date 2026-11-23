@@ -8,7 +8,7 @@ import TensorEngine.Proofs.Blocks.GaussRows
 import TensorEngine.Proofs.Blocks.TrainExec
 import TensorEngine.Proofs.CLT.GaussianMatrix
 import TensorEngine.Proofs.Programs.OuterAS.Master
-import TensorEngine.Proofs.ProgramsAS.Initial
+import TensorEngine.Proofs.ProgramsAS.InitialCor
 import TensorEngine.Proofs.TP4bLimits.NT.Kets
 
 open MeasureTheory ProbabilityTheory Filter Topology Matrix
