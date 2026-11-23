@@ -1,9 +1,9 @@
 # P420_llama_adafactor normaliser notes
 
-Counts (96 cells = 12 params x 4 coefficients x 2 axes): AGREE 94, AGREE_IN_FAMILY 2, DIFF 0, ONE_SIDED 0, NA_BOTH 0.
-No referee (step 5 skipped). Coin flip 0 -> A = blind (recorded in ab_key.json; unused).
+Counts (96 cells = 12 params x 4 coefficients x 2 axes): AGREE 94, DIFF 2, ONE_SIDED 0, NA_BOTH 0.
+Coin flip 0 -> A = blind (ab_key.json). Open families compared by their chosen member (revised NORMALISER rule).
 
-AGREE_IN_FAMILY: `blocks.*.attn.q.weight|eps|width`, `blocks.*.attn.k.weight|eps|width`: engine -5/2, blind picked -3/2
+DIFF: `blocks.*.attn.q.weight|eps|width`, `blocks.*.attn.k.weight|eps|width`: engine -5/2, blind picked -3/2
 (trained/aligned gradient scale) and declared the open family {-3/2, -5/2}, whose -5/2 member is "matched to the init
 gradient".
 
