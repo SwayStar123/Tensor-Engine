@@ -87,18 +87,17 @@ def sde_fixed_matching_identity : Prop :=
 def sde_fixed_matching_scaling : Prop :=
   ∀ (N m g : ℝ), 0 < N → (N ^ m) ^ 2 / N ^ g = N ^ ((2 : ℝ) * m + (-1 : ℝ) * g)
 
-/-- The learning rate matches the run's drift and diffusion to the displacement Delta it travels: over K = (B/D)^-1 steps (exponent -h) a step of lr times the response, mean exponent m and integrated covariance Gamma, drifts lr K m ~ Delta and diffuses lr^2 K Gamma ~ Delta^2. In exponents both hold iff lr = h - m + Delta and 2 m - Gamma = h: Delta moves lr only, never the family condition. The response cancels exactly by the AdamW change of variables: with eta = c h b/a, eps = e b, lambda = l a/b, M = m/a and V = v/b^2, its executed decoupled-decay step is -c h rho [(M/gamma1)/(sqrt(V/gamma2)+e) + l theta].
-    Used by: sde.schedule (eta exponent = h - response + displacement).
+/-- For step-count exponent K = -h, drift matching gives baseline lr = h - m + Delta. The drift-only branch uses m = u. Joint matching also requires 2 m - Gamma = h, including for declared responses.
+    Used by: sde.schedule baseline lr exponent (drift-only m = u, otherwise 2 m - Gamma = h). A derived joint match can replace the tokens power or return Undetermined.
     Read by (generated): sde.schedule. -/
 def sde_horizon_response_identity : Prop :=
-  (∀ (a b c h e l rho M V gamma1 gamma2 theta : ℝ),
-    0 < a → 0 < b → 0 < gamma1 → 0 < gamma2 → 0 ≤ V →
-    -(c * h * b / a) * rho *
-        (((a * M / gamma1) / (Real.sqrt (b ^ 2 * V / gamma2) + e * b)) + (l * a / b) * theta) =
-      -c * h * rho * (((M / gamma1) / (Real.sqrt (V / gamma2) + e)) + l * theta)) ∧
-  ∀ (lr K m Gamma dl : ℝ),
+  (∀ (lr K m dl : ℝ),
+    lr + K + m = dl ↔
+      lr = (1 : ℝ) * (-K) + (-1 : ℝ) * m + (1 : ℝ) * dl) ∧
+  (∀ (lr K m Gamma dl : ℝ),
     (lr + K + m = dl ∧ 2 * lr + K + Gamma = 2 * dl) ↔
-      (lr = (1 : ℝ) * (-K) + (-1 : ℝ) * m + (1 : ℝ) * dl ∧ 2 * m - Gamma = -K)
+      (lr = (1 : ℝ) * (-K) + (-1 : ℝ) * m + (1 : ℝ) * dl ∧
+        2 * m - Gamma = -K))
 
 /-- Exponent reading of `sde_horizon_response_identity` (coefficients generated from the engine). -/
 def sde_horizon_response_scaling : Prop :=

@@ -45,11 +45,12 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 from fractions import Fraction
+from numbers import Integral, Real
 from typing import Callable
 
 import numpy as np
 
-from .core import PROBABILITY, Claim, _computed, claim_exports
+from .core import PROBABILITY, Bounds, Claim, _computed, claim_exports
 
 AREA = "StepConstants"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Distributions.Gaussian.Real", "TensorEngine.Ops.Attention",
@@ -401,19 +402,39 @@ def wishart_inv_width(w: float, fan_in: float) -> float:
     return w * (1.0 + 1.0 / fan_in) + 1.0 / fan_in
 
 
-def quintic_divided_difference(a: float, b: float, c: float, steps: int, s: float, t: float) -> float:
-    """D_steps(s, t) = (t p^steps(t) - s p^steps(s)) / (t^2 - s^2) of ``p(x) = a*x + b*x^3 + c*x^5``, by the recurrence
-    of the claim."""
+def quintic_divided_difference(_constants, *, a: float, b: float, c: float, steps: int, s: float, t: float) -> float:
+    """Evaluate the claim's recurrence, including the repeated-input limits."""
+    if isinstance(steps, bool) or not isinstance(steps, Integral) or steps < 0:
+        raise ValueError("quintic_divided_difference requires a nonnegative integer step count")
+    steps = int(steps)
+    inputs = a, b, c, s, t
+    try:
+        finite = all(isinstance(x, Real) and math.isfinite(x) for x in inputs)
+    except OverflowError:
+        finite = False
+    if not finite:
+        raise ValueError("quintic_divided_difference requires finite real inputs")
+    # Use Python integers so fixed-width scalar powers cannot wrap.
+    a, b, c, s, t = (int(x) if isinstance(x, Integral) else x for x in inputs)
     if s == -t and s != 0:
         raise ValueError("quintic_divided_difference is undefined for opposite inputs")
     divided, companion = 1.0, 0.0
-    for _ in range(steps):
-        local = a + b * (s ** 2 + t ** 2) + c * (s ** 4 + s ** 2 * t ** 2 + t ** 4)
-        local_companion = s * t * (b + c * (s ** 2 + t ** 2))
-        divided, companion = (local * divided + local_companion * companion,
-                              local * companion + local_companion * divided)
-        s = a * s + b * s ** 3 + c * s ** 5
-        t = a * t + b * t ** 3 + c * t ** 5
+    try:
+        for step in range(steps):
+            local = a + b * (s ** 2 + t ** 2) + c * (s ** 4 + s ** 2 * t ** 2 + t ** 4)
+            local_companion = s * t * (b + c * (s ** 2 + t ** 2))
+            previous_divided = divided
+            divided = local * divided + local_companion * companion
+            if step == steps - 1:
+                break
+            companion = local * companion + local_companion * previous_divided
+            s = a * s + b * s ** 3 + c * s ** 5
+            t = a * t + b * t ** 3 + c * t ** 5
+        finite = math.isfinite(divided)
+    except (OverflowError, FloatingPointError) as exc:
+        raise ValueError("quintic_divided_difference requires a finite result") from exc
+    if not finite:
+        raise ValueError("quintic_divided_difference requires a finite result")
     return divided
 
 
@@ -445,7 +466,8 @@ QUINTIC_DIVIDED_DIFFERENCE = ConstClaim(
                "The matrix derivative (Daleckii--Krein) and Stein bridge remain open (stated as `first-step "
                "coherence ratios`)."),
     terms=(),
-    formula=quintic_divided_difference,
+    evaluator=quintic_divided_difference,
+    bounds=Bounds.EXACT,
     lean_identity=f"""
 (∀ (a b c : ℝ) (p : ℝ → ℝ), (∀ x, p x = a * x + b * x ^ 3 + c * x ^ 5) →
   ∀ (D C : ℕ → ℝ → ℝ → ℝ), (∀ s t, D 0 s t = 1 ∧ C 0 s t = 0) →

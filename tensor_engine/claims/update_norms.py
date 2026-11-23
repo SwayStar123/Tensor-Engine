@@ -19,7 +19,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/UpdateNorms.lean`
 `formal/TensorEngine/Proofs/UpdateNorms.lean`."""
 from __future__ import annotations
 
-from .core import F, Claim, claim_exports
+from .core import F, Bounds, Claim, claim_exports
 
 AREA = "UpdateNorms"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Analysis.SpecialFunctions.Pow.Real", "Mathlib.LinearAlgebra.Matrix.Rank")
@@ -81,6 +81,7 @@ ORTHOGONAL_FULL_RANK_RMS = Claim(
                "(`spectral_entry_scale`)."),
     terms=(),
     constants=(("frobenius_per_rank", F(1)),),
+    bounds=Bounds.EXACT,
     lean_identity="""
 ∀ (m n r : ℕ) (U : Matrix (Fin m) (Fin r) ℝ) (V : Matrix (Fin n) (Fin r) ℝ),
   Matrix.transpose U * U = 1 → Matrix.transpose V * V = 1 → 0 < m → 0 < n →
