@@ -84,7 +84,7 @@ theorem boundary_unbounded (N : Network k d) (hφ : Smooth N.act) (hi : N.param.
     have hpos : 0 < gaussianReal 0 q.toNNReal G := by
       refine pos_iff_ne_zero.2 fun h => ?_
       have hvol := gaussianReal_absolutelyContinuous' 0 (Real.toNNReal_pos.2 hq).ne' h
-      exact (hG.measure_pos volume ⟨(B : ℝ) + 1, lt_add_one _⟩).ne' hvol
+      exact (hG.measure_pos volume ⟨(B : ℝ) + 1, show (B : ℝ) < B + 1 from lt_add_one _⟩).ne' hvol
     have hprob (n : ℕ) : (drawLaw k d n).map (X n) G = drawLaw k d n (A n) :=
       Measure.map_apply (hm n) hG.measurableSet
     have hlo := ProbabilityMeasure.le_liminf_measure_open_of_tendsto hX'.tendsto hG
