@@ -2,6 +2,7 @@ import Mathlib.Probability.HasLaw
 import TensorEngine.Proofs.Blocks.GaussRows
 import TensorEngine.Proofs.CLT.GaussianMatrix
 import TensorEngine.Proofs.Programs.General.X.MZdotId
+import TensorEngine.Proofs.Programs.Initial.BPLike
 import TensorEngine.Proofs.Programs.Muon.TauGen
 import TensorEngine.Proofs.ProgramsAS.Initial
 
