@@ -221,7 +221,7 @@ def _fan_in(op, graph) -> BaseCount | None:
 def _laws(d, optimizer, declared, options) -> list:
     """(op, law or None, fan-in or None, why its step-one crossover is undetermined or None) per use with a first-step
     law at its declared input (``declared``: for every read, or by output name) or carrying the hard crossover such a
-    law reads (`_readable`). Undetermined: no law or fan-in there, the law's premise misses it, or its parameter has
+    law reads (`_hard`). Undetermined: no law or fan-in there, the law's premise misses it, or its parameter has
     several uses. Refused: a name or declaration no use has a law at; a P_eff above a bound its law establishes."""
     named = isinstance(declared, Mapping)
     init = provenance.zero_set(d)
@@ -349,8 +349,9 @@ def declare(d, optimizer, declared: EffectivePositions | Mapping[str, EffectiveP
     input (`_declared`; ``options``: the law's other declared inputs, e.g. ``damping``): `Derivation.crossed_along`
     then gives the step-one change rows measured before a meeting as crossed. A read the law does not cover (`_laws`),
     or along an axis it does not read (`_along`: P_eff not fixed there), has an undetermined step-one crossover,
-    crossed at every ratio, each with why in the stated "undetermined finite-width reads". Past step one the hard count's crossover stays. No scale, exponent or rule changes. Refused:
-    as `_laws`, and a covered read whose fan-in grows along an axis with no crossover to read there (`_check`)."""
+    crossed at every ratio, each with why in the stated "undetermined finite-width reads". Past step one the hard
+    count's crossover stays. No scale, exponent or rule changes. Refused: as `_laws`, and a covered read whose fan-in
+    grows along an axis with no crossover to read there (`_check`)."""
     laws, missed = {}, {}
     for op, law, fan_in, why in _laws(d, optimizer, declared, options):
         if why is None:
