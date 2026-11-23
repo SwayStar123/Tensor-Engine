@@ -194,6 +194,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     holds over a short range only. Next: B's §6 measurable (G^T H G / |G|² along tuned runs) to separate the two
     γ_D branches, and a duration law for decay-to-zero schedules (outside D^[−1, 0]).
   - **O18 Coherent position_reduce in Lean.** Its aligned branch (`initCoherent`) has no kind-soundness theorem.
+  - **O20 Init moments along fixed axes.** The unit gauge refuses DeepSeek (`tests/known_misses.py`, 'unit gauge
+    refusals'): `predict` carries (RMS, ρ), not second moments along a fixed axis. A read of exact copies is
+    y = s (Σ_i w_i) x, E y² = s² E[(Σ w)²] E x² (w reads x through a fresh map), but the reads after a
+    `hyper_residual` see x 1 + post ⊗ F and the indexer's head sums relu of a shared key: a copy rule alone unblocks
+    nothing. Route: carry `along.Along` through `predict`, as `mix.mixed_stream` does for first steps.
   - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset
     ("attainment step undetermined", 125 lists, 33 on a rule's own reading; next, the built fraction and a derived
     attainment step for SGD, P59) and the delta-rule rank hypothesis into O5; an exact moment recursion
