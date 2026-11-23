@@ -72,7 +72,8 @@ theorem engine_draw_law : MeasureTheory.MeasurePreserving (engineDraw (k := k) (
         symm
         simpa only [reindex, Function.comp_apply, Equiv.symm_apply_apply] using
           MeasurableEquiv.piCongrLeft_apply_apply (drawIndex k d n).symm
-            (split.symm (flatten z)) (drawIndex k d n e)
+            (β := fun _ : Soundness.Par (k + 1) d n => ℝ) (split.symm (flatten z))
+            (drawIndex k d n e)
   have hrows := (Soundness.mp_curry (Fin n) (Fin (d + 1))).symm rows
   have hsplit := measurePreserving_sumPiEquivProdPi_symm
     (X := fun _ : (Fin n × Fin (d + 1)) ⊕ Programs.Idx k n => ℝ) (fun _ => gaussianReal 0 1)
@@ -100,7 +101,6 @@ theorem engine_forward (φ : ℝ → ℝ) (u : Routine d) (t : ℕ) (w : Weights
       S.pre (parameters w) (parameters w) l.val = w.h φ (u.sample t) l := by
     induction l using Fin.induction with
     | zero =>
-      rw [Weights.h, Fin.induction_zero]
       funext i
       change Ops.linear 1 w.input (fun j => u.sample t j * (1 / Real.sqrt d)) i =
         Programs.Training.hid w.input (u.sample t) i
@@ -162,7 +162,8 @@ private lemma engine_back (φ : ℝ → ℝ) (u : Routine d) (t : ℕ) (w : Weig
     change S.bp θ j.castSucc.val i = deriv φ (S.pre θ θ j.castSucc.val i) *
       ∑ a, w.hidden j a i * S.bp θ j.succ.val a at hs
     rw [hs, hpre j.castSucc, ih]
-    simp only [Weights.back, Fin.reverseInduction_castSucc, Ops.linearT_apply, mul_one, mul_comm]
+    simp only [Weights.back, Fin.reverseInduction_castSucc, Ops.linearT_apply, mul_one, one_mul,
+      mul_comm]
 
 /-- Each abc step is the engine's shipStep on its actual entrywise loss derivatives [MP:355–361]. -/
 theorem engine_step (p : AbcParam (k + 1)) (φ : ℝ → ℝ) (hφ : Differentiable ℝ φ)

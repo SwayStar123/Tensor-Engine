@@ -54,7 +54,9 @@ private lemma hasDerivAt_sigmaGelu {σ : ℝ} (hσ : 0 < σ) (x : ℝ) :
   refine h.congr_deriv ?_
   have hπ : 0 < Real.sqrt Real.pi := Real.sqrt_pos.mpr Real.pi_pos
   simp only [one_mul, id, Pi.neg_apply, Pi.pow_apply, geluDensity]
-  field_simp [hσ.ne', hπ.ne'] <;> ring
+  norm_num only [pow_one, Nat.cast_ofNat]
+  field_simp [hσ.ne', hπ.ne']
+  ring
 
 /-- The rescaled density is largest at the origin. -/
 private lemma geluDensity_le {σ : ℝ} (hσ : 0 < σ) (x : ℝ) :
@@ -250,7 +252,8 @@ private lemma tendsto_gaussAvg_geluCross (v : NNReal) (hv : 0 < v) (k : ℕ) :
       rw [div_eq_mul_inv x σ, mul_pow]
       ring
     have htail : Tendsto (fun σ : ℝ => C * Real.exp (-(x / σ) ^ 2 / 2)) (𝓝[>] 0) (𝓝 0) := by
-      simpa only [mul_zero] using (Real.tendsto_exp_atBot.comp hexp).const_mul C
+      simpa only [mul_zero, Function.comp_def] using
+        (Real.tendsto_exp_atBot.comp hexp).const_mul C
     exact squeeze_zero_norm' (hσ.mono fun _ hs => geluCross_tail_bound hs k x) htail
   have h := tendsto_integral_filter_of_dominated_convergence (μ := gaussianReal 0 v)
     (F := fun σ => geluCross σ k) (f := fun _ => (0 : ℝ)) (fun _ => C)
