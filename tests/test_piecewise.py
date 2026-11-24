@@ -473,7 +473,7 @@ def test_a_stream_fixed_point_that_jumps_across_the_cone_is_reported_not_iterate
     """slow_stream's change climbs by width^1/8 depth^-1/2 per sweep until a norm caps it: above width = 4 depth it
     reaches the cap, below it never moves. That fixed point is not continuous on the cone (no piecewise power law): the
     evaluation derives the jump, says so, and does not derive propagation shares from it. The stream's linears read
-    `PROPAGATION_SPLIT`'s upper_only terms, whose unattained tags (`solve._split_terms`) are not uniform along the swept
+    `PROPAGATION_SPLIT`'s upper_only terms, whose unattained tags (`bound_types.typed_run`) are not uniform along the swept
     stream change: there the sweep's map is refused instead, the shares as underived; with those rows attained the
     jump is derived."""
     def evaluated():

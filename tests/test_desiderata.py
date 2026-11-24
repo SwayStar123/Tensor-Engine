@@ -116,8 +116,10 @@ def _listed(d, name: str) -> tuple[set[str], set[str]]:
 # none, so every member is named open). Every change but the embedding lookup's own passes an upper-only term
 # (`attainment.Unattained`: an activation's Lipschitz bound, W's init on a change, a product's ties, attention's
 # backward mean terms); in the readout stack the stream's start is a readout of the outer level
-LEFT_OPEN = {"deep_transformer": ({"W_down", "W_k", "W_o", "W_q", "W_up", "W_v", "act", "attn", "k_norm", "ln_attn",
-                                   "ln_f", "ln_mlp", "merge", "probs", "q_norm", "scores", "unembed"}, set(), None),
+# deep_transformer's norms, scores, probs and merge reach their natural scale through their witnessed change (a tie under
+# a max read at its witnessed member, `bound_types.typed_run`): uncancelled, not open
+LEFT_OPEN = {"deep_transformer": ({"W_down", "W_k", "W_o", "W_q", "W_up", "W_v", "act", "attn", "unembed"},
+                                  {"k_norm", "ln_f", "ln_mlp", "merge", "probs", "q_norm", "scores"}, None),
              "readout_stack": ({"W_a", "W_out", "gelu(mid.up)", "merge", "mid.norm", "mid.up", "split", "tanh(W_a)",
                                 "tanh(W_in)", "tanh(split)"}, {"mid.down"}, {"split (read by tanh(split))"})}
 

@@ -93,9 +93,10 @@ from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE
                           one_sided_gradient_coefficients, previous_solve_fixed_point, readout_coherence, with_held)
 from .errors import (BoundedCopySum, CaseSplitLimitError, CertificateValidationError, DerivationError,
                      ScaleTooComplex)
-from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Scale, Var, axes_carried, carries_axis, exact_key,
+from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Scale, Var, exact_key,
                         free, free_budget, freed, is_envelope, is_mono, message, mono_max, mono_min, ray_label, swept,
-                        sweeping, unswept, vanishes_where_grows, without_axes)
+                        sweeping, unswept, vanishes_where_grows)
+from .bound_types import typed_run
 from .fixpoint import Diverges, Jumps, Unsolved, substituted
 from .grades import rescaled
 from .counts import CountAnalysis, absolute, count_scale, layout_lead, position_counts, scale_grows
@@ -1139,9 +1140,13 @@ class UnattainedPaths(NamedTuple):
     """`unattained_paths`' result."""
     weak: frozenset[str]                    # parameters no attained path reaches
     tensors: frozenset[Tensor]              # tensors no attained path reaches
+    unwitnessed: frozenset[str]             # parameters no witnessed part of any order reaches (`_attained_by_order`)
+    unreached: frozenset[Tensor]            # tensors no witnessed part of any order reaches
     edges: frozenset[tuple[int, int]]       # unattained edges (id(op), input index)
     uses: frozenset[str]                    # unattained uses, by output name
     uncounted: frozenset[tuple[int, int]]   # edges unattained or gradient-free other than by a `Claim.unattained` claim
+    typed_edges: frozenset[tuple[int, int]]  # edges cut by a claim reading alone: their witnessed part passes
+    typed_uses: frozenset[str]              # uses cut by a claim reading alone: their witnessed part counts
 
 
 def unattained_paths(graph: Graph, a: Assumptions, zero: set[str]) -> UnattainedPaths:
@@ -1163,10 +1168,14 @@ def unattained_paths(graph: Graph, a: Assumptions, zero: set[str]) -> Unattained
 
 def _unattained_paths_of(graph: Graph, a: Assumptions, zero: set[str]) -> UnattainedPaths:
     attained: set[Tensor] = set(graph.loss_inputs)
+    reached: set[Tensor] = set(graph.loss_inputs)
     strong: set[str] = set()
+    witnessed: set[str] = set()
     edges: set[tuple[int, int]] = set()
     uses: set[str] = set()
     uncounted: set[tuple[int, int]] = set()
+    typed_edges: set[tuple[int, int]] = set()
+    typed_uses: set[str] = set()
     bounded = {c.site for c in coherent_copy_sums(graph, a)}    # a coherent sum over copies not identical: a bound
     unattained = _unattained(graph, zero)
     for op in reversed(graph.ops):
@@ -1177,24 +1186,65 @@ def _unattained_paths_of(graph: Graph, a: Assumptions, zero: set[str]) -> Unatta
         with claims_used() as used:
             gxs = rules.backward(op, ones, ONE, p, ONE if op.has_factor else None, a)
         summed = op.output.name in bounded          # an expand's input, a broadcast parameter's own gradient
-        cut = unattained.inputs(op, used, "backward") | (frozenset(range(len(op.inputs))) if summed and p is None
-                                                      else frozenset())
-        edges |= {(id(op), i) for i in cut}
+        typed = unattained.inputs(op, used, "backward")
+        cut = typed | (frozenset(range(len(op.inputs))) if summed and p is None else frozenset())
         other = unattained.inputs(op, [claim for claim in used if not claim.unattained], "backward") | (
             cut if summed else frozenset())
+        passing = cut
+        if not (summed and p is None):
+            # a witnessed part passes: at the whole value on every input it is attained, else whether it reaches the
+            # gradient's order is `_attained_by_order`'s
+            some, whole = _witnessed(unattained, op, "backward", typed, a)
+            passing, cut = cut - some, cut - whole
+            typed_edges.update((id(op), i) for i in typed - whole)
+        edges |= {(id(op), i) for i in cut}
         uncounted |= {(id(op), i) for i, gx in enumerate(gxs) if i in other or gx is None}
         attained.update(t for i, (t, gx) in enumerate(zip(op.inputs, gxs))
                         if op.output in attained and i not in cut and gx is not None)
+        reached.update(t for i, (t, gx) in enumerate(zip(op.inputs, gxs))
+                       if op.output in reached and i not in passing and gx is not None)
         if p is not None:
             with claims_used() as used:
                 rules.param_activation(op, ones, a, ONE)
-            if summed or unattained.inputs(op, used, "param_activation"):
+            typed = unattained.inputs(op, used, "param_activation")
+            some, whole = (frozenset(), frozenset()) if summed or not typed else _witnessed(
+                unattained, op, "param_activation", {0}, a)
+            if summed or (typed and not whole):
                 uses.add(op.output.name)
+                if not summed:
+                    typed_uses.add(op.output.name)
             elif op.output in attained:
                 strong.add(op.param.name)
+            if not summed and (not typed or some) and op.output in reached:
+                witnessed.add(op.param.name)
     return UnattainedPaths(frozenset(graph.params) - strong,
-                           frozenset(t for t in graph.tensors.values() if t not in attained), frozenset(edges),
-                           frozenset(uses), frozenset(uncounted))
+                           frozenset(t for t in graph.tensors.values() if t not in attained),
+                           frozenset(graph.params) - witnessed,
+                           frozenset(t for t in graph.tensors.values() if t not in reached), frozenset(edges),
+                           frozenset(uses), frozenset(uncounted), frozenset(typed_edges), frozenset(typed_uses))
+
+
+def _witnessed(unattained: Unattained, op: Op, direction: str, keys, a: Assumptions) -> tuple[frozenset, frozenset]:
+    """The ``keys`` (inputs of a backward, 0 for a param_activation) of op's rule call on symbolic inputs (one axis per
+    input, gradient, parameter scale and factor) with a witnessed part (`bound_types.typed_run`), and those whose
+    witnessed part is the whole value at every input."""
+    xs = [sym(f"x{i}") for i in range(len(op.inputs))]
+    factor = sym("factor") if op.has_factor else None
+    p = None if op.param is None else ParamScales(sym("sigma"), sym("mu"), sym("grown"))
+
+    def run() -> dict:
+        if direction == "backward":
+            return {i: [] if gx is None else [gx]
+                    for i, gx in enumerate(rules.backward(op, xs, sym("g"), p, factor, a))}
+        return {0: [rules.param_activation(op, xs, a, factor if factor is not None else ONE)]}
+    try:
+        typed = typed_run(unattained, op, direction, run)
+    except (DerivationError, ValueError):     # a rule refusing the symbolic configuration witnesses nothing
+        return frozenset(), frozenset()
+    if typed is None:
+        return frozenset(), frozenset()
+    some = frozenset(k for k in keys if typed.lo.get(k))
+    return some, frozenset(k for k in some if mono_max(typed.lo[k]) == mono_max(typed.hi[k]))
 
 
 def _attained_by_order(graph: Graph, grad: dict, uses: dict, acts: dict, scales: dict, ctx, symmetry,
@@ -1202,87 +1252,37 @@ def _attained_by_order(graph: Graph, grad: dict, uses: dict, acts: dict, scales:
     """`unattained_gradients` refined at the evaluated scales: a gradient (a tensor's, a parameter's) counts as
     attained only where its attained paths alone (`unattained_paths`' edges and uses left out) reach its whole value
     on every axis: a bounded or unattained path of at least an attained one's order sets the reading, which is then an
-    upper bound. Incomparable envelopes read unattained (the conservative side)."""
-    weak, unattained = unattained_gradients(graph, ctx.assumptions, zero)     # the structural sets, refined here
+    upper bound. An edge or use cut by a claim reading alone passes its witnessed part (`bound_types.typed_run`).
+    Incomparable envelopes read unattained (the conservative side)."""
     paths = unattained_paths(graph, ctx.assumptions, zero)
+    weak, unattained = paths.unwitnessed, paths.unreached      # the structural sets, refined here
     edges, cut = paths.edges, paths.uses
     if not edges and not cut:           # every path attained: nothing to refine
         return weak, unattained
     scratch = _EvalContext(graph, ctx.assumptions, ctx.factors, like=ctx)
     scratch.deviations = ctx.deviations
-    attained, _ = _backward(graph, acts, scales, scratch, symmetry=symmetry, drop=edges)
+    typing = _unattained(graph, zero)
+    attained, _ = _backward(graph, acts, scales, scratch, symmetry=symmetry, drop=edges - paths.typed_edges,
+                            lower=Lowering(typing, paths.typed_edges))
     for why in scratch.unsettled:       # no attainment is read off an unsettled sweep
         ctx.unsettle(f"attained gradients: {why}")
 
     def reaches(part, whole) -> bool:       # a representation mismatch of equal scales errs unattained
         return whole is None or (part is not None and mono_max([part, whole]) == mono_max([part]))
-    own = _param_uses(graph, attained, acts, scratch)
+    own = _param_uses(graph, attained, acts, scratch, lower=Lowering(typing, paths.typed_uses))
+    counted = cut - paths.typed_uses
     params = {name for name, by in uses.items()
-              if not reaches(mono_max(v for u, v in own.get(name, {}).items() if u not in cut), mono_max(by.values()))}
+              if not reaches(mono_max(v for u, v in own.get(name, {}).items() if u not in counted),
+                             mono_max(by.values()))}
     tensors = {t for t in graph.tensors.values() if not reaches(attained.get(t), grad.get(t))}
     return set(weak) | params, set(unattained) | tensors
 
 
-UNATTAINED_MARK = "?unattained"    # the axis prefix `_split_terms` tags an unattained claim reading's terms with
-
-
-def _marked(term) -> bool:
-    return carries_axis(term.const if isinstance(term, Affine) else term, UNATTAINED_MARK)
-
-
-def _unmarked(term):
-    if isinstance(term, Affine):
-        return Affine(without_axes(term.const, UNATTAINED_MARK), term.coeffs)
-    return without_axes(term, UNATTAINED_MARK)
-
-
-def _tags(term) -> frozenset[str]:
-    """The `UNATTAINED_MARK` axes ``term`` carries (`axes_carried`)."""
-    return axes_carried(term.const if isinstance(term, Affine) else term, UNATTAINED_MARK)
-
-
-def _split_terms(unattained: Unattained, op: Op, run: Callable[[], dict]) -> tuple[dict, dict] | None:
-    """The terms per channel of ``run()`` (a delta rule call) that rest on no claim term unattained for ``op``
-    (`attainment.Unattained.terms`), and those that do: re-run with each such term of a reading tagged by a fresh axis.
-    A tag survives sums, scalings and the maxes and minimums a rule takes while they keep its member; None where the
-    tags moved the rule's result (a branch read a tagged term) or a tag was lost where the result may rest on it (a
-    minimum against a cap, a tagged divisor under a maximum: the lowered term, tagged by the axis's inverse, reaches
-    the result), so no part is read attained. A term lost at both signs reaches no result (e.g. a gain on no change)."""
-    plain = run()
-
-    def tagged(power: int) -> tuple[dict, list, set] | None:
-        issued = []
-
-        def tag(claim, inputs, out):
-            cut = unattained.terms(claim, op, "delta")
-            marked = []
-            for index, t in zip(claim.term_indices or range(len(out)), out):
-                if index in cut:            # one fresh axis per term
-                    issued.append(f"{UNATTAINED_MARK}{len(issued)}")
-                    t = t + Mono.of(**{issued[-1]: power})
-                marked.append(t)
-            return marked
-        with shifted(tag):
-            out = run()
-        if {c: [_unmarked(t) for t in out[c]] for c in CHANNELS} != plain:
-            return None
-        return out, issued, set(issued) - {axis for c in CHANNELS for t in out[c] for axis in _tags(t)}
-    raised = tagged(1)
-    if raised is None or not raised[1]:
-        return None
-    terms, issued, lost = raised
-    if lost:
-        lowered = tagged(-1)
-        if lowered is None or lowered[1] != issued or lost - lowered[2]:
-            return None
-    return ({c: [t for t in terms[c] if not _marked(t)] for c in CHANNELS},
-            {c: [_unmarked(t) for t in terms[c] if _marked(t)] for c in CHANNELS})
-
-
 def _attained_terms(unattained: Unattained, op: Op, run: Callable[[], dict]) -> dict | None:
-    """`_split_terms`' attained terms."""
-    split = _split_terms(unattained, op, run)
-    return None if split is None else split[0]
+    """The witnessed terms per channel of ``run()`` (a delta rule call reading an upper-only claim term,
+    `bound_types.typed_run`); None where none is witnessed or it reads none (conservative)."""
+    typed = typed_run(unattained, op, "delta", run)
+    return None if typed is None or not typed.tagged else typed.lo
 
 
 def _carries_attained(op: Op, unattained: set[Tensor]) -> bool:
@@ -1385,7 +1385,7 @@ def _attained_change(unattained: Unattained, op, xs, change, live, frozen, parti
     terms (`_attained_terms`). An attained term is read as a lower bound of the change, assuming it does not cancel
     against the unattained contributions; a lower input gives a lower term because the main build ran the same rule on
     the upper-bound variables, where reading a change negatively is refused (`_LPContext.read_values`), and no branch
-    reads a change's value. The exact minimums its first (untagged, `_split_terms`) run adds join the LP with their
+    reads a change's value. The exact minimums its first (untagged, `bound_types.typed_run`) run adds join the LP with their
     rows and case splits (`_LPContext.minimum`); its other rows are dropped. ``exact``: the exact forward scales of
     the inputs, for the desiderata."""
     name = op.param.name if op.param else None
@@ -6851,9 +6851,17 @@ def _copy_symmetry(graph: Graph, ctx: _EvalContext, fwd: dict, scales: dict[str,
     return copies.Symmetry(flows, deviations, relative, invariances(graph).kinds)
 
 
-def _param_uses(graph: Graph, grad: dict, acts: dict, ctx: _EvalContext, names: set[str] | None = None) -> dict:
+class Lowering(NamedTuple):
+    """Edges (id(op), input index) or uses (output names) read at their witnessed part (`bound_types.typed_run`)."""
+    unattained: Unattained
+    sites: frozenset
+
+
+def _param_uses(graph: Graph, grad: dict, acts: dict, ctx: _EvalContext, names: set[str] | None = None,
+                lower: Lowering | None = None) -> dict:
     """By parameter, the gradient entry scale each of its uses a gradient reaches contributes (by the use's output name;
-    a shared parameter sums its uses), for ``names`` (default: all)."""
+    a shared parameter sums its uses), for ``names`` (default: all); a use in ``lower`` at its witnessed activation
+    (none if none is)."""
     uses: dict[str, dict[str, Mono]] = {}
     tied = _tied_gradient_gains(graph, ctx.assumptions)
     shares = mean_shares(graph)         # a share not derived: `USE_POSITIONS` stated, read as one
@@ -6862,8 +6870,16 @@ def _param_uses(graph: Graph, grad: dict, acts: dict, ctx: _EvalContext, names: 
             continue
         g = grad[op.output]
         if g is not None:
-            activation = rules.param_activation(op, [acts[t] for t in op.inputs], ctx.assumptions,
-                                                ctx.factor(op) if op.has_factor else ONE)
+            def run(op=op):
+                return {0: [rules.param_activation(op, [acts[t] for t in op.inputs], ctx.assumptions,
+                                                   ctx.factor(op) if op.has_factor else ONE)]}
+            if lower is not None and op.output.name in lower.sites:
+                typed = typed_run(lower.unattained, op, "param_activation", run)
+                activation = None if typed is None else mono_max(typed.lo[0])
+                if activation is None:
+                    continue
+            else:
+                activation = run()[0][0]
             share = shares[op.output.name]
             uses.setdefault(op.param.name, {})[op.output.name] = (g + activation + tied.get(op.param.name, ONE)
                                                                   + (ONE if share is None else share))
@@ -8023,11 +8039,15 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
                     return rule_memo.delta_terms(_delta_terms, op, operand_xs, inputs,
                                                  scales.get(name) if update_ok else frozen.get(name), frozen.get(name),
                                                  scratch)
-                split = (run(), None) if claims_ok else _split_terms(unattained, op, run)
-                attained = NO_CHANGE if split is None else {c: mono_max(split[0][c]) for c in CHANNELS}
-                if split is not None and split[1] is not None and update_ok and not any(t in partial for t in inputs):
-                    # only its unattained claims' terms are unattained: they bound that part (else the whole change)
-                    rest = {c: mono_max(split[1][c]) for c in CHANNELS if split[1][c]}
+                typed = None if claims_ok else typed_run(unattained, op, "delta", run)
+                if claims_ok:
+                    attained = {c: mono_max(terms) for c, terms in run().items()}
+                else:
+                    attained = NO_CHANGE if typed is None or not typed.tagged else {
+                        c: mono_max(typed.lo[c]) for c in CHANNELS}
+                if typed is not None and typed.tagged and update_ok and not any(t in partial for t in inputs):
+                    # only its upper-only claims' terms are unattained: they bound that part (else the whole change)
+                    rest = {c: mono_max(typed.rest[c]) for c in CHANNELS if typed.rest[c]}
         if not whole:
             partial[out] = attained
             bounds = [v for v in rest.values() if v is not None]
@@ -8145,7 +8165,7 @@ def _propagate_noise(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalCon
 
 def _backward(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScales],
               ctx: _EvalContext, seeds: dict[Tensor, list[Mono]] | None = None, symmetry=None,
-              drop: frozenset = frozenset()) -> tuple[dict, dict]:
+              drop: frozenset = frozenset(), lower: Lowering | None = None) -> tuple[dict, dict]:
     """Gradient scale of every tensor (the max of its consumers' contributions), and with ``symmetry``
     (`copies.Symmetry`) by (tensor, copy axis) the centered part of every gradient on a copy flow (None: copy-constant;
     else empty). ``seeds``: gradients entering at given tensors instead of the loss's (O(1) at the loss inputs): what is
@@ -8176,7 +8196,7 @@ def _backward(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScal
             target.checking = False
         with nullcontext() if checking else unlogged():
             grad, centered, reads = _backward_sweep(graph, fwd, scales, target, repeated, stream_of, state, ignored,
-                                                    seeds, symmetry, drop)
+                                                    seeds, symmetry, drop, lower)
         target.certified_map = bool(freed())     # its rules run rule sets or shipped copy rules (`check_rule_sets`)
         updated: dict = {}
         for op, stream in stream_of.items():
@@ -8193,7 +8213,7 @@ def _backward(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScal
         if earliest == state:
             return grad, centered
         return _backward_sweep(graph, fwd, scales, ctx, repeated, stream_of, earliest, ignored, seeds, symmetry,
-                               drop)[:2]
+                               drop, lower)[:2]
 
     streams: dict = {}               # stream -> gradient; (stream, axis) -> centered part
     count, capped = 0, ""
@@ -8238,11 +8258,11 @@ def _backward(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScal
 
 def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: dict, streams: dict,
                     ignored: frozenset[str], seeds: dict[Tensor, list[Mono]] | None = None, symmetry=None,
-                    drop: frozenset = frozenset()):
+                    drop: frozenset = frozenset(), lower: Lowering | None = None):
     """One reverse sweep of `_backward`, with the streams' gradients (and centered parts) of the previous sweep; the
     tensors the loss is invariant to (``ignored``, `onset.loss_ignored`) have none; the edges ``drop`` (id(op), input
-    index) pass none (`_attained_by_order`). Also returns, by history stream start, what each of its reads sends it
-    per copy (`_earliest`)."""
+    index) pass none, those in ``lower`` their witnessed part (`_attained_by_order`). Also returns, by history stream
+    start, what each of its reads sends it per copy (`_earliest`)."""
     contributions: dict[Tensor, list[Mono]] = {t: [] for t in graph.tensors.values()}
     reads: dict[Op, list] = {}                   # history stream start -> its reads' gradients per copy
     parts: dict[tuple, list[Mono]] = {}           # (tensor, axis) -> centered contributions
@@ -8277,13 +8297,21 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
         p = scales[op.param.name] if op.param else None
         factor = ctx.factor(op) if op.has_factor else None
         xs = [fwd[t] for t in op.inputs]
-        if symmetry is None:
-            gxs, cxs = rules.backward(op, xs, g, p, factor, ctx.assumptions), [{} for _ in op.inputs]
-        else:
+        def call(op=op, g=g, p=p, factor=factor, xs=xs):
+            if symmetry is None:
+                return rules.backward(op, xs, g, p, factor, ctx.assumptions), [{} for _ in op.inputs]
             out = {a: centered[(op.output, a)] for a in axes(op.output)}
-            gxs, cxs = rules.copy_backward(op, xs, g, p, factor, ctx.assumptions, ctx.numeric_scales,
-                                           symmetry.at(op, fwd[op.output], out))
+            return rules.copy_backward(op, xs, g, p, factor, ctx.assumptions, ctx.numeric_scales,
+                                       symmetry.at(op, fwd[op.output], out))
+        gxs, cxs = call()
+        lowered = None
+        if lower is not None and any((id(op), i) in lower.sites for i in range(len(op.inputs))):
+            typed = typed_run(lower.unattained, op, "backward",
+                              lambda: {i: [] if gx is None else [gx] for i, gx in enumerate(call()[0])})
+            lowered = {} if typed is None else {i: mono_max(terms) for i, terms in typed.lo.items()}
         for i, (t, gx) in enumerate(zip(op.inputs, gxs)):
+            if lowered is not None and (id(op), i) in lower.sites:
+                gx, cxs[i] = lowered.get(i), {}       # its witnessed part (no centered part is read attained)
             if gx is None or (id(op), i) in drop:      # no gradient reaches this input (e.g. a stopped one)
                 continue
             gains, start = repeated.get((id(op), i), (None, None))

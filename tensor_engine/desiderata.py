@@ -376,5 +376,8 @@ def violates(d, reads: tuple[Read, ...], exempt: tuple[str, ...], a, weights: di
                 return True
         return False
 
-    checks = {"non_lazy": lazy, "nondegenerate": lambda: any(at(r.attained_scale(d)) < 0 for r in reads if r.enforced)}
+    def degenerate() -> bool:       # an open read (`Read.change_open`) with no attained alternative violates nothing
+        return any((s := r.attained_scale(d)) is not None and at(s) < 0 for r in reads if r.enforced)
+
+    checks = {"non_lazy": lazy, "nondegenerate": degenerate}
     return tuple(name for name in a.desiderata if checks[name]())
