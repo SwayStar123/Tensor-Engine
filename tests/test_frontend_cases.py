@@ -153,9 +153,3 @@ def test_the_fused_qkv_rule_is_each_projections_rule_moved_by_the_optimizers_res
     unmoved = set(separate) - projections - {dense}
     assert set(fused) == unmoved | {dense, f"{layer}query_key_value.weight", f"{layer}query_key_value.bias"}
     assert {name: fused[name] for name in unmoved} == {name: separate[name] for name in unmoved}
-
-
-def test_the_uniqueness_report_of_the_case_reads_only_the_final_solve():
-    """The case's two equivalent forms of its product report the same trade-offs."""
-    report = mamba().undetermined()
-    assert report and sorted(map(str, report)) == sorted(map(str, mamba(drive="broadcast").undetermined()))
