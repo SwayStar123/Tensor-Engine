@@ -12,7 +12,8 @@ measured value, each class's repro is a regression test, and no other coefficien
   body, measured n^-3/2. The entrywise ops after a vanishing tensor (`entrywise_cones`) now send it Σ_e d_e(u) g_e,
   d_e(u) ~ u^k at the first nonzero coefficient of the executed pullback d_e, composed exactly from per-primitive
   `jet` rules (activations' stated rational Taylor coefficients; a stop-gradient's path carries none); where no rule
-  expands it, the max is kept and stated (`uncancelled entrywise paths`). A float evaluation was refuted in review:
+  expands it, or the sweep sums its reads otherwise (a stack's blocks, some positions read), the max is kept and
+  stated (`uncancelled entrywise paths`); a growing scale bounds a cone. A float evaluation was refuted in review:
   u ((u + 2^53) + 1 − 2^53) rounds its order-0 term away, u u.detach() + u³ reads order 2 for the executed 1.
   VAE: encoder body n^-3/2, `encoder.logvar.*` n^-1/2, as measured; `u − tanh(u)` reads order 2
   (n^-2, measured −2.00). Depth, batch and duration factors of these cells are unverified.
