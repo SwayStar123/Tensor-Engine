@@ -1,0 +1,12 @@
+flow f4 dec.stream derived True inputs []
+flow n4 dec.stream derived False inputs []
+flow f2 dec.stream derived False inputs []
+unattained ['sinkhorn', 'sinkhorn_1', 'sinkhorn_2', 'sinkhorn_3']
+grad sinkhorn engine +0.00 measured -0.247 se 0.012 bound upper floor None
+grad sinkhorn_1 engine +0.00 measured -0.222 se 0.010 bound upper floor None
+grad sinkhorn_2 engine +0.00 measured -0.269 se 0.033 bound upper floor None
+grad sinkhorn_3 engine +0.00 measured -0.249 se 0.033 bound upper floor None
+DIFF checks ('grad', 'sinkhorn_2') (0.0, -0.2686759986245942, 0.03300650955349717, None, None, False) -> (0.0, -0.2686759986245942, 0.03300650955349717, 'upper', None, False)
+DIFF checks ('grad', 'sinkhorn_3') (0.0, -0.2489861971871886, 0.03268315984830123, None, None, False) -> (0.0, -0.2489861971871886, 0.03268315984830123, 'upper', None, False)
+DIFF unattained [] -> ['sinkhorn_2', 'sinkhorn_3']
+
