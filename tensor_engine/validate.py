@@ -57,7 +57,7 @@ from .rules import reselects
 from .primitives.keymask import objective
 from .provenance import backward_regimes_at, scoped, zero_set
 from .sde import Undetermined
-from .solve import Derivation, derive_for, evaluate, evaluate_resolved, profiled_reads
+from .solve import Derivation, derive_for, evaluate_resolved, profiled_reads
 from .torch_model import AxisRatios, GraphModel, Shape, _Params, param_groups
 from .torch_ops import selection_chooser
 from .torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
@@ -116,15 +116,15 @@ class HeldSelection:
 class ModuleConformance(dict):
     """``{axis: [Check]}`` of `module_conformance`, plus the `Unobservable` quantities it listed, the quantities it
     measured no check of, with why (``unchecked``: {axis: {(quantity, name): reason}}), each stepped class's gradient
-    over its float rounding at the first size (``signal``: {axis: {name: ratio}}, `_gradient_signal`; its largest
-    over the seeds, so residue at every seed), and the parameters it checked
+    over its float rounding (``signal``: {axis: {name: (outputs, loss)}}, `_gradient_signal`: the largest over the
+    seeds, the smallest over the sizes), and the parameters it checked
     unchanged (``unstepped``)."""
 
     def __init__(self):
         super().__init__()
         self.unobservable: list[Unobservable] = []
         self.unchecked: dict[str, dict[tuple[str, str], str]] = {}
-        self.signal: dict[str, dict[str, float]] = {}
+        self.signal: dict[str, dict[str, tuple[float, float]]] = {}
         self.ratios: dict[str, tuple[float, ...]] = {}      # each axis's executed size ratios
         self.unstepped: dict = {}       # the derivation's unstepped parameters (`Derivation.unstepped`): held fixed
 
@@ -289,9 +289,15 @@ class Check:
                                   departure / (self.se * math.sqrt(self.seeds / n))))
 
     def seeds_for(self, departure: float, power: float, level: float, cap: int) -> int | None:
-        """The fewest seeds (at least 2) giving its gate ``power`` against ``departure`` at this spread; None beyond
-        ``cap``."""
-        return next((n for n in range(2, cap + 1) if self.power(departure, level, n) >= power), None)
+        """The fewest seeds (at least 2) giving its gate ``power`` against ``departure`` at this spread (power rises with
+        the seeds: bisected); None beyond ``cap``."""
+        if self.power(departure, level, cap) < power:
+            return None
+        low, high = 1, cap          # power(low) < power <= power(high)
+        while high - low > 1:
+            middle = (low + high) // 2
+            low, high = (low, middle) if middle >= 2 and self.power(departure, level, middle) >= power else (middle, high)
+        return high
 
     def failure(self, allowance: float, level: float) -> str | None:
         """Why the check fails at a finite-size ``allowance`` plus its margin (`margin`) on a closed side; None if it
@@ -1091,7 +1097,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
         elif quantity in CLASS_QUANTITIES:
             m = mono_max([d.delta[t.name] for t in graph.loss_inputs if d.delta.get(t.name) is not None])
         elif quantity == "own":
-            m = own_change(derived, name, axis)
+            m = own_change(derived, name, axis, [op.output.name for op in param_uses(graph, name)])
         elif quantity == "init":
             m = d.scales[name].sigma
         else:
@@ -1132,17 +1138,27 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
 OWN_SUPPRESSION = 8
 
 
-def own_change(d: Derivation, name: str, axis: str):
-    """The derived change of parameter ``name``'s use outputs from its own step alone (its update times its input):
-    every other class's step and grown part put `OWN_SUPPRESSION` powers of ``axis`` below its derived one, so no
-    change reaches its inputs. None where it has no step."""
+def reading(d: Derivation, scales: Mapping) -> Derivation | None:
+    """``d``'s change rows with ``scales`` in place of its own, read as `held_reading` reads them (its propagation and
+    zero set, top-k selections held); None where that reading does not settle."""
+    assumptions = replace(d.assumptions, held_selection=True) if any(map(reselects, d.graph.ops)) else d.assumptions
+    try:
+        with scoped(zero_set(d)):
+            return evaluate_resolved(d.graph, scales, assumptions, d.evaluated_factors)
+    except REFUSALS:
+        return None
+
+
+def own_change(d: Derivation, name: str, axis: str, uses, scales: Mapping | None = None):
+    """The derived change of parameter ``name``'s use outputs ``uses`` from its own step alone (its update times its
+    input): every other class's step and grown part put `OWN_SUPPRESSION` powers of ``axis`` below its own (``scales``,
+    default the derivation's), so no change reaches its inputs. None where it has none."""
+    scales = d.scales if scales is None else scales
     low = Mono.of(**{axis: -OWN_SUPPRESSION})
-    scales = {other: s if other == name else replace(s, **{part: None if getattr(s, part) is None
-                                                           else getattr(s, part) + low for part in ("mu", "grown")})
-              for other, s in d.scales.items()}
-    e = evaluate(d.graph, scales, replace(d.assumptions, propagation=None, grown_starts=None), d.evaluated_factors)
-    return mono_max([e.delta[op.output.name] for op in param_uses(d.graph, name)
-                     if e.delta.get(op.output.name) is not None])
+    e = reading(d, {other: s if other == name else replace(s, **{
+        part: None if getattr(s, part) is None else getattr(s, part) + low for part in ("mu", "grown")})
+        for other, s in scales.items()})
+    return None if e is None else mono_max([e.delta[t] for t in uses if e.delta.get(t) is not None])
 
 
 def engine_slope(m, axis, ratios) -> float:
@@ -1430,7 +1446,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
     reference_positions = frozenset(position for position, role in positions.values() if role is not None)
     # each stepped class's use outputs its own step is read at ("own"), where a node records them
     uses = {name: [op.output.name for op in param_uses(d.graph, name)] for name, rule in rules.items()
-            if rule.lr is not None}
+            if rule.lr is not None and name not in d.unstepped}
     observed_uses = {t for ts in uses.values() for t in ts if t in positions and ("delta", t) not in traced.unobservable}
     roles_at = {base_positions[node]: roles for node, roles in traced.loss_roles.items()}
     counted = counted_uses(d, optimizer, rank_one_lifts(d, axis, optimizer) if steps == 1 else {})
@@ -1512,10 +1528,10 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                                         p.grad.pow(2).mean().item())
                             for name, ms in layers.items():
                                 acc.setdefault(("param", name), []).append(float(np.mean(ms)))
-                            if ratio == ratios[0]:      # at the first size, its largest over the seeds
-                                stepped = {n for n in layers if rules[n].lr is not None and not zero("param", n)}
-                                for name, found in _gradient_signal(graph, inputs, traced, held, stepped).items():
-                                    signal[name] = max(signal.get(name, 0.0), found)
+                            stepped = {n for n in layers if rules[n].lr is not None and not zero("param", n)}
+                            for name, found in _gradient_signal(graph, inputs, traced, roles_at, held, stepped).items():
+                                signal.setdefault(ratio, {})[name] = tuple(map(max, signal.get(ratio, {}).get(
+                                    name, (0.0, 0.0)), found))      # residue at every seed
                             decayed = traced.param_groups(model, rules, scale, base_lr, eps, optimizer=optimizer,
                                                           base_betas=base_betas, base_weight_decay=DECAY_PROBE)
 
@@ -1533,7 +1549,9 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                             unchecked.update(skipped)
                             effective = _effective_parameters(model, traced)
                             for name in rules:
-                                if (why := _init_unread(d, traced, name)) is not None:
+                                if name not in effective:
+                                    unchecked["init", name] = "no torch parameter of the module holds it"
+                                elif (why := _init_unread(d, traced, name)) is not None:
                                     unchecked["init", name] = why
                                 else:
                                     acc.setdefault(("init", name), []).append(_rms(effective[name]))
@@ -1562,14 +1580,18 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
         _MULTIPLIERS.clear()
         _MULTIPLIERS.update(previous_multipliers)
     first = optimizer if steps == 1 and len(rows) == 1 else None
+    # residue at some size: the smallest over the sizes
+    signal = {name: tuple(map(min, *(by_name[name] for by_name in signal.values())))
+              for name in set().union(*signal.values())}
     return out, Executed(tuple(np.log(np.array(ratios, dtype=float))), first), unchecked, signal
 
 
-def _gradient_signal(graph, inputs, traced, held, classes) -> dict[str, float]:
-    """Per stepped parameter class (engine name), its float64 gradient's RMS over its float32 one's: the same parameters,
-    inputs, eval mode and held selections, and one random cotangent on the loss values (no sum cancels a value
-    against another). A real gradient does not depend on the precision (about 1); rounding residue scales with it
-    (about eps64 / eps32), so below `SIGNAL_FLOOR` the loss does not depend on the class; zero over zero is residue."""
+def _gradient_signal(graph, inputs, traced, roles_at, held, classes) -> dict[str, tuple[float, float]]:
+    """Per stepped parameter class (engine name), its float64 gradient's RMS over its float32 one's (same parameters,
+    inputs, eval mode and held selections), under a random cotangent on the module's outputs and under the measured
+    loss (`_ModuleRecorder.loss`). A real gradient does not depend on the precision (about 1), rounding residue scales
+    with it (about eps64 / eps32): below `SIGNAL_FLOOR` the outputs, or that loss, do not depend on the class; zero
+    over zero is residue."""
     grads, cotangents = {}, None
     for dtype in (torch.float32, torch.float64):
         memo = {}
@@ -1582,17 +1604,23 @@ def _gradient_signal(graph, inputs, traced, held, classes) -> dict[str, float]:
         if cotangents is None:
             generator = torch.Generator().manual_seed(0)
             cotangents = [torch.randn(x.shape, generator=generator, dtype=torch.float64) for x in values]
-        sum(torch.where(torch.isneginf(x), 0, x * c.to(x)).sum() for x, c in zip(values, cotangents)).backward()
-        grads[dtype] = {name: memo[id(p)].grad for name, p in graph.named_parameters()}
+        params = {name: memo[id(p)] for name, p in graph.named_parameters()}
+        outputs = sum(torch.where(torch.isfinite(x), x * c.to(x), 0).sum() for x, c in zip(values, cotangents))
+        grads[dtype] = [dict(zip(params, torch.autograd.grad(loss, list(params.values()), retain_graph=True,
+                                                             allow_unused=True)))
+                        for loss in (outputs, recorder.loss(roles_at))]
     out = {}
-    for name in grads[torch.float32]:
+    for name in grads[torch.float32][0]:
         cls = traced.engine_name(name)
-        if cls not in classes or grads[torch.float32][name] is None:
+        if cls not in classes:
             continue
-        low, high = grads[torch.float32][name].double(), grads[torch.float64][name]
-        high_ms, low_ms = out.get(cls, (0.0, 0.0))
-        out[cls] = (high_ms + high.pow(2).sum().item(), low_ms + low.pow(2).sum().item())
-    return {cls: math.sqrt(high / low) if low else math.inf if high else 0.0 for cls, (high, low) in out.items()}
+        sums = out.setdefault(cls, [[0.0, 0.0], [0.0, 0.0]])
+        for k, (low, high) in enumerate(zip(grads[torch.float32], grads[torch.float64])):
+            if low[name] is not None:
+                sums[k][0] += high[name].pow(2).sum().item()
+                sums[k][1] += low[name].double().pow(2).sum().item()
+    return {cls: tuple(math.sqrt(high / low) if low else math.inf if high else 0.0 for high, low in sums)
+            for cls, sums in out.items()}
 
 
 STEP_QUANTITIES = ("param", "own", "signal", *CLASS_QUANTITIES, "eps")    # read off a parameter's gradient or step
@@ -1634,10 +1662,12 @@ def _class_changes(model, traced, rules, groups, decayed, probe: Callable, uses)
     for cls in dict.fromkeys(engine[id(g["params"][0])] for g in groups if g["lr"]):
         stepped, stepped_uses = change(groups, cls)
         changes["step", cls] = _rms([_change(x, y) for x, y in zip(stepped, before)])
-        if read := [t for t in uses[cls] if t in stepped_uses]:
-            changes["own", cls] = _rms([_change(x, y) for t in read for x, y in zip(stepped_uses[t], before_uses[t])])
-        else:
-            skipped["own", cls] = "no node records a use output of it, so its own change is not measured"
+        if cls in uses:     # (an unstepped class's reason: `_unstepped_reasons`)
+            if unread := [t for t in uses[cls] if t not in stepped_uses]:
+                skipped["own", cls] = f"no node records its uses {unread}, so its own change is not measured"
+            else:
+                changes["own", cls] = _rms([_change(x, y) for t in uses[cls]
+                                            for x, y in zip(stepped_uses[t], before_uses[t])])
         rule = rules[cls]
         if rule.weight_decay is None or isinstance(rule.weight_decay, Undetermined):
             continue
@@ -1773,21 +1803,25 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
             base_eps=base_eps, base_betas=base_betas, seeds=seeds, first_seed=first_seed, steps=steps, device=device,
             stack_sizes=stack_sizes, init_law=init_law, seq_len=seq_len)
         result.ratios[axis] = executed_ratios
-        # a class whose gradient is rounding residue has no slope to fit in what its gradient drives: its finding fails
-        residue = {name for name, ratio in result.signal[axis].items() if ratio < SIGNAL_FLOOR}
-        dropped = {(q, name) for name in residue for q in ("param", *CLASS_QUANTITIES, "own")}
-        for key in dropped:
-            unchecked[key] = "its gradient is float rounding residue (its `signal` finding fails)"
+        # a class whose gradient is rounding residue has no slope to fit in what its gradient drives: where the outputs
+        # do not depend on it its finding fails; where only the measured loss (their sum) cancels it, it is unmeasured
+        residue = {name for name, (outputs, _) in result.signal[axis].items() if outputs < SIGNAL_FLOOR}
+        cancelled = {name for name, (_, loss) in result.signal[axis].items() if loss < SIGNAL_FLOOR} - residue
+        dropped = {(q, name) for name in residue | cancelled for q in ("param", *CLASS_QUANTITIES, "own")}
+        for q, name in dropped:
+            unchecked[q, name] = ("its gradient is float rounding residue (its `signal` finding fails)" if name in residue
+                                  else "its gradient under the measured loss (the outputs' sum) is rounding residue: "
+                                       "its outputs cancel under that sum, so no slope of it is measured")
         data = {ratio: {key: v for key, v in by_key.items() if key not in dropped} for ratio, by_key in data.items()}
         result[axis] = _checks(derivation.graph, derivation, rules, axis, executed_ratios, data, gradient_scale,
                                executed, step=steps)
         eps, unchecked_eps = _eps_checks(derivation, rules, optimizer, axis, executed_ratios, result[axis],
                                          gradient_scale)
-        result[axis] += eps + [Finding("signal", name, f"float64 / float32 gradient RMS {ratio:.2g}", (
-            f"below {SIGNAL_FLOOR:.2g}: rounding residue, the loss does not depend on it" if name in residue else None))
-            for name, ratio in result.signal[axis].items()]
+        result[axis] += eps + [Finding("signal", name, f"float64 / float32 gradient RMS {outputs:.2g}", (
+            f"below {SIGNAL_FLOOR:.2g}: rounding residue, the module's outputs do not depend on it"
+            if name in residue else None)) for name, (outputs, _) in result.signal[axis].items()]
         result.unchecked[axis] = {**_unstepped_reasons(derivation, rules), **unchecked, **unchecked_eps,
-                                  **{("eps", name): unchecked[("param", name)] for name in residue}}
+                                  **{("eps", name): unchecked[("param", name)] for name in residue | cancelled}}
         got, expected = measured(result[axis]), expected_quantities(derivation.graph)
         missing = expected - got - dropped
         hidden = missing & set(traced.unobservable)
@@ -1817,40 +1851,48 @@ class Verified:
     refused: str = ""
 
 
+# the quantities that can identify a coefficient (`coverage.identified`): the ones a confirmation run is sized for
+IDENTIFYING = ("forward", "delta", "own", "param")
+
+
 def confirmed(build: Callable, example: Callable, traced, derivation: Derivation, rules: Mapping, optimizer,
               ratios, *, pilot_seeds: int = 4, max_seeds: int = 64, **options) -> tuple[ModuleConformance, int]:
-    """`module_conformance` sized by an independent pilot: the pilot (seeds from ``first_seed``, default 0) gives each
-    check's spread, the confirmation runs on the seeds after it, as many as the check needing most to reach `POWER`
-    against `DEPARTURE` asks (at most ``max_seeds``); only the confirmation is judged, at its own fixed-run error rate.
-    Returns it and its seed count."""
+    """`module_conformance` on fresh seeds, as many as an independent pilot shows its `IDENTIFYING` checks need for
+    `POWER` against `DEPARTURE` (at most ``max_seeds``); only this confirmation is judged. Returns it and its seeds."""
     first = options.pop("first_seed", 0)
     pilot = module_conformance(build, example, traced, derivation, rules, optimizer, ratios, seeds=pilot_seeds,
                                first_seed=first, **options)
     seeds = max([pilot_seeds, *(c.seeds_for(DEPARTURE, POWER, ERROR_RATE / max(n_tests(checks), 1), max_seeds)
                                 or max_seeds for checks in pilot.values() for c in checks
-                                if isinstance(c, Check) and c.undetermined is None)])
+                                if c.quantity in IDENTIFYING and c.undetermined is None and math.isfinite(c.se))])
     return module_conformance(build, example, traced, derivation, rules, optimizer, ratios, seeds=seeds,
                               first_seed=first + pilot_seeds, **options), seeds
 
 
-def verify(build: Callable, example: Callable, layouts: Mapping, optimizer, axes: Mapping, *,
-           ratios: Sequence[float] | Mapping[str, Sequence[float]] | None = None, pilot_seeds: int = 4,
-           max_seeds: int = 64, **options) -> Verified:
+def verify(build: Callable, example: Callable, layouts: Mapping, optimizer, axes: Mapping, **options) -> Verified:
     """Trace ``build`` along ``axes``, derive and render its rules, and verify every coefficient on the user's module
-    (`confirmed`, then `coverage`). A refusal is recorded on every cell, not raised. ``ratios``: default
-    `DEFAULT_RATIOS`, a stack's axis `STACK_RATIOS`. ``options`` go to `module_conformance`."""
+    (`verify_traced`)."""
+    traced = trace(build, example, None, layouts, axes=axes)
+    derivation = derive_for(traced.graph, optimizer)
+    return verify_traced(build, example, traced, derivation, parameterize(derivation, optimizer), optimizer,
+                         **options)
+
+
+def verify_traced(build: Callable, example: Callable, traced, derivation: Derivation, rules: Mapping, optimizer, *,
+                  ratios: Sequence[float] | Mapping[str, Sequence[float]] | None = None, pilot_seeds: int = 4,
+                  max_seeds: int = 64, **options) -> Verified:
+    """Every coefficient of ``rules`` verified on the user's module (`confirmed`, then `coverage.coverage`), unobservable
+    quantities listed; a refusal (a model not built at its scale among them) is recorded on every cell, not raised.
+    ``ratios``: default `DEFAULT_RATIOS`, a stack's axis `STACK_RATIOS`. ``options`` go to `module_conformance`."""
     from .coverage import coverage
     from .errors import REFUSALS
     from .verification import conformed
-    traced = trace(build, example, None, layouts, axes=axes)
-    derivation = derive_for(traced.graph, optimizer)
-    rules = parameterize(derivation, optimizer)
     ratios = {axis: STACK_RATIOS for axis in traced.stacks.values()} if ratios is None else ratios
     result, seeds, refused = None, pilot_seeds, ""
     try:
         result, seeds = confirmed(build, example, traced, derivation, rules, optimizer, ratios,
-                                  pilot_seeds=pilot_seeds, max_seeds=max_seeds, allow_unobservable=True, **options)
-    except REFUSALS as error:
+                                  pilot_seeds=pilot_seeds, max_seeds=max_seeds, **{"allow_unobservable": True, **options})
+    except (*REFUSALS, ValueError) as error:
         refused = f"{type(error).__name__}: {error}"
     cells = coverage(derivation, rules, result, traced.build_axes, refused)
     return Verified(traced, derivation, conformed(rules, cells), cells, result, pilot_seeds, seeds, refused)

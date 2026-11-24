@@ -23,7 +23,7 @@ from .crossover import BaseCount, Crossover
 from .param_geometry import param_geometry
 from .primitives import of
 from .solve import QUALIFYING_KINDS, Derivation, Violation, derive, gradient_coefficients, resolve_assumptions
-from .verification import Level, Outcome, Verification, charged, follows, verified
+from .verification import Level, Outcome as Conformance, Verification, charged, follows, verified
 
 SCHEMA_VERSION = 23
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
@@ -537,7 +537,7 @@ def _load_conformance(notes, where: str) -> tuple:
                                               for note in notes):
         raise ValueError(f"{where}.conformance: expected a list of {{axis, outcome, why}}")
     try:
-        return tuple((note["axis"], Outcome(note["outcome"]), note["why"]) for note in notes)
+        return tuple((note["axis"], Conformance(note["outcome"]), note["why"]) for note in notes)
     except ValueError:
         raise ValueError(f"{where}.conformance: unknown outcome in {notes}") from None
 

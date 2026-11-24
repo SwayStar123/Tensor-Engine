@@ -1346,12 +1346,15 @@ def canonical_graph(model: nn.Module, inputs: tuple, *,
 
 @contextlib.contextmanager
 def _buffers_restored(model: nn.Module):
-    saved = [(buffer, buffer.clone()) for buffer in model.buffers()]
+    """Each buffer of ``model`` as it was, the same tensor object (reassigned ones put back), its value restored."""
+    saved = [(module, name, buffer, buffer.clone()) for module in model.modules()
+             for name, buffer in module._buffers.items() if buffer is not None]
     try:
         yield
     finally:
         with torch.no_grad():
-            for buffer, value in saved:
+            for module, name, buffer, value in saved:
+                module._buffers[name] = buffer
                 buffer.copy_(value)
 
 

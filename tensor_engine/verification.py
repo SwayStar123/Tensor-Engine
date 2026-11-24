@@ -35,7 +35,7 @@ class Outcome(Enum):
     UNDERPOWERED = "underpowered"   # no failure, but an identifying check is too noisy to see a `DEPARTURE`
     CONSISTENT = "consistent"       # no check identifies it: its execution, or the law it follows, agrees
     BOUNDED = "bounded"             # identified on one side only: a departure on the other is not tested
-    PASSED = "passed"               # identified on both sides by powered checks
+    PASSED = "passed"               # identified on both sides by powered checks (the cell names the departure seen)
     REFUSED = "refused"             # conformance refused the module along this axis
     UNCHECKED = "unchecked"         # no check reads it on this model
 

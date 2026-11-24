@@ -694,9 +694,13 @@ def test_a_reference_path_with_the_fused_ops_value_but_another_gradient_fails(mo
 
 
 def test_every_measured_pass_runs_one_reference_check_per_attention_node(monkeypatch, sdpa_case):
+    """Per ratio and seed: probe, step and after, and the class probes on the same path (`_class_changes`: a baseline,
+    each stepped class's step and its decay)."""
     checks = _wrong_reference_on_check(monkeypatch, sdpa, 0)
     _sdpa_conformance(sdpa_case, seeds=2)
-    assert len(checks) == 3 * 3 * 2                     # passes x ratios x seeds
+    stepped = [rule for rule in sdpa_case[2].values() if rule.lr is not None]
+    probes = 1 + len(stepped) + sum(rule.weight_decay is not None and rule.init_std is not None for rule in stepped)
+    assert len(checks) == 3 * 2 * (3 + probes)          # ratios x seeds x passes
 
 
 class WindowAttention(SharedHeadsAttention):
@@ -958,13 +962,13 @@ class TopKAttention(nn.Module):
 
 
 def held_passes(draws, rules, ratios=3) -> list:
-    """``draws`` (one per held pass of a one-seed `module_conformance`) split per ratio: probe, step, each stepped
-    class's own step and its decay (`_class_changes`), after; at the first ratio also the gradient signal's float32 and
-    float64 passes (`_gradient_signal`)."""
+    """``draws`` (one per held pass of a one-seed `module_conformance`) split per ratio: probe, step, after, the class
+    probes' baseline and each stepped class's own step and decay (`_class_changes`), and the gradient signal's float32
+    and float64 passes (`_gradient_signal`)."""
     stepped = [rule for rule in rules.values() if rule.lr is not None]
-    passes = 3 + len(stepped) + sum(rule.weight_decay is not None and rule.init_std is not None for rule in stepped)
-    assert len(draws) == ratios * passes + 2
-    return [draws[:passes + 2], *(draws[passes * k + 2:passes * (k + 1) + 2] for k in range(1, ratios))]
+    passes = 6 + len(stepped) + sum(rule.weight_decay is not None and rule.init_std is not None for rule in stepped)
+    assert len(draws) == ratios * passes
+    return [draws[passes * k:passes * (k + 1)] for k in range(ratios)]
 
 
 def test_module_conformance_holds_each_top_k_selection_fixed_through_the_measured_step(monkeypatch):

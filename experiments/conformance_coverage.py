@@ -23,8 +23,7 @@ import torch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from tensor_engine import ADAM, derive_for, parameterize, trace, validate
-from tensor_engine.coverage import counts, coverage
-from tensor_engine.errors import REFUSALS
+from tensor_engine.coverage import counts
 from tensor_engine.model_zoo import torch_models as zoo
 
 @dataclass
@@ -92,24 +91,16 @@ def blind_cases(root: Path) -> list[Case]:
 
 def run(case: Case, pilot_seeds: int, max_seeds: int) -> dict:
     traced, derivation, rules, optimizer = case.freeze()
-    axes = list(traced.build_axes)
-    ratios = {axis: validate.STACK_RATIOS for axis in axes if axis in traced.stacks.values()}
-    result, refused, seeds = None, "", None
-    try:
-        result, seeds = validate.confirmed(case.build, case.example, traced, derivation, rules, optimizer, ratios,
-                                           pilot_seeds=pilot_seeds, max_seeds=max_seeds, allow_unobservable=True,
-                                           seq_len=case.seq_len())
-    except (*REFUSALS, ValueError) as error:       # a refusal is a coverage outcome, recorded with its reason
-        refused = f"{type(error).__name__}: {error}"
-        traceback.print_exc()
-    cells = coverage(derivation, rules, result, axes, refused)
-    return {"case": case.name, "axes": axes, "pilot_seeds": pilot_seeds, "seeds": seeds, "refused": refused,
+    found = validate.verify_traced(case.build, case.example, traced, derivation, rules, optimizer,
+                                   pilot_seeds=pilot_seeds, max_seeds=max_seeds, seq_len=case.seq_len())
+    return {"case": case.name, "axes": list(traced.build_axes), "pilot_seeds": pilot_seeds, "seeds": found.seeds,
+            "refused": found.refused,
             # the default call (no ``allow_unobservable``) refuses a module with unobservable quantities
-            "default_refuses": bool(result and result.unobservable),
-            "counts": {s.value: n for s, n in counts(cells).items()},
+            "default_refuses": bool(found.result and found.result.unobservable),
+            "counts": {s.value: n for s, n in counts(found.cells).items()},
             "cells": {p: {c: {a: {"status": cell.status.value, "reason": cell.reason, "checks": list(cell.checks)}
                               for a, cell in by_axis.items()} for c, by_axis in by_coef.items()}
-                      for p, by_coef in cells.items()}}
+                      for p, by_coef in found.cells.items()}}
 
 
 def main(argv=None):

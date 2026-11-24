@@ -130,12 +130,12 @@ def _plain(module):
         return module
     if module not in _PLAIN:
         copy = deepcopy(module)
-        copy.__class__ = type(module).__bases__[0]
+        (copy.__class__,) = type(module).__bases__
         del copy._modules["parametrizations"]
         for name in module.parametrizations:
             copy.register_parameter(name, nn.Parameter(getattr(module, name).detach().clone()))
         _PLAIN[module] = copy
-    return _PLAIN[module]
+    return _PLAIN[module].train(module.training)
 
 
 def module_call(module, args, kwargs, **replaced):

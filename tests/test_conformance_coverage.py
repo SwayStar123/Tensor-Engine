@@ -12,8 +12,8 @@ from tensor_engine.calculus import SOAP, Rotated
 from tensor_engine.coverage import coverage
 from tensor_engine.frontend import canonical_graph, trace
 from tensor_engine.parameterization import COEFFICIENTS
-from tensor_engine.validate import (DEPARTURE, POWER, SIGNAL_FLOOR, SMALL_SIZES, Check, HeldSelection, _gradient_signal,
-                                    fired, module_conformance)
+from tensor_engine.validate import (DEPARTURE, SIGNAL_FLOOR, SMALL_SIZES, Check, HeldSelection, _gradient_signal,
+                                    _node_positions, fired, module_conformance)
 from tensor_engine.validate import measured as quantities
 from tensor_engine.verification import Level, Outcome, conformed, summary
 from tests.known_misses import listed
@@ -160,10 +160,11 @@ def test_a_refused_module_refuses_every_coefficient_with_the_reason():
 
 
 def test_every_stepped_class_has_a_real_gradient(post, measured):
-    """The signal's null: a real gradient's float64 RMS over its float32 one is about 1, far above `SIGNAL_FLOOR`."""
+    """The signal's null: a real gradient's float64 RMS over its float32 one is about 1, far above `SIGNAL_FLOOR`, under
+    the random cotangent and under the measured loss."""
     signal = measured.signal["depth"]
     assert set(signal) == {name for name, rule in _case(post)[3].items() if rule.lr is not None}
-    assert all(abs(ratio - 1) < 1e-3 for ratio in signal.values()), signal
+    assert all(abs(ratio - 1) < 1e-3 for ratios in signal.values() for ratio in ratios), signal
 
 
 class MergedBatchNorm(nn.Module):
@@ -189,7 +190,8 @@ def test_a_loss_invariant_class_fails_its_step_coefficients_through_the_gate():
     assert rules["conv.bias"].lr is not None
     result = module_conformance(MergedBatchNorm, example, traced, derivation, rules, ADAM, seeds=3)
     signal = dict(result.signal["width"])
-    assert signal.pop("conv.bias") < SIGNAL_FLOOR / 1e3 and all(abs(r - 1) < 1e-3 for r in signal.values()), signal
+    assert max(signal.pop("conv.bias")) < SIGNAL_FLOOR / 1e3, result.signal
+    assert all(abs(r - 1) < 1e-3 for ratios in signal.values() for r in ratios), signal
     assert [line.split()[:2] for line in fired(result["width"], SMALL_SIZES)] == [["signal", "conv.bias"]]
     assert not {("param", "conv.bias"), ("step", "conv.bias"), ("own", "conv.bias")} & quantities(result["width"])
     cells = coverage(derivation, rules, result, traced.build_axes)
@@ -222,28 +224,33 @@ class _Readout(nn.Module):
 
 
 def _signal(body, w=1.0):
+    """(outputs, loss) ratios of `_gradient_signal` for ``w``."""
     model = _Readout(body, w)
     x = (torch.randn(3, 4, generator=torch.Generator().manual_seed(1)),)
+    graph = canonical_graph(model, x)[0]
+    returned = next(node for node in graph.graph.nodes if node.op == "output").args[0].name
     with HeldSelection() as held:
-        return _gradient_signal(canonical_graph(model, x)[0], x, _Stub, held, {"w"})["w"]
+        return _gradient_signal(graph, x, _Stub, {_node_positions(graph, {})[returned]: ("batch", "feat")}, held,
+                                {"w"})["w"]
 
 
 def test_the_signal_reads_values_that_cancel_under_a_sum_as_real():
-    """Logits (z, -z) sum to zero, so a summed loss's gradient is exactly zero; the cross entropy depends on z. A random
-    cotangent reads the real gradient."""
-    assert abs(_signal(lambda z: torch.cat([z, -z], -1)) - 1) < 1e-6
+    """Logits (z, -z) sum to zero, so the measured loss (their sum) reads residue; the cross entropy depends on z. The
+    random cotangent reads the real gradient: the outputs depend on it, only the summed loss's slopes are not read."""
+    outputs, loss = _signal(lambda z: torch.cat([z, -z], -1))
+    assert abs(outputs - 1) < 1e-6 and loss < SIGNAL_FLOOR, (outputs, loss)
 
 
 def test_the_signal_reads_a_real_gradient_rounding_changes_as_real():
     """4 z - 3 ReLU(1 - (1 - z)) at z ~ 2^-26: its derivative is 1 in float64 and 4 in float32 (1 - z rounds to 1),
     a ratio near 1/4, far above the floor; a residue's is ~eps64 / eps32."""
-    found = _signal(lambda z: 4 * z - 3 * torch.relu(1 - (1 - z)), w=2.0 ** -26)
+    found, _ = _signal(lambda z: 4 * z - 3 * torch.relu(1 - (1 - z)), w=2.0 ** -26)
     assert 0.2 < found < 1 and found > 1e3 * SIGNAL_FLOOR, found
 
 
 def test_the_signal_reads_an_exact_zero_as_residue():
     """A parameter added and taken away has a gradient exactly zero at both precisions: zero over zero is residue."""
-    assert _signal(lambda z: z - z + z.detach()) == 0.0
+    assert _signal(lambda z: z - z + z.detach()) == (0.0, 0.0)
 
 
 class KeyBias(nn.Module):
@@ -330,22 +337,24 @@ def test_eps_is_never_more_than_consistent_even_with_a_wrong_law(monkeypatch):
 
 # ----- power: underpowered means short of `POWER` against `DEPARTURE` beyond the allowance ---------------------------
 
-def _runs(error, spread, seeds, runs=4000):
-    """Checks of ``runs`` simulated fits: per-seed slopes normal around ``error`` with ``spread``."""
-    slopes = torch.randn(runs, seeds, generator=torch.Generator().manual_seed(0), dtype=torch.float64) * spread + error
+def _runs(error, se, seeds, runs=20000):
+    """Checks of ``runs`` simulated fits: per-seed slopes normal around ``error``, their mean's standard error ``se``."""
+    slopes = torch.randn(runs, seeds, generator=torch.Generator().manual_seed(0), dtype=torch.float64)
+    slopes = slopes * se * seeds ** 0.5 + error
     return [Check("forward", "x", 0.0, float(s.mean()), float(s.std() / seeds ** 0.5), seeds) for s in slopes]
 
 
-def test_the_power_rule_holds_its_level_at_the_allowance_and_its_power_beyond_it():
-    """At the coverage allowance's edge a correct exponent fails at most at the level; a pilot's spread sets the seeds
-    giving `POWER` against a `DEPARTURE` beyond it, which the confirmation's simulated runs attain."""
-    level, spread = 0.01, 0.3
-    pilot = _runs(0.0, spread, 4, runs=1)[0]
-    seeds = pilot.seeds_for(DEPARTURE, POWER, level, 512)
-    null = [c.failure(SMALL_SIZES, level) is not None for c in _runs(SMALL_SIZES, spread, seeds)]
-    beyond = [c.failure(SMALL_SIZES, level) is not None for c in _runs(SMALL_SIZES + DEPARTURE, spread, seeds)]
-    assert sum(null) / len(null) < level / 2 + 0.005 and sum(beyond) / len(beyond) > POWER - 0.05, (
-        seeds, sum(null), sum(beyond))
+@pytest.mark.parametrize("se, seeds", [(0.05, 4), (0.08, 8), (0.12, 16)])
+def test_the_power_is_the_gates_simulated_rejection_rate_and_its_null_holds_the_level(se, seeds):
+    """`Check.power` at a fixed spread is the rate the gate fails a true error `DEPARTURE` beyond the allowance (within
+    Monte Carlo error), and at the allowance's edge the gate fails at most at the level's one-sided share."""
+    level, runs = 0.01, 20000
+    beyond = sum(c.failure(SMALL_SIZES, level) is not None for c in _runs(SMALL_SIZES + DEPARTURE, se, seeds)) / runs
+    null = sum(c.failure(SMALL_SIZES, level) is not None for c in _runs(SMALL_SIZES, se, seeds)) / runs
+    predicted = Check("forward", "x", 0.0, 0.0, se, seeds).power(DEPARTURE, level)
+    noise = 3 * (predicted * (1 - predicted) / runs) ** 0.5 + 0.01      # plus the plug-in se's own spread
+    assert abs(beyond - predicted) < noise and null < level / 2 + 3 * (level / 2 / runs) ** 0.5, (beyond, predicted,
+                                                                                                 null)
 
 
 def test_verify_sizes_a_fresh_confirmation_from_an_independent_pilot(monkeypatch):
