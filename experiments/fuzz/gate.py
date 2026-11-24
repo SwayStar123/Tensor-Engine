@@ -11,8 +11,9 @@ Student-t interval (seeds - 1 df). Finite-size bias: the ratios cover at least `
 decaying with size weighs little in the slope; where crossovers reach a row, X is measured from the range their dropped
 terms can move its slope by on the gate's grid (`_shift`; none derived: unresolved on that side); the band absorbs the
 rest. Verdicts (h the half-width; |X| is X's size beyond that range on the side a derived bound closes,
-`SlopeStat.closed`): mismatch (|X| - h > tolerance, or an unpredicted zero RMS), diverged (non-finite or negative RMS; a fire like mismatch), agree
-(|X| + h <= tolerance), unresolved (straddles the band's edge), unobservable (no slope).
+`SlopeStat.closed`): mismatch (|X| - h > tolerance, or an unpredicted zero RMS), diverged (non-finite or negative RMS;
+a fire like mismatch), agree (|X| + h <= tolerance), unresolved (straddles the band's edge, or beyond an underived
+range), unobservable (no slope).
 
 Sequential seeds: a run is measured in seed blocks up to `LOOKS` (cumulative counts) and stops at the first look at
 which no quantity is unresolved; a quantity's verdict is the one of its first resolving look. Error accounting:
