@@ -2065,3 +2065,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **V4.1 replica causality (2026-11-20).** The decoder indexer's top-k could select future positions (blind test P156); masked at every ratio, every frontier replica and release executor checked causal.
 - **Rank reading in the limit (2026-11-20, P157 bug class 1):** `rank="auto"` reads min(R, b_in, b_out) as its limit's
   term, the finite-size side reported as an "above" crossover; Llama wk / wv Shampoo eps L^-2 (was n^-1 L^-2).
+- **Architecture fuzzer (2026-11-24).** `experiments/archfuzz`: a typed-grammar synthesizer of plain-PyTorch modules, a
+  calibrated three-look referee over `module_conformance`, root-cause signatures, ddmin shrinking, 16 function-preserving
+  rewrites with exact rule comparison, planted controls for both; 712 modules and 1062 rewrite pairs on master
+  (findings 2026-11-24, `known.json`).

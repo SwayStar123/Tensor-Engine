@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import multiprocessing
 import random
 from dataclasses import replace
 from fractions import Fraction
@@ -121,8 +122,10 @@ def plant(rules: dict, axes, rng: random.Random):
     return {"param": name, "field": field, "axis": axis, "shift": str(shift)}, edit
 
 
-def control(record: dict, optimizer: str) -> dict | None:
-    """Plant one control in a module that passed under ``optimizer`` and referee it on fresh seeds."""
+def control(task: tuple[dict, str]) -> dict | None:
+    """Plant one control in a module that passed under an optimizer and referee it on fresh seeds."""
+    record, optimizer = task
+    torch.set_num_threads(1)
     rng = random.Random(f"{record['seed']}:{optimizer}")
     _, (case, traced) = run.model(synth.from_json(record["spec"]))
     descriptor = gate.OPTIMIZERS[optimizer]
@@ -135,17 +138,14 @@ def control(record: dict, optimizer: str) -> dict | None:
                    "findings": result.get("findings", [result.get("detail")])}
 
 
-def controls(records: list[dict], count: int) -> list[dict]:
+def controls(records: list[dict], count: int, jobs: int) -> list[dict]:
     """Controls in the first ``count`` (module, optimizer) runs that passed, optimizers taken in turn."""
-    names, rows = list(gate.OPTIMIZERS), []
-    passed = (r for r in records if r["model"]["kind"] == "ok")
-    for i, record in enumerate(passed):
-        if len(rows) == count:
-            break
-        optimizer = names[i % len(names)]
-        if record["optimizers"][optimizer]["kind"] == "pass" and (row := control(record, optimizer)) is not None:
-            rows.append(row)
-    return rows
+    names = list(gate.OPTIMIZERS)
+    traced = (r for r in records if r["model"]["kind"] == "ok")
+    turns = ((record, names[i % len(names)]) for i, record in enumerate(traced))
+    tasks = [(record, name) for record, name in turns if record["optimizers"][name]["kind"] == "pass"][:count]
+    with multiprocessing.get_context("forkserver").Pool(jobs, maxtasksperchild=5) as pool:
+        return [row for row in pool.imap(control, tasks) if row is not None]
 
 
 JUDGED = ("pass", "miss", "drifting", "finite_size", "underpowered")     # the referee's verdicts
@@ -170,6 +170,7 @@ if __name__ == "__main__":
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--controls", type=Path, help="a fuzz run's directory: plant controls in its passing modules")
     parser.add_argument("--count", type=int, default=60)
+    parser.add_argument("--jobs", type=int, default=2)
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     torch.set_num_threads(1)
@@ -178,7 +179,7 @@ if __name__ == "__main__":
         report = {"runs": rows, "calibration": calibrate(rows)}
         name = "null.json"
     else:
-        rows = controls(run.read(args.controls), args.count)
+        rows = controls(run.read(args.controls), args.count, args.jobs)
         report = {"controls": rows, "power": power(rows)}
         name = "controls.json"
     (args.out / name).write_text(json.dumps(report, indent=1))

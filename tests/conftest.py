@@ -83,6 +83,7 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_archfuzz.py::test_each_shrunk_known_bucket_still_reproduces_on_its_minimal_module",
     "test_archfuzz.py::test_the_fixed_seed_subset_fails_only_in_known_buckets",
     "test_archfuzz.py::test_the_referee_fires_on_a_planted_control_and_not_on_the_null",
+    "test_archfuzz.py::test_the_stored_band_is_the_one_the_null_calibrates_and_no_held_out_run_fires",
     "test_attention_coherence.py::test_the_statistic_fires_on_a_coherent_stack",
     "test_behaviour_dump.py::test_derivation_behaviour_matches_golden[deep]",
     "test_behaviour_dump.py::test_derivation_behaviour_matches_golden[deep_alpha_half]",

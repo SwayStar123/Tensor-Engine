@@ -3,7 +3,7 @@
     python -m experiments.archfuzz.metamorphic --seeds 0:1200 --out results/archfuzz/rewrites --jobs 4
     python -m experiments.archfuzz.report results/archfuzz/rewrites
 
-For each synthesized module and each rewrite it admits (`synth.rewrites`: fused or separate qkv, nn.MultiheadAttention
+For each synthesized module and each class of rewrite it admits (`synth.rewrites`: fused or separate qkv, nn.MultiheadAttention
 or a hand-written attention, Linear or a 1x1 convolution, ...), both writings are built, the original's parameters are
 copied into the rewrite (`Rewrite.transfer`) and their outputs compared: a rewrite that is not the same function is the
 generator's bug, never a finding. Then, per optimizer, the rules of corresponding parameters are compared coefficient
@@ -60,9 +60,15 @@ def _rules(traced, name: str) -> dict:
 
 
 def writing(spec, optimizers) -> tuple[dict, tuple | None, dict[str, dict]]:
-    """One writing: its trace outcome, (case, traced) and each optimizer's rules (`_rules`)."""
+    """One writing: its trace outcome, (case, traced) and each optimizer's rules (`_rules`); after one optimizer
+    times out the rest are listed as that timeout, not run (as `run.trial`)."""
     outcome, traced = run.model(spec)
-    return outcome, traced, {name: _rules(traced[1], name) for name in optimizers} if traced else {}
+    rules, slow = {}, None
+    for name in optimizers if traced else ():
+        rules[name] = slow or _rules(traced[1], name)
+        if rules[name]["kind"] == "timeout":
+            slow = rules[name]
+    return outcome, traced, rules
 
 
 def differences(rules: dict, rewritten: dict, mapping: dict[str, tuple[str, ...]]) -> tuple[list[str], list[str]]:
@@ -123,11 +129,18 @@ def _one_sided(stage: str, original: dict, rewritten: dict, name: str) -> dict:
 
 
 def trial(seed: int, optimizers=tuple(gate.OPTIMIZERS)) -> list[dict]:
-    """The records of every rewrite of one synthesized module (one empty record if it admits none)."""
+    """The records of one synthesized module's rewrites, the first site of each class (every site of a deep module
+    costs hours of derivations): one empty record if it admits none, and only the original's outcomes if its
+    derivation times out (each rewrite's would too)."""
     torch.set_num_threads(1)
     spec = synth.sample(seed)
-    rewrites = list(synth.rewrites(spec))
+    first = {}
+    for rewrite in synth.rewrites(spec):
+        first.setdefault(rewrite.name, rewrite)
+    rewrites = list(first.values())
     original = writing(spec, optimizers) if rewrites else None
+    if original and any(rules["kind"] == "timeout" for rules in original[2].values()):
+        return [{"seed": seed, "constructs": [], "model": {"kind": "ok"}, "optimizers": original[2]}]
     records = [compare(original, rewrite) | {"seed": seed, "spec": synth.to_json(spec)} for rewrite in rewrites]
     return records or [{"seed": seed, "constructs": [], "model": {"kind": "ok"}, "optimizers": {}}]
 

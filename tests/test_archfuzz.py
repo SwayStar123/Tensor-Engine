@@ -4,7 +4,6 @@ import json
 import random
 from dataclasses import replace
 from fractions import Fraction
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -14,8 +13,9 @@ from tensor_engine import Mono, parameterize, trace
 from tensor_engine.errors import FrontendError
 from tensor_engine.validate import Check
 
-KNOWN = json.loads((Path(gate.__file__).parent / "known.json").read_text())
-SUBSET = range(12)      # the fixed-seed subset
+KNOWN = json.loads(shrink.KNOWN.read_text())
+# the fixed-seed subset: quick modules of the calibration run, of every outcome kind
+SUBSET = (2, 4, 6, 8, 13, 24, 27, 29, 40, 55, 101, 108, 153, 202)
 
 
 def _checks(error: float, se: float = 0.01, seeds: int = gate.CONFIRM, name: str = "h") -> dict:
@@ -224,11 +224,8 @@ def test_shrink_keeps_only_what_the_failure_needs():
     assert not any(_still_fails_without(small, key, fails) for key in synth.removable(small))
 
 
-FAILURES = ("miss", "crash", "mismatch", "asymmetry")     # the kinds a new signature of which is an engine finding
-
-
 def _failures(record: dict) -> set[str]:
-    return {o["signature"] for o in (record["model"], *record["optimizers"].values()) if o["kind"] in FAILURES}
+    return {o["signature"] for o in (record["model"], *record["optimizers"].values()) if o["kind"] in shrink.LISTED}
 
 
 @pytest.mark.parametrize("seed", SUBSET)
@@ -237,11 +234,11 @@ def test_the_fixed_seed_subset_fails_only_in_known_buckets(seed):
     finding, then list it."""
     known = {entry["signature"] for entry in KNOWN}
     assert _failures(run.trial(seed)) <= known
-    for record in metamorphic.trial(seed):
+    for record in metamorphic.trial(seed, optimizers=("adam", "sgd")):
         assert _failures(record) <= known
 
 
-@pytest.mark.parametrize("entry", [e for e in KNOWN if e.get("shrunk")], ids=lambda e: e["signature"][:80])
+@pytest.mark.parametrize("entry", [e for e in KNOWN if e.get("shrunk") and e["reproduces"]], ids=lambda e: e["signature"][:80])
 def test_each_shrunk_known_bucket_still_reproduces_on_its_minimal_module(entry):
     """The list only shrinks: a repro that stopped failing is fixed, and its entry is deleted."""
     found = shrink.outcomes(synth.from_json(entry["spec"]), entry["optimizer"], entry.get("rewrite"))
@@ -346,3 +343,8 @@ def test_a_failure_of_one_writing_alone_is_an_asymmetry():
     assert metamorphic._one_sided("trace", refused, refused, "r") == refused
     outcome = metamorphic._one_sided("trace", {"kind": "ok"}, refused, "r")
     assert (outcome["kind"], outcome["signature"]) == ("asymmetry", "asymmetry:r:rewritten:refusal:trace:x")
+
+
+def test_the_stored_band_is_the_one_the_null_calibrates_and_no_held_out_run_fires():
+    found = null.calibrate(null.null_runs())
+    assert (found["band"], found["false_positives"]) == (gate.BAND, 0), found

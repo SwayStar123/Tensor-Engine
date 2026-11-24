@@ -12,15 +12,15 @@ from experiments.fuzz.gate import clopper_pearson
 
 from . import run
 
-# a record's outcome classes (`run`'s and `metamorphic`'s kinds), worst first: the model's own, else the worst over
-# its optimizers
-CLASSES = ("crash", "miss", "mismatch", "asymmetry", "timeout", "drifting", "refusal", "split", "underpowered",
-           "finite_size", "pass")
+# a record's outcome classes (`run`'s and `metamorphic`'s kinds), worst first; a refusal last: a record is one only if
+# nothing of it was judged (SOAP and Shampoo are refused on nearly every module)
+CLASSES = ("crash", "miss", "mismatch", "asymmetry", "timeout", "drifting", "split", "underpowered", "finite_size",
+           "pass", "refusal")
 
 
 def module_class(record: dict) -> str:
     kinds = {record["model"]["kind"]} | {o["kind"] for o in record["optimizers"].values()}
-    return next(c for c in CLASSES if c in kinds or c == "pass")
+    return next((c for c in CLASSES if c in kinds), "pass")
 
 
 def buckets(records: list[dict]) -> dict[str, dict]:
@@ -52,11 +52,10 @@ def construct_table(records: list[dict]) -> str:
     for record in records:
         for tag in ["all", *record["constructs"]]:
             by_tag[tag].append(module_class(record))
-    shown = CLASSES[:-1]
-    lines = ["| construct | records | " + " | ".join(shown) + " |", "|---|---|" + "---|" * len(shown)]
+    lines = ["| construct | records | " + " | ".join(CLASSES) + " |", "|---|---|" + "---|" * len(CLASSES)]
     for tag, classes in sorted(by_tag.items(), key=lambda item: (item[0] != "all", item[0])):
         counts = Counter(classes)
-        lines.append(f"| {tag} | {len(classes)} | " + " | ".join(_rate(counts[c], len(classes)) for c in shown) + " |")
+        lines.append(f"| {tag} | {len(classes)} | " + " | ".join(_rate(counts[c], len(classes)) for c in CLASSES) + " |")
     return "\n".join(lines)
 
 
