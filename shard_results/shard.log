@@ -1,0 +1,107 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+testpaths: tests
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [2562 items]
+
+........................................................................ [  2%]
+........................................................................ [  5%]
+........................................................................ [  8%]
+........................................................................ [ 11%]
+........................................................................ [ 14%]
+........................................................................ [ 16%]
+........................................................................ [ 19%]
+........................................................................ [ 22%]
+........................................................................ [ 25%]
+........................................................................ [ 28%]
+........................................................................ [ 30%]
+........................................................................ [ 33%]
+........................................................................ [ 36%]
+........................................................................ [ 39%]
+........................................................................ [ 42%]
+........................................................................ [ 44%]
+........................................................................ [ 47%]
+........................................................................ [ 50%]
+..................F..................................................... [ 53%]
+........................................................................ [ 56%]
+........................................................................ [ 59%]
+........................................................................ [ 61%]
+........................................................................ [ 64%]
+........................................................................ [ 67%]
+........................................................................ [ 70%]
+........................................................................ [ 73%]
+........................................................................ [ 75%]
+........................................................................ [ 78%]
+........................................................................ [ 81%]
+........................................................................ [ 84%]
+........................................................................ [ 87%]
+........................................................................ [ 89%]
+........................................................................ [ 92%]
+........................................................................ [ 95%]
+........................................................................ [ 98%]
+..........................................                               [100%]--write-file-times: unexpected failures ['tests/test_tp_review_regressions.py::test_limit_parameter_map_runs_forward_backward_and_update'], timing and memory tables not written
+
+=================================== FAILURES ===================================
+__________ test_limit_parameter_map_runs_forward_backward_and_update ___________
+[gw2] linux -- Python 3.13.18 /usr/local/bin/python
+
+    def test_limit_parameter_map_runs_forward_backward_and_update():
+        graph = Graph()
+        d = graph.dim("d")
+        output = graph.gain(graph.input("x", d, encoding="dense"), "gain", (d,))
+        op = output.producer
+        op.attrs["parameter_map"] = ParameterMap(1.0, 2.0, lambda value: value.square())
+        graph.loss(output)
+        derivation = derive_for(graph, SGD)
+        model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD,
+                           {"d": 3}, base_lr=0.1, virtual=8, sample=16)
+        parameter = model.params["gain__0"]
+        parameter.value = model.param_init["gain__0"] = Series.of(torch.full((3,), 4.0, dtype=torch.float64))
+        x = torch.tensor([[[1.0, 2.0, 3.0]]], dtype=torch.float64)
+        values = model.forward(torch.zeros(1, 1, dtype=torch.long), inputs={"x": x})
+        torch.testing.assert_close(values[("gain", 0)].value.coef(0), 16 * x)
+        model.backward(torch.zeros(1, 1, dtype=torch.long))
+        upstream = torch.softmax(16 * x, -1)
+        upstream[..., 0] -= 1
+        expected_gradient = (upstream * x * 8).reshape(-1)
+>       torch.testing.assert_close(parameter.grad.coef(0), expected_gradient)
+                                   ^^^^^^^^^^^^^^^^^^^
+E       AttributeError: 'NoneType' object has no attribute 'coef'
+
+tests/test_tp_review_regressions.py:66: AttributeError
+=============================== warnings summary ===============================
+tests/test_cross_arch.py::test_an_embedding_feeding_several_projections_is_no_factor
+tests/test_cross_arch_attention.py::test_a_factorised_query_matches_the_plain_one_with_a_flat_split[target]
+tests/test_tp_particle_noise.py::test_dropout_noise_orders_agree_with_the_engine
+tests/test_first_step_mhc.py::test_a_sinkhorn_mixing_of_copies_matches_the_executed_step[adam]
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+tests/test_release_tools.py: 16 warnings
+  /usr/local/lib/python3.13/site-packages/torch/distributed/checkpoint/utils.py:488: UserWarning: torch.distributed is disabled, unavailable or uninitialized, assuming the intent is to save in a single process.
+    return func(*args, **kwargs)
+
+tests/test_release_tools.py::test_gate_1a3_ignores_wall_clock_fields_of_trainer_records
+tests/test_release_tools.py::test_gate_1a3_ignores_wall_clock_fields_of_trainer_records
+tests/test_release_tools.py::test_gate_1b3_accepts_the_trainers_stop_and_resume
+  /usr/local/lib/python3.13/site-packages/torch/distributed/checkpoint/utils.py:488: UserWarning: torch.distributed is disabled, unavailable or uninitialized, assuming the intent is to load in a single process.
+    return func(*args, **kwargs)
+
+tests/test_release_preprocess.py::test_worker_counts_produce_identical_output
+tests/test_release_preprocess.py::test_worker_counts_produce_identical_output
+tests/test_release_preprocess.py::test_worker_counts_produce_identical_output
+tests/test_release_preprocess.py::test_worker_counts_produce_identical_output
+tests/test_release_preprocess.py::test_streaming_writer_has_bounded_writes
+  /usr/local/lib/python3.13/multiprocessing/popen_fork.py:73: DeprecationWarning: This process (pid=25253) is multi-threaded, use of fork() may lead to deadlocks in the child.
+    self.pid = os.fork()
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 0
+=========================== short test summary info ============================
+FAILED tests/test_tp_review_regressions.py::test_limit_parameter_map_runs_forward_backward_and_update
+=========== 1 failed, 2561 passed, 28 warnings in 2035.54s (0:33:55) ===========
