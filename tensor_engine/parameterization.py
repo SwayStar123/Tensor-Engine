@@ -100,7 +100,7 @@ class PastCrossover:
         ratio along ``axis`` moving the moment as far as ``ratios`` do, against the crossover."""
         own = dict(self.orders)[self.axis]
         ratio = math.exp(sum(order * math.log(ratios.get(axis, 1.0)) for axis, order in self.orders) / own)
-        if ratio == 1:
+        if math.isclose(ratio, 1.0, rel_tol=1e-12):
             return False
         if self.side == "past":
             return ratio >= (1.0 if self.at is None else self.at)
@@ -127,12 +127,17 @@ def _past(d: Derivation, rows: Mapping[tuple[str, str], tuple[str, ...]]) -> tup
         for c in d.crossovers.get(key, ()):
             if c.claim == FLOORED_DIVISOR:
                 found[c] = tuple(dict.fromkeys(found.get(c, ()) + fields))
-    orders = {}
-    for c in found:
-        orders.setdefault(c.tensor, {})[c.axis] = c.leading + c.dropped
+    from .primitives import of
+    ops = {op.output.name: op for op in d.graph.ops}
+
+    def orders(name: str) -> tuple[tuple[str, Fraction], ...]:
+        op = ops[name]
+        moment = of(op).eps_moment(op, [d.forward[t.name] for t in op.inputs], [None] * len(op.inputs))[0]
+        return tuple((axis, moment.get(axis)) for axis in sorted(moment.axes))
+    # a crossover the branch holds below (`Crossover.holds`) ends it: past it is off; one it holds above is an onset
     return tuple(PastCrossover(fields, c.tensor, c.axis, "past" if c.holds == "below" else "below", c.crossover,
                                "eps-free" if c.holds == "below" and c.leading + c.dropped > 0 else "eps-dominated",
-                               min(c.leading + c.dropped, Fraction(0)) / 2, tuple(sorted(orders[c.tensor].items())))
+                               min(c.leading + c.dropped, Fraction(0)) / 2, orders(c.tensor))
                  for c, fields in found.items())
 
 

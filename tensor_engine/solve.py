@@ -7405,13 +7405,14 @@ def _validity(c: Crossover) -> Interval:
 
 
 def _intersected(found: list[dict[str, Interval]]) -> dict[str, Interval]:
-    """By axis, the intersection of the intervals ``found`` (an underived one, None, wins)."""
+    """By axis, the intersection of the intervals ``found`` (an underived one or an empty intersection: None)."""
     out: dict[str, Interval] = {}
     for intervals in found:
         for axis, interval in intervals.items():
             current = out.get(axis, WHOLE)
-            out[axis] = None if interval is None or current is None else (
+            low, high = (math.nan, math.nan) if interval is None or current is None else (
                 max(current[0], interval[0]), min(current[1], interval[1]))
+            out[axis] = (low, high) if low <= high else None
     return out
 
 

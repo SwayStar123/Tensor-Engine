@@ -85,7 +85,8 @@ from .graph import DENSE, ONE_HOT, POSITION_INDEX, Count, Dim, Graph, Op, Param,
 from .init_law import InitLaw, base_law, matrices, orthogonal_, plan_stated, rms, stated, uniform_
 from .norm_ball import NormBall
 from .param_geometry import contracted
-from .parameterization import Rule, Status, qualified_stated, require_branch, require_factor_branch, unit_rules, unit_stated, unreached_stated
+from .parameterization import (Rule, Status, qualified_stated, require_branch, require_factor_branch, unit_rules,
+                               unit_stated, unreached_stated)
 from .primitives import PRIMITIVES, of
 from .primitives.base import MASKED, ZERO, PairCounts, visible_counts
 from .primitives.offset import selected_table, slot_rows, table_axes

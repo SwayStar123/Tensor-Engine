@@ -1449,6 +1449,8 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
     off, below = set(), set()
     # measured sizes may lie past a crossover: running them there is the check (`_evidenced`), not an application
     rules = {name: replace(rule, past_crossover=()) for name, rule in rules.items()}
+    run = replace(d, crossovers={key: tuple(c for c in cs if c.claim != FLOORED_DIVISOR)
+                                 for key, cs in d.crossovers.items()})     # its derived factors, likewise
     previous_multipliers = dict(_MULTIPLIERS)
     try:
         for ratio in ratios:
@@ -1461,7 +1463,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                 with HeldSelection() as held:
                     torch.manual_seed(seed)
                     scale = {**fixed_scale, **values}
-                    model, inputs = _initialised(build_at(values).to(device), example, traced, d, rules, scale,
+                    model, inputs = _initialised(build_at(values).to(device), example, traced, run, rules, scale,
                                                  device, init_law)
                     traced.hold_modes(model.eval())
                     recorder = _ModuleRecorder(model, inputs, traced.stack_outside, reference_positions)

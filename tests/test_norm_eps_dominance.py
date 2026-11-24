@@ -1604,7 +1604,7 @@ def test_a_joint_move_along_several_axes_is_read_as_one():
     h = g.scale(g.linear(g.input("x", d_in), n, "W_in"), Mono.of(width=-1, batch=-1), "scaled")
     g.loss(g.linear(g.norm(h, "norm", eps=1e-1), d_out, "W_out"))
     rule = parameterize(derive_for(g, ADAM), ADAM)["W_out"]
-    assert sorted(p.axis for p in rule.past_crossover) == ["batch", "width"]
+    assert [dict(p.orders) for p in rule.past_crossover] == [{"batch": -2, "width": -2}] * 2
     require_branch(rule, {"width": 2}, STEP_FIELDS)
     require_branch(rule, {"batch": 2}, STEP_FIELDS)
     with pytest.raises(DerivationError):
@@ -1644,6 +1644,7 @@ def test_a_derived_factor_past_a_crossover_is_refused():
 
 
 def test_an_unbounded_branch_end_exports_as_strict_json():
+    """A branch end past the float range (order -1/2000) exports as strict JSON and loads back equal."""
     import json
 
     from tensor_engine.rules_data import export_rules, load_rules
@@ -1667,3 +1668,9 @@ def test_the_float64_executor_reads_the_premise_at_the_traced_default_eps():
     found = upstream_floor_rows(ShippedModel(d, ADAM, _base_sizes(d, 1), batch=4, seq=4, inputs_are_data=True),
                                 seeds=SEEDS)
     assert not found.confirmed and "h" in found.refuted
+
+
+def test_disjoint_upstream_intervals_leave_no_supported_region():
+    from tensor_engine.solve import _inside, _intersected
+    assert _intersected([{"width": (5.0, math.inf)}, {"width": (0.0, 2.0)}]) == {"width": None}
+    assert _inside(1.0, None, "above") is None
