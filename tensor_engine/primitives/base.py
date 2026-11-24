@@ -77,7 +77,7 @@ from ..uniform_value import ZERO_VALUE
 from ..param_geometry import is_lookup_input
 
 if TYPE_CHECKING:
-    from ..graph import CountExpr, Dim, Graph, Op, Tensor
+    from ..graph import CountExpr, Dim, Graph, Op, Reduction, Tensor
     from ..provenance import Parity
     from ..solve import Derivation
 
@@ -573,6 +573,12 @@ class Primitive:
     def param_stated(self, op: Op) -> tuple[Stated, ...]:
         """Assumptions used by parameters in the repeated block containing this op."""
         return ()
+
+    def group_entries(self, op: Op, graph) -> tuple[Reduction, int] | None:
+        """(the reduction whose fixed group of undeclared extent this op's backward reads as holding at least the int
+        entries, `assumptions.FIXED_NORM_GROUP_ENTRIES`; `validate.fixed_norm_group_entries` counts them as
+        executed), None: it reads no such group."""
+        return None
 
     def upstream_stated(self, op: Op, d, optimizer) -> tuple[Stated | Decided, ...]:
         """Premises this op's rules rest on in the derivation ``d`` under ``optimizer``, carried by the trainable

@@ -72,8 +72,8 @@ class ProbedEffectivePositions:
 
 from . import torch_ops as ops
 from .activations import ACTIVATIONS, member, traced_modules, traced_shifted
-from .assumptions import (IN_BATCH_SCORES, LOADED_COMPARISON_SDS, Stated, structural_depth, traced_power_law,
-                          Unverifiable, Unverifiable)
+from .assumptions import (IN_BATCH_SCORES, LOADED_COMPARISON_SDS, Stated, Unverifiable, beside, structural_depth,
+                          traced_power_law)
 from .buffers import BufferFamily
 from .errors import DerivationError, FrontendError, UnsupportedMeasurementError
 from .exponents import ONE, Envelope, Mono
@@ -281,6 +281,11 @@ class ParameterMap:
     axes: tuple[int | None, ...] = field(default=(), repr=False)
 
 
+# the remainder of a traced value-changing parameter map's premise (`_Builder`'s parameter maps)
+REGULAR_MAP_ALONG_STEPS = Stated(
+    "regular map of a constant parameter along training",
+    "a value-changing map f of one parameter keeps f and f' finite and nonzero along the parameter's O(1) steps, "
+    "which a check at init does not reach", unverifiable=Unverifiable.TRAINING)
 # what traces to each activation (`activations.ACTIVATIONS`)
 ACTIVATION_MODULES = traced_modules()
 SHIFTED_FUNCTIONS, SHIFTED_METHODS = traced_shifted()      # e.g. cos(x) = sin(x + pi/2)
@@ -3964,9 +3969,9 @@ class _Builder:
                 "a value-changing elementwise map f of one parameter is represented by that parameter when its "
                 "initial value is a fixed O(1) constant (`Graph.fixed_inits`: init held at one, steps O(1)), its "
                 "gauge multiplier is one, and f and f' are finite and nonzero there; consequently its forward, "
-                "chain-rule and step exponents are unchanged", unverifiable=Unverifiable.TRAINING)
-            if assumption not in self.g.stated:
-                self.g.stated.append(assumption)
+                "chain-rule and step exponents are unchanged. Checked at init on the base build as executed",
+                check="regular_parameter_map", remainder=REGULAR_MAP_ALONG_STEPS)
+            self.g.stated += [s for s in beside((assumption,)) if s not in self.g.stated]
             return replace(p, parameter_map=parameter_map)
         return self.call_function(n1)
 
@@ -3980,8 +3985,8 @@ class _Builder:
             "input feature map",
             "a feature map computed only from integer inputs, per-sample scalar inputs (no feature or position axis) "
             "and fixed tables (e.g. a sinusoidal timestep embedding) is a dense input of O(1) entries: on one draw of the "
-            "inputs its RMS in each build is nonzero and equals the base build's (to a relative 1e-6)",
-                            unverifiable=Unverifiable.LIMIT)
+            "inputs its RMS in each build is nonzero and equals the base build's (to a relative 1e-6), which the trace "
+            "enforces; at untraced sizes and on other draws it is assumed", unverifiable=Unverifiable.LIMIT)
         if assumption not in self.g.stated:
             self.g.stated.append(assumption)
         # Θ(1) RMS in every build, compared on one draw of the data the map reads (the base build's)

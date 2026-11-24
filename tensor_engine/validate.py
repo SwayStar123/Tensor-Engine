@@ -35,12 +35,13 @@ from typing import Callable, Mapping, NamedTuple, Sequence
 import numpy as np
 import torch
 import torch.nn.functional as F
+from torch.nn.utils import parametrize
 from scipy import stats
 
 from . import provenance, roles
-from .assumptions import (BOUNDED_RADIAL_SHARE, CHECKS, DENSE_GRADIENT_SUPPORT, EXACT_CANCELLATION, NORM_EPS_DOMINANCE,
-                          SPREAD_ATTENTION, UNCORRELATED_COPY_GRADIENTS, UNIFORM_IDS, USE_SUM_NONCANCELLATION,
-                          GradientScale, Stated)
+from .assumptions import (BOUNDED_RADIAL_SHARE, CHECKS, DENSE_GRADIENT_SUPPORT, EXACT_CANCELLATION,
+                          FIXED_NORM_GROUP_ENTRIES, NORM_EPS_DOMINANCE, SPREAD_ATTENTION, UNCORRELATED_COPY_GRADIENTS,
+                          UNIFORM_IDS, UNREACHED_PARAMETER, USE_SUM_NONCANCELLATION, GradientScale, Stated)
 from .bounds import LOWER, UPPER, Bound, bounds, rank_one_lifts
 from .calculus import Optimizer
 from .errors import UnsupportedMeasurementError
@@ -58,12 +59,12 @@ from .primitives.softmax import plain_rows
 from .rules import reselects
 from .primitives.keymask import objective
 from .provenance import backward_regimes_at, scoped, zero_set
-from .solve import Derivation, derive_for, evaluate_resolved, profiled_reads
+from .solve import Derivation, _buffered_updates, derive_for, evaluate_resolved, profiled_reads
 from .torch_model import AxisRatios, GraphModel, Shape, _Params, param_groups
 from .torch_ops import selection_chooser
 from .torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
-from .frontend import (_MULTIPLIERS, _symbolic_trace, child_path, set_multiplier_values, stack_member, stack_stream,
-                       stream_inputs)
+from .frontend import (_MULTIPLIERS, _symbolic_trace, child_path, original_parameter_name, set_multiplier_values,
+                       stack_member, stack_stream, stream_inputs)
 from .fused_reference import REFERENCES
 
 
@@ -1754,6 +1755,37 @@ class ShippedModel:
                                           if key.rsplit("__", 1)[0] == name] for name in params},
                             tuple(drawn[name] for name in sorted(drawn)))
 
+    def parameters(self, ops, seed: int) -> dict:
+        """Per op of ``ops`` (each reading a parameter): per layer, (its stored copy at init, the factor per entry its
+        use multiplies it by before any parameter map), or why none is read."""
+        built = self._built(seed)
+        if isinstance(built, str):
+            return {op: built for op in ops}
+        model = built[0]
+
+        def read(op, layer) -> tuple:
+            stored = model.params[model._key(op, layer)].detach()
+            return stored, torch.full_like(stored, model.use_multiplier(op))
+        return {op: [read(op, layer) for layer in range(model.copies(op))] for op in ops}
+
+    def buffers(self, ops, seed: int) -> dict:
+        """Per op of ``ops`` (each reading a per-layer fixed buffer, `GraphModel.fixed_buffer`): its value at each
+        layer, or why none is read."""
+        built = self._built(seed)
+        if isinstance(built, str):
+            return {op: built for op in ops}
+        model, out = built[0], {}
+        for op in ops:
+            try:
+                out[op] = [model.fixed_buffer(op.attrs["buffer"], layer) for layer in range(model.copies(op))]
+            except ValueError as error:     # not loaded: the shipped model holds no values for it
+                out[op] = str(error)
+        return out
+
+    def run(self, seed: int, edit: Callable | None = None) -> str:
+        """Why the user's module is not run: the shipped model is the engine's graph (`UserModule.run`)."""
+        return "the shipped model executes the engine's graph, which leaves out what no loss reaches, not the module"
+
     def undeclared(self, op) -> str | None:
         """Why ``op``'s inputs as executed are no evidence about the user's data (`law_free`); None: they are."""
         return None if self.inputs_are_data else law_free(self.derivation.graph, op)
@@ -1847,20 +1879,69 @@ class UserModule:
             found.append((position, layout))
         return found
 
+    def _instance(self, seed: int, dtype: torch.dtype | None = None) -> tuple:
+        """(a fresh instance at ``seed`` initialised by ``rules`` in its traced modes, cast to ``dtype`` (None: as
+        built), its example inputs). Within `_held_multipliers`, which its marker multipliers are set in."""
+        torch.manual_seed(seed)
+        model, inputs = _initialised(self._build().to(self.device), self.example, self.traced, self.derivation,
+                                     self.rules, dict(self.traced.bases), self.device, self.init_law)
+        if dtype is not None:
+            model = model.to(dtype)
+            inputs = tuple(x.to(dtype) if isinstance(x, torch.Tensor) and x.is_floating_point() else x
+                           for x in inputs)
+        self.traced.hold_modes(model.eval())
+        return model, inputs
+
+    def parameters(self, ops, seed: int) -> dict:
+        """As `ShippedModel.parameters`: per module parameter the trace maps to the op's (`Traced.engine_name`), in
+        layer order, (its stored tensor, the factor per entry its registered parametrization multiplies it by)."""
+        with _held_multipliers():
+            model, _ = self._instance(seed)
+        named = sorted(((self.traced.layer(name), name, p) for name, p in
+                        ((original_parameter_name(n), p) for n, p in model.named_parameters(remove_duplicate=False))),
+                       key=lambda item: item[:2])
+
+        def factor(name: str, p) -> torch.Tensor:
+            path, _, attribute = name.rpartition(".")
+            module, ones = model.get_submodule(path), torch.ones_like(p)
+            with torch.no_grad():
+                return module.parametrizations[attribute](ones) if parametrize.is_parametrized(module, attribute) \
+                    else ones
+        return {op: [(p.detach(), factor(name, p)) for _, name, p in named
+                     if self.traced.engine_name(name) == op.param.name] or "no module parameter maps to it"
+                for op in ops}
+
+    def buffers(self, ops, seed: int) -> dict:
+        """As `ShippedModel.buffers`, on a fresh build with two blocks per stack (the trace's depth pair: its base
+        build holds one): the module buffers the trace maps to the op's (`Traced.engine_name`), in registration
+        order."""
+        depths = set(self.traced.stacks.values())
+        if not self.traced.build_with_keywords or not depths <= set(self.traced.build_axes):
+            return dict.fromkeys(ops, "the module's build takes no depth: its base build holds one block per stack")
+        torch.manual_seed(seed)
+        model = self.build(**{name: self.traced.bases[name] for name in self.traced.build_axes}
+                           | dict.fromkeys(depths, 2))
+        named = list(model.named_buffers(remove_duplicate=False))
+        return {op: [b for n, b in named if self.traced.engine_name(n) == op.attrs["buffer"]]
+                or "no module buffer maps to it" for op in ops}
+
+    def run(self, seed: int, edit: Callable | None = None) -> tuple:
+        """(a fresh instance at ``seed`` in float64, changed by ``edit(model)`` if given, the tensors it returns on its
+        example, with gradients): the module as the user runs it, no FX recording."""
+        with _held_multipliers():
+            model, inputs = self._instance(seed, torch.float64)
+            if edit is not None:
+                edit(model)
+            with torch.enable_grad():
+                return model, _tensors(model(*inputs))
+
     def _recorded(self, seed: int, backward: bool, dtype: torch.dtype | None = None):
         """(a fresh instance at ``seed`` run on its example, cast to ``dtype`` (None: as built), its recorder, the
         marker multipliers it ran with); with ``backward`` the mean loss's backward has run (`_ModuleRecorder.loss`;
         why not, where its loss is not located) and every node keeps its value (`_ModuleRecorder.rerun`)."""
         with _held_multipliers():
-            torch.manual_seed(seed)
-            model, inputs = _initialised(self._build().to(self.device), self.example, self.traced, self.derivation,
-                                         self.rules, dict(self.traced.bases), self.device, self.init_law)
-            if dtype is not None:
-                model = model.to(dtype)
-                inputs = tuple(x.to(dtype) if isinstance(x, torch.Tensor) and x.is_floating_point() else x
-                               for x in inputs)
+            model, inputs = self._instance(seed, dtype)
             multipliers = dict(_MULTIPLIERS)
-            self.traced.hold_modes(model.eval())
             recorder = _ModuleRecorder(model, inputs, self.traced.stack_outside, keep_values=backward)
             with torch.set_grad_enabled(backward):
                 recorder.run(*inputs)
@@ -1957,6 +2038,14 @@ class UserModule:
         generator = torch.Generator().manual_seed(0)
         return _live(model, {name: torch.randn(shape, dtype=torch.float64, generator=generator)
                              for name, shape in shapes.items()})
+
+
+def _tensors(value) -> list[torch.Tensor]:
+    """The tensors in a module's returned ``value``, nested in tuples, lists and dicts, in order."""
+    if isinstance(value, torch.Tensor):
+        return [value]
+    items = value.values() if isinstance(value, Mapping) else value if isinstance(value, (tuple, list)) else ()
+    return [t for item in items for t in _tensors(item)]
 
 
 def _live(model: GraphModel, inputs: Mapping) -> Liveness | str:
@@ -2919,6 +3008,146 @@ def uncorrelated_copy_gradients(model: ShippedModel | UserModule, *, seeds: int 
 
 
 uncorrelated_copy_gradients.checks = CHECKS[uncorrelated_copy_gradients.__name__]
+
+
+# exact reads of the base build at init: a site holds (margin inf) or not (0); no statistic, so no null
+
+def _exact(held: bool) -> tuple[float, ...]:
+    return (math.inf if held else 0.0,)
+
+
+def fixed_norm_group_entries(model: ShippedModel | UserModule, *, seed: int = 0) -> CheckReading:
+    """`assumptions.FIXED_NORM_GROUP_ENTRIES` read exactly: per op stating it (`Primitive.group_entries`), per
+    execution, the entries one statistic sums over in its executed input over the fewest its backward reads as present
+    (holds at 1). The group's extent is fixed, so the base build's count is every build's."""
+    d = model.derivation
+    groups = {op: found for op in d.graph.ops if (found := of(op).group_entries(op, d.graph)) is not None}
+    try:
+        executed = model.executions(list(groups), seed) if groups else {}
+    except UnsupportedMeasurementError as error:
+        executed = {op: str(error) for op in groups}
+    margins, unmeasured = {}, {}
+    for op, (reduction, needed) in groups.items():
+        if isinstance(runs := executed[op], str):
+            unmeasured[op.output.name] = runs
+        else:
+            margins[op.output.name] = tuple(reduction.entries(tuple(xs[0].shape)) / needed for xs, _, _ in runs)
+    return CheckReading(margins, unmeasured)
+
+
+fixed_norm_group_entries.checks = CHECKS[fixed_norm_group_entries.__name__]
+
+
+def _coincidence(values: list[torch.Tensor]) -> float | str:
+    """The first layer's buffer's rounding (one unit roundoff of its largest entry) over the largest difference of
+    another layer's from it (inf: equal), or why there is none to compare."""
+    if len(values) < 2:
+        return f"{len(values)} block read: no two to compare"
+    first = values[0].double()
+    if any(v.shape != first.shape for v in values[1:]):
+        return 0.0
+    diff = max(float((v.double() - first).abs().max()) for v in values[1:])
+    rounding = torch.finfo(values[0].dtype).eps / 2 * float(first.abs().max())
+    return math.inf if diff <= rounding else rounding / diff
+
+
+def buffers_coincide(model: ShippedModel | UserModule, *, seed: int = 0) -> CheckReading:
+    """`per-layer buffers coincide` (`solve._buffers_coincide`) read exactly where stated: per buffered update, its
+    writes' per-layer buffers (`model.buffers`), each layer's against the first's to one rounding (`_coincidence`,
+    holds at 1). Fixed buffers: no step moves them. Deeper builds are its remainder's."""
+    d, (name,) = model.derivation, buffers_coincide.checks
+    updates = _buffered_updates(d.graph, d.assumptions) if any(s.name == name for s in d.stated) else []
+    feeding = {u: [o for o in d.graph.ops if "buffer" in o.attrs
+                   and any(roles.depends_on(w, o.output) for w in u.inputs[1:])] for u in updates}
+    read = model.buffers(list(dict.fromkeys(o for ops in feeding.values() for o in ops)), seed) if updates else {}
+    margins, unmeasured = {}, {}
+    for update, ops in feeding.items():
+        found = [read[o] if isinstance(read[o], str) else _coincidence(read[o]) for o in ops]
+        if why := next((f for f in found if isinstance(f, str)), None):
+            unmeasured[update.output.name] = why
+        else:
+            margins[update.output.name] = tuple(found)
+    return CheckReading(margins, unmeasured)
+
+
+buffers_coincide.checks = CHECKS[buffers_coincide.__name__]
+
+
+def unreached_parameter(model: ShippedModel | UserModule, *, seed: int = 0) -> CheckReading:
+    """`assumptions.UNREACHED_PARAMETER` read exactly on the module as run (`model.run`): per unreached parameter,
+    every returned tensor is bitwise unchanged when each of its module parameters is moved by one, and their sum's
+    gradient reaches none of them (None or zero). The shipped model builds the graph without it: unmeasured."""
+    names = sorted(n for n, stated in model.derivation.unstepped.items() if UNREACHED_PARAMETER in stated)
+    base = model.run(seed) if names else None
+    if isinstance(base, str):
+        return CheckReading({}, dict.fromkeys(names, base))
+    margins, unmeasured, failures = {}, {}, {}
+    module, returned = base or (None, ())
+    floating = [t for t in returned if t.is_floating_point() and t.requires_grad]
+    for name in names:
+        def own(module, name=name) -> list:
+            return [p for n, p in module.named_parameters(remove_duplicate=False)
+                    if model.traced.engine_name(n) == name]
+
+        def moved(module, own=own):
+            with torch.no_grad():
+                for p in own(module):
+                    p.add_(1.0)
+        if not (leaves := own(module)):
+            unmeasured[name] = "no module parameter maps to it"
+            continue
+        changed = model.run(seed, moved)[1]
+        unchanged = len(changed) == len(returned) and all(
+            a.shape == b.shape and torch.equal(a, b) for a, b in zip(returned, changed))
+        graded = [p for p in leaves if p.requires_grad]
+        grads = torch.autograd.grad(sum(t.sum() for t in floating), graded, allow_unused=True, retain_graph=True) \
+            if floating and graded else ()
+        unread = all(g is None or not g.any() for g in grads)
+        margins[name] = _exact(unchanged and unread)
+        if not (unchanged and unread):
+            failures[name] = ("moving it changes a returned tensor" if not unchanged
+                              else "the returned tensors' gradient reaches it")
+    return CheckReading(margins, unmeasured, failures=failures)
+
+
+unreached_parameter.checks = CHECKS[unreached_parameter.__name__]
+
+
+def _regular(stored: torch.Tensor, factor: torch.Tensor, parameter_map) -> str | None:
+    """Why one layer's value-mapped parameter breaks its premise at init (None: it holds): its entries one constant
+    c, its executed multiplier ``factor`` one, f and f' finite and nonzero at c (`primitives.base.mapped_parameter`)."""
+    from .primitives.base import mapped_parameter
+    flat = stored.reshape(-1).double()
+    if not flat.numel() or not torch.equal(flat, flat[:1].expand_as(flat)):
+        return "its entries are not one constant"
+    if not torch.equal(factor, torch.ones_like(factor)):
+        return f"its executed multiplier is {float(factor.reshape(-1)[0]):g}, not one"
+    value, derivative = mapped_parameter(parameter_map, float(flat[0]))
+    if not (math.isfinite(value) and math.isfinite(derivative) and value and derivative):
+        return f"f = {value:g}, f' = {derivative:g} at its constant {float(flat[0]):g}"
+    return None
+
+
+def regular_parameter_map(model: ShippedModel | UserModule, *, seed: int = 0) -> CheckReading:
+    """`regular map of a constant parameter` read exactly at init on the base build: per op reading its parameter
+    through a value-changing map (`Op.value_mapped`), every layer's stored copy holds one constant, its executed
+    multiplier is one and the map's f and f' are finite and nonzero there (`_regular`). Steps: its remainder's."""
+    d, (name,) = model.derivation, regular_parameter_map.checks
+    ops = [op for op in d.graph.ops if op.value_mapped] if any(s.name == name for s in d.stated) else []
+    read = model.parameters(ops, seed) if ops else {}
+    margins, unmeasured, failures = {}, {}, {}
+    for op in ops:
+        if isinstance(layers := read[op], str):
+            unmeasured[op.output.name] = layers
+            continue
+        broken = [why for stored, factor in layers if (why := _regular(stored, factor, op.attrs["parameter_map"]))]
+        margins[op.output.name] = _exact(not broken)
+        if broken:
+            failures[op.output.name] = broken[0]
+    return CheckReading(margins, unmeasured, failures=failures)
+
+
+regular_parameter_map.checks = CHECKS[regular_parameter_map.__name__]
 
 
 # ----- first-step response: the measured counterpart of `step_constants` ---------------------------------------------

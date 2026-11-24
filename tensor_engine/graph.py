@@ -151,6 +151,10 @@ class Reduction:
         """The executed axes of a rank-``rank`` tensor that hold the extents."""
         return tuple(range(rank - len(self.extents), rank)) if self.axes is None else self.axes
 
+    def entries(self, shape: tuple[int, ...]) -> int:
+        """The entries one statistic sums over in an executed tensor of ``shape``."""
+        return math.prod(shape[a] for a in self.executed(len(shape))) // self.groups
+
     def split(self, rank: int) -> tuple[int, int] | None:
         """(the executed axis of the grouped feature dim, the group count), None without groups."""
         if self.groups == 1:
