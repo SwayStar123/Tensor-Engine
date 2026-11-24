@@ -18,11 +18,11 @@ loss's own units; in brackets as a fraction of tuned SP's loss, 1.214 Llama, 1.6
 | Llama C_P (2026-11-01) | −0.074 (−6.1%) | −0.052 (−4.3%) | n/a | below 0: non-inferior at any Δ ≥ 0 (post hoc constants) |
 
 - Llama's bound spans every per-seed triple consistent with the logged rounded min / mean / max (+0.002, +0.016,
-  +0.023); its lower bound is −0.005 to −0.003, so it is not shown worse either. C_P from its logged per-seed −0.0869,
+  +0.023), to rounding; its lower bound is −0.005 to −0.003, so it is not shown worse either. C_P from its logged per-seed −0.0869,
   −0.0618, −0.0725.
 - "Within the registered tolerance (+0.016 < 0.022)" compared the gap with tuned SP's seed range, the removed rule: a
-  seed offset shared by both arms widens the range without changing d (`paired_power.flip_example`; test
-  `test_shared_seed_offset_leaves_paired_verdict_and_flips_range_rule`). The same applies to 2026-10-31's "within
+  seed offset shared by both arms widens the range without changing d
+  (`test_shared_seed_offset_leaves_paired_verdict_and_flips_range_rule`). The same applies to 2026-10-31's "within
   tolerance" against μP-transfer (per-seed d pooled over models, not computable), tuned engine vs tuned μP, the
   diagnostic's "matching the engine (+0.002)" and 2026-11-01's "on ViT it ties": withdrawn, no paired statistic.
 
