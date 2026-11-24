@@ -54,7 +54,7 @@ Nothing here is specific to a model, a layer role or an optimizer: it reads the 
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from fractions import Fraction
 
 from . import solve
@@ -425,7 +425,7 @@ def _tradeoff(space: Space, call: sc.LexSolve, pivots: list[int], p: int,
     if point is None or not point[p] < x[p] or not point[v] > x[v]:
         raise ValueError(f"no exact witness for the choice at {names[p]}")
     change = {names[t]: point[t] - x[t] for t in cert.order}
-    pending = tuple(solve.Desideratum(d.family, tuple(alt + sc._shift(call, level) for alt in d.alternatives), d.why)
+    pending = tuple(replace(d, alternatives=tuple(alt + sc._shift(call, level) for alt in d.alternatives), frozen=False)
                     for d, level in zip(call.desiderata, cert.levels))
     fixed = {names[i]: value for i, value in space.fixed(others).items()}
     try:

@@ -1,11 +1,14 @@
 """Desiderata, their case-split enforcement, and derivation reporting."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from fractions import Fraction
 
+from .bound_types import Lowered
 from .exponents import ONE, Affine, Mono, Var, freed, is_mono, mono_max, ray_label, sweeping, witness
-from .errors import CaseSplitLimitError
+from .errors import CaseSplitLimitError, DerivationError
+
+WITNESSED = ("nondegenerate", "non_lazy")      # the families whose alternatives are lower bounds (`Desideratum.witness`)
 
 
 @dataclass(frozen=True)
@@ -77,6 +80,11 @@ class Desideratum:
     alternatives: tuple[Affine, ...]
     why: str
     frozen: bool = False        # a stability split on `Frozen` term rows (`solve._frozen_note`)
+    witness: Lowered | None = field(default=None, compare=False)    # what a `WITNESSED` family's alternatives read
+
+    def __post_init__(self):
+        if self.family in WITNESSED and self.witness is None:
+            raise DerivationError(f"{self.why}: a {self.family} row reads only witnessed terms (`bound_types.lower`)")
 
 
 class DesiderataReport:

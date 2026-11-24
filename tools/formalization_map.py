@@ -808,6 +808,10 @@ ASSUMPTION_DISPOSITIONS = {
     "change terms not anticorrelated": ("conditional modelling assumption — the terms a sum's or product's change rule "
                                         "adds are pairwise nonnegatively correlated, so a tie between them is "
                                         "attained (`positivity.TIES_CONDITIONAL`)"),
+    "consumer-sum noncancellation": ("conditional modelling assumption — a gradient summed over several consumers "
+                                     "is read at the largest contribution where no witness (one consumer, strict "
+                                     "dominance, fresh weights at init) shows the sum attained "
+                                     "(`solve._state_consumer_sums`)"),
     "one-sided gradient coefficients": ("conditional modelling assumption — the coefficients read from a gradient "
                                         "no attained backward path reaches (an unattained claim or a zero-init "
                                         "weight, `solve.unattained_gradients`) are one-sided"),

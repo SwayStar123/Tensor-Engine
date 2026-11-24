@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import dataclasses
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from pathlib import Path
 
@@ -144,11 +144,11 @@ def _levels(call: LexSolve) -> list[Fraction]:
     fixed = {**{v: call.solution[v] for v in call.order if v in call.solution}, **call.pinned}
     for step, k in enumerate(order):
         slack = Var("slack", str(k))
-        held = [solve.Desideratum(d.family, tuple(alt + _shift(call, levels[j]) for alt in d.alternatives), d.why)
+        held = [replace(d, alternatives=tuple(alt + _shift(call, levels[j]) for alt in d.alternatives), frozen=False)
                 for j in order[:step] for d in [call.desiderata[j]]]
         this = call.desiderata[k]
-        pending = held + [solve.Desideratum(this.family, tuple(alt + Affine.var(slack) for alt in this.alternatives),
-                                            this.why)]
+        pending = held + [replace(this, alternatives=tuple(alt + Affine.var(slack) for alt in this.alternatives),
+                                  frozen=False)]
         caps = [(Affine.var(slack), "the violation is nonnegative")]
         solution = solve._solve_axis(call.rows + caps, call.variables + [slack], [slack], call.axis, fixed,
                                      tuple(pending))

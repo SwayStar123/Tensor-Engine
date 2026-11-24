@@ -402,6 +402,18 @@ def attained_change_uncancelled(uses) -> Stated:
                   "can fall below its attained part.")
 
 
+def consumer_sum_noncancellation(sums) -> Stated:
+    """Gradients summed over several consumers with no witness of attainment (`solve._state_consumer_sums`); ``sums``:
+    a description of each."""
+    return Stated("consumer-sum noncancellation",
+                  f"{'; '.join(sorted(sums))}: each tensor's gradient sums its consumers' contributions and is read at "
+                  "the largest of them; no witness shows the sum attained (one consumer, one contribution strictly above "
+                  "the others on every axis, `noncancel_strict_dominance`, or at init every contribution but one through "
+                  "its own fresh sign-symmetric weight, `fresh_weight_conditioning_sum`), so the reading assumes the "
+                  "contributions do not cancel it; where they do, the gradient and the coefficients read from it "
+                  "upstream are upper bounds.")
+
+
 def one_sided_gradient_coefficients(readers) -> Stated:
     """Coefficients read from a gradient that is only an upper bound (`Derivation.unattained_grads`, by order:
     `solve._attained_by_order`); ``readers`` maps a parameter to those coefficients. The solve's desiderata read the

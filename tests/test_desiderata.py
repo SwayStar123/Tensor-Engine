@@ -26,6 +26,7 @@ from tensor_engine.lp import SearchCertificate, SearchNode, verify as verify_cer
 from tensor_engine.model_zoo.models import (attention_block, deep_transformer, dropout_mlp, mlp, prenorm_tanh_stack,
                                             readout_into_stack, transformer)
 from tests.tp_models import attention_graph, unit
+from tests.witnessed_rows import witnessed
 from tensor_engine.primitives.route import moe_block
 from tests.derivation_grid import derivation_cases
 from tests.patching import patch_depth_coherence
@@ -801,11 +802,11 @@ def test_pruning_drops_only_what_changes_no_feasible_point():
     from tensor_engine.solve import _pruned
     mu, sigma, change = (Affine.var(Var(k, "p")) for k in ("mu", "sigma", "Dshared"))
     weaker = mu - Mono.of(width=1)                      # mu <= n: implied by mu <= 1
-    first = solve.Desideratum("non_lazy", (mu, weaker, sigma), "first")
-    always = solve.Desideratum("non_lazy", (sigma, change - Mono.of(width=1)), "always")
-    implied = solve.Desideratum("non_lazy", (weaker, sigma, mu + sigma), "implied by first")
+    first = witnessed("non_lazy", (mu, weaker, sigma), "first")
+    always = witnessed("non_lazy", (sigma, change - Mono.of(width=1)), "always")
+    implied = witnessed("non_lazy", (weaker, sigma, mu + sigma), "implied by first")
     pruning = _pruned([first, always, implied])
-    assert pruning.after == (solve.Desideratum("non_lazy", (weaker, sigma), "first"),)
+    assert pruning.after == (witnessed("non_lazy", (weaker, sigma), "first"),)
     assert [step.kind for step in pruning.steps] == ["alternative", "always", "desideratum"]
 
 
@@ -813,10 +814,10 @@ def test_pruning_steps_are_the_alternative_always_and_implied_removals():
     from tensor_engine.solve import _pruned
     mu, sigma, change = (Affine.var(Var(k, "p")) for k in ("mu", "sigma", "Dshared"))
     weaker = mu - Mono.of(width=1)
-    items = [solve.Desideratum("non_lazy", (mu, weaker, sigma), "first"),
-             solve.Desideratum("non_lazy", (sigma, change - Mono.of(width=1)), "always"),
-             solve.Desideratum("non_lazy", (weaker, sigma, mu + sigma), "implied by first"),
-             solve.Desideratum("non_lazy", (mu, sigma), "mixed"), solve.Desideratum("non_lazy", (sigma, mu), "mixed")]
+    items = [witnessed("non_lazy", (mu, weaker, sigma), "first"),
+             witnessed("non_lazy", (sigma, change - Mono.of(width=1)), "always"),
+             witnessed("non_lazy", (weaker, sigma, mu + sigma), "implied by first"),
+             witnessed("non_lazy", (mu, sigma), "mixed"), witnessed("non_lazy", (sigma, mu), "mixed")]
     kinds = ["alternative", "always", "desideratum", "desideratum", "desideratum"]
     assert [step.kind for step in _pruned(items).steps] == kinds
 
@@ -826,7 +827,7 @@ def test_duplicate_pruning_is_an_ordered_replay_of_single_removals():
     from tensor_engine.solve import _pruned
     mu, sigma = (Affine.var(Var(k, "p")) for k in ("mu", "sigma"))
     alternatives = (mu, mu, mu, sigma, mu, sigma)
-    item = solve.Desideratum("non_lazy", alternatives, "duplicates")
+    item = witnessed("non_lazy", alternatives, "duplicates")
     pruning = _pruned([item])
     expected = (
         (mu, mu, sigma, mu, sigma),
@@ -985,7 +986,7 @@ def test_a_split_on_frozen_terms_is_ordered_last():
     """A split on a variable whose term rows read the previous solve's scales (`Frozen`) is recorded and ordered
     last."""
     u, v = Var("F", "u"), Var("F", "v")
-    wanted = solve.Desideratum("nondegenerate", (_alt({u: -1}), _alt({v: -1})), "u or v is Theta(1)")
+    wanted = witnessed("nondegenerate", (_alt({u: -1}), _alt({v: -1})), "u or v is Theta(1)")
     terms = {u: [_alt({A: 1})], v: [_alt({A: 1}), _alt({B: 1})]}
     splits = solve._term_splits((wanted,), terms, frozenset({u}), {})
     assert [(split.why, split.frozen) for split in splits] == [("F[v] attains one of its terms", False),
@@ -1009,7 +1010,7 @@ def test_a_held_split_on_frozen_term_rows_stays_frozen(arity):
     held, holding = solve._held_at_terms(solve._binding_reads(ctx), ctx.terms, frozenset(ctx.frozen_terms), ctx.pieces)
     (split,) = held
     assert split.frozen and len(split.alternatives) == arity and x in holding
-    wanted = solve.Desideratum("nondegenerate", (_alt({x: -1}),), "x is Theta(1)")
+    wanted = witnessed("nondegenerate", (_alt({x: -1}),), "x is Theta(1)")
     assert solve._term_splits((wanted,), ctx.terms, frozenset(ctx.frozen_terms), ctx.pieces, holding) == ()
     error, requested, marked = _frozen_case(frozen=True)
     assert marked.frozen and marked in error.conflict.desiderata
@@ -1027,7 +1028,7 @@ def _named_row(coefs, bound, why):
 def _frozen_case(*extra, frozen=False):
     """The split t <= a - 1 against a <= t: infeasible only with the split."""
     rows = [_named_row({A: 1, T: -1}, 0, "a <= t"), _named_row({T: 1}, 0, "t <= 0"), _named_row({A: 1}, 0, "a <= 0")]
-    wanted = solve.Desideratum("nondegenerate", (_alt({T: -1}),), "t >= 0")
+    wanted = witnessed("nondegenerate", (_alt({T: -1}),), "t >= 0")
     split = solve.Desideratum("stability", (_alt({T: 1, A: -1}, -1),), "t attains one of its terms", frozen)
     requested = (wanted, *extra, split)
     with pytest.raises(solve.Infeasible) as raised:
@@ -1049,7 +1050,7 @@ def test_a_conflict_resting_on_a_frozen_split_is_qualified():
 
 def test_a_conflict_that_also_holds_without_the_frozen_splits_is_not_qualified():
     """Frozen splits come last, so the canonical conflict drops them whenever the rest conflict without them."""
-    error, requested, split = _frozen_case(solve.Desideratum("non_lazy", (_alt({A: -1}, -1),), "a >= 1"))
+    error, requested, split = _frozen_case(witnessed("non_lazy", (_alt({A: -1}, -1),), "a >= 1"))
     assert error.conflict == solve.Conflict(("a <= t", "t <= 0"), (requested[1],))
     assert solve._frozen_note(error, requested, (split,)) == ""
 
@@ -1070,9 +1071,9 @@ def test_a_case_split_conflict_names_its_deciding_cases():
     """Each alternative of 'a or b reaches 1' conflicts with a row; so does each of the later 'a reaches 2 or b
     reaches 3', which the canonical conflict (reverse order deletion) drops first; the plain b <= 1 is not needed."""
     rows = [_named_row({A: 1}, 0, "a <= 0"), _named_row({B: 1}, 0, "b <= 0"), _named_row({A: -1}, 5, "a >= -5")]
-    plain = solve.Desideratum("non_lazy", (_alt({B: 1}, 1),), "b <= 1")
-    first = solve.Desideratum("non_lazy", (_alt({A: -1}, -1), _alt({B: -1}, -1)), "a or b reaches 1")
-    second = solve.Desideratum("non_lazy", (_alt({A: -1}, -2), _alt({B: -1}, -3)), "a reaches 2 or b reaches 3")
+    plain = witnessed("non_lazy", (_alt({B: 1}, 1),), "b <= 1")
+    first = witnessed("non_lazy", (_alt({A: -1}, -1), _alt({B: -1}, -1)), "a or b reaches 1")
+    second = witnessed("non_lazy", (_alt({A: -1}, -2), _alt({B: -1}, -3)), "a reaches 2 or b reaches 3")
     for requested, named in (((plain, first, second), first), ((plain, second, first), second)):
         with pytest.raises(solve.Infeasible) as raised:
             solve._solve_axis(rows, [A, B], [A, B], "width", {}, requested)
@@ -1231,7 +1232,7 @@ def _alt(coefs, bound=0):
 
 def test_alternative_projection_preserves_root_failure_order(monkeypatch):
     rows = [_row({A: 1}, 0), _row({A: -1}, -1)]  # x <= 0 and x >= 1
-    either = solve.Desideratum("non_lazy", (_alt({A: 1}, -10**400), _alt({A: -1})), "two alternatives")
+    either = witnessed("non_lazy", (_alt({A: 1}, -10**400), _alt({A: -1})), "two alternatives")
 
     def enforce(rows):
         return desiderata_module.enforce(rows, [A], [A], "width", {}, (either,))
@@ -1254,7 +1255,7 @@ def test_alternative_projection_preserves_root_failure_order(monkeypatch):
 def test_search_and_replay_visit_the_same_ordered_pieces(monkeypatch):
     from tensor_engine import lp
     rows = [_row({A: 1}, 4)]
-    choices = tuple(solve.Desideratum("non_lazy", tuple(_alt({A: 1}, b) for b in bounds), why)
+    choices = tuple(witnessed("non_lazy", tuple(_alt({A: 1}, b) for b in bounds), why)
                     for bounds, why in [((3, 2), "first"), ((1, -1), "second")])
     pieces, group_sizes = [], []
     lexmax, merged = solve._lexicographic_max, lp.merged
@@ -1288,7 +1289,7 @@ def test_cached_alternatives_still_charge_semantic_envelope_comparisons():
     w, d = Mono.of(width=1), Mono.of(depth=1)
     # max(w, d) and w + d agree on the coordinate rays (same hash) and differ on the diagonal.
     exprs = tuple(Affine(const) for const in (Envelope(((w,), (d,))), Envelope(((w + d,),))))
-    projected = desiderata_module.SearchRows([], [solve.Desideratum("non_lazy", exprs, "choice")], {}, {"width": F(1)})
+    projected = desiderata_module.SearchRows([], [witnessed("non_lazy", exprs, "choice")], {}, {"width": F(1)})
     projected.alternatives([0])  # a standalone projection does not perform the derive memo's comparisons
     token = solve._solve_memo.set({})
     try:
@@ -1301,7 +1302,7 @@ def test_cached_alternatives_still_charge_semantic_envelope_comparisons():
 
 def test_free_axis_alternatives_use_ordinary_projection():
     from tensor_engine.exponents import NotUniform, free, swept, unswept
-    choice = solve.Desideratum("non_lazy", (_alt({A: 1}, 1), _alt({A: -1}, -1)), "two alternatives")
+    choice = witnessed("non_lazy", (_alt({A: 1}, 1), _alt({A: -1}, -1)), "two alternatives")
     rows = [(Affine(Mono.of(depth=-1)), "base")]
     path = [(0, 0)]
     projected = desiderata_module.SearchRows(rows, [choice], {A: 0}, {"width": F(1), "depth": F(1)})
@@ -1325,7 +1326,7 @@ def test_free_axis_alternatives_use_ordinary_projection():
 def test_the_lexicographic_maximum_over_a_union_is_the_largest_of_the_pieces():
     """a <= 1, b <= 1 and (a <= 0 or b <= 0): the order (a, b) gives (1, 0), the order (b, a) gives (0, 1)."""
     rows = [_row({A: 1}, 1), _row({B: 1}, 1), _row({A: -1}, 5), _row({B: -1}, 5)]
-    either = solve.Desideratum("non_lazy", (_alt({A: 1}), _alt({B: 1})), "one of them is 0 or less")
+    either = witnessed("non_lazy", (_alt({A: 1}), _alt({B: 1})), "one of them is 0 or less")
     got = lambda order: solve._solve_axis(rows, [A, B], order, "width", {}, (either,))
     assert got([A, B]) == {A: 1, B: 0} and got([B, A]) == {A: 0, B: 1}
     assert solve._solve_axis(rows, [A, B], [A, B], "width", {}) == {A: 1, B: 1}      # without it
@@ -1333,7 +1334,7 @@ def test_the_lexicographic_maximum_over_a_union_is_the_largest_of_the_pieces():
 
 def test_certified_split_chooses_verified_branch_points(monkeypatch):
     rows = [_row({A: 1}, 1), _row({B: 1}, 1), _row({A: -1}, 0), _row({B: -1}, 0)]
-    either = solve.Desideratum("non_lazy", (_alt({A: 1}), _alt({B: 1})), "a <= 0 or b <= 0")
+    either = witnessed("non_lazy", (_alt({A: 1}), _alt({B: 1})), "a <= 0 or b <= 0")
     original = solve._lexicographic_max
 
     def corrupted(*args, **kwargs):
@@ -1358,7 +1359,7 @@ def test_certified_split_chooses_verified_branch_points(monkeypatch):
 
 def test_large_split_certifies_a_falsely_rejected_leaf(monkeypatch):
     rows = [_row({A: 1}, 1), _row({B: 1}, 1), _row({A: -1}, 0), _row({B: -1}, 0)]
-    either = solve.Desideratum("non_lazy", (_alt({A: 1}), _alt({B: 1})), "a <= 0 or b <= 0")
+    either = witnessed("non_lazy", (_alt({A: 1}), _alt({B: 1})), "a <= 0 or b <= 0")
     original = solve._lexicographic_max
 
     def falsely_reject(*args, **kwargs):
@@ -1382,7 +1383,7 @@ def test_large_split_certifies_a_falsely_rejected_leaf(monkeypatch):
 
 def _two_branch_certificate():
     rows = [_row({A: 1}, 1), _row({B: 1}, 1), _row({A: -1}, 0), _row({B: -1}, 0)]
-    either = solve.Desideratum("non_lazy", (_alt({A: 1}), _alt({B: 1})), "a <= 0 or b <= 0")
+    either = witnessed("non_lazy", (_alt({A: 1}), _alt({B: 1})), "a <= 0 or b <= 0")
     certificates = []
     token = solve._solve_certificates.set(certificates)
     request_token = solve._branch_requests.set([])
@@ -1426,7 +1427,7 @@ def test_search_certificate_rejects_a_collapsed_tree_that_ignores_a_disjunction(
 
 def test_search_certificate_binds_a_pinned_nonobjective_result_coordinate():
     rows = [_row({A: 1}, 1), _row({B: 1}, 1), _row({A: -1}, 0), _row({B: -1}, 0)]
-    either = solve.Desideratum("non_lazy", (_alt({A: 1}), _alt({B: 1})), "a <= 0 or b <= 0")
+    either = witnessed("non_lazy", (_alt({A: 1}), _alt({B: 1})), "a <= 0 or b <= 0")
     certificates = []
     token = solve._solve_certificates.set(certificates)
     request_token = solve._branch_requests.set([])
@@ -1444,7 +1445,7 @@ def test_search_certificate_binds_a_pinned_nonobjective_result_coordinate():
 @pytest.mark.parametrize("corruption", ["value", "deletion"])
 def test_branch_certification_rejects_a_pinned_result_corrupted_by_enforce(monkeypatch, corruption):
     rows = [_row({A: 1}, 1), _row({B: 1}, 7), _row({A: -1}, 0), _row({B: -1}, -7)]
-    either = solve.Desideratum("non_lazy", (_alt({A: 1}), _alt({B: 1}, 7)), "a <= 0 or b <= 7")
+    either = witnessed("non_lazy", (_alt({A: 1}), _alt({B: 1}, 7)), "a <= 0 or b <= 7")
     original = solve._enforce
 
     def corrupted(*args, **kwargs):
@@ -1479,7 +1480,7 @@ def test_branch_certification_rejects_a_pinned_result_corrupted_by_enforce(monke
 
 def test_search_certificate_rejects_deleted_infeasible_leaf():
     rows = [_row({A: 1}, 1), _row({A: -1}, 0)]
-    either = solve.Desideratum("non_lazy", (_alt({A: 1}), _alt({A: -1}, -5)), "a <= 0 or a >= 5")
+    either = witnessed("non_lazy", (_alt({A: 1}), _alt({A: -1}, -5)), "a <= 0 or a >= 5")
     certificates = []
     token = solve._solve_certificates.set(certificates)
     request_token = solve._branch_requests.set([])
@@ -1523,9 +1524,9 @@ def test_derive_rejects_a_false_enforcement_rejection(monkeypatch):
 
 def test_an_alternative_that_cannot_hold_is_skipped_and_none_is_infeasible():
     rows = [_row({A: 1}, 1), _row({A: -1}, 0)]
-    unattainable = solve.Desideratum("non_lazy", (_alt({A: -1}, -5), _alt({A: 1}, 0)), "a >= 5 or a <= 0")
+    unattainable = witnessed("non_lazy", (_alt({A: -1}, -5), _alt({A: 1}, 0)), "a >= 5 or a <= 0")
     assert solve._solve_axis(rows, [A], [A], "width", {}, (unattainable,)) == {A: 0}
-    impossible = solve.Desideratum("non_lazy", (_alt({A: -1}, -5), _alt({A: -1}, -6)), "a >= 5 or a >= 6")
+    impossible = witnessed("non_lazy", (_alt({A: -1}, -5), _alt({A: -1}, -6)), "a >= 5 or a >= 6")
     with pytest.raises(solve.Infeasible):
         solve._solve_axis(rows, [A], [A], "width", {}, (impossible,))
 
@@ -1533,7 +1534,7 @@ def test_an_alternative_that_cannot_hold_is_skipped_and_none_is_infeasible():
 def test_a_single_alternative_is_a_row():
     rows = [_row({A: 1}, 1), _row({A: -1}, 5)]
     solve_with = lambda bound: solve._solve_axis(
-        rows, [A], [A], "width", {}, (solve.Desideratum("non_lazy", (_alt({A: 1}, bound),), "a <= bound"),))
+        rows, [A], [A], "width", {}, (witnessed("non_lazy", (_alt({A: 1}, bound),), "a <= bound"),))
     assert solve_with(1) == {A: 1} and solve_with(0) == {A: 0}
 
 
@@ -1541,11 +1542,11 @@ def test_a_relaxation_the_desiderata_bound_is_not_unbounded():
     """a <= b with b free above is unbounded, but (b <= 1 or b <= 2) bounds it: the maximum of the union is 2. Only a
     union all of whose pieces are unbounded is."""
     rows = [_row({A: 1, B: -1}, 0)]
-    bounded = solve.Desideratum("non_lazy", (_alt({B: 1}, 1), _alt({B: 1}, 2)), "b <= 1 or b <= 2")
+    bounded = witnessed("non_lazy", (_alt({B: 1}, 1), _alt({B: 1}, 2)), "b <= 1 or b <= 2")
     assert solve._solve_axis(rows, [A, B], [A, B], "width", {}, (bounded,)) == {A: 2, B: 2}
     with pytest.raises(solve.Unbounded):
         solve._solve_axis(rows, [A, B], [A, B], "width", {})
-    away = solve.Desideratum("non_lazy", (_alt({B: -1}, 1), _alt({B: -1}, 2)), "b >= -1 or b >= -2")
+    away = witnessed("non_lazy", (_alt({B: -1}, 1), _alt({B: -1}, 2)), "b >= -1 or b >= -2")
     with pytest.raises(solve.Unbounded):
         solve._solve_axis(rows, [A, B], [A, B], "width", {}, (away,))
 
@@ -1762,7 +1763,7 @@ def test_complete_is_the_completion_read_off_the_expressions():
         for _ in range(150):
             rows = [(Affine(Mono.of(width=-4), ((v, F(sign)),)), "box") for v in variables for sign in (1, -1)]
             rows += [(_random_affine(rng, variables), f"row {k}") for k in range(rng.randint(0, 6))]
-            choices = [solve.Desideratum("non_lazy", tuple(_random_affine(rng, variables) for _ in range(rng.randint(2, 3))),
+            choices = [witnessed("non_lazy", tuple(_random_affine(rng, variables) for _ in range(rng.randint(2, 3))),
                                          f"choice {k}") for k in range(rng.randint(1, 4))]
             order = rng.sample(variables, rng.randint(1, 5))
             pinned = {v: F(rng.randint(-2, 2)) for v in rng.sample([v for v in variables if v not in order],
@@ -1793,7 +1794,7 @@ def test_complete_is_the_completion_read_off_the_expressions():
 
 def _family(terms, shifts):
     """Desiderata whose k-th alternatives are terms[k] + shift (one per shift), as `lp.merged` groups."""
-    return [solve.Desideratum("non_lazy", tuple(term + shift for term in terms), f"shifted by {shift}") for shift in shifts]
+    return [witnessed("non_lazy", tuple(term + shift for term in terms), f"shifted by {shift}") for shift in shifts]
 
 
 def _merge_case(rng):
@@ -1814,7 +1815,7 @@ def _merge_case(rng):
             expected.append(family)
         desiderata += family
     for _ in range(rng.randint(0, 2)):
-        lone = solve.Desideratum("non_lazy", tuple(_random_affine(rng, variables) for _ in range(2)), "lone")
+        lone = witnessed("non_lazy", tuple(_random_affine(rng, variables) for _ in range(2)), "lone")
         desiderata.append(lone)
         expected.append([lone])
     order = rng.sample(desiderata, len(desiderata))
@@ -1933,7 +1934,7 @@ def test_desiderata_that_bind_only_together_are_stated_on_each():
     """`solve._bound_by`: two families each redundant given the other (dropping either alone, the other forces the same
     point) still bind together: what the solve without both moves rests on each. One that binds alone rests alone."""
     x, y = Var("mu", "x"), Var("sigma", "y")
-    lazy, degenerate = (solve.Desideratum(family, (Affine.var(x),), "x") for family in DESIDERATA)
+    lazy, degenerate = (witnessed(family, (Affine.var(x),), "x") for family in DESIDERATA)
     split = solve.Desideratum("stability", (Affine.var(y),), "a split")
     solution, free = {x: F(0), y: F(0)}, {x: F(1), y: F(0)}
     assert solve._bound_by(solution, (lazy, degenerate, split), lambda kept: solution if kept else free) == {

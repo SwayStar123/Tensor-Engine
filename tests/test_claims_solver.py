@@ -9,6 +9,7 @@ current, every certificate verifies in exact arithmetic, the certified optima ar
 and the certifier catches rounding errors. The uniqueness data (order independence, trade-offs, face bounds) is
 checked in tests/test_uniqueness.py."""
 import dataclasses
+from dataclasses import replace
 from collections import Counter
 import re
 from fractions import Fraction
@@ -23,6 +24,7 @@ from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.exponents import Affine, Envelope, Var
 from tensor_engine.lp import combination
 from tests.cached import cache
+from tests.witnessed_rows import witnessed
 from tests.lean_runner import failure, lake, lean_file as check_lean_file, requires_lean
 from tools import solver_certificates as generator
 from tools.solver_certificates import CERTIFIED, certificates, derivations, uniqueness
@@ -357,8 +359,8 @@ def test_pruning_renderer_rejects_a_broken_ordered_trace():
 def test_equal_desiderata_render_distinct_positions_and_replay(tmp_path):
     """A value-equal witness is addressed at its other position, and Lean accepts the resulting indexed replay."""
     variable = Var("mu", "x")
-    first = solve.Desideratum("non_lazy", (Affine.var(variable),), "same")
-    second = solve.Desideratum("non_lazy", (Affine.var(variable),), "same")
+    first = witnessed("non_lazy", (Affine.var(variable),), "same")
+    second = witnessed("non_lazy", (Affine.var(variable),), "same")
     pruning = solve._pruned([first, second])
     assert first is not second and first == second
     assert pruning.steps[0].target is second
@@ -598,7 +600,7 @@ def test_a_flipped_read_sign_is_rejected(name):
     assert frozen_reads._moves(flipped, axes) == [-e for e in frozen_reads._moves(p, axes)]
     touched = {**system.touched, m: tuple(flipped if q == p else q for q in pieces)}
     rows = [(flipped if e == p else e, why) for e, why in formal.rows]
-    splits = [solve.Desideratum(d.family, tuple(-flipped if a == -p else a for a in d.alternatives), d.why)
+    splits = [replace(d, alternatives=tuple(-flipped if a == -p else a for a in d.alternatives))
               for d in frozen_reads.splits(formal)]
     assert frozen_reads._monotone(formal.rows, frozen_reads.splits(formal), axes, system.touched)
     assert not frozen_reads._monotone(rows, splits, axes, touched)

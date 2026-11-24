@@ -3,11 +3,13 @@ rests on an upper-only reading (`attainment.Unattained.terms`), by re-running th
 by a fresh axis (`claims.core.shifted`)."""
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass, field
 from typing import NamedTuple
 
 from .claims.attainment import Unattained
 from .claims.core import shifted
+from .errors import DerivationError
 from .exponents import Affine, Mono, axes_carried, carries_axis, mono_max, mono_min, without_axes
 from .graph import Op
 
@@ -110,3 +112,30 @@ def typed_run(unattained: Unattained, op: Op, direction: str, run: Callable[[], 
     # the witnessed part from the run with every tagged term lowered (a tie under a max is then its untagged member's),
     # the upper-only part from the run with every tagged term raised
     return Typed(plain, parts(lowered[0], _witnessed), parts(terms, _upper), True)
+
+
+_BUILT = "bound_types.lower"      # `lower`'s token: a `Lowered` is built nowhere else
+
+
+@dataclass(frozen=True)
+class Lowered:
+    """Witnessed lower-bound terms one consumer reads (``use``), built only by `lower`: a row that needs a lower bound
+    (`desiderata.WITNESSED`) holds one, so it cannot read an upper-typed term unwitnessed."""
+    terms: tuple
+    use: str
+    token: str = field(default="", repr=False, compare=False)
+
+    def __post_init__(self):
+        if self.token is not _BUILT:
+            raise DerivationError(f"{self.use}: a lower bound is built only by `bound_types.lower`")
+
+
+def lower(terms: Iterable, use: str, required: bool = False) -> Lowered | None:
+    """The witnessed terms among ``terms`` (an upper-only tag, `typed_run`, marks the others) as one consumer's lower
+    bound; None where none is, or a `DerivationError` where the consumer ``required`` one."""
+    kept = tuple(t for t in terms if not marked(t))
+    if not kept:
+        if required:
+            raise DerivationError(f"{use}: no witnessed lower bound")
+        return None
+    return Lowered(kept, use, _BUILT)

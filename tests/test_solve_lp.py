@@ -28,6 +28,7 @@ from tensor_engine.model_zoo.models import (attention_block, deep_transformer, h
                                            mlp_with_positions, prenorm_tanh_stack, readout_into_stack, transformer)
 from tensor_engine.parametric_explore import AtlasUncertified
 from tensor_engine.primitives.route import moe_block
+from tests.witnessed_rows import witnessed
 from tests.test_stream_fixed_point import CAPPED, capped_stream
 
 F = Fraction
@@ -231,7 +232,7 @@ def test_memo_hit_on_an_infeasible_solve_names_its_own_rows(with_desideratum):
     """Two infeasible solves of the same expressions under different reasons, in one memo: each conflict names the
     rows of its own call, not those of the first."""
     from tensor_engine.desiderata import Desideratum
-    desiderata = (Desideratum("non_lazy", (Affine(Mono.of(width=-5), ((B, F(1)),)), Affine(Mono.of(width=-6), ((B, F(1)),))),
+    desiderata = (witnessed("non_lazy", (Affine(Mono.of(width=-5), ((B, F(1)),)), Affine(Mono.of(width=-6), ((B, F(1)),))),
                               "b <= 5 or b <= 6"),) if with_desideratum else ()
     token = solve._solve_memo.set({})
     try:
@@ -254,7 +255,7 @@ def test_case_split_keeps_no_node_certificate_and_its_memo_keys_share_their_part
     of what its nodes repeat."""
     from tensor_engine.desiderata import Desideratum, enforce
     rows = _rows([({A: 1, B: 1}, 1), ({A: -1}, 0), ({B: -1}, 0)])
-    either = Desideratum("non_lazy", (Affine(Mono.of(width=F(1, 2)), ((B, F(-1)),)),
+    either = witnessed("non_lazy", (Affine(Mono.of(width=F(1, 2)), ((B, F(-1)),)),
                                       Affine(Mono.of(width=F(0)), ((A, F(1)),))), "b >= 1/2 or a <= 0")
     memo, certificates = {}, []
     memo_token, token = solve._solve_memo.set(memo), solve._solve_certificates.set(certificates)
@@ -568,7 +569,7 @@ def test_a_joint_ray_binds_only_where_its_enforced_solution_is_returned(monkeypa
     x, sigma = Var("mu", "weight"), Var("sigma", "weight")
     rows = [(Affine(Mono.of(a=1), ((x, F(1)),)), "mu <= -a"), (Affine(Mono.of(b=1), ((x, F(1)),)), "mu <= -b"),
             (Affine(Mono(), ((sigma, F(1)),)), "sigma <= 0"), (Affine(Mono(), ((sigma, F(-1)),)), "sigma >= 0")]
-    lazy = solve.Desideratum("non_lazy", tuple(Affine(bound, ((x, F(1)),)) for bound in bounds), "mu")
+    lazy = witnessed("non_lazy", tuple(Affine(bound, ((x, F(1)),)) for bound in bounds), "mu")
     order = [x, sigma]
     built = solve.Build(rows=rows, stability=(), desiderata=(lazy,), reads=(), exempt=(), divided=frozenset(),
                         forward_attainment={}, imposed=(), pruning=solve.Pruning((), (), ()), terms={},

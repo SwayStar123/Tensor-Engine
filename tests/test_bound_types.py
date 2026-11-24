@@ -61,3 +61,41 @@ def test_no_upper_only_term_is_read_witnessed():
                        for call, role, tagged in _upper_terms(op, graph, _default_assumptions(graph, defaults), table)
                        if not tagged})
     assert not untagged
+
+
+def test_a_gradient_summed_over_consumers_rests_on_a_witness_or_a_stated_noncancellation():
+    """The transformer's first attention norm feeds W_q, W_k and W_v. At training scale nothing witnesses its gradient's
+    sum, so `consumer-sum noncancellation` is stated on the parameters upstream of it and on no parameter only
+    downstream of it; at init each consumer passes its own fresh weight (`fresh_weight_conditioning_sum`): witnessed."""
+    from tensor_engine import ADAM, Assumptions, derive_for
+    from tensor_engine.model_zoo.models import transformer
+    from tensor_engine.solve import upstream_params
+
+    def charged(a):
+        d = derive_for(transformer(), ADAM, a)
+        stated = next((s for s in d.stated if s.name == "consumer-sum noncancellation"), None)
+        return d, stated, {name for name, items in d.param_stated.items() if stated in items}
+    d, stated, params = charged(Assumptions())
+    assert "ln_attn0 (3 consumers)" in stated.statement
+    assert upstream_params([d.graph.tensors["ln_attn0"]]) & set(d.params) <= params and "unembed" not in params
+    _, stated, _ = charged(Assumptions(gradient_scale="init"))
+    assert "ln_attn0" not in stated.statement and "embed (2 consumers)" in stated.statement
+
+
+def test_a_lower_bound_row_is_built_only_from_witnessed_terms():
+    """A nondegenerate or non-lazy row needs a `Lowered` (`bound_types.lower`), the only maker of one, which drops an
+    upper-only tagged term and refuses where a consumer requires a witness and none is left."""
+    from tensor_engine.bound_types import Lowered, lower
+    from tensor_engine.desiderata import Desideratum
+    from tensor_engine.errors import DerivationError
+    from tensor_engine.exponents import ONE, Affine, Mono
+    upper = ONE + Mono.of(**{f"{UPPER_MARK}0": 1})
+    with pytest.raises(DerivationError, match="witnessed terms"):
+        Desideratum("nondegenerate", (Affine(ONE),), "x read")
+    with pytest.raises(DerivationError, match="built only by"):
+        Lowered((ONE,), "x read")
+    with pytest.raises(DerivationError, match="no witnessed lower bound"):
+        lower([upper], "x read", required=True)
+    assert lower([upper], "x read") is None and lower([upper, ONE], "x read").terms == (ONE,)
+    witness = lower([ONE], "x read")
+    assert Desideratum("non_lazy", (Affine(ONE),), "x read", witness=witness).witness is witness

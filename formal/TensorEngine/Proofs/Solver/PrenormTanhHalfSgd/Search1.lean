@@ -5,93 +5,97 @@ namespace TensorEngine.Solver.PrenormTanhHalfSgd
 
 open TensorEngine.Solver
 
-/-- LP over these rows. Axis search1Leaf0: 62 rows, 28 variables, 6 steps. -/
+/-- LP over these rows. Axis search1Leaf0: 66 rows, 30 variables, 6 steps. -/
 def search1Leaf0 : Certificate where
-  names := ["Dprop[W]", "Dprop[a]", "Dprop[ln]", "Dprop[v]", "Dprop_grown[W]", "Dprop_grown[a]", "Dprop_grown[ln]", "Dprop_grown[v]", "Dshared[U]", "Dshared[W]", "Dshared[v]", "F[U]", "F[W]", "F[a]", "F[ln]", "F[res]", "F[stream]", "F[v]", "M[ln:prop]", "M[ln:prop_grown]", "S[stream]", "Sprop[stream]", "mu[U]", "mu[W]", "mu[v]", "sigma[U]", "sigma[W]", "sigma[v]"]
-  baseRowCount := 62
+  names := ["Ashared[W]", "Ashared[v]", "Dprop[W]", "Dprop[a]", "Dprop[ln]", "Dprop[v]", "Dprop_grown[W]", "Dprop_grown[a]", "Dprop_grown[ln]", "Dprop_grown[v]", "Dshared[U]", "Dshared[W]", "Dshared[v]", "F[U]", "F[W]", "F[a]", "F[ln]", "F[res]", "F[stream]", "F[v]", "M[ln:prop]", "M[ln:prop_grown]", "S[stream]", "Sprop[stream]", "mu[U]", "mu[W]", "mu[v]", "sigma[U]", "sigma[W]", "sigma[v]"]
+  baseRowCount := 66
   rows := [
-    ⟨[(11, (-1)), (25, 1)], 0⟩,  -- 0: term of F[U]
-    ⟨[(11, 1)], 0⟩,  -- 1: U is O(1) at init
-    ⟨[(8, (-1)), (22, 1)], 0⟩,  -- 2: term of Dshared[U]
-    ⟨[(8, 1)], 0⟩,  -- 3: U changes by O(1) per step
-    ⟨[(11, 1), (16, (-1))], 0⟩,  -- 4: term of F[stream]
-    ⟨[(16, 1)], 0⟩,  -- 5: stream is O(1) at init
-    ⟨[(8, 1), (20, (-1))], 0⟩,  -- 6: grown-map change of stream stream
-    ⟨[(21, 1)], 0⟩,  -- 7: stream stream's init-map change is O(1) per step
-    ⟨[(20, 1)], 0⟩,  -- 8: stream stream's grown-map change is O(1) per step
-    ⟨[(14, (-1))], 0⟩,  -- 9: term of F[ln]
-    ⟨[(14, 1)], 0⟩,  -- 10: ln is O(1) at init
-    ⟨[(18, 1), (21, (-1)), (25, 1)], 0⟩,  -- 11: saturated change of ln
-    ⟨[(18, 1)], 0⟩,  -- 12: saturated change of ln
-    ⟨[(19, 1), (20, (-1)), (25, 1)], 0⟩,  -- 13: saturated change of ln
-    ⟨[(19, 1)], 0⟩,  -- 14: saturated change of ln
-    ⟨[(2, (-1)), (18, 1)], 0⟩,  -- 15: term of Dprop[ln]
-    ⟨[(2, 1)], 0⟩,  -- 16: ln changes by O(1) per step
-    ⟨[(6, (-1)), (19, 1)], 0⟩,  -- 17: term of Dprop_grown[ln]
-    ⟨[(6, 1)], 0⟩,  -- 18: ln changes by O(1) per step
-    ⟨[(14, 1)], 0⟩,  -- 19: input of act a must be O(1)
+    ⟨[(13, (-1)), (27, 1)], 0⟩,  -- 0: term of F[U]
+    ⟨[(13, 1)], 0⟩,  -- 1: U is O(1) at init
+    ⟨[(10, (-1)), (24, 1)], 0⟩,  -- 2: term of Dshared[U]
+    ⟨[(10, 1)], 0⟩,  -- 3: U changes by O(1) per step
+    ⟨[(13, 1), (18, (-1))], 0⟩,  -- 4: term of F[stream]
+    ⟨[(18, 1)], 0⟩,  -- 5: stream is O(1) at init
+    ⟨[(10, 1), (22, (-1))], 0⟩,  -- 6: grown-map change of stream stream
+    ⟨[(23, 1)], 0⟩,  -- 7: stream stream's init-map change is O(1) per step
+    ⟨[(22, 1)], 0⟩,  -- 8: stream stream's grown-map change is O(1) per step
+    ⟨[(16, (-1))], 0⟩,  -- 9: term of F[ln]
+    ⟨[(16, 1)], 0⟩,  -- 10: ln is O(1) at init
+    ⟨[(20, 1), (23, (-1)), (27, 1)], 0⟩,  -- 11: saturated change of ln
+    ⟨[(20, 1)], 0⟩,  -- 12: saturated change of ln
+    ⟨[(21, 1), (22, (-1)), (27, 1)], 0⟩,  -- 13: saturated change of ln
+    ⟨[(21, 1)], 0⟩,  -- 14: saturated change of ln
+    ⟨[(4, (-1)), (20, 1)], 0⟩,  -- 15: term of Dprop[ln]
+    ⟨[(4, 1)], 0⟩,  -- 16: ln changes by O(1) per step
+    ⟨[(8, (-1)), (21, 1)], 0⟩,  -- 17: term of Dprop_grown[ln]
+    ⟨[(8, 1)], 0⟩,  -- 18: ln changes by O(1) per step
+    ⟨[(16, 1)], 0⟩,  -- 19: input of act a must be O(1)
     ⟨[], 0⟩,  -- 20: input of act a must be O(1)
-    ⟨[(13, (-1)), (14, 1)], 0⟩,  -- 21: term of F[a]
-    ⟨[(13, 1)], 0⟩,  -- 22: a is O(1) at init
-    ⟨[(2, 1)], 0⟩,  -- 23: input change of act a must be O(1)
-    ⟨[(6, 1)], 0⟩,  -- 24: input change of act a must be O(1)
-    ⟨[(1, (-1)), (2, 1)], 0⟩,  -- 25: term of Dprop[a]
-    ⟨[(1, 1)], 0⟩,  -- 26: a changes by O(1) per step
-    ⟨[(5, (-1)), (6, 1)], 0⟩,  -- 27: term of Dprop_grown[a]
-    ⟨[(5, 1)], 0⟩,  -- 28: a changes by O(1) per step
-    ⟨[(12, (-1)), (13, 1), (26, 1)], (-1/2)⟩,  -- 29: term of F[W]
-    ⟨[(12, 1)], 0⟩,  -- 30: W is O(1) at init
-    ⟨[(9, (-1)), (13, 1), (23, 1)], (-1)⟩,  -- 31: term of Dshared[W]
-    ⟨[(9, 1)], 0⟩,  -- 32: W changes by O(1) per step
-    ⟨[(0, (-1)), (1, 1), (26, 1)], (-1/2)⟩,  -- 33: term of Dprop[W]
-    ⟨[(0, (-1)), (5, 1), (26, 1)], (-1/2)⟩,  -- 34: term of Dprop[W]
-    ⟨[(0, 1)], 0⟩,  -- 35: W changes by O(1) per step
-    ⟨[(4, (-1)), (5, 1), (23, 1)], (-1)⟩,  -- 36: term of Dprop_grown[W]
-    ⟨[(1, 1), (4, (-1)), (23, 1)], (-1)⟩,  -- 37: term of Dprop_grown[W]
-    ⟨[(4, 1)], 0⟩,  -- 38: W changes by O(1) per step
-    ⟨[(12, 1), (25, (-1))], 0⟩,  -- 39: branches of res summed over depth stay within the stream's scale at init
-    ⟨[(25, (-1)), (26, 1)], (-1/2)⟩,  -- 40: branches of res summed over depth stay within the stream's scale at init
-    ⟨[(15, (-1)), (16, 1)], 0⟩,  -- 41: term of F[res]
-    ⟨[(15, 1)], 0⟩,  -- 42: res is O(1) at init
-    ⟨[(4, 1), (20, (-1))], 0⟩,  -- 43: per-block grown-map action through res must be at most L^-1 relative to its incoming stream change
-    ⟨[], 0⟩,  -- 44: init-map change of stream stream
-    ⟨[(0, 1), (21, (-1))], 0⟩,  -- 45: init-map change of stream stream
-    ⟨[], 0⟩,  -- 46: grown-map change of stream stream
-    ⟨[], 0⟩,  -- 47: grown-map change of stream stream
-    ⟨[(4, 1), (20, (-1))], 0⟩,  -- 48: grown-map change of stream stream
-    ⟨[(9, 1), (20, (-1))], 0⟩,  -- 49: grown-map change of stream stream
-    ⟨[(21, 1)], 0⟩,  -- 50: stream stream's init-map change is O(1) per step
-    ⟨[(20, 1)], 0⟩,  -- 51: stream stream's grown-map change is O(1) per step
-    ⟨[(15, 1), (17, (-1)), (27, 1)], (-1/2)⟩,  -- 52: term of F[v]
-    ⟨[(17, 1)], 0⟩,  -- 53: v is O(1) at init
-    ⟨[(10, (-1)), (15, 1), (24, 1)], (-1)⟩,  -- 54: term of Dshared[v]
-    ⟨[(10, 1)], 0⟩,  -- 55: v changes by O(1) per step
-    ⟨[(3, (-1)), (21, 1), (27, 1)], (-1)⟩,  -- 56: term of Dprop[v]
-    ⟨[(3, (-1)), (20, 1), (27, 1)], (-1)⟩,  -- 57: term of Dprop[v]
-    ⟨[(3, 1)], 0⟩,  -- 58: v changes by O(1) per step
-    ⟨[(7, (-1)), (20, 1), (24, 1)], (-1)⟩,  -- 59: term of Dprop_grown[v]
-    ⟨[(7, (-1)), (21, 1), (24, 1)], (-1)⟩,  -- 60: term of Dprop_grown[v]
-    ⟨[(7, 1)], 0⟩  -- 61: v changes by O(1) per step
+    ⟨[(15, (-1)), (16, 1)], 0⟩,  -- 21: term of F[a]
+    ⟨[(15, 1)], 0⟩,  -- 22: a is O(1) at init
+    ⟨[(4, 1)], 0⟩,  -- 23: input change of act a must be O(1)
+    ⟨[(8, 1)], 0⟩,  -- 24: input change of act a must be O(1)
+    ⟨[(3, (-1)), (4, 1)], 0⟩,  -- 25: term of Dprop[a]
+    ⟨[(3, 1)], 0⟩,  -- 26: a changes by O(1) per step
+    ⟨[(7, (-1)), (8, 1)], 0⟩,  -- 27: term of Dprop_grown[a]
+    ⟨[(7, 1)], 0⟩,  -- 28: a changes by O(1) per step
+    ⟨[(14, (-1)), (15, 1), (28, 1)], (-1/2)⟩,  -- 29: term of F[W]
+    ⟨[(14, 1)], 0⟩,  -- 30: W is O(1) at init
+    ⟨[(11, (-1)), (15, 1), (25, 1)], (-1)⟩,  -- 31: term of Dshared[W]
+    ⟨[(11, 1)], 0⟩,  -- 32: W changes by O(1) per step
+    ⟨[(2, (-1)), (3, 1), (28, 1)], (-1/2)⟩,  -- 33: term of Dprop[W]
+    ⟨[(2, (-1)), (7, 1), (28, 1)], (-1/2)⟩,  -- 34: term of Dprop[W]
+    ⟨[(2, 1)], 0⟩,  -- 35: W changes by O(1) per step
+    ⟨[(6, (-1)), (7, 1), (25, 1)], (-1)⟩,  -- 36: term of Dprop_grown[W]
+    ⟨[(3, 1), (6, (-1)), (25, 1)], (-1)⟩,  -- 37: term of Dprop_grown[W]
+    ⟨[(6, 1)], 0⟩,  -- 38: W changes by O(1) per step
+    ⟨[(0, (-1)), (15, 1), (25, 1)], (-1)⟩,  -- 39: term of Ashared[W]
+    ⟨[(0, 1)], 0⟩,  -- 40: W's attained change is O(1) per step
+    ⟨[(14, 1), (27, (-1))], 0⟩,  -- 41: branches of res summed over depth stay within the stream's scale at init
+    ⟨[(27, (-1)), (28, 1)], (-1/2)⟩,  -- 42: branches of res summed over depth stay within the stream's scale at init
+    ⟨[(17, (-1)), (18, 1)], 0⟩,  -- 43: term of F[res]
+    ⟨[(17, 1)], 0⟩,  -- 44: res is O(1) at init
+    ⟨[(6, 1), (22, (-1))], 0⟩,  -- 45: per-block grown-map action through res must be at most L^-1 relative to its incoming stream change
+    ⟨[], 0⟩,  -- 46: init-map change of stream stream
+    ⟨[(2, 1), (23, (-1))], 0⟩,  -- 47: init-map change of stream stream
+    ⟨[], 0⟩,  -- 48: grown-map change of stream stream
+    ⟨[], 0⟩,  -- 49: grown-map change of stream stream
+    ⟨[(6, 1), (22, (-1))], 0⟩,  -- 50: grown-map change of stream stream
+    ⟨[(11, 1), (22, (-1))], 0⟩,  -- 51: grown-map change of stream stream
+    ⟨[(23, 1)], 0⟩,  -- 52: stream stream's init-map change is O(1) per step
+    ⟨[(22, 1)], 0⟩,  -- 53: stream stream's grown-map change is O(1) per step
+    ⟨[(17, 1), (19, (-1)), (29, 1)], (-1/2)⟩,  -- 54: term of F[v]
+    ⟨[(19, 1)], 0⟩,  -- 55: v is O(1) at init
+    ⟨[(12, (-1)), (17, 1), (26, 1)], (-1)⟩,  -- 56: term of Dshared[v]
+    ⟨[(12, 1)], 0⟩,  -- 57: v changes by O(1) per step
+    ⟨[(5, (-1)), (23, 1), (29, 1)], (-1)⟩,  -- 58: term of Dprop[v]
+    ⟨[(5, (-1)), (22, 1), (29, 1)], (-1)⟩,  -- 59: term of Dprop[v]
+    ⟨[(5, 1)], 0⟩,  -- 60: v changes by O(1) per step
+    ⟨[(9, (-1)), (22, 1), (26, 1)], (-1)⟩,  -- 61: term of Dprop_grown[v]
+    ⟨[(9, (-1)), (23, 1), (26, 1)], (-1)⟩,  -- 62: term of Dprop_grown[v]
+    ⟨[(9, 1)], 0⟩,  -- 63: v changes by O(1) per step
+    ⟨[(1, (-1)), (17, 1), (26, 1)], (-1)⟩,  -- 64: term of Ashared[v]
+    ⟨[(1, 1)], 0⟩  -- 65: v's attained change is O(1) per step
   ]
   pins := []
-  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1), (-1), 0, (-1/2), (-1)]
+  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1), (-1), 0, (-1/2), (-1)]
   steps := [
-    ⟨25, [(0, 1), (4, 1), (5, 1)]⟩,  -- max sigma[U] = 0
-    ⟨22, [(2, 1), (3, 1)]⟩,  -- max mu[U] = 0
-    ⟨26, [(0, 1), (4, 1), (5, 1), (40, 1)]⟩,  -- max sigma[W] = -1/2
-    ⟨23, [(9, 1), (21, 1), (31, 1), (32, 1)]⟩,  -- max mu[W] = -1
-    ⟨27, [(2, 1), (6, 1), (57, 1), (58, 1)]⟩,  -- max sigma[v] = -1
-    ⟨24, [(2, 1), (6, 1), (59, 1), (61, 1)]⟩  -- max mu[v] = -1
+    ⟨27, [(0, 1), (4, 1), (5, 1)]⟩,  -- max sigma[U] = 0
+    ⟨24, [(2, 1), (3, 1)]⟩,  -- max mu[U] = 0
+    ⟨28, [(0, 1), (4, 1), (5, 1), (42, 1)]⟩,  -- max sigma[W] = -1/2
+    ⟨25, [(9, 1), (21, 1), (39, 1), (40, 1)]⟩,  -- max mu[W] = -1
+    ⟨29, [(2, 1), (6, 1), (59, 1), (60, 1)]⟩,  -- max sigma[v] = -1
+    ⟨26, [(0, 1), (4, 1), (43, 1), (64, 1), (65, 1)]⟩  -- max mu[v] = -1
   ]
 
 def search1 : SearchCertificate where
-  rows := [⟨[(11, (-1)), (25, 1)], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(8, (-1)), (22, 1)], 0⟩, ⟨[(8, 1)], 0⟩, ⟨[(11, 1), (16, (-1))], 0⟩, ⟨[(16, 1)], 0⟩, ⟨[(8, 1), (20, (-1))], 0⟩, ⟨[(21, 1)], 0⟩, ⟨[(20, 1)], 0⟩, ⟨[(14, (-1))], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[(18, 1), (21, (-1)), (25, 1)], 0⟩, ⟨[(18, 1)], 0⟩, ⟨[(19, 1), (20, (-1)), (25, 1)], 0⟩, ⟨[(19, 1)], 0⟩, ⟨[(2, (-1)), (18, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(6, (-1)), (19, 1)], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[], 0⟩, ⟨[(13, (-1)), (14, 1)], 0⟩, ⟨[(13, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(1, (-1)), (2, 1)], 0⟩, ⟨[(1, 1)], 0⟩, ⟨[(5, (-1)), (6, 1)], 0⟩, ⟨[(5, 1)], 0⟩, ⟨[(12, (-1)), (13, 1), (26, 1)], (-1/2)⟩, ⟨[(12, 1)], 0⟩, ⟨[(9, (-1)), (13, 1), (23, 1)], (-1)⟩, ⟨[(9, 1)], 0⟩, ⟨[(0, (-1)), (1, 1), (26, 1)], (-1/2)⟩, ⟨[(0, (-1)), (5, 1), (26, 1)], (-1/2)⟩, ⟨[(0, 1)], 0⟩, ⟨[(4, (-1)), (5, 1), (23, 1)], (-1)⟩, ⟨[(1, 1), (4, (-1)), (23, 1)], (-1)⟩, ⟨[(4, 1)], 0⟩, ⟨[(12, 1), (25, (-1))], 0⟩, ⟨[(25, (-1)), (26, 1)], (-1/2)⟩, ⟨[(15, (-1)), (16, 1)], 0⟩, ⟨[(15, 1)], 0⟩, ⟨[(4, 1), (20, (-1))], 0⟩, ⟨[], 0⟩, ⟨[(0, 1), (21, (-1))], 0⟩, ⟨[], 0⟩, ⟨[], 0⟩, ⟨[(4, 1), (20, (-1))], 0⟩, ⟨[(9, 1), (20, (-1))], 0⟩, ⟨[(21, 1)], 0⟩, ⟨[(20, 1)], 0⟩, ⟨[(15, 1), (17, (-1)), (27, 1)], (-1/2)⟩, ⟨[(17, 1)], 0⟩, ⟨[(10, (-1)), (15, 1), (24, 1)], (-1)⟩, ⟨[(10, 1)], 0⟩, ⟨[(3, (-1)), (21, 1), (27, 1)], (-1)⟩, ⟨[(3, (-1)), (20, 1), (27, 1)], (-1)⟩, ⟨[(3, 1)], 0⟩, ⟨[(7, (-1)), (20, 1), (24, 1)], (-1)⟩, ⟨[(7, (-1)), (21, 1), (24, 1)], (-1)⟩, ⟨[(7, 1)], 0⟩]
+  rows := [⟨[(13, (-1)), (27, 1)], 0⟩, ⟨[(13, 1)], 0⟩, ⟨[(10, (-1)), (24, 1)], 0⟩, ⟨[(10, 1)], 0⟩, ⟨[(13, 1), (18, (-1))], 0⟩, ⟨[(18, 1)], 0⟩, ⟨[(10, 1), (22, (-1))], 0⟩, ⟨[(23, 1)], 0⟩, ⟨[(22, 1)], 0⟩, ⟨[(16, (-1))], 0⟩, ⟨[(16, 1)], 0⟩, ⟨[(20, 1), (23, (-1)), (27, 1)], 0⟩, ⟨[(20, 1)], 0⟩, ⟨[(21, 1), (22, (-1)), (27, 1)], 0⟩, ⟨[(21, 1)], 0⟩, ⟨[(4, (-1)), (20, 1)], 0⟩, ⟨[(4, 1)], 0⟩, ⟨[(8, (-1)), (21, 1)], 0⟩, ⟨[(8, 1)], 0⟩, ⟨[(16, 1)], 0⟩, ⟨[], 0⟩, ⟨[(15, (-1)), (16, 1)], 0⟩, ⟨[(15, 1)], 0⟩, ⟨[(4, 1)], 0⟩, ⟨[(8, 1)], 0⟩, ⟨[(3, (-1)), (4, 1)], 0⟩, ⟨[(3, 1)], 0⟩, ⟨[(7, (-1)), (8, 1)], 0⟩, ⟨[(7, 1)], 0⟩, ⟨[(14, (-1)), (15, 1), (28, 1)], (-1/2)⟩, ⟨[(14, 1)], 0⟩, ⟨[(11, (-1)), (15, 1), (25, 1)], (-1)⟩, ⟨[(11, 1)], 0⟩, ⟨[(2, (-1)), (3, 1), (28, 1)], (-1/2)⟩, ⟨[(2, (-1)), (7, 1), (28, 1)], (-1/2)⟩, ⟨[(2, 1)], 0⟩, ⟨[(6, (-1)), (7, 1), (25, 1)], (-1)⟩, ⟨[(3, 1), (6, (-1)), (25, 1)], (-1)⟩, ⟨[(6, 1)], 0⟩, ⟨[(0, (-1)), (15, 1), (25, 1)], (-1)⟩, ⟨[(0, 1)], 0⟩, ⟨[(14, 1), (27, (-1))], 0⟩, ⟨[(27, (-1)), (28, 1)], (-1/2)⟩, ⟨[(17, (-1)), (18, 1)], 0⟩, ⟨[(17, 1)], 0⟩, ⟨[(6, 1), (22, (-1))], 0⟩, ⟨[], 0⟩, ⟨[(2, 1), (23, (-1))], 0⟩, ⟨[], 0⟩, ⟨[], 0⟩, ⟨[(6, 1), (22, (-1))], 0⟩, ⟨[(11, 1), (22, (-1))], 0⟩, ⟨[(23, 1)], 0⟩, ⟨[(22, 1)], 0⟩, ⟨[(17, 1), (19, (-1)), (29, 1)], (-1/2)⟩, ⟨[(19, 1)], 0⟩, ⟨[(12, (-1)), (17, 1), (26, 1)], (-1)⟩, ⟨[(12, 1)], 0⟩, ⟨[(5, (-1)), (23, 1), (29, 1)], (-1)⟩, ⟨[(5, (-1)), (22, 1), (29, 1)], (-1)⟩, ⟨[(5, 1)], 0⟩, ⟨[(9, (-1)), (22, 1), (26, 1)], (-1)⟩, ⟨[(9, (-1)), (23, 1), (26, 1)], (-1)⟩, ⟨[(9, 1)], 0⟩, ⟨[(1, (-1)), (17, 1), (26, 1)], (-1)⟩, ⟨[(1, 1)], 0⟩]
   pins := []
   pinValues := []
-  objectives := [25, 22, 26, 23, 27, 24]
-  disjunctions := [[⟨[(18, (-1)), (21, 1), (25, (-1))], 0⟩, ⟨[(18, (-1))], 0⟩], [⟨[(19, (-1)), (20, 1), (25, (-1))], 0⟩, ⟨[(19, (-1))], 0⟩]]
+  objectives := [27, 24, 28, 25, 29, 26]
+  disjunctions := [[⟨[(20, (-1)), (23, 1), (27, (-1))], 0⟩, ⟨[(20, (-1))], 0⟩], [⟨[(21, (-1)), (22, 1), (27, (-1))], 0⟩, ⟨[(21, (-1))], 0⟩]]
   tree := SearchTree.leaf search1Leaf0
-  result := some [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1), (-1), 0, (-1/2), (-1)]
+  result := some [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1), (-1), 0, (-1/2), (-1)]
 
 set_option maxRecDepth 100000 in
 theorem search1_check : searchCheck search1 = true := by decide +kernel
