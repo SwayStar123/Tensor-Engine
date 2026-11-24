@@ -71,12 +71,22 @@ def test_modulation_by_one_plus_scale_derives_as_its_expansion():
 
 
 def test_features_regroup_after_a_broadcast_over_positions():
-    """The product with a per-sample vector records the executed (batch, position, feature) layout, the canonical
-    one: the head split after it is the plain feature reshape of an unmodulated tensor."""
+    """The product with a per-sample vector is executed on recorded layouts in token order, (batch, 1, width) over
+    (batch, positions, width): the canonical one, so the head splits of q, k and v after it are plain feature
+    reshapes to (heads, width / heads)."""
     graph = _ada_norm("offset").graph
-    splits = [op for op in graph.ops
-              if op.kind == "reshape" and len(op.output.dims) == 2 and len(op.inputs[0].dims) == 1]
-    assert len(splits) == 3 and not any("physical_shape" in op.attrs or "order" in op.attrs for op in splits)
+    splits = {op.inputs[0].name: op for op in graph.ops if op.kind == "reshape" and len(op.output.dims) == 2}
+    assert set(splits) == {"q.bias", "k.bias", "v.bias"}
+    (modulated,) = {op.inputs[0].producer.inputs[0].producer.inputs[0] for op in splits.values()}  # bias <- linear <- it
+    product = modulated.producer.inputs[0].producer
+    (width,) = modulated.dims
+    layouts = [tuple(str(getattr(entry, "name", entry)) for entry in x.physical_layout) for x in product.inputs]
+    assert product.kind == "mul"
+    assert layouts == [("batch", str(("input", "x", 1)), width.name), ("batch", "1", width.name)]
+    for op in splits.values():
+        heads, per_head = op.output.dims
+        assert not {"physical_shape", "order"} & set(op.attrs)
+        assert heads.extent == HEADS and (per_head.size, per_head.base_size * HEADS) == (width.size, width.base_size)
 
 
 class _ChannelSplit(nn.Module):
@@ -199,6 +209,32 @@ def test_shape_passed_by_keyword_is_the_positional_one(keyword):
     kinds = [[op.kind for op in graph.ops] for graph in graphs]
     assert kinds[0] == kinds[1] and kinds[0].count("reshape") == 2
     assert _rules(graphs[0]) == _rules(graphs[1])
+
+
+PERMUTED = {"swapped": lambda y: y.transpose(2, 3), "kept": lambda y: y}
+
+
+class _Permuted(nn.Module):
+    """Heads split from an unrecorded token layout, their two feature axes swapped (or not) and flattened again."""
+
+    def __init__(self, width, order):
+        super().__init__()
+        self.order = order
+        self.proj, self.out = nn.Linear(4, width), nn.Linear(width, 3)
+
+    def forward(self, x):
+        y = self.proj(x)
+        return self.out(PERMUTED[self.order](y.view(y.shape[0], y.shape[1], HEADS, -1)).flatten(2))
+
+
+def test_feature_permutation_executes_on_an_unrecorded_layout_as_on_a_recorded_one():
+    """A permutation the axes' metadata cannot hold is executed, an unrecorded layout laid out first (the unpatchify's
+    is recorded): it moves entries, so the rules are the unpermuted ones."""
+    graphs = {order: trace(lambda width: _Permuted(width, order), lambda m: (torch.randn(2, 5, 4),), WIDTHS,
+                           {"x": "BTF"}).graph for order in PERMUTED}
+    moved = [op.attrs["order"] for op in graphs["swapped"].ops if "order" in op.attrs]
+    assert moved == [(0, 1, 3, 2)] and not [op for op in graphs["kept"].ops if "order" in op.attrs]
+    assert _rules(graphs["swapped"]) == _rules(graphs["kept"])
 
 
 class _Residual(nn.Module):

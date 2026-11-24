@@ -6781,13 +6781,11 @@ class _Builder:
             original_features = [k for k, axis in enumerate(x.axes) if axis.role == "feat"]
             position_order = [k for k in order if x.axes[k].role == "pos"]
             original_positions = [k for k, axis in enumerate(x.axes) if axis.role == "pos"]
-            if position_order != original_positions:
-                raise FrontendError(f"{n.name}: position permutation requires a recorded physical layout")
-            if feature_order != original_features:
-                raise FrontendError(f"{n.name}: permutation reorders feature axes; physical execution is unsupported")
-            if new == self.feat_dims(x.axes):
-                return replace(x, axes=axes)
-            return Value(self.g.reshape(x.tensor, new, n.name), axes)
+            if position_order == original_positions and feature_order == original_features:
+                if new == self.feat_dims(x.axes):
+                    return replace(x, axes=axes)        # a position moved among the features: metadata only
+                return Value(self.g.reshape(x.tensor, new, n.name), axes)
+            x = self.materialize_layout(n, x, n.args[0], force=True, suffix="_source")      # then executed, as recorded
         if order == list(range(len(order))):
             return x
         physical_axes = [x.physical_axes[k] for k in order]

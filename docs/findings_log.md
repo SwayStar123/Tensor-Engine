@@ -3,6 +3,16 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-24 — A position concat sums its parts' parities: joint-attention scores read coherent at init
+
+`Concat.init_parity` merges its parts as a sum (`provenance.par_merge`), so a source odd in one part only is mixed in
+the joined tensor. Joint attention (SD3's MMDiT: each stream's q and k joined along the positions) then reads its scores
+coherent at init, Θ(1), where self-attention at the same sizes reads the CLT n^(-1/2) (2 heads of width / 2). Each score
+is one q part times one k part, odd under that q part's own weights, so n^(-1/2) is the truth: an over-estimate. The
+q / k rules agree with self-attention's here; the `vanishing` head-collapse read (`hf_vit_fixed_heads`) is hidden.
+Reproducer: `tests/test_frontend_mmdit.py` `_Joint` against `_AdaNorm`, `Derivation.regimes()`. Open: a parity per
+position slice, or under a joint flip of the parts' sources.
+
 ## 2026-11-22 — The fuzzer's two-sided band re-pinned to the calibrated 0.18; on train v43 both bands re-select far wider
 
 On master 3e44c256d `gate.calibrate` selects the two-sided band 0.18 (stored 0.23) and `understate.reselect` the over band
