@@ -21,10 +21,7 @@ private theorem quadratic_activation : Activation (fun z => z ^ 2) (fun z => 2 *
     rw [abs_mul, abs_of_nonneg (by norm_num : (0 : ℝ) ≤ 2), pow_one]
     linarith⟩
 
-/- TP2 eq:MLPGradKernelRec [M:254-257] (quoted in tp2 §9a#23) reads the gate covariance at index l.
-   Take two hidden layers, l = 2, scalar input zero, independent unit Gaussian raw weights and
-   biases, and φ(z) = z² [M:165–172,242,262–267]. The independent readout enters linearly.
-   Thus Var(h¹) = 1, C¹ = 3, Var(h²) = 4, C² = 48, and the incoming readout pairing is 1. -/
+-- TP2 eq:MLPGradKernelRec [M:254-257], tp2 §9a#23.
 /-- The second hidden bias has limiting squared gradient 16 where the printed covariance predicts 196. -/
 theorem quadratic_gate_covariance_index :
     let x : Fin 1 → Fin 1 → ℝ := 0

@@ -108,7 +108,7 @@ def mlp_ntk_at_init_identity : Prop :=
       (fun n => tangentKernel (NTK.MLP.output φ) (w n ω) (x i) (x j))
       atTop (𝓝 (NTK.MLP.kernel φ Dφ x L i j))
 
-/-- For the biased MLP of [M:165–199] on a fixed finite input set, the executed reverse pass supplies every matrix, embedding, bias and readout coordinate of the `network_ntk_at_init` certificate, so the Jacobian Gram converges almost surely to its BP-like signal contraction. That contraction equals the corrected recursion of `mlp_ntk_at_init` [M:262–272], [F:167–174].
+/-- For the biased MLP of [M:165–199] on a fixed finite input set, the executed reverse pass supplies every matrix, embedding, bias and readout coordinate of the `network_ntk_at_init` certificate (`NTK.MLP.mlp_trace_ntk_at_init`). The resulting BP-like signal contraction equals the corrected recursion of `mlp_ntk_at_init` [M:262–272], [F:167–174].
     Used by: No rule consumes this claim. -/
 def mlp_trace_kernel_identity : Prop :=
   ∀ {L d b : ℕ} {φ Dφ : ℝ → ℝ} (h : NTK.MLP.Activation φ Dφ) (x : Fin b → Fin d → ℝ) (a a' : Fin b),
@@ -216,11 +216,11 @@ def ntk_trajectory_in_distribution_identity : Prop :=
             kernelIterate Θ sample (fun j => deriv (loss j)) (CFC.sqrt G *ᵥ ω.2) t)
           (fun n => stdG (Parameters d e v M n)) (noiseLaw d e v M b)
 
-/-- Take scalar input 1, a trained embedding U, one trained square matrix W, the feature 1 + (W U/√n)² and a trained readout, with iid standard Gaussian raw parameters [T:581–588]. The network is regular. Its initial feature Gram and NTK converge completely to G and Θ with 1 ≤ G ≤ Θ (the readout block of the NTK is the feature Gram; exact values are not computed). On the constructed coupling, unit-step batch-one SGD converges to the frozen-Θ recursion from the GP start, and on TP1's independent-width product [L:4104] the initial output has no limit almost surely (tp2b §9a#7).
+/-- Take scalar input 1, a trained embedding U, one trained square matrix W, the feature 1 + (W U/√n)² and a trained readout, with iid standard Gaussian raw parameters [T:581–588]. The network is regular. Its initial feature Gram and NTK converge completely to G and Θ with G = E(1+Z²)² = 6, Z ~ N(0,1), the hidden variance passing through the matrix, and Θ ≥ 6 (the readout block of the NTK is the feature Gram; the exact Θ is not computed). On the constructed coupling, unit-step batch-one SGD converges to the frozen-Θ recursion from the GP start, and on TP1's independent-width product [L:4104] the initial output has no limit almost surely (tp2b §9a#7).
     Used by: No rule consumes this claim. -/
 def regular_matrix_network_identity : Prop :=
   matrixNetwork.Regular ∧
-    (∃ G Θ : Matrix (Fin 1) (Fin 1) ℝ, InitialLimits matrixNetwork unitInput G Θ ∧ 1 ≤ G 0 0 ∧ G 0 0 ≤ Θ 0 0 ∧
+    (∃ G Θ : Matrix (Fin 1) (Fin 1) ℝ, InitialLimits matrixNetwork unitInput G Θ ∧ G 0 0 = 6 ∧ 6 ≤ Θ 0 0 ∧
       ∃ u : ∀ n, Noise 1 1 0 1 1 → Parameters 1 1 0 1 n → ℝ,
         (∀ n, MeasurePreserving (u n) (noiseLaw 1 1 0 1 1) (stdG (Parameters 1 1 0 1 n))) ∧
         ∀ᵐ ω ∂(noiseLaw 1 1 0 1 1), ∀ (sample : ℕ → Fin 1) (loss : ℕ → ℝ → ℝ), (∀ t, ContDiff ℝ 1 (loss t)) →

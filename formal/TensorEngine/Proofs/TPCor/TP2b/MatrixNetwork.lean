@@ -1,6 +1,7 @@
+import TensorEngine.Proofs.Limits.MLP
 import TensorEngine.Proofs.TPCor.TP2b.ProductWidths
 
-open MeasureTheory Filter Topology Matrix
+open MeasureTheory ProbabilityTheory Filter Topology Matrix
 open scoped MatrixOrder
 
 noncomputable section
@@ -146,34 +147,99 @@ theorem matrixNetwork_regular : matrixNetwork.Regular where
   momentGate _ _ := zero_gate
   outputGate := square_gate _ ⟨3, by omega⟩ rfl
 
-private theorem one_le_featureGram {n : ℕ} (hn : 0 < n) (w : Parameters 1 1 0 1 n → ℝ) :
-    1 ≤ featureGram matrixNetwork unitInput w 0 0 := by
-  have hf (i : Fin n) : 1 ≤ feature matrixNetwork w (unitInput 0) i :=
-    le_add_of_nonneg_right (sq_nonneg _)
-  simp only [featureGram, CLT.gram, Matrix.of_apply]
-  rw [le_div_iff₀ (by exact_mod_cast hn)]
-  calc (1 : ℝ) * n = ∑ _i : Fin n, (1 : ℝ) := by simp
-    _ ≤ _ := Finset.sum_le_sum fun i _ => by nlinarith [hf i]
+/-- The embedding and the matrix as the two layers of `Limits.pre` with identity gate. -/
+private def toSpace {n : ℕ} (w : Parameters 1 1 0 1 n → ℝ) : Limits.Space 1 n 2 :=
+  (((), fun i k => w (.inl (0, i, k))), fun i j => w (.inr (.inl (0, i, j))))
 
-/-- The matrix network has GP variance at least one and an NTK diagonal at least its GP variance. -/
+private theorem toSpace_law (n : ℕ) :
+    MeasurePreserving (toSpace (n := n)) (stdG (Parameters 1 1 0 1 n)) (Limits.law 1 n 2) := by
+  let entry : (Σ _ : Fin n, Fin 1) ⊕ (Σ _ : Fin n, Fin n) → Parameters 1 1 0 1 n :=
+    Sum.elim (fun p => .inl (0, p.1, p.2)) (fun p => .inr (.inl (0, p.1, p.2)))
+  have hinj : Function.Injective entry := by
+    rintro (⟨i, k⟩ | ⟨i, j⟩) (⟨i', k'⟩ | ⟨i', j'⟩) h <;> simp_all [entry]
+  have hres : MeasurePreserving (fun w : Parameters 1 1 0 1 n → ℝ => fun x => w (entry x))
+      (stdG _) (stdG _) :=
+    ⟨measurable_pi_iff.2 fun x => measurable_pi_apply (entry x), stdG_map_comp hinj⟩
+  have hsplit := measurePreserving_sumPiEquivProdPi
+    (X := fun _ : (Σ _ : Fin n, Fin 1) ⊕ (Σ _ : Fin n, Fin n) => ℝ) (fun _ => gaussianReal 0 1)
+  have hcurry (m k : ℕ) : MeasurePreserving (MeasurableEquiv.piCurry (fun (_ : Fin m) (_ : Fin k) => ℝ))
+      (Measure.pi fun _ : (Σ _ : Fin m, Fin k) => gaussianReal 0 1) (Limits.weightLaw m k) := by
+    refine ⟨MeasurableEquiv.measurable _, ?_⟩
+    simpa only [Limits.weightLaw, Measure.infinitePi_eq_pi] using
+      Measure.infinitePi_map_piCurry (fun (_ : Fin m) (_ : Fin k) => gaussianReal 0 1)
+  have hdirac : MeasurePreserving (Prod.mk ()) (Limits.weightLaw n 1)
+      ((Measure.dirac ()).prod (Limits.weightLaw n 1)) :=
+    ⟨measurable_prodMk_left, (Measure.dirac_prod ()).symm⟩
+  unfold stdG at hres
+  exact ((hdirac.comp (hcurry n 1)).prod (hcurry n n)).comp (hsplit.comp hres)
+
+private theorem feature_pre {n : ℕ} (w : Parameters 1 1 0 1 n → ℝ) (i : Fin n) :
+    feature matrixNetwork w (unitInput 0) i = 1 + Limits.pre 1 n 1 id (fun _ => 1) 1 (toSpace w) i ^ 2 := by
+  change 1 + matrixNetwork.body.rows 1 Fin.elim0 (bodyDraw matrixNetwork w (unitInput 0)) i (Fin.last 0) ^ 2 = _
+  congr 2
+  simp only [Program.rows, IV.gvarsV, Fin.snoc_last]
+  rw [if_neg (show ¬ matrixNetwork.body.tr 0 = true from Bool.false_ne_true)]
+  simp only [Ops.linear_apply, Limits.pre, Limits.post, IV.inpV, fixed, Program.input, matrixNetwork, one_mul, id]
+  rfl
+
+private def square (z : ℝ) : ℝ := (1 + z ^ 2) * (1 + z ^ 2)
+
+private theorem gauss_square : Limits.gaussAvg square 1 = 6 := by
+  have g2 : ∀ z : ℝ, |z ^ 2| ≤ 1 * (1 + |z| ^ 2) := fun z => by
+    rw [abs_pow, one_mul]
+    linarith
+  have g4 : ∀ z : ℝ, |z ^ 4| ≤ 1 * (1 + |z| ^ 4) := fun z => by
+    rw [abs_pow, one_mul]
+    linarith
+  have i2 := Limits.integrable_of_growth (f := fun z : ℝ => z ^ 2) (by fun_prop) g2 1
+  have i4 := Limits.integrable_of_growth (f := fun z : ℝ => z ^ 4) (by fun_prop) g4 1
+  have e2 : ∫ z, z ^ 2 ∂gaussianReal 0 1 = 1 := Limits.gaussAvg_sq 1
+  have e4 : ∫ z, z ^ 4 ∂gaussianReal 0 1 = 3 := by simpa using Limits.integral_pow_four_gaussianReal 1
+  have hA : Integrable (fun z : ℝ => 1 + 2 * z ^ 2) (gaussianReal 0 1) := (integrable_const 1).add (i2.const_mul 2)
+  have s1 := integral_add hA i4
+  have s2 := integral_add (integrable_const (1 : ℝ)) (i2.const_mul 2)
+  show ∫ z, (1 + z ^ 2) * (1 + z ^ 2) ∂gaussianReal 0 1 = 6
+  have hs : (fun z : ℝ => (1 + z ^ 2) * (1 + z ^ 2)) = fun z => 1 + 2 * z ^ 2 + z ^ 4 := funext fun z => by ring
+  rw [hs, s1, s2, integral_const_mul, e2, e4]
+  simp
+  norm_num
+
+/-- The executed feature Gram tends to E(1+Z²)² = 6 in probability: the GP limit of `Limits.mlp_limit`. -/
+private theorem featureGram_cvp :
+    CvP (fun n => stdG (Parameters 1 1 0 1 n)) (fun _ w => featureGram matrixNetwork unitInput w 0 0) 6 := by
+  have hk0 : Limits.kernel 1 id (Ops.meanSquare 1 (fun _ => 1)) 0 = 1 := by
+    simp [Limits.kernel, Ops.meanSquare_eq]
+  have hk : Limits.kernel 1 id (Ops.meanSquare 1 (fun _ => 1)) 1 = 1 := by
+    rw [Limits.kernel, hk0]
+    simpa using Limits.gaussAvg_sq 1
+  have hψ (y : ℝ) : |square y| ≤ 2 * (1 + |y| ^ 4) := by
+    have h4 : |y| ^ 4 = y ^ 4 := by
+      rw [pow_abs]
+      exact abs_of_nonneg (by positivity)
+    unfold square
+    rw [abs_of_nonneg (by positivity), h4]
+    nlinarith [sq_nonneg (y ^ 2 - 1)]
+  have hc : CvP (fun n => Limits.law 1 n (1 + 1))
+      (fun n z => (∑ i, square (Limits.pre 1 n 1 id (fun _ => 1) 1 z i)) / n) 6 :=
+    CvP.congr_lim (by rw [hk, Real.toNNReal_one, gauss_square]) fun ε hε =>
+      Limits.mlp_limit 1 (fun _ => 1) 1 continuous_id (Cφ := 1) (pφ := 1)
+        (fun y => by simp only [id, pow_one, one_mul]; linarith [abs_nonneg y]) 1
+        (by unfold square; fun_prop) hψ hε
+  refine (hc.transport (fun n => (toSpace_law n).measurable) (fun n => (toSpace_law n).map_eq)).congr
+    fun n w => ?_
+  simp only [featureGram, CLT.gram, Matrix.of_apply, feature_pre, square]
+
+/-- The matrix network has GP variance 6 and an NTK diagonal at least its GP variance. -/
 theorem matrixNetwork_limits {G Θ : Matrix (Fin 1) (Fin 1) ℝ}
-    (h : InitialLimits matrixNetwork unitInput G Θ) : 1 ≤ G 0 0 ∧ G 0 0 ≤ Θ 0 0 := by
-  refine ⟨?_, gp_le_ntk _ matrixNetwork_regular h 0⟩
-  let Y := fun n (w : Parameters 1 1 0 1 n → ℝ) => if n = 0 then 1 else featureGram matrixNetwork unitInput w 0 0
-  have hY : CvP (fun n => stdG (Parameters 1 1 0 1 n)) Y (G 0 0) :=
-    (complete_cvp (h.feature_limit 0 0)).congr_ae ((eventually_gt_atTop 0).mono fun n hn =>
-      ae_of_all _ fun w => (if_neg hn.ne').symm)
-  have := (hY.sub (CvP.const 1)).nonneg fun n w => by
-    by_cases hn : n = 0
-    · simp [Y, hn]
-    · simpa [Y, hn] using one_le_featureGram (Nat.pos_of_ne_zero hn) w
-  linarith
+    (h : InitialLimits matrixNetwork unitInput G Θ) : G 0 0 = 6 ∧ 6 ≤ Θ 0 0 := by
+  have hG : G 0 0 = 6 := CvP.unique (complete_cvp (h.feature_limit 0 0)) featureGram_cvp
+  exact ⟨hG, hG ▸ gp_le_ntk _ matrixNetwork_regular h 0⟩
 
 /-- TP2b `thm:main` [T:593-602] instantiated end to end on a matrix-bearing regular network, and its
 failure on TP1's independent-width product [L:4104] (tp2b §9a#7). -/
 theorem matrixNetwork_dynamics :
     matrixNetwork.Regular ∧
-    (∃ G Θ : Matrix (Fin 1) (Fin 1) ℝ, InitialLimits matrixNetwork unitInput G Θ ∧ 1 ≤ G 0 0 ∧ G 0 0 ≤ Θ 0 0 ∧
+    (∃ G Θ : Matrix (Fin 1) (Fin 1) ℝ, InitialLimits matrixNetwork unitInput G Θ ∧ G 0 0 = 6 ∧ 6 ≤ Θ 0 0 ∧
       ∃ u : ∀ n, Noise 1 1 0 1 1 → Parameters 1 1 0 1 n → ℝ,
         (∀ n, MeasurePreserving (u n) (noiseLaw 1 1 0 1 1) (stdG (Parameters 1 1 0 1 n))) ∧
         ∀ᵐ ω ∂(noiseLaw 1 1 0 1 1), ∀ (sample : ℕ → Fin 1) (loss : ℕ → ℝ → ℝ), (∀ t, ContDiff ℝ 1 (loss t)) →
@@ -187,6 +253,6 @@ theorem matrixNetwork_dynamics :
   obtain ⟨hG, hΘ⟩ := matrixNetwork_limits hi
   exact ⟨matrixNetwork_regular, ⟨G, Θ, hi, hG, hΘ, u, hu, ht⟩,
     independent_widths_no_limit_of_pos_variance matrixNetwork unitInput matrixNetwork_regular
-      hi.feature_limit 0 (by linarith)⟩
+      hi.feature_limit 0 (by rw [hG]; norm_num)⟩
 
 end TensorEngine.TPCor.TP2b

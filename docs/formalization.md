@@ -1144,7 +1144,7 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
   `ntk_trajectory_in_distribution` gives the joint finite-horizon law. On TP1's independent-width
   product [L:4104], positive limiting GP variance rules out almost-sure output convergence at initialization
   (tp2b §9a#7). `regular_matrix_network` instantiates all of this on an embedding, a trained matrix and the
-  feature 1 + z²: it is regular with 1 ≤ G ≤ Θ (values not computed).
+  feature 1 + z²: it is regular with G = E(1+Z²)² = 6 and Θ ≥ 6 (the exact Θ is not computed).
 
 TP4 Thm 6.1 / 6.4 (μP SGD, one and two hidden layers): PARTIAL (`training_multistep_mup_limit`,
 `netsor_mlp_t_steps_free(_as)`; relu through `netsor_relu_mlp_t_steps` and the piecewise route): one fixed training
