@@ -79,8 +79,8 @@ from .exponents import ONE, Envelope, Mono
 from .fused_reference import op_roles, operand_role, usable_roles
 from .fx_ops import (ACTIVATION_FUNCTIONS, ACTIVATION_METHODS, ARITHMETIC, IDENTITY_METHODS, SUBTRACTIONS, VALUE_FREE,
                      Written, identity_root, node_argument, op_key, overwritten, size_read, storages)
-from .fx_rewrites import (AugmentedProxy, canonical_activations, canonical_addmm, einsums_as_matmul,
-                          out_of_place_augmented, parameter_matmuls_as_linear, stacks_as_cat)
+from .fx_rewrites import (AugmentedProxy, canonical_activations, canonical_addmm, canonical_depth_to_space,
+                          einsums_as_matmul, out_of_place_augmented, parameter_matmuls_as_linear, stacks_as_cat)
 from .graph import DENSE, ONE_HOT, POSITION_INDEX, Count, Dim, Graph, Op, Param, Reduction, Tensor, count_value
 from .init_law import InitLaw, base_law, matrices, orthogonal_, plan_stated, rms, stated, uniform_
 from .norm_ball import NormBall
@@ -1928,7 +1928,7 @@ def _canonical_trace(model: nn.Module, inputs: tuple, use_export: bool) -> tuple
             if any(type(amount) is bool for amount in amounts):
                 raise FrontendError(f"{node.name}: F.pad requires integer padding")
     record = _record(gm, inputs)
-    for canonical in (out_of_place_augmented, canonical_routes, _canonical_rms_norms):
+    for canonical in (out_of_place_augmented, canonical_routes, _canonical_rms_norms, canonical_depth_to_space):
         if canonical(gm, record):
             record = _record(gm, inputs)
     return gm, record
@@ -6599,7 +6599,7 @@ class _Builder:
         if self.shapes(n) == self.shapes(n.args[0]) and x.physical_axes is None \
                 and x.part_roles() == x.storage_axes:
             return x                            # the identity, e.g. flattened token rows flattened again
-        shape_args = n.args[1:]
+        shape_args = n.args[1:] or (n.kwargs["shape"],)    # sizes, or one shape (e.g. reshape(shape=...))
         if len(shape_args) == 1 and isinstance(shape_args[0], fx.Node) and shape_args[0].target is torch.Size:
             shape_args = shape_args[0].args     # a torch.Size built from sizes, e.g. x.size()[:-1] + (n,)
         if len(shape_args) == 1 and isinstance(shape_args[0], (tuple, list)):
@@ -6706,7 +6706,11 @@ class _Builder:
             elif (runtime_inputs and not runtime_outputs
                   and (len(group_out) > 1 or any(x.axes[k].role != "pos" for k in group_in))):
                 raise FrontendError(
-                    f"{n.name}: runtime position axis split/merged by reshape is not supported")
+                    f"{n.name}: reshape regroups a runtime position axis (traced sizes "
+                    f"{[ins[k][0] for k in group_in]} into {[outs[k][0] for k in group_out]}) into extents it does not "
+                    "read from the runtime extents (literal sizes, or an expression other than products and floor "
+                    "quotients of tensor sizes, e.g. int(T ** 0.5)); write each from the input's sizes (e.g. an "
+                    "unpatchify's grid as x.shape[-2] // patch)")
             kept = x.axes[group_in[0]].merged if len(group_in) == len(group_out) == 1 else None   # rows kept whole
             axes += [Axis(role, self.dim(*outs[k]) if role == "feat" else None,
                          runtime_position=runtime_outputs.get(k), merged=kept) for k in group_out]
@@ -6757,7 +6761,7 @@ class _Builder:
         new = self.feat_dims(axes)
         positions = sum(axis.role == "pos" for axis in axes)
         source_positions = sum(axis.role == "pos" for axis in x.axes)
-        split_positions = (self.standard_layout(x) and positions > 1
+        split_positions = ((self.standard_layout(x) or positions > source_positions) and positions > 1
                            and sum(self.sizes(n, k)[0] > 1 for k, axis in enumerate(axes) if axis.role == "pos") > 1)
         physical = x.physical_axes is not None or source_positions == 0 or split_positions
         spatial = (x.tensor is not None and select is None and physical and positions
@@ -6781,12 +6785,50 @@ class _Builder:
         if same_features:
             return replace(x, axes=axes)
         if x.physical_axes is not None:
-            raise FrontendError(f"{n.name}: reshape changes the features of a tensor whose positions come from a "
-                                f"conv or flatten (a recorded physical layout {x.physical_axes}); splitting its "
-                                "features needs a redistribution rule")
+            return self.regroup_features(n, x, axes)
         if select is None and sum((d.size for d in new), ONE) == x.tensor.size:
             return Value(self.g.reshape(x.tensor, new, n.name), axes)
         return Value(self.g.slice(x.tensor, new, n.name, select), axes)   # e.g. positions folded into features
+
+    def regroup_features(self, n, x: Value, axes: list[Axis]) -> Value:
+        """A reshape of a tensor in a recorded executed layout that changes its features (e.g. a head split, in token or
+        conv layout): where each contiguous run of feature axes regroups within itself, the canonical (batch,
+        positions, features) order's feature regroup; refused where it mixes features with the batch or positions."""
+        def runs(node, value_axes):
+            items = []
+            for k, axis in enumerate(value_axes):
+                sizes = self.sizes(node, k)
+                if axis.role == "feat" and items and items[-1][0] == "feat":
+                    items[-1] = ("feat", tuple(a * b for a, b in zip(items[-1][1], sizes)))
+                else:
+                    items.append((axis.role, sizes))
+            return items
+        before, after = runs(n.args[0], x.axes), runs(n, axes)
+        if before != after:
+            ins, outs = self.shapes(n.args[0])[0], self.shapes(n)[0]
+            i = j = 0
+            while i < len(ins) and j < len(outs):       # the reshape's groups of axes with equal size products
+                group_in, group_out = [i], [j]
+                while math.prod(ins[k] for k in group_in) != math.prod(outs[k] for k in group_out):
+                    if math.prod(ins[k] for k in group_in) < math.prod(outs[k] for k in group_out):
+                        group_in.append(group_in[-1] + 1)
+                    else:
+                        group_out.append(group_out[-1] + 1)
+                roles = {x.axes[k].role for k in group_in if ins[k] != 1}
+                if len(roles) > 1:
+                    raise FrontendError(
+                        f"{n.name}: reshape regroups the axes {[f'{x.axes[k].role} {ins[k]}' for k in group_in]} of a "
+                        f"recorded physical layout {x.physical_axes} into axes of sizes "
+                        f"{[outs[k] for k in group_out]}: {' with '.join(sorted(roles))} mix (a redistribution of "
+                        "entries the frontend does not model)")
+                i, j = group_in[-1] + 1, group_out[-1] + 1
+            raise FrontendError(f"{n.name}: reshape turns the axes {[axis.role for axis in x.axes]} of a recorded "
+                                f"physical layout into {[axis.role for axis in axes]}, not a regroup of features only")
+        order = [k for role in ("batch", "pos", "feat") for k, stored in enumerate(x.physical_axes) if stored == role]
+        tensor = x.tensor
+        if order != list(range(len(order))):      # executed as the canonical (batch, positions, features) first
+            tensor = self.g.reshape(tensor, tensor.dims, n.name + "_tokens", order=order)
+        return Value(self.g.reshape(tensor, self.feat_dims(axes), n.name), axes)
 
     def kept_fraction(self, n, src, k: int, starts: tuple, stops: tuple) -> tuple[Fraction, Fraction]:
         """Require identical fractional slice bounds across builds."""
@@ -6818,8 +6860,6 @@ class _Builder:
             if new == self.feat_dims(x.axes):
                 return replace(x, axes=axes)
             return Value(self.g.reshape(x.tensor, new, n.name), axes)
-        if new != self.feat_dims(x.axes):
-            raise FrontendError(f"{n.name}: permutation changes features in non-token physical layout")
         if order == list(range(len(order))):
             return x
         physical_axes = [x.physical_axes[k] for k in order]
