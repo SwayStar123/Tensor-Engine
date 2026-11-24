@@ -79,7 +79,7 @@ def test_measure_first_step_draws_each_input_at_its_traced_position_extent():
             return self.linear(source.transpose(1, 2))
 
     traced = trace(Projection, lambda model: (torch.randn(2, model.linear.in_features, 5),),
-                   (4, 8), {"source": "BFT"})
+                   (4, 8), {"source": "BFT"}, loss_reduction="sum")
     assert traced.graph.position_extents == {("source", 2): (5, Mono())}
     derivation = derive_for(traced.graph, ADAM)
     model = GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
@@ -2712,7 +2712,7 @@ def _self_attention_on_input():
     width, head = g.dim("width", width=1), g.dim("head", width=1)
     x = g.input("x", width, encoding="dense")
     scores = g.contract(g.linear(x, head, "W_q"), g.linear(x, head, "W_k"), over=head, name="scores")
-    g.loss(g.attend(g.softmax(scores, "probs", mask="causal"), x, "attended"))
+    g.loss(g.attend(g.softmax(scores, "probs", mask="causal"), x, "attended"), "sum")
     return g
 
 
@@ -2723,7 +2723,7 @@ def _tanh_stack(layers):
     h = g.input("x", g.dim("in"), encoding="dense")
     for i in range(1, layers + 1):
         h = g.act(g.linear(h, width, f"W_{i}"), "tanh", f"h{i}")
-    g.loss(h)
+    g.loss(h, "sum")
     return g
 
 

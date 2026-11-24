@@ -34,7 +34,7 @@ def head(vocab_size=50, uses=200, width_out=False):
     d = g.dim("d", width=1, base_size=64)
     vocab = g.dim("vocab", width=1, base_size=vocab_size) if width_out else g.dim("vocab", base_size=vocab_size)
     h = g.linear(g.input("x", features, encoding="dense"), d, "W1", base_uses=uses)
-    g.loss(g.linear(h, vocab, "head", base_uses=uses))
+    g.loss(g.linear(h, vocab, "head", base_uses=uses), "sum")
     return g
 
 

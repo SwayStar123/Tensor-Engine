@@ -248,7 +248,7 @@ def test_tensor_program_assumptions_follow_the_linear_readings_that_use_them():
             y = g.conv(g.input("x", width, encoding="dense"), out, g.dim("kernel"), "W")
         else:
             y = g.linear(g.input("x", width, encoding="dense"), out, "W", zero_init=kind == "zero")
-        g.loss(y)
+        g.loss(y, "sum")
         return set(derive_for(g, ADAM).stated)
 
     # each layer is its weight's only use, so W is independent of its input
@@ -333,7 +333,7 @@ def _readout_chain(cut=None, out_width=0, zero_init=True):
     h = g.linear(g.input("x", d_in, encoding="dense"), n, "V")
     if cut == "stop_gradient":
         h = g.stop_gradient(h, "h_detached")
-    g.loss(g.linear(g.act(g.linear(h, n, "W"), "tanh", "h"), out, "R", zero_init=zero_init))
+    g.loss(g.linear(g.act(g.linear(h, n, "W"), "tanh", "h"), out, "R", zero_init=zero_init), "sum")
     if cut in ("frozen", "frozen W"):
         g.freeze("V" if cut == "frozen" else "W")
     return g
@@ -523,7 +523,7 @@ def test_backward_regimes_skip_uses_the_loss_gradient_does_not_reach():
     d_in, n, out = g.dim("in"), g.dim("hidden", width=1), g.dim("out", width=1)       # Q's fan-out grows
     h = g.linear(g.input("x", d_in, encoding="dense"), n, "V")
     w = g.stop_gradient(g.linear(h, n, "W"), "w_detached")
-    g.loss(g.add(g.linear(g.act(w, "tanh", "t"), out, "R"), g.linear(h, out, "Q", zero_init=True), "sum"))
+    g.loss(g.add(g.linear(g.act(w, "tanh", "t"), out, "R"), g.linear(h, out, "Q", zero_init=True), "sum"), "sum")
     d = derive_for(g, ADAM)
     assert backward_regimes(g, d.assumptions, d.scales) == {
         "V": (BACKWARD_ALIGNMENT, TESTED_USE_NONCANCELLATION, declared_positions(Mono()))}
@@ -593,7 +593,7 @@ def test_random_backward_independence_follows_a_grouped_broadcast_backward():
     g = Graph()
     d_in, n, experts, out = g.dim("in"), g.dim("hidden", width=1), g.dim("experts", experts=1), g.dim("out")
     h = g.linear(g.input("x", d_in, encoding="dense"), n, "V")
-    g.loss(g.grouped(h, experts, out, "W_e"))
+    g.loss(g.grouped(h, experts, out, "W_e"), "sum")
     assert _carriers(g) == {"V"}
 
 
@@ -626,7 +626,7 @@ def test_a_tied_head_states_random_backward_independence_at_any_vocabulary(vocab
     g = Graph()
     vocab, d = g.dim("vocab", **({"width": 1} if vocab_grows else {})), g.dim("d_model", width=1)
     h = g.act(g.linear(g.linear(g.input("tokens", vocab), d, "embed"), d, "W"), "relu", "a")
-    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed", shared="embed", scale=None, free_axes=("width",)))
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed", shared="embed", scale=None, free_axes=("width",)), "sum")
     assert _carriers(g, assumptions=Assumptions(gradient_scale="init")) == {"embed", "W", "ln_f"}
 
 

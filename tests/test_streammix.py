@@ -634,7 +634,7 @@ def test_positive_epsilon_hyper_residual_leak_budget_holds_at_the_derived_scale(
     g, stream, mixing, write, branch = _positive_eps_stream()
     assert mixing.producer.attrs["eps"] == 1e-6
     result = g.hyper_residual(stream, mixing, write, branch, "res")
-    g.loss(result)
+    g.loss(result, "sum")
     d = derive(g)
     assert d.numeric_scales[("mixing", "eps")][0] == Mono.of(depth=-1)
     op = result.producer
@@ -647,7 +647,7 @@ def test_a_fixed_epsilon_scale_over_growing_depth_leaks_the_stream(monkeypatch):
     # derived scale is replaced by a fixed one
     monkeypatch.setattr(Sinkhorn, "_eps_scale", staticmethod(lambda composition_depth: ONE))
     g, stream, mixing, write, branch = _positive_eps_stream()
-    g.loss(g.hyper_residual(stream, mixing, write, branch, "res"))
+    g.loss(g.hyper_residual(stream, mixing, write, branch, "res"), "sum")
     with pytest.raises(DerivationError) as leak:
         derive(g)
     assert str(leak.value) == ("hyper_residual res: the mixing mixing's column sums fall short of one at scale 1, which "
@@ -659,7 +659,7 @@ def test_numeric_constant_rejects_conflicting_consumer_depths():
     first = g.hyper_residual(stream, mixing, write, branch, "first")
     other = g.stream(g.input("other", stream.dims, encoding="dense"), "other_stream", depth=Mono.of(other_depth=1))
     second = g.hyper_residual(other, mixing, write, branch, "second")
-    g.loss(g.add(first, second, "out"))
+    g.loss(g.add(first, second, "out"), "sum")
     with pytest.raises(DerivationError, match="sinkhorn mixing: conflicting composed-depth requirements"):
         derive(g)
 
@@ -695,7 +695,7 @@ def test_noncancelling_write_gets_a_two_sided_forward_depth_reading():
     mixing = g.sinkhorn(g.input("logits", (n, n), encoding="dense"), n, n, "mixing", eps=0)
     write = g.act(g.input("write_logits", (n,), encoding="dense"), "sigmoid", name="write")
     result = g.hyper_residual(stream, mixing, write, g.input("branch", (d,), encoding="dense"), "res")
-    g.loss(result)
+    g.loss(result, "sum")
     assert derive(g).forward["res"] == Mono()
 
 

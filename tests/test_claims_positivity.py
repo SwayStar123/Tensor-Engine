@@ -383,7 +383,7 @@ def _coherent_sums() -> Graph:
     h = g.act(g.linear(x, n, "W"), "relu", name="h")
     g.loss(g.feature_reduce(g.gain(h, "a", ()), (n,), (), "s", "sum", (2,), False))
     q, k = (g.expand(g.linear(x, n, f"W_{m}"), (n, n), m, new=(1,)) for m in "qk")
-    g.loss(g.contract(q, k, over=(n,), name="scores"))
+    g.loss(g.contract(q, k, over=(n,), name="scores"), "sum")
     return g
 
 

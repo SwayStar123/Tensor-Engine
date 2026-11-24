@@ -219,7 +219,7 @@ def test_block_unit_rms_graph_groups_execute_each_member_separately():
     members = graph.dim("members", groups=1)
     rows = graph.dim("rows")
     cols = graph.dim("cols")
-    graph.loss(graph.grouped(graph.input("x", cols, encoding="dense"), members, rows, "W"))
+    graph.loss(graph.grouped(graph.input("x", cols, encoding="dense"), members, rows, "W"), "sum")
     optimizer = PRESETS["block_unit_rms"].optimizer
     derivation = derive_for(graph, optimizer)
     rules = parameterize(derivation, optimizer)

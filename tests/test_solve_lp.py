@@ -1337,7 +1337,7 @@ def test_a_weight_read_both_ways_holds_its_init_where_the_desiderata_bind_off_th
     returned (the step is sampled, the init held and reported), and the superseded per-axis solves certify nothing."""
     g = Graph()
     a, b = g.dim("a", a=1), g.dim("b", b=1)
-    g.loss(g.linear(g.input("x_b", b, "dense"), a, "W"))
+    g.loss(g.linear(g.input("x_b", b, "dense"), a, "W"), "sum")
     g.return_inputs.append(g.linear(g.input("x_a", a, "dense"), b, "W.t", shared="W"))
     d = derive(g)
     assert d.unresolved == [] and d.params["W"].sigma == Mono.of(a=-1, b=-1)

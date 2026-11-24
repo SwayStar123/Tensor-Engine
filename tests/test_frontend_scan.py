@@ -132,7 +132,8 @@ class _Bottleneck(nn.Module):
 def test_cumsum_over_a_fixed_feature_dim_derives_as_the_unscanned_model():
     """A fixed feature dim (4 features beside the growing width) scanned: a fixed linear map of those features."""
     def derive(body):
-        return _rules(lambda width: _Bottleneck(width, body), lambda m: (torch.randn(2, 5, m.width),), {"x": "BTF"})
+        return _rules(lambda width: _Bottleneck(width, body), lambda m: (torch.randn(2, 5, m.width),), {"x": "BTF"},
+                      loss_reduction="sum")
 
     traced, rules = derive(lambda h: h.cumsum(-1))
     (op,) = [op for op in traced.graph.ops if op.kind == "scan"]

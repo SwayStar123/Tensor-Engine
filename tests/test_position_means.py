@@ -54,7 +54,7 @@ def _graph(kind: str, fn: str, encoding: str, origin: str):
         k = _map(g, g.input("k", f, encoding="dense"), fn)
         out = g.delta_rule(g.scale(g.input("q", f, encoding="dense"), Mono.of(seq=-1), "q / T"), k, v, None, None,
                            "out", erase=False)
-    g.loss(out)
+    g.loss(out, "sum")
     return g, "compression" if kind == "pool" else "seq"
 
 

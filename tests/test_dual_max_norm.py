@@ -623,7 +623,8 @@ def test_a_traced_packed_bias_derives_and_steps_each_slice_on_its_own():
     """The frontend reads MultiheadAttention's packed in_proj_bias as three slices; DUAL derives it (each slice bounds
     itself) and, on the user's module through the traced param groups, steps each third to unit RMS along its own
     gradient."""
-    traced = trace(_Attention, _example, (8, 16), {name: "BTF" for name in ("query", "key", "value")})
+    traced = trace(_Attention, _example, (8, 16), {name: "BTF" for name in ("query", "key", "value")},
+                   loss_reduction="sum")
     norm = param_geometry(traced.graph)["attn.in_proj_bias"].norm
     assert norm.kind == "columns" and [use.slice for use in norm.uses] == THIRDS
     rules = parameterize(derive_for(traced.graph, DUAL), DUAL)

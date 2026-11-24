@@ -56,7 +56,7 @@ def _copy_bias_graph(readout: bool = True):
     graph = Graph()
     copies, features = graph.dim("copies", width=1), graph.dim("features")
     output = graph.bias(graph.input("x", (copies, features), encoding="dense"), "shifted", dims=(features,))
-    graph.loss(graph.linear(output, graph.dim("out"), "W_out") if readout else output)
+    graph.loss(graph.linear(output, graph.dim("out"), "W_out") if readout else output, "sum")
     return graph, output
 
 
@@ -80,8 +80,9 @@ def test_shared_parameter_means_are_per_use_before_aggregation():
     scores = graph.contract(vectors, vectors, over=channel, name="scores")
     centred = graph.bias(scores, "centred", dims=(features,), param_name="shared")
     direct = graph.bias(scores, "direct", dims=(features,), param_name="shared")
-    graph.loss(graph.softmax(centred, "probabilities"))
-    graph.loss(graph.act(direct, "gelu", "activated"))   # direct alone is a shift over keys: the cross-entropy ignores it
+    graph.loss(graph.softmax(centred, "probabilities"), "sum")
+    graph.loss(graph.act(direct, "gelu", "activated"),
+               "sum")   # direct alone is a shift over keys: the cross-entropy ignores it
 
     means = dict(broadcast_parameter_means(graph))
     assert means[centred.name] == BroadcastMean(None)
@@ -102,7 +103,7 @@ def test_broadcast_mean_override_inherits_the_named_statistic():
     graph = Graph()
     copies, features = graph.dim("copies", width=1), graph.dim("features")
     output = graph.bias(graph.input("x", (copies, features), encoding="dense"), "shifted", dims=(features,))
-    graph.loss(output)
+    graph.loss(output, "sum")
     bias = output.producer
     assumptions = Assumptions(broadcast_means=((bias.output.name, BroadcastMean(Mono.of(width=-1))),))
     derivation = derive_for(graph, ADAM, assumptions)
@@ -164,7 +165,7 @@ def test_softmax_shift_forces_zero_broadcast_mean(mask):
     hidden = graph.linear(graph.input("x", features, encoding="dense"), (heads, head_dim), "hidden")
     scores = graph.contract(hidden, hidden, over=head_dim, name="scores")
     shifted = graph.bias(scores, "score_shift", dims=(heads,))
-    graph.loss(graph.softmax(shifted, "probabilities", mask=mask))
+    graph.loss(graph.softmax(shifted, "probabilities", mask=mask), "sum")
     means = dict(broadcast_parameter_means(graph))
     assert means[shifted.name].exponent is None
     assert means[shifted.name].statistic is None
@@ -176,7 +177,7 @@ def test_key_indexed_softmax_bias_retains_broadcast_gradient():
     keys = graph.dim("keys")
     scores = graph.input("scores", (queries, keys), encoding="dense")
     shifted = graph.bias(scores, "key_shift", dims=(keys,), param_name="key_bias")
-    graph.loss(graph.softmax(shifted, "probabilities", mask="none"))
+    graph.loss(graph.softmax(shifted, "probabilities", mask="none"), "sum")
 
     assert shifted.name not in invariances(graph).null_uses
     mean = dict(broadcast_parameter_means(graph))[shifted.name]
@@ -203,10 +204,10 @@ def _shift_graph(shared: bool):
     vectors = graph.input("vectors", (copies, features, channel), encoding="dense")
     scores = graph.contract(vectors, vectors, over=channel, name="scores")
     shifted = graph.bias(scores, "score_shift", dims=(features,), param_name="shift")
-    graph.loss(graph.softmax(shifted, "probabilities"))
+    graph.loss(graph.softmax(shifted, "probabilities"), "sum")
     if shared:
         other = graph.bias(scores, "other_shift", dims=(features,), param_name="shift")
-        graph.loss(graph.act(other, "gelu", "activated"))   # as above: a bare shift over keys is ignored
+        graph.loss(graph.act(other, "gelu", "activated"), "sum")   # as above: a bare shift over keys is ignored
     return graph, shifted
 
 
@@ -310,7 +311,7 @@ def test_exact_zero_override_of_a_default_mean_is_stated():
     queries, keys = graph.dim("queries", width=1), graph.dim("keys")
     shifted = graph.bias(graph.input("scores", (queries, keys), encoding="dense"), "key_shift", dims=(keys,),
                          param_name="key_bias")
-    graph.loss(graph.softmax(shifted, "probabilities", mask="none"))
+    graph.loss(graph.softmax(shifted, "probabilities", mask="none"), "sum")
     supplied = Assumptions(broadcast_means=((shifted.name, BroadcastMean(None)),))
     derivation = derive_for(graph, ADAM, supplied)
     mean = _stated_mean(derivation, "key_bias", shifted.name)
@@ -351,8 +352,8 @@ def test_sliced_bias_copies_are_read_against_the_slice():
                         param_slice=(Fraction(0), Fraction(1, 2)))
     bare = graph.bias(graph.input("y", (features,), encoding="dense"), "bare", dims=(features,), param_name="own",
                       param_dims=(fused,), param_slice=(Fraction(1, 2), Fraction(1)))
-    graph.loss(sliced)
-    graph.loss(bare)
+    graph.loss(sliced, "sum")
+    graph.loss(bare, "sum")
     assert sliced.producer.has_copies
     assert not bare.producer.has_copies
 
@@ -554,7 +555,7 @@ def test_a_matrix_with_one_name_on_both_sides_splits_its_index_spaces():
 
     g = Graph()             # a dim already named as a split one would be reused: refused
     b, taken = g.dim("b", width=1), g.dim(f"b{SPACE}2", width=1)
-    g.loss(g.linear(g.linear(g.linear(g.input("x", g.dim("in")), b, "W_in"), b, "W"), taken, "W_c"))
+    g.loss(g.linear(g.linear(g.linear(g.input("x", g.dim("in")), b, "W_in"), b, "W"), taken, "W_c"), "sum")
     with pytest.raises(LimitRefusal, match="separates a dim's name"):
         split(g, {"in": 4, "b": 8, f"b{SPACE}2": 8})
 
@@ -616,7 +617,7 @@ def test_traced_selects_and_grouped_convs_link_by_position():
         def forward(self, x):       # a select along a fixed-extent axis (one of n width coordinates is refused)
             return self.b(self.a(x).view(*x.shape[:2], 3, self.w, self.w).unbind(2)[0])
 
-    graph = trace(Unbind, lambda m: (torch.randn(2, 5, 4),), (8, 16), {"x": "BTC"}).graph
+    graph = trace(Unbind, lambda m: (torch.randn(2, 5, 4),), (8, 16), {"x": "BTC"}, loss_reduction="sum").graph
     split_graph, _ = split(graph, {n: 8 for n in graph.dims})
     viewed = next(op for op in split_graph.ops if "physical_index" in op.attrs)
     assert viewed.output.dims == viewed.inputs[0].dims[1:] and viewed.output.dims[0] != viewed.output.dims[1]
@@ -631,7 +632,7 @@ def test_traced_selects_and_grouped_convs_link_by_position():
 
     for groups in (2, None):
         graph = trace(lambda w: Conv(w, groups), lambda m: (torch.randn(1, m.conv.in_channels, 8, 8),), (8, 16),
-                      {"x": "BCHW"}).graph
+                      {"x": "BCHW"}, loss_reduction="sum").graph
         conv = next(op for op in split(graph, {n: 8 for n in graph.dims})[0].ops if op.param is not None)
         assert (conv.inputs[0].dims == conv.param.group_dims) == (groups is None)
 
@@ -1709,7 +1710,7 @@ def test_transposed_drawn_bias_reduction_uses_executed_axes(axis):
     assert piece.axes == (0,)
     assert lineage.repeated_along(read.lineage[t.name], axis - 2, n.extent) == (["b"] if axis == 3 else [])
     total = g.feature_reduce(t, (n,), (n,), "s", "sum", (axis,), False)
-    g.loss(total)
+    g.loss(total, "sum")
     if axis == 3:
         assert _stated_coherent_over_clt(g, "s") == Fraction(1, 2)       # n + n^2: attained
     else:
@@ -1807,7 +1808,7 @@ def test_a_contraction_reads_copies_along_its_contracted_axis_not_a_free_one_of_
     one, n = g.dim("one", base_size=1), g.dim("n", width=1)
     x = g.input("x", one, encoding="dense")
     q, k = (g.expand(g.linear(x, n, f"W_{m}"), (n, n), m, new=(1,)) for m in "qk")
-    g.loss(g.contract(q, k, over=(n,), name="scores"))
+    g.loss(g.contract(q, k, over=(n,), name="scores"), "sum")
     (record,) = [c for c in init_provenance(g).contractions if c.op == "scores"]
     assert record.coherent and record.reason == "odd only under sources terms differing along n share (W_k, W_q)", \
         record
@@ -1840,7 +1841,7 @@ def test_a_contraction_reads_drawn_biases_both_repeated_along_its_sum_as_coheren
         side = g.linear(x, (n, n), weight)
         side = g.bias(side, bias, dims=(n,), zero_init=zero) if b else side
         sides.append(g.reshape(side, (n, n), f"{weight}T", order=(0, 1, 3, 2)) if t else side)
-    g.loss(g.contract(*sides, over=(n,), name="s"))
+    g.loss(g.contract(*sides, over=(n,), name="s"), "sum")
     coherent = all(transposed) and all(biased) and not zero
     (record,) = [c for c in init_provenance(g).contractions if c.op == "s"]
     assert bool(record.coherent) == coherent, record
@@ -1867,7 +1868,7 @@ def test_a_feature_reduction_finds_a_unique_dim_in_a_layout_out_of_dims_order():
     r = g.reshape(g.linear(g.input("x", one, encoding="dense"), (n, k), "W"), (n, k), "T", order=(0, 1, 3, 2))
     assert [a for a in r.physical_layout if a in (n, k)] == [k, n]
     s = g.feature_reduce(r, (k,), (n,), "s", "sum", (2,), False)
-    g.loss(s)
+    g.loss(s, "sum")
     (op,) = [op for op in g.ops if op.output is s]
     assert attr_axes(of(op), op, 0, "over") == (1,)
     d = derive_for(g, SGD)

@@ -369,7 +369,7 @@ def lookup_mlp(vocab_grows: bool = True, positions: bool = False, tied: bool = F
         x = g.add(x, table, "embed+pos")
     h = g.act(g.linear(x, n, "W_h"), "relu", name="h")
     if tied:
-        g.loss(g.linear(h, vocab, "readout", shared="embed", scale=None, free_axes=("width",)))
+        g.loss(g.linear(h, vocab, "readout", shared="embed", scale=None, free_axes=("width",)), "sum")
     else:
         g.loss(g.linear(h, out, "W_out"))
     return g

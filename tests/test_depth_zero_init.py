@@ -94,7 +94,7 @@ def test_grown_near_identity_is_stated_only_on_a_growing_stream():
     graph = Graph()
     width = graph.dim("hidden", width=1)
     stream = graph.stream(graph.input("x", width), "stream", depth=Mono())
-    graph.loss(graph.residual(stream, graph.linear(stream, width, "block"), "res", scale=Mono()))
+    graph.loss(graph.residual(stream, graph.linear(stream, width, "block"), "res", scale=Mono()), "sum")
     fixed = derive_for(graph, ADAM)
     assert GROWN_MAP_NEAR_IDENTITY in zero.stated
     assert GROWN_MAP_NEAR_IDENTITY not in fixed.stated

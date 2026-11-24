@@ -991,7 +991,7 @@ def test_a_linear_use_reads_its_own_output_gradient():
     d = g.dim("d", width=1)
     y = g.linear(g.linear(g.input("x", d, encoding="dense"), d, "W_in"), d, "W")
     y.producer.attrs["parameter_detached"] = True
-    g.loss(g.linear(y, d, "W_out"))
+    g.loss(g.linear(y, d, "W_out"), "sum")
     d = derive_for(g, ADAM)
     assert d.params["W"].mu is None and d.grad["W"] is not None
     op = next(op for op in d.graph.ops if op.output.name == "W")

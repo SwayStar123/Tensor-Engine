@@ -210,7 +210,7 @@ def test_generated_setup_sliding_attention_changed_extent_values_and_gradients(f
     example = lambda width, query, key: (torch.randn(2, query, width), torch.randn(2, key, width))  # noqa: E731
     traced = trace(build, lambda m: example(m.width, m.query, m.key), widths=None,
                    axes={"width": (8, 16), "length": (4, 8), "window": (2, 4)},   # window < queries at every build
-                   layouts={"query": "BTF", "memory": "BTF"})
+                   layouts={"query": "BTF", "memory": "BTF"}, loss_reduction="sum")
     d = derive_for(traced.graph, ADAM)
     rules = parameterize(d, ADAM)
     target = {"width": 16, "length": 8, "window": 4}
@@ -453,7 +453,8 @@ class TiedHidden(torch.nn.Module):
 
 
 def test_tied_parameter_uses_share_one_original_and_one_multiplier_each():
-    traced = trace(TiedHidden, lambda m: (torch.randn(2, m.a.in_features),), (32, 64), {"x": "BF"})
+    traced = trace(TiedHidden, lambda m: (torch.randn(2, m.a.in_features),), (32, 64), {"x": "BF"},
+                   loss_reduction="sum")
     d = derive(traced.graph)
     rules = parameterize(d, ADAM, gauge=UnitInit())
     model = TiedHidden(128)

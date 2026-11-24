@@ -967,7 +967,7 @@ def test_user_module_conformance_covers_grouped_convolution(groups):
             return self.conv(x)
 
     example = lambda model: (torch.randn(2, model.conv.in_channels, 4, 4),)  # noqa: E731
-    traced = trace(GroupedConv, example, (8, 16), {"x": "BCHW"})
+    traced = trace(GroupedConv, example, (8, 16), {"x": "BCHW"}, loss_reduction="sum")
     derivation = derive(traced.graph)
     checks = module_conformance(GroupedConv, example, traced, derivation,
                                 parameterize(derivation, ADAM), ADAM, seeds=MODULE_SEEDS)

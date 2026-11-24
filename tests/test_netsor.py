@@ -127,7 +127,7 @@ def test_sums_and_scalings_are_combinations_with_the_executed_coefficients():
     h = g.stream(g.linear(g.input("tokens", g.dim("v")), d, "embed"), "stream", Mono.of(depth=1))
     b = g.linear(g.act(h, "relu", name="a"), d, "W")
     out = g.residual(h, b, "res", scale=Mono.of(depth=-1))
-    g.loss(g.scale(g.add(out, g.scale(out, Mono.of(width=1), name="up"), "sum"), None, name="free"))
+    g.loss(g.scale(g.add(out, g.scale(out, Mono.of(width=1), name="up"), "sum"), None, name="free"), "sum")
     model = stream_model(g, 3, width=4.0)
     assert of(op_of(g, "stream")).netsor(op_of(g, "stream"), model.ctx) == Identity()
     assert of(op_of(g, "res")).netsor(op_of(g, "res"), model.ctx) == Combine((1.0, 1 / 3))
@@ -137,13 +137,13 @@ def test_sums_and_scalings_are_combinations_with_the_executed_coefficients():
     g = Graph()
     d = g.dim("d", width=1)
     h = g.stream(g.linear(g.input("tokens", g.dim("v")), d, "embed"), "stream", Mono.of(depth=1))
-    g.loss(g.residual(h, g.linear(h, d, "W"), "derived"))
+    g.loss(g.residual(h, g.linear(h, d, "W"), "derived"), "sum")
     assert "factor the engine derives" in of(op_of(g, "derived")).netsor(op_of(g, "derived"),
                                                                        stream_model(g, 2).ctx).reason
     g = Graph()
     d = g.dim("d", width=1)
     h = g.stream(g.linear(g.input("tokens", g.dim("v")), d, "embed"), "stream", Mono.of(depth=1))
-    g.loss(g.residual(h, g.linear(h, d, "W"), "nres", normalized="step"))
+    g.loss(g.residual(h, g.linear(h, d, "W"), "nres", normalized="step"), "sum")
     assert "normalised" in of(op_of(g, "nres")).netsor(op_of(g, "nres"), stream_model(g, 2).ctx).reason
 
 
@@ -152,7 +152,7 @@ def stream_graph(tie=False):
     d = g.dim("d", width=1)
     h = g.stream(g.linear(g.input("tokens", g.dim("v")), d, "embed"), "stream", Mono.of(depth=1))
     out = g.residual(h, g.linear(g.act(h, "tanh", name="a"), d, "W"), "res", scale=Mono.of(depth=-1 if tie else -0.5))
-    g.loss(g.linear(out, d, "head"))
+    g.loss(g.linear(out, d, "head"), "sum")
     if tie:
         g.tie_depth("W")
     return g
@@ -218,7 +218,7 @@ def test_program_reports_the_nearest_outside_op_and_ties():
     g = Graph()
     d, v = g.dim("d", width=1), g.dim("v")
     h = g.norm(g.linear(g.input("tokens", v), d, "embed"), "ln")
-    g.loss(g.linear(h, d, "W"))
+    g.loss(g.linear(h, d, "W"), "sum")
     model = model_of(g, d=16, v=8)
     outside = program(model, g.tensors["W"])
     assert outside == Outside("norm 'ln': not a NETSOR instruction at init")
@@ -230,7 +230,7 @@ def test_program_reports_the_nearest_outside_op_and_ties():
 
     g, d, v, tokens, h = linear_graph()
     h2 = g.linear(g.act(h, "relu", name="a"), d, "W")
-    g.loss(g.linear(g.act(h2, "relu", name="b"), d, "W2", shared="W"))
+    g.loss(g.linear(g.act(h2, "relu", name="b"), d, "W2", shared="W"), "sum")
     tied = program(model_of(g, d=16, v=8), g.tensors["W2"])
     assert isinstance(tied, Outside) and "'W'" in tied.reason and "drawn by more than one op" in tied.reason
 
@@ -253,7 +253,7 @@ def test_program_is_iterative_and_reads_the_table_once():
     h = g.input("x", d, encoding="dense")
     for i in range(600):
         h = g.act(g.linear(h, d, f"W{i}"), "relu", name=f"a{i}")
-    g.loss(h)
+    g.loss(h, "sum")
     g.freeze(*g.params)
     model = GraphModel(g, None, {}, Shape({"d": 4}, {"width": 1.0}, {})).double()
     table = instructions(model)

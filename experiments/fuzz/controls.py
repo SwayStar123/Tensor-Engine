@@ -162,7 +162,7 @@ def _second_axis_copies(w):
     n = w.dim("n", 8, width=1)
     h = w("expand", w("linear", w("input", "x", (w.dim("in", 8, exact=True),), "dense"), n, "W"), (n, n), "h",
           new=(1,))
-    w("loss", w("feature_reduce", h, (n,), (n,), "s", "mean", (3,), False))
+    w("loss", w("feature_reduce", h, (n,), (n,), "s", "mean", (3,), False), "sum")
 
 
 # ----- a data mean of a non-odd map read as a CLT sum (#242) ------------------------------------------------------

@@ -487,7 +487,8 @@ def test_reduction_seed_counts_positions_and_exposure():
     experts = g.dim("experts", base_size=8, experts=1, top=1)
     x = g.input("x", d, encoding="dense")
     scores = g.act(g.linear(x, experts, "router"), "sigmoid", "scores")
-    g.loss(g.route(scores, g.grouped(x, experts, d, "expert"), experts, g.dim("top", base_size=2, top=1), "routed"))
+    g.loss(g.route(scores, g.grouped(x, experts, d, "expert"), experts, g.dim("top", base_size=2, top=1), "routed"),
+           "sum")
     exposures = parameter_exposures(g, {op.output.name for op in g.ops if op.param is not None})
     assert exposures["expert"].scale == Mono.of(experts=-1)     # B a / N, a fixed
     for name in ("router", "expert"):
@@ -542,7 +543,7 @@ def test_symmetric_pairs_need_copies_and_equal_right_slices():
         if g is third:
             h = g.gain(h, "W_3", (copies, d))
         h = g.gain(h, "W_1", (copies, d))
-        g.loss(g.gain(h, "W_2", (copies, d)) if w_2 == "gain" else g.linear(h, d_out, "W_2", zero_init=True))
+        g.loss(g.gain(h, "W_2", (copies, d)) if w_2 == "gain" else g.linear(h, d_out, "W_2", zero_init=True), "sum")
     # W_2 keeps the copy axis (the mode moves its output: Gauss-Newton enters); W_3 is a third factor of the mode
     assert symmetric_pairs(derive_for(kept, SGD)) == symmetric_pairs(derive_for(third, SGD)) == []
     zero = Graph()

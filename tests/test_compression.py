@@ -257,7 +257,7 @@ def test_a_pooled_count_of_a_block_dim_executes_and_predicts():
         def forward(self, x):
             return pool(self.v(x), self.z(x), 2).unsqueeze(1)
 
-    traced = trace(Pooled, lambda m: (torch.randn(2, 6, 3),), (4, 8), {"x": "BTF"}, check=True)
+    traced = trace(Pooled, lambda m: (torch.randn(2, 6, 3),), (4, 8), {"x": "BTF"}, check=True, loss_reduction="sum")
     (count,) = [extent for op in traced.graph.ops for extent in op.attrs.get("physical_shape", ())
                 if isinstance(extent, tuple)]
     assert count[0] == "floordiv"

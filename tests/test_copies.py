@@ -516,7 +516,7 @@ def _nonlinear_centered_graph(kind, source):
     if source == "cotangent":
         value = graph.bias(value, "breaking", dims=(n, d), zero_init=False)
         value = graph.act(value, "relu", "downstream")
-    graph.loss(value)
+    graph.loss(value, "sum")
     _, initial = _derive(graph)
     return initial, nonlinear_input
 
@@ -582,7 +582,7 @@ def test_copy_indexed_constant_parameter_keeps_stream_exact(kind):
     mixing = graph.sinkhorn(graph.input("logits", (n, n), encoding="dense"), n, n, "mixing", eps=0)
     result = graph.hyper_residual(stream, mixing, graph.input("zero_sum_write", (n,), encoding="dense"),
                                   graph.input("branch", (d,), encoding="dense"), "res")
-    graph.loss(result)
+    graph.loss(result, "sum")
 
     flow = next(flow for flow in copies.flows(graph) if flow.axis == "n")
     assert flow.per_copy[kind] is False

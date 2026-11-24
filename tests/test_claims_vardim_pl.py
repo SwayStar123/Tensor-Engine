@@ -151,7 +151,7 @@ def _graph(gate):
     if GATES[gate][1]:
         z1 = g.add(z1, g.expand(one, (t,), "bias", new=()), "1+z1")
     z2 = g.linear(g.mul(g.act(z0, ACTS[gate], name="a0"), z1, "gate"), f, "Wt", shared="W")
-    g.loss(g.linear(g.mul(g.act(z2, ACTS[gate], name="a2"), z2, "glu"), t, "W2", shared="W"))
+    g.loss(g.linear(g.mul(g.act(z2, ACTS[gate], name="a2"), z2, "glu"), t, "W2", shared="W"), "sum")
     return g
 
 

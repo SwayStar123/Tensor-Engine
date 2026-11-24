@@ -996,7 +996,7 @@ def _traced_conv(length):
 
 def _traced_slice(select):
     return trace(lambda width, batch: _SlicedRead(width, batch, select), lambda m: (torch.randn(m.batch, 6, m.a.in_features),),
-                 None, {"x": "BTF"}, axes={"width": (8, 16), "batch": (2, 4)}).graph
+                 None, {"x": "BTF"}, axes={"width": (8, 16), "batch": (2, 4)}, loss_reduction="sum").graph
 
 
 class _PooledRead(nn.Module):

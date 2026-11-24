@@ -17,7 +17,7 @@ def _block(sigma):
     width = graph.dim("hidden", base_size=2, width=1)
     start = graph.stream(graph.input("x", width, encoding="dense"), "stream", depth=ONE)
     branch = graph.linear(start, width, "W")
-    graph.loss(graph.residual(start, branch, "res", scale=n(width="-1/2")))
+    graph.loss(graph.residual(start, branch, "res", scale=n(width="-1/2")), "sum")
     graph.freeze("W")
     return graph, {"W": ParamScales(n(width=sigma), None)}
 
