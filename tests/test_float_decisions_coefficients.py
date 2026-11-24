@@ -177,7 +177,8 @@ def test_a_scaled_crossover_is_conservative_and_exact_on_ties():
     assert gap.min_ratio(0.3) != 0.0          # 3/10 exceeds the float 0.3
     below = Crossover("t", "delta", "width", "c", "identity", Fraction(-1), Fraction(0), (), 64.0, 2, 1.0, (), False,
                       holds="below")
-    assert below.max_ratio(0.1) == rounded([(Fraction(64), Fraction(1)), (1 / Fraction(0.1) - 1, Fraction(-1, 2))], False)
+    exact = [(Fraction(64), Fraction(1)), (1 / Fraction(0.1) - 1, Fraction(-1, 2))]
+    assert below.max_ratio(0.1) == rounded(exact, False)
 
 
 def test_an_eps_crossing_is_rounded_down():
@@ -196,3 +197,22 @@ def test_a_precision_crossing_is_rounded_down():
         base, threshold = rng.choice((1.0, 0.5, 3.0, 1e-3)), rng.choice((65504.0, 6.1e-5, 2.0 ** -24, 3.0))
         size = Quantity(Mono.of(width=p), base).crossing(threshold, "width", 256.0)
         assert size == rounded([(Fraction(256), Fraction(1)), (Fraction(threshold) / Fraction(base), 1 / p)], False)
+
+
+def test_a_built_size_rounds_exactly():
+    """`Mono.count` (nearest integer, half-even) and `certified.floor_ceil` on sizes base r^p built to land on, and
+    1e-30 beside, integers and half-integers (master: round((343/8)^(1/3)) = round(3.4999999999999996) = 3, the exact
+    7/2 rounds half-even to 4; 781 of 7200 exact half-integer sizes base (k/2)^q, q = 2, 3, were rounded wrong)."""
+    rng = random.Random(5)
+    for _ in range(300):
+        q = rng.randint(1, 4)
+        nudge = rng.choice((1, 1 + Fraction(1, 10 ** 30), 1 - Fraction(1, 10 ** 30)))
+        target = Fraction(rng.randint(1, 400), 2) * nudge
+        base = rng.randint(1, 9)
+        ratio = (target / base) ** q
+        found = Mono.of(width=Fraction(1, q)).count({"width": ratio}, base)
+        assert found == round(target), (base, ratio, q)       # Fraction's round is exact and half-even
+        floor = math.floor(target)
+        assert certified.floor_ceil([(ratio, Fraction(1, q)), (Fraction(base), Fraction(1))]) == (
+            floor, floor if floor == target else floor + 1)
+    assert Mono.of(width=Fraction(1, 3)).count({"width": Fraction(343, 8)}, 1) == 4
