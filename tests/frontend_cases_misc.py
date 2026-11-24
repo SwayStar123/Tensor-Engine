@@ -214,3 +214,25 @@ class ExpertChoice(nn.Module):
             y = F.gelu(rows @ self.up.transpose(1, 2)) @ self.down.transpose(1, 2)
             out = ((probs * mask).t().unsqueeze(-1) * y).sum(0)
         return self.head(h + out.reshape(h.shape))
+
+
+class KMaxPooling(nn.Module):
+    """A selection over a linear map's output that routes nothing: the 2 largest of each feature over the tokens,
+    pooled ("topk", "sort"), the pool gating a token mean ("gated"), or each token's heads in order ("heads")."""
+    def __init__(self, width, form="topk"):
+        super().__init__()
+        self.form = form
+        self.embed = nn.Embedding(32, width)
+        self.proj = nn.Linear(width, width, bias=False)
+        self.head = nn.Linear(width, 32, bias=False)
+
+    def forward(self, tokens):
+        h = self.embed(tokens)
+        z = self.proj(h)
+        if self.form == "heads":
+            pooled = torch.topk(z.unflatten(-1, (4, -1)), 4, dim=2).values.flatten(2).mean(1)
+        elif self.form == "sort":
+            pooled = torch.sort(z, dim=1).values[:, -2:].mean(1)
+        else:
+            pooled = torch.topk(z, 2, dim=1).values.mean(1)
+        return self.head(pooled * h.mean(1) if self.form == "gated" else pooled)

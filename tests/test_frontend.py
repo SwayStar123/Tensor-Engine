@@ -8536,21 +8536,45 @@ def test_mean_explicit_dtype_rejects(check, functional):
         trace(Model, lambda _: (torch.randn(2, 3, 4),), (4, 8), {"x": "BTF"}, check=check)
 
 
+# a lower-rank operand's leading size-1 axes, implicit or written out
+LEADING_AXIS = {"implicit": lambda y: y, "none": lambda y: y[None], "unsqueeze": lambda y: y.unsqueeze(0),
+                "view": lambda y: y.view(1, *y.shape)}
+
+
 @pytest.mark.parametrize("check", [False, True])
 @pytest.mark.parametrize("operation", ["add", "multiply"])
-def test_unequal_rank_virtual_broadcast_rejects(check, operation):
+@pytest.mark.parametrize("spelling", LEADING_AXIS)
+def test_unequal_rank_virtual_broadcast_rejects(check, operation, spelling):
     class Model(nn.Module):
         def __init__(self, width):
             super().__init__()
 
         def forward(self, x, y):
-            left = x[:, None, :, :]
-            result = left + y if operation == "add" else left * y
-            return result.flatten(1, 2)
+            left, right = x[:, None, :, :], LEADING_AXIS[spelling](y)
+            return left + right if operation == "add" else left * right
 
     inputs = (torch.randn(2, 3, 4), torch.randn(2, 3, 4))
-    with pytest.raises(FrontendError, match="(add|mul): the operands' batch axes do not align"):
+    with pytest.raises(FrontendError, match="^(add|mul): the operands' batch axes do not align"):
         trace(Model, lambda _: inputs, (4, 8), {"x": "BTF", "y": "BTF"}, check=check)
+
+
+@pytest.mark.parametrize("spelling", [*LEADING_AXIS, "per_sample"])
+def test_a_broadcast_of_samples_against_tokens_of_the_same_extent_rejects_by_role(spelling):
+    """Batch and token extents coincide, so torch broadcasts a per-sample vector's leading axis against the samples
+    and its samples against the tokens: refused whichever way the axis is spelled; written per sample it traces."""
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+
+        def forward(self, v, y):
+            return (v[:, None] if spelling == "per_sample" else LEADING_AXIS[spelling](v)) * y
+
+    inputs = (torch.randn(2, 4), torch.randn(2, 2, 4))
+    if spelling == "per_sample":
+        trace(Model, lambda _: inputs, (4, 8), {"v": "BF", "y": "BTF"}, check=True)
+    else:
+        with pytest.raises(FrontendError, match="^mul: the operands' batch axes do not align"):
+            trace(Model, lambda _: inputs, (4, 8), {"v": "BF", "y": "BTF"}, check=True)
 
 
 @pytest.mark.parametrize("adaptive", [False, True])
@@ -8898,8 +8922,8 @@ def test_mean_equal_shape_broadcast_layout_values_and_both_gradients(operation, 
                 return torch.lerp(a, b, self.weight)
             return a + b if operation == "add" else a * b
 
-    inputs = (torch.randn(2, 3, 4), torch.randn(1, 2, 4))
-    traced = trace(Model, lambda _: inputs, (4, 8), {"x": "BTF", "y": "BTF"}, check=check)
+    inputs = (torch.randn(2, 3, 4), torch.randn(1, 2, 4))     # y positions-first: its transpose meets x's samples
+    traced = trace(Model, lambda _: inputs, (4, 8), {"x": "BTF", "y": "TBF"}, check=check)
     engine, _ = _build_check_graph(traced, Model(8))
     actual_inputs = tuple(x.clone().requires_grad_() for x in inputs)
     native_inputs = tuple(x.clone().requires_grad_() for x in inputs)
