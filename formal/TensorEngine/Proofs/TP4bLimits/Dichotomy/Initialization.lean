@@ -150,6 +150,15 @@ theorem squared_relu_like :
     rw [max_eq_left hx.le]
     exact pow_pos hx 2
 
+/-- A two-hidden-layer squared-ReLU MLP with unit scalar input and SGD. -/
+def squaredReluExperiment : Experiment 1 1 1 where
+  φ := fun x => (max x 0)^2
+  data := fun _ _ => 1
+  Q := fun _ t g => g (Fin.last t)
+  activation := squared_relu_like.1
+  optimizer := ⟨fun _ t => Blocks.PLx.coord (Fin.last t), fun _ _ => rfl⟩
+  nonzero := ⟨0, 0, one_ne_zero⟩
+
 /-- The two coordinates of each Gaussian row are independent. -/
 private theorem probe_row_integral {F G : ℝ → ℝ} (hF : Continuous F) (hG : Continuous G) :
     ∫ r, F (r 0) * G (r 1) ∂(stdPi 2) =

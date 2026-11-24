@@ -24,7 +24,8 @@ LEAN_OPENS = (
 )
 LEAN_UNIVERSES = ("u",)
 EXTRA_THEOREMS = ("TP4bLimits.Clip.clipped_norm", "TP4bLimits.Clip.printed_clip_exceeds_unit",
-                  "TP4bLimits.Experiment.regime_alternatives", "TP4bLimits.Experiment.resonant_exclusion_reduction")
+                  "TP4bLimits.Experiment.regime_alternatives", "TP4bLimits.Experiment.resonant_exclusion_reduction",
+                  "TP4bLimits.Experiment.learns_after_active")
 
 _NO_RULE = "No rule consumes this claim"
 _SMOOTH = ("The activation is differentiable with pseudo-Lipschitz derivative, and every error coordinate "
@@ -147,22 +148,6 @@ TP4B_FIXES_BEFORE_ACTIVE = Claim(
 """,
 )
 
-TP4B_LEARNS_AFTER_ACTIVE = Claim(
-    name="tp4b_learns_after_active",
-    used_by=_NO_RULE,
-    statement=("Under the three exponent tests, a zero radius at or before a hidden layer gives, for each "
-               "of its preactivation, activation and Gram observables, a schedule and time with an a.s. "
-               "eventual positive lower bound on the displacement from initialization "
-               "[TP4b:1675–1705, 3141–3231]. " + _EXPERIMENT),
-    terms=(),
-    lean_identity="""
-∀ {H d B : ℕ} (E : Experiment H d B) (p : AbcdParam (H+1))
-    (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.TrainBounds)
-    (l j : Fin (H+1)) (hj : j ≤ l) (hr : p.radius j.castSucc = 0),
-  ∀ post kernel, E.Learns p post kernel l
-""",
-)
-
 TP4B_POSITIVE_OPERATOR = Claim(
     name="tp4b_positive_operator",
     used_by=_NO_RULE,
@@ -246,8 +231,8 @@ TP4B_NONRESONANT_DICHOTOMY = Claim(
     name="tp4b_nonresonant_dichotomy",
     used_by=_NO_RULE,
     statement=("Under the three exponent tests and active output, if the readout radius is zero or no "
-               "ReLU-asymptote power δ of the activation makes the feature power Σ δ^(H+1−l) over active hidden layers l "
-               "equal 1, exactly one of feature learning and the error-history operator regime holds. "
+               "ReLU-asymptote power δ of the activation makes the feature power Σ δ^(H+1−l) over active "
+               "hidden layers l equal 1, exactly one of feature learning and the error-history operator regime holds. "
                "This is Corollary 2.8.20 off resonance; the printed proof's exclusion step counts active "
                "layers instead of this power and compares two slopes that can agree "
                "[TP4b:1709–1711, 3195–3218, 3236–3264]. " + _EXPERIMENT),
@@ -262,15 +247,15 @@ TP4B_NONRESONANT_DICHOTOMY = Claim(
 TP4B_INACTIVE_LAYER_POWER = Claim(
     name="tp4b_inactive_layer_power",
     used_by=_NO_RULE,
-    statement=("Squared ReLU is ReLU-like with ReLU asymptote δ=2. For two hidden layers, any such "
-               "activation and a masked example with nonzero input, the tuple with hidden radii 0, 1 and "
+    statement=("squaredReluExperiment (two hidden layers, squared ReLU, unit input, SGD) is an experiment "
+               "with ReLU asymptote δ=2. For two hidden layers, any activation with that asymptote and a masked example with nonzero input, the tuple with hidden radii 0, 1 and "
                "readout radius 1 passes the exponent tests and has active output. Its executed first logit "
                "increment tends a.s. at each fixed positive rate to F(η), and F(η)/η⁴ has a positive limit. "
                "This corrects the printed power “$\\eta^{e_{L}\\delta}$” = η², which counts active layers "
                "through “$e_{l}=s_{\\sigma}$” [TP4b:3196–3198, 3209, 3217, 3229, 3252]. " + _EXPERIMENT),
     terms=(),
     lean_identity="""
-ReluLike (fun x : ℝ => (max x 0)^2) ∧ ReluAsymptote (fun x : ℝ => (max x 0)^2) 2 ∧
+ReluAsymptote squaredReluExperiment.φ 2 ∧
 ∀ {d B : ℕ} (E : Experiment 1 d B) (hδ : ReluAsymptote E.φ 2) (a : Fin B) (ha : ∃ i, E.data a i ≠ 0),
   let q : AbcdParam 2 := ⟨![0, 0, 1], ![0, 1/2, 0], ![0, 2, 1], 1⟩
   q.InitStable ∧ q.InitFaithful ∧ q.TrainBounds ∧ q.ActiveOutput ∧
@@ -287,7 +272,7 @@ TP4B_MUP_FEATURE_LEARNING = Claim(
     used_by=_NO_RULE,
     statement=("The μP table passes the exponent tests, is nontrivial, learns at every hidden layer for "
                "every observable and admits no error-history operator: the paper's canonical "
-               "feature-learning example [TP4b:700–717, 1712]. " + _EXPERIMENT),
+               "feature-learning example [TP4b:907–926, 1712]. " + _EXPERIMENT),
     terms=(),
     lean_identity="""
 ∀ {H d B : ℕ} (E : Experiment H d B),
@@ -302,7 +287,7 @@ TP4B_NTP_OPERATOR = Claim(
     used_by=_NO_RULE,
     statement=("The NTP table passes the exponent tests, is nontrivial, is in the error-history operator "
                "regime and fixes, so does not learn, every hidden layer for every observable: the paper's "
-               "canonical operator-regime example [TP4b:907–926, 1712]. " + _EXPERIMENT),
+               "canonical operator-regime example [TP4b:700–717, 1712]. " + _EXPERIMENT),
     terms=(),
     lean_identity="""
 ∀ {H d B : ℕ} (E : Experiment H d B),
@@ -625,7 +610,6 @@ CLAIMS = (
     TP4B_INIT_GRADIENT_SCALES,
     TP4B_STABLE_FAITHFUL,
     TP4B_FIXES_BEFORE_ACTIVE,
-    TP4B_LEARNS_AFTER_ACTIVE,
     TP4B_POSITIVE_OPERATOR,
     TP4B_NONTRIVIAL_IFF,
     TP4B_FEATURE_OUTPUT_LIMIT,

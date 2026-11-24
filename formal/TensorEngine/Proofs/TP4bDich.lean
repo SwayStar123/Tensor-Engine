@@ -27,9 +27,6 @@ theorem tp4b_stable_faithful_identity_holds : tp4b_stable_faithful_identity :=
 theorem tp4b_fixes_before_active_identity_holds : tp4b_fixes_before_active_identity :=
   @Experiment.fixes_before_active
 
-theorem tp4b_learns_after_active_identity_holds : tp4b_learns_after_active_identity :=
-  @Experiment.learns_after_active
-
 theorem tp4b_positive_operator_identity_holds : tp4b_positive_operator_identity :=
   @Experiment.positive_operator
 
@@ -49,7 +46,7 @@ theorem tp4b_nonresonant_dichotomy_identity_holds : tp4b_nonresonant_dichotomy_i
   @Experiment.nonresonant_dichotomy
 
 theorem tp4b_inactive_layer_power_identity_holds : tp4b_inactive_layer_power_identity :=
-  ⟨squared_relu_like.1, squared_relu_like.2, @Experiment.inactive_layer_power⟩
+  ⟨squared_relu_like.2, @Experiment.inactive_layer_power⟩
 
 theorem tp4b_mup_feature_learning_identity_holds : tp4b_mup_feature_learning_identity :=
   @Experiment.mup_feature_learning

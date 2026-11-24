@@ -13,7 +13,6 @@ namespace TensorEngine
 #print axioms tp4b_init_gradient_scales_identity_holds
 #print axioms tp4b_stable_faithful_identity_holds
 #print axioms tp4b_fixes_before_active_identity_holds
-#print axioms tp4b_learns_after_active_identity_holds
 #print axioms tp4b_positive_operator_identity_holds
 #print axioms tp4b_nontrivial_iff_identity_holds
 #print axioms tp4b_feature_output_limit_identity_holds
@@ -44,5 +43,6 @@ namespace TensorEngine
 #print axioms TP4bLimits.Clip.printed_clip_exceeds_unit
 #print axioms TP4bLimits.Experiment.regime_alternatives
 #print axioms TP4bLimits.Experiment.resonant_exclusion_reduction
+#print axioms TP4bLimits.Experiment.learns_after_active
 
 end TensorEngine

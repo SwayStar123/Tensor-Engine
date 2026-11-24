@@ -69,14 +69,6 @@ def tp4b_fixes_before_active_identity : Prop :=
       (l : Fin (H+1)) (hr : ∀ j : Fin (H+1), j ≤ l → 0 < p.radius j.castSucc),
     ∀ post kernel, E.Fixes p post kernel l
 
-/-- Under the three exponent tests, a zero radius at or before a hidden layer gives, for each of its preactivation, activation and Gram observables, a schedule and time with an a.s. eventual positive lower bound on the displacement from initialization [TP4b:1675–1705, 3141–3231]. The plain Gaussian MLP has fixed data with a nonzero input, a ReLU-like activation and a pseudo-Lipschitz optimizer that preserves sign on first-step inputs [TP4b:1400–1411, Assumption 2.8.2]. Almost-sure statements use independent draws across widths.
-    Used by: No rule consumes this claim. -/
-def tp4b_learns_after_active_identity : Prop :=
-  ∀ {H d B : ℕ} (E : Experiment H d B) (p : AbcdParam (H+1))
-      (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.TrainBounds)
-      (l j : Fin (H+1)) (hj : j ≤ l) (hr : p.radius j.castSucc = 0),
-    ∀ post kernel, E.Learns p post kernel l
-
 /-- Under the three exponent tests and r > 0, one operator of the error history gives every logit increment up to an a.s. vanishing error, for each schedule and time. It reads only the current error for memoryless Q and is time independent for layer-independent stationary Q [TP4b:1589–1605, 1675–1705]. The plain Gaussian MLP has fixed data with a nonzero input, a ReLU-like activation and a pseudo-Lipschitz optimizer that preserves sign on first-step inputs [TP4b:1400–1411, Assumption 2.8.2]. Almost-sure statements use independent draws across widths.
     Used by: No rule consumes this claim. -/
 def tp4b_positive_operator_identity : Prop :=
@@ -124,10 +116,10 @@ def tp4b_nonresonant_dichotomy_identity : Prop :=
       (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.TrainBounds)
       (hn : p.ActiveOutput) (h : ¬ E.Resonant p), E.ExclusiveRegimes p
 
-/-- Squared ReLU is ReLU-like with ReLU asymptote δ=2. For two hidden layers, any such activation and a masked example with nonzero input, the tuple with hidden radii 0, 1 and readout radius 1 passes the exponent tests and has active output. Its executed first logit increment tends a.s. at each fixed positive rate to F(η), and F(η)/η⁴ has a positive limit. This corrects the printed power “$\eta^{e_{L}\delta}$” = η², which counts active layers through “$e_{l}=s_{\sigma}$” [TP4b:3196–3198, 3209, 3217, 3229, 3252]. The plain Gaussian MLP has fixed data with a nonzero input, a ReLU-like activation and a pseudo-Lipschitz optimizer that preserves sign on first-step inputs [TP4b:1400–1411, Assumption 2.8.2]. Almost-sure statements use independent draws across widths.
+/-- squaredReluExperiment (two hidden layers, squared ReLU, unit input, SGD) is an experiment with ReLU asymptote δ=2. For two hidden layers, any activation with that asymptote and a masked example with nonzero input, the tuple with hidden radii 0, 1 and readout radius 1 passes the exponent tests and has active output. Its executed first logit increment tends a.s. at each fixed positive rate to F(η), and F(η)/η⁴ has a positive limit. This corrects the printed power “$\eta^{e_{L}\delta}$” = η², which counts active layers through “$e_{l}=s_{\sigma}$” [TP4b:3196–3198, 3209, 3217, 3229, 3252]. The plain Gaussian MLP has fixed data with a nonzero input, a ReLU-like activation and a pseudo-Lipschitz optimizer that preserves sign on first-step inputs [TP4b:1400–1411, Assumption 2.8.2]. Almost-sure statements use independent draws across widths.
     Used by: No rule consumes this claim. -/
 def tp4b_inactive_layer_power_identity : Prop :=
-  ReluLike (fun x : ℝ => (max x 0)^2) ∧ ReluAsymptote (fun x : ℝ => (max x 0)^2) 2 ∧
+  ReluAsymptote squaredReluExperiment.φ 2 ∧
   ∀ {d B : ℕ} (E : Experiment 1 d B) (hδ : ReluAsymptote E.φ 2) (a : Fin B) (ha : ∃ i, E.data a i ≠ 0),
     let q : AbcdParam 2 := ⟨![0, 0, 1], ![0, 1/2, 0], ![0, 2, 1], 1⟩
     q.InitStable ∧ q.InitFaithful ∧ q.TrainBounds ∧ q.ActiveOutput ∧
@@ -137,7 +129,7 @@ def tp4b_inactive_layer_power_identity : Prop :=
           E.f q (Experiment.singleProbe a η) 1 z a - E.f q (Experiment.singleProbe a η) 0 z a - F η)) ∧
         Tendsto (fun η => F η / η ^ (4 : ℝ)) atTop (𝓝 c)
 
-/-- The μP table passes the exponent tests, is nontrivial, learns at every hidden layer for every observable and admits no error-history operator: the paper's canonical feature-learning example [TP4b:700–717, 1712]. The plain Gaussian MLP has fixed data with a nonzero input, a ReLU-like activation and a pseudo-Lipschitz optimizer that preserves sign on first-step inputs [TP4b:1400–1411, Assumption 2.8.2]. Almost-sure statements use independent draws across widths.
+/-- The μP table passes the exponent tests, is nontrivial, learns at every hidden layer for every observable and admits no error-history operator: the paper's canonical feature-learning example [TP4b:907–926, 1712]. The plain Gaussian MLP has fixed data with a nonzero input, a ReLU-like activation and a pseudo-Lipschitz optimizer that preserves sign on first-step inputs [TP4b:1400–1411, Assumption 2.8.2]. Almost-sure statements use independent draws across widths.
     Used by: No rule consumes this claim. -/
 def tp4b_mup_feature_learning_identity : Prop :=
   ∀ {H d B : ℕ} (E : Experiment H d B),
@@ -145,7 +137,7 @@ def tp4b_mup_feature_learning_identity : Prop :=
     q.InitStable ∧ q.InitFaithful ∧ q.TrainBounds ∧ E.Nontrivial q ∧
       (∀ post kernel l, E.Learns q post kernel l) ∧ ¬ E.OperatorRegime q
 
-/-- The NTP table passes the exponent tests, is nontrivial, is in the error-history operator regime and fixes, so does not learn, every hidden layer for every observable: the paper's canonical operator-regime example [TP4b:907–926, 1712]. The plain Gaussian MLP has fixed data with a nonzero input, a ReLU-like activation and a pseudo-Lipschitz optimizer that preserves sign on first-step inputs [TP4b:1400–1411, Assumption 2.8.2]. Almost-sure statements use independent draws across widths.
+/-- The NTP table passes the exponent tests, is nontrivial, is in the error-history operator regime and fixes, so does not learn, every hidden layer for every observable: the paper's canonical operator-regime example [TP4b:700–717, 1712]. The plain Gaussian MLP has fixed data with a nonzero input, a ReLU-like activation and a pseudo-Lipschitz optimizer that preserves sign on first-step inputs [TP4b:1400–1411, Assumption 2.8.2]. Almost-sure statements use independent draws across widths.
     Used by: No rule consumes this claim. -/
 def tp4b_ntp_operator_identity : Prop :=
   ∀ {H d B : ℕ} (E : Experiment H d B),
