@@ -1,0 +1,103 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+testpaths: tests
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [2000 items]
+
+....................................x................................... [  3%]
+...............................................[gw0] node down: Not properly terminated
+F
+replacing crashed worker gw0
+.[gw3] node down: Not properly terminated
+F
+replacing crashed worker gw3
+[gw4] node down: Not properly terminated
+F
+replacing crashed worker gw4
+........................................................................ [  9%]
+........................................................................ [ 13%]
+........................................................................ [ 16%]
+........................................................................ [ 20%]
+........................................................................ [ 24%]
+................................................x.x..................... [ 27%]
+........................................................................ [ 31%]
+.........................................................ssssssss....... [ 34%]
+........................................................................ [ 38%]
+........................................................................ [ 42%]
+..............xxxxx..................................................... [ 45%]
+........................................................................ [ 49%]
+........................................................................ [ 52%]
+......................................F................................. [ 56%]
+........................................................................ [ 60%]
+........................................................................ [ 63%]
+........................................................................ [ 67%]
+........................................................................ [ 70%]
+........................................................................ [ 74%]
+........................................................................ [ 78%]
+........................................................................ [ 81%]
+........................................................................ [ 85%]
+........................................................................ [ 88%]
+........................................................................ [ 92%]
+........................................................................ [ 96%]
+........................................................................ [ 99%]
+.....                                                                    [100%]--write-file-times: unexpected failures ['tests/test_module_conformance.py::test_module_conformance_measures_a_pre_norm_stack_along_depth_from_two_blocks', 'tests/test_sequence.py::test_measure_attention_over_maps_of_one_token_input_on_the_joint_ray[norm_unit] (???)', 'tests/test_sequence.py::test_measure_attention_over_maps_of_one_token_input_on_the_joint_ray[plain] (???)', 'tests/test_sequence.py::test_measure_attention_over_maps_of_one_token_input_on_the_joint_ray[scaled] (???)'], timing and memory tables not written
+
+=================================== FAILURES ===================================
+____________________________ tests/test_sequence.py ____________________________
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+worker 'gw0' crashed while running 'tests/test_sequence.py::test_measure_attention_over_maps_of_one_token_input_on_the_joint_ray[plain]'
+____________________________ tests/test_sequence.py ____________________________
+[gw3] linux -- Python 3.13.18 /usr/local/bin/python
+worker 'gw3' crashed while running 'tests/test_sequence.py::test_measure_attention_over_maps_of_one_token_input_on_the_joint_ray[scaled]'
+____________________________ tests/test_sequence.py ____________________________
+[gw4] linux -- Python 3.13.18 /usr/local/bin/python
+worker 'gw4' crashed while running 'tests/test_sequence.py::test_measure_attention_over_maps_of_one_token_input_on_the_joint_ray[norm_unit]'
+_ test_module_conformance_measures_a_pre_norm_stack_along_depth_from_two_blocks _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+    @pytest.mark.slow
+    def test_module_conformance_measures_a_pre_norm_stack_along_depth_from_two_blocks():
+        traced, derivation, rules = _prenorm_case()
+        checks = module_conformance(PreNormStack, PRENORM_EXAMPLE, traced, derivation, rules, ADAM,
+                                    ratios={"depth": (2, 4, 8)}, seeds=8)
+        assert expected_quantities(traced.graph) <= measured(checks["depth"])
+>       assert off(checks["depth"], MODULE_SIZES) == []
+E       AssertionError: assert ['param   blo...eds ~9 seeds'] == []
+E         
+E         Left contains 2 more items, first extra item: 'param   blocks.0.norm.weight engine -1.00 measured -0.92 se 0.081 (pooled: tails uncalibrated: 1.6x the level at 1e-3, 1.7x at 1.25e-4 under a shared seed scale): underpowered, k se 0.44 > allowance 0.40: needs ~9 seeds'
+E         Use -v to get more diff
+
+tests/test_module_conformance.py:1402: AssertionError
+=============================== warnings summary ===============================
+tests/test_first_step_mhc.py::test_a_sinkhorn_mixing_of_copies_matches_the_executed_step[adam]
+tests/test_sinkhorn_quadrature.py::test_the_quadrature_at_the_largest_admitted_size_is_a_doubly_stochastic_map_with_the_shift_invariance
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+tests/test_lineage.py::test_an_unbound_half_of_a_fused_map_keeps_its_rows_distinct
+  /home/user/Tensor-Engine/tests/test_lineage.py:1473: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+  Consider using tensor.detach() first. (Triggered internally at /__w/pytorch/pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:820.)
+    return math.sqrt(sum(squares) / len(squares))
+
+tests/test_first_step_norm_statistic.py::test_at_most_two_entries_at_the_eps_boundary_are_averaged[1-adam]
+tests/test_first_step_norm_statistic.py::test_at_most_two_entries_at_the_eps_boundary_are_averaged[1-sgd]
+  /home/user/Tensor-Engine/tensor_engine/step_constants.py:527: IntegrationWarning: The integral is probably divergent, or slowly convergent.
+    return sum(integrate.quad(f, a, b, epsabs=0.0, epsrel=1e-11, limit=400)[0] for a, b in zip(bounds, bounds[1:]))
+
+tests/test_claims_act_lower.py::test_pair_lower_on_symmetric_laws[silu-claim0-30.0]
+  /home/user/Tensor-Engine/tensor_engine/activations.py:443: RuntimeWarning: overflow encountered in exp
+    "silu": Activation("bounded_input", "torch.nn.functional.silu", lambda x: x / (1.0 + np.exp(-x)),
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 1
+=========================== short test summary info ============================
+FAILED tests/test_sequence.py::test_measure_attention_over_maps_of_one_token_input_on_the_joint_ray[plain]
+FAILED tests/test_sequence.py::test_measure_attention_over_maps_of_one_token_input_on_the_joint_ray[scaled]
+FAILED tests/test_sequence.py::test_measure_attention_over_maps_of_one_token_input_on_the_joint_ray[norm_unit]
+FAILED tests/test_module_conformance.py::test_module_conformance_measures_a_pre_norm_stack_along_depth_from_two_blocks
+= 4 failed, 1980 passed, 8 skipped, 8 xfailed, 6 warnings in 1935.90s (0:32:15) =
