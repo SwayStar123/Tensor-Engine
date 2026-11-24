@@ -252,6 +252,8 @@ certified κ is out of reach for the release).
     what the estimate and the matching use.
 - **Operating point:** κ's probe batches are `architecture_part.KAPPA_BATCH` = 1 sequence × `predictions.TRACE_SEQ` = 32
   positions, not the proxy's 256-sequence batch.
+- **Law:** the limit runs the trained proxy's init (the trace's base values: nn.Linear's 1/(3 fan_in) variance redrawn
+  Gaussian, decay_bias -4), Adam eps 1e-8 and decoupled weight decay 0.1 (`architecture_part.run`).
   - At 256 the limit refuses whatever the compute: rank saturation at `blocks.0.mixer.wq` (P410).
   - The binding side at V = 64 is the GDN / KDA per-head gates. Their transpose has 4·(V/2) = 128 particles, and its
     regression can use all 2BP joint forward columns (step and held-out, P411). So only B = 1 (64 columns) clears both
@@ -460,6 +462,8 @@ contingency, $1,283 at $2 and $962 at $1.5 per GPU-h; at 16 (the cubic law's exp
   tolerance (on the band's farthest endpoint) and the regret logic are kept, on the estimated band; the power screen
   is best case. The committed export's fields were renamed to this schema by hand (its refusals unchanged, all κ
   undetermined); it stays stale.
+- 2026-11-24, before any run (κ limit-direct referee): κ's limit ran master's init (N(0, 1/fan_in), decay_bias
+  N(0, 1)), eps 1e-12 and no weight decay; it now runs the trained proxy's, from the trace (`Traced.base_values`).
 - 2026-11-24, before any run (referee of the crossover demo): a "none" width drift needs every stepped sign read past
   its hard-uses crossover at the run's shape (`predictions.plateau`); none is, so the Engine and μP cells on dense, GDN
   and KDA are undetermined, not tested; SP's "falls" stands.
