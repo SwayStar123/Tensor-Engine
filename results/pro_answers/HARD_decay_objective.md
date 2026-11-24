@@ -1,17 +1,17 @@
 # HARD: what should the engine's weight-decay rule preserve?
 
-Lead answer, 2026-11-24, revised after an independent referee (`HARD_decay_objective_parts/referee.md`, ten
-must-fix items, all applied). Theory first; the runs in section 6 validate predictions and are no source of any
+Lead answer, 2026-11-24, revised after an independent referee (`HARD_decay_objective_parts/referee.md`). Theory first; the runs in section 6 validate predictions and are no source of any
 rule. Part reports are in `HARD_decay_objective_parts/`; the validation script and its raw outputs in
 `HARD_decay_objective_scripts/`. No engine code was changed.
 Tags: **PROVED** (elementary proof here, not formalised), **CONDITIONAL**, **HEURISTIC**, **OPEN**.
 
 ## 0. Answer
 
-1. **Where one copy's step is the size of its stored weight at its use (`rho = 0`), every objective is the shipped
-   rule**: `lr*wd` with no width or depth exponent, `lr*wd*steps = c` along batch and duration. That covers
-   embeddings, readouts, biases, hidden matrices along width, and every block parameter at alpha = 1. Width is
-   uncontested in the literature as well.
+1. **Where one copy's step is the size of its stored weight at its use (`rho = 0`), the horizon, per-copy and
+   fixed-point rules are one rule, the shipped one**: `lr*wd` with no width or depth exponent, `lr*wd*steps = c`
+   along batch and duration. That covers embeddings, readouts, biases, hidden matrices along width, and every block
+   parameter at alpha = 1. The entrywise readings (P_par `n^-1/2`, "init" `n^-1` on hidden matrices) differ there
+   and are not transfer rules on width (4.2, 4.6); no paper states either.
 2. **The objectives part only on `rho > 0` groups**: at alpha < 1 the block matrices `W_v, W_o, W_up, W_down` and
    pre-norm gains (`rho = 1 - alpha`), and in-stream post-norm gains (`rho = 1`). A decayed weight there has three
    dimensionless numbers and one knob:
@@ -19,7 +19,8 @@ Tags: **PROVED** (elementary proof here, not formalised), **CONDITIONAL**, **HEU
      rule, `lr*wd ~ X^0`;
    - the step's share of the box, `Pi = |u|max/(wd*s)`: held by the **per-copy / fixed-point** rule,
      `lr*wd ~ X^-rho` (CompleteP's `L^(alpha-1)`, the blind solver's `wd ~ 1`);
-   - the random-walk radius, `q/(lr*wd)`: held by the **equilibrium ("init")** rule, `lr*wd ~ X^(-2 rho)`.
+   - the random-walk radius, `q/(lr*wd)`: held by the **equilibrium ("init")** rule, `lr*wd ~ q` (`X^(-2 rho)` for a gain or vector; a further `n^-1` for
+     a matrix, entrywise).
 3. **Theory.** T is the only exponent whose constant survives in the fixed-step limit (Theorem 1); the other two
    switch the group's decay off there. T's limit is not uniform in the horizon: `|W| <= s (e^-c + Pi)` with
    `Pi ~ X^-rho` (Theorem 2, a bound), so once the init remnant is gone the weight is at most its box, which shrinks
@@ -36,7 +37,7 @@ Tags: **PROVED** (elementary proof here, not formalised), **CONDITIONAL**, **HEU
    either way the reading must be explicit and CLAUDE.md's step 6 reworded.
 5. **#421.** `wd ~ L` on the in-stream gain is T, correct in the limit at fixed `c`; `wd ~ 1` is the per-copy
    reading, not an engine bug; `wd ~ L^-1` is the equilibrium reading, which #421's lead first shipped (`6806e41`)
-   and which is the lr-consistent one for a gauge radius at long horizons. The radius of this gain is close to a
+   and which under tangent steps is the lr-consistent one for a gauge radius at long horizons. The radius of this gain is close to a
    gauge (section 4.3), so the cleanest fix is none of the three: do not decay it, or fix its radius.
 
 ## 1. Setup
@@ -225,8 +226,8 @@ Premises: (i) per-copy init contributions to the stream of size `L^-alpha`, inde
 Per copy the match is `d = L^(alpha-1)`. On the stream, one step's decay moves `d * (L^(1/2-alpha) + trained
 part)`, at most `Theta(d)` for alpha in [1/2, 1], against the update's `Theta(1)`: the decay's stream displacement
 is within the update's iff `d <~ 1`, and equal in order at alpha = 1/2 from the first step. So at alpha = 1/2
-"decay the size of the update" is `L^-1/2` per copy and `L^0` on the stream; at alpha = 1 both are `L^0`
-(`rho = 0`). Width is the same statement with fan-in for depth: P_par's `n^-1/2` against `n^0` after the fan-in sum.
+"decay the size of the update" is `L^-1/2` per copy and `L^0` on the stream; at alpha = 1 the per-copy match is `L^0`
+(`rho = 0`) and the stream bound `d <~ 1` agrees. Width is the same statement with fan-in for depth: P_par's `n^-1/2` against `n^0` after the fan-in sum.
 
 Exact model (P_copy at fixed steps): `f = L^-1/2 sum_l w_l phi_l`, fixed independent unit features, `w_l(0) = 1`,
 sign step with lr `eta_0 L^-1/2`. Each step moves `f` by `Theta(1)`; decay maps the held part to `(1 - d)` times
@@ -268,12 +269,12 @@ Under T, `Pi = Pi_0 (X/X_0)^-rho`. **PROVED consequences:**
   fixed-`t` limit holds only for `t*d < ln L + const`: `stream_map.TRANSPORT`'s per-entry step over a fixed number
   of steps failing in time.
 
-**CONDITIONAL (the collapse):** the radius actually falls as `X^-rho`, and a base constant tuned with the weight
-held by its steps does not transfer, only if the learned part sits at a size-free fraction of the box, i.e. the
-updates are coherent over `1/d` steps. That is the engine's open `K_a` question; the Lemma does not give it. With
-an incoherent learned part the weight is `max(remnant, eta U sqrt(K_a/(2d)))`, also `~ X^-rho` under T but far
-below the box (so a base with `Pi_0 > 1` can still be remnant-dominated: section 6.2's `c = 1` run has `Pi_0 = 4`
-and transfers).
+**CONDITIONAL (how far below the remnant-free ceiling):** once the remnant is gone the weight is its learned part,
+`eta * EMA(u)`, which carries the lr's `X^-rho` whether the updates are coherent (at the box, `eta U/d`) or not
+(`eta U sqrt(K_a/(2d))`, far below it). Coherence over `1/d` steps, the engine's open `K_a` question, sets the
+level and the onset, not the exponent: a base with `Pi_0 > 1` whose learned part is incoherent is still
+remnant-dominated (section 6.2's `c = 1` run has `Pi_0 = 4` and transfers). What the function loses when the
+radius falls is not derived here.
 
 For `rho = 0`, `Pi = Theta(1)` and nothing obstructs a time-uniform limit; none is proved
 (`docs/research/uniform_in_time.md` is SGD without decay): **OPEN**.
@@ -310,15 +311,18 @@ UNVERIFIED, not used). At `c >= 5` the remnant is below 1%: a `rho > 0` group un
 - Coherence: frozen `u = sign(v w^T)` with E's `d = c eta_0^2/n` tends to operator norm `n/(c eta_0)` after `~n`
   steps, where `d = c` gives `eta_0/c`. The undecayed muP run has operator norm `eta_0 t` anyway; E's fault there
   is that it does not act.
-- **Exactly scale-invariant weight, long horizon.** The function sees `W/|W|`; the functional step is `eta U/R`.
-  In equilibrium the per-step angle is `sqrt(2d/K_a)` whatever the lr (`rotational_equilibrium.md`, Table 1
-  [main:219-238]). It equals the lr rule's design step `X^-rho` iff `d ~ X^(-2 rho) = q`: the equilibrium rule. T
-  gives an angle `Theta(1)` per copy (summed over `L` in-stream gains: `L` times the budget), P_copy
-  `X^(-rho/2)`. So for a gauge radius past its relaxation time only E leaves the lr rule standing; this is what
-  `6806e41` shipped for the in-stream gain before the per-step rule replaced it. Caveats: under Adam the step is
-  not tangent and `K_a = Theta(1)` is unproved (`decay_adam_tangent_orbit`); E's relaxation takes `~1/q` steps
-  (`L^2` for the in-stream gain), before which it does nothing; at a fixed horizon T's radius `e^(-ct) s` is an
-  implicit lr warm-up `e^(ct)`, the same at every size.
+- **Scale-invariant vector group (a gain whose radius is a gauge), long horizon, tangent incoherent steps.** The
+  function sees `g/|g|`; the functional step is `eta U/R`. In equilibrium the per-step angle is `sqrt(2d/K_a)`
+  whatever the lr (`rotational_equilibrium.md`, Table 1 [main:219-238]). It equals the lr rule's design step
+  `X^-rho` iff `d ~ X^(-2 rho)`, the equilibrium rule (for a vector `q = X^(-2 rho)`). T gives an angle `Theta(1)`
+  per copy (summed over `L` in-stream gains: `L` times the budget), P_copy `X^(-rho/2)`. So for such a group past
+  its relaxation time only E leaves the lr rule standing; `6806e41` shipped this for the in-stream gain before the
+  per-step rule replaced it. Scope: for a matrix the angle is Frobenius and the design step is aligned (low rank),
+  so the comparison does not carry over (it would ask `d ~ n^-1` on width, where an aligned step's `K_a` is
+  large); not claimed. Caveats: under Adam the step is not tangent and `K_a = Theta(1)` is unproved
+  (`decay_adam_tangent_orbit`); E's relaxation takes `~1/q` steps (`L^2` for the in-stream gain), before which it
+  does nothing; at a fixed horizon T's radius `e^(-ct) s` is an implicit lr warm-up `e^(ct)`, the same at every
+  size.
 - **Sphere** (incoherent steps): a fixed-radius sphere at the engine's lr rotates by `theta^2 = q` per step, memory
   `~1/q` steps: it realises E's `d = q/2`, not T's memory. With a persistent direction the memory is `q^-1/2`.
 
@@ -350,7 +354,8 @@ optional: the reading is explicit, each group's `rho` is exported, and the princ
 
 For T as default: it is the derivation in the engine's limit (fixed steps on width and depth, fixed `c` on
 duration); no coefficient moves; `lr*wd` stays shared. Against: at `c >= 5` its `rho > 0` groups run on the box,
-and its failure there is a collapse, where the per-copy rule's failure at small `c` is a fading decay.
+and what was measured there is the radius falling with size (no function or loss measurement), where the
+per-copy rule's failure at small `c` is a fading decay.
 
 1. **Coefficients that move by default: none.** #421's `wd ~ L` on the in-stream gain and bias stands.
 2. **Principle text** (claim `weight_decay_equilibrium`, `Optimizer.weight_decay`, `parameterize`, README, findings
@@ -419,8 +424,8 @@ seeds; the allowance at these sizes is the engine's `SMALL_SIZES = 0.25`, borrow
 statistics.
 
 **6.1 A fixed `lr*wd` has a size-independent function-space effect** (Theorem 1 (i), Proposition 1). Statistic:
-`|f_decayed - f_undecayed| / |f_undecayed - f_init|` on a 64-input probe after `T` steps, the two arms sharing
-every seed, base `lr*wd = 0.32/T`. The zero is calibrated: two undecayed runs are bit-equal, asserted in every
+`|f_decayed - f_undecayed| / |f_undecayed - f_init|` on a 64-input probe after a number of steps, the two arms sharing
+every seed, base `lr*wd = 0.32/steps`. The zero is calibrated: two undecayed runs are bit-equal, asserted in every
 cell. Prediction: slope 0 along the axis under T.
 
 | case, decayed class | steps | slope under T |
@@ -448,7 +453,7 @@ relu MLPs (degree 1), so by 4.3 the whole effect can be the last gain's; the gai
 **6.2 The radius at the end of the horizon.** RMS entry of the decayed class after 400 steps at base
 `lr*wd*steps = c`. Box `= lr/(lr*wd)` (`|u|max = 1`).
 
-`c = 1` (Theorem 2, limit regime; base `Pi_0 = 4`): T predicts the remnant `e^-1 = 0.37` of the init at every
+`c = 1` (remnant-dominated; base `Pi_0 = 4`): T predicts the remnant `e^-1 = 0.37` of the init at every
 depth; the other two predict their own retention `e^(-1/ratio^k)` (rising, not a power law).
 
 | class | objective | radius at ratio 1, 2, 4, 8 | T's slope |
@@ -505,7 +510,7 @@ At `c = 1` the horizon rule is the depth-invariant one.
 The base gains sit at 0.09 with the box at 2: the steps do not hold this radius at all (no mean update along a
 near-gauge direction), so the fixed point's saturated-mean premise fails here; P_copy's values at ratios 4 and 8
 are its remnant `e^(-10/ratio)` = 0.08, 0.29. No objective gives a depth-flat radius; "init" would need `~L^2`
-times longer. The run was stopped after the gains' rows.
+times longer.
 
 **What the runs do not show.** Whether a tuned constant's *optimum* transfers (no loss optimum was located: the
 GPU wd-transfer test, todo); batch or duration; SGD; more than one architecture per class; ratios beyond 8;

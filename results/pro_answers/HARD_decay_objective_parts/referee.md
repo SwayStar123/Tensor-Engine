@@ -223,3 +223,82 @@ groups run outside T's window, the omitted `c = 40` rows show the per-copy rule 
 a third reading for gauge groups. After M1-M3 and M8-M9 are fixed, the honest summary is: three dimensionless
 numbers, one knob, the default is a choice; the engine states which one it holds and exports the other two
 exponents per group. That is implementable and general as specified, once S7, S8 and S13 are closed.
+
+## Re-review
+
+Second pass, 2026-11-24, on the rewritten document (522 lines). Same rules: read only. "doc:N" now refers to the
+rewrite. Every row of 6.1, 6.2 and 6.3 was recomputed from the jsonl files, including
+`radius_postnorm_depth_10_2000.jsonl` and the alpha = 1/2 pre-norm gain rows.
+
+Verdict: M1-M10 are resolved. One new must-fix came in with the rewrite (R-M1), plus four should-fix items.
+Sections 0 and 5 now state the recommendation as a judgement, with the case against it, which is what the theory
+supports.
+
+### Status of the first report's items
+
+| item | status | where |
+|---|---|---|
+| M1 P_net = T | resolved: Proposition 1 is now the inequality `d <~ 1` on the stream, the `P_net` column is gone | doc:220-229; residue in R-S2 |
+| M2 window sign | resolved: `c + ln(Pi_0)` in 4.4 and 4.7; `DECAY_BOX` now says "where exp(-c) is below P" | doc:261, 329, 374 |
+| M3 bound vs collapse | resolved: Lemma PROVED, collapse CONDITIONAL, the `Pi_0 = 4` run named; residue in R-S1 | doc:254-276 |
+| M4 omitted rows | resolved: all radius rows are in the tables | doc:454-482 |
+| M5 V-shaped slopes | resolved: reported as "V-shaped" / "retention", the factor 7.5 called a miss | doc:477-478, 491-493 |
+| M6 one measurement per row | resolved: only the T column is tabled, linearity said outright | doc:421-444 |
+| M7 unbolded misses | resolved | doc:443-444 |
+| M8 item 10 vs 4.4 | resolved: 4.5 gives the range, section 5 gives the case against T | doc:292-295, 351-353 |
+| M9 gauge radius and E | resolved, with a norm problem: R-M1 | doc:313-321 |
+| M10 "every paper" | resolved: "most papers" | doc:163-164, 407-408 |
+| S1, S3-S5, S7-S11, S13-S15 | resolved | doc:203-206, 336-338, 322-323, 417-419, 97-99, 398-404, 395-397, 123, 148, 362-380, 132, 334-338 |
+| S2 two definitions of `Pi` | mostly resolved (doc:49-55); `q` stays entrywise, which causes R-M1 | |
+| S6 gain rows | disclosed, not fixed (no new run): acceptable | doc:445-446, 512 |
+| S12 SGD cells | pointed to, not tabulated: acceptable | doc:110-113 |
+
+Arithmetic checked and correct: 4.5's range (`c^(1/rho)`: 5 to 40 at `rho = 1`, 25 to 1600 at `rho = 1/2`); the box
+columns (pre-norm gains 0.1, 0.071, 0.05, 0.035 and 0.1, 0.14, 0.2, 0.28); the retention figures (`e^(-10/4)` = 0.08,
+`e^(-10/8)` = 0.29, `e^(-40/16)` = 0.08, `e^(-40/64)` = 0.54); the factors 1.4, 11 and 7.5; every tabled radius
+and slope. `torch_bridge.py:91` is as cited.
+
+### Remaining MUST-FIX
+
+**R-M1. "For `rho = 0` every objective is the shipped rule" is false by the document's own table, and 4.6 mixes
+norms.**
+- doc:11-13 says all objectives coincide on `rho = 0` groups, "hidden matrices along width" included. doc:82-84
+  has, for exactly those rows, T `1`, P_par `n^-1/2`, E `n^-1`. doc:95-97 repeats it ("init" gives hidden `1` where
+  T gives `n`).
+- doc:22 states the equilibrium rule as `lr*wd ~ X^(-2 rho)`, and doc:315 writes `X^(-2 rho) = q`. `q` is defined
+  entrywise (doc:54), so `q = n^-1 X^(-2 rho)` for a matrix; the identity holds for gains and vectors only.
+- The same slip is in 4.6's argument: the equilibrium angle `sqrt(2d/K_a)` is a Frobenius angle, the "design
+  step `X^-rho`" is read at the use. For a matrix the two differ by `n^-1/2`, so the "iff" as written would also
+  demand `d ~ n^-1` on a scale-invariant hidden matrix along width, where `rho = 0`. Either that is the claim
+  (then item 1 of section 0 is wrong for every weight feeding a norm), or the argument needs the aligned
+  low-rank step's large `K_a` to rescue it (then say so and restrict the "iff" to vector groups).
+Fix: item 1 should read "T, P_copy and N coincide; P_par and E differ on width and are not transfer rules there
+(4.5, 4.6)", and 4.6 should state its norm and its scope.
+
+### Remaining SHOULD-FIX
+
+**R-S1. The conditional-collapse paragraph contradicts itself.** doc:271-273: the radius falls as `X^-rho` "only
+if" the learned part is a size-free fraction of the box. doc:274: with an incoherent learned part the weight is
+`eta U sqrt(K_a/(2d))`, "also `~ X^-rho` under T". So the exponent of the fall is the same in both cases once the
+remnant is gone; what coherence decides is the level, hence the `c` at which the remnant loses. (The incoherent
+level fits the base: `1e-2 * sqrt(1/0.2) = 0.022` against the measured 0.023 at `c = 40`.) Reword: the fall is
+conditional on a learned part that carries the lr's exponent; its onset depends on coherence. The measured
+exponent is still about twice that, as doc:488-490 says.
+
+**R-S2. doc:228-229, "at alpha = 1 both are `L^0`".** Per copy, yes. On the stream the first-step match would be
+`L^(1/2)`; `L^0` is the bound `d <~ 1`, reached only once the trained part of the held content is `Theta(1)`.
+Say "the bound", not "the match".
+
+**R-S3. "Collapse" in section 5 (doc:352-353) is measured on the radius only.** No run measures the function or
+the loss under T at `c = 40`; for a near-gauge radius (4.3) a small radius is not by itself a failure. Say "a
+shrinking radius (function effect not measured)".
+
+**R-S4. doc:451 still labels the `c = 1`, `Pi_0 = 4` run "limit regime".** By 4.4 it is remnant-dominated with the
+box open; use that wording.
+
+### NIT
+
+- doc:3-4: "ten must-fix items, all applied" belongs in the commit message, not the document.
+- doc:39: "lr-consistent" should carry 4.6's Adam caveat in a word ("under tangent steps").
+- doc:508: "The run was stopped after the gains' rows" explains nothing a reader needs.
+- `T` is still the objective, the step count (doc:422) and, in the Loshchilov-Hutter line, epochs.
