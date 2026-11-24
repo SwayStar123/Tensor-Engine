@@ -19,8 +19,10 @@ depth axis it grows along, e.g. {"h": "depth"}; the container's other children (
 blocks. Found by building at depths 1 and 2 (the parameters the deeper build adds are copies of a block,
 `repeated_blocks`, paired by executed structure, not attribute names) or declared with ``stacks`` (a container holding
 only blocks). The model is traced with one block per stack; residual adds inside a stack become residual ops on its
-stream and every block's parameters map to the representative block's rules by block-relative path, so blocks that
-name their attributes differently are refused.
+stream, a map of the stream the block reads it through from there on (post-norm's ``LN(x + f(x))``) continues it
+(`_Builder.continue_streams`), and every block's parameters map to the representative block's rules by
+block-relative path, so blocks that name their attributes differently are refused. A found stack's graph is also
+checked against the deeper build.
 
 Modelling notes: a fixed constant or table added is an offset (O(1) whatever its magnitude); BatchNorm is a norm over
 batch x positions per channel (in eval mode a fixed per-channel affine map from the buffers); pools and position
@@ -91,6 +93,7 @@ from .primitives import PRIMITIVES, of
 from .primitives.base import MASKED, ZERO, PairCounts, visible_counts
 from .primitives.offset import selected_table, slot_rows, table_axes
 from .primitives.stop_gradient import StopGradient
+from .roles import maps_stream
 from .sde import B
 from .topk_dispatch import canonical_routes
 from .torch_bridge import param_groups
@@ -1170,6 +1173,8 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     Its output and the gradients of a deterministic scalar projection are checked against the module.  Random
     operations use the same fixed RNG seed on both executions (the module's train/eval state is preserved).  Pass
     ``check=False`` only when deliberately tracing an op or input which :class:`GraphModel` cannot execute.
+    A stack found from a depth axis is checked at its deeper build too (`assumptions.structural_depth` says which
+    were); a value leaving a stack with its stream's features that is not the stream is refused in every trace.
     Returns:
         A :class:`Traced` bridge containing the structural graph, base sizes, and
         methods that apply rendered rules. The trace assumes the builds differ
@@ -1207,6 +1212,7 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
                 raise FrontendError(f"stack {prefix!r} grows along two axes, {found[prefix]!r} and {a!r}")
             stack_members[prefix] = order[prefix]
         outside = {**repeated, **outside}
+    deeper = {a: (built[a], axes[a][1]) for a in dict.fromkeys(found.values())}
     axes = {a: (*v, _third_value(a, *v)) for a, v in axes.items() if a not in found.values()}
     stacks = {**found, **(stacks or {})}
     with _fixed_rng(2):     # the other builds' draws and examples are those of a trace without third builds
@@ -1225,24 +1231,26 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
         gms.append(gm)
         records.append(record)
         exact_records.append(_exact_record(gm, inputs))
-    carried, recorded = {}, {}     # in the canonical forms the builder reads, and in a recorded module's FX graph
-    for a in dict.fromkeys(found.values()):
+    carried_at, recorded = {}, {}     # in the canonical forms the builder reads, and in a recorded module's FX graph
+    for model, _ in deeper.values():
         with _fixed_rng(3):
-            inputs = example(built[a])
-        deeper, _ = _canonical_trace(built[a], inputs, use_export)
-        carried |= stream_positions(deeper.graph.nodes, lambda n: node_block(n, outside))
-        recorded |= stream_positions(_symbolic_trace(built[a], inputs).graph.nodes, lambda n: node_block(n, outside))
+            inputs = example(model)
+        gm, _ = _canonical_trace(model, inputs, use_export)
+        carried_at |= stream_positions(gm.graph.nodes, lambda n: node_block(n, outside))
+        recorded |= stream_positions(_symbolic_trace(model, inputs).graph.nodes, lambda n: node_block(n, outside))
     builder = _Builder(dict(axes), models, gms, records, exact_records, layouts, free or {}, stacks,
                        outside, _rotary_candidates(gms, models, exact_records),
-                       dict(redraw.named_parameters(remove_duplicate=False)), carried, pretrained)
+                       dict(redraw.named_parameters(remove_duplicate=False)), carried_at, pretrained)
     builder.result.build_axes = tuple(base)
     builder.result.stream_carried = recorded
     builder.result.stack_blocks = {prefix: next(name for name, _ in models[0].get_submodule(prefix).named_children()
                                                 if name not in outside[prefix]) for prefix in stacks}
+    builder.witnessed = set(found) if check else set()
     builder.run()
     _check_families_consumed(models, builder.attached)
     builder.g.stated.extend(traced_power_law(a, v) for a, v in axes.items() if v[2] != v[1])
-    builder.g.stated.extend(structural_depth(a) for a in sorted(set(stacks.values())))
+    builder.g.stated.extend(structural_depth(a, deeper[a][1] if check and a in deeper else None)
+                            for a in sorted(set(stacks.values())))
     if probe_loss is not None:
         _probe_effective_positions(builder, examples, probe_loss)
     for prefix in stacks:
@@ -1271,8 +1279,46 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     builder.result.bases.update(recorded_bases)
     builder.result.build_with_keywords = build_with_keywords
     if check:
+        streams = builder.kept_shapes(records[0])
+        _check_stack_edges(models[0], examples[0], stack_members, streams)
         _check_graph(builder.result, models[0], examples[0], gms[0], exact_records[0])
+        for a, (model, blocks) in deeper.items():       # the repeated block is the deeper build's
+            inputs = example(model)
+            _check_stack_edges(model, inputs, stack_members, streams)     # (widths are the base's)
+            gm = _symbolic_trace(model, inputs, use_export=use_export)
+            try:
+                _check_graph(builder.result, model, inputs, gm, _exact_record(gm, inputs),
+                             builder.result.ratios({**builder.result.bases, a: blocks}))
+            except FrontendError as error:
+                raise FrontendError(f"{error} at the {a}={blocks} build: the graph's one block repeated does not "
+                                    "execute it") from error
     return builder.result
+
+
+def _check_stack_edges(model: nn.Module, inputs: tuple, members: Mapping[str, tuple[str, ...]],
+                       streams: Mapping[str, tuple[int, ...]]) -> None:
+    """Every call of a stack block in the executed module (forward hooks on its blocks) returns exactly one tensor of
+    its stream's shape (``streams``: the stacks whose stream keeps its shape), so the value the next block reads as
+    its stream (`_validate_stack_connections`: the blocks connect in sequence) is the one the graph feeds back, not a
+    value beside it in a returned structure."""
+    modules = dict(model.named_modules())
+    for prefix, shape in streams.items():
+        returned = []
+        hooks = [modules[path].register_forward_hook(lambda module, args, output, block=block:
+                                                     returned.append((block, output)))
+                 for block in members[prefix] if (path := child_path(prefix, block)) in modules]
+        try:
+            with torch.no_grad(), _fixed_rng(2):
+                model(*inputs)
+        finally:
+            for hook in hooks:
+                hook.remove()
+        for block, output in returned:
+            found = {id(t) for t in torch.utils._pytree.tree_leaves(output)
+                     if isinstance(t, torch.Tensor) and t.is_floating_point() and tuple(t.shape) == shape}
+            if len(found) != 1:
+                raise FrontendError(f"stack {prefix!r}: block {block} returns {len(found)} tensors of the stream's "
+                                    f"shape {shape}, not one: which the next block reads as the stream is not known")
 
 
 def _check_families_consumed(models: list[nn.Module], attached: set[str]) -> None:
@@ -2226,6 +2272,8 @@ def _canonical_rms_norms(gm: fx.GraphModule, record: Mapping[str, Any]) -> bool:
             with gm.graph.inserting_before(node):
                 norm = gm.graph.call_function(form, (x, shape, None, None, eps) if form is F.layer_norm else
                                               (x, shape, None, eps))
+            # where it was written: the module it is in (its stack's block)
+            norm.meta = {key: value for key, value in node.meta.items() if key not in ("val", "example_value")}
             node.replace_all_uses_with(norm)
             for dead in dict.fromkeys((node, scale, *read)):
                 if not dead.users:
@@ -2780,22 +2828,11 @@ def _signature(block: list) -> tuple:
 
 
 def _candidates(block: list, key, block_of: Callable) -> dict:
-    """A block's stream updates' operands from outside it, by position (index in the block, argument index): a residual
-    add's one such operand, or the first argument of a traced function whose primitive updates a stream."""
-    leaves, found = _leaf_functions(), {}
-
-    def outside(a):
-        return isinstance(a, fx.Node) and block_of(a) != key
-
-    for i, n in enumerate(block):
-        if op_key(n) in ("add", "iadd", *SUBTRACTIONS):
-            operands = [j for j, a in enumerate(n.args) if outside(a)]
-            if len(operands) == 1:
-                found[i, operands[0]] = n.args[operands[0]]
-        elif n.op == "call_function" and getattr(leaves.get(n.target), "stream_role", None) == "update" \
-                and n.args and outside(n.args[0]):
-            found[i, 0] = n.args[0]
-    return found
+    """The values from outside a block its outgoing values are carried from (`_block_chains`), by position: (index in
+    the block of the node reading one, its index among that node's inputs)."""
+    index = {n: i for i, n in enumerate(block)}
+    return {(index[chain[-1]], chain[-1].all_input_nodes.index(chain[0])): chain[0]
+            for chain in _block_chains(block, key, block_of)}
 
 
 def stream_positions(nodes, block_of: Callable) -> dict[str, tuple[tuple, frozenset]]:
@@ -2818,7 +2855,7 @@ def stream_positions(nodes, block_of: Callable) -> dict[str, tuple[tuple, frozen
 
 def stream_inputs(nodes, block_of: Callable, carried: Mapping[str, tuple[tuple, frozenset]]) -> dict:
     """Per block (``block_of``: a node's (stack, block), None outside every block), the node entering it as the residual
-    stream: its update operand at the positions its stack's blocks carry the stream at (`stream_positions` of
+    stream: its candidate (`_candidates`) at the positions its stack's blocks carry the stream at (`stream_positions` of
     ``nodes``, else ``carried``, read from a deeper build), else its one candidate."""
     carried = {**carried, **stream_positions(nodes, block_of)}
     found = {}
@@ -2836,9 +2873,66 @@ def stream_inputs(nodes, block_of: Callable, carried: Mapping[str, tuple[tuple, 
             streams = list(dict.fromkeys(candidates.values()))
             reason = "no deeper build shows which one the blocks carry"
         if len(streams) != 1:
-            raise FrontendError(f"stack {key[0]!r}: no unique residual stream in block {key[1]!r}: updates add "
-                                f"{sorted(a.name for a in candidates.values())}; {reason}")
+            raise FrontendError(f"stack {key[0]!r}: no unique residual stream in block {key[1]!r}: it is carried from "
+                                f"{sorted({a.name for a in candidates.values()})}; {reason}")
         found[key] = streams[0]
+    return found
+
+
+def carried_chains(nodes, block_of: Callable, carried: Mapping[str, tuple[tuple, frozenset]]) -> dict:
+    """Per block whose chains (`_block_chains`) from its stream input (`stream_inputs` with ``carried``) each lie on the
+    way to the longest: that one, the input then the block's nodes from the last one back to it. The stream's updates
+    are the adds among them: an add of the stream inside a branch (``x + f(x + cond)``) is not one. What else is read
+    of the block is `_Builder.refuse_other_feedback`'s."""
+    blocks, found = _blocks(nodes, block_of), {}
+    for key, source in stream_inputs(nodes, block_of, carried).items():
+        chains = [chain for chain in _block_chains(blocks[key], key, block_of) if chain[0] is source]
+        longest = max(chains, key=len)
+        if all(set(chain) <= set(longest) for chain in chains):
+            found[key] = longest
+    return found
+
+
+def _block_chains(block: list, key, block_of: Callable) -> list[list]:
+    """The chains (`_carried`) of block ``key``'s outgoing values (those read outside it)."""
+    leaves = _leaf_functions()
+    return [chain for n in block if any(block_of(user) != key for user in n.users)
+            for chain in _carried(n, key, block_of, leaves)]
+
+
+AFFINE_NORMS = (F.layer_norm, F.rms_norm)      # their first argument is the data, the others its gain and bias
+
+
+def _carried(n, key, block_of: Callable, leaves: Mapping) -> list[list]:
+    """The ways ``n`` is carried from outside block ``key``, each the outside node then the nodes from ``n`` back to it:
+    through the skip of an add (the operand its other one is computed from; where neither is, either one, from outside
+    the block or itself carried so: ``x + f(x) + g(x)``; a subtraction's minuend), the stream of a stream-update call,
+    the data operand of an affine norm and the one value input of any other node (none through a node of several), with
+    an update on the way (a block that is no residual has none)."""
+    found, todo = [], [([n], False)]
+    while todo:
+        chain, updated = todo.pop()
+        m = chain[-1]
+        if block_of(m) != key:
+            if updated:
+                found.append([m, *chain[:-1]])
+            continue
+        operands = [a for a in m.args[:2] if isinstance(a, fx.Node)]
+        update = m.op == "call_function" and getattr(leaves.get(m.target), "stream_role", None) == "update"
+        if op_key(m) in ("add", "iadd", *SUBTRACTIONS):
+            skips = [a for a in operands[:1 if op_key(m) in SUBTRACTIONS else 2]
+                     if any(a in _ancestors([b]) for b in operands if b is not a)]
+            if not skips:       # an operand from inside must carry an update of its own
+                todo.extend(([*chain, a], block_of(a) != key) for a in operands)
+                continue
+        elif update:
+            skips = operands[:1]
+        elif m.op == "call_function" and m.target in AFFINE_NORMS:
+            skips = [node_argument(m, "input", 0)]      # the data, not a gain or bias
+        else:
+            skips = [a for a in _value_inputs(m) if not size_read(a)]       # (not a shape it is laid out by)
+        if len(skips) == 1:
+            todo.append(([*chain, *skips], updated or update or op_key(m) in ("add", "iadd", *SUBTRACTIONS)))
     return found
 
 
@@ -3110,9 +3204,9 @@ def _permutation_order(node: fx.Node, rank: int) -> list[int]:
 
 class _Builder:
     def __init__(self, axes, models, gms, records, exact_records, layouts, free, stacks, outside, rotary, redraw,
-                 carried, pretrained=None):
+                 carried_at, pretrained=None):
         self.axes, self.models, self.gms, self.records = axes, models, gms, records
-        self.carried = carried               # stack -> its stream's positions in a block (`stream_positions`)
+        self.carried_at = carried_at         # stack -> its stream's positions in a block (`stream_positions`)
         self.rotary = rotary                 # add -> its rope reading (`_rotary_candidates`)
         # node -> the candidates reading it, for the nodes only candidates read (a rotation two of them share too)
         inner = _read_only_by(gms[0], {name for add, match in self.rotary.items() for name in match["read"] - {add}},
@@ -3135,6 +3229,10 @@ class _Builder:
         self.layouts, self.free, self.stacks = layouts, free, stacks
         self.stream_input: dict[str, str] = {}     # stack container -> name of the node that enters it
         self.streams: dict[str, Value] = {}        # stack container -> its stream value
+        self._ancestors: dict = {}                 # `ancestors`
+        self.handed_on: list[tuple] = []           # `note_feedback`
+        self.witnessed: set[str] = set()           # stacks whose deeper build is executed (`hand_on`)
+        self.carried: dict[str, set[str]] = {}     # stack container -> its block's carried chain (`carried_chains`)
         self.current_stack: str | None = None
         self.g = Graph()
         self.dims: dict[tuple[int, ...], Dim] = {}
@@ -3424,9 +3522,10 @@ class _Builder:
         return None if block is None else block[0]
 
     def find_stream_inputs(self, nodes) -> None:
-        """For each stack, the name of the node whose value enters it as the residual stream (`stream_inputs`)."""
-        found = stream_inputs(nodes, lambda n: node_block(n, self.traced.stack_outside), self.carried)
-        self.stream_input = {key[0]: n.name for key, n in found.items()}
+        """For each stack, the name of the node whose value enters it as the residual stream, and its carried chain."""
+        chains = carried_chains(nodes, lambda n: node_block(n, self.traced.stack_outside), self.carried_at)
+        self.stream_input = {key[0]: chain[0].name for key, chain in chains.items()}
+        self.carried = {key[0]: {n.name for n in chain} for key, chain in chains.items()}
         missing = set(self.stacks) - set(self.stream_input)
         if missing:
             raise FrontendError(f"no residual add found in stacks {sorted(missing)}")
@@ -3450,6 +3549,99 @@ class _Builder:
             self.streams[prefix] = replace(x, tensor=self.g.stream(x.tensor, stack_stream(prefix), depth=depth))
         self.g.base_depths[self.streams[prefix].tensor.name] = 1     # the base build has one block per stack
         self.record_layout(self.streams[prefix])
+
+    def continue_streams(self, n) -> None:
+        """Where node ``n`` reads a stack's stream through a map of it the block applies (`continuation`), the stream
+        continues there (a stream_map op), measured at the map's own node."""
+        for m in _value_inputs(n):
+            prefix = self.stack_of(m)
+            x = self.continuation(m, prefix) if prefix in self.streams else None
+            if x is not None:
+                mapped = self.g.stream_map(self.stream_head(prefix), x.tensor, x.tensor.name + ".stream")
+                self.values[m.name] = replace(x, tensor=mapped)
+                self.traced.tensor_nodes[mapped.name] = m.name
+                self.record_layout(self.values[m.name])
+
+    def note_feedback(self, n) -> None:
+        """Record what ``n`` reads from a stack it is outside of (`hand_on`)."""
+        for m in _value_inputs(n):
+            if self.stack_of(m) != self.current_stack:
+                self.hand_on(n.name, m)
+
+    def hand_on(self, reader: str | None, m) -> None:
+        """Record node ``m`` of a stack if it has the stack's stream's features, read outside the stack by ``reader``
+        or by nothing (None; unless the stack's deeper build executes the feedback edge, so an unread value is dead):
+        what the block may hand on (`refuse_other_feedback`, once its last update is known)."""
+        prefix = self.stack_of(m)
+        if reader is None and prefix in self.witnessed:
+            return
+        x = self.values.get(m.name)
+        if prefix in self.streams and isinstance(x, Value) and x.tensor is not None and x.kind == "float" \
+                and x.tensor.dims == self.streams[prefix].tensor.dims:
+            self.handed_on.append((prefix, reader, m.name, x.tensor))
+
+    def refuse_other_feedback(self) -> None:
+        """A block hands the next one a value it computes with its stream's features: the graph's repeated block feeds
+        back the stream after its last update (`roles.Block.output`), so any other such value read outside the stack
+        or left unread (an earlier state of the stream, a map out of its coordinates, a value beside it, computed from
+        the stream or not) may be what the module feeds back instead, which one traced block cannot tell."""
+        for prefix, reader, read, tensor in self.handed_on:
+            head = self.stream_head(prefix)
+            if tensor is not head:
+                where = f"{reader} reads" if reader is not None else "nothing in this trace reads"
+                raise FrontendError(
+                    f"stack {prefix!r}: {where} {read} ({tensor.name}), computed in the block with the stack's "
+                    f"stream's features, where the block's last stream update is {head.name}. If the block hands it "
+                    "on, the stack is not that block repeated; a value beside the stream (an auxiliary head, an "
+                    "earlier state) cannot be told from it in one traced block")
+
+    def ancestors(self, n) -> set:
+        if n not in self._ancestors:
+            self._ancestors[n] = _ancestors([n])
+        return self._ancestors[n]
+
+    def kept_shapes(self, record) -> dict[str, tuple[int, ...]]:
+        """Per stack whose block hands on its stream at the shape it entered with (not a depth stack, which grows; a head
+        with no node of its own is read as kept), that shape in the build ``record`` holds."""
+        out = {}
+        for prefix in self.stacks:
+            shape = tuple(record[self.stream_input[prefix]].shape)
+            head = self.traced.tensor_nodes.get(self.stream_head(prefix).name)
+            if head is None or tuple(record[head].shape) == shape:
+                out[prefix] = shape
+        return out
+
+    def stream_head(self, prefix: str) -> Tensor:
+        """The stack's stream after its last update so far."""
+        start = self.streams[prefix].tensor
+        return next((op.output for op in reversed(self.g.ops)
+                     if of(op).stream_role == "update" and Graph.stream_of(op.output) is start), start)
+
+    def continuation(self, m, prefix: str) -> Value | None:
+        """The value of node ``m`` if it is the stack's stream mapped: its head in its own coordinates
+        (`roles.maps_stream`), every read of that head on the way to ``m`` (the block reads its stream again only
+        through the map, so the map's value is its stream from there on). Refused where the block reads its stream
+        so through a map `roles.maps_stream` does not admit."""
+        x = self.values.get(m.name)
+        if not isinstance(x, Value) or x.tensor is None or x.kind != "float" or self.is_stream(x, prefix):
+            return None
+        head = self.stream_head(prefix)
+        if x.tensor.dims != head.dims:
+            return None
+        entered = head is self.streams[prefix].tensor         # the head and its copies (a cast)
+        held = [self.groups[name][0] for name, v in self.values.items() if name in self.groups
+                and (isinstance(v, Value) and v.tensor is head or entered and name == self.stream_input[prefix])]
+        reads = [user for source in held for user in source.users
+                 if user not in held and source in _value_inputs(user)]        # (not its shape's)
+        if not held or any(user not in self.ancestors(m) for user in reads):
+            return None
+        if maps_stream(self.g, x.tensor, head) is None:
+            raise FrontendError(
+                f"stack {prefix!r}: the block reads its stream {head.name} only through {m.name} from there on, which "
+                "is no map of it `roles.maps_stream` admits (one normaliser of the whole stream vector at a uniform "
+                "positive init gain above its eps floor, identities beside it: not a rectifier, a linear map, two "
+                "normalisers, a drawn or negative gain)")
+        return x
 
     def _updated(self, start: Tensor) -> bool:
         """Whether some stream op already updates the stream ``start`` starts."""
@@ -3490,6 +3682,8 @@ class _Builder:
         law = base_law(p, r)
         self.traced.base_init[name] = law
         self.g.init_laws[name] = law[0]         # read at build time (`Gain.entry_tail`)
+        if law[0] == "const":
+            self.g.init_constants[name] = law[1]       # a stream map's gain (`roles.maps_stream`)
 
     def parameter_use(self, tensor: Tensor, value: Value) -> Tensor:
         op = tensor.producer
@@ -3562,10 +3756,14 @@ class _Builder:
             self.current_node = n1.name
             self.groups[n1.name] = group
             first_op = len(self.g.ops)
+            self.continue_streams(n1)       # first: a stack may start at another's mapped stream
+            self.note_feedback(n1)
             if self.current_stack is not None:
                 self.start_stream(self.current_stack, n1)
             value = self.visit(n1)
             self.values[n1.name] = value
+            if not n1.users:
+                self.hand_on(None, n1)
             for op in self.g.ops[first_op:]:
                 self.alias_layout(op)
                 creator[op.output.name] = n1.name
@@ -3584,6 +3782,7 @@ class _Builder:
             if name not in observed:       # a reason recorded where it was lowered stands
                 self.hide(name, f"internal to the lowering of {node}", tuple(
                     q for q in ("forward", "grad", "delta") if (q, name) not in self.traced.unobservable))
+        self.refuse_other_feedback()
         self.hide_shared_layout_grads()
         uses = {name: [op for op in self.g.ops if op.param is param]
                 for name, param in self.g.params.items()}
@@ -5712,7 +5911,7 @@ class _Builder:
                 return self.add_param(n, x, c, n.args[k])
         self.refuse_ids_as_data(n, a, b)
         prefix = self.current_stack
-        if prefix is not None:
+        if prefix is not None and n.name in self.carried[prefix]:
             for skip, branch in ((a, b), (b, a)):
                 if self.is_stream(skip, prefix) and not self.is_stream(branch, prefix):
                     return replace(skip, tensor=self.g.residual(skip.tensor, branch.tensor, n.name, scale=ONE))

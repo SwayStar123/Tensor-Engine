@@ -2104,3 +2104,22 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   against the parameter's own init (unled forwards, unequal tied uses undetermined); the range checked at render on the
   actual share and recurrence; runs refused beside batch / duration schedules; the share measured on the shipped path
   (MoE W_down a known miss); validation rerun through the engine's decision, reported descriptively.
+- **Post-norm streams (2026-11-23, blind wave 6 class B1):** `stream_map` continues a stream at a per-block map of it
+  (the frontend finds it; post-norm BERT's FFN and post-add norms get their depth factors), `trace` checks a found
+  stack's graph against the deeper build, and `module_conformance`'s refusal of unobservable quantities names them,
+  why, and `allow_unobservable`.
+- **Post-norm streams, review round (2026-11-23):** a map's transport premise is carried by the parameters that read
+  it and maps outside it are refused; a map's op is non-lazy
+  within its stream's depth; `trace` refuses a block handing on anything but its stream, and finds a stream mapped
+  at the block's start.
+- **Post-norm streams, second review round (2026-11-23):** a map's transport is derived per composition (a rectifier
+  with a normaliser is refused) and its forward range stated separately; in-stream gains decay by every group's
+  rule, with no radius of their own (the decay objective is open, findings); `trace` finds the stream from the
+  block's outgoing value and refuses any other feedback.
+- **Post-norm streams, review 3 (2026-11-24):** transport proved as a telescoping product for one
+  normaliser per map (effective init gain uniform, positive, g² > ε), an update between any two maps; rectifiers and
+  split maps refused; the premise reaches writes through the feedback edge; `trace` follows an affine norm's data,
+  refuses ambiguous outgoing state, and follows copies by provenance.
+- **Post-norm streams, review 4 (2026-11-24):** `TRANSPORT` stated (only the no-write telescoping proved);
+  admission checks the executed axes, the exact effective gain and its dtype floor, and one map between residual
+  updates on the graph itself; `trace` checks each stack block's handed-on tensor through forward hooks.

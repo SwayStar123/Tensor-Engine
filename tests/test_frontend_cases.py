@@ -63,7 +63,7 @@ def test_the_stream_is_the_value_a_deeper_build_carries_from_block_to_block(memo
                    axes=AXES)
     (stream,) = [op for op in traced.graph.ops if op.output.name == stack_stream("blocks")]
     assert [t.name for t in stream.inputs] == ["embed.weight"]
-    with pytest.raises(FrontendError, match=r"updates add \['embed', 'memory'\]; no deeper build shows"):
+    with pytest.raises(FrontendError, match=r"carried from \['embed', 'memory'\]; no deeper build shows"):
         trace(lambda width: Carried(width, 1, memory_first), carried_example, AXES["width"], {"idx": "BT"},
               stacks={"blocks": "depth"})
 

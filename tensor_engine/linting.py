@@ -200,6 +200,8 @@ def _fading(graph, derivation) -> list[Finding]:
         out, name = op.output.name, start.output.name
         share = of(op).depth_share(op, derivation)
         sums = [s for s in (share.init, share.change) if s is not None]
+        if not sums and not share.writes:
+            continue                    # a map without parameters: its blocks write nothing of their own
         summed = mono_max(sums) - derivation.trained(out) if sums else None
         ray = None if summed is None else witness(ONE, summed)
         if summed is not None and ray is None:
