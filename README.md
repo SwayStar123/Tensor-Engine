@@ -346,12 +346,11 @@ user's code stores weights in. Crossing sizes need base values, in the analyses'
   experts are `starved`; the router too under normalised weights, not under the default raw softmax weights (checked on
   the real models; its routed write, ~k/N of an expert's, is `fading`; `docs/findings_log.md`, 2026-11-02). The router's
   init stays at its per-axis product, below its joint stable bound (`not_maximal`), because the joint-ray derivation's
-  stream sweep does not settle. GLM-4-MoE (DeepSeek-V3's sigmoid router selecting on a balancing buffer, routed plus
-  shared experts; its default `n_group = topk_group = 1`): gauges only; with growing experts the experts and the
-  router are `starved` and nothing fades, raw or renormalised (a sigmoid weight is Θ(1) whatever N); no margin finding
-  (a biased selection's margin is read at the scores, `route.SELECTION_BIAS`; open: `docs/findings_log.md`,
-  2026-11-24). Group-limited routing (`topk_group < n_group`: DeepSeek-V3's default keeps 4 of 8 groups) is refused:
-  only a group mask keeping every group, which masks nothing, is removed. DeepSeek-V3 (that MLP under multi-head
+  stream sweep does not settle. GLM-4-MoE (DeepSeek-V3's sigmoid router selecting on a balancing buffer, plus a
+  shared expert): gauges only; with growing experts the experts and the router are `starved` and nothing fades (a
+  sigmoid weight is Θ(1) whatever N); no margin finding (open: `docs/findings_log.md`, 2026-11-24). Group-limited
+  routing (`topk_group < n_group`: DeepSeek-V3's default 4 of 8) is refused; a mask keeping every group is removed.
+  DeepSeek-V3 (that MLP under multi-head
   latent attention, a fixed-rank key / value latent; traced with every group kept): gauges only, the key and value
   rescaling together against `o_proj` and `q_proj`.
 - **SD3 MMDiT** (diffusers; a joint block and the last, text-read-only one; width only): gauges, each exact at c = 2 on

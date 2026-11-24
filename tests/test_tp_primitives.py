@@ -2109,6 +2109,43 @@ def test_fixed_mono_route_matches_dim_and_torch_values_and_vjps(normalize, k):
                 torch.testing.assert_close(torch.zeros_like(finite) if grad is None else grad, finite.grad)
 
 
+@pytest.mark.parametrize("declared", [False, True])
+def test_route_limit_refuses_a_loaded_selection_bias_and_states_a_declared_constant_one(declared):
+    """The limit selects as unbiased: right under a declared `ConstantBias` (stated), refused for a loaded bias."""
+    from tensor_engine import ConstantBias, torch_ops
+    from tensor_engine.assumptions import buffer_law
+    from tensor_engine.primitives import of
+    from tensor_engine.tp.program import LimitModel
+    from tensor_engine.tp.series import Series
+    from tensor_engine.tp.tape import Node
+
+    gen = torch.Generator().manual_seed(3)
+    scores = torch.rand(2, 3, 4, generator=gen, dtype=torch.float64) + 1
+    values = torch.randn(2, 3, 4, 3, generator=gen, dtype=torch.float64)
+    g = Graph()
+    over, feature = g.dim("members", base_size=4), g.dim("feature")
+    routed = g.route(g.input("scores", over, encoding="dense"), g.input("values", (over, feature), encoding="dense"),
+                     over, g.dim("top", base_size=2), "routed", selection_bias=True, bias_buffer="balance")
+    g.loss(g.linear(routed, g.dim("out"), "W_out"))
+    if declared:
+        routed.producer.attrs["buffer_family"] = ConstantBias(0.5)
+    d = derive_for(g, SGD)
+    model = LimitModel(g, d, parameterize(d, SGD), SGD, {"members": 4, "feature": 3, "out": 2, "top": 2}, virtual=2,
+                       sample=8)
+    nodes = [Node.leaf(Series.of(scores), ("B", "P", over), scores.shape, "scores"),
+             Node.leaf(Series.of(values), ("B", "P", over, feature), values.shape, "values")]
+    if not declared:
+        with pytest.raises(LimitRefusal) as error:
+            of(routed.producer).limit(routed.producer, model, nodes, 0, "routed@0")
+        assert str(error.value) == ("route routed: the selection bias loaded from the module buffer 'balance' has no "
+                                    "limit rule (a declared `ConstantBias` selects as none)")
+        return
+    output = of(routed.producer).limit(routed.producer, model, nodes, 0, "routed@0")
+    assert ("routed@0", buffer_law(ConstantBias(0.5).law)) in model.stated
+    torch.testing.assert_close(series_at(output.value, 4),
+                               torch_ops.route(scores, values, 2, bias=torch.full((4,), 0.5, dtype=torch.float64)))
+
+
 def mono_route(top, reference=3):
     g = Graph()
     over, feature = g.dim("members", base_size=4, width=1), g.dim("feature")
