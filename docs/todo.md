@@ -434,12 +434,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 ## Next: engine theory and correctness
 
 - **P0.14 Primitive facts as abstract interpretations.** Stage 2: one dataflow driver, each analysis a domain; migrate
-  index maps and vanishing order (a `Jet` through forward and the executed pullback) first: a top distinct from "all
-  read", sound transfer through broadcasts, every rejection a stated premise; regression cases from #442's third
-  review: `[patches, cls]` read by `h[:, -16:-1].mean(1)`; a residual broadcasting a one-position stream, read `:3`;
-  z = tanh(u), u = n^-1/2 v, loss (u - z).sum(-1) + n^-1 z.sum(-1) (a cone whose exit feeds it). Stage 3: results carry
-  provenance. Open from stage 1: SpatialPool / Unfold subclass Reshape; `multiplicative_inputs` omits delta_rule's,
-  pool's and lerp's gates; `variant`, `normalises`, `applies_matrix` still default to a claim.
+  index maps and vanishing order first (a `Jet` through forward and the executed pullback, replacing
+  `Act.vanishing_order`'s float grid of zeros and slopes): a top distinct from "all read", sound transfer through
+  broadcasts, every rejection a stated premise; regression cases from #442's third review: `[patches, cls]` read by
+  `h[:, -16:-1].mean(1)`; a residual broadcasting a one-position stream, read `:3`; z = tanh(u), u = n^-1/2 v, loss
+  (u - z).sum(-1) + n^-1 z.sum(-1). Stage 3: results carry provenance. Open defaults: `research/primitive_defaults.md`
+  (lerp's gate is its parameter's, declared); Grouped and ScoreBias subclass Linear and Bias.
 - **Vehicles lost with the broadcast-stack over-read (2026-11-19).** Read on the stacked rows, MoE expert inputs are
   no contractions, and no graph tried (fixed or growing top-k, experts narrowing as granularity^-1 or ^-2, 1-3 blocks,
   shared experts, sliced inputs) gives two solver paths a case: `solve.under_read`'s BOUNDED pin (with its negative

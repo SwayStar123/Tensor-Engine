@@ -117,12 +117,13 @@ class PositionMap:
     top (nothing known). ``rows``: with the output at one position (one use) a deterministic function of the inputs at
     that same position, the parameter and that position's row of a fixed table, the table's distinct rows (1: no
     table); None: it reads another position, an uncounted table or fresh randomness. ``gathers``: the output at each
-    position is a fixed map of one input's value at some position. ``keeps``: it has its inputs' positions (their count
-    `Primitive.position_count`), also where it reads other positions; not kept, its count is the op's `position_count`
-    or not derived."""
+    position is a fixed map of one input's value at some position. ``keeps``: it has its inputs' positions, also where
+    it reads other positions; ``of``: it has input ``of``'s positions (a query's, others reading keys). Neither: its
+    positions are not derived (`Primitive.position_count` may still derive their count's scale)."""
     rows: int | None = None
     gathers: bool = False
     keeps: bool = False
+    of: int | None = None
 
 
 POSITION_WISE = PositionMap(rows=1, keeps=True)
@@ -450,9 +451,11 @@ class Primitive:
 
     def position_count(self, op: Op, counts: list):
         """The output's position count per example from the inputs' (`counts.position_counts`). Default: theirs
-        (`counts.broadcast`) where the op keeps them (`PositionMap.keeps`), else not derived (None)."""
+        (`counts.broadcast`) where the op keeps them (`PositionMap.keeps`), input ``of``'s (`PositionMap.of`), else
+        not derived (None)."""
         from ..counts import broadcast
-        return broadcast(counts) if self.position_map(op).keeps else None
+        positions = self.position_map(op)
+        return broadcast(counts) if positions.keeps else None if positions.of is None else counts[positions.of]
 
     def local_along(self, op: Op, dim: Dim, index: int) -> bool | str | None:
         """Whether input ``index``'s entry at a coordinate of ``dim`` reaches only output entries at the same coordinate
@@ -1150,21 +1153,10 @@ class Primitive:
             return self.sum_rule(op, d)
         raise TypeError(f"accumulation: op kind {self.kind!r} states no `Sums` (an engine bug)")
 
-    def gradient_positions(self, op: Op, graph: Graph) -> Mono:
-        """The P_eff of the op's weight gradient (`weight_gradient`). Default: the graph's (`Graph.positions`, at its
-        inputs' positions) times its output's position count over the one input count of the same source
-        (`counts.position_counts`); the graph's where its count is not derived, as `assumptions.USE_POSITIONS` (stated
-        there, `solve.mean_shares`) reads it; refused where no input count is its reference."""
-        from ..counts import POSITION_FREE, absolute, memo_position_counts
-        counts = memo_position_counts(graph)
-        use = absolute(counts.get(op.output.name))
-        if use is None:
-            return graph.positions
-        refs = {ref for t in graph.tensors.values() if t.producer is None and (c := counts[t.name]) != POSITION_FREE
-                and (ref := absolute(c)).source == use.source}
-        if len(refs) != 1:
-            raise DerivationError(f"{op.kind} {op.output.name}: its weight gradient's positions are not derived")
-        return graph.positions + use.scale - refs.pop().scale
+    def gradient_positions(self, op: Op, graph: Graph) -> Mono | None:
+        """The P_eff of the op's weight gradient (`weight_gradient` reads it through `use_positions`); None: not
+        derived. Default: `effective_positions`."""
+        return effective_positions(op, graph)
 
     def sum_rule(self, op: Op, d: Derivation) -> tuple[Accumulation, ...]:
         """The declared sums (`Sums.DECLARED`)."""
@@ -1287,6 +1279,27 @@ class Primitive:
         conformance test runs every primitive's case (a new primitive is measured automatically) and the
         positivity bookkeeping instruments its graph."""
         return None
+
+
+def use_positions(op: Op, graph: Graph) -> Mono:
+    """`Primitive.gradient_positions`, the graph's P_eff where it derives none (`assumptions.USE_EFFECTIVE_POSITIONS`,
+    which `solve` states there)."""
+    from . import of
+    found = of(op).gradient_positions(op, graph)
+    return graph.positions if found is None else found
+
+
+def effective_positions(op: Op, graph: Graph) -> Mono | None:
+    """The P_eff of ``op``'s output: the graph's (`Graph.positions`) on the sequence's own positions
+    (`counts.on_sequence`); its derived count where that is fixed (P_eff is at most the count) or the graph declares
+    its positions independent (P_eff the sequence's count, `Graph.seq`); None otherwise."""
+    from ..counts import absolute, memo_position_counts, on_sequence
+    if on_sequence(graph, op.output):
+        return graph.positions
+    count = absolute(memo_position_counts(graph).get(op.output.name))
+    if count is not None and count.source is None and (count.scale == ONE or graph.positions == graph.seq):
+        return count.scale
+    return None
 
 
 def coupled_examples(op: Op) -> tuple[Stated, ...]:

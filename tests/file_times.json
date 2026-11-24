@@ -572,6 +572,9 @@
  "tests/test_disk_cache.py": {
   "fast": 108.5
  },
+ "tests/test_divisor_zeros.py": {
+  "fast": 0.1
+ },
  "tests/test_dropout.py": {
   "fast": 56.5,
   "slow": 88.3
@@ -1558,6 +1561,10 @@
  "tests/test_solve_lp.py": {
   "fast": 66.1,
   "slow": 3.9
+ },
+ "tests/test_soundness.py": {
+  "slow": 108.8,
+  "fast": 0.1
  },
  "tests/test_spatial_pool_layout.py": {
   "fast": 0.1

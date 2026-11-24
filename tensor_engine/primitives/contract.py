@@ -16,9 +16,9 @@ from ..lipschitz import OpBound, extent, factor, key_count, least, spread
 from ..overlap import Carry, Role
 from ..rulelang import (COHERENT_SIZE, DX, G, INIT_COHERENT, K, X, Change, Expr, Flag, If, Input, Str, Sub, Sum,
                         SumGains, Var, activation_gain, claim, present, semantics, trained_common)
-from .base import (KEYS, POSITION, Accumulation, Dependence, Primitive, Sums, UnsupportedFirstStepError, attr_axes,
-                   count_attrs, derived_factor, first_step_keys, grown_attr_axes, passes, rescaled, same_axes,
-                   unknown_value)
+from .base import (KEYS, POSITION, Accumulation, Dependence, PositionMap, Primitive, Sums, UnsupportedFirstStepError,
+                   attr_axes, count_attrs, derived_factor, first_step_keys, grown_attr_axes, passes, rescaled,
+                   same_axes, unknown_value)
 from . import softmax
 from .gaussian_input import covariance_moments, gaussian_widths, nearest_map_inputs, shared_map_input
 from .softmax import ScoreClasses
@@ -81,8 +81,8 @@ class Contract(Primitive):
     output_factor = True
     bilinear_score = True
 
-    def position_count(self, op, counts):
-        return counts[0]      # at the queries (a pairwise input's count is its queries')
+    def position_map(self, op):
+        return PositionMap(of=0)        # at the queries (a pairwise input's are its queries')
 
     def axis_links(self, op):
         free = len(op.output.dims)                       # a, b: (*free, *over); the output: free

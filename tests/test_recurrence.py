@@ -1496,6 +1496,48 @@ def test_use_sum_noncancellation_follows_the_primitives_own_weight_gradient_posi
     assert USE_SUM_NONCANCELLATION in derivation.param_stated["ln_attn"]
 
 
+def _bias_after(reduce, seq, positions):
+    """A bias read after the sequence is pooled over growing blocks or averaged to one position."""
+    g = Graph(seq=seq, positions=positions)
+    d = g.dim("d", width=1)
+    x = g.input("x", d, encoding="dense")
+    if reduce == "pool":
+        h = g.pool(g.linear(x, d, "W"), g.linear(x, d, "W_z"), g.dim("block", compression=1), "pooled", bias=False)
+    else:
+        h = g.position_reduce(x, "mean", keepdim=True)
+    g.loss(g.linear(g.bias(h, "b"), g.dim("out"), "head"))
+    return g, next(op for op in g.ops if op.kind == "bias")
+
+
+SEQ = Mono.of(seq=1)
+
+
+@pytest.mark.parametrize("reduce, seq, positions, expected", [
+    ("pool", SEQ, SEQ, Mono.of(seq=1, compression=-1)),   # independent positions: the pooled count
+    ("mean", ONE, ONE, ONE),                              # one contribution per example
+    ("pool", SEQ, ONE, None)])                            # coherent positions pooled: not derived
+def test_a_bias_after_a_position_reduction_reads_the_derived_effective_positions(reduce, seq, positions, expected):
+    from tensor_engine.primitives.base import effective_positions
+    from tensor_engine.solve import _use_counts
+    g, op = _bias_after(reduce, seq, positions)
+    assert effective_positions(op, g) == expected
+    assert _use_counts(op, g)[1] == (positions if expected is None else expected)
+
+
+def test_a_bias_after_a_growing_global_mean_is_refused():
+    with pytest.raises(DerivationError, match="growing position reduction"):
+        derive_for(_bias_after("mean", SEQ, ONE)[0], ADAM)
+
+
+def test_a_pooled_bias_under_coherent_positions_states_its_effective_positions():
+    """A fixed declared P_eff over a growing sequence pooled: how many of the T / r positions are independent is not
+    derived (a count ratio would put it below one), so the graph's P_eff is read under a stated premise."""
+    from tensor_engine.assumptions import USE_EFFECTIVE_POSITIONS
+    stated = derive_for(_bias_after("pool", SEQ, ONE)[0], ADAM).param_stated
+    assert USE_EFFECTIVE_POSITIONS in stated["b"]
+    assert USE_EFFECTIVE_POSITIONS not in stated["W"] and USE_EFFECTIVE_POSITIONS not in stated["W_z"]
+
+
 def test_an_unknown_count_atom_is_refused():
     """A count atom other than "batch", an int, a dim, a scale or an expression is refused, not read as fixed."""
     from tensor_engine.counts import count_scale

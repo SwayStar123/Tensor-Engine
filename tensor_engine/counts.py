@@ -245,6 +245,30 @@ def position_counts(graph: Graph) -> dict[str, Positions | None]:
     return counts
 
 
+def on_sequence(graph: Graph, t) -> bool:
+    """Whether ``t`` has exactly the positions of a graph input on the sequence (no layout, or a (batch, `Graph.seq`)
+    lead), through ops keeping every positioned input's positions or one input's (`PositionMap.keeps`, `.of`)."""
+    from .rule_memo import once
+    return t.name in once(("on sequence", graph), graph, lambda: _sequence_tensors(graph))
+
+
+def _sequence_tensors(graph: Graph) -> frozenset[str]:
+    from .primitives import of
+    counts, found = memo_position_counts(graph), set()
+    for t in graph.tensors.values():
+        layout = t.physical_layout
+        if t.producer is None and (layout is None or tuple(layout[:2]) == ("batch", graph.seq)
+                                   and len(layout) == 2 + len(t.dims)):
+            found.add(t.name)
+    for op in graph.ops:
+        positions = of(op).position_map(op)
+        positioned = [x.name for x in op.inputs if counts.get(x.name) != POSITION_FREE]
+        if (positions.of is not None and op.inputs[positions.of].name in found
+                or positions.of is None and positions.keeps and positioned and set(positioned) <= found):
+            found.add(op.output.name)
+    return frozenset(found)
+
+
 def memo_position_counts(graph: Graph) -> dict[str, Positions | None]:
     """`position_counts`, once per derivation (`rule_memo.once`)."""
     from .rule_memo import once

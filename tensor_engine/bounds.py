@@ -22,6 +22,7 @@ from . import primitives, roles
 from .assumptions import GROWN_MAP_ATTAINMENT, Stated, Structure
 from .errors import DerivationError, UnsupportedMeasurementError
 from .exponents import ONE, Mono, mono_max
+from .primitives.base import use_positions
 from .rules import Channel, update_gains
 from .sde import Undetermined
 from .solve import unattained_below
@@ -177,7 +178,7 @@ def _lift(d, name: str, optimizer, axis: str) -> Fraction | None:
     they do not derive (a damping-regime change, a sign reading whose declared P_eff grows along ``axis``, coupled
     L2)."""
     r = d.params[name]
-    positions = mono_max([op.attrs.get("action_positions", op.attrs.get("positions")) or ONE for op in d.graph.ops
+    positions = mono_max([use_positions(op, d.graph) for op in d.graph.ops
                           if op.param is not None and op.param.name == name and not op.attrs.get("parameter_detached")])
     one_optimizer = optimizer.with_settings_for(r.param, r.geometry, moving=True, rank="one").first_step_probe()
     fi, fo = r.geometry.read_fan_in, r.geometry.fan_out

@@ -74,6 +74,27 @@ def test_a_multiplicative_gate_is_a_gate_not_a_share():
     assert found["W_down"] == ("embed",)       # the branch and the embedding write one stream
 
 
+def test_a_delta_rules_keys_queries_and_gates_gate_its_values():
+    from tensor_engine.primitives.delta_rule import conformance_graph
+    gates = parameter_roles(conformance_graph())["W_v"].gates
+    assert {"W_q", "W_k", "W_beta", "W_decay"} <= set(gates)
+
+
+@pytest.mark.parametrize("bias", [False, True])
+def test_a_pools_logits_gate_its_values_which_write_the_mode_beside_its_bias(bias):
+    """The pool's softmax weights gate its values: the logits' group is a gate, not a writer; the values' group writes
+    the sum the pool feeds, a trainable positional bias or not."""
+    g = Graph()
+    d, block = g.dim("d", width=1), g.dim("block")
+    x = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_x")
+    pooled = g.pool(g.linear(x, d, "W_v"), g.linear(x, d, "W_z"), block, "pooled", bias=bias)
+    g.loss(g.linear(g.add(pooled, g.linear(g.pool(x, x, block, "skip", bias=False), d, "W_s"), "sum"),
+                    g.dim("out"), "head"))
+    found = shares(g)
+    assert "W_z" in parameter_roles(g)["W_v"].gates
+    assert "W_s" in found["W_v"] and "W_z" not in found["W_v"] and found["W_z"] == ()
+
+
 def test_every_write_into_one_stream_is_one_mode():
     """Two blocks' attention and MLP writes (and the embeddings the skip adds start from) into one residual stream are
     one mode, a declared stream's start and its block's write too; a plain sum of two readouts is its own mode."""

@@ -1,17 +1,15 @@
-"""Concrete soundness oracle: each fact a primitive declares about an op, checked against the op's own execution.
+"""Concrete soundness oracle: a fact a primitive declares about an op, probed on the op's own `run`.
 
-The analyses read facts off `Primitive` hooks (index maps, linearity, parity, symmetries, structural zeros, signs). Each
-is an abstraction of one concrete semantics, the op's `run`, the code training executes. A `Site` is one executed op of
-a `GraphModel` (its recorded inputs, its used parameter); a check runs the op on perturbed concrete inputs and reports
-every place where the concrete behaviour leaves the declared fact. A check returns None where the op declares nothing
-it tests (a hook's top), else its refutations (empty: consistent). Gradient facts are checked on autograd of `run`, the
-executed backward; forward facts only on forward values. torch is imported here: a derivation never imports this.
+A `Site` is one executed op of a `GraphModel`. A check runs it on perturbed float64 inputs and returns the refutations
+it found (empty: not refuted, which is no proof), None where the op declares nothing it probes, or `Skipped` where it
+declares something the probe cannot reach. Gradient facts are probed on autograd of `run`, the executed backward.
 """
 from __future__ import annotations
 
 import itertools
 import math
 from dataclasses import dataclass, replace
+from typing import NamedTuple
 
 import numpy as np
 import torch
@@ -22,11 +20,16 @@ from .lipschitz import feature_axes
 from .primitives import of
 from .primitives.base import NONNEGATIVE, PARAM, entry_floor
 
-# relative to the larger tensor's largest entry: a float64 identity holds to rounding, a declared fact's violation is
-# O(1) (a violation at entries far below the largest can pass: the checks under-refute, never over-refute)
-TOL = 1e-9
-LOOSE = 1e-6        # for identities through a normaliser's epsilon (unit L2 "up to an epsilon")
+# float64 identities hold to rounding: an entry may differ by TOL of its own size, floored at FLOOR of the largest
+# entry (rounding of a sum is relative to its terms, which a cancelling entry is below); calibrated in the tests
+TOL, FLOOR = 1e-9, 1e-3
+EPS_TOL = 1e-6      # unit L2 "up to an epsilon": eps / |x|^2 below it at the corpus' 1e-12 eps and O(1) entries
 DRAWS = 3           # random draws per check (positions, entries, directions)
+
+
+class Skipped(NamedTuple):
+    """A declared fact the probe cannot reach at this site, and why."""
+    why: str
 
 
 @dataclass
@@ -83,8 +86,9 @@ def scale_of(*values) -> float:
 
 
 def moved(a, b, tol: float = TOL):
-    """Where ``a`` and ``b`` differ beyond rounding (equal infinities agree; NaN differs)."""
-    return ~((a == b) | ((a - b).abs() <= tol * scale_of(a, b)))
+    """Where ``a`` and ``b`` differ beyond rounding, entry by entry (equal infinities agree; NaN differs)."""
+    size = torch.maximum(a.abs(), b.abs()).nan_to_num(0.0, 0.0, 0.0).clamp(min=FLOOR * scale_of(a, b))
+    return ~((a == b) | ((a - b).abs() <= tol * size))
 
 
 def same(a, b, tol: float = TOL) -> bool:
@@ -113,6 +117,13 @@ def lead(t, x) -> int | None:
     features = {x.dim() + a for a in feature_axes(t)}
     count = x.dim() - len(features)
     return count if features == set(range(count, x.dim())) else None
+
+
+def positions(t, x) -> int | None:
+    """The number of position axes (batch included): a recorded layout's lead, else `GraphModel`'s (batch, sequence),
+    the axes after them (keys, a depth stack's entries) not positions."""
+    count = lead(t, x)
+    return count if t.physical_layout is not None or count is None else min(count, 2)
 
 
 def prefix(site: Site, out) -> int | None:
@@ -171,20 +182,22 @@ def _moved_positions(a, b, p: int) -> set[tuple]:
 
 def check_position_map(site: Site):
     """`Primitive.position_map`: ``rows`` (the output at a position reads the inputs at that position only), ``keeps``
-    (the output has the inputs' positions), ``gathers`` (each output position is a fixed map of one input's value at
-    one position)."""
+    / ``of`` (the output has every input's / input ``of``'s positions: each of their lead axes, none dropped),
+    ``gathers`` (each output position is a fixed map of one input's value at one position)."""
     pm, out = of(site.op).position_map(site.op), site.run()
-    p = prefix(site, out)
-    if p is None or not (pm.rows is not None or pm.keeps or pm.gathers):
+    p, out_positions = prefix(site, out), positions(site.op.output, out)
+    if not (pm.rows is not None or pm.keeps or pm.gathers or pm.of is not None):
         return None
+    if p is None or out_positions is None:
+        return Skipped("a feature axis precedes a position axis")
     found = []
     for i in site.free:
-        x = site.xs[i]
-        aligned = all(n in (1, m) for n, m in zip(x.shape[:p], out.shape[:p]))
-        if (pm.keeps or pm.rows is not None) and not aligned:
-            fact = "position_map.rows" if pm.rows is not None else "position_map.keeps"
-            found.append(refute(site, fact, f"input {i} positions {tuple(x.shape[:p])}, output's "
-                                            f"{tuple(out.shape[:p])}"))
+        x, kept = site.xs[i], positions(site.op.inputs[i], site.xs[i])
+        claimed = pm.keeps or pm.rows is not None or pm.of == i
+        if claimed and (kept > out_positions or any(n not in (1, m) for n, m in zip(x.shape[:kept], out.shape))):
+            fact = "position_map." + ("rows" if pm.rows is not None else "keeps" if pm.keeps else "of")
+            found.append(refute(site, fact, f"input {i} positions {tuple(x.shape[:kept])}, output's "
+                                            f"{tuple(out.shape[:out_positions])}"))
     if found:
         return found
     if pm.rows is not None:
@@ -227,8 +240,10 @@ def check_local_along(site: Site):
     for i in site.free:
         for dim in dict.fromkeys(op.output.dims):
             ins, outs = op.inputs[i].dims, op.output.dims
-            if ins.count(dim) != 1 or outs.count(dim) != 1 or prim.local_along(op, dim, i) is not True:
+            if prim.local_along(op, dim, i) is not True:
                 continue
+            if ins.count(dim) != 1 or outs.count(dim) != 1:
+                return Skipped(f"{dim.name} names several axes")
             checked = True
             x = site.xs[i]
             a_in, a_out = feature_axis(op.inputs[i], x, ins.index(dim)), feature_axis(op.output, out, outs.index(dim))
@@ -293,8 +308,13 @@ def check_copy_flow(site: Site):
 
 # ----- algebra -------------------------------------------------------------------------------------------------------
 def _finite_same(a, b, tol: float = TOL) -> bool:
-    keep = torch.isfinite(a) & torch.isfinite(b)
-    return a.shape == b.shape and bool(keep.any()) and not moved(a[keep], b[keep], tol).any()
+    """Equal non-finite patterns (NaN where NaN, the same infinities) and finite entries alike, some of them."""
+    if a.shape != b.shape:
+        return False
+    finite = torch.isfinite(a)
+    return (bool(finite.any()) and torch.equal(finite, torch.isfinite(b))
+            and torch.equal(a.isnan(), b.isnan()) and not moved(a[finite], b[finite], tol).any()
+            and torch.equal(a[~finite & ~a.isnan()], b[~finite & ~b.isnan()]))
 
 
 def _linear_in(site: Site, s, g) -> bool:
@@ -412,6 +432,67 @@ def check_scalar_function(site: Site):
         refute(site, "scalar_function", "the output is not one map of the entries at each place")]
 
 
+# ----- products: gates --------------------------------------------------------------------------------------------
+def _part(site: Site, v: int, xs=None, w=...):
+    """The output's part through input ``v``: the output less its value at ``v`` = 0."""
+    xs = site.xs if xs is None else xs
+    return site.run(xs, w) - site.run(tuple(torch.zeros_like(x) if i == v else x for i, x in enumerate(xs)), w)
+
+
+def _linear_part(site: Site, v: int, g) -> bool:
+    x = site.xs[v]
+    y = noise_like(x, g)
+
+    def at(value):
+        return _part(site, v, site.with_slot(v, value)[0])
+    return _finite_same(at(0.7 * x - 1.3 * y), 0.7 * at(x) - 1.3 * at(y))
+
+
+def _modulates(site: Site, v: int, s, g) -> bool:
+    """Whether moving slot ``s`` (an input or `PARAM`) moves input ``v``'s part, at some of `DRAWS` draws (a selection
+    moves only where a draw reorders it)."""
+    part = _part(site, v)
+    return any(not _finite_same(_part(site, v, *site.with_slot(s, site.slot(s) + noise_like(site.slot(s), g))), part)
+               for _ in range(DRAWS))
+
+
+def check_multiplicative_inputs(site: Site):
+    """`Primitive.multiplicative_inputs`: each declared value enters linearly and its part moves with its factor; and
+    (the default's claim) an input entering linearly with a part another input moves is in a declared pair, unless
+    the op is a symmetric `bilinear_score` (no operand a factor)."""
+    prim, op = of(site.op), site.op
+    if len(site.free) < 2:
+        return None
+    g = torch.Generator().manual_seed(15)
+    pairs = prim.multiplicative_inputs(op)
+    found = [refute(site, "multiplicative_inputs", f"input {v} is not linear with a part input {f} moves")
+             for v, f in pairs if not (_linear_part(site, v, g) and _modulates(site, v, f, g))]
+    if prim.bilinear_score:
+        return found
+    paired = {i for pair in pairs for i in pair}
+    for v in [v for v in site.free if v not in paired and _linear_part(site, v, g)]:
+        if moving := [f for f in site.free if f != v and _modulates(site, v, f, g)]:
+            found.append(refute(site, "multiplicative_inputs", f"input {v} is linear, {moving} move it, unpaired"))
+    return found
+
+
+def check_parameter_multiplied_inputs(site: Site):
+    """`Primitive.parameter_multiplied_inputs`: each declared input's part moves with the parameter; and (the default's
+    claim) a parameter applied entrywise (every `param_roles` axis "diag") scaling an input's part declares it."""
+    if site.w is None:
+        return None
+    prim, op = of(site.op), site.op
+    g = torch.Generator().manual_seed(16)
+    declared = prim.parameter_multiplied_inputs(op)
+    found = [refute(site, "parameter_multiplied_inputs", f"input {i}'s part does not move with the parameter")
+             for i in declared if i in site.free and not _modulates(site, i, PARAM, g)]
+    if set(prim.param_roles(op)) == {"diag"}:
+        found += [refute(site, "parameter_multiplied_inputs", f"the parameter scales input {i}'s part, undeclared")
+                  for i in site.free if i not in declared and _part(site, i).abs().max() > 0
+                  and _finite_same(_part(site, i, w=1.7 * site.w), 1.7 * _part(site, i))]
+    return found
+
+
 # ----- values, signs, zeros -------------------------------------------------------------------------------------------
 def check_noncancelling(site: Site):
     """`Primitive.noncancelling`: entries one-signed and nonzero."""
@@ -448,10 +529,10 @@ def check_fixed_radius(site: Site):
     out = site.run(w=w)
     p = lead(site.op.output, out)
     if p is None:
-        return None
+        return Skipped("a feature axis precedes a position axis")
     norms = [site.run(xs, w).pow(2).flatten(p).sum(-1)
              for xs in (site.xs, other_point(site, torch.Generator().manual_seed(13)))]
-    return [] if same(*norms, LOOSE) else [refute(site, "fixed_radius", "per-position norms depend on the input")]
+    return [] if same(*norms) else [refute(site, "fixed_radius", "per-position norms depend on the input")]
 
 
 def check_unit_l2_over(site: Site):
@@ -462,10 +543,10 @@ def check_unit_l2_over(site: Site):
     out, dims = site.run(), site.op.output.dims
     if not all(isinstance(e, Dim) for e in extents):
         return [refute(site, "unit_l2_over", f"extents {extents} are not output dims")]
-    if any(dims.count(e) != 1 for e in extents):     # a repeated dim names no one axis: not checkable by name
-        return None
+    if any(dims.count(e) != 1 for e in extents):
+        return Skipped("a repeated dim names no one axis")
     norm = out.pow(2).sum([feature_axis(site.op.output, out, dims.index(e)) for e in extents]).sqrt()
-    return [] if same(norm, torch.ones_like(norm), LOOSE) else [
+    return [] if same(norm, torch.ones_like(norm), EPS_TOL) else [
         refute(site, "unit_l2_over", f"norms in [{norm.min().item():.4g}, {norm.max().item():.4g}]")]
 
 
@@ -476,7 +557,7 @@ def check_fixed_sums(site: Site):
         return None
     outs = [site.run(xs) for xs in (site.xs, other_point(site, torch.Generator().manual_seed(11)))]
     return [refute(site, "fixed_sums", f"the sum over output axis {k} depends on the input") for k in sorted(axes)
-            if not same(*(out.sum(feature_axis(site.op.output, outs[0], k)) for out in outs), LOOSE)]
+            if not same(*(out.sum(feature_axis(site.op.output, outs[0], k)) for out in outs))]
 
 
 def check_order_preserving(site: Site):
@@ -594,9 +675,9 @@ def check_constant_param(site: Site):
     op = site.op
     if op.param is None or op.param.zero_init or site.w.numel() < 2:
         return None
-    stored = site.model.params[site.model._key(op, site.layer)].detach()
     if site.model.first_use[op.param.name] is not op or "parameter_map" in op.attrs:
-        return None
+        return Skipped("not the use the parameter is initialised at, or a mapped parameter")
+    stored = site.model.params[site.model._key(op, site.layer)].detach()
     equal = bool((stored == stored.flatten()[0]).all())
     if equal != of(op).constant_param:
         return [refute(site, "constant_param", f"declared {of(op).constant_param}, init entries "
@@ -607,13 +688,14 @@ def check_constant_param(site: Site):
 CHECKS = {f.__name__.removeprefix("check_"): f for f in (
     check_elementwise, check_position_map, check_local_along, check_copy_axes, check_copy_flow,
     check_linear_inputs, check_bilinear_score, check_odd_slots, check_affine, check_rescaling,
+    check_multiplicative_inputs, check_parameter_multiplied_inputs,
     check_exchangeable_inputs, check_scalar_function, check_noncancelling, check_entry_floor, check_fixed_radius,
     check_unit_l2_over, check_fixed_sums, check_order_preserving, check_value_preserving_inputs, check_forward_zero,
     check_backward_zero, check_noise_channel, check_constant_param)}
 
 
-def check(site: Site, facts=None) -> dict[str, list[str]]:
-    """Fact -> its refutations at ``site``, for every fact of ``facts`` (default: all) the op declares."""
+def check(site: Site, facts=None) -> dict[str, list[str] | Skipped]:
+    """Fact -> its refutations (or `Skipped`) at ``site``, for every fact of ``facts`` (default: all) it declares."""
     with torch.no_grad():
         results = {name: CHECKS[name](site) for name in facts or CHECKS}
     return {name: found for name, found in results.items() if found is not None}

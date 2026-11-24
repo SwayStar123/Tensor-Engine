@@ -3,16 +3,15 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-24 — A concrete oracle refutes five primitive declarations and three asserting defaults
+## 2026-11-24 — A concrete oracle and review refute primitive declarations and asserting defaults
 
-`tensor_engine.soundness` checks 23 declared facts against each op's own `run` (`tests/test_soundness.py`, with a planted
-negative control per check). On master 36fae2e31 it refuted: attend's and contract's inherited `PositionMap()` (same
-position count: wrong for cross-attention, so `validate._lead_entries` counted batch x seq); SpatialPool's inherited
-`affine` (a max pool is not); zeros claimed by a normalised route of zero scores and an eps-free norm of a zero input,
-both executed 0/0 = NaN (now no zero is claimed); Sinkhorn's `fixed_sums` by dim name, ambiguous for (n, n) (now
-positional). Defaults that asserted silently, now derived or refused: `gradient_positions` (P_eff = T after
-an r-fold pool, not T / r), `eps_dominated` (never, for the normalised residual and depth_read), `limit_fluctuation`
-(a dropped fluctuation read as an exact zero). Derivation goldens unchanged.
+`tensor_engine.soundness` probes declared primitive facts on each op's own `run` (`tests/test_soundness.py`). Refuted on
+master 36fae2e31: attend's and contract's inherited "same positions" (cross-attention); SpatialPool's and keymask's
+`affine` (a max pool, a top-k mask); zeros claimed at 0/0 (a normalised route of zero scores, an eps-free norm of a
+zero input or of one centred entry); Sinkhorn's `fixed_sums` by an ambiguous dim name; gates missing for delta_rule,
+pool and keymask. The review of #455 added: a dropped TP fluctuation refused on an unrelated tensor; lead entries read
+off equal count exponents; P_eff scaled by a count ratio (now derived, else `USE_EFFECTIVE_POSITIONS`, stated for
+HDiT's `merge`). Derivation goldens otherwise unchanged.
 
 ## 2026-11-22 — The fuzzer's two-sided band re-pinned to the calibrated 0.18; on train v43 both bands re-select far wider
 

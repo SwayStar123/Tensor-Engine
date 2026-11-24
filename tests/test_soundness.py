@@ -1,6 +1,6 @@
-"""The concrete soundness oracle (`tensor_engine.soundness`) over every primitive: each fact a primitive declares about
-an executed op holds on that op's own execution, every primitive and every checked fact is exercised, and each check
-refutes a planted wrong declaration (its negative control)."""
+"""The concrete soundness oracle (`tensor_engine.soundness`) over every primitive: no declared fact is refuted on the
+corpus, every primitive and every probe is exercised, each probe refutes planted wrong declarations, its comparisons
+are calibrated against valid identities and small local violations, and the probes it cannot run are listed."""
 from __future__ import annotations
 
 import functools
@@ -17,10 +17,13 @@ from tensor_engine.validate import _inputs, at_measurement, derive_for
 from tests.derivation_grid import BASE_BUILDS, GRAPHS
 from tests.first_step_mhc_cases import _gated_mix
 
+# graphs the oracle cannot execute, and why (reported, so no skip is silent)
+OMITTED = {"hdit": "its AdaNorm offset reads a buffer `GraphModel` does not execute"}
+
 
 def _eps_free():
-    """The facts no grid or conformance graph declares: a lerp, a scalar offset, an eps-free norm (fixed radius), an
-    L2 norm (unit norm)."""
+    """Facts no grid or conformance graph declares: a lerp, a scalar offset, an eps-free norm (fixed radius), an L2
+    norm (unit norm)."""
     g = Graph()
     d = g.dim("d", width=1)
     a, b = (g.linear(g.input(n, d, encoding="dense"), d, f"W_{n}") for n in "xy")
@@ -29,16 +32,27 @@ def _eps_free():
     return g
 
 
+def _sinkhorn_eps():
+    """A Sinkhorn projection with a positive eps: its column sums are s / (s + eps), not exactly one."""
+    g = Graph()
+    d, n = g.dim("d", width=1), g.dim("n")
+    x = g.expand(g.linear(g.input("x", d, encoding="dense"), d, "W"), (n, d), "copies", new=(0,))
+    mixing = g.sinkhorn(g.linear(g.norm(x, "xh", gain=False), (n, n), "W_res"), n, n, "B", eps=1e-6)
+    g.loss(g.linear(g.mix(mixing, x, n, "mixed"), g.dim("out"), "head"))
+    return g
+
+
 def _corpus():
     """(name, graph builder, base sizes, base depths, positions) of every graph the oracle executes."""
     for name, make in GRAPHS.items():
-        if name in BASE_BUILDS and name != "hdit":         # hdit's AdaNorm offset reads a buffer the executor lacks
+        if name in BASE_BUILDS and name not in OMITTED:
             yield name, make, *BASE_BUILDS[name], 8
     for kind, case in conformance_cases().items():
         kwargs = dict(case.kwargs)
         yield f"conformance {kind}", case.graph, kwargs["base"], kwargs.get("base_depth", {}), kwargs.get("seq", 8)
     yield "eps-free norms", _eps_free, {"d": 16, "out": 8}, {}, 8
     yield "sinkhorn eps 0", _gated_mix, {"vocab": 16, "d": 16, "n": 4}, {}, 8
+    yield "sinkhorn eps 1e-6", _sinkhorn_eps, {"d": 16, "n": 4, "out": 8}, {}, 8
 
 
 @functools.cache
@@ -51,8 +65,7 @@ def sites() -> dict[str, list]:
         model = GraphModel(d.graph, d, parameterize(d, ADAM), Shape(base, AxisRatios(), depth)).double()
         model.tape = []
         drawn = _inputs(d.graph, model.shape, 2, seq)
-        inputs = {k: v.double() if v.is_floating_point() else v for k, v in drawn.items()}
-        model(None, inputs=inputs)
+        model(None, inputs={k: v.double() if v.is_floating_point() else v for k, v in drawn.items()})
         found[name] = soundness.sites(model, model.tape)
     return found
 
@@ -61,16 +74,45 @@ def _all_sites():
     return [site for group in sites().values() for site in group]
 
 
-def test_every_declared_fact_holds_on_execution():
-    refuted = [found for site in _all_sites() for found in soundness.check(site).values() if found]
-    assert not refuted, "\n".join(r for found in refuted for r in found)
+@functools.cache
+def results() -> list:
+    """(site, fact -> refutations or `Skipped`) for every site: the one corpus pass the tests read."""
+    return [(site, soundness.check(site)) for site in _all_sites()]
 
 
-def test_every_primitive_and_every_fact_is_exercised():
-    executed = {site.op.kind for site in _all_sites()}
-    assert executed == set(PRIMITIVES), f"never executed: {sorted(set(PRIMITIVES) - executed)}"
-    checked = {fact for site in _all_sites() for fact in soundness.check(site)}
-    assert checked == set(soundness.CHECKS), f"never declared: {sorted(set(soundness.CHECKS) - checked)}"
+def _skipped(found) -> bool:
+    return isinstance(found, soundness.Skipped)
+
+
+def test_no_declared_fact_is_refuted_on_execution():
+    refuted = [r for _, found in results() for facts in found.values() if not _skipped(facts) for r in facts]
+    assert not refuted, "\n".join(refuted)
+
+
+def test_every_primitive_and_every_probe_is_exercised():
+    assert {site.op.kind for site, _ in results()} == set(PRIMITIVES)
+    probed = {fact for _, found in results() for fact, facts in found.items() if not _skipped(facts)}
+    assert probed == set(soundness.CHECKS), f"never probed: {sorted(set(soundness.CHECKS) - probed)}"
+
+
+# declared facts the oracle cannot probe at some corpus site, by (kind, fact): reported, so none is skipped silently
+SKIPPED = {
+    ("linear", "local_along"): "out names several axes",
+    ("grouped", "local_along"): "d_model names several axes",
+    ("route", "local_along"): "d_model names several axes",
+    ("bias", "local_along"): "n names several axes",
+    ("keymask", "local_along"): "heads names several axes",
+    ("feature_reduce", "local_along"): "one names several axes",
+    ("spatial_transform", "position_map"): "a feature axis precedes a position axis",
+    ("reshape", "position_map"): "a feature axis precedes a position axis",
+    ("linear", "constant_param"): "not the use the parameter is initialised at, or a mapped parameter",
+}
+
+
+def test_the_skipped_probes_are_the_listed_ones():
+    skipped = {(site.op.kind, fact): facts.why for site, found in results() for fact, facts in found.items()
+               if _skipped(facts)}
+    assert skipped == SKIPPED
 
 
 def _plant(value):
@@ -81,8 +123,10 @@ def _plant(value):
 PLANTED = [
     ("elementwise", "softmax", "elementwise", True),
     ("position_map", "attend", "position_map", _plant(POSITION_WISE)),
-    ("position_map", "pool", "position_map", _plant(PositionMap(keeps=True))),
+    ("position_map", "pool", "position_map", _plant(PositionMap(keeps=True))),                 # a changed count
     ("position_map", "contract", "position_map", _plant(PositionMap(gathers=True))),
+    ("position_map", "position_reduce", "position_map", _plant(PositionMap(keeps=True))),      # a dropped axis
+    ("position_map", "concat", "position_map", _plant(PositionMap(of=1))),                     # unequal lengths
     ("local_along", "norm", "local_along", _plant(True)),
     ("copy_axes", "linear", "copy_axes", _plant((0,))),
     ("copy_flow", "softmax", "copy_flow", _plant(lambda op: frozenset(range(len(op.output.dims))))),
@@ -91,6 +135,10 @@ PLANTED = [
     ("odd_slots", "act", "odd_slots", _plant((0,))),
     ("affine", "norm", "affine", True),
     ("rescaling", "act", "rescaling", _plant(lambda op: rescaled(op, {0: 2}))),
+    ("multiplicative_inputs", "add", "multiplicative_inputs", _plant(((0, 1),))),
+    ("multiplicative_inputs", "pool", "multiplicative_inputs", _plant(())),                    # the default's claim
+    ("parameter_multiplied_inputs", "bias", "parameter_multiplied_inputs", _plant((0,))),
+    ("parameter_multiplied_inputs", "gain", "parameter_multiplied_inputs", _plant(())),        # the default's claim
     ("exchangeable_inputs", "attend", "exchangeable_inputs", _plant((0, 1))),
     ("scalar_function", "norm", "scalar_function", _plant(())),
     ("noncancelling", "linear", "noncancelling", _plant(True)),
@@ -99,6 +147,7 @@ PLANTED = [
     ("unit_l2_over", "act", "unit_l2_over", _plant(lambda op: op.output.dims)),
     ("fixed_sums", "act", "fixed_sums", _plant(frozenset({0}))),
     ("order_preserving", "linear", "order_preserving", _plant(True)),
+    ("order_preserving", "act", "order_preserving", _plant(True)),                             # relu's ties at 0
     ("value_preserving_inputs", "linear", "value_preserving_inputs", _plant((0,))),
     ("forward_zero", "act", "forward_zero", _plant(True)),
     ("backward_zero", "linear", "backward_zero",
@@ -108,13 +157,44 @@ PLANTED = [
 ]
 
 
-@pytest.mark.parametrize("fact, kind, attribute, value", PLANTED, ids=[f"{p[0]}-{p[1]}" for p in PLANTED])
+@pytest.mark.parametrize("fact, kind, attribute, value", PLANTED,
+                         ids=[f"{p[0]}-{p[1]}-{i}" for i, p in enumerate(PLANTED)])
 def test_a_planted_wrong_declaration_is_refuted(monkeypatch, fact, kind, attribute, value):
     monkeypatch.setattr(type(PRIMITIVES[kind]), attribute, value)
     of_kind = [site for site in _all_sites() if site.op.kind == kind]
     assert of_kind
-    assert any(soundness.check(site, (fact,)).get(fact) for site in of_kind), f"{fact} on {kind} not refuted"
+    assert any(isinstance(found := soundness.check(site, (fact,)).get(fact), list) and found for site in of_kind), (
+        f"{fact} on {kind} not refuted")
 
 
-def test_controls_cover_every_check():
+def test_controls_cover_every_probe():
     assert {fact for fact, *_ in PLANTED} == set(soundness.CHECKS)
+
+
+# ----- calibration: valid identities pass, small local violations do not ---------------------------------------------
+def test_comparisons_read_entries_locally_and_non_finite_patterns_exactly():
+    big = torch.tensor([1e2, 1.0, 1e-4], dtype=torch.float64)
+    assert soundness.same(big, big * (1 + 1e-12))                           # rounding at every entry's own size
+    assert not soundness.same(big, big + torch.tensor([0.0, 1e-8, 0.0], dtype=torch.float64))   # a global margin
+    assert soundness.same(big, big + torch.tensor([0.0, 0.0, 1e-12], dtype=torch.float64))      # missed: below FLOOR
+    nan, inf = float("nan"), float("inf")
+    assert soundness._finite_same(torch.tensor([1.0, nan]), torch.tensor([1.0, nan]))
+    assert not soundness._finite_same(torch.tensor([1.0, nan]), torch.tensor([1.0, 2.0]))
+    assert not soundness._finite_same(torch.tensor([1.0, inf]), torch.tensor([1.0, -inf]))
+    rows = torch.tensor([[1.0, 2.0], [nan, nan]])                           # a partly singular output
+    assert soundness._finite_same(rows, rows.clone()) and not soundness._finite_same(rows, rows.nan_to_num(0.0))
+
+
+@pytest.mark.parametrize("size, refuted", [(0.0, False), (1e-6, True)])
+def test_linearity_is_refuted_by_a_small_local_bend_only(monkeypatch, size, refuted):
+    """One output entry of a linear op bent by ``size`` times its input's square there."""
+    cls = type(PRIMITIVES["linear"])
+    run = cls.run
+
+    def bent(self, op, xs, w, ctx):
+        out = run(self, op, xs, w, ctx).clone()
+        out.view(-1)[0] += size * xs[0].reshape(-1)[0] ** 2
+        return out
+    monkeypatch.setattr(cls, "run", bent)
+    site = next(site for site in _all_sites() if site.op.kind == "linear" and site.xs[0].is_floating_point())
+    assert bool(soundness.check(site, ("linear_inputs",))["linear_inputs"]) is refuted

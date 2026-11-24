@@ -817,17 +817,19 @@ class _Writers:
         return self.whole.get(id(tensor), frozenset())
 
     def _of(self, op: Op, read) -> frozenset[str]:
-        """A trainable parameter op writes its output, with what it adds its parameter to or multiplies by it (the
-        parameter multiplying those groups); any other op passes its operands', a pure factor's aside, each
-        multiplicative pair excluding its value's groups against its factor's."""
+        """A trainable parameter op writes its output, with what it adds its parameter to, multiplies by it (the
+        parameter multiplying those groups) or gates (a multiplicative pair's value); any other op passes its operands',
+        a pure factor's aside; each multiplicative pair excludes its value's groups against its factor's."""
         primitive = of(op)
+        pairs = primitive.multiplicative_inputs(op)
+        for value, factor in pairs:
+            self._exclude(self.everything(op.inputs[value]), self.everything(op.inputs[factor]))
         if op.param is not None and op.param.trainable:
             multiplied = [op.inputs[i] for i in primitive.parameter_multiplied_inputs(op)]
             self._exclude({op.param.name}, frozenset().union(*map(self.everything, multiplied)))
-            added = frozenset().union(*map(read, op.inputs)) if primitive.rescaling(op).param_summand else ()
-            return frozenset({op.param.name, *frozenset().union(*map(read, multiplied)), *added})
-        for value, factor in primitive.multiplicative_inputs(op):
-            self._exclude(self.everything(op.inputs[value]), self.everything(op.inputs[factor]))
+            added = op.inputs if primitive.rescaling(op).param_summand else ()
+            values = [op.inputs[v] for v, _ in pairs]          # a gated value passes beside the parameter (a pool's)
+            return frozenset({op.param.name}).union(*map(read, [*multiplied, *added, *values]))
         factors = _pure_factors(op)
         return frozenset().union(*(read(t) for i, t in enumerate(op.inputs) if i not in factors))
 

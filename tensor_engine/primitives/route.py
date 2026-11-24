@@ -605,8 +605,11 @@ class Route(Primitive):
         from .dependence import zero_unless
         scores, values = step.nonzero(0), step.nonzero(1)
         lead = scores.dim() - 1
-        terms = scores.reshape(*scores.shape, *[1] * (values.dim() - lead - 1)) & values
-        return zero_unless(terms.any(lead), step.out_shape)
+        rest = [1] * (values.dim() - lead - 1)
+        reached = (scores.reshape(*scores.shape, *rest) & values).any(lead)
+        if op.attrs["normalize"]:           # a position whose scores are all zero: s / sum(s) is 0 / 0, not zero
+            reached = reached | ~scores.any(lead).reshape(*scores.shape[:lead], *rest)
+        return zero_unless(reached, step.out_shape)
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):

@@ -581,11 +581,12 @@ def _lead_entries(graph, x, batch: int, seq: int) -> int | None:
     lead (non-feature) axes, each its stored integer extent (`_stored_lead`) or else "batch" ``batch``, the sequence
     (`Graph.seq`) ``seq``, a traced input's axis its recorded base extent, a dim its base size, an exact extent itself.
     None where an axis has no count at the base, or for pairwise scores whose keys have their own count expression."""
+    from .counts import on_sequence
     from .graph import Dim, count_value
     from .primitives.base import pairwise_contractions
     if x.physical_layout is None:       # GraphModel's documented default (`torch_model`, `lipschitz.layout_of`)
-        if not _input_positions(graph, x):
-            return None                 # its derived count is not a layout-free input's (``seq`` executed positions)
+        if not on_sequence(graph, x):
+            return None                 # not the sequence's own positions (``seq`` executed ones)
         contractions = pairwise_contractions(x)
         if any("position_count" in op.attrs for op in contractions):
             return None
@@ -627,16 +628,6 @@ def _lead_entries(graph, x, batch: int, seq: int) -> int | None:
 
 class _Uncounted(Exception):
     """A lead axis whose extent expression has an atom with no count at the base."""
-
-
-def _input_positions(graph, x) -> bool:
-    """Whether ``x``'s derived position count (`counts.position_counts`) is that of a graph input `GraphModel` executes
-    at ``seq`` positions (no layout, or a (batch, `Graph.seq`) lead)."""
-    from .counts import POSITION_FREE, memo_position_counts
-    counts = memo_position_counts(graph)
-    sequences = {counts[t.name] for t in graph.tensors.values()
-                 if t.producer is None and (t.physical_layout is None or _lead(t) == ("batch", graph.seq))}
-    return counts.get(x.name) in sequences - {POSITION_FREE, None}
 
 
 def _lead(x) -> tuple | None:

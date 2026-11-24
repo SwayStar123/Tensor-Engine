@@ -1,0 +1,28 @@
+# Primitive hook defaults: absence or unknown
+
+Which consumers of a `Primitive` hook may read its base default as absence (sound for every op) and which must carry
+it as unknown. Stage 1 of todo P0.14; the `soundness` oracle probes every row marked "probed".
+
+| hook | default | consumers that may read absence | consumers that must carry unknown | status |
+|---|---|---|---|---|
+| position_map | top (nothing kept) | `input_set`, `provenance`, `solve.mean_shares` (claim only on keeps / rows) | `counts.on_sequence`, `validate._lead_entries`, `layout_map` | top; probed |
+| eps_dominated | an eps-adding op with a zero input | `onset` invariances (True drops them) | — | derived from `eps_moment`; norm, residual own |
+| gradient_positions | `effective_positions`, else the graph's P_eff | — | `solve._use_counts`, `weight_gradient`, `bounds._lift` | `USE_EFFECTIVE_POSITIONS` stated where not derived |
+| limit_fluctuation | None | — | `tp.program._carry_fluctuation` | refused on the tensor and its readers |
+| multiplicative_inputs | () | `absorption` (fewer factors: fewer rescalings) | `roles` gates, writers, `_pure_factors` | probed both ways (unpaired linear part refuted) |
+| parameter_multiplied_inputs | () | `absorption`, `tp.kappa` | `roles` gates | probed both ways for entrywise parameters |
+| noise_channel | None | — | `solve` noise sweep, `roles`, `measurable`, `tp.program` | default probed (determinism) |
+| constant_param | False | — | `attainment`, `copies.differs_at_init`, `init_law` | default probed (init entries) |
+| variant | None | `role_path` (a variant-free unary op is transparent) | `claims.attainment.role_prefix` | open: kind-level rows must hold for every attr branch |
+| normalises | None | — | `count_rate_stated` (KEY_COUNT_SCORE_RATE) | open: probe "output sums to one, undeclared" |
+| applies_matrix | False | — | `init_law._uncertified`, `provenance`, `seeded`, `solve` | open: derive from `param_roles` ("in" and "out") |
+| param_transposed | False | readers guarded by `applies_matrix` | — | open: refuse without a matrix, derive from `param_roles` |
+| input_composition_depth | None | — | `sinkhorn.numeric_scales` (eps > 0) | open: top, refuse an undeclared consumer |
+| copy_axes | () | — | `copies`, `provenance.copy_sums`, `absorption` | open: probe constant output axes |
+| pair_restriction | None | — | `base._reached` (pair counts) | open: probe held -inf / 0 pairs |
+| contracts_pairs | False | — | `onset` (KEYS), `step_constants`, `solve`, `validate` | open: probe a new key axis |
+| flat_at | all False | — | `onset._live_gradients` | open: probe autograd at uniform values |
+| change_coherence | None | `provenance.change_coherence` (a report) | — | open: derive from `multiplicative_inputs` |
+| capture_stated | () | — | `capture` premises (attend, mix, depth_read state none) | open: needs a gate-or-premise decision |
+| unit_l2_over | None | — | `delta_rule` self-read issue | open: probe unit norms, undeclared |
+| numeric_scales | {} | every op reading only fixed attributes | — | keep: cross-size, not probeable |

@@ -43,7 +43,7 @@ from ..lipschitz import OpBound, extent, least
 from ..rulelang import (COHERENT_AVERAGE, DX, G, NOTHING, UPDATE, X, Cat, Change, Do, Expr, Flag, If, Prune, Regime,
                         Require, Str, Sum, Term, Var, averaged_product_delta, claim, common_part, present, semantics)
 from .base import (Accumulation, Dependence, PositionMap, Primitive, Sums, UnsupportedFirstStepError,
-                   backward_coherence, rescaled, stored_std, weight_gradient, weight_std)
+                   backward_coherence, rescaled, stored_std, weight_gradient, weight_std, use_positions)
 from .gaussian_input import covariance_moments, gaussian_widths, shared_map_input
 
 SPREAD_POOLING = Stated(
@@ -180,7 +180,7 @@ class Pool(Primitive):
             sums += (Accumulation("weighted gradient", size, rules.aligned_gain(size, how), stated),)
         if op.param is not None and op.param.trainable:
             # share 1 / r, overlap or not: slot j's entry reads slot j of every block, each in one output (its half)
-            sums += (weight_gradient(op, d, self.gradient_positions(op, d.graph), -size),)
+            sums += (weight_gradient(op, d, use_positions(op, d.graph), -size),)
         return sums
 
     # ----- theory ----------------------------------------------------------------------------------------------------
@@ -214,6 +214,9 @@ class Pool(Primitive):
 
     def linear_inputs(self, op):
         return (0,)  # softmax(logits)-weighted sums of the values
+
+    def multiplicative_inputs(self, op):
+        return ((0, 1),)                    # the logits' softmax weights multiply the values
 
     def carried(self, op):
         return () if op.attrs["overlap"] else op.inputs[:1]    # per channel (overlap: two halves into one)

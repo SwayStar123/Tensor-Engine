@@ -1138,3 +1138,21 @@ def test_a_sign_reading_lifts_at_its_declared_positions_and_refuses_them_growing
             op.attrs["positions"] = Mono.of(width=1)
     with pytest.raises(UnsupportedMeasurementError, match="W_in: its sign reading's declared P_eff"):
         rank_one_lifts(d, "width", opt)
+
+
+def test_a_reduced_query_over_the_sequence_has_no_sequence_base_uses():
+    """A fixed sequence reduced to one query (keepdim) attending over the sequence: its count's exponent is the
+    sequence's (both fixed), its executed length is not; the matrix after the attend gets no batch x seq base uses,
+    the one reading the sequence does."""
+    from tensor_engine import Graph
+    from tensor_engine.validate import at_measurement
+    g = Graph()
+    head = g.dim("head")
+    x = g.linear(g.input("x", head, encoding="dense"), head, "W_x")
+    query = g.position_reduce(g.input("q", head, encoding="dense"), "query",
+                              keepdim=True)
+    probs = g.softmax(g.contract(query, x, over=head, name="scores"), "probs", mask="none")
+    g.loss(g.linear(g.attend(probs, x, "read"), head, "W_o"))
+    measured = at_measurement(g, {"head": 4}, {}, batch=2, seq=8)
+    assert measured.base_uses.get("W_x") == 2 * 8
+    assert "W_o" not in measured.base_uses

@@ -1432,6 +1432,12 @@ USE_SUM_NONCANCELLATION = Stated(
     check="use_sum_noncancellation",
     remainder=USE_SUM_NONCANCELLATION_BEYOND_SAMPLE)
 
+USE_EFFECTIVE_POSITIONS = Stated(
+    "use effective positions",
+    "A parameter use whose positions are neither the sequence's, a fixed count, nor declared independent "
+    "(`Primitive.gradient_positions`) sums its weight gradient over the graph's P_eff (`Graph.positions`) effective "
+    "positions: not derived for its count (a pool's, a traced conv's), so its batch and duration coherence rests on it.")
+
 USE_POSITIONS = Stated(
     "use positions",
     "A parameter's uses sit at as many positions per example as each loss input averages over (each its own mean): "

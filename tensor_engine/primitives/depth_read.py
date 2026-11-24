@@ -45,7 +45,7 @@ from ..rulelang import (DX, G, NOTHING, ONE_, UPDATE, X, Absent, Acting, Cat, Do
 from ..rulelang import semantics
 from . import linear
 from .base import (POSITION_WISE, Accumulation, Dependence, Primitive, Sums, backward_sum, gradient_formed,
-                   product_sum, weight_gradient, same_axes)
+                   product_sum, weight_gradient, same_axes, use_positions)
 from .depth_stack import EARLY_READS, DepthStack, _count_key, stack_depth, stack_start
 
 RANDOM_QUERY = Stated(
@@ -178,7 +178,7 @@ class DepthRead(Primitive):
         if inputs:
             sums += (backward_sum("key radial gradient", features, d),)
         if op.param.trainable:
-            sums += (weight_gradient(op, d, self.gradient_positions(op, d.graph), within=n),)
+            sums += (weight_gradient(op, d, use_positions(op, d.graph), within=n),)
         return sums
 
     def gradient_positions(self, op, graph):

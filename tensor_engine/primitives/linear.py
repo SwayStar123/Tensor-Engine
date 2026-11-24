@@ -26,7 +26,7 @@ from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, X, Absent, Acting, An
 from .base import (MAPS, PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, Accumulation, Dependence, PositionMap, Primitive,
                    Sums, Tail, UnsupportedFirstStepError, bounded, derived_factor, gradient_formed, param_along, passes,
                    per_entry_support, rescaled, sign_symmetric_draw, stored_std, unknown_value, weight_gradient,
-                   weight_std)
+                   weight_std, use_positions)
 from .route import support_stated
 from ..errors import DerivationError, FirstStepRefused, UnsupportedMeasurementError
 
@@ -529,7 +529,7 @@ class Linear(Primitive):
                                      contribution - factor - entry - g + active / 2,
                                      trained + ((ALIGNED_MEMBERS,) if members else ()) + (routed if over in summed else ())))
         if op.param.trainable:
-            sums.append(weight_gradient(op, d, self.gradient_positions(op, d.graph)))
+            sums.append(weight_gradient(op, d, use_positions(op, d.graph)))
         return tuple(sums)
 
     def base_counts(self, op, graph):
@@ -764,13 +764,12 @@ def _row_gradient(op, d) -> Accumulation:
     """A lookup's weight gradient: the one-hot contraction gives id t's row the output gradients at the positions
     holding t (the other positions add exact zeros): `weight_gradient` over the share of an example's uses one id
     holds (`param_geometry.LookupLaw`)."""
-    from . import of                              # cycles: the package and route import this module
-    from .route import selects_every_member
+    from .route import selects_every_member       # cycle: route imports this module
     if "support_over" in op.attrs and not selects_every_member(op):
         raise DerivationError(
             f"{op.output.name}: a routed lookup's row gradient needs the routing's dependence on the looked-up id "
             "(independent of it: the id's share times k / N; the router reading the id's own embedding: all or none "
             "of the id's positions), which the graph structure does not give")
     law = _row_law(op)
-    s = weight_gradient(op, d, of(op).gradient_positions(op, d.graph), law.share(op.inputs[0].size, sequence_uses(op)))
+    s = weight_gradient(op, d, use_positions(op, d.graph), law.share(op.inputs[0].size, sequence_uses(op)))
     return replace(s, what="row gradient", assumes=s.assumes + law.stated)

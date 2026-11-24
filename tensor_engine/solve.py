@@ -71,7 +71,7 @@ import numpy as np
 from . import (absorption, backward_scale, coordinates, copies, crossover, fixpoint, measurable, parts, primitives,
                rule_memo, rules)
 from .crossover import Crossover, Rise
-from .primitives.base import loss_key_count, pairwise_contractions, unknown_value
+from .primitives.base import loss_key_count, pairwise_contractions, unknown_value, use_positions
 from .primitives.concat import contracts_joined_axis
 from .primitives.route import refresh_routed_support, selection_crossovers, support_stated
 from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, SearchRows, enforce as _enforce,
@@ -85,9 +85,9 @@ from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE
                           GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY, GROWN_UPDATE_OPERATOR, INIT_SIZED_STEP,
                           INPUT_PROPORTIONAL_UPDATE, LOSS_INVARIANT_PARAMETER, NESTED_BUILT_SHARE, NORM_EPS_DOMINANCE,
                           PEAK_STEP_ONSET, RANDOM_READER_CLT, RETRACTED_UPDATE_OPERATOR, SGD_PEAK,
-                          TRAINED_DEPTH_COHERENCE, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER, USE_POSITIONS,
-                          USE_SUM_NONCANCELLATION, ZERO_PRODUCTS, Beta, Checked, Coherence, Decided, Decision,
-                          ExactRank, GradientScale, NotDerived, NotMaximal, Propagation, Stated, Structure, Verdict,
+                          TRAINED_DEPTH_COHERENCE, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER, USE_EFFECTIVE_POSITIONS,
+                          USE_POSITIONS, USE_SUM_NONCANCELLATION, ZERO_PRODUCTS, Beta, Checked, Coherence, Decided,
+                          Decision, ExactRank, GradientScale, NotDerived, NotMaximal, Propagation, Stated, Structure, Verdict,
                           attained_change_uncancelled, attained_divisors, beside, entry_name, held, joint_rule,
                           name_fields, nested_share, non_lazy_tensors, nondegenerate_reads,
                           one_sided_gradient_coefficients, previous_solve_fixed_point, readout_coherence, with_held)
@@ -3691,7 +3691,7 @@ def _use_counts(op, graph: Graph) -> tuple[Mono | Envelope, ...]:
     its weight gradient (`Primitive.gradient_positions`, which `weight_gradient` reads). Not `weight_gradient`'s
     ``within`` terms (a depth read's sources): they are summed inside one use, aligned under `TRAINED_GAIN_READING`,
     not across uses; its ``share`` and routed fractions only shrink the count."""
-    return op.attrs.get("uses", ONE), primitives.of(op).gradient_positions(op, graph)
+    return op.attrs.get("uses", ONE), use_positions(op, graph)
 
 
 def _grows_per_example(scale) -> bool:
@@ -3759,11 +3759,17 @@ def _mean_shares(graph: Graph) -> dict[str, Mono | None]:
 
 
 def _use_positions_stated(graph: Graph, d: Derivation) -> dict[str, tuple[Stated, ...]]:
-    """`USE_POSITIONS` on each parameter with a use reached by a gradient whose `mean_shares` is not derived."""
-    shares = mean_shares(graph)
-    return {op.param.name: (USE_POSITIONS,) for op in graph.ops
-            if op.param is not None and op.param.trainable and d.grad.get(op.output.name) is not None
-            and shares[op.output.name] is None}
+    """`USE_POSITIONS` on each parameter with a use reached by a gradient whose `mean_shares` is not derived;
+    `USE_EFFECTIVE_POSITIONS` on one whose use's P_eff is not derived (`Primitive.gradient_positions` None)."""
+    shares, found = mean_shares(graph), {}
+    for op in graph.ops:
+        if op.param is None or not op.param.trainable or d.grad.get(op.output.name) is None:
+            continue
+        stated = ((USE_POSITIONS,) if shares[op.output.name] is None else ()) + (
+            (USE_EFFECTIVE_POSITIONS,) if primitives.of(op).gradient_positions(op, graph) is None else ())
+        if stated:
+            found[op.param.name] = tuple(dict.fromkeys(found.get(op.param.name, ()) + stated))
+    return found
 
 
 def _broadcast_param_stated(graph: Graph, assumptions: Assumptions) -> dict[str, tuple[Stated, ...]]:
