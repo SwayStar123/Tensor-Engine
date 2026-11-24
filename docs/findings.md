@@ -697,6 +697,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [A clamp's branch on untracked particle noise is stated, not refused; GDN arm (d) at B = 1 now reaches R3](findings_log.md#2026-11-24--a-clamps-branch-on-untracked-particle-noise-is-stated-not-refused-gdn-arm-d-at-b--1-now-reaches-r3)
 - [Paper-error audit corrections: several recorded "paper errors" were ours](findings_log.md#2026-11-24--paper-error-audit-corrections-several-recorded-paper-errors-were-ours)
 - [Metamorphic gap (d) is closed on master: a conv bias before BatchNorm stays unstepped through a double transpose](findings_log.md#2026-11-24--metamorphic-gap-d-is-closed-on-master-a-conv-bias-before-batchnorm-stays-unstepped-through-a-double-transpose)
 - [At c = 10 the horizon reading's loss-optimal decay is flat over depth, the fixed-point one's drifts (descriptive)](findings_log.md#2026-11-24--at-c--10-the-horizon-readings-loss-optimal-decay-is-flat-over-depth-the-fixed-point-ones-drifts-descriptive)

@@ -125,6 +125,19 @@ entries stay as written; read them through these corrections:
 - TP4's SGD symmetry, TP2 #21 and TP2b #7 are ambiguities; TP2 #14 is not an error. By the audit's own summary, about 45
   rows are our misreadings or not errors and about 55 differing assumptions or conventions.
 - Genuine errors keep their entries with the audit row and arXiv version.
+## 2026-11-24 — A clamp's branch on untracked particle noise is stated, not refused; GDN arm (d) at B = 1 now reaches R3
+
+The q/k `F.normalize` refusal at B = 1 cannot be lifted exactly: its branch reads Z-dot and Adam LLN estimates whose
+particle error has no closed-form law and, with a density at ||x0|| = eps, flips rows with positive probability. The
+clamp (eps > 0) is continuous across its threshold; its Jacobian jumps by -u u^T / eps on crossed rows. That the jumps'
+signed, cotangent-weighted effect follows the particle bias's series in 1/V is a separate assumption
+(`CLAMP_BRANCH_PARTICLES`, with a centred counterexample). eps = 0 and top-k still refuse. Checked: GDN's clamped mixer has the
+added-eps mixer's limit rows at every step; a grown-W_q clamp's step passes a KS sanity check against width 32. No
+in-scope run crosses eps, so the jump terms are untested. The init backward then hit 14 GB (without this change too),
+pulling into the frozen 50304 x 8192 `tok.weight`; pure maps (no null test) of frozen parameters alone are now not
+pulled, so every null test runs in its epoch. One replica (`blocks.0.mixer.wq.weight`, V/2, B = 1, 4 cores): 683 s,
+peak 11.7 GB, then refused by R3 on the GDN output norms (rms_norm@0 reach 1.18 at c = 3e-5).
+
 ## 2026-11-24 — Arm (d)'s GDN κ: ShortConv and kept pass values were the cost; at V/2 GDN refuses at every batch
 
 On PR #430's head, one GDN replica at V/2 (B = 1, P = 32, 4 cores) spent most of its time in `short_conv`'s depthwise

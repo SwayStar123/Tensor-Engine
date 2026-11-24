@@ -496,6 +496,7 @@ class _Entry:
     reads: bool | str = True    # vjp reads the inputs' values (a linear map's does not; "others": a bilinear's, only the
                                 # other operand's for each input)
     closes: frozenset = frozenset()     # the refusals of the data its vjp closes over (a selection's mask)
+    pure: bool = False          # vjp only pulls: no null test (`nulltest.Resolution`), no other effect
 
 
 def _scale(g: Series) -> float:
@@ -547,6 +548,7 @@ class Tape:
         self.dropped: set[str] = set()      # this pass's sums whose nonzero CLT part was dropped (no ``fluctuations``)
         self.refusals: list[str] = []       # what the limit could not determine, once each (`Trace.refusals`)
         self.pending: set[str] = set()      # refusals raised since the last `record` (or backward step)
+        self.unread: frozenset = frozenset()    # the running backward pass's unread node ids (`backward`)
 
     def refuse(self, message: str) -> None:
         """Record something the limit could not determine: the value being computed (`record`) or the gradient being
@@ -565,7 +567,7 @@ class Tape:
         node.grad_refused |= self.refusal(message)
 
     def record(self, out: Node, inputs: list, vjp, exact: bool = False, reads: bool | str = True,
-               closes: frozenset = frozenset()) -> Node:
+               closes: frozenset = frozenset(), pure: bool = False) -> Node:
         """Record ``out``, which reads its inputs' refusals and those raised since the last record (its op's own), and is
         refused if undetermined (`Series.undetermined`)."""
         if out.value.undetermined:
@@ -574,7 +576,7 @@ class Tape:
         out.refused = out.refused.union(self.pending, *(x.refused for x in inputs))
         self.pending.clear()
         if self.recording:
-            self.entries.append(_Entry(out, inputs, vjp, exact, reads, closes))
+            self.entries.append(_Entry(out, inputs, vjp, exact, reads, closes, pure))
         return out
 
     def clear(self) -> None:
@@ -582,18 +584,25 @@ class Tape:
         self.dropped = set()
         self.pending.clear()
 
-    def backward(self, seeds: list[tuple[Node, Series]], release: bool = False) -> None:
+    def backward(self, seeds: list[tuple[Node, Series]], release: bool = False,
+                 unread: frozenset = frozenset()) -> None:
         """Seed each node with its cotangent (it reads the refusals the caller put in its ``grad_refused``) and pull
         back: an input's cotangent reads its consumer's, the data the VJP closes over, the refusals raised while pulling
         and the inputs' values the VJP reads (`_Entry.reads`); an exactly zero cotangent reading a refusal passes it on.
         An undetermined cotangent (`Series.undetermined`) is pulled back as its floor: it refuses the node's own gradient,
         once whole (an unnamed node is named by its consumer), not its inputs'. Each entry is dropped once pulled (with
         its operands' arrays); ``release``: and its output's gradient arrays (`Node.release`), so only leaves
-        (parameters, inputs) keep one."""
+        (parameters, inputs) keep one. ``unread``: ids of nodes whose cotangent nothing reads; a pure entry whose inputs
+        are all among them is not pulled (its refusals still pass on; an undetermined cotangent it would pull into them
+        is not refused): every null test runs as unpruned, in the same epochs."""
+        self.unread = unread
         for node, g in seeds:
             node.accept(Pull([(g, None)]))
         touched = {id(node): (node, node.name) for node, _ in seeds}
-        self._propagate(touched, release)
+        try:
+            self._propagate(touched, release)
+        finally:
+            self.unread = frozenset()
         for node, name in touched.values():        # nodes no entry produced (leaves): their cotangents are whole now
             self._settle(node, name)
 
@@ -606,7 +615,8 @@ class Tape:
                 entry = self.entries.pop()
                 g = entry.out.cotangent()
                 self.pending.clear()
-                pulled = g is not None and g.top is not None
+                pulled = g is not None and g.top is not None and (not entry.pure or any(
+                    x is not None and id(x) not in self.unread for x in entry.inputs))
                 pulls = self._pull(entry, g) if pulled else [None] * len(entry.inputs)
                 if pulled or entry.out.grad_refused:
                     self._pass_on(entry, pulls, touched)
@@ -654,6 +664,8 @@ class Tape:
 
         def vjp(node: Node):
             outer, self.entries = self.entries, []
+            # the replay's fresh nodes may take a released node's id: none is unread
+            unread, self.unread = self.unread, frozenset()
             try:
                 copies = [Node(x.value, x.axes, x.shape, x.name, x.mask) for x in inputs]
                 for c, x in zip(copies, inputs):
@@ -670,7 +682,7 @@ class Tape:
                 for key, reached in inner.items():      # closed over by ``fn``: settled with its outer consumers
                     self.reached.setdefault(key, reached)
             finally:
-                self.entries = outer
+                self.entries, self.unread = outer, unread
             for c, x in zip(copies, inputs):
                 x.grad_refused |= c.grad_refused
             return [Pull([] if c.grad is None else [(c.grad, None)], c.cov, c.rad, c.over, c.split) for c in copies]
@@ -750,7 +762,7 @@ class Tape:
             if out.cov is None:
                 return [Pull(plain)]
             return [Pull(plain, out.cov.times(s), out.rad, out.over, out.split)]
-        return self.record(node, [x], vjp, exact=True, reads=False)
+        return self.record(node, [x], vjp, exact=True, reads=False, pure=True)
 
     def linear_map(self, x: Node, fn, axes: tuple, name: str = "", sums: tuple = (), segments: tuple = (),
                    data: tuple = (), selection: Series | None = None) -> Node:
@@ -804,7 +816,8 @@ class Tape:
         def vjp(g: Series):
             back = _linear_vjp(fn, x.zeros(self.dtype))
             return [selected(self._summed_map(self._regrouped(g, inverse), lambda c: back(c)[0], sums, x.axes, x.name))]
-        return self.record(node, [x], vjp, reads=False, closes=closes)
+        # no growing dim summed: no null test
+        return self.record(node, [x], vjp, reads=False, closes=closes, pure=not self._grown(sums))
 
     def _regrouped(self, series: Series, segments: tuple) -> Series:
         if not segments:
