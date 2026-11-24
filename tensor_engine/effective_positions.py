@@ -398,7 +398,11 @@ def _successor_closure(batch: int, seq_len: int, p: np.ndarray, targets, success
     table = sparse.csr_matrix(successors, dtype=float)
     if table.shape != (p.size, q.size) or not np.isfinite(table.data).all() or (table.data < 0).any():
         raise ValueError(f"successors must be a nonnegative {p.size} x {q.size} (ids x classes) table")
+    table.eliminate_zeros()
     head = np.flatnonzero(table.getnnz(1))
+    if DRAWS * head.size ** 3 > EXACT_BUDGET:
+        raise ValueError(f"a successor table on {head.size} ids costs {DRAWS} dense eigendecompositions of that size, "
+                         f"past the evaluation budget (head at most {round((EXACT_BUDGET / DRAWS) ** (1 / 3))} ids)")
     rows = table[head]
     if not head.size or np.abs(np.asarray(rows.sum(1)).ravel() - 1).max() > 1e-9:
         raise ValueError("every nonzero successor row must be a probability vector (and one must be given)")
@@ -443,7 +447,8 @@ def _successor_closure(batch: int, seq_len: int, p: np.ndarray, targets, success
                   "Gaussian input by `Primitive.law`); stated: cotangents of a cross-entropy readout at init (uniform "
                   f"softmax, Gaussian readout row) over {q.size} classes, targets drawn per use from a successor law "
                   f"of its id: a declared table on {head.size} ids, the other ids' (mass {tail:.6g}) the targets' "
-                  "marginal minus the table's share")
+                  "marginal minus the table's share, pooled into one law (its per-id collision r.r is at most the "
+                  "true ids' mean, so the tail's white variance is overstated; not quantified)")
     method = Stated("collision P_eff method",
                     "closure (approximation): given the id counts c, the ids' summed cotangents taken Gaussian with "
                     "covariance C(K - 1/V)C + C(1 - beta) (exact covariance; the law given c is a Gaussian mixture "

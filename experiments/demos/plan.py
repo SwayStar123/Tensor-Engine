@@ -267,8 +267,8 @@ CONSISTENT = {"falls": "below", "rises": "above"}    # the side of the extended 
 
 
 def expected_drift(variant, arm):
-    """The cell's predicted width drift (`predictions.drift`; the Engine's against itself "none", or "undetermined" off
-    the sign crossover's plateau, `predictions.plateau`)."""
+    """The cell's predicted width drift (`predictions.drift`; the Engine's against itself "none", "undetermined" for an
+    arm that steps a sign read, `predictions.plateau`)."""
     return registered_predictions()["variants"][variant]["drift"][arm]["width"]["direction"]
 
 

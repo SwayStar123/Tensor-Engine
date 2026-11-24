@@ -319,10 +319,12 @@ def test_successors_separate_the_referee_pair():
     assert abs(closure_gap - referee_gap) <= 0.02 + sum(r.error / r.inverse ** 2 for r in closure.values())
 
 
-def test_successor_closure_raw_draws():
+def test_successor_closure_raw_draws(monkeypatch):
     """A declared table on 3 of 10 ids, the tail's successors the targets' marginal minus the table's share, T = 12:
-    the closure's value against raw draws of its declared law (multinomial counts, D ~ N(0, C(K - 1/V)C + C(1 - beta))
-    over all 10 ids, the tail's rows its pooled law), 200,000 draws, 4 standard errors plus the stated error."""
+    the closure's value, at 65,536 count draws (stated error under 0.5%), against raw draws of its declared law
+    (multinomial counts, D ~ N(0, C(K - 1/V)C + C(1 - beta)) over all 10 ids, the tail's rows its pooled law), 200,000
+    draws, 4 standard errors plus the stated error."""
+    monkeypatch.setattr(ep, "DRAWS", 65_536)
     rng = np.random.default_rng(3)
     ids, classes, head = 10, 6, [0, 2, 5]
     p = rng.dirichlet(np.ones(ids))
@@ -341,6 +343,7 @@ def test_successor_closure_raw_draws():
                                                                                 np.eye(ids))
     d = np.einsum("nij,nj->ni", np.linalg.cholesky(sigma + 1e-12 * np.eye(ids)), rng.normal(size=c.shape))
     x = (c * d * d).sum(1) / (d * d).sum(1) / 12
+    assert r.error < 0.005 * r.inverse
     assert abs(r.inverse - x.mean()) < 4 * x.std() / math.sqrt(len(x)) + r.error
     assert r.scope == ep.IdScope(ids, 12)
 
@@ -413,6 +416,7 @@ def test_declared():
     lambda: ep.collisions(1, 4, vocab=2, targets=[0.5, 0.5], successors=[[0.6, 0.6], [0.0, 0.0]]),  # row sum
     lambda: ep.collisions(1, 4, vocab=2, targets=[0.5, 0.5], successors=[[0.0, 0.0], [0.0, 0.0]]),  # no row
     lambda: ep.collisions(1, 4, vocab=2, targets=[0.9, 0.1], successors=[[0.0, 1.0], [0.0, 0.0]]),  # above marginal
+    lambda: ep.collisions(1, 4, vocab=200, targets=[0.5, 0.5], successors=np.full((200, 2), 0.5)),  # head past budget
     lambda: ep.from_kernels(np.eye(3), np.ones((4, 2))),
     lambda: ep.from_kernels(np.eye(3), np.zeros((3, 2))),
     lambda: ep.from_kernels(np.eye(3), np.ones((3, 2)), coordinates=1),

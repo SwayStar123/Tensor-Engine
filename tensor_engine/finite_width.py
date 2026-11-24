@@ -35,7 +35,7 @@ FIRST_STEP_SIGN_LAW = Stated(
     "bracket), fixed along the axis, and the declared damping u = eps / sqrt(Var G), one value for every row. "
     "Advisory past step one (P_eff not derived past init, P300 T1); no error bound for non-Gaussian inputs. P_eff and "
     "the meeting fan do not determine the width drift of the loss-optimal lr: they fix step one's action, not the "
-    "optimum (a frozen-feature pair on its plateau drifts -0.27 / -0.17 octaves per doubling).")
+    "optimum (a referee's counterexample: a two-group toy on its plateau whose optimum drifts).")
 
 BEFORE, AFTER, UNDETERMINED_SIDE = "before", "after", "undetermined side"
 
