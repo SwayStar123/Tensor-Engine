@@ -449,9 +449,9 @@ class Primitive:
         return PositionMap()
 
     def read_positions(self, op: Op, read: frozenset[int] | None) -> list[frozenset[int] | None]:
-        """Per input, the positions (indices on the position axis, None: every one) whose values reach the output's
-        positions ``read`` (`solve.position_reads`). Default: the same ones where the op is position-wise
-        (`PositionMap.rows`), else every one."""
+        """Per input, the positions (indices on the position axis, a negative one from the end; None: every one, or not
+        determined) whose values reach the output's positions ``read`` (`solve.position_reads`). Default: the same ones
+        where the op is position-wise (`PositionMap.rows`), else every one."""
         return [read if self.position_map(op).rows is not None else None] * len(op.inputs)
 
     def position_count(self, op: Op, counts: list):

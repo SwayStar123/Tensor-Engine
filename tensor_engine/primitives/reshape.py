@@ -12,7 +12,7 @@ from .. import coordinates, lineage, rulelang
 from ..capture import Law
 from ..errors import DerivationError, LimitRefusal, UnsupportedMeasurementError
 from ..exponents import ONE
-from ..graph import Dim, Graph, Tensor, count_value, total_size
+from ..graph import Dim, Graph, Tensor, count_value, selected_positions, total_size
 from ..lipschitz import UNIT_BOUND, Bound, OpBound, const, extent, feature_axes, least, scaled, trailing
 from ..overlap import Carry, Role
 from ..physical_layout import PhysicalLayout, expanded, factors
@@ -181,12 +181,16 @@ class Reshape(Gather, Primitive):
     sums = Sums.NONE  # regroups entries
 
     def read_positions(self, op, read):
-        # one integer position on the position axis (1) removes that axis: the output's every read is that position
+        # a selection on the position axis (1): an integer removes the axis (its output is read wherever it is read), a
+        # slice keeps the positions it picks
         selected = op.attrs.get("position_index")      # (axis, index), or a slice of every axis
         axis, index = selected if isinstance(selected, tuple) and len(selected) == 2 else (None, None)
-        if axis == 1 and isinstance(index, int) and not isinstance(index, bool):
-            return [frozenset({index}) if read is None or read else frozenset()]
-        return super().read_positions(op, read)
+        picked = selected_positions(index) if axis == 1 else None
+        if picked is None:
+            return super().read_positions(op, read)
+        if read is None or not isinstance(index, slice):
+            return [frozenset(picked) if read is None or read else frozenset()]
+        return [frozenset(picked[k] for k in read if -len(picked) <= k < len(picked))]
 
     def position_map(self, op):
         if _keeps_positions(op):

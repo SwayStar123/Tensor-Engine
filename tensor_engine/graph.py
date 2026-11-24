@@ -99,6 +99,48 @@ def count_value(expr: CountExpr, leaf) -> int:
     raise ValueError(f"unknown count expression {expr!r}")
 
 
+class _Unfixed(Exception):
+    """A count expression's leaf with no value at every shape."""
+
+
+def exact_count(expr: CountExpr) -> int | None:
+    """``expr``'s value where it is the same at every shape (`count_value` over fixed dims only); None where it reads a
+    graph input's axis, the sequence length, the batch or a growing dim."""
+    def leaf(value):
+        if isinstance(value, Dim) and value.extent is not None:
+            return value.extent
+        raise _Unfixed
+    try:
+        return count_value(expr, leaf)
+    except _Unfixed:
+        return None
+
+
+def least_count(expr: CountExpr) -> int:
+    """A lower bound on ``expr`` at every shape: its sums and products of fixed values, any other leaf a count >= 0."""
+    if isinstance(expr, tuple) and expr[0] in ("add", "mul"):
+        bounds = [least_count(arg) for arg in expr[1:]]
+        return sum(bounds) if expr[0] == "add" else math.prod(bounds)
+    exact = exact_count(expr)
+    return 0 if exact is None else exact
+
+
+def selected_positions(selector) -> list[int] | None:
+    """The positions an integer or slice ``selector`` picks out of an axis of unknown extent, a negative one counted
+    from the end; None where they are not determined without the extent."""
+    bounds = (selector.start, selector.stop, selector.step) if isinstance(selector, slice) else (selector,)
+    if not all(bound is None or (isinstance(bound, int) and not isinstance(bound, bool)) for bound in bounds):
+        return None
+    if not isinstance(selector, slice):
+        return [selector]
+    start, stop, step = selector.start, selector.stop, 1 if selector.step is None else selector.step
+    if step > 0 and (start is None or start >= 0) and stop is not None and stop >= 0:
+        return list(range(start or 0, stop, step))
+    if step > 0 and start is not None and start < 0 and (stop is None or stop < 0):    # counted from the end
+        return list(range(start, 0 if stop is None else stop, step))
+    return None
+
+
 @dataclass(frozen=True)
 class Count:
     """A reduced batch or position axis: how its count scales and its exact count ``expr`` at a shape."""

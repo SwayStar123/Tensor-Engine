@@ -1,8 +1,8 @@
 """A tensor the loss reads at some positions only (`solve.position_reads`): at the others its gradient is what a
 stack's branches send, summed over the blocks. A class token prepended to embedded tokens, L attention blocks with
-LayerScale, the head on the class token (first, or appended last): the embedding's init gradient (its eps) carries
-L^-1/2, measured in plain torch at the engine's inits; read through the mean over positions it carries none (blind
-wave 7, N3)."""
+LayerScale, the head on the class token (first, appended last, between a prefix token and the patches, or as the mean
+of a one-position slice): the embedding's init gradient (its eps) carries L^-1/2, measured in plain torch at the
+engine's inits; read through the mean over positions it carries none (blind wave 7, N3)."""
 import math
 
 import pytest
@@ -37,6 +37,7 @@ class Model(nn.Module):
         self.read = read
         self.emb = nn.Linear(FEATURES, width)
         self.cls = nn.Parameter(torch.randn(1, 1, width) * STD)
+        self.prefix = nn.Parameter(torch.randn(1, 1, width) * STD)
         self.blocks = nn.ModuleList(Block(width) for _ in range(depth))
         self.norm = nn.LayerNorm(width)
         self.head = nn.Linear(width, CLASSES)
@@ -48,10 +49,17 @@ class Model(nn.Module):
     def forward(self, x):
         cls, tokens = self.cls.expand(x.shape[0], -1, -1), self.emb(x)
         h = torch.cat([tokens, cls] if self.read == "last" else [cls, tokens], dim=1)
+        if self.read == "middle":       # a prefix token before the class token (the engine's concat joins two parts)
+            h = torch.cat([self.prefix.expand(x.shape[0], -1, -1), h], dim=1)
         for block in self.blocks:
             h = block(h)
         h = self.norm(h)
-        return self.head({"cls": h[:, 0], "last": h[:, -1], "mean": h.mean(1)}[self.read])
+        return self.head({"cls": h[:, 0], "last": h[:, -1], "middle": h[:, 1], "slice": h[:, :1].mean(1),
+                          "mean": h.mean(1)}[self.read])
+
+
+def names(read: str) -> tuple[str, ...]:
+    return ("emb.weight", "emb.bias", "cls", *(("prefix",) if read == "middle" else ()))
 
 
 def gradients(depth: int, read: str, gamma: float, seed: int) -> dict[str, float]:
@@ -63,8 +71,7 @@ def gradients(depth: int, read: str, gamma: float, seed: int) -> dict[str, float
             block.gamma.mul_(depth ** gamma)
     x = torch.randn(4, TOKENS, FEATURES, dtype=torch.float64)
     F.cross_entropy(model(x), torch.randint(CLASSES, (4,))).backward()
-    return {name: model.get_parameter(name).grad.square().mean().sqrt().item() for name in ("emb.weight", "emb.bias",
-                                                                                         "cls")}
+    return {name: model.get_parameter(name).grad.square().mean().sqrt().item() for name in names(read)}
 
 
 def slope(points: list[tuple[int, float]]) -> float:
@@ -73,13 +80,13 @@ def slope(points: list[tuple[int, float]]) -> float:
     return sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / sum((x - mx) ** 2 for x in xs)
 
 
-@pytest.mark.parametrize("read", ["cls", "last", "mean"])
+@pytest.mark.parametrize("read", ["cls", "last", "middle", "slice", "mean"])
 def test_a_position_read_only_through_the_branches_sizes_its_eps_on_their_depth_sum(read):
     traced = trace(lambda width, depth: Model(width, depth, read), lambda m: (torch.randn(4, TOKENS, FEATURES),), None,
                    {"x": "BTF"}, axes={"width": (32, 64), "depth": (1, 2)})
     d = derive_for(traced.graph, ADAM)
     rules = parameterize(d, ADAM)
-    eps = {name: rules[traced.engine_name(name)].eps.get("depth") for name in ("emb.weight", "emb.bias", "cls")}
+    eps = {name: rules[traced.engine_name(name)].eps.get("depth") for name in names(read)}
     gamma = float(rules[traced.engine_name("blocks.0.gamma")].init_std.get("depth"))
     runs = [(depth, gradients(depth, read, gamma, seed)) for depth in DEPTHS for seed in range(SEEDS)]
     for name, exponent in eps.items():
