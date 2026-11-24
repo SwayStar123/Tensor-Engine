@@ -1878,7 +1878,7 @@ class UserModule:
             if backward:
                 roles_at = {self._base_positions[node]: roles for node, roles in self.traced.loss_roles.items()}
                 try:
-                    loss = recorder.loss(roles_at)
+                    loss = recorder.loss(roles_at)      # at the bases: every declared denominator is one
                 except (ValueError, NotImplementedError) as error:
                     return f"no loss located on the module: {error}"
                 loss.backward()

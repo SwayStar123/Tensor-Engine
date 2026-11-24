@@ -5,8 +5,9 @@ from torch import nn
 
 from tensor_engine import SGD, EngineOptimizer, Graph, Mono, derive_for, parameterize, trace, validate
 from tensor_engine.assumptions import LOSS_ENTRY_GRADIENT, UNIT_LOSS_GRADIENT
-from tensor_engine.errors import FirstStepRefused
+from tensor_engine.errors import FirstStepRefused, LimitRefusal
 from tensor_engine.step_constants import step_constants
+from tensor_engine.tp.kappa import _readout
 from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
 
 BASE, TARGET = 4, 64
@@ -100,13 +101,15 @@ def test_graph_conformance_measures_the_declared_reduction():
 
 
 def test_a_growing_denominator_is_refused_where_a_unit_seed_is_read():
-    """The first-step law reads cross-entropy's unit seed; the mean loss needs the run's ratios for a growing one."""
+    """The first-step law and the TP limit readout read cross-entropy's unit seed; the mean loss needs the run's ratios for a growing one."""
     graph = _hand_built(Mono.of(width=1))
     derivation = derive_for(graph, SGD)
     model = GraphModel(graph, derivation, parameterize(derivation, SGD), Shape({"in": 8, "hidden": 8, "out": 4},
                                                                               AxisRatios({}), {}))
     with pytest.raises(FirstStepRefused, match="growing declared reduction denominator"):
         step_constants(model, SGD, betas=(0.9, 0.99))
+    with pytest.raises(LimitRefusal, match="no growing reduction denominator"):
+        _readout(graph)
     logits, _ = model(None, inputs={"x": torch.randn(2, 1, 8)})
     with pytest.raises(ValueError, match="pass the run's axis ratios"):
         validate.mean_loss(graph, logits, None, 2)

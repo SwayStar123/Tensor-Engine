@@ -56,7 +56,7 @@ from ..assumptions import NORM_EPS_DOMINANCE, Stated, buffer_law
 from ..buffers import BufferFamily
 from ..calculus import Transform, with_settings
 from ..errors import LimitRefusal
-from ..exponents import is_envelope
+from ..exponents import ONE, is_envelope
 from ..graph import Dim, Graph, Op, Tensor
 from ..param_geometry import param_geometry
 from ..parameterization import rule_for
@@ -1121,7 +1121,7 @@ class LimitModel:
             raise ValueError("position weights apply to the cross-entropy seed, not to explicit loss gradients")
         seeds, counts = [], set()
         for t in self.graph.loss_inputs:
-            if t.name in self.graph.loss_denominators and self.graph.loss_denominators[t.name].axes:
+            if self.graph.loss_denominators.get(t.name, ONE).axes:
                 raise LimitRefusal(f"{t.name}: the limit's cross-entropy seed has no growing reduction denominator")
             node = self.values[(t.name, self._final_layer(t))]
             lead = node.value.lead

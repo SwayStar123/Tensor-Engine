@@ -47,6 +47,7 @@ from scipy import optimize, stats
 from ..assumptions import (FIXED_EPS_PARTICLES, KAPPA_LIMIT_READOUT, KAPPA_PARTICLE_BIAS, KAPPA_SAMPLING_NORMAL,
                            KAPPA_STEP_EXPANSION, DataLaw, Stated)
 from ..errors import LimitRefusal, UnsupportedMeasurementError
+from ..exponents import ONE
 from ..graph import Dim, Op
 from ..init_law import InitLaw
 from ..parameterization import Status
@@ -196,7 +197,7 @@ def _readout(graph) -> Op:
     if len(graph.loss_inputs) != 1:
         raise LimitRefusal(f"{len(graph.loss_inputs)} loss inputs: the limit readout reads one")
     (t,) = graph.loss_inputs
-    if t.name in graph.loss_denominators and graph.loss_denominators[t.name].axes:
+    if graph.loss_denominators.get(t.name, ONE).axes:
         raise LimitRefusal(f"{t.name}: the limit readout's cross-entropy has no growing reduction denominator")
     op = t.producer
     if op is None or op.param is None or not executes_plain_linear(op):
