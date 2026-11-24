@@ -568,8 +568,12 @@ before they are relied on.
   (tuned SP 1.498 vs HyperP 1.593 at width 256).
 - **Disagreements with papers.**
   - Complete(d)P's final-norm Adam ε should be ∝ 1/n.
-  - Complete(d)P's batch/token ε √(D/B) holds εη fixed while the noise moves along D; √v ∝ B^-½ with no D factor
-    (2026-10-29).
+  - Complete(d)P's batch/token ε √(D/B) is Malladi's batch rule at κ = m_B/m_D: a differing assumption, equal to the
+    engine's along B. Along D the engine's B^-½ D^0 is the weak limit's ε on its iso-horizon family and keeps ε/√v
+    on a fixed loss whose path-averaged second moment has no D power (measured: √v̂ within 0.06 per doubling with
+    label noise); the paper's raises ε/√v by √m_D and tends to a D-independent loss as D grows (sketch). At one
+    state the steps differ by at most (ε/√v)(√m_D − 1). No loss optimum of ε along D is derived; where the loss
+    interpolates √v̂ falls with D and neither keeps ε/√v (2026-11-23).
   - Normalised top-k routing shrinks the MoE output by k^-½ at init. DeepSeek's route_scale and K3's norm compensate
     for it.
   - A Muon bug that grew stream gradients with the number of experts was found and fixed.
@@ -679,6 +683,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Adam eps along duration: Complete(d)P's sqrt(D) is Malladi's batch rule, a differing assumption](findings_log.md#2026-11-23--adam-eps-along-duration-completedps-sqrtd-is-malladis-batch-rule-a-differing-assumption)
 - [The fuzzer's two-sided band re-pinned to the calibrated 0.18; on train v43 both bands re-select far wider](findings_log.md#2026-11-22--the-fuzzers-two-sided-band-re-pinned-to-the-calibrated-018-on-train-v43-both-bands-re-select-far-wider)
 - [At a fixed eps a normaliser's sub-eps heads are draws of the eps-regularised law](findings_log.md#2026-11-20--at-a-fixed-eps-a-normalisers-sub-eps-heads-are-draws-of-the-eps-regularised-law)
 - [HORTH holds at Gaussian init for the pre-norm ReLU MLP](findings_log.md#2026-11-21--horth-holds-at-gaussian-init-for-the-pre-norm-relu-mlp)

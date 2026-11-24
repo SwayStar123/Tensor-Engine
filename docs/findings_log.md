@@ -60,6 +60,49 @@ against L0 = 4, z against an independent random-sign null; values measured, the 
 - No coefficient changes. The asserted ρ = 0 (`RunCoherence(0, ·)`; `DepthFactor.ratio` at ρ = 0, not `bounds[0]`:
   the bounds are sorted) is not a transfer rule for this stack at L = 16 or 64 from L0 = 4 at T = 1, 5, 20. Other
   architectures, tasks, batches and optimizers are untested.
+## 2026-11-23 — Adam eps along duration: Complete(d)P's sqrt(D) is Malladi's batch rule, a differing assumption
+
+- **Theory** (`docs/research/adam_eps_duration.md`, with each part's hypotheses and proof status; no engine exponent
+  changes).
+  - Adam's gauge (claim adam_sde_scale_invariance) reduces the run to one chain that reads eps as eps sqrt(B):
+    exact for runs from the same start with zero moments and a noise law that does not move with B.
+  - Along B at fixed D both rules are Malladi's B^-1/2: his theorem needs states matched at a positive time (a warm
+    start); from zero moments the limit is P47 item 1's, under its oracle hypotheses.
+  - On the iso-horizon family (mean gradient ~ D^-1/2 at fixed one-sample noise) the engine's eps is exact along
+    B ~ D (same hypotheses) and is the eps of P47's limit along D; the paper's sqrt(D) freezes the run (sketch).
+    With one-sample noise ~ D^1/2 instead (the same family rescaled) the roles swap, so neither family says which
+    rule suits a fixed loss.
+  - On a fixed loss, sqrt(v_hat) averages the path's second moments; if that average has no D power (an
+    assumption: constant noise scale, noise-dominated), the engine's eps keeps rho = eps / sqrt(v) and the paper's
+    raises it by sqrt(m_D). As D grows the paper's run tends to a heavy-ball gradient flow of D-independent time
+    and loss (sketch; `FIXED_DOMINANT` at gamma_D = -1); its rate of approach is not derived. No loss optimum of
+    eps along D is derived for either rule.
+  - The paper's cell follows from its stated "B and D together need no change" plus the batch rule: a differing
+    assumption, not an error. At an identical state the steps differ by at most rho (sqrt(m_D) - 1) relative.
+- **Engine.** An emitted eps states its response, generated from the step's grade records: `co-scaled eps` or
+  `dominant eps` (unchecked range; only lr * eps^p determined, p read off the records).
+- **Experiment** (`experiments/eps_duration.py`, shipped `param_groups` + `EngineOptimizer`, 5 seeds per round, null
+  = stream split, registered in `experiments/eps_duration_preregistration.md`). Gates that did not pass: round 3's
+  C1 (B x4) and C3 (B x1); round 4's P1, N1 (one of 12), N2 (all groups), J1 and J2 (INVALID).
+  - sqrt(v_hat) along D on a fixed loss, per doubling (the paper's factor keeps rho only at +1/2): linear toy
+    -0.001 +- 0.002 and +0.003 +- 0.001; label-noise MLP, three groups, -0.05 to +0.04 (SE <= 0.009; several
+    resolved from 0), each >= 60 SE from +1/2. So rho moves -0.003 to +0.040 per doubling under the engine's eps and
+    +0.46 to +0.55 under the paper's, over D x1..16 on these two tasks.
+  - Interpolating MLP (no label noise): sqrt(v_hat) falls -0.29 to -0.38 per doubling, so rho grows under the
+    engine's eps too (and +0.70 to +0.87 under the paper's): neither rule keeps rho where the noise shrinks with
+    the loss.
+  - eps binding hard (rho ~ 25, linear toy, pinned constants): the paper rule's loss approaches the derived
+    gradient-flow value (log2 ratio +0.63, +0.32, +0.16, +0.08 at D x1, 4, 16, 64); the engine rule's loss falls
+    at -0.91 per doubling. Separately, the paper rule's loss D-slope over D x4..64 is -0.062 +- 0.002: the
+    registered "within 3 SE of 0" failed, so a plateau is not shown at these sizes.
+  - rho ~ 1, pinned D^-1/2 lr: on the (lr, eps) grid the paper's transferred point has the lower loss (0.18
+    against 0.50 log units above the grid minimum at D x16). The joint optimum is not resolved (fits not bracketed, gate INVALID). Its unbracketed numbers,
+    descriptive only: lr* falls as D^-0.79 +- 0.01, faster than the shared D^-1/2; eps* moves -0.21 +- 0.09 (B x1)
+    and -0.38 +- 0.09 (B x4) per doubling.
+  - Iso-horizon family, realised approximately (only the label-noise part of the toy's noise is held fixed; it
+    cannot separate the rules): loss-optimal eps moves
+    +0.005 +- 0.008 (B x1) and +0.032 +- 0.008 (B x4, resolved from the engine's 0; gate failed) per doubling over D x4..64, 62 SE from
+    the paper's. The gauge control's trajectory is bitwise exact.
 
 ## 2026-11-20 — A plain norm stack's final gain and small vocabularies miss the executed first step
 

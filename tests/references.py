@@ -285,7 +285,8 @@ def in_claim_gauge(rule, claims, name, quantity):
 # Goyal et al. 2017; Jastrzebski et al. 2017; no reference files, not checked). It holds at a fixed momentum beta1;
 # the engine's default SGD memory is slow (1 - beta1 ~ B/D), whose executed heavy-ball gain 1/(1 - beta1) ~ D/B the lr
 # absorbs, so its weak-force lr is B^2 D^-3/2: a differing assumption (memory class), not a mismatch. Malladi et al.
-# give Adam's square-root rule at fixed data (`docs/papers/adaptive_sde.md`, §4, [sqrt_scaling:9]);
+# give Adam's square-root rule at fixed data (`docs/papers/adaptive_sde.md`, §4, [sqrt_scaling:9]); the table's lr,
+# eps, beta and step cells are that rule with kappa = m_B/m_D [tab:40,47,58,59,61].
 # Complete(d)P gives AdamLH weight decay m_lambda = m_eta^2 (`docs/papers/complete_d_p.md`, §4.3, [cdp:109]).
 COMPLETE_D_P_SCHEDULE = {
     "lr": Mono.of(batch="1/2", tokens="-1/2"),
@@ -366,12 +367,16 @@ _NGPT_EQUAL_RATE = (
 for _name in ("alpha", "s_qk", "s_z"):
     KNOWN_DISAGREEMENTS[("NGPT_SCALARS", _name, "lr_over_matrix_lr")] = _NGPT_EQUAL_RATE
 
+COMPLETE_D_P_EPS_OVER_ENGINE = Mono.of(tokens="1/2")   # paper eps / engine eps on the noise-dominated family
 KNOWN_DISAGREEMENTS[("COMPLETE_D_P_SCHEDULE", "eps")] = (
-    "Paper error (inconsistent with their own principle). Engine: eps tracks sqrt(v) = sigma B^-1/2, no D factor "
-    "(docs/papers/adaptive_sde.md [sqrt_scaling:8-10]). Complete(d)P's "
-    "sqrt(m_D/m_B) [tab:47], not derived in their text [cdp:99-104], is their lr factor inverted: it keeps Malladi's "
-    "eps*eta fixed while sigma*eta moves along D, so eps/sigma grows as sqrt(D), against their own eps-matches-gradient "
-    "principle [app:169,179,185]. Both agree at fixed D; measured in tests/test_rule_findings.py."
+    "Differing assumption, not a paper error (docs/research/adam_eps_duration.md). The paper's sqrt(m_D/m_B) [tab:47] "
+    "is Malladi's batch rule at kappa = m_B/m_D ('B and D grown together need no change' [cdp:151-154] with the batch "
+    "rule [cdp:173-174]); it claims no kept eps / sqrt(v) along D. Both agree along B. Along D the engine's D^0 is "
+    "the weak limit's eps on its iso-horizon family (mean gradient ~ D^-1/2 at fixed one-sample noise) and keeps "
+    "eps / sqrt(v) on a fixed noise-dominated loss whose path-averaged v carries no D power (assumed); the paper's "
+    "D^1/2 is the limit's eps when one-sample noise grows as D^1/2, and on a fixed loss raises eps / sqrt(v) by "
+    "sqrt(m_D). Neither is a proved final-loss optimum on a fixed loss. Measured: findings 2026-11-23."
+
 )
 
 KNOWN_DISAGREEMENTS[("GQA_MUP", "kv_projection", "growing_repetition")] = (
