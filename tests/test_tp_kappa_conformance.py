@@ -5,7 +5,7 @@ from dataclasses import replace
 import pytest
 
 from tensor_engine import ADAM, SGD, Graph, Mono, derive_for, parameterize
-from tensor_engine.tp.kappa import FirstStep, executed, first_steps
+from tensor_engine.tp.kappa import FirstStep, Run, executed, first_steps
 
 from .tp_kappa_helpers import (CONSTANT_BASE, CONSTANT_PROBE, MLP_BASE, PROBE, REPLICAS, Z,
                                _constant_layer_norm, _model, finite_kappa, limit, mlp, readout)
@@ -60,3 +60,18 @@ def test_a_layer_norm_of_a_constant_plus_a_live_input_matches_the_executed_first
     assert isinstance(found, FirstStep), found
     run = executed(_model(graph, ADAM, CONSTANT_BASE, 16.0), ADAM, "Z", **CONSTANT_PROBE, seeds=range(64))
     assert abs(run.kappa - found.kappa) - Z * run.se <= found.error, (run, found)
+
+
+@pytest.mark.parametrize("group", ["W_h", "W_out"])
+def test_decoupled_weight_decay_matches_the_executed_first_step(group):
+    """AdamW's decoupled decay (wd 0.5 on an unconstrained readout MLP): the limit's line theta0 (1 - c lr wd) + c u
+    gives the executed kappa at width ratio 16 within its bound plus Z of its standard errors; the limit run without
+    the decay misses it (the test can fire)."""
+    graph, run = mlp(sphere=False), Run(weight_decay=0.5)
+    model = _model(graph, ADAM, MLP_BASE)
+    found, without = (first_steps(model, ADAM, **PROBE, run=r, replicas=REPLICAS, groups={group})[group]
+                      for r in (run, Run()))
+    assert isinstance(found, FirstStep) and isinstance(without, FirstStep), (found, without)
+    done = executed(_model(graph, ADAM, MLP_BASE, 16.0), ADAM, group, **PROBE, seeds=range(64), run=run)
+    assert abs(done.kappa - found.kappa) - Z * done.se <= found.error, (done, found)
+    assert abs(done.kappa - without.kappa) - Z * done.se > without.error, (done, without)
