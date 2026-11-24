@@ -1963,8 +1963,9 @@ def _canonical_trace(model: nn.Module, inputs: tuple, use_export: bool) -> tuple
             if any(type(amount) is bool for amount in amounts):
                 raise FrontendError(f"{node.name}: F.pad requires integer padding")
     record = _record(gm, inputs)
-    for canonical in (canonical_maps, out_of_place_augmented, canonical_routes, _canonical_norms, canonical_depth_to_space,
-                      parameter_splits_as_indexing, parameter_repeats_as_broadcast, _explicit_broadcast_ranks):
+    for canonical in (canonical_maps, out_of_place_augmented, canonical_routes, _canonical_norms,
+                      canonical_depth_to_space, parameter_splits_as_indexing, parameter_repeats_as_broadcast,
+                      _explicit_broadcast_ranks):
         if canonical(gm, record):
             record = _record(gm, inputs)
     return gm, record

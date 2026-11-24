@@ -90,7 +90,7 @@ def test_where_the_coordinates_disagree_the_width_heads_rules_carry_no_heads(cls
     assert all(mine == exponent(joint[cell], {"width": 1}) for cell, (mine, _) in on_ray(cls, 1).items())
 
 
-@pytest.mark.xfail(strict=True, reason="along heads at a fixed head_dim the (width, heads) rules carry no heads, "
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="along heads at a fixed head_dim the (width, heads) rules carry no heads, "
                    "the (head_dim, heads) ones do: Scores q eps, k init_std; Fused in_proj and out_proj init_std, lr, "
                    "eps, weight_decay (findings)")
 @pytest.mark.parametrize("cls", ATTENTION)
