@@ -518,8 +518,8 @@ def _init_provenance(graph: Graph, zero: frozenset) -> InitProvenance:
             out.moving = sorted({k for parity, _, data in changed.values() for k in parity | data})
             out.unsettled = {name: sorted(lin) for name, (_, lin, _) in changed.items() if lin}
             out.writes = {name: without_sources(lineage.merged(out.lineage[t.name] for op in block.ops
-                                                           if of(op).stream_role == "update" for t in op.inputs[1:]),
-                                            local[name])
+                                                               if of(op).stream_role == "update"
+                                                               for t in op.inputs[1:]), local[name])
                           for name, block in streams.items()}
             out.reads = _reads(graph, streams, out.deterministic)
             return out
