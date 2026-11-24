@@ -1788,7 +1788,8 @@ def test_primitive_case(kind, axis, opt):
 
 @pytest.mark.parametrize("kind", sorted(kind for kind, case in _cases().items() if case.deviations is not tuple))
 def test_primitive_case_deviations_are_seen(kind):
-    """Each deviation of a case is seen, beyond the allowance on its side, in some run of the case (`stale`)."""
+    """Each deviation of a case but those derived under premises is seen, beyond the allowance on its side, in some run
+    of the case (`stale`)."""
     case = _cases()[kind]
     assert stale([_case_checks(kind, axis, opt) for axis, opt in _runs(case)], case.deviations(), case.allowance) == []
 

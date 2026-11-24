@@ -288,8 +288,8 @@ gradients, `read_out` then the in-block range):
   +0.38, +0.50 with equal block weights; the exact keys' moment moved none by 0.01). The attention reads' consumer
   gradients are up to 3x the recursion's at block 0 (todo O7b): the case's depth `Miss` stays for `read_attn0` and
   `read_attn1` and the block rows, and the fuzz band stays calibrated without its two runs. The bends are derived
-  offsets (`Deviation.derived`, premise `STATE_DIRECTION`): valid only where the run states it, not asked to be seen;
-  every other deviation still must be (`validate.stale`).
+  offsets (`Deviation.derived`, premises `STATE_DIRECTION`, `ORTHOGONAL_KEYS`): valid only where the run states
+  them, not asked to be seen; every other deviation still must be (`validate.stale`).
 
 ## 2026-11-19 — V4.1's own step on mHC's projection is UnitRMS, which declares no row-block share
 

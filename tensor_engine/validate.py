@@ -151,8 +151,9 @@ class Deviation:
     in runs whose derivation states that assumption (`Check.stated`), the deviation being its failure.
     Gated two-sided: ``offset`` (a known offset: within the allowance of engine + offset) or ``cap`` (the open side
     gated at the exponent -/+ cap). A cap set at a measured size, held-out seeds rounded up, is a regression
-    tripwire, not a bound: nothing derives it. ``derived``: an offset the theory computes, checked by its runs, not by
-    being seen (`stale`); ``premises``: what it is derived under, applied only in runs stating every one (`expect`)."""
+    tripwire, not a bound: nothing derives it. ``derived``: an offset the theory computes (a prediction, not a known
+    miss); ``premises``: what it is derived under, applied only in runs stating every one (`expect`) and checked by
+    them, not by being seen (`stale`)."""
     quantity: str
     name: str
     side: str
@@ -162,7 +163,7 @@ class Deviation:
     offset: float | None = None
     cap: float | None = None
     derived: bool = False       # its offset computed from the derivation: a prediction, else a known miss
-    premises: tuple[Stated, ...] = ()   # a derived offset's premises, each stated by every run it applies to
+    premises: tuple[Stated, ...] = ()   # a derived offset's premises: a run not stating one refuses it (`expect`)
 
     def __post_init__(self):
         if self.side not in (UPPER, LOWER):
@@ -362,10 +363,10 @@ def expect(checks: Sequence[Check], deviations: Sequence[Deviation], axis: str) 
 
 def stale(runs: Sequence[Sequence[Check]], deviations: Sequence[Deviation], allowance: float) -> list[Deviation]:
     """The deviations seen (`Check.seen`, at each run's `gate` level) in none of ``runs`` (checks with the deviations
-    attached, `expect`), but a derived offset (`Deviation.derived`)."""
+    attached, `expect`), except offsets derived under premises (`Deviation.premises`), which their runs check."""
     seen = {c.expected for checks in runs for c in checks
             if c.expected is not None and c.seen(allowance, ERROR_RATE / max(n_tests(checks), 1))}
-    return [dev for dev in deviations if dev not in seen and not dev.derived]
+    return [dev for dev in deviations if dev not in seen and not dev.premises]
 
 
 @dataclass(frozen=True)
