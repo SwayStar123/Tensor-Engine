@@ -163,7 +163,8 @@ def test_the_uniqueness_report_captures_only_the_final_solve(case):
     every captured call solves the final variables."""
     d = case()
     calls = solver_certificates.capture(lambda: solve.derive(d.graph, d.assumptions, *d.derived_with))
-    assert len({tuple(call.variables) for call in calls}) == 1
+    (variables,) = {tuple(call.variables) for call in calls}
+    assert {v.owner for v in variables if v.kind in ("sigma", "mu")} == set(d.graph.params)
 
 
 def test_the_uniqueness_report_of_the_case_reads_only_the_final_solve():

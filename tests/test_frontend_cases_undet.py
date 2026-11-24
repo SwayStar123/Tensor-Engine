@@ -55,13 +55,20 @@ def test_the_report_of_a_graph_with_a_sliced_parameter_reads_the_solve_that_retu
     assert {v.owner for v in named} <= set(d.graph.params) | {op.output.name for op in d.graph.free_scales}
 
 
-@pytest.mark.parametrize("name", list(CASES))
+INEXACT = pytest.mark.xfail(strict=True, raises=AssertionError, reason="the witness is a point of S, not exact: any "
+                            "step along it leaves the softmax probs lazy (todo P0.10.3, wave 7 U)")
+
+
+@pytest.mark.parametrize("name", ["film", pytest.param("fused_qkv", marks=INEXACT),
+                                  pytest.param("fused_qkv_adam", marks=INEXACT), "separate_qkv"])
 def test_what_the_report_calls_a_choice_is_one_by_its_certificate_and_its_exact_witness(name):
     """Each solve's uniqueness certificate passes the exact checker, and each reported choice has a witness that
     lowers its pivot below the solve's point and raises its partner above it, evaluated exactly (`exact_at`,
     `effects_at`: not the LP)."""
     _, report = reported(name)
-    assert all(t.exact is not None and t.effects for t in checked(report))
+    found = checked(report)
+    assert found
+    assert [str(t) for t in found if t.exact is not True or not t.effects] == []
 
 
 def test_a_parameter_no_gradient_reaches_has_no_gradient_effect():
