@@ -1,0 +1,28 @@
+[base size undeclared] floor_bound=False eps_moment=n, ratio 100, side 'at least'
+   crossover width holds=above at ~100x leading 1 dropped 0
+   forward exponents: scaled 1, norm 1
+   W_in: mult 1 init 1 lr 1 eps n^-1 wd 1; past_crossover NONE
+   W_mid: mult 1 init n^(-3/2) lr n^-2 eps 1 wd n^2; past_crossover NONE
+   norm: mult 1 init n^(1/2) lr 1 eps n^(-3/2) wd 1; past_crossover NONE
+   W_out: mult 1 init n^-1 lr n^-1 eps 1 wd n; past_crossover NONE
+   floored-divisor statements on the fields: ['floored divisor attenuation attained in training', 'floored divisor base branch', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment in training']
+[base size 32 declared] floor_bound=True eps_moment=n, ratio 3.125, side 'exact'
+   crossover width holds=below at ~3.125x leading 0 dropped 1
+   forward exponents: scaled 1, norm 1
+   W_in: mult 1 init 1 lr 1 eps n^-1 wd 1; past_crossover ['multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width ~3.12x: eps-free branch of norm (its limit attenuation exponent 0, a diagnostic)']
+   W_mid: mult 1 init n^(-3/2) lr n^-2 eps 1 wd n^2; past_crossover ['multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width ~3.12x: eps-free branch of norm (its limit attenuation exponent 0, a diagnostic)']
+   norm: mult 1 init 1 lr n^(-1/2) eps n^-1 wd n^(1/2); past_crossover ['multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width ~3.12x: eps-free branch of norm (its limit attenuation exponent 0, a diagnostic)']
+   W_out: mult 1 init n^-1 lr n^-1 eps 1 wd n; past_crossover ['multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width ~3.12x: eps-free branch of norm (its limit attenuation exponent 0, a diagnostic)']
+   floored-divisor statements on the fields: ['floored divisor attenuation attained in training', 'floored divisor base branch', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment in training']
+[undeclared] engine forward exponent of norm: 1 (width); gain init n^(1/2)
+   width x0.25 (hidden 8): out RMS per seed ['0.03636', '0.05176', '0.04293'], row L2 moment m ['4.54e-08', '9.66e-08', '6.4e-08'] vs eps 1e-06
+   width x0.5 (hidden 16): out RMS per seed ['0.06582', '0.06418', '0.06357'], row L2 moment m ['1.64e-07', '1.53e-07', '1.54e-07'] vs eps 1e-06
+   width x1.0 (hidden 32): out RMS per seed ['0.0896', '0.09039', '0.08454'], row L2 moment m ['3.69e-07', '3.73e-07', '3.08e-07'] vs eps 1e-06
+   width x2.0 (hidden 64): out RMS per seed ['0.1134', '0.1139', '0.107'], row L2 moment m ['7.37e-07', '7.44e-07', '5.87e-07'] vs eps 1e-06
+   measured octave slopes of out RMS: ['+0.563', '+0.451', '+0.338'] (engine: 0)
+[declared] engine forward exponent of norm: 1 (width); gain init 1
+   width x0.25 (hidden 8): out RMS per seed ['0.07272', '0.1035', '0.08586'], row L2 moment m ['4.54e-08', '9.66e-08', '6.4e-08'] vs eps 1e-06
+   width x0.5 (hidden 16): out RMS per seed ['0.09309', '0.09076', '0.08991'], row L2 moment m ['1.64e-07', '1.53e-07', '1.54e-07'] vs eps 1e-06
+   width x1.0 (hidden 32): out RMS per seed ['0.0896', '0.09039', '0.08454'], row L2 moment m ['3.69e-07', '3.73e-07', '3.08e-07'] vs eps 1e-06
+   width x2.0 (hidden 64): out RMS per seed ['0.08016', '0.08053', '0.07567'], row L2 moment m ['7.37e-07', '7.44e-07', '5.87e-07'] vs eps 1e-06
+   measured octave slopes of out RMS: ['+0.063', '-0.049', '-0.162'] (engine: 0)

@@ -1,0 +1,24 @@
+=== with ReLU (base not derived)
+   engine: forward exponent of norm output 1, of its input n^-1; norm gain init 1, lr 1
+   W_in: past_crossover ['multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width ~1e+03x: eps-dominated branch of norm (its limit attenuation exponent -1, a diagnostic)']
+   W_mid: past_crossover ['multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width ~1e+03x: eps-dominated branch of norm (its limit attenuation exponent -1, a diagnostic)']
+   norm: past_crossover ['multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width ~1e+03x: eps-dominated branch of norm (its limit attenuation exponent -1, a diagnostic)']
+   W_out: past_crossover ['multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width ~1e+03x: eps-dominated branch of norm (its limit attenuation exponent -1, a diagnostic)']
+   base-branch statement: norm: at the base build the mean of its rows' normalising second moment is above its epsilon: the rules read the eps-free branch, whose exponents differ from the other's along the axes the moment moves on, up to its recorded crossover (past it undetermined). Read from its inputs' declared base values (scaled: not derived), with the data's scale, the init constants and every other base constant the rules leave open at 1.
+   width x0.5: out RMS ['0.1637', '0.1377', '0.1403']; input mean square m ['2.77e-08', '1.94e-08', '2.02e-08'] (eps 1e-06)
+   width x1.0: out RMS ['0.07616', '0.0738', '0.07771']; input mean square m ['5.84e-09', '5.48e-09', '6.08e-09'] (eps 1e-06)
+   width x2.0: out RMS ['0.04009', '0.04055', '0.03707']; input mean square m ['1.61e-09', '1.65e-09', '1.38e-09'] (eps 1e-06)
+   width x4.0: out RMS ['0.01904', '0.01877', '0.0187']; input mean square m ['3.63e-10', '3.52e-10', '3.5e-10'] (eps 1e-06)
+   measured octave slopes of out RMS ['-0.956', '-0.952', '-1.059'] vs engine exponent 1
+=== no ReLU (base derived)
+   engine: forward exponent of norm output 1, of its input n^-1; norm gain init n, lr n
+   W_in: past_crossover NONE
+   W_mid: past_crossover NONE
+   norm: past_crossover NONE
+   W_out: past_crossover NONE
+   base-branch statement: norm: at the base build the mean of its rows' normalising second moment is at most its epsilon: the rules read the floor-bound branch, whose exponents differ from the other's along the axes the moment moves on, up to its recorded crossover (past it undetermined). Read from its inputs' declared base values (scaled: exact 0.0001), with the data's scale, the init constants and every other base constant the rules leave open at 1.
+   width x0.5: out RMS ['0.09908', '0.09597', '0.09578']; input mean square m ['4.11e-08', '3.84e-08', '3.85e-08'] (eps 1e-06)
+   width x1.0: out RMS ['0.1066', '0.1072', '0.09755']; input mean square m ['1.15e-08', '1.17e-08', '9.62e-09'] (eps 1e-06)
+   width x2.0: out RMS ['0.1071', '0.1077', '0.09568']; input mean square m ['2.88e-09', '2.91e-09', '2.29e-09'] (eps 1e-06)
+   width x4.0: out RMS ['0.1009', '0.103', '0.09626']; input mean square m ['6.37e-10', '6.63e-10', '5.8e-10'] (eps 1e-06)
+   measured octave slopes of out RMS ['+0.098', '-0.004', '-0.049'] vs engine exponent 1

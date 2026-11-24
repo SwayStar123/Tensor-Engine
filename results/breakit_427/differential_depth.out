@@ -1,0 +1,13 @@
+stem_norm order -1 adam: crossovers bf1 [('ln0', 'depth')] bf1e-4 []; differing fields [('ln0', 'init_std'), ('ln0', 'lr'), ('ln0', 'eps'), ('ln0', 'weight_decay')]; unflagged 0
+stem_norm order 1 adam: crossovers bf1 [] bf1e-4 []; differing fields []; unflagged 0
+stem_norm order -1 lion: crossovers bf1 [('ln0', 'depth')] bf1e-4 []; differing fields [('ln0', 'init_std'), ('ln0', 'lr'), ('ln0', 'weight_decay')]; unflagged 0
+stem_norm order 1 lion: crossovers bf1 [] bf1e-4 []; differing fields []; unflagged 0
+stem_norm order -1 sgd: crossovers bf1 [('ln0', 'depth')] bf1e-4 []; differing fields [('ln0', 'init_std'), ('ln0', 'lr'), ('ln0', 'weight_decay')]; unflagged 0
+stem_norm order 1 sgd: crossovers bf1 [] bf1e-4 []; differing fields []; unflagged 0
+branch_norm order -1 adam: crossovers bf1 [('ln_b', 'depth')] bf1e-4 [('ln_b', 'depth')]; differing fields []; unflagged 0
+branch_norm order 1 adam: crossovers bf1 [] bf1e-4 []; differing fields []; unflagged 0
+branch_norm order -1 lion: crossovers bf1 [('ln_b', 'depth')] bf1e-4 [('ln_b', 'depth')]; differing fields []; unflagged 0
+branch_norm order 1 lion: crossovers bf1 [] bf1e-4 []; differing fields []; unflagged 0
+branch_norm order -1 sgd: crossovers bf1 [('ln_b', 'depth')] bf1e-4 [('ln_b', 'depth')]; differing fields []; unflagged 0
+branch_norm order 1 sgd: crossovers bf1 [] bf1e-4 []; differing fields []; unflagged 0
+TOTAL UNFLAGGED 0

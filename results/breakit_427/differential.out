@@ -1,0 +1,49 @@
+mlp order -1 adam: crossovers bf1 [('norm', 'width')] bf1e-4 []; differing fields [('norm', 'init_std'), ('norm', 'lr'), ('norm', 'eps'), ('norm', 'weight_decay')]; unflagged 0
+mlp order 1 adam: crossovers bf1 [] bf1e-4 []; differing fields []; unflagged 0
+mlp order -1 lion: crossovers bf1 [('norm', 'width')] bf1e-4 []; differing fields [('norm', 'init_std'), ('norm', 'lr'), ('norm', 'weight_decay')]; unflagged 0
+mlp order 1 lion: crossovers bf1 [] bf1e-4 []; differing fields []; unflagged 0
+mlp order -1 sgd: crossovers bf1 [('norm', 'width')] bf1e-4 []; differing fields [('norm', 'init_std'), ('norm', 'lr'), ('norm', 'weight_decay')]; unflagged 0
+mlp order 1 sgd: crossovers bf1 [] bf1e-4 []; differing fields []; unflagged 0
+mlp order -1 muon: crossovers bf1 [('norm', 'width')] bf1e-4 []; differing fields [('norm', 'init_std'), ('norm', 'lr'), ('norm', 'eps'), ('norm', 'weight_decay')]; unflagged 0
+mlp order 1 muon: crossovers bf1 [] bf1e-4 []; differing fields []; unflagged 0
+stacked order -1 adam: crossovers bf1 [('norm1', 'width'), ('norm2', 'width')] bf1e-4 []; differing fields [('norm1', 'init_std'), ('norm1', 'lr'), ('norm1', 'eps'), ('norm1', 'weight_decay'), ('norm2', 'init_std'), ('norm2', 'lr'), ('norm2', 'eps'), ('norm2', 'weight_decay')]; unflagged 0
+stacked order 1 adam: crossovers bf1 [] bf1e-4 []; differing fields []; unflagged 0
+stacked order -1 lion: crossovers bf1 [('norm1', 'width'), ('norm2', 'width')] bf1e-4 []; differing fields [('norm1', 'init_std'), ('norm1', 'lr'), ('norm1', 'weight_decay'), ('norm2', 'init_std'), ('norm2', 'lr'), ('norm2', 'weight_decay')]; unflagged 0
+stacked order 1 lion: crossovers bf1 [] bf1e-4 []; differing fields []; unflagged 0
+stacked order -1 sgd: crossovers bf1 [('norm1', 'width'), ('norm2', 'width')] bf1e-4 []; differing fields [('norm1', 'init_std'), ('norm1', 'lr'), ('norm1', 'weight_decay'), ('norm2', 'init_std'), ('norm2', 'lr'), ('norm2', 'weight_decay')]; unflagged 0
+stacked order 1 sgd: crossovers bf1 [] bf1e-4 []; differing fields []; unflagged 0
+stacked order -1 muon: crossovers bf1 [('norm1', 'width'), ('norm2', 'width')] bf1e-4 []; differing fields [('norm1', 'init_std'), ('norm1', 'lr'), ('norm1', 'eps'), ('norm1', 'weight_decay'), ('norm2', 'init_std'), ('norm2', 'lr'), ('norm2', 'eps'), ('norm2', 'weight_decay')]; unflagged 0
+stacked order 1 muon: crossovers bf1 [] bf1e-4 []; differing fields []; unflagged 0
+post_norm_residual order -1 adam: crossovers bf1 [('ln_post', 'width')] bf1e-4 [('ln_post', 'width')]; differing fields []; unflagged 0
+post_norm_residual order 1 adam: crossovers bf1 [] bf1e-4 []; differing fields []; unflagged 0
+post_norm_residual order -1 lion: crossovers bf1 [('ln_post', 'width')] bf1e-4 [('ln_post', 'width')]; differing fields []; unflagged 0
+post_norm_residual order 1 lion: crossovers bf1 [] bf1e-4 []; differing fields []; unflagged 0
+post_norm_residual order -1 sgd: crossovers bf1 [('ln_post', 'width')] bf1e-4 [('ln_post', 'width')]; differing fields []; unflagged 0
+post_norm_residual order 1 sgd: crossovers bf1 [] bf1e-4 []; differing fields []; unflagged 0
+post_norm_residual order -1 muon: crossovers bf1 [('ln_post', 'width')] bf1e-4 [('ln_post', 'width')]; differing fields []; unflagged 0
+post_norm_residual order 1 muon: crossovers bf1 [] bf1e-4 []; differing fields []; unflagged 0
+tied order -1 adam: crossovers bf1 [('ln', 'width')] bf1e-4 [('ln', 'width')]; differing fields []; unflagged 0
+tied order 1 adam: crossovers bf1 [] bf1e-4 []; differing fields []; unflagged 0
+tied order -1 lion: crossovers bf1 [('ln', 'width')] bf1e-4 [('ln', 'width')]; differing fields []; unflagged 0
+tied order 1 lion: crossovers bf1 [] bf1e-4 []; differing fields []; unflagged 0
+tied order -1 sgd: crossovers bf1 [('ln', 'width')] bf1e-4 [('ln', 'width')]; differing fields []; unflagged 0
+tied order 1 sgd: crossovers bf1 [] bf1e-4 []; differing fields []; unflagged 0
+tied order -1 muon: crossovers bf1 [('ln', 'width')] bf1e-4 [('ln', 'width')]; differing fields []; unflagged 0
+tied order 1 muon: crossovers bf1 [] bf1e-4 []; differing fields []; unflagged 0
+gated order -1 adam: crossovers bf1 [('norm', 'width')] bf1e-4 []; differing fields [('norm', 'init_std'), ('norm', 'lr'), ('norm', 'eps'), ('norm', 'weight_decay')]; unflagged 0
+gated order 1 adam: crossovers bf1 [] bf1e-4 []; differing fields []; unflagged 0
+gated order -1 lion: crossovers bf1 [('norm', 'width')] bf1e-4 []; differing fields [('norm', 'init_std'), ('norm', 'lr'), ('norm', 'weight_decay')]; unflagged 0
+gated order 1 lion: crossovers bf1 [] bf1e-4 []; differing fields []; unflagged 0
+gated order -1 sgd: crossovers bf1 [('norm', 'width')] bf1e-4 []; differing fields [('norm', 'init_std'), ('norm', 'lr'), ('norm', 'weight_decay')]; unflagged 0
+gated order 1 sgd: crossovers bf1 [] bf1e-4 []; differing fields []; unflagged 0
+gated order -1 muon: crossovers bf1 [('norm', 'width')] bf1e-4 []; differing fields [('norm', 'init_std'), ('norm', 'lr'), ('norm', 'eps'), ('norm', 'weight_decay')]; unflagged 0
+gated order 1 muon: crossovers bf1 [] bf1e-4 []; differing fields []; unflagged 0
+mlp_l2_pos order -1 adam: crossovers bf1 [('norm', 'width')] bf1e-4 [('norm', 'width')]; differing fields []; unflagged 0
+mlp_l2_pos order 1 adam: crossovers bf1 [] bf1e-4 [('norm', 'width')]; differing fields []; unflagged 0
+mlp_l2_pos order -1 lion: crossovers bf1 [('norm', 'width')] bf1e-4 [('norm', 'width')]; differing fields []; unflagged 0
+mlp_l2_pos order 1 lion: crossovers bf1 [] bf1e-4 [('norm', 'width')]; differing fields []; unflagged 0
+mlp_l2_pos order -1 sgd: crossovers bf1 [('norm', 'width')] bf1e-4 [('norm', 'width')]; differing fields []; unflagged 0
+mlp_l2_pos order 1 sgd: crossovers bf1 [] bf1e-4 [('norm', 'width')]; differing fields []; unflagged 0
+mlp_l2_pos order -1 muon: crossovers bf1 [('norm', 'width')] bf1e-4 [('norm', 'width')]; differing fields []; unflagged 0
+mlp_l2_pos order 1 muon: crossovers bf1 [] bf1e-4 [('norm', 'width')]; differing fields []; unflagged 0
+TOTAL UNFLAGGED 0

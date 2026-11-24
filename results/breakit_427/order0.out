@@ -1,0 +1,13 @@
+mlp adam: bf1e-4 floor_bound [('norm', True)]; base-branch stated: False; differing fields []
+mlp lion: bf1e-4 floor_bound [('norm', True)]; base-branch stated: False; differing fields []
+mlp sgd: bf1e-4 floor_bound [('norm', True)]; base-branch stated: False; differing fields []
+mlp muon: bf1e-4 floor_bound [('norm', True)]; base-branch stated: False; differing fields []
+gated adam: bf1e-4 floor_bound [('norm', True)]; base-branch stated: False; differing fields []
+gated lion: bf1e-4 floor_bound [('norm', True)]; base-branch stated: False; differing fields []
+gated sgd: bf1e-4 floor_bound [('norm', True)]; base-branch stated: False; differing fields []
+gated muon: bf1e-4 floor_bound [('norm', True)]; base-branch stated: False; differing fields []
+stacked adam: bf1e-4 floor_bound [('norm1', True), ('norm2', True)]; base-branch stated: False; differing fields []
+stacked lion: bf1e-4 floor_bound [('norm1', True), ('norm2', True)]; base-branch stated: False; differing fields []
+stacked sgd: bf1e-4 floor_bound [('norm1', True), ('norm2', True)]; base-branch stated: False; differing fields []
+stacked muon: bf1e-4 floor_bound [('norm1', True), ('norm2', True)]; base-branch stated: False; differing fields []
+TOTAL DIFFERING 0
