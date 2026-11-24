@@ -312,6 +312,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     draws in forward (R4).
     - C1: attention's heads rules differ between the (width, heads) and (head_dim, heads) traces (strict xfail).
     - R19: two-sided SOAP at a counted rank > 1; `rank='auto'` reads rank 1 where `check_rank_one` reads 4.
+    - U: fused qkv's choice at `sigma[inp.weight]` has a witness in S that is not exact (`exact_at`: probs lazy along
+      it; strict xfail in `test_frontend_cases_undet.py`): the choice or S is too loose.
     - timm's fused qkv vs `nn.MultiheadAttention`: Adam eps n^-5/4 vs n^-3/4 on the fused projection (unexplained).
   - depth-tied parameters (shared across a stack's blocks; refused today): then restore the module path's step-0
     use-count skip for inputs coinciding at init (`roles.init_coincident`, as `validate.measure`'s).
