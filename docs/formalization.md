@@ -429,8 +429,8 @@ Statement review (what each says; what it does not):
   `decay_coherence_certificate` (energy balance, c_eff from K, K's attained bounds, the biased-sign numeric witness),
   `decay_radius_branches` (radius with a radial share, target-decay roots, the - root negative),
   `decay_adam_tangent_orbit` (exact stationary-buffer positive-eps Adam orbit on a scale-invariant loss, its H and b
-  exist: tangency does not protect Adam), `decay_box` (|W_t - a^t W_0| <= eta U (1 - a^t)/(1 - a), attained; the horizon and
-  fixed-point crossovers solved for c and the size ratio r; read by `decay_reading`)
+  exist: tangency does not protect Adam), `decay_box` (|W_t - a^t W_0| <= eta U (1 - a^t)/(1 - a), attained; the horizon edge and the
+  exact-retention fixed-point crossover inverted for the size ratio r; read by `decay_reading`)
 - Round 6 candidates (T7; none done in Lean; `Rotated(decay=...)` computes its spread from `gradient_spectrum.spread_exponent`, which is not a
   claim, so `tests/test_claims*.py` are unaffected):
   - [ ] majorisation of the overlaps (exact, finite size; easy): for an orthogonal O and any λ, Σ_i (Σ_j O_ij² λ_j)² ≤ Σ_j λ_j² (Jensen per row

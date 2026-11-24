@@ -1,5 +1,5 @@
-/- Proofs of `decay_box` (`tensor_engine/claims/decay.py`): the coupled-decay box, attained, and the horizon and
-   fixed-point crossovers. Kept apart from `Proofs/Decay.lean` so that it does not depend on the rules. -/
+/- Proofs of `decay_box` (`tensor_engine/claims/decay.py`): the coupled-decay box, attained, and the horizon edge and
+   fixed-point crossovers inverted. Kept apart from `Proofs/Decay.lean` so that it does not depend on the rules. -/
 import TensorEngine.Generated.Decay
 
 namespace TensorEngine
@@ -40,29 +40,38 @@ theorem box_sharp (a η U : ℝ) (ha0 : 0 ≤ a) (ha1 : a < 1) (hη : 0 ≤ η) 
     simp only [pow_zero, sub_self, mul_zero, zero_div, neg_zero, sub_zero, abs_neg]
     exact abs_of_nonneg (div_nonneg (mul_nonneg (mul_nonneg hη hU) (by linarith)) hd.le)
 
-/-- The horizon reading's crossover: the retained init q dominates the box term P (1 - q) iff q ≥ P / (1 + P). -/
-theorem horizon (P q : ℝ) (hP : 0 < P) (hq0 : 0 < q) (hq1 : q < 1) : P * (1 - q) ≤ q ↔ P / (1 + P) ≤ q := by
-  rw [div_le_iff₀ (by linarith)]
-  constructor <;> intro h <;> nlinarith
+/-- The horizon edge at r = 1: (1 - q) / q ≤ wd iff q ≥ 1 / (1 + wd). -/
+theorem edge (wd q : ℝ) (hwd : 0 < wd) (hq0 : 0 < q) (hq1 : q < 1) : (1 - q) / q ≤ wd ↔ 1 / (1 + wd) ≤ q := by
+  rw [div_le_iff₀ hq0, div_le_iff₀ (by linarith)]
+  constructor <;> intro h <;> linarith
 
-/-- The horizon crossover at P = P₀ r^-ρ, solved for the size ratio r. -/
-theorem horizon_ratio (P₀ ρ q r : ℝ) (hP : 0 < P₀) (hρ : 0 < ρ) (hq0 : 0 < q) (hq1 : q < 1) (hr : 0 < r) :
-    P₀ * r ^ (-ρ) * (1 - q) ≤ q ↔ (P₀ * (1 - q) / q) ^ (1 / ρ) ≤ r := by
+/-- The horizon crossover at P = r^-ρ / wd, solved for the size ratio r. -/
+theorem horizon_ratio (wd ρ q r : ℝ) (hwd : 0 < wd) (hρ : 0 < ρ) (hq0 : 0 < q) (hq1 : q < 1) (hr : 0 < r) :
+    1 / wd * r ^ (-ρ) * (1 - q) ≤ q ↔ ((1 - q) / (q * wd)) ^ (1 / ρ) ≤ r := by
   have hrρ : 0 < r ^ ρ := Real.rpow_pos_of_pos hr ρ
-  have h1q : 0 < 1 - q := by linarith
-  rw [one_div, Real.rpow_inv_le_iff_of_pos (by positivity) hr.le hρ, Real.rpow_neg hr.le, div_le_iff₀ hq0,
-    mul_right_comm, ← div_eq_mul_inv, div_le_iff₀ hrρ, mul_comm (r ^ ρ) q]
+  have hroot : ((1 - q) / (q * wd)) ^ (1 / ρ) ≤ r ↔ (1 - q) / (q * wd) ≤ r ^ ρ := by
+    rw [one_div, Real.rpow_inv_le_iff_of_pos (div_nonneg (by linarith) (by positivity)) hr.le hρ]
+  have key : 1 / wd * r ^ (-ρ) * (1 - q) = (1 - q) / (wd * r ^ ρ) := by
+    rw [Real.rpow_neg hr.le]
+    simp only [div_eq_mul_inv, mul_inv]
+    ring
+  rw [hroot, key, div_le_iff₀ (by positivity), div_le_iff₀ (by positivity)]
+  constructor <;> intro h <;> linarith
 
-/-- The fixed-point horizon c r^-ρ is at least ℓ iff r ≤ (c / ℓ)^(1/ρ). -/
-theorem fixed_point (c ℓ ρ r : ℝ) (hc : 0 < c) (hℓ : 0 < ℓ) (hρ : 0 < ρ) (hr : 0 < r) :
-    ℓ ≤ c * r ^ (-ρ) ↔ r ≤ (c / ℓ) ^ (1 / ρ) := by
+/-- The fixed-point reading's exact retention (1 - d r^-ρ)^K is at most t iff r^ρ ≤ d / (1 - t^(1/K)). -/
+theorem fixed_at (d ρ K t r : ℝ) (hK : 0 < K) (ht0 : 0 < t) (ht1 : t < 1) (hr : 0 < r) (hdr : d * r ^ (-ρ) < 1) :
+    (1 - d * r ^ (-ρ)) ^ K ≤ t ↔ r ^ ρ ≤ d / (1 - t ^ (1 / K)) := by
   have hrρ : 0 < r ^ ρ := Real.rpow_pos_of_pos hr ρ
-  rw [one_div, Real.le_rpow_inv_iff_of_pos hr.le (by positivity) hρ, Real.rpow_neg hr.le, ← div_eq_mul_inv,
-    le_div_iff₀ hrρ, le_div_iff₀ hℓ, mul_comm]
+  have hs1 : t ^ (1 / K) < 1 := Real.rpow_lt_one ht0.le ht1 (by positivity)
+  have hx : 0 < 1 - d * r ^ (-ρ) := by linarith
+  have hroot : (1 - d * r ^ (-ρ)) ^ K ≤ t ↔ 1 - d * r ^ (-ρ) ≤ t ^ (1 / K) := by
+    rw [one_div, Real.le_rpow_inv_iff_of_pos hx.le ht0.le hK]
+  rw [hroot, Real.rpow_neg hr.le, le_div_iff₀ (by linarith), ← div_eq_mul_inv, sub_le_comm, le_div_iff₀ hrρ]
+  constructor <;> intro h <;> linarith
 
 theorem box_identity : decay_box_identity :=
-  ⟨fun a η U W u ha0 ha1 hη hu hW t => box a η U W u ha0 ha1 hη hu hW t, box_sharp, horizon, horizon_ratio,
-    fixed_point⟩
+  ⟨fun a η U W u ha0 ha1 hη hu hW t => box a η U W u ha0 ha1 hη hu hW t, box_sharp, edge, horizon_ratio,
+    fixed_at⟩
 
 end Decay
 end TensorEngine
