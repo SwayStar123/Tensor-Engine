@@ -1,18 +1,20 @@
 """stream_map: the stream that is its input 0 continues at its input 1, a map of it applied in every block.
 
-``x = T(x + f(x))``: post-norm (T a norm with a gain and a bias), a post-activation ResNet, a trailing retraction. The
-stream stays one stream: the adds that follow update it and the map's ops lie in its repeated block (`roles.blocks`).
+``x = N(x + f(x))``: post-norm (N a norm with a gain and a bias), a trailing retraction. The stream stays one stream:
+the adds that follow update it and the map's ops lie in its repeated block (`roles.blocks`).
 
-Read as the residual ``x + (T(x) - x)``, whose branch the exponents cannot form (a difference of equal scales): the
+Read as the residual ``x + (N(x) - x)``, whose branch the exponents cannot form (a difference of equal scales): the
 map keeps the stream's scale (required both ways), a stream change passes through it once, and the changes its own
 parameters' updates build, one write per block, add over depth as a residual's (`rules.depth_coherence`). Both are
-upper bounds given `TRANSPORT`; `roles.maps_stream` says which maps are admitted.
+upper bounds given `TRANSPORT`; `roles.maps_stream` says which maps are admitted, `roles.adjacent_maps` that two
+never meet.
 """
 from __future__ import annotations
 
 from .. import rulelang
 from ..assumptions import Stated
 from ..crossover import BaseCount
+from ..errors import DerivationError
 from ..exponents import Mono, mono_max
 from ..graph import DENSE, Graph, Tensor
 from ..lipschitz import OpBound, const
@@ -26,22 +28,25 @@ OWN = StrIn(Str("channel"), ("shared", "local"))        # built by the map's own
 
 TRANSPORT = Stated(
     "stream map transport",
-    "along a mapped stream x_k+1 = T_k(x_k + c f_k(x_k)) the products of the blocks' Jacobians J_T (I + c J_f) are "
+    "along a mapped stream x_k+1 = N_k(x_k + c f_k(x_k)) the products over the blocks of J_N (I + c J_f) are "
     "bounded uniformly in the depth, at init and after the updates: what a stream map's change rule reads (a stream "
-    "change passes once; the maps' own writes add to an upper bound). Derived at init for each admitted composition "
-    "(`roles.maps_stream`): ops that are the identity there and one rectifier are 1-Lipschitz everywhere, so is "
-    "their chain; one normaliser at a uniform gain g > 0 has, where its statistic is at least its eps (the norm's "
-    "own stated eps dominance), ||J_T|| = 1 on its invariant sphere, which attracts (multiplier eps / g^2), so "
-    "||J_T|| <= 1 + O(c) along the stream. Stated: the branches' Jacobians stay "
-    "bounded on average over the blocks through training (c L avg ||J_f|| = O(1)); the trained gains' and biases' "
-    "per-entry steps are at most K lr (derived for sign-like steps), over a fixed number of steps, which bounds "
-    "their cost by e^(K t) at the rule's own lr; and attainment (a later normaliser "
-    "erases a write's radial part)")
-RANGE = Stated(
-    "stream map range",
-    "a rectifier on a stream is non-expansive but pins no scale: that the mapped stream keeps its start's scale at a "
-    "typical layer needs the branches bounded relative to the stream (|f(x)| <= K |x|, so L blocks clip at most a "
-    "constant factor of it), which the exponents cannot tell from an additive bound: stated")
+    "change passes once; the maps' own writes add to an upper bound). Proved for the admitted maps "
+    "(`roles.maps_stream`: one normaliser at a uniform gain g, identities beside it, an update between any two): "
+    "||J_N(y)|| = |N(y)| / |P y| exactly (P its centring, none for an RMS norm; the radial direction is contracted "
+    "further, by eps / (s + eps)), so with no writes the product over the blocks telescopes to |x_L| / |P x_0|, the "
+    "stream's last radius over its first, whatever the start. Pointwise ||J_N|| <= 1 + O(c) is false off the "
+    "invariant sphere s = g^2 - eps (at g = 1, eps = 1/16, s = 1/4 it is 4 / sqrt 5); the telescoping product "
+    "pays the transient once, not per block. With writes, ||prod|| <= (|x_L| / |P x_0|) prod_k (1 + c ||J_f_k||) "
+    "/ (1 - c |f_k| / |x_k|) (a bias before N is a write; a mean an RMS norm carries into a LayerNorm is the "
+    "start's, once, then O(c |f|) per block), bounded given c sum_k (||J_f_k|| + |f_k| / |x_k|) = O(1), which "
+    "the depth rules give at init (stated: the branches stay so through training). Trained gains gamma and biases "
+    "beta: the shipped decay shrinks a gain uniformly (gamma_t = g (1 - lr wd)^t, lr wd constant in depth), which "
+    "keeps the telescoping exact around the decayed gain (whose sphere keeps the scale while gamma_t^2 > eps); the "
+    "optimizer's own steps add per block a factor (max gamma / min gamma)(1 + |beta| / |x_k+1|), bounded over the "
+    "blocks given that the blocks' gain spreads and relative biases sum to O(1): stated (with per-entry steps at "
+    "most K lr, as sign-like steps are, the sum is O(K t lr L / gamma_t) after t steps, O(1) at an lr falling as "
+    "1/L); and attainment (a later normaliser erases a write's radial part)")
+
 
 class StreamMap(Primitive):
     kind = "stream_map"
@@ -72,18 +77,27 @@ class StreamMap(Primitive):
         found = maps_stream(graph, value, stream)
         if found is None:
             raise ValueError(f"{name}: {value.name} is not the stream {stream.name} mapped in its own coordinates by "
-                             "one normaliser or one rectifier (`roles.maps_stream`)")
+                             "one normaliser at a uniform positive gain above its eps floor (`roles.maps_stream`)")
         return graph._op(StreamMap.kind, (stream, value), stream.dims, name, stream=start.name, map=found,
                          depth=of(start.producer).stream_depth(start.producer))
 
-    def own_stated(self, op, assumptions=None):
-        """`RANGE` for a rectifier, whoever reads the stream: a normaliser pins its scale, the identity keeps it."""
-        from ..roles import RECTIFIER
-        return super().own_stated(op, assumptions) + ((RANGE,) if op.attrs["map"] == RECTIFIER else ())
-
     def upstream_stated(self, op, d, optimizer):
-        """`TRANSPORT`, carried by the parameters whose changes pass through the map; the stream itself needs none."""
-        return () if op.inputs[1] is op.inputs[0] else (TRANSPORT,)
+        """`TRANSPORT`, carried by the parameters whose changes pass through the map (`premise_reach`); the stream
+        itself needs none. Refused where it meets another map (`roles.adjacent_maps`): the composition is unproved."""
+        from ..roles import NORMALISER, adjacent_maps
+        if op.inputs[1] is op.inputs[0]:
+            return ()
+        if op.attrs["map"] == NORMALISER and adjacent_maps(d.graph, op):
+            raise DerivationError(f"{op.output.name}: stream maps with no update between them (one map split over "
+                                  "two stream_map calls, or the block's last and the next block's first) compose "
+                                  "to a map `stream_map.TRANSPORT` does not bound")
+        return (TRANSPORT,)
+
+    def premise_reach(self, op, graph):
+        """The stream after its block's last update: every write into the stream reaches the map, those after it
+        through the next block."""
+        from ..roles import blocks
+        return (blocks(graph)[graph.stream_of(op.output).name].output,)
 
     rule_set = rulelang.RuleSet(
         "stream_map",

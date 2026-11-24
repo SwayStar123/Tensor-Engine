@@ -304,8 +304,8 @@ class Reshape(Gather, Primitive):
     def value_preserving_inputs(self, op):
         return (0,) if self.keeps_entries(op) else ()
 
-    def retraction(self, op):
-        return self.keeps_entries(op)       # the identity on the entries
+    def identity_at_init(self, op):
+        return self.keeps_entries(op)
 
     def channel_law(self, op, inner):
         return inner() if self.keeps_entries(op) else None

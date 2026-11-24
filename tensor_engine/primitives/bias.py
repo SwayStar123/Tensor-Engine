@@ -146,8 +146,8 @@ class Bias(Primitive):
     def carried(self, op):
         return op.inputs
 
-    def retraction(self, op):
-        return op.param.zero_init           # the identity at init (trained: `stream_map.TRANSPORT`'s stated half)
+    def identity_at_init(self, op):
+        return op.param.zero_init           # (trained: `stream_map.TRANSPORT`'s stated half)
 
     def stated(self, op, assumptions=None):
         return released_zeros_stated(self, op, assumptions)

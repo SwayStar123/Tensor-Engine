@@ -7,6 +7,7 @@ from torch import nn
 from tensor_engine import ADAM, derive_for, parameterize
 from tensor_engine.errors import FrontendError, UnsupportedMeasurementError
 from tensor_engine.frontend import _check_graph, _exact_record, _symbolic_trace, trace
+from tensor_engine.primitives.stream_map import TRANSPORT
 from tensor_engine.roles import blocks
 from tensor_engine.validate import module_conformance, off, powered_seeds
 from tests.test_module_conformance import MODULE_SIZES
@@ -107,13 +108,40 @@ def updates(traced) -> list[str]:
     return [op.kind for op in block.updates]
 
 
-@pytest.mark.parametrize("block", [BranchFirstBlock, PostActivationBlock])
+class AffineTailBlock(PostNormBlock):
+    """The norm written as ``F.layer_norm`` with the module's gain and bias."""
+    def forward(self, x):
+        x = self.first_norm(x + self.first(x))
+        norm = self.second_norm
+        return F.layer_norm(x + self.second(x), norm.normalized_shape, norm.weight, norm.bias)
+
+
+@pytest.mark.parametrize("block", [BranchFirstBlock, AffineTailBlock])
 def test_other_ways_to_write_a_mapped_stream_trace_alike(block):
     assert updates(traced_with(block)) == ["residual", "stream_map", "residual", "stream_map"]
 
 
+class NegativeGainBlock(PostNormBlock):
+    def __init__(self, width):
+        super().__init__(width)
+        with torch.no_grad():
+            self.second_norm.weight.fill_(-1.0)
+
+
+@pytest.mark.parametrize("block", [PostActivationBlock, NegativeGainBlock])
+def test_a_map_outside_the_proved_class_is_refused(block):
+    """A rectifier pins no scale and composes with a norm to an expanding map; a negative gain flips the stream in
+    every block (its sign read from the traced init, `Graph.init_constants`)."""
+    with pytest.raises(FrontendError, match="no map of it `roles.maps_stream` admits"):
+        traced_with(block)
+
+
 def test_a_block_mapping_its_stream_first_traces_as_one_stream():
-    assert updates(traced_with(MapFirstBlock)) == ["stream_map", "residual", "stream_map", "residual"]
+    traced = traced_with(MapFirstBlock)
+    assert updates(traced) == ["stream_map", "residual", "stream_map", "residual"]
+    stated = derive_for(traced.graph, ADAM).param_stated
+    # the second branch writes after the last map: its writes reach the next block's first through the feedback edge
+    assert all(TRANSPORT in stated[f"blocks.0.second.{part}"] for part in ("up.weight", "down.weight"))
 
 
 class RetractedBlock(nn.Module):
@@ -274,14 +302,40 @@ DECLARED = [dict(axes={"width": (16, 32)}, stacks={"blocks": "depth"}),       # 
 
 
 def test_a_block_handing_on_a_linear_map_of_its_stream_is_refused():
-    with pytest.raises(FrontendError, match="where the block's last stream update is"):
+    with pytest.raises(FrontendError, match="no map of it `roles.maps_stream` admits"):
         trace(stack(MixedStream), example, None, {"x": "BF"}, axes={"width": (16, 32), "depth": (1, 2)})
 
 
 @pytest.mark.parametrize("kwargs", DECLARED)
 def test_it_is_refused_from_the_traced_block_alone(kwargs):
-    with pytest.raises(FrontendError, match="where the block's last stream update is"):
+    with pytest.raises(FrontendError, match="no map of it `roles.maps_stream` admits"):
         trace(stack(MixedStream), example, None, {"x": "BF"}, **kwargs)
+
+
+class BesideBlock(PostNormBlock):
+    """Returns a value computed beside the stream, then the stream: the module may feed back either."""
+    def forward(self, x, cond):
+        return cond.relu(), super().forward(x)
+
+
+class Beside(PostNorm):
+    block = BesideBlock
+
+    def __init__(self, width=16, depth=1):
+        super().__init__(width, depth)
+        self.cond = nn.Linear(8, width)
+
+    def forward(self, x):
+        cond, h = self.cond(x), self.embed_norm(self.embed(x))
+        for block in self.blocks:
+            h, out = block(h, cond)         # the beside value is fed back, the stream goes to the head
+        return self.head(out)
+
+
+def test_a_value_beside_the_stream_with_its_features_is_refused_from_the_traced_block_alone():
+    """Unread in a one-block trace, not computed from the stream: the feedback edge cannot be told from it."""
+    with pytest.raises(FrontendError, match="nothing in this trace reads .*where the block's last stream update is"):
+        trace(Beside, example, None, {"x": "BF"}, **DECLARED[0])
 
 
 class EarlyBlock(PostNormBlock):

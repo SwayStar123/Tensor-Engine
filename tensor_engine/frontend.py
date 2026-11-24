@@ -92,7 +92,7 @@ from .primitives import PRIMITIVES, of
 from .primitives.base import MASKED, ZERO, PairCounts, visible_counts
 from .primitives.offset import selected_table, slot_rows, table_axes
 from .primitives.stop_gradient import StopGradient
-from .roles import depends_on, maps_stream
+from .roles import maps_stream
 from .sde import B
 from .topk_dispatch import canonical_routes
 from .torch_bridge import param_groups
@@ -2700,11 +2700,14 @@ def carried_chains(nodes, block_of: Callable) -> dict:
     return {key: chain for key, chain in longest.items() if all(set(other) <= set(chain) for other in chains[key])}
 
 
+AFFINE_NORMS = (F.layer_norm, F.rms_norm)      # their first argument is the data, the others its gain and bias
+
+
 def _carried(n, key, block_of: Callable, leaves: Mapping) -> list | None:
     """The node outside block ``key`` that ``n`` is carried from inside it, then the nodes from ``n`` back to it:
     through the skip of an add (the operand its other one is computed from; where neither is, the one from outside
-    the block or itself carried so: ``x + f(x) + g(x)``; a subtraction's minuend), the stream of a stream-update call
-    and the one value input of any other node. None: no such chain (an add of two outside values, a node of several
+    the block or itself carried so: ``x + f(x) + g(x)``; a subtraction's minuend), the stream of a stream-update call,
+    the data operand of an affine norm and the one value input of any other node. None: no such chain (an add of two outside values, a node of several
     inputs) or one without an update (a block that is no residual)."""
     chain, updated = [], False
     while block_of(n) == key:
@@ -2715,8 +2718,8 @@ def _carried(n, key, block_of: Callable, leaves: Mapping) -> list | None:
             skips = [a for a in operands[:1 if op_key(n) in SUBTRACTIONS else 2]
                      if any(a in _ancestors([b]) for b in operands if b is not a)]
             skips = skips or [a for a in operands if block_of(a) != key or _carried(a, key, block_of, leaves)]
-        elif update:
-            skips = operands[:1]
+        elif update or n.op == "call_function" and n.target in AFFINE_NORMS:
+            skips = operands[:1]                # the stream, the data operand (not a gain or bias)
         else:
             skips = [m for m in _value_inputs(n) if not size_read(m)]       # (not a shape it is laid out by)
         if len(skips) != 1:
@@ -3347,29 +3350,33 @@ class _Builder:
                 self.record_layout(self.values[m.name])
 
     def note_feedback(self, n) -> None:
-        """Record what ``n`` reads from a stack it is outside of with the stack's stream's features and computed from
-        it: what the block hands on (`refuse_other_feedback`, once the block's last update is known)."""
+        """Record what ``n`` reads from a stack it is outside of (`hand_on`)."""
         for m in _value_inputs(n):
-            prefix = self.stack_of(m)
-            x = self.values.get(m.name)
-            if prefix not in self.streams or prefix == self.current_stack or not isinstance(x, Value) \
-                    or x.tensor is None or x.kind != "float":
-                continue
-            start = self.streams[prefix].tensor
-            if x.tensor.dims == start.dims and depends_on(x.tensor, start):
-                self.handed_on.append((prefix, n.name, m.name, x.tensor))
+            if self.stack_of(m) != self.current_stack:
+                self.hand_on(n.name, m)
+
+    def hand_on(self, reader: str | None, m) -> None:
+        """Record node ``m`` of a stack if it has the stack's stream's features, read outside the stack by ``reader``
+        or by nothing (None): what the block may hand on (`refuse_other_feedback`, once its last update is known)."""
+        prefix = self.stack_of(m)
+        x = self.values.get(m.name)
+        if prefix in self.streams and isinstance(x, Value) and x.tensor is not None and x.kind == "float" \
+                and x.tensor.dims == self.streams[prefix].tensor.dims:
+            self.handed_on.append((prefix, reader, m.name, x.tensor))
 
     def refuse_other_feedback(self) -> None:
-        """A block hands the next one what is read of it outside its stack: the graph's repeated block feeds back the
-        stream after its last update (`roles.Block.output`), so anything else read there (an earlier state of the
-        stream, a map out of its coordinates, a value beside it) is not the traced block applied to its own output."""
+        """A block hands the next one a value it computes with its stream's features: the graph's repeated block feeds
+        back the stream after its last update (`roles.Block.output`), so any other such value read outside the stack
+        or left unread (an earlier state of the stream, a map out of its coordinates, a value beside it, computed from
+        the stream or not) may be what the module feeds back instead, which one traced block cannot tell."""
         for prefix, reader, read, tensor in self.handed_on:
             head = self.stream_head(prefix)
             if tensor is not head:
+                where = f"{reader} reads" if reader is not None else "nothing in this trace reads"
                 raise FrontendError(
-                    f"stack {prefix!r}: {reader} reads {read} ({tensor.name}), computed from the stack's stream with "
-                    f"its features, where the block's last stream update is {head.name}. If the block returns it, the "
-                    "stack is not that block repeated; a read beside the stream (an auxiliary head on a branch, an "
+                    f"stack {prefix!r}: {where} {read} ({tensor.name}), computed in the block with the stack's "
+                    f"stream's features, where the block's last stream update is {head.name}. If the block hands it "
+                    "on, the stack is not that block repeated; a value beside the stream (an auxiliary head, an "
                     "earlier state) cannot be told from it in one traced block")
 
     def ancestors(self, n) -> set:
@@ -3386,19 +3393,28 @@ class _Builder:
     def continuation(self, m, prefix: str) -> Value | None:
         """The value of node ``m`` if it is the stack's stream mapped: its head in its own coordinates
         (`roles.maps_stream`), every read of that head on the way to ``m`` (the block reads its stream again only
-        through the map, so the map's value is its stream from there on)."""
+        through the map, so the map's value is its stream from there on). Refused where the block reads its stream
+        so through a map `roles.maps_stream` does not admit."""
         x = self.values.get(m.name)
         if not isinstance(x, Value) or x.tensor is None or x.kind != "float" or self.is_stream(x, prefix):
             return None
         head = self.stream_head(prefix)
-        if x.tensor.dims != head.dims or maps_stream(self.g, x.tensor, head) is None:
+        if x.tensor.dims != head.dims:
             return None
         entered = head is self.streams[prefix].tensor         # the head and its copies (a cast)
         held = [self.groups[name][0] for name, v in self.values.items() if name in self.groups
                 and (isinstance(v, Value) and v.tensor is head or entered and name == self.stream_input[prefix])]
         reads = [user for source in held for user in source.users
                  if user not in held and source in _value_inputs(user)]        # (not its shape's)
-        return x if held and all(user in self.ancestors(m) for user in reads) else None
+        if not held or any(user not in self.ancestors(m) for user in reads):
+            return None
+        if maps_stream(self.g, x.tensor, head) is None:
+            raise FrontendError(
+                f"stack {prefix!r}: the block reads its stream {head.name} only through {m.name} from there on, which "
+                "is no map of it `roles.maps_stream` admits (one normaliser of the whole stream vector at a uniform "
+                "positive init gain above its eps floor, identities beside it: not a rectifier, a linear map, two "
+                "normalisers, a drawn or negative gain)")
+        return x
 
     def _updated(self, start: Tensor) -> bool:
         """Whether some stream op already updates the stream ``start`` starts."""
@@ -3439,6 +3455,8 @@ class _Builder:
         law = base_law(p, r)
         self.traced.base_init[name] = law
         self.g.init_laws[name] = law[0]         # read at build time (`Gain.entry_tail`)
+        if law[0] == "const":
+            self.g.init_constants[name] = law[1]       # a stream map's gain (`roles.maps_stream`)
 
     def parameter_use(self, tensor: Tensor, value: Value) -> Tensor:
         op = tensor.producer
@@ -3516,6 +3534,8 @@ class _Builder:
                 self.start_stream(self.current_stack, n1)
             value = self.visit(n1)
             self.values[n1.name] = value
+            if not n1.users:
+                self.hand_on(None, n1)
             for op in self.g.ops[first_op:]:
                 self.alias_layout(op)
                 creator[op.output.name] = n1.name

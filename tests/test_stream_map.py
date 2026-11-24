@@ -9,6 +9,7 @@ from functools import partial
 import pytest
 
 from tensor_engine import ADAM, Mono, derive_for
+from tensor_engine.errors import DerivationError
 from tensor_engine.graph import DENSE, Count, Graph, Reduction
 from tensor_engine.linting import lint
 from tensor_engine.primitives import PRIMITIVES, of
@@ -40,7 +41,8 @@ REFUSED = {
         g.norm(h, "ln"), g.linear(g.input("y", g.dim("in2"), encoding=DENSE), d, "V"), "shifted"),
     "a fixed factor (2 h compounds as 2^L)": lambda g, h, d: g.scale(h, Mono(), "doubled", base_factor=2.0),
     "a factor falling with depth": lambda g, h, d: g.scale(h, Mono.of(depth=Fraction(-1, 2)), "shrunk"),
-    "an activation that is no retraction": lambda g, h, d: g.act(h, "tanh", name="squashed"),
+    "an activation": lambda g, h, d: g.act(h, "tanh", name="squashed"),
+    "a rectifier (it pins no scale)": lambda g, h, d: g.act(h, "relu", name="rectified"),
     "a bias not at zero": lambda g, h, d: g.bias(h, "shift", zero_init=False),
     "a cut gradient": lambda g, h, d: g.stop_gradient(g.norm(h, "ln"), "cut"),
     "a zero gain": lambda g, h, d: g.norm(h, "ln", gain=False, constant_gain=0.0),
@@ -52,7 +54,24 @@ REFUSED = {
     "two normalisers": lambda g, h, d: g.norm(g.norm(h, "ln", kind="layer"), "ln2"),
     "a statistic pooled over the batch": lambda g, h, d: g.norm(
         h, "bn", gain=False, over=Reduction((Count(Mono()), d), (0, 2))),
+    "a statistic per feature group": lambda g, h, d: g.norm(h, "gn", gain=False, over=Reduction((d,), groups=2)),
+    # no invariant sphere: the stream's radius falls to zero
+    "a gain below its eps floor (g^2 <= eps)": lambda g, h, d: g.norm(
+        h, "ln", gain=False, constant_gain=0.5, eps=0.25),
+    "a clamped norm at its floor (g <= eps)": lambda g, h, d: g.norm(
+        h, "ln", gain=False, kind="l2", clamp=True, constant_gain=0.5, eps=0.5),
+    "a gain drawn per entry": lambda g, h, d: traced(g, "ln", "normal", g.norm, h, "ln"),
+    "a traced negative gain": lambda g, h, d: traced(g, "ln", ("const", -1.0), g.norm, h, "ln"),
 }
+
+
+def traced(g, name, law, build, *args, **kwargs):
+    """``build`` with the parameter ``name`` initialised as a traced module's (`init_law.base_law`)."""
+    kind, value = law if isinstance(law, tuple) else (law, None)
+    g.init_laws[name] = kind
+    if value is not None:
+        g.init_constants[name] = value
+    return build(*args, **kwargs)
 
 
 @pytest.mark.parametrize("why", sorted(REFUSED))
@@ -66,13 +85,13 @@ ADMITTED = {
     "a norm at a uniform gain, then a bias": lambda g, h, d: g.bias(g.norm(h, "ln", kind="layer"), "b"),
     "a norm at a fixed gain of 2": lambda g, h, d: g.norm(h, "ln", gain=False, constant_gain=2.0),
     "the identity after a norm": lambda g, h, d: g.act(g.norm(h, "ln"), "identity", name="same"),
-    "a rectifier": lambda g, h, d: g.act(h, "relu", name="rectified"),
+    "a traced constant gain of 1/2": lambda g, h, d: traced(g, "ln", ("const", 0.5), g.norm, h, "ln"),
     "the stream itself": lambda g, h, d: h,
 }
 
 
 @pytest.mark.parametrize("what", sorted(ADMITTED))
-def test_one_normaliser_or_one_rectifier_maps_a_stream(what):
+def test_one_normaliser_maps_a_stream(what):
     """Built and derived: the branch's rules are the unmapped stack's."""
     g, h, mapped = stack(ADMITTED[what])
     g.loss(g.linear(g.stream_map(h, mapped, "map"), g.dim("out"), "W_out"))
@@ -134,6 +153,62 @@ def test_the_maps_own_changes_summed_over_depth_are_the_streams_change():
 
 
 def test_a_map_without_parameters_has_no_share_to_lint():
-    g, h, mapped = stack(lambda g, h, d: g.act(h, "relu", name="mapped"))
+    g, h, mapped = stack(lambda g, h, d: g.norm(h, "mapped", gain=False))
     g.loss(g.linear(g.stream_map(h, mapped, "map"), g.dim("out"), "W_out"))
     assert not [f for f in lint(g, ADAM) if "'map'" in str(f) and f.kind in ("fading", "unchecked")]
+
+
+def copied_stack(contracted: bool):
+    """A stream (e, d) built from an input copied along d (`roles.copied_axes`): a linear map contracting the copies
+    and writing a new d, or the copies themselves."""
+    g = Graph()
+    e, d = g.dim("e", width=1), g.dim("d", width=1)
+    copies = g.expand(g.input("u", e, encoding=DENSE), (e, d), "copies", new=(1,))
+    h = g.stream(g.linear(copies, d, "W_c", over=(d,)) if contracted else copies, "stream", depth=Mono.of(depth=1))
+    h = g.residual(h, g.linear(g.act(h, "relu", name="a"), d, "W", over=(d,)), "res", scale=Mono())
+    return g, h, g.norm(h, "ln", over=(e, d))
+
+
+def test_a_copy_contracted_upstream_is_no_copy_of_the_stream():
+    g, h, mapped = copied_stack(contracted=True)
+    g.stream_map(h, mapped, "map")
+
+
+def test_a_stream_of_copies_is_refused():
+    g, h, mapped = copied_stack(contracted=False)
+    with pytest.raises(ValueError, match="is not the stream res mapped"):
+        g.stream_map(h, mapped, "map")
+
+
+def mapped_twice(second, cyclic: bool = False):
+    """Two maps of one stream: ``second(g, h)`` right after a normaliser's map, or (``cyclic``) a normaliser's map
+    first in the block and ``second`` last, which the next block's first meets."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.stream(g.linear(g.input("x", g.dim("in"), encoding=DENSE), d, "W_e"), "stream", depth=Mono.of(depth=1))
+    write = lambda h: g.residual(h, g.linear(g.act(h, "relu", name="a"), d, "W"), "res", scale=Mono())
+    if not cyclic:
+        h = write(h)
+    h = g.stream_map(h, g.norm(h, "ln0", kind="layer"), "map0")
+    if cyclic:
+        h = write(h)
+    h = g.stream_map(h, second(g, h), "map1")
+    g.loss(g.linear(h, g.dim("out"), "W_out"))
+    return g
+
+
+@pytest.mark.parametrize("cyclic", [False, True])
+def test_two_normalisers_meeting_across_calls_are_refused(cyclic):
+    graph = mapped_twice(lambda g, h: g.norm(h, "ln1"), cyclic)
+    with pytest.raises(DerivationError, match="stream maps with no update between them"):
+        derive_for(graph, ADAM)
+
+
+def test_a_rectifier_split_from_its_normaliser_is_refused():
+    """Review 3's split composition: a LayerNorm map, then a relu map of what it left."""
+    with pytest.raises(ValueError, match="map1: .* is not the stream map0 mapped"):
+        mapped_twice(lambda g, h: g.act(h, "relu", name="rectified"))
+
+
+def test_a_bias_split_from_its_normaliser_is_one_map():
+    assert derive_for(mapped_twice(lambda g, h: g.bias(h, "b")), ADAM).issues == []

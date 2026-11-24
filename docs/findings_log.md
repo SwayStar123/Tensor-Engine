@@ -3,6 +3,26 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-24 — A stream map's transport is a telescoping product, for one normaliser per sublayer
+
+Correction to the entry below (PR #421 review 3): its pointwise ‖J_T‖ ≤ 1 + O(c) is false off the invariant sphere
+(g = 1, ε = 1/16, statistic 1/4: 4/√5, with no writes), and its admitted class was too wide (a LayerNorm map and a
+relu map in two calls double (1, −1, 0, 0) at a fixed (a, a, 0, 0), a = √3/2).
+- Proved instead (`stream_map.TRANSPORT`): ‖J_N(y)‖ = |N(y)| / |P y| exactly, so with no writes the product over
+  the blocks telescopes to the stream's last radius over its first, any start; writes add
+  ∏ (1 + c‖J_f‖) / (1 − c|f|/|x|). Uniform decay of the gains keeps it exact around the decayed gain; the
+  optimizer's own steps' gain spread and biases summed over the blocks are stated (O(K t lr L / γ_t) for
+  sign-like steps).
+- Admitted (`roles.maps_stream`): one normaliser of the whole stream vector per map, at an effective init gain (read
+  from the traced init, `Graph.init_constants`) uniform, positive and with g² > ε (g > ε for a clamp), identities
+  beside it, and an update between any two maps, across the block boundary as the blocks repeat
+  (`roles.adjacent_maps`). Refused: rectifiers (post-activation ResNets; `RANGE` gone), per-group statistics,
+  negative or drawn gains, maps split over calls. Post-norm BERT / T5 (one LN per sublayer) stay covered.
+- `TRANSPORT` is carried by every parameter upstream of the stream's block output (`StreamMap.premise_reach`): a
+  write after the block's last map reaches the next block's first.
+- `trace` follows an affine `F.layer_norm`'s data operand, refuses any value with the stream's features read outside
+  the block or left unread other than the stream, and follows copy axes by provenance (`roles.copied_axes`).
+
 ## 2026-11-23 — A post-norm block's stream ended at its first norm
 
 Blind wave 6, class B1 (bert): in `x = LN(x + attn(x)); x = LN(x + ffn(x))` only `attn.o` got L^-1. Cause: the

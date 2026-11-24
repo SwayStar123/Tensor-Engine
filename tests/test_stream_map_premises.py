@@ -1,21 +1,20 @@
 """What a stream's map is read as (`roles.maps_stream`) and what its rules then state: change transport on the
-parameters behind it, the forward range of a rectifier whoever trains, and the non-lazy budget of the map's ops."""
+parameters whose writes reach it, and the non-lazy budget of the map's ops."""
 from dataclasses import replace
 
-import numpy as np
 import pytest
 
 from tensor_engine import ADAM, Mono, derive_for
-from tensor_engine.activations import ACTIVATIONS
-from tensor_engine.primitives.stream_map import RANGE, TRANSPORT
-from tensor_engine.roles import IDENTITY, NORMALISER, RECTIFIER, maps_stream, stream_maps
+from tensor_engine.graph import DENSE, Graph
+from tensor_engine.primitives.stream_map import TRANSPORT
+from tensor_engine.roles import IDENTITY, NORMALISER, maps_stream, stream_maps
 from tests.test_stream_map import ADMITTED, REFUSED, TRAINED, stack
 
 KINDS = {
     "a norm at a uniform gain, then a bias": NORMALISER,
     "a norm at a fixed gain of 2": NORMALISER,
     "the identity after a norm": NORMALISER,
-    "a rectifier": RECTIFIER,
+    "a traced constant gain of 1/2": NORMALISER,
     "the stream itself": IDENTITY,
     "a bias at zero": IDENTITY,
 }
@@ -45,25 +44,23 @@ def derived(what, freeze):
 @pytest.mark.parametrize("freeze", [False, True])
 def test_a_maps_premises_are_stated_where_they_apply(what, freeze):
     """Change transport on every parameter whose change would pass through the map and on no other: the stream
-    itself is no map, a bias at zero is one (its trained values cost transport like any map's). The forward range of a
-    rectifier whoever trains."""
+    itself is no map, a bias at zero is one (its trained values cost transport like any map's)."""
     g, d = derived(what, freeze)
     carrying = {name for name, stated in d.param_stated.items() if TRANSPORT in stated}
     assert carrying == (set() if what == "the stream itself" else set(g.params) - {"W_out"})
     assert (TRANSPORT in d.stated) == bool(carrying)
-    assert (RANGE in d.stated) == (KINDS[what] == RECTIFIER)
-    assert not any(RANGE in stated for stated in d.param_stated.values())
 
 
-@pytest.mark.parametrize("fn", sorted(ACTIVATIONS))
-def test_an_activations_declared_retraction_is_its_functions(fn):
-    """`Activation.retraction` against the function: idempotent on a grid, with a derivative bound of at most 1."""
-    activation = ACTIVATIONS[fn]
-    x = np.linspace(-6.0, 6.0, 4001)
-    with np.errstate(invalid="ignore"):
-        y = activation.numpy(x)
-        idempotent = bool(np.array_equal(activation.numpy(y), y, equal_nan=True)) and not np.isnan(y).any()
-    assert activation.retraction == (idempotent and activation.lipschitz is not None and activation.lipschitz <= 1)
+def test_a_write_after_the_last_map_carries_transport():
+    """It reaches the map through the next block (`StreamMap.premise_reach`)."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.stream(g.linear(g.input("x", g.dim("in"), encoding=DENSE), d, "W_e"), "stream", depth=Mono.of(depth=1))
+    h = g.stream_map(h, g.norm(h, "ln", kind="layer"), "map")
+    h = g.residual(h, g.linear(g.act(h, "relu", name="a"), d, "W"), "res", scale=Mono())
+    g.loss(g.linear(h, g.dim("out"), "W_out"))
+    stated = derive_for(g, ADAM).param_stated
+    assert {name for name in g.params if TRANSPORT in stated.get(name, ())} == {"W_e", "ln", "W"}
 
 
 def test_a_maps_own_change_is_non_lazy_within_its_streams_depth():

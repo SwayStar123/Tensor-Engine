@@ -457,46 +457,100 @@ def depends_on(t: Tensor, source: Tensor) -> bool:
     return False
 
 
-IDENTITY, NORMALISER, RECTIFIER = "identity", "normaliser", "rectifier"      # `maps_stream`: what a stream's map is
+IDENTITY, NORMALISER = "identity", "normaliser"      # `maps_stream`: what a stream's map is
 
 
 def maps_stream(graph: Graph, value: Tensor, stream: Tensor) -> str | None:
     """What ``value`` is as a map of ``stream`` in its own coordinates, applied in every block; None: no map whose L
-    applications `stream_map.TRANSPORT` covers.
+    applications `stream_map.TRANSPORT` proves bounded.
 
     A chain of ops each reading only the stream so far and its own parameter (a second input would be written or
-    multiplied in at every block, a noise draw or a deviation along a copy axis the value carries added over depth:
-    none summed by the rule), all the identity at init (`Primitive.retraction` ops returning their input: a bias at
-    zero, a reshape keeping entries) but at most one:
-    * `NORMALISER`: a normaliser of each stream vector (`Primitive.floored`) at a uniform positive gain (a negative
-      one flips the stream in every block);
-    * `RECTIFIER`: a retraction that changes values (relu, abs).
-    Two of them compose to neither: relu after a LayerNorm fixes (1, 1, 0, 0), whose centred RMS is 1/2, and doubles
-    (1, -1, 0, 0) there, 2^L over the blocks at a constant scale. A fixed factor, an activation that is no retraction,
-    a statistic pooled over batch or positions, a gain drawn per entry and a linear map are refused too."""
-    copied = {op.output.dims[j].name for op in Graph.upstream_ops((value,)) for j in of(op).copy_axes(op)}
-    if any(d.name in copied for d in stream.dims):
+    multiplied in at every block, a noise draw added over depth: none summed by the rule), all the identity at init
+    (`Primitive.identity_at_init`: a bias at zero, a reshape keeping entries) but at most one, `NORMALISER`: a
+    normaliser of each whole stream vector (`Primitive.floored`; no statistic pooled over batch, positions or feature
+    groups) at an effective init gain g (`init_gain`) uniform, positive and above its radius floor (g^2 > eps, g > eps
+    for a clamp), the floor of the invariant sphere `TRANSPORT`'s telescoping product needs. Not a rectifier: relu
+    after a LayerNorm fixes (1, 1, 0, 0), whose centred RMS is 1/2, and doubles (1, -1, 0, 0) there, 2^L over the
+    blocks at a constant scale. Nor a stream whose axes are copies of one vector (`copied_axes`): the normaliser's
+    statistic then reads the copies' deviations, which the blocks write."""
+    if copied_axes(graph, value) or copied_axes(graph, stream):
         return None
     found, t = IDENTITY, value
     while t is not stream:
         op = t.producer
         if op is None or len(op.inputs) != 1 or of(op).noise_channel(op) is not None or not of(op).carried(op):
             return None
-        primitive = of(op)
-        if primitive.floored(op) is not None:
-            uniform = (op.param is None or (not op.param.zero_init and unknown_value(op) is None)) \
-                and op.attrs.get("constant_gain", 1.0) > 0
-            kind = NORMALISER if uniform and not couples_slots(op) else None
-        elif primitive.retraction(op):
-            identity = op.param is not None or primitive.value_preserving_inputs(op) == (0,)
-            kind = IDENTITY if identity else RECTIFIER
-        else:
-            kind = None
-        if kind is None or (kind != IDENTITY and found != IDENTITY):
-            return None
-        found = kind if kind != IDENTITY else found
+        if not of(op).identity_at_init(op):
+            normaliser = of(op).floored(op) is not None and _normalises_vectors(op, value) and _above_floor(graph, op)
+            if not normaliser or found == NORMALISER:
+                return None
+            found = NORMALISER
         t = op.inputs[0]
     return found
+
+
+def _normalises_vectors(op: Op, value: Tensor) -> bool:
+    over = op.attrs["over"]
+    return not couples_slots(op) and over.groups == 1 and set(over.extents) == set(value.dims)
+
+
+def init_gain(graph: Graph, op: Op) -> float | None:
+    """The normaliser ``op``'s effective gain at init where it is one value for every entry: its constant factor times
+    its parameter's init (a traced constant, `Graph.init_constants`; ones otherwise) through its parameter map; None:
+    drawn, kept or pretrained (`unknown_value`)."""
+    from .primitives.base import mapped_parameter
+    gain = op.attrs.get("constant_gain", 1.0)
+    p = op.param
+    if p is None:
+        return gain
+    if unknown_value(op) is not None:
+        return None
+    value = 0.0 if p.zero_init else graph.init_constants.get(p.name, 1.0)
+    if "parameter_map" in op.attrs:
+        value, _ = mapped_parameter(op.attrs["parameter_map"], value)
+    return gain * value
+
+
+def _above_floor(graph: Graph, op: Op) -> bool:
+    from .primitives.norm import _eps
+    g = init_gain(graph, op)
+    return g is not None and g > 0 and (g if op.attrs.get("clamp") else g * g) > _eps(op)
+
+
+def copied_axes(graph: Graph, t: Tensor) -> frozenset[int]:
+    """The axes along which ``t`` is copies of one vector: an op's `Primitive.copy_axes`, followed to the output axes
+    each links to (`Primitive.axis_links`); a contraction ends one."""
+    from .provenance import cached      # cycle: provenance reads the roles
+
+    def compute() -> dict[int, frozenset[int]]:
+        found: dict[int, frozenset[int]] = {}
+        for op in graph.ops:
+            ins = [found.get(id(x), frozenset()) for x in op.inputs]
+            out = set(of(op).copy_axes(op))
+            for group in of(op).axis_links(op):
+                if any(slot[0] == "in" and slot[2] in ins[slot[1]] for slot in group):
+                    out.update(slot[1] for slot in group if slot[0] == "out")
+            if out:
+                found[id(op.output)] = frozenset(out)
+        return found
+    return cached(("copied axes",), graph, compute).get(id(t), frozenset())
+
+
+def adjacent_maps(graph: Graph, op: Op) -> bool:
+    """Whether the normalising stream map ``op`` meets another with no update between (identity maps aside), in its
+    stream's block as the blocks repeat it (one block's last update before the next one's first): the two compose to
+    one map of two normalisers, outside `maps_stream`, whichever calls wrote them."""
+    updates = blocks(graph)[graph.stream_of(op.output).name].updates
+    for step in (-1, 1):
+        j = updates.index(op)
+        while True:
+            j = (j + step) % len(updates)
+            other = updates[j]
+            if other is op or of(other).kind != of(op).kind:
+                break
+            if other.attrs["map"] == NORMALISER:
+                return True
+    return False
 
 
 def stream_maps(graph: Graph) -> dict[int, Mono]:

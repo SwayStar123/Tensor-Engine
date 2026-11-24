@@ -579,6 +579,11 @@ class Primitive:
         parameters upstream of it (`param_stated`), and obligations it decided there (`Derivation.decided`)."""
         return ()
 
+    def premise_reach(self, op: Op, graph) -> tuple[Tensor, ...]:
+        """The tensors whose upstream trainable parameters carry `upstream_stated`'s premises: the op's inputs, unless
+        a change also reaches it another way (a repeated block's feedback)."""
+        return op.inputs
+
     def post_solve_premises(self, op: Op, d: Derivation,
                             readers: Mapping[Tensor, list[Op]]) -> tuple[Stated | Decided, ...]:
         """Premises and decisions that need the solved scales and consumer graph."""
@@ -616,10 +621,9 @@ class Primitive:
         """Inputs whose values this op returns unchanged, for following structural facts upstream."""
         return ()
 
-    def retraction(self, op: Op) -> bool:
-        """Whether the op maps its one input idempotently and 1-Lipschitz at init (T(T(x)) = T(x)), so that applied in
-        every block of a stream it neither compounds nor expands (`roles.maps_stream`); each primitive that does says
-        so."""
+    def identity_at_init(self, op: Op) -> bool:
+        """Whether the op returns its one input unchanged at init, so that applied in every block of a stream it
+        neither compounds nor expands there (`roles.maps_stream`); each primitive that does says so."""
         return False
 
     def channel_law(self, op: Op, inner):
