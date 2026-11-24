@@ -1596,7 +1596,7 @@ def test_position_ids_replicated_over_the_batch_index_a_table(extent, replicate,
     """The replicated axis's extent reads the batch (directly, through ``b, t = x.shape[:2]`` or arithmetic), so it is
     the batch axis (fails as a position axis), and a mean over it is rejected as a batch reduction."""
     _trace_positions(replicate, extent, use_export)
-    with pytest.raises(FrontendError, match="mean over the batch axis is not supported"):
+    with pytest.raises(FrontendError, match="mean over the batch axis inside the network"):
         _trace_positions(replicate, extent, use_export, reduce=True)
 
 
@@ -1604,7 +1604,7 @@ def test_position_ids_replicated_over_the_batch_index_a_table(extent, replicate,
 @pytest.mark.parametrize("extent", ["shape_slice", "size_slice", "torch_size"])
 def test_position_ids_expanded_to_a_shape_slice_index_a_table(extent, use_export):
     _trace_positions("expand", extent, use_export)
-    with pytest.raises(FrontendError, match="mean over the batch axis is not supported"):
+    with pytest.raises(FrontendError, match="mean over the batch axis inside the network"):
         _trace_positions("expand", extent, use_export, reduce=True)
 
 
@@ -1640,7 +1640,7 @@ def test_a_batch_of_one_keeps_its_role_under_fx_and_rejects_under_export(replica
                      lambda m: (torch.randint(0, 16, (1, 4)),), (8, 16), {"tokens": "BT"}, use_export=use_export)
 
     build(False)
-    with pytest.raises(FrontendError, match="mean over the batch axis is not supported"):
+    with pytest.raises(FrontendError, match="mean over the batch axis inside the network"):
         build(False, reduce=True)
     with pytest.raises(FrontendError, match="a literal size-1 extent may be the batch"):
         build(True)

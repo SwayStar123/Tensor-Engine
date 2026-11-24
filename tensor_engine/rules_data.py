@@ -16,7 +16,7 @@ from .calculus import DecayRadius
 from .parameterization import (PRODUCT_COEFFICIENTS, Gauge, MultiplierFree, Rule, Status, coefficient_premises,
                                parameterize, unit_rules)
 from .roles import ParamRole
-from .sde import CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined
+from .sde import B, D, CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined
 from .errors import BoundedCopySum, CertificateValidationError, DerivationError
 from .provenance import across_overlaps, averages, coherent_at_init, memoized
 from .crossover import BaseCount, Crossover
@@ -412,6 +412,25 @@ def base_gains(graph, base_dims: Mapping[str, int]) -> dict[str, float]:
     return {op.output.name: of(op).base_gain(op, ctx) for op in graph.ops if op.param is not None}
 
 
+def _mismatch(rules: Mapping[str, Rule], rendered: Mapping[str, Rule], training) -> str:
+    """Why ``rules`` are not ``rendered``: the parameters that differ, the first one's differing coefficients (else
+    fields), and the rendering option they point to."""
+    different = [name for name in sorted(set(rules) | set(rendered)) if rules.get(name) != rendered.get(name)]
+    given, again = rules.get(different[0]), rendered.get(different[0])
+    if given is None or again is None:
+        detail = "missing from the rules" if given is None else "not rendered"
+    else:
+        coefficients = [c for c in COEFFICIENTS if getattr(given, c) != getattr(again, c)]
+        named = [f.name for f in fields(Rule) if f.compare and getattr(given, f.name) != getattr(again, f.name)]
+        detail = "; ".join(f"{c} {getattr(given, c)} given, {getattr(again, c)} rendered" for c in coefficients) \
+            or f"fields {', '.join(named)} differ"
+    read = {axis for rule in rules.values() for c in COEFFICIENTS for axis in _axes(getattr(rule, c))}
+    hint = ("the rules read the batch / duration axes, which only a training scale renders: pass the training= the "
+            "rules were rendered with" if training is None and read & (B.axes | D.axes) else
+            "pass the optimizer, gauge, training and decay_radius the rules were rendered with")
+    return f"rules do not match the derivation and rendering options: {different} ({different[0]}: {detail}); {hint}"
+
+
 def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer,
                  base_sizes: Mapping[str, int | float], gauge: Gauge = MultiplierFree(),
                  training: TrainingScale | Mapping[str, TrainingScale] | None = None,
@@ -429,9 +448,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
 
     rendered = parameterize(derivation, optimizer, gauge, training, decay_radius)
     if dict(rules) != rendered:
-        different = sorted(set(rules) | set(rendered))
-        different = [name for name in different if rules.get(name) != rendered.get(name)]
-        raise ValueError(f"rules do not match the derivation and rendering options: {different}")
+        raise ValueError(_mismatch(rules, rendered, training))
     if unverified := sorted(name for name, rule in rules.items()
                             if not follows(rule.verification, rendered[name].verification)):
         raise ValueError(f"rules {unverified}: their verification is not the rendered one (`verification.failed`)")

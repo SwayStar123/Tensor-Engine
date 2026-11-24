@@ -91,7 +91,7 @@ from .primitives.base import MASKED, ZERO, PairCounts, visible_counts
 from .primitives.offset import selected_table, slot_rows, table_axes
 from .primitives.stop_gradient import StopGradient
 from .sde import B
-from .topk_dispatch import canonical_routes
+from .topk_dispatch import EXPERT_CHOICE, canonical_routes, router_axis
 from .torch_bridge import param_groups
 
 _MULTIPLIERS: dict[str, float] = {}
@@ -300,6 +300,15 @@ POSITION_VIEWS = {"add", "iadd", *SUBTRACTIONS, "getitem", "unsqueeze", "expand"
 RANDOM_OPS = {torch.rand, torch.rand_like, torch.randn, torch.randn_like, torch.randint, torch.randint_like,
               torch.randperm, torch.normal, torch.multinomial, torch.bernoulli, "bernoulli", "bernoulli_",
               "uniform_", "normal_", "random_", "exponential_"}
+# draws independent of everything, read as data inputs (`_Builder.random_draw`); the rest of RANDOM_OPS are refused
+STANDARD_NORMAL_DRAWS = {"randn", "randn_like", "normal_"}
+UNIFORM_DRAWS = {"rand", "rand_like"}
+INDEX_WRITES = {"index_add", "index_add_", "index_copy", "index_copy_", "scatter", "scatter_", "scatter_add",
+                "scatter_add_", "scatter_reduce", "scatter_reduce_", "index_put", "index_put_"}
+HAND_WRITTEN_MASK = ("a dropout mask traces as nn.Dropout, F.dropout, timm's drop_path / DropPath, torchvision's "
+                     "stochastic_depth / StochasticDepth or tensor_engine.primitives.dropout.drop_path")
+SORTS = {"sort", "argsort"}     # data-dependent permutations (`_Builder.sort_refusal`)
+RELABELS = {"where", "masked_fill"}     # an integer result replacing ids at data-chosen entries (`_Builder.relabel`)
 FEATURE_MAP_USE = ("a feature map of integer or per-sample scalar inputs (e.g. a sinusoidal timestep embedding) enters "
                    "the network only through a linear map")
 EMBEDDED_FEATURE_MAP = ("a reshape or arithmetic left these integer ids out of the canonical (batch, position) layout "
@@ -662,6 +671,7 @@ class Traced:
     # base-build FX node of a returned or `objective`-marked value -> its torch axes' roles (`Value.loss_roles`; absent
     # where they are not located: module conformance then raises)
     loss_roles: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    batch_means: set[str] = field(default_factory=set)   # graph outputs the module returns as their batch mean
     stored_shapes: dict[str, tuple[int, ...]] = field(default_factory=dict)   # engine parameter -> base-build shape
     # engine tensor -> the executed axis of each torch axis of the value its FX node (or stack stream) records
     executed_layouts: dict[str, tuple[int, ...]] = field(default_factory=dict)
@@ -1589,17 +1599,23 @@ def _run_check_graph(traced: Traced, model: nn.Module, engine, inputs: tuple, gm
             engine_outputs.append(given[tensor.name])
         else:
             engine_outputs.append(values[tensor.name][-1])
+        if tensor.name in traced.batch_means:
+            engine_outputs[-1] = engine_outputs[-1].mean()
     torch.random.set_rng_state(cpu_rng)
     for device, state in zip(sorted({value.device.index for value in inputs
                                      if isinstance(value, torch.Tensor) and value.is_cuda}), cuda_rng):
         torch.cuda.set_rng_state(state, device)
     # the gradient check's cancellation bound can differentiate this output twice (only past the relative bound); the
     # fused SDPA kernels have no double backward on some torch versions, and the math kernel computes the same function
+    replay = _ReplayedDraws([recorded[node.name] for node in gm.graph.nodes
+                             if node.op in ("call_function", "call_method") and node.target in RANDOM_OPS])
     try:
-        with sdpa_kernel(SDPBackend.MATH), _FloatDtype():
+        with sdpa_kernel(SDPBackend.MATH), replay:
             output = model(*inputs)
     except RuntimeError as exc:
         raise FrontendError(f"graph check could not run the module in float64: {exc}") from exc
+    if replay.draws:
+        raise FrontendError(f"graph check: the module did not make {len(replay.draws)} of its traced random draws")
     module_outputs = list(output) if isinstance(output, (tuple, list)) else [output]
     return module_outputs, engine_outputs
 
@@ -1782,6 +1798,25 @@ class _FloatDtype(torch.overrides.TorchFunctionMode):
         torch.utils._pytree.tree_map(lambda value: floating.append(value) if isinstance(value, torch.Tensor)
                                      and value.is_floating_point() else None, (args, kwargs))
         return result if floating else result.to(self.dtype)      # a factory in the default dtype
+
+
+class _ReplayedDraws(_FloatDtype):
+    """`_FloatDtype` with the module's random draws (`random_draw`'s) replaced, in order, by the traced ones the graph
+    reads as inputs, so module and graph see one draw and the RNG of the module's other draws (dropout) is untouched."""
+    def __init__(self, draws: list[torch.Tensor]):
+        super().__init__()
+        self.draws = list(draws)
+
+    def __torch_function__(self, func, types, args=(), kwargs=None):
+        key = getattr(func, "__name__", None)
+        if key not in STANDARD_NORMAL_DRAWS | UNIFORM_DRAWS or self.in_leaf():
+            return super().__torch_function__(func, types, args, kwargs)
+        if not self.draws:
+            raise FrontendError(f"graph check: the module draws {key} more often than its trace")
+        drawn = self.draws.pop(0)
+        if key == "normal_":
+            return args[0].copy_(drawn)
+        return drawn.clone()
 
 
 def _check_graph(traced: Traced, model: nn.Module, inputs: tuple, gm: fx.GraphModule,
@@ -3051,6 +3086,7 @@ class _Builder:
         self.redraw = redraw                   # parameter -> its value in the base build under another seed
         self.pretrained = pretrained
         self.unit_batch = False                    # an input's example has batch extent 1 (Dynamo erases it)
+        self.batch_means: set[str] = set()         # FX nodes of returned batch means (`batch_mean`)
         # models[1:] are one build per axis, then the third builds of the axes the pair moves: build_axes gives each
         # one's axis, third_builds each axis's third build's index (its pair build's for an axis the pair does not move)
         moving = [a for a, v in axes.items() if v[2] != v[1]]
@@ -3700,6 +3736,15 @@ class _Builder:
     def visit_materialized(self, n1):
         if n1.target in TRANSPOSED_CONVOLUTION_FUNCTIONS:
             raise FrontendError(f"{n1.name}: {TRANSPOSED_CONVOLUTION_UNSUPPORTED}")
+        if n1.op in ("call_function", "call_method") and n1.target in RANDOM_OPS:
+            return self.random_draw(n1)
+        if op_key(n1) in SORTS:
+            raise self.sort_refusal(n1)
+        if op_key(n1) in INDEX_READS | INDEX_WRITES and self.indexed_by_data(n1):
+            raise FrontendError(f"{n1.name}: {op_key(n1)} at an integer input's values is a data-dependent gather or "
+                                "scatter (e.g. message passing over an edge-list input), which needs a primitive the "
+                                "engine does not have; only a fixed index table is modelled (a buffer, or a dense "
+                                "adjacency input multiplied in, A @ h)")
         operands = []
         fx.map_arg((n1.args, n1.kwargs), lambda node: operands.append(self.values.get(node.name)))
         tensors = [value for value in operands if isinstance(value, Value) and value.kind == "float"]
@@ -3757,16 +3802,24 @@ class _Builder:
                 raise FrontendError("module outputs must be tensors")
             for k, ((item, _), value) in enumerate(zip(returned, values)):
                 read = value.loss_roles()
-                # a node returned more than once or a tuple value gets no roles, so module conformance raises
+                # a node returned more than once, a tuple value or a batch mean gets no roles: module conformance raises
                 single = isinstance(item, torch.fx.Node) and sum(other is item for other, _ in returned) == 1
-                if single and read is not None:
+                if single and read is not None and item.name not in self.batch_means:
                     self.traced.loss_roles[item.name] = read
                 roles = [axis.role for axis in value.axes]
                 if value.physical_axes is None and tuple(roles) != value.storage_axes:
                     values[k] = self.materialize_layout(
                         n1, value, item, force=True, suffix=f"_{k}" if len(values) > 1 else "")
             self.g.return_inputs.extend(value.tensor for value in values)
+            self.traced.batch_means = {value.tensor.name for (item, _), value in zip(returned, values)
+                                       if isinstance(item, fx.Node) and item.name in self.batch_means}
             self.g.loss(values[0].tensor)
+            if len(values) > 1:
+                self.g.stated.append(Stated(
+                    "first return is the loss",
+                    f"of the {len(values)} returned tensors only the first is a loss input; the others are returned "
+                    "values the derivation does not differentiate (a loss returned in parts, e.g. a VAE's "
+                    "(reconstruction, KL), keeps only its first part: return the summed loss)"))
             return None
         if op == "get_attr":
             if n1.target in self.params[0]:
@@ -3798,6 +3851,8 @@ class _Builder:
             return Value(None, [], "const")   # values independent of the operands', e.g. new_ones, torch.ones(n)
         integer = any(v.kind == "ids" and ops.ENCODINGS[v.encoding].from_ids for v in values)
         feature_map = any(v.kind == "feature_map" for v in values)
+        if scalars and op_key(n1) in RELABELS and not r1.is_floating_point() and (ids := self.relabel(n1)):
+            return ids
         if scalars and all(v.kind in ("const", "ids", "feature_map") for v in values) and (
                 feature_map or integer and any(v.kind == "const" for v in values)):
             return Value(None, [], "feature_map")
@@ -4129,8 +4184,10 @@ class _Builder:
                 return current
             if current.name not in values:
                 source = self.values.get(current.name)
-                if current.op in ("placeholder", "get_attr"):
-                    data = current.op == "placeholder" and getattr(source, "kind", None) in ("ids", "feature_map")
+                drawn = current.op in ("call_function", "call_method") and current.target in RANDOM_OPS
+                if current.op in ("placeholder", "get_attr") or drawn:
+                    data = (current.op == "placeholder" or drawn) and getattr(source, "kind", None) in (
+                        "ids", "feature_map")
                     base, own = (record[current.name] for record in (self.exact_records[0], self.exact_records[k]))
                     values[current.name] = base if data and base.shape == own.shape else own
                 else:
@@ -4278,15 +4335,107 @@ class _Builder:
                              source_extent=("input", n.name, k) if role != "feat" else None))
         if not self.records[0][n.name].is_floating_point():
             return Value(None, axes, "ids")
+        return self.data_value(n.name, axes)
+
+    def data_value(self, name: str, axes: list[Axis]) -> Value:
+        """Floating data of these axes: a per-sample scalar without feature or position axes, else a dense input."""
         roles = [axis.role for axis in axes]
         if not {"feat", "pos"} & set(roles):
             return Value(None, axes, "feature_map")    # a per-sample scalar (a diffusion timestep), read as features
-        value = Value(self.g.input(n.name, self.feat_dims(axes), encoding=DENSE), axes)
+        value = Value(self.g.input(name, self.feat_dims(axes), encoding=DENSE), axes)
         if roles != ["batch", "feat"]:
             value.tensor.layout = self.input_layout(value.tensor, axes)
             if not self.standard_layout(value):
                 value.physical_axes = [axis.role for axis in axes]
         return value
+
+    def random_draw(self, n1) -> Value:
+        """A draw in the forward independent of the parameters and the data is data: a standard-normal draw (e.g.
+        reparameterisation noise) or a per-sample uniform draw (e.g. a label-drop coin) is an input of its traced
+        axes, which the graph check feeds the module's draw (`_ReplayedDraws`). Masks and index draws are refused."""
+        key = op_key(n1)
+        if key not in STANDARD_NORMAL_DRAWS | UNIFORM_DRAWS:
+            raise FrontendError(f"{n1.name}: {key} is a random draw the engine does not read as data (it reads "
+                                "standard-normal noise, randn / randn_like / normal_, and per-sample uniform draws); "
+                                f"{HAND_WRITTEN_MASK}; any other draw needs a rule the engine does not have: pass it as "
+                                "an input")
+        if (stack := self.stack_of(n1)) is not None:
+            raise FrontendError(f"{n1.name}: {key} draws inside a repeated block of stack {stack!r}: a fresh draw in "
+                                "every block, which one data input read by every block does not model; draw it outside "
+                                f"the stack or pass one noise input per block ({HAND_WRITTEN_MASK})")
+        if key == "normal_" and any(value != default for value, default in zip(
+                (self.literal(n1, 1, "mean", 0.0)[0], self.literal(n1, 2, "std", 1.0)[0]), (0.0, 1.0))):
+            raise FrontendError(f"{n1.name}: normal_ with a mean or std other than (0, 1); draw standard-normal noise "
+                                "and scale or shift it")
+        axes = self.drawn_axes(n1, key)
+        if key in UNIFORM_DRAWS and {"feat", "pos"} & {axis.role for axis in axes}:
+            raise FrontendError(f"{n1.name}: {key} draws uniform features on [0, 1): their mean 1/2 is not the "
+                                "sign-symmetric law a dense input is read with; draw centred noise (torch.randn_like)")
+        return self.data_value(n1.name, axes)
+
+    def drawn_axes(self, n1, key: str) -> list[Axis]:
+        """The axes of a draw: its like-tensor's (``randn_like(x)``, ``torch.zeros_like(x).normal_()``), or those its
+        sizes read from traced tensors (``randn(x.shape)``, ``rand(x.shape[0])``)."""
+        source = n1.args[0] if n1.args else n1.kwargs.get("input")
+        if key == "normal_":
+            fresh = isinstance(source, fx.Node) and (op_key(source) or "").endswith("_like") \
+                and op_key(source) in VALUE_FREE and len(source.users) == 1
+            if not fresh:
+                raise FrontendError(f"{n1.name}: normal_ overwrites a tensor that is not a fresh *_like one read only "
+                                    "by it; write torch.randn_like(x)")
+            source = source.args[0]
+        if key.endswith("_like") or key == "normal_":
+            axes = self.axes_of(source)
+            if axes is None:
+                raise FrontendError(f"{n1.name}: {key} of a tensor that is not traced data or an activation")
+        else:
+            sizes = n1.args or (n1.kwargs.get("size"),)
+            axes = self.shape_axes(sizes[0]) if len(sizes) == 1 else None
+            if axes is None:
+                extents = sizes[0] if len(sizes) == 1 and isinstance(sizes[0], (tuple, list)) else sizes
+                axes = [self.read_axis(extent) for extent in extents]
+            if None in axes:
+                raise FrontendError(f"{n1.name}: {key} sizes that are not read from traced tensors' shapes (e.g. "
+                                    "a literal) give no axis roles; write torch.randn_like(x) or torch.randn(x.shape)"
+                                    + (f" ({HAND_WRITTEN_MASK})" if key in UNIFORM_DRAWS else ""))
+        if any(axis.merged or axis.keys or axis.keys is None for axis in axes):
+            raise FrontendError(f"{n1.name}: {key} over flattened axes or pairwise scores' keys is not modelled")
+        return list(axes)
+
+    def indexed_by_data(self, n1) -> bool:
+        """Whether ``n1`` reads or writes activations (not a parameter or a fixed table: a lookup) at integer data."""
+        nodes = []
+        fx.map_arg((n1.args, n1.kwargs), nodes.append)
+        kinds = [getattr(self.values.get(node.name), "kind", None) for node in nodes]
+
+        def data(node, kind) -> bool:        # token ids, or integers computed from them
+            return kind == "ids" and self.values[node.name].encoding == ONE_HOT or kind == "feature_map" \
+                and not self.records[0][node.name].is_floating_point()
+        return "float" in kinds and any(map(data, nodes, kinds))
+
+    def sort_refusal(self, n1) -> FrontendError:
+        """A sort (a data-dependent permutation), named as expert-choice routing where it sorts a router's scores over
+        a token axis (`router_axis`)."""
+        key, source = op_key(n1), node_argument(n1, "input", 0)
+        sort = (f"{key} gives " + ("the indices of " if key == "argsort" else "") + "a data-dependent permutation of "
+                "entries along an axis, which no primitive models")
+        rank = self.records[0][source.name].dim()
+        if router_axis(source, node_argument(n1, "dim", 1, -1) % rank, rank) is False:
+            return FrontendError(f"{n1.name}: {key} of a router's scores over the token axis per expert: "
+                                 f"{EXPERT_CHOICE}; {sort}")
+        return FrontendError(f"{n1.name}: {sort}")
+
+    def relabel(self, n1) -> Value | None:
+        """``where`` / ``masked_fill`` of token ids by a fixed id at entries a data condition chooses (e.g. a label drop
+        to a null class): new ids of the same axes, an input independent of the parameters. None for anything else."""
+        nodes = [node for node in (*n1.args, *n1.kwargs.values()) if isinstance(node, fx.Node)]
+        ids = [node for node in nodes if getattr(self.values.get(node.name), "kind", None) == "ids"]
+        if len(ids) != 1 or self.values[ids[0].name].encoding != ONE_HOT or self.values[ids[0].name].rolled \
+                or any(getattr(self.values.get(node.name), "kind", None) not in ("const", "feature_map")
+                       for node in nodes if node not in ids) \
+                or self.shapes(n1) != self.shapes(ids[0]):
+            return None
+        return Value(None, list(self.values[ids[0].name].axes), "ids")
 
     # ----- modules ------------------------------------------------------------------------------
     def call_module(self, n) -> Value:
@@ -4365,6 +4514,8 @@ class _Builder:
         """`nn.ConvNd`, grouped or not."""
         rank, kind = len(mod.kernel_size), type(mod).__name__
         roles = ("batch", "feat") + ("pos",) * rank
+        if len(x.axes) > 1 and x.axes[1].role == "pos":
+            raise FrontendError(TOKEN_MIXING.format(f"{n.name}: {kind} with a position axis as its channels"))
         if tuple(axis.role for axis in x.axes) != roles:
             raise FrontendError(f"{n.name}: {kind} requires batch, channel, and {rank} spatial axes")
         if x.physical_axes is None and x.storage_axes != roles:     # e.g. tokens transposed to channels-first
@@ -5184,6 +5335,8 @@ class _Builder:
                 x = self.feature_input(n1.args[0])
             if not isinstance(weight, Value) or weight.kind != "param":
                 raise FrontendError(f"{n1.name}: F.linear weight must be a parameter")
+            if x.axes and x.axes[-1].role == "pos":
+                raise FrontendError(TOKEN_MIXING.format(f"{n1.name}: F.linear over a position axis"))
             if not x.axes or x.axes[-1].role != "feat":
                 raise FrontendError(f"{n1.name}: F.linear requires a trailing feature axis")
             out = self.dim(*self.sizes(n1, -1))
@@ -5319,10 +5472,6 @@ class _Builder:
             return replace(args[0], axes=axes)
         if t is torch.arange:
             return Value(None, [Axis("pos")], "ids", encoding=POSITION_INDEX)
-        if t in RANDOM_OPS:
-            raise FrontendError(f"unsupported op {_unsupported(t, n1)}: a hand-written random mask. Dropout traces as "
-                                "nn.Dropout, F.dropout, timm's drop_path / DropPath, torchvision's stochastic_depth / "
-                                "StochasticDepth and tensor_engine.primitives.dropout.drop_path; write the mask with one of them")
         if t is torch.einsum:           # the others are matmuls (`einsums_as_matmul`)
             raise FrontendError(f"{n1.name}: an einsum with no contracted label (an outer product) is modelled only as "
                                 "rope's angle table")
@@ -6436,8 +6585,11 @@ class _Builder:
         self.refuse_ids_as_data(n, a, b)
         roles = usable_roles(n)[0]
         if any(isinstance(v, Value) and v.kind == "param" for v in (a, b)):
-            raise FrontendError(TOKEN_MIXING.format(f"{n.name}: matmul with a parameter used directly") + "; a "
-                                "feature map should be an nn.Linear")
+            other, at = (b, -2) if isinstance(a, Value) and a.kind == "param" else (a, -1)
+            if isinstance(other, Value) and len(other.axes) >= 2 and other.axes[at].role == "pos":
+                raise FrontendError(TOKEN_MIXING.format(f"{n.name}: matmul of a parameter over a position axis"))
+            raise FrontendError(f"{n.name}: matmul with a parameter used directly is not traced; a feature map "
+                                "should be an nn.Linear or F.linear")
         if isinstance(a, Value) and a.kind == "const":
             table = self.fixed_index_table(n, n.args[0], "matmul's fixed left operand")
             if not (isinstance(b, Value) and b.kind == "float" and table.dim() == 2 and len(b.axes) >= 2):
@@ -6887,7 +7039,9 @@ class _Builder:
         if len(set(dims)) != len(dims):
             raise FrontendError(f"{n.name}: {operation} has duplicate reduction axes {dims}")
         if any(x.axes[d].role == "batch" for d in dims):
-            raise FrontendError(f"{n.name}: {operation} over the batch axis is not supported")
+            dims = self.batch_mean(n, x, operation, dims)
+            if not dims:
+                return x
         roles = {x.axes[d].role for d in dims}
         if len(roles) != 1:
             raise FrontendError(f"{n.name}: mixed position and feature {operation} needs a joint reduction rule")
@@ -6921,6 +7075,26 @@ class _Builder:
                               self.dim(*self.sizes(n, k)).size if axis.role == "pos" else axis.dim
                               for k, axis in enumerate(axes))
         return Value(output, axes, physical_axes=[axis.role for axis in axes])
+
+    def batch_mean(self, n, x: Value, operation: str, dims: tuple[int, ...]) -> tuple[int, ...]:
+        """A returned mean of per-example losses over the batch and every other axis is the engine's own loss
+        reduction (its step is the batch mean's): the per-example value is the loss input (`Traced.batch_means`). The
+        other reduced ``dims`` are returned, traced as a reduction of their own."""
+        if any(user.op != "output" for user in n.users):
+            raise FrontendError(f"{n.name}: {operation} over the batch axis inside the network (a batch statistic "
+                                "outside BatchNorm) is not modelled; only a returned loss may be averaged over the "
+                                "batch")
+        if operation != "mean":
+            raise FrontendError(f"{n.name}: a returned {operation} over the batch axis; the engine's step is the batch "
+                                "mean's (a sum scales the gradient by the batch size): return the per-example loss or "
+                                "its mean")
+        if len(dims) != len(x.axes):
+            kept = sorted(set(range(len(x.axes))) - set(dims))
+            raise FrontendError(f"{n.name}: a returned batch mean that keeps axes {kept}; the engine's loss averages "
+                                "the batch and the loss positions together: return the per-example loss or its mean "
+                                "over every axis")
+        self.batch_means.add(n.name)
+        return tuple(d for d in dims if x.axes[d].role != "batch")
 
     def fixed_count(self, node, axes, what: str) -> None:
         """Reject pooled counts that vary across builds."""
