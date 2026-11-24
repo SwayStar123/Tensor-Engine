@@ -34,8 +34,18 @@ TIMM_DEAD = ("dead", (QKV_BIAS,), cancelled("layer 0: n24 [8-15], layer 1: n24 [
                                             "scaled_dot_product_attention_probs"))
 GROUP_SCORES = ("group_scores: top-k dispatch from topk: the sum over each token's selected members is not of rows "
                 "weighted by the top-k values")
-SD3 = ("view: reshape changes the features of a tensor whose positions come from a conv or flatten (a recorded physical "
-       "layout ['batch', 'pos', 'feat']); splitting its features needs a redistribution rule")
+SD3_ATTN = "model.transformer_blocks.0.attn."
+SD3_QK = tuple(SD3_ATTN + f"{p}.{s}" for p in ("add_k_proj", "add_q_proj", "to_k", "to_q") for s in ("bias", "weight"))
+SD3 = [
+    # the position table is a module buffer: no dead finding is checked (the real-model test below shows one missed)
+    ("unchecked", (), "liveness: the graph loads module buffers ['model.pos_embed.pos_embed']"),
+    # one block: the text stream is read through parameter-free norms only
+    ("gauge", ("model.context_embedder.bias", "model.context_embedder.weight")),
+    # the fixed 1/sqrt(head dim) of a growing head carried by both streams' q and k, n^(-1/4) each
+    ("gauge", SD3_QK, "fixed multipliers 'hidden_states_5_scores' = n^(-1/2) (derived n^-1)"),
+    ("gauge", SD3_QK),                                                      # q against k, both streams together
+    ("gauge", tuple(SD3_ATTN + p for p in ("add_v_proj.bias", "add_v_proj.weight", "to_out.0.weight", "to_v.bias",
+                                           "to_v.weight")))]                # v against to_out
 
 LLAMA, LLAMA_LAYER = "model.model.", "model.model.layers.0."
 LLAMA_GAUGES = [
@@ -262,3 +272,25 @@ def test_vit_key_bias_leaves_the_logits_unchanged_up_to_rounding(name):
     dead, live = rounding_bounds(model, (image,))
     assert change(0) < dead
     assert change(1) > live
+
+
+@pytest.mark.slow
+def test_sd3_last_block_text_queries_get_no_gradient_on_the_real_model():
+    """What sd3's unchecked liveness leaves unreported: the last block keeps only the image tokens of its joint
+    attention, so on the real 2-block model in float64 its text queries (add_q_proj) get exactly no gradient; the first
+    block's, and the last block's text keys (the controls), do."""
+    require_pinned("diffusers")
+    assert EXPECTED["sd3_cropped_table"][0][0] == "unchecked"       # once lint checks it, this is its dead finding
+    torch.manual_seed(0)
+    model = CASES["sd3_cropped_table"].build(WIDTHS[-1], 2).double()
+    output = model(torch.randn(3, 4, 8, 8, dtype=torch.float64), torch.randn(3, 3, 8, dtype=torch.float64),
+                   torch.randn(3, 8, dtype=torch.float64), torch.tensor([1.0, 2.0, 3.0], dtype=torch.float64))
+    (output * torch.randn_like(output)).sum().backward()
+    largest = {name: 0.0 if p.grad is None else p.grad.abs().max().item() for name, p in model.named_parameters()}
+    attention = "model.transformer_blocks.{}.attn.{}.{}"
+    for part in ("weight", "bias"):
+        assert largest[attention.format(1, "add_q_proj", part)] == 0
+        assert largest[attention.format(0, "add_q_proj", part)] > 1e-6
+        assert largest[attention.format(1, "add_k_proj", part)] > 1e-6
+    assert [name for name, value in largest.items() if value == 0] == [
+        attention.format(1, "add_q_proj", part) for part in ("weight", "bias")]

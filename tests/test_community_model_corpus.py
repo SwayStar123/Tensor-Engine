@@ -352,6 +352,13 @@ WHISPER_PLACED = ({**_moves(("model.model.decoder.layer_norm.bias", "model.model
                        "k_proj.weight", "q_proj.bias", "q_proj.weight")), -1, 4)},
                   _moves(tuple(f"model.model.encoder.layers.0.self_attn.{p}" for p in (
                       "k_proj.weight", "q_proj.bias", "q_proj.weight")), -1, 4))
+# the position table is a buffer a trace does not keep; gauges: the text stream (read through norms only), the joint
+# attention's q against k and v against to_out; a placement: the growing head's fixed 1/sqrt(head dim)
+SD3_LINT = ("unchecked", *("gauge",) * 4)
+# theory: as `ROPE_PLACED`, carried by both streams' q and k (weights and biases), n^(-1/4) each
+SD3_PLACED = (_moves(tuple(f"model.transformer_blocks.0.attn.{p}.{s}" for p in ("add_k_proj", "add_q_proj", "to_k",
+                                                                                "to_q")
+                           for s in ("bias", "weight")), -1, 4),)
 # per layer, the output-like router (experts fixed in width) reads its selection margin, its logits' init, below their
 # trained scale (a diagnostic); gauges in two unstacked layers: the final norm against the head, the stream's writers,
 # per layer the router and gate_up_proj against post_attention_layernorm; Qwen3-MoE's q / k norms also cancel each
@@ -406,10 +413,8 @@ CASES = (
                {"features": "BCT", "decoder_tokens": "BT"}, LAYER_DROP),
     CorpusCase("hf_vit", "transformers", _hf_vit, IMAGE_INPUT, {"image": "BCHW"}, None),
     CorpusCase("diffusers_sd3_mmdit", "diffusers", _sd3_mmdit, MMDIT_INPUT,
-               {"latent": "BCHW", "context": "BTF", "pooled": "BF", "timestep": "B"},
-               "view: reshape changes the features of a tensor whose positions come from a conv or flatten (a "
-               "recorded physical layout ['batch', 'pos', 'feat']); splitting its features needs a redistribution "
-               "rule"),
+               {"latent": "BCHW", "context": "BTF", "pooled": "BF", "timestep": "B"}, None, lint=SD3_LINT,
+               placed=SD3_PLACED),
     CorpusCase("timm_vit", "timm", _timm_vit, IMAGE_INPUT, {"image": "BCHW"}, None),
     CorpusCase("torchvision_resnet", "torchvision", _torchvision_resnet, IMAGE_INPUT, {"x": "BCHW"}, None),
     CorpusCase("diffusers_unet", "diffusers", _diffusers_unet, DIFFUSION_INPUT, {"sample": "BCHW", "timestep": ""},
