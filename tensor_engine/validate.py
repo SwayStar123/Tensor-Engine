@@ -1374,8 +1374,8 @@ def _node_layout(gm, stacks) -> tuple[dict, dict]:
     """(`_node_positions`, each node's signature by (position, block): its (op, target, operand edges), a block's
     targets relative to its block, a constant the tracer lifted read as one; an edge within its block or back to an
     earlier block of its stack by its offset, into another block as that block's last or index): what makes two
-    graphs' nodes correspond. Blocks of one stack must agree, the first reading outside nodes where the others read
-    the block before."""
+    graphs' nodes correspond. Blocks of one stack must agree, the first reading any outside node where the others read
+    the block before (the stack's input is not told from another outside node)."""
     positions, blocks, outside, block_counts = {}, {}, 0, {}
     lifted = {name for name, _ in gm.named_buffers(recurse=False)}    # root tensors: the tracer's constants
     for node in gm.graph.nodes:
@@ -1682,26 +1682,31 @@ def _gradient_signal(graph, inputs, traced, roles_at, held, classes) -> dict[str
     with it (about eps64 / eps32): below `SIGNAL_FLOOR` the outputs, or that loss, do not depend on the class; zero
     over zero is residue. None where a pass draws random numbers: the two precisions' draws need not agree."""
     grads, cotangents, state = {}, None, _rng_state()
-    for dtype in (torch.float32, torch.float64):
-        _set_rng_state(state)
-        memo = {}
-        copy = deepcopy(graph, memo).to(dtype)
-        traced.hold_modes(copy.eval())
-        held.rewind()
-        recorder = _ModuleRecorder(copy, traced.stack_outside)
-        recorder.run(*(x.to(dtype) if torch.is_tensor(x) and x.is_floating_point() else x for x in inputs))
-        values = [recorder.values[node] for node in recorder.returned + recorder.objectives]
-        if not _same_rng_state(_rng_state(), state):
+    previous = torch.get_default_dtype()     # tensors the module creates itself take each pass's precision
+    try:
+        for dtype in (torch.float32, torch.float64):
+            torch.set_default_dtype(dtype)
             _set_rng_state(state)
-            return None
-        if cotangents is None:
-            generator = torch.Generator().manual_seed(0)
-            cotangents = [torch.randn(x.shape, generator=generator, dtype=torch.float64) for x in values]
-        params = {name: memo[id(p)] for name, p in graph.named_parameters() if p.requires_grad}
-        outputs = sum(torch.where(torch.isfinite(x), x * c.to(x), 0).sum() for x, c in zip(values, cotangents))
-        grads[dtype] = [dict(zip(params, torch.autograd.grad(loss, list(params.values()), retain_graph=True,
-                                                             allow_unused=True)))
-                        for loss in (outputs, recorder.loss(roles_at))]
+            memo = {}
+            copy = deepcopy(graph, memo).to(dtype)
+            traced.hold_modes(copy.eval())
+            held.rewind()
+            recorder = _ModuleRecorder(copy, traced.stack_outside)
+            recorder.run(*(x.to(dtype) if torch.is_tensor(x) and x.is_floating_point() else x for x in inputs))
+            values = [recorder.values[node] for node in recorder.returned + recorder.objectives]
+            if not _same_rng_state(_rng_state(), state):
+                _set_rng_state(state)
+                return None
+            if cotangents is None:
+                generator = torch.Generator().manual_seed(0)
+                cotangents = [torch.randn(x.shape, generator=generator, dtype=torch.float64) for x in values]
+            params = {name: memo[id(p)] for name, p in graph.named_parameters() if p.requires_grad}
+            outputs = sum(torch.where(torch.isfinite(x), x * c.to(x), 0).sum() for x, c in zip(values, cotangents))
+            grads[dtype] = [dict(zip(params, torch.autograd.grad(loss, list(params.values()), retain_graph=True,
+                                                                 allow_unused=True)))
+                            for loss in (outputs, recorder.loss(roles_at))]
+    finally:
+        torch.set_default_dtype(previous)
     out = {}
     for name in grads[torch.float32][0]:
         cls = traced.engine_name(name)

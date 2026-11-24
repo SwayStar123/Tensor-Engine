@@ -338,9 +338,10 @@ def test_a_side_counts_only_where_the_declared_alternative_separates():
     assert identified(two_sided, {1: ALTERNATIVE, -1: -3 / 16}) == {"larger"}
     assert identified(two_sided, {1: ALTERNATIVE, -1: -ALTERNATIVE}) == {"larger", "smaller"}
     assert identified(upper, {1: ALTERNATIVE, -1: -ALTERNATIVE}) == {"larger"}
-    # a one-for-one move read off fitted slopes (`engine_slope` at ratios 1, 2, 4) can round just below 1/2
+    # a one-for-one move read off fitted slopes (`engine_slope`) can round just below 1/2, as here or at that rounding
     fitted = engine_slope(Mono.of(width=1.5), "width", (1, 2, 4)) - engine_slope(Mono.of(width=1), "width", (1, 2, 4))
-    assert fitted < ALTERNATIVE and identified(two_sided, {1: fitted, -1: -fitted}) == {"larger", "smaller"}
+    for move in (fitted, ALTERNATIVE - 1e-12):
+        assert identified(two_sided, {1: move, -1: -move}) == {"larger", "smaller"}, move
 
 
 def test_own_carries_its_leading_uses_bound(monkeypatch):

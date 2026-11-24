@@ -5,22 +5,23 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-11-23 — Conformance coverage map: identifying checks catch post-norm depth; a loss-invariant class is caught
 
-`experiments/conformance_coverage.py` (`validate.verify`: a pilot sizes a fresh confirmation for power 0.8 at a 1/4
-exponent departure), the zoo and P420's measurable cases (3089 coefficient x axis cells), cl-train-v43 -> this
-change: passed 301 -> 1110, bounded 141 -> 39, consistent 0 -> 669, underpowered 4 -> 128, failed 22 -> 92,
-undetermined 0 -> 58, unchecked 1014 -> 993, refused 1607 -> 0. A cell passes or is bounded only through a check whose
-derived exponent moves with the coefficient (`coverage.identified`); init / eps / decay / step checks read
-consistency at best. Not in the count: `llama_soap` (its derivation refuses the declared spread), nGPT (no traced
-module), the DeepSeek-V4.1 replica (its 32-seed map did not finish in 100 min).
+`experiments/conformance_coverage.py` (`validate.verify`: a pilot sizes a fresh confirmation, at most 32 seeds, for
+power 0.8 at a 1/4 exponent departure, judged at the pilot's frozen level), the zoo and P420's measurable cases (3089
+coefficient x axis cells), cl-train-v43 -> this change: passed 240 -> 1102, bounded 55 -> 49, consistent 0 -> 661,
+underpowered 6 -> 136, failed 21 -> 90, undetermined 0 -> 58, unchecked 1160 -> 993 (each listed with its reason in
+`docs/coverage_unchecked.md`), refused 1607 -> 0. A side passes or is bounded only through a check whose derived
+exponent moves by the allowance plus 1/4 with the coefficient's off by 1/2 (`coverage.identified`); init / eps / decay /
+step checks read consistency at best. Not in the count: `llama_soap` (its derivation refuses the declared spread),
+nGPT (no traced module), the DeepSeek-V4.1 replica (its 32-seed map did not finish in 100 min).
 
 - P420 B1 fails BERT's attn_norm / ffn_norm / fc1 / fc2 lr and decay along depth (own step L^0.82 .. 0.85 vs L^0).
 - P157 (a bias before BatchNorm given coefficients): a class's float64 gradient over its float32 rounding is ~1e6
   for real classes, ~1e-9 for these; below sqrt(eps64 / eps32) fails its step coefficients.
 - Not caught: B2 (eps is consistency at best: its statistic is not measured), B3 (underpowered); NeoX's fused qkv rule
   is an exact gauge of the split one, so nothing fails, correctly.
-- Undiagnosed: the Llama q / k gradients through rope along width (n^-1.94 vs n^-1, on v43 too) and vitmoe's k and
-  expert steps along depth (listed misses, `tests/test_coverage_misses.py`); BERT's q / k param along width (n^-1.29
-  vs n^-0.75, map only).
+- Undiagnosed (listed misses, `tests/test_coverage_misses.py`): the Llama q / k gradients through rope along width
+  (n^-1.94 vs n^-1, on v43 too); BERT's attention-score gradients along width (q / k params n^-1.3 vs n^-0.75, at
+  seeds 4 .. 35; at 0 .. 15 within the band); vitmoe's k and expert steps along depth.
 
 ## 2026-11-23 — One-step conformance is blind to a misread residual; a class's own step sees it
 
