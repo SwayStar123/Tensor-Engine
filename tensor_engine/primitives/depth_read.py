@@ -469,16 +469,18 @@ def final_gain_bend(graph, optimizer, gain: str, base: dict, base_depth: dict, b
     return float(np.polyfit(np.log(ratios), bend, 1)[0])
 
 
-def final_gain_mean(graph, optimizer, kwargs: dict, gain: str = "ln_f"):
+def final_gain_mean(graph, optimizer, kwargs: dict, gain: str = "ln_f") -> tuple:
     """`FINAL_GAIN_MEAN` on ``gain``'s gradient along width, offset by its derived bend (`final_gain_bend`) at a
-    conformance case's settings (``kwargs``, `validate.conformance`'s), the init rendered for ``optimizer``. A case
-    passes one optimizer for all its runs: the bend is the same under each of its optimizers
+    conformance case's settings (``kwargs``, `validate.conformance`'s), the init rendered for ``optimizer``: on its
+    gradient row and on its damped statistic (a vector's: Adam's sqrt(v), the gradient's degree). A case passes one
+    optimizer for all its runs: the bend is the same under each of its optimizers
     (`test_final_gain_bend_is_the_same_under_each_case_optimizer`)."""
     from ..validate import Deviation
     bend = final_gain_bend(graph, optimizer, gain, kwargs["base"], kwargs.get("base_depth", {}),
                            kwargs["batch"], kwargs["seq"], kwargs.get("ratios", (1, 2, 4)),
                            kwargs.get("init_independent_of", ("depth",)))
-    return Deviation("param", gain, "upper", FINAL_GAIN_MEAN, axis="width", offset=bend, derived=True)
+    return tuple(Deviation(quantity, gain, "upper", FINAL_GAIN_MEAN, axis="width", offset=bend, derived=True)
+                 for quantity in ("param", "damped"))
 
 
 def _deviations(axes: tuple[str, ...], kwargs: dict) -> tuple:
@@ -494,5 +496,5 @@ def _deviations(axes: tuple[str, ...], kwargs: dict) -> tuple:
                        derived=True),)
     if "width" not in axes:
         return depth if "depth" in axes else ()
-    width = (final_gain_mean(g, ADAM, kwargs), Deviation("delta", "unembed", "upper", HEAD_CHANGE, axis="width"))
+    width = (*final_gain_mean(g, ADAM, kwargs), Deviation("delta", "unembed", "upper", HEAD_CHANGE, axis="width"))
     return (depth if "depth" in axes else ()) + width

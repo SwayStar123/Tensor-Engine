@@ -65,7 +65,8 @@ GRAPH_SIZES = 0.15          # widths 32-128, 6 nodes, MLP_SIZES' value; calibrat
 # GAT's max, delta gelu, is -0.154 / -0.111 / -0.135 se 0.02 on seeds 0 / 1000 / 2000 (+612): pooled 0.133 se 0.011,
 # below the allowance (seeds 0's 0.154 is noise about it); `Check.failure` passes up to the allowance plus k se (0.06)
 # seeds giving every check of a run k se within its allowance (`validate.off`'s power rule)
-MLP_SEEDS, TRANSFORMER_SEEDS, DEPTH_SEEDS, CONVOLUTION_SEEDS, L2_SEEDS, ATTENTION_SEEDS = 14, 16, 12, 16, 3, 8
+MLP_SEEDS = powered_seeds(29)       # 29 needed at 14 seeds (a relative Adafactor's damped W_in, of degree 2)
+TRANSFORMER_SEEDS, DEPTH_SEEDS, CONVOLUTION_SEEDS, L2_SEEDS, ATTENTION_SEEDS = 16, 12, 16, 3, 8
 GRAPH_SEEDS = powered_seeds(50)     # 47 needed at 24 seeds (the weakest node-map check), rounded up to 50
 GATE_SEEDS, GRAPH_ATTENTION_SEEDS = 24, validate.powered_seeds(490)     # 487 needed at 163 (GAT's `att`), rounded up
 # the transformer width run's known misses (tests/known_misses.py), open below their exponent
@@ -696,7 +697,7 @@ def test_mlp_width_exp_of_a_sub_gaussian_input():
     graph = mlp(depth=1, act="exp")
     assert _exp_premises(graph) == {subgaussian_input("h0", "exp", range_claims("exp"))}
     assert not [s for s in derive(graph).stated if s.name.startswith("bounded data")]
-    checks = conformance(graph, ADAM, "width", **{**MLP_KWARGS, "seeds": powered_seeds(16)})    # 16 needed
+    checks = conformance(graph, ADAM, "width", **{**MLP_KWARGS, "seeds": powered_seeds(27)})    # 27 needed
     assert measured(checks) == expected_quantities(graph)
     assert off(checks, MLP_SIZES) == []
 
@@ -742,7 +743,13 @@ def _transformer_width(opt, init_law):
                          base=TRANSFORMER, base_depth={"stream": 2}, batch=1, seq=4, seeds=TRANSFORMER_SEEDS,
                          gradient_scale="init", init_law=init_law)
     assert measured(checks) == expected_quantities(deep_transformer(modern=True))
-    return tuple(expect(checks, HEAD, "width"))
+    return tuple(expect(checks, HEAD + _eps_misses(opt), "width"))
+
+
+def _eps_misses(opt) -> tuple:
+    """The listed damped rows measured above their eps under ``opt`` (`tests/known_misses.py`)."""
+    return tuple(Deviation("damped", name, LOWER, "a listed eps miss") for o, name in listed("transformer width eps")
+                 if o == opt)
 
 
 @pytest.mark.parametrize("init_law", SLOW_LAWS)
@@ -752,8 +759,10 @@ def test_transformer_width(opt, init_law):
 
 
 def test_transformer_width_head_change_is_seen():
-    """The head's change below its exponent (`HEAD`) is seen in some run under the Gaussian law."""
-    assert stale([_transformer_width(opt, "gaussian") for opt in WIDTH_OPTIMIZERS], HEAD, TRANSFORMER_SIZES) == []
+    """The head's change below its exponent (`HEAD`) and each listed eps miss are seen in some run under the Gaussian
+    law."""
+    deviations = HEAD + tuple(dev for opt in WIDTH_OPTIMIZERS for dev in _eps_misses(opt))
+    assert stale([_transformer_width(opt, "gaussian") for opt in WIDTH_OPTIMIZERS], deviations, TRANSFORMER_SIZES) == []
 
 
 @pytest.mark.parametrize("batch", [4, 16])
@@ -1120,7 +1129,7 @@ def test_attention_sequence_gradients():
     training = {(c.quantity, c.name): c for c in conformance(attention_block(), ADAM, "seq", **kwargs)}
     init = {(c.quantity, c.name): c
             for c in conformance(attention_block(), ADAM, "seq", gradient_scale="init", **kwargs)}
-    assert set(training) == set(init) == expected_quantities(attention_block())
+    assert set(training) == set(init) and measured(list(training.values())) == expected_quantities(attention_block())
     coherent, independent = Bound(UPPER, "the keys' terms read coherent"), Bound(LOWER, "the keys' terms read CLT")
     bracket = [replace(c[("grad", name)], bound=bound) for name in ("W_q", "W_k", "W_v")
                for c, bound in ((training, coherent), (init, independent))]
@@ -1631,8 +1640,11 @@ def test_measure_runs_updates_through_the_selected_step(monkeypatch):
     real_optimizer = validate.EngineOptimizer
 
     class RecordingOptimizer:
-        def __init__(self, groups):
-            self.optimizer = real_optimizer(groups)
+        def __init__(self, groups, **options):
+            self.optimizer = real_optimizer(groups, **options)
+
+        def __getattr__(self, name):        # the damped records (`validate.damped_sizes`)
+            return getattr(self.optimizer, name)
 
         def zero_grad(self):
             events.append("zero_grad")
@@ -1812,7 +1824,7 @@ def test_final_gain_bend_is_the_same_under_each_case_optimizer():
             checked += 1
             for opt in case.optimizers:
                 with _deriving(_plain_derivation(case), solve):
-                    bend = final_gain_mean(case.graph(), _optimizer(opt), dict(case.kwargs)).offset
+                    bend = final_gain_mean(case.graph(), _optimizer(opt), dict(case.kwargs))[0].offset
                 assert bend == pytest.approx(dev.offset, abs=1e-9), (kind, opt)
     assert checked, "no case carries the final gain's mean"
 

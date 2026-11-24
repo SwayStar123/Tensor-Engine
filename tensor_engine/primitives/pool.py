@@ -415,9 +415,9 @@ class Pool(Primitive):
                                kwargs=(("base", base), ("ratios", (1, 4, 16)), ("seq", 32), ("batch", 8),
                                        ("seeds", 14)),
                                deviations=lambda: tuple(
-                                   Deviation("param", name, "lower", pooled, axis="compression", offset=offset,
+                                   Deviation(quantity, name, "lower", pooled, axis="compression", offset=offset,
                                              derived=True)
-                                   for name, offset in offsets.items()))
+                                   for name, offset in offsets.items() for quantity in ("param", "damped")))
 
     # ----- frontend --------------------------------------------------------------------------------------------------
     def traced(self):

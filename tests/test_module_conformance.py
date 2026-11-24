@@ -27,7 +27,7 @@ from tensor_engine.primitives.keymask import keymask, objective
 # subleading 1/sqrt(n) terms bend the fitted slope.
 MODULE_SIZES = 0.4
 # Seeds giving every check of these runs k se within MODULE_SIZES (`validate.off`'s power rule).
-MODULE_SEEDS = 8
+MODULE_SEEDS = 12      # 9 needed (the subtracting MLP's damped mid.weight at 8), times POWER_MARGIN
 
 
 class BiaslessMLP(nn.Module):

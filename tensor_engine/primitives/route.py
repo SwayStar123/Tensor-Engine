@@ -964,7 +964,7 @@ def moe_deviations(graph, kwargs: dict):
     from ..validate import Deviation
     from .depth_read import final_gain_mean
     return (Deviation("delta", "routed", "lower", ROUTED_POSITIONS, axis="experts", cap=ROUTED_POSITIONS_CAP),
-            final_gain_mean(graph, ADAM, kwargs),
+            *final_gain_mean(graph, ADAM, kwargs),
             *(Deviation("delta", name, "upper", MEMBER_CHANGE, axis="experts", rests_on=FLAT_SPECTRUM,
                         cap=MEMBER_CHANGE_CAP) for name in ("W_down", "glu")))
 

@@ -28,6 +28,7 @@ from .calculus import (LINE_MONOTONICITY, MOMENTUM, SIGN_MONOTONICITY, Chain, El
 from .claims import DUAL_STEP, ORTHOGONAL_DAMPING
 from .errors import DerivationError
 from .exponents import ONE, Mono
+from .damped import record
 from .grades import Formed, Norm
 from .param_geometry import ParamGeometry, ParamNorm
 from .unit_ball import UnitBall
@@ -254,7 +255,11 @@ class Dual(Transform):
             return max_norm.step(self.uses, u, lambda use, g: self._of(use).direction(g, eps), eps, self.solve,
                                  self.gap, self._own_formed)
         ball = UnitBall.of(self.kind, self.flipped)
-        return self.orthogonaliser(u, eps=eps) * ball.r(*u.shape) if self.kind == "spectral" else ball.lmo(u, eps)
+        if self.kind == "spectral":
+            return self._orthogonal.orthogonalise(u, eps) * ball.r(*u.shape)
+        if self.kind != "sign":
+            record(self._lines, lambda: ball.lines(u), rows=True)
+        return ball.lmo(u, eps)
 
     def momentum_filter(self, betas):
         return self._orthogonal.momentum_filter(betas)

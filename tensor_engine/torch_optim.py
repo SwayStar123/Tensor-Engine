@@ -30,6 +30,7 @@ import math
 import torch
 
 from .calculus import Manifold, ManifoldPer, ManifoldStep, Optimizer, group_transform, no_unit_ball, with_settings
+from .damped import Sizes, recording
 from .errors import UnsupportedMeasurementError
 from .max_norm import within_uses
 from .newton_schulz import orthogonalise  # noqa: F401  (re-exported)
@@ -86,9 +87,13 @@ class EngineOptimizer(torch.optim.Optimizer):
 
     ``score_clip``: a `score_clip.ScoreClip` (QK-Clip) applied after every step, from the score maxima the step's
     training forward recorded.
+
+    ``record_damping``: keep in ``damped`` (parameter -> one `damped.Sizes` per quantity of its transform's ``damping``)
+    the sizes of what each damped step adds eps to, as last recorded (a statistic refreshed every k steps: at its
+    refresh). A damped step that records other quantities than its transform declares raises.
     """
 
-    def __init__(self, groups, momentum=None, score_clip=None):
+    def __init__(self, groups, momentum=None, score_clip=None, record_damping=False):
         groups = list(groups)
         missing = [g.get("name", i) if isinstance(g, dict) else i for i, g in enumerate(groups)
                    if not isinstance(g, dict) or "betas" not in g]
@@ -96,6 +101,7 @@ class EngineOptimizer(torch.optim.Optimizer):
             raise ValueError(f"EngineOptimizer: groups {missing} carry no betas (each transform step reads its "
                              "group's); build groups with Traced.param_groups(..., base_betas=...)")
         self.score_clip = score_clip
+        self.damped = {} if record_damping else None
         defaults = dict(momentum=momentum, sphere=False, constraint=None,
                         per="matrix", step="normalized", out_ndim=1, side="in", weight_decay=0.0,
                         gradient_coupled_l2=False)
@@ -244,16 +250,44 @@ class EngineOptimizer(torch.optim.Optimizer):
                             raise ValueError(f"param group {group.get('name', '')!r}: lr * weight_decay >= 1 erases "
                                              "the init, whose spectral norm is the ball's radius")
                         p.mul_(keep)
-                members, rows = self._members(group, p)
-                if group.get("group_ndim", 0) == 0 and "member_shape" not in group:
-                    self._step_matrix(group, p.view(rows, -1), grad, self.state[p])
+                if self.damped is None:
+                    self._step_param(group, p, grad)
                     continue
-                views, grads = p.view(members, rows, -1), grad.reshape(members, rows, -1)
-                states = self.state[p].setdefault("members", [{} for _ in range(members)])
-                for matrix, grad, state in zip(views, grads, states):
-                    self._step_matrix(group, matrix, grad, state)
+                with recording() as found:
+                    self._step_param(group, p, grad)
+                self._keep_damped(group, p, found)
         if self.score_clip is not None:
             self.score_clip.apply(self)
+
+    def _step_param(self, group, p, grad: torch.Tensor) -> None:
+        members, rows = self._members(group, p)
+        if group.get("group_ndim", 0) == 0 and "member_shape" not in group:
+            self._step_matrix(group, p.view(rows, -1), grad, self.state[p])
+            return
+        views, grads = p.view(members, rows, -1), grad.reshape(members, rows, -1)
+        states = self.state[p].setdefault("members", [{} for _ in range(members)])
+        for matrix, grad, state in zip(views, grads, states):
+            self._step_matrix(group, matrix, grad, state)
+
+    def _keep_damped(self, group, p, found: list) -> None:
+        """Store the step's records (`damped.recording`) of ``p`` by its transform's declared damped quantities."""
+        name = group.get("name", "<unnamed>")
+        declared = group["transform"].damping or ()
+        undamped = group.get("eps") is None or Manifold(per=group["per"], step=group["step"]).undamped
+        stray = [str(q) for q, _ in found if undamped or not any(q is d for d in declared)]
+        if stray:
+            raise UnsupportedMeasurementError(f"parameter group {name!r}: its step damped {stray}, which its transform "
+                                              f"{group['transform']} does not declare")
+        if undamped:
+            return
+        kept = self.damped.get(p, (None,) * len(declared))
+        now = tuple(Sizes.joined(parts) if (parts := [s for q, s in found if q is d]) else last
+                    for d, last in zip(declared, kept))
+        if None in now:
+            missing = [str(d) for d, s in zip(declared, now) if s is None]
+            raise UnsupportedMeasurementError(f"parameter group {name!r}: its transform {group['transform']} declares "
+                                              f"damped {missing}, which its step never recorded")
+        self.damped[p] = now
 
     def _step_matrix(self, group, matrix: torch.Tensor, grad: torch.Tensor, state: dict) -> None:
         """One step of one matrix (a (rows, cols) view of the parameter or of one member of a stack)."""

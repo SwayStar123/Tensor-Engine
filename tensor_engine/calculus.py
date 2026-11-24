@@ -39,6 +39,7 @@ from .assumptions import (ATTAINED_STEP_MAGNITUDE, BALANCED_EXPOSURE,
                           Stated, Structure)
 from .capture import Law
 from .crossover import BaseCount, Crossover
+from .damped import record
 from .claims import (ADAM_DAMPING, ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE,
                      ADAM_SDE_EMA_INTEGRATED_COVARIANCE_EFREE, ADAM_SDE_EMA_LINEAR_RESPONSE,
                      ADAM_SDE_EMA_LINEAR_RESPONSE_EFREE, ADAM_SDE_EMA_NEG_MOMENT, ADAM_SDE_EXECUTED_TIE,
@@ -1462,11 +1463,16 @@ class Elementwise(Transform):
         if "m" not in state:
             self._new_state(g, state)
         state["m"].mul_(b1).add_(g, alpha=1 - b1)
+        if self.power == 2:
+            record(self._estimate, lambda: g * g, rows=True)
         v = self.moment.update(g, state, b2, eps if self.power == 2 else None)
         m_correction = _bias_correction(state, "m", b1)
         v_correction = _bias_correction(state, "v", b2)
         root = (v / v_correction).sqrt()
-        return state["m"] / m_correction, root + eps if self.power == 1 else root
+        if self.power == 2:
+            return state["m"] / m_correction, root
+        record(self.divisor, lambda: root, rows=True)
+        return state["m"] / m_correction, root + eps
 
     def execute(self, g, state, t, betas, eps, *, weight=None):
         import torch
@@ -2285,7 +2291,13 @@ class Orthogonal(Transform):
         return Elementwise(memory_class=self.memory_class)
 
     def execute(self, g, state, t, betas, eps, *, weight=None):
-        return self.orthogonaliser(self.filtered(g, state, betas), eps=eps)
+        return self.orthogonalise(self.filtered(g, state, betas), eps)
+
+    def orthogonalise(self, m, eps):
+        """The orthogonaliser's step on the filtered ``m``, its damped norm recorded (`damped.record`)."""
+        if not self.orthogonaliser.rules.eps_inert:
+            record(self._norm, m.norm)
+        return self.orthogonaliser(m, eps=eps)
 
     @property
     def monotonicity(self):
@@ -2561,8 +2573,11 @@ class Kronecker(Transform):
         m_correction = _bias_correction(state, "m", b1)
         working = working_dtype(self.formed, g.dtype)
         if (t - 1) % self.every == 0:
-            state["PL"] = self.inverse_root((state["L"] / stat_correction).to(working), self.e_left, eps)
-            state["PR"] = self.inverse_root((state["R"] / stat_correction).to(working), self.e_right, eps)
+            left, right = ((state[k] / stat_correction).to(working) for k in ("L", "R"))
+            for gram, stat in zip(self._grams, (left, right)):
+                record(gram, lambda: torch.linalg.eigvalsh(stat.double()))      # eps I shifts every eigenvalue
+            state["PL"] = self.inverse_root(left, self.e_left, eps)
+            state["PR"] = self.inverse_root(right, self.e_right, eps)
         return (state["PL"] @ (state["m"] / m_correction).to(working) @ state["PR"]).to(g.dtype)
 
     def first_step(self, law, betas):
@@ -2813,7 +2828,9 @@ class Rotated(Transform):
         state["v"].mul_(b2).addcmul_(rotated, rotated, value=1 - b2)
         v_correction = _bias_correction(state, "v", b2)
         m_rotated = ql.T @ (state["m"] / m_correction) @ qr
-        return ql @ (m_rotated / ((state["v"] / v_correction).sqrt() + eps)) @ qr.T
+        root = (state["v"] / v_correction).sqrt()
+        record(self._root, lambda: root)        # in the rotated basis: not the parameter's rows
+        return ql @ (m_rotated / (root + eps)) @ qr.T
 
     def first_step(self, law, betas):
         """SOAP's first step, two-sided: the rotated gradient Q_L^T G Q_R of the first statistics is diagonal (the singular

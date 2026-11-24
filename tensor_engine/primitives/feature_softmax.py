@@ -257,7 +257,7 @@ class FeatureSoftmax(Primitive):
                               cap=ROUTER_RANK_CAP),
                     *(Deviation("delta", name, "upper", MEMBER_CHANGE, axis="experts", rests_on=FLAT_SPECTRUM,
                                 cap=MEMBER_CHANGE_CAP) for name in ("glu", "W_down")),
-                    final_gain_mean(graph(), ADAM, dict(kwargs)))
+                    *final_gain_mean(graph(), ADAM, dict(kwargs)))
         return ConformanceCase(graph=graph, allowance=SMALL_SIZES, axes=("width", "experts"),
                                optimizers=("adam", "muon"), kwargs=kwargs, deviations=cache(deviations))
 

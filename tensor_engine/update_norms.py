@@ -44,6 +44,7 @@ from .calculus import (FULL_RANK_GRADIENT, MOMENTUM, RANK_ONE_GRADIENT, SHARED_D
 from .claims import BALANCED_DIAGONAL, BALANCED_RANK_ONE_SIGN, BALANCED_UNIT_ROWS, QK_CLIP, UNIT_RMS_RESCALE
 from .errors import DerivationError, FirstStepRefused, LimitRefusal
 from .exponents import ONE, Mono, mono_max, mono_min
+from .damped import record
 from .grades import Expression, Formed, Norm
 from .working_precision import working_dtype
 
@@ -820,7 +821,9 @@ class PostSecondMoment(Wrapper):
         if "v" not in state:
             state["v"] = torch.zeros_like(square)
         state["v"].mul_(beta).add_(square, alpha=1 - beta)
-        return u / (state["v"].sqrt() + eps)
+        root = state["v"].sqrt()
+        record(self._root, lambda: root, rows=True)
+        return u / (root + eps)
 
 
 # NorMuon (normuon main.tex:271-289): EMA momentum, NS5, per-neuron second moment (beta2 = 0.95, main.tex:385), 0.2
