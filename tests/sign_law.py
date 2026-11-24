@@ -7,6 +7,7 @@ cotangents D independent of them, output i's mean-square move over the rows has 
 `mean_square` estimates mean_i A_i² from one draw, unbiased under these premises, with no free constant (fan-in at
 least MIN_FAN, else it raises); `law_check` compares it with the measured mean square."""
 import math
+from dataclasses import dataclass
 
 import numpy as np
 import torch
@@ -44,13 +45,20 @@ def mean_square(X: torch.Tensor, D: torch.Tensor, moved: torch.Tensor) -> float:
     return (A.shape[0] * float((X ** 2).sum()) + coherent) / (rows * D.shape[1])
 
 
-def law_check(name: str, x, measured, law) -> Check:
+@dataclass(frozen=True)
+class LawCheck(Check):
+    allowance: float = 0.0      # the slope's bias bound from the executed step's moves off U (`law_check`)
+
+
+def law_check(name: str, x, measured, law, off) -> LawCheck:
     """The measured RMS's slope over log sizes ``x`` against the law's, as mean squares: per size the log of the
     seeds' mean measured square over their mean predicted one (``measured``: RMS, ``law``: mean squares, sizes x
-    seeds, paired by seed), its slope's standard error by the delta method over the seeds; RMS units (halved)."""
+    seeds, paired by seed), its slope's standard error by the delta method over the seeds; RMS units (halved).
+    ``off``: per size and seed, log of the executed step's output RMS over U's on the same kernels; each size's log
+    mean square then moves by at most 2 max|off|, so the slope by sum|w| max|off|, its allowance."""
     M, P = np.asarray(measured, dtype=float) ** 2, np.asarray(law, dtype=float)
     w = (x - x.mean()) / ((x - x.mean()) ** 2).sum()
     influence = (w[:, None] * (M / M.mean(1, keepdims=True) - P / P.mean(1, keepdims=True))).sum(0)
     slope = lambda v: float((w * np.log(v.mean(1))).sum()) / 2   # noqa: E731
-    return Check("delta", name, slope(P), slope(M), float(influence.std(ddof=1) / math.sqrt(M.shape[1])) / 2,
-                 M.shape[1])
+    return LawCheck("delta", name, slope(P), slope(M), float(influence.std(ddof=1) / math.sqrt(M.shape[1])) / 2,
+                    M.shape[1], allowance=float(np.abs(w).sum() * np.abs(off).max()))

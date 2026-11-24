@@ -8,14 +8,14 @@ and parameter rows (measured at init) read at the derivation's init gradients. I
 step: the logits' row is not a check of the head's own rule. First step: each group the derivation steps, stepped alone
 on the shipped executor (`validate.measure_first_step`, the released rules). A matrix's own output (`_law_uses`) is
 compared with the sign step's finite-width law on its init kernels times the derivation's step scale
-(`tests/sign_law.py`: exact under its premises, so no allowance); every other layer output with the derivation with
-that group alone stepped (`slope_null.alone`, allowance `validate.SMALL_SIZES`). The first steps run in the sign regime
-(a LAW row off it is undetermined), so they test no eps exponent. A check misses where it fails its allowance plus its
-seed margin, Bonferroni over the model's checks, or is underpowered there (unresolved, so not passed); a listed miss
-must keep its category. The margin's null is calibrated at the same sizes on a held-out seed block, the law
-statistic's on the law's own model; rendered coefficients perturbed fire both checks and the release gate. Executed:
-conformance runs the traced module with `Traced.param_groups`, which the release arm's groups (`arms.make_groups`) are
-tied to; the first steps run `GraphModel` with `torch_model.param_groups`, the same rules.
+(`tests/sign_law.py`: exact under its premises, so its allowance is only the bias bound of the executed step's moves off
+sign); every other layer output with the derivation with that group alone stepped (`slope_null.alone`, allowance
+`validate.SMALL_SIZES`). The first steps run in the sign regime, so they test no eps exponent. A check misses where it
+fails its allowance plus its seed margin, Bonferroni over the model's checks, or is underpowered there (unresolved, so
+not passed); a listed miss must keep its category. The margin's null is calibrated at the same sizes on a held-out seed
+block, the law statistic's on the law's own model; rendered coefficients perturbed fire both checks and the release
+gate. Executed: conformance runs the traced module with `Traced.param_groups`, which the release arm's groups
+(`arms.make_groups`) are tied to; the first steps run `GraphModel` with `torch_model.param_groups`, the same rules.
 Slow: minutes per Llama, more for DeepSeek-V4.1 (every check of a release model, seeds to power, widths to 16x)."""
 import math
 from dataclasses import replace
@@ -38,13 +38,12 @@ from tensor_engine.validate import (ERROR_RATE, SMALL_SIZES, STACK_RATIOS, Check
                                     measure_first_step, module_conformance, n_tests)
 from tests import cached, known_misses
 from tests.known_misses import RELEASE_MODELS, listed
-from tests.sign_law import law_check, mean_square
+from tests.sign_law import LawCheck, law_check, mean_square
 
 WIDTH_RATIOS = (1, 4, 16)
 OTHER_RATIOS = (1, 2, 4)        # an axis neither width nor a stack's (experts)
 SEEDS = 48                      # the hybrids' conformance checks powered (the power rule at 16 seeds: <= 37)
 REPLICATIONS = 100              # the law null's independent runs per model
-SIGN_BIAS = 0.2                 # bound on the slope bias of a LAW row's off-sign moves, as a share of its se
 NULL_ALARM = 1e-3               # the law null test's own false-alarm rate (its binomial bound's tail)
 NULL_OUTPUTS = 16               # the law null's outputs (the law is per output: any count)
 STEP_SEEDS = 16                 # first-step checks: 8 under-read a few-output law row's spread (held-out calibration)
@@ -121,8 +120,9 @@ def _key(key: str) -> tuple:
 def _mean_squares(r, rules, uses: dict, ratio, seed, measured) -> dict:
     """{parameter: the law's mean square (`sign_law.mean_square`)} of the ``uses`` on the init kernels of the pass
     ``measured`` (`measure_first_step` at ``seed`` with ``rules``) records: tied to it by bit-equal gradient norms
-    (float64, one thread order), with the executed step's norm over lr U's, less 1. The law's U is sign(G) on the rows
-    whose gradient exceeds the group's eps somewhere; the rest move by roundoff over eps, damped entries less."""
+    (float64, one thread order) and the group's executed direction u (its transform, tied by the step's norm), with
+    the log of u's output RMS over U's. The law's U is sign(G) on the rows whose gradient exceeds the group's eps
+    somewhere; u differs by damped entries and by the rest's roundoff over eps."""
     graph = r.traced.graph
     batch, seq = r.example(None)[0].shape
     model, _, _, rec, _ = backward_pass(graph, ADAM, r.traced.base_sizes, {"width": ratio}, batch=batch, seq=seq,
@@ -137,13 +137,18 @@ def _mean_squares(r, rules, uses: dict, ratio, seed, measured) -> dict:
         (x,), (y,) = rec[op.inputs[0].name], rec[op.output.name]
         n, grad = x.shape[-1], model.params[key].grad
         assert grad.shape[-1] == n, f"{name}: stored {tuple(grad.shape)}, not (outputs..., fan-in {n})"
-        moved = (grad.reshape(-1, n).abs() > groups[key]["eps"]).any(1)
-        sign = groups[key]["lr"] * math.sqrt(int(moved.sum()) * n)
+        g, group = grad.reshape(-1, n), groups[key]
+        u = group["transform"].execute(g, {}, 1, group["betas"], group["eps"], weight=model.params[key].detach()
+                                       .reshape(len(g), -1))
+        executed = measured.step_fro[_key(key)]
+        assert math.isclose(group["lr"] * float(u.norm()), executed, rel_tol=1e-9), f"{name}: u is not its step"
+        moved = (g.abs() > group["eps"]).any(1)
+        X = x.detach().reshape(-1, n)
+        off = math.log(float((X @ u.T).norm()) / float((X @ (torch.sign(g) * moved[:, None]).T).norm()))
         outputs = len(moved)
         trailing = [math.prod(y.shape[k:]) for k in range(y.dim())]
         assert outputs in trailing, f"{name}: its output's trailing dims {tuple(y.shape)} are not its {outputs} outputs"
-        out[name] = (mean_square(x.detach().reshape(-1, n), y.grad.detach().reshape(-1, outputs), moved),
-                     measured.step_fro[_key(key)] / sign - 1)
+        out[name] = mean_square(X, y.grad.detach().reshape(-1, outputs), moved), off
     return out
 
 
@@ -182,13 +187,8 @@ def _first_steps(model, first_seed=0, perturbed=()) -> dict:
             scale = _step_scale(d, uses[g])
             law = [[a[g][0] * scale.value(AxisRatios(width=ratio)) ** 2 for a in squares[ratio]]
                    for ratio in WIDTH_RATIOS]
-            check = law_check(f"{g} -> {t}", x, measured.pop(t), law)
-            # an executed step off lr U by a share e scales the measured RMS by about 1 + e: the slope by sum|w| e
-            off = max(abs(a[g][1]) for ratio in WIDTH_RATIOS for a in squares[ratio])
-            if off * float(np.abs((x - x.mean()) / ((x - x.mean()) ** 2).sum()).sum()) >= SIGN_BIAS * check.se:
-                check = replace(check, undetermined=f"off sign: its executed steps are off lr sign(G) by {off:.2g} "
-                                                    "in norm (rows of roundoff over eps), beyond its se's resolution")
-            checks["width", LAW, f"{g} -> {t}"] = check
+            off = [[a[g][1] for a in squares[ratio]] for ratio in WIDTH_RATIOS]
+            checks["width", LAW, f"{g} -> {t}"] = law_check(f"{g} -> {t}", x, measured.pop(t), law, off)
         if not measured:
             continue
         slopes = {t: fit(x, values, 1) for t, values in measured.items()}
@@ -216,12 +216,13 @@ def _first_steps(model, first_seed=0, perturbed=()) -> dict:
 
 def _missed(checks: dict, underpowered: bool = True) -> dict:
     """{key: (category, why)} of the checks undetermined (with why), failing their allowance plus their margin ("miss")
-    or (``underpowered``) not resolving SMALL_SIZES, Bonferroni over all of them. A LAW row's allowance is 0 (the law is
-    exact under its premises); it must still resolve what an exponent row resolves."""
+    or (``underpowered``) not resolving SMALL_SIZES, Bonferroni over all of them. A LAW row's allowance is its executed
+    step's bias bound off U (the law is exact under its premises); it must still resolve what an exponent row
+    resolves."""
     level = ERROR_RATE / n_tests(list(checks.values()))
     out = {}
     for key, c in checks.items():
-        allowance = 0.0 if key[1] == LAW else SMALL_SIZES
+        allowance = c.allowance if isinstance(c, LawCheck) else SMALL_SIZES
         if c.undetermined is not None:
             out[key] = f"undetermined ({c.undetermined.split(':')[0]})", str(c)
         elif (why := c.failure(allowance, level)) is not None:
@@ -368,7 +369,7 @@ def test_the_finite_law_statistic_passes_its_own_model_and_rejects_the_limit(law
             predicted.append([p for _, p in drawn])
             limit.append([float(n) ** 2] * STEP_SEEDS)
         for name, law_values in (("law", predicted), ("limit", limit)):
-            rejected[name] += law_check(name, x, measured, law_values).failure(0.0, ERROR_RATE) is not None
+            rejected[name] += law_check(name, x, measured, law_values, [0.0]).failure(0.0, ERROR_RATE) is not None
     assert rejected["law"] <= stats.binom.ppf(1 - NULL_ALARM, REPLICATIONS, ERROR_RATE), rejected
     assert law == "rank one" or rejected["limit"] == REPLICATIONS, rejected
 
