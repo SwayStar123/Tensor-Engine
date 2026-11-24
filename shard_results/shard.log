@@ -1,0 +1,100 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+testpaths: tests
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [2847 items]
+
+........................................................................ [  2%]
+........................................................................ [  5%]
+........................................................................ [  7%]
+.....................................................................F.. [ 10%]
+........................................................................ [ 12%]
+........................................................................ [ 15%]
+........................................................................ [ 17%]
+........................................................................ [ 20%]
+........................................................................ [ 22%]
+........................................................................ [ 25%]
+........................................................................ [ 27%]
+........................................................................ [ 30%]
+........................................................................ [ 32%]
+........................................................................ [ 35%]
+........................................................................ [ 37%]
+........................................................................ [ 40%]
+........................................................................ [ 42%]
+........................................................................ [ 45%]
+........................................................................ [ 48%]
+........................................................................ [ 50%]
+........................................................................ [ 53%]
+........................................................................ [ 55%]
+........................................................................ [ 58%]
+........................................................................ [ 60%]
+........................................................................ [ 63%]
+........................................................................ [ 65%]
+........................................................................ [ 68%]
+........................................................................ [ 70%]
+........................................................................ [ 73%]
+........................................................................ [ 75%]
+........................................................................ [ 78%]
+........................................................................ [ 80%]
+........................................................................ [ 83%]
+........................................................................ [ 85%]
+........................................................................ [ 88%]
+........................................................................ [ 91%]
+........................................................................ [ 93%]
+........................................................................ [ 96%]
+........................................................................ [ 98%]
+.......................................                                  [100%]--write-file-times: unexpected failures ['tests/test_tp_reference.py::test_a_common_part_below_the_particle_floor_is_a_nondegeneracy_row[sgd]'], timing and memory tables not written
+
+=================================== FAILURES ===================================
+___ test_a_common_part_below_the_particle_floor_is_a_nondegeneracy_row[sgd] ____
+[gw2] linux -- Python 3.13.18 /usr/local/bin/python
+
+optimizer = Chain(transform=Identity(memory_class='slow'), vectors=Identity(memory_class='slow'), name='sgd', memory_clocks=None, gradient_coupled_l2=False, coupled_decay=None)
+
+    @pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=lambda o: o.name)
+    def test_a_common_part_below_the_particle_floor_is_a_nondegeneracy_row(optimizer):
+        """At 32 particles the limit cannot tell the scalar gate's common part from zero (its mean is about 0.04 of the
+        per-coordinate spread at width 16; the limit resolves it at 1024 particles and agrees, findings 2026-11-06): its
+        gradient rows after the first step are nondegeneracy rows resting on the stated part, not real ones."""
+        d = derive_for(scalar_gate(), optimizer)
+        rows = reference_rows(d, GATE_BASE, steps=3, robust=0, virtual=32, sample=128)
+        found = {(r.quantity, r.name, r.step) for r in rows if r.kind == "nondegeneracy"}
+>       assert {("grad", name, step) for name in ("scalar", "gate", "W_gate") for step in (1, 2)} <= found
+E       AssertionError: assert {('grad', 'W_... 'scalar', 2)} <= {('grad', 'W_... 'W_gate', 2)}
+E         
+E         Extra items in the left set:
+E         ('grad', 'gate', 2)
+E         ('grad', 'W_gate', 2)
+E         ('grad', 'scalar', 2)
+
+tests/test_tp_reference.py:826: AssertionError
+=============================== warnings summary ===============================
+tests/test_first_step_mhc_latent.py::test_a_statistic_of_positive_per_use_factors_is_derived_from_the_latent[adam-mixed_biased_written]
+tests/test_tp_reference.py::test_mlp_rows_are_compares_at_a_small_limit[sgd]
+tests/test_tp_clamped_norm.py::test_clamped_norm_limit_matches_finite_width
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+tests/test_liveness.py::test_demand_matches_autograd[0-conv1d_same_even_dilated]
+  /home/user/Tensor-Engine/tensor_engine/torch_ops.py:107: UserWarning: Using padding='same' with even kernel lengths and odd dilation may require a zero-padded copy of the input be created (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/native/Convolution.cpp:1104.)
+    return convolve(x, weight, stride=stride, padding=padding, dilation=dilation, groups=groups) * factor
+
+tests/test_rule_findings.py::test_direct_readers_decide_the_concat_slices[zero-sgd]
+  /home/user/Tensor-Engine/tests/slope_null.py:29: RuntimeWarning: divide by zero encountered in log
+    return float(np.polyfit(np.log(xs), np.log(ys), 1)[0])
+
+tests/test_claims_schedules.py::test_weight_decay_equilibrium_premise_fails_at_a_readouts_first_step
+  /home/user/Tensor-Engine/tests/test_claims_schedules.py:224: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+  Consider using tensor.detach() first. (Triggered internally at /__w/pytorch/pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:820.)
+    assert float((w * (-lr * g)).sum()) == pytest.approx(lr * q)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 1
+=========================== short test summary info ============================
+FAILED tests/test_tp_reference.py::test_a_common_part_below_the_particle_floor_is_a_nondegeneracy_row[sgd]
+=========== 1 failed, 2846 passed, 6 warnings in 2387.65s (0:39:47) ============
