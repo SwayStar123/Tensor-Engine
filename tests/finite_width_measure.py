@@ -120,7 +120,8 @@ def null_step(group: dict, factor: float, gram: np.ndarray, cotangents: np.ndarr
     """The law's premises made exact at an executed step's kernels: n fresh coordinates x_j ~ N(0, ``gram``) (the
     executed sample Gram as population), the same ``cotangents`` D, and the executed ``group``'s own `EngineOptimizer`
     step on a copy of its weight (layout (out, in)) from the gradient ``factor`` D'X; the change is ``factor`` X dW'
-    per unit base lr."""
+    per unit base lr. ``factor`` is the use's forward multiplier (D = dL/dy, so the executed gradient is ``factor`` D'X
+    and the output moves by ``factor`` X dW')."""
     (p,) = group["params"]
     m, n = cotangents.shape[1], p.numel() // cotangents.shape[1]
     w, v = np.linalg.eigh(gram)

@@ -14,7 +14,8 @@ executed one less the null draws' mean, per seed; its se is the null's pooled pe
 S seeds, inflated by 1 + 1/NULLS for the subtracted null mean. The band is Student's t at family-wise two-sided
 coverage LEVEL (`slope_null`), Bonferroni over the checks of a family; every null draw in the executed role passes it
 (the band is not too narrow there), and wrong predictions clear it by REJECT_SE se (it is not too wide). Nothing is
-fitted; the band has no free constant."""
+fitted; the stated choices are LEVEL, NULLS, REJECT_SE and SEEDS. Assumed, not shown: the executed gap's spread over
+seeds is the null's (the null conditions on each executed step's kernels)."""
 import math
 from dataclasses import replace
 from functools import cache
