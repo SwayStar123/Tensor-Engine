@@ -7,7 +7,7 @@ their input. Every part was refereed by a separate agent; where author and refer
 stated. Backing: `verify/hard_crossover_demo_3/` (§7). Conventions: drift = octaves of loss-optimal base lr per
 width doubling, positive = rises; tau = 1/12 = 0.083; fan h = πP_eff/2 - 1; own-output step with lr ∝ 1/n is
 ∝ sqrt(1 + h/n); P = B·S positions per step (2^18 at the demo, 512 steps = 2^27 tokens per run); grid step g = ½
-octave; release noise ratio r = σ/(κ g^2), σ a run's loss noise, κ the shared-lr curvature. "Harness" = shipped Engine arm at CPU shape (real text, depth 4, V = 50,304, width <= 256,
+octave; release noise ratio r = σ/(κ g^2), σ a run's loss noise, κ the shared-lr curvature (§2's c = 1^T H 1). "Harness" = shipped Engine arm at CPU shape (real text, depth 4, V = 50,304, width <= 256,
 S = 128, B = 8). "Probe" = the demo-shape measurement.
 
 
@@ -29,7 +29,7 @@ V2 Their fan. The in-batch count splits into a signal count P_Ḡ and a noise co
    undetermined. The "excursions to 2600" are single steps at rho^2 ≲ 1 in which the batch gradient is
    noise-dominated and the noise is concentrated on few or rare-token positions.
 V3 Floor and width. Floor: P_eff >= 1/p_max = 24.65 (h >= 37.7) for any cotangent at any step with orthogonal
-   token features [proved]; with the measured Gram's top eigen-share the proved floor is h >= 29. A step's fan has
+   token features [proved]; with the measured Gram's top eigen-share the proved floor is h >= 28.6. A step's fan has
    no extra loaded-count/n term [proved to first order]. The signal counts are width-free in the probe; the
    in-batch counts at steps 8-16 are not (they rise about 1.5x from width 256 to 1024). Measured step ratio
    sqrt(1 + h/n) of these reads at steps 8-16: median 1.15 / 1.10 / 1.06 and 90th percentile 1.36 / 1.25 / 1.21 at
@@ -129,7 +129,7 @@ the unweighted count); its cause is not established.
 1.3 Floor and width
 T1.6 [proved for orthogonal token features] For any cotangent at any step P_eff >= P/c_max -> 1/p_max = 24.65, so
      h >= 37.7. For a general Gram R <= its top eigen-share; with the measured 0.042-0.053 that proves only
-     P_eff >= 18.9 (h >= 29). Probe: the smallest of 603 in-batch `wq`/`wk`/`wv` cells is 25.98; the largest pooled
+     P_eff >= 18.9 (h >= 28.6). Probe: the smallest of 603 in-batch `wq`/`wk`/`wv` cells is 25.98; the largest pooled
      value is 2786.
 T1.7 [proved to first order in 1/n; referee MC at P = 262,144: n(R_raw - R_tok)/(1 - R_tok) = 1.04(8) at n = 256,
      0.86(14) at 1024 for white cotangents] R_raw = R_tok + (1 - R_tok)/n in expectation. The embedding Gram's
@@ -154,7 +154,7 @@ width-free; that premise holds for the signal count and fails for the in-batch c
   and the floor do not depend on B or S (apart from the finite-P fluctuation of c_max/P); B·S enters the fan only
   through rho^2 ∝ P: a larger batch moves the in-batch count toward the signal count P_Ḡ. rho^2(t) and the
   profiles are derived for `wv`'s signal count and for the first two steps of the others only.
-- Floor: yes, h >= 37.7 for orthogonal token features [proved]; h >= 29 with the measured Gram. No ceiling is
+- Floor: yes, h >= 37.7 for orthogonal token features [proved]; h >= 28.6 with the measured Gram. No ceiling is
   proved.
 - Width: the signal count does not scale with width, so its h/n falls like 1/n; the in-batch count grows with
   width at steps 8-16 (measured, underived).
@@ -171,7 +171,7 @@ T2.1 [proved; referee: remainder O(|δ|^2) on random non-quadratic F] Let F(θ) 
         s*(δ) - s_0 = -sum_g w_g δ_g + o(|δ|),   w_g = (H1)_g/1^T H 1,   sum_g w_g = 1.
      Proof: implicit function theorem on 1^T ∇F(s1 + δ). Not needed: ∇F = 0 or H ⪰ 0. H is taken at the shared
      optimum, which is generally not a per-group optimum.
-T2.2 [proved, second order] Costs, with g = ∇F(θ^0): retuned cost g^T δ + ½ δ^T (H - H11^T H/1^T H 1) δ; transfer
+T2.2 [proved, second order] Costs, with ∇F = ∇F(θ^0): retuned cost ∇F^T δ + ½ δ^T (H - H11^T H/1^T H 1) δ; transfer
      regret of the exact proxy optimum ½ (1^T H δ)^2/1^T H 1 = ½ c w_g^2 δ_g^2 for one group. With a grid-tuned
      proxy off by e (up to a quarter octave) and shift Δ = -w·δ the regret gains the first-order term -c e Δ.
 T2.3 [proved] Range. H ⪰ 0 gives w_g^2 <= H_gg/1^T H 1. H >= 0 entrywise gives w ∈ [0, 1]. In general w is
@@ -247,7 +247,7 @@ quadratic fit of the full shared curve (not the 3-point stencil), pooled over cl
 check. Per-seed sd(w_g) ≈ r/(8ab) in units of the release noise ratio r (§ conventions)
 [proved for iid point noise with c treated as known; the harness shows 2-3x overdispersion]. At a = b = ½: resolving
 w_g against 0.17 at 2σ needs N <= 4 seeds for r <= 0.3 under iid noise and 13-28 with the harness's overdispersion
-at r = 0.3 (30-80 for a precision of ±0.05). Steps of one
+at r = 0.3 (36-81 for a precision of ±0.05). Steps of one
 octave are not recommended (stencil bias >= 25%).
 
 
@@ -344,7 +344,8 @@ P2 (new runs). Class location test on the dense Engine arm.
    loss is read: n_c = 1.15 (1.96 r̂/s_c)^2, the seeds for power 0.8 to show |θ_c| > tau at loc = ¼ at the final
    look's level with 15% for the t reference and the guard, rounded up to 8/16/24/40; a class needing more than 40
    is "not powered" and gets no width runs. Looks at n_c/2 and n_c with level shares ¼ and ¾ of every test's
-   level; stop only on "within" or "FAIL".
+   level, except edge, which spends its full 0.005 at n_c; a class that leaves the location test continues to n_c
+   for the edge test. Stop only on "within" or "FAIL".
    Role split. Only inside a class that FAILs; its m roles each at (0.05/3)/m.
    Cost. 1.40 GPU-h per class-seed with a five-point scan off the existing grid (1.12 if the centre coincides with
    an existing run). R and H at 8 seeds, Q0 at 8 to 40: 34-79 GPU-h, 6-14% of the plan. Extension rounds are extra.
@@ -366,7 +367,7 @@ Power to detect a trend at loc = ¼, d = 1 (referee's cell: 0.984 against 0.987)
   0.3    40    0.008     0.520     0.996    1.000
 
 Power of the registered FAIL rule (|θ_c| > tau at loc = ¼) at the final look [closed form, normal theory, no guard:
-Φ((¼ - tau)/se - 2.24), 2.24 the quantile of ¾ of 0.05/3]: r 0.1: 0.49 / 0.82 at n = 8 / 16 for s = 0.05, 1.00 for
+Φ((¼ - tau)/se - 2.24), 2.24 the quantile of ¾ of 0.05/3]: r 0.1: 0.49 / 0.82 at n = 8 / 16 for s = 0.05, 0.99 / 1.00 for
 s >= 0.1; r 0.3: 0.44 / 0.86 at n = 16 / 40 for s = 0.1, 0.28 at n = 40 for s = 0.05, 0.99 at n = 8 for s >= 0.3.
 Seeds for power 0.8, (1.96 r/s)^2 before the 15%: 16 and 4 at s = 0.05, 0.1 (r 0.1); 139 and 35 (r 0.3); 97 and 865
 at s = 0.02.
@@ -374,7 +375,7 @@ at s = 0.02.
 s = 0.1 / 0.3; n 40: 0.063 / 0.999.
 Which classes are powered. Curvature shares are known only at CPU shape: Q0's cross-curvature share 0.04-0.06;
 first-order gain shares R 0.26-0.31, H 0.62-0.67, embedding 0.005, gains 0.005. If curvature follows gain, R and H
-are decided at 8-16 seeds for r <= 0.3. Q0 at s = 0.05 can FAIL a ¼ error at 16 seeds only if r <= 0.1; at r = 0.3
+are decided at 8-16 seeds for r <= 0.3. Q0 at s = 0.05 can FAIL a ¼ error at the registered 24 seeds (n_c = 17.7) only if r <= 0.1; at r = 0.3
 it is not powered, and "within" is out of reach for it at any registered n. The embedding and gains sit below
 every floor: no statement on their lr exponents.
 The noise ratio r at the demo shape is an assumption until the proxy seeds give it: bracket 0.003-0.3 by scaling
@@ -419,7 +420,8 @@ Emit
   writer between a lookup and the read), a floor: P_eff >= 1/p_max of the declared table at any step, kind
   "bounded" (round 2's kind: reported, no crossover), regime "any step", under `orthogonal token features`. Round
   2's R11 and `MEETING_PAST_STEP_ONE` ("no trained meeting is emitted") are amended for these uses only: a
-  trained bound is reported; still no trained value.
+  trained bound is reported; still no trained value. Round 2's R16 and R17 are amended likewise: for token-input
+  uses the floor (kind "bounded") is emitted; values stay refused.
 - With each derivation's lr rules: the class partition the transfer test scans (Q0, H, R from `role_writes`), so
   the demo's plan and the engine agree on it.
 Not emitted: `wv`'s token-blind signal count pi_2/pi_3. Its structural premise is not proved here and the measured
@@ -430,7 +432,7 @@ Stated texts (verbatim)
 `ORTHOGONAL_TOKEN_FEATURES`, "orthogonal token features":
 "Distinct tokens' normalised input features are read as orthogonal: exact in the width limit for independently initialised rows, with a 1/n term in expectation at finite width. For a non-orthogonal Gram the token-input floor is 1 / (its top eigen-share) instead."
 `TOKEN_INPUT_FLOOR`, "token-input floor":
-"A use whose input is a function of the token alone (its stream has no trained writer but the embedding) reads, under `orthogonal token features`, P_eff >= 1 / p_max of the declared token law at every step and for every cotangent, so its meeting fan is at least pi / (2 p_max) - 1. It does not share the stream's position-mean. Under Adam's per-coordinate step bound and init row norms near sqrt(n) the embedding's common share is at most ((sqrt(s_0) + 2 a)(1 + a) / (1 - a))^2, a = c_A times the summed embedding learning rate; the shared-direction collapse of `meeting past step one` is excluded for these uses only while that bound stays below the share a collapse needs (about 0.03 for a signal-dominated cotangent under a uniform off-diagonal model, a heuristic map), which is a few tens of steps. The trained fan above the floor is not derived."
+"A use whose input is a function of the token alone (its stream has no trained writer but the embedding) reads, under `orthogonal token features`, P_eff >= 1 / p_max of the declared token law at every step and for every cotangent, so its meeting fan is at least pi / (2 p_max) - 1. It does not share the stream's position-mean. Under Adam's per-coordinate step bound and init row norms near sqrt(n) the embedding's common share is at most ((sqrt(s_0) + 2 a)(1 + a) / (1 - a))^2, a = c_A times the summed embedding learning rate; the shared-direction collapse of `meeting past step one` is excluded for these uses only while that bound stays below the share a collapse needs (about 0.03 for a signal-dominated cotangent under a uniform off-diagonal model, a heuristic map): about 12 steps at base learning rate 2^-8, 8 at 2^-7, 20 at 2^-9. The trained fan above the floor is not derived."
 `MEETING_OPTIMUM` (round 2), added sentences:
 "When width acts on the loss landscape as a pure translation, a group's mis-scaling delta moves the shared optimum, to first order, by minus its weight times delta (otherwise a per-group delta is not defined), the weight its share of the row sums of the final loss's Hessian in per-group log learning rates; no statistic of the group alone determines that weight (HARD_crossover_demo_3 section 2.2). The engine emits no weight."
 `TRANSFER_TEST_SCOPE`, "transfer test scope" (stated by the demo's predictions, not by a derivation):
