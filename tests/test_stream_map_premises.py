@@ -3,6 +3,8 @@ parameters whose writes reach it, and the non-lazy budget of the map's ops."""
 from dataclasses import replace
 
 import pytest
+import torch
+import torch.nn.functional as F
 
 from tensor_engine import ADAM, Mono, derive_for
 from tensor_engine.graph import DENSE, Graph
@@ -77,3 +79,58 @@ def test_a_maps_own_change_is_non_lazy_within_its_streams_depth():
             assert name in replace(d, own={**d.own, name: d.own[name] + less}).lazy()
     (non_lazy,) = [s for s in d.stated if s.name == "non-lazy tensors"]
     assert all(name in non_lazy.statement for name in ("W_a1", "ln1", "ln2"))
+
+
+def layer(y, g, eps):
+    return g * F.layer_norm(y, y.shape, eps=eps)
+
+
+def rms(y, g, eps):
+    return g * F.rms_norm(y, y.shape, eps=eps)
+
+
+def clamped(y, g, eps):
+    return g * F.normalize(y, dim=0, eps=eps)
+
+
+def radius_ratio(norm, y, g, eps):
+    """`TRANSPORT`'s |N(y)| / |P y| (P: a LayerNorm's centring)."""
+    centred = y - y.mean() if norm is layer else y
+    return float(norm(y, g, eps).norm() / centred.norm())
+
+
+def spectral(f, y):
+    return float(torch.linalg.matrix_norm(torch.autograd.functional.jacobian(f, y), 2))
+
+
+@pytest.mark.parametrize("norm, eps, scale", [(layer, 0.1, 0.3), (rms, 0.1, 0.3), (clamped, 0.5, 1.0),
+                                              (clamped, 4.0, 0.2)])     # last: inside the clamp
+def test_a_normalisers_jacobian_norm_is_its_radius_ratio(norm, eps, scale):
+    torch.manual_seed(0)
+    for _ in range(5):
+        y = scale * torch.randn(16, dtype=torch.float64)
+        assert spectral(lambda v: norm(v, 1.7, eps), y) == pytest.approx(radius_ratio(norm, y, 1.7, eps), rel=1e-9)
+
+
+def test_off_the_invariant_sphere_one_block_expands():
+    """g = 1, eps = 1/16, centred mean square 1/4: 4 / sqrt 5, so no pointwise 1 + O(c) bound."""
+    y = torch.tensor([0.5, -0.5, 0.5, -0.5], dtype=torch.float64)
+    assert spectral(lambda v: layer(v, 1.0, 1 / 16), y) == pytest.approx(4 / 5 ** 0.5, rel=1e-12)
+
+
+def test_with_no_writes_the_product_over_the_blocks_telescopes():
+    """LayerNorms and RMS norms alternating, from a start far inside the sphere: the product's norm is the last radius
+    over the first, at every depth, not (4 / sqrt 5)^L."""
+    g, eps = 1.3, 0.05
+    torch.manual_seed(1)
+    x0 = torch.randn(16, dtype=torch.float64)
+    x0 = (x0 - x0.mean()) * (eps / (x0 - x0.mean()).pow(2).mean()).sqrt()     # centred mean square eps
+
+    def blocks(x, depth):
+        for k in range(depth):
+            x = (layer if k % 2 else rms)(x, g, eps)
+        return x
+    for depth in (4, 16, 64):
+        ratio = float(blocks(x0, depth).norm() / x0.norm())
+        assert spectral(lambda v: blocks(v, depth), x0) == pytest.approx(ratio, rel=1e-9)
+        assert ratio < g / eps ** 0.5

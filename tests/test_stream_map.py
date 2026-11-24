@@ -10,6 +10,7 @@ import pytest
 
 from tensor_engine import ADAM, Mono, derive_for
 from tensor_engine.errors import DerivationError
+from tensor_engine.roles import IDENTITY, NORMALISER
 from tensor_engine.graph import DENSE, Count, Graph, Reduction
 from tensor_engine.linting import lint
 from tensor_engine.primitives import PRIMITIVES, of
@@ -211,4 +212,6 @@ def test_a_rectifier_split_from_its_normaliser_is_refused():
 
 
 def test_a_bias_split_from_its_normaliser_is_one_map():
-    assert derive_for(mapped_twice(lambda g, h: g.bias(h, "b")), ADAM).issues == []
+    graph = mapped_twice(lambda g, h: g.bias(h, "b"))
+    assert [op.attrs["map"] for op in graph.ops if op.kind == "stream_map"] == [NORMALISER, IDENTITY]
+    assert derive_for(graph, ADAM).issues == []

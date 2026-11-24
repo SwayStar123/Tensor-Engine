@@ -473,7 +473,7 @@ def maps_stream(graph: Graph, value: Tensor, stream: Tensor) -> str | None:
     after a LayerNorm fixes (1, 1, 0, 0), whose centred RMS is 1/2, and doubles (1, -1, 0, 0) there, 2^L over the
     blocks at a constant scale. Nor a stream whose axes are copies of one vector (`copied_axes`): the normaliser's
     statistic then reads the copies' deviations, which the blocks write."""
-    if copied_axes(graph, value) or copied_axes(graph, stream):
+    if copied_axes(graph, value):
         return None
     found, t = IDENTITY, value
     while t is not stream:
@@ -496,8 +496,8 @@ def _normalises_vectors(op: Op, value: Tensor) -> bool:
 
 def init_gain(graph: Graph, op: Op) -> float | None:
     """The normaliser ``op``'s effective gain at init where it is one value for every entry: its constant factor times
-    its parameter's init (a traced constant, `Graph.init_constants`; ones otherwise) through its parameter map; None:
-    drawn, kept or pretrained (`unknown_value`)."""
+    its parameter's init (a traced constant, `Graph.init_constants`; an untraced gain's ones) through its parameter
+    map; None: drawn, kept, pretrained (`unknown_value`) or a constant law without its value."""
     from .primitives.base import mapped_parameter
     gain = op.attrs.get("constant_gain", 1.0)
     p = op.param
@@ -505,7 +505,9 @@ def init_gain(graph: Graph, op: Op) -> float | None:
         return gain
     if unknown_value(op) is not None:
         return None
-    value = 0.0 if p.zero_init else graph.init_constants.get(p.name, 1.0)
+    value = 0.0 if p.zero_init else graph.init_constants.get(p.name) if p.init_law == "const" else 1.0
+    if value is None:
+        return None
     if "parameter_map" in op.attrs:
         value, _ = mapped_parameter(op.attrs["parameter_map"], value)
     return gain * value
@@ -518,8 +520,9 @@ def _above_floor(graph: Graph, op: Op) -> bool:
 
 
 def copied_axes(graph: Graph, t: Tensor) -> frozenset[int]:
-    """The axes along which ``t`` is copies of one vector: an op's `Primitive.copy_axes`, followed to the output axes
-    each links to (`Primitive.axis_links`); a contraction ends one."""
+    """The axes along which ``t`` carries copies of one vector: an op's `Primitive.copy_axes`, followed to every output
+    axis linked to one (`Primitive.axis_links`; a write added to copies deviates along them, as the blocks' do); a
+    contraction ends one."""
     from .provenance import cached      # cycle: provenance reads the roles
 
     def compute() -> dict[int, frozenset[int]]:

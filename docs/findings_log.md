@@ -10,7 +10,8 @@ Correction to the entry below (PR #421 review 3): its pointwise ‖J_T‖ ≤ 1 
 relu map in two calls double (1, −1, 0, 0) at a fixed (a, a, 0, 0), a = √3/2).
 - Proved instead (`stream_map.TRANSPORT`): ‖J_N(y)‖ = |N(y)| / |P y| exactly, so with no writes the product over
   the blocks telescopes to the stream's last radius over its first, any start; writes add
-  ∏ (1 + c‖J_f‖) / (1 − c|f|/|x|). Uniform decay of the gains keeps it exact around the decayed gain; the
+  ∏ (1 + c‖J_f‖) / (1 − c|f|/|x|), bounded at c = L^-1 (stated for α < 1). Checked numerically
+  (`tests/test_stream_map_premises.py`). Uniform decay of the gains keeps it exact around the decayed gain; the
   optimizer's own steps' gain spread and biases summed over the blocks are stated (O(K t lr L / γ_t) for
   sign-like steps).
 - Admitted (`roles.maps_stream`): one normaliser of the whole stream vector per map, at an effective init gain (read

@@ -1,6 +1,6 @@
 """stream_map: the stream that is its input 0 continues at its input 1, a map of it applied in every block.
 
-``x = N(x + f(x))``: post-norm (N a norm with a gain and a bias), a trailing retraction. The stream stays one stream:
+``x = N(x + f(x))``: post-norm (N a norm with a gain and a bias), nGPT's trailing normalisation. The stream stays one stream:
 the adds that follow update it and the map's ops lie in its repeated block (`roles.blocks`).
 
 Read as the residual ``x + (N(x) - x)``, whose branch the exponents cannot form (a difference of equal scales): the
@@ -37,15 +37,17 @@ TRANSPORT = Stated(
     "stream's last radius over its first, whatever the start. Pointwise ||J_N|| <= 1 + O(c) is false off the "
     "invariant sphere s = g^2 - eps (at g = 1, eps = 1/16, s = 1/4 it is 4 / sqrt 5); the telescoping product "
     "pays the transient once, not per block. With writes, ||prod|| <= (|x_L| / |P x_0|) prod_k (1 + c ||J_f_k||) "
-    "/ (1 - c |f_k| / |x_k|) (a bias before N is a write; a mean an RMS norm carries into a LayerNorm is the "
-    "start's, once, then O(c |f|) per block), bounded given c sum_k (||J_f_k|| + |f_k| / |x_k|) = O(1), which "
-    "the depth rules give at init (stated: the branches stay so through training). Trained gains gamma and biases "
-    "beta: the shipped decay shrinks a gain uniformly (gamma_t = g (1 - lr wd)^t, lr wd constant in depth), which "
-    "keeps the telescoping exact around the decayed gain (whose sphere keeps the scale while gamma_t^2 > eps); the "
-    "optimizer's own steps add per block a factor (max gamma / min gamma)(1 + |beta| / |x_k+1|), bounded over the "
-    "blocks given that the blocks' gain spreads and relative biases sum to O(1): stated (with per-entry steps at "
-    "most K lr, as sign-like steps are, the sum is O(K t lr L / gamma_t) after t steps, O(1) at an lr falling as "
-    "1/L); and attainment (a later normaliser erases a write's radial part)")
+    "/ (1 - c |f_k| / |x_k|) (a mean RMS norms carry into the first LayerNorm costs |x| / |P x| there once, then "
+    "O(c |f| / |x|) per block), bounded given c sum_k (||J_f_k|| + |f_k| / |x_k|) = O(1): derived at c = L^-1 "
+    "with Theta(1) branches at init; stated below it (alpha < 1: the bound by norms grows as e^(L^(1 - alpha)), "
+    "independent branch Jacobians would compose as a CLT sum, not proved) and through training. Trained gains "
+    "gamma and biases beta: the shipped decay shrinks a gain uniformly (gamma_t = g (1 - lr wd)^t, lr wd constant "
+    "in depth), which keeps the telescoping exact around the decayed gain; the optimizer's own steps add per block "
+    "a factor (max gamma / min gamma)(1 + |beta| / |x|), beta before N or after it. Stated: the blocks' gain "
+    "spreads and relative biases sum to O(1) over the blocks (with per-entry steps at most K lr, as sign-like "
+    "steps are, O(K t lr L / gamma_t) after t steps, O(1) at an lr falling as 1/L), the gains stay above their "
+    "floor (gamma_t^2 > eps, which keeps the scale); and attainment (a later normaliser erases a write's radial "
+    "part)")
 
 
 class StreamMap(Primitive):

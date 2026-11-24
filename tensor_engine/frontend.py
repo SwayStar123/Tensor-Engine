@@ -2718,8 +2718,10 @@ def _carried(n, key, block_of: Callable, leaves: Mapping) -> list | None:
             skips = [a for a in operands[:1 if op_key(n) in SUBTRACTIONS else 2]
                      if any(a in _ancestors([b]) for b in operands if b is not a)]
             skips = skips or [a for a in operands if block_of(a) != key or _carried(a, key, block_of, leaves)]
-        elif update or n.op == "call_function" and n.target in AFFINE_NORMS:
-            skips = operands[:1]                # the stream, the data operand (not a gain or bias)
+        elif update:
+            skips = operands[:1]
+        elif n.op == "call_function" and n.target in AFFINE_NORMS:
+            skips = [node_argument(n, "input", 0)]      # the data, not a gain or bias
         else:
             skips = [m for m in _value_inputs(n) if not size_read(m)]       # (not a shape it is laid out by)
         if len(skips) != 1:

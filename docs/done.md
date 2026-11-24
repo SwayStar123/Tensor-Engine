@@ -2077,7 +2077,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   with a normaliser is refused) and its forward range stated separately; in-stream gains decay by every group's
   rule, with no radius of their own (the decay objective is open, findings); `trace` finds the stream from the
   block's outgoing value and refuses any other feedback.
-- **Post-norm streams, fourth review round (2026-11-24):** transport proved as a telescoping product for one
+- **Post-norm streams, review 3 (2026-11-24):** transport proved as a telescoping product for one
   normaliser per map (effective init gain uniform, positive, g² > ε), an update between any two maps; rectifiers and
   split maps refused; the premise reaches writes through the feedback edge; `trace` follows an affine norm's data,
   refuses ambiguous outgoing state, and follows copies by provenance.
