@@ -99,7 +99,7 @@ def gamma_ratio(s):
     from it: the series' next term, a_7 s^-13, is below 1.3e-16 there (a_j in `RATIO_SERIES`); the log-gamma
     difference cancels all digits at large s."""
     s = np.asarray(s, dtype=float)
-    if np.any(s <= 0):
+    if not np.all(s > 0):
         raise ValueError("Gamma(s + 1/2) / (Gamma(s) sqrt(s)) needs s > 0")
     series = s >= RATIO_SERIES_FROM
     inverse_square = 1.0 / np.where(series, s, 1.0) ** 2

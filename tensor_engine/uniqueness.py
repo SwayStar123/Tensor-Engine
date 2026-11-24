@@ -368,7 +368,8 @@ def _direction(space: Space, pivots: list[int], p: int, reads: list[int]) -> lis
 
 def _witness(space: Space, unproved: Unproved, fixed_extra) -> list[Fraction]:
     """An exact point of S (the rows and one alternative of each disjunction) agreeing with x* on the pins and
-    ``fixed_extra``: HiGHS's point with small denominators (`lp.rational`) completed exactly, else the exact one."""
+    ``fixed_extra``: HiGHS's point with small denominators (`lp.rational`) completed exactly (a generated certificate
+    then reads HiGHS's point, as before), else the exact one."""
     cert = space.cert
     near = {i: rational(unproved.near[i]) for i in set(cert.order) - set(fixed_extra)}
     try:
@@ -456,8 +457,8 @@ def _tradeoff(space: Space, call: sc.LexSolve, pivots: list[int], p: int,
             break
     else:
         raise ValueError(f"{names[p]} is a choice but nothing rises when it is lowered")
-    point = _witness(space, outcome, others)
-    if not point[p] < x[p] or not point[v] > x[v]:
+    point = next((w for w in (_witness(space, outcome, others), outcome.point) if w[p] < x[p] and w[v] > x[v]), None)
+    if point is None:
         raise ValueError(f"no exact witness for the choice at {names[p]}")
     change = {names[t]: point[t] - x[t] for t in cert.order}
     pending = tuple(solve.Desideratum(d.family, tuple(alt + sc._shift(call, level) for alt in d.alternatives), d.why)

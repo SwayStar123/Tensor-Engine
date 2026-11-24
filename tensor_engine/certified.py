@@ -233,7 +233,7 @@ Term = tuple[Fraction, Fraction]      # (x, g): the factor x^g, x > 0
 
 def _memoised(f):
     """``f`` cached on its terms (as a tuple): coefficients and crossovers repeat across parameters and calls."""
-    cached = functools.lru_cache(maxsize=1 << 16)(f)
+    cached = functools.lru_cache(maxsize=1 << 12)(f)
 
     @functools.wraps(f)
     def call(terms, *args):
@@ -298,12 +298,17 @@ def times(x: float | Fraction, terms: list[Term]) -> float:
 
 
 def _floor(terms: list[Term]) -> int:
-    """The largest integer at most prod x^g: exact where the factors are rational, else bisected between the ends of
-    the value's first interval by `sign_of_log` (domain: `product`)."""
+    """The largest integer at most prod x^g: exact where the factors are rational, else bisected by `sign_of_log`
+    between the ends of the value's interval, taken at the precision where they lie within a few integers (domain:
+    `product`)."""
     if (exact := _exact_product(terms)) is not None:
         return math.floor(exact)
-    low, high = _arithmetic(START).exp(_product_log(terms)(_arithmetic(START)))
-    below, above = math.floor(low) - 1, math.floor(high) + 1       # value >= below (or below < 1), value < above
+    log = _product_log(terms)
+    for a in _precisions():
+        low, high = a.exp(log(a))
+        below, above = math.floor(low) - 1, math.floor(high) + 1       # value >= below (or below < 1), value < above
+        if above - below <= 4:
+            break
     while above - below > 1:
         middle = (below + above) // 2
         if middle <= 0 or sign_of_log([*terms, (Fraction(middle), Fraction(-1))]) >= 0:

@@ -414,8 +414,8 @@ def _flush_level(statistic: MomentStatistic | None, level: float) -> Fraction | 
 
 def _onset(atoms, axis: str, size: float) -> float | Undetermined | None:
     """Where every (exponent, base value^2, threshold^2) of ``atoms`` holds (value below threshold) along ``axis``,
-    from ``size`` at the base, decided on the exact squares, each onset rounded outward (`certified.bound`: a float
-    size compares with it exactly); None where that does not move along it."""
+    from ``size`` at the base, decided on the exact squares, each onset rounded into where it fails
+    (`certified.bound`: a float size compares with it exactly); None where that does not move along it."""
     above, below = [], []      # holds from each onset up (a falling value), or up to it
     for exponent, value, threshold in atoms:
         if isinstance(exponent, Undetermined):
