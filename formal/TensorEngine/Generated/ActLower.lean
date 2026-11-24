@@ -3,6 +3,7 @@
 import Mathlib.Probability.CDF
 import Mathlib.Probability.Distributions.Gaussian.Real
 import TensorEngine.Ops.Elementwise
+import TensorEngine.Ops.ElementwiseVjp
 import TensorEngine.OpsReal.Gelu
 import TensorEngine.Ops.GeluTanh
 import TensorEngine.Proofs.ActLower.CdfCheck
@@ -102,6 +103,29 @@ def act_gelu_backward_lower_scaling : Prop :=
   ∀ (N γ ξ : ℝ), 0 < N →
     ((1 : ℝ) / 4) * (N ^ ((1 : ℝ) * γ)) ^ 2
       ≤ (N ^ γ) ^ 2 * ∫ z, (Ops.geluVjp 1 z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal)
+
+/-- The executed leaky ReLU backward (`Ops.leakyReluVjp s`: dy where x > 0, dy s else) at a slope s in [0, 1] has |vjp| >= s |dy| entrywise, so ms(vjp(dy, x)) >= s^2 ms(dy) for every dy and x. Deterministic, no input law. Exponent reading: at the registry's slopes s in (0, 1], with ms(dy) = N^(2 gamma), ms(vjp) >= s^2 N^(2 gamma): the rule's [g] is attained with constant s^2.
+    Used by: ATTAINS (act backward, leaky_relu: the [g] term of `act_backward` is attained). -/
+def act_leaky_relu_backward_lower_identity : Prop :=
+  ∀ (s : ℝ), 0 ≤ s → s ≤ 1 → ∀ (n : ℕ) (dy x : Fin n → ℝ),
+    s ^ 2 * Ops.meanSquare n dy ≤ Ops.meanSquare n (fun i => Ops.leakyReluVjp s (dy i) (x i))
+
+/-- Exponent reading of `act_leaky_relu_backward_lower_identity` (coefficients generated from the engine). -/
+def act_leaky_relu_backward_lower_scaling : Prop :=
+  ∀ (N γ s : ℝ), 0 < N → 0 < s → s ≤ 1 → ∀ (n : ℕ) (dy x : Fin n → ℝ), Ops.meanSquare n dy = (N ^ γ) ^ 2 →
+    s ^ 2 * (N ^ ((1 : ℝ) * γ)) ^ 2 ≤ Ops.meanSquare n (fun i => Ops.leakyReluVjp s (dy i) (x i))
+
+/-- Leaky ReLU as executed (`Ops.leakyRelu s`: x where x > 0, x s else) at a slope s in [0, 1] is monotone with slopes in [s, 1], so |leakyRelu(x + d) - leakyRelu(x)| >= s |d| entrywise and ms(leakyRelu(x + d) - leakyRelu(x)) >= s^2 ms(d) for every x and d (the matching upper bound is `act_lipschitz`). Deterministic, no input law, no assumption on the size of d. Exponent reading: at the registry's slopes s in (0, 1], with ms(d) = N^(2 delta), the change's mean square is >= s^2 N^(2 delta): the rule's [dx] is attained with constant s^2.
+    Used by: ATTAINS (act delta, leaky_relu: the [dx] term of `act_lipschitz` is attained). -/
+def act_leaky_relu_change_lower_identity : Prop :=
+  ∀ (s : ℝ), 0 ≤ s → s ≤ 1 → ∀ (n : ℕ) (x d : Fin n → ℝ),
+    s ^ 2 * Ops.meanSquare n d ≤ Ops.meanSquare n (fun i => Ops.leakyRelu s (x i + d i) - Ops.leakyRelu s (x i))
+
+/-- Exponent reading of `act_leaky_relu_change_lower_identity` (coefficients generated from the engine). -/
+def act_leaky_relu_change_lower_scaling : Prop :=
+  ∀ (N δ s : ℝ), 0 < N → 0 < s → s ≤ 1 → ∀ (n : ℕ) (x d : Fin n → ℝ), Ops.meanSquare n d = (N ^ δ) ^ 2 →
+    s ^ 2 * (N ^ ((1 : ℝ) * δ)) ^ 2
+      ≤ Ops.meanSquare n (fun i => Ops.leakyRelu s (x i + d i) - Ops.leakyRelu s (x i))
 
 /-- ReLU6 as executed (`Ops.relu6` = min(max(z, 0), 6)) on z ~ N(0, v), every v >= 0: (1) for every l in [0, 1], l a v <= E[phi(z)^2] + l^2 b v^2, and (2) E[phi(z)^2] <= hi v, with a = 1/2, b = 1/48, hi = 1/2: pointwise l relu(z)^2 <= relu6(z)^2 + l^2 z^4/144, with E relu(z)^2 = v/2 and E z^4 = 3 v^2; relu6^2 <= relu^2. Exponent reading: for an input of exponent x <= 0 (v = N^(2x) <= 1, the rule's BOUNDED_INPUT requirement) v^2 <= v, so E[phi(z)^2] >= (l a - l^2 b) v, largest at l = min(1, a/(2b)) = 1: the rule's [x] is attained with constant 23/48. For x > 0 relu6 saturates, which the requirement excludes.
     Used by: ATTAINS (act forward, relu6: the [x] term of its forward rule is attained, for x <= 0). -/
