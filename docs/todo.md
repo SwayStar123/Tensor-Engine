@@ -438,7 +438,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   `Act.vanishing_order`'s float grid of zeros and slopes): a top distinct from "all read", sound transfer through
   broadcasts, every rejection a stated premise; regression cases from #442's third review: `[patches, cls]` read by
   `h[:, -16:-1].mean(1)`; a residual broadcasting a one-position stream, read `:3`; z = tanh(u), u = n^-1/2 v, loss
-  (u - z).sum(-1) + n^-1 z.sum(-1). Stage 3: results carry provenance. Open defaults: `research/primitive_defaults.md`
+  (u - z).sum(-1) + n^-1 z.sum(-1); on the feature axis, `cat([p, q], -1)[..., :w] + w^-1 q.sum(1)` (q's eps read
+  O(1), its live gradient n^-1): concats sliced alike on feature and position axes, an unknown read never in an eps
+  lower bound (#442's `unproven_edges`). Base it on #442 (07b8dfe) once on master. Stage 3: results carry provenance. Open defaults: `research/primitive_defaults.md`
   (lerp's gate is its parameter's, declared); Grouped and ScoreBias subclass Linear and Bias.
 - **Vehicles lost with the broadcast-stack over-read (2026-11-19).** Read on the stacked rows, MoE expert inputs are
   no contractions, and no graph tried (fixed or growing top-k, experts narrowing as granularity^-1 or ^-2, 1-3 blocks,
