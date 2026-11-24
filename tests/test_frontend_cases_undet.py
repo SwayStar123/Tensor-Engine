@@ -6,7 +6,7 @@ from tensor_engine.claims import solver_certificates
 from tensor_engine.errors import CaseSplitLimitError
 from tensor_engine.parts import sliced
 from tests.cached import cache
-from tests.frontend_cases import AXES, NeoX, neox_example
+from tests.frontend_cases import AXES, Mamba, NeoX, mamba_example, neox_example
 from tests.frontend_cases_undet import (Attention, FiLM, ZeroAdaLN, adaln_example, attention_example, film_example)
 
 CASES = {
@@ -17,13 +17,14 @@ CASES = {
     "separate_qkv": (lambda width: Attention(width, fused=False), attention_example, {"x": "BTF"},
                      {"width": (32, 64)}, MUON),
 }
-SLICED = [name for name in CASES if name != "separate_qkv"]
+MAMBA = {"mamba": (Mamba, mamba_example, {"tokens": "BT"}, AXES, ADAM)}       # a chunked in_proj
+SLICED = [name for name in CASES if name != "separate_qkv"] + list(MAMBA)
 
 
 @cache
 def reported(name):
     """The case's derivation and its uniqueness report."""
-    build, example, layouts, axes, optimizer = CASES[name]
+    build, example, layouts, axes, optimizer = (CASES | MAMBA)[name]
     d = derive_for(trace(build, example, None, layouts, axes=axes).graph, optimizer)
     return d, d.uniqueness()
 
