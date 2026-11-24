@@ -670,7 +670,8 @@ class Traced:
     use_names: dict[str, str] = field(default_factory=dict)  # a linear use's output -> the torch name it reads
     forward: TracedForward | None = None         # the builds' operations and literal laws (`check_forward`)
     # target module -> the scale its forward was checked at (`check_forward`; setup's own parametrizations come after)
-    checked: weakref.WeakKeyDictionary = field(default_factory=weakref.WeakKeyDictionary, repr=False, compare=False)
+    checked: weakref.WeakKeyDictionary = field(default_factory=weakref.WeakKeyDictionary, init=False, repr=False,
+                                               compare=False)
 
     def _unstacked_name(self, torch_name: str) -> str:
         torch_name = original_parameter_name(torch_name)
@@ -839,7 +840,7 @@ class Traced:
         model and scale, without running it, before setup changes it."""
         if self.forward is None:
             raise FrontendError("this Traced records no traced forward to check a target against: trace the model")
-        axes = set(self.forward.points[0]) | set(self.stacks.values())
+        axes = self.forward.axes | set(self.stacks.values())
         self.ratios(scale, axes)
         at = tuple(sorted((axis, scale[axis]) for axis in axes))
         if self.checked.get(model) == at:
@@ -850,8 +851,10 @@ class Traced:
                                 "built target (apply_multipliers registers its own after the check)")
         with _fixed_rng(0):         # the example's draws leave the caller's RNG as it was
             gm = _symbolic_trace(_unshared(model), self.forward.example(model), use_export=self.forward.use_export)
-        check(self.forward, entries(gm, functools.partial(node_block, self.stack_outside), self._unstacked_name),
-              dict(at))
+        block_of = functools.partial(node_block, self.stack_outside)
+        index = {node: k for k, node in enumerate(gm.graph.nodes)}
+        streams = {block: index[node] for block, node in stream_inputs(gm.graph.nodes, block_of).items()}
+        check(self.forward, entries(gm, block_of, self._unstacked_name), streams, dict(at))
         self.checked[model] = at
 
     def param_groups(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float], base_lr: float,

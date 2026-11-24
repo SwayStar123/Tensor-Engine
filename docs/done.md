@@ -2065,4 +2065,4 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **V4.1 replica causality (2026-11-20).** The decoder indexer's top-k could select future positions (blind test P156); masked at every ratio, every frontier replica and release executor checked causal.
 - **Rank reading in the limit (2026-11-20, P157 bug class 1):** `rank="auto"` reads min(R, b_in, b_out) as its limit's
   term, the finite-size side reported as an "above" crossover; Llama wk / wv Shampoo eps L^-2 (was n^-1 L^-2).
-- **Target forward check (2026-11-24).** `init_`, `apply_multipliers` and `param_groups` refuse, before changing anything, a target whose forward is not the traced graph at its scale (`Traced.check_forward`, `forward_check`: FX operations, power-law literals, module configurations, one-entry buffers, every stack block the traced one), FX-traced without a forward pass; e.g. an output gain capped past the traced widths.
+- **Target forward check (2026-11-24).** Setup refuses, before any change, a target whose forward is not the traced graph at its scale (`Traced.check_forward`, `forward_check`).

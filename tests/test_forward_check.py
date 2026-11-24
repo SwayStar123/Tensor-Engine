@@ -24,11 +24,16 @@ def _setup(traced, derivation, rules, model, scale, step):
 
 
 def _refused_unchanged(traced, derivation, rules, model, scale, match):
-    """Every setup step refuses ``model`` and leaves its parameters, buffers, parametrizations and hooks as they were."""
+    """Every setup step refuses ``model`` and leaves its parameters, buffers, attributes, parametrizations and hooks,
+    and the caller's RNG, as they were."""
     state = {name: value.clone() for name, value in model.state_dict().items()}
+    attributes = {name: set(vars(module)) for name, module in model.named_modules()}
+    rng = torch.get_rng_state()
     for step in SETUP:
         with pytest.raises(FrontendError, match=match):
             _setup(traced, derivation, rules, model, scale, step)
+    assert torch.equal(torch.get_rng_state(), rng)
+    assert {name: set(vars(module)) for name, module in model.named_modules()} == attributes
     assert model.state_dict().keys() == state.keys()
     assert all(torch.equal(model.state_dict()[name], value) for name, value in state.items())
     assert not any(module._forward_hooks or hasattr(module, "parametrizations") for module in model.modules())
@@ -121,6 +126,46 @@ def test_a_residual_cnn_whose_blocks_scale_unlike_the_traced_block_is_refused(po
     suffix = f"_{block}" if block else ""
     _refused_unchanged(traced, derivation, rules, ResidualCNN(64, 4, policy), {"width": 64, "depth": 4},
                        rf"mul{suffix} \(_operator\.mul of relu{suffix}\) reads 0\.5 .*the trace predicts 1 ")
+
+
+class Shared(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.conv = nn.Conv2d(width, width, 3, padding=1)
+
+    def forward(self, h, bias):
+        return h + torch.relu(self.conv(h + bias))
+
+
+class SharedInput(nn.Module):
+    """Every block reads the stream and a shared stem tensor; past two blocks a swapped forward reads the stream in the
+    shared tensor's place."""
+
+    def __init__(self, width, depth, swap):
+        super().__init__()
+        self.stem, self.bias = nn.Conv2d(3, width, 3, padding=1), nn.Conv2d(3, width, 1)
+        self.head = nn.Conv2d(width, 3, 3, padding=1)
+        self.blocks = nn.ModuleList(Shared(width) for _ in range(depth))
+        self.swap = swap
+
+    def forward(self, x):
+        h, bias = self.stem(x), self.bias(x)
+        for layer, block in enumerate(self.blocks):
+            h = block(h, h if self.swap and layer >= 2 else bias)
+        return self.head(h)
+
+
+@pytest.mark.parametrize("swap", [False, True])
+def test_a_later_block_reads_the_shared_input_where_the_traced_block_does(swap):
+    traced = trace(lambda width, depth: SharedInput(width, depth, swap), lambda _: (torch.randn(2, 3, 8, 8),), None,
+                   {"x": "BCHW"}, axes={"width": (8, 16), "depth": (1, 2)})
+    derivation, rules = _rules(traced)
+    model, scale = SharedInput(32, 4, swap), {"width": 32, "depth": 4}
+    if swap:
+        _refused_unchanged(traced, derivation, rules, model, scale,
+                           r"add_4 \(_operator\.add of add_3\) runs where the trace has add \(_operator\.add of stem, bias\)")
+    else:
+        _trains(traced, derivation, rules, model, scale)
 
 
 class Policy(nn.Module):

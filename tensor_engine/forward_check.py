@@ -112,6 +112,11 @@ class TracedForward:
     example: Callable[[nn.Module], tuple]
     use_export: bool
 
+    @property
+    def axes(self) -> set[str]:
+        """The axes some number's law reads."""
+        return {axis for laws in self.laws for law in laws if law is not None for axis in law.exponents}
+
 
 def _qualified(value) -> str:
     if isinstance(value, (torch.dtype, torch.device, torch.layout, torch.memory_format)) or value is Ellipsis:
@@ -189,19 +194,20 @@ def _relative(form, encode: Callable[[Ref], Ref]):
     return form
 
 
-def _same_block(first, other, streams: dict) -> bool:
-    """Whether a later block's form is its stack's first block's, the first block's reads from outside the stack
-    (``streams``, filled as found) read one fixed node of the previous block."""
-    if isinstance(first, Ref) and first.kind == "out" and isinstance(other, Ref) and other.kind == "back" \
-            and other.index[0] == 1:
-        return streams.setdefault(first.index, other.index[1]) == other.index[1]
+def _same_block(first, other, stream: tuple[Ref, Ref]) -> bool:
+    """Whether a later block's form is its stack's first block's, the first block's stream input read as the later
+    block's (``stream``: the two, as each block's form reads them)."""
+    if (first, other) == stream:
+        return True
     if isinstance(first, tuple) and isinstance(other, tuple) and len(first) == len(other):
-        return all(_same_block(a, b, streams) for a, b in zip(first, other))
+        return all(_same_block(a, b, stream) for a, b in zip(first, other))
     return first == other
 
 
-def check(forward: TracedForward, target: list[Entry], scale: Mapping[str, float]) -> None:
-    """Raise unless ``target`` (`entries` of the target module) is the traced forward at ``scale``."""
+def check(forward: TracedForward, target: list[Entry], streams: Mapping[tuple[str, str], int],
+          scale: Mapping[str, float]) -> None:
+    """Raise unless ``target`` (`entries` of the target module; ``streams``: each block's stream input, by index) is
+    the traced forward at ``scale``."""
     def refuse(problem: str):
         raise FrontendError(f"at {dict(scale)}, the target's forward is not the traced graph: {problem}; {REMEDY}")
 
@@ -234,15 +240,15 @@ def check(forward: TracedForward, target: list[Entry], scale: Mapping[str, float
             return Ref("back", (order[block] - order[read], position[ref.index]))
         return Ref("out", folded[ref.index])
 
-    streams: dict[str, dict] = {}
     for k, entry in enumerate(target):
         base = forward.entries[folded[k]]
         stack = entry.block and entry.block[0]
         if k in counterpart:
             first = target[counterpart[k]]
+            stream = tuple(block_ref(block, Ref("node", streams[block])) if block in streams else None
+                           for block in (first.block, entry.block))
             same = _same_block(_relative(first.form, lambda ref: block_ref(first.block, ref)),
-                               _relative(entry.form, lambda ref: block_ref(entry.block, ref)),
-                               streams.setdefault(stack, {}))
+                               _relative(entry.form, lambda ref: block_ref(entry.block, ref)), stream)
         else:
             same = _relative(entry.form, lambda ref: Ref("node", folded[ref.index])) == base.form
         if not same or (entry.op, entry.target, stack) != (base.op, base.target, base.block and base.block[0]):
@@ -251,5 +257,6 @@ def check(forward: TracedForward, target: list[Entry], scale: Mapping[str, float
             if law is not None and not law.holds(actual, list(forward.points), scale):
                 traced = "; ".join(f"{axis} = {', '.join(f'{v:g}' for v in sorted({p[axis] for p in forward.points}))}"
                                    for axis in forward.points[0])
-                refuse(f"{entry.described()} reads {actual!r} (number {slot + 1} of its arguments), where the trace "
-                       f"predicts {law.values[0] * law.scale(scale, forward.points[0]):.6g} from {traced}")
+                predicted = law.values[0] * law.scale(scale, forward.points[0])
+                refuse(f"{entry.described()} reads {actual!r} (number {slot + 1} of its arguments and configuration), "
+                       f"where the trace predicts {predicted:.6g} from {traced}")
