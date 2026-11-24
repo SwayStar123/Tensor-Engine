@@ -1,0 +1,244 @@
+{
+ "cells": [
+  {
+   "id": "blocks.*.mlp.fc1.weight:init_std:depth",
+   "claimed": "1/2",
+   "verdict": "FALSIFIED",
+   "supported": "0",
+   "measured": "fc1 pre-activation RMS +0.504 +- 0.005 (claim) vs +0.006 +- 0.008 (exponent 0)",
+   "confidence": "high",
+   "why": "fc1 reads a LayerNorm output, so std ~ sqrt(L) makes its pre-activations grow like sqrt(L), which breaks stability at init and after training. With no depth scaling the scale is flat, and the claim's growth also corrupts the fc2-weight and norm2-weight eps depth scalings.",
+   "control": true
+  },
+  {
+   "id": "blocks.*.attn.qkv.bias:lr:depth",
+   "claimed": "1/2",
+   "verdict": "FALSIFIED",
+   "supported": "0",
+   "measured": "change in qkv output per bias step +0.490 +- 0.011 (claim) vs -0.023 +- 0.016 (exponent 0)",
+   "confidence": "high",
+   "why": "An Adam step moves each bias coordinate by Theta(lr), so lr ~ sqrt(L) makes the q/k/v features change by sqrt(L) and the attention logits blow up. With lr exponent 0 the in-block feature change is Theta(1), as criterion 3 requires.",
+   "control": true
+  },
+  {
+   "id": "norm.weight:eps_trained:width",
+   "claimed": "-1/2",
+   "verdict": "FALSIFIED",
+   "supported": "-1",
+   "measured": "sqrt(v_hat) at step 10: -0.968 +- 0.030 (step 1: -1.109 +- 0.066)",
+   "confidence": "high",
+   "why": "After training the head's weight entries stay ~1/n (rank-4 update, unit singular vectors, lr ~ n^-1/2), so the backward signal into the final LayerNorm stays ~1/n per coordinate. The gradient scale and its eps therefore go as n^-1, not n^-1/2.",
+   "control": true
+  },
+  {
+   "id": "blocks.*.mlp.fc1.weight:init_std:width",
+   "claimed": "-1/2",
+   "verdict": "HOLDS",
+   "supported": "-1/2",
+   "measured": "fc1 pre-activation RMS at init +0.000 +- 0.007",
+   "confidence": "high",
+   "why": "Pre-activations stay Theta(1) with std ~ 1/sqrt(fan_in). The alternatives 0 and -1 would give slopes of +0.5 and -0.5.",
+   "control": false
+  },
+  {
+   "id": "blocks.*.mlp.fc1.weight:lr:width",
+   "claimed": "0",
+   "verdict": "HOLDS",
+   "supported": "0",
+   "measured": "change in fc1 output -0.053 +- 0.010",
+   "confidence": "high",
+   "why": "Shampoo's update has unit singular values, so a fixed lr gives a Theta(1) feature change for a square-ish hidden matrix. lr exponents of +-1/2 would show slopes of +-0.5.",
+   "control": false
+  },
+  {
+   "id": "blocks.*.mlp.fc1.weight:lr:depth",
+   "claimed": "0",
+   "verdict": "INCONCLUSIVE",
+   "supported": "0 (derived)",
+   "measured": "change in fc1 output +0.182 +- 0.061 (claim run), +0.282 +- 0.088 (alt run)",
+   "confidence": "low",
+   "why": "My derivation gives 0 because the gamma factor already carries the 1/L, but the measured in-block change drifts upward with depth. The slope sits between 0 and 0.5 and doesn't separate the claim from an alternative.",
+   "control": false
+  },
+  {
+   "id": "patch_embed.weight:lr:width",
+   "claimed": "1/2",
+   "verdict": "HOLDS",
+   "supported": "1/2",
+   "measured": "change in patch_embed output -0.051 +- 0.015",
+   "confidence": "high",
+   "why": "The spectral condition sqrt(fan_out/fan_in) = sqrt(n/48) makes the embedding's update Theta(1) per coordinate. lr exponent 0 would give -0.5.",
+   "control": false
+  },
+  {
+   "id": "head.weight:lr:width",
+   "claimed": "-1/2",
+   "verdict": "HOLDS",
+   "supported": "-1/2",
+   "measured": "change in logits +0.004 +- 0.005",
+   "confidence": "high",
+   "why": "A unit-singular-value update times an aligned input of norm sqrt(n) needs lr ~ n^-1/2 for a Theta(1) logit change. lr exponent 0 would give +0.5.",
+   "control": false
+  },
+  {
+   "id": "cls_token:lr:width",
+   "claimed": "1/2",
+   "verdict": "INCONCLUSIVE",
+   "supported": "1/2 (derived)",
+   "measured": "change in logits +0.37 +- 0.14; update RMS +0.225 +- 0.066",
+   "confidence": "low",
+   "why": "For one gradient direction, lr*U = lr*g/|g| has coordinates lr/sqrt(n), so the claim is exactly right in that case. In the run, 10 steps of momentum history add directions that grow with width, which the task's premise excludes, so the measured slope is pre-asymptotic.",
+   "control": false
+  },
+  {
+   "id": "blocks.*.ls1.gamma:init_std:depth",
+   "claimed": "-1",
+   "verdict": "HOLDS",
+   "supported": "-1",
+   "measured": "ls1 branch output RMS at init -1.048 +- 0.022",
+   "confidence": "high",
+   "why": "Each branch adds Theta(1/L) to the stream at init, as criterion 3 asks. The 1/sqrt(L) reading would show -0.5.",
+   "control": false
+  },
+  {
+   "id": "blocks.*.ls1.gamma:lr:depth",
+   "claimed": "-1",
+   "verdict": "HOLDS",
+   "supported": "-1",
+   "measured": "change in logits per gamma step -1.046 +- 0.050",
+   "confidence": "high",
+   "why": "Adam moves gamma by ~lr per coordinate and the branch output is Theta(1), so lr ~ 1/L gives a Theta(1/L) stream change per block. lr exponent 0 would give 0.",
+   "control": false
+  },
+  {
+   "id": "blocks.*.ls2.gamma:lr:depth",
+   "claimed": "-1",
+   "verdict": "HOLDS",
+   "supported": "-1",
+   "measured": "change in logits -0.957 +- 0.066 (claim run), -1.156 +- 0.081 (alt run)",
+   "confidence": "medium",
+   "why": "Same mechanism as ls1: the MLP branch's gamma step changes the function by Theta(1/L). The two runs bracket -1.",
+   "control": false
+  },
+  {
+   "id": "blocks.*.ls1.gamma:wd:depth",
+   "claimed": "1",
+   "verdict": "HOLDS",
+   "supported": "1",
+   "measured": "decay-to-update ratio +0.003 +- 0.005",
+   "confidence": "high",
+   "why": "gamma ~ 1/L while the Adam update is ~1 per unit lr, so wd ~ L keeps decay and update balanced. wd exponent 0 would give -1.",
+   "control": false
+  },
+  {
+   "id": "head.weight:wd:width",
+   "claimed": "1/2",
+   "verdict": "HOLDS",
+   "supported": "1/2",
+   "measured": "decay-to-update ratio -0.028 +- 0.010",
+   "confidence": "medium",
+   "why": "In the trained regime W h is dominated by the aligned Theta(1) part while lr*U*h is Theta(1) with lr ~ n^-1/2, so wd ~ n^1/2. Reading the criterion off the 1/n random init part instead would give wd ~ n, which predicts +0.5 and is rejected.",
+   "control": false
+  },
+  {
+   "id": "patch_embed.weight:wd:width",
+   "claimed": "-1/2",
+   "verdict": "HOLDS",
+   "supported": "-1/2",
+   "measured": "decay-to-update ratio +0.050 +- 0.014",
+   "confidence": "high",
+   "why": "The weight stays Theta(1) per entry while the update's output effect per unit lr is n^-1/2, so wd ~ n^-1/2. wd exponent 0 would give +0.5.",
+   "control": false
+  },
+  {
+   "id": "cls_token:wd:width",
+   "claimed": "-1/2",
+   "verdict": "INCONCLUSIVE",
+   "supported": "-1/2 (derived)",
+   "measured": "decay-to-update ratio on the stream -0.246 +- 0.080",
+   "confidence": "low",
+   "why": "The ratio drifts only because the measured update grows with width (+0.225, momentum-history directions the premise excludes). Against wd 0 (+0.5) it still favours the claim, but not cleanly.",
+   "control": false
+  },
+  {
+   "id": "head.weight:eps_init:width",
+   "claimed": "1",
+   "verdict": "HOLDS",
+   "supported": "1",
+   "measured": "eigenvalue of L at step 1 +0.989 +- 0.009 (step 10: +1.024 +- 0.010)",
+   "confidence": "high",
+   "why": "G = sum of dz h^T with Theta(1) logit gradients and |h| = sqrt(n), so s^2 ~ n. This holds at init and after training.",
+   "control": false
+  },
+  {
+   "id": "patch_embed.weight:eps_init:width",
+   "claimed": "-1",
+   "verdict": "HOLDS",
+   "supported": "-1",
+   "measured": "eigenvalue of L at step 1 -1.120 +- 0.078",
+   "confidence": "high",
+   "why": "The stream's backward signal is ~1/n per coordinate over n channels, against fixed 48-dimensional pixel inputs, so s^2 ~ 1/n.",
+   "control": false
+  },
+  {
+   "id": "patch_embed.weight:eps_trained:depth",
+   "claimed": "0",
+   "verdict": "INCONCLUSIVE",
+   "supported": "0 trained (trend); -1 at init",
+   "measured": "eigenvalue of L: step 1 -1.06 +- 0.11, step 10 -0.511 +- 0.046, step 40 -0.29 +- 0.13",
+   "confidence": "low",
+   "why": "Patch tokens get gradient only through L gamma-scaled attention paths, which add up incoherently at init (L^-1 for the eigenvalue) and coherently once aligned (L^0). The slope moves toward 0 but hasn't reached it by step 40; the init reading is -1, not 0.",
+   "control": false
+  },
+  {
+   "id": "blocks.*.attn.qkv.weight:eps_init:depth",
+   "claimed": "-2",
+   "verdict": "HOLDS",
+   "supported": "-2",
+   "measured": "eigenvalue of L at step 1 -2.085 +- 0.090 (step 10: -2.032 +- 0.072)",
+   "confidence": "high",
+   "why": "The backward signal inside a block carries gamma ~ 1/L and the inputs are Theta(1), so s^2 ~ L^-2.",
+   "control": false
+  },
+  {
+   "id": "blocks.*.mlp.fc2.weight:eps_init:depth",
+   "claimed": "-2",
+   "verdict": "HOLDS",
+   "supported": "-2",
+   "measured": "-1.990 +- 0.105 (corrected fc1 init); -0.959 +- 0.081 under the claim's own fc1 init",
+   "confidence": "medium",
+   "why": "With Theta(1) inputs, s^2 ~ L^-2 as derived. Under the claim's whole table, fc2's input grows like sqrt(L), so the claimed -2 only holds after fixing the fc1 init cell.",
+   "control": false
+  },
+  {
+   "id": "blocks.*.norm2.weight:eps_init:depth",
+   "claimed": "-1",
+   "verdict": "HOLDS",
+   "supported": "-1",
+   "measured": "-1.098 +- 0.063 (corrected fc1 init); -0.524 +- 0.051 under the claim's own fc1 init",
+   "confidence": "medium",
+   "why": "The gradient is fc1^T times an in-block signal of ~1/(nL), so it scales as L^-1 with the correct fc1 init. The claim's sqrt(L) fc1 init turns that into L^-1/2.",
+   "control": false
+  },
+  {
+   "id": "blocks.*.mlp.fc2.bias:eps_trained:depth",
+   "claimed": "-1",
+   "verdict": "HOLDS",
+   "supported": "-1",
+   "measured": "sqrt(v_hat) at step 10 -1.096 +- 0.031",
+   "confidence": "high",
+   "why": "The bias gradient is the branch's backward signal, gamma * g_stream ~ 1/(nL). Exponent 0 is clearly rejected.",
+   "control": false
+  },
+  {
+   "id": "blocks.*.ls1.gamma:eps_init:width",
+   "claimed": "-1",
+   "verdict": "HOLDS",
+   "supported": "-1",
+   "measured": "sqrt(v_hat) at step 1 -1.063 +- 0.061 (depth: -0.049 +- 0.060, claimed 0)",
+   "confidence": "high",
+   "why": "gamma's gradient is the stream signal (~1/n) times a Theta(1) branch output, with no 1/L factor. Both the width (-1) and depth (0) cells match.",
+   "control": false
+  }
+ ]
+}

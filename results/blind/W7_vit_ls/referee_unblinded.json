@@ -1,0 +1,180 @@
+{
+ "cells": [
+  {
+   "id": "blocks.*.attn.qkv.weight|init_std|width",
+   "verdict": "B",
+   "correct": "-3/4",
+   "confidence": "medium",
+   "measured": "trained attn-branch output vs width: A-scheme -0.313 +- 0.031, B-scheme -0.002 +- 0.028 (init q coord: A -0.002, B -0.252 by construction)",
+   "why": "With the fixed 1/sqrt(head_dim) scale, aligned q.k logits stay O(1) with feature-learning q/k only if q,k coordinates are n^-1/4, i.e. std n^-3/4. A's n^-1/2 is stable but leaves q/k lazy and the value rows under-trained, and its branch output shrinks with width in the measurement.",
+   "engine": "-3/4",
+   "blind": "-1/2",
+   "winner": "engine"
+  },
+  {
+   "id": "blocks.*.attn.qkv.weight|lr|width",
+   "verdict": "B",
+   "correct": "-1/4",
+   "confidence": "high",
+   "measured": "B-state per-unit-lr: dlogit(q/k rows) +0.287 +- 0.030, dbranch(v rows) +0.258 +- 0.025; A-state: +0.221 +- 0.018 and -0.044 +- 0.031",
+   "why": "Under B's init both the query/key rows and the value rows demand lr n^-1/4, so one fused lr is maximal for all parts. Under A's init the parts demand -1/2 and 0, so A's -1/2 makes the value update vanish as n^-1/2.",
+   "engine": "-1/4",
+   "blind": "-1/2",
+   "winner": "engine"
+  },
+  {
+   "id": "blocks.*.attn.qkv.weight|eps_init|width",
+   "verdict": "B",
+   "correct": "1/4",
+   "confidence": "medium",
+   "measured": "|G_qkv|_F at init: B-state +0.173 +- 0.026 (pre-asymptotic), A-state -0.077 +- 0.026",
+   "why": "The init gradient is value-dominated: delta_v ~ n^-3/4 per coordinate times |x| = sqrt(n) gives Frobenius n^1/4. The measured slope is positive and short of 1/4 at these widths, while A's 0 belongs to A's init.",
+   "engine": "1/4",
+   "blind": "0",
+   "winner": "engine"
+  },
+  {
+   "id": "blocks.*.attn.qkv.weight|eps_trained|width",
+   "verdict": "B",
+   "correct": "1/4",
+   "confidence": "medium",
+   "measured": "B-state trained |G| +0.320 +- 0.035 (q/k/v parts +0.35/+0.32/+0.32), |M| at 80 steps +0.222 +- 0.064; A-state |G| -0.004 +- 0.035",
+   "why": "Under the correct scheme the query and value parts of the fused gradient balance at n^1/4 once aligned, so there is no family. A's q-dominated +1/2 is not observed even in A's own trained state.",
+   "engine": "1/4",
+   "blind": "1/2",
+   "winner": "engine"
+  },
+  {
+   "id": "blocks.*.attn.qkv.weight|wd|width",
+   "verdict": "B",
+   "correct": "1/4",
+   "confidence": "high",
+   "measured": "B-state trained: decay effect on q -0.220 +- 0.008 vs update +0.027 +- 0.028 (wd +0.25); on logits +0.052 +- 0.021 vs +0.287 +- 0.030 (wd +0.24)",
+   "why": "With q,k ~ n^-1/4 and lr n^-1/4, decay matches the update at wd n^1/4 whether measured on coordinates or on logits. A's open range [0,1/2] is an artefact of its lazy q/k scheme.",
+   "engine": "1/4",
+   "blind": "0",
+   "winner": "engine"
+  },
+  {
+   "id": "blocks.*.attn.qkv.bias|lr|width",
+   "verdict": "B",
+   "correct": "-1/4",
+   "confidence": "high",
+   "measured": "B-state trained per-unit-lr: dlogit(bias q slice) +0.289 +- 0.015, dbranch(bias v slice) +0.267 +- 0.025",
+   "why": "An Adam step of size lr on the bias must match the n^-1/4 scale of the q,k,v coordinates, and both slices then give Theta(1) effects at lr n^-1/4. A's -1/2 follows from A's qkv scheme, which fails maximal update.",
+   "engine": "-1/4",
+   "blind": "-1/2",
+   "winner": "engine"
+  },
+  {
+   "id": "blocks.*.attn.qkv.bias|eps_init|width",
+   "verdict": "B",
+   "correct": "-5/4 (query slice; value slice -3/4, key slice zero gradient)",
+   "confidence": "medium",
+   "measured": "B-state init bias-grad rms: q slice -1.300 +- 0.049, v slice -0.804 +- 0.045; key slice ~1e-21",
+   "why": "At init the query-slice gradient is n^-5/4 and the value-slice gradient n^-3/4, so one eps serves two scales and B's -5/4 is the never-dominating query-slice member. A's -1 matches neither slice of the correct scheme.",
+   "engine": "-5/4",
+   "blind": "-1",
+   "winner": "engine"
+  },
+  {
+   "id": "blocks.*.attn.qkv.bias|eps_trained|width",
+   "verdict": "NEITHER",
+   "correct": "-3/4",
+   "confidence": "medium",
+   "measured": "B-state trained (30 steps) bias-grad rms: q slice -0.649 +- 0.065, v slice -0.720 +- 0.038 (80 steps, noisy: -0.94 +- 0.26, -0.79 +- 0.20)",
+   "why": "After alignment dL/dlogit becomes Theta(1), so the query-slice gradient rises from n^-5/4 to n^-3/4 and meets the value slice. B's -5/4 is the init value carried over and A's -1/2 belongs to A's scheme.",
+   "engine": "-5/4",
+   "blind": "-1/2",
+   "winner": "neither"
+  },
+  {
+   "id": "blocks.*.attn.qkv.bias|wd|width",
+   "verdict": "B",
+   "correct": "1/4",
+   "confidence": "medium",
+   "measured": "trained bias rms: B-state -0.214 +- 0.017 (q), -0.233 +- 0.026 (v); A-state -0.490 +- 0.016",
+   "why": "The trained bias is of order lr, so decay lr*wd*b matches the per-step update lr at wd = 1/lr scale = n^1/4. The cell follows the lr cell, which B has right.",
+   "engine": "1/4",
+   "blind": "1/2",
+   "winner": "engine"
+  },
+  {
+   "id": "blocks.*.attn.proj.weight|init_std|width",
+   "verdict": "B",
+   "correct": "-1/4",
+   "confidence": "medium",
+   "measured": "init branch output slope +0.001 +- 0.017 under both (inconclusive at init); trained branch: B -0.002 +- 0.028, A -0.313 +- 0.031",
+   "why": "The proj input inherits the n^-1/4 scale of the value coordinates, so std n^-1/4 keeps the branch Theta(1) at init. Init alone cannot separate the claims; the cell is decided jointly with the qkv scheme, where A's branch shrinks after training.",
+   "engine": "-1/4",
+   "blind": "-1/2",
+   "winner": "engine"
+  },
+  {
+   "id": "blocks.*.attn.proj.weight|lr|width",
+   "verdict": "B",
+   "correct": "1/4",
+   "confidence": "high",
+   "measured": "B-state per-unit-lr dbranch(proj): init -0.248 +- 0.027, trained -0.253 +- 0.034",
+   "why": "U acts on inputs with coordinates n^-1/4, so a Theta(1) change of the branch needs lr n^+1/4. A's 0 is self-consistent only with A's qkv init.",
+   "engine": "1/4",
+   "blind": "0",
+   "winner": "engine"
+  },
+  {
+   "id": "blocks.*.attn.proj.weight|eps_init|width",
+   "verdict": "B",
+   "correct": "-1/4",
+   "confidence": "high",
+   "measured": "|G_proj|_F at init: B-state -0.289 +- 0.028, A-state -0.039 +- 0.028",
+   "why": "|G| = |delta_out| * |y| = n^-1/2 * n^1/4 = n^-1/4 under the correct qkv init. The measured slope matches.",
+   "engine": "-1/4",
+   "blind": "0",
+   "winner": "engine"
+  },
+  {
+   "id": "blocks.*.attn.proj.weight|eps_trained|width",
+   "verdict": "B",
+   "correct": "-1/4",
+   "confidence": "medium",
+   "measured": "B-state trained |G| -0.179 +- 0.035, |M| -0.190 +- 0.036 (80 steps |M| -0.283 +- 0.052)",
+   "why": "The trained proj input stays n^-1/4 per coordinate and the backward signal n^-1, so the scale is unchanged from init. The 30-step slope lies between the claims but nearer -1/4, and the 80-step |M| matches it.",
+   "engine": "-1/4",
+   "blind": "0",
+   "winner": "engine"
+  },
+  {
+   "id": "blocks.*.attn.proj.weight|wd|width",
+   "verdict": "B",
+   "correct": "-1/4",
+   "confidence": "high",
+   "measured": "B-state trained: decay effect on branch -0.002 +- 0.029 vs update per lr -0.253 +- 0.034 (wd -0.25)",
+   "why": "Decay moves the Theta(1) branch output by lr*wd, while the update moves it by lr*n^-1/4, so wd scales as n^-1/4. A's 0 goes with A's lr of 0.",
+   "engine": "-1/4",
+   "blind": "0",
+   "winner": "engine"
+  },
+  {
+   "id": "patch_embed.weight|eps_init|depth",
+   "verdict": "A",
+   "correct": "-1/2",
+   "confidence": "medium",
+   "measured": "|G|_F vs depth: step 1 -0.482 +- 0.015, step 2 -0.376 +- 0.016, step 4 -0.215 +- 0.020, step 8 -0.159 +- 0.024",
+   "why": "Only the class token is read, so patch tokens get gradient solely through L attention branches of size 1/L whose random Jacobians add incoherently at init, giving L^-1/2. It drifts to the agreed trained value 0 within a few steps, but the from-initialisation scale is A's.",
+   "engine": "0",
+   "blind": "-1/2",
+   "winner": "blind"
+  },
+  {
+   "id": "patch_embed.bias|eps_init|depth",
+   "verdict": "A",
+   "correct": "-1/2",
+   "confidence": "medium",
+   "measured": "rms bias grad vs depth: step 1 -0.497 +- 0.030, step 2 -0.386 +- 0.026, step 4 -0.203 +- 0.032, step 8 -0.159 +- 0.037",
+   "why": "Same mechanism as the weight: the bias gradient is the patch-token gradient, an incoherent sum of L terms of size 1/L at init. The class-token control gives +0.012 +- 0.024, confirming the effect is specific to the patch path.",
+   "engine": "0",
+   "blind": "-1/2",
+   "winner": "blind"
+  }
+ ]
+}

@@ -1,0 +1,191 @@
+{
+ "cells": [
+  {
+   "id": "patch_embed.weight:eps_init:depth",
+   "verdict": "A",
+   "correct": "-1",
+   "confidence": "medium",
+   "measured": "-1.017 +- 0.022 (Gram, init); -0.69 +- 0.03 after 1 step, -0.19 +- 0.03 after 20",
+   "why": "Patch rows get gradient only through L independent 1/L-scaled attention branches, a random sum of size L^-1/2, so the Gram is L^-1 at init. B's 0 is the trained (coherent) value, which the slope drifts towards within a few steps.",
+   "engine": "0",
+   "blind": "-1",
+   "winner": "blind"
+  },
+  {
+   "id": "patch_embed.bias:eps_init:depth",
+   "verdict": "A",
+   "correct": "-1/2",
+   "confidence": "medium",
+   "measured": "-0.504 +- 0.010 (rms g, init); -0.36 +- 0.03 after 1 step",
+   "why": "Same backward signal as the patch-embedding weight, and Adam's eps is added to |g| ~ L^-1/2. B's 0 holds only once the blocks' Jacobians have aligned.",
+   "engine": "0",
+   "blind": "-1/2",
+   "winner": "blind"
+  },
+  {
+   "id": "pos_embed:eps_init:depth",
+   "verdict": "A",
+   "correct": "open in [-1, 0]; -1 for the four patch-row directions, 0 for the class-token direction",
+   "confidence": "medium",
+   "measured": "top eigenvalue -0.032 +- 0.011; other eigenvalues -1.009 +- 0.020",
+   "why": "A's declaration is what is measured: one class-row eigenvalue flat in depth and the patch-row eigenvalues going as 1/L. B's 0 tracks only the Frobenius norm and lets eps swamp four of the five directions as depth grows.",
+   "engine": "0",
+   "blind": "-1",
+   "winner": "blind"
+  },
+  {
+   "id": "blocks.*.attn.qkv.weight:init_std:width",
+   "verdict": "B",
+   "correct": "-3/4",
+   "confidence": "medium",
+   "measured": "under B: q/k/v coords -0.25 +- 0.01, logit spread -0.49 +- 0.01, proj output +0.01 +- 0.02; under A's cells a qkv step's effect on the branch output via v decays as -0.46 +- 0.02",
+   "why": "With the fixed 1/sqrt(d) scale and one std and lr for the fused matrix, a=3/4, b=1/4 is the only choice where both the logits and the v path move Theta(1) per step. A's -1/2 is stable but leaves the v rows n^-1/2 below maximal; B is right if q/k/v coordinates of n^-1/4 at init are allowed, which the v-proj gauge and O(1) logits support.",
+   "engine": "-3/4",
+   "blind": "-1/2",
+   "winner": "engine"
+  },
+  {
+   "id": "blocks.*.attn.qkv.weight:lr:width",
+   "verdict": "B",
+   "correct": "-1/4",
+   "confidence": "medium",
+   "measured": "under B per unit lr: logits +0.27 +- 0.03, v-path branch +0.249 +- 0.012; under A per unit lr: logits +0.41 +- 0.05, v-path +0.04 +- 0.02",
+   "why": "Under B's init both effects per unit lr grow as n^1/4, so lr n^-1/4 makes both flat (measured 0.02 and 0.00). Under A's init the two slices need different lr exponents and A's choice sacrifices the v rows.",
+   "engine": "-1/4",
+   "blind": "-1/2",
+   "winner": "engine"
+  },
+  {
+   "id": "blocks.*.attn.qkv.weight:eps_init:width",
+   "verdict": "B",
+   "correct": "1/2",
+   "confidence": "medium",
+   "measured": "+0.56 +- 0.05 (typical Gram eigenvalue, B's init); q/k-slice part alone -0.43 +- 0.06",
+   "why": "With proj std n^-1/4 the v-slice backward signal has norm n^-1/4 and the input n^1/2, giving singular value n^1/4 and Gram n^1/2. A's 0 is self-consistent only under A's rejected init.",
+   "engine": "1/2",
+   "blind": "0",
+   "winner": "engine"
+  },
+  {
+   "id": "blocks.*.attn.qkv.weight:eps_trained:width",
+   "verdict": "B",
+   "correct": "1/2",
+   "confidence": "medium",
+   "measured": "+0.535 +- 0.08 (depth 1), +0.47 +- 0.15 (depth 3); q/k and v slices both about +0.5",
+   "why": "Once aligned, the q/k slice reaches the v slice's n^1/4 singular value, so the fused spectrum is n^1/2 and the slices are comparable as the premise states. A's open range [0,1] comes from A's init, where the slices separate by n^1/2.",
+   "engine": "1/2",
+   "blind": "1",
+   "winner": "engine"
+  },
+  {
+   "id": "blocks.*.attn.qkv.weight:wd:width",
+   "verdict": "B",
+   "correct": "1/4",
+   "confidence": "medium",
+   "measured": "+0.266 +- 0.003 (trained, on qkv output coords), +0.253 +- 0.005 at depth 3",
+   "why": "Under B a step moves q/k/v coordinates by the same order as their size, so decay balances the update at wd ~ 1/lr = n^1/4. A's 0 belongs to A's init and lr.",
+   "engine": "1/4",
+   "blind": "0",
+   "winner": "engine"
+  },
+  {
+   "id": "blocks.*.attn.qkv.bias:lr:width",
+   "verdict": "B",
+   "correct": "-1/4",
+   "confidence": "medium",
+   "measured": "under B per unit lr: logits +0.255 +- 0.043, branch +0.250 +- 0.038; under A's cells the branch effect of a bias step decays as -0.485 +- 0.020",
+   "why": "An Adam step moves q and v coordinates by lr, which must match their n^-1/4 scale for a Theta(1) effect on logits and branch output. A's -1/2 goes with A's init and under-trains the v bias.",
+   "engine": "-1/4",
+   "blind": "-1/2",
+   "winner": "engine"
+  },
+  {
+   "id": "blocks.*.attn.qkv.bias:eps_init:width",
+   "verdict": "B",
+   "correct": "open in [-5/4, -3/4]: -5/4 for the q rows, -3/4 for the v rows, k rows have zero gradient",
+   "confidence": "low",
+   "measured": "q rows -1.20 +- 0.02 (last three sizes -1.30 +- 0.03); v rows -0.73 +- 0.04; whole tensor rms -0.73 +- 0.04",
+   "why": "At init the q rows' gradient is n^-5/4 and the v rows' n^-3/4, so B's value is the q-row end, the member that never lets eps dominate a row. A's -1 matches neither population under the correct init; -3/4 is equally defensible.",
+   "engine": "-5/4",
+   "blind": "-1",
+   "winner": "engine"
+  },
+  {
+   "id": "blocks.*.attn.qkv.bias:eps_trained:width",
+   "verdict": "NEITHER",
+   "correct": "-3/4",
+   "confidence": "medium",
+   "measured": "-0.715 +- 0.045 (depth 1; v rows -0.72, q rows -0.66); -0.54 +- 0.20 at depth 3",
+   "why": "The backward signal at the v outputs has coordinates n^-3/4 and the aligned q rows match it, consistent with B's own weight eps of 1/2. B's -5/4 is excluded by 12 se and A's -1/2 belongs to A's init and is 5 se off at depth 1.",
+   "engine": "-5/4",
+   "blind": "-1/2",
+   "winner": "neither"
+  },
+  {
+   "id": "blocks.*.attn.qkv.bias:wd:width",
+   "verdict": "B",
+   "correct": "1/4",
+   "confidence": "medium",
+   "measured": "+0.215 +- 0.008 (last three sizes +0.251 +- 0.015), inconclusive on its own because it follows lr by construction",
+   "why": "Both sides use wd ~ 1/lr for this zero-initialised bias, so the cell follows the lr verdict. The trained bias size scales as n^-1/4 under B's lr, confirming the reading.",
+   "engine": "1/4",
+   "blind": "1/2",
+   "winner": "engine"
+  },
+  {
+   "id": "blocks.*.attn.proj.weight:init_std:width",
+   "verdict": "B",
+   "correct": "-1/4",
+   "confidence": "medium",
+   "measured": "proj output coords +0.011 +- 0.015 at init and -0.040 +- 0.007 trained with std n^-1/4 reading v coords of n^-1/4",
+   "why": "A and B differ here by the exact v -> v/c, W_proj -> c W_proj symmetry with c = n^1/4, but the partner v slice is fixed by the fused qkv init of -3/4. With v coordinates n^-1/4 only std n^-1/4 keeps the branch output Theta(1).",
+   "engine": "-1/4",
+   "blind": "-1/2",
+   "winner": "engine"
+  },
+  {
+   "id": "blocks.*.attn.proj.weight:lr:width",
+   "verdict": "B",
+   "correct": "1/4",
+   "confidence": "medium",
+   "measured": "per unit lr -0.273 +- 0.008; at B's lr -0.023 +- 0.008",
+   "why": "The proj input has norm n^1/4, so a unit-singular-value step moves output coordinates by lr n^-1/4 and maximal update needs lr n^1/4. A's 0 is the gauge partner valid only with v coordinates Theta(1).",
+   "engine": "1/4",
+   "blind": "0",
+   "winner": "engine"
+  },
+  {
+   "id": "blocks.*.attn.proj.weight:eps_init:width",
+   "verdict": "B",
+   "correct": "-1/2",
+   "confidence": "medium",
+   "measured": "-0.46 +- 0.05 (depth 1), -0.48 +- 0.06 (depth 3)",
+   "why": "The gradient is backward signal (norm n^-1/2) times input (norm n^1/4), so singular value n^-1/4 and Gram n^-1/2. A's 0 assumes inputs of norm n^1/2.",
+   "engine": "-1/2",
+   "blind": "0",
+   "winner": "engine"
+  },
+  {
+   "id": "blocks.*.attn.proj.weight:eps_trained:width",
+   "verdict": "B",
+   "correct": "-1/2",
+   "confidence": "medium",
+   "measured": "-0.525 +- 0.048 (depth 1), -0.56 +- 0.13 (depth 3)",
+   "why": "Training does not change the scales of the proj input or its backward signal, so the exponent equals the init one. Measured slope agrees with -1/2 and excludes 0.",
+   "engine": "-1/2",
+   "blind": "0",
+   "winner": "engine"
+  },
+  {
+   "id": "blocks.*.attn.proj.weight:wd:width",
+   "verdict": "B",
+   "correct": "-1/4",
+   "confidence": "medium",
+   "measured": "-0.233 +- 0.002 (last three sizes -0.244 +- 0.005)",
+   "why": "Update and weight both produce Theta(1) output coordinates, so wd ~ 1/lr = n^-1/4. A's 0 is the gauge partner under A's lr of 0.",
+   "engine": "-1/4",
+   "blind": "0",
+   "winner": "engine"
+  }
+ ]
+}
