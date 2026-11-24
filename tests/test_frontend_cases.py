@@ -49,9 +49,11 @@ def test_a_stack_level_score_bias_is_not_taken_for_the_residual_stream():
     assert rendered(manual) == rendered(sdpa)
 
 
-def test_the_case_with_its_causal_mask_on_the_scores_is_refused_by_its_reason():
-    with pytest.raises(FrontendError, match="unsupported op masked_fill"):
-        trace(lambda width, depth: T5(width, depth, manual=True), t5_example, None, T5_LAYOUTS, axes=AXES)
+def test_a_causal_mask_filled_into_the_scores_is_sdpas_mask():
+    """``scores.masked_fill(~tril, -inf).softmax(-1)`` is SDPA's softmax under the same fixed mask."""
+    manual = derived(lambda width, depth: T5(width, depth, manual=True), t5_example, T5_LAYOUTS)
+    sdpa = derived(lambda width, depth: T5(width, depth), t5_example, T5_LAYOUTS)
+    assert rendered(manual) == rendered(sdpa)
 
 
 @pytest.mark.parametrize("memory_first", [False, True])

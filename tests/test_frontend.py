@@ -6856,7 +6856,7 @@ def test_torchvision_vision_transformer_width_depth_corpus():
 
 @pytest.mark.parametrize("check", [False, True])
 @pytest.mark.parametrize("operation", ["dropout", "add"])
-def test_non_token_layout_operations_reject_before_return(check, operation):
+def test_entrywise_operations_on_a_non_token_layout_trace(check, operation):
     class Model(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -6871,11 +6871,7 @@ def test_non_token_layout_operations_reject_before_return(check, operation):
             x = x.flatten(2)
             return x.transpose(1, 2)
 
-    if operation == "dropout":
-        trace(Model, lambda _: (torch.randn(2, 3, 4, 4),), (4, 8), {"x": "BCHW"}, check=check)
-    else:
-        with pytest.raises(FrontendError, match="non-token physical layout"):
-            trace(Model, lambda _: (torch.randn(2, 3, 4, 4),), (4, 8), {"x": "BCHW"}, check=check)
+    trace(Model, lambda _: (torch.randn(2, 3, 4, 4),), (4, 8), {"x": "BCHW"}, check=check)
 
 
 def test_non_token_layout_scalar_multiplication_executes_exactly():
@@ -8730,7 +8726,7 @@ def test_handlers_materialize_metadata_layout_or_reject(operation):
             return y.flatten(2).transpose(1, 2)
 
     inputs = (torch.randn(2, 4, 3),)
-    rejected = {"offset", "detach", "repeat", "softmax", "softmax_position", "normalize",
+    rejected = {"repeat", "softmax", "softmax_position", "normalize",
                 "linear", "matmul", "feature_slice"}     # a position slice off a token layout is a crop
     if operation == "repeat":
         native = Model(4)(*inputs)
