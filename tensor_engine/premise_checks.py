@@ -35,6 +35,7 @@ from .precision.rounding import NORMAL_RANGE, rounding_noise
 from .primitives import of
 from .primitives.base import OUTPUT, PARAM, Sums, UndeclaredSums, weights_logits
 from .primitives.residual import UNCORRELATED_WRITES
+from .primitives.sinkhorn import BOUNDED_LOGITS
 from .primitives.softmax import plain_rows
 from .provenance import UNCORRELATED_COORDINATES, scoped, zero_set
 from .rules import coherent_dims, summed_dims
@@ -2069,3 +2070,37 @@ def exact_zero_products(model: ShippedModel | UserModule, *, seeds: int = 3, fir
     return _stepped_reading(model, ZERO_PRODUCTS.check, _param_premises(model.derivation, ZERO_PRODUCTS.check),
                             lambda _, copies: _zero_product_margin(copies), seeds=seeds, first_seed=first_seed,
                             dtype=dtype)
+
+
+# ----- sweep C: init reads of primitives' premises (`model.executions`) ---------------------------------------------
+
+def _sinkhorn_margin(op, executions) -> float | str:
+    """1 / (4 exp(8 H) eps) over ``executions`` of the Sinkhorn ``op``, H its largest sampled |logit| (inf at eps = 0,
+    0 for a non-finite logit), or why none is read."""
+    if not executions:
+        return "not executed"
+    eps = op.attrs["eps"]
+    h = max(xs[0].double().abs().max().item() for xs, _, _ in executions)
+    if not math.isfinite(h):
+        return 0.0
+    return math.inf if eps == 0 else math.exp(-(math.log(4 * eps) + 8 * h))
+
+
+@checks(BOUNDED_LOGITS.check)
+def bounded_sinkhorn_logits(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
+    """`sinkhorn.BOUNDED_LOGITS` checked at init: per Sinkhorn stating it, each seed's `_sinkhorn_margin` (claims.
+    SINKHORN_EXECUTED's 4 exp(8 H) eps <= 1 at 1). Exact on the sampled logits: no statistic. Read where the logits are
+    evidence about the user's data (`model.undeclared`)."""
+    premises = _op_premises(model.derivation, BOUNDED_LOGITS.check)
+    unmeasured = {op.output.name: why for op in premises if (why := model.undeclared(op)) is not None}
+    ops = [op for op in premises if op.output.name not in unmeasured]
+    margins: dict[str, list[float]] = {op.output.name: [] for op in ops}
+    for seed in range(first_seed, first_seed + seeds) if ops else ():
+        executed = _executions(model, ops, seed)
+        for op in ops:
+            found = executed[op] if isinstance(executed[op], str) else _sinkhorn_margin(op, executed[op])
+            if isinstance(found, str):
+                unmeasured.setdefault(op.output.name, found)
+            else:
+                margins[op.output.name].append(found)
+    return CheckReading(BOUNDED_LOGITS.check, _named(premises), margins, unmeasured)

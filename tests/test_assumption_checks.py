@@ -32,6 +32,7 @@ from tensor_engine.primitives.position_reduce import INDEPENDENT_POSITIONS
 from tensor_engine.primitives.residual import UNCORRELATED_WRITES
 from tensor_engine.primitives.route import UNCORRELATED_MEMBERS
 from tensor_engine.primitives.shortconv import TAP_INDEPENDENCE
+from tensor_engine.primitives.sinkhorn import BOUNDED_LOGITS
 from tensor_engine.provenance import UNCORRELATED_COORDINATES
 from tensor_engine.sde import TrainingScale
 from tensor_engine.solve import upstream_params
@@ -268,6 +269,26 @@ PLANTED = {
 }
 
 
+# ----- sweep C's checks: their planted violations and clean controls -------------------------------------------------
+
+MULTI_STREAM = {"vocab": 8, "d": 16, "n": 4, "d_ff": 32}
+
+
+def _sinkhorn_gates(scale):
+    """The mHC stack's Sinkhorn logit maps scaled by ``scale``: the zoo's (1) has |Z| near 3 at eps = 1e-6, past
+    4 exp(8 H) eps <= 1; mHC's gate scale (0.1 here) keeps H near 0.3."""
+    def edit(model):
+        for name, p in model.params.items():
+            if name.startswith(("W_res", "S_res")):
+                p.mul_(scale)
+    return lambda monkeypatch: (premise_checks.bounded_sinkhorn_logits(
+        shipped(M.multi_stream(), MULTI_STREAM, inputs_are_data=True, edit=edit)), {"B0", "B1", "B2"})
+
+
+PLANTED |= {
+    premise_checks.bounded_sinkhorn_logits: (_sinkhorn_gates(1.0), _sinkhorn_gates(0.1), True),
+}
+
 # the checks no build feasible at test size can pass, and why (their clean control is None in `PLANTED`)
 FEASIBLE_RANK = 2 ** 14         # a 2^14 x 2^14 float64 gradient is 2 GiB
 NO_CLEAN_CASE = {
@@ -445,6 +466,12 @@ BINDINGS = {
 }
 
 
+# ----- sweep C's bindings -------------------------------------------------------------------------------------------
+BINDINGS |= {
+    BOUNDED_LOGITS: (premise_checks.bounded_sinkhorn_logits,
+                     lambda: shipped(M.multi_stream(), MULTI_STREAM, inputs_are_data=True), _stated_by_rules),
+}
+
 def _name(premise) -> str:
     return premise if isinstance(premise, str) else premise.name
 
@@ -463,7 +490,7 @@ def _checked_statements() -> set[str]:
 
 
 def test_every_checked_statement_has_a_binding():
-    assert {_name(p) for p in BINDINGS} == _checked_statements() and len(BINDINGS) == 33
+    assert {_name(p) for p in BINDINGS} == _checked_statements() and len(BINDINGS) == 34
 
 
 @pytest.mark.parametrize("premise", BINDINGS, ids=_name)
