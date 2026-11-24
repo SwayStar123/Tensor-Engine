@@ -226,3 +226,29 @@ def test_exact_zeros_and_large_values_are_decided():
     assert certified.floor_ceil([(Fraction(10 ** 40), Fraction(1, 3))]) == (21544346900318, 21544346900319)
     big = [(Fraction(10 ** 60 + 1), Fraction(1, 2))]
     assert certified.nearest_integer(big) == 10 ** 30 and certified.floor_ceil(big) == (10 ** 30, 10 ** 30 + 1)
+
+
+def test_kronecker_exponents_are_one_rational():
+    """Master rationalised Kronecker's exponents two ways: `Fraction(str(x))` (eps, row blocks, the step's power sum)
+    and `Mono * x` (the entry's eigenvalue power), which disagree at a non-dyadic float (0.1 read as 1/10 and as
+    3602879701896397 / 2^55). Now they are one Fraction, read once (`exponents.frac`), and Shampoo's are exact."""
+    from tensor_engine.calculus import SHAMPOO, Kronecker
+    from tensor_engine.exponents import frac
+    assert Fraction(str(0.1)) != frac(0.1)                  # the two old readings of one float
+    k = Kronecker(0.1, 0.1)
+    assert k.e_left == k.e_right == frac(0.1) and k._powers == 2 * frac(0.1)
+    assert Kronecker(Fraction(1, 10), "1/10")._powers == Fraction(1, 5)
+    assert SHAMPOO.transform.e_left == SHAMPOO.transform.e_right == Fraction(1, 4)
+
+
+def test_claim_term_constants_are_exact_rationals():
+    """A claim's term constants are exact (Lean reads them, crossovers use them): a float is refused, and 2/pi, which
+    Python cannot hold, is its stated rational lower bound."""
+    from dataclasses import replace
+
+    from tensor_engine.claims.routing import ROUTED_EFFECTIVE_POSITIONS
+    from tensor_engine.claims.updates import CLAIMS as UPDATE_CLAIMS
+    with pytest.raises(TypeError, match="exact rationals"):
+        replace(ROUTED_EFFECTIVE_POSITIONS, term_constants=(1.0, 1.0))
+    (two_over_pi, _), = [c.term_constants for c in UPDATE_CLAIMS if c.term_constants is not None]
+    assert isinstance(two_over_pi, Fraction) and mp(two_over_pi) < 2 / mpmath.pi < mp(two_over_pi) * (1 + mpmath.mpf(10) ** -16)

@@ -356,7 +356,7 @@ GRADIENT_NOISE_SCALE = Claim(
     counts=("batch",),                  # B counts examples; B_noise is a task statistic, read at 1
     terms_kind="identity",
     power=1,
-    term_constants=(1.0, 1.0),          # 1 + B_noise / B, exactly
+    term_constants=(F(1), F(1)),          # 1 + B_noise / B, exactly
     lean_identity="(" + PROBABILITY + """
   (d B : ℕ) (G θ0 : Fin d → ℝ) (H C : Fin d → Fin d → ℝ) (L0 a c T : ℝ) (L : (Fin d → ℝ) → ℝ)
   (ξ : Fin B → Ω → Fin d → ℝ) (g : Ω → Fin d → ℝ),

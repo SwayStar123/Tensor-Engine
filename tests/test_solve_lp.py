@@ -22,8 +22,8 @@ from tensor_engine.calculus import SGD
 from tensor_engine.exponents import Affine, Envelope, Var, _steps
 from tensor_engine.graph import Param
 from tensor_engine import lp as lp_module
-from tensor_engine.lp import (Polyhedron, adjusted, combination, dot, exact_dual, farkas_support, rational, satisfies,
-                              violated)
+from tensor_engine.lp import (Inexact, Polyhedron, adjusted, combination, dot, exact_dual, farkas_support, rational,
+                              satisfies, violated)
 from tensor_engine.model_zoo.models import (attention_block, deep_transformer, hdit_graph, hourglass, mlp,
                                            mlp_with_positions, prenorm_tanh_stack, readout_into_stack, transformer)
 from tensor_engine.parametric_explore import AtlasUncertified
@@ -1073,7 +1073,7 @@ def test_a_failed_exact_reconstruction_of_a_feasible_lp_is_a_certificate_error(m
     rows = _rows([({A: 1}, 1), ({A: -1}, 0)])
 
     def broken(*args):
-        raise ValueError("reconstructed primal point is infeasible")
+        raise Inexact("reconstructed primal point is infeasible")
 
     monkeypatch.setattr(solve, "rational_point", broken)
     for solved in (lambda: solve._solve_axis(rows, [A], [], "width", {}),
@@ -1494,3 +1494,22 @@ def test_a_polyhedron_is_its_rows_at_construction_whatever_its_inputs_become():
     floats[0][0][0] = -1.0
     tautology = ({}, F(0))
     assert polyhedron.maximize({0: 1.0}).value == polyhedron.maximize({0: 1.0}, extra=[tautology]).value == 1
+
+
+def test_rows_infeasible_only_exactly_are_infeasible():
+    """x <= 1 and x >= 1 + 2^-54 have no point, but HiGHS reads both bounds as the float 1 and finds x = 1: the exact
+    attainment check refuses that optimum and an exact Farkas witness makes the verdict Infeasible, on every path."""
+    rows = _rows([({A: 1}, 1), ({A: -1}, -(1 + F(1, 2 ** 54)))])
+    assert float(1 + F(1, 2 ** 54)) == 1.0
+    for order in ([A], []):
+        with pytest.raises(solve.Infeasible, match="infeasible exactly"):
+            solve._solve_axis(rows, [A], order, "width", {})
+
+
+def test_a_split_accepts_a_feasible_piece_only_with_an_exact_point():
+    """`_refute`'s float residual proposes the alternative x >= 1 + 2^-54 next to x <= 1 as satisfied; without an exact
+    point the piece is split, refuted exactly, and the conflict is named."""
+    exact = [({0: F(1)}, F(1)), ({0: F(-1)}, -(1 + F(1, 2 ** 54)))]
+    elements = [[exact[0]], [exact[1], exact[1]]]
+    found, piece = solve._refute(elements, [0, 1], 1, {}, [], exact=True)
+    assert piece is None and found == {0, 1}

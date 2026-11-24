@@ -52,7 +52,7 @@ from .claims import (ADAM_DAMPING, ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE,
                      ROTATED_DAMPING, ROTATED_RANK_ONE, SGD_MOMENTUM, SIGN_STEP, SPECTRAL_ENTRY_SCALE,
                      WEIGHT_DECAY_EQUILIBRIUM)
 from .errors import DerivationError, FirstStepRefused, LimitRefusal, UnsupportedMeasurementError, reraise_prefixed
-from .exponents import ONE, Mono, Scale, is_mono, mono_min, ray_label, witness
+from .exponents import ONE, Mono, Scale, frac, is_mono, mono_min, ray_label, witness
 from .grades import Expression, Formed, Grade, Homogeneity, Norm, State
 from .gradient_spectrum import GAUSSIAN_GRADIENT, spread_exponent
 from .linear_filter import Filter
@@ -1738,7 +1738,8 @@ class RankReading:
         stated = self.stated
         claim = (FULL_RANK_GRADIENT if FULL_RANK_GRADIENT in self.premises else RANK_READING).name
         return tuple(Crossover(tensor, "delta", c.axis, claim, "alternatives", c.derived, c.other,
-                               c.counts, c.ratio, 1, constant, (), True, stated, c.holds, regime)
+                               c.counts, c.ratio, 1, None if constant is None else Fraction(constant), (), True, stated,
+                               c.holds, regime)
                      for c, constant, regime in self.bounds)
 
 
@@ -1861,7 +1862,7 @@ def read_rank(geometry: ParamGeometry, lifted_by: Transform | None) -> RankReadi
                                                                        for term in ends)
     rank: str | ExactRank = "full" if fan else ExactRank.reading(size)
     if not fan and size == ONE and all(term.base == 1 for term in ends):
-        if lifted_by is None or ((bounds := lag_bounds(lifted_by, 1)) is not None and memoryless(lifted_by, 1)):
+        if lifted_by is None or memoryless(lifted_by, 1):
             rank = "one"
     derived = tuple((axis, size.get(axis)) for axis in axes)
     crossings = tuple(c for axis, term in limits for c in _crossings(axis, term, terms))
@@ -2444,8 +2445,8 @@ class Kronecker(Transform):
     blocks' contributions to an output add coherently (Qiu et al. B.5), so the action stays aligned.
     ``rank``: R as `Orthogonal`'s. Vectors run Adam. Executed unblocked: EMA statistics, inverse roots every
     ``every`` steps."""
-    e_left: float = 0.25
-    e_right: float = 0.25
+    e_left: Fraction = Fraction(1, 4)       # exact rationals: a float is read as the rational it is (`frac`)
+    e_right: Fraction = Fraction(1, 4)
     block: tuple[Mono, Mono] | None = None
     rank: str | Mono = "full"
     every: int = 10          # executed: steps between inverse roots
@@ -2470,6 +2471,8 @@ class Kronecker(Transform):
             raise ValueError(f"transform {self.name}: unknown memory class {self.memory_class!r}") from None
         object.__setattr__(self, "memory_class", memory)
         object.__setattr__(self, "rank", _checked_rank("Kronecker", self.rank, self.block))
+        for side in ("e_left", "e_right"):
+            object.__setattr__(self, side, frac(getattr(self, side)))
 
     @functools.cached_property
     def _grams(self) -> tuple[Expression, Expression]:
@@ -2482,7 +2485,7 @@ class Kronecker(Transform):
     @functools.cached_property
     def output(self):
         left, right = self._grams
-        return left ** -Fraction(str(self.e_left)) * MOMENTUM * right ** -Fraction(str(self.e_right))
+        return left ** -self.e_left * MOMENTUM * right ** -self.e_right
 
     @property
     def name(self):
@@ -2503,7 +2506,7 @@ class Kronecker(Transform):
 
     @property
     def _powers(self) -> Fraction:
-        return Fraction(str(self.e_left)) + Fraction(str(self.e_right))
+        return self.e_left + self.e_right
 
     @property
     def row_blocks(self):
@@ -2544,7 +2547,7 @@ class Kronecker(Transform):
         return out
 
     def entry(self, g, fi, fo):
-        lam_power = self._lam(g, fi, fo) * (self.e_left + self.e_right)
+        lam_power = self._lam(g, fi, fo) * self._powers
         if self.rank == "one":
             (out,) = KRONECKER_RANK_ONE.exponent(entry=g, lam_power=lam_power)
             return out
@@ -2576,7 +2579,7 @@ class Kronecker(Transform):
         vals, vecs = torch.linalg.eigh(stat + eps * eye)
         return (vecs * vals.clamp_min(eps).pow(-power)) @ vecs.T
 
-    def execute(self, g, state, t, betas, eps, *, weight=None):
+    def execute(self, g, state, t, betas, eps, *, weight=None):  # boundary: float — executed inverse roots
         self._executed()
         import torch
 
@@ -2592,8 +2595,8 @@ class Kronecker(Transform):
         m_correction = _bias_correction(state, "m", b1)
         working = working_dtype(self.formed, g.dtype)
         if (t - 1) % self.every == 0:
-            state["PL"] = self.inverse_root((state["L"] / stat_correction).to(working), self.e_left, eps)
-            state["PR"] = self.inverse_root((state["R"] / stat_correction).to(working), self.e_right, eps)
+            state["PL"] = self.inverse_root((state["L"] / stat_correction).to(working), float(self.e_left), eps)
+            state["PR"] = self.inverse_root((state["R"] / stat_correction).to(working), float(self.e_right), eps)
         return (state["PL"] @ (state["m"] / m_correction).to(working) @ state["PR"]).to(g.dtype)
 
     def first_step(self, law, betas):
@@ -2607,7 +2610,7 @@ class Kronecker(Transform):
         if self.block is not None:
             raise FirstStepRefused("first-step coefficients of blocked Shampoo: each block has its own gradient spectrum")
         from .step_constants import spectral_response
-        return spectral_response(law, 1.0 - 2.0 * (self.e_left + self.e_right))
+        return spectral_response(law, float(1 - 2 * self._powers))
 
     def momentum_filter(self, betas):
         return Filter.ema(betas[0])     # a non-executed variant's is declared (`DECLARED_MOMENTUM_FILTER`)
@@ -3308,8 +3311,8 @@ ADAM = Chain(Elementwise(), "adam")
 LION = Chain(Elementwise(damped=False), "lion")       # also sign descent: same rules
 ADAM_MINI = Chain(Elementwise(moment="block"), "adam_mini")
 MUON = Chain(Orthogonal(), "muon")
-SHAMPOO = Chain(Kronecker(0.25, 0.25), "shampoo")
-SHAMPOO2 = Chain(Kronecker(0.5, 0.5), "shampoo2")
+SHAMPOO = Chain(Kronecker(Fraction(1, 4), Fraction(1, 4)), "shampoo")
+SHAMPOO2 = Chain(Kronecker(Fraction(1, 2), Fraction(1, 2)), "shampoo2")
 SOAP = Chain(Rotated(True, True), "soap")
 
 

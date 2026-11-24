@@ -227,6 +227,10 @@ def combination(rows: Sequence[Row], dual: dict[int, Fraction]) -> dict[int, Fra
     return {i: Fraction(num, den) for i, (num, den) in sums.items()}
 
 
+class Inexact(ValueError):
+    """HiGHS's float answer has no exact reconstruction (its rows are the exact ones rounded): no verdict either way."""
+
+
 def exact_dual(rows: Sequence[Row], fixed: Collection[int], form: dict[int, Fraction],
                multipliers: Sequence[float]) -> dict[int, Fraction]:
     """Exact multipliers y >= 0 with sum_r y_r form_r = ``form`` off the fixed coordinates (they bound ``form`` over
@@ -254,6 +258,8 @@ def exact_dual(rows: Sequence[Row], fixed: Collection[int], form: dict[int, Frac
 
     def basic_support():
         from scipy.optimize import linprog
+        if not used:
+            raise Inexact("could not repair dual multipliers: HiGHS's dual is zero")
 
         column = {i: k for k, i in enumerate(free)}
         entries = [(float(c), column[i], k) for k, r in enumerate(used) for i, c in rows[r][0].items() if i in column]
@@ -262,7 +268,7 @@ def exact_dual(rows: Sequence[Row], fixed: Collection[int], form: dict[int, Frac
         result = linprog(np.zeros(len(used)), A_eq=matrix, b_eq=[float(form.get(i, 0)) for i in free],
                          bounds=(0, None), method="highs-ds")
         if not result.success:
-            raise ValueError("could not repair dual multipliers: no basic dual on their support")
+            raise Inexact("could not repair dual multipliers: no basic dual on their support")
         return [used[k] for k, value in enumerate(result.x) if value > 0]
 
     def valid(candidate):
@@ -272,7 +278,7 @@ def exact_dual(rows: Sequence[Row], fixed: Collection[int], form: dict[int, Frac
     if not valid(repaired):
         repaired = solved_on(basic_support())
     if not valid(repaired):
-        raise ValueError("could not repair dual multipliers")
+        raise Inexact("could not repair dual multipliers")
     return {r: value for r, value in repaired.items() if value}
 
 
@@ -295,10 +301,10 @@ def vertex(rows: Sequence[Row], fixed: dict[int, Fraction], values: Sequence[flo
                  for (form, bound), gap in zip(rows, slack) if abs(gap) < TOL]
     repaired = solve_exact(equations, free)
     if repaired is None:
-        raise ValueError("could not reconstruct exact primal point")
+        raise Inexact("could not reconstruct exact primal point")
     point = [fixed[i] if i in fixed else repaired[i] for i in range(n)]
     if not satisfies(rows, point):
-        raise ValueError("reconstructed primal point is infeasible")
+        raise Inexact("reconstructed primal point is infeasible")
     return point
 
 
@@ -310,7 +316,7 @@ def recession(rows: Sequence[Row], n: int, fixed: dict[int, Fraction],
     zero = dict.fromkeys(fixed, Fraction(0))
     found, ray = Polyhedron(rows, n).maximize({}, fixed), Polyhedron(cone, n).maximize({}, zero)
     if not (found.optimal and ray.optimal):
-        raise ValueError(f"no point ({found.status}) or no ray ({ray.status})")
+        raise Inexact(f"no point ({found.status}) or no ray ({ray.status})")
     return rational_point(rows, fixed, found.x), rational_point(cone, zero, ray.x)
 
 
@@ -322,27 +328,7 @@ def farkas_support(rows: Sequence[Row], n: int, fixed: dict[int, Fraction],
                    cost: Sequence[float]) -> list[int] | None:
     """Float support of a Farkas witness that ``rows`` are infeasible with ``fixed`` coordinates (None when they are
     feasible); among witnesses, one minimising ``cost``. HiGHS directly: `linprog`'s overhead dominated small LPs."""
-    free = {i: k for k, i in enumerate(i for i in range(n) if i not in fixed)}
-    start, index, data = [0], [], []        # column r: row r's free coefficients, then its adjusted bound
-    for row in rows:
-        entries = sorted((free[i], c) for i, c in row[0].items() if i in free)
-        index.extend(k for k, _ in entries)
-        data.extend(_float(c) for _, c in entries)
-        num, den = _adjusted(row, fixed)
-        if num:
-            index.append(len(free))
-            data.append(num / den)
-        start.append(len(index))
-    lp = highspy.HighsLp()
-    lp.num_col_, lp.num_row_ = len(rows), len(free) + 1
-    lp.col_cost_ = np.array(cost, dtype=float)
-    lp.col_lower_, lp.col_upper_ = np.zeros(len(rows)), np.full(len(rows), highspy.kHighsInf)
-    lp.row_lower_ = lp.row_upper_ = np.concatenate([np.zeros(len(free)), [-1.0]])
-    lp.a_matrix_.format_ = highspy.MatrixFormat.kColwise
-    lp.a_matrix_.start_ = np.array(start, dtype=np.int32)
-    lp.a_matrix_.index_, lp.a_matrix_.value_ = np.array(index, dtype=np.int32), np.array(data, dtype=float)
-    model = _one_shot()
-    model.passModel(lp)
+    model = _farkas_model(rows, n, fixed, np.array(cost, dtype=float), balanced=False)
     status = highs_status(model)
     if status == highspy.HighsModelStatus.kInfeasible:      # exactly when the rows are feasible
         return None
@@ -351,12 +337,50 @@ def farkas_support(rows: Sequence[Row], n: int, fixed: dict[int, Fraction],
     return [r for r, value in enumerate(model.getSolution().col_value) if value > 0]     # nonbasic: exact zeros
 
 
+def _balanced_support(rows: Sequence[Row], n: int, fixed: dict[int, Fraction]) -> list[int] | None:
+    """The support of a y >= 0, sum y = 1, A^T y = 0 minimising b^T y where that minimum is at most 0 in floats: a
+    witness proposal for rows whose bounds round to a feasible system (x <= 1, x >= 1 + 2^-54); None otherwise."""
+    bounds = np.array([_float(Fraction(*_adjusted(row, fixed))) for row in rows])
+    model = _farkas_model(rows, n, fixed, bounds, balanced=True)
+    if highs_status(model) != highspy.HighsModelStatus.kOptimal or model.getInfo().objective_function_value > 0:
+        return None
+    return [r for r, value in enumerate(model.getSolution().col_value) if value > 0]
+
+
+def _farkas_model(rows: Sequence[Row], n: int, fixed: dict[int, Fraction], cost: np.ndarray, balanced: bool):
+    """HiGHS over y >= 0 with A^T y = 0 on the free coordinates and b^T y = -1 (or, ``balanced``, sum y = 1)."""
+    free = {i: k for k, i in enumerate(i for i in range(n) if i not in fixed)}
+    start, index, data = [0], [], []        # column r: row r's free coefficients, then its adjusted bound (or 1)
+    for row in rows:
+        entries = sorted((free[i], c) for i, c in row[0].items() if i in free)
+        index.extend(k for k, _ in entries)
+        data.extend(_float(c) for _, c in entries)
+        num, den = _adjusted(row, fixed)
+        if balanced or num:
+            index.append(len(free))
+            data.append(1.0 if balanced else num / den)
+        start.append(len(index))
+    lp = highspy.HighsLp()
+    lp.num_col_, lp.num_row_ = len(rows), len(free) + 1
+    lp.col_cost_ = cost
+    lp.col_lower_, lp.col_upper_ = np.zeros(len(rows)), np.full(len(rows), highspy.kHighsInf)
+    lp.row_lower_ = lp.row_upper_ = np.concatenate([np.zeros(len(free)), [1.0 if balanced else -1.0]])
+    lp.a_matrix_.format_ = highspy.MatrixFormat.kColwise
+    lp.a_matrix_.start_ = np.array(start, dtype=np.int32)
+    lp.a_matrix_.index_, lp.a_matrix_.value_ = np.array(index, dtype=np.int32), np.array(data, dtype=float)
+    model = _one_shot()
+    model.passModel(lp)
+    return model
+
+
 def infeasibility_witness(rows: Sequence[Row], n: int,
                           fixed: dict[int, Fraction]) -> dict[int, Fraction]:
     """Return an exact Farkas witness that ``rows`` are infeasible with ``fixed`` coordinates."""
     if not rows:
         raise FeasibleRows("no rows")
     support = farkas_support(rows, n, fixed, [0.0] * len(rows))
+    if support is None:     # HiGHS's rounded rows are feasible; the exact ones may not be
+        support = _balanced_support(rows, n, fixed)
     if support is None:
         raise FeasibleRows("the rows are feasible")
     forms = ({r: rows[r][0][i] for r in support if i in rows[r][0]} for i in range(n) if i not in fixed)
@@ -364,7 +388,7 @@ def infeasibility_witness(rows: Sequence[Row], n: int,
     equations.append(({r: adjusted(rows[r], fixed) for r in support}, Fraction(-1)))
     repaired = solve_exact(equations, support)
     if repaired is None or any(value < 0 for value in repaired.values()):
-        raise ValueError("could not repair an infeasibility witness")
+        raise Inexact("could not repair an infeasibility witness")
     return {r: value for r, value in repaired.items() if value}
 
 

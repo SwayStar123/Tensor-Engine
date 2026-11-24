@@ -1,10 +1,10 @@
 """Certified rounding of positive reals given by their logs. `rounded` returns the float e^log rounds to (half-even),
-`product` that of prod x^g (`scaled_power`: x y^g), `sign_of_log` decides it against 1 (`exceeds_one`), `equals_one`
-and `product_is_one` decide exact equalities, `exact_power` gives x^g where it is rational. A log is an interval in
-private Decimal contexts at doubling precision: +, -, x, / rounded outward, ln and exp (correctly rounded half-even)
-widened by one step, a rational past 3 x digits bits by its top bits. A float is returned only once both ends of the
-value's interval round to it (opposite signed zeros and infinities disagree), or to adjacent floats whose midpoint is
-decided exactly to be the value; past CAP digits the value is refused as undecided, never guessed.
+`product` that of prod x^g, `bound` its outward rounding, `sign_of_log` decides it against 1, `product_is_one`
+decides exact equality, `exact_power` gives x^g where it is rational. A log is an interval in private Decimal
+contexts at doubling precision: +, -, x, / rounded outward, ln and exp (correctly rounded half-even) widened by one
+step, a rational past 3 x digits bits by its top bits. A float is returned only once both ends of the value's
+interval round to it (opposite signed zeros and infinities disagree), or to adjacent floats whose midpoint is decided
+exactly to be the value; past CAP digits the value is refused as undecided, never guessed.
 
 The domain: a product of at most TERMS factors x^g, each x a positive rational of at most OPERAND_BITS bits (numerator
 and denominator), each g a rational whose numerator and denominator are at most 2^EXPONENT_BITS, |log2 of the
@@ -47,30 +47,6 @@ def _root(n: int, k: int) -> int | None:
 def _no_root(z: Fraction, k: int) -> bool:
     """z is no k-th power: a part above 1 has at most k bits (a k-th power of b >= 2 has more)."""
     return k > 1 and any(n > 1 and k >= n.bit_length() for n in (z.numerator, z.denominator))
-
-
-def _is_power(z: Fraction, b: Fraction, k: int) -> bool:
-    """z == b^k (k >= 1); a bit-length bound rejects a power larger than z before computing it."""
-    size = b.numerator.bit_length() + b.denominator.bit_length() - 2
-    return size * k <= z.numerator.bit_length() + z.denominator.bit_length() and z == b ** k
-
-
-def equals_one(x: Fraction, y: Fraction, g: Fraction) -> bool | None:
-    """x y^g == 1 exactly (x, y > 0). With g = p / q in lowest terms x^q y^p = 1 forces y = b^q and x = b^-p for a
-    rational b (q | v_l(y) at every prime l); b is the root of the cheaper side (root order times operand bits: y's
-    q-th, or the |p|-th of 1/x for p > 0, of x for p < 0), the other side checked as its power; None where that root
-    costs more than ROOT_BUDGET. Either side's root failing at no cost (`_no_root`) decides False first."""
-    p, q = g.numerator, g.denominator
-    if p == 0:
-        return x == 1
-    sides = ((y, q), (1 / x if p > 0 else x, abs(p)))
-    if any(_no_root(z, k) for z, k in sides):
-        return False
-    (z, k), (w, j) = sorted(sides, key=lambda side: side[1] * _bits(side[0]))
-    if k > 1 and k * _bits(z) > ROOT_BUDGET:
-        return None
-    num, den = _root(z.numerator, k), _root(z.denominator, k)
-    return num is not None and den is not None and _is_power(w, Fraction(num, den), j)
 
 
 def exact_power(x: Fraction, g: Fraction) -> Fraction | None:
@@ -353,13 +329,3 @@ def sign_of_log(terms: list[Term]) -> int:
         low, high = log(a)
         if low > 0 or high < 0:
             return 1 if low > 0 else -1
-
-
-def scaled_power(x: Fraction, y: Fraction, g: Fraction) -> float:
-    """x y^g (x, y > 0) rounded (`product`)."""
-    return product([(x, Fraction(1)), (y, g)])
-
-
-def exceeds_one(x: Fraction, y: Fraction, g: Fraction) -> bool:
-    """x y^g > 1 (x, y > 0), decided (`sign_of_log`)."""
-    return sign_of_log([(x, Fraction(1)), (y, g)]) > 0

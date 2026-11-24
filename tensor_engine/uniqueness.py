@@ -61,7 +61,7 @@ from . import solve
 from .claims import solver_certificates as sc
 from .errors import CertificateValidationError, DerivationError
 from .exponents import Mono, Var
-from .lp import (Polyhedron, Row, dot, exact_dual, infeasibility_witness, rational, rational_point, recession,
+from .lp import (Inexact, Polyhedron, Row, dot, exact_dual, infeasibility_witness, rational, rational_point, recession,
                  solve_exact, vertex)
 
 REPORTED = ("sigma", "mu", "alpha")     # the quantities `derive` reports per parameter / multiplier
@@ -176,7 +176,7 @@ def _exact_dual(rows: list[Row], fixed, form, multipliers) -> dict[int, Fraction
     """`lp.exact_dual` of HiGHS's multipliers, None where they do not repair."""
     try:
         return exact_dual(rows, fixed, form, multipliers)
-    except ValueError:
+    except Inexact:
         return None
 
 
@@ -185,7 +185,7 @@ def _beyond(rows: list[Row], n: int, fixed, form, limit) -> list[Fraction] | Non
     unboundedness is not made exact."""
     try:
         start, ray = recession(rows, n, fixed, form)
-    except ValueError:
+    except Inexact:
         return None
     step = max(Fraction(0), limit + 1 - dot(form, start))
     return [p + step * d for p, d in zip(start, ray)]
@@ -277,7 +277,7 @@ class Space:
         for exact in (rational_point, vertex):
             try:
                 point = exact(rows, fixed, result.x)
-            except ValueError:
+            except Inexact:
                 continue
             value = dot(form, point)
             if value > limit:

@@ -329,7 +329,7 @@ def _crossover(c: Crossover) -> dict:
             "base": [{"input": b.input, "what": b.what, "size": _mono_data(b.size), "base": b.base, "bound": b.bound}
                      for b in c.base],
             "crossover": "inf" if c.crossover == math.inf else c.crossover,    # JSON has no infinity
-            "power": c.power, "constant": c.constant, "unit": list(c.unit),
+            "power": c.power, "constant": None if c.constant is None else str(c.constant), "unit": list(c.unit),
             "conservative": c.conservative, "under": [_stated(a) for a in c.under], "holds": c.holds,
             "regime": c.regime}
 
@@ -345,7 +345,8 @@ def _load_crossover(c) -> Crossover:
         _rational(c["dropped"], "crossovers.dropped"),
         tuple(BaseCount(b["input"], b["what"], _decode_monomial_expression(b["size"], "crossovers.base.size"),
                         b["base"], b["bound"]) for b in c["base"]),
-        _crossover_ratio(c["crossover"]), c["power"], c["constant"], tuple(c["unit"]),
+        _crossover_ratio(c["crossover"]), c["power"],
+        None if c["constant"] is None else _rational(c["constant"], "crossovers.constant"), tuple(c["unit"]),
         c["conservative"],
         tuple(_load_stated(a, "crossovers.under") for a in c["under"]), c["holds"], c["regime"])
 

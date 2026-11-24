@@ -72,7 +72,7 @@ class Crossover:
     base: tuple[BaseCount, ...]
     crossover: float | None
     power: int
-    constant: float | None
+    constant: Fraction | None
     unit: tuple[str, ...]
     conservative: bool
     under: tuple[Stated, ...] = ()
@@ -163,7 +163,7 @@ class Crossover:
             at = f"{self.crossover:.4g}x the base {self.axis}"
         else:
             at = f"~1e{round(math.log10(self.crossover))}x the base {self.axis}"    # a unit reading: its magnitude
-        constant = "unit, not derived" if self.constant is None else f"{self.constant:.4g}"
+        constant = "unit, not derived" if self.constant is None else f"{float(self.constant):.4g}"
         unit = f"; {', '.join(self.unit)} read at 1" if self.unit else ""
         kind = (f"; its terms are {self.kind}" if self.kind != "identity"
                 else "".join(f"; identity under {a.name}" for a in self.under))
@@ -521,7 +521,7 @@ def _pair(claim, inputs, ray, j: int, k: int, gap: Fraction, counts: tuple[BaseC
     crossover = None
     if all(c.base is not None for c in read.values()):      # prod base^-diff/gap constant^-1/(power gap), rounded up
         terms = [(Fraction(c.base), -Fraction(diff[name]) / gap) for name, c in read.items()]
-        crossover = certified.bound([*terms, (Fraction(constant or 1), -1 / (claim.power * gap))], True)
+        crossover = certified.bound([*terms, (constant or Fraction(1), -1 / (claim.power * gap))], True)
     conservative = (claim.terms_kind == "identity" and constant is not None and not unit
                     and all(diff[name] < 0 for name, c in read.items() if c.bound))
     return fixed, crossover, claim.power, constant, unit, conservative

@@ -102,8 +102,8 @@ from .counts import CountAnalysis, absolute, count_scale, layout_lead, position_
 from .graph import AVERAGED, Dim, Graph, Op, Param, Tensor, along_scale, total_size
 from .lp import Certificate as SolveCertificate
 from .lp import Polyhedron, SearchCertificate, SearchNode, highs_status
-from .lp import (FeasibleRows, Row, adjusted, dot, exact_dual, farkas_support, infeasibility_witness, rational_point,
-                 recession)
+from .lp import (FeasibleRows, Inexact, Row, adjusted, dot, exact_dual, farkas_support, infeasibility_witness,
+                 rational_point, recession)
 from .lp import verify as verify_certificate
 from .norm_ball import ball_effects, manifold_issues
 from .overdrive import overdrive_issues
@@ -2723,13 +2723,29 @@ def _refute(elements, subset: list[int], n: int, pins: dict[int, Fraction], core
             return {e for e, _ in core}, None
         rows = [elements[e][k] for e, k in chosen]
         result = Polyhedron(rows, n).maximize({}, pins)
+
+        def refuted(support: list[int]):
+            read = {i for r in support for i in rows[r][0]}
+            cores.append((frozenset(chosen[r] for r in support), {i: x for i, x in pins.items() if i in read}))
+            return {chosen[r][0] for r in support}, None
+
+        def inexact(piece: list) -> ValueError | None:      # HiGHS's point made exact: a float "feasible" is no verdict
+            try:
+                rational_point(piece, pins, result.x)
+            except Inexact as error:
+                return error
+            return None
         if not result.optimal:
             support = witness(rows, chosen)
             if support is None:
                 raise ValueError(f"the Farkas system finds rows feasible that HiGHS calls {result.status}")
-            read = {i for r in support for i in rows[r][0]}
-            cores.append((frozenset(chosen[r] for r in support), {i: x for i, x in pins.items() if i in read}))
-            return {chosen[r][0] for r in support}, None
+            return refuted(support)
+        if (error := inexact(rows)) is not None:
+            try:
+                return refuted(list(infeasibility_witness(rows, n, pins)))
+            except FeasibleRows:
+                raise ValueError(f"rows HiGHS finds feasible have no exact point ({error}) nor an exact "
+                                 "witness") from error
         if not pending:
             return None, rows
 
@@ -2739,11 +2755,13 @@ def _refute(elements, subset: list[int], n: int, pins: dict[int, Fraction], core
         selected = []
         for split in pending:
             row, minimum = min(((row, level(row)) for row in elements[split]), key=lambda item: item[1])
-            if minimum > 1e-9:
+            if minimum > 1e-9:      # a proposal: the piece is accepted only with an exact point
                 break
             selected.append(row)
         else:
-            return None, rows + selected
+            if inexact(rows + selected) is None:
+                return None, rows + selected
+            split = pending[0]
         rest = [e for e in pending if e != split]
         used = {split}
         for k in range(len(elements[split])):
@@ -2878,12 +2896,12 @@ def _lexicographic_solve(rows, variables: list[Var], order: list[Var], axis: str
         previous = i
         status = highs_status(model)
         if status == highspy.HighsModelStatus.kUnbounded:
-            try:        # the status exactly; the hint (the moved variables, a split's order only) is HiGHS's ray
-                recession(exact_rows, len(variables), fixed_indices, {i: Fraction(1)})
+            try:        # the status and the moved variables (a split's order) from an exact point and ray
+                _, ray = recession(exact_rows, len(variables), fixed_indices, {i: Fraction(1)})
             except ValueError as error:
                 raise _undecided(axis, v, "unbounded", error) from error
-            raise Unbounded(f"{v} is unbounded: it does not affect any constrained tensor", _ray(model, variables),
-                            axis=axis)
+            raise Unbounded(f"{v} is unbounded: it does not affect any constrained tensor",
+                            frozenset(u for u, d in zip(variables, ray) if d), axis=axis)
         if status != highspy.HighsModelStatus.kOptimal:
             name = model.modelStatusToString(status)
             _certify_infeasible(exact_rows, len(variables), requested_pins, axis, v, name)
@@ -2913,8 +2931,12 @@ def _lexicographic_solve(rows, variables: list[Var], order: list[Var], axis: str
         raise _infeasible(constraint_set, rows, variables, pinned, axis, name)
     try:        # every stage's bound is attained: an exact point of the rows at all of them
         primal = rational_point(exact_rows, fixed_indices, model.getSolution().col_value)
-    except ValueError as error:
-        raise CertificateValidationError(f"[{axis}] the exact bounds are not attained: {error}") from error
+    except Inexact as error:      # HiGHS's rows are the exact ones rounded: they can be feasible where these are not
+        try:
+            infeasibility_witness(exact_rows, len(variables), requested_pins)
+        except (Inexact, FeasibleRows):
+            raise CertificateValidationError(f"[{axis}] the exact bounds are not attained: {error}") from error
+        raise _infeasible(constraint_set, rows, variables, pinned, axis, "infeasible exactly (HiGHS: optimal)")
     certificates = _solve_certificates.get()
     if certificates is not None:
         requested_objectives = [index[v] for v in order if v not in pinned]
@@ -2936,16 +2958,6 @@ def _lexicographic_solve(rows, variables: list[Var], order: list[Var], axis: str
             raise CertificateValidationError(f"[{axis}] invalid solve certificate: {'; '.join(problems)}")
         certificates.append(certificate)
     return solution
-
-
-def _ray(model: highspy.Highs, variables: list[Var]) -> frozenset:
-    """The variables moved by a direction along which the objective is unbounded (solved again without presolve, which
-    HiGHS needs to return a ray): a hint ordering an exhaustive split, decided nothing by."""
-    model.setOptionValue("presolve", "off")
-    model.run()
-    model.setOptionValue("presolve", "choose")
-    _, has_ray, ray = model.getPrimalRay()
-    return frozenset(v for v, x in zip(variables, ray) if abs(x) > 1e-9) if has_ray else frozenset()
 
 
 def _undecided(axis, v, status: str, error: Exception) -> CertificateValidationError:

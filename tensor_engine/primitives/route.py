@@ -39,7 +39,7 @@ import sys
 from collections.abc import Iterator
 from fractions import Fraction
 
-from .. import provenance, rulelang, rules
+from .. import certified, provenance, rulelang, rules
 from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, COEFFICIENT_GRADIENT_INDEPENDENCE, EXPERT_CONTRAST,
                            JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, RESONANT_BASE_CONSTANTS, ROUTE_CROSSING,
                            ROUTE_MARGIN, ROUTED_SELECTION, ROUTER_MAXIMALITY, ROUTER_OWN_DESCENT, SUMMED_ROUTER_UPDATE,
@@ -785,9 +785,10 @@ def selection_crossovers(op: Op, graph: Graph) -> tuple[Crossover, ...]:
                         "(P k / N)", size, selected),
               BaseCount("positions", "positions per step (P)", uses, base))
     return tuple(Crossover(op.output.name, "delta", axis, ROUTED_SELECTION.name, "coverage", Fraction(0),
-                           size.get(axis), counts,
-                           None if selected is None else selected ** (-1 / float(size.get(axis))),
-                           1, 1.0, (), False, (ROUTED_SELECTION, BALANCED_EXPOSURE), "below")    # power, constant inert
+                           size.get(axis), counts,          # its power and constant are inert
+                           None if selected is None else certified.bound([(Fraction(selected), -1 / size.get(axis))],
+                                                                         False),
+                           1, Fraction(1), (), False, (ROUTED_SELECTION, BALANCED_EXPOSURE), "below")
                  for axis in sorted(size.axes) if size.get(axis) < 0)
 
 
