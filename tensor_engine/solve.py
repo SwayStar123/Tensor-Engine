@@ -68,8 +68,8 @@ from typing import TYPE_CHECKING
 import highspy
 import numpy as np
 
-from . import (absorption, backward_scale, coordinates, copies, crossover, fixpoint, measurable, parts, primitives,
-               rule_memo, rules)
+from . import (absorption, backward_scale, coordinates, copies, crossover, entrywise_cones, fixpoint, measurable, parts,
+               primitives, rule_memo, rules)
 from .crossover import Crossover, Rise
 from .primitives.base import loss_key_count, pairwise_contractions, unknown_value
 from .primitives.concat import contracts_joined_axis
@@ -8140,6 +8140,8 @@ def _backward(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScal
     repeated = _repeated_reads(graph, ctx.assumptions)
     stream_of = {op: graph.stream_of(op.output).name for op in graph.ops if _in_stream(op)}
     ignored = loss_ignored(graph)
+    summed = tuple(c for c in entrywise_cones.cones(graph).values()
+                   if not c.reads & drop and not any(read in repeated for read in c.reads) and _vanishing(fwd[c.source]))
 
     def sweep(state, checking=True):
         target = ctx
@@ -8148,7 +8150,7 @@ def _backward(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScal
             target.checking = False
         with nullcontext() if checking else unlogged():
             grad, centered, reads = _backward_sweep(graph, fwd, scales, target, repeated, stream_of, state, ignored,
-                                                    seeds, symmetry, drop)
+                                                    seeds, symmetry, drop, summed)
         target.certified_map = bool(freed())     # its rules run rule sets or shipped copy rules (`check_rule_sets`)
         updated: dict = {}
         for op, stream in stream_of.items():
@@ -8165,7 +8167,7 @@ def _backward(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScal
         if earliest == state:
             return grad, centered
         return _backward_sweep(graph, fwd, scales, ctx, repeated, stream_of, earliest, ignored, seeds, symmetry,
-                               drop)[:2]
+                               drop, summed)[:2]
 
     streams: dict = {}               # stream -> gradient; (stream, axis) -> centered part
     count, capped = 0, ""
@@ -8210,16 +8212,22 @@ def _backward(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScal
 
 def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: dict, streams: dict,
                     ignored: frozenset[str], seeds: dict[Tensor, list[Mono]] | None = None, symmetry=None,
-                    drop: frozenset = frozenset()):
+                    drop: frozenset = frozenset(), summed: tuple = ()):
     """One reverse sweep of `_backward`, with the streams' gradients (and centered parts) of the previous sweep; the
     tensors the loss is invariant to (``ignored``, `onset.loss_ignored`) have none; the edges ``drop`` (id(op), input
-    index) pass none (`_attained_by_order`). Also returns, by history stream start, what each of its reads sends it
-    per copy (`_earliest`)."""
+    index) pass none (`_attained_by_order`). A vanishing source of the cones ``summed`` (`entrywise_cones`) reads each
+    exit's gradient times its own scale to the exit's order, not its paths' max. Also returns, by history stream
+    start, what each of its reads sends it per copy (`_earliest`)."""
     contributions: dict[Tensor, list[Mono]] = {t: [] for t in graph.tensors.values()}
     reads: dict[Op, list] = {}                   # history stream start -> its reads' gradients per copy
     parts: dict[tuple, list[Mono]] = {}           # (tensor, axis) -> centered contributions
     axes = (lambda t: frozenset()) if symmetry is None else symmetry.axes
     seeded = seeds is not None
+    cut = frozenset().union(*(c.reads for c in summed))
+    exits: dict[Tensor, list[tuple[Tensor, int]]] = {}
+    for c in summed:
+        for e, k in c.orders.items():
+            exits.setdefault(e, []).append((c.source, k))
     if seeds is None:
         seeds = {t: [ONE] for t in graph.loss_inputs}   # unit per-entry loss seed, including auxiliary losses
     for t, values in seeds.items():
@@ -8246,6 +8254,13 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
             centered[(op.output, a)] = mono_max(found) if found else None
         if g is None:
             continue
+        for u, k in exits.get(op.output, ()):          # phi_e'(u) g: u^k g, none at an exact zero u with k > 0
+            if fwd[u] is not None or k == 0:
+                order = ONE if k == 0 else fwd[u] * k
+                contributions[u].append(g + order)
+                for a in axes(u):
+                    if centered.get((op.output, a)) is not None:
+                        parts.setdefault((u, a), []).append(centered[(op.output, a)] + order)
         p = scales[op.param.name] if op.param else None
         factor = ctx.factor(op) if op.has_factor else None
         xs = [fwd[t] for t in op.inputs]
@@ -8256,7 +8271,7 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
             gxs, cxs = rules.copy_backward(op, xs, g, p, factor, ctx.assumptions, ctx.numeric_scales,
                                            symmetry.at(op, fwd[op.output], out))
         for i, (t, gx) in enumerate(zip(op.inputs, gxs)):
-            if gx is None or (id(op), i) in drop:      # no gradient reaches this input (e.g. a stopped one)
+            if gx is None or (id(op), i) in drop or (id(op), i) in cut:  # none, or read by its cone's exits
                 continue
             gains, start = repeated.get((id(op), i), (None, None))
             contributions[t].extend([gx] if gains is None else [gx + gain for gain in gains])
@@ -8272,6 +8287,11 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
                 found = parts.get((t, a), [])
                 centered[(t, a)] = mono_max(found) if found else None
     return grad, centered, reads
+
+
+def _vanishing(x: Mono | Envelope | None) -> bool:
+    """Whether a forward scale is at most Theta(1) on every ray and below it on some (None: exactly zero)."""
+    return x is None or (x.le(ONE) and not ONE.le(x))
 
 
 def keeps_history(start: Op) -> bool:
