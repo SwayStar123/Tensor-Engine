@@ -1,6 +1,6 @@
 import Mathlib.Analysis.Calculus.ParametricIntegral
 import Mathlib.Analysis.SpecialFunctions.Sigmoid
-import TensorEngine.Proofs.TP4bLimits.Dichotomy.Regimes
+import TensorEngine.Proofs.TP4bLimits.Dichotomy.Outcomes
 
 open MeasureTheory ProbabilityTheory Filter Topology
 open scoped BigOperators
@@ -664,7 +664,7 @@ private theorem resonance_step_ae (b η : ℝ) (hφ : ReluLike (shiftedSoftplus 
   The hidden step sends U to U+ηVφ′(U). The trained readout is V/n+ηφ(U)/n².
   The second summand vanishes in the width limit for each fixed η. The uniform
   scaled ReLU error is at most t(|b|+log 2), and φ′ is the positive sigmoid. -/
-/-- The resonant MLP has matching endpoint slopes and a strictly negative large-rate intercept. -/
+/-- The resonant MLP has matching endpoint slopes, a strictly negative large-rate intercept and no operator. -/
 theorem resonant_slopes_can_agree :
     ∃ (b : ℝ) (hφ : ReluLike (shiftedSoftplus b)),
       let E := resonanceExperiment b hφ
@@ -677,7 +677,7 @@ theorem resonant_slopes_can_agree :
         Tendsto (fun η => frozenReadoutStep b η / η) atTop (𝓝 (deriv (frozenReadoutStep b) 0)) ∧
         let c := b * ∫ v : ℝ, max v 0 ∂gaussianReal 0 1
         c < 0 ∧ Tendsto (fun η => frozenReadoutStep b η - η * deriv (frozenReadoutStep b) 0)
-          atTop (𝓝 c) := by
+          atTop (𝓝 c) ∧ ¬ E.OperatorRegime p := by
   obtain ⟨b, hb, hroot⟩ := sigmoid_slope_root
   let hφ := shiftedSoftplus_reluLike b
   let E := resonanceExperiment b hφ
@@ -737,7 +737,19 @@ theorem resonant_slopes_can_agree :
     refine integral_pos_of_integrable_nonneg_nonzero (x := 1) (by fun_prop) hi
       (fun v => le_max_right v 0) ?_
     norm_num
-  refine ⟨mul_neg_of_neg_of_pos hb hpos, ?_⟩
+  have hop : ¬ E.OperatorRegime p := by
+    intro h
+    obtain ⟨k, hk⟩ := E.operator_first_step_linear p h 0 fun η _ => hstep η
+    have hkm : k = m := by
+      refine tendsto_nhds_unique (tendsto_const_nhds.congr' ?_) hlarge
+      filter_upwards [eventually_gt_atTop (0 : ℝ)] with η hη
+      rw [hk η hη, mul_div_cancel_left₀ k hη.ne']
+    have hzero : Tendsto (fun η => frozenReadoutStep b η - η * m) atTop (𝓝 0) := by
+      refine tendsto_const_nhds.congr' ?_
+      filter_upwards [eventually_gt_atTop (0 : ℝ)] with η hη
+      rw [hk η hη, hkm, sub_self]
+    exact (mul_neg_of_neg_of_pos hb hpos).ne (tendsto_nhds_unique hintercept hzero)
+  refine ⟨mul_neg_of_neg_of_pos hb hpos, ?_, hop⟩
   rw [hderiv]
   exact hintercept
 

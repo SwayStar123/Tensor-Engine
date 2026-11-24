@@ -27,6 +27,33 @@ theorem tp4b_stable_faithful_identity_holds : tp4b_stable_faithful_identity :=
 theorem tp4b_fixes_before_active_identity_holds : tp4b_fixes_before_active_identity :=
   @Experiment.fixes_before_active
 
+theorem tp4b_positive_operator_identity_holds : tp4b_positive_operator_identity :=
+  @Experiment.positive_operator
+
+theorem tp4b_nontrivial_iff_identity_holds : tp4b_nontrivial_iff_identity :=
+  @Experiment.nontrivial_iff
+
+theorem tp4b_feature_output_limit_identity_holds : tp4b_feature_output_limit_identity :=
+  @Experiment.feature_output_limit
+
+theorem tp4b_learns_iff_prefix_zero_identity_holds : tp4b_learns_iff_prefix_zero_identity :=
+  @Experiment.learns_iff_prefix_zero
+
+theorem tp4b_feature_iff_zero_identity_holds : tp4b_feature_iff_zero_identity :=
+  @Experiment.feature_iff_zero
+
+theorem tp4b_nonresonant_dichotomy_identity_holds : tp4b_nonresonant_dichotomy_identity :=
+  @Experiment.nonresonant_dichotomy
+
+theorem tp4b_inactive_layer_power_identity_holds : tp4b_inactive_layer_power_identity :=
+  ⟨squared_relu_like.2, @Experiment.inactive_layer_power⟩
+
+theorem tp4b_mup_feature_learning_identity_holds : tp4b_mup_feature_learning_identity :=
+  @Experiment.mup_feature_learning
+
+theorem tp4b_ntp_operator_identity_holds : tp4b_ntp_operator_identity :=
+  @Experiment.ntp_operator
+
 theorem tp4b_endpoint_readout_radius_identity_holds : tp4b_endpoint_readout_radius_identity :=
   AbcdParam.endpoint_readout_radius
 

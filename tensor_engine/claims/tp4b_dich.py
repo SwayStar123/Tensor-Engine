@@ -1,4 +1,4 @@
-"""TP4b abcd stability, neural-tangent limits, clipping and weight decay."""
+"""TP4b abcd stability and dynamical dichotomy, neural-tangent limits, clipping and weight decay."""
 
 from .core import Claim, claim_exports
 
@@ -6,6 +6,7 @@ AREA = "TP4bDich"
 LEAN_MODULES = (
     "TensorEngine.Proofs.TP4bLimits.Clip.BarEnergy",
     "TensorEngine.Proofs.TP4bLimits.Clip.DecayWitness",
+    "TensorEngine.Proofs.TP4bLimits.Dichotomy.Classification",
     "TensorEngine.Proofs.TP4bLimits.Dichotomy.Initialization",
     "TensorEngine.Proofs.TP4bLimits.Dichotomy.Resonance",
 )
@@ -22,7 +23,9 @@ LEAN_OPENS = (
     "private silentLogit from TensorEngine.Proofs.TP4bLimits.Clip.DecayWitness",
 )
 LEAN_UNIVERSES = ("u",)
-EXTRA_THEOREMS = ("TP4bLimits.Clip.clipped_norm", "TP4bLimits.Clip.printed_clip_exceeds_unit")
+EXTRA_THEOREMS = ("TP4bLimits.Clip.clipped_norm", "TP4bLimits.Clip.printed_clip_exceeds_unit",
+                  "TP4bLimits.Experiment.regime_alternatives", "TP4bLimits.Experiment.resonant_exclusion_reduction",
+                  "TP4bLimits.Experiment.learns_after_active")
 
 _NO_RULE = "No rule consumes this claim"
 _SMOOTH = ("The activation is differentiable with pseudo-Lipschitz derivative, and every error coordinate "
@@ -145,6 +148,155 @@ TP4B_FIXES_BEFORE_ACTIVE = Claim(
 """,
 )
 
+TP4B_POSITIVE_OPERATOR = Claim(
+    name="tp4b_positive_operator",
+    used_by=_NO_RULE,
+    statement=("Under the three exponent tests and r > 0, one operator of the error history gives every "
+               "logit increment up to an a.s. vanishing error, for each schedule and time. It reads only "
+               "the current error for memoryless Q and is time independent for layer-independent "
+               "stationary Q [TP4b:1589–1605, 1675–1705]. " + _EXPERIMENT),
+    terms=(),
+    lean_identity="""
+∀ {H d B : ℕ} (E : Experiment H d B) (p : AbcdParam (H+1))
+    (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.TrainBounds) (hr : 0 < p.r),
+  E.OperatorRegime p
+""",
+)
+
+TP4B_NONTRIVIAL_IFF = Claim(
+    name="tp4b_nontrivial_iff",
+    used_by=_NO_RULE,
+    statement=("Under the three exponent tests, some schedule and time have a logit displacement that "
+               "does not vanish a.s. iff the readout radius is zero or a_out+b_out+r = 1 "
+               "[TP4b:1572–1580, Thm 2.8.15]. " + _EXPERIMENT),
+    terms=(),
+    lean_identity="""
+∀ {H d B : ℕ} (E : Experiment H d B) (p : AbcdParam (H+1))
+    (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.TrainBounds),
+  E.Nontrivial p ↔ p.ActiveOutput
+""",
+)
+
+TP4B_FEATURE_OUTPUT_LIMIT = Claim(
+    name="tp4b_feature_output_limit",
+    used_by=_NO_RULE,
+    statement=("Under the three exponent tests and r = 0, every schedule has a deterministic logit "
+               "trajectory starting at zero to which the executed logits converge a.s. at all finite "
+               "times [TP4b:1675–1706, Thm 2.8.19(4)]. Its “the converse is not true” is not "
+               "formalised. " + _EXPERIMENT),
+    terms=(),
+    lean_identity="""
+∀ {H d B : ℕ} (E : Experiment H d B) (p : AbcdParam (H+1))
+    (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.TrainBounds)
+    (hr : p.r = 0) (S : Schedule B), ∃ y : ℕ → Rows B, y 0 = 0 ∧
+      ∀ᵐ z ∂widthLaw H d, ∀ t, Tendsto (fun n => E.f p S t (z n)) atTop (𝓝 (y t))
+""",
+)
+
+TP4B_LEARNS_IFF_PREFIX_ZERO = Claim(
+    name="tp4b_learns_iff_prefix_zero",
+    used_by=_NO_RULE,
+    statement=("Under the three exponent tests, each of the preactivation, activation and two Gram "
+               "observables learns at a hidden layer iff some hidden radius at or below it is zero. The "
+               "right side does not depend on the observable and is monotone in the layer, which is "
+               "Thm 2.8.19(3) [TP4b:1628–1645, 1702]. " + _EXPERIMENT),
+    terms=(),
+    lean_identity="""
+∀ {H d B : ℕ} (E : Experiment H d B) (p : AbcdParam (H+1))
+    (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.TrainBounds)
+    (post kernel : Bool) (l : Fin (H+1)),
+  E.Learns p post kernel l ↔ ∃ j ≤ l, p.radius j.castSucc = 0
+""",
+)
+
+TP4B_FEATURE_IFF_ZERO = Claim(
+    name="tp4b_feature_iff_zero",
+    used_by=_NO_RULE,
+    statement=("Under the three exponent tests, learning at some hidden layer and learning at the last "
+               "are each equivalent to r = 0, and fixing all hidden layers and fixing the last are each "
+               "equivalent to r > 0, for preactivations, activations and both data-by-data Grams. This is "
+               "Thm 2.8.19(1) and (2b–i) [TP4b:1628–1645, 1675–1701]. " + _EXPERIMENT),
+    terms=(),
+    lean_identity="""
+∀ {H d B : ℕ} (E : Experiment H d B) (p : AbcdParam (H+1))
+    (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.TrainBounds) (post kernel : Bool),
+  ((∃ l, E.Learns p post kernel l) ↔ p.r = 0) ∧
+  (E.Learns p post kernel (Fin.last H) ↔ p.r = 0) ∧
+  ((∀ l, E.Fixes p post kernel l) ↔ 0 < p.r) ∧
+  (E.Fixes p post kernel (Fin.last H) ↔ 0 < p.r)
+""",
+)
+
+TP4B_NONRESONANT_DICHOTOMY = Claim(
+    name="tp4b_nonresonant_dichotomy",
+    used_by=_NO_RULE,
+    statement=("Under the three exponent tests and active output, if the readout radius is zero or no "
+               "ReLU-asymptote power δ of the activation makes the feature power Σ δ^(H+1−l) over active "
+               "hidden layers l equal 1, exactly one of feature learning and the error-history operator regime holds. "
+               "This is Corollary 2.8.20 off resonance; the printed proof's exclusion step counts active "
+               "layers instead of this power and compares two slopes that can agree "
+               "[TP4b:1709–1711, 3195–3218, 3236–3264]. " + _EXPERIMENT),
+    terms=(),
+    lean_identity="""
+∀ {H d B : ℕ} (E : Experiment H d B) (p : AbcdParam (H+1))
+    (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.TrainBounds)
+    (hn : p.ActiveOutput) (h : ¬ E.Resonant p), E.ExclusiveRegimes p
+""",
+)
+
+TP4B_INACTIVE_LAYER_POWER = Claim(
+    name="tp4b_inactive_layer_power",
+    used_by=_NO_RULE,
+    statement=("squaredReluExperiment (two hidden layers, squared ReLU, unit input, SGD) is an experiment "
+               "with ReLU asymptote δ=2. For two hidden layers, any activation with that asymptote and a masked example with nonzero input, the tuple with hidden radii 0, 1 and "
+               "readout radius 1 passes the exponent tests and has active output. Its executed first logit "
+               "increment tends a.s. at each fixed positive rate to F(η), and F(η)/η⁴ has a positive limit. "
+               "This corrects the printed power “$\\eta^{e_{L}\\delta}$” = η², which counts active layers "
+               "through “$e_{l}=s_{\\sigma}$” [TP4b:3196–3198, 3209, 3217, 3229, 3252]. " + _EXPERIMENT),
+    terms=(),
+    lean_identity="""
+ReluAsymptote squaredReluExperiment.φ 2 ∧
+∀ {d B : ℕ} (E : Experiment 1 d B) (hδ : ReluAsymptote E.φ 2) (a : Fin B) (ha : ∃ i, E.data a i ≠ 0),
+  let q : AbcdParam 2 := ⟨![0, 0, 1], ![0, 1/2, 0], ![0, 2, 1], 1⟩
+  q.InitStable ∧ q.InitFaithful ∧ q.TrainBounds ∧ q.ActiveOutput ∧
+    q.radius 0 = 0 ∧ q.radius 1 = 1 ∧ q.radius 2 = 1 ∧
+    ∃ F : ℝ → ℝ, ∃ c : ℝ, 0 < c ∧
+      (∀ η : ℝ, 0 < η → Vanishes (fun _ z =>
+        E.f q (Experiment.singleProbe a η) 1 z a - E.f q (Experiment.singleProbe a η) 0 z a - F η)) ∧
+      Tendsto (fun η => F η / η ^ (4 : ℝ)) atTop (𝓝 c)
+""",
+)
+
+TP4B_MUP_FEATURE_LEARNING = Claim(
+    name="tp4b_mup_feature_learning",
+    used_by=_NO_RULE,
+    statement=("The μP table passes the exponent tests, is nontrivial, learns at every hidden layer for "
+               "every observable and admits no error-history operator: the paper's canonical "
+               "feature-learning example [TP4b:907–926, 1712]. " + _EXPERIMENT),
+    terms=(),
+    lean_identity="""
+∀ {H d B : ℕ} (E : Experiment H d B),
+  let q := AbcdParam.mup (H+1)
+  q.InitStable ∧ q.InitFaithful ∧ q.TrainBounds ∧ E.Nontrivial q ∧
+    (∀ post kernel l, E.Learns q post kernel l) ∧ ¬ E.OperatorRegime q
+""",
+)
+
+TP4B_NTP_OPERATOR = Claim(
+    name="tp4b_ntp_operator",
+    used_by=_NO_RULE,
+    statement=("The NTP table passes the exponent tests, is nontrivial, is in the error-history operator "
+               "regime and fixes, so does not learn, every hidden layer for every observable: the paper's "
+               "canonical operator-regime example [TP4b:700–717, 1712]. " + _EXPERIMENT),
+    terms=(),
+    lean_identity="""
+∀ {H d B : ℕ} (E : Experiment H d B),
+  let q := AbcdParam.ntp (H+1)
+  q.InitStable ∧ q.InitFaithful ∧ q.TrainBounds ∧ E.Nontrivial q ∧ E.OperatorRegime q ∧
+    ∀ post kernel l, E.Fixes q post kernel l ∧ ¬ E.Learns q post kernel l
+""",
+)
+
 TP4B_ENDPOINT_READOUT_RADIUS = Claim(
     name="tp4b_endpoint_readout_radius",
     used_by=_NO_RULE,
@@ -244,7 +396,8 @@ TP4B_RESONANT_SLOPES_CAN_AGREE = Claim(
                "Its large-rate slope agrees with its derivative at zero, correcting the asserted "
                "“$\\braket{\\widehat{W}_{0}^{L+1}}{\\tilde{x}_{1}^{L}} \\ne "
                "\\partial_\\eta \\braket{\\widehat{W}_{0}^{L+1}}{{x}_{1}^{L}}|_{\\eta=0}$” "
-               "[TP4b:3259–3264]. Its large-rate intercept is strictly negative."),
+               "[TP4b:3259–3264]. Its large-rate intercept is strictly negative, so no error-history "
+               "operator gives its logit increments."),
     terms=(),
     lean_identity="""
 ∃ (b : ℝ) (hφ : ReluLike (shiftedSoftplus b)),
@@ -258,7 +411,7 @@ TP4B_RESONANT_SLOPES_CAN_AGREE = Claim(
     Tendsto (fun η => frozenReadoutStep b η / η) atTop (𝓝 (deriv (frozenReadoutStep b) 0)) ∧
     let c := b * ∫ v : ℝ, max v 0 ∂gaussianReal 0 1
     c < 0 ∧ Tendsto (fun η => frozenReadoutStep b η - η * deriv (frozenReadoutStep b) 0)
-      atTop (𝓝 c)
+      atTop (𝓝 c) ∧ ¬ E.OperatorRegime p
 """,
 )
 
@@ -457,6 +610,15 @@ CLAIMS = (
     TP4B_INIT_GRADIENT_SCALES,
     TP4B_STABLE_FAITHFUL,
     TP4B_FIXES_BEFORE_ACTIVE,
+    TP4B_POSITIVE_OPERATOR,
+    TP4B_NONTRIVIAL_IFF,
+    TP4B_FEATURE_OUTPUT_LIMIT,
+    TP4B_LEARNS_IFF_PREFIX_ZERO,
+    TP4B_FEATURE_IFF_ZERO,
+    TP4B_NONRESONANT_DICHOTOMY,
+    TP4B_INACTIVE_LAYER_POWER,
+    TP4B_MUP_FEATURE_LEARNING,
+    TP4B_NTP_OPERATOR,
     TP4B_ENDPOINT_READOUT_RADIUS,
     TP4B_UNIFORM_UNIQUE,
     TP4B_ZERO_SIGNAL_GRADIENT,

@@ -1254,8 +1254,14 @@ TP4b MLP applications (`claims/tp4b_dich.py`):
 - **Abcd stability (§2.8, §5.4).** The registered `init_scales`, `init_gradient_scales`, `stable_faithful` and
   `fixes_before_active` concern the executed Gaussian MLP. `uniform_unique` classifies the corrected uniform
   exponent family modulo shifts. TP4b §9a records the quantifier and product-coupling qualifications and the
-  resonant slope counterexample. The full executed nontriviality, feature-learning and operator classifications
-  (Thms 2.8.15 and 2.8.19) and the exclusivity in Cor. 2.8.20 remain open.
+  resonant slope counterexample. `nontrivial_iff` is the executed Thm 2.8.15. For Thm 2.8.19, `feature_iff_zero`
+  gives (1) and the fixing items of (2), `learns_iff_prefix_zero` gives (3), `positive_operator` gives "r > 0
+  implies the operator regime" and `feature_output_limit` the first sentence of (4); its "the converse is not true"
+  is not formalised. "Operator only if r > 0" is proved off resonance and on the resonant example only.
+  `nonresonant_dichotomy` is Cor. 2.8.20 off resonance, with the corrected large-rate power of §9a-26
+  (`inactive_layer_power`). `resonant_slopes_can_agree` refutes the printed resonant slope step but has no
+  operator; the general resonant case is unproved (`resonant_exclusion_reduction` isolates it).
+  `mup_feature_learning` and `ntp_operator` are the paper's canonical examples.
 - **Decay and clipping (§2.10).** For positive layer thresholds, `clipped_mu_limit` gives deterministic a.s.
   logit limits. `mu_bar_energy` identifies the raw update energy in the gain, and the clipped weight equation
   holds against executed product probes. `clipped_nt_limit` gives a joint weak limit around the time-dependent

@@ -118,14 +118,46 @@ private theorem probeLogit_one {n : ℕ} (hn : 0 < n) (χ : ℝ) (z : Draw 0 1 n
   rw [Real.rpow_neg_one]
   ring
 
-/-- The positive part of a Gaussian coordinate is a degree-zero PL test. -/
-private theorem probe_posPart_pl : Blocks.PLx (fun r : Fin 2 → ℝ => max (r 0) 0) := by
+/-- The positive part of a coordinate is a degree-zero PL test. -/
+private theorem posPart_pl {k : ℕ} (i : Fin k) : Blocks.PLx (fun r : Fin k → ℝ => max (r i) 0) := by
   refine ⟨1, 0, fun u v => ?_⟩
   simp only [pow_zero, mul_one, one_mul]
-  have h := norm_le_pi_norm (u - v) (0 : Fin 2)
+  have h := norm_le_pi_norm (u - v) i
   simp only [Pi.sub_apply, Real.norm_eq_abs] at h
   refine (abs_max_sub_max_le_max _ _ _ _).trans (max_le h ?_)
   simpa only [sub_self, abs_zero] using norm_nonneg (u - v)
+
+/-- Squared ReLU is ReLU-like with ReLU asymptote power two. -/
+theorem squared_relu_like :
+    ReluLike (fun x : ℝ => (max x 0)^2) ∧ ReluAsymptote (fun x : ℝ => (max x 0)^2) 2 := by
+  have hpos : Blocks.PLx (fun z : Rows 1 => max (z 0) 0) := posPart_pl 0
+  have hasym : ReluAsymptote (fun x : ℝ => (max x 0)^2) 2 := by
+    refine ⟨two_pos, fun ε hε => ⟨1, one_pos, fun t ht _ x => ?_⟩⟩
+    have hmax : t * max (x / t) 0 = max x 0 := by
+      rw [mul_max_of_nonneg _ _ ht.le, mul_zero, mul_div_cancel₀ x ht.ne']
+    show |t ^ (2 : ℝ) * max (x / t) 0 ^ 2 - max x 0 ^ (2 : ℝ)| < ε
+    rw [Real.rpow_two, Real.rpow_two, ← mul_pow, hmax, sub_self, abs_zero]
+    exact hε
+  refine ⟨⟨fun x => (probe_hasDerivAt x).differentiableAt, ?_, ?_, fun x => ⟨sq_nonneg _, ?_⟩,
+    fun x hx => ?_, ⟨2, hasym⟩⟩, hasym⟩
+  · simpa only [pow_two] using hpos.mul hpos
+  · have hd : deriv (fun y : ℝ => (max y 0)^2) = fun x => 2 * max x 0 :=
+      funext fun x => (probe_hasDerivAt x).deriv
+    simpa only [hd] using hpos.const_mul 2
+  · rw [(probe_hasDerivAt x).deriv]
+    exact mul_nonneg zero_le_two (le_max_right x 0)
+  · show 0 < (max x 0)^2
+    rw [max_eq_left hx.le]
+    exact pow_pos hx 2
+
+/-- A two-hidden-layer squared-ReLU MLP with unit scalar input and SGD. -/
+def squaredReluExperiment : Experiment 1 1 1 where
+  φ := fun x => (max x 0)^2
+  data := fun _ _ => 1
+  Q := fun _ t g => g (Fin.last t)
+  activation := squared_relu_like.1
+  optimizer := ⟨fun _ t => Blocks.PLx.coord (Fin.last t), fun _ _ => rfl⟩
+  nonzero := ⟨0, 0, one_ne_zero⟩
 
 /-- The two coordinates of each Gaussian row are independent. -/
 private theorem probe_row_integral {F G : ℝ → ℝ} (hF : Continuous F) (hG : Continuous G) :
@@ -236,7 +268,7 @@ private theorem probe_initial_frequently (b : ℕ) :
     ∀ᵐ z ∂widthLaw 0 1, ∃ᶠ n in atTop, (b : ℝ) < |probeLogit 1 0 (z n)| := by
   let F : (Fin 2 → ℝ) → ℝ := fun r => (max (r 0) 0)^2 * r 1
   have hF : Blocks.PLx F := by
-    simpa only [F, pow_two] using (probe_posPart_pl.mul probe_posPart_pl).mul (Blocks.PLx.coord (1 : Fin 2))
+    simpa only [F, pow_two] using ((posPart_pl 0).mul (posPart_pl 0)).mul (Blocks.PLx.coord (1 : Fin 2))
   obtain ⟨C, p, hpl⟩ := hF
   have hm := hpl.continuous.measurable
   have hL : MemLp F 2 (stdPi 2) := (Rate.memLp_four_of_pl hpl).mono_exponent (by norm_num)
@@ -305,7 +337,7 @@ private theorem probe_difference_ae :
     ∀ᵐ z ∂widthLaw 0 1,
       Tendsto (fun n => probeLogit 1 1 (z n) - probeLogit (-1) 1 (z n)) atTop (𝓝 (-7)) := by
   have hU₂ : Blocks.PLx (fun r : Fin 2 → ℝ => (max (r 0) 0)^2) := by
-    simpa only [pow_two] using probe_posPart_pl.mul probe_posPart_pl
+    simpa only [pow_two] using (posPart_pl 0).mul (posPart_pl 0)
   have hV₂ : Blocks.PLx (fun r : Fin 2 → ℝ => (r 1)^2) := by
     simpa only [pow_two] using (Blocks.PLx.coord (1 : Fin 2)).mul (Blocks.PLx.coord (1 : Fin 2))
   have hU₄ : Blocks.PLx (fun r : Fin 2 → ℝ => (max (r 0) 0)^4) := by

@@ -60,6 +60,11 @@ private instance widthLaw_isProbability (H d : ℕ) : IsProbabilityMeasure (widt
   unfold widthLaw
   infer_instance
 
+/-- The product law has a nonempty almost-sure event for any path-independent claim it supports. -/
+theorem of_ae_widthLaw {q : Prop} (hq : ∀ᵐ _ ∂widthLaw H d, q) : q := by
+  obtain ⟨_, h⟩ := hq.exists
+  exact h
+
 def Vanishes (X : Observable H d) : Prop :=
   ∀ᵐ z ∂widthLaw H d, Tendsto (fun n => X n (z n)) atTop (𝓝 0)
 
@@ -122,7 +127,7 @@ def singleProbe (a : Fin B) (η : ℝ) : Schedule B where
   regular := fun _ _ => Blocks.PLx.const _
 
 /-- Each initial physical weight is a scaled coordinate of the Gaussian draw. -/
-private theorem measurable_initial_edge {n : ℕ} (e : Edge H d n) :
+theorem measurable_initial_edge {n : ℕ} (e : Edge H d n) :
     Measurable (fun z : Draw H d n => initial p z e) := by
   change Measurable (fun z : Draw H d n =>
     (n : ℝ) ^ (-(p.a e.layer + p.b e.layer)) * e.noise z)
@@ -135,7 +140,7 @@ private theorem measurable_initial_edge {n : ℕ} (e : Edge H d n) :
     exact (measurable_pi_apply (Fin.last d)).comp ((measurable_pi_apply j).comp measurable_fst)
 
 /-- Measurability propagates through the forward linear and activation steps. -/
-private theorem measurable_initial_preact {n : ℕ} (k : ℕ) (a : Fin B) (i : Fin n) :
+theorem measurable_initial_preact {n : ℕ} (k : ℕ) (a : Fin B) (i : Fin n) :
     Measurable (fun z : Draw H d n => preact E.φ E.data (initial p z) k a i) := by
   induction k generalizing i with
   | zero =>
@@ -150,7 +155,7 @@ private theorem measurable_initial_preact {n : ℕ} (k : ℕ) (a : Fin B) (i : F
     · simp [preact, hk]
 
 /-- Forward prefixes only read the input tensor and the matrices already applied. -/
-private theorem preact_congr_prefix {n : ℕ} {U V : Weights H d n} (k : ℕ) (a : Fin B)
+theorem preact_congr_prefix {n : ℕ} {U V : Weights H d n} (k : ℕ) (a : Fin B)
     (hi : ∀ i j, U (.input i j) = V (.input i j))
     (hm : ∀ (l : Fin H), l.val < k → ∀ i j, U (.middle l i j) = V (.middle l i j)) :
     preact E.φ E.data U k a = preact E.φ E.data V k a := by
@@ -270,7 +275,7 @@ private theorem scaled_gaussian_average_cvI {Ω : ℕ → Type*} [∀ n, Measura
   exact Rate.CvI.congr (fun _ _ => sub_add_cancel _ _) (by simpa only [zero_add] using hdiff.add hI hF'')
 
 /-- The deterministic standard deviations of a fixed example through the forward pass. -/
-private def initDeviation (a : Fin B) : ℕ → ℝ
+def initDeviation (a : Fin B) : ℕ → ℝ
   | 0 => Real.sqrt (∑ j, E.data a j ^ 2)
   | k+1 => Real.sqrt (∫ y, E.φ (initDeviation a k * y) ^ 2 ∂gaussianReal 0 1)
 
@@ -461,7 +466,7 @@ private theorem gaussian_sq_pos {F : ℝ → ℝ} (hF : Continuous F)
     (lt_of_lt_of_le (pos_iff_ne_zero.2 hp) (measure_mono fun x hx => pow_ne_zero _ hx))
 
 /-- Every nonzero example propagates a positive hidden variance. -/
-private theorem initDeviation_pos (a : Fin B) (ha : ∃ j, E.data a j ≠ 0) (k : ℕ) :
+theorem initDeviation_pos (a : Fin B) (ha : ∃ j, E.data a j ≠ 0) (k : ℕ) :
     0 < E.initDeviation a k := by
   induction k with
   | zero =>
@@ -797,7 +802,7 @@ private theorem prefeature_energy_rescale (q : AbcdParam (H+1)) (l : Fin (H+1))
     ← Finset.mul_sum, mul_div_assoc']
 
 /-- Subtracting the proposed limit is equivalent to convergence to that limit. -/
-private theorem tends_of_vanishes_sub {X : Observable H d} {m : ℝ}
+theorem tends_of_vanishes_sub {X : Observable H d} {m : ℝ}
     (h : Vanishes (fun n z => X n z - m)) :
     ∀ᵐ z ∂widthLaw H d, Tendsto (fun n => X n (z n)) atTop (𝓝 m) := by
   unfold Vanishes at h
@@ -881,12 +886,12 @@ theorem init_scales : E.StableInit p ↔ p.InitStable := by
     · exact hlim.mono fun _ hz => ((tendsto_order.1 hz).1 (m/2) (half_lt_self hm)).mono fun _ hn => hn.le
 
 /-- The only nonconstant scalar inputs are the baseline logits and nonpositive width powers. -/
-private inductive TrainingScalar (B : ℕ) where
+inductive TrainingScalar (B : ℕ) where
   | baseline (a : Fin B)
   | rate
   | power (e : ℝ) (he : 0 ≤ e)
 
-private def TrainingScalar.value (η : ℝ) (n : ℕ) (b : Rows B) : TrainingScalar B → ℝ
+def TrainingScalar.value (η : ℝ) (n : ℕ) (b : Rows B) : TrainingScalar B → ℝ
   | .baseline a => b a
   | .rate => η
   | .power e _ => (n : ℝ) ^ (-e)
@@ -985,17 +990,17 @@ private theorem logit_change_eq (S : Schedule B) (t : ℕ) {n : ℕ} (hn : 0 < n
       conv_lhs => rw [← hs, ← ht]
       ring
 
-private structure TrainingReadout (H d B : ℕ) where
+structure TrainingReadout (H d B : ℕ) where
   J : ℕ
   K : ℕ
   P : PrimitiveProgram H (d+1) J
   slot : Fin J → TrainingScalar B
   coord : Fin (K+K)
 
-private def TrainingReadout.inputs (A : TrainingReadout H d B) (η : ℝ) (n : ℕ) (b : Rows B) :
+def TrainingReadout.inputs (A : TrainingReadout H d B) (η : ℝ) (n : ℕ) (b : Rows B) :
     Rows A.J := fun j => (A.slot j).value η n b
 
-private def TrainingReadout.center (A : TrainingReadout H d B) (η : ℝ) : Rows A.J :=
+def TrainingReadout.center (A : TrainingReadout H d B) (η : ℝ) : Rows A.J :=
   fun j => (A.slot j).limit η
 
 private inductive TrainingSite (H d B : ℕ) where
@@ -1037,22 +1042,22 @@ open private MuSample RowField RowExpr RowExpr.congr RowExpr.sum RowExpr.mul Row
   MuEdge.output
   from TensorEngine.Proofs.TP4bLimits.Clip.Maximal
 
-private structure TrainingDraw (H d B : ℕ) where
+structure TrainingDraw (H d B : ℕ) where
   n : ℕ
   pos : 0 < n
   z : Draw H d n
   η : ℝ
   b : Rows B
 
-private abbrev TrainingField (H d B : ℕ) :=
+abbrev TrainingField (H d B : ℕ) :=
   (w : TrainingDraw H d B) → Fin w.n → Fin w.n → ℝ
 
-private def TrainingDraw.sample (w : TrainingDraw H d B) (s : Finset (TrainingScalar B)) :
+def TrainingDraw.sample (w : TrainingDraw H d B) (s : Finset (TrainingScalar B)) :
     MuSample H d (Fintype.card s) :=
   MuSample.mk w.n w.pos (fun j => ((Fintype.equivFin s).symm j).val.value w.η w.n w.b) w.z
 
 /-- Each row expression uses finitely many scalar inputs, even when the exponents are real. -/
-private def Register (ok : TrainingDraw H d B → Prop) (v : TrainingField H d B) : Prop :=
+def Register (ok : TrainingDraw H d B → Prop) (v : TrainingField H d B) : Prop :=
   ∃ s : Finset (TrainingScalar B), ∀ u : Finset (TrainingScalar B), s ⊆ u →
     ∃ f : RowField H d (Fintype.card u), RowExpr f ∧
       ∀ w, ok w → ∀ i j, f (w.sample u) i j = v w i j
@@ -1062,7 +1067,7 @@ namespace Register
 variable {ok : TrainingDraw H d B → Prop}
 
 /-- Finitely many expressions can be lowered using one common scalar layout. -/
-private theorem family {ι : Type} [Fintype ι] {v : ι → TrainingField H d B}
+theorem family {ι : Type} [Fintype ι] {v : ι → TrainingField H d B}
     (hv : ∀ a, Register ok (v a)) :
     ∃ s : Finset (TrainingScalar B), ∀ u : Finset (TrainingScalar B), s ⊆ u →
       ∃ f : ι → RowField H d (Fintype.card u), (∀ a, RowExpr (f a)) ∧
@@ -1076,27 +1081,27 @@ private theorem family {ι : Type} [Fintype ι] {v : ι → TrainingField H d B}
   exact ⟨f, hf, fun w hw i j a => he a w hw i j⟩
 
 /-- A scalar slot has the prescribed value whenever its layout contains the slot. -/
-private theorem scalar (c : TrainingScalar B) :
+theorem scalar (c : TrainingScalar B) :
     Register ok (fun w _ _ => c.value w.η w.n w.b) := by
   classical
   refine ⟨{c}, fun u hu => ?_⟩
   let j := Fintype.equivFin u ⟨c, hu (Finset.mem_singleton_self c)⟩
   exact ⟨_, RowExpr.scalar (Blocks.PLx.coord j), fun w _ _ _ => by simp [TrainingDraw.sample, j]⟩
 
-private theorem const (c : ℝ) : Register ok (fun _ _ _ => c) :=
+theorem const (c : ℝ) : Register ok (fun _ _ _ => c) :=
   ⟨∅, fun _ _ => ⟨_, RowExpr.scalar (Blocks.PLx.const c), fun _ _ _ _ => rfl⟩⟩
 
 private theorem input (j : Fin (d+1)) : Register ok (fun w i _ => w.z.1 i j) :=
   ⟨∅, fun _ _ => ⟨_, RowExpr.input j, fun _ _ _ _ => rfl⟩⟩
 
-private theorem congr {f g : TrainingField H d B} (hf : Register ok f)
+theorem congr {f g : TrainingField H d B} (hf : Register ok f)
     (he : ∀ w, ok w → ∀ i j, f w i j = g w i j) : Register ok g := by
   obtain ⟨s, hs⟩ := hf
   refine ⟨s, fun u hu => ?_⟩
   obtain ⟨v, hv, h⟩ := hs u hu
   exact ⟨v, hv, fun w hw i j => (h w hw i j).trans (he w hw i j)⟩
 
-private theorem map {r : ℕ} (F : Rows r → ℝ) (hF : Blocks.PLx F)
+theorem map {r : ℕ} (F : Rows r → ℝ) (hF : Blocks.PLx F)
     {v : Fin r → TrainingField H d B} (hv : ∀ a, Register ok (v a)) :
     Register ok (fun w i j => F (fun a => v a w i j)) := by
   obtain ⟨s, hs⟩ := family hv
@@ -1104,7 +1109,7 @@ private theorem map {r : ℕ} (F : Rows r → ℝ) (hF : Blocks.PLx F)
   obtain ⟨f, hf, he⟩ := hs u hu
   exact ⟨_, RowExpr.map hF hf, fun w hw i j => congrArg F (funext (he w hw i j))⟩
 
-private theorem unary {f : ℝ → ℝ} (hf : Blocks.PLx (fun x : Rows 1 => f (x 0)))
+theorem unary {f : ℝ → ℝ} (hf : Blocks.PLx (fun x : Rows 1 => f (x 0)))
     {v : TrainingField H d B} (hv : Register ok v) :
     Register ok (fun w i j => f (v w i j)) :=
   map _ hf (v := fun _ => v) (fun _ => hv)
@@ -1119,19 +1124,19 @@ private theorem binary {f : Rows 2 → ℝ} (hf : Blocks.PLx f) {x y : TrainingF
   funext a
   fin_cases a <;> rfl
 
-private theorem mul {x y : TrainingField H d B} (hx : Register ok x) (hy : Register ok y) :
+theorem mul {x y : TrainingField H d B} (hx : Register ok x) (hy : Register ok y) :
     Register ok (fun w i j => x w i j * y w i j) :=
   binary ((Blocks.PLx.coord (0 : Fin 2)).mul (Blocks.PLx.coord 1)) hx hy
 
-private theorem add {x y : TrainingField H d B} (hx : Register ok x) (hy : Register ok y) :
+theorem add {x y : TrainingField H d B} (hx : Register ok x) (hy : Register ok y) :
     Register ok (fun w i j => x w i j + y w i j) :=
   binary ((Blocks.PLx.coord (0 : Fin 2)).add (Blocks.PLx.coord 1)) hx hy
 
-private theorem sub {x y : TrainingField H d B} (hx : Register ok x) (hy : Register ok y) :
+theorem sub {x y : TrainingField H d B} (hx : Register ok x) (hy : Register ok y) :
     Register ok (fun w i j => x w i j - y w i j) :=
   binary ((Blocks.PLx.coord (0 : Fin 2)).sub (Blocks.PLx.coord 1)) hx hy
 
-private theorem sum {r : ℕ} {v : Fin r → TrainingField H d B} (hv : ∀ a, Register ok (v a)) :
+theorem sum {r : ℕ} {v : Fin r → TrainingField H d B} (hv : ∀ a, Register ok (v a)) :
     Register ok (fun w i j => ∑ a, v a w i j) :=
   map _ (Blocks.PLx.sum Finset.univ fun a _ => Blocks.PLx.coord a) hv
 
@@ -1142,7 +1147,7 @@ private theorem swap {x : TrainingField H d B} (hx : Register ok x) :
   obtain ⟨f, hf, he⟩ := hs u hu
   exact ⟨_, RowExpr.swap hf, fun w hw i j => he w hw j i⟩
 
-private theorem column {x : TrainingField H d B} (hx : Register ok x) :
+theorem column {x : TrainingField H d B} (hx : Register ok x) :
     Register ok (fun w _ j => x w j j) := by
   obtain ⟨s, hs⟩ := hx
   refine ⟨s, fun u hu => ?_⟩
@@ -1167,7 +1172,7 @@ private theorem mat (k : Fin H) (tr : Bool) {x : TrainingField H d B} (hx : Regi
     congrArg (fun y => ((w.n : ℝ) ^ (-(1/2) : ℝ) *
       (matrixEdge k tr i j : Edge H d w.n).noise w.z) * y) (he w hw j j)⟩
 
-private theorem power {q : ℝ} (hq : q ≤ 0) : Register ok (fun w _ _ => (w.n : ℝ) ^ q) := by
+theorem power {q : ℝ} (hq : q ≤ 0) : Register ok (fun w _ _ => (w.n : ℝ) ^ q) := by
   simpa only [TrainingScalar.value, neg_neg] using
     (scalar (ok := ok) (.power (-q) (neg_nonneg.mpr hq)))
 
@@ -1245,14 +1250,14 @@ private theorem segmentSlope_step (x y : ℝ) :
     (a := (0 : ℝ)) (b := 1) (fun t _ => hd t) (hc.intervalIntegrable 0 1)
   simpa [segmentSlope, A, intervalIntegral.integral_mul_const, Function.comp_def] using he
 
-private abbrev DrawWeights (H d B : ℕ) := (w : TrainingDraw H d B) → Weights H d w.n
+abbrev DrawWeights (H d B : ℕ) := (w : TrainingDraw H d B) → Weights H d w.n
 
-private def changeField (p : AbcdParam (H+1)) (W : DrawWeights H d B)
+def changeField (p : AbcdParam (H+1)) (W : DrawWeights H d B)
     (u : MuEdge H d) : TrainingField H d B := fun w i j =>
   (w.n : ℝ) ^ (p.a (MuEdge.layer u) + p.c (MuEdge.layer u)) *
     (W w (MuEdge.atRow u i j) - initial p w.z (MuEdge.atRow u i j))
 
-private abbrev StoredChanges (p : AbcdParam (H+1)) (ok : TrainingDraw H d B → Prop)
+abbrev StoredChanges (p : AbcdParam (H+1)) (ok : TrainingDraw H d B → Prop)
     (W : DrawWeights H d B) := ∀ u, Register ok (changeField p W u)
 
 private theorem initial_input_eq (hi : p.InitStable) {n : ℕ} (z : Draw H d n) (i : Fin n) (b : Fin d) :
@@ -1260,7 +1265,7 @@ private theorem initial_input_eq (hi : p.InitStable) {n : ℕ} (z : Draw H d n) 
   have h : p.a 0 + p.b 0 = 0 := by simpa using hi.1 (0 : Fin (H+1))
   simp [initial, Edge.layer, Edge.noise, h]
 
-private theorem initial_matrix_eq (hi : p.InitStable) {n : ℕ} (z : Draw H d n)
+theorem initial_matrix_eq (hi : p.InitStable) {n : ℕ} (z : Draw H d n)
     (k : Fin H) (tr : Bool) (i j : Fin n) :
     initial p z (matrixEdge k tr i j) =
       (n : ℝ)^(-(1/2) : ℝ) * (matrixEdge k tr i j : Edge H d n).noise z := by
@@ -1271,7 +1276,7 @@ private theorem initial_matrix_eq (hi : p.InitStable) {n : ℕ} (z : Draw H d n)
   cases tr <;> simp [matrixEdge, initial, Edge.layer, h2]
 
 /-- The factor of width in a square update is supplied by its copied-row average. -/
-private theorem change_action {ok : TrainingDraw H d B → Prop} {W : DrawWeights H d B}
+theorem change_action {ok : TrainingDraw H d B → Prop} {W : DrawWeights H d B}
     (hW : StoredChanges p ok W) (k : Fin H) (tr : Bool) {x : TrainingField H d B}
     (hx : Register ok x) (q : ℝ) (hq : q ≤ p.radius k.succ.castSucc) :
     Register ok (fun w i _ => ∑ j, (w.n : ℝ)^q *
@@ -1312,7 +1317,7 @@ private theorem input_change {ok : TrainingDraw H d B → Prop} {W : DrawWeights
   rfl
 
 /-- Canonical forward weights and normalized weight changes produce both ordinary feature rows. -/
-private theorem forward_registers (hi : p.InitStable) (hb : p.TrainBounds)
+theorem forward_registers (hi : p.InitStable) (hb : p.TrainBounds)
     {ok : TrainingDraw H d B → Prop} {W : DrawWeights H d B} (hW : StoredChanges p ok W)
     (a : Fin B) (k : ℕ) (hk : k ≤ H) :
     Register ok (fun w i _ => preact E.φ E.data (initial p w.z) k a i) ∧
@@ -1351,7 +1356,7 @@ private theorem forward_registers (hi : p.InitStable) (hb : p.TrainBounds)
         ring
 
 /-- Carry a single target exponent down its prefix before taking the activation secants. -/
-private theorem increment_register (hi : p.InitStable) (hb : p.TrainBounds)
+theorem increment_register (hi : p.InitStable) (hb : p.TrainBounds)
     {ok : TrainingDraw H d B → Prop} {W : DrawWeights H d B} (hW : StoredChanges p ok W)
     (a : Fin B) (q : ℝ) (k : ℕ) (hk : k ≤ H)
     (hq : ∀ j : Fin (H+1), j.val ≤ k → q ≤ p.radius j.castSucc) :
@@ -1401,7 +1406,7 @@ private theorem increment_register (hi : p.InitStable) (hb : p.TrainBounds)
     ring
 
 /-- Backpropagation uses the same matrix draw, with the copied indices transposed in its update. -/
-private theorem upstream_register (hi : p.InitStable) (hb : p.TrainBounds)
+theorem upstream_register (hi : p.InitStable) (hb : p.TrainBounds)
     {ok : TrainingDraw H d B → Prop} {W : DrawWeights H d B} (hW : StoredChanges p ok W)
     (a : Fin B) (k : ℕ) (hk : k ≤ H) :
     Register ok (fun w i _ => (w.n : ℝ)^p.outInit * upstream E.φ E.data (W w) k a i) := by
@@ -1545,7 +1550,7 @@ private theorem gradient_register (hi : p.InitStable) (hg : p.InitFaithful) (hb 
       Real.rpow_zero, one_mul, routine, W, Fin.val_last]
 
 /-- Looking back in a weight history recovers the state at the indicated time. -/
-private theorem history_entry (S : Schedule B) {n : ℕ} (z : Draw H d n) (t : ℕ)
+theorem history_entry (S : Schedule B) {n : ℕ} (z : Draw H d n) (t : ℕ)
     (u : Fin (t+1)) :
     history p E.φ E.data (E.routine S) 0 (plain H d) z t u = E.weights p S u.val z := by
   induction t with
@@ -1843,13 +1848,13 @@ private def normalized_row_size (S : Schedule B) (t : ℕ) (l : Fin (H+1)) (post
     (n : ℝ)^(1+p.radius (Fin.last (H+1))) * |W (.output i)-V (.output i)|
 
 /-- The canonical representative realizes its own uniform scales. -/
-private theorem uniform_self (s : ℝ) (hs : 0 ≤ s) (hs' : s ≤ 1/2) :
+theorem uniform_self (s : ℝ) (hs : 0 ≤ s) (hs' : s ≤ 1/2) :
     (AbcdParam.uniform (H+1) s).UniformConditions s := by
   apply (AbcdParam.uniform_unique _ hs hs').mpr
   exact ⟨0, by simp [AbcdParam.shift]⟩
 
 /-- Stable initializations differ in their logits only by the readout multiplier. -/
-private theorem initial_logits_rescale {q : AbcdParam (H+1)} (hi : p.InitStable)
+theorem initial_logits_rescale {q : AbcdParam (H+1)} (hi : p.InitStable)
     (hq : q.InitStable) {n : ℕ} (hn : 0 < n) (z : Draw H d n) (a : Fin B) :
     logits E.φ E.data (initial p z) a =
       (n : ℝ) ^ (q.outInit - p.outInit) * logits E.φ E.data (initial q z) a := by
@@ -1883,7 +1888,7 @@ private theorem initial_logits_rescale {q : AbcdParam (H+1)} (hi : p.InitStable)
   simp only [logits, Ops.linear_apply, mul_one, hpre H, hout, Finset.mul_sum, mul_assoc]
 
 /-- The canonical μ readout starts at zero by comparison on the Gaussian baseline coupling. -/
-private theorem mu_initial_ket_zero (S : Schedule B) (hs : Smooth E.φ (E.routine S))
+theorem mu_initial_ket_zero (S : Schedule B) (hs : Smooth E.φ (E.routine S))
     (A : Clip.KetTable H d B) (hA : Clip.Represents A E.φ E.data (E.routine S) 1)
     (γ : Clip.Gains H) (a : Fin B) : (A γ 0 (.logit a)).ket = 0 := by
   let m := AbcdParam.mup (H+1)
@@ -1921,7 +1926,7 @@ private theorem mu_initial_ket_zero (S : Schedule B) (hs : Smooth E.φ (E.routin
   exact tendsto_nhds_unique hket hzero
 
 /-- The centered μP baseline rate absorbs the rescaling to every stable readout initialization. -/
-private theorem initial_logit_subpower (hi : p.InitStable) (S : Schedule B) {u : ℝ} (hu : 0 < u) :
+theorem initial_logit_subpower (hi : p.InitStable) (S : Schedule B) {u : ℝ} (hu : 0 < u) :
     ∀ᵐ z ∂widthLaw H d, ∀ᶠ n : ℕ in atTop, ‖logits E.φ E.data (initial p (z n))‖ ≤ (n : ℝ) ^ u := by
   have hs : Smooth E.φ (E.routine S) :=
     ⟨E.activation.diff, E.activation.derivative, S.regular, E.optimizer.regular⟩
@@ -2089,7 +2094,7 @@ private theorem cutoff_kernel {X Y : Type*} [NormedAddCommGroup X] [NormedAddCom
     exact (heq (show x ∈ s from ⟨i,hi⟩)).symm.trans (congrArg (fun j => v j x) (index x hi))
 
 /-- Integer powers recover the physical units of previously stored coordinates. -/
-private def unpackRow {k : ℕ} (w : ℕ → ℕ) (R : ℝ) (x : Rows (k+k)) : Rows (k+k) :=
+def unpackRow {k : ℕ} (w : ℕ → ℕ) (R : ℝ) (x : Rows (k+k)) : Rows (k+k) :=
   fun i => R ^ (Fin.addCases (fun j : Fin k => w j.val) (fun j : Fin k => w j.val) i) * x i
 
 /-- Decode the scalar slots and each row of a kernel at the same cutoff. -/
@@ -2146,7 +2151,7 @@ private structure CutoffProgram {M V J : ℕ} (P : PrimitiveProgram M V J) where
       R ^ w k * kernel x.1 k x.2.1 x.2.2 = P.kernel u.1 k u.2.1 u.2.2
 
 /-- Execute the encoded kernels using the original matrix labels and orientation bits. -/
-private def CutoffProgram.program {M V J : ℕ} {P : PrimitiveProgram M V J} (A : CutoffProgram P) :
+def CutoffProgram.program {M V J : ℕ} {P : PrimitiveProgram M V J} (A : CutoffProgram P) :
     PrimitiveProgram M V (J+1) where
   step := P.step
   order := P.order
@@ -2154,7 +2159,7 @@ private def CutoffProgram.program {M V J : ℕ} {P : PrimitiveProgram M V J} (A 
   regular := A.regular
 
 /-- Each instruction reserves two powers for separation of successive reciprocal cutoffs. -/
-private theorem cutoffProgram_exists {M V J : ℕ} (P : PrimitiveProgram M V J) :
+theorem cutoffProgram_exists {M V J : ℕ} (P : PrimitiveProgram M V J) :
     Nonempty (CutoffProgram P) := by
   classical
   choose L q hf using P.regular
@@ -2267,7 +2272,7 @@ private theorem CutoffProgram.register_eq {M V J n a : ℕ} {P : PrimitiveProgra
     rfl
 
 /-- Both orientations of MatMul preserve the register scaling. -/
-private theorem CutoffProgram.rows_eq {M V J n : ℕ} {P : PrimitiveProgram M V J}
+theorem CutoffProgram.rows_eq {M V J n : ℕ} {P : PrimitiveProgram M V J}
     (A : CutoffProgram P) (j : ℕ) (c : Rows (J+1)) (ct : c 0 = ((j : ℝ)+1)⁻¹)
     (hc : ‖c‖ ≤ (j : ℝ)+1) (z : PrimitiveDraw M V n) (K : ℕ)
     (hbnd : ∀ k ≤ K, ∀ i, ‖A.program.rows k c z i‖ ≤ (j : ℝ)+1) (i : Fin n) :
@@ -2532,7 +2537,7 @@ private theorem normalized_row_moment_tail (hi : p.InitStable) (hg : p.InitFaith
     (show (n : ℝ)^2 < ∑ i, (E.normalized_row_size p S t l post s a z i)^k from hz)
 
 /-- Borel–Cantelli and a high empirical moment control every neuron on the width product. -/
-private theorem normalized_row_envelope (hi : p.InitStable) (hg : p.InitFaithful)
+theorem normalized_row_envelope (hi : p.InitStable) (hg : p.InitFaithful)
     (hb : p.TrainBounds) (S : Schedule B) (t : ℕ) (l : Fin (H+1)) (post : Bool)
     {s ε : ℝ} (hs : 0 ≤ s) (hl : ∀ j ≤ l, s ≤ p.radius j.castSucc) (hε : 0 < ε) :
     ∀ᵐ z ∂widthLaw H d, ∀ᶠ n : ℕ in atTop, ∀ i : Fin n,
@@ -2758,11 +2763,11 @@ private theorem trainingKet_continuous (A : TrainingReadout H d B) :
   rw [Real.dist_eq]
   exact (le_of_tendsto (hz'.sub_const (P.ketAvg f c)).abs hbound).trans_lt (half_lt_self hε)
 
-private def slopeEnergy (a : Fin B) (k : ℕ) : ℝ :=
+def slopeEnergy (a : Fin B) (k : ℕ) : ℝ :=
   ∫ y, deriv E.φ (E.initDeviation a k * y) ^ 2 ∂gaussianReal 0 1
 
 /-- A ReLU asymptote rules out constant activation, so each positive-variance Gaussian sees a slope. -/
-private theorem slopeEnergy_pos (a : Fin B) (ha : ∃ j, E.data a j ≠ 0) (k : ℕ) :
+theorem slopeEnergy_pos (a : Fin B) (ha : ∃ j, E.data a j ≠ 0) (k : ℕ) :
     0 < E.slopeEnergy a k := by
   have hder : ∃ x, deriv E.φ x ≠ 0 := by
     by_contra! hz
@@ -2789,7 +2794,7 @@ private theorem slopeEnergy_pos (a : Fin B) (ha : ∃ j, E.data a j ≠ 0) (k : 
   exact hx
 
 /-- The summable forward test holds along the draws used by the training experiment. -/
-private theorem init_column_ae (hi : p.InitStable) (a : Fin B) (k : ℕ) (hk : k ≤ H)
+theorem init_column_ae (hi : p.InitStable) (a : Fin B) (k : ℕ) (hk : k ≤ H)
     {G : ℝ → ℝ} (hG : Blocks.PLx (fun u : Rows 1 => G (u 0))) :
     ∀ᵐ z ∂widthLaw H d, Tendsto
       (fun n : ℕ => (∑ i, G (preact E.φ E.data (initial p (z n)) k a i)) / n) atTop
@@ -2924,13 +2929,13 @@ private theorem terminal_gate_energy (hi : p.InitStable) (a : Fin B) :
 open private FieldIndex fieldSlot fieldCov fieldGaussian fieldGaussian_pair bp_field_law
   pass_marginals from TensorEngine.Proofs.TP4bLimits.NT.Limit
 
-private abbrev BPIndex (H B : ℕ) := FieldIndex H 0 B
+abbrev BPIndex (H B : ℕ) := FieldIndex H 0 B
 
-private def initialField (j : BPIndex H B) {n : ℕ} (z : Draw H d n) (i : Fin n) : ℝ :=
+def initialField (j : BPIndex H B) {n : ℕ} (z : Draw H d n) (i : Fin n) : ℝ :=
   j.1.elim (fun k => preact E.φ E.data (initial p z) k.val j.2.2 i)
     (fun r => (n : ℝ)^p.outInit * upstream E.φ E.data (initial p z) r.val j.2.2 i)
 
-private def initialGaussian (j : BPIndex H B) (z : Rows (Fintype.card (BPIndex H B))) : ℝ :=
+def initialGaussian (j : BPIndex H B) (z : Rows (Fintype.card (BPIndex H B))) : ℝ :=
   fieldGaussian E.φ E.data 1 j.1 z j.2
 
 /-- Stable initializations give the same normalized forward and reverse rows on each draw. -/
@@ -2964,7 +2969,7 @@ private theorem initialField_eq (hi : p.InitStable) {q : AbcdParam (H+1)} (hq : 
   · simpa only [initialField, h, Sum.elim_inr] using hup r.val (Nat.le_of_lt_succ r.isLt) i
 
 /-- Compile the ungated rows before testing them, so the probability limit also identifies their a.s. ket. -/
-private theorem initial_field_program (hi : p.InitStable) :
+theorem initial_field_program (hi : p.InitStable) :
     ∃ (P : PrimitiveProgram H (d+1) 0) (K : ℕ) (loc : BPIndex H B → Fin (K+K)),
       ∀ n, 0 < n → ∀ z (i : Fin n) j, P.rows K 0 z i (loc j) = E.initialField p j z i := by
   let v (j : BPIndex H B) : RowField H d 0 := fun w i _ => E.initialField p j (MuSample.z w) i
@@ -3014,7 +3019,7 @@ private theorem initial_field_program (hi : p.InitStable) :
   exact ⟨P,K,loc,fun n hn z i => (h (MuSample.mk n hn 0 z) i).1⟩
 
 /-- The same test has a given-space readout limit and the BP Gaussian probability limit. -/
-private theorem initial_field_ae (hi : p.InitStable) (S : Schedule B)
+theorem initial_field_ae (hi : p.InitStable) (S : Schedule B)
     (F : Rows (Fintype.card (BPIndex H B)) → ℝ) (hF : Blocks.PLx F) :
     let idx := (Fintype.equivFin (BPIndex H B)).symm
     ∀ᵐ z ∂widthLaw H d, Tendsto (fun n : ℕ =>
@@ -3122,7 +3127,7 @@ private theorem probe_second_psd (μ : Measure (NT.SiteValues 0 B))
   exact Matrix.posSemidef_gram ℝ U
 
 /-- A coordinate of the joint Gaussian is a scaled standard normal, including at zero variance. -/
-private theorem probe_normal_coord {K : Matrix (NT.Site 0 B) (NT.Site 0 B) ℝ} (hK : K.PosSemidef)
+theorem probe_normal_coord {K : Matrix (NT.Site 0 B) (NT.Site 0 B) ℝ} (hK : K.PosSemidef)
     (i : NT.Site 0 B) :
     (NT.normal K).map (fun v => v i) =
       (gaussianReal 0 1).map (fun y => Real.sqrt (K i i) * y) := by
@@ -3204,7 +3209,7 @@ private theorem initial_gate_ae (hi : p.InitStable) (a : Fin B) (l : Fin (H+1)) 
       ring)
 
 /-- The BP gate law has finite coordinate second moments, also for a singular covariance. -/
-private theorem initial_back_psd (a : Fin B) (r : ℕ) (hr : r ≤ H) :
+theorem initial_back_psd (a : Fin B) (r : ℕ) (hr : r ≤ H) :
     (NT.second (NT.backLaw H 0 E.φ E.data 1 r)).PosSemidef := by
   let S := singleProbe a 0
   have hs : Smooth E.φ (E.routine S) :=
@@ -3295,7 +3300,7 @@ private theorem initial_upstream_centered (hi : p.InitStable) (a : Fin B) (k : �
   ring
 
 /-- The frozen reverse pass has one independent squared slope factor per remaining hidden layer. -/
-private theorem initial_sensitivity_moment (hi : p.InitStable) (a : Fin B) (k : ℕ) (hk : k ≤ H) :
+theorem initial_sensitivity_moment (hi : p.InitStable) (a : Fin B) (k : ℕ) (hk : k ≤ H) :
     ∀ᵐ z ∂widthLaw H d, Tendsto (fun n : ℕ =>
       (∑ i, ((n : ℝ) ^ p.outInit * sensitivity E.φ E.data (initial p (z n)) k a i) ^ 2) / n)
       atTop (𝓝 (∏ j ∈ Finset.Icc k H, E.slopeEnergy a j)) := by
@@ -3908,15 +3913,15 @@ private theorem preactProjection_le (a : Fin B) (l : Fin (H+1)) (η : ℝ)
   nlinarith [mul_nonneg (div_nonneg hT hn'.le) hD]
 
 /-- Width power of a single layer's diagonal contribution to the first logit variation. -/
-private def logitPower (l : Layer H) : ℝ :=
+def logitPower (l : Layer H) : ℝ :=
   if l = Fin.last (H+1) then -p.radius l else 1 - p.outInit - p.radius l
 
 /-- Evaluate a scalar register with zero external baseline and the prescribed learning rate. -/
-private def TrainingReadout.probeEval (A : TrainingReadout H d B) (η : ℝ) : Observable H d :=
+def TrainingReadout.probeEval (A : TrainingReadout H d B) (η : ℝ) : Observable H d :=
   fun n z => A.P.avg (fun row => row A.coord) (A.inputs η n 0) z
 
 /-- The width limit specializes all power registers before the rate is varied. -/
-private theorem probeEval_ae (A : TrainingReadout H d B) (η : ℝ) :
+theorem probeEval_ae (A : TrainingReadout H d B) (η : ℝ) :
     ∀ᵐ z ∂widthLaw H d, Tendsto (fun n => A.probeEval η n (z n)) atTop
       (𝓝 (A.P.encoded.ketAvg (fun row => row A.coord) (A.center η))) := by
   apply trainingReadout_ae
@@ -4127,7 +4132,7 @@ private theorem probe_scaled_sensitivity {m : AbcdParam (H+1)} (hi : p.InitStabl
   simp only [sensitivity, ← mul_assoc, hup, hpre]
 
 /-- The first update uses only the frozen Jacobian on the masked column. -/
-private theorem probe_first_weight (a : Fin B) (η : ℝ) {n : ℕ} (z : Draw H d n)
+theorem probe_first_weight (a : Fin B) (η : ℝ) {n : ℕ} (z : Draw H d n)
     (e : Edge H d n) :
     E.weights p (singleProbe a η) 1 z e = initial p z e -
       η * (n : ℝ)^(-(p.a e.layer + p.c e.layer)) *
@@ -4142,7 +4147,7 @@ private theorem probe_first_weight (a : Fin B) (η : ℝ) {n : ℕ} (z : Draw H 
   rfl
 
 /-- The input displacement retains the signed coordinates of the original example. -/
-private theorem probe_input_step (hg : p.InitFaithful) (a b : Fin B) (η : ℝ) {n : ℕ}
+theorem probe_input_step (hg : p.InitFaithful) (a b : Fin B) (η : ℝ) {n : ℕ}
     (z : Draw H d n) (i : Fin n) :
     preact E.φ E.data (E.weights p (singleProbe a η) 1 z) 0 b i -
         preact E.φ E.data (initial p z) 0 b i =
@@ -4158,7 +4163,7 @@ private theorem probe_input_step (hg : p.InitFaithful) (a b : Fin B) (η : ℝ) 
   exact Finset.sum_congr rfl fun j _ => by ring
 
 /-- Apply the signed frozen update to the trained operand, in units of one layer gain. -/
-private def probeSeed (a c : Fin B) (η : ℝ) {n : ℕ} (z : Draw H d n) : ℕ → Rows n
+def probeSeed (a c : Fin B) (η : ℝ) {n : ℕ} (z : Draw H d n) : ℕ → Rows n
   | 0 => fun i => ∑ b, -E.Q 0 0 (fun _ => -(((n : ℝ)^p.outInit *
       sensitivity E.φ E.data (initial p z) 0 a i) * E.data a b)) * E.data c b
   | k+1 => if hk : k < H then fun i =>
@@ -4169,7 +4174,7 @@ private def probeSeed (a c : Fin B) (η : ℝ) {n : ℕ} (z : Draw H d n) : ℕ 
     else 0
 
 /-- Adjacent prefixes share their operand and differ at the insertion by exactly one gain. -/
-private theorem probeSeed_spec (hg : p.InitFaithful) (a c : Fin B) (η : ℝ) {n : ℕ}
+theorem probeSeed_spec (hg : p.InitFaithful) (a c : Fin B) (η : ℝ) {n : ℕ}
     (hn : 0 < n) (z : Draw H d n) (j : Fin (H+1)) (U V : Weights H d n)
     (before : ∀ e : Edge H d n, e.layer.val < j.val →
       U e = E.weights p (singleProbe a η) 1 z e ∧ V e = E.weights p (singleProbe a η) 1 z e)
@@ -4245,7 +4250,7 @@ private theorem frozenProbe_register (a : Fin B) (j : Layer H) :
   simp only [h, Finset.sum_neg_distrib, neg_div, Readout.eval, PrimitiveProgram.avg]
 
 /-- Masked hidden gradients agree across faithful stable initializations on the same draw. -/
-private theorem probe_hidden_jacobian {m : AbcdParam (H+1)}
+theorem probe_hidden_jacobian {m : AbcdParam (H+1)}
     (hi : p.InitStable) (hg : p.InitFaithful) (hm : m.InitStable) (hmQ : m.InitFaithful)
     {n : ℕ} (hn : 0 < n) (z : Draw H d n) (a : Fin B) (e : Edge H d n) :
     (n : ℝ)^(p.d e.layer-p.a e.layer) * jacobian E.φ E.data (initial p z) a e =
@@ -4302,7 +4307,7 @@ private theorem probe_mu_features (hi : p.InitStable) (hg : p.InitFaithful) (a :
     (fun l hl i j => hw l.succ (Nat.succ_le_of_lt hl) (.middle l i j) rfl)
 
 /-- Keep the initial adjoints and the trained operand of a hidden prefix in one primitive program. -/
-private theorem probe_history_register (hi : p.InitStable) (hg : p.InitFaithful) (a : Fin B)
+theorem probe_history_register (hi : p.InitStable) (hg : p.InitFaithful) (a : Fin B)
     (k : ℕ) (hr : ∀ l : Fin (H+1), l.val ≤ k → 0 ≤ p.radius l.castSucc)
     (F : (Clip.MuSlot H d B 1 0 → ℝ) → (Clip.MuSlot H d B 1 0 → ℝ) → ℝ)
     (hF : Clip.MuKernelPL F) :
@@ -4539,25 +4544,25 @@ private theorem probeSeed_frozen (hi : p.InitStable) (hg : p.InitFaithful)
     ring
 
 /-- A row field on the original draw, parametrized by the probe rate. -/
-private abbrev ProbeField (H d : ℕ) := ℝ → (n : ℕ) → Draw H d n → Rows n
+abbrev ProbeField (H d : ℕ) := ℝ → (n : ℕ) → Draw H d n → Rows n
 
 /-- A decoder may read both the scalar parameters and the current primitive row. -/
-private def ProbeReads (A : TrainingReadout H d B) (X : ProbeField H d) : Prop :=
+def ProbeReads (A : TrainingReadout H d B) (X : ProbeField H d) : Prop :=
   ∃ f : Rows (A.J+(A.K+A.K)) → ℝ, Blocks.PLx f ∧ ∀ η n, 0 < n → ∀ z i,
     f (Fin.append (A.inputs η n 0) (A.P.rows A.K (A.inputs η n 0) z i)) = X η n z i
 
 /-- Later instructions retain every row decoder of their prefix. -/
-private def ProbeKeeps (A C : TrainingReadout H d B) : Prop :=
+def ProbeKeeps (A C : TrainingReadout H d B) : Prop :=
   ∀ X, ProbeReads A X → ProbeReads C X
 
 /-- Pointwise equality at positive widths preserves the decoder. -/
-private theorem ProbeReads.congr {A : TrainingReadout H d B} {X Y : ProbeField H d}
+theorem ProbeReads.congr {A : TrainingReadout H d B} {X Y : ProbeField H d}
     (h : ProbeReads A X) (he : ∀ η n, 0 < n → ∀ z i, X η n z i = Y η n z i) : ProbeReads A Y := by
   obtain ⟨f,hf,hh⟩ := h
   exact ⟨f,hf,fun η n hn z i => (hh η n hn z i).trans (he η n hn z i)⟩
 
 /-- The existing rows jointly decode any fixed PL combination. -/
-private theorem probe_reads_map {A : TrainingReadout H d B} {r : ℕ}
+theorem probe_reads_map {A : TrainingReadout H d B} {r : ℕ}
     {X : Fin r → ProbeField H d} (hX : ∀ b, ProbeReads A (X b)) {f : Rows r → ℝ} (hf : Blocks.PLx f) :
     ProbeReads A (fun η n z i => f (fun b => X b η n z i)) := by
   choose u hu he using hX
@@ -4570,7 +4575,7 @@ private theorem probe_reads_coord (A : TrainingReadout H d B) (b : Fin (A.K+A.K)
   ⟨_, Blocks.PLx.coord (Fin.natAdd A.J b), fun _ _ _ _ _ => Fin.append_right _ _ _⟩
 
 /-- The new field is either the register, an input column, or a normalized matrix action. -/
-private def probeLineValue (s : PrimitiveStep H (d+1)) (X : ProbeField H d) : ProbeField H d :=
+def probeLineValue (s : PrimitiveStep H (d+1)) (X : ProbeField H d) : ProbeField H d :=
   fun η n z => match s with
     | .register => X η n z
     | .input b => fun i => z.1 i b
@@ -4581,7 +4586,7 @@ private def probeLineValue (s : PrimitiveStep H (d+1)) (X : ProbeField H d) : Pr
 
 set_option maxHeartbeats 1200000 in
 /-- Append one instruction after a compiled history while retaining every previous decoder. -/
-private theorem probe_emit (A : TrainingReadout H d B) {X : ProbeField H d} (hX : ProbeReads A X)
+theorem probe_emit (A : TrainingReadout H d B) {X : ProbeField H d} (hX : ProbeReads A X)
     (s : PrimitiveStep H (d+1)) : ∃ C : TrainingReadout H d B, ProbeKeeps A C ∧
       ∀ η n, 0 < n → ∀ z i, C.P.rows C.K (C.inputs η n 0) z i C.coord = probeLineValue s X η n z i := by
   classical
@@ -4717,14 +4722,14 @@ private theorem probe_emit (A : TrainingReadout H d B) {X : ProbeField H d} (hX 
     exact (run η n hn z i).1 a
 
 /-- Subsequent instructions can decode the newly emitted coordinate. -/
-private theorem probe_emit_reads (A : TrainingReadout H d B) {X : ProbeField H d} (hX : ProbeReads A X)
+theorem probe_emit_reads (A : TrainingReadout H d B) {X : ProbeField H d} (hX : ProbeReads A X)
     (s : PrimitiveStep H (d+1)) : ∃ C : TrainingReadout H d B,
       ProbeKeeps A C ∧ ProbeReads C (probeLineValue s X) := by
   obtain ⟨C,hC,he⟩ := probe_emit A hX s
   exact ⟨C,hC,(probe_reads_coord C C.coord).congr he⟩
 
 /-- A constant operand needs no additional instruction. -/
-private theorem probe_reads_const (A : TrainingReadout H d B) (x : ℝ) :
+theorem probe_reads_const (A : TrainingReadout H d B) (x : ℝ) :
     ProbeReads A (fun _ _ _ _ => x) := ⟨_, Blocks.PLx.const x, fun _ _ _ _ _ => rfl⟩
 
 /-- Pair two retained fields on the same row. -/
@@ -4768,7 +4773,7 @@ private theorem probe_compile_input (A : TrainingReadout H d B) (a : Fin B) :
   exact aux Finset.univ
 
 /-- Read the insertion, its incoming feature, the terminal adjoint and its scalar gain together. -/
-private theorem probe_seed_inputs (hi : p.InitStable) (hg : p.InitFaithful) (a c : Fin B)
+theorem probe_seed_inputs (hi : p.InitStable) (hg : p.InitFaithful) (a c : Fin B)
     (j l : Fin (H+1)) (hr : ∀ b : Fin (H+1), b.val ≤ j.val → 0 ≤ p.radius b.castSucc) :
     ∃ A : TrainingReadout H d B,
       ProbeReads A (fun η _ z => E.probeSeed p a c η z j.val) ∧
@@ -4830,7 +4835,7 @@ private theorem probe_seed_inputs (hi : p.InitStable) (hg : p.InitFaithful) (a c
     simpa only [Fin.append_left, max_eq_left (hr j le_rfl)] using hh η n
 
 /-- A retained Gaussian matrix acts on an arbitrary decoded operand in the common suffix. -/
-private theorem probe_mat_reads (hi : p.InitStable) (A : TrainingReadout H d B) (b : Fin H) (tr : Bool)
+theorem probe_mat_reads (hi : p.InitStable) (A : TrainingReadout H d B) (b : Fin H) (tr : Bool)
     {X : ProbeField H d} (hx : ProbeReads A X) :
     ∃ C : TrainingReadout H d B, ProbeKeeps A C ∧ ProbeReads C (fun η n z i =>
       ∑ u, initial p z (if tr then .middle b u i else .middle b i u) * X η n z u) := by
@@ -4847,12 +4852,12 @@ private theorem probe_mat_reads (hi : p.InitStable) (A : TrainingReadout H d B) 
     exact Finset.sum_congr rfl fun u _ => by ring
 
 /-- Install precisely the updates below the chosen hidden layer. -/
-private def probeBefore (a : Fin B) (j : Fin (H+1)) (η : ℝ) {n : ℕ} (z : Draw H d n) :
+def probeBefore (a : Fin B) (j : Fin (H+1)) (η : ℝ) {n : ℕ} (z : Draw H d n) :
     Weights H d n := fun e =>
   if e.layer.val < j.val then E.weights p (singleProbe a η) 1 z e else initial p z e
 
 /-- A matrix acts on its trained operand before its own update is installed. -/
-private theorem probe_base_reads (hi : p.InitStable) (a c : Fin B) (j : Fin (H+1))
+theorem probe_base_reads (hi : p.InitStable) (a c : Fin B) (j : Fin (H+1))
     (A : TrainingReadout H d B) (hin : ProbeReads A (fun η _ z i =>
       E.φ (preact E.φ E.data (E.weights p (singleProbe a η) 1 z) (j.val-1) c i))) :
     ∃ C : TrainingReadout H d B, ProbeKeeps A C ∧ ProbeReads C (fun η _ z =>
@@ -5461,7 +5466,7 @@ private theorem probe_gate_second (k : ℕ) (K : Matrix (NT.Site 0 B) (NT.Site 0
     rfl
 
 /-- The reverse Gaussian recursion gives one independent squared slope per remaining layer. -/
-private theorem backLaw_probe_second (a : Fin B) (k : ℕ) (hk : k ≤ H) :
+theorem backLaw_probe_second (a : Fin B) (k : ℕ) (hk : k ≤ H) :
     (∫ v, v (0,a) ^ 2 ∂NT.backLaw H 0 E.φ E.data 1 (H-k)) =
       ∏ j ∈ Finset.Icc k H, E.slopeEnergy a j := by
   classical

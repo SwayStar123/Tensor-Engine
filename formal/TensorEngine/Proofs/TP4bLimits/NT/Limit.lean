@@ -8,7 +8,7 @@ import TensorEngine.Proofs.Blocks.GaussRows
 import TensorEngine.Proofs.Blocks.TrainExec
 import TensorEngine.Proofs.CLT.GaussianMatrix
 import TensorEngine.Proofs.Programs.OuterAS.Master
-import TensorEngine.Proofs.ProgramsAS.InitialCor
+import TensorEngine.Proofs.ProgramsAS.InitialBP
 import TensorEngine.Proofs.TP4bLimits.NT.Kets
 
 open MeasureTheory ProbabilityTheory Filter Topology Matrix
@@ -975,7 +975,7 @@ private theorem bp_field_rate {T : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d
         change operand t (Programs.flipB odd w) = _
         simp only [operand,tr,hd,if_neg hj,decide_eq_true (Nat.le_of_not_lt hj),if_pos rfl,if_true,
           upOdd w a _ hr,preEven w a _ (Nat.sub_le H _),neg_mul]
-  have hBP := ProgramsAS.netsor_bplike_inputs.{0}.2 mat tr σ operand 0 1 ro N hop Matrix.PosSemidef.one
+  have hBP := ProgramsAS.bplike_inputs.{0} mat tr σ operand 0 1 ro N hop Matrix.PosSemidef.one
     (fun _ _ => rfl) (fun i j hij => by
       have hne : i ≠ j := fun e => hij (congrArg ro e)
       simp [Matrix.one_apply,hne]) hparity
