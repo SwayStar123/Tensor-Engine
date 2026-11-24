@@ -41,6 +41,15 @@ def no_refusals(monkeypatch):
     monkeypatch.setattr(plan, "refused", dict)
 
 
+@pytest.fixture
+def engine_none(monkeypatch):
+    """The gate's mechanics for a "none" prediction: the Engine cells predicted "none" (registered: "undetermined", off
+    the sign crossover's plateau, `predictions.plateau`), the others as registered."""
+    registered = plan.expected_drift
+    monkeypatch.setattr(plan, "expected_drift",
+                        lambda variant, arm: "none" if arm == "engine" else registered(variant, arm))
+
+
 def tiny(variant, arm="engine", depth=None):
     """The variant's run config at CPU sizes: width 32 (heads of 8), one layer pattern of blocks unless ``depth``, 2
     scan tiles of positions."""
@@ -202,7 +211,7 @@ def test_compared_seeds_run_on_seed_ones_finite_block():
     assert {c["seed"] for c in configs if c["arm"] == "mup"} == set(plan.COMPARED[:plan.MUP_SEEDS])
 
 
-def test_phase_x_runs_each_hybrids_engine_at_denses_proxy_optimum_over_the_first_looks_seeds():
+def test_phase_x_runs_each_hybrids_engine_at_denses_proxy_optimum_over_the_first_looks_seeds(engine_none):
     """dense's optimum at -9, the hybrids' own at -8: kda's fixed there stops at the first look, gdn's drifting 3τ per
     doubling continues to the second; X lists each hybrid's Engine at -9, every width, on the first look's 8 seeds
     (`plan.fixed_seeds`) whatever look the hybrid's gate is at, and nothing else."""
@@ -692,7 +701,7 @@ def test_headline_without_a_margin_has_no_verdict(two_architectures, monkeypatch
     assert all(record["interval"][1] < 0 for record in found.values())
 
 
-def test_margin_is_the_tolerance_of_the_curvature_bound_at_the_proxy_anchor():
+def test_margin_is_the_tolerance_of_the_curvature_bound_at_the_proxy_anchor(engine_none):
     """Δ from the compared seeds (here the first look's) at seed 1's best ± 1 (-9.5, -9, -8.5); none where they curve
     down there (they then fail every look's gate: all of them)."""
     rows = _curves("dense", "engine", _fixed(-9.0))
@@ -1175,3 +1184,12 @@ def test_every_hybrid_pair_is_held_back_by_kappas_readout_refusal(name):
 def test_arm_d_inputs_are_current():
     """arm_d_inputs.json and PROTOCOL.md's arm (d) block equal a regeneration (every variant's proxy trace)."""
     assert architecture_part.stale() == [], "stale: python -m experiments.demos.architecture_part --write"
+
+
+def test_an_undetermined_cell_is_reported_without_a_test():
+    """The registered Engine cell is "undetermined" (`predictions.plateau`): its gate reports no verdict, so it stops
+    at the first look."""
+    rows = _curves("dense", "engine", _fixed(-9.0))
+    assert plan.expected_drift("dense", "engine") == "undetermined"
+    verdict, _, _, tested = plan.width_gate(rows, "dense", "engine", FIRST, plan.look_levels(plan.LOOKS[0]))
+    assert verdict is None and not tested and plan.compared(rows, "dense", "engine") == FIRST
