@@ -216,7 +216,8 @@ class Norm(Primitive):
                 terms.extend(rules.backward(op, xs, part, p, factor, a))
             dev = sym.devs[0].get(axis)
             if dev is not None:
-                # the Jacobian is G / D times a projection: dJ / J = dD / D = (m / D^2) dx / x, m / D^2 ~ min(1, m / eps)
+                # the Jacobian is G / D times a projection: dJ / J = dD / D = (m / D^2) dx / x, m / D^2 ~
+                # min(1, m / eps)
                 share = semantics.quantity(ROOT, op, xs).min(ONE) * 2
                 terms.append(grads[0] + dev - xs[0] + share)
             gain_dev = sym.param_relative.get(axis)
@@ -298,8 +299,8 @@ class Norm(Primitive):
     def invariance(self, op, out, copies):
         # x / rms(x): degree 0 in x (the gain scales the output, not the input's scale), exactly only where
         # `exactly_scale_free`: under a floor `SCALE` is the reading `rescaling` states (`onset.invariances` and
-        # `liveness` carry it; the sweep's ``exact`` drops it), none on the floor-bound branch; a statistic over batch
-        # or positions (BatchNorm, GroupNorm) sees a different factor per position
+        # `liveness` carry it; the sweep's ``exact`` drops it), none with the base moment at its floor; a statistic over
+        # batch or positions (BatchNorm, GroupNorm) sees a different factor per position
         # centring over features alone removes a shift the same at every feature; over batch / position entries alone
         # (one statistic per feature: BatchNorm), a shift the same at every position (a bias before it)
         position_wise = not couples_slots(op)
@@ -330,7 +331,7 @@ class Norm(Primitive):
 
     def rescaling(self, op):
         # its gain scales it; degree 0 in x (`exactly_scale_free`, else while its floor is negligible). On the
-        # floor-bound branch x is pinned: G x / sqrt(eps) is degree 1 only as m / eps -> 0, which no rule reads
+        # base moment at its floor (`floor_bound`) x is pinned: G x / sqrt(eps) is degree 1 only as m / eps -> 0
         if floor_bound(op):
             return rescaled(op, {PARAM: 1})
         return rescaled(op, {0: 0, PARAM: 1},

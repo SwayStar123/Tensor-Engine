@@ -1461,8 +1461,8 @@ def _input_base(t: Tensor) -> Base | None:
 
 
 def floor_bound(op: Op) -> bool:
-    """Whether ``op``'s `Primitive.eps_moment` is proved at or below its epsilon at the base build: its rules then
-    read the divisor at the epsilon (floor-bound branch), else at the quantity (eps-free)."""
+    """Whether ``op``'s `Primitive.eps_moment` is proved at or below its epsilon at the base build: its base window
+    then reads the divisor at the epsilon (the floor-bound branch), else at the quantity (eps-free)."""
     from . import of
     found = of(op).eps_moment(op, [ONE] * len(op.inputs), [declared_base(t) for t in op.inputs])
     return found is not None and found[1] >= 1 and found[2] in (EXACT, AT_MOST)

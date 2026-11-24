@@ -7762,7 +7762,7 @@ def _across_issues(graph: Graph, fwd: dict, assumptions: Assumptions) -> list[st
 
 def _eps_uncertified(graph: Graph, fwd: dict, name: str) -> str:
     """The ops downstream of ``name`` with a floored divisor (`Primitive.eps_moment`), whose eps crossovers read its
-    coherent scale: where the read falls below it, their eps-free branch ends earlier than recorded."""
+    coherent scale: where the read falls below it, their base window ends earlier than recorded."""
     reached, eps = {name}, []
     for op in graph.ops:
         if any(t.name in reached for t in op.inputs):
@@ -7770,7 +7770,7 @@ def _eps_uncertified(graph: Graph, fwd: dict, name: str) -> str:
             if primitives.of(op).eps_moment(op, [fwd[t] for t in op.inputs], [None] * len(op.inputs)) is not None:
                 eps.append(op.output.name)
     return (f"; the floored divisors of {', '.join(eps)} downstream read their eps crossovers "
-            f"(`{crossover.FLOORED_DIVISOR}`) at that bound: where the read falls below it their eps-free branch "
+            f"(`{crossover.FLOORED_DIVISOR}`) at that bound: where the read falls below it their base window "
             "ends earlier") if eps else ""
 
 

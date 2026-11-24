@@ -202,7 +202,7 @@ class DepthRead(Primitive):
 
     def eps_moment(self, op, ins, bases):
         """Each source's keys divide by sqrt(ms + eps). The sources' base values are not derived (the stack holds its
-        stream at every depth): the rule reads the keys at unit, the eps-free branch."""
+        stream at every depth): read at unit. The rule reads the keys eps-free (`eps_free_limit`)."""
         return functools.reduce(Mono.min, ins) * 2, KEY_EPS, UNIT
 
     def eps_statistic(self, op, xs, w, ctx):

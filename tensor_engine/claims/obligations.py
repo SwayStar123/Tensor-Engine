@@ -421,7 +421,7 @@ INIT: tuple[Obligation, ...] = (
           "[gLo, gHi] N^(2γ) (gLo > 0), γ the rule's gain exponent (the gain parameter's σ, or 0 without one); no "
           "pretrained part; output nonempty and, l2, D ∈ [cD, CD] N^size (cD > 0) beyond N0_C. The input's lower "
           "constant lo_x and effective m4 M (its m4, or 3 T⁺ hi_x from its gmix). No hypothesis on eps beyond "
-          "eps ≥ 0: the constant map checks eps against the input's certificate (the eps-free branch of the rule).",
+          "eps ≥ 0: the constant map checks eps against the input's certificate (the rule's eps-free piece).",
           "Exponent γ (RMS_NORM_OUTPUT), γ − size/2 for l2 (L2_NORM_OUTPUT). Upper, deterministic "
           "(Σ_j out_j² = Σ_j g_j² x_j²/(T + eps), T the statistic): gHi, l2 gHi/cD. Lower only when the input has "
           "lo_x and M and eps ≤ k N^τ beyond a threshold N_e, k = lo_x (rms) or cD lo_x (l2), τ = 2ξ (rms) or "
