@@ -548,7 +548,7 @@ class Tape:
         self.dropped: set[str] = set()      # this pass's sums whose nonzero CLT part was dropped (no ``fluctuations``)
         self.refusals: list[str] = []       # what the limit could not determine, once each (`Trace.refusals`)
         self.pending: set[str] = set()      # refusals raised since the last `record` (or backward step)
-        self.unread: frozenset = frozenset()    # the running backward pass's unread nodes (`backward`)
+        self.unread: dict = {}              # the running outer backward pass's unread nodes by id (`backward`)
 
     def refuse(self, message: str) -> None:
         """Record something the limit could not determine: the value being computed (`record`) or the gradient being
@@ -584,21 +584,24 @@ class Tape:
         self.dropped = set()
         self.pending.clear()
 
-    def backward(self, seeds: list[tuple[Node, Series]], release: bool = False, unread: frozenset = frozenset()) -> None:
+    def backward(self, seeds: list[tuple[Node, Series]], release: bool = False, unread: tuple = ()) -> None:
         """Seed each node with its cotangent (it reads the refusals the caller put in its ``grad_refused``) and pull
         back: an input's cotangent reads its consumer's, the data the VJP closes over, the refusals raised while pulling
         and the inputs' values the VJP reads (`_Entry.reads`); an exactly zero cotangent reading a refusal passes it on.
         An undetermined cotangent (`Series.undetermined`) is pulled back as its floor: it refuses the node's own gradient,
         once whole (an unnamed node is named by its consumer), not its inputs'. Each entry is dropped once pulled (with
         its operands' arrays); ``release``: and its output's gradient arrays (`Node.release`), so only leaves
-        (parameters, inputs) keep one. ``unread``: ids of nodes whose cotangent nothing reads; a pure entry whose inputs
-        are all among them is not pulled (its refusals still pass on; an undetermined cotangent it would pull into them
+        (parameters, inputs) keep one. ``unread``: nodes whose cotangent nothing reads (held for the pass, so no id is
+        reused; a checkpoint's replay reads none); a pure entry whose inputs are all among them is not pulled (its refusals still pass on; an undetermined cotangent it would pull into them
         is not refused): every null test runs as unpruned, in the same epochs."""
-        self.unread = unread
+        self.unread = {id(x): x for x in unread}
         for node, g in seeds:
             node.accept(Pull([(g, None)]))
         touched = {id(node): (node, node.name) for node, _ in seeds}
-        self._propagate(touched, release)
+        try:
+            self._propagate(touched, release)
+        finally:
+            self.unread = {}
         for node, name in touched.values():        # nodes no entry produced (leaves): their cotangents are whole now
             self._settle(node, name)
 
@@ -660,6 +663,7 @@ class Tape:
 
         def vjp(node: Node):
             outer, self.entries = self.entries, []
+            unread, self.unread = self.unread, {}       # the replay's fresh nodes are none of the outer pass's
             try:
                 copies = [Node(x.value, x.axes, x.shape, x.name, x.mask) for x in inputs]
                 for c, x in zip(copies, inputs):
@@ -676,7 +680,7 @@ class Tape:
                 for key, reached in inner.items():      # closed over by ``fn``: settled with its outer consumers
                     self.reached.setdefault(key, reached)
             finally:
-                self.entries = outer
+                self.entries, self.unread = outer, unread
             for c, x in zip(copies, inputs):
                 x.grad_refused |= c.grad_refused
             return [Pull([] if c.grad is None else [(c.grad, None)], c.cov, c.rad, c.over, c.split) for c in copies]

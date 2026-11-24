@@ -163,20 +163,37 @@ def test_a_replica_row_is_the_same_bytes_with_its_stencil_passes_pruned(monkeypa
     assert replica() == pruned
 
 
-@pytest.mark.parametrize("release", [False, True])
-def test_a_backward_skips_what_only_frozen_parameters_feed_and_changes_nothing(monkeypatch, release):
-    """A frozen embedding (lr None, as `kappa._stepped`'s other groups): the backward does not pull its lookup into the
-    table (`Tape.backward`'s ``unread``: pure maps of frozen parameters alone); the update, the stepped forward, the
-    refusals, the statements and every null test's accounting (`nulltest.Resolution`) equal the unpruned run's."""
-    from tensor_engine.tp.tape import Tape
+def _frozen_embedding(mixer: str) -> tuple[Graph, dict]:
+    """A token embedding read by an MLP layer or by a delta-rule mixer (its scan a `Tape.checkpoint`), and its base."""
     g = Graph()
     vocab, classes, d_model = g.dim("vocab"), g.dim("classes"), g.dim("d_model", width=1)
     h = g.act(g.linear(g.input("tokens", vocab), d_model, "embed"), "tanh", name="h")
-    g.loss(g.linear(g.linear(h, d_model, "W"), classes, "unembed"))
+    if mixer == "mlp":
+        g.loss(g.linear(g.linear(h, d_model, "W"), classes, "unembed"))
+        return g, {"vocab": 32, "classes": 8, "d_model": 8}
+    heads, dk, dv, hv = g.dim("heads", width=1), g.dim("dk"), g.dim("dv"), g.dim("hv", width=1)
+    q = g.norm(g.linear(h, (heads, dk), "W_q"), "q", gain=False, over=(dk,), kind="l2")
+    k = g.norm(g.linear(h, (heads, dk), "W_k"), "k", gain=False, over=(dk,), kind="l2")
+    beta = g.act(g.linear(h, (heads,), "W_beta"), "sigmoid", "beta")
+    decay = g.act(g.linear(h, (heads,), "a_proj"), "bounded_decay", "decay")
+    o = g.delta_rule(q, k, g.linear(h, (heads, dv), "W_v"), decay, beta, "o")
+    g.loss(g.linear(g.reshape(o, (hv,), "merge"), classes, "unembed"))
+    return g, {"vocab": 32, "classes": 8, "d_model": 8, "heads": 2, "dk": 8, "dv": 8, "hv": 16}
+
+
+@pytest.mark.parametrize("mixer", ["mlp", "delta_rule"])
+@pytest.mark.parametrize("release", [False, True])
+def test_a_backward_skips_what_only_frozen_parameters_feed_and_changes_nothing(monkeypatch, release, mixer):
+    """A frozen embedding (lr None, as `kappa._stepped`'s other groups): the backward does not pull its lookup into the
+    table (`Tape.backward`'s ``unread``: pure maps of frozen parameters alone), and a checkpoint's replay (the delta
+    rule's scan) pulls all it did; the update, the stepped forward, the refusals, the statements and every null test's
+    accounting (`nulltest.Resolution`) equal the unpruned run's."""
+    from tensor_engine.tp.tape import Tape
+    g, base = _frozen_embedding(mixer)
     d = derive_for(g, ADAM)
     rules = {name: replace(rule, lr=None) if name == "embed" else rule for name, rule in parameterize(d, ADAM).items()}
-    tokens, targets = torch.tensor([[3, 7], [7, 20]]), torch.tensor([[1, 5], [0, 2]])
-    pulled, pull, backward = [], Tape._pull, Tape.backward
+    tokens, targets = torch.tensor([[3, 7, 1], [7, 20, 5]]), torch.tensor([[1, 5, 2], [0, 2, 7]])
+    pulled, pull, record = [], Tape._pull, Tape.record
 
     def tracked(self, entry, g):
         pulled.append(entry.out.name)
@@ -184,7 +201,7 @@ def test_a_backward_skips_what_only_frozen_parameters_feed_and_changes_nothing(m
 
     def run():
         pulled.clear()
-        limit = LimitModel(g, d, rules, ADAM, {"vocab": 32, "classes": 8, "d_model": 8}, virtual=16)
+        limit = LimitModel(g, d, rules, ADAM, base, virtual=16, test_updates=True)     # the step's sums are tested
         limit.forward(tokens)
         limit.backward(targets, release=release)
         table = limit.params["embed__0"].cotangent()
@@ -193,15 +210,14 @@ def test_a_backward_skips_what_only_frozen_parameters_feed_and_changes_nothing(m
         tests = {k: v for k, v in vars(limit.resolution).items() if k != "step"}
         return Counter(pulled), table, update, stepped, list(limit.refusals), list(limit.stated), tests
     monkeypatch.setattr(Tape, "_pull", tracked)
-    with monkeypatch.context() as unpruned:
-        unpruned.setattr(Tape, "backward", lambda self, seeds, release=False, unread=frozenset():
-                         backward(self, seeds, release))
+    with monkeypatch.context() as unpruned:      # nothing is pure: no entry is ever skipped
+        unpruned.setattr(Tape, "record", lambda self, *args, pure=False, **kwargs: record(self, *args, **kwargs))
         full = run()
     pruned = run()
     assert full[1] is not None and pruned[1] is None
-    assert full[0] - pruned[0] == Counter({"embed@0": 2})       # the lookup and its multiplier
+    assert full[0] - pruned[0] == Counter({"embed@0": 2}) and not pruned[0] - full[0]   # the lookup, its multiplier
     assert pruned[2] == full[2] and pruned[4:] == full[4:]
-    assert pruned[3].keys() == full[3].keys()
+    assert full[6]["tested"] > 0 and pruned[3].keys() == full[3].keys()
     for key, series in pruned[3].items():
         assert series.terms.keys() == full[3][key].terms.keys(), key
         assert all(torch.equal(t.coef, full[3][key].terms[e].coef) for e, t in series.terms.items()), key

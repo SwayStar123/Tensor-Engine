@@ -1177,12 +1177,12 @@ class LimitModel:
             raise LimitRefusal(f"a mean loss over loss inputs of different position counts {sorted(counts)}")
         # what no update or kept gradient reads: frozen parameters, then the pure maps of those alone
         kept = set() if release else {id(v) for v in self.values.values()}
-        unread = {id(p) for key, p in self.params.items() if isinstance(p, Node) and id(p) not in kept
+        unread = {id(p): p for key, p in self.params.items() if isinstance(p, Node) and id(p) not in kept
                   and self.hyper[key.rsplit("__", 1)[0]].transform is None}
         for entry in self.tape.entries:
             if entry.pure and id(entry.out) not in kept and all(x is None or id(x) in unread for x in entry.inputs):
-                unread.add(id(entry.out))
-        self.tape.backward(seeds, release, frozenset(unread))
+                unread[id(entry.out)] = entry.out
+        self.tape.backward(seeds, release, tuple(unread.values()))
 
     @staticmethod
     def _loss_rows(node: Node) -> tuple[int, int]:
