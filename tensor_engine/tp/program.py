@@ -1103,18 +1103,18 @@ class LimitModel:
         """Seed every loss input and differentiate the tape once. A loss input's seed is its loss gradient expanded over
         its full logits series (`series.smooth`, ``all_orders``), so the logits' fluctuations reach the backward; a
         window whose exact Taylor degree exceeds `series.DIRECTIONAL_JVP_DEGREE` raises LimitRefusal. Explicit
-        ``loss_grads`` (fixed cotangents per loss input, the same at every step, unscaled) replace the cross-entropy seed;
-        otherwise a loss input is the cross-entropy over its classes against ``targets`` (the first positions if it has
-        fewer, e.g. after a pooling), or, for a pairwise (batch, queries, keys, *dims) tensor (an auxiliary objective
-        such as a top-k selector's, `keymask.objective`), the cross-entropy over its visible keys against a uniformly
-        random visible key per row, each over its reduction count (`Graph.loss_denominator`); the loss is their sum
-        divided by B T, T the loss inputs' common position count (a
-        pairwise input's: its queries), as `validate.mean_loss` (different counts raise, as there). ``weights`` (batch,
-        positions), summing to 1: the loss is instead the weighted sum of the positions' cross-entropies (renormalised
-        over the positions a loss input reads), and ``targets`` may then be target distributions (batch, positions,
-        classes): a batch of repeated examples given by their counts, at the cost of its distinct ones; not with
-        ``loss_grads`` or a pairwise input. ``release``: the activations' gradient arrays are dropped as consumed
-        (`Tape.backward`); the parameters' stay."""
+        ``loss_grads`` (fixed cotangents per loss input, the same at every step, unscaled) replace the cross-entropy
+        seed; otherwise a loss input is the cross-entropy over its classes against ``targets`` (the first positions if
+        it has fewer, e.g. after a pooling), or, for a pairwise (batch, queries, keys, *dims) tensor (an auxiliary
+        objective such as a top-k selector's, `keymask.objective`), the cross-entropy over its visible keys against a
+        uniformly random visible key per row, each over its reduction count (`Graph.loss_denominator`); the loss is
+        their sum divided by B T, T the loss inputs' common position count (a pairwise input's: its queries), as
+        `validate.mean_loss` (different counts raise, as there). ``weights`` (batch, positions), summing to 1: the loss
+        is instead the weighted sum of the positions' cross-entropies (renormalised over the positions a loss input
+        reads), and ``targets`` may then be target distributions (batch, positions, classes): a batch of repeated
+        examples given by their counts, at the cost of its distinct ones; not with ``loss_grads`` or a pairwise input.
+        ``release``: the activations' gradient arrays are dropped as consumed (`Tape.backward`); the parameters'
+        stay."""
         expected_losses = {t.name for t in self.graph.loss_inputs}
         if loss_grads is not None and set(loss_grads) != expected_losses:
             raise ValueError(f"loss gradients name {set(loss_grads)}, expected {expected_losses}")

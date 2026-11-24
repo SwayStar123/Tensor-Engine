@@ -179,8 +179,8 @@ class Task:
     layouts: dict
     stacks: dict
     data: str
+    loss_reduction: str                               # how ``loss`` reduces the output's feature entries (`Graph.loss`)
     loss: Callable = F.cross_entropy
-    loss_reduction: str = "sum"                       # how ``loss`` reduces the output's feature entries (`Graph.loss`)
     classification: bool = True
     batch_size: int = 128
     pretrained: bool = False                          # load a pretrained base (LoRA)
@@ -195,17 +195,17 @@ GPT_HEAD = 32
 
 TASKS = {
     "vit": Task("vit", lambda w, d: ViT(w, n_layer=d, head_dim=32), (64, 128), IMAGE, {"x": "BCHW"},
-                {"blocks": "depth"}, "cifar",
+                {"blocks": "depth"}, "cifar", "sum",
                 centre={"sp": -10.0, "mup": -8.0, "hyperp": -5.0}),
     "resnet": Task("resnet", lambda w, d: ResNet(w, n_layer=d), (16, 32), IMAGE, {"x": "BCHW"},
-                   {"blocks": "depth"}, "cifar",
+                   {"blocks": "depth"}, "cifar", "sum",
                    centre={"sp": -9.0, "mup": -7.0, "hyperp": -5.0}),
     "lora": Task("lora", lambda w, d: lora_gpt(w, LORA_RANK, n_layer=d, block_size=GPT_SEQ, head_dim=GPT_HEAD),
                  (64, 128), lambda m: (torch.randint(0, 256, (2, GPT_SEQ)),), {"idx": "BT"}, {"h": "depth"}, "code",
-                 loss=lm_loss, classification=False, batch_size=32, pretrained=True,
+                 "sum", loss=lm_loss, classification=False, batch_size=32, pretrained=True,
                  centre={"sp": -9.0, "mup": -7.0, "hyperp": -6.0}),
     "gpt": Task("gpt", lambda w, d: GPT(w, n_layer=d, vocab=256, block_size=GPT_SEQ, head_dim=GPT_HEAD), (64, 128),
-                lambda m: (torch.randint(0, 256, (2, GPT_SEQ)),), {"idx": "BT"}, {"h": "depth"}, "stories",
+                lambda m: (torch.randint(0, 256, (2, GPT_SEQ)),), {"idx": "BT"}, {"h": "depth"}, "stories", "sum",
                 loss=lm_loss, classification=False, batch_size=32,
                 centre={"sp": -9.0, "mup": -7.0, "hyperp": -6.0}),
 }

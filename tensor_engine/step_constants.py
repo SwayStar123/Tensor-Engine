@@ -706,8 +706,8 @@ def population_gradient(sc: "StepContext", g: Stat, energy_derivative: float, mu
     """The mean over the targets of a parameter entry's gradient at init: the loss gradient's mean is p - pi, not 0
     (`_loss_stat`), and with the logits' dependence on the op's output y through a Jacobian J (entries of mean square
     sigma_J^2 per unit loss gradient, J^T J ~ V sigma_J^2 on the outputs) and the softmax linearised at its uniform point, the
-    mean of y's backward signal is sigma_J^2 y / R (R: `StepContext.loss_rows` times its `loss_denominator`): the gradient
-    of the expected loss is that of (sigma_J^2 / 2R) Sum_u |y_u|^2.
+    mean of y's backward signal is sigma_J^2 y / R (R: `StepContext.loss_rows` times its `loss_denominator`): the
+    gradient of the expected loss is that of (sigma_J^2 / 2R) Sum_u |y_u|^2.
     ``energy_derivative``: d Sum_u |y_u|^2 / d theta_entry / 2 at init (an op's own rule: for a lerp's weight, the skip path's
     energy, -K ms(a) per output coordinate it scales); ``multiplier``: the parameter's forward multiplier."""
     rows = sc.loss_rows * sc.loss_denominator
@@ -1432,19 +1432,19 @@ class StepConstants:
         return sum(p.gain for p in self._selected(names))
 
     def function_space(self, names=None) -> dict[str, float]:
-        """The function-space step of the parameters ``names`` stepped together, per unit base lr, over the K uses and V logits
-        of the batch. ``gain``: the first-order loss decrease. ``aligned`` = gain / ||dL/df||: the part of the change of the logits
-        along -dL/df (exact to first order, `first_step_descent`; validated). ``rms``: the RMS of the whole change over uses
-        and logits, from the aligned part and the incoherent parts of the parameters (`ParamStep.incoherent`: independent
-        uses; a LOWER bound where the uses are correlated, which they are across positions and for repeated inputs: measured
-        up to 3x low for matrices that feed attention or are fed by repeated tokens, 0.9 for the readout and the vector
-        parameters). ``curvature``: the Gauss-Newton second-order term of the loss along the step, per unit lr
-        squared, at the logits the gain reads (the mean cross-entropy's Hessian on them is (diag p - pp') / (K D) per use, D
-        its reduction count)
-        for a change isotropic over the classes and independent of p: (1 - E|p|^2) rms^2, E|p|^2 from the loss
-        gradient's mean square ((1 - 1/V) rms^2 at vanishing logits); a lower bound on that term, as rms is.
-        ``greedy``: gain / curvature, the lr that minimises this quadratic model: the best one-step lr of the group
-        alone, an upper bound by the same lower bound (the dropped term dL/df . d2f[u, u] has either sign)."""
+        """The function-space step of the parameters ``names`` stepped together, per unit base lr, over the K uses and V
+        logits of the batch. ``gain``: the first-order loss decrease. ``aligned`` = gain / ||dL/df||: the part of the
+        change of the logits along -dL/df (exact to first order, `first_step_descent`; validated). ``rms``: the RMS of
+        the whole change over uses and logits, from the aligned part and the incoherent parts of the parameters
+        (`ParamStep.incoherent`: independent uses; a LOWER bound where the uses are correlated, which they are across
+        positions and for repeated inputs: measured up to 3x low for matrices that feed attention or are fed by repeated
+        tokens, 0.9 for the readout and the vector parameters). ``curvature``: the Gauss-Newton second-order term of the
+        loss along the step, per unit lr squared, at the logits the gain reads (the mean cross-entropy's Hessian on them
+        is (diag p - pp') / (K D) per use, D its reduction count) for a change isotropic over the classes and
+        independent of p: (1 - E|p|^2) rms^2, E|p|^2 from the loss gradient's mean square ((1 - 1/V) rms^2 at vanishing
+        logits); a lower bound on that term, as rms is. ``greedy``: gain / curvature, the lr that minimises this
+        quadratic model: the best one-step lr of the group alone, an upper bound by the same lower bound (the dropped
+        term dL/df . d2f[u, u] has either sign)."""
         params = self._selected(names)
         k, v = self.uses, self.classes
         gain = sum(p.gain for p in params)

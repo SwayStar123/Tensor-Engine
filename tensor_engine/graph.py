@@ -477,7 +477,8 @@ class Graph:
     def loss(self, logits: Tensor, reduction: str | None = None) -> None:
         """Mark ``logits`` as the loss boundary, averaged over its positions (`solve.mean_shares`): a traced objective
         (no feature dims) or an external one's input, whose ``reduction`` of each position's entries is "sum" (or a
-        fixed count) or "mean" (`loss_denominator`). Undeclared over a growing dim, or with nothing to reduce, raises."""
+        fixed count) or "mean" (`loss_denominator`); a weighted or sparse one is not declarable. Undeclared over a
+        growing dim, or with nothing to reduce, raises."""
         from .primitives.base import read_pairs
         if reduction not in (None, "sum", "mean"):
             raise ValueError(f"{logits.name}: loss reduction {reduction!r} is not 'sum' or 'mean'")

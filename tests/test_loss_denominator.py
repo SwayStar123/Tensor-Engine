@@ -53,7 +53,8 @@ def _derived(module, reduction=None):
 
 
 def _stepped(module, traced, derivation, rules, state, loss, x, y):
-    """The parameters after one float64 SGD step of ``loss`` from ``state`` at width TARGET, and the step's lr per group."""
+    """The parameters after one float64 SGD step of ``loss`` from ``state`` at width TARGET, and the step's lr per
+    group."""
     model, scale = module(TARGET).double(), {"width": TARGET}
     model.load_state_dict(state)
     traced.apply_multipliers(model, rules, scale, factors=derivation.factors)
