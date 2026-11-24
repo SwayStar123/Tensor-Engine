@@ -1225,11 +1225,26 @@ of the width laws), so it exhibits a failing draw; the Lean theorems hold for ev
 TP4 Thm 6.1 / 6.4 (μP SGD, one and two hidden layers): PARTIAL (`training_multistep_mup_limit`,
 `netsor_mlp_t_steps_free(_as)`; relu through `netsor_relu_mlp_t_steps` and the piecewise route): one fixed training
 input, test inputs at t = 1 only, φ, φ′ Lipschitz. TP4 Cor 6.2 / Thm D.1, Thm 6.3: instances of the general theorems,
-no program stated. TP4 classification (Thms 3.3–3.8, 4.1, 5.6, App. G) is PARTIAL. The exponent layer
-in `claims/tp4_class.py` covers the μP, NTP, UP and SP exponent tests and the quotient geometry. In
-`claims/tp4_class_cert.py`, the shipped `Solver.MlpSgd` certificate's matrix-gradient rules are checked at the
-optimum and at a feasible point with readout slack (δ = 1). Maximizing the readout initialization exponent is a solver objective. The dynamical classification is open.
-Corrections are in TP4 §9a (items 1 and 17–19).
+no program stated.
+
+TP4 classification on the executed bias-free SGD MLP is partial (any fixed positive depth and input dimension).
+A starred constant is a nondecreasing function of the width-n initial logits on a finite input panel
+[MP:20–22, 32–46, 384–409]. Thm 3.3 holds as printed (`stable_iff`): stable iff pseudostable, including the
+Gaussian initialization face, where a reparametrization sharing every input and hidden matrix (readout scaled by n at
+init, equal increments) couples a linear-loss step to the strict face and the tight initial panel rules out the
+resulting divergence. Sufficiency holds for every smooth nonzero activation. On the full pseudostable region Lean
+characterizes the kernel regime, starred last-layer feature learning (Thm 3.6, Cor 3.9), width-uniform movement per
+layer and maximal matrix actions. At positive rate, finite logit panels converge in distribution to tangent-kernel
+descent and the one-step residuals vanish in probability. NTP has a nonzero kernel. For SP the kernel is
+nonzero at c = 1 and zero at c > 1. Almost-sure fixing and the almost-sure triviality converse on the
+Gaussian face remain open. Activation-specific witnesses use tanh or sufficiently small-σ GELU, with the
+threshold allowed to depend on the fixed network parameters.
+
+The μP, NTP, UP and SP exponent tests and their quotient geometry include the critical face (TP4 §9a items
+1 and 17–19). In `claims/tp4_class_cert.py`, the shipped `Solver.MlpSgd` certificate's matrix-gradient rules
+agree with the generated rules at the optimum and at a feasible point with readout slack (δ = 1). The readout
+initialization exponent is a solver objective. Initializing and iterating `shipStep` at the certificate’s
+σ, μ and gradient exponents gives the μP trajectory for its three bias-free matrices.
 
 TP4b MLP applications (`claims/tp4b_dich.py`):
 

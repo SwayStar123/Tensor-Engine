@@ -26,5 +26,31 @@ namespace TensorEngine
 #print axioms tp4_mup_ntp_vertices_identity_holds
 #print axioms tp4_certified_mup_identity_holds
 #print axioms tp4_certified_gauges_vs_tp4_identity_holds
+#print axioms tp4_stable_of_conditions_identity_holds
+#print axioms tp4_stability_iff_identity_holds
+#print axioms tp4_uniform_stable_identity_holds
+#print axioms tp4_ntp_kernel_identity_holds
+#print axioms tp4_positive_r_kernel_identity_holds
+#print axioms tp4_gram_change_vanishes_identity_holds
+#print axioms tp4_trivial_of_strict_facets_identity_holds
+#print axioms tp4_fixes_of_prefix_pos_identity_holds
+#print axioms tp4_action_upper_identity_holds
+#print axioms tp4_deterministic_of_zero_r_identity_holds
+#print axioms tp4_nontrivial_of_readout_tight_identity_holds
+#print axioms tp4_maximal_of_rate_zero_identity_holds
+#print axioms tp4_nontriviality_iff_identity_holds
+#print axioms tp4_moves_of_zero_prefix_identity_holds
+#print axioms tp4_feature_learning_iff_identity_holds
+#print axioms tp4_kernel_regime_iff_identity_holds
+#print axioms tp4_dynamical_dichotomy_identity_holds
+#print axioms tp4_classification_identity_holds
+#print axioms tp4_maximal_hidden_iff_identity_holds
+#print axioms tp4_maximal_readout_iff_identity_holds
+#print axioms tp4_maximal_mup_orbit_identity_holds
+#print axioms tp4_deterministic_positive_r_example_identity_holds
+#print axioms tp4_standard_parametrization_identity_holds
+#print axioms tp4_engine_step_identity_holds
+#print axioms tp4_certified_matrix_trajectory_identity_holds
+#print axioms tp4_trajectory_mup_identity_holds
 
 end TensorEngine
