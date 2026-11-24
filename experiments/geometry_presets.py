@@ -53,7 +53,7 @@ def train(preset: str, width: float, lr: float, seed: int, steps: int, split,
     rules = parameterize(d, geometry.optimizer, geometry.gauge)
     torch.manual_seed(seed)
     model = GraphModel(graph, d, rules, Shape(BASE, {"width": width, "depth": 1.0}, BASE_DEPTH), unit=geometry.unit,
-                       base_std={"embed": embed_std} if embed_std else None,
+                       base_init={"embed": embed_std} if embed_std else None,
                        seq_len=SEQ - 1 if geometry.unit else None).cuda()
     groups = param_groups(model, lr, 1e-12, optimizer=geometry.optimizer, base_betas=(0.9, 0.99))
     opt = EngineOptimizer(groups)

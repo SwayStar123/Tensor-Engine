@@ -38,10 +38,10 @@ _NUMPY = {"relu": lambda z: np.maximum(z, 0.0), "tanh": np.tanh, "sigmoid": lamb
 SETTINGS = ((2.0, 0.25), (1.5, 0.1), (1.1, 0.05))
 
 
-def model_of(graph, optimizer=SGD, width=64, init_law="gaussian", base_std=None, **base):
+def model_of(graph, optimizer=SGD, width=64, init_law="gaussian", base_init=None, **base):
     d = derive_for(graph, optimizer)
     shape = Shape({"in": 8, "hidden": width, "out": 4, **base}, {"width": 1.0}, {})
-    return GraphModel(graph, d, parameterize(d, optimizer), shape, base_std=base_std, init_law=init_law).double()
+    return GraphModel(graph, d, parameterize(d, optimizer), shape, base_init=base_init, init_law=init_law).double()
 
 
 def dense_mlp(depth, act="tanh"):
@@ -445,7 +445,7 @@ def test_outside_the_class_is_undetermined_with_its_reason():
 
 
 def test_outside_the_class_for_each_hypothesis():
-    """An orthogonal init law, a random bias, a hidden base_std override, an unstated dense input, a tied weight and a
+    """An orthogonal init law, a random bias, a hidden base_init override, an unstated dense input, a tied weight and a
     nonlinearity with no proved Lipschitz constant each leave the class, with their own reason."""
     orthogonal = min_width.min_widths(model_of(mlp(depth=2), init_law="orthogonal"), 2.0, 0.25)
     assert "orthogonal" in orthogonal["W_h1"]["init"].reason and "orthogonal" in orthogonal["W_in"]["init"].reason
@@ -454,11 +454,11 @@ def test_outside_the_class_for_each_hypothesis():
     assert "randomly initialised" in biased["W_h1"]["init"].reason
     assert "randomly initialised" in biased["b_in"]["init"].reason
 
-    override = min_width.min_widths(model_of(mlp(depth=3), base_std={"W_h1": 0.2}), 2.0, 0.25)
+    override = min_width.min_widths(model_of(mlp(depth=3), base_init={"W_h1": 0.2}), 2.0, 0.25)
     assert isinstance(override["W_in"]["init"], min_width.MinWidth)
     assert isinstance(override["W_h1"]["init"], min_width.MinWidth)            # the one sigma after the first layer
     assert "different sigma" in override["W_h2"]["init"].reason
-    first = min_width.min_widths(model_of(mlp(depth=3), base_std={"W_in": 0.2}), 2.0, 0.25)
+    first = min_width.min_widths(model_of(mlp(depth=3), base_init={"W_in": 0.2}), 2.0, 0.25)
     assert isinstance(first["W_h2"]["init"], min_width.MinWidth)               # the first layer's sigma is absorbed
 
     model = model_of(dense_mlp(2))
@@ -635,7 +635,7 @@ def test_other_used_once_shapes_have_no_bridge():
     differs = min_width.min_widths(residual_model(3, "tanh", alpha=[0.5, 1, 0.5]), 2.0, 0.25)
     assert all(isinstance(differs[name]["init"], min_width.MinWidth) for name in ("W0", "W1"))
     assert "weighs matrix" in differs["W2"]["init"].reason                  # the stream's weights differ by block
-    other_sigma = min_width.min_widths(residual_model(3, "tanh", base_std={"W2": 0.5}), 2.0, 0.25)
+    other_sigma = min_width.min_widths(residual_model(3, "tanh", base_init={"W2": 0.5}), 2.0, 0.25)
     assert "different nonlinearity, embedding weight or sigma" in other_sigma["W2"]["init"].reason
 
 
@@ -787,7 +787,7 @@ def test_widths_beyond_float_range_are_exact_integers():
     threshold), the least of them to 1e-6, and an input too small for a float or a scale the engine cannot predict is
     Undetermined, as is a chain whose enclosure grows past its value."""
     depth = 4
-    model = model_of(mlp(depth=depth, act="tanh"), base_std={f"W_h{i}": 16.0 for i in range(1, depth)})
+    model = model_of(mlp(depth=depth, act="tanh"), base_init={f"W_h{i}": 16.0 for i in range(1, depth)})
     cert = min_width.min_widths(model, 2.0, 0.25)["W_h3"]["init"]
     assert isinstance(cert.width, int) and cert.width > 2 ** 64
     tensor = model.graph.tensors["W_h3"]
@@ -813,14 +813,14 @@ def test_widths_beyond_float_range_are_exact_integers():
     # per layer), which moves the width by about twice that, 2e-4, of the point values' least: under 0.1%
     assert not reachable(bound, points[-1], cert.width - cert.width // 1000, 2.0, 0.25)
     assert bound(1) > 10 ** 30
-    wide = model_of(mlp(depth=depth, act="tanh"), base_std={f"W_h{i}": 1e4 for i in range(1, depth)})
+    wide = model_of(mlp(depth=depth, act="tanh"), base_init={f"W_h{i}": 1e4 for i in range(1, depth)})
     assert "enclosure of the limit q_l" in min_width.min_widths(wide, 2.0, 0.25)["W_h3"]["init"].reason
 
     assert min_width._least(lambda n: n >= 3 ** 500) == 3 ** 500
     assert min_width._least(lambda n: n >= 3 ** 700) is None
     assert min_width._least(lambda n: True) == 1
 
-    huge = min_width.min_widths(model_of(mlp(depth=3, act="tanh"), base_std={"W_h1": 1e12, "W_h2": 1e12}), 2.0, 0.25)
+    huge = min_width.min_widths(model_of(mlp(depth=3, act="tanh"), base_init={"W_h1": 1e12, "W_h2": 1e12}), 2.0, 0.25)
     assert "cannot be evaluated at this scale" in huge["W_h1"]["init"].reason
     dense = model_of(dense_mlp(2, "tanh"))
     for stated in (1e-300, 1e300):

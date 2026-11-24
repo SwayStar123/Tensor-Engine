@@ -884,6 +884,11 @@ class Traced:
                 for name, (kind, value) in self.base_init.items()
                 if (kind == "const" and value != 0) or kind == "rescaled"}
 
+    def base_values(self) -> dict[str, float]:
+        """Per parameter the base init `init_` scales by its rule: a zero-mean draw's std, a constant's value (a kept,
+        rescaled module init has none: `GraphModel` cannot rebuild it)."""
+        return {name: value for name, (kind, value) in self.base_init.items() if kind in ("normal", "const")}
+
     def engine_model(self, scale: Mapping[str, float], rules: Mapping[str, Rule], derivation=None,
                      init_law: InitLaw | str = InitLaw.GAUSSIAN, seq_len: int | None = None):
         """The engine-init `GraphModel` (float64) of the graph at ``scale`` with ``rules`` (and ``derivation``, for
@@ -901,9 +906,8 @@ class Traced:
         base = {name: size for name, size in self.base_sizes.items() if name in self.graph.dims}
         blocks = {stream: 1 for stream in roles.blocks(self.graph)}
         unit = unit_rules(rules)
-        base_std = {} if unit else {name: value for name, (kind, value) in self.base_init.items() if kind == "normal"}
-        return GraphModel(self.graph, derivation, rules, Shape(base, ratios, blocks), base_std, unit=unit,
-                          seq_len=seq_len, init_law=init_law)
+        return GraphModel(self.graph, derivation, rules, Shape(base, ratios, blocks),
+                          {} if unit else self.base_values(), unit=unit, seq_len=seq_len, init_law=init_law)
 
     @torch.no_grad()
     def init_(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float],

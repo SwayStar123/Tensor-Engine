@@ -114,9 +114,10 @@ class _Params(torch.nn.ParameterDict):
 
 class GraphModel(torch.nn.Module):
     def __init__(self, graph: Graph, derivation: Derivation | None, rules: Mapping[str, Rule], shape: Shape,
-                 base_std: Mapping[str, float] | None = None, unit: bool = False, seq_len: int | None = None,
+                 base_init: Mapping[str, float] | None = None, unit: bool = False, seq_len: int | None = None,
                  init_law: InitLaw | str = InitLaw.GAUSSIAN):
-        """``init_law``: how random parameters are drawn (`init_law`).
+        """``base_init``: per parameter its base init, a draw's std or a constant's value (a trace's:
+        `frontend.Traced.base_values`). ``init_law``: how random parameters are drawn (`init_law`).
         ``unit``: unit scaling. Stored matrices start with unit entries and a forward multiplier
         carries their base gain, 1/sqrt(base fan-in) (use with the `UnitInit` gauge, whose rules move the
         width dependence into the multiplier too); with ``seq_len``, the ops with a unit-scaling constant
@@ -142,7 +143,7 @@ class GraphModel(torch.nn.Module):
         for op in graph.ops:
             for extent in op.attrs.get("physical_shape", ()):
                 validate_lineage(extent, op)
-        self.base_std = dict(base_std or {})
+        self.base_init = dict(base_init or {})
         for op in graph.ops:
             of(op).validate_shape(op, self.ctx)
         self.op_scale: dict[tuple[Op, int], float] = {}   # unit scaling: (op, layer) -> output scale
@@ -197,7 +198,7 @@ class GraphModel(torch.nn.Module):
         model pickles and copies, and later changes of ``shape`` / ``unit`` reach every op)."""
         return ops.Context(size=self._dim_size, base_size=self._base_dim_size, factor=self.factor,
                            init_scale=self._init_scale, multiplier=self.use_multiplier,
-                           base_residuals=self._base_residuals, base_std=self.base_std, unit=self.unit,
+                           base_residuals=self._base_residuals, base_init=self.base_init, unit=self.unit,
                            init_op=self._init_op, training=self.training,
                            dtype=self._dtype_anchor.dtype, runtime_size=self._runtime_size,
                            ratios=self.shape.ratios, position_extents=self.graph.position_extents,

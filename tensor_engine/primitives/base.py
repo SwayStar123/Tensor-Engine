@@ -1199,8 +1199,11 @@ class Primitive:
 
     def init(self, op: Op, shape: list[int], scale: float, ctx):
         """The stored parameter at init, ``scale`` being its rule's init scale: `draw`n at the base std (1 for unit
-        scaling, else the op's base gain) x scale."""
-        return draw(op, shape, base_std(op, ctx) * scale, ctx)
+        scaling, else the op's base gain) x scale; a traced constant (`init_law.base_law` "const") is its value x
+        scale."""
+        import torch
+        value = base_value(op, ctx) * scale
+        return torch.full(shape, value) if op.param.init_law == "const" else draw(op, shape, value, ctx)
 
     def base_gain(self, op: Op, ctx) -> float:
         """The base constant that makes the output O(1) for O(1) weights (e.g. a CLT 1/sqrt(base fan-in)): the base
@@ -1587,25 +1590,27 @@ def refuse_unknown_gain(op: Op) -> None:
                                f"{unknown} at init, read as a known value")
 
 
-def constant_start(op: Op, shape, scale, ctx):
-    """A constant-param primitive's start: ones times ``scale``, or, under a traced "normal" law, `draw`n at that
-    RMS."""
+def constant_start(op: Op, shape, scale, ctx, default: float = 1.0):
+    """A constant-param primitive's start: its traced base value (`Context.base_init`, else ``default``) times
+    ``scale``, as a constant, or, under a traced "normal" law, `draw`n at that RMS."""
     import torch
-    return draw(op, shape, scale, ctx) if op.param.init_law == "normal" else torch.ones(shape) * scale
+    value = ctx.base_init.get(op.param.name, default) * scale
+    return draw(op, shape, value, ctx) if op.param.init_law == "normal" else torch.full(shape, value)
 
 
-def base_std(op: Op, ctx) -> float:
-    """Base std of the op's parameter: an override, 1 for unit scaling, else the base gain of the use it is
-    initialised at (`Context.init_op`; a shared weight's later uses read the same entries)."""
+def base_value(op: Op, ctx) -> float:
+    """Base init of the op's parameter (a drawn one's std, a constant one's value): the trace's (`Context.base_init`),
+    1 for unit scaling, else the base gain of the use it is initialised at (`Context.init_op`; a shared weight's later
+    uses read the same entries)."""
     from . import of
     first = ctx.init_op(op) if ctx.init_op is not None else op
-    return ctx.base_std.get(op.param.name, 1.0 if ctx.unit else of(first).base_gain(first, ctx))
+    return ctx.base_init.get(op.param.name, 1.0 if ctx.unit else of(first).base_gain(first, ctx))
 
 
 def stored_std(op: Op, ctx) -> float:
     """Entry std of an op's stored parameter at init, from the rules (0: a zero init)."""
     scale = ctx.init_scale(op)
-    return 0.0 if scale is None else base_std(op, ctx) * scale
+    return 0.0 if scale is None else base_value(op, ctx) * scale
 
 
 def weight_std(op: Op, ctx) -> float:

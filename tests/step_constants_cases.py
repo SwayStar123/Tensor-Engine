@@ -104,7 +104,7 @@ def test_source_position_index_uses_its_own_extent_for_correlation_and_lookup_co
     vocabulary = graph.dim("vocabulary")
     source = graph.input("source_positions", vocabulary, encoding="position_index")
     context = Context(size=lambda d: 10, base_size=None, factor=lambda op: 1.0, init_scale=None, multiplier=None,
-                      base_residuals=None, base_std={}, seq_len=3, position_extents={(source.name, 2): (5, Mono())})
+                      base_residuals=None, base_init={}, seq_len=3, position_extents={(source.name, 2): (5, Mono())})
     sc = StepContext(context, batch=2, seq_len=3, tracked=frozenset())
     input_stat = _input_stat(source, sc)
     assert input_stat.rho_across == pytest.approx(1 / 5)
@@ -1360,7 +1360,7 @@ def test_auxiliary_stats_keep_the_source_position_extent():
         init_scale=lambda op: 1.0,
         multiplier=lambda op: 1.0,
         init_op=None,
-        base_std={},
+        base_init={},
         unit=True,
     )
     sc = StepContext(ctx, batch=2, seq_len=3, tracked=frozenset())

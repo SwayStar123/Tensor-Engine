@@ -16,7 +16,7 @@ from tensor_engine.model_zoo.models import mlp
 from tensor_engine.step_constants import haar_inv_width, step_constants
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.model_zoo.torch_models import GPT
-from tensor_engine.primitives.base import base_std
+from tensor_engine.primitives.base import base_value
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.validate import expected_quantities, measured, fired, off
 
@@ -128,7 +128,7 @@ def test_graph_model_draws_group_members_orthogonal_and_keeps_its_gaussian_draw(
     torch.manual_seed(0)
     for name in ("embed", "W_e", "head"):          # parameter creation order
         op = ops[name]
-        expected = torch.randn([shape.size(g, dim.name) for dim in op.param.shape]) * base_std(op, gaussian.ctx) \
+        expected = torch.randn([shape.size(g, dim.name) for dim in op.param.shape]) * base_value(op, gaussian.ctx) \
             * gaussian.ctx.init_scale(op)
         assert torch.equal(gaussian.params[f"{name}__0"].detach(), expected), name
 
@@ -308,7 +308,7 @@ def test_graph_model_draws_uniform_with_the_gaussian_draws_std():
     assert any(p.numel() >= 200 for p in model.params.values())
     for op in graph.ops:
         if op.param is not None:
-            bound = 3 ** 0.5 * base_std(op, model.ctx) * model.ctx.init_scale(op)
+            bound = 3 ** 0.5 * base_value(op, model.ctx) * model.ctx.init_scale(op)
             w = model.params[f"{op.param.name}__0"].detach()
             assert w.abs().max().item() <= bound * (1 + 1e-6), op.param.name
             if w.numel() >= 200:

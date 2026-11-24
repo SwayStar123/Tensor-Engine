@@ -1179,7 +1179,7 @@ def test_use_sum_noncancellation_preserves_batch_dependent_position_arithmetic(c
     for batch in ((16, 64, 256) if count == "batch" else (15, 63, 255)):
         ctx = Context(size=lambda dim: 1, base_size=lambda dim: 1, factor=lambda op: 1.0,
                       init_scale=lambda op: 1.0, multiplier=lambda op: 1.0, base_residuals=lambda op: 1,
-                      base_std={}, batch=batch)
+                      base_init={}, batch=batch)
         positions = ctx.position_count(count)
         assert positions == (batch if count == "batch" else (batch + 1) * (2 if count[0] == "mul" else 1))
         values = torch.ones(batch, positions, 1, dtype=torch.float64)
@@ -1260,7 +1260,7 @@ def test_use_sum_noncancellation_clamps_each_extent_before_multiplying(leaf_kind
         shape = Shape({name: dim.base_size for name, dim in g.dims.items()}, {"width": r}, {})
         ctx = Context(size=lambda dim: shape.size(g, dim.name), base_size=lambda dim: dim.base_size,
                       factor=lambda op: 1.0, init_scale=lambda op: 1.0, multiplier=lambda op: 1.0,
-                      base_residuals=lambda op: 1, base_std={}, ratios=shape.ratios,
+                      base_residuals=lambda op: 1, base_init={}, ratios=shape.ratios,
                       position_extents=g.position_extents)
         assert [ctx.position_count(leaf) for leaf in leaves] == [1, r]
         assert ctx.position_count(count) == r

@@ -74,8 +74,8 @@ def _one(name: str, group: str, replicas: int, virtual: int, vocab: int | None) 
     cfg = _config(name, vocab)
     model = architecture_part.graph_model(cfg)
     (found,) = first_steps(model, ADAM, betas=tuple(cfg.betas), batch=cfg.batch_seqs, seq_len=cfg.seq,
-                           data=architecture_part.data_law(model), replicas=replicas, virtual=virtual,
-                           groups={group}).values()
+                           data=architecture_part.data_law(model), run=architecture_part.run(cfg), replicas=replicas,
+                           virtual=virtual, groups={group}).values()
     path = _path(name, replicas, virtual, vocab, group)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(pickle.dumps(found))

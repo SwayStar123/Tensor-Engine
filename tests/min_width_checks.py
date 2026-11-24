@@ -37,11 +37,11 @@ def residual_mlp(depth, act, alpha=Fraction(1, 2), dense=False, biases=False):
     return g
 
 
-def residual_model(depth, act, alpha=Fraction(1, 2), width=64, dense=False, base_std=None, **kwargs):
+def residual_model(depth, act, alpha=Fraction(1, 2), width=64, dense=False, base_init=None, **kwargs):
     graph = residual_mlp(depth, act, alpha, dense, **kwargs)
     d = derive_for(graph, SGD)
     shape = Shape({"in": 8, "hidden": width, "out": 4, "vocab": 50}, {"width": 1.0, "depth": float(depth)}, {})
-    return GraphModel(graph, d, parameterize(d, SGD), shape, base_std=base_std).double()
+    return GraphModel(graph, d, parameterize(d, SGD), shape, base_init=base_init).double()
 
 
 def not_rejected(fails, seeds, delta):

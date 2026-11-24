@@ -57,7 +57,7 @@ def _context(seq_len, extents=None, ratios=None, **fields) -> Context:
     """A real execution context for count and first-step rules: the sequence length, the graph's recorded input extents
     and the ratios."""
     return Context(size=lambda d: 1, base_size=None, factor=lambda op: 1.0, init_scale=None, multiplier=None,
-                   base_residuals=None, base_std={}, seq_len=seq_len, ratios=ratios or {}, position_extents=extents or {},
+                   base_residuals=None, base_init={}, seq_len=seq_len, ratios=ratios or {}, position_extents=extents or {},
                    **fields)
 
 

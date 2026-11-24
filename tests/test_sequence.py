@@ -676,7 +676,7 @@ def test_a_normalised_residual_of_a_lookup_and_an_expanded_scalar_keeps_the_cohe
     torch.manual_seed(105)
     model = GraphModel(g, d, parameterize(d, ADAM),
                        Shape(dict(vocab=64, d=32, hd=32, one=1), AxisRatios(), {"stream": 1}),
-                       base_std={"a": .5}).double()
+                       base_init={"a": .5}).double()
     with torch.no_grad():
         embed = model.params[model.key("embed", 0)]
         embed.sub_(embed.mean(0, keepdim=True))

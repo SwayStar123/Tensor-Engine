@@ -419,7 +419,7 @@ class Residual(Primitive):
         """A normalised residual's step (nGPT's alpha, its only parameter). Its base value is a convention for the
         base constant, not derived: at the base shape the steps of all the residual ops along the stream sum to
         ~1, as for nGPT's alpha ~ 1/n_layers."""
-        return constant_start(op, shape, ctx.base_std.get(op.param.name, 1 / ctx.base_residuals(op)) * scale, ctx)
+        return constant_start(op, shape, scale, ctx, 1 / ctx.base_residuals(op))
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):

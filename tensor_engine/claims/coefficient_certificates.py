@@ -911,7 +911,7 @@ class Config:
 
     def std(self, op: Op) -> Q:
         """Stored init std of an op's parameter at the executed default (`torch_ops.weight_std`): a relative
-        constant std[p] (`base_std` / its executed default 1) times the op's base gain (a linear's 1/sqrt(base
+        constant std[p] (`Context.base_init` / its executed default 1) times the op's base gain (a linear's 1/sqrt(base
         fan-in) for dense inputs, 1 for a one-hot input; a norm gain starts at its scale: gain[p])."""
         p = op.param.name
         sigma = self.rules[p].init_std
