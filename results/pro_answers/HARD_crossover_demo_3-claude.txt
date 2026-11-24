@@ -6,7 +6,8 @@ seeded computation or a read of measured tables. Numerics and the probe's tables
 their input. Every part was refereed by a separate agent; where author and referee differ the referee's version is
 stated. Backing: `verify/hard_crossover_demo_3/` (§7). Conventions: drift = octaves of loss-optimal base lr per
 width doubling, positive = rises; tau = 1/12 = 0.083; fan h = πP_eff/2 - 1; own-output step with lr ∝ 1/n is
-∝ sqrt(1 + h/n). "Harness" = shipped Engine arm at CPU shape (real text, depth 4, V = 50,304, width <= 256,
+∝ sqrt(1 + h/n); P = B·S positions per step (2^18 at the demo, 512 steps = 2^27 tokens per run); grid step g = ½
+octave; release noise ratio r = σ/(κ g^2), σ a run's loss noise, κ the shared-lr curvature. "Harness" = shipped Engine arm at CPU shape (real text, depth 4, V = 50,304, width <= 256,
 S = 128, B = 8). "Probe" = the demo-shape measurement.
 
 
@@ -15,17 +16,18 @@ S = 128, B = 8). "Probe" = the demo-shape measurement.
 
 V1 Why block 0's `wq`/`wk`/`wv` do not collapse. Their input is a function of the token alone, so the stream's
    position-mean (round 2's collapse) cannot enter it; only the embedding table's own common component can, and the
-   embedding moves 256 times slower than the writers at every width (lr x 1 against lr x fan_in). A rate bound
-   [proved] excludes a collapse of the mean share for about 12 steps (signal-dominated cotangents) to about 30
-   steps (white) at base 2^-8; after that the pumping cotangent mean is gone [heuristic], and the measured mean
+   embedding moves 256 times slower than the writers at every width (a writer's per-entry lr is base·256/n, so its
+   lr x fan_in is 256·base; an embedding entry's is base). A rate bound on the mean share is proved, given Adam's
+   per-coordinate step bound and the init row norms; through a uniform off-diagonal fan model [heuristic] it
+   excludes a collapse for about 12 steps (signal-dominated cotangents) to about 30 steps (white) at base 2^-8; after that the pumping cotangent mean is gone [heuristic], and the measured mean
    share stays within +6% of its init value pi_2 (harness) with unweighted P_x 122-132 to step 32 (probe).
 V2 Their fan. The in-batch count splits into a signal count P_Ḡ and a noise count P_N weighted by the per-entry
    signal-to-noise rho^2 [identity in expectation]. For `wv` the signal count from the declared table is
    pi_2/pi_3 = 32.7 (h 50); the probe's medians are within 16% of it at every step to 32, with unexplained cell
-   scatter of ±30%. For `wq`/`wk` neither the rise of the signal count (54 from step 4, 106-405 at step 32) nor the
+   scatter of ±30% (up to +60%). For `wq`/`wk` neither the rise of the signal count (54 from step 4, 106-405 at step 32) nor the
    rise of the noise count (hundreds to thousands from step 8) is derived: the trained fan above the floor is
    undetermined. The "excursions to 2600" are single steps at rho^2 ≲ 1 in which the batch gradient is
-   noise-dominated and the noise is concentrated on few positions.
+   noise-dominated and the noise is concentrated on few or rare-token positions.
 V3 Floor and width. Floor: P_eff >= 1/p_max = 24.65 (h >= 37.7) for any cotangent at any step with orthogonal
    token features [proved]; with the measured Gram's top eigen-share the proved floor is h >= 29. A step's fan has
    no extra loaded-count/n term [proved to first order]. The signal counts are width-free in the probe; the
@@ -33,13 +35,16 @@ V3 Floor and width. Floor: P_eff >= 1/p_max = 24.65 (h >= 37.7) for any cotangen
    sqrt(1 + h/n) of these reads at steps 8-16: median 1.15 / 1.10 / 1.06 and 90th percentile 1.36 / 1.25 / 1.21 at
    256 / 512 / 1024. Nothing is measured at 2048 or after step 32.
 V4 Their weight in the optimum. [proved] A width mis-scaling δ_g of group g shifts the shared optimum by -w_g δ_g,
-   w_g = (H1)_g/1^T H 1, H the Hessian of the final loss in per-group log-lrs at the shared optimum. [proved, with
-   an exact counterexample pair] No group-local statistic determines w_g: the same group, with identical lr-free
-   step-1 statistics and shares, has weight 0.116 in one network and 0.825 in another. The minimal extra quantity
+   w_g = (H1)_g/1^T H 1, H the Hessian of the final loss in per-group log-lrs at the shared optimum (first order;
+   a per-group δ is defined only when width acts as a translation of the landscape). [proved, decoupled family]
+   No group-local statistic determines w_g. [numerical, exact recursion, SGD rate-additive class] A group with the
+   same lr-free step-1 statistics and shares at a common lr has weight 0.116 in one network and 0.825 in another.
+   The minimal extra quantity
    is the lr-Hessian row sum (H1)_g, a four-run finite difference per seed at one width. For block 0's token
    readers w_g is undetermined; at CPU shape only (H1)_g > 0 at 2σ is shown.
 V5 The test. The registered gate reads one linear functional, -w·(δ + finite-size shift) [proved in a quadratic
-   model M]: it passes a ¼ exponent error on classes of total weight below ⅓ with probability 0.53-1.0, and fails
+   model M]: it passes a ¼ exponent error on classes of total weight below ⅓ with probability 0.05-1.0 (0.53-1.0 for
+   total weight up to ¼), and fails
    with every rule right under a finite-size drift of 0.10. Register instead (§3): keep the gate, relabelled as a
    tolerance check on the transferred base lr; report the transfer regret in nats from the existing runs; add a
    per-class location scan across widths (statistic: width slope of the class's conditional lr optimum; a class
@@ -70,9 +75,9 @@ T1.2 [proved; premises: Adam's per-coordinate step bound, init row norms sqrt(n)
      under a white one. The bound excludes these through t = 12 and t = 30 at base 2^-8 (8 and 17 at 2^-7; 20 and
      56 at 2^-9). The deeper reads collapse at k* = 4-5. The rate separation, lr x fan_in for writers against
      lr x 1 for the embedding, is 256 at every width.
-     Counterexample: "they can never collapse" is false as a worst case; the bound is vacuous from t ≈ 60.
-T1.3 [heuristic] A common drift of the rows needs a batch-mean cotangent, which lasts only about k* steps; then
-     s <= pi_2 + (c_A·base·Λ_k*)^2 = 0.0080 (k* = 8), 0.0105 (k* = 16). Harness: s peaks at +5.5 to +6.0% of its
+     "They can never collapse" is not proved: the bound is vacuous from t ≈ 60.
+T1.3 [heuristic] A common drift of the rows needs a batch-mean cotangent, which lasts only about m steps; then
+     s <= pi_2 + (c_A·base·Λ_m)^2 = 0.0080 (m = 8), 0.0105 (m = 16). Harness: s peaks at +5.5 to +6.0% of its
      init value and stays there to t = 64. Probe: unweighted P_x 122-132, top eigen-share 0.042-0.053 at every
      t <= 32.
 `w1`/`w3` rebound [numerical, harness, 2 seeds; not derived]. Their input is norm(e + a), a the block-0 attention
@@ -145,8 +150,10 @@ width-free; that premise holds for the signal count and fails for the in-batch c
 
 1.4 Answers
 - Why no collapse: V1. As a function of step, token law, B, S, lr, betas: T1.2 (through a_t = c_A(t)·base·Λ_t and
-  pi_2) for the common share; T1.5 for the fan, through the per-token profiles μ_u, σ_u and rho^2. The profiles
-  are derived for `wv`'s signal count and for the first two steps of the others only.
+  pi_2) for the common share; T1.5 for the fan, through the per-token profiles μ_u, σ_u and rho^2. The rate bound
+  and the floor do not depend on B or S (apart from the finite-P fluctuation of c_max/P); B·S enters the fan only
+  through rho^2 ∝ P: a larger batch moves the in-batch count toward the signal count P_Ḡ. rho^2(t) and the
+  profiles are derived for `wv`'s signal count and for the first two steps of the others only.
 - Floor: yes, h >= 37.7 for orthogonal token features [proved]; h >= 29 with the measured Gram. No ceiling is
   proved.
 - Width: the signal count does not scale with width, so its h/n falls like 1/n; the in-batch count grows with
@@ -166,7 +173,7 @@ T2.1 [proved; referee: remainder O(|δ|^2) on random non-quadratic F] Let F(θ) 
      optimum, which is generally not a per-group optimum.
 T2.2 [proved, second order] Costs, with g = ∇F(θ^0): retuned cost g^T δ + ½ δ^T (H - H11^T H/1^T H 1) δ; transfer
      regret of the exact proxy optimum ½ (1^T H δ)^2/1^T H 1 = ½ c w_g^2 δ_g^2 for one group. With a grid-tuned
-     proxy off by e (up to a quarter octave) the regret gains the first-order term -c e Δ.
+     proxy off by e (up to a quarter octave) and shift Δ = -w·δ the regret gains the first-order term -c e Δ.
 T2.3 [proved] Range. H ⪰ 0 gives w_g^2 <= H_gg/1^T H 1. H >= 0 entrywise gives w ∈ [0, 1]. In general w is
      unbounded even for positive definite H: H = [[1, -2], [-2, 5]] has w = (-½, 3/2). Decoupled groups:
      w_g = F_g''/sum F'', negative iff g sits on a concave part of its own loss-against-lr curve.
@@ -176,14 +183,14 @@ T2.4 What "mis-scaling" means. [proved under pure translation] If L_n(θ) = F(θ
      depends on the whole H^-1). So the identity converts per-group drifts into the shared drift only under
      translation.
 T2.5 [proved; SGD rate-additive class] If L = sum_k L_k(log μ_k), μ_k = sum_g η_g λ_gk, then
-     w_g = sum_k ρ_gk h_k/sum_k h_k, ρ_gk group g's share of mode k's rate, h_k the mode's log-rate curvature of the
-     final loss. A mode not yet fitted at the horizon has h_k < 0 and gives its drivers negative weight.
+     w_g = sum_k ρ_gk q_k/sum_k q_k, ρ_gk group g's share of mode k's rate, q_k the mode's log-rate curvature of the
+     final loss. A mode not yet fitted at the horizon has q_k < 0 and gives its drivers negative weight.
 Failed candidate [proved algebra, fails as a predictor]: the one-step greedy weight w_g = 2κ_g - α_g (α the
 aligned-gain share, κ the curvature-row share with cross terms) reads -0.172 for both networks of the pair below,
 whose true weights are 0.116 and 0.825.
 
 2.2 No group-local statistic determines the weight
-T2.6 [proved] Decoupled family F = F_g + K·F_r. Group g's fan, gradients, curvature, parameter count, ∂F/∂θ_g
+T2.6 [proved; both parts' own optima at s_0] Decoupled family F = F_g + K·F_r. Group g's fan, gradients, curvature, parameter count, ∂F/∂θ_g
      everywhere and H_gg are the same for every K; w_g = H_gg/(H_gg + K H_rr) takes every value in (0, 1).
 T2.7 [numerical, exact recursion; referee-reproduced: 0.1157 / 0.8254 by finite differences, 0.1158 / 0.8254 by
      direct symmetric shift] Shares do not help. Two SGD rate-additive networks in which group g's mode is
@@ -199,7 +206,8 @@ A planted mis-scaling δ_g(n) = ½ log2((1 + h/n)/(1 + h/256)), h = 300, on one 
   linear toy (embedding + read), rule multipliers (0, -5):   w_E = 0.632(13)  shift at n = 2048 +0.299(6), predicted
                                                              +0.291(6); referee's own code: 0.652(7), +0.305(9)
                                                              w_W = 0.270(14)  +0.152(19), predicted +0.125(6)
-  (8, -5): w = 0.983(3), 0.021(3);   (-10, -5), embedding nearly frozen: w ≈ -1.5, +2.6 (direct shift -1.50(21))
+  (8, -5): w = 0.983(3), 0.021(3);   (-10, -5), embedding nearly frozen: direct shift per unit δ_E of -1.50(21)
+  (a degenerate optimum; the finite-difference weights are unresolved there and the referee did not check it)
   MLP + softmax, three groups: weights 0.26-0.49, one under-stepped group at -0.007(43)
 14 of 15 planted rows agree within 2 combined standard errors. Stencil bias of the finite-difference weight is
 10-25% at half- to one-octave steps; shifts at |δ| = 1 exceed first order by 24%.
@@ -207,14 +215,15 @@ A planted mis-scaling δ_g(n) = ½ log2((1 + h/n)/(1 + h/256)), h = 300, on one 
 2.4 The crossover channel of block 0's token readers at the demo shapes
 Premises, all needed [referee]: (i) the group's width enters the landscape only as a translation along its own
 log-lr by its step factor sqrt(1 + h/n); (ii) every other group is exactly scaled or added separately; (iii) w_g is
-stable over 256-2048; (iv) linearity at |δ| up to ~1.5; (v) w_g > 0 for the sign. Under them the group's own step
+stable over 256-2048; (iv) linearity at |δ| up to ~1.5; (v) the gate's interpolated argmin reads s* without
+grid-phase bias; and w_g > 0 for the sign. Under them the group's own step
 shrinks toward the plateau, δ_g < 0, and the shared optimum moves by
         drift_g(n -> 2n) = w_g · ½ log2((1 + h_g/n)/(1 + h_g/2n)).
 Drift per unit weight [arithmetic; referee-recomputed]:
 
-  h       256->512   512->1024   1024->2048   gate slope   |w| at tau, first doubling / slope
-  40      0.051      0.027       0.014        0.030        1.64 / 2.74
-  100     0.109      0.062       0.033        0.067        0.76 / 1.22
+  h       256->512   512->1024   1024->2048   gate slope   |w| at tau, first doubling / gate slope
+  40      0.050      0.027       0.014        0.030        1.65 / 2.79
+  100     0.109      0.061       0.033        0.067        0.76 / 1.24
   300     0.227      0.147       0.087        0.153        0.37 / 0.54
   2600    0.438      0.390       0.321        0.384        0.19 / 0.22
 
@@ -226,16 +235,19 @@ entries (3.5%), and by T2.6 a count is not a weight; QK-norm at head dim 64 give
 and a first-order logit Jacobian (so "q/k gradients are second order at init" is false here); every q/k/v update
 acts through the attention-pooled embedding, whose squared-norm share over positions is 0.015-0.026 at init
 (0.018 with real text's within-context collisions) [heuristic, init only].
-Harness measurement [numerical, width 64, a = b = ½ octave, 3 seeds]: (H1)_Q0 = +0.056 ± 0.027 nats/octave^2
-(2.1σ above 0); the shared curvature c is not resolved (0.083 ± 0.19), so w_Q0 is undetermined at CPU shape.
-@@NUMA@@
+Harness measurement [numerical; width 64, T = 128, 3 seeds, common random numbers; the queue was still running
+when this was written, so other classes and width 256 are missing]: the row sum (H1)_Q0 is +0.056 ± 0.027
+nats/octave^2 at corner step ½ (3 seeds: 0.017, 0.043, 0.106) and +0.032 ± 0.014 at step 1 (2 seeds). The shared
+curvature c from the ±1 stencil is 0.118, 0.138, -0.040 per seed (0.072 ± 0.056): not resolved. So at CPU shape
+(H1)_Q0 > 0 at about 2σ and w_Q0 is undetermined; in particular the data do not show it below 0.17.
 
 2.5 The measurement that decides it
 Four corner runs per seed at one width, L(s_0 ± a, θ_g ± b): (H1)_g = [L_++ - L_+- - L_-+ + L_--]/(4ab); c from a
 quadratic fit of the full shared curve (not the 3-point stencil), pooled over classes, with sum_g (H1)_g = c as a
-check. Per-seed sd(w_g) ≈ r/(8ab) in units of the release noise ratio r = σ/(κ h^2) (h the half-octave grid step)
-[proved for iid point noise; the harness shows 2-3x overdispersion]. At a = b = ½: resolving w_g against 0.17 at 2σ
-needs N <= 4 seeds for r <= 0.3 under iid noise and 30-80 with the harness's overdispersion at r = 0.3. Steps of one
+check. Per-seed sd(w_g) ≈ r/(8ab) in units of the release noise ratio r (§ conventions)
+[proved for iid point noise with c treated as known; the harness shows 2-3x overdispersion]. At a = b = ½: resolving
+w_g against 0.17 at 2σ needs N <= 4 seeds for r <= 0.3 under iid noise and 13-28 with the harness's overdispersion
+at r = 0.3 (30-80 for a precision of ±0.05). Steps of one
 octave are not recommended (stencil bias >= 25%).
 
 
@@ -243,10 +255,10 @@ octave are not recommended (stencil bias >= 25%).
 ==============================================================
 
 3.1 The registered gate, exactly [read of `experiments/verdicts.py`, `demos/plan.py`; referee-confirmed]
-Statistic `optimum_drift`: θ = sum_k a_k m*_k, a = (-.3, -.1, .1, .3), m*_k the argmin of the local cubic interpolant
+"Gate 2.1" is the protocol's width gate on the dense Engine arm. Statistic `optimum_drift`: θ = sum_k a_k m*_k, a = (-.3, -.1, .1, .3) (the least-squares slope weights), m*_k the argmin of the local cubic interpolant
 through expected losses on seed 1's finite block. Bounds by `argmin_reach` then `joint_reach`, level shares
 0.006/0.024/0.015/0.005. The Engine passes iff both bounds lie inside ±tau = 1/12. Looks at 8/16/24/40 seeds.
-Registered noise law r = σ/(κ h^2) = 0.3. A run costs 0.0152/0.0354/0.0651/0.165 GPU-h at 256/512/1024/2048; the
+Registered noise law r = 0.3. A run costs 0.0152/0.0354/0.0651/0.165 GPU-h at 256/512/1024/2048; the
 dense Engine arm at 40 seeds is 83.5 GPU-h; the whole plan 558.
 
 3.2 What it reads [all proved in model M: L_n quadratic in per-class log2 lrs with a width-free Hessian H,
@@ -259,8 +271,9 @@ M3 Any δ with 1^T H δ = 0 has zero drift and zero base-lr regret, yet costs x^
 M4 A class's conditional optimum moves by loc_c = (Hδ)_c/H_cc per doubling: full size for an error on c alone, not
    diluted by w_c, but mixed with other classes' errors through H_cg/H_cc.
 M5 (δ, φ) and (0, φ + δx) give identical data on 256-2048 on one corpus. Separation needs a second axis.
-M6 Regret at width k is at most κ h^2/8 iff the optimum's offset from the proxy's is at most h/2, which is tau at
-   the last width for a linear drift.
+M6 Regret at width k against the exact proxy optimum (not the transferred grid point, itself up to g/2 off) is at
+   most κ g^2/8 iff the optimum's offset is at most g/2, which is tau at the last width for a linear drift. Using
+   tau as each class's margin in §3.4 is a chosen definition, not a consequence.
 Power of the gate, idealised (seed-mean fit plus two one-sided tests; simulation, 4000 replications; referee's own
 simulation 0.532 for the starred cell) [numerical in M; the shipped gate itself was not simulated]:
 
@@ -269,13 +282,13 @@ simulation 0.532 for the starred cell) [numerical in M; the shipped gate itself 
   0.3, 3-pt    0.999            0.929    0.530*     0.051     0.002
   0.3, 7-pt    1.000            1.000    1.000      0.053     0.000
 
-So at n = 40: a ¼ exponent error on classes of total weight below ⅓ (drift below tau) passes with probability
-0.53-1.0, and a finite-size drift of 0.10 with every rule right fails with probability 1.
+So at n = 40: a ¼ exponent error on classes of total weight w passes with probability 0.53-1.0 for w <= ¼ and about
+0.05 at w = ⅓ (drift tau), and a finite-size drift of 0.10 with every rule right fails with probability 1.
 
 3.3 Options weighed
 (a) Widths above the loaded token count. [numerical, declared unigram] Tokens with at least one expected occurrence
     per step: 20,519. It needs n >= 32,768: not runnable. A reduced vocabulary small enough for n > K inside the
-    grid (K ≈ 16) leaves "other" mass 0.72 and caps the token readers' fan at 17, so the behaviour under test
+    grid (K ≈ 16) leaves "other" mass 0.72 and caps the token readers' count at 17 (h <= 26), so the behaviour under test
     cannot occur. Fitting an exponent plus a decaying finite-size term on four widths inflates the standard error
     3.5x [proved in M], on a decay law known from toys only. Rejected.
 (b) Per-class lr probe. Adopted in the location form of §3.4. The first form (width trend of the class gradient at
@@ -285,10 +298,11 @@ So at n = 40: a ¼ exponent error on classes of total weight below ⅓ (drift be
     P(both planted arms separated) at r 0.3, 40 seeds is 0.23/0.82/0.98 at w = 0.1/0.2/0.3, for 149 GPU-h. On the
     class scan it is tautological (the scan locates the optimum in absolute lr). Rejected as a test; a planted arm
     in simulation is a free check of the pipeline.
-(d) Loss at the transferred lr. With the protocol's margin it is the gate reparametrised (M6). The grid-minimum
-    regret reads exactly 0 for offsets below h/2 [proved]; the parabola estimator κ̂(m̂* - m_0)^2/2 is biased up by
-    se(b)^2/4a, which is subtracted. Adopted as a reported number in nats, no new runs.
-(e) Difference against μP tests no exponent (same update exponents on dense). Against SP, finite-size terms do not
+(d) Loss at the transferred lr. With the protocol's margin it is the gate reparametrised (M6); its power matches
+    the gate's to 0.01-0.07. The grid-minimum regret reads exactly 0 for offsets below g/2 [proved]; the parabola
+    estimator κ̂(m̂* - m_0)^2/2 is biased up by the variance of the fitted offset times κ̂/2, which is subtracted. Adopted as a reported number in nats, no new runs.
+(e) Difference against μP tests no exponent (same update exponents on dense); with 3 μP seeds it would have no
+    power in any case, and μP stays descriptive. Against SP, finite-size terms do not
     cancel [heuristic]. The same class scan on the SP arm predicts the same absolute optimum under both
     hypotheses. Rejected.
 
@@ -302,30 +316,35 @@ P2 (new runs). Class location test on the dense Engine arm.
    Classes, from structure (`roles.role_writes` and the graph), never names: Q0 = matrices whose input stream has
    the token embedding as its only trained upstream writer (on dense: block 0's q/k/v reads); H = the logit writer;
    R = every other hidden matrix. The embedding and gains are not scanned.
-   Scan. Per class c, width k, seed: the class's lr multiplier 2^(d·u) on the engine's rule at width k,
+   Scan. Per class c, width k, seed: the class's lr multiplier 2^u on the engine's rule at width k (step 1 octave),
    centre_k(c) = base*_256 · rule_c(n_k) · 2^(c0_c): base* the proxy-phase optimum (not width k's own optimum),
-   c0_c the class's proxy optimum from the pre-scan. Five points u, asymmetric where the pre-scan says so (e.g.
-   u ∈ {-3, -2, -1, 0, +1} for H): the registered point set of a class is the set of points finite for every
-   proxy seed.
+   c0_c the class's proxy optimum from the pre-scan. Five consecutive points u, asymmetric where the pre-scan says
+   so (e.g. u ∈ {-3, -2, -1, 0, +1} for H): the registered point set of a class is five points finite for every
+   proxy seed; a class without five such points is not scanned.
    Statistic. Per width a cubic through the seed-mean losses; c*_k its interior minimum; θ_c = sum_k a_k c*_k; se by
    the delta method on per-seed scores, t with n - 1 degrees of freedom. In M, θ_c = -loc_c (M4). Guard "located":
-   every width has an interior minimum inside the scan and curvature shown positive (one-sided 0.01); otherwise no
-   statement.
-   Decisions, per class:
-     within    |θ_c| < tau shown by two one-sided tests at 0.05 each;
-     FAIL      |θ_c| > tau shown, one-sided at 0.05/3 (a minimum-effect test; a detectable trend below tau is
-               reported, not failed: under shape change beyond cubic the statistic has a bias of up to 0.035,
-               which a zero-trend test would reject);
-     edge      one indicator per seed (a registered point diverged), widest against proxy width, Fisher exact at
-               0.005, at the final look: "divergence edge moved: exponent error or finite size";
-     beyond    the minimum leaves the range with curvature shown and a significant monotone slope at the edge: the
-               same extended point set is run at every width, at most twice;
+   every width has an interior minimum inside the scan and curvature shown positive (one-sided 0.01).
+   Decisions, per class, in this order:
+     edge      if any registered point diverges at any width, the class leaves the location test. One indicator per
+               seed (a registered point diverged), widest against proxy width, Fisher exact at 0.005, at the final
+               look n_c only: rejection is a FAIL-type finding, "divergence edge moved: exponent error or finite
+               size"; no rejection: no statement.
+     beyond    not located because the minimum leaves the range, with curvature shown and a monotone slope at the
+               edge significant at 0.005: the same extended point set is run at every width, at most twice. If
+               then located, continue below; if still off-range: a FAIL-type finding, "shift beyond the scan
+               range", with its direction.
+     within    every registered point finite at every width and |θ_c| < tau shown by two one-sided tests at 0.05
+               each;
+     FAIL      |θ_c| > tau shown: a one-sided test on the side of θ̂_c at total level 0.05/3 (a minimum-effect
+               test; a detectable trend below tau is reported, not failed: under shape change beyond cubic the
+               statistic has a bias of up to 0.017 at this step, which a zero-trend test would reject);
      otherwise no statement for c.
    Pre-scan and seeds. Proxy pre-scan at 256 (three classes, proxy seeds, 36-45 runs, ~0.6 GPU-h) gives c0_c, the
    point set, κ_c, and with r̂ the closed-form se(θ_c) = 0.106 r/(d s_c sqrt n), s_c = H_cc/κ. Before any wider scan
-   loss is read: n_c = seeds for power 0.8 to show |θ_c| > tau at loc = ¼, rounded up to 8/16/24/40; a class
-   needing more than 40 is "not powered" and gets no width runs. Looks at n_c/2 and n_c with level shares ¼ and ¾;
-   stop only on "within" or "FAIL".
+   loss is read: n_c = 1.15 (1.96 r̂/s_c)^2, the seeds for power 0.8 to show |θ_c| > tau at loc = ¼ at the final
+   look's level with 15% for the t reference and the guard, rounded up to 8/16/24/40; a class needing more than 40
+   is "not powered" and gets no width runs. Looks at n_c/2 and n_c with level shares ¼ and ¾ of every test's
+   level; stop only on "within" or "FAIL".
    Role split. Only inside a class that FAILs; its m roles each at (0.05/3)/m.
    Cost. 1.40 GPU-h per class-seed with a five-point scan off the existing grid (1.12 if the centre coincides with
    an existing run). R and H at 8 seeds, Q0 at 8 to 40: 34-79 GPU-h, 6-14% of the plan. Extension rounds are extra.
@@ -335,7 +354,8 @@ No vocabulary control is registered (§3.6).
 Size under zero drift with shape change, nominal 0.017 for the (descriptive) zero-trend test: registered cubic law
 0.014-0.019; class curvature trend 2^(±0.1…0.15 x) with centre offset up to 1 octave 0.015-0.018; referee's own
 reimplementation 0.014-0.017. Beyond cubic (a divergence wall strengthening with width) the zero-trend test rejects
-0.04-0.69 with a reported shift of at most +0.035: hence the minimum-effect rule.
+0.04-0.69 with a reported shift of at most +0.017 at step 1 (certain rejection, +0.035, at step 2): hence the
+minimum-effect rule.
 Power to detect a trend at loc = ¼, d = 1 (referee's cell: 0.984 against 0.987):
 
   r      n     s 0.02    s 0.05    s 0.1    s >= 0.3
@@ -345,10 +365,11 @@ Power to detect a trend at loc = ¼, d = 1 (referee's cell: 0.984 against 0.987)
   0.3    16    0.001     0.067     0.724    1.000
   0.3    40    0.008     0.520     0.996    1.000
 
-Power of the registered FAIL rule (|θ_c| > tau at loc = ¼) [closed form, normal theory, no guard:
-Φ((¼ - tau)/se - 2.13)]: r 0.1: 0.54 / 0.85 at n = 8 / 16 for s = 0.05, 1.00 for s >= 0.1; r 0.3: 0.49 / 0.88 at
-n = 16 / 40 for s = 0.1, 0.32 at n = 40 for s = 0.05, 0.99 at n = 8 for s >= 0.3. Seeds for power 0.8:
-(1.89 r/(d s))^2: 15, 4 at s = 0.05, 0.1 (r 0.1); 128, 32 (r 0.3); 89 and 803 at s = 0.02.
+Power of the registered FAIL rule (|θ_c| > tau at loc = ¼) at the final look [closed form, normal theory, no guard:
+Φ((¼ - tau)/se - 2.24), 2.24 the quantile of ¾ of 0.05/3]: r 0.1: 0.49 / 0.82 at n = 8 / 16 for s = 0.05, 1.00 for
+s >= 0.1; r 0.3: 0.44 / 0.86 at n = 16 / 40 for s = 0.1, 0.28 at n = 40 for s = 0.05, 0.99 at n = 8 for s >= 0.3.
+Seeds for power 0.8, (1.96 r/s)^2 before the 15%: 16 and 4 at s = 0.05, 0.1 (r 0.1); 139 and 35 (r 0.3); 97 and 865
+at s = 0.02.
 "Within" shown at loc = 0: r 0.1, n 16: 0.058 / 0.817 / 1.000 at s = 0.05 / 0.1 / 0.3; r 0.3, n 16: 0.002 / 0.824 at
 s = 0.1 / 0.3; n 40: 0.063 / 0.999.
 Which classes are powered. Curvature shares are known only at CPU shape: Q0's cross-curvature share 0.04-0.06;
@@ -368,7 +389,8 @@ the harness's noise [heuristic]; no reduction (0.2-0.6) is not excluded.
                                           per doubling: an lr-exponent error (c's own, or another class's through
                                           H_cg/H_cc) or a finite-size effect
   fail   every scanned class within       cross-curvature, an unscanned class, an init / multiplier / eps / weight-
-                                          decay rule, or shape change; hidden and head lr exponents not implicated
+                                          decay rule, or shape change; hidden and head lr optima fixed at the ±tau
+                                          level, barring cancellation (M4, M5)
   fail   FAIL in c                        as the second row, localised; split by role
   any    edge moved, or beyond range      exponent error or finite size in c, with direction
   any    not located / not powered        no statement for c
@@ -382,9 +404,9 @@ Not separable at this budget:
 2. Which class's exponent is wrong when H has cross terms.
 3. The embedding and gains; errors on low-curvature roles inside R; errors below tau.
 4. Init, multiplier, eps and weight-decay exponents (the scan moves lr only).
-5. Shape change beyond cubic over the scan range (bias up to 0.035, below tau).
+5. Shape change beyond cubic over the scan range (bias up to 0.017, below tau).
 False-FAIL level: each rule's level holds in cubic M; overall false-FAIL is about 0.10 at best across P1, three
-class tests and three edge tests, and is not controlled under shape change beyond cubic except through the
+class tests, three edge tests and the beyond rule, and is not controlled under shape change beyond cubic except through the
 minimum-effect margin.
 
 
@@ -394,20 +416,23 @@ minimum-effect margin.
 Nothing in the repo was changed. This adds to round 2's §5.2; PR #418's emission is not touched.
 Emit
 - For a use whose input stream has the token embedding as its only trained upstream writer (structural: no trained
-  writer between a lookup and the read), the floor meeting: P_eff >= 1/p_max of the declared table at any step,
-  kind "bound", regime "any step", under `orthogonal token features` (T1.6; exact as n -> ∞, with the 1/n term
-  of T1.7 in expectation). It is the only trained-regime statement the engine can make.
-- For the same uses, the token-blind signal count pi_2/pi_3 as a reported reference (kind "reference", no
-  crossover), where the read's cotangent mean is token-blind by structure (a value read under a causal mean).
+  writer between a lookup and the read), a floor: P_eff >= 1/p_max of the declared table at any step, kind
+  "bounded" (round 2's kind: reported, no crossover), regime "any step", under `orthogonal token features`. Round
+  2's R11 and `MEETING_PAST_STEP_ONE` ("no trained meeting is emitted") are amended for these uses only: a
+  trained bound is reported; still no trained value.
 - With each derivation's lr rules: the class partition the transfer test scans (Q0, H, R from `role_writes`), so
   the demo's plan and the engine agree on it.
+Not emitted: `wv`'s token-blind signal count pi_2/pi_3. Its structural premise is not proved here and the measured
+cells scatter ±30% about it; it stays a number of this answer.
 Refuse
 - Any trained fan above the floor for token-input reads; any per-group weight in the lr optimum; any drift.
 Stated texts (verbatim)
+`ORTHOGONAL_TOKEN_FEATURES`, "orthogonal token features":
+"Distinct tokens' normalised input features are read as orthogonal: exact in the width limit for independently initialised rows, with a 1/n term in expectation at finite width. For a non-orthogonal Gram the token-input floor is 1 / (its top eigen-share) instead."
 `TOKEN_INPUT_FLOOR`, "token-input floor":
-"A use whose input is a function of the token alone (its stream has no trained writer but the embedding) reads, for orthogonal token features, P_eff >= 1 / p_max of the declared token law at every step and for every cotangent, so its meeting fan is at least pi / (2 p_max) - 1; it does not share the stream's position-mean, so the shared-direction collapse of `meeting past step one` does not apply to it while the embedding's common share stays below the bound (sqrt(s_0) + 2 a)(1 + a) / (1 - a) squared, a = c_A times the summed embedding learning rate. Its trained fan above the floor is not derived."
+"A use whose input is a function of the token alone (its stream has no trained writer but the embedding) reads, under `orthogonal token features`, P_eff >= 1 / p_max of the declared token law at every step and for every cotangent, so its meeting fan is at least pi / (2 p_max) - 1. It does not share the stream's position-mean. Under Adam's per-coordinate step bound and init row norms near sqrt(n) the embedding's common share is at most ((sqrt(s_0) + 2 a)(1 + a) / (1 - a))^2, a = c_A times the summed embedding learning rate; the shared-direction collapse of `meeting past step one` is excluded for these uses only while that bound stays below the share a collapse needs (about 0.03 for a signal-dominated cotangent under a uniform off-diagonal model, a heuristic map), which is a few tens of steps. The trained fan above the floor is not derived."
 `MEETING_OPTIMUM` (round 2), added sentences:
-"A group's width mis-scaling delta moves the shared optimum by minus its weight times delta, the weight its share of the row sums of the final loss's Hessian in per-group log learning rates; no statistic of the group alone determines that weight (HARD_crossover_demo_3 section 2.2). The engine emits no weight."
+"When width acts on the loss landscape as a pure translation, a group's mis-scaling delta moves the shared optimum, to first order, by minus its weight times delta (otherwise a per-group delta is not defined), the weight its share of the row sums of the final loss's Hessian in per-group log learning rates; no statistic of the group alone determines that weight (HARD_crossover_demo_3 section 2.2). The engine emits no weight."
 `TRANSFER_TEST_SCOPE`, "transfer test scope" (stated by the demo's predictions, not by a derivation):
 "A drift test of the base learning rate reads one weighted sum of every class's exponent error and finite-size shift; it can pass with an exponent wrong and fail with every exponent right. A class location scan reads each scanned class's conditional optimum; neither separates an exponent error from a finite-size effect below the vocabulary's loaded token count."
 Refusals, added to round 2's list:
@@ -424,7 +449,7 @@ margins and levels; the Engine's drift direction stays "undetermined".
 X1 False: "block 0's token readers escape collapse because their fans are large". True: their input cannot carry
    the stream's mean; the embedding's own common share is rate-bounded (T1.2). Their fans are not large at the
    signal count (`wv`: 33).
-X2 False: "they can never collapse". The bound is vacuous from t ≈ 60; only the heuristic T1.3 covers the run.
+X2 Not proved: "they can never collapse". The bound is vacuous from t ≈ 60; only the heuristic T1.3 covers the run.
 X3 False at the logits: "rare input tokens keep more residual energy" (unigram-level model). True: T1.5; the rise
    at step 8 is rho^2 collapsing with the noise concentrated on few positions; its cause is open.
 X4 False: "the excursions to 2600 are the reads' fan". True: one batch's noise-dominated count (rho^2 ≲ 1); the
@@ -432,7 +457,8 @@ X4 False: "the excursions to 2600 are the reads' fan". True: one batch's noise-d
 X5 False: "a larger vocabulary adds a loaded-count/n term to the step fan". True: T1.7.
 X6 False: "a group's weight in the optimum is its share of the loss decrease (or of the curvature, or of the
    parameters)". Counter: T2.6, T2.7. True: T2.1.
-X7 False: "weights lie in [0, 1]". Counter: T2.3; a toy with a nearly frozen embedding has -1.5 and +2.6.
+X7 False: "weights lie in [0, 1]". Counter: T2.3 (positive definite H with w = (-½, 3/2)); a toy with a nearly
+   frozen embedding shifts the optimum the wrong way, -1.50(21) per unit δ.
 X8 False: "premise F_g gives a rising optimum". It gives δ_g < 0; the sign of the drift is the sign of w_g.
 X9 False: "the gate's slope lies between the classes' exponent errors". Counter: M2.
 X10 False: "zero drift means the exponents transfer". Counter: M3.
