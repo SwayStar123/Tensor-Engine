@@ -43,6 +43,7 @@ import pickle
 import random
 import re
 import sys
+import weakref
 from collections import Counter
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
@@ -75,6 +76,7 @@ from .activations import ACTIVATIONS, member, traced_modules, traced_shifted
 from .assumptions import IN_BATCH_SCORES, LOADED_COMPARISON_SDS, Stated, structural_depth, traced_power_law
 from .buffers import BufferFamily
 from .errors import DerivationError, FrontendError, UnsupportedMeasurementError
+from .forward_check import Law, Rounded, TracedForward, check, entries, rounds_power_law, traced_forward
 from .exponents import ONE, Envelope, Mono
 from .fused_reference import op_roles, operand_role, usable_roles
 from .fx_ops import (ACTIVATION_FUNCTIONS, ACTIVATION_METHODS, ARITHMETIC, IDENTITY_METHODS, SUBTRACTIONS, VALUE_FREE,
@@ -666,6 +668,9 @@ class Traced:
     # module path -> the training flag that selects its traced function (BatchNorm: batch or running statistics)
     held_modes: dict[str, bool] = field(default_factory=dict)
     use_names: dict[str, str] = field(default_factory=dict)  # a linear use's output -> the torch name it reads
+    forward: TracedForward | None = None         # the builds' operations and literal laws (`check_forward`)
+    # target module -> the scale its forward was checked at (`check_forward`; setup's own parametrizations come after)
+    checked: weakref.WeakKeyDictionary = field(default_factory=weakref.WeakKeyDictionary, repr=False, compare=False)
 
     def _unstacked_name(self, torch_name: str) -> str:
         torch_name = original_parameter_name(torch_name)
@@ -826,7 +831,28 @@ class Traced:
             if len(blocks) != ratios[axis]:
                 raise ValueError(f"stack {prefix!r} has {len(blocks)} blocks, not {axis} = {scale[axis]}; "
                                  "build the model with that many blocks or pass its depth in scale")
+        self.check_forward(model, scale)
         return built, ratios
+
+    def check_forward(self, model: nn.Module, scale: Mapping[str, float]) -> None:
+        """Raise unless ``model``'s forward is the traced graph at ``scale`` (`forward_check.check`): FX-traced once per
+        model and scale, without running it, before setup changes it."""
+        if self.forward is None:
+            raise FrontendError("this Traced records no traced forward to check a target against: trace the model")
+        axes = set(self.forward.points[0]) | set(self.stacks.values())
+        self.ratios(scale, axes)
+        at = tuple(sorted((axis, scale[axis]) for axis in axes))
+        if self.checked.get(model) == at:
+            return
+        path = next((path for path, module in model.named_modules() if parametrize.is_parametrized(module)), None)
+        if path is not None:
+            raise FrontendError(f"{path or 'model'}: torch parametrizations are not traced; check and set up a freshly "
+                                "built target (apply_multipliers registers its own after the check)")
+        with _fixed_rng(0):         # the example's draws leave the caller's RNG as it was
+            gm = _symbolic_trace(_unshared(model), self.forward.example(model), use_export=self.forward.use_export)
+        check(self.forward, entries(gm, functools.partial(node_block, self.stack_outside), self._unstacked_name),
+              dict(at))
+        self.checked[model] = at
 
     def param_groups(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float], base_lr: float,
                      base_eps: float | None = None, optimizer=None, base_weight_decay: float | None = None,
@@ -1213,6 +1239,7 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     _check_parameter_sharing(probes | thirds | {"the base build's init redraw": redraw}, outside)
     examples = [example(m) for m in models]
     gms = [_symbolic_trace(m, inputs, use_export=use_export) for m, inputs in zip(models, examples)]
+    forwards = [entries(gm, functools.partial(node_block, outside)) for gm in gms]     # before any rewrite
     for gm, model in zip(gms, models):
         _refold_convolutions(gm, model)
         canonical_addmm(gm)
@@ -1244,6 +1271,10 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
                                                 if name not in outside[prefix]) for prefix in stacks}
     builder.run()
     _check_families_consumed(models, builder.attached)
+    base_point = {a: v[0] for a, v in axes.items()}
+    points = [base_point, *({**base_point, a: v[1]} for a, v in axes.items()),
+              *({**base_point, a: v[2]} for a, v in axes.items() if v[2] != v[1])]
+    builder.result.forward = traced_forward(forwards, points, builder.literal_law, example, use_export)
     builder.g.stated.extend(traced_power_law(a, v) for a, v in axes.items() if v[2] != v[1])
     builder.g.stated.extend(structural_depth(a) for a in sorted(set(stacks.values())))
     if probe_loss is not None:
@@ -1928,6 +1959,14 @@ def _symbolic_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = Fals
     return einsums_as_matmul(_fx_trace(m, inputs, use_export=use_export, leaf_modules=leaf_modules), inputs)
 
 
+def _unshared(model: nn.Module) -> nn.Module:
+    """``model`` as a new root sharing its submodules, parameters and buffers, so a trace's registrations on the root
+    (Dynamo's constants) leave ``model`` as it was."""
+    root = copy.copy(model)
+    root._parameters, root._buffers, root._modules = dict(model._parameters), dict(model._buffers), dict(model._modules)
+    return root
+
+
 def _unregistered(graph: fx.Graph) -> fx.Graph:
     """``graph`` without fx's ``is_wrapped`` marks: for each, every recompile's code calls ``fx.wrap``, which adds that
     code's globals to fx's process-wide patch table for good, and every later trace patches them all."""
@@ -2086,15 +2125,6 @@ def _third_value(axis: str, low, high):
     if value <= 0 or value in (low, high):
         raise FrontendError(f"axis {axis!r}: no third build continues its traced values ({low}, {high}) geometrically")
     return value
-
-
-def _rounds_power_law(values, axis_values, exponent: Fraction) -> bool:
-    """Whether integer ``values`` are one rounding (floor, ceiling or nearest) of a single ``c * v**exponent`` at
-    ``axis_values`` (a builder may write ``int(8 * width / 3)``)."""
-    scales = [v ** float(exponent) for v in axis_values]
-    return any(max((value + low) / scale for value, scale in zip(values, scales))
-               < min((value + high) / scale for value, scale in zip(values, scales))
-               for low, high in ((0, 1), (-1, 0), (-0.5, 0.5)))
 
 
 def _exponent_reading(change: float, ratio: float) -> Fraction:
@@ -2660,6 +2690,22 @@ def stack_member(outside: Mapping[str, frozenset[str]], path: str) -> tuple[str,
                  if (block := stack_block(prefix, names, path)) is not None), None)
 
 
+def module_paths(node) -> list[str]:
+    """The paths of the modules an FX node runs in (fx and Dynamo module stacks)."""
+    module_stack = node.meta.get("nn_module_stack") or {}
+    paths = list(module_stack)
+    paths.extend(value[0] for value in module_stack.values()
+                 if isinstance(value, tuple) and value and isinstance(value[0], str))
+    paths.extend(re.sub(r"\[['\"]?([^'\"\]]+)['\"]?\]", r".\1", path.removeprefix("L['self']."))
+                 for path in tuple(paths) if path.startswith("L['self']"))
+    return paths
+
+
+def node_block(outside: Mapping[str, frozenset[str]], node) -> tuple[str, str] | None:
+    """The (stack, block) an FX node runs in (`stack_member`), None outside every block."""
+    return next((member for path in module_paths(node) if (member := stack_member(outside, path)) is not None), None)
+
+
 def stream_inputs(nodes, block_of: Callable) -> dict:
     """Per stack block (``block_of``: a node's block key, None outside every stack), the node whose value enters it as
     the residual stream: the operand of the block's first stream update computed outside the block (a residual add, or
@@ -2979,7 +3025,7 @@ class _Builder:
     # ----- helpers ------------------------------------------------------------------------------
     def exponents(self, values) -> dict[str, Fraction]:
         """Exponent along each axis from a quantity's value in each build (base first): read from the axis's pair and
-        checked at its third build (integers up to one rounding, `_rounds_power_law`; scalars exactly, or as an exact power of a `rounded_extents` integer)."""
+        checked at its third build (integers up to one rounding, `rounds_power_law`; scalars exactly, or as an exact power of a `rounded_extents` integer)."""
         base, out = values[0], {}
         for k, (axis, values_along) in enumerate(self.axes.items()):
             pair, third = values[1 + k], values[self.third_builds[axis]]
@@ -2995,11 +3041,10 @@ class _Builder:
                                     "of a size)")
             triple = (base, pair, third)
             if all(isinstance(v, numbers.Integral) for v in triple):
-                fits = _rounds_power_law(triple, values_along, exponent)
+                fits = rounds_power_law(triple, [v ** float(exponent) for v in values_along])
             else:                          # or c * v**p of a rounded extent v, p read from the two pairs
-                fits = math.isclose(third_ratio ** float(exponent), third / base, rel_tol=1e-6) or any(
-                    math.isclose((v[2] / v[0]) ** (math.log(pair / base) / math.log(v[1] / v[0])), third / base,
-                                 rel_tol=1e-6) for v in self.rounded_extents[axis])
+                fits = math.isclose(third_ratio ** float(exponent), third / base, rel_tol=1e-6) \
+                    or self.rounded_power(axis, triple) is not None
             if not fits:                   # the pair reads a power law the third build is off
                 raise FrontendError(f"{self.current_node}: values {triple} at {axis} = {values_along} are not one "
                                     f"power law: the pair reads {axis}^{exponent}, which the third build does not "
@@ -3007,6 +3052,29 @@ class _Builder:
             if pair != base:
                 out[axis] = exponent
         return out
+
+    def rounded_power(self, axis: str, triple) -> tuple[tuple[int, int, int], float] | None:
+        """A `rounded_extents` extent along ``axis`` whose (base, pair, third) values ``triple`` are an exact power of,
+        with that power read from the pairs."""
+        base, pair, third = triple
+        for extent in sorted(self.rounded_extents[axis]):
+            power = math.log(pair / base) / math.log(extent[1] / extent[0])
+            if math.isclose((extent[2] / extent[0]) ** power, third / base, rel_tol=1e-6):
+                return extent, power
+        return None
+
+    def literal_law(self, node: str, values) -> Law:
+        """The `Law` of a literal number ``node`` reads, from its value in each build (base first; `exponents`)."""
+        self.current_node = node
+        exponents, rounded = self.exponents(values), {}
+        for k, (axis, along) in enumerate(self.axes.items()):
+            triple = (values[0], values[1 + k], values[self.third_builds[axis]])
+            if axis in exponents and not all(isinstance(v, numbers.Integral) for v in triple) and not math.isclose(
+                    (along[2] / along[0]) ** float(exponents[axis]), triple[2] / triple[0], rel_tol=1e-6):
+                extent, power = self.rounded_power(axis, triple)
+                rounded[axis] = Rounded(extent, along, _exponent_reading(extent[1] / extent[0], along[1] / along[0]),
+                                        power)
+        return Law(values, exponents, rounded)
 
     @functools.cached_property
     def rounded_extents(self) -> dict[str, set[tuple[int, int, int]]]:
@@ -3026,7 +3094,7 @@ class _Builder:
                         continue
                     f = _exponent_reading(pair / base, values_along[1] / values_along[0])
                     exact = math.isclose((values_along[2] / values_along[0]) ** float(f), third / base, rel_tol=1e-6)
-                    if not exact and _rounds_power_law(triple, values_along, f):
+                    if not exact and rounds_power_law(triple, [v ** float(f) for v in values_along]):
                         out[axis].add(triple)
         return out
 
@@ -3243,18 +3311,9 @@ class _Builder:
         return self.values[arg.name]
 
     # ----- residual stacks ----------------------------------------------------------------------
-    def module_paths(self, node) -> list[str]:
-        module_stack = node.meta.get("nn_module_stack") or {}
-        paths = list(module_stack)
-        paths.extend(value[0] for value in module_stack.values()
-                     if isinstance(value, tuple) and value and isinstance(value[0], str))
-        paths.extend(re.sub(r"\[['\"]?([^'\"\]]+)['\"]?\]", r".\1", path.removeprefix("L['self']."))
-                     for path in tuple(paths) if path.startswith("L['self']"))
-        return paths
-
     def stack_of(self, node) -> str | None:
-        return next((member[0] for path in self.module_paths(node)
-                     if (member := stack_member(self.traced.stack_outside, path)) is not None), None)
+        member = node_block(self.traced.stack_outside, node)
+        return member and member[0]
 
     def find_stream_inputs(self, nodes) -> None:
         """For each stack, the name of the node whose value enters it as the residual stream (`stream_inputs`)."""
@@ -5091,7 +5150,7 @@ class _Builder:
             if not x.axes or x.axes[-1].role != "feat":
                 raise FrontendError(f"{n1.name}: F.linear requires a trailing feature axis")
             out = self.dim(*self.sizes(n1, -1))
-            use_module = next((path for path in self.module_paths(n1) if path in self.free), None)
+            use_module = next((path for path in module_paths(n1) if path in self.free), None)
             y = self.param_linear(x.tensor, out, weight.param, self.params[0][weight.param], n1.name,
                                   use_module=use_module, over=(x.axes[-1].dim,),
                                   feature_axes=tuple(i for i, axis in enumerate(x.axes) if axis.role == "feat"),

@@ -1,0 +1,181 @@
+"""Setup on the target refuses a forward that is not the traced graph at the target's scale (`Traced.check_forward`)."""
+import pytest
+import torch
+from torch import nn
+
+from tensor_engine import ADAM, EngineOptimizer, derive_for, parameterize, trace
+from tensor_engine.errors import FrontendError
+
+SETUP = ("init_", "apply_multipliers", "param_groups")
+
+
+def _rules(traced):
+    derivation = derive_for(traced.graph, ADAM)
+    return derivation, parameterize(derivation, ADAM)
+
+
+def _setup(traced, derivation, rules, model, scale, step):
+    if step == "init_":
+        traced.init_(model, rules, scale)
+    elif step == "apply_multipliers":
+        traced.apply_multipliers(model, rules, scale, factors=derivation.factors)
+    else:
+        traced.param_groups(model, rules, scale, base_lr=1e-3, base_eps=1e-8, base_betas=(0.9, 0.99), optimizer=ADAM)
+
+
+def _refused_unchanged(traced, derivation, rules, model, scale, match):
+    """Every setup step refuses ``model`` and leaves its parameters, buffers, parametrizations and hooks as they were."""
+    state = {name: value.clone() for name, value in model.state_dict().items()}
+    for step in SETUP:
+        with pytest.raises(FrontendError, match=match):
+            _setup(traced, derivation, rules, model, scale, step)
+    assert model.state_dict().keys() == state.keys()
+    assert all(torch.equal(model.state_dict()[name], value) for name, value in state.items())
+    assert not any(module._forward_hooks or hasattr(module, "parametrizations") for module in model.modules())
+
+
+def _trains(traced, derivation, rules, model, scale):
+    """The full setup path runs and one optimizer step changes the parameters."""
+    traced.init_(model, rules, scale)
+    traced.apply_multipliers(model, rules, scale, factors=derivation.factors)
+    optimizer = EngineOptimizer(traced.param_groups(model, rules, scale, base_lr=1e-3, base_eps=1e-8,
+                                                    base_betas=(0.9, 0.99), optimizer=ADAM))
+    before = [p.detach().clone() for p in model.parameters()]
+    model(torch.randn(2, 3, 8, 8)).square().mean().backward()
+    optimizer.step()
+    assert any(not torch.equal(b, p) for b, p in zip(before, model.parameters()))
+
+
+class Denoiser(nn.Module):
+    """The review's image denoiser: a 3 -> width -> 3 convolution stack with an output gain policy."""
+
+    def __init__(self, width, capped):
+        super().__init__()
+        self.inp = nn.Conv2d(3, width, 3, padding=1)
+        self.mid = nn.Conv2d(width, width, 3, padding=1)
+        self.head = nn.Conv2d(width, 3, 3, padding=1)
+        self.output_gain = min(1.0, 128.0 / width) if capped else 1.0
+
+    def forward(self, x):
+        return self.head(torch.relu(self.mid(torch.relu(self.inp(x))))) * self.output_gain
+
+
+def _denoiser(capped):
+    traced = trace(lambda width: Denoiser(width, capped), lambda _: (torch.randn(2, 3, 8, 8),), (16, 32),
+                   {"x": "BCHW"})
+    return traced, *_rules(traced)
+
+
+def test_a_constant_gain_denoiser_reaches_optimizer_setup_at_256():
+    traced, derivation, rules = _denoiser(capped=False)
+    _trains(traced, derivation, rules, Denoiser(256, capped=False), {"width": 256})
+
+
+def test_a_capped_gain_denoiser_is_refused_at_256_before_any_change():
+    """Widths 16, 32 and 64 all read gain 1; at 256 the cap halves it."""
+    traced, derivation, rules = _denoiser(capped=True)
+    _refused_unchanged(traced, derivation, rules, Denoiser(256, capped=True), {"width": 256},
+                       r"mul \(_operator\.mul of head\) reads 0\.5 .*the trace predicts 1 from width = 16, 32, 64")
+
+
+class Block(nn.Module):
+    def __init__(self, width, gain):
+        super().__init__()
+        self.conv = nn.Conv2d(width, width, 3, padding=1)
+        self.gain = gain
+
+    def forward(self, h):
+        return h + torch.relu(self.conv(h)) * self.gain
+
+
+class ResidualCNN(nn.Module):
+    """A residual vision stack whose blocks may scale their branch by the depth or by their layer."""
+
+    def __init__(self, width, depth, policy):
+        super().__init__()
+        gains = {"constant": [1.0] * depth, "depth": [min(1.0, 2 / depth)] * depth,
+                 "layer": [1.0 if layer < 2 else 0.5 for layer in range(depth)]}[policy]
+        self.stem, self.head = nn.Conv2d(3, width, 3, padding=1), nn.Conv2d(width, 3, 3, padding=1)
+        self.blocks = nn.Sequential(*(Block(width, gain) for gain in gains))
+
+    def forward(self, x):
+        return self.head(self.blocks(self.stem(x)))
+
+
+def _residual(policy):
+    traced = trace(lambda width, depth: ResidualCNN(width, depth, policy), lambda _: (torch.randn(2, 3, 8, 8),),
+                   None, {"x": "BCHW"}, axes={"width": (8, 16), "depth": (1, 2)})
+    return traced, *_rules(traced)
+
+
+def test_a_residual_cnn_reaches_optimizer_setup_at_depth_4():
+    traced, derivation, rules = _residual("constant")
+    _trains(traced, derivation, rules, ResidualCNN(64, 4, "constant"), {"width": 64, "depth": 4})
+
+
+@pytest.mark.parametrize("policy, block", [("depth", 0), ("layer", 2)])
+def test_a_residual_cnn_whose_blocks_scale_unlike_the_traced_block_is_refused(policy, block):
+    """Depths 1 and 2 build blocks with gain 1: past them a depth-capped branch halves in every block, a layer-capped
+    one from the third block on."""
+    traced, derivation, rules = _residual(policy)
+    suffix = f"_{block}" if block else ""
+    _refused_unchanged(traced, derivation, rules, ResidualCNN(64, 4, policy), {"width": 64, "depth": 4},
+                       rf"mul{suffix} \(_operator\.mul of relu{suffix}\) reads 0\.5 .*the trace predicts 1 ")
+
+
+class Policy(nn.Module):
+    """A convolution stack whose forward changes past width 64 in one way: an operation, a module's configuration or a
+    one-entry buffer."""
+
+    def __init__(self, width, change):
+        super().__init__()
+        late = width > 64
+        self.inp, self.head = nn.Conv2d(3, width, 3, padding=1), nn.Conv2d(width, 3, 3, padding=1)
+        self.norm = nn.GroupNorm(4, width, eps=1e-6 if late and change == "module" else 1e-5)
+        self.register_buffer("gain", torch.tensor(0.5 if late and change == "buffer" else 1.0))
+        self.squash = late and change == "operation"
+
+    def forward(self, x):
+        h = self.norm(self.inp(x))
+        return self.head(torch.tanh(h) if self.squash else torch.relu(h)) * self.gain
+
+
+@pytest.mark.parametrize("change, match", [
+    ("operation", r"tanh \(torch\.tanh of norm\) runs where the trace has relu \(torch\.relu of norm\)"),
+    ("module", r"norm \(norm of inp\) reads 1e-06 .*the trace predicts 1e-05"),
+    ("buffer", r"gain \(gain\) reads 0\.5 .*the trace predicts 1 ")])
+def test_a_forward_changed_past_the_traced_widths_is_refused(change, match):
+    traced = trace(lambda width: Policy(width, change), lambda _: (torch.randn(2, 3, 8, 8),), (8, 16), {"x": "BCHW"})
+    _refused_unchanged(traced, *_rules(traced), Policy(128, change), {"width": 128}, match)
+
+
+class RoundedScale(nn.Module):
+    """Scales by a power of a hidden extent int(8 width / 3), optionally clamped."""
+
+    def __init__(self, width, clamp=None):
+        super().__init__()
+        hidden = int(8 * width / 3)
+        self.scale = min(hidden, clamp or hidden) ** -0.5
+        self.inp, self.mid, self.out = nn.Linear(32, width), nn.Linear(width, hidden), nn.Linear(hidden, 4)
+
+    def forward(self, x):
+        return self.out(torch.relu(self.mid(torch.relu(self.inp(x)))) * self.scale)
+
+
+def _rounded():
+    traced = trace(RoundedScale, lambda _: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
+    return traced, *_rules(traced)
+
+
+def test_a_rounded_extent_and_its_power_continue_their_laws_at_the_target():
+    """Hidden (85, 170, 341) at widths (32, 64, 128) is one rounding of a power law, and so is 106 at 40 (the law's
+    106.25); the scale 106^-1/2 is off width^-1/2 by that rounding only."""
+    traced, derivation, rules = _rounded()
+    _setup(traced, derivation, rules, RoundedScale(40), {"width": 40}, "param_groups")
+
+
+def test_a_rounded_extent_does_not_excuse_a_changed_power_of_it():
+    """A target clamping the hidden extent in its scale (unclamped where traced) reads 100^-1/2, not 106^-1/2."""
+    traced, derivation, rules = _rounded()
+    _refused_unchanged(traced, derivation, rules, RoundedScale(40, clamp=100), {"width": 40},
+                       r"mul \(_operator\.mul of relu_1\) reads 0\.1 .* the trace predicts 0\.0970")

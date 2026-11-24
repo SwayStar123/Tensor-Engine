@@ -116,6 +116,11 @@ for _ in range(3):
 The base constants (`base_lr`, `base_eps`, ...) are the O(1) numbers the theory leaves open: tune them on a small
 model and reuse them at scale (section 3).
 
+`init_`, `apply_multipliers` and `param_groups` first check, without running it, that the target's forward is the traced
+graph at its scale (`Traced.check_forward`): the same FX operations, every literal argument, module configuration and
+one-entry buffer on the law its builds read, each stack block repeating the traced one. A target that is not (e.g. a
+gain capped past the traced widths) is refused before anything changes, naming the operation and both values.
+
 ### 1. Export the coefficients
 
 ```python
