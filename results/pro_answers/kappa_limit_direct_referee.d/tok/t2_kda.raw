@@ -1,0 +1,5 @@
+group tok.weight rules lr 1
+/usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+seed 0 shared=False: error LimitRefusal: the logits out.weight read what the limit refuses: blocks.0.mixer.b_proj.weight__0: a Gaussian basis spans all of a side's particles: its Z-dot regressions fit any input in-sample, so their coefficients are Monte Carlo noise (`GaussianMatrix.fill`); the limit needs more particles; normalize@0: selec
+seed 0 shared=True: error LimitRefusal: the logits out.weight read what the limit refuses: blocks.0.mixer.b_proj.weight__0: a Gaussian basis spans all of a side's particles: its Z-dot regressions fit any input in-sample, so their coefficients are Monte Carlo noise (`GaussianMatrix.fill`); the limit needs more particles; normalize@0: selec

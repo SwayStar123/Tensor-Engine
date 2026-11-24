@@ -1,0 +1,6 @@
+min V 0.0034945937434932156 pred E[sum d sign G] 130.7135498396737
+G autograd vs linear 1.3183898417423734e-16 other rows nonzero: 31 distinct step ids 31
+/usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+JVP pairing vs -sum d sign G: -82.35664982046103 -82.35664982046102
+MC mean 130.631 +- 0.0972  pred 130.714  ratio 0.99937

@@ -1,0 +1,15 @@
+lambda_min C 0.24515933858012706
+/usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+entries 133 mean z -0.2994422561602076 rms z 1.075118897446045 max |z| 2.6524076585588547
+if the q-row term were doubled ('u<->v' applied to it): rms z 13.41050116966162
+explicit term alone: rms z 255.8249558383064
+(3, 5) pathwise -0.02610+-0.00070  price -0.02689+-0.00009  [expl 0.33688 q -0.01063 kx -0.01423 ks -0.00203]
+(12, 4) pathwise -0.00098+-0.00025  price -0.00071+-0.00002  [expl -0.16298 q 0.00015 kx -0.00343 ks 0.00257]
+(15, 15) pathwise -0.00552+-0.00129  price -0.00427+-0.00009  [expl 0.05294 q 0.00000 kx -0.00677 ks 0.00250]
+(10, 13) pathwise -0.00816+-0.00145  price -0.00782+-0.00010  [expl 0.14586 q 0.00203 kx -0.00702 ks -0.00283]
+(7, 7) pathwise -0.00559+-0.00092  price -0.00350+-0.00010  [expl 0.10002 q 0.00000 kx -0.00645 ks 0.00295]
+
+real	3m45.901s
+user	1m36.729s
+sys	1m39.414s

@@ -1,0 +1,5 @@
+group tok.weight rules lr 1
+seed 0 shared=False: rms(c=0)=0; rms(c=1)=1.37e-14; rms(c=0.001)=5.83e-12; pilot h=2.54e+18; REFUSED: no admissible step: at c = 2.54e+18 its change leaves the smooth region of blocks.0.attn_norm.weight@0 (reach 2.8e+18), rms_norm@0 (reach 2.72), rms_norm_1@0 (r
+seed 0 shared=True: rms(c=0)=0; rms(c=1)=0.427; rms(c=0.001)=0.000684; pilot h=0.0147; admissible
+seed 1 shared=False: rms(c=0)=0; rms(c=1)=8.43e-15; rms(c=0.001)=5.57e-12; pilot h=2.36e+18; REFUSED: no admissible step: at c = 2.36e+18 its change leaves the smooth region of blocks.0.attn_norm.weight@0 (reach 2.6e+18), rms_norm@0 (reach 3.08), rms_norm_1@0 (r
+seed 1 shared=True: rms(c=0)=0; rms(c=1)=0.434; rms(c=0.001)=0.000809; pilot h=0.0125; admissible

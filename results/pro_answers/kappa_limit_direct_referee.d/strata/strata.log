@@ -1,0 +1,14 @@
+P_c 0.02015064105775198 check sum strata 0.02015064105488378
+0 P(j)=9.6069989e-01 P(j&c)=0.0000000e+00 share=0.0000000e+00 tail beyond=1.0000e+00
+1 P(j)=3.8549610e-02 P(j&c)=1.9580754e-02 share=9.7171869e-01 tail beyond=2.8281e-02
+2 P(j)=7.4131899e-04 P(j&c)=5.6179407e-04 share=2.7879712e-02 tail beyond=4.0160e-04
+3 P(j)=9.1014234e-06 P(j&c)=8.0165023e-06 share=3.9782865e-04 tail beyond=3.7720e-06
+4 P(j)=8.0185842e-08 P(j&c)=7.5480184e-08 share=3.7457957e-06 tail beyond=2.6178e-08
+5 P(j)=5.4025132e-10 P(j&c)=5.2464103e-10 share=2.6035947e-08 tail beyond=1.4234e-10
+clean single prob each 1.9121831e-05  x1024=1.9580754e-02
+j=1 stratum P(j=1&c) / p1 = 1024.0
+B 1 E pairs 0.02036 P_c 0.0201506 firstorder 0.02015 P(held in step) 0.0006359
+B 2 E pairs 0.08142 P_c 0.0781988 firstorder 0.0782 P(held in step) 0.001271
+B 4 E pairs 0.3257 P_c 0.27798 firstorder 0.278 P(held in step) 0.002541
+B 16 E pairs 5.211 P_c 0.994544 firstorder 0.9945 P(held in step) 0.01013
+B 256 E pairs 1334 P_c 1 firstorder 1 P(held in step) 0.1503

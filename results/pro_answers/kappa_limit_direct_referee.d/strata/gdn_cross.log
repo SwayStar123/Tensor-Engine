@@ -1,0 +1,12 @@
+gdn torchinit w 128 cross-row mean 0.00016 +- 0.00023 diag 0.0896
+gdn torchinit w 512 cross-row mean 0.00009 +- 0.00008 diag 0.0893
+gdn torchinit w 2048 cross-row mean 0.00017 +- 0.00004 diag 0.0888
+gdn stdinit w 128 cross-row mean 0.00328 +- 0.00089 diag 0.2943
+gdn stdinit w 512 cross-row mean 0.00423 +- 0.00036 diag 0.2928
+gdn stdinit w 2048 cross-row mean 0.00368 +- 0.00016 diag 0.2932
+attention torchinit w 128 cross-row mean 0.00045 +- 0.00072 diag 0.0212
+attention torchinit w 512 cross-row mean 0.00011 +- 0.00019 diag 0.0223
+attention torchinit w 2048 cross-row mean 0.00016 +- 0.00012 diag 0.0218
+attention stdinit w 128 cross-row mean 0.00371 +- 0.00567 diag 0.1991
+attention stdinit w 512 cross-row mean -0.00026 +- 0.00154 diag 0.2031
+attention stdinit w 2048 cross-row mean -0.00007 +- 0.00057 diag 0.1979

@@ -1,0 +1,21 @@
+A0(c): max |K~_HS[u,v]| over u<15 (held) : 0.0
+A0(b): max |K~_SS - K~_HH| = 0.00027174180886618826  typical se 0.0002804356654991085
+1_S^T K~_SS 1_S = 207.96275721450215 (claim 208);  lambda_min(K~_SS) = 0.5133666263752832 (claim 0.513)
+lambda_min K~ (64x64) = 0.38863904402833105
+--- finite n=1024, 400 seeds
+  K~[H15,S0] limit 0.34228+-0.00006  finite 0.34197+-0.00232
+  K~[H15,S5] limit 0.00860+-0.00001  finite 0.00831+-0.00190
+  K~[H20,S0] limit 0.03479+-0.00003  finite 0.03407+-0.00206
+  K~[H31,S31] limit 0.00387+-0.00000  finite 0.00753+-0.00177
+  K~[H31,S0] limit 0.03001+-0.00003  finite 0.02858+-0.00195
+  K~[H25,S10] limit 0.00721+-0.00001  finite 0.00927+-0.00172
+  K~[S5,S3] limit 0.32959+-0.00009  finite 0.32910+-0.00199
+  K~[S31,S0] limit 0.09741+-0.00004  finite 0.09560+-0.00188
+  K~[S20,S19] limit 0.17675+-0.00002  finite 0.17668+-0.00190
+  HS block (u>=15): mean(finite-limit) 0.00096, rms z 1.03, sum K~_HS limit 4.3352 finite 4.8569
+  SS block: mean(finite-limit) -0.00016, rms z 0.96
+a_out K=64 engine reading l_c=1_S/K-s_c: 4.4087e-03 +- 1.3e-05 (target MC)
+a_out K=64 claims' Prop F l_c=s_c: 6.3910e-04 +- 1.0e-05 (target MC)
+a_out K=50304 engine reading l_c=1_S/K-s_c: 2.2433e-03 +- 9.0e-06 (target MC)
+a_out K=50304 claims' Prop F l_c=s_c: 6.4024e-04 +- 5.9e-06 (target MC)
+a_out per recursion (K=50304, same target draws): ['2.2348e-03', '2.2381e-03', '2.2407e-03', '2.2370e-03', '2.2413e-03', '2.2424e-03', '2.2401e-03', '2.2420e-03']  mean 2.2395e-03 se 9.4e-07

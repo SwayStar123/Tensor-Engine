@@ -1,0 +1,3 @@
+group tok.weight rules lr 1
+seed 0 shared=False: error LimitRefusal: the logits out.weight read what the limit refuses: blocks.0.mixer.a_proj.weight__0: a Gaussian basis spans all of a side's particles: its Z-dot regressions fit any input in-sample, so their coefficients are Monte Carlo noise (`GaussianMatrix.fill`); the limit needs more particles; blocks.0.mixer.b_p
+seed 0 shared=True: error LimitRefusal: the logits out.weight read what the limit refuses: blocks.0.mixer.a_proj.weight__0: a Gaussian basis spans all of a side's particles: its Z-dot regressions fit any input in-sample, so their coefficients are Monte Carlo noise (`GaussianMatrix.fill`); the limit needs more particles; blocks.0.mixer.b_p

@@ -1,0 +1,8 @@
+('gdn',) w 64 shared False entry=+0.03619 down_mean=+0.005238 down_rms=+0.1267 zcross_rms=+0.1266 zcross_mean=+0.0008533 diag=+1 pre0_crossmean=+0.0007092 pre0_diag=+0.265 mix0_crossmean=+0.0007252 mix0_diag=+0.08751
+('gdn',) w 64 shared True entry=+0.9317 down_mean=+0.0001557 down_rms=+0.1266 zcross_rms=+0.1299 zcross_mean=+0.001857 diag=+1 pre0_crossmean=+0.0004321 pre0_diag=+0.2684 mix0_crossmean=+0.0003967 mix0_diag=+0.08928
+('gdn',) w 256 shared False entry=+0.002882 down_mean=+0.0009356 down_rms=+0.06333 zcross_rms=+0.06279 zcross_mean=-0.0001565 diag=+1 pre0_crossmean=+0.0007845 pre0_diag=+0.2681 mix0_crossmean=+0.0002795 mix0_diag=+0.08938
+('gdn',) w 256 shared True entry=+0.9244 down_mean=+0.00152 down_rms=+0.06384 zcross_rms=+0.06949 zcross_mean=+0.0009309 diag=+1 pre0_crossmean=+0.0005531 pre0_diag=+0.2671 mix0_crossmean=+0.000166 mix0_diag=+0.08891
+('gdn',) w 1024 shared False entry=-0.008558 down_mean=+0.0009617 down_rms=+0.03131 zcross_rms=+0.0311 zcross_mean=+0.0009343 diag=+1 pre0_crossmean=+0.0004267 pre0_diag=+0.2672 mix0_crossmean=+0.0002259 mix0_diag=+0.0892
+('gdn',) w 1024 shared True entry=+0.9207 down_mean=-0.0003374 down_rms=+0.0313 zcross_rms=+0.04238 zcross_mean=+0.001499 diag=+1 pre0_crossmean=+0.0004131 pre0_diag=+0.2666 mix0_crossmean=+0.0002076 mix0_diag=+0.08943
+('gdn',) w 2048 shared False entry=+0.00766 down_mean=+0.0003692 down_rms=+0.02212 zcross_rms=+0.02224 zcross_mean=-0.0001905 diag=+1 pre0_crossmean=+0.0003617 pre0_diag=+0.2667 mix0_crossmean=+0.0001029 mix0_diag=+0.08918
+('gdn',) w 2048 shared True entry=+0.9173 down_mean=+0.0001017 down_rms=+0.02264 zcross_rms=+0.0364 zcross_mean=+0.0007248 diag=+1 pre0_crossmean=+0.0001284 pre0_diag=+0.267 mix0_crossmean=+3.427e-05 mix0_diag=+0.08881

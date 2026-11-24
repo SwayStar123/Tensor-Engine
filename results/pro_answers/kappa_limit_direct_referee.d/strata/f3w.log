@@ -1,0 +1,14 @@
+w 256 shared False trunk 0 E_W[b]-main = +3.29e-04 +- 3.0e-04
+w 256 shared False trunk 1 E_W[b]-main = +8.84e-04 +- 1.8e-04
+w 256 shared True trunk 0 E_W[b]-main = +4.65e-04 +- 3.8e-04
+w 256 shared True trunk 1 E_W[b]-main = +2.49e-04 +- 2.1e-04
+w 1024 shared False trunk 0 E_W[b]-main = +6.87e-04 +- 3.1e-04
+w 1024 shared False trunk 1 E_W[b]-main = +6.81e-04 +- 2.6e-04
+w 1024 shared True trunk 0 E_W[b]-main = +1.30e-03 +- 2.8e-04
+w 1024 shared True trunk 1 E_W[b]-main = +8.83e-05 +- 2.5e-04
+w 2048 shared False trunk 0 E_W[b]-main = +9.83e-04 +- 3.3e-04
+w 2048 shared False trunk 1 E_W[b]-main = +1.20e-03 +- 2.8e-04
+w 2048 shared True trunk 0 E_W[b]-main = +9.38e-04 +- 4.0e-04
+w 2048 shared True trunk 1 E_W[b]-main = +8.42e-04 +- 2.4e-04
+
+[exited with code 0]

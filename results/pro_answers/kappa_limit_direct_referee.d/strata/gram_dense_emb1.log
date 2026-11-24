@@ -1,0 +1,8 @@
+('attention',) w 64 shared False entry=-0.0113 down_mean=-0.00175 down_rms=+0.1239 zcross_rms=+0.1264 zcross_mean=-0.0006952 diag=+1 mix3_diag=+0.02735
+('attention',) w 64 shared True entry=+0.9477 down_mean=-0.0008825 down_rms=+0.1261 zcross_rms=+0.1306 zcross_mean=+0.00278 diag=+1 mix3_diag=+0.0255
+('attention',) w 256 shared False entry=-0.01812 down_mean=+0.001288 down_rms=+0.06121 zcross_rms=+0.0632 zcross_mean=+0.004022 diag=+1 mix3_diag=+0.02603
+('attention',) w 256 shared True entry=+0.9378 down_mean=-0.0001344 down_rms=+0.06186 zcross_rms=+0.06972 zcross_mean=+0.002735 diag=+1 mix3_diag=+0.02695
+('attention',) w 1024 shared False entry=-0.024 down_mean=+0.0007906 down_rms=+0.0319 zcross_rms=+0.03237 zcross_mean=+0.0006004 diag=+1 mix3_diag=+0.02548
+('attention',) w 1024 shared True entry=+0.9421 down_mean=+0.003591 down_rms=+0.03174 zcross_rms=+0.04356 zcross_mean=+0.002223 diag=+1 mix3_diag=+0.02503
+('attention',) w 2048 shared False entry=-0.01016 down_mean=-0.0002748 down_rms=+0.02219 zcross_rms=+0.02249 zcross_mean=-0.0004706 diag=+1 mix3_diag=+0.02569
+('attention',) w 2048 shared True entry=+0.9407 down_mean=+0.0008121 down_rms=+0.02219 zcross_rms=+0.037 zcross_mean=+0.001108 diag=+1 mix3_diag=+0.02541

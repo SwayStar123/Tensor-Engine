@@ -1,0 +1,4 @@
+min V 0.00282878499082466 pred E[sum d sign G] 197.51805777711425
+G autograd vs linear 8.326672684688674e-17 other rows nonzero: 31 distinct step ids 31
+JVP pairing vs -sum d sign G: -213.12040966817335 -213.12040966817332
+MC mean 197.516 +- 0.1  pred 197.518  ratio 0.99999

@@ -1,0 +1,6 @@
+w 128 shared False b-main per seed: -1.26e-03 -7.13e-05 +6.62e-05 +1.32e-03 -1.01e-03 | max bound 3.24e-03 | Kaa 1.000000 | centre (K-1-D)/K example 0.999424 b 0.998159
+w 128 shared True b-main per seed: -1.59e-03 +9.77e-04 +1.05e-03 +2.65e-03 -3.87e-03 | max bound 3.24e-03 | Kaa 1.000000 | centre (K-1-D)/K example 0.999424 b 0.997831
+w 512 shared False b-main per seed: +1.44e-03 +1.99e-03 +1.62e-03 +1.22e-03 +8.31e-04 | max bound 3.24e-03 | Kaa 1.000000 | centre (K-1-D)/K example 0.999424 b 1.000862
+w 512 shared True b-main per seed: +2.21e-03 -3.83e-04 +2.29e-03 +2.38e-03 +5.36e-04 | max bound 3.24e-03 | Kaa 1.000000 | centre (K-1-D)/K example 0.999424 b 1.001630
+w 1024 shared False b-main per seed: +1.03e-03 +3.46e-03 +4.16e-04 +6.53e-05 -4.59e-04 | max bound 3.24e-03 | Kaa 1.000000 | centre (K-1-D)/K example 0.999424 b 1.000449
+w 1024 shared True b-main per seed: +2.44e-03 +2.14e-03 +9.59e-04 +3.20e-03 +1.51e-03 | max bound 3.24e-03 | Kaa 1.000000 | centre (K-1-D)/K example 0.999424 b 1.001865
