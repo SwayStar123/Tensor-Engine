@@ -1,0 +1,76 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+testpaths: tests
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [1875 items]
+
+........................................................................ [  3%]
+........................................................................ [  7%]
+........................................................................ [ 11%]
+........................................................................ [ 15%]
+........................................................................ [ 19%]
+........................................................................ [ 23%]
+........................................................................ [ 26%]
+........................................................................ [ 30%]
+........................................................................ [ 34%]
+........................................................................ [ 38%]
+........................................................................ [ 42%]
+........................................................................ [ 46%]
+........................................................................ [ 49%]
+........................................................................ [ 53%]
+........................................................................ [ 57%]
+........................................................................ [ 61%]
+........................................................................ [ 65%]
+..........................................x............................. [ 69%]
+........................................................................ [ 72%]
+........................................................................ [ 76%]
+........................................................................ [ 80%]
+..............................................................F......... [ 84%]
+........................................................................ [ 88%]
+.........................................x.............................. [ 92%]
+........................................................................ [ 96%]
+........................................................................ [ 99%]
+...                                                                      [100%]--write-file-times: unexpected failures ['tests/test_demos_seeds.py::test_seed_designs_block_is_current'], timing and memory tables not written
+
+=================================== FAILURES ===================================
+______________________ test_seed_designs_block_is_current ______________________
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+    def test_seed_designs_block_is_current():
+        """seed_designs.json was computed from the current code and predictions (`seed_design.inputs`), and PROTOCOL.md's
+        seed-design block renders it."""
+        if not seed_design.RESULTS.exists():
+            raise FileNotFoundError(f"{seed_design.RESULTS} is missing: python -m experiments.demos.seed_design run")
+        data = json.loads(seed_design.RESULTS.read_text(encoding="utf-8"))
+>       assert data.get("inputs") == seed_design.inputs(), "stale inputs: python -m experiments.demos.seed_design run"
+E       AssertionError: stale inputs: python -m experiments.demos.seed_design run
+E       assert {'experiments...3cfb7e8', ...} == {'experiments...a9cc004', ...}
+E         
+E         Omitting 9 identical items, use -vv to show
+E         Differing items:
+E         {'tensor_engine/validate.py': '0e62492088e834068055f5713555bbe284d1c6af7af38338c7e2abf08df1ba8d'} != {'tensor_engine/validate.py': '70d3200629691e4a4666271f93bd9602029d79ee73515427c813923e68ed4959'}
+E         {'experiments/demos/plan.py': 'f4e70bd66e7e8f49e071312b2d7c282b3541757c14a33b81c86be76d73cfb7e8'} != {'experiments/demos/plan.py': '8561c33a56963595fd55d85e5e0b5fbdedc623a9c1ce873ffaf3749ada9cc004'}
+E         Use -v to get more diff
+
+tests/test_demos_seeds.py:217: AssertionError
+=============================== warnings summary ===============================
+tests/test_routed_product_rho.py::test_r_star_is_positive_and_the_count_grows_faster_than_sqrt_k
+tests/test_tp_exact_zeros.py::test_l2_clamp_threshold_series_follow_f_normalize_values_and_vjps[1]
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+tests/test_claims_schedules.py::test_weight_decay_equilibrium_premise_fails_at_a_readouts_first_step
+  /home/user/Tensor-Engine/tests/test_claims_schedules.py:282: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+  Consider using tensor.detach() first. (Triggered internally at /__w/pytorch/pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:820.)
+    assert float((w * (-lr * g)).sum()) == pytest.approx(lr * q)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 1
+=========================== short test summary info ============================
+FAILED tests/test_demos_seeds.py::test_seed_designs_block_is_current - Assert...
+====== 1 failed, 1872 passed, 2 xfailed, 3 warnings in 2702.26s (0:45:02) ======
