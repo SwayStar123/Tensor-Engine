@@ -1229,8 +1229,28 @@ no program stated. TP4 classification (Thms 3.3–3.8, 4.1, 5.6, App. G) is PART
 in `claims/tp4_class.py` covers the μP, NTP, UP and SP exponent tests and the quotient geometry. In
 `claims/tp4_class_cert.py`, the shipped `Solver.MlpSgd` certificate's matrix-gradient rules are checked at the
 optimum and at a feasible point with readout slack (δ = 1). Maximizing the readout initialization exponent is a solver objective. The dynamical classification is open.
-Corrections are in TP4 §9a (items 1 and 17–19). TP4b's NT limits, dichotomy (§2.8), WD / clipping limits:
-OPEN. TP4b μ-limits (`claims/tp4b_mu.py`): Gaussian μP converges to its compiled program's ket at any depth
+Corrections are in TP4 §9a (items 1 and 17–19).
+
+TP4b MLP applications (`claims/tp4b_dich.py`):
+
+- **NT (§5.1).** `jacobian_ket` gives a.s. convergence of each PL-tested frozen layer sum to its tangent-law
+  integral. `nt_memoryful` gives the joint weak logit limit for full-history entrywise Q, including stationary
+  current-gradient updates. `nt_transport` gives the a.s. limit on a coupling with convergent initial logits.
+- **Abcd stability (§2.8, §5.4).** The registered `init_scales`, `init_gradient_scales`, `stable_faithful` and
+  `fixes_before_active` concern the executed Gaussian MLP. `uniform_unique` classifies the corrected uniform
+  exponent family modulo shifts. TP4b §9a records the quantifier and product-coupling qualifications and the
+  resonant slope counterexample. The full executed nontriviality, feature-learning and operator classifications
+  (Thms 2.8.15 and 2.8.19) and the exclusivity in Cor. 2.8.20 remain open.
+- **Decay and clipping (§2.10).** For positive layer thresholds, `clipped_mu_limit` gives deterministic a.s.
+  logit limits. `mu_bar_energy` identifies the raw update energy in the gain, and the clipped weight equation
+  holds against executed product probes. `clipped_nt_limit` gives a joint weak limit around the time-dependent
+  decay-only GP, and `clipped_nt_transport` gives the coupled a.s. form. All three use common retention and
+  admit zero updates. For pure Frobenius normalization, `mu_limit_of_pos`, `nt_limit_of_regular` and
+  `nt_transport_of_regular` require positive limiting divisors. `clip_multiplier_limit` concerns the RMS-threshold
+  multiplier on one frozen entrywise NT tensor with fixed errors.
+- These TP4b claims certify no shipped rule (`used_by` none): they verify the paper, not engine coefficients.
+
+TP4b μ-limits (`claims/tp4b_mu.py`): Gaussian μP converges to its compiled program's ket at any depth
 (`mlp_mu_limit`, `architecture_mu_limit`); one hidden layer is identified with Thm 2.5.2 (`shallow_mu_limit`), also
 for ε-free Adam under a first-gradient hypothesis (`adam_eps0_shallow_predictions`). Open: identification with the
 deep and general recursions (Thms 2.7.1, 2.7.3, 2.9.25, 2.9.30); an ε = 0 limit with a matrix beyond T = 1. The
