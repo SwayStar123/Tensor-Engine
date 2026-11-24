@@ -3,6 +3,7 @@ as `route` over dense member evaluations (`tensor_engine.topk_dispatch`); near m
 semantics on slot rows (transformers' grouped-matmul dispatch), reject with their reason. Every trace runs the
 graph-equals-model check."""
 import importlib
+import math
 from dataclasses import replace
 from functools import partial
 
@@ -11,7 +12,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from tensor_engine import ADAM, derive_for, parameterize
+from tensor_engine import ADAM, ConstantBias, derive_for, lint, parameterize
 from tensor_engine import topk_dispatch, torch_ops
 from tensor_engine.assumptions import LOSS_INVARIANT_PARAMETER
 from tensor_engine.dual import DUAL
@@ -58,6 +59,8 @@ class _MoE(nn.Module):
         x = h.reshape(-1, d)
         if self.variant == "typed":            # DeepSeek-V3's router: its input and weight cast with ``type``
             logits = F.linear(x.type(torch.float32), self.router.weight.type(torch.float32))
+        elif self.variant == "cast":
+            logits = F.linear(x.to(torch.float32), self.router.weight.to(torch.float32))
         else:
             logits = self.router(h if self.variant == "unflattened" else x)
         scores = torch.softmax(logits, dim=-1) if self.softmax else torch.sigmoid(logits)
@@ -73,8 +76,8 @@ class _MoE(nn.Module):
             weights, members = torch.topk(input=scores, k=self.k, dim=-1)
         else:
             weights, members = torch.topk(scores, self.k, dim=-1)
-        if self.variant == "scaled_epsilon":
-            weights = weights * 2.0
+        if self.variant in SCALES:
+            weights = weights * SCALES[self.variant]
         if self.normalize:
             total = weights.sum(-1, keepdim=True)
             weights = weights / (total + EPSILONS[self.variant] if self.variant in EPSILONS else total)
@@ -84,16 +87,17 @@ class _MoE(nn.Module):
     def limited(self, scores):
         """DeepSeek-V3's group-limited selection: the members outside the ``kept`` groups with the largest top-2 score
         sums masked to -inf (``early_mask``: by the mask read before it is written; ``first_group``: by the first
-        group's)."""
+        group's; `STORED`: a mask whose dtype stores the scattered number as 0, masking every member)."""
         groups, kept = self.groups
         group_scores = scores.view(-1, groups, self.members // groups).topk(2, dim=-1)[0].sum(dim=-1)
         group_idx = torch.topk(group_scores, k=kept, dim=-1, sorted=False)[1]
-        group_mask = torch.zeros_like(group_scores)
+        dtype, number = STORED.get(self.variant, (None, 1))
+        group_mask = torch.zeros_like(group_scores, dtype=dtype)
         early = group_mask.bool() if self.variant == "early_mask" else None
         if self.variant == "first_group":
             group_mask[:, 0] = 1
         else:
-            group_mask.scatter_(1, group_idx, 1)
+            group_mask.scatter_(1, group_idx, number)
         kept_groups = group_mask.bool() if early is None else early
         score_mask = kept_groups.unsqueeze(-1).expand(-1, groups, self.members // groups).reshape(-1, self.members)
         return scores.masked_fill(~score_mask, float("-inf"))
@@ -141,7 +145,11 @@ class _MoE(nn.Module):
         return torch.zeros_like(x).index_add_(0, added, y)
 
 
-EPSILONS = {"epsilon": 0.25, "scaled_epsilon": 0.25, "negative_epsilon": -0.25}       # large: the graph check sees it
+# large: the graph check sees it
+EPSILONS = {"epsilon": 0.25, "scaled_epsilon": 0.25, "negated_epsilon": 0.25, "negative_epsilon": -0.25,
+            "infinite_epsilon": math.inf}
+SCALES = {"scaled_epsilon": 2.0, "negated_epsilon": -2.0, "zeroed": 0.0}       # of the weights, before their normaliser
+STORED = {"half_mask": (torch.float16, 1e-10), "long_mask": (torch.long, 0.5)}  # mask dtype, the number scattered
 MASKS = {"masked": lambda scores: scores < 0.5, "unmasked": lambda scores: ~torch.ones_like(scores).bool()}
 
 
@@ -299,7 +307,13 @@ def test_transformers_experts_layouts_without_a_grouped_rule_reject(flags, messa
                             "scores top-k selected from, or those scores before a module buffer of one entry per "
                             "member is added (a selection bias)"),
     ("negative_epsilon", "batched", "add: top-k dispatch from topk: the routing weights' sum plus something other "
-                                    "than a non-negative constant"),
+                                    "than a finite non-negative constant"),
+    ("infinite_epsilon", "batched", "add: top-k dispatch from topk: the routing weights' sum plus something other "
+                                    "than a finite non-negative constant"),
+    ("negated_epsilon", "batched", "truediv: top-k dispatch from topk: routing weights scaled by -2.0 before a guarded "
+                                   "normalisation: the guard would subtract from the selected values' sum"),
+    ("zeroed", "batched", "truediv: top-k dispatch from topk: routing weights scaled by 0.0 before their "
+                          "normalisation (0 / 0)"),
     ("masked", "batched", "topk: top-k dispatch selects on scores masked by lt, which structure does not certify as "
                           "nowhere set: a masked selection has no route rule"),
     ("stride", "scattered", "floordiv: top-k dispatch from topk: only slot indices floor-divided by k = 2 are tokens"),
@@ -693,10 +707,12 @@ def test_rows_shared_by_two_dispatches_reject():
 
 
 def test_type_casts_of_the_router_input_and_weight_are_identities():
-    plain, typed = _trace(), _trace(variant="typed")
+    """``x.type(dtype)`` is ``x.to(dtype)``: one graph, one derivation (a parameter read through either cast is a
+    mapped parameter, `parameter_map`, so the uncast router is not the reference)."""
+    plain, typed = _trace(variant="cast"), _trace(variant="typed")
+    assert [op.attrs for op in typed.graph.ops] == [op.attrs for op in plain.graph.ops]
     assert [op.kind for op in typed.graph.ops] == [op.kind for op in plain.graph.ops]
-    assert {name: c[:6] for name, c in _coefficients(typed).items()} == \
-        {name: c[:6] for name, c in _coefficients(plain).items()}
+    assert _coefficients(typed) == _coefficients(plain)
 
 
 def _coefficients(traced, optimizer=ADAM):
@@ -710,7 +726,7 @@ def test_selection_on_biased_scores_traces_as_a_route_with_its_bias_buffer():
     (linspace(-1, 1): it changes the selection, which the graph check executes)."""
     traced = _trace(variant="biased")
     (routed,) = [op for op in traced.graph.ops if op.kind == "route"]
-    assert routed.attrs["selection_bias"] and routed.attrs["buffer"] == "bias"
+    assert routed.attrs["selection_bias"] and routed.attrs["bias_buffer"] == "bias"
     assert routed.inputs[0].producer.kind == "act"          # the unbiased scores: no offset op
     assert "selection bias" in {s.name for s in derive_for(traced.graph, ADAM).stated}
 
@@ -755,6 +771,9 @@ UNCERTIFIED = ("topk_2: top-k dispatch selects on scores masked by invert, which
                          "selection, which route does not model (docs/todo.md)"),
     ({"groups": (2, 2), "variant": "early_mask"}, UNCERTIFIED),
     ({"groups": (2, 2), "variant": "first_group"}, UNCERTIFIED),
+    # every group "kept", but 1e-10 in float16 and 0.5 in int64 are stored as 0: every member is masked
+    ({"groups": (2, 2), "variant": "half_mask"}, UNCERTIFIED),
+    ({"groups": (2, 2), "variant": "long_mask"}, UNCERTIFIED),
 ])
 def test_a_selection_limited_by_a_mask_rejects(options, message):
     with pytest.raises(FrontendError) as error:
@@ -765,8 +784,10 @@ def test_a_selection_limited_by_a_mask_rejects(options, message):
 class _RouteBias(nn.Module):
     """`route` selecting on its scores plus ``bias`` (a buffer, or with ``trained`` a parameter)."""
 
-    def __init__(self, width, bias, trained=False):
+    def __init__(self, width, bias, trained=False, family=None):
         super().__init__()
+        if family is not None:
+            self.tensor_engine_buffer_families = {"bias": family}
         self.embed = nn.Embedding(32, width)
         self.router = nn.Linear(width, 4, bias=False)
         self.up = nn.Parameter(torch.randn(4, width, width) / width ** 0.5)
@@ -781,14 +802,38 @@ class _RouteBias(nn.Module):
         return self.head(h + route(torch.sigmoid(self.router(h)), grouped_linear(h, self.up), 2, bias=self.bias))
 
 
-def test_route_loads_a_bias_buffer_unless_it_is_constant_over_the_members_and_rejects_another_bias():
-    """A spread bias changes the selection: loaded from its buffer; a constant one (a balancing bias's init) cannot."""
-    for bias, buffer in ((torch.linspace(-1, 1, 4), "bias"), (torch.full((4,), 0.5), None)):
-        traced = trace(lambda width: _RouteBias(width, bias), TOKENS, (8, 16), {"tokens": "BT"})
-        (routed,) = [op for op in traced.graph.ops if op.kind == "route"]
-        assert routed.attrs["selection_bias"] and routed.attrs.get("buffer") == buffer
+def _route_bias(bias, **options):
+    return trace(lambda width: _RouteBias(width, bias, **options), TOKENS, (8, 16), {"tokens": "BT"})
+
+
+def test_a_bias_buffer_is_carried_whatever_its_values_and_another_bias_rejects():
+    """Zeros (a balancing bias's init) and a spread bias give one graph and one lint: the structure decides. Liveness
+    executes the route at a generic bias (`Primitive.selection_buffers`), so the dead check runs."""
+    zeros, spread = _route_bias(torch.zeros(4)), _route_bias(torch.linspace(-1, 1, 4))
+    (a,), (b,) = ([op for op in t.graph.ops if op.kind == "route"] for t in (zeros, spread))
+    assert a.attrs == b.attrs and a.attrs["selection_bias"] and a.attrs["bias_buffer"] == "bias"
+    assert "buffer" not in a.attrs and "buffer_family" not in a.attrs      # not a fixed table (`roles`, `linting`)
+    found = [[(f.kind, f.params) for f in lint(t)] for t in (zeros, spread)]
+    assert found[0] == found[1] and "unchecked" not in {kind for kind, _ in found[0]}
     with pytest.raises(FrontendError) as error:
         trace(lambda width: _RouteBias(width, torch.linspace(-1, 1, 4), trained=True), TOKENS, (8, 16),
               {"tokens": "BT"})
     assert str(error.value) == "route: route's selection bias must be a module buffer, which the graph loads at " \
                                "each scale"
+
+
+def test_the_executor_loads_the_bias_or_samples_its_declared_family():
+    """Without a declared family the graph's executor has no bias until one is loaded; a declared `ConstantBias` is
+    checked against the buffer at every traced size, then sampled at any size."""
+    def executor(traced):
+        rules = parameterize(derive_for(traced.graph, ADAM), ADAM)
+        return traced.engine_model({"width": 32}, rules)
+
+    with pytest.raises(ValueError, match="fixed graph buffer 'bias' at layer 0 has not been loaded"):
+        executor(_route_bias(torch.zeros(4))).fixed_buffer("bias", 0)
+    declared = _route_bias(torch.full((4,), 0.5), family=ConstantBias(0.5))
+    (routed,) = [op for op in declared.graph.ops if op.kind == "route"]
+    assert routed.attrs["buffer_family"] == ConstantBias(0.5)
+    assert executor(declared).fixed_buffer("bias", 0).tolist() == [0.5] * 4
+    with pytest.raises(FrontendError, match="buffer 'bias': it differs from its declared family in build 0"):
+        _route_bias(torch.linspace(-1, 1, 4), family=ConstantBias())

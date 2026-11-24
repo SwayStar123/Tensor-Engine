@@ -3,6 +3,18 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-24 — A selection bias hides the router's vanishing init margin
+
+Open question, rule unchanged. A route selecting on s + b reads its margin at the scores s (`rules.py`, under
+`route.SELECTION_BIAS`), whose forward scale is Θ(1) for a sigmoid (its 1/2), so `lint` reports no `vanishing` margin.
+With b = 0 (the init of DeepSeek-V3's / GLM-4-MoE's `e_score_correction_bias` and of aux-free balancing) the
+selection is the unbiased one's: its margin is the logits' n^-1/2 against their trained Θ(1), as for the same router
+without a bias. Reproducer (`tests/test_frontend_deepseek_router.py`'s `_Written` block without its shared expert,
+widths 8 and 16): `route(torch.sigmoid(self.gate(x)), values, 2)` lints `vanishing ('gate.weight',)`; with
+`bias=self.bias`, a zeros buffer, no margin finding. The reading is right once b's spread is Θ(1) (the bias decides
+the selection); which holds is a fact about b's values, which the graph does not hold. Not decided: read both, or
+state the margin as vanishing unless b's spread is declared.
+
 ## 2026-11-22 — The fuzzer's two-sided band re-pinned to the calibrated 0.18; on train v43 both bands re-select far wider
 
 On master 3e44c256d `gate.calibrate` selects the two-sided band 0.18 (stored 0.23) and `understate.reselect` the over band

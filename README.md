@@ -347,9 +347,12 @@ user's code stores weights in. Crossing sizes need base values, in the analyses'
   the real models; its routed write, ~k/N of an expert's, is `fading`; `docs/findings_log.md`, 2026-11-02). The router's
   init stays at its per-axis product, below its joint stable bound (`not_maximal`), because the joint-ray derivation's
   stream sweep does not settle. GLM-4-MoE (DeepSeek-V3's sigmoid router selecting on a balancing buffer, routed plus
-  shared experts): gauges only; with growing experts the experts and the router are `starved` and nothing fades,
-  raw or renormalised (a sigmoid weight is Θ(1) whatever N); no margin finding (a biased selection's is read at the
-  scores). DeepSeek-V3 and **SD3 MMDiT** are rejected by the frontend, each with its exact reason.
+  shared experts; its default `n_group = topk_group = 1`): gauges only; with growing experts the experts and the
+  router are `starved` and nothing fades, raw or renormalised (a sigmoid weight is Θ(1) whatever N); no margin finding
+  (a biased selection's margin is read at the scores, `route.SELECTION_BIAS`; open: `docs/findings_log.md`,
+  2026-11-24). Group-limited routing (`topk_group < n_group`: DeepSeek-V3's default keeps 4 of 8 groups) is refused:
+  only a group mask keeping every group, which masks nothing, is removed. DeepSeek-V3 (its attention; its default
+  config also by the group limit) and **SD3 MMDiT** are rejected by the frontend, each with its exact reason.
 
 ### Geometry
 

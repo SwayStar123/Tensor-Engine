@@ -87,17 +87,17 @@ def test_the_router_traces_as_one_route_deriving_the_coefficients_of_the_block_w
     written = trace(lambda width: _Written(width, normalize, scale, bias), token_batch, WIDTHS, layouts=LM)
     (op,), (reference,) = ([op for op in t.graph.ops if op.kind == "route"] for t in (traced, written))
     assert op.attrs["normalize"] is normalize and op.attrs["base_scale"] == scale and op.attrs["selection_bias"]
-    # zeros (the module's init) select as no bias does; another bias is loaded from the buffer
-    assert op.attrs.get("buffer") == (MLP + "gate.e_score_correction_bias" if "bias" in options else None)
+    # the buffer is carried whatever it holds (zeros at the module's init)
+    assert op.attrs["bias_buffer"] == MLP + "gate.e_score_correction_bias"
     assert op.attrs.get("normalizer_eps") == (1e-20 if normalize else None)
-    assert {**op.attrs, "buffer": reference.attrs.get("buffer")} == {"buffer": None, **reference.attrs}
+    assert {**op.attrs, "bias_buffer": "bias"} == reference.attrs
     assert op.inputs[0].producer.kind == "act" and op.inputs[0].producer.attrs["fn"] == "sigmoid"
     assert [o.param.name for o in traced.graph.ops if o.kind == "grouped"] == \
         [PARAMETERS["gate_up_proj"], PARAMETERS["down_proj"]]
     d, expected = derive_for(traced.graph, ADAM), derive_for(written.graph, ADAM)
     assert SELECTION_BIAS in d.stated and (NORMALIZER_GUARD in d.stated) is normalize
     rules, reference_rules = parameterize(d, ADAM), parameterize(expected, ADAM)
-    assert set(rules) == set(traced.graph.params)
+    # the block's parameters only: the reference has no attention, so the other rules and the `assumes` differ
     assert {name: _coefficients(rules[real]) for name, real in PARAMETERS.items()} == \
         {name: _coefficients(reference_rules[name]) for name in PARAMETERS}
 
