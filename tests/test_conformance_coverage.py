@@ -8,12 +8,15 @@ import torch
 from torch import nn
 
 from tensor_engine import ADAM, Mono, derive_for, parameterize
-from tensor_engine.calculus import SOAP, Rotated
-from tensor_engine.coverage import coverage
+from tensor_engine import calculus
+from tensor_engine.bounds import UPPER, Bound
+from tensor_engine.calculus import SOAP
+from tensor_engine.coverage import ALTERNATIVE, coverage, identified
 from tensor_engine.frontend import canonical_graph, trace
 from tensor_engine.parameterization import COEFFICIENTS
-from tensor_engine.validate import (DEPARTURE, SIGNAL_FLOOR, SMALL_SIZES, Check, HeldSelection, _gradient_signal,
-                                    _node_positions, fired, module_conformance)
+from tensor_engine.validate import (DEPARTURE, ERROR_RATE, SIGNAL_FLOOR, SMALL_SIZES, Check, HeldSelection,
+                                    _gradient_signal, _node_positions, fired, module_conformance, n_tests, own_bounded,
+                                    own_change, param_uses)
 from tensor_engine.validate import measured as quantities
 from tensor_engine.verification import Level, Outcome, conformed, summary
 from tests.known_misses import listed
@@ -230,8 +233,9 @@ def _signal(body, w=1.0):
     graph = canonical_graph(model, x)[0]
     returned = next(node for node in graph.graph.nodes if node.op == "output").args[0].name
     with HeldSelection() as held:
-        return _gradient_signal(graph, x, _Stub, {_node_positions(graph, {})[returned]: ("batch", "feat")}, held,
-                                {"w"})["w"]
+        found = _gradient_signal(graph, x, _Stub, {_node_positions(graph, {})[returned]: ("batch", "feat")}, held,
+                                 {"w"})
+    return None if found is None else found["w"]
 
 
 def test_the_signal_reads_values_that_cancel_under_a_sum_as_real():
@@ -251,6 +255,11 @@ def test_the_signal_reads_a_real_gradient_rounding_changes_as_real():
 def test_the_signal_reads_an_exact_zero_as_residue():
     """A parameter added and taken away has a gradient exactly zero at both precisions: zero over zero is residue."""
     assert _signal(lambda z: z - z + z.detach()) == (0.0, 0.0)
+
+
+def test_the_signal_is_unmeasured_where_a_pass_draws_random_numbers():
+    """A dropout drawn in every mode: the float32 and float64 passes need not share a mask, so no signal is read."""
+    assert _signal(lambda z: torch.nn.functional.dropout(z, 0.5, training=True)) is None
 
 
 class KeyBias(nn.Module):
@@ -310,6 +319,29 @@ def _mlp_cells(planted=None, coefficient=None, exponent=0, optimizer=ADAM):
     return coverage(derivation, rules, result, traced.build_axes)
 
 
+def test_a_side_counts_only_where_the_declared_alternative_separates():
+    """A derived slope max(p, -3/16) at p = 0: the coefficient `ALTERNATIVE` larger moves it by 1/2, the allowance plus
+    the departure; `ALTERNATIVE` smaller moves it by 3/16 only, which no powered gate is shown to fail: one side. An
+    upper bound closes only the larger side."""
+    two_sided, upper = Check("forward", "y", 0.0, 0.0, 0.05, 8), Check("own", "w", 0.0, 0.0, 0.05, 8, Bound(UPPER, ""))
+    assert identified(two_sided, {1: ALTERNATIVE, -1: -3 / 16}) == {"larger"}
+    assert identified(two_sided, {1: ALTERNATIVE, -1: -ALTERNATIVE}) == {"larger", "smaller"}
+    assert identified(upper, {1: ALTERNATIVE, -1: -ALTERNATIVE}) == {"larger"}
+
+
+def test_own_carries_its_leading_uses_bound(monkeypatch):
+    """A one-sided change at fc2's use (here a planted upper bound, as an unattained claim or a first step's rank-one
+    lift gives) makes fc2's own change one-sided too."""
+    import tensor_engine.validate as validate
+    traced, derivation, rules = _mlp()
+    (use,) = [op.output.name for op in param_uses(derivation.graph, "fc2.weight")]
+    real = validate.bounds
+    monkeypatch.setattr(validate, "bounds", lambda d, grads, axis, first: {**real(d, grads, axis, first),
+                                                                           ("delta", use): Bound(UPPER, "planted")})
+    m, bound = own_bounded(derivation, "fc2.weight", "width", (1, 2, 4), None)
+    assert m == own_change(derivation, "fc2.weight", "width", [use]) and bound.side == UPPER and "planted" in bound.why
+
+
 def test_a_bias_masked_on_its_use_is_not_passed_and_its_init_execution_still_fails_a_fault():
     """fc2.bias adds to fc2's Wx, as large: a smaller bias init does not move fc2's output, so the forward check bounds
     it from one side only; its init n^-2 too small fails the executed-init check."""
@@ -337,14 +369,21 @@ def test_a_shifted_reading_that_does_not_evaluate_credits_nothing_and_says_so(mo
     assert cell.status is Outcome.CONSISTENT and "does not evaluate (ValueError" in cell.reason, cell
 
 
-def test_eps_is_never_more_than_consistent_even_with_a_wrong_law(monkeypatch):
-    """SOAP's eps law with an exponent planted wrong (n^1) emits a wrong eps that the law-consistency check passes:
-    no eps cell may claim more than consistent."""
-    law = Rotated.eps
-    monkeypatch.setattr(Rotated, "eps", lambda self, g, fi, fo: law(self, g, fi, fo) + Mono.of(width=1))
-    cells = _mlp_cells(optimizer=SOAP)
-    statuses = {by_coef["eps"]["width"].status for by_coef in cells.values() if "eps" in by_coef}
-    assert Outcome.CONSISTENT in statuses and not statuses & {Outcome.PASSED, Outcome.BOUNDED}, statuses
+def test_a_wrong_rank_in_soaps_singular_value_eps_is_at_best_consistent(monkeypatch):
+    """SOAP's eps on the singular values (`calculus._singular`) with its counted rank planted one power of width too
+    large: fc2's emitted eps moves (its rank grows with width), and its cell is not passed or bounded (the eps check
+    reads the planted law too)."""
+    traced = trace(BiasedMLP, MLP_EXAMPLE, (16, 32), {"x": "BF"})
+    right = parameterize(derive_for(traced.graph, SOAP), SOAP)
+    singular = calculus._singular
+    monkeypatch.setattr(calculus, "_singular", lambda g, b_in, b_out, rank: singular(g, b_in, b_out,
+                                                                                    rank + Mono.of(width=1)))
+    derivation = derive_for(traced.graph, SOAP)
+    rules = parameterize(derivation, SOAP)
+    assert rules["fc2.weight"].eps != right["fc2.weight"].eps
+    result = module_conformance(BiasedMLP, MLP_EXAMPLE, traced, derivation, rules, SOAP, seeds=MLP_SEEDS)
+    cell = coverage(derivation, rules, result, traced.build_axes)["fc2.weight"]["eps"]["width"]
+    assert cell.status in (Outcome.FAILED, Outcome.CONSISTENT), cell
 
 
 # ----- power: underpowered means short of `POWER` against `DEPARTURE` beyond the allowance ---------------------------
@@ -376,10 +415,26 @@ def test_verify_sizes_a_fresh_confirmation_from_an_independent_pilot(monkeypatch
     calls, run = [], validate.module_conformance
 
     def spy(*args, seeds, first_seed, **kwargs):
-        calls.append((seeds, first_seed))
-        return run(*args, seeds=seeds, first_seed=first_seed, **kwargs)
+        result = run(*args, seeds=seeds, first_seed=first_seed, **kwargs)
+        if calls:       # the confirmation: a test the pilot did not run
+            result["width"].append(Check("forward", "planted", 0.0, 0.0, 0.1, seeds))
+        calls.append((seeds, first_seed, result.level, sum(map(n_tests, result.values()))))
+        return result
 
     monkeypatch.setattr(validate, "module_conformance", spy)
     verified = validate.verify(BiasedMLP, MLP_EXAMPLE, {"x": "BF"}, ADAM, {"width": (16, 32)}, max_seeds=12)
-    assert calls == [(verified.pilot_seeds, 0), (verified.seeds, verified.pilot_seeds)]
+    (pilot_seeds, first, level, tests), confirmation = calls
+    assert (pilot_seeds, first, confirmation[:2]) == (verified.pilot_seeds, 0, (verified.seeds, verified.pilot_seeds))
     assert verified.seeds > verified.pilot_seeds and verified.result["width"][0].seeds == verified.seeds
+    # judged at the pilot's level over the pilot's tests on every axis; the unplanned test is left out, with why
+    assert verified.result.level == level == ERROR_RATE / tests
+    assert ("forward", "planted") not in quantities(verified.result["width"])
+    assert "frozen family" in verified.result.unchecked["width"]["forward", "planted"]
+
+
+@pytest.mark.parametrize("pilot, cap", [(1, 12), (13, 12)])
+def test_verify_refuses_a_pilot_outside_two_to_the_seed_cap(pilot, cap):
+    import tensor_engine.validate as validate
+    with pytest.raises(ValueError, match="pilot seeds"):
+        validate.verify(BiasedMLP, MLP_EXAMPLE, {"x": "BF"}, ADAM, {"width": (16, 32)}, pilot_seeds=pilot,
+                        max_seeds=cap)

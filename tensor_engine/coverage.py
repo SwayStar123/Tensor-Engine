@@ -1,8 +1,8 @@
 """Each emitted coefficient's executed conformance per scaling axis (`module_conformance`, `verification.Outcome`).
 
 The checks of the quantities a coefficient sets read it (`READS`); one credits it only on the sides it identifies
-(`identified`: moving the coefficient's exponent moves the check's derived exponent), and the cell names the
-coefficient departure each side detects at `POWER`.
+(`identified`: the coefficient's exponent off by `ALTERNATIVE` moves the check's derived exponent beyond what its gate
+fails at `POWER`).
 """
 from __future__ import annotations
 
@@ -15,8 +15,8 @@ from .exponents import Mono
 from .parameterization import COEFFICIENTS
 from .sde import Undetermined
 from .verification import Outcome
-from .validate import (DEPARTURE, ERROR_RATE, POWER, SMALL_SIZES, Finding, ModuleConformance, _structural_zeros,
-                       UNSOLVED, engine_slope, n_tests, own_change, param_uses, reading)
+from .validate import (DEPARTURE, POWER, SMALL_SIZES, Finding, ModuleConformance, _structural_zeros, UNSOLVED,
+                       engine_slope, own_change, param_uses, reading)
 
 # coefficient -> the quantities that read it: on a use's output (`ON_USES`) or on the parameter (the rest)
 READS = {"init_std": ("forward", "init"), "multiplier": ("forward", "init", "own", "param"),
@@ -34,6 +34,8 @@ CONSISTENCY = {
              "is not measured)",
     "step": "its own step is within the whole step's change"}
 SIDES = ("larger", "smaller")
+# the coefficient error a credited side is shown to detect: half a power of the axis in its exponent, read at that shift
+ALTERNATIVE = 0.5
 UNREAD = {"one_minus_beta1": "no check reads the moment clocks (a measured run's first steps are bias-corrected)",
           "one_minus_beta2": "no check reads the moment clocks (a measured run's first steps are bias-corrected)"}
 
@@ -55,19 +57,18 @@ def _outcome(check, level: float) -> Outcome:
     return Outcome.BOUNDED if check.side is not None else Outcome.PASSED
 
 
-def identified(check, moved: Mapping[int, float | None]) -> dict[str, float]:
-    """The sides of a coefficient ``check`` identifies, each with its gain: ``moved`` (+1 / -1: the coefficient's
-    exponent moved up / down by `DEPARTURE`) is how far its derived exponent moves, None where it has none; a move of
-    at least half the departure counts where the gate is closed on its side (an UPPER bound is open below)."""
-    sides = {}
-    for direction, move in moved.items():
-        if move is not None and abs(move) >= DEPARTURE / 2 and check.side != (LOWER if move > 0 else UPPER):
-            sides[SIDES[0] if direction > 0 else SIDES[1]] = abs(move) / DEPARTURE
-    return sides
+def identified(check, moved: Mapping[int, float | None]) -> set[str]:
+    """The sides of a coefficient ``check`` identifies: ``moved`` (+1 / -1: the coefficient's exponent moved up / down
+    by `ALTERNATIVE`) is how far its derived exponent moves there, None where it has none; a side counts where that
+    move is at least the allowance plus `DEPARTURE` (what the powered gate fails at `POWER`) on a side the gate closes
+    (an UPPER bound is open below)."""
+    return {SIDES[0] if direction > 0 else SIDES[1] for direction, move in moved.items()
+            if move is not None and abs(move) >= SMALL_SIZES + DEPARTURE
+            and check.side != (LOWER if move > 0 else UPPER)}
 
 
 class _Shifts:
-    """Each check's derived exponent with one coefficient of one parameter moved by +-`DEPARTURE`, read as the checks
+    """Each check's derived exponent with one coefficient of one parameter moved by +-`ALTERNATIVE`, read as the checks
     read theirs (`validate.reading`, `validate.own_change`), against the unmoved one: how far it moves."""
 
     def __init__(self, derivation, axis: str, ratios):
@@ -79,7 +80,7 @@ class _Shifts:
         if coefficient is None:
             return self.d.scales
         s = self.d.scales[param]
-        step = Mono.of(**{self.axis: direction * DEPARTURE})
+        step = Mono.of(**{self.axis: direction * ALTERNATIVE})
         return {**self.d.scales, param: replace(s, **{part: None if getattr(s, part) is None else getattr(s, part) + step
                                                       for part in MOVES[coefficient]})}
 
@@ -99,7 +100,7 @@ class _Shifts:
 
     def moved(self, param: str, coefficient: str, quantity: str, name: str) -> dict[int, float | None]:
         if quantity == "param":         # its derived exponent adds the rule's multiplier: one for one
-            return {1: DEPARTURE, -1: -DEPARTURE} if coefficient == "multiplier" else {1: None, -1: None}
+            return {1: ALTERNATIVE, -1: -ALTERNATIVE} if coefficient == "multiplier" else {1: None, -1: None}
         if coefficient not in MOVES:
             return {1: None, -1: None}
         base = self._exponent(param, None, 0, quantity, name)
@@ -125,7 +126,7 @@ def _cell(param: str, coefficient: str, keys, by_key: Mapping, level: float, why
     outcomes = {k: _outcome(c, level) for k, c in found}
     if failed := [c for k, c in found if outcomes[k] is Outcome.FAILED]:
         return Cell(Outcome.FAILED, "; ".join(f"fails: {c}" for c in failed), checks)
-    gains, identifying, read = {}, [], []     # gains: per side, the largest gain of a powered identifying check
+    closed, identifying, read = set(), [], []     # closed: the sides a powered identifying check closes
     for k, c in found:
         if k[0] in CONSISTENCY or k[0] == "signal":
             continue
@@ -133,20 +134,18 @@ def _cell(param: str, coefficient: str, keys, by_key: Mapping, level: float, why
         if not sides:
             why = shifts.unread.get((param, coefficient)) or shifts.unread.get((param, None))     # moved or not
             read.append(f"{k[0]} {k[1]}: " + (f"its reading with it moved does not evaluate ({why})" if why
-                                                else "does not move with it"))
+                                                else f"does not separate at {ALTERNATIVE:g} in its exponent"))
             continue
         identifying.append(outcomes[k])
         if outcomes[k] in (Outcome.PASSED, Outcome.BOUNDED):
-            for side, gain in sides.items():
-                gains[side] = max(gains.get(side, 0.0), gain)
+            closed |= sides
     notes = "; ".join(filter(None, (*read, unmeasured)))
-    # its checks see an error of the allowance plus `DEPARTURE` at `POWER`: a coefficient off by that over the gain
-    seen = "; ".join(f"a {side} {coefficient} by {(SMALL_SIZES + DEPARTURE) / gain:.2g} in its exponent is detected"
-                     for side, gain in gains.items())
-    if len(gains) == len(SIDES):
+    seen = "; ".join(f"a {side} {coefficient} by {ALTERNATIVE:g} in its exponent is detected at power {POWER:g}"
+                     for side in SIDES if side in closed)
+    if len(closed) == len(SIDES):
         return Cell(Outcome.PASSED, "; ".join(filter(None, (seen, notes))), checks)
-    if gains:
-        (side,) = gains
+    if closed:
+        (side,) = closed
         open_side = SIDES[1 - SIDES.index(side)]
         return Cell(Outcome.BOUNDED, "; ".join(filter(None, (seen, f"a {open_side} {coefficient} is not tested",
                                                              notes))), checks)
@@ -195,7 +194,7 @@ def coverage(derivation, rules: Mapping, result: ModuleConformance | None, axes,
                     cells[axis] = Cell(Outcome.REFUSED, refused)
                 else:
                     checks = result[axis]
-                    level = ERROR_RATE / max(n_tests(checks), 1)
+                    level = result.level
                     hidden = {(u.quantity, u.name): u.reason for u in result.unobservable if u.axis == axis}
                     why = {**structural, **hidden, **result.unchecked.get(axis, {})}
                     cells[axis] = _cell(name, coefficient, keys, {(c.quantity, c.name): c for c in checks}, level,

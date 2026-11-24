@@ -20,9 +20,9 @@ from tensor_engine.fused_reference import (KEY_SHARED, MASKED, OPERAND_SHARED, P
 from tensor_engine.fx_ops import node_argument
 from tensor_engine.graph import Graph
 from tensor_engine.torch_optim import EngineOptimizer
-from tensor_engine.validate import (BASE_EPS, HeldSelection, ModuleConformance, _change,
-                                    _ModuleRecorder, _module_measure, _node_positions, _rms, expected_quantities, fired,
-                                    measured, module_conformance, off)
+from tensor_engine.validate import (BASE_EPS, HeldSelection, ModuleConformance, _change, _corresponds,
+                                    _ModuleRecorder, _module_measure, _node_layout, _node_positions, _rms,
+                                    expected_quantities, fired, measured, module_conformance, off)
 from tensor_engine.model_zoo.torch_models import GPT
 from tensor_engine.primitives.keymask import keymask, objective
 
@@ -613,7 +613,7 @@ def test_a_module_reference_path_that_differs_from_the_module_fails(monkeypatch)
         _conformance(BiasedMLP, EXAMPLE, {"x": "BF"}, seeds=1)
 
 
-class DroppedAttention(SharedHeadsAttention):
+class AlwaysDropped(SharedHeadsAttention):
     """SDPA with attention dropout: its random mask has no reference path."""
 
     def forward(self, x):
@@ -627,13 +627,13 @@ class DroppedAttention(SharedHeadsAttention):
 def test_a_fused_sdpa_with_dropout_keeps_its_internals_unobservable():
     # check=False disables the whole graph-equals-model check for this model (there is no narrower opt-out): that check
     # compares the engine's graph with the module's outputs, and cannot replay the fused op's random draws
-    traced = trace(DroppedAttention, SDPA_EXAMPLE, (16, 32), {"x": "BTF"}, check=False)
+    traced = trace(AlwaysDropped, SDPA_EXAMPLE, (16, 32), {"x": "BTF"}, check=False)
     assert traced.internal_nodes == {}
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
     with pytest.raises(UnsupportedMeasurementError, match="scaled_dot_product_attention_(scores|probs)"):
-        module_conformance(DroppedAttention, SDPA_EXAMPLE, traced, derivation, rules, ADAM, seeds=1)
-    result = module_conformance(DroppedAttention, SDPA_EXAMPLE, traced, derivation, rules, ADAM, seeds=1,
+        module_conformance(AlwaysDropped, SDPA_EXAMPLE, traced, derivation, rules, ADAM, seeds=1)
+    result = module_conformance(AlwaysDropped, SDPA_EXAMPLE, traced, derivation, rules, ADAM, seeds=1,
                                 allow_unobservable=True)
     listed = {(u.quantity, u.name) for u in result.unobservable}
     assert listed == {(q, SDPA + part) for q in ("forward", "grad", "delta") for part in ("scores", "probs", "probs_drop")
@@ -1505,3 +1505,65 @@ def test_module_conformance_measures_the_change_of_window_and_top_k_masked_score
     # a change that is zero (or NaN) has no finite slope
     assert all(math.isfinite(check.measured) for check in deltas), [str(c) for c in deltas]
     assert off(deltas, MODULE_SIZES) == []
+
+
+class _Chained(nn.Module):
+    """Two linears whose weights are read in one order; ``swap`` exchanges which one each linear takes."""
+
+    def __init__(self, swap):
+        super().__init__()
+        self.a, self.b, self.swap = nn.Parameter(torch.randn(4, 4)), nn.Parameter(torch.randn(4, 4)), swap
+
+    def forward(self, x):
+        a, b = self.a, self.b
+        return F.linear(F.linear(x, b if self.swap else a), a if self.swap else b)
+
+
+def test_swapped_weight_operands_do_not_correspond():
+    """Same ops and targets in the same order, the weight edges exchanged: one tensor's reading would sit on another."""
+    plain, swapped = (torch.fx.symbolic_trace(_Chained(swap)) for swap in (False, True))
+    base = _node_layout(plain, {})[1]
+    _corresponds(plain, {}, base, "plain")
+    with pytest.raises(UnsupportedMeasurementError, match="do not correspond"):
+        _corresponds(swapped, {}, base, "swapped")
+
+
+class AlwaysDropped(nn.Module):
+    """A dropout of probability ``p`` drawn in every mode."""
+
+    def __init__(self, width, p=0.0):
+        super().__init__()
+        self.up, self.down, self.p = nn.Linear(16, width), nn.Linear(width, 4, bias=False), p
+
+    def forward(self, x):
+        return self.down(F.dropout(torch.relu(self.up(x)), self.p, training=True))
+
+
+def test_class_probes_replay_random_draws_and_the_signal_is_unmeasured_where_they_occur(monkeypatch):
+    """With every class step frozen, a probe differs from its baseline only through its draws: replayed, each class's
+    change is exactly zero. The gradient signal's two precisions cannot share draws: unmeasured, with why. (Traced
+    without dropout: the trace's graph check refuses a forward that draws.)"""
+    import tensor_engine.validate as validate
+    found, run = [], validate._class_changes
+
+    class Frozen(EngineOptimizer):
+        def step(self, closure=None):
+            return None
+
+    def spy(*args, **kwargs):
+        with monkeypatch.context() as patched:
+            patched.setattr(validate, "EngineOptimizer", Frozen)
+            changes, skipped = run(*args, **kwargs)
+        found.append(changes)
+        return changes, skipped
+
+    monkeypatch.setattr(validate, "_class_changes", spy)
+    traced = trace(AlwaysDropped, SDPA_EXAMPLE, (16, 32), {"x": "BTF"})
+    derivation = derive(traced.graph)
+    rules = parameterize(derivation, ADAM)
+    _, _, unchecked, signal = _module_measure(partial(AlwaysDropped, p=0.5), SDPA_EXAMPLE, traced, derivation, rules,
+                                              ADAM, "width", (1, 2, 4), base_lr=1e-3, base_eps=BASE_EPS,
+                                              base_betas=(0.9, 0.99), seeds=1, steps=1, device="cpu", stack_sizes={})
+    assert len(found) == 3 and all(v == 0 for changes in found for v in changes.values()), found
+    stepped = {name for name, rule in rules.items() if rule.lr is not None}
+    assert signal == {} and all("random numbers" in unchecked["signal", name] for name in stepped), unchecked

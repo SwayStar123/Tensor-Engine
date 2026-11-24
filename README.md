@@ -190,10 +190,12 @@ print(summary(verified.rules))     # every coefficient not passed on this model,
 
 `verify` traces, derives, renders and measures the user's module: a pilot run sizes a confirmation run on fresh seeds
 to the seeds each check needs for 80% power against an exponent off by `validate.DEPARTURE` (1/4) beyond the
-finite-size allowance, and only the confirmation is judged. Each coefficient gets a `verification.Outcome` per axis
-(`tensor_engine.coverage`): passed or bounded only on the sides a check identifies (moving the coefficient by 1/4 moves
-the check's derived exponent), consistent where only its execution or its law is checked (a masked init, eps against
-its optimizer's law, decay within the whole step), underpowered, failed, refused or unchecked, each with why. The
+finite-size allowance, and only the confirmation is judged, at the level and on the tests the pilot froze (5% split
+over every axis's tests). Each coefficient gets a `verification.Outcome` per axis (`tensor_engine.coverage`): passed or
+bounded only on the sides a check identifies (the coefficient's exponent off by `coverage.ALTERNATIVE`, 1/2, moves the
+check's derived exponent by the allowance plus 1/4), consistent where only its execution or its law is checked (a
+masked init, eps against its optimizer's law, decay within the whole step), underpowered, failed, refused or
+unchecked, each with why. The
 checks: the forward size and change of its uses, its gradient, its executed init, its own step's change of its uses
 (`own`) and of the loss inputs (`step`), its decay's, its eps, and whether its gradient is more than float rounding (a
 loss-invariant class fails its lr, eps and decay).

@@ -3,6 +3,8 @@ from `validate.confirmed` (a pilot sizing a fixed confirmation run), with each c
 
 python -m experiments.conformance_coverage [--case NAME ...] [--cases DIR] [--pilot-seeds S] [--max-seeds N]
     [--out DIR]
+python -m experiments.conformance_coverage --unchecked DIR COMMIT   (Markdown: each unchecked cell of DIR's map, by
+    case, coefficient, axis and reason, the map's commit named)
 
 Cases: the zoo's torch models, the DeepSeek-V4.1 replica, and every directory of ``--cases`` holding a blind-wave case
 (``model.py`` with ``Model``; ``engine_case.py`` with ``freeze()`` and ``example``). One JSON per case in ``--out``.
@@ -103,16 +105,37 @@ def run(case: Case, pilot_seeds: int, max_seeds: int) -> dict:
                       for p, by_coef in found.cells.items()}}
 
 
+def unchecked(folder: Path, commit: str) -> str:
+    """Every unchecked cell of the map in ``folder`` measured at ``commit``: one row per case, coefficient, axis and
+    reason, with its parameters."""
+    rows = {}
+    for path in sorted(folder.glob("*.json")):
+        report = json.loads(path.read_text(encoding="utf-8"))
+        for name, by_coef in report.get("cells", {}).items():
+            for coefficient, by_axis in by_coef.items():
+                for axis, cell in by_axis.items():
+                    if cell["status"] == "unchecked":
+                        rows.setdefault((report["case"], coefficient, axis, cell["reason"]), []).append(name)
+    lines = [f"# Unchecked coverage cells at {commit}", "",
+             f"`experiments/conformance_coverage.py` at {commit}: {sum(map(len, rows.values()))} cells.", "",
+             "| case | coefficient | axis | reason | parameters |", "|---|---|---|---|---|"]
+    lines += [f"| {case} | {coefficient} | {axis} | {reason.replace('|', '/')} | {', '.join(f'`{n}`' for n in names)} |"
+              for (case, coefficient, axis, reason), names in rows.items()]
+    return "\n".join(lines) + "\n"
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--unchecked", nargs=2, metavar=("DIR", "COMMIT"), help="print the unchecked cells' report")
     parser.add_argument("--case", action="append", help="run only these cases")
     parser.add_argument("--cases", type=Path, help="a directory of blind-wave case directories")
     parser.add_argument("--pilot-seeds", type=int, default=4)
     parser.add_argument("--max-seeds", type=int, default=64)
     parser.add_argument("--out", type=Path, default=Path("runs/coverage"))
     args = parser.parse_args(argv)
-    if args.pilot_seeds < 2:
-        parser.error("--pilot-seeds: a check's spread needs at least 2 seeds")
+    if args.unchecked:
+        print(unchecked(Path(args.unchecked[0]), args.unchecked[1]), end="")
+        return
     torch.set_num_threads(2)
     cases = zoo_cases() + (blind_cases(args.cases) if args.cases else [])
     if args.case:
