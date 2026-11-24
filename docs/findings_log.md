@@ -3,6 +3,28 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-24 — Premise checks refute stated assumptions on release and zoo models
+
+Every `Stated` now has a `validate` check or an `Unverifiable` label (395 sites: 24 checked at first, 371 labelled;
+`tools/assumption_reach.py` over 212 grid / rank / corpus models: 474 checked, 8 refuted, 25 partial, 780 unmeasured
+of 11069 instances). Refuted, on the shipped path, unfixed:
+- `norm eps dominance` on the Llama GDN and KDA proxies (`rms_norm`, `rms_norm_1`, `rms_norm_2`), with their drawn
+  ids declared data; the dense Llama confirms.
+- `orthogonal mixed terms` and `uncorrelated selected members` on DeepSeek V4.1 (6 of 8 mixes, declared data) and the
+  zoo mHC `multi_stream` (all 7 mixes): the streams are copies at init. Init constants only, not exponents.
+- `dense gradient support` on HF GPT-2 and timm ViT: the fused qkv bias's key slice has a zero gradient (softmax is
+  invariant to a key-wide shift).
+- `full_rank_gradient` on every Shampoo rank model's head: a cross-entropy readout's gradient sums to zero over
+  classes, so its rank is classes - 1.
+- `orthogonal linear Newton-Schulz branch` refutes at any base build with counted rank below a^(2K) ~ 2.4e5.
+- `damping_above_roundoff` on the fused-attention module under SOAP at eps 1e-12 (float64 `o.weight` margin 1e-3;
+  every matrix in float32).
+- `regular map of a constant parameter`: `cos(g - 1)` at g = 0 traces (f' = sin 1) but the shipped model holds the
+  parameter at 1, where f' = 0.
+Data-dependent checks are unmeasured on the release models until a data law is declared. Pre-existing on master:
+`spread_attention` on the DeepSeek V4.1 module raises a `DerivationError` (a mix reading `embed.weight` at two
+coordinates).
+
 ## 2026-11-22 — The fuzzer's two-sided band re-pinned to the calibrated 0.18; on train v43 both bands re-select far wider
 
 On master 3e44c256d `gate.calibrate` selects the two-sided band 0.18 (stored 0.23) and `understate.reselect` the over band

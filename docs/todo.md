@@ -214,7 +214,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   traces, f' = 0 where it is held; `regular_parameter_map`'s planted case): `mapped_parameter` may read f at the held
   value; (c) one remainder mechanism: `solve._remainders_beside` plus about ten local `beside` calls; (d) the checks
   are about 1500 lines of `validate.py`: their own module; (e) data-dependent checks are unmeasured on the release
-  models until their data law is declared.
+  models until their data law is declared; (f) `spread_attention` raises on the DeepSeek V4.1 module (pre-existing).
 - **Totality classifier, latent holes (#243 review; no shipped claim hits them).** An alias in an equation's codomain
   is not unfolded; `indexBinder` runs before the proof-carrying tests (a function into `Fin m` skips them); library
   classes such as `[Unique (Fin n)]` read as domains; an unused compound binder (`Fin n × ℝ`) is not an index.
