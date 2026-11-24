@@ -9,8 +9,9 @@ fixed and the batch, when those differ), prints for every value of the swept axi
   not convex or a neighbour diverged: the grid point is reported).
 Then the drift of the optimum, in octaves of log2 lr per doubling of the axis value (least squares over the values with a
 fitted optimum; ``edge`` / ``flat`` values are skipped, and the grid-best drift over all values is given for reference),
-and the regret: validation loss at each value with the lr chosen at the smallest value, minus that value's best
-validation loss (the grid best), i.e. what is lost by not re-tuning.
+and the regret: validation loss at each value with the lr chosen at the recorded tuning build (``reference``, every base
+lr's build; one per group, records tuned elsewhere are refused), minus that value's best validation loss (the grid
+best), i.e. what is lost by not re-tuning.
 
     python -m experiments.frontier_transfer_report "results/frontier_transfer*.jsonl"
 """
@@ -50,7 +51,7 @@ def unique(rows: list[dict]) -> list[dict]:
     last = {}
     for r in rows:
         last[(r["model"], r["arm"], r["axis"], r["value"], r.get("width"), r.get("depth"), r.get("experts"),
-              r["log2_lr"], r["seed"], r["steps"], r.get("batch"))] = r
+              r["log2_lr"], r["seed"], r["steps"], r.get("batch"), tuple(sorted(r["reference"].items())))] = r
     return list(last.values())
 
 
@@ -96,8 +97,13 @@ def fmt(x: float) -> str:
 
 def report_group(key: tuple, rows: list[dict]) -> None:
     model, arm, axis, steps, fixed, batch = key
+    references = {tuple(sorted(r["reference"].items())) for r in rows}
+    if len(references) != 1:
+        raise ValueError(f"{model} {arm} axis={axis} steps={steps}: records tuned at different builds {references}")
+    reference = dict(references.pop())
     fixed_text = ", ".join(f"{a}={v}" for a, v in fixed)
-    print(f"== {model} {arm} axis={axis} steps={steps} batch={batch}" + (f" ({fixed_text})" if fixed_text else ""))
+    print(f"== {model} {arm} axis={axis} steps={steps} batch={batch} reference={reference}"
+          + (f" ({fixed_text})" if fixed_text else ""))
     by_value = defaultdict(list)
     for r in rows:
         by_value[r["value"]].append(r)
@@ -135,7 +141,10 @@ def report_group(key: tuple, rows: list[dict]) -> None:
     g = slope([math.log2(v) for v in finite], [opt[v]["best"] for v in finite])
     if g is not None:
         print(f"    grid best (all values, incl. edges): {g:+.3f}")
-    base = values[0]
+    base = reference[axis]
+    if base not in opt:
+        print(f"  regret: n/a (the tuning build {axis}={base} was not run)\n")
+        return
     chosen = opt[base]["best"]
     print(f"  regret of the lr chosen at {axis}={base} (log2 lr {chosen:+.1f}"
           + (f", {opt[base]['flag']}" if opt[base]["flag"] else "") + "): val - best val at that value")

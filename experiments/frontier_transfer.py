@@ -190,14 +190,16 @@ def module_change_intervals(rows: list[dict]) -> list[dict]:
 
 
 def transfer_report(rows: list[dict], model: str, arm: str, axis: str, values: list[int],
-                    lrs: list[float], seeds: int) -> dict:
-    """Validate the sweep and evaluate transfer from the base-size learning rate."""
+                    lrs: list[float], seeds: int, reference: dict) -> dict:
+    """Validate the sweep and evaluate transfer from the learning rate selected at the ``reference`` build."""
     if seeds != 3:
         raise ValueError("the preregistered report requires exactly three seeds")
     by_cell = {}
     for row in rows:
         if row["model"] != model or row["arm"] != arm or row["axis"] != axis:
             continue
+        if row["reference"] != reference:
+            raise ValueError(f"record tuned at {row['reference']}, the sweep at {reference}")
         key = (row["value"], row["log2_lr"], row["seed"])
         if key in by_cell:
             raise ValueError(f"duplicate cell {key}")
@@ -228,7 +230,7 @@ def transfer_report(rows: list[dict], model: str, arm: str, axis: str, values: l
         # Exact ties select the lower learning rate exponent.
         selected[value] = min(lrs, key=lambda lr: (means[lr], lr))
     indices = [sorted(lrs).index(selected[value]) for value in values]
-    module_lr = selected[values[0]]
+    module_lr = selected[reference[axis]]
     module_rows = [by_cell[value, module_lr, seed] for value in values for seed in range(seeds)]
     zero_sets = [{name for name, exponent in row["module_expected"].items() if exponent == 0}
                  for row in module_rows]
@@ -286,8 +288,9 @@ def smoke(model: str, arm: str) -> dict:
 
 def cell_key(rec: dict) -> tuple:
     """Identify one run."""
-    return (rec["model"], rec["arm"], rec["axis"], rec["value"], rec.get("width"),
-            rec.get("depth"), rec.get("experts"), rec["log2_lr"], rec["seed"], rec["steps"], rec.get("batch"))
+    return (rec["model"], rec["arm"], rec["axis"], rec["value"], rec.get("width"), rec.get("depth"),
+            rec.get("experts"), rec["log2_lr"], rec["seed"], rec["steps"], rec.get("batch"),
+            tuple(sorted(rec["reference"].items())))
 
 
 def done_cells(path: str) -> set:
@@ -346,6 +349,14 @@ def validate_sweep(ap: argparse.ArgumentParser, args) -> tuple[list[int], list[f
         ap.error("--values must contain at least two sizes")
     if len(set(values)) != len(values):
         ap.error("--values must not contain duplicate sizes")
+    if args.reference is None:
+        if args.shard:
+            ap.error("--shard requires --reference, the sweep's tuning size")
+        args.reference = values[0]
+    if args.reference <= 0:
+        ap.error("--reference must be positive")
+    if not args.shard and args.reference not in values:
+        ap.error("--reference must be one of --values")
     try:
         lrs = [float(value) for value in args.lrs.split(",")]
     except ValueError:
@@ -387,6 +398,9 @@ def main():
                     help="scale the batch so effective training positions are proportional to swept width")
     ap.add_argument("--shard", action="store_true",
                     help="run one slice of a larger sweep: any seeds and sizes, no per-run report")
+    ap.add_argument("--reference", type=int, default=None,
+                    help="size along --axis the lrs are tuned at, sweep-wide (default: the first of --values; "
+                         "required with --shard)")
     ap.add_argument("--smoke", action="store_true", help="run one tiny CPU cell")
     args = ap.parse_args()
     if args.peff_width and args.axis != "width":
@@ -406,8 +420,8 @@ def main():
     base_sizes = {**rep.defaults, **{a: getattr(args, a) for a in SIZE_AXES if getattr(args, a) is not None}}
     data = text(rep.seq)
     traced, rules = engine(args.model)
-    # the report transfers the lr selected at values[0] (`transfer_report`): every base lr is its value there
-    reference = scale_of({**base_sizes, args.axis: values[0]}, traced)
+    # every base lr is its value at the tuning build, the one whose selected lr the reports transfer
+    reference = {**{a: base_sizes[a] for a in SIZE_AXES}, args.axis: args.reference}
     done = done_cells(args.out)
     for value in values:
         sizes = {a: base_sizes[a] for a in SIZE_AXES}
@@ -415,19 +429,19 @@ def main():
         if args.arm == "engine":
             print(f"{args.model} engine, sizes {sizes}, swept {args.axis}", flush=True)
             describe(traced, rules, sizes, args.axis)
-        cell_batch = max(1, round(args.batch * value / values[0])) if args.peff_width else args.batch
+        cell_batch = max(1, round(args.batch * value / args.reference)) if args.peff_width else args.batch
         for e in lrs:
             for seed in seeds:
                 rec = {"model": args.model, "arm": args.arm, "axis": args.axis, "value": value, **sizes,
                        "log2_lr": e, "seed": seed, "steps": args.steps, "batch": cell_batch,
-                       "peff_width": args.peff_width}
+                       "peff_width": args.peff_width, "reference": reference}
                 if cell_key(rec) in done:
                     print(f"skip {args.model} {args.arm} {args.axis}={value} lr 2^{e:g} seed {seed}: already in "
                           f"{args.out}", flush=True)
                     continue
                 t0 = time.time()
                 res = run_one(args.model, args.arm, sizes, 2.0 ** e, seed, args.steps, cell_batch, data, traced, rules,
-                              reference, args.axis)
+                              scale_of(reference, traced), args.axis)
                 seconds = time.time() - t0
                 rec.update(res, seconds=round(seconds, 1))
                 print(f"{args.model} {args.arm} {args.axis}={value} lr 2^{e:g} seed {seed}: val {res['val']:.4f} "
@@ -440,7 +454,7 @@ def main():
         return
     with open(args.out, encoding="utf-8") as f:
         rows = [json.loads(line) for line in f if line.strip()]
-    report = transfer_report(rows, args.model, args.arm, args.axis, values, lrs, len(seeds))
+    report = transfer_report(rows, args.model, args.arm, args.axis, values, lrs, len(seeds), reference)
     report_path = args.report or args.out + ".modules.json"
     write_report(report, report_path)
     print(f"optimum movement: {report['movement_grid_intervals']} grid intervals; "

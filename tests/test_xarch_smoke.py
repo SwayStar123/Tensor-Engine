@@ -2,6 +2,7 @@
 traces through the frontend, gets engine param groups for each preset, and trains a few steps under
 every optimizer arm with a finite loss."""
 import math
+import sys
 
 import numpy as np
 import pytest
@@ -161,3 +162,41 @@ def test_transfer_fine_grid_remains_distinct_and_extends_by_spacing(monkeypatch,
         tmp_path / "unused.jsonl", "vit", "sp", 4, 1, 1, [0, 1], -4.0, (2, 1), spacing=0.0001, max_extend=1
     )
     assert xarch_transfer.per_seed_drifts(records + wider, "width") == pytest.approx({0: 0.00002, 1: 0.00002})
+
+
+def _transfer(monkeypatch, out, *options):
+    monkeypatch.setattr(sys, "argv", ["xarch_transfer.py", "--task", "vit", "--axis", "width", "--depth", "2",
+                                      "--methods", "mup", "--steps", "1", "--seeds", "0,1", "--out", str(out),
+                                      *options])
+    xarch_transfer.main()
+
+
+def test_sharded_transfer_sweep_matches_the_unsharded_records_and_report(tmp_path, monkeypatch, capsys):
+    """One --values entry per shard, every shard naming the sweep's tuning build, reproduces the single run."""
+    centre = X.TASKS["vit"].centre["mup"]
+
+    def run(task_name, method, width, depth, seed, steps, lr, reference, wd=0.0):    # mocked training
+        loss = 1 + (math.log2(lr) - centre + 0.5 * math.log2(width / reference[0])) ** 2 + 0.01 * seed
+        return dict(task=task_name, method=method, width=width, depth=depth, seed=seed, steps=steps, lr=lr,
+                    reference=list(reference), wd=wd, val_loss=loss, test_loss=loss, seconds=0.0)
+
+    monkeypatch.setattr(X, "run", run)
+    whole, shards = tmp_path / "whole.jsonl", tmp_path / "shards.jsonl"
+    _transfer(monkeypatch, whole, "--values", "64,128")
+    for value in ("64", "128"):
+        _transfer(monkeypatch, shards, "--values", value, "--reference", "64")
+    assert {tuple(r["reference"]) for r in X.load(whole)} == {(64, 2)}
+    assert sorted(map(X.key, X.load(shards))) == sorted(map(X.key, X.load(whole)))
+    assert X.load(shards) == sorted(X.load(whole), key=lambda r: r["width"])
+    capsys.readouterr()
+    xarch_transfer.report(whole, "width")
+    report = capsys.readouterr().out
+    assert "{'width': 64, 'depth': 2}" in report and "lr selected at width 64): 128: " in report
+    xarch_transfer.report(shards, "width")
+    assert capsys.readouterr().out == report
+
+    with pytest.raises(ValueError, match="different builds"):    # the shard's own report refuses the merge
+        _transfer(monkeypatch, shards, "--values", "128", "--reference", "128")
+    with pytest.raises(SystemExit):
+        _transfer(monkeypatch, tmp_path / "unused.jsonl", "--values", "128")
+    assert "requires --reference" in capsys.readouterr().err

@@ -23,6 +23,9 @@ def test_module_change_intervals_applies_zero_slope_null():
     assert module_change_intervals(rows)[0]["zero_in_interval"] is False
 
 
+REFERENCE = {"width": 16, "depth": 2, "experts": 1}
+
+
 def sweep_rows():
     rows = []
     losses = {16: {-9: 1.0, -8: 2.0, -7: 3.0}, 32: {-9: 3.0, -8: 2.0, -7: 1.0}}
@@ -34,12 +37,12 @@ def sweep_rows():
                              "status": "complete", "val": losses[width][lr], "test": 1.0, "train": 1.0,
                              "parameter_update": 0.1,
                              "module_changes": {"projection": width ** (0.1 * (seed - 1))},
-                             "module_expected": {"projection": 0.0}})
+                             "module_expected": {"projection": 0.0}, "reference": REFERENCE})
     return rows
 
 
 def test_transfer_report_selects_per_size_lr_and_measures_grid_movement():
-    report = transfer_report(sweep_rows(), "replica", "engine", "width", [16, 32], [-9, -8, -7], 3)
+    report = transfer_report(sweep_rows(), "replica", "engine", "width", [16, 32], [-9, -8, -7], 3, REFERENCE)
 
     assert report["selected_log2_lr"] == {"16": -9, "32": -7}
     assert report["module_log2_lr"] == -9
@@ -53,7 +56,7 @@ def test_transfer_report_measures_modules_at_transferred_base_lr():
     for row in rows:
         row["module_changes"]["projection"] = 2.0 ** row["log2_lr"]
 
-    report = transfer_report(rows, "replica", "engine", "width", [16, 32], [-9, -8, -7], 3)
+    report = transfer_report(rows, "replica", "engine", "width", [16, 32], [-9, -8, -7], 3, REFERENCE)
 
     assert report["selected_log2_lr"] == {"16": -9, "32": -7}
     assert report["module_log2_lr"] == -9
@@ -74,7 +77,7 @@ def test_transfer_report_rejects_incomplete_or_unusable_sweeps(damage):
     message = {"missing": "incomplete sweep", "divergent": "val is missing or non-finite",
                "module": "unusable module change"}[damage]
     with pytest.raises(ValueError, match=message):
-        transfer_report(rows, "replica", "engine", "width", [16, 32], [-9, -8, -7], 3)
+        transfer_report(rows, "replica", "engine", "width", [16, 32], [-9, -8, -7], 3, REFERENCE)
 
 
 def test_transfer_report_tie_uses_lower_lr_exponent():
@@ -83,6 +86,17 @@ def test_transfer_report_tie_uses_lower_lr_exponent():
         if row["value"] == 16 and row["log2_lr"] == -8:
             row["val"] = 1.0
 
-    report = transfer_report(rows, "replica", "engine", "width", [16, 32], [-9, -8, -7], 3)
+    report = transfer_report(rows, "replica", "engine", "width", [16, 32], [-9, -8, -7], 3, REFERENCE)
 
     assert report["selected_log2_lr"]["16"] == -9
+
+
+def test_transfer_report_transfers_from_the_reference_build_and_refuses_another():
+    rows = sweep_rows()
+    wide = {**REFERENCE, "width": 32}
+    with pytest.raises(ValueError, match="tuned at"):
+        transfer_report(rows, "replica", "engine", "width", [16, 32], [-9, -8, -7], 3, wide)
+    for row in rows:
+        row["reference"] = wide
+
+    assert transfer_report(rows, "replica", "engine", "width", [16, 32], [-9, -8, -7], 3, wide)["module_log2_lr"] == -7

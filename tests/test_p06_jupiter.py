@@ -2,6 +2,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import shlex
 import shutil
 import signal
@@ -136,14 +137,45 @@ def test_shard_validation_rejects_wrong_frontier_default():
     from experiments.models.frontier import REPLICAS
     task = p06.MATRIX["frontier"][0]
     rep = REPLICAS[p06._arg(task, "--model")]
-    sizes = dict(rep.defaults)
-    sizes[p06._arg(task, "--axis")] = int(p06._arg(task, "--values"))
-    rows = [{"model": p06._arg(task, "--model"), "arm": p06._arg(task, "--arm"),
-             "axis": p06._arg(task, "--axis"), "value": int(p06._arg(task, "--values")), **sizes,
-             "seed": 0, "steps": int(p06._arg(task, "--steps")), "log2_lr": float(lr),
-             "batch": DEFAULT_BATCH}
-            for lr in p06._arg(task, "--lrs").split(",")]
+    rows = _frontier_shard(task)
+    assert p06._validate_shard("frontier", task, rows)
     rows[0]["batch"] = 999
+    with pytest.raises(ValueError, match="does not match task"):
+        p06._validate_shard("frontier", task, rows)
+
+
+def _frontier_shard(task):
+    from experiments.frontier_transfer import DEFAULT_BATCH, SIZE_AXES
+    from experiments.models.frontier import REPLICAS
+    rep = REPLICAS[p06._arg(task, "--model")]
+    axis = p06._arg(task, "--axis")
+    sizes = {**rep.defaults, axis: int(p06._arg(task, "--values"))}
+    reference = {**{a: rep.defaults[a] for a in SIZE_AXES}, axis: int(p06._arg(task, "--reference"))}
+    return [{"model": p06._arg(task, "--model"), "arm": p06._arg(task, "--arm"), "axis": axis,
+             "value": int(p06._arg(task, "--values")), **sizes, "seed": int(p06._arg(task, "--seeds")),
+             "steps": int(p06._arg(task, "--steps")), "log2_lr": float(lr), "batch": DEFAULT_BATCH,
+             "reference": reference}
+            for lr in p06._arg(task, "--lrs").split(",")]
+
+
+def test_every_shard_of_a_sweep_names_the_sweep_tuning_build_and_validation_holds_it():
+    """One --values entry per shard: the reference is the sweep's first size, never the shard's own."""
+    for name in ("frontier", "hyperp"):
+        sweeps = {}
+        for task in p06.MATRIX[name]:
+            identity = list(task.args)
+            for flag in ("--values", "--seeds", "--reference"):
+                del identity[identity.index(flag):identity.index(flag) + 2]
+            sweeps.setdefault(tuple(identity), []).append(task)
+        for tasks in sweeps.values():
+            values = [int(p06._arg(task, "--values")) for task in tasks]
+            assert {int(p06._arg(task, "--reference")) for task in tasks} == {values[0]}
+            assert len(set(values)) > 1
+    task = next(task for task in p06.MATRIX["frontier"] if p06._arg(task, "--values") != p06._arg(task, "--reference"))
+    rows = _frontier_shard(task)
+    assert p06._validate_shard("frontier", task, rows)
+    for row in rows:
+        row["reference"] = {**row["reference"], p06._arg(task, "--axis"): row["value"]}
     with pytest.raises(ValueError, match="does not match task"):
         p06._validate_shard("frontier", task, rows)
 
@@ -161,12 +193,20 @@ def test_shard_validation_rejects_off_grid_hyperp_extension():
     exponents = [centre + offset * spacing for offset in OFFSETS] + [centre + 99.25]
     rows = [{"task": task_name, "method": method, axis: int(p06._arg(task, "--values")),
              fixed_axis: int(p06._arg(task, f"--{fixed_axis}")), "seed": 0, "steps": 2000,
-             "lr": 2.0 ** exponent} for exponent in exponents]
+             "lr": 2.0 ** exponent, "batch_size": TASKS[task_name].batch_size, "wd": 0.0,
+             "reference": _hyperp_reference(task)} for exponent in exponents]
+    assert p06._validate_shard("hyperp", task, rows[:-1])
     with pytest.raises(ValueError, match="does not match task"):
         p06._validate_shard("hyperp", task, rows)
 
 
-@pytest.mark.parametrize("field,bad", (("batch_size", 999), ("wd", 123)))
+def _hyperp_reference(task):
+    tuned, axis = int(p06._arg(task, "--reference")), p06._arg(task, "--axis")
+    fixed = int(p06._arg(task, "--depth" if axis == "width" else "--width"))
+    return [tuned, fixed] if axis == "width" else [fixed, tuned]
+
+
+@pytest.mark.parametrize("field,bad", (("batch_size", 999), ("wd", 123), ("reference", [128, 4])))
 def test_shard_validation_rejects_wrong_hyperp_defaults(field, bad):
     from experiments.xarch_common import TASKS
     from experiments.xarch_transfer import OFFSETS
@@ -177,8 +217,10 @@ def test_shard_validation_rejects_wrong_hyperp_defaults(field, bad):
     centre = TASKS[task_name].centre[method]
     rows = [{"task": task_name, "method": method, axis: int(p06._arg(task, "--values")),
              fixed_axis: int(p06._arg(task, f"--{fixed_axis}")), "seed": 0, "steps": 2000,
-             "lr": 2 ** (centre + offset * spacing), "batch_size": TASKS[task_name].batch_size, "wd": 0.0}
+             "lr": 2 ** (centre + offset * spacing), "batch_size": TASKS[task_name].batch_size, "wd": 0.0,
+             "reference": _hyperp_reference(task)}
             for offset in OFFSETS]
+    assert p06._validate_shard("hyperp", task, rows)
     rows[0][field] = bad
     with pytest.raises(ValueError, match="does not match task"):
         p06._validate_shard("hyperp", task, rows)
@@ -365,7 +407,7 @@ def _transfer_rows(method, slope):
         for seed in range(5):
             for exponent in (-5, -4, -3, -2):
                 rows.append({"task": "vit", "axis": "width", "method": method, "steps": 2000,
-                             "width": size, "seed": seed, "lr": 2 ** exponent,
+                             "width": size, "seed": seed, "lr": 2 ** exponent, "reference": [64, 4],
                              "val_loss": 1 + (exponent - centre) ** 2, "test_loss": 1})
     return rows
 
@@ -387,7 +429,7 @@ def test_hyperp_criteria_require_every_registered_seed(surviving):
         for size in (64, 128):
             for exponent in (-5, -4, -3, -2):
                 rows.append({"task": "vit", "axis": "width", "method": "hyperp", "steps": 2000,
-                             "width": size, "seed": seed, "lr": 2 ** exponent,
+                             "width": size, "seed": seed, "lr": 2 ** exponent, "reference": [64, 4],
                              "val_loss": exponent + 10, "test_loss": 1})
     result = p06._hyper(rows)
     assert result == [f"H1 INCOMPLETE vit/width missing seeds {list(range(surviving, 5))}"]
@@ -448,7 +490,8 @@ def _frontier_rows(engine_slope):
                     for exponent in (-6, -5, -4, -3, -2):
                         loss = 1 + .01 * (exponent - centre) ** 2
                         rows.append({"axis": axis, "steps": 600, "arm": arm, "value": value,
-                                     "seed": seed, "log2_lr": exponent, "val": loss, "test": loss})
+                                     "seed": seed, "log2_lr": exponent, "val": loss, "test": loss,
+                                     "reference": {axis: 1}})
     return rows
 
 
@@ -457,6 +500,27 @@ def test_frontier_criteria_use_fits_and_regret():
                for line in p06._frontier(_frontier_rows(0)))
     assert any(line.startswith("F1 FAIL") and "engine_drift=1.000" in line
                for line in p06._frontier(_frontier_rows(1)))
+
+
+def test_frontier_criteria_regret_from_the_recorded_tuning_build_and_refuse_mixed_builds():
+    rows = _frontier_rows(0)
+    for row in rows:
+        if row["value"] == 2:
+            row["val"] = row["test"] = 1 + .01 * (row["log2_lr"] + 5) ** 2    # optimum at -5 there, -4 at 1
+    regrets_at = {}
+    for tuned in (1, 2):
+        for row in rows:
+            row["reference"] = {row["axis"]: tuned}
+        line = next(line for line in p06._frontier(rows) if line.startswith("F1 "))
+        regrets_at[tuned] = json.loads(re.search(r"regrets=(\[[^]]*\])", line).group(1))
+    assert regrets_at[1] == pytest.approx([0, .01]) and regrets_at[2] == pytest.approx([.01, 0])
+    rows[0]["reference"] = {"width": 1}
+    with pytest.raises(ValueError, match="different builds"):
+        p06._frontier(rows)
+    hyper = _transfer_rows("hyperp", -.2)
+    hyper[0]["reference"] = [128, 4]
+    with pytest.raises(ValueError, match="different builds"):
+        p06._hyper(hyper)
 
 
 def test_frontier_criteria_require_all_registered_seeds():
@@ -595,7 +659,8 @@ def test_partial_hyperp_shard_is_not_valid():
                 axis: int(p06._arg(task, "--values")), fixed: int(p06._arg(task, f"--{fixed}")),
                 "seed": int(p06._arg(task, "--seeds")), "steps": int(p06._arg(task, "--steps")),
                 "lr": 2.0 ** (TASKS[p06._arg(task, "--task")].centre[p06._arg(task, "--methods")] + offset * spacing),
-                "batch_size": TASKS[p06._arg(task, "--task")].batch_size, "wd": 0.0}
+                "batch_size": TASKS[p06._arg(task, "--task")].batch_size, "wd": 0.0,
+                "reference": _hyperp_reference(task)}
     assert p06._validate_shard("hyperp", task, [row(o) for o in OFFSETS])
     with pytest.raises(ValueError, match="does not match task"):
         p06._validate_shard("hyperp", task, [row(o) for o in OFFSETS[:-1]])
