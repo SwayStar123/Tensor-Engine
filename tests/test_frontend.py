@@ -7180,7 +7180,7 @@ def test_fixed_table_products_execute_or_reject_reciprocal(operation, check, val
 
 
 @pytest.mark.parametrize("check", [False, True])
-def test_physical_permutation_rejects_unrepresented_order(check):
+def test_feature_permutation_of_an_unrecorded_layout_is_executed(check):
     class Model(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -7191,8 +7191,8 @@ def test_physical_permutation_rejects_unrepresented_order(check):
             y = self.proj(x)
             return y.reshape(2, 3, 2, self.width // 2).transpose(2, 3)
 
-    with pytest.raises(FrontendError, match="permutation.*physical execution"):
-        trace(Model, lambda _: (torch.randn(2, 3, 3),), (4, 8), {"x": "BTF"}, check=check)
+    traced = trace(Model, lambda _: (torch.randn(2, 3, 3),), (4, 8), {"x": "BTF"}, check=check)
+    assert [op.attrs["order"] for op in traced.graph.ops if "order" in op.attrs] == [(0, 1, 3, 2)]
 
 
 @pytest.mark.parametrize("check", [False, True])
