@@ -18,8 +18,8 @@ entries stay as written; read them through these corrections:
   divergence at large β3. A differing assumption, not a paper error.
 - The mup_lr_proof finding ("the TeX itself was not re-read"): re-read; the footnote (arxiv/setup.tex:8) gives no SP
   learning rate for W₀ and V, so the contradiction stays conditional on our reading (an ambiguity).
-- TP4's SGD symmetry, TP2 #21 and TP2b #7 are ambiguities; TP2 #14 is not an error. The audit classes about 45 rows
-  as our misreadings and about 55 as differing assumptions or conventions.
+- TP4's SGD symmetry, TP2 #21 and TP2b #7 are ambiguities; TP2 #14 is not an error. By the audit's own summary, about 45
+  rows are our misreadings or not errors and about 55 differing assumptions or conventions.
 - Genuine errors keep their entries with the audit row and arXiv version.
 
 ## 2026-11-22 — The fuzzer's two-sided band re-pinned to the calibrated 0.18; on train v43 both bands re-select far wider

@@ -371,8 +371,8 @@ KNOWN_DISAGREEMENTS[("COMPLETE_D_P_SCHEDULE", "eps")] = (
     "2512.22382v1). Engine: eps tracks sqrt(v) = sigma B^-1/2, no D factor (docs/papers/adaptive_sde.md "
     "[sqrt_scaling:8-10]). Complete(d)P's sqrt(m_D/m_B) [tab:47] is not derived [cdp:99-104]; it follows from holding "
     "all hyperparameters fixed when B and D grow together [cdp:151-154], eps included. At fixed B it grows eps as "
-    "sqrt(D) while sigma does not move, in tension with their eps-matches-gradient principle [app:169,179,185]. Both agree at "
-    "fixed D; measured in tests/test_rule_findings.py."
+    "sqrt(D) while sigma does not move, in tension with their eps-matches-gradient principle [app:169,179,185]. "
+    "Both agree at fixed D; measured in tests/test_rule_findings.py."
 )
 
 KNOWN_DISAGREEMENTS[("GQA_MUP", "kv_projection", "growing_repetition")] = (
