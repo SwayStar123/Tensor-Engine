@@ -254,10 +254,12 @@ certified κ is out of reach for the release).
   - κ is uncertified at any R. The width limit's remainder bound is not derived, and even exact means at the three
     widths V/2, V, 2V cannot certify it (P410 §4, P411). Certification is future work (`docs/todo.md`).
   - The 1-sequence estimand above, and that κ at init stands for Theorem S's κ.
-- **Cost:** 2 × 24 runs per match at 2V only, for the 3 matches per pair (tok, norm, out). Measured per GDN-pair
-  replica on 4 cores (findings 2026-11-24, "GDN's R3 refusal"): out / norm 850 s and 9.6 GB at V/2 (GDN), 500 s and
-  7.8 GB (dense; 13.8 GB at V); memory grows ~0.2 GB per unit of V, so ~30 GB at 2V; tok is OOM-killed at V/2 on 15 GB.
-  Extrapolated to 2V, about 11–19 h per out / norm match and 25–40 h for tok at R = 12, ×13 at R = 160. The export
+- **Cost:** 2 × 24 runs per match at 2V only, for the 3 matches per pair (tok, norm, out). Measured per replica,
+  GDN / dense side, 4 cores (findings 2026-11-24, "GDN's R3 refusal"): out / norm 850 / 500 s and 9.6 / 7.8 GB at
+  virtual 32; memory ~0.2 GB per unit of virtual width above 16 (dense 13.8 GB at 64), so ~26–29 GB at 2V = 128
+  (extrapolated). Per out / norm match 24 × (GDN + dense): 9 h at virtual-32 times, ~17 h extrapolated linearly in
+  virtual width to 128 (pilot replicas cost more: `_within` adds 2 forwards per pass); at R = 160 (pilot = R) ×13.
+  tok has no measured cost (OOM at V/2 on 15 GB). The export
   therefore does not regenerate on a cloud VM (`tests/known_misses.py`, "arm d inputs"). On tiny dense → GDN configs
   the export ran end to end (every ratio undetermined there: tiny widths saturate).
 

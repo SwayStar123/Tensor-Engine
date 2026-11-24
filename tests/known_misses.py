@@ -637,7 +637,7 @@ MISSES += (
          "not run: the finite-2V estimate path (`tp.kappa.estimate` at KAPPA_BATCH = 1, 2V = 128, pilot and R 12) does "
          "not fit a cloud VM; "
          "arm_d_inputs.json predates it (its fields renamed by hand, every kappa undetermined by a removed refusal)",
-         "memory: ~30 GB per out / norm replica at 2V, tok's 50304-row table OOM already at V/2 on 15 GB "
+         "memory: ~26-29 GB per out / norm replica at 2V (extrapolated), tok OOM-killed already at V/2 on 15 GB "
          "(experiments/demos/PROTOCOL.md 'Cost')",
          "experiments/demos/PROTOCOL.md 'κ is an estimate'; todo 'Certified κ for arm (d)'"),
     # test_unit_gauge_trains_the_mup_gauge_at_its_own_base_constants: unit scaling's op constants need every init moment
