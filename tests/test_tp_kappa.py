@@ -434,6 +434,7 @@ def test_the_estimators_rational_maps_are_enclosed_over_their_error_box():
                for d in (torch.tensor(c, dtype=torch.float64) * r for c in product((-1, 1), repeat=4)))
     with pytest.raises(LimitRefusal, match="zero denominator"):
         kappa._enclosed(kappa._richardson, m, torch.tensor([0.0, 0.0, 1.5, 0.0], dtype=torch.float64))
+    assert kappa._enclosed(kappa._richardson, m, torch.zeros(4, dtype=torch.float64)) == 0.0     # no box, no shift
     gen = torch.Generator().manual_seed(0)
     for labels in (torch.tensor([0, 2]), None):
         classes = kappa._Classes(None, None, 0.3, 6, labels, None if labels is None else torch.tensor([0.5, 0.2]),

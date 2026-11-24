@@ -680,8 +680,9 @@ class _Replica:
 def _replica(line: _Line, step: float, radial: bool) -> _Replica:
     """The run's a and b at h and h / 2: fdot by central differences of the reduced logits per half, a of the halves'
     mean, b of their product (`_Classes`), after checking that the forward at c = 0 gives the init (vanishing) logits;
-    ``radial``: b_perp reads 2 ||zdot||^2 / n (`_perp` not structurally 0). Refused where the limit could not
-    determine something, or where a stencil's estimated rounding is not below `RESOLUTION` of its signal."""
+    ``radial``: b_perp reads 2 ||zdot||^2 / n (`_perp` nonzero; at 0 the stencil it scales is skipped). Refused where
+    the limit could not determine something, or where a stencil's estimated rounding is not below `RESOLUTION` of its
+    signal."""
     limit, classes = line.limit, line.readout.classes
     _checked(step)
     if _rms(line.forward(0.0)) > 0:
@@ -731,8 +732,9 @@ def _run(model, group: str, rules: dict, optimizer, betas, virtual: int, seed: i
         return _Replica([0.0] * 4, [0.0] * 4, tuple(dict.fromkeys(s for _, s in line.limit.stated)), step, 0.0,
                         (0.0, 0.0), (0.0, 0.0))
     forward, readout = line.forward, line.readout
+    step = _within(line, _pilot(lambda c: forward(c).mean(0))) if step is None else step
     perp = _perp(model, group, model.graph.tensors[readout.op.output.name].producer, readout.classes)
-    replica = _replica(line, _within(line, _pilot(lambda c: forward(c).mean(0))) if step is None else step, perp != 0)
+    replica = _replica(line, step, perp != 0)
     del line
     gc.collect()
     replica.row = [x + perp * replica.radial[i // 2] if i % 2 else x for i, x in enumerate(replica.row)]
