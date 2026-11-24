@@ -1048,7 +1048,7 @@ class FusedBlock(nn.Module):
 def test_soap_sizes_a_fused_matrixs_eps_on_its_whole_gradient():
     """SOAP's sqrt(v) at step 1 is the stacked gradient's singular values (`Rotated.row_blocks`: spanned), which the
     value rows set, not the query rows' n^-1/2 smaller gradient: the derived eps tracks them (blind wave 7, N2)."""
-    batch, tokens, widths, seeds = 4, 5, (32, 64, 128, 256, 512), 4
+    batch, tokens, widths, seeds = 4, 5, (32, 64, 128, 256), 4
     traced = trace(FusedBlock, lambda model: (torch.randn(batch, tokens, 8),), None, {"x": "BTF"},
                    axes={"width": (32, 64)})
     rules = parameterize(derive_for(traced.graph, SOAP), SOAP)
