@@ -315,6 +315,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     - R9: a stack whose block i reads its own outside tensor (U-Net skips): interior stream reads, no depth rule;
     - R9: stacks keyed by container path (a flat renumbered list); per-stack base depths (torchvision `[n, n, n]`);
     - R11: `Traced`'s unit-multiplier path still traces blocks without inputs;
+    - a stack whose stream enters as the tensor every block also reads, or its copy (`h = x0.clone()`; refused):
+      stream identification that does not merge the two through `identity_root`;
+    - R5: a norm over a partition of the summed dims (per-head RMSNorm then flatten) bounds the mean square, but
+      reshape drops `NORMALISED.over` (refused);
     - R12: a sum-of-blocks dim (Mamba-2's fused `in_proj`, a conv over concatenated channels);
     - R13: `D[:, None].expand(-1, k).reshape(-1)` of a parameter;
     - R14: an einsum step with shared but no contracted labels (a broadcast product);
@@ -325,9 +329,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       `check_rank_one` reads 4;
     - R20: a token-mixing primitive (a learned map over positions);
     - R21: an expert-choice routing primitive (top-k over tokens per expert, capacity T·k/E);
-    - C1: axes (width, heads) with head_dim = n/H are solved on rays where head_dim < 1, so attention's rules differ
-      from the (head_dim, heads) trace (`test_frontend_cases_heads.py`, strict xfail): solve on the cone of extents
-      ≥ 1 or refuse; `attend._grows_apart` ray-wise;
+    - C1: attention's rules along heads at fixed head_dim differ between the (width, heads) and (head_dim, heads)
+      traces (findings 2026-11-24; `test_frontend_cases_heads.py`, strict xfail); `attend._grows_apart` is per-axis;
     - U: `certify`'s `_carriers` is an unbudgeted search (NP-hard in general); `Space._prove` raises past `MAX_LPS`;
       the U-Net's `undetermined()` takes ~14 min;
     - timm's fused qkv vs `nn.MultiheadAttention`: Adam eps n^-5/4 vs n^-3/4 on the fused projection (unexplained).

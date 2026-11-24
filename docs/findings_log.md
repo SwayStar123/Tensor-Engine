@@ -3,6 +3,18 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-24 — Attention's rules depend on the coordinates of the heads axis
+
+Blind wave 7 (DiT) traced attention along (width, heads) with head_dim = n/H; it crashed (`sum_gains` left two terms
+for a size growing on one ray and shrinking on another; now their max). With the crash fixed the (width, heads) rules
+carry no heads exponent and equal each axis traced alone, while the (head_dim, heads) trace does carry heads. On the
+ray both describe (heads growing at fixed head_dim) they differ: separate q / k (q eps −3/2 vs −1, k init −1 vs −1/2,
+k.bias init −1/2 vs 0) and fused MHA (`in_proj` and `out_proj` init, lr, eps, wd). They agree along width alone
+(`tests/test_frontend_cases_heads.py`, strict xfail on that ray). Unexplained: either the heads-at-fixed-width
+derivation (also on master) misses a head-count dependence, or the joint solve extrapolates from its coordinate rays.
+The wave's DiT table used (head_dim, heads). Also open: timm's fused qkv and `nn.MultiheadAttention` differ in Adam eps
+on the fused projection (n^-5/4 vs n^-3/4) with the same init and no layout involved.
+
 ## 2026-11-22 — The fuzzer's two-sided band re-pinned to the calibrated 0.18; on train v43 both bands re-select far wider
 
 On master 3e44c256d `gate.calibrate` selects the two-sided band 0.18 (stored 0.23) and `understate.reselect` the over band
