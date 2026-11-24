@@ -545,8 +545,8 @@ STATE_SHARE = ("at these depths a query's sources are not yet a dominant start b
                "consumers' gradients (`query_moments`), larger at the early blocks than the representative's")
 
 
-SHARE_TOLERANCE = 0.002    # `key_share`'s quadrature: its relative standard error (0.001 in 1/2 log of the share)
-SHARE_BATCH, SHARE_MAX_DRAWS = 1024, 1 << 18      # draws of the keys per batch, and at most
+SHARE_TOLERANCE = 0.002    # `key_share`'s quadrature: its relative standard error (a slope error ~0.001)
+SHARE_ENTRIES, SHARE_MAX_DRAWS = 1 << 22, 1 << 18       # key entries drawn per batch (32 MB), draws at most
 
 
 def key_share(rms, features: int, cosines: bool = True) -> float:
@@ -555,7 +555,8 @@ def key_share(rms, features: int, cosines: bool = True) -> float:
     sum_s r_s u_s u_s^T over the unit keys and h = sum_s r_s u_s it is (tr M^2 - |M h|^2 / |h|^2) / A. Orthogonal keys
     (not ``cosines``): 1 - sum r^4 / A^2. Independent spherical keys: E tr M^2 = A + ((sum r)^2 - A) / N exactly
     (unit keys; Gaussian ones before normalisation add 2 A / N), the share's mean by quadrature over the keys' law at
-    any n and N, that trace its control variate (seeded; refused beyond `SHARE_TOLERANCE`)."""
+    any n and N, that trace its control variate (one seeded realisation, its standard error within `SHARE_TOLERANCE`, else
+    refused)."""
     import numpy as np
     r = np.asarray(rms, dtype=float)
     total = float(r @ r)
@@ -565,14 +566,19 @@ def key_share(rms, features: int, cosines: bool = True) -> float:
         return 1 - float((r ** 4).sum()) / total ** 2
     trace = total + (r.sum() ** 2 - total) / features
     rng, shares, traces = np.random.default_rng(0), np.empty(0), np.empty(0)
+    batch = max(2, SHARE_ENTRIES // (len(r) * features))
     while True:
-        keys = rng.standard_normal((SHARE_BATCH, len(r), features))
+        keys = rng.standard_normal((batch, len(r), features))
         keys /= np.linalg.norm(keys, axis=2, keepdims=True)
         h = np.einsum("s,ksn->kn", r, keys)
+        state = (h ** 2).sum(1)
+        if not state.all():
+            raise ValueError(f"key_share: a draw's sources sum to zero ({len(r)} sources, {features} features): the "
+                             "read has no direction to project off")
         moved = np.einsum("s,ksn,ks->kn", r, keys, np.einsum("ksn,kn->ks", keys, h))
         drawn = np.einsum("s,t,kst->k", r, r, np.einsum("ksn,ktn->kst", keys, keys) ** 2)
         traces = np.append(traces, drawn)
-        shares = np.append(shares, drawn - (moved ** 2).sum(1) / (h ** 2).sum(1))
+        shares = np.append(shares, drawn - (moved ** 2).sum(1) / state)
         # the trace's known mean as a control variate: the share's error is mostly the draws' trace's
         beta = np.cov(shares, traces)[0, 1] / traces.var(ddof=1)
         corrected = shares - beta * (traces - trace)
@@ -674,10 +680,9 @@ def state_direction_bends(graph, optimizer, kwargs: dict) -> dict[str, float]:
 def _deviations(axes: tuple[str, ...], kwargs: dict) -> tuple:
     """The known deviations along ``axes`` (`validate.Deviation`): along depth, the pushed stack's forward, recorded as
     its entries (`_ENTRIES`: offset by the stack's entries' count to the -1/2), and each query's gradient
-    (`STATE_SHARE`: offset by its derived bend under `STATE_DIRECTION`, on the side of its sign,
-    `state_direction_bends`); along width, the
-    final gain's gradient
-    (`final_gain_mean`, at the case's settings ``kwargs``) and the head's change (also the plain transformer's)."""
+    (`STATE_SHARE`: offset by its bend, derived under `STATE_DIRECTION` and `ORTHOGONAL_KEYS`, on the side of its
+    sign, `state_direction_bends`); along width, the final gain's gradient (`final_gain_mean`, at the case's settings
+    ``kwargs``) and the head's change (also the plain transformer's)."""
     from ..calculus import ADAM
     from ..validate import Deviation
     g = attnres_graph()
@@ -686,7 +691,7 @@ def _deviations(axes: tuple[str, ...], kwargs: dict) -> tuple:
     depth = (Deviation("forward", push.output.name, "upper", _ENTRIES, axis="depth", offset=-float(entries) / 2),)
     if "depth" in axes:
         depth += tuple(Deviation("param", query, "lower" if bend > 0 else "upper", STATE_SHARE, axis="depth",
-                                 offset=bend, derived=STATE_DIRECTION)
+                                 offset=bend, derived=(STATE_DIRECTION, ORTHOGONAL_KEYS))
                        for query, bend in state_direction_bends(g, ADAM, kwargs).items() if bend)
     if "width" not in axes:
         return depth if "depth" in axes else ()

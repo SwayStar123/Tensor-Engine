@@ -1357,14 +1357,14 @@ def test_only_a_derived_offset_is_spared_being_seen_and_only_where_its_premise_i
     from tensor_engine.assumptions import Stated
     premise = Stated("a test premise", "the offset's theory")
     ordinary = Deviation("forward", "x", UPPER, "a small offset", offset=-0.1)
-    derived = replace(ordinary, derived=premise)
+    derived = replace(ordinary, derived=(premise,))
     run = [replace(_check(-0.1), stated=(premise,))]
     assert stale([expect(run, [ordinary], "width")], [ordinary], 0.15) == [ordinary]
     assert stale([expect(run, [derived], "width")], [derived], 0.15) == []
     with pytest.raises(ValueError, match="does not state"):
         expect([_check(-0.1)], [derived], "width")
     with pytest.raises(ValueError, match="without an offset"):
-        Deviation("forward", "x", UPPER, "no offset", derived=premise)
+        Deviation("forward", "x", UPPER, "no offset", derived=(premise,))
 
 
 def test_a_bounded_deviation_is_gated_on_both_sides():
