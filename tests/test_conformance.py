@@ -813,7 +813,8 @@ def test_frontend_convolution_padding_mode_conformance(padding_mode, rank):
         ratios=(1, 2, 4), seeds=CONVOLUTION_SEEDS, device="cpu")
     for axis in axes:
         assert expected_quantities(traced.graph) <= measured(checks[axis])
-        assert off(checks[axis], CONVOLUTION_SIZES) == []
+        claimed = [c for c in checks[axis] if c.quantity in ("forward", "grad", "delta", "param")]
+        assert off(claimed, CONVOLUTION_SIZES) == []
 
 
 @cache

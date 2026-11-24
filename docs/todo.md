@@ -309,12 +309,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     `validate` measures all its entries (measure the route's selected entries, or keep the row one-sided); the
     bound is unattained at isotropic init for P > min(fan_in, N) (no `NotMaximal` raised: record it from the rank
     reading); the grown backward (`per-block grown action`) keeps the spread reading.
-  - Coverage (`coverage`, findings 2026-11-23), open: P420 B1 detected (from 8 seeds), not fixed; a bias before
-    BatchNorm behind a position merge keeps coefficients; undiagnosed: Llama q / k through rope along width, vitmoe's
-    k / expert lr along depth; B3 underpowered; refused: a declared SOAP spread, nGPT's plain-torch trace; a zero-init
-    class's decay is unchecked (needs a second-step check); class checks bound from above only. One-call entry point
-    `validate.verify`: trace, derive, measure with seeds raised until nothing is underpowered, run the `UserModule`
-    assumption checks, return `conformed` rules with refusals as cells.
+  - Coverage (`coverage`, `validate.verify`, findings 2026-11-23), open: P420 B1 detected, not fixed; a bias before
+    BatchNorm behind a position merge keeps coefficients; known misses (lead c412647d): Llama q / k through rope along
+    width, vitmoe's own steps along depth; isolate the quantities left consistent (a masked init's effect on its use,
+    eps against the statistic it is added to, decay at its equilibrium radius); a zero-init class's decay (a
+    second-step check); `verify` does not run the `UserModule` assumption checks; refused: a declared SOAP spread,
+    nGPT's plain-torch trace.
 - **P0.10 Library open ends** (10.1 graph equals model, 10.6–10.10, the intro's KeyError and constant-init refusals;
   architecture lint, index-level liveness, gauge directions, Modula follow-ups).
   → `research/library.md`

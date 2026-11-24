@@ -1605,7 +1605,7 @@ def _gradient_signal(graph, inputs, traced, roles_at, held, classes) -> dict[str
         if cotangents is None:
             generator = torch.Generator().manual_seed(0)
             cotangents = [torch.randn(x.shape, generator=generator, dtype=torch.float64) for x in values]
-        params = {name: memo[id(p)] for name, p in graph.named_parameters()}
+        params = {name: memo[id(p)] for name, p in graph.named_parameters() if p.requires_grad}
         outputs = sum(torch.where(torch.isfinite(x), x * c.to(x), 0).sum() for x, c in zip(values, cotangents))
         grads[dtype] = [dict(zip(params, torch.autograd.grad(loss, list(params.values()), retain_graph=True,
                                                              allow_unused=True)))

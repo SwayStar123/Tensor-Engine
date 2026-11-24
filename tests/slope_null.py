@@ -34,7 +34,7 @@ def slopes(build, example, traced, derivation, rules, optimizer, *, sets=SETS, s
     (axis,) = traced.build_axes
     results = [module_conformance(build, example, traced, derivation, rules, optimizer, ratios, seeds=seeds,
                                   first_seed=seeds * k, **kwargs) for k in range(sets)]
-    runs = [result[axis] for result in results]
+    runs = [[c for c in result[axis] if isinstance(c, Check)] for result in results]     # slope checks, no `Finding`
     keys = {(c.quantity, c.name): c.engine for c in runs[0]}
     measured = {key: [next(c.measured for c in run if (c.quantity, c.name) == key) for run in runs] for key in keys}
     return {key: (keys[key], np.array(values)) for key, values in measured.items()}
