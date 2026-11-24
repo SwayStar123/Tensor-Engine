@@ -576,9 +576,9 @@ def regret_bound(carried, rivals, level):
     """A one-sided (1 − ``level``) upper bound on the regret R = E L(c) − min_g E L(g) of the carried lr c (``carried``:
     {seed: loss}) against the ``rivals`` g ({lr: {seed: loss}}, the same seeds; a diverged run inf): the largest paired
     t bound on E L(c) − E L(g). Valid with no split over the rivals, since R exceeds it only if the bound of the g
-    attaining R does (an intersection-union test). E L(c) = ∞ (a diverged ``carried`` seed): inf; a rival with a
-    diverged seed has E L(g) = ∞ and is left out; −inf with none left."""
-    bound = -math.inf
+    attaining R does (an intersection-union test). c is its own rival, so the bound is ≥ 0. E L(c) = ∞ (a diverged
+    ``carried`` seed): inf; a rival with a diverged seed has E L(g) = ∞ and is left out."""
+    bound = 0.0
     for losses in rivals.values():
         d = differences(carried, losses)
         if any(x == math.inf or math.isnan(x) for x in d):

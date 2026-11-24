@@ -696,7 +696,7 @@ def generate(variant, stage, phase, results):
                                 config["duration_factor"] = factor
                                 config["tokens"] = round(config["tokens"] * factor)
                             configs.append(config)
-    elif phase in ("extend", "seeds", "w-seeds"):    # w-seeds: gate 2.1's due looks (`analyze.drift_walk`)
+    elif phase in ("extend", "seeds", "w-seeds"):    # w-seeds: gate 2.1's due looks (`w_look_seeds`)
         walks = {}
         keys = {
             (r["arch"], r["arm"], r["width"], r["depth"], r["tokens"], r.get("duration_factor", 1.0), json.dumps(r["reference"], sort_keys=True))
@@ -776,8 +776,8 @@ def generate(variant, stage, phase, results):
                 raise ValueError(f"missing {arch} target SP grid")
             engine = [
                 row for row in rows
-                if row.get("stage") == "T" and row.get("arch") == arch and row.get("arm") == "engine"
-                and row.get("seed") == 1 and not row.get("engine_hold_betas")
+                if row.get("stage") == "T" and row.get("arch") == arch and row.get("seed") == 1
+                and analyze.target_arm(row) == "engine"
             ]
             retuned = analyze.best_point(engine)    # none when every seed-1 point diverged (collect: 2.3 FAIL)
             w, d = _shape("T", arch, variant)[0]

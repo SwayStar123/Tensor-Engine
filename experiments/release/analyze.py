@@ -353,6 +353,8 @@ def regret_walk(rows, arch):
             return RegretWalk("FAIL", look, f"{arch} engine: {error}", None, None)
         if found["shown"]:
             return RegretWalk("PASS", look, None, carried, found)
+        if math.inf in found["bounds"]:    # a diverged carried seed stays in every later look: E L(c) = ∞ is final
+            return RegretWalk("FAIL", look, f"{arch} engine: the carried lr diverged at a target width", carried, found)
     reason = f"{arch} engine: a regret not shown below Δ by the last look ({verdicts.DRIFT_LOOKS[-1]} seeds)"
     return RegretWalk("FAIL", look, reason, carried, found)
 

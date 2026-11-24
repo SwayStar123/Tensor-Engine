@@ -890,15 +890,15 @@ def test_a_late_monotone_drift_passes_the_slope_but_fails_the_regret():
 
 def test_regret_bound_reads_divergence_as_an_infinite_expected_loss():
     """A diverged carried seed: E L(c) = ∞, so the bound is inf; a rival with a diverged seed has E L(g) = ∞ and is
-    left out; no rival left: −inf."""
+    left out; with none left, c against itself: 0."""
     carried = {2: 1.0, 3: 1.1, 4: 0.9}
     worse = {2: 1.2, 3: 1.3, 4: 1.1}
     better = {2: 0.5, 3: INF, 4: 0.4}
-    assert verdicts.regret_bound(carried, {0.0: worse}, LEVEL) < 0
+    assert verdicts.regret_bound(carried, {0.0: worse}, LEVEL) == 0.0    # c is its own rival
     assert verdicts.regret_bound(carried, {0.0: worse, 0.5: better}, LEVEL) == verdicts.regret_bound(
         carried, {0.0: worse}, LEVEL)
     assert verdicts.regret_bound({**carried, 3: INF}, {0.0: worse}, LEVEL) == INF
-    assert verdicts.regret_bound(carried, {0.5: better}, LEVEL) == -INF
+    assert verdicts.regret_bound(carried, {0.5: better}, LEVEL) == 0.0
 
 
 def test_regret_look_reads_only_a_registered_look():
@@ -912,18 +912,20 @@ def test_regret_look_reads_only_a_registered_look():
             verdicts.regret_look(wrong, 1.0, look)
 
 
+@pytest.mark.parametrize("shared", [True, False])
 @pytest.mark.parametrize("look", [0, len(verdicts.DRIFT_LOOKS) - 1])
-def test_regret_size_and_power_against_monte_carlo(look):
-    """Two rivals, Gaussian differences of sd 1 at Δ = 1, a look's seeds and level: at the null's edge (a rival's gap
-    exactly Δ, the other's −Δ) the pass rate is at most the level; at gaps (0, −Δ) and (½Δ, −4Δ) it lies between
-    `regret_power`'s bound and the nearest rival's own power (the test passes only if that rival's does)."""
+def test_regret_size_and_power_against_monte_carlo(look, shared):
+    """Two rivals, Gaussian differences of sd 1 at Δ = 1, a look's seeds and level, the rivals' noise ``shared`` or
+    independent: at the null's edge (a rival's gap exactly Δ, the other's −Δ) the pass rate is at most the level; at
+    gaps (0, −Δ) and (½Δ, −4Δ) it lies between `regret_power`'s bound and the nearest rival's own power (the test
+    passes only if that rival's does)."""
     seeds, level = verdicts.DRIFT_LOOKS[look], look_level(LEVEL, look)
     rng = np.random.default_rng(seeds)
-    noise = rng.standard_normal((DRAWS, seeds))
+    noise = rng.standard_normal((DRAWS, 1 if shared else 2, seeds))
     zeros = {seed: 0.0 for seed in range(seeds)}
 
-    def rate(gaps):
-        rows = [[noise[i] - gap for gap in gaps] for i in range(DRAWS)]    # rival losses: carried 0, gap = c − g
+    def rate(gaps):    # rival losses: carried 0, gap = c − g
+        rows = [[noise[i, k % len(noise[i])] - gap for k, gap in enumerate(gaps)] for i in range(DRAWS)]
         return sum(verdicts.regret_bound(zeros, {k: dict(enumerate(row)) for k, row in enumerate(draw)}, level) < 1.0
                    for draw in rows) / DRAWS
 

@@ -1787,7 +1787,9 @@ def test_gate_21_runs_the_carried_lr_where_seed_1_diverged_at_a_target_width(tmp
     _set_loss(tmp_path, lambda row: (row["stage"] == "W" and row["arch"] == "llama" and row["arm"] == "engine"
                                      and row["width"] == 1024 and row["log2_lr"] == -8.0 and row["seed"] == 2),
               lambda row: None, "test_loss")    # the carried lr diverges at a target seed: E L(c) = ∞
-    assert _gate_status("2", tmp_path, "2.1") == "FAIL"
+    monkeypatch.setattr(verdicts, "DRIFT_LOOKS", (2, 6))    # final at the look that sees it, later looks unrun
+    walk = analyze.regret_walk(analyze.load_runs(tmp_path), "llama")
+    assert (walk.status, walk.look, walk.reason) == ("FAIL", 0, "llama engine: the carried lr diverged at a target width")
 
 
 def test_gate_21_a_missing_engine_run_does_not_mask_sps_failure(tmp_path, monkeypatch):
