@@ -8,7 +8,7 @@ import pytest
 import torch
 from torch import nn
 
-from tensor_engine import ADAM, derive, derive_for, parameterize, roles, torch_ops
+from tensor_engine import ADAM, LION, SGD, derive, derive_for, parameterize, roles, torch_ops
 from tensor_engine.assumptions import CHECKS, FLOOR_SIDES, Rung, floor_attained
 from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.exponents import ONE, Mono
@@ -916,10 +916,10 @@ def test_a_floor_bound_norms_gain_reads_the_attenuated_entries():
 
 # ----- the rows a branch change reaches, and the base value the branch is read from (`declared_base`) -----
 
-def _conformance(graph, widths, seeds: int):
+def _conformance(graph, widths, seeds: int, optimizer=ADAM):
     from tensor_engine.validate import conformance
     base = {name: dim.base_size for name, dim in graph.dims.items()}
-    return {(c.quantity, c.name): c for c in conformance(graph, ADAM, "width", widths, base=base, seeds=seeds)}
+    return {(c.quantity, c.name): c for c in conformance(graph, optimizer, "width", widths, base=base, seeds=seeds)}
 
 
 def test_past_a_floored_divisors_crossover_every_row_resting_on_it_is_not_derived():
@@ -936,7 +936,7 @@ def test_past_a_floored_divisors_crossover_every_row_resting_on_it_is_not_derive
                for key in resting for c in d.crossovers[key] if c.claim == FLOORED_DIVISOR)
     assert resting >= {("forward", "norm"), ("delta", "norm"), ("grad", "scaled"), ("grad", "W_in"),
                        ("param", "W_in"), ("param", "norm")}
-    assert not resting & {("forward", "scaled"), ("delta", "scaled"), ("delta", "W_in"), ("grad", "W_out")}
+    assert not resting & {("forward", "scaled"), ("forward", "W_in"), ("grad", "W_out")}
     below = _conformance(graph, WIDTHS, 2 * SEEDS)
     assert not off(list(below.values()), SMALL_SIZES)
     past_widths = (256, 512, 1024)
@@ -946,6 +946,32 @@ def test_past_a_floored_divisors_crossover_every_row_resting_on_it_is_not_derive
     assert not off([c for c in past.values() if c.undetermined is None], SMALL_SIZES)
     eps_free = engine_slope(d.grad["W_in"], "width", past_widths)
     assert abs(past["grad", "W_in"].measured - eps_free) > 3 * SMALL_SIZES
+
+
+@pytest.mark.parametrize("optimizer", [SGD, ADAM, LION], ids=lambda o: o.name)
+def test_a_step_sized_by_its_gradient_carries_the_divisors_crossover_to_its_change_rows(optimizer):
+    """The same B: `W_in`'s gradient rests on the divisor, so the change rows its step feeds rest on it exactly where a
+    coefficient of the step is read from the gradient's scale (`solve.gradient_coefficients`: SGD's lr, Adam's eps;
+    none of Lion's). Past the crossover the measured change is off its derived exponent where the lr is one, and no
+    row still derived is off; below it every row is derived and passes."""
+    from tensor_engine.crossover import FLOORED_DIVISOR
+    from tensor_engine.param_geometry import param_geometry
+    from tensor_engine.solve import gradient_coefficients
+    from tensor_engine.validate import SMALL_SIZES, engine_slope, off
+    graph = _scaled_mlp(Mono.of(width=-1), 1e-1)
+    d = derive_for(graph, optimizer)
+    read = set(gradient_coefficients(d, optimizer, param_geometry(d.graph), "W_in"))
+    resting = {key for key, found in d.crossovers.items() if any(c.claim == FLOORED_DIVISOR for c in found)}
+    assert ("param", "W_in") in resting
+    assert ({("delta", "W_in"), ("delta", "scaled")} <= resting) is bool(read)
+    assert read or not resting & {("delta", "W_in"), ("delta", "scaled")}
+    assert not off(list(_conformance(graph, WIDTHS, 2 * SEEDS, optimizer).values()), SMALL_SIZES)
+    past_widths = (256, 512, 1024)
+    past = _conformance(graph, past_widths, SEEDS, optimizer)
+    assert {key for key, c in past.items() if c.undetermined is not None} == resting & past.keys()
+    assert not off([c for c in past.values() if c.undetermined is None], SMALL_SIZES)
+    moved = abs(past["delta", "W_in"].measured - engine_slope(d.delta["W_in"], "width", past_widths)) > 3 * SMALL_SIZES
+    assert moved is ("lr" in read)
 
 
 def _through(mid, eps: float) -> Graph:
