@@ -177,16 +177,36 @@ def test_the_records_hold_each_use_to_the_declaration():
 
 def test_the_limiting_unit_is_kept():
     """The damped statistic is the limiting unit's, not a pool: each independently executed unit keeps its own reading
-    (a unit with nothing damped, a zero gradient or one at roundoff, reads None), and the unit kept is the smallest,
-    each seed's chosen on the other seeds' mean (held out from the value it reports; a per-seed min would be an order
-    statistic of the units' noise)."""
+    (a zero gradient damps nothing: None; one below what its dtype resolves is AT_ROUNDOFF, reported, never dropped),
+    and the unit kept is the smallest, each seed's chosen on the other seeds' mean (held out from the value it reports;
+    a per-seed min would be an order statistic of the units' noise)."""
     def layer(value):
         return (True, ((Sizes(torch.tensor([value ** 2]), torch.tensor([value]), False, 2.0 ** -23),),))
-    # a unit at roundoff (below sqrt of the dtype's unit roundoff of the largest: an exact cancellation) is left out too
-    assert validate.damped_units([layer(1.0), layer(1e-3), layer(0.0), layer(1e-5)], None) == pytest.approx(
-        [1.0, 1e-3, None, None])
+    units = validate.damped_units([layer(1.0), layer(1e-3), layer(0.0), layer(1e-5)], None)
+    assert units[:3] == pytest.approx([1.0, 1e-3, None]) and isinstance(units[3], validate.AtRoundoff)
+    sizes, roundoff = validate.smallest_damped([{"w": [layer(1.0), layer(1e-5)]}], {})
+    assert sizes == {"w": [1.0, math.inf]} and roundoff == {"w": {1: pytest.approx(1e-5)}}
+
+
+@pytest.mark.parametrize("wide, size, unmeasured", [
+    (1e-14, math.inf, set()),           # shrinks with the dtype: an exact cancellation damps nothing
+    (math.inf, math.inf, set()),        # nothing damped in float64
+    (1.2e-5, 1.2e-5, set()),            # the same value: real, and gated
+    (4e-5, math.inf, {("w", 1)})])      # neither: unmeasured
+def test_a_unit_at_roundoff_is_read_again_in_float64(wide, size, unmeasured):
+    """`resolved_roundoff`: a float32 unit at roundoff is an exact cancellation, a real value or unmeasured, by its
+    float64 reading."""
+    sizes, roundoff = {"w": [1.0, math.inf]}, {"w": {1: 1e-5}}
+    assert validate.resolved_roundoff(sizes, roundoff, ({"w": [1.0, wide]}, {"w": {}})) == unmeasured
+    assert sizes == {"w": [1.0, size]}
     assert validate.limiting_unit([(1.0, 1e-3, math.inf), (0.9, 2e-3, math.inf)]) == [1e-3, 2e-3]
     assert validate.limiting_unit([(1.0, 0.5), (0.4, 0.6)]) == [1.0, 0.6]
+
+
+def test_a_unit_at_roundoff_is_reported_in_the_verdict():
+    """A damped row whose units its dtype cannot resolve says so on its line and is not passed by `gate`."""
+    check = validate.Check("damped", "w", -1.0, -1.0, 0.01, 8, unmeasured="unmeasured (at roundoff): unit 0 at ratio 2")
+    assert "unmeasured (at roundoff)" in str(check) and validate.gate([check], 0.15) == ([], [str(check)])
 
 
 def test_measuring_the_damped_statistic_leaves_every_other_measurement_alone(monkeypatch):

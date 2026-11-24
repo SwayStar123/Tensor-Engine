@@ -3063,12 +3063,14 @@ def _unequal_concat_upstream(d: Derivation, other: Derivation, op) -> bool:
 class EpsReading(NamedTuple):
     """One gradient reading eps is sized on (`labelled_eps_readings`): a gradient ``scale``'s state (``step`` None), or
     onset step ``step`` of the undamped recurrence's ``bracket`` ("aligned" or "lower", `onset.Orders.lower`); of the
-    whole parameter (``slice`` None) or of its row slice ``slice``."""
+    whole parameter (``slice`` None) or of its row slice ``slice``; ``smallest_layer``: moved to a block parameter's
+    smallest layer, a bound on it (`Primitive.layer_spread`)."""
     gradient: Mono | Envelope | None
     scale: str | None = None
     step: int | None = None
     bracket: str | None = None
     slice: str | None = None
+    smallest_layer: bool = False
 
 
 def labelled_eps_readings(d: Derivation, optimizer, names: list[str], other: Derivation | DerivationError,
@@ -3090,6 +3092,8 @@ def labelled_eps_readings(d: Derivation, optimizer, names: list[str], other: Der
     if not run.bracketed:      # a bracket refused or cut: its readings are not all read
         return None
     slices = parts.slices_of(d.graph)
+    from .roles import blocks       # (roles imports the primitives, as this module does)
+    layered = [op for block in blocks(d.graph).values() for op in block.ops if op.param is not None]
     found, by_slice, per_entry_names = {}, [], set()
     scales = (d.assumptions.gradient_scale.value, scale.value)
     for name in names:
@@ -3111,18 +3115,23 @@ def labelled_eps_readings(d: Derivation, optimizer, names: list[str], other: Der
         readings += [EpsReading(step[name], step=k, bracket=bracket)
                      for bracket, steps in (("aligned", run.grad), ("lower", run.lower.grad))
                      for k, step in enumerate(steps, 1) if step[name] is not None]
-        found[name] = readings
+        # a block parameter's readings at its smallest layer too (`Primitive.layer_spread`): the one eps damps most
+        spread = mono_min([s for op in layered if op.param.name == name
+                           if (s := primitives.of(op).layer_spread(op)) is not None] or [ONE])
+        found[name] = readings + ([] if spread == ONE else [
+            reading._replace(gradient=reading.gradient + spread, smallest_layer=True) for reading in readings
+            if reading.gradient is not None])
     return found, by_slice, per_entry_names, sliced_regimes
 
 
 def eps_readings(d: Derivation, optimizer, names: list[str], other: Derivation | DerivationError,
                  scale: GradientScale, rows: Collection[str] | None = None
-                 ) -> tuple[dict[str, Mono | Envelope | None], ReadRegimes] | None:
+                 ) -> tuple[dict[str, Mono | Envelope | None], ReadRegimes, dict[str, list[EpsReading]]] | None:
     """Each of ``names``' eps size: the smallest gradient of every reading of its run (`labelled_eps_readings`), so it
     damps no step; a falling step's, its sizing gradient. None for one that may still damp a step: a reading exactly
     zero, a falling step's below its size, column blocks of a concat not read. With the backward regimes those readings
     rest on, by parameter: ``other``'s, and a per-entry eps's split evaluations' at both scales (the split recurrence
-    reads those two). None where a reading is refused or not settled."""
+    reads those two), and the readings themselves. None where a reading is refused or not settled."""
     read = labelled_eps_readings(d, optimizer, names, other, scale, rows)
     if read is None:
         return None
@@ -3141,16 +3150,14 @@ def eps_readings(d: Derivation, optimizer, names: list[str], other: Derivation |
     regimes = backward_regimes_at(d.graph, other.assumptions, other.scales, scale, names).merged({})
     for split in sliced_regimes if by_slice else ():
         regimes = split(by_slice).merged(regimes)
-    return sizes, ReadRegimes(regimes)
+    return sizes, ReadRegimes(regimes), found
 
 
 def executed_eps_readings(d: Derivation, optimizer, names: list[str], rows: Collection[str]):
     """``names``' `EpsReading`s and eps sizes, as `size_eps` reads them but per entry exactly where ``rows`` (as
     executed: `validate`'s damped rows); None where refused."""
-    other, scale = _at_other_scale(d), _other_scale(d)
-    labelled, sized = (labelled_eps_readings(d, optimizer, names, other, scale, rows),
-                       eps_readings(d, optimizer, names, other, scale, rows))
-    return None if labelled is None or sized is None else (labelled[0], sized[0])
+    read = eps_readings(d, optimizer, names, _at_other_scale(d), _other_scale(d), rows)
+    return None if read is None else (read[2], read[0])
 
 
 def _other_scale(d: Derivation) -> GradientScale:
@@ -3162,10 +3169,10 @@ def size_eps(d: Derivation, optimizer, names: list[str], other: Derivation | Der
     (`Derivation.eps_sized`). Returns those it may still damp (`EPS_DAMPED_ONSET`): unsized, or below their size in the
     damped recurrence those change."""
     d.eps_sized = optimizer
-    read = eps_readings(d, optimizer, names, other, _other_scale(d)) if names else ({}, ReadRegimes({}))
+    read = eps_readings(d, optimizer, names, other, _other_scale(d)) if names else ({}, ReadRegimes({}), {})
     if read is None:
         return names
-    sizes, regimes = read
+    sizes, regimes, _ = read
     d.stated = regimes.added_to(d.stated)     # every parameter a reading sizes rests on its regimes
     d.param_stated = regimes.merged(d.param_stated)
     for name, size in sizes.items():

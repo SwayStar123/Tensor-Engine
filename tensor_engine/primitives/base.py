@@ -518,6 +518,12 @@ class Primitive:
         count none of them is has an unknown base value."""
         return ()
 
+    def layer_spread(self, op: Op) -> Mono | None:
+        """How far below its representative layer's gradient (the one the rules read) the op's parameter's gradient sits
+        at its smallest layer, where the layers of a block differ in what they read (an exponent <= 0); None: every
+        layer reads it. eps, shared by the layers, is sized there (`solve.labelled_eps_readings`)."""
+        return None
+
     def eps_moment(self, op: Op, ins: list[Mono]) -> tuple[Mono, float | None] | None:
         """(the scale of the quantity this op adds a fixed epsilon to, from its inputs' scales; that epsilon over the
         quantity's base value with every base constant at 1, None: unknown), None: no epsilon."""

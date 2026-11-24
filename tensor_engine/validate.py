@@ -198,6 +198,7 @@ class Check:
     undetermined: str | None = None     # why the derivation has no exponent over the range (engine NaN); never passes
     ceiling: float | None = None    # a lower bound's far edge (a damped row's larger step reading): gated above
     incomplete: str | None = None   # what the check cannot cover (a damped row's sizing reading outside its steps)
+    unmeasured: str | None = None   # a damped row's units its dtype cannot resolve: shown, never a pass
     uncalibrated: str | None = None     # finite-window null missing: measurement only, no agreement/separation gate
 
     @property
@@ -303,7 +304,8 @@ class Check:
             side = f" ({self.bound.side} bound)" + (f" [`{self.bound.stated.name}`]" if self.bound.stated else "")
         return (f"{self.quantity:7s} {self.name:16s} engine {self.engine:+.2f} measured {self.measured:+.2f} "
                 f"se {self.se:.3f}{side}" + (f" (uncalibrated: {self.uncalibrated})" if self.uncalibrated else "")
-                + (f" (incomplete: {self.incomplete})" if self.incomplete else ""))
+                + (f" (incomplete: {self.incomplete})" if self.incomplete else "")
+                + (f" ({self.unmeasured})" if self.unmeasured else ""))
 
 
 def n_tests(checks: Sequence[Check]) -> int:
@@ -313,8 +315,8 @@ def n_tests(checks: Sequence[Check]) -> int:
 
 def gate(checks: Sequence[Check], allowance: float, level: float | None = None) -> tuple[list[str], list[str]]:
     """The checks failing at a finite-size ``allowance`` (`Check.failure`, underpowered or not), and, of the others, the
-    underpowered ones (k se above the allowance: their noise would hide a deviation it admits) with the seeds the power
-    rule needs; k from ``level`` (default ERROR_RATE split over the tests, `n_tests`, `Check.margin`). An upper bound's
+    unresolved: the underpowered ones (k se above the allowance: their noise would hide a deviation it admits) with the
+    seeds the power rule needs, and a damped row with units at roundoff (`Check.unmeasured`); k from ``level`` (default ERROR_RATE split over the tests, `n_tests`, `Check.margin`). An upper bound's
     floor and a lower bound's ceiling are second one-sided tests at the same level, so they count in that split."""
     level = ERROR_RATE / max(n_tests(checks), 1) if level is None else level
     failing, underpowered = [], []
@@ -324,6 +326,8 @@ def gate(checks: Sequence[Check], allowance: float, level: float | None = None) 
         elif (n := c.seeds_needed(allowance, level)) is not None:
             underpowered.append(f"{c}: underpowered, k se {c.margin(level):.2f} > allowance {allowance:.2f}: "
                                 f"needs ~{n} seeds")
+        elif c.unmeasured is not None:
+            underpowered.append(str(c))
     return failing, underpowered
 
 
@@ -812,7 +816,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                              f"added {sorted(map(str, rules.keys() - rendered))}")
     out, executed = {}, {}
     earliest = earliest_layer(graph)
-    blocks, keyed = slice_rows(d), set()
+    blocks, keyed, unread = slice_rows(d), set(), {}
     for ratio in ratios:
         shape = Shape(base, _ratios(axis, ratio), base_depth)
         T = executed[ratio] = _positions(seq, positions, shape.ratios)
@@ -869,8 +873,14 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                 before = {n: [x.detach().clone() for x in xs] for n, xs in rec.items()}
                 opt.step()
                 damped.append(damped_sizes(opt, _layer_name))
-                for name, size in smallest_damped(damped, blocks).items():
-                    acc.setdefault(("damped", name), []).append(size)
+                sizes, roundoff = smallest_damped(damped, blocks)
+                if any(roundoff.values()):
+                    wide = _damped_float64(graph, d, rules, shape, init_law, seed, step, batch, T, single, optimizer,
+                                           base_lr, base_eps / seq, base_betas, blocks)
+                    for name, unit in resolved_roundoff(sizes, roundoff, wide):
+                        unread.setdefault(name, set()).add((ratio, unit))
+                for name, size in sizes.items():
+                    acc.setdefault(("damped", name), []).append(tuple(size))
                 keyed |= row_keyed(damped)
                 _set_rng_states(masks)
                 held.rewind()
@@ -885,7 +895,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     x = np.log(np.array(ratios, dtype=float))
     if positions.get(axis) != 0:   # the executed (rounded) positions, in units of the axis
         x = np.log(np.array([executed[r] for r in ratios], dtype=float)) / float(positions.get(axis))
-    return d, rules, out, Executed(tuple(x), first, frozenset(keyed), optimizer, step)
+    return d, rules, out, Executed(tuple(x), first, frozenset(keyed), optimizer, step, _at_roundoff(unread))
 
 
 def slice_rows(d: Derivation) -> dict[str, list[tuple[Fraction, Fraction]] | str]:
@@ -942,8 +952,8 @@ def damped_units(layers: list[tuple], blocks) -> list[float | None]:
     """One parameter's damped statistic at one step per independently executed unit (each layer, each use: a stack's
     member, a max of uses' group; each row slice (``blocks``: `slice_rows`) of a use keeping the parameter's rows; each
     quantity: one eps damps them all), in a fixed order: the self-weighted mean (`damped.Sizes`); None where nothing is
-    damped: a zero gradient, or one at roundoff, below sqrt of its dtype's unit roundoff of the quantity's largest unit
-    (an exact cancellation, as a layer reading identical copies)."""
+    damped (a zero gradient); `AtRoundoff` below sqrt of its dtype's unit roundoff of the quantity's largest unit, which
+    one dtype cannot tell from an exact cancellation (`resolved_roundoff`)."""
     units = [(i, use.size(mask), use.roundoff) for engine_rows, quantities in layers
              for i, uses in enumerate(quantities) for use, mask in _unit_rows(uses, engine_rows, blocks)]
     if not all(size is None or math.isfinite(size) for _, size, _ in units):
@@ -951,7 +961,27 @@ def damped_units(layers: list[tuple], blocks) -> list[float | None]:
     largest: dict[int, float] = {}
     for i, size, _ in units:
         largest[i] = max(largest.get(i, 0.0), size or 0.0)
-    return [None if size is None or size < math.sqrt(roundoff) * largest[i] else size for i, size, roundoff in units]
+    return [AtRoundoff(size) if size is not None and size < math.sqrt(roundoff) * largest[i] else size
+            for i, size, roundoff in units]
+
+
+def _damped_float64(graph, d, rules, shape, init_law, seed, step, batch, T, single, optimizer, base_lr, eps, base_betas,
+                    blocks):
+    """`measure`'s seed rerun in float64 through ``step``, its damped units only (`smallest_damped`): the same draws."""
+    torch.manual_seed(seed)
+    model = GraphModel(graph, d, rules, shape, init_law=init_law).double()
+    opt = EngineOptimizer(param_groups(model, base_lr, eps, optimizer=optimizer, base_betas=base_betas),
+                          record_damping=True)
+    damped = []
+    for _ in range(step):
+        inputs = {name: x.double() if x.is_floating_point() else x for name, x in _inputs(graph, shape, batch, T).items()}
+        targets = torch.randint(0, _classes(graph, shape), (batch, T)) if single else None
+        opt.zero_grad()
+        logits, _ = model(None, inputs=inputs)
+        mean_loss(graph, logits, targets, batch).backward()
+        opt.step()
+        damped.append(damped_sizes(opt, _layer_name))
+    return smallest_damped(damped, blocks)
 
 
 def row_keyed(steps: list[dict[str, list[tuple]]]) -> set[str]:
@@ -960,15 +990,52 @@ def row_keyed(steps: list[dict[str, list[tuple]]]) -> set[str]:
             if any(use.rows for _, quantities in layers for uses in quantities for use in uses)}
 
 
-def smallest_damped(steps: list[dict[str, list[tuple]]], blocks: Mapping) -> dict[str, tuple[float, ...]]:
+def smallest_damped(steps: list[dict[str, list[tuple]]], blocks: Mapping
+                    ) -> tuple[dict[str, list[float]], dict[str, dict[int, float]]]:
     """Each parameter's units' damped statistics (`damped_units`) at their smallest over ``steps`` (each
-    `damped_sizes`), where eps damps most; inf where a unit damped nothing."""
+    `damped_sizes`), where eps damps most, inf where a unit damped nothing or is at roundoff; and its units at roundoff
+    at some step, at their smallest there."""
     found: dict[str, list[float]] = {}
+    roundoff: dict[str, dict[int, float]] = {}
     for step in steps:
         for name, layers in step.items():
-            sizes = [math.inf if size is None else size for size in damped_units(layers, blocks.get(name))]
+            units = damped_units(layers, blocks.get(name))
+            low = roundoff.setdefault(name, {})
+            for i, size in enumerate(units):
+                if isinstance(size, AtRoundoff):
+                    low[i] = min(low.get(i, math.inf), size)
+            sizes = [math.inf if size is None or isinstance(size, AtRoundoff) else size for size in units]
             found[name] = sizes if name not in found else list(map(min, found[name], sizes))
-    return {name: tuple(sizes) for name, sizes in found.items()}
+    return found, roundoff
+
+
+def resolved_roundoff(sizes: dict[str, list[float]], roundoff: dict[str, dict[int, float]], wide) -> set[tuple]:
+    """Each unit at roundoff (`smallest_damped`) read again in float64 (``wide``: `smallest_damped` of the same seed's
+    steps there): an exact cancellation shrinks with the dtype (below half its float32 value, or nothing damped), so
+    damps nothing and stays inf; one within the float32 value's size of it is real, and ``sizes`` takes it (an
+    over-damped unit is gated); else (larger in float64) it stays unmeasured. Returns the (parameter, unit) pairs unmeasured."""
+    wide_sizes, wide_roundoff = wide
+    unmeasured = set()
+    for name, units in roundoff.items():
+        for unit, low in units.items():
+            again = wide_roundoff[name].get(unit, wide_sizes[name][unit])
+            if again == math.inf or again < low / 2:
+                continue
+            if abs(again - low) < low:
+                sizes[name][unit] = again
+            else:
+                unmeasured.add((name, unit))
+    return unmeasured
+
+
+class AtRoundoff(float):
+    """A damped unit's statistic below what its dtype resolves (`damped_units`)."""
+
+
+def _at_roundoff(unread: dict[str, set[tuple[float, int]]]) -> dict[str, str]:
+    """Each damped row's units at roundoff, as `Check.unmeasured` names them."""
+    return {name: "unmeasured (at roundoff): " + ", ".join(f"unit {unit} at ratio {ratio:g}" for ratio, unit in
+                                                           sorted(found)) for name, found in unread.items() if found}
 
 
 def limiting_unit(per_seed: list[tuple[float, ...]]) -> list[float]:
@@ -1026,6 +1093,7 @@ class Executed:
     row_keyed: frozenset[str] = frozenset()     # the parameters whose damped quantity is per entry as executed
     optimizer: Optimizer | None = None      # the optimizer executed (its eps is what the damped rows check)
     steps: int = 1          # the steps the damped statistic is the smallest over
+    at_roundoff: Mapping[str, str] = field(default_factory=dict)    # a damped row's units at roundoff (`Check.unmeasured`)
 
 
 def conformance(graph, optimizer, axis: str, ratios=DEFAULT_RATIOS, base: dict | None = None,
@@ -1124,7 +1192,8 @@ def held_reading(d: Derivation) -> Derivation:
 
 def _reading_label(reading: EpsReading) -> str:
     where = f"{reading.scale} scale" if reading.step is None else f"step {reading.step} ({reading.bracket})"
-    return where if reading.slice is None else f"{where}, slice {reading.slice}"
+    where = where if reading.slice is None else f"{where}, slice {reading.slice}"
+    return f"{where}, at its smallest layer (a bound)" if reading.smallest_layer else where
 
 
 def damped_bounds(d: Derivation, optimizer, rules, names, executed: Executed, axis, ratios,
@@ -1133,7 +1202,8 @@ def damped_bounds(d: Derivation, optimizer, rules, names, executed: Executed, ax
     (`solve.executed_eps_readings`). Two-sided where the rendered eps is not that sizing (it rests on readings the step
     does not make), or where it is an observed reading: at the init gradient ``scale``, an onset step's the measurement
     covers (``executed.steps``, the recurrence from init), both brackets alike there; at the training scale, that
-    scale's. Else LOWER, eps sized on a reading not observed (the other scale, a later step, one bracket only): ceiled
+    scale's. Else LOWER, eps sized on a reading not observed (the other scale, a later step, one bracket only, a bound
+    at a block's smallest layer): ceiled
     at the observed readings' (the steps' larger bracket), and its coverage reported incomplete."""
     read = executed_eps_readings(d, optimizer, names, executed.row_keyed)
     found = {}
@@ -1152,6 +1222,8 @@ def damped_bounds(d: Derivation, optimizer, rules, names, executed: Executed, ax
             continue
         observed: dict[int, dict[str, list]] = {}       # per step (one, at the training scale), per bracket
         for reading in readings:
+            if reading.smallest_layer:
+                continue        # a bound on the smallest layer, not a reading the run makes
             if scale is GradientScale.INIT and reading.step is not None and reading.step <= executed.steps:
                 observed.setdefault(reading.step, {}).setdefault(reading.bracket, []).append(reading.gradient)
             elif scale is not GradientScale.INIT and reading.scale == scale.value:
@@ -1252,6 +1324,11 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                 f"its derived exponent rests on rule requirements violated along {axis}, so bounds nothing: "
                 f"{[v.issue for v in unsound[key]]}")))
             continue
+        if quantity == "damped" and (above := one_sided.get(("param", name))) is not None and above.side == UPPER:
+            checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), undetermined=(
+                f"its eps is sized on a gradient the derivation only bounds above, so it may damp every step: "
+                f"{above.why}" + (f" [`{above.stated.name}`]" if above.stated else ""))))
+            continue
         if key in crossed or eps_crossed.get(name) and quantity == "damped":
             found = crossed[key] if key in crossed else eps_crossed[name]
             checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), undetermined=(
@@ -1268,7 +1345,8 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                 bound, floor = None, None       # its attained part leads over these ratios: two-sided here
         stated = d.stated + (gradient_regimes if quantity in ("grad", "param") else ())
         checks.append(Check(quantity, name, engine, f.slope, f.se, len(seeds[0]), bound, floor,
-                            stated=tuple(dict.fromkeys(stated)), ceiling=ceiling, incomplete=incomplete))
+                            stated=tuple(dict.fromkeys(stated)), ceiling=ceiling, incomplete=incomplete,
+                            unmeasured=executed.at_roundoff.get(name) if quantity == "damped" else None))
     return checks
 
 
@@ -1528,7 +1606,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
     reference_positions = frozenset(position for position, role in positions.values() if role is not None)
     roles_at = {base_positions[node]: roles for node, roles in traced.loss_roles.items()}
     counted = counted_uses(d, optimizer, rank_one_lifts(d, axis, optimizer) if steps == 1 else {})
-    blocks, keyed = slice_rows(d), set()
+    blocks, keyed, unread = slice_rows(d), set(), {}
     eps = None                  # base_eps / T at the first ratio's build, then held (as `measure`'s base seq)
     out, rows = {}, set()
     previous_multipliers = dict(_MULTIPLIERS)
@@ -1594,8 +1672,10 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                                 acc.setdefault(("param", name), []).append(float(np.mean(ms)))
                         opt.step()
                         damped.append(damped_sizes(opt, traced.engine_name))
-                    for name, size in smallest_damped(damped, blocks).items():
-                        acc.setdefault(("damped", name), []).append(size)
+                    sizes, roundoff = smallest_damped(damped, blocks)
+                    for name, size in sizes.items():
+                        acc.setdefault(("damped", name), []).append(tuple(size))
+                        unread.setdefault(name, set()).update((ratio, unit) for unit in roundoff[name])
                     keyed |= row_keyed(damped)
                     changed = [name for name, p in model.named_parameters() if name in held_fixed
                                and not torch.equal(p, held_fixed[name])]
@@ -1619,7 +1699,8 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
         _MULTIPLIERS.clear()
         _MULTIPLIERS.update(previous_multipliers)
     first = optimizer if steps == 1 and len(rows) == 1 else None
-    return out, Executed(tuple(np.log(np.array(ratios, dtype=float))), first, frozenset(keyed), optimizer, steps)
+    return out, Executed(tuple(np.log(np.array(ratios, dtype=float))), first, frozenset(keyed), optimizer, steps,
+                         _at_roundoff(unread))
 
 
 def module_conformance(build: Callable, example: Callable, traced, derivation: Derivation, rules: Mapping,

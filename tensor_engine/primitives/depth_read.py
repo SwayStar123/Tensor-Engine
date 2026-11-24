@@ -196,6 +196,11 @@ class DepthRead(Primitive):
         from ..solve import profiled_reads       # cycle: solve imports the primitives
         return (EARLY_READS,) if op.output.name in profiled_reads(d.graph) else ()
 
+    def layer_spread(self, op):
+        """`QUERY_UPDATE`: the rules read the query at the representative block, whose read is the state over its n
+        sources; block 1's reads one, so its query's gradient is the representative's over n."""
+        return -semantics.quantity(SOURCES, op) if op.param is not None and op.param.trainable else None
+
     def eps_moment(self, op, ins):
         return functools.reduce(Mono.min, ins) * 2, KEY_EPS      # each source's keys divide by sqrt(ms + eps)
 
