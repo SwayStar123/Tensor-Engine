@@ -1,0 +1,287 @@
+"""Decisions made on floats, against an independent reference: exact `Fraction` arithmetic or mpmath at 60 digits.
+Inputs are drawn at extremes (near ties built exactly, tiny and huge magnitudes, betas near 1); each test asserts the
+exact decision, and records in its docstring the input master's float code got wrong."""
+from __future__ import annotations
+
+import itertools
+import math
+import random
+from fractions import Fraction
+from types import SimpleNamespace
+
+import mpmath as mp
+import numpy as np
+import pytest
+
+from tensor_engine import lipschitz as L, lipschitz_growth as G
+from tensor_engine.calculus import MomentStatistic, _meeting, memoryless
+from tensor_engine.compounding import Base, GroupExponents, flush_gradient, onsets
+from tensor_engine.crossover import BaseCount
+from tensor_engine.exponents import Mono
+from tensor_engine.formats import FP16, FP32
+from tensor_engine.linear_filter import Filter
+from tensor_engine.max_norm import bound, solves
+from tensor_engine.min_width import _residual_shape
+from tensor_engine.netsor import MatMul, Nonlin
+from tensor_engine.param_geometry import ParamNorm
+from tensor_engine.precision.stagnation import StepLaw, stall_ratio, unchanged_fraction
+from tensor_engine.sde import CertificateStatus, Exposure, TrainingScale, Undetermined, _fixed_offset_assumption
+from tensor_engine.seeded import momentum_log_growth
+from tensor_engine.step_constants import chi_mean, gamma_ratio, gamma_root_var
+from tensor_engine.unit_ball import UnitBall
+from tensor_engine.tp.nulltest import FIRST_BUDGET, GROWTH, threshold
+from tensor_engine.use_kernels import Uses, coherence, equicorrelated
+
+mp.mp.dps = 60
+
+
+def _nearest_float(x: Fraction, step: int = 0) -> float:
+    f = float(x)
+    for _ in range(abs(step)):
+        f = math.nextafter(f, math.inf if step > 0 else -math.inf)
+    return f
+
+
+def test_offset_verdict_is_exact():
+    """Master: rho3 = 0.1, one tap, constant 1, D = 9, B = 3, eps_bias = 0.2: the float lhs 0.20000000000000004 gave
+    FAILED, the exact 2 Fraction(0.1) = Fraction(0.2) <= eps_bias is PASSED."""
+    rng = random.Random(1)
+    for _ in range(300):
+        a, b = rng.choice([(3.0, 4.0), (5.0, 12.0), (8.0, 15.0), (7.0, 24.0), (1.0, 0.0)])
+        s2 = Fraction(a) ** 2 + Fraction(b) ** 2
+        s3 = Fraction(a) ** 3 + Fraction(b) ** 3
+        root = Fraction(math.isqrt(int(s2)))
+        tau = s3 / root ** 3
+        rho3 = rng.choice([0.1, 0.3, 0.7, rng.random()]) * 10.0 ** rng.randint(-3, 1)
+        batch, k = rng.randint(1, 9), rng.randint(1, 9)
+        constant, root_constant = rng.choice([(Fraction(1), 1), (Fraction(4), 2), (Fraction(1, 4), Fraction(1, 2))])
+        lhs = 2 * Fraction(rho3) * tau * root_constant * k / (constant * batch)
+        eps = _nearest_float(lhs, rng.choice([-1, 0, 0, 1]))
+        scale = TrainingScale(innovations=None, rho3=rho3, eps_bias=eps,
+                              axis_ranges=(("batch", batch, batch), ("tokens", k * k, k * k)))
+        data = SimpleNamespace(entrywise=True, centring_claims=(), momentum_filter=lambda betas: Filter((a, b)))
+        _, status = _fixed_offset_assumption(data, scale, (0.9, 0.99), Exposure(Mono(), constant))
+        expected = CertificateStatus.PASSED if lhs <= Fraction(eps) else CertificateStatus.FAILED
+        assert status is expected, (a, b, rho3, batch, k, constant, eps)
+
+
+def _corner_signs(r, powers, points):
+    denominator = math.lcm(*(p.denominator for p in powers.values()), 1)
+    signs = []
+    for at in points:
+        value = Fraction(r) ** denominator
+        for axis, p in powers.items():
+            value *= Fraction(at[axis]) ** int(p * denominator)
+        signs.append((value > 1) - (value < 1))
+    return signs
+
+
+def test_dominance_is_exact():
+    """Master: A/sigma = nextafter(m) against batch^(-1/2) at batch = m^2 sits one ulp from 1, inside its 1e-12 log
+    tolerance, so it reported 'meet at a boundary' where the ratio is exactly above (or below) 1."""
+    rng = random.Random(2)
+    for _ in range(300):
+        m = rng.randint(1, 3000)
+        r = _nearest_float(Fraction(m), rng.choice([-2, -1, 0, 1, 2]))
+        low = float(m * m) if rng.random() < 0.5 else float(rng.randint(1, m * m))
+        axes = (("batch", low, float(m * m)), ("tokens", 1.0, 1.0))
+        scale = TrainingScale(Mono.of(batch=Fraction(-1, 2)), axis_ranges=axes, mean_noise_ratio=r)
+        picked, error = scale._dominant("x", Mono())
+        points = [{"batch": x, "tokens": 1.0} for x in (low, float(m * m))]
+        signs = _corner_signs(r, {"batch": Fraction(-1, 2)}, points)
+        if 0 in signs:
+            assert picked is None and "boundary" in error
+        elif min(signs) < 0 < max(signs):
+            assert picked is None and "cross" in error
+        else:
+            assert error is None and picked == (scale.mean_gradient if signs[0] > 0 else Mono())
+
+
+def test_second_moment_atoms_are_decided_exactly():
+    """Master: gain 0.12945911622973139 and eps = 7.356716261841702e-23 in fp32 gave eps / flush = 1.0 (not > 1)
+    though eps^2 > tiny / (2 gain) exactly; the onsets' values are correctly rounded (master's float pow is not)."""
+    rng = random.Random(3)
+    tiny = FP32.min_subnormal
+    statistic = MomentStatistic("v", Mono(), Mono(), Mono(), (1, 1), damped=True)
+    width = Mono.of(width=1)
+    for _ in range(200):
+        gain = rng.uniform(0.01, 0.9)
+        flush_squared = tiny / (2 * Fraction(gain))
+        eps = _nearest_float(flush_squared, rng.choice([-1, 0, 1]))
+        e = GroupExponents(Mono(), Mono(), width, width, Mono(), statistic)
+        base = Base(update=1e-3, micro_batches=1, one_minus_beta2=gain, gradient_rms=1e-3, eps=eps)
+        found = onsets(e, base, {"width": 64.0}, FP32, 0.5)["flush"]["width"]
+        assert (found is None) == (Fraction(eps) > flush_squared), (gain, eps)
+    for _ in range(200):
+        gain, power = rng.uniform(1e-4, 0.9), rng.choice([Fraction(-1), Fraction(-1, 2), Fraction(2, 3), Fraction(3)])
+        eps, size = 10.0 ** rng.uniform(-30, -5), rng.uniform(1, 1e4)
+        e = GroupExponents(Mono(), Mono(), width, Undetermined("x"), Mono.of(width=power))
+        base = Base(update=1e-3, micro_batches=1, one_minus_beta2=gain, gradient_rms=1e-3, eps=eps)
+        got = onsets(e, base, {"width": size}, FP32, 0.5)["eps"]["width"]
+        flush = mp.sqrt(mp.mpf(tiny.numerator) / tiny.denominator / (2 * mp.mpf(gain)))
+        assert got == float(mp.mpf(size) * (flush / mp.mpf(eps)) ** (1 / mp.mpf(power.numerator) * power.denominator))
+    assert flush_gradient(0.12945911622973139, tiny) == float(mp.sqrt(mp.mpf(tiny.numerator) / tiny.denominator
+                                                                      / (2 * mp.mpf(0.12945911622973139))))
+
+
+def test_structural_zero_of_a_use_trace_is_exact():
+    """Master: S = equicorrelated(4, 1), G = equicorrelated(4, -1/3 + 1e-10): tr(G S) = 1.2e-9 > 0 was zeroed (its
+    1e-9 K tolerance), and a clearly negative -1.2e-11 was zeroed instead of refused."""
+    rng = random.Random(4)
+    s_matrix = equicorrelated(4, 1.0)
+    for _ in range(100):
+        d = rng.choice([-1, 1]) * 10.0 ** rng.uniform(-11.5, -3)
+        g_matrix = equicorrelated(4, -1 / 3 + d)
+        exact = sum(Fraction(x) * Fraction(y) for x, y in zip(g_matrix.ravel(), s_matrix.ravel()))
+        s, g = Uses(s_matrix, 0.0), Uses(g_matrix, 0.0)
+        if exact < 0:
+            with pytest.raises(ValueError, match="negative variance"):
+                coherence(s, g, 1)
+        else:
+            assert abs(coherence(s, g, 1).effective_uses - float(exact)) < 1e-14 < float(exact)
+    assert coherence(Uses(s_matrix, 0.0), Uses(equicorrelated(4, -1 / 3), 0.0), 1).effective_uses == 0.0
+
+
+def test_one_sigma_is_exact():
+    """Master: two blocks whose sigma differ by one ulp (relative 1e-16, inside isclose's 1e-12) were accepted as the
+    same sigma by `_residual_shape`."""
+    rng = random.Random(5)
+    phi = Nonlin("relu", Fraction(1), 0.0)
+
+    def read(name, std, reads):
+        return SimpleNamespace(step=SimpleNamespace(op=SimpleNamespace(output=SimpleNamespace(name=name))),
+                               matrix=MatMul(name, std, 64, (), ()), reads=reads)
+    for _ in range(100):
+        std = rng.uniform(0.01, 1.0)
+        shift = rng.choice([0, 0, 1, -1, 3])
+        other = _nearest_float(Fraction(std), shift)
+        reads = [read("W0", std, ("input", "x")), read("W1", std, ("act", {0: Fraction(1)}, phi, 1.0)),
+                 read("W2", other, ("act", {0: Fraction(1), 1: Fraction(1)}, phi, 1.0))]
+        found = _residual_shape(reads, {2: 1})
+        assert isinstance(found, tuple) == (other == std), (std, other)
+
+
+def test_momentum_log_growth_sign_and_value():
+    """Master: momentum_log_growth(1e-17, 0.0) returned 0.0 (exact growth 1e-17 > 0), so escape_steps raised."""
+    rng = random.Random(6)
+    for _ in range(400):
+        growth = 10.0 ** rng.uniform(-17, -1)
+        beta = rng.choice([0.0, 10.0 ** rng.uniform(-17, -1), 1 - 10.0 ** rng.uniform(-9, -1), rng.random()])
+        decay = rng.choice([0.0, 10.0 ** rng.uniform(-17, -2)])
+        x, e, dec = mp.mpf(math.expm1(growth)), 1 - mp.mpf(beta), mp.mpf(decay)
+        y, d = x - e - dec, x - e * dec
+        if y * y + 4 * d < 0:
+            expected = mp.log(mp.mpf(beta) * (1 - dec)) / 2
+        else:
+            expected = mp.log1p((y + mp.sqrt(y * y + 4 * d)) / 2)
+        got = momentum_log_growth(growth, beta, decay)
+        assert (got > 0) == (expected > 0) and (got == 0) == (expected == 0), (growth, beta, decay)
+        assert abs(got - float(expected)) <= 4e-16 * abs(float(expected)), (growth, beta, decay)
+
+
+def test_gamma_ratio_is_accurate_at_large_and_small_shape():
+    """Master: gamma_root_var(1e4, 1e-9) = 103.375 (mpmath 99.99999999999875): the log-gamma difference cancels."""
+    rng = random.Random(7)
+    for _ in range(300):
+        s = 10.0 ** rng.uniform(-12, 18)
+        exact = mp.exp(mp.loggamma(mp.mpf(s) + mp.mpf(1) / 2) - mp.loggamma(mp.mpf(s))) / mp.sqrt(s)
+        assert abs(gamma_ratio(s) / float(exact) - 1) <= 1e-14, s
+    for _ in range(100):
+        k, nu = 10.0 ** rng.uniform(0, 9), 10.0 ** rng.uniform(-12, 3)
+        shape = mp.mpf(k) / nu
+        exact = mp.sqrt(nu) * mp.exp(mp.loggamma(shape + mp.mpf(1) / 2) - mp.loggamma(shape))
+        assert abs(gamma_root_var(k, nu) / float(exact) - 1) <= 1e-14, (k, nu)
+        exact = mp.sqrt(2) * mp.exp(mp.loggamma((mp.mpf(k) + 1) / 2) - mp.loggamma(mp.mpf(k) / 2))
+        assert abs(chi_mean(k) / float(exact) - 1) <= 1e-14, k
+
+
+def test_an_unreachable_stall_level_is_refused():
+    """Master: stall_ratio(FP16, 3e4, GAUSSIAN, 0.99) (the largest stalled fraction is 0.971) returned the bracket's
+    1e-30."""
+    rng = random.Random(8)
+    for _ in range(10):
+        weight = 10.0 ** rng.uniform(0, 5)
+        most = unchanged_fraction(FP16, weight, lambda x: 1.0)
+        with pytest.raises(ValueError, match="not reached"):
+            stall_ratio(FP16, weight, StepLaw.GAUSSIAN, min(most + 0.02 * (1 - most) + 1e-9, 0.9999))
+        level = most * rng.uniform(0.3, 0.9)
+        r = stall_ratio(FP16, weight, StepLaw.GAUSSIAN, level)
+        assert unchanged_fraction(FP16, weight, lambda x: StepLaw.GAUSSIAN.cdf(x / (r * weight))) >= level
+
+
+def test_the_null_threshold_is_an_upper_bound():
+    """Master: epoch 7 (budget 4096 16^7) returned 8.597667604762504, below z = 8.59766760476250..5."""
+    rng = random.Random(9)
+    for k in list(range(40)) + [rng.randint(0, 200) for _ in range(40)]:
+        alpha = rng.choice([0.05, rng.uniform(1e-9, 0.5)]) / 2 ** (k + 1)
+        tests = FIRST_BUDGET * GROWTH ** k
+        z = mp.sqrt(2 * mp.log(2 * mp.mpf(tests) / mp.mpf(alpha)))
+        got = threshold(tests, alpha)
+        assert Fraction(got) >= Fraction(str(z)) > Fraction(math.nextafter(got, -math.inf)), (k, alpha)
+
+
+def test_a_crossover_meeting_is_correctly_rounded():
+    """Master: (b / a) ** (1 / dp) in floats is off by an ulp for many draws."""
+    rng = random.Random(10)
+    for _ in range(400):
+        a, b = rng.randint(1, 10 ** 6), rng.randint(1, 10 ** 6)
+        pa, pb = Fraction(rng.randint(-9, 9), rng.randint(1, 6)), Fraction(rng.randint(-9, 9), rng.randint(1, 6))
+        if pa == pb:
+            continue
+        counts = [BaseCount("x", "x", Mono.of(width=p), n) for p, n in ((pa, a), (pb, b))]
+        exact = (mp.mpf(b) / a) ** (1 / mp.mpf((pa - pb).numerator) * (pa - pb).denominator)
+        assert _meeting(counts[0], counts[1], "width") == float(exact), (a, b, pa, pb)
+
+
+def test_a_filter_has_memory_exactly():
+    """Master: a lag amplitude of 1e-30 (L = 1 + 1e-60) was read as sup L = 1 by `math.isclose`."""
+    class Stub:
+        def __init__(self, a0, lag):
+            self.a0, self.lag = a0, lag
+
+        def lag_response(self, t, uses):
+            out = np.zeros(t)
+            out[0] = self.a0
+            if t > 1:
+                out[1] = self.lag
+            return out
+    rng = random.Random(11)
+    for _ in range(50):
+        lag = rng.choice([0.0, 10.0 ** rng.uniform(-300, -1)])
+        assert memoryless(Stub(rng.uniform(0.1, 10), lag), 1) == (lag == 0.0)
+
+
+def test_a_block_factor_is_one_exactly():
+    """Master: constant parts summing to 1 - 2^-53 (49 * float(1/49)) or 1 + 2^-52 were taken as 1 (isclose 1e-12)."""
+    rng = random.Random(12)
+    stack = L.Stack("s", Mono.of(depth=1), 4, None, None, frozenset(), {})
+    leaf = {"w": G.power(0)}.__getitem__
+    per_block = L.const(0.3, Mono.of(depth=-1))
+    for _ in range(200):
+        c1 = rng.uniform(0.5, 1.0)
+        c2 = _nearest_float(1 - Fraction(c1), rng.choice([-1, 0, 0, 1]))
+        factor = L.const(c1) + L.const(c2, Mono.of(width=1)) + per_block
+        got = G.blocks_product(factor, stack, {"depth": 1}, leaf)
+        total = Fraction(c1) + Fraction(c2)
+        if total == 1:
+            assert got == G.power(0)
+        elif total > 1:
+            assert got.kind == "faster"
+        else:
+            assert "contract" in got.why
+
+
+def test_a_log_bound_is_at_most_one_exactly():
+    """Master: `max_norm.solves` read a log bound as 0 below 1e-12; the sign of sum q_i log n_i is now decided exactly
+    (ties by the integers' powers, the rest by the reference's 60 digits)."""
+    rng = random.Random(13)
+    slice_ = (Fraction(0), Fraction(1))
+    for kinds in itertools.permutations(("spectral", "sign", "columns", "rows"), 2):
+        uses = tuple(ParamNorm(kind, "r", governs=i == 0, slice=slice_) for i, kind in enumerate(kinds))
+        balls = [UnitBall.of(kind, False) for kind in kinds]
+        for _ in range(60):
+            rows = rng.choice([rng.randint(1, 4096), rng.randint(1, 64) ** 2])
+            cols = rng.choice([rows, rng.randint(1, 4096), rng.randint(1, 64) ** 2])
+            view = (mp.log(rows), mp.log(cols))
+            span = max(bound(ball, balls[0], view, view) for ball in balls)
+            assert solves(uses, rows, cols) == (span > mp.mpf(10) ** -40), (kinds, rows, cols)
