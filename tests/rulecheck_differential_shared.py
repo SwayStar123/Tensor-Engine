@@ -134,7 +134,7 @@ def zero_gain_norm_graph() -> Graph:
 
 def floor_bound_graph() -> Graph:
     """Each norm kind fed below its eps at the base build (a fixed multiplier of base value 1e-8): its rules read the
-    floor-bound branch (`Primitive.floor_bound`)."""
+    floor-bound branch (`primitives.base.floor_bound`)."""
     g = Graph()
     d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1, base_size=32), g.dim("out")
     s = h = g.scale(g.linear(g.input("x", d_in), n, "W_in"), Mono(), "small", base_factor=1e-8)

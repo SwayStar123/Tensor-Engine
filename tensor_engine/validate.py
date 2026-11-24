@@ -51,12 +51,12 @@ from .onset import gradient_tracked, onset
 from .param_geometry import LOOKUP_ENCODINGS, ParamGeometry, is_lookup_input
 from .parameterization import Gauge, MultiplierFree, parameterize
 from .primitives import of
-from .primitives.base import branch_stated, weights_logits
+from .primitives.base import branch_stated, floor_bound, other_eps, weights_logits
 from .primitives.softmax import plain_rows
 from .rules import reselects
 from .primitives.keymask import objective
 from .provenance import backward_regimes_at, scoped, zero_set
-from .solve import Derivation, derive_for, evaluate_resolved, profiled_reads
+from .solve import Derivation, derive_for, evaluate_resolved, profiled_reads, rests_on
 from .torch_model import AxisRatios, GraphModel, Shape, _Params, param_groups
 from .torch_ops import selection_chooser
 from .torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
@@ -851,7 +851,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     x = np.log(np.array(ratios, dtype=float))
     if positions.get(axis) != 0:   # the executed (rounded) positions, in units of the axis
         x = np.log(np.array([executed[r] for r in ratios], dtype=float)) / float(positions.get(axis))
-    return d, rules, out, Executed(tuple(x), first)
+    return d, rules, out, Executed(tuple(x), first, torch.get_default_dtype())    # `GraphModel` builds in it
 
 
 def earliest_layer(graph) -> frozenset[str]:
@@ -877,9 +877,24 @@ def _first_nonzero(values: list[float]) -> float:
 class Executed:
     """What `measure` ran: each ratio's log size fitted over (the executed positions' along a positions axis), and the
     executed optimizer where the update compared is the first at the derivation's use counts (None: a later one, or
-    positions growing along the axis; `bounds.rank_one_lifts` reads each parameter's `ParamGeometry.uses`)."""
+    positions growing along the axis; `bounds.rank_one_lifts` reads each parameter's `ParamGeometry.uses`), and the
+    dtype whose machine epsilon its default epsilons executed at (None: the traced one's)."""
     x: tuple[float, ...]
     first_step: Optimizer | None
+    dtype: torch.dtype | None = None
+
+
+def _off_branch(d: Derivation, axis: str, dtype) -> dict[tuple[str, str], tuple[str, ...]]:
+    """By row resting on it (`solve.rests_on`), why a run in ``dtype`` is off the branch of a floored divisor whose
+    moment moves along ``axis``: its default epsilon executes at another value than the branch was read against
+    (`other_eps`)."""
+    own = {}
+    for op in d.graph.ops:
+        if branch_stated(op, d) in d.stated and (why := other_eps(op, d, dtype)) is not None:
+            moment = of(op).eps_moment(op, [d.forward[t.name] for t in op.inputs], [None] * len(op.inputs))[0]
+            if moment.get(axis) != 0:
+                own["forward", op.output.name] = (f"{op.output.name}: {why}",)
+    return rests_on(d.graph, own, d.assumptions)
 
 
 def conformance(graph, optimizer, axis: str, ratios=DEFAULT_RATIOS, base: dict | None = None,
@@ -996,6 +1011,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
             other = replace(d.assumptions, gradient_scale=GradientScale(gradient_scale))
             grads = evaluate_resolved(graph, d.scales, other, d.evaluated_factors)
             gradient_regimes = backward_regimes_at(graph, d.assumptions, d.scales, other.gradient_scale, d.params).flat
+    off_branch = _off_branch(d, axis, executed.dtype)
     d = held_reading(d)
     x = np.array(executed.x)
     structural_zero = _structural_zeros(graph)
@@ -1043,6 +1059,10 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
             checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), undetermined=(
                 f"its derived exponent rests on rule requirements violated along {axis}, so bounds nothing: "
                 f"{[v.issue for v in unsound[key]]}")))
+            continue
+        if key in off_branch:
+            checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), undetermined=(
+                f"not derived for this run: {'; '.join(off_branch[key])}")))
             continue
         if key in crossed:
             checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), undetermined=(
@@ -1510,16 +1530,17 @@ def measured(checks: list[Check]) -> set[tuple[str, str]]:
 
 
 def compare(graph, derivation: Derivation, axis: str, ratios, data, rules=None, *, step: int,
-            first_step: Optimizer | None) -> list[Check]:
+            first_step: Optimizer | None, dtype: torch.dtype | None = None) -> list[Check]:
     """`_checks` for another executor's forward / grad / delta RMS ({ratio: {(quantity, name): [value per seed]}}) of
     the change through optimizer step ``step``, and parameter gradients given the rendered ``rules``, against the
     derivation at its own gradient scale; fitted over log ``ratios``. The data must come from passes holding the
     measured step's selections (`HeldSelection`), as `_checks` reads the change rows held. ``first_step``:
-    the executed optimizer where the update compared is the first at the derivation's use counts (`Executed`)."""
+    the executed optimizer where the update compared is the first at the derivation's use counts, ``dtype`` the one
+    the executor's default epsilons ran at (`Executed`)."""
     params = sorted(name for ratio in ratios for quantity, name in data[ratio] if quantity == "param")
     if params and rules is None:
         raise ValueError(f"compare: parameter rows {params} need the rules' multipliers; pass the rendered rules")
-    executed = Executed(tuple(np.log(np.array(ratios, dtype=float))), first_step)
+    executed = Executed(tuple(np.log(np.array(ratios, dtype=float))), first_step, dtype)
     return _checks(graph, derivation, rules, axis, ratios, data, derivation.assumptions.gradient_scale, executed,
                    step=step)
 
@@ -2020,7 +2041,7 @@ def _smallest_ratio(op, executions, below: bool = False) -> tuple[float, int, in
     """(the smallest ratio of a read row's normalising moment to its epsilon over ``executions`` of ``op``, inf for a
     zero epsilon; the rows sampled; those not read: a moment at most the statistic's rounding floor, exactly zero for
     an uncentred one), or why there is none (a non-finite epsilon). ``below``: the smallest ratio of the epsilon to a
-    row's moment instead, every row read. A non-finite moment raises."""
+    row's moment instead, every row read on that side (a zero row is below its floor). A non-finite moment raises."""
     ratios, rows, zero = [], 0, 0
     for xs, w, ctx in executions:
         try:
@@ -2049,10 +2070,11 @@ def _smallest_ratio(op, executions, below: bool = False) -> tuple[float, int, in
     return min(ratios), rows, zero
 
 
-def _row_margins(model, stating: dict, seeds: int, first_seed: int) -> CheckReading:
+def _row_margins(model, stating: dict, seeds: int, first_seed: int, branch: bool = False) -> CheckReading:
     """Per op of ``stating`` (op -> whether its rows are read below their epsilon), each seed's `_smallest_ratio`; an
     op whose sampled rows include zero ones (data-dependent) is partial, one whose inputs as executed are no evidence
-    about the user's data (`model.undeclared`) unmeasured."""
+    about the user's data (`model.undeclared`) unmeasured, as with ``branch`` one a run executes at another epsilon
+    than its branch was read against (`other_eps`)."""
     unmeasured = {op.output.name: why for op in stating if (why := model.undeclared(op)) is not None}
     ops = [op for op in stating if op.output.name not in unmeasured]
     margins: dict[str, list[float]] = {op.output.name: [] for op in ops}
@@ -2066,6 +2088,9 @@ def _row_margins(model, stating: dict, seeds: int, first_seed: int) -> CheckRead
             raise ValueError(f"{type(model).__name__}.executions returned nothing for {', '.join(unread)}")
         for op in ops:
             found = executed[op]
+            if branch and not isinstance(found, str):
+                found = next((why for *_, ctx in found
+                              if (why := other_eps(op, model.derivation, None if ctx is None else ctx.dtype))), found)
             reading = found if isinstance(found, str) else _smallest_ratio(op, found, stating[op])
             if isinstance(reading, str):
                 unmeasured.setdefault(op.output.name, reading)
@@ -2080,10 +2105,10 @@ def _row_margins(model, stating: dict, seeds: int, first_seed: int) -> CheckRead
 
 
 def norm_eps_dominance(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
-    """A diagnostic at init, at the base build: per op with an eps moment (`Primitive.eps_moment`), each seed's
-    smallest ratio of a sampled row's normalising moment to its epsilon (at least 1: every sampled row is above its
-    floor, attenuated by at most 1/2). It is no premise and discharges nothing; the branch the rules read is
-    `floor_branch`'s."""
+    """A diagnostic for users and tests, no premise (the branch the rules read is `floor_branch`'s): at init, at the
+    base build, per op with an eps moment (`Primitive.eps_moment`), each seed's smallest ratio of a sampled row's
+    normalising moment to its epsilon (at least 1: every sampled row is above its floor, attenuated by at most
+    1/2)."""
     d = model.derivation
     return _row_margins(model, {op: False for op in d.graph.ops if of(op).eps_moment(
         op, [d.forward[t.name] for t in op.inputs], [None] * len(op.inputs)) is not None}, seeds, first_seed)
@@ -2091,11 +2116,13 @@ def norm_eps_dominance(model: ShippedModel | UserModule, *, seeds: int = 3, firs
 
 def floor_branch(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
     """`assumptions.floor_branch` checked at init, at the base build: per op stating it, each seed's margin on the side
-    its rules read (`Primitive.floor_bound`): the smallest row moment over its epsilon on the eps-free branch, the
-    epsilon over the largest row moment on the floor-bound one. It validates; it sets no coefficient."""
+    its rules read (`primitives.base.floor_bound`): the smallest row moment over its epsilon on the eps-free branch,
+    the epsilon over the largest row moment on the floor-bound one. Where the base value is not derived the op reads
+    the eps-free branch (stated "not derived"), and this check is the only evidence for that side. It validates; it
+    sets no coefficient."""
     d = model.derivation
-    stating = {op: of(op).floor_bound(op) for op in d.graph.ops if branch_stated(op, d) in d.stated}
-    return _row_margins(model, stating, seeds, first_seed)
+    stating = {op: floor_bound(op) for op in d.graph.ops if branch_stated(op, d) in d.stated}
+    return _row_margins(model, stating, seeds, first_seed, branch=True)
 
 
 floor_branch.checks = CHECKS[floor_branch.__name__]

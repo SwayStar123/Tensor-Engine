@@ -1,6 +1,7 @@
-"""The init attainment certificate of a floored divisor's output side (P402 work item 3: `Primitive.floor_certificate`
-from the row floors of `measurable.Rows`): certified where the init law gives the floor, the scoped statement kept
-everywhere else and for training always. Executed parts: GraphModel, float64, SEEDS seeds."""
+"""The init attainment certificate of a floored divisor's output side (P402 work item 3:
+`primitives.base.floor_certificate` from the row floors of `measurable.Rows`): certified where the init law gives the
+floor, the scoped statement kept everywhere else and for training always. Executed parts: GraphModel, float64, SEEDS
+seeds."""
 import math
 
 import pytest
@@ -11,6 +12,7 @@ from tensor_engine.assumptions import Decision, floor_attained
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.graph import Graph, Reduction
 from tensor_engine.primitives import of
+from tensor_engine.primitives.base import floor_certificate
 from tensor_engine.validate import _model_and_inputs
 from tests.test_norm_eps_dominance import (P402_EPS, SEEDS, WIDTHS, _base_sizes, _derived, _diagnostic, _norm,
                                            _passes, _release_gdn, _scaled_mlp, _slope_failures)
@@ -61,7 +63,7 @@ def _level(d, name: str) -> str | None:
     if not reasons:
         return None
     (level,) = [level for level in (EVERY, SOME) if reasons[0].startswith(f"{name}: {level} of ")]
-    assert reasons[0] == f"{name}: {of(_norm(d, name)).floor_certificate(_norm(d, name), d, 'output')}"
+    assert reasons[0] == f"{name}: {floor_certificate(_norm(d, name), d, 'output')}"
     return level
 
 
@@ -130,7 +132,7 @@ def test_control_a_is_certified_with_every_row_below_eps_while_the_diagnostic_re
         assert found.refuted == ("norm",) and all(r < 1 for r in found.margins["norm"])
     failures = _slope_failures(op, _passes(d, op, batch=4, seq=4), _derived(d, op))
     assert not failures, failures
-    assert "onset" not in of(op).floor_certificate(op, d, "output")
+    assert "onset" not in floor_certificate(op, d, "output")
 
 
 def test_a_growing_moment_below_its_floor_is_certified_with_its_onset_named():
@@ -139,7 +141,7 @@ def test_a_growing_moment_below_its_floor_is_certified_with_its_onset_named():
     d = derive_for(_scaled_mlp(ONE, 1e-9, kind="l2", clamp=True), ADAM)
     op = _norm(d, "norm")
     assert _level(d, "norm") == EVERY
-    assert of(op).floor_certificate(op, d, "output").endswith("past the recorded onset (`solve._eps_crossovers`)")
+    assert floor_certificate(op, d, "output").endswith("past the recorded onset (`solve._eps_crossovers`)")
     assert [c for c in d.crossovers[("forward", "norm")] if c.axis == "width" and c.holds == "below"]
 
 
@@ -321,7 +323,7 @@ def test_a_normalised_residuals_interpolated_row_is_certified_at_a_fixed_depth_o
 
 def test_the_gradient_side_has_no_certificate():
     d = derive_for(_stream(), ADAM)
-    assert all(of(op).floor_certificate(op, d, "gradient") is None for op in d.graph.ops)
+    assert all(floor_certificate(op, d, "gradient") is None for op in d.graph.ops)
 
 
 def test_row_levels_combine_as_conditional_and_as_joint_events():

@@ -3,7 +3,7 @@ residual.
 
 The identities hold for every eps >= 0 and the `*_scaling` Props are pure power identities of the eps-free reading,
 an upper bound at every eps. Where the normalising moment m is at most eps at the base build the rules read the
-other bound, m / (m + eps) <= m / eps (`primitives.norm.through_floor`, `Primitive.floor_bound`); that the branch
+other bound, m / (m + eps) <= m / eps (`primitives.norm.through_floor`, `primitives.base.floor_bound`); that the branch
 read is attained is stated per op (`assumptions.floor_attained`).
 
 Lean: statements generated into `formal/TensorEngine/Generated/Norm.lean`; proofs in

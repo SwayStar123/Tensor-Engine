@@ -6,21 +6,31 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 ## 2026-11-23 — `norm eps dominance` was false on release GDN and unnecessary there; a floored divisor reads its base branch
 
 P402 (referee `results/pro_answers/verify/P402.md`): at init 3.6-6.3% of the position-0 heads of release GDN's output
-norm (eps 1e-6, groups of 8) have a moment below eps at every width, while its forward and gradient slopes stay at the
-derived 0 (`tests/test_norm_eps_dominance.py`, control C). The premise is deleted. A floored divisor is never an exact
-scale symmetry (rho = eps / (m + eps)); its rule is the branch its derived base moment selects (eps-free, or floor-bound:
-D = sqrt(eps), the map linear), the other branch a crossover; both are upper bounds at every eps. What stays stated,
-per op: the base branch where the moment's order is nonzero (checked, `validate.floor_branch`), and that the bound is
-attained (output side; gradient side), at init and in training. The output side at init is derived where every row
-keeps m >= c E m (`measurable.Rows`: fresh rows, a fresh sliced write onto a carried row). No release field became
-premise-free: the fixed-group Q/K and delta-rule output norms, the gradient side and training stay stated, and
-`verification.statuses` is an all-fields union. Carrying min(1, m / eps) as the asymptotic rule was rejected: at
-eps = 1e-12 its branch holds only past ~1e12x the base size. The base moment is derived only through ops whose rule
-gives their output's base value (`Primitive.base_value`: fixed multipliers, fresh weights, unit gains, norms), else the
-eps-free branch is read with an unknown end; an upper bound at or below eps proves floor-bound (a centred statistic).
-A floor-bound norm pins its input (rho ~ 1: no `SCALE`), and its crossover sits on every row resting on the divisor,
-gradient and parameter rows included. A normalised residual has no floor-bound branch: one such block multiplies
-the stream by eps^-1/2.
+norm (eps 1e-6, groups of 8) sit below eps at every width while its slopes stay the derived 0
+(`tests/test_norm_eps_dominance.py`, control C). The premise is deleted.
+
+- Rule: a floored divisor reads the branch its declared base moment selects (eps-free; floor-bound: D = sqrt(eps), the
+  map linear); the other branch is a crossover; both are upper bounds at every eps.
+- The spec's `1/2 min(a, 0)` LP row was replaced by that branch read: at release eps the min's branch holds only past
+  ~1e12x. The branch statement (`floor_branch`, checked by `validate.floor_branch`) is the guard; where the base value
+  is not derived the eps-free branch is read with an unknown end.
+- Base values (`primitives.base.declared_base`) come only from rules that give them: a lookup's row (1), one-hot ids
+  (size^-1/2), dense data (the open constant 1), fixed multipliers, fresh weights, unit gains, unfloored norms, floored
+  norms over a growing entry count (over a fixed count the row moment fluctuates: not derived). An upper bound at or
+  below eps proves floor-bound (a centred statistic).
+- A default eps is read at the traced dtype's; a run in another dtype is unmeasured by the branch check, and
+  conformance reports the rows resting on it as not derived.
+- Stated per op: the branch where the moment's order is nonzero; attainment (output and gradient side, init and
+  training). The output side at init is derived where every row keeps m >= c E m (`measurable.Rows`).
+- A floored norm is never an exact scale symmetry (rho = eps / (m + eps)); consumers that still read one as a symmetry
+  rest on the unchecked stated `norm eps negligible` (init and training in one statement). A floor-bound norm pins its
+  input (no `SCALE`).
+- The crossover sits on every row resting on the divisor, gradient and parameter rows included. DepthRead's keys and
+  the normalised residual lost their previously printed crossover positions (base not derived); a normalised residual
+  has no floor-bound branch (one such block multiplies the stream by eps^-1/2).
+- No release field became premise-free: the fixed-group Q/K and delta-rule output norms, the gradient side and
+  training stay stated.
+
 ## 2026-11-20 — A plain norm stack's final gain and small vocabularies miss the executed first step
 
 `tests/test_first_step_mhc.py` `norm_stack` (embed → norm → MLP → norm → head, no streams), 48 hashed seeds: ln_f's

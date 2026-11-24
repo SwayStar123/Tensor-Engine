@@ -26,9 +26,9 @@ from ..rulelang import semantics
 from .base import (ANY, AT_LEAST, AT_MOST, EXACT, FEATURES, MAPS, PARAM, POSITION, POSITION_WISE, SCALE, Accumulation,
                    Dependence, OwnGains, PositionMap, GatedStatistic, Primitive, per_entry_support, Sums,
                    UnsupportedFirstStepError,
-                   backward_sum, constant_start, floor_ratio, floor_read, gradient_formed, mapped_parameter, passes,
-                   refuse_unknown_gain, rescaled, unit_start, unknown_value, weight_gradient, param_axes, same_axes,
-                   suffix_axes)
+                   backward_sum, constant_start, floor_bound, floor_ratio, floor_read, gradient_formed,
+                   mapped_parameter, passes, refuse_unknown_gain, rescaled, unit_start, unknown_value, weight_gradient,
+                   param_axes, same_axes, suffix_axes)
 
 NORM_PROFILE_FLOOR = Stated(
     "normalisation's profile floor",
@@ -128,7 +128,7 @@ ROOT = Sum(Input(0), L2_LENGTH)
 
 def through_floor(nominal):
     """``nominal`` (the eps-free reading of a quantity with one factor 1 / D) through the divisor D^2 = m + eps or
-    max(m, eps): on the floor-bound branch (`Primitive.floor_bound`: m at most eps at the base build) D is sqrt(eps),
+    max(m, eps): on the floor-bound branch (`floor_bound`: m at most eps at the base build) D is sqrt(eps),
     so it is ``nominal`` times m^1/2 (y = G z / D, ms(y) = W m / D^2; the backward (u_perp + rho u_par) / D); else
     ``nominal``. Each is an upper bound at every eps and under every row law; that it is attained is
     `assumptions.floor_attained`, where its branch ends `solve._eps_crossovers`."""
@@ -216,7 +216,7 @@ class Norm(Primitive):
             if dev is not None:
                 # the Jacobian is G / D times a projection: dJ / J = dD / D = (m / D^2) dx / x, m / D^2 at most
                 # m / eps on the floor-bound branch
-                share = semantics.quantity(ROOT, op, xs) * 2 if self.floor_bound(op) else ONE
+                share = semantics.quantity(ROOT, op, xs) * 2 if floor_bound(op) else ONE
                 terms.append(grads[0] + dev - xs[0] + share)
             gain_dev = sym.param_relative.get(axis)
             if gain_dev is not None:
@@ -310,7 +310,7 @@ class Norm(Primitive):
             centred = {POSITION}
         else:
             centred = set()
-        scale = {SCALE} if position_wise and not self.floor_bound(op) else set()
+        scale = {SCALE} if position_wise and not floor_bound(op) else set()
         # centring one entry leaves 0 whatever it is
         single = _centred_single(op)
         return [passes(out) | centred | scale | ({ANY} if single else set())] + [passes(out)] * (op.param is not None)
@@ -330,7 +330,7 @@ class Norm(Primitive):
     def rescaling(self, op):
         # its gain scales it; degree 0 in x (`exactly_scale_free`, else while its floor is negligible). On the
         # floor-bound branch x is pinned: G x / sqrt(eps) is degree 1 only as m / eps -> 0, which no rule reads
-        if self.floor_bound(op):
+        if floor_bound(op):
             return rescaled(op, {PARAM: 1})
         return rescaled(op, {0: 0, PARAM: 1},
                         stated=None if self.exactly_scale_free(op) else {0: (NORM_EPS_NEGLIGIBLE,)})
@@ -422,7 +422,7 @@ class Norm(Primitive):
         over = op.attrs["over"]
         unit = (op.attrs.get("norm_kind", "rms") == "l2" and op.param is None and over.groups == 1
                 and over.axes is None and op.attrs.get("constant_gain", 1.0) == 1.0)
-        if not unit or self.floor_bound(op):        # at its floor the output is x / eps, below unit
+        if not unit or floor_bound(op):        # at its floor the output is x / eps, below unit
             return None
         return over.extents, self.rescaling(op).stated.get(0, ())
 
@@ -457,15 +457,24 @@ class Norm(Primitive):
         side = AT_MOST if kind == "layer" else AT_LEAST if entries is None else EXACT
         return moment, floor_ratio(_against(op, _eps(op)) / (entries or 1), bases[0]), side
 
+    def dtype_eps(self, op, dtype=None):
+        if not op.attrs.get("default_eps"):
+            return None
+        import torch
+        return op.attrs["eps"] if dtype is None else torch.finfo(dtype).eps
+
     def base_value(self, op, bases):
         """c (m / D^2)^1/2 at the input's base value, an l2 norm's over its root entry count: c a gain starting at 1
-        (`unit_start`) times the constant one. A centred statistic's value is not derived."""
+        (`unit_start`) times the constant one. A centred statistic's value is not derived, nor a floored one's over a
+        fixed entry count: its row moment fluctuates at order 1 and E m / D^2 is below its value at E m (concave)."""
         entries = _summed_entries(op)
         if entries is None or op.attrs.get("norm_kind", "rms") == "layer" or not (op.param is None or unit_start(op)):
             return None
         gain = abs(op.attrs.get("constant_gain", 1.0)) / math.sqrt(entries)
         if not self.floored(op):
             return gain
+        if not provenance.count_grows(op.attrs["over"].size):
+            return None
         ratio = floor_ratio(_against(op, _eps(op)) / entries, bases[0])
         if ratio is None:
             return None

@@ -526,11 +526,10 @@ class Primitive:
         the quantity's: `EXACT`, `AT_MOST` or `AT_LEAST`), None: no epsilon."""
         return None
 
-    def floor_bound(self, op: Op) -> bool:
-        """Whether that quantity is proved at or below its epsilon at the base build: its rules then read the divisor
-        at the epsilon (floor-bound branch), else at the quantity (eps-free)."""
-        found = self.eps_moment(op, [ONE] * len(op.inputs), [declared_base(t) for t in op.inputs])
-        return found is not None and found[1] is not None and found[1] >= 1 and found[2] != AT_LEAST
+    def dtype_eps(self, op: Op, dtype=None) -> float | None:
+        """That epsilon where it is a dtype's machine epsilon (a default): ``dtype``'s, the traced one's without; None:
+        a fixed epsilon, the same in every run."""
+        return None
 
     def base_value(self, op: Op, bases: list[float | None]) -> float | None:
         """Its output's RMS at the base build per unit of the base constants the rules leave open, before its fused
@@ -540,19 +539,6 @@ class Primitive:
     def floor_rows(self, op: Op) -> tuple | None:
         """The trailing dims over which its output's rows carry the floored divisor's moment (None: not derived)."""
         return None
-
-    def floor_certificate(self, op: Op, d, side: str) -> str | None:
-        """Why ``side`` (`assumptions.FLOOR_SIDES`) of this op's floored divisor is attained at init (None: stated):
-        the output side from its rows' floor (`floor_rows`, `measurable.Rows`); the gradient side reads a joint law no
-        row floor gives."""
-        over = self.floor_rows(op)
-        level = measurable.rows(d).of(op.output, over) if side == "output" and over else None
-        if level is None:
-            return None
-        found = self.eps_moment(op, [d.forward[t.name] for t in op.inputs], [declared_base(t) for t in op.inputs])
-        onset = provenance.count_grows(found[0]) and not above_floor(found)
-        return (f"{level} of its output rows keeps m at least a constant times E m at init (`measurable.Rows`)"
-                + (", E m above eps past the recorded onset (`solve._eps_crossovers`)" if onset else ""))
 
     def init_rows(self, op: Op, over: tuple, rows) -> str | None:
         """The floor of its output's rows over the trailing dims ``over`` at init (`measurable.Rows`: EVERY, SOME, or
@@ -567,9 +553,9 @@ class Primitive:
     def eps_statistic(self, op: Op, xs: list, w, ctx) -> tuple | None:
         """`eps_moment` executed (`validate.norm_eps_dominance`): (per entry of each statistic, the quantity the op adds
         its fixed epsilon to, in float64 from its executed inputs ``xs`` as recorded and used parameter ``w``; that
-        epsilon at ``ctx``; the rounding floor at or below which a statistic is a zero one, per entry or 0.0), None
-        where `eps_moment` is. On a user's module ``w`` and ``ctx`` are None (the traced epsilon); a statistic that
-        needs ``w`` then raises `errors.UnsupportedMeasurementError`."""
+        epsilon as traced (`dtype_eps`); the rounding floor at or below which a statistic is a zero one, per entry or
+        0.0), None where `eps_moment` is. On a user's module ``w`` and ``ctx`` are None; a statistic that needs ``w``
+        then raises `errors.UnsupportedMeasurementError`."""
         return None
 
     def tangential_fraction(self, op: Op, use) -> tuple | None:
@@ -1428,8 +1414,8 @@ def above_floor(found: tuple) -> bool:
 
 def declared_base(t: Tensor) -> float | None:
     """``t``'s RMS at the base build per unit of the base constants the rules leave open (the data's scale, the init
-    constants): 1 for a graph input, else its producer's `Primitive.base_value` times its fused multiplier's base
-    value (``base_factor``); None: not derived."""
+    constants): a graph input's declared encoding's (`_input_base`), else its producer's `Primitive.base_value` times
+    its fused multiplier's base value (``base_factor``); None: not derived."""
     from . import of
     found: dict[Tensor, float | None] = {}
     pending = [t]
@@ -1437,7 +1423,7 @@ def declared_base(t: Tensor) -> float | None:
         out = pending[-1]
         op = out.producer
         if op is None:
-            found[pending.pop()] = 1.0
+            found[pending.pop()] = _input_base(out)
         elif missing := [x for x in op.inputs if x not in found]:
             pending += missing
         else:
@@ -1446,12 +1432,43 @@ def declared_base(t: Tensor) -> float | None:
     return found[t]
 
 
+def _input_base(t: Tensor) -> float | None:
+    """A graph input's RMS: a lookup encoding holds one entry 1 among its size (None: a size not declared); dense
+    data's scale is the open base constant 1."""
+    if not is_lookup_input(t):
+        return 1.0
+    sizes = [dim.base_size for dim in t.dims]
+    return None if None in sizes else math.prod(sizes) ** -0.5
+
+
+def floor_bound(op: Op) -> bool:
+    """Whether ``op``'s `Primitive.eps_moment` is proved at or below its epsilon at the base build: its rules then
+    read the divisor at the epsilon (floor-bound branch), else at the quantity (eps-free)."""
+    from . import of
+    found = of(op).eps_moment(op, [ONE] * len(op.inputs), [declared_base(t) for t in op.inputs])
+    return found is not None and found[1] is not None and found[1] >= 1 and found[2] != AT_LEAST
+
+
+def floor_certificate(op: Op, d: Derivation, side: str) -> str | None:
+    """Why ``side`` (`assumptions.FLOOR_SIDES`) of ``op``'s floored divisor is attained at init (None: stated): the
+    output side from its rows' floor (`Primitive.floor_rows`, `measurable.Rows`); the gradient side reads a joint law
+    no row floor gives."""
+    from . import of
+    over = of(op).floor_rows(op)
+    level = measurable.rows(d).of(op.output, over) if side == "output" and over else None
+    if level is None:
+        return None
+    found = of(op).eps_moment(op, [d.forward[t.name] for t in op.inputs], [declared_base(t) for t in op.inputs])
+    onset = provenance.count_grows(found[0]) and not above_floor(found)
+    return (f"{level} of its output rows keeps m at least a constant times E m at init (`measurable.Rows`)"
+            + (", E m above eps past the recorded onset (`solve._eps_crossovers`)" if onset else ""))
+
+
 def floor_premises(op: Op, d: Derivation, side: str) -> tuple[Stated | Decided, ...]:
     """What reading ``side`` of ``op``'s floored divisor as attained rests on (`assumptions.floor_attained`): its init
-    part derived where a certificate gives it (`Primitive.floor_certificate`), stated otherwise; training's stated."""
-    from . import of
+    part derived where a certificate gives it (`floor_certificate`), stated otherwise; training's stated."""
     init = floor_attained(side, op.output.name)
-    why = of(op).floor_certificate(op, d, side)
+    why = floor_certificate(op, d, side)
     return (init if why is None else Decided(init.name, Decision.DERIVED, f"{op.output.name}: {why}"), init.remainder)
 
 
@@ -1484,7 +1501,23 @@ def branch_stated(op: Op, d: Derivation) -> Stated | None:
     if found is None or not found[0].axes:
         return None
     read = ", ".join(f"{name}: {'not derived' if base is None else f'{base:g}'}" for name, base in bases.items())
-    return floor_branch(op.output.name, of(op).floor_bound(op), f"its inputs' declared base values ({read})")
+    eps = of(op).dtype_eps(op) if found[1] is not None else None
+    default = "" if eps is None else f" against its default epsilon at the traced dtype ({eps:g})"
+    return floor_branch(op.output.name, floor_bound(op), f"its inputs' declared base values ({read}){default}")
+
+
+def other_eps(op: Op, d: Derivation, dtype) -> str | None:
+    """Why a run in ``dtype`` (None: the traced one) is off the branch ``op`` states (`branch_stated`): it executes
+    another default epsilon than the one the base moment was read against. None: the same, or none was read."""
+    from . import of
+    read = of(op).dtype_eps(op)
+    if dtype is None or read is None or (run := of(op).dtype_eps(op, dtype)) == read:
+        return None
+    found = of(op).eps_moment(op, [d.forward[t.name] for t in op.inputs], [declared_base(t) for t in op.inputs])
+    if found[1] is None:
+        return None
+    return (f"its branch is read against its default epsilon at the traced dtype ({read:g}); this run executes "
+            f"{dtype}'s ({run:g})")
 
 
 def floor_read(op: Op, d: Derivation, readers: Mapping[Tensor, list[Op]],

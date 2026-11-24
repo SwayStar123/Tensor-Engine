@@ -650,9 +650,10 @@ class Linear(Primitive):
         return MatMul(op.param.name, weight_std(op, ctx) * ctx.factor(op), ctx.numel(side), side, op.param.out_dims)
 
     def base_value(self, op, bases):
-        """Its input's: one use of a fresh zero-mean draw at its base gain, summed without a kernel's padded edges."""
+        """Its input's, a selected column's 1 (`base_gain`): one use of a fresh zero-mean draw at its base gain, summed
+        without a kernel's padded edges."""
         fresh = sign_symmetric_draw(op) and not op.param.tied and op.attrs.get("kernel") is None
-        return bases[0] if fresh else None
+        return (1.0 if _selects(op) else bases[0]) if fresh else None
 
     def base_gain(self, op, ctx):
         """1/sqrt(base fan-in of this use) for dense inputs (CLT), 1 for one-hot graph inputs (token / position ids
