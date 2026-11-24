@@ -1049,6 +1049,7 @@ RESEARCH_AREA_REASONS = {
     "StepShare": "special cases of the step-one attainment, damping-floor and rank-window assumptions (P40); no rule reads them",
     "SignStein": "special cases of the sign-update coherence and noncancellation assumptions (P41); no rule reads them",
     "Programs": "Tensor Programs research semantics, not a shipped rule",
+    "BPLikePlus": "TP2's BP-like NETSOR⊤⁺ master theorem (#398, G2⁺), not a shipped rule",
     "ProgramsAS": "almost-sure forms of the Tensor Programs limits, not a shipped rule",
     "ProgramsMeasurable": ("P76 Thms A/B, the master theorem for Borel polynomially bounded / controlled "
                            "nonlinearities; no rule reads it (all five claims research), not a shipped rule"),
