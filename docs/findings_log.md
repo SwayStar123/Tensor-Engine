@@ -3,6 +3,22 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-24 — The understate gate's held-out over fires were derived finite-size biases read two-sided
+
+Leaving the known-miss runs out of calibration selected (0.08, 0.12) and 4 of 20 held-out runs fired *over* (deviations
+-0.13 to -0.17), identical on master 7c594789e and v43 36fae2e (same seeds and code path). Every fired row (changes of
+`head`, `unembed`, `W_router`, `scores`, `routed`) is reached only by identity crossovers that lower it
+(`sign_update_coherence` at P = batch x positions, `propagation_split` at a fixed fan-out): the derivation gives the
+bias its sign, and the local slopes fade toward the exponent (head -0.40 -> -0.04 over 32x). Neither an engine bug nor
+noise: the gate read those rows two-sided. The gates now gate them on their closed side (`gate._open_side`,
+`crossover.one_side`); known misses leave both halves (`gate.null`). Re-selected on the calibration half: understate
+(0.08, 0.09), mismatch 0.14; held-out fires 0 / 2 of 20 (ceiling 2) and 0 of 20. The 2 over fires left
+(`feature_softmax/width`, forward `routed` and the experts' gradients, -0.11 to -0.13) are the selected softmax weights'
+first-order term in the router logit scale sigma = n^-1/2 (std n^-1 x the CLT base gain): E sum_top w^2 over
+N(0, sigma^2 I_4) logits gives slope -0.119 over 1..32, local -0.17 -> -0.07, as measured, no free constant
+(no crossover marks it, todo O1). At the narrower under band ops seed 175 confirms `W_out15`'s change, downstream of
+the known weight-along-copies `W11` (local slopes rising -0.09 -> +0.33).
+
 ## 2026-11-19 — V4.1's own step on mHC's projection is UnitRMS, which declares no row-block share
 
 With #340, V4.1's preset steps `hc.fn` by RMS-matched Muon (`UnitRMS` over `Orthogonal`), not Balanced, so #334's
