@@ -12,9 +12,10 @@ from tensor_engine import ADAM, TrainingScale, derive_for, export_rules, paramet
 from tensor_engine.calculus import Chain, Rotated
 from tensor_engine.errors import DerivationError, FrontendError
 from tests.cached import cache
-from tensor_engine.topk_dispatch import NOT_ROUTING
+from tensor_engine.topk_dispatch import EXPERT_CHOICE as EXPERT_CHOICE_REFUSAL, NOT_ROUTING
 from tests.frontend_cases_misc import (AXES, DATA, LATENT, DrawnVAE, EdgeList, ExpertChoice, KMaxPooling, LabelDrop,
-                                       SquaredError, TokenMixing, VAE, edge_example, label_example, vae_example)
+                                       SquaredError, TokenMixing, TokenSelection, VAE, edge_example, label_example,
+                                       vae_example)
 from tests.test_frontend_cases import rendered
 
 WIDTHS = (32, 64)
@@ -189,6 +190,17 @@ def test_a_selection_that_routes_nothing_is_not_called_expert_choice(form):
         trace(lambda width: KMaxPooling(width, form), lambda _m: (torch.randint(0, 32, (2, 4)),), (8, 16),
               {"tokens": "BT"})
     assert str(error.value) == message
+
+
+@pytest.mark.parametrize("form", ["prune_index", "prune_gather", "gather", "exp", "softmax"])
+def test_a_token_selection_is_expert_choice_exactly_when_it_routes_a_parameterised_map(form):
+    """Pruning the scorer's own input is not recognised as routing whether it indexes or gathers; a router's selection
+    gathering, or gating through exp or a softmax, a projection of the tokens is expert choice in every spelling."""
+    expected = f"topk: {NOT_ROUTING if form.startswith('prune') else EXPERT_CHOICE_REFUSAL}"
+    with pytest.raises(FrontendError) as error:
+        trace(lambda width: TokenSelection(width, form), lambda _m: (torch.randint(0, 32, (2, 4)),), (8, 16),
+              {"tokens": "BT"})
+    assert str(error.value) == expected
 
 
 # ----- R19, E1: typed and explained refusals --------------------------------------------------------------------------

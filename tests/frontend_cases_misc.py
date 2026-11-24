@@ -236,3 +236,30 @@ class KMaxPooling(nn.Module):
         else:
             pooled = torch.topk(z, 2, dim=1).values.mean(1)
         return self.head(pooled * h.mean(1) if self.form == "gated" else pooled)
+
+
+class TokenSelection(nn.Module):
+    """A top-k over the tokens: a one-output scorer's, keeping the selected tokens of the scorer's input by indexing
+    ("prune_index") or a gather ("prune_gather"), or a router's, its first member's selection gathering a projection's
+    tokens ("gather") or its values gating the projection through exp ("exp") or a softmax ("softmax")."""
+    def __init__(self, width, form):
+        super().__init__()
+        self.form = form
+        self.embed = nn.Embedding(32, width)
+        self.router = nn.Linear(width, 1 if form.startswith("prune") else 4, bias=False)
+        self.up = nn.Linear(width, width, bias=False)
+        self.head = nn.Linear(width, 32, bias=False)
+
+    def forward(self, tokens):
+        h = self.embed(tokens)
+        values, index = torch.topk(self.router(h), 2, dim=1)
+        if self.form == "prune_index":
+            kept = h[torch.arange(h.shape[0])[:, None], index[..., 0]]
+        elif self.form == "prune_gather":
+            kept = torch.gather(h, 1, index[..., :1].expand(-1, -1, h.shape[-1]))
+        elif self.form == "gather":
+            kept = torch.gather(self.up(h), 1, index[..., :1].expand(-1, -1, h.shape[-1]))
+        else:
+            gate = values[..., :1].exp() if self.form == "exp" else F.softmax(values[..., :1], 1)
+            kept = self.up(h)[:, :2] * gate
+        return self.head(kept.mean(1))
