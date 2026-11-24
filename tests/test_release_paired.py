@@ -934,3 +934,25 @@ def test_regret_size_and_power_against_monte_carlo(look, shared):
         measured = rate(gaps)
         assert binomial_interval(verdicts.regret_power(gaps, 1.0, 1.0, seeds, level), DRAWS)[0] <= measured
         assert measured <= binomial_interval(verdicts.regret_power(gaps[:1], 1.0, 1.0, seeds, level), DRAWS)[1]
+
+
+def test_slope_difference_cancels_a_shared_finite_size_drift():
+    """Both arms' optima falling 0.3 octave per doubling (a finite-size drift several τ, as below the vocabulary's loaded
+    token count): SP's absolute test reads it falling, the difference does not; SP falling a further 0.25 is shown
+    below the Engine."""
+    rng = np.random.default_rng(5)
+    seeds = verdicts.drift_seeds(0)
+
+    def curves(slope):
+        minima = [slope * (x - np.mean(AXIS)) for x in AXIS]    # inside the grid
+        losses = landscape(rng, minima, seeds, noise=1e-3)
+        return [(X, [[losses[width][x][seed] for x in X] for seed in seeds]) for width in WIDTHS]
+
+    engine, shared, falling = curves(-0.3), curves(-0.3), curves(-0.55)
+    assert verdicts.drift_look(shared, AXIS, TAU, 0)["falls"]
+    same = verdicts.drift_difference(shared, engine, AXIS, 0)
+    assert not same["falls"] and same["bounds"][0] < 0 < same["bounds"][1]
+    apart = verdicts.drift_difference(falling, engine, AXIS, 0)
+    assert apart["falls"] and apart["bounds"][0] < -0.25 < apart["bounds"][1]
+    with pytest.raises(ValueError, match="reads only its registered looks"):
+        verdicts.drift_difference(falling, engine, AXIS, 1)

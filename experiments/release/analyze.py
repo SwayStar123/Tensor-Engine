@@ -284,6 +284,27 @@ def drift_walk(rows, arch, arm):
     return DriftWalk("FAIL", look, reason, found, curves)
 
 
+def difference_walk(rows, arch):
+    """Gate 2.1's SP test: walk the registered looks of `verdicts.drift_difference` (SP's slope minus the Engine's, on
+    the same seeds); PASS at the first look showing it below 0, FAIL on an invalid curve or the last look, MISSING while
+    the due look's runs of either arm are absent."""
+    axis = [math.log2(width) for width in sweep.PROTOCOL["widths"]]
+    prepares = [_w_blocks(rows, arch, arm) for arm in ("sp", "engine")]
+    for look in range(len(verdicts.DRIFT_LOOKS)):
+        try:
+            sp, engine = (_w_curves(prepare, arch, arm, verdicts.drift_seeds(look))[0]
+                          for prepare, arm in zip(prepares, ("sp", "engine")))
+            found = verdicts.drift_difference(sp, engine, axis, look)
+        except Pending as error:
+            return DriftWalk("MISSING", look, str(error), None, None)
+        except ValueError as error:
+            return DriftWalk("FAIL", look, str(error), None, None)
+        if found["falls"]:
+            return DriftWalk("PASS", look, None, found, sp)
+    reason = f"not shown below 0 by the last look ({verdicts.DRIFT_LOOKS[-1]} seeds)"
+    return DriftWalk("FAIL", look, reason, found, sp)
+
+
 def drift_report(rows, arch, arm, look):
     """`verdicts.drift_look` of one arm at registered look ``look`` (the Engine's slope diagnostic, read at its regret
     walk's deciding look)."""
@@ -350,12 +371,12 @@ def regret_walk(rows, arch):
         except Pending as error:
             return RegretWalk("MISSING", look, str(error), None, None)
         except ValueError as error:
-            return RegretWalk("FAIL", look, f"{arch} engine: {error}", None, None)
+            return RegretWalk("FAIL", look, str(error), None, None)
         if found["shown"]:
             return RegretWalk("PASS", look, None, carried, found)
         if math.inf in found["bounds"]:    # a diverged carried seed stays in every later look: E L(c) = ∞ is final
-            return RegretWalk("FAIL", look, f"{arch} engine: the carried lr diverged at a target width", carried, found)
-    reason = f"{arch} engine: a regret not shown below Δ by the last look ({verdicts.DRIFT_LOOKS[-1]} seeds)"
+            return RegretWalk("FAIL", look, "the carried lr diverged at a target width", carried, found)
+    reason = f"a regret not shown below Δ by the last look ({verdicts.DRIFT_LOOKS[-1]} seeds)"
     return RegretWalk("FAIL", look, reason, carried, found)
 
 

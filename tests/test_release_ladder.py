@@ -52,8 +52,10 @@ def _w_looks(root, variant, blocks):
     """Gate 2.1's later looks the ladder ran in ``variant``: each look an arm's walk reached runs its new seeds on that
     arm's blocks (``blocks``: lrs per seed over the widths)."""
     rows = [row for row in sweep._results(root / "runs") if sweep.in_variant(variant, row)]
-    walks = {"engine": lambda arch: analyze.regret_walk(rows, arch), "sp": lambda arch: analyze.drift_walk(rows, arch, "sp")}
-    reached = [(arm, walks[arm](arch).look) for arch in ("llama", "deepseek") for arm in blocks]
+    reached = []
+    for arch in ("llama", "deepseek"):
+        difference = analyze.difference_walk(rows, arch).look    # reads both arms' seeds
+        reached += [("sp", difference), ("engine", max(difference, analyze.regret_walk(rows, arch).look))]
     added = {f"w-{look}": (verdicts.DRIFT_LOOKS[look] - verdicts.DRIFT_LOOKS[look - 1])
              * sum(blocks[arm] for arm, last in reached if last >= look)
              for look in range(1, len(verdicts.DRIFT_LOOKS))}

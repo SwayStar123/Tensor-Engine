@@ -331,7 +331,8 @@ def test_target_sp_followup_adds_the_best_point_seeds_up_to_the_derived_count(tm
     grid = sweep.generate("small", "T", "target", tmp_path / "runs")
     for arch, count in counts.items():
         runs = [c for c in grid if c["arch"] == arch]
-        assert sorted(c["seed"] for c in runs if c["arm"] == "engine" and not c["engine_hold_betas"] and not c["transfer_source"]) == list(range(2, count + 2))
+        assert sorted(c["seed"] for c in runs if c["arm"] == "engine" and not c["engine_hold_betas"] and not c["transfer_source"]) == (
+            [1] * sweep.TARGET_GRID_POINTS + list(range(2, count + 2)))    # the retuned Engine's seed-1 grid
         assert sorted(c["seed"] for c in runs if c["engine_hold_betas"]) == list(range(2, count + 2))    # paired with the engine's, seed 1 only chooses
     _finish(tmp_path, grid)
     followup = sweep.generate("small", "T", "target-seeds", tmp_path / "runs")
@@ -344,6 +345,13 @@ def test_target_sp_followup_adds_the_best_point_seeds_up_to_the_derived_count(tm
             {**config, "val_loss": (config["log2_lr"] - sweep.PROTOCOL["centres"][config["arch"]]["sp"]) ** 2}
             for config in source
         ])
+    moved = [config for config in grid if config["arch"] == "llama" and config["arm"] == "engine" and config["seed"] == 1]
+    best = sweep.proxy_lr(sweep._results(tmp_path / "runs"), "llama") + 0.5
+    for config in moved:    # the retuned Engine's seed-1 best half an octave above P's lr
+        write_run(tmp_path, config, finished=True, val_loss=(config["log2_lr"] - best) ** 2, test_loss=1.0)
+    retuned = [row for row in sweep.generate("small", "T", "target-seeds", tmp_path / "runs") if row["arm"] == "engine"]
+    assert sorted((row["arch"], row["log2_lr"], row["seed"]) for row in retuned) == [
+        ("llama", best, seed) for seed in range(2, counts["llama"] + 2)]
 
 
 def test_the_target_phase_waits_for_the_users_acceptance_of_the_derived_seed_counts(tmp_path, monkeypatch):
@@ -368,7 +376,8 @@ def test_the_target_phase_waits_for_the_users_acceptance_of_the_derived_seed_cou
     state, due, _, _ = advance.decide(tmp_path, "small")
     assert (state, due.key) == ("submit", "target")
     assert sorted(c["seed"] for c in advance.expected(due, "small", tmp_path) if c["arch"] == "llama" and c["arm"] == "engine"
-                  and not c["engine_hold_betas"] and not c["transfer_source"]) == list(range(2, counts["llama"] + 2))
+                  and not c["engine_hold_betas"] and not c["transfer_source"]) == (
+        [1] * sweep.TARGET_GRID_POINTS + list(range(2, counts["llama"] + 2)))
 
 
 @pytest.mark.parametrize("variant", ["small", "medium"])
@@ -506,11 +515,12 @@ def _kappa_only(monkeypatch):
     monkeypatch.setattr(advance, "expected", lambda due, variant, root: real(due, variant, root) if due.key.startswith("kappa-") or due.key == "target" else [])
 
 
-def test_gate_2_1s_later_looks_then_the_kappa_looks_sit_between_seeds_and_the_target():
+def test_the_kappa_looks_then_gate_2_1s_later_looks_sit_between_seeds_and_the_target():
+    """Gate 2.1's regret needs P's Δ, so the κ looks come first."""
     keys = [due.key for due in advance.BASE]
     assert keys[keys.index("seeds") + 1 : keys.index("target")] == (
-        [f"w-{look}" for look in range(1, len(verdicts.DRIFT_LOOKS))]
-        + [f"kappa-{look}" for look in range(1, len(verdicts.LOOKS) + 1)])
+        [f"kappa-{look}" for look in range(1, len(verdicts.LOOKS) + 1)]
+        + [f"w-{look}" for look in range(1, len(verdicts.DRIFT_LOOKS))])
 
 
 @pytest.mark.parametrize("noise", [0.0, 0.04, 5.0])

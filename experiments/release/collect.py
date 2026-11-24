@@ -298,8 +298,9 @@ def _target_gates(runs):
 
 
 def _arm21(runs, arch, arm):
-    """One arm's gate-2.1 decision as (status, note, its `analyze.drift_walk`): the walk over the registered looks
-    (`verdicts.DRIFT_LOOKS`; per look the compared seeds on each W width's seed-1 block, a compared seed's divergence
+    """One arm's absolute drift-slope decision as (status, note, its `analyze.drift_walk`), which gates nothing:
+    `coupled_optimum`'s power Monte Carlo of the per-arm bounds `verdicts.drift_difference` combines. The walk over the
+    registered looks (`verdicts.DRIFT_LOOKS`; per look the compared seeds on each W width's seed-1 block, a compared seed's divergence
     there a missing loss, a complete width whose seed-mean interpolant has no interior minimum failing); the Engine's
     drift slope shown within ±τ, SP's below 0 (per-width t and sign argmin reaches and the joint t over widths, a test
     reading a missing loss by certified signs, exact, PROTOCOL 2.1)."""
@@ -340,13 +341,25 @@ def _regret21(runs, arch):
     return walk.status, f"{note}; slope diagnostic {slope} in [{low:+.3g}, {high:+.3g}], τ {analyze.drift_tolerance(arch):.3g}"
 
 
+def _difference21(runs, arch):
+    """SP's gate-2.1 decision as (status, note): `analyze.difference_walk`, SP's slope against the Engine's."""
+    walk = analyze.difference_walk(runs, arch)
+    looks = f"look {walk.look} of {len(verdicts.DRIFT_LOOKS)} ({verdicts.DRIFT_LOOKS[walk.look]} seeds)"
+    if walk.found is None:
+        return walk.status, f"{arch} sp − engine slope: {walk.reason} ({looks})"
+    low, high = walk.found["bounds"]
+    slope = "undetermined" if walk.found["slope"] is None else f"{walk.found['slope']:+.3g}"
+    note = f"{arch} sp − engine slope: {looks}, {slope} in [{low:+.3g}, {high:+.3g}]"
+    return walk.status, note + (f"; {walk.reason}" if walk.reason else "")
+
+
 def _gate21(runs):
-    """Gate 2.1 as (status, detail): `_regret21` for the Engine, `_arm21` for SP, per architecture; an arm that fails
-    fails the architecture even while the other's runs are missing (MISSING)."""
+    """Gate 2.1 as (status, detail): `_regret21` for the Engine, `_difference21` for SP, per architecture; an arm that
+    fails fails the architecture even while the other's runs are missing (MISSING)."""
     decided = {}
     for arch in ("llama", "deepseek"):
         decided[arch, "engine"] = _regret21(runs, arch)
-        decided[arch, "sp"] = _arm21(runs, arch, "sp")[:2]
+        decided[arch, "sp"] = _difference21(runs, arch)
     statuses = [_combine([decided[arch, arm][0] for arm in ("engine", "sp")], "FAIL") for arch in ("llama", "deepseek")]
     return _combine(statuses, "FAIL"), "".join(f"; {note}" for _, note in decided.values())
 
@@ -487,8 +500,8 @@ def _stage2(runs, root):
         (
             "2.1 width transfer",
             "Engine's regret of carrying the proxy width's seed-1 lr below Δ at every wider W width (paired t against "
-            "each rival on seed 1's grid, intersection-union, one-sided 0.05), SP's optimum slope below 0 (one-sided "
-            f"0.05); seeds 2..n + 1 at the registered looks n = {verdicts.DRIFT_LOOKS} (look k spends 2^-(k+1) of each "
+            "each rival on seed 1's grid, intersection-union, one-sided 0.05), SP's optimum slope below the Engine's "
+            f"(one-sided 0.05); seeds 2..n + 1 at the registered looks n = {verdicts.DRIFT_LOOKS} (look k spends 2^-(k+1) of each "
             "share); the Engine's slope a diagnostic (PROTOCOL 2.1)" + gate21_detail,
             gate21,
         ),

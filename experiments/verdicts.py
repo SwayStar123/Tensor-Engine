@@ -452,8 +452,8 @@ def joint_reach(curves, weights, regions, level, thresholds):
     per width (grid, seeds × grid losses, a non-finite loss missing), the same seeds, every w_k ≠ 0) that survive the
     joint one-sided t at ``level`` of T_s(m) = Σ_k w_k S'_{s,k}(m_k), a width's term dropped at its grid end opposite
     sign(w_k); −inf where every m is cut. Certified branch and bound over boxes of one piece per width, a box cut only
-    where every slope support is observed; it stops once the bound is on a known side of each of ``thresholds``, erring
-    only outward. Method and level: PROTOCOL "Gate 2.1, size and power"."""
+    where every slope support is observed; it stops once the bound is on a known side of each of ``thresholds`` (None:
+    at its resolution or budget), erring only outward. Method and level: PROTOCOL "Gate 2.1, size and power"."""
     tables = [np.asarray(table, dtype=float) for _, table in curves]
     n = len(tables[0])
     gamma = _gamma(n, max(len(grid) for grid, _ in curves) + len(curves))
@@ -488,7 +488,8 @@ def joint_reach(curves, weights, regions, level, thresholds):
         return complete & _t_cut(kappa, total, spread.T, gamma)
 
     best, evaluated, value = -math.inf, 0, bound(piece, lo, hi)
-    while len(value) and any(best < c <= value.max() for c in thresholds) and evaluated < JOINT_BOXES:
+    while (len(value) and evaluated < JOINT_BOXES
+           and (best < value.max() if thresholds is None else any(best < c <= value.max() for c in thresholds))):
         top = np.argpartition(-value, min(JOINT_BATCH, len(value)) - 1)[:JOINT_BATCH]
         take = top[value[top] > best]
         rest = value > best    # the boxes left pending: a box bounded by the best kept one cannot raise it
@@ -518,12 +519,13 @@ DRIFT_LEVELS = {share: DRIFT_LEVEL.value(share) for share in ("slope", "gap", "j
 too), the joint t over widths, the per-width sign tests (over the W widths)."""
 
 
-def optimum_drift(curves, axis, tolerance, levels=DRIFT_LEVELS, optima=None):
+def optimum_drift(curves, axis, tolerance, levels=DRIFT_LEVELS, optima=None, exact=False):
     """Gate 2.1 on ``curves``, per width (its grid, its seeds × grid losses, a non-finite loss missing): {"slope": the OLS
     slope against ``axis`` of the `point_optimum`s (None where one is), "bounds": one-sided bounds on θ = Σ a_k m*_k
     (`joint_reach` over the box from each width's opposite grid end to its `argmin_reach`, at ``levels``' shares, the
     per-width ones over W), "fixed" / "falls": `drift_verdicts` of the bounds, "assumes": the law the level rests on}.
-    ``optima``, if supplied, are the `point_optimum` results of these same curves in width order.
+    ``optima``, if supplied, are the `point_optimum` results of these same curves in width order; ``exact`` resolves
+    the bounds fully instead of only against ±``tolerance`` and 0.
     Level ≤ LEVEL under any divergence (`claims.DRIFT_LEVEL`) given `assumptions.GAUSSIAN_DRIFT_SEEDS`; method: PROTOCOL
     "Gate 2.1, size and power". `NoOptimum` where a width's grid has fewer than 3 points (seed 1 diverged around its
     best): no interpolant to locate an argmin on."""
@@ -537,7 +539,7 @@ def optimum_drift(curves, axis, tolerance, levels=DRIFT_LEVELS, optima=None):
         optima = [point_optimum(grid, table) for grid, table in curves]
     elif len(optima) != len(curves):
         raise ValueError(f"{len(optima)} optima for {len(curves)} curves")
-    thresholds = {-1: (tolerance,), 1: (tolerance, 0.0)}    # what `drift_verdicts` compares each side's bound with
+    thresholds = {side: None for side in (-1, 1)} if exact else {-1: (tolerance,), 1: (tolerance, 0.0)}    # `drift_verdicts`
     bounds = []
     for side in (-1, 1):
         reach = [argmin_reach(*curves[k], side * np.sign(a[k]), slope_level, gap_level, levels["sign"] / len(used))
@@ -570,6 +572,20 @@ def drift_look(curves, axis, tolerance, look, optima=None):
         raise ValueError(f"look {look} with {sorted({len(table) for _, table in curves})} seeds: gate 2.1 reads only its "
                          f"registered looks {DRIFT_LOOKS}")
     return optimum_drift(curves, axis, tolerance, drift_levels(look), optima=optima)
+
+
+def drift_difference(reference, engine, axis, look):
+    """Gate 2.1's slope difference at registered look ``look``: bounds on θ_ref − θ_E from each arm's `optimum_drift`
+    (``reference``, ``engine``: their curves on the same seeds) at half the look's shares, so the difference keeps
+    them (union bound), resolved fully; "falls": the upper bound below 0. A width-shared finite-size drift (several τ
+    at widths below the vocabulary's loaded token count) cancels in it, an absolute slope does not."""
+    if look not in range(len(DRIFT_LOOKS)) or {len(table) for _, table in [*reference, *engine]} != {DRIFT_LOOKS[look]}:
+        raise ValueError(f"look {look}: gate 2.1 reads only its registered looks {DRIFT_LOOKS}")
+    levels = {share: level / 2 for share, level in drift_levels(look).items()}
+    ref, eng = (optimum_drift(curves, axis, math.inf, levels, exact=True) for curves in (reference, engine))
+    slope = None if None in (ref["slope"], eng["slope"]) else ref["slope"] - eng["slope"]
+    bounds = [ref["bounds"][0] - eng["bounds"][1], ref["bounds"][1] - eng["bounds"][0]]
+    return {"slope": slope, "bounds": bounds, "falls": bounds[1] < 0, "assumes": GAUSSIAN_DRIFT_SEEDS.statement}
 
 
 def regret_bound(carried, rivals, level):

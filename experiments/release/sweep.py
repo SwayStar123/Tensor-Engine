@@ -146,14 +146,15 @@ def kappa_seeds(look):
 
 
 def w_look_seeds(walks, rows, arch, arm):
-    """The seeds gate 2.1's due look adds for one arm (none unless a later look is due), its walk (the Engine's
-    `analyze.regret_walk`, SP's `analyze.drift_walk`) cached in ``walks``."""
-    if (arch, arm) not in walks:
-        walks[arch, arm] = analyze.regret_walk(rows, arch) if arm == "engine" else analyze.drift_walk(rows, arch, arm)
-    walk = walks[arch, arm]
-    if walk.status != "MISSING" or walk.look == 0:
-        return []
-    return verdicts.drift_seeds(walk.look)[verdicts.DRIFT_LOOKS[walk.look - 1]:]
+    """The seeds gate 2.1's due looks add for one arm (none unless a later look is due): the walks reading it
+    (`analyze.difference_walk` both arms, `analyze.regret_walk` the Engine), cached in ``walks``."""
+    if arch not in walks:
+        walks[arch] = {"difference": analyze.difference_walk(rows, arch), "regret": analyze.regret_walk(rows, arch)}
+    seeds = set()
+    for name, walk in walks[arch].items():
+        if (arm == "engine" or name == "difference") and walk.status == "MISSING" and walk.look > 0:
+            seeds |= set(verdicts.drift_seeds(walk.look)[verdicts.DRIFT_LOOKS[walk.look - 1]:])
+    return sorted(seeds)
 
 
 def target_runs(count):
