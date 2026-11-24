@@ -833,11 +833,12 @@ class Traced:
 
     def param_groups(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float], base_lr: float,
                      base_eps: float | None = None, optimizer=None, base_weight_decay: float | None = None,
-                     *, base_betas: tuple[float, float]) -> list[dict]:
+                     *, base_betas: tuple[float, float], base_steps: float | None = None) -> list[dict]:
         """`torch_bridge.param_groups` for the traced module: one group per torch parameter, with its
         engine-scaled lr, betas (``base_betas``, required), eps (``base_eps``, required where the rule scales it) and
         weight decay (0 unless ``base_weight_decay``); with an engine ``optimizer`` descriptor (e.g. a `Sphere`), also
-        how it is updated, for `torch_optim.EngineOptimizer`. ``scale`` must be the one the model is built at."""
+        how it is updated, for `torch_optim.EngineOptimizer`. ``scale`` must be the one the model is built at;
+        ``base_steps`` as `torch_bridge.param_groups` takes it."""
         built, ratios = self._check_built_at(
             model, scale, frozenset(self._axes(rules, ("lr", "eps", "weight_decay", "one_minus_beta1",
                                                        "one_minus_beta2"))))
@@ -847,7 +848,7 @@ class Traced:
         groups = param_groups(params, rules, ratios, base_lr, base_eps,
                               optimizer=optimizer, graph=self.graph, engine_name=self.engine_name,
                               transposed=self.transposed, base_weight_decay=base_weight_decay,
-                              base_betas=base_betas,
+                              base_betas=base_betas, base_steps=base_steps,
                               member_shapes=member_shapes)
         for group in groups:
             group["name"] = original_parameter_name(group["name"])

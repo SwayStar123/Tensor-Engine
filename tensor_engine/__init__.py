@@ -28,6 +28,7 @@ _EXPORTS = {
     "geometry": ("BLOCK_UNIT_RMS", "DEEPSEEK_V41", "HYPERP", "MOONLIGHT", "NGPT", "PRESETS", "SYNTHESIS", "Geometry"),
     "parameterization": ("Gauge", "MultiplierFree", "Rule", "UnitInit", "coefficient_premises", "format_table",
                          "parameterize"),
+    "decay_reading": ("DecayReading", "DecayRun"),
     "rules_data": ("LoadedRules", "export_rules", "load_rules"),
     "exponents": ("Envelope", "Mono"),
     "depth_law": ("DepthFactor", "DepthLaw", "RunCoherence", "depth_factors"),

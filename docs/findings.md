@@ -464,9 +464,13 @@ before they are relied on.
     `sde.regime` derives the noise / signal
     regime from it. Per-parameter moment clocks use graph-derived exposure (dense 1, balanced routed $k/N$), including
     its exact reference constant in numeric certificates. A metric-weighted B_noise for Adam is an unproved extension.
-  - **Weight decay:** one equilibrium-radius principle gives the batch / duration wd and the sphere's no-wd. The
-    default reading "update" reproduces lr·wd by arithmetic; only "init" carries the principle, and the GPU
-    wd-transfer test (open) validates a prediction, not a constant. With momentum the equilibrium radius² is
+  - **Weight decay:** the default reading holds one horizon c = lr·wd·steps for every group; along batch /
+    duration it agrees with the equilibrium radius, and a sphere's radius replaces decay. Where one copy's step is a
+    share X^-ρ < 1 of what it stores (`Rule.step_share`: α < 1 block matrices and pre-norm gains) the horizon, the box
+    and the radius part: a declared run's c chooses the horizon reading below its edge; past it the fixed-point reading
+    needs a run declared coherent, else wd is undetermined in c (`DecayRun`, 2026-11-24; at c = 10 on a label-noise
+    task the horizon reading's optimal base wd was flat over depth, descriptively). The GPU wd-transfer test (open)
+    validates a prediction, not a constant. With momentum the equilibrium radius² is
     K_a = 1 + 2 Σ a^d ρ_d times the per-step reading (≈19× for Adam β1 = 0.9, ≈23× for Muon 0.95; proved, measured
     within 0.5%); the exponents are unchanged at fixed β (findings 2026-10-06). At α = ½ this gives an extra L^½
     hidden-decay factor relative to CompleteP, whose lr·λ decays as L^-½; the two agree at α = 1.
@@ -690,6 +694,8 @@ before they are relied on.
 3. Update "Current beliefs" if the finding changes what is believed.
 
 - [Metamorphic gap (d) is closed on master: a conv bias before BatchNorm stays unstepped through a double transpose](findings_log.md#2026-11-24--metamorphic-gap-d-is-closed-on-master-a-conv-bias-before-batchnorm-stays-unstepped-through-a-double-transpose)
+- [At c = 10 the horizon reading's loss-optimal decay is flat over depth, the fixed-point one's drifts (descriptive)](findings_log.md#2026-11-24--at-c--10-the-horizon-readings-loss-optimal-decay-is-flat-over-depth-the-fixed-point-ones-drifts-descriptive)
+- [A decayed group's radius fell twice as fast as its box; a learnable teacher is the plausible cause](findings_log.md#2026-11-24--a-decayed-groups-radius-fell-twice-as-fast-as-its-box-a-learnable-teacher-is-the-plausible-cause)
 - [A depth read's query gradient counted its sources twice](findings_log.md#2026-11-23--a-depth-reads-query-gradient-counted-its-sources-twice)
 - [Metamorphic rewrites: seven structure-reading gaps, fused slices equal up to exact rescalings](findings_log.md#2026-11-23--metamorphic-rewrites-seven-structure-reading-gaps-fused-slices-equal-up-to-exact-rescalings)
 - [Adam eps along duration: Complete(d)P's sqrt(D) is Malladi's batch rule, a differing assumption](findings_log.md#2026-11-23--adam-eps-along-duration-completedps-sqrtd-is-malladis-batch-rule-a-differing-assumption)

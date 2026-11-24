@@ -282,10 +282,9 @@ class Optimizer:
         step on an exactly scale-invariant weight).
 
         ``radius`` says which scale the equilibrium holds (`DecayRadius`). The default "update" sets radius = step,
-        so ratio = 1 and weight decay times lr is the update scale. Only "init" carries the equilibrium-
-        radius principle's content; a zero-init weight has no init radius and falls back to "update". Experiments
-        validate these predictions; they do not select a constant for this theory-only engine.
-        """
+        so ratio = 1 and lr wd has no width or depth exponent: one decay horizon for every group (where a group's
+        step is below its stored weight, `decay_reading` picks its reading). "init" holds the random-walk radius
+        under incoherent steps; a zero-init weight has no init radius and falls back to "update"."""
         from .sde import Undetermined
         if isinstance(lr, Undetermined):       # (a weight-relative step without a weight scale, `Chain.lr`)
             return lr

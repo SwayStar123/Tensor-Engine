@@ -155,6 +155,47 @@ Fusing q, k, v whose own rules differ is not a bug (GPT, two width-growing heads
 Split and fused differ by an exact rescaling of v against the output projection, with the fused eps at the smallest
 slice's gradient (`parts.row_block_steps`).
 
+## 2026-11-24 — At c = 10 the horizon reading's loss-optimal decay is flat over depth, the fixed-point one's drifts (descriptive)
+
+`experiments/decay_regime.py`: alpha = 1/2 pre-norm transformer on the shipped path, every group decayed, arms built
+through the engine: horizon = no declared run (the default, `decay horizon` stated), fixed point = a run declared
+coherent at each grid point (`DecayRun(..., coherent=True)`, chosen for all six step-share-L^-1/2 groups at every
+cell; with coherent=False every cell is undetermined in c and `param_groups` refuses). A sparse Markov chain with half
+the training labels resampled each step keeps a loss floor (training loss 1.56-1.85 at every depth); that does not
+establish incoherence over the decay window. 3 seeds, wd grid 0.1..1.6 a factor 2 apart, wd* from a quadratic fit in
+log wd; the bracketed ranges are seed-bootstrap percentiles over only 10 distinct resamples (paired across arms; 0 of
+2000 lost an interior optimum or a depth), not calibrated 95% intervals. Slopes are descriptive: the contrast has no
+calibrated null.
+
+| (c, steps) | arm | wd* at depth ratio 1, 2, 4, 8 | slope [bootstrap range] |
+|---|---|---|---|
+| (2, 500) | horizon | 0.306, 0.327, 0.360, 0.371 | 0.096 [0.091, 0.101] |
+| (2, 500) | fixed point | 0.306, 0.342, 0.399, 0.399 | 0.137 [0.114, 0.167] |
+| (10, 2500) | horizon | 0.457, 0.472, 0.459 (to 4) | 0.003 [-0.020, 0.026] |
+| (10, 2500) | fixed point | 0.457, 0.526, 0.577 (to 4) | 0.167 [0.117, 0.250] |
+
+Paired contrast (fixed point minus horizon): +0.040 [0.023, 0.069] at (2, 500), +0.165 [0.092, 0.245] at (10, 2500).
+Detector (an extra L^1/2 on those groups' wd, horizon arm): -0.155 against an expected -0.152 at (2, 500); -0.117
+against -0.199 at (10, 2500), an under-response that weakens the (10, 2500) contrast. The expectation comes from
+curvatures measured on the same runs, so the two are not independent. c = 40 had no interior optimum within
+affordable steps. Reading: declared coherent, the fixed-point arm's optimum was not depth-free on this task; nothing
+here shows the horizon reading loss-optimal in general.
+
+## 2026-11-24 — A decayed group's radius fell twice as fast as its box; a learnable teacher is the plausible cause
+
+HARD_decay_objective 6.2 measured the alpha = 1/2 pre-norm gains' radius under the horizon rule at L^-1.19 (box
+L^-1/2; post-norm gains L^-2 for L^-1). Not a bug (lr, wd, eps, init, betas and grouping checked). A plausible
+diagnosis, not an independent prediction: the script's token teacher is learned to loss ~1e-3, so the gains' gradient
+vanishes faster at depth (L^-1.32 at step 399 against L^-0.57 at step 0) while Adam's sqrt(v) remembers older,
+larger gradients (L^-0.71). Those instantaneous exponents give -1.32 + 0.71 = -0.61 for the step, against a measured
+time-mean step slope of -0.69 (Adam steps the filtered first moment, and the radius reads the decay-weighted history),
+and -1/2 - 0.69 = -1.19 matches the radius only through that measured step slope. The measured coherent part
+lr |mean u| / (lr wd) (the stationary mean displacement) matches the radius within 10%; a zero-mean step would add an
+RMS fluctuation instead. Interventions predicted to restore -1/2 and met (3 seeds, ratios 1..8): half the labels
+random (a loss floor, stationary gradient) -0.40 +- 0.00; beta2 = 0.9 -0.60 +- 0.02; eps x 1e-3 leaves the radii
+unchanged at 400 steps. So 6.2's c = 40 rows do not test the box exponent and support the per-copy rule less than
+stated. The post-norm rows were not rerun. Side observation, not split per parameter: under label noise the gains'
+gradient falls as L^-0.98, not the L^-1/2 their eps rule is sized at.
 ## 2026-11-20 — A plain norm stack's final gain and small vocabularies miss the executed first step
 
 `tests/test_first_step_mhc.py` `norm_stack` (embed → norm → MLP → norm → head, no streams), 48 hashed seeds: ln_f's

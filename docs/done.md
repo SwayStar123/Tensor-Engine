@@ -2095,3 +2095,12 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   resonant slope step fails, the resonant example still has exactly one regime, and the general resonant case is
   unproved.
 - **Depth query gradient (2026-11-23).** `depth_read`'s query gradient is its read's adjoint: no second count over the sources, and behind a norm the writes' depth sum in place of the state (`Primitive.state_projection`); at init the keys' CLT and mean terms with their crossover on the "param" row (findings 2026-11-23).
+- **Decay readings (2026-11-24).** `Rule.step_share` (one copy's step over what it stores at its uses, derived);
+  for share < 1 a declared `DecayRun` (lr, wd, steps, coherent) picks the horizon or fixed-point reading, each with
+  its size crossovers, or leaves wd undetermined in c; `param_groups` checks the run (`base_steps`) and the range.
+  Share-1 groups unchanged on the whole grid. Radius anomaly diagnosed; loss-optimum validation; claim `decay_box`.
+- **Decay readings, review round (2026-11-24).** Each reading carries its own premises (the fixed point drops
+  `decay equilibrium`); `DecayRun.coherent` a bool, asserted for every group at every size; the step share read
+  against the parameter's own init (unled forwards, unequal tied uses undetermined); the range checked at render on the
+  actual share and recurrence; runs refused beside batch / duration schedules; the share measured on the shipped path
+  (MoE W_down a known miss); validation rerun through the engine's decision, reported descriptively.
