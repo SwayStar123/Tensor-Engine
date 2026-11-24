@@ -60,8 +60,8 @@ from .solve import Derivation, derive_for, evaluate_resolved, profiled_reads
 from .torch_model import AxisRatios, GraphModel, Shape, _Params, param_groups
 from .torch_ops import selection_chooser
 from .torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
-from .frontend import (_MULTIPLIERS, _symbolic_trace, child_path, node_block, set_multiplier_values, stack_stream,
-                       stream_inputs)
+from .frontend import (_MULTIPLIERS, _symbolic_trace, child_path, node_block, set_multiplier_values, stack_member,
+                       stack_stream, stream_inputs)
 from .fused_reference import REFERENCES
 
 
