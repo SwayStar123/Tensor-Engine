@@ -145,13 +145,15 @@ def _stored_update_config(optimizer, param: Param, geometry: ParamGeometry, side
 
 def _decay_range(rule: Rule, ratios, lr: float, base_lr: float, weight_decay: float, steps: float) -> str | None:
     """Why a rendered group is outside its chosen decay reading's range (None: inside), read off its actual recurrence
-    and step share at ``ratios``."""
+    and step share at ``ratios`` (at most 1: the stored weight includes its steps)."""
+    if rule.decay_reading is None:
+        return "no decay reading was chosen"
     if lr * weight_decay >= 1:      # the recurrence's retention reads ln(1 - lr wd)
         return f"lr * weight_decay = {lr * weight_decay:.3g} >= 1"
-    if isinstance(rule.step_share, Undetermined):       # the horizon reading's box falls only above the base
-        below = sorted(axis for axis, ratio in ratios.items() if ratio < 1)
-        return f"its step share is not derived and {below} are below the base" if below else None
-    share = rule.step_share.value(ratios)
+    if isinstance(rule.step_share, Undetermined):       # only the base edge, which reads no share, was decided
+        moved = sorted(axis for axis, ratio in ratios.items() if ratio != 1)
+        return f"its step share is not derived, so only the base build is decided, not {moved}" if moved else None
+    share = min(1.0, rule.step_share.value(ratios))
     if holds_at(rule.decay_reading, share, lr, base_lr, weight_decay, steps):
         return None
     return f"its {rule.decay_reading} reading does not hold at step share {share:.3g}"

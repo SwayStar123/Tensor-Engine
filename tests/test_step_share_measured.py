@@ -1,6 +1,8 @@
 """`Rule.step_share` (`decay_reading.step_shares`) against the shipped executor: one Adam step of `EngineOptimizer` on
 `GraphModel`'s param groups at a fixed batch, then each use's own change (its op re-run on the step's recorded inputs
-with the stepped weight) over the larger of its output's size before and the change. A copy's share is its use's, the
+with the stepped weight) over the larger of its output's size before and the change. The derived share reads the
+change over the parameter's own init contribution; the two coincide where the use's forward is led by that init,
+which a derived (not `Undetermined`) share certifies (`decay_reading._share`), asserted for every measured group. A copy's share is its use's, the
 group's the mean over its copies, a parameter's the least over its uses, as `step_shares` takes them. Stepping every
 group at once measures each one's own change exactly, since the re-run holds the use's inputs at the pre-step values.
 The log-log slope of the measured share along the axis is compared with the derived exponent along it."""
@@ -14,6 +16,7 @@ from tensor_engine import ADAM, Mono, derive_for, parameterize
 from tensor_engine.model_zoo import models as M
 from tensor_engine.torch_model import AxisRatios, GraphModel, Shape, loss_fn, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
+from tensor_engine.sde import Undetermined
 from tensor_engine.validate import _inputs
 from tests.derivation_grid import BASE, BASE_BUILDS, GRAPHS
 from tests.known_misses import listed
@@ -59,6 +62,7 @@ def shares(graph, base, base_depth, axes, ratios, seeds=SEEDS):
                     forward = y.pow(2).mean().sqrt().item()
                     uses.setdefault((op.param.name, op.output.name), []).append(change / max(forward, change))
             for name in {n for n, _ in uses}:
+                assert not isinstance(rules[name].step_share, Undetermined), (name, rules[name].step_share)
                 least = min(np.mean(v) for (n, _), v in uses.items() if n == name)
                 out.setdefault(name, np.zeros((seeds, len(ratios))))[seed, j] = least
     return d, rules, out

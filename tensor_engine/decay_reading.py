@@ -42,7 +42,7 @@ DECAY_FIXED_POINT = Stated(
     "The fixed-point reading (lr wd ~ step share) holds the box lr U / (lr wd) at every size because the learned part "
     "is a coherent mean step of size U over the decay's memory 1 / (lr wd): the user's assertion "
     "(`DecayRun.coherent`), which must hold for every affected group at every transferred size; the engine neither "
-    "derives nor checks it. A coherent step has K_a ~ 2 / (1 - a), so this reading replaces `decay equilibrium` "
+    "derives nor checks it. A constant step has K_a = (1 + a) / (1 - a), so this reading replaces `decay equilibrium` "
     "(K_a = Theta(1)) for its groups. An incoherent learned part's level lr U / sqrt(lr wd) falls as "
     "step_share^(1/2) under it; an exactly scale-invariant weight has no fixed point and never takes this reading.",
     consequence=("decay_box",),
@@ -140,8 +140,8 @@ def _share(op, d, ctx):
     carried = [t for t in terms if t.at({"decay_probe": ONE_RATE}) > 0]
     if not carried or mono_max(carried).at({"decay_probe": ONE_RATE}) != 1:
         return "its forward does not carry its own init"
-    stored = mono_max(carried) - PROBE
-    return own - mono_max([stored, own])
+    share = own - mono_max([mono_max(carried) - PROBE, own])
+    return "its forward merges its init with other terms" if "decay_probe" in share.axes else share
 
 
 def holds_at(reading: DecayReading, share: float, lr: float, base_lr: float, weight_decay: float,
@@ -174,7 +174,7 @@ def readings(name: str, horizon_wd: Mono | Envelope, share, run: DecayRun, invar
     edge = decayed + math.log(-math.expm1(-decayed)) - math.log(run.weight_decay)     # ln((1 - q) / (q wd))
     stated = (DECAY_BOX, UNIT_CROSSOVER_CONSTANT)
     if isinstance(share, Undetermined):
-        if edge <= 0:       # the base edge reads no share; above the base the horizon's box only falls
+        if edge <= 0:       # the base edge reads no share; at other sizes `holds_at` has none to read (refused)
             return horizon_wd, DecayReading.HORIZON, (), (*stated, DECAY_HORIZON)
         return Undetermined(f"undetermined in c: past the horizon reading's edge at c = {run.horizon:.3g} the "
                             f"reading turns on the step share, and {share.reason}"), None, (), stated

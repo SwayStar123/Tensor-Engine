@@ -8,13 +8,12 @@ from functools import cache
 import pytest
 import torch
 
-from tensor_engine import (ADAM, SGD, DerivationError, Mono, derive, derive_for, export_rules, load_rules,
+from tensor_engine import (ADAM, SGD, DerivationError, Envelope, Mono, derive, derive_for, export_rules, load_rules,
                            parameterize)
 from tensor_engine.assumptions import DECAY_EQUILIBRIUM
 from tensor_engine.decay_reading import (DECAY_BOX, DECAY_FIXED_POINT, DECAY_HORIZON, DecayReading, DecayRun,
                                          holds_at, readings, step_shares)
-from tensor_engine.exponents import mono_min
-from tensor_engine.exponents import ONE
+from tensor_engine.exponents import ONE, mono_min
 from tensor_engine.model_zoo.models import deep_transformer
 from tensor_engine.sde import Undetermined
 from tensor_engine.torch_bridge import param_groups
@@ -269,3 +268,40 @@ def test_a_nonzero_bias_added_to_a_larger_input_reads_its_own_stored_scale():
     for name in ("b_in", "b_h1", "b_out"):
         assert d.params[name].sigma is not None
         assert shares[name] == d.params[name].mu - d.params[name].sigma, name
+
+
+def test_an_envelope_share_is_rendered_at_its_actual_value():
+    """MoE W_down's share is an envelope (min(1, granularity^-1/2 n^1/2)): `param_groups` reads its value at the
+    rendered sizes, so a coherent fixed-point group renders where `holds_at` at that value says it holds and is refused
+    where it says it does not."""
+    run = DecayRun(1e-2, 10, 400, coherent=True)
+    rule = parameterize(_derived("moe"), ADAM, run=run)["W_down"]
+    assert rule.decay_reading is DecayReading.FIXED_POINT and isinstance(rule.step_share, Envelope)
+    params = {"W_down": torch.zeros(2, requires_grad=True)}
+    found = []
+    for ratio in (4.0, 1e6):
+        ratios = _ratios("granularity", ratio)
+        lr, wd = run.lr * rule.lr.value(ratios), run.weight_decay * rule.weight_decay.value(ratios)
+        inside = holds_at(rule.decay_reading, min(1.0, rule.step_share.value(ratios)), lr, run.lr, wd, run.steps)
+        render = lambda: param_groups(params, {"W_down": rule}, ratios, run.lr, 1e-8, base_betas=(0.9, 0.99),  # noqa: E731
+                                      base_weight_decay=run.weight_decay, base_steps=run.steps)
+        found.append(inside)
+        if inside:
+            assert render()[0]["weight_decay"] == wd
+        else:
+            with pytest.raises(DerivationError, match="undetermined in c"):
+                render()
+    assert found == [True, False]       # both branches exercised: the far size leaves the reading's range
+
+
+def test_an_undetermined_share_round_trips_and_holds_only_at_the_base():
+    d = _derived("deep_modern_tied_pos")
+    rules = parameterize(d, ADAM, run=RUNS[0])
+    raw = json.loads(json.dumps(export_rules(d, rules, optimizer=ADAM, base_sizes={"width": 16, "depth": 2,
+                                                                                   "positions": 16}, run=RUNS[0])))
+    assert load_rules(raw).rules == rules and isinstance(rules["embed"].step_share, Undetermined)
+    params = {"embed": torch.zeros(2, requires_grad=True)}
+    kw = dict(base_betas=(0.9, 0.99), base_weight_decay=RUNS[0].weight_decay, base_steps=RUNS[0].steps)
+    param_groups(params, {"embed": rules["embed"]}, _ratios("depth", 1.0), RUNS[0].lr, 1e-8, **kw)
+    with pytest.raises(DerivationError, match="only the base build"):
+        param_groups(params, {"embed": rules["embed"]}, _ratios("depth", 2.0), RUNS[0].lr, 1e-8, **kw)

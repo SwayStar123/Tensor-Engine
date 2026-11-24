@@ -329,7 +329,7 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
             if tangent and invariant is None:
                 from .rescaling import scale_invariant      # rescaling imports this module
                 invariant = scale_invariant(d.graph, optimizer)
-            # the fixed-point reading's coherent learned part has K_a ~ 2 / (1 - a): `DECAY_FIXED_POINT` replaces both
+            # the fixed-point reading's coherent learned part has K_a = (1 + a) / (1 - a): `DECAY_FIXED_POINT` replaces both
             coherent = reading is DecayReading.FIXED_POINT
             if tangent and name in invariant and not coherent:     # decided at this use: `decay_tangent_momentum`
                 decided += (Decided(DECAY_EQUILIBRIUM_TANGENT.name, Decision.DERIVED,
