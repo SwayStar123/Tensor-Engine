@@ -125,19 +125,20 @@ def least_count(expr: CountExpr) -> int:
     return 0 if exact is None else exact
 
 
-def selected_positions(selector) -> list[int] | None:
+def selected_positions(selector) -> range | None:
     """The positions an integer or slice ``selector`` picks out of an axis of unknown extent, a negative one counted
-    from the end; None where they are not determined without the extent."""
+    from the end, those past the extent included (a slice clamps them away); None where the extent can move them (a
+    stride counted from the end) or the bounds are not literal."""
     bounds = (selector.start, selector.stop, selector.step) if isinstance(selector, slice) else (selector,)
     if not all(bound is None or (isinstance(bound, int) and not isinstance(bound, bool)) for bound in bounds):
         return None
     if not isinstance(selector, slice):
-        return [selector]
+        return range(selector, selector + 1)
     start, stop, step = selector.start, selector.stop, 1 if selector.step is None else selector.step
     if step > 0 and (start is None or start >= 0) and stop is not None and stop >= 0:
-        return list(range(start or 0, stop, step))
-    if step > 0 and start is not None and start < 0 and (stop is None or stop < 0):    # counted from the end
-        return list(range(start, 0 if stop is None else stop, step))
+        return range(start or 0, stop, step)
+    if step == 1 and start is not None and start < 0 and (stop is None or stop < 0):    # counted from the end
+        return range(start, 0 if stop is None else stop)
     return None
 
 

@@ -7,7 +7,7 @@ import pytest
 import torch
 from torch import nn
 
-from tensor_engine import entrywise_cones, trace
+from tensor_engine import ADAM, derive_for, entrywise_cones, trace
 from tensor_engine.activations import ACTIVATIONS, resolve
 from tensor_engine.jets import DEGREE
 from tests.test_eps_cancelling_paths import traced
@@ -53,8 +53,28 @@ def test_orders_compose_the_exact_pullback(f, order):
 def test_a_cone_no_rule_expands_keeps_the_max_and_is_stated():
     graph, (found, undetermined) = cones_of(lambda u: torch.relu(u) - u)       # relu states no expansion at 0
     assert found == {} and [t.name for t in undetermined] == ["head.bias"]
-    (statement,) = entrywise_cones.stated(graph)
-    assert statement.name == entrywise_cones.UNCANCELLED_PATHS.name and "head.bias" in statement.statement
+    (statement,) = [s for s in derive_for(graph, ADAM).stated if s.name == entrywise_cones.UNCANCELLED_PATHS.name]
+    assert "head.bias" in statement.statement
+
+
+class Scaled(nn.Module):
+    """u = n^-1/2 v, then u - tanh(u): the growing scale bounds v's cone, so u's own cone is read (order 2)."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.width = width
+        self.head = nn.Linear(16, width)
+
+    def forward(self, x):
+        u = self.width ** -0.5 * self.head(x)
+        return (u - torch.tanh(u)).sum(-1)
+
+
+def test_a_growing_scale_bounds_the_cone_and_the_order_downstream_is_read():
+    graph = trace(Scaled, lambda model: (torch.randn(8, 16),), None, {"x": "BF"}, axes={"width": (32, 64)}).graph
+    found, undetermined = entrywise_cones.cones(graph)
+    assert undetermined == () and [(u.producer.kind, list(c.orders.values())) for u, c in found.items()] == [
+        ("scale", [2])]
 
 
 @pytest.mark.parametrize("fn", [fn for fn, a in ACTIVATIONS.items() if a.taylor is not None])

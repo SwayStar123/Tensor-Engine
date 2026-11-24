@@ -13,14 +13,17 @@ from dataclasses import dataclass, replace
 
 from . import rule_memo
 from .assumptions import Stated
+from .exponents import ONE
 from .graph import Graph, Op, Tensor
 from .jets import Jet
 from .primitives import of
 
 UNCANCELLED_PATHS = Stated(
     "uncancelled entrywise paths",
-    "a tensor read by entrywise ops on two or more paths that meet again (`entrywise_cones`), whose cancellation no "
-    "primitive's exact expansion derives: its gradient through them is their max, an upper bound where they cancel")
+    "a tensor read by entrywise ops on two or more paths that meet again (`entrywise_cones`) whose sum the backward "
+    "sweep does not read (no primitive's exact expansion derives it, or the sweep sums the tensor's reads otherwise: "
+    "over a stack's blocks, at some positions only): its gradient through them is their max, an upper bound where they "
+    "cancel")
 
 
 @dataclass(frozen=True)
@@ -37,16 +40,18 @@ def cones(graph: Graph) -> tuple[dict[Tensor, Cone], tuple[Tensor, ...]]:
     return rule_memo.once(("entrywise cones", graph), graph, lambda: _cones(graph))
 
 
-def stated(graph: Graph) -> tuple[Stated, ...]:
-    undetermined = cones(graph)[1]
-    if not undetermined:
+def stated(sources: tuple[Tensor, ...]) -> tuple[Stated, ...]:
+    """`UNCANCELLED_PATHS` for the cone ``sources`` whose gradient keeps the max."""
+    if not sources:
         return ()
-    names = ", ".join(t.name for t in undetermined)
+    names = ", ".join(t.name for t in sources)
     return (replace(UNCANCELLED_PATHS, statement=f"{names}: {UNCANCELLED_PATHS.statement}"),)
 
 
 def _passes(op: Op) -> bool:
-    return op.param is None and of(op).scalar_function(op) is not None and of(op).stream_role is None
+    """A cone op: a fixed scalar function with no growing factor (a growing one bounds the cone: its output is a source)."""
+    return (op.param is None and of(op).scalar_function(op) is not None and of(op).stream_role is None
+            and (not op.has_factor or op.attrs.get("factor") == ONE))
 
 
 def _cones(graph: Graph) -> tuple[dict[Tensor, Cone], tuple[Tensor, ...]]:

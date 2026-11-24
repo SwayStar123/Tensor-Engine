@@ -55,7 +55,8 @@ class Model(nn.Module):
             h = block(h)
         h = self.norm(h)
         return self.head({"cls": h[:, 0], "last": h[:, -1], "middle": h[:, 1], "slice": h[:, :1].mean(1),
-                          "clamped": h[:, :16][:, -1], "mean": h.mean(1)}[self.read])
+                          "clamped": h[:, :16][:, -1], "strided": h[:, -7::2].mean(1),
+                          "huge": h[:, :10 ** 12][:, 0], "mean": h.mean(1)}[self.read])
 
 
 def names(read: str) -> tuple[str, ...]:
@@ -103,3 +104,14 @@ def test_a_slice_that_may_clamp_places_only_reads_it_cannot_shift():
     rule = primitives.of(op)
     assert rule.read_positions(op, frozenset({-1})) == [None]
     assert rule.read_positions(op, frozenset({0, 2})) == [frozenset({0, 2})]
+
+
+@pytest.mark.parametrize("read, selector, reads, placed", [
+    ("strided", slice(-7, None, 2), None, [None]),      # 1 + TOKENS = 5 < 7 positions: the stride shifts, not placed
+    ("huge", slice(None, 10 ** 12), frozenset({0}), [frozenset({0})]),     # mapped by index, never listed
+    ("huge", slice(None, 10 ** 12), None, [None])])     # more positions than certainly exist: not placed
+def test_a_slice_the_extent_can_move_is_not_placed_and_none_is_listed(read, selector, reads, placed):
+    graph = trace(lambda width, depth: Model(width, depth, read), lambda m: (torch.randn(4, TOKENS, FEATURES),),
+                  None, {"x": "BTF"}, axes={"width": (32, 64), "depth": (1, 2)}).graph
+    (op,) = [op for op in graph.ops if op.attrs.get("position_index") == (1, selector)]
+    assert primitives.of(op).read_positions(op, reads) == placed

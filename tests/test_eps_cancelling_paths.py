@@ -67,3 +67,42 @@ def test_eps_sits_at_the_executed_init_gradient(loss):
             continue
         measured = slope([(n, run[name]) for n, run in runs])
         assert abs(measured - float(r.eps.get("width"))) <= TOLERANCE, (name, r.eps, measured)
+
+
+class PositionRead(nn.Module):
+    """u - tanh(u) on every position of a small-init head, the loss reading position 0 only: the sweep reads u's
+    unread positions apart, so its cone keeps the paths' max, an upper bound it states."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.trunk = nn.Linear(16, width)
+        self.head = nn.Linear(width, 4)
+        for layer in (self.trunk, self.head):
+            nn.init.normal_(layer.weight, std=STD)
+            nn.init.zeros_(layer.bias)
+
+    def forward(self, x):
+        u = self.head(torch.relu(self.trunk(x)))
+        return (u - torch.tanh(u))[:, 0].sum(-1)
+
+
+def test_a_cone_the_sweep_does_not_sum_keeps_a_stated_upper_bound():
+    traced = trace(PositionRead, lambda model: (torch.randn(8, 5, 16),), None, {"x": "BTF"},
+                   axes={"width": (BASE, 2 * BASE)})
+    d = derive_for(traced.graph, ADAM)
+    assert any(s.name == "uncancelled entrywise paths" and "head.bias" in s.statement for s in d.stated)
+    rules = parameterize(d, ADAM)
+    init = {name: 0 if r.init_std is None else r.init_std.get("width") for name, r in rules.items()}
+    for name in ("trunk.weight", "head.weight"):
+        points = []
+        for width in WIDTHS:
+            for seed in range(SEEDS):
+                torch.manual_seed(seed)
+                model = PositionRead(width).double()
+                with torch.no_grad():
+                    for p_name, p in model.named_parameters():
+                        p *= (width / BASE) ** float(init[p_name])
+                model(torch.randn(BATCH, 5, 16, dtype=torch.float64)).mean().backward()
+                points.append((width, model.get_parameter(name).grad.pow(2).mean().sqrt().item()))
+        measured = slope(points)
+        assert measured < float(rules[name].eps.get("width")) - TOLERANCE, (name, rules[name].eps, measured)

@@ -12,7 +12,7 @@ from .. import coordinates, lineage, rulelang
 from ..capture import Law
 from ..errors import DerivationError, LimitRefusal, UnsupportedMeasurementError
 from ..exponents import ONE
-from ..graph import Dim, Graph, Tensor, count_value, selected_positions, total_size
+from ..graph import Dim, Graph, Tensor, count_value, exact_count, least_count, selected_positions, total_size
 from ..lipschitz import UNIT_BOUND, Bound, OpBound, const, extent, feature_axes, least, scaled, trailing
 from ..overlap import Carry, Role
 from ..physical_layout import PhysicalLayout, expanded, factors
@@ -116,6 +116,17 @@ def _positions_from_positions(op) -> bool:
     return layout is None or len(attrs["order"]) == len(layout)
 
 
+def _position_extent(t: Tensor):
+    """``t``'s position count (axis 1) as a count expression: a graph input's, a positions concat's recorded sum,
+    through position-wise ops; None where not recorded."""
+    from . import of
+    while t.producer is not None and of(t.producer).position_map(t.producer).rows is not None:
+        t = t.producer.inputs[0]
+    if t.producer is None:
+        return ("input", t.name, 1)
+    return t.producer.attrs.get("source_extent") if t.producer.attrs.get("physical_axis") == 1 else None
+
+
 class Reshape(Gather, Primitive):
     kind = "reshape"
     first_step_profile = MAPS  # `Stat.profile`: a selection pads it; a regroup keeps its order
@@ -188,9 +199,19 @@ class Reshape(Gather, Primitive):
         picked = selected_positions(index) if axis == 1 else None
         if picked is None:
             return super().read_positions(op, read)
-        if read is None or not isinstance(index, slice):
+        if not isinstance(index, slice):
             return [frozenset(picked) if read is None or read else frozenset()]
-        if any(k < 0 for k in read) or any(p < 0 for p in picked):    # a slice clamped to the extent shifts these
+        if read is None:        # every kept position: those past the extent clamped away, listed only where bounded
+            extent = _position_extent(op.inputs[0])
+            exact = None if extent is None else exact_count(extent)
+            if exact is not None:
+                kept = picked[:exact] if picked.start >= 0 else picked[-exact:] if exact else range(0)
+                return [frozenset(p for p in kept if -exact <= p < exact)]
+            least = 0 if extent is None else least_count(extent)
+            if not picked or -least <= picked[0] and picked[-1] < least:
+                return [frozenset(picked)]
+            return super().read_positions(op, read)
+        if any(k < 0 for k in read) or (picked and picked[0] < 0):    # a slice clamped to the extent shifts these
             return super().read_positions(op, read)
         return [frozenset(picked[k] for k in read if k < len(picked))]
 
