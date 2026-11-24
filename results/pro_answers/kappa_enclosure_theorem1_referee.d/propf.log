@@ -1,0 +1,9 @@
+/Kt_0.pt: corrected 2.24829e-03 (subset-sampling se 3.6e-07), written 6.31906e-04, 1^T K_SS 1 = 207.987
+/Kt_1.pt: corrected 2.24829e-03 (subset-sampling se 3.6e-07), written 6.31976e-04, 1^T K_SS 1 = 207.953
+/Kt_2.pt: corrected 2.24825e-03 (subset-sampling se 3.6e-07), written 6.31909e-04, 1^T K_SS 1 = 207.978
+corrected: mean 2.24828e-03, se over recursions 1.3e-08;  written: mean 6.3193e-04 se 2.3e-08
+at the averaged K~: corrected 2.24828e-03  written 6.31930e-04
+kappa_a: mean 0.0292 max 0.3917 (claim mean 0.0292); lambda_min K_SS 0.5135; rho_a(1_S) mean 0.0094
+eps=1e-08: r_R(15,0)=1.3990e-03, |Delta a_out| <= 2.017e-06 (0.090% of centre) (claim 2.08e-6 / 2.1e-10)
+eps=1e-12: r_R(15,0)=1.3990e-07, |Delta a_out| <= 2.017e-10 (0.000% of centre) (claim 2.08e-6 / 2.1e-10)
+direct target MC on averaged K~: 2.25012e-03 +- 9.0e-06

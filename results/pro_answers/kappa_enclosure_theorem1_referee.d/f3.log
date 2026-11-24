@@ -1,0 +1,4 @@
+draw 0: D=29  max_a sum_c X^2 = 6.060e-01  bound 163.069;  b0 = 5.305e-07  bound 3.242e-03  (b0>=0: True)
+draw 1: D=28  max_a sum_c X^2 = 5.998e-01  bound 163.065;  b0 = 5.283e-07  bound 3.242e-03  (b0>=0: True)
+draw 2: D=30  max_a sum_c X^2 = 5.864e-01  bound 163.072;  b0 = 5.193e-07  bound 3.242e-03  (b0>=0: True)
+draw 3: D=27  max_a sum_c X^2 = 5.852e-01  bound 163.062;  b0 = 5.168e-07  bound 3.242e-03  (b0>=0: True)

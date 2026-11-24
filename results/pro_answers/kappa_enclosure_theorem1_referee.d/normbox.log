@@ -1,0 +1,2 @@
+points 400000, fixed-box violations 0, naive-lower-end violations 10189
+example K^_ab=0.004, E_ab=0.01, diag 2+-0.5: swarm corner -0.0024, true inf over the unclamped box -0.0040, fixed (K>=0) lower end 0
