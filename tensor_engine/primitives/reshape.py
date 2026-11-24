@@ -17,8 +17,8 @@ from ..lipschitz import UNIT_BOUND, Bound, OpBound, const, extent, feature_axes,
 from ..overlap import Carry, Role
 from ..physical_layout import PhysicalLayout, expanded, factors
 from ..rulelang import DX, G, X, Fail, If, Le, Var, claim, present
-from .base import (KEPT, MAPS, MOVES_COORDINATES, POSITION, POSITION_WISE, UNKNOWN_POSITIONS, Dependence, PositionMap,
-                   Primitive, Sums, Tail, UnsupportedFirstStepError, own_first, passes, rescaled)
+from .base import (KEPT, MAPS, MOVES_COORDINATES, POSITION, POSITION_WISE, SOME_POSITIONS, UNKNOWN_POSITIONS,
+                   Dependence, PositionMap, Primitive, Sums, Tail, UnsupportedFirstStepError, own_first, passes, rescaled)
 from .dependence import Gather
 
 OUTPUT_SIZE, INPUT_SIZE = Var("output_size"), Var("input_size")
@@ -195,18 +195,20 @@ class Reshape(Gather, Primitive):
 
     def read_positions(self, op, read):
         # a selection on the position axis (1): an integer removes the axis (its output is read wherever it is read), a
-        # slice keeps the positions it picks; one not placed exactly is undetermined
+        # slice keeps the positions it picks; a read one not placed exactly reads some, which not determined
         selected = op.attrs.get("position_index")      # (axis, index), or a slice of every axis
         axis, index = selected if isinstance(selected, tuple) and len(selected) == 2 else (None, None)
         if axis != 1:
             return super().read_positions(op, read)
-        picked = selected_positions(index)
         if isinstance(index, slice) and index in (slice(None), slice(0, None)):     # the whole axis, unmoved
             return [read]
-        if picked is None or read is UNKNOWN_POSITIONS:
-            return [UNKNOWN_POSITIONS]
+        if read is UNKNOWN_POSITIONS or read == frozenset():
+            return [read]
+        picked = selected_positions(index)
+        if picked is None or read is SOME_POSITIONS:
+            return [SOME_POSITIONS]
         if not isinstance(index, slice):
-            return [frozenset(picked) if read is None or read else frozenset()]
+            return [frozenset(picked)]
         if read is None:        # every kept position: clamped to an exact extent, else listed only within the least
             extent = _position_extent(op.inputs[0])
             exact = None if extent is None else exact_count(extent)
@@ -217,9 +219,9 @@ class Reshape(Gather, Primitive):
             least = 0 if extent is None else least_count(extent)
             if not picked or -least <= picked[0] and picked[-1] < least:
                 return [frozenset(picked)]
-            return [UNKNOWN_POSITIONS]
+            return [SOME_POSITIONS]
         if any(k < 0 for k in read) or (picked and picked[0] < 0):    # a slice clamped to the extent shifts these
-            return [UNKNOWN_POSITIONS]
+            return [SOME_POSITIONS]
         return [frozenset(picked[k] for k in read if k < len(picked))]
 
     def position_map(self, op):

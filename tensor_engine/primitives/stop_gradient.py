@@ -111,6 +111,9 @@ class StopGradient(Primitive):
     def jet(self, op, xs):
         return xs[0].detached()
 
+    def read_positions(self, op, read):
+        return [frozenset()]        # no gradient reads its input
+
     def run(self, op, xs, w, ctx):
         return xs[0].detach()
 

@@ -16,9 +16,10 @@ from ..exponents import leading
 from ..graph import Dim, Graph, Op, Tensor, exact_count, least_count
 from ..lipschitz import OpBound, const, extent, feature_axes, largest, no_rule, trailing
 from ..rulelang import G, NOTHING, TRAINING, Absent, Cat, Each, If, Item, MaxOf, Sub, Sum, Var, claim, present
-from .base import (HELD, MAPS, MASKED, MOVES_COORDINATES, POSITION_WISE, SHIFTS, UNKNOWN_POSITIONS, ZERO, ConvexRead,
-                   Dependence, KeyRestriction, PositionMap, Primitive, Sums, UnsupportedFirstStepError, attr_axes,
-                   contracted_pairs, equal, own_sum, passes, rescaled, same_axes, union_restrictions, visible_keys)
+from .base import (HELD, MAPS, MASKED, MOVES_COORDINATES, POSITION_WISE, SHIFTS, SOME_POSITIONS, UNKNOWN_POSITIONS,
+                   ZERO, ConvexRead, Dependence, KeyRestriction, PositionMap, Primitive, Sums, UnsupportedFirstStepError,
+                   attr_axes, contracted_pairs, equal, own_sum, passes, rescaled, same_axes, union_restrictions,
+                   visible_keys)
 from .dependence import Gather
 from .keymask import Visibility
 from .softmax import noted_visibility
@@ -105,13 +106,13 @@ class Concat(Gather, Primitive):
 
     def read_positions(self, op, read):
         # on the position axis (1), each read position is placed in its part, counted from the start (from the end for
-        # a negative one): within a part's least extent, else past its exact one; one not placed leaves every part's
-        # undetermined
+        # a negative one): within a part's least extent, else past its exact one; one not placed may read any part or
+        # none
         extent = op.attrs.get("source_extent")
         if op.attrs["along"] != "positions" or op.attrs.get("physical_axis") != 1 or read is None:
             return super().read_positions(op, read)
-        if read is UNKNOWN_POSITIONS or not (isinstance(extent, tuple) and extent[0] == "add"
-                                             and len(extent) == len(op.inputs) + 1):
+        if read in (SOME_POSITIONS, UNKNOWN_POSITIONS) or not (isinstance(extent, tuple) and extent[0] == "add"
+                                                               and len(extent) == len(op.inputs) + 1):
             return [UNKNOWN_POSITIONS] * len(op.inputs)
         out = [set() for _ in op.inputs]
         for k in read:
