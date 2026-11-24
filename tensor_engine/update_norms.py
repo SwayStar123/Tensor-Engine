@@ -37,7 +37,8 @@ import math
 import numpy as np
 from dataclasses import dataclass
 
-from .assumptions import ATTAINED_STEP_MAGNITUDE, NOMINAL_SHAPE_RMS, ExactRank, Stated, Structure, Unverifiable
+from .assumptions import (ATTAINED_STEP_MAGNITUDE, NOMINAL_SHAPE_RMS, ExactRank, Stated, Structure, Unverifiable,
+                          Unverifiable)
 from .calculus import (FULL_RANK_GRADIENT, MOMENTUM, RANK_ONE_GRADIENT, SHARED_DAMPING, Chain, Elementwise,
                        MemoryClass, Momentum, OneUseDirection, Orthogonal, RowBlocks, SecondMoment, Transform, Wrapper,
                        _checked_rank, _entails_attainment, _inner, _linear_map, read_rank, scaled_l2)
@@ -66,7 +67,7 @@ DENSE_RANK_ONE_FACTOR = Stated(
     "then exactly sign(a) sign(b)^T at unit RMS (claims.BALANCED_RANK_ONE_SIGN). n_b < n nonzero entries dilute its "
     "action by sqrt(n_b / n) and the kept rows by sqrt(kept / m): a smaller step than the sign rule reads when the "
     "input is sparse.",
-    consequence=("balanced_rank_one_sign",), gradient_rank=True)
+    consequence=("balanced_rank_one_sign",), gradient_rank=True, unverifiable=Unverifiable.TRAINING)
 
 CLIP_AS_MULTIPLIER = Stated(
     "clip_as_multiplier",
@@ -468,7 +469,7 @@ SIGN_RANK_ONE_STEP = Stated(
     "sign_rank_one_step",
     "For M exactly rank one (one use, no momentum) Newton-Schulz of Sign(M) is the sign outer product, aligned on its "
     "input: above the flat rule by the gain ratio (`bounds.rank_one_lifts`, tests/test_conformance.py "
-    "test_mlp_width).")
+    "test_mlp_width).", unverifiable=Unverifiable.IDEALISED)
 SIGN_SHARED_INPUT = Stated(
     "sign_shared_input",
     "The spread Sign step acts coherently on an input part its terms share (a nonzero mean, e.g. relu's), which the "

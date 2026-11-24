@@ -34,7 +34,7 @@ from typing import Callable
 
 import numpy as np
 
-from .assumptions import Choice, Monotonicity, Stated, Unverifiable
+from .assumptions import Choice, Monotonicity, Stated, Unverifiable, Unverifiable
 from .claims.updates import NEWTON_SCHULZ_BAND
 from .grades import Expression, Formed, Polynomial
 from .working_precision import working_dtype
@@ -142,7 +142,7 @@ QUINTIC_MONOTONICITY = Monotonicity(False, Stated(
     f"The executed quintic ({NEWTON_SCHULZ_STEPS} steps) is not monotone: its singular-value map p has "
     f"p'({QUINTIC_DECREASING_AT}) < 0, and A = diag(1, {QUINTIC_WITNESS[0]}), B = diag(1, {QUINTIC_WITNESS[1]}) give "
     "<NS(A) - NS(B), A - B>_F < 0 (their small singular values map to {:.3f} and {:.3f}); its mean response under "
-    "noise can be indefinite (findings 2026-10-31).".format(*_witness_values())))
+    "noise can be indefinite (findings 2026-10-31).".format(*_witness_values()), unverifiable=Unverifiable.IDEALISED))
 POLAR_MONOTONICITY = Monotonicity(True, Stated(
     "exact polar factor monotone",
     "P(A) = U V^T over A's nonzero singular values is a subgradient of the nuclear norm (||P(A)||_op <= 1, "
@@ -185,7 +185,7 @@ ROW_BLOCK_SATURATION = Stated(
     f"(a^K / lo = {NEWTON_SCHULZ_LINEAR_GAIN / float(NEWTON_SCHULZ_BAND.value('lo')):.3g}; a gap L^-1 at C ~ 1: "
     "L ~ 700). "
     "Past it the slice moves less than the rule, by its gradient ratio (the linear branch's reading): its update is "
-    "no longer maximal.")
+    "no longer maximal.", unverifiable=Unverifiable.LIMIT)
 
 
 ORTHOGONAL_LINEAR_BRANCH = Stated(
@@ -194,7 +194,7 @@ ORTHOGONAL_LINEAR_BRANCH = Stated(
     f"flat rank-r spectrum, r >> a^(2K) = {NEWTON_SCHULZ_LINEAR_GAIN ** 2:.3g}), where fixed-K Newton-Schulz is "
     "linear: the update is a^K G / ||G||_F, singular values a^K r^-1/2, entries independent of r. "
     "It needs a derived diffuse input law: a frame caps the gradient's rank, and a shared mean gives a direction "
-    "with a Theta(1) share of ||G||_F^2, which the quintic lifts.", gradient_rank=True)
+    "with a Theta(1) share of ||G||_F^2, which the quintic lifts.", gradient_rank=True, unverifiable=Unverifiable.LIMIT)
 EXACT_POLAR_SPECTRUM = Stated(
     "exact polar unit spectrum",
     "The exact polar factor (`newton_schulz.polar`) has unit singular values on every direction of its input above "

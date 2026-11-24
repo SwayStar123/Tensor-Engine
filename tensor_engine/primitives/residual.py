@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from .. import provenance, rulelang, rules
 from ..assumptions import (NORMALIZED_STREAM_TRANSPORT, NORM_EPS_DOMINANCE, UNCORRELATED_COPY_GRADIENTS, Coherence,
-                           Stated)
+                           Stated, Unverifiable)
 from ..capture import factor_scale, join, join_scaled, leading_indices, renormalized
 from ..crossover import BaseCount
 from ..errors import FirstStepRefused, UnsupportedMeasurementError
@@ -43,7 +43,7 @@ UNCORRELATED_WRITES = Stated(
     "a normalised (nGPT) stream's writes b are uncorrelated with the stream x they are interpolated with (independent "
     "random branches at init), so renormalising (1 - c) x + c b restores the -c x shrink to first order and the stream "
     "forgets its past over 1/c^2 blocks (at most the depth); writes aligned with the stream forget over 1/c, so the "
-    "declared length is then an upper bound")
+    "declared length is then an upper bound", unverifiable=Unverifiable.TRAINING)
 
 STREAM, BRANCH, DEPTH, NORMALIZED = Input(0), Input(1), Attr("depth"), Flag("normalized")
 # the multiplier of the branch: the fixed / free factor, times the learned step of a normalised (nGPT) residual

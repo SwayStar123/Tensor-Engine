@@ -33,7 +33,7 @@ from itertools import combinations
 
 from .. import coordinates, provenance, rulelang, rules
 from ..assumptions import (ACTIVATION_ALIGNMENT, JOINT_CAPTURE_INDEPENDENCE, TRAINED_GAIN_READING, Coherence, JointLaw,
-                           Stated, Unverifiable)
+                           Stated, Unverifiable, Unverifiable)
 from .. import claims as claim_registry
 from ..capture import Law, averaged
 from ..exponents import ONE, Mono, Scale, is_envelope, mono_max, mono_min
@@ -90,7 +90,7 @@ FIRST_ORDER_CHANGE = Stated(
     "the delta rule's change per step is taken to first order in its inputs' changes (one input's change times the "
     "others' values); products of two or more input changes are dropped, which is exact up to constants while each "
     "input changes by at most its own scale (dx <= x), as for its bounded or normalised inputs (sigmoid beta, a bounded "
-    "decay, L2-normalised q and k) under maximal updates")
+    "decay, L2-normalised q and k) under maximal updates", unverifiable=Unverifiable.LIMIT)
 
 UNVALIDATED_ERASING_MEMORY = (
     "an erasing scan's change rules fail conformance at a growing memory: measured over a fixed-memory control at the "

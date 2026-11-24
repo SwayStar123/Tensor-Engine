@@ -59,7 +59,7 @@ import numpy as np
 
 from . import constants
 from .assumptions import (FIRST_STEP_COHERENCE_RATIOS, GAUSSIAN_BACKWARD_LAW, DataLaw, SpectralProbe, Stated,
-                          Unverifiable)
+                          Unverifiable, Unverifiable)
 from . import init_law, measurable
 from .along import INDEPENDENT, Along, structured
 from .exponents import ONE, Mono
@@ -1418,7 +1418,7 @@ class StepConstants:
         ratios = (FIRST_STEP_COHERENCE_RATIOS,) if any(p.ratio_closure for p in self.params.values()) else ()
         betas = Stated("first-step betas",
                        f"base betas={self.betas}, rendered per group by its clock rules; a momentum filter's first "
-                       "step reads them")
+                       "step reads them", unverifiable=Unverifiable.IDEALISED)
         return self.data.statements() + self.rules_stated + ratios + inputs + probes + self.init_stated + (betas,)
 
     @property

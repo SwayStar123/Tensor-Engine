@@ -638,6 +638,7 @@ UNDRAWN_INIT_READING = Stated(
     "W's init is not an i.i.d. zero-mean draw (a constant, or a module's kept tensor: `init_law.base_law`), yet its "
     "random-matrix readings at init read it as one; a constant W x = c sum_j x_j exceeds them by sqrt(fan_in) on "
     "inputs of nonzero mean.",
+    unverifiable=Unverifiable.IDEALISED
 )
 
 SUMMED_BACKWARD_NONCANCELLATION = Stated(
@@ -782,6 +783,7 @@ BACKWARD_CLT_CONSTANT = Stated(
     "not merely within a constant (`Linear.first_step`). Measured, not proved (`tests/test_backward_chronology.py`): "
     "the ratio to this CLT value exceeds 1 for the ordered tanh head, and the identity head's chi^2_{m + n - 1} law "
     "puts it at 1 + rho in the width limit; the exponent-level init reading does not imply equality.",
+    unverifiable=Unverifiable.IDEALISED
 )
 
 GAUSSIAN_BACKWARD_LAW = Stated(
@@ -799,6 +801,7 @@ UNCORRELATED_COPY_GRADIENTS = Stated(
     "coherent, K^2 s^2 (the Cauchy-Schwarz bound, attained), and do not rest on it; separated ones no readout reads "
     "are read coherent, a stated upper bound (an expand's), or with their mean (a broadcast parameter's).",
     consequence=("broadcast_backward_sum", "gain_param_gradient", "convex_mean_plus_noise"),
+    unverifiable=Unverifiable.UNSAMPLED
 )
 
 BACKWARD_ALIGNMENT = Stated(
@@ -1145,7 +1148,7 @@ GRADIENT_CUT_PARAMETER = Stated(
 UNREACHED_PARAMETER = Stated(
     "unreached parameter",
     "No loss or returned tensor is computed from this parameter: no gradient, no rule. It is left out of the "
-    "optimizer, gets no multiplier and keeps the module's own init.")
+    "optimizer, gets no multiplier and keeps the module's own init.", unverifiable=Unverifiable.IDEALISED)
 
 UNIT_BASE_RATIOS = Stated(
     "unit base ratios",
@@ -1241,6 +1244,7 @@ BUILT_DERIVATIVE_ORDER = Stated(
     "built gradients are first order",
     "Built gradient terms are first order in the perturbation: the expansion point has a nonvanishing first "
     "derivative along every built path (generic operating point).",
+    unverifiable=Unverifiable.TRAINING
 )
 
 MOMENTUM_NONCANCELLATION = Stated(
@@ -1871,7 +1875,7 @@ FIXED_NORM_GROUP_ENTRIES = Stated(
     "fixed norm group entries",
     "a norm statistic over a fixed group whose extent the graph does not declare has at least two entries per group "
     "(three when centred), so its backward keeps a tangential part and the change through it is attained; a group of one entry "
-    "is a declared count, which the engine reads as zero, never this premise.")
+    "is a declared count, which the engine reads as zero, never this premise.", unverifiable=Unverifiable.LIMIT)
 
 SOFTPLUS_RARE_STRADDLE = Stated(
     "rare threshold straddles",

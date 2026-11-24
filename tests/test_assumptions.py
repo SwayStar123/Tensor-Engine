@@ -257,7 +257,7 @@ def test_no_held_assumption_carries_an_irreducible_mark():
     assert [s.name for s in held if s.irreducible is not None] == []     # set only at a use (`Stated.supplied`)
 
 
-@pytest.mark.parametrize("evidence", [{"references": ("a",)}, {"check": "conformance"}])
+@pytest.mark.parametrize("evidence", [{"references": ("a",)}, {"check": "conformance", "unverifiable": None}])
 def test_an_irreducible_assumption_is_neither_referenced_nor_checked(evidence):
     marked = DataLaw(tokens=(1.0,), targets=(1.0,)).statements()[0]
     with pytest.raises(ValueError, match="one kind of evidence"):

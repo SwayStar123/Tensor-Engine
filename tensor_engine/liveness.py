@@ -26,7 +26,7 @@ from typing import Mapping
 import torch
 
 from . import roles, structural
-from .assumptions import Stated
+from .assumptions import Stated, Unverifiable
 from .errors import DerivationError
 from .exponents import ONE
 from .graph import Dim
@@ -41,7 +41,7 @@ LOSS_READS_ALL = Stated(
     "loss reads every output entry",
     "Liveness demands every entry of each loss and returned tensor at every instance: the loss depends on all of them, "
     "and a loss inside a repeated block (e.g. a selector's own objective) is a loss at each layer, though the executor "
-    "returns the last layer's instance only.")
+    "returns the last layer's instance only.", unverifiable=Unverifiable.UNSAMPLED)
 
 
 CUTS = ("blocks", "drops", "unread", "detached", "parameter", "invariant")    # `Cut.kind`

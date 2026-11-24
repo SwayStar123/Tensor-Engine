@@ -91,7 +91,7 @@ from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE
                           attained_change_uncancelled, attained_divisors, beside, entry_name, held, joint_rule,
                           name_fields, nested_share, non_lazy_tensors, nondegenerate_reads,
                           one_sided_gradient_coefficients, previous_solve_fixed_point, readout_coherence, with_held,
-                          Unverifiable)
+                          Unverifiable, Unverifiable)
 from .errors import (BoundedCopySum, CaseSplitLimitError, CertificateValidationError, DerivationError,
                      ScaleTooComplex)
 from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Scale, Var, axes_carried, carries_axis, exact_key,
@@ -6989,7 +6989,7 @@ def _buffers_coincide(updates: list[Op]) -> Stated:
                   "in every block, so the writes (or their part read as identical in every block) add coherently over "
                   "depth (L), which a reading may take as attained (a divisor computed from the stream, the "
                   "nondegenerate or non-lazy rows); it is attained only if the buffers' values coincide (a "
-                  "sign-symmetric per-block draw gives sqrt L)")
+                  "sign-symmetric per-block draw gives sqrt L)", unverifiable=Unverifiable.LIMIT)
 
 
 def _buffers_attained(d: Derivation, divided: frozenset[str]) -> tuple[Stated, ...]:

@@ -13,7 +13,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from fractions import Fraction
 
-from ..assumptions import GAUSSIAN_ENTRIES, Stated, Unverifiable
+from ..assumptions import GAUSSIAN_ENTRIES, Stated, Unverifiable, Unverifiable
 from ..calculus import Optimizer
 from ..claims import STOCHASTIC_ROUNDING_VARIANCE
 from ..errors import DerivationError
@@ -26,12 +26,13 @@ from .stagnation import INDEPENDENT_STEP, StepLaw
 
 NORMAL_RANGE = Stated("normal-range storage", "For the bound: the stepped values w + Δ are normal numbers of the "
                       "format (no subnormal spacing, no overflow), so the grid spacing is relative; Gaussian "
-                      "entries below min_normal violate it, materially for fp16, e5m2 and e4m3.")
+                      "entries below min_normal violate it, materially for fp16, e5m2 and e4m3.",
+                      unverifiable=Unverifiable.LIMIT)
 RMS_READING = Stated("SR bound at RMS values", "The pointwise bound min(2u|x||Δ|, u^2 x^2) at x = w + Δ is read at "
                      "RMS values with |x| the stored weight RMS: the mean over entries is at most min(2u rms(x) "
                      "rms(Δ), u^2 rms(x)^2) (Cauchy-Schwarz) and rms(x)^2 = rms(w)^2 + rms(Δ)^2 under "
                      "INDEPENDENT_STEP, so the reading needs the step RMS small against the weight RMS (else it "
-                     "is low by up to a factor 1 + (Δ/w)^2).")
+                     "is low by up to a factor 1 + (Δ/w)^2).", unverifiable=Unverifiable.IDEALISED)
 NOISE_ENTRY_SCALE = Stated("batch-noise entry scale", "The step's batch-noise part has the step's width and depth "
                            "entry exponents; their ratio is a base-point constant.", unverifiable=Unverifiable.LIMIT)
 ROUNDING_POSITION = Stated("rounding position", "The rounding position is frac(|Δ| / ulp) at the stepped value's "

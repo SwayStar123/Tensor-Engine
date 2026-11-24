@@ -17,7 +17,7 @@ from statistics import NormalDist
 
 from scipy.integrate import quad
 
-from ..assumptions import GAUSSIAN_ENTRIES, Stated, Unverifiable
+from ..assumptions import GAUSSIAN_ENTRIES, Stated, Unverifiable, Unverifiable
 from ..calculus import MomentStatistic, Optimizer
 from ..errors import DerivationError
 from ..exponents import ONE, Mono, Scale, is_mono
@@ -42,7 +42,7 @@ INSTANTANEOUS_SQUARE = Stated(
 MEAN_LOSS = Stated(
     "mean loss", "The loss is the mean over the step's B tokens: backward tensors carry 1/B on the derivation's "
     "per-token scale, and a parameter gradient's batch/token factor is the root second moment of its minibatch mean "
-    "(`TrainingScale.moments`).")
+    "(`TrainingScale.moments`).", unverifiable=Unverifiable.TRAINING)
 EMPTY = "the format's window is empty at these rates: no scale keeps the tensor in range"
 ZERO_INIT = Undetermined("zero init: the entries are exact zeros at init")
 _LAW = NormalDist()

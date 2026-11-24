@@ -31,7 +31,7 @@ from dataclasses import dataclass
 from typing import Literal, get_args
 
 from .. import provenance, rulelang
-from ..assumptions import BALANCED_EXPOSURE, Decided, Decision, Stated, Unverifiable
+from ..assumptions import BALANCED_EXPOSURE, Decided, Decision, Stated, Unverifiable, Unverifiable
 from ..claims import KEYMASK_ATTENDING_COUNTS, KEYMASK_VISIBLE_COUNTS, ROUTED_EFFECTIVE_POSITIONS
 from ..exponents import ONE, Mono, is_mono, mono_max, mono_min
 from ..graph import DENSE, Dim, Graph, Tensor
@@ -47,7 +47,8 @@ MODES = get_args(Mode)
 SELECTION_FIXED = Stated(
     "selection fixed over a step",
     "The held-selection change is read as the change itself. Re-selection can cancel it, so attainment remains "
-    "stated even where the upper bound is derived. The selector gets no gradient through selection.")
+    "stated even where the upper bound is derived. The selector gets no gradient through selection.",
+                         unverifiable=Unverifiable.LIMIT)
 RESELECTION_UPPER_BOUND = Stated(
     "re-selection bounded by the held change",
     "The re-selection path takes convex combinations over fixed counts, and the held change reaches the values' scale.",

@@ -53,7 +53,7 @@ from itertools import product
 
 from . import exponents, fixpoint, lineage, rule_memo
 from .assumptions import (NESTED_SHARE, BroadcastMean, Checked, GradientScale, Propagation, Stated, Structure, Verdict,
-                          Unverifiable)
+                          Unverifiable, Unverifiable)
 from .claims.core import regimes_active
 from .errors import DerivationError, ScaleTooComplex, SearchExhausted
 from .exponents import ONE, Envelope, Mono, Scale, _groups, is_mono, message, mono_max
@@ -858,7 +858,8 @@ UNCORRELATED_COORDINATES = Stated(
     "operand coordinates uncorrelated",
     "ops reading an operand's coordinates along a fixed dim as uncorrelated where its lineage reads one source entry "
     "at several of them (`Dependence.uncorrelated`): a rotation of each pair keeps them uncorrelated, a copy does not "
-    "(k copies multiply a contraction's second moment by k); lineage cannot tell them apart, so it is not derived")
+    "(k copies multiply a contraction's second moment by k); lineage cannot tell them apart, so it is not derived",
+                                  unverifiable=Unverifiable.UNSAMPLED)
 
 
 def noncancelling(found: list[Correlated]) -> Stated:

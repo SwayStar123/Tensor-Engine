@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 from typing import TYPE_CHECKING
 
-from .assumptions import NotDerived, Stated, Unverifiable
+from .assumptions import NotDerived, Stated, Unverifiable, Unverifiable
 from .exponents import mono_max
 
 if TYPE_CHECKING:
@@ -80,7 +80,7 @@ def ball_effects(graph: Graph, scales: dict[str, ParamScales]) -> tuple[list[Not
         entries = [v for v in (scale.sigma, scale.mu, scale.grown) if v is not None]
         if not entries:
             stated.append(Stated("norm ball inactive", f"{name}: the table is identically zero, so the radius "
-                                 f"{ball.radius:g} clips nothing"))
+                                 f"{ball.radius:g} clips nothing", unverifiable=Unverifiable.LIMIT))
             continue
         norm = mono_max(entries) + param.fan_out * ball.exponent
         binding = [a for a in axes if norm.get(a) > 0]

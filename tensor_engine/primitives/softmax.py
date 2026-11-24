@@ -11,7 +11,7 @@ from typing import Literal, get_args
 import numpy as np
 
 from .. import provenance, rulelang, rules
-from ..assumptions import SPREAD_ATTENTION, Coherence, Stated, Unverifiable
+from ..assumptions import SPREAD_ATTENTION, Coherence, Stated, Unverifiable, Unverifiable
 from ..claims import KEY_POSITION_NULL
 from ..errors import DerivationError, LimitRefusal
 from ..exponents import Mono, mono_max
@@ -50,20 +50,22 @@ CONSTANT_KEY_UNCONFIRMED = Stated(
     "a constant (zero) key's score class, measured at T = 4 (findings 2026-11-06): the executed key-slot gradient lies "
     "midway between this rule and a Gaussian-key reading, and the rule's effects on the key projection's gradient RMS "
     "and on the key and value projections' step coherence are not confirmed (the value projection's is nearer the "
-    "Gaussian-key reading); the query projection's step coherence does not depend on it")
+    "Gaussian-key reading); the query projection's step coherence does not depend on it",
+                                  unverifiable=Unverifiable.IDEALISED)
 MASKED_ROWS_UNCONFIRMED = Stated(
     "masked-row effects unconfirmed",
     "a fixed mask's visible-key matrix: where it moves a first-step statistic by less than the score-row law's error, "
     "execution does not confirm the move (measured at T = 4 to 8: the value projection's step coherence under a causal "
     "or sliding-window mask, the query projection's gradient RMS under a window over eight keys; findings 2026-11-06). "
-    "A blanket flag: the engine does not know which statistics fall below that error")
+    "A blanket flag: the engine does not know which statistics fall below that error",
+                                 unverifiable=Unverifiable.IDEALISED)
 QUERY_CORRELATION_UNCONFIRMED = Stated(
     "query cross-row correlation unconfirmed",
     "with every key visible to every query, the query gradient's predicted cross-row correlation where no loss "
     "gradient is shared (i.i.d. targets: 0.7-1.2%, measured at T = 4; findings 2026-11-06) is below the score-row "
     "law's error, and execution does not confirm it over uncorrelated rows; on these rows the query projection's step "
     "coherence reads none of that correlation. A blanket flag on every fully visible row set: the rows do not know "
-    "whether a loss gradient is shared")
+    "whether a loss gradient is shared", unverifiable=Unverifiable.IDEALISED)
 
 
 class Softmax(Primitive):

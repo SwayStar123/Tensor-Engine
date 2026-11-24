@@ -35,7 +35,8 @@ from typing import TYPE_CHECKING, Callable
 import numpy as np
 
 from .assumptions import (ATTAINED_STEP_MAGNITUDE, BALANCED_EXPOSURE, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,
-                          ROUTED_SELECTION, Choice, ExactRank, Monotonicity, Stated, Structure, Unverifiable)
+                          ROUTED_SELECTION, Choice, ExactRank, Monotonicity, Stated, Structure, Unverifiable,
+                          Unverifiable)
 from .capture import Law
 from .crossover import BaseCount, Crossover
 from .claims import (ADAM_DAMPING, ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE,
@@ -1071,7 +1072,7 @@ BLOCK_SECOND_MOMENT = Stated(
     "Adam-mini's step m / sqrt(mean over the block of g^2) has O(1) entries when the gradient is dense on each block, "
     "as the derived partition makes a rank-one gradient's (rows; columns where a use reads its input by lookup). The "
     "paper's per-head query and key blocks are not derived (the geometry has no score contraction axis): constants "
-    "only, for comparable signals within a head.")
+    "only, for comparable signals within a head.", unverifiable=Unverifiable.TRAINING)
 
 
 class SecondMoment(Choice):
@@ -1579,16 +1580,16 @@ FULL_RANK_GRADIENT = Stated(
     "Each step's gradient has rank R >= every fan: uses per step at least both fans, inputs and backward signals "
     "spanning them (a fixed-size input set such as vocab < width caps R). Declared uses per step and distinct inputs "
     "set the rank instead (`declared_rank`, `full_rank_reading`); with neither it is stated.", gradient_rank=True,
-    counted_rank=True)
+    counted_rank=True, unverifiable=Unverifiable.LIMIT)
 CAPPED_RANK_GRADIENT = Stated(
     "capped_rank_gradient",
     "Each step's gradient reaches its counted rank min(R, b_in, b_out) (a declared `ExactRank`: r): a cap bounds it "
     "above only. Declared counts below the cap set the rank instead (`declared_rank`); otherwise it is stated.",
-    gradient_rank=True, counted_rank=True)
+    gradient_rank=True, counted_rank=True, unverifiable=Unverifiable.LIMIT)
 RANK_ONE_GRADIENT = Stated(
     "rank_one_gradient",
     "Each step's gradient has rank one, as for a single outer-product term or terms sharing a one-dimensional span.",
-    gradient_rank=True, counted_rank=True)
+    gradient_rank=True, counted_rank=True, unverifiable=Unverifiable.TRAINING)
 
 
 def flat_rank_premise(cap) -> Stated | None:
@@ -2066,7 +2067,7 @@ DAMPING_ABOVE_ROUNDOFF = Stated(
     "the eigenbasis's working dtype's unit roundoff, r the counted rank, C a numerical constant set by the spectrum's "
     "gaps (tests/test_soap_premises.py). At a fixed eps base the floor grows with r, a width crossover the derivation "
     "reports undetermined, past which the operator gains up to sqrt(r) (findings 2026-10-02, 2026-11-19).",
-    gradient_rank=True, rank_floor=True)
+    gradient_rank=True, rank_floor=True, unverifiable=Unverifiable.LIMIT)
 
 class Momentum(Choice):
     """How a momentum M <- mu M + c G feeds the step: Nesterov (G + mu M, c = 1), heavy ball (M, c = 1; SGD's), an
