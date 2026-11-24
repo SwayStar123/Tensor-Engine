@@ -1554,8 +1554,9 @@ def _eps_checks(d: Derivation, rules, optimizer, axis: str, ratios, checks, comp
             skipped["eps", c.name] = "its eps does not track the gradient"
             continue
         engine = engine_slope(rule.eps, axis, ratios)
-        bound = (Bound(LOWER, f"eps sized at {r.eps_gradient}, below the compared gradient {first}")
-                 if r.eps_gradient not in (None, first) and engine < tracking - SLOPE_ROUNDING else None)
+        sized = r.eps_gradient or r.grad
+        bound = (Bound(LOWER, f"eps sized at {sized}, below the compared gradient {first}")
+                 if sized != first and engine < tracking - SLOPE_ROUNDING else None)
         if c.side is not None:      # a one-sided gradient leaves its eps open on the side ``rate`` maps it to
             side = c.side if rate > 0 else {LOWER: UPPER, UPPER: LOWER}[c.side]
             if bound is not None and bound.side != side:
@@ -1626,6 +1627,7 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
     stack_sizes = {axis: min(executed_sizes[axis]) for axis in set(traced.stacks.values()) & set(axes)}
     result = ModuleConformance()
     result.unstepped = dict(derivation.unstepped)
+    compared = gradient_reading(derivation, gradient_scale)[0].params       # once: the eps checks' reading
     for axis in axes:
         base_size = traced.bases[axis]
         executed_ratios = tuple(size / base_size for size in executed_sizes[axis])
@@ -1636,7 +1638,7 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
         result[axis] = _checks(derivation.graph, derivation, rules, axis, executed_ratios, data, gradient_scale,
                                executed, step=steps)
         eps, unchecked_eps = _eps_checks(derivation, rules, optimizer, axis, executed_ratios, result[axis],
-                                         gradient_reading(derivation, gradient_scale)[0].params)
+                                         compared)
         result[axis] += eps
         result.unchecked[axis] = {**unchecked, **unchecked_eps}
         got, expected = measured(result[axis]), expected_quantities(derivation.graph)

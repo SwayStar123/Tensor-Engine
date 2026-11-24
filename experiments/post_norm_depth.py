@@ -2,13 +2,11 @@
 
 python -m experiments.post_norm_depth [--seeds 5]
 
-1. Reading: the depth trace of `tests/test_conformance_coverage.py`'s post-norm stack, its residual ops and which
-   parameters `roles.blocks` repeats (run at the commit before the refusal: one residual op, f1 only in the block,
-   confirms the root cause; two residual ops refutes it). With the refusal the trace raises; printed.
-2. Theory, plain torch, slopes in L over L = 2 .. 16 (mean ± se over seeds):
-   - gains: one Adam (sign) step of every block's two norm gains at lr L^-p moves the logits like L^(1-p);
-   - gradient: the RMS gradient of the first branch's last weight over its copies, over its multiplier, stays flat
-     in L with both branches scaled by L^-1/2; with unit branches (the misread rules leave f2 unscaled) it is open.
+Plain torch (the depth trace refuses: `tests/test_conformance_coverage.py`), slopes in L over L = 2 .. 16 (mean ± se
+over seeds):
+- gains: one Adam (sign) step of every block's two norm gains at lr L^-p moves the logits like L^(1-p);
+- gradient: the RMS gradient of the first branch's last weight over its copies, over its multiplier, stays flat
+  in L with both branches scaled by L^-1/2; with unit branches (the misread rules leave f2 unscaled) it is open.
 """
 from __future__ import annotations
 
@@ -19,25 +17,8 @@ import statistics
 import torch
 from torch import nn
 
-from tests.test_conformance_coverage import EXAMPLE, Stack
-
 DEPTHS = (2, 4, 8, 16)
 WIDTH = 64
-
-
-def reading() -> None:
-    from tensor_engine import roles
-    from tensor_engine.errors import FrontendError
-    from tensor_engine.frontend import trace
-    try:
-        traced = trace(lambda depth: Stack(depth, post=True), EXAMPLE, None, {"x": "BF"}, axes={"depth": (1, 2)})
-    except FrontendError as exc:
-        print("refused:", exc)
-        return
-    graph = traced.graph
-    print("residual ops:", [op.output.name for op in graph.ops if op.kind == "residual"])
-    for name, block in roles.blocks(graph).items():
-        print(f"block of {name}:", sorted({op.param.name for op in block.ops if op.param is not None}))
 
 
 class PostNorm(nn.Module):
@@ -103,7 +84,6 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--seeds", type=int, default=5)
     seeds = range(parser.parse_args().seeds)
-    reading()
     for p in (0, 1):
         report(f"gain step at lr L^-{p} (theory {1 - p:+d})", [gain_step(s, p) for s in seeds])
     report("f1 last-weight gradient / multiplier, branches L^-1/2 (theory 0)", [branch_gradient(s, True) for s in seeds])

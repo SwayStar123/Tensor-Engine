@@ -44,8 +44,8 @@ the layout such a regroup reads (a conv output's was unrecorded, so the links co
 
 P420 B1's cause: `roles.blocks` ends the repeated block at its last residual add, so in
 `x = N2(y + f2(y)), y = N1(x + f1(x))` the norm N2 (applied in every block) is read once, after the stack: its gain
-keeps Adam lr L^0 and L aligned gain steps move the logits like L (both adds are read as residual writes;
-`experiments/post_norm_depth.py`). Plain torch, L = 2 .. 16, 5 seeds: a sign step of every gain at lr L^0 moves the
+keeps Adam lr L^0 and L aligned gain steps move the logits like L (both adds are read as residual writes: the
+trace before the refusal). Plain torch (`experiments/post_norm_depth.py`), L = 2 .. 16, 5 seeds: a sign step of every gain at lr L^0 moves the
 logits with slope +1.02 ± 0.03, at lr L^-1 +0.02 ± 0.03. Not derived: the forward reading (N(x + b f) is the
 normalised-stream update with c = b / (1 + b), which needs b <= L^-1/2) and the first branch's gradient (L^-1.27,
 L^-2.21 measured). The frontend refuses a parameterised or inexact map of the stream after a block's last update
