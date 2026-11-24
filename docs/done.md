@@ -2065,3 +2065,5 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **V4.1 replica causality (2026-11-20).** The decoder indexer's top-k could select future positions (blind test P156); masked at every ratio, every frontier replica and release executor checked causal.
 - **Rank reading in the limit (2026-11-20, P157 bug class 1):** `rank="auto"` reads min(R, b_in, b_out) as its limit's
   term, the finite-size side reported as an "above" crossover; Llama wk / wv Shampoo eps L^-2 (was n^-1 L^-2).
+- **κ stencil inside the smooth region (2026-11-24).** `tp.kappa._within` shrinks the piloted step until its stencil's
+  largest rho is ≤ 1/4, so GDN's output norms no longer refuse arm (d)'s κ at R3 (the step was ~150× too large).

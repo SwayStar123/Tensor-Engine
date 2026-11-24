@@ -3,6 +3,19 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-24 — GDN's R3 refusal was a pilot step ~150× too large; the piloted step is now shrunk into the smooth region
+
+The refusal's c = 2.95e-5 is `_pilot`'s step (logits move RMS 1e-2). The reach is not conservative: per statistic it is
+exact, rho = sqrt(s(Δx) / (s0 + eps)) (the statistic's complex zeros along the line), its max over (row, head) particles
+the finite-V radius. GDN's output-norm statistics at init are small against eps = 1e-6 (median 7.6e-4, min ~1e-9), so a
+few near-silent heads set it: rho 14 at ±c, linear in c only below ~5e-7. `_within` now shrinks the piloted step to a
+stencil rho ≤ 1/4 (`_step_bound`'s factor 1.1). `tp.kappa.estimate` takes the same path (`_run` → `_admissible`) and
+needs it (central differences need the stencil inside the region), not the remainder bound. V/2 replicas (B = 1, seed
+0, 4 cores, 15 GB): `blocks.0.mixer.wq` (unmatched) shrinks to c = 1.94e-7 and runs (a 0.01377, b 0.02632; 2277 s,
+13.9 GB). Matched groups, GDN / dense: out.weight κ 0.0577 / 0.0289 (848 / 497 s, 9.6 / 7.8 GB), norm.weight
+58.9 / 7168 (865 / 502 s); tok.weight is OOM-killed on both sides (its 50304-row table enters the backward). One seed:
+no SE. V and 2V not run on GDN (memory).
+
 ## 2026-11-24 — A clamp's branch on untracked particle noise is stated, not refused; GDN arm (d) at B = 1 now reaches R3
 
 The q/k `F.normalize` refusal at B = 1 cannot be lifted exactly: its branch reads Z-dot and Adam LLN estimates whose

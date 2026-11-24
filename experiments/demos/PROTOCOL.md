@@ -254,12 +254,12 @@ certified κ is out of reach for the release).
   - κ is uncertified at any R. The width limit's remainder bound is not derived, and even exact means at the three
     widths V/2, V, 2V cannot certify it (P410 §4, P411). Certification is future work (`docs/todo.md`).
   - The 1-sequence estimand above, and that κ at init stands for Theorem S's κ.
-- **Cost:** 2 × 24 runs per match at 2V only, for the 3 matches per pair. The hybrids' limit ops dominate, not the
-  conditioning; the referee's rough lower bound is about 8 h per hybrid replica at V/2 (unmeasured at 2V, where it is
-  larger). Peak memory is about 16 GB at 2V only once each stencil forward's retained values are freed (not done), and
-  about 4.5× that without. The export therefore does not regenerate on a cloud VM (`tests/known_misses.py`, "arm d
-  inputs"). On tiny dense → GDN configs the export ran end to end (every ratio undetermined there: tiny widths
-  saturate).
+- **Cost:** 2 × 24 runs per match at 2V only, for the 3 matches per pair (tok, norm, out). Measured per GDN-pair
+  replica on 4 cores (findings 2026-11-24, "GDN's R3 refusal"): out / norm 850 s and 9.6 GB at V/2 (GDN), 500 s and
+  7.8 GB (dense; 13.8 GB at V); memory grows ~0.2 GB per unit of V, so ~30 GB at 2V; tok is OOM-killed at V/2 on 15 GB.
+  Extrapolated to 2V, about 11–19 h per out / norm match and 25–40 h for tok at R = 12, ×13 at R = 160. The export
+  therefore does not regenerate on a cloud VM (`tests/known_misses.py`, "arm d inputs"). On tiny dense → GDN configs
+  the export ran end to end (every ratio undetermined there: tiny widths saturate).
 
 **Why per-group optima.** The rule S = D rests on a and on A's constants being per-group optima. With the demo's one
 global base lr on both sides, additive (Q) gives D − S = Σ_h [q_h(c*_A κ_g/κ_h) − q_h(c_a)] over the matched non-gated h
