@@ -3,6 +3,26 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-24 — At c = 10 the horizon reading transfers the loss-optimal decay; the per-copy reading does not
+
+`experiments/decay_regime.py`: alpha = 1/2 pre-norm transformer, shipped path (`GraphModel`, `param_groups`,
+`EngineOptimizer`), every group decayed, arms differing only on the step-share-L^-1/2 groups; a sparse Markov chain with
+half the training labels resampled each step (training loss 1.56-1.85 at every depth, those groups' realised step RMS
+0.10-0.20 with no depth trend); 3 seeds, wd grid 0.1..1.6 a factor 2 apart; wd* from a quadratic fit in log wd.
+
+| c (steps) | arm | wd* at depth ratio 1, 2, 4, 8 | slope [95% seed bootstrap] |
+|---|---|---|---|
+| 2 (500) | horizon | 0.306, 0.327, 0.360, 0.371 | 0.096 [0.091, 0.101] |
+| 2 (500) | fixed point | 0.306, 0.342, 0.399, 0.399 | 0.137 [0.114, 0.167] |
+| 10 (2500) | horizon | 0.457, 0.472, 0.459 (to 4) | 0.003 [-0.020, 0.026] |
+| 10 (2500) | fixed point | 0.457, 0.526, 0.577 (to 4) | 0.167 [0.117, 0.250] |
+
+The detector (an extra L^1/2 on those groups) moves the slope by -0.16 at c = 10 (not -1/2: 7 of 13 groups are share 1
+and hold the optimum), so the test has low power, but the arms' difference at c = 10 is resolved. The CIs exclude grid
+and fit error. c = 40 had no interior optimum within affordable steps. Theory: the fixed-point reading holds the box only
+for a coherent learned part; label noise makes it incoherent, which the engine cannot derive. So `readings` chose it
+from c alone on an unproved premise; it now needs `DecayRun.coherent`, and without it a run past the horizon edge is
+undetermined in c. Not yet validated: a coherent run's loss optimum under the fixed-point reading; c = 40.
 ## 2026-11-24 — A decayed group's radius fell twice as fast as its box because the teacher was learnable exactly
 
 HARD_decay_objective 6.2 measured the alpha = 1/2 pre-norm gains' radius under the horizon rule at L^-1.19 (box

@@ -459,8 +459,9 @@ before they are relied on.
   - **Weight decay:** the default reading holds one horizon c = lr·wd·steps for every group; along batch /
     duration it agrees with the equilibrium radius, and a sphere's radius replaces decay. Where one copy's step is a
     share X^-ρ < 1 of what it stores (`Rule.step_share`: α < 1 block matrices and pre-norm gains) the horizon, the box
-    and the radius part: a declared run's c chooses the horizon or fixed-point reading (`DecayRun`), or leaves wd
-    undetermined in c (2026-11-24). The GPU wd-transfer test (open) validates a prediction, not a constant. With momentum the equilibrium radius² is
+    and the radius part: a declared run's c chooses the horizon reading below its edge; past it the fixed-point reading
+    needs a run declared coherent, else wd is undetermined in c (`DecayRun`, 2026-11-24; at c = 10 with an incoherent
+    learned part the horizon reading transferred the loss optimum). The GPU wd-transfer test (open) validates a prediction, not a constant. With momentum the equilibrium radius² is
     K_a = 1 + 2 Σ a^d ρ_d times the per-step reading (≈19× for Adam β1 = 0.9, ≈23× for Muon 0.95; proved, measured
     within 0.5%); the exponents are unchanged at fixed β (findings 2026-10-06). At α = ½ this gives an extra L^½
     hidden-decay factor relative to CompleteP, whose lr·λ decays as L^-½; the two agree at α = 1.
@@ -679,6 +680,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [At c = 10 the horizon reading transfers the loss-optimal decay; the per-copy reading does not](findings_log.md#2026-11-24--at-c--10-the-horizon-reading-transfers-the-loss-optimal-decay-the-per-copy-reading-does-not)
 - [A decayed group's radius fell twice as fast as its box because the teacher was learnable exactly](findings_log.md#2026-11-24--a-decayed-groups-radius-fell-twice-as-fast-as-its-box-because-the-teacher-was-learnable-exactly)
 - [At a fixed eps a normaliser's sub-eps heads are draws of the eps-regularised law](findings_log.md#2026-11-20--at-a-fixed-eps-a-normalisers-sub-eps-heads-are-draws-of-the-eps-regularised-law)
 - [HORTH holds at Gaussian init for the pre-norm ReLU MLP](findings_log.md#2026-11-21--horth-holds-at-gaussian-init-for-the-pre-norm-relu-mlp)
