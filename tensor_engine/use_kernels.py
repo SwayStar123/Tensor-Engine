@@ -19,6 +19,7 @@ All of these are Gaussian-model identities of the T3 positions model (`AdamPosit
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from fractions import Fraction
 
 import numpy as np
 
@@ -99,8 +100,8 @@ class Block:
     def __matmul__(self, other: "Block") -> "Block":
         return Block(self.e @ other.e, self.e @ other.f + self.f @ other.e + self.batch * self.f @ other.f, self.batch)
 
-    def trace(self) -> float:
-        return float(self.batch * (np.trace(self.e) + np.trace(self.f)))
+    def trace(self):
+        return self.batch * (np.trace(self.e) + np.trace(self.f))
 
 
 def _spread_terms(s: Uses, m: Uses, g: Uses, batch: int) -> tuple[float, float]:
@@ -152,13 +153,22 @@ def finite_width(s: Uses, n: float) -> Uses:
     return Uses(s.within, s.across_matrix, spread, (1.0 + s.across_matrix ** 2) / n + s.spread_across_matrix)
 
 
-def _variance(trace: float, k: int, name: str) -> float:
-    """A trace of two use covariances, a variance (>= 0) of order K for unit-diagonal structures: a structural zero
-    (sum-zero signals on a constant input, a key bias) rounds to either side of 0 at 1e-15 K, so below 1e-9 K it is exactly
-    0; a clearly negative one is refused (not covariances)."""
-    if trace < -1e-9 * k:
-        raise ValueError(f"negative variance {name} = {trace:g}: the use structures are not covariances")
-    return 0.0 if trace <= 1e-9 * k else float(trace)
+def _exact_block(u: Uses, batch: int, absolute: bool) -> Block:
+    """`Block.of` over the exact rationals of the floats; ``absolute``: the bound (|within| + |across|, |across|)."""
+    within, across = (np.vectorize(Fraction, otypes=[object])(x) for x in (u.within, u.across_matrix))
+    return Block(abs(within) + abs(across), abs(across), batch) if absolute else Block(within - across, across, batch)
+
+
+def _variance(trace: float, a: Uses, b: Uses, batch: int, name: str) -> float:
+    """tr(A B), a variance (>= 0) of order K for unit-diagonal structures, decided on the exact rationals of the floats
+    given: a structural zero (sum-zero signals on a constant input, a key bias) is a trace within the entries' rounding
+    (2^-48 of the absolute trace tr(|A||B|): a few dozen ulps, as the structures are themselves computed in floats) of
+    0, and is exactly 0; anything beyond it is its sign, a negative one refused (not covariances)."""
+    exact = (_exact_block(a, batch, False) @ _exact_block(b, batch, False)).trace()
+    band = (_exact_block(a, batch, True) @ _exact_block(b, batch, True)).trace() / 2 ** 48
+    if exact < -band:
+        raise ValueError(f"negative variance {name} = {float(exact):g}: the use structures are not covariances")
+    return 0.0 if exact <= band else float(trace)
 
 
 def coherence(s: Uses, g: Uses, batch: int, mixing: Uses | None = None, inputs: float | None = None,
@@ -180,10 +190,10 @@ def coherence(s: Uses, g: Uses, batch: int, mixing: Uses | None = None, inputs: 
     k = batch * t
     m = g if mixing is None else mixing
     bs, bg, bm = Block.of(s, batch), Block.of(g, batch), Block.of(m, batch)
-    effective = _variance((bg @ bs).trace(), k, "tr(Gamma S)")
+    effective = _variance((bg @ bs).trace(), g, s, batch, "tr(Gamma S)")
     sm = bs @ bm
     yy, ysy_extra = _spread_terms(s, m, g, batch)
-    tr_sm = _variance(sm.trace(), k, "tr(S M)")
+    tr_sm = _variance(sm.trace(), s, m, batch, "tr(S M)")
     tr_smsm = (sm @ sm).trace() + yy
     ysy = (bm @ bs @ bg @ bs).trace() + ysy_extra
     sign_action = float(ysy / (k * effective)) if effective > 0 else 1.0 / k
@@ -193,7 +203,7 @@ def coherence(s: Uses, g: Uses, batch: int, mixing: Uses | None = None, inputs: 
     if gamma is not None:
         bk = Block.of(gamma, batch)
         template = bs @ bk
-        tr_t = _variance(template.trace(), k, "tr(S Gamma)")
+        tr_t = _variance(template.trace(), s, gamma, batch, "tr(S Gamma)")
         _, kernel_extra = _spread_terms(s, m, gamma, batch)
         # tr(S Gamma) = 0: the gradient has no aligned part against these inputs (e.g. sum-zero signals on a constant
         # input), so no coherent excess over it is defined: 1, as for tr(S M) = 0 above

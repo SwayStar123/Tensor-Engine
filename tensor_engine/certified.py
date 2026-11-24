@@ -113,6 +113,9 @@ class Arithmetic:
     def exp(self, v: Interval) -> Interval:
         return max(self.near.next_minus(self.near.exp(v[0])), ZERO), self.near.next_plus(self.near.exp(v[1]))
 
+    def sqrt(self, v: Interval) -> Interval:
+        return self.near.next_minus(self.near.sqrt(max(v[0], ZERO))), self.near.next_plus(self.near.sqrt(v[1]))
+
     def add(self, u: Interval, v: Interval) -> Interval:
         return self.down.add(u[0], v[0]), self.up.add(u[1], v[1])
 
@@ -175,6 +178,20 @@ def rounded(log: Callable[[Arithmetic], Interval],
                 if above == math.inf:       # the overflow threshold rounds half-even to inf
                     raise ValueError("the value exceeds the float range")
                 return float(middle)
+
+
+def _ceiling(x: Decimal) -> float:
+    f = float(x)
+    return math.nextafter(f, math.inf) if Fraction(f) < Fraction(x) else f
+
+
+def ceiling(value: Callable[[Arithmetic], Interval]) -> float:
+    """The smallest float at least the value, once both ends of its interval agree on it; ValueError where undecided
+    at CAP digits (the value must not itself be a float, else it never is)."""
+    for a in _precisions():
+        low, high = value(a)
+        if (above := _ceiling(high)) == _ceiling(low):
+            return above
 
 
 Term = tuple[Fraction, Fraction]      # (x, g): the factor x^g, x > 0

@@ -13,6 +13,7 @@ import numpy as np
 from scipy import special
 
 from .assumptions import GAUSSIAN_GRADIENT_ENTRIES, GAUSSIAN_WEIGHTS, STRUCTURED_STEP, Choice, Stated
+from . import certified
 from .calculus import MomentStatistic, Optimizer
 from .errors import DerivationError
 from .exponents import ONE, Mono, is_mono
@@ -186,7 +187,7 @@ def flush_gradient(gain, tiny: Fraction) -> float:
     gain 0."""
     if gain == 0:
         return math.inf
-    return math.sqrt(tiny / (2 * Fraction(gain)))
+    return certified.product([(tiny / (2 * Fraction(gain)), Fraction(1, 2))])
 
 
 def vanishes(eps, tiny: Fraction) -> bool:
@@ -379,37 +380,41 @@ def onsets(e: GroupExponents, base: Base, sizes: Mapping[str, float], grid: Form
     if base.micro_batches < 1:
         raise DerivationError(f"onsets: {base.micro_batches} micro-batches: 1 / M has no value (at least one is read)")
     _, edge = rise_band(1, 1, grid.unit_roundoff, Execution.TWO_STEP)
-    conditions = {"stall": ((e.update, base.update, float(edge)),),
-                  "quantise": ((e.update, base.update, float(2 * edge)),),
-                  "accumulate": ((e.accumulate, 1 / base.micro_batches, float(edge)),)}
+    conditions = {"stall": ((e.update, _square(base.update), _square(edge)),),
+                  "quantise": ((e.update, _square(base.update), _square(2 * edge)),),
+                  "accumulate": ((e.accumulate, Fraction(1, base.micro_batches) ** 2, _square(edge)),)}
     if e.freeze is not None:
         if not 0 < level < 1:
             raise DerivationError(f"onsets: flush level {level} outside (0, 1): a fraction 0 flushes only at "
                                   "unbounded gradients, 1 only at zero gradient, so no gradient RMS sets it")
         if None in (base.one_minus_beta2, base.gradient_rms, base.eps):
             raise ValueError("a second-moment parameter needs base one_minus_beta2, gradient_rms and eps")
-        flush = flush_gradient(base.one_minus_beta2, grid.min_subnormal)
-        eps = (e.eps, (math.sqrt(base.eps) if e.eps_in_v else base.eps) / flush, 1.0)
-        gradient = (e.flush, base.gradient_rms / flush, _flush_level(e.statistic, level))
-        conditions |= {"freeze": ((e.freeze, base.one_minus_beta2, float(grid.unit_roundoff) / 2),),
+        over = 2 * Fraction(base.one_minus_beta2) / grid.min_subnormal      # 1 / the flush gradient squared
+        eps = (e.eps, (Fraction(base.eps) if e.eps_in_v else _square(base.eps)) * over, Fraction(1))
+        gradient = (e.flush, _square(base.gradient_rms) * over, _flush_level(e.statistic, level))
+        conditions |= {"freeze": ((e.freeze, _square(base.one_minus_beta2), _square(grid.unit_roundoff / 2)),),
                        "flush": (gradient, eps) if e.eps_in_v else (gradient,),
                        "eps": (eps,)}
     return {name: {axis: _onset(atoms, axis, size) for axis, size in sizes.items()}
             for name, atoms in conditions.items()}
 
 
-def _flush_level(statistic: MomentStatistic | None, level: float) -> float:
-    """The gradient RMS over the flush gradient at which a fraction ``level`` of first v entries stays zero, the inverse
-    of `flushed_fraction`."""
+def _square(x) -> Fraction:
+    return Fraction(x) ** 2
+
+
+def _flush_level(statistic: MomentStatistic | None, level: float) -> Fraction | None:
+    """The square of the gradient RMS over the flush gradient at which a fraction ``level`` of first v entries stays
+    zero, the inverse of `flushed_fraction` (a chi2 quantile, taken as the float it evaluates to)."""
     if statistic is None:       # the flush exponent is then undetermined, which `_onset` returns without this value
-        return math.nan
+        return None
     read, over = _block(statistic)
-    return math.sqrt(over / (2 * special.gammaincinv(read / 2, level)))     # chi2 quantile
+    return Fraction(over) / (2 * Fraction(float(special.gammaincinv(read / 2, level))))
 
 
 def _onset(atoms, axis: str, size: float) -> float | Undetermined | None:
-    """Where every (exponent, base value, threshold) of ``atoms`` holds (value below threshold) along ``axis``, from
-    ``size`` at the base; None where that does not move along it."""
+    """Where every (exponent, base value^2, threshold^2) of ``atoms`` holds (value below threshold) along ``axis``,
+    from ``size`` at the base, decided on the exact squares; None where that does not move along it."""
     above, below = [], []      # holds from each onset up (a falling value), or up to it
     for exponent, value, threshold in atoms:
         if isinstance(exponent, Undetermined):
@@ -421,7 +426,8 @@ def _onset(atoms, axis: str, size: float) -> float | Undetermined | None:
             continue
         if value == 0:                 # zero at the base, so at every size
             continue
-        (below if power > 0 else above).append(size * (threshold / value) ** (1 / float(power)))
+        reach = certified.scaled_power(Fraction(size), threshold / value, 1 / (2 * power))
+        (below if power > 0 else above).append(reach)
     if above and below:
         return Undetermined(f"holds along {axis} only from {max(above):g} to {min(below):g} (none if reversed)")
     return max(above) if above else min(below) if below else None
