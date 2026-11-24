@@ -46,6 +46,24 @@ def differing(cls):
             if in_head_coordinates(mine) != theirs[cell]}
 
 
+def exponent(scale, rates):
+    return scale.at(rates) if hasattr(scale, "at") else scale
+
+
+def on_ray(cls, heads):
+    """The cells whose exponents differ along width at rate 1 with heads at rate ``heads`` (head_dim at 1 - heads),
+    with (the (width, heads) exponent, the (head_dim, heads) one): a generator of the cone where every traced extent
+    is at least 1 (0: heads fixed, 1: head_dim fixed)."""
+    theirs = per_head(cls)
+    out = {}
+    for cell, mine in along(cls, ("width", "heads")).items():
+        pair = (exponent(mine, {"width": 1, "heads": heads}),
+                exponent(theirs[cell], {"head_dim": 1 - heads, "heads": heads}))
+        if pair[0] != pair[1]:
+            out[cell] = pair
+    return out
+
+
 @pytest.mark.parametrize("cls", ATTENTION)
 @pytest.mark.parametrize("axis, other", [("width", "heads"), ("heads", "width")])
 def test_width_and_heads_together_give_each_axis_its_own_derivation(cls, axis, other):
@@ -59,8 +77,22 @@ def test_the_change_of_coordinates_holds_without_attention():
     assert differing(Plain) == {}
 
 
-@pytest.mark.xfail(strict=True, reason="the rules are solved on every ray of the given axes; along heads at a fixed "
-                   "width head_dim falls below 1, a ray the (head_dim, heads) axes do not have")
 @pytest.mark.parametrize("cls", ATTENTION)
-def test_attention_rules_do_not_depend_on_the_coordinates(cls):
-    assert differing(cls) == {}
+def test_attention_rules_agree_along_width_at_fixed_heads(cls):
+    assert on_ray(cls, 0) == {}
+
+
+@pytest.mark.parametrize("cls", ATTENTION)
+def test_where_the_coordinates_disagree_the_width_heads_rules_carry_no_heads(cls):
+    """The stated cause of the miss below: each differing cell's (width, heads) exponent along heads at a fixed
+    head_dim is its exponent along width alone."""
+    joint = along(cls, ("width", "heads"))
+    assert all(mine == exponent(joint[cell], {"width": 1}) for cell, (mine, _) in on_ray(cls, 1).items())
+
+
+@pytest.mark.xfail(strict=True, reason="along heads at a fixed head_dim the (width, heads) rules carry no heads, "
+                   "the (head_dim, heads) ones do: Scores q eps, k init_std; Fused in_proj and out_proj init_std, lr, "
+                   "eps, weight_decay (findings)")
+@pytest.mark.parametrize("cls", ATTENTION)
+def test_attention_rules_agree_along_heads_at_fixed_head_dim(cls):
+    assert on_ray(cls, 1) == {}

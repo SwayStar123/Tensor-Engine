@@ -744,3 +744,14 @@ def test_the_cached_pure_order_transformer_equals_a_fresh_derivation():
         assert ([(str(t), t.exact) for t in cached.uniqueness().undetermined()]
                 == [(str(t), t.exact) for t in fresh.uniqueness().undetermined()])
         assert cached.uniqueness().summary() == fresh.uniqueness().summary()
+
+
+def test_a_gain_is_called_unbounded_only_on_an_exact_ray():
+    """`uniqueness._ray`: x <= y with y free has the exact ray (1, 1) along x; x <= y with y held, and x <= 1, have
+    none."""
+    one, half = Fraction(1), Fraction(1, 2)
+    rows = [({0: one, 1: -one}, half)]
+    ray = uq._ray(rows, 2, {}, 0)
+    assert ray[0] == 1 and all(sum(c * ray[i] for i, c in form.items()) <= 0 for form, _ in rows)
+    assert uq._ray(rows, 2, {1: half}, 0) is None
+    assert uq._ray([({0: one}, one)], 1, {}, 0) is None
