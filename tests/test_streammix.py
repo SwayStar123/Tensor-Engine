@@ -20,7 +20,7 @@ import torch.nn.functional as F
 from tensor_engine.parameterization import coefficient_premises
 from tensor_engine import ADAM, SGD, Assumptions, BroadcastMean, Graph, Mono, claims, parameterize, roles, rules
 from tensor_engine.calculus import MUON
-from tensor_engine.claims import HYPER_DEPTH_BOUND, HYPER_DEPTH_SUM_COHERENT
+from tensor_engine.claims import HYPER_DEPTH_BOUND, HYPER_DEPTH_SUM_COHERENT, attainment, positivity
 from tensor_engine.codegen import generate
 from tensor_engine.errors import DerivationError, FrontendError
 from tensor_engine.exponents import ONE, mono_max, mono_min
@@ -1059,11 +1059,24 @@ def _indexer_graph():
     return g
 
 
-def test_head_sum_over_pair_scores_derives_and_executes():
+SCORE_GRADIENT = ("attend", "backward", "attend_backward_probs", 0, "in0: g+x1")    # its mean term needs g aligned with v
+
+
+def test_head_sum_over_pair_scores_derives_and_executes(monkeypatch):
+    """The index's change is driven by W_q / W_k / W_w gradients through the attention's score gradient, an upper bound
+    (`SCORE_GRADIENT`): the softmax read rests on its init alone, unknown and in conflict; with that row attained it is
+    nondegenerate and nothing is unmet."""
     g = _indexer_graph()
     d = derive_for(g, ADAM)
     read = next(read for read in d.reads if read.op == "probs")
-    assert d.regimes()[read] is None and d.unmet() == {}
+    assert (read.forward_attained, read.change_attained) == (True, False) and d.regimes()[read] == "unknown"
+    assert set(d.unmet()) == {"conflict", "nondegenerate"}
+    assert attainment.attains_table()[SCORE_GRADIENT][0] == "upper_only"
+    with monkeypatch.context() as patch:
+        patch.setitem(positivity.ATTAINS, SCORE_GRADIENT, "exact")
+        attained = derive_for(g, ADAM)
+    assert attained.regimes()[next(read for read in attained.reads if read.op == "probs")] is None
+    assert attained.unmet() == {}
     model = GraphModel(g, d, parameterize(d, ADAM),
                        Shape({"vocab": 64, "d": 32, "heads": 4, "hd": 8}, {"width": 1, "seq": 1}, {}))
     (logits,), rec = model(torch.randint(0, 64, (2, 5)), record=True)

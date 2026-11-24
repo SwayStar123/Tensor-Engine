@@ -14,7 +14,8 @@ from scipy.optimize import linprog
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, solve, validate
 from tensor_engine.exponents import (ONE, Affine, Envelope, Var, _groups, _positive_ray, _violation, free, mono_max,
                                         mono_min, witness)
-from tensor_engine.bounds import LOWER, UPPER
+from tensor_engine.bounds import LOWER, UPPER, bounds
+from tensor_engine.claims import positivity
 from tensor_engine.errors import DerivationError, ScaleTooComplex
 from tensor_engine.graph import along_scale
 from tensor_engine.model_zoo.models import (dropout_stack, hourglass, mlp_with_positions, readout_into_stack,
@@ -468,16 +469,27 @@ def test_noise_rows_built_from_the_previous_solve_are_frozen():
     assert known_reads and len(built) >= len(known_reads) and all(isinstance(why, solve.Frozen) for why in built)
 
 
-def test_a_stream_fixed_point_that_jumps_across_the_cone_is_reported_not_iterated():
+def test_a_stream_fixed_point_that_jumps_across_the_cone_is_reported_not_iterated(monkeypatch):
     """slow_stream's change climbs by width^1/8 depth^-1/2 per sweep until a norm caps it: above width = 4 depth it
     reaches the cap, below it never moves. That fixed point is not continuous on the cone (no piecewise power law): the
-    evaluation derives the jump, says so, and does not derive propagation shares from it."""
-    g, scales = slow_stream(-5)
-    d = evaluate(g, scales, unsettled=True)
-    assert not d.settled
-    assert any(i.startswith("residual stream changes jump (derived): ") for i in d.issues)
-    assert any("are not derived: the residual streams did not settle" in i for i in d.issues)
-    assert d.assumptions.propagation == Propagation()
+    evaluation derives the jump, says so, and does not derive propagation shares from it. The stream's linears read
+    `PROPAGATION_SPLIT`'s upper_only terms, whose unattained tags (`solve._split_terms`) are not uniform along the swept
+    stream change: there the sweep's map is refused instead, the shares as underived; with those rows attained the
+    jump is derived."""
+    def evaluated():
+        g, scales = slow_stream(-5)
+        d = evaluate(g, scales, unsettled=True)
+        assert not d.settled
+        assert any("are not derived: the residual streams did not settle" in i for i in d.issues)
+        assert d.assumptions.propagation == Propagation()
+        return d
+    assert any(i.startswith("residual stream changes are refused: the sweep's map is not extractable")
+               for i in evaluated().issues)
+    for key, how in positivity.ATTAINS.items():
+        if key[:3] == ("linear", "delta", "propagation_split"):
+            assert how.startswith("upper_only"), key
+            monkeypatch.setitem(positivity.ATTAINS, key, "exact")
+    assert any(i.startswith("residual stream changes jump (derived): ") for i in evaluated().issues)
 
 
 def test_a_scale_beyond_the_size_bound_is_reported_not_normalised():
@@ -863,6 +875,7 @@ def _stack_gate(graph, optimizer, base, base_depth=None):
         assert validate.off(checks, STACK_SIZES) == []
         return checks
 
+    gate.derivation = d
     return gate
 
 
@@ -884,16 +897,20 @@ def test_a_transformer_whose_ffn_grows_on_its_own_axis_solves_its_mlp_inits_join
     """d_ff on its own axis ``ffn``: W_up and W_down are crossed fans, their inits the joint min(fan_in^-1/2,
     fan_out^1/2 / fan_in). Executed (Adam): along ``ffn`` every forward and change conforms; along width the crossed
     projections' forwards conform but their changes fall (slopes -0.4 to -0.55 at widths 32-256), as HDiT's merge
-    does (its open crossover, docs/todo.md)."""
+    does (its open crossover, docs/todo.md); the derivation marks some of those changes upper bounds itself (they rest on
+    upper_only terms), and only the others are declared."""
     d = derive_for(transformer(n_layers=1, ff_axis=True), ADAM)
     assert d.params["W_up0"].sigma == Mono.min(Mono.of(width=-1, ffn="1/2"), Mono.of(width="-1/2"))
     assert d.params["W_down0"].sigma == Mono.min(Mono.of(width="1/2", ffn=-1), Mono.of(ffn="-1/2"))
     assert {"sigma[W_up0]", "sigma[W_down0]"} <= set(d.coupled) and d.unresolved == []
     gate = _stack_gate(transformer(n_layers=1, ff_axis=True), ADAM, TRANSFORMER)
     names = ("W_up0", "act0", "W_down0")
+    marked = {name for (quantity, name), bound in bounds(gate.derivation, gate.derivation, "width", None).items()
+              if quantity == "delta" and bound.side == UPPER}
     crossed = tuple(validate.Deviation("delta", name, UPPER, "the crossed projections' changes fall below the "
                                        "engine's (an open crossover, docs/todo.md)", cap=CROSSOVER_CAPS[names])
-                    for name in names)
+                    for name in names if name not in marked)
+    assert crossed
     gate("ffn")
     assert validate.stale([gate("width", deviations=crossed)], crossed, STACK_SIZES) == []
 
