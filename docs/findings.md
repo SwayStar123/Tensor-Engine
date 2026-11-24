@@ -566,11 +566,15 @@ before they are relied on.
     agree qualitatively (coarse grids). Along the experts axis the lr does not move (2026-10-06).
 - **LR transfer** (3 seeds):
   - HF Llama and timm ViT on CPU, public API, 400 steps, far below TP5's minimum scale (2026-10-31): the optimum
-    was called transferring along width and depth (four gates pass, three noise-limited, close to the limits) and the
-    engine within tolerance of tuned SP at width 512 on Llama (worse in 3/3 seeds), trailing it on ViT as μP does,
-    both by the withdrawn range rule (task 84); the calibrated tests have not been run on these runs (not in the repo).
+    was called transferring along width and depth (four gates pass, three noise-limited, close to the limits; withdrawn
+    range rule, task 84, not re-judged: the runs are not in the repo). Engine − tuned SP at width 512, paired: Llama
+    +0.016 (1.3% of tuned SP's loss), one-sided 95% bound +0.034 to +0.038 (2.8-3.1%; from the logged rounded per-seed
+    min / mean / max); ViT +0.089 (5.5%), 3/3 seeds, bound not recorded. Δ (curvature-derived) is not computable, so
+    neither are units of Δ nor a verdict: the earlier "within tolerance" (+0.016 < 0.022) used the removed range rule
+    (2026-11-24).
   - That ViT gap is per-role base constants carried by the engine's exponents (task 42, 2026-11-01; post hoc, not
-    fully), no calibrated exponent; SP's single lr is no ceiling either (Llama, 3/3 seeds). Lead: Llama's norm-gain lr.
+    fully), no calibrated exponent; SP's single lr is no ceiling either: Llama C_P − tuned SP −0.074 (−6.1%), bound
+    −0.052 (−4.3%; post hoc constants). Lead: Llama's norm-gain lr.
   - μP and HyperP transfer along width on ViT (μP drift +0.01 octaves per doubling);
   - along depth, HyperP drifts least (≤ 0.04 regret, blocks 2-16);
   - SP drifts as theory predicts.
@@ -699,6 +703,7 @@ before they are relied on.
 - [A multi-stream mixing's own gradient is a bound on every stream, not only from exact copies](findings_log.md#2026-11-24--a-multi-stream-mixings-own-gradient-is-a-bound-on-every-stream-not-only-from-exact-copies)
 - [Pooled parameter rows averaged blocks the derivation calls null](findings_log.md#2026-11-24--pooled-parameter-rows-averaged-blocks-the-derivation-calls-null)
 - [The conformance slope moved with the entries a seed averages over](findings_log.md#2026-11-24--the-conformance-slope-moved-with-the-entries-a-seed-averages-over)
+- [HF Llama / ViT engine vs tuned SP restated as paired differences; the "within tolerance" verdict used the removed range rule](findings_log.md#2026-11-24--hf-llama--vit-engine-vs-tuned-sp-restated-as-paired-differences-the-within-tolerance-verdict-used-the-removed-range-rule)
 - [A depth read's query gradient counted its sources twice](findings_log.md#2026-11-23--a-depth-reads-query-gradient-counted-its-sources-twice)
 - [Metamorphic rewrites: seven structure-reading gaps, fused slices equal up to exact rescalings](findings_log.md#2026-11-23--metamorphic-rewrites-seven-structure-reading-gaps-fused-slices-equal-up-to-exact-rescalings)
 - [Adam eps along duration: Complete(d)P's sqrt(D) is Malladi's batch rule, a differing assumption](findings_log.md#2026-11-23--adam-eps-along-duration-completedps-sqrtd-is-malladis-batch-rule-a-differing-assumption)
