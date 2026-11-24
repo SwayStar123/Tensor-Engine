@@ -10,7 +10,8 @@ and the weights' gradient also sums over them.
 
 Theory: a sum of n = size(over) terms of scale weight + x. At init it is coherent (a law-of-large-numbers sum) when
 the weights and the values share a random source, else orthogonal terms (CLT), decided by the provenance analysis as
-for a contraction (`provenance`, `Assumptions.init_coherent`); for a fixed n both readings differ by a constant only.
+for a contraction (`provenance`, `Assumptions.init_coherent`); for a fixed n both readings differ by a constant only,
+and non-negative cross moments of the terms suffice (`NONNEGATIVE_TERMS`).
 Changes of the weights or values are aligned with what they mix in training (activation_alignment); the weights'
 gradient sums g x over the values' other coordinates (CLT at init, aligned in training), the values' gradient is
 scale w g.
@@ -26,7 +27,7 @@ from .. import lineage, provenance, rulelang, rules
 from ..along import Along, cancelled, fluctuation, of_second
 from ..errors import DerivationError, FirstStepRefused
 from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, UNCORRELATED_TERMS,
-                           VALUES_GRADIENT_INDEPENDENCE, Coherence, Stated, Unverifiable)
+                           VALUES_GRADIENT_INDEPENDENCE, Check, Coherence, Stated, Unverifiable)
 from ..capture import averaged
 from ..claims import COEFFICIENT_GRADIENT
 from ..exponents import ONE, Mono, mono_max
@@ -52,6 +53,18 @@ ORTHOGONAL_TERMS = Stated(
     "rows of one random matrix are orthogonal, others need not be. Checked at init at the base build on the sampled "
     "rows: the terms' correlations across independent seeds stay within their sign-flip null "
     "(`premise_checks.uncorrelated_terms`)", check=UNCORRELATED_TERMS, remainder=ORTHOGONAL_TERMS_BEYOND_SAMPLE)
+NONNEGATIVE_TERMS_BEYOND_SAMPLE = Stated(
+    "non-negatively correlated mixed terms beyond the sample",
+    "the rows and inputs the init check does not sample keep a fixed-size weighted sum's terms' cross moments "
+    "non-negative at init", unverifiable=Unverifiable.UNSAMPLED)
+NONNEGATIVE_TERMS = Stated(
+    "non-negatively correlated mixed terms",
+    "a weighted sum over fixed-size dims only takes its terms' cross moments non-negative at init "
+    "(E[w_i x_i w_j x_j] >= 0 for i != j, as for copies read with positive weights): then s^2 sum_i E[(w_i x_i)^2] "
+    "<= E[y^2] <= n s^2 sum_i E[(w_i x_i)^2] (the upper side Cauchy-Schwarz, claims.WEIGHTED_SUM_COHERENT), so its "
+    "exponent is exact and its constant within [1, n], orthogonal or coherent. Checked at init at the base build on "
+    "the sampled rows: the terms' summed correlations across independent seeds are not below their sign-flip null "
+    "(`premise_checks.nonnegative_terms`)", check=Check("nonnegative_terms"), remainder=NONNEGATIVE_TERMS_BEYOND_SAMPLE)
 
 STREAM_MOMENTS = Stated(
     "stream second moments",
@@ -203,6 +216,17 @@ def _uniform(op, ctx) -> bool:
     return logits is not None and logits in weights.producer.inputs and vanishing(ctx, logits)
 
 
+def _terms_stated(op, assumptions) -> tuple[Stated, ...]:
+    """The forward sum's premise on its terms: over fixed dims only, non-negative cross moments; else orthogonal terms,
+    unless read coherent along every growing summed dim."""
+    size = semantics.quantity(OVER, op)
+    if not size.axes:
+        return (NONNEGATIVE_TERMS,)
+    coherent = (assumptions is not None and rules.init_coherent(op, assumptions)
+                and rules.coherent_size(op, assumptions) == size)
+    return () if coherent else (ORTHOGONAL_TERMS,)
+
+
 def mix(weights, values):
     """torch-level weighted sum over the weights' last dim: weights (..., n), values (..., n, *rest), the leading dims
     broadcast (same count), -> (..., *rest). E.g. reading n residual streams: mix(a, X) with a (B, T, n), X (B, T, n,
@@ -215,7 +239,7 @@ def mix(weights, values):
 class Mix(Primitive):
     kind = "mix"
     equivariant = True                      # permuting copies jointly in the weights and values permutes the output
-    assumes = (ORTHOGONAL_TERMS, PRODUCT_CHANGE_MOMENTS)
+    assumes = (PRODUCT_CHANGE_MOMENTS,)
     output_factor = True
 
     def axis_links(self, op):
@@ -262,6 +286,9 @@ class Mix(Primitive):
 
     sums = Sums.DECLARED
 
+    def stated(self, op, assumptions=None):
+        return _terms_stated(op, assumptions) + super().stated(op, assumptions)
+
     def position_map(self, op):
         # with `keys`, the values at the key positions are read, not just this position's
         return POSITION_WISE if op.attrs.get("keys") is None else PositionMap()
@@ -271,15 +298,12 @@ class Mix(Primitive):
         return super().position_count(op, counts) if op.attrs.get("keys") is None else counts[0]
 
     def sum_rule(self, op, d):
-        """sum_i w_i x_i over the summed dims (`product_sum`; orthogonal terms at init unless provenance finds them
-        coherent); backward, the weights' sum_r g_r x_r over the values' other coordinates (and the keys) and the
-        values' sum_k w_ik g_k over the targets, if any (`backward_sum`)."""
+        """sum_i w_i x_i over the summed dims (`product_sum`, on `_terms_stated`); backward, the weights' sum_r g_r x_r
+        over the values' other coordinates (and the keys) and the values' sum_k w_ik g_k over the targets, if any
+        (`backward_sum`)."""
         w, x = op.inputs
         term = derived_factor(op, d) + d.trained(w.name) + d.trained(x.name)
-        size = semantics.quantity(OVER, op)
-        coherent = rules.init_coherent(op, d.assumptions) and rules.coherent_size(op, d.assumptions) == size
-        assumes = () if coherent else (ORTHOGONAL_TERMS,)     # unless coherent along every growing dim
-        sums = (product_sum("forward", size, term, op, d, assumes),)
+        sums = (product_sum("forward", semantics.quantity(OVER, op), term, op, d, _terms_stated(op, d.assumptions)),)
         if gradient_formed(op, d, 0):
             sums += (backward_sum("weights gradient", semantics.quantity(SUMMED, op), d),)
         if op.attrs.get("targets") and gradient_formed(op, d, 1):

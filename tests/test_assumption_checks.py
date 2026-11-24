@@ -27,7 +27,7 @@ from tensor_engine.precision.rounding import NORMAL_RANGE, rounding_noise
 from tensor_engine.primitives import of
 from tensor_engine.primitives.base import Sums, UndeclaredSums
 from tensor_engine.primitives.depth_push import UNCORRELATED
-from tensor_engine.primitives.mix import ORTHOGONAL_TERMS
+from tensor_engine.primitives.mix import NONNEGATIVE_TERMS, ORTHOGONAL_TERMS, _conformance_graph as _mix_graph
 from tensor_engine.primitives.position_reduce import INDEPENDENT_POSITIONS
 from tensor_engine.primitives.residual import UNCORRELATED_WRITES
 from tensor_engine.primitives.route import UNCORRELATED_MEMBERS
@@ -54,6 +54,7 @@ from tests import test_gradient_checks as grad
 from tests import test_gradient_spectrum_check as spectrum
 from tests import test_init_uncorrelated_check as uncorrelated
 from tests import test_input_maps_check as maps
+from tests import test_nonnegative_terms_check as nonnegative
 from tests import test_norm_eps_dominance as eps
 from tests import test_structural_premise_checks as premises
 from tests import test_uncorrelated_terms_check as terms
@@ -239,6 +240,7 @@ PLANTED = {
     uncorrelated_writes: (uncorrelated.aligned_writes, _random_writes, True),
     uncorrelated_copy_gradients: (uncorrelated.tied_copies, _separated_copies, True),
     premise_checks.uncorrelated_terms: (terms.tied_members, _routed, True),
+    premise_checks.nonnegative_terms: (nonnegative.opposed_streams, nonnegative.copied_streams, True),
     fixed_norm_group_entries: (_group(1), _group(2), True),
     buffers_coincide: (_buffers(True), _buffers(False), True),
     unreached_parameter: (_side(True), _side(False), True),
@@ -413,6 +415,9 @@ BINDINGS = {
                                        {"vocab": 8, "d": 8, "h": 4, "o": 4, "c": 2, "b": 4, "a": 2}, {},
                                        inputs_are_data=True),
                        _stated_by_rules_or_sums),
+    NONNEGATIVE_TERMS: (premise_checks.nonnegative_terms,
+                        lambda: shipped(_mix_graph(), nonnegative.MIX_BASE, {}, inputs_are_data=True),
+                        _stated_by_rules_or_sums),
     FIXED_NORM_GROUP_ENTRIES: (fixed_norm_group_entries,
                                lambda: shipped(exact.undeclared_group_graph("rms"), {"d": 2}, {}), _stated_upstream),
     "per-layer buffers coincide": (buffers_coincide, lambda: exact._shipped_buffers(exact.ONES), _named_in_statement),
@@ -463,7 +468,7 @@ def _checked_statements() -> set[str]:
 
 
 def test_every_checked_statement_has_a_binding():
-    assert {_name(p) for p in BINDINGS} == _checked_statements() and len(BINDINGS) == 33
+    assert {_name(p) for p in BINDINGS} == _checked_statements() and len(BINDINGS) == 34
 
 
 @pytest.mark.parametrize("premise", BINDINGS, ids=_name)

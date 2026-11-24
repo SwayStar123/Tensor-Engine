@@ -75,7 +75,8 @@ def test_the_null_fires_at_most_at_the_level():
 def test_the_default_models_confirm_on_declared_data(kind):
     model = _shipped(kind)
     found = uncorrelated_terms(model)
-    assert found.consistent and set(found.margins) == {op.output.name for op in _term_sites(model.derivation)}
+    sites = _term_sites(model.derivation, UNCORRELATED_TERMS)
+    assert found.consistent and set(found.margins) == {op.output.name for op in sites}
 
 
 @pytest.mark.parametrize("kind", sorted(DEFAULTS))
@@ -84,7 +85,7 @@ def test_the_default_models_refute_at_most_at_the_level(kind):
     approximate: 60 trials over disjoint seeds refute at most at the level, three binomial sds over it."""
     model, seeds = _shipped(kind), uncorrelated_terms.__kwdefaults__["seeds"]
     trials = CALIBRATION_TRIALS
-    sites = {op.output.name for op in _term_sites(model.derivation)}
+    sites = {op.output.name for op in _term_sites(model.derivation, UNCORRELATED_TERMS)}
     refuted = sum(trial_refuted(uncorrelated_terms(model, first_seed=seeds * t), sites) for t in range(trials))
     assert refuted / trials <= ERROR_RATE + 3 * math.sqrt(ERROR_RATE * (1 - ERROR_RATE) / trials)
 

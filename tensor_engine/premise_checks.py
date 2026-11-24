@@ -34,6 +34,7 @@ from .parts import GRADIENT_FREE_SLICE, LOSS_INVARIANT_SLICE, gradient_free_part
 from .precision.rounding import NORMAL_RANGE, rounding_noise
 from .primitives import of
 from .primitives.base import OUTPUT, PARAM, Sums, UndeclaredSums, weights_logits
+from .primitives.mix import NONNEGATIVE_TERMS
 from .primitives.residual import UNCORRELATED_WRITES
 from .primitives.softmax import plain_rows
 from .provenance import UNCORRELATED_COORDINATES, scoped, zero_set
@@ -1130,12 +1131,11 @@ def term_p_value(correlations, draws: int = NULL_DRAWS) -> float:
     return _p_value(cross.sum(), draw, c.shape[0] * c.shape[-1] ** 2, draws)
 
 
-def _term_sites(d: Derivation) -> dict:
-    """Per op whose rules, or one of whose declared sums (`Primitive.accumulations`), state one of
-    `uncorrelated_terms`' premises, those premises."""
-    rules, sums = _op_premises(d, UNCORRELATED_TERMS), _sum_premises(d, UNCORRELATED_TERMS)
-    return {op: _of((*rules.get(op, ()), *sums.get(op, ())), UNCORRELATED_TERMS) for op in d.graph.ops
-            if op in rules or op in sums}
+def _term_sites(d: Derivation, check: Check) -> dict:
+    """Per op whose rules, or one of whose declared sums (`Primitive.accumulations`), state one of ``check``'s
+    premises, those premises."""
+    rules, sums = _op_premises(d, check), _sum_premises(d, check)
+    return {op: _of((*rules.get(op, ()), *sums.get(op, ())), check) for op in d.graph.ops if op in rules or op in sums}
 
 
 def _executed_terms(found: GradientPass, op, use: Use, slot, axes: tuple[int, ...]) -> torch.Tensor:
@@ -1179,24 +1179,20 @@ def _term_correlations(terms: torch.Tensor, t) -> tuple[np.ndarray, np.ndarray]:
         math.prod(terms.shape[a] for a in axes), -1, terms.shape[0]))
 
 
-@checks(UNCORRELATED_TERMS)
-def uncorrelated_terms(model: ShippedModel | UserModule, *, seeds: int = 8, first_seed: int = 0) -> CheckReading:
-    """The init orthogonality of a sum's terms checked at init (`_term_sites`): per op stating it, the terms its
-    primitive locates (`Primitive.summed_terms`) executed through the shipped op (`_executed_terms`), their correlation
-    matrices over the sampled rows per seed, execution and output entry (`_term_correlations`), against independent
-    sign-symmetric terms across the seeds (`term_p_value`; within one seed rows share the init); margin p / level,
-    `ERROR_RATE` split over the sums read, an op's the least of its sums' (one per term count). Exact where each
-    term's sign is its own random source's (a member's or a tap's weight, an odd entry of sign-symmetric data); an
-    approximation where later terms read earlier ones (a depth stack's entries). An op read coherent at init along
-    every summed dim (`rules.coherent_dims`) takes nothing orthogonal, and along some its orthogonal part is not
-    separated: either is unmeasured. Read where the inputs are evidence about the user's data (`model.undeclared`)."""
-    if seeds < 2:
-        raise ValueError(f"uncorrelated_terms compares correlations across seeds: at least 2, not {seeds}")
+def _term_reading(model: ShippedModel | UserModule, check: Check, seeds: int, first_seed: int, separated: bool,
+                  p_value: Callable, dof: Callable) -> CheckReading:
+    """``check`` read on the terms of each sum stating it (`_term_sites`): the terms its primitive locates
+    (`Primitive.summed_terms`) executed through the shipped op (`_executed_terms`), their correlation matrices over
+    the sampled rows per seed, execution and output entry (`_term_correlations`), tested by ``p_value`` at ``dof``
+    sign degrees of freedom (`_correlation_tests`); margin p / level, `ERROR_RATE` split over the sums read, an op's
+    the least of its sums' (one per term count). ``separated``: the premise is on the part not read coherent at init
+    (`rules.coherent_dims`), so an op read coherent along some summed dim is unmeasured. Read where the inputs are
+    evidence about the user's data (`model.undeclared`)."""
     d = model.derivation
-    premises = _term_sites(d)
+    premises = _term_sites(d, check)
     sites, unmeasured = {}, {}
     for op in premises:
-        coherent = set(coherent_dims(op, d.assumptions)) - {AVERAGED}
+        coherent = set(coherent_dims(op, d.assumptions)) - {AVERAGED} if separated else set()
         located = of(op).summed_terms(op)
         if coherent and coherent >= {dim.name for dim in summed_dims(op)}:
             why = "read coherent at init along every summed dim: it takes nothing orthogonal to read"
@@ -1229,13 +1225,47 @@ def uncorrelated_terms(model: ShippedModel | UserModule, *, seeds: int = 8, firs
                 drawn.setdefault((op.output.name, c[0].shape[-1]), []).append(c)
         for key, found_blocks in drawn.items():
             blocks.setdefault(key, []).append(tuple(np.concatenate(part) for part in zip(*found_blocks)))
-    tests, partial_reads = _correlation_tests(blocks, unmeasured, lambda c: (c.shape[0] - 1) * (c.shape[-1] - 1),
-                                              term_p_value)
+    tests, partial_reads = _correlation_tests(blocks, unmeasured, dof, p_value)
     margins, unreachable = _sign_flip_margins(tests, 1)
     for (name, _), why in unreachable.items():
         unmeasured.setdefault(name, why)
-    return CheckReading(UNCORRELATED_TERMS, _named(premises), _least(margins), unmeasured, partial_reads, tested=True)
+    return CheckReading(check, _named(premises), _least(margins), unmeasured, partial_reads, tested=True)
 
+
+@checks(UNCORRELATED_TERMS)
+def uncorrelated_terms(model: ShippedModel | UserModule, *, seeds: int = 8, first_seed: int = 0) -> CheckReading:
+    """The init orthogonality of a sum's terms checked at init (`_term_reading`) against independent sign-symmetric
+    terms across the seeds (`term_p_value`; within one seed rows share the init). Exact where each term's sign is its
+    own random source's (a member's or a tap's weight, an odd entry of sign-symmetric data); an approximation where
+    later terms read earlier ones (a depth stack's entries). An op read coherent at init along every summed dim takes
+    nothing orthogonal, and along some its orthogonal part is not separated: either is unmeasured."""
+    if seeds < 2:
+        raise ValueError(f"uncorrelated_terms compares correlations across seeds: at least 2, not {seeds}")
+    return _term_reading(model, UNCORRELATED_TERMS, seeds, first_seed, True, term_p_value,
+                         lambda c: (c.shape[0] - 1) * (c.shape[-1] - 1))
+
+
+def negative_term_p_value(correlations, draws: int = NULL_DRAWS) -> float:
+    """The one-sided p-value of -sum_sbij C_sbij over off-diagonal correlation matrices C_sb of K terms (seed s, block
+    b) under independent sign flips of each seed's terms, one per term over all its blocks (`term_p_value`'s null):
+    negatively correlated terms raise it, positively correlated ones lower it."""
+    total = np.asarray(correlations, dtype=np.float64).sum(axis=1)
+
+    def draw(rng, n):
+        signs = rng.choice((-1.0, 1.0), (n, *total.shape[:2]))
+        return -np.einsum("nsi,nsj,sij->n", signs, signs, total)
+    return _p_value(-total.sum(), draw, total.size, draws)
+
+
+@checks(NONNEGATIVE_TERMS.check)
+def nonnegative_terms(model: ShippedModel | UserModule, *, seeds: int = 8, first_seed: int = 0) -> CheckReading:
+    """`primitives.mix.NONNEGATIVE_TERMS` checked at init (`_term_reading`, coherent or not): refuted where the terms'
+    summed correlations are significantly negative against independent sign-symmetric terms across the seeds
+    (`negative_term_p_value`; each seed's sign flips but a global one its degrees of freedom)."""
+    if seeds < 1:
+        raise ValueError(f"nonnegative_terms reads at least 1 seed, not {seeds}")
+    return _term_reading(model, NONNEGATIVE_TERMS.check, seeds, first_seed, False, negative_term_p_value,
+                         lambda c: c.shape[0] * (c.shape[-1] - 1))
 
 
 # exact reads of the base build at init: a site holds (margin inf) or not (0); no statistic, so no null
