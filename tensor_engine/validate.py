@@ -1061,7 +1061,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
         bound, floor = one_sided.get(key), None
         if bound is not None and bound.floor is not None:
             floor = engine_slope(bound.floor, axis, ratios)
-            if floor >= engine:
+            if (bound.floor.get(axis) >= m.get(axis) if is_mono(bound.floor) and is_mono(m) else floor >= engine):
                 bound, floor = None, None       # its attained part leads over these ratios: two-sided here
         stated = d.stated + (gradient_regimes if quantity in ("grad", "param") else ())
         checks.append(Check(quantity, name, engine, f.slope, f.se, len(seeds[0]), bound, floor,
@@ -1070,7 +1070,10 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
 
 
 def engine_slope(m, axis, ratios) -> float:
-    """The engine's slope over the measured range (an envelope's slope can vary along the axis)."""
+    """The engine's slope over the measured range: a power law's exponent, an envelope's fitted (it can vary along the
+    axis)."""
+    if is_mono(m):
+        return float(m.get(axis))
     return float(np.polyfit(np.log(np.array(ratios, dtype=float)),
                             [math.log(m.value(_ratios(axis, r))) for r in ratios], 1)[0])
 
