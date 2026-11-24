@@ -7,8 +7,8 @@ from tensor_engine import ADAM, derive_for, trace
 from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import _symbolic_trace, _validate_stack_connections, repeated_blocks, stack_stream
 from tests.cached import cache
-from tests.frontend_cases_stacks import (AXES, ConstantBlock, FlatList, MaskBlock, Residual, ScanBlock, Skips, Stage,
-                                         Tokens, images, tokens)
+from tests.frontend_cases_stacks import (AXES, ConstantBlock, FlatList, MaskBlock, Memory, Residual, ScanBlock, Skips,
+                                         Stage, Tokens, images, tokens)
 from tests.test_frontend_cases import rendered
 
 IMAGE, TOKEN = {"x": "BCHW"}, {"x": "BTF"}
@@ -48,8 +48,9 @@ def test_a_base_build_holding_only_the_first_block_is_refused_with_how_the_axis_
     """With the axis counting all of a stage's blocks, the base build has no copy of the block a deeper build repeats;
     counted from a base of two blocks, its base value is not the one repeated block."""
     with pytest.raises(FrontendError, match=r"stack 'stage': added blocks do not execute the same operations as the "
-                                            r"base block \('1' pairs with none of \['0'\]\)\. .*a distinct first "
-                                            "block .*let the axis count the repeated blocks after it"):
+                                            r"base block \('1' pairs with none of \['0'\]\): the base build lacks "
+                                            r"one repeated block \(after a distinct first block, count only the "
+                                            r"repeated ones\)"):
         trace(Stage, images, None, IMAGE, axes=AXES)
     with pytest.raises(FrontendError, match=r"depth axis 'depth': trace one block per stack \(base value 1, not 2\): "
                                             "the axis counts each stack's repeated blocks"):
@@ -73,7 +74,8 @@ def test_a_run_at_the_end_of_a_list_is_the_stack_of_its_own_container():
 def test_a_list_renumbered_by_a_deeper_build_is_refused_naming_the_renumbered_child():
     with pytest.raises(FrontendError, match=r"a build lacks parameters of the base build: \['input_blocks.2.bias', "
                                             r".*module 'input_blocks' grew and its child '2' is not the base build's "
-                                            r"\(it has no 'bias'\).* put each repeated run in its own container"):
+                                            r"\(it has no 'bias'\): put each repeated run in its own container "
+                                            "module"):
         trace(FlatList, images, None, IMAGE, axes=AXES)
 
 
@@ -82,16 +84,34 @@ def test_a_list_renumbered_by_a_deeper_build_is_refused_naming_the_renumbered_ch
 def test_a_block_reading_its_own_outside_tensor_is_refused_as_what_no_depth_rule_covers():
     with pytest.raises(FrontendError, match=r"stack 'decoder': repeated block connections are not sequential: block "
                                             r"'1' reads cat_1 \(computed outside the blocks from an earlier block's "
-                                            r"output\) where block '0' reads cat\. Each block reads a different tensor "
-                                            "from outside the stack"):
+                                            r"output\) where block '0' reads cat: a tensor per block from outside "
+                                            r"the stack \(a U-Net skip\) has no depth rule"):
         trace(Skips, images, None, IMAGE, axes=AXES)
 
 
 def test_an_interior_block_output_read_outside_the_stack_is_refused():
     with pytest.raises(FrontendError, match="stack 'encoder': repeated block connections are not sequential: add of "
-                                            "block '0' is read by add_2 outside the next block.* only the last block's "
+                                            "block '0' is read by add_2 outside the next block: only the last block's "
                                             "output leaves a stack"):
         trace(lambda width, depth: Skips(width, depth, decoder=False), images, None, IMAGE, axes=AXES)
+
+
+# ----- blocks sharing one tensor read from outside the stack ----------------------------------------------------------
+
+def test_blocks_reading_one_shared_outside_tensor_add_to_the_stream_what_they_read_from_it():
+    """The residual adds to the stack's stream; each block's map reads the shared tensor, not the stream."""
+    graph = trace(Memory, tokens, None, TOKEN, axes=AXES).graph
+    (residual,) = [op for op in graph.ops if op.kind == "residual"]
+    (read,) = [op for op in graph.ops if op.param is not None and op.param.name == "blocks.0.read.weight"]
+    assert residual.inputs[0].name == stack_stream("blocks")
+    assert read.inputs[0].name != stack_stream("blocks") and read.inputs[0] is not residual.inputs[0]
+
+
+@pytest.mark.parametrize("entry", ["same", "clone"])
+def test_a_stream_entering_as_the_shared_tensor_itself_is_refused(entry):
+    with pytest.raises(FrontendError, match=r"stack 'blocks': block '0' reads \['inp'\] as both the stream entering "
+                                            "the stack and a tensor every block reads"):
+        trace(lambda width, depth: Memory(width, depth, entry), tokens, None, TOKEN, axes=AXES)
 
 
 # ----- a residual read through a module returning its input ----------------------------------------------------------

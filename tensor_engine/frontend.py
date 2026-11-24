@@ -32,7 +32,6 @@ from __future__ import annotations
 
 import contextlib
 import copy
-import enum
 import functools
 import inspect
 import itertools
@@ -78,8 +77,9 @@ from .errors import DerivationError, FrontendError, UnsupportedMeasurementError
 from .exponents import ONE, Envelope, Mono
 from .fused_reference import op_roles, operand_role, usable_roles
 from .fx_ops import (ACTIVATION_FUNCTIONS, ACTIVATION_METHODS, ARITHMETIC, IDENTITY_METHODS, SUBTRACTIONS, VALUE_FREE,
-                     Written, identity_root, node_argument, op_key, overwritten, returns_input, size_read, storages)
-from .fx_rewrites import (AugmentedProxy, canonical_activations, canonical_addmm, canonical_depth_to_space,
+                     Written, call_key, identity_root, node_argument, op_key, overwritten, returns_input, size_read,
+                     storages)
+from .fx_rewrites import (CLAMPS, AugmentedProxy, canonical_activations, canonical_addmm, canonical_depth_to_space,
                           canonical_functionals, canonical_maps, einsums_as_matmul, out_of_place_augmented,
                           parameter_matmuls_as_linear, parameter_repeats_as_broadcast, parameter_splits_as_indexing,
                           stacks_as_cat)
@@ -299,18 +299,18 @@ SELECTOR_CLASS = ("an integer expression of runtime position extents (+, -, nega
 # ops that shift or view position indices, keeping them indices (`_Builder.call_function`)
 POSITION_VIEWS = {"add", "iadd", *SUBTRACTIONS, "getitem", "unsqueeze", "expand", "repeat", "view", "reshape",
                   *IDENTITY_METHODS}
-RANDOM_OPS = {torch.rand, torch.rand_like, torch.randn, torch.randn_like, torch.randint, torch.randint_like,
-              torch.randperm, torch.normal, torch.multinomial, torch.bernoulli, "bernoulli", "bernoulli_",
-              "uniform_", "normal_", "random_", "exponential_"}
-# draws independent of everything, read as data inputs (`_Builder.random_draw`); the rest of RANDOM_OPS are refused
+# the `op_key`s of random draws; those read as data inputs (`_Builder.random_draw`), the rest refused
+RANDOM_DRAWS = {"rand", "rand_like", "randn", "randn_like", "randint", "randint_like", "randperm", "normal",
+                "multinomial", "bernoulli", "bernoulli_", "uniform_", "normal_", "random_", "exponential_"}
 STANDARD_NORMAL_DRAWS = {"randn", "randn_like", "normal_"}
 UNIFORM_DRAWS = {"rand", "rand_like"}
+DATA_DRAWS = STANDARD_NORMAL_DRAWS | UNIFORM_DRAWS
 INDEX_WRITES = {"index_add", "index_add_", "index_copy", "index_copy_", "scatter", "scatter_", "scatter_add",
                 "scatter_add_", "scatter_reduce", "scatter_reduce_", "index_put", "index_put_"}
 HAND_WRITTEN_MASK = ("a dropout mask traces as nn.Dropout, F.dropout, timm's drop_path / DropPath, torchvision's "
                      "stochastic_depth / StochasticDepth or tensor_engine.primitives.dropout.drop_path")
 SORTS = {"sort", "argsort"}     # data-dependent permutations (`_Builder.sort_refusal`)
-RELABELS = {"where", "masked_fill"}     # an integer result replacing ids at data-chosen entries (`_Builder.relabel`)
+RELABELS = {"where", "masked_fill", *CLAMPS}    # an integer result replacing ids at chosen entries (`_Builder.relabel`)
 FEATURE_MAP_USE = ("a feature map of integer or per-sample scalar inputs (e.g. a sinusoidal timestep embedding) enters "
                    "the network only through a linear map")
 EMBEDDED_FEATURE_MAP = ("a reshape or arithmetic left these integer ids out of the canonical (batch, position) layout "
@@ -339,33 +339,18 @@ POOL_MODULES = (nn.AdaptiveAvgPool2d, nn.AvgPool2d, nn.MaxPool2d, nn.AdaptiveMax
 POOL_FUNCTIONS = (F.avg_pool2d, F.max_pool2d, F.adaptive_avg_pool2d, F.adaptive_max_pool2d)
 
 
-class Layout(enum.Enum):
-    """What an op needs of a physical (executor-order) input layout."""
-    ANY = enum.auto()
-    TRAILING_FEAT = enum.auto()         # feature axis last
-
-
-@dataclass(frozen=True)
-class LayoutOps:
-    names: frozenset = frozenset()          # traced function or method names
-    targets: tuple = ()                     # traced callables
-    keys: frozenset = frozenset()           # `op_key`s
-
-
-# The ops the frontend lowers on a physical layout, by what they need of it (`_Builder.handles_layout`); also any
-# function a primitive traces (`_leaf_functions`), a pad and an interpolate. Entrywise ops, arithmetic, feature splits,
-# gathers and score masks act on entries wherever the layout puts them (or refuse for their own reason).
-LAYOUT_OPS = {
-    Layout.ANY: LayoutOps(
-        frozenset({"reshape", "view", "flatten", "unsqueeze", "mean", "sum", "amax", "getitem", "softmax", "permute",
-                   "transpose", "movedim", "size", "sym_size.int", "getattr", "get_attribute", "t", "unfold",
-                   "matmul", "expand", "repeat", "repeat_interleave", "roll", "cumsum", "cumprod", *VALUE_FREE,
-                   "chunk", "split", "tensor_split", "unbind", "cos", "neg", "clone", "detach", "pow", "square",
-                   "rsqrt", "log", "index_select", "masked_fill", "where", "unflatten"}),
-        (*POOL_FUNCTIONS, F.group_norm, F.scaled_dot_product_attention, torch.cat),
-        frozenset({*ARITHMETIC, *SEGMENT_SUMS})),
-    Layout.TRAILING_FEAT: LayoutOps(frozenset(), (F.layer_norm, F.rms_norm, F.normalize, F.linear, torch.lerp)),
-}
+# The ops the frontend lowers on a physical (executor-order) layout (`_Builder.handles_layout`), besides any function a
+# primitive traces (`_leaf_functions`), a pad and an interpolate: by traced function or method name, by callable and by
+# `op_key`. Entrywise ops, arithmetic, feature splits, gathers and score masks act on entries wherever the layout puts
+# them; two operands stored in different orders are executed in one by `_Builder.materialize_virtual_broadcast`.
+LAYOUT_NAMES = frozenset({
+    "reshape", "view", "flatten", "unsqueeze", "mean", "sum", "amax", "getitem", "softmax", "permute", "transpose",
+    "movedim", "size", "sym_size.int", "getattr", "get_attribute", "t", "unfold", "matmul", "expand", "repeat",
+    "repeat_interleave", "roll", "cumsum", "cumprod", *VALUE_FREE, "chunk", "split", "tensor_split", "unbind", "cos",
+    "neg", "clone", "detach", "pow", "square", "rsqrt", "log", "index_select", "masked_fill", "where", "unflatten"})
+LAYOUT_TARGETS = (*POOL_FUNCTIONS, F.group_norm, F.scaled_dot_product_attention, torch.cat)
+LAYOUT_KEYS = frozenset({*ARITHMETIC, *SEGMENT_SUMS})
+TRAILING_FEATURE_TARGETS = (F.layer_norm, F.rms_norm, F.normalize, F.linear, torch.lerp)     # need features last
 
 # methods whose other arguments give only a dtype, device or shape
 FIRST_ARGUMENT_VALUES = {*IDENTITY_METHODS, "expand_as", "view_as", "reshape_as"}
@@ -1164,8 +1149,7 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     (e.g. ``axes={"width": (32, 64), "depth": (1, 2)}`` with ``build(width, depth)``) adds blocks;
     `repeated_blocks` finds the residual stacks it repeats, which then act as ``stacks`` entries (explicit
     ``stacks`` entries take precedence). Its base value must be 1: one block per stack is traced, and each build
-    must hold exactly one block in each stack. The axis counts a stack's repeated blocks: other modules of its
-    container (a stage's distinct first block) are not blocks, and keep their names in a deeper build.
+    must hold exactly one block in each stack (a container's other modules, a distinct first block, are not blocks).
 
     ``probe_loss`` enables finite-size P_eff diagnostics for the supplied examples and loss.
 
@@ -1623,7 +1607,7 @@ def _run_check_graph(traced: Traced, model: nn.Module, engine, inputs: tuple, gm
     # the gradient check's cancellation bound can differentiate this output twice (only past the relative bound); the
     # fused SDPA kernels have no double backward on some torch versions, and the math kernel computes the same function
     replay = _ReplayedDraws([recorded[node.name] for node in gm.graph.nodes
-                             if node.op in ("call_function", "call_method") and node.target in RANDOM_OPS])
+                             if op_key(node) in DATA_DRAWS])
     try:
         with sdpa_kernel(SDPBackend.MATH), replay:
             output = model(*inputs)
@@ -1823,15 +1807,15 @@ class _ReplayedDraws(_FloatDtype):
         self.draws = list(draws)
 
     def __torch_function__(self, func, types, args=(), kwargs=None):
-        key = getattr(func, "__name__", None)
-        if key not in STANDARD_NORMAL_DRAWS | UNIFORM_DRAWS or self.in_leaf():
+        key = call_key("call_function", func)
+        if key not in DATA_DRAWS or self.in_leaf():
             return super().__torch_function__(func, types, args, kwargs)
         if not self.draws:
             raise FrontendError(f"graph check: the module draws {key} more often than its trace")
         drawn = self.draws.pop(0)
         if key == "normal_":
             return args[0].copy_(drawn)
-        return drawn.clone()
+        return drawn.to(self.dtype, copy=True)
 
 
 def _check_graph(traced: Traced, model: nn.Module, inputs: tuple, gm: fx.GraphModule,
@@ -1942,7 +1926,7 @@ def _data_dependent_branch(error: Exception) -> str | None:
     # the report's wording is torch 2.14's ("computed as follows:", one "name = op(...)" line per op, "Hint:")
     report = str(error).split("computed as follows:", 1)[-1].split("Hint:", 1)[0]
     ops = re.findall(r"^\s+\w+ = (\w+)\(", report, re.MULTILINE)
-    drawn = {getattr(op, "__name__", op) for op in RANDOM_OPS}.intersection(ops)
+    drawn = RANDOM_DRAWS.intersection(ops)
     cause = "a random draw (e.g. LayerDrop: `if torch.rand([]) < p`)" if drawn else "tensor values"
     computed = (f"torch reports its condition computed by {', '.join(ops)}" if ops
                 else "torch's report lists no ops for its condition")
@@ -1972,7 +1956,6 @@ def _canonical_trace(model: nn.Module, inputs: tuple, use_export: bool) -> tuple
     canonical_addmm(gm)
     parameter_matmuls_as_linear(gm)
     canonical_activations(gm)
-    canonical_maps(gm)
     for node in gm.graph.nodes:
         if node.op == "call_function" and _is_pad_target(node.target):
             pad = node.args[1]
@@ -1980,7 +1963,7 @@ def _canonical_trace(model: nn.Module, inputs: tuple, use_export: bool) -> tuple
             if any(type(amount) is bool for amount in amounts):
                 raise FrontendError(f"{node.name}: F.pad requires integer padding")
     record = _record(gm, inputs)
-    for canonical in (out_of_place_augmented, canonical_routes, _canonical_norms, canonical_depth_to_space,
+    for canonical in (canonical_maps, out_of_place_augmented, canonical_routes, _canonical_norms, canonical_depth_to_space,
                       parameter_splits_as_indexing, parameter_repeats_as_broadcast, _explicit_broadcast_ranks):
         if canonical(gm, record):
             record = _record(gm, inputs)
@@ -2070,18 +2053,12 @@ def _fx_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = False,
                 node._rename(f"{node.name}_value")
         argument_names = iter(argument_names)
 
-        def fetch(root, target):
-            value = root
-            for atom in target.split("."):
-                value = getattr(value, atom)
-            return value
-
         for index, node in enumerate(exported.graph.nodes):
             if node.op == "placeholder":
                 node.name = node.target = next(argument_names)
             if node.op != "get_attr":
                 continue
-            value = fetch(exported, node.target)
+            value = _fetch(exported, node.target)
             pointer = parameter_identity(value) if isinstance(value, torch.Tensor) else None
             if isinstance(value, nn.Parameter) and pointer in parameters:
                 node.target = parameters[pointer]
@@ -2673,9 +2650,7 @@ def _parameter_operation(node, record, source_node, source, output, modules, par
     if not (flat.numel() and torch.all(flat == flat[0])):
         raise FrontendError(f"{node.name}: value-changing map {target_name} of parameter {parameter!r} requires a "
                             f"fixed O(1) initial constant; its entries spread over [{float(flat.min()):.4g}, "
-                            f"{float(flat.max()):.4g}] at init, and a map's rules read one value and one slope there "
-                            "(`ParameterMap`), not bounds over a spread, whether or not the spread grows with a "
-                            "scaling axis")
+                            f"{float(flat.max()):.4g}] at init (`ParameterMap` reads one value and slope)")
     if not torch.isfinite(output).all():
         raise FrontendError(f"{node.name}: operation {target_name} "
                             f"on parameter {parameter!r} has non-finite output at its real dtype")
@@ -2948,20 +2923,14 @@ def _child_graphs(gm: fx.GraphModule, model: nn.Module, prefix: str) -> dict[str
 
 def _renumbered(base: nn.Module, deeper: nn.Module, name: str) -> str:
     """Why ``deeper`` lacks ``base``'s parameter ``name``, where a module that grew holds another child at its place."""
-    parts = name.split(".")
+    parts, held = name.split("."), dict(deeper.named_modules(remove_duplicate=False))
     for i in range(1, len(parts)):
         prefix, child = ".".join(parts[:i - 1]), parts[i - 1]
-        try:
-            sizes = [len(list(model.get_submodule(prefix).children())) for model in (base, deeper)]
-            deeper.get_submodule(child_path(prefix, child))
-        except AttributeError:
+        if child_path(prefix, child) not in held:       # the paths part before any container grew
             return ""
-        if sizes[1] > sizes[0]:
+        if len(list(held[prefix].children())) > len(list(base.get_submodule(prefix).children())):
             return (f": module {prefix!r} grew and its child {child!r} is not the base build's (it has no "
-                    f"{'.'.join(parts[i:])!r}). Blocks added before other children of one list (a flat list holding "
-                    "several repeated runs, or a run followed by other modules) renumber those children, and engine "
-                    "names are module paths, which a deeper build must keep: put each repeated run in its own "
-                    "container module (e.g. one nn.ModuleList per level)")
+                    f"{'.'.join(parts[i:])!r}): put each repeated run in its own container module")
     return ""
 
 
@@ -3000,10 +2969,8 @@ def repeated_blocks(base: nn.Module, deeper: nn.Module, concrete: Callable) -> d
                                     f"ambiguously with base blocks {pairs})")
             if not pairs:
                 raise FrontendError(f"stack {prefix!r}: added blocks do not execute the same operations as the base "
-                                    f"block ({child!r} pairs with none of {sorted(blocks)}). The base build holds one "
-                                    "copy of the repeated block: where a stack follows a distinct first block (a "
-                                    "stage's transition), let the axis count the repeated blocks after it, so that "
-                                    "the base build has the first block and one repeated block")
+                                    f"block ({child!r} pairs with none of {sorted(blocks)}): the base build lacks one "
+                                    "repeated block (after a distinct first block, count only the repeated ones)")
             paired.setdefault(pairs[0], []).append(child)
         if len(paired) > 1:
             raise FrontendError(f"module {prefix!r} holds the blocks of {len(paired)} stacks (added blocks pair with "
@@ -3061,7 +3028,7 @@ def _validate_stack_connections(base, deeper, outside, concrete):
             if {key[1] for key in chain} != members:
                 raise FrontendError(f"stack {prefix!r}: blocks must execute once in sequential order (the forward "
                                     f"executes {[key[1] for key in chain]} of {sorted(members)})")
-            first, entries = blocks[chain[0]], set()
+            first, entries, shared = blocks[chain[0]], set(), set()
             for previous, current in zip(chain, chain[1:]):
                 block = blocks[current]
                 if len(block) != len(first):
@@ -3072,6 +3039,8 @@ def _validate_stack_connections(base, deeper, outside, concrete):
                 for node, twin in zip(block, first):
                     for read, entry in zip(_node_operands(node), _node_operands(twin)):
                         source = node_block(read, outside)
+                        if read is entry:
+                            shared.add(read)
                         if source == current or read is entry:
                             continue
                         if source == previous:
@@ -3084,10 +3053,8 @@ def _validate_stack_connections(base, deeper, outside, concrete):
                             via = " (computed outside the blocks from an earlier block's output)" if _reads(
                                 read, {n for key in chain for n in blocks[key]}) else ""
                             raise FrontendError(
-                                f"{refusal}reads {read.name}{via} where block {chain[0][1]!r} reads {entry.name}. "
-                                "Each block reads a different tensor from outside the stack (as a U-Net decoder block "
-                                "reads its own encoder skip), which no depth rule covers: a stack's blocks read what "
-                                "the previous block wrote and tensors every block shares")
+                                f"{refusal}reads {read.name}{via} where block {chain[0][1]!r} reads {entry.name}: "
+                                "a tensor per block from outside the stack (a U-Net skip) has no depth rule")
                 if len(carried) != 1 or len(entries) != 1:
                     raise FrontendError(f"{refusal}reads {sorted(n.name for n in carried)} of its predecessor "
                                         f"{previous[1]!r} where block {chain[0][1]!r} reads "
@@ -3097,10 +3064,14 @@ def _validate_stack_connections(base, deeper, outside, concrete):
                 if leak is not None:
                     raise FrontendError(
                         f"stack {prefix!r}: repeated block connections are not sequential: {leak[0].name} of block "
-                        f"{previous[1]!r} is read by {leak[1].name} outside the next block. A value inside the stack "
-                        "read from outside it (as a U-Net encoder block's output is the skip of a decoder block) is "
-                        "covered by no depth rule: only the last block's output leaves a stack")
+                        f"{previous[1]!r} is read by {leak[1].name} outside the next block: only the last block's "
+                        "output leaves a stack")
                 stands.update(zip(block, first))
+            both = {identity_root(n) for n in entries} & {identity_root(n) for n in shared}
+            if both:
+                raise FrontendError(f"stack {prefix!r}: block {chain[0][1]!r} reads {sorted(n.name for n in both)} as "
+                                    "both the stream entering the stack and a tensor every block reads, which one "
+                                    "traced block cannot tell apart")
             order[prefix] = tuple(key[1] for key in chain)
         kept = [node for node in gm.graph.nodes if node not in stands]
         indices = {node: i for i, node in enumerate(kept)}
@@ -3146,16 +3117,16 @@ def _encoded(value, node: Callable | None):
 def _block_graph(gm: fx.GraphModule, path: str, nodes: list, buffers: set[str]) -> tuple[tuple, tuple]:
     """(signature, names) of the block at module ``path``, from its ``nodes`` in the model's concrete trace ``gm``
     (``buffers``: the model's own): the executed operations, retaining constants but excluding parameter values, with
-    each node read from outside the block, parameter, buffer and submodule bound by its first-use position (shared
-    parameters share one); and the block-relative attribute paths at those positions. Equal signatures mean the same
-    computation whatever the attribute names."""
+    each parameter, buffer and submodule bound by its first-use position (shared parameters share one) and each node
+    read from outside the block marked as such; and the block-relative attribute paths at those positions. Equal
+    signatures mean the same computation of the same outside reads whatever the attribute names."""
     indices = {node: k for k, node in enumerate(nodes)}
     parameters = dict(gm.named_parameters(remove_duplicate=False))
     paths = {}
     for name, parameter in parameters.items():
         if name.startswith(path + "."):
             paths.setdefault(parameter_identity(parameter), []).append(name[len(path) + 1:])
-    slots, names, outer = {}, [], {}
+    slots, names = {}, []
 
     def slot(key, bound) -> int:
         if key not in slots:
@@ -3163,9 +3134,8 @@ def _block_graph(gm: fx.GraphModule, path: str, nodes: list, buffers: set[str]) 
             names.append(bound)
         return slots[key]
 
-    def encode(value):      # a node of the block by its place, one read from outside by its first use
-        return _encoded(value, lambda n: ("node", indices[n]) if n in indices else
-                        ("outside", outer.setdefault(n, len(outer))))
+    def encode(value):      # a node of the block by its place; which outside node is read, `_validate_stack_connections`
+        return _encoded(value, lambda n: ("node", indices[n]) if n in indices else ("outside",))
 
     def bind(parameter) -> tuple:
         identity = parameter_identity(parameter)
@@ -3394,9 +3364,8 @@ class _Builder:
                 self.exponents(block)
             except FrontendError:
                 return f"; it is read split into blocks {blocks}, and block {k} is no power law either"
-        return (f"; it is read split into blocks {blocks}, each a power law: rows in blocks of different growth (a "
-                "fused projection) need a dim of their sum, which the engine does not have (one module per block "
-                "traces)")
+        return (f"; it is read split into blocks {blocks}, each a power law: blocks of different growth (a fused "
+                "projection) need a dim of their sum, which the engine does not have")
 
     def factor(self, *values: float) -> Mono:
         return Mono.from_dict(self.exponents(values))
@@ -3930,31 +3899,25 @@ class _Builder:
         return replace(x, tensor=tensor)
 
     def handles_layout(self, n1, target: str, physical) -> bool:
-        """Whether node ``n1`` acts on its inputs' physical (executor-order) layouts (`LAYOUT_OPS`)."""
+        """Whether node ``n1`` acts on its inputs' physical (executor-order) layouts (`LAYOUT_NAMES`)."""
         if n1.op == "output":
             return True
-        called = n1.op in ("call_function", "call_method")
         trailing = bool(physical) and all(value.axes[-1].role == "feat" for value in physical)
-        for needs, ops_of in LAYOUT_OPS.items():
-            if needs is Layout.TRAILING_FEAT and not trailing:
-                continue
-            if called and target in ops_of.names or n1.target in ops_of.targets or op_key(n1) in ops_of.keys:
-                return True
-        return n1.op == "call_function" and n1.target in _leaf_functions() or _is_pad_target(n1.target) \
-            or _is_interpolate_target(n1.target)
+        return (n1.op in ("call_function", "call_method") and target in LAYOUT_NAMES or n1.target in LAYOUT_TARGETS
+                or op_key(n1) in LAYOUT_KEYS or trailing and n1.target in TRAILING_FEATURE_TARGETS
+                or n1.op == "call_function" and n1.target in _leaf_functions() or _is_pad_target(n1.target)
+                or _is_interpolate_target(n1.target))
 
     def visit_materialized(self, n1):
         if n1.target in TRANSPOSED_CONVOLUTION_FUNCTIONS:
             raise FrontendError(f"{n1.name}: {TRANSPOSED_CONVOLUTION_UNSUPPORTED}")
-        if n1.op in ("call_function", "call_method") and n1.target in RANDOM_OPS:
+        if op_key(n1) in RANDOM_DRAWS:
             return self.random_draw(n1)
         if op_key(n1) in SORTS:
             raise self.sort_refusal(n1)
         if op_key(n1) in INDEX_READS | INDEX_WRITES and self.indexed_by_data(n1):
             raise FrontendError(f"{n1.name}: {op_key(n1)} at an integer input's values is a data-dependent gather or "
-                                "scatter (e.g. message passing over an edge-list input), which needs a primitive the "
-                                "engine does not have; only a fixed index table is modelled (a buffer, or a dense "
-                                "adjacency input multiplied in, A @ h)")
+                                "scatter (e.g. message passing over an edge-list input), which no primitive models")
         operands = []
         fx.map_arg((n1.args, n1.kwargs), lambda node: operands.append(self.values.get(node.name)))
         tensors = [value for value in operands if isinstance(value, Value) and value.kind == "float"]
@@ -4078,7 +4041,7 @@ class _Builder:
                                     "frozen at the traced batch size")
             return Value(None, [], "const")
         if not operand_nodes and isinstance(r1, torch.Tensor) and n1.target is not torch.arange \
-                and n1.target not in RANDOM_OPS:
+                and op_key(n1) not in RANDOM_DRAWS:
             return Value(None, [], "const")   # a tensor literal, e.g. torch.tensor(2)
         if not isinstance(r1, torch.Tensor):
             # Metadata reads from parameters and activations are Python-side values, not scale operations.
@@ -4393,7 +4356,7 @@ class _Builder:
                 return current
             if current.name not in values:
                 source = self.values.get(current.name)
-                drawn = current.op in ("call_function", "call_method") and current.target in RANDOM_OPS
+                drawn = op_key(current) in RANDOM_DRAWS
                 if current.op in ("placeholder", "get_attr") or drawn:
                     data = (current.op == "placeholder" or drawn) and getattr(source, "kind", None) in (
                         "ids", "feature_map")
@@ -4563,7 +4526,7 @@ class _Builder:
         reparameterisation noise) or a per-sample uniform draw (e.g. a label-drop coin) is an input of its traced
         axes, which the graph check feeds the module's draw (`_ReplayedDraws`). Masks and index draws are refused."""
         key = op_key(n1)
-        if key not in STANDARD_NORMAL_DRAWS | UNIFORM_DRAWS:
+        if key not in DATA_DRAWS:
             raise FrontendError(f"{n1.name}: {key} is a random draw the engine does not read as data (it reads "
                                 "standard-normal noise, randn / randn_like / normal_, and per-sample uniform draws); "
                                 f"{HAND_WRITTEN_MASK}; any other draw needs a rule the engine does not have: pass it as "
@@ -4636,7 +4599,8 @@ class _Builder:
 
     def relabel(self, n1) -> Value | None:
         """``where`` / ``masked_fill`` of token ids by a fixed id at entries a data condition chooses (e.g. a label drop
-        to a null class): new ids of the same axes, an input independent of the parameters. None for anything else."""
+        to a null class), or a clamp to constant bounds: new ids of the same axes, an input independent of the
+        parameters. None for anything else."""
         nodes = [node for node in (*n1.args, *n1.kwargs.values()) if isinstance(node, fx.Node)]
         ids = [node for node in nodes if getattr(self.values.get(node.name), "kind", None) == "ids"]
         if len(ids) != 1 or self.values[ids[0].name].encoding != ONE_HOT or self.values[ids[0].name].rolled \

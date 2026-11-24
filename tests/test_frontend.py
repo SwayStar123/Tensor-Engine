@@ -4645,8 +4645,8 @@ def test_gather_with_index_tensors_rejects_precisely():
     example = lambda _m: (torch.randint(0, 10, (2, 5)), torch.tensor([4, 2]))  # noqa: E731
     with pytest.raises(FrontendError) as error:
         trace(LastToken, example, (8, 16), {"tokens": "BT", "lengths": "B"})
-    assert str(error.value).startswith("getitem_1: getitem at an integer input's values is a data-dependent gather "
-                                       "or scatter")
+    assert str(error.value) == ("getitem_1: getitem at an integer input's values is a data-dependent gather or scatter "
+                                "(e.g. message passing over an edge-list input), which no primitive models")
 
 
 CAUSAL_ROWS = "causal attention needs queries <= keys under one shared scaling law"
@@ -6855,24 +6855,33 @@ def test_torchvision_vision_transformer_width_depth_corpus():
                      {"width": width / 8, "depth": float(depth)})
 
 
-@pytest.mark.parametrize("check", [False, True])
 @pytest.mark.parametrize("operation", ["dropout", "add"])
-def test_entrywise_operations_on_a_non_token_layout_trace(check, operation):
+def test_entrywise_operations_on_a_non_token_layout_have_the_rules_of_the_token_layout_form(operation):
+    from tests.test_frontend_cases import rendered
+
     class Model(nn.Module):
-        def __init__(self, width):
+        def __init__(self, width, tokens_first):
             super().__init__()
+            self.tokens_first = tokens_first
             self.conv = nn.Conv2d(3, width, 1)
+            self.out = nn.Linear(width, 2)
+
+        def entrywise(self, x):
+            return torch.nn.functional.dropout(x, p=0.2) if operation == "dropout" else x + 1
 
         def forward(self, x):
             x = self.conv(x)
-            if operation == "dropout":
-                x = torch.nn.functional.dropout(x, p=0.2)
-            elif operation == "add":
-                x = x + 1
-            x = x.flatten(2)
-            return x.transpose(1, 2)
+            if not self.tokens_first:
+                x = self.entrywise(x)
+            x = x.flatten(2).transpose(1, 2)
+            return self.out(self.entrywise(x) if self.tokens_first else x)
 
-    trace(Model, lambda _: (torch.randn(2, 3, 4, 4),), (4, 8), {"x": "BCHW"}, check=check)
+    def derived(tokens_first):
+        traced = trace(lambda width: Model(width, tokens_first), lambda _: (torch.randn(2, 3, 4, 4),), (4, 8),
+                       {"x": "BCHW"})
+        return rendered(derive_for(traced.graph, ADAM))
+
+    assert derived(False) == derived(True)
 
 
 def test_non_token_layout_scalar_multiplication_executes_exactly():

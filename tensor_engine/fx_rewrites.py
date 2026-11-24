@@ -59,15 +59,19 @@ def canonical_depth_to_space(gm: fx.GraphModule, record: Mapping[str, Any]) -> b
             continue
         x = node.args[0]
         if node.target is torch.pixel_shuffle:
-            if record[x.name].dim() != 4 or node.kwargs or len(node.args) != 2:
+            if record[x.name].dim() != 4:
                 continue
-            kernel, output = (node.args[1],) * 2, None
+            kernel, output = (node_argument(node, "upscale_factor", 1),) * 2, None
         else:
             options = [node_argument(node, name, k, default) for k, (name, default) in enumerate(
                 (("output_size", None), ("kernel_size", None), ("dilation", 1), ("padding", 0), ("stride", 1)), 1)]
             output, kernel, dilation, padding, stride = map(_pair, options)
-            if record[x.name].dim() != 3 or stride != kernel or dilation != (1, 1) or padding != (0, 0):
-                continue
+        if not all(type(k) is int for k in kernel):
+            raise FrontendError(f"{node.name}: {node.target.__name__} with a computed factor or kernel size (not a "
+                                "literal integer) is not traced")
+        if node.target is F.fold and (record[x.name].dim() != 3 or stride != kernel or dilation != (1, 1)
+                                      or padding != (0, 0)):
+            continue
         graph = gm.graph
         with graph.inserting_before(node):
             features = graph.call_method("size", (x, 1))
@@ -117,8 +121,8 @@ SPLITS = {"split": 2, "chunk": 2, "tensor_split": 2, "unbind": 1}      # the pos
 
 def parameter_splits_as_indexing(gm: fx.GraphModule, record: Mapping[str, Any]) -> bool:
     """Rewrite each piece ``w.split(...)[k]`` (``chunk``, ``tensor_split``, ``unbind``) of a parameter value
-    (`_parameter_value`) to the identical indexing view ``w[..., start:stop]`` (``w[..., k]``), its bounds
-    the traced fractions of ``w``'s extent: the builder reads a parameter view by indexing. A split read other than by
+    (`_parameter_value`) to the identical indexing view ``w[:, ..., start:stop]`` (``w[:, ..., k]``) along the split's
+    dim, its bounds the traced fractions of ``w``'s extent there: the builder reads a parameter view by indexing. A split read other than by
     its pieces is left for the builder to refuse. Returns whether it rewrote."""
     rewritten = False
     for node in list(gm.graph.nodes):
@@ -516,15 +520,18 @@ CLAMPS = {"clamp": ("min", "max"), "clip": ("min", "max"), "clamp_min": ("min", 
 HARDTANH_BOUNDS = (-1.0, 1.0)
 
 
-def canonical_maps(gm: fx.GraphModule) -> None:
-    """Rewrite elementwise maps to the identical composition of calls the builder reads: ``log_sigmoid(x)`` to
-    ``-softplus(-x)``, ``addcmul(a, b, c, value=v)`` to ``a + b * c * v`` and a clamp with constant bounds (``clamp``,
-    ``clip``, ``clamp_min``, ``clamp_max``, ``hardtanh``) to ``relu(x - lo) + lo``, ``hi - relu(hi - x)`` or, with
-    both, ``relu6((x - lo) k) / k + lo`` at k = 6 / (hi - lo): a bounded 1-Lipschitz map (relu6's class)."""
+def canonical_maps(gm: fx.GraphModule, record: Mapping[str, Any]) -> bool:
+    """Rewrite floating-point elementwise maps to the identical composition of calls the builder reads:
+    ``log_sigmoid(x)`` to ``-softplus(-x)``, ``addcmul(a, b, c, value=v)`` to ``a + b * c * v`` and a clamp with
+    constant bounds (``clamp``, ``clip``, ``clamp_min``, ``clamp_max``, ``hardtanh``) to ``relu(x - lo) + lo``,
+    ``hi - relu(hi - x)`` or, with both, ``relu6((x - lo) k) / k + lo`` at k = 6 / (hi - lo): a bounded 1-Lipschitz
+    map (relu6's class). An integer one (a clamp of token ids: `frontend._Builder.relabel`) is left as is. Returns
+    whether it rewrote."""
     rewritten = False
     for node in list(gm.graph.nodes):
         key = op_key(node)
-        if node.op not in ("call_function", "call_method") or key not in ("log_sigmoid", "addcmul", *CLAMPS):
+        if node.op not in ("call_function", "call_method") or key not in ("log_sigmoid", "addcmul", *CLAMPS) \
+                or not record[node.name].is_floating_point():
             continue
         with gm.graph.inserting_before(node):
             if key == "log_sigmoid":
@@ -538,6 +545,7 @@ def canonical_maps(gm: fx.GraphModule) -> None:
         rewritten = True
     if rewritten:
         gm.recompile()
+    return rewritten
 
 
 def _addcmul(graph: fx.Graph, node: fx.Node) -> fx.Node:

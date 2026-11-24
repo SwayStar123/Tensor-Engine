@@ -159,3 +159,33 @@ class Gated(nn.Module):
 
     def forward(self, x):
         return self.out(self.inp(x) * GATES[self.form](self.gate(x)))
+
+
+# ----- a clamp of token ids: a fixed relabel of ids, the identity on ids inside the vocabulary ----------------------
+
+VOCAB = 16
+ID_CLAMPS = {
+    "clamp": lambda t: t.clamp(0, VOCAB - 1),
+    "clamp_keywords": lambda t: t.clamp(min=0).clamp(max=VOCAB - 1),
+    "clip_functional": lambda t: torch.clamp_max(torch.clip(t, min=0), VOCAB - 1),
+    "plain": lambda t: t,
+}
+
+
+def out_of_range_ids_example(model):
+    return (torch.randint(-4, VOCAB + 4, (2, POSITIONS)),)
+
+
+def ids_example(model):
+    return (torch.randint(0, VOCAB, (2, POSITIONS)),)
+
+
+class ClampedIds(nn.Module):
+    def __init__(self, width, form):
+        super().__init__()
+        self.form = form
+        self.emb = nn.Embedding(VOCAB, width)
+        self.out = nn.Linear(width, 2, bias=False)
+
+    def forward(self, t):
+        return self.out(self.emb(ID_CLAMPS[self.form](t)))

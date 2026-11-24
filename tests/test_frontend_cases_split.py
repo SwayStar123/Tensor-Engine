@@ -77,10 +77,16 @@ def unpatchified(form):
     return rendered(derived(lambda width: Unpatchify(width, form), image_example, {"x": "BCHW"}))
 
 
-@pytest.mark.parametrize("form", ["einsum", "permute", "pixel_shuffle", "fold"])
+@pytest.mark.parametrize("form", ["einsum", "permute", "pixel_shuffle", "pixel_shuffle_keyword", "fold"])
 def test_an_unpatchified_output_traces_as_the_per_patch_output(form):
     """Each patch's features moved to its image positions: the loss reads the same entries as the per-patch output."""
     assert unpatchified(form) == unpatchified("per_patch")
+
+
+@pytest.mark.parametrize("form, name", [("pixel_shuffle_computed", "pixel_shuffle"), ("fold_computed", "fold")])
+def test_a_depth_to_space_with_a_computed_factor_is_refused(form, name):
+    with pytest.raises(FrontendError, match=f"{name} with a computed factor or kernel size"):
+        trace(lambda width: Unpatchify(width, form), image_example, None, {"x": "BCHW"}, axes=WIDTH)
 
 
 @pytest.mark.parametrize("form", ["literal", "dit"])

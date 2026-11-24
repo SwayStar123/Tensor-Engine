@@ -9,8 +9,9 @@ from tensor_engine import ADAM, derive_for, trace
 from tensor_engine.errors import FrontendError
 from tensor_engine.exponents import ONE
 from tests.cached import cache
-from tests.frontend_cases_maps import (AXES, Decay, Gated, LogVariance, Modulate, PrefixDecay, Stacked,
-                                       growing_positions_example, modulate_example, tokens_example)
+from tests.frontend_cases_maps import (AXES, ClampedIds, Decay, Gated, LogVariance, Modulate, PrefixDecay, Stacked,
+                                       growing_positions_example, ids_example, modulate_example,
+                                       out_of_range_ids_example, tokens_example)
 from tests.test_frontend_cases import rendered
 
 TOKENS = {"x": "BTF"}
@@ -106,3 +107,10 @@ def test_a_map_has_the_rules_of_the_composition_it_equals(form, equal):
 def test_a_clamp_with_a_tensor_bound_is_refused():
     with pytest.raises(FrontendError, match="clamp with a tensor bound has no scale rule"):
         trace(lambda width: Gated(width, "clamp_tensor"), tokens_example, None, TOKENS, axes=AXES)
+
+
+@pytest.mark.parametrize("form", ["clamp", "clamp_keywords", "clip_functional"])
+def test_a_clamp_of_token_ids_has_the_rules_of_the_lookup_it_equals_inside_the_vocabulary(form):
+    """Traced on ids outside the vocabulary, so the clamp acts and the graph check runs on the ids it chose."""
+    assert rendered(derived(ClampedIds, form, (("t", "BT"),), out_of_range_ids_example)) == \
+        rendered(derived(ClampedIds, "plain", (("t", "BT"),), ids_example))

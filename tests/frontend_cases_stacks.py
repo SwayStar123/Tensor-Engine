@@ -180,3 +180,34 @@ class Tokens(nn.Module):
         for block in self.blocks:
             h = block(h)
         return self.out(h)
+
+
+# ----- blocks that all read one tensor from outside the stack (a cross-attention memory) ----------------------------
+
+class MemoryBlock(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.read = nn.Linear(width, width, bias=False)
+
+    def forward(self, h, memory):
+        return h + torch.relu(self.read(memory))
+
+
+class Memory(nn.Module):
+    """Every block reads ``memory``; the stream enters as a map of it ("distinct"), as it ("same") or as its copy
+    ("clone")."""
+
+    def __init__(self, width, depth, entry="distinct"):
+        super().__init__()
+        self.entry = entry
+        self.inp = nn.Linear(3, width, bias=False)
+        self.start = nn.Linear(width, width, bias=False)
+        self.blocks = nn.ModuleList([MemoryBlock(width) for _ in range(depth)])
+        self.out = nn.Linear(width, 2, bias=False)
+
+    def forward(self, x):
+        memory = self.inp(x)
+        h = {"distinct": lambda: self.start(memory), "same": lambda: memory, "clone": memory.clone}[self.entry]()
+        for block in self.blocks:
+            h = block(h, memory)
+        return self.out(h)

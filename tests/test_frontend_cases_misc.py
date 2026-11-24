@@ -57,7 +57,7 @@ def test_a_label_drop_drawn_in_the_forward_is_another_label_input(form):
 def test_the_graph_check_feeds_the_module_the_traced_draw(monkeypatch, model):
     """With the module drawing afresh, the graph check sees a different function: it compares on one draw."""
     def fresh(self, func, types, args=(), kwargs=None):
-        if getattr(func, "__name__", None) in frontend.STANDARD_NORMAL_DRAWS | frontend.UNIFORM_DRAWS:
+        if frontend.call_key("call_function", func) in frontend.DATA_DRAWS:
             self.draws.pop(0)
         return frontend._FloatDtype.__torch_function__(self, func, types, args, kwargs)
 
@@ -67,6 +67,13 @@ def test_the_graph_check_feeds_the_module_the_traced_draw(monkeypatch, model):
             trace(lambda width, depth: DrawnVAE(width, depth), vae_example, None, {"x": "BF"}, axes=AXES)
         else:
             trace(lambda width: LabelDrop(width, "rand"), label_example, WIDTHS, {"x": "BF", "y": "B"})
+
+
+def test_a_replayed_draw_takes_the_dtype_the_graph_check_runs_in():
+    traced = torch.randn(3)
+    with frontend._ReplayedDraws([traced]):
+        drawn = torch.randn(3)
+    assert drawn.dtype == torch.float64 and torch.equal(drawn, traced.double())
 
 
 class NoisyBlock(nn.Module):

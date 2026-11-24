@@ -199,6 +199,12 @@ UNPATCHIFY = {
     "pixel_shuffle": lambda h, height, width: F.pixel_shuffle(
         h.transpose(1, 2).reshape(h.shape[0], -1, height // PATCH, width // PATCH), PATCH),
     "fold": lambda h, height, width: F.fold(h.transpose(1, 2), (height, width), PATCH, stride=PATCH),
+    "pixel_shuffle_keyword": lambda h, height, width: F.pixel_shuffle(
+        h.transpose(1, 2).reshape(h.shape[0], -1, height // PATCH, width // PATCH), upscale_factor=PATCH),
+    "pixel_shuffle_computed": lambda h, height, width: F.pixel_shuffle(
+        h.transpose(1, 2).reshape(h.shape[0], -1, height // PATCH, width // PATCH), height // (height // PATCH)),
+    "fold_computed": lambda h, height, width: F.fold(h.transpose(1, 2), (height, width), height // (height // PATCH),
+                                                     stride=PATCH),
     "literal": lambda h, height, width: unpatchify_einsum(h, 8, 8),
     "dit": unpatchify_dit,
 }
