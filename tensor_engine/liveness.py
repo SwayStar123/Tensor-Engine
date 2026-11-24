@@ -357,8 +357,8 @@ def executed(graph, sizes: Mapping[str, int] | None = None, size: int = 4, depth
     shape = Shape(sizes, dict.fromkeys(graph.scaling_axes, 1.0), {s: depth for s in roles.blocks(graph)})
     model = GraphModel(graph, None, rules, shape).double()
     model.factors = {op.output.name: 1.0 for op in graph.free_scales}
-    # a buffer only a selection reads, without a declared family: a generic point, as the inputs' (no dependence
-    # passes through its values; a member it never selects reads live)
+    # a buffer only a selection reads, without a declared family: a generic point, as the inputs' (the demand does
+    # not read the selection, so its values do not enter)
     for op in graph.ops:
         for name, dims in ({} if "buffer_family" in op.attrs else of(op).selection_buffers(op)).items():
             for layer in range(model.copies(op)):

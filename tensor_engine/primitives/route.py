@@ -332,8 +332,7 @@ NORMALIZER_GUARD = Stated(
     "route normaliser guard",
     "normalised weights s_e / (S + eps) are read as s_e / S, which has no 0 / 0 case: the selected scores' sum S "
     "dominates the constant eps guarding its division (e.g. 1e-20). Where S falls to eps the weights fall below 1 / k "
-    "and the rules over-estimate the routed output and the router's gradient; where every selected score underflows "
-    "to 0 the module gives 0 and s_e / S is undefined",
+    "and the rules over-estimate the routed output and the router's gradient",
     consequence=("route_normalizer",))
 
 VALUES, TOP = Input(1), Need(Attr("top"), "attrs[top]")
@@ -648,15 +647,19 @@ class Route(Primitive):
         within the pass and has no gradient; the selected scores (linear), their weights (s / sum: homogeneous of
         degree 0, or the scores themselves), the weighted sum over the members (bilinear, a fixed dim), times the
         route scale."""
+        from ..assumptions import buffer_law
         from ..buffers import ConstantBias
         from ..tp.select import TIED, refuse_untracked, topk_mask
         from ..tp.series import Scalar
         scores, values = xs
         tape = model.tape
-        if "bias_buffer" in op.attrs and not isinstance(op.attrs.get("buffer_family"), ConstantBias):
-            raise LimitRefusal(f"route {op.output.name}: the selection bias loaded from the module buffer "
-                               f"{op.attrs['bias_buffer']!r} has no limit rule (a declared `ConstantBias` selects as "
-                               "none)")
+        if "bias_buffer" in op.attrs:
+            family = op.attrs.get("buffer_family")
+            if not isinstance(family, ConstantBias):
+                raise LimitRefusal(f"route {op.output.name}: the selection bias loaded from the module buffer "
+                                   f"{op.attrs['bias_buffer']!r} has no limit rule (a declared `ConstantBias` selects "
+                                   "as none)")
+            model.rests_on(name, buffer_law(family.law))        # the selection below is the unbiased one's
         if op.attrs["top_dim"] is None and op.attrs["top"].get("width") != 0:
             raise LimitRefusal(f"route {op.output.name}: a width-varying Mono top count needs a "
                                "growing-member limit rule")

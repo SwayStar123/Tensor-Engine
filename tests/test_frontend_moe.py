@@ -81,6 +81,9 @@ class _MoE(nn.Module):
         if self.normalize:
             total = weights.sum(-1, keepdim=True)
             weights = weights / (total + EPSILONS[self.variant] if self.variant in EPSILONS else total)
+        for eps in REPEATS.get(self.variant, ()):
+            total = weights.sum(-1, keepdim=True)
+            weights = weights / (total + eps if eps else total)
         dispatch = getattr(self, self.dispatch) if isinstance(self.dispatch, str) else partial(self.dispatch, self)
         return self.head(h + dispatch(x, members, weights).reshape(b, t, d))
 
@@ -149,7 +152,11 @@ class _MoE(nn.Module):
 EPSILONS = {"epsilon": 0.25, "scaled_epsilon": 0.25, "negated_epsilon": 0.25, "negative_epsilon": -0.25,
             "infinite_epsilon": math.inf}
 SCALES = {"scaled_epsilon": 2.0, "negated_epsilon": -2.0, "zeroed": 0.0}       # of the weights, before their normaliser
-STORED = {"half_mask": (torch.float16, 1e-10), "long_mask": (torch.long, 0.5)}  # mask dtype, the number scattered
+# mask dtype, the number scattered
+STORED = {"half_mask": (torch.float16, 1e-10), "long_mask": (torch.long, 0.5), "double_mask": (torch.float64, 1e-46)}
+# the guards (0: none) of a first and a second normalisation
+REPEATS = {"twice": (0.0, 0.0), "guarded_twice": (0.25, 0.25), "guarded_then_plain": (0.25, 0.0),
+           "plain_then_guarded": (0.0, 0.25)}
 MASKS = {"masked": lambda scores: scores < 0.5, "unmasked": lambda scores: ~torch.ones_like(scores).bool()}
 
 
@@ -750,11 +757,28 @@ def test_graph_check_rejects_a_route_executed_without_its_bias_or_eps(monkeypatc
         _trace(variant=variant)
 
 
-@pytest.mark.parametrize("options", [{"groups": (1, 1)}, {"groups": (2, 2)}, {"variant": "unmasked"}])
+@pytest.mark.parametrize("variant", ["guarded_twice", "guarded_then_plain", "plain_then_guarded"])
+def test_a_second_normalisation_around_a_guard_rejects(variant):
+    """(w / (S + e)) / (S / (S + e) + e') is no w / (S + e''), in any order with a guard."""
+    with pytest.raises(FrontendError) as error:
+        _trace(variant=variant, normalize=False)
+    assert str(error.value) == "truediv_1: top-k dispatch from topk: a second normalisation of routing weights " \
+                               "whose normaliser has a guard"
+
+
+def test_a_second_unguarded_normalisation_is_the_first():
+    """(w / S) / sum(w / S) is w / S: one normalised route, the module's second division exact up to rounding."""
+    once, twice = _trace(), _trace(variant="twice", normalize=False)
+    (a,), (b,) = ([op for op in t.graph.ops if op.kind == "route"] for t in (once, twice))
+    assert a.attrs == b.attrs and b.attrs["normalize"] and "normalizer_eps" not in b.attrs
+
+
+@pytest.mark.parametrize("options", [{"groups": (1, 1)}, {"groups": (2, 2)}, {"variant": "unmasked"},
+                                     {"groups": (2, 2), "variant": "double_mask"}])
 @pytest.mark.parametrize("biased", [False, True])
 def test_a_selection_mask_nowhere_set_by_structure_is_the_identity(options, biased):
-    """Every group kept (a top-k of all the groups scattered into the mask), or a mask of fresh ones negated: the
-    masked_fill is removed, and the graph is the unmasked one's."""
+    """Every group kept (a top-k of all the groups scattered into the mask; ``double_mask``: 1e-46, nonzero in the
+    mask's float64), or a mask of fresh ones negated: the masked_fill is removed, and the graph is the unmasked one's."""
     base = {"variant": "biased"} if biased and "variant" not in options else {}
     plain, masked = _trace(**base), _trace(**base, **options)
     assert [op.kind for op in masked.graph.ops] == [op.kind for op in plain.graph.ops]
@@ -806,9 +830,85 @@ def _route_bias(bias, **options):
     return trace(lambda width: _RouteBias(width, bias, **options), TOKENS, (8, 16), {"tokens": "BT"})
 
 
+def test_liveness_does_not_read_the_selection_bias():
+    """The demand through a route does not read which members it selects (k = 2 of 4): the live entries are the same
+    at zeros, at a bias under which members 2 and 3 are never selected, and at a random one."""
+    from tensor_engine.liveness import executed, liveness
+    traced = _route_bias(torch.zeros(4))
+    masks = []
+    for bias in (torch.zeros(4), torch.tensor([100.0, 100.0, -100.0, -100.0]), torch.randn(4)):
+        model, inputs = executed(traced.graph, traced.base_sizes)
+        for storage in model._fixed_buffer_names.values():
+            setattr(model, storage, bias.double())
+        masks.append(liveness(model, inputs=inputs).params)
+    assert all(m.keys() == masks[0].keys() and all(torch.equal(m[key], masks[0][key]) for key in m) for m in masks)
+    assert all(mask.all() for mask in masks[0].values())
+
+
+class _Nested(nn.Module):
+    """A `_RouteBias` child declaring its own bias family; ``root``: one the root declares for the same buffer."""
+
+    def __init__(self, width, root=None):
+        super().__init__()
+        self.inner = _RouteBias(width, torch.zeros(4), family=ConstantBias())
+        if root is not None:
+            self.tensor_engine_buffer_families = {"inner.bias": root}
+
+    def forward(self, tokens):
+        return self.inner(tokens)
+
+
+def test_a_child_declares_its_buffer_family_by_its_own_name_and_a_second_declaration_rejects():
+    traced = trace(_Nested, TOKENS, (8, 16), {"tokens": "BT"})
+    (routed,) = [op for op in traced.graph.ops if op.kind == "route"]
+    assert routed.attrs["bias_buffer"] == "inner.bias" and routed.attrs["buffer_family"] == ConstantBias()
+    with pytest.raises(FrontendError) as error:
+        trace(lambda width: _Nested(width, ConstantBias()), TOKENS, (8, 16), {"tokens": "BT"})
+    assert str(error.value) == "buffer 'inner.bias': its family is declared twice, by module '' and by module " \
+                               "'inner' ('' is the root)"
+
+
+def test_a_constant_bias_must_be_finite():
+    with pytest.raises(ValueError, match="a constant selection bias must be finite"):
+        ConstantBias(float("nan"))
+
+
+class _Writes(nn.Module):
+    """A fresh tensor written twice in place and read by one unused node; ``fresh=False``: the writes go into a value
+    the output also reads."""
+
+    def __init__(self, fresh):
+        super().__init__()
+        self.fresh = fresh
+
+    def forward(self, x):
+        target = torch.zeros_like(x) if self.fresh else x * 2
+        target.add_(1)
+        target.mul_(3)
+        unused = target + 0     # noqa: F841 (the node the erasure starts from)
+        return x + 1 if self.fresh else target
+
+
+@pytest.mark.parametrize("fresh", [True, False])
+def test_an_in_place_write_is_erased_only_with_the_fresh_tensor_it_alone_writes(fresh):
+    from tensor_engine.frontend import _Recorder, _symbolic_trace
+    x = torch.randn(2, 3)
+    gm = _symbolic_trace(_Writes(fresh), (x,))
+    recorder = _Recorder(gm)
+    recorder.run(x)
+    start = next(node for node in gm.graph.nodes if not node.users and node.op == "call_function"
+                 and not node.meta.get("writes"))
+    topk_dispatch._erase_unread(gm, recorder.values, [start])
+    left = [str(node.target) for node in gm.graph.nodes if node.op != "placeholder" and node.op != "output"]
+    assert start not in gm.graph.nodes
+    assert ("add_" in left and "mul_" in left) is not fresh         # both writers go with the fresh tensor, or stay
+    assert any("zeros_like" in target for target in left) is False
+    gm.recompile()
+    torch.testing.assert_close(gm(x), x + 1 if fresh else (x * 2 + 1) * 3)
+
+
 def test_a_bias_buffer_is_carried_whatever_its_values_and_another_bias_rejects():
-    """Zeros (a balancing bias's init) and a spread bias give one graph and one lint: the structure decides. Liveness
-    executes the route at a generic bias (`Primitive.selection_buffers`), so the dead check runs."""
+    """Zeros (a balancing bias's init) and a spread bias give one graph and one lint: the structure decides."""
     zeros, spread = _route_bias(torch.zeros(4)), _route_bias(torch.linspace(-1, 1, 4))
     (a,), (b,) = ([op for op in t.graph.ops if op.kind == "route"] for t in (zeros, spread))
     assert a.attrs == b.attrs and a.attrs["selection_bias"] and a.attrs["bias_buffer"] == "bias"
