@@ -1017,7 +1017,8 @@ FEEDS = {
     "floor_bound_norm": (lambda g, x, n: g.norm(x, "mid", eps=100.0, gain=False), True),    # (m / (m + eps))^1/2
     "gain": (lambda g, x, n: g.gain(x, "mid", ()), True),
     "softmax": (lambda g, x, n: g.feature_softmax(x, n, "mid"), False),                 # 1 / n
-    "relu": (lambda g, x, n: g.act(x, "relu", name="mid"), False),
+    "relu": (lambda g, x, n: g.act(x, "relu", name="mid"), True),                    # (E y^2 / 2)^1/2
+    "gelu": (lambda g, x, n: g.act(x, "gelu", name="mid"), False),
     "product": (lambda g, x, n: g.mul(g.scale(x, ONE, "a", base_factor=1e-2),
                                       g.scale(x, ONE, "b", base_factor=1e-2), "mid"), False),
 }
@@ -1035,9 +1036,10 @@ def test_a_declared_base_value_is_the_executed_rms_or_not_derived(feed):
     assert (base is not None) is derived
     assert (of(op).eps_moment(op, [d.forward["mid"]], [base])[2] != UNIT) is derived
     if derived:
-        *_, rec, _ = backward_pass(d.graph, ADAM, _base_sizes(d, 1), {"width": 1}, batch=4, seq=4, seed=0,
-                                   base_depth={}, data=None, derivation=d, init_independent_of=())
-        executed = _rms(_rows(rec["mid"]).detach())
+        squares = [_rms(_rows(backward_pass(d.graph, ADAM, _base_sizes(d, 1), {"width": 1}, batch=4, seq=4, seed=seed,
+                                            base_depth={}, data=None, derivation=d, init_independent_of=())[-2]["mid"])
+                        .detach()) ** 2 for seed in range(16)]   # a mean over draws: one has 32 features
+        executed = (sum(squares) / len(squares)) ** 0.5
         assert base.side == (AT_MOST if feed == "floor_bound_norm" else EXACT)     # a floored norm's: Jensen's bound
         assert executed == pytest.approx(base.value, rel=0.05)
 
@@ -1155,9 +1157,9 @@ def _small_start_stream() -> Graph:
 
 def test_a_streams_base_value_is_not_its_starts():
     """Past block 0 the pre-norm reads the writes (moment ~1, not the start's 1e-8): the stream's base value is not
-    derived, the norm reads its eps-free branch to an end of unit magnitude (stated), and over blocks 1-3 its measured
-    output slope is
-    the derived one. A normalised residual's moment (it reads the write and the step) is not derived either."""
+    derived, the norm reads its eps-free branch to an unknown end (no location printed as derived: every field resting
+    on it undetermined), and over blocks 1-3 its measured output slope is the derived one. A normalised residual's
+    moment (it reads the write and the step) is not derived either."""
     import numpy as np
 
     from tensor_engine.crossover import FLOORED_DIVISOR, UNIT_CROSSOVER_CONSTANT
@@ -1167,8 +1169,8 @@ def test_a_streams_base_value_is_not_its_starts():
     assert declared_base(op.inputs[0]) is None and not floor_bound(op)
     (end,) = [c for c in d.crossovers["forward", "pre"] if c.tensor == "pre"]
     assert end.claim == FLOORED_DIVISOR and end.holds == "below" and end.unit == ("the moment's base value",)
-    assert end.crossover == pytest.approx(P402_EPS ** (1 / float(end.leading)))
-    assert UNIT_CROSSOVER_CONSTANT in end.stated
+    assert end.crossover is None and UNIT_CROSSOVER_CONSTANT in end.stated
+    assert all(p.at is None for rule in parameterize(d, ADAM).values() for p in rule.past_crossover)
     (branch,) = _branch(d)
     assert "is above its epsilon" in branch.statement and "s: not derived" in branch.statement
     rms = [[_rms(_rows(backward_pass(
@@ -1183,10 +1185,11 @@ def test_a_streams_base_value_is_not_its_starts():
     assert not floor_bound(renormalised)
 
 
-def test_a_divisor_after_one_that_crosses_is_read_no_later_than_that_crossover():
+def test_a_divisor_after_one_that_crosses_has_no_derived_location():
     """Two floored norms, each after a multiplier width^-1, the first above eps at the base (break-it (a): the second's
-    own reading put its end at 1e3, the true one ~1e6): past the first one's crossover the second's moment moves at
-    another order than its branch reads, so its end is at most the first's; without the first crossing it is its own."""
+    own reading put its end at 1e3, the true one ~1e6). The first's output base value is an upper bound (Jensen), which
+    places no eps-free end conservatively, and past the first's crossover the second's moment moves at another order:
+    its location is unknown. With the first unfloored (an exact base value, no crossover) it is derived."""
     from tensor_engine.crossover import FLOORED_DIVISOR
 
     def stacked(first_eps):
@@ -1201,7 +1204,7 @@ def test_a_divisor_after_one_that_crosses_is_read_no_later_than_that_crossover()
         return [c.crossover for c in d.crossovers[("forward", name)] if c.claim == FLOORED_DIVISOR and c.tensor == name]
     (first,) = located(stacked(P402_EPS), "n1")
     (alone,) = located(stacked(0.0), "n2")
-    assert alone > first and located(stacked(P402_EPS), "n2") == [pytest.approx(first)]
+    assert first is not None and alone is not None and located(stacked(P402_EPS), "n2") == [None]
 
 
 def test_a_floored_norms_base_value_bounds_a_row_moment_that_does_not_concentrate():

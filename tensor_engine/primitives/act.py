@@ -13,6 +13,7 @@ from ..along import INDEPENDENT, Along
 from ..activations import ACTIVATIONS, key, member
 from ..assumptions import Stated, bounded_data, bounded_input_range, positive_input_floor, subgaussian_input
 from ..capture import Law
+from ..claims.core import attributing
 from ..errors import DerivationError
 from ..exponents import ONE, mono_max
 from ..graph import Graph, Tensor
@@ -173,7 +174,8 @@ class Act(Primitive):
             return None
         if not sign_symmetric_draw(x):
             return None
-        c = float(getattr(claims, a.second_moment_claim).value("second_moment"))
+        with attributing(None):         # a base value, no rule term: nothing to attribute it to
+            c = float(getattr(claims, a.second_moment_claim).value("second_moment"))
         return Base(bases[0].value * math.sqrt(c), bases[0].side)
 
     def vanishing_order(self, op, orders, n):
