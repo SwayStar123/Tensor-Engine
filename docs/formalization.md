@@ -1202,10 +1202,13 @@ no program stated. TP4 classification (Thms 3.3–3.8, 4.1, 5.6, App. G) is PART
 in `claims/tp4_class.py` covers the μP, NTP, UP and SP exponent tests and the quotient geometry. In
 `claims/tp4_class_cert.py`, the shipped `Solver.MlpSgd` certificate's matrix-gradient rules are checked at the
 optimum and at a feasible point with readout slack (δ = 1). Maximizing the readout initialization exponent is a solver objective. The dynamical classification is open.
-Corrections are in TP4 §9a (items 1 and 17–19). TP4b's NT limits, dichotomy (§2.8), WD / clipping limits remain OPEN.
-TP4b μ-limits (Thms 2.5.2, 2.7.1, 2.9.25): PARTIAL through the Adam instances (ε > 0, in probability, degree 1 for
-h2_t; ε = 0 only at T = 1, `adam_eps0_one_step_limit`; `adam_eps0_degenerate_no_limit` bounds Rem 2.8.4's Q = sgn
-conjecture). Paper errors there: tp4b 9a#1–3 (Lemma 3.1.5 false).
+Corrections are in TP4 §9a (items 1 and 17–19). TP4b's NT limits, dichotomy (§2.8), WD / clipping limits:
+OPEN. TP4b μ-limits (`claims/tp4b_mu.py`): Gaussian μP converges to its compiled program's ket at any depth
+(`mlp_mu_limit`, `architecture_mu_limit`); one hidden layer is identified with Thm 2.5.2 (`shallow_mu_limit`), also
+for ε-free Adam under a first-gradient hypothesis (`adam_eps0_shallow_predictions`). Open: identification with the
+deep and general recursions (Thms 2.7.1, 2.7.3, 2.9.25, 2.9.30); an ε = 0 limit with a matrix beyond T = 1. The
+unconditional ε = 0 extension is false (`adam_eps0_two_step_counterexample`).
+See [TP4b §9a](papers/tp4b.md#9a-errorstyposinconsistencies-in-the-paper) for the positivity, scalar update and damping corrections.
 
 ## L4 — infinite-width limits (`claims/limits.py`, `claims/gaussian.py`)
 - [x] One layer exactly at finite width: Gaussian law of h, E ms(h) = σ²ms(a), Var = 2(σ²ms(a))²/m
@@ -1524,8 +1527,8 @@ probability, no rate. Source: `docs/papers/nongaussian_tp.md` (Golikov–Yang).
   fails; counter-direction x_b = (1, 1), w ∝ (1, −1)), including T = 1 for any nonzero inputs (missing
   `adam_batch_null_h2_one`, proposed: no atom of h2*_(1,b) when the readout coordinate enters nonlinearly)
 - [x] iid-network-law corollary (`adam_mlp_t_steps_network_law`, `adam_batch_network_law`; shared transport `netLaw_tendsto_cols` / `tendsto_of_map_eq`, `NetLaw/Transport.lean`)
-- Open: the ε = 0 limit for T ≥ 2 (an a.e. outer LLN for the 0-homogeneous Q = m̂/√v̂ is missing); that the limit moves
-  (checked numerically)
+- At ε = 0, one hidden layer admits all finite T under the first-gradient condition above. For two hidden
+  layers a general all-T criterion for convergence remains open. Feature movement is checked numerically.
 
 ## L4 — Muon (`claims/muon_limit.py`)
 - [x] Newton–Schulz on A C Bᵀ stays A R Bᵀ with R computed from the Gram moments only (`muon_orthogonalise_core`)
@@ -2519,8 +2522,9 @@ items above. Rounds 4-6 are done (`docs/done.md`). Open:
 - **Adam ε → 0.** ε > 0 cannot be dropped in general (one witness: tanh, squared loss with target 0, T = 1; no limit at
   ε = 0 though every ε > 0 gives 0; `adam_eps0_degenerate_no_limit`, `adam_eps0_network_law`; ℓ' ≡ 0 converges). Done:
   at T = 1 and ε = 0 the limit exists when ℓ'(0) ≠ 0 and act, act' vanish only on null sets (the sign update is a
-  piecewise program, `netsorPW_master_frozen`; network law in the same claim, `adam_eps0_one_step_limit`). Open:
-  T ≥ 2 (Adam's m̂/√v̂ of a longer history is not of product form). Missing: an a.e. version of `Outer.outer_lln` /
+  piecewise program, `netsorPW_master_frozen`; network law in the same claim, `adam_eps0_one_step_limit`).
+  One hidden layer has an all-finite-T prediction limit under the first-gradient hypothesis above. At T ≥ 2
+  a general two-hidden-layer criterion remains open. One missing step is an a.e. version of `Outer.outer_lln` /
   `OuterClose` for the bounded 0-homogeneous Q = m̂/√v̂ (|ΔQ| ≤ C‖Δ‖/min‖a⊙b‖) with (ρ⊗ρ){a⊙b = 0} = 0.
 - **Batch pivots**, now structural facts only: nonzero for sign-distinct tanh inputs (`adam_batch_tanh_dependent`),
   zero for a cancelling class (`adam_batch_cancel_pivot_zero`), nonzero for a non-cancelling inconsistent class when
