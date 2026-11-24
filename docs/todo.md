@@ -301,6 +301,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   → `research/library.md` "Reach roadmap" and "P0.10.3"
   - data masks (runtime padding, packed documents): needs a visible-count law stated as an input;
   - MoE as libraries write it (grouped_mm, per-expert biases, capacity, stacked expert weights);
+  - routing (DeepSeek-V3, GLM-4-MoE): group-limited selection (`n_group` > 1 with `topk_group` < `n_group`) has no
+    route rule; a nonzero selection bias is refused (the route carries it as a flag: execute it); MLA's rotary on the
+    shared single-head key traces as table products, not `rope`;
+  - lint liveness stays `unchecked` for a bare `Graph` that loads buffers and for a buffer inside a repeated block;
   - norms over batch / group axes (BatchNorm / GroupNorm init, first step, TP limit, unit-scaling constants);
   - R1 leftovers (`research/library.md` "Reach roadmap" R1); R2 recurrences (scans, LSTM / GRU); R3 fused outputs,
     Perceiver, Mixer, U-ViT, loss inside the module, randomness in forward; width-dependent tables; liveness / lint
