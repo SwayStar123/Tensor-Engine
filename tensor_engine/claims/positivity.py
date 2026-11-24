@@ -789,7 +789,7 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('act', 'delta', 'act_sqrt_lipschitz', 0, 'sqrt: dx0'):
         "upper_only: Lipschitz bound on the floor; sqrt' >= 1 / (2 sqrt M) only on a bounded range, not derived",
     ('act', 'backward', 'act_backward', 0, 'gelu: in0: g'): 'lower: act_gelu_backward_lower',
-    ('act', 'backward', 'act_backward', 0, 'abs: in0: g'): 'lower: act_abs_backward_lower',   # no input entry is 0
+    ('act', 'backward', 'act_backward', 0, 'abs: in0: g'): _NO_BACKWARD_LOWER.format('abs'),
     ('act', 'backward', 'act_backward', 0, 'gelu_tanh: in0: g'): _NO_BACKWARD_LOWER.format('gelu_tanh'),
     ('act', 'backward', 'act_backward', 0, 'hardsigmoid: in0: g'): _NO_BACKWARD_LOWER.format('hardsigmoid'),
     ('act', 'backward', 'act_backward', 0, 'hardswish: in0: g'): _NO_BACKWARD_LOWER.format('hardswish'),

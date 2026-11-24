@@ -4,7 +4,7 @@
    `sorry`. The analysis is in `Proofs/ActLower/*.lean`: pointwise inequalities (`Pointwise`), their Gaussian and
    moment-only integrals (`Gaussian`), the rational bracket checks and their soundness (`Check`, `Brackets`), the
    independence factorisation of the backward maps and the kernel positivity (`Compose`), the relu6 / gelu_tanh /
-   hardswish / sin moments (`Moments`); the deterministic leaky ReLU and abs bounds are here. -/
+   hardswish / sin moments (`Moments`); the deterministic leaky ReLU bounds are here. -/
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.ActLower
@@ -127,7 +127,7 @@ theorem act_gelu_backward_lower_scaling_holds : act_gelu_backward_lower_scaling 
   have := mul_le_mul_of_nonneg_left h (sq_nonneg (N ^ γ))
   linarith
 
-/-! ### act_leaky_relu_backward_lower, act_leaky_relu_change_lower, act_abs_backward_lower -/
+/-! ### act_leaky_relu_backward_lower, act_leaky_relu_change_lower -/
 
 theorem act_leaky_relu_backward_lower_identity_holds : act_leaky_relu_backward_lower_identity :=
   fun s h0 h1 _ dy x => mul_meanSquare_le _ dy _ fun i => by
@@ -164,21 +164,6 @@ theorem act_leaky_relu_change_lower_scaling_holds : act_leaky_relu_change_lower_
   intro N δ s _ hs0 hs1 n x d h
   rw [one_mul, ← h]
   exact act_leaky_relu_change_lower_identity_holds s hs0.le hs1 n x d
-
-theorem act_abs_backward_lower_identity_holds : act_abs_backward_lower_identity := by
-  intro n dy x hx
-  rw [meanSquare_eq, meanSquare_eq]
-  congr 1
-  refine Finset.sum_congr rfl fun i _ => ?_
-  rw [absVjp_real]
-  rcases (hx i).lt_or_gt with h | h
-  · simp [Real.sign_of_neg h]
-  · simp [Real.sign_of_pos h]
-
-theorem act_abs_backward_lower_scaling_holds : act_abs_backward_lower_scaling := by
-  intro N γ _ n dy x hx h
-  rw [one_mul, ← h]
-  exact act_abs_backward_lower_identity_holds n dy x hx
 
 /-! ### act_relu6_lower, act_gelu_tanh_lower, act_hardswish_lower, act_sin_lower (`Proofs/ActLower/Moments.lean`) -/
 

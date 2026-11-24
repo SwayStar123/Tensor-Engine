@@ -2,7 +2,7 @@
 
 The act rules return the input's exponent ([x] forward, [g] backward) as an UPPER bound (`act_bounded_forward`,
 `act_backward`: |tanh z| <= |z|, |phi'| <= c). This area proves the matching LOWER bounds (the rules' terms are
-attained, with explicit constants; leaky ReLU's and abs's deterministically, from a slope bounded away from 0), the
+attained, with explicit constants; leaky ReLU's deterministically, from a slope bounded away from 0), the
 two-sided rational brackets the coefficient certificates can use as atoms, and the positivity of the Gaussian-process
 kernel recursion. Every statement is about the executed activations (`Ops.tanhAct`, `Ops.silu`, `Ops.sigmoid`, `Ops.relu` and the backward maps `Ops.*Vjp`, `formal/TensorEngine/Ops/
 Elementwise.lean`; exact GELU `Ops.gelu` = x Phi(x) and `Ops.geluVjp`, `formal/TensorEngine/Ops/Gelu.lean`) and Gaussians
@@ -260,29 +260,6 @@ ACT_LEAKY_RELU_CHANGE_LOWER = Claim(
 """,
 )
 
-ACT_ABS_BACKWARD_LOWER = Claim(
-    name="act_abs_backward_lower",
-    bounds=Bounds.EXACT,
-    used_by=("ATTAINS (act backward, abs: the [g] term of `act_backward` is attained where no entry of the input is "
-             "exactly 0)"),
-    statement=("The executed abs backward (`Ops.absVjp`: dy sgn(x), ATen's sgn(0) = 0) has |vjp| = |dy| at every "
-               "entry with x != 0, so for an input with no entry exactly 0, ms(vjp(dy, x)) = ms(dy) for every dy. "
-               "Deterministic, no input law beyond that hypothesis, which nothing checks (an input entry at exactly "
-               "0, e.g. abs after relu or of a zero-initialised tensor, drops that entry's gradient). Exponent "
-               "reading: for such an input, with ms(dy) = N^(2 gamma), ms(vjp) = N^(2 gamma): the rule's [g] is "
-               "attained exactly."),
-    terms=ACT_BACKWARD.terms,
-    conditional_on=("no input entry exactly 0",),
-    lean_identity="""
-∀ (n : ℕ) (dy x : Fin n → ℝ), (∀ i, x i ≠ 0) →
-  Ops.meanSquare n (fun i => Ops.absVjp (dy i) (x i)) = Ops.meanSquare n dy
-""",
-    lean_scaling="""
-∀ (N γ : ℝ), 0 < N → ∀ (n : ℕ) (dy x : Fin n → ℝ), (∀ i, x i ≠ 0) → Ops.meanSquare n dy = (N ^ γ) ^ 2 →
-  Ops.meanSquare n (fun i => Ops.absVjp (dy i) (x i)) = (N ^ ({c0_g} * γ)) ^ 2
-""",
-)
-
 # ----- relu6, gelu_tanh, hardswish, sin: forward lower bounds (also AbsInt's moment witnesses, Kinds/ActMore) --------
 
 def _moment_lower(fn: str, executed: str, op: str, a: F, b: F, hi: F, derivation: str) -> Claim:
@@ -466,7 +443,7 @@ ACT_KERNEL_POS = Claim(
 
 CLAIMS: tuple[Claim, ...] = (ACT_TANH_LOWER, ACT_SILU_LOWER, ACT_BACKWARD_LOWER, ACT_GELU_LOWER,
                              ACT_GELU_BACKWARD_LOWER, ACT_LEAKY_RELU_BACKWARD_LOWER, ACT_LEAKY_RELU_CHANGE_LOWER,
-                             ACT_ABS_BACKWARD_LOWER, ACT_RELU6_LOWER, ACT_GELU_TANH_LOWER, ACT_HARDSWISH_LOWER,
+                             ACT_RELU6_LOWER, ACT_GELU_TANH_LOWER, ACT_HARDSWISH_LOWER,
                              ACT_SIN_LOWER, ACT_ABS_MEAN, ACT_GAUSSIAN_BRACKETS, NORMAL_CDF_BRACKETS,
                              ACT_KERNEL_POS)
 
