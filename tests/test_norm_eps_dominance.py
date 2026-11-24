@@ -18,7 +18,7 @@ from tensor_engine.model_zoo.models import deep_transformer
 from tensor_engine.primitives import PRIMITIVES, depth_read, of
 from tensor_engine.primitives.base import Primitive
 from tensor_engine.primitives.depth_read import ATTNRES_BASE, attnres_graph
-from tensor_engine.primitives.base import AT_MOST, EXACT, declared_base, floor_bound
+from tensor_engine.primitives.base import AT_MOST, EXACT, UNIT, declared_base, floor_bound
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.validate import ShippedModel, UserModule, CheckReading, _ModuleRecorder, norm_eps_dominance
 
@@ -1010,7 +1010,7 @@ def test_a_declared_base_value_is_the_executed_rms_or_not_derived(feed):
     op = _norm(d, "norm")
     value = declared_base(op.inputs[0])
     assert (value is not None) is derived
-    assert (of(op).eps_moment(op, [d.forward["mid"]], [value])[1] is not None) is derived
+    assert (of(op).eps_moment(op, [d.forward["mid"]], [value])[2] != UNIT) is derived
     if derived:
         *_, rec, _ = backward_pass(d.graph, ADAM, _base_sizes(d, 1), {"width": 1}, batch=4, seq=4, seed=0,
                                    base_depth={}, data=None, derivation=d, init_independent_of=())
@@ -1050,7 +1050,7 @@ def test_a_graph_inputs_base_value_is_its_encodings(direct):
 def test_a_floored_norm_over_a_fixed_entry_count_has_no_base_value(kind, clamp, head, at_mean):
     """A norm at eps 1 over ``head`` entries of unit rows: the row moment fluctuates at order 1 and m / D^2 is concave,
     so the executed RMS is below ``at_mean``, its value at E m. The base value is not derived, and the next norm reads
-    no ratio to its eps from it."""
+    its ratio to its eps at the unit reading only."""
     from tensor_engine.validate import backward_pass
     g = Graph()
     vocab, heads, per = g.dim("vocab", base_size=64), g.dim("heads", base_size=32, width=1), g.dim("h", base_size=head)
@@ -1059,7 +1059,7 @@ def test_a_floored_norm_over_a_fixed_entry_count_has_no_base_value(kind, clamp, 
     g.loss(g.linear(g.norm(a, "b", eps=0.42, gain=False), g.dim("out", base_size=8), "U"))
     d = derive_for(g, ADAM)
     b = _norm(d, "b")
-    assert declared_base(a) is None and of(b).eps_moment(b, [d.forward["a"]], [declared_base(a)])[1] is None
+    assert declared_base(a) is None and of(b).eps_moment(b, [d.forward["a"]], [declared_base(a)])[2] == UNIT
     for seed in range(SEEDS):
         *_, rec, _ = backward_pass(d.graph, ADAM, _base_sizes(d, 1), {"width": 1}, batch=4, seq=4, seed=seed,
                                    base_depth={}, data=None, derivation=d, init_independent_of=())
@@ -1128,17 +1128,18 @@ def _small_start_stream() -> Graph:
 
 def test_a_streams_base_value_is_not_its_starts():
     """Past block 0 the pre-norm reads the writes (moment ~1, not the start's 1e-8): the stream's base value is not
-    derived, the norm reads its eps-free branch to an unknown end, and over blocks 1-3 its measured output slope is
+    derived, the norm reads its eps-free branch to an end of unit magnitude (stated), and over blocks 1-3 its measured output slope is
     the derived one. A normalised residual's moment (it reads the write and the step) is not derived either."""
     import numpy as np
 
-    from tensor_engine.crossover import FLOORED_DIVISOR
+    from tensor_engine.crossover import FLOORED_DIVISOR, UNIT_CROSSOVER_CONSTANT
     from tensor_engine.validate import SMALL_SIZES, Check, backward_pass, engine_slope, fit, off
     d = derive_for(_small_start_stream(), ADAM, init_independent_of=("depth",))
     op = _norm(d, "pre")
     assert declared_base(op.inputs[0]) is None and not floor_bound(op)
     (end,) = [c for c in d.crossovers["forward", "pre"] if c.tensor == "pre"]
-    assert end.claim == FLOORED_DIVISOR and end.holds == "below" and end.crossover is None
+    assert end.claim == FLOORED_DIVISOR and end.holds == "below" and end.unit == ("the moment's base value",)
+    assert end.crossover == pytest.approx(P402_EPS ** (1 / float(end.leading))) and UNIT_CROSSOVER_CONSTANT in end.stated
     (branch,) = _branch(d)
     assert "is above its epsilon" in branch.statement and "s: not derived" in branch.statement
     rms = [[_rms(_rows(backward_pass(
@@ -1149,5 +1150,5 @@ def test_a_streams_base_value_is_not_its_starts():
     assert not off([Check("forward", "pre", engine_slope(d.forward["pre"], "width", WIDTHS), f.slope, f.se, SEEDS)],
                    SMALL_SIZES)
     renormalised = next(op for op in deep_transformer(stream="normalized").ops if op.kind == "residual")
-    assert of(renormalised).eps_moment(renormalised, [ONE, ONE], [1e-8, 1.0])[1] is None
+    assert of(renormalised).eps_moment(renormalised, [ONE, ONE], [1e-8, 1.0])[2] == UNIT
     assert not floor_bound(renormalised)

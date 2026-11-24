@@ -18,7 +18,7 @@ from ..lipschitz import OpBound, const, factor, normaliser
 from ..netsor import Combine, Outside
 from ..rulelang import (COPIES, G, K, ONE_, UPDATE, And, Attr, Cat, Change, Do, Expr, Flag, If, Input, Let, MaxOf, Need, Ref,
                         Require, Str, Sub, Sum, SumGains, Term, Var, broadcast_pick, claim, present_, str_eq)
-from .base import (BUFFERS_DIFFER, CARRIES, IDENTICAL_PART, POSITION, POSITION_WISE, Accumulation, Dependence,
+from .base import (BUFFERS_DIFFER, CARRIES, IDENTICAL_PART, POSITION, POSITION_WISE, UNIT, Accumulation, Dependence,
                    DepthShare, OwnGains, Primitive, Sums, backward_sum, buffers_differ, constant_start, derived_factor,
                    equal, floor_read, identical_share, mix, param_axes, passes, per_entry_support, rescaled,
                    same_axes, stream_depth_sums, suffix_axes, undeclared, unknown_value, weight_gradient)
@@ -323,7 +323,8 @@ class Residual(Primitive):
     def eps_moment(self, op, ins, bases):
         """The stream's moment: the interpolated row's where the write does not outgrow the stream. Its base value
         is not derived (it reads the write, the step and the blocks before): the eps-free branch, its unit RMS."""
-        return (ins[0] * 2, None, None) if _normalized(op) else None
+        from ..torch_ops import NORMALIZED_EPS
+        return (ins[0] * 2, NORMALIZED_EPS, UNIT) if _normalized(op) else None
 
     def eps_statistic(self, op, xs, w, ctx):
         """Reads the step ``w``: unmeasurable on a user's module, which records no used parameter."""

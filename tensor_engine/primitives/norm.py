@@ -23,7 +23,7 @@ from ..overlap import Carry, Role
 from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, UPDATE, Absent, Cat, Flag, If, Input, Let, Need, Ref, Saturate,
                         Str, Sub, Sum, Term, Var, broadcast_pick, claim, str_eq)
 from ..rulelang import semantics
-from .base import (ANY, AT_LEAST, AT_MOST, EXACT, FEATURES, MAPS, PARAM, POSITION, POSITION_WISE, SCALE, Accumulation,
+from .base import (ANY, AT_LEAST, AT_MOST, EXACT, FEATURES, UNIT, MAPS, PARAM, POSITION, POSITION_WISE, SCALE, Accumulation,
                    Dependence, OwnGains, PositionMap, GatedStatistic, Primitive, per_entry_support, Sums,
                    UnsupportedFirstStepError,
                    backward_sum, constant_start, floor_bound, floor_ratio, floor_read, gradient_formed,
@@ -454,8 +454,9 @@ class Norm(Primitive):
         kind, entries = op.attrs.get("norm_kind", "rms"), _summed_entries(op)
         moment = ins[0] * 2 + (op.attrs["over"].size if kind == "l2" else ONE)      # an L2 norm sums it over its dims
         # a centred statistic is at most the input's; a sum over undeclared sizes at least one entry's
-        side = AT_MOST if kind == "layer" else AT_LEAST if entries is None else EXACT
-        return moment, floor_ratio(_against(op, _eps(op)) / (entries or 1), bases[0]), side
+        base = bases[0]
+        side = UNIT if base is None else AT_MOST if kind == "layer" else AT_LEAST if entries is None else EXACT
+        return moment, floor_ratio(_against(op, _eps(op)) / (entries or 1), 1.0 if base is None else base), side
 
     def dtype_eps(self, op, dtype=None):
         if not op.attrs.get("default_eps"):

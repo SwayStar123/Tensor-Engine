@@ -522,8 +522,8 @@ class Primitive:
     def eps_moment(self, op: Op, ins: list[Mono],
                    bases: list[float | None]) -> tuple[Mono, float | None, str | None] | None:
         """(the scale of the quantity this op adds a fixed epsilon to, from its inputs' scales ``ins``; that epsilon
-        over a base value of the quantity from ``bases`` (`declared_base`; None: not derived); how that value bounds
-        the quantity's: `EXACT`, `AT_MOST` or `AT_LEAST`), None: no epsilon."""
+        over a base value of the quantity from ``bases`` (`declared_base`); how that value bounds the quantity's:
+        `EXACT`, `AT_MOST`, `AT_LEAST`, or `UNIT` where it is not derived), None: no epsilon."""
         return None
 
     def dtype_eps(self, op: Op, dtype=None) -> float | None:
@@ -1403,13 +1403,14 @@ def product_sum(what: str, length: Mono, term: Scale, op: Op, d: Derivation,
     return Accumulation(what, length, d.trained(op.output.name) - term, assumes + trained)
 
 
-# how an `eps_moment`'s base value bounds the quantity's: it is the value, the quantity is at most it, at least it
-EXACT, AT_MOST, AT_LEAST = "exact", "at most", "at least"
+# how an `eps_moment`'s base value bounds the quantity's: it is the value, the quantity is at most it, at least it;
+# `UNIT`: not derived, read at 1 (a crossover's magnitude, `crossover.UNIT_CROSSOVER_CONSTANT`: it proves no side)
+EXACT, AT_MOST, AT_LEAST, UNIT = "exact", "at most", "at least", "unit"
 
 
 def above_floor(found: tuple) -> bool:
     """Whether an `eps_moment` proves its quantity above its epsilon at the base build."""
-    return found[1] is not None and found[1] < 1 and found[2] != AT_MOST
+    return found[1] < 1 and found[2] in (EXACT, AT_LEAST)
 
 
 def declared_base(t: Tensor) -> float | None:
@@ -1446,7 +1447,7 @@ def floor_bound(op: Op) -> bool:
     read the divisor at the epsilon (floor-bound branch), else at the quantity (eps-free)."""
     from . import of
     found = of(op).eps_moment(op, [ONE] * len(op.inputs), [declared_base(t) for t in op.inputs])
-    return found is not None and found[1] is not None and found[1] >= 1 and found[2] != AT_LEAST
+    return found is not None and found[1] >= 1 and found[2] in (EXACT, AT_MOST)
 
 
 def floor_certificate(op: Op, d: Derivation, side: str) -> str | None:
@@ -1501,7 +1502,7 @@ def branch_stated(op: Op, d: Derivation) -> Stated | None:
     if found is None or not found[0].axes:
         return None
     read = ", ".join(f"{name}: {'not derived' if base is None else f'{base:g}'}" for name, base in bases.items())
-    eps = of(op).dtype_eps(op) if found[1] is not None else None
+    eps = of(op).dtype_eps(op) if found[2] != UNIT else None
     default = "" if eps is None else f" against its default epsilon at the traced dtype ({eps:g})"
     return floor_branch(op.output.name, floor_bound(op), f"its inputs' declared base values ({read}){default}")
 
@@ -1514,7 +1515,7 @@ def other_eps(op: Op, d: Derivation, dtype) -> str | None:
     if dtype is None or read is None or (run := of(op).dtype_eps(op, dtype)) == read:
         return None
     found = of(op).eps_moment(op, [d.forward[t.name] for t in op.inputs], [declared_base(t) for t in op.inputs])
-    if found[1] is None:
+    if found[2] == UNIT:
         return None
     return (f"its branch is read against its default epsilon at the traced dtype ({read:g}); this run executes "
             f"{dtype}'s ({run:g})")

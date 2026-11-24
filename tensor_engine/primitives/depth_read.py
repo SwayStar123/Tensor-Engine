@@ -44,7 +44,7 @@ from ..rulelang import (DX, G, NOTHING, ONE_, UPDATE, X, Absent, Acting, Cat, Do
                         Under, Var, broadcast_pick, claim, param_part, present, present_)
 from ..rulelang import semantics
 from . import linear
-from .base import (POSITION_WISE, Accumulation, Dependence, Primitive, Sums, backward_sum, floor_read,
+from .base import (POSITION_WISE, UNIT, Accumulation, Dependence, Primitive, Sums, backward_sum, floor_read,
                    gradient_formed, product_sum, weight_gradient, same_axes)
 from .depth_stack import EARLY_READS, DepthStack, _count_key, stack_depth, stack_start
 
@@ -203,7 +203,7 @@ class DepthRead(Primitive):
     def eps_moment(self, op, ins, bases):
         """Each source's keys divide by sqrt(ms + eps). The sources' base values are not derived (the stack holds its
         stream at every depth): the rule reads the keys at unit, the eps-free branch."""
-        return functools.reduce(Mono.min, ins) * 2, None, None
+        return functools.reduce(Mono.min, ins) * 2, KEY_EPS, UNIT
 
     def eps_statistic(self, op, xs, w, ctx):
         values = source_values(xs[0].double(), xs[1].double() if _partial(op) else None)

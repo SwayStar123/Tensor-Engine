@@ -118,7 +118,7 @@ def test_a_norm_adds_eps_to_the_mean_or_the_sum_of_squares(kind, clamp, grows, m
     found, ratio, side = primitives.of(op).eps_moment(op, [Mono.of(width="-1/2")], [1.0])
     assert str(found) == moment and ratio == pytest.approx(eps, rel=1e-12) and side == EXACT
     assert primitives.of(op).eps_moment(op, [Mono.of(width="-1/2")], [1e-2])[1] == pytest.approx(eps * 1e4, rel=1e-12)
-    assert primitives.of(op).eps_moment(op, [Mono.of(width="-1/2")], [None])[1] is None
+    assert primitives.of(op).eps_moment(op, [Mono.of(width="-1/2")], [None])[1:] == (pytest.approx(eps), "unit")
 
 
 def test_renormalising_ops_add_eps_to_their_sources_moments():
