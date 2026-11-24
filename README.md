@@ -115,11 +115,9 @@ for _ in range(3):
 ```
 
 The base constants (`base_lr`, `base_eps`, ...) are the O(1) numbers the theory leaves open: tune them on a small
-model and reuse them at scale (section 3). **Trace at your tuning proxy** (the base of `widths` / `axes`). Every
-coefficient is normalised at the traced build; every numerical setup call takes the build you tuned at as
-`reference`. A monomial coefficient transfers from any reference (its factors compose), but a min/max envelope's
-branches have relative constants the theory leaves open, so its factor holds only from the traced build: setup refuses
-an envelope whose branches scale differently along an axis where `reference` is not the traced build.
+model and reuse them at scale (section 3). **Trace at your tuning proxy.** A base constant is its value at the traced
+build; every setup call takes the build you tuned at as `reference`. A min/max envelope's branches have open relative
+constants, so setup refuses one that scales differently along an axis where `reference` is not the traced build.
 
 ### 1. Export the coefficients
 
@@ -136,7 +134,8 @@ Every coefficient is an exact rational monomial or min/max envelope, zero initia
 provenance enabled, entries record observed single-toggle sensitivities; failed alternatives are reported separately;
 untoggleable primitive statements remain global. It intentionally omits O(1) constants
 such as the base learning rate: theory does not determine them. Record the optimizer and gauge beside the document.
-`load_rules` reconstructs the rules and their reference sizes (the traced build, where the base constants are tuned). Every rule carries its graph-derived data exposure
+`load_rules` reconstructs the rules and their reference sizes (the traced build: tune there).
+Every rule carries its graph-derived data exposure
 (`Rule.exposure`, exported under `exposure`); a Muon rule also carries its input-capture certificate (`Rule.capture`,
 exported under `capture`). The derivation's issues and unmet desiderata are exported under `diagnostics`.
 
@@ -226,8 +225,9 @@ once. PyTorch parametrization changes state-dict keys (for example, `fc.weight` 
 checkpoint parameter cannot receive a non-unit gauge multiplier. Unsupported operations and parameter applications
 fail explicitly with the operation or parameter name; there are no silent skips.
 
-`tensor_engine.codegen.generate(traced, model, rules, ..., reference=..., base_betas=..., numeric_scales=derivation.numeric_scales,
-premises=coefficient_premises(derivation))` emits the same initialization, multipliers, numeric op constants, and parameter
+`tensor_engine.codegen.generate(traced, model, rules, ..., reference=..., base_betas=...,
+numeric_scales=derivation.numeric_scales, premises=coefficient_premises(derivation))` emits the same initialization,
+multipliers, numeric op constants, and parameter
 groups as standalone Python importing only torch, with each coefficient's premises (`QUALIFIED_BY`).
 `validate.conformance` performs the corresponding checks on a
 hand-built `Graph` and `GraphModel`.

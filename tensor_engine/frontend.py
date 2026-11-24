@@ -726,11 +726,10 @@ class Traced:
                 if isinstance((value := getattr(rule, attribute)), (Mono, Envelope))}
 
     def check_reference(self, reference: Mapping[str, float], coefficients: Mapping[str, Scale]) -> None:
-        """Raise unless ``reference``, the build the base constants were tuned at, names a value for every axis of
-        ``coefficients`` and each one's factor from it is the theory's. Every coefficient is normalised at the traced
-        build (factor ``c.value(scale / bases)``); a monomial's factor from ``reference`` composes, an envelope's does
-        not along an axis its branches scale differently (`coupled_axes`): their relative constants are tuned base
-        constants the theory leaves open, so its factor is the theory's only if tuned at the traced build there."""
+        """Raise unless ``reference``, the build the base constants were tuned at, names every axis of ``coefficients``
+        and each one's factor from it is the theory's. A base constant is its value at the traced build (factor
+        ``c.value(scale / bases)``), so a monomial's factors compose from any reference; an envelope's do not along an
+        axis its branches scale differently (`coupled_axes`): their relative constants are open."""
         self.ratios(reference, {axis for c in coefficients.values() for axis in c.axes})
         for label, c in coefficients.items():
             moved = [axis for axis in sorted(coupled_axes(c)) if reference[axis] != self.bases[axis]]
@@ -881,8 +880,9 @@ class Traced:
     def engine_model(self, scale: Mapping[str, float], rules: Mapping[str, Rule], derivation=None,
                      init_law: InitLaw | str = InitLaw.GAUSSIAN, seq_len: int | None = None):
         """The engine-init `GraphModel` (float64) of the graph at ``scale`` with ``rules`` (and ``derivation``, for
-        derived factors); one base block, the scale's depth sets the layers. At the base init std the trace recorded,
-        or, for a unit gauge's rules (`unit_rules`), unit scaling with its op constants at ``seq_len``."""
+        derived factors), normalised at the traced build; one base block, the scale's depth sets the layers. At the
+        base init std the trace recorded, or, for a unit gauge's rules (`unit_rules`), unit scaling with its op
+        constants at ``seq_len``."""
         if unit_rules(rules) and seq_len is None:
             raise ValueError("a unit gauge's rules execute as unit scaling: pass the seq_len its op constants are "
                              "computed at")
@@ -1083,7 +1083,8 @@ class Traced:
         module factors (parameterizations live with ``model``).
         """
         factors = dict(factors or {})
-        _, ratios = self._check_built_at(model, scale, reference, self.coefficients(rules, ("multiplier",)) | factors)
+        read = ("multiplier", "init_std") if unit_rules(rules) else ("multiplier",)     # unit factors read the init
+        _, ratios = self._check_built_at(model, scale, reference, self.coefficients(rules, read) | factors)
 
         registrations = []
         for original, value in self.parameter_multipliers(model, rules, ratios, derivation, seq_len,

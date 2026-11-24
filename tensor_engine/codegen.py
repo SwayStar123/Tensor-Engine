@@ -232,7 +232,6 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
         raise UnsupportedMeasurementError("codegen supports only plain per-group lr/eps/weight_decay optimizers, but "
                                           f"{unsupported} are updated by an engine transform or sphere: use "
                                           "EngineOptimizer")
-    init = traced.init_plan(model, rules, scale, init_law, reference=reference)
     factors = dict(factors or {})
     multiplied = traced.coefficients(rules, ("multiplier",)) | factors
     traced.check_reference(reference, multiplied)
@@ -245,6 +244,7 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
     missing = [name for name in traced.free_modules if name in reached.tensors and name not in factors]
     if missing:
         raise ValueError(f"the model has free modules {missing}: pass the derivation's factors")
+    init = traced.init_plan(model, rules, scale, init_law, reference=reference)
     multipliers = {name: factors[name].value(ratios) for name in markers}
     modules = dict(model.named_modules())
     free = {}
