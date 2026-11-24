@@ -3,6 +3,18 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-24 — A clamp's branch on untracked particle noise is stated, not refused; GDN arm (d) at B = 1 now reaches R3
+
+The q/k `F.normalize` refusal at B = 1 cannot be lifted exactly: its branch reads Z-dot and Adam LLN estimates whose
+particle error has no closed-form law and, with a density at ||x0|| = eps, flips rows with positive probability. The
+clamp (eps > 0) is continuous across its threshold, only its derivative jumps: `CLAMP_BRANCH_PARTICLES`; eps = 0 and
+top-k still refuse. Checked: GDN's clamped mixer has the added-eps mixer's limit rows at every step; a grown-W_q clamp's
+step has the width-32 law (KS 0.04-0.07, seed null up to 0.09, 25% larger step 0.16-0.27). No in-scope run crosses eps,
+so the jump terms are untested. The init backward then hit 14 GB (without this change too), pulling into the frozen
+50304 x 8192 `tok.weight`; the backward now skips what only frozen parameters feed (fewer null tests: not bit-identical
+in general). One replica (`blocks.0.mixer.wq.weight`, V/2, B = 1, 4 cores): 754 s, peak 11.75 GB, then refused by R3 on
+the GDN output norms (rms_norm@0 reach 1.18 at c = 3e-5).
+
 ## 2026-11-24 — Arm (d)'s GDN κ: ShortConv and kept pass values were the cost; at V/2 GDN refuses at every batch
 
 On PR #430's head, one GDN replica at V/2 (B = 1, P = 32, 4 cores) spent most of its time in `short_conv`'s depthwise

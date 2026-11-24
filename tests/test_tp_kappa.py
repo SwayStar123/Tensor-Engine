@@ -110,6 +110,50 @@ def test_an_unrecorded_pass_keeping_its_logits_frees_every_other_value_and_chang
     assert "a normaliser's eps-dominated gradient" in limits[1].tape.refusals
 
 
+@pytest.mark.parametrize("release", [False, True])
+def test_a_backward_skips_what_only_frozen_parameters_feed_and_changes_nothing(monkeypatch, release):
+    """A frozen embedding (lr None, as `kappa._stepped`'s other groups): the backward does not pull into its table
+    (`Tape.backward`'s ``unread``; with ``release``, nor through the values computed from it alone up to the Gaussian
+    matrix, whose pull has effects); the update, the stepped forward, the refusals and the statements equal the
+    unpruned run's (one null-test epoch here: `nulltest.Resolution` would spend fewer tests on a large table)."""
+    from tensor_engine.tp.tape import Tape
+    g = Graph()
+    vocab, classes, d_model = g.dim("vocab"), g.dim("classes"), g.dim("d_model", width=1)
+    h = g.act(g.linear(g.input("tokens", vocab), d_model, "embed"), "tanh", name="h")
+    g.loss(g.linear(g.linear(h, d_model, "W"), classes, "unembed"))
+    d = derive_for(g, ADAM)
+    rules = {name: replace(rule, lr=None) if name == "embed" else rule for name, rule in parameterize(d, ADAM).items()}
+    tokens, targets = torch.tensor([[3, 7], [7, 20]]), torch.tensor([[1, 5], [0, 2]])
+    pulled, pull, backward = [], Tape._pull, Tape.backward
+
+    def tracked(self, entry, g):
+        pulled.append(entry.out.name)
+        return pull(self, entry, g)
+
+    def run():
+        pulled.clear()
+        limit = LimitModel(g, d, rules, ADAM, {"vocab": 32, "classes": 8, "d_model": 8}, virtual=16)
+        limit.forward(tokens)
+        limit.backward(targets, release=release)
+        table = limit.params["embed__0"].cotangent()
+        update = limit.step(1)
+        stepped = {k: v.value for k, v in limit.forward(tokens, step=1).items()}
+        return set(pulled), table, update, stepped, list(limit.refusals), list(limit.stated)
+    monkeypatch.setattr(Tape, "_pull", tracked)
+    with monkeypatch.context() as unpruned:
+        unpruned.setattr(Tape, "backward", lambda self, seeds, release=False, unread=frozenset():
+                         backward(self, seeds, release))
+        full = run()
+    pruned = run()
+    assert full[1] is not None and pruned[1] is None
+    assert full[0] - pruned[0] == ({"embed@0", "h@0"} if release else {"embed@0"})
+    assert pruned[2] == full[2] and pruned[4:] == full[4:]
+    assert pruned[3].keys() == full[3].keys()
+    for key, series in pruned[3].items():
+        assert series.terms.keys() == full[3][key].terms.keys(), key
+        assert all(torch.equal(t.coef, full[3][key].terms[e].coef) for e, t in series.terms.items()), key
+
+
 def test_a_keyed_stream_draws_a_shared_parameter_alike_whatever_precedes_it():
     """Common random numbers: a parameter's init is drawn from its own stream at the run's seed, so a model with an
     extra parameter traced before it draws it identically; another seed does not."""

@@ -496,6 +496,7 @@ class _Entry:
     reads: bool | str = True    # vjp reads the inputs' values (a linear map's does not; "others": a bilinear's, only the
                                 # other operand's for each input)
     closes: frozenset = frozenset()     # the refusals of the data its vjp closes over (a selection's mask)
+    effects: bool = False       # vjp acts beyond its pulls (a Gaussian matrix's: its update factors, its conditioning)
 
 
 def _scale(g: Series) -> float:
@@ -547,6 +548,7 @@ class Tape:
         self.dropped: set[str] = set()      # this pass's sums whose nonzero CLT part was dropped (no ``fluctuations``)
         self.refusals: list[str] = []       # what the limit could not determine, once each (`Trace.refusals`)
         self.pending: set[str] = set()      # refusals raised since the last `record` (or backward step)
+        self.unread: frozenset = frozenset()    # the running backward pass's unread nodes (`backward`)
 
     def refuse(self, message: str) -> None:
         """Record something the limit could not determine: the value being computed (`record`) or the gradient being
@@ -565,7 +567,7 @@ class Tape:
         node.grad_refused |= self.refusal(message)
 
     def record(self, out: Node, inputs: list, vjp, exact: bool = False, reads: bool | str = True,
-               closes: frozenset = frozenset()) -> Node:
+               closes: frozenset = frozenset(), effects: bool = False) -> Node:
         """Record ``out``, which reads its inputs' refusals and those raised since the last record (its op's own), and is
         refused if undetermined (`Series.undetermined`)."""
         if out.value.undetermined:
@@ -574,7 +576,7 @@ class Tape:
         out.refused = out.refused.union(self.pending, *(x.refused for x in inputs))
         self.pending.clear()
         if self.recording:
-            self.entries.append(_Entry(out, inputs, vjp, exact, reads, closes))
+            self.entries.append(_Entry(out, inputs, vjp, exact, reads, closes, effects))
         return out
 
     def clear(self) -> None:
@@ -582,14 +584,18 @@ class Tape:
         self.dropped = set()
         self.pending.clear()
 
-    def backward(self, seeds: list[tuple[Node, Series]], release: bool = False) -> None:
+    def backward(self, seeds: list[tuple[Node, Series]], release: bool = False, unread: frozenset = frozenset()) -> None:
         """Seed each node with its cotangent (it reads the refusals the caller put in its ``grad_refused``) and pull
         back: an input's cotangent reads its consumer's, the data the VJP closes over, the refusals raised while pulling
         and the inputs' values the VJP reads (`_Entry.reads`); an exactly zero cotangent reading a refusal passes it on.
         An undetermined cotangent (`Series.undetermined`) is pulled back as its floor: it refuses the node's own gradient,
         once whole (an unnamed node is named by its consumer), not its inputs'. Each entry is dropped once pulled (with
         its operands' arrays); ``release``: and its output's gradient arrays (`Node.release`), so only leaves
-        (parameters, inputs) keep one."""
+        (parameters, inputs) keep one. ``unread``: ids of nodes whose cotangent nothing reads; an entry with no effects
+        whose inputs are all among them is not pulled: its refusals still pass on, but the sums it would null-test
+        spend none of the run's budget (`nulltest.Resolution`), and an undetermined cotangent it would pull is not
+        refused."""
+        self.unread = unread
         for node, g in seeds:
             node.accept(Pull([(g, None)]))
         touched = {id(node): (node, node.name) for node, _ in seeds}
@@ -606,7 +612,8 @@ class Tape:
                 entry = self.entries.pop()
                 g = entry.out.cotangent()
                 self.pending.clear()
-                pulled = g is not None and g.top is not None
+                pulled = g is not None and g.top is not None and (entry.effects or any(
+                    x is not None and id(x) not in self.unread for x in entry.inputs))
                 pulls = self._pull(entry, g) if pulled else [None] * len(entry.inputs)
                 if pulled or entry.out.grad_refused:
                     self._pass_on(entry, pulls, touched)
@@ -674,7 +681,8 @@ class Tape:
             for c, x in zip(copies, inputs):
                 x.grad_refused |= c.grad_refused
             return [Pull([] if c.grad is None else [(c.grad, None)], c.cov, c.rad, c.over, c.split) for c in copies]
-        return self.record(out, inputs, vjp, exact=True, reads=False)    # the inner pass tracks what each reads
+        # the inner pass tracks what each reads, and may apply a Gaussian matrix
+        return self.record(out, inputs, vjp, exact=True, reads=False, effects=True)
 
     def _pull(self, entry: _Entry, g: Series) -> list:
         """The `Pull` per input of ``entry``'s VJP of its cotangent ``g``."""

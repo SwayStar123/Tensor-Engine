@@ -20,7 +20,6 @@ from tensor_engine.exponents import ONE, mono_min
 from tensor_engine.onset import orders
 from tensor_engine.provenance import built_parts
 from tensor_engine.solve import above_somewhere, evaluate_resolved
-from tensor_engine.tp.select import UNTRACKED
 from tests.cached import cache
 from tests.delta_mixer_helpers import coefficients
 
@@ -180,17 +179,10 @@ def test_the_gdn_gate_is_hidden_class():
 
 def test_the_gdn_mixer_with_f_normalize_has_the_unclamped_limit_rows():
     """q and k clamped at Theta(1) (`F.normalize`, `norm._clamped_l2`): the limit runs (`norm._tail_guard`: dk > 4)
-    and every row is the added-eps mixer's, the two maps one above the clamp, except those reading the clamp's branch
-    after a step: decided from the updated W_q's and W_k's sampled coefficients, whose noise is untracked, they are
-    refused (`select.UNTRACKED`)."""
+    and every row is the added-eps mixer's, the two maps one above the clamp, those after a step too: there the clamp's
+    branch reads the updated W_q's and W_k's untracked particle noise, and is continuous across its threshold
+    (`CLAMP_BRANCH_PARTICLES`), so nothing is refused."""
     rows = limit(derive_for(mixer(False, clamp=True), ADAM), ADAM)
-    refused = [r for r in rows if r.kind == "refused"]
-    assert refused and all(UNTRACKED in r.note for r in refused if r.quantity != "limit")
-    assert {r.step for r in refused if r.quantity != "limit"} == set(range(1, STEPS + 1))
-    kept = {(r.quantity, r.name, r.step) for r in rows if r.kind != "refused"}
-    # the first update is computed before any stepped branch decision
-    assert all(r.kind != "refused" for r in rows if r.quantity != "limit" and (r.step == 0 or
-                                                                              (r.step, r.quantity) == (1, "update")))
-    assert [(r.quantity, r.name, r.step, r.kind, r.engine, r.tp) for r in rows if r.kind != "refused"] == \
-        [(r.quantity, r.name, r.step, r.kind, r.engine, r.tp) for r in engine_rows(False, ADAM)
-         if (r.quantity, r.name, r.step) in kept]
+    assert [r for r in rows if r.kind == "refused"] == []
+    assert [(r.quantity, r.name, r.step, r.kind, r.engine, r.tp) for r in rows if r.quantity != "limit"] == \
+        [(r.quantity, r.name, r.step, r.kind, r.engine, r.tp) for r in engine_rows(False, ADAM) if r.quantity != "limit"]

@@ -1073,7 +1073,7 @@ class LimitModel:
             back = w.act(g_cols, not transpose)
             self._read(w)
             return [back.map(lambda c: c.T.reshape(x.shape))]
-        return self.tape.record(node, [x], vjp, reads=False)
+        return self.tape.record(node, [x], vjp, reads=False, effects=True)
 
     def _read(self, w: GrownMatrix) -> None:
         """The value or gradient being computed reads what ``w``'s last `GrownMatrix.act` read."""
@@ -1123,7 +1123,7 @@ class LimitModel:
                     lambda c, g=g, n_in=n_in: slot(c, g, n_in).reshape(x.shape) if batched else c.T.reshape(x.shape))
                 self._read(member)
             return [back]
-        return self.tape.record(node, [x], vjp, reads=False)
+        return self.tape.record(node, [x], vjp, reads=False, effects=True)
 
     # ----- loss, backward, update ----------------------------------------------------------------
     @_kept
@@ -1175,7 +1175,15 @@ class LimitModel:
             node.grad_refused |= node.refused       # the cross-entropy gradient reads the logits
         if len(counts) > 1:
             raise LimitRefusal(f"a mean loss over loss inputs of different position counts {sorted(counts)}")
-        self.tape.backward(seeds, release)
+        # what no update or kept gradient reads: frozen parameters, then what has no effects and reads only those
+        kept = set() if release else {id(v) for v in self.values.values()}
+        unread = {id(p) for key, p in self.params.items() if isinstance(p, Node) and id(p) not in kept
+                  and self.hyper[key.rsplit("__", 1)[0]].transform is None}
+        for entry in self.tape.entries:
+            if not entry.effects and id(entry.out) not in kept and all(x is None or id(x) in unread
+                                                                       for x in entry.inputs):
+                unread.add(id(entry.out))
+        self.tape.backward(seeds, release, frozenset(unread))
 
     @staticmethod
     def _loss_rows(node: Node) -> tuple[int, int]:

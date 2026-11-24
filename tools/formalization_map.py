@@ -615,6 +615,8 @@ ASSUMPTION_DISPOSITIONS = {
                             "a normaliser over a fixed statistic of a low-order input has finite but uncertified "
                             "particle moments; its error is the replicas' t-interval and the particle bias bound, "
                             "with a variance-doubling detector"),
+    "clamp branch particles": ("limit-calculator assumption, not a derivation rule — a clamp's branch on untracked "
+                               "particle noise, read continuous across its threshold"),
     "delta-rule output rows": ("limit-calculator assumption, not a derivation rule — the TP limit's delta-rule output "
                                "vanishes with order min(t + 1, dk, dv) at position t, and v, beta and a per-head decay "
                                "move it by O(|o|) there (`DeltaRule.radial_inputs`); the densities, injectivity and "
@@ -965,7 +967,8 @@ ASSUMPTION_DISPOSITIONS = {
 OUTSIDE_THE_DERIVATION = frozenset({
     "loss reads every output entry", "probed effective positions",
     "validation-only spectra", "non-lazy tensors", "nondegenerate reads", "independent summed coordinates",
-    "joint buffer law", "normaliser input tail", "fixed-eps particles", "delta-rule output rows",
+    "joint buffer law", "normaliser input tail", "fixed-eps particles", "clamp branch particles",
+    "delta-rule output rows",
     "unsettled built shares", "constant-key rows unconfirmed", "masked-row effects unconfirmed",
     "query cross-row correlation unconfirmed"})
 
