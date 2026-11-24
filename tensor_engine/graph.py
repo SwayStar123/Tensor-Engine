@@ -361,7 +361,7 @@ class Graph:
         self.tensors: dict[str, Tensor] = {}
         self.ops: list[Op] = []
         self.loss_inputs: list[Tensor] = []
-        self.loss_denominators: dict[str, Mono] = {}   # loss input -> its declared reduction denominator (`loss`)
+        self.loss_reductions: dict[str, str] = {}      # loss input -> its external objective's reduction (`loss`)
         self.return_inputs: list[Tensor] = []
         self.unit_tensors: list[Tensor] = []
         self.depth_tied: set[str] = set()      # parameters shared by every layer of their stream's block (`tie_depth`)
@@ -474,17 +474,34 @@ class Graph:
             raise ValueError(f"parameter {op.param.name!r} already has the norm ball {op.param.ball}, not {ball}")
         op.param.ball = ball
 
-    def loss(self, logits: Tensor, denominator: Mono | None = None) -> None:
-        """Mark a tensor as feeding a loss (e.g. cross-entropy), averaged over its positions (`solve.mean_shares`).
-        ``denominator``: how the count the loss further divides each position's sum by scales, relative to the base
-        (``Mono.of(width=1)`` for a mean over a width-sized dim, ONE for a sum or a fixed count). The backward seed
-        is its inverse per entry (`solve._backward_sweep`); undeclared, a fixed count stated where the input grows
-        (`UNIT_LOSS_GRADIENT`)."""
+    def loss(self, logits: Tensor, reduction: str | None = None) -> None:
+        """Mark ``logits`` as the loss boundary, averaged over its positions (`solve.mean_shares`). A tensor without
+        feature dims is a traced objective: the reductions computing it are its own ops. Otherwise ``reduction``
+        declares how the external objective (cross-entropy, MSE, ...) reduces each position's feature entries: "sum"
+        (also a fixed count, e.g. cross-entropy's logsumexp) or "mean" (their count, `loss_denominator`); the
+        per-entry derivative is stated Theta(1) (`UNIT_LOSS_GRADIENT`). Undeclared over a growing dim, or declared
+        where nothing is left to reduce, raises; a weighted or sparse reduction is not declarable."""
         from .primitives.base import read_pairs
+        if reduction not in (None, "sum", "mean"):
+            raise ValueError(f"{logits.name}: loss reduction {reduction!r} is not 'sum' or 'mean'")
+        if reduction is not None and not logits.dims:
+            raise ValueError(f"{logits.name} has no feature entries left to reduce: its traced reduction is the "
+                             "objective's, declare none")
+        if reduction is None and any(dim.size.powers for dim in logits.dims):
+            raise ValueError(f"{logits.name}'s dims {[str(d) for d in logits.dims]} grow: declare how its external "
+                             "objective reduces them, Graph.loss(t, 'sum' | 'mean') or trace(loss_reduction=), or "
+                             "trace the objective")
         self.loss_inputs.append(logits)
-        if denominator is not None:
-            self.loss_denominators[logits.name] = denominator
+        if reduction is not None:
+            self.loss_reductions[logits.name] = reduction
         read_pairs(logits)
+
+    def loss_denominator(self, t: Tensor) -> Mono:
+        """The count loss input ``t``'s external objective divides each position's sum by, relative to the base:
+        its feature entries' under a declared mean (`loss`), else one. The backward seed is its inverse."""
+        if self.loss_reductions.get(t.name) != "mean":
+            return ONE
+        return sum((dim.size for dim in t.dims), ONE)
 
     # ----- internals ----------------------------------------------------------------
     @staticmethod

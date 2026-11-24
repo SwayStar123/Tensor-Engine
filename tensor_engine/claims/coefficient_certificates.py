@@ -1180,7 +1180,9 @@ def _forward_pass(cfg: Config, non_gaussian_streams, stream_hi=None) -> dict[str
 
 # ----- backward (init) ----------------------------------------------------------------------------------------
 
-def _loss_gradient(t, fwd, cfg: Config):
+def _loss_gradient(t, fwd, cfg: Config, denominator: Mono):
+    """The cross-entropy gradient's per-entry reading, divided by the loss's reduction count (`Graph.loss_denominator`,
+    one at the base)."""
     logits = fwd[t.name]
     if isinstance(logits, Unavailable):
         return Unavailable(f"loss gradient: {logits.reason}")
@@ -1190,9 +1192,10 @@ def _loss_gradient(t, fwd, cfg: Config):
     v = cfg.size(t.dims)
     vi = v.inv()
     one_minus = Q(sub(ONE_E, vi.e))
-    return _reading(vi * one_minus, None, "deterministic", ("cross_entropy_uniform_gradient",),
+    reduced = Q(ONE_E, -denominator)
+    return _reading(vi * one_minus * reduced * reduced, None, "deterministic", ("cross_entropy_uniform_gradient",),
                     ("vanishing_logits",),
-                    abs_=vi * one_minus * C(2), exact=True)
+                    abs_=vi * one_minus * C(2) * reduced, exact=True)
 
 
 def _backward(op: Op, i: int, g: Reading, fwd, cfg: Config, forward_occurrences=None):
@@ -1418,7 +1421,8 @@ def backward_readings(cfg: Config, fwd) -> dict[str, Reading | Unavailable]:
         if op.param is not None:
             occurrences += (op.param.name,)
         forward_occurrences[op.output.name] = occurrences
-    out: dict[str, Reading | Unavailable] = {t.name: _loss_gradient(t, fwd, cfg) for t in graph.loss_inputs}
+    out: dict[str, Reading | Unavailable] = {t.name: _loss_gradient(t, fwd, cfg, graph.loss_denominator(t))
+                                               for t in graph.loss_inputs}
     parts: dict[str, list] = {}
     for op in reversed(graph.ops):
         if op.output.name not in out:

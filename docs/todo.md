@@ -222,9 +222,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   is linear, also for gradients read once (order > 4 suffices) or feeding only Adam groups (findings 2026-11-18).
 - **TP: an unrecorded layout's `axis_links` raises out of `tp/spaces.py:index_spaces`** as a bug, not a refusal
   (pre-existing; TP-gaps review).
-- **Loss reduction lemma (external review, 2026-11-24).** The backward sweep now consumes a declared reduction
-  denominator (`Graph.loss`); prove its seed, tied to `_backward_sweep`, and give `absint_step_sound`'s `hU` that
-  premise. Undeclared, `UNIT_LOSS_GRADIENT` stays stated.
+- **Loss reduction lemma (external review, 2026-11-24).** The backward sweep seeds the inverse of the boundary's
+  reduction count (`Graph.loss_denominator`); prove that seed, tied to `_backward_sweep`, and give
+  `absint_step_sound`'s `hU` the premise.
+- **A traced objective summing growing entries is infeasible** (`Infeasible: ... sum is O(1) at init`): the stability
+  rows hold the loss value itself to Theta(1), though only its gradient trains. Declared outside ("sum") it derives.
 - **Use-sum premise: derive where it is stated (#160 review).** Its executed oracle covers one scan graph and divides by
   input features (blind to broadcast copies): run it zoo-wide on the parameter's own dims. `USE_COUNTS` is hand-written:
   compare against the derivation. Over-statements follow unrecorded layouts (`transformer` states it on `W_o0`, not

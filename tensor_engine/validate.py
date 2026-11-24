@@ -532,9 +532,9 @@ def _loss_positions(t, y, batch: int) -> int:
 
 def _mean(graph, logits, batch: int, objective, ratios: Mapping[str, float] | None):
     """The sum of every loss input's ``objective`` over the loss inputs' common position count T (`_loss_positions`),
-    so the step averages each parameter's uses (`rules.param_activation`), each divided by its declared denominator
-    (`Graph.loss`) at axis ``ratios`` (None: the base, where every denominator is one). Loss inputs of different
-    position counts raise: the T that rescales tensor gradients to the summed loss's would be ambiguous."""
+    so the step averages each parameter's uses (`rules.param_activation`), each over its reduction count
+    (`Graph.loss_denominator`) at axis ``ratios``. Loss inputs of different position counts raise: the T that rescales
+    tensor gradients to the summed loss's would be ambiguous."""
     counts = {_loss_positions(t, y, batch) for t, y in zip(graph.loss_inputs, logits)}
     if len(counts) != 1:
         raise UnsupportedMeasurementError(f"a mean loss over loss inputs of different position counts {sorted(counts)}: "
@@ -544,12 +544,14 @@ def _mean(graph, logits, batch: int, objective, ratios: Mapping[str, float] | No
 
 
 def _denominator(graph, t, ratios: Mapping[str, float] | None) -> float:
-    """Loss input ``t``'s declared denominator (`Graph.loss`) at ``ratios`` relative to the base; a growing one needs
-    the ratios."""
-    denominator = graph.loss_denominators.get(t.name, ONE)
-    if ratios is None and denominator.axes:
-        raise ValueError(f"{t.name}'s loss denominator {denominator} grows: pass the run's axis ratios")
-    return denominator.value(ratios or {})
+    """Loss input ``t``'s reduction count (`Graph.loss_denominator`) at ``ratios``, one at the base; a growing one
+    needs the ratios."""
+    denominator = graph.loss_denominator(t)
+    if ratios is None:
+        if denominator.axes:
+            raise ValueError(f"{t.name}'s loss reduction count {denominator} grows: pass the run's axis ratios")
+        return 1.0
+    return denominator.value(ratios)
 
 
 def mean_loss(graph, logits, targets, batch: int, ratios: Mapping[str, float] | None = None):
@@ -1110,7 +1112,7 @@ class _ModuleRecorder(torch.fx.Interpreter):
         """(batch, positions) of the loss values (``roles_at``: a structural position's `Traced.loss_roles`); a
         pairwise input's positions are its queries."""
         rows = set()
-        for name in self.returned + self.objectives:
+        for name in self.returned[:1] + self.objectives:
             roles = roles_at.get(self.positions[name])
             x = self.values[name]
             if roles is None or len(roles) != x.dim():
@@ -1123,12 +1125,13 @@ class _ModuleRecorder(torch.fx.Interpreter):
                                               "the count rescaling tensor gradients to the summed loss is ambiguous")
         return rows.pop()
 
-    def loss(self, roles_at, denominator: float = 1.0):
-        """The mean loss (`mean_loss`'s convention) over the batch and positions (`rows`) of the summed returned values
-        (divided by the loss's declared ``denominator``, `Graph.loss`) plus every auxiliary objective's visible entries
-        (O(1) sensitivity each, as the graph puts them among its loss inputs); a mask's -inf scores carry no loss."""
+    def loss(self, roles_at, denominator: float):
+        """The mean loss (`mean_loss`'s convention) over the batch and positions (`rows`) of the loss boundary, the
+        first returned value (`Graph.loss`), its entries' sum over its reduction count ``denominator``, plus every
+        auxiliary objective's visible entries (O(1) sensitivity each, as the graph puts them among its loss inputs); a
+        mask's -inf scores carry no loss."""
         batch, positions = self.rows(roles_at)
-        total = (sum(self.values[name].sum() for name in self.returned) / denominator
+        total = (self.values[self.returned[0]].sum() / denominator
                  + sum((x := self.values[name])[~torch.isneginf(x)].sum() for name in self.objectives))
         return total / (batch * positions)
 
@@ -1336,7 +1339,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
     reference_positions = frozenset(position for position, role in positions.values() if role is not None)
     roles_at = {base_positions[node]: roles for node, roles in traced.loss_roles.items()}
     counted = counted_uses(d, optimizer, rank_one_lifts(d, axis, optimizer) if steps == 1 else {})
-    loss_input = d.graph.loss_inputs[0]
+    boundary = d.graph.return_inputs[0]          # the first returned value (`frontend.trace`)
     eps = None                  # base_eps / T at the first ratio's build, then held (as `measure`'s base seq)
     out, rows = {}, set()
     previous_multipliers = dict(_MULTIPLIERS)
@@ -1354,7 +1357,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                     model, inputs = _initialised(build_at(values).to(device), example, traced, d, rules, scale,
                                                  device, init_law)
                     traced.hold_modes(model.eval())
-                    denominator = _denominator(d.graph, loss_input, traced.ratios(scale))
+                    denominator = _denominator(d.graph, boundary, traced.ratios(scale))
                     recorder = _ModuleRecorder(model, inputs, traced.stack_outside, reference_positions)
                     recorder.run(*inputs)
                     recorder.loss(roles_at, denominator).backward()
@@ -1878,7 +1881,7 @@ class UserModule:
             if backward:
                 roles_at = {self._base_positions[node]: roles for node, roles in self.traced.loss_roles.items()}
                 try:
-                    loss = recorder.loss(roles_at)      # at the bases: every declared denominator is one
+                    loss = recorder.loss(roles_at, 1.0)     # at the bases, where every reduction count is one
                 except (ValueError, NotImplementedError) as error:
                     return f"no loss located on the module: {error}"
                 loss.backward()
@@ -2754,7 +2757,7 @@ def _record_pass(graph, model, inputs, *, batch: int, seq: int, data):
     (logits, recording, loss input), the recording holding every activation with its gradient."""
     (logits,), rec = model(None, record=True, retain_grad=True, inputs=inputs)
     (t_out,) = graph.loss_inputs
-    mean_loss(graph, [logits], draw_targets(data, batch, seq, logits.shape[-1]), batch).backward()
+    mean_loss(graph, [logits], draw_targets(data, batch, seq, logits.shape[-1]), batch, model.shape.ratios).backward()
     return logits, rec, t_out
 
 
@@ -2823,7 +2826,7 @@ def measure_signals_batched(graph, optimizer, base: dict, ratios: Mapping, *, ba
     def loss(params, inputs, targets, probes):
         model.probes = probes
         (logits,), _ = torch.func.functional_call(model, params, (None,), {"inputs": inputs})
-        return mean_loss(graph, [logits], targets, batch)
+        return mean_loss(graph, [logits], targets, batch, model.shape.ratios)
     try:
         grads = torch.func.vmap(torch.func.grad(loss, argnums=3))(params, inputs, targets, probes)
     finally:

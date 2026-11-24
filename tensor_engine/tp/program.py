@@ -56,7 +56,7 @@ from ..assumptions import NORM_EPS_DOMINANCE, Stated, buffer_law
 from ..buffers import BufferFamily
 from ..calculus import Transform, with_settings
 from ..errors import LimitRefusal
-from ..exponents import ONE, is_envelope
+from ..exponents import is_envelope
 from ..graph import Dim, Graph, Op, Tensor
 from ..param_geometry import param_geometry
 from ..parameterization import rule_for
@@ -1121,8 +1121,6 @@ class LimitModel:
             raise ValueError("position weights apply to the cross-entropy seed, not to explicit loss gradients")
         seeds, counts = [], set()
         for t in self.graph.loss_inputs:
-            if self.graph.loss_denominators.get(t.name, ONE).axes:
-                raise LimitRefusal(f"{t.name}: the limit's cross-entropy seed has no growing reduction denominator")
             node = self.values[(t.name, self._final_layer(t))]
             lead = node.value.lead
             if lead is not None and lead > 0:
@@ -1143,8 +1141,9 @@ class LimitModel:
                 fn = self._objective_seed(node, batch * positions)
             else:
                 fn = self._cross_entropy_seed(t, node, base, targets, weights, counts)
-            seeds.append((node, series_smooth(fn, [node.value], [None], like=[base], all_orders=True,
-                                              name=f"{t.name} loss gradient")))
+            seed = series_smooth(fn, [node.value], [None], like=[base], all_orders=True, name=f"{t.name} loss gradient")
+            # over the objective's reduction count (`Graph.loss_denominator`), r^-p in the limit
+            seeds.append((node, seed.times(to_scalar(-self.graph.loss_denominator(t), self.ratios))))
             node.grad_refused |= node.refused       # the cross-entropy gradient reads the logits
         if len(counts) > 1:
             raise LimitRefusal(f"a mean loss over loss inputs of different position counts {sorted(counts)}")

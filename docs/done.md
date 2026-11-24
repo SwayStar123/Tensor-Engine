@@ -2065,7 +2065,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **V4.1 replica causality (2026-11-20).** The decoder indexer's top-k could select future positions (blind test P156); masked at every ratio, every frontier replica and release executor checked causal.
 - **Rank reading in the limit (2026-11-20, P157 bug class 1):** `rank="auto"` reads min(R, b_in, b_out) as its limit's
   term, the finite-size side reported as an "above" crossover; Llama wk / wv Shampoo eps L^-2 (was n^-1 L^-2).
-- **Declared loss reduction (2026-11-24).** `Graph.loss(t, denominator=)` / `trace(loss_denominator=)` declare how the
-  count a trainer divides each position's loss sum by scales; the backward seed is its inverse. Undeclared keeps the
-  unit seed under `UNIT_LOSS_GRADIENT`. A mean over n growing features and a sum over a fixed n0 now get lrs n0/n
-  apart and the same update (`tests/test_loss_denominator.py`).
+- **Loss boundary (2026-11-24).** `Graph.loss` / `trace` take the boundary's reduction: a traced objective's from
+  its ops, an external one's declared ("sum" or "mean" over the boundary's feature entries, refused undeclared over a
+  growing dim). The seed is the count's inverse through the derivation, validation, first-step constants, coefficient
+  certificates and the TP limit. Mean and sum/n0 trainers get lrs n / n0 apart and the same update
+  (`tests/test_loss_denominator.py`).

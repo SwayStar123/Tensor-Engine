@@ -83,8 +83,7 @@ from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE
                           CROSSED_FAN_INITS, DECAYED_UPDATE_OPERATOR, DEPTH_COHERENCE, DESIDERATA,
                           EPS_BELOW_TRAINED_GRADIENT, EPS_DAMPED_ONSET, EXACT_CANCELLATION, GRADIENT_CUT_PARAMETER,
                           GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY, GROWN_UPDATE_OPERATOR, INIT_SIZED_STEP,
-                          INPUT_PROPORTIONAL_UPDATE, LOSS_ENTRY_GRADIENT, LOSS_INVARIANT_PARAMETER,
-                          NESTED_BUILT_SHARE, NORM_EPS_DOMINANCE,
+                          INPUT_PROPORTIONAL_UPDATE, LOSS_INVARIANT_PARAMETER, NESTED_BUILT_SHARE, NORM_EPS_DOMINANCE,
                           PEAK_STEP_ONSET, RANDOM_READER_CLT, RETRACTED_UPDATE_OPERATOR, SGD_PEAK,
                           TRAINED_DEPTH_COHERENCE, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER, USE_POSITIONS,
                           USE_SUM_NONCANCELLATION, ZERO_PRODUCTS, Beta, Checked, Coherence, Decided, Decision,
@@ -3346,12 +3345,11 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
             by_param[name] = tuple(dict.fromkeys(by_param[name] + assumptions))
     for name in by_param:           # the dense-support premise of the batch law and range rows (`support_premises`)
         by_param[name] = tuple(dict.fromkeys(by_param[name] + support_premises(geometry[name])))
-    # the backward's seed (`_backward_sweep`): a reading where the loss's input scales
-    for t in graph.loss_inputs:
-        premise = LOSS_ENTRY_GRADIENT if t.name in graph.loss_denominators else UNIT_LOSS_GRADIENT
-        for name in upstream_params([t]) if any(dim.size.powers for dim in t.dims) else ():
-            if name in by_param:
-                by_param[name] = tuple(dict.fromkeys(by_param[name] + (premise,)))
+    # the backward's seed (`_backward_sweep`): Theta(1) per entry before the declared reduction, a reading where the
+    # loss's input scales
+    for name in upstream_params([t for t in graph.loss_inputs if any(dim.size.powers for dim in t.dims)]):
+        if name in by_param:
+            by_param[name] = tuple(dict.fromkeys(by_param[name] + (UNIT_LOSS_GRADIENT,)))
     for name, assumptions in (*_broadcast_param_stated(graph, d.assumptions).items(),
                               *_copy_param_stated(d).items(),
                               *_coherent_copies_param_stated(graph, d.assumptions).items()):
@@ -4588,8 +4586,8 @@ def _bypass(g: Graph, op: Op) -> None:
     for reader in g.ops:
         reader.inputs = tuple(x if t is y else t for t in reader.inputs)
     g.loss_inputs = [x if t is y else t for t in g.loss_inputs]
-    if y.name in g.loss_denominators:
-        g.loss_denominators[x.name] = g.loss_denominators.pop(y.name)
+    if y.name in g.loss_reductions:
+        g.loss_reductions[x.name] = g.loss_reductions.pop(y.name)
     g.return_inputs = [x if t is y else t for t in g.return_inputs]
     g.unit_tensors = [t for t in g.unit_tensors if t is not y]
     g.ops.remove(op)
@@ -8226,8 +8224,8 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
     axes = (lambda t: frozenset()) if symmetry is None else symmetry.axes
     seeded = seeds is not None
     if seeds is None:
-        # per entry, the inverse of the loss's declared denominator (`Graph.loss`), including auxiliary losses
-        seeds = {t: [-graph.loss_denominators.get(t.name, ONE)] for t in graph.loss_inputs}
+        # per entry, the inverse of the loss's reduction count (`Graph.loss_denominator`), auxiliary losses included
+        seeds = {t: [-graph.loss_denominator(t)] for t in graph.loss_inputs}
     for t, values in seeds.items():
         contributions[t].extend(values)
         for a in axes(t):

@@ -353,7 +353,7 @@ class Keymask(Primitive):
         from ..frontend import Value
         if node.target is objective:
             x = args[0]
-            builder.g.loss(x.tensor)
+            builder.g.loss(x.tensor, "sum" if x.tensor.dims else None)   # O(1) per entry (`objective`)
             if (roles := x.loss_roles()) is not None:
                 builder.traced.loss_roles[node.name] = roles
             return x

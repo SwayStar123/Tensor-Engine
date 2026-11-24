@@ -83,12 +83,15 @@ def test_normalised_steps_do_not_read_the_peak(optimizer):
 
 def gated_mix(readout: bool = True) -> Graph:
     """tokens -> W_gate (to a fixed n) -> sigmoid -> mix over n with a dense input v (n, m ~ width) -> W_out (without
-    ``readout``: the loss on the mix, over the m ~ width coordinates)."""
+    ``readout``: the loss on the mix, cross-entropy over the m ~ width coordinates as classes)."""
     g = Graph()
     vocab, n, m = g.dim("vocab"), g.dim("n"), g.dim("m", width=1)
     gate = g.act(g.linear(g.input("tokens", vocab), n, "W_gate"), "sigmoid")
     mixed = g.mix(gate, g.input("v", (n, m), "dense"), n, "mix")
-    g.loss(g.linear(mixed, vocab, "W_out") if readout else mixed)
+    if readout:
+        g.loss(g.linear(mixed, vocab, "W_out"))
+    else:
+        g.loss(mixed, "sum")
     return g
 
 
@@ -204,8 +207,8 @@ def test_above_somewhere_is_above_on_some_ray():
 
 
 @pytest.mark.parametrize("optimizer", [SGD, ADAM])
-def test_a_loss_over_a_scaled_dim_states_its_unit_gradient_per_coordinate(optimizer):
-    """`Graph.loss` reads its input's gradient as Theta(1) per coordinate: every rule upstream of a loss over the mix's
+def test_a_loss_over_a_scaled_dim_states_its_unit_gradient_per_entry(optimizer):
+    """`Graph.loss` reads its input's derivative as Theta(1) per entry: every rule upstream of a loss over the mix's
     m ~ width coordinates names that reading; a loss over the fixed vocab does not."""
     scaled = parameterize(derive_for(gated_mix(readout=False), optimizer), optimizer, GAUGE)
     assert UNIT_LOSS_GRADIENT in scaled["W_gate"].assumes

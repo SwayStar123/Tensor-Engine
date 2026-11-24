@@ -47,7 +47,6 @@ from scipy import optimize, stats
 from ..assumptions import (FIXED_EPS_PARTICLES, KAPPA_LIMIT_READOUT, KAPPA_PARTICLE_BIAS, KAPPA_SAMPLING_NORMAL,
                            KAPPA_STEP_EXPANSION, DataLaw, Stated)
 from ..errors import LimitRefusal, UnsupportedMeasurementError
-from ..exponents import ONE
 from ..graph import Dim, Op
 from ..init_law import InitLaw
 from ..parameterization import Status
@@ -197,8 +196,6 @@ def _readout(graph) -> Op:
     if len(graph.loss_inputs) != 1:
         raise LimitRefusal(f"{len(graph.loss_inputs)} loss inputs: the limit readout reads one")
     (t,) = graph.loss_inputs
-    if graph.loss_denominators.get(t.name, ONE).axes:
-        raise LimitRefusal(f"{t.name}: the limit readout's cross-entropy has no growing reduction denominator")
     op = t.producer
     if op is None or op.param is None or not executes_plain_linear(op):
         raise LimitRefusal(f"the loss input {t.name} is not a plain linear readout's output: the class contractions of the "
@@ -927,7 +924,7 @@ def executed(model, optimizer, group: str, *, betas: tuple[float, float], batch:
         batches = [probe(model.graph, model.shape.base, batch, seq_len, data, gen) for _ in range(2)]
         (tokens, targets, inputs), held_out = batches
         controls.append(_controls(model.graph, model.shape.base, data, batches))
-        mean_loss(model.graph, net(tokens, inputs=inputs or None)[0], targets, batch).backward()
+        mean_loss(model.graph, net(tokens, inputs=inputs or None)[0], targets, batch, net.shape.ratios).backward()
         before = {k: p.detach().clone() for k, p in net.params.items()}
         EngineOptimizer([g for g in param_groups(net, 1.0, DEFAULT_EPS, optimizer=optimizer, base_betas=betas)
                          if g["name"].rsplit("__", 1)[0] == group]).step()
@@ -940,7 +937,7 @@ def executed(model, optimizer, group: str, *, betas: tuple[float, float], batch:
             return net(held_out[0], inputs=held_out[2] or None)[0]
 
         def loss(c: float) -> float:
-            return expected_loss(model.graph, at(c), law, batch).item()
+            return expected_loss(model.graph, at(c), law, batch, net.shape.ratios).item()
         if h is None:
             if _uniform_targets(data) and _class_constant(at(0.0)):
                 raise UnsupportedMeasurementError(_NO_GRADIENT)

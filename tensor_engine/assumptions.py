@@ -869,15 +869,9 @@ ONSET_EPS_SCHEDULE = Stated(
     "(`sde`); the first gradients it sits at may be dominated by their mean, whose batch law differs: not derived")
 
 UNIT_LOSS_GRADIENT = Stated(
-    "unit loss gradient per coordinate",
-    "the loss's input gradient is Theta(1) per coordinate: its per-entry derivative is Theta(1) (cross-entropy over a "
-    "scaled class dim is RMS classes^-1/2, l1 at most 2) and it divides each position's sum by a fixed count; a mean "
-    "over a grown dim is declared with `Graph.loss(t, denominator=)` or `trace(loss_denominator=)`")
-
-LOSS_ENTRY_GRADIENT = Stated(
     "unit loss gradient per entry",
-    "the loss's per-entry derivative before its declared reduction (`Graph.loss`) is Theta(1); cross-entropy over a "
-    "scaled class dim is RMS classes^-1/2 (l1 at most 2)")
+    "the loss's derivative per entry of its growing input, before the reduction `Graph.loss` declares, is Theta(1); "
+    "cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2)")
 
 AUXILIARY_SELECTOR_OBJECTIVE = Stated(
     "auxiliary selector objective",
