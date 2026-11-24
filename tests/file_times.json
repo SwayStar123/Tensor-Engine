@@ -671,6 +671,9 @@
   "slow": 3.3,
   "lean": 36.3
  },
+ "tests/test_forward_check.py": {
+  "fast": 7.1
+ },
  "tests/test_frontend.py": {
   "fast": 236.6,
   "slow": 45.3

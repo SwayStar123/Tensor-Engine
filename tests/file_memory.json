@@ -203,6 +203,7 @@
  "tests/test_first_step_softmaxes.py": 1.0,
  "tests/test_fixpoint.py": 1.2,
  "tests/test_formalization_map.py": 1.3,
+ "tests/test_forward_check.py": 0.8,
  "tests/test_frontend.py": 2.6,
  "tests/test_frontend_gather.py": 2.3,
  "tests/test_frontend_init_law.py": 1.5,
