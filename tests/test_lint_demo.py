@@ -215,11 +215,12 @@ def test_llama_gauge_directions_leave_the_real_logits_invariant():
 
 @pytest.mark.slow
 @pytest.mark.parametrize("name", ["hf_qwen3_moe_experts", "hf_qwen3_moe_normalized_experts", "hf_olmoe_experts",
-                                  "hf_olmoe_normalized_experts"])
+                                  "hf_olmoe_normalized_experts", "hf_glm4_moe_experts", "hf_glm4_moe_raw_experts"])
 def test_unselected_router_logits_get_gradient_exactly_where_lint_reads_the_router_dense(name):
     """On the real model (float64, 8 experts): the router's logits of the unselected experts get a gradient at every
     position, relative to the selected ones', exactly where `test_lint_demo` finds the router not starved
-    (unnormalised weights); under normalised weights only the float32 rounding of the model's softmax is left."""
+    (unnormalised softmax weights); under normalised weights only the float32 rounding of the model's softmax is
+    left, and under sigmoid weights (GLM-4-MoE), raw or normalised, nothing."""
     require_pinned("transformers")
     starved = any(finding[0] == "starved" and ROUTER in finding[1] for finding in EXPECTED[name])
     torch.manual_seed(0)

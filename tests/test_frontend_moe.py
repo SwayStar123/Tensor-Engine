@@ -56,7 +56,10 @@ class _MoE(nn.Module):
         h = self.embed(tokens)
         b, t, d = h.shape
         x = h.reshape(-1, d)
-        logits = self.router(h if self.variant == "unflattened" else x)
+        if self.variant == "typed":            # DeepSeek-V3's router: its input and weight cast with ``type``
+            logits = F.linear(x.type(torch.float32), self.router.weight.type(torch.float32))
+        else:
+            logits = self.router(h if self.variant == "unflattened" else x)
         scores = torch.softmax(logits, dim=-1) if self.softmax else torch.sigmoid(logits)
         ranked = scores + self.bias if self.variant in ("biased", "rescored") else scores
         if self.groups is not None:
@@ -687,6 +690,13 @@ def test_rows_shared_by_two_dispatches_reject():
         trace(_SharedRows, TOKENS, (8, 16), {"tokens": "BT"})
     assert str(error.value) == "unsqueeze_3: top-k dispatch from topk: rows repeated for this dispatch are also read " \
                                "without its selection (e.g. shared with another top-k's dispatch)"
+
+
+def test_type_casts_of_the_router_input_and_weight_are_identities():
+    plain, typed = _trace(), _trace(variant="typed")
+    assert [op.kind for op in typed.graph.ops] == [op.kind for op in plain.graph.ops]
+    assert {name: c[:6] for name, c in _coefficients(typed).items()} == \
+        {name: c[:6] for name, c in _coefficients(plain).items()}
 
 
 def _coefficients(traced, optimizer=ADAM):
