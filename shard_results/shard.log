@@ -1,0 +1,122 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+testpaths: tests
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [1734 items]
+
+........................................................................ [  4%]
+........................................................................ [  8%]
+........................................................................ [ 12%]
+........................................................................ [ 16%]
+........................................................................ [ 20%]
+........................................................................ [ 24%]
+........................................................................ [ 29%]
+........................................................................ [ 33%]
+...........................................................F............ [ 37%]
+........................................................................ [ 41%]
+........................................................................ [ 45%]
+........................................................................ [ 49%]
+........................................................................ [ 53%]
+...................................................F.................... [ 58%]
+........................................................................ [ 62%]
+........................................................................ [ 66%]
+........................................................................ [ 70%]
+........................................................................ [ 74%]
+........................................................................ [ 78%]
+........................................................................ [ 83%]
+........................................................................ [ 87%]
+........................................................................ [ 91%]
+........................................................................ [ 95%]
+..............................................F......................... [ 99%]
+......                                                                   [100%]--write-file-times: unexpected failures ['tests/test_coverage_misses.py::test_bert_misses_its_attention_gradients_along_width', 'tests/test_coverage_misses.py::test_the_zoo_llama_misses_its_rope_path_gradients_along_width', 'tests/test_fuzz_understate_calibration.py::test_the_band_is_the_one_calibration_selects'], timing and memory tables not written
+
+=================================== FAILURES ===================================
+_________________ test_the_band_is_the_one_calibration_selects _________________
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+    @pytest.mark.slow
+    def test_the_band_is_the_one_calibration_selects():
+        reselected = understate.reselect(understate.CONFIRM_SPAN)
+>       assert reselected == CONFIRMATION, reselected
+E       AssertionError: OneSided(tolerance=0.09, alpha=0.05, provenance='calibrate(closed=growth, shrinkage) on the null runs of split()[0] at...experts', 'width', 'depth', 'groups'}), looks=(8, 16, 24), optimizers=frozenset({'muon', 'adam'}), over_tolerance=0.09)
+E       assert OneSided(tole...olerance=0.09) == OneSided(tole...olerance=0.09)
+E         
+E         Omitting 6 identical items, use -vv to show
+E         Differing attributes:
+E         ['tolerance']
+E         
+E         Drill down into differing attribute tolerance:
+E           tolerance: 0.09 != 0.08
+
+tests/test_fuzz_understate_calibration.py:13: AssertionError
+________ test_the_zoo_llama_misses_its_rope_path_gradients_along_width _________
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+    def test_the_zoo_llama_misses_its_rope_path_gradients_along_width():
+        found = _fired(lambda width: zoo.Llama(width, n_layer=1, block_size=8),
+                       lambda model: (torch.randint(0, 64, (2, 8)),), {"idx": "BT"}, {"width": (32, 64)}, "width",
+                       (1, 2, 4))
+>       assert found == set(listed("zoo llama rope width"))
+E       AssertionError: assert {('delta', 's...tion_scores')} == {('delta', 's..., 'cat'), ...}
+E         
+E         Extra items in the right set:
+E         ('grad', 'mul_2')
+E         ('grad', 'blocks.0.wq.weight')
+E         ('grad', 'neg')
+E         ('grad', 'add_1')
+E         ('grad', 'add')...
+E         
+E         ...Full output truncated (15 lines hidden), use '-vv' to show
+
+tests/test_coverage_misses.py:25: AssertionError
+_____________ test_bert_misses_its_attention_gradients_along_width _____________
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+    def test_bert_misses_its_attention_gradients_along_width():
+        """At the coverage map's confirmation seeds (4 .. 35)."""
+        found = _fired(lambda width: bert.Model(width=width, depth=1),
+                       lambda model: (torch.randint(0, bert.VOCAB, (bert.BATCH, bert.SEQ)),
+                                      torch.randint(0, bert.TYPE_VOCAB, (bert.BATCH, bert.SEQ))),
+                       {"tokens": "BT", "token_types": "BT"}, {"width": (32, 64)}, "width", (1, 2, 4), seeds=32,
+                       first_seed=4)
+>       assert found == set(listed("bert attention width"))
+E       AssertionError: assert set() == {('grad', 'bl... 'view'), ...}
+E         
+E         Extra items in the right set:
+E         ('param', 'blocks.0.attn.k.weight')
+E         ('grad', 'blocks.0.attn.q.weight')
+E         ('grad', 'blocks.0.attn.q.bias')
+E         ('grad', 'softmax')
+E         ('grad', 'matmul')...
+E         
+E         ...Full output truncated (6 lines hidden), use '-vv' to show
+
+tests/test_coverage_misses.py:35: AssertionError
+=============================== warnings summary ===============================
+tests/test_tp_trained_reader.py::test_sgd_balanced_step_has_the_transcript_coefficient_on_the_init_fluctuation
+tests/test_normalized_stream_transport.py::test_transport_measurement_measures_the_init_and_the_interpolated_adam_path
+tests/test_tp_particle_noise.py::test_dropout_noise_orders_agree_with_the_engine
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+tests/test_normalized_stream_transport.py::test_rotation_coupled_is_an_involution_that_rotates_the_later_init_path
+  /home/user/Tensor-Engine/tests/test_normalized_stream_transport.py:361: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+  Consider using tensor.detach() first. (Triggered internally at /__w/pytorch/pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:820.)
+    return float(loss), [state.detach() for state in states], [u.reshape(-1) for u in cotangents]
+
+tests/test_structural.py::test_a_nested_tensor_is_refused
+  /usr/local/lib/python3.13/site-packages/torch/nested/__init__.py:255: UserWarning: The PyTorch API of nested tensors is in prototype stage and will change in the near future. We recommend specifying layout=torch.jagged when constructing a nested tensor, as this layout receives active development, has better operator coverage, and works with torch.compile. (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/NestedTensorImpl.cpp:177.)
+    return _nested.nested_tensor(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 1
+=========================== short test summary info ============================
+FAILED tests/test_fuzz_understate_calibration.py::test_the_band_is_the_one_calibration_selects
+FAILED tests/test_coverage_misses.py::test_the_zoo_llama_misses_its_rope_path_gradients_along_width
+FAILED tests/test_coverage_misses.py::test_bert_misses_its_attention_gradients_along_width
+=========== 3 failed, 1731 passed, 5 warnings in 2167.63s (0:36:07) ============
