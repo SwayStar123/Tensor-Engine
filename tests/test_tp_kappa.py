@@ -10,7 +10,8 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine import ADAM, SGD, Graph, Mono, architecture_part, derive_for, parameterize
+from tensor_engine import ADAM, MUON, SGD, Graph, Mono, architecture_part, derive_for, parameterize
+from tensor_engine.frontend import ParameterMap
 from tensor_engine.assumptions import (FIXED_EPS_PARTICLES, KAPPA_LIMIT_READOUT, KAPPA_PARTICLE_BIAS, KAPPA_SAMPLING_NORMAL,
                                       KAPPA_STEP_EXPANSION, DataLaw)
 from tensor_engine.errors import LimitRefusal, UnsupportedMeasurementError
@@ -23,7 +24,7 @@ from tensor_engine.sde import Undetermined
 from tensor_engine.step_constants import step_constants
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS, DEFAULT_EPS
-from tensor_engine.tp import kappa
+from tensor_engine.tp import kappa, program
 from tensor_engine.tp.kappa import FirstStep, executed, first_steps
 from tensor_engine.tp.program import COUPLED_DECAY, LATER_DECAY, LimitModel, lookup_dims, to_scalar
 from tensor_engine.tp.spaces import split
@@ -384,8 +385,9 @@ def _lookup_net() -> Graph:
 def test_a_lookup_dim_runs_at_its_present_ids_alone_exactly(optimizer):
     """`program.lookup_dims` admits the token dim read only by the embedding's lookup (entrywise steps): a run holding it
     at the batch's 3 ids is the run holding all 32 (each id's column its own stream), the logits equal to the bit at
-    init and after two steps, the table 3 columns wide. A vocabulary the readout writes too (tied classes) is not
-    admitted, and a token outside the present ids is refused."""
+    init and after two steps (every sum over the ids has one nonzero term here), the table 3 columns wide. Not
+    admitted: a vocabulary the readout also writes, a step that is not entrywise (Muon), a parameter map that is not a
+    pure axis permutation. Refused: a token outside the present ids, a dense input for the held dim."""
     g, base = _lookup_net(), {"vocab": 32, "classes": 8, "d_model": 8}
     d = derive_for(g, optimizer)
     rules = parameterize(d, optimizer)
@@ -398,10 +400,16 @@ def test_a_lookup_dim_runs_at_its_present_ids_alone_exactly(optimizer):
     for full, compacted in zip(*(t.values for t in traces)):
         a, b = full[("unembed", 0)].terms, compacted[("unembed", 0)].terms
         assert a.keys() == b.keys() and all(torch.equal(a[e].coef, b[e].coef) for e in a)
-    tied = attention_growing_heads_and_dim()
-    assert lookup_dims(split(tied, {"vocab": 8, "d_model": 4, "heads": 2, "head_dim": 2})[0], optimizer) == set()
+    written = attention_growing_heads_and_dim()
+    assert lookup_dims(split(written, {"vocab": 8, "d_model": 4, "heads": 2, "head_dim": 2})[0], optimizer) == set()
+    assert lookup_dims(split(g, base)[0], MUON) == set()
+    embed = next(op for op in g.ops if op.param is not None and op.param.name == "embed")
+    squared = SimpleNamespace(param=embed.param, attrs={"parameter_map": ParameterMap(1.0, 2.0, torch.square)})
+    assert program._permutes(embed) and not program._permutes(squared)
     with pytest.raises(ValueError, match="outside present_ids"):
         LimitModel(g, d, rules, optimizer, base, virtual=16, present_ids=torch.tensor([3, 7])).forward(tokens)
+    with pytest.raises(ValueError, match="pass its ids as tokens"):
+        models[1].forward(tokens, inputs={"tokens": torch.zeros(2, 2, 32)})
 
 
 def test_a_keyed_stream_draws_a_shared_parameter_alike_whatever_precedes_it():

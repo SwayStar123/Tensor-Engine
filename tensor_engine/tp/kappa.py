@@ -474,7 +474,7 @@ def _stepped(model, group: str, rules: dict, optimizer, betas, eps: float, virtu
     determine (`Tape.refuse_gradient`, read through `_logits`), where the init logits do not vanish (the limit
     readout's r0 = 1/K - e_y) and under uniform targets (`_NO_GRADIENT`). The two batches run as one (the step seeds
     the held-out rows 0): a held-out forward after the step would draw its new directions' fresh parts with a kink in
-    c. An id dim runs at the two batches' ids alone (`program.lookup_dims`): exact in law, and alike on both models."""
+    c. An id dim runs at the two batches' ids alone where `program.lookup_dims` admits it: exact in law."""
     (tokens, targets, inputs), held = [torch.cat(pair) for pair in zip(step_batch[:2], held_out[:2])] + [
         {name: torch.cat((x, held_out[2][name])) for name, x in step_batch[2].items()}], step_batch[0].shape[0]
     if _uniform_targets(data):

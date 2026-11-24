@@ -135,7 +135,7 @@ def lookup_dims(graph: Graph, optimizer) -> frozenset[str]:
         if any(x is not t and d in x.dims for x in graph.tensors.values()) or not params:
             continue
         if all(op.param is not None and executes_plain_linear(op) and op.inputs == (t,) and d in op.param.in_dims
-               and d not in op.param.out_dims and _permutes(op.attrs.get("parameter_map")) for op in users) and all(
+               and d not in op.param.out_dims and _permutes(op) for op in users) and all(
                 not p.group_dims and p.init_law in (None, "normal", "const")
                 and (transform := optimizer.transform_for(p, geometry[p.name])).entrywise
                 and not transform.weight_relative for p in params):
@@ -143,10 +143,15 @@ def lookup_dims(graph: Graph, optimizer) -> frozenset[str]:
     return frozenset(found)
 
 
-def _permutes(parameter_map) -> bool:
-    """Whether a `frontend.ParameterMap` (None: none) keeps values and only permutes the stored axes."""
-    return parameter_map is None or not parameter_map.value_changing and sorted(parameter_map.axes) == list(
-        range(len(parameter_map.storage_shape)))
+def _permutes(op: Op) -> bool:
+    """Whether ``op``'s parameter is read as stored, or through a `frontend.ParameterMap` that keeps values and reads
+    the stored axes permuted into exactly the parameter's dims (no slice, merge or new axis)."""
+    parameter_map = op.attrs.get("parameter_map")
+    if parameter_map is None:
+        return True
+    axes, stored = parameter_map.axes, parameter_map.storage_shape
+    return (not parameter_map.value_changing and bool(stored) and None not in axes
+            and sorted(axes) == list(range(len(stored))) and tuple(stored[a] for a in axes) == tuple(op.param.shape))
 
 
 def _takes(transform: Transform | None, setting: str) -> bool:
@@ -407,7 +412,7 @@ class LimitModel:
     the first update (`LATER_DECAY`); a rule coupling it into the gradient refuses (`COUPLED_DECAY`). ``present_ids``:
     the sorted ids every batch the run reads draws from; the id dims `lookup_dims` admits are held at them alone, each
     id's column drawn from its own stream (`_draw_ids`: two runs at one seed draw an id alike), and `forward` maps its
-    tokens to them."""
+    tokens to them; the loss's law is unchanged, a trace's update RMS and null-test sizes read the present ids."""
 
     VIRTUAL, SAMPLE = 64, 1024      # the defaults of ``virtual`` and ``sample``
 
@@ -424,8 +429,10 @@ class LimitModel:
         self.graph, self.rules, self.optimizer = graph, rules, optimizer
         self.present_ids = present_ids
         self.compacted = frozenset() if present_ids is None else lookup_dims(graph, optimizer)
-        if present_ids is not None and not bool((present_ids[1:] > present_ids[:-1]).all()):
-            raise ValueError("present_ids must be sorted and distinct")
+        if present_ids is not None and not (present_ids.ndim == 1 and len(present_ids) and bool(
+                (present_ids[1:] > present_ids[:-1]).all()) and int(present_ids[0]) >= 0 and all(
+                int(present_ids[-1]) < base[d] for d in self.compacted)):
+            raise ValueError("present_ids must be distinct ids of the dim, sorted")
         self.layout = Layout(graph, base, virtual, {d: len(present_ids) for d in self.compacted})
         self.resolution = Resolution()          # the run's null tests, of the tape's sums and the update rules' (`nulltest`)
         self.update_resolution = self.resolution if test_updates else None
@@ -650,6 +657,8 @@ class LimitModel:
             if any(self.layout.grows(d) for d in t.dims):
                 raise LimitRefusal(f"input {t.name!r} has a width-growing dim")
             if t.name in given:
+                if t.dims and t.dims[0].name in self.compacted:
+                    raise ValueError(f"input {t.name!r} is held at present_ids: pass its ids as tokens")
                 x = given[t.name]
             else:
                 build = ops.ENCODINGS[t.encoding].build
@@ -790,7 +799,7 @@ class LimitModel:
             raise LimitRefusal(f"parameter_map_coordinate_provenance: {op.param.name!r} drops growing storage "
                                "axes without a certificate distinguishing selection from summation")
         fn = parameter_map.apply
-        degree, odd = (1, True) if _permutes(parameter_map) else symmetry(fn, value.shape, self.dtype)    # linear
+        degree, odd = (1, True) if _permutes(op) else symmetry(fn, value.shape, self.dtype)    # a permutation
         return self.tape.smooth(fn, [value], [degree], axes, odd=odd,
                                 name=f"{key}.map")     # `compare._floor` reads the parameter off the key
 
