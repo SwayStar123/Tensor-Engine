@@ -12,14 +12,16 @@ import torch.nn.functional as F
 from torch import nn
 
 from tensor_engine import ADAM, derive_for, parameterize
-from tensor_engine import topk_dispatch
+from tensor_engine import topk_dispatch, torch_ops
 from tensor_engine.assumptions import LOSS_INVARIANT_PARAMETER
 from tensor_engine.dual import DUAL
 from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import trace
 from tensor_engine.graph import Graph
 from tensor_engine.param_geometry import param_geometry
+from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.primitives.reshape import Reshape
+from tensor_engine.primitives.route import NORMALIZER_GUARD, route
 from tensor_engine.torch_optim import EngineOptimizer
 
 TOKENS = lambda m: (torch.randint(0, 32, (2, 4)),)  # noqa: E731
@@ -29,10 +31,10 @@ class _MoE(nn.Module):
     """Embedding -> sigmoid (or softmax over the members) router -> top-k -> a dispatch over (members, out, in) expert
     matrices (gated: silu(gate) * up from one stacked matrix, else gelu) -> residual -> head. ``dispatch``: a method's
     name or a function of (self, x, members, weights); ``variant`` makes one near miss, or ``unflattened`` selects over
-    (batch, seq, members) scores."""
+    (batch, seq, members) scores; ``groups``: (groups, kept) of a group-limited selection (`limited`)."""
 
     def __init__(self, width, members=4, k=2, dispatch="batched", normalize=True, gated=True, variant=None,
-                 softmax=False):
+                 softmax=False, groups=None):
         super().__init__()
         self.embed = nn.Embedding(32, width)
         self.router = nn.Linear(width, members, bias=False)
@@ -42,7 +44,7 @@ class _MoE(nn.Module):
         self.down = nn.Parameter(torch.randn(members, width, width) / width ** 0.5)
         self.head = nn.Linear(width, 32, bias=False)
         self.members, self.k, self.dispatch, self.normalize, self.gated = members, k, dispatch, normalize, gated
-        self.variant, self.softmax = variant, softmax
+        self.variant, self.softmax, self.groups = variant, softmax, groups
 
     def expert(self, h):
         if not self.gated:
@@ -56,18 +58,42 @@ class _MoE(nn.Module):
         x = h.reshape(-1, d)
         logits = self.router(h if self.variant == "unflattened" else x)
         scores = torch.softmax(logits, dim=-1) if self.softmax else torch.sigmoid(logits)
-        if self.variant == "biased":           # select on biased scores, weigh by the unbiased ones
-            members = torch.topk(scores + self.bias, self.k, dim=-1).indices
-            weights = scores.gather(-1, members)
+        ranked = scores + self.bias if self.variant in ("biased", "rescored") else scores
+        if self.groups is not None:
+            ranked = self.limited(ranked)
+        if self.variant in MASKS:
+            ranked = ranked.masked_fill(MASKS[self.variant](scores), float("-inf"))
+        if ranked is not scores:               # select on the ranked scores, weigh by the unbiased ones
+            members = torch.topk(ranked, self.k, dim=-1).indices
+            weights = (logits if self.variant == "rescored" else scores).gather(-1, members)
         elif self.variant == "keyword_topk":
             weights, members = torch.topk(input=scores, k=self.k, dim=-1)
         else:
             weights, members = torch.topk(scores, self.k, dim=-1)
+        if self.variant == "scaled_epsilon":
+            weights = weights * 2.0
         if self.normalize:
             total = weights.sum(-1, keepdim=True)
-            weights = weights / (total + 1e-20 if self.variant == "epsilon" else total)
+            weights = weights / (total + EPSILONS[self.variant] if self.variant in EPSILONS else total)
         dispatch = getattr(self, self.dispatch) if isinstance(self.dispatch, str) else partial(self.dispatch, self)
         return self.head(h + dispatch(x, members, weights).reshape(b, t, d))
+
+    def limited(self, scores):
+        """DeepSeek-V3's group-limited selection: the members outside the ``kept`` groups with the largest top-2 score
+        sums masked to -inf (``early_mask``: by the mask read before it is written; ``first_group``: by the first
+        group's)."""
+        groups, kept = self.groups
+        group_scores = scores.view(-1, groups, self.members // groups).topk(2, dim=-1)[0].sum(dim=-1)
+        group_idx = torch.topk(group_scores, k=kept, dim=-1, sorted=False)[1]
+        group_mask = torch.zeros_like(group_scores)
+        early = group_mask.bool() if self.variant == "early_mask" else None
+        if self.variant == "first_group":
+            group_mask[:, 0] = 1
+        else:
+            group_mask.scatter_(1, group_idx, 1)
+        kept_groups = group_mask.bool() if early is None else early
+        score_mask = kept_groups.unsqueeze(-1).expand(-1, groups, self.members // groups).reshape(-1, self.members)
+        return scores.masked_fill(~score_mask, float("-inf"))
 
     def evaluate(self, ids, rows):
         """Each slot's member MLP: its matrices gathered by member id, applied by bmm."""
@@ -110,6 +136,10 @@ class _MoE(nn.Module):
             return y.view(-1, k, d).sum(1)
         added = ids.argsort(stable=True) // k if self.variant == "misordered" else tokens   # another sort's order
         return torch.zeros_like(x).index_add_(0, added, y)
+
+
+EPSILONS = {"epsilon": 0.25, "scaled_epsilon": 0.25, "negative_epsilon": -0.25}       # large: the graph check sees it
+MASKS = {"masked": lambda scores: scores < 0.5, "unmasked": lambda scores: ~torch.ones_like(scores).bool()}
 
 
 def _trace(**options):
@@ -262,10 +292,13 @@ def test_transformers_experts_layouts_without_a_grouped_rule_reject(flags, messa
 
 
 @pytest.mark.parametrize("variant, dispatch, message", [
-    ("biased", "batched", "gather: top-k dispatch from topk: routing weights gathered from a tensor other than the "
-                          "scores top-k selected from (a selection bias has no traced rule)"),
-    ("epsilon", "batched", "add: top-k dispatch from topk: add of the weight_sum has no known semantics in the "
-                           "index algebra"),
+    ("rescored", "batched", "gather: top-k dispatch from topk: routing weights gathered from a tensor other than the "
+                            "scores top-k selected from, or those scores before a module buffer of one entry per "
+                            "member is added (a selection bias)"),
+    ("negative_epsilon", "batched", "add: top-k dispatch from topk: the routing weights' sum plus something other "
+                                    "than a non-negative constant"),
+    ("masked", "batched", "topk: top-k dispatch selects on scores masked by lt, which structure does not certify as "
+                          "nowhere set: a masked selection has no route rule"),
     ("stride", "scattered", "floordiv: top-k dispatch from topk: only slot indices floor-divided by k = 2 are tokens"),
     ("unsorted", "scattered", "view: top-k dispatch from topk: slot rows in a permuted order reshaped to (tokens, k): "
                               "a missing inverse permutation"),
@@ -654,3 +687,98 @@ def test_rows_shared_by_two_dispatches_reject():
         trace(_SharedRows, TOKENS, (8, 16), {"tokens": "BT"})
     assert str(error.value) == "unsqueeze_3: top-k dispatch from topk: rows repeated for this dispatch are also read " \
                                "without its selection (e.g. shared with another top-k's dispatch)"
+
+
+def _coefficients(traced, optimizer=ADAM):
+    rules = parameterize(derive_for(traced.graph, optimizer), optimizer)
+    return {name: (rule.init_std, rule.multiplier, rule.lr, rule.eps, rule.weight_decay, rule.exposure, rule.assumes)
+            for name, rule in rules.items()}
+
+
+def test_selection_on_biased_scores_traces_as_a_route_with_its_bias_buffer():
+    """topk(scores + buffer) with the weights gathered from the scores: route's selection bias, loaded from the buffer
+    (linspace(-1, 1): it changes the selection, which the graph check executes)."""
+    traced = _trace(variant="biased")
+    (routed,) = [op for op in traced.graph.ops if op.kind == "route"]
+    assert routed.attrs["selection_bias"] and routed.attrs["buffer"] == "bias"
+    assert routed.inputs[0].producer.kind == "act"          # the unbiased scores: no offset op
+    assert "selection bias" in {s.name for s in derive_for(traced.graph, ADAM).stated}
+
+
+@pytest.mark.parametrize("variant, eps", [("epsilon", 0.25), ("scaled_epsilon", 0.125)])
+def test_a_constant_guarding_the_normaliser_traces_as_the_route_eps(variant, eps):
+    """weights / (sum + eps), and (2 w) / (2 sum + eps) = w / (sum + eps / 2): executed, read as w / sum, stated."""
+    traced = _trace(variant=variant)
+    (routed,) = [op for op in traced.graph.ops if op.kind == "route"]
+    assert routed.attrs["normalize"] and routed.attrs["normalizer_eps"] == eps and routed.attrs["base_scale"] == 1.0
+    assert NORMALIZER_GUARD in derive_for(traced.graph, ADAM).stated
+    guarded, plain = _coefficients(traced), _coefficients(_trace())
+    assert {name: c[:6] for name, c in guarded.items()} == {name: c[:6] for name, c in plain.items()}
+
+
+@pytest.mark.parametrize("variant, dropped", [("biased", {"bias": None}), ("epsilon", {"eps": 0.0})])
+def test_graph_check_rejects_a_route_executed_without_its_bias_or_eps(monkeypatch, variant, dropped):
+    route = torch_ops.route
+    monkeypatch.setattr(torch_ops, "route", lambda *args, **options: route(*args, **{**options, **dropped}))
+    with pytest.raises(FrontendError, match="graph check output differs"):
+        _trace(variant=variant)
+
+
+@pytest.mark.parametrize("options", [{"groups": (1, 1)}, {"groups": (2, 2)}, {"variant": "unmasked"}])
+@pytest.mark.parametrize("biased", [False, True])
+def test_a_selection_mask_nowhere_set_by_structure_is_the_identity(options, biased):
+    """Every group kept (a top-k of all the groups scattered into the mask), or a mask of fresh ones negated: the
+    masked_fill is removed, and the graph is the unmasked one's."""
+    base = {"variant": "biased"} if biased and "variant" not in options else {}
+    plain, masked = _trace(**base), _trace(**base, **options)
+    assert [op.kind for op in masked.graph.ops] == [op.kind for op in plain.graph.ops]
+    assert _coefficients(masked) == _coefficients(plain)
+
+
+UNCERTIFIED = ("topk_2: top-k dispatch selects on scores masked by invert, which structure does not certify as "
+               "nowhere set: a masked selection has no route rule")
+
+
+@pytest.mark.parametrize("options, message", [
+    ({"groups": (2, 1)}, "topk_2: top-k dispatch selects among the members the mask invert leaves, set from topk_1's "
+                         "1 of 2 (e.g. DeepSeek-V3's group-limited routing with topk_group < n_group): a hierarchical "
+                         "selection, which route does not model (docs/todo.md)"),
+    ({"groups": (2, 2), "variant": "early_mask"}, UNCERTIFIED),
+    ({"groups": (2, 2), "variant": "first_group"}, UNCERTIFIED),
+])
+def test_a_selection_limited_by_a_mask_rejects(options, message):
+    with pytest.raises(FrontendError) as error:
+        _trace(**options)
+    assert str(error.value) == message
+
+
+class _RouteBias(nn.Module):
+    """`route` selecting on its scores plus ``bias`` (a buffer, or with ``trained`` a parameter)."""
+
+    def __init__(self, width, bias, trained=False):
+        super().__init__()
+        self.embed = nn.Embedding(32, width)
+        self.router = nn.Linear(width, 4, bias=False)
+        self.up = nn.Parameter(torch.randn(4, width, width) / width ** 0.5)
+        self.head = nn.Linear(width, 32, bias=False)
+        if trained:
+            self.bias = nn.Parameter(bias)
+        else:
+            self.register_buffer("bias", bias)
+
+    def forward(self, tokens):
+        h = self.embed(tokens)
+        return self.head(h + route(torch.sigmoid(self.router(h)), grouped_linear(h, self.up), 2, bias=self.bias))
+
+
+def test_route_loads_a_bias_buffer_unless_it_is_constant_over_the_members_and_rejects_another_bias():
+    """A spread bias changes the selection: loaded from its buffer; a constant one (a balancing bias's init) cannot."""
+    for bias, buffer in ((torch.linspace(-1, 1, 4), "bias"), (torch.full((4,), 0.5), None)):
+        traced = trace(lambda width: _RouteBias(width, bias), TOKENS, (8, 16), {"tokens": "BT"})
+        (routed,) = [op for op in traced.graph.ops if op.kind == "route"]
+        assert routed.attrs["selection_bias"] and routed.attrs.get("buffer") == buffer
+    with pytest.raises(FrontendError) as error:
+        trace(lambda width: _RouteBias(width, torch.linspace(-1, 1, 4), trained=True), TOKENS, (8, 16),
+              {"tokens": "BT"})
+    assert str(error.value) == "route: route's selection bias must be a module buffer, which the graph loads at " \
+                               "each scale"

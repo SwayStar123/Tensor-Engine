@@ -1,6 +1,7 @@
 """Rewrites of a traced fx graph into the calls the frontend's builder reads, each computing what it replaces:
 augmented assignment out of place where no other node sees the write, ``torch.stack`` as ``torch.cat``, einsums as
-batched matmuls, a parameter matmul or ``addmm`` as ``F.linear``, a hand-written activation formula as its call."""
+batched matmuls, a parameter matmul or ``addmm`` as ``F.linear``, a hand-written activation formula as its call, a
+``type`` cast as ``to``."""
 from __future__ import annotations
 
 import functools
@@ -188,6 +189,16 @@ def _computed_by(node: fx.Node, new: fx.Node) -> None:
     node.op, node.target = new.op, new.target
     node.args, node.kwargs = new.args, new.kwargs
     node.graph.erase_node(new)
+
+
+def type_casts_as_to(gm: fx.GraphModule) -> None:
+    """Rewrite the cast ``x.type(dtype)`` to the identical ``x.to(dtype)`` (``x.type()`` names the type, and stays)."""
+    casts = [node for node in gm.graph.nodes if node.op == "call_method" and node.target == "type"
+             and isinstance(node_argument(node, "dtype", 1), torch.dtype) and not node.kwargs.keys() - {"dtype"}]
+    for node in casts:
+        node.target = "to"
+    if casts:
+        gm.recompile()
 
 
 def canonical_addmm(gm: fx.GraphModule) -> None:

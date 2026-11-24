@@ -80,7 +80,7 @@ from .fused_reference import op_roles, operand_role, usable_roles
 from .fx_ops import (ACTIVATION_FUNCTIONS, ACTIVATION_METHODS, ARITHMETIC, IDENTITY_METHODS, SUBTRACTIONS, VALUE_FREE,
                      Written, identity_root, node_argument, op_key, overwritten, size_read, storages)
 from .fx_rewrites import (AugmentedProxy, canonical_activations, canonical_addmm, einsums_as_matmul,
-                          out_of_place_augmented, parameter_matmuls_as_linear, stacks_as_cat)
+                          out_of_place_augmented, parameter_matmuls_as_linear, stacks_as_cat, type_casts_as_to)
 from .graph import DENSE, ONE_HOT, POSITION_INDEX, Count, Dim, Graph, Op, Param, Reduction, Tensor, count_value
 from .init_law import InitLaw, base_law, matrices, orthogonal_, plan_stated, rms, stated, uniform_
 from .norm_ball import NormBall
@@ -1215,6 +1215,7 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     gms = [_symbolic_trace(m, inputs, use_export=use_export) for m, inputs in zip(models, examples)]
     for gm, model in zip(gms, models):
         _refold_convolutions(gm, model)
+        type_casts_as_to(gm)
         canonical_addmm(gm)
         parameter_matmuls_as_linear(gm)
         canonical_activations(gm)
@@ -1751,7 +1752,8 @@ class _FloatDtype(torch.overrides.TorchFunctionMode):
     """Compute in one floating dtype through explicit floating casts and dtypes (e.g. a norm computed in float32):
     the graph models casts as identity, so a float64 check compares the function, not the module's rounding. Inside a
     leaf function (`_leaf_functions`, executed whole by the graph, e.g. a certified float32 cap) dtypes are kept."""
-    CASTS = {torch.Tensor.to, torch.Tensor.float, torch.Tensor.half, torch.Tensor.bfloat16, torch.Tensor.type_as}
+    CASTS = {torch.Tensor.to, torch.Tensor.float, torch.Tensor.half, torch.Tensor.bfloat16, torch.Tensor.type_as,
+             torch.Tensor.type}
 
     def __init__(self, dtype: torch.dtype = torch.float64):
         super().__init__()
