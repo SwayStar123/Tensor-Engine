@@ -33,20 +33,12 @@ def test_a_view_head_split_after_adaln_modulation_traces_as_the_reshape():
     assert dit("unsqueeze", "view") == dit("unsqueeze", "reshape")
 
 
-def test_a_hand_split_attention_after_adaln_modulation_agrees_with_multihead_attention_as_without_it():
-    """timm's fused qkv (one weight, one bias) against `nn.MultiheadAttention`'s in_proj (the same two parameters): the
-    modulated block's rules agree on every cell where the unmodulated block's do, and differ only where those differ
-    (the two attention forms' Adam eps on the fused projection, a difference that does not involve the layout)."""
-    modulated = (dit("unsqueeze", "reshape"), dit("unsqueeze", "mha"))
-    plain = (dit("none", "reshape"), dit("none", "mha"))
-
-    def differing(pair):
-        (timm, timm_factors), (mha, mha_factors) = pair
-        assert timm_factors == mha_factors
-        assert timm.keys() == mha.keys()
-        return {(name, cell) for name in timm for cell in timm[name] if timm[name][cell] != mha[name][cell]}
-
-    assert differing(modulated) == differing(plain)
+@pytest.mark.parametrize("modulate", ["unsqueeze", "none"])
+def test_a_hand_split_fused_qkv_derives_multihead_attentions_rules(modulate):
+    """timm's fused qkv (one weight, one bias, then the same output projection and loss) against
+    `nn.MultiheadAttention`'s packed in_proj, one use per slice: every coefficient (Adam eps at the smallest slice's
+    gradient among them) and factor agree."""
+    assert dit(modulate, "reshape") == dit(modulate, "mha")
 
 
 def test_heads_split_after_an_unfold_conv_trace_as_per_channel_copies():
