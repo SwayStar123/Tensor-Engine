@@ -29,7 +29,7 @@ MISPLACED = "a measurement hook declared in base.py's rule region; moves below t
 MODULE_CONST = 'a module-level numeric constant (execution or report value): no def line to mark'
 OPTIONAL_ATTR = 'optional for this op kind; only other kinds read the key by subscript'
 PROBE = 'a probe whose failure has one documented meaning (None / False / skip)'
-RADIAL = "`radial` sentinel compared after `step_constants._total`'s float-weighted merge (not exactly 1.0)"
+RADIAL = "the `radial` sentinel 1.0: set exactly, and `step_constants._total` merges all-radial paths to exactly 1.0"
 RANK = 'an undeclared `rank` field read by duck typing (declare it on `Transform`)'
 ROUNDOFF = 'compares a quantity that round-off can leave nonzero / off 1.0 (calibration: real)'
 SAME_TEXT = 'same text, but `_conformance_graph` is a different module-level graph in each file'
@@ -388,7 +388,7 @@ ALLOWED: tuple[Allow, ...] = (
     Allow('float-equality', 'tensor_engine/step_constants.py', '_compose', 1, EXACT_GUARD),
     Allow('float-equality', 'tensor_engine/step_constants.py', '_compose.sweep', 1, EXACT_GUARD),
     Allow('float-equality', 'tensor_engine/step_constants.py', '_rule', 2, EXACT_GUARD),
-    Allow('float-equality', 'tensor_engine/step_constants.py', '_total', 1, RADIAL),
+    Allow('float-equality', 'tensor_engine/step_constants.py', '_total', 2, RADIAL),
     Allow('float-equality', 'tensor_engine/step_constants.py', '_total.alone', 1, RADIAL),
     Allow('float-equality', 'tensor_engine/step_constants.py', 'spectral_divergence', 1, EXACT_GUARD),
     Allow('float-equality', 'tensor_engine/step_constants.py', 'summand_gradient', 1, RADIAL),

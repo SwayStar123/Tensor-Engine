@@ -1908,6 +1908,7 @@ def _total(parts: list[Stat]) -> Stat:
                sum(wi * p.inv_width for wi, p in zip(w, active_parts)), positions=positions,
                loss_kernel=loss_kernel, key_uses=key_uses, along=_merged_along(active_parts, w),
                radial=None if any(p.radial is None for p in active_parts)
+               else 1.0 if all(p.radial == 1.0 for p in active_parts)     # exact: float weights need not sum to 1
                else sum(wi * p.radial for wi, p in zip(w, active_parts)),
                oblique=any(p.oblique and p.radial != 1.0 for p in active_parts))
     profiles = [p.profile for p in active_parts if p.profile is not None]

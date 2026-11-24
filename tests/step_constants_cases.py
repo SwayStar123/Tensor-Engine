@@ -1403,6 +1403,16 @@ def test_zero_backward_stats_keep_the_source_position_extent():
         assert zero.uses is gradient.uses
 
 
+def test_merged_radial_gradients_stay_exactly_radial():
+    """Energy weights (here 0.92², 2.29², 1.89² over their sum) need not sum to 1.0 in floats: paths all radial
+    (1.0, the sentinel `radial == 1.0` branches read) merge to exactly 1.0."""
+    from tensor_engine.step_constants import Stat, _total
+
+    parts = [Stat(r) for r in (0.92, 2.29, 1.89)]
+    assert sum(p.rms ** 2 / sum(q.rms ** 2 for q in parts) for p in parts) != 1.0
+    assert _total(parts).radial == 1.0 and not _total(parts).oblique
+
+
 def test_merged_gradients_preserve_and_validate_the_position_extent():
     from tensor_engine.step_constants import Stat, _total
     from tensor_engine.use_kernels import Uses
