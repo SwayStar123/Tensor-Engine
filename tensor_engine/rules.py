@@ -330,9 +330,8 @@ def _common_size(effective: Mono) -> Mono:
 
 
 def aligned_gain(size: Mono, how: Coherence | str) -> Mono:
-    """Single-term `sum_gains` ("aligned" or "independent")."""
-    (gain,) = sum_gains(size, how)
-    return gain
+    """The max of `sum_gains`: one term unless ``size`` grows on one ray and shrinks on another."""
+    return mono_max(sum_gains(size, how))
 
 
 def value_change_gains(size: Mono, a: Assumptions) -> list[Mono]:

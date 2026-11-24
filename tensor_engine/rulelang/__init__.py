@@ -455,8 +455,8 @@ def trained_common(size: Expr, init) -> Expr:
 
 
 def aligned_gain(size: Expr, how) -> Expr:
-    """The one term of the gain of a sum of ``size`` terms read with coherence ``how`` (`rules.aligned_gain`)."""
-    return Term(SumGains(size, how), 0, 1)
+    """The gain of a sum of ``size`` terms read with coherence ``how`` (`rules.aligned_gain`)."""
+    return MaxOf(SumGains(size, how))
 
 
 def activation_gains(size: Expr) -> Expr:
@@ -466,8 +466,8 @@ def activation_gains(size: Expr) -> Expr:
 
 
 def activation_gain(size: Expr) -> Expr:
-    """The one term of `activation_gains`."""
-    return Term(activation_gains(size), 0, 1)
+    """The max of `activation_gains`."""
+    return MaxOf(activation_gains(size))
 
 
 def value_change_gains(size: Expr) -> Expr:

@@ -40,8 +40,8 @@ from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, extent, normaliser
 from ..rulelang import (DX, G, NOTHING, ONE_, UPDATE, X, Absent, Acting, Cat, Do, Each, Expr, If,
-                        Item, Let, MaxOf, Need, PropagationGain, Ref, Require, Str, Sum, SumGains, Term, UpdateGains,
-                        Under, Var, broadcast_pick, claim, param_part, present, present_)
+                        Item, Let, MaxOf, Need, PropagationGain, Ref, Require, Str, Sum, Term, UpdateGains,
+                        Under, Var, aligned_gain, broadcast_pick, claim, param_part, present, present_)
 from ..rulelang import semantics
 from . import linear
 from .base import (POSITION_WISE, Accumulation, Dependence, Primitive, Sums, backward_sum, gradient_formed,
@@ -119,9 +119,9 @@ FEATURES = Var("output_size")
 def source_read(how: str, stated: tuple[Stated, ...] = ()) -> Expr:
     """The query's gradient sum_s alpha_s (g . (v_s - h)) u_s: g . v_s (alpha_s's gradient) sums over the features,
     under ``stated``, then over the n sources (the query's copies) with weight 1/n, both as ``how``."""
-    features = Term(SumGains(FEATURES, how), 0, 1)
+    features = aligned_gain(FEATURES, how)
     return Sum(MaxOf(Each(Item("input"))), Under(stated, features, FEATURES) if stated else features,
-               Term(SumGains(SOURCES, how), 0, 1), WEIGHT)
+               aligned_gain(SOURCES, how), WEIGHT)
 
 
 # coherent in training, independent at init

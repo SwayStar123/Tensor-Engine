@@ -40,8 +40,8 @@ from ..exponents import ONE, Mono, Scale, is_envelope, mono_max, mono_min
 from ..graph import DENSE, Graph, Tensor
 from ..lipschitz import OpBound, const, extent, least
 from ..rulelang import (COHERENT_AVERAGE, G, NOTHING, ONE_, Attr, Case, Cat, Claim, Do, Each, Else, Expr, Flag, If,
-                        Item, Let, Need, Or, Ref, Regime, Require, Str, Sub, Sum, SumGains, Term, Under,
-                        activation_gain, claim, present, present_, str_eq)
+                        Item, Let, Need, Or, Ref, Regime, Require, Str, Sub, Sum, Term, Under,
+                        activation_gain, aligned_gain, claim, present, present_, str_eq)
 from ..rulelang import semantics
 from .base import (Accumulation, Dependence, PositionMap, Primitive, Sums, backward_coherence, backward_cuts,
                    backward_sum, gradient_formed, rescaled)
@@ -176,10 +176,6 @@ MEMORY = Need(Attr("memory"), "attrs[memory]")
 MOMENT = claim("DELTA_RULE_READOUT_MOMENT", size=MEMORY, weight=ONE_, value=ONE_)
 
 
-def _gain(size, how) -> Term:
-    return Term(SumGains(size, how), 0, 1)
-
-
 def _memory_gain(how) -> If:
     """The memory's sum at coherence ``how``; aligned, over a growing memory, under `TRAINED_MEMORY`."""
     return If(str_eq(how, "aligned"), Under((TRAINED_MEMORY,), Term(MOMENT, 0, 2), over=MEMORY), Term(MOMENT, 1, 2))
@@ -196,7 +192,7 @@ def _contraction(beta: Expr, k: Expr) -> Require:
 # (`EFFECTIVE_MEMORY`). ||k|| = entry scale x dk^(1/2), the root of an aligned sum of dk squares, written with the
 # independent sum's gain, whose literal is dk^(1/2).
 # The key is a divisor: `KEY_STEP` reads its forward scale negatively.
-ERASURE = Do(Regime("k", "key length", False, _gain(KEY_SIZE, "independent"), divisor=True, desideratum=True),
+ERASURE = Do(Regime("k", "key length", False, aligned_gain(KEY_SIZE, "independent"), divisor=True, desideratum=True),
              If(present_(Item("input", "beta")), Regime("beta", "write strength", False, desideratum=True), NOTHING))
 
 
@@ -205,7 +201,7 @@ FORWARD = Do(
     If(present_(Item("input", "decay")), Regime("decay", "decay"), NOTHING),
     Do(If(Flag("erase"), Do(ERASURE, _contraction(WRITE, KEY)), NOTHING),
        claim("DELTA_RULE_UNROLL", beta=WRITE, q=QUERY, k=KEY, v=VALUE,
-             key_sum=If(COHERENT, _gain(KEY_SIZE, "aligned"), _gain(KEY_SIZE, "independent")),
+             key_sum=If(COHERENT, aligned_gain(KEY_SIZE, "aligned"), aligned_gain(KEY_SIZE, "independent")),
              # the memory sum: CLT at init, the Cauchy-Schwarz bound where scores and values meet
              # (`rules.average_coherence`)
              memory_sum=If(COHERENT_AVERAGE, Term(MOMENT, 0, 2), Term(MOMENT, 1, 2)))))
@@ -275,8 +271,9 @@ _GRADIENT = dict(beta=WRITE, q=QUERY, k=KEY, v=VALUE, g=G, key_sum=Ref("key"), v
                  memory_sum=Ref("memory"))
 # q and k one tensor (or coherent at init): the key sum is aligned at every gradient scale, as in the forward (the
 # score of a position's own key is |k|^2, claims.DELTA_RULE_SELF_READ)
-GRADIENT = Let("key", If(COHERENT, _gain(KEY_SIZE, "aligned"), _gain(KEY_SIZE, Str("gradient_coherence"))),
-               Let("value", _gain(VALUE_SIZE, Str("gradient_coherence")),
+GRADIENT = Let("key", If(COHERENT, aligned_gain(KEY_SIZE, "aligned"),
+                         aligned_gain(KEY_SIZE, Str("gradient_coherence"))),
+               Let("value", aligned_gain(VALUE_SIZE, Str("gradient_coherence")),
                    Let("memory", _memory_gain(Str("gradient_coherence")),
                        Case(Str("slot"), (
                            (("q",), _gradient("DELTA_RULE_BACKWARD_QUERY", **_GRADIENT)),
