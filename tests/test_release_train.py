@@ -24,7 +24,7 @@ from torch.utils._python_dispatch import TorchDispatchMode
 
 from experiments.models.deepseek import DeepSeekV41, Dims
 from experiments.models.llama import MIXERS, Llama
-from experiments.release import arms, train
+from experiments.release import arms, gates, train
 from experiments.release.arms import (
     target_scale,
     _width_scaled_shapes,
@@ -442,6 +442,7 @@ def test_training_oom_is_only_handled_for_bench(
     tmp_path, monkeypatch, stage, handled
 ):
     monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
+    monkeypatch.setattr(gates, "run_refusal", lambda config, root: None)    # a tiny stand-in W run: not gated here
     _write_data(tmp_path)
     cfg, path = _tiny_config(
         tmp_path,
