@@ -84,10 +84,11 @@ def causal_lm(config_name: str, load: dict | None = None, kv_groups: int = 2,
     return build
 
 
-def moe_experts(config_name: str, **options) -> Callable[..., nn.Module]:
-    """A `causal_lm` MoE with ``experts`` routed experts, 2 per token (transformers' ``batched_mm`` dispatch)."""
+def moe_experts(config_name: str, count: str = "num_experts", **options) -> Callable[..., nn.Module]:
+    """A `causal_lm` MoE with ``experts`` routed experts (the config's ``count``), 2 per token (transformers'
+    ``batched_mm`` dispatch)."""
     def build(width: int, experts: int) -> nn.Module:
-        return causal_lm(config_name, BATCHED, num_experts=experts, num_experts_per_tok=2, **options)(width)
+        return causal_lm(config_name, BATCHED, **{count: experts}, num_experts_per_tok=2, **options)(width)
     return build
 
 
@@ -110,7 +111,9 @@ def timm_vit(heads: Callable[[int], int]) -> Callable[..., nn.Module]:
 
 
 def sd3_mmdit(pos_embed_max_size: int | None) -> Callable[..., nn.Module]:
-    def build(width: int, depth: int = 1) -> nn.Module:
+    """SD3's MMDiT with 2 heads of width / 2: ``depth`` - 1 joint blocks and diffusers' last block, which writes no
+    text stream (``context_pre_only``)."""
+    def build(width: int, depth: int = 2) -> nn.Module:
         import diffusers
         return Velocity(diffusers.SD3Transformer2DModel(
             sample_size=8, patch_size=2, in_channels=4, num_layers=depth, attention_head_dim=width // 2,
@@ -141,6 +144,9 @@ DECODER, ENCODER = stack("model.model.layers"), stack("model.vit.layers")
 BATCHED = {"experts_implementation": "batched_mm"}                     # experts without a data-dependent loop
 # the routed experts grow along their own axis, k = 2 fixed: the exposure k / N vanishes
 EXPERTS = {"widths": None, "axes": {"width": WIDTHS, "experts": (4, 8)}, "stacks": {"model.model.layers": "depth"}}
+# every layer routed, one shared expert beside the routed ones, every group kept (no group limit on the selection)
+GLM4_MOE = {"n_group": 1, "topk_group": 1, "moe_intermediate_size": 8, "first_k_dense_replace": 0,
+            "n_shared_experts": 1, "partial_rotary_factor": 0.5}
 
 CASES = {
     "hf_llama": Case(causal_lm("LlamaConfig"), token_batch, LM, DECODER),
@@ -160,14 +166,19 @@ CASES = {
                                      first_k_dense_replace=0, n_shared_experts=1, kv_lora_rank=8, q_lora_rank=None,
                                      qk_rope_head_dim=4, qk_nope_head_dim=4, v_head_dim=4, rope_interleave=False),
                            token_batch, LM, DECODER),
-    "hf_glm4_moe": Case(causal_lm("Glm4MoeConfig", BATCHED, n_routed_experts=4, num_experts_per_tok=2, n_group=1,
-                                  topk_group=1, moe_intermediate_size=8, first_k_dense_replace=0, n_shared_experts=1,
-                                  partial_rotary_factor=0.5),
+    # DeepSeek-V3's router: renormalised sigmoid scores, selected on the scores plus a balancing buffer
+    "hf_glm4_moe": Case(causal_lm("Glm4MoeConfig", BATCHED, n_routed_experts=4, num_experts_per_tok=2, **GLM4_MOE),
                         token_batch, LM, DECODER),
+    "hf_glm4_moe_experts": Case(moe_experts("Glm4MoeConfig", "n_routed_experts", **GLM4_MOE), token_batch, LM,
+                                EXPERTS),
+    # raw sigmoid weights, Theta(1) each whatever N (a softmax's are ~ 1 / N)
+    "hf_glm4_moe_raw_experts": Case(moe_experts("Glm4MoeConfig", "n_routed_experts", norm_topk_prob=False,
+                                                **GLM4_MOE), token_batch, LM, EXPERTS),
     "hf_vit": Case(hf_vit(growing), image_batch, PIXELS, ENCODER),
     "hf_vit_fixed_heads": Case(hf_vit(fixed), image_batch, PIXELS, ENCODER),
     "timm_vit": Case(timm_vit(growing), image_batch, PIXELS, DEPTH),
     "timm_vit_fixed_heads": Case(timm_vit(fixed), image_batch, PIXELS, DEPTH),
+    # width only: its depth is no stack (the last block differs, and a joint block carries two residual streams)
     "sd3_cropped_table": Case(sd3_mmdit(8), latent_batch, MMDIT, {"widths": WIDTHS}),
     "sd3_sincos_table": Case(sd3_mmdit(None), latent_batch, MMDIT, {"widths": WIDTHS}),
 }

@@ -10,6 +10,11 @@ through row-wise ops and member matrices W[e(p(r))] hold f(x_t; theta_e) at slot
 summed over each token's k slots they are route(scores, f(x; theta) for every member, k). The rewrite evaluates every
 member densely: the same function, executed against the module by the trace's graph check. A region the index algebra
 cannot certify rejects, an op with no known semantics on slot rows (e.g. a library's grouped matmul) included.
+
+DeepSeek-V3's router adds three forms: a selection on the scores plus a module buffer, the weights gathered from the
+scores themselves, is route's selection bias (`_Region.biased`); a constant added to the selected values' sum is
+its normaliser's guard (``eps``); a ``masked_fill`` of the selected-on scores whose mask is nowhere set by structure
+(every group kept, `_fill`) is the identity and is removed, and any other mask rejects (`unmasked_selections`).
 """
 from __future__ import annotations
 
@@ -21,7 +26,7 @@ import torch.nn.functional as F
 
 from .errors import FrontendError
 from .fx_ops import (ACTIVATION_FUNCTIONS, ACTIVATION_METHODS, ARITHMETIC, IDENTITY_METHODS, VALUE_FREE,
-                     identity_root, node_argument, op_key, size_read)
+                     identity_root, node_argument, op_key, size_read, storages)
 from .primitives.grouped import grouped_linear
 from .primitives.route import route
 
@@ -31,13 +36,19 @@ ZEROS = {"zeros", "zeros_like", "new_zeros"}
 RESHAPES = {"reshape", "view", "flatten"}
 SHAPES = RESHAPES | {"unsqueeze"}
 ROW_ARITHMETIC = ARITHMETIC | {"iadd", "sub", "isub", "imul", "itruediv"}
+FILLS = {**dict.fromkeys(ZEROS, 0), **dict.fromkeys(("ones", "ones_like", "new_ones"), 1)}
+ENTRYWISE_VIEWS = SHAPES | IDENTITY_METHODS | {"expand", "bool"}
+NEGATIONS = {"invert", "logical_not", "bitwise_not"}
 
 
 @dataclass(frozen=True)
 class Weight:
-    """A slot's routing weight: its top-k value, over the selected values' sum (``normalize``), times ``scale``."""
+    """A slot's routing weight: its top-k value (``unbiased``: the score under it, before the selection's bias), over
+    the selected values' sum plus ``eps`` (``normalize``), times ``scale``."""
     normalize: bool = False
     scale: float = 1.0
+    eps: float = 0.0
+    unbiased: bool = False
 
 
 @dataclass(frozen=True)
@@ -65,10 +76,11 @@ class Slots:
 
 @dataclass(frozen=True)
 class Other:
-    """A region value that is not a slot tensor: ``kind`` topk, sort, weight_sum, fresh, chunks (a
-    tuple of row-wise slices, ``of`` their Slots) or bmm (``of`` the Slots its squeeze gives)."""
+    """A region value that is not a slot tensor: ``kind`` topk, sort, weight_sum (of the weights ``of``, plus ``eps``),
+    fresh, chunks (a tuple of row-wise slices, ``of`` their Slots) or bmm (``of`` the Slots its squeeze gives)."""
     kind: str
     of: object = None
+    eps: float = 0.0
 
 
 def _compose(*words: tuple) -> tuple:
@@ -100,6 +112,127 @@ def _single(index):
     return index[0] if isinstance(index, (tuple, list)) and len(index) == 1 else index
 
 
+def _number(record, node: fx.Node, index: int, key: str, default=None):
+    """A non-tensor argument as this build executed it (a size read from a shape is a node)."""
+    value = node_argument(node, key, index, default)
+    return record[value.name] if isinstance(value, fx.Node) else value
+
+
+def _is_number(value) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _views(node: fx.Node) -> list[fx.Node]:
+    """``node`` and the tensors it is an entrywise view, cast or negation of, back to their source."""
+    chain = [node]
+    while op_key(chain[-1]) in ENTRYWISE_VIEWS | NEGATIONS and isinstance(tensor_input(chain[-1]), fx.Node):
+        chain.append(tensor_input(chain[-1]))
+    return chain
+
+
+@dataclass(frozen=True)
+class Kept:
+    """``target.scatter_(dim, indices, value)`` (``writer``) of a number at the indices of ``selection``, a top-k of
+    ``k`` of the ``size`` entries along ``dim``; ``whole``: k is the size (each index row a permutation of the axis)
+    and the target has those rows, so every entry is written."""
+    writer: fx.Node
+    selection: fx.Node
+    value: float
+    k: int
+    size: int
+    whole: bool
+
+
+def _kept(chain: list[fx.Node], gm: fx.GraphModule, record) -> Kept | bool:
+    """The one in-place write to the storages of a fresh tensor's views ``chain``, as a `Kept`; True: no write; False:
+    any other write."""
+    target = chain[-1]
+    held = set().union(*(storages(record[node.name]) for node in chain))
+    writers = [node for node in gm.graph.nodes if node not in chain and node.meta.get("writes", set()) & held]
+    if len(writers) != 1:
+        return not writers
+    (writer,) = writers
+    if op_key(writer) != "scatter_" or tensor_input(writer) is not target or "reduce" in writer.kwargs:
+        return False
+    index, value = node_argument(writer, "index", 2), node_argument(writer, "value", 3)
+    if not (isinstance(index, fx.Node) and op_key(index) in ("getitem", "getattr") and index.args[1] in (1, "indices")
+            and op_key(index.args[0]) == "topk" and _is_number(value)):
+        return False
+    selection = index.args[0]
+    shape = record[tensor_input(selection).name].shape
+    dim = _number(record, selection, 2, "dim", -1) % len(shape)
+    if _number(record, writer, 1, "dim") % len(shape) != dim:
+        return False
+    k = _number(record, selection, 1, "k")
+    return Kept(writer, selection, value, k, shape[dim],
+                k == shape[dim] and record[index.name].shape == record[target.name].shape)
+
+
+def _fill(node: fx.Node, gm: fx.GraphModule, record, position: dict):
+    """The value every entry of ``node`` holds by structure (None: not certified): fresh zeros or ones, or the number
+    their one in-place write, before any read, scatters at a top-k's indices over its whole axis (k the axis' size: a
+    permutation of it), through shape ops, casts and boolean negations."""
+    chain = _views(node)
+    source = chain[-1]
+    if op_key(source) not in FILLS:
+        return None
+    value, kept = FILLS[op_key(source)], _kept(chain, gm, record)
+    if isinstance(kept, Kept):
+        if not kept.whole or any(position[user] < position[kept.writer] for user in source.users):
+            return None
+        value = kept.value
+    elif not kept:
+        return None
+    for view in reversed(chain[:-1]):
+        if op_key(view) in NEGATIONS and record[view.name].dtype != torch.bool:
+            return None
+        value = not value if op_key(view) in NEGATIONS else torch.tensor(value).to(record[view.name].dtype).item()
+    return value
+
+
+def _erase_unread(gm: fx.GraphModule, record, pending: list[fx.Node]) -> None:
+    """Erase the nodes of ``pending`` nothing reads (a fresh tensor with its unread in-place writes), then their
+    inputs likewise."""
+    erased = set()
+    while pending:
+        node = pending.pop()
+        if node in erased or node.op in ("placeholder", "output"):
+            continue
+        writes = [user for user in node.users if op_key(node) in FILLS and not user.users
+                  and user.meta.get("writes", set()) & storages(record[node.name])]
+        if len(writes) != len(node.users):
+            continue
+        for dead in (*writes, node):
+            pending += dead.all_input_nodes
+            gm.graph.erase_node(dead)
+            erased.add(dead)
+
+
+def unmasked_selections(gm: fx.GraphModule, record) -> None:
+    """Remove each ``masked_fill`` of a top-k's scores whose mask is nowhere set by structure (`_fill`: e.g.
+    DeepSeek-V3's group-limited routing keeping every group), the identity on the selection; any other mask limits
+    the selection, which rejects."""
+    position = {node: i for i, node in enumerate(gm.graph.nodes)}
+    for topk in [node for node in gm.graph.nodes if op_key(node) == "topk"]:
+        masked = identity_root(tensor_input(topk))
+        if op_key(masked) != "masked_fill":
+            continue
+        mask = node_argument(masked, "mask", 1)
+        fill = _fill(mask, gm, record, position)
+        if fill is None or fill:
+            chain = _views(mask)
+            kept = _kept(chain, gm, record) if op_key(chain[-1]) in FILLS else None
+            if isinstance(kept, Kept) and kept.k < kept.size:
+                raise FrontendError(
+                    f"{topk.name}: top-k dispatch selects among the members the mask {mask.name} leaves, set from "
+                    f"{kept.selection.name}'s {kept.k} of {kept.size} (e.g. DeepSeek-V3's group-limited routing with "
+                    "topk_group < n_group): a hierarchical selection, which route does not model (docs/todo.md)")
+            raise FrontendError(f"{topk.name}: top-k dispatch selects on scores masked by {mask.name}, which structure "
+                                "does not certify as nowhere set: a masked selection has no route rule")
+        masked.replace_all_uses_with(tensor_input(masked))
+        _erase_unread(gm, record, [masked])
+
+
 class _Region:
     """The slot tensors a top-k node's selection reaches (`Slots` per node), its weighted slot sums (``sinks``) and
     the nodes the rewrite replaces."""
@@ -115,6 +248,7 @@ class _Region:
             raise FrontendError(f"{topk.name}: a dispatch selects the largest scores over their last axis (the "
                                 "members)")
         self.scores, self.members, self.token_shape = scores, shape[-1], tuple(shape[:-1])
+        self.unbiased, self.bias = self.biased(scores)
         self.tokens = shape[:-1].numel()
         self.slots = self.tokens * self.k
         self.values: dict[fx.Node, object] = {topk: Other("topk")}
@@ -123,9 +257,14 @@ class _Region:
         self.sinks: list[tuple[fx.Node, fx.Node | None, Dense, Weight, tuple]] = []
 
     def number(self, node: fx.Node, index: int, key: str, default=None):
-        """A non-tensor argument as this build executed it (a size read from a shape is a node)."""
-        value = node_argument(node, key, index, default)
-        return self.record[value.name] if isinstance(value, fx.Node) else value
+        return _number(self.record, node, index, key, default)
+
+    def biased(self, scores: fx.Node) -> tuple:
+        """(s, b) of selected-on scores s + b, b a module buffer (no gradient) of one entry per member; else Nones."""
+        if op_key(scores) != "add" or scores.kwargs or len(scores.args) != 2:
+            return None, None
+        return next(((s, b) for s, b in (scores.args, scores.args[::-1]) if isinstance(s, fx.Node)
+                     and self.held(b, self.gm.get_buffer) and self.shape(b) == (self.members,)), (None, None))
 
     def shape(self, node) -> tuple:
         return tuple(self.record[node.name].shape)
@@ -137,10 +276,14 @@ class _Region:
         return FrontendError(f"{node.name}: top-k dispatch from {self.topk.name}: {reason}")
 
     def parameter(self, node) -> bool:
+        return self.held(node, self.gm.get_parameter)
+
+    def held(self, node, get) -> bool:
+        """Whether ``node`` reads an attribute ``get`` (the module's parameter or buffer getter) finds."""
         if not isinstance(node, fx.Node) or node.op != "get_attr":
             return False
         try:
-            self.gm.get_parameter(node.target)
+            get(node.target)
         except AttributeError:
             return False
         return True
@@ -218,6 +361,8 @@ class _Region:
             return self.sum(node, first)
         if key == "gather":
             return self.gathered_weights(node)
+        if key == "add" and isinstance(self.values[source], Other) and self.values[source].kind == "weight_sum":
+            return self.guarded(node, source)
         if isinstance(first, Slots) and (key in RESHAPES or key in SHAPES and not isinstance(first.quantity, Dense)):
             layout = self.layout(node, first)
             if layout is not None:
@@ -288,15 +433,19 @@ class _Region:
         return value
 
     def gathered_weights(self, node):
-        """``scores.gather(-1, indices)`` of the tensor top-k selected from: its top-k values."""
+        """``scores.gather(-1, indices)`` of the tensor top-k selected from: its top-k values; of those scores before
+        a buffer's bias (`biased`): the unbiased scores of the members selected on the biased ones."""
         index = self.values.get(node_argument(node, "index", 2))
         rank = len(self.token_shape) + 1
         if index != Slots(MEMBER, tokens=self.token_shape) or self.number(node, 1, "dim") % rank != rank - 1:
             raise self.reject(node, "a gather that is not of each token's scores at its selected members")
-        if identity_root(tensor_input(node)) is not identity_root(self.scores):
+        source = identity_root(tensor_input(node))
+        unbiased = self.unbiased is not None and source is identity_root(self.unbiased)
+        if not unbiased and source is not identity_root(self.scores):
             raise self.reject(node, "routing weights gathered from a tensor other than the scores top-k selected "
-                                    "from (a selection bias has no traced rule)")
-        return Slots(Weight(), tokens=self.token_shape)
+                                    "from, or those scores before a module buffer of one entry per member is added "
+                                    "(a selection bias)")
+        return Slots(Weight(unbiased=unbiased), tokens=self.token_shape)
 
     def gather(self, node):
         source = tensor_input(node)
@@ -415,10 +564,20 @@ class _Region:
             raise self.reject(node, "a division of the routing weights by zero")
         if divides and number:
             return replace(value, quantity=replace(weight, scale=weight.scale / other))
-        if divides and self.values.get(other) == Other("weight_sum", value):
-            return replace(value, quantity=Weight(normalize=True))
+        total = self.values.get(other)
+        if divides and isinstance(total, Other) and (total.kind, total.of) == ("weight_sum", value) \
+                and weight.scale != 0 and not (weight.normalize and (weight.eps != 0 or total.eps != 0)):
+            return replace(value, quantity=replace(weight, normalize=True, scale=1.0, eps=total.eps / weight.scale))
         raise self.reject(node, f"{key} of the routing weights: they must be the top-k values, optionally over "
-                                "their sum over the selected members and times a constant")
+                                "their sum over the selected members (plus a non-negative constant) and times a "
+                                "constant")
+
+    def guarded(self, node, source: fx.Node):
+        """A weight sum plus a non-negative number: the normaliser with its guard against a zero sum."""
+        other = node.args[1] if node.args[0] is source else node.args[0]
+        if node.kwargs or len(node.args) != 2 or not _is_number(other) or other < 0:
+            raise self.reject(node, "the routing weights' sum plus something other than a non-negative constant")
+        return replace(self.values[source], eps=self.values[source].eps + other)
 
     def weighted(self, node, rows_node: fx.Node, weights_node: fx.Node):
         """Slot rows times their routing weights (one per row, broadcast over its features)."""
@@ -526,11 +685,14 @@ class _Region:
         for sink, target, dense, weight, layout in self.sinks:
             with graph.inserting_before(sink):
                 values = self.emit(dense, {}, replaced)           # (tokens, members, *features)
-                scores = replaced.get(self.scores, self.scores)
+                scores = self.unbiased if weight.unbiased else self.scores
+                scores = replaced.get(scores, scores)
                 if self.token_shape != (self.tokens,):
                     scores = graph.call_method("reshape", (scores, self.tokens, self.members))
+                options = {key: value for key, value in (("bias", self.bias if weight.unbiased else None),
+                                                         ("eps", weight.eps or None)) if value is not None}
                 routed = graph.call_function(route, (scores, values, self.k),
-                                             {"normalize": weight.normalize, "scale": weight.scale})
+                                             {"normalize": weight.normalize, "scale": weight.scale, **options})
                 if layout != (self.tokens,):                       # a sum in another (*tokens, k) layout
                     routed = graph.call_method("reshape", (routed, *self.shape(sink)))
             sink.replace_all_uses_with(routed)
@@ -576,6 +738,7 @@ class _Region:
 def canonical_routes(gm: fx.GraphModule, record) -> bool:
     """Rewrite each top-k dispatch to `route` over dense member evaluations (module docstring). Returns whether it
     rewrote."""
+    unmasked_selections(gm, record)
     regions = [_Region(gm, record, node) for node in gm.graph.nodes if op_key(node) == "topk"]
     for region in regions:
         region.run()

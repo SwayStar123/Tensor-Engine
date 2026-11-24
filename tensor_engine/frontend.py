@@ -80,7 +80,8 @@ from .fused_reference import op_roles, operand_role, usable_roles
 from .fx_ops import (ACTIVATION_FUNCTIONS, ACTIVATION_METHODS, ARITHMETIC, IDENTITY_METHODS, SUBTRACTIONS, VALUE_FREE,
                      Written, identity_root, node_argument, op_key, overwritten, size_read, storages)
 from .fx_rewrites import (AugmentedProxy, canonical_activations, canonical_addmm, einsums_as_matmul,
-                          filled_buffers_as_cat, out_of_place_augmented, parameter_matmuls_as_linear, stacks_as_cat)
+                          filled_buffers_as_cat, out_of_place_augmented, parameter_matmuls_as_linear, stacks_as_cat,
+                          type_casts_as_to)
 from .graph import DENSE, ONE_HOT, POSITION_INDEX, Count, Dim, Graph, Op, Param, Reduction, Tensor, count_value
 from .init_law import InitLaw, base_law, matrices, orthogonal_, plan_stated, rms, stated, uniform_
 from .norm_ball import NormBall
@@ -1215,6 +1216,7 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     gms = [_symbolic_trace(m, inputs, use_export=use_export) for m, inputs in zip(models, examples)]
     for gm, model in zip(gms, models):
         _refold_convolutions(gm, model)
+        type_casts_as_to(gm)
         canonical_addmm(gm)
         parameter_matmuls_as_linear(gm)
         canonical_activations(gm)
@@ -1753,7 +1755,8 @@ class _FloatDtype(torch.overrides.TorchFunctionMode):
     """Compute in one floating dtype through explicit floating casts and dtypes (e.g. a norm computed in float32):
     the graph models casts as identity, so a float64 check compares the function, not the module's rounding. Inside a
     leaf function (`_leaf_functions`, executed whole by the graph, e.g. a certified float32 cap) dtypes are kept."""
-    CASTS = {torch.Tensor.to, torch.Tensor.float, torch.Tensor.half, torch.Tensor.bfloat16, torch.Tensor.type_as}
+    CASTS = {torch.Tensor.to, torch.Tensor.float, torch.Tensor.half, torch.Tensor.bfloat16, torch.Tensor.type_as,
+             torch.Tensor.type}
 
     def __init__(self, dtype: torch.dtype = torch.float64):
         super().__init__()
@@ -2724,6 +2727,13 @@ def repeated_blocks(base: nn.Module, deeper: nn.Module) -> dict[str, frozenset[s
         if i == len(parts) - 1:
             raise FrontendError(f"{name}: a deeper build's parameter that is not in a new copy of a base build's block")
         added.setdefault(".".join(parts[:i]), set()).add(parts[i])
+    for prefix in sorted(added):
+        inner = next((other for other in sorted(added) if prefix and other.startswith(prefix + ".")), None)
+        if inner is not None:
+            raise FrontendError(f"stack {prefix!r}: the deeper build adds blocks {sorted(added[prefix])} and gives "
+                                f"{inner!r}, inside a block the base build has, new parameters "
+                                f"{sorted(added[inner])}: blocks built differently by depth (e.g. a last block of "
+                                "its own) are not one repeated block")
     found = {}
     for prefix, children in added.items():
         container = base.get_submodule(prefix)
@@ -3252,6 +3262,9 @@ class _Builder:
                      if isinstance(value, tuple) and value and isinstance(value[0], str))
         paths.extend(re.sub(r"\[['\"]?([^'\"\]]+)['\"]?\]", r".\1", path.removeprefix("L['self']."))
                      for path in tuple(paths) if path.startswith("L['self']"))
+        # a child read through its parent's `_modules` (a parent overriding `__getattr__`, e.g. diffusers' ModelMixin)
+        paths.extend(path.replace(".__dict__._modules.", ".") for path in tuple(paths)
+                     if ".__dict__._modules." in path)
         return paths
 
     def stack_of(self, node) -> str | None:
@@ -3264,6 +3277,37 @@ class _Builder:
         missing = set(self.stacks) - set(self.stream_input)
         if missing:
             raise FrontendError(f"no residual add found in stacks {sorted(missing)}")
+        self.refuse_second_stream(nodes)
+
+    def refuse_second_stream(self, nodes) -> None:
+        """A stack's block passes one value on with its terms added, the stream. A second one (a float tensor from
+        outside the stack, a block's term added, the sum read outside the stack) would repeat with no depth scaling."""
+        def summed(n) -> bool:
+            value = self.records[0][n.name]
+            return (op_key(n) in ("add", "iadd", *SUBTRACTIONS) and isinstance(value, torch.Tensor)
+                    and value.is_floating_point())
+
+        for n in nodes:
+            prefix = self.stack_of(n)
+            if prefix is None or not summed(n):
+                continue
+            outside = [a for a in n.args if isinstance(a, fx.Node) and self.stack_of(a) != prefix]
+            if len(outside) != 1 or outside[0].name == self.stream_input[prefix]:
+                continue
+            sums, seen = [n], {n}
+            while sums:
+                m = sums.pop()
+                reader = next((user for user in m.users if self.stack_of(user) != prefix), None)
+                if reader is not None:
+                    raise FrontendError(
+                        f"stack {prefix!r}: its residual stream is {self.stream_input[prefix]}, the outside value its "
+                        f"block first adds to, but {n.name} adds a block's term to another, {outside[0].name}, and "
+                        f"{reader.name} reads that sum outside the stack: a second carried value (e.g. a multimodal "
+                        "block's text and image streams, or the stream itself where an outside value joins the "
+                        "branch first) would repeat with no depth scaling; a stack carries one residual stream")
+                further = [user for user in m.users if summed(user) and user not in seen]
+                seen.update(further)
+                sums += further
 
     def start_stream(self, prefix: str, node) -> None:
         """Start the stack's stream before its first node, so every op of the block (also one not reading the stream)
@@ -6504,7 +6548,7 @@ class _Builder:
         if self.shapes(n) == self.shapes(n.args[0]) and x.physical_axes is None \
                 and x.part_roles() == x.storage_axes:
             return x                            # the identity, e.g. flattened token rows flattened again
-        shape_args = n.args[1:]
+        shape_args = n.args[1:] or tuple(n.kwargs[key] for key in ("shape", "size") if key in n.kwargs)
         if len(shape_args) == 1 and isinstance(shape_args[0], fx.Node) and shape_args[0].target is torch.Size:
             shape_args = shape_args[0].args     # a torch.Size built from sizes, e.g. x.size()[:-1] + (n,)
         if len(shape_args) == 1 and isinstance(shape_args[0], (tuple, list)):
@@ -6685,7 +6729,9 @@ class _Builder:
             return result
         if same_features:
             return replace(x, axes=axes)
-        if x.physical_axes is not None:
+        # a recorded layout in token order is the canonical one: its trailing features regroup in place
+        if x.physical_axes is not None and not (self.standard_layout(x)
+                                                  and x.physical_axes == [axis.role for axis in x.axes]):
             raise FrontendError(f"{n.name}: reshape changes the features of a tensor whose positions come from a "
                                 f"conv or flatten (a recorded physical layout {x.physical_axes}); splitting its "
                                 "features needs a redistribution rule")
@@ -6723,8 +6769,6 @@ class _Builder:
             if new == self.feat_dims(x.axes):
                 return replace(x, axes=axes)
             return Value(self.g.reshape(x.tensor, new, n.name), axes)
-        if new != self.feat_dims(x.axes):
-            raise FrontendError(f"{n.name}: permutation changes features in non-token physical layout")
         if order == list(range(len(order))):
             return x
         physical_axes = [x.physical_axes[k] for k in order]

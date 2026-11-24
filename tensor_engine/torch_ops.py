@@ -184,10 +184,11 @@ def select(draw):
 
 
 def route(scores: torch.Tensor, values: torch.Tensor, k: int, normalize: bool = True, scale: float = 1.0,
-          bias: torch.Tensor | None = None, index: torch.Tensor | None = None) -> torch.Tensor:
+          bias: torch.Tensor | None = None, index: torch.Tensor | None = None, eps: float = 0.0) -> torch.Tensor:
     """Top-k routing: scores (..., N), values (..., N, *d). Per position the k members with the largest
     ``scores + bias`` (the bias, if any, changes the selection only and gets no gradient); their weights are the
-    scores (divided by their sum if ``normalize``) times ``scale``; out (..., *d) = sum of weight x value over them."""
+    scores (divided by their sum plus ``eps`` if ``normalize``) times ``scale``; out (..., *d) = sum of weight x value
+    over them."""
     lead = scores.dim() - 1
     flat = values.reshape(*values.shape[:lead + 1], -1)                      # (..., N, D)
     if index is None:
@@ -197,7 +198,8 @@ def route(scores: torch.Tensor, values: torch.Tensor, k: int, normalize: bool = 
         raise ValueError(f"route: selection has shape {tuple(index.shape)}, expected {scores.shape[:-1] + (k,)}")
     weights = scores.gather(-1, index)
     if normalize:
-        weights = weights / weights.sum(-1, keepdim=True)
+        total = weights.sum(-1, keepdim=True)
+        weights = weights / (total + eps if eps else total)
     chosen = flat.gather(lead, index.unsqueeze(-1).expand(*index.shape, flat.shape[-1]))   # (..., k, D)
     out = (weights.unsqueeze(-1) * chosen).sum(lead) * scale
     return out.reshape(*out.shape[:-1], *values.shape[lead + 1:])
