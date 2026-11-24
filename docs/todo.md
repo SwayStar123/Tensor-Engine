@@ -312,10 +312,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - R1 leftovers (`research/library.md` "Reach roadmap" R1); R2 recurrences (scans, LSTM / GRU); R3 fused outputs,
     Perceiver, Mixer, U-ViT, loss inside the module, randomness in forward; width-dependent tables; liveness / lint
     reach; the task 68 rule suspects.
-  - MLA (DeepSeek-V3's attention traces with a dense MLP, `tests/test_frontend_mla.py`), refused: interleaved rotary
-    pairs (`rope_interleave`: a strided feature slice needs a fixed-permutation rule); a fused projection whose output
-    is a rank growing with the width plus the fixed rotary part (a sum of dims is no power law). Open: lint is silent
-    on a fixed-width bottleneck between growing widths (a fixed `kv_lora_rank`).
+  - MLA (`tests/test_frontend_mla.py`), refused: interleaved rotary pairs (a strided feature slice); a fused output
+    of a growing rank plus the fixed rotary part (no power law). Open: lint is silent on a fixed-width bottleneck.
   - depth-tied parameters (shared across a stack's blocks; refused today): then restore the module path's step-0
     use-count skip for inputs coinciding at init (`roles.init_coincident`, as `validate.measure`'s).
   - MMDiT (SD3 traces at a fixed depth), open: depth (refused: a block carrying two residual streams, a last block

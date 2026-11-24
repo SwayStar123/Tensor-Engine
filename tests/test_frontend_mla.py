@@ -13,6 +13,7 @@ import torch.nn.functional as F
 from experiments.lint_demo import BATCHED, DECODER, LM, causal_lm, token_batch
 from tensor_engine import ADAM, derive_for, format_table, parameterize, trace
 from tensor_engine.frontend import FrontendError
+from tensor_engine.fx_rewrites import OUT_OF_PLACE
 from tests.cached import cache
 from tests.test_community_model_corpus import require_pinned
 from tests.test_frontend_reach import _check_at
@@ -21,7 +22,7 @@ pytestmark = pytest.mark.usefixtures("one_thread")
 
 ROWS = lambda m: (torch.randn(3, m.width),)             # noqa: E731
 TOKENS = lambda m: (torch.randn(2, 6, m.width),)        # noqa: E731
-REMEDY = "write the parts out of place (torch.cat)"
+HALVES = {"cat_halves", "empty_like"}                   # half of each map's output joined, at the maps' width
 
 
 def _table(traced) -> str:
@@ -34,12 +35,24 @@ class _Joined(nn.Module):
     def __init__(self, width: int, how: str):
         super().__init__()
         self.width, self.how = width, how
-        self.a, self.b, self.out = nn.Linear(width, width), nn.Linear(width, width), nn.Linear(2 * width, 4)
+        self.a, self.b = nn.Linear(width, width), nn.Linear(width, width)
+        self.out = nn.Linear(width if how in HALVES else 2 * width, 4)
 
     def forward(self, x):
         a, b, w = self.a(x), self.b(x), self.width
         if self.how == "cat":
             return self.out(torch.cat((a, b), -1))
+        if self.how == "cat_halves":
+            return self.out(torch.cat((a[:, :w // 2], b[:, w // 2:]), -1))
+        if self.how == "empty_like":
+            y = torch.empty_like(a)
+            y[:, :w // 2] = a[:, :w // 2]
+            y[:, w // 2:] = b[:, w // 2:]
+            return self.out(y)
+        if self.how == "no_dims":
+            y = a.new_empty(())
+            y[...] = a.sum()
+            return self.out(torch.cat((a, b), -1)) * y
         y = torch.empty(a.shape[0], 2 * w) if self.how == "empty" else a.new_empty(a.shape[0], 2 * w)
         if self.how == "setitem":                # the later slice first: the cat follows the slices, not the writes
             y[..., w:] = b
@@ -58,9 +71,19 @@ class _Joined(nn.Module):
         elif self.how == "strided":
             y[..., ::2].copy_(a)
             y[..., 1::2].copy_(b)
+        elif self.how == "other_dim":
+            y[:, :w] = a
+            y[:2] = torch.cat((b, b), -1)[:2]
+        elif self.how == "view":                 # the second half written through a view: the buffer's own leave a gap
+            y[:, :w] = a
+            y.view(-1, 2, w)[:, 1] = b
         else:
             y[..., :w].copy_(a)
             y[..., w:].copy_(b)
+        if self.how == "rewritten":              # the filled buffer written whole into another
+            z = a.new_empty(a.shape[0], 2 * w)
+            z[...] = y
+            return self.out(z)
         return self.out(y)
 
 
@@ -68,25 +91,71 @@ def _joined(how: str):
     return trace(lambda width: _Joined(width, how), ROWS, (8, 16), {"x": "BF"})
 
 
-@pytest.mark.parametrize("how", ["copy_", "setitem", "empty"])
-def test_a_buffer_filled_by_slice_writes_is_the_cat_of_the_written_values(how):
-    traced = _joined(how)
-    assert [op.kind for op in traced.graph.ops].count("concat") == 1
-    assert _table(traced) == _table(_joined("cat"))
+def _joins(traced) -> list:
+    return [[x.name for x in op.inputs] for op in traced.graph.ops if op.kind == "concat"]
 
 
-@pytest.mark.parametrize("how, reason", [
-    ("gap", "the slices written to the uninitialised buffer, [(0, 8), (9, 16)] of dim 1, do not tile its 16 entries"),
-    ("early", "mul reads the uninitialised buffer before its last slice is written"),
-    ("broadcast", "the write of (1, 8) torch.float32 into the uninitialised buffer's slice of shape (3, 8) "
+@pytest.mark.parametrize("how, cat", [("copy_", "cat"), ("setitem", "cat"), ("empty", "cat"), ("rewritten", "cat"),
+                                      ("empty_like", "cat_halves")])
+def test_a_buffer_filled_by_slice_writes_is_the_cat_of_the_written_values(how, cat):
+    traced, reference = _joined(how), _joined(cat)
+    assert _joins(traced)[0] == _joins(reference)[0] and len(_joins(reference)) == 1
+    assert _table(traced) == _table(reference)
+
+
+@pytest.mark.parametrize("how, node, reason", [
+    ("gap", "new_empty", "the slices written to the uninitialised buffer, [(0, 8), (9, 16)] of dim 1, do not tile its 16 entries"),
+    ("view", "y", "the slices written to the uninitialised buffer, [(0, 8)] of dim 1, do not tile its 16 entries"),
+    ("early", "new_empty", "mul reads the uninitialised buffer before its last slice is written"),
+    ("broadcast", "new_empty", "the write of (1, 8) torch.float32 into the uninitialised buffer's slice of shape (3, 8) "
                   "torch.float32 broadcasts or casts it"),
-    ("strided", "an uninitialised buffer's in-place writes must each take one literal unit-step slice of the same "
+    ("strided", "new_empty", "an uninitialised buffer's in-place writes must each take one literal unit-step slice of the same "
                 "dim"),
+    ("other_dim", "y", "an uninitialised buffer's in-place writes must each take one literal unit-step slice of the same "
+                  "dim"),
+    ("no_dims", "y", "an uninitialised buffer with no dims is written in place"),
 ])
-def test_a_buffer_its_slice_writes_do_not_fill_is_refused(how, reason):
+def test_a_buffer_its_slice_writes_do_not_fill_is_refused(how, node, reason):
     with pytest.raises(FrontendError) as error:
         _joined(how)
-    assert str(error.value) == f"new_empty: {reason}; {REMEDY}"
+    assert str(error.value) == f"{node}: {reason}; {OUT_OF_PLACE}"
+
+
+class _FusedHeads(nn.Module):
+    """Attention whose keys and values are the halves of one projection's heads, taken after the head transpose by
+    ``how`` (chunk, split or slices); ``shared``: one key for every head, copied along an inserted head axis."""
+
+    def __init__(self, width: int, how: str, shared: bool = False):
+        super().__init__()
+        self.width, self.how, self.shared = width, how, shared
+        self.q, self.kv, self.out = nn.Linear(width, width), nn.Linear(width, 2 * width), nn.Linear(width, width)
+        self.k = nn.Linear(width, 4)
+
+    def forward(self, x):
+        b, t, w = x.shape
+        q = self.q(x).view(b, t, -1, 4).transpose(1, 2)
+        kv = self.kv(x).view(b, t, -1, 8).transpose(1, 2)
+        k, v = kv.chunk(2, dim=-1) if self.how == "chunk" else kv.split([4, 4], dim=-1) if self.how == "split" \
+            else (kv[..., :4], kv[..., 4:])
+        if self.shared:
+            k = k + self.k(x).view(b, 1, t, 4).expand(-1, q.shape[1], -1, -1)
+        return self.out(F.scaled_dot_product_attention(q, k, v).transpose(1, 2).reshape(b, t, w))
+
+
+def _fused(how: str, shared: bool = False):
+    return trace(lambda width: _FusedHeads(width, how, shared), TOKENS, (8, 16), {"x": "BTF"})
+
+
+@pytest.mark.parametrize("how", ["chunk", "split"])
+def test_fused_key_and_value_heads_split_after_the_transpose_derive_as_sliced(how):
+    """The split keeps the pending transpose (the graph check executes the value in its stored order)."""
+    traced = _fused(how)
+    assert not any("order" in op.attrs for op in traced.graph.ops)
+    assert _table(traced) == _table(_fused("slice"))
+
+
+def test_head_copies_of_a_shared_key_execute_at_another_sequence_length():
+    _check_at(_FusedHeads(8, "slice", shared=True), (torch.randn(3, 4, 8),), _fused("slice", shared=True))
 
 
 def _rotated(x, positions, inv_freq):

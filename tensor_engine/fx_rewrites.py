@@ -1,7 +1,7 @@
 """Rewrites of a traced fx graph into the calls the frontend's builder reads, each computing what it replaces:
 augmented assignment out of place where no other node sees the write, an uninitialised buffer filled by slice writes
-and ``torch.stack`` as ``torch.cat``, einsums as batched matmuls, a parameter matmul or ``addmm`` as ``F.linear``, a
-hand-written activation formula as its call, a ``type`` cast as ``to``."""
+as ``torch.cat``, ``torch.stack`` as ``torch.cat``, einsums as batched matmuls, a ``type`` cast as ``to``, a parameter
+matmul or ``addmm`` as ``F.linear``, a hand-written activation formula as its call."""
 from __future__ import annotations
 
 import functools
@@ -43,14 +43,17 @@ def out_of_place_augmented(gm: fx.GraphModule, record: Mapping[str, Any]) -> boo
 
 
 UNINITIALISED = {"new_empty", "empty", "empty_like"}
+OUT_OF_PLACE = "write the parts out of place (torch.cat)"
 
 
-def _slice_write(node: fx.Node) -> tuple | None:
-    """(index, written value, the nodes to erase) when ``node`` writes slices of its first argument in place
+def _slice_write(node: fx.Node, buffer: fx.Node) -> tuple | None:
+    """(index, written value, the nodes to erase) when ``node`` writes slices of ``buffer`` in place
     (``buffer[index] = value``, ``buffer[index].copy_(value)``, the index slices and ``...`` only: any other index
     is a scatter), else None."""
     write = None
-    if node.op == "call_function" and node.target is operator.setitem:
+    if not node.args or node.args[0] is not buffer:
+        return None
+    if node.op == "call_function" and node.target is operator.setitem and node.args[2] is not buffer:
         write = node.args[1], node.args[2], (node,)
     elif node.op == "call_function" and node.target is operator.getitem and len(node.users) == 1:
         copy, = node.users
@@ -89,44 +92,46 @@ def filled_buffers_as_cat(gm: fx.GraphModule, record: Mapping[str, Any]) -> bool
     along one dim before anything reads it to the ``torch.cat`` of the written values, keeping its name; a buffer
     with slice writes that do not fill it so is refused. Returns whether it rewrote."""
     rewritten = False
+    position = {n: i for i, n in enumerate(gm.graph.nodes)}
     for buffer in [n for n in gm.graph.nodes if op_key(n) in UNINITIALISED]:
-        users = [n for n in gm.graph.nodes if n in buffer.users]
-        writes = [_slice_write(n) for n in users]
+        users = sorted(buffer.users, key=position.get)
+        writes = [_slice_write(n, buffer) for n in users]
         written = [write for write in writes if write is not None]
         if not written:
             continue
-        remedy = "write the parts out of place (torch.cat)"
-        shape = tuple(record[buffer.name].shape)
+
+        def refusal(reason: str, name: str = buffer.name) -> FrontendError:
+            return FrontendError(f"{name}: {reason}; {OUT_OF_PLACE}")
+        shape, dtype = tuple(record[buffer.name].shape), record[buffer.name].dtype
+        if not shape:
+            raise refusal("an uninitialised buffer with no dims is written in place")
         spans = [_written_span(index, shape) for index, _, _ in written]
         if None in spans or len({dim for dim, _, _ in spans}) != 1:
-            raise FrontendError(f"{buffer.name}: an uninitialised buffer's in-place writes must each take one literal "
-                                f"unit-step slice of the same dim; {remedy}")
+            raise refusal("an uninitialised buffer's in-place writes must each take one literal unit-step slice of "
+                          "the same dim")
         dim = spans[0][0]
         order = sorted(range(len(spans)), key=lambda i: spans[i][1:])
         edges = [0, *(spans[i][2] for i in order)]
         if [spans[i][1] for i in order] != edges[:-1] or edges[-1] != shape[dim]:
-            raise FrontendError(f"{buffer.name}: the slices written to the uninitialised buffer, "
-                                f"{[spans[i][1:] for i in order]} of dim {dim}, do not tile its {shape[dim]} entries; "
-                                f"{remedy}")
-        position = {n: i for i, n in enumerate(gm.graph.nodes)}
+            raise refusal(f"the slices written to the uninitialised buffer, {[spans[i][1:] for i in order]} of dim "
+                          f"{dim}, do not tile its {shape[dim]} entries")
         last = max((nodes[0] for _, _, nodes in written), key=position.get)
         early = next((n for n, write in zip(users, writes) if write is None and position[n] < position[last]), None)
         if early is not None:
-            raise FrontendError(f"{buffer.name}: {early.name} reads the uninitialised buffer before its last slice "
-                                f"is written; {remedy}")
+            raise refusal(f"{early.name} reads the uninitialised buffer before its last slice is written")
         for (_, start, stop), (_, value, _) in zip(spans, written):
             part = record[value.name] if isinstance(value, fx.Node) else None
             expected = (*shape[:dim], stop - start, *shape[dim + 1:])
-            if not isinstance(part, torch.Tensor) or tuple(part.shape) != expected \
-                    or part.dtype != record[buffer.name].dtype:
+            if not isinstance(part, torch.Tensor) or tuple(part.shape) != expected or part.dtype != dtype:
                 found = f"{tuple(part.shape)} {part.dtype}" if isinstance(part, torch.Tensor) else repr(value)
-                raise FrontendError(f"{buffer.name}: the write of {found} into the uninitialised buffer's slice of "
-                                    f"shape {expected} {record[buffer.name].dtype} broadcasts or casts it; {remedy}")
+                raise refusal(f"the write of {found} into the uninitialised buffer's slice of shape {expected} "
+                              f"{dtype} broadcasts or casts it")
         anchor = last.next
         for _, _, nodes in written:
             for node in nodes:
                 gm.graph.erase_node(node)
         anchor.prepend(buffer)          # after every written value, before every reader
+        position[buffer] = position[last]
         buffer.op, buffer.target = "call_function", torch.cat
         buffer.args, buffer.kwargs = ([written[i][1] for i in order], dim), {}
         rewritten = True
