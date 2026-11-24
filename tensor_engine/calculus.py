@@ -1184,10 +1184,10 @@ class SecondMoment(Choice):
         if self is SecondMoment.FACTORED:
             state["r"].mul_(b2).add_(square.sum(1), alpha=1 - b2)
             state["c"].mul_(b2).add_(square.sum(0), alpha=1 - b2)
-            # normalising R first keeps the outer product in range; an all-zero g gives V = 0, which only eps on
-            # sqrt(V) (power 1) can reach: eps on g^2 keeps R positive
-            total = state["r"].sum().clamp_min(torch.finfo(g.dtype).tiny)
-            return torch.outer(state["r"] / total, state["c"])
+            # normalising R first keeps the outer product in range; an all-zero R (g = 0, no eps on g^2) gives V = 0
+            # with no floor on sum R, so V scales with g and eps at every size (`covariant`)
+            total = state["r"].sum()
+            return torch.outer(state["r"] / total.masked_fill(total == 0, 1), state["c"])
         return state["v"].mul_(b2).add_(self.mean(square), alpha=1 - b2)
 
     def sign_first_step(self, law) -> bool:
@@ -1264,10 +1264,7 @@ class Elementwise(Transform):
     structure = Structure.SIGN
     keeps_sign = True           # g over a positive per-entry, factored or block denominator, or Sign(g)
 
-    @property
-    def covariant(self):
-        # Factored V floors sum(R) at dtype.tiny, independently of the gradient and eps scales.
-        return self.moment is not SecondMoment.FACTORED
+    covariant = True
 
     @property
     def bias_corrected(self) -> bool:
