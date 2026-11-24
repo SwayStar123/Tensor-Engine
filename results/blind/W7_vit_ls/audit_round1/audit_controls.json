@@ -1,0 +1,17 @@
+[
+ {
+  "id": "head.weight|init_std|width",
+  "true": "-1",
+  "planted": "-3/2"
+ },
+ {
+  "id": "blocks.*.attn.qkv.weight|lr|depth",
+  "true": "0",
+  "planted": "-1/2"
+ },
+ {
+  "id": "blocks.*.mlp.fc1.bias|wd|depth",
+  "true": "0",
+  "planted": "1/2"
+ }
+]

@@ -70,7 +70,7 @@ this claim; do not test it.
 | coefficient | width | depth |
 |---|---|---|
 | init_std | not claimed | 0 |
-| lr | not claimed | -1/2 |
+| lr | not claimed | 0 |
 | eps_init | not claimed | -1 |
 | eps_trained | not claimed | -1 |
 | wd | not claimed | 0 |
@@ -143,7 +143,7 @@ this claim; do not test it.
 | lr | 0 | 0 |
 | eps_init | 0 | -1 |
 | eps_trained | 0 | -1 |
-| wd | 0 | 0 |
+| wd | 0 | -1/2 |
 
 ## blocks.*.mlp.fc1.bias
 
@@ -151,9 +151,9 @@ this claim; do not test it.
 |---|---|---|
 | init_std | zero | zero |
 | lr | 0 | 0 |
-| eps_init | -1 | -1 |
+| eps_init | -1/2 | -1 |
 | eps_trained | -1 | -1 |
-| wd | 0 | 1/2 |
+| wd | 0 | 0 |
 
 ## blocks.*.mlp.fc2.weight
 
@@ -170,7 +170,7 @@ this claim; do not test it.
 | coefficient | width | depth |
 |---|---|---|
 | init_std | zero | zero |
-| lr | 0 | 0 |
+| lr | 1/2 | 0 |
 | eps_init | -1 | -1 |
 | eps_trained | -1 | -1 |
 | wd | 0 | 0 |
@@ -209,7 +209,7 @@ this claim; do not test it.
 
 | coefficient | width | depth |
 |---|---|---|
-| init_std | -3/2 | 0 |
+| init_std | -1 | 0 |
 | lr | -1/2 | 0 |
 | eps_init | 1/2 | 0 |
 | eps_trained | 1/2 | 0 |

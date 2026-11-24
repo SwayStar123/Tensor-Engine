@@ -1,0 +1,1542 @@
+[
+ {
+  "case": "dit",
+  "id": "blocks.*.attn.mha.in_proj_weight:init_std:head_dim",
+  "engine": "-3/4",
+  "blind": "-1/2",
+  "winner": "engine",
+  "confidence": "high",
+  "measured": "init alone inconclusive (attention output slope ~0 under both); trained dq/q per step: A scheme -0.009 +- 0.022, B scheme -0.370 +- 0.027",
+  "class": "W"
+ },
+ {
+  "case": "dit",
+  "id": "blocks.*.attn.mha.in_proj_weight:lr:head_dim",
+  "engine": "-5/4",
+  "blind": "-3/2",
+  "winner": "engine",
+  "confidence": "high",
+  "measured": "dlogit per unit lr, A scheme trained: +1.207 +- 0.027 (last three sizes +1.248 +- 0.070); B scheme: +1.671 +- 0.036",
+  "class": "W"
+ },
+ {
+  "case": "dit",
+  "id": "blocks.*.attn.mha.in_proj_weight:eps_init:head_dim",
+  "engine": "-3/4",
+  "blind": "-1",
+  "winner": "engine",
+  "confidence": "medium",
+  "measured": "grad RMS steps 3-6, A scheme: -0.712 +- 0.031 (B scheme: -0.951 +- 0.029)",
+  "class": "W"
+ },
+ {
+  "case": "dit",
+  "id": "blocks.*.attn.mha.in_proj_weight:eps_trained:head_dim",
+  "engine": "-3/4",
+  "blind": "-1/2",
+  "winner": "engine",
+  "confidence": "medium",
+  "measured": "grad RMS steps 41-60, A scheme: -0.688 +- 0.025 (B scheme: -0.688 +- 0.031, not B's -1/2)",
+  "class": "W"
+ },
+ {
+  "case": "dit",
+  "id": "blocks.*.attn.mha.in_proj_weight:wd:head_dim",
+  "engine": "5/4",
+  "blind": "1",
+  "winner": "engine",
+  "confidence": "high",
+  "measured": "(dq per unit lr)/q, A scheme trained: about +1.24 (B scheme: about +1.13)",
+  "class": "W"
+ },
+ {
+  "case": "dit",
+  "id": "blocks.*.attn.mha.in_proj_bias:lr:head_dim",
+  "engine": "-1/4",
+  "blind": "-1/2",
+  "winner": "engine",
+  "confidence": "high",
+  "measured": "dlogit per unit lr, A scheme trained: +0.151 +- 0.033 (last three +0.214 +- 0.104, pre-asymptotic toward 1/4); (dq/lr)/q about +0.24; B scheme: +0.521 +- 0.034",
+  "class": "W"
+ },
+ {
+  "case": "dit",
+  "id": "blocks.*.attn.mha.in_proj_bias:eps_init:head_dim",
+  "engine": "-3/4",
+  "blind": "-1",
+  "winner": "engine",
+  "confidence": "medium",
+  "measured": "grad RMS steps 3-6, A scheme: -0.712 +- 0.031 (B scheme: -0.959 +- 0.030)",
+  "class": "W"
+ },
+ {
+  "case": "dit",
+  "id": "blocks.*.attn.mha.in_proj_bias:eps_trained:head_dim",
+  "engine": "-3/4",
+  "blind": "-1/2",
+  "winner": "engine",
+  "confidence": "medium",
+  "measured": "grad RMS steps 41-60, A scheme: -0.726 +- 0.024 (B scheme: -0.898 +- 0.027, not B's -1/2)",
+  "class": "W"
+ },
+ {
+  "case": "dit",
+  "id": "blocks.*.attn.mha.in_proj_bias:wd:head_dim",
+  "engine": "1/4",
+  "blind": "1/2",
+  "winner": "engine",
+  "confidence": "high",
+  "measured": "(dq per unit lr)/|b|, A scheme trained: about +0.26 (B scheme: about +0.56)",
+  "class": "W"
+ },
+ {
+  "case": "dit",
+  "id": "blocks.*.attn.mha.out_proj.weight:init_std:head_dim",
+  "engine": "-1/4",
+  "blind": "-1/2",
+  "winner": "engine",
+  "confidence": "high",
+  "measured": "attention output at init, A scheme: -0.007 +- 0.014 with v at -0.25; B scheme: 0.000 +- 0.014 (init alone inconclusive, decided by the linked in_proj cells)",
+  "class": "W"
+ },
+ {
+  "case": "dit",
+  "id": "blocks.*.attn.mha.out_proj.weight:lr:head_dim",
+  "engine": "-3/4",
+  "blind": "-1",
+  "winner": "engine",
+  "confidence": "high",
+  "measured": "dout per unit lr, A scheme: +0.769 +- 0.014 early, +0.829 +- 0.037 trained; B scheme: +0.990 +- 0.014 early, +1.208 +- 0.039 trained",
+  "class": "W"
+ },
+ {
+  "case": "dit",
+  "id": "blocks.*.attn.mha.out_proj.weight:eps_init:head_dim",
+  "engine": "-5/4",
+  "blind": "-1",
+  "winner": "engine",
+  "confidence": "medium",
+  "measured": "grad RMS steps 3-6, A scheme: -1.199 +- 0.030 (B scheme: -0.971 +- 0.029)",
+  "class": "W"
+ },
+ {
+  "case": "dit",
+  "id": "blocks.*.attn.mha.out_proj.weight:eps_trained:head_dim",
+  "engine": "-5/4",
+  "blind": "-1",
+  "winner": "engine",
+  "confidence": "medium",
+  "measured": "grad RMS steps 41-60, A scheme: -1.143 +- 0.029 (last three sizes -1.224 +- 0.102); B scheme: -0.730 +- 0.036",
+  "class": "W"
+ },
+ {
+  "case": "dit",
+  "id": "blocks.*.attn.mha.out_proj.weight:wd:head_dim",
+  "engine": "3/4",
+  "blind": "1",
+  "winner": "engine",
+  "confidence": "high",
+  "measured": "(dout per unit lr)/out, A scheme: about +0.77 (B scheme: about +1.06)",
+  "class": "W"
+ },
+ {
+  "case": "mamba2",
+  "id": "blocks.*.mixer.B_proj.weight:init_std:width",
+  "engine": "-1",
+  "blind": "-1/2",
+  "winner": "engine",
+  "confidence": "medium",
+  "measured": "trained-regime one-step change of B pre-activation: +0.39 +- 0.05 (top-3 widths +0.62) with init -1/2, -0.21 +- 0.05 with init -1",
+  "class": "W"
+ },
+ {
+  "case": "mamba2",
+  "id": "blocks.*.mixer.B_proj.weight:eps_init:width",
+  "engine": "-1",
+  "blind": "-1/2",
+  "winner": "engine",
+  "confidence": "medium",
+  "measured": "-1.01 +- 0.09 (init -1); -0.49 +- 0.08 (init -1/2)",
+  "class": "W"
+ },
+ {
+  "case": "mamba2",
+  "id": "blocks.*.mixer.B_proj.weight:eps_trained:width",
+  "engine": "-1",
+  "blind": "0",
+  "winner": "blind",
+  "confidence": "medium",
+  "measured": "-0.18 +- 0.09 (top-3 widths +0.06)",
+  "class": "B2"
+ },
+ {
+  "case": "mamba2",
+  "id": "blocks.*.mixer.conv_B.weight:eps_init:width",
+  "engine": "-3/2",
+  "blind": "-1/2",
+  "winner": "engine",
+  "confidence": "medium",
+  "measured": "-1.59 +- 0.08 (init -1); -0.55 +- 0.07 (init -1/2)",
+  "class": "W"
+ },
+ {
+  "case": "mamba2",
+  "id": "blocks.*.mixer.conv_B.weight:eps_trained:width",
+  "engine": "-3/2",
+  "blind": "0",
+  "winner": "blind",
+  "confidence": "medium",
+  "measured": "-0.21 +- 0.08 (top-3 widths -0.01)",
+  "class": "B2"
+ },
+ {
+  "case": "mamba2",
+  "id": "blocks.*.mixer.conv_B.bias:eps_init:width",
+  "engine": "-1",
+  "blind": "-1/2",
+  "winner": "engine",
+  "confidence": "medium",
+  "measured": "-1.08 +- 0.07 (init -1); -0.55 +- 0.07 (init -1/2)",
+  "class": "W"
+ },
+ {
+  "case": "mamba2",
+  "id": "blocks.*.mixer.conv_B.bias:eps_trained:width",
+  "engine": "-1",
+  "blind": "0",
+  "winner": "blind",
+  "confidence": "medium",
+  "measured": "-0.14 +- 0.09 (top-3 widths -0.01)",
+  "class": "B2"
+ },
+ {
+  "case": "mamba2",
+  "id": "blocks.*.mixer.C_proj.weight:init_std:width",
+  "engine": "-1",
+  "blind": "-1/2",
+  "winner": "engine",
+  "confidence": "medium",
+  "measured": "trained-regime one-step change of C pre-activation: +0.48 +- 0.06 (top-3 widths +0.83) with init -1/2, -0.12 +- 0.04 with init -1",
+  "class": "W"
+ },
+ {
+  "case": "mamba2",
+  "id": "blocks.*.mixer.C_proj.weight:eps_init:width",
+  "engine": "-1",
+  "blind": "-1/2",
+  "winner": "engine",
+  "confidence": "medium",
+  "measured": "-1.17 +- 0.09 (init -1); -0.60 +- 0.08 (init -1/2)",
+  "class": "W"
+ },
+ {
+  "case": "mamba2",
+  "id": "blocks.*.mixer.C_proj.weight:eps_trained:width",
+  "engine": "-1",
+  "blind": "0",
+  "winner": "blind",
+  "confidence": "medium",
+  "measured": "-0.06 +- 0.09 (top-3 widths +0.22)",
+  "class": "B2"
+ },
+ {
+  "case": "mamba2",
+  "id": "blocks.*.mixer.conv_C.weight:eps_init:width",
+  "engine": "-3/2",
+  "blind": "-1/2",
+  "winner": "engine",
+  "confidence": "medium",
+  "measured": "-1.71 +- 0.09 (init -1); -0.62 +- 0.08 (init -1/2)",
+  "class": "W"
+ },
+ {
+  "case": "mamba2",
+  "id": "blocks.*.mixer.conv_C.weight:eps_trained:width",
+  "engine": "-3/2",
+  "blind": "0",
+  "winner": "blind",
+  "confidence": "medium",
+  "measured": "-0.15 +- 0.08 (top-3 widths +0.19)",
+  "class": "B2"
+ },
+ {
+  "case": "mamba2",
+  "id": "blocks.*.mixer.conv_C.bias:eps_init:width",
+  "engine": "-1",
+  "blind": "-1/2",
+  "winner": "engine",
+  "confidence": "medium",
+  "measured": "-1.25 +- 0.07 (init -1); -0.69 +- 0.08 (init -1/2)",
+  "class": "W"
+ },
+ {
+  "case": "mamba2",
+  "id": "blocks.*.mixer.conv_C.bias:eps_trained:width",
+  "engine": "-1",
+  "blind": "0",
+  "winner": "blind",
+  "confidence": "medium",
+  "measured": "-0.07 +- 0.08 (top-3 widths +0.07)",
+  "class": "B2"
+ },
+ {
+  "case": "mamba2",
+  "id": "blocks.*.mixer.dt_proj.weight:eps_init:width",
+  "engine": "-2",
+  "blind": "-1",
+  "winner": "engine",
+  "confidence": "medium",
+  "measured": "-2.13 +- 0.09 (init -1); -1.05 +- 0.09 (init -1/2)",
+  "class": "W"
+ },
+ {
+  "case": "mamba2",
+  "id": "blocks.*.mixer.dt_proj.weight:eps_trained:width",
+  "engine": "-2",
+  "blind": "-1",
+  "winner": "blind",
+  "confidence": "high",
+  "measured": "-0.90 +- 0.08 (top-3 widths -0.70)",
+  "class": "B2"
+ },
+ {
+  "case": "mamba2",
+  "id": "blocks.*.mixer.dt_bias:eps_init:width",
+  "engine": "-2",
+  "blind": "-1",
+  "winner": "engine",
+  "confidence": "medium",
+  "measured": "-2.07 +- 0.10 (init -1); -1.03 +- 0.10 (init -1/2)",
+  "class": "W"
+ },
+ {
+  "case": "mamba2",
+  "id": "blocks.*.mixer.dt_bias:eps_trained:width",
+  "engine": "-2",
+  "blind": "-1",
+  "winner": "blind",
+  "confidence": "high",
+  "measured": "-0.89 +- 0.08 (top-3 widths -0.75)",
+  "class": "B2"
+ },
+ {
+  "case": "mamba2",
+  "id": "blocks.*.mixer.A_log:eps_init:width",
+  "engine": "-2",
+  "blind": "-1",
+  "winner": "engine",
+  "confidence": "medium",
+  "measured": "-2.15 +- 0.10 (init -1); -1.07 +- 0.10 (init -1/2)",
+  "class": "W"
+ },
+ {
+  "case": "mamba2",
+  "id": "blocks.*.mixer.A_log:eps_trained:width",
+  "engine": "-2",
+  "blind": "-1",
+  "winner": "blind",
+  "confidence": "high",
+  "measured": "-0.78 +- 0.12 (top-3 widths -0.75)",
+  "class": "B2"
+ },
+ {
+  "case": "resnet_bn",
+  "id": "conv1.weight:init_std:width",
+  "engine": "0",
+  "blind": "-1/2",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "pre-BN std slope A +0.006 +- 0.002, B -0.494 +- 0.002; post-BN stem rms slope 0.000 +- 0.000 for both",
+  "class": "EQ"
+ },
+ {
+  "case": "resnet_bn",
+  "id": "conv1.weight:lr:width",
+  "engine": "1",
+  "blind": "0",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "one-step stem-output change slope: A +0.001 +- 0.016 (init), +0.034 +- 0.021 (trained); B +0.001 +- 0.016, +0.029 +- 0.017; mixed controls at init -0.998 +- 0.016 and +0.948 +- 0.016",
+  "class": "EQ"
+ },
+ {
+  "case": "resnet_bn",
+  "id": "conv1.weight:wd:width",
+  "engine": "-1",
+  "blind": "0",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "trained decay/update ratio slope: A -0.034 +- 0.021, B -0.029 +- 0.017; mixed controls +0.693 +- 0.020 and +0.238 +- 0.021",
+  "class": "EQ"
+ },
+ {
+  "case": "unet",
+  "id": "down.1.blocks.*.attn.q.weight|eps_init|width",
+  "engine": "-5/4",
+  "blind": "-3/4",
+  "winner": "engine",
+  "confidence": "medium",
+  "measured": "-1.27 +- 0.04 (rms steps 2-30)",
+  "class": "W"
+ },
+ {
+  "case": "unet",
+  "id": "down.1.blocks.*.attn.q.weight|eps_trained|width",
+  "engine": "-5/4",
+  "blind": "-3/4",
+  "winner": "blind",
+  "confidence": "high",
+  "measured": "-0.74 +- 0.02 (steps 400-600)",
+  "class": "B2"
+ },
+ {
+  "case": "unet",
+  "id": "down.1.blocks.*.attn.q.bias|eps_init|width",
+  "engine": "-5/4",
+  "blind": "-3/4",
+  "winner": "engine",
+  "confidence": "medium",
+  "measured": "-1.21 +- 0.06 (rms steps 2-30)",
+  "class": "W"
+ },
+ {
+  "case": "unet",
+  "id": "down.1.blocks.*.attn.q.bias|eps_trained|width",
+  "engine": "-5/4",
+  "blind": "-3/4",
+  "winner": "blind",
+  "confidence": "high",
+  "measured": "-0.72 +- 0.02 (steps 400-600)",
+  "class": "B2"
+ },
+ {
+  "case": "unet",
+  "id": "down.1.blocks.*.attn.k.weight|eps_init|width",
+  "engine": "-5/4",
+  "blind": "-3/4",
+  "winner": "engine",
+  "confidence": "medium",
+  "measured": "-1.27 +- 0.04 (rms steps 2-30)",
+  "class": "W"
+ },
+ {
+  "case": "unet",
+  "id": "down.1.blocks.*.attn.k.weight|eps_trained|width",
+  "engine": "-5/4",
+  "blind": "-3/4",
+  "winner": "blind",
+  "confidence": "high",
+  "measured": "-0.75 +- 0.02 (steps 400-600)",
+  "class": "B2"
+ },
+ {
+  "case": "unet",
+  "id": "down.1.blocks.*.attn.k.bias|lr|width",
+  "engine": "zero-gradient",
+  "blind": "-1/4",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "no slope: gradient is round-off (1e-12 to 1.5e-9, vs 1e-5 to 1e-4 for q.bias)",
+  "class": "EQ"
+ },
+ {
+  "case": "unet",
+  "id": "down.1.blocks.*.attn.k.bias|lr|depth",
+  "engine": "zero-gradient",
+  "blind": "0",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "no slope: gradient is round-off (2e-12 to 2e-11) at depth 1-8",
+  "class": "EQ"
+ },
+ {
+  "case": "unet",
+  "id": "down.1.blocks.*.attn.k.bias|eps_init|width",
+  "engine": "zero-gradient",
+  "blind": "-3/4",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "no slope: gradient is round-off from the first step at all widths",
+  "class": "EQ"
+ },
+ {
+  "case": "unet",
+  "id": "down.1.blocks.*.attn.k.bias|eps_init|depth",
+  "engine": "zero-gradient",
+  "blind": "-1",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "no slope: gradient is round-off at depth 1-8",
+  "class": "EQ"
+ },
+ {
+  "case": "unet",
+  "id": "down.1.blocks.*.attn.k.bias|eps_trained|width",
+  "engine": "zero-gradient",
+  "blind": "-3/4",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "no slope: gradient is round-off after 600 steps at all widths",
+  "class": "EQ"
+ },
+ {
+  "case": "unet",
+  "id": "down.1.blocks.*.attn.k.bias|eps_trained|depth",
+  "engine": "zero-gradient",
+  "blind": "-1",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "no slope: gradient is round-off after training at depth 1-8",
+  "class": "EQ"
+ },
+ {
+  "case": "unet",
+  "id": "down.1.blocks.*.attn.k.bias|wd|width",
+  "engine": "zero-gradient",
+  "blind": "1/4",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "no slope: output change per unit k.bias perturbation is 1e-7 (round-off) vs 1e-3 to 2e-2 for q.bias",
+  "class": "EQ"
+ },
+ {
+  "case": "unet",
+  "id": "down.1.blocks.*.attn.k.bias|wd|depth",
+  "engine": "zero-gradient",
+  "blind": "0",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "no slope: output change per unit k.bias perturbation is 1e-7 (round-off) at depth 1-8",
+  "class": "EQ"
+ },
+ {
+  "case": "unet",
+  "id": "mid_attn.q.weight|eps_init|width",
+  "engine": "-5/4",
+  "blind": "-3/4",
+  "winner": "engine",
+  "confidence": "medium",
+  "measured": "-1.26 +- 0.04 (rms steps 2-30)",
+  "class": "W"
+ },
+ {
+  "case": "unet",
+  "id": "mid_attn.q.weight|eps_trained|width",
+  "engine": "-5/4",
+  "blind": "-3/4",
+  "winner": "blind",
+  "confidence": "high",
+  "measured": "-0.70 +- 0.03 (steps 400-600)",
+  "class": "B2"
+ },
+ {
+  "case": "unet",
+  "id": "mid_attn.q.bias|eps_init|width",
+  "engine": "-5/4",
+  "blind": "-3/4",
+  "winner": "engine",
+  "confidence": "medium",
+  "measured": "-1.13 +- 0.04 (rms steps 2-30)",
+  "class": "W"
+ },
+ {
+  "case": "unet",
+  "id": "mid_attn.q.bias|eps_trained|width",
+  "engine": "-5/4",
+  "blind": "-3/4",
+  "winner": "blind",
+  "confidence": "high",
+  "measured": "-0.68 +- 0.03 (steps 400-600)",
+  "class": "B2"
+ },
+ {
+  "case": "unet",
+  "id": "mid_attn.k.weight|eps_init|width",
+  "engine": "-5/4",
+  "blind": "-3/4",
+  "winner": "engine",
+  "confidence": "medium",
+  "measured": "-1.24 +- 0.04 (rms steps 2-30)",
+  "class": "W"
+ },
+ {
+  "case": "unet",
+  "id": "mid_attn.k.weight|eps_trained|width",
+  "engine": "-5/4",
+  "blind": "-3/4",
+  "winner": "blind",
+  "confidence": "high",
+  "measured": "-0.71 +- 0.03 (steps 400-600)",
+  "class": "B2"
+ },
+ {
+  "case": "unet",
+  "id": "mid_attn.k.bias|lr|width",
+  "engine": "zero-gradient",
+  "blind": "-1/4",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "no slope: gradient is round-off (1e-12 to 3e-10, vs 4e-6 to 8e-5 for q.bias)",
+  "class": "EQ"
+ },
+ {
+  "case": "unet",
+  "id": "mid_attn.k.bias|lr|depth",
+  "engine": "zero-gradient",
+  "blind": "0",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "no slope: gradient is round-off (about 1.3e-11) at depth 1-8",
+  "class": "EQ"
+ },
+ {
+  "case": "unet",
+  "id": "mid_attn.k.bias|eps_init|width",
+  "engine": "zero-gradient",
+  "blind": "-3/4",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "no slope: gradient is round-off from the first step at all widths",
+  "class": "EQ"
+ },
+ {
+  "case": "unet",
+  "id": "mid_attn.k.bias|eps_init|depth",
+  "engine": "zero-gradient",
+  "blind": "0",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "no slope: gradient is round-off at depth 1-8",
+  "class": "EQ"
+ },
+ {
+  "case": "unet",
+  "id": "mid_attn.k.bias|eps_trained|width",
+  "engine": "zero-gradient",
+  "blind": "-3/4",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "no slope: gradient is round-off after 600 steps at all widths",
+  "class": "EQ"
+ },
+ {
+  "case": "unet",
+  "id": "mid_attn.k.bias|eps_trained|depth",
+  "engine": "zero-gradient",
+  "blind": "0",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "no slope: gradient is round-off after training at depth 1-8",
+  "class": "EQ"
+ },
+ {
+  "case": "unet",
+  "id": "mid_attn.k.bias|wd|width",
+  "engine": "zero-gradient",
+  "blind": "1/4",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "no slope: output change per unit k.bias perturbation is 1e-7 (round-off) vs 2e-3 to 1e-2 for q.bias",
+  "class": "EQ"
+ },
+ {
+  "case": "unet",
+  "id": "mid_attn.k.bias|wd|depth",
+  "engine": "zero-gradient",
+  "blind": "0",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "no slope: output change per unit k.bias perturbation is 1e-7 (round-off) at depth 1-8",
+  "class": "EQ"
+ },
+ {
+  "case": "unet",
+  "id": "up.0.blocks.*.attn.q.weight|eps_init|width",
+  "engine": "-5/4",
+  "blind": "-3/4",
+  "winner": "engine",
+  "confidence": "medium",
+  "measured": "-1.31 +- 0.04 (rms steps 2-30)",
+  "class": "W"
+ },
+ {
+  "case": "unet",
+  "id": "up.0.blocks.*.attn.q.weight|eps_trained|width",
+  "engine": "-5/4",
+  "blind": "-3/4",
+  "winner": "blind",
+  "confidence": "high",
+  "measured": "-0.74 +- 0.03 (steps 400-600)",
+  "class": "B2"
+ },
+ {
+  "case": "unet",
+  "id": "up.0.blocks.*.attn.q.bias|eps_init|width",
+  "engine": "-5/4",
+  "blind": "-3/4",
+  "winner": "engine",
+  "confidence": "medium",
+  "measured": "-1.19 +- 0.04 (rms steps 2-30)",
+  "class": "W"
+ },
+ {
+  "case": "unet",
+  "id": "up.0.blocks.*.attn.q.bias|eps_trained|width",
+  "engine": "-5/4",
+  "blind": "-3/4",
+  "winner": "blind",
+  "confidence": "high",
+  "measured": "-0.72 +- 0.03 (steps 400-600)",
+  "class": "B2"
+ },
+ {
+  "case": "unet",
+  "id": "up.0.blocks.*.attn.k.weight|eps_init|width",
+  "engine": "-5/4",
+  "blind": "-3/4",
+  "winner": "engine",
+  "confidence": "medium",
+  "measured": "-1.30 +- 0.04 (rms steps 2-30)",
+  "class": "W"
+ },
+ {
+  "case": "unet",
+  "id": "up.0.blocks.*.attn.k.weight|eps_trained|width",
+  "engine": "-5/4",
+  "blind": "-3/4",
+  "winner": "blind",
+  "confidence": "high",
+  "measured": "-0.74 +- 0.03 (steps 400-600)",
+  "class": "B2"
+ },
+ {
+  "case": "unet",
+  "id": "up.0.blocks.*.attn.k.bias|lr|width",
+  "engine": "zero-gradient",
+  "blind": "-1/4",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "no slope: gradient is round-off (1e-12 to 3e-10, vs 4e-6 to 1e-4 for q.bias)",
+  "class": "EQ"
+ },
+ {
+  "case": "unet",
+  "id": "up.0.blocks.*.attn.k.bias|lr|depth",
+  "engine": "zero-gradient",
+  "blind": "0",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "no slope: gradient is round-off (2e-12 to 2e-11) at depth 1-8",
+  "class": "EQ"
+ },
+ {
+  "case": "unet",
+  "id": "up.0.blocks.*.attn.k.bias|eps_init|width",
+  "engine": "zero-gradient",
+  "blind": "-3/4",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "no slope: gradient is round-off from the first step at all widths",
+  "class": "EQ"
+ },
+ {
+  "case": "unet",
+  "id": "up.0.blocks.*.attn.k.bias|eps_init|depth",
+  "engine": "zero-gradient",
+  "blind": "-1",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "no slope: gradient is round-off at depth 1-8",
+  "class": "EQ"
+ },
+ {
+  "case": "unet",
+  "id": "up.0.blocks.*.attn.k.bias|eps_trained|width",
+  "engine": "zero-gradient",
+  "blind": "-3/4",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "none",
+  "class": "EQ"
+ },
+ {
+  "case": "unet",
+  "id": "up.0.blocks.*.attn.k.bias|eps_trained|depth",
+  "engine": "zero-gradient",
+  "blind": "-1",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "none",
+  "class": "EQ"
+ },
+ {
+  "case": "unet",
+  "id": "up.0.blocks.*.attn.k.bias|wd|width",
+  "engine": "zero-gradient",
+  "blind": "1/4",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "no slope: output change per unit k.bias perturbation is 1e-7 (round-off) vs 1e-3 to 1e-2 for q.bias",
+  "class": "EQ"
+ },
+ {
+  "case": "unet",
+  "id": "up.0.blocks.*.attn.k.bias|wd|depth",
+  "engine": "zero-gradient",
+  "blind": "0",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "no slope: output change per unit k.bias perturbation is 1e-7 (round-off) at depth 1-8",
+  "class": "EQ"
+ },
+ {
+  "case": "unet_adafactor",
+  "id": "down.1.blocks.*.attn.k.bias:lr:width",
+  "engine": "n/a",
+  "blind": "-1/4",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "k.bias grad RMS slope +0.01 +- 0.38 (f32), +0.20 +- 0.38 (f64); rounding floor, ~1e-7 (f32) / ~1e-15 (f64) of q.bias grad",
+  "class": "EQ"
+ },
+ {
+  "case": "unet_adafactor",
+  "id": "down.1.blocks.*.attn.k.bias:lr:depth",
+  "engine": "n/a",
+  "blind": "0",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "k.bias grad RMS slope -0.41 +- 0.14 (f32), -0.10 +- 0.11 (f64); rounding floor",
+  "class": "EQ"
+ },
+ {
+  "case": "unet_adafactor",
+  "id": "down.1.blocks.*.attn.k.bias:eps_init:width",
+  "engine": "n/a",
+  "blind": "-5/2",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "quantity eps is added to (g^2) is rounding noise: g RMS 3e-12..1.5e-11 (f32), 6e-21..4e-20 (f64), slope +0.01 +- 0.38 / +0.20 +- 0.38",
+  "class": "EQ"
+ },
+ {
+  "case": "unet_adafactor",
+  "id": "down.1.blocks.*.attn.k.bias:eps_init:depth",
+  "engine": "n/a",
+  "blind": "-2",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "g RMS slope -0.41 +- 0.14 (f32), -0.10 +- 0.11 (f64); rounding floor",
+  "class": "EQ"
+ },
+ {
+  "case": "unet_adafactor",
+  "id": "down.1.blocks.*.attn.k.bias:eps_trained:width",
+  "engine": "n/a",
+  "blind": "-3/2",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "after 10 training steps g RMS slope +0.01 +- 0.38 (f32), +0.20 +- 0.38 (f64); rounding floor",
+  "class": "EQ"
+ },
+ {
+  "case": "unet_adafactor",
+  "id": "down.1.blocks.*.attn.k.bias:eps_trained:depth",
+  "engine": "n/a",
+  "blind": "-2",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "g RMS slope -0.41 +- 0.14 (f32), -0.10 +- 0.11 (f64); rounding floor",
+  "class": "EQ"
+ },
+ {
+  "case": "unet_adafactor",
+  "id": "down.1.blocks.*.attn.k.bias:wd:width",
+  "engine": "n/a",
+  "blind": "1/4",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "output change from k.bias + N(0,1): 1.1e-7..1.9e-7 relative (f32), ~3e-16 (f64), slope +0.11 +- 0.10 / +0.04 +- 0.04; q.bias reference ~1e-2",
+  "class": "EQ"
+ },
+ {
+  "case": "unet_adafactor",
+  "id": "down.1.blocks.*.attn.k.bias:wd:depth",
+  "engine": "n/a",
+  "blind": "0",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "output change from k.bias + N(0,1): slope +0.05 +- 0.03 (f32), +0.08 +- 0.03 (f64), at rounding floor",
+  "class": "EQ"
+ },
+ {
+  "case": "unet_adafactor",
+  "id": "mid_attn.k.bias:lr:width",
+  "engine": "n/a",
+  "blind": "-1/4",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "k.bias grad RMS slope -0.25 +- 0.33 (f32), +0.15 +- 0.20 (f64); rounding floor, ~1e-7 / ~1e-15 of q.bias grad",
+  "class": "EQ"
+ },
+ {
+  "case": "unet_adafactor",
+  "id": "mid_attn.k.bias:lr:depth",
+  "engine": "n/a",
+  "blind": "0",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "k.bias grad RMS slope -0.24 +- 0.20 (f32), -0.30 +- 0.13 (f64); rounding floor",
+  "class": "EQ"
+ },
+ {
+  "case": "unet_adafactor",
+  "id": "mid_attn.k.bias:eps_init:width",
+  "engine": "n/a",
+  "blind": "-5/2",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "g RMS 2e-12..9e-12 (f32), 6e-21..1.4e-20 (f64), slope -0.25 +- 0.33 / +0.15 +- 0.20",
+  "class": "EQ"
+ },
+ {
+  "case": "unet_adafactor",
+  "id": "mid_attn.k.bias:eps_init:depth",
+  "engine": "n/a",
+  "blind": "0",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "g RMS slope -0.24 +- 0.20 (f32), -0.30 +- 0.13 (f64); rounding floor",
+  "class": "EQ"
+ },
+ {
+  "case": "unet_adafactor",
+  "id": "mid_attn.k.bias:eps_trained:width",
+  "engine": "n/a",
+  "blind": "-3/2",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "after 10 training steps g RMS slope -0.25 +- 0.33 (f32), +0.15 +- 0.20 (f64); rounding floor",
+  "class": "EQ"
+ },
+ {
+  "case": "unet_adafactor",
+  "id": "mid_attn.k.bias:eps_trained:depth",
+  "engine": "n/a",
+  "blind": "0",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "g RMS slope -0.24 +- 0.20 (f32), -0.30 +- 0.13 (f64); rounding floor",
+  "class": "EQ"
+ },
+ {
+  "case": "unet_adafactor",
+  "id": "mid_attn.k.bias:wd:width",
+  "engine": "n/a",
+  "blind": "1/4",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "output change from k.bias + N(0,1): 1.1e-7..1.8e-7 (f32), ~3e-16 (f64), slope +0.09 +- 0.10 / +0.02 +- 0.04; q.bias reference ~5e-3",
+  "class": "EQ"
+ },
+ {
+  "case": "unet_adafactor",
+  "id": "mid_attn.k.bias:wd:depth",
+  "engine": "n/a",
+  "blind": "0",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "output change from k.bias + N(0,1): slope +0.06 +- 0.02 (f32), +0.13 +- 0.04 (f64), at rounding floor",
+  "class": "EQ"
+ },
+ {
+  "case": "unet_adafactor",
+  "id": "up.0.blocks.*.attn.k.bias:lr:width",
+  "engine": "n/a",
+  "blind": "-1/4",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "k.bias grad RMS slope -0.41 +- 0.24 (f32), +0.38 +- 0.34 (f64); rounding floor, ~1e-7 / ~1e-15 of q.bias grad",
+  "class": "EQ"
+ },
+ {
+  "case": "unet_adafactor",
+  "id": "up.0.blocks.*.attn.k.bias:lr:depth",
+  "engine": "n/a",
+  "blind": "0",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "k.bias grad RMS slope -0.54 +- 0.15 (f32), -0.43 +- 0.11 (f64); rounding floor (tracks the overall gradient scale, magnitude 3e-12 / 5e-21)",
+  "class": "EQ"
+ },
+ {
+  "case": "unet_adafactor",
+  "id": "up.0.blocks.*.attn.k.bias:eps_init:width",
+  "engine": "n/a",
+  "blind": "-5/2",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "g RMS 3e-12..9e-12 (f32), 7e-21..3e-20 (f64), slope -0.41 +- 0.24 / +0.38 +- 0.34",
+  "class": "EQ"
+ },
+ {
+  "case": "unet_adafactor",
+  "id": "up.0.blocks.*.attn.k.bias:eps_init:depth",
+  "engine": "n/a",
+  "blind": "-2",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "g RMS slope -0.54 +- 0.15 (f32), -0.43 +- 0.11 (f64); rounding floor",
+  "class": "EQ"
+ },
+ {
+  "case": "unet_adafactor",
+  "id": "up.0.blocks.*.attn.k.bias:eps_trained:width",
+  "engine": "n/a",
+  "blind": "-3/2",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "after 10 training steps g RMS slope -0.41 +- 0.24 (f32), +0.38 +- 0.34 (f64); rounding floor",
+  "class": "EQ"
+ },
+ {
+  "case": "unet_adafactor",
+  "id": "up.0.blocks.*.attn.k.bias:eps_trained:depth",
+  "engine": "n/a",
+  "blind": "-2",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "g RMS slope -0.54 +- 0.15 (f32), -0.43 +- 0.11 (f64); rounding floor",
+  "class": "EQ"
+ },
+ {
+  "case": "unet_adafactor",
+  "id": "up.0.blocks.*.attn.k.bias:wd:width",
+  "engine": "n/a",
+  "blind": "1/4",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "output change from k.bias + N(0,1): 1.1e-7..1.7e-7 (f32), ~3e-16 (f64), slope +0.03 +- 0.09 / +0.02 +- 0.04; q.bias reference ~1e-2",
+  "class": "EQ"
+ },
+ {
+  "case": "unet_adafactor",
+  "id": "up.0.blocks.*.attn.k.bias:wd:depth",
+  "engine": "n/a",
+  "blind": "0",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "output change from k.bias + N(0,1): slope +0.06 +- 0.03 (f32), +0.10 +- 0.04 (f64), at rounding floor",
+  "class": "EQ"
+ },
+ {
+  "case": "vae",
+  "id": "encoder.inp.weight|eps_init|width",
+  "engine": "-1",
+  "blind": "-3/2",
+  "winner": "blind",
+  "confidence": "high",
+  "measured": "-1.49 +- 0.01 at init (drifts to -0.98 +- 0.02 by step 30)",
+  "class": "N1"
+ },
+ {
+  "case": "vae",
+  "id": "encoder.inp.bias|eps_init|width",
+  "engine": "-1",
+  "blind": "-3/2",
+  "winner": "blind",
+  "confidence": "high",
+  "measured": "-1.48 +- 0.03 at init (-1.03 +- 0.03 by step 30)",
+  "class": "N1"
+ },
+ {
+  "case": "vae",
+  "id": "encoder.blocks.*.norm.weight|eps_init|width",
+  "engine": "-1",
+  "blind": "-3/2",
+  "winner": "blind",
+  "confidence": "high",
+  "measured": "-1.50 +- 0.02 at init (-1.05 +- 0.02 by step 30)",
+  "class": "N1"
+ },
+ {
+  "case": "vae",
+  "id": "encoder.blocks.*.norm.bias|eps_init|width",
+  "engine": "-1",
+  "blind": "-3/2",
+  "winner": "blind",
+  "confidence": "high",
+  "measured": "-1.49 +- 0.02 at init (-1.07 +- 0.02 by step 30)",
+  "class": "N1"
+ },
+ {
+  "case": "vae",
+  "id": "encoder.blocks.*.fc1.weight|eps_init|width",
+  "engine": "-1",
+  "blind": "-3/2",
+  "winner": "blind",
+  "confidence": "high",
+  "measured": "-1.50 +- 0.01 at init (-1.01 +- 0.02 by step 30)",
+  "class": "N1"
+ },
+ {
+  "case": "vae",
+  "id": "encoder.blocks.*.fc1.bias|eps_init|width",
+  "engine": "-1",
+  "blind": "-3/2",
+  "winner": "blind",
+  "confidence": "high",
+  "measured": "-1.50 +- 0.02 at init (-1.03 +- 0.02 by step 30)",
+  "class": "N1"
+ },
+ {
+  "case": "vae",
+  "id": "encoder.blocks.*.fc2.weight|eps_init|width",
+  "engine": "-1",
+  "blind": "-3/2",
+  "winner": "blind",
+  "confidence": "high",
+  "measured": "-1.49 +- 0.02 at init (-1.03 +- 0.02 by step 30)",
+  "class": "N1"
+ },
+ {
+  "case": "vae",
+  "id": "encoder.blocks.*.fc2.bias|eps_init|width",
+  "engine": "-1",
+  "blind": "-3/2",
+  "winner": "blind",
+  "confidence": "high",
+  "measured": "-1.48 +- 0.03 at init (-1.05 +- 0.03 by step 30)",
+  "class": "N1"
+ },
+ {
+  "case": "vae",
+  "id": "encoder.norm.weight|eps_init|width",
+  "engine": "-1",
+  "blind": "-3/2",
+  "winner": "blind",
+  "confidence": "high",
+  "measured": "-1.58 +- 0.02 at init (slightly steeper than -3/2, pre-asymptotic; -0.99 +- 0.02 by step 30)",
+  "class": "N1"
+ },
+ {
+  "case": "vae",
+  "id": "encoder.norm.bias|eps_init|width",
+  "engine": "-1",
+  "blind": "-3/2",
+  "winner": "blind",
+  "confidence": "high",
+  "measured": "-1.49 +- 0.04 at init (-1.06 +- 0.03 by step 30)",
+  "class": "N1"
+ },
+ {
+  "case": "vae",
+  "id": "encoder.logvar.weight|eps_init|width",
+  "engine": "0",
+  "blind": "-1/2",
+  "winner": "blind",
+  "confidence": "high",
+  "measured": "-0.48 +- 0.02 at init (-0.04 +- 0.02 by step 30)",
+  "class": "N1"
+ },
+ {
+  "case": "vae",
+  "id": "encoder.logvar.bias|eps_init|width",
+  "engine": "0",
+  "blind": "-1/2",
+  "winner": "blind",
+  "confidence": "high",
+  "measured": "-0.52 +- 0.04 at init (-0.05 +- 0.04 by step 30)",
+  "class": "N1"
+ },
+ {
+  "case": "vit_ls",
+  "id": "blocks.*.attn.qkv.weight|init_std|width",
+  "engine": "-3/4",
+  "blind": "-1/2",
+  "winner": "engine",
+  "confidence": "medium",
+  "measured": "trained attn-branch output vs width: A-scheme -0.313 +- 0.031, B-scheme -0.002 +- 0.028 (init q coord: A -0.002, B -0.252 by construction)",
+  "class": "W"
+ },
+ {
+  "case": "vit_ls",
+  "id": "blocks.*.attn.qkv.weight|lr|width",
+  "engine": "-1/4",
+  "blind": "-1/2",
+  "winner": "engine",
+  "confidence": "high",
+  "measured": "B-state per-unit-lr: dlogit(q/k rows) +0.287 +- 0.030, dbranch(v rows) +0.258 +- 0.025; A-state: +0.221 +- 0.018 and -0.044 +- 0.031",
+  "class": "W"
+ },
+ {
+  "case": "vit_ls",
+  "id": "blocks.*.attn.qkv.weight|eps_init|width",
+  "engine": "1/4",
+  "blind": "0",
+  "winner": "engine",
+  "confidence": "medium",
+  "measured": "|G_qkv|_F at init: B-state +0.173 +- 0.026 (pre-asymptotic), A-state -0.077 +- 0.026",
+  "class": "W"
+ },
+ {
+  "case": "vit_ls",
+  "id": "blocks.*.attn.qkv.weight|eps_trained|width",
+  "engine": "1/4",
+  "blind": "1/2",
+  "winner": "engine",
+  "confidence": "medium",
+  "measured": "B-state trained |G| +0.320 +- 0.035 (q/k/v parts +0.35/+0.32/+0.32), |M| at 80 steps +0.222 +- 0.064; A-state |G| -0.004 +- 0.035",
+  "class": "W"
+ },
+ {
+  "case": "vit_ls",
+  "id": "blocks.*.attn.qkv.weight|wd|width",
+  "engine": "1/4",
+  "blind": "0",
+  "winner": "engine",
+  "confidence": "high",
+  "measured": "B-state trained: decay effect on q -0.220 +- 0.008 vs update +0.027 +- 0.028 (wd +0.25); on logits +0.052 +- 0.021 vs +0.287 +- 0.030 (wd +0.24)",
+  "class": "W"
+ },
+ {
+  "case": "vit_ls",
+  "id": "blocks.*.attn.qkv.bias|lr|width",
+  "engine": "-1/4",
+  "blind": "-1/2",
+  "winner": "engine",
+  "confidence": "high",
+  "measured": "B-state trained per-unit-lr: dlogit(bias q slice) +0.289 +- 0.015, dbranch(bias v slice) +0.267 +- 0.025",
+  "class": "W"
+ },
+ {
+  "case": "vit_ls",
+  "id": "blocks.*.attn.qkv.bias|eps_init|width",
+  "engine": "-5/4",
+  "blind": "-1",
+  "winner": "engine",
+  "confidence": "medium",
+  "measured": "B-state init bias-grad rms: q slice -1.300 +- 0.049, v slice -0.804 +- 0.045; key slice ~1e-21",
+  "class": "W"
+ },
+ {
+  "case": "vit_ls",
+  "id": "blocks.*.attn.qkv.bias|eps_trained|width",
+  "engine": "-5/4",
+  "blind": "-1/2",
+  "winner": "neither",
+  "confidence": "medium",
+  "measured": "B-state trained (30 steps) bias-grad rms: q slice -0.649 +- 0.065, v slice -0.720 +- 0.038 (80 steps, noisy: -0.94 +- 0.26, -0.79 +- 0.20)",
+  "class": "B2"
+ },
+ {
+  "case": "vit_ls",
+  "id": "blocks.*.attn.qkv.bias|wd|width",
+  "engine": "1/4",
+  "blind": "1/2",
+  "winner": "engine",
+  "confidence": "medium",
+  "measured": "trained bias rms: B-state -0.214 +- 0.017 (q), -0.233 +- 0.026 (v); A-state -0.490 +- 0.016",
+  "class": "W"
+ },
+ {
+  "case": "vit_ls",
+  "id": "blocks.*.attn.proj.weight|init_std|width",
+  "engine": "-1/4",
+  "blind": "-1/2",
+  "winner": "engine",
+  "confidence": "medium",
+  "measured": "init branch output slope +0.001 +- 0.017 under both (inconclusive at init); trained branch: B -0.002 +- 0.028, A -0.313 +- 0.031",
+  "class": "W"
+ },
+ {
+  "case": "vit_ls",
+  "id": "blocks.*.attn.proj.weight|lr|width",
+  "engine": "1/4",
+  "blind": "0",
+  "winner": "engine",
+  "confidence": "high",
+  "measured": "B-state per-unit-lr dbranch(proj): init -0.248 +- 0.027, trained -0.253 +- 0.034",
+  "class": "W"
+ },
+ {
+  "case": "vit_ls",
+  "id": "blocks.*.attn.proj.weight|eps_init|width",
+  "engine": "-1/4",
+  "blind": "0",
+  "winner": "engine",
+  "confidence": "high",
+  "measured": "|G_proj|_F at init: B-state -0.289 +- 0.028, A-state -0.039 +- 0.028",
+  "class": "W"
+ },
+ {
+  "case": "vit_ls",
+  "id": "blocks.*.attn.proj.weight|eps_trained|width",
+  "engine": "-1/4",
+  "blind": "0",
+  "winner": "engine",
+  "confidence": "medium",
+  "measured": "B-state trained |G| -0.179 +- 0.035, |M| -0.190 +- 0.036 (80 steps |M| -0.283 +- 0.052)",
+  "class": "W"
+ },
+ {
+  "case": "vit_ls",
+  "id": "blocks.*.attn.proj.weight|wd|width",
+  "engine": "-1/4",
+  "blind": "0",
+  "winner": "engine",
+  "confidence": "high",
+  "measured": "B-state trained: decay effect on branch -0.002 +- 0.029 vs update per lr -0.253 +- 0.034 (wd -0.25)",
+  "class": "W"
+ },
+ {
+  "case": "vit_ls",
+  "id": "patch_embed.weight|eps_init|depth",
+  "engine": "0",
+  "blind": "-1/2",
+  "winner": "blind",
+  "confidence": "medium",
+  "measured": "|G|_F vs depth: step 1 -0.482 +- 0.015, step 2 -0.376 +- 0.016, step 4 -0.215 +- 0.020, step 8 -0.159 +- 0.024",
+  "class": "N3"
+ },
+ {
+  "case": "vit_ls",
+  "id": "patch_embed.bias|eps_init|depth",
+  "engine": "0",
+  "blind": "-1/2",
+  "winner": "blind",
+  "confidence": "medium",
+  "measured": "rms bias grad vs depth: step 1 -0.497 +- 0.030, step 2 -0.386 +- 0.026, step 4 -0.203 +- 0.032, step 8 -0.159 +- 0.037",
+  "class": "N3"
+ },
+ {
+  "case": "vit_ls_shampoo",
+  "id": "patch_embed.weight:eps_init:depth",
+  "engine": "0",
+  "blind": "-1",
+  "winner": "blind",
+  "confidence": "medium",
+  "measured": "-1.017 +- 0.022 (Gram, init); -0.69 +- 0.03 after 1 step, -0.19 +- 0.03 after 20",
+  "class": "N3"
+ },
+ {
+  "case": "vit_ls_shampoo",
+  "id": "patch_embed.bias:eps_init:depth",
+  "engine": "0",
+  "blind": "-1/2",
+  "winner": "blind",
+  "confidence": "medium",
+  "measured": "-0.504 +- 0.010 (rms g, init); -0.36 +- 0.03 after 1 step",
+  "class": "N3"
+ },
+ {
+  "case": "vit_ls_shampoo",
+  "id": "pos_embed:eps_init:depth",
+  "engine": "0",
+  "blind": "-1",
+  "winner": "blind",
+  "confidence": "medium",
+  "measured": "top eigenvalue -0.032 +- 0.011; other eigenvalues -1.009 +- 0.020",
+  "class": "N3"
+ },
+ {
+  "case": "vit_ls_shampoo",
+  "id": "blocks.*.attn.qkv.weight:init_std:width",
+  "engine": "-3/4",
+  "blind": "-1/2",
+  "winner": "engine",
+  "confidence": "medium",
+  "measured": "under B: q/k/v coords -0.25 +- 0.01, logit spread -0.49 +- 0.01, proj output +0.01 +- 0.02; under A's cells a qkv step's effect on the branch output via v decays as -0.46 +- 0.02",
+  "class": "W"
+ },
+ {
+  "case": "vit_ls_shampoo",
+  "id": "blocks.*.attn.qkv.weight:lr:width",
+  "engine": "-1/4",
+  "blind": "-1/2",
+  "winner": "engine",
+  "confidence": "medium",
+  "measured": "under B per unit lr: logits +0.27 +- 0.03, v-path branch +0.249 +- 0.012; under A per unit lr: logits +0.41 +- 0.05, v-path +0.04 +- 0.02",
+  "class": "W"
+ },
+ {
+  "case": "vit_ls_shampoo",
+  "id": "blocks.*.attn.qkv.weight:eps_init:width",
+  "engine": "1/2",
+  "blind": "0",
+  "winner": "engine",
+  "confidence": "medium",
+  "measured": "+0.56 +- 0.05 (typical Gram eigenvalue, B's init); q/k-slice part alone -0.43 +- 0.06",
+  "class": "W"
+ },
+ {
+  "case": "vit_ls_shampoo",
+  "id": "blocks.*.attn.qkv.weight:eps_trained:width",
+  "engine": "1/2",
+  "blind": "1",
+  "winner": "engine",
+  "confidence": "medium",
+  "measured": "+0.535 +- 0.08 (depth 1), +0.47 +- 0.15 (depth 3); q/k and v slices both about +0.5",
+  "class": "W"
+ },
+ {
+  "case": "vit_ls_shampoo",
+  "id": "blocks.*.attn.qkv.weight:wd:width",
+  "engine": "1/4",
+  "blind": "0",
+  "winner": "engine",
+  "confidence": "medium",
+  "measured": "+0.266 +- 0.003 (trained, on qkv output coords), +0.253 +- 0.005 at depth 3",
+  "class": "W"
+ },
+ {
+  "case": "vit_ls_shampoo",
+  "id": "blocks.*.attn.qkv.bias:lr:width",
+  "engine": "-1/4",
+  "blind": "-1/2",
+  "winner": "engine",
+  "confidence": "medium",
+  "measured": "under B per unit lr: logits +0.255 +- 0.043, branch +0.250 +- 0.038; under A's cells the branch effect of a bias step decays as -0.485 +- 0.020",
+  "class": "W"
+ },
+ {
+  "case": "vit_ls_shampoo",
+  "id": "blocks.*.attn.qkv.bias:eps_init:width",
+  "engine": "-5/4",
+  "blind": "-1",
+  "winner": "engine",
+  "confidence": "low",
+  "measured": "q rows -1.20 +- 0.02 (last three sizes -1.30 +- 0.03); v rows -0.73 +- 0.04; whole tensor rms -0.73 +- 0.04",
+  "class": "W"
+ },
+ {
+  "case": "vit_ls_shampoo",
+  "id": "blocks.*.attn.qkv.bias:eps_trained:width",
+  "engine": "-5/4",
+  "blind": "-1/2",
+  "winner": "neither",
+  "confidence": "medium",
+  "measured": "-0.715 +- 0.045 (depth 1; v rows -0.72, q rows -0.66); -0.54 +- 0.20 at depth 3",
+  "class": "B2"
+ },
+ {
+  "case": "vit_ls_shampoo",
+  "id": "blocks.*.attn.qkv.bias:wd:width",
+  "engine": "1/4",
+  "blind": "1/2",
+  "winner": "engine",
+  "confidence": "medium",
+  "measured": "+0.215 +- 0.008 (last three sizes +0.251 +- 0.015), inconclusive on its own because it follows lr by construction",
+  "class": "W"
+ },
+ {
+  "case": "vit_ls_shampoo",
+  "id": "blocks.*.attn.proj.weight:init_std:width",
+  "engine": "-1/4",
+  "blind": "-1/2",
+  "winner": "engine",
+  "confidence": "medium",
+  "measured": "proj output coords +0.011 +- 0.015 at init and -0.040 +- 0.007 trained with std n^-1/4 reading v coords of n^-1/4",
+  "class": "W"
+ },
+ {
+  "case": "vit_ls_shampoo",
+  "id": "blocks.*.attn.proj.weight:lr:width",
+  "engine": "1/4",
+  "blind": "0",
+  "winner": "engine",
+  "confidence": "medium",
+  "measured": "per unit lr -0.273 +- 0.008; at B's lr -0.023 +- 0.008",
+  "class": "W"
+ },
+ {
+  "case": "vit_ls_shampoo",
+  "id": "blocks.*.attn.proj.weight:eps_init:width",
+  "engine": "-1/2",
+  "blind": "0",
+  "winner": "engine",
+  "confidence": "medium",
+  "measured": "-0.46 +- 0.05 (depth 1), -0.48 +- 0.06 (depth 3)",
+  "class": "W"
+ },
+ {
+  "case": "vit_ls_shampoo",
+  "id": "blocks.*.attn.proj.weight:eps_trained:width",
+  "engine": "-1/2",
+  "blind": "0",
+  "winner": "engine",
+  "confidence": "medium",
+  "measured": "-0.525 +- 0.048 (depth 1), -0.56 +- 0.13 (depth 3)",
+  "class": "W"
+ },
+ {
+  "case": "vit_ls_shampoo",
+  "id": "blocks.*.attn.proj.weight:wd:width",
+  "engine": "-1/4",
+  "blind": "0",
+  "winner": "engine",
+  "confidence": "medium",
+  "measured": "-0.233 +- 0.002 (last three sizes -0.244 +- 0.005)",
+  "class": "W"
+ },
+ {
+  "case": "vit_ls_soap",
+  "id": "patch_embed.weight:eps_init:depth",
+  "engine": "0",
+  "blind": "-1/2",
+  "winner": "blind",
+  "confidence": "high",
+  "measured": "-0.459 +- 0.023 (n=32), -0.513 +- 0.015 (n=128)",
+  "class": "N3"
+ },
+ {
+  "case": "vit_ls_soap",
+  "id": "patch_embed.bias:eps_init:depth",
+  "engine": "0",
+  "blind": "-1/2",
+  "winner": "blind",
+  "confidence": "high",
+  "measured": "-0.465 +- 0.043 (n=32), -0.510 +- 0.025 (n=128)",
+  "class": "N3"
+ },
+ {
+  "case": "vit_ls_soap",
+  "id": "blocks.*.attn.qkv.weight:eps_init:width",
+  "engine": "-1/4",
+  "blind": "1/4",
+  "winner": "blind",
+  "confidence": "high",
+  "measured": "+0.242 +- 0.027 (query-row block alone: -0.279 +- 0.054)",
+  "class": "N2"
+ },
+ {
+  "case": "vit_ls_soap",
+  "id": "blocks.*.attn.qkv.weight:eps_trained:width",
+  "engine": "-1/4",
+  "blind": "1/4",
+  "winner": "blind",
+  "confidence": "high",
+  "measured": "+0.309 +- 0.023, +0.247 +- 0.019, +0.239 +- 0.034 (three training configs)",
+  "class": "N2"
+ },
+ {
+  "case": "vit_ls_soap",
+  "id": "blocks.*.attn.qkv.bias:eps_init:width",
+  "engine": "-5/4",
+  "blind": "-3/4",
+  "winner": "convention",
+  "confidence": "medium",
+  "measured": "value rows -0.761 +- 0.035; query rows -1.279 +- 0.054; all rows rms -0.761 +- 0.035",
+  "class": "CV"
+ },
+ {
+  "case": "vit_ls_soap",
+  "id": "blocks.*.attn.qkv.bias:eps_trained:width",
+  "engine": "-5/4",
+  "blind": "-3/4",
+  "winner": "blind",
+  "confidence": "medium",
+  "measured": "all rows -0.660 +- 0.034, -0.688 +- 0.030, -0.689 +- 0.062; query rows -0.98 to -1.18 (pre-asymptotic)",
+  "class": "B2"
+ }
+]
