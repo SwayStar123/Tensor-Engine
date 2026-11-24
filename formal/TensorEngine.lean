@@ -114,3 +114,4 @@ import TensorEngine.Axioms.RoutedCount
 import TensorEngine.Axioms.Fixpoint
 import TensorEngine.Axioms.TP4Class
 import TensorEngine.Axioms.TP4ClassCert
+import TensorEngine.Axioms.TPRMT
