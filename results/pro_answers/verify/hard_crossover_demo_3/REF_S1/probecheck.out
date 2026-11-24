@@ -1,0 +1,119 @@
+cells total 195
+law cells 193 mean -0.007 sd 0.132
+  qkv 115 mean -0.003 sd 0.155 max|e| 0.73
+  rho>=10 140 mean -0.002 sd 0.039 max|e| 0.14
+  rho<10 53 mean -0.018 sd 0.243 max|e| 0.73
+  t>=8 103 mean -0.017 sd 0.177 max|e| 0.73
+ null P_G only mean 0.186 sd 0.376
+ null P_x only mean -2.431 sd 1.151
+qkv cells 115
+w1024_s1  t= 1 wq rho2    13.68±0.38 PG    34.3 Pxw     123 Pxu   122 law    36.1 meas    36.5 log2 +0.017
+w1024_s1  t= 1 wk rho2    13.44±0.49 PG    33.3 Pxw     139 Pxu   122 law    35.1 meas    36.3 log2 +0.045
+w1024_s1  t= 8 wq rho2     5.05±1.96 PG    53.7 Pxw     924 Pxu   127 law    63.6 meas    61.1 log2 -0.058
+w1024_s1  t=16 wq rho2    17.21±25.27 PG    32.3 Pxw    1615 Pxu   130 law    34.2 meas    34.3 log2 +0.007
+w1024_s2  t=16 wk rho2     0.04±0.03 PG    34.9 Pxw     132 Pxu   126 law   117.7 meas   112.1 log2 -0.071
+w1024_s3  t=16 wq rho2    30.18±67.71 PG    28.9 Pxw     235 Pxu   127 law    29.8 meas    28.4 log2 -0.069
+w256_s1   t= 0 wk rho2     9.75±0.46 PG    41.6 Pxw     137 Pxu   129 law    44.4 meas    43.7 log2 -0.025
+w256_s1   t= 1 wq rho2    16.85±0.40 PG    35.1 Pxw     125 Pxu   123 law    36.6 meas    37.4 log2 +0.033
+w256_s1   t=16 wv rho2    57.31±10.17 PG    44.2 Pxw     289 Pxu   131 law    44.8 meas    44.6 log2 -0.006
+w256_s1   t=32 wq rho2     6.78±0.26 PG   125.7 Pxw    2083 Pxu   129 law   143.0 meas   149.4 log2 +0.064
+w256_s2   t= 0 wv rho2    69.51±8.52 PG    32.0 Pxw     130 Pxu   127 law    32.3 meas    32.3 log2 +0.001
+w256_s2   t= 2 wv rho2   157.56±10.33 PG    32.1 Pxw     128 Pxu   129 law    32.3 meas    32.0 log2 -0.012
+w256_s2   t= 4 wv rho2   130.32±18.69 PG    32.2 Pxw     173 Pxu   126 law    32.4 meas    32.4 log2 +0.001
+w256_s2   t= 8 wk rho2     4.98±3.56 PG    29.9 Pxw     353 Pxu   129 law    35.3 meas    36.6 log2 +0.052
+w256_s2   t=16 wq rho2    79.02±9.95 PG   170.9 Pxw     404 Pxu   126 law   172.1 meas   160.2 log2 -0.104
+w256_s2   t=16 wv rho2   183.02±79.15 PG    30.6 Pxw     104 Pxu   126 law    30.7 meas    30.9 log2 +0.010
+w256_s3   t= 1 wk rho2    19.27±0.98 PG    30.5 Pxw     141 Pxu   129 law    31.7 meas    31.7 log2 -0.000
+w256_s3   t= 1 wv rho2   117.91±10.09 PG    37.7 Pxw     134 Pxu   129 law    38.0 meas    37.9 log2 -0.001
+w256_s3   t= 4 wq rho2    30.08±0.58 PG    56.0 Pxw     214 Pxu   128 law    57.3 meas    58.1 log2 +0.020
+w256_s3   t=16 wq rho2   496.42±893.87 PG    26.7 Pxw      35 Pxu   129 law    26.7 meas    26.2 log2 -0.027
+w256_s3   t=32 wk rho2    34.55±2.42 PG    53.9 Pxw     201 Pxu   128 law    55.0 meas    55.8 log2 +0.020
+w256_s3   t=32 wv rho2    44.34±9.63 PG    52.6 Pxw     235 Pxu   128 law    53.5 meas    56.1 log2 +0.069
+w512_s1   t=16 wq rho2   102.24±9.87 PG    33.9 Pxw     154 Pxu   130 law    34.2 meas    34.1 log2 -0.006
+w512_s1   t=16 wv rho2   157.38±2.39 PG    38.4 Pxw     154 Pxu   130 law    38.6 meas    38.1 log2 -0.019
+w512_s2   t= 1 wq rho2    12.75±0.54 PG    35.4 Pxw     127 Pxu   127 law    37.4 meas    37.2 log2 -0.008
+w512_s2   t= 1 wv rho2   147.52±4.92 PG    31.8 Pxw     128 Pxu   127 law    32.0 meas    32.2 log2 +0.012
+w512_s2   t= 8 wk rho2     1.07±0.72 PG    29.6 Pxw     409 Pxu   129 law    53.7 meas    60.6 log2 +0.174
+w512_s3   t= 8 wv rho2     0.95±0.17 PG    37.3 Pxw    5386 Pxu   131 law    75.9 meas    92.8 log2 +0.290
+w512_s3   t=16 wq rho2    19.07±1.88 PG    58.2 Pxw    1035 Pxu   128 law    61.1 meas    59.6 log2 -0.035
+w512_s3   t=16 wk rho2    48.76±3.02 PG    41.5 Pxw     180 Pxu   128 law    42.1 meas    42.3 log2 +0.005
+
+P_G medians [min,max] per read/t
+ wv t= 0 n=3 med 32.5 [32.0,37.2]  PGband-hi med 32.9
+ wv t= 1 n=9 med 32.4 [30.8,37.7]  PGband-hi med 32.6
+ wv t= 2 n=3 med 32.4 [32.1,37.9]  PGband-hi med 32.8
+ wv t= 4 n=3 med 33.4 [32.2,38.7]  PGband-hi med 34.0
+ wv t= 8 n=9 med 34.0 [31.1,41.4]  PGband-hi med 39.5
+ wv t=16 n=9 med 38.1 [29.1,47.7]  PGband-hi med 38.9
+ wv t=32 n=3 med 36.3 [35.3,52.6]  PGband-hi med 38.6
+ wq t= 0 n=3 med 33.8 [33.6,39.6]  PGband-hi med 34.3
+ wq t= 1 n=9 med 34.5 [31.7,36.9]  PGband-hi med 34.9
+ wq t= 2 n=3 med 33.7 [31.9,33.8]  PGband-hi med 34.1
+ wq t= 4 n=3 med 56.3 [56.0,60.4]  PGband-hi med 57.2
+ wq t= 8 n=9 med 53.8 [48.8,65.7]  PGband-hi med 56.7
+ wq t=16 n=9 med 58.2 [26.7,277.2]  PGband-hi med 61.3
+ wq t=32 n=3 med 125.7 [106.1,405.0]  PGband-hi med 131.3
+ wk t= 0 n=3 med 38.5 [32.9,41.6]  PGband-hi med 39.1
+ wk t= 1 n=9 med 33.2 [30.4,35.0]  PGband-hi med 33.9
+ wk t= 2 n=3 med 28.4 [28.0,30.6]  PGband-hi med 28.6
+ wk t= 4 n=3 med 28.2 [28.1,29.0]  PGband-hi med 28.4
+ wk t= 8 n=9 med 29.9 [27.5,33.0]  PGband-hi med 30.2
+ wk t=16 n=9 med 41.3 [31.5,67.7]  PGband-hi med 41.9
+ wk t=32 n=3 med 43.0 [41.2,53.9]  PGband-hi med 44.1
+ w1 t= 0 n=3 med 38.9 [36.0,40.6]  PGband-hi med 39.4
+ w1 t= 1 n=9 med 36.3 [34.0,39.8]  PGband-hi med 36.6
+ w1 t= 2 n=3 med 40.0 [39.8,41.0]  PGband-hi med 40.2
+ w1 t= 4 n=3 med 49.1 [48.9,49.4]  PGband-hi med 50.1
+ w1 t= 8 n=9 med 17.4 [14.2,20.3]  PGband-hi med 18.1
+ w1 t=16 n=9 med 18.5 [7.5,43.1]  PGband-hi med 18.7
+ w1 t=32 n=3 med 99.1 [21.7,150.3]  PGband-hi med 107.3
+
+excursions: rows with h_in(row) >= 500 ; and cells with rho2<=1
+ w1024_s2 t=8 wv rho2 1.11±0.27 PG 41.3 Pxw 951 Pin_row 83 h_in 130
+ w1024_s2 t=16 wq rho2 0.14±0.30 PG 277.2 Pxw 2845 Pin_row 842 h_in 1322
+ w1024_s2 t=16 wk rho2 0.04±0.03 PG 34.9 Pxw 132 Pin_row 121 h_in 189
+ w1024_s2 t=16 wv rho2 0.75±0.24 PG 29.1 Pxw 726 Pin_row 49 h_in 77
+ w1024_s3 t=8 wv rho2 0.65±0.13 PG 32.3 Pxw 6168 Pin_row 94 h_in 146
+ w256_s1 t=8 wq rho2 0.42±0.17 PG 48.8 Pxw 997 Pin_row 196 h_in 307
+ w256_s1 t=8 wk rho2 0.70±0.31 PG 27.5 Pxw 679 Pin_row 89 h_in 139
+ w256_s1 t=32 wq rho2 6.78±0.26 PG 125.7 Pxw 2083 Pin_row 302 h_in 473
+ w256_s2 t=32 wq rho2 2.80±0.13 PG 405.0 Pxw 1775 Pin_row 681 h_in 1068
+ w256_s3 t=8 wv rho2 1.38±0.89 PG 38.7 Pxw 815 Pin_row 56 h_in 88
+ w512_s1 t=8 wq rho2 1.33±0.72 PG 65.3 Pxw 2387 Pin_row 123 h_in 192
+ w512_s1 t=8 wv rho2 0.57±0.13 PG 41.4 Pxw 1383 Pin_row 79 h_in 123
+ w512_s2 t=8 wq rho2 0.60±0.39 PG 53.5 Pxw 1000 Pin_row 168 h_in 263
+ w512_s2 t=8 wk rho2 1.07±0.72 PG 29.6 Pxw 409 Pin_row 81 h_in 127
+ w512_s2 t=8 wv rho2 0.73±0.40 PG 32.9 Pxw inf Pin_row 91 h_in 141
+ w512_s2 t=16 wk rho2 0.79±3.95 PG 34.1 Pxw 196 Pin_row 54 h_in 84
+ w512_s2 t=16 wv rho2 1.28±3.64 PG 29.4 Pxw 206 Pin_row 36 h_in 55
+ w512_s3 t=8 wq rho2 0.73±0.63 PG 65.7 Pxw 2085 Pin_row 164 h_in 257
+ w512_s3 t=8 wk rho2 0.73±0.73 PG 33.0 Pxw 4906 Pin_row 100 h_in 156
+ w512_s3 t=8 wv rho2 0.95±0.17 PG 37.3 Pxw 5386 Pin_row 92 h_in 143
+
+width
+ t= 1 n= 256 PG med 32.2 Pxw med 126 Pin_row med 39 max 48
+ t= 1 n= 512 PG med 34.7 Pxw med 128 Pin_row med 43 max 49
+ t= 1 n=1024 PG med 33.0 Pxw med 129 Pin_row med 43 max 47
+ t= 8 n= 256 PG med 32.5 Pxw med 815 Pin_row med 56 max 196
+ t= 8 n= 512 PG med 37.3 Pxw med 2085 Pin_row med 92 max 168
+ t= 8 n=1024 PG med 34.0 Pxw med 1244 Pin_row med 75 max 118
+ t=16 n= 256 PG med 44.2 Pxw med 229 Pin_row med 46 max 139
+ t=16 n= 512 PG med 38.4 Pxw med 196 Pin_row med 44 max 225
+ t=16 n=1024 PG med 36.1 Pxw med 1388 Pin_row med 49 max 842
+
+in-batch every update, qkv, by width: P_in_row quantiles over updates 8..16 and h, ratio
+ n=256 N=81 P q0/50/90/100 [ 29.   53.5 138.6 575.7] ratio sqrt(1+h/n) [1.084 1.151 1.359 2.128]
+ n=512 N=81 P q0/50/90/100 [ 31.9  66.  179.9 572.3] ratio sqrt(1+h/n) [1.047 1.096 1.245 1.659]
+ n=1024 N=81 P q0/50/90/100 [  32.8   83.4  308.  1951.8] ratio sqrt(1+h/n) [1.024 1.062 1.213 1.998]
+ n=256 t17-32 [ 31.3  72.3 295.4 825.6] [1.09  1.2   1.676 2.462]
+min/max P_in_row all 26.65657420674891 1951.7885999249372 count 603
+ P 40: h 62 ratio at 256/512/1024/2048: [1.114, 1.059, 1.03, 1.015]
+ P 100: h 156 ratio at 256/512/1024/2048: [1.269, 1.142, 1.074, 1.037]
+ P 200: h 313 ratio at 256/512/1024/2048: [1.491, 1.27, 1.143, 1.074]
+ P 300: h 470 ratio at 256/512/1024/2048: [1.684, 1.385, 1.208, 1.109]
+ P 600: h 941 ratio at 256/512/1024/2048: [2.163, 1.685, 1.385, 1.208]
+ P 1000: h 1570 ratio at 256/512/1024/2048: [2.671, 2.016, 1.592, 1.329]
+ P 1700: h 2669 ratio at 256/512/1024/2048: [3.38, 2.493, 1.899, 1.518]
+ h 40: ratio [1.075, 1.038, 1.019, 1.01]
+ h 300: ratio [1.474, 1.259, 1.137, 1.071]
+ h 2600: ratio [3.34, 2.465, 1.881, 1.506]

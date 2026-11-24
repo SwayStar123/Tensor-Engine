@@ -16,18 +16,22 @@ S = 128, B = 8). "Probe" = the demo-shape measurement.
 V1 Why block 0's `wq`/`wk`/`wv` do not collapse. Their input is a function of the token alone, so the stream's
    position-mean (round 2's collapse) cannot enter it; only the embedding table's own common component can, and the
    embedding moves 256 times slower than the writers at every width (lr x 1 against lr x fan_in). A rate bound
-   [proved] excludes collapse for the first ~20 steps at base 2^-8; after that the pumping cotangent mean is gone
-   [heuristic], and the measured mean share stays within +6% of its init value pi_2.
-V2 Their fan. The in-batch count has an exact two-part form [proved as a ratio of expectations]: it sits at the
-   signal count P_Ḡ when the per-entry signal-to-noise rho^2 >> 1 and moves to the noise count P_N when rho^2 ≲ 1.
-   For `wv` the signal count is pi_2/pi_3 = 32.7 (h 50) from the declared table and matches the probe at every
-   measured step. For `wq`/`wk` no law derived here gives the measured rise of the signal count (54 from step 4,
-   106-405 at step 32): undetermined. The "excursions to 2600" are single noise-dominated steps (rho^2 ≲ 1) whose
-   cotangent energy sits on a few sequence-start positions, not a property of the population gradient.
-V3 Floor and width. Floor [proved]: P_eff >= P/c_max -> 1/p_max = 24.65, h >= 37.7, any cotangent, any step. The
-   token-level counts are width-free to leading order [proved to first order], so h/n falls like 1/n: the step
-   ratio sqrt(1 + h/n) of these reads at 2048 is 1.01 at the floor, 1.05 at the token-blind noise count 129, 1.14
-   at the largest heuristic value. There is no extra loaded-count/n term in a step's fan.
+   [proved] excludes a collapse of the mean share for about 12 steps (signal-dominated cotangents) to about 30
+   steps (white) at base 2^-8; after that the pumping cotangent mean is gone [heuristic], and the measured mean
+   share stays within +6% of its init value pi_2 (harness) with unweighted P_x 122-132 to step 32 (probe).
+V2 Their fan. The in-batch count splits into a signal count P_Ḡ and a noise count P_N weighted by the per-entry
+   signal-to-noise rho^2 [identity in expectation]. For `wv` the signal count from the declared table is
+   pi_2/pi_3 = 32.7 (h 50); the probe's medians are within 16% of it at every step to 32, with unexplained cell
+   scatter of ±30%. For `wq`/`wk` neither the rise of the signal count (54 from step 4, 106-405 at step 32) nor the
+   rise of the noise count (hundreds to thousands from step 8) is derived: the trained fan above the floor is
+   undetermined. The "excursions to 2600" are single steps at rho^2 ≲ 1 in which the batch gradient is
+   noise-dominated and the noise is concentrated on few positions.
+V3 Floor and width. Floor: P_eff >= 1/p_max = 24.65 (h >= 37.7) for any cotangent at any step with orthogonal
+   token features [proved]; with the measured Gram's top eigen-share the proved floor is h >= 29. A step's fan has
+   no extra loaded-count/n term [proved to first order]. The signal counts are width-free in the probe; the
+   in-batch counts at steps 8-16 are not (they rise about 1.5x from width 256 to 1024). Measured step ratio
+   sqrt(1 + h/n) of these reads at steps 8-16: median 1.15 / 1.10 / 1.06 and 90th percentile 1.36 / 1.25 / 1.21 at
+   256 / 512 / 1024. Nothing is measured at 2048 or after step 32.
 V4 Their weight in the optimum. [proved] A width mis-scaling δ_g of group g shifts the shared optimum by -w_g δ_g,
    w_g = (H1)_g/1^T H 1, H the Hessian of the final loss in per-group log-lrs at the shared optimum. [proved, with
    an exact counterexample pair] No group-local statistic determines w_g: the same group, with identical lr-free
@@ -48,88 +52,107 @@ V6 What no design at this budget separates: an lr-exponent error from a finite-s
 1. Target 1: block 0's token readers in training
 ================================================
 
-Constants from the declared unigram table: pi_2 = 0.0077317 (1/pi_2 = 129.3), pi_2/pi_3 = 32.73, 1/p_max = 24.65.
-The probe covers t <= 32 at width 256 and t <= 16 at widths 512, 1024; statements about later steps are predictions.
+Constants from the declared unigram table [referee-recomputed]: pi_2 = 0.0077317 (1/pi_2 = 129.3),
+pi_2/pi_3 = 32.73, 1/p_max = 24.65. The probe covers t <= 32 at width 256 and t <= 16 at widths 512, 1024.
 
 1.1 Why they do not collapse
 T1.1 [proved] Token-determined input x_p = norm(E[v_p]): the input Gram is S = Z K Z^T, K(u, v) = x_u·x_v/n, and
      the mean share is s = p^T K p, with E s = pi_2 at init. Harness at t = 0: 0.0079, 0.0077, 0.0088.
-T1.2 [proved] Rate bound. With a_t = c_A·base·Λ_t (c_A <= 1.165, Λ_t the summed schedule):
+T1.2 [proved; premises: Adam's per-coordinate step bound, init row norms sqrt(n)(1 ± 1/sqrt(2n))] Rate bound. With
+     a_t = c_A·base·Λ_t, Λ_t the summed schedule, c_A(t) = (1 - β1)/(1 - β1^t)·sqrt((1 - β2^t)/(1 - β2))·
+     sqrt(sum_{k<t} (β1^2/β2)^k) rising from 1 to 1.165:
         sqrt(s_t) <= (sqrt(s_0) + 2 a_t)(1 + a_t)/(1 - a_t).
-     Decoupled weight decay rescales every row equally and drops out under RMSNorm. At base 2^-8: s <= 0.0096,
-     0.0156, 0.0457, 0.0695 at t = 4, 8, 16, 20. Round 2's T2.6 needs s >= 0.071 for h <= 128 (white cotangents),
-     so these reads cannot collapse before t ≈ 21 whatever the gradients, while the deeper reads collapse at
-     k* = 4-5. The rate separation, lr x fan_in for writers against lr x 1 for the embedding, is 256 at every
-     width.
+     Decoupled weight decay drops out of s exactly (s is scale-invariant) and changes the bound by at most 0.6% to
+     t = 20. At base 2^-8: s <= 0.0096, 0.0156, 0.0457, 0.0696 at t = 4, 8, 16, 20 (0.0093, 0.0143, 0.0387, 0.0577
+     with the exact c_A(t)).
+     What it excludes, through a uniform off-diagonal model of the fan [heuristic map, not a worst case]: a fan of
+     h <= 43 (the deeper reads' collapsed level) needs s ≈ 0.030 under a signal-dominated cotangent and s ≈ 0.17
+     under a white one. The bound excludes these through t = 12 and t = 30 at base 2^-8 (8 and 17 at 2^-7; 20 and
+     56 at 2^-9). The deeper reads collapse at k* = 4-5. The rate separation, lr x fan_in for writers against
+     lr x 1 for the embedding, is 256 at every width.
      Counterexample: "they can never collapse" is false as a worst case; the bound is vacuous from t ≈ 60.
 T1.3 [heuristic] A common drift of the rows needs a batch-mean cotangent, which lasts only about k* steps; then
      s <= pi_2 + (c_A·base·Λ_k*)^2 = 0.0080 (k* = 8), 0.0105 (k* = 16). Harness: s peaks at +5.5 to +6.0% of its
      init value and stays there to t = 64. Probe: unweighted P_x 122-132, top eigen-share 0.042-0.053 at every
      t <= 32.
-`w1`/`w3` rebound [numerical, not derived]. Their input is norm(e + a), a the block-0 attention write. Harness:
-E‖a‖^2/E‖e‖^2 goes 0.01 -> 0.18-0.33 (t = 16) -> 0.09-0.11 (t = 64); the write's mean share 0.06-0.11 -> 0.72 ->
-0.27-0.35; the `w1` input's mean share 0.12-0.19 (t = 16) -> 0.02, its unweighted P_x 19-40 -> 108-117. The dip is
-capped because the embedding cannot be diluted (T1.2); the rebound is the decay of the write's position-mean.
-Attention sharpening is not the cause (attended count 36.9 -> 35.5). Why the mean is unwound is open.
+`w1`/`w3` rebound [numerical, harness, 2 seeds; not derived]. Their input is norm(e + a), a the block-0 attention
+write. E‖a‖^2/E‖e‖^2 goes 0.01 -> 0.18-0.33 (t = 16) -> 0.09-0.11 (t = 64); the write's mean share 0.06-0.11 ->
+0.72 -> 0.27-0.35; the `w1` input's mean share 0.12-0.19 (t = 16) -> 0.02, its unweighted P_x 19-40 -> 108-117.
+The dip is capped because the embedding cannot be diluted (T1.2); the rebound is the decay of the write's
+position-mean. Attention sharpening is not the cause (attended count 36.9 -> 35.5). Why the mean is unwound is
+open.
 
 1.2 The fan
-T1.4 [proved] With orthogonal token features the row ratio is R = sum_u (c_u/P) D_u^2/sum_u D_u^2: the in-batch
+T1.4 [proved for orthogonal token features] The row ratio is R = sum_u (c_u/P) D_u^2/sum_u D_u^2: the in-batch
      inverse count is the mean token frequency under the row gradient's energy (round 2 T3.2).
-T1.5 [proved as a ratio of expectations; the exact form is round 2 T3.1]
+T1.5 [identity in expectation at fixed counts c = Pp; the exact form is round 2 T3.1]
         1/P_in = (rho^2/P_Ḡ + 1/P_N)/(1 + rho^2),
         rho^2 = P sum p^2 μ^2/sum p σ^2,  P_Ḡ = sum p^2 μ^2/sum p^3 μ^2,  P_N = sum p σ^2/sum p^2 σ^2,
-     μ_u the token-conditional mean cotangent, σ_u^2 its per-occurrence variance. P_N is the probe's
-     cotangent-weighted P_x. Check on the probe's 195 block-0 cells [numerical]: log2(measured/law) = -0.005,
-     sd 0.133 (0.039 on the 140 cells with rho^2 >= 10). So the probe's fan is the in-batch fan of T1.5.
-Values from declared tables against the probe:
-  `wv` signal count (token-blind mean)   pi_2/pi_3 = 32.73 (h 50.4)   probe medians 33, 32, 32, 33, 34, 38, 36 at
-                                                                      t = 0…32 (range 29-53): passes at every t
-  direct reads at init (μ^2 = β_u - 1/V) P_Ḡ 35.8, rho^2 71           probe `w1` at t <= 2: 36-40: passes
-  noise count                            P_N 125.3-129.3              probe at t <= 2: 121-149: passes
+     μ_u the token-conditional mean cotangent, σ_u^2 its per-occurrence variance; P_N is the probe's
+     cotangent-weighted P_x. On the probe's block-0 cells log2(measured/law) = -0.007, sd 0.13 (0.039 at
+     rho^2 >= 10, 0.24 below). This checks the probe's estimators against each other, not the token tables: the
+     probe's fan is the in-batch fan of T1.5, at P_Ḡ when rho^2 >> 1 and moving to P_N when rho^2 ≲ 1.
+Values from declared tables against the probe [numerical]:
+  `wv` signal count (token-blind mean)   pi_2/pi_3 = 32.73 (h 50.4)   probe medians 32.5, 32.4, 32.4, 33.4, 34.0
+                                                                      (t <= 8), 38.1 (t = 16), 36.3 (t = 32):
+                                                                      within 16%; cells 29-53, one seed at 37-38
+                                                                      from t = 0; the scatter is unexplained
+  direct reads at init (μ^2 = β_u - 1/V) P_Ḡ 35.8, rho^2 71 (66 with Poisson counts)   probe `w1` at t <= 2: 36-40
+  noise count                            P_N 125.3-129.3              probe at t <= 2: 121-149
   unigram fitted                         P_Ḡ 35.1                     FAILS: probe `wq` 56 (t = 4), 54 (t = 8);
                                                                       `w1` 49, `wk` 28 at t = 4
-  bigram rows of the top k tokens fitted P_Ḡ 69, 258, 830 (k = 3, 10, 30); `wq`'s 106-405 at t = 32 would be
-                                         k ≈ 4-15. The front's law is undetermined.
-T1.6 [heuristic; fails in size] QK-norm makes the `wq`/`wk` cotangent ∝ 1/ν_u, ν_u the row-norm growth of token
-     u's query; under sign steps ν_u^2 += 3λ_t^2[(2/π) p_u w_u/sum p_v w_v + 1/n], w = 1/ν^2. It predicts the noise
-     count rising to 140, 168, 200, 253, 266 at t = 8, 16, 32, 128, 512 (n = 256; 386 at n = 2048), and a toy with
-     its premises built in agrees. Against the harness the predicted increment is low by 0.4-0.75x. It does not
-     reach `wq`'s measured P_N of 1700-2100 or its signal count above 100 at t = 32. Reported as failing.
-Excursions [numerical; one harness seed for the position profile]. At t = 8-12 the cotangent energy of the block-0
-reads sits on 1-6 held-out positions, 78-100% of it at sequence positions < 4; P_N over all positions is 1325-3121
-against 78-127 on positions >= 16. Probe at t = 8: cotangent-weighted P_x 215-6436 in all 27 `wq`/`wk`/`wv` cells
-against unweighted 127-132, and rho^2 has fallen to a median 1.5 from 15-130 at t <= 4. The probe's 2576 (width
-1024, seed 2, t = 16) is at rho^2 = 0.14 ± 0.30. So an excursion is one batch's noise-dominated gradient. Adam's
-executed step averages the signal over many batches, so its fan is nearer P_Ḡ [heuristic].
-Counterexample to the natural explanation. "Fitted tokens leave per-occurrence residual energy larger on rare
-tokens, which lifts the count" is false: at the logits the energy is 1 - 2p_y + pi_2 >= 0.93 for a unigram-level
-model and depends on the target, not the input token; harness energy per occurrence is flat within ±30% for `wv`
-and `w1` outside the transient.
+  the noise count in training            not derived                  probe `wq` 1244, 404, 1775 and `wk` 709, 219,
+                                                                      427 at t = 8, 16, 32; `wv` 206-235 at
+                                                                      t = 16-32
+Failed laws, reported as failing:
+- A front model (the bigram rows of the top k tokens fitted) gives P_Ḡ 69, 258, 830 at k = 3, 10, 30, but k is not
+  derived, and its claimed ceiling on the in-batch count (352) is exceeded by the probe (681, 842).
+- A QK-norm row-norm clock for `wq`/`wk` (cotangent ∝ 1/ν_u, ν_u^2 += 3λ_t^2[(2/π) p_u w_u/sum p_v w_v + 1/n]; no
+  fitted constant) predicts P_N 140, 168, 200 at t = 8, 16, 32. The harness increment is 1.3-2.5x larger, the
+  probe's P_N 1.3-9x larger, and `wv`, which has no QK-norm, rises too. Norm growth is at most a partial mechanism.
+Excursions [numerical]. Probe at t = 8: cotangent-weighted P_x is 215 or more in all 27 `wq`/`wk`/`wv` cells against
+unweighted 127-132, and rho^2 has fallen to medians 0.7-2.3 from 15-130 at t <= 4. The 2576 cell (width 1024,
+seed 2, t = 16) has rho^2 = 0.14 ± 0.30, P_Ḡ 277, P_N 2845, row count 842. So an excursion is one batch's
+noise-dominated gradient with its noise concentrated on few positions. On one harness seed (S = 128) 78-100% of
+that energy sits at sequence positions < 4; whether that holds at S = 1024 is untested. Adam's executed step
+averages the signal over many batches, so its fan is nearer P_Ḡ [heuristic].
+Scope of a tempting explanation. "Residual energy per occurrence is larger on rare tokens" is false at the logits
+for a unigram-level model (the energy 1 - 2p_y + pi_2 >= 0.93 depends on the target, not the input token). At
+block 0's reads from step 8 the cotangent energy is concentrated on rare tokens or few positions (P_N far above
+the unweighted count); its cause is not established.
 
 1.3 Floor and width
-T1.7 [proved] Floor. For any cotangent at any step P_eff >= P/c_max -> 1/p_max = 24.65, so h >= 37.7. Probe: the
-     smallest of 603 in-batch `wq`/`wk`/`wv` cells is 25.98.
-T1.8 [proved to first order in 1/n; MC n·(R_raw - R_tok) = 0.96(3), 0.97(3), 0.97(6), 1.06(9) at n = 256…2048]
-     R_raw = R_tok + (1 - R_tok)/n. The embedding Gram's off-diagonals are exactly the "1" of 1 + h/n. A step's fan
-     has no extra loaded-count/n term; round 2's resolved count concerns the lr optimum, not the step fan.
-Width. The token-level counts are width-free to leading order. Probe signal-count medians at 256/512/1024: 33, 37,
-34 (t = 8); 44, 38, 36 (t = 16). So h/n falls like 1/n.
+T1.6 [proved for orthogonal token features] For any cotangent at any step P_eff >= P/c_max -> 1/p_max = 24.65, so
+     h >= 37.7. For a general Gram R <= its top eigen-share; with the measured 0.042-0.053 that proves only
+     P_eff >= 18.9 (h >= 29). Probe: the smallest of 603 in-batch `wq`/`wk`/`wv` cells is 25.98; the largest pooled
+     value is 2786.
+T1.7 [proved to first order in 1/n; referee MC at P = 262,144: n(R_raw - R_tok)/(1 - R_tok) = 1.04(8) at n = 256,
+     0.86(14) at 1024 for white cotangents] R_raw = R_tok + (1 - R_tok)/n in expectation. The embedding Gram's
+     off-diagonals are exactly the "1" of 1 + h/n. A step's fan has no extra loaded-count/n term; round 2's
+     resolved count concerns the lr optimum, not the step fan.
+Width [numerical, probe]. Signal-count medians at 256/512/1024: 32.5, 37.3, 34.0 (t = 8); 44.2, 38.4, 36.1
+(t = 16): width-free. In-batch counts are width-free before t = 8 (33-38) but not at t = 8-16: per-seed medians
+49-56 at 256, 58-86 at 512, 72-104 at 1024, with rho^2 medians 79 / 49 / 16 at t = 16.
 Step ratio sqrt(1 + h/n) at n = 256 / 512 / 1024 / 2048:
-  floor, P 24.65                 1.071  1.036  1.018  1.009
-  `wv` signal count, P 32.73     1.094  1.048  1.024  1.012
-  token-blind noise, P 129.3     1.338  1.181  1.094  1.048
-  T1.6 at t = 512, P 266-386     1.622  1.398  1.242  1.138     (a failed law's value; an indication only)
-  probe, largest in-batch cell   1.48   1.23   1.09   -          (t = 8; single-batch excursions)
+  floor, P 24.65 [proved]               1.071  1.036  1.018  1.009
+  `wv` signal count, P 32.73            1.094  1.048  1.024  1.012
+  token-blind noise, P 129.3            1.338  1.181  1.094  1.048
+  probe, in-batch, t = 8-16: median     1.15   1.10   1.06   -
+                             90th pct   1.36   1.25   1.21   -
+                             maximum    2.13   1.66   2.00   -
+For the quoted fan range h = 40-300 the ratio is 1.075-1.47 at 256 and 1.010-1.071 at 2048 if the fan is
+width-free; that premise holds for the signal count and fails for the in-batch count at t = 8-16.
 
 1.4 Answers
-- Why no collapse: V1. Function of step, token law, B, S, lr, betas: T1.2 (through a_t = c_A·base·Λ_t and pi_2) and
-  T1.5 (through the per-token profiles μ_u, σ_u and rho^2 ∝ B·S). The profiles themselves are derived only for
-  `wv` and for the first two steps of the others.
-- Floor: yes, h >= 37.7 [proved]. A ceiling: none proved; the token-blind noise count gives h ≈ 202.
-- Width: the fan does not scale with width; h/n falls like 1/n.
-Undetermined: rho^2(t) past the transient; `wq`'s signal profile; how long sequence-start noise lasts at the demo
-shape; why block 0's write loses its mean; a whole-run bound on s.
-
+- Why no collapse: V1. As a function of step, token law, B, S, lr, betas: T1.2 (through a_t = c_A(t)·base·Λ_t and
+  pi_2) for the common share; T1.5 for the fan, through the per-token profiles μ_u, σ_u and rho^2. The profiles
+  are derived for `wv`'s signal count and for the first two steps of the others only.
+- Floor: yes, h >= 37.7 for orthogonal token features [proved]; h >= 29 with the measured Gram. No ceiling is
+  proved.
+- Width: the signal count does not scale with width, so its h/n falls like 1/n; the in-batch count grows with
+  width at steps 8-16 (measured, underived).
+Undetermined: rho^2(t) past the transient; the signal profile of `wq`/`wk`; the noise count in training; whether
+the noise sits at sequence starts at the demo shape; why block 0's write loses its mean; a whole-run bound on s.
 
 2. Target 2: one group's weight in the lr optimum
 =================================================
@@ -372,7 +395,8 @@ Nothing in the repo was changed. This adds to round 2's §5.2; PR #418's emissio
 Emit
 - For a use whose input stream has the token embedding as its only trained upstream writer (structural: no trained
   writer between a lookup and the read), the floor meeting: P_eff >= 1/p_max of the declared table at any step,
-  kind "bound", regime "any step". It is the only trained-regime statement the engine can make.
+  kind "bound", regime "any step", under `orthogonal token features` (T1.6; exact as n -> ∞, with the 1/n term
+  of T1.7 in expectation). It is the only trained-regime statement the engine can make.
 - For the same uses, the token-blind signal count pi_2/pi_3 as a reported reference (kind "reference", no
   crossover), where the read's cotangent mean is token-blind by structure (a value read under a causal mean).
 - With each derivation's lr rules: the class partition the transfer test scans (Q0, H, R from `role_writes`), so
@@ -381,7 +405,7 @@ Refuse
 - Any trained fan above the floor for token-input reads; any per-group weight in the lr optimum; any drift.
 Stated texts (verbatim)
 `TOKEN_INPUT_FLOOR`, "token-input floor":
-"A use whose input is a function of the token alone (its stream has no trained writer but the embedding) reads P_eff >= 1 / p_max of the declared token law at every step and for every cotangent, so its meeting fan is at least pi / (2 p_max) - 1; it does not share the stream's position-mean, so the shared-direction collapse of `meeting past step one` does not apply to it while the embedding's common share stays below the bound (sqrt(s_0) + 2 a)(1 + a) / (1 - a) squared, a = c_A times the summed embedding learning rate. Its trained fan above the floor is not derived."
+"A use whose input is a function of the token alone (its stream has no trained writer but the embedding) reads, for orthogonal token features, P_eff >= 1 / p_max of the declared token law at every step and for every cotangent, so its meeting fan is at least pi / (2 p_max) - 1; it does not share the stream's position-mean, so the shared-direction collapse of `meeting past step one` does not apply to it while the embedding's common share stays below the bound (sqrt(s_0) + 2 a)(1 + a) / (1 - a) squared, a = c_A times the summed embedding learning rate. Its trained fan above the floor is not derived."
 `MEETING_OPTIMUM` (round 2), added sentences:
 "A group's width mis-scaling delta moves the shared optimum by minus its weight times delta, the weight its share of the row sums of the final loss's Hessian in per-group log learning rates; no statistic of the group alone determines that weight (HARD_crossover_demo_3 section 2.2). The engine emits no weight."
 `TRANSFER_TEST_SCOPE`, "transfer test scope" (stated by the demo's predictions, not by a derivation):
@@ -398,13 +422,14 @@ margins and levels; the Engine's drift direction stays "undetermined".
 ==================================================
 
 X1 False: "block 0's token readers escape collapse because their fans are large". True: their input cannot carry
-   the stream's mean; the embedding's own common share is rate-bounded (T1.2).
+   the stream's mean; the embedding's own common share is rate-bounded (T1.2). Their fans are not large at the
+   signal count (`wv`: 33).
 X2 False: "they can never collapse". The bound is vacuous from t ≈ 60; only the heuristic T1.3 covers the run.
-X3 False: "the fan rises because rare tokens keep more residual energy". True: T1.5; the early rise is rho^2
-   collapsing plus sequence-start noise.
-X4 False: "the excursions to 2600 are the reads' fan". True: one batch's noise-dominated count; the signal count is
-   32-53 for `wv` throughout.
-X5 False: "a larger vocabulary adds a loaded-count/n term to the step fan". True: T1.8.
+X3 False at the logits: "rare input tokens keep more residual energy" (unigram-level model). True: T1.5; the rise
+   at step 8 is rho^2 collapsing with the noise concentrated on few positions; its cause is open.
+X4 False: "the excursions to 2600 are the reads' fan". True: one batch's noise-dominated count (rho^2 ≲ 1); the
+   signal count is 29-53 for `wv` throughout.
+X5 False: "a larger vocabulary adds a loaded-count/n term to the step fan". True: T1.7.
 X6 False: "a group's weight in the optimum is its share of the loss decrease (or of the curvature, or of the
    parameters)". Counter: T2.6, T2.7. True: T2.1.
 X7 False: "weights lie in [0, 1]". Counter: T2.3; a toy with a nearly frozen embedding has -1.5 and +2.6.
@@ -421,8 +446,8 @@ X12 False: "a reduced-vocabulary rerun separates finite size from an exponent er
 6. Open
 =======
 
-O1 `wq`/`wk`'s signal-count profile in training, rho^2(t) past the transient, and the duration of sequence-start
-   noise at the demo shape.
+O1 `wq`/`wk`'s signal-count profile and every token reader's noise count in training; rho^2(t) past the transient;
+   where the noise sits at the demo shape; why in-batch counts grow with width at steps 8-16.
 O2 A whole-run bound on the embedding's common share; why block 0's attention write loses its mean.
 O3 w_g for block 0's token readers at the demo shape: the four-corner measurement of §2.5 on the proxy width.
 O4 The noise ratio r and class curvature shares at the demo shape (the pre-scan gives both).

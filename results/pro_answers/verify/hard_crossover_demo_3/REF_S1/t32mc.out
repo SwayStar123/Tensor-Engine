@@ -1,0 +1,8 @@
+n=256 white n(Rraw-Rtok)/(1-Rtok) = 1.035 ± 0.076 (sd 0.37)  P_tok 203.4
+n=256 mean  n(Rraw-Rtok)/(1-Rtok) = 0.896 ± 0.136 (sd 0.67)  P_tok 32.8
+n=256 mix   n(Rraw-Rtok)/(1-Rtok) = 0.906 ± 0.151 (sd 0.74)  P_tok 36.6
+n=256 rare  n(Rraw-Rtok)/(1-Rtok) = 0.988 ± 0.020 (sd 0.10)  P_tok 27284.4
+n=1024 white n(Rraw-Rtok)/(1-Rtok) = 0.858 ± 0.137 (sd 0.67)  P_tok 187.1
+n=1024 mean  n(Rraw-Rtok)/(1-Rtok) = 0.587 ± 0.317 (sd 1.55)  P_tok 32.7
+n=1024 mix   n(Rraw-Rtok)/(1-Rtok) = 0.653 ± 0.308 (sd 1.51)  P_tok 38.2
+n=1024 rare  n(Rraw-Rtok)/(1-Rtok) = 0.995 ± 0.031 (sd 0.15)  P_tok 27618.3
