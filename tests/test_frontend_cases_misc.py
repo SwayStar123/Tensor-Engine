@@ -12,7 +12,8 @@ from tensor_engine import ADAM, TrainingScale, derive_for, export_rules, paramet
 from tensor_engine.calculus import Chain, Rotated
 from tensor_engine.errors import DerivationError, FrontendError
 from tests.cached import cache
-from tests.frontend_cases_misc import (AXES, DATA, LATENT, DrawnVAE, EdgeList, ExpertChoice, LabelDrop,
+from tensor_engine.topk_dispatch import NOT_ROUTING
+from tests.frontend_cases_misc import (AXES, DATA, LATENT, DrawnVAE, EdgeList, ExpertChoice, KMaxPooling, LabelDrop,
                                        SquaredError, TokenMixing, VAE, edge_example, label_example, vae_example)
 from tests.test_frontend_cases import rendered
 
@@ -174,6 +175,20 @@ def test_expert_choice_routing_is_refused_as_expert_choice_in_every_spelling(for
               {"tokens": "BT"})
     if form in sort:
         assert "a data-dependent permutation of entries along an axis, which no primitive models" in str(error.value)
+
+
+@pytest.mark.parametrize("form", ["topk", "gated", "sort", "heads"])
+def test_a_selection_that_routes_nothing_is_not_called_expert_choice(form):
+    """A top-k or sort over the tokens of a linear map's output whose result gates or gathers no expert computation
+    (k-max pooling) is no expert-choice routing; one over a head axis keeps the dispatch refusal it had."""
+    message = {"topk": f"topk: {NOT_ROUTING}", "gated": f"topk: {NOT_ROUTING}",
+               "sort": "sort: sort gives a data-dependent permutation of entries along an axis, which no primitive "
+                       "models",
+               "heads": "topk: a dispatch selects the largest scores over their last axis (the members)"}[form]
+    with pytest.raises(FrontendError) as error:
+        trace(lambda width: KMaxPooling(width, form), lambda _m: (torch.randint(0, 32, (2, 4)),), (8, 16),
+              {"tokens": "BT"})
+    assert str(error.value) == message
 
 
 # ----- R19, E1: typed and explained refusals --------------------------------------------------------------------------

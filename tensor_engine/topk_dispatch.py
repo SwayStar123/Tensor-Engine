@@ -35,6 +35,9 @@ ROW_ARITHMETIC = ARITHMETIC | {"iadd", "sub", "isub", "imul", "itruediv"}
 EXPERT_CHOICE = ("expert-choice routing (a top-k over the token axis per expert: each expert selects its tokens) "
                  "needs a routing rule the engine does not have; its dispatch rule (`route`) covers token choice only "
                  "(a top-k over each token's experts, the router's output axis)")
+NOT_ROUTING = ("a top-k off a linear map's output axis is no token-choice dispatch (the largest scores over a router's "
+               "members) and no expert-choice routing (a selection over a token axis that gates or gathers expert "
+               "computations); no primitive models it (e.g. k-max pooling)")
 
 
 @dataclass(frozen=True)
@@ -104,15 +107,15 @@ def _single(index):
     return index[0] if isinstance(index, (tuple, list)) and len(index) == 1 else index
 
 
-def router_axis(node: fx.Node, dim: int, rank: int) -> bool | None:
-    """Whether axis ``dim`` of ``node`` (of ``rank`` axes) is a router's output axis (its members), followed back
-    through axis permutations and ops that keep every axis (softmax, activations, casts) to a linear map; None where
-    they reach none."""
+def router_axis(node: fx.Node, dim: int, rank: int) -> tuple[fx.Node, bool] | None:
+    """The linear map ``node`` (of ``rank`` axes) follows back to through axis permutations and ops that keep every
+    axis (softmax, activations, casts), and whether axis ``dim`` is its output axis (the members); None where they
+    reach none."""
     while isinstance(node, fx.Node):
         key = op_key(node)
         if key == "linear" or node.op == "call_module" and isinstance(
                 node.graph.owning_module.get_submodule(node.target), nn.Linear):
-            return dim == rank - 1
+            return node, dim == rank - 1
         if key in ("t", "transpose", "swapaxes"):
             a, b = (0, 1) if key == "t" else (node_argument(node, f"dim{k}", k + 1) % rank for k in (0, 1))
             dim = b if dim == a else a if dim == b else dim
@@ -126,6 +129,50 @@ def router_axis(node: fx.Node, dim: int, rank: int) -> bool | None:
     return None
 
 
+def off_members(selection: fx.Node, record) -> tuple[fx.Node, int] | None:
+    """``(linear, dim)`` where a top-k, sort or argsort selects over axis ``dim`` of a linear map's output that is not
+    its output axis (`router_axis`): no token-choice dispatch."""
+    source = tensor_input(selection)
+    rank = record[source.name].dim()
+    dim = node_argument(selection, "dim", 2 if op_key(selection) == "topk" else 1, -1)
+    dim = (record[dim.name] if isinstance(dim, fx.Node) else dim) % rank
+    found = router_axis(source, dim, rank)
+    return (found[0], dim) if found and not found[1] else None
+
+
+# ops through which a selection's result keeps its selected entries aligned (no reduction), and those of them by
+# which it gates or gathers another tensor
+SELECTION_KEEPS = IDENTITY_METHODS | SHAPES | {"getitem", "getattr", "t", "transpose", "permute", "mul", "truediv",
+                                                "div", "ge", "gt", "le", "lt", "eq", "ne", "where", "masked_fill",
+                                                "scatter", "gather", "one_hot"}
+GATES = {"mul", "getitem", "gather", "index_select", "index_add", "index_add_", "scatter_add", "scatter_add_",
+         "matmul", "bmm", "mm"}
+
+
+def routes_experts(selection: fx.Node, router: fx.Node) -> bool:
+    """Whether ``selection``'s result, through ops that keep its entries (`SELECTION_KEEPS`), gates or gathers
+    (`GATES`) a computation on the router's input that does not read the router (an expert's): routing evidence."""
+    experts, pending = set(), [tensor_input(router)]
+    while pending:
+        node = pending.pop()
+        if node in experts or node is router or size_read(node) or op_key(node) in VALUE_FREE:
+            continue
+        experts.add(node)
+        pending += node.users
+    seen, pending = set(), [selection]
+    while pending:
+        node = pending.pop()
+        if node in seen:
+            continue
+        seen.add(node)
+        for user in node.users:
+            if op_key(user) in GATES and experts & set(user.all_input_nodes) - {node}:
+                return True
+            if op_key(user) in SELECTION_KEEPS:
+                pending.append(user)
+    return False
+
+
 class _Region:
     """The slot tensors a top-k node's selection reaches (`Slots` per node), its weighted slot sums (``sinks``) and
     the nodes the rewrite replaces."""
@@ -137,8 +184,6 @@ class _Region:
         rank = len(shape)
         self.position = {node: i for i, node in enumerate(gm.graph.nodes)}
         self.k = self.number(topk, 1, "k")
-        if router_axis(scores, self.number(topk, 2, "dim", -1) % rank, rank) is False:
-            raise FrontendError(f"{topk.name}: {EXPERT_CHOICE}")
         if self.number(topk, 2, "dim", -1) % rank != rank - 1 or not self.number(topk, 3, "largest", True):
             raise FrontendError(f"{topk.name}: a dispatch selects the largest scores over their last axis (the "
                                 "members)")
@@ -604,7 +649,8 @@ class _Region:
 def canonical_routes(gm: fx.GraphModule, record) -> bool:
     """Rewrite each top-k dispatch to `route` over dense member evaluations (module docstring). Returns whether it
     rewrote."""
-    regions = [_Region(gm, record, node) for node in gm.graph.nodes if op_key(node) == "topk"]
+    regions = [_Region(gm, record, node) for node in gm.graph.nodes
+               if op_key(node) == "topk" and not off_members(node, record)]       # the frontend refuses the others
     for region in regions:
         region.run()
     replaced: dict = {}

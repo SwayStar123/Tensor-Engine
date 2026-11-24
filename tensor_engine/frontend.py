@@ -93,7 +93,7 @@ from .primitives.base import MASKED, ZERO, PairCounts, visible_counts
 from .primitives.offset import selected_table, slot_rows, table_axes
 from .primitives.stop_gradient import StopGradient
 from .sde import B
-from .topk_dispatch import EXPERT_CHOICE, canonical_routes, router_axis
+from .topk_dispatch import EXPERT_CHOICE, NOT_ROUTING, canonical_routes, off_members, routes_experts
 from .torch_bridge import param_groups
 
 _MULTIPLIERS: dict[str, float] = {}
@@ -309,7 +309,7 @@ INDEX_WRITES = {"index_add", "index_add_", "index_copy", "index_copy_", "scatter
                 "scatter_add_", "scatter_reduce", "scatter_reduce_", "index_put", "index_put_"}
 HAND_WRITTEN_MASK = ("a dropout mask traces as nn.Dropout, F.dropout, timm's drop_path / DropPath, torchvision's "
                      "stochastic_depth / StochasticDepth or tensor_engine.primitives.dropout.drop_path")
-SORTS = {"sort", "argsort"}     # data-dependent permutations (`_Builder.sort_refusal`)
+SORTS = {"sort", "argsort"}     # data-dependent permutations (`_Builder.selection_refusal`)
 RELABELS = {"where", "masked_fill", *CLAMPS}    # an integer result replacing ids at chosen entries (`_Builder.relabel`)
 FEATURE_MAP_USE = ("a feature map of integer or per-sample scalar inputs (e.g. a sinusoidal timestep embedding) enters "
                    "the network only through a linear map")
@@ -2300,7 +2300,6 @@ def _explicit_broadcast_ranks(gm: fx.GraphModule, record: Mapping[str, Any]) -> 
         with gm.graph.inserting_before(node):
             for _ in range(missing):
                 operand = gm.graph.call_method("unsqueeze", (operand, 0))
-                operand.meta["broadcast_rank"] = True       # its batch must meet the other's batch
         node.args = tuple(operand if x is shorter else x for x in node.args[:2]) + node.args[2:]
         rewritten = True
     if rewritten:
@@ -3914,8 +3913,8 @@ class _Builder:
             raise FrontendError(f"{n1.name}: {TRANSPOSED_CONVOLUTION_UNSUPPORTED}")
         if op_key(n1) in RANDOM_DRAWS:
             return self.random_draw(n1)
-        if op_key(n1) in SORTS:
-            raise self.sort_refusal(n1)
+        if op_key(n1) in SORTS | {"topk"}:      # a top-k here is no dispatch (`topk_dispatch.off_members`)
+            raise self.selection_refusal(n1)
         if op_key(n1) in INDEX_READS | INDEX_WRITES and self.indexed_by_data(n1):
             raise FrontendError(f"{n1.name}: {op_key(n1)} at an integer input's values is a data-dependent gather or "
                                 "scatter (e.g. message passing over an edge-list input), which no primitive models")
@@ -4586,16 +4585,19 @@ class _Builder:
                 and not self.records[0][node.name].is_floating_point()
         return "float" in kinds and any(map(data, nodes, kinds))
 
-    def sort_refusal(self, n1) -> FrontendError:
-        """A sort (a data-dependent permutation), named as expert-choice routing where it sorts a router's scores over
-        a token axis (`router_axis`)."""
+    def selection_refusal(self, n1) -> FrontendError:
+        """A sort (a data-dependent permutation) or a top-k off a linear map's output axis, named as expert-choice
+        routing where it selects over a token axis and its result gates or gathers expert computations
+        (`routes_experts`)."""
         key, source = op_key(n1), node_argument(n1, "input", 0)
         sort = (f"{key} gives " + ("the indices of " if key == "argsort" else "") + "a data-dependent permutation of "
                 "entries along an axis, which no primitive models")
-        rank = self.records[0][source.name].dim()
-        if router_axis(source, node_argument(n1, "dim", 1, -1) % rank, rank) is False:
-            return FrontendError(f"{n1.name}: {key} of a router's scores over the token axis per expert: "
-                                 f"{EXPERT_CHOICE}; {sort}")
+        found = off_members(n1, self.records[0])
+        if found and self.values[source.name].axes[found[1]].role != "feat" and routes_experts(n1, found[0]):
+            scores = "" if key == "topk" else f"{key} of a router's scores over the token axis per expert: "
+            return FrontendError(f"{n1.name}: {scores}{EXPERT_CHOICE}" + ("" if key == "topk" else f"; {sort}"))
+        if key == "topk":
+            return FrontendError(f"{n1.name}: {NOT_ROUTING}")
         return FrontendError(f"{n1.name}: {sort}")
 
     def relabel(self, n1) -> Value | None:
@@ -6022,7 +6024,7 @@ class _Builder:
         sources = n.args[:2]
         shapes = [self.shapes(source) for source in sources]
         batches = {len(value.axes) - k for value in (a, b) for k, axis in enumerate(value.axes) if axis.role == "batch"}
-        if len(batches) > 1 and any(isinstance(x, fx.Node) and x.meta.get("broadcast_rank") for x in sources):
+        if len(batches) > 1:            # by role, however the size-1 axes were spelled
             raise FrontendError(f"{n.name}: the operands' batch axes do not align (the broadcast pairs one's samples "
                                 "with another axis of the other)")
         if any(len(left) != len(right) for left, right in zip(*shapes)):
