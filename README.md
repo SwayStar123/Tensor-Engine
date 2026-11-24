@@ -350,11 +350,9 @@ user's code stores weights in. Crossing sizes need base values, in the analyses'
   shared experts): gauges only; with growing experts the experts and the router are `starved` and nothing fades,
   raw or renormalised (a sigmoid weight is Θ(1) whatever N); no margin finding (a biased selection's is read at the
   scores). DeepSeek-V3 is rejected by the frontend with its exact reason.
-- **SD3 MMDiT** (diffusers; a joint block and the last, text-read-only one; width only): gauges, each exact at c = 2 on
-  the real model. The text stream's writers rescale together (only norms read it; not the image stream's, which adds a
-  fixed position table); under the joint softmax each block's four q / k projections are one direction and no key bias
-  is dead. Liveness is `unchecked` (a loaded position table), so the last block's dead text queries go unreported, and
-  the joint scores' head collapse is not read (todo); depth is refused (two residual streams, a differing last block).
+- **SD3 MMDiT** (diffusers, width only): the last block's text queries (`add_q_proj`) are dead, as autograd on the
+  real model; gauges exact at c = 2 on it (the text stream's writers, read only through norms; each block's q against
+  k of both streams under the joint softmax, where no key bias is dead). Depth is refused (two residual streams).
 
 ### Geometry
 

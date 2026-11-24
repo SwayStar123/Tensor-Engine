@@ -104,9 +104,9 @@ GLM_EXPERTS = [("starved", (*EXPERTS, ROUTER)), HELD_ROUTER, *GLM_GAUGES]
 MMDIT, MMDIT_TEXT = "model.transformer_blocks.", "model.context_embedder."
 
 
-def joint_scores(block: int) -> tuple:
-    """The query and key projections of both streams, tied by the one softmax over the joined keys."""
-    return tuple(f"{MMDIT}{block}.attn.{p}.{s}" for p in ("add_k_proj", "add_q_proj", "to_k", "to_q")
+def joint_scores(block: int, *streams: str) -> tuple:
+    """The query and key projections tied by the one softmax over the joined keys (``streams``: the live queries')."""
+    return tuple(f"{MMDIT}{block}.attn.{p}.{s}" for p in ("add_k_proj", *streams, "to_k", "to_q")
                  for s in ("bias", "weight"))
 
 
@@ -115,15 +115,18 @@ def joint_values(block: int, *text_out: str) -> tuple:
                                                        "to_out.0.weight", "to_v.bias", "to_v.weight"))
 
 
-# A joint block, then the last one (`context_pre_only`: no text write). Liveness is unchecked (the position table is a
-# loaded buffer), so the last block's dead text queries are not reported (the real-model test below finds them). The
-# text stream is read only through norms, so its writers rescale together; the image stream's do not (a fixed table is
-# added to it). The growing heads' fixed 1/sqrt(head dim) is carried by the four q / k projections of each block
-SD3 = [("unchecked", (), "liveness: the graph loads module buffers ['model.pos_embed.pos_embed']"),
+# A joint block, then the last one (`context_pre_only`): its text queries are dead, their rows of the joint attention
+# dropped by the image-only slice. The text stream is read only through norms, so its writers rescale together; the
+# image stream's do not (a fixed table is added to it). The growing heads' fixed 1/sqrt(head dim) is carried by each
+# block's live q / k projections
+SD3_DEAD = tuple(f"{MMDIT}1.attn.add_q_proj.{s}" for s in ("bias", "weight"))
+SD3_UNREAD = ("never reaches the loss (all of it): spatial_transform 'hidden_states_24'@0 reads only axis 1 [0-15] of "
+              "19 of input 0")
+SD3 = [*(("dead", (name,), SD3_UNREAD) for name in SD3_DEAD),
        ("gauge", (MMDIT_TEXT + "bias", MMDIT_TEXT + "weight", *joint_values(0, "to_add_out.bias", "to_add_out.weight"),
                   *(f"{MMDIT}0.ff_context.net.2.{s}" for s in ("bias", "weight"))), "2 independent rescalings"),
-       *(finding for block in (0, 1) for finding in (("gauge", joint_scores(block), "fixed multipliers"),
-                                                     ("gauge", joint_scores(block), "the loss is invariant to"))),
+       *(finding for scores in (joint_scores(0, "add_q_proj"), joint_scores(1))
+         for finding in (("gauge", scores, "fixed multipliers"), ("gauge", scores, "the loss is invariant to"))),
        ("gauge", joint_values(1))]
 EXPECTED = {
     "hf_llama": LLAMA_GAUGES,
@@ -300,16 +303,20 @@ def test_vit_key_bias_leaves_the_logits_unchanged_up_to_rounding(name):
 
 
 @pytest.mark.slow
-def test_sd3_gauge_directions_leave_the_real_velocity_invariant():
-    """Every direction lint reports for the MMDiT, applied with c = 2 to the real model in float64 (tiny LayerNorm eps),
-    leaves its output exactly unchanged. One parameter of a direction alone does not, but for the last block's text
-    queries (``add_q_proj``): diffusers drops their attention rows (``context_pre_only``), so they are dead, which lint
-    leaves unchecked on a graph that loads a buffer."""
+def test_sd3_dead_text_queries_and_gauge_directions_hold_on_the_real_model():
+    """On the real MMDiT in float64 (tiny LayerNorm eps): the parameters with an exactly zero gradient are the ones lint
+    finds dead, the last block's text queries (diffusers drops their attention rows: ``context_pre_only``); every gauge
+    direction lint reports, applied with c = 2, leaves the output exactly unchanged, and one of its parameters alone
+    does not."""
     require_pinned("diffusers")
     name = "sd3_cropped_table"
     model = traced(name)
-    directions = [vector for g in gauges(model.graph, ADAM) for vector in g.basis]
-    assert len(directions) == 5
+    whole = dead_whole(model, derive_for(model.graph, ADAM))
+    assert whole == set(SD3_DEAD)
+    found = gauges(model.graph, ADAM, ignored=whole)
+    # lint's gauge findings, a component once (its fixed-multiplier placement is a second finding on the same support)
+    assert [g.params for g in found] == list(dict.fromkeys(e[1] for e in EXPECTED[name] if e[0] == "gauge"))
+    directions = [vector for g in found for vector in g.basis]
     torch.manual_seed(0)
     real = CASES[name].build(WIDTHS[-1]).double().eval()
     for module in real.modules():
@@ -318,8 +325,10 @@ def test_sd3_gauge_directions_leave_the_real_velocity_invariant():
     parameters = {model.engine_name(n): p for n, p in real.named_parameters()}
     inputs = tuple(x.double() for x in (torch.randn(3, 4, 8, 8), torch.randn(3, 5, 8), torch.randn(3, 8),
                                         torch.tensor([1.0, 2.0, 3.0])))
-    with torch.no_grad():
-        reference = real(*inputs)
+    output = real(*inputs)
+    (output * torch.randn_like(output)).sum().backward()
+    assert {n for n, q in parameters.items() if not torch.count_nonzero(q.grad)} == whole
+    reference = output.detach()
 
     def deviation(vector, only=None):
         touched = [(parameters[p], parameters[p].detach().clone(), 2.0 ** k) for p, k in vector.items()
@@ -332,13 +341,10 @@ def test_sd3_gauge_directions_leave_the_real_velocity_invariant():
                 q.copy_(original)
         return change
 
-    unread = set()
+    control = 1e-5          # as for hf_llama: a broken direction is not rounding
     for vector in directions:
         assert deviation(vector) == 0, vector
-        unread |= {p for p in vector if deviation(vector, only=p) == 0}
-    assert unread == {f"{MMDIT}1.attn.add_q_proj.{s}" for s in ("bias", "weight")}
-    control = 1e-5          # as for hf_llama: a broken direction is not rounding
-    assert all(deviation(vector, only=p) > control for vector in directions for p in vector if p not in unread)
+        assert all(deviation(vector, only=p) > control for p in vector), vector
 
 
 @pytest.mark.slow

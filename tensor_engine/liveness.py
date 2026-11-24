@@ -327,14 +327,24 @@ def liveness(model, tokens=None, inputs=None, roots: Mapping[str, object] | None
 
 
 @_isolated
+def executed_trace(traced, sizes: Mapping[str, int] | None = None, seq: int | None = None):
+    """`executed` of a trace's graph at its base sizes (``sizes``: overrides), with what the trace alone holds: the
+    module buffers the graph loads, at the base build's values, and which inputs it executes without a position axis."""
+    return executed(traced.graph, {**traced.base_sizes, **(sizes or {})}, seq=seq, buffers=traced.loaded_buffers,
+                    ranks={name: len(axes) for name, axes in traced.executed_layouts.items()})
+
+
 def executed(graph, sizes: Mapping[str, int] | None = None, size: int = 4, depth: int = 2, batch: int = 2,
-             seq: int | None = None):
+             seq: int | None = None, buffers: Mapping[str, torch.Tensor] | None = None,
+             ranks: Mapping[str, int] | None = None):
     """A float64 `GraphModel` of ``graph`` and a batch of its inputs (dense, standard normal: a generic point of every
     input encoding, one-hot ones included) laid out as each input's executed layout, for `liveness`: every dim its exact
     extent, else what its op's contract fixes (a concatenation's sum, `Primitive.derived_extents`), else ``size``
     (``sizes``: per-dim overrides, e.g. a trace's `Traced.base_sizes`), each stream ``depth`` blocks, ``seq`` positions
     where the trace recorded no count (default: more than twice every dim, so a block, window or kernel of positions
-    fits twice with an incomplete tail). Structure only: plain unit rules, multipliers 1."""
+    fits twice with an incomplete tail). ``buffers``: the loaded module buffers' values by name, each stack layer its
+    block's (fixed data); ``ranks``: the executed rank of inputs a trace runs without a position axis (their layout's
+    default one is dropped). Structure only: plain unit rules, multipliers 1."""
     rules = {name: Rule(name, "liveness", ONE, ONE, ONE if p.trainable else None, ONE if p.trainable else None,
                         role=None, plain_step=True, status=Status.STEPPED if p.trainable else Status.FROZEN)
              for name, p in graph.params.items()}
@@ -357,6 +367,9 @@ def executed(graph, sizes: Mapping[str, int] | None = None, size: int = 4, depth
     shape = Shape(sizes, dict.fromkeys(graph.scaling_axes, 1.0), {s: depth for s in roles.blocks(graph)})
     model = GraphModel(graph, None, rules, shape).double()
     model.factors = {op.output.name: 1.0 for op in graph.free_scales}
+    for (name, _), storage in model._fixed_buffer_names.items():
+        if name in (buffers or {}):
+            setattr(model, storage, buffers[name].clone())
     seq = seq or 2 * max((shape.size(graph, d) for d in graph.dims), default=2) + 1
 
     def extent(t, axis: int, entry) -> int:
@@ -369,6 +382,10 @@ def executed(graph, sizes: Mapping[str, int] | None = None, size: int = 4, depth
         recorded = graph.position_extents.get((t.name, axis))     # (base extent, scale): every ratio here is 1
         return seq if recorded is None else recorded[0]
 
-    inputs = {t.name: torch.randn([extent(t, a, e) for a, e in enumerate(t.physical_layout)], dtype=torch.float64)
+    def shape_of(t) -> list[int]:
+        extents = [extent(t, a, e) for a, e in enumerate(t.physical_layout)]
+        return extents[:1] + extents[2:] if (ranks or {}).get(t.name) == len(extents) - 1 else extents
+
+    inputs = {t.name: torch.randn(shape_of(t), dtype=torch.float64)
               for t in graph.tensors.values() if t.producer is None}
     return model, inputs

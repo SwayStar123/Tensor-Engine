@@ -1408,11 +1408,16 @@ def test_einsum_over_a_summed_label_is_rope_only_at_size_one(expanded):
         trace(lambda width: _Rotary(width, angles=angles), TOKENS, (8, 16), {"x": "BTF"}, use_export=True)
 
 
-def test_lint_states_why_a_buffer_loading_graph_is_unchecked():
+def test_lint_runs_liveness_on_the_buffers_a_trace_keeps():
+    """The trace keeps the base build's value of each module buffer its graph loads, so liveness executes; the bare
+    graph has no values for them and says so."""
     from tensor_engine import lint
     traced, _ = _rope()
-    (finding,) = [f for f in lint(traced) if f.kind == "unchecked"]
-    assert "the graph loads module buffers ['inv_freq'], which a trace does not keep" in finding.reason
+    (value,) = [buffer for name, buffer in _Rotary(8).named_buffers() if name == "inv_freq"]
+    assert traced.loaded_buffers.keys() == {"inv_freq"} and torch.equal(traced.loaded_buffers["inv_freq"], value)
+    assert not [f for f in lint(traced) if f.kind in ("unchecked", "dead")]
+    (finding,) = [f for f in lint(traced.graph) if f.kind == "unchecked"]
+    assert "the graph loads module buffers ['inv_freq'], whose values only its trace holds" in finding.reason
 
 
 class _TwoRotations(_Rotary):

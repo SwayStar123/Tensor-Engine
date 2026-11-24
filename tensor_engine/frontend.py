@@ -663,6 +663,8 @@ class Traced:
     stored_shapes: dict[str, tuple[int, ...]] = field(default_factory=dict)   # engine parameter -> base-build shape
     # engine tensor -> the executed axis of each torch axis of the value its FX node (or stack stream) records
     executed_layouts: dict[str, tuple[int, ...]] = field(default_factory=dict)
+    # engine buffer name -> the base build's value of a module buffer the graph loads (`liveness.executed_trace`)
+    loaded_buffers: dict[str, torch.Tensor] = field(default_factory=dict)
     # module path -> the training flag that selects its traced function (BatchNorm: batch or running statistics)
     held_modes: dict[str, bool] = field(default_factory=dict)
     use_names: dict[str, str] = field(default_factory=dict)  # a linear use's output -> the torch name it reads
@@ -1274,6 +1276,10 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
         raise ValueError(f"scaling axis {invalid!r} must have a finite positive base value")
     builder.result.bases.update(recorded_bases)
     builder.result.build_with_keywords = build_with_keywords
+    loaded = {op.attrs["buffer"] for op in builder.result.graph.ops if "buffer" in op.attrs}
+    builder.result.loaded_buffers = {
+        engine_name: value.detach().clone() for name, value in models[0].named_buffers(remove_duplicate=False)
+        if (engine_name := builder.result.engine_name(name)) in loaded}
     if check:
         _check_graph(builder.result, models[0], examples[0], gms[0], exact_records[0])
     return builder.result
@@ -4058,8 +4064,10 @@ class _Builder:
         features = self.dim(*self.sizes(node, 1))
         origin = ("data" if _placeholder_view(node) else "capped_map" if _capped_node(node, self.modules[0])
                   else "fixed_map")
-        return Value(self.g.input(node.name, (features,), encoding=DENSE, origin=origin),
-                     [Axis("batch"), Axis("feat", features)])
+        value = Value(self.g.input(node.name, (features,), encoding=DENSE, origin=origin),
+                      [Axis("batch"), Axis("feat", features)])
+        self.record_layout(value)       # executed without a position axis, as a traced (batch, feature) input
+        return value
 
     def rms_exponent_drift(self, rms: list[float]) -> str | None:
         """The first axis along which RMS values measured in each build (base first) vanish or differ from the base

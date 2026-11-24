@@ -1948,7 +1948,7 @@ class UserModule:
         graph = self.derivation.graph
         reading = {op: found for op in graph.ops
                    if (found := [i for i, t in enumerate(op.inputs) if t.producer is None])}
-        model, inputs = executed(graph, self.traced.base_sizes)
+        model, inputs = executed(graph, self.traced.base_sizes, buffers=self.traced.loaded_buffers)
         shapes = {name: x.shape for name, x in inputs.items()}      # an input no FX node records (a generated one)
         for op, runs in self.executions(list(reading), 0).items():
             if not isinstance(runs, str):

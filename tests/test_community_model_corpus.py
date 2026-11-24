@@ -323,7 +323,7 @@ def _moves(names: tuple[str, ...], numerator: int, denominator: int) -> dict[str
 
 # gauges (`rescaling.gauges`): Llama's final norm against the head, and its block's six rescalings with the embedding;
 # a placement (`rescaling.placements`): the growing head's fixed 1/sqrt(head dim), carried by q_proj and k_proj
-ROPE_LINT = ("unchecked", "vanishing", "gauge", "gauge", "gauge")    # the rope tables are buffers a trace does not keep
+ROPE_LINT = ("vanishing", "gauge", "gauge", "gauge")    # nothing dead: liveness runs on the rope buffers the trace keeps
 # theory: the fixed n^-1/2 against the derived n^-1 (a growing head dim) is a rescaling of q and k, n^(-1/4) each
 # (their exchange split equally)
 ROPE_PLACED = (_moves(tuple(f"model.model.layers.0.self_attn.{p}_proj.weight" for p in "kq"), -1, 4),)
@@ -357,12 +357,21 @@ WHISPER_PLACED = ({**_moves(("model.model.decoder.layer_norm.bias", "model.model
 # per layer the router and gate_up_proj against post_attention_layernorm; Qwen3-MoE's q / k norms also cancel each
 # projection's scale and trade their gains; no fixed multiplier: no placement
 MIXTRAL_LINT, QWEN3_MOE_LINT = ("vanishing",) * 2 + ("gauge",) * 4, ("vanishing",) * 2 + ("gauge",) * 10
-# SD3's one block is its last (`context_pre_only`). Liveness is unchecked (the position table is a loaded buffer);
-# gauges: the context embedding (read only through a norm), the joint softmax's q against k, v against the output
-# projection; a placement: the growing heads' fixed 1/sqrt(head dim), carried by both streams' q and k, n^(-1/4) each
-MMDIT_LINT = ("unchecked", *("gauge",) * 4)
-MMDIT_PLACED = (_moves(tuple(f"model.transformer_blocks.0.attn.{p}.{s}" for p in (
-    "add_k_proj", "add_q_proj", "to_k", "to_q") for s in ("bias", "weight")), -1, 4),)
+# SD3's one block is its last (`context_pre_only`): its text queries are dead (their rows of the joint attention are
+# dropped). Gauges: the context embedding (read only through a norm), the joint softmax's q against k, v against the
+# output projection; a placement: the growing heads' fixed 1/sqrt(head dim), carried by the live q and k, n^(-1/4) each
+MMDIT_LINT = ("dead", "dead", *("gauge",) * 4)
+MMDIT_ATTENTION = "model.transformer_blocks.0.attn."
+MMDIT_SCORES = tuple(MMDIT_ATTENTION + f"{p}.{s}" for p in ("add_k_proj", "to_k", "to_q") for s in ("bias", "weight"))
+MMDIT_DEAD = tuple(MMDIT_ATTENTION + f"add_q_proj.{s}" for s in ("bias", "weight"))
+MMDIT_PLACED = (_moves((*MMDIT_SCORES, *MMDIT_DEAD), -1, 4),)     # the placement moves the dead queries too
+# each finding's parameters and a part of its reason
+MMDIT_FINDINGS = (
+    *(((name,), "never reaches the loss (all of it): spatial_transform") for name in MMDIT_DEAD),
+    (("model.context_embedder.bias", "model.context_embedder.weight"), "resting on: norm eps dominance"),
+    (MMDIT_SCORES, "fixed multipliers"), (MMDIT_SCORES, "the loss is invariant to rescaling"),
+    (tuple(MMDIT_ATTENTION + p for p in ("add_v_proj.bias", "add_v_proj.weight", "to_out.0.weight", "to_v.bias",
+                                         "to_v.weight")), MMDIT_ATTENTION + "to_out.0.weight by c^-1"))
 
 # expected: None when the model traces, else the exact rejection
 CASES = (
@@ -471,10 +480,22 @@ def test_community_model_corpus(case, record_property):
     if case.lint is not None:
         findings = lint(traced, derivation=derivation)
         assert [finding.kind for finding in findings] == list(case.lint)
-        assert [finding.params for finding in findings
-                if finding.reason.startswith("fixed multipliers")] == [tuple(sorted(p)) for p in case.placed]
+        # a placement's finding names its moved parameters but the dead ones (lint projects them out)
+        dead = {name for finding in findings if finding.kind == "dead" for name in finding.params}
+        named = [set(finding.params) for finding in findings if finding.reason.startswith("fixed multipliers")]
+        assert len(named) == len(case.placed)
+        assert all(found <= set(moved) and set(moved) - found <= dead for found, moved in zip(named, case.placed))
         moved = sorted((p.moved for p in placements(derivation, ADAM).placements), key=lambda m: sorted(m))
         assert moved == list(case.placed)    # lint orders its findings by parameters
+
+
+@pytest.mark.slow
+def test_sd3_last_block_findings():
+    require_pinned("diffusers")
+    name = "diffusers_sd3_mmdit"
+    findings = lint(traced_case(name), derivation=_adam_rules(name)[0])
+    assert [finding.params for finding in findings] == [params for params, _ in MMDIT_FINDINGS]
+    assert all(part in finding.reason for finding, (_, part) in zip(findings, MMDIT_FINDINGS))
 
 
 @pytest.mark.slow

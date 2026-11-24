@@ -109,12 +109,10 @@ internals stay unobservable. Gate 1a.1 fails on DeepSeek (findings 2026-10-30). 
 ## P0.10.3 Frontend reach
 
 The corpus (`tests/test_community_model_corpus.py`) pins each model's outcome and, for the
-newest traces, its `lint` kinds (Llama RoPE `unchecked` + `vanishing`; Mixtral / Qwen3-MoE `batched_mm` clean;
+newest traces, its `lint` kinds (Llama RoPE `vanishing`; Mixtral / Qwen3-MoE `batched_mm` clean;
 T5 `dead` buckets and tied aliases, `vanishing`; Whisper `unchecked` position table, `dead` tied proj_out,
 `vanishing`). Open (done items: `docs/done.md`):
-- SD3's MMDiT traces at a fixed depth (`unchecked` liveness, gauges). Open: its depth (a stack carries one residual
-  stream; diffusers builds the last block differently), liveness on its loaded position table and positionless
-  conditioning, and the init coherence of joint-attention scores (a position concat sums its parts' parities);
+- SD3's MMDiT depth (a stack carries one residual stream; diffusers builds the last block differently);
 - train-mode Whisper's LayerDrop (a random branch rejects even at layerdrop 0); its frozen position table is a
   fresh draw `init_` redraws (keeping it needs `pretrained`);
 - transformers' grouped_mm top-k dispatch (library grouped matmul, histogram segments: no semantics on slot rows,
@@ -147,8 +145,7 @@ T5 `dead` buckets and tied aliases, `vanishing`; Whisper `unchecked` position ta
   `LOADED_SAMPLING_SDS` sampling sds of Gaussian entries (a factor-2 step passes width^-1 below 14 base entries
   and width^-1/2 below 56; a one-hot table is refused only above ~60); a table the engine cannot tell is
   deterministic gets the same Gaussian band; neither law is derivable from two builds;
-- `lint` liveness cannot execute the GPT-2, Whisper, ViT and UNet traces, nor a graph loading module buffers
-  (growing rope frequencies, added tables, eval BatchNorm): an explicit `[unchecked]` finding (record
+- `lint` liveness cannot execute the GPT-2, Whisper, ViT and UNet traces: an explicit `[unchecked]` finding (record
   `position_extents`, or execute at the example shapes);
 - DUAL on the traced GPT-2 / Gemma / Gemma3 (tied embeddings, now the max-norm step) is not re-run;
 - Lean: rope's frequency-vector form has no executable op or differential case (`Ops.rope` takes a base);
@@ -359,7 +356,7 @@ Done: `docs/done.md`. Open:
 - a tied weight's gradient sum is coherent only when every update of its block is depth-tied
   (`solve._tied_gradient_gains`): per parameter needs a stated stream-gradient coherence assumption; a per-layer
   buffer counts as differing across blocks (stated);
-- the demo on SD3 with liveness (its dead last-block text queries) and the frontier replicas; an embedding's
+- the demo on the frontier replicas; an embedding's
   `padding_idx` row is modelled unread, so lint reports it dead (OLMoE) although a checkpoint's nonzero row is read;
 - per-entry liveness has no invariance kind for a per-position shift along a feature dim (`feature_softmax`'s
   logits, a centred norm's input): a parameter whose every change is one is not found dead;
