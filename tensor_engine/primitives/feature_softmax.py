@@ -241,12 +241,11 @@ class FeatureSoftmax(Primitive):
         from ..validate import SMALL_SIZES, ConformanceCase, Deviation, powered_seeds
         from .depth_read import final_gain_mean
         from .route import MEMBER_CHANGE, MEMBER_CHANGE_CAP, MOE_BASE, ROUTER_RANK, ROUTER_RANK_CAP, moe_block
-        # a parameter's damped statistic reads its gradient: its row deviates as its param row does
         predicted = (("forward", "routed"), ("grad", "gate"), ("grad", "glu"), ("grad", "W_router"),
-                     *((q, name) for q in ("grad", "param", "damped") for name in ("W_gate", "W_up", "W_down")))
+                     *((q, name) for q in ("grad", "param") for name in ("W_gate", "W_up", "W_down")))
         along = (("delta", "routed", ROUTED_CHANGE), ("delta", "scores", WEIGHTS_CHANGE),
-                 *((q, "W_router", ROUTER_SUM) for q in ("param", "damped")),
-                 *((q, name, SELECTED_WEIGHTS) for q, name in predicted))
+                 ("param", "W_router", ROUTER_SUM), *((q, name, SELECTED_WEIGHTS) for q, name in predicted),
+                 *(("damped", name, DAMPED_EXPERTS) for name in ("W_router", "W_gate", "W_up", "W_down")))
         kwargs = (("ratios", (1, 2, 4)), ("base", MOE_BASE), ("batch", 2), ("seq", 16), ("seeds", powered_seeds(13)),
                   ("gradient_scale", "init"))   # 13 seeds needed: ln_f's parameter gradient along experts
 
@@ -267,6 +266,7 @@ class FeatureSoftmax(Primitive):
 # deviations of the case from the rules (measured in docs/findings_log.md, "A raw top-k of softmax router weights")
 SELECTED_WEIGHTS = "`SPREAD_MEMBERS`: the selected weights carry the order-statistic factor of the Gaussian logit law"
 ROUTER_SUM = "the logit gradient's law summed over positions; above the law, not derived"
+DAMPED_EXPERTS = "the step-1 statistic eps is added to rises far above its gradient exponent along experts: undiagnosed"
 ROUTED_CHANGE = ("`SPREAD_MEMBERS`' order-statistic factor (about +0.5, as on the routed output) and a rest not "
                  "derived; not selection switching: the measured passes hold the selection")
 WEIGHTS_CHANGE = "the weights' change: Adam matches -1 + sigma / sqrt(2 ln N); Muon has no law; not derived"

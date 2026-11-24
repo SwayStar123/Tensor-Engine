@@ -235,16 +235,21 @@ MISSES: tuple[Miss, ...] = (
          "the weights' change: Adam's order statistic, not derived; Muon has no law", _SELECTED_TODO),
     Miss("primitive deviations", ("feature_softmax", "experts", "param", "W_router"),
          "0.13 above its law", "the logit gradient's law summed over positions: not derived", _SELECTED_TODO),
-    Miss("primitive deviations", ("feature_softmax", "experts", "damped", "W_router"),
-         "Adam -0.64 for -1.5, Muon -0.25 for -1", "its damped statistic reads its gradient (the param row's miss)",
-         _SELECTED_TODO),
+    *(Miss("primitive deviations", ("feature_softmax", "experts", "damped", name), measured,
+           "undiagnosed: its eps sits at its gradient's exponent, the step-1 statistic of the experts' gradients rises "
+           "far above it (its param row reads 0.13 above for the router, the order statistic for the experts)",
+           _SELECTED_TODO)
+      for name, measured in (("W_router", "Adam -0.64 for -1.5, Muon -0.25 for -1 (se 0.05)"),
+                             ("W_gate", "Adam -0.68, Muon -0.83 for -1.5 (se 0.03)"),
+                             ("W_up", "Adam -0.76, Muon -0.87 for -1.5 (se 0.03)"),
+                             ("W_down", "Adam -0.74, Muon -0.86 for -1.5 (se 0.03)"))),
     Miss("primitive deviations", ("feature_softmax", "experts", "forward", "routed"),
          "-0.52 for the engine's -1 (sigma 1.0, N = 4..16, 256 positions, 3 seeds)", _SELECTED, _SELECTED_TODO),
     *(Miss("primitive deviations", ("feature_softmax", "experts", quantity, name),
            "not recorded per check (the experts' gradients shift alike: W_down -0.97 for -1.5)", _SELECTED,
            _SELECTED_TODO)
       for quantity, name in (("grad", "gate"), ("grad", "glu"), ("grad", "W_router"),
-                             *((q, n) for q in ("grad", "param", "damped") for n in ("W_gate", "W_up", "W_down")))),
+                             *((q, n) for q in ("grad", "param") for n in ("W_gate", "W_up", "W_down")))),
     *(Miss("primitive deviations", (kind, "width", "delta", "unembed"), "not recorded", _HEAD, _HEAD_TODO)
       for kind in ("depth_read", "grouped")),
     Miss("primitive deviations", ("delta_rule", None, "delta", "W_out"),

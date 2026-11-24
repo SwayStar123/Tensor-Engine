@@ -349,7 +349,7 @@ def expect(checks: Sequence[Check], deviations: Sequence[Deviation], axis: str) 
             continue
         check = by_key.get((dev.quantity, dev.name))
         if check is None and dev.quantity == "damped" and ("param", dev.name) in by_key:
-            continue        # the parameter's step has no eps under this run's optimizer
+            continue        # no eps under this run's optimizer: `_checks` holds the damped rows to `eps_params`
         if check is None:
             raise ValueError(f"deviation {dev.quantity} {dev.name}: no such check along {axis}")
         if dev.rests_on is not None and dev.rests_on not in check.stated:
