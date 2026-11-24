@@ -11,6 +11,55 @@ stores 0.18, whose held-out false-positive test passes. At 0.13 the over band's 
 fire, 2 admitted), so it stays 0.19. On v43 (its base 10bb50fd5 too) the re-selections are 0.49 and under 0.17 / over
 0.54: some v42/v43 change moves a calibration run's excess. Open: which run, and whether its derivation or the run
 moved.
+## 2026-11-23 — ρ's horizon floor ρ_t ≥ ρ_1 is vacuous on engine builds; executed ρ_T rose with T in every cell
+
+P401 (`results/pro_answers/verify/P401.md`, refereed), on the pre-norm ReLU-MLP stack of `tests/test_depth_write_gram.py`:
+- The positive horizon theorem ρ_t ≥ ρ_1 holds only with W_1 frozen, width first and branch strength a = cL ≤ 2·10⁻⁵ at
+  damping ε̂ = 0.5 (about 10⁻¹⁵ at the shipped ε̂ ≈ 10⁻¹¹), and refuses at any a once W_1 trains at the engine's rate.
+  An engine build has a = 1.26: the theorem is vacuous there. No `Stated`, certificate or derived label follows.
+- Its a → 0 reference ρ°_t = V_t / (H_0 + V_t) is executed on the shipped path (`test_rho_t_follows_the_horizon_reference`,
+  with Adam-cancelling, all-horizon-cancelling, unequal-schedule and strong-branch negative controls). It overshoots a
+  tuned run (P401's run, not asserted by a test: 0.56 against 0.42 at T = 5, 0.95 against 0.52 at T = 20, coherent
+  end, L = 4): not a horizon estimate.
+- Observed, not proved: ρ_T rose from T = 1 to 5 to 20 in every executed cell, both ends at L = 4, 16, 64 (this PR's
+  sweep and P401's re-run; the g values are P401's, not asserted by a test). At the coherent end ρ rises with depth
+  (g ≈ −0.06, −0.02 at T = 5; −0.07, −0.02 at T = 20, 4 → 16 → 64), which `RunCoherence` admits.
+- Open: monotonicity at a tuned branch factor with one shared schedule and one-signed slopes.
+
+## 2026-11-21 — The depth law's ρ = 0 end fails for a pre-norm ReLU-MLP stack under Adam at T = 1, 5, 20
+
+`tests/test_depth_write_gram.py`: one traced pre-norm ReLU-MLP stack, `GraphModel` + `EngineOptimizer` with the
+`Coherence.INDEPENDENT` Adam coefficients (the run consumes `depth_factors`' ρ = 0 ratios, checked per physical copy),
+batch 1, probe = train, frozen embedding and readout, width 512, 10 seeds, each draw on a depth-stable stream. The
+end predicts a depth-free makeup ‖h_L − h_0‖ / ‖h_0‖. Measured (means; makeup ratio and z of the per-seed log contrast
+against L0 = 4, z against an independent random-sign null; values measured, the test pins the detectors):
+
+| T | ρ_T at L = 4 / 16 / 64 | D / ‖h_0‖² at L = 4 / 16 / 64 | makeup ratio L = 16 / 64 | z |
+|---|---|---|---|---|
+| 0 | −0.01 / 0.00 / 0.00 | 1.61 / 1.62 / 1.61 | 1.02 / 1.02 | 0.8 / 0.6 |
+| 1 | 0.099 / 0.093 / 0.066 | 2.14 / 2.06 / 1.87 | 1.33 / 1.87 | 16 / 31 |
+| 5 | 0.32 / 0.24 / 0.18 | 4.98 / 3.65 / 2.95 | 1.33 / 1.95 | 15 / 28 |
+| 20 | 0.43 / 0.42 / 0.39 | 14.5 / 9.7 / 7.4 | 1.46 / 2.37 | 18 / 40 |
+
+- The diagonal D / ‖h_0‖² falls with depth; the growth is the off-diagonal factor 1 + (L − 1)ρ_T (makeup² = D (1 +
+  (L − 1)ρ) / ‖h_0‖²); the makeup contrast is above 0 at every L and T ≥ 1. An earlier side run at L = 8 (previous
+  draws, not calibrated) grew it ×1.11 / 1.10 / 1.16.
+- ρ_1 against the refereed limit recursion (`tests/relu_sign_recursion.py`, Theorem A's object; the sign step's exchange
+  with the limit is open), executed with Adam at base eps 1e-300 (every entry within 1e-10 lr of the sign step), 40
+  seeds: the rms gap is smaller at width 1024 than at 256 (0.0136 / 0.0040 / 0.0022 against 0.023 / 0.0086 / 0.0041) and
+  no mean gap is detected at 1024; a linear unit is rejected there. Neither convergence nor a bias bound is claimed. The
+  shipped Adam at the base eps moves all but under 1e-4 of the entries by lr sign(g) to within 1e-3 lr (checked at seed
+  0, width 1024). The ρ = 0 end's exponents under Adam (branch multiplier L^-½, depth-free hidden lr) are those TP VI
+  calls "scaling only the blocks", (α, γ) = (½, 0), which its Claim 7.2 classifies as unstable for its block-depth-1
+  residual networks (one perceptron layer per block; `docs/papers/tp6.md:11, 102, 147`). This stack has two maps per
+  block, which TP VI covers by argument and experiment only (its Section 9, `tp6.md:175`).
+- Controls: an independent random-sign null replicate is silent against the reference (|z| ≤ 2.2); the coherent end
+  (branch L^-1) falls from L = 4 to 16 and grows by less than the prespecified 5 % from 16 to 64 (the 16 → 64
+  ratio ×0.87 / 0.97 / 0.98 at T = 1 / 5 / 20);
+  a zero-init last map writes the damped sign step, parallel to within 1e-6.
+- No coefficient changes. The asserted ρ = 0 (`RunCoherence(0, ·)`; `DepthFactor.ratio` at ρ = 0, not `bounds[0]`:
+  the bounds are sorted) is not a transfer rule for this stack at L = 16 or 64 from L0 = 4 at T = 1, 5, 20. Other
+  architectures, tasks, batches and optimizers are untested.
 
 ## 2026-11-20 — A plain norm stack's final gain and small vocabularies miss the executed first step
 

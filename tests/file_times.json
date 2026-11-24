@@ -56,6 +56,9 @@
   "fast": 2.1,
   "slow": 15.0
  },
+ "tests/test_attnres_depth_steps.py": {
+  "fast": 0.0
+ },
  "tests/test_attnres_residual_reading.py": {
   "fast": 1.7
  },
@@ -108,6 +111,12 @@
  },
  "tests/test_centred_norm_backward.py": {
   "fast": 5.6
+ },
+ "tests/test_certified.py": {
+  "fast": 0.7
+ },
+ "tests/test_certified_differential.py": {
+  "fast": 132.8
  },
  "tests/test_channel_law_breakit.py": {
   "fast": 38.5
@@ -549,6 +558,9 @@
  "tests/test_depth_tied.py": {
   "fast": 42.2,
   "slow": 112.4
+ },
+ "tests/test_depth_write_gram.py": {
+  "slow": 1063.9
  },
  "tests/test_depth_zero_init.py": {
   "fast": 15.0,
