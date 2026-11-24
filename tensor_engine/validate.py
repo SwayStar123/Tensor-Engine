@@ -453,7 +453,7 @@ def _change(after, before):
 
 def _positions(seq: int, positions: Mono, ratios) -> int:
     """The number of positions executed: ``seq`` scaled by how the positions grow."""
-    return int(round(seq * positions.value(ratios)))
+    return positions.count(ratios, seq)
 
 
 def _inputs(graph, shape: Shape, batch: int, T: int) -> dict:
@@ -670,7 +670,7 @@ def counted_uses(d: Derivation, optimizer, lifted) -> dict[str, ParamGeometry]:
 
 def _expected_uses(counted: dict[str, ParamGeometry], ratios: Mapping[str, float]) -> dict[str, int]:
     """Each counted parameter's declared outer-product terms per step at these axis ratios."""
-    return {name: round(g.base_uses * g.uses.value({axis: ratios.get(axis, 1.0) for axis in g.uses.axes}))
+    return {name: g.uses.count({axis: ratios.get(axis, 1) for axis in g.uses.axes}, g.base_uses)
             for name, g in counted.items()}
 
 
@@ -1377,7 +1377,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                             ratios_now = traced.ratios(scale)
                             # traced modules tie no depth (`trace`), so no use's inputs coincide at init
                             _verify_use_counts(d.graph, _expected_uses(counted, ratios_now), input_values,
-                                               lambda dim: round(dim.base_size * dim.size.value(ratios_now)),
+                                               lambda dim: dim.size.count(ratios_now, dim.base_size),
                                                first=False)
                         if step == 0:
                             layers: dict[str, list[float]] = {}     # per engine parameter, averaged per seed

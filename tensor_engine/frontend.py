@@ -70,6 +70,7 @@ class ProbedEffectivePositions:
     use_gradient_energies: tuple[tuple[float, ...], ...]
     cross_use_gradient_energy: tuple[float, ...]
 
+from . import certified
 from . import torch_ops as ops
 from .activations import ACTIVATIONS, member, traced_modules, traced_shifted
 from .assumptions import IN_BATCH_SCORES, LOADED_COMPARISON_SDS, Stated, structural_depth, traced_power_law
@@ -729,20 +730,20 @@ class Traced:
         """Entries of ``dims``, each of the size the model was built with (`_built_sizes`)."""
         return math.prod(sizes[dim.name] for dim in dims)
 
-    def _extent_size(self, extent, ratios: Mapping[str, float]) -> float:
-        """The exact ``base * ratio`` of a dim (clean of float noise), a fixed integer extent as is."""
-        if isinstance(extent, Dim):
-            return round(self.base_sizes[extent.name] * extent.size.value(ratios), 9)
-        return extent
+    def _extent_options(self, extent, ratios: Mapping[str, Fraction]) -> set[int]:
+        """The floor and ceil of a dim's ``base * ratio`` (exactly, `certified.floor_ceil`; at least 1), a fixed integer
+        extent as is."""
+        if not isinstance(extent, Dim):
+            return {max(1, extent)}
+        return {max(1, n) for n in certified.floor_ceil(extent.size.terms(ratios, self.base_sizes[extent.name]))}
 
     def _built_sizes(self, param: Param, extents, ratios: Mapping[str, float], shape: tuple[int, ...]):
         """Each dim's size in ``param`` stored as ``shape`` where ``extents`` at ``ratios`` are expected; None if
         ``shape`` is not that. A builder may floor or ceil ``base * ratio`` (``int(8 * width / 3)``). The stored dims
         are matched to the extents in blocks of equal entries in the base build (`_storage_blocks`: a convolution's
         kernel dims are one extent, a grouped convolution's merged channels several), each block compared dim by dim."""
-        exact = [self._extent_size(extent, ratios) for extent in extents]
-        options = [{max(1, math.floor(size)), max(1, math.ceil(size))} for size in exact]
-        sizes = {dim.name: max(1, round(self._extent_size(dim, ratios)))
+        options = [self._extent_options(extent, ratios) for extent in extents]
+        sizes = {dim.name: max(1, dim.size.count(ratios, self.base_sizes[dim.name]))
                  for dim in (*param.shape, *(extent for extent in extents if isinstance(extent, Dim)))}
         base_stored = self.stored_shapes[param.name]
         base = [self.base_sizes[extent.name] if isinstance(extent, Dim) else extent for extent in extents]

@@ -281,6 +281,33 @@ def times(x: float | Fraction, terms: list[Term]) -> float:
     return value if x > 0 else -value
 
 
+def nearest_integer(terms: list[Term]) -> int:
+    """prod x^g rounded to the nearest integer (half-even), decided exactly: the float's rounding, moved while the
+    value lies past one of its half-integers (`sign_of_log`; domain: `product`)."""
+    def side(half: Fraction) -> int:        # the sign of value - half
+        return 1 if half <= 0 else sign_of_log([*terms, (half, Fraction(-1))])
+    n = round(product(terms))
+    while True:
+        if (low := side(n - Fraction(1, 2))) < 0 or low == 0 and n % 2:
+            n -= 1
+        elif (high := side(n + Fraction(1, 2))) > 0 or high == 0 and n % 2:
+            n += 1
+        else:
+            return n
+
+
+def floor_ceil(terms: list[Term]) -> tuple[int, int]:
+    """The integers just below and above prod x^g (equal where it is one), decided exactly (`sign_of_log`)."""
+    def side(n: int) -> int:        # the sign of value - n
+        return 1 if n <= 0 else sign_of_log([*terms, (Fraction(n), Fraction(-1))])
+    n = math.floor(product(terms))
+    while side(n) < 0:
+        n -= 1
+    while side(n + 1) >= 0:
+        n += 1
+    return n, n if side(n) == 0 else n + 1
+
+
 def one_minus(terms: list[Term]) -> float:
     """1 - prod x^g rounded once (`nearest`; domain: `product`), a midpoint tie decided by `product_is_one`."""
     if (exact := _exact_product(terms)) is not None:

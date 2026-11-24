@@ -635,4 +635,4 @@ def test_a_saturated_crossover_scaled_by_a_factor_below_one_is_unknown_not_nan()
     tolerance = 1e-4
     assert above.min_ratio(tolerance) is None and below.max_ratio(tolerance) is None
     assert replace(above, leading=Fraction(1)).min_ratio(0.1) == math.inf       # factor 9
-    assert replace(above, crossover=1.0).min_ratio(tolerance) == 0.0    # finite: the underflow is a true zero
+    assert replace(above, crossover=1.0).min_ratio(tolerance) == 5e-324     # 0.5^(20000/3), rounded up
