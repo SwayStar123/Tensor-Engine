@@ -32,7 +32,14 @@ from tensor_engine.unit_ball import UnitBall
 from tensor_engine.tp.nulltest import FIRST_BUDGET, GROWTH, threshold
 from tensor_engine.use_kernels import Uses, coherence, equicorrelated
 
-mp.mp.dps = 60
+DIGITS = 60
+
+
+@pytest.fixture(autouse=True)
+def _precision():
+    """The references' precision, whatever another test file in this worker set mpmath's global one to."""
+    with mp.workdps(DIGITS):
+        yield
 
 
 def _nearest_float(x: Fraction, step: int = 0) -> float:

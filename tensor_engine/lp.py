@@ -379,7 +379,8 @@ def infeasibility_witness(rows: Sequence[Row], n: int,
     if not rows:
         raise FeasibleRows("no rows")
     support = farkas_support(rows, n, fixed, [0.0] * len(rows))
-    if support is None:     # HiGHS's rounded rows are feasible; the exact ones may not be
+    balanced = support is None      # HiGHS's rounded rows are feasible; the exact ones may not be
+    if balanced:
         support = _balanced_support(rows, n, fixed)
     if support is None:
         raise FeasibleRows("the rows are feasible")
@@ -388,6 +389,8 @@ def infeasibility_witness(rows: Sequence[Row], n: int,
     equations.append(({r: adjusted(rows[r], fixed) for r in support}, Fraction(-1)))
     repaired = solve_exact(equations, support)
     if repaired is None or any(value < 0 for value in repaired.values()):
+        if balanced:        # only a proposal on rows HiGHS finds feasible: no witness, as HiGHS said
+            raise FeasibleRows("the rows are feasible (in floats; no exact witness on the proposal)")
         raise Inexact("could not repair an infeasibility witness")
     return {r: value for r, value in repaired.items() if value}
 

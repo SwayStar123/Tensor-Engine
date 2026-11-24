@@ -14,7 +14,16 @@ from tensor_engine.exponents import Envelope, Mono
 from tensor_engine.precision.quantity import Quantity
 from tensor_engine.solve import _eps_crossing
 
-mpmath.mp.dps = 300
+DIGITS = 300
+
+
+@pytest.fixture(autouse=True)
+def _precision():
+    """The references' precision, whatever another test file in this worker set mpmath's global one to."""
+    with mpmath.workdps(DIGITS):
+        yield
+
+
 TINY = mpmath.mpf(10) ** -280       # an mpmath value this close (relatively) to a float is that float (exact cases)
 
 
