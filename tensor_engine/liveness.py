@@ -37,11 +37,16 @@ from .primitives.dependence import Step, varying
 from .torch_model import GraphModel, Shape
 from .torch_ops import selection_chooser
 
+LOSS_READS_ALL_BEYOND_SAMPLE = Stated(
+    "loss reads every output entry beyond the sample",
+    "Liveness demands every entry of each loss and returned tensor at every instance: the loss depends on all of them "
+    "on every input, and a loss inside a repeated block (e.g. a selector's own objective) is a loss at each layer, "
+    "though the executor returns the last layer's instance only.", unverifiable=Unverifiable.UNSAMPLED)
 LOSS_READS_ALL = Stated(
     "loss reads every output entry",
-    "Liveness demands every entry of each loss and returned tensor at every instance: the loss depends on all of them, "
-    "and a loss inside a repeated block (e.g. a selector's own objective) is a loss at each layer, though the executor "
-    "returns the last layer's instance only.", unverifiable=Unverifiable.UNSAMPLED)
+    "at init on the base build, on the declared loss, every finite entry of each loss input and returned tensor (its "
+    "returned instance) has a loss gradient nonzero beyond its rounding at some seed.",
+    check="loss_reads_all", remainder=LOSS_READS_ALL_BEYOND_SAMPLE)
 
 
 CUTS = ("blocks", "drops", "unread", "detached", "parameter", "invariant")    # `Cut.kind`

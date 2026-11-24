@@ -261,7 +261,8 @@ ASSUMPTION_DISPOSITIONS = {
     "degenerate eigenbasis": "conditional modelling assumption — eigh's basis choice within a degenerate eigenspace re-mixes a per-coordinate normalisation by O(1); the mechanism is tested on an exact basis rotation",
     "shared damping tracks the smallest quantity": "conditional modelling assumption — one group eps serves quantities of different scales (a post-moment's and its inner's, a graft's parts') and tracks the smallest (min envelope, on the width and the batch/duration sides); executed homogeneity checked",
     "relative step weight scale": "conditional modelling assumption, not proved: the weight keeps its init scale; zero-init and outgrowing weights are undetermined",
-    "second-moment blocks are dense": "conditional modelling assumption, not proved: a block's gradient entries are comparable; lookups use per-index blocks (tested)",
+    "second-moment blocks are dense": "checked at init on the base build (`validate.block_second_moment`) — a block's coordinates need not all carry gradient",
+    "second-moment blocks are dense beyond the sample": "conditional modelling assumption, not proved: a block's gradient entries are comparable; lookups use per-index blocks (tested)",
     "sign_correlation_map": "approximation, not proved: the Sign-then-Newton-Schulz correlation map by universality",
     "sign_term_count": "conditional modelling assumption with proved parts: the kernel lower bound and its k = 2 spectrum (pro answer matrixopt T1, T2), Newton-Schulz's mode count numerical; the flat window's width j* under geometric weights is undetermined",
     "sign_rank_one_step": "exact case: the first step of a one-use run (or zero momentum) is rank one and aligned",
@@ -347,7 +348,8 @@ ASSUMPTION_DISPOSITIONS = {
     "the matrix Daleckii-Krein step of the first-step diagnostics",
     "write/erasure path noncancellation": "conditional modelling assumption — the two gradient paths are bounded "
     "separately (dk^2 <= 2 (write^2 + erase^2)); their noncancellation is not derived",
-    "loss reads every output entry": "diagnostic convention, not proved, documented in the liveness module docstring (`liveness.LOSS_READS_ALL`, not reported per result): the default roots (a loss ignoring an entry would make more entries dead); checked against autograd with random roots",
+    "loss reads every output entry": "checked at init on the base build (`validate.loss_reads_all`) — the declared loss need not read every entry of its inputs",
+    "loss reads every output entry beyond the sample": "diagnostic convention, not proved, documented in the liveness module docstring (`liveness.LOSS_READS_ALL`, not reported per result): the default roots (a loss ignoring an entry would make more entries dead); checked against autograd with random roots",
     "centred fixed-memory response law": ("conditional transfer regime — the readout's response and matching laws "
                                           "(grades p_a, p_b, its filter's gain and squared-weight ratio) are "
                                           "stated, not proved, and conditional on nonzero response and covariance "
@@ -464,7 +466,8 @@ ASSUMPTION_DISPOSITIONS = {
     "per-block grown action": "conditional modelling assumption — a grown part's top singular directions need not spread over its row blocks; read by `primitives.linear.routed_grown`, carried by the parameters upstream (`provenance.backward_regimes`)",
     "balanced exposure": "conditional modelling assumption — token-to-expert traffic need not be balanced for an arbitrary router",
     "routed member selected every step": "conditional modelling assumption — balanced exposure gives the selection probability 1 - (1 - k / N)^P; the crossover reads that law's slope",
-    "dense rank-one factor": "conditional modelling assumption — a sparse factor along the last-normalised side or a masked row of the other dilutes the balanced rank-one step by sqrt(n_b / n) or sqrt(kept / m)",
+    "dense rank-one factor": "checked at init on the base build (`validate.dense_rank_one_factor`) — a rank-one gradient's factors need not be dense",
+    "dense rank-one factor beyond the sample": "conditional modelling assumption — a sparse factor along the last-normalised side or a masked row of the other dilutes the balanced rank-one step by sqrt(n_b / n) or sqrt(kept / m)",
     "balanced_position_sum": "conditional modelling assumption — the balanced step's action on a past input is read with the sign step's exponents (its self term exact, its incoherent part's size a model); measured on a readout and a hidden matrix",
     "built shares bounded": (
         "conditional modelling assumption — a built share read at an upper bound (a stream's pre-fixed point, a "
@@ -555,8 +558,10 @@ ASSUMPTION_DISPOSITIONS = {
     "first-order change": "conditional modelling assumption — neglecting higher-order update products requires a small-step regime",
     "flat_gradient_spectrum": "conditional modelling assumption — gradient singular values depend on data and training state",
     "spectrum_sized_eps": "conditional modelling assumption — gradient singular values depend on data and training state; the U V^T step it sizes the eps of reads no spectrum (tested)",
-    "capped_rank_gradient": "conditional modelling assumption — whether a capped step's gradient reaches its counted rank at the trained sizes is not fixed by the graph's use count",
-    "full_rank_gradient": "conditional modelling assumption — whether per-step batch x positions exceed the fans, and the inputs and backward signals span them, at the trained sizes is not fixed by the graph's use count",
+    "capped_rank_gradient": "checked at init on the base build (`validate.capped_rank_gradient`) — the gradient need not reach the rank its executed counts allow",
+    "capped_rank_gradient beyond the sample": "conditional modelling assumption — whether a capped step's gradient reaches its counted rank at the trained sizes is not fixed by the graph's use count",
+    "full_rank_gradient": "checked at init on the base build (`validate.full_rank_gradient`) — the gradient need not reach min(fans) where its counts reach them",
+    "full_rank_gradient beyond the sample": "conditional modelling assumption — whether per-step batch x positions exceed the fans, and the inputs and backward signals span them, at the trained sizes is not fixed by the graph's use count",
     "fresh masks": "conditional modelling assumption — mask resampling is an executor/data-stream choice",
     "gaussian_rotated_gradient": "conditional modelling assumption — Gaussianity after rotation is a distributional approximation",
     "gradient independence": "conditional modelling assumption — activation and backward-gradient independence is data- and state-dependent; the linked identities hold for a fixed score gradient dS, so they give the rule's reading conditionally on dS, which this independence licenses",
@@ -665,8 +670,11 @@ ASSUMPTION_DISPOSITIONS = {
     "orthogonal saturated Newton-Schulz branch": "conditional modelling assumption — a fixed-step quintic is linear on singular directions below its crossover",
     "nominal shape RMS": ("conditional modelling assumption — rho is read off the full-rank entry where the shape fixes "
                           "no RMS; the transform does not execute, so nothing checks the reading"),
-    "orthogonal linear Newton-Schulz branch": ("conditional modelling assumption — a flat spectrum reaches the "
-                                               "quintic's linear branch only at counted ranks far above a^(2K)"),
+    "orthogonal linear Newton-Schulz branch": ("checked at init on the base build (`validate.orthogonal_linear_branch`) "
+                                               "— refuted by arithmetic below a counted rank of a^(2K)"),
+    "orthogonal linear Newton-Schulz branch beyond the sample": ("conditional modelling assumption — a flat spectrum "
+                                                                 "reaches the quintic's linear branch only at counted "
+                                                                 "ranks far above a^(2K)"),
     "exact polar unit spectrum": ("exact by linear algebra for the SVD polar factor (unit singular values on the "
                                   "input's rank above the float rank cut), not formalised; no Lean op executes it"),
     "exact polar factor monotone": ("proved on paper (a nuclear-norm subgradient; the executed rank cut's slack "
@@ -689,7 +697,8 @@ ASSUMPTION_DISPOSITIONS = {
                           "batches, reused matrices and later steps are not covered"),
     "module init kept": "conditional modelling assumption — a traced fixed fan-in parameter whose base init is not read as an i.i.d. zero-mean draw keeps the module's own tensor; the engine's init claims assume zero-mean i.i.d. entries",
     "module init redrawn": "conditional statistical model, not proved — the two-seed zero-mean test is calibrated under an i.i.d. zero-mean Gaussian null; dependence between the module's entries is not kept",
-    "rank_one_gradient": "conditional modelling assumption — a fixed number of examples and positions per step as the fans grow is a property of the training setup; the graph's fixed use count does not say how it compares with the fans",
+    "rank_one_gradient": "checked at init on the base build (`validate.rank_one_gradient`) — the gradient need not be rank one",
+    "rank_one_gradient beyond the sample": "conditional modelling assumption — a fixed number of examples and positions per step as the fans grow is a property of the training setup; the graph's fixed use count does not say how it compares with the fans",
     "rank reading": ("conditional modelling assumption — min(R, b_in, b_out) only bounds the gradient's rank; "
                      "attaining it needs generic per-step inputs and gradients, its regime holds within the recorded "
                      "crossovers; past step one the use count carries its lag lift (`calculus.LAG_LIFT`)"),
@@ -932,7 +941,8 @@ ASSUMPTION_DISPOSITIONS = {
     "slice maximality unchecked": "conditional modelling assumption — a sliced parameter that cannot be split is read as maximal for every row slice; only its binding slice is certified",
     "gradient-free slice": "structural, not proved: a fused slice no gradient reaches takes no step and is left out of the row-block comparison (`parts.row_block_steps`, tests/test_fused_slices.py)",
     "row-block spectra comparable": "conditional modelling assumption, not proved: a row-coupled step over slices of one gradient scale shares itself evenly; unequal slices are bracketed or derived (`parts.row_block_steps`, measured in tests/test_fused_slices.py)",
-    "row-block Newton-Schulz saturation": "conditional transfer regime — all row slices stay in the singular-value band over a bounded range of gradient gaps",
+    "row-block Newton-Schulz saturation": "checked at init on the base build (`validate.row_block_saturation`) — a slice's singular values need not reach delta",
+    "row-block Newton-Schulz saturation beyond the sample": "conditional transfer regime — all row slices stay in the singular-value band over a bounded range of gradient gaps",
     "row-block step unchecked": "conditional modelling assumption — an unsplit sliced parameter's slice gradients are unknown, so its step is read at the rule for every slice; split ones are checked",
     "shared batch mean": "conditional modelling assumption — a batch-statistics norm's entries share a per-feature mean, so the sum is aligned (an upper bound for centred entries)",
     "stationary step RMS": "conditional modelling assumption — the base step RMS is the stationary one at peak lr",
@@ -963,7 +973,7 @@ ASSUMPTION_DISPOSITIONS = {
 
 # Group (d) of the stated assumptions: not an assumption a derivation rule rests on (review decisions).
 OUTSIDE_THE_DERIVATION = frozenset({
-    "loss reads every output entry", "probed effective positions",
+    "loss reads every output entry", "loss reads every output entry beyond the sample", "probed effective positions",
     "validation-only spectra", "non-lazy tensors", "nondegenerate reads", "independent summed coordinates",
     "joint buffer law", "normaliser input tail", "fixed-eps particles", "delta-rule output rows",
     "unsettled built shares", "constant-key rows unconfirmed", "masked-row effects unconfirmed",

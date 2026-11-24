@@ -60,14 +60,19 @@ BALANCED_POSITION_SUM = Stated(
     "(measured: tests/test_balanced_measured.py). Read at step one from a zero state, as the sign step's.",
     unverifiable=Unverifiable.LIMIT)
 
+DENSE_RANK_ONE_FACTOR_BEYOND_SAMPLE = Stated(
+    "dense rank-one factor beyond the sample",
+    "Every step's rank-one gradient a b^T keeps its factors dense: the balanced step is then exactly sign(a) sign(b)^T "
+    "at unit RMS (claims.BALANCED_RANK_ONE_SIGN). n_b < n nonzero entries dilute its action by sqrt(n_b / n) and the "
+    "kept rows by sqrt(kept / m): a smaller step than the sign rule reads when the input is sparse.",
+    unverifiable=Unverifiable.TRAINING)
 DENSE_RANK_ONE_FACTOR = Stated(
     "dense rank-one factor",
-    "A rank-one gradient a b^T's factor along the last-normalised side (b for side=\"in\", a for \"out\") has no zero "
-    "entries, and no entry of the other factor is at most tau x its mean magnitude (zeroed rows): the balanced step is "
-    "then exactly sign(a) sign(b)^T at unit RMS (claims.BALANCED_RANK_ONE_SIGN). n_b < n nonzero entries dilute its "
-    "action by sqrt(n_b / n) and the kept rows by sqrt(kept / m): a smaller step than the sign rule reads when the "
-    "input is sparse.",
-    consequence=("balanced_rank_one_sign",), gradient_rank=True, unverifiable=Unverifiable.TRAINING)
+    "at init on the base build, a rank-one gradient a b^T's factor along the last-normalised side (b for "
+    "side=\"in\", a for \"out\") has no entry at its rounding, and no entry of the other factor is at most tau x its "
+    "mean magnitude (zeroed rows).",
+    consequence=("balanced_rank_one_sign",), gradient_rank=True, check="dense_rank_one_factor",
+    remainder=DENSE_RANK_ONE_FACTOR_BEYOND_SAMPLE)
 
 CLIP_AS_MULTIPLIER = Stated(
     "clip_as_multiplier",

@@ -2976,6 +2976,7 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
         if d.exchanges:
             from .exchange import certify     # cycle: exchange re-derives through this module
             certify(d, optimizer, assumptions, init_independent_of, init)
+    _remainders_beside(d)
     d.claims_read = frozenset(read)
     return d
 
@@ -3830,8 +3831,15 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
         if optimizer is not None:
             _size_all_eps(d, optimizer)
         _decide_product_scales(d)
+    _remainders_beside(d)
     d.claims_read = frozenset(read)
     return d
+
+
+def _remainders_beside(d: Derivation) -> None:
+    """Each statement's remainder beside it wherever ``d`` states it (`Stated.remainder`), however it was gathered."""
+    d.param_stated = {name: beside(items) for name, items in d.param_stated.items()}
+    d.stated = beside(d.stated)
 
 
 def _derive_stepped(full: Graph, stepped: tuple, assumptions: Assumptions, init_independent_of: tuple[str, ...],
