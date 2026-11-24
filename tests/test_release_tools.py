@@ -1843,6 +1843,8 @@ def test_gate_21_runs_the_carried_lr_where_seed_1_diverged_at_a_target_width(tmp
     assert (walk.status, walk.reason) == ("FAIL", "the carried lr diverged at a target width: [(1024, 2)]")
     shutil.rmtree(_run_dir(tmp_path, stage="W", arch="llama", arm="engine", width=2048, seed=3, log2_lr=-7.5))
     assert analyze.regret_walk(analyze.load_runs(tmp_path), "llama").status == "FAIL"    # a look incomplete: still FAIL
+    shutil.rmtree(_run_dir(tmp_path, stage="W", arch="llama", arm="engine", width=2048, seed=1, log2_lr=-9.5))
+    assert analyze.regret_walk(analyze.load_runs(tmp_path), "llama").status == "FAIL"    # another width's grid too
 
 
 def test_gate_21_reports_sps_slope_and_its_difference_from_the_engines(tmp_path, monkeypatch):
@@ -1938,8 +1940,9 @@ def test_requeue_run_is_sized_to_two_signal_slices(tmp_path):
     assert slice_seconds < config["tokens"] / rate < 3 * slice_seconds    # requeues once at least, ends within three
 
 
-def test_tuning_gpu_hours_follow_the_protocol_per_arm(tmp_path):
+def test_tuning_gpu_hours_follow_the_protocol_per_arm(tmp_path, monkeypatch):
     _write_data(tmp_path)
+    monkeypatch.setattr(gates, "run_refusal", lambda config, root: None)    # tiny stand-ins for P/T/W runs: not gated here
     runs = [    # name, stage, arm, transfer_source
         ("p-sp", "P", "sp", ""), ("p-mup", "P", "mup", ""), ("p-engine", "P", "engine", ""),
         ("t-sp-grid", "T", "sp", ""), ("t-sp-seed", "T", "sp", ""), ("t-sp-transfer", "T", "sp", "proxy"),
@@ -2154,8 +2157,8 @@ def test_launch_follows_the_gate_table(tmp_path, monkeypatch):
 
 
 def test_sweep_and_train_refuse_stage_2_runs_the_gate_table_does_not_allow(tmp_path, monkeypatch):
-    """With gate 2.1's input not built, a standalone sweep writes no Stage 2 task list and the trainer refuses a Stage 2
-    config before creating its run; Stage 1's phases are not gated."""
+    """With gate 2.1's input not built, a standalone sweep writes no Stage 2 task list (the parity run's included) and
+    the trainer refuses a Stage 2 config before creating its run; Stage 1's phases are not gated."""
     monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
     with pytest.raises(SystemExit, match="no W grid task list: no launch: gate 2.1"):
         sweep.main(["--variant", "small", "--stage", "W", "--phase", "grid"])
@@ -2168,6 +2171,8 @@ def test_sweep_and_train_refuse_stage_2_runs_the_gate_table_does_not_allow(tmp_p
     with pytest.raises(SystemExit, match="no training: no launch: gate 2.1"):
         train_main(path)
     assert not (tmp_path / "runs" / config["name"]).exists()
+    with pytest.raises(SystemExit, match="no T parity task list: no launch: gate 2.1"):    # gate 2.2's run too
+        sweep.main(["--variant", "small", "--stage", "T", "--phase", "parity"])
 
 
 def test_analyze_labels_the_lines_of_an_incomplete_gate_diagnostic(tmp_path, planted, monkeypatch):
@@ -2181,3 +2186,22 @@ def test_analyze_labels_the_lines_of_an_incomplete_gate_diagnostic(tmp_path, pla
     lines = (tmp_path / "analysis" / "small" / "gates.md").read_text().splitlines()
     assert all(line.startswith("- diagnostic, gate 2.4 incomplete (") for line in lines if "Engine vs β control" in line)
     assert not any(line.startswith("- diagnostic") for line in lines if "Engine vs tuned SP" in line)
+
+
+@pytest.mark.parametrize("stage", ["W", "L", "P", "D"])
+def test_the_landscapes_registered_grids_are_the_generated_ones(tmp_path, stage):
+    """Gate 2.5's registered seed-1 grid of each landscape curve is what the grid phase generates for it."""
+    generated = collections.defaultdict(set)
+    for config in sweep.generate("small", stage, "grid", tmp_path):
+        generated[config["arch"], config["arm"]].add(config["log2_lr"])
+    assert generated and all(lrs == set(gates._registered(stage, [], arch, arm, "small"))
+                             for (arch, arm), lrs in generated.items())
+
+
+def test_the_target_landscapes_registered_grid_is_the_generated_one(tmp_path, planted):
+    planted(tmp_path, _stage2_fixture)
+    runs = analyze.load_runs(tmp_path)
+    for arch in gates.ARCHS:
+        generated = {row["log2_lr"] for row in runs if row["stage"] == "T" and row["arch"] == arch
+                     and row["arm"] == "sp" and row["seed"] == 1 and not row["transfer_source"]}
+        assert generated == set(gates._registered("T", runs, arch, "sp", "small"))

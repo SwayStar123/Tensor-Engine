@@ -398,7 +398,7 @@ def main(path):
             _prune(run, json.loads((run / "final.json").read_text()))    # a kill between final.json and the pruning
         return 0
     config = json.loads(Path(path).read_text())
-    if config["stage"] in sweep.CALIBRATED_STAGES and (refusal := gates.run_refusal(config, root)):
+    if config["stage"] in gates.GATED_STAGES and (refusal := gates.run_refusal(config, root)):
         raise SystemExit(f"no training: {refusal}")    # the gate table, whatever wrote this config
     run.mkdir(parents=True, exist_ok=True)
     stop = run / "STOP"

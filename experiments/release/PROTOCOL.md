@@ -309,11 +309,11 @@ run's across-seed sd is √2σ and a paired difference's, without pairing correl
   - **Estimand (conditioned).** A diverged run is loss ∞. Per rival g, the regret is E[L(c) − L(g) | g finished]: c
     must finish on every compared seed, and g is read on the seeds where it finished too, so a rival that sometimes
     diverges stays in the test. A rival with fewer than 2 such seeds leaves the width's bound infinite: the gate cannot
-    pass. What a pass certifies is in "Release claims".
+    pass (the collector names the width). What a pass certifies is in "Release claims".
   - **Statistic.** Per target width and rival g, the paired t upper bound on that regret over the jointly finished
     compared seeds' test losses (same seed: same init and data order, so each seed's shift cancels). The width's bound
     is the largest; a look passes iff every target width's bound is below Δ and c never diverged. A recorded
-    divergence of c fails the walk whatever is still missing.
+    divergence of c at a target width fails the walk whatever is still missing, whichever look's seed it is.
   - **Level.** Conditional on seed 1's choice of c and the blocks (independent of the compared seeds), a false pass at
     a look rejects at least one true component null (a rival's conditioned regret, or c's divergence rate: P(no
     divergence in n_k seeds) ≤ α_k whenever the rate is at least the bound): intersection-union, no split over rivals,
@@ -728,7 +728,8 @@ not yet built, and per variant the gates its stage decides and the earlier gates
 Completeness counts terminal runs only (finished or diverged; a crash or OOM is none) at registered points only.
 `collect` evaluates each input once and writes MISSING for a gate whose input is incomplete, whatever its decider
 says; `analyze` labels such a gate's lines diagnostic; `advance.sh`, a standalone `sweep` and `train` launch, list or
-train no Stage 2 / 3 run the table refuses (`gates.launch`, `gates.run_refusal`; `--dry-run` previews past a refusal).
+train no Stage 2 / 3 run (the parity run included) the table refuses (`gates.launch`, `gates.run_refusal`; a run the
+variants share, P, D and X, once one of them may launch; `--dry-run` previews past a refusal).
 `tests/test_release_tools.py` walks the table from a passing Stage 2.
 
 ### Stage 2: pilot (the SMALL variant end to end, plus μP in W and the parity run)

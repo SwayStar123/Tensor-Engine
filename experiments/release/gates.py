@@ -112,11 +112,7 @@ def _grids(runs, root, variant):
         return waiting
     for arch in designs:
         for label in analyze.tuned_grids(variant):
-            try:
-                best = analyze.tuned_best(runs, arch, label, variant)
-            except ValueError as error:    # its registered grid is not known yet (the W SP optima)
-                return f"{arch} target {label} grid: {error}"
-            if best is None:
+            if analyze.tuned_best(runs, arch, label, variant) is None:
                 return f"{arch} target {label} grid: a registered seed-1 point has no finished or diverged run"
     return None
 
@@ -304,10 +300,17 @@ def launch(variant, root):
     return f"no launch: {'; '.join(pending)}" if pending else None
 
 
+GATED_STAGES = (*sweep.CALIBRATED_STAGES, "parity")    # the Stage 2 / 3 runs `run_refusal` decides
+
+
 def run_refusal(config, root):
-    """Why a Stage 2 / 3 run (``config``: a W/L/D/P/T/X/XT config) may not be listed or trained, or None: no variant it
-    belongs to (`sweep.in_variant`) may launch."""
-    variants = [variant for variant in STAGES if sweep.in_variant(variant, config)]
+    """Why a Stage 2 / 3 run (``config``, a `GATED_STAGES` config) may not be listed or trained, or None: no variant it
+    belongs to (`sweep.in_variant`; the parity run: the variants that run it) may launch. A run shared by the variants
+    (P, D, X) may run once one of them may launch."""
+    if config["stage"] == "parity":
+        variants = [variant for variant in STAGES if sweep.PROTOCOL["variants"][variant]["parity"]]
+    else:
+        variants = [variant for variant in STAGES if sweep.in_variant(variant, config)]
     reasons = [launch(variant, root) for variant in variants]
     if variants and None in reasons:
         return None

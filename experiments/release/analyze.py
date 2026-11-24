@@ -141,7 +141,10 @@ def tuned_best(rows, arch, label, variant):
     """The terminal runs at the best seed-1 point of tuned target grid ``label`` once every registered point
     (`sweep.target_grid`) has a terminal seed-1 run; [] when they all diverged; None before (an unreported point could
     still win). Runs off the registered points are no part of it."""
-    grid = set(sweep.target_grid(rows, arch, label, variant))
+    try:
+        grid = set(sweep.target_grid(rows, arch, label, variant))
+    except ValueError:    # not known before the W SP optima or P's lr: nothing to choose yet
+        return None
     runs = [row for row in rows if row.get("stage") == "T" and row.get("arch") == arch and terminal(row)
             and row["log2_lr"] in grid and target_arm(row) == TARGET_GRIDS[label]]
     if {row["log2_lr"] for row in runs if row["seed"] == 1} != grid:
@@ -356,16 +359,17 @@ def _regret_targets(prepare, arch, compared):
     return carried, targets, excluded
 
 
-def _carried_divergence(prepare, arch):
-    """The (width, seed) of each recorded compared run at the carried lr whose test loss diverged ([] while the carried
-    lr is not known yet)."""
+def _carried_divergence(rows, prepare, arch):
+    """The (width, seed) of each recorded compared W run at the carried lr whose test loss diverged, at any target width
+    and whichever look's seed it is (E L(c) = ∞ either way); [] while the carried lr is not known yet."""
     try:
         carried = _carried(prepare, arch)
-        blocks = {width: prepare(width)[3] for width in target_widths(arch)}
     except ValueError:    # Pending, or an invalid curve the walk fails on
         return []
-    return [(width, seed) for width, losses in blocks.items() for (x, seed), loss in losses.items()
-            if x == carried and seed > 1 and not math.isfinite(loss)]
+    return sorted((row["width"], row["seed"]) for row in rows
+                  if row.get("stage") == "W" and row.get("arch") == arch and row.get("arm") == "engine"
+                  and row.get("width") in target_widths(arch) and row["log2_lr"] == carried and row["seed"] > 1
+                  and terminal(row) and not math.isfinite(measured_loss(row, "test_loss")))
 
 
 class RegretWalk(NamedTuple):
@@ -387,7 +391,7 @@ def regret_walk(rows, arch):
     except ValueError as error:
         return RegretWalk("FAIL", 0, str(error), None, None)
     prepare = _w_blocks(rows, arch, "engine")
-    if diverged := _carried_divergence(prepare, arch):    # a recorded divergence is final, whatever is still missing
+    if diverged := _carried_divergence(rows, prepare, arch):    # a recorded divergence is final, whatever is still missing
         return RegretWalk("FAIL", 0, f"the carried lr diverged at a target width: {diverged}", None, None)
     for look in range(len(verdicts.DRIFT_LOOKS)):
         try:
@@ -399,7 +403,9 @@ def regret_walk(rows, arch):
             return RegretWalk("FAIL", look, str(error), None, None)
         if found["shown"]:
             return RegretWalk("PASS", look, None, carried, found)
-    reason = f"a regret not shown below Δ by the last look ({verdicts.DRIFT_LOOKS[-1]} seeds)"
+    short = [width for width, bound in zip(target_widths(arch), found["bounds"]) if bound == math.inf]
+    reason = (f"a regret not shown below Δ by the last look ({verdicts.DRIFT_LOOKS[-1]} seeds)"
+              + (f"; at d{short} a rival finished with c on fewer than 2 seeds" if short else ""))
     return RegretWalk("FAIL", look, reason, carried, found)
 
 
