@@ -1452,6 +1452,10 @@ def test_gates_2_3_and_2_4_wait_for_every_seed_of_each_compared_arm(tmp_path, pl
     assert _gate_status("2", tmp_path, "2.4") == "MISSING"
     assert _gate_status("2", tmp_path, "2.3") == "PASS"    # the control is not compared by 2.3
     control.write_text(saved)
+    sp = [row for row in analyze.load_runs(tmp_path) if row["stage"] == "T" and row["arch"] == "llama"
+          and analyze.target_arm(row) == "tuned sp" and row["seed"] == count + 1]
+    shutil.rmtree(sp[0]["path"])    # a tuned SP seed: 2.3 waits, 2.4 does not compare it
+    assert [_gate_status("2", tmp_path, f"2.{i}") for i in (3, 4)] == ["MISSING", "PASS"]
     engine = _run_dir(tmp_path, stage="T", arch="llama", arm="engine", seed=count + 1, engine_hold_betas=False) / "final.json"
     engine.unlink()
     assert [_gate_status("2", tmp_path, f"2.{i}") for i in (3, 4)] == ["MISSING", "MISSING"]

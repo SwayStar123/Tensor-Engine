@@ -299,21 +299,6 @@ def test_xtarget_refuses_when_no_transfer_qualifies(tmp_path):
         _xtarget(tmp_path, _transfer_rows(4 * DELTA))
 
 
-def test_stage3_refuses_without_explicit_go(tmp_path):
-    summary = tmp_path / "collect" / "2" / "summary.md"
-    summary.parent.mkdir(parents=True)
-    summary.write_text("| 2.1 gate | criterion | **PASS** |\n")
-    result = subprocess.run(
-        ["bash", "experiments/release/slurm/stage3.sh", "--dry-run"],
-        cwd=Path(__file__).parents[1],
-        env={"PATH": "/usr/bin:/bin", "RELEASE_ROOT": str(tmp_path)},
-        text=True,
-        capture_output=True,
-    )
-    assert result.returncode == 1
-    assert "GO_MEDIUM" in result.stderr
-
-
 def _proxy_and_width_landscapes(tmp_path):
     """W and P's grids, and P's seeds 2 and 3 and first look with a seed spread: everything the target phase derives from."""
     for stage in ("W", "P"):

@@ -749,6 +749,15 @@ def test_stage3_accepts_a_2_4_flag_only_for_the_row_that_was_reviewed(cluster_wi
         assert command in result.stderr
 
 
+def test_stage3_refuses_without_explicit_go(cluster_with_venv, tmp_path):
+    summary = tmp_path / "root" / "collect" / "2" / "summary.md"
+    summary.parent.mkdir(parents=True)
+    summary.write_text(STAGE2.replace("**FLAG** (beats Engine by 0.02)", "**PASS**"))
+    result, submitted = _login(cluster_with_venv, ["stage3.sh"])
+    assert result.returncode == 1 and submitted == []
+    assert f"Stage 3 requires explicit approval: touch {tmp_path / 'root' / 'GO_MEDIUM'}" in result.stderr
+
+
 def test_stage1b_holds_every_gpu_job_until_the_environment_passes(cluster_with_venv):
     result, submitted = _login(cluster_with_venv, ["stage1b.sh"])
     assert result.returncode == 0, result.stderr[-2000:]
