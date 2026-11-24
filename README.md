@@ -202,7 +202,7 @@ gradient is float rounding residue (loss-invariant) fails its lr, eps and decay.
 step, so they are compared with the derivation's init reading (`gradient_scale`), which an onset eps is sized at.
 `verification.conformed` records each coefficient's `verification.Outcome` per axis with why (e.g. bounded: a reading
 check is one-sided; unchecked: a zero init has no first-step decay); `summary` lists every one not fully passed. Raise
-`seeds` until no cell is underpowered.
+`seeds` until no cell is underpowered: P420's post-norm depth bug fails from 8 seeds, not at the default 3.
 
 `ratios` are ratios of the trace's base size. A stack is measured from 2 blocks (from base depth 1,
 `ratios={"depth": (2, 4, 8)}`; other axes then run at its smallest size); fused SDPA internals are measured on a

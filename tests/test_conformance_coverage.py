@@ -10,11 +10,11 @@ from torch import nn
 
 from tensor_engine import ADAM, Mono, derive_for, parameterize
 from tensor_engine.coverage import coverage
-from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import trace
 from tensor_engine.parameterization import PRODUCT_COEFFICIENTS
 from tensor_engine.validate import ERROR_RATE, SMALL_SIZES, engine_slope, fired, module_conformance, n_tests
 from tensor_engine.verification import Level, Outcome, conformed, summary
+from tests.known_misses import listed
 
 # finite-size allowance of these tiny stacks (2 .. 8 blocks of width 32): as tests/test_module_conformance.py's
 ALLOWANCE = 0.4
@@ -61,20 +61,17 @@ FAULTS = {"lr": "step", "eps": "eps", "weight_decay": "decay"}
 PLANTED = "blocks.0.f2.0.weight"
 
 
-def _build(depth):
-    return Stack(depth, post=False)
-
-
 @cache
-def _case():
-    traced = trace(_build, EXAMPLE, None, {"x": "BF"}, axes={"depth": (1, 2)})
+def _case(post):
+    build = lambda depth: Stack(depth, post)  # noqa: E731
+    traced = trace(build, EXAMPLE, None, {"x": "BF"}, axes={"depth": (1, 2)})
     derivation = derive_for(traced.graph, ADAM)
-    return traced, derivation, parameterize(derivation, ADAM)
+    return build, traced, derivation, parameterize(derivation, ADAM)
 
 
-def _measure(rules=None):
-    traced, derivation, rendered = _case()
-    return module_conformance(_build, EXAMPLE, traced, derivation, rendered if rules is None else rules, ADAM,
+def _measure(post, rules=None):
+    build, traced, derivation, rendered = _case(post)
+    return module_conformance(build, EXAMPLE, traced, derivation, rendered if rules is None else rules, ADAM,
                               ratios=DEPTH, seeds=SEEDS)
 
 
@@ -84,43 +81,33 @@ def _fired(result, quantities):
 
 
 def _planted(coefficient, exponent):
-    rules = _case()[2]
+    rules = _case(False)[3]
     rule = rules[PLANTED]
     return {**rules, PLANTED: replace(rule, **{coefficient: getattr(rule, coefficient) + Mono.of(depth=exponent)})}
 
 
-@cache
-def _planted_measured(coefficient, exponent):
-    rules = _planted(coefficient, exponent)
-    return rules, _measure(rules)
+@pytest.fixture(scope="module", params=[False, True], ids=["pre", "post"])
+def post(request):
+    return request.param
 
 
 @pytest.fixture(scope="module")
-def measured():
-    return _measure()
+def measured(post):
+    return _measure(post)
 
 
-def test_a_post_norm_stack_is_refused_along_depth_and_traced_along_width():
-    """Post-norm blocks (``x = LN(x + f(x))``) map the stream after the block's last residual add: read once after
-    the stack, every block's norm and second branch would get depth-free rules (P420 B1), so the depth trace refuses
-    naming the first such map; without a depth axis the stack is an ordinary graph."""
-    with pytest.raises(FrontendError, match=r"stack 'blocks': .* maps the residual stream after the block's last"):
-        trace(lambda depth: Stack(depth, post=True), EXAMPLE, None, {"x": "BF"}, axes={"depth": (1, 2)})
-    graph = trace(lambda width: Stack(2, post=True, width=width), EXAMPLE, (32, 64), {"x": "BF"}).graph
-    assert set(graph.params) == {name for name, _ in Stack(2, post=True).named_parameters()}
-
-
-def test_every_stepped_class_gets_a_step_an_eps_and_a_decay_check(measured):
+def test_every_stepped_class_gets_a_step_an_eps_and_a_decay_check(post, measured):
     """Each class with a step has a step, an eps and a decay check (no init here is zero, which would list it)."""
-    rules = _case()[2]
+    rules = _case(post)[3]
     stepped = {name for name, rule in rules.items() if rule.lr is not None}
     assert all({c.name for c in measured["depth"] if c.quantity == q} == stepped for q in CLASS_CHECKS)
 
 
-def test_class_checks_fire_nowhere_on_pre_norm_blocks(measured):
+def test_class_checks_fire_on_pre_norm_blocks_nowhere_and_on_post_norm_ones_only_where_listed(post, measured):
     """The null: on the pre-norm stack no class's own step or decay outgrows the whole step's change, and every eps
-    tracks its measured gradient."""
-    assert _fired(measured, CLASS_CHECKS) == set()
+    tracks its measured gradient. The post-norm stack's are known misses (P420 B1)."""
+    expected = set(listed("post-norm stack class checks")) if post else set()
+    assert _fired(measured, CLASS_CHECKS) == expected
 
 
 @pytest.mark.parametrize("coefficient", FAULTS)
@@ -128,30 +115,31 @@ def test_a_planted_coefficient_fault_fires_its_check(coefficient):
     """One pre-norm class's coefficient off by L^2 (eps: L^-2, below its gradient) fires that class's check: beyond
     the slack of the one-sided bounds at these sizes (a block class's decay sits near L^-1/2 below its bound)."""
     exponent = -2 if coefficient == "eps" else 2
-    assert (FAULTS[coefficient], PLANTED) in _fired(_planted_measured(coefficient, exponent)[1], CLASS_CHECKS)
+    assert (FAULTS[coefficient], PLANTED) in _fired(_measure(False, _planted(coefficient, exponent)), CLASS_CHECKS)
 
 
 def test_a_too_small_decay_is_never_reported_passed():
     """The decay check is one-sided: a decay L^2 too small does not fail it, and its coverage cell says bounded (or
     underpowered), never passed. (A too-small lr is not caught either where upstream changes dominate its use's.)"""
-    traced, derivation, _ = _case()
+    _, traced, derivation, _ = _case(False)
     planted = _planted("weight_decay", -2)
-    cell = coverage(derivation, planted, _measure(planted), traced.build_axes)[PLANTED]["weight_decay"]["depth"]
+    cell = coverage(derivation, planted, _measure(False, planted), traced.build_axes)[PLANTED]["weight_decay"]["depth"]
     assert cell.status in (Outcome.BOUNDED, Outcome.UNDERPOWERED), cell
 
 
-def test_coverage_names_every_coefficient_and_conformed_rules_list_the_unpassed(measured):
-    """Every emitted coefficient gets a cell; none fails on the pre-norm stack; the summary names the unpassed."""
-    traced, derivation, rules = _case()
+def test_coverage_names_every_coefficient_and_conformed_rules_list_the_unpassed(post, measured):
+    """Every emitted coefficient gets a cell; a failed one fails its verification; the summary names the rest."""
+    _, traced, derivation, rules = _case(post)
     cells = coverage(derivation, rules, measured, traced.build_axes)
     assert {name: set(by_coef) for name, by_coef in cells.items()} == {
         name: {c for c in PRODUCT_COEFFICIENTS if getattr(rule, c) is not None}
         for name, rule in rules.items()}
     out = conformed(rules, cells)
-    assert not [(name, c) for name, by_coef in cells.items() for c, by_axis in by_coef.items()
-                if by_axis["depth"].status is Outcome.FAILED]
-    assert not [(name, c) for name, rule in out.items() for c, v in rule.verification.items()
-                if v.level is Level.CONFORMANCE_FAILED]
+    failed = {(name, c) for name, by_coef in cells.items() for c, by_axis in by_coef.items()
+              if by_axis["depth"].status is Outcome.FAILED}
+    assert failed == {(name, c) for name, rule in out.items() for c, v in rule.verification.items()
+                      if v.level is Level.CONFORMANCE_FAILED}
+    assert bool(failed) == post
     text = summary(out)
     for name, by_coef in cells.items():
         for c, by_axis in by_coef.items():
@@ -159,20 +147,8 @@ def test_coverage_names_every_coefficient_and_conformed_rules_list_the_unpassed(
             assert (f"{name} {c} (depth)" in text) == (cell.status is not Outcome.PASSED or bool(cell.reason))
 
 
-def test_a_failed_cell_fails_its_verification():
-    """The planted lr fault fails its own lr cell, and the failed cells are exactly the rules' conformance failures."""
-    traced, derivation, _ = _case()
-    rules, result = _planted_measured("lr", 2)
-    cells = coverage(derivation, rules, result, traced.build_axes)
-    failed = {(name, c) for name, by_coef in cells.items() for c, by_axis in by_coef.items()
-              if by_axis["depth"].status is Outcome.FAILED}
-    assert (PLANTED, "lr") in failed
-    assert failed == {(name, c) for name, rule in conformed(rules, cells).items() for c, v in rule.verification.items()
-                      if v.level is Level.CONFORMANCE_FAILED}
-
-
 def test_a_refused_module_refuses_every_coefficient_with_the_reason():
-    _, derivation, rules = _case()
+    _, _, derivation, rules = _case(False)
     cells = coverage(derivation, rules, None, ("depth",), "UnsupportedMeasurementError: why")
     found = {(cell.status, cell.reason) for by_coef in cells.values() for by_axis in by_coef.values()
              for cell in by_axis.values()}
@@ -184,9 +160,9 @@ def test_a_refused_module_refuses_every_coefficient_with_the_reason():
 NULL_FLOOR, FAULT_CEILING = 1e3, 1e-3
 
 
-def test_every_stepped_class_has_its_gradient_far_above_float_rounding(measured):
+def test_every_stepped_class_has_its_gradient_far_above_float_rounding(post, measured):
     signal = measured.signal["depth"]
-    assert set(signal) == {name for name, rule in _case()[2].items() if rule.lr is not None}
+    assert set(signal) == {name for name, rule in _case(post)[3].items() if rule.lr is not None}
     assert min(signal.values()) > NULL_FLOOR, signal
 
 

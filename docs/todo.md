@@ -194,6 +194,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     holds over a short range only. Next: B's §6 measurable (G^T H G / |G|² along tuned runs) to separate the two
     γ_D branches, and a duration law for decay-to-zero schedules (outside D^[−1, 0]).
   - **O18 Coherent position_reduce in Lean.** Its aligned branch (`initCoherent`) has no kind-soundness theorem.
+  - **O20 The replica's decoder router lr along width.** Its use's one-step change measures n^(-0.43 ± 0.02)
+    (8 seeds, widths 64 .. 256) against the engine's 0; the derived sign-coherence crossover (128 uses per step, 3.1x
+    the base width) gives -0.30. The remaining -0.13 is not derived (findings 2026-11-23).
   - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset
     ("attainment step undetermined", 125 lists, 33 on a rule's own reading; next, the built fraction and a derived
     attainment step for SGD, P59) and the delta-rule rank hypothesis into O5; an exact moment recursion
@@ -309,10 +312,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     `validate` measures all its entries (measure the route's selected entries, or keep the row one-sided); the
     bound is unattained at isotropic init for P > min(fan_in, N) (no `NotMaximal` raised: record it from the rank
     reading); the grown backward (`per-block grown action`) keeps the spread reading.
-  - Coverage (`coverage`, findings 2026-11-23), open: post-norm depth rules (P420 B1, refused at trace: plan in
-    findings 2026-11-23); crossover constants read at 1 (mHC's alpha at 0.01 puts its change's crossover 1e4 widths
-    out); the GQA score change's small-width miss; P420's vitmoe case (not in the repo; a reconstruction conforms); B3
-    underpowered; refused: a declared SOAP spread, nGPT's plain-torch trace; a zero-init
+  - Coverage (`coverage`, findings 2026-11-23), open: post-norm depth rules (P420 B1: #421); crossover constants read
+    at 1 (mHC's alpha at 0.01 puts its change's crossover 1e4 widths out); the GQA score change's small-width miss;
+    P420's vitmoe case (not in the repo; a reconstruction conforms); the replica's router (O20); B3 underpowered;
+    refused: a declared SOAP spread, nGPT's plain-torch trace; a zero-init
     class's decay is unchecked (needs a second-step check); class checks bound from above only. One-call entry point
     `validate.verify`: trace, derive, measure with seeds raised until nothing is underpowered, run the `UserModule`
     assumption checks, return `conformed` rules with refusals as cells.

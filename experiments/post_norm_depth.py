@@ -2,8 +2,7 @@
 
 python -m experiments.post_norm_depth [--seeds 5]
 
-Plain torch (the depth trace refuses: `tests/test_conformance_coverage.py`), slopes in L over L = 2 .. 16 (mean ± se
-over seeds):
+Plain torch, slopes in L over L = 2 .. 16 (mean ± se over seeds):
 - gains: one Adam (sign) step of every block's two norm gains at lr L^-p moves the logits like L^(1-p);
 - gradient: the RMS gradient of the first branch's last weight over its copies, over its multiplier, stays flat
   in L with both branches scaled by L^-1/2; with unit branches (the misread rules leave f2 unscaled) it is open.

@@ -26,7 +26,7 @@ re-measured).
   the same at 8 .. 512 positions per step (two seed sets each): not an n^-1/2 exponent, and not the positions'
   crossover. A two-term estimate (dq k_0 against q dk) gives -0.28 and -0.07: the direction, not the size. Open.
 - **A bias before BatchNorm behind a position merge:** the entry below (engine bug, fixed).
-- **Post-norm depth (P420 B1, 11 cells):** the entry below (engine bug, refused).
+- **Post-norm depth (P420 B1, 11 cells):** the entry below (engine bug; #421 derives the rules).
 - **vitmoe's k / expert lr along depth:** a reconstruction (pre-norm ViT, separate q / k / v, top-2 of 4 routed
   experts) conforms on every key and expert row at 8 seeds. Not reproduced without the case.
 
@@ -40,17 +40,14 @@ every position stays one. A regroup mixing the channel into the positions still 
 now a class the data (an input the same in every example), not the graph, makes the loss ignore. The frontend records
 the layout such a regroup reads (a conv output's was unrecorded, so the links could not read it).
 
-## 2026-11-23 — Post-norm stacks along depth: the norm after a block's last add was read once; refused
+## 2026-11-23 — Post-norm stacks along depth: the norm after a block's last add is read once; its gain needs lr L^-1
 
-P420 B1's cause: `roles.blocks` ends the repeated block at its last residual add, so in
-`x = N2(y + f2(y)), y = N1(x + f1(x))` the norm N2 (applied in every block) is read once, after the stack: its gain
-keeps Adam lr L^0 and L aligned gain steps move the logits like L (both adds are read as residual writes: the
-trace before the refusal). Plain torch (`experiments/post_norm_depth.py`), L = 2 .. 16, 5 seeds: a sign step of every gain at lr L^0 moves the
-logits with slope +1.02 ± 0.03, at lr L^-1 +0.02 ± 0.03. Not derived: the forward reading (N(x + b f) is the
-normalised-stream update with c = b / (1 + b), which needs b <= L^-1/2) and the first branch's gradient (L^-1.27,
-L^-2.21 measured). The frontend refuses a parameterised or inexact map of the stream after a block's last update
-along depth (`refuse_stream_maps_after_last_update`); the other axes trace. Plan: read a stream gain as a stream
-update and `N(x + f)` as a fixed-step normalised update.
+P420 B1's cause on cl-train-v43: `roles.blocks` ends the repeated block at its last residual add, so in
+`x = N2(y + f2(y)), y = N1(x + f1(x))` the norm N2 (applied in every block) is read once, after the stack, and its
+gain keeps Adam lr L^0 (both adds are read as residual writes). Validation of #421's in-stream gain lr L^-1, plain
+torch (`experiments/post_norm_depth.py`), L = 2 .. 16, 5 seeds: a sign step of every block's gains at lr L^0 moves the
+logits with slope +1.02 ± 0.03, at lr L^-1 +0.02 ± 0.03. Not fixed here (#421 derives the rules); the stack's class
+checks stay listed misses.
 
 ## 2026-11-23 — Conformance coverage map: 3 seeds miss post-norm depth; a loss-invariant class is caught
 

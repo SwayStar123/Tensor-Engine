@@ -319,8 +319,8 @@ def test_a_shift_a_per_feature_centring_cancels_gets_no_coefficients(case):
 
 def test_a_regroup_passes_a_position_shift_only_carrying_every_feature_axis_whole():
     """`Reshape.invariance` passes a shift the same at every position through a feature regroup and a merge of the
-    positions (each entry keeps its channel), not through a regroup mixing the channel into the positions (the shift
-    then varies over them, and a BatchNorm after it keeps it)."""
+    positions (each entry keeps its channel), not through a regroup mixing the channel into the positions, by a split
+    or by a row-major regroup to channel-last (the shift then varies over them, and a BatchNorm after it keeps it)."""
     g = Graph()
     width, x = g.dim("width", width=1), g.input("x", g.dim("in"), encoding="dense")
 
@@ -334,7 +334,8 @@ def test_a_regroup_passes_a_position_shift_only_carrying_every_feature_axis_whol
 
     ops = {"plain": regroup("plain", ("batch", width)),
            "merged": regroup("merged", ("batch", width, 2, 2), ("batch", width, 4)),
-           "mixed": regroup("mixed", ("batch", 2, width, 2), ("batch", width, 4))}
+           "mixed": regroup("mixed", ("batch", 2, width, 2), ("batch", width, 4)),
+           "channel_last": regroup("channel_last", ("batch", width, 4), ("batch", 4, width))}
     shift = frozenset({POSITION})
     assert {name: POSITION in of(op).invariance(op, shift, [frozenset()])[0] for name, op in ops.items()} == \
-        {"plain": True, "merged": True, "mixed": False}
+        {"plain": True, "merged": True, "mixed": False, "channel_last": False}

@@ -3443,7 +3443,6 @@ class _Builder:
                 self.record_layout(value)
                 self.observe(name)
         self.current_stack = None
-        self.refuse_stream_maps_after_last_update(creator, nodes[0])
         streams = {stack_stream(prefix) for prefix in self.stacks}      # measured at the stack (`validate`)
         observed = (self.traced.tensor_nodes.keys() | self.traced.layout_nodes.keys()
                     | self.traced.internal_nodes.keys() | streams)
@@ -3458,35 +3457,6 @@ class _Builder:
                          if ops and all(op.attrs.get("parameter_detached") for op in ops)}
         self.g.freeze(*(name for name in self.g.params if self.frozen(name) or name in detached_only),
                       pretrained=self.pretrained)
-
-    def refuse_stream_maps_after_last_update(self, creator: Mapping[str, str], nodes) -> None:
-        """A block's op reading its stack's stream after the block's last stream update (post-norm's
-        ``x = LN(x + f(x))``, a post-activation ``relu(x + f(x))``, a bias added to the stream) maps the stream in every
-        block, but `roles.blocks` ends the block at that update and reads the op once, after the stack. Refused: such
-        a stack's depth reading is not derived. A parameter-free layout step keeping the entries passes."""
-        from . import roles
-        by_name = {n.name: n for n in nodes}
-        found = roles.blocks(self.g)
-        for prefix, stream in self.streams.items():
-            block = found.get(stream.tensor.name)
-            if block is None:
-                continue
-            last = self.g.ops.index(block.updates[-1])
-            depends = {id(block.stream)}
-            for k, op in enumerate(self.g.ops):
-                if not any(id(t) in depends for t in op.inputs):
-                    continue
-                depends.add(id(op.output))
-                node = by_name.get(creator.get(op.output.name))
-                if k <= last or node is None or self.stack_of(node) != prefix:
-                    continue
-                if op.param is None and {"forward", "grad", "delta"} <= set(of(op).exact_quantities(op)):
-                    continue
-                raise FrontendError(
-                    f"stack {prefix!r}: {node.name} ({op.kind}) maps the residual stream after the block's last "
-                    "residual add (as a post-norm block's x = norm(x + f(x)) does): every block applies it, but the "
-                    "block would end at that add and read it once, after the stack. Depth rules of such a stack are "
-                    "not derived; trace it without its depth axis for the other axes' rules")
 
     def observe(self, name: str) -> None:
         """The engine tensor ``name`` has its own measured value: not a layout alias, nothing hidden."""
