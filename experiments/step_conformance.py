@@ -10,8 +10,11 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
+from pathlib import Path
 import statistics
+import sys
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 from tensor_engine import Mono, validate
 from tensor_engine.calculus import ADAM
 from tensor_engine.model_zoo.models import mlp
