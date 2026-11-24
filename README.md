@@ -175,8 +175,7 @@ for preconditioning, or LAMB / LARS for weight-relative steps, and the table cha
 
 ```python
 from tensor_engine import validate
-from tensor_engine.coverage import coverage
-from tensor_engine.verification import conformed, summary
+from tensor_engine.verification import summary
 
 model = MLP(16)
 scale = {"width": 16}
@@ -185,29 +184,23 @@ groups = traced.param_groups(model, rules, scale, base_lr=3e-3, base_eps=1e-8, b
                              base_weight_decay=0.01)
 traced.apply_multipliers(model, rules, scale, factors=derivation.factors)
 optimizer = torch.optim.AdamW(groups)
-checks = validate.module_conformance(
-    MLP, example, traced, derivation, rules, ADAM,
-    ratios=(4, 8, 16), seeds=60, device="cpu",
-)
-failures = [f for axis_checks in checks.values() for f in validate.off(axis_checks, validate.SMALL_SIZES)]
-assert not failures, "\n".join(failures)
-rules = conformed(rules, coverage(derivation, rules, checks, traced.build_axes))
-print(summary(rules))   # every coefficient conformance did not pass on this model, with why
+verified = validate.verify(MLP, example, {"x": "BF"}, ADAM, {"width": (8, 16)})
+print(summary(verified.rules))     # every coefficient not passed on this model, with what was measured and why
 ```
 
-The checks cover each coefficient (`tensor_engine.coverage`): the forward size its init and multiplier set, the change
-its lr sets, and per parameter class its gradient, its own step's change of the loss inputs (`step`), its decay's
-(`decay`), both bounded by the whole step's, and its eps against the measured gradient it tracks (`eps`). A class whose
-gradient is float rounding residue (loss-invariant) fails its lr, eps and decay. `verification.conformed` records each
-coefficient's `verification.Outcome` per axis with why (e.g. bounded: a reading check is one-sided; unchecked: a zero
-init has no first-step decay); `summary` lists every one not fully passed. Raise `seeds` until no cell is
-underpowered: P420's post-norm depth bug fails from 8 seeds, not at the default 3.
-
+`verify` traces, derives, renders and measures the user's module: a pilot run sizes a confirmation run on fresh seeds
+to the seeds each check needs for 80% power against an exponent off by `validate.DEPARTURE` (1/4) beyond the
+finite-size allowance, and only the confirmation is judged. Each coefficient gets a `verification.Outcome` per axis
+(`tensor_engine.coverage`): passed or bounded only on the sides a check identifies (moving the coefficient by 1/4 moves
+the check's derived exponent), consistent where only its execution or its law is checked (a masked init, eps against
+its optimizer's law, decay within the whole step), underpowered, failed, refused or unchecked, each with why. The
+checks: the forward size and change of its uses, its gradient, its executed init, its own step's change of its uses
+(`own`) and of the loss inputs (`step`), its decay's, its eps, and whether its gradient is more than float rounding (a
+loss-invariant class fails its lr, eps and decay).
 `ratios` are ratios of the trace's base size. A stack is measured from 2 blocks (from base depth 1,
 `ratios={"depth": (2, 4, 8)}`; other axes then run at its smallest size); fused SDPA internals are measured on a
 reference path checked equal to the op, and top-k selections are held over the step.
-`validate.SMALL_SIZES` is a stated finite-size allowance for these small sizes, not derived; `off` fails any check whose
-sampling margin exceeds it ("underpowered") and names the seeds needed (at 60 seeds the power rule held for this model when written).
+`validate.SMALL_SIZES` is a stated finite-size allowance for these small sizes, not derived.
 
 `scale` gives the absolute target value of every scaling axis used by the rules; ratios are computed against recorded
 trace bases. Required axes (including stack, heads/groups/experts, batch, or tokens axes) must be present, and unknown

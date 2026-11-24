@@ -1531,13 +1531,12 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
 
                             changes, skipped = _class_changes(model, traced, rules, groups, decayed, probe, uses)
                             unchecked.update(skipped)
-                            for name, xs in _effective_parameters(model, traced).items():
-                                if name not in d.scales:
-                                    continue
-                                if d.scales[name].sigma is None:
-                                    unchecked["init", name] = "zero init: no init scale to execute"
+                            effective = _effective_parameters(model, traced)
+                            for name in rules:
+                                if (why := _init_unread(d, traced, name)) is not None:
+                                    unchecked["init", name] = why
                                 else:
-                                    acc.setdefault(("init", name), []).append(_rms(xs))
+                                    acc.setdefault(("init", name), []).append(_rms(effective[name]))
                             for key, change in changes.items():
                                 acc.setdefault(key, []).append(change)
                         opt.step()
@@ -1647,6 +1646,17 @@ def _class_changes(model, traced, rules, groups, decayed, probe: Callable, uses)
             continue
         changes["decay", cls] = _rms([_change(x, y) for x, y in zip(change(decayed, cls)[0], stepped)])
     return changes, skipped
+
+
+def _init_unread(d: Derivation, traced, name: str) -> str | None:
+    """Why parameter ``name``'s executed init scale is not compared with its derived one (None: it is)."""
+    if name not in d.scales:
+        return "the derivation gives it no scale (`Derivation.scales`)"
+    if d.scales[name].sigma is None:
+        return "zero init: no init scale to execute"
+    if traced.base_init.get(name, ("normal",))[0] == "const":
+        return "a constant init (`Traced.base_init`): the derived scale is its use's, no drawn scale is executed"
+    return None
 
 
 def _effective_parameters(model, traced) -> dict[str, list]:
