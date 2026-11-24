@@ -285,9 +285,9 @@ def look_levels(n):
 def width_gate(rows, variant, arm, seeds, levels):
     """(verdict, slope, bounds, tested) of the cell's width drift on ``seeds`` at ``levels``: `drift_test`'s; a width
     whose optimum lies beyond its extended grid (`BeyondGrid`) decides without the test, "beyond grid, consistent"
-    where the prediction drifts that way, else FAIL, an `UNTESTED` one no verdict (undetermined at the proxy: no
-    optimum to transfer); every seed-1
-    run of a grid diverged: undetermined; a seed-1 block under 3 points: FAIL (no interpolant, whatever the seeds).
+    where the prediction drifts that way, else FAIL, for an `UNTESTED` prediction no verdict; the data leave the cell
+    "undetermined" where the proxy's optimum is beyond its grid (none to transfer) or every seed-1 run of a grid
+    diverged; a seed-1 block under 3 points: FAIL (no interpolant, whatever the seeds).
     ``tested``: whether the verdict came from the test (more seeds can move it)."""
     expected = expected_drift(variant, arm)
     try:
