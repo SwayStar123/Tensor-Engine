@@ -1,8 +1,8 @@
 """`Rule.step_share` (`decay_reading.step_shares`) against the shipped executor: one Adam step of `EngineOptimizer` on
 `GraphModel`'s param groups at a fixed batch, then each use's own change (its op re-run on the step's recorded inputs
 with the stepped weight) over the larger of its output's size before and the change. The derived share reads the
-change over the parameter's own init contribution; the two coincide where the use's forward is led by that init,
-which a derived (not `Undetermined`) share certifies (`decay_reading._share`), asserted for every measured group. A copy's share is its use's, the
+change over the parameter's own init contribution (`decay_reading.own_init`); the two coincide where that
+contribution is the use's whole forward, asserted for every measured use (`led`). A copy's share is its use's, the
 group's the mean over its copies, a parameter's the least over its uses, as `step_shares` takes them. Stepping every
 group at once measures each one's own change exactly, since the re-run holds the use's inputs at the pre-step values.
 The log-log slope of the measured share along the axis is compared with the derived exponent along it."""
@@ -13,10 +13,11 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, Mono, derive_for, parameterize
+from tensor_engine.decay_reading import own_init
 from tensor_engine.model_zoo import models as M
+from tensor_engine.solve import _EvalContext
 from tensor_engine.torch_model import AxisRatios, GraphModel, Shape, loss_fn, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
-from tensor_engine.sde import Undetermined
 from tensor_engine.validate import _inputs
 from tests.derivation_grid import BASE, BASE_BUILDS, GRAPHS
 from tests.known_misses import listed
@@ -62,10 +63,16 @@ def shares(graph, base, base_depth, axes, ratios, seeds=SEEDS):
                     forward = y.pow(2).mean().sqrt().item()
                     uses.setdefault((op.param.name, op.output.name), []).append(change / max(forward, change))
             for name in {n for n, _ in uses}:
-                assert not isinstance(rules[name].step_share, Undetermined), (name, rules[name].step_share)
                 least = min(np.mean(v) for (n, _), v in uses.items() if n == name)
                 out.setdefault(name, np.zeros((seeds, len(ratios))))[seed, j] = least
     return d, rules, out
+
+
+def led(d) -> dict[str, bool]:
+    """By use output, whether its parameter's own init contribution is its whole forward (the measured denominator)."""
+    ctx = _EvalContext(d.graph, d.assumptions, d.evaluated_factors)
+    return {op.output.name: own_init(op, d, ctx) == d.forward[op.output.name] for op in d.graph.ops
+            if op.param is not None and op.param.name in d.params and d.params[op.param.name].sigma is not None}
 
 
 def slopes(measured, ratios):
@@ -108,7 +115,8 @@ def band(sl, rules, axes=("depth",)):
 def test_measured_slopes_along_depth_are_the_derived_exponents(deep):
     """Each group's mean slope of the measured share along depth (blocks 8 .. 128) is within the calibrated band of
     the derived `step_share` exponent."""
-    _, rules, _, sl = deep
+    d, rules, _, sl = deep
+    assert all(led(d).values()), led(d)
     b = band(sl, rules)
     misses = {n: (sl[n].mean(), derived_exponent(r)) for n, r in rules.items()
               if n in sl and abs(sl[n].mean() - derived_exponent(r)) > b}
@@ -138,7 +146,8 @@ def test_moe_expert_down_share_along_granularity():
     its share-1 groups' slope spread as above. A slope outside the band is a failure unless listed
     (`tests/known_misses.py`), and a listed miss that is now inside the band fails."""
     base, base_depth = BASE_BUILDS["moe"]
-    _, rules, measured = shares(GRAPHS["moe"](), base, base_depth, ("granularity",), GRANULARITY)
+    d, rules, measured = shares(GRAPHS["moe"](), base, base_depth, ("granularity",), GRANULARITY)
+    assert all(led(d).values()), led(d)
     sl = slopes(measured, GRANULARITY)
     b = band(sl, rules, ("granularity",))
     derived = derived_exponent(rules["W_down"], ("granularity",))

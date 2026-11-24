@@ -3,7 +3,7 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-24 — At c = 10 the horizon reading's loss-optimal decay is flat over depth, the per-copy one's drifts (descriptive)
+## 2026-11-24 — At c = 10 the horizon reading's loss-optimal decay is flat over depth, the fixed-point one's drifts (descriptive)
 
 `experiments/decay_regime.py`: alpha = 1/2 pre-norm transformer on the shipped path, every group decayed, arms built
 through the engine: horizon = no declared run (the default, `decay horizon` stated), fixed point = a run declared
@@ -11,10 +11,11 @@ coherent at each grid point (`DecayRun(..., coherent=True)`, chosen for all six 
 cell; with coherent=False every cell is undetermined in c and `param_groups` refuses). A sparse Markov chain with half
 the training labels resampled each step keeps a loss floor (training loss 1.56-1.85 at every depth); that does not
 establish incoherence over the decay window. 3 seeds, wd grid 0.1..1.6 a factor 2 apart, wd* from a quadratic fit in
-log wd; CIs are seed bootstraps (10 distinct resamples, paired across arms; 0 of 2000 lost an interior optimum or a
-depth). Slopes are descriptive: no calibrated null for the contrast.
+log wd; the bracketed ranges are seed-bootstrap percentiles over only 10 distinct resamples (paired across arms; 0 of
+2000 lost an interior optimum or a depth), not calibrated 95% intervals. Slopes are descriptive: the contrast has no
+calibrated null.
 
-| (c, steps) | arm | wd* at depth ratio 1, 2, 4, 8 | slope [95%] |
+| (c, steps) | arm | wd* at depth ratio 1, 2, 4, 8 | slope [bootstrap range] |
 |---|---|---|---|
 | (2, 500) | horizon | 0.306, 0.327, 0.360, 0.371 | 0.096 [0.091, 0.101] |
 | (2, 500) | fixed point | 0.306, 0.342, 0.399, 0.399 | 0.137 [0.114, 0.167] |
@@ -22,10 +23,12 @@ depth). Slopes are descriptive: no calibrated null for the contrast.
 | (10, 2500) | fixed point | 0.457, 0.526, 0.577 (to 4) | 0.167 [0.117, 0.250] |
 
 Paired contrast (fixed point minus horizon): +0.040 [0.023, 0.069] at (2, 500), +0.165 [0.092, 0.245] at (10, 2500).
-Detector (an extra L^1/2 on those groups' wd, horizon arm): -0.155 against an expected -0.152 from the measured
-per-set curvatures at (2, 500); -0.117 against -0.199 at (10, 2500), an under-response. c = 40 had no interior optimum
-within affordable steps. Reading: the per-copy arm's optimum is not depth-free here, consistent with its coherence
-premise failing on this task; it does not show the horizon reading is loss-optimal in general.
+Detector (an extra L^1/2 on those groups' wd, horizon arm): -0.155 against an expected -0.152 at (2, 500); -0.117
+against -0.199 at (10, 2500), an under-response that weakens the (10, 2500) contrast. The expectation comes from
+curvatures measured on the same runs, so the two are not independent. c = 40 had no interior optimum within
+affordable steps. Reading: declared coherent, the fixed-point arm's optimum was not depth-free on this task; nothing
+here shows the horizon reading loss-optimal in general.
+
 ## 2026-11-24 — A decayed group's radius fell twice as fast as its box; a learnable teacher is the plausible cause
 
 HARD_decay_objective 6.2 measured the alpha = 1/2 pre-norm gains' radius under the horizon rule at L^-1.19 (box

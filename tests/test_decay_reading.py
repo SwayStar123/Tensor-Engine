@@ -231,7 +231,7 @@ def test_the_range_reads_the_actual_share_and_recurrence():
 
 
 def test_the_fixed_point_reading_drops_the_equilibrium_premise():
-    """A coherent learned part has K_a ~ 2 / (1 - a): the fixed-point reading states its own premise instead of
+    """A coherent learned part has K_a = (1 + a) / (1 - a): the fixed-point reading states its own premise instead of
     `decay equilibrium`; the horizon reading keeps it, with its objective stated."""
     large, small = _lazy(RUNS[2]), _lazy(RUNS[0])
     assert all(DECAY_FIXED_POINT in r.assumes and DECAY_EQUILIBRIUM not in r.assumes for r in large.values())
@@ -254,7 +254,7 @@ def test_unequal_tied_shares_and_an_unled_forward_are_undetermined():
     tied = step_shares(_derived("deep_modern_tied_pos"))["embed"]
     assert isinstance(tied, Undetermined) and "unequal" in tied.reason
     unled = [s for s in step_shares(_derived("deep_normalized_alpha_half")).values() if isinstance(s, Undetermined)]
-    assert unled and all("does not carry its own init" in s.reason for s in unled)
+    assert unled and all("does not carry its own init apart from other terms" in s.reason for s in unled)
     rules = parameterize(_derived("deep_modern_tied_pos"), ADAM, run=RUNS[2])
     assert isinstance(rules["embed"].weight_decay, Undetermined)
     assert parameterize(_derived("deep_modern_tied_pos"), ADAM, run=RUNS[0])["embed"].decay_reading \
@@ -283,14 +283,13 @@ def test_an_envelope_share_is_rendered_at_its_actual_value():
         ratios = _ratios("granularity", ratio)
         lr, wd = run.lr * rule.lr.value(ratios), run.weight_decay * rule.weight_decay.value(ratios)
         inside = holds_at(rule.decay_reading, min(1.0, rule.step_share.value(ratios)), lr, run.lr, wd, run.steps)
-        render = lambda: param_groups(params, {"W_down": rule}, ratios, run.lr, 1e-8, base_betas=(0.9, 0.99),  # noqa: E731
-                                      base_weight_decay=run.weight_decay, base_steps=run.steps)
+        kw = dict(base_betas=(0.9, 0.99), base_weight_decay=run.weight_decay, base_steps=run.steps)
         found.append(inside)
         if inside:
-            assert render()[0]["weight_decay"] == wd
+            assert param_groups(params, {"W_down": rule}, ratios, run.lr, 1e-8, **kw)[0]["weight_decay"] == wd
         else:
             with pytest.raises(DerivationError, match="undetermined in c"):
-                render()
+                param_groups(params, {"W_down": rule}, ratios, run.lr, 1e-8, **kw)
     assert found == [True, False]       # both branches exercised: the far size leaves the reading's range
 
 

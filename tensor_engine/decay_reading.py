@@ -44,7 +44,9 @@ DECAY_FIXED_POINT = Stated(
     "(`DecayRun.coherent`), which must hold for every affected group at every transferred size; the engine neither "
     "derives nor checks it. A constant step has K_a = (1 + a) / (1 - a), so this reading replaces `decay equilibrium` "
     "(K_a = Theta(1)) for its groups. An incoherent learned part's level lr U / sqrt(lr wd) falls as "
-    "step_share^(1/2) under it; an exactly scale-invariant weight has no fixed point and never takes this reading.",
+    "step_share^(1/2) under it; an exactly scale-invariant weight has no fixed point and never takes this reading. "
+    "The step share it scales by is the derivation's one-step reading: measured on the shipped path it holds for "
+    "residual blocks along depth, not for routed MoE members along granularity (a listed known miss).",
     consequence=("decay_box",),
 )
 
@@ -100,9 +102,10 @@ class Reading:
 def step_shares(d) -> dict:
     """By stepped parameter, one copy's step relative to what it stores, read where the decay recurrence acts: its own
     change at a use's output over its own init's contribution there (the larger of it and the change: the stored
-    weight includes its steps); ONE for a zero init, whose stored weight is its steps. `Undetermined` where a use's
-    output does not carry its init (another operand leads it, e.g. a nonzero init added to a larger input), where no
-    use carries its change, or where its uses' shares differ (one decay coefficient, unequal shares)."""
+    weight includes its steps); ONE for a zero init, whose stored weight is its steps. The own init contribution is
+    `own_init`'s, also where another operand leads the output (a nonzero bias added to a larger input). `Undetermined`
+    where a use's forward carries no own init term or merges it with others, where no use carries its change, or where
+    its uses' shares differ (one decay coefficient, unequal shares)."""
     from .sde import Undetermined
     from .solve import _EvalContext      # solve imports parameterization, which imports this module
     ctx = _EvalContext(d.graph, d.assumptions, d.evaluated_factors)
@@ -127,21 +130,30 @@ def step_shares(d) -> dict:
     return shares
 
 
+def own_init(op, d, ctx):
+    """The use's output contribution from its parameter's own init: the forward terms carrying a probe scale on the
+    init, the probe removed (None: none carries it, or one merges it with other terms)."""
+    xs = [d.forward[t.name] for t in rules.operands(op)]
+    terms = rules.forward(op, xs, ParamScales(d.scales[op.param.name].sigma + PROBE, None, None), ctx)
+    carried = [t for t in terms if t.at({"decay_probe": ONE_RATE}) > 0]
+    if not carried or mono_max(carried).at({"decay_probe": ONE_RATE}) != 1:
+        return None
+    stored = mono_max(carried) - PROBE
+    return None if "decay_probe" in stored.axes else stored
+
+
 def _share(op, d, ctx):
     """The use's own change over its own init's contribution (a str: why it is not derived)."""
     ctx.channel = Channel.SHARED
     ctx.emitted = {c: [] for c in Channel}
     xs = [d.forward[t.name] for t in rules.operands(op)]
-    scales = d.scales[op.param.name]
-    own = mono_max(rules.delta(op, xs, [None] * len(xs), scales, ctx) + ctx.emitted[Channel.SHARED])
+    own = mono_max(rules.delta(op, xs, [None] * len(xs), d.scales[op.param.name], ctx) + ctx.emitted[Channel.SHARED])
     if own is None:
         return "no own change reaches it"
-    terms = rules.forward(op, xs, ParamScales(scales.sigma + PROBE, None, None), ctx)
-    carried = [t for t in terms if t.at({"decay_probe": ONE_RATE}) > 0]
-    if not carried or mono_max(carried).at({"decay_probe": ONE_RATE}) != 1:
-        return "its forward does not carry its own init"
-    share = own - mono_max([mono_max(carried) - PROBE, own])
-    return "its forward merges its init with other terms" if "decay_probe" in share.axes else share
+    stored = own_init(op, d, ctx)
+    if stored is None:
+        return "its forward does not carry its own init apart from other terms"
+    return own - mono_max([stored, own])
 
 
 def holds_at(reading: DecayReading, share: float, lr: float, base_lr: float, weight_decay: float,
