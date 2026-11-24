@@ -180,7 +180,7 @@ Output (red): ||Delta_l f||_RMS^(:)               # Recorded function-space LRs
 
 ### 9a. Errors, typos, inconsistencies in the paper
 
-1. **[VERIFIED] "Monotonically" contradicted two sentences later** [tex:423 vs tex:424]: the text says FSLRs "fall monotonically for all parameters, except the input embedding layer", then says that in the ResMLP the hidden and input layers "eventually start increasing again, whilst the output layer plateaus". The ResMLP hidden layers therefore are not monotone.
+1. **[VERIFIED inconsistency; audit fslr-9a-1, arXiv 2502.17405v2] "Monotonically" contradicted two sentences later** [tex:423 vs tex:424]: the text says FSLRs "fall monotonically for all parameters, except the input embedding layer", then says that in the ResMLP the hidden and input layers "eventually start increasing again, whilst the output layer plateaus". The ResMLP hidden layers therefore are not monotone.
 2. **[VERIFIED] Wrong index in the readout $Z$** [tex:826]: $Z^{(\mathbf W^L)}_{ij}=\Delta W^L_{ij}\frac1{\sqrt{NK}}\sum_n\omega_{ni}h^{L-1}_{ni}$ uses $h_{ni}$; from $\phi$ at [tex:822] ($f_{nk}=b_k+\sum_\alpha W^L_{k\alpha}h^{L-1}_{n\alpha}$), $\partial\phi/\partial W^L_{ij}=\frac1{\sqrt{NK}}\sum_n\omega_{ni}h^{L-1}_{nj}$, so the activation index should be $j$ (column), as in `docs/research/function_space_lr.md:49`. The independence argument (one $\omega$ index $i$ per row) is unaffected.
 3. **[VERIFIED, minor] Typo "Module"** [tex:642]: "µP ... and Module" should be Modula (cited as `large2024scalableoptimizationmodularnorm`).
 4. **[VERIFIED] Garbled sentence in the LoRA discussion** [tex:488]: "for example for $=2^4$ and $r=2^5$" (a missing symbol before `=`).

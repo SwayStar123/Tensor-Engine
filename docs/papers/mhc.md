@@ -86,7 +86,7 @@ None in the source (no repo link; kernels in TileLang, Eq. [383-394] only) [397]
 ### 9a. Errors/inconsistencies in the paper
 
 1. (Removed: not an error. The paper says the iteration "converges ... as $t_{\max}\to\infty$" [363] and concedes the finite-iteration deviation [542]; audit mhc-9a-1.)
-2. **SUSPECTED (gap, not an error), the projection operator is never defined.** Sinkhorn on $\exp(\tilde H)$ is the KL projection onto the doubly stochastic polytope, so "entropically project" [209] is accurate; but $\mathcal P_{\mathcal M^{\rm res}}$ [322] is written as a set, and the text never says which projection "manifold projection" [321-322, 336] means.
+2. **NOTATION GAP (not an error; audit mhc-9a-2), the projection operator is never defined.** Sinkhorn on $\exp(\tilde H)$ is the KL projection onto the doubly stochastic polytope, so "entropically project" [209] is accurate; but $\mathcal P_{\mathcal M^{\rm res}}$ [322] is written as a set, and the text never says which projection "manifold projection" [321-322, 336] means.
 3. **NOTE (not an error), "monotonically increase the mixing" [333]** is stated without proof, but is a standard true fact in the majorization order ($Px\prec x$ for doubly stochastic $P$, Hardy-Littlewood-Polya).
 4. **VERIFIED, notation.** The dimension of $x_l$ is $1\times C$ at [234] and $C$ at [173] (row vs column); $\mathcal H^{\rm post}$ "maps the layer output back" [194] but is applied as $\mathcal H^{{\rm post}\top}$ [188]; `\tilde{\mathcal H}` is the raw map at [344-346] but the post-scaled map at [390] (double tilde at [388] is the matmul output). Cosmetic.
 5. **AMBIGUITY, weight decay on $\alpha$, $b$.** [625] lists one weight decay 0.1 for everything; whether it applies to the gates and static biases is not stated.
