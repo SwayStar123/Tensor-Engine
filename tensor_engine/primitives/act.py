@@ -176,7 +176,7 @@ class Act(Primitive):
             return None
         with attributing(None):         # a base value, no rule term: nothing to attribute it to
             c = float(getattr(claims, a.second_moment_claim).value("second_moment"))
-        return Base(bases[0].value * math.sqrt(c), bases[0].side)
+        return bases[0].scaled(math.sqrt(c))
 
     def vanishing_order(self, op, orders, n):
         """Entrywise: the input's order where the function's only zero on [-8, 8] is a simple one at 0 (f(0) = 0,

@@ -170,7 +170,8 @@ class Rung(Choice):
 # `validate` function name -> the assumptions it checks (its ``checks``), held here so a rung reads without torch
 CHECKS = {"floor_branch": ("floored divisor base branch",), "dense_gradient_support": ("dense gradient support",),
           "bounded_radial_share": ("bounded radial share",), "uniform_ids": ("uniform ids",),
-          "spread_attention": ("spread attention",), "use_sum_noncancellation": ("use-sum noncancellation",)}
+          "spread_attention": ("spread attention",), "use_sum_noncancellation": ("use-sum noncancellation",),
+          "upstream_floor_rows": ("upstream floored rows above eps",)}
 
 _SUPPLIED = object()    # `Irreducible`'s builder's token (`supplied`): no other code builds one
 
@@ -1778,6 +1779,16 @@ def floor_attained(side: str, name: str) -> Stated:
         return Stated("floored divisor gradient at its mean moment at init", f"{name}: {_FLOOR_GRADIENT}, {init}",
                       remainder=trained)
     raise ValueError(f"floored divisor side {side!r}: one of {FLOOR_SIDES}")
+
+
+def floor_rows_above_eps(name: str, sources: list[str]) -> Stated:
+    """What placing ``name``'s crossover location from its ``sources``' (floored norms upstream) output base values
+    rests on (`primitives.base.Base.lower`): no exponent reads it."""
+    return Stated("upstream floored rows above eps",
+                  f"{name}: every row of {', '.join(sources)} has its normalising second moment above its epsilon at "
+                  "the trace and target sizes, so each row's attenuation is at least 1/2 (a clamp's 1) and their "
+                  "output base value, else only an upper bound, is one from below too. It places this crossover's "
+                  "location only.", check="upstream_floor_rows")
 
 
 def floor_branch(name: str, bound: bool, bases: str) -> Stated:

@@ -1411,9 +1411,21 @@ EXACT, AT_MOST, AT_LEAST, UNIT = "exact", "at most", "at least", "unit"
 
 class Base(NamedTuple):
     """A tensor's RMS at the base build per unit of the open base constants (`declared_base`), and how it bounds the
-    executed one: `EXACT`, `AT_MOST` or `AT_LEAST`."""
+    executed one: `EXACT`, `AT_MOST` or `AT_LEAST`. ``lower``: an upper bound's lower one under
+    `assumptions.FLOOR_ROWS_ABOVE_EPS` (the floored norms it passed through keep every row above eps), which only
+    places crossover locations (`solve._eps_crossovers`)."""
     value: float
     side: str
+    lower: float | None = None
+
+    def scaled(self, factor: float) -> "Base":
+        return Base(factor * self.value, self.side, None if self.lower is None else factor * self.lower)
+
+    def premised(self) -> "Base | None":
+        """Its lower bound under `assumptions.FLOOR_ROWS_ABOVE_EPS` (itself where it is no upper bound only)."""
+        if self.side != AT_MOST:
+            return self
+        return None if self.lower is None else Base(self.lower, AT_LEAST)
 
 
 def bounding(*sides: str) -> str:
@@ -1444,8 +1456,7 @@ def declared_base(t: Tensor) -> Base | None:
             pending += missing
         else:
             value = of(op).base_value(op, [found[x] for x in op.inputs])
-            factor = abs(op.attrs.get("base_factor", 1.0))
-            found[pending.pop()] = None if value is None else Base(factor * value.value, value.side)
+            found[pending.pop()] = None if value is None else value.scaled(abs(op.attrs.get("base_factor", 1.0)))
     return found[t]
 
 
@@ -1464,6 +1475,24 @@ def floor_bound(op: Op) -> bool:
     from . import of
     found = of(op).eps_moment(op, [ONE] * len(op.inputs), [declared_base(t) for t in op.inputs])
     return found is not None and found[1] >= 1 and found[2] in (EXACT, AT_MOST)
+
+
+def floored_sources(op: Op) -> list[Op]:
+    """The floored normalisers whose output base value (an upper bound, `Base.lower` its premised lower one) reaches
+    ``op``'s inputs' (`declared_base`): the ones `assumptions.FLOOR_ROWS_ABOVE_EPS` is about, each the first on its
+    path."""
+    from . import of
+    found, pending, seen = [], list(op.inputs), set()
+    while pending:
+        t = pending.pop()
+        if t.producer is None or id(t) in seen:
+            continue
+        seen.add(id(t))
+        if of(t.producer).eps_moment(t.producer, [ONE] * len(t.producer.inputs), [None] * len(t.producer.inputs)):
+            found.append(t.producer)
+        else:
+            pending += t.producer.inputs
+    return list(dict.fromkeys(found))
 
 
 def floor_certificate(op: Op, d: Derivation, side: str) -> str | None:

@@ -1324,3 +1324,66 @@ def test_an_underived_base_value_leaves_its_crossover_location_unknown():
     for rule in parameterize(d, ADAM).values():
         (past,) = rule.past_crossover
         assert past.at is None and "at width an underived ratio" in str(past)
+
+
+def _premised(input_factor: float) -> Graph:
+    """x -> W_in -> a fixed multiplier (``input_factor`` at the base) -> RMS norm h (eps 1e-6) -> W_q -> an L2 norm q
+    over the width (eps 1e-6, moment order +1) -> W_out: q's base value passes through h, an upper bound only."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in", base_size=16), g.dim("hidden", base_size=32, width=1), g.dim("out", base_size=8)
+    h = g.scale(g.linear(g.input("x", d_in), n, "W_in"), ONE, "scaled", base_factor=input_factor)
+    q = g.linear(g.norm(h, "h", eps=P402_EPS, gain=False), n, "W_q")
+    g.loss(g.linear(g.norm(q, "q", eps=P402_EPS, kind="l2", gain=False), d_out, "W_out"))
+    return g
+
+
+@pytest.mark.parametrize("input_factor, above", [(1.0, True), (1e-5, False)], ids=["above", "negative_control"])
+def test_an_upper_bound_places_a_location_only_under_its_checked_premise(input_factor, above):
+    """q's base value is only an upper bound (h is floored): it places q's onset under the stated `upstream floored
+    rows above eps` (h's rows each at least half through), never its exponents. Its check reads h's executed rows:
+    confirmed with h's input at unit RMS, refuted at 1e-5 (rows ~1e-10 below eps 1e-6), where conformance reads the
+    location unknown and the rows resting on it undetermined."""
+    from tensor_engine.crossover import FLOORED_DIVISOR
+    from tensor_engine.validate import premised_locations, upstream_floor_rows
+    graph = _premised(input_factor)
+    d = derive_for(graph, ADAM)
+    (onset,) = [c for c in d.crossovers[("forward", "q")] if c.claim == FLOORED_DIVISOR and c.tensor == "q"]
+    assert onset.crossover is not None and [s.name for s in onset.under] == ["upstream floored rows above eps"]
+    assert "upstream floored rows above eps" in [s.name for s in d.stated]
+    assert {op.output.name: [s.output.name for s in found] for op, found in premised_locations(d).items()} == {
+        "q": ["h"]}
+    found = upstream_floor_rows(ShippedModel(d, ADAM, _base_sizes(d, 1), batch=4, seq=4, inputs_are_data=True))
+    assert found.confirmed is above and set(found.refuted) == (set() if above else {"h"})
+    checks = _conformance(graph, WIDTHS, 2 * SEEDS)
+    crossed = {key for key, c in checks.items() if c.undetermined is not None}
+    assert bool(crossed) is not above and all("q forward" in checks[key].undetermined for key in crossed)
+
+
+def _gelu_feed(base_factor: float) -> Graph:
+    """x -> W_in -> GELU (no base value derived) -> W_mid -> a multiplier width^-1 (``base_factor`` at the base) -> RMS
+    norm (eps 1e-6) -> W_out: the norm's crossover location is unknown."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in", base_size=16), g.dim("hidden", base_size=32, width=1), g.dim("out", base_size=8)
+    h = g.linear(g.act(g.linear(g.input("x", d_in), n, "W_in"), "gelu", name="act"), n, "W_mid")
+    h = g.scale(h, Mono.of(width=-1), "scaled", base_factor=base_factor)
+    g.loss(g.linear(g.norm(h, "norm", eps=P402_EPS, gain=False), d_out, "W_out"))
+    return g
+
+
+@pytest.mark.parametrize("base_factor, stays", [(1.0, True), (2e-3, False)], ids=["stays", "leaves"])
+def test_an_unknown_location_is_compared_only_where_the_measured_runs_stay_on_its_branch(base_factor, stays):
+    """The location is unknown in both, so every rule names it. A measurement compares the rows resting on it only
+    where its own runs keep the norm's mean row moment on the eps-free side at every measured width
+    (`Executed.on_branch`): at unit base factor (moment ~0.4 down to ~6e-3 at 8x) they are compared and pass; at 2e-3
+    (moment ~1.7e-6 down to ~3e-8, past eps 1e-6 inside the widths) they stay undetermined."""
+    from tensor_engine.validate import SMALL_SIZES, measure, off
+    graph = _gelu_feed(base_factor)
+    d = derive_for(graph, ADAM)
+    assert all(p.at is None for rule in parameterize(d, ADAM).values() for p in rule.past_crossover)
+    base = {name: dim.base_size for name, dim in graph.dims.items()}
+    *_, executed = measure(graph, ADAM, "width", WIDTHS, base, {}, seeds=2)
+    assert (executed.on_branch == {"norm"}) is stays
+    checks = _conformance(graph, WIDTHS, 2 * SEEDS)
+    undetermined = {key for key, c in checks.items() if c.undetermined is not None}
+    assert (("forward", "norm") in undetermined) is not stays
+    assert not off([c for c in checks.values() if c.undetermined is None], SMALL_SIZES)

@@ -478,7 +478,8 @@ class Norm(Primitive):
             return None
         ratio = floor_ratio(_against(op, _eps(op)) / entries, bases[0])
         passed = min(1.0, 1 / ratio) if op.attrs.get("clamp") else 1 / (1 + ratio)
-        return Base(gain * math.sqrt(passed), AT_MOST)
+        # every row above eps (`FLOOR_ROWS_ABOVE_EPS`) keeps m / D^2 >= 1/2 (a clamp: 1)
+        return Base(gain * math.sqrt(passed), AT_MOST, gain * (1.0 if op.attrs.get("clamp") else math.sqrt(0.5)))
 
     def eps_statistic(self, op, xs, w, ctx):
         import torch

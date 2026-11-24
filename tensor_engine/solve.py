@@ -71,8 +71,8 @@ import numpy as np
 from . import (absorption, backward_scale, coordinates, copies, crossover, fixpoint, measurable, parts, primitives,
                rule_memo, rules)
 from .crossover import Crossover, Rise
-from .primitives.base import (AT_LEAST, AT_MOST, EXACT, above_floor, declared_base, floor_bound, loss_key_count,
-                              pairwise_contractions, unknown_value)
+from .primitives.base import (AT_LEAST, AT_MOST, EXACT, above_floor, declared_base, floor_bound, floored_sources,
+                              loss_key_count, pairwise_contractions, unknown_value)
 from .primitives.concat import contracts_joined_axis
 from .primitives.route import refresh_routed_support, selection_crossovers, support_stated
 from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, SearchRows, enforce as _enforce,
@@ -90,7 +90,7 @@ from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE
                           USE_SUM_NONCANCELLATION, ZERO_PRODUCTS, Beta, Checked, Coherence, Decided, Decision,
                           ExactRank, GradientScale, NotDerived, NotMaximal, Propagation, Stated, Structure, Verdict,
                           attained_change_uncancelled, attained_divisors, beside, entry_name, held, joint_rule,
-                          name_fields, nested_share, non_lazy_tensors, nondegenerate_reads,
+                          floor_rows_above_eps, name_fields, nested_share, non_lazy_tensors, nondegenerate_reads,
                           one_sided_gradient_coefficients, previous_solve_fixed_point, readout_coherence, with_held)
 from .errors import (BoundedCopySum, CaseSplitLimitError, CertificateValidationError, DerivationError,
                      ScaleTooComplex)
@@ -7349,14 +7349,22 @@ def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono]) -> dict[tuple[str, st
             continue
         moment, eps, side = found
         bound = floor_bound(op)
-        known = side in ((EXACT, AT_MOST) if bound else (EXACT, AT_LEAST))
+        sides = (EXACT, AT_MOST) if bound else (EXACT, AT_LEAST)
+        under = ("the moment's base constants" if side == EXACT else "the moment's base value",)
+        premise = ()
+        if side not in sides:       # an upper bound through floored norms: a lower one under their rows' premise
+            premised = [None if b is None else b.premised() for b in (declared_base(t) for t in op.inputs)]
+            lower = primitive.eps_moment(op, [fwd[t] for t in op.inputs], premised)
+            if lower[2] in sides:
+                eps, side = lower[1], lower[2]
+                premise = (floor_rows_above_eps(op.output.name, [o.output.name for o in floored_sources(op)]),)
+        known = side in sides
 
         def record(axis, order, leading, dropped, holds):
             kind = "identity" if holds == "below" else "alternatives"
             return Crossover(op.output.name, "forward", axis, crossover.FLOORED_DIVISOR, kind, leading, dropped, (),
-                             _earlier(_meets(eps, order) if known else None, upstream, axis), 1, None,
-                             ("the moment's base constants" if side == EXACT else "the moment's base value",), False,
-                             holds=holds)
+                             _earlier(_meets(eps, order) if known else None, upstream, axis), 1, None, under, False,
+                             premise, holds=holds)
         records = []
         for axis in sorted(moment.axes):
             order = moment.get(axis)

@@ -44,6 +44,8 @@ from .bounds import LOWER, UPPER, Bound, bounds, rank_one_lifts
 from .calculus import Optimizer
 from .errors import UnsupportedMeasurementError
 from .exponents import ONE, Mono, is_mono
+from .crossover import FLOORED_DIVISOR
+from .graph import Op
 from .init_law import InitLaw
 from .lipschitz import layout_of
 from .liveness import Liveness, Unexecuted, executed, liveness
@@ -51,7 +53,7 @@ from .onset import gradient_tracked, onset
 from .param_geometry import LOOKUP_ENCODINGS, ParamGeometry, is_lookup_input
 from .parameterization import Gauge, MultiplierFree, parameterize
 from .primitives import of
-from .primitives.base import branch_stated, floor_bound, other_eps, weights_logits
+from .primitives.base import branch_stated, floor_bound, floored_sources, other_eps, weights_logits
 from .primitives.softmax import plain_rows
 from .rules import reselects
 from .primitives.keymask import objective
@@ -795,6 +797,8 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                              f"added {sorted(map(str, rules.keys() - rendered))}")
     out, executed = {}, {}
     earliest = earliest_layer(graph)
+    branches = unplaced(d)
+    holding = set(op.output.name for op in branches)
     for ratio in ratios:
         shape = Shape(base, _ratios(axis, ratio), base_depth)
         T = executed[ratio] = _positions(seq, positions, shape.ratios)
@@ -846,6 +850,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                         layers.setdefault(key.rsplit("__", 1)[0], []).append(p.grad.pow(2).mean().item())
                 for name, ms in layers.items():
                     acc.setdefault(("param", name), []).append(float(_first_nonzero(ms) if name in earliest else np.mean(ms)))
+                holding -= {op.output.name for op, bound in branches.items() if not _on_branch(op, rec, bound)}
                 before = {n: [x.detach().clone() for x in xs] for n, xs in rec.items()}
                 opt.step()
                 _set_rng_states(masks)
@@ -861,7 +866,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     x = np.log(np.array(ratios, dtype=float))
     if positions.get(axis) != 0:   # the executed (rounded) positions, in units of the axis
         x = np.log(np.array([executed[r] for r in ratios], dtype=float)) / float(positions.get(axis))
-    return d, rules, out, Executed(tuple(x), first, torch.get_default_dtype())    # `GraphModel` builds in it
+    return d, rules, out, Executed(tuple(x), first, torch.get_default_dtype(), frozenset(holding))  # `GraphModel`'s
 
 
 def earliest_layer(graph) -> frozenset[str]:
@@ -892,6 +897,44 @@ class Executed:
     x: tuple[float, ...]
     first_step: Optimizer | None
     dtype: torch.dtype | None = None
+    # the floored divisors of an underived crossover location whose executed rows stayed, at every measured size, on
+    # the side of eps their rule reads (`_on_branch`): over these sizes their branch holds
+    on_branch: frozenset[str] = frozenset()
+
+
+def unplaced(d: Derivation) -> dict[Op, bool]:
+    """The floored divisors whose crossover location is not derived (`solve._eps_crossovers`: None) and rests on no
+    premise, with the side of eps their rule reads (`floor_bound`)."""
+    ops = {op.output.name: op for op in d.graph.ops}
+    return {ops[c.tensor]: floor_bound(ops[c.tensor]) for cs in d.crossovers.values() for c in cs
+            if c.claim == FLOORED_DIVISOR and c.crossover is None and not _premised(c)}
+
+
+def _on_branch(op: Op, recorded: Mapping[str, list], bound: bool) -> bool:
+    """Whether ``op``'s executed rows (its recorded inputs ``recorded``, one per use) sit on the side of eps its rule
+    reads: their mean moment at most eps on the floor-bound branch, above it on the eps-free one (`floor_branch`'s
+    comparison). A statistic that needs the used parameter is not read: False."""
+    try:
+        uses = [recorded[t.name] for t in op.inputs]
+        count = max(map(len, uses))     # an input recorded once (a stack) is read beside each use of the others
+        found = [of(op).eps_statistic(op, [(xs[i] if len(xs) > 1 else xs[0]).detach() for xs in uses], None, None)
+                 for i in range(count)]
+    except UnsupportedMeasurementError:
+        return False
+    total = sum(float(m.sum()) for m, _, _ in found)
+    mean, eps = total / sum(m.numel() for m, _, _ in found), found[0][1]
+    return mean <= eps if bound else mean > eps
+
+
+def _held_over(d: Derivation, on_branch: frozenset[str]) -> Derivation:
+    """``d`` with each underived crossover location of a divisor ``on_branch`` (its rows on its branch at every
+    measured size, `Executed.on_branch`) read as outside the measured sizes: there its derived exponent holds."""
+    if not on_branch:
+        return d
+    return replace(d, crossovers={key: tuple(
+        replace(c, crossover=math.inf if c.holds == "below" else 0.0)
+        if c.claim == FLOORED_DIVISOR and c.crossover is None and c.tensor in on_branch and not _premised(c) else c
+        for c in cs) for key, cs in d.crossovers.items()})
 
 
 def _off_branch(d: Derivation, axis: str, dtype) -> dict[tuple[str, str], tuple[str, ...]]:
@@ -926,7 +969,8 @@ def conformance(graph, optimizer, axis: str, ratios=DEFAULT_RATIOS, base: dict |
     Returns:
         A check for every measured tensor and parameter quantity; one measured across a crossover of its derived
         exponent (`Derivation.crossed_along`, at the measured ``step``) is undetermined (`Check.undetermined`), not
-        compared.
+        compared, as is one whose crossover location rests on a premise its check does not confirm here
+        (`upstream_floor_rows`).
 
     Assumptions:
         Measurements execute :class:`torch_model.GraphModel`; comparison uses the
@@ -938,6 +982,7 @@ def conformance(graph, optimizer, axis: str, ratios=DEFAULT_RATIOS, base: dict |
     literally, whereas onset models a typical layer including earlier residual updates: freezing the stream input
     can raise unexpected zero RMS for its delta (see ``expected_quantities``)."""
     d, rules, data, executed = measure(graph, optimizer, axis, ratios, base, base_depth or {}, step=step, **kwargs)
+    d = _unpremised(d, optimizer, base, base_depth, **kwargs)
     return _checks(d.graph, d, rules, axis, ratios, data, gradient_scale, executed, step=step)
 
 
@@ -1022,7 +1067,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
             grads = evaluate_resolved(graph, d.scales, other, d.evaluated_factors)
             gradient_regimes = backward_regimes_at(graph, d.assumptions, d.scales, other.gradient_scale, d.params).flat
     off_branch = _off_branch(d, axis, executed.dtype)
-    d = held_reading(d)
+    d, grads = held_reading(_held_over(d, executed.on_branch)), _held_over(grads, executed.on_branch)
     x = np.array(executed.x)
     structural_zero = _structural_zeros(graph)
     ray = {axis: Fraction(1)}
@@ -1349,6 +1394,8 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
     counted = counted_uses(d, optimizer, rank_one_lifts(d, axis, optimizer) if steps == 1 else {})
     eps = None                  # base_eps / T at the first ratio's build, then held (as `measure`'s base seq)
     out, rows = {}, set()
+    branches = unplaced(d)
+    holding = set(op.output.name for op in branches)
     previous_multipliers = dict(_MULTIPLIERS)
     try:
         for ratio in ratios:
@@ -1378,6 +1425,9 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                             acc.setdefault(("forward", name), []).append(_rms(xs))
                         if ("grad", name) not in traced.unobservable and all(x.grad is not None for x in xs):
                             acc.setdefault(("grad", name), []).append(batch * T * _rms([x.grad for x in xs], xs))
+                    holding -= {op.output.name for op, bound in branches.items()
+                                if any(t.name not in recorded for t in op.inputs)
+                                or not _on_branch(op, recorded, bound)}
                     before = {name: [x.detach().clone() for x in xs] for name, xs in recorded.items()}
                     groups = traced.param_groups(model, rules, scale, base_lr, eps, optimizer=optimizer,
                                                  base_betas=base_betas)
@@ -1432,7 +1482,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
         _MULTIPLIERS.clear()
         _MULTIPLIERS.update(previous_multipliers)
     first = optimizer if steps == 1 and len(rows) == 1 else None
-    return out, Executed(tuple(np.log(np.array(ratios, dtype=float))), first)
+    return out, Executed(tuple(np.log(np.array(ratios, dtype=float))), first, on_branch=frozenset(holding))
 
 
 def module_conformance(build: Callable, example: Callable, traced, derivation: Derivation, rules: Mapping,
@@ -1540,17 +1590,18 @@ def measured(checks: list[Check]) -> set[tuple[str, str]]:
 
 
 def compare(graph, derivation: Derivation, axis: str, ratios, data, rules=None, *, step: int,
-            first_step: Optimizer | None, dtype: torch.dtype | None = None) -> list[Check]:
+            first_step: Optimizer | None, dtype: torch.dtype | None = None,
+            on_branch: frozenset[str] = frozenset()) -> list[Check]:
     """`_checks` for another executor's forward / grad / delta RMS ({ratio: {(quantity, name): [value per seed]}}) of
     the change through optimizer step ``step``, and parameter gradients given the rendered ``rules``, against the
     derivation at its own gradient scale; fitted over log ``ratios``. The data must come from passes holding the
     measured step's selections (`HeldSelection`), as `_checks` reads the change rows held. ``first_step``:
     the executed optimizer where the update compared is the first at the derivation's use counts, ``dtype`` the one
-    the executor's default epsilons ran at (`Executed`)."""
+    the executor's default epsilons ran at, ``on_branch`` the divisors whose branch its runs verified (`Executed`)."""
     params = sorted(name for ratio in ratios for quantity, name in data[ratio] if quantity == "param")
     if params and rules is None:
         raise ValueError(f"compare: parameter rows {params} need the rules' multipliers; pass the rendered rules")
-    executed = Executed(tuple(np.log(np.array(ratios, dtype=float))), first_step, dtype)
+    executed = Executed(tuple(np.log(np.array(ratios, dtype=float))), first_step, dtype, on_branch)
     return _checks(graph, derivation, rules, axis, ratios, data, derivation.assumptions.gradient_scale, executed,
                    step=step)
 
@@ -2138,6 +2189,41 @@ def floor_branch(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed
 
 
 floor_branch.checks = CHECKS[floor_branch.__name__]
+
+
+def _premised(c) -> bool:
+    """Whether crossover ``c``'s location rests on `assumptions.floor_rows_above_eps`."""
+    return any(s.check == "upstream_floor_rows" for s in c.under)
+
+
+def premised_locations(d: Derivation) -> dict[Op, list[Op]]:
+    """The floored divisors whose crossover location rests on `assumptions.floor_rows_above_eps`, with the floored
+    norms upstream it is about (`primitives.base.floored_sources`)."""
+    ops = {op.output.name: op for op in d.graph.ops}
+    return {ops[c.tensor]: floored_sources(ops[c.tensor]) for cs in d.crossovers.values() for c in cs if _premised(c)}
+
+
+def upstream_floor_rows(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
+    """`assumptions.floor_rows_above_eps` checked at the sizes ``model`` executes: per floored norm it names, each
+    seed's smallest ratio of a row's normalising moment to its epsilon (at least 1: every row above it)."""
+    sources = {op for found in premised_locations(model.derivation).values() for op in found}
+    return _row_margins(model, dict.fromkeys(sources), seeds, first_seed)
+
+
+upstream_floor_rows.checks = CHECKS[upstream_floor_rows.__name__]
+
+
+def _unpremised(d: Derivation, optimizer, base: dict | None, base_depth: dict | None, **kwargs) -> Derivation:
+    """``d`` with each crossover location resting on `assumptions.floor_rows_above_eps` unknown (None) unless its check
+    (`upstream_floor_rows`) confirms it on the measured base build."""
+    if not premised_locations(d):
+        return d
+    model = ShippedModel(d, optimizer, base, base_depth or None, batch=kwargs.get("batch", BATCH),
+                         seq=kwargs.get("seq", SEQ), inputs_are_data=True)     # the measured run's own inputs
+    if upstream_floor_rows(model).confirmed:
+        return d
+    return replace(d, crossovers={key: tuple(replace(c, crossover=None) if _premised(c) else c for c in cs)
+                                  for key, cs in d.crossovers.items()})
 
 
 def param_uses(graph, name: str) -> list:

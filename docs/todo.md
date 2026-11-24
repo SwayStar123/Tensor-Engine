@@ -204,6 +204,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     limit row in the LP moved the moment its branch was chosen from (`readout_into_stack` diverged). Next:
     self-consistent piecewise selection (solve per branch with its condition as a constraint, keep the consistent
     solution), then the eps-dominated Lean theorems for the norm's forward, change, backward and gain gradient.
+  - **O22 A floored norm's lower-side base value (CTO, 2026-11-24).** A floored norm's output base value is only an
+    upper bound (Jensen); a crossover downstream is placed from it only under the checked `upstream floored rows
+    above eps` (`validate.upstream_floor_rows`). Derive the lower side from the init row certificate
+    (`measurable.Rows`: a share of rows with m >= c E m), c derived, so the premise goes. Underived base values
+    (a GELU, a bias, a position mean, the depth stack, an MoE output) leave locations unknown; a measurement compares
+    their rows only where its runs stay on the branch (`Executed.on_branch`).
   - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset
     ("attainment step undetermined", 125 lists, 33 on a rule's own reading; next, the built fraction and a derived
     attainment step for SGD, P59) and the delta-rule rank hypothesis into O5; an exact moment recursion
