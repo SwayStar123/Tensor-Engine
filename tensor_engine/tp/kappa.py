@@ -539,13 +539,11 @@ def _stencil_rho(line: _Line, c: float) -> float:
 def _within(line: _Line, step: float) -> float:
     """``step`` shrunk until its stencil's largest rho is at most `RHO`: rho is linear in c to first order, so each pass
     rescales it to RHO / 2. An infinite rho (no step is admissible) is left to `_admissible`; refused where `PASSES`
-    rescalings do not reach RHO (or rho is undefined)."""
+    rescalings do not reach RHO."""
     for _ in range(PASSES):
         reach = _stencil_rho(line, step)
         if reach <= RHO or math.isinf(reach):
             return step
-        if math.isnan(reach):
-            break
         step *= RHO / (2 * reach)
     raise LimitRefusal(f"its stencil's rho does not shrink with the step: {reach:.3g} after its rescalings")
 

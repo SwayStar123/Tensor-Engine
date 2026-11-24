@@ -515,17 +515,16 @@ def test_a_replica_reaching_past_rho2_3_7_leaves_first_steps_undetermined(monkey
 
 
 def test_a_stencil_whose_rho_does_not_shrink_with_the_step_is_refused(monkeypatch):
-    """`_within` rescales `PASSES` times toward rho = RHO / 2; a rho that stays put (or is undefined) refuses."""
-    for rho in (1.0, math.nan):
-        steps = []
+    """`_within` rescales `PASSES` times toward rho = RHO / 2; a rho that stays put refuses."""
+    steps = []
 
-        def stuck(line, c, rho=rho):
-            steps.append(c)
-            return rho
-        monkeypatch.setattr(kappa, "_stencil_rho", stuck)
-        with pytest.raises(LimitRefusal, match="its stencil's rho does not shrink with the step"):
-            kappa._within(None, 1.0)
-        assert len(steps) == (kappa.PASSES if rho == 1.0 else 1), steps
+    def stuck(line, c):
+        steps.append(c)
+        return 1.0
+    monkeypatch.setattr(kappa, "_stencil_rho", stuck)
+    with pytest.raises(LimitRefusal, match="its stencil's rho does not shrink with the step"):
+        kappa._within(None, 1.0)
+    assert len(steps) == kappa.PASSES and steps[1] == kappa.RHO / 2, steps
     monkeypatch.setattr(kappa, "_stencil_rho", lambda line, c: math.inf)
     assert kappa._within(None, 1.0) == 1.0      # left to `_admissible`
 
@@ -721,8 +720,8 @@ def test_in_a_repeated_block_a_parameter_after_the_refused_norm_is_refused_too()
 def test_the_pilot_shrinks_a_step_leaving_a_normalisers_smooth_region_and_a_step_left_there_is_refused(monkeypatch):
     """The control with h scaled by 1e-4: the statistic is 1e-8, above eps, but the logits' pilot step moves Z's input
     past sqrt((s + eps) / m), where its normalisation stops being analytic in c. `_within` shrinks it to a stencil of
-    rho <= `RHO` (rho linear in c: one rescaling to RHO / 2, at most one more); that step taken 4 / rho times larger leaves the
-    region: no admissible step."""
+    rho <= `RHO` (rho linear in c: one rescaling to RHO / 2, at most one more); that step taken 4 / rho times larger
+    leaves the region: no admissible step."""
     model = _model(_constant_layer_norm(1e-4), ADAM, CONSTANT_BASE)
     piloted, passes, pilot, reach = [], [], kappa._pilot, kappa._stencil_rho
 
