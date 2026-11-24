@@ -232,11 +232,13 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
         raise UnsupportedMeasurementError("codegen supports only plain per-group lr/eps/weight_decay optimizers, but "
                                           f"{unsupported} are updated by an engine transform or sphere: use "
                                           "EngineOptimizer")
-    ratios = traced.ratios(scale, traced._axes(rules, ("init_std", "lr", "eps", "weight_decay",
-                                                       "one_minus_beta1", "one_minus_beta2", "multiplier")))
+    factors = dict(factors or {})
+    ratios = traced.ratios(scale, traced._axes(rules, ("init_std", "lr", "eps", "weight_decay", "one_minus_beta1",
+                                                       "one_minus_beta2", "multiplier"))
+                           | {axis for value in (*factors.values(), *(s for s, _ in numeric_scales.values()))
+                              for axis in value.axes})
     init = traced.init_plan(model, rules, scale, init_law)
 
-    factors = dict(factors or {})
     reached = traced.reached
     markers = [name for name in traced.multiplier_names if name in reached.tensors]
     missing = [name for name in markers if name not in factors]
@@ -245,8 +247,7 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
     missing = [name for name in traced.free_modules if name in reached.tensors and name not in factors]
     if missing:
         raise ValueError(f"the model has free modules {missing}: pass the derivation's factors")
-    marker_ratios = traced.ratios(scale, {axis for factor in factors.values() for axis in factor.axes})
-    multipliers = {name: moved(factors[name], marker_ratios, name) for name in markers}
+    multipliers = {name: moved(factors[name], ratios, name) for name in markers}
     modules = dict(model.named_modules())
     free = {}
     for name, factor in factors.items():

@@ -1066,7 +1066,7 @@ class Traced:
         module factors (parameterizations live with ``model``).
         """
         factors = dict(factors or {})
-        required = self._axes(rules, ("multiplier",))
+        required = self._axes(rules, ("multiplier", "init_std") if unit_rules(rules) else ("multiplier",))
         required.update(axis for factor in factors.values() for axis in factor.axes)
         _, ratios = self._check_built_at(model, scale, frozenset(required))
 

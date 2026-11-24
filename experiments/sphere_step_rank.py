@@ -31,7 +31,8 @@ from tensor_engine.newton_schulz import orthogonalise
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.probes import muon_effective_rank
 
-DEFAULT_LR = {"hyperp": -6.0, "hyperp_spectral": -6.0, "mup": -8.0, "sp": -9.0}    # base lrs at the trace base
+# no build stated: base lrs at the trace base
+DEFAULT_LR = {"hyperp": -6.0, "hyperp_spectral": -6.0, "mup": -8.0, "sp": -9.0}
 
 
 def matrix_view(parameter: torch.Tensor, group: dict) -> torch.Tensor:

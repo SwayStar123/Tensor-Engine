@@ -210,11 +210,14 @@ TASKS = {
 }
 
 
+TRACE_DEPTH = 1     # one block per stack: the depth every task is traced at
+
+
 @functools.cache
 def trace_task(task_name: str, pretrained=None):
     task = TASKS[task_name]
     torch.manual_seed(0)
-    return trace(lambda w: task.build(w, 1), task.example, task.trace_widths, task.layouts, stacks=task.stacks,
+    return trace(lambda w: task.build(w, TRACE_DEPTH), task.example, task.trace_widths, task.layouts, stacks=task.stacks,
                  pretrained=pretrained, check=task.check)
 
 
@@ -239,7 +242,7 @@ def scale_of(task: Task, width: int, depth: int) -> dict:
 
 def trace_base(task: Task) -> tuple[int, int]:
     """The traced (width, depth): the reference of an lr whose tuning build nothing states."""
-    return task.trace_widths[0], 1
+    return task.trace_widths[0], TRACE_DEPTH
 
 
 def base_path(width: int, depth: int) -> Path:

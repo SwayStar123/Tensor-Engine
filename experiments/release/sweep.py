@@ -277,6 +277,7 @@ def _requeue_tokens(seq):
 
 def base_config(variant, stage, arch, arm, width, depth, lr, seed, *, nodes=None, tokens=None):
     params = _estimate_params(arch, width, depth)
+    experts = 8 if arch == "deepseek" else 0
     if tokens is None:
         tokens = PROTOCOL["variants"][variant]["D_W"] if stage in ("W", "L") else 20 * params
     # PROTOCOL: W / L at B 256, the proxy (P, D's durations and X) at B 128, T and XT at the variant's target batch
@@ -287,12 +288,12 @@ def base_config(variant, stage, arch, arm, width, depth, lr, seed, *, nodes=None
     }.get(stage, 256)
     nodes, parallel, micro, act_ckpt = _resources(
         arch, width, depth, params, tokens, batch, 1024, 50304,
-        8 if arch == "deepseek" else 0, nodes,
+        experts, nodes,
     )
     # the base constants hold at the proxy's shape (P tunes them there) and the stage's batch and duration, but T and
     # XT's at the proxy's: they transfer in batch and duration too (`arms.tuned_scale`)
     proxy_w, proxy_d = PROTOCOL["proxy"][arch]
-    reference = {"width": proxy_w, "depth": proxy_d, **({"experts": 8} if arch == "deepseek" else {}),
+    reference = {"width": proxy_w, "depth": proxy_d, **({"experts": experts} if experts else {}),
                  "batch_seqs": batch, "tokens": tokens}
     if stage in ("T", "XT"):
         reference.update(batch_seqs=128, tokens=20 * _estimate_params(arch, proxy_w, proxy_d))
@@ -305,7 +306,7 @@ def base_config(variant, stage, arch, arm, width, depth, lr, seed, *, nodes=None
         "arm": arm,
         "width": width,
         "depth": depth,
-        "experts": 8 if arch == "deepseek" else 0,
+        "experts": experts,
         "dims": dims,
         "vocab": 50304,
         "seq": 1024,

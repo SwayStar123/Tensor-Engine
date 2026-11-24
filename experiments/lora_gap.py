@@ -171,8 +171,8 @@ def build_arm(spec: dict, width: int, depth: int, seed: int, allow_random_base: 
     def groups_hook(groups, model):
         modify_engine_groups(groups, model, spec, width, depth, task)
 
-    # every variant's lr (BEST, the grids) is a base lr at the trace base: it is swept and read at the run's build,
-    # never transferred from another
+    # every variant's lr (BEST, the grids) is recorded as a base lr at the trace base (its unit, not a tuning
+    # build): each is swept per build and transferred from none
     arm = xc.make_arm(task, method, width, depth, seed, lr, xc.trace_base(task), allow_random_base=allow_random_base,
                       model_hook=model_hook, groups_hook=groups_hook)
     model, opt = arm.model, arm.opt

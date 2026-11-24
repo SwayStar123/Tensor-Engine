@@ -60,7 +60,7 @@ from .solve import Derivation, derive_for, evaluate_resolved, profiled_reads
 from .torch_model import AxisRatios, GraphModel, Shape, _Params, param_groups
 from .torch_ops import selection_chooser
 from .torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
-from .frontend import (_MULTIPLIERS, _symbolic_trace, child_path, set_multiplier_values, stack_member, stack_stream,
+from .frontend import (_MULTIPLIERS, _symbolic_trace, child_path, stack_member, stack_stream,
                        stream_inputs)
 from .fused_reference import REFERENCES
 
@@ -1297,8 +1297,7 @@ def _structural_position(traced, base_positions, name):
 def _initialised(model, example: Callable, traced, d: Derivation, rules, scale: Mapping[str, float], device,
                  init_law: InitLaw | str):
     """The user's ``model`` at ``scale`` initialised by ``rules`` with its multipliers set, and its example inputs."""
-    set_multiplier_values({name: d.factors[name].value(traced.ratios(scale))
-                           for name in traced.multiplier_names if name in d.graph.tensors})
+    traced.set_multipliers(d.factors, scale)
     traced.init_(model, rules, scale, init_law=init_law)
     traced.apply_multipliers(model, rules, scale, d.factors)
     return model, tuple(x.to(device) if isinstance(x, torch.Tensor) else x for x in example(model))
