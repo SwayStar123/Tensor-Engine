@@ -13,7 +13,7 @@ shared through the targets' law: D_v = c_v M + σ√c_v Z_v, M ~ N(0, π2(q) −
   Small T: exact extraction with M by a log-m trapezoid; above budget: Poisson counts, the sum over ids by Chebyshev
   interpolation in log(Tp), de-Poissonized to first order, error estimated (`tests/test_effective_positions.py`:
   enumeration, raw and count-draw Monte Carlo of the declared law at T = 32 to 262,144, all within 4 SE).
-- A 50,304-id table matched to the referee's π2 = 0.0076041, π3 = 0.0002272 (report only): P_eff 42.12 (declared-law
+- A 50,304-id table matched to the referee's π2 = 0.0076041, π3 = 0.0002272 (a consistency check, not an engine input): P_eff 42.12 (declared-law
   MC 42.10 ± 0.03) against the measured 41.6 ± 1.1; the ratio of expectations reads 35.1. 107 / 68 / 51 / 42 at 1 /
   16 / 64 / 256 sequences: P_eff falls with B toward the shared-mean limit, not a power of B (`PER_TOKEN_POSITIONS`,
   `Graph` docstring).

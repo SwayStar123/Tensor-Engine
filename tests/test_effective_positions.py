@@ -235,7 +235,7 @@ def test_shared_mean_against_the_declared_law(batch, draws, demo_shape):
     p = demo_shape[0]
     r = demo_shape[1] if batch == 256 else ep.collisions(batch, 1024, list(p), targets=list(p))
     mean, se = _declared_law_mc(batch * 1024, p, *_shared(p), draws, seed=batch)
-    assert abs(r.inverse - mean) < 4 * se + r.error
+    assert abs(r.inverse - mean) < 4 * se + r.error and r.error < se     # the band is the draws', not the estimate's
 
 
 def test_ratio_of_expectations_misses_the_shared_mean(demo_shape):

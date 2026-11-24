@@ -81,12 +81,14 @@ def drift(engine, arm, axis, factors=()):
             "factors": {name: str(exponent) for name, exponent in sorted(dict(factors).items()) if exponent}}
 
 
-def plateau(derivation, axis, uses_scale, tolerance=plan.TAU):
+def plateau(derivation, axis, uses_scale, traced, tolerance=plan.TAU):
     """{"off": the stepped sign reads (`SIGN_UPDATE_COHERENCE`'s every-step crossovers along ``axis``) whose fan-in at
     the base build is below the slope onset at ``tolerance`` (`SignAction.onsets`) of their hard-uses crossover, "of":
     how many there are, "fans" / "onsets": their ranges}. The hard-uses crossover is the sign limit's at P_eff = T, the
-    read's uses per step at the run's shape (the trace's times ``uses_scale``): every input law's P_eff is at most T
-    (P300 (8)), so it bounds every law's step-one crossover, and nothing derived bounds a trained one below it."""
+    read's uses per step at the run's shape (the trace's times ``uses_scale``, the run's tokens per step over the
+    trace's, ``traced`` of them: a read's uses must be a whole number of uses per traced token, else refused): every
+    input law's P_eff is at most T (P300 (8)), so it bounds every law's step-one crossover, and nothing derived bounds a
+    trained one below it."""
     graph, reads = derivation.graph, {}
     ops = {op.output.name: op for op in graph.ops}
     for c in (c for cs in derivation.crossovers.values() for c in cs):
@@ -97,13 +99,19 @@ def plateau(derivation, axis, uses_scale, tolerance=plan.TAU):
         counts = {b.input: b.base for b in primitives.of(op).base_counts(op, graph)}
         if counts.get("fan_in") is None or counts.get("positions") is None:
             raise ValueError(f"{c.tensor}: its fan-in or uses per step at the base build are unknown")
+        if counts["positions"] % traced:
+            raise ValueError(f"{c.tensor}: {counts['positions']} uses per step are not per token of the trace's "
+                             f"{traced}: their count at the run's shape is not derived")
         uses = counts["positions"] * uses_scale
         law = SignAction(declared(uses, "the read's hard uses per step at the run's shape (every law's P_eff is at "
                                         "most it)"))
         reads[c.tensor] = (counts["fan_in"], law.onsets(tolerance).slope)
-    span = lambda values: [min(values), max(values)] if values else None
     return {"off": sorted(name for name, (fan, onset) in reads.items() if fan < onset), "of": len(reads),
-            "fans": span([fan for fan, _ in reads.values()]), "onsets": span([onset for _, onset in reads.values()])}
+            "fans": _span([fan for fan, _ in reads.values()]), "onsets": _span([onset for _, onset in reads.values()])}
+
+
+def _span(values):
+    return [min(values), max(values)] if values else None
 
 
 def _variant(cfg, run):
@@ -115,9 +123,9 @@ def _variant(cfg, run):
         return {"refused": str(refusal)}, None
     axes = list(cfg.trace_axes)
     traced_tokens = cfg.reference.get("trace_seqs", arms.TRACE_BATCH) * cfg.seq
-    plateaus = {axis: plateau(derivation, axis, run.batch_seqs * run.seq / traced_tokens) for axis in axes}
+    plateaus = {axis: plateau(derivation, axis, run.batch_seqs * run.seq / traced_tokens, traced_tokens)
+                for axis in axes}
     engine = _entries(derivation.params, axes)
-    factors = lambda axis: {name: factor.get(axis) for name, factor in derivation.factors.items()}
     baselines = {arm: _entries(arms.ordinary_scales(replace(cfg, arm=arm), traced, ADAM), axes) for arm in BASELINES}
     dump = {
         "axes": axes,
@@ -125,7 +133,7 @@ def _variant(cfg, run):
         "rules": {name: {c: None if getattr(rule, c) is None else str(getattr(rule, c)) for c in COEFFICIENTS}
                   for name, rule in sorted(rules.items())},
         "factors": {name: str(factor) for name, factor in sorted(derivation.factors.items())},
-        "drift": {arm: {axis: _undetermined(drift(engine, scales, axis, factors(axis)), plateaus[axis]) for axis in axes}
+        "drift": {arm: {axis: _undetermined(drift(engine, scales, axis, _factors(derivation, axis)), plateaus[axis]) for axis in axes}
                   for arm, scales in {"engine": engine, **baselines}.items()},
         "plateau": plateaus,
     }
@@ -133,8 +141,13 @@ def _variant(cfg, run):
     return dump, {name: (roles[name].role_key, dump["rules"][name]) for name in rules}
 
 
+def _factors(derivation, axis):
+    return {name: factor.get(axis) for name, factor in derivation.factors.items()}
+
+
 def _undetermined(found, plateaus):
-    """``found`` (`drift`), its "none" "undetermined" where a stepped sign read is off its plateau (`plateau`)."""
+    """``found`` (`drift`) with a "none" direction made "undetermined" where a stepped sign read is off its plateau
+    (`plateau`)."""
     return {**found, "direction": "undetermined"} if found["direction"] == "none" and plateaus["off"] else found
 
 
@@ -237,6 +250,7 @@ def render(data):
 
 
 def _range(span):
+    """A `plateau` range for the generated block."""
     return "none" if span is None else f"{span[0]:.4g}-{span[1]:.4g}"
 
 

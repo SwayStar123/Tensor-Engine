@@ -23,6 +23,8 @@ from experiments.demos.vast import run
 from experiments.models import llama
 from experiments.release import arms, sweep
 from experiments.release.config import RunConfig
+from tensor_engine import finite_width as fw
+from tensor_engine.effective_positions import declared
 from tensor_engine.exponents import ONE
 from tensor_engine.rules_data import COEFFICIENTS
 from tensor_engine.sde import Exposure, Undetermined
@@ -966,10 +968,15 @@ def test_registered_predictions_are_current_and_no_variant_is_refused():
     assert data["pairs"].keys() == plan.PAIRS.keys()
     for name, pair in data["pairs"].items():
         assert (pair["A"], pair["B"]) == plan.PAIRS[name], name
-    for dump in data["variants"].values():     # 256 x 1024 uses: every stepped sign read is off its plateau
-        assert dump["plateau"]["width"]["off"]
-        assert {arm: found["width"]["direction"] for arm, found in dump["drift"].items()} == {
-            "engine": "undetermined", "sp": "falls", "mup": "undetermined"}
+    for variant, dump in data["variants"].items():     # onsets at the run's uses per step, not the trace's
+        run = predictions.proxy_config(variant)
+        hard = fw.SignAction(declared(run.batch_seqs * run.seq, "hard uses")).onsets(plan.TAU).slope
+        found = dump["plateau"]["width"]
+        assert found["onsets"] == [pytest.approx(hard)] * 2
+        assert found["off"] == sorted(found["off"]) and len(found["off"]) == found["of"] > 0
+        assert found["fans"][1] < hard
+        for drift in dump["drift"].values():     # no update mismatch: "none" by exponents, off the plateau here
+            assert (drift["width"]["direction"] == "undetermined") == (not drift["width"]["update"])
 
 
 def test_none_needs_every_sign_read_past_its_hard_uses_crossover_at_the_runs_shape():
@@ -980,10 +987,12 @@ def test_none_needs_every_sign_read_past_its_hard_uses_crossover_at_the_runs_sha
     from tensor_engine import ADAM, derive_for
     from tests.test_finite_width import head
     none = {"direction": "none", "interval": ["0", "0"], "update": {}, "init": {}, "factors": {}}
-    alone = predictions.plateau(derive_for(head(base_uses=1), ADAM), "width", 1)
+    alone = predictions.plateau(derive_for(head(base_uses=1), ADAM), "width", 1, 1)
     assert alone == {"off": [], "of": 0, "fans": None, "onsets": None}
     d = derive_for(head(base_uses=2), ADAM)
-    at_trace, at_run = (predictions.plateau(d, "width", scale) for scale in (1, 100))
+    at_trace, at_run = (predictions.plateau(d, "width", scale, 2) for scale in (1, 100))
+    with pytest.raises(ValueError, match="not per token"):
+        predictions.plateau(d, "width", 1, 4)
     assert at_trace["of"] == at_run["of"] == 2 and at_trace["fans"] == [32, 64]
     assert at_trace["onsets"][0] == pytest.approx(5 * (math.pi - 1)) and at_trace["off"] == []
     assert at_run["onsets"][0] == pytest.approx(5 * (100 * math.pi - 1)) and len(at_run["off"]) == 2

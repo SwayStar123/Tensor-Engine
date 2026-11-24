@@ -330,13 +330,15 @@ def collisions(batch: int, seq_len: int, tokens: Sequence[float] | None = None, 
     if targets is not None:
         q = _law(targets, "targets")
         beta, white = float(((q - 1 / q.size) ** 2).sum()), 1 - float(q @ q)
+        beta *= beta > q.size * (8 * np.finfo(float).eps * q.max()) ** 2     # uniform up to rounding: no mean
         if white <= 0:
             raise ValueError("targets on one class give every use a zero cotangent: no row moves")
         if beta > 0:
             cotangents = (f"cotangents white plus a mean shared through the targets' law over {q.size} classes: "
                           f"D_v = c_v M + sigma sqrt(c_v) Z_v, M ~ N(0, {beta:.6g}), sigma^2 = {white:.6g} (a "
                           "cross-entropy readout at init: uniform softmax, Gaussian readout row); the residuals white "
-                          "(uses sharing a target beyond the mean are not modelled)")
+                          "(targets independent of the ids; uses sharing a target beyond the mean are not modelled: on real "
+                          "text that remainder moved a 256 x 1024 count by about 5%, more below 16 sequences)")
         else:
             white = 1.0     # without a mean the ratio does not read the cotangents' scale
     collision = float(counts @ probs ** 2)
