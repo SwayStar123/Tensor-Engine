@@ -40,7 +40,7 @@ def _base_positions(model: str) -> dict:
     traced, _, _ = engine(model, "muon")
     rep = _replicas()[model]
     sizes = {**rep.defaults, **traced.bases, **{axis: 1 for axis in traced.stacks.values()}}
-    positions = _node_positions(_symbolic_trace(rep.build(**sizes), example(rep)), traced.stacks)
+    positions = _node_positions(_symbolic_trace(rep.build(**sizes), example(rep)), traced.stack_outside)
     return {name: positions[node] for name, node in traced.tensor_nodes.items() if node in positions}
 
 

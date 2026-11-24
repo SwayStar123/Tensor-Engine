@@ -191,7 +191,7 @@ def gated_positions(cfg, traced):
     with torch.random.fork_rng():
         model = builder(**base) if traced.build_with_keywords else builder(base["width"])
         inputs = example(model)
-    at = _node_positions(_symbolic_trace(model, inputs), traced.stacks)
+    at = _node_positions(_symbolic_trace(model, inputs), traced.stack_outside)
     for prefix in traced.stacks:
         if f"{prefix}.stream" not in traced.graph.tensors:
             raise UnsupportedMeasurementError(f"stack {prefix!r} has no stream tensor in the graph")

@@ -198,7 +198,7 @@ def coord_rows(case_, widths, seeds, monkeypatch):
     isolated from other tests."""
     build, traced, derivation, rules = case_
     base_model = build(traced.bases["width"])
-    base_positions = _node_positions(_symbolic_trace(base_model, example(base_model)), traced.stacks)
+    base_positions = _node_positions(_symbolic_trace(base_model, example(base_model)), traced.stack_outside)
     names = [*(stack_stream(prefix) for prefix in traced.stacks), *(t.name for t in traced.graph.loss_inputs)]
     positions = {name: _structural_position(traced, base_positions, name) for name in names}
     monkeypatch.setattr(frontend, "_MULTIPLIERS", {})
