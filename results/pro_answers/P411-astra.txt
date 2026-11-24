@@ -1,0 +1,150 @@
+gpt-6.2-astra
+
+**proved** · At PR #430 head `035cf3515`, neither release pair has a certified width-limit \(\kappa\) ratio at the registered \(B=256,\ P=32,\ V=64\). There are two independent reasons. The shipped estimator can refuse before it produces the three width observations. Even if an oracle supplied the three population means exactly, the stated remainder premise would allow **every positive value of the limiting ratio** on the same observations. No choice of replica count \(R\) repairs either problem. [Particle calculation](/D:/wt/kappa-ro/tensor_engine/tp/kappa.py:722) · [Particle-bias premise](/D:/wt/kappa-ro/tensor_engine/assumptions.py:695) · [P410 referee report](https://github.com/SwayStar123/Tensor-Engine/blob/cl-ref-p410/results/pro_answers/verify/P410.md)
+
+**proved** · The gates **do grow with width in this release**. I also find a tighter rank constraint than the step-token count alone. On a gate transpose that takes the Gaussian regression path, the regression can use all \(2BP\) joint forward columns. At \(V=64,\ P=32\), **\(B=1\)** clears that single-block dimension check by count. **\(B=2,3\)** clear the stated step-token check but can fill the regression. This distinction matters for the proposed cheaper design. [Joint forward](/D:/wt/kappa-ro/tensor_engine/tp/kappa.py:463) · [Regression construction](/D:/wt/kappa-ro/tensor_engine/tp/gaussian.py:351)
+
+## 1. What the three widths certify
+
+**proved** · Write \(X_0=X(V/2), X_1=X(V), X_2=X(2V)\) for any one of \(A_g,B_g,A_h,B_h\), at the population level and at step zero. Define
+\[
+T_X=\tfrac13X_0-2X_1+\tfrac83X_2,\qquad
+C_X=X_0-3X_1+2X_2.
+\]
+Here \(C_X\) is the first observed width difference minus twice the second. \(T_X\) is the intercept of the quadratic interpolant in \(1/w\). The implementation reports its point estimate at \(2V\). Its `_particle` uses \(X_2-T_X\) as the fitted bias and \(|C_X|/6\) as the additional population allowance, with sampling terms added in code. `ratio` applies that calculation to the ratio itself. Extrapolating the four means and then forming their ratio is a possible replacement. The two operations give different finite-width answers. [Implementation](/D:/wt/kappa-ro/tensor_engine/tp/kappa.py:722) · [Paired ratio](/D:/wt/kappa-ro/tensor_engine/tp/kappa.py:923)
+
+**proved — sharp nonidentification.** Put \(t=V/w\) and
+\[
+Q(t)=(1-t/2)(1-t)(1-2t).
+\]
+For **any** \(s>0\), set three means identically equal to one and set the numerator mean \(B_g\) equal to
+\[
+F_s(t)=sQ(t)^2+(1-Q(t))^2.
+\]
+Every mean is positive at every width. The three observed ratios are exactly \((1,1,1)\), and the limiting ratio is \(F_s(0)=s\). This example satisfies the shipped premise for the ratio as well as for each mean. Indeed,
+\[
+F_s(t)=s-7s\,t+\frac{77s+49}{4}t^2+r_s(t).
+\]
+At \(t=1/2\), the remainder has magnitude \((37s+33)/16\), below the quadratic term \((77s+49)/16\). Thus the identified set for a positive limit on these observations is exactly \((0,\infty)\). This strengthens the referee’s \(0.2\) counterexample and rules out a finite distribution-free error bar based on the two differences.
+
+**proved** · Gaussian particles and smooth nonlinearities alone do not exclude this example. Let \(Z_w=w^{-1}\sum_{i=1}^w G_i\) for iid standard Gaussians. Since \(\mathbb E Z_w^{2k}=(2k-1)!!/w^k\), every polynomial in \(V/w\) above is the expectation of an explicit polynomial in \(Z_w\). This gives a smooth Gaussian particle program realizing the *mean curve*. It establishes the insufficiency of the program class and of the stated premise. The particular release graphs have additional structure. At a smaller, rank-feasible operating point, a stronger theorem specific to those graphs remains possible.
+
+### A sharp two-sided bound from the observed differences
+
+**proved** · There is a quantitative way to make the intended use of \(C_X\) valid. Write \(X(t)=L+a t+b t^2+r(t)\). Suppose an independent argument certifies, at **all three** nodes,
+\[
+|r(t_i)|\le\eta |b|t_i^2,\qquad 0\le\eta<\tfrac15.
+\]
+Then for \(C_X\ne0\),
+\[
+\boxed{\quad
+-\frac{8\eta}{3-15\eta}
+\ \le\ \frac{T_X-L}{C_X}\
+\le\ \frac{8\eta}{3+15\eta}.
+\quad}
+\]
+If \(C_X=0\), then \(T_X=L\). In particular, **\(\eta\le1/21\)** suffices for the shipped population allowance \(|T_X-L|\le |C_X|/6\). These constants are sharp under the three nodewise inequalities.
+
+**proved** · To see the threshold, write \(r(t_i)=b t_i^2 u_i\), with \(|u_i|\le\eta\). Direct elimination gives
+\[
+\frac{C_X}{b}=\tfrac32+4u_0-3u_1+\tfrac12u_2,\qquad
+\frac{T_X-L}{b}=\tfrac43u_0-2u_1+\tfrac23u_2.
+\]
+The first expression is positive for \(\eta<1/5\). Dividing the two linear forms gives the lower and upper extrema at \((-\eta,\eta,-\eta)\) and its negative. At \(\eta=1/5\), the first corner makes \(C_X=0\) while \(T_X-L=-4b/5\). Arbitrarily large errors are then possible on flat observations. Any specified three residuals at these nodes can be interpolated by \(t^3\) times a quadratic, so sharpness holds even with an analytic expansion at zero. A measured small \(C_X\) supplies no estimate of \(\eta\).
+
+### What a Tensor Programs bound would have to control
+
+**proved** · A weak expansion can be derived for an individual particle average. For example, condition on the program history and suppose the next statistic is \(m+\bar Y_N\), where \(N=d w\), the \(Y_i\) are conditionally iid and centered, and \(\mu_j=\mathbb E[Y_i^j\mid\text{history}]\). For a downstream scalar functional \(f\), put \(K_j=\sup|f^{(j)}|\). Taylor expansion through degree five gives
+\[
+\mathbb E f(m+\bar Y_N)
+=f(m)+\frac{\mu_2 f''(m)}{2N}
++\frac{\mu_3 f'''(m)/6+\mu_2^2 f^{(4)}(m)/8}{N^2}
++ r(w).
+\]
+One explicit bound is \(|r(w)|\le M_{\rm block}/w^3\), with
+\[
+M_{\rm block}=\frac1{d^3}\left[
+ \frac{K_4|\mu_4-3\mu_2^2|}{24}
++\frac{K_5\max\{|\mu_5|,10|\mu_2\mu_3|\}}{120}
++\frac{K_6(\mu_6+15\mu_4\mu_2+10\mu_3^2+15\mu_2^3)}{720}
+\right].
+\]
+The terms follow by grouping equal indices in the fourth, fifth and sixth moments of the sample mean. A uniform bound, or an integrable bound over the conditioning history, makes this calculation usable. For a Gram matrix the same calculation requires joint moment tensors and derivatives in the Gram entries. Composing blocks also requires the cross terms from their first-order corrections.
+
+**proved** · Three concrete obstacles prevent assigning this formula numerical \(M_{A_g},M_{B_g},M_{A_h},M_{B_h}\) on the release trace.
+
+- **proved — Gaussian conditioning.** The shipped update contains a conditional mean, the square root of an empirical Schur complement, and a transpose regression obtained by triangular solves. It truncates eigenvalues at a relative cutoff of \(10^{-9}\). A derivative-based proof needs bounds on the retained subspace, inverse moments or spectral gaps there, and the contribution from cutoff crossings and refusals. A gap measured on one replica supplies none of those population bounds. Even for an ordinary \(N\)-sample, \(p\)-dimensional standard Gaussian Gram \(S=G^\top G/N\), \(\mathbb E(S^{-1})_{11}=N/(N-p-1)\) for \(N>p+1\), by projecting the first column off the others and taking an inverse chi-square moment. At \(N=p+1\) the Gram is invertible almost surely and that expectation is infinite. The code’s truncation changes this example’s inverse, and introduces its own threshold to control. [Gaussian update](/D:/wt/kappa-ro/tensor_engine/tp/gaussian.py:281)
+- **proved — nonlinearities.** The fixed-length delta scan is polynomial in its supplied gates, keys, queries and values. Its producers include the L2 clamp and bounded-decay kink. The output RMSNorm retains \(\epsilon=10^{-6}\). For scale, the sixth derivative of the scalar factor \((m+\epsilon)^{-1/2}\) at \(m=0\) is \(10395/(64\epsilon^{13/2})\), about \(1.62\times10^{41}\). That is a derivative of one factor. A useful bound for the full observable must exploit the joint law of the tangent and the small denominator, including cancellations in \(B\). For a kink, a density bound with the required derivatives can sometimes replace pointwise smoothness. A null kink set alone cannot. [Release mixer](/D:/wt/kappa-ro/experiments/models/llama.py:64) · [Normalizer premises](/D:/wt/kappa-ro/tensor_engine/assumptions.py:1787)
+- **proved — Adam and the step.** Positive \(\epsilon\) makes \(\psi(z)=z/(|z|+\epsilon)\) continuously differentiable, but its second derivative jumps at zero. For \(Z\sim N(0,1/w)\), direct expansion gives \(\mathbb E[Z\psi(Z)]=1/(\epsilon w)-2\sqrt{2/\pi}/(\epsilon^2w^{3/2})+O(w^{-2})\) at fixed \(\epsilon>0\). Thus a centered particle statistic entering Adam can produce a fractional power even under Gaussian sampling. The engine screens one such class in `_averaged`. A release proof must establish smoothing or cancellation for the actual adjoints, as well as a bound for differentiating the step or for the finite step stencil used in its place. The Tensor Programs IVb Master Theorem gives convergence under its hypotheses, with a fluctuation estimate under additional hypotheses. It does not give this third-order weak remainder for the virtual-particle calculator. [Adam screen](/D:/wt/kappa-ro/tensor_engine/tp/kappa.py:767) · [Repository’s theorem statement](/D:/wt/kappa-ro/docs/papers/tp4b.md:299) · [Yang and Littwin](https://arxiv.org/abs/2308.01814)
+
+**proved — numerical requirements at the demo shape.** If each mean has an absolute remainder bound \(M_X/w^3\), then
+\[
+|T_X-X_\infty|\le \frac{5M_X}{64^3}
+=1.9073486\times10^{-5}M_X.
+\]
+There is a sharper alternative. If the *population mean* has a justified \(C^3\) extension in \(x=1/w\) to \([0,1/32]\), with \(l_X\le f_X'''(x)\le u_X\), the interpolation remainder gives
+\[
+\frac{l_X}{6\,64^3}\le T_X-X_\infty\le\frac{u_X}{6\,64^3},
+\qquad (6\,64^3)^{-1}=6.3578288\times10^{-7}.
+\]
+The product of the three node distances from zero is \(1/64^3\). Smoothness in the optimizer step \(c\) does not establish this extension in \(1/w\).
+
+**proved** · The required precision can be priced before attempting the proof. If all four positive extrapolated means have the same relative error bound \(e\), their ratio interval has log₂ half-width \(2\log_2((1+e)/(1-e))\). Even assigning the entire quarter-octave ceiling to particle bias gives **\(e\le0.0432946\)**, or **\(M_X/|T_X|\le2269.88\)** under the absolute-remainder route. Sampling, step error and a tighter curvature tolerance reduce that allowance. These are numerical *requirements*. No release value of any of the four \(M_X\) is established. [Arm (d) tolerance](/D:/wt/kappa-ro/experiments/demos/arm_d.py:55)
+
+## 2. Which width limit the gates belong to
+
+**proved** · The release constructor sets \(H=n/64\). The width sweep \(n=256,512,1024,2048\) therefore has \(H=4,8,16,32\). GDN’s `a_proj` and `b_proj` are \(H\times n\). KDA has the same per-head `b_proj`; its decay instead uses `f_down` and `f_up`, with shapes \(64\times n\) and \((64H)\times64\). Dense attention has \(H/4\) distinct K/V heads on this sweep. Calling heads a separate named axis is compatible with every one of these facts. The **ray through the axes** decides which dimensions grow. `Layout.grows` reads the dimension’s width exponent, and `vsize` gives \(4w\) particles for the release head dimension. [Model constructor](/D:/wt/kappa-ro/experiments/models/llama.py:31) · [Width-only trace](/D:/wt/kappa-ro/experiments/demos/plan.py:109) · [TP layout](/D:/wt/kappa-ro/tensor_engine/tp/tape.py:115)
+
+| Gate width rule, at fixed batch and duration | Effective init std | Adam lr | Adam \(\epsilon\) | AdamW decay coefficient |
+|---|---:|---:|---:|---:|
+| **proved** · Release ray, \(H\propto n,\ d_h=64\) | \(n^{-1/2}\) | \(n^{-1}\) | \(n^{-1}\) | \(n\) |
+| **proved, conditional** · Fixed \(H,\ d_h\propto n\), with the built-transpose and onset assumptions below | \(n^{-1}\) | \(n^{-1}\) | \(n^{-1/2}\) under the stated onset | \(n\) |
+
+**proved** · The first row is the exported MultiplierFree rule for both GDN projections and KDA’s `b_proj`. The release already distinguishes a genuine fixed-output bottleneck: KDA `f_down` has init \(n^{-1}\), lr \(n^{-1}\), and \(\epsilon\propto n^{-1/2}\). Its `f_up` has width-independent init and lr and \(\epsilon\propto n^{-3/2}\). Substituting the fixed-bottleneck rule for the per-head gate would change the registered coefficients. [Exported GDN and KDA coefficients](/D:/wt/kappa-ro/experiments/demos/PROTOCOL.md:345)
+
+**proved, conditional** · For the second row, the engine’s spectral stability bound for a map whose input change is built through its transpose is
+\[
+\sigma_W\ \lesssim\ \min(n^{-1/2},\sqrt H/n).
+\]
+The first term controls an independent input. The second controls coherent feedback through \(W^\top\). An aligned entrywise Adam update gives a gate-logit change of order \(n\eta\), hence \(\eta\asymp n^{-1}\), with decay scaled inversely to lr. For the displayed \(\epsilon\), assume the gate adjoint initially sums \(d_h\asymp n/H\) incoherent channel contributions of RMS order \(n^{-1}\), with no further onset suppression. Its RMS is then \((nH)^{-1/2}\). A fixed-head re-trace must verify that adjoint premise through the scan and norm. Output dimension alone does not determine \(\epsilon\). The engine makes the analogous distinction for GQA when K/V heads stay fixed and query-head repetition grows. [Solver stability bound](/D:/wt/kappa-ro/tensor_engine/solve.py:4156) · [GQA comparison](/D:/wt/kappa-ro/tests/references.py:377)
+
+**proved** · The two limits differ even before an optimizer step. On a normalized input with nonzero limiting RMS, a fresh release gate logit has nonvanishing Gaussian variance. Its sigmoid therefore has \(\mathbb E[\sigma(G)^2]>1/4\) for centered nondegenerate \(G\). With fixed \(H\) and effective init \(n^{-1}\), the unbiased logit has variance \(O(n^{-1})\), and the write gate tends to \(1/2\). The GDN decay tends to its bias-only value at init. The release averages more heads with fixed-size recurrent states. The alternative retains finitely many heads and enlarges their states, changes the Q/K normalization axes, and requires deciding whether KDA’s bottleneck follows the enlarged `head_dim`. Retaining four gate outputs while continuing to grow mixer heads would require an explicit gate-sharing rule. [Delta mixer](/D:/wt/kappa-ro/experiments/models/llama.py:68) · [Growing-head-dimension conformance case and its limitation](/D:/wt/kappa-ro/tensor_engine/primitives/delta_rule.py:872)
+
+**proved** · Published model families support treating the counts as architectural choices that often grow. Kimi Linear’s scaling study increases the head count from 16 to 24 as hidden size rises from 1216 to 1776. In Qwen3.5’s 0.8B and 9B configurations, linear key and value head dimensions both stay 128, while value heads increase from 16 to 32 and key heads stay at 16. Real families can scale distinct head populations differently. For this demo the constructor specifies the exact choice. [Kimi Linear, Table 2](https://arxiv.org/html/2510.26692v1#S5.T2) · [Qwen3.5-0.8B configuration](https://huggingface.co/Qwen/Qwen3.5-0.8B-Base/blob/main/config.json) · [Qwen3.5-9B configuration](https://huggingface.co/Qwen/Qwen3.5-9B/raw/main/config.json)
+
+### The two gate-side rank checks
+
+**proved** · At the smallest virtual width \(w=32\), a release gate has \(n_H=128\) output particles. The step contributes at most \(BP\) nonzero cotangent columns. This gives the referee’s generic step-side obstruction at \(BP\ge128\). There is a second calculation in the same transpose. `_stepped` evaluates step and held-out data jointly. `LimitModel.grown` flattens the entire prefix into \(m=2BP\) columns. When the transpose takes `_zdot`, `_regression` extends its basis from **all retained opposite-family leaves** before examining their empirical cross-moments with the cotangent. `GrownMatrix.act` reads regression fill after the product. Zero held-out cotangents therefore do not remove the held-out forward leaves from that basis. [Joint batching](/D:/wt/kappa-ro/tensor_engine/tp/kappa.py:463) · [Flattening and transpose](/D:/wt/kappa-ro/tensor_engine/tp/program.py:1062) · [Regression](/D:/wt/kappa-ro/tensor_engine/tp/gaussian.py:351) · [Fill guard](/D:/wt/kappa-ro/tensor_engine/tp/program.py:290)
+
+**proved** · For a fresh gate with \(k\) retained forward directions, the opposite leaves, conditional on the inputs, are an \(n_H\times k\) Gaussian block with nonsingular covariance on those directions. If \(k\ge n_H\), there is positive probability that all \(n_H\) directions exceed the numerical cutoff. Distinct input IDs and a well-conditioned input Gram are possible already at the first block. Thus the column-count condition clearing this particular full-rank witness is
+\[
+2BP<4(V/2).
+\]
+At \(P=32,V=64\) it gives \(B=1\). At \(B=256\) it gives \(V>8192\), compared with \(V>4096\) for the step-token check. These are worst-case dimension checks for the indicated paths. Dependencies that skip the regression, repeated inputs and small retained eigenvalues can change an individual execution. Passing the count does not certify the rest of a replica.
+
+**numerical** · As a separating check, I used NumPy on just the fresh regression block, with 128 rows, iid Gaussian entries and seed 411. For \(B=1,2,3\), the column counts were \(64,128,192\), and the retained ranks were \(64,128,128\). At \(B=2\), the smallest retained eigenvalue was \(4.15\times10^{-5}\) against a \(1.32\times10^{-9}\) cutoff. This was a matrix check only. P410’s actual smaller-width hybrid log independently records both the ordinary basis and the regression reaching full rank. [GDN referee log](https://github.com/SwayStar123/Tensor-Engine/blob/cl-ref-p410/results/pro_answers/verify/P410.d/gdn_v4_B2.log)
+
+**proved** · In a genuinely fixed-head width experiment, the gate has only one growing side. The code selects `GrownMatrix` for a plain matrix when **both** sides grow, so this particular gate-regression cap disappears. There is no replacement cap of four tokens. Other growing matrices retain their own constraints. In particular, the dense source’s registered query replay already refuses, and its K/V-side count at \(V=64,P=32\) gives \(B\le31\). Changing the hybrid gate family cannot clear either dense check. [Matrix dispatch](/D:/wt/kappa-ro/tensor_engine/tp/program.py:539) · [P410 rank findings](https://github.com/SwayStar123/Tensor-Engine/blob/cl-ref-p410/results/pro_answers/verify/P410.md)
+
+## 3. Cheapest certifiable design
+
+**proved — registered arm.** There is **no finite production \(R\) or certified cost** for the current three-width design under the available premises. The cheapest defensible decision is **zero production replicas and `undetermined`** for both pairs. The registered probe has 256 sequences of 32 positions per batch, a 256-wide proxy, four layers, 50,304 classes, uniform input IDs and Zipf targets. Lowering the step batch changes the target because Adam applies \(\psi\) to the batch gradient. Running through refusals by discarding seeds would also change the law being averaged. [Export configuration](/D:/wt/kappa-ro/experiments/demos/architecture_part.py:43) · [Frozen batch and sequence](/D:/wt/kappa-ro/experiments/demos/arm_d_inputs.json:3)
+
+**proved, conditional — a replacement certificate.** For a newly registered probe, the following design would certify the width contribution and propagate it to the quantity arm (d) actually uses.
+
+1. **proved** · Keep the release head ray. With the existing equal-batch schedule, \(B=1,P=32,V=64\) clears both gate counts above. Full-path rank and refusal handling still need verification. If the target must remain the registered 256-sequence Adam step, retain that step or supply a separate bound on the change in each mean.
+2. **proved** · Use an independent pilot and iid production tuples paired across models and widths. Obtain a simultaneous finite-sample region for the four means at the three widths, including step errors. Use validated derivative bounds or a valid bound on each mean’s step stencil. For `out.weight` alone the trunk is frozen and the logits are affine in the step. For the final `norm.weight` alone the normalization input is frozen and the gain enters linearly. In both cases the reduced-logit derivative can be evaluated directly and the squared readout-input norm is at most quadratic. This removes step differencing for **two of the three matched roles** in exact arithmetic. Their hidden-feature width bias still requires a certificate. [Matched roles and cost](https://github.com/SwayStar123/Tensor-Engine/blob/cl-ref-p410/results/pro_answers/verify/P410.md) · [Readout correction](/D:/wt/kappa-ro/tensor_engine/tp/kappa.py:229)
+3. **proved** · Apply the \(5M_X/V^3\) bound, the third-derivative interval, or the sharp \(\eta\)-interval to each mean. If the resulting simultaneous intervals are \([L_X,U_X]\) with positive lower endpoints, an enclosing ratio interval is
+   \[
+   \left[
+   \frac{L_{B_g}L_{A_h}}{U_{A_g}U_{B_h}},
+   \frac{U_{B_g}U_{A_h}}{L_{A_g}L_{B_h}}
+   \right].
+   \]
+   A joint-region optimization can retain pairing and be tighter. Apply the geometric midpoint only if the resulting log₂ half-width passes the registered curvature tolerance. Account for all matches and any repeated looks. Theorem S additionally requires its risk-rescaling and persistence premises. [Arm (d) acceptance rule](/D:/wt/kappa-ro/experiments/demos/arm_d.py:155) · [Theorem S](/D:/wt/kappa-ro/docs/research/cross_arch_conversion.md:16)
+
+**proved** · For sampling alone, the shipped Fieller formula can first be finite at \(R=284\). P410’s complete-pair KL version lowers the floor to \(R=132\) under the stated kernel-kurtosis bound of 9 and its two \(0.0027\) error allocations. Neither floor guarantees precision. If Fieller is applied to replica rows extrapolated across widths, its kurtosis premise must cover that **new kernel**. The existing premise names the kernel at \(2V\). The Student-\(t\) terms on the shipped width and step corrections do not furnish simultaneous finite-sample coverage. [Sampling premises](/D:/wt/kappa-ro/tensor_engine/assumptions.py:735) · [P410 Fieller results](https://github.com/SwayStar123/Tensor-Engine/blob/cl-ref-p410/results/pro_answers/verify/P410.md)
+
+**numerical / heuristic — cost.** P410’s Gaussian power experiments suggest \(R=160\) at 1–2% factor CV and \(R=256\) at 5% for its quarter-octave sampling example. These are planning counts for that example. The frozen matches need nine group evaluations per width and seed, reusing the dense side, hence \(27R=4{,}320\) or \(6{,}912\) group-width replicas before pilots. P410 measured 63 seconds for one dense replica at \(w=32,B=2\) on four cores. Its extrapolation of eight hours per hybrid group-width replica gives about **23,040 four-core job-hours at \(R=160\)** for the six hybrid groups, or 1,440 elapsed hours on sixteen such jobs under ideal scheduling. That extrapolation was made for the referee’s proposed reduced batch. There is no measured end-to-end \(B=1\) hybrid price or verified passing count. [Referee timings and cost assumptions](https://github.com/SwayStar123/Tensor-Engine/blob/cl-ref-p410/results/pro_answers/verify/P410.md)
+
+**proved** · The unresolved mathematical deliverable is a release-specific bound on the **weak error of the conditioned hidden law**. The sharp \(1/5\) threshold specifies exactly what a relative-remainder proof would buy, and the 4.33% per-mean ceiling specifies how accurate an absolute proof must be. The repository’s current premises establish neither at the demo widths.
