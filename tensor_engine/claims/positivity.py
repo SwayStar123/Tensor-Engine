@@ -657,13 +657,13 @@ def _backward_entries(op, init) -> bool:
 
 
 # a norm's backward roles where eps sets its divisor (`norm.through_floor`'s piece g + gain)
-_FLOOR_BOUND_BACKWARD = ('in0: g+sigma', 'in0: g')
+_FLOOR_LIMIT_BACKWARD = ('in0: g+sigma', 'in0: g')
 STRUCTURAL = {
     ('contract', 'forward', 'contract_self_diagonal', 0, 'factor+x0+x1'): {
         "self-contraction": lambda op, init: op.inputs[0] is op.inputs[1]},
     **{('norm', 'backward', f'{kind}_norm_backward', 0, role): {condition: _backward_entries}
        for kind, condition in (('layer', 'three centred entries'), ('rms', 'two entries'), ('l2', 'two entries'))
-       for role in ('in0: g+sigma-x0', 'in0: g-x0') + _FLOOR_BOUND_BACKWARD},
+       for role in ('in0: g+sigma-x0', 'in0: g-x0') + _FLOOR_LIMIT_BACKWARD},
     ('residual', 'forward', 'normalized_residual_forward', 0, '1'): {
         "orthogonal inputs": _orthogonal_inputs, "constant step": _constant_step,
         "renormalised inputs": _renormalised_inputs},
@@ -1209,7 +1209,8 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
          'to the input (a rotation by Theta(1))'),
     **{('norm', 'delta', 'passthrough', 0, role): "upper_only: the gain's own update: " + _OWN
        for role in ('mu', 'mu+x0')},
-    # the floor-bound update dG x / sqrt(eps) has scale mu + x; the rule's nominal mu omits an l2 entry's D^-1/2
+    # where eps sets the divisor the update dG x / sqrt(eps) has scale mu + x; the rule's nominal mu omits an l2
+    # entry's D^-1/2
     ('norm', 'delta', 'l2_norm_output', 0, 'mu+x0'):
         'upper_only: over-estimates by size / 2 (the vector length times the nominal mu, not the unit-L2 entries)',
     ('norm', 'delta', 'rms_norm_output', 0, '1'):
@@ -1229,7 +1230,7 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     **{('norm', 'backward', f'{kind}_norm_backward', 0, role): f'conditional: {kind}_norm_backward given {shares}'
        for kind, shares in (('l2', 'bounded radial share'), ('rms', 'bounded radial share'),
                             ('layer', 'bounded centred share'))
-       for role in ('in0: g+sigma-x0', 'in0: g-x0') + _FLOOR_BOUND_BACKWARD},
+       for role in ('in0: g+sigma-x0', 'in0: g-x0') + _FLOOR_LIMIT_BACKWARD},
     # an l2 norm's piece where eps sets the divisor reads the vector length size / 2 (`norm.ROOT`)
     **{('norm', 'backward', 'l2_norm_output', 0, role): 'exact' for role in ('in0: g+sigma', 'in0: g')},
     # x: the normalised entries, x / sqrt(eps) where eps sets the divisor (role x0)

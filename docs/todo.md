@@ -531,16 +531,19 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     spread attention, head scores, grown-map norm, EMA step bound, decay equilibrium.
   - `declared P_eff` (119): not derivable at fixed P (P_eff unbounded when the tested coefficient is small); needs
     a data statement or a check.
-  - Floored divisors (`norm eps dominance` is deleted, findings 2026-11-23): the output side at init is derived where
-    every row keeps m >= c E m (`measurable.Rows`). Open: that certificate for the fixed-group Q/K and delta-rule
-    output norms, the gradient side and training (stated, `floor_attained`), then the rule model's `NormLower`.
-    Base values: a floored norm over a growing count is read at E m, which needs its input's row moment to
-    concentrate (a fixed-size random row upstream breaks it: lookup into 1 entry, a wide map, eps 1 executes 0.48-0.62
-    against 0.71); over a fixed count none is given even far above eps (readers fall to the unit reading). Default
-    eps: `ShippedModel` runs float64, so `floor_branch` leaves a traced default-eps branch unmeasured there (run it
-    in the traced dtype); `validate.compare` trusts its caller's ``dtype``.
-    Lean: the norm rule's theorems cover the eps-free branch only (`op.floorBound = false`); the floor-bound branch
-    (forward, change, backward, gain gradient, the AbsInt precondition) has no soundness theorem.
+  - Floored divisors (`norm eps dominance` deleted; findings 2026-11-23, 2026-11-24). Norm rules read the limit
+    D^2 ~ max(m, eps); the base side of eps only places a crossover. Open, all blocking the PR #427 merge:
+    - Lean: every norm rule theorem (forward, change, backward, gain gradient, `NormLower`, the AbsInt precondition)
+      reads the old single arm; the limit arm (ms(out) <= g^2 ms(x) / eps, the VJP's 1 / sqrt(eps)) is unproved and
+      the build fails (`Proofs/RuleCheck/{Forward2,Backward,Backward2,Param,PerOp7,LowerRule,Bridge3Rule,
+      ChannelBridgeRule}`, ...).
+    - `readout_into_stack` (adam, muon, hyperp, ngpt) no longer settles: the LP grows `mid.up` to undo the stream
+      start's init-only attenuation (outer^-1/2), and the stream gradients then diverge. Decide whether that refusal
+      is the theory's answer; the derivation goldens are not regenerated until then.
+    - DepthRead and the normalised residual read eps-free; their limit is stated not derived past the crossover.
+    - The output side at init is derived where every row keeps m >= c E m; the fixed-group Q/K and delta-rule output
+      norms (GDN's expectation-level certificate, P402), the gradient side and training stay stated.
+    - Per-field dependencies (P402 item 4): `verification.statuses` is an all-fields union.
   P42/P43/P49 (114c, 114f): open are the positions axis of `head-averaged scores`, the optimal k_t, the sharp
   T >= 2 score-convergence thresholds (P49 at beta = 2/3: gamma < 3/(4 zeta_T) vs failure from 3/(4T)), spread
   at the engine's derived keys rate past t = 2, and any `spread attention` discharge (data and loss facts).

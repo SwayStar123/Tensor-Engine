@@ -677,6 +677,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [A floored divisor reads its limit; the base side of eps only places a crossover](findings_log.md#2026-11-24--a-floored-divisor-reads-its-limit-the-base-side-of-eps-only-places-a-crossover)
 - [`norm eps dominance` was false on release GDN and unnecessary there; a floored divisor reads its base branch](findings_log.md#2026-11-23--norm-eps-dominance-was-false-on-release-gdn-and-unnecessary-there-a-floored-divisor-reads-its-base-branch)
 - [The fuzzer's two-sided band re-pinned to the calibrated 0.18; on train v43 both bands re-select far wider](findings_log.md#2026-11-22--the-fuzzers-two-sided-band-re-pinned-to-the-calibrated-018-on-train-v43-both-bands-re-select-far-wider)
 - [At a fixed eps a normaliser's sub-eps heads are draws of the eps-regularised law](findings_log.md#2026-11-20--at-a-fixed-eps-a-normalisers-sub-eps-heads-are-draws-of-the-eps-regularised-law)

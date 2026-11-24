@@ -3,6 +3,22 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-24 — A floored divisor reads its limit; the base side of eps only places a crossover
+
+Refines 2026-11-23 (Codex review of PR #427, CTO decision). Past its crossover the base-branch rule kept a forward
+exponent 0 and a VJP divisor +1 where the limit gives -1 and 0 (control B at base moment 1e-2, crossover 100x).
+- Rule: `through_floor(n) = min(n + root, n)`, the limit of D^2 ~ max(m, eps), in every norm row. The base build's
+  side of eps is a crossover: the limit holds above it, the window below reads the other branch. Measured past it
+  (B, widths 1024-4096x): every row's slope the derived one; below it the rows resting on it are reported crossed.
+- A downstream divisor's crossover is unknown along an axis an upstream one crosses on (break-it: the location read
+  1e3, the true one ~1e6).
+- A floored norm's base value is Jensen's upper bound: one looked-up coordinate into a wide row executes E Z^2 / (1 +
+  Z^2) ~ 0.34 in mean square against the 0.5 read at E m.
+- `Rescalings.exact` rests on nothing; a trade through a floored norm is no exchange.
+- Below eps a stream's scale and the next norm's gain trade in the limit's exponents: DeepGqa's uniqueness analysis
+  reports four priority-order choices it did not before.
+- Not yet sound or settled: the Lean norm theorems and `readout_into_stack` (todo).
+
 ## 2026-11-23 — `norm eps dominance` was false on release GDN and unnecessary there; a floored divisor reads its base branch
 
 P402 (referee `results/pro_answers/verify/P402.md`): at init 3.6-6.3% of the position-0 heads of release GDN's output
@@ -30,6 +46,7 @@ norm (eps 1e-6, groups of 8) sit below eps at every width while its slopes stay 
   no floor-bound branch (one such block multiplies the stream by eps^-1/2).
 - No release field became premise-free: the fixed-group Q/K and delta-rule output norms, the gradient side and
   training stay stated.
+
 ## 2026-11-22 — The fuzzer's two-sided band re-pinned to the calibrated 0.18; on train v43 both bands re-select far wider
 
 On master 3e44c256d `gate.calibrate` selects the two-sided band 0.18 (stored 0.23) and `understate.reselect` the over band

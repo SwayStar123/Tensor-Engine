@@ -1184,3 +1184,44 @@ def test_a_streams_base_value_is_not_its_starts():
     renormalised = next(op for op in deep_transformer(stream="normalized").ops if op.kind == "residual")
     assert of(renormalised).eps_moment(renormalised, [ONE, ONE], [None, None])[2] == UNIT
     assert not floor_bound(renormalised)
+
+
+def test_a_divisor_after_one_that_crosses_has_no_derived_crossover_location():
+    """Two floored norms, each after a multiplier width^-1, the first above eps at the base (break-it (a)): past the
+    first one's crossover the second's moment moves at another order than its limit's, so its location is not derived
+    (None: every width reads as across it); without the first crossing it is the base value's."""
+    from tensor_engine.crossover import FLOORED_DIVISOR
+
+    def stacked(first_eps):
+        g = Graph()
+        d_in, n, d_out = g.dim("in", base_size=16), g.dim("hidden", base_size=32, width=1), g.dim("out", base_size=8)
+        h = g.scale(g.linear(g.input("x", d_in), n, "W_in"), Mono.of(width=-1), "s1")
+        h = g.scale(g.norm(h, "n1", eps=first_eps, gain=False), Mono.of(width=-1), "s2")
+        g.loss(g.linear(g.norm(h, "n2", eps=P402_EPS, gain=False), d_out, "W_out"))
+        return derive_for(g, ADAM)
+
+    def located(d, name):
+        return [c.crossover for c in d.crossovers[("forward", name)] if c.claim == FLOORED_DIVISOR and c.tensor == name]
+    crossing = stacked(P402_EPS)
+    (first,) = located(crossing, "n1")
+    assert first is not None and located(crossing, "n2") == [None]
+    (alone,) = located(stacked(0.0), "n2")
+    assert alone is not None
+
+
+def test_a_floored_norms_base_value_bounds_a_row_moment_that_does_not_concentrate():
+    """One looked-up coordinate Z mapped to a wide row: the row moment tends to Z^2, so a norm at eps 1 executes
+    E[Z^2 / (1 + Z^2)] ~ 0.34 in mean square, below the 1/2 its base value reads at E m: the value is an upper bound
+    (`AT_MOST`), not the executed RMS (64 seeds: the mean square's standard error ~0.04)."""
+    from tensor_engine.validate import backward_pass
+    g = Graph()
+    one, n, d_out = g.dim("one", base_size=1), g.dim("hidden", base_size=512, width=1), g.dim("out", base_size=8)
+    z = g.linear(g.input("tokens", one), g.dim("z", base_size=1), "E")
+    g.loss(g.linear(g.norm(g.linear(z, n, "W"), "norm", eps=1.0, gain=False), d_out, "U"))
+    d = derive_for(g, ADAM)
+    base = declared_base(d.graph.tensors["norm"])
+    assert base.side == AT_MOST and base.value == pytest.approx(0.5 ** 0.5, rel=0.02)
+    squares = [_rms(_rows(backward_pass(d.graph, ADAM, _base_sizes(d, 1), {"width": 1}, batch=4, seq=4, seed=seed,
+                                        base_depth={}, data=None, derivation=d, init_independent_of=())[-2]["norm"])
+                    .detach()) ** 2 for seed in range(64)]       # each seed one draw of Z: its law over seeds
+    assert sum(squares) / len(squares) < 0.8 * base.value ** 2

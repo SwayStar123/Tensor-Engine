@@ -7364,9 +7364,14 @@ def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono]) -> dict[tuple[str, st
     Rules reading it eps-free hold below it for a negative order (past it the limit is not derived,
     `primitives.base.eps_free_limit`) and above it for a positive one unless `above_floor`. A base value not derived
     (`UNIT`, read at 1) or only a bound gives the ratio's magnitude (stated, `Crossover.unit`). Read at init: an
-    input's change adds to the moment. A moment of exponent 0 has none: both branches share the exponents."""
+    input's change adds to the moment. A moment of exponent 0 has none: both branches share the exponents. Its
+    location is unknown along an axis an upstream divisor crosses on: between the base and that crossover the moment
+    moves at another order than its limit's."""
     out = {}
+    crossing: dict[Tensor, frozenset[str]] = {}      # the axes upstream divisors cross on
     for op in graph.ops:
+        upstream = frozenset().union(*(crossing.get(t, frozenset()) for t in op.inputs))
+        crossing[op.output] = upstream
         primitive = primitives.of(op)
         found = primitive.eps_moment(op, [fwd[t] for t in op.inputs], [declared_base(t) for t in op.inputs])
         if found is None:
@@ -7379,7 +7384,7 @@ def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono]) -> dict[tuple[str, st
                                 else (order, Fraction(0)))
             return Crossover(op.output.name, "forward", axis, crossover.FLOORED_DIVISOR,
                              "alternatives" if holds == "above" else "identity", leading, dropped, (),
-                             _meets(eps, order), 1, None, under, False, holds=holds)
+                             None if axis in upstream else _meets(eps, order), 1, None, under, False, holds=holds)
         records = []
         for axis in sorted(moment.axes):
             order = moment.get(axis)
@@ -7391,6 +7396,7 @@ def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono]) -> dict[tuple[str, st
                 records.append(record(order, "above", axis))
         if records:
             out["forward", op.output.name] = tuple(records)
+            crossing[op.output] = upstream | {c.axis for c in records}
     return out
 
 
