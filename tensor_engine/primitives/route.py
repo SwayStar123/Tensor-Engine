@@ -3,9 +3,9 @@
 ``scores`` (dims (over,)) are the router's affinities after its activation (e.g. a sigmoid or sqrt(softplus) of a
 linear map), ``values`` (dims (over, *d)) every member's output (computed densely, e.g. by `Graph.grouped`). Per
 position the k = ``top`` members with the largest biased scores s + b are selected (b: a non-gradient balancing bias,
-which changes the selection only, executed by the torch-level `route`); their weights are w_e = s_e / sum_{selected} s
-(``normalize``) or s_e, times the scale c (``factor``: fixed, or None for the engine to derive, e.g. DeepSeek's
-route_scale).
+which changes the selection only, executed by the torch-level `route`); their weights are
+w_e = s_e / (eps + sum_{selected} s) (``normalize``; ``eps`` a fixed constant, default 0) or s_e, times the scale c
+(``factor``: fixed, or None for the engine to derive, e.g. DeepSeek's route_scale).
 
 Theory (claims in `claims/routing.py`):
 * forward: the selected members' outputs are uncorrelated at init (independent member weights, the selection fixed
@@ -321,6 +321,13 @@ ALIGNED_ROUTED_PRODUCT = Stated(
     "No rule reads rho; where the gain is not attained the coefficients that read the product are conservative",
     consequence=("mul_delta",))
 
+NORMALIZER_EPS = Stated(
+    "normaliser eps",
+    "a constant eps > 0 added to the selected scores' sum S (w = s / (S + eps)) is read as negligible: the rules read "
+    "w = s / S, off by the factor S / (S + eps), which keeps every exponent while S does not vanish below eps along "
+    "an axis",
+    consequence=("route_normalizer",))
+
 SELECTION_BIAS = Stated(
     "selection bias",
     "a route selecting on s + b (b a balancing bias without gradient) reads its flip term's margin at the scores s, at "
@@ -470,6 +477,7 @@ class Route(Primitive):
                 + ((ROUTER_MAXIMALITY,) if _trained_router(op) else ())
                 + ((ROUTER_OWN_DESCENT,) if split else ())
                 + ((SELECTED_MEAN_CENTERING,) if op.attrs["normalize"] else ())
+                + ((NORMALIZER_EPS,) if op.attrs["eps"] else ())
                 + (() if assumptions is None else _update_stated(op, assumptions, split)))
 
     def base_counts(self, op, graph):
@@ -491,7 +499,7 @@ class Route(Primitive):
     def route(graph: Graph, scores: Tensor, values: Tensor, over: Dim, top: Dim | Mono, name: str,
               normalize: bool = True, scale: Mono | None = ONE, base_scale: float = 1.0,
               free_axes: tuple[str, ...] | None = None, top_base_size: int | None = None,
-              selection_bias: bool = False) -> Tensor:
+              selection_bias: bool = False, eps: float = 0.0) -> Tensor:
         """Top-k routing: c sum over the ``top`` members of ``over`` with the largest scores of w_e values_e.
 
         ``top``: the number k of selected members, a `Dim` (its size at the shape is the executed k) or a
@@ -500,7 +508,10 @@ class Route(Primitive):
         s_e / sum of the selected scores (else s_e). ``scale``: how the route scale c grows (fixed; None: derived by
         the engine, varying only along ``free_axes``); ``base_scale``: its base value (e.g. 1.5 or 2.5).
         ``selection_bias``: the members are selected on scores + b (b a non-gradient bias, executed by the torch-level
-        `route`), so their ranking is formed at the scores (`SELECTION_BIAS`)."""
+        `route`), so their ranking is formed at the scores (`SELECTION_BIAS`). ``eps``: a constant added to the
+        normalised weights' denominator (`NORMALIZER_EPS`)."""
+        if eps and not normalize:
+            raise ValueError(f"route {name}: eps is added to the normaliser of normalised weights only")
         if scores.dims != (over,):
             raise ValueError(f"route {name}: scores must have dims ({over},), not {scores.dims}")
         if len(values.dims) < 2 or values.dims[0] != over:
@@ -525,7 +536,7 @@ class Route(Primitive):
             raise ValueError(f"route {name}: exact reference size is required for dimensions {', '.join(missing)}")
         out = graph._op(Route.kind, (scores, values), values.dims[1:], name, top=k, top_dim=top_dim,
                         normalize=normalize, factor=scale, base_scale=base_scale, free_axes=free_axes,
-                        selection_bias=selection_bias, **_exposure(name, k, over, support_base))
+                        selection_bias=selection_bias, eps=eps, **_exposure(name, k, over, support_base))
         refresh_routed_support(graph)
         return out
 
@@ -606,7 +617,8 @@ class Route(Primitive):
     # ----- execution -----------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):
         from .. import torch_ops
-        return torch_ops.route(xs[0], xs[1], executed_k(op, ctx), op.attrs["normalize"], executed_scale(op, ctx))
+        return torch_ops.route(xs[0], xs[1], executed_k(op, ctx), op.attrs["normalize"], executed_scale(op, ctx),
+                               eps=op.attrs["eps"])
 
     def predict(self, op, xs, ctx):
         (s, _), (v, rho) = xs
@@ -636,7 +648,8 @@ class Route(Primitive):
             model.refuse(f"{op.output.name}: {TIED} at {ties} positions")
         selected = model.fixed_map(scores, lambda a: a * keep, scores.axes, data=(scores,))
         if op.attrs["normalize"]:
-            weights = tape.smooth(lambda a: a / a.sum(-1, keepdim=True), [selected], [0], scores.axes)
+            eps = op.attrs["eps"]
+            weights = tape.smooth(lambda a: a / (a.sum(-1, keepdim=True) + eps), [selected], [0], scores.axes)
         else:
             weights = selected
         out = tape.bilinear(members_sum, weights, values, model.act_axes(op.output))
@@ -670,9 +683,12 @@ class Route(Primitive):
         if len(set(normalize)) != 1:
             raise FrontendError(f"{node.name}: normalize differs between builds")
         scales = builder.literal(node, 4, "scale", 1.0)
+        epses = builder.literal(node, 9, "eps", 0.0)
+        if len(set(epses)) != 1:
+            raise FrontendError(f"{node.name}: the normaliser's eps differs between builds")
         y = builder.g.route(scores.tensor, values.tensor, over, top, node.name, normalize=bool(normalize[0]),
                             scale=builder.factor(*(float(c) for c in scales)), base_scale=float(scales[0]),
-                            selection_bias=node_argument(node, "bias", 5) is not None)
+                            selection_bias=node_argument(node, "bias", 5) is not None, eps=float(epses[0]))
         return Value(y, values.axes[:-2] + values.axes[-1:])
 
     # ----- validation ----------------------------------------------------------------------------------------------
@@ -906,10 +922,10 @@ def executed_scale(op, ctx) -> float:
 
 
 def route(scores, values, k: int, normalize: bool = True, scale: float = 1.0, bias=None, configuration=None,
-          token_ids=None, update_state: bool = False):
+          token_ids=None, update_state: bool = False, eps: float = 0.0):
     """Top-k routing: per position, the k members with the largest ``scores + bias`` (``bias``: a non-gradient
     selection bias, e.g. a load-balancing bias; it changes the selection only), weights w = scores of the selected
-    (divided by their sum if ``normalize``) times ``scale``, and the weighted sum of their ``values``.
+    (divided by ``eps`` plus their sum if ``normalize``) times ``scale``, and the weighted sum of their ``values``.
     Balancing state is updated only when the caller explicitly passes ``update_state=True`` (normally
     ``update_state=module.training``).
     scores (..., N), values (..., N, d) -> (..., d)."""
@@ -925,7 +941,7 @@ def route(scores, values, k: int, normalize: bool = True, scale: float = 1.0, bi
     if configuration is not None:
         # a selection too (it reads the router's scores and the balancing state), held like the unconfigured draw
         index = torch_ops.select(lambda: configuration.selection(scores, k, token_ids))
-    out = torch_ops.route(scores, values, k, normalize, scale, bias=bias, index=index)
+    out = torch_ops.route(scores, values, k, normalize, scale, bias=bias, index=index, eps=eps)
     if update_state:
         configuration.observe(index, scores, k)
     return out
