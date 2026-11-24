@@ -333,7 +333,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       traces (findings 2026-11-24; `test_frontend_cases_heads.py`, strict xfail); `attend._grows_apart` is per-axis;
     - U: `certify`'s `_carriers` is an unbudgeted search (NP-hard in general); `Space._prove` raises past `MAX_LPS`;
       the U-Net's `undetermined()` takes ~14 min;
-    - timm's fused qkv vs `nn.MultiheadAttention`: Adam eps n^-5/4 vs n^-3/4 on the fused projection (unexplained).
   - depth-tied parameters (shared across a stack's blocks; refused today): then restore the module path's step-0
     use-count skip for inputs coinciding at init (`roles.init_coincident`, as `validate.measure`'s).
 - **P0.10.2 Conformance on the user's module.** DeepSeek's misses fixed at their roots (task 38), not by gate changes.

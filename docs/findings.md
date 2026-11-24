@@ -679,6 +679,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Packed `nn.MultiheadAttention` takes timm's fused-qkv eps (correction)](findings_log.md#2026-11-24--packed-nnmultiheadattention-takes-timms-fused-qkv-eps-correction)
 - [Attention's rules depend on the coordinates of the heads axis](findings_log.md#2026-11-24--attentions-rules-depend-on-the-coordinates-of-the-heads-axis)
 - [The fuzzer's two-sided band re-pinned to the calibrated 0.18; on train v43 both bands re-select far wider](findings_log.md#2026-11-22--the-fuzzers-two-sided-band-re-pinned-to-the-calibrated-018-on-train-v43-both-bands-re-select-far-wider)
 - [At a fixed eps a normaliser's sub-eps heads are draws of the eps-regularised law](findings_log.md#2026-11-20--at-a-fixed-eps-a-normalisers-sub-eps-heads-are-draws-of-the-eps-regularised-law)

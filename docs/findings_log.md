@@ -3,6 +3,13 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-24 — Packed `nn.MultiheadAttention` takes timm's fused-qkv eps (correction)
+
+The n^-5/4 vs n^-3/4 eps gap below was the frontend's packed in_proj (three uses of one weight, one per q / k / v
+slice) being refused by `parts.sliced` as shared, so its eps read the fused gradient (n^-3/4) instead of the smallest
+slice's (n^-5/4, correct). Uses that each reach only slices reading disjoint rows now split like one fused use: packed
+self- and cross-attention derive the hand-written rules (`test_frontend_cases_split.py`, `test_fused_slices.py`).
+
 ## 2026-11-24 — Attention's rules depend on the coordinates of the heads axis
 
 Blind wave 7 (DiT) traced attention along (width, heads) with head_dim = n/H; it crashed (`sum_gains` left two terms
