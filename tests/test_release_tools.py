@@ -1201,6 +1201,9 @@ def test_exact_llama_grid_and_target_matrices(tmp_path, variant, dw, target):
     expected_target |= {
         ("T", "llama", "engine", *target, target_tokens, -8, seed) for seed in range(2, count + 2)
     }
+    expected_target |= {    # the retuned Engine's seed-1 grid around P's lr
+        ("T", "llama", "engine", *target, target_tokens, -8 + offset, 1) for offset in (-1, -0.5, 0, 0.5, 1)
+    }
     expected_target |= {
         ("T", "llama", "sp", *target, target_tokens, -10, 1),
         ("T", "llama", "mup", *target, target_tokens, -10, 1),
@@ -1213,9 +1216,9 @@ def _stage2_fixture(root):
     for stage in ("W", "P"):
         for phase in ("grid", "extend", "seeds"):    # exact W optima: gate 2.1 tests their slope, not the seed noise
             write_planted(root, sweep.generate("small", stage, phase, root / "runs"), noise=stage != "W")
-    assert not sweep.generate("small", "W", "w-seeds", root / "runs")    # exact optima: decided at gate 2.1's first look
     while looks := sweep.generate("small", "P", "kappa-seeds", root / "runs"):    # P's κ looks until the walk is done
         write_planted(root, looks)
+    assert not sweep.generate("small", "W", "w-seeds", root / "runs")    # exact optima: decided at gate 2.1's first look
     for phase in ("target", "target-seeds"):
         write_planted(root, sweep.generate("small", "T", phase, root / "runs"))
     _passing_parity(root)
@@ -1294,7 +1297,7 @@ def test_stage2_gates_pass_fail_missing_duplicate_and_divergence(tmp_path, plant
     assert [_gate_status("2", tmp_path, f"2.{i}") for i in range(1, 6)] == [
         "PASS", "PASS", "PASS", "PASS", "MISSING"
     ]
-    shape = {"stage": "W", "arch": "llama", "arm": "engine", "width": 256, "seed": 1}
+    shape = {"stage": "W", "arch": "llama", "arm": "engine", "width": 1024, "seed": 1}    # a regret target width
     victim = _run_dir(tmp_path, **shape, log2_lr=-8.0) / "final.json"
     saved = victim.read_text()
     victim.unlink()
@@ -1334,7 +1337,8 @@ def test_gate_2_3_compares_engine_with_tuned_sps_best_point_seeds_at_the_derived
     for arch, count in _counts(tmp_path).items():
         rows = [row for row in analyze.load_runs(tmp_path) if row["stage"] == "T" and row["arch"] == arch]
         assert sorted(analyze.target_arm(row) for row in rows) == sorted(
-            ["engine"] * count + ["beta control"] * count + ["tuned sp"] * (sweep.TARGET_SP_POINTS + count)
+            ["engine"] * (sweep.TARGET_GRID_POINTS + count) + ["beta control"] * count
+            + ["tuned sp"] * (sweep.TARGET_GRID_POINTS + count)
             + ["sp-transfer", "mup-transfer"]
         )
         assert all(row["transfer_source"] in ("", "proxy") for row in rows)
@@ -1423,7 +1427,7 @@ def test_gates_2_3_and_2_4_wait_for_every_seed_of_each_compared_arm(tmp_path, pl
 def test_gates_2_3_and_2_4_fail_naming_the_reason_when_delta_or_the_seed_count_is_undetermined(tmp_path, planted):
     planted(tmp_path, _stage2_fixture)
     assert [_gate_status("2", tmp_path, f"2.{i}") for i in (3, 4)] == ["PASS", "PASS"]
-    _set_val_loss(    # no seed spread at P's llama curves: no count
+    _set_loss(    # no seed spread at P's llama curves: no count
         tmp_path,
         lambda row: row["stage"] == "P" and row["arch"] == "llama",
         lambda row: 1 + 0.2 * (row["log2_lr"] - planted_optimum(row)) ** 2,
@@ -1432,11 +1436,11 @@ def test_gates_2_3_and_2_4_fail_naming_the_reason_when_delta_or_the_seed_count_i
     assert [_gate_status("2", tmp_path, f"2.{i}") for i in (3, 4)] == ["FAIL", "FAIL"]
     assert "llama has no seed count" in summary
     edge = lambda row: row["stage"] == "P" and row["arch"] == "llama" and row["arm"] == "engine"
-    _set_val_loss(tmp_path, edge, lambda row: row["log2_lr"])    # Engine's P minimum at the grid's edge
+    _set_loss(tmp_path, edge, lambda row: row["log2_lr"])    # Engine's P minimum at the grid's edge
     assert [_gate_status("2", tmp_path, f"2.{i}") for i in (3, 4)] == ["MISSING", "MISSING"]    # its extension has not run
     assert "extension has not run" in (collect.collect("2", tmp_path) / "summary.md").read_text()
     write_planted(tmp_path, sweep.generate("small", "P", "extend", tmp_path / "runs"))
-    _set_val_loss(tmp_path, edge, lambda row: row["log2_lr"])    # still the edge after the extension: no κ̂, so no Δ
+    _set_loss(tmp_path, edge, lambda row: row["log2_lr"])    # still the edge after the extension: no κ̂, so no Δ
     summary = (collect.collect("2", tmp_path) / "summary.md").read_text()
     assert [_gate_status("2", tmp_path, f"2.{i}") for i in (3, 4)] == ["FAIL", "FAIL"]
     assert "llama has no tolerance" in summary
@@ -1478,7 +1482,7 @@ def test_gate_2_3_waits_for_every_seed_1_tuned_sp_grid_point_before_failing(tmp_
          if row["stage"] == "T" and row["arch"] == "llama" and analyze.target_arm(row) == "tuned sp" and row["seed"] == 1),
         key=lambda row: row["log2_lr"],
     )
-    assert len(grid) == sweep.TARGET_SP_POINTS
+    assert len(grid) == sweep.TARGET_GRID_POINTS
     for row in grid[:-1]:
         path = row["path"] / "final.json"
         path.write_text(json.dumps({**json.loads(path.read_text()), **DIVERGED}))
@@ -1490,18 +1494,18 @@ def test_gate_2_3_waits_for_every_seed_1_tuned_sp_grid_point_before_failing(tmp_
     assert _gate_status("2", tmp_path, "2.3") == "FAIL"
 
 
-def _set_val_loss(root, selects, loss):
+def _set_loss(root, selects, loss, field="val_loss"):
     for row in analyze.load_runs(root):
         if selects(row):
             path = row["path"] / "final.json"
-            path.write_text(json.dumps({**json.loads(path.read_text()), "val_loss": loss(row)}))
+            path.write_text(json.dumps({**json.loads(path.read_text()), field: loss(row)}))
 
 
 def test_gate_2_5_covers_an_exploratory_role_scan_curve(tmp_path, planted):
     planted(tmp_path, _synthetic_small_run)
     _passing_parity(tmp_path)
     assert _gate_status("2", tmp_path, "2.5") == "PASS"
-    _set_val_loss(    # seed-1 minimum at the scan's lowest lr: monotone in the scanned role's lr
+    _set_loss(    # seed-1 minimum at the scan's lowest lr: monotone in the scanned role's lr
         tmp_path,
         lambda row: row["stage"] == "X" and row["arch"] == "llama" and row.get("scan_role") == "hidden",
         lambda row: 1 + math.log2(row["role_lr"]["hidden"]) / 100,
@@ -1518,7 +1522,7 @@ def test_gate_2_5_also_requires_the_seed_averaged_minimum_to_be_interior(tmp_pat
             return 1.0 if row["log2_lr"] == -9.5 else 10.0
         return {-8.0: 1.0, -9.5: 1.1}.get(row["log2_lr"], 5.0)
 
-    _set_val_loss(
+    _set_loss(
         tmp_path,
         lambda row: row["stage"] == "W" and row["arch"] == "llama" and row["arm"] == "engine" and row["width"] == 256,
         loss,
@@ -1556,9 +1560,9 @@ def _synthetic_small_run(root, engine_drift=0.0, noise=True):
     for stage in ("W", "L", "D", "P"):
         for phase in ("grid", "extend", "seeds"):
             save(stage, phase)
-    while save("W", "w-seeds"):    # gate 2.1's later looks until every arm's walk is decided
+    while save("P", "kappa-seeds"):    # P's κ looks until the walk is done (gate 2.1's regret needs Δ)
         pass
-    while save("P", "kappa-seeds"):    # P's κ looks until the walk is done
+    while save("W", "w-seeds"):    # gate 2.1's later looks until every arm's walk is decided
         pass
     for stage, phase in (("T", "target"), ("T", "target-seeds"), ("T", "parity")):
         save(stage, phase)
@@ -1676,19 +1680,21 @@ def test_stage2_analysis_dry_run_and_planted_drift(tmp_path):
         plots = list(output.glob(f"landscape-*-{arch}-*.png"))
         assert plots and all(path.stat().st_size > 0 for path in plots)
 
-    tau = min(analyze.drift_tolerance(arch) for arch in ("llama", "deepseek"))
-    for name, drift, status in (("inside", 0.8 * tau, "PASS"), ("drifting", 2 * tau, "FAIL")):
+    # exact optima: at 0.05 octave per doubling the carried -8 stays every target grid's best; at 0.25 the best at 2048
+    # is a step away (regret κ/4, eight times κh²/8)
+    for name, drift, status in (("inside", 0.05, "PASS"), ("drifting", 0.25, "FAIL")):
         run = tmp_path / name
         _synthetic_small_run(run, engine_drift=drift, noise=False)
-        assert _gate_status("2", run, "2.1") == status    # exact optima: the test is the slope against τ
+        assert _gate_status("2", run, "2.1") == status
 
 
 @pytest.mark.parametrize("engine,sp,status", [
-    # the engine wanders and returns: every seed's slope is 0, so the per-seed slope test does not see the wandering
-    ([0.0, 1.0, 1.0, 0.0], [0.0, -0.5, -1.0, -1.5], "PASS"),
+    ([0.0] * 4, [0.0, -0.5, -1.0, -1.5], "PASS"),
+    # the engine wanders and returns: its slope is 0, but the proxy's lr costs κ/2 octave² at 2048
+    ([0.0, 1.0, 1.0, 0.0], [0.0, -0.5, -1.0, -1.5], "FAIL"),
     ([0.0] * 4, [0.0] * 4, "FAIL"),                       # SP flat in width is not shown falling
 ])
-def test_gate_21_tests_the_slope_only_and_fails_a_flat_sp(tmp_path, monkeypatch, engine, sp, status):
+def test_gate_21_gates_the_engine_on_its_regret_and_sp_on_its_slope(tmp_path, monkeypatch, engine, sp, status):
     def optimum(config, engine_drift=0.0):
         return -8 + (sp if config["arm"] == "sp" else engine)[int(math.log2(config["width"] / 256))]
 
@@ -1698,34 +1704,46 @@ def test_gate_21_tests_the_slope_only_and_fails_a_flat_sp(tmp_path, monkeypatch,
 
 
 def _engine_seed_drift(root, drift):
-    """The Engine's W seeds 2.. on exact parabolas whose optimum drifts ``drift(seed)`` per doubling from -8; seed 1
-    keeps the fixture's fixed optimum, so the anchors stay at -8 ± 1/2."""
-    _set_val_loss(
-        root, lambda row: row["stage"] == "W" and row["arm"] == "engine" and row["seed"] > 1,
-        lambda row: 1 + release_fixtures.CURVATURE / 2 * (
-            row["log2_lr"] + 8 - drift(row["seed"]) * math.log2(row["width"] / 256)) ** 2)
+    """The Engine's W seeds 2.. on exact parabolas (val and test loss) whose optimum drifts ``drift(seed)`` per doubling
+    from -8; seed 1 keeps the fixture's fixed optimum, so the anchors and the carried lr stay at -8."""
+    for field in ("val_loss", "test_loss"):
+        _set_loss(root, lambda row: row["stage"] == "W" and row["arm"] == "engine" and row["seed"] > 1,
+                  lambda row: 1 + release_fixtures.CURVATURE / 2 * (
+                      row["log2_lr"] + 8 - drift(row["seed"]) * math.log2(row["width"] / 256)) ** 2, field)
 
 
-def test_gate_21_decides_on_the_compared_seeds_spread_and_their_own_vertices(tmp_path, monkeypatch):
-    monkeypatch.setattr(verdicts, "DRIFT_LOOKS", (2,))    # the last case is two disagreeing seeds
+def _carried_noise(root, size):
+    """The carried lr's (-8, the planted optimum: loss 1) test loss at the regret's target widths, seeds 2..:
+    1 + (−1)^seed · ``size``, so the paired differences keep their mean and spread by ``size``."""
+    _set_loss(root, lambda row: (row["stage"] == "W" and row["arm"] == "engine" and row["seed"] > 1
+                                 and row["log2_lr"] == -8.0 and row["width"] in analyze.target_widths(row["arch"])),
+              lambda row: 1 + (-1) ** row["seed"] * size, "test_loss")
+
+
+def test_gate_21_decides_on_the_compared_seeds_paired_regret(tmp_path, monkeypatch):
+    """Two compared seeds: a drift of ½τ keeps -8 the best grid point at 2048 (PASS), 1.5τ moves the best a step away
+    (regret ≈ 9Δ: FAIL), and a carried-lr spread of 2Δ leaves the 1-df bound above Δ although the mean regret is
+    negative (FAIL)."""
+    monkeypatch.setattr(verdicts, "DRIFT_LOOKS", (2,))
     _stage2_fixture(tmp_path)
     tau = min(analyze.drift_tolerance(arch) for arch in ("llama", "deepseek"))
-    _engine_seed_drift(tmp_path, lambda seed: 0.5 * tau)    # seed 1 fixed: only seeds 2 and 3 enter, and they agree
+    _engine_seed_drift(tmp_path, lambda seed: 0.5 * tau)
     assert _gate_status("2", tmp_path, "2.1") == "PASS"
     _engine_seed_drift(tmp_path, lambda seed: 1.5 * tau)
     assert _gate_status("2", tmp_path, "2.1") == "FAIL"
-    _engine_seed_drift(tmp_path, lambda seed: (-1) ** seed * 0.5 * tau)    # mean 0, but two seeds (1 df) that disagree
+    _engine_seed_drift(tmp_path, lambda seed: 0.0)
+    _carried_noise(tmp_path, 2 * _delta(tmp_path))
     assert _gate_status("2", tmp_path, "2.1") == "FAIL"
 
 
 def test_gate_21_runs_its_next_registered_look_where_a_look_does_not_decide(tmp_path, monkeypatch):
-    """Looks (2, 6): seeds alternating ±0.05τ leave look 0 (1 df) unshown, so look 1's seeds 4..7 are due for the
-    Engine arms alone, on each width's block, and the gate waits for them (MISSING, not FAIL); look 1 shows the slope.
-    Alternating ±τ is not shown by the last look: FAIL."""
+    """Looks (2, 6): a carried-lr spread of Δ leaves look 0's regret bound (1 df) above Δ, so look 1's seeds 4..7 are
+    due for the Engine arms alone, on each width's block, and the gate waits for them (MISSING, not FAIL); look 1 shows
+    the regret below Δ. A spread of 10Δ is not shown by the last look: FAIL."""
     monkeypatch.setattr(verdicts, "DRIFT_LOOKS", (2, 6))
     _stage2_fixture(tmp_path)
-    tau = min(analyze.drift_tolerance(arch) for arch in ("llama", "deepseek"))
-    _engine_seed_drift(tmp_path, lambda seed: (-1) ** seed * 0.05 * tau)
+    delta = _delta(tmp_path)
+    _carried_noise(tmp_path, delta)
     assert _gate_status("2", tmp_path, "2.1") == "MISSING"
     assert "look 1 of 2 (6 seeds)" in (collect.collect("2", tmp_path) / "summary.md").read_text()
     due = sweep.generate("small", "W", "w-seeds", tmp_path / "runs")
@@ -1738,59 +1756,79 @@ def test_gate_21_runs_its_next_registered_look_where_a_look_does_not_decide(tmp_
     assert sorted((row["arch"], row["width"], row["log2_lr"], row["seed"]) for row in due) == sorted(
         (arch, width, lr, seed) for (arch, width), lrs in blocks.items() for lr in lrs for seed in range(4, 8))
     write_planted(tmp_path, due, noise=False)
-    _engine_seed_drift(tmp_path, lambda seed: (-1) ** seed * 0.05 * tau)
+    _carried_noise(tmp_path, delta)
     assert _gate_status("2", tmp_path, "2.1") == "PASS"
     assert not sweep.generate("small", "W", "w-seeds", tmp_path / "runs")
-    _engine_seed_drift(tmp_path, lambda seed: (-1) ** seed * tau)
+    _carried_noise(tmp_path, 10 * delta)
     assert _gate_status("2", tmp_path, "2.1") == "FAIL"
-    assert "not shown by the last look (6 seeds)" in (collect.collect("2", tmp_path) / "summary.md").read_text()
+    assert "a regret not shown below Δ by the last look (6 seeds)" in (
+        collect.collect("2", tmp_path) / "summary.md").read_text()
+
+
+def test_gate_21_runs_the_carried_lr_where_seed_1_diverged_at_a_target_width(tmp_path, monkeypatch):
+    """Seed 1 diverging at the carried lr -8 at Llama's d1024 cuts it from that width's block: the sweep runs the
+    compared seeds there at -8 too, and the gate waits for them; their test loss decides."""
+    monkeypatch.setattr(verdicts, "DRIFT_LOOKS", (2,))
+    _stage2_fixture(tmp_path)
+    _set_loss(tmp_path, lambda row: (row["stage"] == "W" and row["arch"] == "llama" and row["arm"] == "engine"
+                                     and row["width"] == 1024 and row["log2_lr"] == -8.0 and row["seed"] == 1),
+              lambda row: None)
+    for row in analyze.load_runs(tmp_path):    # the compared seeds' runs at -8 are not in the cut block: remove them
+        if row["stage"] == "W" and row["arch"] == "llama" and row["width"] == 1024 and row["log2_lr"] == -8.0:
+            if row["arm"] == "engine" and row["seed"] > 1:
+                shutil.rmtree(row["path"])
+    assert analyze.carried_lr(analyze.load_runs(tmp_path), "llama") == -8.0
+    assert _gate_status("2", tmp_path, "2.1") == "MISSING"
+    due = [row for row in sweep.generate("small", "W", "seeds", tmp_path / "runs") if row["arm"] == "engine"
+           and row["arch"] == "llama" and row["width"] == 1024 and row["log2_lr"] == -8.0]
+    assert sorted(row["seed"] for row in due) == list(verdicts.drift_seeds(0))
+    write_planted(tmp_path, due, noise=False)
+    assert _gate_status("2", tmp_path, "2.1") == "PASS"
+    _set_loss(tmp_path, lambda row: (row["stage"] == "W" and row["arch"] == "llama" and row["arm"] == "engine"
+                                     and row["width"] == 1024 and row["log2_lr"] == -8.0 and row["seed"] == 2),
+              lambda row: None, "test_loss")    # the carried lr diverges at a target seed: E L(c) = ∞
+    assert _gate_status("2", tmp_path, "2.1") == "FAIL"
 
 
 def test_gate_21_a_missing_engine_run_does_not_mask_sps_failure(tmp_path, monkeypatch):
     monkeypatch.setattr(verdicts, "DRIFT_LOOKS", verdicts.DRIFT_LOOKS[:1])    # one look: SP not shown there has failed
     _stage2_fixture(tmp_path)
-    (_run_dir(tmp_path, stage="W", arch="llama", arm="engine", width=256, seed=2, log2_lr=-8.0) / "final.json").unlink()
+    (_run_dir(tmp_path, stage="W", arch="llama", arm="engine", width=1024, seed=2, log2_lr=-8.0) / "final.json").unlink()
     assert _gate_status("2", tmp_path, "2.1") == "MISSING"
-    _set_val_loss(tmp_path, lambda row: row["stage"] == "W" and row["arm"] == "sp" and row["seed"] > 1,
-                  lambda row: 1 + release_fixtures.CURVATURE / 2 * (    # compared seeds: rising 0.1 per doubling
-                      row["log2_lr"] + 10 - 0.1 * math.log2(row["width"] / 256)) ** 2)
+    _set_loss(tmp_path, lambda row: row["stage"] == "W" and row["arm"] == "sp" and row["seed"] > 1,
+              lambda row: 1 + release_fixtures.CURVATURE / 2 * (    # compared seeds: rising 0.1 per doubling
+                  row["log2_lr"] + 10 - 0.1 * math.log2(row["width"] / 256)) ** 2)
     assert _gate_status("2", tmp_path, "2.1") == "FAIL"
 
 
-def test_gate_21_fails_naming_the_curve_where_seed_1_diverged_next_to_its_best(tmp_path):
-    """The divergence ends seed 1's finite block at its best point, so the compared seeds' spline has no interior
-    minimum there."""
+@pytest.mark.parametrize("seed", [1, 2, 3])
+def test_gate_21_reports_an_engine_curve_without_interior_minimum_as_a_diagnostic(tmp_path, seed):
+    """At the proxy width, seed 1 diverging next to its best (its block ends there) or the compared seeds' val loss
+    monotone leaves the slope diagnostic no interior minimum; the regret, read at the target widths, still decides."""
     _stage2_fixture(tmp_path)
-    _set_val_loss(tmp_path, lambda row: row["stage"] == "W" and row["arch"] == "llama" and row["arm"] == "engine"
+    if seed == 1:
+        _set_loss(tmp_path, lambda row: row["stage"] == "W" and row["arch"] == "llama" and row["arm"] == "engine"
                   and row["width"] == 512 and row["seed"] == 1 and row["log2_lr"] == -7.5, lambda row: None)
-    assert _gate_status("2", tmp_path, "2.1") == "FAIL"
-    assert "llama engine W d512: the seed-mean curve's interpolant has no interior minimum" in (
-        collect.collect("2", tmp_path) / "summary.md").read_text()
-
-
-def test_gate_21_reads_a_compared_seeds_divergence_inside_seed_1s_block_as_missing(tmp_path):
-    """A compared seed diverging in seed 1's block, at the top lr far from the optimum -8, is a missing loss: that width
-    is read by certified signs where a test reads it, which still pass this fixture's clean curves (the summary says
-    so); a missing run elsewhere leaves the arm pending."""
-    _stage2_fixture(tmp_path)
-    _set_val_loss(tmp_path, lambda row: (row["stage"] == "W" and row["arch"] == "llama" and row["arm"] == "engine"
-                                         and row["width"] == 512 and row["seed"] == 2 and row["log2_lr"] == -6.5),
-                  lambda row: None)
-    assert _gate_status("2", tmp_path, "2.1") == "PASS"
-    assert "llama engine: look 0 of " in (summary := (collect.collect("2", tmp_path) / "summary.md").read_text())
-    assert "(a compared run diverged: the tests reading its loss use certified signs)" in summary
-    (_run_dir(tmp_path, stage="W", arch="llama", arm="engine", width=256, seed=3, log2_lr=-8.0) / "final.json").unlink()
-    assert _gate_status("2", tmp_path, "2.1") == "MISSING"
-
-
-def test_gate_21_fails_naming_a_width_where_the_compared_seeds_mean_has_no_interior_minimum(tmp_path):
-    _stage2_fixture(tmp_path)
-    assert _gate_status("2", tmp_path, "2.1") == "PASS"
-    _set_val_loss(tmp_path, lambda row: row["stage"] == "W" and row["arch"] == "llama" and row["arm"] == "engine"
+    else:
+        _set_loss(tmp_path, lambda row: row["stage"] == "W" and row["arch"] == "llama" and row["arm"] == "engine"
                   and row["width"] == 512 and row["seed"] > 1, lambda row: 1 - row["log2_lr"] / 100)
-    assert _gate_status("2", tmp_path, "2.1") == "FAIL"
-    assert "llama engine W d512: the seed-mean curve's interpolant has no interior minimum" in (
-        collect.collect("2", tmp_path) / "summary.md").read_text()
+    assert _gate_status("2", tmp_path, "2.1") == "PASS"
+    assert ("slope diagnostic: llama engine W d512: the seed-mean curve's interpolant has no interior minimum" in
+            (collect.collect("2", tmp_path) / "summary.md").read_text())
+
+
+def test_gate_21_reads_a_compared_seeds_divergence_at_a_rival_as_an_infinite_expected_loss(tmp_path):
+    """A compared seed diverging at a target width's top lr, far from the optimum -8: that rival's expected loss is
+    infinite and drops out, the gate passes; a missing run elsewhere leaves the arm pending."""
+    _stage2_fixture(tmp_path)
+    for field in ("val_loss", "test_loss"):
+        _set_loss(tmp_path, lambda row: (row["stage"] == "W" and row["arch"] == "llama" and row["arm"] == "engine"
+                                         and row["width"] == 1024 and row["seed"] == 2 and row["log2_lr"] == -6.5),
+                  lambda row: None, field)
+    assert _gate_status("2", tmp_path, "2.1") == "PASS"
+    assert "llama engine regret of log2 lr -8: look 0 of " in (collect.collect("2", tmp_path) / "summary.md").read_text()
+    (_run_dir(tmp_path, stage="W", arch="llama", arm="engine", width=2048, seed=3, log2_lr=-8.0) / "final.json").unlink()
+    assert _gate_status("2", tmp_path, "2.1") == "MISSING"
 
 
 def test_calibration_applies_only_to_planned_stages(tmp_path, monkeypatch):

@@ -1,6 +1,6 @@
 """Calibrated verdicts of the transfer experiments (release PROTOCOL "Paired verdicts"): paired tests of two arms that
-share their seeds (init and data order) against the tolerance Δ, their power rule, the curvature bound behind Δ, and
-the equivalence test of an optimum's drift slope."""
+share their seeds (init and data order) against the tolerance Δ, their power rule, the curvature bound behind Δ, the
+equivalence test of an optimum's drift slope and the bound on the regret of carrying the proxy's lr."""
 
 from __future__ import annotations
 
@@ -570,6 +570,42 @@ def drift_look(curves, axis, tolerance, look, optima=None):
         raise ValueError(f"look {look} with {sorted({len(table) for _, table in curves})} seeds: gate 2.1 reads only its "
                          f"registered looks {DRIFT_LOOKS}")
     return optimum_drift(curves, axis, tolerance, drift_levels(look), optima=optima)
+
+
+def regret_bound(carried, rivals, level):
+    """A one-sided (1 − ``level``) upper bound on the regret R = E L(c) − min_g E L(g) of the carried lr c (``carried``:
+    {seed: loss}) against the ``rivals`` g ({lr: {seed: loss}}, the same seeds; a diverged run inf): the largest paired
+    t bound on E L(c) − E L(g). Valid with no split over the rivals, since R exceeds it only if the bound of the g
+    attaining R does (an intersection-union test). E L(c) = ∞ (a diverged ``carried`` seed): inf; a rival with a
+    diverged seed has E L(g) = ∞ and is left out; −inf with none left."""
+    bound = -math.inf
+    for losses in rivals.values():
+        d = differences(carried, losses)
+        if any(x == math.inf or math.isnan(x) for x in d):
+            return math.inf
+        if all(math.isfinite(x) for x in d):
+            bound = max(bound, interval(d, level)[1])
+    return bound
+
+
+def regret_look(targets, tolerance, look):
+    """Gate 2.1's regret test at registered look ``look`` (``targets``: per target width (carried, rivals) as
+    `regret_bound`'s): {"bounds": per width at `looks.look_level` of LEVEL, "shown": every bound below ``tolerance``}.
+    Across the widths the test is again an intersection-union one. ValueError unless every width holds exactly the
+    look's DRIFT_LOOKS seeds."""
+    if look not in range(len(DRIFT_LOOKS)) or {len(carried) for carried, _ in targets} != {DRIFT_LOOKS[look]}:
+        raise ValueError(f"look {look} with {sorted({len(carried) for carried, _ in targets})} seeds: gate 2.1 reads "
+                         f"only its registered looks {DRIFT_LOOKS}")
+    bounds = [regret_bound(carried, rivals, look_level(LEVEL, look)) for carried, rivals in targets]
+    return {"bounds": bounds, "shown": all(bound < tolerance for bound in bounds)}
+
+
+def regret_power(gaps, tolerance, spread, seeds, level):
+    """A lower bound on P(`regret_bound` < ``tolerance``) at true paired gaps E L(c) − E L(g) ``gaps`` (one per rival),
+    per-seed differences Gaussian with sd ``spread``: 1 − Σ_g P(g's bound ≥ tolerance), each a noncentral t."""
+    quantile = t_isf(level, seeds - 1)
+    miss = sum(stats.nct.cdf(quantile, seeds - 1, (tolerance - gap) * math.sqrt(seeds) / spread) for gap in gaps)
+    return max(0.0, 1 - float(miss))
 
 
 def differences(losses, reference):

@@ -52,7 +52,8 @@ def _w_looks(root, variant, blocks):
     """Gate 2.1's later looks the ladder ran in ``variant``: each look an arm's walk reached runs its new seeds on that
     arm's blocks (``blocks``: lrs per seed over the widths)."""
     rows = [row for row in sweep._results(root / "runs") if sweep.in_variant(variant, row)]
-    reached = [(arm, analyze.drift_walk(rows, arch, arm).look) for arch in ("llama", "deepseek") for arm in blocks]
+    walks = {"engine": lambda arch: analyze.regret_walk(rows, arch), "sp": lambda arch: analyze.drift_walk(rows, arch, "sp")}
+    reached = [(arm, walks[arm](arch).look) for arch in ("llama", "deepseek") for arm in blocks]
     added = {f"w-{look}": (verdicts.DRIFT_LOOKS[look] - verdicts.DRIFT_LOOKS[look - 1])
              * sum(blocks[arm] for arm, last in reached if last >= look)
              for look in range(1, len(verdicts.DRIFT_LOOKS))}
@@ -80,10 +81,11 @@ def test_small_then_medium_ladder_in_one_root_gates_each_variant(tmp_path, monke
     assert all(count > 2 for count in counts.values())
     ds = counts["deepseek"]
     target = {
-        "target": sum(sweep.TARGET_SP_POINTS + 2 * count + len(sweep.TARGET_TRANSFER_ARMS) for count in counts.values()),
-        "target-seeds": sum(counts.values()),    # seeds 2..n + 1 at tuned SP's best point
+        "target": sum(2 * sweep.TARGET_GRID_POINTS + 2 * count + len(sweep.TARGET_TRANSFER_ARMS) for count in counts.values()),
+        "target-seeds": sum(counts.values()),    # seeds 2..n + 1 at tuned SP's best point; the retuned Engine's is P's lr
     }
-    assert sum(target.values()) == sum(sweep.target_runs(count) for count in counts.values())    # the GPU-hours formula counts them
+    # the GPU-hours formula counts them, and the retuned Engine's seeds as if its best moved
+    assert sum(target.values()) + sum(counts.values()) == sum(sweep.target_runs(count) for count in counts.values())
     # curves: W 2 archs x 3 arms x 4 widths, L 2 x 3 x 4 depths, D 2 x 2 arms x 3 durations, P 2 x 3; each gets
     # seeds 2 and 3 at three points, except W's Engine and SP: gate 2.1's compared seeds on seed 1's finite block, per
     # architecture 6 lrs at each Engine width (-9.5..-7; -6.5 diverges) and 6 / 5 / 4 / 5 for SP (the divergence 1.5

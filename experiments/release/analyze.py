@@ -124,14 +124,22 @@ def seed_losses(rows, field="val_loss"):
     return losses
 
 
+TARGET_GRIDS = {"tuned sp": "tuned sp", "retuned engine": "engine"}    # arms tuned on a seed-1 target grid: their runs' `target_arm`
+
+
 def target_losses(rows, arch):
-    """Test losses {seed: loss} per PROTOCOL target arm of the finished or diverged runs; tuned SP is its best point's
-    seeds."""
+    """Test losses {seed: loss} per PROTOCOL target arm of the finished or diverged runs; tuned SP and the retuned
+    Engine are their seed-1 grid's best point's seeds, the Engine its seeds at P's lr."""
     arms = {label: [] for label in ("engine", "tuned sp", "sp-transfer", "mup-transfer", "beta control")}
     for row in rows:
         if row.get("stage") == "T" and row.get("arch") == arch and (row.get("finished") is True or row.get("diverged") is not None):
             arms[target_arm(row)].append(row)
-    arms["tuned sp"] = best_point(arms["tuned sp"])    # none when its grid diverged everywhere (collect: 2.3 FAIL)
+    if arms["engine"]:
+        engine, carried = arms["engine"], sweep.proxy_lr(rows, arch)
+        arms["engine"] = [row for row in engine if row["log2_lr"] == carried and row["seed"] != 1]
+        arms["retuned engine"] = engine
+    for label in TARGET_GRIDS:    # none when a grid diverged everywhere (collect: 2.3 FAIL)
+        arms[label] = best_point(arms.get(label, []))
     return {label: seed_losses(values, "test_loss") for label, values in arms.items()}
 
 
@@ -200,11 +208,12 @@ def _w_blocks(runs, arch, arm):
     def prepare(width):
         name = f"{arch} {arm} W d{width}"
         rows = rows_by_width[width]
-        losses = {}
+        losses, tests = {}, {}
         for row in rows:
             if (row["log2_lr"], row["seed"]) in losses:
                 raise ValueError(f"{name}: two runs at log2 lr {row['log2_lr']}, seed {row['seed']}: {row['name']}")
             losses[row["log2_lr"], row["seed"]] = measured_loss(row)
+            tests[row["log2_lr"], row["seed"]] = measured_loss(row, "test_loss")
         first = sorted(x for x, seed in losses if seed == 1)
         registered = sweep.half_grid(sweep.PROTOCOL["centres"][arch][arm], sweep.PROTOCOL["grid_points"]["W"])
         if not set(registered) <= set(first):
@@ -218,7 +227,7 @@ def _w_blocks(runs, arch, arm):
             values = [losses.get((x, seed)) for x in block]
             return values, [(x, seed) for x, value in zip(block, values) if value is None]
 
-        return block, seed_row
+        return block, seed_row, losses, tests
 
     return prepare
 
@@ -228,7 +237,7 @@ def _w_curves(prepare, arch, arm, compared):
     curves, optima, pending = [], [], []
     for width in sweep.PROTOCOL["widths"]:
         try:
-            block, seed_row = prepare(width)
+            block, seed_row, _, _ = prepare(width)
         except Pending as error:
             pending.append(error)
             continue
@@ -273,6 +282,79 @@ def drift_walk(rows, arch, arm):
             return DriftWalk("PASS", look, None, found, curves)
     reason = f"{arch} {arm}: not shown by the last look ({verdicts.DRIFT_LOOKS[-1]} seeds)"
     return DriftWalk("FAIL", look, reason, found, curves)
+
+
+def drift_report(rows, arch, arm, look):
+    """`verdicts.drift_look` of one arm at registered look ``look`` (the Engine's slope diagnostic, read at its regret
+    walk's deciding look)."""
+    curves, optima = _w_curves(_w_blocks(rows, arch, arm), arch, arm, verdicts.drift_seeds(look))
+    axis = [math.log2(width) for width in sweep.PROTOCOL["widths"]]
+    return verdicts.drift_look(curves, axis, drift_tolerance(arch), look, optima=optima)
+
+
+def target_widths(arch):
+    """Gate 2.1's claimed target widths: W's widths above the proxy's."""
+    return [width for width in sweep.PROTOCOL["widths"] if width > sweep.PROTOCOL["proxy"][arch][0]]
+
+
+def _carried(prepare, arch):
+    block, _, losses, _ = prepare(sweep.PROTOCOL["proxy"][arch][0])
+    return min(block, key=lambda x: losses[x, 1])
+
+
+def carried_lr(rows, arch):
+    """The Engine's lr a user tuning at the proxy keeps: seed 1's best val-loss point at W's proxy width."""
+    return _carried(_w_blocks(rows, arch, "engine"), arch)
+
+
+def _regret_targets(prepare, arch, compared):
+    """Per target width (carried, rivals) of `verdicts.regret_bound` at the ``compared`` seeds: the carried lr's test
+    losses against seed 1's finite block's there; `Pending` while a run is absent."""
+    carried = _carried(prepare, arch)
+    targets, pending = [], []
+    for width in target_widths(arch):
+        block, _, _, losses = prepare(width)
+        if missing := [(x, seed) for x in sorted({*block, carried}) for seed in compared if (x, seed) not in losses]:
+            pending.append(Pending(f"{arch} engine W d{width} lacks runs (lr, seed) {missing}", missing))
+            continue
+        targets.append(({seed: losses[carried, seed] for seed in compared},
+                        {x: {seed: losses[x, seed] for seed in compared} for x in block}))
+    if pending:
+        raise pending[0]
+    return carried, targets
+
+
+class RegretWalk(NamedTuple):
+    status: str            # "PASS", "FAIL", or "MISSING" while ``look``'s runs or Δ are absent
+    look: int              # the look that decided, or the one due (0 while Δ is pending)
+    reason: str | None     # why it failed or waits; None on a pass
+    carried: float | None  # the carried log2 lr
+    found: dict | None     # `verdicts.regret_look`'s record at the deciding look, if evaluated
+
+
+def regret_walk(rows, arch):
+    """Gate 2.1's Engine test: walk the registered looks (`verdicts.DRIFT_LOOKS`) of `verdicts.regret_look` at the
+    architecture's Δ on the W target widths; PASS at the first look showing every regret below Δ, FAIL on an invalid
+    curve or the last look, MISSING while Δ or the due look's runs are absent."""
+    try:
+        delta = arch_tolerance(rows, arch)
+    except Pending as error:
+        return RegretWalk("MISSING", 0, str(error), None, None)
+    except ValueError as error:
+        return RegretWalk("FAIL", 0, str(error), None, None)
+    prepare = _w_blocks(rows, arch, "engine")
+    for look in range(len(verdicts.DRIFT_LOOKS)):
+        try:
+            carried, targets = _regret_targets(prepare, arch, verdicts.drift_seeds(look))
+            found = {**verdicts.regret_look(targets, delta, look), "delta": delta}
+        except Pending as error:
+            return RegretWalk("MISSING", look, str(error), None, None)
+        except ValueError as error:
+            return RegretWalk("FAIL", look, f"{arch} engine: {error}", None, None)
+        if found["shown"]:
+            return RegretWalk("PASS", look, None, carried, found)
+    reason = f"{arch} engine: a regret not shown below Δ by the last look ({verdicts.DRIFT_LOOKS[-1]} seeds)"
+    return RegretWalk("FAIL", look, reason, carried, found)
 
 
 def anchor(rows, arch, arm):
@@ -460,7 +542,7 @@ def main(argv=None):
         delta, count = design["delta"], design["seeds"]
         target_lines.append(f"- {design_line(arch, design, sweep.run_gpu_hours(a.variant, "T", arch))}.")
         engine = compared_seeds(arms["engine"], count)
-        for name, label in (("tuned SP", "tuned sp"), ("β control", "beta control")):
+        for name, label in (("tuned SP", "tuned sp"), ("retuned Engine", "retuned engine"), ("β control", "beta control")):
             reference = compared_seeds(arms[label], count)
             report = paired_report(engine, reference, delta) if engine and reference else "missing"
             target_lines.append(f"- {arch} Engine vs {name}, seeds 2..{count + 1}: {report}.")

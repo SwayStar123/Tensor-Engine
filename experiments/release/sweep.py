@@ -136,7 +136,7 @@ def _calibration():
     return path, json.loads(path.read_text()) if path.exists() else None
 
 
-TARGET_SP_POINTS = 5    # tuned SP's target grid; collect's gate 2.3 waits for every seed-1 point of it
+TARGET_GRID_POINTS = 5    # tuned SP's and the retuned Engine's target grids; gate 2.3 waits for every seed-1 point
 TARGET_TRANSFER_ARMS = ("sp", "mup")    # the arms that train once at the proxy's lr (seed 1)
 
 
@@ -146,9 +146,10 @@ def kappa_seeds(look):
 
 
 def w_look_seeds(walks, rows, arch, arm):
-    """The seeds gate 2.1's due look adds for one arm (none unless a later look is due), its walk cached in ``walks``."""
+    """The seeds gate 2.1's due look adds for one arm (none unless a later look is due), its walk (the Engine's
+    `analyze.regret_walk`, SP's `analyze.drift_walk`) cached in ``walks``."""
     if (arch, arm) not in walks:
-        walks[arch, arm] = analyze.drift_walk(rows, arch, arm)
+        walks[arch, arm] = analyze.regret_walk(rows, arch) if arm == "engine" else analyze.drift_walk(rows, arch, arm)
     walk = walks[arch, arm]
     if walk.status != "MISSING" or walk.look == 0:
         return []
@@ -156,9 +157,10 @@ def w_look_seeds(walks, rows, arch, arm):
 
 
 def target_runs(count):
-    """The T runs at ``count`` compared seeds (2..count + 1; phases target and target-seeds): tuned SP's grid and its
-    seeds at the best point, the Engine and its β control at every seed, one transfer per arm."""
-    return TARGET_SP_POINTS + 3 * count + len(TARGET_TRANSFER_ARMS)
+    """The T runs at ``count`` compared seeds (2..count + 1; phases target and target-seeds): tuned SP's and the retuned
+    Engine's grids and their seeds at the best point (the Engine's own seeds where its best is P's lr), the Engine and
+    its β control at every seed, one transfer per arm."""
+    return 2 * TARGET_GRID_POINTS + 4 * count + len(TARGET_TRANSFER_ARMS)
 
 
 def half_grid(center: float, points: int) -> list[float]:
@@ -715,6 +717,8 @@ def generate(variant, stage, phase, results):
             elif stage == "W" and key[1] in W_COMPARED_ARMS:    # gate 2.1's compared seeds: seed 1's finite grid
                 curve.sort(key=analyze.log2_lr)
                 chosen = finite_block([r["log2_lr"] for r in curve], [analyze.measured_loss(r) for r in curve])
+                if key[1] == "engine" and key[2] in analyze.target_widths(key[0]):    # gate 2.1's carried lr
+                    chosen = sorted({*chosen, analyze.carried_lr(rows, key[0])})
                 run_seeds = verdicts.drift_seeds(0) if phase == "seeds" else w_look_seeds(walks, rows, *key[:2])
             elif phase == "w-seeds":
                 continue
@@ -740,9 +744,10 @@ def generate(variant, stage, phase, results):
             w, d = _shape("T", arch, variant)[0]
             target = nonembedding_params(base_config(variant, "T", arch, "sp", w, d, 0.0, 1))
             center = target_sp_center(rows, arch, target)
-            for lr in half_grid(center, TARGET_SP_POINTS):
-                configs.append(base_config(variant, "T", arch, "sp", w, d, lr, 1))
             engine_lr = proxy_lr(rows, arch)
+            for arm, grid_centre in (("sp", center), ("engine", engine_lr)):    # tuned SP, the retuned Engine
+                for lr in half_grid(grid_centre, TARGET_GRID_POINTS):
+                    configs.append(base_config(variant, "T", arch, arm, w, d, lr, 1))
             for seed in range(2, count + 2):
                 configs.append(
                     base_config(variant, "T", arch, "engine", w, d, engine_lr, seed)
@@ -769,9 +774,17 @@ def generate(variant, stage, phase, results):
             optimum = analyze.best_lr(curve)
             if optimum is None:
                 raise ValueError(f"missing {arch} target SP grid")
+            engine = [
+                row for row in rows
+                if row.get("stage") == "T" and row.get("arch") == arch and row.get("arm") == "engine"
+                and row.get("seed") == 1 and not row.get("engine_hold_betas")
+            ]
+            retuned = analyze.best_point(engine)    # none when every seed-1 point diverged (collect: 2.3 FAIL)
             w, d = _shape("T", arch, variant)[0]
             for seed in range(2, analyze.arch_seed_count(rows, arch) + 2):
                 configs.append(base_config(variant, "T", arch, "sp", w, d, optimum, seed))
+                if retuned and retuned[0]["log2_lr"] != proxy_lr(rows, arch):    # else the Engine's own seeds
+                    configs.append(base_config(variant, "T", arch, "engine", w, d, retuned[0]["log2_lr"], seed))
     elif phase == "parity":
         configs.append(parity_config(variant))
     elif phase == "requeue":

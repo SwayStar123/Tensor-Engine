@@ -244,20 +244,21 @@ def _combine(statuses, bad):
 
 def _target_gates(runs):
     """Gates 2.3 and 2.4 as ((status, detail), (status, detail)): the paired tests at each architecture's Δ and seed
-    count n, on seeds 2..n + 1. An architecture whose P data leave Δ or n undetermined, or a target arm with two runs of one
-    seed, fails both; one still missing P runs for them, or a compared arm's seeds, is missing."""
+    count n, on seeds 2..n + 1; 2.3 needs the Engine not worse than both tuned SP and the retuned Engine. An architecture
+    whose P data leave Δ or n undetermined, or a target arm with two runs of one seed, fails both; one still missing P
+    runs for them, or a compared arm's seeds, is missing."""
     try:
         targets = {arch: analyze.target_losses(runs, arch) for arch in ("llama", "deepseek")}
     except ValueError as error:
         return ("FAIL", f"; {error}"), ("FAIL", f"; {error}")
-    sp_diverged = any(    # every seed-1 point of tuned SP's target grid reported, all diverged: no baseline (FAIL, not a vacuous pass)
-        not targets[arch]["tuned sp"]
+    no_baseline = any(    # every seed-1 point of a target grid reported, all diverged: no baseline (FAIL, not a vacuous pass)
+        not targets[arch][label]
         and len({
             row["log2_lr"] for row in runs
             if row.get("stage") == "T" and row["arch"] == arch and row["seed"] == 1
-            and analyze.target_arm(row) == "tuned sp" and row.get("diverged") is not None
-        }) == sweep.TARGET_SP_POINTS
-        for arch in targets
+            and analyze.target_arm(row) == arm and row.get("diverged") is not None
+        }) == sweep.TARGET_GRID_POINTS
+        for arch in targets for label, arm in analyze.TARGET_GRIDS.items()
     )
     transfer, beta = [], []
     details = {"transfer": [], "beta": []}
@@ -277,9 +278,11 @@ def _target_gates(runs):
             for notes in details.values():
                 notes.append(str(error))
             continue
-        engine, sp, control = (analyze.compared_seeds(arms[label], count) for label in ("engine", "tuned sp", "beta control"))
+        engine, sp, retuned, control = (analyze.compared_seeds(arms[label], count)
+                                        for label in ("engine", "tuned sp", "retuned engine", "beta control"))
         for gate, statuses, reference, name, failure in (
-            ("transfer", transfer, sp, "tuned SP", "FAIL"), ("beta", beta, control, "β control", "FLAG")
+            ("transfer", transfer, sp, "tuned SP", "FAIL"), ("transfer", transfer, retuned, "retuned Engine", "FAIL"),
+            ("beta", beta, control, "β control", "FLAG")
         ):
             if engine is None or reference is None:
                 statuses.append("MISSING")
@@ -289,7 +292,7 @@ def _target_gates(runs):
             details[gate].append(f"{arch} Engine vs {name}, seeds 2..{count + 1}: {analyze.paired_report(engine, reference, delta)}")
     notes = {gate: "".join(f"; {note}" for note in items) for gate, items in details.items()}
     return (
-        ("FAIL" if sp_diverged else _combine(transfer, "FAIL"), notes["transfer"]),
+        ("FAIL" if no_baseline else _combine(transfer, "FAIL"), notes["transfer"]),
         (_combine(beta, "FLAG"), notes["beta"]),
     )
 
@@ -317,12 +320,35 @@ def _arm21(runs, arch, arm):
     return walk.status, note, walk
 
 
+def _regret21(runs, arch):
+    """The Engine's gate-2.1 decision as (status, note): `analyze.regret_walk`, its slope (`analyze.drift_report` at the
+    deciding look) a diagnostic."""
+    walk = analyze.regret_walk(runs, arch)
+    looks = f"look {walk.look} of {len(verdicts.DRIFT_LOOKS)} ({verdicts.DRIFT_LOOKS[walk.look]} seeds)"
+    if walk.found is None:
+        return walk.status, f"{arch} engine regret: {walk.reason} ({looks})"
+    widths = ", ".join(f"d{width} {bound:+.3g}" for width, bound in zip(analyze.target_widths(arch), walk.found["bounds"]))
+    note = (f"{arch} engine regret of log2 lr {walk.carried:g}: {looks}, upper bounds {widths} vs Δ "
+            f"{walk.found['delta']:.4g}")
+    note += f"; {walk.reason}" if walk.reason else ""
+    try:
+        drift = analyze.drift_report(runs, arch, "engine", walk.look)
+    except ValueError as error:    # Pending among them: the diagnostic only reports
+        return walk.status, f"{note}; slope diagnostic: {error}"
+    slope = "undetermined" if drift["slope"] is None else f"{drift['slope']:+.3g}"
+    low, high = drift["bounds"]
+    return walk.status, f"{note}; slope diagnostic {slope} in [{low:+.3g}, {high:+.3g}], τ {analyze.drift_tolerance(arch):.3g}"
+
+
 def _gate21(runs):
-    """Gate 2.1 as (status, detail): `_arm21` per architecture and arm; an arm that fails fails the architecture even
-    while the other's runs are missing (MISSING)."""
-    decided = {(arch, arm): _arm21(runs, arch, arm) for arch in ("llama", "deepseek") for arm in ("engine", "sp")}
+    """Gate 2.1 as (status, detail): `_regret21` for the Engine, `_arm21` for SP, per architecture; an arm that fails
+    fails the architecture even while the other's runs are missing (MISSING)."""
+    decided = {}
+    for arch in ("llama", "deepseek"):
+        decided[arch, "engine"] = _regret21(runs, arch)
+        decided[arch, "sp"] = _arm21(runs, arch, "sp")[:2]
     statuses = [_combine([decided[arch, arm][0] for arm in ("engine", "sp")], "FAIL") for arch in ("llama", "deepseek")]
-    return _combine(statuses, "FAIL"), "".join(f"; {note}" for _, note, _ in decided.values())
+    return _combine(statuses, "FAIL"), "".join(f"; {note}" for _, note in decided.values())
 
 
 def _stage2(runs, root):
@@ -459,17 +485,17 @@ def _stage2(runs, root):
     )
     return [
         (
-            "2.1 engine optimum fixed",
-            "Engine's optimum slope within ±τ per doubling (TOST 0.05), SP's below 0 (one-sided 0.05); seeds "
-            f"2..n + 1 on seed 1's grid at the registered looks n = {verdicts.DRIFT_LOOKS} (look k spends 2^-(k+1) of "
-            "each share), bounds on the slope of their expected-loss interpolants' argmins (argmin reaches and the joint "
-            "t, exact; PROTOCOL 2.1)" + gate21_detail,
+            "2.1 width transfer",
+            "Engine's regret of carrying the proxy width's seed-1 lr below Δ at every wider W width (paired t against "
+            "each rival on seed 1's grid, intersection-union, one-sided 0.05), SP's optimum slope below 0 (one-sided "
+            f"0.05); seeds 2..n + 1 at the registered looks n = {verdicts.DRIFT_LOOKS} (look k spends 2^-(k+1) of each "
+            "share); the Engine's slope a diagnostic (PROTOCOL 2.1)" + gate21_detail,
             gate21,
         ),
         ("2.2 parity", "parity test loss below GPT-2 reference" + parity_detail, parity),
         (
             "2.3 transfer",
-            "Engine not worse than tuned SP by Δ (paired one-sided t, seeds 2..n + 1; level 0.05 given Δ, ≤ 0.10 with Δ's bound); Δ and n per architecture from P"
+            "Engine not worse than tuned SP nor the retuned Engine by Δ (paired one-sided t, seeds 2..n + 1; level 0.05 given Δ, ≤ 0.10 with Δ's bound); Δ and n per architecture from P"
             + transfer_detail,
             transfer,
         ),

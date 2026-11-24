@@ -13,6 +13,7 @@ from experiments.paired_power import (KAPPA, VARIANTS, anchor_tables, binomial_i
 from experiments.verdicts import (LEVEL, POWER, STEP, dropped, drift_tolerance,
                                   equivalence_power, equivalent, non_inferior, seed_count, tolerance, vertex_weight)
 from experiments import verdicts
+from experiments.looks import look_level
 from experiments.release import coord
 
 DRAWS = 3000
@@ -852,3 +853,82 @@ def test_the_t_cuts_use_an_outward_certified_quantile(level, df):
         assert mp.mpf(math.nextafter(float(kappa), math.inf)) > mp.sqrt(n * (n - 1)) / (mp.mpf(found.numerator)
                                                                                            / found.denominator)
         assert bound * (1 - mp.mpf(10) ** -9) <= mp.mpf(float(kappa)) <= bound
+
+
+WIDTHS = (256, 512, 1024, 2048)
+X = [STEP * (i - 3) for i in range(7)]    # 7 half-octave points around the proxy winner, offset 0
+
+
+def landscape(rng, minima, seeds, noise=1e-4):
+    """Per width the curve 2 + (x − m)²/2 (κ = 1) at X with N(0, noise²) per run: {width: {x: {seed: loss}}}."""
+    return {width: {x: {seed: 2 + (x - m) ** 2 / 2 + noise * rng.standard_normal() for seed in seeds} for x in X}
+            for width, m in zip(WIDTHS, minima)}
+
+
+def regret_targets(losses, carried):
+    """`regret_look`'s targets on the widths above the proxy (512)."""
+    return [(losses[width][carried], losses[width]) for width in WIDTHS[2:]]
+
+
+def test_a_late_monotone_drift_passes_the_slope_but_fails_the_regret():
+    """The external review's case (look 0, 24 seeds, minima 0, 0, 0, 0.375, κ = 1, noise 1e-4): the slope test shows the
+    drift within ±τ = 0.125 (its bounds ≈ [0.112, 0.113]), yet carrying the proxy's x = 0 to width 2048 costs
+    0.375²/2 − 0.125²/2 = 0.0625 against the grid's best x = 0.5, twice Δ = κh²/8. The regret test fails it; with
+    every minimum at 0 it passes."""
+    rng = np.random.default_rng(0)
+    seeds = verdicts.drift_seeds(0)
+    late = landscape(rng, (0.0, 0.0, 0.0, 0.375), seeds)
+    curves = [(X, [[late[width][x][seed] for x in X] for seed in seeds]) for width in WIDTHS]
+    drift = verdicts.drift_look(curves, AXIS, TAU, 0)
+    assert drift["fixed"] and 0.11 < drift["bounds"][0] < drift["bounds"][1] < TAU
+    delta = tolerance(1.0)
+    found = verdicts.regret_look(regret_targets(late, 0.0), delta, 0)
+    assert not found["shown"] and found["bounds"][1] == pytest.approx(2 * delta, abs=1e-4)
+    still = verdicts.regret_look(regret_targets(landscape(rng, (0.0,) * 4, seeds), 0.0), delta, 0)
+    assert still["shown"] and max(still["bounds"]) == pytest.approx(0.0, abs=1e-4)
+
+
+def test_regret_bound_reads_divergence_as_an_infinite_expected_loss():
+    """A diverged carried seed: E L(c) = ∞, so the bound is inf; a rival with a diverged seed has E L(g) = ∞ and is
+    left out; no rival left: −inf."""
+    carried = {2: 1.0, 3: 1.1, 4: 0.9}
+    worse = {2: 1.2, 3: 1.3, 4: 1.1}
+    better = {2: 0.5, 3: INF, 4: 0.4}
+    assert verdicts.regret_bound(carried, {0.0: worse}, LEVEL) < 0
+    assert verdicts.regret_bound(carried, {0.0: worse, 0.5: better}, LEVEL) == verdicts.regret_bound(
+        carried, {0.0: worse}, LEVEL)
+    assert verdicts.regret_bound({**carried, 3: INF}, {0.0: worse}, LEVEL) == INF
+    assert verdicts.regret_bound(carried, {0.5: better}, LEVEL) == -INF
+
+
+def test_regret_look_reads_only_a_registered_look():
+    seeds = verdicts.drift_seeds(0)
+    targets = regret_targets(landscape(np.random.default_rng(1), (0.0,) * 4, seeds), 0.0)
+    short = [({seed: carried[seed] for seed in list(seeds)[:-1]}, {x: {seed: by[seed] for seed in list(seeds)[:-1]}
+                                                                   for x, by in rivals.items()})
+             for carried, rivals in targets]
+    for wrong, look in ((targets, 1), (targets, -1), (short, 0)):
+        with pytest.raises(ValueError, match="reads only its registered looks"):
+            verdicts.regret_look(wrong, 1.0, look)
+
+
+@pytest.mark.parametrize("look", [0, len(verdicts.DRIFT_LOOKS) - 1])
+def test_regret_size_and_power_against_monte_carlo(look):
+    """Two rivals, Gaussian differences of sd 1 at Δ = 1, a look's seeds and level: at the null's edge (a rival's gap
+    exactly Δ, the other's −Δ) the pass rate is at most the level; at gaps (0, −Δ) and (½Δ, −4Δ) it lies between
+    `regret_power`'s bound and the nearest rival's own power (the test passes only if that rival's does)."""
+    seeds, level = verdicts.DRIFT_LOOKS[look], look_level(LEVEL, look)
+    rng = np.random.default_rng(seeds)
+    noise = rng.standard_normal((DRAWS, seeds))
+    zeros = {seed: 0.0 for seed in range(seeds)}
+
+    def rate(gaps):
+        rows = [[noise[i] - gap for gap in gaps] for i in range(DRAWS)]    # rival losses: carried 0, gap = c − g
+        return sum(verdicts.regret_bound(zeros, {k: dict(enumerate(row)) for k, row in enumerate(draw)}, level) < 1.0
+                   for draw in rows) / DRAWS
+
+    assert rate((1.0, -1.0)) <= binomial_interval(level, DRAWS)[1]
+    for gaps in ((0.0, -1.0), (0.5, -4.0)):
+        measured = rate(gaps)
+        assert binomial_interval(verdicts.regret_power(gaps, 1.0, 1.0, seeds, level), DRAWS)[0] <= measured
+        assert measured <= binomial_interval(verdicts.regret_power(gaps[:1], 1.0, 1.0, seeds, level), DRAWS)[1]
