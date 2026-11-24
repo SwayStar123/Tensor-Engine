@@ -1828,7 +1828,7 @@ def test_parameter_map_changes_predicted_gain_value_and_gradient_law(caller_mode
     op = next(op for op in traced.graph.ops if op.kind == "gain")
     ctx = SimpleNamespace(init_scale=lambda operation: 1.0, numel=lambda dims: 4,
                           multiplier=lambda operation: 3.0)
-    effective = torch.tensor(3.0, requires_grad=True)
+    effective = torch.tensor(2.0 * 3.0, requires_grad=True)       # its traced constant times its multiplier
     reference = effective.square()
     with caller_mode():
         assert Gain().predict(op, [(1.0, 0.0)], ctx)[0] == reference.item()
@@ -1836,7 +1836,7 @@ def test_parameter_map_changes_predicted_gain_value_and_gradient_law(caller_mode
                          coherence=lambda op, x, g: None)
     with caller_mode():
         law = Gain().first_step(op, [Stat(1.0)], (reference.item(), 0.0), sc).gradient(Stat(1.0))
-    # The map sees the effective value 1 * 3, while its stored parameter still contributes through the multiplier.
+    # The map sees the effective value 2 * 3, while its stored parameter still contributes through the multiplier.
     assert law.multiplier == pytest.approx(3 * torch.autograd.grad(reference, effective)[0].item())
 
 
@@ -1895,12 +1895,12 @@ def test_mapped_norm_and_default_epsilon_use_execution_initialization_and_dtype(
                           multiplier=lambda operation: 3.0, dtype=torch.float64)
     expected = 1e-5 / (1e-10 + torch.finfo(torch.float64).eps) ** 0.5
     with caller_mode():
-        assert Norm().predict(op, [(1e-5, 0.0)], ctx)[0] == pytest.approx(9 * expected)
+        assert Norm().predict(op, [(1e-5, 0.0)], ctx)[0] == pytest.approx(36 * expected)     # (2 * 3)^2
     sc = SimpleNamespace(ctx=ctx, uses=lambda operation, x=None: 1.0, pair_correlation=lambda x: 0.0,
                          coherence=lambda op, x, g: None)
     with caller_mode():
-        law = Norm().first_step(op, [Stat(1e-5)], (9 * expected, 0.0), sc).gradient(Stat(1.0))
-    effective = torch.tensor(3.0, requires_grad=True)
+        law = Norm().first_step(op, [Stat(1e-5)], (36 * expected, 0.0), sc).gradient(Stat(1.0))
+    effective = torch.tensor(2.0 * 3.0, requires_grad=True)       # its traced constant times its multiplier
     derivative = torch.autograd.grad(effective.square(), effective)[0].item()
     assert law.multiplier == pytest.approx(3 * derivative)
 
@@ -2784,7 +2784,9 @@ def test_dtype_changing_noncasts_are_rejected(operation, dtype, reason):
 @pytest.mark.parametrize("operation", ["sum", "mean", "norm", "cumsum", "max", "floor", "sign", "round",
                                        "clamp", "bool"])
 def test_non_elementwise_or_singular_parameter_operations_are_rejected(operation):
-    expected = "must return a tensor" if operation == "bool" else "not an elementwise map"
+    flat = {"floor", "sign", "round", "clamp"}      # f' = 0 at the constant
+    expected = ("must return a tensor" if operation == "bool" else "requires a nonzero f'" if operation in flat
+                else "not an elementwise map")
     with pytest.raises(FrontendError, match=rf"{expected}.*'weight'|'weight'.*{expected}"):
         trace(lambda width: ParameterOperation(width, operation),
               lambda m: (torch.randn(2, m.weight.shape[1]),), (16, 32), {"x": "BF"})
