@@ -15,8 +15,8 @@ from tensor_engine.coverage import ALTERNATIVE, coverage, identified
 from tensor_engine.frontend import canonical_graph, trace
 from tensor_engine.parameterization import COEFFICIENTS
 from tensor_engine.validate import (DEPARTURE, ERROR_RATE, SIGNAL_FLOOR, SMALL_SIZES, Check, HeldSelection,
-                                    _gradient_signal, _node_positions, fired, module_conformance, n_tests, own_bounded,
-                                    own_change, param_uses)
+                                    _gradient_signal, _node_positions, engine_slope, fired, module_conformance,
+                                    n_tests, own_bounded, own_change, param_uses)
 from tensor_engine.validate import measured as quantities
 from tensor_engine.verification import Level, Outcome, conformed, summary
 from tests.known_misses import listed
@@ -299,6 +299,17 @@ class BiasedMLP(nn.Module):
         return self.head(torch.relu(self.fc2(torch.relu(self.fc1(x)))))
 
 
+class Twice(nn.Module):
+    """One square layer applied twice."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.inp, self.fc, self.head = nn.Linear(8, width), nn.Linear(width, width), nn.Linear(width, 4, bias=False)
+
+    def forward(self, x):
+        return self.head(torch.relu(self.fc(torch.relu(self.fc(torch.relu(self.inp(x)))))))
+
+
 MLP_EXAMPLE = lambda model: (torch.randn(16, 8),)  # noqa: E731
 MLP_SEEDS = 32      # `verify`'s pilot sizes this model's confirmation at 32: below it checks are underpowered
 
@@ -327,6 +338,9 @@ def test_a_side_counts_only_where_the_declared_alternative_separates():
     assert identified(two_sided, {1: ALTERNATIVE, -1: -3 / 16}) == {"larger"}
     assert identified(two_sided, {1: ALTERNATIVE, -1: -ALTERNATIVE}) == {"larger", "smaller"}
     assert identified(upper, {1: ALTERNATIVE, -1: -ALTERNATIVE}) == {"larger"}
+    # a one-for-one move read off fitted slopes (`engine_slope` at ratios 1, 2, 4) can round just below 1/2
+    fitted = engine_slope(Mono.of(width=1.5), "width", (1, 2, 4)) - engine_slope(Mono.of(width=1), "width", (1, 2, 4))
+    assert fitted < ALTERNATIVE and identified(two_sided, {1: fitted, -1: -fitted}) == {"larger", "smaller"}
 
 
 def test_own_carries_its_leading_uses_bound(monkeypatch):
@@ -340,6 +354,22 @@ def test_own_carries_its_leading_uses_bound(monkeypatch):
                                                                            ("delta", use): Bound(UPPER, "planted")})
     m, bound = own_bounded(derivation, "fc2.weight", "width", (1, 2, 4), None)
     assert m == own_change(derivation, "fc2.weight", "width", [use]) and bound.side == UPPER and "planted" in bound.why
+
+
+def test_own_is_two_sided_where_an_unbounded_use_ties_its_lead(monkeypatch):
+    """A layer applied twice (the same weight's two uses lead together): one use's change one-sided, the other's
+    two-sided, so its own change is attained two-sided."""
+    import tensor_engine.validate as validate
+    traced = trace(Twice, MLP_EXAMPLE, (16, 32), {"x": "BF"})
+    derivation = derive_for(traced.graph, ADAM)
+    first, second = [op.output.name for op in param_uses(derivation.graph, "fc.weight")]
+    real = validate.bounds
+    monkeypatch.setattr(validate, "bounds", lambda d, grads, axis, step: {**real(d, grads, axis, step),
+                                                                          ("delta", first): Bound(UPPER, "planted")})
+    slopes = [engine_slope(own_change(derivation, "fc.weight", "width", [use]), "width", (1, 2, 4))
+              for use in (first, second)]
+    assert abs(slopes[0] - slopes[1]) < 1e-9, slopes
+    assert own_bounded(derivation, "fc.weight", "width", (1, 2, 4), None)[1] is None
 
 
 def test_a_bias_masked_on_its_use_is_not_passed_and_its_init_execution_still_fails_a_fault():

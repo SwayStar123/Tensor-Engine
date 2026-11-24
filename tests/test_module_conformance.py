@@ -613,7 +613,7 @@ def test_a_module_reference_path_that_differs_from_the_module_fails(monkeypatch)
         _conformance(BiasedMLP, EXAMPLE, {"x": "BF"}, seeds=1)
 
 
-class AlwaysDropped(SharedHeadsAttention):
+class DroppedAttention(SharedHeadsAttention):
     """SDPA with attention dropout: its random mask has no reference path."""
 
     def forward(self, x):
@@ -627,13 +627,13 @@ class AlwaysDropped(SharedHeadsAttention):
 def test_a_fused_sdpa_with_dropout_keeps_its_internals_unobservable():
     # check=False disables the whole graph-equals-model check for this model (there is no narrower opt-out): that check
     # compares the engine's graph with the module's outputs, and cannot replay the fused op's random draws
-    traced = trace(AlwaysDropped, SDPA_EXAMPLE, (16, 32), {"x": "BTF"}, check=False)
+    traced = trace(DroppedAttention, SDPA_EXAMPLE, (16, 32), {"x": "BTF"}, check=False)
     assert traced.internal_nodes == {}
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
     with pytest.raises(UnsupportedMeasurementError, match="scaled_dot_product_attention_(scores|probs)"):
-        module_conformance(AlwaysDropped, SDPA_EXAMPLE, traced, derivation, rules, ADAM, seeds=1)
-    result = module_conformance(AlwaysDropped, SDPA_EXAMPLE, traced, derivation, rules, ADAM, seeds=1,
+        module_conformance(DroppedAttention, SDPA_EXAMPLE, traced, derivation, rules, ADAM, seeds=1)
+    result = module_conformance(DroppedAttention, SDPA_EXAMPLE, traced, derivation, rules, ADAM, seeds=1,
                                 allow_unobservable=True)
     listed = {(u.quantity, u.name) for u in result.unobservable}
     assert listed == {(q, SDPA + part) for q in ("forward", "grad", "delta") for part in ("scores", "probs", "probs_drop")
@@ -1528,7 +1528,40 @@ def test_swapped_weight_operands_do_not_correspond():
         _corresponds(swapped, {}, base, "swapped")
 
 
-class AlwaysDropped(nn.Module):
+class _Residual(nn.Module):
+    """``x + lin(x)``; ``doubled``: ``h + h`` (the same ops, the stream edge replaced)."""
+
+    def __init__(self, doubled=False):
+        super().__init__()
+        self.lin, self.doubled = nn.Linear(4, 4), doubled
+
+    def forward(self, x):
+        h = self.lin(x)
+        return h + (h if self.doubled else x)
+
+
+class _Stack(nn.Module):
+    def __init__(self, depth, first_doubled=False):
+        super().__init__()
+        self.blocks = nn.ModuleList(_Residual(first_doubled and i == 0) for i in range(depth))
+
+    def forward(self, x):
+        for block in self.blocks:
+            x = block(x)
+        return torch.tanh(x)
+
+
+def test_stacks_correspond_across_depths_and_a_rewired_first_block_refuses():
+    """A depth-1 base and a depth-3 build correspond (the first block reads the input where the others read the block
+    before); a first block wired differently from the rest refuses."""
+    stacks = {"blocks": frozenset()}
+    base = _node_layout(torch.fx.symbolic_trace(_Stack(1)), stacks)[1]
+    _corresponds(torch.fx.symbolic_trace(_Stack(3)), stacks, base, "depth 3")
+    with pytest.raises(UnsupportedMeasurementError, match="operand edges"):
+        _node_layout(torch.fx.symbolic_trace(_Stack(3, first_doubled=True)), stacks)
+
+
+class DroppedMLP(nn.Module):
     """A dropout of probability ``p`` drawn in every mode."""
 
     def __init__(self, width, p=0.0):
@@ -1539,31 +1572,35 @@ class AlwaysDropped(nn.Module):
         return self.down(F.dropout(torch.relu(self.up(x)), self.p, training=True))
 
 
-def test_class_probes_replay_random_draws_and_the_signal_is_unmeasured_where_they_occur(monkeypatch):
-    """With every class step frozen, a probe differs from its baseline only through its draws: replayed, each class's
-    change is exactly zero. The gradient signal's two precisions cannot share draws: unmeasured, with why. (Traced
-    without dropout: the trace's graph check refuses a forward that draws.)"""
+def test_every_pass_replays_random_draws_and_the_signal_is_unmeasured_where_they_occur(monkeypatch):
+    """With every step frozen, a probe or the after-step pass differs from its baseline only through its draws:
+    replayed, every change is exactly zero. The gradient signal's two precisions cannot share draws: unmeasured, with
+    why. Each seed's eval and training graphs are checked against the base build. (Traced without dropout: the
+    trace's graph check refuses a forward that draws.)"""
     import tensor_engine.validate as validate
-    found, run = [], validate._class_changes
+    checked, corresponds = [], validate._corresponds
 
     class Frozen(EngineOptimizer):
         def step(self, closure=None):
             return None
 
-    def spy(*args, **kwargs):
-        with monkeypatch.context() as patched:
-            patched.setattr(validate, "EngineOptimizer", Frozen)
-            changes, skipped = run(*args, **kwargs)
-        found.append(changes)
-        return changes, skipped
+    def spy(gm, stacks, base, what):
+        checked.append(what)
+        return corresponds(gm, stacks, base, what)
 
-    monkeypatch.setattr(validate, "_class_changes", spy)
-    traced = trace(AlwaysDropped, SDPA_EXAMPLE, (16, 32), {"x": "BTF"})
+    monkeypatch.setattr(validate, "EngineOptimizer", Frozen)
+    monkeypatch.setattr(validate, "_corresponds", spy)
+    traced = trace(DroppedMLP, SDPA_EXAMPLE, (16, 32), {"x": "BTF"})
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
-    _, _, unchecked, signal = _module_measure(partial(AlwaysDropped, p=0.5), SDPA_EXAMPLE, traced, derivation, rules,
-                                              ADAM, "width", (1, 2, 4), base_lr=1e-3, base_eps=BASE_EPS,
-                                              base_betas=(0.9, 0.99), seeds=1, steps=1, device="cpu", stack_sizes={})
-    assert len(found) == 3 and all(v == 0 for changes in found for v in changes.values()), found
+    data, _, unchecked, signal = _module_measure(partial(DroppedMLP, p=0.5), SDPA_EXAMPLE, traced, derivation, rules,
+                                                 ADAM, "width", (1, 2, 4), base_lr=1e-3, base_eps=BASE_EPS,
+                                                 base_betas=(0.9, 0.99), seeds=2, steps=1, device="cpu",
+                                                 stack_sizes={})
+    changes = {key: v for by_key in data.values() for key, v in by_key.items()
+               if key[0] in ("delta", "step", "own", "decay")}
+    assert {q for q, _ in changes} == {"delta", "step", "own", "decay"}, changes
+    assert all(x == 0 for v in changes.values() for x in v), changes
     stepped = {name for name, rule in rules.items() if rule.lr is not None}
     assert signal == {} and all("random numbers" in unchecked["signal", name] for name in stepped), unchecked
+    assert len(checked) == 2 * 2 * 3 and {w.split(", ")[-1] for w in checked} == {"eval mode", "training mode"}

@@ -15,8 +15,8 @@ from .exponents import Mono
 from .parameterization import COEFFICIENTS
 from .sde import Undetermined
 from .verification import Outcome
-from .validate import (DEPARTURE, POWER, SMALL_SIZES, Finding, ModuleConformance, _structural_zeros, UNSOLVED,
-                       engine_slope, own_change, param_uses, reading)
+from .validate import (DEPARTURE, POWER, SLOPE_ROUNDING, SMALL_SIZES, Finding, ModuleConformance, _structural_zeros,
+                       UNSOLVED, engine_slope, own_change, param_uses, reading)
 
 # coefficient -> the quantities that read it: on a use's output (`ON_USES`) or on the parameter (the rest)
 READS = {"init_std": ("forward", "init"), "multiplier": ("forward", "init", "own", "param"),
@@ -63,7 +63,7 @@ def identified(check, moved: Mapping[int, float | None]) -> set[str]:
     move is at least the allowance plus `DEPARTURE` (what the powered gate fails at `POWER`) on a side the gate closes
     (an UPPER bound is open below)."""
     return {SIDES[0] if direction > 0 else SIDES[1] for direction, move in moved.items()
-            if move is not None and abs(move) >= SMALL_SIZES + DEPARTURE
+            if move is not None and abs(move) >= SMALL_SIZES + DEPARTURE - SLOPE_ROUNDING
             and check.side != (LOWER if move > 0 else UPPER)}
 
 

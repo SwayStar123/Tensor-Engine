@@ -195,10 +195,9 @@ over every axis's tests). Each coefficient gets a `verification.Outcome` per axi
 bounded only on the sides a check identifies (the coefficient's exponent off by `coverage.ALTERNATIVE`, 1/2, moves the
 check's derived exponent by the allowance plus 1/4), consistent where only its execution or its law is checked (a
 masked init, eps against its optimizer's law, decay within the whole step), underpowered, failed, refused or
-unchecked, each with why. The
-checks: the forward size and change of its uses, its gradient, its executed init, its own step's change of its uses
-(`own`) and of the loss inputs (`step`), its decay's, its eps, and whether its gradient is more than float rounding (a
-loss-invariant class fails its lr, eps and decay).
+unchecked, each with why. The checks: the forward size and change of its uses, its gradient, its executed init, its
+own step's change of its uses (`own`) and of the loss inputs (`step`), its decay's, its eps, and whether its gradient
+is more than float rounding (a loss-invariant class fails its lr, eps and decay).
 `ratios` are ratios of the trace's base size. A stack is measured from 2 blocks (from base depth 1,
 `ratios={"depth": (2, 4, 8)}`; other axes then run at its smallest size); fused SDPA internals are measured on a
 reference path checked equal to the op, and top-k selections are held over the step.

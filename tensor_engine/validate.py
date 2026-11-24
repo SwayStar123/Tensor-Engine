@@ -28,7 +28,7 @@ from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from contextlib import contextmanager
-from functools import cache, cached_property, partial
+from functools import cache, cached_property, partial, reduce
 from types import MappingProxyType
 from typing import Callable, Mapping, NamedTuple, Sequence
 
@@ -40,7 +40,7 @@ from scipy import stats
 from . import roles
 from .assumptions import (BOUNDED_RADIAL_SHARE, CHECKS, DENSE_GRADIENT_SUPPORT, EXACT_CANCELLATION, NORM_EPS_DOMINANCE,
                           SPREAD_ATTENTION, UNIFORM_IDS, USE_SUM_NONCANCELLATION, GradientScale, Stated)
-from .bounds import LOWER, UPPER, Bound, bounds, rank_one_lifts
+from .bounds import LOWER, UPPER, Bound, _merged, bounds, rank_one_lifts
 from .calculus import Optimizer
 from .errors import REFUSALS, UnsupportedMeasurementError
 from .exponents import ONE, Mono, is_mono, mono_max
@@ -1177,9 +1177,9 @@ def own_change(d: Derivation, name: str, axis: str, uses, scales: Mapping | None
 
 
 def own_bounded(d: Derivation, name: str, axis: str, ratios, first_step) -> tuple:
-    """(`own_change` at ``name``'s uses, the `Bound` it carries along ``axis``): the bounds (`bounds`: unattained
-    claims, depth sums, a first step's rank-one lift) of the uses leading it over ``ratios``, one side or none; uses
-    leading on opposite sides refuse."""
+    """(`own_change` at ``name``'s uses, the `Bound` it carries along ``axis``): none where a use leading it over
+    ``ratios`` is two-sided, else the leading uses' bounds (`bounds`: unattained claims, depth sums, a first step's
+    rank-one lift) merged; opposite sides refuse (`bounds._merged`)."""
     e = _own_reading(d, name, axis)
     rows = {op.output.name: e.delta[op.output.name] for op in param_uses(d.graph, name)
             if e.delta.get(op.output.name) is not None}
@@ -1188,12 +1188,11 @@ def own_bounded(d: Derivation, name: str, axis: str, ratios, first_step) -> tupl
         return None, None
     top = engine_slope(m, axis, ratios)
     found = bounds(e, e, axis, first_step)
-    leading = [found["delta", t] for t, row in rows.items()
-               if ("delta", t) in found and engine_slope(row, axis, ratios) >= top - SLOPE_ROUNDING]
-    if len({b.side for b in leading}) > 1:
-        raise UnsupportedMeasurementError(f"its uses lead bounded on both sides: {'; '.join(b.why for b in leading)}")
-    return m, (Bound(leading[0].side, "a leading use's change is one-sided: " + "; ".join(b.why for b in leading))
-               if leading else None)
+    leading = [found.get(("delta", t)) for t, row in rows.items()
+               if engine_slope(row, axis, ratios) >= top - SLOPE_ROUNDING]
+    if None in leading:         # a two-sided use attains the lead
+        return m, None
+    return m, reduce(lambda a, b: _merged(("own", name), a, b), leading)
 
 
 def engine_slope(m, axis, ratios) -> float:
@@ -1373,8 +1372,10 @@ def _node_positions(gm, stacks):
 
 def _node_layout(gm, stacks) -> tuple[dict, dict]:
     """(`_node_positions`, each node's signature by (position, block): its (op, target, operand edges), a block's
-    targets relative to its block, a constant the tracer lifted read as one, and an outside node's edge into a stack
-    counted from the stack's last block): what makes two graphs' nodes correspond. Blocks of one stack must agree."""
+    targets relative to its block, a constant the tracer lifted read as one; an edge within its block or back to an
+    earlier block of its stack by its offset, into another block as that block's last or index): what makes two
+    graphs' nodes correspond. Blocks of one stack must agree, the first reading outside nodes where the others read
+    the block before."""
     positions, blocks, outside, block_counts = {}, {}, 0, {}
     lifted = {name for name, _ in gm.named_buffers(recurse=False)}    # root tensors: the tracer's constants
     for node in gm.graph.nodes:
@@ -1389,15 +1390,14 @@ def _node_layout(gm, stacks) -> tuple[dict, dict]:
     for found in block_counts:
         order.setdefault(found[0], []).append(found)
 
-    def edge(node, source, relative):
-        at = blocks[source.name]
+    def edge(found, source):
+        at, where = blocks[source.name], positions[source.name]
         if at is None:
-            return positions[source.name]
-        if at == node:
-            return ("same", positions[source.name][2])
-        if node is None:        # an outside reader: the block counted from the end
-            return positions[source.name], order[at[0]].index(at) - len(order[at[0]])
-        return ("other", positions[source.name][2]) if relative else (positions[source.name], at)
+            return where
+        index = order[at[0]].index(at)
+        if found is not None and found[0] == at[0]:
+            return ("back", order[at[0]].index(found) - index, where[2])
+        return where, "last" if index == len(order[at[0]]) - 1 else index
 
     structure, block_ops = {}, {}
     for node in gm.graph.nodes:
@@ -1407,15 +1407,19 @@ def _node_layout(gm, stacks) -> tuple[dict, dict]:
             head = child_path(*found) + "."
             if target.startswith(head):
                 target = child_path(found[0], "*.") + target[len(head):]
-        structure[positions[node.name], found] = (node.op, target, tuple(
-            edge(found, source, False) for source in node.all_input_nodes))
+        signature = structure[positions[node.name], found] = (node.op, target, tuple(
+            edge(found, source) for source in node.all_input_nodes))
         if found is not None:
-            block_ops.setdefault(found, []).append((node.op, target, tuple(
-                edge(found, source, True) for source in node.all_input_nodes)))
+            block_ops.setdefault(found, []).append(signature)
+
+    def agree(first, other):       # an edge back one block where the first block reads an outside node
+        return len(first) == len(other) and all(
+            a[:2] == b[:2] and len(a[2]) == len(b[2]) and all(
+                x == y or (y[:2] == ("back", 1) and x[0] == "outside") for x, y in zip(a[2], b[2]))
+            for a, b in zip(first, other))
     for prefix, found in order.items():
-        # the first block reads its stack's input where the others read the block before: compared without edges
         ops = [block_ops[block] for block in found]
-        if any([op[:2] for op in o] != [op[:2] for op in ops[0]] for o in ops[1:]) or any(o != ops[1] for o in ops[2:]):
+        if any(o != ops[1] for o in ops[2:]) or len(ops) > 1 and not agree(ops[0], ops[1]):
             summary = {block: [op for op, *_ in block_ops[block]] for block in found}
             raise UnsupportedMeasurementError(f"stack {prefix!r}: blocks differ in node count, op sequence or operand "
                                               f"edges: {summary}")
@@ -1650,12 +1654,14 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
     # residue at some size: the smallest over the sizes (`module_conformance` measures at least three)
     signal = {name: tuple(map(min, *(by_name[name] for by_name in signal.values())))
               for name in set().union(*signal.values()) - unmatched}
-    unchecked.update({("signal", name): "its forward draws random numbers (dropout): its float32 and float64 passes "
+    unchecked.update({("signal", name): "its eval-mode forward draws random numbers: its float32 and float64 passes "
                                         "cannot be matched draw for draw" for name in unmatched})
     return out, Executed(tuple(np.log(np.array(ratios, dtype=float))), first), unchecked, signal
 
 
 def _rng_state() -> tuple:
+    """The global torch generators' states (CPU, CUDA): what a replay restores (not Python's, numpy's or a module's
+    own generator)."""
     return torch.get_rng_state(), tuple(torch.cuda.get_rng_state_all()) if torch.cuda.is_available() else ()
 
 
@@ -1971,8 +1977,8 @@ def confirmed(build: Callable, example: Callable, traced, derivation: Derivation
                                first_seed=first + pilot_seeds, **options)
     found.level = pilot.level
     for axis, checks in found.items():
-        family = {(c.quantity, c.name) for c in pilot.get(axis, ()) if not isinstance(c, Finding)}
-        kept = [c for c in checks if isinstance(c, Finding) or (c.quantity, c.name) in family]
+        family = {(c.quantity, c.name, n_tests([c])) for c in pilot.get(axis, ()) if not isinstance(c, Finding)}
+        kept = [c for c in checks if isinstance(c, Finding) or (c.quantity, c.name, n_tests([c])) in family]
         found.unchecked.setdefault(axis, {}).update(dict.fromkeys(
             {(c.quantity, c.name) for c in checks} - {(c.quantity, c.name) for c in kept},
             "not in the pilot's frozen family: no share of the level"))
