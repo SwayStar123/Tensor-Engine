@@ -62,9 +62,10 @@ def test_every_claim_is_a_const_claim_with_lean_text_for_each_constant():
 def test_the_quintic_is_the_executed_one_and_its_five_step_value_is_enclosed():
     a, b, c = (STEP_FIRST_ORDER_GAIN.value(n) for n in ("ns_a", "ns_b", "ns_c"))
     assert (float(a), float(b), float(c)) == tuple(NEWTON_SCHULZ)
-    for text in (STEP_FIRST_ORDER_GAIN.lean_identity, QUINTIC_DIVIDED_DIFFERENCE.lean_identity):
-        for decimal in ("3.4445", "-4.7750", "2.0315"):
-            assert decimal in text
+    for name, decimal in (("ns_a", "3.4445"), ("ns_b", "-4.7750"), ("ns_c", "2.0315")):
+        assert decimal in STEP_FIRST_ORDER_GAIN.lean_identity
+        assert "{k_" + name + "}" in QUINTIC_DIVIDED_DIFFERENCE.lean_identity
+        assert QUINTIC_DIVIDED_DIFFERENCE.value(name) == Fraction(decimal)
     t = Fraction(1)
     for _ in range(NEWTON_SCHULZ_STEPS):
         t = a * t + b * t ** 3 + c * t ** 5
