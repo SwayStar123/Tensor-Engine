@@ -54,6 +54,11 @@ _POST_NORM = ("the norm after a block's last add is read once, after the stack, 
               "output like L (findings 2026-11-23; #421); undiagnosed: the first branch's gradient (and so the eps "
               "sized at it) falls below its derived exponent")
 
+_ALPHA = ("mHC crossover: hypothesis, amplitudes not derived (a small alpha_0 = 0.01 would let the use's n^-1/2 term "
+          "lead)")
+_ROUTER = "router: derived crossover gives -0.30, measured -0.43 (the remaining -0.13 is not derived)"
+_REPLICA_TODO = "todo O20 'The replica's lr misses along width'"
+
 MISSES: tuple[Miss, ...] = (
     Miss("hyper depth tied offsets", "sum", "-0.00034 ± 0.000033 (held-out seed sets SETS .. 2 SETS - 1)",
          "the tied sum's last slope (L = 16 .. 32): " + SUBLEADING, SLOPES, Mean(-0.00034, 0.000033, 7)),
@@ -637,6 +642,16 @@ MISSES: tuple[Miss, ...] = (
            "the group keeps the independent reading of values and logits (`pool.POOLED_SHARED_INPUT`: no error bound)",
            "findings 2026-11-19 'Pool's shared input at random logits'")
       for name, ratio in (("W_out", "0.831 ± 0.022"), ("W_v", "0.804 ± 0.023"), ("W_in", "0.802 ± 0.021"))),
+    # tests/test_conformance_coverage.py: the replica's failed coverage cells along width (8 seeds, widths 64 .. 256);
+    # measured: the use's one-step change's slope, derived: the engine's exponent
+    *(Miss("deepseek_v41 replica width coverage", (name, "lr"), f"{measured} (derived 0)", cause, _REPLICA_TODO,
+           model="deepseek_v41")
+      for name, measured, cause in (
+          ("enc.0.attn.hc.alpha_pre", "-0.49 ± 0.011", _ALPHA), ("enc.0.attn.hc.alpha_post", "-0.40 ± 0.007", _ALPHA),
+          ("enc.0.moe.hc.alpha_pre", "-0.51 ± 0.015", _ALPHA), ("enc.0.moe.hc.alpha_post", "-0.40 ± 0.016", _ALPHA),
+          ("dec.0.attn.hc.alpha_post", "-0.44 ± 0.010", _ALPHA), ("dec.0.moe.hc.alpha_pre", "-0.50 ± 0.023", _ALPHA),
+          ("dec.0.moe.hc.alpha_post", "-0.41 ± 0.014", _ALPHA),
+          ("dec.0.moe.body.router.weight", "-0.43 ± 0.019", _ROUTER))),
     # tests/test_conformance_coverage.py's post-norm stack (P420 B1): `x = LN(x + f(x))` twice per block
     *(Miss("post-norm stack class checks", key, measured, _POST_NORM, "todo P0.10.2 'Coverage'")
       for key, measured in ((("step", "blocks.0.n2.weight"), "+1.10 ± 0.045 over L = 2 .. 8 (bound 0)"),

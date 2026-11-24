@@ -1578,7 +1578,8 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
                        seeds: int = 3, first_seed: int = 0, steps: int = 1, device="cpu",
                        gradient_scale: GradientScale | str = GradientScale.INIT,
                        allow_unobservable: bool = False,
-                       init_law: InitLaw | str = InitLaw.GAUSSIAN, seq_len: int | None = None) -> ModuleConformance:
+                       init_law: InitLaw | str = InitLaw.GAUSSIAN, seq_len: int | None = None,
+                       axes: Sequence[str] | None = None) -> ModuleConformance:
     """Measure forward, gradient, and update slopes across traced axes.
 
     ``ratios``: ratios of the trace's base size for every axis, or a mapping of the axes that differ (the rest use
@@ -1598,15 +1599,18 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
     a unit gauge's (`Traced.apply_multipliers`). ``gradient_scale``: the derivation's reading the gradients are
     compared with. They are measured at the first step, so the default is its init reading (CLT sums, activations at
     their init sizes), which `ParamResult.eps_gradient` sizes an onset eps at; the training reading (grown
-    activations, sums training correlates) is one a first step cannot confirm.
+    activations, sums training correlates) is one a first step cannot confirm. ``axes``: the traced axes measured
+    (default: all).
     """
     if steps < 1:
         raise ValueError("module conformance requires at least one optimizer step")
     if isinstance(seeds, bool) or not isinstance(seeds, int) or seeds < 1:
         raise ValueError("module conformance requires a positive integer seed count")
-    axes = list(traced.build_axes)
+    measured_axes, axes = axes, list(traced.build_axes)
     if not axes:
         raise ValueError("the trace has no scaling axes")
+    if measured_axes is not None and (not measured_axes or set(measured_axes) - set(axes)):
+        raise ValueError(f"axes {list(measured_axes)}: not a non-empty selection of the trace's axes {axes}")
     if isinstance(ratios, Mapping) and set(ratios) - set(axes):
         raise ValueError(f"ratios for unknown axes {sorted(set(ratios) - set(axes))}; the trace's axes: {axes}")
     executed_sizes = {}
@@ -1633,7 +1637,7 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
     result.unstepped = dict(derivation.unstepped)
     result.gradient_scale = GradientScale(gradient_scale)
     compared = gradient_reading(derivation, gradient_scale)[0].params       # the eps checks' reading
-    for axis in axes:
+    for axis in axes if measured_axes is None else measured_axes:
         base_size = traced.bases[axis]
         executed_ratios = tuple(size / base_size for size in executed_sizes[axis])
         data, executed, unchecked, result.signal[axis] = _module_measure(

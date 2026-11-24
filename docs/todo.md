@@ -197,7 +197,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **O20 The replica's lr misses along width (findings 2026-11-23).** The decoder router's use changes like
     n^(-0.43 ± 0.02) against 0 (8 seeds, widths 64 .. 256); the derived sign-coherence crossover gives -0.30. The seven
     mHC alpha uses change like n^-0.40 .. n^-0.51 against 0: a small alpha_0 is a hypothesis, the amplitudes and the
-    crossover's place are not derived. All eight cells fail in the coverage map.
+    crossover's place are not derived. All eight cells are listed misses (`tests/known_misses.py`).
   - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset
     ("attainment step undetermined", 125 lists, 33 on a rule's own reading; next, the built fraction and a derived
     attainment step for SGD, P59) and the delta-rule rank hypothesis into O5; an exact moment recursion
