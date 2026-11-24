@@ -34,6 +34,7 @@ from typing import TYPE_CHECKING, Callable
 
 import numpy as np
 
+from . import certified
 from .assumptions import (ATTAINED_STEP_MAGNITUDE, BALANCED_EXPOSURE,
                           CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ROUTED_SELECTION, Choice, ExactRank, Monotonicity,
                           Stated, Structure)
@@ -1747,7 +1748,7 @@ _ONE_TERM = BaseCount("one", "one outer-product term per step", ONE, 1)     # wh
 
 def _meeting(a: BaseCount, b: BaseCount, axis: str) -> float:
     """The ratio along ``axis`` where ``a`` meets ``b`` (their exponents differ)."""
-    return (b.base / a.base) ** (1 / float(a.size.get(axis) - b.size.get(axis)))
+    return certified.product([(Fraction(b.base) / Fraction(a.base), 1 / (a.size.get(axis) - b.size.get(axis)))])
 
 
 class _MissingLagResponse(Exception):
@@ -1849,7 +1850,7 @@ def read_rank(geometry: ParamGeometry, lifted_by: Transform | None) -> RankReadi
                                                                        for term in ends)
     rank: str | ExactRank = "full" if fan else ExactRank.reading(size)
     if not fan and size == ONE and all(term.base == 1 for term in ends):
-        if lifted_by is None or ((bounds := lag_bounds(lifted_by, 1)) is not None and math.isclose(bounds[1], 1)):
+        if lifted_by is None or ((bounds := lag_bounds(lifted_by, 1)) is not None and memoryless(lifted_by, 1)):
             rank = "one"
     derived = tuple((axis, size.get(axis)) for axis in axes)
     crossings = tuple(c for axis, term in limits for c in _crossings(axis, term, terms))
@@ -1977,6 +1978,21 @@ def lag_bounds(transform: Transform, uses: float) -> tuple[float, float] | None:
         if abs(partial - stationary) <= 1e-9 * stationary:
             return low, high
         t += 1
+
+
+LAG_WINDOW = 64     # the steps whose amplitudes `memoryless` reads
+
+
+def memoryless(transform: Transform, uses: float) -> bool | None:
+    """Whether sup_t L_t = 1 (`lag_bounds`): L_t is a sum of squares from lag 0 on, so it is 1 at every step iff the
+    amplitudes of steps 1 to `LAG_WINDOW` (exact rationals of the floats) are zero past the first lag and its square
+    is a_0(1)^2; None where the response is not derived or a_0(1) is 0."""
+    first = transform.lag_response(1, uses)
+    if first is None or first[0] == 0:
+        return None
+    unit = Fraction(first[0]) ** 2
+    return all(sum((Fraction(a) ** 2 for a in transform.lag_response(t, uses)), Fraction(0)) == unit
+               for t in range(1, LAG_WINDOW + 1))
 
 
 @functools.lru_cache(maxsize=1 << 14)       # as `lag_bounds`, which reads it at each R

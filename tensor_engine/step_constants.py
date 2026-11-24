@@ -53,9 +53,11 @@ from __future__ import annotations
 
 import math
 from dataclasses import InitVar, dataclass, field, replace
+from fractions import Fraction
 from typing import TYPE_CHECKING, Callable, Mapping, Sequence
 
 import numpy as np
+from scipy.special import gammaln
 
 from . import constants
 from .assumptions import FIRST_STEP_COHERENCE_RATIOS, GAUSSIAN_BACKWARD_LAW, DataLaw, SpectralProbe, Stated
@@ -85,12 +87,33 @@ GAUSSIAN_ROWS = "gaussian"
 SCALED_ROWS = "scaled gaussian"
 
 
+# a_j = B_2j (2^(1-2j) - 2) / (2j (2j - 1)): log(Gamma(s + 1/2) / (Gamma(s) sqrt(s))) ~ sum_j a_j s^(1-2j)
+RATIO_SERIES = tuple(float(a) for a in (Fraction(-1, 8), Fraction(1, 192), Fraction(-1, 640), Fraction(17, 14336),
+                                        Fraction(-31, 18432), Fraction(691, 180224)))
+RATIO_SERIES_FROM = 12.0
+
+
+def gamma_ratio(s):
+    """Gamma(s + 1/2) / (Gamma(s) sqrt(s)) for s > 0 (an array too), to a relative error of 1e-14 below
+    ``RATIO_SERIES_FROM`` (the log-gamma difference's ulp) and 2e-16 from it: the series' next term, a_7 s^-13, is
+    below 1.3e-16 there (a_j in `RATIO_SERIES`); the log-gamma difference cancels all digits at large s."""
+    s = np.maximum(np.asarray(s, dtype=float), 1e-300)
+    series = s >= RATIO_SERIES_FROM
+    inverse_square = 1.0 / np.where(series, s, 1.0) ** 2
+    odd = sum(a * inverse_square ** (j - 1) for j, a in enumerate(RATIO_SERIES, start=1))
+    log_series = odd * np.sqrt(inverse_square)
+    small = np.where(series, 1.0, s)
+    direct = gammaln(small + 0.5) - gammaln(small) - 0.5 * np.log(small)
+    out = np.exp(np.where(series, log_series, direct))
+    return float(out) if out.ndim == 0 else out
+
+
 def chi_mean(k: float) -> float:
     """E||x|| / sigma for k i.i.d. N(0, sigma^2) coordinates: sqrt(2) Gamma((k + 1) / 2) / Gamma(k / 2), exactly (claim
     `step_norm_mean`, for integer k; a non-integer k is its analytic continuation, used for effective counts)."""
     if k == 1:
         return STEP_NORM_MEAN.value("sign_mean")
-    return math.sqrt(2.0) * math.exp(math.lgamma((k + 1) / 2) - math.lgamma(k / 2))
+    return math.sqrt(k) * gamma_ratio(k / 2)
 
 
 @dataclass(frozen=True)
@@ -415,12 +438,11 @@ def gamma_root_var(k: float, nu: float) -> float:
     nu = 2 (a squared standard Gaussian)."""
     if k <= 0:
         return 0.0
-    if nu <= 1e-12:
+    if nu <= 0:
         return math.sqrt(k)
     if abs(nu - 2.0) < 1e-12:
         return chi_mean(k)
-    shape = k / nu
-    return math.sqrt(nu) * math.exp(math.lgamma(shape + 0.5) - math.lgamma(shape))
+    return math.sqrt(k) * gamma_ratio(k / nu)
 
 
 def varies(x: Stat) -> bool:

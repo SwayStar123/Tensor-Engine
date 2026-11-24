@@ -18,13 +18,12 @@ from dataclasses import dataclass, field, fields, replace
 from typing import Callable, Sequence
 
 import numpy as np
-from scipy.special import gammaln
 
 from .along import INDEPENDENT, Along, fluctuation, of_second, rounded
 from .assumptions import Stated
 from .errors import FirstStepRefused
 from .gaussian_quadrature import normal_stream
-from .step_constants import (GAUSSIAN_ROWS, SCALED_ROWS, Column, GradientLaw, Stat, StepContext, StepRule,
+from .step_constants import (GAUSSIAN_ROWS, SCALED_ROWS, Column, GradientLaw, Stat, StepContext, StepRule, gamma_ratio,
                              _unit_diagonal)
 from .use_kernels import Block, Coherence, Uses
 
@@ -549,13 +548,9 @@ def _group_root(energy: np.ndarray, fourth: np.ndarray, excess: np.ndarray, k: f
     live = m > 1e-100           # energies in units of their mean: a row below this has no energy to read
     # nu capped where a row's energy sits in one draw (nu -> inf): its shape then ~0, as is its root
     nu = np.clip(np.where(live, fourth.mean(0) / np.where(live, m, 1.0) ** 2 - 1.0, 0.0), 0.0, 1e12)
-    # gamma_root_var(s nu, nu) / sqrt(s nu) = Gamma(s + 1/2) / (Gamma(s) sqrt(s)), s = V / (m nu); 1 - 1/(8 s) to
-    # O(s^-2) where s is too large for the log-gamma difference; 1 for nu = 0
+    # gamma_root_var(s nu, nu) / sqrt(s nu) = `gamma_ratio`(s), s = V / (m nu); 1 for nu = 0
     shape = variance / np.where(live, m, 1.0) / np.maximum(nu, 1e-300)
-    small = np.minimum(shape, 1e6)
-    ratio = np.where(shape > 1e6, 1.0 - 1.0 / (8.0 * np.maximum(shape, 1e6)),
-                     np.exp(gammaln(small + 0.5) - gammaln(np.maximum(small, 1e-300)) - 0.5 * np.log(np.maximum(
-                         small, 1e-300))))
+    ratio = gamma_ratio(shape)
     return float(np.mean(np.where(variance > 0, np.sqrt(variance) * ratio, 0.0)))
 
 

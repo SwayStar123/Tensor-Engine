@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 import math
+from fractions import Fraction
 from typing import Mapping
 
 from .assumptions import PAIR_SADDLE, PATH_CURVATURE, ROUNDING_POSITION, GradientScale, Stated
@@ -52,11 +53,13 @@ def momentum_log_growth(log_growth: float, beta: float, decay: float = 0.0) -> f
         raise ValueError("heavy-ball momentum needs 0 <= beta < 1")
     if not 0 <= decay < 1:
         raise ValueError("decoupled decay needs 0 <= lr wd < 1")
-    s = 1 + beta + math.expm1(log_growth) - decay
-    discriminant = s * s - 4 * beta * (1 - decay)
+    x, e = Fraction(math.expm1(log_growth)), 1 - Fraction(beta)
+    y, d = x - e - Fraction(decay), x - e * Fraction(decay)
+    discriminant = y * y + 4 * d        # exact: its sign separates the complex roots
     if discriminant < 0:
         return 0.5 * math.log(beta * (1 - decay))
-    return math.log((s + math.sqrt(discriminant)) / 2)
+    root = math.sqrt(discriminant)
+    return math.log1p((float(y) + root) / 2 if y >= 0 else float(2 * d) / (root - float(y)))     # no cancellation
 
 
 def reordered_sum_seed(u: float, terms: int, coherent: bool) -> float:
