@@ -329,8 +329,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       `check_rank_one` reads 4;
     - R20: a token-mixing primitive (a learned map over positions);
     - R21: an expert-choice routing primitive (top-k over tokens per expert, capacity T·k/E);
-    - C1: attention's rules along heads at fixed head_dim differ between the (width, heads) and (head_dim, heads)
-      traces (findings 2026-11-24; `test_frontend_cases_heads.py`, strict xfail); `attend._grows_apart` is per-axis;
     - U: `certify`'s `_carriers` is an unbudgeted search (NP-hard in general); `Space._prove` raises past `MAX_LPS`;
       the U-Net's `undetermined()` takes ~14 min;
     - timm's fused qkv vs `nn.MultiheadAttention`: Adam eps n^-5/4 vs n^-3/4 on the fused projection (unexplained).

@@ -1,34 +1,47 @@
-"""Attention traced along width and heads together, its per-head size width / heads a two-axis monomial
-(`tests/frontend_cases_heads.py`)."""
+"""Models traced along width and heads together, their per-head size width / heads a two-axis monomial, against the
+same models traced along head_dim and heads (`tests/frontend_cases_heads.py`)."""
 import pytest
 
 from tensor_engine import ADAM, derive_for, parameterize, trace
+from tensor_engine.assumptions import HEAD_AVERAGED_SCORES
 from tensor_engine.exponents import Mono, _groups, normal, without_axes
 from tests.cached import cache
-from tests.frontend_cases_heads import Fused, Plain, Scores, example
+from tests.frontend_cases_heads import Fused, Grouped, Scores, example
 from tests.test_frontend_cases import COEFFICIENTS
 
 WIDTH, HEADS, HEAD_DIM = (32, 64), (2, 4), (16, 32)
 ATTENTION = [Scores, Fused]
+MODELS = [*ATTENTION, Grouped]      # Grouped: heads change the graph without attention
 
 
-def coefficients(build, axes):
-    d = derive_for(trace(build, example, None, {"x": "BTF"}, axes=axes).graph, ADAM)
+def derivation(build, axes):
+    return derive_for(trace(build, example, None, {"x": "BTF"}, axes=axes).graph, ADAM)
+
+
+def coefficients(d):
     return {(name, c): getattr(rule, c) for name, rule in parameterize(d, ADAM).items() for c in COEFFICIENTS}
 
 
 @cache
-def along(cls, axes):
-    """``cls``'s coefficients along ``axes`` of width, heads (each at its base size where not an axis)."""
+def along_derivation(cls, axes):
+    """``cls``'s derivation along ``axes`` of width, heads (each at its base size where not an axis)."""
     sizes = {"width": WIDTH, "heads": HEADS}
-    return coefficients(lambda **grown: cls(**{"width": WIDTH[0], "heads": HEADS[0], **grown}),
-                        {axis: sizes[axis] for axis in axes})
+    return derivation(lambda **grown: cls(**{"width": WIDTH[0], "heads": HEADS[0], **grown}),
+                      {axis: sizes[axis] for axis in axes})
 
 
 @cache
+def per_head_derivation(cls):
+    """``cls``'s derivation along head_dim and heads, its width their product."""
+    return derivation(lambda head_dim, heads: cls(head_dim * heads, heads), {"head_dim": HEAD_DIM, "heads": HEADS})
+
+
+def along(cls, axes):
+    return coefficients(along_derivation(cls, axes))
+
+
 def per_head(cls):
-    """``cls``'s coefficients along head_dim and heads, its width their product."""
-    return coefficients(lambda head_dim, heads: cls(head_dim * heads, heads), {"head_dim": HEAD_DIM, "heads": HEADS})
+    return coefficients(per_head_derivation(cls))
 
 
 def in_head_coordinates(scale):
@@ -39,32 +52,11 @@ def in_head_coordinates(scale):
                         for g in _groups(scale)))
 
 
-def differing(cls):
-    """The (parameter, coefficient) cells whose (width, heads) value is not the (head_dim, heads) one."""
-    theirs = per_head(cls)
-    return {cell: (str(mine), str(theirs[cell])) for cell, mine in along(cls, ("width", "heads")).items()
-            if in_head_coordinates(mine) != theirs[cell]}
-
-
 def exponent(scale, rates):
     return scale.at(rates) if hasattr(scale, "at") else scale
 
 
-def on_ray(cls, heads):
-    """The cells whose exponents differ along width at rate 1 with heads at rate ``heads`` (head_dim at 1 - heads),
-    with (the (width, heads) exponent, the (head_dim, heads) one): a generator of the cone where every traced extent
-    is at least 1 (0: heads fixed, 1: head_dim fixed)."""
-    theirs = per_head(cls)
-    out = {}
-    for cell, mine in along(cls, ("width", "heads")).items():
-        pair = (exponent(mine, {"width": 1, "heads": heads}),
-                exponent(theirs[cell], {"head_dim": 1 - heads, "heads": heads}))
-        if pair[0] != pair[1]:
-            out[cell] = pair
-    return out
-
-
-@pytest.mark.parametrize("cls", ATTENTION)
+@pytest.mark.parametrize("cls", MODELS)
 @pytest.mark.parametrize("axis, other", [("width", "heads"), ("heads", "width")])
 def test_width_and_heads_together_give_each_axis_its_own_derivation(cls, axis, other):
     """Along one axis at the other's base size, the joint rules are that axis's alone."""
@@ -73,26 +65,33 @@ def test_width_and_heads_together_give_each_axis_its_own_derivation(cls, axis, o
     assert joint == along(cls, (axis,))
 
 
-def test_the_change_of_coordinates_holds_without_attention():
-    assert differing(Plain) == {}
+@pytest.mark.parametrize("cls", MODELS)
+def test_the_rules_carry_heads(cls):
+    """Heads change each model's rules beyond its width, so the agreements below are not vacuous."""
+    rules = along(cls, ("width", "heads")).values()
+    assert any(hasattr(scale, "at") and without_axes(scale, "heads") != scale for scale in rules)
+
+
+@pytest.mark.parametrize("cls", MODELS)
+@pytest.mark.parametrize("heads", [0, 1])
+def test_the_coordinates_agree_on_the_shared_rays(cls, heads):
+    """Along width at rate 1 and heads at ``heads`` (head_dim at 1 - heads), the generators of the cone where head_dim
+    does not shrink (0: heads fixed, 1: head_dim fixed), the (width, heads) and (head_dim, heads) rules agree."""
+    mine, theirs = along(cls, ("width", "heads")), per_head(cls)
+    assert ({cell: exponent(scale, {"width": 1, "heads": heads}) for cell, scale in mine.items()}
+            == {cell: exponent(scale, {"head_dim": 1 - heads, "heads": heads}) for cell, scale in theirs.items()})
+
+
+@pytest.mark.parametrize("cls", MODELS)
+def test_the_rules_agree_under_the_change_of_coordinates(cls):
+    """The (width, heads) rules read in head coordinates, on the cone where head_dim does not shrink, are the
+    (head_dim, heads) ones."""
+    mine = {cell: in_head_coordinates(scale) for cell, scale in along(cls, ("width", "heads")).items()}
+    assert mine == per_head(cls)
 
 
 @pytest.mark.parametrize("cls", ATTENTION)
-def test_attention_rules_agree_along_width_at_fixed_heads(cls):
-    assert on_ray(cls, 0) == {}
-
-
-@pytest.mark.parametrize("cls", ATTENTION)
-def test_where_the_coordinates_disagree_the_width_heads_rules_carry_no_heads(cls):
-    """The stated cause of the miss below: each differing cell's (width, heads) exponent along heads at a fixed
-    head_dim is its exponent along width alone."""
-    joint = along(cls, ("width", "heads"))
-    assert all(mine == exponent(joint[cell], {"width": 1}) for cell, (mine, _) in on_ray(cls, 1).items())
-
-
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="along heads at a fixed head_dim the (width, heads) rules carry no heads, "
-                   "the (head_dim, heads) ones do: Scores q eps, k init_std; Fused in_proj and out_proj init_std, lr, "
-                   "eps, weight_decay (findings)")
-@pytest.mark.parametrize("cls", ATTENTION)
-def test_attention_rules_agree_along_heads_at_fixed_head_dim(cls):
-    assert on_ray(cls, 1) == {}
+def test_head_averaged_scores_are_stated_in_both_coordinates(cls):
+    """Heads grow at a fixed head_dim on a ray of either trace, though along no axis of the (width, heads) one."""
+    assert HEAD_AVERAGED_SCORES in along_derivation(cls, ("width", "heads")).stated
+    assert HEAD_AVERAGED_SCORES in per_head_derivation(cls).stated
