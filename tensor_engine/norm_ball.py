@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 from typing import TYPE_CHECKING
 
-from .assumptions import NotDerived, Stated
+from .assumptions import NotDerived, Stated, Unverifiable
 from .exponents import mono_max
 
 if TYPE_CHECKING:
@@ -98,14 +98,14 @@ def ball_effects(graph: Graph, scales: dict[str, ParamScales]) -> tuple[list[Not
             stated.append(Stated("norm ball inactive", f"{name}: the columns' {ball.p:g}-norm shrinks along every one "
                                  f"of the graph's scaling axes, so the radius {ball.radius:g} clips nothing at large "
                                  "sizes; whether it clips at the base sizes (the radius against the tuned base "
-                                 f"constants) is not determined, {untransferred}"))
+                                 f"constants) is not determined, {untransferred}", unverifiable=Unverifiable.LIMIT))
         else:
             shrinking = any(norm.get(a) < 0 for a in axes)
             stated.append(Stated("norm ball clips at most O(1)", f"{name}: the columns' {ball.p:g}-norm is Theta(1) "
                                  f"along some of the graph's scaling axes against the radius {ball.radius:g}, so the "
                                  "ball clips by at most an O(1) factor and the exponents are unchanged; whether it "
                                  "clips (the radius against the tuned base constants) is not determined"
-                                 + (f", {untransferred}" if shrinking else "")))
+                                 + (f", {untransferred}" if shrinking else ""), unverifiable=Unverifiable.LIMIT))
     return issues, stated
 
 

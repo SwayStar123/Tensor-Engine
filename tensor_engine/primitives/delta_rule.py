@@ -33,7 +33,7 @@ from itertools import combinations
 
 from .. import coordinates, provenance, rulelang, rules
 from ..assumptions import (ACTIVATION_ALIGNMENT, JOINT_CAPTURE_INDEPENDENCE, TRAINED_GAIN_READING, Coherence, JointLaw,
-                           Stated)
+                           Stated, Unverifiable)
 from .. import claims as claim_registry
 from ..capture import Law, averaged
 from ..exponents import ONE, Mono, Scale, is_envelope, mono_max, mono_min
@@ -66,7 +66,7 @@ UNCORRELATED_SCORES = Stated(
     "Once trained they are read aligned (`TRAINED_MEMORY`). With "
     "q and k one tensor the key sum is read aligned at every position: exact at its own (claims.DELTA_RULE_SELF_READ), "
     "at the others while the keys' Gram across positions is Theta(1), an upper bound for keys reading only inputs "
-    "whose features grow")
+    "whose features grow", unverifiable=Unverifiable.IDEALISED)
 
 EFFECTIVE_MEMORY = Stated(
     "effective memory",
@@ -83,7 +83,7 @@ EFFECTIVE_MEMORY = Stated(
     "biased keys, a per-channel decay, and trained keys (no dimension-only ceiling: perpendicular keys reach T), "
     "read at the init horizon. An erasing scan's decay horizon also needs theta in [0, 2] "
     "(claims.DELTA_RULE_DECAY_WEIGHTS (2))",
-    consequence=("delta_rule_state_bound",))
+    consequence=("delta_rule_state_bound",), unverifiable=Unverifiable.LIMIT)
 
 FIRST_ORDER_CHANGE = Stated(
     "first-order change",
@@ -104,7 +104,7 @@ GRADIENT_INDEPENDENCE = Stated(
     "the delta rule's backward sums over the key and value channels and the memory are read with the output gradient "
     "independent of its state and scores at init (CLT sums) and completely aligned with them in training (over a "
     "growing memory an upper bound, `TRAINED_MEMORY`); a real backward pass computes the gradient from a forward pass "
-    "that used them")
+    "that used them", unverifiable=Unverifiable.IDEALISED)
 
 TRAINED_MEMORY = Stated(
     "trained memory alignment",
@@ -113,7 +113,7 @@ TRAINED_MEMORY = Stated(
     "and an L2 projection of its terms onto one common component whose size and the residual sum's second moment are "
     "bounded uniformly along the scaling: sqrt(H2) with no common component, H1 with one of order 1, "
     "sqrt(H2 + H1^2 / d) with one of order d^-1/2. Input geometry alone does not fix it, and the diffuse "
-    "averaged-loss classification is open")
+    "averaged-loss classification is open", unverifiable=Unverifiable.TRAINING)
 
 POOLED_GATE_ENERGY = Stated(
     "pooled gate energy",
@@ -123,7 +123,7 @@ POOLED_GATE_ENERGY = Stated(
     "channel laws wherever its producer's input covariance has a fixed effective rank (a fixed-size input, a "
     "fixed-rank bottleneck: P54's rank law): the energy is a mean over channels of geometric sums sum_t g_c^t, above "
     "the pooled one by convexity (Jensen), and the pooled Gaussian reading of the channels' scale mixture moves g "
-    "itself, so the constant can be off either way")
+    "itself, so the constant can be off either way", unverifiable=Unverifiable.IDEALISED)
 
 INDEPENDENT_INPUTS = Stated(
     "independent scan inputs",
@@ -131,13 +131,13 @@ INDEPENDENT_INPUTS = Stated(
     "channels exchangeable (E[k k^T] isotropic); stated unless every slot reads its own dense source or one shared "
     "only through maps of growing fan-in (`independent_inputs`). A fixed-size source or bottleneck leaves the keys "
     "anisotropic of rank <= its size and the slots correlated at each position (`mixer(True)` keys from in = 2: "
-    "+2.9% energy, tests/test_channel_law_breakit.py)")
+    "+2.9% energy, tests/test_channel_law_breakit.py)", unverifiable=Unverifiable.IDEALISED)
 
 CHANNEL_COUPLING = Stated(
     "erasure channel coupling",
     "with erasure a per-channel decay's channels couple through E[beta^2 (k^T M k) k k^T] (M = Diag(E[alpha_c^2] "
     "sigma_c)), which `DeltaRule.predict` reads at the channel law's mean: exact for one law or a scalar decay, else "
-    "the head's dk channels' fluctuation about the law is dropped")
+    "the head's dk channels' fluctuation about the law is dropped", unverifiable=Unverifiable.IDEALISED)
 
 INTEGRABLE_READ = Stated(
     "integrable normalised read",
@@ -150,7 +150,8 @@ INTEGRABLE_READ = Stated(
     "the others'; tests/test_tp_primitives.py::"
     "test_a_normalised_first_position_read_has_an_infinite_second_moment_gradient), and a rule that is linear in the "
     "gradient (SGD) sized from the bulk over-steps those heads. At a width-free mean square the norm keeps its eps: "
-    "each head's gradient is at most eps^-1/2 times its cotangent, so their mean square over the heads converges")
+    "each head's gradient is at most eps^-1/2 times its cotangent, so their mean square over the heads converges",
+    unverifiable=Unverifiable.IDEALISED)
 
 
 def effective_memory(seq: Mono, key: Mono, decay: bool, erase: bool) -> Scale:
@@ -293,7 +294,7 @@ WRITE_ERASURE_NONCANCELLATION = Stated(
     "do not cancel; the two paths tie in exponent for L2 keys and sigmoid beta, and the beta gradient is the "
     "prediction error (G^T k) . (v - X^T k), which the rule's inner regression reduces. It fails in particular when q "
     "is k and beta ||k||^2 = 1 identically (no write strength, a unit key): then o_t = v_t and the key's gradient is "
-    "zero (claims.DELTA_RULE_SELF_READ; reported, `DeltaRule.issues`)")
+    "zero (claims.DELTA_RULE_SELF_READ; reported, `DeltaRule.issues`)", unverifiable=Unverifiable.LIMIT)
 
 
 def _shared(op, slot: str, law) -> frozenset:

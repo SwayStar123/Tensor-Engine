@@ -12,7 +12,7 @@ from decimal import Decimal
 from fractions import Fraction
 from functools import cache
 
-from .assumptions import Stated
+from .assumptions import Stated, Unverifiable
 from .errors import DerivationError
 from .exponents import Mono
 from .graph import Dim, Op, Tensor
@@ -23,7 +23,8 @@ UNIT_CROSSOVER_CONSTANT = Stated(
     "Where a claim does not fix its terms' constants (no `Claim.term_constants`), or its leading and dropped terms "
     "differ in an argument that is not a count (a scale, a built share), that part of a crossover is read at 1: the "
     "terms are taken equal where their exponent readings are, with every count at its base value and every other "
-    "argument at 1. It locates where a derived exponent is measurable, not the exponent.")
+    "argument at 1. It locates where a derived exponent is measurable, not the exponent.",
+    unverifiable=Unverifiable.IDEALISED)
 
 Key = tuple[str, str]      # (quantity, tensor): a derivation row
 # the optimizer steps a crossover bounds: every one, the first only, or the later ones only (the rank reading's, whose
@@ -180,12 +181,12 @@ CROSSOVER_PROBE = Stated(
     "the probes and linear over the small ones, so their signs give its direction and their common slope its "
     "coefficient; a raised sweep that does not settle is hopped (`CYCLE_RATE`), or, where its rows do not grow "
     "periodically, read for its sign only. Where the two small probes move a row by different amounts (a breakpoint), "
-    "the coefficient is not derived.")
+    "the coefficient is not derived.", unverifiable=Unverifiable.IDEALISED)
 CYCLE_RATE = Stated(
     "crossover cycle rate",
     "A raised probe lifting a cycle of gain 1 has no fixed point; hopped from the derived one, a row on the cycle "
     "grows by mu per hop, recorded by convention as its coefficient. The row sums its passes through the cycle "
-    "(`PATH_MIX`), whose law reads the gaps, not mu.")
+    "(`PATH_MIX`), whose law reads the gaps, not mu.", unverifiable=Unverifiable.IDEALISED)
 PATH_MIX = Stated(
     "crossover path mix",
     "A tied or cyclic row (`Reach.mixed`) sums paths V_i, each reading every crossover k reaching the row (a tie's "
@@ -201,7 +202,7 @@ PATH_MIX = Stated(
     "test may fail a correct mix. a = |sum_i V_i|^2 at the asymptote is positive only where the paths do not cancel "
     "there; the omitted orders bias a, unsigned, and that bias is not in the t-test's threshold. "
     "A tie from a hard min or max switching within the measured widths is not such a mix; the probe cannot tell it "
-    "apart (stated, not checked).")
+    "apart (stated, not checked).", unverifiable=Unverifiable.LIMIT)
 
 
 @dataclass(frozen=True)

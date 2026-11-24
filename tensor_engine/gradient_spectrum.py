@@ -54,7 +54,7 @@ from fractions import Fraction
 
 import numpy as np
 
-from .assumptions import Stated
+from .assumptions import Stated, Unverifiable
 
 GAUSSIAN_GRADIENT = Stated(
     "gaussian_rotated_gradient",
@@ -62,7 +62,7 @@ GAUSSIAN_GRADIENT = Stated(
     "power-law spectra i^-a with width-independent a, independent over positions and steps, the statistics' "
     "eigenbasis identifies the leading directions (n_eff >~ n^(1-a)), and the spread exponent is that of the "
     "participation ratio of the rotated energy (gradient_spectrum.spread_exponent). The decay exponents are structural "
-    "inputs, not derived.", gradient_rank=True)
+    "inputs, not derived.", gradient_rank=True, unverifiable=Unverifiable.IDEALISED)
 
 
 def power_law(n: int, decay: float) -> np.ndarray:

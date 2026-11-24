@@ -14,7 +14,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-from .assumptions import Stated
+from .assumptions import Stated, Unverifiable
 from .claims import LINEAR_INIT_COHERENT
 from .graph import Graph, Op
 from .init_law import ENTRY_KURTOSIS, InitLaw
@@ -31,7 +31,7 @@ OWN_ROW = Stated(
     "head on a stream holding its token's embedding, `own_rows`): its input read as c times that use's output plus "
     "parts uncorrelated with the rows, c deterministic (exact in the width limit; a norm's spread and LayerNorm's "
     "centring are O(1/n)); its init mean square is `claims.LINEAR_INIT_COHERENT`'s, averaged over the outputs",
-    consequence=("linear_init_coherent",))
+    consequence=("linear_init_coherent",), unverifiable=Unverifiable.LIMIT)
 
 
 @dataclass(frozen=True)

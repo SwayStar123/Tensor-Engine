@@ -21,7 +21,7 @@ import numpy as np
 from scipy.special import gammaln
 
 from .along import INDEPENDENT, Along, fluctuation, of_second, rounded
-from .assumptions import Stated
+from .assumptions import Stated, Unverifiable
 from .errors import FirstStepRefused
 from .gaussian_quadrature import normal_stream
 from .step_constants import (GAUSSIAN_ROWS, SCALED_ROWS, Column, GradientLaw, Stat, StepContext, StepRule,
@@ -42,7 +42,7 @@ LATENT_QUADRATURE = Stated(
     "exchangeable entries, not bounded otherwise; given the common draw the uses' energies are Gamma-matched, one-hot "
     "columns read at the draws' mean, and the function-space factors of the uses' coherence averaged over the draws "
     "weighted by their gradient energy at the mixed step (`ParamStep.drawn`: their covariance with the energies' "
-    "mixing not carried), none of these errors bounded")
+    "mixing not carried), none of these errors bounded", unverifiable=Unverifiable.IDEALISED)
 REPLICAS, POINTS, MAX_POINTS = 8, 8, 64      # scramblings, and the groups of each, doubled up to the most
 GROUP = 8                   # per-use draws given one common draw
 # the largest relative standard error (one SE) of a gain over the latent: a policy, not derived. Its 95% interval

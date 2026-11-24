@@ -8,7 +8,7 @@ from typing import Literal, get_args
 import numpy as np
 
 from .. import lineage, provenance, rulelang
-from ..assumptions import INPUT_PROPORTIONAL_UPDATE, GradientScale, Stated, CONTRACTED_CONCAT_AXIS
+from ..assumptions import INPUT_PROPORTIONAL_UPDATE, GradientScale, Stated, CONTRACTED_CONCAT_AXIS, Unverifiable
 from ..capture import join_scaled, leading_indices
 from ..counts import largest_count
 from ..errors import DerivationError, LimitRefusal
@@ -43,7 +43,8 @@ CONCAT_PARTS = Stated(
     "concat parts as one law",
     "feature parts of one mean square are read as one law: their mean absolute values, kurtoses and use correlations "
     "are averaged over the features (exact for second moments; a sign step reads each column's own), and their use "
-    "correlations' random parts are one draw (the parts derive from the same inputs)")
+    "correlations' random parts are one draw (the parts derive from the same inputs)",
+    unverifiable=Unverifiable.IDEALISED)
 
 
 Along = Literal["features", "positions"]

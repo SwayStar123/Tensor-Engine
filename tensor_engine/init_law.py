@@ -16,7 +16,7 @@ from __future__ import annotations
 import functools
 from typing import Callable
 
-from .assumptions import Choice, Stated
+from .assumptions import Choice, Stated, Unverifiable
 from .errors import DerivationError
 
 ZERO_MEAN_ALPHA = 1e-9      # `base_law`'s per-parameter false-detection rate under i.i.d. zero-mean Gaussian entries
@@ -105,7 +105,8 @@ def stated(law: InitLaw | str, graph) -> tuple[Stated, ...]:
             "law, so every limit read through them, the whole forward pass when they are the input map, holds for "
             "the Gaussian init only" if vectors else "")
     return (Stated("uniform init law" if law == InitLaw.UNIFORM else "orthogonal init law",
-                   f"{cover}{tail}; no derived exponent depends on the law"), *_uncertified(graph))
+                   f"{cover}{tail}; no derived exponent depends on the law",
+                   unverifiable=Unverifiable.LIMIT), *_uncertified(graph))
 
 
 def _uncertified(graph) -> tuple[Stated, ...]:
@@ -165,10 +166,11 @@ def plan_stated(plan) -> tuple[Stated, ...]:
         out.append(Stated("module init kept", f"{kept}: the base init is not read as an i.i.d. zero-mean draw "
                           "(deterministic, a detected mean, or detected dependence): the module's own tensor is kept, "
                           "rescaled as a whole to the rule's RMS; only fixed fan-in parameters reach this (the engine's "
-                          "init claims, zero-mean i.i.d. entries, do not cover it)"))
+                          "init claims, zero-mean i.i.d. entries, do not cover it)",
+                          unverifiable=Unverifiable.IDEALISED))
     if redrawn:
         out.append(Stated("module init redrawn", f"{redrawn}: read as zero-mean random draws by the two-seed test (F "
                           f"test at {ZERO_MEAN_ALPHA:g}, null: i.i.d. zero-mean Gaussian entries); redrawn from the "
                           "init law at the rule's std, so dependence between the module's entries (e.g. torch's "
-                          "orthogonal_) is not kept"))
+                          "orthogonal_) is not kept", unverifiable=Unverifiable.IDEALISED))
     return tuple(out)

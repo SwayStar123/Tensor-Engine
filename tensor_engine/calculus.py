@@ -34,9 +34,8 @@ from typing import TYPE_CHECKING, Callable
 
 import numpy as np
 
-from .assumptions import (ATTAINED_STEP_MAGNITUDE, BALANCED_EXPOSURE,
-                          CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ROUTED_SELECTION, Choice, ExactRank, Monotonicity,
-                          Stated, Structure)
+from .assumptions import (ATTAINED_STEP_MAGNITUDE, BALANCED_EXPOSURE, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,
+                          ROUTED_SELECTION, Choice, ExactRank, Monotonicity, Stated, Structure, Unverifiable)
 from .capture import Law
 from .crossover import BaseCount, Crossover
 from .claims import (ADAM_DAMPING, ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE,
@@ -966,7 +965,7 @@ SHARED_DAMPING = Stated(
     "One eps (an optimizer group has one) added to quantities of different scales (a graft's parts', a post-moment's "
     "sqrt(V) and its inner's) tracks the smallest of them on every ray, so it exceeds none and the larger quantities' "
     "damping vanishes against them. The rules hold for the base constant at which the damping is a guard (a damped "
-    "Newton-Schulz is linear, not orthogonalising).")
+    "Newton-Schulz is linear, not orthogonalising).", unverifiable=Unverifiable.LIMIT)
 
 
 def falling_step_cap(degree: int, power: int, k: float) -> float:
@@ -987,7 +986,7 @@ FALLING_STEP = Stated(
     "exponents hold, and the largest step over the training-scale one is the constant `falling_step_cap(d, p, k)` for a "
     "step damped like Shampoo's (x (x^p + eps)^((d - 1) / p) per direction x), k = eps over the damped quantity per "
     "direction at the training scale (c r for eps = c ||G||_F^2 on a flat rank-r gradient: large where c r is small); "
-    "another damping shape is capped without this number")
+    "another damping shape is capped without this number", unverifiable=Unverifiable.TRAINING)
 
 
 @dataclass(frozen=True)
@@ -1066,7 +1065,7 @@ FACTORED_SECOND_MOMENT = Stated(
     "factored second moment tracks g^2",
     "Adafactor's V = R C^T / sum R is G o G for a rank-one gradient (the step: Adam's sign outer product); for several "
     "uses the step D_r G D_c has O(1) entries unless a row or column holds a vanishing share of g^2 (a heuristic), and "
-    "the uses dilute its action as a sign step's.")
+    "the uses dilute its action as a sign step's.", unverifiable=Unverifiable.LIMIT)
 BLOCK_SECOND_MOMENT = Stated(
     "second-moment blocks are dense",
     "Adam-mini's step m / sqrt(mean over the block of g^2) has O(1) entries when the gradient is dense on each block, "
@@ -1237,12 +1236,12 @@ SIGN_MONOTONICITY = Monotonicity(True, Stated(
     "sign monotone",
     "Sign(A) is a subgradient of the l1 norm (|Sign(A)|_inf <= 1, <Sign(A), A> = |A|_1), so by the l1 / l-infinity "
     "duality |B|_1 >= <Sign(A), B> = |A|_1 + <Sign(A), B - A>; exchanging A and B and adding gives "
-    "<Sign(A) - Sign(B), A - B> >= 0."))
+    "<Sign(A) - Sign(B), A - B> >= 0.", unverifiable=Unverifiable.IDEALISED))
 LINE_MONOTONICITY = Monotonicity(True, Stated(
     "unit lines monotone",
     "Each line u / (|u| + eps) is the gradient of the convex phi(u) = |u| - eps log(1 + |u| / eps) (at eps = 0 a "
     "subgradient of the sum of line norms, the dual of the largest line norm), so a step of unit lines is the gradient "
-    "of a convex function: monotone."))
+    "of a convex function: monotone.", unverifiable=Unverifiable.IDEALISED))
 
 
 @dataclass(frozen=True)
@@ -1561,20 +1560,20 @@ FLAT_SPECTRUM = Stated(
     "in part (the upper half for any spectrum, the lower half under the saturated branch's hypothesis); nothing is "
     "proved for calculus.Rotated.",
     consequence=("muon_operator_norm", "muon_rank_cap", "newton_schulz_spectral", "newton_schulz_band"),
-    gradient_rank=True)
+    gradient_rank=True, unverifiable=Unverifiable.LIMIT)
 FLAT_GRADIENT_SPECTRUM = Stated(
     "flat_gradient_spectrum",
     "A gradient block of rank R has its Frobenius norm spread evenly over its r = min(R, b_in, b_out) singular values "
     "(claims.FLAT_SINGULAR_VALUE), which Shampoo maps (s -> s^p, p != 0); a decaying gradient spectrum breaks it like "
     "Muon's flat spectrum.",
-    consequence=("flat_singular_value",), gradient_rank=True)
+    consequence=("flat_singular_value",), gradient_rank=True, unverifiable=Unverifiable.LIMIT)
 SPECTRUM_SIZED_EPS = Stated(
     "spectrum_sized_eps",
     "A step mapping every undamped singular value to one (two-sided SOAP, U diag(s / (s + eps)) V^T; Shampoo at "
     "e_left + e_right = 1/2) reads no spectrum, but its eps is sized at the singular value of a gradient block whose "
     "Frobenius norm spreads evenly over its r singular values (claims.FLAT_SINGULAR_VALUE): a decaying spectrum moves "
     "which singular values it damps (tests/test_soap_premises.py).",
-    consequence=("flat_singular_value",))
+    consequence=("flat_singular_value",), unverifiable=Unverifiable.LIMIT)
 FULL_RANK_GRADIENT = Stated(
     "full_rank_gradient",
     "Each step's gradient has rank R >= every fan: uses per step at least both fans, inputs and backward signals "
@@ -1630,7 +1629,7 @@ RANK_READING = Stated(
     "crossover (`Derivation.crossovers`) a term of larger exponent is still the smaller: the derived exponents hold "
     "above it, and finite sizes below it follow that term's regime; a shrinking R (a routed share) holds until it "
     "falls below one term per step (`ROUTED_SELECTION`). Read at step one (one lag); past it the momentum history "
-    "lifts R (`LAG_LIFT`).", gradient_rank=True)
+    "lifts R (`LAG_LIFT`).", gradient_rank=True, unverifiable=Unverifiable.LIMIT)
 
 LAG_LIFT = Stated(
     "lag lift",
@@ -1638,7 +1637,7 @@ LAG_LIFT = Stated(
     "(`Transform.lag_response`), within [min(1, inf_t L_t), sup_t L_t] of its partial counts (`lag_bounds`); each "
     "side's crossing is the more conservative end's. Premise: the lags bring fresh directions while L R is below the "
     "term it meets. Without a per-lag response L is undetermined and each crossing R could move is unknown.",
-    gradient_rank=True)
+    gradient_rank=True, unverifiable=Unverifiable.TRAINING)
 
 INPUT_SET_DRIFT = Stated(
     "input set drift",
@@ -1646,7 +1645,7 @@ INPUT_SET_DRIFT = Stated(
     "across the momentum window, so the lags' inputs span more than V directions (measured on tanh(W_in E[tok]): "
     "||O||_F^2 up to x3 over the horizon at a large lr); where it is a term its crossings past step one are unknown, "
     "like an undetermined lift's. A cap on fixed inputs (a lookup through parameter-free ops) holds at every step.",
-    gradient_rank=True)
+    gradient_rank=True, unverifiable=Unverifiable.TRAINING)
 
 
 @dataclass(frozen=True)
@@ -2058,7 +2057,7 @@ POST_FILTER_NORMALISATION_MEMORY = Stated(
     "Updates normalised after their momentum filter use the transform's declared fixed or horizon memory. "
     "Their batch/duration factors require the transform's own centred stationary averaged response and "
     "integrated covariance, which are not derived here; Adam's centred-response condition does not transfer, "
-    "and a sign update has zero susceptibility for Rademacher noise.")
+    "and a sign update has zero susceptibility for Rademacher noise.", unverifiable=Unverifiable.TRAINING)
 
 DAMPING_ABOVE_ROUNDOFF = Stated(
     "damping_above_roundoff",
@@ -2103,14 +2102,14 @@ UNCERTIFIED_INPUT_CAPTURE = Stated(
     "kappa_in = H_U / tr(C_in) = Theta(1) for the executed update U (scale divided out) and its input second moment "
     "C_in, stated without a certificate: the step is not the one Muon's certified capture describes (a graft's norm "
     "part, a manifold's retraction, the exact polar factor). kappa_in is scale-free: it does not include `attained "
-    "step magnitude`.")
+    "step magnitude`.", unverifiable=Unverifiable.LIMIT)
 ORTHOGONAL_INPUT_CAPTURE = Stated(
     "orthogonal input-covariance capture",
     "The learning-rate width exponent assumes kappa_in = Theta(1) (`uncertified input capture`) for the executed "
     "damped Newton-Schulz update; kappa_in ~ n^-z corrects it by +z/2. Its derived value carries the damping "
     "(`damped normalisation floor`), so it includes `attained step magnitude`. Each parameter's own-input, "
     "population, persistence and depth obligations are derived or stated in `Derivation.capture` (`capture.py`).",
-    entails=(ATTAINED_STEP_MAGNITUDE, UNCERTIFIED_INPUT_CAPTURE))
+    entails=(ATTAINED_STEP_MAGNITUDE, UNCERTIFIED_INPUT_CAPTURE), unverifiable=Unverifiable.LIMIT)
 
 ORTHOGONAL_MOMENTUM = 0.95      # Muon's fixed Nesterov momentum
 
@@ -2401,7 +2400,7 @@ def _swapped(block):
 DECLARED_MOMENTUM_FILTER = Stated(
     "declared momentum filter",
     "A non-executed transform's first-moment filter is declared, not checked against an execution "
-    "(`sde.schedule` reads it).")
+    "(`sde.schedule` reads it).", unverifiable=Unverifiable.IDEALISED)
 
 
 @dataclass(frozen=True)
@@ -2592,13 +2591,15 @@ DEGENERATE_EIGENBASIS = Stated(
     "non-square first step, the null space) by roundoff, so a gradient reaching it is normalised per coordinate of an "
     "arbitrary basis and the step is no exact function of L, R, the gradient and eps (tests/test_grades.py). Another "
     "basis re-mixes O(1) entries within the space, which changes no exponent only while the damping sits above the "
-    "roundoff the gradient leaves there (`DAMPING_ABOVE_ROUNDOFF`).", gradient_rank=True)
+    "roundoff the gradient leaves there (`DAMPING_ABOVE_ROUNDOFF`).", gradient_rank=True,
+    unverifiable=Unverifiable.LIMIT)
 EIGENBASIS_DIAGONAL_GRADIENT = Stated(
     "eigenbasis_diagonal_gradient",
     "The gradient is diagonal in the statistics' eigenbases to within eps: signal-dominated over the second moment's "
     "1 / (1 - beta2) steps and the refresh window (`every`). Off-diagonal rotated noise above eps makes SOAP's step "
     "dense, sqrt(r) above U V^T in the operator, and a cached inverse root (Shampoo) amplifies a fresh direction; that "
-    "noisy regime is not derived (tests/test_soap_premises.py).", gradient_rank=True)
+    "noisy regime is not derived (tests/test_soap_premises.py).", gradient_rank=True,
+    unverifiable=Unverifiable.TRAINING)
 
 
 @dataclass(frozen=True)
@@ -3303,7 +3304,7 @@ TANGENT_STEP = Stated(
     "unit step in its rounding's direction). It has norm <= 1 in the governing ball after `within_uses` and is optimal to the relative gap `tangent_gap` (in a "
     "max of uses' norms the governing use's, within max(1, C) / (1 - gap), `max_norm.within_uses`). The rules read its "
     "entry scale and per-use output change as the transform's LMO step's: the normal space removes a bounded fraction "
-    "of its directions.")
+    "of its directions.", unverifiable=Unverifiable.TRAINING)
 
 
 def no_unit_ball(transform: Transform) -> str:

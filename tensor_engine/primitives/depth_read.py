@@ -34,7 +34,7 @@ import math
 
 from .. import provenance, rulelang, rules
 from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, NORM_EPS_DOMINANCE, TRAINED_GAIN_READING,
-                           UNCORRELATED_COPY_GRADIENTS, Coherence, Stated)
+                           UNCORRELATED_COPY_GRADIENTS, Coherence, Stated, Unverifiable)
 from ..capture import join_scaled, leading_indices
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
@@ -55,7 +55,8 @@ RANDOM_QUERY = Stated(
     "||sum_s alpha_s v_s|| <= ||U||_op (sum_s alpha_s^2 ||v_s||^2)^1/2 <= C ||U||_op (the entries' CLT sum) / n, U "
     "the entries' unit directions. Read at the state over n, this needs ||U||_op = O(1): near-orthogonal entries "
     "(independent inits give ||U^T U - I||_op ~ 2 (n / width)^1/2) at most of the order of the width in number. "
-    "Past n ~ width, or over aligned entries, the read and the gradients through it may be under-stated (not derived)")
+    "Past n ~ width, or over aligned entries, the read and the gradients through it may be under-stated (not derived)",
+    unverifiable=Unverifiable.LIMIT)
 
 QUERY_UPDATE = Stated(
     "query update as a readout",
@@ -68,7 +69,8 @@ QUERY_UPDATE = Stated(
     "CLT sum (bounded within the start by `depth_push`), its changes summed by channel (`rules.depth_coherence`). A "
     "read at block l is the state over l, read at the representative block's l = L: the earlier reads are up to L "
     "larger and, under a norm after them, their own gradients and their queries' up to L smaller, so the early "
-    "queries' gradients are over-stated by up to L (under SGD their updates under-maximal by as much)")
+    "queries' gradients are over-stated by up to L (under SGD their updates under-maximal by as much)",
+    unverifiable=Unverifiable.LIMIT)
 
 
 KEY_EPS = 1e-12             # the keys' RMS normalisation (`source_keys`)

@@ -28,7 +28,7 @@ from dataclasses import replace
 import numpy as np
 
 from .. import provenance, rulelang, rules
-from ..assumptions import SPREAD_ATTENTION, UNCORRELATED_COPY_GRADIENTS, Stated
+from ..assumptions import SPREAD_ATTENTION, UNCORRELATED_COPY_GRADIENTS, Stated, Unverifiable
 from ..exponents import ONE, Mono, mono_max
 from ..graph import DENSE, Graph, Tensor
 from ..lipschitz import OpBound, const, key_count
@@ -279,7 +279,7 @@ SINK_ROWS = Stated(
     "keys and values uncorrelated across positions (checked); the sink logit's gradient -p_sink <p, dP> per use read "
     "Gaussian at the row law's second moments (claim `sink_softmax_backward_second_moment`), plus its population part "
     "(`sink_shrink` through `step_constants.population_gradient`: derived, its linearised softmax and isotropic "
-    "Jacobian not proved; no claim), its spread over the init not read")
+    "Jacobian not proved; no claim), its spread over the init not read", unverifiable=Unverifiable.IDEALISED)
 CORRELATED_KEYS = ("keys correlated across positions: their common score part shifts every key against the sink logit, "
                    "which the row law (key-centred scores) does not carry")
 

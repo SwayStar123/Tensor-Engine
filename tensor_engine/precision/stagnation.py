@@ -14,7 +14,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from fractions import Fraction
 
-from ..assumptions import GAUSSIAN_ENTRIES, Choice, Stated
+from ..assumptions import GAUSSIAN_ENTRIES, Choice, Stated, Unverifiable
 from ..calculus import Optimizer
 from ..claims import ROUND_NEAREST_STALL
 from ..exponents import is_mono
@@ -25,20 +25,22 @@ from .quantity import Quantity, scheduled, weight_scale
 
 INDEPENDENT_STEP = Stated("step independent of the weight",
                           "Step entries are symmetric, independent of the weight entry (no decay term), follow the "
-                          "stated law, and put no atom on a half or quarter grid spacing.")
+                          "stated law, and put no atom on a half or quarter grid spacing.",
+                          unverifiable=Unverifiable.IDEALISED)
 DOMINANT_PART = Stated("dominant weight part",
                        "The stored weight RMS scales as the larger of its init and grown parts; for a zero-init group "
-                       "the base weight RMS is that of its accumulated updates.")
+                       "the base weight RMS is that of its accumulated updates.", unverifiable=Unverifiable.LIMIT)
 BASE_PHASE = Stated("weight binade phase at base",
                     "The stalled-fraction crossing holds the weight's position within its binade at the base RMS; "
                     "the exact fraction moves with log2 of the weight scale (a staircase for a constant-magnitude "
-                    "law).")
+                    "law).", unverifiable=Unverifiable.IDEALISED)
 STEP_SCALE = Stated("stationary step RMS", "The base step RMS is the stationary one at peak lr (not a first step: "
-                    "Adam's is sign-like, RMS lr).")
+                    "Adam's is sign-like, RMS lr).", unverifiable=Unverifiable.TRAINING)
 KAHAN_BOUND = Stated("Kahan stall bound",
                      "An entry surely stalls when |d| < u^2|w|/4: a carry needs the compensation c at half the spacing "
                      "h >= u|w| toward the step, and c stops growing once |d| < ulp(c)/2 = u h/4. A c subnormal where "
-                     "it must carry (h/4 < min_normal) stalls below min_subnormal/2 instead.")
+                     "it must carry (h/4 < min_normal) stalls below min_subnormal/2 instead.",
+                     unverifiable=Unverifiable.IDEALISED)
 
 
 class StepLaw(Choice):

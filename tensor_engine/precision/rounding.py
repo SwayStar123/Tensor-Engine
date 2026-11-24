@@ -13,7 +13,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from fractions import Fraction
 
-from ..assumptions import GAUSSIAN_ENTRIES, Stated
+from ..assumptions import GAUSSIAN_ENTRIES, Stated, Unverifiable
 from ..calculus import Optimizer
 from ..claims import STOCHASTIC_ROUNDING_VARIANCE
 from ..errors import DerivationError
@@ -33,11 +33,11 @@ RMS_READING = Stated("SR bound at RMS values", "The pointwise bound min(2u|x||Δ
                      "INDEPENDENT_STEP, so the reading needs the step RMS small against the weight RMS (else it "
                      "is low by up to a factor 1 + (Δ/w)^2).")
 NOISE_ENTRY_SCALE = Stated("batch-noise entry scale", "The step's batch-noise part has the step's width and depth "
-                           "entry exponents; their ratio is a base-point constant.")
+                           "entry exponents; their ratio is a base-point constant.", unverifiable=Unverifiable.LIMIT)
 ROUNDING_POSITION = Stated("rounding position", "The rounding position is frac(|Δ| / ulp) at the stepped value's "
                            "spacing: exact when w and w + Δ share a binade, and uniform in the many-ulp limit of a "
                            "continuous step law otherwise (a constant |Δ| of many ulps has no uniform position across "
-                           "a binade change).")
+                           "a binade change).", unverifiable=Unverifiable.IDEALISED)
 
 
 def neighbours(fmt: Format, x: Fraction) -> tuple[Fraction, Fraction]:

@@ -15,7 +15,7 @@ single gradient).
 from __future__ import annotations
 
 from .. import provenance, rules, rulelang
-from ..assumptions import Stated
+from ..assumptions import Stated, Unverifiable
 from ..capture import join_scaled, leading_indices
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const
@@ -37,7 +37,7 @@ UNCORRELATED = Stated(
     "is independent of them, so the stack's state (their sum) is a CLT sum (claims.RESIDUAL_FORWARD) and a read at a "
     "zero query, that state over n, is its start's scale over n (a random query's read: `depth_read.RANDOM_QUERY`). "
     "Entries written by no independent random map (a zero-initialised last map, a shared component) are read as the "
-    "depth-tied writes of a residual")
+    "depth-tied writes of a residual", unverifiable=Unverifiable.IDEALISED)
 
 
 class DepthPush(Gather, Primitive):

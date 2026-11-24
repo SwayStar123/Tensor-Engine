@@ -10,8 +10,7 @@ from typing import Literal, get_args
 from .. import lineage, provenance, rulelang, rules
 from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, DELTA_RULE_ROWS, FIXED_EPS_PARTICLES,
                            FIXED_NORM_GROUP_ENTRIES, LAYER_NORM_UNCORRELATED, NORM_EPS_DOMINANCE, NORMALISER_TAIL,
-                           SHARED_BATCH_MEAN,
-                           UNCORRELATED_COPY_GRADIENTS, Coherence, Stated)
+                           SHARED_BATCH_MEAN, UNCORRELATED_COPY_GRADIENTS, Coherence, Stated, Unverifiable)
 from ..capture import Law
 from ..claims import CENTRED_MEAN_SQUARE
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal
@@ -32,7 +31,7 @@ NORM_PROFILE_FLOOR = Stated(
     "normalisation's profile floor",
     "a normalisation's backward of a gradient with a per-coordinate scale (`Stat.profile`) gives each coordinate "
     "p_i (1 - a) + b of its mean square (`Norm._profile_floor`, to O(1/n^2)); the floor's entries (y_i <y, g> / n, a "
-    "product of Gaussians at one use) are read with the gradient's own shape law")
+    "product of Gaussians at one use) are read with the gradient's own shape law", unverifiable=Unverifiable.IDEALISED)
 NORM_STATISTIC_AT_MEAN = Stated(
     "normalisation statistic at its mean",
     "a normalisation's backward reads 1/(m + eps) at the mean of its statistic m over a growing group of n entries, "
@@ -41,7 +40,7 @@ NORM_STATISTIC_AT_MEAN = Stated(
     "entry's backward factor with its own square is not; entries with an atom of floor f (0 for a LayerNorm, which "
     "centres a constant row) are read only where eps + f >= E m, which bounds that factor (E m / (E m + eps + f))^2 by "
     "1/4, and rows at an atom with probability q (q^fan_in after a linear map of independent entries) only where the "
-    "relative error q E m / (eps + f) they add is within that Jensen gap")
+    "relative error q E m / (eps + f) they add is within that Jensen gap", unverifiable=Unverifiable.LIMIT)
 
 
 # the largest eps / ms at which a norm's output statistic t = m / (m + eps) counts as fixed: t varies by eps / ms times

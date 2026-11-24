@@ -11,7 +11,7 @@ from functools import partial
 
 from . import lineage, solve
 from .assumptions import (Assumptions, GradientScale, NotDerived, NotMaximal, Stated, entry_name, held, name_fields,
-                          with_held)
+                          with_held, Unverifiable)
 from .calculus import ManifoldPer, RowBlocks
 from .exponents import ONE, Envelope, Mono, Scale, is_mono, mono_max
 from .graph import Graph, Op, Tensor
@@ -65,7 +65,7 @@ def check(d, slices: Slices | None = None, shifts: dict[str, dict[str, Scale]] |
     unchecked = [s for s in slices.found if s.reason is not None]
     stated = (Stated("slice maximality unchecked", "Each row slice of " + "; ".join(
         f"{s.param} ({s.reason})" for s in unchecked) + " is read as maximal under the parameter's one rule; "
-        "only its binding slice is known to be."),) if unchecked else ()
+        "only its binding slice is known to be.", unverifiable=Unverifiable.LIMIT),) if unchecked else ()
     try:
         below = below_maximum(d, slices.found, shifts, slices)
     except solve.Infeasible as error:
@@ -94,7 +94,8 @@ ROW_BLOCK_SPECTRA = Stated(
     "row-block spectra comparable",
     "A row-coupled step (Muon, Shampoo, SOAP, Newton-Schulz of Sign) over row slices whose gradients share one scale "
     "moves each at the parameter's rule: no slice's gradient (or its Sign) has a spectrum much narrower than the "
-    "others', and under a relative row threshold (Balanced's tau) no slice's rows fall below it by a constant factor.")
+    "others', and under a relative row threshold (Balanced's tau) no slice's rows fall below it by a constant factor.",
+    unverifiable=Unverifiable.LIMIT)
 
 
 GRADIENT_FREE_SLICE = Stated(
@@ -128,7 +129,7 @@ def row_block_steps(d, optimizer, slices: Slices | None = None) -> RowBlockSteps
     if unchecked:
         statement = Stated("row-block step unchecked", "The one step of " + "; ".join(
             f"{s.param} ({s.reason})" for s in unchecked) + " is read as moving each of its row slices at the "
-            "parameter's rule, which holds when their gradients have one scale.")
+            "parameter's rule, which holds when their gradients have one scale.", unverifiable=Unverifiable.LIMIT)
         _state(steps, statement, [s.param for s in unchecked])
     free = [slices.parts[name].param for name, grad in _gradients_by_slice(d, slices, None).items() if grad is None]
     if free := [name for name in free if name in steps_of]:

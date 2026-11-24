@@ -23,7 +23,7 @@ from dataclasses import replace
 from typing import Literal, get_args
 
 from .. import rulelang, rules
-from ..assumptions import Stated
+from ..assumptions import Stated, Unverifiable
 from ..capture import averaged
 from ..errors import FirstStepRefused, LimitRefusal
 from ..exponents import ONE, Mono
@@ -46,7 +46,7 @@ MASK_INDEPENDENCE = Stated(
     "(independent across coordinates, positions and examples) or per example (one value per example, shared over "
     "its positions and features). Scales are second moments: for a growing ratio r (keep probability -> 0) the kept "
     "entries are rare and large, and an RMS reading of 'entries O(1)' says less",
-    consequence=("dropout_forward", "dropout_noise", "dropout_fresh_pair"))
+    consequence=("dropout_forward", "dropout_noise", "dropout_fresh_pair"), unverifiable=Unverifiable.IDEALISED)
 
 MASK_INDEPENDENT_GRADIENT = Stated(
     "mask-independent gradient",
@@ -54,7 +54,7 @@ MASK_INDEPENDENT_GRADIENT = Stated(
     "of the output gradient g; in a real backward pass g = dL/dy depends on the mask through the downstream "
     "computation, so this is an approximation (exact for a loss linear in y, and asymptotically when the mask's "
     "effect on g is spread over many coordinates)",
-    consequence=("dropout_forward",))
+    consequence=("dropout_forward",), unverifiable=Unverifiable.IDEALISED)
 
 
 class Dropout(Primitive):

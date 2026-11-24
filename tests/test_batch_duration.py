@@ -1689,7 +1689,8 @@ def test_a_negative_tap_between_fixed_and_the_run_is_refused():
     (transform_rule_data(Orthogonal()), "newton-schulz quintic not monotone"),
     # an even readout (|m| / ||m||: J_1 T = 0, no drift), declared not monotone
     (dataclasses.replace(transform_rule_data(Elementwise(damped=False)), monotonicity=Monotonicity(False, Stated(
-        "even readout", "T(-m) = T(m), so E[T(R) R] = 0: J_1 T = 0 and the mean response has no linear part."))),
+        "even readout", "T(-m) = T(m), so E[T(R) R] = 0: J_1 T = 0 and the mean response has no linear part.",
+      unverifiable="idealised"))),
      "even readout"),
 ], ids=["quintic", "even"])
 def test_a_readout_without_a_positive_susceptibility_is_refused(data, refutation):

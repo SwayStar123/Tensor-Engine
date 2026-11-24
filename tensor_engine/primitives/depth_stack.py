@@ -23,7 +23,7 @@ zero query is exactly that sum over n, claims.DEPTHMIX_UNIFORM_WEIGHTS):
 from __future__ import annotations
 
 from .. import rulelang
-from ..assumptions import Stated
+from ..assumptions import Stated, Unverifiable
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import scaled
@@ -40,7 +40,8 @@ EARLY_READS = Stated(
     "entry's gradient sums sum_{l>s} G / l: at init the earliest entries' is L^1/2 above the typical entry's, in "
     "training (coherent) within a log of it; every gradient is read at theirs, the representative per-copy gradient "
     "G / L times the stack's depth (a bound at any coherence up to that log). The early blocks' forward is not "
-    "derived: the reads, the maps after them and the gradients through them may be under-stated")
+    "derived: the reads, the maps after them and the gradients through them may be under-stated",
+    unverifiable=Unverifiable.LIMIT)
 
 
 def stack_start(t: Tensor):

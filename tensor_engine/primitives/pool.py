@@ -34,8 +34,8 @@ import math
 import numpy as np
 
 from .. import provenance, rulelang, rules
-from ..assumptions import (JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, TRAINED_GAIN_READING, Coherence, JointLaw,
-                           Stated)
+from ..assumptions import (JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, TRAINED_GAIN_READING, Coherence,
+                           JointLaw, Stated, Unverifiable)
 from ..capture import Law, averaged
 from ..counts import broadcast
 from ..graph import DENSE, Dim, Graph, Tensor, as_dims
@@ -53,21 +53,22 @@ SPREAD_POOLING = Stated(
     "output up to n^1/2 larger) and its derivatives O(1) instead of ~1/n: the rules then under-estimate. Only a growing "
     "block size makes this an exponent; at a fixed r it is a constant. The derivative readings also take the values "
     "not concentrated on their weighted mean (their centred part at their own scale)",
-    consequence=("convex_mean_plus_noise", "block_softmax_weights"))
+    consequence=("convex_mean_plus_noise", "block_softmax_weights"), unverifiable=Unverifiable.LIMIT)
 POOLED_FIRST_STEP = Stated(
     "pooled first-step law",
     "a pool's first step (`Pool.first_step`) reads each output as a softmax row over its block's slots "
     "(`softmax.SCORE_ROWS`), its values independent of its logits; the kurtoses of its output and gradients at values "
     "independent across slots; the overlap's two channel halves and the positional bias's slots at their "
     "energy-weighted mean law (exact for second moments: a sign step's gain reads their mean variance, high by the "
-    "Jensen gap of their unequal variances)")
+    "Jensen gap of their unequal variances)", unverifiable=Unverifiable.IDEALISED)
 POOLED_SHARED_INPUT = Stated(
     "pooled values and logits of one input",
     "Conditional on the realised h from a dense Gaussian input through Gaussian maps, fresh value and logit maps "
     "are independent Gaussian (zero logits are allowed). With independent equal-variance output gradients independent "
     "of the forward draw, the logit-map energy factor F uses fixed-seed Monte Carlo with a delta-method SE at random logits. "
     "The independent readings for output moments, raw logit and bias gradients, and value-map gradients have no "
-    "derived error bound. A sign step reads F as a uniform variance scale, high by the Jensen gap.")
+    "derived error bound. A sign step reads F as a uniform variance scale, high by the Jensen gap.",
+    unverifiable=Unverifiable.IDEALISED)
 
 GRAM_SAMPLES = 20000          # fixed-seed draws per slot layout
 GRAM_MAX_RELATIVE_SE = 0.03   # 3% energy SE corresponds to 1.5% RMS SE by the delta method

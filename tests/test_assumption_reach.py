@@ -372,7 +372,8 @@ def test_every_family_reported_is_in_the_inventory():
 
 def test_an_instance_matching_no_family_raises():
     with pytest.raises(ValueError, match="matches no family"):
-        reach.describe({"no such assumption anywhere": (Stated("no such assumption anywhere", "s"), [])}, MODEL, {})
+        reach.describe({"no such assumption anywhere": (Stated("no such assumption anywhere", "s",
+                                                               unverifiable="idealised"), [])}, MODEL, {})
 
 
 def test_prefix_instances_resolve_to_their_longest_family(monkeypatch):

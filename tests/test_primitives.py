@@ -409,7 +409,7 @@ def test_backward_regimes_are_read_from_the_claims(monkeypatch):
     from tensor_engine import SGD, claims
     from tensor_engine.assumptions import BACKWARD_ALIGNMENT, Stated
     from tests.patching import patch_claim
-    other = Stated("other alignment", "a replaced regime")
+    other = Stated("other alignment", "a replaced regime", unverifiable="idealised")
     patch_claim(monkeypatch, claims, "LINEAR_BACKWARD_ALIGNED", replace(claims.LINEAR_BACKWARD_ALIGNED, regime=other))
     assert _carriers(_readout_chain(out_width=1), other, SGD) == {"V", "W"}
     assert _carriers(_readout_chain(out_width=1), BACKWARD_ALIGNMENT, SGD) == set()
@@ -541,8 +541,8 @@ def test_a_parameters_own_gradient_uses_its_regimes_trained_reading(monkeypatch,
 
     graph = _readout_chain()
     d = derive_for(graph, ADAM, Assumptions(gradient_scale=gradient_scale))
-    trained = Stated("trained own reading", "a trained parameter-gradient premise")
-    init = Stated("init own reading", "an init parameter-gradient premise", trained=trained)
+    trained = Stated("trained own reading", "a trained parameter-gradient premise", unverifiable="idealised")
+    init = Stated("init own reading", "an init parameter-gradient premise", trained=trained, unverifiable="idealised")
     original, stated = Linear.param_activation, Linear.stated
 
     def reading(self, op, xs, a, factor=ONE):
@@ -1178,7 +1178,7 @@ def test_aligned_members_are_read_from_the_shared_claim(monkeypatch):
     from tensor_engine import claims
     from tensor_engine.assumptions import ALIGNED_MEMBERS, Stated
     from tests.patching import patch_claim
-    other = Stated("other members", "a replaced regime")
+    other = Stated("other members", "a replaced regime", unverifiable="idealised")
     patch_claim(monkeypatch, claims, "SPARSE_ALIGNED_SUM", replace(claims.SPARSE_ALIGNED_SUM, regime=other))
     assert _carriers(_routed_experts(), other) == {"A", "B"}
     assert _carriers(_routed_experts(), ALIGNED_MEMBERS) == set()

@@ -431,7 +431,7 @@ class _StatedFullSign(SignOrthogonal):
 
 
 STATED_FULL = Stated("stated full rank", "Fixture: a full rank stated, never read off counts.", gradient_rank=True,
-                     counted_rank=True)
+                     counted_rank=True, unverifiable="idealised")
 
 
 # a transform whose first-step lift survives every declared count: AdaMuon's composite over that fixture

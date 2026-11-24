@@ -421,7 +421,7 @@ def test_an_entry_is_replayed_only_where_every_recorded_read_is_the_same():
 def test_a_change_regimes_log_is_replayed_from_the_entry_recorded_inside_one():
     """Inside a change `regimes_read` (``inputs`` None) a recorded call keeps the regimes it read and a replay logs
     them; an entry recorded outside one holds none, so it runs again there; a backward `regimes_read` always runs."""
-    regime, runs = Stated("memo regime", "read by the fixture"), []
+    regime, runs = Stated("memo regime", "read by the fixture", unverifiable="idealised"), []
     graph = Graph()
     op = graph.scale(graph.input("x", graph.dim("d", width=1)), None, "s").producer
 
@@ -517,7 +517,7 @@ def test_a_recorded_regime_reaches_the_context_on_replay():
 
 def test_a_call_inside_regimes_read_logs_its_regimes_each_time():
     """A rule reading `read_under` inside `regimes_read` logs it on every call: the memo does not replay it there."""
-    regime = Stated("regime", "a regime the reading rests on")
+    regime = Stated("regime", "a regime the reading rests on", unverifiable="idealised")
     graph = Graph()
     op = graph.scale(graph.input("x", graph.dim("d", width=1)), None, "s").producer
 
@@ -540,7 +540,7 @@ def test_a_call_inside_regimes_read_logs_its_regimes_each_time():
 def test_forward_and_once_calls_inside_regimes_read_run_each_time():
     """The memo of a forward rule or a `once` value does not replay where a `regimes_read` is open (it would skip the
     regimes the call reads)."""
-    regime = Stated("regime", "a regime the reading rests on")
+    regime = Stated("regime", "a regime the reading rests on", unverifiable="idealised")
     graph = Graph()
     op = graph.scale(graph.input("x", graph.dim("d", width=1)), None, "s").producer
     calls = []

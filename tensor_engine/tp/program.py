@@ -52,7 +52,7 @@ import torch.nn.functional as F
 
 from .. import roles
 from .. import torch_ops as ops
-from ..assumptions import NORM_EPS_DOMINANCE, Stated, buffer_law
+from ..assumptions import NORM_EPS_DOMINANCE, Stated, buffer_law, Unverifiable
 from ..buffers import BufferFamily
 from ..calculus import Transform, with_settings
 from ..errors import LimitRefusal
@@ -84,7 +84,8 @@ SATURATED = ("a Gaussian basis spans all of a side's particles: its Z-dot regres
 INDEPENDENT_COORDINATES = Stated(
     "independent summed coordinates",
     "without fluctuations, an init fluctuation recorded for a zero-limit sum, or carried through a reduction, is an RMS "
-    "estimate reading the summed coordinates as independent and centred (sqrt(n)), not derived from their covariance")
+    "estimate reading the summed coordinates as independent and centred (sqrt(n)), not derived from their covariance",
+    unverifiable=Unverifiable.IDEALISED)
 
 
 def to_scalar(m, ratios: dict) -> Scalar:

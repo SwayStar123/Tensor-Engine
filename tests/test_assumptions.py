@@ -108,7 +108,7 @@ def test_stated_assumptions_are_named_and_empty_by_default():
     from dataclasses import fields
 
     from tensor_engine.solve import Derivation
-    s = Stated("spread_attention", "softmax weights spread over K_eff ~ K keys")
+    s = Stated("spread_attention", "softmax weights spread over K_eff ~ K keys", unverifiable="idealised")
     assert (s.name, s.statement) == ("spread_attention", "softmax weights spread over K_eff ~ K keys")
     assert {f.name: f.default for f in fields(Derivation)}["stated"] == ()
 
@@ -357,3 +357,46 @@ def test_attention_prose_keeps_the_gaussian_head_bound_and_collision_and_calibra
     claim = ATTENTION_SCORE_SCALE_MOMENT.statement
     assert "exactly E[o_j^2] = sigma_v^2 (m + lambda A)" in claim
     assert "not m + lambda P" in claim and "for every draw" in claim
+
+
+def test_a_statement_carries_a_check_or_an_unverifiable_label_exactly_one():
+    from tensor_engine.assumptions import Unverifiable
+    with pytest.raises(ValueError, match="a check or an unverifiable label"):
+        Stated("bare", "s")
+    with pytest.raises(ValueError, match="a check or an unverifiable label"):
+        Stated("both", "s", check="norm_eps_dominance", unverifiable="limit")
+    with pytest.raises(ValueError, match="unknown unverifiable"):
+        Stated("typo", "s", unverifiable="limits")
+    assert Stated("label", "s", unverifiable="limit").unverifiable is Unverifiable.LIMIT
+
+
+def _stated_calls():
+    """Every ``Stated(...)`` call in tensor_engine, as (site, its keyword names)."""
+    import ast
+    package = Path(__file__).resolve().parents[1] / "tensor_engine"
+    for path in sorted(package.rglob("*.py")):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Call) and getattr(node.func, "id", None) == "Stated":
+                yield f"{path.relative_to(package)}:{node.lineno}", {k.arg for k in node.keywords}
+
+
+def test_every_stated_has_a_checker_or_is_labelled_unverifiable():
+    """The meta-test: every statement the engine builds names a `validate` check listing it, or why no finite check
+    establishes it. Statically over every ``Stated(...)`` call (each passes ``check`` or ``unverifiable``; the rules
+    loader passes both from the record), and on every statement the inventory derivations and rules state."""
+    import importlib
+    import pkgutil
+
+    import tensor_engine
+    from tensor_engine import validate
+    from tensor_engine.assumptions import Unverifiable
+    calls = dict(_stated_calls())
+    assert len(calls) > 300
+    assert [site for site, keywords in calls.items() if not keywords & {"check", "unverifiable"}] == []
+    held = [value for info in pkgutil.walk_packages(tensor_engine.__path__, "tensor_engine.")
+            for value in vars(importlib.import_module(info.name)).values() if isinstance(value, Stated)]
+    for s in held + _inventory_stateds():
+        if s.check:
+            assert s.name in getattr(validate, s.check).checks, s.name
+        else:
+            assert isinstance(s.unverifiable, Unverifiable), s.name

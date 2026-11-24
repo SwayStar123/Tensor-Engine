@@ -17,7 +17,7 @@ are the trained network's changes truncated to E (equivalently P(E) times the co
 from __future__ import annotations
 
 from . import linear as _linear
-from ..assumptions import Stated
+from ..assumptions import Stated, Unverifiable
 from .core import Bounds, Claim, F, History, PROBABILITY  # noqa: F401
 
 AREA = "TrainedRules"
@@ -131,7 +131,7 @@ CANONICAL_BUILT_PART = Stated(
     "canonical built part",
     "The part of a change built through W^T is b = k W^T v and the rest is independent of W and mean zero, so the "
     "propagation split's two terms add exactly (`transpose_reuse_mixed`); for any other built part the split is only an "
-    "upper bound.")
+    "upper bound.", unverifiable=Unverifiable.IDEALISED)
 
 PROPAGATION_SPLIT = Claim(
     name="propagation_split",

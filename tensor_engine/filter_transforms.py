@@ -12,7 +12,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-from .assumptions import Stated
+from .assumptions import Stated, Unverifiable
 from .calculus import (ADAM_RESPONSE_SCOPE, Chain, Elementwise, Momentum, Orthogonal, ResponseScope, StepForm, Transform,
                        Wrapper, _inner)
 from .claims import (ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE, ADAM_SDE_INTEGRATED_COVARIANCE,
@@ -25,7 +25,8 @@ ADEMAMIX_CLOCK = Stated(
     "ademamix slow clock",
     "The slow EMA is a first-moment filter on the declared memory class's first-moment clock: 1 - beta3 = "
     "(1 - beta1) / memory with memory O(1) (slow: both ~ B/D; hybrid, fixed: O(1)), alpha is O(1), and the alpha / "
-    "beta3 warmup spans a fixed fraction of the steps; the numerator's moment scales are then Adam's in every class.")
+    "beta3 warmup spans a fixed fraction of the steps; the numerator's moment scales are then Adam's in every class.",
+    unverifiable=Unverifiable.LIMIT)
 ADEMAMIX_SLOW_BOUND = Stated(
     "ademamix slow-moment bound",
     "Entries are O(1) (degree 0) provided alpha |m2| / (sqrt(v_hat) + eps) stays O(1) for the gradients training "
@@ -40,6 +41,7 @@ ADEMAMIX_SLOW_BOUND = Stated(
     "stated, not decided. On a slow clock the bound's constant grows as the gaps shrink, Adam's too "
     "(`ADEMAMIX_CLOCK`).",
     special_cases=("ademamix_slow_moment",),
+    unverifiable=Unverifiable.TRAINING
 )
 MARS_APPROXIMATE = Stated(
     "mars approximate correction",
@@ -47,7 +49,8 @@ MARS_APPROXIMATE = Stated(
     "a two-tap prefilter, O(1) gain, taps summing to 1: the inner's exponents hold on c_t (white noise gains (1 + "
     "gain)^2 + gain^2 in power), gamma = gain (1 - beta1) / beta1 ~ 1 - beta1. Not executed: the exact form (a second "
     "gradient at the previous weights) and the clip of ||c_t||_2 at an absolute 1 (a norm over all parameters, whose "
-    "scale it would have to track). MARS-Lion is the paper's box only at group betas (beta1, beta1).")
+    "scale it would have to track). MARS-Lion is the paper's box only at group betas (beta1, beta1).",
+    unverifiable=Unverifiable.IDEALISED)
 
 
 @dataclass(frozen=True)

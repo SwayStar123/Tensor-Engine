@@ -19,7 +19,7 @@ from __future__ import annotations
 import math
 
 from .. import provenance, rulelang
-from ..assumptions import ACTIVATION_ALIGNMENT, BACKWARD_ALIGNMENT, Stated
+from ..assumptions import ACTIVATION_ALIGNMENT, BACKWARD_ALIGNMENT, Stated, Unverifiable
 from ..capture import averaged
 from ..crossover import BaseCount
 from ..graph import DENSE, Dim, Graph, Tensor
@@ -35,7 +35,8 @@ TAP_INDEPENDENCE = Stated(
     "tap independence",
     "a short convolution's random taps are independent of the windows they sum at init: exact for its input (the "
     "taps are drawn independently of the data and of earlier layers), and the gradient-independence approximation "
-    "for the output gradients its backward sums (computed from a forward pass that used the taps)")
+    "for the output gradients its backward sums (computed from a forward pass that used the taps)",
+    unverifiable=Unverifiable.IDEALISED)
 
 SIGMA, GROWN = linear.SIGMA, linear.GROWN
 MU, TAPS, SHARE = Var("mu"), Var("kernel_size"), Var("share")

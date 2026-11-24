@@ -9,7 +9,8 @@ from fractions import Fraction
 from typing import TYPE_CHECKING
 
 from .assumptions import (BATCH_COUPLED_STATISTICS, IN_BATCH_SCORES, MOVING_BETA_STEP_BOUND,
-                          REPRESENTABLE_SECOND_MOMENT, RUN_WITHIN_STEPS, Choice, Decided, Decision, Stated)
+                          REPRESENTABLE_SECOND_MOMENT, RUN_WITHIN_STEPS, Choice, Decided, Decision, Stated,
+                          Unverifiable)
 from .calculus import (DECLARED_MOMENTUM_FILTER, SHARED_DAMPING, GapOrder, MemoryClass, MemoryClocks, Optimizer,
                        ResponseScope, StepForm, Transform, TransformRuleData, clip_binds, horizon_power,
                        transform_rule_data)
@@ -121,6 +122,7 @@ ISO_HORIZON = Stated(
     "needs its coefficients and corrector drift convergent across scales. Proved per class only (findings "
     "2026-11-10). The constant decay horizon is a trajectory-matching choice, not by itself a claim of final-loss "
     "optimality.",
+    unverifiable=Unverifiable.LIMIT
 )
 UNREAD_DURATION_EXPONENT = (
     "an asserted duration exponent sets a joint drift-diffusion match's tokens power; a declared response or a "
@@ -137,6 +139,7 @@ def asserted_duration_exponent(gamma: Fraction, matched: Fraction) -> Stated:
         "The batch power is the family's (the (T, tau) reduction, noise dominance at both ends, P135); lr, step RMS "
         "and step diffusion move with gamma_D, decay and coupled L2 against it; eps, betas and per-step decay do not. "
         f"The matched horizon (D / B_simple fixed) is gamma_D = {matched}.",
+        unverifiable=Unverifiable.LIMIT
     )
 
 
@@ -166,6 +169,7 @@ DISPLACEMENT_READING = Stated(
     "displacement read at the parameter's data",
     "Delta is read at the parameter's own batch and tokens, as A: set by the data the parameter sees (statistical), "
     "not fixed by the loss's geometry.",
+    unverifiable=Unverifiable.IDEALISED
 )
 OPTIMUM_TRANSFER = Stated(
     "uniform terminal-risk transfer",
@@ -174,6 +178,7 @@ OPTIMUM_TRANSFER = Stated(
     "eps_K (small only with the losses uniformly integrable along K) on a domain holding the tuned global minimiser, "
     "and Psi(z) - Psi(1) >= m (log z)^2: then |log eta*/eta0| <= sqrt((2 eps_K + delta_K)/m) at tuning tolerance a_K "
     "delta_K (P47 7, on paper; findings 2026-11-10).",
+    unverifiable=Unverifiable.LIMIT
 )
 FIXED_MEMORY_RESPONSE = Stated(
     "fixed-memory stationary response",
@@ -183,16 +188,19 @@ FIXED_MEMORY_RESPONSE = Stated(
     "`Transform.weight_relative`), under parameter-independent symmetric innovations: a weight-relative step has "
     "B(w) = 4 w / 3 at beta1 = 1/2) is bounded in normalised time, the corrector regular and summable, and J, Gamma and B "
     "convergent across scales.",
+    unverifiable=Unverifiable.LIMIT
 )
 DECLARED_RESPONSE = Stated(
     "declared transform response",
     "The stationary mean response and integrated covariance are stated for the declared memory clocks, with an offset "
     "R(0) = O(sqrt(B/D)) that has a limit, the Poisson-corrector drift, coefficients convergent across scales and the "
     "limit's averaging conditions (P47 3).",
+    unverifiable=Unverifiable.LIMIT
 )
 COUPLED_L2_BALANCE = Stated(
     "coupled L2 force balance",
     "Gradient-coupled L2 balances the mean force at the parameter scale, taken as the init scale (width) times the trained scale along batch and duration, so lambda * theta scales as the first-moment scale.",
+    unverifiable=Unverifiable.TRAINING
 )
 SLOW_MEMORY_RESPONSE = Stated(
     "slow-memory OU limit",
@@ -201,6 +209,7 @@ SLOW_MEMORY_RESPONSE = Stated(
     "Adam (e >= 0, 0/0 read as 0) under Lipschitz F, bounded elliptic Lipschitz Sigma^1/2 and uniform fourth moments "
     "(P47 1), for sign with Sigma_ii >= lambda > 0 (external derivation P47 item 1, refereed); assumed for other "
     "readouts.",
+    unverifiable=Unverifiable.LIMIT
 )
 CENTRED_RESPONSE_SUSCEPTIBILITY = Stated(
     "centred response with nonzero susceptibility",
@@ -209,6 +218,7 @@ CENTRED_RESPONSE_SUSCEPTIBILITY = Stated(
     "Adam's J negative (X in {1, 10, -1000}, p ~ (8990, 1001, 19), betas (1/5, 1e-5), eps 1e-3: J < -2/25, P47 5(a)). "
     "Adam (e > 0) has J >= e / (tau + e)^2, tau^2 = E X^2, under sign-symmetric scalar innovations, and J > 0 at "
     "beta1 = beta2 (P47, on paper, not yet formalised).",
+    unverifiable=Unverifiable.TRAINING
 )
 CENTRED_RESPONSE_LAW = Stated(
     "centred fixed-memory response law",
@@ -220,6 +230,7 @@ CENTRED_RESPONSE_LAW = Stated(
     "m = A + gamma + (p_a - 1) f + p_b b and Gamma = 2 (p_a f + p_b b) - v (on a fixed clock m = A + (q - 1) b, "
     "Gamma = 2 q b), and matching requires 2m - Gamma = h.",
     consequence=("sde_fixed_mean_response", "sde_fixed_integrated_covariance"),
+    unverifiable=Unverifiable.LIMIT
 )
 BETA_CLOCK_KEPT = Stated(
     "beta clock kept",
@@ -229,6 +240,7 @@ BETA_CLOCK_KEPT = Stated(
     "rate (findings 2026-11-10). The rate follows the clock's exponent while beta stays off 0 (automatic on a moving "
     "clock); at beta = 0 the rate has no clock.",
     consequence=("sde_beta_clock",),
+    unverifiable=Unverifiable.IDEALISED
 )
 HYBRID_LIMIT = Stated(
     "hybrid two-moment limit",
@@ -236,6 +248,7 @@ HYBRID_LIMIT = Stated(
     "B/D clock, e > 0, and the joint limit is d theta = -c Q (F dt + Sigma^1/2 dW) - l theta dt, dV = c2 (diag Sigma - "
     "V) dt, Q = 1 / (sqrt(V / g2) + e), g2 = 1 - exp(-c2 t): the fixed filter's DC gain 1 adds no correction drift "
     "(P47 2, on paper, not yet formalised). A nonlinear readout of the fixed filter is a fast-state readout instead.",
+    unverifiable=Unverifiable.LIMIT
 )
 STEP_DIFFUSION_RESPONSE = Stated(
     "linear step-diffusion response",
@@ -245,6 +258,7 @@ STEP_DIFFUSION_RESPONSE = Stated(
     "moment's factor and a bias-corrected EMA's weight as one (a log factor for steps inside the first filter "
     "memory); a fixed or declared response reads the root of its integrated covariance, which already sums the filter "
     "(findings 2026-11-10).",
+    unverifiable=Unverifiable.TRAINING
 )
 FILTERED_RMS = Stated(
     "filtered step RMS",
@@ -253,7 +267,7 @@ FILTERED_RMS = Stated(
     "times the EMA's squared-weight sum over the run, constants dropped (so only a clock that is a power of B/D "
     "compares with 1/steps), mean and noise compared at the dominance's base A/sigma; an uncorrected filter times its "
     "partial sum (heavy ball: min(steps, 1/(1 - beta))).",
-    consequence=("sde_filtered_noise",))
+    consequence=("sde_filtered_noise",), unverifiable=Unverifiable.TRAINING)
 FAST_STATE_DIFFUSION_LIMIT = Stated(
     "fast-state diffusion limit",
     "A readout of a filter faster than the run (fixed memory, or a clock between fixed and B/D) converges jointly "
@@ -262,6 +276,7 @@ FAST_STATE_DIFFUSION_LIMIT = Stated(
     "< 1 in external derivation P47 item 2, refereed), false for general fast Adam (findings 2026-11-10). At finite K "
     "the readout's filtered mean-to-noise ratio, vanishing only as (B/D)^((1 - a)/2) on a clock (B/D)^a, moves the "
     "optimal lr (measured on sign: findings 2026-11-06).",
+    unverifiable=Unverifiable.LIMIT
 )
 NONDEGENERATE_INNOVATIONS = Stated(
     "nondegenerate Gaussian innovations",
@@ -270,6 +285,7 @@ NONDEGENERATE_INNOVATIONS = Stated(
     "certificates read this law. Gaussianity is what they read: positive covariance with every moment finite gives "
     "neither a positive nor a finite nonzero susceptibility (P47 5: a centred three-point law makes Adam's negative, "
     "a lattice law makes sign's vanish or jump).",
+    unverifiable=Unverifiable.IDEALISED
 )
 SIGN_SUSCEPTIBILITY = Stated(
     "sign susceptibility closed form",
@@ -278,6 +294,7 @@ SIGN_SUSCEPTIBILITY = Stated(
     "A Gaussian state of marginal sd s_i has E sign(mu_i + R_i) = 2 Phi(mu_i / s_i) - 1 (stated; claim "
     "post_filter_sign_response proves only its derivative 2 phi(0) / s_i at mu = 0); each entry reads its own state, "
     "so the mean susceptibility diag(2 phi(0) / s_i) is positive definite.",
+    unverifiable=Unverifiable.IDEALISED
 )
 NORM_GRADIENT_SUSCEPTIBILITY = Stated(
     "norm-gradient susceptibility",
@@ -285,10 +302,12 @@ NORM_GRADIENT_SUSCEPTIBILITY = Stated(
     "smoothing), so its mean susceptibility E Hess N(R) is positive definite under a nondegenerate Gaussian R (derived "
     "here, unreviewed: docs/research/optimizer_calculus.md; for the exact polar factor pro answers p9 Theorem 10 and "
     "p16 Lemma 1.1, unverified).",
+    unverifiable=Unverifiable.IDEALISED
 )
 FORGETTING_CONDITION = Stated(
     "first-moment forgetting condition",
     "Across a regime change, kappa1 * Delta_s >= 1/2 log D + log(|m0|/sigma).",
+    unverifiable=Unverifiable.TRAINING
 )
 
 
@@ -438,7 +457,7 @@ class TrainingScale:
                             "scaled axes (not derived along width and depth). In run terms (the root second moment's "
                             "comparison): B on one side of B_simple = Sigma / G^2 per entry (below it: noise dominant) "
                             "on the base and the transferred run alike; "
-                            f"{ends}.")
+                            f"{ends}.", unverifiable=Unverifiable.LIMIT)
         return a, b, assumption, (error_a if require_first else None) or error_b
 
 
@@ -594,7 +613,7 @@ def _gaussian_response_assumption(data: TransformRuleData, scope: ResponseScope,
     return Stated("iid Gaussian innovations, frozen parameter",
                   f"Proved in Lean for the executed step under iid Gaussian innovations: {scope.proved} "
                   f"({_claim_names(data.response_claims)}). Uniform over the window when {scope.window} "
-                  f"({checked}): {scope.window_why}. {scope.gaps}{joint}")
+                  f"({checked}): {scope.window_why}. {scope.gaps}{joint}", unverifiable=Unverifiable.IDEALISED)
 
 
 def _fixed_offset_assumption(data: TransformRuleData, scale: TrainingScale, betas,
@@ -605,11 +624,13 @@ def _fixed_offset_assumption(data: TransformRuleData, scale: TrainingScale, beta
                        "moment pools, each with a sign-symmetric law and E|xi| < infinity (the laws need not be "
                        "identical: pooled entries may differ in scale or shape), so, for constant betas and a frozen "
                        "parameter, the offset of the fixed-memory step is exactly zero at every batch size, with no B "
-                       f"versus sqrt(D) condition ({_claim_names(data.centring_claims)})."),
+                       f"versus sqrt(D) condition ({_claim_names(data.centring_claims)}).",
+                       unverifiable=Unverifiable.IDEALISED),
                 CertificateStatus.PASSED)
     base = "Centred limit requires b_B=o(sqrt(h));"
     if not data.entrywise:
-        return (Stated("fixed-memory offset condition", base + " control of joint third cumulants is required."),
+        return (Stated("fixed-memory offset condition", base + " control of joint third cumulants is required.",
+        unverifiable=Unverifiable.LIMIT),
                 CertificateStatus.UNCHECKED)
     certificate = CertificateStatus.UNCHECKED
     if betas is None:
@@ -637,7 +658,8 @@ def _fixed_offset_assumption(data: TransformRuleData, scale: TrainingScale, beta
             status = (f"{'passes' if certificate is CertificateStatus.PASSED else 'fails'} over the stated ranges "
                       f"({lhs:.6g} <= {scale.eps_bias:g})")
     return (Stated("fixed-memory offset condition",
-                   base + " sufficient scalar condition 2*rho3*tau_w*sqrt(D)/B <= eps_bias " + status + "."),
+                   base + " sufficient scalar condition 2*rho3*tau_w*sqrt(D)/B <= eps_bias " + status + ".",
+                   unverifiable=Unverifiable.LIMIT),
             certificate)
 
 
@@ -899,7 +921,7 @@ def _mehler_covariance(taps: str) -> Stated:
         f"For a non-constant readout T of a Gaussian filtered state with nonnegative filter taps (checked {taps}), "
         "rho_j^k0 ||J_k0 T||^2 <= Cov(T(R_0), T(R_j)) <= rho_j Var T (k0 its lowest nonzero chaos), so its accumulated "
         "covariance has its filter's exponent (derived here, unreviewed: docs/research/optimizer_calculus.md; sign's "
-        "arcsine law: pro answer p16 (9.1), unverified).")
+        "arcsine law: pro answer p16 (9.1), unverified).", unverifiable=Unverifiable.IDEALISED)
 
 
 def _long_run_covariance(taps: str | None) -> Stated:
@@ -908,7 +930,7 @@ def _long_run_covariance(taps: str | None) -> Stated:
     found = f"has a negative weight {taps}" if taps else "has a weight whose sign depends on base betas not given"
     return Stated("nonzero long-run covariance",
                   f"The readout's fixed filter {found}, so Mehler's lower bound is not available: the long-run "
-                  "covariance of its readout is stated to be nonzero.")
+                  "covariance of its readout is stated to be nonzero.", unverifiable=Unverifiable.TRAINING)
 
 
 def _shared_damping(name: str, grades, filter_a: Mono, filter_b: Mono) -> tuple[Mono | Undetermined, bool]:
@@ -1032,7 +1054,8 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     assumptions = [ISO_HORIZON, dominance,
                    Stated("optimizer memory class",
                           f"The transform declares {memory.value} memory; its clocks' gap orders in D/B are first "
-                          f"{orders[0].value}, second {orders[1].value} (pro answer p15 §4.1, unverified).")]
+                          f"{orders[0].value}, second {orders[1].value} (pro answer p15 §4.1, unverified).",
+                          unverifiable=Unverifiable.IDEALISED)]
     if scale.regime_change:
         assumptions.append(FORGETTING_CONDITION)
     if scale.displacement != Mono():
@@ -1190,6 +1213,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
         assumptions.append(Stated(
             "declared fixed-memory response exponents",
             f"The stationary mean response m={m} and integrated covariance Gamma={gamma} are stated inputs.",
+            unverifiable=Unverifiable.LIMIT
         ))
         if m is None or gamma is None:
             moment_error = (moment_error
@@ -1205,6 +1229,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
                     "transform response degree",
                     f"The executed step's grade {grade} is read as its centred response degree {grade.gradient}: "
                     "assumed, homogeneity alone does not fix it (`CENTRED_RESPONSE_LAW`).",
+                    unverifiable=Unverifiable.IDEALISED
                 ))
             gaussian_response = (memory is MemoryClass.FIXED and scope is not None and scale.innovations is not None
                                  and stays_stated is None)
@@ -1218,6 +1243,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
                 assumptions.append(Stated(
                     "centred stationary response",
                     "The user states that the fixed-memory stationary response is centred.",
+                    unverifiable=Unverifiable.TRAINING
                 ))
             else:
                 response_source = "derived" if gaussian_response else "transform_declared"
@@ -1329,7 +1355,8 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
         assumptions.append(asserted_duration_exponent(scale.duration_exponent, effective.get("tokens")))
     if stays_stated and memory is MemoryClass.FIXED:
         assumptions.append(Stated("Gaussian response not derived",
-                                  f"The response claims under iid Gaussian innovations are not used: {stays_stated}."))
+                                  f"The response claims under iid Gaussian innovations are not used: {stays_stated}.",
+                                  unverifiable=Unverifiable.IDEALISED))
     return ScheduleExponents(steps=steps, lr=lr, update=update,
                              gain=lr if isinstance(lr, Undetermined) and not unasserted else gain,
                              eps=eps, weight_decay=decay,

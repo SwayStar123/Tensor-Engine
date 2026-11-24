@@ -217,7 +217,8 @@ def test_attainment_follows_the_damping_through_wrappers_and_grafts():
 
 def test_a_wrappers_own_entailing_assumption_discharges_its_inner(monkeypatch):
     """Only a wrapper's own assumptions discharge its need: one entailing attainment covers the damped Adam it clips."""
-    entailing = Stated("test step attained", "the clipped step is attained", entails=(ATTAINED_STEP_MAGNITUDE,))
+    entailing = Stated("test step attained", "the clipped step is attained", entails=(ATTAINED_STEP_MAGNITUDE,),
+                       unverifiable="idealised")
     clipped = Clipped(FIXED_ADAM)
     assert clipped.needs_attained_step()
     monkeypatch.setattr(Clipped, "own_assumptions", (entailing,))

@@ -37,7 +37,7 @@ import math
 import numpy as np
 from dataclasses import dataclass
 
-from .assumptions import ATTAINED_STEP_MAGNITUDE, NOMINAL_SHAPE_RMS, ExactRank, Stated, Structure
+from .assumptions import ATTAINED_STEP_MAGNITUDE, NOMINAL_SHAPE_RMS, ExactRank, Stated, Structure, Unverifiable
 from .calculus import (FULL_RANK_GRADIENT, MOMENTUM, RANK_ONE_GRADIENT, SHARED_DAMPING, Chain, Elementwise,
                        MemoryClass, Momentum, OneUseDirection, Orthogonal, RowBlocks, SecondMoment, Transform, Wrapper,
                        _checked_rank, _entails_attainment, _inner, _linear_map, read_rank, scaled_l2)
@@ -56,7 +56,8 @@ BALANCED_POSITION_SUM = Stated(
     "features; an id-read table's own term is its column), diluted through the row norms by the positions, over the "
     "other positions' incoherent overlaps. A diagonal rescaling, not an orthogonalisation: it moves each singular "
     "value by at most the diagonals' condition numbers, so Muon's flat rank-min(P, fans) reading undercounts it "
-    "(measured: tests/test_balanced_measured.py). Read at step one from a zero state, as the sign step's.")
+    "(measured: tests/test_balanced_measured.py). Read at step one from a zero state, as the sign step's.",
+    unverifiable=Unverifiable.LIMIT)
 
 DENSE_RANK_ONE_FACTOR = Stated(
     "dense rank-one factor",
@@ -73,7 +74,7 @@ CLIP_AS_MULTIPLIER = Stated(
     "clip's factor (claims.QK_CLIP, (3)): exact for the forward at the step it fires, approximate for the dynamics "
     "after it (a normalising optimizer's steps keep their size while the clipped weights shrink, so the clipped "
     "factors move relatively faster than under a multiplier).",
-    consequence=("qk_clip",))
+    consequence=("qk_clip",), unverifiable=Unverifiable.TRAINING)
 
 
 @dataclass(frozen=True)
@@ -218,7 +219,8 @@ UPDATE_CLIPPING = Stated(
     "update clipping changes no exponent",
     "U / max(1, RMS(U) / d) is read as U: the clip is inactive at the base (RMS(U) <= d, a constant the engine is not "
     "given) and stays so. A gradient-free inner (Adam, sign, Muon) is bounded, so this is that constant; one growing "
-    "with the gradient (SGD) is refused where RMS(U) grows along an axis (`Chain.lr`, `sde.schedule`).")
+    "with the gradient (SGD) is refused where RMS(U) grows along an axis (`Chain.lr`, `sde.schedule`).",
+    unverifiable=Unverifiable.TRAINING)
 
 
 @dataclass(frozen=True)
@@ -461,7 +463,7 @@ SIGN_TERM_COUNT = Stated(
     "flat only below a width j*_K(k) that geometric weights leave undetermined. Only a term count growing like the "
     "fans (`FULL_RANK_GRADIENT`) makes Sign(M) = sqrt(2/pi) M / ||M|| plus full-rank noise and the flat rule exact "
     "(tests/test_update_norms.py).",
-    gradient_rank=True)
+    gradient_rank=True, unverifiable=Unverifiable.LIMIT)
 SIGN_RANK_ONE_STEP = Stated(
     "sign_rank_one_step",
     "For M exactly rank one (one use, no momentum) Newton-Schulz of Sign(M) is the sign outer product, aligned on its "
@@ -471,11 +473,11 @@ SIGN_SHARED_INPUT = Stated(
     "sign_shared_input",
     "The spread Sign step acts coherently on an input part its terms share (a nonzero mean, e.g. relu's), which the "
     "flat rule undercounts (measured on relu inputs, not on zero-mean sin; tests/test_update_norms.py); Muon's "
-    "action-ratio correction is not derived for Sign.")
+    "action-ratio correction is not derived for Sign.", unverifiable=Unverifiable.IDEALISED)
 SIGN_CORRELATION_MAP = Stated(
     "sign_correlation_map",
     "The step correlation reads Sign's exact entry map 2/pi arcsin(rho), then Newton-Schulz's Gaussian map, valid "
-    "for sign matrices only by universality (not proved).")
+    "for sign matrices only by universality (not proved).", unverifiable=Unverifiable.IDEALISED)
 
 
 @dataclass(frozen=True)
@@ -588,7 +590,7 @@ BLOCK_MOMENTS_COMPARABLE = Stated(
     "block_moments_comparable",
     "Normalising a flat update Q by its output coordinates' running RMS, D Q with D diagonal, keeps Q's flat spectrum "
     "(to a constant) when those RMS values are comparable: exact for an exactly orthogonal Q with fan_out <= fan_in "
-    "(unit rows), otherwise its rows' leverage must be spread.")
+    "(unit rows), otherwise its rows' leverage must be spread.", unverifiable=Unverifiable.LIMIT)
 ENTRY_MOMENTS_SPREAD = Stated(
     "entry_moments_spread",
     "Q / sqrt(V) per entry of a flat Q is sign-like: O(1) entries over min(fan_in, fan_out) directions, its part "
@@ -596,7 +598,7 @@ ENTRY_MOMENTS_SPREAD = Stated(
     "with the fans). It fails for Newton-Schulz of Sign(M) at a fixed term count (`SIGN_TERM_COUNT`): at two terms "
     "sgn Q is Sign(M) for the exact polar factor and has its sigma_1 ~ (2/pi) n to 2% after Newton-Schulz, so the step "
     "is sqrt(n) above the flat rule "
-    "(tests/test_update_norms.py).")
+    "(tests/test_update_norms.py).", unverifiable=Unverifiable.LIMIT)
 UNIT_ROW_MOMENT = Stated(
     "unit_row_moment",
     "Newton-Schulz output of full row rank (counted rank min(R, fan_in, fan_out) literally fan_out) has rows of norm "
@@ -604,12 +606,12 @@ UNIT_ROW_MOMENT = Stated(
     "post-moment's eps is a guard set by its base constant and the step attains its magnitude. Read off exponents only "
     "where fan_out grows strictly slower than fan_in and R (`Orthogonal.unit_rows`): it holds once those have grown "
     "past fan_out. Equal exponents (a fixed fan_out against a fixed R, d_ff against d) are not decided: attainment.",
-    entails=(ATTAINED_STEP_MAGNITUDE,))
+    entails=(ATTAINED_STEP_MAGNITUDE,), unverifiable=Unverifiable.LIMIT)
 ENTRY_REWEIGHT_ALIGNED = Stated(
     "entry_reweight_aligned",
     "Q / sqrt(V) per entry of an aligned Q is rank one only if Q's entries share one magnitude (Newton-Schulz of a "
     "rank-one Sign(M): V a scalar); otherwise it is read as aligned, a positive reweighting acting on Q's own input "
-    "as a sum of positive terms. On other inputs: not derived.")
+    "as a sum of positive terms. On other inputs: not derived.", unverifiable=Unverifiable.IDEALISED)
 
 
 @dataclass(frozen=True)

@@ -9,7 +9,7 @@ import numpy as np
 
 from .. import provenance, rulelang, rules
 from ..capture import Law
-from ..assumptions import Stated
+from ..assumptions import Stated, Unverifiable
 from ..claims import SINKHORN_COLUMN_SENSITIVITY, SINKHORN_EXECUTED
 from ..errors import DerivationError
 from ..exponents import ONE, Mono, mono_max
@@ -26,12 +26,13 @@ BOUNDED_LOGITS = Stated(
     "uniformly in the iteration count (claims.SINKHORN_EXECUTED); the step derivative's constant is 4^iters-type; the "
     "column-sum defect follows claims.SINKHORN_COLUMN_SENSITIVITY (eps <= 1/2, real arithmetic); a growing logit "
     "range (sharpening) makes these rules under-estimates",
-    consequence=("sinkhorn_executed", "sinkhorn_column_sensitivity"))
+    consequence=("sinkhorn_executed", "sinkhorn_column_sensitivity"), unverifiable=Unverifiable.LIMIT)
 
 POSITIVE_EPS_TRANSFER = Stated(
     "positive sinkhorn epsilon transfer",
     "positive epsilon is transferred by the numeric-scale record as eps * (composed depth) fixed, so the mean "
-    "retention exp(-Theta(eps L)) stays Theta(1); without a growing composed depth epsilon is width-constant")
+    "retention exp(-Theta(eps L)) stays Theta(1); without a growing composed depth epsilon is width-constant",
+    unverifiable=Unverifiable.LIMIT)
 
 
 def _copy_defect(op, decay) -> tuple[Stated, ...]:
@@ -52,7 +53,7 @@ def _copy_defect(op, decay) -> tuple[Stated, ...]:
                    "at the traced size and is not checked against it; on copied input streams the copy rule's "
                    "source-constant term takes the eps scale minus gamma; claims.SINKHORN_COLUMN_SENSITIVITY "
                    "bounds the l1 norm of the logit gradient with C n-free, so per entry (RMS) C may grow like the "
-                   "matrix size"),)
+                   "matrix size", unverifiable=Unverifiable.LIMIT),)
 
 
 SINKHORN_QUADRATURE = Stated(
@@ -63,7 +64,7 @@ SINKHORN_QUADRATURE = Stated(
     "Jacobian, averaged over the cyclic shifts of rows and columns (an exact symmetry); its error is not bounded: "
     "re-scrambling over 6 seeds at n = 4 moves the moments by a relative 0 to 8e-4; across two "
     "uses the logits' fluctuations are equicorrelated by their use correlation; the cotangent is read as Gaussian given "
-    "its covariance and independent of the logits (gradient independence)")
+    "its covariance and independent of the logits (gradient independence)", unverifiable=Unverifiable.IDEALISED)
 SAMPLES = 1 << 12
 QUADRATURE_COST = 1 << 31       # SAMPLES n^8: the shift-averaged Jacobian moments' operations, refused above
 
@@ -200,9 +201,11 @@ class Sinkhorn(Primitive):
         rows = op.attrs["rows"]
         if scale is None:
             return MixingBound((Stated("finite Sinkhorn mixing", text + "; eps = 0 makes the column sums exactly one, "
-                                       "so a change of the mixing annihilates copies (claims.FIXED_SUM_ANNIHILATION)"),),
+                                       "so a change of the mixing annihilates copies (claims.FIXED_SUM_ANNIHILATION)",
+                                       unverifiable=Unverifiable.LIMIT),),
                                None)
-        stated = Stated("finite Sinkhorn mixing with eps", text + f"; the numeric eps has scale {scale}")
+        stated = Stated("finite Sinkhorn mixing with eps", text + f"; the numeric eps has scale {scale}",
+        unverifiable=Unverifiable.LIMIT)
         defect = mono_max(rules._present(SINKHORN_EXECUTED, eps=scale, change=ONE) if fixed_size else [ONE])
         return MixingBound((stated, self._leakage(rows, iters, eps, scale)), defect)
 
@@ -228,9 +231,9 @@ class Sinkhorn(Primitive):
         else:
             tail = "; eps does not shrink with depth: the loss grows with L (depth limit zero, gpt-6-pro p21 Lemma 2)"
         if iters == 1:
-            return Stated("Sinkhorn leakage over depth", text + tail)
+            return Stated("Sinkhorn leakage over depth", text + tail, unverifiable=Unverifiable.LIMIT)
         return Stated("Sinkhorn leakage over depth", text + tail,
-                      special_cases=("sinkhorn_leakage", "sinkhorn_stack_sup"))
+                      special_cases=("sinkhorn_leakage", "sinkhorn_stack_sup"), unverifiable=Unverifiable.LIMIT)
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         """The logits' gradient on copies along the rows is the source-centered reading. Exact column sums (eps = 0)

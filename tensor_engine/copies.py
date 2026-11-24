@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from . import rules
-from .assumptions import EXACT_COPIES, Stated
+from .assumptions import EXACT_COPIES, Stated, Unverifiable
 from .exponents import Mono, message, mono_max
 from .errors import DerivationError
 from .graph import Graph, Op, Tensor
@@ -16,7 +16,7 @@ COPY_DEVIATION = Stated(
     "Copy-axis deviations propagate through primitive deviation rules; centered gradients use each primitive's "
     "Jacobian rule, and an op without one bounds them by the whole gradient (sound, loose where the copies' symmetry "
     "would make them smaller). Bounds are exact for affine and bilinear ops; activation-kink crossings assume bounded "
-    "input density at each kink.")
+    "input density at each kink.", unverifiable=Unverifiable.IDEALISED)
 
 
 @dataclass(frozen=True)

@@ -16,7 +16,7 @@ import functools
 import math
 from dataclasses import dataclass
 
-from .assumptions import Stated
+from .assumptions import Stated, Unverifiable
 from .calculus import Assignment, Chain, Elementwise, Identity, MemoryClass, Wrapper, _inner, scaled_l2
 from .exponents import ONE
 from .grades import Formed, Grade, Norm, State
@@ -30,7 +30,8 @@ RELATIVE_WEIGHT_SCALE = Stated(
     "rules; the inner's filter, correlation map and action ratio carry over as RMS(Q(G_t)) concentrates (large "
     "tensors). Decay is decoupled, before the step (LAMB and LARS put it inside the direction). A step proportional "
     "to ||W|| grows ||W||^2 as decay shrinks it, both in proportion to ||W||^2, so no radius is restoring: decay takes "
-    "the init reading of `weight_decay_equilibrium` (lr wd = lr^2) whatever the radius asked.")
+    "the init reading of `weight_decay_equilibrium` (lr wd = lr^2) whatever the radius asked.",
+    unverifiable=Unverifiable.TRAINING)
 
 
 @dataclass(frozen=True)

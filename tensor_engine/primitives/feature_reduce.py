@@ -6,7 +6,7 @@ import math
 from typing import Literal, get_args
 
 from .. import provenance, rules
-from ..assumptions import TRAINED_GAIN_READING, Stated
+from ..assumptions import TRAINED_GAIN_READING, Stated, Unverifiable
 from ..errors import FirstStepRefused
 from ..exponents import ONE
 from ..graph import DENSE, Dim, Graph, Tensor, as_dims, total_size
@@ -23,7 +23,7 @@ ALIGNED_CHANGES = Stated(
     "feature-reduction trained-change coherence",
     "a feature reduction reads the trained changes of the coordinates it sums as aligned, adding coherently (an upper "
     "bound, not derived; `FeatureReduce.init_parity` checks its init sum's source sharing)",
-    consequence=("equicorrelated_sum",))
+    consequence=("equicorrelated_sum",), unverifiable=Unverifiable.TRAINING)
 
 
 INIT_MEAN_READING = Stated(
@@ -31,7 +31,7 @@ INIT_MEAN_READING = Stated(
     "the coherent init reading (entries that share a source or may share a mean) is a Cauchy-Schwarz upper bound; "
     "attaining it requires the coordinate mean's RMS to remain comparable to an entry's RMS, which neither a shared "
     "source nor the absence of an odd sign parity proves (a shared b times an independent zero-mean V sums as a CLT)",
-    consequence=("equicorrelated_sum",))
+    consequence=("equicorrelated_sum",), unverifiable=Unverifiable.LIMIT)
 
 
 def reduction_sum(op, d, size, assumes: tuple[Stated, ...]) -> Accumulation:

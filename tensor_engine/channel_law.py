@@ -14,7 +14,7 @@ from dataclasses import dataclass, replace
 
 import math
 
-from .assumptions import Stated
+from .assumptions import Stated, Unverifiable
 from .graph import DENSE, Op, Tensor, total_size
 
 ISOTROPIC_SOURCE = Stated(
@@ -22,7 +22,8 @@ ISOTROPIC_SOURCE = Stated(
     "a gate's per-channel law (`channel_law`) reads its dense graph input's features as uncorrelated, of one variance "
     "and Gaussian (as `act` reads every pre-activation), the chain's maps drawn i.i.d. Gaussian (the default `InitLaw`; "
     "another refuses the prediction): each channel's variance over positions is then the pooled one times "
-    "prod_j chi^2_{n_j} / n_j over the chain's fan-ins n_j; a correlated or anisotropic source spreads it further")
+    "prod_j chi^2_{n_j} / n_j over the chain's fan-ins n_j; a correlated or anisotropic source spreads it further",
+    unverifiable=Unverifiable.IDEALISED)
 
 NORM_LIMIT = Stated(
     "norm statistic limit",
@@ -30,7 +31,8 @@ NORM_LIMIT = Stated(
     "the source widen, ||M x||^2 / n -> std^2 ||x||^2 (LLN), so the channels project the source's direction "
     "(z_c = s_c sqrt(n0) u_1, u uniform on the sphere of R^n0, integrated by quadrature). Dropped at the executed width: "
     "the statistic's fluctuation about its limit (O(n0 / n) in the energy), LayerNorm's centring and eps (O(1 / n)), "
-    "and the O(1 / n) correlation of two gates' laws through a widening map their chains share")
+    "and the O(1 / n) correlation of two gates' laws through a widening map their chains share",
+    unverifiable=Unverifiable.LIMIT)
 
 NODES, STEP, LOG_TAIL = 32, 0.01, 40.0   # Gauss nodes in log S; the log grid's step and tail span (`scales`)
 PANEL, GL_ORDER = 0.5, 8       # `sphere_moment`'s panel width in units of its feature scale, nodes per panel

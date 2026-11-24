@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from .. import provenance, rulelang
-from ..assumptions import Stated
+from ..assumptions import Stated, Unverifiable
 from ..exponents import ONE, is_mono
 from ..graph import Dim
 from ..rulelang import BOUNDED_CHANGE, DX, NOTHING, G, If, Do, Regime, Require, Str, StrIn, X
@@ -25,7 +25,8 @@ RULE_SET = rulelang.RuleSet(
 PREFIX_PRODUCT_ROWS = Stated(
     "prefix-product rows at the first factor's scale",
     "every row of a prefix product over a fixed count is read at its input's scale: exact for Theta(1) factors; with "
-    "factors of size N^e (e < 0) row q has size N^((q+1)e), so the rule is an upper bound on the later rows")
+    "factors of size N^e (e < 0) row q has size N^((q+1)e), so the rule is an upper bound on the later rows",
+    unverifiable=Unverifiable.LIMIT)
 
 # measured: docs/findings_log.md, 2026-11-06, "A readout after a prefix sum over a growing width ..."
 GROWING_FEATURES = ("a readout's own init map reads the change of a prefix sum over a growing feature count about "

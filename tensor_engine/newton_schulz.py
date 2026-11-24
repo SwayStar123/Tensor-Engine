@@ -34,7 +34,7 @@ from typing import Callable
 
 import numpy as np
 
-from .assumptions import Choice, Monotonicity, Stated
+from .assumptions import Choice, Monotonicity, Stated, Unverifiable
 from .claims.updates import NEWTON_SCHULZ_BAND
 from .grades import Expression, Formed, Polynomial
 from .working_precision import working_dtype
@@ -149,7 +149,7 @@ POLAR_MONOTONICITY = Monotonicity(True, Stated(
     "<P(A), A> = ||A||_*), so adding its subgradient inequalities at A and B gives <P(A) - P(B), A - B>_F >= 0 (a "
     "positive definite mean response under nondegenerate Gaussian noise: pro answer p9 Theorem 10, unverified). The "
     "executed rank cut (`polar`), a subgradient of sum_i max(s_i - tau, 0) at its input's own tau, violates it by at "
-    "most 2 min(m, n) |tau_A - tau_B|, besides the SVD's rounding."),
+    "most 2 min(m, n) |tau_A - tau_B|, besides the SVD's rounding.", unverifiable=Unverifiable.IDEALISED),
     violation=_rank_cut_violation)
 
 
@@ -173,7 +173,7 @@ def orthogonal_saturated_branch() -> Stated:
         "log r / (2 log a)); past r ~ a^(2K) the derived rule is "
         "`Orthogonal(branch='linear')` (`ORTHOGONAL_LINEAR_BRANCH`).",
         consequence=("newton_schulz_spectral", "newton_schulz_band", "muon_rank_cap"), special_cases=("rank_window",),
-        gradient_rank=True)
+        gradient_rank=True, unverifiable=Unverifiable.LIMIT)
 
 
 ROW_BLOCK_SATURATION = Stated(
@@ -201,7 +201,7 @@ EXACT_POLAR_SPECTRUM = Stated(
     "the float rank tolerance: ||P(G)||_F^2 = rank G and <G, P(G)> = ||G||_*, exactly, with no flat-spectrum or "
     "saturation premise and no linear branch; the counted rank r = min(R, fan_in, fan_out) is its input G's rank (the "
     "momentum's for Muon, Sign(M)'s under a sign first). The damping eps is inert (P(c G) = P(G) for c > 0): "
-    "undamped, no eps is derived.")
+    "undamped, no eps is derived.", unverifiable=Unverifiable.IDEALISED)
 
 
 def _quintic_record(seed: Expression) -> Polynomial:

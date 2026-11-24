@@ -181,7 +181,7 @@ def test_norm_regimes_share_the_stated_assumption():
                   L2_NORM_OUTPUT, L2_NORM_BACKWARD, NORMALIZED_RESIDUAL_FORWARD, NORMALIZED_RESIDUAL_BACKWARD):
         assert claim.regime is NORM_EPS_DOMINANCE
         assert f"Conditional: {NORM_EPS_DOMINANCE.statement}" in claim.lean()
-        changed = replace(claim, regime=Stated("test", "changed condition"))
+        changed = replace(claim, regime=Stated("test", "changed condition", unverifiable="idealised"))
         assert "Conditional: changed condition" in changed.lean()
         assert NORM_EPS_DOMINANCE.statement not in changed.lean()
     assert GAIN_PARAM_GRADIENT.regime is None     # uses the supplied scales, no normaliser of its own

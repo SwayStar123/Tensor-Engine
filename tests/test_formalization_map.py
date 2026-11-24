@@ -305,8 +305,10 @@ D = Stated("checked", "s", consequence=("c_checked",), check="validate.x")
 '''))
     fakes = [SimpleNamespace(name=n, regime=None, identity_under=None)
              for n in ("c_referenced", "c_irreducible", "c_checked")]
-    fakes += [SimpleNamespace(name="r_open", regime=Stated("open regime", "s"), identity_under=None),
-              SimpleNamespace(name="r_referenced", regime=Stated("referenced regime", "s", references=("p",)),
+    fakes += [SimpleNamespace(name="r_open", regime=Stated("open regime", "s",
+                                                           unverifiable="idealised"), identity_under=None),
+              SimpleNamespace(name="r_referenced", regime=Stated("referenced regime", "s", references=("p",),
+                                                                 unverifiable="idealised"),
                               identity_under=None)]
     assert fm._stated_conditions(fm._sites(visitor.calls), fakes) == {
         "c_referenced": ("referenced",), "c_irreducible": ("irreducible",), "c_checked": ("checked",),

@@ -58,7 +58,8 @@ from typing import TYPE_CHECKING, Callable, Mapping, Sequence
 import numpy as np
 
 from . import constants
-from .assumptions import FIRST_STEP_COHERENCE_RATIOS, GAUSSIAN_BACKWARD_LAW, DataLaw, SpectralProbe, Stated
+from .assumptions import (FIRST_STEP_COHERENCE_RATIOS, GAUSSIAN_BACKWARD_LAW, DataLaw, SpectralProbe, Stated,
+                          Unverifiable)
 from . import init_law, measurable
 from .along import INDEPENDENT, Along, structured
 from .exponents import ONE, Mono
@@ -953,7 +954,8 @@ DRAWN_STEP = Stated(
     "law's Gaussian ensemble (`_gradient_draw`): within O(1 / sqrt(rows cols)) of the ensemble's expectation by random "
     "matrix theory (not proved); its i.i.d. Gaussian entries miss non-Gaussian signals and inputs and a scale a row or "
     "column shares across uses: on K << rows, cols uses the factored gain goes as rho = E||a|| / sqrt(E||a||^2) of a "
-    "row's (column's) K-use vector, which the draw reads as a Gaussian's (docs/findings_log.md, 2026-11-04)")
+    "row's (column's) K-use vector, which the draw reads as a Gaussian's (docs/findings_log.md, 2026-11-04)",
+    unverifiable=Unverifiable.IDEALISED)
 
 
 def _row_scale(law: GradientLaw) -> np.ndarray:
@@ -1408,9 +1410,11 @@ class StepConstants:
                             f"within={summary(law.uses.within, correlation=True)}, across={summary(law.uses.across)}, "
                             f"spread_within={summary(law.uses.spread_within)}, spread_across={summary(law.uses.spread_across)}")
             statement = f"{name}: {source}; RMS {law.rms:g}, mean absolute {law.abs:g}, kurtosis {law.kurt:g}; {correlations}"
-            return Stated("dense input law" if name not in self.overridden_inputs else "input law override", statement)
+            return Stated("dense input law" if name not in self.overridden_inputs else "input law override", statement,
+            unverifiable=Unverifiable.IDEALISED)
         inputs = tuple(input_statement(name, law) for name, law in self.input_laws.items())
-        probes = (Stated("validation-only spectra", "measured spectra affect diagnostic gains; group constants use unprobed theory"),) if self.validation_probe else ()
+        probes = (Stated("validation-only spectra", "measured spectra affect diagnostic gains; group constants use unprobed theory",
+                         unverifiable=Unverifiable.IDEALISED),) if self.validation_probe else ()
         ratios = (FIRST_STEP_COHERENCE_RATIOS,) if any(p.ratio_closure for p in self.params.values()) else ()
         betas = Stated("first-step betas",
                        f"base betas={self.betas}, rendered per group by its clock rules; a momentum filter's first "

@@ -337,8 +337,9 @@ def test_claim_exponents_match_the_rules():
 
 
 def test_equal_claims_restrict_to_their_own_regime_entails_and_terms():
-    inner = Stated("inner", "an included assumption")
-    first, second = (replace(LINEAR_INIT_FORWARD, regime=Stated("regime", "same statement", entails=entails))
+    inner = Stated("inner", "an included assumption", unverifiable="idealised")
+    first, second = (replace(LINEAR_INIT_FORWARD, regime=Stated("regime", "same statement", entails=entails,
+                                                                unverifiable="idealised"))
                      for entails in ((), (inner,)))
     assert first == second and first.regime.entails != second.regime.entails
     for claim in (first, second):

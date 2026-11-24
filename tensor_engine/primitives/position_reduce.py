@@ -5,7 +5,7 @@ import math
 from typing import Literal, get_args
 
 from .. import provenance
-from ..assumptions import Stated
+from ..assumptions import Stated, Unverifiable
 from ..capture import averaged
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal, UnsupportedMeasurementError
 from ..exponents import ONE, is_mono
@@ -29,7 +29,7 @@ INDEPENDENT_POSITIONS = Stated(
     "zero-mean, and no upstream op mixes positions. Other entries are read coherent: exact for a mean of such data, an "
     "upper bound otherwise. Trained changes are aligned across every growing reduced position axis, adding with the "
     "full count",
-    consequence=("equicorrelated_sum", "obl_position_reduce_orthogonal"))
+    consequence=("equicorrelated_sum", "obl_position_reduce_orthogonal"), unverifiable=Unverifiable.IDEALISED)
 
 
 def _reduction_size(reduced):

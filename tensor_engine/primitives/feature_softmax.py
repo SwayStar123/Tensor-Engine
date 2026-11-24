@@ -22,7 +22,7 @@ from functools import cache, lru_cache
 import numpy as np
 
 from .. import provenance, rulelang
-from ..assumptions import Stated
+from ..assumptions import Stated, Unverifiable
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..exponents import is_mono
 from ..graph import Dim, Graph, Tensor
@@ -38,7 +38,7 @@ SPREAD_MEMBERS = Stated(
     "the logits' scale over the N entries is O(1 / sqrt(log N)): each weight is ~1/N, the derivative's exponent v - N "
     "(claims.BLOCK_SOFTMAX_WEIGHTS, claims.BLOCK_SOFTMAX_DERIVATIVE). At O(1) logits of RMS sigma the rules omit "
     "e^{sigma sqrt(2 ln N)} on the largest weights (effective exponent +sigma / sqrt(2 ln N): 0.5 at N = 8, 0.3 at "
-    "N = 256 for sigma = 1), so a sharp softmax is under-estimated")
+    "N = 256 for sigma = 1), so a sharp softmax is under-estimated", unverifiable=Unverifiable.LIMIT)
 
 OVER = Var("over_size")
 
@@ -313,7 +313,8 @@ LOGIT_LAW = Stated(
     "first-step feature softmax: each position's N logits i.i.d. N(0, sigma^2) at their predicted RMS, two uses' logits "
     "correlated entry by entry as their predicted correlation; the weights' gradient independent of the weights, its "
     "entries uncorrelated at one variance (claim `softmax_backward_second_moment`) and read Gaussian given the weights. "
-    "Moments by fixed-seed quadrature over that law (`member_moments`, `pair_moments`)")
+    "Moments by fixed-seed quadrature over that law (`member_moments`, `pair_moments`)",
+    unverifiable=Unverifiable.IDEALISED)
 
 
 @dataclass(frozen=True)

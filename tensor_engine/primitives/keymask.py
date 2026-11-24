@@ -31,7 +31,7 @@ from dataclasses import dataclass
 from typing import Literal, get_args
 
 from .. import provenance, rulelang
-from ..assumptions import BALANCED_EXPOSURE, Decided, Decision, Stated
+from ..assumptions import BALANCED_EXPOSURE, Decided, Decision, Stated, Unverifiable
 from ..claims import KEYMASK_ATTENDING_COUNTS, KEYMASK_VISIBLE_COUNTS, ROUTED_EFFECTIVE_POSITIONS
 from ..exponents import ONE, Mono, is_mono, mono_max, mono_min
 from ..graph import DENSE, Dim, Graph, Tensor
@@ -50,12 +50,13 @@ SELECTION_FIXED = Stated(
     "stated even where the upper bound is derived. The selector gets no gradient through selection.")
 RESELECTION_UPPER_BOUND = Stated(
     "re-selection bounded by the held change",
-    "The re-selection path takes convex combinations over fixed counts, and the held change reaches the values' scale.")
+    "The re-selection path takes convex combinations over fixed counts, and the held change reaches the values' scale.",
+    unverifiable=Unverifiable.LIMIT)
 RESELECTION_VALUE_SCALE = Stated(
     "re-selection values at tensor scale",
     "Rows and keys are exchangeable for selection: the selected row values have the post-step values tensor's RMS "
     "scale. The diameter is at most 2 sqrt(K) times the row RMS over the K slots in the old and new supports, "
-    "including the zero-valued sink.")
+    "including the zero-valued sink.", unverifiable=Unverifiable.IDEALISED)
 
 
 def _selection_readers(scores, readers, roots):

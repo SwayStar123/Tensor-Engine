@@ -25,7 +25,7 @@ from .primitives import of
 from .solve import QUALIFYING_KINDS, Derivation, Violation, derive, gradient_coefficients, resolve_assumptions
 from .verification import Level, Verification, charged, follows, verified
 
-SCHEMA_VERSION = 22
+SCHEMA_VERSION = 23
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
                 "one_minus_beta1", "one_minus_beta2")
 
@@ -73,7 +73,7 @@ def _stated(item: Stated) -> dict:
                                         "values": {name: value for name, value in item.irreducible.values}}
     return {"name": item.name, "statement": item.statement, "consequence": list(item.consequence),
             "special_cases": list(item.special_cases), "references": list(item.references), "check": item.check,
-            "irreducible": irreducible}
+            "unverifiable": item.unverifiable and item.unverifiable.value, "irreducible": irreducible}
 
 
 def _tuples(value):
@@ -86,11 +86,12 @@ def _load_stated(item, where: str) -> Stated:
             or any(not isinstance(item.get(key), str) for key in ("name", "statement", "check"))
             or any(not isinstance(item.get(key), list) or not all(isinstance(n, str) for n in item[key])
                    for key in ("consequence", "special_cases", "references"))
-            or "irreducible" not in item):
+            or not isinstance(item.get("unverifiable", 0), str | None) or "irreducible" not in item):
         raise ValueError(f"{where}: each stated premise must contain string name, statement and check, the claim-name "
-                         "lists consequence, special_cases and references, and irreducible")
+                         "lists consequence, special_cases and references, unverifiable (a label or null) and "
+                         "irreducible")
     stated = Stated(item["name"], item["statement"], tuple(item["consequence"]), tuple(item["special_cases"]),
-                    references=tuple(item["references"]), check=item["check"])
+                    references=tuple(item["references"]), check=item["check"], unverifiable=item["unverifiable"])
     record = item["irreducible"]
     if record is None:
         return stated

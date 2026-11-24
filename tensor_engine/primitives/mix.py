@@ -26,7 +26,7 @@ from .. import lineage, provenance, rulelang, rules
 from ..along import Along, cancelled, fluctuation, of_second
 from ..errors import DerivationError, FirstStepRefused
 from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, VALUES_GRADIENT_INDEPENDENCE,
-                           Coherence, Stated)
+                           Coherence, Stated, Unverifiable)
 from ..capture import averaged
 from ..claims import COEFFICIENT_GRADIENT
 from ..exponents import ONE, Mono, mono_max
@@ -45,7 +45,7 @@ ORTHOGONAL_TERMS = Stated(
     "a weighted sum read as not coherent at init (the weights' and values' product odd under some random source) "
     "takes its terms w_i x_i pairwise orthogonal (E[w_i x_i w_j x_j] = 0 for i != j, claims.WEIGHTED_SUM_ORTHOGONAL), "
     "as a contraction takes its coordinates; the parity analysis shows only E[w_i x_i] = 0, and terms built from "
-    "rows of one random matrix are orthogonal, others need not be")
+    "rows of one random matrix are orthogonal, others need not be", unverifiable=Unverifiable.IDEALISED)
 
 STREAM_MOMENTS = Stated(
     "stream second moments",
@@ -54,7 +54,7 @@ STREAM_MOMENTS = Stated(
     "contraction: the width limit), entries' moments along fixed axes separable from those across uses "
     "(`along.Along`: exact for copies and independent entries), a sum of several terms Gaussian, and the gradient of "
     "a normalised read orthogonal to it at each use with the ratio of expectations over the weights for its "
-    "projection (exact for copies)")
+    "projection (exact for copies)", unverifiable=Unverifiable.IDEALISED)
 
 
 def _streamed(op, xs) -> bool:

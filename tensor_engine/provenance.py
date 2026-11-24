@@ -52,7 +52,8 @@ from functools import reduce
 from itertools import product
 
 from . import exponents, fixpoint, lineage, rule_memo
-from .assumptions import NESTED_SHARE, BroadcastMean, Checked, GradientScale, Propagation, Stated, Structure, Verdict
+from .assumptions import (NESTED_SHARE, BroadcastMean, Checked, GradientScale, Propagation, Stated, Structure, Verdict,
+                          Unverifiable)
 from .claims.core import regimes_active
 from .errors import DerivationError, ScaleTooComplex, SearchExhausted
 from .exponents import ONE, Envelope, Mono, Scale, _groups, is_mono, message, mono_max
@@ -737,14 +738,15 @@ INDEPENDENT_DATA = Stated(
     "operands an op reads as independent that read distinct graph inputs, or one graph input at distinct coordinates "
     "(e.g. the halves of a rotation), are taken as independent; a dense data input's coordinates are independent and "
     "sign-symmetric (its law unchanged by a flip), so an odd map of it, summed, keeps mean zero (ids, fixed maps and "
-    "non-odd maps of data may share a mean and are read coherent): a property of the data law, not derived")
+    "non-odd maps of data may share a mean and are read coherent): a property of the data law, not derived",
+    unverifiable=Unverifiable.IDEALISED)
 
 PRETRAINED_SOURCES = Stated(
     "pretrained weights as sources",
     "a pretrained weight's output is read as a source of its own, independent of what its input does not read: exact "
     "for its random init part; its grown part (`Graph.freeze`: built from pretraining's inputs and output gradients "
     "at the weight) is taken to add no correlation with the other operand, which the engine's model of it (a size "
-    "and an alignment with its own inputs) does not determine")
+    "and an alignment with its own inputs) does not determine", unverifiable=Unverifiable.IDEALISED)
 
 
 def distinct_uses(p: lineage.Piece, q: lineage.Piece) -> bool:
@@ -796,7 +798,7 @@ NONCANCELLING = Stated(
     "product's exponent is read as not cancelling at leading order (a sum's the larger, a product's the sum); an "
     "average keeps its exponent over a fixed count or under random weights (a convex bound), over a growing one it is "
     "read coherent (`COHERENT_AVERAGE`); every constant read from their independence rejects, but the init moment of "
-    "a scalar function of one Gaussian tensor (`scalar_maps`)")
+    "a scalar function of one Gaussian tensor (`scalar_maps`)", unverifiable=Unverifiable.LIMIT)
 
 COHERENT_AVERAGE = Stated(
     "coherent averages",
@@ -815,7 +817,7 @@ COHERENT_AVERAGE = Stated(
     " averages O(1) positions: the read is smaller). The cross moment's size is a statistic of the data and init laws,"
     " not derived: the constants read from it refuse. Sums the backward takes through such an average are still read "
     "as CLT sums at the init gradient scale (executed flatter); the training scale reads them aligned",
-    consequence=("weighted_sum_coherent",))
+    consequence=("weighted_sum_coherent",), unverifiable=Unverifiable.LIMIT)
 
 
 DILUTED_READS = Stated(
@@ -823,7 +825,7 @@ DILUTED_READS = Stated(
     "contractions read CLT along dims whose terms meet only through a source one operand reads through a fixed number "
     "of sums over n growing terms (`lineage.diluted`): one source entry moves those sums by O(n^-1/2) relative, and "
     "every function of them on the way to the product likewise only where those functions neither saturate nor cancel "
-    "(a relative derivative O(1)); not derived from the graph")
+    "(a relative derivative O(1)); not derived from the graph", unverifiable=Unverifiable.LIMIT)
 
 GIVEN_INPUT = Stated(
     "operands read given their shared input",
@@ -831,7 +833,7 @@ GIVEN_INPUT = Stated(
     "maps (`Dependence.given_input`, `lineage.normed`): their marginal moments carry that norm's spread, which is not "
     "derived (a self-score's E|x|^4 / E[|x|^2]^2, 1 + 2/k for Gaussian x of k features; an attention's covariance of "
     "its weights with its values' norms); over a fixed count of positions, also their meeting across positions "
-    "through x_s . x_s', an O(1) constant that depends on the count")
+    "through x_s . x_s', an O(1) constant that depends on the count", unverifiable=Unverifiable.IDEALISED)
 
 GRAM_ACROSS_POSITIONS = Stated(
     "a shared input's Gram across positions",
@@ -850,7 +852,7 @@ GRAM_ACROSS_POSITIONS = Stated(
     "(`Dependence.across_moment`: attend, pool) reads E|o|^2 = |v|^2 ((1 - rho) E sum_s p_s^2 + rho E M^2), rho the "
     "values' mean correlation across positions and M the row mass: exact for exchangeable positions and weights "
     "independent of the values' Gram (`softmax.SCORE_ROWS`); repeated ids repeat their scores, which that law drops, "
-    "and it omits the score-value covariance")
+    "and it omits the score-value covariance", unverifiable=Unverifiable.LIMIT)
 
 UNCORRELATED_COORDINATES = Stated(
     "operand coordinates uncorrelated",
@@ -2051,7 +2053,8 @@ def coherent_copies_stated(c: CopySum) -> Stated:
     why = c.bound or ("given; derived apart in the forward, its mean read at init" if c.mean else
                       "given; derived a sum of mean-zero copies at init (a readout reads them)")
     return Stated(f"coherent copies at {c.site}", f"the sum over the copies at {c.site} is read coherent at either "
-                  f"gradient scale, an upper bound ({why}): where it is smaller, {BOUND_ERRS}")
+                  f"gradient scale, an upper bound ({why}): where it is smaller, {BOUND_ERRS}",
+                  unverifiable=Unverifiable.TRAINING)
 
 
 def _reach(graph: Graph, t: Tensor) -> set[str]:

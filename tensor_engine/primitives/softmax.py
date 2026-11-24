@@ -11,7 +11,7 @@ from typing import Literal, get_args
 import numpy as np
 
 from .. import provenance, rulelang, rules
-from ..assumptions import SPREAD_ATTENTION, Coherence, Stated
+from ..assumptions import SPREAD_ATTENTION, Coherence, Stated, Unverifiable
 from ..claims import KEY_POSITION_NULL
 from ..errors import DerivationError, LimitRefusal
 from ..exponents import Mono, mono_max
@@ -37,13 +37,13 @@ SCORE_ROWS = Stated(
     "Independent rows of i.i.d. Gaussian scores at their key-centred RMS, with score zero at zero keys. Cotangents "
     "are independent of their factors, with position powers at their mean. Shared-input query energy has uniform "
     "factor a + b m where stated. At random scores the query rule drops the frozen-weight realised Gram term "
-    "(a - 1) + c b with row-dependent c >= 0.")
+    "(a - 1) + c b with row-dependent c >= 0.", unverifiable=Unverifiable.IDEALISED)
 QUERY_SHARED_INPUT = Stated(
     "uniform query realised Gram",
     "uniform attention over independent positions given their Gaussian feature covariance, with independent Gaussian "
     "key and value maps of one input and an independent output cotangent with zero between-sequence covariance. "
     "The query transport reads E tr(J_t R J_u R) = (a + b) tr(J_t J_u) + b tr(J_t) tr(J_u) within a sequence "
-    "by Isserlis (findings 2026-11-19)")
+    "by Isserlis (findings 2026-11-19)", unverifiable=Unverifiable.IDEALISED)
 # what execution leaves unconfirmed on the rows, stated where the rows have the structure (findings 2026-11-06)
 CONSTANT_KEY_UNCONFIRMED = Stated(
     "constant-key rows unconfirmed",

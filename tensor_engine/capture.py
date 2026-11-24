@@ -6,7 +6,7 @@ import sys
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from .assumptions import Choice, ExactRank, Stated
+from .assumptions import Choice, ExactRank, Stated, Unverifiable
 from .claims.capture import CAPTURE_DESCENT, CAPTURE_FRAME, LEDGER_BOUND, LINEAR_MEAN_DECOMPOSITION, TIED_COHERENCE
 from .errors import DerivationError
 from .exponents import ONE, Mono, is_mono
@@ -125,7 +125,7 @@ class Capture:
 OWN_FRAME_GAP = Stated(
     "own-frame gap",
     "The update's own inputs satisfy C >= c (tr C / r) P_S on a bounded-rank range S, with c bounded below.",
-    consequence=("capture_frame",))
+    consequence=("capture_frame",), unverifiable=Unverifiable.LIMIT)
 NORMALISATION_FLOOR = Stated(
     "damped normalisation floor",
     "The gradient Y Newton-Schulz normalises, through any linear filter (taps and tails: MARS's correction), keeps "
@@ -134,28 +134,29 @@ NORMALISATION_FLOOR = Stated(
     "c_n of Y's relative Frobenius scale s = lim ||Y||_F / c_n (if that limit exists), it holds exactly when s > 0 "
     "(eventually v0 = s / (s + 2 e); at s = 0 the ratio tends to 0; claim `damping_floor_limit`; zero damping has no "
     "such converse); it says nothing of the frame, filter or overlap premises.",
-    consequence=("capture_frame",), special_cases=("damping_floor_limit",))
+    consequence=("capture_frame",), special_cases=("damping_floor_limit",), unverifiable=Unverifiable.LIMIT)
 DICTIONARY_GAP = Stated(
     "dictionary frame gap",
     "Every positive-probability item in the fixed dictionary has a width-uniform Gram gap at the parameter input.",
-    consequence=("capture_frame",))
+    consequence=("capture_frame",), unverifiable=Unverifiable.LIMIT)
 COTANGENT_MEAN_SHARE = Stated(
     "cotangent mean share",
     "For N positions with cotangents y_j, define b = N^-1 sum_j y_j. There is a width-uniform c > 0 such "
-    "that ||b|| >= c (N^-1 sum_j ||y_j||^2)^1/2.")
+    "that ||b|| >= c (N^-1 sum_j ||y_j||^2)^1/2.", unverifiable=Unverifiable.LIMIT)
 CENTERED_REMAINDER = Stated(
     "centred-gradient remainder dominance",
     "For inputs x_j and cotangents y_j, define mu = N^-1 sum_j x_j, b = N^-1 sum_j y_j, and "
     "R = k sum_j y_j (x_j - mu)^T. There is a width-uniform e < 1 such that "
-    "||R||_F <= e |N k| ||b|| ||mu||.")
+    "||R||_F <= e |N k| ||b|| ||mu||.", unverifiable=Unverifiable.LIMIT)
 KEY_CONTRAST = Stated(
     "key-contrast witness",
-    "The shared mean's projection varies across positions by a Theta(1) relative amount.")
+    "The shared mean's projection varies across positions by a Theta(1) relative amount.",
+    unverifiable=Unverifiable.LIMIT)
 DIFFUSE_LAW = Stated(
     "diffuse input law",
     "The input law is jointly sign-symmetric (x and -x are equally likely), its mean is an O(1/n) energy share, "
     "||C_c||_op <= c+ tr C / n, and sample energies obey ||x||^2 >= a E||x||^2 almost surely for a > 0 "
-    "independent of width.")
+    "independent of width.", unverifiable=Unverifiable.IDEALISED)
 def _row_space_share(op, size, uses: int, degrees) -> float:
     """`ROW_SPACE_SHARE`'s factor at most: (r / s)^1/2, r = min(R, fan_in, fan_out), s = min(R, fan_in), the rank cap R
     at most the uses per step."""
@@ -172,7 +173,7 @@ ROW_SPACE_SHARE = Stated(
     "min(R, fan_in)): all of it once r >= s, the asymptote the rules read (claims.FLAT_UPDATE_ACTION's maximum). Since "
     "s <= min(R, fan_in), r < s means fan_out < s; along an axis growing fan_out from such a base the change rises "
     "toward the rule by up to sqrt(s / r), which a base tuned there does not see (findings 2026-10-31).",
-    rise=_row_space_share)
+    rise=_row_space_share, unverifiable=Unverifiable.LIMIT)
 MOMENTUM_LEDGER = Stated(
     "momentum frame ledger",
     "With P_T the projection off step T's input frame, q_s the backward RMS and d_k the per-position input drift "
@@ -182,15 +183,17 @@ MOMENTUM_LEDGER = Stated(
     "EMA: beta / (1 - beta)) plus that of its first-step term (`Transform.zero_state_term`: MARS's uncorrected first "
     "step subtracts g f_T G_0, g the correction coefficient gamma beta1 / (1 - beta1), f the inner filter, also "
     "scaled by 1 / DC gain). C is read at the fixed `BETAS` (0.9, 0.99), not the group's betas: exact for a filter "
-    "with its own momentum (Muon's, MARS's over it), not for one built from the group's beta1 (an Adam-family EMA).")
+    "with its own momentum (Muon's, MARS's over it), not for one built from the group's beta1 (an Adam-family EMA).",
+    unverifiable=Unverifiable.TRAINING)
 DEPTH_RESIDUAL_SHARE = Stated(
     "depth residual-support share",
-    "The residual direction has a depth-uniform positive share rho* in every block gradient.")
+    "The residual direction has a depth-uniform positive share rho* in every block gradient.",
+    unverifiable=Unverifiable.LIMIT)
 DEPTH_CONE_GEOMETRY = Stated(
     "depth cone geometry",
     "The positive block maps have condition number <= Q*, comparable size, order-one stripped transport to the "
     "output, and momentum preserves their common cone.",
-    consequence=("depth_cone",))
+    consequence=("depth_cone",), unverifiable=Unverifiable.LIMIT)
 
 
 def input_laws(graph: Graph, scales: dict[str, Mono], factors: dict[str, Mono] | None = None,

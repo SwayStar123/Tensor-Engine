@@ -3,7 +3,7 @@ from __future__ import annotations
 
 
 from .. import provenance, rulelang, rules
-from ..assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, Coherence, Stated
+from ..assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, Coherence, Stated, Unverifiable
 from ..capture import factor_scale, join_scaled, leading_indices
 from ..claims import COEFFICIENT_GRADIENT
 from ..errors import DerivationError
@@ -23,12 +23,13 @@ FIXED_MIXING = Stated(
     "the stream's depth upper bound for writes not read as one vector takes the mixings as fixed and the blocks' "
     "writes orthogonal across blocks (writes read as one vector take claims.HYPER_DEPTH_SUM_COHERENT); the mixing "
     "depends on the stream through its coefficient projection, which correlates it with earlier writes at any gate "
-    "scale (mHC's alpha ~ 0.01 included): this assumes it away")
+    "scale (mHC's alpha ~ 0.01 included): this assumes it away", unverifiable=Unverifiable.IDEALISED)
 
 STREAM_GRADIENT_INDEPENDENCE = Stated(
     "stream-gradient independence",
     "the branch's gradient sum_k c_k g_k over the streams is read with the output gradient independent of the write c "
-    "at init (claims.WEIGHTED_SUM_ORTHOGONAL) and fully aligned with it in training (claims.WEIGHTED_SUM_COHERENT)")
+    "at init (claims.WEIGHTED_SUM_ORTHOGONAL) and fully aligned with it in training (claims.WEIGHTED_SUM_COHERENT)",
+    unverifiable=Unverifiable.IDEALISED)
 
 STREAM_CONSENSUS = Stated(
     "stream consensus",
@@ -36,7 +37,7 @@ STREAM_CONSENSUS = Stated(
     "stays within O(one block's write) plus the column sums' spread times the mean (geometric memory, "
     "claims.HYPER_STREAM_DEVIATION), not accumulated over depth; at leading order in depth the mixing's parameters "
     "then reach the consensus only through its column and row sums' defects (gpt-6-pro p21 Theorem 8, unverified, "
-    "task 85)")
+    "task 85)", unverifiable=Unverifiable.LIMIT)
 
 
 STREAM, WRITE, BRANCH = Input(0), Input(2), Input(3)

@@ -72,7 +72,8 @@ class ProbedEffectivePositions:
 
 from . import torch_ops as ops
 from .activations import ACTIVATIONS, member, traced_modules, traced_shifted
-from .assumptions import IN_BATCH_SCORES, LOADED_COMPARISON_SDS, Stated, structural_depth, traced_power_law
+from .assumptions import (IN_BATCH_SCORES, LOADED_COMPARISON_SDS, Stated, structural_depth, traced_power_law,
+                          Unverifiable)
 from .buffers import BufferFamily
 from .errors import DerivationError, FrontendError, UnsupportedMeasurementError
 from .exponents import ONE, Envelope, Mono
@@ -1454,6 +1455,7 @@ def _probe_effective_positions(builder, examples, loss_fn) -> None:
             "probed effective positions",
             "Finite-size joint-gradient covariance P_eff diagnostics for the supplied examples and loss; a sign "
             "update's P_eff only for jointly Gaussian coordinates (`probes.effective_positions`).",
+            unverifiable=Unverifiable.IDEALISED
         )
         if assumption not in builder.g.stated:
             builder.g.stated.append(assumption)

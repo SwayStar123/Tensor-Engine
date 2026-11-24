@@ -17,7 +17,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from fractions import Fraction
 
-from .assumptions import ASSERTED_DEPTH_COHERENCE, Beta, Coherence, Stated
+from .assumptions import ASSERTED_DEPTH_COHERENCE, Beta, Coherence, Stated, Unverifiable
 from .errors import DerivationError
 from .exponents import Envelope, Mono
 from .parameterization import PRODUCT_COEFFICIENTS, Gauge, MultiplierFree, parameterize
@@ -35,7 +35,7 @@ RUN_DEPTH_COHERENCE = Stated(
     "coherence; it depends on T and is never reused along the duration axis. Along depth rho_T(L) = rho_0 (L / L0)^-g, "
     "with (rho_0, g) asserted and assumed equal on the base run (L0 its depth); the sum's asymptotic exponent is "
     "max(1/2, 1 - g/2). It replaces `trained depth coherence` (the L >> L* limit) in the law's report. A property of "
-    "the run, not of the graph: supplied, never derived.")
+    "the run, not of the graph: supplied, never derived.", unverifiable=Unverifiable.TRAINING)
 
 DEPTH_FREE_MAKEUP = Stated(
     "depth-free stream makeup",
@@ -44,7 +44,7 @@ DEPTH_FREE_MAKEUP = Stated(
     "normed reads and a scale-invariant step the factor is then Q_T^-1/2 exactly. It is not implied by rho_T or any "
     "Gram of the writes, and fails in solvable models, pre-norm stacks with a normed read in every block under Adam "
     "included: at one Gram the task sets the factor (L^-1/2 or L^0). A property of the trained run: supplied, never "
-    "derived.")
+    "derived.", unverifiable=Unverifiable.TRAINING)
 
 
 @dataclass(frozen=True)

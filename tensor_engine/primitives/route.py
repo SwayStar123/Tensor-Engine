@@ -45,7 +45,7 @@ from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, COEFFICIENT_GR
                            ROUTE_MARGIN, ROUTED_SELECTION, ROUTER_MAXIMALITY, ROUTER_OWN_DESCENT, SUMMED_ROUTER_UPDATE,
                            FIXED_COUNT_ROUTER_UPDATE, RESCALED_ROUTED_UPDATE, TWO_SCALE_SELECTION,
                            UNSPLIT_ROUTED_UPDATE, UNSPLIT_ROUTER_UPDATE, Decided, Decision, GradientScale, JointLaw,
-                           NotDerived, Stated, Structure)
+                           NotDerived, Stated, Structure, Unverifiable)
 from ..capture import Law, averaged
 from ..crossover import BaseCount, Crossover
 from ..errors import DerivationError, LimitRefusal
@@ -71,7 +71,7 @@ SPREAD_ROUTING = Stated(
     "selected weight in [a / (k b), b / (k a)] (claims.ROUTE_NORMALIZER); a selection bias may select scores far "
     "below their RMS, signed or zero-able scores' S may cancel or vanish, an uncapped growing part or logits of a "
     "growing signed sum spread the selected ratio with width",
-    consequence=("route_normalizer",))
+    consequence=("route_normalizer",), unverifiable=Unverifiable.LIMIT)
 
 
 def spreads(op: Op) -> tuple[Stated, ...]:
@@ -286,14 +286,15 @@ SELECTED_MEAN_CENTERING = Stated(
     "read 1; the factor recorded is the root of the smaller proved one: where every update upstream of the scores is "
     "linear in the gradient the changes rise toward the rules as k grows by at most it; otherwise only the off part "
     "is bounded and how far the along part rises is not derived",
-    consequence=("route_weight_change",), special_cases=("route_weights_split",), rise=_centering)
+    consequence=("route_weight_change",), special_cases=("route_weights_split",), rise=_centering,
+    unverifiable=Unverifiable.LIMIT)
 
 UNCORRELATED_MEMBERS = Stated(
     "uncorrelated selected members",
     "at init the selected members' outputs are uncorrelated given the input (independent member weights; the "
     "selection and the weights depend on the router only), claims.ROUTE_FORWARD's hypothesis; members that share "
     "weights, or outputs correlated with their scores (in training), add more coherently",
-    consequence=("route_forward", "route_flip"))
+    consequence=("route_forward", "route_flip"), unverifiable=Unverifiable.IDEALISED)
 
 UNCORRELATED_OWN_CHANGES = Stated(
     "uncorrelated members' own changes",
@@ -301,7 +302,7 @@ UNCORRELATED_OWN_CHANGES = Stated(
     "member-private input its update's and grown map's fluctuations, mean zero given what the members share) and, at "
     "the init reading, the weights' terms off the output gradient are uncorrelated across the members, so each adds "
     "as sqrt(k)",
-    consequence=("route_forward", "route_weights_split"))
+    consequence=("route_forward", "route_weights_split"), unverifiable=Unverifiable.IDEALISED)
 
 ALIGNED_ROUTED_PRODUCT = Stated(
     "aligned routed product",
@@ -319,13 +320,13 @@ ALIGNED_ROUTED_PRODUCT = Stated(
     "sign updates and a trained stream give rho_inf > 0; with fixed-eps Adam rho -> 0 once k eps >> 1, no rate; "
     "finite eta is not controlled (under muP a trained embedding gives the router a sqrt(D) tangent, P117 9.1). "
     "No rule reads rho; where the gain is not attained the coefficients that read the product are conservative",
-    consequence=("mul_delta",))
+    consequence=("mul_delta",), unverifiable=Unverifiable.LIMIT)
 
 SELECTION_BIAS = Stated(
     "selection bias",
     "a route selecting on s + b (b a balancing bias without gradient) reads its flip term's margin at the scores s, at "
     "their scale; a bias updated between steps (aux-free balancing) re-selects with no counterpart in the graph",
-    consequence=("route_flip",))
+    consequence=("route_flip",), unverifiable=Unverifiable.TRAINING)
 
 VALUES, TOP = Input(1), Need(Attr("top"), "attrs[top]")
 MEMBERS = Var("input_size")         # inputs[0] has the one dim `over` (checked in `Graph.route`)

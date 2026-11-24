@@ -8,7 +8,7 @@ import numpy as np
 
 from .. import measurable, provenance, rulelang, rules
 from ..assumptions import (CONTRACT_FORWARD_MOMENTS, CONTRACT_FORWARD_PRODUCT_LAW, PRODUCT_CHANGE_MOMENTS,
-                           TRAINED_GAIN_READING, Coherence, Stated)
+                           TRAINED_GAIN_READING, Coherence, Stated, Unverifiable)
 from ..claims import KEY_POSITION_NULL
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims
@@ -58,7 +58,7 @@ INDEPENDENT_ROWS = Stated(
     "independent contraction rows",
     "first-step covariances of a contraction's operand gradients when its gradient has no softmax row moments (linear "
     "attention, a soft-capped score, a score read by several paths): rows independent on both operands' position axes, "
-    "the key side's loss kernel its own covariance")
+    "the key side's loss kernel its own covariance", unverifiable=Unverifiable.IDEALISED)
 
 
 OVER = Var("over_size")

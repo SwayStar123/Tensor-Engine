@@ -26,7 +26,7 @@ from typing import Callable, Collection, Iterable, NamedTuple
 
 from . import copies as copy_sets, provenance, roles, rule_memo, rules
 from .assumptions import (CROSS_ENTROPY_SHIFT, EXACT_COPIES, NESTED_BUILT_SHARE, ZERO_PRODUCTS, Assumptions, Checked,
-                          GradientScale, Propagation, Stated, joint_rule)
+                          GradientScale, Propagation, Stated, joint_rule, Unverifiable)
 from .errors import ScaleTooComplex
 from .exponents import ONE, Mono, Scale, is_envelope, mono_max, normal, ray_label, witness
 from .graph import Graph, Op
@@ -57,6 +57,7 @@ TRANSIENT_PROPAGATION = Stated(
     "zero. A nonzero transient order is meant as an upper bound (the steady share is the alignment training builds, "
     "which a step may not have reached, e.g. a step-1 key-query change), not derived as one; the rules read only "
     "the fixed point.",
+    unverifiable=Unverifiable.TRAINING
 )
 
 TRAINED_ALIGNMENT = Stated(
@@ -68,6 +69,7 @@ TRAINED_ALIGNMENT = Stated(
     "the step it is built by is not derived: it may grow with the width, so `Orders.fixed_point` is where the "
     "recurrence stabilises and those orders hold from it only if the alignment is built by then. Stated on a "
     "parameter whose update, or whose op's output change, is listed (`alignment_params`).",
+    unverifiable=Unverifiable.TRAINING
 )
 
 REFUSED_RECURRENCE = Stated(
@@ -75,6 +77,7 @@ REFUSED_RECURRENCE = Stated(
     "onset's recurrence refuses a state (its rules raise issues there, `solve.InvalidState`, its forward has no "
     "limit as a parameter still zero vanishes, `NoLimit`, or it outgrows the scale cap, `ScaleTooComplex`), so no "
     "order of the parameter is derived attained at any step, the steady order included.",
+    unverifiable=Unverifiable.IDEALISED
 )
 
 @dataclass(frozen=True)
@@ -1006,7 +1009,8 @@ def _start(derivation, reading) -> tuple:
         if not evaluated.settled:       # no orders are read off an unsettled evaluation (`solve.Unsettled`)
             raise Unsettled(evaluated.unsettled)
         read = evaluated.assumptions
-        shares = (*(Stated("unsettled built shares", i) for i in evaluated.issues if i.startswith(UNSETTLED_SHARES)),
+        shares = (*(Stated("unsettled built shares", i,
+        unverifiable=Unverifiable.IDEALISED) for i in evaluated.issues if i.startswith(UNSETTLED_SHARES)),
                   *(joint_rule(Checked.BOUNDED, note.reason) for note in evaluated.joint_optimality_unchecked
                     if note.kind is Checked.BOUNDED),
                   *(s for s in evaluated.stated if s.name == NESTED_BUILT_SHARE))

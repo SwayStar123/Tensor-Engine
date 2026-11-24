@@ -17,7 +17,7 @@ from statistics import NormalDist
 
 from scipy.integrate import quad
 
-from ..assumptions import GAUSSIAN_ENTRIES, Stated
+from ..assumptions import GAUSSIAN_ENTRIES, Stated, Unverifiable
 from ..calculus import MomentStatistic, Optimizer
 from ..errors import DerivationError
 from ..exponents import ONE, Mono, Scale, is_mono
@@ -32,12 +32,13 @@ from .quantity import Open, Quantity, monomial, scheduled, weight_scale
 READOUT_ENTRIES = Stated(
     "readout entries", "The Gaussian entry law (overflow, subnormal and flush fractions are its tails) is also applied "
     "to the readout's tensors (the loss gradient, softmax minus one-hot, and what is affine in it), where it does not "
-    "hold.")
+    "hold.", unverifiable=Unverifiable.IDEALISED)
 INSTANTANEOUS_SQUARE = Stated(
     "instantaneous second moment", "A running second moment's scale exponent and support are read from one step's "
     "statistic of squared gradients (a fan's mean or sum). Temporal averaging can narrow its spread and widen its "
     "support. This exponent approximation supplies no entry law or numerical event rates: the temporal law and "
-    "clock are not derived (`Stored.law`), even for one undamped square per spatial entry.")
+    "clock are not derived (`Stored.law`), even for one undamped square per spatial entry.",
+    unverifiable=Unverifiable.TRAINING)
 MEAN_LOSS = Stated(
     "mean loss", "The loss is the mean over the step's B tokens: backward tensors carry 1/B on the derivation's "
     "per-token scale, and a parameter gradient's batch/token factor is the root second moment of its minibatch mean "
