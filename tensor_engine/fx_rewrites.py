@@ -73,11 +73,12 @@ def slice_writes_as_cat(gm: fx.GraphModule, record: Mapping[str, Any]) -> bool:
         writes, reads, copied = [], [], False
         for user in fresh.users:
             (write,) = user.users if op_key(user) == "getitem" and len(user.users) == 1 else (None,)
-            copied |= write is not None and op_key(write) == "copy_"
+            copied |= op_key(user) == "getitem" and any(op_key(reader) == "copy_" for reader in user.users)
             cut = _sliced_axis(user.args[1], len(shape)) if write is not None else None
             if cut is not None and op_key(write) == "copy_" and write.args[0] is user and len(write.args) == 2 \
                     and not write.kwargs and not write.users and isinstance(write.args[1], fx.Node) \
-                    and tuple(record[write.args[1].name].shape) == tuple(record[user.name].shape):
+                    and tuple(record[write.args[1].name].shape) == tuple(record[user.name].shape) \
+                    and record[write.args[1].name].dtype == record[fresh.name].dtype:
                 writes.append((cut, write))
             else:
                 reads.append(user)
