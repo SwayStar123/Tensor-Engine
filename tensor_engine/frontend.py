@@ -6502,7 +6502,7 @@ class _Builder:
         if self.shapes(n) == self.shapes(n.args[0]) and x.physical_axes is None \
                 and x.part_roles() == x.storage_axes:
             return x                            # the identity, e.g. flattened token rows flattened again
-        shape_args = n.args[1:]
+        shape_args = n.args[1:] or (n.kwargs["shape"],)
         if len(shape_args) == 1 and isinstance(shape_args[0], fx.Node) and shape_args[0].target is torch.Size:
             shape_args = shape_args[0].args     # a torch.Size built from sizes, e.g. x.size()[:-1] + (n,)
         if len(shape_args) == 1 and isinstance(shape_args[0], (tuple, list)):
@@ -6683,7 +6683,9 @@ class _Builder:
             return result
         if same_features:
             return replace(x, axes=axes)
-        if x.physical_axes is not None:
+        # a recorded layout in token order is the canonical one: its trailing features regroup in place
+        if x.physical_axes is not None and not (self.standard_layout(x)
+                                                  and x.physical_axes == [axis.role for axis in x.axes]):
             raise FrontendError(f"{n.name}: reshape changes the features of a tensor whose positions come from a "
                                 f"conv or flatten (a recorded physical layout {x.physical_axes}); splitting its "
                                 "features needs a redistribution rule")
@@ -6721,8 +6723,6 @@ class _Builder:
             if new == self.feat_dims(x.axes):
                 return replace(x, axes=axes)
             return Value(self.g.reshape(x.tensor, new, n.name), axes)
-        if new != self.feat_dims(x.axes):
-            raise FrontendError(f"{n.name}: permutation changes features in non-token physical layout")
         if order == list(range(len(order))):
             return x
         physical_axes = [x.physical_axes[k] for k in order]
