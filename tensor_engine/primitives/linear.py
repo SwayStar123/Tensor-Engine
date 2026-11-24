@@ -182,14 +182,12 @@ def spatial(op, ctx) -> dict:
     return {key: ctx.size(value) if isinstance(value, Dim) else value for key, value in attrs.items()}
 
 
-class Linear(Primitive):
-    kind = "linear"
-    first_step_profile = MAPS  # `Stat.profile`: its random map flattens it; the gradient law reads it per row
+class MatrixUse(Primitive):
+    """y = k W x per matrix or member: the rules `Linear` and `Grouped` share."""
     sums = Sums.DECLARED
     equivariant = True
     affine = True
     output_factor = True
-    applies_matrix = True
 
     def vanishing_order(self, op, orders, n):
         """A Gaussian matrix's image: given its input x, its rows are independent N(0, |x|^2 sigma^2), so over n of them
@@ -201,31 +199,6 @@ class Linear(Primitive):
         count = math.inf if any(growing(d.size) for d in fan_in) else orders.numel(fan_in)
         x = orders.of(op.inputs[0], count)
         return None if x is None else min(n, x)
-
-    def gradient_support(self, op):
-        # only the ordinary, ungrouped matrix application: no kernel, routing or parameter view
-        declared = frozenset({"transpose", "factor", "free_axes", "positions"})
-        if len(op.inputs) != 1 or per_entry_support(op, declared) is None:
-            return None
-        if is_lookup_input(op.inputs[0]):
-            return "columns" if not self.param_transposed(op) else None
-        return "full"
-
-    def gradient_outer_product(self, op):
-        return self.gradient_support(op) in ("full", "columns")
-
-    def axis_links(self, op):
-        x, out = len(op.inputs[0].dims), len(op.output.dims)
-        if "kernel" in op.attrs:                          # a conv: x's dims and a kernel window to the out side
-            return ([[("in", 0, k), ("param", "in_dims", k)] for k in range(x)]
-                    + [[("out", k), ("param", "out_dims", k)] for k in range(out)])
-        read, other = ("out_dims", "in_dims") if op.attrs.get("transpose") else ("in_dims", "out_dims")
-        prefix = x - len(getattr(op.param, read))        # x: (*prefix, *read side); output: (*prefix, *other side)
-        return ([[("out", k), ("in", 0, k)] for k in range(prefix)]
-                + [[("in", 0, prefix + j), ("param", read, j)] for j in range(x - prefix)]
-                + [[("out", prefix + j), ("param", other, j)] for j in range(out - prefix)])
-
-    builders = ("linear", "conv")
 
     def position_map(self, op):
         # a convolution reads a window of positions; contracted dims are features (positions are not in `Tensor.dims`)
@@ -269,68 +242,9 @@ class Linear(Primitive):
     def certificates(self, op):
         return {s: measurable.independent_of_weight for s in (VANISHING_Z_DOT, RANDOM_FORWARD_INDEPENDENCE)}
 
-    # ----- builders (`Graph` methods) ------------------------------------------------------------------------------
-    @staticmethod
-    def linear(graph: Graph, x: Tensor, out: Dim | tuple[Dim, ...], name: str, shared: str | None = None,
-               scale: Mono | None = ONE, free_axes: tuple[str, ...] | None = None, zero_init: bool = False,
-               positions: Mono | None = None, uses: Mono | None = None, base_uses: int | None = None,
-               over: tuple[Dim, ...] | None = None, parameter_transpose: bool | None = None) -> Tensor:
-        """Contract trailing feature dims with a weight matrix of shape ``out + over`` (default: all feature dims).
-
-        ``shared`` reuses an existing parameter (weight sharing / tying) instead of creating
-        one; it may be used as declared or transposed (e.g. tied input/output embeddings).
-        ``scale`` is a multiplier fused into this use; ``None`` lets the engine derive it (only
-        meaningful for a shared parameter: otherwise it duplicates the weight's own scale).
-        ``positions``: P_eff, the independent positions this use's weight gradient sums over per step (default:
-        the graph's ``positions``).
-        ``uses``: the hard count of this parameter use (default: the graph's ``uses``); ``base_uses``: its value at
-        the traced base build, before the broadcast feature dims (`Graph.base_uses`).
-        """
-        out = as_dims(out)
-        positions = graph.positions if positions is None else positions
-        over = x.dims if over is None else over
-        if not over or x.dims[-len(over):] != over:
-            raise ValueError(f"{name}: linear contraction must use trailing feature dims, got {over}")
-        prefix = x.dims[:-len(over)]
-        for dim in prefix:
-            positions += dim.size
-        uses = graph._parameter_uses(x, over, uses, name, base_uses)
-        if shared is None:
-            p = graph._param(name, out, over, zero_init=zero_init)
-            return graph._op(Linear.kind, (x,), prefix + out, name, param=p, transpose=False,
-                             factor=scale, free_axes=free_axes, positions=positions, uses=uses)
-        p = graph.params[shared]
-        if parameter_transpose is None:
-            transpose = (p.out_dims, p.in_dims) != (out, over) and (p.in_dims, p.out_dims) == (out, over)
-            read = (over, out) if transpose else (out, over)
-        else:   # the frontend's tied read, possibly through a parameter view (`ParameterMap`): out / over may be its
-            transpose, read = parameter_transpose, (p.out_dims, p.in_dims)
-        p = graph._param(shared, *read, group_dims=p.group_dims, shared=True)     # every member, as declared
-        return graph._op(Linear.kind, (x,), prefix + out, name, param=p, transpose=transpose,
-                         factor=scale, free_axes=free_axes, positions=positions, uses=uses)
-
-    @staticmethod
-    def conv(graph: Graph, x: Tensor, out: Dim | tuple[Dim, ...], kernel: Dim, name: str, zero_init: bool = False,
-             positions: Mono | None = None, uses: Mono | None = None, base_uses: int | None = None,
-             param_name: str | None = None) -> Tensor:
-        """Convolution: a linear map from (x's feature dims x a fixed-size kernel window) to ``out``,
-        applied at every spatial position (positions are implicit, like token positions); ``uses`` and ``base_uses``
-        as `linear`'s, ``param_name``: the declared weight read again."""
-        p = graph._param(param_name or name, as_dims(out), x.dims + (kernel,), zero_init=zero_init,
-                         shared=param_name is not None)
-        return graph._op(Linear.kind, (x,), p.out_dims, name, param=p, transpose=False, factor=ONE, kernel=kernel,
-                         positions=graph.positions if positions is None else positions,
-                         uses=graph._parameter_uses(x, x.dims, uses, name, base_uses))
-
-    propagation_fan_out = FAN_OUT       # the rows of the matrix whose init action on a change `DELTA` reads
-
     def propagation_fans(self, op) -> tuple:
         """(fan_in, fan-out) of the matrix whose init action on an input change the change rule reads."""
         return semantics.quantity(FAN_IN, op), semantics.quantity(self.propagation_fan_out, op)
-
-    rule_set = rulelang.RuleSet("linear", forward=FORWARD, delta=DELTA, backward=(BACKWARD,),
-                                param_activation=PARAM_ACTIVATION)
-    claims = rule_set.claims()
 
     def capture_law(self, op, laws, scales):
         return laws[0]  # W x carries its input's frame or mean (iid W at init)
@@ -359,21 +273,6 @@ class Linear(Primitive):
 
     def param_transposed(self, op):
         return bool(op.attrs.get("transpose"))
-
-    def overlap_carry(self, op, i):
-        # a fresh i.i.d. Gaussian matrix in its stored orientation, applied position-wise and whole (no conv, routing,
-        # group or embedding option): ids in, a lookup (of the whole ids: a slot axis repeats rows); else a map over its
-        # in_dims, the leading axes kept
-        x, p = op.inputs[0], op.param
-        options = {"kernel", "spatial", "support", "support_over", "batched", "embedding", "transpose",
-                    "execution_transpose"}
-        if (p is None or not p.is_matrix or p.zero_init or p.pretrained or p.tied or p.group_dims or op.value_mapped
-                or p.init_law not in (None, "normal") or any(op.attrs.get(key) for key in options)):
-            return None
-        if is_lookup_input(x):
-            return Carry(Role.LOOKUP) if x.dims == p.in_dims else None
-        prefix = len(x.dims) - len(p.in_dims)
-        return Carry(Role.MAP, tuple(range(prefix, len(x.dims))), tuple(range(prefix)) + (None,) * len(p.out_dims))
 
     def rescaling(self, op):
         return rescaled(op, {0: 1, PARAM: 1})  # W x (a convolution, a lookup): degree one in x and in W
@@ -578,6 +477,138 @@ class Linear(Primitive):
         x = xs[0].size_in(read)
         return OpBound((read,), (k * weight,), k * weight * x, weight=k * x)
 
+    # ----- init prediction ------------------------------------------------------------------------------------------
+    def predict(self, op, xs, ctx):
+        x, rho = xs[0]
+        fan_in = ctx.numel(summed_side(op))
+        return weight_std(op, ctx) * (1.0 if _selects(op) else x * math.sqrt(fan_in)) * ctx.factor(op), rho
+
+    def channel_law(self, op, inner):
+        """A randomly drawn map of a dense input's chain adds its fan-in's chi^2 factor; a lookup, a convolution (it
+        mixes positions) or a known or pretrained weight is not derived."""
+        if (_selects(op) or "embedding" in op.attrs or op.attrs.get("kernel") is not None
+                or unknown_value(op) != "random draw"):
+            return None
+        law = inner()
+        out = op.param.in_dims if op.attrs.get("transpose") else op.param.out_dims
+        return None if law is None else law.through(op, summed_side(op), out)
+
+    def base_gain(self, op, ctx):
+        """1/sqrt(base fan-in of this use) for dense inputs (CLT), 1 for one-hot graph inputs (token / position ids
+        select one column)."""
+        if _selects(op):
+            return 1.0
+        return 1 / math.sqrt(math.prod(ctx.base_size(d) for d in summed_side(op)))
+
+    # ----- the infinite-width limit --------------------------------------------------------------------------------
+    def limit(self, op, model, xs, layer, name):
+        f = model.factor(op)
+        return model.tape.scale(_product(op, model, xs[0], layer, name, f), f, name)
+
+
+class Linear(MatrixUse):
+    kind = "linear"
+    first_step_profile = MAPS  # `Stat.profile`: its random map flattens it; the gradient law reads it per row
+
+    def gradient_support(self, op):
+        # only the ordinary, ungrouped matrix application: no kernel, routing or parameter view
+        declared = frozenset({"transpose", "factor", "free_axes", "positions"})
+        if len(op.inputs) != 1 or per_entry_support(op, declared) is None:
+            return None
+        if is_lookup_input(op.inputs[0]):
+            return "columns" if not self.param_transposed(op) else None
+        return "full"
+
+    def gradient_outer_product(self, op):
+        return self.gradient_support(op) in ("full", "columns")
+
+    def axis_links(self, op):
+        x, out = len(op.inputs[0].dims), len(op.output.dims)
+        if "kernel" in op.attrs:                          # a conv: x's dims and a kernel window to the out side
+            return ([[("in", 0, k), ("param", "in_dims", k)] for k in range(x)]
+                    + [[("out", k), ("param", "out_dims", k)] for k in range(out)])
+        read, other = ("out_dims", "in_dims") if op.attrs.get("transpose") else ("in_dims", "out_dims")
+        prefix = x - len(getattr(op.param, read))        # x: (*prefix, *read side); output: (*prefix, *other side)
+        return ([[("out", k), ("in", 0, k)] for k in range(prefix)]
+                + [[("in", 0, prefix + j), ("param", read, j)] for j in range(x - prefix)]
+                + [[("out", prefix + j), ("param", other, j)] for j in range(out - prefix)])
+
+    builders = ("linear", "conv")
+
+    # ----- builders (`Graph` methods) ------------------------------------------------------------------------------
+    @staticmethod
+    def linear(graph: Graph, x: Tensor, out: Dim | tuple[Dim, ...], name: str, shared: str | None = None,
+               scale: Mono | None = ONE, free_axes: tuple[str, ...] | None = None, zero_init: bool = False,
+               positions: Mono | None = None, uses: Mono | None = None, base_uses: int | None = None,
+               over: tuple[Dim, ...] | None = None, parameter_transpose: bool | None = None) -> Tensor:
+        """Contract trailing feature dims with a weight matrix of shape ``out + over`` (default: all feature dims).
+
+        ``shared`` reuses an existing parameter (weight sharing / tying) instead of creating
+        one; it may be used as declared or transposed (e.g. tied input/output embeddings).
+        ``scale`` is a multiplier fused into this use; ``None`` lets the engine derive it (only
+        meaningful for a shared parameter: otherwise it duplicates the weight's own scale).
+        ``positions``: P_eff, the independent positions this use's weight gradient sums over per step (default:
+        the graph's ``positions``).
+        ``uses``: the hard count of this parameter use (default: the graph's ``uses``); ``base_uses``: its value at
+        the traced base build, before the broadcast feature dims (`Graph.base_uses`).
+        """
+        out = as_dims(out)
+        positions = graph.positions if positions is None else positions
+        over = x.dims if over is None else over
+        if not over or x.dims[-len(over):] != over:
+            raise ValueError(f"{name}: linear contraction must use trailing feature dims, got {over}")
+        prefix = x.dims[:-len(over)]
+        for dim in prefix:
+            positions += dim.size
+        uses = graph._parameter_uses(x, over, uses, name, base_uses)
+        if shared is None:
+            p = graph._param(name, out, over, zero_init=zero_init)
+            return graph._op(Linear.kind, (x,), prefix + out, name, param=p, transpose=False,
+                             factor=scale, free_axes=free_axes, positions=positions, uses=uses)
+        p = graph.params[shared]
+        if parameter_transpose is None:
+            transpose = (p.out_dims, p.in_dims) != (out, over) and (p.in_dims, p.out_dims) == (out, over)
+            read = (over, out) if transpose else (out, over)
+        else:   # the frontend's tied read, possibly through a parameter view (`ParameterMap`): out / over may be its
+            transpose, read = parameter_transpose, (p.out_dims, p.in_dims)
+        p = graph._param(shared, *read, group_dims=p.group_dims, shared=True)     # every member, as declared
+        return graph._op(Linear.kind, (x,), prefix + out, name, param=p, transpose=transpose,
+                         factor=scale, free_axes=free_axes, positions=positions, uses=uses)
+
+    @staticmethod
+    def conv(graph: Graph, x: Tensor, out: Dim | tuple[Dim, ...], kernel: Dim, name: str, zero_init: bool = False,
+             positions: Mono | None = None, uses: Mono | None = None, base_uses: int | None = None,
+             param_name: str | None = None) -> Tensor:
+        """Convolution: a linear map from (x's feature dims x a fixed-size kernel window) to ``out``,
+        applied at every spatial position (positions are implicit, like token positions); ``uses`` and ``base_uses``
+        as `linear`'s, ``param_name``: the declared weight read again."""
+        p = graph._param(param_name or name, as_dims(out), x.dims + (kernel,), zero_init=zero_init,
+                         shared=param_name is not None)
+        return graph._op(Linear.kind, (x,), p.out_dims, name, param=p, transpose=False, factor=ONE, kernel=kernel,
+                         positions=graph.positions if positions is None else positions,
+                         uses=graph._parameter_uses(x, x.dims, uses, name, base_uses))
+
+    propagation_fan_out = FAN_OUT       # the rows of the matrix whose init action on a change `DELTA` reads
+
+    rule_set = rulelang.RuleSet("linear", forward=FORWARD, delta=DELTA, backward=(BACKWARD,),
+                                param_activation=PARAM_ACTIVATION)
+    claims = rule_set.claims()
+
+    def overlap_carry(self, op, i):
+        # a fresh i.i.d. Gaussian matrix in its stored orientation, applied position-wise and whole (no conv, routing,
+        # group or embedding option): ids in, a lookup (of the whole ids: a slot axis repeats rows); else a map over its
+        # in_dims, the leading axes kept
+        x, p = op.inputs[0], op.param
+        options = {"kernel", "spatial", "support", "support_over", "batched", "embedding", "transpose",
+                    "execution_transpose"}
+        if (p is None or not p.is_matrix or p.zero_init or p.pretrained or p.tied or p.group_dims or op.value_mapped
+                or p.init_law not in (None, "normal") or any(op.attrs.get(key) for key in options)):
+            return None
+        if is_lookup_input(x):
+            return Carry(Role.LOOKUP) if x.dims == p.in_dims else None
+        prefix = len(x.dims) - len(p.in_dims)
+        return Carry(Role.MAP, tuple(range(prefix, len(x.dims))), tuple(range(prefix)) + (None,) * len(p.out_dims))
+
     def constants(self, op, step):
         if op.attrs.get("kernel") is not None:
             from .dependence import convolution_constants
@@ -607,21 +638,6 @@ class Linear(Primitive):
         return (executes_plain_linear(op) and is_lookup_input(op.inputs[0]) and len(op.inputs[0].dims) == 1
                 and len(summed_side(op)) == 1 and not op.attrs.get("batched"))
 
-    def predict(self, op, xs, ctx):
-        x, rho = xs[0]
-        fan_in = ctx.numel(summed_side(op))
-        return weight_std(op, ctx) * (1.0 if _selects(op) else x * math.sqrt(fan_in)) * ctx.factor(op), rho
-
-    def channel_law(self, op, inner):
-        """A randomly drawn map of a dense input's chain adds its fan-in's chi^2 factor; a lookup, a convolution (it
-        mixes positions) or a known or pretrained weight is not derived."""
-        if (_selects(op) or "embedding" in op.attrs or op.attrs.get("kernel") is not None
-                or unknown_value(op) != "random draw"):
-            return None
-        law = inner()
-        out = op.param.in_dims if op.attrs.get("transpose") else op.param.out_dims
-        return None if law is None else law.through(op, summed_side(op), out)
-
     def netsor(self, op, ctx):
         """A matrix of iid Gaussians (a plain, untransposed, ungrouped use with the Gaussian init law)."""
         from ..init_law import InitLaw
@@ -635,14 +651,6 @@ class Linear(Primitive):
         side = summed_side(op)
         return MatMul(op.param.name, weight_std(op, ctx) * ctx.factor(op), ctx.numel(side), side, op.param.out_dims)
 
-    def base_gain(self, op, ctx):
-        """1/sqrt(base fan-in of this use) for dense inputs (CLT), 1 for one-hot graph inputs (token / position ids
-        select one column)."""
-        if _selects(op):
-            return 1.0
-        return 1 / math.sqrt(math.prod(ctx.base_size(d) for d in summed_side(op)))
-
-    # ----- the infinite-width limit --------------------------------------------------------------------------------
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
         from ..init_law import InitLaw
@@ -717,10 +725,6 @@ class Linear(Primitive):
             raise UnsupportedFirstStepError(self.kind, op, "a gradient profile (`Stat.profile`) that differs between the "
                                                            "uncontracted coordinates the weight's gradient sums")
         return per_copy[0]
-
-    def limit(self, op, model, xs, layer, name):
-        f = model.factor(op)
-        return model.tape.scale(_product(op, model, xs[0], layer, name, f), f, name)
 
 
 def drawn(p) -> bool:

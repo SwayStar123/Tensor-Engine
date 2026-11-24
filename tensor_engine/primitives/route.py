@@ -813,7 +813,7 @@ def private_rows(op: Op, over: Dim) -> bool:
     from . import of
     from .linear import summed_side
     p = op.param
-    return (p is not None and of(op).applies_matrix and not p.zero_init and over in p.shape
+    return (p is not None and of(op).applies_matrix(op) and not p.zero_init and over in p.shape
             and over not in summed_side(op) and over in op.output.dims)
 
 

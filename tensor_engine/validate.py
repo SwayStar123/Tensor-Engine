@@ -568,7 +568,7 @@ def at_measurement(graph, base: Mapping[str, int], base_depth: Mapping[str, int]
     g.base_depths = dict(base_depth)
     g.base_uses = {}
     for op in g.ops:
-        if op.param is not None and of(op).applies_matrix and len(op.inputs) == 1:
+        if op.param is not None and of(op).applies_matrix(op) and len(op.inputs) == 1:
             further = further_uses(op)
             entries = _lead_entries(g, op.inputs[0], batch, seq)
             if further is not None and entries is not None:
@@ -721,7 +721,7 @@ def _verify_use_counts(graph, expected: Mapping[str, int], values, size, *, firs
             if op.param is None or op.param.name != name or op.attrs.get("parameter_detached"):
                 continue
             reason = f"{name}: use-count: "
-            if not of(op).applies_matrix or len(op.inputs) != 1 or (further := further_uses(op)) is None:
+            if not of(op).applies_matrix(op) or len(op.inputs) != 1 or (further := further_uses(op)) is None:
                 raise UnsupportedMeasurementError(reason + "the executed outer-product count is not derived")
             x = op.inputs[0]
             try:

@@ -131,6 +131,8 @@ PLANTED = [
     ("copy_axes", "linear", "copy_axes", _plant((0,))),
     ("copy_flow", "softmax", "copy_flow", _plant(lambda op: frozenset(range(len(op.output.dims))))),
     ("linear_inputs", "act", "linear_inputs", _plant((0,))),
+    ("applies_matrix", "gain", "applies_matrix", _plant(True)),
+    ("applies_matrix", "linear", "applies_matrix", _plant(False)),
     ("bilinear_score", "residual", "bilinear_score", True),
     ("odd_slots", "act", "odd_slots", _plant((0,))),
     ("affine", "norm", "affine", True),
@@ -152,6 +154,12 @@ PLANTED = [
     ("forward_zero", "act", "forward_zero", _plant(True)),
     ("backward_zero", "linear", "backward_zero",
      _plant(lambda op: ([True] * len(op.inputs), None if op.param is None else True))),
+    ("flat_at", "act", "flat_at", _plant(lambda op: [False] * len(op.inputs))),          # relu at -1 is flat
+    ("flat_at", "linear", "flat_at", _plant(lambda op: [True] * len(op.inputs))),
+    ("normalises", "softmax", "normalises", None),                                           # the default's claim
+    ("contracts_pairs", "contract", "contracts_pairs", False),
+    ("copy_axes", "expand", "copy_axes", _plant(())),                                        # the default's claim
+    ("unit_l2_over", "norm", "unit_l2_over", _plant(None)),                                  # the default's claim
     ("noise_channel", "dropout", "noise_channel", _plant(None)),
     ("constant_param", "linear", "constant_param", True),
 ]
@@ -165,6 +173,31 @@ def test_a_planted_wrong_declaration_is_refuted(monkeypatch, fact, kind, attribu
     assert of_kind
     assert any(isinstance(found := soundness.check(site, (fact,)).get(fact), list) and found for site in of_kind), (
         f"{fact} on {kind} not refuted")
+
+
+def _inheriting(classes) -> list[str]:
+    """Primitive classes subclassing another primitive's class: each would inherit facts written for another op."""
+    return sorted(f"{c.__name__}({b.__name__})" for c in classes for b in classes if c is not b and issubclass(c, b))
+
+
+def test_no_primitive_inherits_another_primitives_facts():
+    classes = [type(p) for p in PRIMITIVES.values()]
+    assert not _inheriting(classes)
+    planted = type("Planted", (type(PRIMITIVES["reshape"]),), {})
+    assert _inheriting(classes + [planted]) == ["Planted(Reshape)"]
+
+
+def test_a_kind_whose_attainment_rows_differ_by_variant_declares_its_variant():
+    """`Primitive.variant` None reads every `ATTAINS` row of the kind for every op of it: a kind with variant-specific
+    rows (a role prefixed by other than an operand name) must declare the variant that selects them."""
+    import re
+    from tensor_engine.claims.attainment import input_names
+    from tensor_engine.claims.positivity import ATTAINS
+    from tensor_engine.primitives.base import Primitive
+    operands = {(site.op.kind, f"in{name}") for site in _all_sites() for name in input_names(site.op)}  # input roles
+    prefixes = {(kind, m[1]) for kind, *_, role in ATTAINS if (m := re.match(r"(\w+): ", role))}
+    prefixed = {kind for kind, prefix in prefixes - operands}
+    assert prefixed and all(type(PRIMITIVES[kind]).variant is not Primitive.variant for kind in prefixed)
 
 
 def test_controls_cover_every_probe():
@@ -193,7 +226,7 @@ def test_linearity_is_refuted_by_a_small_local_bend_only(monkeypatch, size, refu
 
     def bent(self, op, xs, w, ctx):
         out = run(self, op, xs, w, ctx).clone()
-        out.view(-1)[0] += size * xs[0].reshape(-1)[0] ** 2
+        out[(0,) * out.dim()] += size * xs[0][(0,) * xs[0].dim()] ** 2
         return out
     monkeypatch.setattr(cls, "run", bent)
     site = next(site for site in _all_sites() if site.op.kind == "linear" and site.xs[0].is_floating_point())

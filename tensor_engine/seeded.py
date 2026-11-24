@@ -239,7 +239,7 @@ def reductions(graph: Graph, name: str) -> dict[str, Mono]:
     if op.attrs.get("parameter_detached"):
         raise DerivationError(f"{name}: its use is detached, so no weight gradient sums over its examples")
     examples = BATCH + op.attrs.get("positions", Mono()) + parameter_exposures(graph, (op.output.name,))[name].scale
-    if not of(op).applies_matrix:
+    if not of(op).applies_matrix(op):
         return {"examples": examples}
     fan_in, fan_out = _fans(op)
     return {"fan-in": fan_in, "fan-out": fan_out, "examples": examples}
@@ -255,7 +255,7 @@ def path_reductions(graph: Graph, left: str, right: str) -> dict[str, Mono]:
         if not (of(op).affine or of(op).elementwise):
             raise DerivationError(f"the seed is undetermined: {op.output.name} ({op.kind}) between {left} and {right} "
                              "sums internally over lengths no primitive rule declares")
-        if of(op).applies_matrix:
+        if of(op).applies_matrix(op):
             forward, backward = _fans(op)
         else:
             ins, outs = ({dim.name: dim for dim in t.dims} for t in (op.inputs[i], op.output))

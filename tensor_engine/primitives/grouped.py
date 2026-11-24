@@ -26,7 +26,7 @@ from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims
 from ..rulelang import NOTHING, G, K, Absent, Cat, Do, Flag, If, Need, Sum, Var, claim
 from . import linear
-from .linear import Linear, spatial
+from .linear import MatrixUse, spatial
 
 MEMBERS = Need(Var("group"), "the parameter's group")
 ACTIVE = Need(Var("active_members"), "the members a routed group's gradient reaches")
@@ -43,8 +43,9 @@ BROADCAST_BACKWARD = Do(ACTIVE, Cat(
     If(linear.GROWN_ACTS, linear.routed_grown(ACTIVE, MEMBERS, Var("param_fan_out"), Var("param_fan_in")), NOTHING)))
 
 
-class Grouped(Linear):
+class Grouped(MatrixUse):
     kind = "grouped"
+    first_step_excluded = "a stack of member matrices: its first-step law is not derived"
 
     builders = ("grouped", "grouped_conv")
 
@@ -92,9 +93,6 @@ class Grouped(Linear):
                          positions=graph.positions if positions is None else positions,
                          uses=graph._parameter_uses(x, x.dims, uses, name, base_uses))
 
-    def capture_law(self, op, laws, scales):
-        return laws[0]
-
     # ----- theory: the linear map's per member; a broadcast use's backward and change rule are the stacked matrix's -
     propagation_fan_out = PROPAGATION_FAN_OUT
 
@@ -103,9 +101,6 @@ class Grouped(Linear):
         # batched: dx[g] = W_g^T dy[g], no sum over the members (the linear map's rule)
         backward=(If(Flag("batched"), linear.BACKWARD, BROADCAST_BACKWARD),), param_activation=linear.PARAM_ACTIVATION)
     claims = rule_set.claims()
-
-    def carried(self, op):
-        return ()                           # a new coordinate space per member
 
     def constants(self, op, step):
         if "kernel" in op.attrs:

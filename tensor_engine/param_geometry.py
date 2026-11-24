@@ -472,7 +472,7 @@ def param_geometry(graph: Graph) -> dict[str, ParamGeometry]:
                     and (t.physical_layout is None or len(t.physical_layout) != 3 + len(t.dims))}
     for op in reversed(graph.ops):
         # through a one-input elementwise tail (a bias, a softcap); a sum of two tensors is not a readout's
-        if op.output in class_logits and len(op.inputs) == 1 and of(op).elementwise and not of(op).applies_matrix:
+        if op.output in class_logits and len(op.inputs) == 1 and of(op).elementwise and not of(op).applies_matrix(op):
             class_logits.update(t for t in op.inputs if t.dims == op.output.dims)
     uses: dict[str, list[bool]] = {}      # per parameter: whether each use is a column lookup
     counts: dict[str, list] = {}          # per parameter: each use's (hard outer-product terms, at the base build)
@@ -490,7 +490,7 @@ def param_geometry(graph: Graph) -> dict[str, ParamGeometry]:
         name, primitive = p.name, of(op)
         lookup = any(is_lookup_input(t) for t in op.inputs)
         applied.setdefault(name, []).append((op, lookup))
-        matrix = primitive.applies_matrix
+        matrix = primitive.applies_matrix(op)
         stored = matrix and not primitive.param_transposed(op)
         if matrix:
             if lookup and (stored or name not in lookup_sides):
