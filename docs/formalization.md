@@ -1182,6 +1182,33 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
 
 ### Applications (not in the contract)
 
+- **GP (TP1 [L:518–545,3763–3786,3873]).** The `tp_cor` claims give joint Gaussian output laws with
+  the full, possibly singular covariance for forward NETSOR programs. Square widths allow Borel
+  controlled gates and features, with a.s. conditional covariance on any coupling. Rectangular PL
+  programs give the joint law for any diverging minimum width, including positive real-ratio schedules.
+  Their a.s. covariance result requires a summable inverse power of the minimum width (tp1 §9a#13).
+- **NTK at initialization (TP2 [M:247–272,345–365,651–660], [F:520–541]).** On a fixed finite input
+  set, the executed biased MLP discharges the coordinate certificate of `network_ntk_at_init`, including the
+  trained embedding and readout, and `mlp_trace_kernel` identifies its contraction with the explicit recursion
+  of `mlp_ntk_at_init`. The second-layer bias witness distinguishes 16 from the printed 196 (tp2 §9a#23).
+  At positive real ratios `ntk_at_real_ratios` gives the rectangular limit in probability for jointly PL
+  signals. TP2 prints almost-sure convergence for polynomially bounded nonlinearities [F:522,539]: the
+  a.s. form needs a summable rate (tp1 §9a#13) the class-seeded BP-like master lacks (open), and polynomially
+  bounded tests fail with Moments (tp2 §9a#22). A transposed use keeps its matrix's fan-in [F:514–515], so a
+  scaled adjoint read through a non-square transpose carries a width ratio. `rectangular_transpose_ntk`
+  discharges the certificate for a two-layer network through the transpose of a rectangular matrix with a
+  Gaussian readout; its NTK tends to 111 at every positive ratio. Other architectures need their own
+  finite-width derivative certificate.
+- **TP2b training [T:593–602].** The sufficient-regularity form assumes `Network.Regular` (everywhere
+  differentiable gates with jointly PL values and first partials) and C¹ losses. ReLU and weak-derivative
+  gates remain open. The §9a#13 obstruction uses a Moment. Fix a finite set containing every training and
+  test input. For this set, `ntk_training_dynamics` constructs a coupling carrying the initial GP,
+  `training_on_coupling` applies to a given coupling with jointly convergent initial outputs, and
+  `ntk_trajectory_in_distribution` gives the joint finite-horizon law. On TP1's independent-width
+  product [L:4104], positive limiting GP variance rules out almost-sure output convergence at initialization
+  (tp2b §9a#7). `regular_matrix_network` instantiates all of this on an embedding, a trained matrix and the
+  feature 1 + z²: it is regular with G = E(1+Z²)² = 6 and Θ ≥ 6 (the exact Θ is not computed).
+
 TP3 matrix laws (`claims/tp_rmt.py`, `Proofs/TPCor/RMT/`). `semicircle_trace_moments`, `semicircle_esd`,
 `marchenkoPastur_trace_moments` and `marchenkoPastur_esd` use Gaussian trace probes and programs.
 Gaussian word expansion and concentration give `gaussian_diagonal_free` for arbitrary uniformly bounded random

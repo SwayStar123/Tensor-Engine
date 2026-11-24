@@ -116,3 +116,4 @@ import TensorEngine.Axioms.TP4Class
 import TensorEngine.Axioms.TP4ClassCert
 import TensorEngine.Axioms.TPRMT
 import TensorEngine.Axioms.TP4bMu
+import TensorEngine.Axioms.TPCor
