@@ -41,6 +41,23 @@ def weighted_sum_orthogonal_scaling : Prop :=
     (N ^ κ) ^ 2 * (N ^ k * ((N ^ a) ^ 2 * (N ^ ξ) ^ 2))
       = (N ^ (((1 : ℝ) / 2) * k + (1 : ℝ) * a + (1 : ℝ) * ξ + (1 : ℝ) * κ)) ^ 2
 
+/-- A weighted sum y = s sum_i u_i of n terms (random, in L^2) whose cross moments are non-negative, E[u_i u_j] >= 0 for i != j, satisfies s^2 sum_i E[u_i^2] <= E[y^2] <= n s^2 sum_i E[u_i^2] (the upper side Cauchy-Schwarz, for every joint law). Exponent reading for a fixed n, terms of second moment N^(2 (weight + x)) and s = N^factor: weight + x + factor, two-sided within the constant [1, n]; orthogonal (n^(1/2)) and coherent (n) sums are its two ends.
+    Used by: the mix primitive's forward over fixed-size summed dims (`primitives.mix.NONNEGATIVE_TERMS`).
+    Read by (generated): primitives.mix.Mix.rule_set.forward. -/
+def weighted_sum_nonnegative_identity : Prop :=
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    (n : ℕ) (s : ℝ) (u : Fin n → Ω → ℝ),
+    (∀ i, MemLp (u i) 2) →
+    (∀ i j, i ≠ j → 0 ≤ ∫ ω, u i ω * u j ω) →
+    s ^ 2 * ∑ i, ∫ ω, (u i ω) ^ 2 ≤ ∫ ω, (s * ∑ i, u i ω) ^ 2 ∧
+      ∫ ω, (s * ∑ i, u i ω) ^ 2 ≤ (n : ℝ) * (s ^ 2 * ∑ i, ∫ ω, (u i ω) ^ 2)
+
+/-- Exponent reading of `weighted_sum_nonnegative_identity` (coefficients generated from the engine). -/
+def weighted_sum_nonnegative_scaling : Prop :=
+  ∀ (N κ a ξ : ℝ), 0 < N →
+    (N ^ κ) ^ 2 * ((N ^ a) ^ 2 * (N ^ ξ) ^ 2)
+      = (N ^ ((1 : ℝ) * a + (1 : ℝ) * ξ + (1 : ℝ) * κ)) ^ 2
+
 /-- The gradient of a coefficient that multiplies a vector, d = s sum_c g_c v_c over K coordinates, for a fixed output gradient g and v_c = mu_c + xi_c (xi_c in L^2, pairwise uncorrelated, mean zero, second moment sigma^2): E[d^2] = s^2 ((sum_c g_c mu_c)^2 + (sum_c g_c^2) sigma^2) exactly, and (sum_c g_c mu_c)^2 <= (sum_c g_c^2)(sum_c mu_c^2) (Cauchy-Schwarz, equality iff aligned). Exponent reading (upper bound) with K = N^count, g = N^grad, mu = N^mean, xi = N^noise, s = N^factor: max(grad + count + mean + factor, grad + count/2 + noise + factor). The rule's training case is the aligned one (mean = v's scale: an LLN sum), its init case independent terms (+ count/2). Taking g fixed (independent of v's noise) is the gradient-independence approximation.
     Used by: the mix primitive's weight gradient (dw_i = s sum_r g_r x_ir over the values' other coordinates, and the keys for pair-valued values) and the multi-stream residual's mixing and write gradients (dM_jk = sum_r g_kr X_jr, dc_k = s sum_r g_kr b_r over the stream's feature coordinates).
     Read by (generated): primitives.hyper_residual.HyperResidual.copy_backward, primitives.mix.Mix.copy_backward, primitives.mix.Mix.rule_set.backward, primitives.hyper_residual.HyperResidual.rule_set.backward.

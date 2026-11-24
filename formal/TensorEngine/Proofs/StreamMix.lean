@@ -86,6 +86,51 @@ theorem weighted_sum_orthogonal_scaling_holds : weighted_sum_orthogonal_scaling 
   simp only [rpow_sq_eq hN, ← Real.rpow_add hN]
   congr 1; ring
 
+/-! ### weighted_sum_nonnegative -/
+
+theorem weighted_sum_nonnegative_identity_holds : weighted_sum_nonnegative_identity := by
+  intro Ω _ _ n s u hL2 hnn
+  have hint : ∀ i j, Integrable (fun ω => u i ω * u j ω) := fun i j => (hL2 i).integrable_mul (hL2 j)
+  have hexp : ∀ ω, (s * ∑ i, u i ω) ^ 2 = s ^ 2 * (∑ i, u i ω) ^ 2 := fun ω => by ring
+  have hs : 0 ≤ s ^ 2 := sq_nonneg s
+  simp_rw [hexp]
+  rw [integral_const_mul]
+  constructor
+  · -- every cross moment is non-negative, so each row of E[(Σ u)²] = Σ_i Σ_j E[u_i u_j] is at least its diagonal
+    refine mul_le_mul_of_nonneg_left ?_ hs
+    rw [integral_sq_sum u hint]
+    refine Finset.sum_le_sum fun i _ => ?_
+    have hsq : ∫ ω, u i ω ^ 2 = ∫ ω, u i ω * u i ω := by simp_rw [sq]
+    have hrow : ∀ j ∈ Finset.univ, 0 ≤ ∫ ω, u i ω * u j ω := fun j _ => by
+      by_cases hji : j = i
+      · subst hji
+        exact integral_nonneg fun ω => mul_self_nonneg _
+      · exact hnn i j (Ne.symm hji)
+    rw [hsq]
+    exact Finset.single_le_sum (f := fun j => ∫ ω, u i ω * u j ω) hrow (Finset.mem_univ i)
+  · -- Cauchy-Schwarz pointwise, (Σ u)² ≤ n Σ u², then integrate
+    have hy : Integrable (fun ω => (∑ i, u i ω) ^ 2) := by
+      have e : (fun ω => (∑ i, u i ω) ^ 2) = fun ω => ∑ i, ∑ j, u i ω * u j ω := by
+        funext ω
+        rw [sq, Finset.sum_mul_sum]
+      rw [e]
+      exact integrable_finsetSum _ fun i _ => integrable_finsetSum _ fun j _ => hint i j
+    have hi2 : ∀ i, Integrable (fun ω => u i ω ^ 2) := fun i => by simpa only [sq] using hint i i
+    have hpt : ∀ ω, (∑ i, u i ω) ^ 2 ≤ n * ∑ i, u i ω ^ 2 := fun ω => by
+      simpa using (sq_sum_le_card_mul_sum_sq (s := Finset.univ) (f := fun i => u i ω))
+    have h : ∫ ω, (∑ i, u i ω) ^ 2 ≤ n * ∑ i, ∫ ω, u i ω ^ 2 := by
+      calc ∫ ω, (∑ i, u i ω) ^ 2 ≤ ∫ ω, (n : ℝ) * ∑ i, u i ω ^ 2 :=
+            integral_mono hy ((integrable_finsetSum _ fun i _ => hi2 i).const_mul _) hpt
+        _ = n * ∑ i, ∫ ω, u i ω ^ 2 := by rw [integral_const_mul, integral_finsetSum _ fun i _ => hi2 i]
+    calc s ^ 2 * ∫ ω, (∑ i, u i ω) ^ 2 ≤ s ^ 2 * ((n : ℝ) * ∑ i, ∫ ω, u i ω ^ 2) :=
+          mul_le_mul_of_nonneg_left h hs
+      _ = (n : ℝ) * (s ^ 2 * ∑ i, ∫ ω, u i ω ^ 2) := by ring
+
+theorem weighted_sum_nonnegative_scaling_holds : weighted_sum_nonnegative_scaling := by
+  intro N κ a ξ hN
+  simp only [rpow_sq_eq hN, ← Real.rpow_add hN]
+  congr 1; ring
+
 /-! ### coefficient_gradient -/
 
 theorem coefficient_gradient_identity_holds : coefficient_gradient_identity := by

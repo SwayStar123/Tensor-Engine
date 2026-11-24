@@ -53,6 +53,7 @@ from tensor_engine.primitives.hyper_residual import conformance_graph as hyper_r
 from tensor_engine.model_zoo import models as M
 from tensor_engine.primitives.route import moe_block
 from tests.cached import cache
+from tests.test_lineage import _over_two
 from tests.test_transpose_bounds import TAIL
 from tests.models_pretrained import pretrained, pretrained_deep, pretrained_mlp, pretrained_ngpt
 from tensor_engine.primitives.score_bias import conformance_graph as score_bias_graph
@@ -388,6 +389,8 @@ def _coherent_sums() -> Graph:
 
 
 GRAPHS.append(_coherent_sums)
+# mixes over growing summed dims, read coherent along one (`provenance`) and orthogonal (a fixed n reads neither)
+GRAPHS += [lambda: _over_two("mix", "copy_c"), lambda: _over_two("mix", "centred")]
 # ----- the builders' configuration space -------------------------------------------------------------------------
 #
 # Every builder of every primitive (`Primitive.builders`), at its first call in the first graph that calls it (its

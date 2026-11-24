@@ -1,21 +1,22 @@
 """`premise_checks.nonnegative_terms` checks a fixed-size mix's terms for non-negative cross moments at init: its
 one-sided null fires at most at its level, on negatively correlated terms and not on positive ones; mHC's mixes state
-it in place of orthogonal terms and confirm; a mix over a growing dim keeps orthogonal terms."""
+it in place of orthogonal terms and do not reject it (and have no predicted init RMS); a mix over a growing dim keeps
+orthogonal terms."""
 import math
 
 import numpy as np
 import pytest
 import torch
 
-from tensor_engine import ADAM, derive_for
-from tensor_engine.assumptions import Rung
+from tensor_engine import ADAM, Graph, derive_for, parameterize
+from tensor_engine.errors import DerivationError
 from tensor_engine.model_zoo.models import multi_stream
 from tensor_engine.primitives import of
 from tensor_engine.primitives.mix import NONNEGATIVE_TERMS, ORTHOGONAL_TERMS, _conformance_graph
-from tensor_engine.premise_checks import CHECKS, negative_term_p_value, nonnegative_terms
+from tensor_engine.torch_model import GraphModel, Shape
+from tensor_engine.premise_checks import negative_term_p_value, nonnegative_terms
 from tensor_engine.validate import ERROR_RATE, ShippedModel
 from tests.first_step_mhc_cases import BASE as MHC_BASE
-from tests.test_lineage import _over_two
 
 TRIALS = 200
 MIX_BASE = {"vocab": 64, "d": 32, "n": 2, "m": 32}
@@ -31,11 +32,6 @@ def _correlations(rng, sign=0):
     c = gram / (scale[..., :, None] * scale[..., None, :])
     c[..., range(4), range(4)] = 0
     return c
-
-
-def test_the_statement_is_checked_and_has_a_stated_remainder():
-    assert CHECKS[NONNEGATIVE_TERMS.check] is nonnegative_terms
-    assert NONNEGATIVE_TERMS.rung is Rung.CHECKABLE and NONNEGATIVE_TERMS.remainder.rung is Rung.STATED
 
 
 def test_the_null_fires_at_most_at_the_level_and_only_on_negative_correlation():
@@ -89,12 +85,38 @@ def test_mhc_mixes_state_nonnegative_terms_and_confirm_on_declared_data():
     assert found.consistent and set(found.margins) == {op.output.name for op in mixes}
 
 
-def test_a_mix_over_a_growing_dim_states_orthogonal_terms():
-    d = derive_for(_over_two("mix", "centred"), ADAM)
-    (op,) = (op for op in d.graph.ops if op.kind == "mix")
-    stated = of(op).stated(op, d.assumptions)
-    assert ORTHOGONAL_TERMS in stated and NONNEGATIVE_TERMS not in stated
-    assert ORTHOGONAL_TERMS in d.stated and NONNEGATIVE_TERMS not in d.stated
+def _over(fixed: bool, growing: bool) -> Graph:
+    """Sigmoid weights times a fresh map's values, mixed over a fixed h and / or a growing c."""
+    g = Graph()
+    x = g.linear(g.input("tokens", g.dim("vocab")), g.dim("d", width=1), "embed")
+    over = (g.dim("h"),) * fixed + (g.dim("c", width=1),) * growing
+    w = g.act(g.linear(x, over, "W_w"), "sigmoid", name="w")
+    g.loss(g.linear(g.mix(w, g.linear(x, (*over, g.dim("m", width=1)), "W_v"), over, "mix"), g.dim("out"), "head"))
+    return g
+
+
+@pytest.mark.parametrize("fixed", [False, True])
+def test_a_mix_over_a_growing_dim_states_orthogonal_terms(fixed):
+    """A growing summed dim, alone or beside a fixed one, keeps the CLT reading's premise; a fixed one alone states
+    non-negative cross moments."""
+    for graph, premise, other in ((_over(fixed, True), ORTHOGONAL_TERMS, NONNEGATIVE_TERMS),
+                                  (_over(True, False), NONNEGATIVE_TERMS, ORTHOGONAL_TERMS)):
+        d = derive_for(graph, ADAM)
+        (op,) = (op for op in d.graph.ops if op.kind == "mix")
+        stated = of(op).stated(op, d.assumptions)
+        assert premise in stated and other not in stated
+        assert premise in d.stated and other not in d.stated
+
+
+def test_a_fixed_size_mix_of_copies_has_no_predicted_init_rms():
+    """mHC's reads of copies are refused by `GraphModel.unpredicted`, so `Mix.predict`'s orthogonal sqrt(n) never
+    stands for them."""
+    d = derive_for(multi_stream(blocks=2), ADAM)
+    model = GraphModel(d.graph, d, parameterize(d, ADAM), Shape(MHC_BASE, {"width": 1.0}, {}))
+    mixes = {op.output.name for op in d.graph.ops if op.kind == "mix"}
+    assert mixes <= set(model.unpredicted) and "read0" in model.unpredicted["read0"]
+    with pytest.raises(DerivationError, match="correlated operands"):
+        model.predicted_rms(4, batch=2)
 
 
 def test_no_seed_is_refused():

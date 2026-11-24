@@ -8,10 +8,10 @@ gated mixture of a fixed number of candidate vectors. With ``keys`` the values a
 (e.g. attention scores) while the weights are per query position: the executor broadcasts each weight over the keys,
 and the weights' gradient also sums over them.
 
-Theory: a sum of n = size(over) terms of scale weight + x. At init it is coherent (a law-of-large-numbers sum) when
-the weights and the values share a random source, else orthogonal terms (CLT), decided by the provenance analysis as
-for a contraction (`provenance`, `Assumptions.init_coherent`); for a fixed n both readings differ by a constant only,
-and non-negative cross moments of the terms suffice (`NONNEGATIVE_TERMS`).
+Theory: a sum of n = size(over) terms of scale weight + x. For a fixed n non-negative cross moments of the terms pin it
+within the constant [1, n]. A growing sum is coherent at init (a law-of-large-numbers sum) when the weights and the
+values share a random source, else orthogonal terms (CLT), decided by the provenance analysis as for a contraction
+(`provenance`, `Assumptions.init_coherent`).
 Changes of the weights or values are aligned with what they mix in training (activation_alignment); the weights'
 gradient sums g x over the values' other coordinates (CLT at init, aligned in training), the values' gradient is
 scale w g.
@@ -33,9 +33,10 @@ from ..claims import COEFFICIENT_GRADIENT
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims
 from ..lipschitz import OpBound, extent, factor, feature_axes, least
-from ..rulelang import (COHERENT_SIZE, DX, G, INIT_COHERENT, K, NOTHING, X, Absent, Attr, Cat, Change, DeviatingAlong,
-                        Deviation, FixedSums, If, Input, Item, Let, OnCopies, Ref, Str, Sub, Sum, SumGains, Under, Var,
-                        activation_gain, aligned_gain, claim, common_part, present, semantics, str_eq)
+from ..rulelang import (COHERENT_SIZE, DX, G, INIT_COHERENT, K, NOTHING, ONE_, X, Absent, Attr, Cat, Change,
+                        DeviatingAlong, Deviation, FixedSums, If, Input, Item, Le, Let, OnCopies, Ref, Str, Sub, Sum,
+                        SumGains, Under, Var, activation_gain, aligned_gain, claim, common_part, present, semantics,
+                        str_eq)
 from ..rulelang.vocabulary import fixes_sums
 from .base import (ALL, POSITION_WISE, SCALE, Dependence, OwnGains, PositionMap, Primitive, Sums,
                    UnsupportedFirstStepError, attr_axes, backward_sum, derived_factor, gradient_formed, grown_attr_axes,
@@ -47,24 +48,24 @@ ORTHOGONAL_TERMS_BEYOND_SAMPLE = Stated(
     unverifiable=Unverifiable.UNSAMPLED)
 ORTHOGONAL_TERMS = Stated(
     "orthogonal mixed terms",
-    "a weighted sum read as not coherent at init (the weights' and values' product odd under some random source) "
-    "takes its terms w_i x_i pairwise orthogonal (E[w_i x_i w_j x_j] = 0 for i != j, claims.WEIGHTED_SUM_ORTHOGONAL), "
-    "as a contraction takes its coordinates; the parity analysis shows only E[w_i x_i] = 0, and terms built from "
-    "rows of one random matrix are orthogonal, others need not be. Checked at init at the base build on the sampled "
-    "rows: the terms' correlations across independent seeds stay within their sign-flip null "
-    "(`premise_checks.uncorrelated_terms`)", check=UNCORRELATED_TERMS, remainder=ORTHOGONAL_TERMS_BEYOND_SAMPLE)
+    "a weighted sum over a growing dim read as not coherent at init (the weights' and values' product odd under some "
+    "random source) takes its terms w_i x_i pairwise orthogonal (E[w_i x_i w_j x_j] = 0 for i != j, "
+    "claims.WEIGHTED_SUM_ORTHOGONAL), as a contraction takes its coordinates; the parity analysis shows only "
+    "E[w_i x_i] = 0, and terms built from rows of one random matrix are orthogonal, others need not be. Checked at "
+    "init at the base build on the sampled rows: the terms' correlations across independent seeds stay within their "
+    "sign-flip null (`premise_checks.uncorrelated_terms`)", check=UNCORRELATED_TERMS,
+    remainder=ORTHOGONAL_TERMS_BEYOND_SAMPLE)
 NONNEGATIVE_TERMS_BEYOND_SAMPLE = Stated(
     "non-negatively correlated mixed terms beyond the sample",
     "the rows and inputs the init check does not sample keep a fixed-size weighted sum's terms' cross moments "
     "non-negative at init", unverifiable=Unverifiable.UNSAMPLED)
 NONNEGATIVE_TERMS = Stated(
     "non-negatively correlated mixed terms",
-    "a weighted sum over fixed-size dims only takes its terms' cross moments non-negative at init "
-    "(E[w_i x_i w_j x_j] >= 0 for i != j, as for copies read with positive weights): then s^2 sum_i E[(w_i x_i)^2] "
-    "<= E[y^2] <= n s^2 sum_i E[(w_i x_i)^2] (the upper side Cauchy-Schwarz, claims.WEIGHTED_SUM_COHERENT), so its "
-    "exponent is exact and its constant within [1, n], orthogonal or coherent. Checked at init at the base build on "
-    "the sampled rows: the terms' summed correlations across independent seeds are not below their sign-flip null "
-    "(`premise_checks.nonnegative_terms`)", check=Check("nonnegative_terms"), remainder=NONNEGATIVE_TERMS_BEYOND_SAMPLE)
+    "a weighted sum over fixed-size dims takes its terms' cross moments non-negative at init (E[w_i x_i w_j x_j] >= 0, "
+    "i != j: e.g. copies read with positive weights), so its second moment is within [1, n] of the terms' sum "
+    "(claims.WEIGHTED_SUM_NONNEGATIVE). Checked at init at the base build on the sampled rows: the terms' summed "
+    "correlations across independent seeds are not below their sign-flip null (`premise_checks.nonnegative_terms`)",
+    check=Check("nonnegative_terms"), remainder=NONNEGATIVE_TERMS_BEYOND_SAMPLE)
 
 STREAM_MOMENTS = Stated(
     "stream second moments",
@@ -166,6 +167,7 @@ def mixed_stream(sc, op, w, x, over: int, targets: int, rest: int, scale: float)
 
 
 VALUES, OVER = Input(1), Var("over_size")
+FIXED_OVER = Le(OVER, ONE_)          # no summed dim grows
 AXIS = "copy_axis"                  # the summed dim, when it is one (`Mix.mix`)
 # the coordinates the weights' gradient sums over: the values' other dims, and the keys for pair values
 REST = Sub(Item("size", "values"), OVER)
@@ -217,10 +219,9 @@ def _uniform(op, ctx) -> bool:
 
 
 def _terms_stated(op, assumptions) -> tuple[Stated, ...]:
-    """The forward sum's premise on its terms: over fixed dims only, non-negative cross moments; else orthogonal terms,
-    unless read coherent along every growing summed dim."""
+    """The forward sum's premise on its terms, as its rule branches (`Mix.rule_set`'s forward)."""
     size = semantics.quantity(OVER, op)
-    if not size.axes:
+    if size.le(ONE):
         return (NONNEGATIVE_TERMS,)
     coherent = (assumptions is not None and rules.init_coherent(op, assumptions)
                 and rules.coherent_size(op, assumptions) == size)
@@ -254,13 +255,15 @@ class Mix(Primitive):
 
     rule_set = rulelang.RuleSet(
         "mix",
-        # coherent at init along some summed dims (weights and values share a random source or correlate along them,
-        # `provenance`): a law-of-large-numbers sum over those (claims.WEIGHTED_SUM_COHERENT) of CLT sums over the rest;
-        # otherwise orthogonal terms, CLT (claims.WEIGHTED_SUM_ORTHOGONAL)
-        forward=If(INIT_COHERENT,
-                   Sum(claim("WEIGHTED_SUM_COHERENT", size=COHERENT_SIZE, weight=X, x=VALUES, factor=K),
-                       SumGains(Sub(OVER, COHERENT_SIZE), "independent")),
-                   claim("WEIGHTED_SUM_ORTHOGONAL", size=OVER, weight=X, x=VALUES, factor=K)),
+        # fixed summed dims: non-negative cross moments, two-sided within [1, n] (claims.WEIGHTED_SUM_NONNEGATIVE);
+        # else coherent at init along some summed dims (`provenance`): an LLN sum over those
+        # (claims.WEIGHTED_SUM_COHERENT) of CLT sums over the rest; otherwise orthogonal terms, CLT
+        # (claims.WEIGHTED_SUM_ORTHOGONAL)
+        forward=If(FIXED_OVER, claim("WEIGHTED_SUM_NONNEGATIVE", weight=X, x=VALUES, factor=K),
+                   If(INIT_COHERENT,
+                      Sum(claim("WEIGHTED_SUM_COHERENT", size=COHERENT_SIZE, weight=X, x=VALUES, factor=K),
+                          SumGains(Sub(OVER, COHERENT_SIZE), "independent")),
+                      claim("WEIGHTED_SUM_ORTHOGONAL", size=OVER, weight=X, x=VALUES, factor=K))),
         # weights whose sums over the summed dim stay fixed (`Primitive.fixed_sums`) change the read of values that are
         # copies along it through their deviation only: the one propagated along that axis in its deviation channel,
         # the context's in the others (another axis' deviation channel, or values off the copy flow: the values)
