@@ -33,7 +33,8 @@ Licence: Apache-2.0 (`LICENSE`, `NOTICE`).
 ## Scaling rules in plain language
 
 What the engine assumes (modelling choices are `Assumptions` fields; the stated assumptions a derivation read are in
-`Derivation.stated`):
+`Derivation.stated`, each with the `validate` check that tests it on the user's model or, `Stated.unverifiable`, why
+no finite check can: a limit, every input, all of training, or an idealised law):
 
 1. **At init, a weight and its input are independent.** A sum of n independent terms grows like √n (CLT).
 2. **Training aligns.** A gradient is a sum of outer products of the backward signal with the layer's inputs, so an
@@ -98,8 +99,8 @@ traced = trace(MLP, example, widths=(4, 8), layouts={"x": "BF"})
 derivation = derive_for(traced.graph, ADAM)
 rules = parameterize(derivation, ADAM)
 print(format_table(rules))                      # init std, multiplier, lr, eps, wd, betas per parameter
-for assumption in derivation.stated:            # what the coefficients rest on
-    print(f"{assumption.name}: {assumption.statement}")
+for assumption in derivation.stated:            # what the coefficients rest on: its check, or why none exists
+    print(f"{assumption.name} [{assumption.check or assumption.unverifiable}]: {assumption.statement}")
 
 model, scale = MLP(64), {"width": 64}           # the target, built at its scale
 traced.init_(model, rules, scale)
