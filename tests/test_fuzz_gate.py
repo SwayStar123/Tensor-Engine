@@ -60,7 +60,7 @@ def test_the_estimate_is_the_slope_of_a_power_law_and_ignores_its_constant():
 def test_the_statistic_is_validate_s_own_at_the_same_seeds():
     """`gate.slopes` on a measured graph: each quantity's engine slope and seed-mean slope are those of
     `validate.conformance` at the same seeds and step (its mean per-seed slope, `Check.measured`), its side the check's
-    bound's or its crossovers' (`gate._open_side`)."""
+    and its shift its crossovers' range on these ratios (`gate._shift`)."""
     base = {"in": 16, "hidden": 32, "out": 16}
     stats = gate.slopes(mlp, ADAM, "width", ratios=RATIOS, looks=(3,), steps=(1,), base=base, batch=2, seq=2)
     checks = {(c.quantity, c.name): c for c in validate.conformance(mlp(), ADAM, "width", RATIOS, base, seeds=3,
@@ -68,11 +68,12 @@ def test_the_statistic_is_validate_s_own_at_the_same_seeds():
     reached = validate.held_reading(gate.judged(mlp(), ADAM, base, {}, batch=2, seq=2)[1]).crossover_reach("width")
     compared = [s for s in stats if s.reason is None]
     assert {(s.quantity, s.name) for s in compared} == set(checks)
-    assert any(s.side != checks[s.quantity, s.name].side for s in compared)      # a crossover sets some side
+    assert any(s.shift != (0.0, 0.0) for s in compared)       # a crossover reaches some row
     for s in compared:
         c = checks[s.quantity, s.name]
-        side = gate._open_side(c.side, reached.get((s.quantity, s.name), ()))
-        assert (s.engine, s.side) == (c.engine, side) and s.measured == pytest.approx(c.measured, abs=1e-12), (s, c)
+        shift = gate._shift(reached.get((s.quantity, s.name), ()), RATIOS, s.x)
+        assert (s.engine, s.side, s.shift) == (c.engine, c.side, shift), (s, c)
+        assert s.measured == pytest.approx(c.measured, abs=1e-12), (s, c)
 
 
 def test_a_bound_is_judged_on_its_closed_side_only():
@@ -85,20 +86,22 @@ def test_a_bound_is_judged_on_its_closed_side_only():
     assert [v.verdict for v in CALIBRATED.judge(lower)] == ["mismatch", "agree"]
 
 
-def test_a_change_its_crossovers_lower_is_open_below_and_closed_above():
-    """Sinkhorn's head change along width under Adam: its sign-law and propagation-split crossovers both lower its
-    slope (a finite-size bias of known sign), so the gate leaves it open below like an upper bound; a lower bound beside
-    them leaves no closed side."""
+def test_a_crossover_range_shifts_both_closed_sides_and_the_exponent_stays_tested():
+    """Sinkhorn's head change along width under Adam: its crossovers lower it, so its slope may sit below the exponent
+    by their derived range (`SlopeStat.shift`) and stays a point prediction. X is judged beyond that range: inside it
+    agrees, a persistent over-statement past it or any under-statement fires, and an unresolved end never agrees."""
     run = next(r for r in gate.case_runs(["sinkhorn"]) if r.name == "sinkhorn/width/adam")
     stats = gate.slopes(run.graph, OPTIMIZERS["adam"], "width", looks=(2,), steps=(1,),
                         **{**run.kwargs, "ratios": (1, 2, 4)})
     head = next(s for s in stats if s.key == ("delta", "head", 1))
-    assert head.side == UPPER
-    graph, d = gate.judged(run.graph(), OPTIMIZERS["adam"], run.kwargs["base"], {}, batch=run.kwargs["batch"],
-                           seq=run.kwargs["seq"])
-    reached = validate.held_reading(d).crossover_reach("width")["delta", "head"]
-    assert (gate._open_side(None, reached), gate._open_side(UPPER, reached), gate._open_side(LOWER, reached)) == (
-        UPPER, UPPER, gate.BOTH)
+    assert head.side is None and head.shift[0] < 0 == head.shift[1]
+    rng = np.random.default_rng(3)
+
+    def verdict(offset, shift):
+        return CALIBRATED.judge([dataclasses.replace(synthetic(rng, slope(offset), 0.02), shift=shift)])[0].verdict
+
+    assert [verdict(dev, (-0.2, 0.0)) for dev in (-0.15, -0.5, 0.3)] == ["agree", "mismatch", "mismatch"]
+    assert [verdict(dev, (-math.inf, 0.0)) for dev in (-0.15, -0.5, 0.3)] == ["unresolved", "unresolved", "mismatch"]
 
 
 def test_pure_seed_noise_fires_at_most_at_the_stated_level_over_every_look():
@@ -314,7 +317,7 @@ def test_held_out_false_positive_rate_is_below_the_ceiling_at_fresh_seeds():
     """Every null run (`gate.null`) of the held-out kinds (`gate.split`) at seeds never used for calibration,
     documented deviations removed: at most `gate.admitted` runs fire, every run is on a calibrated axis and optimizer,
     and the gate resolves at least `RESOLVED_FLOOR` of the observable quantities."""
-    runs = gate.null(gate.case_runs(gate.split()[1], seed_offset=SEEDS))
+    runs = gate.null(gate.case_runs(gate.split()[1], seed_offset=gate.HELD_OUT))
     verdicts = {run.name: CALIBRATED.judge(run.trusted_slopes(CALIBRATED)) for run in runs}
     rates = gate.rates({name: any(v.verdict in gate.FIRES for v in vs) for name, vs in verdicts.items()})
     fired = {name: [str(v) for v in vs if v.verdict in gate.FIRES] for name, vs in verdicts.items()}

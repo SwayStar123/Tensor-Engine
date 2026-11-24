@@ -5,12 +5,15 @@ rank, `calculus.read_rank`: the derived exponent holds above it); which rows a c
 (`Reach`, `probe`); and the finite-size factors (`Rise`) a rule reads at their asymptote."""
 from __future__ import annotations
 
+import itertools
 import math
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from decimal import Decimal
 from fractions import Fraction
 from functools import cache
+
+import numpy as np
 
 from .assumptions import Stated
 from .errors import DerivationError
@@ -243,11 +246,41 @@ class Reach:
         return Fraction(c.power) / self.coefficient, self.coefficient * (c.leading - c.dropped)
 
 
-def one_side(reached: Iterable[Reach]) -> str | None:
-    """`LOWERS` or `RAISES` where every reach of a row is an identity crossover moving its slope that way (a dropped
-    term that only fades: a finite-size bias of one sign), else None."""
-    directions = {r.direction if r.crossover.kind == "identity" else MIXED for r in reached}
-    return directions.pop() if len(directions) == 1 and MIXED not in directions else None
+MAX_TERMS = 12      # `slope_shift`'s box over a joined law has 2^terms vertices
+
+
+def slope_shift(reached: Iterable[Reach], ratios, x) -> tuple[float, float] | None:
+    """The range a row's crossovers add to its least-squares slope over abscissa ``x`` (at ``ratios`` along their axis),
+    each dropped term's coefficient b_k between 0 and its value at its crossover, ratio_k^(p gap_k). Unmixed: the joined
+    law RMS^q = a r^(q e) (1 + Sum_k b_k r^(-q g_k)) (`Reach.law`), exact for one crossover; with several, each
+    interval's change is extremised over the box's vertices (it is linear-fractional in b). A path mix (`PATH_MIX`):
+    RMS^2 is a nonnegative sum of atoms prod_k (1 + b_k u_k)^(s_k kappa_k / p), s_k in {0, 1, 2}, so each interval's
+    change lies between its atoms' extremes. The slope is a nonnegative combination of the intervals' changes. None
+    where no range is derived: a claim that is not an identity, a coefficient or crossover not derived (or past the
+    float range), unmixed laws of different powers, or over `MAX_TERMS`."""
+    reached = list(reached)
+    if not reached:
+        return 0.0, 0.0
+    if any(r.crossover.kind != "identity" or r.coefficient is None or r.crossover.crossover is None
+           or not math.isfinite(r.crossover.crossover) for r in reached) or len(reached) > MAX_TERMS:
+        return None
+    x, r = (np.asarray(v, dtype=float) for v in (x, ratios))
+    weights = (x - x.mean()) / ((x - x.mean()) ** 2).sum()
+    k = np.cumsum(weights[::-1])[::-1][1:]          # slope = Sum_j k_j (y_j+1 - y_j), k_j = Sum_{i > j} w_i >= 0
+    rates = np.array([float(c.crossover.power * (c.crossover.leading - c.crossover.dropped)) for c in reached])
+    caps = np.array([c.crossover.crossover for c in reached]) ** rates
+    u = np.power.outer(r, -rates)                   # ratios x crossovers
+    if any(c.mixed for c in reached):
+        kappas = np.array([float(c.coefficient / c.crossover.power) for c in reached])
+        steps = 2 * kappas * np.diff(np.log1p(caps * u), axis=0)      # each read twice at its cap
+        return float(k @ np.minimum(steps, 0).sum(axis=1)), float(k @ np.maximum(steps, 0).sum(axis=1))
+    laws = {c.law()[0] for c in reached}
+    if len(laws) > 1:
+        return None
+    (q,) = laws
+    vertices = np.array(list(itertools.product(*((0.0, c) for c in caps))))
+    steps = np.diff(np.log1p(u @ vertices.T) / float(q), axis=0)     # intervals x vertices
+    return float(k @ steps.min(axis=1)), float(k @ steps.max(axis=1))
 
 
 def probe(carried: set, tensor: str, quantity: str, share: Fraction, counts: tuple[BaseCount, ...],

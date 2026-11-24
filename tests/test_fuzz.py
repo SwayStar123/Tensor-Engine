@@ -10,7 +10,6 @@ import pytest
 
 from experiments.fuzz import gate, mutants, run
 from experiments.fuzz.graphs import Recipe, RecipeError, build, check, random_recipe, refusal_family
-from tensor_engine.bounds import UPPER
 from tensor_engine.calculus import ADAM, SGD
 from tensor_engine.tp.compare import OPEN_KINDS
 
@@ -238,12 +237,13 @@ PROBE_MISS_RECIPE = Recipe.from_json((Path(__file__).parent / "fuzz_recipe_probe
 
 
 def test_the_probe_recipe_is_clean():
-    """No check of the recipe fires: `W_probe_out`'s change (-0.33 vs 0 under Adam / width, findings 2026-11-07) is
-    reached only by crossovers lowering it, so it is gated above only (findings 2026-11-24)."""
+    """No check of the recipe fires: `W_probe_out`'s change (-0.33 vs 0 under Adam / width, findings 2026-11-07) lies
+    within the range its lowering crossovers derive on the grid (`SlopeStat.shift`, findings 2026-11-24)."""
     stats = run.stats(PROBE_MISS_RECIPE, ADAM, "width")
     fired = {(v.quantity, v.name) for v in gate.CALIBRATED.judge(stats) if v.verdict in gate.FIRES}
     assert not fired, fired
-    assert {s.side for s in stats if s.key == ("delta", "W_probe_out17", 1)} == {UPPER}
+    probe = next(s for s in stats if s.key == ("delta", "W_probe_out17", 1))
+    assert probe.shift[0] < probe.measured - probe.engine < 0 == probe.shift[1]
 
 
 @pytest.mark.slow

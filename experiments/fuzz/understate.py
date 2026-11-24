@@ -65,23 +65,23 @@ GENERATORS: dict[str, Callable[[random.Random], Recipe]] = {"arch": random_recip
 
 # ----- the one-sided judge ----------------------------------------------------------------------------------------
 
-def growth(s: SlopeStat, deviation: float) -> float:
-    """A mean deviation's size as an under-statement: X, where the derivation can be exceeded (a point or an upper
-    bound), else -inf."""
-    return deviation if s.side in (None, UPPER) else -math.inf
+def growth(s: SlopeStat, deviation: float) -> tuple[float, ...]:
+    """A mean deviation's size as an under-statement: X beyond the crossovers' range (`SlopeStat.shift`; NaN:
+    unresolved), where the derivation can be exceeded (a point or an upper bound), else none."""
+    return (gate.beyond(deviation - s.shift[1]),) if s.side in (None, UPPER) else ()
 
 
-def shrinkage(s: SlopeStat, deviation: float) -> float:
-    """A mean deviation's size as an over-statement: -X, where the derivation can be undercut (a point or a lower
-    bound), else -inf."""
-    return -deviation if s.side in (None, LOWER) else -math.inf
+def shrinkage(s: SlopeStat, deviation: float) -> tuple[float, ...]:
+    """A mean deviation's size as an over-statement: -X beyond the crossovers' range, where the derivation can be
+    undercut (a point or a lower bound), else none."""
+    return (gate.beyond(s.shift[0] - deviation),) if s.side in (None, LOWER) else ()
 
 
 @dataclass(frozen=True)
 class Finding(Verdict):
     slack: bool = False     # an agreeing bound whose open side is beyond its band (`Verdict.side`)
     up: bool | None = None  # the under side's own state: fired, agreed (False) or open (None)
-    up_deviation: float | None = None       # its deciding (or last) look's mean X and half-width
+    up_deviation: float | None = None       # its deciding (or last) look's growth and half-width
     up_half_width: float | None = None
 
     @property
@@ -103,14 +103,12 @@ class OneSided(gate.Gate):
     over_tolerance: float = field(kw_only=True)
 
     @staticmethod
-    def _first(series: list[tuple[float, float]], band: float) -> tuple[bool | None, int]:
-        """(fired, index) of the first look of ``series`` (size, h) that fires (size - h > band) or agrees
-        (size + h <= band); (None, the last) if neither."""
-        for i, (size, h) in enumerate(series):
-            if size - h > band:
-                return True, i
-            if size + h <= band:
-                return False, i
+    def _first(series: list[tuple[tuple[float, ...], float]], band: float) -> tuple[bool | None, int]:
+        """(fired, index) of the first look of ``series`` (sizes, h) that fires or agrees (`gate.decide`); (None, the
+        last) if neither."""
+        for i, (sizes, h) in enumerate(series):
+            if (found := gate.decide(sizes, h, band)) is not None:
+                return found, i
         return None, len(series) - 1
 
     def _one(self, s: SlopeStat, level: float) -> Finding:
@@ -131,7 +129,7 @@ class OneSided(gate.Gate):
                                         means[at] - hs[at] > self.tolerance if s.side == LOWER else False)
         return Finding(s.quantity, s.name, s.step, verdict, s.engine, s.measured, means[at], hs[at], self.tolerance,
                        calibrated=calibrated, seeds=looks[at][0], side=s.side, slack=slack, up=up,
-                       up_deviation=means[up_at], up_half_width=hs[up_at])
+                       up_deviation=(growth(s, means[up_at]) or (None,))[0], up_half_width=hs[up_at])
 
 
 def judge_entry(entry: dict, scale: int, judge: OneSided | None = None) -> Finding | None:
@@ -209,7 +207,7 @@ def reselect(span: float, workers: int = 2) -> OneSided:
                     under.optimizers, over_tolerance=over.tolerance)
 
 
-def held_out_rates(judge: OneSided, span: float, seed_offset: int = gate.LOOKS[-1], workers: int = 2) -> dict:
+def held_out_rates(judge: OneSided, span: float, seed_offset: int = gate.HELD_OUT, workers: int = 2) -> dict:
     """{"under": rates, "over": rates} (`gate.rates`) of the held-out conformance runs firing each verdict, run
     sequentially at fresh seeds on the window to ``span`` at the conformance cases' own settings (not the fuzzed
     graphs'), "left_out": the `unmeasurable` ones, and "stats": the others' measurements."""
@@ -500,7 +498,7 @@ def _pipeline_task(args) -> dict[str, list[dict]]:
     return out
 
 
-def pipeline_rates(judge: OneSided = CONFIRMATION, seed_offset: int = gate.LOOKS[-1], workers: int = 2) -> dict:
+def pipeline_rates(judge: OneSided = CONFIRMATION, seed_offset: int = gate.HELD_OUT, workers: int = 2) -> dict:
     """The hunt pipeline (screen, candidates, wide re-measurement on fresh seeds, `judge_entry` at the candidate count
     the held-out runs produce) on every held-out conformance run, documented deviations removed: {"runs": `gate.rates`
     of the runs with a confirmed candidate, "candidates": their count, "confirmed": {how: count}}. Every confirmation

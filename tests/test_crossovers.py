@@ -6,6 +6,7 @@ from dataclasses import replace
 from fractions import Fraction
 
 import mpmath as mp
+import numpy as np
 import pytest
 
 from tensor_engine import crossover as crossover_module
@@ -237,13 +238,25 @@ def test_reach_reads_the_direction_off_the_probes():
                                                                "under others")
 
 
-def test_one_side_is_the_direction_every_identity_reach_shares():
-    """A row's crossovers give its finite-size bias a sign only where every reach is an identity's moving it one way."""
-    c = next(iter(derive_for(head(), ADAM).crossovers["delta", "head"]))
-    lowers, raises = Reach(c, LOWERS, 1), Reach(c, RAISES, Fraction(-1, 2))
-    mixed, bound = Reach(c, MIXED, None, "both ways"), Reach(replace(c, kind="bound"), LOWERS, 1)
-    assert crossover_module.one_side([lowers, lowers]) == LOWERS and crossover_module.one_side([raises]) == RAISES
-    assert {crossover_module.one_side(r) for r in ([], [lowers, raises], [lowers, mixed], [lowers, bound])} == {None}
+def test_slope_shift_is_the_dropped_terms_range_on_the_grid():
+    """One unmixed crossover lowering a row: the low end is the least-squares slope of (kappa / p) ln(1 + b u) at its
+    crossover's b, the high end 0, and a raising one mirrors it; a path mix may read it twice (`PATH_MIX`); no crossover
+    adds nothing; a claim that is not an identity, or an unknown crossover, derives no range."""
+    c = replace(next(iter(derive_for(head(), ADAM).crossovers["delta", "head"])), crossover=2.0)
+    ratios = np.array([1, 2, 4, 8, 16, 32], dtype=float)
+    x = np.log(ratios)
+    lowers = Reach(c, LOWERS, 1)
+    q, gap = lowers.law()
+    rate = float(q * gap)
+    low = np.polyfit(x, np.log1p(2.0 ** rate * ratios ** -rate) / float(q), 1)[0]
+    shift = crossover_module.slope_shift
+    assert shift([lowers], ratios, x) == pytest.approx((low, 0.0)) and low < 0
+    assert shift([Reach(c, LOWERS, 1, tied=True)], ratios, x) == pytest.approx((2 * low, 0.0))
+    raised = shift([Reach(c, RAISES, Fraction(-1))], ratios, x)
+    assert raised == pytest.approx((0.0, -low))
+    assert shift([], ratios, x) == (0.0, 0.0)
+    assert shift([Reach(replace(c, kind="bound"), LOWERS, 1)], ratios, x) is None
+    assert shift([Reach(replace(c, crossover=None), LOWERS, 1)], ratios, x) is None
 
 
 def test_reach_marks_a_tie_where_only_one_small_probe_moves_the_row():
