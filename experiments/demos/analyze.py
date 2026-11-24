@@ -109,18 +109,21 @@ def arm_d_verdicts(rows):
     group log₂(c_B,h / c*_B,h) and the groups where it exceeds the runs' τ (reported: a ratio error beyond its interval,
     a displaced centre, either scan's vertex error, or a non-additive loss); "undetermined" where a scan or the d1 grid
     diverged or a scan's optimum lies beyond its grid; `verdicts.Pending` while a run is absent."""
-    out = {}
+    out, pending = {}, []
     for name, pair in arm_d.inputs().items():
-        blocked, tau = plan.arm_d_blockers(rows, pair)
-        if blocked:
-            continue
         try:
+            blocked, tau = plan.arm_d_blockers(rows, pair)
+            if blocked:
+                continue
             planned = plan.arm_d_plan(rows, pair)
+            if planned["missing"]:
+                raise verdicts.Pending(f"arm (d) {name} lacks {len(planned['missing'])} runs", planned["missing"])
+        except verdicts.Pending as wait:
+            pending.append(wait)
+            continue
         except (plan.Diverged, plan.BeyondGrid) as undetermined:
             out[name] = {"verdict": "undetermined", "why": str(undetermined)}
             continue
-        if planned["missing"]:
-            raise verdicts.Pending(f"arm (d) {name} lacks {len(planned['missing'])} runs", planned["missing"])
         found = {row["name"]: plan.loss(row) for row in rows if row["stage"] == "armd"}
         runs = planned["runs"]
         records = {s: {**{label: found[runs[label][s]["name"]] for label in ("a", "b", "d0", "d1")},
@@ -129,6 +132,8 @@ def arm_d_verdicts(rows):
         signature = {h: c - planned["optima"][h] for h, c in planned["conversion"].items()}
         out[name] = {**arm_d.verdict(records, set(arm_d.unconverted(pair))), "signature": signature,
                      "beyond τ": sorted(h for h, x in signature.items() if abs(x) > tau)}
+    if pending:
+        raise verdicts.Pending("; ".join(map(str, pending)), [m for wait in pending for m in wait.missing])
     return out
 
 

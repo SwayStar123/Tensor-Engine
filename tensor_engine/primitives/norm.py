@@ -25,7 +25,7 @@ from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, UPDATE, Absent, Cat, Flag,
 from ..rulelang import semantics
 from .base import (ANY, FEATURES, MAPS, PARAM, POSITION, POSITION_WISE, SCALE, Accumulation, Dependence, OwnGains,
                    PositionMap, GatedStatistic, Primitive, per_entry_support, Sums, UnsupportedFirstStepError,
-                   backward_sum, constant_base, constant_start, gradient_formed, mapped_parameter, passes,
+                   backward_sum, constant_init, gradient_formed, mapped_parameter, passes,
                    refuse_unknown_gain, rescaled, unknown_value, weight_gradient, param_axes, same_axes, suffix_axes)
 
 NORM_PROFILE_FLOOR = Stated(
@@ -519,7 +519,7 @@ class Norm(Primitive):
         return gain, xs[0][1]
 
     def init(self, op, shape, scale, ctx):
-        return constant_start(op, shape, constant_base(op, ctx) * scale, ctx)
+        return constant_init(op, shape, scale, ctx)
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):

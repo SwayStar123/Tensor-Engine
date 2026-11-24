@@ -662,8 +662,8 @@ FACTORISED_RATE_SPLIT = Stated(
 KAPPA_AT_INIT = Stated(
     "kappa at init",
     "A group's kappa is E[b] / E[a] of the loss's quadratic model L0 - c a + c^2 b / 2 on held-out data along its "
-    "first optimizer step at init per unit base constant, the group stepping alone and without weight decay (a decayed "
-    "group under a nonzero decay is refused), b the full second derivative "
+    "first optimizer step at init per unit base constant, the group stepping alone, decoupled weight decay on that step "
+    "(coupled L2 and later-step decay are refused), b the full second derivative "
     "(docs/research/cross_arch_conversion.md section 2). Exact in the width limit at fixed batch, positions, depth and "
     "vocabulary (`tp.kappa`), by Monte Carlo with a bound (`FirstStep.error`, the particle bias read as O(1/V)). "
     "The limit holds for Adam's |g| / eps, sign's null {G = 0}, kinks (ReLU, clamps, bounded_decay) null under a "

@@ -5,38 +5,24 @@ L_h(c): the mean cross-entropy on a held-out probe batch after group h alone tak
 independent batch) at base constant c from init; a_h = -L_h'(0), b_h = L_h''(0) in the width limit
 (`program.LimitModel`) at fixed batch, positions, depth and vocabulary K. kappa = E[b] / E[a] over replicas.
 
-The readout is taken to its width limit before any particle (P115 §1, `KAPPA_LIMIT_READOUT`): the init logits vanish, so
-the residual is r0 = 1/K - e_y and the Hessian H0 = I/K - 1 1^T/K^2, and b = fdot^T H0 fdot + r0^T fddot (the
-network-curvature term, from the stencil's second differences, `_replica`: odd in the readout's init, so 0 in the limit,
-unless a decay moves the init, whose cross term with the step carries it twice), plus the finite-K term b_perp of the
-readout's rows outside the step residuals' span (`_perp`: 0 behind an eps-free norm of uniform fixed gain, else read
-from the stencil's second difference of the readout input's squared norm, its step and particle errors extrapolated and
-bounded with b's; its own remainder, of relative order the init logits' variance v ||z||^2, is in no bound). The class
-contractions are exact (r_c^T r_d = [c = d] - 1/K, r_c^T H0 r_d = ([c = d] - 1/K) / K); the held-out targets are
-integrated over the data law. A run carries no K-sized array: its readout writes a reduced class space (`_classes`) on
-which every hidden backward is exact. Under a step linear in the gradient (SGD) the step's targets are integrated too
-(two reduced rows); otherwise they are sampled (one row per class of the step's targets and one for the rest). b reads
-fdot's square as the product of two independent particle halves of the readout's fan-in (`_Line._halves`): no readout
-Wishart self-term, so no K / V bias. What stays particle-biased is the hidden law's population statistics (normalisers,
-attention, conditioning): its 1/V series, with K-free coefficients, is read from virtual widths V/2, V and 2V
-(`_particle`, `KAPPA_PARTICLE_BIAS`, Stated). That series assumes a deterministic limit: after its own step a fixed-size
-map shared across heads (KDA's f_down) has a random rank-d Gram, and kappa is then the init-averaged E[b] / E[a] over
-replicas.
+The readout is taken to its width limit before any particle (P115 §1, `KAPPA_LIMIT_READOUT`): the init logits vanish,
+the residual is r0 = 1/K - e_y, the Hessian H0 = I/K - 1 1^T/K^2, and b = fdot^T H0 fdot + r0^T fddot (the network
+curvature, from the stencil's second differences, `_replica`; 0 in the limit unless a decay moves the init) plus the
+finite-K term b_perp of the readout rows outside the step residuals' span (`_perp`). A run carries no K-sized array
+(`_classes`); the step's targets are integrated under SGD, else sampled. b reads fdot's square as the product of two
+independent particle halves (`_Line._halves`), so no readout Wishart self-term. The hidden law's population statistics
+stay particle-biased: their 1/V series is read from virtual widths V/2, V and 2V (`_particle`, `KAPPA_PARTICLE_BIAS`).
 
-Every limit update is linear in its lr, and so is decoupled weight decay's theta0 (1 - lr wd) (k = lr wd at c = 1,
-`EngineOptimizer`'s), so a run steps once at c = 1 and evaluates theta0 + c (u - k theta0) (`_Line`) on one conditioned
-sample path; the readout's own decay also scales its finite-K rows (`_decay`, `_perp`). Central differences of the
-reduced logits at h (`MOVE`) and h/2 give per replica a, b at each step; the replicas are adjusted by control variates
-of known mean 0 (`_controls`, leave-one-out coefficients: `_adjusted`); E[a] and E[b] are Richardson-extrapolated in the
-step and each bounded (`_bounded`: t-quantile se under `KAPPA_SAMPLING_NORMAL`, particle bias, removed h^2 term widened
-by its remainder under `KAPPA_STEP_EXPANSION`), and kappa = E[b] / E[a] by P115 (92): |kappa-bar - kappa| <= (e_b +
-|kappa-bar| e_a) / (E[a] - e_a), refused (`Unbounded`) unless E[a] > e_a and the bound is below kappa. A stencil
-reaching past `REACH` of the way to a rule's nearest singularity in c (`LimitModel.smooth_reach`, rho = |c| / R) runs at
-a smaller h (`_replica`); one on a singularity at init (rho infinite at any h) or moving the statistic of a rule
-degenerate at init (`LimitModel.degenerate_at_init`) refuses. Under `FIXED_EPS_PARTICLES` (a group whose stencil moves
-such a normaliser's input), `_doubling` screens the paired replicas for particle variance halving per doubling of V. Two
-models' kappas run on the same seeds draw every source they share alike (`LimitModel.stream`), so `ratio` bounds
-kappa_g / kappa_h on the paired replicas and refuses a fired side.
+Every limit update is linear in its lr, as is decoupled weight decay (`EngineOptimizer`'s), so a run steps once at
+c = 1 and evaluates theta0 + c (u - k theta0) (`_Line`) on one conditioned sample path. Central differences at h
+(`MOVE`) and h/2 give a, b per replica; control variates of known mean 0 adjust them (`_controls`, `_adjusted`); E[a],
+E[b] are Richardson-extrapolated in the step and bounded (`_bounded`: t-quantile se under `KAPPA_SAMPLING_NORMAL`,
+particle bias, the removed h^2 term widened by its remainder under `KAPPA_STEP_EXPANSION`); kappa = E[b] / E[a] by
+P115 (92), refused (`Unbounded`) unless E[a] > e_a and the bound is below kappa. A stencil reaching past `REACH` of the
+way to a rule's nearest singularity in c (`LimitModel.smooth_reach`) runs at a smaller h (`_replica`); one on a
+singularity at init or on a rule degenerate at init (`LimitModel.degenerate_at_init`) refuses. Under
+`FIXED_EPS_PARTICLES`, `_doubling` screens the paired replicas for particle variance halving per doubling of V. Two
+models' kappas on the same seeds share their common draws, so `ratio` bounds kappa_g / kappa_h on the paired replicas.
 """
 from __future__ import annotations
 
@@ -615,8 +601,9 @@ def _replica(line: _Line, step: float) -> _Replica:
     unreached = take_unreached()
     if unreached:
         raise LimitRefusal("; ".join(f"a damping regime starts only beyond width ratio {x:g}" for x in unreached))
+    # every normaliser records its reach in each stencil forward (`LimitModel.record_reach`), so a missing key is a bug
     stated = tuple(dict.fromkeys(s for where, s in limit.stated
-                                 if s is not FIXED_EPS_PARTICLES or reached.get(where, 0.0) > 0))
+                                 if s is not FIXED_EPS_PARTICLES or reached[where] > 0))
     return _Replica(row, stated, step, reach, tuple(radial), tuple(first), q0, pilot)
 
 
@@ -713,6 +700,8 @@ def _step_bound(term: float, reach: float) -> float:
     T = sum_j k_j h^(2j) (4^-j - 1) / 3 gives |T| >= K / 4 - K q / 3, and Richardson leaves
     sum_(j>=2) k_j h^(2j) (4^(1-j) - 1) / 3, at most K q / 3; so T and it total at most 3 |T| / (3 - 4 q): at most
     2 |T| at rho <= `REACH`, which every stencil keeps (`_replica`)."""
+    if reach > REACH:
+        raise ValueError(f"reach {reach:.3g} is beyond REACH {REACH:.3g}, where the remainder bound has no denominator")
     q = reach ** 2 / (1 - reach ** 2)
     return 3 * term / (3 - 4 * q)
 
@@ -883,12 +872,11 @@ def ratio(source: FirstStep | Unbounded, target: FirstStep | Unbounded) -> Ratio
     (`_adjusted`). The bound is the ratio's own, as kappa's (`_group`): its t-quantile se, its particle bias over
     V/2, V, 2V (`_particle`, `KAPPA_PARTICLE_BIAS` for R), its O(1/R) delta-method bias, and its step term: the
     replicas' removed h^2 terms of R, linearised in the four means and paired (`_removed`, `_step_term` at the larger
-    reach). A side whose own kappa is
-    `Unbounded` still pairs if its kappa at each width is bounded away from 0 by its Monte Carlo, second-order and
-    step terms alone
-    (only the particle bias, which the pairing bounds on R, excused): R's delta method then holds and R_h has no pole
-    from a vanishing kappa_target,h nearer than the stencil's. Undetermined where a paired stencil mean is not
-    positive, a side is not so bounded, or the bound reaches the ratio."""
+    reach). A side whose own kappa is `Unbounded` still pairs if its kappa at each width is bounded away from 0 by
+    its Monte Carlo, second-order and step terms alone (only the particle bias, which the pairing bounds on R,
+    excused): R's delta method then holds and R_h has no pole from a vanishing kappa_target,h nearer than the
+    stencil's. Undetermined where a paired stencil mean is not positive, a side is not so bounded, or the bound
+    reaches the ratio."""
     source, target = (s.estimate if isinstance(s, Unbounded) else s for s in (source, target))
     if any(s.doubling is not None and s.doubling > 1 for s in (source, target)):
         return Undetermined("a side's particle error does not halve per doubling of V (`FIXED_EPS_PARTICLES`): "

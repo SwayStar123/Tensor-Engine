@@ -1040,7 +1040,7 @@ def test_arm_d_conversion_follows_the_export():
     assert arm_d.zero_shot(pair, optima, -8.5) == zero
     assert arm_d.moves(pair) == pytest.approx({h: expected[h] - zero[h] for h in expected})
     routed = _export(exposure=0.25, scale=2.0)
-    with pytest.raises(ValueError, match="needs α̂"):
+    with pytest.raises(arm_d.NeedsAlpha, match="needs α̂"):
         arm_d.conversion(routed, optima)
     assert arm_d.conversion(routed, optima, alpha=1.0)["w1"] == pytest.approx(expected["w1"] + math.log2(0.25**0.5))
     assert any("needs α̂" in why for why in arm_d.blockers(routed, 3))
@@ -1106,7 +1106,6 @@ def test_arm_d_tolerance_is_the_largest_relative_box_inside_the_regret_budget():
     assert _worst_regret(solved * (1 + 1e-6), splits, budget) > 0
     assert _worst_regret(2.0 ** arm_d.RADIUS - 1, splits, budget) > 0
     assert arm_d.tolerance(0.004, 0.17 * math.log(2) ** 2) == pytest.approx(0.1950, abs=5e-5)    # nats per (ln c)²
-    assert arm_d.tolerance(1e6, 1.0) == pytest.approx(1 - 2.0**-verdicts.STEP)
     with pytest.raises(ValueError, match="no radius"):
         arm_d.tolerance(0.0, 1.0)
 
@@ -1320,7 +1319,7 @@ def test_every_hybrid_pair_follows_its_export(name, monkeypatch):
     pair = arm_d.inputs()[name]
     assert (pair["A"], pair["B"]) == plan.PAIRS[name]
     matches = [m for group in pair["groups"].values() for m in group["matches"]]
-    assert all("ratio" in m for m in matches), "stale: python -m experiments.demos.architecture_part --write"
+    assert matches and all("ratio" in m for m in matches), "stale: python -m experiments.demos.architecture_part --write"
     skipped = arm_d.unconverted(pair)
     for h in pair["stepped"][pair["B"]]:
         group = pair["groups"][h]
@@ -1332,11 +1331,15 @@ def test_every_hybrid_pair_follows_its_export(name, monkeypatch):
     converted = arm_d.conversion(pair, dict.fromkeys(pair["stepped"][pair["A"]], -9.0), alpha=1.0)
     assert set(converted) == set(pair["stepped"][pair["B"]]) - set(skipped)
     monkeypatch.setattr(arm_d, "inputs", lambda: {name: pair})
-    if blocked := arm_d.blockers(pair, len(plan.ARM_D_SEEDS)):
-        assert plan.phase_configs("D", []) == ([], [f"arm (d) {name}: cannot fire, no runs ({'; '.join(blocked)})"])
-    else:
+    blocked = arm_d.blockers(pair, len(plan.ARM_D_SEEDS))
+    refused = any(pair["engine_arm"].values()) or len(skipped) == len(pair["stepped"][pair["B"]])
+    assert bool(blocked) >= refused, "an engine refusal or an unconverted B must block the pair"
+    expected = ([], [f"arm (d) {name}: cannot fire, no runs ({'; '.join(blocked)})"]) if blocked else None
+    if expected is None:
         with pytest.raises(verdicts.Pending):
             plan.phase_configs("D", [])
+    else:
+        assert plan.phase_configs("D", []) == expected
 
 
 @pytest.mark.slow

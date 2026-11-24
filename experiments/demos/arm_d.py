@@ -52,10 +52,10 @@ TOLERANCE_STATED = (
 def radius(budget, curvature):
     """τ in octaves (log₂ lr, the sweep's unit; ln 2 τ in nats of log c): the largest common log error of the converted
     groups' constants whose regret Σ_C k_h y_h²/2 stays within ``budget`` (nats) given Σ_C k_h ≤ ``curvature`` (nats
-    per octave²), at most `verdicts.STEP`, the span the curvature is read on."""
+    per octave²); at most half `verdicts.STEP` for a budget from a curvature bound not above ``curvature``."""
     if not (budget > 0 and curvature > 0):
         raise ValueError(f"no radius: budget {budget} and curvature {curvature} must be positive")
-    return min(verdicts.STEP, math.sqrt(2 * budget / curvature))
+    return math.sqrt(2 * budget / curvature)
 
 
 def tolerance(budget, curvature):
@@ -90,12 +90,16 @@ def unconverted(pair):
     return out
 
 
+class NeedsAlpha(ValueError):
+    """A conversion that needs the exposure exponent α̂, which the plan does not measure."""
+
+
 def _exposure_power(exposure, alpha):
     """(e_h/e_g)^(1/(α̂+1)); without α̂ only a ratio of 1."""
     if exposure == 1:
         return 1.0
     if alpha is None:
-        raise ValueError(f"e_h/e_g = {exposure} needs α̂, which the plan does not measure (one horizon)")
+        raise NeedsAlpha(f"e_h/e_g = {exposure} needs α̂, which the plan does not measure (one horizon)")
     return exposure ** (1 / (alpha + 1))
 
 
@@ -235,7 +239,7 @@ def blockers(pair, seeds, alpha=None, tau=None):
     found = _uncertified(pair, tau)
     try:
         return found + _vacuous(pair, seeds, alpha)
-    except ValueError as needs:
+    except NeedsAlpha as needs:
         return [*found, str(needs)]
 
 

@@ -90,8 +90,8 @@ class _Reach:
 @dataclass(frozen=True)
 class _Unit:
     """A group, or a chain's composite, as the matcher reads it: ``forward`` and ``stepping`` the
-    `FORWARD_COEFFICIENTS` and `STEP_COEFFICIENTS` exponents on the common axes, ``first_step`` `UNSHOWN` (its kappa
-    is computed after the matching, which never reads its value); the three None for a composite (not compared)."""
+    `FORWARD_COEFFICIENTS` and `STEP_COEFFICIENTS` exponents on the common axes; the two None for a composite (not
+    compared)."""
     names: tuple[str, ...]
     geometry: tuple[str, ...]
     step: tuple[str, str] | None
@@ -99,7 +99,6 @@ class _Unit:
     stepping: tuple | None
     paths: tuple[_Reach, ...]
     group: str
-    first_step: Undetermined | None
 
 
 def _on_axes(x, axes: set[str]):
@@ -138,7 +137,7 @@ class _Model:
             forward, stepping = (tuple(_on_axes(getattr(self.rules[name], c), axes) for c in coefficients)
                                  for coefficients in (FORWARD_COEFFICIENTS, STEP_COEFFICIENTS))
             self.units[name] = _Unit((name,), tuple(role.geometry[f] for f in MATCHED_FIELDS), step, forward,
-                                     stepping, self.reaches[name], role.geometry["group"], UNSHOWN)
+                                     stepping, self.reaches[name], role.geometry["group"])
         self.chains = [self._composite(chain) for chain in factor_chains(graph)
                        if all(name in self.units for name in chain)]
         self.shares = shares(graph)
@@ -154,8 +153,7 @@ class _Model:
         steps = {self.units[name].step for name in chain}
         groups = {self.units[name].group for name in chain}
         return _Unit(chain, tuple(geometry[f] for f in MATCHED_FIELDS), steps.pop() if len(steps) == 1 else None,
-                     None, None, self.reaches[chain[0 if reads else -1]], groups.pop() if len(groups) == 1 else "const",
-                     None)
+                     None, None, self.reaches[chain[0 if reads else -1]], groups.pop() if len(groups) == 1 else "const")
 
 
 def _compatible(a: _Unit, b: _Unit) -> bool:
@@ -237,23 +235,17 @@ def _components(edges: set) -> list[tuple[set, set]]:
     return list(found.values())
 
 
-UNSHOWN = Undetermined("a Monte Carlo kappa cannot show two groups' first steps equal")
-
-
-def _same(x, y) -> bool:
-    """Two compared fields agree: equal. A first step (`UNSHOWN`) agrees with nothing: showing two groups' laws equal
-    needs a symmetry of the graph the matcher does not derive."""
-    return x is not UNSHOWN and x == y
-
-
-UNIT_FIELDS = ("geometry", "step", "paths", "group", "forward", "stepping", "first_step")
+UNIT_FIELDS = ("geometry", "step", "paths", "group", "forward", "stepping")
 
 
 def _unlike(units: list[_Unit]) -> str | None:
-    """The first field (`UNIT_FIELDS`) in which units of one side are not shown equivalent: they differ, or it is
-    undetermined (a composite's None fields not compared)."""
-    return next((f for f in UNIT_FIELDS for u in units if getattr(u, f) is not None
-                 and getattr(units[0], f) is not None and not _same(getattr(u, f), getattr(units[0], f))), None)
+    """The first field (`UNIT_FIELDS`) in which units of one side are not shown equivalent: they differ (a composite's
+    None fields not compared), else "first_step" for stepped groups: showing two groups' first-step laws equal needs
+    a symmetry of the graph the matcher does not derive (a Monte Carlo kappa cannot show it)."""
+    first = units[0]
+    differing = next((f for f in UNIT_FIELDS for u in units if getattr(u, f) is not None
+                      and getattr(first, f) is not None and getattr(u, f) != getattr(first, f)), None)
+    return differing or ("first_step" if first.forward is not None else None)
 
 
 def _paired(edges: set, left: dict, right: dict) -> tuple[list, list]:

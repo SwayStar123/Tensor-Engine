@@ -1177,8 +1177,7 @@ class Primitive:
         scaling, else the op's base gain) x scale; a traced constant (`Param.init_law`) given its base value
         (``ctx.base_std``) starts at it x scale."""
         if op.param.init_law == "const" and op.param.name in ctx.base_std:
-            import torch
-            return torch.full(tuple(shape), ctx.base_std[op.param.name] * scale)
+            return constant_init(op, shape, scale, ctx)
         return draw(op, shape, base_std(op, ctx) * scale, ctx)
 
     def base_gain(self, op: Op, ctx) -> float:
@@ -1574,9 +1573,10 @@ def constant_start(op: Op, shape, scale, ctx):
     return draw(op, shape, scale, ctx) if op.param.init_law == "normal" else torch.ones(shape) * scale
 
 
-def constant_base(op: Op, ctx) -> float:
-    """A traced constant's base value (``ctx.base_std``); 1 without one."""
-    return ctx.base_std.get(op.param.name, 1.0) if op.param.init_law == "const" else 1.0
+def constant_init(op: Op, shape, scale, ctx):
+    """`constant_start` at a traced constant's base value (``ctx.base_std``; 1 without one) x ``scale``."""
+    base = ctx.base_std.get(op.param.name, 1.0) if op.param.init_law == "const" else 1.0
+    return constant_start(op, shape, base * scale, ctx)
 
 
 def base_std(op: Op, ctx) -> float:
