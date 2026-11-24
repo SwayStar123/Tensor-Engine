@@ -891,8 +891,8 @@ class Traced:
                      if block != fold.blocks[stack][0]]
             label = "the target" + (f" (with {', '.join(later)})" if later else "")
             folds.append((label, self._fold(nodes, fold, chosen, gm, memo)))
-        models, gms, records, exact_records = copy.deepcopy((probes.models, probes.gms, probes.records,
-                                                             probes.exact_records))
+        models, gms, records, exact_records = (list(builds) for builds in (probes.models, probes.gms, probes.records,
+                                                                          probes.exact_records))
         for _, folded in folds:
             _rewrite(folded, folded)
             record, exact = _records(folded, inputs)
@@ -1326,8 +1326,8 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     for gm, model in zip(gms, models):
         _rewrite(gm, model)
     records, exact_records = map(list, zip(*(_records(gm, inputs) for gm, inputs in zip(gms, examples))))
-    probes = Probes(dict(axes), *copy.deepcopy((models, gms, records, exact_records)), dict(layouts), dict(free or {}),
-                    dict(stacks), outside, dict(redraw.named_parameters(remove_duplicate=False)), pretrained)
+    probes = Probes(dict(axes), models, gms, records, exact_records, dict(layouts), dict(free or {}), dict(stacks),
+                    outside, dict(redraw.named_parameters(remove_duplicate=False)), pretrained)
     builder = probes.builder(models, gms, records, exact_records)
     builder.result.build_axes = tuple(base)
     builder.run()
@@ -2045,8 +2045,8 @@ def _records(gm: fx.GraphModule, inputs: tuple) -> tuple[dict[str, Any], dict[st
 
 @dataclass
 class Probes:
-    """The builder's inputs from the probe builds, kept unconsumed: `Traced.check_forward` builds them again with a
-    target's folds appended."""
+    """The builder's inputs from the probe builds (which it reads without changing): `Traced.check_forward` builds them
+    again with a target's folds appended."""
     axes: dict
     models: list
     gms: list
@@ -2090,12 +2090,17 @@ def _isolated(model: nn.Module) -> nn.Module:
     removed; any other parametrization is refused."""
     memo = {id(p): nn.Parameter(p.detach(), requires_grad=p.requires_grad) for p in model.parameters()}
     isolated = copy.deepcopy(model, memo)
-    for path, module in isolated.named_modules():
-        for name in list(getattr(module, "parametrizations", {})):
-            if not all(isinstance(step, _Scale) for step in module.parametrizations[name]):
-                raise FrontendError(f"{path or 'model'}: torch parametrizations of {name!r} are not traced; check and "
-                                    "set up a freshly built target")
-            parametrize.remove_parametrizations(module, name, leave_parametrized=False)
+    for path, module in list(isolated.named_modules()):
+        if parametrize.is_parametrized(module):
+            if not all(isinstance(step, _Scale) for steps in module.parametrizations.values() for step in steps):
+                raise FrontendError(f"{path or 'model'}: torch parametrizations are not traced; check and set up a "
+                                    "freshly built target")
+            originals = {name: steps.original for name, steps in module.parametrizations.items()}
+            # by hand: torch's remove_parametrizations deletes the property from the class the model shares
+            module.__class__ = parametrize.type_before_parametrizations(module)
+            del module._modules["parametrizations"]
+            for name, original in originals.items():
+                module.register_parameter(name, original)
         for key in [key for key, hook in module._forward_hooks.items() if isinstance(hook, _FactorHook)]:
             del module._forward_hooks[key]
     return isolated

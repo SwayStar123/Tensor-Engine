@@ -4,9 +4,11 @@ import copy
 import pytest
 import torch
 from torch import nn
+from torch.nn.utils import parametrize
 
 from tensor_engine import ADAM, EngineOptimizer, derive_for, parameterize, trace
 from tensor_engine.errors import FrontendError
+from tensor_engine.parameterization import UnitInit
 
 SETUP = ("init_", "apply_multipliers", "param_groups")
 
@@ -286,15 +288,21 @@ def test_a_later_block_reads_another_stack_at_its_last_block(skip):
         _trains(traced, derivation, rules, model, scale)
 
 
-def test_a_forward_changed_after_a_passing_setup_step_is_refused_by_the_next():
-    """A check that passed is not reused once the target's forward reads another gain."""
-    traced, derivation, rules = _denoiser(capped=False)
+def test_a_forward_changed_after_passing_setup_steps_is_refused_by_the_next():
+    """A check that passed is not reused once the target's forward reads another gain; the refusal leaves the
+    multipliers setup registered in place."""
+    traced, derivation, _ = _denoiser(capped=False)
+    rules = parameterize(derivation, ADAM, UnitInit())      # multipliers on the weights
     model, scale = Denoiser(256, capped=False), {"width": 256}
     traced.init_(model, rules, scale)
+    traced.apply_multipliers(model, rules, scale, factors=derivation.factors, derivation=derivation, seq_len=64)
+    x = torch.randn(2, 3, 8, 8)
     model.output_gain = 0.5
-    for step in SETUP[1:]:
-        with pytest.raises(FrontendError, match=r"mul: the target reads 0\.5, where the trace predicts 1 "):
-            _setup(traced, derivation, rules, model, scale, step)
+    before, scaled = model(x), [path for path, module in model.named_modules() if parametrize.is_parametrized(module)]
+    with pytest.raises(FrontendError, match=r"mul: the target reads 0\.5, where the trace predicts 1 "):
+        _setup(traced, derivation, rules, model, scale, "param_groups")
+    assert scaled and [path for path, module in model.named_modules() if parametrize.is_parametrized(module)] == scaled
+    assert torch.equal(model(x), before)
 
 
 class Consumed(nn.Module):
