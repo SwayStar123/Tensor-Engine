@@ -659,6 +659,7 @@ ASSUMPTION_DISPOSITIONS = {
                                     "which is open; its retraction, attention bounds, the branch-RMS lower bound and "
                                     "depth-uniform envelopes are open"),
     "norm eps dominance": "checked at init on the sampled rows of the base build (`premise_checks.norm_eps_dominance`) — the input mean square need not dominate the executor epsilon",
+    "eps-attenuated rows": "conditional modelling assumption — the leading positions a primitive declares to have rows with a density at zero (`Primitive.vanishing_rows`) are read under the integrable-read fallback, not per-row eps dominance; the rule holds while they are a vanishing share of the rows",
     "norm eps dominance beyond the sample": "conditional modelling assumption — rows the init check does not sample, and training, need not keep the input mean square above the executor epsilon (a change may cancel the init part)",
     "init stream/branch orthogonality": "width-limit reading, not proved at finite width — the stream/branch cross moment of a normalised residual is O(n^-1/2) per layer; width is taken before depth",
     "orthogonal input-covariance capture": "conditional modelling assumption — the update need not capture a Θ(1) share of the evaluated input covariance",
@@ -957,6 +958,7 @@ ASSUMPTION_DISPOSITIONS = {
                         "batch's examples at the traced batch size; width and depth rules only, batch and duration "
                         "rules refused (`sde.parameter_schedules`)"),
     "slice maximality unchecked": "conditional modelling assumption — a sliced parameter that cannot be split is read as maximal for every row slice; only its binding slice is certified",
+    "loss-invariant slice": "checked at init on the base build (`premise_checks.loss_invariant_slice`) — a fused slice the loss is invariant to (`onset.invariances`: a key-wide score shift under softmax) is derived dead; no entry of its loss gradient is witnessed above rounding",
     "gradient-free slice": "structural, not proved: a fused slice no gradient reaches takes no step and is left out of the row-block comparison (`parts.row_block_steps`, tests/test_fused_slices.py)",
     "row-block spectra comparable": "conditional modelling assumption, not proved: a row-coupled step over slices of one gradient scale shares itself evenly; unequal slices are bracketed or derived (`parts.row_block_steps`, measured in tests/test_fused_slices.py)",
     "row-block Newton-Schulz saturation": "checked at init on the base build (`premise_checks.row_block_saturation`) — a slice's singular values need not reach delta",
