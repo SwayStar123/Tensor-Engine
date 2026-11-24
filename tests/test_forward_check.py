@@ -488,3 +488,10 @@ def test_a_class_attribute_changed_after_a_passing_setup_step_is_refused_by_the_
             _setup(traced, derivation, rules, model, scale, "param_groups")
     finally:
         Classy.GAIN = 1.0
+
+
+def test_a_target_first_set_up_on_the_meta_device_is_refused():
+    """Its forward cannot run there; once checked elsewhere, moving it to meta keeps the check (`test_hdit_jupiter`)."""
+    traced, derivation, rules = _denoiser(capped=False)
+    with pytest.raises(FrontendError, match="the target is on the meta device"):
+        _setup(traced, derivation, rules, Denoiser(256, capped=False).to("meta"), {"width": 256}, "param_groups")

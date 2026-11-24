@@ -846,9 +846,14 @@ class Traced:
         if self.forward is None:
             raise FrontendError("this Traced records no traced forward to check a target against: trace the model")
         self.ratios(scale, set(self.forward.probes.axes) | set(self.stacks.values()))
-        key = (tuple(sorted(scale.items())), _forward_state(model))
-        if self.checked.get(model) == key:
+        structure, contents = _forward_state(model)
+        key = (tuple(sorted(scale.items())), structure)
+        checked = self.checked.get(model)
+        if checked is not None and checked[0] == key and contents in (None, checked[1]):    # meta: no entries to change
             return
+        if contents is None:
+            raise FrontendError("the target is on the meta device, where its forward cannot run: set it up (or run "
+                                "a setup step once) on a device that holds its tensors")
         isolated = _isolated(model)
         with _fixed_rng(0), torch.inference_mode(False), torch.enable_grad():   # grad mode as the probes traced
             inputs = self.forward.example(isolated)
@@ -866,10 +871,10 @@ class Traced:
         fold = check(self.forward.entries, target, streams, registered, refuse)
         try:       # the folds draw their own selections, outside any caller's chooser (e.g. `validate.HeldSelection`)
             with _fixed_rng(0), torch.inference_mode(False), torch.enable_grad(), ops.selection_chooser(None):
-                self._check_folds(isolated, gm, inputs, target, fold, scale)
+                self._check_folds(isolated, gm, _placed(inputs, isolated), target, fold, scale)
         except FrontendError as error:
             refuse(str(error))
-        self.checked[model] = key
+        self.checked[model] = (key, contents)
 
     def _check_folds(self, isolated: nn.Module, gm: fx.GraphModule, inputs: tuple, target: list, fold: Fold,
                      scale: Mapping[str, float]) -> None:
@@ -2100,6 +2105,20 @@ class _FactorHook:
         return output * self.value
 
 
+def _placed(inputs: tuple, model: nn.Module) -> tuple:
+    """The example ``inputs`` on ``model``'s device, floating ones in its parameters' dtype (one each, if it has)."""
+    devices = {p.device for p in model.parameters()}
+    dtypes = {p.dtype for p in model.parameters() if p.is_floating_point()}
+    device, dtype = (next(iter(found)) if len(found) == 1 else None for found in (devices, dtypes))
+
+    def place(value):
+        if not isinstance(value, torch.Tensor):
+            return value
+        return value.to(device=device or value.device, dtype=dtype if value.is_floating_point() and dtype else None)
+
+    return tuple(torch.utils._pytree.tree_map(place, list(inputs)))
+
+
 def _isolated(model: nn.Module) -> nn.Module:
     """A copy of ``model`` to trace without changing it: attributes and buffers copied, parameters sharing storage
     (`_check_folds` runs copies of them), and setup's own multipliers (`_Scale` parametrizations, `_FactorHook`s)
@@ -2127,11 +2146,11 @@ def _isolated(model: nn.Module) -> nn.Module:
     return isolated
 
 
-def _state_digest(model: nn.Module) -> bytes:
+def _state_digest(model: nn.Module, contents: bool = True) -> bytes:
     """Bytes equal for equal buffers and parameter dtypes, shapes and grad flags (parameter values aside)."""
     digest = hashlib.sha256()
     for name, buffer in model.named_buffers(remove_duplicate=False):
-        digest.update(repr((name, buffer.dtype, tuple(buffer.shape), _tensor_bytes(buffer))).encode())
+        digest.update(repr((name, buffer.dtype, tuple(buffer.shape), contents and _tensor_bytes(buffer))).encode())
     parameters = {original_parameter_name(name): (parameter.dtype, tuple(parameter.shape), parameter.requires_grad)
                   for name, parameter in model.named_parameters(remove_duplicate=False)}
     digest.update(repr(sorted(parameters.items())).encode())
@@ -2141,10 +2160,16 @@ def _state_digest(model: nn.Module) -> bytes:
 _MODULE_REGISTRIES = frozenset(vars(nn.Module())) - {"training", "_forward_hooks", "_forward_pre_hooks"}
 
 
-def _forward_state(model: nn.Module) -> bytes:
-    """Bytes equal when ``model``'s forward-relevant state is: each module's class (its methods by code, constants and
-    closure, and class attributes), attributes, hooks, buffer values and parameter dtypes, shapes and grad flags,
-    without setup's own multipliers (`_isolated`). A state this cannot encode stably reads as changed."""
+def _forward_state(model: nn.Module) -> tuple[bytes, bytes | None]:
+    """``model``'s forward-relevant state: each module's class (its methods by code, constants and closure, and class
+    attributes), attributes, hooks, buffers and parameter dtypes, shapes and grad flags, without setup's own
+    multipliers (`_isolated`); as its structure and its tensors' entries (None on the meta device, which holds none).
+    A state this cannot encode stably reads as changed."""
+    on_meta = any(t.device.type == "meta" for t in itertools.chain(model.parameters(), model.buffers()))
+    return _state(model, contents=False), None if on_meta else _state(model, contents=True)
+
+
+def _state(model: nn.Module, contents: bool) -> bytes:
     digest = hashlib.sha256()
     for path, module in model.named_modules(remove_duplicate=False):
         if "parametrizations" in path.split("."):
@@ -2153,13 +2178,15 @@ def _forward_state(model: nn.Module) -> bytes:
         for hooks in ("_forward_hooks", "_forward_pre_hooks"):
             state[hooks] = [hook for hook in state[hooks].values() if not isinstance(hook, _FactorHook)]
         if parametrize.is_parametrized(module):
-            state["parametrizations"] = {name: [_encoded(step) if not isinstance(step, _Scale) else "scale"
-                                                for step in steps] for name, steps in module.parametrizations.items()}
+            state["parametrizations"] = {name: [_encoded(step, contents=contents) if not isinstance(step, _Scale)
+                                                else "scale" for step in steps]
+                                         for name, steps in module.parametrizations.items()}
         kind = parametrize.type_before_parametrizations(module)
         methods = {key: value for cls in kind.__mro__[:kind.__mro__.index(nn.Module)]
                    for key, value in vars(cls).items() if not key.startswith("__")}
-        digest.update(repr((path, qualified(kind), _encoded(methods), _encoded(state))).encode())
-    digest.update(_state_digest(model))
+        digest.update(repr((path, qualified(kind), _encoded(methods, contents=contents),
+                            _encoded(state, contents=contents))).encode())
+    digest.update(_state_digest(model, contents))
     return digest.digest()
 
 
@@ -2172,8 +2199,9 @@ def _tensor_bytes(tensor: torch.Tensor) -> str:
     return hashlib.sha256(entries.tobytes()).hexdigest()
 
 
-def _encoded(value, seen: frozenset = frozenset()):
-    """``value`` as nested builtins equal for equal states (`_forward_state`)."""
+def _encoded(value, seen: frozenset = frozenset(), contents: bool = True):
+    """``value`` as nested builtins equal for equal states (`_forward_state`; tensors and arrays by their entries with
+    ``contents``, else by dtype and shape only)."""
     if value is None or isinstance(value, (bool, int, float, complex, str, bytes, enum.Enum, torch.dtype,
                                            torch.device)):
         return type(value).__qualname__, repr(value)
@@ -2181,31 +2209,32 @@ def _encoded(value, seen: frozenset = frozenset()):
         return "cycle"
     seen = seen | {id(value)}
     if isinstance(value, torch.Tensor):
-        return "tensor", value.dtype, tuple(value.shape), _tensor_bytes(value)
+        return "tensor", value.dtype, tuple(value.shape), _tensor_bytes(value) if contents else None
     if isinstance(value, np.ndarray):
-        return "array", value.dtype.str, value.shape, hashlib.sha256(np.ascontiguousarray(value).tobytes()).hexdigest()
+        return "array", value.dtype.str, value.shape, (hashlib.sha256(np.ascontiguousarray(value).tobytes()).hexdigest()
+                                                       if contents else None)
     if isinstance(value, nn.Module):
         return "module", qualified(type(value))
     if isinstance(value, (tuple, list)):
-        return type(value).__qualname__, tuple(_encoded(item, seen) for item in value)
+        return type(value).__qualname__, tuple(_encoded(item, seen, contents) for item in value)
     if isinstance(value, (set, frozenset)):
-        return type(value).__qualname__, tuple(sorted(repr(_encoded(item, seen)) for item in value))
+        return type(value).__qualname__, tuple(sorted(repr(_encoded(item, seen, contents)) for item in value))
     if isinstance(value, dict):
-        return "dict", tuple((repr(key), _encoded(item, seen)) for key, item in value.items())
+        return "dict", tuple((repr(key), _encoded(item, seen, contents)) for key, item in value.items())
     if inspect.ismethod(value):
-        return "method", _encoded(value.__func__, seen), qualified(type(value.__self__))
+        return "method", _encoded(value.__func__, seen, contents), qualified(type(value.__self__))
     if isinstance(value, CodeType):
-        return "code", value.co_code, _encoded(value.co_consts, seen)
+        return "code", value.co_code, _encoded(value.co_consts, seen, contents)
     if inspect.isfunction(value):
-        return ("function", qualified(value), _encoded(value.__code__, seen), _encoded(value.__defaults__, seen),
-                _encoded(value.__kwdefaults__, seen),
-                _encoded([cell.cell_contents for cell in value.__closure__ or ()], seen))
+        return ("function", qualified(value), _encoded(value.__code__, seen, contents),
+                _encoded(value.__defaults__, seen, contents), _encoded(value.__kwdefaults__, seen, contents),
+                _encoded([cell.cell_contents for cell in value.__closure__ or ()], seen, contents))
     if isinstance(value, type) or callable(value) and not hasattr(value, "__dict__"):
         return "callable", qualified(value)
     if isinstance(value, functools.partial):
-        return "partial", _encoded((value.func, value.args, value.keywords), seen)
+        return "partial", _encoded((value.func, value.args, value.keywords), seen, contents)
     if hasattr(value, "__dict__"):
-        return qualified(type(value)), _encoded(vars(value), seen)
+        return qualified(type(value)), _encoded(vars(value), seen, contents)
     return qualified(type(value)), repr(value)
 
 
