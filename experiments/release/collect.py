@@ -407,9 +407,11 @@ def collect(stage, root):
     analyze.plot_landscapes(_tiny_runs(runs, root)[0] if stage == "1a" else runs, output)
     rows, failed = gate_rows(stage, root, runs, output)
     lines = [f"# Stage {stage}", "", "| gate | criterion | status |", "|---|---|---|"]
-    lines.extend(
-        f"| {gate} | {criterion} | **{status}** |" for gate, criterion, status in rows
-    )
+    lines.extend(gates.row(gate, criterion, status) for gate, criterion, status in rows)
+    if stage in STAGE_VARIANTS:    # what a later stage's launch reads (`gates.launch`), not the summary's text
+        (output / gates.VERDICTS).write_text(json.dumps(
+            {gate.split()[0]: {"status": status, "row": gates.row(gate, criterion, status)}
+             for gate, criterion, status in rows}, indent=1) + "\n")
     if stage == "1b":
         env = root / "check_env.json"
         traces = json.loads(env.read_text()).get("trace", {}) if env.exists() else {}

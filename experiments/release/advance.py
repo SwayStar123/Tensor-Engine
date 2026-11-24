@@ -39,8 +39,6 @@ TAIL = (
 )
 
 
-
-
 def load_rows(root: Path) -> list[dict]:
     rows = []
     for path in (root / "runs").glob("*/final.json"):

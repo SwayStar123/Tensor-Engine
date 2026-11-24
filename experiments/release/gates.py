@@ -63,6 +63,7 @@ STAGES = {
     "medium": Stage("3", "stage3.sh", STAGE_GATES, after="small", requires=STAGE_GATES, approval="GO_MEDIUM"),
 }
 GATED_STAGES = (*sweep.CALIBRATED_STAGES, "parity")    # the Stage 2 / 3 runs `authorize` decides
+SEEDED_STAGES = ("T", "X", "XT")    # runs whose phases follow the paired seed counts (target, X's seeds): ACCEPT_SEEDS
 
 
 class Input(NamedTuple):
@@ -150,7 +151,9 @@ def _slopes(runs, root, variant):
 
 
 def _step(runs, root, variant):
-    return Input(f"no step-conformance evidence: {STEP_PENDING}")
+    """The step-conformance evidence, a `Component` (its status: every read and both planted controls; FAIL on any);
+    none until its executor exists (`STEP_PENDING`)."""
+    return Input("no step-conformance evidence")
 
 
 def _parity(runs, root, variant):
@@ -241,8 +244,10 @@ def _landscapes(runs, root, variant):
 
 
 def _duplicated(runs):
+    """Whether a run identity has two terminal runs (a crash and its rerun are one)."""
     identities = [(analyze.ExperimentIdentity.from_row(row), row.get("seed"), row.get("log2_lr")) for row in runs
-                  if all(key in row for key in ("stage", "arch", "arm", "width", "depth", "tokens", "batch_seqs"))]
+                  if analyze.terminal(row)
+                  and all(key in row for key in ("stage", "arch", "arm", "width", "depth", "tokens", "batch_seqs"))]
     return len(identities) != len(set(identities))
 
 
@@ -281,14 +286,13 @@ def _decide21(found, variant):
         if walk.found:
             components.append(Component(f"{arch} transfer tolerance", "REPORTED", _tolerance_text(arch, tolerance)))
     step = found["step-conformance"]
-    components.append(Component("step conformance", "MISSING" if step.missing else step.value.status,
-                                step.missing or step.value.detail))
-    for arch, lines in found["w-slopes"].value.items():
+    components.append(step.value if step.value else Component("step conformance", "MISSING", step.missing))
+    for arch, lines in (found["w-slopes"].value or {}).items():
         components.append(Component(f"{arch} slopes", "REPORTED", lines if isinstance(lines, str) else "; ".join(
-            f"{name} {'undetermined' if record['slope'] is None else format(record['slope'], '+.3g')} in "
-            f"[{record['bounds'][0]:+.3g}, {record['bounds'][1]:+.3g}], below 0 "
-            f"{'shown' if record['falls'] else 'not shown'}"
-            for name, record in (("sp slope", lines[0]), ("sp − engine slope", lines[1])))))
+            f"{name} {'undetermined' if line['slope'] is None else format(line['slope'], '+.3g')} in "
+            f"[{line['bounds'][0]:+.3g}, {line['bounds'][1]:+.3g}], below 0 "
+            f"{'shown' if line['falls'] else 'not shown'}"
+            for name, line in (("sp slope", lines[0]), ("sp − engine slope", lines[1])))))
     return components
 
 
@@ -397,9 +401,19 @@ def verdicts_of(variant, runs, root):
 
 # ---- landscapes: gate 2.5's input ----
 
+class Curve(NamedTuple):
+    """A curve gate 2.5 requires."""
+    label: str
+    match: Any          # its rows' predicate
+    coordinate: Any     # a row's coordinate (log2 lr; a role scan's: log2 multiplier)
+    grid: Any           # its registered seed-1 coordinates, or why they are not known yet
+    kind: str           # "W" / "L" / "P" / "D" (best ± 1 at seeds 1..3), "T" (a target-like grid), "X" (a role scan)
+    arch: str
+    arm: str
+
+
 def _required(runs, variant):
-    """Gate 2.5's required curves as (label, the predicate of its rows, a row's coordinate, the registered seed-1 grid
-    or the reason it is not known yet, the kind, (arch, arm))."""
+    """Gate 2.5's required `Curve`s."""
     def rows_of(stage, arch, arm, **fields):
         def match(row):
             return (row.get("stage") == stage and row.get("arch") == arch and row.get("arm") == arm
@@ -420,28 +434,25 @@ def _required(runs, variant):
     for arch in ARCHS:
         for arm in ("sp", "mup", "engine"):
             for width in sweep.PROTOCOL["widths"]:
-                curves.append((f"W {arch} {arm} d{width}", rows_of("W", arch, arm, width=(width, None)), lr,
-                               centre(arch, arm, "W"), "W", (arch, arm)))
+                curves.append(Curve(f"W {arch} {arm} d{width}", rows_of("W", arch, arm, width=(width, None)), lr,
+                               centre(arch, arm, "W"), "W", arch, arm))
             for depth in sweep.PROTOCOL["depths"][arch]:
-                curves.append((f"L {arch} {arm} L{depth}", rows_of("L", arch, arm, depth=(depth, None)), lr,
-                               centre(arch, arm, "L"), "L", (arch, arm)))
-            curves.append((f"P {arch} {arm}", rows_of("P", arch, arm), lr, centre(arch, arm, "P"), "P", (arch, arm)))
+                curves.append(Curve(f"L {arch} {arm} L{depth}", rows_of("L", arch, arm, depth=(depth, None)), lr,
+                               centre(arch, arm, "L"), "L", arch, arm))
+            curves.append(Curve(f"P {arch} {arm}", rows_of("P", arch, arm), lr, centre(arch, arm, "P"), "P", arch, arm))
         for arm in ("sp", "engine"):
             for factor in sweep.DURATION_FACTORS:
-                curves.append((f"D {arch} {arm} x{factor:g}", rows_of("D", arch, arm, duration_factor=(factor, 1.0)), lr,
-                               centre(arch, arm, "D"), "D", (arch, arm)))
+                curves.append(Curve(f"D {arch} {arm} x{factor:g}", rows_of("D", arch, arm, duration_factor=(factor, 1.0)), lr,
+                               centre(arch, arm, "D"), "D", arch, arm))
         for label in analyze.tuned_grids(variant):
             arm = sweep.TARGET_GRID_ARMS[label]
-            curves.append((f"T {arch} {label}", rows_of("T", arch, arm, transfer_source=("", "")), lr,
-                           grid(lambda arch=arch, label=label: sweep.target_grid(runs, arch, label, variant)), "T",
-                           (arch, arm)))
+            curves.append(Curve(f"T {arch} {label}", rows_of("T", arch, arm, transfer_source=("", "")), lr,
+                           grid(lambda arch=arch, label=label: sweep.target_grid(runs, arch, label, variant)), "T", arch, arm))
         for role in TUNED_ROLES:
-            curves.append((f"X {arch} {role} scan", rows_of("X", arch, "engine", scan_role=(role, "")),
-                           lambda row, role=role: math.log2(row["role_lr"][role]), list(sweep.ROLE_OCTAVES), "X",
-                           (arch, "engine")))
-    curves.append(("X deepseek llama-retuned", rows_of("X", "deepseek", "engine", transfer_source=("llama-retuned", "")),
-                   lr, grid(lambda: sweep.half_grid(sweep.proxy_lr(runs, "llama"), sweep.XTRANSFER_POINTS)), "T",
-                   ("deepseek", "engine")))
+            curves.append(Curve(f"X {arch} {role} scan", rows_of("X", arch, "engine", scan_role=(role, "")),
+                           lambda row, role=role: math.log2(row["role_lr"][role]), list(sweep.ROLE_OCTAVES), "X", arch, "engine"))
+    curves.append(Curve("X deepseek llama-retuned", rows_of("X", "deepseek", "engine", transfer_source=("llama-retuned", "")),
+                   lr, grid(lambda: sweep.half_grid(sweep.proxy_lr(runs, "llama"), sweep.XTRANSFER_POINTS)), "T", "deepseek", "engine"))
     return curves
 
 
@@ -449,12 +460,16 @@ def landscapes(runs, variant):
     """Gate 2.5's input as (missing reason or None, stable), on terminal runs (`analyze.terminal`) at registered
     coordinates only: every required curve (`_required`, by identity: the β control is not the Engine's curve) holds a
     terminal seed-1 run at each registered point, its extension included where seed 1's best is a grid edge, and is
-    complete around its seed-1 best (W / L / D / P: seeds 1..3 at best ± 1; T and the retuned transfer: seeds 2, 3 at
-    the best); the single-lr exploratory curves hold their seeds. Stable: every required curve's seed-1 best is
+    complete around its seed-1 best (W / L / D / P: seeds 1..3 at best ± 1; T and the retuned transfer: the compared
+    seeds 2..n + 1 at the best); the single-lr exploratory curves hold their seeds. Stable: every required curve's seed-1 best is
     interior with finite neighbours, and its seed-averaged curve has a finite interior minimum."""
     terminal = [row for row in runs if analyze.terminal(row)]
+    try:
+        counts = {arch: analyze.arch_seed_count(terminal, arch) for arch in ARCHS}
+    except ValueError as error:    # Pending or undetermined: the seeded curves cannot be complete
+        return f"the paired seed counts: {error}", True
     stable = True
-    for label, match, coordinate, grid, kind, (arch, arm) in _required(terminal, variant):
+    for label, match, coordinate, grid, kind, arch, arm in _required(terminal, variant):
         if isinstance(grid, str):
             return f"{label}: {grid}", stable
         rows = [row for row in terminal if match(row)]
@@ -474,18 +489,19 @@ def landscapes(runs, variant):
         except ValueError:    # every seed-1 run diverged: no finite minimum
             stable = False
             continue
-        needed = {"X": ()}.get(kind, (1, 2, 3) if kind in ("W", "L", "D", "P") else (2, 3))
-        around = set(xs[max(0, best - 1): best + 2]) if kind in ("W", "L", "D", "P") else {xs[best]}
+        if kind in ("W", "L", "D", "P"):    # the seeds phase: seeds 1..3 at best ± 1
+            needed, around = sweep.PROTOCOL["seeds"], set(xs[max(0, best - 1): best + 2])
+        elif kind == "T":    # a target-seeds-like phase: the compared seeds 2..n + 1 at the best
+            needed, around = range(2, counts[arch] + 2), {xs[best]}
+        else:    # a role scan: seed 1 only
+            needed, around = (), set()
         if not all(seeds[seed] >= around for seed in needed):
-            return f"{label}: seeds {needed} not all at its seed-1 best", stable
+            return f"{label}: seeds {list(needed)} not all at its seed-1 best", stable
         ys = [sum(by_point[x]) / len(by_point[x]) for x in xs]
         stable &= best not in (0, len(xs) - 1)
         stable &= all(math.isfinite(ys[index]) for index in range(max(0, best - 1), min(len(ys), best + 2)))
         stable &= analyze.interior_minimum(ys) is not None
-    try:
-        compared = range(2, analyze.arch_seed_count(terminal, "deepseek") + 2)
-    except ValueError:    # no seed count yet (Pending or undetermined)
-        return "DeepSeek's seed count is not known yet", stable
+    compared = range(2, counts["deepseek"] + 2)
     for arch, source, needed in (("llama", "own", sweep.PROTOCOL["seeds"]), ("deepseek", "own", compared),
                                  ("deepseek", "llama-zero", compared)):
         seeds = {row["seed"] for row in terminal if row.get("stage") == "X" and row.get("arch") == arch
@@ -497,12 +513,20 @@ def landscapes(runs, variant):
 
 # ---- launch and authorization ----
 
-def _summary_statuses(root, stage):
-    path = Path(root) / "collect" / stage / "summary.md"
+VERDICTS = "verdicts.json"    # each collected stage's verdicts: {gate: {"status", "row": its summary row}}
+
+
+def row(gate, criterion, status):
+    """A gate's summary row (`collect`); an accepted FLAG (ACCEPT_<gate>) holds exactly this text."""
+    return f"| {gate} | {criterion} | **{status}** |"
+
+
+def _stage_verdicts(root, stage):
+    """({gate: (status, row)} that `collect` persisted for ``stage``, or None; the file it reads)."""
+    path = Path(root) / "collect" / stage / VERDICTS
     if not path.exists():
         return None, path
-    rows = [line for line in path.read_text().splitlines() if line.startswith("| ") and "**" in line]
-    return {line[2:].split()[0]: (line.split("**")[1], line) for line in rows}, path
+    return {number: (item["status"], item["row"]) for number, item in json.loads(path.read_text()).items()}, path
 
 
 def launch(variant, root):
@@ -511,7 +535,7 @@ def launch(variant, root):
     stage, root = STAGES[variant], Path(root)
     if stage.requires:
         source = STAGES[stage.after].collect
-        statuses, path = _summary_statuses(root, source)
+        statuses, path = _stage_verdicts(root, source)
         if statuses is None:
             return f"Stage {stage.collect} requires {path}"
         unpassed = []
@@ -524,8 +548,9 @@ def launch(variant, root):
             unpassed.append(number)
         if unpassed:
             accepts = [number for number in unpassed if GATES[number].accepts_flag]
+            summary = path.parent / "summary.md"
             hint = "".join(f" (a {number} FLAG: review it, then accept this summary's row with: grep '^| "
-                           f"{number.replace('.', chr(92) + '.')} ' \"{path}\" > \"{root / f'ACCEPT_{number}'}\")"
+                           f"{number.replace('.', chr(92) + '.')} ' \"{summary}\" > \"{root / f'ACCEPT_{number}'}\")"
                            for number in accepts)
             return f"Stage {stage.collect} requires every Stage {source} gate to PASS, not {unpassed}{hint}"
     if stage.approval and not (root / stage.approval).exists():
@@ -552,7 +577,8 @@ def seed_acceptance(root, variant):
 def authorize(config, root):
     """Why the run ``config`` (the very config to be executed) may not be listed or trained, or None. Run before any
     side effect. A `GATED_STAGES` run needs a variant it belongs to (`sweep.in_variant`; the parity run: those that
-    run it; P, D and X runs are shared) that may launch (`launch`), and a target run the seed counts' approval."""
+    run it; P, D and X runs are shared) that may launch (`launch`), and a `SEEDED_STAGES` run the seed counts'
+    approval."""
     if config["stage"] not in GATED_STAGES:
         return None
     if config["stage"] == "parity":
@@ -562,7 +588,7 @@ def authorize(config, root):
     reasons = []
     for variant in variants:
         reason = launch(variant, root)
-        if reason is None and config["stage"] == "T":
+        if reason is None and config["stage"] in SEEDED_STAGES:
             try:
                 reason = seed_acceptance(root, variant)
             except ValueError as error:    # no seed counts yet

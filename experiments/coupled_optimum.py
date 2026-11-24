@@ -289,7 +289,8 @@ def _release_decision(law, looks, arm, loss):
     def row(k, lr, seed):
         value = loss(k, lr, seed)
         return {"stage": "W", "arch": "llama", "arm": arm, "width": law.widths[k], "log2_lr": lr, "seed": seed,
-                "val_loss": float(value) if math.isfinite(value) else None, "name": f"d{law.widths[k]} lr{lr:g} s{seed}"}
+                "val_loss": float(value) if math.isfinite(value) else None, "name": f"d{law.widths[k]} lr{lr:g} s{seed}",
+                "finished": math.isfinite(value), "diverged": None if math.isfinite(value) else 1}
 
     with mock.patch.dict(sweep.PROTOCOL, widths=list(law.widths)), mock.patch.object(verdicts, "DRIFT_LOOKS", looks):
         runs, blocks = [], []

@@ -2088,9 +2088,9 @@ def test_a_duplicate_target_or_exploratory_seed_is_that_lines_error_not_a_crash(
     own = _run_dir(tmp_path, stage="X", arch="deepseek", transfer_source="own", seed=2)
     shutil.copytree(own, tmp_path / "runs" / "duplicate-own")
     analyze.main(["--root", str(tmp_path), "--variant", "small"])
-    gates = (tmp_path / "analysis" / "small" / "gates.md").read_text()
-    assert "llama: seed 2 has two runs" in gates
-    assert "deepseek Engine vs tuned SP" in gates
+    report = (tmp_path / "analysis" / "small" / "gates.md").read_text()
+    assert "- gate 2.3: llama target: FAIL: seed 2 has two runs" in report
+    assert "deepseek Engine vs tuned SP" in report
     assert "- own: seed 2 has two runs" in (tmp_path / "analysis" / "small" / "exploratory.md").read_text()
 
 
@@ -2098,7 +2098,7 @@ def test_missing_p_runs_print_pending_not_undetermined(tmp_path, planted):
     planted(tmp_path, _stage2_fixture)
     shutil.rmtree(_run_dir(tmp_path, stage="P", arch="llama", arm="engine", seed=1, log2_lr=sweep.PROTOCOL["centres"]["llama"]["engine"] - 1.0))
     analyze.main(["--root", str(tmp_path), "--variant", "small"])
-    assert "- llama: pending: llama has no tolerance yet" in (tmp_path / "analysis" / "small" / "gates.md").read_text()
+    assert "- pending: llama has no tolerance yet" in (tmp_path / "analysis" / "small" / "gates.md").read_text()
 
 
 def test_the_gate_table_is_closed():
@@ -2131,10 +2131,11 @@ def test_collect_writes_no_verdict_whose_inputs_are_incomplete(tmp_path, planted
     cleared = {number: dataclasses.replace(gate, pending=None) for number, gate in gates.GATES.items()}
     monkeypatch.setattr(gates, "GATES", cleared)
     step = gates.RUN_SETS["step-conformance"]
-    monkeypatch.setitem(gates.RUN_SETS, "step-conformance", lambda runs, root, variant: None)
+    evidence = gates.Input(None, gates.Component("step conformance", "PASS", "every read and both controls"))
+    monkeypatch.setitem(gates.RUN_SETS, "step-conformance", lambda runs, root, variant: evidence)
     assert {number: status for number, (status, _) in _statuses(tmp_path).items()} == dict.fromkeys(gates.GATES, "PASS")
     for name, complete in gates.RUN_SETS.items():
-        monkeypatch.setitem(gates.RUN_SETS, name, lambda runs, root, variant, name=name: f"withheld {name}")
+        monkeypatch.setitem(gates.RUN_SETS, name, lambda runs, root, variant, name=name: gates.Input(f"withheld {name}"))
         for number, (status, line) in _statuses(tmp_path).items():
             reads = name in gates.GATES[number].inputs
             assert (status, f"waiting: withheld {name}" in line) == (("MISSING", True) if reads else ("PASS", False))
@@ -2146,30 +2147,39 @@ def test_collect_writes_no_verdict_whose_inputs_are_incomplete(tmp_path, planted
         if (row["seed"], row["log2_lr"]) != (1, best):
             shutil.rmtree(row["path"])
     found = _statuses(tmp_path)
-    assert found["2.5"][0] == "MISSING" and "L llama engine 4: a registered seed-1 point" in found["2.5"][1]
+    assert found["2.5"][0] == "MISSING" and "L llama engine L4: a registered seed-1 point" in found["2.5"][1]
     monkeypatch.setitem(gates.RUN_SETS, "step-conformance", step)
     assert _statuses(tmp_path)["2.1"][0] == "MISSING" and _regret_status(tmp_path) == "PASS"
 
 
+def collected(root, statuses):
+    """Stage 2 collected with ``statuses`` ({gate: status}): its summary and the verdicts `gates.launch` reads."""
+    output = root / "collect" / "2"
+    output.mkdir(parents=True, exist_ok=True)
+    rows = {number: gates.row(f"{number} x", "y", status) for number, status in statuses.items()}
+    (output / "summary.md").write_text("".join(f"{row}\n" for row in rows.values()))
+    (output / gates.VERDICTS).write_text(json.dumps({number: {"status": statuses[number], "row": row}
+                                                     for number, row in rows.items()}))
+    return rows
+
+
 def test_launch_follows_the_gate_table(tmp_path, monkeypatch):
-    """A stage deciding a gate with a pending input does not launch; medium needs every Stage 2 gate passed (2.4's
-    FLAG only once accepted for that very row) and its approval."""
+    """A stage deciding a gate with a pending input does not launch; medium needs every Stage 2 verdict passed (2.4's
+    FLAG only once accepted for that very row) and its approval, read from the persisted verdicts, not the summary."""
     assert gates.launch("small", tmp_path) == f"no launch: gate 2.1: {gates.STEP_PENDING}"
     monkeypatch.setattr(gates, "GATES", {number: dataclasses.replace(gate, pending=None)
                                          for number, gate in gates.GATES.items()})
     assert gates.launch("small", tmp_path) is None
-    summary = tmp_path / "collect" / "2" / "summary.md"
-    assert gates.launch("medium", tmp_path) == f"Stage 3 requires {summary}"
-    summary.parent.mkdir(parents=True)
-    rows = {number: f"| {number} x | y | **PASS** |" for number in gates.STAGE_GATES}
-    rows["2.4"] = "| 2.4 x | y | **FLAG** |"
-    summary.write_text("\n".join(rows.values()) + "\n")
+    assert gates.launch("medium", tmp_path) == f"Stage 3 requires {tmp_path / 'collect' / '2' / gates.VERDICTS}"
+    rows = collected(tmp_path, {**dict.fromkeys(gates.STAGE_GATES, "PASS"), "2.4": "FLAG"})
     assert "not ['2.4']" in gates.launch("medium", tmp_path)
     (tmp_path / "ACCEPT_2.4").write_text(rows["2.4"] + "\n")
     assert gates.launch("medium", tmp_path) == f"Stage 3 requires explicit approval: touch {tmp_path / 'GO_MEDIUM'}"
     (tmp_path / "GO_MEDIUM").touch()
     assert gates.launch("medium", tmp_path) is None
-    summary.write_text("\n".join(row for number, row in rows.items() if number != "2.3") + "\n")
+    (tmp_path / "collect" / "2" / "summary.md").write_text("")    # the summary is a report: launch does not read it
+    assert gates.launch("medium", tmp_path) is None
+    collected(tmp_path, {**dict.fromkeys(gates.STAGE_GATES, "PASS"), "2.4": "FLAG", "2.3": "MISSING"})
     assert "not ['2.3']" in gates.launch("medium", tmp_path)
 
 
@@ -2216,7 +2226,7 @@ def test_the_landscapes_registered_grids_are_the_generated_ones(tmp_path, stage)
     generated = collections.defaultdict(set)
     for config in sweep.generate("small", stage, "grid", tmp_path):
         generated[config["arch"], config["arm"]].add(config["log2_lr"])
-    registered = {identity: set(grid) for _, _, _, grid, kind, identity in gates._required([], "small") if kind == stage}
+    registered = {(curve.arch, curve.arm): set(curve.grid) for curve in gates._required([], "small") if curve.kind == stage}
     assert generated and generated == registered
 
 
@@ -2226,8 +2236,8 @@ def test_the_target_landscapes_registered_grid_is_the_generated_one(tmp_path, pl
     for arch in gates.ARCHS:
         generated = {row["log2_lr"] for row in runs if row["stage"] == "T" and row["arch"] == arch
                      and row["arm"] == "sp" and row["seed"] == 1 and not row["transfer_source"]}
-        (grid,) = [grid for label, _, _, grid, _, _ in gates._required(runs, "small") if label == f"T {arch} tuned sp"]
-        assert generated == set(grid)
+        (curve,) = [curve for curve in gates._required(runs, "small") if curve.label == f"T {arch} tuned sp"]
+        assert generated == set(curve.grid)
 
 
 def test_a_rival_finishing_with_c_on_fewer_than_two_seeds_blocks_the_regret(tmp_path, monkeypatch):
@@ -2328,7 +2338,8 @@ def test_gate_25_reads_the_registered_curves_only(tmp_path, planted, monkeypatch
         grid = sorted(row["log2_lr"] for row in rows if analyze.target_arm(row) == "tuned sp" and row["seed"] == 1)
         _set_loss(tmp_path, lambda row: row["stage"] == "T" and row["arch"] == "llama" and row["arm"] == "sp"
                   and not row["transfer_source"], lambda row: 1 + (row["log2_lr"] - grid[0]) ** 2)    # edge minimum
-        for seed, lr, loss in ((2, grid[0], 1.0), (3, grid[0], 1.0), (1, grid[0] - 0.5, 2.0)):    # seeds 2, 3 at the edge
+        count = _counts(tmp_path)["llama"]
+        for seed, lr, loss in [*((seed, grid[0], 1.0) for seed in range(2, count + 2)), (1, grid[0] - 0.5, 2.0)]:
             config = {**rows[0]["config"], "arm": "sp", "transfer_source": "", "seed": seed, "log2_lr": lr}
             write_run(tmp_path, {**config, "name": sweep.run_name(config)}, finished=True, val_loss=loss, test_loss=loss)
         expected = "FAIL"

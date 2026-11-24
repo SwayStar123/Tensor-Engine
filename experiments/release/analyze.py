@@ -584,6 +584,7 @@ def main(argv=None):
     designs = found["p-design"].value or {}
     target_lines += [f"- {design_line(arch, design, a.variant)}." if isinstance(design, dict) else
                      f"- {arch}: undetermined: {design}." for arch, design in designs.items()]
+    target_lines += [f"- pending: {found['p-design'].missing}."] if found["p-design"].missing else []
     for number in ("2.3", "2.4"):
         verdict = gates.verdict(number, found, a.variant)
         label = f"diagnostic, gate {number} incomplete: " if verdict.status == "MISSING" else f"gate {number}: "

@@ -752,21 +752,29 @@ def test_a_failure_outside_a_job_writes_nothing(cluster_with_venv, launchable, t
     assert not list((tmp_path / "root" / "advance").glob("follow-up*.err"))
 
 
-STAGE2 = "".join(f"| 2.{i} | a | **PASS** |\n" for i in (1, 2, 3, 5)) + "| 2.4 | beta control | **FLAG** (beats Engine by 0.02) |\n"
+def _collected(root, flag="FLAG (beats Engine by 0.02)"):
+    """Stage 2 collected as `collect` writes it, its 2.4 verdict ``flag``: the summary and the verdicts launch reads."""
+    output = root / "collect" / "2"
+    output.mkdir(parents=True, exist_ok=True)
+    statuses = {**{f"2.{i}": "PASS" for i in (1, 2, 3, 5)}, "2.4": flag.split()[0]}
+    rows = {number: gates.row(number, "beta control" if number == "2.4" else "a", flag if number == "2.4" else "PASS")
+            for number in sorted(statuses)}
+    (output / "summary.md").write_text("".join(f"{row}\n" for row in rows.values()))
+    (output / gates.VERDICTS).write_text(json.dumps({number: {"status": statuses[number], "row": row}
+                                                     for number, row in rows.items()}))
+    return output / "summary.md"
 
 
 @pytest.mark.parametrize(("accepted", "passes"), [(None, False), ("current", True), ("stale", False)])
 def test_stage3_accepts_a_2_4_flag_only_for_the_row_that_was_reviewed(cluster_with_venv, launchable, tmp_path, accepted, passes):
     root = tmp_path / "root"
-    (root / "collect" / "2").mkdir(parents=True)
-    summary = root / "collect" / "2" / "summary.md"
-    summary.write_text(STAGE2)
+    summary = _collected(root)
     (root / "GO_MEDIUM").write_text("")
     command = f"grep '^| 2\\.4 ' \"{summary}\" > \"{root}/ACCEPT_2.4\""
     if accepted:
         subprocess.run([shutil.which("bash"), "-c", command], check=True)
     if accepted == "stale":
-        summary.write_text(STAGE2.replace("0.02", "0.05"))    # re-collected after the review
+        _collected(root, "FLAG (beats Engine by 0.05)")    # re-collected after the review
     result, _ = _login(cluster_with_venv, ["advance.sh", "--variant", "medium"])
     assert result.returncode == 1
     if passes:
@@ -776,9 +784,7 @@ def test_stage3_accepts_a_2_4_flag_only_for_the_row_that_was_reviewed(cluster_wi
 
 
 def test_stage3_refuses_without_explicit_go(cluster_with_venv, tmp_path):
-    summary = tmp_path / "root" / "collect" / "2" / "summary.md"
-    summary.parent.mkdir(parents=True)
-    summary.write_text(STAGE2.replace("**FLAG** (beats Engine by 0.02)", "**PASS**"))
+    _collected(tmp_path / "root", "PASS")
     result, submitted = _login(cluster_with_venv, ["stage3.sh"])
     assert result.returncode == 1 and submitted == []
     assert f"Stage 3 requires explicit approval: touch {tmp_path / 'root' / 'GO_MEDIUM'}" in result.stderr
@@ -871,9 +877,7 @@ def test_advance_refuses_to_launch_while_a_gate_input_is_pending(cluster_with_ve
     """The real gate table: while gate 2.1's step part is not built, neither stage launches."""
     _calibrate(tmp_path / "root")
     if variant == "medium":    # past Stage 3's own checks: every Stage 2 gate passed and approved
-        summary = tmp_path / "root" / "collect" / "2" / "summary.md"
-        summary.parent.mkdir(parents=True)
-        summary.write_text("".join(f"| 2.{i} x | **PASS** |\n" for i in range(1, 6)))
+        _collected(tmp_path / "root", "PASS")
         (tmp_path / "root" / "GO_MEDIUM").touch()
     result, submitted = _login(cluster_with_venv, ["advance.sh", "--variant", variant])
     assert result.returncode != 0 and f"no launch: gate 2.1: {gates.STEP_PENDING}" in result.stderr

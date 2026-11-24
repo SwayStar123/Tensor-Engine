@@ -119,6 +119,7 @@ def test_gate_pipeline_reads_a_compared_divergence_inside_seed_1s_block_as_missi
     grid = sweep.half_grid(sweep.PROTOCOL["centres"]["llama"]["engine"], sweep.PROTOCOL["grid_points"]["W"])
     runs = [{"stage": "W", "arch": "llama", "arm": "engine", "width": width, "log2_lr": x, "seed": seed,
              "val_loss": None if (seed, x) == (2, grid[-1]) else 1 + 2 * (x - grid[3]) ** 2 + 1e-3 * seed,
+             "finished": (seed, x) != (2, grid[-1]), "diverged": 1 if (seed, x) == (2, grid[-1]) else None,
              "name": f"d{width} lr{x:g} s{seed}"} for width in sweep.PROTOCOL["widths"] for x in grid
             for seed in range(1, 18)]
     status, _, walk = collect._arm21(runs, "llama", "engine")
