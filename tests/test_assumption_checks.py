@@ -3,13 +3,17 @@ covers `assumptions.CHECKS` exactly, and each entry's planted model must be refu
 show its premise, left unconfirmed) at exactly the planted sites."""
 import numpy as np
 import pytest
+import torch
 
 from tensor_engine import ADAM, derive_for
 from tensor_engine.assumptions import CHECKS, DataLaw
 from tensor_engine.model_zoo import models as M
 from tensor_engine.primitives import of
-from tensor_engine.validate import (ShippedModel, bounded_radial_share, dense_gradient_support, norm_eps_dominance,
-                                    spread_attention, uniform_ids, use_sum_noncancellation)
+from tensor_engine.formats import E4M3
+from tensor_engine.validate import (ShippedModel, bounded_radial_share, damping_above_roundoff, dense_gradient_support,
+                                    gradient_free_slice, norm_eps_dominance, normal_range, spread_attention, uniform_ids,
+                                    use_sum_noncancellation)
+from tests import test_first_step_check as first_step
 from tests import test_gradient_checks as grad
 from tests import test_norm_eps_dominance as eps
 from tests import test_use_sum_noncancellation as use_sum
@@ -50,11 +54,26 @@ def _odd_activation_cancels(monkeypatch):
     return use_sum_noncancellation(use_sum._shipped("tanh")), {"W_in", "W_out"}
 
 
+def _float32_eigenbasis(monkeypatch):
+    return damping_above_roundoff(first_step.soap_mlp(), dtype=torch.float32), first_step.MATRICES
+
+
+def _e4m3_overflow(monkeypatch):
+    model, noise = first_step.adam_mlp(E4M3, base_lr=1e3)
+    return normal_range(model, noise), set(noise)
+
+
+def _decayed_detached_slice(monkeypatch):
+    return gradient_free_slice(first_step.detached(ADAM, module=False, base_weight_decay=0.1)), {"qkv.weight"}
+
+
 # check -> (monkeypatch -> (its reading of the planted model, the planted sites)), and whether it can refute
 PLANTED = {"norm_eps_dominance": (_eps_above_the_moment, True), "dense_gradient_support": (_structural_zero, True),
            "bounded_radial_share": (_magnitude_only_consumer, True), "uniform_ids": (_zipf_tokens, True),
            "spread_attention": (_query_init_scaled_up, True),
-           "use_sum_noncancellation": (_odd_activation_cancels, False)}     # shows alignment; cancelling is partial
+           "use_sum_noncancellation": (_odd_activation_cancels, False),     # shows alignment; cancelling is partial
+           "damping_above_roundoff": (_float32_eigenbasis, True), "normal_range": (_e4m3_overflow, True),
+           "gradient_free_slice": (_decayed_detached_slice, True)}
 
 
 def test_every_check_has_a_planted_violation():

@@ -41,7 +41,7 @@ from . import roles
 from .assumptions import (BOUNDED_RADIAL_SHARE, CHECKS, DENSE_GRADIENT_SUPPORT, EXACT_CANCELLATION, NORM_EPS_DOMINANCE,
                           SPREAD_ATTENTION, UNIFORM_IDS, USE_SUM_NONCANCELLATION, GradientScale, Stated)
 from .bounds import LOWER, UPPER, Bound, bounds, rank_one_lifts
-from .calculus import Optimizer
+from .calculus import DAMPING_ABOVE_ROUNDOFF, Optimizer
 from .errors import UnsupportedMeasurementError
 from .exponents import ONE, Mono, is_mono
 from .init_law import InitLaw
@@ -50,6 +50,8 @@ from .liveness import Liveness, Unexecuted, executed, liveness
 from .onset import gradient_tracked, onset
 from .param_geometry import LOOKUP_ENCODINGS, ParamGeometry, is_lookup_input
 from .parameterization import Gauge, MultiplierFree, parameterize
+from .parts import GRADIENT_FREE_SLICE
+from .precision.rounding import NORMAL_RANGE
 from .primitives import of
 from .primitives.base import weights_logits
 from .primitives.softmax import plain_rows
@@ -1662,13 +1664,47 @@ class GradientPass:
 
 
 @dataclass(frozen=True)
+class Stepping:
+    """How the user steps the model (`ShippedModel.step`): the base lr, eps, betas and decoupled weight decay (None:
+    none), each rendered by its rule."""
+    base_lr: float = 1e-3
+    base_eps: float = DEFAULT_EPS
+    base_betas: tuple[float, float] = DEFAULT_BETAS
+    base_weight_decay: float | None = None
+
+
+class Stepped(NamedTuple):
+    """One stored copy of a parameter over one executed `EngineOptimizer` step from init: its values before and after,
+    its loss gradient (None: none reached it), the optimizer's state for it and its param group (None: in none)."""
+    label: str
+    before: torch.Tensor
+    after: torch.Tensor
+    grad: torch.Tensor | None
+    state: dict
+    group: dict | None
+
+
+def _step(groups: list[dict], stored: Mapping) -> dict:
+    """Per parameter of ``stored`` (its copies as (label, leaf) with their loss gradients, or why none is read), its
+    copies over one `EngineOptimizer` step of ``groups``, or the reason."""
+    optimizer = EngineOptimizer(groups)         # a stiefel group projects its parameters here: the step starts after
+    leaves = [p for copies in stored.values() if not isinstance(copies, str) for _, p in copies]
+    before = {id(p): p.detach().clone() for p in leaves}
+    optimizer.step()
+    group_of = {id(p): group for group in optimizer.param_groups for p in group["params"]}
+    return {name: copies if isinstance(copies, str) else [
+        Stepped(label, before[id(p)], p.detach().clone(), None if p.grad is None else p.grad.detach(),
+                optimizer.state[p], group_of.get(id(p))) for label, p in copies] for name, copies in stored.items()}
+
+
+@dataclass(frozen=True)
 class ShippedModel:
     """The shipped model (`GraphModel`) of ``derivation`` at its base build at init, on random batches of ``data``'s
     laws: each dim's declared ``base_size`` updated by ``base``, ``base_depth`` blocks (None: the graph's).
     ``data`` and ``init_law`` are the user's, which the derivation does not record: by default uniform tokens and
     targets (`DataLaw`) and Gaussian entries (the law the init claims are proved for). ``inputs_are_data``: the user
     declares the drawn inputs (standard normal dense entries, ids i.i.d. from ``data``) their data; otherwise a check
-    reads only what does not depend on their law (`law_free`)."""
+    reads only what does not depend on their law (`law_free`). ``stepping``: how `step` steps it."""
     derivation: Derivation
     optimizer: object
     base: Mapping[str, int] | None = None
@@ -1678,6 +1714,7 @@ class ShippedModel:
     data: object = None
     init_law: InitLaw | str = InitLaw.GAUSSIAN
     inputs_are_data: bool = False
+    stepping: Stepping = Stepping()
     inputs_read = "drawn inputs (standard normal dense entries, ids i.i.d. from the data law)"     # named by a refutation
 
     def _base_build(self) -> tuple[dict, Mapping] | str:
@@ -1748,9 +1785,24 @@ class ShippedModel:
         uses = {op: [Use(tuple(x.detach() for x in xs), out.grad, partial(model.execute, op, layer=layer),
                          None if op.param is None else model.used_parameter(op, layer).detach(), model.ctx)
                      for found, layer, xs, out in tape if found is op] for op in ops}
-        return GradientPass(uses, {name: [(key, p) for key, p in model.params.items()
-                                          if key.rsplit("__", 1)[0] == name] for name in params},
-                            tuple(drawn[name] for name in sorted(drawn)))
+        return GradientPass(uses, self._stored(model, params), tuple(drawn[name] for name in sorted(drawn)))
+
+    @staticmethod
+    def _stored(model, params) -> dict:
+        return {name: [(key, p) for key, p in model.params.items() if key.rsplit("__", 1)[0] == name]
+                for name in params}
+
+    def step(self, params, seed: int, dtype: torch.dtype | None = None) -> dict:
+        """Per parameter of ``params``: its copies (`Stepped`) over one `EngineOptimizer` step of ``optimizer`` at
+        ``stepping`` from init at ``seed`` (in ``dtype``; None: float64) on `gradients`' loss, or why none is read."""
+        graph = self.derivation.graph
+        taped = self._taped(seed, partial(_record_pass, graph, batch=self.batch, seq=self.seq, data=self.data), dtype)
+        if isinstance(taped, str):
+            return {name: taped for name in params}
+        model, s = taped[1], self.stepping
+        groups = param_groups(model, s.base_lr, s.base_eps, optimizer=self.optimizer,
+                              base_weight_decay=s.base_weight_decay, base_betas=s.base_betas)
+        return _step(groups, self._stored(model, params))
 
     def undeclared(self, op) -> str | None:
         """Why ``op``'s inputs as executed are no evidence about the user's data (`law_free`); None: they are."""
@@ -1780,7 +1832,8 @@ class UserModule:
     """The user's module at the trace's base build, initialised by ``rules`` (a fresh instance per seed), on its own
     example inputs: an op's tensors are read at the FX nodes the trace maps them to (`module_conformance`'s), each
     permuted into the executor's layout (`Traced.executed_layouts`); no used parameter or ctx is read (None). A tracing
-    example is no data law: ``inputs_are_data`` as `ShippedModel`'s."""
+    example is no data law: ``inputs_are_data`` as `ShippedModel`'s. ``optimizer`` (the descriptor ``rules`` are
+    rendered for; None: none given, no `step`) and ``stepping``: how `step` steps it."""
     build: Callable
     example: Callable
     traced: object
@@ -1789,6 +1842,8 @@ class UserModule:
     device: str = "cpu"
     init_law: InitLaw | str = InitLaw.GAUSSIAN
     inputs_are_data: bool = False
+    optimizer: object = None
+    stepping: Stepping = Stepping()
     inputs_read = "the module's example inputs"
 
     undeclared = ShippedModel.undeclared
@@ -1935,10 +1990,27 @@ class UserModule:
                                   for t, n, layout in zip(op.inputs, names, layouts)),
                             None if (g := recorder.values[names[-1]].grad) is None else _executed(g, layouts[-1]),
                             partial(_rerun, recorder, multipliers, names, layouts)) for names in nodes]
-        stored = {name: [(n, p) for n, p in model.named_parameters() if self.traced.engine_name(n) == name]
-                  or "no module parameter maps to it" for name in params}
         placeholders = [n.name for n in recorder.module.graph.nodes if n.op == "placeholder"]
-        return GradientPass(uses, stored, tuple(recorder.values.get(n, recorder.ids.get(n)) for n in placeholders))
+        return GradientPass(uses, self._stored(model, params),
+                            tuple(recorder.values.get(n, recorder.ids.get(n)) for n in placeholders))
+
+    def _stored(self, model, params) -> dict:
+        return {name: [(n, p) for n, p in model.named_parameters() if self.traced.engine_name(n) == name]
+                or "no module parameter maps to it" for name in params}
+
+    def step(self, params, seed: int, dtype: torch.dtype | None = None) -> dict:
+        """As `ShippedModel.step`, on `gradients`' loss (in ``dtype``; None: as built), the groups the trace renders
+        (`Traced.param_groups`)."""
+        if self.optimizer is None:
+            return {name: "no optimizer given: the module's step is not executed" for name in params}
+        recorded = self._recorded(seed, backward=True, dtype=dtype)
+        if isinstance(recorded, str):
+            return {name: recorded for name in params}
+        model, s = recorded[0], self.stepping
+        groups = self.traced.param_groups(model, self.rules, dict(self.traced.bases), s.base_lr, s.base_eps,
+                                          optimizer=self.optimizer, base_weight_decay=s.base_weight_decay,
+                                          base_betas=s.base_betas)
+        return _step(groups, self._stored(model, params))
 
     def live(self) -> Liveness | str:
         """`liveness` of the trace's graph on the executor at the trace's base sizes, its graph inputs generic (standard
@@ -2666,6 +2738,115 @@ def use_sum_noncancellation(model: ShippedModel | UserModule, *, seeds: int = 3,
 
 
 use_sum_noncancellation.checks = CHECKS[use_sum_noncancellation.__name__]
+
+
+def _stepped_reading(model: ShippedModel | UserModule, sites, measure: Callable, *, seeds: int, first_seed: int,
+                     dtype: torch.dtype | None = None) -> CheckReading:
+    """Per site (a parameter), each seed's ``measure(site, copies)`` of its copies over one executed step
+    (`ShippedModel.step`): a margin, or why none is read."""
+    margins: dict[str, list[float]] = {name: [] for name in sites}
+    unmeasured = {}
+    for seed in range(first_seed, first_seed + seeds) if sites else ():
+        for name, copies in model.step(sites, seed, dtype).items():
+            reading = copies if isinstance(copies, str) else measure(name, copies)
+            if isinstance(reading, str):
+                unmeasured.setdefault(name, reading)
+            else:
+                margins[name].append(reading)
+    return CheckReading({name: tuple(found) for name, found in margins.items() if found}, unmeasured)
+
+
+def _stating(d: Derivation, stated: Stated) -> list[str]:
+    return [name for name, items in d.param_stated.items() if stated in items]
+
+
+def _eigenbasis_states(state: dict):
+    """The rotated steps' states in a parameter's optimizer state (a wrapper's or a stacked member's nested in it)."""
+    if "QL" in state:
+        yield state
+    for value in state.values():
+        for inner in value if isinstance(value, list) else (value,):
+            if isinstance(inner, dict):
+                yield from _eigenbasis_states(inner)
+
+
+def _roundoff_margin(copies: list[Stepped]) -> float | str:
+    """The smallest eps over the largest off-diagonal rotated gradient entry, |Q_L^T G Q_R| = sqrt(v / (1 - beta2)) at
+    the first step: what the step adds eps to. Its diagonal pairs L's and R's k-th largest eigenvectors, k <= the
+    smaller fan (eigh's ascending columns); every other entry is roundoff, null spaces included."""
+    smallest = math.inf
+    for copy in copies:
+        states = list(_eigenbasis_states(copy.state))
+        if not states:
+            return "its executed step keeps no eigenbasis"
+        for state in states:
+            off = (state["v"] / (1 - state["v_beta_product"])).sqrt()
+            rows, cols = off.shape
+            k = min(rows, cols)
+            off[torch.arange(rows - k, rows), torch.arange(cols - k, cols)] = 0
+            peak = off.max().item()
+            smallest = min(smallest, math.inf if peak == 0 else copy.group["eps"] / peak)
+    return smallest
+
+
+def damping_above_roundoff(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0,
+                           dtype: torch.dtype | None = None) -> CheckReading:
+    """`DAMPING_ABOVE_ROUNDOFF` checked on one executed step from init (in ``dtype``, the eigenbasis's working dtype
+    following it): per parameter stating it, each seed's `_roundoff_margin`. Exact: no statistic, the floor is the
+    executed roundoff itself."""
+    return _stepped_reading(model, _stating(model.derivation, DAMPING_ABOVE_ROUNDOFF),
+                            lambda _, copies: _roundoff_margin(copies), seeds=seeds, first_seed=first_seed, dtype=dtype)
+
+
+damping_above_roundoff.checks = CHECKS[damping_above_roundoff.__name__]
+
+
+def _normal_margin(copies: list[Stepped], fmt) -> float:
+    """The smallest of min nonzero |w + Δ| / min_normal and max / max |w + Δ| over the copies (inf: all zero, which is
+    exact)."""
+    smallest = math.inf
+    for copy in copies:
+        x = copy.after.abs().double()
+        if len(nonzero := x[x != 0]):
+            smallest = min(smallest, nonzero.min().item() / float(fmt.min_normal),
+                           float(fmt.max) / nonzero.max().item())
+    return smallest
+
+
+def normal_range(model: ShippedModel | UserModule, noise: Mapping, *, seeds: int = 3,
+                 first_seed: int = 0) -> CheckReading:
+    """`NORMAL_RANGE` checked on one executed step from init: per record of ``noise`` (`precision.rounding_noise`)
+    stating it, each seed's `_normal_margin` of its parameter's stepped values in the record's format. Exact."""
+    stating = {name: record.format for name, record in noise.items() if NORMAL_RANGE in record.assumes}
+    return _stepped_reading(model, list(stating), lambda name, copies: _normal_margin(copies, stating[name]),
+                            seeds=seeds, first_seed=first_seed)
+
+
+normal_range.checks = CHECKS[normal_range.__name__]
+
+
+def _free_rows_margin(copies: list[Stepped]) -> float | str:
+    """1 where every row (`EngineOptimizer`'s, a stacked member's each) the loss gradient leaves exactly zero, the
+    gradient-free slice's among them, is unchanged by the step; 0 where one moves."""
+    free = 0
+    for copy in copies:
+        members, rows = EngineOptimizer._members(copy.group, copy.before)
+        grad = torch.zeros_like(copy.before) if copy.grad is None else copy.grad
+        zero = grad.reshape(members * rows, -1).abs().amax(1) == 0
+        if (copy.after - copy.before).reshape(members * rows, -1)[zero].any():
+            return 0.0
+        free += int(zero.sum())
+    return 1.0 if free else "no row of it has an exactly zero loss gradient"
+
+
+def gradient_free_slice(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
+    """`GRADIENT_FREE_SLICE` checked on one executed step from init: per parameter stating it, each seed's
+    `_free_rows_margin`. Exact: a gradient-free row takes no step at all."""
+    return _stepped_reading(model, _stating(model.derivation, GRADIENT_FREE_SLICE),
+                            lambda _, copies: _free_rows_margin(copies), seeds=seeds, first_seed=first_seed)
+
+
+gradient_free_slice.checks = CHECKS[gradient_free_slice.__name__]
 
 
 # ----- first-step response: the measured counterpart of `step_constants` ---------------------------------------------
