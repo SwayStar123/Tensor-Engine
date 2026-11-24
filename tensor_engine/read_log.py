@@ -1,10 +1,8 @@
-"""What the trace's builder reads off the user's modules and FX graphs, in each build (`Reads`).
-
-Inside `Reads.capturing`, every module the builder holds is a view sharing its state that logs each setting read off
-it (private ones too, torch's registries aside), and every FX node's arguments are containers that log each literal
-read from them (indexing, iteration, comparison). `_Builder.check_reads` then holds each reading the builder made of
-the base build alone to every build, so no value the builder consumes escapes the replay at a target.
-`tests/test_read_capture.py` refuses builder code that reaches module state or node arguments around them.
+"""What the trace's builder reads off the user's modules and FX graphs, in each build (`Reads`): every module it holds
+is a view logging each setting read off it (private ones too, torch's registries aside) and every FX node's arguments
+are containers logging each literal read from them; `_Builder.check_reads` holds a reading of the base build alone to
+every build. Tensor values come through each build's recorded run, which the replay compares itself.
+`tests/test_read_capture.py` keeps builder code from reaching around the views and containers.
 """
 from __future__ import annotations
 
@@ -38,50 +36,102 @@ def _view_class(kind: type) -> type:
             return entry[0].view(value, entry[1], f"{entry[2]}.{name}" if entry[2] else name)
         return value
 
-    return type(kind.__name__, (kind,), {"__getattribute__": __getattribute__, "__getattr__": __getattr__,
-                                         "_viewed": kind})
+    def named_modules(self, memo=None, prefix="", remove_duplicate=True):
+        entry = _LOGS.get(id(self))
+        for name, module in kind.named_modules(self, memo, prefix, remove_duplicate):
+            yield name, (module if entry is None or module is self else
+                         entry[0].view(module, entry[1], ".".join(filter(None, (entry[2], name)))))
+
+    def named_children(self):
+        entry = _LOGS.get(id(self))
+        for name, module in kind.named_children(self):
+            yield name, (module if entry is None else
+                         entry[0].view(module, entry[1], ".".join(filter(None, (entry[2], name)))))
+
+    return type(kind.__name__, (kind,), {
+        "__getattribute__": __getattribute__, "__getattr__": __getattr__, "named_modules": named_modules,
+        "named_children": named_children, "_viewed": kind})
 
 
-class _Args(tuple):
-    """A node's argument tuple (or a tuple inside one) that logs its literals as read (`Reads.wrap`)."""
+class _Logged:
+    """A sequence of a node's arguments that logs its literals as read (`Reads.wrap`) on every read: by index, slice,
+    iteration (unpacking, ``*``, ``list``), comparison, hashing, membership, search, concatenation and printing."""
 
-    def __new__(cls, items, note):
-        args = super().__new__(cls, items)
-        args.note = note
-        return args
+    def _items(self):
+        raise NotImplementedError
+
+    def _read(self, index=None):
+        self.note(range(len(self)) if index is None else index if isinstance(index, int) else range(len(self))[index])
 
     def __getitem__(self, index):
-        value = super().__getitem__(index)
-        self.note(index if isinstance(index, int) else range(len(self))[index])
-        return value
+        self._read(index)
+        return self._items()[index]
 
     def __iter__(self):
-        self.note(range(len(self)))
-        return super().__iter__()
+        self._read()
+        return iter(self._items())
 
     def __eq__(self, other):
-        self.note(range(len(self)))
-        return tuple(super().__iter__()) == other
+        self._read()
+        return self._items() == other
 
     def __ne__(self, other):
         return not self == other
 
     def __hash__(self):
-        self.note(range(len(self)))
-        return hash(tuple(super().__iter__()))
+        self._read()
+        return hash(self._items())
 
     def __contains__(self, value):
-        self.note(range(len(self)))
-        return value in tuple(super().__iter__())
+        self._read()
+        return value in self._items()
+
+    def index(self, *args):
+        self._read()
+        return self._items().index(*args)
+
+    def count(self, value):
+        self._read()
+        return self._items().count(value)
+
+    def __add__(self, other):
+        self._read()
+        return self._items() + other
+
+    def __radd__(self, other):
+        self._read()
+        return other + self._items()
+
+    def __mul__(self, times):
+        self._read()
+        return self._items() * times
+
+    __rmul__ = __mul__
+
+    def __repr__(self):
+        self._read()
+        return repr(self._items())
+
+    __str__ = __repr__
 
 
-class _List(list):
+class _Args(_Logged, tuple):
+    def __new__(cls, items, note):
+        args = tuple.__new__(cls, items)
+        args.note = note
+        return args
+
+    def _items(self):
+        return tuple(tuple.__iter__(self))
+
+
+class _List(_Logged, list):
     def __init__(self, items, note):
-        super().__init__(items)
+        list.__init__(self, items)
         self.note = note
 
-    __getitem__, __iter__, __eq__, __ne__, __contains__ = (_Args.__getitem__, _Args.__iter__, _Args.__eq__,
-                                                           _Args.__ne__, _Args.__contains__)
+    def _items(self):
+        return list(list.__iter__(self))
 
 
 class _Kwargs(dict):
@@ -100,8 +150,20 @@ class _Kwargs(dict):
             self.note(key)
         return super().get(key, default)
 
-    def __iter__(self):        # overridden, so ``**kwargs`` and ``dict(kwargs)`` read through ``__getitem__``
+    def __iter__(self):        # overriding it turns off dict's C fast path: ``**kwargs`` reads through __getitem__
         return super().__iter__()
+
+    def _whole(self, name):
+        def read(*args):
+            self.note(list(self.keys()))
+            return getattr(dict(dict.items(self)), name)(*args)
+        return read
+
+    pop = property(lambda self: self._whole("pop"))
+    popitem = property(lambda self: self._whole("popitem"))
+    setdefault = property(lambda self: self._whole("setdefault"))
+    copy = property(lambda self: self._whole("copy"))
+    __repr__ = __str__ = property(lambda self: self._whole("__repr__"))
 
     def items(self):
         self.note(list(self.keys()))

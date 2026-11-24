@@ -1,18 +1,25 @@
-"""The trace's builder reads module state and FX node arguments only through `read_log`'s views and logging containers,
-so `Traced.check_forward` replays every value it consumes (the rule moves into `tools/code_check.py` with it)."""
+"""The trace's builder reads module settings and FX node arguments only through `read_log`'s views and logging
+containers, so `Traced.check_forward` replays every value it consumes (the rule moves into `tools/code_check.py` with
+it)."""
 import ast
 from pathlib import Path
+
+import pytest
+
+from tensor_engine.read_log import _Args, _Kwargs, _List
 
 ROOT = Path(__file__).resolve().parents[1] / "tensor_engine"
 # (file, function) -> why it may reach around the read log
 ALLOWED = {("frontend.py", "activation_module"): "reads its module's setting names (and a default module's); each "
-                                                 "value it uses through the view"}
+                                                 "value it uses through the view",
+           ("frontend.py", "__init__"): "builds the views from the builds' own modules (`raw_modules`)",
+           ("frontend.py", "check_reads"): "reads each build's own value back to compare it (`raw_modules`)"}
 
 
 def violations(source: str, scope) -> list[tuple[str, str]]:
     """(function, what) for each way around the read log in the functions ``scope`` picks of ``source``: ``vars()``,
-    ``__dict__``, ``object.__getattribute__``, a node's ``_args``/``_kwargs``, or the copies of a node's arguments C
-    code takes without the containers' methods (``list(node.args)``, ``node.args + ...``)."""
+    ``__dict__``, ``object.__getattribute__``, a node's ``_args``/``_kwargs``, the builds' unwrapped modules
+    (``raw_modules``)."""
     found = []
 
     def visit(node, function):
@@ -22,18 +29,11 @@ def violations(source: str, scope) -> list[tuple[str, str]]:
             what = None
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "vars":
                 what = "vars()"
-            elif isinstance(node, ast.Attribute) and node.attr in ("__dict__", "_args", "_kwargs"):
+            elif isinstance(node, ast.Attribute) and node.attr in ("__dict__", "_args", "_kwargs", "raw_modules"):
                 what = node.attr
             elif isinstance(node, ast.Attribute) and node.attr == "__getattribute__" \
                     and isinstance(node.value, ast.Name) and node.value.id == "object":
                 what = "object.__getattribute__"
-            elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "list" \
-                    and node.args and isinstance(node.args[0], ast.Attribute) and node.args[0].attr in ("args",
-                                                                                                          "kwargs"):
-                what = "list(node arguments)"
-            elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add) and any(
-                    isinstance(side, ast.Attribute) and side.attr == "args" for side in (node.left, node.right)):
-                what = "node.args +"
             if what is not None:
                 found.append((function, what))
         for child in ast.iter_child_nodes(node):
@@ -63,7 +63,36 @@ def test_builder_code_reads_module_state_and_node_arguments_only_through_the_rea
 
 
 def test_the_rule_flags_a_planted_bypass_and_not_a_logged_read():
-    planted = "def rule(self, n, mod):\n    return vars(mod)['eps'], list(n.args), n._kwargs\n"
+    planted = "def rule(self, n, mod):\n    return vars(mod)['eps'], n._kwargs, self.raw_modules\n"
     logged = "def rule(self, n, mod):\n    return mod.eps, n.args[1], n.kwargs.get('dim')\n"
-    assert [what for _, what in violations(planted, _everything)] == ["vars()", "list(node arguments)", "_kwargs"]
+    assert [what for _, what in violations(planted, _everything)] == ["vars()", "_kwargs", "raw_modules"]
     assert violations(logged, _everything) == []
+
+
+SEQUENCE_READS = {"index": lambda a, plain: a.index(2.5), "count": lambda a, plain: a.count(1),
+                  "add": lambda a, plain: a + plain((3,)), "radd": lambda a, plain: plain((0,)) + a,
+                  "mul": lambda a, plain: a * 2, "hash": lambda a, plain: hash(a), "repr": lambda a, plain: repr(a),
+                  "str": lambda a, plain: str(a), "list": lambda a, plain: list(a), "tuple": lambda a, plain: tuple(a),
+                  "equal": lambda a, plain: a == plain((1, 2.5)), "in": lambda a, plain: 1 in a,
+                  "star": lambda a, plain: (lambda *x: x)(*a), "slice": lambda a, plain: a[1:],
+                  "unpack": lambda a, plain: [first for first, _ in [a]]}
+MAPPING_READS = {"get": lambda k: k.get("a"), "item": lambda k: k["a"], "items": lambda k: list(k.items()),
+                 "values": lambda k: list(k.values()), "star": lambda k: (lambda **x: x)(**k), "dict": dict,
+                 "pop": lambda k: k.pop("a"), "setdefault": lambda k: k.setdefault("a", 0),
+                 "popitem": lambda k: k.popitem(), "copy": lambda k: k.copy(), "repr": repr, "equal": lambda k: k == {}}
+
+
+@pytest.mark.parametrize("kind, plain, read", [(kind, plain, read) for kind, plain in ((_Args, tuple), (_List, list))
+                                               for read in sorted(SEQUENCE_READS) if plain is tuple or read != "hash"])
+def test_every_read_of_a_sequence_of_arguments_is_logged(kind, plain, read):
+    """(A list is not hashable.)"""
+    seen = []
+    SEQUENCE_READS[read](kind((1, 2.5), seen.append), plain)
+    assert seen
+
+
+@pytest.mark.parametrize("read", sorted(MAPPING_READS))
+def test_every_read_of_keyword_arguments_is_logged(read):
+    seen = []
+    MAPPING_READS[read](_Kwargs({"a": 1}, seen.append))
+    assert seen

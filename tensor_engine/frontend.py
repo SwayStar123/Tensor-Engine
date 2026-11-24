@@ -2152,9 +2152,21 @@ def _deep_copy(value, memo: dict):
     for root in copied.values() if isinstance(copied, dict) else [copied]:
         for module in root.modules() if isinstance(root, nn.Module) else ():
             for key, attribute in list(vars(module).items()):
-                if inspect.isfunction(attribute) and attribute.__closure__:
-                    vars(module)[key] = _closure_copied(attribute, memo)
+                vars(module)[key] = _closures_copied(attribute, memo)
     return copied
+
+
+def _closures_copied(value, memo: dict):
+    """``value`` with every function it holds (in a list, tuple, dict or partial too) copied with its closure."""
+    if inspect.isfunction(value) and value.__closure__:
+        return _closure_copied(value, memo)
+    if isinstance(value, functools.partial):
+        return functools.partial(_closures_copied(value.func, memo), *value.args, **value.keywords)
+    if type(value) in (list, tuple):
+        return type(value)(_closures_copied(item, memo) for item in value)
+    if type(value) is dict:
+        return {key: _closures_copied(item, memo) for key, item in value.items()}
+    return value
 
 
 def _closure_copied(function, memo: dict):

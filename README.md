@@ -118,8 +118,8 @@ model and reuse them at scale (section 3).
 
 **Setup check.** `init_`, `apply_multipliers` and `param_groups` refuse, before changing anything, a target whose
 forward is not the traced graph at its scale (`Traced.check_forward`), naming the reading and both values. The builder
-reads the target only through logged views (`read_log`), so the check replays everything the coefficients rest on;
-`Traced.reads` logs each reading with its power law over the probes.
+reads module settings and FX arguments only through logged views (`read_log`) and tensor values through each build's
+recorded run, so the check replays what the coefficients rest on; `Traced.reads` logs each reading with its law.
 
 - Checked: module parameters' shapes and layouts, buffers, attributes (private ones too) as the rules read them;
   FX-visible operations, their wiring and arguments; every registered block run once; the globals the module's code
