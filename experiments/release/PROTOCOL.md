@@ -1477,8 +1477,6 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   more keymask op in each decoder block, so the rows named by trace order after it are renamed: the DeepSeek planner
   and selector pilot must be re-run, and their rows re-read, before gate 1a.1. Llama is unaffected.
 - 2026-11-24, before any release stage ran: the engine traced width at 256 and DeepSeek's experts at 4, off the proxy
-  (d 512, 8 experts) where its base constants are tuned. An envelope coefficient's factor holds only from its trace
-  reference, so the engine now traces at the proxy and passes it as `tuned_at` (`arms.tuned_at`; depth, traced at one
-  block, is left out, so a depth envelope refuses). The release rules hold no envelope; what moves is where each
-  coefficient is 1: at the proxy an engine group's lr, ε and wd are now the base values and its init std the proxy
-  build's.
+  (d 512, 8 experts) where its base constants are tuned; an envelope coefficient transfers only from its trace
+  reference. It now traces both at the proxy and passes them as `tuned_at` (`arms.tuned_at`). Depth still traces one
+  block, so depth factors stay relative to it and a depth envelope refuses. The release rules hold no envelope.

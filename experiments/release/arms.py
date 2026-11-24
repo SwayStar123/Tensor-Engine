@@ -234,7 +234,7 @@ def target_scale(cfg):
 
 def tuned_at(traced):
     """Where the engine arm's base constants are tuned: the trace reference, which `sweep.base_config` puts at the
-    protocol's proxy, but not along depth (traced at one block, tuned at the proxy's depth): a depth envelope refuses."""
+    protocol's proxy. Depth is left out (traced at one block, not the proxy's depth), so a depth envelope refuses."""
     return {axis: base for axis, base in traced.bases.items() if axis != "depth"}
 
 
