@@ -283,7 +283,7 @@ class Sinkhorn(Primitive):
         square, fourth moment and covariance over its (rows, cols) entries, its use correlation from the logits'; the
         logits' gradient J^T g from the cotangent's covariance over the entries, Gaussian given the logits."""
         from ..along import INDEPENDENT, Along, fixed_dims, fluctuation
-        from ..step_constants import StepRule, sign_mean
+        from ..step_constants import UNPROJECTED, StepRule, sign_mean
         from ..use_kernels import Uses, mean_offdiagonal
         from .base import UnsupportedFirstStepError
         z = xs[0]
@@ -316,11 +316,12 @@ class Sinkhorn(Primitive):
                                                 "is not derived")
             cotangent = Along(0.0, g.along.cov).second(law.size)
             if self.fixed_sums(op):     # exact column sums: J^T annihilates a cotangent constant along the rows
+                rows = cotangent.reshape(n, n, n, n)    # (rows, cols) on each side
+                if np.array_equal(rows, np.broadcast_to(rows[:1, :, :1], rows.shape)):     # copies: annihilated
+                    return (replace(g, rms=0.0, abs_mean=0.0, along=INDEPENDENT, score_rows=None, **UNPROJECTED),)
                 cotangent = exact @ cotangent @ exact
             covariance, root, square = law.backward(cotangent)
             ms = float(np.mean(np.diag(covariance)))
-            if ms == 0.0:                           # annihilated (copies along the rows, exact column sums)
-                return (replace(g, rms=0.0, abs_mean=0.0, along=INDEPENDENT, radial=1.0, score_rows=None),)
             def transmission(c):
                 return _by_value(lambda value: law.transmission(cotangent, value), c)
             unit = float(transmission(1.0))
@@ -330,7 +331,7 @@ class Sinkhorn(Primitive):
             return (replace(g, rms=g.rms * math.sqrt(ms), abs_mean=g.rms * sign_mean() * root,
                             kurt=3.0 * square / ms ** 2, uses=Uses(gw, ga), rho=mean_offdiagonal(gw),
                             rho_across=float(ga.mean()), share=g.share * float(transmission(0.0)) / unit,
-                            score_rows=None, along=Along(0.0, covariance / ms), radial=1.0),)
+                            score_rows=None, along=Along(0.0, covariance / ms), **UNPROJECTED),)
         return StepRule(backward, rms=rms, abs_mean=law.mean, kurt=law.fourth / law.ms ** 2,
                         uses=Uses(within, across, spread, kept * uz.spread_across), structured=True,
                         along=Along(law.mean / rms, law.second / law.ms - law.mean ** 2 / law.ms),

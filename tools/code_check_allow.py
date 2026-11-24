@@ -29,9 +29,7 @@ MISPLACED = "a measurement hook declared in base.py's rule region; moves below t
 MODULE_CONST = 'a module-level numeric constant (execution or report value): no def line to mark'
 OPTIONAL_ATTR = 'optional for this op kind; only other kinds read the key by subscript'
 PROBE = 'a probe whose failure has one documented meaning (None / False / skip)'
-RADIAL = "the `radial` sentinel 1.0, kept exact by `step_constants._total`"
 RANK = 'an undeclared `rank` field read by duck typing (declare it on `Transform`)'
-ROUNDOFF = 'compares a quantity that round-off can leave nonzero / off 1.0 (calibration: real)'
 SAME_TEXT = 'same text, but `_conformance_graph` is a different module-level graph in each file'
 SYMBOLIC_RUN = 'catches ValueError too: a bug in the symbolic re-run reads as an empty attribution'
 TERM_CONSTANTS = '`Claim.term_constants` typed float (1.0 is exact; Lean reads Fraction(c)); should be Fraction'
@@ -366,32 +364,21 @@ ALLOWED: tuple[Allow, ...] = (
     Allow('float-equality', 'tensor_engine/compounding.py', 'rounded_mean', 1, EXACT_GUARD),
     Allow('float-equality', 'tensor_engine/latent.py', 'Latent.executed.backward', 1, EXACT_GUARD),
     Allow('float-equality', 'tensor_engine/latent.py', '_rows', 1, EXACT_GUARD),
-    Allow('float-equality', 'tensor_engine/latent.py', '_through', 1, RADIAL),
     Allow('float-equality', 'tensor_engine/latent.py', 'mixed_stat', 1, EXACT_GUARD),
     Allow('float-equality', 'tensor_engine/primitives/act.py', 'Act.first_step', 1, EXACT_GUARD),
-    Allow('float-equality', 'tensor_engine/primitives/act.py', 'Act.first_step.radial', 1, RADIAL),
     Allow('float-equality', 'tensor_engine/primitives/bias.py', 'Bias.first_step', 1, EXACT_GUARD),
     Allow('float-equality', 'tensor_engine/primitives/bias.py', 'Bias.predict', 1, EXACT_GUARD),
-    Allow('float-equality', 'tensor_engine/primitives/expand.py', 'Expand.first_step.backward', 1, RADIAL),
     Allow('float-equality', 'tensor_engine/primitives/feature_softmax.py',
           'FeatureSoftmax.first_step.backward', 1, EXACT_GUARD),
-    Allow('float-equality', 'tensor_engine/primitives/mix.py', 'mixed_stream.backward', 2, RADIAL),
-    Allow('float-equality', 'tensor_engine/primitives/mul.py', 'Mul.first_step.backward', 1, RADIAL),
-    Allow('float-equality', 'tensor_engine/primitives/norm.py', 'Norm._radial_share', 1, RADIAL),
     Allow('float-equality', 'tensor_engine/primitives/norm.py', 'Norm.norm', 1, EXACT_GUARD),
     Allow('float-equality', 'tensor_engine/primitives/pool.py', 'Pool.first_step', 1, EXACT_GUARD),
     Allow('float-equality', 'tensor_engine/primitives/score_bias.py', 'ScoreBias.predict', 1, EXACT_GUARD),
     Allow('float-equality', 'tensor_engine/primitives/sinkhorn.py', 'ExecutedLaw.transmission', 1, EXACT_GUARD),
-    Allow('float-equality', 'tensor_engine/primitives/sinkhorn.py', 'Sinkhorn.first_step.backward', 1, ROUNDOFF),
-    Allow('float-equality', 'tensor_engine/rescaling.py', 'absorbed', 1, ROUNDOFF),
     Allow('float-equality', 'tensor_engine/step_constants.py', 'ParamStep.ratio_closure', 1, EXACT_GUARD),
     Allow('float-equality', 'tensor_engine/step_constants.py', '_compose', 1, EXACT_GUARD),
     Allow('float-equality', 'tensor_engine/step_constants.py', '_compose.sweep', 1, EXACT_GUARD),
     Allow('float-equality', 'tensor_engine/step_constants.py', '_rule', 2, EXACT_GUARD),
-    Allow('float-equality', 'tensor_engine/step_constants.py', '_total', 2, RADIAL),
-    Allow('float-equality', 'tensor_engine/step_constants.py', '_total.alone', 1, RADIAL),
     Allow('float-equality', 'tensor_engine/step_constants.py', 'spectral_divergence', 1, EXACT_GUARD),
-    Allow('float-equality', 'tensor_engine/step_constants.py', 'summand_gradient', 1, RADIAL),
     Allow('float-in-exact', 'tensor_engine/calculus.py', '<module>', 5, MODULE_CONST),
     Allow('float-in-exact', 'tensor_engine/calculus.py', 'Kronecker', 2, KRONECKER),
     Allow('float-in-exact', 'tensor_engine/calculus.py', 'read_rank', 1, FLOAT_DECISION),

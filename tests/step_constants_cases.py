@@ -1403,15 +1403,42 @@ def test_zero_backward_stats_keep_the_source_position_extent():
         assert zero.uses is gradient.uses
 
 
-def test_merged_radial_gradients_stay_exactly_radial():
-    """Energy weights (here 0.92², 2.29², 1.89² over their sum) need not sum to 1.0 in floats: paths all radial
-    (1.0, the sentinel `radial == 1.0` branches read) merge to exactly 1.0."""
+@pytest.mark.parametrize("rms", [(0.92, 2.29, 1.89), (1.3, 0.5, 1.2)], ids=["below", "above"])
+def test_merged_unprojected_gradients_stay_exactly_radial(rms):
+    """Energy weights need not sum to 1.0 in floats (here just below or above): unprojected paths (`Stat.projected`)
+    lose no share, so they merge unprojected at exactly 1.0; a projected path keeps the merge projected even where its
+    lost share rounds away."""
     from tensor_engine.step_constants import Stat, _total
 
-    parts = [Stat(r, oblique=True) for r in (0.92, 2.29, 1.89)]
-    assert sum(p.rms ** 2 / sum(q.rms ** 2 for q in parts) for p in parts) != 1.0
+    parts = [Stat(r) for r in rms]
+    total = sum(p.rms ** 2 for p in parts)
+    assert sum(p.rms ** 2 / total for p in parts) != 1.0
     merged = _total(parts)
-    assert merged.radial == 1.0 and not merged.oblique      # an oblique flag means nothing on a radial gradient
+    assert merged.radial == 1.0 and not merged.projected
+    assert _total([parts[0], dataclasses.replace(parts[1], radial=math.nextafter(1.0, 0.0), projected=True)]).projected
+
+
+@pytest.mark.parametrize("copies", [2, 3], ids=["below", "above"])
+def test_independent_copies_hand_on_their_gradient_s_radial_share_exactly(copies):
+    """Copies whose gradients add in mean square keep g's radial share exactly (`Expand.first_step`), where
+    copies g.rms^2 / out.rms^2 rounds to 1 - 2^-52 (2 copies) or 1 + 2^-52 (3): a later summand split then reads no
+    share lost along an oblique direction, and a projected share passes unchanged."""
+    from tensor_engine.along import Along
+    from tensor_engine.primitives.expand import Expand
+    from tensor_engine.step_constants import Stat, StepContext, summand_gradient
+
+    g = Graph()
+    d, n = g.dim("d", width=1), g.dim("n")
+    op = g.expand(g.input("x", d, encoding="dense"), (n, d), "copies", new=(0,)).producer
+    sizes = {"d": 8, "n": copies}
+    ctx = SimpleNamespace(size=lambda dim: sizes[dim.name], numel=lambda dims: math.prod(sizes[x.name] for x in dims))
+    rule = Expand().first_step(op, [Stat(1.0, along=Along(0.0))], None,
+                               StepContext(ctx, batch=1, seq_len=1, tracked=frozenset()))
+    (unprojected,) = rule.backward(Stat(1.0, along=Along(0.0)))
+    split = summand_gradient(unprojected, (0.5, True))
+    assert not split.oblique and split.radial == 1.0 and not split.projected
+    (projected,) = rule.backward(Stat(1.0, along=Along(0.0), radial=0.25, projected=True))
+    assert projected.radial == 0.25 and projected.projected
 
 
 def test_merged_gradients_preserve_and_validate_the_position_extent():

@@ -1,12 +1,16 @@
 """Exchangeable copies (`tensor_engine.copies`): the deviation from the symmetric point, derived from the graph and the
 primitives' own rules, never from the op that made the copies."""
+import math
 from dataclasses import replace
 from fractions import Fraction
+from types import SimpleNamespace
 
+import numpy as np
 import pytest
 import torch
 
 from tensor_engine import Graph, copies, derive_for, solve
+from tensor_engine.along import Along
 from tensor_engine.calculus import ADAM
 from tensor_engine.exponents import Mono, ONE
 from tensor_engine.primitives import PRIMITIVES
@@ -16,6 +20,7 @@ from tensor_engine.primitives.lerp import Lerp
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.sinkhorn import Sinkhorn
 from tensor_engine.rules import Channel, ParamScales
+from tensor_engine.step_constants import Stat, StepContext
 from tensor_engine.torch_ops import sinkhorn
 
 from tensor_engine.model_zoo.models import gated_residual, multi_stream
@@ -301,6 +306,25 @@ def test_sinkhorn_copy_rule_matches_the_executed_projection(given, eps):
     spread = [_spread(sinkhorn(logits, iters=3, eps=eps), k) for k in range(3)]
     assert {k for k in range(3) if spread[k] < 1e-15} == predicted
     assert min((spread[k] for k in range(3) if k not in predicted), default=1) > 1e-5
+
+
+def test_sinkhorn_first_step_annihilates_a_row_constant_cotangent_exactly():
+    """Exact column sums (eps = 0) annihilate a cotangent constant along the rows: the first-step backward returns an
+    exactly zero gradient, decided from the cotangent's copies, where the float projection leaves ~1e-18 at n = 3; a
+    cotangent not constant along the rows passes."""
+    n = 3
+    g = Graph()
+    rows, cols = g.dim("rows"), g.dim("cols")
+    op = g.sinkhorn(g.input("z", (rows, cols), encoding="dense"), rows, cols, "s", iters=3, eps=0.0).producer
+    ctx = SimpleNamespace(size=lambda dim: n, numel=lambda dims: n ** len(dims), numeric=lambda op, key: op.attrs[key])
+    rule = Sinkhorn().first_step(op, [Stat(1.0, along=Along(0.0))], None,
+                                 StepContext(ctx, batch=1, seq_len=1, tracked=frozenset()))
+    root = np.random.default_rng(0).normal(size=(n, n))
+    cols_cov = root @ root.T / np.mean(np.diag(root @ root.T))
+    (annihilated,) = rule.backward(Stat(1.0, along=Along(0.0, np.kron(np.ones((n, n)), cols_cov))))
+    assert annihilated.rms == 0.0 and not annihilated.projected
+    (passed,) = rule.backward(Stat(1.0, along=Along(0.0, np.eye(n * n))))
+    assert math.isfinite(passed.rms) and passed.rms > 0
 
 
 @pytest.mark.parametrize("distinct_axes", [True, False])

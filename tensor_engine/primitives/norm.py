@@ -602,9 +602,9 @@ class Norm(Primitive):
                               removed=(op.inputs[0].name, dims, directions) if settled else None)
             # the input gradient is orthogonal to the input at every use, up to the eps share (1 - r) of the radial
             # part; one statistic per fixed-axis group makes it orthogonal per group, which one share does not
-            # represent
+            # represent; a zero input (r = 0) removes nothing
             radial = None if g.radial is None or not whole else (1 - r) ** 2 * g.radial
-            return (replace(out, radial=radial),)
+            return (replace(out, radial=radial, projected=g.projected or r > 0),)
 
         # a normalised row has a fixed statistic over each group; normalised Gaussian rows' entries have kurtosis
         # 3 dof / (dof + 2) (the coordinates of a uniform direction)
@@ -649,7 +649,7 @@ class Norm(Primitive):
 
     def _radial_share(self, op, g, whole):
         """g's share along the normalised rows (`Stat.radial`, the whole tensor's)."""
-        if g.radial == 1.0 or (whole and g.radial is not None):
+        if not g.projected or (whole and g.radial is not None):
             return g.radial
         raise UnsupportedFirstStepError(self.kind, op, "a gradient whose share along each group's normalised rows is "
                                         "not derived (`Stat.radial`: none, or the whole tensor's read per group)")
