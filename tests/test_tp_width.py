@@ -14,7 +14,7 @@ V, R = 64, 12
 WIDTHS = (V // 2, V, 2 * V)
 
 
-def test_the_three_width_extrapolation_is_no_bound_on_a_cubic_and_no_certificate_refuses():
+def test_the_three_width_extrapolation_is_no_bound_on_a_cubic():
     """P410's control F = 1 + 0.2 (x - 2)(x - 1)(x - 1/2), x = V / w: node values 1, 1, 1 at V/2, V, 2V, limit 0.8.
     `kappa._particle`, the reported uncertified extrapolation, reads ~0 against the true gap 0.2 (why it bounds nothing,
     `KAPPA_PARTICLE_BIAS`)."""

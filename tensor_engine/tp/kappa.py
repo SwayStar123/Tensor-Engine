@@ -565,7 +565,7 @@ def _unread(limit: LimitModel, explicit: list, ids: torch.Tensor, given: dict) -
     its move changed; and no statistic couples batch rows (`couples_slots`). Every op the limit runs then acts within one
     batch element, so the held-out logits are exactly those at init: a = b = 0 at every width (the off-event stratum of
     the step's ids)."""
-    if any(m.updates for m in _matrices(limit)) or any("over" in op.attrs and couples_slots(op)
+    if any(m.updates for m in _matrices(limit)) or any(op.kind == "norm" and couples_slots(op)
                                                        for op in limit.graph.ops):
         return False        # a grown matrix moved (every row reads it), or a statistic couples batch rows
     moved_any = False

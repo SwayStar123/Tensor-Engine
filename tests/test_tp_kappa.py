@@ -346,8 +346,23 @@ def test_held_out_rows_reading_no_moved_embedding_row_are_the_exact_zero_stratum
     found = first_steps(model, ADAM, betas=DEFAULT_BETAS, batch=1, seq_len=2, data=PROBE["data"], replicas=2,
                         virtual=8, seed=disjoint, groups={"embed"})["embed"]      # replica 0 unread: replica 1 pilots
     first = found.estimate if isinstance(found, kappa.Unbounded) else found
-    assert isinstance(found, (FirstStep, kappa.Unbounded)) and first.replicas[0].abs().sum() == 0, found
-    assert first.replicas[1:].abs().sum() > 0, found
+    assert first.replicas[0].abs().sum() == 0 and first.replicas[1:].abs().sum() > 0, found
+
+
+def test_an_attention_models_embedding_off_the_shared_id_event_is_the_zero_row():
+    """`_unread` over a one-layer GPT (contractions, softmax, norms per token): the token embedding stepped alone at a
+    seed whose held-out ids miss the step's gives the zero row."""
+    from .cross_arch_gpt import _gpt
+    base = {"vocab": 512, "ctx": 2, "rank": 2, "d_model": 4, "heads": 1, "head_dim": 4, "d_ff": 8}
+    model, law = _model(_gpt(1), ADAM, base), DataLaw.zipf(512)
+
+    def shares(seed):
+        gen = torch.Generator().manual_seed(seed)
+        step, held = (kappa.probe(model.graph, base, 1, 2, law, gen)[0] for _ in range(2))
+        return bool(set(step.flatten().tolist()) & set(held.flatten().tolist()))
+    seed = next(s for s in range(100) if not shares(s))
+    replica, _ = kappa._seed_row(model, "wte", ADAM, DEFAULT_BETAS, 1, 2, law, 8, seed, None)
+    assert replica.row == [0.0] * 4 and replica.step is None, replica
 
 
 def test_an_unusable_step_is_refused():
