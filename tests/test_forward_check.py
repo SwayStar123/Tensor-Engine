@@ -232,3 +232,39 @@ def test_a_rounded_extent_does_not_excuse_a_changed_power_of_it():
     traced, derivation, rules = _rounded()
     _refused_unchanged(traced, derivation, rules, RoundedScale(40, clamp=100), {"width": 40},
                        r"mul \(_operator\.mul of relu_1\) reads 0\.1 .* the trace predicts 0\.0970")
+
+
+class EncoderDecoder(nn.Module):
+    """Two stacks on their own stems: every decoder block reads the encoder's last block, or past two blocks its
+    second ("skip")."""
+
+    def __init__(self, width, depth, skip):
+        super().__init__()
+        self.stem, self.head = nn.Conv2d(3, width, 3, padding=1), nn.Conv2d(width, 3, 3, padding=1)
+        self.decoder_stem = nn.Conv2d(3, width, 1)
+        self.encoder = nn.ModuleList(Block(width, 1.0) for _ in range(depth))
+        self.decoder = nn.ModuleList(Shared(width) for _ in range(depth))
+        self.skip = skip
+
+    def forward(self, x):
+        encoded = [h := self.stem(x)]
+        for block in self.encoder:
+            encoded.append(h := block(h))
+        h = self.decoder_stem(x)
+        for layer, block in enumerate(self.decoder):
+            h = block(h, encoded[2] if self.skip and layer >= 2 else encoded[-1])
+        return self.head(h)
+
+
+@pytest.mark.parametrize("skip", [False, True])
+def test_a_later_block_reads_another_stack_at_its_last_block(skip):
+    traced = trace(lambda width, depth: EncoderDecoder(width, depth, skip), lambda _: (torch.randn(2, 3, 8, 8),), None,
+                   {"x": "BCHW"}, axes={"width": (8, 16), "depth": (1, 2)})
+    derivation, rules = _rules(traced)
+    model, scale = EncoderDecoder(32, 4, skip), {"width": 32, "depth": 4}
+    if skip:
+        _refused_unchanged(traced, derivation, rules, model, scale,
+                           r"add_8 \(_operator\.add of add_7, add_1\) runs where the trace has add_1 "
+                           r"\(_operator\.add of decoder_stem, add\)")
+    else:
+        _trains(traced, derivation, rules, model, scale)

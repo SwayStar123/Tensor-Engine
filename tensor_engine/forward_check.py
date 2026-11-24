@@ -249,6 +249,14 @@ def check(forward: TracedForward, target: list[Entry], streams: Mapping[tuple[st
     last = {block[0]: block for block in members}     # each stack's last block
     points = list(forward.points)
     entered: dict[str, Ref] = {}       # per stack, where a later block's stream comes from
+
+    def wired(stack, stream: tuple[Ref | None, Ref | None]) -> bool:
+        """A later block's stream is one fixed node of the block before it, as its first block's is a node outside."""
+        if stream == (None, None):
+            return True
+        return None not in stream and stream[1].kind == "back" and stream[1].index[0] == 1 \
+            and entered.setdefault(stack, stream[1]) == stream[1]
+
     for k, entry in enumerate(target):
         base = forward.entries[folded[k]]
         stack = entry.block and entry.block[0]
@@ -256,14 +264,14 @@ def check(forward: TracedForward, target: list[Entry], streams: Mapping[tuple[st
             first = target[counterpart[k]]
             stream = tuple(block_ref(block, Ref("node", streams[block])) if block in streams else None
                            for block in (first.block, entry.block))
-            entry_in = stream[1]        # a later block's stream: one fixed node of the block before it
-            same = (stream == (None, None) or None not in stream and entry_in.kind == "back"
-                    and entry_in.index[0] == 1 and entered.setdefault(stack, entry_in) == entry_in) \
-                and _same_block(_relative(first.form, lambda ref: block_ref(first.block, ref)),
-                                _relative(entry.form, lambda ref: block_ref(entry.block, ref)), stream)
-        else:       # read from outside a stack, it is its last block
-            same = _relative(entry.form, lambda ref: Ref("node", folded[ref.index])) == base.form and all(
-                (read := target[r].block) is None or read in (entry.block, last[read[0]]) for r in _reads(entry.form))
+            same = wired(stack, stream) and _same_block(_relative(first.form, lambda ref: block_ref(first.block, ref)),
+                                                        _relative(entry.form, lambda ref: block_ref(entry.block, ref)),
+                                                        stream)
+        else:
+            same = _relative(entry.form, lambda ref: Ref("node", folded[ref.index])) == base.form
+        # read from outside its own stack, a stack is its last block
+        same = same and all((read := target[r].block) is None or read[0] == stack or read == last[read[0]]
+                            for r in _reads(entry.form))
         if not same or (entry.op, entry.target, stack) != (base.op, base.target, base.block and base.block[0]):
             refuse(f"{entry.described()} runs where the trace has {base.described()}")
         for slot, (actual, law) in enumerate(zip(entry.numbers, forward.laws[folded[k]])):
