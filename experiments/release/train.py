@@ -29,7 +29,7 @@ from torch.distributed.checkpoint.state_dict import (
 )
 import torch.nn.functional as F
 
-from . import arms, sweep
+from . import arms, gates, sweep
 from .config import RunConfig
 from .data import Order, Shards
 
@@ -397,6 +397,9 @@ def main(path):
         if rank == 0:
             _prune(run, json.loads((run / "final.json").read_text()))    # a kill between final.json and the pruning
         return 0
+    config = json.loads(Path(path).read_text())
+    if config["stage"] in sweep.CALIBRATED_STAGES and (refusal := gates.run_refusal(config, root)):
+        raise SystemExit(f"no training: {refusal}")    # the gate table, whatever wrote this config
     run.mkdir(parents=True, exist_ok=True)
     stop = run / "STOP"
     signal_stop = False

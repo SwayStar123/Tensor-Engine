@@ -34,7 +34,7 @@ from experiments.release.arms import TUNED_ROLES
 from experiments.release.data import Order
 from experiments.release.train import NO_EDITS, digest, main as train_main
 from tests import release_fixtures
-from tests.release_fixtures import planted_optimum, write_planted
+from tests.release_fixtures import planted_optimum, write_planted, write_run
 from tests.test_release_train import _tiny_config, _write_data
 
 pytestmark = pytest.mark.usefixtures("one_thread")    # tiny models: intra-op threads only add contention
@@ -1367,19 +1367,29 @@ def test_gate_2_3_compares_engine_with_tuned_sps_best_point_seeds_at_the_derived
         assert f"{arch} Engine vs tuned SP, seeds 2..{count + 1}: gap -1" in summary
 
 
+@pytest.mark.parametrize("case", ["absent", "off the grid", "no outcome"])
 @pytest.mark.parametrize("arm", ["sp", "engine"])
-def test_gate_2_3_waits_for_every_seed_1_point_of_a_tuned_grid(tmp_path, planted, arm):
-    """A target grid's unreported seed-1 point could still win: until all five are in, neither comparator is chosen,
-    2.3 waits (MISSING) and the target-seeds phase refuses."""
+def test_gate_2_3_waits_for_every_registered_seed_1_outcome_of_a_tuned_grid(tmp_path, planted, arm, case):
+    """A tuned target grid's registered seed-1 point without a terminal run could still win: absent, replaced by a run
+    off the registered grid (four registered points plus another still lack one), or a run with no outcome (an OOM:
+    neither finished nor diverged). Then neither comparator is chosen, 2.3 waits (MISSING) and target-seeds refuses."""
     planted(tmp_path, _stage2_fixture)
     assert _gate_status("2", tmp_path, "2.3") == "PASS"
     grid = sorted((row for row in analyze.load_runs(tmp_path) if row["stage"] == "T" and row["arch"] == "llama"
                    and row["seed"] == 1 and analyze.target_arm(row) == ("tuned sp" if arm == "sp" else "engine")),
                   key=analyze.log2_lr)
     assert len(grid) == sweep.TARGET_GRID_POINTS
-    shutil.rmtree(grid[-1]["path"])    # the top point, not the best: the best among the rest is unchanged
+    top = grid[-1]    # not the best: the best among the rest is unchanged
+    if case == "no outcome":
+        path = top["path"] / "final.json"
+        path.write_text(json.dumps({**json.loads(path.read_text()), "finished": False, "diverged": None}))
+    else:
+        shutil.rmtree(top["path"])
+    if case == "off the grid":
+        config = {**top["config"], "log2_lr": top["log2_lr"] + 0.5}
+        write_run(tmp_path, {**config, "name": sweep.run_name(config)}, finished=True, val_loss=1.0, test_loss=1.0)
     assert _gate_status("2", tmp_path, "2.3") == "MISSING"
-    with pytest.raises(ValueError, match="not every seed-1 point is reported"):
+    with pytest.raises(ValueError, match="not every registered seed-1 point has finished or diverged"):
         sweep.generate("small", "T", "target-seeds", tmp_path / "runs")
 
 
@@ -1830,7 +1840,9 @@ def test_gate_21_runs_the_carried_lr_where_seed_1_diverged_at_a_target_width(tmp
               lambda row: None, "test_loss")    # the carried lr diverges at a target seed: E L(c) = ∞
     monkeypatch.setattr(verdicts, "DRIFT_LOOKS", (2, 6))    # final at the look that sees it, later looks unrun
     walk = analyze.regret_walk(analyze.load_runs(tmp_path), "llama")
-    assert (walk.status, walk.look, walk.reason) == ("FAIL", 0, "the carried lr diverged at a target width")
+    assert (walk.status, walk.reason) == ("FAIL", "the carried lr diverged at a target width: [(1024, 2)]")
+    shutil.rmtree(_run_dir(tmp_path, stage="W", arch="llama", arm="engine", width=2048, seed=3, log2_lr=-7.5))
+    assert analyze.regret_walk(analyze.load_runs(tmp_path), "llama").status == "FAIL"    # a look incomplete: still FAIL
 
 
 def test_gate_21_reports_sps_slope_and_its_difference_from_the_engines(tmp_path, monkeypatch):
@@ -2078,27 +2090,45 @@ def test_the_gate_table_is_closed():
     assert collect.STAGE_VARIANTS == {"2": "small", "3": "medium"}
 
 
+def _passing_small_run(root):
+    """The whole small ladder on exact W landscapes, with a passing parity run: every Stage 2 gate's inputs complete."""
+    _synthetic_small_run(root, noise=False)
+    _passing_parity(root)
+
+
+def _statuses(root):
+    """{gate: (status, its summary line)} of one `collect` of Stage 2."""
+    summary = (collect.collect("2", root) / "summary.md").read_text()
+    return {line[2:].split()[0]: (line.split("**")[1], line) for line in summary.splitlines() if line.startswith("| 2.")}
+
+
 def test_collect_writes_no_verdict_whose_inputs_are_incomplete(tmp_path, planted, monkeypatch):
-    """Walk the table on a complete Stage 2 fixture (its pending input cleared): withholding each declared run set in
-    turn turns exactly the gates declaring it MISSING, naming it; the others keep their verdicts (2.5 is MISSING
-    throughout: the fixture has no L, D or X runs). With the pending input back, 2.1 reads MISSING whatever its regret
-    says. Each run set's own function is tested on real runs beside its gate (e.g. 2.3 / 2.4's seeds and grids)."""
-    planted(tmp_path, _stage2_fixture)
+    """Walk the table from a passing Stage 2 (its not-yet-built step input stood in for): withholding each declared run
+    set in turn turns exactly the gates declaring it MISSING, naming it, and leaves the others' PASS. Then on real runs:
+    a required landscape curve cut to one recorded point turns 2.5 MISSING, and the step input back (pending cleared
+    or not) holds 2.1 at MISSING whatever its regret says."""
+    planted(tmp_path, _passing_small_run)
     cleared = {number: dataclasses.replace(gate, pending=None) for number, gate in gates.GATES.items()}
     monkeypatch.setattr(gates, "GATES", cleared)
-    statuses = lambda: {number: _gate_status("2", tmp_path, number) for number in gates.GATES}
-    baseline = statuses()
-    assert baseline["2.1"] == "PASS" and baseline["2.5"] == "MISSING"    # the fixture has no L, D or X runs
+    step = gates.RUN_SETS["step-conformance"]
+    monkeypatch.setitem(gates.RUN_SETS, "step-conformance", lambda runs, root, variant: None)
+    assert {number: status for number, (status, _) in _statuses(tmp_path).items()} == dict.fromkeys(gates.GATES, "PASS")
     for name, complete in gates.RUN_SETS.items():
         monkeypatch.setitem(gates.RUN_SETS, name, lambda runs, root, variant, name=name: f"withheld {name}")
-        summary = (collect.collect("2", tmp_path) / "summary.md").read_text()
-        for number, gate in gates.GATES.items():
-            reads = name in gate.inputs
-            assert statuses()[number] == ("MISSING" if reads else baseline[number]), (name, number)
-            assert (f"waiting: withheld {name}" in summary.split(f"| {number} ")[1].split("\n")[0]) is reads
+        for number, (status, line) in _statuses(tmp_path).items():
+            reads = name in gates.GATES[number].inputs
+            assert (status, f"waiting: withheld {name}" in line) == (("MISSING", True) if reads else ("PASS", False))
         monkeypatch.setitem(gates.RUN_SETS, name, complete)
-    monkeypatch.setattr(gates, "GATES", {**cleared, "2.1": dataclasses.replace(cleared["2.1"], pending="not built")})
-    assert _gate_status("2", tmp_path, "2.1") == "MISSING" and _regret_status(tmp_path) == "PASS"
+    curve = [row for row in analyze.load_runs(tmp_path) if row["stage"] == "L" and row["arch"] == "llama"
+             and row["arm"] == "engine" and row["depth"] == 4]
+    best = analyze.best_lr(curve)
+    for row in curve:    # one recorded point left: present, but short of its registered grid
+        if (row["seed"], row["log2_lr"]) != (1, best):
+            shutil.rmtree(row["path"])
+    found = _statuses(tmp_path)
+    assert found["2.5"][0] == "MISSING" and "L llama engine 4: a registered seed-1 point" in found["2.5"][1]
+    monkeypatch.setitem(gates.RUN_SETS, "step-conformance", step)
+    assert _statuses(tmp_path)["2.1"][0] == "MISSING" and _regret_status(tmp_path) == "PASS"
 
 
 def test_launch_follows_the_gate_table(tmp_path, monkeypatch):
@@ -2121,3 +2151,33 @@ def test_launch_follows_the_gate_table(tmp_path, monkeypatch):
     assert gates.launch("medium", tmp_path) is None
     summary.write_text("\n".join(row for number, row in rows.items() if number != "2.3") + "\n")
     assert "not ['2.3']" in gates.launch("medium", tmp_path)
+
+
+def test_sweep_and_train_refuse_stage_2_runs_the_gate_table_does_not_allow(tmp_path, monkeypatch):
+    """With gate 2.1's input not built, a standalone sweep writes no Stage 2 task list and the trainer refuses a Stage 2
+    config before creating its run; Stage 1's phases are not gated."""
+    monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
+    with pytest.raises(SystemExit, match="no W grid task list: no launch: gate 2.1"):
+        sweep.main(["--variant", "small", "--stage", "W", "--phase", "grid"])
+    assert not (tmp_path / "configs").exists()
+    sweep.main(["--variant", "small", "--stage", "smoke", "--phase", "tiny"])    # Stage 1a
+    config = sweep.base_config("small", "W", "llama", "engine", 256, 8, -8.0, 2)
+    config["name"] = sweep.run_name(config)
+    path = tmp_path / "w.json"
+    path.write_text(json.dumps(config))
+    with pytest.raises(SystemExit, match="no training: no launch: gate 2.1"):
+        train_main(path)
+    assert not (tmp_path / "runs" / config["name"]).exists()
+
+
+def test_analyze_labels_the_lines_of_an_incomplete_gate_diagnostic(tmp_path, planted, monkeypatch):
+    """A β-control seed missing leaves 2.4's inputs incomplete: its lines in gates.md are diagnostics, 2.3's are not."""
+    planted(tmp_path, _stage2_fixture)
+    monkeypatch.setattr(analyze, "plot_landscapes", lambda _rows, _output: None)
+    count = _counts(tmp_path)["llama"]
+    (_run_dir(tmp_path, stage="T", arch="llama", arm="engine", seed=count + 1, engine_hold_betas=True)
+     / "final.json").unlink()
+    analyze.main(["--root", str(tmp_path), "--variant", "small"])
+    lines = (tmp_path / "analysis" / "small" / "gates.md").read_text().splitlines()
+    assert all(line.startswith("- diagnostic, gate 2.4 incomplete (") for line in lines if "Engine vs β control" in line)
+    assert not any(line.startswith("- diagnostic") for line in lines if "Engine vs tuned SP" in line)

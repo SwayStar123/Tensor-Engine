@@ -251,11 +251,11 @@ def _target_gates(runs, variant):
     P data leave Δ or n undetermined, or a target arm with two runs of one seed, fails both; one still missing P runs
     for them, or a compared arm's seeds, is missing (the notes `_stage2` keeps beside the table's MISSING)."""
     try:
-        targets = {arch: analyze.target_losses(runs, arch) for arch in ("llama", "deepseek")}
+        targets = {arch: analyze.target_losses(runs, arch, variant) for arch in ("llama", "deepseek")}
     except ValueError as error:
         return ("FAIL", f"; {error}"), ("FAIL", f"; {error}")
     references = gates.references(variant)
-    no_baseline = any(gates.no_baseline(runs, arch, label) for arch in targets for _, label in references)    # FAIL
+    no_baseline = any(gates.no_baseline(runs, arch, label, variant) for arch in targets for _, label in references)
     transfer, beta = [], []
     details = {"transfer": [], "beta": []}
     for arch, arms in targets.items():
@@ -380,8 +380,8 @@ CRITERIA = {    # each Stage 2 gate's title and criterion; its inputs and prereq
 
 
 def _stage2(runs, root, variant):
-    """Stage 2's (or 3's) gate rows from the gate table (`gates.GATES`): a gate with an incomplete input reads MISSING
-    whatever its decider says, the decider's notes kept."""
+    """The rows of the gates ``variant``'s stage decides (`gates.STAGES`), each input evaluated once (`gates.inputs`): a
+    gate with an incomplete input reads MISSING whatever its decider says, the decider's notes kept."""
     duplicate = len(runs) != len(
         {
             (analyze.ExperimentIdentity.from_row(row), row.get("seed"), row.get("log2_lr"))
@@ -397,12 +397,14 @@ def _stage2(runs, root, variant):
         "2.2": lambda: _parity(parity_rows, reference),
         "2.3": lambda: targets[0],
         "2.4": lambda: targets[1],
-        "2.5": lambda: ("PASS" if gates.landscapes(runs)[1] and not duplicate else "FAIL", ""),
+        "2.5": lambda: ("PASS" if gates.landscapes(runs, variant)[1] and not duplicate else "FAIL", ""),
     }
+    decided = gates.STAGES[variant].decides
+    found = gates.inputs(decided, runs, root, variant)
     rows = []
-    for number, gate in gates.GATES.items():
+    for number in decided:
         title, criterion = CRITERIA[number]
-        if reasons := gates.missing(gate, runs, root, variant):
+        if reasons := gates.missing(gates.GATES[number], found):
             detail = deciders[number]()[1] + "".join(f"; waiting: {r}" for r in reasons)
             rows.append((f"{number} {title}", criterion + detail, "MISSING"))
         else:

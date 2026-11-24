@@ -889,17 +889,17 @@ def test_a_late_monotone_drift_passes_the_slope_but_fails_the_regret():
     assert still["shown"] and max(still["bounds"]) == pytest.approx(0.0, abs=1e-4)
 
 
-def test_regret_bound_reads_divergence_as_an_infinite_expected_loss():
-    """A diverged carried seed: E L(c) = ∞, so the bound is inf; a rival with a diverged seed has E L(g) = ∞ and is
-    left out; with none left, c against itself: 0."""
+def test_regret_bound_conditions_a_rival_on_its_finished_seeds():
+    """A diverged carried seed: inf. A rival is read on the seeds where it finished (here 2 of 3: d = 0.5, 0.5, bound
+    0.5); one finished seed is too few (inf, no pass); with no rival, c against itself: 0."""
     carried = {2: 1.0, 3: 1.1, 4: 0.9}
     worse = {2: 1.2, 3: 1.3, 4: 1.1}
     better = {2: 0.5, 3: INF, 4: 0.4}
     assert verdicts.regret_bound(carried, {0.0: worse}, LEVEL) == 0.0    # c is its own rival
-    assert verdicts.regret_bound(carried, {0.0: worse, 0.5: better}, LEVEL) == verdicts.regret_bound(
-        carried, {0.0: worse}, LEVEL)
+    assert verdicts.regret_bound(carried, {0.0: worse, 0.5: better}, LEVEL) == pytest.approx(0.5)
     assert verdicts.regret_bound({**carried, 3: INF}, {0.0: worse}, LEVEL) == INF
-    assert verdicts.regret_bound(carried, {0.5: better}, LEVEL) == 0.0
+    assert verdicts.regret_bound(carried, {0.5: {**better, 2: INF}}, LEVEL) == INF
+    assert verdicts.regret_bound(carried, {}, LEVEL) == 0.0
 
 
 def test_regret_look_reads_only_a_registered_look():
@@ -1001,3 +1001,20 @@ def test_regret_look_against_the_divergence_null(look):
     assert (1 - edge) ** seeds == pytest.approx(level)
     assert rate(edge) <= binomial_interval(level, 4000)[1]
     assert binomial_interval(0.999**seeds, 4000)[0] <= rate(0.001) <= binomial_interval(0.999**seeds, 4000)[1]
+
+
+@pytest.mark.parametrize("look", [0, len(verdicts.DRIFT_LOOKS) - 1])
+@pytest.mark.parametrize("p", [0.01, 0.2])
+def test_regret_look_against_a_diverging_rival_null(look, p):
+    """The re-review's case: c always finishes; a rival diverges with probability p and, where it finishes, beats c by
+    exactly Δ (the null's edge). Read on its finished seeds it stays in the test: the pass rate is at most the look's
+    level (dropping it on its first divergence passed 21.4% at look 0, p = 0.01)."""
+    seeds, level = verdicts.DRIFT_LOOKS[look], look_level(LEVEL, look)
+    rng = np.random.default_rng(10 * look + int(100 * p))
+    passed, draws = 0, 4000
+    for _ in range(draws):
+        carried = {seed: 2.0 + 0.01 * rng.standard_normal() for seed in range(seeds)}
+        rival = {seed: INF if rng.random() < p else loss - 1.0 + 0.01 * rng.standard_normal()
+                 for seed, loss in carried.items()}
+        passed += verdicts.regret_look([(carried, {0.5: rival}), (carried, {})], 1.0, look)["shown"]
+    assert passed / draws <= binomial_interval(level, draws)[1]

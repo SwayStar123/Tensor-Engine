@@ -136,6 +136,9 @@ def _calibration():
     return path, json.loads(path.read_text()) if path.exists() else None
 
 
+ROLE_OCTAVES = (-2, -1, 0, 1, 2)    # an exploratory role scan's multipliers, octaves from 1
+XTRANSFER_POINTS = 7    # the exploratory retuned transfer's grid
+TARGET_GRID_ARMS = {"tuned sp": "sp", "retuned engine": "engine"}    # the arm each tuned target grid trains
 TARGET_GRID_POINTS = 5    # tuned SP's and the retuned Engine's target grids; gate 2.3 waits for every seed-1 point
 RETUNED_VARIANTS = ("small", "medium")    # the variants whose target runs the retuned Engine (owner, 2026-11-24)
 TARGET_TRANSFER_ARMS = ("sp", "mup")    # the arms that train once at the proxy's lr (seed 1)
@@ -413,6 +416,17 @@ def nonembedding_params(config):
     with torch.random.fork_rng(devices=[]), torch.device("meta"):    # construct seeds the global generator
         model = arms.construct(SimpleNamespace(**config))
     return arms.parameter_counts(model)[1]
+
+
+def target_grid(rows, arch, label, variant):
+    """The registered seed-1 lrs of ``variant``'s tuned target grid ``label`` (`analyze.TARGET_GRIDS`): tuned SP's around
+    the W SP optima's extrapolation to the target's parameters, the retuned Engine's around P's lr."""
+    w, d = _shape("T", arch, variant)[0]
+    if label == "tuned sp":
+        centre = target_sp_center(rows, arch, nonembedding_params(base_config(variant, "T", arch, "sp", w, d, 0.0, 1)))
+    else:
+        centre = proxy_lr(rows, arch)
+    return half_grid(centre, TARGET_GRID_POINTS)
 
 
 def target_sp_center(rows, arch, target_params):
@@ -746,13 +760,10 @@ def generate(variant, stage, phase, results):
         for arch in ("llama", "deepseek"):
             count = analyze.arch_seed_count(rows, arch)
             w, d = _shape("T", arch, variant)[0]
-            target = nonembedding_params(base_config(variant, "T", arch, "sp", w, d, 0.0, 1))
-            center = target_sp_center(rows, arch, target)
             engine_lr = proxy_lr(rows, arch)
-            grids = [("sp", center)] + [("engine", engine_lr)] * (variant in RETUNED_VARIANTS)    # the retuned Engine
-            for arm, grid_centre in grids:
-                for lr in half_grid(grid_centre, TARGET_GRID_POINTS):
-                    configs.append(base_config(variant, "T", arch, arm, w, d, lr, 1))
+            for label in analyze.tuned_grids(variant):
+                for lr in target_grid(rows, arch, label, variant):
+                    configs.append(base_config(variant, "T", arch, TARGET_GRID_ARMS[label], w, d, lr, 1))
             for seed in range(2, count + 2):
                 configs.append(
                     base_config(variant, "T", arch, "engine", w, d, engine_lr, seed)
@@ -768,33 +779,19 @@ def generate(variant, stage, phase, results):
                 configs.append(transfer)
     elif phase == "target-seeds":
         for arch in ("llama", "deepseek"):
-            curve = [
-                row for row in rows
-                if row.get("stage") == "T"
-                and row.get("arch") == arch
-                and row.get("arm") == "sp"
-                and row.get("seed") == 1
-                and not row.get("transfer_source")
-            ]
-            engine = [
-                row for row in rows
-                if row.get("stage") == "T" and row.get("arch") == arch and row.get("seed") == 1
-                and analyze.target_arm(row) == "engine"
-            ] if variant in RETUNED_VARIANTS else None
             best = {}
-            for name, grid in (("tuned SP", curve), ("retuned Engine", engine)):
-                if grid is None:
-                    continue
-                if (point := analyze.grid_best(grid)) is None:    # an unreported point could still win
-                    raise ValueError(f"{arch} target {name} grid: not every seed-1 point is reported")
-                best[name] = point[0]["log2_lr"] if point else None    # None: every seed-1 point diverged
-            if best["tuned SP"] is None:
+            for label in analyze.tuned_grids(variant):
+                if (point := analyze.tuned_best(rows, arch, label, variant)) is None:    # an unreported point could win
+                    raise ValueError(f"{arch} target {label} grid: not every registered seed-1 point has finished or "
+                                     "diverged")
+                best[label] = point[0]["log2_lr"] if point else None    # None: every seed-1 point diverged
+            if best["tuned sp"] is None:
                 raise ValueError(f"every run diverged: {arch} target SP grid")
             w, d = _shape("T", arch, variant)[0]
             for seed in range(2, analyze.arch_seed_count(rows, arch) + 2):
-                configs.append(base_config(variant, "T", arch, "sp", w, d, best["tuned SP"], seed))
-                if best.get("retuned Engine") not in (None, proxy_lr(rows, arch)):    # else the Engine's own seeds
-                    configs.append(base_config(variant, "T", arch, "engine", w, d, best["retuned Engine"], seed))
+                configs.append(base_config(variant, "T", arch, "sp", w, d, best["tuned sp"], seed))
+                if best.get("retuned engine") not in (None, proxy_lr(rows, arch)):    # else the Engine's own seeds
+                    configs.append(base_config(variant, "T", arch, "engine", w, d, best["retuned engine"], seed))
     elif phase == "parity":
         configs.append(parity_config(variant))
     elif phase == "requeue":
@@ -893,7 +890,7 @@ def generate(variant, stage, phase, results):
             if len(fixed) == len(TUNED_ROLES):
                 continue
             role = TUNED_ROLES[len(fixed)]
-            for octave in (-2, -1, 0, 1, 2):
+            for octave in ROLE_OCTAVES:
                 c = base_config(variant, "X", arch, "engine", w, d, lr, 1)
                 role_lr = {**fixed, role: 2**octave}
                 c.update(role_lr=role_lr, scan_role=role)
@@ -924,7 +921,7 @@ def generate(variant, stage, phase, results):
         center = proxy_lr(rows, "llama")
         for source, lrs in (
             ("llama-zero", [center]),
-            ("llama-retuned", half_grid(center, 7)),
+            ("llama-retuned", half_grid(center, XTRANSFER_POINTS)),
         ):
             for lr in lrs:
                 for seed in range(2, count + 2) if source == "llama-zero" else (1,):
@@ -1034,9 +1031,13 @@ def main(argv=None):
     root = Path(
         os.environ.get("RELEASE_ROOT", Path(__file__).parents[2] / "results/release")
     ).resolve()
+    from . import gates    # the gate table imports this module
     calibration_path, calibration = _calibration()
     for stage in a.stage:
         configs = generate(a.variant, stage, a.phase, a.results or root / "runs")
+        if refusal := next(filter(None, (gates.run_refusal(c, root) for c in configs if c["stage"] in CALIBRATED_STAGES)),
+                           None):
+            sys.exit(f"no {stage} {a.phase} task list: {refusal}")
         for c in configs:
             calibrated = calibration is not None and c["stage"] in CALIBRATED_STAGES
             print(f"{c['name']}: micro_seqs={c['micro_seqs']} ({calibration_path if calibrated else 'estimate'})")

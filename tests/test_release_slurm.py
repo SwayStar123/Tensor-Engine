@@ -469,12 +469,16 @@ def _with_venv(cluster, tmp_path):
     (venv / "bin").mkdir(parents=True)
     # Windows python writes CRLF, which the scripts' readarray would keep: strip it as a Linux interpreter never adds it
     python = Path(sys.executable).as_posix()
-    # the gate table's launch check runs real, with its not-yet-built inputs cleared (real in
+    # every release module runs real, with the gate table's not-yet-built inputs cleared (real in
     # test_advance_refuses_to_launch_while_a_gate_input_is_pending)
-    clear = ("import dataclasses, sys; from experiments.release import gates; gates.GATES = {k: dataclasses.replace(g, "
-             "pending=None) for k, g in gates.GATES.items()}; gates.main(sys.argv[1:])")
+    clear = ("import dataclasses, runpy, sys, warnings; warnings.filterwarnings('ignore', category=RuntimeWarning, "
+             "module='runpy'); from experiments.release import gates; gates.GATES = {k: "
+             "dataclasses.replace(g, pending=None) for k, g in gates.GATES.items()}; module = sys.argv[1]; "
+             "sys.argv = sys.argv[1:]; gates.main(sys.argv[1:]) if module == gates.__name__ else "
+             "runpy.run_module(module, run_name='__main__', alter_sys=True)")
     _script(venv / "bin" / "python", "#!/bin/bash\n"
-            f"if [[ \"$1 $2\" == '-m experiments.release.gates' && -z ${{PENDING_REAL:-}} ]]; then shift 2; set -- -c '{clear}' \"$@\"; fi\n"
+            f"if [[ $1 == -m && $2 == experiments.release.* && -z ${{PENDING_REAL:-}} ]]; then shift; "
+            f"set -- -c \"{clear}\" \"$@\"; fi\n"
             f"\"{python}\" \"$@\" > >(sed 's/\\r$//')\nstatus=$?\nwait\nexit $status\n")
     quiet = tmp_path / "quiet.sh"
     quiet.write_text("module() { :; }\n")
