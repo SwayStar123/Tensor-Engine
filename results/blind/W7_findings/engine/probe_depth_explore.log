@@ -1,0 +1,285 @@
+===== ADAM read=cls
+param                 shape      multiplier  init std  lr        eps            wd       1-beta1  1-beta2
+--------------------  ---------  ----------  --------  --------  -------------  -------  -------  -------
+emb.weight            n32 x f8   1           1         1         n^-1           1        1        1
+emb.bias              n32        1           1         1         n^-1           1        1        1
+cls                   n32 x f1   1           1         1         n^-1           1        1        1
+blocks.0.norm.weight  n32        1           1         1         L^-1 n^-1      1        1        1
+blocks.0.norm.bias    n32        1           0         1         L^-1 n^-1      1        1        1
+blocks.0.qkv.weight   n96 x n32  1           n^(-3/4)  n^(-5/4)  L^-1 n^(-5/4)  n^(5/4)  1        1
+blocks.0.qkv.bias     n96        1           n^(-1/4)  n^(-1/4)  L^-1 n^(-5/4)  n^(1/4)  1        1
+blocks.0.proj.weight  n32 x n32  1           n^(-1/4)  n^(-3/4)  L^-1 n^(-5/4)  n^(3/4)  1        1
+blocks.0.proj.bias    n32        1           1         1         L^-1 n^-1      1        1        1
+blocks.0.gamma        n32        1           L^-1      L^-1      n^-1           L        1        1
+norm.weight           n32        1           1         1         n^-1           1        1        1
+norm.bias             n32        1           0         1         n^-1           1        1        1
+head.weight           f10 x n32  1           n^-1      n^-1      1              n        1        1
+head.bias             f10        1           1         1         1              1        1        1
+  emb.weight: grad[training]=n^-1 grad[init]=n^-1 eps_gradient=n^-1 onset ['n^-1', 'n^-1'] lower ['n^-1', 'n^-1']
+  emb.bias: grad[training]=n^-1 grad[init]=n^-1 eps_gradient=n^-1 onset ['n^-1', 'n^-1'] lower ['n^-1', 'n^-1']
+  cls: grad[training]=n^-1 grad[init]=n^-1 eps_gradient=n^-1 onset ['n^-1', 'n^-1'] lower ['n^-1', 'n^-1']
+  tensor gradients (training | init):
+    linear    emb.weight                                         n^-1 | n^-1  <- ['x']
+    bias      emb.bias                                           n^-1 | n^-1  <- ['emb.weight']
+    linear    cls                                                n^-1 | n^-1  <- ['cat_cls_ids']
+    concat    cat                                                n^-1 | n^-1  <- ['cls', 'emb.bias']
+    stream    blocks.stream                                      n^-1 | n^-1  <- ['cat']
+    norm      blocks.0.norm.weight                               L^-1 n^-1 | L^-1 n^-1  <- ['blocks.stream']
+    bias      blocks.0.norm.bias                                 L^-1 n^-1 | L^-1 n^-1  <- ['blocks.0.norm.weight']
+    linear    blocks.0.qkv.weight                                L^-1 n^(-3/4) | L^-1 n^(-3/4)  <- ['blocks.0.norm.bias']
+    bias      blocks.0.qkv.bias                                  L^-1 n^(-3/4) | L^-1 n^(-3/4)  <- ['blocks.0.qkv.weight']
+    reshape   reshape                                            L^-1 n^(-3/4) | L^-1 n^(-3/4)  <- ['blocks.0.qkv.bias']
+    reshape   getitem_4_layout                                   L^-1 n^(-3/4) | L^-1 n^(-5/4)  <- ['reshape']
+    reshape   getitem_4_layout_permute                           L^-1 n^(-3/4) | L^-1 n^(-5/4)  <- ['getitem_4_layout']
+    reshape   getitem_4                                          L^-1 n^(-3/4) | L^-1 n^(-5/4)  <- ['getitem_4_layout_permute']
+    reshape   getitem_5_layout                                   L^-1 n^(-3/4) | L^-1 n^(-5/4)  <- ['reshape']
+    reshape   getitem_5_layout_permute                           L^-1 n^(-3/4) | L^-1 n^(-5/4)  <- ['getitem_5_layout']
+    reshape   getitem_5                                          L^-1 n^(-3/4) | L^-1 n^(-5/4)  <- ['getitem_5_layout_permute']
+    reshape   getitem_6_layout                                   L^-1 n^(-3/4) | L^-1 n^(-3/4)  <- ['reshape']
+    reshape   getitem_6_layout_permute                           L^-1 n^(-3/4) | L^-1 n^(-3/4)  <- ['getitem_6_layout']
+    reshape   getitem_6                                          L^-1 n^(-3/4) | L^-1 n^(-3/4)  <- ['getitem_6_layout_permute']
+    reshape   scaled_dot_product_attention_operand0_canonical    L^-1 n^(-3/4) | L^-1 n^(-5/4)  <- ['getitem_4']
+    reshape   scaled_dot_product_attention_key_canonical         L^-1 n^(-3/4) | L^-1 n^(-5/4)  <- ['getitem_5']
+    reshape   scaled_dot_product_attention_value_canonical       L^-1 n^(-3/4) | L^-1 n^(-3/4)  <- ['getitem_6']
+    contract  scaled_dot_product_attention_scores                L^-1 | L^-1 n^(-1/2)  <- ['scaled_dot_product_attention_operand0_canonical', 'scaled_dot_product_attention_key_canonical']
+    softmax   scaled_dot_product_attention_probs                 L^-1 | L^-1 n^(-1/2)  <- ['scaled_dot_product_attention_scores']
+    attend    scaled_dot_product_attention                       L^-1 n^(-3/4) | L^-1 n^(-3/4)  <- ['scaled_dot_product_attention_probs', 'scaled_dot_product_attention_value_canonical']
+    reshape   reshape_1                                          L^-1 n^(-3/4) | L^-1 n^(-3/4)  <- ['scaled_dot_product_attention']
+    linear    blocks.0.proj.weight                               L^-1 n^-1 | L^-1 n^-1  <- ['reshape_1']
+    bias      blocks.0.proj.bias                                 L^-1 n^-1 | L^-1 n^-1  <- ['blocks.0.proj.weight']
+    gain      mul                                                n^-1 | n^-1  <- ['blocks.0.proj.bias']
+    residual  add                                                n^-1 | n^-1  <- ['blocks.stream', 'mul']
+    norm      norm.weight                                        n^-1 | n^-1  <- ['add']
+    bias      norm.bias                                          n^-1 | n^-1  <- ['norm.weight']
+    reshape   getitem_7                                          n^-1 | n^-1  <- ['norm.bias']
+    linear    head.weight                                        1 | 1  <- ['getitem_7']
+    bias      head.bias                                          1 | 1  <- ['head.weight']
+  seconds 3
+===== ADAM read=mean
+param                 shape      multiplier  init std  lr        eps            wd       1-beta1  1-beta2
+--------------------  ---------  ----------  --------  --------  -------------  -------  -------  -------
+emb.weight            n32 x f8   1           1         1         n^-1           1        1        1
+emb.bias              n32        1           1         1         n^-1           1        1        1
+cls                   n32 x f1   1           1         1         n^-1           1        1        1
+blocks.0.norm.weight  n32        1           1         1         L^-1 n^-1      1        1        1
+blocks.0.norm.bias    n32        1           0         1         L^-1 n^-1      1        1        1
+blocks.0.qkv.weight   n96 x n32  1           n^(-3/4)  n^(-5/4)  L^-1 n^(-5/4)  n^(5/4)  1        1
+blocks.0.qkv.bias     n96        1           n^(-1/4)  n^(-1/4)  L^-1 n^(-5/4)  n^(1/4)  1        1
+blocks.0.proj.weight  n32 x n32  1           n^(-1/4)  n^(-3/4)  L^-1 n^(-5/4)  n^(3/4)  1        1
+blocks.0.proj.bias    n32        1           1         1         L^-1 n^-1      1        1        1
+blocks.0.gamma        n32        1           L^-1      L^-1      n^-1           L        1        1
+norm.weight           n32        1           1         1         n^-1           1        1        1
+norm.bias             n32        1           0         1         n^-1           1        1        1
+head.weight           f10 x n32  1           n^-1      n^-1      1              n        1        1
+head.bias             f10        1           1         1         1              1        1        1
+  emb.weight: grad[training]=n^-1 grad[init]=n^-1 eps_gradient=n^-1 onset ['n^-1', 'n^-1'] lower ['n^-1', 'n^-1']
+  emb.bias: grad[training]=n^-1 grad[init]=n^-1 eps_gradient=n^-1 onset ['n^-1', 'n^-1'] lower ['n^-1', 'n^-1']
+  cls: grad[training]=n^-1 grad[init]=n^-1 eps_gradient=n^-1 onset ['n^-1', 'n^-1'] lower ['n^-1', 'n^-1']
+  tensor gradients (training | init):
+    linear    emb.weight                                         n^-1 | n^-1  <- ['x']
+    bias      emb.bias                                           n^-1 | n^-1  <- ['emb.weight']
+    linear    cls                                                n^-1 | n^-1  <- ['cat_cls_ids']
+    concat    cat                                                n^-1 | n^-1  <- ['cls', 'emb.bias']
+    stream    blocks.stream                                      n^-1 | n^-1  <- ['cat']
+    norm      blocks.0.norm.weight                               L^-1 n^-1 | L^-1 n^-1  <- ['blocks.stream']
+    bias      blocks.0.norm.bias                                 L^-1 n^-1 | L^-1 n^-1  <- ['blocks.0.norm.weight']
+    linear    blocks.0.qkv.weight                                L^-1 n^(-3/4) | L^-1 n^(-3/4)  <- ['blocks.0.norm.bias']
+    bias      blocks.0.qkv.bias                                  L^-1 n^(-3/4) | L^-1 n^(-3/4)  <- ['blocks.0.qkv.weight']
+    reshape   reshape                                            L^-1 n^(-3/4) | L^-1 n^(-3/4)  <- ['blocks.0.qkv.bias']
+    reshape   getitem_4_layout                                   L^-1 n^(-3/4) | L^-1 n^(-5/4)  <- ['reshape']
+    reshape   getitem_4_layout_permute                           L^-1 n^(-3/4) | L^-1 n^(-5/4)  <- ['getitem_4_layout']
+    reshape   getitem_4                                          L^-1 n^(-3/4) | L^-1 n^(-5/4)  <- ['getitem_4_layout_permute']
+    reshape   getitem_5_layout                                   L^-1 n^(-3/4) | L^-1 n^(-5/4)  <- ['reshape']
+    reshape   getitem_5_layout_permute                           L^-1 n^(-3/4) | L^-1 n^(-5/4)  <- ['getitem_5_layout']
+    reshape   getitem_5                                          L^-1 n^(-3/4) | L^-1 n^(-5/4)  <- ['getitem_5_layout_permute']
+    reshape   getitem_6_layout                                   L^-1 n^(-3/4) | L^-1 n^(-3/4)  <- ['reshape']
+    reshape   getitem_6_layout_permute                           L^-1 n^(-3/4) | L^-1 n^(-3/4)  <- ['getitem_6_layout']
+    reshape   getitem_6                                          L^-1 n^(-3/4) | L^-1 n^(-3/4)  <- ['getitem_6_layout_permute']
+    reshape   scaled_dot_product_attention_operand0_canonical    L^-1 n^(-3/4) | L^-1 n^(-5/4)  <- ['getitem_4']
+    reshape   scaled_dot_product_attention_key_canonical         L^-1 n^(-3/4) | L^-1 n^(-5/4)  <- ['getitem_5']
+    reshape   scaled_dot_product_attention_value_canonical       L^-1 n^(-3/4) | L^-1 n^(-3/4)  <- ['getitem_6']
+    contract  scaled_dot_product_attention_scores                L^-1 | L^-1 n^(-1/2)  <- ['scaled_dot_product_attention_operand0_canonical', 'scaled_dot_product_attention_key_canonical']
+    softmax   scaled_dot_product_attention_probs                 L^-1 | L^-1 n^(-1/2)  <- ['scaled_dot_product_attention_scores']
+    attend    scaled_dot_product_attention                       L^-1 n^(-3/4) | L^-1 n^(-3/4)  <- ['scaled_dot_product_attention_probs', 'scaled_dot_product_attention_value_canonical']
+    reshape   reshape_1                                          L^-1 n^(-3/4) | L^-1 n^(-3/4)  <- ['scaled_dot_product_attention']
+    linear    blocks.0.proj.weight                               L^-1 n^-1 | L^-1 n^-1  <- ['reshape_1']
+    bias      blocks.0.proj.bias                                 L^-1 n^-1 | L^-1 n^-1  <- ['blocks.0.proj.weight']
+    gain      mul                                                n^-1 | n^-1  <- ['blocks.0.proj.bias']
+    residual  add                                                n^-1 | n^-1  <- ['blocks.stream', 'mul']
+    norm      norm.weight                                        n^-1 | n^-1  <- ['add']
+    bias      norm.bias                                          n^-1 | n^-1  <- ['norm.weight']
+    position_reduce mean                                               n^-1 | n^-1  <- ['norm.bias']
+    linear    head.weight                                        1 | 1  <- ['mean']
+    bias      head.bias                                          1 | 1  <- ['head.weight']
+  seconds 2
+===== SOAP read=cls
+param                 shape      multiplier  init std  lr        eps            wd        1-beta1  1-beta2
+--------------------  ---------  ----------  --------  --------  -------------  --------  -------  -------
+emb.weight            n32 x f8   1           1         n^(1/2)   n^(-1/2)       n^(-1/2)  1        1
+emb.bias              n32        1           1         1         n^-1           1         1        1
+cls                   n32 x f1   1           1         n^(1/2)   n^(-1/2)       n^(-1/2)  1        1
+blocks.0.norm.weight  n32        1           1         1         L^-1 n^-1      1         1        1
+blocks.0.norm.bias    n32        1           0         1         L^-1 n^-1      1         1        1
+blocks.0.qkv.weight   n96 x n32  1           n^(-3/4)  n^(-1/4)  L^-1 n^(-1/4)  n^(1/4)   1        1
+blocks.0.qkv.bias     n96        1           n^(-1/4)  n^(-1/4)  L^-1 n^(-5/4)  n^(1/4)   1        1
+blocks.0.proj.weight  n32 x n32  1           n^(-1/4)  n^(1/4)   L^-1 n^(-1/4)  n^(-1/4)  1        1
+blocks.0.proj.bias    n32        1           1         1         L^-1 n^-1      1         1        1
+blocks.0.gamma        n32        1           L^-1      L^-1      n^-1           L         1        1
+norm.weight           n32        1           1         1         n^-1           1         1        1
+norm.bias             n32        1           0         1         n^-1           1         1        1
+head.weight           f10 x n32  1           n^-1      n^(-1/2)  n^(1/2)        n^(1/2)   1        1
+head.bias             f10        1           1         1         1              1         1        1
+  emb.weight: grad[training]=n^-1 grad[init]=n^-1 eps_gradient=n^-1 onset ['n^-1', 'n^-1'] lower ['n^-1', 'n^-1']
+  emb.bias: grad[training]=n^-1 grad[init]=n^-1 eps_gradient=n^-1 onset ['n^-1', 'n^-1'] lower ['n^-1', 'n^-1']
+  cls: grad[training]=n^-1 grad[init]=n^-1 eps_gradient=n^-1 onset ['n^-1', 'n^-1'] lower ['n^-1', 'n^-1']
+  tensor gradients (training | init):
+    linear    emb.weight                                         n^-1 | n^-1  <- ['x']
+    bias      emb.bias                                           n^-1 | n^-1  <- ['emb.weight']
+    linear    cls                                                n^-1 | n^-1  <- ['cat_cls_ids']
+    concat    cat                                                n^-1 | n^-1  <- ['cls', 'emb.bias']
+    stream    blocks.stream                                      n^-1 | n^-1  <- ['cat']
+    norm      blocks.0.norm.weight                               L^-1 n^-1 | L^-1 n^-1  <- ['blocks.stream']
+    bias      blocks.0.norm.bias                                 L^-1 n^-1 | L^-1 n^-1  <- ['blocks.0.norm.weight']
+    linear    blocks.0.qkv.weight                                L^-1 n^(-3/4) | L^-1 n^(-3/4)  <- ['blocks.0.norm.bias']
+    bias      blocks.0.qkv.bias                                  L^-1 n^(-3/4) | L^-1 n^(-3/4)  <- ['blocks.0.qkv.weight']
+    reshape   reshape                                            L^-1 n^(-3/4) | L^-1 n^(-3/4)  <- ['blocks.0.qkv.bias']
+    reshape   getitem_4_layout                                   L^-1 n^(-3/4) | L^-1 n^(-5/4)  <- ['reshape']
+    reshape   getitem_4_layout_permute                           L^-1 n^(-3/4) | L^-1 n^(-5/4)  <- ['getitem_4_layout']
+    reshape   getitem_4                                          L^-1 n^(-3/4) | L^-1 n^(-5/4)  <- ['getitem_4_layout_permute']
+    reshape   getitem_5_layout                                   L^-1 n^(-3/4) | L^-1 n^(-5/4)  <- ['reshape']
+    reshape   getitem_5_layout_permute                           L^-1 n^(-3/4) | L^-1 n^(-5/4)  <- ['getitem_5_layout']
+    reshape   getitem_5                                          L^-1 n^(-3/4) | L^-1 n^(-5/4)  <- ['getitem_5_layout_permute']
+    reshape   getitem_6_layout                                   L^-1 n^(-3/4) | L^-1 n^(-3/4)  <- ['reshape']
+    reshape   getitem_6_layout_permute                           L^-1 n^(-3/4) | L^-1 n^(-3/4)  <- ['getitem_6_layout']
+    reshape   getitem_6                                          L^-1 n^(-3/4) | L^-1 n^(-3/4)  <- ['getitem_6_layout_permute']
+    reshape   scaled_dot_product_attention_operand0_canonical    L^-1 n^(-3/4) | L^-1 n^(-5/4)  <- ['getitem_4']
+    reshape   scaled_dot_product_attention_key_canonical         L^-1 n^(-3/4) | L^-1 n^(-5/4)  <- ['getitem_5']
+    reshape   scaled_dot_product_attention_value_canonical       L^-1 n^(-3/4) | L^-1 n^(-3/4)  <- ['getitem_6']
+    contract  scaled_dot_product_attention_scores                L^-1 | L^-1 n^(-1/2)  <- ['scaled_dot_product_attention_operand0_canonical', 'scaled_dot_product_attention_key_canonical']
+    softmax   scaled_dot_product_attention_probs                 L^-1 | L^-1 n^(-1/2)  <- ['scaled_dot_product_attention_scores']
+    attend    scaled_dot_product_attention                       L^-1 n^(-3/4) | L^-1 n^(-3/4)  <- ['scaled_dot_product_attention_probs', 'scaled_dot_product_attention_value_canonical']
+    reshape   reshape_1                                          L^-1 n^(-3/4) | L^-1 n^(-3/4)  <- ['scaled_dot_product_attention']
+    linear    blocks.0.proj.weight                               L^-1 n^-1 | L^-1 n^-1  <- ['reshape_1']
+    bias      blocks.0.proj.bias                                 L^-1 n^-1 | L^-1 n^-1  <- ['blocks.0.proj.weight']
+    gain      mul                                                n^-1 | n^-1  <- ['blocks.0.proj.bias']
+    residual  add                                                n^-1 | n^-1  <- ['blocks.stream', 'mul']
+    norm      norm.weight                                        n^-1 | n^-1  <- ['add']
+    bias      norm.bias                                          n^-1 | n^-1  <- ['norm.weight']
+    reshape   getitem_7                                          n^-1 | n^-1  <- ['norm.bias']
+    linear    head.weight                                        1 | 1  <- ['getitem_7']
+    bias      head.bias                                          1 | 1  <- ['head.weight']
+  seconds 2
+===== MUON read=cls
+param                 shape      multiplier  init std  lr        eps            wd        1-beta1  1-beta2
+--------------------  ---------  ----------  --------  --------  -------------  --------  -------  -------
+emb.weight            n32 x f8   1           1         n^(1/2)   n^(-1/2)       n^(-1/2)  1        1
+emb.bias              n32        1           1         1         n^-1           1         1        1
+cls                   n32 x f1   1           1         n^(1/2)   n^(-1/2)       n^(-1/2)  1        1
+blocks.0.norm.weight  n32        1           1         1         L^-1 n^-1      1         1        1
+blocks.0.norm.bias    n32        1           0         1         L^-1 n^-1      1         1        1
+blocks.0.qkv.weight   n96 x n32  1           n^(-3/4)  n^(-1/4)  L^-1 n^(1/4)   n^(1/4)   1        1
+blocks.0.qkv.bias     n96        1           n^(-1/4)  n^(-1/4)  L^-1 n^(-5/4)  n^(1/4)   1        1
+blocks.0.proj.weight  n32 x n32  1           n^(-1/4)  n^(1/4)   L^-1 n^(-1/4)  n^(-1/4)  1        1
+blocks.0.proj.bias    n32        1           1         1         L^-1 n^-1      1         1        1
+blocks.0.gamma        n32        1           L^-1      L^-1      n^-1           L         1        1
+norm.weight           n32        1           1         1         n^-1           1         1        1
+norm.bias             n32        1           0         1         n^-1           1         1        1
+head.weight           f10 x n32  1           n^-1      n^(-1/2)  n^(1/2)        n^(1/2)   1        1
+head.bias             f10        1           1         1         1              1         1        1
+  emb.weight: grad[training]=n^-1 grad[init]=n^-1 eps_gradient=n^-1 onset ['n^-1', 'n^-1'] lower ['n^-1', 'n^-1']
+  emb.bias: grad[training]=n^-1 grad[init]=n^-1 eps_gradient=n^-1 onset ['n^-1', 'n^-1'] lower ['n^-1', 'n^-1']
+  cls: grad[training]=n^-1 grad[init]=n^-1 eps_gradient=n^-1 onset ['n^-1', 'n^-1'] lower ['n^-1', 'n^-1']
+  tensor gradients (training | init):
+    linear    emb.weight                                         n^-1 | n^-1  <- ['x']
+    bias      emb.bias                                           n^-1 | n^-1  <- ['emb.weight']
+    linear    cls                                                n^-1 | n^-1  <- ['cat_cls_ids']
+    concat    cat                                                n^-1 | n^-1  <- ['cls', 'emb.bias']
+    stream    blocks.stream                                      n^-1 | n^-1  <- ['cat']
+    norm      blocks.0.norm.weight                               L^-1 n^-1 | L^-1 n^-1  <- ['blocks.stream']
+    bias      blocks.0.norm.bias                                 L^-1 n^-1 | L^-1 n^-1  <- ['blocks.0.norm.weight']
+    linear    blocks.0.qkv.weight                                L^-1 n^(-3/4) | L^-1 n^(-3/4)  <- ['blocks.0.norm.bias']
+    bias      blocks.0.qkv.bias                                  L^-1 n^(-3/4) | L^-1 n^(-3/4)  <- ['blocks.0.qkv.weight']
+    reshape   reshape                                            L^-1 n^(-3/4) | L^-1 n^(-3/4)  <- ['blocks.0.qkv.bias']
+    reshape   getitem_4_layout                                   L^-1 n^(-3/4) | L^-1 n^(-5/4)  <- ['reshape']
+    reshape   getitem_4_layout_permute                           L^-1 n^(-3/4) | L^-1 n^(-5/4)  <- ['getitem_4_layout']
+    reshape   getitem_4                                          L^-1 n^(-3/4) | L^-1 n^(-5/4)  <- ['getitem_4_layout_permute']
+    reshape   getitem_5_layout                                   L^-1 n^(-3/4) | L^-1 n^(-5/4)  <- ['reshape']
+    reshape   getitem_5_layout_permute                           L^-1 n^(-3/4) | L^-1 n^(-5/4)  <- ['getitem_5_layout']
+    reshape   getitem_5                                          L^-1 n^(-3/4) | L^-1 n^(-5/4)  <- ['getitem_5_layout_permute']
+    reshape   getitem_6_layout                                   L^-1 n^(-3/4) | L^-1 n^(-3/4)  <- ['reshape']
+    reshape   getitem_6_layout_permute                           L^-1 n^(-3/4) | L^-1 n^(-3/4)  <- ['getitem_6_layout']
+    reshape   getitem_6                                          L^-1 n^(-3/4) | L^-1 n^(-3/4)  <- ['getitem_6_layout_permute']
+    reshape   scaled_dot_product_attention_operand0_canonical    L^-1 n^(-3/4) | L^-1 n^(-5/4)  <- ['getitem_4']
+    reshape   scaled_dot_product_attention_key_canonical         L^-1 n^(-3/4) | L^-1 n^(-5/4)  <- ['getitem_5']
+    reshape   scaled_dot_product_attention_value_canonical       L^-1 n^(-3/4) | L^-1 n^(-3/4)  <- ['getitem_6']
+    contract  scaled_dot_product_attention_scores                L^-1 | L^-1 n^(-1/2)  <- ['scaled_dot_product_attention_operand0_canonical', 'scaled_dot_product_attention_key_canonical']
+    softmax   scaled_dot_product_attention_probs                 L^-1 | L^-1 n^(-1/2)  <- ['scaled_dot_product_attention_scores']
+    attend    scaled_dot_product_attention                       L^-1 n^(-3/4) | L^-1 n^(-3/4)  <- ['scaled_dot_product_attention_probs', 'scaled_dot_product_attention_value_canonical']
+    reshape   reshape_1                                          L^-1 n^(-3/4) | L^-1 n^(-3/4)  <- ['scaled_dot_product_attention']
+    linear    blocks.0.proj.weight                               L^-1 n^-1 | L^-1 n^-1  <- ['reshape_1']
+    bias      blocks.0.proj.bias                                 L^-1 n^-1 | L^-1 n^-1  <- ['blocks.0.proj.weight']
+    gain      mul                                                n^-1 | n^-1  <- ['blocks.0.proj.bias']
+    residual  add                                                n^-1 | n^-1  <- ['blocks.stream', 'mul']
+    norm      norm.weight                                        n^-1 | n^-1  <- ['add']
+    bias      norm.bias                                          n^-1 | n^-1  <- ['norm.weight']
+    reshape   getitem_7                                          n^-1 | n^-1  <- ['norm.bias']
+    linear    head.weight                                        1 | 1  <- ['getitem_7']
+    bias      head.bias                                          1 | 1  <- ['head.weight']
+  seconds 2
+===== SHAMPOO read=cls
+param                 shape      multiplier  init std  lr        eps            wd        1-beta1  1-beta2
+--------------------  ---------  ----------  --------  --------  -------------  --------  -------  -------
+emb.weight            n32 x f8   1           1         n^(1/2)   n^-1           n^(-1/2)  1        1
+emb.bias              n32        1           1         1         n^-1           1         1        1
+cls                   n32 x f1   1           1         n^(1/2)   n^-1           n^(-1/2)  1        1
+blocks.0.norm.weight  n32        1           1         1         L^-1 n^-1      1         1        1
+blocks.0.norm.bias    n32        1           0         1         L^-1 n^-1      1         1        1
+blocks.0.qkv.weight   n96 x n32  1           n^(-3/4)  n^(-1/4)  L^-2 n^(1/2)   n^(1/4)   1        1
+blocks.0.qkv.bias     n96        1           n^(-1/4)  n^(-1/4)  L^-1 n^(-5/4)  n^(1/4)   1        1
+blocks.0.proj.weight  n32 x n32  1           n^(-1/4)  n^(1/4)   L^-2 n^(-1/2)  n^(-1/4)  1        1
+blocks.0.proj.bias    n32        1           1         1         L^-1 n^-1      1         1        1
+blocks.0.gamma        n32        1           L^-1      L^-1      n^-1           L         1        1
+norm.weight           n32        1           1         1         n^-1           1         1        1
+norm.bias             n32        1           0         1         n^-1           1         1        1
+head.weight           f10 x n32  1           n^-1      n^(-1/2)  n              n^(1/2)   1        1
+head.bias             f10        1           1         1         1              1         1        1
+  emb.weight: grad[training]=n^-1 grad[init]=n^-1 eps_gradient=n^-1 onset ['n^-1', 'n^-1'] lower ['n^-1', 'n^-1']
+  emb.bias: grad[training]=n^-1 grad[init]=n^-1 eps_gradient=n^-1 onset ['n^-1', 'n^-1'] lower ['n^-1', 'n^-1']
+  cls: grad[training]=n^-1 grad[init]=n^-1 eps_gradient=n^-1 onset ['n^-1', 'n^-1'] lower ['n^-1', 'n^-1']
+  tensor gradients (training | init):
+    linear    emb.weight                                         n^-1 | n^-1  <- ['x']
+    bias      emb.bias                                           n^-1 | n^-1  <- ['emb.weight']
+    linear    cls                                                n^-1 | n^-1  <- ['cat_cls_ids']
+    concat    cat                                                n^-1 | n^-1  <- ['cls', 'emb.bias']
+    stream    blocks.stream                                      n^-1 | n^-1  <- ['cat']
+    norm      blocks.0.norm.weight                               L^-1 n^-1 | L^-1 n^-1  <- ['blocks.stream']
+    bias      blocks.0.norm.bias                                 L^-1 n^-1 | L^-1 n^-1  <- ['blocks.0.norm.weight']
+    linear    blocks.0.qkv.weight                                L^-1 n^(-3/4) | L^-1 n^(-3/4)  <- ['blocks.0.norm.bias']
+    bias      blocks.0.qkv.bias                                  L^-1 n^(-3/4) | L^-1 n^(-3/4)  <- ['blocks.0.qkv.weight']
+    reshape   reshape                                            L^-1 n^(-3/4) | L^-1 n^(-3/4)  <- ['blocks.0.qkv.bias']
+    reshape   getitem_4_layout                                   L^-1 n^(-3/4) | L^-1 n^(-5/4)  <- ['reshape']
+    reshape   getitem_4_layout_permute                           L^-1 n^(-3/4) | L^-1 n^(-5/4)  <- ['getitem_4_layout']
+    reshape   getitem_4                                          L^-1 n^(-3/4) | L^-1 n^(-5/4)  <- ['getitem_4_layout_permute']
+    reshape   getitem_5_layout                                   L^-1 n^(-3/4) | L^-1 n^(-5/4)  <- ['reshape']
+    reshape   getitem_5_layout_permute                           L^-1 n^(-3/4) | L^-1 n^(-5/4)  <- ['getitem_5_layout']
+    reshape   getitem_5                                          L^-1 n^(-3/4) | L^-1 n^(-5/4)  <- ['getitem_5_layout_permute']
+    reshape   getitem_6_layout                                   L^-1 n^(-3/4) | L^-1 n^(-3/4)  <- ['reshape']
+    reshape   getitem_6_layout_permute                           L^-1 n^(-3/4) | L^-1 n^(-3/4)  <- ['getitem_6_layout']
+    reshape   getitem_6                                          L^-1 n^(-3/4) | L^-1 n^(-3/4)  <- ['getitem_6_layout_permute']
+    reshape   scaled_dot_product_attention_operand0_canonical    L^-1 n^(-3/4) | L^-1 n^(-5/4)  <- ['getitem_4']
+    reshape   scaled_dot_product_attention_key_canonical         L^-1 n^(-3/4) | L^-1 n^(-5/4)  <- ['getitem_5']
+    reshape   scaled_dot_product_attention_value_canonical       L^-1 n^(-3/4) | L^-1 n^(-3/4)  <- ['getitem_6']
+    contract  scaled_dot_product_attention_scores                L^-1 | L^-1 n^(-1/2)  <- ['scaled_dot_product_attention_operand0_canonical', 'scaled_dot_product_attention_key_canonical']
+    softmax   scaled_dot_product_attention_probs                 L^-1 | L^-1 n^(-1/2)  <- ['scaled_dot_product_attention_scores']
+    attend    scaled_dot_product_attention                       L^-1 n^(-3/4) | L^-1 n^(-3/4)  <- ['scaled_dot_product_attention_probs', 'scaled_dot_product_attention_value_canonical']
+    reshape   reshape_1                                          L^-1 n^(-3/4) | L^-1 n^(-3/4)  <- ['scaled_dot_product_attention']
+    linear    blocks.0.proj.weight                               L^-1 n^-1 | L^-1 n^-1  <- ['reshape_1']
+    bias      blocks.0.proj.bias                                 L^-1 n^-1 | L^-1 n^-1  <- ['blocks.0.proj.weight']
+    gain      mul                                                n^-1 | n^-1  <- ['blocks.0.proj.bias']
+    residual  add                                                n^-1 | n^-1  <- ['blocks.stream', 'mul']
+    norm      norm.weight                                        n^-1 | n^-1  <- ['add']
+    bias      norm.bias                                          n^-1 | n^-1  <- ['norm.weight']
+    reshape   getitem_7                                          n^-1 | n^-1  <- ['norm.bias']
+    linear    head.weight                                        1 | 1  <- ['getitem_7']
+    bias      head.bias                                          1 | 1  <- ['head.weight']
+  seconds 2

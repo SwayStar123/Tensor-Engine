@@ -1,0 +1,12 @@
+engine SOAP     qkv.weight eps = n^(-1/4)   qkv.bias eps = n^(-5/4)   qkv.weight init = n^(-3/4)   proj.weight eps = n^(-1/4)
+engine MUON     qkv.weight eps = n^(1/4)   qkv.bias eps = n^(-5/4)   qkv.weight init = n^(-3/4)   proj.weight eps = n^(-1/4)
+engine SHAMPOO  qkv.weight eps = n^(1/2)   qkv.bias eps = n^(-5/4)   qkv.weight init = n^(-3/4)   proj.weight eps = n^(-1/2)
+measured at SOAP's init exponents {'inp.weight': 0.0, 'qkv.weight': -0.75, 'proj.weight': -0.25, 'head.weight': -1.0} widths (32, 64, 128, 256, 512), 6 seeds, step-1 gradient
+  qkv.weight sqrt(v_hat), rms of its 20 entries        width slope +0.292 +- 0.030
+  qkv.weight ||G||_F / sqrt(20), whole matrix          width slope +0.292 +- 0.030
+  qkv.weight ||G||_F / sqrt(20), value rows            width slope +0.292 +- 0.030
+  qkv.weight ||G||_F / sqrt(20), query rows            width slope -0.233 +- 0.034
+  qkv.bias gradient rms, value rows                    width slope -0.790 +- 0.031
+  qkv.bias gradient rms, query rows                    width slope -1.227 +- 0.039
+SOAP qkv.weight eps along width: engine -0.250, measured +0.292 +- 0.030
+MISMATCH

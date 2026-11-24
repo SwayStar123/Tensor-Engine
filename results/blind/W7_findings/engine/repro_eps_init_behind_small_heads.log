@@ -1,0 +1,20 @@
+loss = sum(exp(u) - u)
+  trunk.weight  init n^0  engine eps n^-1  measured init gradient n^(-1.50 +- 0.03)  MISS
+  trunk.bias    init n^0  engine eps n^-1  measured init gradient n^(-1.53 +- 0.05)  MISS
+  head.weight   init n^-1  engine eps n^0  measured init gradient n^(-0.51 +- 0.04)  MISS
+  head.bias     init n^0  engine eps n^0  measured init gradient n^(-0.49 +- 0.05)  MISS
+loss = sum(u - tanh(u))
+  trunk.weight  init n^0  engine eps n^-1  measured init gradient n^(-2.00 +- 0.05)  MISS
+  trunk.bias    init n^0  engine eps n^-1  measured init gradient n^(-1.99 +- 0.05)  MISS
+  head.weight   init n^-1  engine eps n^0  measured init gradient n^(-1.00 +- 0.05)  MISS
+  head.bias     init n^0  engine eps n^0  measured init gradient n^(-0.97 +- 0.04)  MISS
+loss = sum(exp(u))
+  trunk.weight  init n^0  engine eps n^-1  measured init gradient n^(-0.99 +- 0.01)  ok
+  trunk.bias    init n^0  engine eps n^-1  measured init gradient n^(-0.99 +- 0.01)  ok
+  head.weight   init n^-1  engine eps n^0  measured init gradient n^(+0.01 +- 0.00)  ok
+  head.bias     init n^0  engine eps n^0  measured init gradient n^(-0.00 +- 0.00)  ok
+loss = sum(u ** 2)
+  trunk.weight  init n^0  engine eps n^-3/2  measured init gradient n^(-1.50 +- 0.03)  ok
+  trunk.bias    init n^0  engine eps n^-3/2  measured init gradient n^(-1.53 +- 0.05)  ok
+  head.weight   init n^-1  engine eps n^-1/2  measured init gradient n^(-0.51 +- 0.04)  ok
+  head.bias     init n^0  engine eps n^-1/2  measured init gradient n^(-0.49 +- 0.05)  ok

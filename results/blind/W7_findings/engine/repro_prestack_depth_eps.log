@@ -1,0 +1,17 @@
+read=cls  engine ADAM     eps: emb.weight n^-1   emb.bias n^-1   cls n^-1
+read=cls  engine SOAP     eps: emb.weight n^(-1/2)   emb.bias n^-1   cls n^(-1/2)
+read=cls  engine MUON     eps: emb.weight n^(-1/2)   emb.bias n^-1   cls n^(-1/2)
+read=cls  engine SHAMPOO  eps: emb.weight n^-1   emb.bias n^-1   cls n^-1
+read=cls  measured at the engine's init depth exponents (nonzero: {'blocks.0.gamma': -1.0}), width 64, depths (1, 2, 4, 8, 16, 32), 6 seeds
+read=cls  emb.weight step-1 gradient rms depth slope: engine +0.000, measured -0.493 +- 0.030
+read=cls  emb.bias   step-1 gradient rms depth slope: engine +0.000, measured -0.526 +- 0.039
+read=cls  cls        step-1 gradient rms depth slope: engine +0.000, measured -0.043 +- 0.035
+read=mean engine ADAM     eps: emb.weight n^-1   emb.bias n^-1   cls n^-1
+read=mean engine SOAP     eps: emb.weight n^(-1/2)   emb.bias n^-1   cls n^(-1/2)
+read=mean engine MUON     eps: emb.weight n^(-1/2)   emb.bias n^-1   cls n^(-1/2)
+read=mean engine SHAMPOO  eps: emb.weight n^-1   emb.bias n^-1   cls n^-1
+read=mean measured at the engine's init depth exponents (nonzero: {'blocks.0.gamma': -1.0}), width 64, depths (1, 2, 4, 8, 16, 32), 6 seeds
+read=mean emb.weight step-1 gradient rms depth slope: engine +0.000, measured -0.011 +- 0.026
+read=mean emb.bias   step-1 gradient rms depth slope: engine +0.000, measured -0.026 +- 0.035
+read=mean cls        step-1 gradient rms depth slope: engine +0.000, measured -0.037 +- 0.034
+MISMATCH

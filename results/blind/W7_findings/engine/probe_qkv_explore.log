@@ -1,0 +1,168 @@
+===== SOAP
+param        shape      multiplier  init std  lr        eps       wd        1-beta1  1-beta2
+-----------  ---------  ----------  --------  --------  --------  --------  -------  -------
+inp.weight   n32 x f8   1           1         n^(1/2)   n^(-1/2)  n^(-1/2)  1        1
+inp.bias     n32        1           1         1         n^-1      1         1        1
+qkv.weight   n96 x n32  1           n^(-3/4)  n^(-1/4)  n^(-1/4)  n^(1/4)   1        1
+qkv.bias     n96        1           n^(-1/4)  n^(-1/4)  n^(-5/4)  n^(1/4)   1        1
+proj.weight  n32 x n32  1           n^(-1/4)  n^(1/4)   n^(-1/4)  n^(-1/4)  1        1
+proj.bias    n32        1           1         1         n^-1      1         1        1
+head.weight  f10 x n32  1           n^-1      n^(-1/2)  n^(1/2)   n^(1/2)   1        1
+head.bias    f10        1           1         1         1         1         1        1
+  qkv.weight: transform Rotated row_blocks=None whole_matrix_eps=False
+    grad[training]=n^(-3/4)  grad[other]=n^(-3/4)  eps_gradient=n^(-5/4)
+    slices at training: ['n^(-3/4)', 'n^(-3/4)', 'n^(-3/4)']
+    slices at init: ['n^(-5/4)', 'n^(-5/4)', 'n^(-3/4)']
+    slice_steps: ['n^(-5/4)', 'n^(-3/4)', 'n^(-5/4)', 'n^(-5/4)', 'n^(-5/4)', 'n^(-3/4)', 'n^(-5/4)', 'n^(-5/4)', 'n^(-3/4)', 'n^(-3/4)', 'n^(-3/4)', 'n^(-3/4)']
+    onset grads: ['n^(-3/4)', 'n^(-3/4)'] lower ['n^(-3/4)', 'n^(-3/4)']
+    transform.eps(whole n^(-3/4), fi=n, fo=n) = n^(1/4)
+    transform.eps(eps_gradient n^(-5/4), fi=n, fo=n) = n^(-1/4)
+  qkv.bias: transform Elementwise row_blocks='own' whole_matrix_eps=False
+    grad[training]=n^(-3/4)  grad[other]=n^(-3/4)  eps_gradient=n^(-5/4)
+    slices at training: ['n^(-3/4)', 'None', 'n^(-3/4)']
+    slices at init: ['n^(-5/4)', 'None', 'n^(-3/4)']
+    slice_steps: ['n^(-5/4)', 'n^(-3/4)', 'n^(-5/4)', 'n^(-5/4)', 'n^(-3/4)', 'n^(-3/4)', 'n^(-3/4)', 'n^(-3/4)']
+    onset grads: ['n^(-3/4)', 'n^(-3/4)'] lower ['n^(-3/4)', 'n^(-3/4)']
+    transform.eps(whole n^(-3/4), fi=1, fo=n) = n^(-3/4)
+    transform.eps(eps_gradient n^(-5/4), fi=1, fo=n) = n^(-5/4)
+  proj.weight: transform Rotated row_blocks=None whole_matrix_eps=False
+    grad[training]=n^(-5/4)  grad[other]=n^(-5/4)  eps_gradient=n^(-5/4)
+    slices at training: []
+    slices at init: []
+    slice_steps: []
+    onset grads: ['n^(-5/4)', 'n^(-5/4)'] lower ['n^(-5/4)', 'n^(-5/4)']
+    transform.eps(whole n^(-5/4), fi=n, fo=n) = n^(-1/4)
+    transform.eps(eps_gradient n^(-5/4), fi=n, fo=n) = n^(-1/4)
+===== MUON
+param        shape      multiplier  init std  lr        eps       wd        1-beta1  1-beta2
+-----------  ---------  ----------  --------  --------  --------  --------  -------  -------
+inp.weight   n32 x f8   1           1         n^(1/2)   n^(-1/2)  n^(-1/2)  1        1
+inp.bias     n32        1           1         1         n^-1      1         1        1
+qkv.weight   n96 x n32  1           n^(-3/4)  n^(-1/4)  n^(1/4)   n^(1/4)   1        1
+qkv.bias     n96        1           n^(-1/4)  n^(-1/4)  n^(-5/4)  n^(1/4)   1        1
+proj.weight  n32 x n32  1           n^(-1/4)  n^(1/4)   n^(-1/4)  n^(-1/4)  1        1
+proj.bias    n32        1           1         1         n^-1      1         1        1
+head.weight  f10 x n32  1           n^-1      n^(-1/2)  n^(1/2)   n^(1/2)   1        1
+head.bias    f10        1           1         1         1         1         1        1
+  qkv.weight: transform Orthogonal row_blocks='spanned_band' whole_matrix_eps=True
+    grad[training]=n^(-3/4)  grad[other]=n^(-3/4)  eps_gradient=n^(-3/4)
+    slices at training: ['n^(-3/4)', 'n^(-3/4)', 'n^(-3/4)']
+    slices at init: ['n^(-5/4)', 'n^(-5/4)', 'n^(-3/4)']
+    slice_steps: ['n^(-5/4)', 'n^(-3/4)', 'n^(-5/4)', 'n^(-5/4)', 'n^(-5/4)', 'n^(-3/4)', 'n^(-5/4)', 'n^(-5/4)', 'n^(-3/4)', 'n^(-3/4)', 'n^(-3/4)', 'n^(-3/4)']
+    onset grads: ['n^(-3/4)', 'n^(-3/4)'] lower ['n^(-3/4)', 'n^(-3/4)']
+    transform.eps(whole n^(-3/4), fi=n, fo=n) = n^(1/4)
+    transform.eps(eps_gradient n^(-3/4), fi=n, fo=n) = n^(1/4)
+  qkv.bias: transform Elementwise row_blocks='own' whole_matrix_eps=False
+    grad[training]=n^(-3/4)  grad[other]=n^(-3/4)  eps_gradient=n^(-5/4)
+    slices at training: ['n^(-3/4)', 'None', 'n^(-3/4)']
+    slices at init: ['n^(-5/4)', 'None', 'n^(-3/4)']
+    slice_steps: ['n^(-5/4)', 'n^(-3/4)', 'n^(-5/4)', 'n^(-5/4)', 'n^(-3/4)', 'n^(-3/4)', 'n^(-3/4)', 'n^(-3/4)']
+    onset grads: ['n^(-3/4)', 'n^(-3/4)'] lower ['n^(-3/4)', 'n^(-3/4)']
+    transform.eps(whole n^(-3/4), fi=1, fo=n) = n^(-3/4)
+    transform.eps(eps_gradient n^(-5/4), fi=1, fo=n) = n^(-5/4)
+  proj.weight: transform Orthogonal row_blocks='spanned_band' whole_matrix_eps=True
+    grad[training]=n^(-5/4)  grad[other]=n^(-5/4)  eps_gradient=n^(-5/4)
+    slices at training: []
+    slices at init: []
+    slice_steps: []
+    onset grads: ['n^(-5/4)', 'n^(-5/4)'] lower ['n^(-5/4)', 'n^(-5/4)']
+    transform.eps(whole n^(-5/4), fi=n, fo=n) = n^(-1/4)
+    transform.eps(eps_gradient n^(-5/4), fi=n, fo=n) = n^(-1/4)
+===== SHAMPOO
+param        shape      multiplier  init std  lr        eps       wd        1-beta1  1-beta2
+-----------  ---------  ----------  --------  --------  --------  --------  -------  -------
+inp.weight   n32 x f8   1           1         n^(1/2)   n^-1      n^(-1/2)  1        1
+inp.bias     n32        1           1         1         n^-1      1         1        1
+qkv.weight   n96 x n32  1           n^(-3/4)  n^(-1/4)  n^(1/2)   n^(1/4)   1        1
+qkv.bias     n96        1           n^(-1/4)  n^(-1/4)  n^(-5/4)  n^(1/4)   1        1
+proj.weight  n32 x n32  1           n^(-1/4)  n^(1/4)   n^(-1/2)  n^(-1/4)  1        1
+proj.bias    n32        1           1         1         n^-1      1         1        1
+head.weight  f10 x n32  1           n^-1      n^(-1/2)  n         n^(1/2)   1        1
+head.bias    f10        1           1         1         1         1         1        1
+  qkv.weight: transform Kronecker row_blocks='spanned' whole_matrix_eps=True
+    grad[training]=n^(-3/4)  grad[other]=n^(-3/4)  eps_gradient=n^(-3/4)
+    slices at training: ['n^(-3/4)', 'n^(-3/4)', 'n^(-3/4)']
+    slices at init: ['n^(-5/4)', 'n^(-5/4)', 'n^(-3/4)']
+    slice_steps: ['n^(-5/4)', 'n^(-3/4)', 'n^(-5/4)', 'n^(-5/4)', 'n^(-5/4)', 'n^(-3/4)', 'n^(-5/4)', 'n^(-5/4)', 'n^(-3/4)', 'n^(-3/4)', 'n^(-3/4)', 'n^(-3/4)']
+    onset grads: ['n^(-3/4)', 'n^(-3/4)'] lower ['n^(-3/4)', 'n^(-3/4)']
+    transform.eps(whole n^(-3/4), fi=n, fo=n) = n^(1/2)
+    transform.eps(eps_gradient n^(-3/4), fi=n, fo=n) = n^(1/2)
+  qkv.bias: transform Elementwise row_blocks='own' whole_matrix_eps=False
+    grad[training]=n^(-3/4)  grad[other]=n^(-3/4)  eps_gradient=n^(-5/4)
+    slices at training: ['n^(-3/4)', 'None', 'n^(-3/4)']
+    slices at init: ['n^(-5/4)', 'None', 'n^(-3/4)']
+    slice_steps: ['n^(-5/4)', 'n^(-3/4)', 'n^(-5/4)', 'n^(-5/4)', 'n^(-3/4)', 'n^(-3/4)', 'n^(-3/4)', 'n^(-3/4)']
+    onset grads: ['n^(-3/4)', 'n^(-3/4)'] lower ['n^(-3/4)', 'n^(-3/4)']
+    transform.eps(whole n^(-3/4), fi=1, fo=n) = n^(-3/4)
+    transform.eps(eps_gradient n^(-5/4), fi=1, fo=n) = n^(-5/4)
+  proj.weight: transform Kronecker row_blocks='spanned' whole_matrix_eps=True
+    grad[training]=n^(-5/4)  grad[other]=n^(-5/4)  eps_gradient=n^(-5/4)
+    slices at training: []
+    slices at init: []
+    slice_steps: []
+    onset grads: ['n^(-5/4)', 'n^(-5/4)'] lower ['n^(-5/4)', 'n^(-5/4)']
+    transform.eps(whole n^(-5/4), fi=n, fo=n) = n^(-1/2)
+    transform.eps(eps_gradient n^(-5/4), fi=n, fo=n) = n^(-1/2)
+===== graph
+  Op linear inp.weight <- ['x'] param=inp.weight
+  Op bias inp.bias <- ['inp.weight'] param=inp.bias
+  Op linear qkv.weight <- ['inp.bias'] param=qkv.weight
+  Op bias qkv.bias <- ['qkv.weight'] param=qkv.bias
+  Op reshape reshape <- ['qkv.bias'] param=None
+  Op reshape getitem_3_layout <- ['reshape'] param=None
+  Op reshape getitem_3_layout_permute <- ['getitem_3_layout'] param=None
+  Op reshape getitem_3 <- ['getitem_3_layout_permute'] param=None
+  Op reshape getitem_4_layout <- ['reshape'] param=None
+  Op reshape getitem_4_layout_permute <- ['getitem_4_layout'] param=None
+  Op reshape getitem_4 <- ['getitem_4_layout_permute'] param=None
+  Op reshape getitem_5_layout <- ['reshape'] param=None
+  Op reshape getitem_5_layout_permute <- ['getitem_5_layout'] param=None
+  Op reshape getitem_5 <- ['getitem_5_layout_permute'] param=None
+  Op reshape scaled_dot_product_attention_operand0_canonical <- ['getitem_3'] param=None
+  Op reshape scaled_dot_product_attention_key_canonical <- ['getitem_4'] param=None
+  Op reshape scaled_dot_product_attention_value_canonical <- ['getitem_5'] param=None
+  Op contract scaled_dot_product_attention_scores <- ['scaled_dot_product_attention_operand0_canonical', 'scaled_dot_product_attention_key_canonical'] param=None
+  Op softmax scaled_dot_product_attention_probs <- ['scaled_dot_product_attention_scores'] param=None
+  Op attend scaled_dot_product_attention <- ['scaled_dot_product_attention_probs', 'scaled_dot_product_attention_value_canonical'] param=None
+  Op reshape reshape_1 <- ['scaled_dot_product_attention'] param=None
+  Op linear proj.weight <- ['reshape_1'] param=proj.weight
+  Op bias proj.bias <- ['proj.weight'] param=proj.bias
+  Op add add <- ['inp.bias', 'proj.bias'] param=None
+  Op reshape getitem_6 <- ['add'] param=None
+  Op linear head.weight <- ['getitem_6'] param=head.weight
+  Op bias head.bias <- ['head.weight'] param=head.bias
+===== SOAP, probe-side counterfactual Rotated.row_blocks = SPANNED (as Kronecker declares)
+param        shape      multiplier  init std  lr        eps       wd        1-beta1  1-beta2
+-----------  ---------  ----------  --------  --------  --------  --------  -------  -------
+inp.weight   n32 x f8   1           1         n^(1/2)   n^(-1/2)  n^(-1/2)  1        1
+inp.bias     n32        1           1         1         n^-1      1         1        1
+qkv.weight   n96 x n32  1           n^(-3/4)  n^(-1/4)  n^(1/4)   n^(1/4)   1        1
+qkv.bias     n96        1           n^(-1/4)  n^(-1/4)  n^(-5/4)  n^(1/4)   1        1
+proj.weight  n32 x n32  1           n^(-1/4)  n^(1/4)   n^(-1/4)  n^(-1/4)  1        1
+proj.bias    n32        1           1         1         n^-1      1         1        1
+head.weight  f10 x n32  1           n^-1      n^(-1/2)  n^(1/2)   n^(1/2)   1        1
+head.bias    f10        1           1         1         1         1         1        1
+  qkv.weight: transform Rotated row_blocks='spanned' whole_matrix_eps=True
+    grad[training]=n^(-3/4)  grad[other]=n^(-3/4)  eps_gradient=n^(-3/4)
+    slices at training: ['n^(-3/4)', 'n^(-3/4)', 'n^(-3/4)']
+    slices at init: ['n^(-5/4)', 'n^(-5/4)', 'n^(-3/4)']
+    slice_steps: ['n^(-5/4)', 'n^(-3/4)', 'n^(-5/4)', 'n^(-5/4)', 'n^(-5/4)', 'n^(-3/4)', 'n^(-5/4)', 'n^(-5/4)', 'n^(-3/4)', 'n^(-3/4)', 'n^(-3/4)', 'n^(-3/4)']
+    onset grads: ['n^(-3/4)', 'n^(-3/4)'] lower ['n^(-3/4)', 'n^(-3/4)']
+    transform.eps(whole n^(-3/4), fi=n, fo=n) = n^(1/4)
+    transform.eps(eps_gradient n^(-3/4), fi=n, fo=n) = n^(1/4)
+  qkv.bias: transform Elementwise row_blocks='own' whole_matrix_eps=False
+    grad[training]=n^(-3/4)  grad[other]=n^(-3/4)  eps_gradient=n^(-5/4)
+    slices at training: ['n^(-3/4)', 'None', 'n^(-3/4)']
+    slices at init: ['n^(-5/4)', 'None', 'n^(-3/4)']
+    slice_steps: ['n^(-5/4)', 'n^(-3/4)', 'n^(-5/4)', 'n^(-5/4)', 'n^(-3/4)', 'n^(-3/4)', 'n^(-3/4)', 'n^(-3/4)']
+    onset grads: ['n^(-3/4)', 'n^(-3/4)'] lower ['n^(-3/4)', 'n^(-3/4)']
+    transform.eps(whole n^(-3/4), fi=1, fo=n) = n^(-3/4)
+    transform.eps(eps_gradient n^(-5/4), fi=1, fo=n) = n^(-5/4)
+  proj.weight: transform Rotated row_blocks='spanned' whole_matrix_eps=True
+    grad[training]=n^(-5/4)  grad[other]=n^(-5/4)  eps_gradient=n^(-5/4)
+    slices at training: []
+    slices at init: []
+    slice_steps: []
+    onset grads: ['n^(-5/4)', 'n^(-5/4)'] lower ['n^(-5/4)', 'n^(-5/4)']
+    transform.eps(whole n^(-5/4), fi=n, fo=n) = n^(-1/4)
+    transform.eps(eps_gradient n^(-5/4), fi=n, fo=n) = n^(-1/4)

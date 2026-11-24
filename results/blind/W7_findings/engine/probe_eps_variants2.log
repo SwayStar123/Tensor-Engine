@@ -1,0 +1,220 @@
+===== square
+trunk.weight  init 1         eps n^(-3/2)  | grad training n^-1 init n^-1 | onset ['n^(-3/2)', 'n^-1', 'n^(-3/2)', 'n^-1']
+trunk.bias    init None      eps n^(-3/2)  | grad training n^-1 init n^-1 | onset ['n^(-3/2)', 'n^-1', 'n^(-3/2)', 'n^-1']
+norm.weight   init 1         eps n^(-3/2)  | grad training n^-1 init n^-1 | onset ['n^(-3/2)', 'n^-1', 'n^(-3/2)', 'n^-1']
+norm.bias     init None      eps n^(-3/2)  | grad training n^-1 init n^-1 | onset ['n^(-3/2)', 'n^-1', 'n^(-3/2)', 'n^-1']
+lv.weight     init n^-1      eps n^(-1/2)  | grad training 1 init 1 | onset ['n^(-1/2)', '1', 'n^(-1/2)', '1']
+lv.bias       init None      eps n^(-1/2)  | grad training 1 init 1 | onset ['n^(-1/2)', '1', 'n^(-1/2)', '1']
+  forward(training): lv_1=n^(-1/2), lv_1_bias=1, pow_2=1, sum_3=1, sum_4=1, add_1=1
+  onset.init_forward: lv_1=n^(-1/2), lv_1_bias=n^(-1/2), pow_2=n^-1, sum_3=n^-1, sum_4=1, add_1=1, mu.bias=None, lv.bias=None
+  grad(init-scale): lv_1=1, lv_1_bias=1, pow_2=1, sum_3=1, sum_4=1, add_1=1
+  onset step-1 tensor_grad: lv_1=n^(-1/2), lv_1_bias=n^(-1/2), pow_2=1, sum_3=1, sum_4=1, add_1=1
+  stated: ['pow_2, sum_3: ops reading operands that ']
+===== exp_only
+trunk.weight  init 1         eps n^-1      | grad training n^-1 init n^-1 | onset ['n^-1', 'n^-1', 'n^-1', 'n^-1']
+trunk.bias    init None      eps n^-1      | grad training n^-1 init n^-1 | onset ['n^-1', 'n^-1', 'n^-1', 'n^-1']
+norm.weight   init 1         eps n^-1      | grad training n^-1 init n^-1 | onset ['n^-1', 'n^-1', 'n^-1', 'n^-1']
+norm.bias     init None      eps n^-1      | grad training n^-1 init n^-1 | onset ['n^-1', 'n^-1', 'n^-1', 'n^-1']
+lv.weight     init n^-1      eps 1         | grad training 1 init 1 | onset ['1', '1', '1', '1']
+lv.bias       init None      eps 1         | grad training 1 init 1 | onset ['1', '1', '1', '1']
+  forward(training): truediv=1, tanh=1, mul=1, exp_1=1, sum_3=1, sum_4=1, add_1=1
+  onset.init_forward: truediv=n^(-1/2), tanh=n^(-1/2), mul=n^(-1/2), exp_1=1, sum_3=1, sum_4=1, add_1=1, mu.bias=None, lv.bias=n^(-1/2)
+  grad(init-scale): truediv=1, tanh=1, mul=1, exp_1=1, sum_3=1, sum_4=1, add_1=1
+  onset step-1 tensor_grad: truediv=1, tanh=1, mul=1, exp_1=1, sum_3=1, sum_4=1, add_1=1
+  stated: ['sum_3: ops reading operands that share a']
+===== exp_minus_u
+trunk.weight  init 1         eps n^-1      | grad training n^-1 init n^-1 | onset ['n^-1', 'n^-1', 'n^-1', 'n^-1']
+trunk.bias    init None      eps n^-1      | grad training n^-1 init n^-1 | onset ['n^-1', 'n^-1', 'n^-1', 'n^-1']
+norm.weight   init 1         eps n^-1      | grad training n^-1 init n^-1 | onset ['n^-1', 'n^-1', 'n^-1', 'n^-1']
+norm.bias     init None      eps n^-1      | grad training n^-1 init n^-1 | onset ['n^-1', 'n^-1', 'n^-1', 'n^-1']
+lv.weight     init n^-1      eps 1         | grad training 1 init 1 | onset ['1', '1', '1', '1']
+lv.bias       init None      eps 1         | grad training 1 init 1 | onset ['1', '1', '1', '1']
+  forward(training): truediv=1, tanh=1, mul=1, exp_1=1, sub_1_scaled=1, sub_1=1, sum_3=1, sum_4=1, add_1=1
+  onset.init_forward: truediv=n^(-1/2), tanh=n^(-1/2), mul=n^(-1/2), exp_1=1, sub_1_scaled=n^(-1/2), sub_1=1, sum_3=1, sum_4=1, add_1=1, mu.bias=None, lv.bias=n^(-1/2)
+  grad(init-scale): truediv=1, tanh=1, mul=1, exp_1=1, sub_1_scaled=1, sub_1=1, sum_3=1, sum_4=1, add_1=1
+  onset step-1 tensor_grad: truediv=1, tanh=1, mul=1, exp_1=1, sub_1_scaled=1, sub_1=1, sum_3=1, sum_4=1, add_1=1
+  stated: ['sub_1, sum_3: ops reading operands that ']
+===== cosh
+trunk.weight  init 1         eps n^-1      | grad training n^-1 init n^-1 | onset ['n^-1', 'n^-1', 'n^-1', 'n^-1']
+trunk.bias    init None      eps n^-1      | grad training n^-1 init n^-1 | onset ['n^-1', 'n^-1', 'n^-1', 'n^-1']
+norm.weight   init 1         eps n^-1      | grad training n^-1 init n^-1 | onset ['n^-1', 'n^-1', 'n^-1', 'n^-1']
+norm.bias     init None      eps n^-1      | grad training n^-1 init n^-1 | onset ['n^-1', 'n^-1', 'n^-1', 'n^-1']
+lv.weight     init n^-1      eps 1         | grad training 1 init 1 | onset ['1', '1', '1', '1']
+lv.bias       init None      eps 1         | grad training 1 init 1 | onset ['1', '1', '1', '1']
+  forward(training): truediv=1, tanh=1, mul=1, exp_1=1, neg=1, exp_2=1, add_1=1, sum_3=1, sum_4=1, add_2=1
+  onset.init_forward: truediv=n^(-1/2), tanh=n^(-1/2), mul=n^(-1/2), exp_1=1, neg=n^(-1/2), exp_2=1, add_1=1, sum_3=1, sum_4=1, add_2=1, mu.bias=None, lv.bias=n^(-1/2)
+  grad(init-scale): truediv=1, tanh=1, mul=1, exp_1=1, neg=1, exp_2=1, add_1=1, sum_3=1, sum_4=1, add_2=1
+  onset step-1 tensor_grad: truediv=1, tanh=1, mul=1, exp_1=1, neg=1, exp_2=1, add_1=1, sum_3=1, sum_4=1, add_2=1
+  stated: ['add_1, sum_3: ops reading operands that ']
+===== tanh_square
+trunk.weight  init 1         eps n^(-3/2)  | grad training n^-1 init n^-1 | onset ['n^(-3/2)', 'n^-1', 'n^(-3/2)', 'n^-1']
+trunk.bias    init None      eps n^(-3/2)  | grad training n^-1 init n^-1 | onset ['n^(-3/2)', 'n^-1', 'n^(-3/2)', 'n^-1']
+norm.weight   init 1         eps n^(-3/2)  | grad training n^-1 init n^-1 | onset ['n^(-3/2)', 'n^-1', 'n^(-3/2)', 'n^-1']
+norm.bias     init None      eps n^(-3/2)  | grad training n^-1 init n^-1 | onset ['n^(-3/2)', 'n^-1', 'n^(-3/2)', 'n^-1']
+lv.weight     init n^-1      eps n^(-1/2)  | grad training 1 init 1 | onset ['n^(-1/2)', '1', 'n^(-1/2)', '1']
+lv.bias       init None      eps n^(-1/2)  | grad training 1 init 1 | onset ['n^(-1/2)', '1', 'n^(-1/2)', '1']
+  forward(training): truediv=1, tanh=1, mul=1, pow_2=1, sum_3=1, sum_4=1, add_1=1
+  onset.init_forward: truediv=n^(-1/2), tanh=n^(-1/2), mul=n^(-1/2), pow_2=n^-1, sum_3=n^-1, sum_4=1, add_1=1, mu.bias=None, lv.bias=n^(-1/2)
+  grad(init-scale): truediv=1, tanh=1, mul=1, pow_2=1, sum_3=1, sum_4=1, add_1=1
+  onset step-1 tensor_grad: truediv=n^(-1/2), tanh=n^(-1/2), mul=n^(-1/2), pow_2=1, sum_3=1, sum_4=1, add_1=1
+  stated: ['pow_2, sum_3: ops reading operands that ']
+===== raw_minus_tanh
+trunk.weight  init 1         eps n^-1      | grad training n^-1 init n^-1 | onset ['n^-1', 'n^-1', 'n^-1', 'n^-1']
+trunk.bias    init None      eps n^-1      | grad training n^-1 init n^-1 | onset ['n^-1', 'n^-1', 'n^-1', 'n^-1']
+norm.weight   init 1         eps n^-1      | grad training n^-1 init n^-1 | onset ['n^-1', 'n^-1', 'n^-1', 'n^-1']
+norm.bias     init None      eps n^-1      | grad training n^-1 init n^-1 | onset ['n^-1', 'n^-1', 'n^-1', 'n^-1']
+lv.weight     init n^-1      eps 1         | grad training 1 init 1 | onset ['1', '1', '1', '1']
+lv.bias       init None      eps 1         | grad training 1 init 1 | onset ['1', '1', '1', '1']
+  forward(training): truediv=1, tanh=1, mul=1, lv_1=n^(-1/2), lv_1_bias=1, sub_1_scaled=1, sub_1=1, sum_3=1, sum_4=1, add_1=1
+  onset.init_forward: truediv=n^(-1/2), tanh=n^(-1/2), mul=n^(-1/2), lv_1=n^(-1/2), lv_1_bias=n^(-1/2), sub_1_scaled=n^(-1/2), sub_1=n^(-1/2), sum_3=n^(-1/2), sum_4=1, add_1=1, mu.bias=None, lv.bias=n^(-1/2)
+  grad(init-scale): truediv=1, tanh=1, mul=1, lv_1=1, lv_1_bias=1, sub_1_scaled=1, sub_1=1, sum_3=1, sum_4=1, add_1=1
+  onset step-1 tensor_grad: truediv=1, tanh=1, mul=1, lv_1=1, lv_1_bias=1, sub_1_scaled=1, sub_1=1, sum_3=1, sum_4=1, add_1=1
+  stated: ['sub_1, sum_3: ops reading operands that ']
+===== exp_minus_raw
+trunk.weight  init 1         eps n^-1      | grad training n^-1 init n^-1 | onset ['n^-1', 'n^-1', 'n^-1', 'n^-1']
+trunk.bias    init None      eps n^-1      | grad training n^-1 init n^-1 | onset ['n^-1', 'n^-1', 'n^-1', 'n^-1']
+norm.weight   init 1         eps n^-1      | grad training n^-1 init n^-1 | onset ['n^-1', 'n^-1', 'n^-1', 'n^-1']
+norm.bias     init None      eps n^-1      | grad training n^-1 init n^-1 | onset ['n^-1', 'n^-1', 'n^-1', 'n^-1']
+lv.weight     init n^-1      eps 1         | grad training 1 init 1 | onset ['1', '1', '1', '1']
+lv.bias       init None      eps 1         | grad training 1 init 1 | onset ['1', '1', '1', '1']
+  forward(training): truediv=1, tanh=1, mul=1, lv_1=n^(-1/2), lv_1_bias=1, exp_1=1, sub_1_scaled=1, sub_1=1, sum_3=1, sum_4=1, add_1=1
+  onset.init_forward: truediv=n^(-1/2), tanh=n^(-1/2), mul=n^(-1/2), lv_1=n^(-1/2), lv_1_bias=n^(-1/2), exp_1=1, sub_1_scaled=n^(-1/2), sub_1=1, sum_3=1, sum_4=1, add_1=1, mu.bias=None, lv.bias=n^(-1/2)
+  grad(init-scale): truediv=1, tanh=1, mul=1, lv_1=1, lv_1_bias=1, exp_1=1, sub_1_scaled=1, sub_1=1, sum_3=1, sum_4=1, add_1=1
+  onset step-1 tensor_grad: truediv=1, tanh=1, mul=1, lv_1=1, lv_1_bias=1, exp_1=1, sub_1_scaled=1, sub_1=1, sum_3=1, sum_4=1, add_1=1
+  stated: ['sub_1, sum_3: ops reading operands that ']
+===== kl_both
+trunk.weight  init 1         eps n^-1      | grad training n^-1 init n^-1 | onset ['n^-1', 'n^-1', 'n^-1', 'n^-1']
+trunk.bias    init None      eps n^-1      | grad training n^-1 init n^-1 | onset ['n^-1', 'n^-1', 'n^-1', 'n^-1']
+norm.weight   init 1         eps n^-1      | grad training n^-1 init n^-1 | onset ['n^-1', 'n^-1', 'n^-1', 'n^-1']
+norm.bias     init None      eps n^-1      | grad training n^-1 init n^-1 | onset ['n^-1', 'n^-1', 'n^-1', 'n^-1']
+mu.weight     init n^-1      eps n^(-1/2)  | grad training 1 init 1 | onset ['n^(-1/2)', '1', 'n^(-1/2)', '1']
+mu.bias       init None      eps n^(-1/2)  | grad training 1 init 1 | onset ['n^(-1/2)', '1', 'n^(-1/2)', '1']
+lv.weight     init n^-1      eps 1         | grad training 1 init 1 | onset ['1', '1', '1', '1']
+lv.bias       init None      eps 1         | grad training 1 init 1 | onset ['1', '1', '1', '1']
+  forward(training): truediv=1, tanh=1, mul=1, pow_1=1, sum_1=1, add=1, exp=1, sub_scaled=1, sub=1, sum_2=1, add_1=1, sum_3=1, add_2=1
+  onset.init_forward: truediv=n^(-1/2), tanh=n^(-1/2), mul=n^(-1/2), pow_1=n^-1, sum_1=n^-1, add=1, exp=1, sub_scaled=1, sub=1, sum_2=1, add_1=1, sum_3=1, add_2=1, mu.bias=n^(-1/2), lv.bias=n^(-1/2)
+  grad(init-scale): truediv=1, tanh=1, mul=1, pow_1=1, sum_1=1, add=1, exp=1, sub_scaled=1, sub=1, sum_2=1, add_1=1, sum_3=1, add_2=1
+  onset step-1 tensor_grad: truediv=1, tanh=1, mul=1, pow_1=1, sum_1=1, add=1, exp=1, sub_scaled=1, sub=1, sum_2=1, add_1=1, sum_3=1, add_2=1
+  stated: ['pow_1, sum_1, sub, sum_2: ops reading op']
+===== kl_joint
+trunk.weight  init 1         eps n^-1      | grad training n^-1 init n^-1 | onset ['n^-1', 'n^-1', 'n^-1', 'n^-1']
+trunk.bias    init None      eps n^-1      | grad training n^-1 init n^-1 | onset ['n^-1', 'n^-1', 'n^-1', 'n^-1']
+norm.weight   init 1         eps n^-1      | grad training n^-1 init n^-1 | onset ['n^-1', 'n^-1', 'n^-1', 'n^-1']
+norm.bias     init None      eps n^-1      | grad training n^-1 init n^-1 | onset ['n^-1', 'n^-1', 'n^-1', 'n^-1']
+mu.weight     init n^-1      eps n^(-1/2)  | grad training 1 init 1 | onset ['n^(-1/2)', '1', 'n^(-1/2)', '1']
+mu.bias       init None      eps n^(-1/2)  | grad training 1 init 1 | onset ['n^(-1/2)', '1', 'n^(-1/2)', '1']
+lv.weight     init n^-1      eps 1         | grad training 1 init 1 | onset ['1', '1', '1', '1']
+lv.bias       init None      eps 1         | grad training 1 init 1 | onset ['1', '1', '1', '1']
+  forward(training): truediv=1, tanh=1, mul=1, add_1=1, pow_2=1, sub_1_scaled=1, sub_1=1, exp_1=1, sub_2_scaled=1, sub_2=1, sum_3=1, sum_4=1, add_2=1
+  onset.init_forward: truediv=n^(-1/2), tanh=n^(-1/2), mul=n^(-1/2), add_1=1, pow_2=n^-1, sub_1_scaled=n^-1, sub_1=1, exp_1=1, sub_2_scaled=1, sub_2=1, sum_3=1, sum_4=1, add_2=1, mu.bias=n^(-1/2), lv.bias=n^(-1/2)
+  grad(init-scale): truediv=1, tanh=1, mul=1, add_1=1, pow_2=1, sub_1_scaled=1, sub_1=1, exp_1=1, sub_2_scaled=1, sub_2=1, sum_3=1, sum_4=1, add_2=1
+  onset step-1 tensor_grad: truediv=1, tanh=1, mul=1, add_1=1, pow_2=1, sub_1_scaled=1, sub_1=1, exp_1=1, sub_2_scaled=1, sub_2=1, sum_3=1, sum_4=1, add_2=1
+  stated: ['pow_2, sub_2, sum_3: ops reading operand']
+===== noise+mu
+trunk.weight  init 1         eps n^(-3/2)  | grad training n^-1 init n^-1 | onset ['n^(-3/2)', 'n^-1', 'n^(-3/2)', 'n^-1']
+trunk.bias    init None      eps n^(-3/2)  | grad training n^-1 init n^-1 | onset ['n^(-3/2)', 'n^-1', 'n^(-3/2)', 'n^-1']
+norm.weight   init 1         eps n^(-3/2)  | grad training n^-1 init n^-1 | onset ['n^(-3/2)', 'n^-1', 'n^(-3/2)', 'n^-1']
+norm.bias     init None      eps n^(-3/2)  | grad training n^-1 init n^-1 | onset ['n^(-3/2)', 'n^-1', 'n^(-3/2)', 'n^-1']
+mu.weight     init n^-1      eps n^(-1/2)  | grad training 1 init 1 | onset ['n^(-1/2)', '1', 'n^(-1/2)', '1']
+mu.bias       init None      eps n^(-1/2)  | grad training 1 init 1 | onset ['n^(-1/2)', '1', 'n^(-1/2)', '1']
+lv.weight     init n^-1      eps n^(-1/2)  | grad training 1 init n^(-1/2) | onset ['n^(-1/2)', '1', 'n^(-1/2)', 'n^(-1/2)']
+lv.bias       init None      eps n^(-1/2)  | grad training 1 init n^(-1/2) | onset ['n^(-1/2)', '1', 'n^(-1/2)', 'n^(-1/2)']
+dec.weight    init 1         eps n^-1      | grad training n^-1 init n^-1 | onset ['n^-1', 'n^-1', 'n^-1', 'n^-1']
+dec.bias      init None      eps n^-1      | grad training n^-1 init n^-1 | onset ['n^-1', 'n^-1', 'n^-1', 'n^-1']
+out.weight    init n^-1      eps 1         | grad training 1 init 1 | onset ['1', '1', '1', '1']
+out.bias      init None      eps 1         | grad training 1 init 1 | onset ['1', '1', '1', '1']
+  forward(training): truediv=1, tanh=1, mul=1, pow_1=1, sum_1=1, mul_3=1, exp_1=1, mul_4=1, add_1=1, relu=1, sub_1_scaled=1, sub_1=1, pow_2=1, mean=1, add_4=1
+  onset.init_forward: truediv=n^(-1/2), tanh=n^(-1/2), mul=n^(-1/2), pow_1=n^-1, sum_1=n^-1, mul_3=n^(-1/2), exp_1=1, mul_4=1, add_1=1, relu=1, sub_1_scaled=1, sub_1=1, pow_2=1, mean=1, add_4=1, mu.bias=n^(-1/2), lv.bias=n^(-1/2)
+  grad(init-scale): truediv=n^(-1/2), tanh=n^(-1/2), mul=n^(-1/2), pow_1=1, sum_1=1, mul_3=n^(-1/2), exp_1=n^(-1/2), mul_4=n^(-1/2), add_1=n^(-1/2), relu=n^-1, sub_1_scaled=1, sub_1=1, pow_2=1, mean=1, add_4=1
+  onset step-1 tensor_grad: truediv=n^(-1/2), tanh=n^(-1/2), mul=n^(-1/2), pow_1=1, sum_1=1, mul_3=n^(-1/2), exp_1=n^(-1/2), mul_4=n^(-1/2), add_1=n^(-1/2), relu=n^-1, sub_1_scaled=1, sub_1=1, pow_2=1, mean=1, add_4=1
+  stated: ['pow_1, sum_1, pow_2, mean, add_4: ops re']
+===== noise+lv
+trunk.weight  init 1         eps n^-1      | grad training n^-1 init n^-1 | onset ['n^-1', 'n^-1', 'n^-1', 'n^-1']
+trunk.bias    init None      eps n^-1      | grad training n^-1 init n^-1 | onset ['n^-1', 'n^-1', 'n^-1', 'n^-1']
+norm.weight   init 1         eps n^-1      | grad training n^-1 init n^-1 | onset ['n^-1', 'n^-1', 'n^-1', 'n^-1']
+norm.bias     init None      eps n^-1      | grad training n^-1 init n^-1 | onset ['n^-1', 'n^-1', 'n^-1', 'n^-1']
+mu.weight     init n^-1      eps n^(-1/2)  | grad training 1 init n^(-1/2) | onset ['n^(-1/2)', '1', 'n^(-1/2)', 'n^(-1/2)']
+mu.bias       init None      eps n^(-1/2)  | grad training 1 init n^(-1/2) | onset ['n^(-1/2)', '1', 'n^(-1/2)', 'n^(-1/2)']
+lv.weight     init n^-1      eps 1         | grad training 1 init 1 | onset ['1', '1', '1', '1']
+lv.bias       init None      eps 1         | grad training 1 init 1 | onset ['1', '1', '1', '1']
+dec.weight    init 1         eps n^-1      | grad training n^-1 init n^-1 | onset ['n^-1', 'n^-1', 'n^-1', 'n^-1']
+dec.bias      init None      eps n^-1      | grad training n^-1 init n^-1 | onset ['n^-1', 'n^-1', 'n^-1', 'n^-1']
+out.weight    init n^-1      eps 1         | grad training 1 init 1 | onset ['1', '1', '1', '1']
+out.bias      init None      eps 1         | grad training 1 init 1 | onset ['1', '1', '1', '1']
+  forward(training): truediv=1, tanh=1, mul=1, add=1, exp=1, sub_scaled=1, sub=1, sum_2=1, mul_3=1, exp_1=1, mul_4=1, add_1=1, relu=1, sub_1_scaled=1, sub_1=1, pow_2=1, mean=1, add_4=1
+  onset.init_forward: truediv=n^(-1/2), tanh=n^(-1/2), mul=n^(-1/2), add=1, exp=1, sub_scaled=1, sub=1, sum_2=1, mul_3=n^(-1/2), exp_1=1, mul_4=1, add_1=1, relu=1, sub_1_scaled=1, sub_1=1, pow_2=1, mean=1, add_4=1, mu.bias=n^(-1/2), lv.bias=n^(-1/2)
+  grad(init-scale): truediv=1, tanh=1, mul=1, add=1, exp=1, sub_scaled=1, sub=1, sum_2=1, mul_3=n^(-1/2), exp_1=n^(-1/2), mul_4=n^(-1/2), add_1=n^(-1/2), relu=n^-1, sub_1_scaled=1, sub_1=1, pow_2=1, mean=1, add_4=1
+  onset step-1 tensor_grad: truediv=1, tanh=1, mul=1, add=1, exp=1, sub_scaled=1, sub=1, sum_2=1, mul_3=n^(-1/2), exp_1=n^(-1/2), mul_4=n^(-1/2), add_1=n^(-1/2), relu=n^-1, sub_1_scaled=1, sub_1=1, pow_2=1, mean=1, add_4=1
+  stated: ['sub, sum_2, pow_2, mean, add_4: ops read']
+===== noise+both
+trunk.weight  init 1         eps n^-1      | grad training n^-1 init n^-1 | onset ['n^-1', 'n^-1', 'n^-1', 'n^-1']
+trunk.bias    init None      eps n^-1      | grad training n^-1 init n^-1 | onset ['n^-1', 'n^-1', 'n^-1', 'n^-1']
+norm.weight   init 1         eps n^-1      | grad training n^-1 init n^-1 | onset ['n^-1', 'n^-1', 'n^-1', 'n^-1']
+norm.bias     init None      eps n^-1      | grad training n^-1 init n^-1 | onset ['n^-1', 'n^-1', 'n^-1', 'n^-1']
+mu.weight     init n^-1      eps n^(-1/2)  | grad training 1 init 1 | onset ['n^(-1/2)', '1', 'n^(-1/2)', '1']
+mu.bias       init None      eps n^(-1/2)  | grad training 1 init 1 | onset ['n^(-1/2)', '1', 'n^(-1/2)', '1']
+lv.weight     init n^-1      eps 1         | grad training 1 init 1 | onset ['1', '1', '1', '1']
+lv.bias       init None      eps 1         | grad training 1 init 1 | onset ['1', '1', '1', '1']
+dec.weight    init 1         eps n^-1      | grad training n^-1 init n^-1 | onset ['n^-1', 'n^-1', 'n^-1', 'n^-1']
+dec.bias      init None      eps n^-1      | grad training n^-1 init n^-1 | onset ['n^-1', 'n^-1', 'n^-1', 'n^-1']
+out.weight    init n^-1      eps 1         | grad training 1 init 1 | onset ['1', '1', '1', '1']
+out.bias      init None      eps 1         | grad training 1 init 1 | onset ['1', '1', '1', '1']
+  forward(training): truediv=1, tanh=1, mul=1, pow_1=1, sum_1=1, add=1, exp=1, sub_scaled=1, sub=1, sum_2=1, mul_3=1, exp_1=1, mul_4=1, add_1=1, relu=1, sub_1_scaled=1, sub_1=1, pow_2=1, mean=1, add_2=1, add_4=1
+  onset.init_forward: truediv=n^(-1/2), tanh=n^(-1/2), mul=n^(-1/2), pow_1=n^-1, sum_1=n^-1, add=1, exp=1, sub_scaled=1, sub=1, sum_2=1, mul_3=n^(-1/2), exp_1=1, mul_4=1, add_1=1, relu=1, sub_1_scaled=1, sub_1=1, pow_2=1, mean=1, add_2=1, add_4=1, mu.bias=n^(-1/2), lv.bias=n^(-1/2)
+  grad(init-scale): truediv=1, tanh=1, mul=1, pow_1=1, sum_1=1, add=1, exp=1, sub_scaled=1, sub=1, sum_2=1, mul_3=n^(-1/2), exp_1=n^(-1/2), mul_4=n^(-1/2), add_1=n^(-1/2), relu=n^-1, sub_1_scaled=1, sub_1=1, pow_2=1, mean=1, add_2=1, add_4=1
+  onset step-1 tensor_grad: truediv=1, tanh=1, mul=1, pow_1=1, sum_1=1, add=1, exp=1, sub_scaled=1, sub=1, sum_2=1, mul_3=n^(-1/2), exp_1=n^(-1/2), mul_4=n^(-1/2), add_1=n^(-1/2), relu=n^-1, sub_1_scaled=1, sub_1=1, pow_2=1, mean=1, add_2=1, add_4=1
+  stated: ['pow_1, sum_1, sub, sum_2, pow_2, mean, a']
+===== noise+joint
+trunk.weight  init 1         eps n^-1      | grad training n^-1 init n^-1 | onset ['n^-1', 'n^-1', 'n^-1', 'n^-1']
+trunk.bias    init None      eps n^-1      | grad training n^-1 init n^-1 | onset ['n^-1', 'n^-1', 'n^-1', 'n^-1']
+norm.weight   init 1         eps n^-1      | grad training n^-1 init n^-1 | onset ['n^-1', 'n^-1', 'n^-1', 'n^-1']
+norm.bias     init None      eps n^-1      | grad training n^-1 init n^-1 | onset ['n^-1', 'n^-1', 'n^-1', 'n^-1']
+mu.weight     init n^-1      eps n^(-1/2)  | grad training 1 init 1 | onset ['n^(-1/2)', '1', 'n^(-1/2)', '1']
+mu.bias       init None      eps n^(-1/2)  | grad training 1 init 1 | onset ['n^(-1/2)', '1', 'n^(-1/2)', '1']
+lv.weight     init n^-1      eps 1         | grad training 1 init 1 | onset ['1', '1', '1', '1']
+lv.bias       init None      eps 1         | grad training 1 init 1 | onset ['1', '1', '1', '1']
+dec.weight    init 1         eps n^-1      | grad training n^-1 init n^-1 | onset ['n^-1', 'n^-1', 'n^-1', 'n^-1']
+dec.bias      init None      eps n^-1      | grad training n^-1 init n^-1 | onset ['n^-1', 'n^-1', 'n^-1', 'n^-1']
+out.weight    init n^-1      eps 1         | grad training 1 init 1 | onset ['1', '1', '1', '1']
+out.bias      init None      eps 1         | grad training 1 init 1 | onset ['1', '1', '1', '1']
+  forward(training): truediv=1, tanh=1, mul=1, mul_3=1, exp_1=1, mul_4=1, add_1=1, relu=1, sub_1_scaled=1, sub_1=1, pow_2=1, mean=1, add_3=1, pow_3=1, sub_2_scaled=1, sub_2=1, exp_2=1, sub_3_scaled=1, sub_3=1, sum_3=1, add_4=1
+  onset.init_forward: truediv=n^(-1/2), tanh=n^(-1/2), mul=n^(-1/2), mul_3=n^(-1/2), exp_1=1, mul_4=1, add_1=1, relu=1, sub_1_scaled=1, sub_1=1, pow_2=1, mean=1, add_3=1, pow_3=n^-1, sub_2_scaled=n^-1, sub_2=1, exp_2=1, sub_3_scaled=1, sub_3=1, sum_3=1, add_4=1, mu.bias=n^(-1/2), lv.bias=n^(-1/2)
+  grad(init-scale): truediv=1, tanh=1, mul=1, mul_3=n^(-1/2), exp_1=n^(-1/2), mul_4=n^(-1/2), add_1=n^(-1/2), relu=n^-1, sub_1_scaled=1, sub_1=1, pow_2=1, mean=1, add_3=1, pow_3=1, sub_2_scaled=1, sub_2=1, exp_2=1, sub_3_scaled=1, sub_3=1, sum_3=1, add_4=1
+  onset step-1 tensor_grad: truediv=1, tanh=1, mul=1, mul_3=n^(-1/2), exp_1=n^(-1/2), mul_4=n^(-1/2), add_1=n^(-1/2), relu=n^-1, sub_1_scaled=1, sub_1=1, pow_2=1, mean=1, add_3=1, pow_3=1, sub_2_scaled=1, sub_2=1, exp_2=1, sub_3_scaled=1, sub_3=1, sum_3=1, add_4=1
+  stated: ['pow_3, sub_3, sum_3, pow_2, mean, add_4:']
+===== det+lv
+trunk.weight  init 1         eps n^-1      | grad training n^-1 init n^-1 | onset ['n^-1', 'n^-1', 'n^-1', 'n^-1']
+trunk.bias    init None      eps n^-1      | grad training n^-1 init n^-1 | onset ['n^-1', 'n^-1', 'n^-1', 'n^-1']
+norm.weight   init 1         eps n^-1      | grad training n^-1 init n^-1 | onset ['n^-1', 'n^-1', 'n^-1', 'n^-1']
+norm.bias     init None      eps n^-1      | grad training n^-1 init n^-1 | onset ['n^-1', 'n^-1', 'n^-1', 'n^-1']
+mu.weight     init n^-1      eps n^(-1/2)  | grad training 1 init n^(-1/2) | onset ['n^(-1/2)', '1', 'n^(-1/2)', 'n^(-1/2)']
+mu.bias       init None      eps n^(-1/2)  | grad training 1 init n^(-1/2) | onset ['n^(-1/2)', '1', 'n^(-1/2)', 'n^(-1/2)']
+lv.weight     init n^-1      eps 1         | grad training 1 init 1 | onset ['1', '1', '1', '1']
+lv.bias       init None      eps 1         | grad training 1 init 1 | onset ['1', '1', '1', '1']
+dec.weight    init 1         eps n^(-3/2)  | grad training n^-1 init n^-1 | onset ['n^(-3/2)', 'n^-1', 'n^(-3/2)', 'n^-1']
+dec.bias      init None      eps n^-1      | grad training n^-1 init n^-1 | onset ['n^-1', 'n^-1', 'n^-1', 'n^-1']
+out.weight    init n^-1      eps n^(-1/2)  | grad training 1 init 1 | onset ['n^(-1/2)', '1', 'n^(-1/2)', '1']
+out.bias      init None      eps 1         | grad training 1 init 1 | onset ['1', '1', '1', '1']
+  forward(training): truediv=1, tanh=1, mul=1, add=1, exp=1, sub_scaled=1, sub=1, sum_2=1, relu=1, sub_1_scaled=1, sub_1=1, pow_2=1, mean=1, add_3=1
+  onset.init_forward: truediv=n^(-1/2), tanh=n^(-1/2), mul=n^(-1/2), add=1, exp=1, sub_scaled=1, sub=1, sum_2=1, relu=n^(-1/2), sub_1_scaled=1, sub_1=1, pow_2=1, mean=1, add_3=1, mu.bias=n^(-1/2), lv.bias=n^(-1/2)
+  grad(init-scale): truediv=1, tanh=1, mul=1, add=1, exp=1, sub_scaled=1, sub=1, sum_2=1, relu=n^-1, sub_1_scaled=1, sub_1=1, pow_2=1, mean=1, add_3=1
+  onset step-1 tensor_grad: truediv=1, tanh=1, mul=1, add=1, exp=1, sub_scaled=1, sub=1, sum_2=1, relu=n^-1, sub_1_scaled=1, sub_1=1, pow_2=1, mean=1, add_3=1
+  stated: ['sub, pow_2, sum_2, mean: ops reading ope']
+===== det+joint
+trunk.weight  init 1         eps n^-1      | grad training n^-1 init n^-1 | onset ['n^-1', 'n^-1', 'n^-1', 'n^-1']
+trunk.bias    init None      eps n^-1      | grad training n^-1 init n^-1 | onset ['n^-1', 'n^-1', 'n^-1', 'n^-1']
+norm.weight   init 1         eps n^-1      | grad training n^-1 init n^-1 | onset ['n^-1', 'n^-1', 'n^-1', 'n^-1']
+norm.bias     init None      eps n^-1      | grad training n^-1 init n^-1 | onset ['n^-1', 'n^-1', 'n^-1', 'n^-1']
+mu.weight     init n^-1      eps n^(-1/2)  | grad training 1 init 1 | onset ['n^(-1/2)', '1', 'n^(-1/2)', '1']
+mu.bias       init None      eps n^(-1/2)  | grad training 1 init 1 | onset ['n^(-1/2)', '1', 'n^(-1/2)', '1']
+lv.weight     init n^-1      eps 1         | grad training 1 init 1 | onset ['1', '1', '1', '1']
+lv.bias       init None      eps 1         | grad training 1 init 1 | onset ['1', '1', '1', '1']
+dec.weight    init 1         eps n^(-3/2)  | grad training n^-1 init n^-1 | onset ['n^(-3/2)', 'n^-1', 'n^(-3/2)', 'n^-1']
+dec.bias      init None      eps n^-1      | grad training n^-1 init n^-1 | onset ['n^-1', 'n^-1', 'n^-1', 'n^-1']
+out.weight    init n^-1      eps n^(-1/2)  | grad training 1 init 1 | onset ['n^(-1/2)', '1', 'n^(-1/2)', '1']
+out.bias      init None      eps 1         | grad training 1 init 1 | onset ['1', '1', '1', '1']
+  forward(training): truediv=1, tanh=1, mul=1, relu=1, sub_1_scaled=1, sub_1=1, pow_2=1, mean=1, add_2=1, pow_3=1, sub_2_scaled=1, sub_2=1, exp_1=1, sub_3_scaled=1, sub_3=1, sum_3=1, add_3=1
+  onset.init_forward: truediv=n^(-1/2), tanh=n^(-1/2), mul=n^(-1/2), relu=n^(-1/2), sub_1_scaled=1, sub_1=1, pow_2=1, mean=1, add_2=1, pow_3=n^-1, sub_2_scaled=n^-1, sub_2=1, exp_1=1, sub_3_scaled=1, sub_3=1, sum_3=1, add_3=1, mu.bias=n^(-1/2), lv.bias=n^(-1/2)
+  grad(init-scale): truediv=1, tanh=1, mul=1, relu=n^-1, sub_1_scaled=1, sub_1=1, pow_2=1, mean=1, add_2=1, pow_3=1, sub_2_scaled=1, sub_2=1, exp_1=1, sub_3_scaled=1, sub_3=1, sum_3=1, add_3=1
+  onset step-1 tensor_grad: truediv=1, tanh=1, mul=1, relu=n^-1, sub_1_scaled=1, sub_1=1, pow_2=1, mean=1, add_2=1, pow_3=1, sub_2_scaled=1, sub_2=1, exp_1=1, sub_3_scaled=1, sub_3=1, sum_3=1, add_3=1
+  stated: ['pow_3, sub_3, pow_2, sum_3, mean, add_3:']
