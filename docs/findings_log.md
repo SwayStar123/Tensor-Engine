@@ -16,8 +16,12 @@ degree too large or too small fails exactly the parameters it moves. Found:
   16x the base width (`FULL_RANK_GRADIENT`): undetermined over 32-256.
 - N2 (SOAP's fused qkv) was `Rotated` declaring no row blocks: fixed. N1 and N3 are gradient readings the derivation
   misses (`experiments/eps_wave7.py`).
-- Open: the limiting layer of depth_stack's `read_mlp*` (L^-1.4 / L^-1.1, eps L^-1/2) and hyper_residual's
-  `W_res`, `S_res` (L^-2.1, eps L^-1) falls faster along depth than the layer eps is sized on.
+- Along depth (1-16x / 32x base): the AttnRes queries' earliest live block falls L^-1 below the representative
+  block (L^-2.0 against L^-1.0), the law `QUERY_UPDATE` states; eps is now sized there (`Primitive.layer_spread`).
+  hyper_residual's `W_res`, `S_res` settle to L^-2.0 on a gradient the derivation only bounds above: undetermined.
+  Their layer 0 sits at roundoff in float32 and shrinks 1e5-1e17x in float64: exact cancellations of identical copies.
+- Variance: the experts' damped slopes correlate 0.2-0.4 with their parameter or tensor gradient slopes (one member
+  against a pool), so neither is a control worth its cost; the seed counts stay at the power rule's.
 
 ## 2026-11-22 — The fuzzer's two-sided band re-pinned to the calibrated 0.18; on train v43 both bands re-select far wider
 
