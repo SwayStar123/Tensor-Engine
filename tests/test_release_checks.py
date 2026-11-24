@@ -44,14 +44,14 @@ from tests.sign_law import LawCheck, law_check, mean_square
 WIDTH_RATIOS = (1, 4, 16)
 OTHER_RATIOS = (1, 2, 4)        # an axis neither width nor a stack's (experts)
 SEEDS = 48                      # the hybrids' conformance checks powered (the power rule at 16 seeds: <= 37)
-POOL = 1000                     # the law null's per-seed draws per width, which its resamples bootstrap (two pools)
+POOL = 1000                     # the law null's per-seed draws per width in each pool, which its resamples bootstrap
 EXPECTED_ALARMS = 20            # the law null's resamples: this many over the gate's level (its tail's expected count)
 NULL_ALARM = 1e-3               # the law null test's own false-alarm rate (the tail of its binomial bounds)
 NULL_OUTPUTS = 64               # the law null's outputs: enough that k se is within LAW_POWER at the gate's level
 RESOLUTION = 0.01               # the LAW rows' declared slope resolution: the scale of the observed law gaps
 LAW_POWER = RESOLUTION / 2      # a LAW row is powered when k se is within it: a RESOLUTION gap fails w.p. >= 1 - level
 OFF_SIGN_CAP = RESOLUTION / 2   # the most the executed step's departure from sign may add (by design LAW_POWER)
-ACTION_TIE = 1e-6               # measured change over update action, across seeds (a 1e-6 step's difference roundoff)
+ACTION_TIE = 1e-6               # change over action, equal across seeds within it (above a difference's roundoff)
 STEP_SEEDS = 16                 # first-step checks: 8 under-read a few-output law row's spread (held-out calibration)
 PERTURBATION = Mono.of(width=Fraction(1, 2))    # the negative control's shift of an lr exponent
 NULL_TOKENS = (128, 512)    # the first steps' batches (the Llamas' 8 x 16, V4.1's 8 x 64): the law null's
@@ -164,7 +164,8 @@ def _mean_squares(r, uses: dict, ratio, seed, measured) -> dict:
         U, Xc = torch.sign(G[:, cols]), X[:, cols]
         action = float((X @ measured.updates[_key(key)].reshape(-1, n).T).norm())
         sign = groups[key]["lr"] * float((Xc @ U.T).norm())
-        if action == 0 or sign == 0:     # no move: its measured change is zero, so the row is `_undefined`
+        assert sign > 0 or action == 0, f"{name}: its update moves its output, U does not"
+        if action == 0:     # no move: its measured change is zero, so the row is `_undefined`
             out[name] = 0.0, math.nan, action
             continue
         out[name] = mean_square(Xc, D, rows), math.log(action / sign), action
@@ -173,8 +174,8 @@ def _mean_squares(r, uses: dict, ratio, seed, measured) -> dict:
 
 def _undefined(values) -> str | None:
     """Why a row's measurement is undefined (``values``: RMS changes, sizes x seeds): its per-width mean RMS and the
-    widths where a seed's change is zero (the step leaves it unchanged) or not finite, which leave no per-seed log
-    (a LAW row's paired se, an exponent row's slope); None if every value is positive and finite."""
+    widths where a seed's change is zero (the step leaves it unchanged) or not finite, which have no log; None if
+    every value is positive and finite."""
     bad = [ratio for ratio, v in zip(WIDTH_RATIOS, values) if not all(math.isfinite(a) and a > 0 for a in v)]
     if not bad:
         return None
@@ -222,7 +223,7 @@ def _first_steps(model, first_seed=0, perturbed=()) -> dict:
                                                              STEP_SEEDS, undetermined=why)
                 del measured[t]
         if g in uses and (t := uses[g].output.name) in measured:
-            for ratio, values in zip(WIDTH_RATIOS, measured[t]):     # the change is linear in the update, one factor
+            for ratio, values in zip(WIDTH_RATIOS, measured[t]):     # change / action: one constant across seeds
                 tie = [v / a[g][2] for v, a in zip(values, squares[ratio])]
                 assert max(tie) / min(tie) - 1 < ACTION_TIE, f"{g}: its measured change is not its update's action"
             scale = _step_scale(d, uses[g])

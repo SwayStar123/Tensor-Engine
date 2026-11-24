@@ -68,8 +68,8 @@ _V41_CHANGES = ("undiagnosed: joint change rows offset about -1/2 (mHC and compr
                 "step's crossover and init-vanishing parts, as in KDA's gate; not measured (diagnosis section 7)")
 _LAW_UNDERPOWERED = ("unresolved: its margin at 16 first-step seeds exceeds LAW_POWER (half the 0.01 resolution), so a "
                      "0.01 gap from the finite law is not excluded (the needed count in its measured line)")
-_UNDEFINED = ("undefined: a seed's change is zero at some width (the step leaves the output unchanged), so the row has "
-              "no per-seed log; its per-width mean RMS in its measured line")
+_UNDEFINED = ("undefined: a seed's change is zero (the step leaves the output unchanged) or not finite at some width, "
+              "so the row has no log; its per-width mean RMS in its measured line")
 _UNDERPOWERED = "unresolved: underpowered at 48 seeds (the needed count in its measured line), so not shown to pass"
 _FROZEN_ZERO = ("the derivation cannot evaluate a group's step alone: the other mHC bias parameters stay exactly "
                 "zero, which the bias rule's scale cannot express (`Need(grown)`)")
