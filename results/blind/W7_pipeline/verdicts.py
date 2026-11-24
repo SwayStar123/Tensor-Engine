@@ -15,7 +15,8 @@ CLASSES = {
     "N3": "eps_init along depth of a pre-stack parameter the loss reads only through the blocks (class-token read)",
     "B2": "eps_trained: the engine's one eps is the first steps' (stated: eps below the trained gradient)",
     "EQ": "exact symmetry or zero-gradient parameter: same function",
-    "CV": "convention: a fused tensor whose row blocks have different gradient scales",
+    "CV": "convention: eps_init of a fused bias whose row blocks have different gradient scales (a family; the "
+          "engine takes the smallest block)",
     "W": "engine right, blind solver wrong",
 }
 # (case regex, cell-id regex, winner regex) -> class
@@ -24,6 +25,7 @@ RULES = [
     ("vit_ls_soap", r"qkv\.weight.eps", "blind", "N2"),
     ("vit_ls.*", r"(patch_embed|pos_embed).*eps_init.depth", "blind", "N3"),
     (".*", r"eps_trained", "blind|neither", "B2"),
+    ("vit_ls.*", r"qkv\.bias.eps_init", "engine|convention", "CV"),
     (".*", r".*", "equivalent", "EQ"),
     (".*", r".*", "convention", "CV"),
     (".*", r".*", "engine", "W"),
@@ -101,8 +103,11 @@ for directory in sorted(root.glob("W7_*")):
                                "winner": "unrefereed", "confidence": None, "measured": None, "class": name})
         lines.append("")
     if (directory / "audit.json").exists():
-        audit = collections.Counter(cell["verdict"] for cell in cells_of(directory / "audit.json"))
-        lines += ["Measurement audit of agreed cells: " + ", ".join(f"{k} {v}" for k, v in sorted(audit.items())) + ".", ""]
+        audited = cells_of(directory / "audit.json")
+        audit = collections.Counter(cell["verdict"] for cell in audited if not cell.get("control"))
+        caught = [cell["verdict"] for cell in audited if cell.get("control")]
+        lines += ["Measurement audit of agreed cells: " + ", ".join(f"{k} {v}" for k, v in sorted(audit.items()))
+                  + f"; planted controls: {', '.join(caught)}.", ""]
     lines += ["Classes: " + "; ".join(f"{name} = {text}" for name, text in CLASSES.items()) + ".", ""]
     (directory / "verdict.md").write_text("\n".join(lines))
 (root / "W7_cells.json").write_text(json.dumps(everything, indent=1))

@@ -1217,7 +1217,7 @@
   "winner": "engine",
   "confidence": "medium",
   "measured": "B-state init bias-grad rms: q slice -1.300 +- 0.049, v slice -0.804 +- 0.045; key slice ~1e-21",
-  "class": "W"
+  "class": "CV"
  },
  {
   "case": "vit_ls",
@@ -1407,7 +1407,7 @@
   "winner": "engine",
   "confidence": "low",
   "measured": "q rows -1.20 +- 0.02 (last three sizes -1.30 +- 0.03); v rows -0.73 +- 0.04; whole tensor rms -0.73 +- 0.04",
-  "class": "W"
+  "class": "CV"
  },
  {
   "case": "vit_ls_shampoo",
