@@ -1357,6 +1357,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                         if ("grad", name) not in traced.unobservable and all(x.grad is not None for x in xs):
                             acc.setdefault(("grad", name), []).append(batch * T * _rms([x.grad for x in xs], xs))
                     before = {name: [x.detach().clone() for x in xs] for name, xs in recorded.items()}
+                    traced.hold_modes(model.train())        # set up in the mode it steps in
                     groups = traced.param_groups(model, rules, scale, base_lr, eps, optimizer=optimizer,
                                                  base_betas=base_betas)
                     opt = EngineOptimizer(groups)

@@ -415,7 +415,7 @@ class Settings(nn.Module):
 
 
 @pytest.mark.parametrize("change, match", [
-    ("eps", r"norm: the target reads 0\.01, where the trace predicts 1e-05 "),
+    ("eps", r"norm\.eps: the target reads 0\.01, where the trace predicts 1e-05 "),
     ("slice", r"getitem: the slice keeps a different part of its axis in different builds")])
 def test_a_module_setting_or_a_slice_off_its_law_at_the_target_is_refused(change, match):
     """The norm's epsilon is a module setting the builder reads per build; the slice keeps half the features at the

@@ -121,7 +121,7 @@ scale (`Traced.check_forward`). The FX trace of a copy must run the same operati
 registered stack block exactly once. The target, folded to one block per stack (one fold per distinct block, each
 running that block on copies of its tensors), is then built with the probe builds, and every value the builder
 consumes (a scalar computed from shapes, a buffer's value, a dropout's rate as the primitive reads it, a module's
-mode) must continue the probes' power law. A target that is not (e.g. a gain capped past the traced widths) is refused
+mode, a module setting its rule reads) must continue the probes' power law; `Traced.reads` logs each with its law. A target that is not (e.g. a gain capped past the traced widths) is refused
 before anything changes, naming the operation and both values. One example input is checked: a branch the forward
 takes only for other input shapes is not. A passing check is reused until the model's own state (attributes, buffers,
 hooks) or the scale changes.

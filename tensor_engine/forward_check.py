@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import itertools
 import math
+import re
 import numbers
 from dataclasses import dataclass
 from fractions import Fraction
@@ -139,7 +140,8 @@ def qualified(value) -> str:
     if isinstance(value, (torch.dtype, torch.device, torch.layout, torch.memory_format)) or value is Ellipsis:
         return repr(value)
     name = getattr(value, "__qualname__", None)
-    return f"{value.__module__}.{name}" if name is not None else type(value).__qualname__
+    module = getattr(value, "__module__", None) or type(value).__module__
+    return f"{module}.{name}" if name is not None else type(value).__qualname__
 
 
 def _configuration(gm: fx.GraphModule, node) -> Any:
@@ -161,8 +163,9 @@ def _configuration(gm: fx.GraphModule, node) -> Any:
 
 def entries(gm: fx.GraphModule, block_of: Callable, rename: Callable[[str], str] = lambda name: name) -> list[Entry]:
     """``gm``'s operations (``block_of``: a node's (stack, block) or None; ``rename``: a module or attribute path's
-    traced name)."""
+    traced name; a constant the tracer registered, its kind and order, the tracer numbering its names as it goes)."""
     index = {node: k for k, node in enumerate(gm.graph.nodes)}
+    constants: dict[str, int] = {}
     out = []
     for node in gm.graph.nodes:
         found = []
@@ -184,6 +187,9 @@ def entries(gm: fx.GraphModule, block_of: Callable, rename: Callable[[str], str]
         target = node.target if isinstance(node.target, str) else _get_qualified_name(node.target)
         if node.op in ("call_module", "get_attr"):
             target = rename(target)
+        generated = re.fullmatch(r"(_tensor_constant|_tensor_engine_export_constant_)\d+", target)
+        if node.op == "get_attr" and generated:
+            target = f"{generated[1]}#{constants.setdefault(target, len(constants))}"
         shape = form((node.args, node.kwargs, _configuration(gm, node)))
         out.append(Entry(node.op, target, shape, tuple(found), block_of(node), node.name,
                          tuple(m.name for m in node.all_input_nodes)))

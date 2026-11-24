@@ -48,7 +48,7 @@ import weakref
 from collections import Counter
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
-from types import CodeType, SimpleNamespace
+from types import CodeType, ModuleType, SimpleNamespace
 from typing import Any, Callable, Mapping, Sequence
 
 import numpy as np
@@ -670,7 +670,9 @@ class Traced:
     # module path -> the training flag that selects its traced function (BatchNorm: batch or running statistics)
     held_modes: dict[str, bool] = field(default_factory=dict)
     use_names: dict[str, str] = field(default_factory=dict)  # a linear use's output -> the torch name it reads
-    forward: TracedForward | None = None         # the builds' operations and literal laws (`check_forward`)
+    forward: TracedForward | None = None         # the base build's operations and the builder's inputs (`check_forward`)
+    # every quantity the builder read from the probe builds: (where, its value in each probe, its law; None: fixed)
+    reads: tuple = ()
     # target module -> the scale its forward was checked at (`check_forward`; setup's own parametrizations come after)
     checked: weakref.WeakKeyDictionary = field(default_factory=weakref.WeakKeyDictionary, init=False, repr=False,
                                                compare=False)
@@ -940,6 +942,7 @@ class Traced:
 
         graph, env, root = fx.Graph(), {}, {}
         index = {node: k for k, node in enumerate(nodes)}
+        probe_nodes = list(self.forward.probes.traced_graph.nodes)
 
         def read(node):
             k = index[node]
@@ -948,8 +951,8 @@ class Traced:
         for position, base in enumerate(self.forward.entries):
             node = nodes[realized[position]]
             if node.op in ("call_module", "get_attr"):
-                root[base.target] = _fetch(gm, node.target)
-                name = base.target
+                name = probe_nodes[position].target         # the base build's own name
+                root[name] = _fetch(gm, node.target)
             else:
                 name = node.target
             new = graph.create_node(node.op, name, fx.map_arg(node.args, read), fx.map_arg(node.kwargs, read),
@@ -959,7 +962,12 @@ class Traced:
                 new.meta["nn_module_stack"] = {key: (rename(path), kind)
                                                for key, (path, kind) in node.meta["nn_module_stack"].items()}
             env[realized[position]] = new
-        return fx.GraphModule(copy.deepcopy(root, memo), graph)
+        folded = fx.GraphModule(copy.deepcopy(root, memo), graph)
+        for module in folded.modules():     # hooks on a called module are no part of the traced graph
+            for hooks in (module._forward_hooks, module._forward_pre_hooks, module._forward_hooks_with_kwargs,
+                          module._forward_pre_hooks_with_kwargs, module._forward_hooks_always_called):
+                hooks.clear()
+        return folded
 
     def param_groups(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float], base_lr: float,
                      base_eps: float | None = None, optimizer=None, base_weight_decay: float | None = None,
@@ -1346,14 +1354,16 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     with torch.enable_grad():       # Dynamo records grad mode changes: trace as `Traced.check_forward` binds a target
         gms = [_symbolic_trace(m, inputs, use_export=use_export) for m, inputs in zip(models, examples)]
     forward = entries(gms[0], functools.partial(node_block, outside))     # before any rewrite
+    traced_graph = copy.deepcopy(gms[0].graph)
     for gm, model in zip(gms, models):
         _rewrite(gm, model)
     records, exact_records = map(list, zip(*(_records(gm, inputs) for gm, inputs in zip(gms, examples))))
     probes = Probes(dict(axes), models, gms, records, exact_records, dict(layouts), dict(free or {}), dict(stacks),
-                    outside, dict(redraw.named_parameters(remove_duplicate=False)), pretrained)
+                    outside, dict(redraw.named_parameters(remove_duplicate=False)), pretrained, traced_graph)
     builder = probes.builder(models, gms, records, exact_records)
     builder.result.build_axes = tuple(base)
     builder.run()
+    builder.result.reads = tuple(builder.reads)
     _check_families_consumed(models, builder.attached)
     builder.result.forward = TracedForward(tuple(forward), probes, example, use_export)
     builder.g.stated.extend(traced_power_law(a, v) for a, v in axes.items() if v[2] != v[1])
@@ -2081,6 +2091,7 @@ class Probes:
     outside: dict
     redraw: dict
     pretrained: object
+    traced_graph: fx.Graph       # the base build's graph before the rewrites (`entries`' order)
 
     @functools.cached_property
     def dtype(self) -> torch.dtype | None:
@@ -2181,7 +2192,8 @@ def _forward_state(model: nn.Module) -> tuple[bytes, tuple]:
 
 
 def _state(model: nn.Module, contents: list | None) -> bytes:
-    digest = hashlib.sha256()
+    digest, memo = hashlib.sha256(), {}
+    encode = functools.partial(_encoded, memo=memo, contents=contents)
     for path, module in model.named_modules(remove_duplicate=False):
         if "parametrizations" in path.split("."):
             continue
@@ -2189,14 +2201,13 @@ def _state(model: nn.Module, contents: list | None) -> bytes:
         for hooks in ("_forward_hooks", "_forward_pre_hooks"):
             state[hooks] = [hook for hook in state[hooks].values() if not isinstance(hook, _FactorHook)]
         if parametrize.is_parametrized(module):
-            state["parametrizations"] = {name: [_encoded(step, contents=contents) if not isinstance(step, _Scale)
+            state["parametrizations"] = {name: [encode(step) if not isinstance(step, _Scale)
                                                 else "scale" for step in steps]
                                          for name, steps in module.parametrizations.items()}
         kind = parametrize.type_before_parametrizations(module)
         methods = {key: value for cls in kind.__mro__[:kind.__mro__.index(nn.Module)]
                    for key, value in vars(cls).items() if not key.startswith("__")}
-        digest.update(repr((path, qualified(kind), _encoded(methods, contents=contents),
-                            _encoded(state, contents=contents))).encode())
+        digest.update(repr((path, qualified(kind), encode(methods), encode(state))).encode())
     digest.update(_state_digest(model, contents))
     return digest.digest()
 
@@ -2216,15 +2227,25 @@ def _entries(tensor: torch.Tensor, contents: list | None) -> None:
     contents.append(hashlib.sha256(entries.tobytes()).hexdigest())
 
 
-def _encoded(value, seen: frozenset = frozenset(), contents: list | None = None):
+def _cell(cell):
+    try:
+        return cell.cell_contents
+    except ValueError:      # a closure variable not yet bound
+        return _cell
+
+
+def _encoded(value, memo: dict | None = None, contents: list | None = None):
     """``value`` as nested builtins equal for equal states (`_forward_state`; tensors and arrays by dtype and shape,
-    their entries' digests appended to ``contents``)."""
+    their entries' digests appended to ``contents``). An object met again in ``memo`` (one per state) is its index
+    there."""
     if value is None or isinstance(value, (bool, int, float, complex, str, bytes, enum.Enum, torch.dtype,
                                            torch.device)):
         return type(value).__qualname__, repr(value)
-    if id(value) in seen:
-        return "cycle"
-    seen = seen | {id(value)}
+    memo = {} if memo is None else memo
+    if id(value) in memo:
+        return "seen", memo[id(value)][0]
+    memo[id(value)] = (len(memo), value)       # holding the value keeps its id from being reused
+    encode = functools.partial(_encoded, memo=memo, contents=contents)
     if isinstance(value, torch.Tensor):
         return "tensor", value.dtype, tuple(value.shape), _entries(value, contents)
     if isinstance(value, np.ndarray):
@@ -2234,26 +2255,31 @@ def _encoded(value, seen: frozenset = frozenset(), contents: list | None = None)
         return "array", value.dtype.str, value.shape
     if isinstance(value, nn.Module):
         return "module", qualified(type(value))
+    if isinstance(value, ModuleType):
+        return "python module", value.__name__
+    if isinstance(value, (staticmethod, classmethod)):
+        return type(value).__qualname__, encode(value.__func__)
+    if isinstance(value, property):
+        return "property", encode((value.fget, value.fset, value.fdel))
     if isinstance(value, (tuple, list)):
-        return type(value).__qualname__, tuple(_encoded(item, seen, contents) for item in value)
+        return type(value).__qualname__, tuple(map(encode, value))
     if isinstance(value, (set, frozenset)):
-        return type(value).__qualname__, tuple(sorted(repr(_encoded(item, seen, contents)) for item in value))
+        return type(value).__qualname__, tuple(sorted(repr(encode(item)) for item in value))
     if isinstance(value, dict):
-        return "dict", tuple((repr(key), _encoded(item, seen, contents)) for key, item in value.items())
+        return "dict", tuple((repr(key), encode(item)) for key, item in value.items())
     if inspect.ismethod(value):
-        return "method", _encoded(value.__func__, seen, contents), qualified(type(value.__self__))
+        return "method", encode(value.__func__), qualified(type(value.__self__))
     if isinstance(value, CodeType):
-        return "code", value.co_code, _encoded(value.co_consts, seen, contents)
+        return "code", value.co_code, encode(value.co_consts)
     if inspect.isfunction(value):
-        return ("function", qualified(value), _encoded(value.__code__, seen, contents),
-                _encoded(value.__defaults__, seen, contents), _encoded(value.__kwdefaults__, seen, contents),
-                _encoded([cell.cell_contents for cell in value.__closure__ or ()], seen, contents))
+        return ("function", qualified(value), encode(value.__code__), encode(value.__defaults__),
+                encode(value.__kwdefaults__), encode([_cell(cell) for cell in value.__closure__ or ()]))
     if isinstance(value, type) or callable(value) and not hasattr(value, "__dict__"):
         return "callable", qualified(value)
     if isinstance(value, functools.partial):
-        return "partial", _encoded((value.func, value.args, value.keywords), seen, contents)
+        return "partial", encode((value.func, value.args, value.keywords))
     if hasattr(value, "__dict__"):
-        return qualified(type(value)), _encoded(vars(value), seen, contents)
+        return qualified(type(value)), encode(vars(value))
     return qualified(type(value)), repr(value)
 
 
@@ -3277,6 +3303,7 @@ class _Builder:
         # builds after the probes: (label, axis values) of a target fold, whose readings must continue the probes' laws
         self.targets = list(targets)
         self.probe_count = len(models) - len(self.targets)
+        self.reads: list[tuple[str, tuple, Law | None]] = []    # (where, its probe values, its law; None: fixed)
         self.rotary = rotary                 # add -> its rope reading (`_rotary_candidates`)
         # node -> the candidates reading it, for the nodes only candidates read (a rotation two of them share too)
         inner = _read_only_by(gms[0], {name for add, match in self.rotary.items() for name in match["read"] - {add}},
@@ -3327,6 +3354,7 @@ class _Builder:
             raise RuntimeError(f"{self.current_node}: a reading of {len(values)} builds, not {len(self.models)}")
         probes = tuple(values[:self.probe_count])
         law, points = self.probe_law(probes), self.probe_points
+        self.reads.append((self.current_node, probes, law))
         for (label, point), actual in zip(self.targets, values[self.probe_count:]):
             if not law.holds(actual, points, point):
                 traced = "; ".join(f"{axis} = {', '.join(f'{v:g}' for v in along)}"
@@ -3677,8 +3705,8 @@ class _Builder:
         exactly zero at this use (``source``'s traced value, after any selection or map such as 1 + w; None: the
         module's own parameter) in any traced build gates off what it multiplies (a concatenated branch, a group's
         statistic) at step 1, which the rules would read as live. Refused until zero support is tracked per entry."""
-        values = ([params[name] for params in self.params] if source is None else
-                  [record[source.name] for record in self.records])
+        values = ([params[name] for params in self.params[:self.probe_count]] if source is None else
+                  [record[source.name] for record in self.records[:self.probe_count]])    # a target's init is setup's
         if not all(torch.all(value != 0) for value in values):
             raise FrontendError(f"{node}: learned gain {name!r} has an entry exactly zero at init (not supported: its "
                                 "rule reads the gain at its init scale)")
@@ -4582,33 +4610,32 @@ class _Builder:
                 reason = EMBEDDED_FEATURE_MAP if isinstance(mod, nn.Embedding) else FEATURE_MAP_USE
                 raise FrontendError(f"{path}: {reason}")
             x = self.feature_input(n.args[0])
-        value = rule(self, n, x, mod, path)
-        if self.targets and value is not x:
-            self.check_configuration(path)
+        view = _reading(mod)
+        try:
+            value = rule(self, n, x, view, path)
+        finally:
+            read = _VIEW_READS.pop(id(view))
+        self.check_reads(path, read)
         return value
 
-    def check_configuration(self, path: str) -> None:
-        """Each target build's module at ``path`` set as the probes' power law gives, other settings as the base
-        build's. A number no power law over the probes, and the mode, are read only where its rule reads them per
-        build."""
+    def check_reads(self, path: str, names) -> None:
+        """The settings ``names`` a module rule read off the base build's module at ``path``, read in every build and
+        logged (`reads`): a number on the probes' power law (`law`), anything else as the base build's."""
         settings = [vars(modules[path]) for modules in self.modules]
-        for key, base in settings[0].items():
-            values = [setting.get(key) for setting in settings]
-            if key.startswith("_") or key == "training" or isinstance(base, (nn.Module, torch.Tensor)):
-                continue        # the rules that read a mode read it in every build
+        for name in sorted(names):
+            values = [setting[name] for setting in settings]
+            base = values[0]
             sequence = isinstance(base, (tuple, list)) and all(
                 isinstance(value, type(base)) and len(value) == len(base) for value in values)
             for slot in zip(*values) if sequence else [values]:
+                self.current_node = f"{path}.{name}"
                 if all(isinstance(v, numbers.Real) and not isinstance(v, bool) for v in slot):
-                    try:
-                        self.probe_law(tuple(slot[:self.probe_count]))
-                    except FrontendError:
-                        continue       # no power law over the probes
                     self.law(slot)
                     continue
-                for (label, _), value in zip(self.targets, slot[self.probe_count:]):
+                for label, value in zip(["the probes", *(label for label, _ in self.targets)], slot[1:]):
                     if _encoded(value) != _encoded(slot[0]):
-                        raise FrontendError(f"{path}: {label} sets {key} = {value!r}, the trace {slot[0]!r}")
+                        raise FrontendError(f"{path}: {label} set {name} = {value!r}, the base build {slot[0]!r}")
+                self.reads.append((self.current_node, tuple(slot[:self.probe_count]), None))
 
     def embedding_module(self, n, x: Value, mod, path: str) -> Value:
         """`nn.Embedding`: a lookup of runtime ids, or a fixed-index gather."""
@@ -4821,10 +4848,11 @@ class _Builder:
 
     def activation_module(self, n, x: Value, mod, path: str) -> Value:
         """An activation module at its non-default options."""
-        default = vars(type(mod)())
-        options = tuple(sorted((key, value) for key, value in vars(mod).items() if not key.startswith("_")
-                               and key not in ("training", "inplace") and value != default[key]))
-        fn, params = _activation(n, ACTIVATION_MODULES[type(mod)], options)
+        kind = _kind(mod)
+        default = vars(kind())
+        options = tuple(sorted((key, getattr(mod, key)) for key in vars(mod) if not key.startswith("_")
+                               and key not in ("training", "inplace") and getattr(mod, key) != default[key]))
+        fn, params = _activation(n, ACTIVATION_MODULES[kind], options)
         return replace(x, tensor=self.g.act(x.tensor, fn, n.name, **params))
 
     def dropout_module(self, n, x: Value, mod, path: str) -> Value:
@@ -8030,9 +8058,33 @@ _MODULE_RULES = (
 )
 
 
+_VIEW_READS: dict[int, set] = {}      # a module view (`_reading`) -> the settings read off it
+_VIEW_CLASSES: dict[type, type] = {}
+
+
+def _reading(module: nn.Module) -> nn.Module:
+    """``module`` as a view sharing its state that logs each plain setting read off it (`_Builder.check_reads`)."""
+    kind = type(module)
+    if kind not in _VIEW_CLASSES:
+        def __getattribute__(self, name):
+            if not name.startswith("_") and name in object.__getattribute__(self, "__dict__"):
+                _VIEW_READS[id(self)].add(name)
+            return object.__getattribute__(self, name)
+        _VIEW_CLASSES[kind] = type(kind.__name__, (kind,), {"__getattribute__": __getattribute__, "_viewed": kind})
+    view = object.__new__(_VIEW_CLASSES[kind])
+    object.__setattr__(view, "__dict__", module.__dict__)
+    _VIEW_READS[id(view)] = set()
+    return view
+
+
+def _kind(module: nn.Module) -> type:
+    """``module``'s class, through a `_reading` view."""
+    return getattr(type(module), "_viewed", type(module))
+
+
 def _module_rule(module: nn.Module) -> Callable | None:
     """The `_Builder` rule tracing ``module`` as one op (None: the trace goes through its forward). An activation
     matches its exact class: a subclass (nn.ReLU6 of nn.Hardtanh) is its own function."""
-    if type(module) in ACTIVATION_MODULES:
+    if _kind(module) in ACTIVATION_MODULES:
         return _Builder.activation_module
     return next((rule for kinds, rule in _MODULE_RULES if isinstance(module, kinds)), None)
