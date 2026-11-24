@@ -29,7 +29,8 @@ TP5_TABLE3 = {
 
 # Complete(d)P (Mlodozeniec et al. 2025), Table 1, width part of Adam epsilon
 # (`docs/papers/complete_d_p.md`, §4.1, [tab:46-50]).
-# (It notes CompleteP's table had the input-embedding epsilon constant; it should be 1/n.)
+# (It notes CompleteP's table had the input-embedding epsilon constant: a table typo in CompleteP v2-v3, whose appendix
+# always had 1/n; v1 had no such row and v4 fixed it [main:166, 237-239]; audit completep-cdp-emb_eps.)
 COMPLETE_D_P_EPS = {
     ("input", "adam_eps"): n(-1), ("hidden", "adam_eps"): n(-1), ("bias", "adam_eps"): n(-1),
     ("output", "adam_eps"): ONE,
@@ -219,10 +220,9 @@ KNOWN_DISAGREEMENTS[("COMPLETE_D_P_TRANSFORMER", "ln_f", "adam_eps")] = (
     "norm gain's gradient is the hidden-state gradient (W_out^T dlogits ~ 1/n) times the "
     "normalised input, so its entries are Theta(1/n); measured at init: grad*width = 0.044 "
     "constant for widths 128-8192. A constant epsilon then dominates the gradient by a factor "
-    "~n and freezes the gain at large width. CompleteP's reference code (nanoGPT-mup@completep; "
-    "external code, not transcribed) "
-    "after its Jan 2026 epsilon fix) gives ln_f eps/m_N, agreeing with the engine; Complete(d)P's "
-    "code is not public. Likely a table error in Complete(d)P."
+    "~n and freezes the gain at large width. Inconsistent with the paper's own rules (eps matches the gradient "
+    "[app:169]; hidden-activation gradients are Theta(1/N) [app:161]), reading 'norms' in that row as the final "
+    "norm (audit cdp-ref-ln_f_eps, arXiv 2512.22382v1)."
 )
 
 
@@ -367,11 +367,12 @@ for _name in ("alpha", "s_qk", "s_z"):
     KNOWN_DISAGREEMENTS[("NGPT_SCALARS", _name, "lr_over_matrix_lr")] = _NGPT_EQUAL_RATE
 
 KNOWN_DISAGREEMENTS[("COMPLETE_D_P_SCHEDULE", "eps")] = (
-    "Paper error (inconsistent with their own principle). Engine: eps tracks sqrt(v) = sigma B^-1/2, no D factor "
-    "(docs/papers/adaptive_sde.md [sqrt_scaling:8-10]). Complete(d)P's "
-    "sqrt(m_D/m_B) [tab:47], not derived in their text [cdp:99-104], is their lr factor inverted: it keeps Malladi's "
-    "eps*eta fixed while sigma*eta moves along D, so eps/sigma grows as sqrt(D), against their own eps-matches-gradient "
-    "principle [app:169,179,185]. Both agree at fixed D; measured in tests/test_rule_findings.py."
+    "Differing assumption, inconsistent with the paper's own eps principle (audit cdp-ref-schedule_eps, arXiv "
+    "2512.22382v1). Engine: eps tracks sqrt(v) = sigma B^-1/2, no D factor (docs/papers/adaptive_sde.md "
+    "[sqrt_scaling:8-10]). Complete(d)P's sqrt(m_D/m_B) [tab:47] is not derived [cdp:99-104]; it follows from holding "
+    "all hyperparameters fixed when B and D grow together [cdp:151-154], eps included. At fixed B it grows eps as "
+    "sqrt(D) while sigma does not move, against their eps-matches-gradient principle [app:169,179,185]. Both agree at "
+    "fixed D; measured in tests/test_rule_findings.py."
 )
 
 KNOWN_DISAGREEMENTS[("GQA_MUP", "kv_projection", "growing_repetition")] = (

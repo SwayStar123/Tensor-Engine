@@ -3,6 +3,25 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-24 — Paper-error audit corrections: several recorded "paper errors" were ours
+
+The source-quote audit (`results/paper_audit/AUDIT.md` on `cl-paper-audit`: 605 claims, 72 papers, arXiv TeX) is
+applied to `docs/papers/*` §9a, `tests/references.py`, `docs/research/complete_d_p.md` and `docs/findings.md`. Earlier
+entries stay as written; read them through these corrections:
+- 2026-10-29 (Complete(d)P's ε ∝ √(D/B) "a paper error"): underived and inconsistent with the paper's own
+  ε-matches-gradient principle, from holding every hyperparameter fixed as B and D grow together (cdp-ref-schedule_eps).
+- 2026-09-30 (final-norm ε): an inconsistency with the paper's own ε rule, reading "norms" in its output row as the final
+  norm; CompleteP's reference code was never checked (cdp-ref-ln_f_eps).
+- Complete(d)P's "ε × m_N" and μnit's "∝ 1/k" are right (our misreadings); CompleteP's embedding-ε row was a v2-v3 table
+  typo, fixed in v4.
+- 2026-11-10 (AdEMAMix defaults "unbounded"): at ε = 0 over worst-case gradient histories; the paper reports early
+  divergence at large β3. A differing assumption, not a paper error.
+- The mup_lr_proof finding ("the TeX itself was not re-read"): re-read; the footnote (arxiv/setup.tex:8) gives no SP
+  learning rate for W₀ and V, so the contradiction stays conditional on our reading (an ambiguity).
+- TP4's SGD symmetry, TP2 #21 and TP2b #7 are ambiguities; TP2 #14 is not an error. The audit classes about 45 rows
+  as our misreadings and about 55 as differing assumptions or conventions.
+- Genuine errors keep their entries with the audit row and arXiv version.
+
 ## 2026-11-22 — The fuzzer's two-sided band re-pinned to the calibrated 0.18; on train v43 both bands re-select far wider
 
 On master 3e44c256d `gate.calibrate` selects the two-sided band 0.18 (stored 0.23) and `understate.reselect` the over band

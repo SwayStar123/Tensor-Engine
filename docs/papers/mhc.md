@@ -85,11 +85,11 @@ None in the source (no repo link; kernels in TileLang, Eq. [383-394] only) [397]
 
 ### 9a. Errors/inconsistencies in the paper
 
-1. **SUSPECTED, finite iterate called doubly stochastic.** [363] writes $\mathcal H^{\rm res}=M^{(t_{\max})}$ "doubly stochastic" and [331-332] claim closure and $\|\cdot\|_2\le1$; with $t_{\max}=20$ only the rows are exactly normalised (last step is $\mathcal T_r$); the paper itself concedes the column (backward) gain deviates and the composite reaches ~1.6 [542]. A composite max gain above 1 shows the finite iterates are not in the polytope, so properties (1)-(2) hold for the limit only.
+1. (Removed: not an error. The paper says the iteration "converges ... as $t_{\max}\to\infty$" [363] and concedes the finite-iteration deviation [542]; audit mhc-9a-1.)
 2. **SUSPECTED (gap, not an error), the projection operator is never defined.** Sinkhorn on $\exp(\tilde H)$ is the KL projection onto the doubly stochastic polytope, so "entropically project" [209] is accurate; but $\mathcal P_{\mathcal M^{\rm res}}$ [322] is written as a set, and the text never says which projection "manifold projection" [321-322, 336] means.
-3. **SUSPECTED, "monotonically increase the mixing" [333]** is stated without proof or measurement.
+3. **NOTE (not an error), "monotonically increase the mixing" [333]** is stated without proof, but is a standard true fact in the majorization order ($Px\prec x$ for doubly stochastic $P$, Hardy-Littlewood-Polya).
 4. **VERIFIED, notation.** The dimension of $x_l$ is $1\times C$ at [234] and $C$ at [173] (row vs column); $\mathcal H^{\rm post}$ "maps the layer output back" [194] but is applied as $\mathcal H^{{\rm post}\top}$ [188]; `\tilde{\mathcal H}` is the raw map at [344-346] but the post-scaled map at [390] (double tilde at [388] is the matmul output). Cosmetic.
-5. **SUSPECTED, weight decay on $\alpha$, $b$.** [625] lists one weight decay 0.1 for everything; whether it applies to the gates and static biases is not stated.
+5. **AMBIGUITY, weight decay on $\alpha$, $b$.** [625] lists one weight decay 0.1 for everything; whether it applies to the gates and static biases is not stated.
 
 ### 9b. Discrepancies between this paper and our files
 

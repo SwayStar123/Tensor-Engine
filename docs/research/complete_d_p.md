@@ -79,9 +79,9 @@ asymptotically iid. "Adam ε must match the gradient scale of that tensor" (Yang
   General principle: **a parameter shared (broadcast) across a width-scaling axis gets its gradient summed over that
   axis** — the engine must track broadcast axes.
 - **Unembedding reparameterization (B.3)**: For Adam, a forward multiplier c is equivalent (up to precision) to
-  init variance × c², LR × c, ε × c. CompleteP's 1/m_N output multiplier is converted to init var ×m_N^{-2} and LR
+  init variance × c², LR × c, ε / c. CompleteP's 1/m_N output multiplier is converted to init var ×m_N^{-2} and LR
   ×m_N^{-1}; ε is *not* changed because in the multiplier-free form the unembedding gradient is Θ(1) ⇒ ε Θ(1).
-  (CompleteP's ε_base for unembedding with its multiplier would have needed ε ∝ 1/m_N — "derived incorrectly".)
+  (CompleteP's ε_base for unembedding with its multiplier would have needed ε ∝ 1/m_N — Complete(d)P: "derived incorrectly"; CompleteP's appendix had ε ∝ 1/N, only its v2-v3 table was wrong.)
   Motivation: removes the explicit logit multiplier so fused/Cut-Cross-Entropy kernels can be used.
 
 ### Depth
@@ -133,8 +133,8 @@ new depth by linear interpolation in ℓ/L (justified as discretization of a con
 2. **Gradient-scale tracker per tensor** = (forward input RMS) ⊗ (backward signal RMS) with LLN summation over any
    axis the parameter is broadcast over (bias over tokens is not width; QK-norm gain over heads *is* width). ε := that
    gradient scale.
-3. **Adam multiplier equivalence**: (multiplier c) ≡ (init std × c, LR × c, ε × c) — so the engine can move between
-   gauges (with/without output multiplier) and must move ε consistently. This is exactly where CompleteP erred.
+3. **Adam multiplier equivalence**: (multiplier c) ≡ (init std × c, LR × c, ε / c) — so the engine can move between
+   gauges (with/without output multiplier) and must move ε consistently. This is where CompleteP v2-v3's table had a typo (appendix right; fixed in v4).
 4. **Optimizer-dynamics layer (SDE)**, independent of architecture: given noise model σ ∝ B^{-1/2}, find exponents
    of (η, λ, ε, 1−β, steps) keeping the SDE (drift/diffusion/horizon) invariant; separately encode the AdamW
    implementation (coupled vs decoupled decay) since that changes m_λ.

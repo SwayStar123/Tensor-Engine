@@ -565,9 +565,11 @@ before they are relied on.
 - **Geometry** (3 seeds): tuned HyperP beats tuned SP / μP AdamW by ~0.2-0.3 on ViT and ResNet; LoRA is the exception
   (tuned SP 1.498 vs HyperP 1.593 at width 256).
 - **Disagreements with papers.**
-  - Complete(d)P's final-norm Adam ε should be ∝ 1/n.
-  - Complete(d)P's batch/token ε √(D/B) holds εη fixed while the noise moves along D; √v ∝ B^-½ with no D factor
-    (2026-10-29).
+  - Complete(d)P's final-norm Adam ε should be ∝ 1/n, by the paper's own ε rule (reading "norms" in its output row
+    as the final norm).
+  - Complete(d)P's batch/token ε √(D/B) is underived: it holds all hyperparameters fixed when B and D grow together,
+    against its own ε-matches-gradient principle; √v ∝ B^-½ with no D factor (2026-10-29; a differing assumption,
+    not a paper error, 2026-11-24).
   - Normalised top-k routing shrinks the MoE output by k^-½ at init. DeepSeek's route_scale and K3's norm compensate
     for it.
   - A Muon bug that grew stream gradients with the number of experts was found and fixed.
@@ -594,8 +596,9 @@ before they are relied on.
 - **The propagation reading is derived, and the two implicit desiderata are stated (2026-10-05; T8, T9).**
   - Which part of a change reaches a contraction through its own weight's transpose is derived from the graph (a fixed
     point with one solution on the 19 + 4 models checked; `Assumptions.delta_propagation` is gone). Readouts, tied heads,
-    shared QK and GQA's K / V keep their exponents; GQA-muP's K / V init n^-1/2 breaks at width ~ 1/b (K ~ 400, V ~ 130)
-    while the engine's n^-1 is stable. The shares' constants are not predicted (b ~ 1e-3 .. 1e-2).
+    shared QK and GQA's K / V keep their exponents; with fixed KV heads and r ∝ n (a regime GQA-muP
+    does not target), its K / V init n^-1/2 breaks at width ~ 1/b (K ~ 400, V ~ 130) while the engine's n^-1 is stable;
+    at fixed r they agree. The shares' constants are not predicted (b ~ 1e-3 .. 1e-2).
   - "Hidden tensors are Theta(1) in training where a saturating op reads them" (at init until 2026-10-12) and
     "blocks are not lazy" are constraints (`Assumptions.desiderata`), not an order. For the 12 certified derivations
     every solve has a certified engine-order maximum and one-sided gauge cone. alpha = 1 follows from non-laziness given that blocks' own updates add coherently (the default,
@@ -677,6 +680,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Paper-error audit corrections: several recorded "paper errors" were ours](findings_log.md#2026-11-24--paper-error-audit-corrections-several-recorded-paper-errors-were-ours)
 - [The fuzzer's two-sided band re-pinned to the calibrated 0.18; on train v43 both bands re-select far wider](findings_log.md#2026-11-22--the-fuzzers-two-sided-band-re-pinned-to-the-calibrated-018-on-train-v43-both-bands-re-select-far-wider)
 - [At a fixed eps a normaliser's sub-eps heads are draws of the eps-regularised law](findings_log.md#2026-11-20--at-a-fixed-eps-a-normalisers-sub-eps-heads-are-draws-of-the-eps-regularised-law)
 - [HORTH holds at Gaussian init for the pre-norm ReLU MLP](findings_log.md#2026-11-21--horth-holds-at-gaussian-init-for-the-pre-norm-relu-mlp)
@@ -802,7 +806,7 @@ before they are relied on.
 - [Slow and hybrid limits read the second moment over its bias correction](findings_log.md#2026-11-10--slow-and-hybrid-limits-read-the-second-moment-over-its-bias-correction)
 - [Step RMS, step diffusion and the beta clock are readings, not identities](findings_log.md#2026-11-10--step-rms-step-diffusion-and-the-beta-clock-are-readings-not-identities)
 - [Decay equilibrium's K_a = Theta(1) holds for tangent linear momentum, not for unbiased noise or sign steps](findings_log.md#2026-11-10--decay-equilibriums-k_a--theta1-holds-for-tangent-linear-momentum-not-for-unbiased-noise-or-sign-steps)
-- [Adam's worst-case step is clock-uniform only on stable beta pairs; AdEMAMix's defaults are unbounded](findings_log.md#2026-11-10--adams-worst-case-step-is-clock-uniform-only-on-stable-beta-pairs-ademamixs-defaults-are-unbounded)
+- [Adam's worst-case step is clock-uniform only on stable beta pairs; AdEMAMix's defaults are unbounded (at ε = 0, worst-case gradients)](findings_log.md#2026-11-10--adams-worst-case-step-is-clock-uniform-only-on-stable-beta-pairs-ademamixs-defaults-are-unbounded)
 - [A fixed offset or scalar scale on the scores kept the key bias live](findings_log.md#2026-11-10--a-fixed-offset-or-scalar-scale-on-the-scores-kept-the-key-bias-live)
 - [The series window is per coordinate: a coordinate zero at the top order keeps its own leading terms](findings_log.md#2026-11-10--the-series-window-is-per-coordinate-a-coordinate-zero-at-the-top-order-keeps-its-own-leading-terms)
 - [Trained attention at the critical keys rate concentrates after three updates; score convergence for every fixed T](findings_log.md#2026-11-10--trained-attention-at-the-critical-keys-rate-concentrates-after-three-updates-score-convergence-for-every-fixed-t)
