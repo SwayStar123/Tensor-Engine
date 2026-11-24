@@ -349,7 +349,8 @@ user's code stores weights in. Crossing sizes need base values, in the analyses'
   stream sweep does not settle. GLM-4-MoE (DeepSeek-V3's sigmoid router selecting on a balancing buffer, routed plus
   shared experts): gauges only; with growing experts the experts and the router are `starved` and nothing fades,
   raw or renormalised (a sigmoid weight is Θ(1) whatever N); no margin finding (a biased selection's is read at the
-  scores). DeepSeek-V3 is rejected by the frontend with its exact reason.
+  scores). DeepSeek-V3 (that MLP under multi-head latent attention, a fixed-rank key / value latent): gauges only,
+  the key and value rescaling together against `o_proj` and `q_proj`.
 - **SD3 MMDiT** (diffusers; a joint block and the last, text-read-only one; width only): gauges, each exact at c = 2 on
   the real model. The text stream's writers rescale together (only norms read it; not the image stream's, which adds a
   fixed position table); under the joint softmax each block's four q / k projections are one direction and no key bias
