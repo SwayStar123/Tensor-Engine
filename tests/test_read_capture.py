@@ -6,7 +6,9 @@ import copy
 from pathlib import Path
 
 import pytest
+import torch
 import torch.fx as fx
+import torch.fx.interpreter
 
 from tensor_engine.read_log import Reads, _Args, _Kwargs, _List
 
@@ -85,12 +87,21 @@ MAPPING_READS = {"get": lambda k: k.get("a"), "item": lambda k: k["a"], "items":
                  "pop": lambda k: k.pop("a"), "setdefault": lambda k: k.setdefault("a", 0),
                  "popitem": lambda k: k.popitem(), "copy": lambda k: k.copy(), "repr": repr, "equal": lambda k: k == {},
                  "deepcopy": copy.deepcopy, "map_arg": lambda k: _walked(k)}
+WALKS = {"fx.map_arg": lambda: fx.map_arg, "fx.node.map_aggregate": lambda: fx.node.map_aggregate,
+         "fx.graph": lambda: torch.fx.graph.map_arg, "fx.interpreter": lambda: torch.fx.interpreter.map_arg}
 
 
-def _walked(value):
-    """fx's C walk over ``value`` inside a capture (`Reads.capturing` logs what it walks)."""
+def _walked(value, walk="fx.map_arg"):
+    """fx's C walk over ``value``, as a module bound it, inside a capture (`Reads.capturing` logs what it walks)."""
     with Reads().capturing([]):
-        return fx.map_arg(value, lambda node: node)
+        return WALKS[walk]()(value, lambda node: node)
+
+
+@pytest.mark.parametrize("walk", sorted(WALKS))
+def test_every_binding_of_fx_walks_logs_inside_a_capture(walk):
+    seen = []
+    _walked(_Args((1, _Kwargs({"k": 2.5}, seen.append)), seen.append), walk)
+    assert {repr(read) for read in seen} == {repr(range(0, 2)), repr(["k"])}     # a walk through a walk logs twice
 
 
 @pytest.mark.parametrize("kind, plain, read", [(kind, plain, read) for kind, plain in ((_Args, tuple), (_List, list))

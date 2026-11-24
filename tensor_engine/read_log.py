@@ -7,8 +7,10 @@ every build. Tensor values come through each build's recorded run, which the rep
 from __future__ import annotations
 
 import contextlib
+import sys
 from dataclasses import dataclass, field
 
+import torch
 import torch.fx as fx
 import torch.nn as nn
 
@@ -211,18 +213,25 @@ class _Kwargs(dict):
         return not self == other
 
 
-def _read_all(value):
+_WALKS = (fx.node.map_arg, fx.node.map_aggregate, torch._C._fx_map_arg, torch._C._fx_map_aggregate)
+_CAPTURING: list = []
+
+
+def _read_all(value, seen: frozenset = frozenset()):
     """``value`` after logging every literal of the logging containers it holds."""
+    if id(value) in seen:
+        return value
+    seen = seen | {id(value)}
     if isinstance(value, _Logged):
         value._read()
     elif isinstance(value, _Kwargs):
         value.note(list(value.keys()))
     if isinstance(value, (tuple, list)):
         for item in (value._items() if isinstance(value, _Logged) else value):
-            _read_all(item)
+            _read_all(item, seen)
     elif isinstance(value, dict):
         for item in dict.values(value):
-            _read_all(item)
+            _read_all(item, seen)
     return value
 
 
@@ -271,13 +280,18 @@ class Reads:
         for build, gm in enumerate(gms):
             for node in gm.graph.nodes:
                 self.wrap(node, build)
-        walks = [(module, name, getattr(module, name)) for module in (fx, fx.node)
-                 for name in ("map_arg", "map_aggregate") if hasattr(module, name)]
-        for module, name, walk in walks:
+        if _CAPTURING:
+            raise RuntimeError("read capture does not nest")
+        _CAPTURING.append(self)
+        originals = {id(walk) for walk in _WALKS}
+        walks = [(module, name, value) for module in list(sys.modules.values()) if module is not None
+                 for name, value in list(getattr(module, "__dict__", {}).items()) if id(value) in originals]
+        for module, name, walk in walks:        # every binding of fx's walks, by name too (Interpreter, Graph)
             setattr(module, name, lambda a, fn, walk=walk: walk(_read_all(a), fn))
         try:
             yield self
         finally:
+            _CAPTURING.clear()
             for module, name, walk in walks:
                 setattr(module, name, walk)
             for build, gm in enumerate(gms):
