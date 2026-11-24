@@ -3467,12 +3467,12 @@ def rank_one_gradient(model: ShippedModel | UserModule, *, seeds: int = 3, first
 rank_one_gradient.checks = CHECKS[rank_one_gradient.__name__]
 
 
-def _stating(transform, stated: Stated):
+def _transform_stating(transform, stated: Stated):
     """The innermost transform ``transform`` holds (itself included) whose assumptions include ``stated``."""
     for f in fields(transform) if is_dataclass(transform) else ():
         inner = getattr(transform, f.name)
         if isinstance(inner, Transform) and stated in inner.assumes:
-            return _stating(inner, stated)
+            return _transform_stating(inner, stated)
     return transform
 
 
@@ -3501,7 +3501,7 @@ def dense_rank_one_factor(model: ShippedModel | UserModule, *, seeds: int = 3, f
     """`update_norms.DENSE_RANK_ONE_FACTOR` checked at init (`_factor_margins`), at the tau and side of the transform
     stating it."""
     def read(name, copies, counted):
-        owner = _stating(model.transform(name), DENSE_RANK_ONE_FACTOR)
+        owner = _transform_stating(model.transform(name), DENSE_RANK_ONE_FACTOR)
         return _factor_margins(copies, owner.tau, owner.side)
     return _spectrum_check(model, DENSE_RANK_ONE_FACTOR, seeds, first_seed, read)
 
@@ -3586,7 +3586,7 @@ def _stepped_reading(model: ShippedModel | UserModule, sites, measure: Callable,
     return CheckReading({name: tuple(found) for name, found in margins.items() if found}, unmeasured)
 
 
-def _stating(d: Derivation, stated: Stated) -> list[str]:
+def _params_stating(d: Derivation, stated: Stated) -> list[str]:
     return [name for name, items in d.param_stated.items() if stated in items]
 
 
@@ -3624,7 +3624,7 @@ def damping_above_roundoff(model: ShippedModel | UserModule, *, seeds: int = 3, 
     """`DAMPING_ABOVE_ROUNDOFF` checked on one executed step from init (in ``dtype``, the eigenbasis's working dtype
     following it): per parameter stating it, each seed's `_roundoff_margin`. Exact: no statistic, the floor is the
     executed roundoff itself."""
-    return _stepped_reading(model, _stating(model.derivation, DAMPING_ABOVE_ROUNDOFF),
+    return _stepped_reading(model, _params_stating(model.derivation, DAMPING_ABOVE_ROUNDOFF),
                             lambda _, copies: _roundoff_margin(copies), seeds=seeds, first_seed=first_seed, dtype=dtype)
 
 
@@ -3672,7 +3672,7 @@ def _free_rows_margin(copies: list[Stepped]) -> float | str:
 def gradient_free_slice(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
     """`GRADIENT_FREE_SLICE` checked on one executed step from init: per parameter stating it, each seed's
     `_free_rows_margin`. Exact: a gradient-free row takes no step at all."""
-    return _stepped_reading(model, _stating(model.derivation, GRADIENT_FREE_SLICE),
+    return _stepped_reading(model, _params_stating(model.derivation, GRADIENT_FREE_SLICE),
                             lambda _, copies: _free_rows_margin(copies), seeds=seeds, first_seed=first_seed)
 
 

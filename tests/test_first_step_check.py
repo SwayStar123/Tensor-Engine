@@ -10,7 +10,7 @@ from tensor_engine.model_zoo.models import mlp
 from tensor_engine.parts import GRADIENT_FREE_SLICE
 from tensor_engine.precision.rounding import NORMAL_RANGE_BEYOND_SAMPLE, rounding_noise
 from tensor_engine.sde import TrainingScale
-from tensor_engine.validate import (ShippedModel, Stepping, UserModule, _stating, damping_above_roundoff,
+from tensor_engine.validate import (ShippedModel, Stepping, UserModule, _params_stating, damping_above_roundoff,
                                     gradient_free_slice, normal_range)
 from tests.test_fused_slices import Attention, DetachedValue, derived, example
 
@@ -55,7 +55,7 @@ def test_damping_refutes_the_attention_output_whose_gradient_spans_more_decades_
     traced, d = derived(Attention, SOAP)
     module = UserModule(Attention, example, traced, d, parameterize(d, SOAP), optimizer=SOAP)
     reading = damping_above_roundoff(module, dtype=torch.float64)
-    assert set(reading.margins) == set(_stating(d, DAMPING_ABOVE_ROUNDOFF)) and reading.refuted == ("o.weight",)
+    assert set(reading.margins) == set(_params_stating(d, DAMPING_ABOVE_ROUNDOFF)) and reading.refuted == ("o.weight",)
     assert set(damping_above_roundoff(module).refuted) == set(reading.margins)
 
 
