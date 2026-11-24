@@ -1,0 +1,50 @@
+"""Executed negative control for the upper-only guard (`attainment.Unattained`): relu6's backward entry is upper_only,
+and a pretrained bias that puts every pre-activation below 0 makes the gradient reaching the layer upstream vanish,
+far below the exponent the (two-sided) reading would predict. The engine must list those parameters as one-sided."""
+import numpy as np
+import torch
+
+from tensor_engine import ADAM, Graph, derive_for, parameterize
+from tensor_engine.claims.attainment import attains_table
+from tensor_engine.torch_model import GraphModel, Shape
+
+WIDTHS = (64, 256, 1024)
+SHIFT = -8.0            # P(N(0, O(1)) > 8) ~ 1e-15: relu6' vanishes on the input's whole support
+
+
+def relu6_net() -> Graph:
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    h = g.bias(g.linear(g.input("x", d_in, encoding="dense"), n, "W"), "b", zero_init=False)
+    g.loss(g.linear(g.act(h, "relu6", name="a"), d_out, "W_out"))
+    return g
+
+
+def grad_rms(graph, derivation, width: int, shift: float | None) -> dict[str, float]:
+    torch.manual_seed(0)
+    shape = Shape({"in": 8, "hidden": WIDTHS[0], "out": 4}, {"width": width / WIDTHS[0]}, {})
+    model = GraphModel(graph, derivation, parameterize(derivation, ADAM), shape).double()
+    if shift is not None:
+        with torch.no_grad():
+            model.get_parameter("params.b__0").fill_(shift)
+    (y,), _ = model(None, inputs={"x": torch.randn(64, 1, 8, dtype=torch.float64)})
+    y.sum().backward()
+    return {name.split(".")[1].split("__")[0]: p.grad.pow(2).mean().sqrt().item() for name, p in model.named_parameters()}
+
+
+def test_the_engine_flags_the_gradients_a_vanishing_derivative_kills():
+    g = relu6_net()
+    d = derive_for(g, ADAM)
+    assert attains_table()[("act", "backward", "act_backward", 0, "relu6: in0: g")][0] == "upper_only"
+    flagged = d.unattained_grads[0]
+    assert {"W", "b"} <= flagged and "W_out" not in flagged
+    stated = [s for s in d.stated if s.name == "one-sided gradient coefficients"]
+    assert stated and all(f"{name}: " in stated[0].statement for name in ("W", "b"))
+    reference = {w: grad_rms(g, d, w, None) for w in WIDTHS}
+    killed = {w: grad_rms(g, d, w, SHIFT) for w in WIDTHS}
+    for name in ("W", "b"):
+        predicted = np.array([d.grad[name].value({"width": w / WIDTHS[0]}) for w in WIDTHS])
+        # the reading is the unshifted network's (its measured slope matches), the shifted one is far below it
+        slope = np.polyfit(np.log(WIDTHS), np.log([reference[w][name] for w in WIDTHS]), 1)[0]
+        assert abs(slope - np.polyfit(np.log(WIDTHS), np.log(predicted), 1)[0]) < 0.2
+        assert all(killed[w][name] < 1e-6 * predicted[i] * reference[WIDTHS[0]][name] for i, w in enumerate(WIDTHS))
