@@ -31,6 +31,7 @@ DET_TOL = 'todo: calibrated tolerance bands; a band on a deterministic computati
 DUMMY = 'todo: unused local (a dummy name no longer opts out of F841)'
 DUP = 'todo: deduplicate (no owner yet; `--rule duplicate-function --list`)'
 DUP452 = '#452: duplicated across the group (`--rule duplicate-function --list`)'
+CODEGEN = 'codegen runs the source it generated itself (`Generated.source`), never user text'
 DYNAMIC = 'a library member named by data (a dtype, convNd by rank, an aten op, the lazy public loader)'
 EXACT_GUARD = 'an exact zero or a user-configured value: the literal is the exact case tested'
 EXECUTED_SCALAR = 'an executed scalar tested for an exact zero'
@@ -75,6 +76,8 @@ ZOO = "model-zoo user models: each file is a self-contained copy of the user's c
 
 
 BENIGN: tuple[Site, ...] = (
+    Site('dynamic-import', 'tensor_engine/codegen.py', 'Generated.load',
+         "exec(compile(self.source(), '<codegen>', 'exec'), namespace)", 1, CODEGEN),
     Site('attrs-default', 'tensor_engine/claims/attainment.py', 'input_names', "op.attrs.get('slots', ())", 1,
          OPTIONAL_ATTR),
     Site('attrs-default', 'tensor_engine/graph.py', 'Op.has_copies', "self.attrs.get('bias_dims', self.param.out_dims)",
