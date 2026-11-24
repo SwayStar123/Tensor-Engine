@@ -305,34 +305,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - R1 leftovers (`research/library.md` "Reach roadmap" R1); R2 recurrences (scans, LSTM / GRU); R3 fused outputs,
     Perceiver, Mixer, U-ViT, loss inside the module, randomness in forward; width-dependent tables; liveness / lint
     reach; the task 68 rule suspects.
-  - blind wave 7's refusals still open (ids: `cl-blind-w7` `W7_findings/frontend.md`), one line per class:
-    - R2: features merged into the batch axis (improved-DDPM heads-in-batch attention);
-    - R3: a runtime extent that is no product or floor quotient of sizes (DiT's `int(T ** 0.5)` grid);
-    - R1: a feature chunk over several position axes; `masked_fill(-inf)` read by exp (SSD's decay kernel);
-    - R5: one-sided exp claims (x ≤ R gives O(1), not Θ(1)); log as a floored activation;
-    - R6: a map of a parameter with a bounded init spread (Mamba's `A_log`): per-entry value and slope bounds;
-    - R8: position copies passed through another op before a `cat`; a head merge after a feature reduction;
-    - R9: a stack whose block i reads its own outside tensor (U-Net skips): interior stream reads, no depth rule;
-    - R9: stacks keyed by container path (a flat renumbered list); per-stack base depths (torchvision `[n, n, n]`);
-    - R11: `Traced`'s unit-multiplier path still traces blocks without inputs;
-    - a stack whose stream enters as the tensor every block also reads, or its copy (`h = x0.clone()`; refused):
-      stream identification that does not merge the two through `identity_root`;
-    - R5: a norm over a partition of the summed dims (per-head RMSNorm then flatten) bounds the mean square, but
-      reshape drops `NORMALISED.over` (refused);
-    - R12: a sum-of-blocks dim (Mamba-2's fused `in_proj`, a conv over concatenated channels);
-    - R13: `D[:, None].expand(-1, k).reshape(-1)` of a parameter;
-    - R14: an einsum step with shared but no contracted labels (a broadcast product);
-    - R4: a draw per block inside a stack, uniform noise as features, random token ids;
-    - R17: a batch-sum loss (the batch exponent of lr and eps);
-    - R18: a data-dependent gather / scatter primitive (edge-list message passing) with a degree law;
-    - R19: two-sided SOAP's spread / decay at a counted rank > 1; `rank='auto'` reads rank 1 where
-      `check_rank_one` reads 4;
-    - R20: a token-mixing primitive (a learned map over positions);
-    - R21: an expert-choice routing primitive (top-k over tokens per expert, capacity T·k/E);
-    - C1: attention's rules along heads at fixed head_dim differ between the (width, heads) and (head_dim, heads)
-      traces (findings 2026-11-24; `test_frontend_cases_heads.py`, strict xfail); `attend._grows_apart` is per-axis;
-    - U: `certify`'s `_carriers` is an unbudgeted search (NP-hard in general); `Space._prove` raises past `MAX_LPS`;
-      the U-Net's `undetermined()` takes ~14 min;
+  - blind wave 7's open rule gaps (every refusal class: `results/blind/W7_findings/frontend.md` on `cl-blind-w7`,
+    PR #450): token mixing (R20); expert-choice routing (R21); a data-dependent gather / scatter with a degree law
+    (R18); a value-changing map of a spread-init parameter (R6, `A_log`); one-sided exp bounds, log as a floored
+    activation, a per-head norm whose `NORMALISED.over` survives the head merge (R5); a batch-sum loss (R17); random
+    draws in forward (R4).
+    - C1: attention's heads rules differ between the (width, heads) and (head_dim, heads) traces (strict xfail).
+    - R19: two-sided SOAP at a counted rank > 1; `rank='auto'` reads rank 1 where `check_rank_one` reads 4.
     - timm's fused qkv vs `nn.MultiheadAttention`: Adam eps n^-5/4 vs n^-3/4 on the fused projection (unexplained).
   - depth-tied parameters (shared across a stack's blocks; refused today): then restore the module path's step-0
     use-count skip for inputs coinciding at init (`roles.init_coincident`, as `validate.measure`'s).
