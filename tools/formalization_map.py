@@ -346,6 +346,8 @@ ASSUMPTION_DISPOSITIONS = {
     "a stationary gradient above eps",
     "decay fixed point": "user-declared premise (`DecayRun.coherent`), not proved — the learned part is a coherent "
     "mean step over the decay's memory, so the fixed-point reading holds its box",
+    "decay horizon": "default reading, not proved — a group whose step share is below 1 keeps one horizon c = lr wd at "
+    "every size when no run is declared; it holds no radius (the decay box)",
     "decay step stationarity": "conditional modelling assumption, not proved — a decayed weight's update size stays at "
     "its derived scale through training, and 0 < lr wd < 1",
     "first-step coherence ratios": "conditional modelling assumption, not proved: ratio-of-expectations closures and "
