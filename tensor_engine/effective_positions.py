@@ -16,8 +16,7 @@ from typing import Sequence
 import numpy as np
 from numpy.lib.stride_tricks import sliding_window_view
 from scipy import sparse
-from scipy.special import erfcx, gammaln, xlog1py, xlogy
-from scipy.stats import binom
+from scipy.special import bdtrc, erfcx, gammaln, xlog1py, xlogy
 
 from .assumptions import INDEPENDENT_TOKENS, Stated
 from .graph import ONE_HOT, Graph
@@ -193,8 +192,8 @@ def from_kernels(gram, cotangents, *, coordinates: int | None = None) -> Effecti
     sample Gram of n Gaussian coordinates; given d and the population trace the plug-in's mean is exactly
     (1 - 1/n)/P_eff + 1/n, which is inverted. That is one draw's estimate: its error is not estimated, the ratio's bias
     from dividing by the sample trace is not removed, and a plug-in at or below the 1/n floor is refused (noise there
-    does not determine P_eff), so the (uncertified) estimates it returns are selected above the floor: their mean over draws is
-    biased up (towards smaller P_eff) where the floor is within the noise."""
+    does not determine P_eff), so the (uncertified) estimates it returns are selected above the floor: their mean over
+    draws is biased up (towards smaller P_eff) where the floor is within the noise."""
     s = np.asarray(gram, dtype=float)
     d = np.asarray(cotangents, dtype=float)
     d = d[:, None] if d.ndim == 1 else d
@@ -396,15 +395,15 @@ def ceiling(batch: int, seq_len: int, tokens: Sequence[float] | None = None, *, 
 
     def tail(k):
         """sum_v P(c_v >= k), decreasing in k."""
-        return float(counts @ binom.sf(k - 1, total, probs))
+        return float(counts @ bdtrc(k - 1, total, probs))
     low, high = 1, total + 1                                             # tail(low) >= 1 > tail(high) (or high = T + 1)
     while high - low > 1:
         mid = (low + high) // 2
         low, high = (mid, high) if tail(mid) >= 1 else (low, mid)
     most, k = float(low), high
-    while k <= total:                       # past the last chunk the decreasing tail sums to at most (T - k + 1) tail(k)
+    while k <= total:              # past the last chunk the decreasing tail sums to at most (T - k + 1) tail(k - 1)
         chunk = np.arange(k, min(k + CHUNK, total + 1))
-        terms = counts @ binom.sf(chunk[None, :] - 1, total, probs[:, None])
+        terms = counts @ bdtrc(chunk[None, :] - 1, total, probs[:, None])
         most += math.fsum(terms)
         k = int(chunk[-1]) + 1
         if k <= total and (rest := (total - k + 1) * float(terms[-1])) <= TAIL * most:
@@ -414,7 +413,8 @@ def ceiling(batch: int, seq_len: int, tokens: Sequence[float] | None = None, *, 
                   "applied only where its scope holds by structure (`effective_positions._lookup`, `IdScope`, "
                   "Gaussian input by `Primitive.law`), at init; any cotangent law independent of the table")
     method = Stated("collision P_eff ceiling",
-                    f"certified bracket (up to the binomial tails' rounding) [1/T, E c_max / T] = [{1 / total:.8g}, {most / total:.8g}] on 1/P_eff "
+                    "certified bracket (up to the binomial tails' rounding) [1/T, E c_max / T] = "
+                    f"[{1 / total:.8g}, {most / total:.8g}] on 1/P_eff "
                     "(sum_u c_u a_u^2 <= c_max sum_u a_u^2 and >= sum_u a_u^2 for every cotangent; E c_max by the "
                     "union bound on the binomial tails); the value is its midpoint, deciding no side")
     bracket = (1 / total, min(most / total, 1.0))
