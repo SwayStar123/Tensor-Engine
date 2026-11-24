@@ -93,13 +93,18 @@ class Law:
         return self.values[0] * self.scale(target, points[0])
 
     def holds(self, actual, points: list[Mapping[str, float]], target: Mapping[str, float]) -> bool:
-        """Whether ``actual`` continues the law at ``target`` (integers within one rounding, else to 1e-6, the trace's
-        reading tolerance, up to a rounded extent's rounding)."""
+        """Whether ``actual`` continues the law at ``target`` (integers exactly where the probes are an exact power,
+        else within one rounding; others to 1e-6, the trace's reading tolerance, up to a rounded extent's
+        rounding)."""
         if isinstance(actual, bool) or not isinstance(actual, numbers.Real):
             return False
         scales = [self.scale(point, points[0]) for point in (*points, target)]
         if all(isinstance(v, numbers.Integral) for v in self.values):
-            return float(actual).is_integer() and rounds_power_law((*self.values, actual), scales)
+            if not float(actual).is_integer():
+                return False
+            if all(v == self.values[0] * scale for v, scale in zip(self.values, scales)):   # exact over the probes
+                return actual in (math.floor(self.values[0] * scales[-1]), math.ceil(self.values[0] * scales[-1]))
+            return rounds_power_law((*self.values, actual), scales)
         exact = self.values[0] * math.prod((target[axis] / points[0][axis]) ** float(e)
                                            for axis, e in self.exponents.items() if axis not in self.rounded)
         return any(math.isclose(actual, exact * math.prod(factors), rel_tol=1e-6) for factors in
@@ -234,7 +239,9 @@ def check(base: tuple[Entry, ...], target: list[Entry], streams: Mapping[tuple[s
         refuse(f"it runs {len(kept)} operations outside its stacks' later blocks, the trace {len(base)}")
 
     position = {k: i for indices in members.values() for i, k in enumerate(indices)}     # index in its block
-    order = {block: sum(b[0] == block[0] for b in list(members)[:i]) for i, block in enumerate(members)}
+    order, counts = {}, {}         # a block's index among its stack's blocks
+    for block in members:
+        order[block] = counts[block[0]] = counts.get(block[0], -1) + 1
 
     def block_ref(block, ref: Ref) -> Ref:
         read = target[ref.index].block

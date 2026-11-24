@@ -844,7 +844,7 @@ class Traced:
         the scale changes, not when only a global its forward reads does."""
         if self.forward is None:
             raise FrontendError("this Traced records no traced forward to check a target against: trace the model")
-        self.ratios(scale, set(self.stacks.values()))
+        self.ratios(scale, set(self.forward.probes.axes) | set(self.stacks.values()))
         key = (tuple(sorted(scale.items())), _forward_state(model))
         if self.checked.get(model) == key:
             return
@@ -865,20 +865,22 @@ class Traced:
         fold = check(self.forward.entries, target, streams, registered, refuse)
         try:
             with _fixed_rng(0), torch.inference_mode(False), torch.enable_grad():
-                self._check_folds(gm, inputs, target, fold, scale)
+                self._check_folds(isolated, gm, inputs, target, fold, scale)
         except FrontendError as error:
             refuse(str(error))
         self.checked[model] = key
 
-    def _check_folds(self, gm: fx.GraphModule, inputs: tuple, target: list, fold: Fold,
+    def _check_folds(self, isolated: nn.Module, gm: fx.GraphModule, inputs: tuple, target: list, fold: Fold,
                      scale: Mapping[str, float]) -> None:
         """Build the probes again with each distinct fold of the target appended (`_fold`: fold k runs each stack's
         k-th block, or its last), so that every reading of the builder is checked at the target's scale
-        (`_Builder.law`). A fold whose blocks hold an earlier fold's literals and module state is skipped."""
+        (`_Builder.law`). A fold whose blocks hold an earlier fold's literals and state (`_forward_state`) is skipped.
+        Parameters are the target's, constant-initialised ones at the trace's constant as setup gives them."""
         probes = self.forward.probes
         nodes = list(gm.graph.nodes)
-        digests = {block: (tuple(target[k].numbers for k in indices), _state_digest(gm.get_submodule(
-            child_path(*block)))) for block, indices in fold.members.items()}
+        digests = {block: (tuple((type(v).__qualname__, v) for k in indices for v in target[k].numbers),
+                           _forward_state(isolated.get_submodule(child_path(*block))))
+                   for block, indices in fold.members.items()}
         point = {axis: scale[axis] for axis in probes.axes if axis in scale}
         memo, folds, seen = {}, [], set()
         for k in range(max(map(len, fold.blocks.values()), default=1)):
@@ -894,6 +896,12 @@ class Traced:
         models, gms, records, exact_records = (list(builds) for builds in (probes.models, probes.gms, probes.records,
                                                                           probes.exact_records))
         for _, folded in folds:
+            with torch.no_grad():       # a constant init is the trace's, which init_ restores (`init_plan`)
+                for name, parameter in folded.named_parameters():
+                    engine = self.engine_name(name)
+                    kind, value = self.base_init.get(engine, (None, None))
+                    if kind == "const" and not self.graph.params[engine].pretrained:
+                        parameter.fill_(value)
             _rewrite(folded, folded)
             record, exact = _records(folded, inputs)
             models.append(folded)
@@ -2095,7 +2103,12 @@ def _isolated(model: nn.Module) -> nn.Module:
     (`_check_folds` runs copies of them), and setup's own multipliers (`_Scale` parametrizations, `_FactorHook`s)
     removed; any other parametrization is refused."""
     memo = {id(p): nn.Parameter(p.detach(), requires_grad=p.requires_grad) for p in model.parameters()}
-    isolated = copy.deepcopy(model, memo)
+    memo.update((id(value), value.detach()) for module in model.modules() for value in vars(module).values()
+                if isinstance(value, torch.Tensor) and not value.is_leaf)      # deepcopy refuses a non-leaf
+    try:
+        isolated = copy.deepcopy(model, memo)
+    except (TypeError, RuntimeError, copy.Error) as error:
+        raise FrontendError(f"the target cannot be copied to trace it without changing it: {error}") from error
     for path, module in list(isolated.named_modules()):
         if parametrize.is_parametrized(module):
             if not all(isinstance(step, _Scale) for steps in module.parametrizations.values() for step in steps):
@@ -2116,9 +2129,7 @@ def _state_digest(model: nn.Module) -> bytes:
     """Bytes equal for equal buffers and parameter dtypes, shapes and grad flags (parameter values aside)."""
     digest = hashlib.sha256()
     for name, buffer in model.named_buffers(remove_duplicate=False):
-        digest.update(repr((name, buffer.dtype, tuple(buffer.shape))).encode())
-        if buffer.device.type != "meta":
-            digest.update(buffer.detach().cpu().contiguous().reshape(-1).view(torch.uint8).numpy().tobytes())
+        digest.update(repr((name, buffer.dtype, tuple(buffer.shape), _tensor_bytes(buffer))).encode())
     parameters = {original_parameter_name(name): (parameter.dtype, tuple(parameter.shape), parameter.requires_grad)
                   for name, parameter in model.named_parameters(remove_duplicate=False)}
     digest.update(repr(sorted(parameters.items())).encode())
@@ -2129,9 +2140,9 @@ _MODULE_REGISTRIES = frozenset(vars(nn.Module())) - {"training", "_forward_hooks
 
 
 def _forward_state(model: nn.Module) -> bytes:
-    """Bytes equal when ``model``'s forward-relevant state is: each module's class and attributes (functions by code,
-    constants and closure), hooks, buffer values and parameter dtypes, shapes and grad flags, without setup's own
-    multipliers (`_isolated`). A state this cannot encode stably reads as changed."""
+    """Bytes equal when ``model``'s forward-relevant state is: each module's class (its methods by code, constants and
+    closure, and class attributes), attributes, hooks, buffer values and parameter dtypes, shapes and grad flags,
+    without setup's own multipliers (`_isolated`). A state this cannot encode stably reads as changed."""
     digest = hashlib.sha256()
     for path, module in model.named_modules(remove_duplicate=False):
         if "parametrizations" in path.split("."):
@@ -2142,10 +2153,20 @@ def _forward_state(model: nn.Module) -> bytes:
         if parametrize.is_parametrized(module):
             state["parametrizations"] = {name: [_encoded(step) if not isinstance(step, _Scale) else "scale"
                                                 for step in steps] for name, steps in module.parametrizations.items()}
-        digest.update(repr((path, qualified(parametrize.type_before_parametrizations(module)),
-                            _encoded(state))).encode())
+        kind = parametrize.type_before_parametrizations(module)
+        methods = {key: value for cls in kind.__mro__[:kind.__mro__.index(nn.Module)]
+                   for key, value in vars(cls).items() if not key.startswith("__")}
+        digest.update(repr((path, qualified(kind), _encoded(methods), _encoded(state))).encode())
     digest.update(_state_digest(model))
     return digest.digest()
+
+
+def _tensor_bytes(tensor: torch.Tensor) -> str:
+    """A digest of a strided tensor's entries; another's identity (reads as changed when it is replaced)."""
+    if tensor.layout != torch.strided or tensor.device.type == "meta":
+        return f"unread {id(tensor)}"
+    entries = tensor.detach().cpu().contiguous().reshape(-1).view(torch.uint8)
+    return hashlib.sha256(entries.numpy().tobytes()).hexdigest()
 
 
 def _encoded(value, seen: frozenset = frozenset()):
@@ -2157,8 +2178,7 @@ def _encoded(value, seen: frozenset = frozenset()):
         return "cycle"
     seen = seen | {id(value)}
     if isinstance(value, torch.Tensor):
-        return "tensor", value.dtype, tuple(value.shape), hashlib.sha256(
-            value.detach().cpu().contiguous().reshape(-1).view(torch.uint8).numpy().tobytes()).hexdigest()
+        return "tensor", value.dtype, tuple(value.shape), _tensor_bytes(value)
     if isinstance(value, nn.Module):
         return "module", qualified(type(value))
     if isinstance(value, (tuple, list)):
@@ -3248,10 +3268,25 @@ class _Builder:
         return dict(self.law(values).exponents)
 
     def law(self, values) -> Law:
-        """A quantity's `Law` from its value in each build (base first): each axis's exponent read from its pair and
-        checked at its third build (integers up to one rounding, `rounds_power_law`; scalars exactly, or as an exact
-        power of a `rounded_extents` integer), then continued at each target build."""
-        probes, out, rounded = values[:self.probe_count], {}, {}
+        """A quantity's `Law` from its value in each build (base first, `probe_law`), continued at each target
+        build."""
+        if len(values) != len(self.models):
+            raise RuntimeError(f"{self.current_node}: a reading of {len(values)} builds, not {len(self.models)}")
+        probes = tuple(values[:self.probe_count])
+        law, points = self.probe_law(probes), self.probe_points
+        for (label, point), actual in zip(self.targets, values[self.probe_count:]):
+            if not law.holds(actual, points, point):
+                traced = "; ".join(f"{axis} = {', '.join(f'{v:g}' for v in along)}"
+                                   for axis, along in self.axes.items())
+                raise FrontendError(f"{self.current_node}: {label} reads {actual!r}, where the trace predicts "
+                                    f"{law.predicted(points, point):.6g} ({', '.join(map(repr, probes))} at {traced})")
+        return law
+
+    def probe_law(self, probes: tuple) -> Law:
+        """A quantity's `Law` from its value in each probe build: each axis's exponent read from its pair and checked
+        at its third build (integers up to one rounding, `rounds_power_law`; scalars exactly, or as an exact power of
+        a `rounded_extents` integer)."""
+        out, rounded = {}, {}
         base = probes[0]
         for k, (axis, values_along) in enumerate(self.axes.items()):
             pair, third = probes[1 + k], probes[self.third_builds[axis]]
@@ -3281,19 +3316,7 @@ class _Builder:
             if power is not None:
                 extent, power = power
                 rounded[axis] = Rounded(extent, values_along, _exponent_reading(extent[1] / extent[0], ratio), power)
-        law = Law(tuple(probes), out, rounded)
-        points = self.probe_points
-        for (label, point), actual in zip(self.targets, values[self.probe_count:]):
-            missing = sorted(set(law.exponents) - set(point))
-            if missing:
-                raise ValueError(f"{self.current_node} scales with {missing[0]!r}: pass the target's {missing[0]} in "
-                                 "scale")
-            if not law.holds(actual, points, point):
-                traced = "; ".join(f"{axis} = {', '.join(f'{v:g}' for v in along)}"
-                                   for axis, along in self.axes.items())
-                raise FrontendError(f"{self.current_node}: {label} reads {actual!r}, where the trace predicts "
-                                    f"{law.predicted(points, point):.6g} ({', '.join(map(repr, probes))} at {traced})")
-        return law
+        return Law(probes, out, rounded)
 
     @functools.cached_property
     def probe_points(self) -> list[dict[str, float]]:
@@ -4514,7 +4537,32 @@ class _Builder:
                 reason = EMBEDDED_FEATURE_MAP if isinstance(mod, nn.Embedding) else FEATURE_MAP_USE
                 raise FrontendError(f"{path}: {reason}")
             x = self.feature_input(n.args[0])
-        return rule(self, n, x, mod, path)
+        value = rule(self, n, x, mod, path)
+        if self.targets and value is not x:
+            self.check_configuration(path)
+        return value
+
+    def check_configuration(self, path: str) -> None:
+        """Each target build's module at ``path`` set as the probes' power law gives (a number no power law over the
+        probes is read, if at all, by its rule per build), else as the base build's; its mode as its rule reads it."""
+        settings = [vars(modules[path]) for modules in self.modules]
+        for key, base in settings[0].items():
+            values = [setting.get(key) for setting in settings]
+            if key.startswith("_") or key == "training" or isinstance(base, (nn.Module, torch.Tensor)):
+                continue        # the rules that read a mode read it in every build
+            sequence = isinstance(base, (tuple, list)) and all(
+                isinstance(value, type(base)) and len(value) == len(base) for value in values)
+            for slot in zip(*values) if sequence else [values]:
+                if all(isinstance(v, numbers.Real) and not isinstance(v, bool) for v in slot):
+                    try:
+                        self.probe_law(tuple(slot[:self.probe_count]))
+                    except FrontendError:
+                        continue       # no power law over the probes
+                    self.law(slot)
+                    continue
+                for (label, _), value in zip(self.targets, slot[self.probe_count:]):
+                    if value != slot[0]:
+                        raise FrontendError(f"{path}: {label} sets {key} = {value!r}, the trace {slot[0]!r}")
 
     def embedding_module(self, n, x: Value, mod, path: str) -> Value:
         """`nn.Embedding`: a lookup of runtime ids, or a fixed-index gather."""

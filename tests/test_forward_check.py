@@ -1,5 +1,6 @@
 """Setup on the target refuses a forward that is not the traced graph at the target's scale (`Traced.check_forward`)."""
 import copy
+from fractions import Fraction
 
 import pytest
 import torch
@@ -8,6 +9,7 @@ from torch.nn.utils import parametrize
 
 from tensor_engine import ADAM, EngineOptimizer, derive_for, parameterize, trace
 from tensor_engine.errors import FrontendError
+from tensor_engine.forward_check import Law
 from tensor_engine.parameterization import UnitInit
 
 SETUP = ("init_", "apply_multipliers", "param_groups")
@@ -391,3 +393,68 @@ def test_eval_mode_dropout_rates_are_not_read():
     model = Normed(32, 4, (0.1, 0.3)).eval()
     for step in SETUP:
         _setup(traced, derivation, rules, model, {"width": 32, "depth": 4}, step)
+
+
+class Settings(nn.Module):
+    """An MLP whose layer norm epsilon, or the length of a feature slice it sums, changes past width 64."""
+
+    def __init__(self, width, change):
+        super().__init__()
+        late = width > 64
+        self.inp, self.head = nn.Linear(8, width), nn.Linear(1, 8)
+        self.norm = nn.LayerNorm(width, eps=1e-2 if late and change == "eps" else 1e-5)
+        self.kept = width // 2 + (late and change == "slice")
+
+    def forward(self, x):
+        return self.head(self.norm(torch.relu(self.inp(x)))[..., :self.kept].sum(-1, keepdim=True))
+
+
+@pytest.mark.parametrize("change, match", [
+    ("eps", r"norm: the target reads 0\.01, where the trace predicts 1e-05 "),
+    ("slice", r"getitem: the slice keeps a different part of its axis in different builds")])
+def test_a_module_setting_or_a_slice_off_its_law_at_the_target_is_refused(change, match):
+    """The norm's epsilon is a module setting the builder reads per build; the slice keeps half the features at the
+    probes and one more at width 256."""
+    traced = trace(lambda width: Settings(width, change), lambda _: (torch.randn(4, 8),), (16, 32), {"x": "BF"})
+    _refused_unchanged(traced, *_rules(traced), Settings(256, change), {"width": 256}, match)
+
+
+class Late(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.proj, self.drop = nn.Linear(width, width), nn.Dropout(0.1)
+
+    def forward(self, h):
+        return h + self.drop(torch.relu(self.proj(h)))
+
+
+class Modes(nn.Module):
+    """A residual MLP stack with a dropout per block, its blocks past the second optionally in eval mode."""
+
+    def __init__(self, width, depth, late_eval=False):
+        super().__init__()
+        self.inp, self.head = nn.Linear(8, width), nn.Linear(width, 8)
+        self.blocks = nn.ModuleList(Late(width).train(not (late_eval and layer >= 2)) for layer in range(depth))
+
+    def forward(self, x):
+        h = self.inp(x)
+        for block in self.blocks:
+            h = block(h)
+        return self.head(h)
+
+
+def test_a_later_block_in_another_mode_than_the_traced_one_is_refused():
+    """Its literals and parameters are the first block's; only its dropout's mode differs."""
+    traced = trace(Modes, lambda _: (torch.randn(4, 8),), None, {"x": "BF"},
+                   axes={"width": (8, 16), "depth": (1, 2)})
+    _refused_unchanged(traced, *_rules(traced), Modes(32, 4, late_eval=True), {"width": 32, "depth": 4},
+                       r"blocks_0_drop: the training flag differs between builds")
+
+
+def test_an_integer_exact_over_the_probes_continues_exactly():
+    """64, 128, 256 at widths 16, 32, 64 are exactly 4 width: 4097 at width 1024 is off by one, not a rounding;
+    int(8 width / 3) (85, 170, 341 at 32, 64, 128) is one rounding, and continues as one (106 at 40)."""
+    exact, points = Law((64, 128, 256), {"width": Fraction(1)}, {}), [{"width": 16}, {"width": 32}, {"width": 64}]
+    assert exact.holds(4096, points, {"width": 1024}) and not exact.holds(4097, points, {"width": 1024})
+    rounded = Law((85, 170, 341), {"width": Fraction(1)}, {})
+    assert rounded.holds(106, [{"width": 32}, {"width": 64}, {"width": 128}], {"width": 40})
