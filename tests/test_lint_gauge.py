@@ -226,7 +226,8 @@ def gained(pinned):
     h = g.norm(g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("d", width=1), "W_in"), "n", gain=False)
     y = g.gain(h, "w", h.dims)
     if pinned:
-        y.producer.attrs["parameter_map"] = ParameterMap(1.0, 1.0, lambda value: 1 + value, value_changing=True)
+        y.producer.attrs["parameter_map"] = ParameterMap(1.0, 1.0, lambda value: 1 + value, value_changing=True,
+                                                         constant=0.0)
     g.loss(g.linear(y, g.dim("out"), "W_out"))
     return g
 

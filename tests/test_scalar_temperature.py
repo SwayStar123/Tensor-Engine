@@ -84,7 +84,7 @@ def within(measured, engine) -> bool:
 
 def test_log_temperature_is_a_fixed_constant_of_the_graph():
     _, traced = clip(False)
-    assert traced.graph.fixed_inits == {"logit_scale"}
+    assert traced.graph.fixed_inits == {"logit_scale": pytest.approx(math.log(1 / 0.07))}
     assert "regular map of a constant parameter" in [s.name for s in derive_for(traced.graph, ADAM).stated]
     with pytest.raises(DerivationError, match="fixed constant: \\['logit_scale'\\]"):
         derive_for(traced.graph, ADAM, init={"logit_scale": Mono.of(width=1)})

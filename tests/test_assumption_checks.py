@@ -114,8 +114,8 @@ def _side(reads):
     return lambda monkeypatch: (unreached_parameter(exact.side_module(reads=reads)), {"side.weight"})
 
 
-def _map(f):
-    return lambda monkeypatch: (regular_parameter_map(maps.mapped(f, 0.0)[1]), {"mul"})
+def _map(constant):
+    return lambda monkeypatch: (regular_parameter_map(maps.held_at(lambda g: torch.cos(g - 1), constant)), {"mul"})
 
 
 def _dead_block_slice(monkeypatch):
@@ -210,7 +210,7 @@ PLANTED = {
     "unreached_parameter": (_side(True), _side(False), True),
     "loss_invariant_parameter": (lambda monkeypatch: premises.gain_before_norm(100.0, monkeypatch),
                                  lambda monkeypatch: premises.gain_before_norm(None, monkeypatch), True),
-    "regular_parameter_map": (_map(lambda g: torch.cos(g - 1)), _map(lambda g: 1 + g), True),
+    "regular_parameter_map": (_map(1.0), _map(0.0), True),     # cos(g - 1): f' = 0 at g = 1
     "use_positions": (lambda monkeypatch: premises.pairwise_use(4), lambda monkeypatch: premises.pairwise_use(1),
                       True),
     "block_second_moment": (_dead_block_slice, _dense_blocks, True),

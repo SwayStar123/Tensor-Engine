@@ -656,9 +656,11 @@ class Graph:
         return {axis for scale in scales for axis in scale.axes}
 
     @property
-    def fixed_inits(self) -> set[str]:
-        """Parameters some use reads through a value-changing map (`Op.value_mapped`): their init is held at one."""
-        return {op.param.name for op in self.ops if op.param is not None and op.value_mapped}
+    def fixed_inits(self) -> dict[str, float]:
+        """Parameters some use reads through a value-changing map (`Op.value_mapped`) -> the traced constant their init
+        is held at (`ParameterMap.constant`)."""
+        return {op.param.name: op.attrs["parameter_map"].constant for op in self.ops
+                if op.param is not None and op.value_mapped}
 
     def canonical_ops(self) -> list[Op]:
         """`canonical_classes`, flattened."""

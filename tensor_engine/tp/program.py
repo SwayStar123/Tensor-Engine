@@ -417,6 +417,7 @@ class LimitModel:
         self.hyper = {}
         geometry = param_geometry(graph)
         self.init: dict[str, Scalar | None] = {}     # effective weight's init scale (multiplier folded in)
+        fixed = graph.fixed_inits       # a mapped parameter's init is held at its traced constant
         for name, p in graph.params.items():
             r = rule_for(rules, name, p.trainable)
             if r.lr is None:                # frozen or untrained: kept at its init, never stepped (`step`)
@@ -426,7 +427,8 @@ class LimitModel:
                 eps = None if (base_eps is None or r.eps is None) else Scalar(base_eps) * to_scalar(r.eps, self.ratios)
                 self.hyper[name] = Hyper(transform_of(optimizer, p, geometry[name], momentum), lr, eps,
                                          to_scalar(r.multiplier, self.ratios), betas)
-            self.init[name] = None if r.init_std is None else to_scalar(r.init_std, self.ratios) * self.hyper[name].mult
+            self.init[name] = None if r.init_std is None else (
+                Scalar(fixed.get(name, 1.0)) * to_scalar(r.init_std, self.ratios) * self.hyper[name].mult)
         if momentum is not None and not any(_takes(h.transform, "momentum") for h in self.hyper.values()):
             raise ValueError(f"momentum={momentum}: no trained parameter's transform takes it (SGD's heavy ball runs "
                              "betas[0])")

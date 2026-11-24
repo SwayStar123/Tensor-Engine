@@ -4229,8 +4229,8 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
     # the solver's zero init scales (a pretrained one's grown part is its init: `build`)
     zero = {name for name, p in graph.params.items() if p.zero_init or init.get(name) == "zero"}
     pinned = graph.fixed_inits
-    if pinned & zero:
-        raise DerivationError(f"{sorted(pinned & zero)}: read through a value-changing map, nonzero at its fixed "
+    if zeroed := sorted(pinned.keys() & zero):
+        raise DerivationError(f"{zeroed}: read through a value-changing map, nonzero at its fixed "
                               "constant, so its effective init cannot be zero")
     rescaled = sorted(name for name in pinned if init.get(name, ONE) != ONE)
     if rescaled:

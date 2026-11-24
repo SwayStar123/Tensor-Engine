@@ -2138,7 +2138,7 @@ def test_parameter_operations_are_classified_structurally(operation):
                    lambda m: (torch.randn(2, m.weight.shape[1]),),
                    (16, 32), {"x": "BF"})
     if operation in {"neg", "mul", "abs", "exp", "sigmoid", "softplus"}:
-        assert traced.graph.fixed_inits == {"weight"}
+        assert traced.graph.fixed_inits == {"weight": 1.0}
         scales = derive_for(traced.graph, ADAM).params["weight"]
         assert scales.sigma == Mono() and scales.mu.le(Mono())      # init pinned, step capped
         rules = parameterize(derive(traced.graph), ADAM)
@@ -2736,7 +2736,7 @@ def test_parameter_selector_must_scale_structurally():
 def test_value_maps_after_noncontiguous_parameter_views(operation, noncontiguous):
     traced = trace(lambda width: ParameterOperation(width, operation, noncontiguous=noncontiguous),
                    lambda m: (torch.randn(2, m.weight.shape[1]),), (16, 32), {"x": "BF"})
-    assert traced.graph.fixed_inits == {"weight"}
+    assert traced.graph.fixed_inits == {"weight": 1.0}
 
 
 @pytest.mark.parametrize("dtype", [torch.float16, torch.bfloat16])
@@ -2744,7 +2744,7 @@ def test_value_maps_after_noncontiguous_parameter_views(operation, noncontiguous
 def test_low_precision_regular_parameter_maps_are_probed_robustly(dtype, operation):
     traced = trace(lambda width: ParameterOperation(width, operation, dtype=dtype),
                    lambda m: (torch.ones(2, m.weight.shape[1], dtype=dtype),), (16, 32), {"x": "BF"})
-    assert traced.graph.fixed_inits == {"weight"}
+    assert traced.graph.fixed_inits == {"weight": 1.0}
 
 
 @pytest.mark.parametrize("dtype", [torch.float16, torch.bfloat16, torch.float64])

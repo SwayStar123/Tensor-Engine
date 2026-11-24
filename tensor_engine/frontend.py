@@ -279,6 +279,7 @@ class ParameterMap:
     value_changing: bool = field(default=False, repr=False)
     storage_shape: tuple[Dim | int, ...] = field(default=(), repr=False)
     axes: tuple[int | None, ...] = field(default=(), repr=False)
+    constant: float | None = field(default=None, repr=False)    # a value-changing map's traced source constant
 
 
 # the remainder of a traced value-changing parameter map's premise (`_Builder`'s parameter maps)
@@ -858,11 +859,12 @@ class Traced:
 
     def kept_init(self) -> dict[str, str]:
         """Per parameter the module keeps at its own init, not the rules' zero-mean draw, why: a non-zero constant (zero
-        constants are the graph's `zero_init`) or a rescaled module init."""
+        constants are the graph's `zero_init`; a mapped one, `Graph.fixed_inits`, the engine holds too) or a rescaled
+        module init."""
         return {name: (f"initialised to the constant {value} by the module" if kind == "const" else
                        "its module init is kept, rescaled (not a zero-mean draw)")
                 for name, (kind, value) in self.base_init.items()
-                if (kind == "const" and value != 0) or kind == "rescaled"}
+                if (kind == "const" and value != 0 and name not in self.graph.fixed_inits) or kind == "rescaled"}
 
     def engine_model(self, scale: Mapping[str, float], rules: Mapping[str, Rule], derivation=None,
                      init_law: InitLaw | str = InitLaw.GAUSSIAN, seq_len: int | None = None):
@@ -947,7 +949,8 @@ class Traced:
             if rule.init_std is None:
                 plan.append((name, "zero", 0.0))
                 continue
-            scaled = (1.0 if unit else value) * rule.init_std.value(ratios)
+            # a mapped constant is kept under a unit gauge too: no multiplier can carry it (`check_multiplier`)
+            scaled = (1.0 if unit and engine not in self.graph.fixed_inits else value) * rule.init_std.value(ratios)
             if kind == "normal" and law == InitLaw.ORTHOGONAL:
                 numel = functools.partial(self._numel, sizes=built[engine])
                 plan.append((name, "orthogonal", (scaled, *matrices(graph_param, numel, engine in self.transposed))))
@@ -3936,7 +3939,8 @@ class _Builder:
                 parameter_map = ParameterMap(
                     previous.value, previous.derivative,
                     lambda value, previous=previous, apply=apply: apply(previous.apply(value)),
-                    previous.source_shape, previous.value_changing, previous.storage_shape, tuple(axes))
+                    previous.source_shape, previous.value_changing, previous.storage_shape, tuple(axes),
+                    previous.constant)
                 return replace(p, parameter_map=parameter_map)
             signatures = [_parameter_map_signature(node, source_node, record, modules)
                           for node, record, modules in zip(self.groups[n1.name], self.records, self.modules)]
@@ -3963,11 +3967,12 @@ class _Builder:
                                          source_node=source_node, modules=modules, parameter=p.param:
                                          _apply_parameter_operation(node, record, source_node, modules,
                                                                     previous.apply(value), parameter),
-                                         previous.source_shape, True, previous.storage_shape, previous.axes)
+                                         previous.source_shape, True, previous.storage_shape, previous.axes,
+                                         previous.constant if previous.value_changing else float(constants[0][0]))
             assumption = Stated(
                 "regular map of a constant parameter",
                 "a value-changing elementwise map f of one parameter is represented by that parameter when its "
-                "initial value is a fixed O(1) constant (`Graph.fixed_inits`: init held at one, steps O(1)), its "
+                "initial value is a fixed O(1) constant (`Graph.fixed_inits`: init held at it, steps O(1)), its "
                 "gauge multiplier is one, and f and f' are finite and nonzero there; consequently its forward, "
                 "chain-rule and step exponents are unchanged. Checked at init on the base build as executed",
                 check="regular_parameter_map", remainder=REGULAR_MAP_ALONG_STEPS)

@@ -125,6 +125,7 @@ class GraphModel(torch.nn.Module):
         super().__init__()
         self.register_buffer("_dtype_anchor", torch.empty(0), persistent=False)
         self.graph, self.derivation, self.shape, self.rules, self.unit = graph, derivation, shape, rules, unit
+        self.fixed_inits = graph.fixed_inits
         shape.validate(graph)
         self.init_law = InitLaw(init_law)
         graph_inputs = {tensor.name for tensor in graph.tensors.values() if tensor.producer is None}
@@ -241,10 +242,12 @@ class GraphModel(torch.nn.Module):
         return self.shape.base[d.name]
 
     def _init_scale(self, op: Op) -> float | None:
+        """The rules' init scale, times the traced constant of a mapped parameter (`Graph.fixed_inits`)."""
+        held = self.fixed_inits.get(op.param.name, 1.0)
         if op.param.name not in self.rules and not op.param.trainable:
-            return 1.0
+            return held
         rule = rule_for(self.rules, op.param.name, op.param.trainable)
-        return None if rule.init_std is None else rule.init_std.value(self.shape.ratios)
+        return None if rule.init_std is None else held * rule.init_std.value(self.shape.ratios)
 
     def _base_residuals(self, op: Op) -> int:
         stream = self.in_block[op]
