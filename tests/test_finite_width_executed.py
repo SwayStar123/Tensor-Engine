@@ -2,15 +2,27 @@
 CPU sizes (`experiments.release_models`), each normed-input matrix stepped alone by `EngineOptimizer`, its own output's
 change against lr(n) A(n) at the P_eff read from its own init kernels (`effective_positions.from_kernels`,
 `finite_width.SignAction`), and the shipped prediction (`effective_positions.collisions`, `finite_width.report`) on the
-reads it covers. Nothing is fitted: the statistic is the per-seed paired slope gap over widths, averaged. Premise: Adam
-at `DEFAULT_EPS` is in the sign limit, asserted per matrix: every moving output row's first-step u = eps / RMS(g), eps
-its executed group's, is below SIGN_LIMIT (a negative control shows the check fails on damped rows)."""
+reads it covers. Premise: Adam at `DEFAULT_EPS` is in the sign limit, asserted per matrix: every moving output row's
+first-step u = eps / RMS(g), eps its executed group's, is below SIGN_LIMIT (a negative control shows the check fails on
+damped rows).
+
+The statistic is the per-seed paired slope gap over widths, averaged over seeds. Its null (the law exact) is measured,
+not assumed: per seed and width, NULLS `finite_width_measure.null_step` draws give the same group's executed step on
+inputs drawn to the law's premises at that step's own kernels (Gaussian coordinates with its Gram, its cotangents), so
+the null's gap is the law's own finite-sample offset and spread at the operating point. A prediction's gap is the
+executed one less the null draws' mean, per seed; its se is the null's pooled per-seed spread (S (NULLS - 1) df) for
+S seeds, inflated by 1 + 1/NULLS for the subtracted null mean. The band is Student's t at family-wise two-sided
+coverage LEVEL (`slope_null`), Bonferroni over the checks of a family; every null draw in the executed role passes it
+(the band is not too narrow there), and wrong predictions clear it by REJECT_SE se (it is not too wide). Nothing is
+fitted; the band has no free constant."""
 import math
+from dataclasses import replace
 from functools import cache
 
 import numpy as np
 import pytest
 import torch
+from scipy import stats
 
 from tensor_engine import ADAM
 from tensor_engine.effective_positions import collisions, declared
@@ -18,21 +30,21 @@ from tensor_engine.finite_width import AFTER, SignAction, report
 from tensor_engine.torch_optim import DEFAULT_EPS
 from tests.finite_width_measure import (_row_damping, first_steps, law_change, lookup_matrices, normed_input_matrices,
                                         paired_slopes)
+from tests.slope_null import LEVEL, Mean
 
 pytestmark = [pytest.mark.slow, pytest.mark.torch_threads(2)]
 
-# |measured - law| slope bound of the release-misses diagnosis (widths 32-512). Covered here: dense and KDA at 128 and
-# 16 tokens, 8 seeds. Omitted: dense at 32 tokens (one matrix at 0.0083 +/- 0.0024 over 8 seeds, the diagnosis's own
-# 3-seed 0.0082: not distinguishable from the bound), dense at 1024 tokens and GDN (cost)
-TOLERANCE = 0.008
-REJECT_SE = 3           # a wrong prediction is rejected when its gap exceeds TOLERANCE by this many paired se
+# Covered: dense and KDA at 128 tokens, dense at 32 and 16. Omitted: dense at 1024 tokens and GDN (cost)
+NULLS = 5               # null draws per seed and width
+REJECT_SE = 3           # a wrong prediction is rejected when its gap exceeds the band by this many se
 SIGN_LIMIT = 1e-6       # largest first-step u = eps / RMS(g_i) read as the sign limit: the law's terms move by O(u)
 SEQ, VOCAB = 16, 256
 BATCH = 8               # 128 tokens: widths 32-512 cross every matrix's meeting
 CROSSING = (1, 4, 16)
+SOME = 2                # 32 tokens: widths 32-512 start at the meeting and end past it
 FEW = 1                 # 16 tokens: widths 256-1024 are past every matrix's meeting
 PAST = (8, 16, 32)
-SEEDS = range(8)
+SEEDS = range(12)       # power: at 8 a wrong prediction (KDA b_proj, no 1/n) fell inside band + REJECT_SE se
 
 
 @cache
@@ -46,7 +58,8 @@ def _release(name):
 def _steps(name, batch, ratios):
     r = _release(name)
     names = normed_input_matrices(r.traced.graph)
-    return names, {q: {seed: first_steps(r, q, seed, names, batch=batch, seq=SEQ) for seed in SEEDS} for q in ratios}
+    return names, {q: {seed: first_steps(r, q, seed, names, batch=batch, seq=SEQ, nulls=NULLS) for seed in SEEDS}
+                   for q in ratios}
 
 
 @pytest.fixture(params=["llama dense", "llama kda"])
@@ -54,16 +67,43 @@ def crossing(request):
     return request.param, *_steps(request.param, BATCH, CROSSING)
 
 
-def _gap(steps, name, predicted):
-    """(mean, paired se) over seeds of the measured slope minus ``predicted``'s."""
+def _slopes(steps, name, measured, predicted) -> np.ndarray:
     ratios = tuple(sorted(steps))
-    per = {q: {seed: by[name] for seed, by in steps[q].items()} for q in ratios}
-    gap = paired_slopes(per, ratios, lambda s: s.change, predicted)
-    return float(gap.mean()), float(gap.std(ddof=1) / math.sqrt(len(gap)))
+    return paired_slopes({q: {seed: by[name] for seed, by in steps[q].items()} for q in ratios}, ratios, measured,
+                         predicted)
 
 
-def _off(steps, names):
-    return {name: g for name in names if abs((g := _gap(steps, name, law_change))[0]) > TOLERANCE}
+def _gap(steps, name, predicted) -> Mean:
+    """The executed paired slope gap to ``predicted`` less the null's (to the law at its own kernels), averaged over
+    seeds, with the null's se (module docstring)."""
+    draws = len(steps[min(steps)][min(SEEDS)][name].nulls)
+    null = np.array([_slopes({q: {seed: {name: by[name].nulls[k]} for seed, by in at.items()}
+                              for q, at in steps.items()}, name, _measured, law_change)
+                     for k in range(draws)])
+    df = null.shape[1] * (draws - 1)
+    se = math.sqrt(((null - null.mean(0)) ** 2).sum() / df * (1 + 1 / draws) / null.shape[1])
+    gap = _slopes(steps, name, _measured, predicted)
+    return Mean(float((gap - null.mean(0)).mean()), se, df)
+
+
+def _band(gap: Mean, checks: int) -> float:
+    """The two-sided t band at family-wise coverage LEVEL, Bonferroni over ``checks``."""
+    return float(stats.t.ppf(1 - (1 - LEVEL) / (2 * checks), gap.df)) * gap.se
+
+
+def _off(steps, names, predicted=law_change) -> dict:
+    gaps = {name: _gap(steps, name, predicted) for name in names}
+    return {name: g for name, g in gaps.items() if abs(g.value) > _band(g, len(names))}
+
+
+def _rejected(gap: Mean, checks: int) -> bool:
+    return abs(gap.value) > _band(gap, checks) + REJECT_SE * gap.se
+
+
+def _as_null(steps, k):
+    """``steps`` with null draw ``k`` in the executed role and the other draws as its null."""
+    return {q: {seed: {name: replace(s.nulls[k], nulls=(*s.nulls[:k], *s.nulls[k + 1:])) for name, s in by.items()}
+                for seed, by in at.items()} for q, at in steps.items()}
 
 
 def _meetings(steps, name):
@@ -76,6 +116,10 @@ def _meetings(steps, name):
 
 def _sign_limit(steps, names) -> bool:
     return all(by[name].damping < SIGN_LIMIT for q in steps.values() for by in q.values() for name in names)
+
+
+def _measured(step):
+    return step.change
 
 
 def _flat(step):
@@ -94,6 +138,20 @@ def test_executed_slope_follows_the_law_across_the_meeting(crossing):
     _, names, steps = crossing
     assert _sign_limit(steps, names)
     assert all(n0 < h0 and h1 < n1 for (n0, h0), (n1, h1) in (_meetings(steps, name) for name in names))
+    assert not _off(steps, names)
+
+
+def test_every_null_draw_passes_the_band(crossing):
+    """Calibration: each null draw in the executed role, the others its null, is within the band at every matrix."""
+    _, names, steps = crossing
+    assert not {k: off for k in range(NULLS) if (off := _off(_as_null(steps, k), names))}
+
+
+def test_executed_slope_follows_the_law_at_32_tokens():
+    """Widths 32-512 at 32 tokens: every matrix past its meeting at the last width."""
+    names, steps = _steps("llama dense", SOME, CROSSING)
+    assert _sign_limit(steps, names)
+    assert all(h1 < n1 for _, (n1, h1) in (_meetings(steps, name) for name in names))
     assert not _off(steps, names)
 
 
@@ -138,7 +196,8 @@ def test_the_shipped_collision_prediction_follows_the_reads_it_covers(crossing):
         delivered = {w.fan_in: w.step[0] for w in read.widths}
         assert all(w.step[0] == w.step[1] for w in read.widths)
         for predicted in (lambda s: law_change(s, p), lambda s: delivered[s.n]):
-            assert abs(_gap(steps, name, predicted)[0]) <= TOLERANCE, name
+            gap = _gap(steps, name, predicted)
+            assert abs(gap.value) <= _band(gap, 2 * len(reads)), (name, gap)
 
 
 @pytest.mark.parametrize("wrong", ["no 1/n correction", "coherent from the base", "P_eff = uses"])
@@ -151,7 +210,7 @@ def test_detector_rejects_wrong_predictions(crossing, wrong):
     # P_eff = uses differs from the kernels' by collisions alone where the input is a function of the id
     tested = lookup_matrices(_release(model).traced.graph) if wrong == "P_eff = uses" else names
     assert tested
-    kept = {name: g for name in tested if abs((g := _gap(steps, name, predicted))[0]) - TOLERANCE <= REJECT_SE * g[1]}
+    kept = {name: g for name in tested if not _rejected(g := _gap(steps, name, predicted), len(tested))}
     assert not kept, f"{wrong} not rejected: {kept}"
 
 
@@ -166,9 +225,9 @@ def test_past_the_meeting_the_slope_follows_the_law_and_drifts_less_than_across_
     assert not _off(steps, names)
     steep = {}
     for name in names:
-        (late, late_se), (early, early_se) = _gap(steps, name, _flat), _gap(across, name, _flat)
-        if late - early <= REJECT_SE * math.hypot(late_se, early_se):
-            steep[name] = (late, early)
+        drift = Mean.of(_slopes(steps, name, _measured, _flat)) - Mean.of(_slopes(across, name, _measured, _flat))
+        if drift.value <= REJECT_SE * drift.se:
+            steep[name] = drift
     assert not steep, f"no less drift past the meeting: {steep}"
 
 

@@ -1,5 +1,6 @@
 """First sign steps of a released model's matrices, each stepped alone on the shipped path (`GraphModel` with the
-released rules, `param_groups`, `EngineOptimizer`), with the init kernels P300's law reads (input Gram, cotangents)."""
+released rules, `param_groups`, `EngineOptimizer`), with the init kernels P300's law reads (input Gram, cotangents), and
+null steps: the same group's executed step on inputs drawn to the law's premises at those kernels."""
 from __future__ import annotations
 
 import math
@@ -23,7 +24,8 @@ class Step:
     """One matrix's executed first step at one width and seed: fan-in ``n``, per-unit-base lr ``lr``, input mean square
     ``s``, P_eff read from its init kernels (``kernels``: sample-corrected; ``plug_in``: not), ``change``, the RMS
     change of the matrix's own output per unit base lr, and ``damping``, the largest first-step u = eps / RMS(g_i)
-    over its moving output rows i, eps the executed group's (0: an undamped group; the sign limit as u -> 0)."""
+    over its moving output rows i, eps the executed group's (0: an undamped group; the sign limit as u -> 0);
+    ``nulls``: `null_step` draws at its kernels."""
     n: int
     lr: float
     s: float
@@ -31,6 +33,7 @@ class Step:
     plug_in: EffectivePositions
     change: float
     damping: float
+    nulls: tuple[Step, ...] = ()
 
 
 def law_change(step: Step, positions: EffectivePositions | None = None) -> float:
@@ -62,10 +65,10 @@ def _producer_kind(tensor) -> str | None:
 
 
 def first_steps(release, ratio: int, seed: int, names: list[str], *, batch: int, seq: int,
-                eps: float = DEFAULT_EPS) -> dict[str, Step]:
+                eps: float = DEFAULT_EPS, nulls: int = 0) -> dict[str, Step]:
     """Each matrix in ``names`` stepped alone (`EngineOptimizer` given only its `param_groups` group, base eps
     ``eps``) from one seeded init and batch, built as `validate._model_and_inputs` builds it but with the released
-    rules."""
+    rules, with ``nulls`` `null_step` draws (seeded by ``seed``)."""
     graph, rules = release.traced.graph, release.rules
     ratios = V._ratios_of({"width": ratio})
     torch.default_generator.manual_seed(seed)
@@ -87,19 +90,50 @@ def first_steps(release, ratio: int, seed: int, names: list[str], *, batch: int,
                   if g["name"].rsplit("__", 1)[0] == name]
         stepped = [p for g in groups for p in g["params"]]
         saved = [p.detach().clone() for p in stepped]
+        rows = cotangents.T @ xs.numpy()
         damping = _row_damping(max(g.get("eps") or 0.0 for g in groups), torch.cat([p.grad.flatten() for p in stepped]),
-                               cotangents.T @ xs.numpy())
+                               rows)
+        lr = float(rules[name].lr.value(ratios))
+        drawn = ()
+        if nulls:
+            (group,) = groups
+            (p,) = group["params"]
+            factor = float(p.grad.norm()) / float(np.linalg.norm(rows))
+            assert np.allclose(p.grad.reshape(rows.shape).numpy(), factor * rows, rtol=1e-9,
+                               atol=1e-12 * float(p.grad.abs().max())), "the executed gradient is not c D'X, (out, in)"
+            rng = np.random.default_rng([seed, ratio, len(out)])
+            drawn = tuple(null_step(group, factor, gram, cotangents, lr, rng) for _ in range(nulls))
         EngineOptimizer(groups).step()
         V._set_rng_states(masks)
         with torch.no_grad():
             _, after = model(None, record=True, inputs=inputs)
             for p, p0 in zip(stepped, saved):
                 p.copy_(p0)
-        out[name] = Step(n=n, lr=float(rules[name].lr.value(ratios)), s=float(gram.diagonal().mean()),
+        out[name] = Step(n=n, lr=lr, s=float(gram.diagonal().mean()),
                          kernels=from_kernels(gram, cotangents, coordinates=n), plug_in=from_kernels(gram, cotangents),
                          change=V._rms([V._change(a, b) for a, b in zip(after[op.output.name], rec[op.output.name])])
-                         / ETA, damping=damping)
+                         / ETA, damping=damping, nulls=drawn)
     return out
+
+
+def null_step(group: dict, factor: float, gram: np.ndarray, cotangents: np.ndarray, lr: float, rng) -> Step:
+    """The law's premises made exact at an executed step's kernels: n fresh coordinates x_j ~ N(0, ``gram``) (the
+    executed sample Gram as population), the same ``cotangents`` D, and the executed ``group``'s own `EngineOptimizer`
+    step on a copy of its weight (layout (out, in)) from the gradient ``factor`` D'X; the change is ``factor`` X dW'
+    per unit base lr."""
+    (p,) = group["params"]
+    m, n = cotangents.shape[1], p.numel() // cotangents.shape[1]
+    w, v = np.linalg.eigh(gram)
+    x = v * np.sqrt(w.clip(min=0)) @ rng.standard_normal((gram.shape[0], n))
+    rows = cotangents.T @ x
+    copy = torch.nn.Parameter(p.detach().clone())
+    copy.grad = torch.from_numpy(factor * rows).reshape(p.shape)
+    EngineOptimizer([{**group, "params": [copy]}]).step()
+    change = factor * x @ (copy.detach() - p.detach()).reshape(m, n).T.numpy()
+    sample = x @ x.T / n
+    return Step(n=n, lr=lr, s=float(sample.diagonal().mean()), kernels=from_kernels(sample, cotangents, coordinates=n),
+                plug_in=from_kernels(sample, cotangents), change=float(np.sqrt((change ** 2).mean())) / ETA,
+                damping=_row_damping(group.get("eps") or 0.0, copy.grad, rows))
 
 
 def _row_damping(eps: float, grad: torch.Tensor, rows: np.ndarray) -> float:
