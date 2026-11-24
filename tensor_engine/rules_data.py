@@ -86,7 +86,8 @@ def _load_stated(item, where: str) -> Stated:
             or any(not isinstance(item.get(key), str) for key in ("name", "statement", "check"))
             or any(not isinstance(item.get(key), list) or not all(isinstance(n, str) for n in item[key])
                    for key in ("consequence", "special_cases", "references"))
-            or not isinstance(item.get("unverifiable", 0), str | None) or "irreducible" not in item):
+            or "unverifiable" not in item or not isinstance(item["unverifiable"], str | None)
+            or "irreducible" not in item):
         raise ValueError(f"{where}: each stated premise must contain string name, statement and check, the claim-name "
                          "lists consequence, special_cases and references, unverifiable (a label or null) and "
                          "irreducible")

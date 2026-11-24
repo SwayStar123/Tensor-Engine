@@ -91,7 +91,7 @@ from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE
                           attained_change_uncancelled, attained_divisors, beside, entry_name, held, joint_rule,
                           name_fields, nested_share, non_lazy_tensors, nondegenerate_reads,
                           one_sided_gradient_coefficients, previous_solve_fixed_point, readout_coherence, with_held,
-                          Unverifiable, Unverifiable)
+                          Unverifiable)
 from .errors import (BoundedCopySum, CaseSplitLimitError, CertificateValidationError, DerivationError,
                      ScaleTooComplex)
 from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Scale, Var, axes_carried, carries_axis, exact_key,

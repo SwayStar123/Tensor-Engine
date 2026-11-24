@@ -391,7 +391,10 @@ def test_every_stated_has_a_checker_or_is_labelled_unverifiable():
     from tensor_engine import validate
     from tensor_engine.assumptions import Unverifiable
     calls = dict(_stated_calls())
-    assert len(calls) > 300
+    source = (Path(__file__).resolve().parents[1] / "tensor_engine" / "assumptions.py").read_text().split("\n")
+    known = [f"assumptions.py:{i + 1}" for i, line in enumerate(source)
+             if line.startswith("NORM_EPS_DOMINANCE = Stated(") or "return Stated(f\"traced power laws" in line]
+    assert len(known) == 2 and set(known) <= set(calls)     # a constant's and a factory's call are both scanned
     assert [site for site, keywords in calls.items() if not keywords & {"check", "unverifiable"}] == []
     held = [value for info in pkgutil.walk_packages(tensor_engine.__path__, "tensor_engine.")
             for value in vars(importlib.import_module(info.name)).values() if isinstance(value, Stated)]

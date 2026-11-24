@@ -11,7 +11,7 @@ from typing import Literal, get_args
 import numpy as np
 
 from .. import provenance, rulelang, rules
-from ..assumptions import SPREAD_ATTENTION, Coherence, Stated, Unverifiable, Unverifiable
+from ..assumptions import SPREAD_ATTENTION, Coherence, Stated, Unverifiable
 from ..claims import KEY_POSITION_NULL
 from ..errors import DerivationError, LimitRefusal
 from ..exponents import Mono, mono_max

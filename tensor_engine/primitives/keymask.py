@@ -31,7 +31,7 @@ from dataclasses import dataclass
 from typing import Literal, get_args
 
 from .. import provenance, rulelang
-from ..assumptions import BALANCED_EXPOSURE, Decided, Decision, Stated, Unverifiable, Unverifiable
+from ..assumptions import BALANCED_EXPOSURE, Decided, Decision, Stated, Unverifiable
 from ..claims import KEYMASK_ATTENDING_COUNTS, KEYMASK_VISIBLE_COUNTS, ROUTED_EFFECTIVE_POSITIONS
 from ..exponents import ONE, Mono, is_mono, mono_max, mono_min
 from ..graph import DENSE, Dim, Graph, Tensor

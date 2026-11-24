@@ -59,7 +59,7 @@ import numpy as np
 
 from . import constants
 from .assumptions import (FIRST_STEP_COHERENCE_RATIOS, GAUSSIAN_BACKWARD_LAW, DataLaw, SpectralProbe, Stated,
-                          Unverifiable, Unverifiable)
+                          Unverifiable)
 from . import init_law, measurable
 from .along import INDEPENDENT, Along, structured
 from .exponents import ONE, Mono
@@ -1411,7 +1411,7 @@ class StepConstants:
                             f"spread_within={summary(law.uses.spread_within)}, spread_across={summary(law.uses.spread_across)}")
             statement = f"{name}: {source}; RMS {law.rms:g}, mean absolute {law.abs:g}, kurtosis {law.kurt:g}; {correlations}"
             return Stated("dense input law" if name not in self.overridden_inputs else "input law override", statement,
-            unverifiable=Unverifiable.IDEALISED)
+                          unverifiable=Unverifiable.UNSAMPLED)
         inputs = tuple(input_statement(name, law) for name, law in self.input_laws.items())
         probes = (Stated("validation-only spectra", "measured spectra affect diagnostic gains; group constants use unprobed theory",
                          unverifiable=Unverifiable.IDEALISED),) if self.validation_probe else ()

@@ -3607,7 +3607,7 @@ def _roundoff_margin(copies: list[Stepped]) -> float | str:
     smallest = math.inf
     for copy in copies:
         states = list(_eigenbasis_states(copy.state))
-        if not states:
+        if not states or copy.group is None:
             return "its executed step keeps no eigenbasis"
         for state in states:
             off = (state["v"] / (1 - state["v_beta_product"])).sqrt()
@@ -3615,7 +3615,7 @@ def _roundoff_margin(copies: list[Stepped]) -> float | str:
             k = min(rows, cols)
             off[torch.arange(rows - k, rows), torch.arange(cols - k, cols)] = 0
             peak = off.max().item()
-            smallest = min(smallest, math.inf if peak == 0 else copy.group["eps"] / peak)
+            smallest = min(smallest, math.inf if peak == 0 else copy.group["eps"] / peak)     # no roundoff: exact
     return smallest
 
 
@@ -3631,16 +3631,15 @@ def damping_above_roundoff(model: ShippedModel | UserModule, *, seeds: int = 3, 
 damping_above_roundoff.checks = CHECKS[damping_above_roundoff.__name__]
 
 
-def _normal_margin(copies: list[Stepped], fmt) -> float:
-    """The smallest of min nonzero |w + Δ| / min_normal and max / max |w + Δ| over the copies (inf: all zero, which is
-    exact)."""
+def _normal_margin(copies: list[Stepped], fmt) -> float | str:
+    """The smallest of min nonzero |w + Δ| / min_normal and max / max |w + Δ| over the copies, or why none is read."""
     smallest = math.inf
     for copy in copies:
         x = copy.after.abs().double()
         if len(nonzero := x[x != 0]):
             smallest = min(smallest, nonzero.min().item() / float(fmt.min_normal),
                            float(fmt.max) / nonzero.max().item())
-    return smallest
+    return "every stepped value is zero" if smallest == math.inf else smallest
 
 
 def normal_range(model: ShippedModel | UserModule, noise: Mapping, *, seeds: int = 3,

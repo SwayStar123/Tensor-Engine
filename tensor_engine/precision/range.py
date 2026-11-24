@@ -17,7 +17,7 @@ from statistics import NormalDist
 
 from scipy.integrate import quad
 
-from ..assumptions import GAUSSIAN_ENTRIES, Stated, Unverifiable, Unverifiable
+from ..assumptions import GAUSSIAN_ENTRIES, Stated, Unverifiable
 from ..calculus import MomentStatistic, Optimizer
 from ..errors import DerivationError
 from ..exponents import ONE, Mono, Scale, is_mono

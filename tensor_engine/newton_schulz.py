@@ -34,7 +34,7 @@ from typing import Callable
 
 import numpy as np
 
-from .assumptions import Choice, Monotonicity, Stated, Unverifiable, Unverifiable
+from .assumptions import Choice, Monotonicity, Stated, Unverifiable
 from .claims.updates import NEWTON_SCHULZ_BAND
 from .grades import Expression, Formed, Polynomial
 from .working_precision import working_dtype

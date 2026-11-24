@@ -2082,15 +2082,16 @@ DAMPING_ABOVE_ROUNDOFF_BEYOND_SAMPLE = Stated(
     "damping_above_roundoff beyond the sample",
     "the eigh roundoff left off the rotated gradient's own diagonal (u ||L|| over an eigenvalue gap) stays below eps "
     "at every size and step: it needs eps / ||G||_op >~ C u r, u the eigenbasis's working dtype's unit roundoff, r the "
-    "counted rank, C a numerical constant set by the spectrum's gaps (tests/test_soap_premises.py). At a fixed eps base "
-    "the floor grows with r, a width crossover the derivation reports undetermined, past which the operator gains up "
-    "to sqrt(r) (findings 2026-10-02, 2026-11-19).", unverifiable=Unverifiable.LIMIT)
+    "counted rank, C a numerical constant set by the spectrum's gaps (tests/test_soap_premises.py). At a fixed eps "
+    "base the floor grows with r, a width crossover the derivation reports undetermined, past which the operator gains "
+    "up to sqrt(r) (findings 2026-10-02, 2026-11-19).", unverifiable=Unverifiable.LIMIT)
 DAMPING_ABOVE_ROUNDOFF = Stated(
     "damping_above_roundoff",
-    "A rotated step (SOAP) normalises each rotated coordinate, so roundoff left off the gradient's own diagonal is made "
-    "O(1) wherever it exceeds eps: after the first executed step at the base build, every off-diagonal rotated "
+    "A rotated step (SOAP) normalises each rotated coordinate, so roundoff left off the gradient's own diagonal is "
+    "made O(1) wherever it exceeds eps: after the first executed step at the base build, every off-diagonal rotated "
     "gradient entry in the executed eigenbases (in their working dtype) is at most eps.",
     gradient_rank=True, rank_floor=True, check="damping_above_roundoff", remainder=DAMPING_ABOVE_ROUNDOFF_BEYOND_SAMPLE)
+
 
 class Momentum(Choice):
     """How a momentum M <- mu M + c G feeds the step: Nesterov (G + mu M, c = 1), heavy ball (M, c = 1; SGD's), an
