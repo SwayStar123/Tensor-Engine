@@ -23,6 +23,8 @@ from experiments.demos.vast import run
 from experiments.models import llama
 from experiments.release import arms, sweep
 from experiments.release.config import RunConfig
+from tensor_engine import finite_width as fw
+from tensor_engine.effective_positions import declared
 from tensor_engine.exponents import ONE
 from tensor_engine.rules_data import COEFFICIENTS
 from tensor_engine.sde import Exposure, Undetermined
@@ -37,6 +39,15 @@ def no_refusals(monkeypatch):
     """The plan's tests run with no variant refused, independent of the registered predictions.json (its own test reads
     it); a test refusing one sets `plan.refused` itself."""
     monkeypatch.setattr(plan, "refused", dict)
+
+
+@pytest.fixture
+def engine_none(monkeypatch):
+    """The gate's mechanics for a "none" prediction: the Engine cells predicted "none" (registered: "undetermined", off
+    the sign crossover's plateau, `predictions.plateau`), the others as registered."""
+    registered = plan.expected_drift
+    monkeypatch.setattr(plan, "expected_drift",
+                        lambda variant, arm: "none" if arm == "engine" else registered(variant, arm))
 
 
 def tiny(variant, arm="engine", depth=None):
@@ -198,7 +209,7 @@ def test_compared_seeds_run_on_seed_ones_finite_block():
     assert {c["seed"] for c in configs if c["arm"] == "mup"} == set(plan.COMPARED[:plan.MUP_SEEDS])
 
 
-def test_phase_x_runs_each_hybrids_engine_at_denses_proxy_optimum_over_the_first_looks_seeds():
+def test_phase_x_runs_each_hybrids_engine_at_denses_proxy_optimum_over_the_first_looks_seeds(engine_none):
     """dense's optimum at -9, the hybrids' own at -8: kda's fixed there stops at the first look, gdn's drifting 3τ per
     doubling continues to the second; X lists each hybrid's Engine at -9, every width, on the first look's 8 seeds
     (`plan.fixed_seeds`) whatever look the hybrid's gate is at, and nothing else."""
@@ -459,13 +470,16 @@ def test_drift_test_fails_a_width_without_an_interior_minimum():
         assert (verdict, slope) == ("FAIL", None) and "no interior minimum" in why, expected
 
 
-def test_a_mixed_prediction_has_no_test(monkeypatch):
-    """"mixed": (None, None, None) before any test, even on curves whose gate would raise `verdicts.NoOptimum`."""
+def test_an_untested_prediction_is_reported_descriptively():
+    """"mixed" and "undetermined" (`plan.UNTESTED`): no verdict, the gate's slope and bounds as `verdicts.optimum_drift`
+    gives them, or its `verdicts.NoOptimum` message where the data show no optimum (a FAIL for a tested prediction)."""
     axis = [math.log2(width) for width in plan.WIDTHS]
     assert plan.drift_test(_gate_input(broken=2), axis, plan.TAU, "none")[0] == "FAIL"
-    monkeypatch.setattr(verdicts, "optimum_drift", lambda *args, **kwargs: pytest.fail("tested a mixed prediction"))
-    for curves in (_gate_input(), _gate_input(broken=2)):
-        assert plan.drift_test(curves, axis, plan.TAU, "mixed") == (None, None, None)
+    found = verdicts.optimum_drift(_gate_input(), axis, plan.TAU)
+    for untested in plan.UNTESTED:
+        assert plan.drift_test(_gate_input(), axis, plan.TAU, untested) == (None, found["slope"], sorted(found["bounds"]))
+        verdict, slope, why = plan.drift_test(_gate_input(broken=2), axis, plan.TAU, untested)
+        assert verdict is None and slope is None and "interpolant" in why
 
 
 def test_only_no_optimum_is_a_fail_and_any_other_error_propagates(one_variant, predicting, monkeypatch):
@@ -612,7 +626,8 @@ def _seed_one(rows, width, lrs, slope):
 
 def test_an_edge_optimum_extends_until_bracketed_or_beyond_the_capped_grid(one_variant, predicting):
     """Seed 1 falling below the d2048 grid is extended two lrs at a time, EXTENSION_ROUNDS times; then the optimum is
-    beyond the grid: "beyond grid, consistent" for a predicted fall, FAIL for a predicted rise; a bracket stops it."""
+    beyond the grid: "beyond grid, consistent" for a predicted fall, FAIL for a predicted rise, no verdict for an
+    untested one; a bracket stops it."""
     widths = {width: sweep.half_grid(-9.0, plan.POINTS["width"]) for width in plan.WIDTHS[1:]}
     base = [row for row in _curves("dense", "sp", _fixed(-9.0)) + _curves("dense", "engine", _fixed(-9.0))
             if not (row["width"] == plan.WIDTHS[-1] and row["arm"] == "sp")]
@@ -629,6 +644,7 @@ def test_an_edge_optimum_extends_until_bracketed_or_beyond_the_capped_grid(one_v
     assert plan.phase_configs("Wx", rows) == ([], [])
     assert _verdicts(predicting, rows, "falls")["dense", "sp"][1] == "beyond grid, consistent"
     assert _verdicts(predicting, rows, "rises")["dense", "sp"][1] == "FAIL"
+    assert all(_verdicts(predicting, rows, untested)["dense", "sp"][1] is None for untested in plan.UNTESTED)
     bracketed = _seed_one(base, plan.WIDTHS[-1], [*widths[plan.WIDTHS[-1]], low - 1], slope=1.0)
     bracketed += [{**plan.config("dense", "sp", plan.WIDTHS[-1], low - 0.5, 1), plan.LOSS: -100.0}]    # interior best
     assert plan.extension(bracketed, "dense", "sp", plan.WIDTHS[-1]) == []
@@ -688,7 +704,7 @@ def test_headline_without_a_margin_has_no_verdict(two_architectures, monkeypatch
     assert all(record["interval"][1] < 0 for record in found.values())
 
 
-def test_margin_is_the_tolerance_of_the_curvature_bound_at_the_proxy_anchor():
+def test_margin_is_the_tolerance_of_the_curvature_bound_at_the_proxy_anchor(engine_none):
     """Δ from the compared seeds (here the first look's) at seed 1's best ± 1 (-9.5, -9, -8.5); none where they curve
     down there (they then fail every look's gate: all of them)."""
     rows = _curves("dense", "engine", _fixed(-9.0))
@@ -964,6 +980,43 @@ def test_registered_predictions_are_current_and_no_variant_is_refused():
     assert data["pairs"].keys() == plan.PAIRS.keys()
     for name, pair in data["pairs"].items():
         assert (pair["A"], pair["B"]) == plan.PAIRS[name], name
+    for variant, dump in data["variants"].items():     # onsets at the run's uses per step, not the trace's
+        run = predictions.proxy_config(variant)
+        hard = fw.SignAction(declared(run.batch_seqs * run.seq, "hard uses")).onsets(plan.TAU).slope
+        found = dump["plateau"]["width"]
+        assert found["onsets"] == [pytest.approx(hard)] * 2
+        assert found["off"] == sorted(found["off"]) and len(found["off"]) == found["of"] > 0
+        assert found["fans"][1] < hard
+        for drift in dump["drift"].values():     # no update mismatch: "none" by exponents, off the plateau here
+            untested = drift["width"]["direction"] == "undetermined"
+            assert untested == (not drift["width"]["update"]) and untested == (drift["width"]["interval"] is None)
+
+
+def test_a_sign_stepped_arm_has_no_none_and_its_plateau_is_read_at_the_runs_shape():
+    """`predictions.plateau` enumerates the stepped sign reads from the graph, not from the trace's crossovers: traced at
+    one use per step (no crossover recorded, P_eff = 1) both reads (fans 32, 64) are listed and past the slope onset
+    5 (pi / 2 - 1); run at 200 times the trace's tokens (T = 200, onset 5 (100 pi - 1) = 1566) both are off it. A
+    "none" is "undetermined", with no slope interval, for any sign-stepped arm, on its plateau too (P_eff does not fix
+    the optimum's drift); it stands for an arm with no sign read (SGD), and a "falls" is kept. Uses that are not per
+    traced token are refused."""
+    from tensor_engine import ADAM, SGD, derive_for
+    from tensor_engine.claims import SIGN_UPDATE_COHERENCE
+    from tests.test_finite_width import head
+    none = {"direction": "none", "interval": ["0", "0"], "update": {}, "init": {}, "factors": {}}
+    undetermined = {**none, "direction": "undetermined", "interval": None}
+    d = derive_for(head(base_uses=1), ADAM)
+    assert not [c for cs in d.crossovers.values() for c in cs if c.claim == SIGN_UPDATE_COHERENCE.name]
+    at_trace, at_run = (predictions.plateau(d, ADAM, "width", scale, 1) for scale in (1, 200))
+    assert at_trace == {"off": [], "of": 2, "fans": [32, 64], "onsets": [pytest.approx(5 * (math.pi / 2 - 1))] * 2}
+    assert at_run["off"] == ["W1", "head"] and at_run["onsets"][0] == pytest.approx(5 * (100 * math.pi - 1))
+    assert predictions._undetermined(none, at_trace) == predictions._undetermined(none, at_run) == undetermined
+    unsigned = predictions.plateau(derive_for(head(base_uses=1), SGD), SGD, "width", 200, 1)
+    assert unsigned == {"off": [], "of": 0, "fans": None, "onsets": None}
+    assert predictions._undetermined(none, unsigned) == none
+    falls = {**none, "direction": "falls", "interval": ["-1", "0"]}
+    assert predictions._undetermined(falls, at_run) == falls
+    with pytest.raises(ValueError, match="not per token"):
+        predictions.plateau(derive_for(head(base_uses=2), ADAM), ADAM, "width", 1, 4)
 
 
 def test_graph_model_holds_every_block_of_an_untraced_depth():
@@ -1251,3 +1304,16 @@ def test_arm_d_inputs_are_current():
     if "regeneration" in listed("arm d inputs"):
         pytest.xfail("listed in tests/known_misses.py ('arm d inputs'): owned by pool task eba33f6e")
     assert architecture_part.stale() == [], "stale: python -m experiments.demos.architecture_part --write"
+
+
+def test_an_undetermined_cell_is_reported_without_a_test():
+    """The registered Engine cell is "undetermined" (`predictions.plateau`): its gate reports no verdict, so it stops
+    at the first look, and the slope and bounds `verdicts.optimum_drift` gives the same curves, descriptively."""
+    rows = _curves("dense", "engine", _fixed(-9.0))
+    assert plan.expected_drift("dense", "engine") == "undetermined"
+    levels = plan.look_levels(plan.LOOKS[0])
+    verdict, slope, bounds, tested = plan.width_gate(rows, "dense", "engine", FIRST, levels)
+    assert verdict is None and not tested and plan.compared(rows, "dense", "engine") == FIRST
+    curves = [plan.gate_curve(rows, "dense", "engine", width, FIRST) for width in plan.WIDTHS]
+    found = verdicts.optimum_drift(curves, [math.log2(width) for width in plan.WIDTHS], plan.TAU, levels)
+    assert slope == found["slope"] is not None and bounds == sorted(found["bounds"])

@@ -697,6 +697,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [A shared target mean sets the collision P_eff at real batch sizes](findings_log.md#2026-11-24--a-shared-target-mean-sets-the-collision-p_eff-at-real-batch-sizes)
 - [A stream map's transport is stated, not proved](findings_log.md#2026-11-24--a-stream-maps-transport-is-stated-not-proved)
 - [A stream map's transport is a telescoping product, for one normaliser per sublayer](findings_log.md#2026-11-24--a-stream-maps-transport-is-a-telescoping-product-for-one-normaliser-per-sublayer)
 - [A clamp's branch on untracked particle noise is stated, not refused; GDN arm (d) at B = 1 now reaches R3](findings_log.md#2026-11-24--a-clamps-branch-on-untracked-particle-noise-is-stated-not-refused-gdn-arm-d-at-b--1-now-reaches-r3)
@@ -709,6 +710,7 @@ before they are relied on.
 - [The conformance slope moved with the entries a seed averages over](findings_log.md#2026-11-24--the-conformance-slope-moved-with-the-entries-a-seed-averages-over)
 - [HF Llama / ViT engine vs tuned SP restated as paired differences; the "within tolerance" verdict used the removed range rule](findings_log.md#2026-11-24--hf-llama--vit-engine-vs-tuned-sp-restated-as-paired-differences-the-within-tolerance-verdict-used-the-removed-range-rule)
 - [Arm (d)'s GDN κ: ShortConv and kept pass values were the cost; at V/2 GDN refuses at every batch](findings_log.md#2026-11-24--arm-ds-gdn-κ-shortconv-and-kept-pass-values-were-the-cost-at-v2-gdn-refuses-at-every-batch)
+- [The sign crossover reads the token-collision P_eff, not the hard use count](findings_log.md#2026-11-23--the-sign-crossover-reads-the-token-collision-p_eff-not-the-hard-use-count)
 - [A post-norm block's stream ended at its first norm](findings_log.md#2026-11-23--a-post-norm-blocks-stream-ended-at-its-first-norm)
 - [A bias before BatchNorm behind a position merge is loss-invariant](findings_log.md#2026-11-23--a-bias-before-batchnorm-behind-a-position-merge-is-loss-invariant)
 - [Coverage failures diagnosed: a gradient compared at the wrong reading; the replica's width misses open](findings_log.md#2026-11-23--coverage-failures-diagnosed-a-gradient-compared-at-the-wrong-reading-the-replicas-width-misses-open)

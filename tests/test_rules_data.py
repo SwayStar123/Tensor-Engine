@@ -475,7 +475,7 @@ def test_rules_json_round_trip_frontend_models(build, example, layouts):
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
     data = export_rules(derivation, rules, optimizer=ADAM, base_sizes=traced.bases)
-    assert data["schema_version"] == 24
+    assert data["schema_version"] == 25
     assert data["provenance"]["computed"] is False
     assert "derivation_rests_on" in data
     loaded = load_rules(json.loads(json.dumps(data)))
@@ -1026,5 +1026,5 @@ def test_an_infinite_crossover_survives_strict_json():
 def test_a_malformed_crossover_ratio_is_rejected():
     data = deepcopy(_head_crossover_export())
     data["crossovers"][0]["crossovers"][0]["crossover"] = "foo"
-    with pytest.raises(ValueError, match="malformed ratio"):
+    with pytest.raises(ValueError, match="malformed value"):
         load_rules(data)

@@ -490,6 +490,63 @@ and everything after the first fell outside the repeated block: the graph was L 
   flat in depth at lr L^-1 and leaves it by L^+-1 at an lr a depth factor off; one step's decay against the update's
   displacement scale over depth as their rendered lr and lr·wd.
 - Open: attainment of the maps' writes; the decay objective above.
+## 2026-11-24 — A cotangent-free ceiling for lookup reads at init
+
+For a read of a fresh table's rows, 1/P_eff = E[Σ_u c_u a_u² / (T Σ_u a_u²)] lies in [1/T, E c_max / T] for every
+cotangent independent of the table (round-3 referee: exact and attained by a cotangent on the top id). `ceiling` emits
+it as a certified bracket at init only (E c_max by a union bound on the binomial tails); nothing is emitted past init.
+Demo-specific and measured numbers were removed from the collision laws' Stated texts.
+
+## 2026-11-24 — Targets depending on the id: the successor closure
+
+With successors q(y|u), given the pair counts N the ids' summed cotangents are exactly D = N H g ~ N(0, N H N'); over
+N given the id counts c its covariance is C(K − 1/V)C + C(1 − β), K_uv = Σ_y q(y|u) q(y|v). `collisions(...,
+successors=)` takes D Gaussian with that covariance (the closure; K − 1/V of rank one is the unigram-target law),
+a declared table on a head of ids, the tail pooled; E over c by seeded count draws, uncertified.
+
+- The referee's Zipf-64 β_v pair (T = 65,536): closure 5.335 / 6.289; the i.i.d.-pair law (exact given N, 3 seeds of
+  300 draws) 5.317(2) / 6.286(2); the unigram law 5.33 / 5.64. The table separates the pair.
+- The closure is not exact for targets independent of the ids: there, and so in `collisions(..., targets=)`, P_eff
+  reads 0.3% high (5.334 against 5.317), from replacing a Gaussian mixture over N by one Gaussian.
+- Not run: the demo-batch acceptance (38.55 ± 0.14 on a FineWeb table) needs the corpus.
+
+## 2026-11-24 — A shared target mean sets the collision P_eff at real batch sizes
+
+A referee (FineWeb, 256 x 1024 tokens, real unigram table) measured P_eff 41.6 ± 1.1 for a lookup read where
+`collisions` (independent cotangents) gave 134.9. A cross-entropy head at init gives every use's cotangent a mean
+shared through the targets' law: D_v = c_v M + σ√c_v Z_v, M ~ N(0, π2(q) − 1/V), σ² = 1 − π2(q).
+
+- `collisions(..., targets=q)` ships that law (residuals stated white; uniform targets reduce to the old law exactly).
+  Small T: exact extraction with M by a log-m trapezoid; above budget: Poisson counts, the sum over ids by Chebyshev
+  interpolation in log(Tp), de-Poissonized to first order, error estimated (`tests/test_effective_positions.py`:
+  enumeration, raw and count-draw Monte Carlo of the declared law at T = 32 to 262,144, all within 4 SE).
+- A 50,304-id table matched to the referee's π2 = 0.0076041, π3 = 0.0002272 (a consistency check, not an engine input): P_eff 42.12 (declared-law
+  MC 42.10 ± 0.03) against the measured 41.6 ± 1.1; the ratio of expectations reads 35.1. 107 / 68 / 51 / 42 at 1 /
+  16 / 64 / 256 sequences: P_eff falls with B toward the shared-mean limit, not a power of B (`PER_TOKEN_POSITIONS`,
+  `Graph` docstring).
+- Open: the same-target remainder beyond the mean (shuffled targets 41.3 against bigram 41.6: ~5% at 256 sequences,
+  larger below ~16).
+
+## 2026-11-23 — The sign crossover reads the token-collision P_eff, not the hard use count
+
+The engine placed a sign or first-step Adam read's width crossover at its hard use count T (fan ≈ πT/2, 201 at 128
+tokens). Under P300 (8) it is h = πP_eff/2 − 1 with P_eff below T through token collisions: 85.97 at 8 × 16 tokens,
+vocab 256 (`effective_positions.collisions`, exact; the trace-ratio bound gives 85.56, 1/(1/T + Σp²) 85.33), so the
+meeting is at fan ≈ 134.
+
+- `finite_width.declare` reads step one's crossover at a declared P_eff (advisory for later steps, where the law is
+  not derived); `finite_width.report` gives each read's conditional step-one side and lr drift. No rule changes.
+- Predictions cover lookup reads (the collision count, by graph structure: block 0's Q / K / V here) and
+  caller-supplied input laws; every other sign read's step-one crossover is undetermined.
+- Executed (`tests/test_finite_width_executed.py`, dense and KDA, 8 seeds): the lookup reads follow the shipped
+  collision prediction within 0.0035 of slope (bound 0.008).
+- Measured P_eff past mixing: 41-93 across dense's normed matrices at 128 tokens; at the proxy shape `wo` 11-48
+  against 700-3,900 for the others. The theory init kernels (`step_constants`' coherence in its own-output
+  population form, or P300 (9)) reproduce it only for block 0's Q / K / V and w1 / w3 (128 tokens); deeper blocks
+  read 1.1-1.7x too high, `wo` 1.3-1.5x, the head 2.3x, so they are not wired as a per-read source.
+- A plug-in kernel estimate on a sample Gram of n coordinates has mean (1 − 1/n)/P_eff + 1/n, so the correction is
+  (plug − 1/n)/(1 − 1/n); (plug − 1/n)/(1 + 1/n) misses by over 20 standard errors at n = 4
+  (`tests/test_effective_positions.py`).
 
 ## 2026-11-20 — A plain norm stack's final gain and small vocabularies miss the executed first step
 

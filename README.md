@@ -431,6 +431,24 @@ numerical steps are in `MinWidth.approximations`. Factor 2, delta 0.25:
 | tanh chain, layers 0 to 3 | 15, 78, 7.1e3, 1.5e4 |
 | residual MLP, largest over matrices (relu / tanh) | 624 / 157 |
 
+### Finite-width sign crossover
+
+A sign or first-step Adam step's action has two terms whose energies are equal at the fan-in h (πP_eff/2 − 1 in the
+sign limit, where the action's slope is 3/4), P_eff the effective position count it reads (`effective_positions`:
+token collisions, a declared value, init kernels, a Gaussian law; for a lookup read at init, `ceiling`'s
+cotangent-free bracket [1/T, E c_max / T]). Step one's action follows the derived lr exponent
+within a tolerance from that tolerance's onset (P300 (14), `SignAction.onsets`). P_eff and h do not determine the width
+drift of the loss-optimal lr (a referee's two-group toy on its plateau has a drifting optimum). Predictions cover lookup
+reads (the collision count, only where the read's input is an odd position-wise map of one token lookup, at the id
+count and T it was computed for) and reads given a caller-supplied input law; every other sign read (no law declared
+or derived for it, mixed inputs, a parameter with several uses) and every axis along which P_eff is not fixed has an
+undetermined step-one crossover.
+`finite_width.report(d, optimizer, positions, axis, ratios, damping=u)` gives each read's conditional step-one
+prediction (side of h, lr drift, delivered step, onsets; intervals for a bracketed P_eff) or why it is undetermined
+(an uncertified estimate of P_eff, such as one kernel draw or the Poissonized collision count, decides nothing and is
+shown as advisory);
+`finite_width.declare` reads step one's crossovers at that P_eff. Neither changes a rule or predicts an optimum.
+
 ## Ablation-transfer demos (pending)
 
 Zero-shot lr transfer along width on one Llama skeleton, under three ablations in which only an engine-decided factor
@@ -458,7 +476,7 @@ stays the user's. Not landed yet.
 
 | | |
 |---|---|
-| **Axes** | Width (several independent widths allowed), depth (per residual stack), sequence length, batch size, token budget (two-moment scaling from stated mean-gradient/noise dominance; the batch power is derived, the lr's token power is an asserted exponent γ_D, `TrainingScale.noise_dominated(duration_exponent=...)`, undetermined without it), heads / groups, experts, any declared quantity. Rules that aren't a single power law come out as min/max envelopes over coupled axes, e.g. Adam's lr ~ min(n^-½, √P_eff / n). |
+| **Axes** | Width (several independent widths allowed), depth (per residual stack), sequence length, batch size, token budget (two-moment scaling from stated mean-gradient/noise dominance; the batch power is derived, the lr's token power is an asserted exponent γ_D, `TrainingScale.noise_dominated(duration_exponent=...)`, undetermined without it), heads / groups, experts, any declared quantity. Rules that aren't a single power law come out as min/max envelopes over coupled axes, e.g. Adam's lr ~ min(n^-½, √P_eff / n) (step one's action, not the loss-optimal lr: "Finite-width sign crossover"). |
 | **Primitives** (`tensor_engine/primitives/`, one class each) | linear / conv, bias, activations, norms (incl. QK-norm), RoPE, gated units, softmax (over attention keys or a feature dim such as a router's experts), learned score biases, attention (including SDPA grouped-query key/value broadcasting), residual and normalised streams, gains, lerp, concat / reshape, dropout, and the frontier primitives below. |
 | **Optimizers** (`calculus.py`) | Each optimizer is a chain of gradient transforms: SGD, Adam, Lion, Adafactor (factored second moment, update clipping), Adam-mini (block second moments from the parameter's structure), Muon, NorMuon, AdaMuon, Shampoo, SOAP, AdEMAMix, MARS (approximate form), LAMB and LARS (weight-relative steps), plus blocking and grafting, update-RMS matching and QK-Clip. Momentum filters are taps plus geometric tails (`linear_filter.py`). `DUAL` (`dual.py`) takes steepest-descent steps in each parameter's norm read off the graph (spectral, unit-RMS columns, rows, sign): Muon for any architecture, the steepest-descent form of Modula's normalised updates (`docs/papers/modular_norm.md`) without per-layer choices. A tied or packed parameter takes its governing use's step rescaled into every use's ball (`max_norm`). `Sphere(...)` puts any of them on a hypersphere (`step="tangent"`: steepest descent on its tangent space, with a certified gap, for a transform whose direction is a norm ball's LMO; for a tied parameter within max(1, C) / (1 - gap) of it); `Stiefel` and `SpectralBall` hold a matrix's singular values equal to, or under, its init's. ε and momentum rules follow from the transform; weight decay follows from an equilibrium-radius claim (none on a sphere, where the radius replaces it). Batch/duration rules read each transform's declared memory class. |
 | **Precision** (`formats.py`, `precision/`) | Number formats as spec constants (fp32, bf16, fp16, fp8 E4M3 / E5M2, MX block scaling) against each tensor's exponents: update stagnation, stochastic rounding against batch noise, overflow / underflow, per-group fp16 loss-scale windows, fixed-scale drift per gauge (any format; fp8 the main case), accumulation error from each primitive's declared sums. Crossing sizes are evaluated only at base values the caller supplies. |

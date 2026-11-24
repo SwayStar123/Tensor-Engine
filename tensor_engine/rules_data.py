@@ -26,7 +26,7 @@ from .primitives import of
 from .solve import QUALIFYING_KINDS, Derivation, Violation, derive, gradient_coefficients, resolve_assumptions
 from .verification import Level, Outcome as Conformance, Verification, charged, follows, verified
 
-SCHEMA_VERSION = 24
+SCHEMA_VERSION = 25
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
                 "one_minus_beta1", "one_minus_beta2")
 
@@ -124,13 +124,17 @@ def _rational(value, field: str) -> Fraction:
         raise ValueError(f"{field}: malformed rational {value!r}") from error
 
 
-def _crossover_ratio(value) -> float | None:
+def _infinite(value):
+    return "inf" if value == math.inf else value    # JSON has no infinity
+
+
+def _load_infinite(value, field: str) -> float | None:
     if value is None:
         return None
     if value == "inf":
         return math.inf
     if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise ValueError(f"crossovers.crossover: malformed ratio {value!r}")
+        raise ValueError(f"{field}: malformed value {value!r} (a number or \"inf\")")
     return value
 
 
@@ -327,12 +331,12 @@ def _load_unsound(data) -> dict[tuple[str, str], tuple[Violation, ...]]:
 def _crossover(c: Crossover) -> dict:
     return {"tensor": c.tensor, "quantity": c.quantity, "axis": c.axis, "claim": c.claim, "kind": c.kind,
             "leading": str(c.leading), "dropped": str(c.dropped),
-            "base": [{"input": b.input, "what": b.what, "size": _mono_data(b.size), "base": b.base, "bound": b.bound}
-                     for b in c.base],
-            "crossover": "inf" if c.crossover == math.inf else c.crossover,    # JSON has no infinity
+            "base": [{"input": b.input, "what": b.what, "size": _mono_data(b.size), "base": _infinite(b.base),
+                      "bound": b.bound} for b in c.base],
+            "crossover": _infinite(c.crossover),
             "power": c.power, "constant": c.constant, "unit": list(c.unit),
             "conservative": c.conservative, "under": [_stated(a) for a in c.under], "holds": c.holds,
-            "regime": c.regime}
+            "regime": c.regime, "span": None if c.span is None else [_infinite(x) for x in c.span]}
 
 
 def _crossovers(derivation: Derivation) -> list[dict]:
@@ -345,10 +349,11 @@ def _load_crossover(c) -> Crossover:
         c["tensor"], c["quantity"], c["axis"], c["claim"], c["kind"], _rational(c["leading"], "crossovers.leading"),
         _rational(c["dropped"], "crossovers.dropped"),
         tuple(BaseCount(b["input"], b["what"], _decode_monomial_expression(b["size"], "crossovers.base.size"),
-                        b["base"], b["bound"]) for b in c["base"]),
-        _crossover_ratio(c["crossover"]), c["power"], c["constant"], tuple(c["unit"]),
+                        _load_infinite(b["base"], "crossovers.base.base"), b["bound"]) for b in c["base"]),
+        _load_infinite(c["crossover"], "crossovers.crossover"), c["power"], c["constant"], tuple(c["unit"]),
         c["conservative"],
-        tuple(_load_stated(a, "crossovers.under") for a in c["under"]), c["holds"], c["regime"])
+        tuple(_load_stated(a, "crossovers.under") for a in c["under"]), c["holds"], c["regime"],
+        None if c["span"] is None else tuple(_load_infinite(x, "crossovers.span") for x in c["span"]))
 
 
 def _reading(item: Reading) -> dict:

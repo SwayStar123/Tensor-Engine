@@ -873,6 +873,41 @@ ASSUMPTION_DISPOSITIONS = {
     "declared P_eff": ("declared modelling input — a sign-like update's effective position count (`rules.update_gains`) "
                        "is the declared positions, not derived from the data; reported with the derivation, nothing "
                        "proves it"),
+    "first-step sign action law": ("conditional modelling assumption, not proved here — a sign read's finite-width "
+                                   "action at its declared input law's P_eff (or bracket) and declared damping is the "
+                                   "conditionally Gaussian law's at init (P300 (8), (10)), a step-one prediction "
+                                   "advisory past step one, without an error bound for non-Gaussian inputs; it "
+                                   "locates where the derived lr exponent is measurable, not the exponent"),
+    "Gaussian sign response": ("conditional modelling assumption, not proved here — a sign or first-step Adam step's "
+                               "P_eff is P300 (8)'s count: conditionally Gaussian input coordinates independent "
+                               "across coordinates, cotangents independent of the inputs, a uniform tested use"),
+    "declared positions law": ("user declaration — a P_eff given with the law it was derived under "
+                               "(`effective_positions.declared`), not checked"),
+    "init kernels": ("declared modelling input — P_eff read from declared init kernels "
+                     "(`effective_positions.from_kernels`); a sample Gram's 1/n self term is removed in expectation, "
+                     "the ratio's bias from the sample trace is not, and one draw's error is not estimated"),
+    "Gaussian uses": ("input law of a computed P_eff — Gaussian inputs of a declared covariance across uses and "
+                      "Gaussian cotangents, by P300 (9)'s quadrature (`effective_positions.gaussian`) with an error "
+                      "estimate, not a bound"),
+    "token law": ("data input — the token ids' unigram law and the batch shape (`effective_positions.collisions`) "
+                  "are not derivable from the graph"),
+    "token-collision read": ("conditional modelling assumption — applied only where its scope holds by structure "
+                             "(`effective_positions._lookup`, `effective_positions.IdScope`, Gaussian input by "
+                             "`Primitive.law`); the cotangents' law (white, a shared target mean, a successor "
+                             "closure, or any law independent of the table for the ceiling) is stated; other reads "
+                             "undetermined"),
+    "declared damping": ("user declaration — the first-step damping u = eps / sqrt(Var G) a sign read's law is read "
+                         "at"),
+    "undetermined finite-width reads": ("record, not an assumption — the reads a declared input's law does not cover "
+                                        "(`finite_width.declare`), each with why; their step-one crossover is "
+                                        "undetermined"),
+    "collision P_eff method": ("numerical method, stated — the collision P_eff's Laplace quadrature with an error "
+                               "estimate, or past `effective_positions.EXACT_BUDGET` the midpoint of a bracket proved "
+                               "in the docstring (trace-ratio upper, Jensen lower), or an uncertified estimate "
+                               "(Poissonized counts, the successor closure) deciding nothing; not in Lean"),
+    "collision P_eff ceiling": ("numerical bound, stated — a lookup read's cotangent-free bracket [1/T, E c_max / T] "
+                                "at init (`effective_positions.ceiling`), E c_max by a union bound on exact binomial "
+                                "tails, proved in the docstring, not in Lean"),
     "declared fixed-memory response exponents": "user declaration — the stationary mean response and integrated covariance exponents are inputs",
     "dense input law": "input law of the first-step constants — independent zero-mean Gaussian coordinates with the stated moments, not derived",
     "drawn first step": ("approximation, no error bound — the executed step on one fixed-seed draw of the gradient's "
