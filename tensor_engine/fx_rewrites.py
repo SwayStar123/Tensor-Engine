@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import functools
 import operator
+import string
 from typing import Any, Callable, Mapping
 
 import torch
@@ -41,9 +42,51 @@ def out_of_place_augmented(gm: fx.GraphModule, record: Mapping[str, Any]) -> boo
     return bool(augmented)
 
 
+SUMMED_STACK = "summed_stack"     # node meta: an addition `stacks_as_cat` wrote for a stack's sum
+# the dtypes a sum accumulates in (no promotion, no wider accumulator): a reduced-precision sum accumulates in float32,
+# which left-to-right additions do not (fp16 65504 + 65504 - 65504: the sum 65504, the additions inf)
+SUMMED_ALIKE = (torch.float32, torch.float64)
+
+
+def _summed_stack(gm: fx.GraphModule, stack: fx.Node, total: fx.Node) -> bool:
+    """Rewrite ``torch.stack(xs, dim).sum(dim)`` to ``xs[0] + xs[1] + ...`` (a list-accumulated residual sum), each
+    addition tagged `SUMMED_STACK` (`summed_stacks_promote_nothing` checks the dtypes); returns whether it did."""
+    tensors, dim = node_argument(stack, "tensors", 0), node_argument(stack, "dim", 1, 0)
+    if stack.kwargs.keys() - {"tensors", "dim"} or not isinstance(tensors, (tuple, list)) or len(tensors) < 2 \
+            or op_key(total) != "sum" or total.args[:1] != (stack,) or total.kwargs.keys() - {"dim"} \
+            or node_argument(total, "dim", 1) != dim or len(total.args) > 2:
+        return False
+    added = tensors[0]
+    with gm.graph.inserting_before(total):
+        for tensor in tensors[1:]:
+            added = gm.graph.call_function(operator.add, (added, tensor))
+            added.meta[SUMMED_STACK] = stack.name
+    added.meta |= total.meta
+    total.replace_all_uses_with(added)
+    gm.graph.erase_node(total)
+    gm.graph.erase_node(stack)
+    return True
+
+
+def summed_stacks_promote_nothing(gm: fx.GraphModule, record: Mapping[str, Any]) -> None:
+    """Refuse a stack's sum written as additions (`_summed_stack`) unless its parts share a `SUMMED_ALIKE` dtype: the
+    sum promotes integers to int64 and accumulates reduced precision in float32, an addition does neither."""
+    for node in gm.graph.nodes:
+        if SUMMED_STACK in node.meta:
+            values = [record.get(a.name) if isinstance(a, fx.Node) else a for a in node.args]
+            if not all(isinstance(v, torch.Tensor) and v.dtype in SUMMED_ALIKE for v in values) \
+                    or len({v.dtype for v in values}) != 1:
+                raise FrontendError(f"{node.meta[SUMMED_STACK]}: the sum of a stack of "
+                                    f"{sorted({str(getattr(v, 'dtype', type(v).__name__)) for v in values})} parts "
+                                    "promotes or accumulates them wider, which their addition would not")
+
+
 def stacks_as_cat(gm: fx.GraphModule) -> fx.GraphModule:
-    """Rewrite ``torch.stack(xs, dim)`` to its definition ``torch.cat([x.unsqueeze(dim) for x in xs], dim)``, keeping
-    the stack's name and module path (every trace of a module rewrites it alike, so structural positions agree)."""
+    """Rewrite ``torch.stack(xs, dim).sum(dim)`` to the sum of ``xs`` (`_summed_stack`) and any other
+    ``torch.stack(xs, dim)`` to its definition ``torch.cat([x.unsqueeze(dim) for x in xs], dim)``, keeping the stack's
+    name and module path (every trace of a module rewrites it alike, so structural positions agree)."""
+    summed = [node for node in list(gm.graph.nodes) if node.op == "call_function" and node.target is torch.stack
+              and len(node.users) == 1 and _summed_stack(gm, node, next(iter(node.users)))]
     stacks = [node for node in gm.graph.nodes if node.op == "call_function" and node.target is torch.stack]
     for node in stacks:
         tensors = node_argument(node, "tensors", 0)
@@ -59,7 +102,52 @@ def stacks_as_cat(gm: fx.GraphModule) -> fx.GraphModule:
         name = node.name
         gm.graph.erase_node(node)
         joined._rename(name)
-    if stacks:
+    if summed or stacks:
+        gm.recompile()
+    return gm
+
+
+def explicit_equation(equation: str, ranks: list[int]) -> str:
+    """``equation`` for operands of ``ranks`` with each ellipsis spelt as fresh labels (right-aligned, as torch
+    broadcasts them) and an implicit output written out (ellipsis labels, then the labels used once, sorted)."""
+    equation = equation.replace(" ", "")
+    inputs, arrow, output = equation.partition("->")
+    terms = inputs.split(",")
+    named = lambda term: len(term.replace("...", ""))  # noqa: E731
+    width = max((rank - named(term) for term, rank in zip(terms, ranks) if "..." in term), default=0)
+    fresh = "".join([c for c in string.ascii_letters if c not in equation][:width])
+    terms = [term.replace("...", fresh[width - (rank - named(term)):]) for term, rank in zip(terms, ranks)]
+    labels = "".join(terms)
+    output = output.replace("...", fresh) if arrow else fresh + "".join(
+        sorted(c for c in set(labels) if c not in fresh and labels.count(c) == 1))
+    return f"{','.join(terms)}->{output}"
+
+
+def narrows_as_slices(gm: fx.GraphModule) -> fx.GraphModule:
+    """Rewrite ``torch.narrow(x, dim, start, length)`` to its definition, the slice ``x[..., start:start + length]``
+    along ``dim``."""
+    narrows = [node for node in gm.graph.nodes if node.target is torch.narrow
+               or node.op == "call_method" and node.target == "narrow"]
+    for node in narrows:
+        x, dim, start, length = (node_argument(node, key, k) for k, key in enumerate(("input", "dim", "start",
+                                                                                         "length")))
+        if not isinstance(dim, int):
+            raise FrontendError(f"{node.name}: torch.narrow needs a literal dim")
+        with gm.graph.inserting_before(node):
+            if isinstance(start, int) and isinstance(length, int):
+                stop = None if start < 0 and start + length == 0 else start + length    # x[-k:0] would be empty
+            elif not isinstance(start, int) or start < 0:     # a negative start would need a None stop
+                raise FrontendError(f"{node.name}: torch.narrow with a traced start or length needs a literal start "
+                                    "of 0 or more")
+            else:
+                stop = gm.graph.call_function(operator.add, (start, length))
+            index = (*[slice(None)] * dim, slice(start, stop)) if dim >= 0 else \
+                (Ellipsis, slice(start, stop), *[slice(None)] * (-dim - 1))
+            sliced = gm.graph.call_function(operator.getitem, (x, index))
+        sliced.meta = dict(node.meta)
+        node.replace_all_uses_with(sliced)
+        gm.graph.erase_node(node)
+    if narrows:
         gm.recompile()
     return gm
 
@@ -136,6 +224,12 @@ def einsums_as_matmul(gm: fx.GraphModule, inputs: tuple = ()) -> fx.GraphModule:
             continue
         if node.kwargs or not isinstance(node.args[0], str):
             raise FrontendError(f"{node.name}: einsum needs a literal equation and no keyword arguments")
+        if "." in node.args[0] or "->" not in node.args[0]:
+            if inputs and any(shape(operand) is None for operand in operands_of(node)):
+                _fake_shapes(gm, inputs)
+            if all(shape(operand) is not None for operand in operands_of(node)):
+                node.args = (explicit_equation(node.args[0], [len(shape(op)) for op in operands_of(node)]),
+                             *node.args[1:])
         plan = einsum_plan(node.name, node.args[0], len(operands_of(node)))
         if plan is not None:
             plans[node] = plan

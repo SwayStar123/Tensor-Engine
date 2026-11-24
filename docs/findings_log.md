@@ -103,6 +103,51 @@ against L0 = 4, z against an independent random-sign null; values measured, the 
     cannot separate the rules): loss-optimal eps moves
     +0.005 +- 0.008 (B x1) and +0.032 +- 0.008 (B x4, resolved from the engine's 0; gate failed) per doubling over D x4..64, 62 SE from
     the paper's. The gauge control's trajectory is bitwise exact.
+## 2026-11-23 — Metamorphic rewrites: seven structure-reading gaps, fused slices equal up to exact rescalings
+
+`tests/metamorphic.py` rewrites a module into the same function written another way (22 rewrites: Linear forms,
+hand-written norms, row splits and sibling fusions, renames, residual-sum forms, identity ops, reordering, slicing and
+view forms, explicit weight sharing) and compares the rules parameter by parameter, each gauge read in multiplier-free
+coordinates, up to the loss's exact rescalings (`rescaling.Rescalings.exact`, rules moved by `rescaling.moved_rule`).
+Each rendered split must be its gauge's, on both sides. A fused rule's eps must be its smallest trained slice's, each
+slice's eps its own gradient's; a slice is compared at init only if the engine finds the loss exactly invariant to it
+(`onset.invariant_params`) and an executed float64 move of it does not disprove that. An accepted move is executed
+(one AdamW step stays covariant), and perturbed rules are shown to mismatch.
+- Sweep: zoo, release Llama / DeepSeek and cl-blind-w6's P420 cases (12 run). Blind: 208 pairs, 141 agree, 66
+  refused, 0 mismatch. Release Llama: 19 pairs, 14 agree, 5 refused. DeepSeek: 7 pairs, 5 agree, 1 mismatch (g), 1
+  refused. DeepSeek's sublayers unpack a child's tuple, so only its module rewrites apply.
+- Fixed: einsum ellipses and implicit outputs, `torch.narrow`, `unflatten`, a stack-sum residual, the hand-written
+  layer norm, a constant-extent concat read as a runtime position, a `free` name that is no module.
+- Fixed: a piece of a feature concat that is exactly one operand in every build, at literal sizes (q, k, v split back
+  out), now reads as that operand; a split at a runtime size (``x.size(1)``) keeps the concat. Before, the concat gave
+  every part the largest slice's gradient (eps off).
+- Fixed: an untrained parameter the loss ignores (a key bias) was pinned before being projected out, which pinned the
+  weight it is tied to and lost q -> c q, k -> k / c from `rescaling.gauges` and the solver's exact moves. No
+  derivation golden changes (all 26 shards, slow ones included).
+- Fixed: a concat's layout crashed on an axis beyond its parts' layouts (Mamba, interleaved split). A stack's sum
+  written as additions is refused where the sum promotes or accumulates wider (integers, mixed or reduced-precision
+  dtypes: fp16 65504 + 65504 - 65504 sums to 65504, adds to inf).
+
+Open (pinned in `tests/metamorphic_known.json`, which only shrinks from the merge base with origin/master on):
+- (a) An op on the stream inside a block (`x * 1` first) loses the residual. One between stacked blocks breaks the
+  stack.
+- (b) `torch.stack([a, b], -1).flatten(-2)` of features beside positions: the stacked axis enters as a position, and
+  the graph check refuses the trace.
+- (c) GPT with LayerNorm written out inits the residual-branch biases at L^-1/2. The module form inits them at L^-1.
+- (d) A conv bias before BatchNorm is stepped once the conv output is transposed twice: the conv output records no
+  executed layout.
+- (e) A feature regroup after a conv is refused.
+- (f) A fused projection of width and fixed rows (GQA's fused qkv, Mamba's dt / B / C) is refused: its rows are not one
+  power law.
+- (g) DeepSeek's mHC `fn` (rows pre | post | res) as row blocks that straddle the slices: a slice of the concat spans
+  blocks. The slice analysis states "row-block step unchecked" and puts eps at each block's gradient (L^-1 n^-1/2),
+  not at pre's L^-2.
+- Also refused: `torch.finfo(x.dtype).eps` as a norm eps, `x.var(...)` in a layer norm, rope table products summed as a
+  list.
+
+Fusing q, k, v whose own rules differ is not a bug (GPT, two width-growing heads). The fused rule serves every slice.
+Split and fused differ by an exact rescaling of v against the output projection, with the fused eps at the smallest
+slice's gradient (`parts.row_block_steps`).
 
 ## 2026-11-20 — A plain norm stack's final gain and small vocabularies miss the executed first step
 
