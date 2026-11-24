@@ -137,6 +137,7 @@ def _calibration():
 
 
 TARGET_GRID_POINTS = 5    # tuned SP's and the retuned Engine's target grids; gate 2.3 waits for every seed-1 point
+RETUNED_VARIANTS = ("small", "medium")    # the variants whose target runs the retuned Engine (owner, 2026-11-24)
 TARGET_TRANSFER_ARMS = ("sp", "mup")    # the arms that train once at the proxy's lr (seed 1)
 
 
@@ -158,11 +159,12 @@ def w_look_seeds(walks, rows, arch, arm):
     return verdicts.drift_seeds(walk.look)[verdicts.DRIFT_LOOKS[walk.look - 1]:]
 
 
-def target_runs(count):
-    """The T runs at ``count`` compared seeds (2..count + 1; phases target and target-seeds): tuned SP's and the retuned
-    Engine's grids and their seeds at the best point (the Engine's own seeds where its best is P's lr), the Engine and
-    its β control at every seed, one transfer per arm."""
-    return 2 * TARGET_GRID_POINTS + 4 * count + len(TARGET_TRANSFER_ARMS)
+def target_runs(count, variant):
+    """The ``variant``'s T runs at ``count`` compared seeds (2..count + 1; phases target and target-seeds): tuned SP's
+    grid and its seeds at the best point, in `RETUNED_VARIANTS` the retuned Engine's too (its seeds counted as if its
+    best left P's lr), the Engine and its β control at every seed, one transfer per arm."""
+    grids = 2 if variant in RETUNED_VARIANTS else 1
+    return grids * (TARGET_GRID_POINTS + count) + 2 * count + len(TARGET_TRANSFER_ARMS)
 
 
 def half_grid(center: float, points: int) -> list[float]:
@@ -561,7 +563,7 @@ def planned_runs(variant, stage, arch):
     if stage == "T":
         target = base_config(variant, "T", arch, "engine", *_shape("T", arch, variant)[0], 0.0, 1)
         parity = [(parity_config(variant), 1)] if arch == "llama" and PROTOCOL["variants"][variant]["parity"] else []
-        return [(target, target_runs(seeds)), *parity]
+        return [(target, target_runs(seeds, variant)), *parity]
     points = PROTOCOL["grid_points"][stage]
     compared = points * verdicts.DRIFT_LOOKS[0]    # gate 2.1's first look; its later looks are not planned
     runs = sum(
@@ -747,7 +749,8 @@ def generate(variant, stage, phase, results):
             target = nonembedding_params(base_config(variant, "T", arch, "sp", w, d, 0.0, 1))
             center = target_sp_center(rows, arch, target)
             engine_lr = proxy_lr(rows, arch)
-            for arm, grid_centre in (("sp", center), ("engine", engine_lr)):    # tuned SP, the retuned Engine
+            grids = [("sp", center)] + [("engine", engine_lr)] * (variant in RETUNED_VARIANTS)    # the retuned Engine
+            for arm, grid_centre in grids:
                 for lr in half_grid(grid_centre, TARGET_GRID_POINTS):
                     configs.append(base_config(variant, "T", arch, arm, w, d, lr, 1))
             for seed in range(2, count + 2):
@@ -773,20 +776,25 @@ def generate(variant, stage, phase, results):
                 and row.get("seed") == 1
                 and not row.get("transfer_source")
             ]
-            optimum = analyze.best_lr(curve)
-            if optimum is None:
-                raise ValueError(f"missing {arch} target SP grid")
             engine = [
                 row for row in rows
                 if row.get("stage") == "T" and row.get("arch") == arch and row.get("seed") == 1
                 and analyze.target_arm(row) == "engine"
-            ]
-            retuned = analyze.best_point(engine)    # none when every seed-1 point diverged (collect: 2.3 FAIL)
+            ] if variant in RETUNED_VARIANTS else None
+            best = {}
+            for name, grid in (("tuned SP", curve), ("retuned Engine", engine)):
+                if grid is None:
+                    continue
+                if (point := analyze.grid_best(grid)) is None:    # an unreported point could still win
+                    raise ValueError(f"{arch} target {name} grid: not every seed-1 point is reported")
+                best[name] = point[0]["log2_lr"] if point else None    # None: every seed-1 point diverged
+            if best["tuned SP"] is None:
+                raise ValueError(f"every run diverged: {arch} target SP grid")
             w, d = _shape("T", arch, variant)[0]
             for seed in range(2, analyze.arch_seed_count(rows, arch) + 2):
-                configs.append(base_config(variant, "T", arch, "sp", w, d, optimum, seed))
-                if retuned and retuned[0]["log2_lr"] != proxy_lr(rows, arch):    # else the Engine's own seeds
-                    configs.append(base_config(variant, "T", arch, "engine", w, d, retuned[0]["log2_lr"], seed))
+                configs.append(base_config(variant, "T", arch, "sp", w, d, best["tuned SP"], seed))
+                if best.get("retuned Engine") not in (None, proxy_lr(rows, arch)):    # else the Engine's own seeds
+                    configs.append(base_config(variant, "T", arch, "engine", w, d, best["retuned Engine"], seed))
     elif phase == "parity":
         configs.append(parity_config(variant))
     elif phase == "requeue":

@@ -978,3 +978,26 @@ def test_step_control_fires_beyond_the_margin_on_the_planted_side(planted):
     assert verdicts.step_control(read(planted), planted)
     assert not verdicts.step_control(read(-planted), planted)    # the wrong side
     assert not verdicts.step_control(read(math.copysign(0.14, planted)), planted)    # 0.14 − 0.017 < ⅛
+
+
+@pytest.mark.parametrize("look", [0, len(verdicts.DRIFT_LOOKS) - 1])
+def test_regret_look_against_the_divergence_null(look):
+    """The external review's case: the carried lr diverges at width 1024 with probability p and otherwise beats a stable
+    rival by Δ; 2048 is clean. At p = `divergence_bound` (the edge of what a pass certifies) the pass rate is at most the
+    look's level ((1 − p)^n is exactly it); at p = 0.001, inside the certified range, it passes with (1 − p)^n."""
+    seeds, level = verdicts.DRIFT_LOOKS[look], look_level(LEVEL, look)
+    rng = np.random.default_rng(look)
+
+    def rate(p, draws=4000):
+        passed = 0
+        for _ in range(draws):
+            rival = {seed: 2.0 + 0.01 * rng.standard_normal() for seed in range(seeds)}
+            carried = {seed: INF if rng.random() < p else loss - 1.0 for seed, loss in rival.items()}
+            clean = {seed: loss - 1.0 for seed, loss in rival.items()}
+            passed += verdicts.regret_look([(carried, {0.5: rival}), (clean, {0.5: rival})], 1.0, look)["shown"]
+        return passed / draws
+
+    edge = verdicts.divergence_bound(look)
+    assert (1 - edge) ** seeds == pytest.approx(level)
+    assert rate(edge) <= binomial_interval(level, 4000)[1]
+    assert binomial_interval(0.999**seeds, 4000)[0] <= rate(0.001) <= binomial_interval(0.999**seeds, 4000)[1]

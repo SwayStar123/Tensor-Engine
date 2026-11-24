@@ -304,7 +304,7 @@ def test_planned_targets_are_the_registered_seeds_target_set_and_the_ladders_par
     for arch in sweep.ARCHS:
         (target, runs), *parity = sweep.planned_runs(variant, "T", arch)
         assert (target["width"], target["depth"]) == sweep.PROTOCOL["variants"][variant]["targets"][arch]
-        assert runs == sweep.target_runs(len(sweep.PROTOCOL["seeds"]) - 1)
+        assert runs == sweep.target_runs(len(sweep.PROTOCOL["seeds"]) - 1, variant)
         ladder = any(due.key == "parity" for due in advance.phases(variant, []))
         expected = sweep.generate(variant, "T", "parity", tmp_path) if arch == "llama" and ladder else []
         identity = ("stage", "arch", "width", "depth", "batch_seqs", "tokens")
@@ -624,6 +624,11 @@ def _gate_status(stage, root, number):
     summary = (collect.collect(stage, root) / "summary.md").read_text()
     line = next(line for line in summary.splitlines() if line.startswith(f"| {number} "))
     return line.split("**")[1]
+
+
+def _regret_status(root):
+    """Gate 2.1's regret part (`collect._regret_gate`): the gate itself is MISSING while its step part is pending."""
+    return collect._regret_gate(analyze.load_runs(root))[0]
 
 
 def _gate_line(root):
@@ -1295,13 +1300,15 @@ def test_stage2_gates_pass_fail_missing_duplicate_and_divergence(tmp_path, plant
     ] * 5
     planted(tmp_path, _stage2_fixture)
     assert [_gate_status("2", tmp_path, f"2.{i}") for i in range(1, 6)] == [
-        "PASS", "PASS", "PASS", "PASS", "MISSING"
-    ]
+        "MISSING", "PASS", "PASS", "PASS", "MISSING"
+    ]    # 2.1: its regret passes, its step part is pending (never a pass on the regret alone)
+    assert _regret_status(tmp_path) == "PASS"
+    assert f"step conformance: {collect.STEP_PENDING}" in (collect.collect("2", tmp_path) / "summary.md").read_text()
     shape = {"stage": "W", "arch": "llama", "arm": "engine", "width": 1024, "seed": 1}    # a regret target width
     victim = _run_dir(tmp_path, **shape, log2_lr=-8.0) / "final.json"
     saved = victim.read_text()
     victim.unlink()
-    assert _gate_status("2", tmp_path, "2.1") == "MISSING"
+    assert _regret_status(tmp_path) == "MISSING"
     assert _gate_status("2", tmp_path, "2.5") == "MISSING"
     victim.write_text(saved)
     row = json.loads(victim.read_text())
@@ -1355,6 +1362,29 @@ def test_gate_2_3_compares_engine_with_tuned_sps_best_point_seeds_at_the_derived
     summary = (collect.collect("2", tmp_path) / "summary.md").read_text()
     for arch, count in _counts(tmp_path).items():
         assert f"{arch} Engine vs tuned SP, seeds 2..{count + 1}: gap -1" in summary
+
+
+@pytest.mark.parametrize("arm", ["sp", "engine"])
+def test_gate_2_3_waits_for_every_seed_1_point_of_a_tuned_grid(tmp_path, planted, arm):
+    """A target grid's unreported seed-1 point could still win: until all five are in, neither comparator is chosen,
+    2.3 waits (MISSING) and the target-seeds phase refuses."""
+    planted(tmp_path, _stage2_fixture)
+    assert _gate_status("2", tmp_path, "2.3") == "PASS"
+    grid = sorted((row for row in analyze.load_runs(tmp_path) if row["stage"] == "T" and row["arch"] == "llama"
+                   and row["seed"] == 1 and analyze.target_arm(row) == ("tuned sp" if arm == "sp" else "engine")),
+                  key=analyze.log2_lr)
+    assert len(grid) == sweep.TARGET_GRID_POINTS
+    shutil.rmtree(grid[-1]["path"])    # the top point, not the best: the best among the rest is unchanged
+    assert _gate_status("2", tmp_path, "2.3") == "MISSING"
+    with pytest.raises(ValueError, match="not every seed-1 point is reported"):
+        sweep.generate("small", "T", "target-seeds", tmp_path / "runs")
+
+
+def test_only_small_and_medium_run_the_retuned_engine():
+    assert sweep.RETUNED_VARIANTS == ("small", "medium")
+    for variant in sweep.PROTOCOL["variants"]:
+        grids = 2 if variant in sweep.RETUNED_VARIANTS else 1
+        assert sweep.target_runs(3, variant) == grids * (sweep.TARGET_GRID_POINTS + 3) + 2 * 3 + 2
 
 
 def test_gate_2_3_fails_when_tuned_sp_diverged_at_all_but_one_target_seed(tmp_path, planted):
@@ -1621,11 +1651,10 @@ def _check_fitted_optima_match_the_planted(root):
 
 
 def _anchored_statuses(root):
-    """Gates 2.2 to 2.5, and 2.1 only as not MISSING: the seeds' noise leaves the optima's drift unshown (FAIL), which is
-    not this test's concern, but MISSING would mean the gates ran on an incomplete anchor."""
-    statuses = [_gate_status("2", root, f"2.{i}") for i in range(1, 6)]
-    assert statuses[0] != "MISSING"
-    return statuses[1:]
+    """Gates 2.2 to 2.5, and 2.1's regret only as not MISSING (its noise may fail it, not this test's concern), which
+    would mean the gates ran on an incomplete anchor."""
+    assert _regret_status(root) != "MISSING"
+    return [_gate_status("2", root, f"2.{i}") for i in range(2, 6)]
 
 
 def test_gates_are_anchored_on_the_seed_1_best_point_where_the_seeds_ran(tmp_path, monkeypatch, planted):
@@ -1647,7 +1676,7 @@ def test_stage2_analysis_dry_run_and_planted_drift(tmp_path):
     _check_fitted_optima_match_the_planted(tmp_path)    # gate 2.1's inputs
     analyze.main(["--root", str(tmp_path), "--variant", "small"])
     output = collect.collect("2", tmp_path)
-    assert _gate_status("2", tmp_path, "2.1") == "PASS"
+    assert _regret_status(tmp_path) == "PASS"
     with (tmp_path / "analysis" / "small" / "optima.csv").open() as stream:
         optima = list(csv.DictReader(stream))
     width_rows = [
@@ -1685,7 +1714,7 @@ def test_stage2_analysis_dry_run_and_planted_drift(tmp_path):
     for name, drift, status in (("inside", 0.05, "PASS"), ("drifting", 0.25, "FAIL")):
         run = tmp_path / name
         _synthetic_small_run(run, engine_drift=drift, noise=False)
-        assert _gate_status("2", run, "2.1") == status
+        assert _regret_status(run) == status
 
 
 @pytest.mark.parametrize("engine,sp,status", [
@@ -1700,7 +1729,7 @@ def test_gate_21_gates_the_engine_on_its_regret_alone(tmp_path, monkeypatch, eng
 
     monkeypatch.setattr(release_fixtures, "planted_optimum", optimum)
     _synthetic_small_run(tmp_path, noise=False)
-    assert _gate_status("2", tmp_path, "2.1") == status
+    assert _regret_status(tmp_path) == status
 
 
 def _engine_seed_drift(root, drift):
@@ -1728,7 +1757,7 @@ def test_gate_21_decides_on_the_compared_seeds_paired_regret(tmp_path, monkeypat
     _stage2_fixture(tmp_path)
     tau = min(analyze.drift_tolerance(arch) for arch in ("llama", "deepseek"))
     _engine_seed_drift(tmp_path, lambda seed: 0.5 * tau)
-    assert _gate_status("2", tmp_path, "2.1") == "PASS"
+    assert _regret_status(tmp_path) == "PASS"
     _engine_seed_drift(tmp_path, lambda seed: 1.5 * tau)
     assert _gate_status("2", tmp_path, "2.1") == "FAIL"
     _engine_seed_drift(tmp_path, lambda seed: 0.0)
@@ -1744,7 +1773,7 @@ def test_gate_21_runs_its_next_registered_look_where_a_look_does_not_decide(tmp_
     _stage2_fixture(tmp_path)
     delta = _delta(tmp_path)
     _carried_noise(tmp_path, delta)
-    assert _gate_status("2", tmp_path, "2.1") == "MISSING"
+    assert _regret_status(tmp_path) == "MISSING"
     assert "look 1 of 2 (6 seeds)" in (collect.collect("2", tmp_path) / "summary.md").read_text()
     due = sweep.generate("small", "W", "w-seeds", tmp_path / "runs")
     blocks = {(row["arch"], row["width"]): set() for row in due}
@@ -1757,7 +1786,7 @@ def test_gate_21_runs_its_next_registered_look_where_a_look_does_not_decide(tmp_
         (arch, width, lr, seed) for (arch, width), lrs in blocks.items() for lr in lrs for seed in range(4, 8))
     write_planted(tmp_path, due, noise=False)
     _carried_noise(tmp_path, delta)
-    assert _gate_status("2", tmp_path, "2.1") == "PASS"
+    assert _regret_status(tmp_path) == "PASS"
     assert not sweep.generate("small", "W", "w-seeds", tmp_path / "runs")
     _carried_noise(tmp_path, 10 * delta)
     assert _gate_status("2", tmp_path, "2.1") == "FAIL"
@@ -1801,7 +1830,7 @@ def test_gate_21_reports_sps_slope_and_its_difference_from_the_engines(tmp_path,
     _set_loss(tmp_path, lambda row: row["stage"] == "W" and row["arch"] == "llama" and row["arm"] == "sp" and row["seed"] > 1,
               lambda row: 1 + release_fixtures.CURVATURE / 2 * (
                   row["log2_lr"] + 10 - 0.1 * math.log2(row["width"] / 256)) ** 2)
-    assert _gate_status("2", tmp_path, "2.1") == "PASS"
+    assert _regret_status(tmp_path) == "PASS"
     summary = (collect.collect("2", tmp_path) / "summary.md").read_text()
     for line in ("llama sp slope (reported): +0.1", "llama sp − engine slope (reported): +0.1"):
         assert line in summary and summary.split(line)[1].split(";")[0].endswith("below 0 not shown")
@@ -1819,7 +1848,7 @@ def test_gate_21_reports_an_engine_curve_without_interior_minimum(tmp_path, seed
     else:
         _set_loss(tmp_path, lambda row: row["stage"] == "W" and row["arch"] == "llama" and row["arm"] == "engine"
                   and row["width"] == 512 and row["seed"] > 1, lambda row: 1 - row["log2_lr"] / 100)
-    assert _gate_status("2", tmp_path, "2.1") == "PASS"
+    assert _regret_status(tmp_path) == "PASS"
     summary = (collect.collect("2", tmp_path) / "summary.md").read_text()
     assert ("transfer tolerance (reported): llama engine W d512: the seed-mean curve's interpolant has no interior "
             "minimum") in summary
@@ -1834,10 +1863,10 @@ def test_gate_21_reads_a_compared_seeds_divergence_at_a_rival_as_an_infinite_exp
         _set_loss(tmp_path, lambda row: (row["stage"] == "W" and row["arch"] == "llama" and row["arm"] == "engine"
                                          and row["width"] == 1024 and row["seed"] == 2 and row["log2_lr"] == -6.5),
                   lambda row: None, field)
-    assert _gate_status("2", tmp_path, "2.1") == "PASS"
+    assert _regret_status(tmp_path) == "PASS"
     assert "llama engine regret of log2 lr -8: look 0 of " in (collect.collect("2", tmp_path) / "summary.md").read_text()
     (_run_dir(tmp_path, stage="W", arch="llama", arm="engine", width=2048, seed=3, log2_lr=-8.0) / "final.json").unlink()
-    assert _gate_status("2", tmp_path, "2.1") == "MISSING"
+    assert _regret_status(tmp_path) == "MISSING"
 
 
 def test_calibration_applies_only_to_planned_stages(tmp_path, monkeypatch):

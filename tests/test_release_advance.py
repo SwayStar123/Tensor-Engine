@@ -364,7 +364,7 @@ def test_the_target_phase_waits_for_the_users_acceptance_of_the_derived_seed_cou
     assert (state, due.key) == ("failed", "target")
     assert all(f"{arch} {count}" in reason for arch, count in counts.items()) and "stage2.sh --retry" in reason
     for arch, design in sweep.seed_designs("small", tmp_path / "runs").items():    # r̂, Δ, σ̂_d, n and the T cost, per architecture
-        assert analyze.design_line(arch, design, sweep.run_gpu_hours("small", "T", arch)) in reason
+        assert analyze.design_line(arch, design, "small") in reason
         assert design["r"] == pytest.approx(design["sigma"] / (design["kappa"] * verdicts.STEP**2))
     command = reason.split("accept them with: ")[1].split(", then rerun")[0]
     assert str(accept) in command

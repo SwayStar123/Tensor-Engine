@@ -74,8 +74,10 @@ best ± 1) in looks until κ's lower bound is precise ("Paired verdicts").
   - Engine: seeds 2..n + 1 at the P optimum.
   - Tuned SP: 5 grid points × 1 seed, centred on the extrapolation of the SP optima in W (a linear fit of log₂ lr*
     vs log₂ non-embedding params), then seeds 2..n + 1 at its best point (seed 1 chose it).
-  - Retuned Engine: 5 grid points × 1 seed centred on the P optimum, then seeds 2..n + 1 at its best point (seed 1
-    chose it); where that is the P optimum, the Engine's own seeds serve.
+  - Retuned Engine (small and medium only, `sweep.RETUNED_VARIANTS`): 5 grid points × 1 seed centred on the P
+    optimum, then seeds 2..n + 1 at its best point (seed 1 chose it); where that is the P optimum, the Engine's own
+    seeds serve. Neither tuned grid's best is chosen, nor 2.3 decided, before all 5 seed-1 points are reported
+    (`analyze.grid_best`): an unreported point could still win.
   - SP-transfer (P's SP optimum): 1 seed. μP-transfer: 1 seed.
 - **β control (pre-registered):** Engine runs at the target, seeds 2..n + 1 (paired with the Engine's), identical to
   the headline Engine runs except that every group's betas are held at the proxy values (0.9, 0.95). The headline
@@ -284,20 +286,29 @@ run's across-seed sd is √2σ and a paired difference's, without pairing correl
     module_conformance would replace 0.15 and 0.4; nothing derives 0.3, which names the alternative.
 - **Gate 2.1, transfer regret** (`verdicts.regret_bound` / `regret_look` / `bounds_power`, walked by
   `analyze.regret_walk`, decided by `collect._regret21`; change log 2026-11-24).
-  - **Statistic.** Per target width and rival g (each lr of seed 1's finite block there), the paired t upper bound on
-    E L(c) − E L(g) over the compared seeds' test losses (same seed: same init and data order, so each seed's shift
-    cancels). The width's bound is the largest; the Engine passes a look iff every target width's bound is below Δ.
-  - **Level.** R exceeds the largest bound only if the bound of the g attaining R misses, so each look's test has
-    level ≤ its share at any covariance across rivals and widths (an intersection-union test needs no split). Look k
-    spends 2^-(k+1) of 0.05 (`looks.look_level`), so all looks together stay ≤ 0.05 given Δ, ≤ 0.10 with Δ's own bound
-    (as 2.3). Gaussian paired differences are assumed. c is its own rival (bound ≥ 0). A diverged carried seed makes
-    E L(c) = ∞: the walk fails at once, as later looks keep that seed. A rival with a diverged seed has E L(g) = ∞
-    and drops out (a diverged run is loss ∞, unlike the slope test's missing latent loss), so a rare divergence at the
-    best rival removes the strongest competitor. The rivals are the seed-1 block; seed 1's divergence
-    elsewhere shows those lrs' expected loss infinite. c and the blocks are chosen by seed 1, independent of the
-    compared seeds.
+  - **Rival set.** At each target width, the lrs of seed 1's finite block there (`sweep.finite_block`: the
+    contiguous run of seed-1-finite grid points around seed 1's best, its extension included), plus c itself. A stable
+    lr past a point where seed 1 diverged is not a rival, so the claim is relative to the selected block; the collector
+    lists the seed-1 lrs outside it per width.
+  - **Estimand and claim.** A diverged run is loss ∞. The regret R = E L(c) − min_g E L(g) is then ∞ whenever c can
+    diverge, at any rate p > 0; no finite design tests "R < Δ" with power at p = 0 and level α at every p > 0, since the
+    two laws are indistinguishable as p → 0. A pass therefore certifies two things at every target width, both at the
+    look's level: (i) the finite-loss regret, max_g E[L(c) − L(g)] over the seeds where c and g finish, below Δ; (ii)
+    c's divergence probability below `verdicts.divergence_bound` = 1 − α_k^(1/n_k): 0.142 / 0.121 / 0.100 / 0.081 /
+    0.065 at looks 0..4. (ii) holds because any observed divergence of c fails the walk at once (later looks keep that
+    seed). A rival with a diverged seed has E L(g) = ∞ and drops out: comparing c with it can only fail, never pass.
+  - **Statistic.** Per target width and rival g, the paired t upper bound on E L(c) − E L(g) over the compared seeds'
+    test losses (same seed: same init and data order, so each seed's shift cancels). The width's bound is the largest;
+    a look passes iff every target width's bound is below Δ and c never diverged.
+  - **Level.** Conditional on seed 1's choice of c and the blocks (independent of the compared seeds), a false pass at
+    a look rejects at least one true component null (a rival's regret, or c's divergence rate): intersection-union, no
+    split over rivals, widths or the two parts. The looks spend 0.0484375 of 0.05 (`looks.look_level`), even with their
+    overlapping seeds; with Δ's own 0.05 bound, ≤ 0.0984375 unconditionally. Gaussian paired differences are assumed.
+  - **Calibration** (`test_regret_look_against_the_divergence_null`, the shipped `regret_look`): c diverging at 1024
+    with p at the certified bound and beating its rival by Δ when finite passes at most at the look's level; at the
+    external review's p = 0.001 it passes with probability 0.999^n (0.976 at look 0), inside the certified rate.
   - **Assumptions.** Δ is P's (κ carried from the proxy shape to W, as in "Paired verdicts"); the estimand is the
-    regret against the registered grid's best, not against the continuous optimum (the grid's own Δ is the allowance
+    regret against the selected block's best, not against the continuous optimum (the grid's own Δ is the allowance
     for that).
   - **Power** (`bounds_power`, a Bonferroni lower bound over the rivals, checked by Monte Carlo in
     `tests/test_release_paired.py`): κ = 1, Δ = κh²/8, paired sd √2σ (r = σ/(κh²); the tilt ignored), rivals the six
@@ -339,6 +350,10 @@ run's across-seed sd is √2σ and a paired difference's, without pairing correl
     intersection-union over reads and updates, so no split); a read measured across a crossover of its exponent
     (`Derivation.crossed_along`), bounded on one side only, or uncalibrated is reported, not tested. Both controls
     fire: the planted read's error shown beyond ⅛ on the planted side (one-sided 0.05).
+  - **Executor requirements.** The change across update k itself (parameters before and after update k, on one
+    probe batch), not `validate.module_conformance(steps=k)`'s cumulative change from init. Before release, #418's
+    finite-size prediction is validated on both release models at all four registered updates at the ±⅛ margin,
+    with both controls.
   - **Prediction.** The derived exponent plus the finite-size term ½ log₂((1 + h_n/n)/(1 + h_2n/2n)) at the batch's
     measured fan h (`finite_width.SignAction.delivered`, PR #418, not on master). The simulation shows the term is
     needed: without it the as-derived reads fail the TOST at update 1 half the time.
@@ -354,7 +369,8 @@ run's across-seed sd is √2σ and a paired difference's, without pairing correl
     run unless batched).
   - **Executor pending.** The release recorder of the reads at these updates (`validate.module_conformance` on the
     release models with real batches), its sweep phase, the finite-size prediction and collect's reading are not built
-    (todo): until they are, `collect` decides gate 2.1 on the regret alone and says so, and Stage 2 does not start.
+    (todo): until they are, gate 2.1 reads MISSING whatever the regret shows, and `advance.sh` refuses to launch
+    (`collect --step-pending`).
 - **Gate 2.1, size and power** (`verdicts.optimum_drift`: since 2026-11-24 the reported slope lines; `collect._arm21` walks it for `coupled_optimum`'s power; this bullet is the method's
   one explanation, change log 2026-11-07 "drift test" says why it replaced the residual-SE test).
   - **Estimand.** Per width k, m*_k is the argmin over the grid's span of the local interpolant through the expected
@@ -693,7 +709,7 @@ stops the ladder until it is diagnosed. The fix and the re-run are logged below.
 
 | gate | criterion | reference / null | on failure |
 |---|---|---|---|
-| 2.1 width transfer | Per architecture (Llama and DeepSeek), over W widths 256 to 2048, two decisions. **Transfer regret** ("Gate 2.1, transfer regret"; `analyze.regret_walk`): the carried lr c, seed 1's best val-loss point at the proxy width 512, costs less than Δ ("Paired verdicts") in held-out test loss against every lr of each wider width's seed-1 block, on the compared seeds 2..n_k + 1 at the registered looks n_k = 24 / 34 / 48 / 68 / 96 (`verdicts.DRIFT_LOOKS`; look k spends 2^-(k+1) of 0.05; the Engine stops at its first passing look, `sweep` phase `w-seeds`, ladder keys `w-1`..`w-4` after P's κ looks; c's seeds run where c is outside a block). **Step conformance** ("Gate 2.1, step conformance"): every read's update slope along width within ±⅛ of its predicted exponent, with both planted ±¼ controls firing (not yet read: executor and finite-size prediction pending; until then collect decides on the regret alone). **Reported, not gated:** the transfer tolerance (the Engine's optimum slope θ against ±τ, `verdicts.optimum_drift`, τ = h/(2D) with D = log₂(MEDIUM's target width / the proxy width)); SP's θ against 0 and SP's minus the Engine's (`verdicts.drift_difference`), at look 0 (SP runs no later look). The Engine's and μP's width drift: undetermined, not tested ("Gate 2.1 below the vocabulary's loaded token count"). Why: change log 2026-11-24. | Δ ("Paired verdicts"); the step margin ⅛, half the planted ¼ | stop; diagnose the coefficients (coord check at the failing width, `module_conformance`); report as an engine finding; no MEDIUM |
+| 2.1 width transfer | Per architecture (Llama and DeepSeek), over W widths 256 to 2048, one verdict from two parts, both required (never a pass on one alone). **Transfer regret** ("Gate 2.1, transfer regret"; `analyze.regret_walk`): the carried lr c, seed 1's best val-loss point at the proxy width 512, costs less than Δ ("Paired verdicts") in held-out finite test loss against c and every lr of each wider width's seed-1 block, and never diverges there (certifying its divergence rate below 0.142 at look 0), on the compared seeds 2..n_k + 1 at the registered looks n_k = 24 / 34 / 48 / 68 / 96 (`verdicts.DRIFT_LOOKS`; look k spends 2^-(k+1) of 0.05; the Engine stops at its first passing look, `sweep` phase `w-seeds`, ladder keys `w-1`..`w-4` after P's κ looks; c's seeds run where c is outside a block). **Step conformance** ("Gate 2.1, step conformance"): every read's update slope along width within ±⅛ of its predicted exponent, with both planted ±¼ controls firing. Until its executor and finite-size prediction exist (`collect.STEP_PENDING`), gate 2.1 reads MISSING and `advance.sh` launches neither Stage 2 nor 3. **Reported, not gated:** the transfer tolerance (the Engine's optimum slope θ against ±τ, `verdicts.optimum_drift`, τ = h/(2D) with D = log₂(MEDIUM's target width / the proxy width)); SP's θ against 0 and SP's minus the Engine's (`verdicts.drift_difference`), at look 0 (SP runs no later look). The Engine's and μP's width drift: undetermined, not tested ("Gate 2.1 below the vocabulary's loaded token count"). Why: change log 2026-11-24. | Δ ("Paired verdicts"); the step margin ⅛, half the planted ¼ | stop; diagnose the coefficients (coord check at the failing width, `module_conformance`); report as an engine finding; no MEDIUM |
 | 2.2 parity | SP Llama with d 768, L 12, B 512, lr 6e-4, warmup 715 steps, 10B tokens (build-nanogpt's GPT-2-124M settings) reaches a test loss below the OpenAI GPT-2 124M checkpoint's loss on our test split. build-nanogpt's 124M run passes that checkpoint within 10B FineWeb-Edu tokens; the margin is unpublished, so only the inequality is used. | `gpt2` checkpoint evaluated by `gpt2_reference.py` | stop; audit data / loss / loop |
 | 2.3 transfer | per architecture, Engine's test loss at the pilot target non-inferior within Δ to tuned SP's and to the retuned Engine's (what a retune of the user's own model buys), seeds 2..n + 1 ("Paired verdicts"; both must pass, an intersection-union test: unconditional level ≤ 0.10); the retuned comparison passes trivially (differences 0) where seed 1's best is P's lr, and otherwise reuses 2.3's n (power unmodelled: its difference's sd is not measured before T); FAIL without Δ or n, or if tuned SP or the retuned Engine diverged at every seed-1 target grid point (no baseline) | tuned SP | stop and diagnose before MEDIUM |
 | 2.4 β control | report the paired Engine − control gap. FLAG to the user before MEDIUM unless the Engine is non-inferior to the control within Δ, seeds 2..n + 1. The headline arm stays as pre-registered. | Engine headline runs | decision for the user |
@@ -722,7 +738,7 @@ The table is generated: `python -m experiments.release.sweep --compute-table` pr
 - **Runs** (`sweep.planned_runs`): seed 1's grid per arm (7 lrs, P 9; SP, μP and Engine, D SP and Engine), seeds 2 and
   3 at best ± one grid step, except W's Engine and SP, whose compared seeds run seed 1's whole grid at gate 2.1's looks (counted at the first,
   24; up to 72 more);
-  T the target set at the 3 registered seeds (`sweep.target_runs(2)` = 20 runs per architecture, the retuned Engine's seeds counted as if its best moved), small adding the
+  T the target set at the 3 registered seeds (`sweep.target_runs(2, variant)` = 20 runs per architecture in small and medium, the retuned Engine's seeds counted as if its best moved; 13 in large, which runs no retuned Engine), small adding the
   parity run. A row counts its own P and D, which MEDIUM reuses from the pilot (the same runs).
 - **Contingency** (assumed): +15% for grid extensions and failed or requeued jobs.
 - **Not in the totals:** Stages 1a / 1b; P's κ looks and T beyond 3 seeds ("Noise floor and power"); the
@@ -744,7 +760,7 @@ The table is generated: `python -m experiments.release.sweep --compute-table` pr
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | small (+ parity run) | 1.05B | 512 / 512 | d1024 L16, 283M, 5.67B tok (6.8 GPU-h/run) | d1024 L4, 234M, 4.69B tok (6.2 GPU-h/run) | 2658 | 202 | 174 | 57 | 265 | **3858** | 5.0 |
 | medium | 2.1B | 1024 / 512 | d2048 L24, 1.29B, 25.8B tok (134.1 GPU-h/run) | d1536 L6, 594M, 11.9B tok (32.8 GPU-h/run) | 5315 | 609 | 174 | 57 | 3339 | **10917** | 14.2 |
-| large | 4.2B | 1024 / 1024 | d2560 L32, 2.51B, 50.2B tok (522.3 GPU-h/run) | d2048 L8, 1.24B, 24.9B tok (136.8 GPU-h/run) | 10630 | 1574 | 174 | 57 | 13181 | **29459** | 38.4 |
+| large | 4.2B | 1024 / 1024 | d2560 L32, 2.51B, 50.2B tok (522.3 GPU-h/run) | d2048 L8, 1.24B, 24.9B tok (136.8 GPU-h/run) | 10630 | 1574 | 174 | 57 | 8568 | **24154** | 31.5 |
 
 - Each run uses whole nodes (4 GPUs); a stage runs at most 8 nodes at once (`sweep.MAX_NODES`).
 - A Slurm array holds at most MaxArraySize elements (indices 0..MaxArraySize − 1): Slurm's default 1001
@@ -1560,7 +1576,10 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   drift of 0.04 with probability 0.30 at r = 0.3), and the step test added ("Gate 2.1, step conformance"; executor
   pending; ≈ 5.6 GPU-h per variant plus start-up, outside the totals above). SP runs no later look (its lines read
   look 0), which the totals, counting W's first look only, never included. P's κ looks now precede W's later looks (the regret needs Δ). Gate 2.3 adds the retuned Engine at the
-  target. Compute: T 174 / 2170 / 8568 → 265 / 3339 / 13181 GPU-h, totals 3754 / 9573 / 24154 → 3858 / 10917 / 29459
-  (small / medium / large, the retuned Engine's seeds counted as if its best moved; where it stays at P's lr only its
-  5 seed-1 runs are new: +65 / +835 / +3295 GPU-h before contingency); W unplanned at most 6.0 / 11.9 / 23.9 GPU-h per
-  compared seed where c leaves a target block.
+  target, in small and medium only (owner), each tuned comparator chosen only once its 5 seed-1 points are all in.
+  Codex review of #445 (CTO): gate 2.1 is one verdict needing both parts (MISSING, and no launch, while the step
+  executor is pending); the regret's rival set, divergence claim (finite-loss regret plus a certified divergence-rate
+  bound) and its calibration are stated in "Gate 2.1, transfer regret". Compute: T 174 / 2170 / 8568 → 265 / 3339 /
+  8568 GPU-h, totals 3754 / 9573 / 24154 → 3858 / 10917 / 24154 (small / medium / large; the retuned Engine's seeds
+  counted as if its best moved; where it stays at P's lr only its 5 seed-1 runs are new: +65 / +835 GPU-h before
+  contingency); W unplanned at most 6.0 / 11.9 / 23.9 GPU-h per compared seed where c leaves a target block.

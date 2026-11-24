@@ -98,7 +98,7 @@ def unaccepted_counts(root: Path, variant: str):
     if path.exists() and path.read_text().split() == wanted.split():
         return None
     accept = f"printf '{wanted}' > {shlex.quote(str(path))}".replace("\n", "\\n")
-    designs = "; ".join(analyze.design_line(arch, design, sweep.run_gpu_hours(variant, "T", arch))
+    designs = "; ".join(analyze.design_line(arch, design, variant)
                         for arch, design in designs.items())
     return (
         f"target: the derived paired seed counts set its runs and the budget and need your approval ({designs}): accept them "

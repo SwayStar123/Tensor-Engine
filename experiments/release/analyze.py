@@ -127,9 +127,17 @@ def seed_losses(rows, field="val_loss"):
 TARGET_GRIDS = {"tuned sp": "tuned sp", "retuned engine": "engine"}    # arms tuned on a seed-1 target grid: their runs' `target_arm`
 
 
+def grid_best(rows):
+    """`best_point` of a target grid's runs once every registered seed-1 point (`sweep.TARGET_GRID_POINTS`) has
+    finished or diverged; None before: an unreported point could still win."""
+    reported = {row["log2_lr"] for row in rows if row["seed"] == 1}
+    return best_point(rows) if len(reported) == sweep.TARGET_GRID_POINTS else None
+
+
 def target_losses(rows, arch):
     """Test losses {seed: loss} per PROTOCOL target arm of the finished or diverged runs; tuned SP and the retuned
-    Engine are their seed-1 grid's best point's seeds, the Engine its seeds at P's lr."""
+    Engine are their seed-1 grid's best point's seeds (none until the whole grid is reported: `grid_best`), the Engine
+    its seeds at P's lr."""
     arms = {label: [] for label in ("engine", "tuned sp", "sp-transfer", "mup-transfer", "beta control")}
     for row in rows:
         if row.get("stage") == "T" and row.get("arch") == arch and (row.get("finished") is True or row.get("diverged") is not None):
@@ -138,8 +146,8 @@ def target_losses(rows, arch):
         engine, carried = arms["engine"], sweep.proxy_lr(rows, arch)
         arms["engine"] = [row for row in engine if row["log2_lr"] == carried and row["seed"] != 1]
         arms["retuned engine"] = engine
-    for label in TARGET_GRIDS:    # none when a grid diverged everywhere (collect: 2.3 FAIL)
-        arms[label] = best_point(arms.get(label, []))
+    for label in TARGET_GRIDS:    # none when a grid diverged everywhere (collect: 2.3 FAIL) or is not all reported
+        arms[label] = grid_best(arms.get(label, [])) or []
     return {label: seed_losses(values, "test_loss") for label, values in arms.items()}
 
 
@@ -316,12 +324,14 @@ def carried_lr(rows, arch):
 
 
 def _regret_targets(prepare, arch, compared):
-    """Per target width (carried, rivals) of `verdicts.regret_bound` at the ``compared`` seeds: the carried lr's test
-    losses against seed 1's finite block's there; `Pending` while a run is absent."""
+    """(carried lr, per target width (carried, rivals) of `verdicts.regret_bound` at the ``compared`` seeds, per target
+    width the seed-1 lrs outside its block): the carried lr's test losses against seed 1's finite block's there (a
+    stable lr past a seed-1 divergence is not a rival); `Pending` while a run is absent."""
     carried = _carried(prepare, arch)
-    targets, pending = [], []
+    targets, excluded, pending = [], [], []
     for width in target_widths(arch):
-        block, _, _, losses = prepare(width)
+        block, _, vals, losses = prepare(width)
+        excluded.append(sorted({x for x, seed in vals if seed == 1} - set(block)))
         if missing := [(x, seed) for x in sorted({*block, carried}) for seed in compared if (x, seed) not in losses]:
             pending.append(Pending(f"{arch} engine W d{width} lacks runs (lr, seed) {missing}", missing))
             continue
@@ -329,7 +339,7 @@ def _regret_targets(prepare, arch, compared):
                         {x: {seed: losses[x, seed] for seed in compared} for x in block}))
     if pending:
         raise pending[0]
-    return carried, targets
+    return carried, targets, excluded
 
 
 class RegretWalk(NamedTuple):
@@ -353,8 +363,8 @@ def regret_walk(rows, arch):
     prepare = _w_blocks(rows, arch, "engine")
     for look in range(len(verdicts.DRIFT_LOOKS)):
         try:
-            carried, targets = _regret_targets(prepare, arch, verdicts.drift_seeds(look))
-            found = {**verdicts.regret_look(targets, delta, look), "delta": delta}
+            carried, targets, excluded = _regret_targets(prepare, arch, verdicts.drift_seeds(look))
+            found = {**verdicts.regret_look(targets, delta, look), "delta": delta, "excluded": excluded}
         except Pending as error:
             return RegretWalk("MISSING", look, str(error), None, None)
         except ValueError as error:
@@ -446,10 +456,11 @@ def arch_seed_count(rows, arch):
     return arch_design(rows, arch)["seeds"]
 
 
-def design_line(arch, design, cost):
-    """One architecture's seed-count design with the T target GPU-hours at its n (``cost``: GPU-hours of one T run)."""
+def design_line(arch, design, variant):
+    """One architecture's seed-count design with the ``variant``'s T target GPU-hours at its n."""
+    hours = sweep.target_runs(design["seeds"], variant) * sweep.run_gpu_hours(variant, "T", arch)
     return (f"{arch}: r̂ = σ̂/(κ̂h²) = {design['r']:.3g} (σ̂ {design['sigma']:.4g}, κ̂ {design['kappa']:.4g}), Δ {design['delta']:.4g}, "
-            f"σ̂_d {design['spread']:.4g}, n {design['seeds']}, T {sweep.target_runs(design['seeds']) * cost:.4g} GPU-h")
+            f"σ̂_d {design['spread']:.4g}, n {design['seeds']}, T {hours:.4g} GPU-h")
 
 
 def compared_seeds(losses, count):
@@ -550,7 +561,7 @@ def main(argv=None):
             target_lines.append(f"- {arch}: undetermined: {error}.")
             continue
         delta, count = design["delta"], design["seeds"]
-        target_lines.append(f"- {design_line(arch, design, sweep.run_gpu_hours(a.variant, "T", arch))}.")
+        target_lines.append(f"- {design_line(arch, design, a.variant)}.")
         engine = compared_seeds(arms["engine"], count)
         for name, label in (("tuned SP", "tuned sp"), ("retuned Engine", "retuned engine"), ("β control", "beta control")):
             reference = compared_seeds(arms[label], count)

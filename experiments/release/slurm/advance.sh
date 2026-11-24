@@ -44,6 +44,7 @@ if [[ $variant == medium ]]; then
 fi
 source "$repo/experiments/release/slurm/env.sh"
 source "$repo/experiments/release/slurm/preflight.sh"
+"${release_python[@]}" -m experiments.release.collect --step-pending || exit 1    # gate 2.1 cannot be read yet: no launch
 [[ -f $RELEASE_ROOT/calibration/micro.json ]] || { echo "no $RELEASE_ROOT/calibration/micro.json: run bash experiments/release/slurm/stage1b.sh, then collect --stage 1b" >&2; exit 1; }
 log=$RELEASE_ROOT/advance/log.jsonl
 mkdir -p "$RELEASE_ROOT/advance"

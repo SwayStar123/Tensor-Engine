@@ -636,14 +636,23 @@ def regret_bound(carried, rivals, level):
 
 def regret_look(targets, tolerance, look):
     """Gate 2.1's regret test at registered look ``look`` (``targets``: per target width (carried, rivals) as
-    `regret_bound`'s): {"bounds": per width at `looks.look_level` of LEVEL, "shown": every bound below ``tolerance``}.
+    `regret_bound`'s): {"bounds": per width at `looks.look_level` of LEVEL, "shown": every bound below ``tolerance``,
+    "divergence": `divergence_bound`, what a pass certifies of the carried lr's divergence rate at each width}.
     Across the widths the test is again an intersection-union one. ValueError unless every width holds exactly the
     look's DRIFT_LOOKS seeds."""
     if look not in range(len(DRIFT_LOOKS)) or {len(carried) for carried, _ in targets} != {DRIFT_LOOKS[look]}:
         raise ValueError(f"look {look} with {sorted({len(carried) for carried, _ in targets})} seeds: gate 2.1 reads "
                          f"only its registered looks {DRIFT_LOOKS}")
     bounds = [regret_bound(carried, rivals, look_level(LEVEL, look)) for carried, rivals in targets]
-    return {"bounds": bounds, "shown": all(bound < tolerance for bound in bounds)}
+    return {"bounds": bounds, "shown": all(bound < tolerance for bound in bounds), "divergence": divergence_bound(look)}
+
+
+def divergence_bound(look):
+    """The one-sided (1 − level) upper bound on a divergence probability that no divergence in look ``look``'s
+    DRIFT_LOOKS seeds certifies, 1 − level^(1/n) at `looks.look_level` of LEVEL: what a regret pass, which fails on any
+    observed carried divergence, says of that rate. A rate below it can pass, so the infinite-loss regret of a rarer
+    divergence is not tested (no finite design tests it with power at rate 0)."""
+    return 1 - look_level(LEVEL, look) ** (1 / DRIFT_LOOKS[look])
 
 
 def bounds_power(gaps, tolerance, spread, seeds, level):

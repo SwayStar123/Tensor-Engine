@@ -84,7 +84,7 @@ def test_small_then_medium_ladder_in_one_root_gates_each_variant(tmp_path, monke
         "target-seeds": sum(counts.values()),    # seeds 2..n + 1 at tuned SP's best point; the retuned Engine's is P's lr
     }
     # the GPU-hours formula counts them, and the retuned Engine's seeds as if its best moved
-    assert sum(target.values()) + sum(counts.values()) == sum(sweep.target_runs(count) for count in counts.values())
+    assert sum(target.values()) + sum(counts.values()) == sum(sweep.target_runs(count, "small") for count in counts.values())
     # curves: W 2 archs x 3 arms x 4 widths, L 2 x 3 x 4 depths, D 2 x 2 arms x 3 durations, P 2 x 3; each gets
     # seeds 2 and 3 at three points, except W's Engine and SP: gate 2.1's compared seeds on seed 1's finite block, per
     # architecture 6 lrs at each Engine width (-9.5..-7; -6.5 diverges) and 6 / 5 / 4 / 5 for SP (the divergence 1.5
@@ -124,7 +124,9 @@ def test_small_then_medium_ladder_in_one_root_gates_each_variant(tmp_path, monke
     for stage, summary in summaries.items():
         gates = _gates(summary)
         assert sorted(gates) == ["2.1", "2.2", "2.3", "2.4", "2.5"]
-        assert "MISSING" not in gates.values(), (stage, gates)
+        assert gates.pop("2.1") == "MISSING" and "MISSING" not in gates.values(), (stage, gates)    # 2.1: step pending
+        variant = {"2": "small", "3": "medium"}[stage]
+        assert collect._regret_gate([row for row in rows if sweep.in_variant(variant, row)])[0] != "MISSING"
         assert "## Failed runs" not in summary
     assert f"tok{tokens['small']}" in summaries["2"] and f"tok{tokens['medium']}" not in summaries["2"]    # diverged runs
     assert f"tok{tokens['medium']}" in summaries["3"] and f"tok{tokens['small']}" not in summaries["3"]

@@ -329,8 +329,10 @@ def _regret21(runs, arch):
     if walk.found is None:
         return walk.status, f"{arch} engine regret: {walk.reason} ({looks})"
     widths = ", ".join(f"d{width} {bound:+.3g}" for width, bound in zip(analyze.target_widths(arch), walk.found["bounds"]))
+    outside = ", ".join(f"d{width} {lrs}" for width, lrs in zip(analyze.target_widths(arch), walk.found["excluded"]) if lrs)
     note = (f"{arch} engine regret of log2 lr {walk.carried:g}: {looks}, upper bounds {widths} vs Δ "
-            f"{walk.found['delta']:.4g}")
+            f"{walk.found['delta']:.4g}; carried divergence rate < {walk.found['divergence']:.3g} per width if passed"
+            f"; seed-1 lrs outside the rival block: {outside or 'none'}")
     note += f"; {walk.reason}" if walk.reason else ""
     try:
         drift = analyze.drift_report(runs, arch, "engine", walk.look)
@@ -354,13 +356,23 @@ def _slopes21(runs, arch):
     return "; ".join(lines)
 
 
+STEP_PENDING = ("gate 2.1's step-conformance executor (the change across updates 1, 8, 16, 32 on both release models) "
+                "and its finite-size prediction (PR #418) are not built: PROTOCOL \"Gate 2.1, step conformance\", todo")
+"""Why gate 2.1's step part cannot be read: it reads MISSING, and `advance.sh` launches no stage while this is set."""
+
+
+def _regret_gate(runs):
+    """Gate 2.1's regret part as (status, notes): `_regret21` per architecture, FAIL beating MISSING."""
+    decided = [_regret21(runs, arch) for arch in ("llama", "deepseek")]
+    return _combine([status for status, _ in decided], "FAIL"), [note for _, note in decided]
+
+
 def _gate21(runs):
-    """Gate 2.1 as (status, detail): the Engine's `_regret21` per architecture (FAIL beats MISSING), the slope lines
-    reported."""
-    decided = {arch: _regret21(runs, arch) for arch in ("llama", "deepseek")}
-    notes = [note for arch, (_, note) in decided.items()] + [_slopes21(runs, arch) for arch in decided]
-    notes.append("step conformance not yet read (executor pending, PROTOCOL \"Gate 2.1, step conformance\")")
-    return _combine([status for status, _ in decided.values()], "FAIL"), "".join(f"; {note}" for note in notes)
+    """Gate 2.1 as (status, detail): the regret part and the step part (MISSING while `STEP_PENDING`), never a pass on
+    one alone; the slope lines reported."""
+    regret, notes = _regret_gate(runs)
+    notes += [_slopes21(runs, arch) for arch in ("llama", "deepseek")] + [f"step conformance: {STEP_PENDING}"]
+    return _combine([regret, "MISSING"], "FAIL"), "".join(f"; {note}" for note in notes)
 
 
 def _stage2(runs, root):
@@ -498,9 +510,10 @@ def _stage2(runs, root):
     return [
         (
             "2.1 width transfer",
-            "Engine's regret of carrying the proxy width's seed-1 lr below Δ at every wider W width (paired t against "
-            f"each rival on seed 1's grid, intersection-union, one-sided 0.05); seeds 2..n + 1 at the registered looks n = {verdicts.DRIFT_LOOKS} (look k spends 2^-(k+1) of each "
-            "share); the slopes reported, not tested (PROTOCOL 2.1)" + gate21_detail,
+            "both parts: the Engine's finite-loss regret of carrying the proxy width's seed-1 lr below Δ at every wider "
+            "W width with no carried divergence (paired t against each rival of seed 1's block, intersection-union, "
+            f"one-sided 0.05; seeds 2..n + 1 at the registered looks n = {verdicts.DRIFT_LOOKS}, look k spending "
+            "2^-(k+1)), and step conformance; the slopes reported, not tested (PROTOCOL 2.1)" + gate21_detail,
             gate21,
         ),
         ("2.2 parity", "parity test loss below GPT-2 reference" + parity_detail, parity),
@@ -729,9 +742,15 @@ def collect(stage, root):
 
 def main(argv=None):
     parser = argparse.ArgumentParser()
-    parser.add_argument("--stage", choices=("1a", "1b", "2", "3"), required=True)
+    parser.add_argument("--stage", choices=("1a", "1b", "2", "3"))
     parser.add_argument("--root", default=None)
+    parser.add_argument("--step-pending", action="store_true", help="exit 1 with the reason while gate 2.1's step "
+                        "part cannot be read (`advance.sh` refuses to launch then)")
     args = parser.parse_args(argv)
+    if args.step_pending:
+        sys.exit(f"no launch: {STEP_PENDING}")
+    if args.stage is None:
+        parser.error("--stage is required")
     root = args.root or Path(__file__).parents[2] / "results" / "release"
     print(collect(args.stage, root))
 
