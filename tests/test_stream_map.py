@@ -253,3 +253,10 @@ def test_a_gain_map_differing_across_entries_is_refused():
     mapped.producer.attrs["parameter_map"] = ParameterMap(1.0, 1.0, lambda w: w + offset, (4,))
     with pytest.raises(ValueError, match="is not the stream res mapped"):
         g.stream_map(h, mapped, "map")
+
+
+def test_a_normalisers_gain_zeroed_by_the_derivations_init_is_refused():
+    g, h, mapped = stack(lambda g, h, d: g.norm(h, "ln", kind="layer"))
+    g.loss(g.linear(g.stream_map(h, mapped, "map"), g.dim("out"), "W_out"))
+    with pytest.raises(DerivationError, match="map: the derivation's init sets its normaliser's gain ln to zero"):
+        derive_for(g, ADAM, init={"ln": "zero"})

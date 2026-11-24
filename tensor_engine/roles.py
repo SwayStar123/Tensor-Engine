@@ -499,7 +499,8 @@ def init_gain(graph: Graph, op: Op) -> float | None:
     times its parameter's init (a traced constant, `Graph.init_constants`; an untraced gain's ones) through its
     parameter map; None: entries differing after the map, a drawn, kept or pretrained init (`unknown_value`), or a
     constant law without its value."""
-    import torch
+    from .errors import DerivationError
+    from .primitives.base import mapped_parameter
     gain = op.attrs.get("constant_gain", 1.0)
     p = op.param
     if p is None:
@@ -510,11 +511,10 @@ def init_gain(graph: Graph, op: Op) -> float | None:
     if value is None:
         return None
     if "parameter_map" in op.attrs:
-        map_ = op.attrs["parameter_map"]
-        mapped = map_.apply(torch.full(map_.source_shape, float(value), dtype=torch.float64)).flatten()
-        if not torch.all(mapped == mapped[0]):
+        try:
+            value, _ = mapped_parameter(op.attrs["parameter_map"], value, exact=True)
+        except DerivationError:
             return None
-        value = float(mapped[0])
     return gain * value
 
 

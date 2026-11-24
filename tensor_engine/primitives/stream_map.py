@@ -30,7 +30,7 @@ TRANSPORT = Stated(
     "along a mapped stream x_k+1 = N_k(x_k + c f_k(x_k)) the products over the blocks of J_N (I + c J_f) are "
     "bounded uniformly in the depth, at init and after the updates: what a stream map's change rule reads (a stream "
     "change passes once; the maps' own writes add to an upper bound). Stated. Proved only without writes, per stream "
-    "vector with a tangent direction (at least 2 entries for an RMS norm, 3 for a LayerNorm) and a nonzero start: "
+    "vector with a tangent direction (at least 2 entries for an RMS norm, 3 for a LayerNorm) and P x_0 != 0: "
     "||J_N(y)|| = |N(y)| / |P y| (P the centring, none for an RMS norm), so the product telescopes to the last radius "
     "over the first, the first LayerNorm's centring charged where RMS norms precede it; a batch's norm is the largest "
     "vector's. Pointwise ||J_N|| <= 1 + O(c) is false off the invariant sphere (g = 1, eps = 1/16, mean square 1/4: "
@@ -80,9 +80,17 @@ class StreamMap(Primitive):
         itself needs none."""
         return () if op.inputs[1] is op.inputs[0] else (TRANSPORT,)
 
-    def admission(self, op, graph):
-        """One map between residual updates, as the blocks repeat (`roles.unmapped_composition`)."""
+    def admission(self, op, graph, zero):
+        """One map between residual updates, as the blocks repeat (`roles.unmapped_composition`), its normaliser's
+        gain not set to zero by the derivation's init."""
+        from . import of
         from ..roles import unmapped_composition
+        stream, value = op.inputs
+        before = set(Graph.upstream_ops((stream,)))
+        zeroed = sorted(o.param.name for o in Graph.upstream_ops((value,)) if o not in before
+                        and o.param is not None and o.param.name in zero and of(o).floored(o) is not None)
+        if zeroed:
+            return f"the derivation's init sets its normaliser's gain {zeroed[0]} to zero"
         return unmapped_composition(graph, op)
 
     def premise_reach(self, op, graph):

@@ -467,7 +467,7 @@ def test_a_value_beside_the_stream_read_inside_the_block_is_refused():
         trace(BranchOut, example, None, {"x": "BF"}, **DECLARED[0])
 
 
-def test_a_returned_structure_fed_back_whole_is_refused_at_the_deeper_build():
+def test_a_returned_structure_fed_back_whole_is_refused():
     """The graph would feed back z, the module z.relu(): equal on a positive probe, not on the stream."""
     with pytest.raises(FrontendError, match="block 0 returns 2 tensors of the stream's shape"):
         trace(TupleStack, example, None, {"x": "BF"}, axes={"width": (16, 32), "depth": (1, 2)})
