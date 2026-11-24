@@ -51,7 +51,7 @@ def _trace(functional=True, **options):
         built.append(Table(width, functional=functional, **options))
         return built[-1]
 
-    return trace(build, lambda _m: (TOKENS,), (4, 8), {"tokens": "BT"}), built[0]
+    return trace(build, lambda _m: (TOKENS,), (4, 8), {"tokens": "BT"}, loss_reduction="sum"), built[0]
 
 
 @pytest.fixture

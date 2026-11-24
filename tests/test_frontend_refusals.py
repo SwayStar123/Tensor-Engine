@@ -29,7 +29,7 @@ class _Block(nn.Module):
 
 
 def _trace(body, **options):
-    return trace(lambda width: _Block(width, body), TOKENS, (8, 16), {"x": "BTF"}, **options)
+    return trace(lambda width: _Block(width, body), TOKENS, (8, 16), {"x": "BTF"}, loss_reduction="sum", **options)
 
 
 def _scores(m, q, k):
