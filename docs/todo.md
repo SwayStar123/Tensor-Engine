@@ -29,7 +29,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     class space, SGD's targets integrated, particle halves for b; no K / V bias, no K-sized array); ratios are paired
     across the models. Open: the hidden kernel exactly where `cl-kappa-exact-a`'s recursion has it (`tp.kernel.
     row_kernels`, zero particle bias) once it lands; degree-4 U-statistics for two-mean kernels (P115 §6.2, open gap 4);
-    attention / delta-rule layer statistics at finite T stay three-width extrapolated (`KAPPA_PARTICLE_BIAS`, open gap 1);
+    attention / delta-rule layer statistics at finite T leave the particle bias uncertified (`KAPPA_PARTICLE_BIAS`, open
+    gap 1) unless a derived width certificate bounds a mean (`tp.width`; today norm.weight E[b], F3);
     `_perp` adds the readout's finite-K term b_⊥ (0 behind the final norm; the final gain's, dominant at the proxy).
     `_slices` returns views since #260, so the export's copies are gone; it stays blocked at Ĉ^L through O(1)-score
     attention and the delta rule. Open: the D in-span directions' finite-n energy (the gain's executed b reads
@@ -101,7 +102,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     random draws across architectures, control variates, Rao–Blackwellised elementwise parts, per-row handling of the
     delta rule's ε-dominated position-0 rows (`cl-kappa-variance`); (c) b_h's recursion (P77, gpt-6-pro).
   - **Certified κ for arm (d)** (future work; arm (d) runs on estimated κ, owner 2026-11-24). Needs a derived
-    width-limit remainder bound in place of `KAPPA_PARTICLE_BIAS`'s comparison (P410 §6.4), the sampling interval of
+    width certificate per mean (`tp.width`; `KAPPA_PARTICLE_BIAS` bounds nothing, P410 §6.4), the sampling interval of
     #430, an operating point past the hybrids' gate saturation (1 sequence at V = 64, P411), freed stencil values and a fast
     `ShortConv.limit`.
   - **O1 Under-statement fuzzer** (built). Open: route findings 2026-11-16 (1)–(5); `contract_of_copies`' and

@@ -42,31 +42,32 @@ def _estimate(replicas: torch.Tensor) -> FirstStep:
     return FirstStep(kappa=1.0, se=0.0, a=1.0, a_se=0.0, a_error=0.0, b=1.0, b_se=0.0, b_error=0.0, bias=0.0,
                      step_error=0.0, error=2.0, stated=(), reach=0.0, seeds=tuple(range(n)), virtual=8,
                      replicas=replicas, controls=torch.zeros(n, 3, dtype=torch.float64),
-                     rounding=torch.zeros_like(replicas))
+                     rounding=torch.zeros_like(replicas), limits={})
 
 
 def test_a_ratio_pairs_kappas_unbounded_by_their_own_bounds():
-    """Each side's b at V/2, V, 2V is 5/2, 3/2, 1 times a common value (a 1/V particle bias, b = b_inf (1 + 16 / V))
-    on draws shared across the sides (a common factor per replica, sd 0.3) plus each side's own noise (sd 0.02): the
-    paired ratio of a target scaled by 2 is 1/2, its interval under 0.15 wide. Negative controls: the target without the
-    shared particle bias (the ratio's own is then 3/2 to 1 of R: its interval over 5 times as wide), and a target whose
-    kappa the Monte Carlo alone does not bound away from 0 (a's mean 0.6 against its sd 1): undetermined."""
+    """Each side's b at V/2, V, 2V is 5/2, 3/2, 1 times a common value (a 1/V particle bias, b = b_inf (1 + 16 / V)) on
+    draws shared across the sides (a common factor per replica, sd 0.3) plus each side's own noise (sd 0.02): the
+    paired ratio at 2V of a target scaled by 2 is 1/2, its interval under 0.15 wide (the particle bias uncertified,
+    outside it). Negative controls: a target drawing its own common factor (no pairing: an interval over 2 times as
+    wide), and a target whose kappa the Monte Carlo alone does not bound away from 0 (a's mean 0.6 against its sd 1):
+    undetermined."""
     gen = torch.Generator().manual_seed(0)
-    shared = 1 + 0.3 * torch.randn(32, 1, generator=gen, dtype=torch.float64)
+    shared, own = (1 + 0.3 * torch.randn(32, 1, generator=gen, dtype=torch.float64) for _ in range(2))
 
-    def side(scale_b: float, widths=(2.5, 1.5, 1.0), noise_a: float = 0.02, mean_a: float = 1.0) -> torch.Tensor:
+    def side(scale_b: float, noise_a: float = 0.02, mean_a: float = 1.0, common=shared) -> torch.Tensor:
         blocks = []
-        for factor in widths:
+        for factor in (2.5, 1.5, 1.0):
             a = mean_a + noise_a * torch.randn(32, 2, generator=gen, dtype=torch.float64)
-            b = shared * scale_b * factor * (1 + 0.02 * torch.randn(32, 2, generator=gen, dtype=torch.float64))
-            blocks.append(torch.stack((a[:, 0], b[:, 0], a[:, 1], b[:, 1]), 1) * shared)
+            b = common * scale_b * factor * (1 + 0.02 * torch.randn(32, 2, generator=gen, dtype=torch.float64))
+            blocks.append(torch.stack((a[:, 0], b[:, 0], a[:, 1], b[:, 1]), 1) * common)
         return torch.cat(blocks, 1)
     source = kappa.Unbounded("own bound", _estimate(side(1.0)))
     paired = kappa.ratio(source, kappa.Unbounded("own bound", _estimate(side(2.0))))
     assert paired.value == pytest.approx(0.5, abs=0.02), paired
     assert paired.bounds[0] <= 0.5 <= paired.bounds[1] and paired.bounds[1] - paired.bounds[0] < 0.15, paired
-    unshared = kappa.ratio(source, _estimate(side(2.0, widths=(1.0, 1.0, 1.0))))
-    assert unshared.bounds[1] - unshared.bounds[0] > 5 * (paired.bounds[1] - paired.bounds[0]), unshared
+    unpaired = kappa.ratio(source, _estimate(side(2.0, common=own)))
+    assert unpaired.bounds[1] - unpaired.bounds[0] > 2 * (paired.bounds[1] - paired.bounds[0]), (unpaired, paired)
     vanishing = _estimate(side(2.0, noise_a=1.0, mean_a=0.6))
     assert "not bounded away from 0" in kappa.ratio(source, vanishing).reason
     tailed = replace(source.estimate, doubling=2.0)    # its detector fired (`FIXED_EPS_PARTICLES`)
@@ -783,7 +784,7 @@ def test_the_value_path_over_sub_eps_particles_matches_the_executed_step():
     """At eps `SUB_EPS` (order 0: the limit keeps it) W_v's limit kappa is determined under `FIXED_EPS_PARTICLES`, passes
     the doubling screen and bounds the executed one at width ratios 1 and 4. W_q is no longer refused by the tail guard,
     but its kappa stays undetermined: its step takes sub-eps heads past their singularity (reach 1.04 at 16 replicas),
-    or its particle bias bound reaches kappa (2 replicas)."""
+    or its Monte Carlo and step bound reaches kappa (2 replicas)."""
     found = limit(_delta_readout(SUB_EPS), ADAM, DELTA_BASE, "W_v", 16)
     assert FIXED_EPS_PARTICLES in found.stated and found.doubling <= 1, found
     for width in (1.0, 4.0):
@@ -1091,21 +1092,6 @@ def test_the_ratio_bias_is_the_ratio_of_means_second_order_bias():
     tolerance = Z * realised.std().item() / math.sqrt(len(realised)) + 3 * (0.04 / 8) ** 2
     assert abs(realised.mean().item() - estimated.mean().item()) <= tolerance
     assert abs(estimated.mean().item() - 0.005) <= 0.001
-
-
-def test_the_particle_bias_from_three_widths_is_exact_to_second_order_and_bounded():
-    """kappa_V = 2 + 3 / V + 5 / V^2 exactly (no noise) at V = 4, 8, 16: `_particle` gives the 2V value's bias
-    3 / 16 + 5 / 256 exactly and bounds it by the c2 term 5 / 256 more; with a third-order term 400 / V^3 (twenty times
-    the second's at 2V: outside the premise, negative control) its estimate misses by over 1.1 times that remainder
-    (the remainder grows with the cubic too, so the miss is never large)."""
-    def at(m, i, cubic=0.0):
-        v = 4 * 2 ** i
-        return 2 + 3 / v + 5 / v ** 2 + cubic / v ** 3 + 0 * m.sum()
-    y = torch.zeros(4, 1, dtype=torch.float64)
-    bias, bound = kappa._particle(y, at, 3.0, torch.zeros(y.shape[1], dtype=y.dtype))
-    assert bias == pytest.approx(3 / 16 + 5 / 256) and bound - abs(bias) == pytest.approx(5 / 256)
-    bias, bound = kappa._particle(y, lambda m, i: at(m, i, 400.0), 3.0, torch.zeros(y.shape[1], dtype=y.dtype))
-    assert abs(bias - (3 / 16 + 5 / 256 + 400 / 16 ** 3)) > 1.1 * (bound - abs(bias))
 
 
 def test_a_nonlinear_step_on_particle_averaged_gradient_entries_is_refused():

@@ -664,7 +664,9 @@ KAPPA_AT_INIT = Stated(
     "A group's kappa is E[b] / E[a] of the loss's quadratic model L0 - c a + c^2 b / 2 on held-out data along its "
     "first optimizer step at init per unit base constant, the group stepping alone, b the full second derivative "
     "(docs/research/cross_arch_conversion.md section 2). Exact in the width limit at fixed batch, positions, depth and "
-    "vocabulary (`tp.kappa`), by Monte Carlo with a bound (`FirstStep.error`, the particle bias read as O(1/V)). "
+    "vocabulary (`tp.kappa`), by Monte Carlo at the finite virtual width 2V with a bound on its Monte Carlo, step and "
+    "rounding error (`FirstStep.error`); the particle bias to the width limit is uncertified (`KAPPA_PARTICLE_BIAS`) "
+    "unless a width certificate bounds a mean (`FirstStep.limits`). "
     "The limit holds for Adam's |g| / eps, sign's null {G = 0}, kinks (ReLU, clamps, bounded_decay) null under a "
     "nondegenerate law and the polar factor's full-rank Gram by uniform integrability, not proved; the readout's GP "
     "fluctuation moves E a, E b by O(1/r); the limit stands for the finite width, plus the readout's finite-vocabulary "
@@ -688,17 +690,24 @@ def buffer_law(law: str) -> Stated:
     return Stated("joint buffer law", f"assumed joint buffer law: {law}")
 
 
+def width_certificate(claim: str, source: str) -> Stated:
+    """The premise of a mean's width certificate (`tp.width`): ``claim`` about its width function, from ``source``."""
+    return Stated("width certificate", f"`tp.width`: a mean's width limit lies in the identified set of its "
+                  f"certificate, {claim} ({source}); the widths only refute it. The set is exact for exact means and "
+                  "widened to the sampling box of the contrasts it reads (`KAPPA_SAMPLING_NORMAL`). Supplied, not "
+                  "inferred from the widths.")
+
+
 KAPPA_PARTICLE_BIAS = Stated(
     "kappa particle bias",
-    "`tp.kappa`'s particle bias: E[a], E[b] and kappa (and a paired ratio of two models' kappas) at virtual width V are "
-    "the limit's plus c1 / V + c2 / V^2 + r(V), the remainder at 2V at most the c2 term, |r(2V)| <= |c2| / (4 V^2): "
-    "solved and bounded from V/2, V, 2V. The bias is the hidden law's population statistics' (normalisers, attention, "
-    "conditioning); the readout is in its limit (`KAPPA_LIMIT_READOUT`), so the coefficients do not grow with the "
-    "classes K. No certificate exists at this scale (P112: local analyticity cannot certify the remainder, a global "
-    "bound only from V of order 10^7). A sign-like step on particle averages, whose bias is not such a series, is "
-    "refused. The series assumes a deterministic limit: a fixed-size map shared across particles (KDA's f_down, shared "
-    "across heads) after its own step has a random rank-d Gram the heads do not average, so kappa there is the "
-    "init-averaged E[b] / E[a] over replicas, whose spread does not shrink with V. Not derived.")
+    "Uncertified: `tp.kappa` reads E[a], E[b] and kappa (and a paired ratio of two models' kappas) at the finite "
+    "virtual width 2V for their width limits; the particle bias between them is not bounded. Its three-width "
+    "extrapolation over V/2, V, 2V (`kappa._particle`) is reported as a number, never as a bound: three widths do not "
+    "identify the limit (P411; a cubic in 1/V with node values 1, 1, 1 has limit 0.8). A mean whose width limit a "
+    "derivation bounds carries that certificate instead (`tp.width`). The bias is the hidden law's population "
+    "statistics' (normalisers, attention, conditioning). The limit read is deterministic only where no fixed-size map is "
+    "shared across particles: after its own step KDA's f_down has a random rank-d Gram the heads do not average, so "
+    "kappa there is the init-averaged E[b] / E[a] over replicas, whose spread does not shrink with V.")
 
 KAPPA_LIMIT_READOUT = Stated(
     "kappa limit readout",
@@ -1781,16 +1790,16 @@ FIXED_EPS_PARTICLES = Stated(
     "limit: eps bounds its derivatives (||DF|| <= eps^-1/2), so the pulled-back gradient's moments "
     "are finite; where its input's vanishing order is at most 4 (8 under a step linear in the gradient) or underived "
     "they are bounded only by eps^-p E A^p / (E Z)^p (Z the particle statistic, A its producer tangents' envelope). Its "
-    "particle error is read as the replicas' t-interval plus the `kappa particle bias` bound, uncertified at the run's "
-    "N, screened (not certified) by `kappa._doubling`: the paired replicas' particle variance must halve per doubling "
-    "of V. Not derived.")
+    "particle error is read as the replicas' t-interval, its bias uncertified (`kappa particle bias`), screened (not "
+    "certified) by `kappa._doubling`: the paired replicas' particle variance must halve per doubling of V. Not "
+    "derived.")
 # `norm._clamped_l2` where the clamp's branch reads an input whose particle noise the tape does not track
 CLAMP_BRANCH_PARTICLES = Stated(
     "clamp branch particles",
     "an L2 clamp x / max(||x||, eps), eps > 0, decides each row's branch on an input carrying untracked particle error d "
     "(`select.UNTRACKED`): its branches agree on the threshold (x / eps), so its leading value moves by O(d) as a smooth "
     "map's; its Jacobian jumps by -u u^T / eps (u = x / ||x||) on the rows d carries across. Assumed, not derived: the "
-    "signed, cotangent-weighted effect of those jumps on what is read has the particle bias's power series in 1/V. A "
+    "signed, cotangent-weighted effect of those jumps on what is read is O(1/V), as a smooth map's particle bias. A "
     "smooth density of ||x0|| and a centred d of RMS O(V^-1/2) do not imply it: d = +-V^-1/2 radially below eps and 0 "
     "above is centred, yet every crossing is outward and the mean jump is of order V^-1/2 / eps.")
 

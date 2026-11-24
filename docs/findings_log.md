@@ -3,6 +3,16 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-24 — The three-width particle bias is refuted as a bound; embedding replicas off the shared-id event are exact zeros
+
+`KAPPA_PARTICLE_BIAS` read a 1/V series from V/2, V, 2V as a bound; a cubic in 1/V with node values 1, 1, 1 has limit
+0.8, and `_particle` reads ~0 (P410's control, HARD_kappa_certificate). It is now a reported uncertified number;
+`FirstStep.error`, `ratio` and `estimate` bound only Monte Carlo, step and rounding at 2V. A mean whose width limit a
+derivation bounds carries a certificate (`tp.width`, reviewed: its rules are sound; only `Limit` ships, as only it has
+a derivation, forward_dense F3's norm.weight E[b]). Off the event that the held-out row shares a step id, an embedding
+stepped alone leaves the held-out logits exactly unmoved (every op acts within one batch element): `_unread` returns
+the zero row instead of piloting on round-off (P_c = 0.0202 at B = 1, so the pilot refused tok.weight 98% of the time).
+
 ## 2026-11-24 — Probe (one seed): GDN's R3 refusal came from the pilot step; the piloted step is now shrunk into the smooth region
 
 A probe, not a claim (one seed; three are needed). The refusal's c = 2.95e-5 is `_pilot`'s step (logits move RMS

@@ -2068,3 +2068,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **κ stencil inside the smooth region (2026-11-24).** `tp.kappa._within` shrinks the piloted step until its stencil's
   largest rho is ≤ 1/4, steps are validated, and each stencil's rounding enters κ's bounds and the estimate
   (`KAPPA_FORWARD_ROUNDING`). One-seed probe: GDN's arm (d) step left its output norms' smooth region at R3.
+- **κ particle bias uncertified, width certificates (2026-11-24).** `KAPPA_PARTICLE_BIAS` no longer enters any bound
+  (a cubic in 1/V refutes it); `tp.width` carries derived certificates (`FirstStep.limits`); embedding replicas whose
+  held-out ids miss the step's are exact zeros (`kappa._unread`).
