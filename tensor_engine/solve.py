@@ -3621,7 +3621,8 @@ def _concat_consumers(d: Derivation, optimizer, geometry) -> None:
 
 def _gradient_sized(d: Derivation, optimizer, geometry, name: str) -> bool:
     """Whether a coefficient of ``name``'s step is read from its gradient's scale (`gradient_coefficients`); also where
-    that reading is not derived on this graph (it differs by scaling ray): its change rows then rest on its gradient's."""
+    that reading is not derived on this graph (it differs by scaling ray): its change rows then rest on its
+    gradient's."""
     try:
         return bool(gradient_coefficients(d, optimizer, geometry, name))
     except DerivationError:
