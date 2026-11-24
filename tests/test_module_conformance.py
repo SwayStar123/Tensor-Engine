@@ -1125,7 +1125,8 @@ PRENORM_EXAMPLE = lambda model: (torch.randn(2, 4, model.blocks[0].up.in_feature
 
 
 def _prenorm_case():
-    traced = trace(PreNormStack, PRENORM_EXAMPLE, None, {"x": "BTF"}, axes={"width": (8, 16), "depth": (1, 2)})
+    traced = trace(PreNormStack, PRENORM_EXAMPLE, None, {"x": "BTF"}, axes={"width": (8, 16), "depth": (1, 2)},
+                   loss_reduction="sum")
     derivation = derive(traced.graph)
     return traced, derivation, parameterize(derivation, ADAM)
 

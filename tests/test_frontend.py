@@ -145,7 +145,7 @@ class _SplitHeads(nn.Module):
 
 def _split_rules(pieces, operation, batch):
     traced = trace(lambda width: _SplitHeads(width, pieces, operation),
-                   lambda m: (torch.randn(batch, m.fused.in_features),), (8, 16), {"x": "BF"})
+                   lambda m: (torch.randn(batch, m.fused.in_features),), (8, 16), {"x": "BF"}, loss_reduction="sum")
     return format_table(parameterize(derive_for(traced.graph, ADAM), ADAM))
 
 
@@ -1367,8 +1367,8 @@ class ParameterMath(nn.Module):
         return self.fc(x) * gain
 
 
-def rules_for(build, example, layouts, free=None, check=True):
-    t = trace(build, example, (32, 64), layouts, free, check=check)
+def rules_for(build, example, layouts, free=None, check=True, loss_reduction=None):
+    t = trace(build, example, (32, 64), layouts, free, check=check, loss_reduction=loss_reduction)
     d = derive(t.graph, optimizer=ADAM)
     return t, d, parameterize(d, ADAM)
 
@@ -3283,7 +3283,7 @@ def test_grouped_convolution_dimensions_fans_and_adam_rules(groups, multiplier, 
                                                              group_scale, exponents, concrete_fans):
     build = lambda width: GroupedCNN(width, groups, multiplier)  # noqa: E731
     images = lambda m: (torch.randn(1, m.conv.in_channels, 8, 8),)  # noqa: E731
-    traced, derivation, rules = rules_for(build, images, {"x": "BCHW"})
+    traced, derivation, rules = rules_for(build, images, {"x": "BCHW"}, loss_reduction="sum")
     param = traced.graph.params["conv.weight"]
     assert derivation.unresolved == [] and derivation.lazy() == {}
     assert (param.fan_in, param.fan_out) == (fan, fan)
@@ -4826,7 +4826,7 @@ def _window_example(m):
 
 def _window_trace(build, axes):
     return trace(build, _window_example, widths=None, axes={"width": (8, 16), **axes},
-                 layouts={"query": "BTF", "memory": "BTF"})
+                 layouts={"query": "BTF", "memory": "BTF"}, loss_reduction="sum")
 
 
 def test_window_attention_rejects_an_empty_row_in_a_later_build():
@@ -5990,7 +5990,7 @@ def test_a_scaled_use_does_not_mutate_another_use_of_the_same_output(through_vie
             a, b = (h.view(2, -1), h.view(2, -1)) if through_views else (h, h)
             return a * (32 / self.fc.out_features) + torch.sigmoid(b)
 
-    traced, derivation, rules = rules_for(Net, lambda m: (torch.randn(2, 8),), {"x": "BF"})
+    traced, derivation, rules = rules_for(Net, lambda m: (torch.randn(2, 8),), {"x": "BF"}, loss_reduction="sum")
     rule = rules["fc.weight"]
     assert derivation.unresolved == []
     assert (rule.init_std, rule.lr, rule.eps, rule.weight_decay) == (Mono(), Mono(), Mono(), Mono())
@@ -6005,7 +6005,7 @@ def test_a_single_scaled_use_is_fused_into_its_producer():
         def forward(self, x):
             return self.fc(x) * (32 / self.fc.out_features)
 
-    traced, derivation, rules = rules_for(Net, lambda m: (torch.randn(2, 8),), {"x": "BF"})
+    traced, derivation, rules = rules_for(Net, lambda m: (torch.randn(2, 8),), {"x": "BF"}, loss_reduction="sum")
     assert not any(op.kind == "scale" for op in traced.graph.ops)
     rule = rules["fc.weight"]
     assert derivation.unresolved == []
@@ -6025,7 +6025,7 @@ def test_scalar_fusion_uses_the_complete_alias_closure(form):
                 return h.view(2, -1) * (32 / self.fc.out_features)
             return (h * (32 / self.fc.out_features)) * (32 / self.fc.out_features)
 
-    _, derivation, rules = rules_for(Net, lambda m: (torch.randn(2, 8),), {"x": "BF"})
+    _, derivation, rules = rules_for(Net, lambda m: (torch.randn(2, 8),), {"x": "BF"}, loss_reduction="sum")
     assert derivation.unresolved == []
     expected = (n(1), n(1), n(-1), n(-1)) if form == "view" else (n(2), n(2), n(-2), n(-2))
     rule = rules["fc.weight"]

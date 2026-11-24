@@ -35,7 +35,7 @@ def example(model):
 
 @pytest.fixture(scope="module")
 def setup():
-    traced = trace(Tables, example, (16, 32), {"x": "BF"})
+    traced = trace(Tables, example, (16, 32), {"x": "BF"}, loss_reduction="sum")
     derivation = derive(traced.graph)
     return traced, derivation, parameterize(derivation, ADAM)
 
