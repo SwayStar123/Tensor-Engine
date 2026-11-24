@@ -23,7 +23,7 @@ measured value, each class's repro is a regression test, and no other coefficien
   (branch reads summed over the blocks at `_depth_sums`' coherence). `patch_embed.*` eps L^-1/2 (Shampoo's matrix
   L^-1, measured −1.02); the trained reading, a mean read and `cls_token` stay L^0. Open: Shampoo's `pos_embed`
   (L^0, measured L^-1 below its top Gram eigenvalue): its read row 0 sets the top, the unread rows the rest, a
-  spectrum `FLAT_GRADIENT_SPECTRUM` does not cover; Muon's and SOAP's same cell agreed at L^0.
+  spectrum the stated `spectrum_sized_eps` (an even spread) does not cover; Muon's and SOAP's same cell agreed at L^0.
 No derivation golden shard, generator or execution golden moves: the grid has none of these structures.
 
 ## 2026-11-22 — The fuzzer's two-sided band re-pinned to the calibrated 0.18; on train v43 both bands re-select far wider
