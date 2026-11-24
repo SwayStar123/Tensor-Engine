@@ -776,7 +776,7 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('act', 'delta', 'act_lipschitz', 0, 'hardsigmoid: dx0'): _LIPSCHITZ + '; flat outside (-3, 3)',
     ('act', 'delta', 'act_lipschitz', 0, 'hardswish: dx0'): _LIPSCHITZ + '; flat below -3',
     ('act', 'delta', 'act_lipschitz', 0, 'identity: dx0'): 'exact',
-    ('act', 'delta', 'act_lipschitz', 0, 'leaky_relu: dx0'): _LIPSCHITZ,
+    ('act', 'delta', 'act_lipschitz', 0, 'leaky_relu: dx0'): 'lower: act_leaky_relu_change_lower',
     ('act', 'delta', 'act_lipschitz', 0, 'relu: dx0'): _LIPSCHITZ + '; relu removes a change of its inactive half',
     ('act', 'delta', 'act_lipschitz', 0, 'relu6: dx0'): _LIPSCHITZ + '; flat outside (0, 6)',
     ('act', 'delta', 'act_lipschitz', 0, 'sigmoid: dx0'): _LIPSCHITZ,
@@ -789,11 +789,11 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('act', 'delta', 'act_sqrt_lipschitz', 0, 'sqrt: dx0'):
         "upper_only: Lipschitz bound on the floor; sqrt' >= 1 / (2 sqrt M) only on a bounded range, not derived",
     ('act', 'backward', 'act_backward', 0, 'gelu: in0: g'): 'lower: act_gelu_backward_lower',
-    ('act', 'backward', 'act_backward', 0, 'abs: in0: g'): _NO_BACKWARD_LOWER.format('abs'),
+    ('act', 'backward', 'act_backward', 0, 'abs: in0: g'): 'lower: act_abs_backward_lower',   # no input entry is 0
     ('act', 'backward', 'act_backward', 0, 'gelu_tanh: in0: g'): _NO_BACKWARD_LOWER.format('gelu_tanh'),
     ('act', 'backward', 'act_backward', 0, 'hardsigmoid: in0: g'): _NO_BACKWARD_LOWER.format('hardsigmoid'),
     ('act', 'backward', 'act_backward', 0, 'hardswish: in0: g'): _NO_BACKWARD_LOWER.format('hardswish'),
-    ('act', 'backward', 'act_backward', 0, 'leaky_relu: in0: g'): _NO_BACKWARD_LOWER.format('leaky_relu'),
+    ('act', 'backward', 'act_backward', 0, 'leaky_relu: in0: g'): 'lower: act_leaky_relu_backward_lower',
     ('act', 'backward', 'act_backward', 0, 'identity: in0: g'): 'exact',
     # E[act'(X)^2] bounded below for a Gaussian input, and E[(dy act'(X))^2] = E[dy^2] E[act'^2] for dy independent of X
     ('act', 'backward', 'act_backward', 0, 'relu: in0: g'): 'lower: act_backward_lower',
