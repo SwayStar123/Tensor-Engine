@@ -2,7 +2,8 @@
 (`assumptions.DECAY_EQUILIBRIUM`) holds, and witnesses where it fails.
 
 Coupled decay W_{t+1} = a W_t - eta u_t, a = 1 - lr wd. The rule reads the radius R^2 = (eta U)^2 K_a / (1 - a^2) with
-K_a = Theta(1); the energy balance ties K_a to the radial share c_eff = <W,u> / (R U).
+K_a = Theta(1); the energy balance ties K_a to the radial share c_eff = <W,u> / (R U). `decay_box` bounds the
+transient, |W_t - a^t W_0| <= eta U (1 - a^t) / (1 - a), and solves the horizon and fixed-point crossovers.
 
 Lean: statements generated into `formal/TensorEngine/Generated/Decay.lean`; proofs in
 `formal/TensorEngine/Proofs/Decay.lean`."""
@@ -13,7 +14,7 @@ from .core import Claim, claim_exports
 AREA = "Decay"
 LEAN_IMPORTS = ("Mathlib.Analysis.InnerProductSpace.LinearMap",
                 "Mathlib.Analysis.SpecialFunctions.Log.Basic", "Mathlib.Analysis.SpecialFunctions.Sqrt",
-                "Mathlib.Basic.Real.Sign")
+                "Mathlib.Analysis.SpecialFunctions.Pow.Real", "Mathlib.Basic.Real.Sign")
 LEAN_OPENS = ("Filter", "Topology")
 EXTRA_THEOREMS = ("decay_tangent_momentum_witness",)
 
@@ -160,6 +161,32 @@ DECAY_ADAM_TANGENT_ORBIT = Claim(
 """,
 )
 
-CLAIMS = (DECAY_TANGENT_MOMENTUM, DECAY_COHERENCE_CERTIFICATE, DECAY_RADIUS_BRANCHES, DECAY_ADAM_TANGENT_ORBIT)
+DECAY_BOX = Claim(
+    name="decay_box",
+    used_by=("decay_reading.readings (the horizon and fixed-point readings' crossovers) and assumptions-style "
+             "DECAY_BOX / DECAY_FIXED_POINT in decay_reading"),
+    statement=("(a) Coupled decay W_{t+1} = a W_t - eta u_t (0 <= a < 1, eta >= 0) with |u_t| <= U stays in the box "
+               "|W_t - a^t W_0| <= eta U (1 - a^t) / (1 - a), d = 1 - a = lr wd; (b) attained at every t by the scalar "
+               "history W_0 = 0, u_t = U, for every such a, eta, U >= 0. (c) With Pi > 0 and a retention q in (0, 1) "
+               "(the engine's a^K), the init remnant q is at least the box term Pi (1 - q) iff q >= Pi / (1 + Pi). (d) "
+               "With Pi = Pi0 r^-rho (Pi0, rho, r > 0) that holds iff r >= (Pi0 (1 - q) / q)^(1/rho). (e) The fixed-point horizon c r^-rho is at "
+               "least ell > 0 iff r <= (c / ell)^(1/rho) (c, rho, r > 0)."),
+    terms=(),
+    lean_identity="""
+(∀ {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E] (a η U : ℝ) (W u : ℕ → E), 0 ≤ a → a < 1 → 0 ≤ η →
+  (∀ t, ‖u t‖ ≤ U) → (∀ t, W (t + 1) = a • W t - η • u t) →
+  ∀ t, ‖W t - a ^ t • W 0‖ ≤ η * U * (1 - a ^ t) / (1 - a)) ∧
+(∀ (a η U : ℝ), 0 ≤ a → a < 1 → 0 ≤ η → 0 ≤ U →
+  ∃ W : ℕ → ℝ, W 0 = 0 ∧ (∀ t, W (t + 1) = a * W t - η * U) ∧
+    ∀ t, |W t - a ^ t * W 0| = η * U * (1 - a ^ t) / (1 - a)) ∧
+(∀ (P q : ℝ), 0 < P → 0 < q → q < 1 → (P * (1 - q) ≤ q ↔ P / (1 + P) ≤ q)) ∧
+(∀ (P₀ ρ q r : ℝ), 0 < P₀ → 0 < ρ → 0 < q → q < 1 → 0 < r →
+  (P₀ * r ^ (-ρ) * (1 - q) ≤ q ↔ (P₀ * (1 - q) / q) ^ (1 / ρ) ≤ r)) ∧
+(∀ (c ℓ ρ r : ℝ), 0 < c → 0 < ℓ → 0 < ρ → 0 < r → (ℓ ≤ c * r ^ (-ρ) ↔ r ≤ (c / ℓ) ^ (1 / ρ)))
+""",
+)
+
+CLAIMS = (DECAY_TANGENT_MOMENTUM, DECAY_COHERENCE_CERTIFICATE, DECAY_RADIUS_BRANCHES, DECAY_ADAM_TANGENT_ORBIT,
+          DECAY_BOX)
 
 __all__ = claim_exports(globals())

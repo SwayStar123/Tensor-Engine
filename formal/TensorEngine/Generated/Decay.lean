@@ -3,6 +3,7 @@
 import Mathlib.Analysis.InnerProductSpace.LinearMap
 import Mathlib.Analysis.SpecialFunctions.Log.Basic
 import Mathlib.Analysis.SpecialFunctions.Sqrt
+import Mathlib.Analysis.SpecialFunctions.Pow.Real
 import Mathlib.Basic.Real.Sign
 open Filter
 open Topology
@@ -90,5 +91,19 @@ def decay_adam_tangent_orbit_identity : Prop :=
       1 / b ^ 2 = β₂ * (1 / b ^ 2) + (1 - β₂) * (1 / (σ * b)) ^ 2 ∧
       H = a * H - η * ux ∧ σ' * b = a * (σ * b) - η * uy ∧
       ux = -1 / (1 + ε * H) ∧ H * ux + σ * b * uy = -H / (1 + ε * H) + κ * b / (1 + ε * b))
+
+/-- (a) Coupled decay W_{t+1} = a W_t - eta u_t (0 <= a < 1, eta >= 0) with |u_t| <= U stays in the box |W_t - a^t W_0| <= eta U (1 - a^t) / (1 - a), d = 1 - a = lr wd; (b) attained at every t by the scalar history W_0 = 0, u_t = U, for every such a, eta, U >= 0. (c) With Pi > 0 and a retention q in (0, 1) (the engine's a^K), the init remnant q is at least the box term Pi (1 - q) iff q >= Pi / (1 + Pi). (d) With Pi = Pi0 r^-rho (Pi0, rho, r > 0) that holds iff r >= (Pi0 (1 - q) / q)^(1/rho). (e) The fixed-point horizon c r^-rho is at least ell > 0 iff r <= (c / ell)^(1/rho) (c, rho, r > 0).
+    Used by: decay_reading.readings (the horizon and fixed-point readings' crossovers) and assumptions-style DECAY_BOX / DECAY_FIXED_POINT in decay_reading. -/
+def decay_box_identity : Prop :=
+  (∀ {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E] (a η U : ℝ) (W u : ℕ → E), 0 ≤ a → a < 1 → 0 ≤ η →
+    (∀ t, ‖u t‖ ≤ U) → (∀ t, W (t + 1) = a • W t - η • u t) →
+    ∀ t, ‖W t - a ^ t • W 0‖ ≤ η * U * (1 - a ^ t) / (1 - a)) ∧
+  (∀ (a η U : ℝ), 0 ≤ a → a < 1 → 0 ≤ η → 0 ≤ U →
+    ∃ W : ℕ → ℝ, W 0 = 0 ∧ (∀ t, W (t + 1) = a * W t - η * U) ∧
+      ∀ t, |W t - a ^ t * W 0| = η * U * (1 - a ^ t) / (1 - a)) ∧
+  (∀ (P q : ℝ), 0 < P → 0 < q → q < 1 → (P * (1 - q) ≤ q ↔ P / (1 + P) ≤ q)) ∧
+  (∀ (P₀ ρ q r : ℝ), 0 < P₀ → 0 < ρ → 0 < q → q < 1 → 0 < r →
+    (P₀ * r ^ (-ρ) * (1 - q) ≤ q ↔ (P₀ * (1 - q) / q) ^ (1 / ρ) ≤ r)) ∧
+  (∀ (c ℓ ρ r : ℝ), 0 < c → 0 < ℓ → 0 < ρ → 0 < r → (ℓ ≤ c * r ^ (-ρ) ↔ r ≤ (c / ℓ) ^ (1 / ρ)))
 
 end TensorEngine
