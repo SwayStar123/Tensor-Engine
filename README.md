@@ -428,8 +428,9 @@ the read's input is an odd position-wise map of one token lookup, at the id coun
 given a caller-supplied input law; every other sign read (no law declared or derived for it, mixed inputs, a
 parameter with several uses) and every axis along which P_eff is not fixed has an undetermined step-one crossover.
 `finite_width.report(d, optimizer, positions, axis, ratios, damping=u)` gives each read's conditional step-one
-prediction (side of h, lr drift, delivered step, onsets; intervals for a bracketed P_eff, no side for an estimate of
-unestimated error) or why it is undetermined;
+prediction (side of h, lr drift, delivered step, onsets; intervals for a bracketed P_eff) or why it is undetermined
+(an uncertified estimate of P_eff, such as one kernel draw or the Poissonized collision count, decides nothing and is
+shown as advisory);
 `finite_width.declare` reads step one's crossovers at that P_eff. Neither changes a rule.
 
 ## Ablation-transfer demos (pending)

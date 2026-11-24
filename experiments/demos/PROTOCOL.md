@@ -188,10 +188,12 @@ Ranges over the laws:
   log₂(2048/256) = 3 doublings: τ = 1/12 octave per doubling. The predicted drift is the engine's (`predictions.drift`;
   the Engine against itself: "none", or "undetermined" off the sign crossover's plateau, below). "none" passes when
   the slope is shown within ±τ (TOST); "falls" when its upper bound is below 0; "rises" when its lower bound is above 0
-  (the same test on the negated lr axis); "mixed" and "undetermined" are reported without a test. Each test is
-  one-sided at the cell's stopping look's share ("Seeds"). FAIL means not shown (the bounds miss, or the data show no
-  optimum, `verdicts.NoOptimum`), not shown to drift. Gated on the Engine and SP arms; μP's 3 seeds make its slope
-  and bounds descriptive. A width whose optimum lies beyond its extended grid decides without the test: "beyond grid, consistent" where the prediction drifts that way (falls: below; rises: above), else FAIL.
+  (the same test on the negated lr axis); "mixed" and "undetermined" are reported without a test (slope and bounds
+  descriptive, no verdict, also where an optimum lies beyond the extended grid). Each test is one-sided at the cell's
+  stopping look's share ("Seeds"). FAIL means not shown (the bounds miss, or the data show no optimum,
+  `verdicts.NoOptimum`), not shown to drift. Gated on the Engine and SP arms; μP's 3 seeds make its slope and bounds
+  descriptive. A width whose optimum lies beyond its extended grid decides a tested prediction without the test:
+  "beyond grid, consistent" where the prediction drifts that way (falls: below; rises: above), else FAIL.
 - **Cross-architecture headline** (`analyze.headline`; per architecture, baseline and width; dense above the proxy,
   each hybrid at every width): the Engine zero-shot from dense (the architecture's engine rules at dense's Engine proxy
   optimum) minus the baseline tuned on that architecture at that width (the best seed-mean point of its compared block,
@@ -213,13 +215,16 @@ Ranges over the laws:
   "mixed" otherwise, "none" if all vanish. Init mismatches and the engine's derived multipliers (`Derivation.factors`,
   which the baselines lack) are listed, not read.
 - **Finite-width sign crossover** (`predictions.plateau`): the derived width exponents of a sign-like (Adam) step hold
-  only past each read's crossover (P300 (8)). The derivation bounds it only by the hard use count: P_eff ≤ T =
-  256 × 1024, h ≤ (π/2)T − 1 ≈ 412,000, slope onset at τ ≈ 2.06·10⁶ against fans 256-704. So "none" becomes **undetermined, not
-  tested** for the Engine and μP (which carries the Engine's update exponents) on dense, GDN and KDA: slope and bounds
-  reported, no exponent refuted by any slope. SP stays "falls" (the crossover adds the same nonnegative term to every
-  Adam arm, so its one-sided test is conservative by at most that term). Advisory, not a test: the step-one meeting
-  fans measured on the Engine arm at this shape are 61-122 (dense) and 69-151 (hybrids) (referee of the crossover
-  demo, `cl-ref-crossover-demo`); a step-one count does not bound the trained one.
+  only past each read's crossover (P300 (8)). The gate reads every stepped sign read (enumerated from the graph) at its
+  hard use count at the run's shape, T = 256 × 1024: h = (π/2)T − 1 ≈ 412,000, slope onset at τ ≈ 2.06·10⁶ against
+  fans 256-704. T is the gate's threshold, not a bound on every input law (correlated uses can exceed it, P300 (9)).
+  "none" needs every sign read past its onset; here none is, so the Engine and μP (which carries the Engine's update
+  exponents) on dense, GDN and KDA are **undetermined, not tested**: no slope interval is registered and no verdict
+  is given; the OLS slope and its bounds are reported descriptively where the data show an optimum, and no slope
+  refutes an engine exponent. SP stays "falls" (the crossover adds the same nonnegative term to every Adam arm, so its
+  one-sided test is conservative by at most that term). Advisory, not a test: the step-one meeting fans measured on
+  the Engine arm at this shape are 61-122 (dense) and 69-151 (hybrids) (referee of the crossover demo,
+  `cl-ref-crossover-demo`); a step-one count does not bound the trained one.
 - `python -m experiments.demos.analyze --root ROOT` computes every verdict; a section still waiting for runs says which.
 
 ## Arm (d): theory-converted constants across a pair (d-init)
@@ -335,17 +340,17 @@ would read "fail". The arm therefore tunes each group on both variants first, as
 
 ### Width transfer, per variant
 
-| variant | stated | arm | axis | predicted optimum drift | slope interval | mismatched updates | engine factors (unread) |
+| variant | stated | arm | axis | predicted optimum drift | exponent-mismatch slope interval | mismatched updates | engine factors (unread) |
 |---|---|---|---|---|---|---|---|
-| dense | 38 | Engine | width | undetermined | [0, 0] |  |  |
+| dense | 38 | Engine | width | undetermined | not derived |  |  |
 | dense |  | SP | width | falls | [-1, 0] | `blocks.0.mixer.wk.weight` 1, `blocks.0.mixer.wo.weight` 1, `blocks.0.mixer.wq.weight` 1, `blocks.0.mixer.wv.weight` 1, `blocks.0.mlp.w1.weight` 1, `blocks.0.mlp.w2.weight` 1, `blocks.0.mlp.w3.weight` 1, `blocks.1.mixer.wk.weight` 1, `blocks.1.mixer.wo.weight` 1, `blocks.1.mixer.wq.weight` 1, `blocks.1.mixer.wv.weight` 1, `blocks.1.mlp.w1.weight` 1, `blocks.1.mlp.w2.weight` 1, `blocks.1.mlp.w3.weight` 1, `blocks.2.mixer.wk.weight` 1, `blocks.2.mixer.wo.weight` 1, `blocks.2.mixer.wq.weight` 1, `blocks.2.mixer.wv.weight` 1, `blocks.2.mlp.w1.weight` 1, `blocks.2.mlp.w2.weight` 1, `blocks.2.mlp.w3.weight` 1, `blocks.3.mixer.wk.weight` 1, `blocks.3.mixer.wo.weight` 1, `blocks.3.mixer.wq.weight` 1, `blocks.3.mixer.wv.weight` 1, `blocks.3.mlp.w1.weight` 1, `blocks.3.mlp.w2.weight` 1, `blocks.3.mlp.w3.weight` 1, `out.weight` 1 |  |
-| dense |  | μP | width | undetermined | [0, 0] |  |  |
-| gdn | 41 | Engine | width | undetermined | [0, 0] |  |  |
+| dense |  | μP | width | undetermined | not derived |  |  |
+| gdn | 41 | Engine | width | undetermined | not derived |  |  |
 | gdn |  | SP | width | falls | [-1, 0] | `blocks.0.mixer.a_proj.weight` 1, `blocks.0.mixer.b_proj.weight` 1, `blocks.0.mixer.g_proj.weight` 1, `blocks.0.mixer.wk.weight` 1, `blocks.0.mixer.wo.weight` 1, `blocks.0.mixer.wq.weight` 1, `blocks.0.mixer.wv.weight` 1, `blocks.0.mlp.w1.weight` 1, `blocks.0.mlp.w2.weight` 1, `blocks.0.mlp.w3.weight` 1, `blocks.1.mixer.a_proj.weight` 1, `blocks.1.mixer.b_proj.weight` 1, `blocks.1.mixer.g_proj.weight` 1, `blocks.1.mixer.wk.weight` 1, `blocks.1.mixer.wo.weight` 1, `blocks.1.mixer.wq.weight` 1, `blocks.1.mixer.wv.weight` 1, `blocks.1.mlp.w1.weight` 1, `blocks.1.mlp.w2.weight` 1, `blocks.1.mlp.w3.weight` 1, `blocks.2.mixer.a_proj.weight` 1, `blocks.2.mixer.b_proj.weight` 1, `blocks.2.mixer.g_proj.weight` 1, `blocks.2.mixer.wk.weight` 1, `blocks.2.mixer.wo.weight` 1, `blocks.2.mixer.wq.weight` 1, `blocks.2.mixer.wv.weight` 1, `blocks.2.mlp.w1.weight` 1, `blocks.2.mlp.w2.weight` 1, `blocks.2.mlp.w3.weight` 1, `blocks.3.mixer.wk.weight` 1, `blocks.3.mixer.wo.weight` 1, `blocks.3.mixer.wq.weight` 1, `blocks.3.mixer.wv.weight` 1, `blocks.3.mlp.w1.weight` 1, `blocks.3.mlp.w2.weight` 1, `blocks.3.mlp.w3.weight` 1, `out.weight` 1 |  |
-| gdn |  | μP | width | undetermined | [0, 0] |  |  |
-| kda | 43 | Engine | width | undetermined | [0, 0] |  |  |
+| gdn |  | μP | width | undetermined | not derived |  |  |
+| kda | 43 | Engine | width | undetermined | not derived |  |  |
 | kda |  | SP | width | falls | [-1, 0] | `blocks.0.mixer.b_proj.weight` 1, `blocks.0.mixer.f_down.weight` 1, `blocks.0.mixer.g_proj.weight` 1, `blocks.0.mixer.wk.weight` 1, `blocks.0.mixer.wo.weight` 1, `blocks.0.mixer.wq.weight` 1, `blocks.0.mixer.wv.weight` 1, `blocks.0.mlp.w1.weight` 1, `blocks.0.mlp.w2.weight` 1, `blocks.0.mlp.w3.weight` 1, `blocks.1.mixer.b_proj.weight` 1, `blocks.1.mixer.f_down.weight` 1, `blocks.1.mixer.g_proj.weight` 1, `blocks.1.mixer.wk.weight` 1, `blocks.1.mixer.wo.weight` 1, `blocks.1.mixer.wq.weight` 1, `blocks.1.mixer.wv.weight` 1, `blocks.1.mlp.w1.weight` 1, `blocks.1.mlp.w2.weight` 1, `blocks.1.mlp.w3.weight` 1, `blocks.2.mixer.b_proj.weight` 1, `blocks.2.mixer.f_down.weight` 1, `blocks.2.mixer.g_proj.weight` 1, `blocks.2.mixer.wk.weight` 1, `blocks.2.mixer.wo.weight` 1, `blocks.2.mixer.wq.weight` 1, `blocks.2.mixer.wv.weight` 1, `blocks.2.mlp.w1.weight` 1, `blocks.2.mlp.w2.weight` 1, `blocks.2.mlp.w3.weight` 1, `blocks.3.mixer.wk.weight` 1, `blocks.3.mixer.wo.weight` 1, `blocks.3.mixer.wq.weight` 1, `blocks.3.mixer.wv.weight` 1, `blocks.3.mlp.w1.weight` 1, `blocks.3.mlp.w2.weight` 1, `blocks.3.mlp.w3.weight` 1, `out.weight` 1 |  |
-| kda |  | μP | width | undetermined | [0, 0] |  |  |
+| kda |  | μP | width | undetermined | not derived |  |  |
 
 Hard-uses crossovers at the run's shape (`plateau`; "none" needs every stepped sign read on its plateau):
 
@@ -399,3 +404,5 @@ contingency, $1,283 at $2 and $962 at $1.5 per GPU-h; at 16 (the cubic law's exp
 - 2026-11-24, before any run (referee of the crossover demo): a "none" width drift needs every stepped sign read past
   its hard-uses crossover at the run's shape (`predictions.plateau`); none is, so the Engine and μP cells on dense, GDN
   and KDA are undetermined, not tested; SP's "falls" stands.
+- 2026-11-24, before any run (second review of #418): the crossover gate enumerates every stepped sign read from the
+  graph; an undetermined cell registers no slope interval and gets no verdict, its slope and bounds descriptive.

@@ -249,21 +249,20 @@ def _mirrored(curves):
 
 def drift_test(curves, axis, tolerance, expected, levels=verdicts.DRIFT_LEVELS):
     """(verdict, slope, bounds) of `verdicts.optimum_drift` at ``levels`` for the predicted ``expected`` drift: "none"
-    (TOST within ±tolerance), "falls" / "rises" (one-sided), "mixed" or "undetermined" no test (verdict None). FAIL:
-    not shown (the data show no optimum, `verdicts.NoOptimum`, or the bounds miss)."""
+    (TOST within ±tolerance), "falls" / "rises" (one-sided); "mixed" or "undetermined" (`UNTESTED`): no verdict, the
+    slope and bounds descriptive. FAIL: not shown (the data show no optimum, `verdicts.NoOptimum`, or the bounds miss)."""
     key = {"none": "fixed", "falls": "falls", "rises": "falls"}.get(expected)
-    if key is None:
-        return None, None, None
     try:
         found = verdicts.optimum_drift(_mirrored(curves) if expected == "rises" else curves, axis, tolerance, levels)
     except verdicts.NoOptimum as failure:
-        return "FAIL", None, str(failure)
+        return (None if key is None else "FAIL"), None, str(failure)
     sign = -1 if expected == "rises" else 1
     slope = None if found["slope"] is None else sign * found["slope"]
     bounds = sorted(sign * bound for bound in found["bounds"])
-    return ("PASS" if found[key] else "FAIL"), slope, bounds
+    return (None if key is None else "PASS" if found[key] else "FAIL"), slope, bounds
 
 
+UNTESTED = ("mixed", "undetermined")    # predictions reported without a test (`drift_test`)
 CONSISTENT = {"falls": "below", "rises": "above"}    # the side of the extended grid a predicted drift leaves it on
 
 
@@ -286,7 +285,8 @@ def look_levels(n):
 def width_gate(rows, variant, arm, seeds, levels):
     """(verdict, slope, bounds, tested) of the cell's width drift on ``seeds`` at ``levels``: `drift_test`'s; a width
     whose optimum lies beyond its extended grid (`BeyondGrid`) decides without the test, "beyond grid, consistent"
-    where the prediction drifts that way, else FAIL (undetermined at the proxy: no optimum to transfer); every seed-1
+    where the prediction drifts that way, else FAIL, an `UNTESTED` one no verdict (undetermined at the proxy: no
+    optimum to transfer); every seed-1
     run of a grid diverged: undetermined; a seed-1 block under 3 points: FAIL (no interpolant, whatever the seeds).
     ``tested``: whether the verdict came from the test (more seeds can move it)."""
     expected = expected_drift(variant, arm)
@@ -297,9 +297,11 @@ def width_gate(rows, variant, arm, seeds, levels):
     except BeyondGrid as beyond:
         if beyond.width == PROXY:
             return "undetermined", None, str(beyond), False
-        return ("beyond grid, consistent" if CONSISTENT.get(expected) == beyond.side else "FAIL"), None, str(beyond), False
+        found = (None if expected in UNTESTED
+                 else "beyond grid, consistent" if CONSISTENT.get(expected) == beyond.side else "FAIL")
+        return found, None, str(beyond), False
     if short := [(width, len(lrs)) for width, (lrs, _) in zip(WIDTHS, curves) if len(lrs) < 3]:
-        verdict = "FAIL" if expected in ("none", "falls", "rises") else None
+        verdict = None if expected in UNTESTED else "FAIL"
         return verdict, None, f"seed 1's block at d{short[0][0]} has {short[0][1]} point(s): no interpolant", False
     verdict, slope, bounds = drift_test(curves, [math.log2(width) for width in WIDTHS], TAU, expected, levels)
     return verdict, slope, bounds, verdict is not None

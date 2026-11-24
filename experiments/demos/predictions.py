@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import replace
+from fractions import Fraction
 import hashlib
 import json
 from pathlib import Path
@@ -30,7 +31,6 @@ from experiments.demos import plan
 from experiments.release import arms
 from experiments.release.config import RunConfig
 from tensor_engine import ADAM, primitives
-from tensor_engine.claims import SIGN_UPDATE_COHERENCE
 from tensor_engine.effective_positions import declared
 from tensor_engine.finite_width import SignAction
 from tensor_engine.roles import role_writes
@@ -81,31 +81,33 @@ def drift(engine, arm, axis, factors=()):
             "factors": {name: str(exponent) for name, exponent in sorted(dict(factors).items()) if exponent}}
 
 
-def plateau(derivation, axis, uses_scale, traced, tolerance=plan.TAU):
-    """{"off": the stepped sign reads (`SIGN_UPDATE_COHERENCE`'s every-step crossovers along ``axis``) whose fan-in at
-    the base build is below the slope onset at ``tolerance`` (`SignAction.onsets`) of their hard-uses crossover, "of":
-    how many there are, "fans" / "onsets": their ranges}. The hard-uses crossover is the sign limit's at P_eff = T, the
-    read's uses per step at the run's shape (the trace's times ``uses_scale``, the run's tokens per step over the
-    trace's, ``traced`` of them: a read's uses must be a whole number of uses per traced token, else refused): every
-    input law's P_eff is at most T (P300 (8)), so it bounds every law's step-one crossover, and nothing derived bounds a
-    trained one below it."""
-    graph, reads = derivation.graph, {}
-    ops = {op.output.name: op for op in graph.ops}
-    for c in (c for cs in derivation.crossovers.values() for c in cs):
-        op = ops[c.tensor]
-        if (c.claim != SIGN_UPDATE_COHERENCE.name or c.holds != "above" or c.regime != "any" or c.axis != axis
-                or op.param is None or derivation.params[op.param.name].mu is None):
+def plateau(derivation, optimizer, axis, uses_scale, traced, tolerance=plan.TAU):
+    """{"off": the stepped sign reads whose fan-in at the base build is below the slope onset at ``tolerance``
+    (`SignAction.onsets`) of their hard-uses crossover, "of": how many sign reads there are, "fans" / "onsets": their
+    ranges}. A sign read: a stepped parameter's use whose ``optimizer`` step has a first-step sign law
+    (`Transform.action_law`) and whose fan-in grows along ``axis``, enumerated from the graph (a trace too small to
+    record the crossover still lists it). Its hard-uses crossover is the sign limit's at P_eff = T, its uses per step at
+    the run's shape: the trace's times ``uses_scale``, its tokens per step over the trace's ``traced`` (refused where
+    the uses are not per traced token). T is the gate's threshold, not a bound on every input law (correlated uses can
+    exceed it, P300 (9)), and certifies no trained optimum."""
+    graph, reads, ray = derivation.graph, {}, {axis: Fraction(1)}
+    for op in graph.ops:
+        result = derivation.params.get(op.param.name) if op.param is not None else None
+        if result is None or result.mu is None:
             continue
-        counts = {b.input: b.base for b in primitives.of(op).base_counts(op, graph)}
-        if counts.get("fan_in") is None or counts.get("positions") is None:
-            raise ValueError(f"{c.tensor}: its fan-in or uses per step at the base build are unknown")
-        if counts["positions"] % traced:
-            raise ValueError(f"{c.tensor}: {counts['positions']} uses per step are not per token of the trace's "
+        counts = {b.input: b for b in primitives.of(op).base_counts(op, graph)}
+        fan, uses = counts.get("fan_in"), counts.get("positions")
+        transform = optimizer.transform_for(result.param, result.geometry)
+        if fan is None or fan.size.at(ray) <= 0 or transform.action_law(
+                result.geometry, declared(1, "a probe of whether the step has a sign law"), damping=0.0) is None:
+            continue
+        if fan.base is None or uses is None or uses.base is None:
+            raise ValueError(f"{op.output.name}: its fan-in or uses per step at the base build are unknown")
+        if uses.base % traced:
+            raise ValueError(f"{op.output.name}: {uses.base} uses per step are not per token of the trace's "
                              f"{traced}: their count at the run's shape is not derived")
-        uses = counts["positions"] * uses_scale
-        law = SignAction(declared(uses, "the read's hard uses per step at the run's shape (every law's P_eff is at "
-                                        "most it)"))
-        reads[c.tensor] = (counts["fan_in"], law.onsets(tolerance).slope)
+        law = SignAction(declared(uses.base * uses_scale, "the read's hard uses per step at the run's shape"))
+        reads[op.output.name] = (fan.base, law.onsets(tolerance).slope)
     return {"off": sorted(name for name, (fan, onset) in reads.items() if fan < onset), "of": len(reads),
             "fans": _span([fan for fan, _ in reads.values()]), "onsets": _span([onset for _, onset in reads.values()])}
 
@@ -123,7 +125,7 @@ def _variant(cfg, run):
         return {"refused": str(refusal)}, None
     axes = list(cfg.trace_axes)
     traced_tokens = cfg.reference.get("trace_seqs", arms.TRACE_BATCH) * cfg.seq
-    plateaus = {axis: plateau(derivation, axis, run.batch_seqs * run.seq / traced_tokens, traced_tokens)
+    plateaus = {axis: plateau(derivation, ADAM, axis, run.batch_seqs * run.seq / traced_tokens, traced_tokens)
                 for axis in axes}
     engine = _entries(derivation.params, axes)
     baselines = {arm: _entries(arms.ordinary_scales(replace(cfg, arm=arm), traced, ADAM), axes) for arm in BASELINES}
@@ -146,9 +148,11 @@ def _factors(derivation, axis):
 
 
 def _undetermined(found, plateaus):
-    """``found`` (`drift`) with a "none" direction made "undetermined" where a stepped sign read is off its plateau
-    (`plateau`)."""
-    return {**found, "direction": "undetermined"} if found["direction"] == "none" and plateaus["off"] else found
+    """``found`` (`drift`) with a "none" direction made "undetermined", and no slope interval, where a stepped sign read
+    is off its plateau (`plateau`): its drift is not derived, so nothing reads as zero or within τ."""
+    if found["direction"] != "none" or not plateaus["off"]:
+        return found
+    return {**found, "direction": "undetermined", "interval": None}
 
 
 def _by_role(groups):
@@ -193,6 +197,8 @@ def generate(seq=TRACE_SEQ):
 
 
 def _interval(found):
+    if found["interval"] is None:
+        return "not derived"
     low, high = found["interval"]
     return f"[{low}, {high}]"
 
@@ -228,8 +234,8 @@ def render(data):
         lines += ["- Cross-architecture (B at A's proxy base lr): no engine prediction (the engine leaves the O(1) base "
                   "constants open); measured and reported (\"Statistics\").", ""]
     lines += ["### Width transfer, per variant", "",
-              "| variant | stated | arm | axis | predicted optimum drift | slope interval | mismatched updates | "
-              "engine factors (unread) |", "|---|---|---|---|---|---|---|---|"]
+              "| variant | stated | arm | axis | predicted optimum drift | exponent-mismatch slope interval | "
+              "mismatched updates | engine factors (unread) |", "|---|---|---|---|---|---|---|---|"]
     for variant, dump in data["variants"].items():
         if "refused" in dump:
             lines.append(f"| {variant} | refused: {dump['refused']} | | | | | | |")

@@ -31,9 +31,9 @@ from .errors import DerivationError
 FIRST_STEP_SIGN_LAW = Stated(
     "first-step sign action law",
     "A conditional prediction of step one: a sign or first-step Adam update's action on its own input is its "
-    "conditionally Gaussian law at init (`finite_width.SignAction`) at the declared input law's P_eff (or bracket), "
-    "fixed along the axis, and the declared damping u = eps / sqrt(Var G), one value for every row. Advisory past "
-    "step one (P_eff not derived past init, P300 T1); no error bound for non-Gaussian inputs.")
+    "conditionally Gaussian law at init (`finite_width.SignAction`) at the declared input law's certified P_eff (or "
+    "bracket), fixed along the axis, and the declared damping u = eps / sqrt(Var G), one value for every row. "
+    "Advisory past step one (P_eff not derived past init, P300 T1); no error bound for non-Gaussian inputs.")
 
 BEFORE, AFTER, UNDETERMINED_SIDE = "before", "after", "undetermined side"
 
@@ -56,8 +56,8 @@ class Onsets(NamedTuple):
 class SignAction:
     """The law at ``positions`` (P_eff) and ``damping`` u = eps / sqrt(Var G) (0: the sign limit). As a first-step
     law (`Transform.action_law`) it reads ``claim``'s crossover, replacing its count ``reads`` by P_eff. Its point
-    methods (meeting, side, ...) are at ``positions.inverse``: an estimate's where its error is None, deciding no
-    certified side; a bracketed one refuses them. `report` and `declare` read the law at its `ends`."""
+    methods (meeting, side, ...) are at ``positions.inverse``: an uncertified estimate's decides nothing (a measurement
+    reads it), a bracket's midpoint refuses them. `report` and `declare` decide only at certified `ends`."""
     positions: EffectivePositions
     damping: float = 0.0
     claim: ClassVar[str] = SIGN_UPDATE_COHERENCE.name
@@ -84,16 +84,19 @@ class SignAction:
     @property
     def own(self) -> float:
         """V: the n term's constant."""
-        if self.positions.approximate:
+        if not self.positions.certified and self.positions.bracket is not None:
             raise ValueError("P_eff is known only to its bracket: read the law at its ends (`SignAction.ends`)")
         m1, m2, m3 = self.moments
         return m2 + (m3 - m2 - m1 * m1) * self.positions.inverse
 
     @property
     def ends(self) -> tuple[SignAction, SignAction]:
-        """The law at the ends of the interval P_eff is known in (`EffectivePositions.span`), lower meeting first."""
+        """The law at the ends of the interval P_eff is certified in (`EffectivePositions.span`), lower meeting
+        first."""
+        if self.positions.span is None:
+            raise ValueError("P_eff is an uncertified estimate with no certified interval: it decides nothing")
         low, high = self.positions.span
-        return tuple(replace(self, positions=replace(self.positions, inverse=x, error=0.0, approximate=False))
+        return tuple(replace(self, positions=replace(self.positions, inverse=x, error=0.0, certified=True))
                      for x in (high, low))
 
     @property
@@ -121,7 +124,8 @@ class SignAction:
 
     @property
     def stated(self) -> tuple[Stated, ...]:
-        return self.positions.stated + (FIRST_STEP_SIGN_LAW,)
+        law = FIRST_STEP_SIGN_LAW
+        return self.positions.stated + (Stated(law.name, f"{law.statement} Declared u = {self.damping:g}."),)
 
     def misses(self, graph, op, init: dict) -> str | None:
         """Why the law is not derived for the read ``op`` at init ``init`` (`EffectivePositions.misses`), or None."""
@@ -173,8 +177,9 @@ class Read:
     """A read's finite-width reading, a conditional prediction of step one (its ``law``'s input law and declared
     damping): the use ``tensor`` of ``param`` along ``axis``, the ``crossover`` ratios where its fan-in is the meeting,
     its ``onsets`` (fan-ins) at ``tolerance`` and each requested width, each at the ends of P_eff's interval
-    (`SignAction.ends`); ``undetermined``: why its crossover is not derived (no law where the law's premise misses it
-    or ``param`` has several uses, tied or shared, whose joint update law is not declared)."""
+    (`SignAction.ends`); ``undetermined``: why its crossover is not derived (no law where the law's premise misses it,
+    ``param`` has several uses, tied or shared, whose joint update law is not declared, or P_eff is an uncertified
+    estimate, shown as advisory)."""
     param: str
     tensor: str
     axis: str
@@ -193,8 +198,6 @@ class Read:
         at = ", ".join(f"{w.ratio:g}x {w.side} (lr drift {_shown(w.lr_drift, '+.3f')}, step {_shown(w.step, '.3g')} "
                        "of the base's)" for w in self.widths)
         premises = ", ".join(s.name for s in self.law.positions.stated)
-        if self.law.positions.error is None:
-            premises += " (an estimate of unestimated error: P_eff not bounded, no side decided)"
         return (f"{self.param} lr ({self.tensor}), a step-one prediction conditional on {premises} and the declared "
                 f"damping u = {self.law.damping:g}: {self.law.what} {_shown((low.count, high.count), '.4g')}, coherent "
                 f"from fan-in {_shown((low.meeting, high.meeting), '.4g')} ({_shown(self.crossover, '.4g')}x the base "
@@ -220,9 +223,10 @@ def _fan_in(op, graph) -> BaseCount | None:
 
 def _laws(d, optimizer, declared, options) -> list:
     """(op, law or None, fan-in or None, why its step-one crossover is undetermined or None) per use with a first-step
-    law at its declared input (``declared``: for every read, or by output name) or carrying the hard crossover such a
-    law reads (`_hard`). Undetermined: no law or fan-in there, the law's premise misses it, or its parameter has
-    several uses. Refused: a name or declaration no use has a law at; a P_eff above a bound its law establishes."""
+    law at its declared input (``declared``: for every read, or by output name; empty: none) or carrying the hard
+    crossover such a law reads (`_hard`). Undetermined: no law or fan-in there, the law's premise misses it, its
+    parameter has several uses, or its P_eff is an uncertified estimate (`EffectivePositions.span` None). Refused: a
+    name, or a single declaration, no use has a law at; a P_eff above a bound its law establishes."""
     named = isinstance(declared, Mapping)
     init = provenance.zero_set(d)
     uses = Counter(op.param.name for op in d.graph.ops if op.param is not None)
@@ -250,9 +254,14 @@ def _laws(d, optimizer, declared, options) -> list:
             elif (shared := uses[op.param.name]) > 1:
                 why = (f"crossover undetermined: {op.param.name} has {shared} uses (tied or shared), whose gradients "
                        "its step sums: needs a declared joint update law across them")
+            elif law.positions.span is None:
+                error = law.positions.error
+                why = (f"crossover undetermined: the {law.what} is an uncertified estimate, {law.count:.4g} (advisory"
+                       + ("" if error is None else f", estimated error {error:.2g} on 1/P_eff")
+                       + "), with no certified interval to decide a side")
             hard = next((b for b in primitives.of(op).base_counts(op, d.graph) if b.input == law.reads), None)
-            most = law.ends[1].count
-            if why is None and law.bounded and hard is not None and hard.base is not None and most > hard.base:
+            if why is None and law.bounded and hard is not None and hard.base is not None and (
+                    most := law.ends[1].count) > hard.base:
                 raise DerivationError(f"{op.output.name}: the {law.what} {most:g} exceeds {hard.what} = {hard.base}, "
                                       "which its input law bounds it by")
             out.append((op, law, count, why))
@@ -260,7 +269,7 @@ def _laws(d, optimizer, declared, options) -> list:
     if named and (unknown := sorted(set(declared) - lawful)):
         raise DerivationError(f"declared inputs for {unknown[:3]}: no use there has a first-step law at its input "
                               "(`Transform.action_law`) and a fan-in")
-    if not lawful:
+    if not named and not lawful:
         raise DerivationError(f"declared {type(declared).__name__}: no use has a first-step law at it "
                               "(`Transform.action_law`) and a fan-in")
     return out

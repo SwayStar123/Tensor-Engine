@@ -85,7 +85,7 @@ def test_collisions_exhaustive(total, probs):
 def test_collisions_bracket_contains_exact():
     for batch, seq, vocab in itertools.product((1, 2, 4), (2, 3, 8, 32), (2, 16, 256, 10_000)):
         r = ep.collisions(batch, seq, vocab=vocab)
-        assert _method(r).startswith("exact") and not r.approximate and r.span == (r.inverse, r.inverse)
+        assert _method(r).startswith("exact") and r.certified and r.span == (r.inverse, r.inverse)
         lower, upper = r.bracket
         assert r.error < 1e-7 * r.inverse
         assert lower - r.error <= r.inverse <= upper + r.error, (batch, seq, vocab)
@@ -130,7 +130,7 @@ def test_collisions_demo_shape_bracket():
     """262,144 uses over 50,304 ids: beyond the exact budget, the bracket's midpoint, stated as an approximation."""
     r = ep.collisions(256, 1024, vocab=50304)
     lower, upper = r.bracket
-    assert _method(r).startswith("approximation: the bracket's midpoint") and r.approximate and r.span == r.bracket
+    assert _method(r).startswith("approximation: the bracket's midpoint") and not r.certified and r.span == r.bracket
     assert r.inverse == (lower + upper) / 2 and r.error == (upper - lower) / 2
     assert (upper - lower) / upper < 1e-4
     assert 1 / upper == pytest.approx(1 / (1 / 262144 + (1 - 1 / 262144) / 50304), rel=1e-14, abs=0)
@@ -172,8 +172,8 @@ def test_uniform_targets_are_collisions():
                          ((256, 1024), {"vocab": 50304})):
         plain = ep.collisions(*args, **kwargs)
         uniform = ep.collisions(*args, **kwargs, targets=[1 / 8] * 8)
-        assert (uniform.inverse, uniform.error, uniform.bracket, uniform.approximate, uniform.stated) == \
-               (plain.inverse, plain.error, plain.bracket, plain.approximate, plain.stated)
+        assert (uniform.inverse, uniform.error, uniform.bracket, uniform.certified, uniform.stated) == \
+               (plain.inverse, plain.error, plain.bracket, plain.certified, plain.stated)
 
 
 @pytest.mark.parametrize("total", [1024, 65536])
@@ -204,8 +204,28 @@ def test_shared_mean_exact_against_enumeration(total, probs, targets):
     expected = (1 + sum(math.prod(probs[i] for i in ids) * given(np.bincount(ids, minlength=len(probs)))
                         for ids in itertools.product(range(len(probs)), repeat=total))) / total
     r = ep.collisions(1, total, list(probs), targets=list(targets))
-    assert _method(r).startswith("exact") and r.bracket is None and not r.approximate
+    assert _method(r).startswith("exact") and r.bracket is None and r.certified
     assert abs(r.inverse - expected) <= min(r.error, 1e-6 * expected)      # the stated error over-estimates it
+
+
+def test_a_point_mass_target_law_shares_the_whole_cotangent():
+    """Targets on one of two classes: no white part, D_v = c_v M, so 1/P_eff = E[sum c^3 / sum c^2] / T given the
+    multinomial counts: the exact path against every id assignment, the Poissonized one (T = 32 over Zipf(64)) against
+    200,000 count draws (4 standard errors plus its stated error)."""
+    for total, probs in ((4, (0.5, 0.3, 0.2)), (6, (0.4, 0.3, 0.2, 0.1))):
+        expected = 0.0
+        for ids in itertools.product(range(len(probs)), repeat=total):
+            c = np.bincount(ids, minlength=len(probs)).astype(float)
+            expected += math.prod(probs[i] for i in ids) * (c ** 3).sum() / (c ** 2).sum()
+        r = ep.collisions(1, total, list(probs), targets=[1.0, 0.0])
+        assert _method(r).startswith("exact") and r.certified
+        assert abs(r.inverse - expected / total) <= min(r.error, 1e-6 * expected / total)
+    p = _zipf(64)
+    r = ep.collisions(1, 32, list(p), targets=[1.0, 0.0, 0.0])
+    assert _method(r).startswith("approximation: Poisson") and not r.certified
+    c = np.random.default_rng(2).multinomial(32, p, size=200_000).astype(float)
+    x = (c ** 3).sum(1) / (c ** 2).sum(1) / 32
+    assert abs(r.inverse - x.mean()) < 4 * x.std() / math.sqrt(len(x)) + r.error
 
 
 def test_shared_mean_raw_draws():
@@ -214,7 +234,7 @@ def test_shared_mean_raw_draws():
     p, q = _zipf(64), _zipf(8)
     beta, white = _shared(q)
     r = ep.collisions(1, 32, list(p), targets=list(q))
-    assert _method(r).startswith("approximation: Poisson") and r.bracket is None and r.span == (r.inverse, r.inverse)
+    assert _method(r).startswith("approximation: Poisson") and r.bracket is None and not r.certified and r.span is None
     rng = np.random.default_rng(1)
     c = rng.multinomial(32, p, size=200_000).astype(float)
     d = c * rng.normal(size=(len(c), 1)) * math.sqrt(beta) + np.sqrt(white * c) * rng.normal(size=c.shape)
@@ -313,7 +333,6 @@ def test_declared():
     lambda: ep.collisions(2, 4, [1.5, -0.5]),
     lambda: ep.collisions(2, 4, vocab=0),
     lambda: ep.collisions(2, 4, vocab=8, targets=[1.0]),                    # one class: every cotangent zero
-    lambda: ep.collisions(2, 4, vocab=8, targets=[1.0, 0.0]),
     lambda: ep.collisions(2, 4, vocab=8, targets=[0.6, 0.6]),
     lambda: ep.from_kernels(np.eye(3), np.ones((4, 2))),
     lambda: ep.from_kernels(np.eye(3), np.zeros((3, 2))),
@@ -324,7 +343,7 @@ def test_declared():
     lambda: ep.gaussian(np.zeros((2, 2))),
     lambda: ep.EffectivePositions(1.5, (ep.SIGN_LAW,)),
     lambda: ep.EffectivePositions(0.5, ()),
-    lambda: ep.EffectivePositions(0.5, (ep.SIGN_LAW,), approximate=True),        # a midpoint needs its bracket
+    lambda: ep.EffectivePositions(0.5, (ep.SIGN_LAW,), None),                   # certified needs its error estimate
     lambda: ep.EffectivePositions(0.5, (ep.SIGN_LAW,), moving=0.0),
 ])
 def test_rejects(call):

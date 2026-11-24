@@ -184,7 +184,7 @@ def test_declaring_p_eff_moves_the_sign_crossovers_to_the_meeting_and_no_rule():
         assert first.constant == pytest.approx(C0 / (1 - C0 / 40), rel=1e-13)
         assert (first.regime, first.base[0].base, first.base[0].bound) == ("step one", 40.0, False)
         assert first.min_ratio(0.1) == pytest.approx(a.onsets(0.1).slope / fan_in, rel=1e-12)
-        assert set(p.stated) | {fw.FIRST_STEP_SIGN_LAW} <= set(first.stated) <= set(read.stated)
+        assert set(p.stated) | {a.stated[-1]} <= set(first.stated) <= set(read.stated)
         text = str(first)
         assert "P_eff (declared positions law) = 40" in text and fw.FIRST_STEP_SIGN_LAW.name in text
     assert [key for key, found in read.crossovers.items() if any(c.exact for c in found)] == [
@@ -331,31 +331,37 @@ def test_a_sign_read_of_unknown_fan_in_is_undetermined():
     assert f"W1: {why}" in record.statement
 
 
-def test_an_estimate_of_unestimated_error_decides_no_side():
-    """A one-draw kernel estimate (`from_kernels(coordinates=n)`, error None) is not bounded: its span is all of
-    [0, 1], so its crossover is not exact, its sides are undetermined and its output says so."""
+def test_an_uncertified_estimate_decides_nothing():
+    """An estimate standing in for the law's value with no certified interval (one kernel draw, error None; the
+    Poissonized collision count, error estimated) has no span: each read's crossover is undetermined in `report`
+    (the estimate shown as advisory) and `declare` (crossed at every ratio), not exact at the estimate."""
     rng = np.random.default_rng(3)
     x = rng.normal(size=(200, 64))
-    q = from_kernels(x @ x.T / 64, rng.normal(size=(200, 8)), coordinates=64)
-    assert q.error is None and q.span == (0.0, 1.0)
-    d = derive_for(head(), ADAM)
-    (r,) = (x for x in fw.report(d, ADAM, q, "width", (1, 4, 16), **SIGN) if x.tensor == "W1")
-    assert {w.side for w in r.widths} == {fw.UNDETERMINED_SIDE} and r.crossover[1] == math.inf
-    assert "an estimate of unestimated error" in str(r)
-    first = {c for found in fw.declare(d, ADAM, q, **SIGN).crossovers.values() for c in found
-             if c.span is not None and c.tensor == "W1"}
-    assert first and not any(c.exact for c in first) and all(c.crossed_by(10 ** 6, 10 ** 7, 0.1) for c in first)
+    kernel = from_kernels(x @ x.T / 64, rng.normal(size=(200, 8)), coordinates=64)
+    poisson = collisions(8, 16, vocab=256, targets=[0.7, 0.2, 0.1])
+    assert poisson.stated[-1].statement.startswith("approximation: Poisson") and poisson.error is not None
+    assert fw.SignAction(poisson).meeting == pytest.approx(math.pi * poisson.value / 2 - 1)    # a reading, no decision
+    for q, d, tensor in ((kernel, derive_for(head(), ADAM), "W1"), (poisson, derive_for(scoped("norm"), ADAM), "W")):
+        assert not q.certified and q.bracket is None and q.span is None
+        (r,) = (x for x in fw.report(d, ADAM, q, "width", (1, 4, 16), **SIGN) if x.tensor == tensor)
+        assert r.law is None and not r.widths and "uncertified estimate" in r.undetermined
+        assert f"{q.value:.4g} (advisory" in str(r)
+        read = fw.declare(d, ADAM, q, **SIGN)
+        first = {c for found in read.crossovers.values() for c in found if c.span is not None and c.tensor == tensor}
+        assert first and all(c.span == (0, math.inf) for c in first)
+        (record,) = (s for s in read.stated if s.name == "undetermined finite-width reads")
+        assert f"{tensor}: {r.undetermined}" in record.statement
 
 
 def test_a_bracketed_p_eff_gives_intervals_and_no_side_inside_them():
-    """P_eff known only to a bracket (`EffectivePositions.approximate`): the meeting, crossover, onsets, drift and step
+    """P_eff known only to a bracket (not `EffectivePositions.certified`): the meeting, crossover, onsets, drift and step
     are intervals over its ends; a fan inside the meeting's interval has no side; `declare` installs the crossover's
     interval, its upper end a bound, not exact."""
     d = derive_for(head(), ADAM)
-    p = EffectivePositions(0.015, (SIGN_LAW,), 0.005, (0.01, 0.02), approximate=True)
+    p = EffectivePositions(0.015, (SIGN_LAW,), 0.005, (0.01, 0.02), certified=False)
     low, high = (fw.SignAction(declared(x, "an end")) for x in (50.0, 100.0))
     assert [e.meeting for e in fw.SignAction(p).ends] == pytest.approx([low.meeting, high.meeting], rel=1e-12)
-    with pytest.raises(ValueError, match="bracket"):
+    with pytest.raises(ValueError, match="only to its bracket"):
         fw.SignAction(p).meeting
     (r,) = (x for x in fw.report(d, ADAM, p, "width", (1, 2, 4, 8), **SIGN) if x.param == "W1")
     assert r.crossover == pytest.approx((low.meeting / 32, high.meeting / 32), rel=1e-12)
@@ -438,12 +444,39 @@ def test_a_mapping_naming_no_sign_read_is_refused_by_both():
         fw.declare(derive_for(head(), SGD), SGD, {"W1": p})
 
 
+def test_an_empty_mapping_leaves_every_sign_read_undetermined():
+    """No read declared: each sign read's step-one crossover is undetermined in both, with why; no refusal."""
+    d = derive_for(head(), ADAM)
+    reads = fw.report(d, ADAM, {}, "width", (1, 2), **SIGN)
+    assert {x.tensor for x in reads} == {"W1", "head"}
+    assert all(x.law is None and x.undetermined == "crossover undetermined: no input law is declared for it"
+               for x in reads)
+    read = fw.declare(d, ADAM, {}, **SIGN)
+    first = {c for found in read.crossovers.values() for c in found if c.span is not None}
+    assert {c.tensor for c in first} == {"W1", "head"} and all(c.span == (0, math.inf) for c in first)
+    (record,) = (s for s in read.stated if s.name == "undetermined finite-width reads")
+    assert all(f"{x.tensor}: {x.undetermined}" in record.statement for x in reads)
+
+
+def test_declare_records_the_supplied_damping():
+    """The first-step law `declare` attaches states the declared u, as `report` prints it."""
+    d = derive_for(head(), ADAM)
+    for u in (0.0, 0.5):
+        read = fw.declare(d, ADAM, declared(40.0, "a test's declared P_eff"), damping=u)
+        first = {c for found in read.crossovers.values() for c in found if c.exact}
+        assert first and all(f"Declared u = {u:g}." in s.statement for c in first for s in c.under
+                             if s.name == fw.FIRST_STEP_SIGN_LAW.name)
+        assert all(any(s.name == fw.FIRST_STEP_SIGN_LAW.name for s in c.under) for c in first)
+        (r,) = (x for x in fw.report(d, ADAM, declared(40.0, "x"), "width", (1,), damping=u) if x.tensor == "W1")
+        assert f"damping u = {u:g}" in str(r)
+
+
 def test_a_declared_crossover_round_trips_the_rules_json():
     """A law's crossover (exact, bracketed or undetermined) exports its declared count, ratio and span through strict
     JSON; an infinite one (no overlap) as "inf"."""
     d = fw.declare(derive_for(head(), ADAM), ADAM, declared(40.0, "a test's declared P_eff"), **SIGN)
     bracketed = fw.declare(derive_for(head(), ADAM), ADAM,
-                           EffectivePositions(0.015, (SIGN_LAW,), 0.005, (0.01, 0.02), approximate=True), **SIGN)
+                           EffectivePositions(0.015, (SIGN_LAW,), 0.005, (0.01, 0.02), certified=False), **SIGN)
     infinite = {key: tuple(replace(c, crossover=math.inf, span=(math.inf, math.inf),
                                    base=tuple(replace(b, base=math.inf) for b in c.base))
                            if c.exact else c for c in found) for key, found in d.crossovers.items()}

@@ -723,10 +723,7 @@
       "direction": "undetermined",
       "factors": {},
       "init": {},
-      "interval": [
-       "0",
-       "0"
-      ],
+      "interval": null,
       "update": {}
      }
     },
@@ -735,10 +732,7 @@
       "direction": "undetermined",
       "factors": {},
       "init": {},
-      "interval": [
-       "0",
-       "0"
-      ],
+      "interval": null,
       "update": {}
      }
     },
@@ -1264,10 +1258,7 @@
       "direction": "undetermined",
       "factors": {},
       "init": {},
-      "interval": [
-       "0",
-       "0"
-      ],
+      "interval": null,
       "update": {}
      }
     },
@@ -1276,10 +1267,7 @@
       "direction": "undetermined",
       "factors": {},
       "init": {},
-      "interval": [
-       "0",
-       "0"
-      ],
+      "interval": null,
       "update": {}
      }
     },
@@ -2024,10 +2012,7 @@
       "direction": "undetermined",
       "factors": {},
       "init": {},
-      "interval": [
-       "0",
-       "0"
-      ],
+      "interval": null,
       "update": {}
      }
     },
@@ -2036,10 +2021,7 @@
       "direction": "undetermined",
       "factors": {},
       "init": {},
-      "interval": [
-       "0",
-       "0"
-      ],
+      "interval": null,
       "update": {}
      }
     },

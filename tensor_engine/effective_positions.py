@@ -59,18 +59,19 @@ class IdScope:
 @dataclass(frozen=True)
 class EffectivePositions:
     """1/P_eff (``inverse``, 0: no overlap) under the law ``stated`` (its source first); ``error``: its evaluation error
-    estimate against that law's exact value (quadrature tails and step, or a bracket's half-width; None: not estimated,
-    a single sample's estimate); ``bracket``: certified bounds on the exact value (up to floating-point rounding) where
-    computed; ``approximate``: ``inverse`` is only the bracket's midpoint, so the law reads the bracket (`span`);
-    ``scope``: what the law asks of a read (None: nothing, the declarer's premise; `IdScope`); ``bounded``: the law
-    establishes P_eff <= the read's uses per step T (`finite_width` checks it); ``moving``: the share of output rows
-    whose gradient is not identically zero (d'Sd > 0; the others' step is zero, so the action is the moving rows' law
-    times it, its meeting theirs)."""
+    estimate against that law's exact value (quadrature tails and step, a bracket's half-width or an approximation's
+    estimate; None: not estimated); ``bracket``: certified bounds on the exact value (up to floating-point rounding)
+    where computed; ``certified``: ``inverse`` is the law's own value, evaluated numerically (a quadrature of its exact
+    integral, read as exact), not an estimate standing in for it (a bracket's midpoint, a sample, a Poissonized
+    count), which decides nothing (`span`); ``scope``: what the law asks of a read (None: nothing, the declarer's
+    premise; `IdScope`); ``bounded``: the law establishes P_eff <= the read's uses per step T (`finite_width` checks
+    it); ``moving``: the share of output rows whose gradient is not identically zero (d'Sd > 0; the others' step is
+    zero, so the action is the moving rows' law times it, its meeting theirs)."""
     inverse: float
     stated: tuple[Stated, ...]
     error: float | None = 0.0
     bracket: tuple[float, float] | None = None
-    approximate: bool = False
+    certified: bool = True
     scope: IdScope | None = None
     bounded: bool = False
     moving: float = 1.0
@@ -85,18 +86,16 @@ class EffectivePositions:
             raise ValueError(f"error {self.error} is not a finite nonnegative number")
         if self.bracket is not None and not 0 <= self.bracket[0] <= self.bracket[1] <= 1:
             raise ValueError(f"bracket {self.bracket} is not an interval in [0, 1]")
-        if self.approximate and self.bracket is None:
-            raise ValueError("an approximate 1/P_eff is a bracket's midpoint: it needs the bracket")
+        if self.certified and self.error is None:
+            raise ValueError("a certified 1/P_eff has an evaluation error estimate")
         if not 0 < self.moving <= 1:
             raise ValueError(f"moving row share {self.moving} is not in (0, 1]")
 
     @property
-    def span(self) -> tuple[float, float]:
-        """The interval 1/P_eff is known to lie in: the bracket where ``inverse`` is its midpoint, all of [0, 1] for an
-        estimate whose error is not estimated (``error`` None: it decides no side), else the value."""
-        if self.approximate:
-            return self.bracket
-        return (0.0, 1.0) if self.error is None else (self.inverse, self.inverse)
+    def span(self) -> tuple[float, float] | None:
+        """The interval 1/P_eff is certified in: the value where certified, else the bracket (None: none, an estimate
+        deciding nothing)."""
+        return (self.inverse, self.inverse) if self.certified else self.bracket
 
     @property
     def value(self) -> float:
@@ -191,7 +190,7 @@ def from_kernels(gram, cotangents, *, coordinates: int | None = None) -> Effecti
     sample Gram of n Gaussian coordinates; given d and the population trace the plug-in's mean is exactly
     (1 - 1/n)/P_eff + 1/n, which is inverted. That is one draw's estimate: its error is not estimated, the ratio's bias
     from dividing by the sample trace is not removed, and a plug-in at or below the 1/n floor is refused (noise there
-    does not determine P_eff), so the estimates it returns are selected above the floor: their mean over draws is
+    does not determine P_eff), so the (uncertified) estimates it returns are selected above the floor: their mean over draws is
     biased up (towards smaller P_eff) where the floor is within the noise."""
     s = np.asarray(gram, dtype=float)
     d = np.asarray(cotangents, dtype=float)
@@ -221,7 +220,7 @@ def from_kernels(gram, cotangents, *, coordinates: int | None = None) -> Effecti
     text += (f"; S the sample Gram of n = {n} Gaussian coordinates, its 1/n self term removed: "
              "E[d'S^2d / d'Sd] = (1 - 1/n) d'Sigma^2 d / d'Sigma d + tr Sigma / n; one draw, its error not estimated, "
              "the ratio's bias from the sample trace in the denominator not removed")
-    return EffectivePositions(corrected, (Stated("init kernels", text), SIGN_LAW), None, moving=moving)
+    return EffectivePositions(corrected, (Stated("init kernels", text), SIGN_LAW), None, certified=False, moving=moving)
 
 
 def _laplace(evaluate, head: float, scale: float) -> tuple[float, float]:
@@ -309,8 +308,9 @@ def collisions(batch: int, seq_len: int, tokens: Sequence[float] | None = None, 
     with M by a log-m trapezoid. Without a shared mean, a bracket (always): upper the trace ratio
     1/T + (1 - 1/T) sum p^2 (P300 #8); lower Jensen over the other ids' energy,
     E[Z_v^2/Q] >= E[Z^2 / (c_v Z^2 + T - c_v)].
-    Above EXACT_BUDGET the value is the bracket's midpoint, stated so and read as the bracket (``approximate``), or
-    with a shared mean `_poissonized`'s estimate."""
+    Above EXACT_BUDGET the value is an uncertified estimate (`EffectivePositions.certified`): the bracket's midpoint,
+    read as the bracket, or with a shared mean `_poissonized`'s, which decides nothing. A point-mass target law
+    (sigma^2 = 0) shares the whole cotangent: D_v = c_v M, the ratio sum c^3 / sum c^2 given the counts."""
     if not all(isinstance(x, int) and x >= 1 for x in (batch, seq_len)):
         raise ValueError(f"batch {batch!r} and seq_len {seq_len!r} must be positive ints")
     total = batch * seq_len
@@ -329,10 +329,10 @@ def collisions(batch: int, seq_len: int, tokens: Sequence[float] | None = None, 
     cotangents = "cotangents independent equal-variance Gaussians across uses"
     if targets is not None:
         q = _law(targets, "targets")
-        beta, white = float(((q - 1 / q.size) ** 2).sum()), 1 - float(q @ q)
+        beta, white = float(((q - 1 / q.size) ** 2).sum()), max(1 - float(q @ q), 0.0)
         beta *= beta > q.size * (8 * np.finfo(float).eps * q.max()) ** 2     # uniform up to rounding: no mean
-        if white <= 0:
-            raise ValueError("targets on one class give every use a zero cotangent: no row moves")
+        if beta == white == 0:
+            raise ValueError("a one-class head gives every use a zero cotangent: no row moves")
         if beta > 0:
             cotangents = (f"cotangents white plus a mean shared through the targets' law over {q.size} classes: "
                           f"D_v = c_v M + sigma sqrt(c_v) Z_v, M ~ N(0, {beta:.6g}), sigma^2 = {white:.6g} (a "
@@ -346,12 +346,12 @@ def collisions(batch: int, seq_len: int, tokens: Sequence[float] | None = None, 
     read = Stated("token-collision read",
                   "applied only where its scope holds by structure (`effective_positions._lookup`, `IdScope`, "
                   f"Gaussian input by `Primitive.law`); stated: {cotangents}")
-    certified = beta == 0
-    if certified:
+    bracketed = beta == 0
+    if bracketed:
         upper = (1 + (total - 1) * collision) / total
         lower = (1 + _jensen(total, probs, counts)) / total
     cost = 3 * CHUNK * (total + 1) ** 2 * sum(2 * int(m).bit_length() for m in counts)
-    cost *= 1 if certified else _mean_rule()[0].size
+    cost *= 1 if bracketed else _mean_rule()[0].size
     if total == 1:
         inverse, error, method = 1.0, 0.0, "one use: 1/P_eff = 1 exactly"
     elif cost <= EXACT_BUDGET:
@@ -359,7 +359,7 @@ def collisions(batch: int, seq_len: int, tokens: Sequence[float] | None = None, 
         inverse, error = (1 + integral) / total, error / total
         method = (f"exact: Laplace integral of the multinomial expectation, estimated error {error:.2g} on 1/P_eff "
                   "(tail bounds plus trapezoid estimates)")
-    elif certified:
+    elif bracketed:
         inverse, error = (lower + upper) / 2, (upper - lower) / 2
         method = (f"approximation: the bracket's midpoint, |error| <= {error:.2g} on 1/P_eff "
                   f"(exact evaluation exceeds its budget at T = {total})")
@@ -368,14 +368,13 @@ def collisions(batch: int, seq_len: int, tokens: Sequence[float] | None = None, 
         inverse, error = (1 + integral) / total, error / total
         method = (f"approximation: Poisson(T p_v) counts de-Poissonized to first order, estimated error {error:.2g} "
                   f"on 1/P_eff (exact evaluation exceeds its budget at T = {total}; "
-                  "`effective_positions._poissonized`)")
-    if certified:
+                  "`effective_positions._poissonized`); an uncertified estimate, advisory: it decides no side")
+    if bracketed:
         method += (f"; certified bracket [{lower:.8g}, {upper:.8g}] on 1/P_eff: upper the isotropic trace ratio, "
                    "lower Jensen over the other ids' energy")
     stated = (read, Stated("token law", law), INDEPENDENT_TOKENS, SIGN_LAW, Stated("collision P_eff method", method))
-    return EffectivePositions(float(inverse), stated, float(error), (lower, upper) if certified else None,
-                              certified and total > 1 and cost > EXACT_BUDGET, IdScope(vocab or p.size, total),
-                              bounded=True)
+    return EffectivePositions(float(inverse), stated, float(error), (lower, upper) if bracketed else None,
+                              total == 1 or cost <= EXACT_BUDGET, IdScope(vocab or p.size, total), bounded=True)
 
 
 def _exact(total: int, probs: np.ndarray, counts: np.ndarray, beta: float, white: float) -> tuple[float, float]:
