@@ -1,0 +1,1071 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+testpaths: tests
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [2450 items]
+
+........................................................................ [  2%]
+........................................................................ [  5%]
+........................................................................ [  8%]
+......................................................................F. [ 11%]
+........................................................................ [ 14%]
+........................................................................ [ 17%]
+........................................................................ [ 20%]
+........................................................................ [ 23%]
+........................................................................ [ 26%]
+........................................................................ [ 29%]
+........................................................................ [ 32%]
+........................................................................ [ 35%]
+........................................................................ [ 38%]
+........................................................................ [ 41%]
+.....F.F................................................................ [ 44%]
+........................................................................ [ 47%]
+........................................................................ [ 49%]
+........................................................................ [ 52%]
+........................................................................ [ 55%]
+....................................................FF.FF............... [ 58%]
+........................................................................ [ 61%]
+........................................................................ [ 64%]
+........................................................................ [ 67%]
+........................................................................ [ 70%]
+........................................................................ [ 73%]
+.........F.............................................................. [ 76%]
+........................................................................ [ 79%]
+................................................................F....... [ 82%]
+........................................................................ [ 85%]
+........................................................................ [ 88%]
+........................................................................ [ 91%]
+........................................................................ [ 94%]
+........................................................................ [ 96%]
+........................................................................ [ 99%]
+..                                                                       [100%]--write-file-times: unexpected failures ['tests/test_fused_slices.py::test_fused_projection_is_the_separate_rule_up_to_exchanges', 'tests/test_fused_slices.py::test_slices_move_at_their_realised_steps[adam]', 'tests/test_fused_slices.py::test_slices_move_at_their_realised_steps[muon-one-token]', 'tests/test_fused_slices.py::test_slices_move_at_their_realised_steps[muon-tokens]', 'tests/test_fused_slices.py::test_slices_move_at_their_realised_steps[sgd]', 'tests/test_fused_slices.py::test_starved_value_slice_moves_the_stream_less_than_the_separate_one', 'tests/test_tied_head_gauge.py::test_measured_gauge_equivalence', 'tests/test_tp_reference.py::test_a_common_part_below_the_particle_floor_is_a_nondegeneracy_row[sgd]'], timing and memory tables not written
+
+=================================== FAILURES ===================================
+___ test_a_common_part_below_the_particle_floor_is_a_nondegeneracy_row[sgd] ____
+[gw3] linux -- Python 3.13.18 /usr/local/bin/python
+
+optimizer = Chain(transform=Identity(memory_class='slow'), vectors=Identity(memory_class='slow'), name='sgd', memory_clocks=None, gradient_coupled_l2=False, coupled_decay=None)
+
+    @pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=lambda o: o.name)
+    def test_a_common_part_below_the_particle_floor_is_a_nondegeneracy_row(optimizer):
+        """At 32 particles the limit cannot tell the scalar gate's common part from zero (its mean is about 0.04 of the
+        per-coordinate spread at width 16; the limit resolves it at 1024 particles and agrees, findings 2026-11-06): its
+        gradient rows after the first step are nondegeneracy rows resting on the stated part, not real ones."""
+        d = derive_for(scalar_gate(), optimizer)
+        rows = reference_rows(d, GATE_BASE, steps=3, robust=0, virtual=32, sample=128)
+        found = {(r.quantity, r.name, r.step) for r in rows if r.kind == "nondegeneracy"}
+>       assert {("grad", name, step) for name in ("scalar", "gate", "W_gate") for step in (1, 2)} <= found
+E       AssertionError: assert {('grad', 'W_... 'scalar', 2)} <= {('grad', 'W_... 'W_gate', 2)}
+E         
+E         Extra items in the left set:
+E         ('grad', 'gate', 2)
+E         ('grad', 'W_gate', 2)
+E         ('grad', 'scalar', 2)
+
+tests/test_tp_reference.py:826: AssertionError
+__________ test_fused_projection_is_the_separate_rule_up_to_exchanges __________
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+float64 = None
+
+    def test_fused_projection_is_the_separate_rule_up_to_exchanges(float64):
+        """Fused q / k / v with an output projection: each slice moves at the engine's exponents, and against the separate
+        model the slices differ by the exchanges where the engine says so (v down and o up by the same power; q and k
+        agree, the separate pair's exchange split equally as the fused rule splits it) while the attention branch and the
+        stream do not; the value slice's alternative (no exchange: the separate exponent) lies outside the band."""
+>       d, fused = measured(lambda w: Attention(w))
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_fused_slices.py:352: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_fused_slices.py:320: in measured
+    found, hidden = slopes(build, example, traced, d, parameterize(d, ADAM), ADAM, ratios=RATIOS,
+tests/slope_null.py:36: in slopes
+    results = [module_conformance(build, example, traced, derivation, rules, optimizer, ratios, seeds=seeds,
+tensor_engine/validate.py:1655: in module_conformance
+    data, executed = _module_measure(build, example, traced, derivation, rules, optimizer, axis, executed_ratios,
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+build = <function test_fused_projection_is_the_separate_rule_up_to_exchanges.<locals>.<lambda> at 0x7f7c007ac2c0>
+example = <function example at 0x7f7c1e06e8e0>
+traced = Traced(graph=<tensor_engine.graph.Graph object at 0x7f7c012dfcb0>, bases={'width': 8}, base_init={'emb.weight': ('norm...e_names={'emb.weight': 'emb.weight', 'qkv.weight': 'qkv.weight', 'o.weight': 'o.weight', 'head.weight': 'head.weight'})
+d = Derivation(graph=<tensor_engine.graph.Graph object at 0x7f7c012dfcb0>, assumptions=Assumptions(update_alignment='align..., 'weighted=2'), unsettled=(), proof_forms_capped=(), exchanges=(), exchange_certificates=(), uncertified_exchanges={})
+rules = {'emb.weight': Rule(param='emb.weight', shape='n8 x f32', multiplier=1, init_std=1, lr=1, eps=n^-1, weight_decay=1, on...stationarity', 'decay equilibrium'), issues=(), misses=())}, step_share=1, decay_reading=None, decay_readings=()), ...}
+optimizer = Chain(transform=Elementwise(power=1, damped=True, memory_class='slow', moment='entry'), vectors=Elementwise(power=1, d..., memory_class='slow', moment='entry'), name='adam', memory_clocks=None, gradient_coupled_l2=False, coupled_decay=None)
+axis = 'width', ratios = (2.0, 4.0, 8.0, 16.0), base_lr = 0.001
+base_eps = 0.0001, base_betas = (0.9, 0.99), seeds = 2, steps = 1
+device = 'cpu', stack_sizes = {}, first_seed = 0, init_law = 'gaussian'
+
+    def _module_measure(build: Callable, example: Callable, traced, d: Derivation, rules, optimizer, axis: str,
+                        ratios, *, base_lr: float, base_eps: float, base_betas: tuple[float, float], seeds: int,
+                        steps: int, device, stack_sizes: Mapping[str, int], first_seed: int = 0,
+                        init_law: InitLaw | str = InitLaw.GAUSSIAN):
+        """Measure one scaling axis on fresh instances of the user's module, the other stack axes at ``stack_sizes``:
+        `measure`'s data and `Executed`."""
+        base = {name: traced.bases[name] for name in traced.build_axes}
+        fixed_scale = {name: value for name, value in traced.bases.items() if name not in traced.build_axes}
+    
+        def build_at(values):
+            return build(**values) if traced.build_with_keywords else build(values["width"])
+    
+        base_model = build_at(base)
+        base_positions = _node_positions(_symbolic_trace(base_model, example(base_model)), traced.stack_outside)
+        streams = [stack_stream(prefix) for prefix in traced.stacks if stack_stream(prefix) in traced.graph.tensors]
+        positions = {name: _structural_position(traced, base_positions, name)      # engine tensor -> (position, role)
+                     for name in [*traced.layout_nodes, *traced.tensor_nodes, *traced.internal_nodes, *streams]
+                     if name in d.graph.tensors}
+        reference_positions = frozenset(position for position, role in positions.values() if role is not None)
+        roles_at = {base_positions[node]: roles for node, roles in traced.loss_roles.items()}
+        counted = counted_uses(d, optimizer, rank_one_lifts(d, axis, optimizer) if steps == 1 else {})
+        eps = None                  # base_eps / T at the first ratio's build, then held (as `measure`'s base seq)
+        out, rows = {}, set()
+        flags, residues, pooled = _null_flags(d, 1), {}, {}        # the gradients are read at init
+        previous_multipliers = dict(_MULTIPLIERS)
+        try:
+            for ratio in ratios:
+                values = {name: value * (ratio if name == axis else 1) for name, value in base.items()}
+                values.update({name: size for name, size in stack_sizes.items() if name != axis})
+                values[axis] = round(values[axis])
+                acc: dict[tuple[str, str], list[float]] = {}
+                for seed in range(first_seed, first_seed + seeds):
+                    # every pass of this model reuses the first pass's top-k selections
+                    with HeldSelection() as held:
+                        torch.manual_seed(seed)
+                        scale = {**fixed_scale, **values}
+                        model, inputs = _initialised(build_at(values).to(device), example, traced, d, rules, scale,
+                                                     device, init_law)
+                        traced.hold_modes(model.eval())
+                        recorder = _ModuleRecorder(model, inputs, traced, reference_positions)
+                        recorder.run(*inputs)
+                        recorder.loss(roles_at).backward()
+                        batch, T = recorder.rows(roles_at)
+                        rows.add(batch * T)
+                        eps = base_eps / T if eps is None else eps
+                        recorded = {}
+                        for name, (position, role) in positions.items():
+                            xs = _recorded_values(recorder, name, position, role)
+                            recorded[name] = xs
+                            if ("forward", name) not in traced.unobservable:
+                                acc.setdefault(("forward", name), []).append(_rms(xs))
+                                pooled.setdefault(("forward", name), set()).add((ratio, len(xs)))
+                            if ("grad", name) not in traced.unobservable and all(x.grad is not None for x in xs):
+                                acc.setdefault(("grad", name), []).append(batch * T * _rms([x.grad for x in xs], xs))
+                                pooled.setdefault(("grad", name), set()).add((ratio, len(xs)))
+                        before = {name: [x.detach().clone() for x in xs] for name, xs in recorded.items()}
+                        groups = traced.param_groups(model, rules, scale, base_lr, eps, optimizer=optimizer,
+                                                     base_betas=base_betas)
+                        opt = EngineOptimizer(groups)
+                        held_fixed = {name: p.detach().clone() for name, p in model.named_parameters()
+                                      if traced.engine_name(name) in d.unstepped}
+                        for step in range(steps):
+                            opt.zero_grad()
+                            held.rewind()
+                            traced.hold_modes(model.train())
+                            stepper = _ModuleRecorder(model, inputs, traced, reference_positions)
+                            stepper.run(*inputs)
+                            stepper.loss(roles_at).backward()
+                            if counted:
+                                def input_values(t):
+                                    position, role = _structural_position(traced, base_positions, t.name)
+                                    return _recorded_values(stepper, t.name, position, role)
+    
+                                ratios_now = traced.ratios(scale)
+                                # traced modules tie no depth (`trace`), so no use's inputs coincide at init
+                                _verify_use_counts(d.graph, _expected_uses(counted, ratios_now), input_values,
+                                                   lambda dim: round(dim.base_size * dim.size.value(ratios_now)),
+                                                   first=False)
+                            if step == 0:
+                                # per engine parameter, its copies' mean squares by executed stack block (None outside)
+                                layers: dict[str, dict] = {}
+                                for torch_name, p in model.named_parameters():
+                                    if p.grad is not None and traced.engine_name(torch_name) not in d.unstepped:
+>                                       member = stack_member(traced.stack_outside, torch_name)
+                                                 ^^^^^^^^^^^^
+E                                       NameError: name 'stack_member' is not defined
+
+tensor_engine/validate.py:1550: NameError
+_____ test_starved_value_slice_moves_the_stream_less_than_the_separate_one _____
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+float64 = None
+
+    def test_starved_value_slice_moves_the_stream_less_than_the_separate_one(float64):
+        """Without an output projection the fused rule's attention branch (the value slice's write to the stream) is
+        measured below the separate model's at init and per step, by the engine's gap; the gap is not zero."""
+>       d, fused = measured(lambda w: Attention(w, out_proj=False))
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_fused_slices.py:371: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_fused_slices.py:320: in measured
+    found, hidden = slopes(build, example, traced, d, parameterize(d, ADAM), ADAM, ratios=RATIOS,
+tests/slope_null.py:36: in slopes
+    results = [module_conformance(build, example, traced, derivation, rules, optimizer, ratios, seeds=seeds,
+tensor_engine/validate.py:1655: in module_conformance
+    data, executed = _module_measure(build, example, traced, derivation, rules, optimizer, axis, executed_ratios,
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+build = <function test_starved_value_slice_moves_the_stream_less_than_the_separate_one.<locals>.<lambda> at 0x7f7c3279db20>
+example = <function example at 0x7f7c1e06e8e0>
+traced = Traced(graph=<tensor_engine.graph.Graph object at 0x7f7c01a74f30>, bases={'width': 8}, base_init={'emb.weight': ('norm..., 2)}, held_modes={}, use_names={'emb.weight': 'emb.weight', 'qkv.weight': 'qkv.weight', 'head.weight': 'head.weight'})
+d = Derivation(graph=<tensor_engine.graph.Graph object at 0x7f7c01a74f30>, assumptions=Assumptions(update_alignment='align..., 'weighted=2'), unsettled=(), proof_forms_capped=(), exchanges=(), exchange_certificates=(), uncertified_exchanges={})
+rules = {'emb.weight': Rule(param='emb.weight', shape='n8 x f32', multiplier=1, init_std=1, lr=1, eps=n^-1, weight_decay=1, on...stationarity', 'decay equilibrium'), issues=(), misses=())}, step_share=1, decay_reading=None, decay_readings=()), ...}
+optimizer = Chain(transform=Elementwise(power=1, damped=True, memory_class='slow', moment='entry'), vectors=Elementwise(power=1, d..., memory_class='slow', moment='entry'), name='adam', memory_clocks=None, gradient_coupled_l2=False, coupled_decay=None)
+axis = 'width', ratios = (2.0, 4.0, 8.0, 16.0), base_lr = 0.001
+base_eps = 0.0001, base_betas = (0.9, 0.99), seeds = 2, steps = 1
+device = 'cpu', stack_sizes = {}, first_seed = 0, init_law = 'gaussian'
+
+    def _module_measure(build: Callable, example: Callable, traced, d: Derivation, rules, optimizer, axis: str,
+                        ratios, *, base_lr: float, base_eps: float, base_betas: tuple[float, float], seeds: int,
+                        steps: int, device, stack_sizes: Mapping[str, int], first_seed: int = 0,
+                        init_law: InitLaw | str = InitLaw.GAUSSIAN):
+        """Measure one scaling axis on fresh instances of the user's module, the other stack axes at ``stack_sizes``:
+        `measure`'s data and `Executed`."""
+        base = {name: traced.bases[name] for name in traced.build_axes}
+        fixed_scale = {name: value for name, value in traced.bases.items() if name not in traced.build_axes}
+    
+        def build_at(values):
+            return build(**values) if traced.build_with_keywords else build(values["width"])
+    
+        base_model = build_at(base)
+        base_positions = _node_positions(_symbolic_trace(base_model, example(base_model)), traced.stack_outside)
+        streams = [stack_stream(prefix) for prefix in traced.stacks if stack_stream(prefix) in traced.graph.tensors]
+        positions = {name: _structural_position(traced, base_positions, name)      # engine tensor -> (position, role)
+                     for name in [*traced.layout_nodes, *traced.tensor_nodes, *traced.internal_nodes, *streams]
+                     if name in d.graph.tensors}
+        reference_positions = frozenset(position for position, role in positions.values() if role is not None)
+        roles_at = {base_positions[node]: roles for node, roles in traced.loss_roles.items()}
+        counted = counted_uses(d, optimizer, rank_one_lifts(d, axis, optimizer) if steps == 1 else {})
+        eps = None                  # base_eps / T at the first ratio's build, then held (as `measure`'s base seq)
+        out, rows = {}, set()
+        flags, residues, pooled = _null_flags(d, 1), {}, {}        # the gradients are read at init
+        previous_multipliers = dict(_MULTIPLIERS)
+        try:
+            for ratio in ratios:
+                values = {name: value * (ratio if name == axis else 1) for name, value in base.items()}
+                values.update({name: size for name, size in stack_sizes.items() if name != axis})
+                values[axis] = round(values[axis])
+                acc: dict[tuple[str, str], list[float]] = {}
+                for seed in range(first_seed, first_seed + seeds):
+                    # every pass of this model reuses the first pass's top-k selections
+                    with HeldSelection() as held:
+                        torch.manual_seed(seed)
+                        scale = {**fixed_scale, **values}
+                        model, inputs = _initialised(build_at(values).to(device), example, traced, d, rules, scale,
+                                                     device, init_law)
+                        traced.hold_modes(model.eval())
+                        recorder = _ModuleRecorder(model, inputs, traced, reference_positions)
+                        recorder.run(*inputs)
+                        recorder.loss(roles_at).backward()
+                        batch, T = recorder.rows(roles_at)
+                        rows.add(batch * T)
+                        eps = base_eps / T if eps is None else eps
+                        recorded = {}
+                        for name, (position, role) in positions.items():
+                            xs = _recorded_values(recorder, name, position, role)
+                            recorded[name] = xs
+                            if ("forward", name) not in traced.unobservable:
+                                acc.setdefault(("forward", name), []).append(_rms(xs))
+                                pooled.setdefault(("forward", name), set()).add((ratio, len(xs)))
+                            if ("grad", name) not in traced.unobservable and all(x.grad is not None for x in xs):
+                                acc.setdefault(("grad", name), []).append(batch * T * _rms([x.grad for x in xs], xs))
+                                pooled.setdefault(("grad", name), set()).add((ratio, len(xs)))
+                        before = {name: [x.detach().clone() for x in xs] for name, xs in recorded.items()}
+                        groups = traced.param_groups(model, rules, scale, base_lr, eps, optimizer=optimizer,
+                                                     base_betas=base_betas)
+                        opt = EngineOptimizer(groups)
+                        held_fixed = {name: p.detach().clone() for name, p in model.named_parameters()
+                                      if traced.engine_name(name) in d.unstepped}
+                        for step in range(steps):
+                            opt.zero_grad()
+                            held.rewind()
+                            traced.hold_modes(model.train())
+                            stepper = _ModuleRecorder(model, inputs, traced, reference_positions)
+                            stepper.run(*inputs)
+                            stepper.loss(roles_at).backward()
+                            if counted:
+                                def input_values(t):
+                                    position, role = _structural_position(traced, base_positions, t.name)
+                                    return _recorded_values(stepper, t.name, position, role)
+    
+                                ratios_now = traced.ratios(scale)
+                                # traced modules tie no depth (`trace`), so no use's inputs coincide at init
+                                _verify_use_counts(d.graph, _expected_uses(counted, ratios_now), input_values,
+                                                   lambda dim: round(dim.base_size * dim.size.value(ratios_now)),
+                                                   first=False)
+                            if step == 0:
+                                # per engine parameter, its copies' mean squares by executed stack block (None outside)
+                                layers: dict[str, dict] = {}
+                                for torch_name, p in model.named_parameters():
+                                    if p.grad is not None and traced.engine_name(torch_name) not in d.unstepped:
+>                                       member = stack_member(traced.stack_outside, torch_name)
+                                                 ^^^^^^^^^^^^
+E                                       NameError: name 'stack_member' is not defined
+
+tensor_engine/validate.py:1550: NameError
+________________ test_slices_move_at_their_realised_steps[sgd] _________________
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+float64 = None
+optimizer = Chain(transform=Identity(memory_class='slow'), vectors=Identity(memory_class='slow'), name='sgd', memory_clocks=None, gradient_coupled_l2=False, coupled_decay=None)
+tokens = (2, 4), seeds = 2, base_eps = 0.0001, end = 'ratio'
+
+    @pytest.mark.parametrize("optimizer, tokens, seeds, base_eps, end", [
+        (SGD, (2, T), 2, BASE_EPS, "ratio"), (ADAM, (2, T), 2, 10.0, "fill"),
+        (MUON, (1, 1), 8, BASE_EPS, "ratio"),   # one token: a rank-one step with no unit rows
+        (MUON, (2, T), 2, BASE_EPS, "fill")],   # the hidden slice fills singular directions in the polar band
+        ids=["sgd", "adam", "muon-one-token", "muon-tokens"])
+    def test_slices_move_at_their_realised_steps(float64, optimizer, tokens, seeds, base_eps, end):
+        """Measured on the module: the hidden slice's delta moves by the rule times its gradient ratio (SGD: derived; Muon
+        with one token: the bracket's ratio end) or at the rule (Adam with its eps at the hidden slice; Muon over several
+        tokens: the bracket's fill end); the other end lies outside the band."""
+        traced, d, (a, z) = pooled(optimizer, tokens)
+>       found, _ = slopes(Pooled, features(tokens), traced, d, parameterize(d, optimizer), optimizer, ratios=RATIOS,
+                          seeds=seeds, base_eps=base_eps)
+
+tests/test_fused_slices.py:897: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/slope_null.py:36: in slopes
+    results = [module_conformance(build, example, traced, derivation, rules, optimizer, ratios, seeds=seeds,
+tensor_engine/validate.py:1655: in module_conformance
+    data, executed = _module_measure(build, example, traced, derivation, rules, optimizer, axis, executed_ratios,
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+build = <class 'tests.test_fused_slices.Pooled'>
+example = <function features.<locals>.<lambda> at 0x7f7bfde34040>
+traced = Traced(graph=<tensor_engine.graph.Graph object at 0x7f7c020ddef0>, bases={'width': 8}, base_init={'fused.weight': ('no...d.weight': 'fused.weight', 'pooled.weight': 'pooled.weight', 'inp.weight': 'inp.weight', 'head.weight': 'head.weight'})
+d = Derivation(graph=<tensor_engine.graph.Graph object at 0x7f7c020ddef0>, assumptions=Assumptions(update_alignment='align..., 'weighted=1'), unsettled=(), proof_forms_capped=(), exchanges=(), exchange_certificates=(), uncertified_exchanges={})
+rules = {'fused.weight': Rule(param='fused.weight', shape='n16 x f16', multiplier=1, init_std=n^-1, lr=n^-1, eps=None, weight_...step stationarity', 'decay equilibrium'), issues=(), misses=())}, step_share=1, decay_reading=None, decay_readings=())}
+optimizer = Chain(transform=Identity(memory_class='slow'), vectors=Identity(memory_class='slow'), name='sgd', memory_clocks=None, gradient_coupled_l2=False, coupled_decay=None)
+axis = 'width', ratios = (2.0, 4.0, 8.0, 16.0), base_lr = 0.001
+base_eps = 0.0001, base_betas = (0.9, 0.99), seeds = 2, steps = 1
+device = 'cpu', stack_sizes = {}, first_seed = 0, init_law = 'gaussian'
+
+    def _module_measure(build: Callable, example: Callable, traced, d: Derivation, rules, optimizer, axis: str,
+                        ratios, *, base_lr: float, base_eps: float, base_betas: tuple[float, float], seeds: int,
+                        steps: int, device, stack_sizes: Mapping[str, int], first_seed: int = 0,
+                        init_law: InitLaw | str = InitLaw.GAUSSIAN):
+        """Measure one scaling axis on fresh instances of the user's module, the other stack axes at ``stack_sizes``:
+        `measure`'s data and `Executed`."""
+        base = {name: traced.bases[name] for name in traced.build_axes}
+        fixed_scale = {name: value for name, value in traced.bases.items() if name not in traced.build_axes}
+    
+        def build_at(values):
+            return build(**values) if traced.build_with_keywords else build(values["width"])
+    
+        base_model = build_at(base)
+        base_positions = _node_positions(_symbolic_trace(base_model, example(base_model)), traced.stack_outside)
+        streams = [stack_stream(prefix) for prefix in traced.stacks if stack_stream(prefix) in traced.graph.tensors]
+        positions = {name: _structural_position(traced, base_positions, name)      # engine tensor -> (position, role)
+                     for name in [*traced.layout_nodes, *traced.tensor_nodes, *traced.internal_nodes, *streams]
+                     if name in d.graph.tensors}
+        reference_positions = frozenset(position for position, role in positions.values() if role is not None)
+        roles_at = {base_positions[node]: roles for node, roles in traced.loss_roles.items()}
+        counted = counted_uses(d, optimizer, rank_one_lifts(d, axis, optimizer) if steps == 1 else {})
+        eps = None                  # base_eps / T at the first ratio's build, then held (as `measure`'s base seq)
+        out, rows = {}, set()
+        flags, residues, pooled = _null_flags(d, 1), {}, {}        # the gradients are read at init
+        previous_multipliers = dict(_MULTIPLIERS)
+        try:
+            for ratio in ratios:
+                values = {name: value * (ratio if name == axis else 1) for name, value in base.items()}
+                values.update({name: size for name, size in stack_sizes.items() if name != axis})
+                values[axis] = round(values[axis])
+                acc: dict[tuple[str, str], list[float]] = {}
+                for seed in range(first_seed, first_seed + seeds):
+                    # every pass of this model reuses the first pass's top-k selections
+                    with HeldSelection() as held:
+                        torch.manual_seed(seed)
+                        scale = {**fixed_scale, **values}
+                        model, inputs = _initialised(build_at(values).to(device), example, traced, d, rules, scale,
+                                                     device, init_law)
+                        traced.hold_modes(model.eval())
+                        recorder = _ModuleRecorder(model, inputs, traced, reference_positions)
+                        recorder.run(*inputs)
+                        recorder.loss(roles_at).backward()
+                        batch, T = recorder.rows(roles_at)
+                        rows.add(batch * T)
+                        eps = base_eps / T if eps is None else eps
+                        recorded = {}
+                        for name, (position, role) in positions.items():
+                            xs = _recorded_values(recorder, name, position, role)
+                            recorded[name] = xs
+                            if ("forward", name) not in traced.unobservable:
+                                acc.setdefault(("forward", name), []).append(_rms(xs))
+                                pooled.setdefault(("forward", name), set()).add((ratio, len(xs)))
+                            if ("grad", name) not in traced.unobservable and all(x.grad is not None for x in xs):
+                                acc.setdefault(("grad", name), []).append(batch * T * _rms([x.grad for x in xs], xs))
+                                pooled.setdefault(("grad", name), set()).add((ratio, len(xs)))
+                        before = {name: [x.detach().clone() for x in xs] for name, xs in recorded.items()}
+                        groups = traced.param_groups(model, rules, scale, base_lr, eps, optimizer=optimizer,
+                                                     base_betas=base_betas)
+                        opt = EngineOptimizer(groups)
+                        held_fixed = {name: p.detach().clone() for name, p in model.named_parameters()
+                                      if traced.engine_name(name) in d.unstepped}
+                        for step in range(steps):
+                            opt.zero_grad()
+                            held.rewind()
+                            traced.hold_modes(model.train())
+                            stepper = _ModuleRecorder(model, inputs, traced, reference_positions)
+                            stepper.run(*inputs)
+                            stepper.loss(roles_at).backward()
+                            if counted:
+                                def input_values(t):
+                                    position, role = _structural_position(traced, base_positions, t.name)
+                                    return _recorded_values(stepper, t.name, position, role)
+    
+                                ratios_now = traced.ratios(scale)
+                                # traced modules tie no depth (`trace`), so no use's inputs coincide at init
+                                _verify_use_counts(d.graph, _expected_uses(counted, ratios_now), input_values,
+                                                   lambda dim: round(dim.base_size * dim.size.value(ratios_now)),
+                                                   first=False)
+                            if step == 0:
+                                # per engine parameter, its copies' mean squares by executed stack block (None outside)
+                                layers: dict[str, dict] = {}
+                                for torch_name, p in model.named_parameters():
+                                    if p.grad is not None and traced.engine_name(torch_name) not in d.unstepped:
+>                                       member = stack_member(traced.stack_outside, torch_name)
+                                                 ^^^^^^^^^^^^
+E                                       NameError: name 'stack_member' is not defined
+
+tensor_engine/validate.py:1550: NameError
+________________ test_slices_move_at_their_realised_steps[adam] ________________
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+float64 = None
+optimizer = Chain(transform=Elementwise(power=1, damped=True, memory_class='slow', moment='entry'), vectors=Elementwise(power=1, d..., memory_class='slow', moment='entry'), name='adam', memory_clocks=None, gradient_coupled_l2=False, coupled_decay=None)
+tokens = (2, 4), seeds = 2, base_eps = 10.0, end = 'fill'
+
+    @pytest.mark.parametrize("optimizer, tokens, seeds, base_eps, end", [
+        (SGD, (2, T), 2, BASE_EPS, "ratio"), (ADAM, (2, T), 2, 10.0, "fill"),
+        (MUON, (1, 1), 8, BASE_EPS, "ratio"),   # one token: a rank-one step with no unit rows
+        (MUON, (2, T), 2, BASE_EPS, "fill")],   # the hidden slice fills singular directions in the polar band
+        ids=["sgd", "adam", "muon-one-token", "muon-tokens"])
+    def test_slices_move_at_their_realised_steps(float64, optimizer, tokens, seeds, base_eps, end):
+        """Measured on the module: the hidden slice's delta moves by the rule times its gradient ratio (SGD: derived; Muon
+        with one token: the bracket's ratio end) or at the rule (Adam with its eps at the hidden slice; Muon over several
+        tokens: the bracket's fill end); the other end lies outside the band."""
+        traced, d, (a, z) = pooled(optimizer, tokens)
+>       found, _ = slopes(Pooled, features(tokens), traced, d, parameterize(d, optimizer), optimizer, ratios=RATIOS,
+                          seeds=seeds, base_eps=base_eps)
+
+tests/test_fused_slices.py:897: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/slope_null.py:36: in slopes
+    results = [module_conformance(build, example, traced, derivation, rules, optimizer, ratios, seeds=seeds,
+tensor_engine/validate.py:1655: in module_conformance
+    data, executed = _module_measure(build, example, traced, derivation, rules, optimizer, axis, executed_ratios,
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+build = <class 'tests.test_fused_slices.Pooled'>
+example = <function features.<locals>.<lambda> at 0x7f7bfe236f20>
+traced = Traced(graph=<tensor_engine.graph.Graph object at 0x7f7c00ccd9b0>, bases={'width': 8}, base_init={'fused.weight': ('no...d.weight': 'fused.weight', 'pooled.weight': 'pooled.weight', 'inp.weight': 'inp.weight', 'head.weight': 'head.weight'})
+d = Derivation(graph=<tensor_engine.graph.Graph object at 0x7f7c00ccd9b0>, assumptions=Assumptions(update_alignment='align..., 'weighted=1'), unsettled=(), proof_forms_capped=(), exchanges=(), exchange_certificates=(), uncertified_exchanges={})
+rules = {'fused.weight': Rule(param='fused.weight', shape='n16 x f16', multiplier=1, init_std=n^-1, lr=n^-1, eps=n^-1, weight_...step stationarity', 'decay equilibrium'), issues=(), misses=())}, step_share=1, decay_reading=None, decay_readings=())}
+optimizer = Chain(transform=Elementwise(power=1, damped=True, memory_class='slow', moment='entry'), vectors=Elementwise(power=1, d..., memory_class='slow', moment='entry'), name='adam', memory_clocks=None, gradient_coupled_l2=False, coupled_decay=None)
+axis = 'width', ratios = (2.0, 4.0, 8.0, 16.0), base_lr = 0.001, base_eps = 10.0
+base_betas = (0.9, 0.99), seeds = 2, steps = 1, device = 'cpu', stack_sizes = {}
+first_seed = 0, init_law = 'gaussian'
+
+    def _module_measure(build: Callable, example: Callable, traced, d: Derivation, rules, optimizer, axis: str,
+                        ratios, *, base_lr: float, base_eps: float, base_betas: tuple[float, float], seeds: int,
+                        steps: int, device, stack_sizes: Mapping[str, int], first_seed: int = 0,
+                        init_law: InitLaw | str = InitLaw.GAUSSIAN):
+        """Measure one scaling axis on fresh instances of the user's module, the other stack axes at ``stack_sizes``:
+        `measure`'s data and `Executed`."""
+        base = {name: traced.bases[name] for name in traced.build_axes}
+        fixed_scale = {name: value for name, value in traced.bases.items() if name not in traced.build_axes}
+    
+        def build_at(values):
+            return build(**values) if traced.build_with_keywords else build(values["width"])
+    
+        base_model = build_at(base)
+        base_positions = _node_positions(_symbolic_trace(base_model, example(base_model)), traced.stack_outside)
+        streams = [stack_stream(prefix) for prefix in traced.stacks if stack_stream(prefix) in traced.graph.tensors]
+        positions = {name: _structural_position(traced, base_positions, name)      # engine tensor -> (position, role)
+                     for name in [*traced.layout_nodes, *traced.tensor_nodes, *traced.internal_nodes, *streams]
+                     if name in d.graph.tensors}
+        reference_positions = frozenset(position for position, role in positions.values() if role is not None)
+        roles_at = {base_positions[node]: roles for node, roles in traced.loss_roles.items()}
+        counted = counted_uses(d, optimizer, rank_one_lifts(d, axis, optimizer) if steps == 1 else {})
+        eps = None                  # base_eps / T at the first ratio's build, then held (as `measure`'s base seq)
+        out, rows = {}, set()
+        flags, residues, pooled = _null_flags(d, 1), {}, {}        # the gradients are read at init
+        previous_multipliers = dict(_MULTIPLIERS)
+        try:
+            for ratio in ratios:
+                values = {name: value * (ratio if name == axis else 1) for name, value in base.items()}
+                values.update({name: size for name, size in stack_sizes.items() if name != axis})
+                values[axis] = round(values[axis])
+                acc: dict[tuple[str, str], list[float]] = {}
+                for seed in range(first_seed, first_seed + seeds):
+                    # every pass of this model reuses the first pass's top-k selections
+                    with HeldSelection() as held:
+                        torch.manual_seed(seed)
+                        scale = {**fixed_scale, **values}
+                        model, inputs = _initialised(build_at(values).to(device), example, traced, d, rules, scale,
+                                                     device, init_law)
+                        traced.hold_modes(model.eval())
+                        recorder = _ModuleRecorder(model, inputs, traced, reference_positions)
+                        recorder.run(*inputs)
+                        recorder.loss(roles_at).backward()
+                        batch, T = recorder.rows(roles_at)
+                        rows.add(batch * T)
+                        eps = base_eps / T if eps is None else eps
+                        recorded = {}
+                        for name, (position, role) in positions.items():
+                            xs = _recorded_values(recorder, name, position, role)
+                            recorded[name] = xs
+                            if ("forward", name) not in traced.unobservable:
+                                acc.setdefault(("forward", name), []).append(_rms(xs))
+                                pooled.setdefault(("forward", name), set()).add((ratio, len(xs)))
+                            if ("grad", name) not in traced.unobservable and all(x.grad is not None for x in xs):
+                                acc.setdefault(("grad", name), []).append(batch * T * _rms([x.grad for x in xs], xs))
+                                pooled.setdefault(("grad", name), set()).add((ratio, len(xs)))
+                        before = {name: [x.detach().clone() for x in xs] for name, xs in recorded.items()}
+                        groups = traced.param_groups(model, rules, scale, base_lr, eps, optimizer=optimizer,
+                                                     base_betas=base_betas)
+                        opt = EngineOptimizer(groups)
+                        held_fixed = {name: p.detach().clone() for name, p in model.named_parameters()
+                                      if traced.engine_name(name) in d.unstepped}
+                        for step in range(steps):
+                            opt.zero_grad()
+                            held.rewind()
+                            traced.hold_modes(model.train())
+                            stepper = _ModuleRecorder(model, inputs, traced, reference_positions)
+                            stepper.run(*inputs)
+                            stepper.loss(roles_at).backward()
+                            if counted:
+                                def input_values(t):
+                                    position, role = _structural_position(traced, base_positions, t.name)
+                                    return _recorded_values(stepper, t.name, position, role)
+    
+                                ratios_now = traced.ratios(scale)
+                                # traced modules tie no depth (`trace`), so no use's inputs coincide at init
+                                _verify_use_counts(d.graph, _expected_uses(counted, ratios_now), input_values,
+                                                   lambda dim: round(dim.base_size * dim.size.value(ratios_now)),
+                                                   first=False)
+                            if step == 0:
+                                # per engine parameter, its copies' mean squares by executed stack block (None outside)
+                                layers: dict[str, dict] = {}
+                                for torch_name, p in model.named_parameters():
+                                    if p.grad is not None and traced.engine_name(torch_name) not in d.unstepped:
+>                                       member = stack_member(traced.stack_outside, torch_name)
+                                                 ^^^^^^^^^^^^
+E                                       NameError: name 'stack_member' is not defined
+
+tensor_engine/validate.py:1550: NameError
+___________ test_slices_move_at_their_realised_steps[muon-one-token] ___________
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+float64 = None
+optimizer = Chain(transform=Orthogonal(rank='full', branch='polar', momentum=0.95, memory_class='fixed', form='nesterov', orthogon... memory_class='fixed', moment='entry'), name='muon', memory_clocks=None, gradient_coupled_l2=False, coupled_decay=None)
+tokens = (1, 1), seeds = 8, base_eps = 0.0001, end = 'ratio'
+
+    @pytest.mark.parametrize("optimizer, tokens, seeds, base_eps, end", [
+        (SGD, (2, T), 2, BASE_EPS, "ratio"), (ADAM, (2, T), 2, 10.0, "fill"),
+        (MUON, (1, 1), 8, BASE_EPS, "ratio"),   # one token: a rank-one step with no unit rows
+        (MUON, (2, T), 2, BASE_EPS, "fill")],   # the hidden slice fills singular directions in the polar band
+        ids=["sgd", "adam", "muon-one-token", "muon-tokens"])
+    def test_slices_move_at_their_realised_steps(float64, optimizer, tokens, seeds, base_eps, end):
+        """Measured on the module: the hidden slice's delta moves by the rule times its gradient ratio (SGD: derived; Muon
+        with one token: the bracket's ratio end) or at the rule (Adam with its eps at the hidden slice; Muon over several
+        tokens: the bracket's fill end); the other end lies outside the band."""
+        traced, d, (a, z) = pooled(optimizer, tokens)
+>       found, _ = slopes(Pooled, features(tokens), traced, d, parameterize(d, optimizer), optimizer, ratios=RATIOS,
+                          seeds=seeds, base_eps=base_eps)
+
+tests/test_fused_slices.py:897: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/slope_null.py:36: in slopes
+    results = [module_conformance(build, example, traced, derivation, rules, optimizer, ratios, seeds=seeds,
+tensor_engine/validate.py:1655: in module_conformance
+    data, executed = _module_measure(build, example, traced, derivation, rules, optimizer, axis, executed_ratios,
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+build = <class 'tests.test_fused_slices.Pooled'>
+example = <function features.<locals>.<lambda> at 0x7f7bfe237a60>
+traced = Traced(graph=<tensor_engine.graph.Graph object at 0x7f7bfedb9390>, bases={'width': 8}, base_init={'fused.weight': ('no...d.weight': 'fused.weight', 'pooled.weight': 'pooled.weight', 'inp.weight': 'inp.weight', 'head.weight': 'head.weight'})
+d = Derivation(graph=<tensor_engine.graph.Graph object at 0x7f7bfedb9390>, assumptions=Assumptions(update_alignment='align..., 'weighted=1'), unsettled=(), proof_forms_capped=(), exchanges=(), exchange_certificates=(), uncertified_exchanges={})
+rules = {'fused.weight': Rule(param='fused.weight', shape='n16 x f16', multiplier=1, init_std=n^-1, lr=n^(-1/2), eps=n^(1/2), ...radient spectrum covers the step's (not derived)",), misses=())}, step_share=1, decay_reading=None, decay_readings=())}
+optimizer = Chain(transform=Orthogonal(rank='full', branch='polar', momentum=0.95, memory_class='fixed', form='nesterov', orthogon... memory_class='fixed', moment='entry'), name='muon', memory_clocks=None, gradient_coupled_l2=False, coupled_decay=None)
+axis = 'width', ratios = (2.0, 4.0, 8.0, 16.0), base_lr = 0.001
+base_eps = 0.0001, base_betas = (0.9, 0.99), seeds = 8, steps = 1
+device = 'cpu', stack_sizes = {}, first_seed = 0, init_law = 'gaussian'
+
+    def _module_measure(build: Callable, example: Callable, traced, d: Derivation, rules, optimizer, axis: str,
+                        ratios, *, base_lr: float, base_eps: float, base_betas: tuple[float, float], seeds: int,
+                        steps: int, device, stack_sizes: Mapping[str, int], first_seed: int = 0,
+                        init_law: InitLaw | str = InitLaw.GAUSSIAN):
+        """Measure one scaling axis on fresh instances of the user's module, the other stack axes at ``stack_sizes``:
+        `measure`'s data and `Executed`."""
+        base = {name: traced.bases[name] for name in traced.build_axes}
+        fixed_scale = {name: value for name, value in traced.bases.items() if name not in traced.build_axes}
+    
+        def build_at(values):
+            return build(**values) if traced.build_with_keywords else build(values["width"])
+    
+        base_model = build_at(base)
+        base_positions = _node_positions(_symbolic_trace(base_model, example(base_model)), traced.stack_outside)
+        streams = [stack_stream(prefix) for prefix in traced.stacks if stack_stream(prefix) in traced.graph.tensors]
+        positions = {name: _structural_position(traced, base_positions, name)      # engine tensor -> (position, role)
+                     for name in [*traced.layout_nodes, *traced.tensor_nodes, *traced.internal_nodes, *streams]
+                     if name in d.graph.tensors}
+        reference_positions = frozenset(position for position, role in positions.values() if role is not None)
+        roles_at = {base_positions[node]: roles for node, roles in traced.loss_roles.items()}
+        counted = counted_uses(d, optimizer, rank_one_lifts(d, axis, optimizer) if steps == 1 else {})
+        eps = None                  # base_eps / T at the first ratio's build, then held (as `measure`'s base seq)
+        out, rows = {}, set()
+        flags, residues, pooled = _null_flags(d, 1), {}, {}        # the gradients are read at init
+        previous_multipliers = dict(_MULTIPLIERS)
+        try:
+            for ratio in ratios:
+                values = {name: value * (ratio if name == axis else 1) for name, value in base.items()}
+                values.update({name: size for name, size in stack_sizes.items() if name != axis})
+                values[axis] = round(values[axis])
+                acc: dict[tuple[str, str], list[float]] = {}
+                for seed in range(first_seed, first_seed + seeds):
+                    # every pass of this model reuses the first pass's top-k selections
+                    with HeldSelection() as held:
+                        torch.manual_seed(seed)
+                        scale = {**fixed_scale, **values}
+                        model, inputs = _initialised(build_at(values).to(device), example, traced, d, rules, scale,
+                                                     device, init_law)
+                        traced.hold_modes(model.eval())
+                        recorder = _ModuleRecorder(model, inputs, traced, reference_positions)
+                        recorder.run(*inputs)
+                        recorder.loss(roles_at).backward()
+                        batch, T = recorder.rows(roles_at)
+                        rows.add(batch * T)
+                        eps = base_eps / T if eps is None else eps
+                        recorded = {}
+                        for name, (position, role) in positions.items():
+                            xs = _recorded_values(recorder, name, position, role)
+                            recorded[name] = xs
+                            if ("forward", name) not in traced.unobservable:
+                                acc.setdefault(("forward", name), []).append(_rms(xs))
+                                pooled.setdefault(("forward", name), set()).add((ratio, len(xs)))
+                            if ("grad", name) not in traced.unobservable and all(x.grad is not None for x in xs):
+                                acc.setdefault(("grad", name), []).append(batch * T * _rms([x.grad for x in xs], xs))
+                                pooled.setdefault(("grad", name), set()).add((ratio, len(xs)))
+                        before = {name: [x.detach().clone() for x in xs] for name, xs in recorded.items()}
+                        groups = traced.param_groups(model, rules, scale, base_lr, eps, optimizer=optimizer,
+                                                     base_betas=base_betas)
+                        opt = EngineOptimizer(groups)
+                        held_fixed = {name: p.detach().clone() for name, p in model.named_parameters()
+                                      if traced.engine_name(name) in d.unstepped}
+                        for step in range(steps):
+                            opt.zero_grad()
+                            held.rewind()
+                            traced.hold_modes(model.train())
+                            stepper = _ModuleRecorder(model, inputs, traced, reference_positions)
+                            stepper.run(*inputs)
+                            stepper.loss(roles_at).backward()
+                            if counted:
+                                def input_values(t):
+                                    position, role = _structural_position(traced, base_positions, t.name)
+                                    return _recorded_values(stepper, t.name, position, role)
+    
+                                ratios_now = traced.ratios(scale)
+                                # traced modules tie no depth (`trace`), so no use's inputs coincide at init
+                                _verify_use_counts(d.graph, _expected_uses(counted, ratios_now), input_values,
+                                                   lambda dim: round(dim.base_size * dim.size.value(ratios_now)),
+                                                   first=False)
+                            if step == 0:
+                                # per engine parameter, its copies' mean squares by executed stack block (None outside)
+                                layers: dict[str, dict] = {}
+                                for torch_name, p in model.named_parameters():
+                                    if p.grad is not None and traced.engine_name(torch_name) not in d.unstepped:
+>                                       member = stack_member(traced.stack_outside, torch_name)
+                                                 ^^^^^^^^^^^^
+E                                       NameError: name 'stack_member' is not defined
+
+tensor_engine/validate.py:1550: NameError
+____________ test_slices_move_at_their_realised_steps[muon-tokens] _____________
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+float64 = None
+optimizer = Chain(transform=Orthogonal(rank='full', branch='polar', momentum=0.95, memory_class='fixed', form='nesterov', orthogon... memory_class='fixed', moment='entry'), name='muon', memory_clocks=None, gradient_coupled_l2=False, coupled_decay=None)
+tokens = (2, 4), seeds = 2, base_eps = 0.0001, end = 'fill'
+
+    @pytest.mark.parametrize("optimizer, tokens, seeds, base_eps, end", [
+        (SGD, (2, T), 2, BASE_EPS, "ratio"), (ADAM, (2, T), 2, 10.0, "fill"),
+        (MUON, (1, 1), 8, BASE_EPS, "ratio"),   # one token: a rank-one step with no unit rows
+        (MUON, (2, T), 2, BASE_EPS, "fill")],   # the hidden slice fills singular directions in the polar band
+        ids=["sgd", "adam", "muon-one-token", "muon-tokens"])
+    def test_slices_move_at_their_realised_steps(float64, optimizer, tokens, seeds, base_eps, end):
+        """Measured on the module: the hidden slice's delta moves by the rule times its gradient ratio (SGD: derived; Muon
+        with one token: the bracket's ratio end) or at the rule (Adam with its eps at the hidden slice; Muon over several
+        tokens: the bracket's fill end); the other end lies outside the band."""
+        traced, d, (a, z) = pooled(optimizer, tokens)
+>       found, _ = slopes(Pooled, features(tokens), traced, d, parameterize(d, optimizer), optimizer, ratios=RATIOS,
+                          seeds=seeds, base_eps=base_eps)
+
+tests/test_fused_slices.py:897: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/slope_null.py:36: in slopes
+    results = [module_conformance(build, example, traced, derivation, rules, optimizer, ratios, seeds=seeds,
+tensor_engine/validate.py:1655: in module_conformance
+    data, executed = _module_measure(build, example, traced, derivation, rules, optimizer, axis, executed_ratios,
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+build = <class 'tests.test_fused_slices.Pooled'>
+example = <function features.<locals>.<lambda> at 0x7f7c3239bf60>
+traced = Traced(graph=<tensor_engine.graph.Graph object at 0x7f7bfdfb03d0>, bases={'width': 8}, base_init={'fused.weight': ('no...d.weight': 'fused.weight', 'pooled.weight': 'pooled.weight', 'inp.weight': 'inp.weight', 'head.weight': 'head.weight'})
+d = Derivation(graph=<tensor_engine.graph.Graph object at 0x7f7bfdfb03d0>, assumptions=Assumptions(update_alignment='align..., 'weighted=1'), unsettled=(), proof_forms_capped=(), exchanges=(), exchange_certificates=(), uncertified_exchanges={})
+rules = {'fused.weight': Rule(param='fused.weight', shape='n16 x f16', multiplier=1, init_std=n^-1, lr=n^(-1/2), eps=n^(1/2), ...radient spectrum covers the step's (not derived)",), misses=())}, step_share=1, decay_reading=None, decay_readings=())}
+optimizer = Chain(transform=Orthogonal(rank='full', branch='polar', momentum=0.95, memory_class='fixed', form='nesterov', orthogon... memory_class='fixed', moment='entry'), name='muon', memory_clocks=None, gradient_coupled_l2=False, coupled_decay=None)
+axis = 'width', ratios = (2.0, 4.0, 8.0, 16.0), base_lr = 0.001
+base_eps = 0.0001, base_betas = (0.9, 0.99), seeds = 2, steps = 1
+device = 'cpu', stack_sizes = {}, first_seed = 0, init_law = 'gaussian'
+
+    def _module_measure(build: Callable, example: Callable, traced, d: Derivation, rules, optimizer, axis: str,
+                        ratios, *, base_lr: float, base_eps: float, base_betas: tuple[float, float], seeds: int,
+                        steps: int, device, stack_sizes: Mapping[str, int], first_seed: int = 0,
+                        init_law: InitLaw | str = InitLaw.GAUSSIAN):
+        """Measure one scaling axis on fresh instances of the user's module, the other stack axes at ``stack_sizes``:
+        `measure`'s data and `Executed`."""
+        base = {name: traced.bases[name] for name in traced.build_axes}
+        fixed_scale = {name: value for name, value in traced.bases.items() if name not in traced.build_axes}
+    
+        def build_at(values):
+            return build(**values) if traced.build_with_keywords else build(values["width"])
+    
+        base_model = build_at(base)
+        base_positions = _node_positions(_symbolic_trace(base_model, example(base_model)), traced.stack_outside)
+        streams = [stack_stream(prefix) for prefix in traced.stacks if stack_stream(prefix) in traced.graph.tensors]
+        positions = {name: _structural_position(traced, base_positions, name)      # engine tensor -> (position, role)
+                     for name in [*traced.layout_nodes, *traced.tensor_nodes, *traced.internal_nodes, *streams]
+                     if name in d.graph.tensors}
+        reference_positions = frozenset(position for position, role in positions.values() if role is not None)
+        roles_at = {base_positions[node]: roles for node, roles in traced.loss_roles.items()}
+        counted = counted_uses(d, optimizer, rank_one_lifts(d, axis, optimizer) if steps == 1 else {})
+        eps = None                  # base_eps / T at the first ratio's build, then held (as `measure`'s base seq)
+        out, rows = {}, set()
+        flags, residues, pooled = _null_flags(d, 1), {}, {}        # the gradients are read at init
+        previous_multipliers = dict(_MULTIPLIERS)
+        try:
+            for ratio in ratios:
+                values = {name: value * (ratio if name == axis else 1) for name, value in base.items()}
+                values.update({name: size for name, size in stack_sizes.items() if name != axis})
+                values[axis] = round(values[axis])
+                acc: dict[tuple[str, str], list[float]] = {}
+                for seed in range(first_seed, first_seed + seeds):
+                    # every pass of this model reuses the first pass's top-k selections
+                    with HeldSelection() as held:
+                        torch.manual_seed(seed)
+                        scale = {**fixed_scale, **values}
+                        model, inputs = _initialised(build_at(values).to(device), example, traced, d, rules, scale,
+                                                     device, init_law)
+                        traced.hold_modes(model.eval())
+                        recorder = _ModuleRecorder(model, inputs, traced, reference_positions)
+                        recorder.run(*inputs)
+                        recorder.loss(roles_at).backward()
+                        batch, T = recorder.rows(roles_at)
+                        rows.add(batch * T)
+                        eps = base_eps / T if eps is None else eps
+                        recorded = {}
+                        for name, (position, role) in positions.items():
+                            xs = _recorded_values(recorder, name, position, role)
+                            recorded[name] = xs
+                            if ("forward", name) not in traced.unobservable:
+                                acc.setdefault(("forward", name), []).append(_rms(xs))
+                                pooled.setdefault(("forward", name), set()).add((ratio, len(xs)))
+                            if ("grad", name) not in traced.unobservable and all(x.grad is not None for x in xs):
+                                acc.setdefault(("grad", name), []).append(batch * T * _rms([x.grad for x in xs], xs))
+                                pooled.setdefault(("grad", name), set()).add((ratio, len(xs)))
+                        before = {name: [x.detach().clone() for x in xs] for name, xs in recorded.items()}
+                        groups = traced.param_groups(model, rules, scale, base_lr, eps, optimizer=optimizer,
+                                                     base_betas=base_betas)
+                        opt = EngineOptimizer(groups)
+                        held_fixed = {name: p.detach().clone() for name, p in model.named_parameters()
+                                      if traced.engine_name(name) in d.unstepped}
+                        for step in range(steps):
+                            opt.zero_grad()
+                            held.rewind()
+                            traced.hold_modes(model.train())
+                            stepper = _ModuleRecorder(model, inputs, traced, reference_positions)
+                            stepper.run(*inputs)
+                            stepper.loss(roles_at).backward()
+                            if counted:
+                                def input_values(t):
+                                    position, role = _structural_position(traced, base_positions, t.name)
+                                    return _recorded_values(stepper, t.name, position, role)
+    
+                                ratios_now = traced.ratios(scale)
+                                # traced modules tie no depth (`trace`), so no use's inputs coincide at init
+                                _verify_use_counts(d.graph, _expected_uses(counted, ratios_now), input_values,
+                                                   lambda dim: round(dim.base_size * dim.size.value(ratios_now)),
+                                                   first=False)
+                            if step == 0:
+                                # per engine parameter, its copies' mean squares by executed stack block (None outside)
+                                layers: dict[str, dict] = {}
+                                for torch_name, p in model.named_parameters():
+                                    if p.grad is not None and traced.engine_name(torch_name) not in d.unstepped:
+>                                       member = stack_member(traced.stack_outside, torch_name)
+                                                 ^^^^^^^^^^^^
+E                                       NameError: name 'stack_member' is not defined
+
+tensor_engine/validate.py:1550: NameError
+_______________________ test_measured_gauge_equivalence ________________________
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+float64 = None
+
+    def test_measured_gauge_equivalence(float64):
+        """On the module at widths 16..128 (the calibrated seed-set band): the absorbed and the `free=` rules
+        give the same logits, seed by seed, at the engine's exponents; the final norm's output and gain gradient move by
+        the placement's n^-1 between them, as derived. A wrong rule (the gain at its free-rule init and lr, no multiplier)
+        puts the logits outside the band."""
+        default, free = traced(widths=(16, 32)), traced(HEAD, widths=(16, 32))
+>       absorbed, freed = measured(default), measured(free)
+                          ^^^^^^^^^^^^^^^^^
+
+tests/test_tied_head_gauge.py:361: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_tied_head_gauge.py:349: in measured
+    found, hidden = slopes(lambda w: TiedHead(w), example, model, d, rules or parameterize(d, ADAM), ADAM,
+tests/slope_null.py:36: in slopes
+    results = [module_conformance(build, example, traced, derivation, rules, optimizer, ratios, seeds=seeds,
+tensor_engine/validate.py:1655: in module_conformance
+    data, executed = _module_measure(build, example, traced, derivation, rules, optimizer, axis, executed_ratios,
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+build = <function measured.<locals>.<lambda> at 0x7feea8969760>
+example = <function example at 0x7feeab2c0220>
+traced = Traced(graph=<tensor_engine.graph.Graph object at 0x7fee94426970>, bases={'width': 16}, base_init={'emb.weight': ('nor...={}, use_names={'emb.weight': 'emb.weight', 'fc1.weight': 'fc1.weight', 'fc2.weight': 'fc2.weight', 'lm': 'lm.weight'})
+d = Derivation(graph=<tensor_engine.graph.Graph object at 0x7fee94426970>, assumptions=Assumptions(update_alignment='align..., 'weighted=1'), unsettled=(), proof_forms_capped=(), exchanges=(), exchange_certificates=(), uncertified_exchanges={})
+rules = {'emb.weight': Rule(param='emb.weight', shape='n16 x f2', multiplier=1, init_std=1, lr=1, eps=n^-1, weight_decay=1, on...stationarity', 'decay equilibrium'), issues=(), misses=())}, step_share=1, decay_reading=None, decay_readings=()), ...}
+optimizer = Chain(transform=Elementwise(power=1, damped=True, memory_class='slow', moment='entry'), vectors=Elementwise(power=1, d..., memory_class='slow', moment='entry'), name='adam', memory_clocks=None, gradient_coupled_l2=False, coupled_decay=None)
+axis = 'width', ratios = (1.0, 2.0, 4.0, 8.0), base_lr = 0.001
+base_eps = 0.0001, base_betas = (0.9, 0.99), seeds = 2, steps = 1
+device = 'cpu', stack_sizes = {}, first_seed = 0, init_law = 'gaussian'
+
+    def _module_measure(build: Callable, example: Callable, traced, d: Derivation, rules, optimizer, axis: str,
+                        ratios, *, base_lr: float, base_eps: float, base_betas: tuple[float, float], seeds: int,
+                        steps: int, device, stack_sizes: Mapping[str, int], first_seed: int = 0,
+                        init_law: InitLaw | str = InitLaw.GAUSSIAN):
+        """Measure one scaling axis on fresh instances of the user's module, the other stack axes at ``stack_sizes``:
+        `measure`'s data and `Executed`."""
+        base = {name: traced.bases[name] for name in traced.build_axes}
+        fixed_scale = {name: value for name, value in traced.bases.items() if name not in traced.build_axes}
+    
+        def build_at(values):
+            return build(**values) if traced.build_with_keywords else build(values["width"])
+    
+        base_model = build_at(base)
+        base_positions = _node_positions(_symbolic_trace(base_model, example(base_model)), traced.stack_outside)
+        streams = [stack_stream(prefix) for prefix in traced.stacks if stack_stream(prefix) in traced.graph.tensors]
+        positions = {name: _structural_position(traced, base_positions, name)      # engine tensor -> (position, role)
+                     for name in [*traced.layout_nodes, *traced.tensor_nodes, *traced.internal_nodes, *streams]
+                     if name in d.graph.tensors}
+        reference_positions = frozenset(position for position, role in positions.values() if role is not None)
+        roles_at = {base_positions[node]: roles for node, roles in traced.loss_roles.items()}
+        counted = counted_uses(d, optimizer, rank_one_lifts(d, axis, optimizer) if steps == 1 else {})
+        eps = None                  # base_eps / T at the first ratio's build, then held (as `measure`'s base seq)
+        out, rows = {}, set()
+        flags, residues, pooled = _null_flags(d, 1), {}, {}        # the gradients are read at init
+        previous_multipliers = dict(_MULTIPLIERS)
+        try:
+            for ratio in ratios:
+                values = {name: value * (ratio if name == axis else 1) for name, value in base.items()}
+                values.update({name: size for name, size in stack_sizes.items() if name != axis})
+                values[axis] = round(values[axis])
+                acc: dict[tuple[str, str], list[float]] = {}
+                for seed in range(first_seed, first_seed + seeds):
+                    # every pass of this model reuses the first pass's top-k selections
+                    with HeldSelection() as held:
+                        torch.manual_seed(seed)
+                        scale = {**fixed_scale, **values}
+                        model, inputs = _initialised(build_at(values).to(device), example, traced, d, rules, scale,
+                                                     device, init_law)
+                        traced.hold_modes(model.eval())
+                        recorder = _ModuleRecorder(model, inputs, traced, reference_positions)
+                        recorder.run(*inputs)
+                        recorder.loss(roles_at).backward()
+                        batch, T = recorder.rows(roles_at)
+                        rows.add(batch * T)
+                        eps = base_eps / T if eps is None else eps
+                        recorded = {}
+                        for name, (position, role) in positions.items():
+                            xs = _recorded_values(recorder, name, position, role)
+                            recorded[name] = xs
+                            if ("forward", name) not in traced.unobservable:
+                                acc.setdefault(("forward", name), []).append(_rms(xs))
+                                pooled.setdefault(("forward", name), set()).add((ratio, len(xs)))
+                            if ("grad", name) not in traced.unobservable and all(x.grad is not None for x in xs):
+                                acc.setdefault(("grad", name), []).append(batch * T * _rms([x.grad for x in xs], xs))
+                                pooled.setdefault(("grad", name), set()).add((ratio, len(xs)))
+                        before = {name: [x.detach().clone() for x in xs] for name, xs in recorded.items()}
+                        groups = traced.param_groups(model, rules, scale, base_lr, eps, optimizer=optimizer,
+                                                     base_betas=base_betas)
+                        opt = EngineOptimizer(groups)
+                        held_fixed = {name: p.detach().clone() for name, p in model.named_parameters()
+                                      if traced.engine_name(name) in d.unstepped}
+                        for step in range(steps):
+                            opt.zero_grad()
+                            held.rewind()
+                            traced.hold_modes(model.train())
+                            stepper = _ModuleRecorder(model, inputs, traced, reference_positions)
+                            stepper.run(*inputs)
+                            stepper.loss(roles_at).backward()
+                            if counted:
+                                def input_values(t):
+                                    position, role = _structural_position(traced, base_positions, t.name)
+                                    return _recorded_values(stepper, t.name, position, role)
+    
+                                ratios_now = traced.ratios(scale)
+                                # traced modules tie no depth (`trace`), so no use's inputs coincide at init
+                                _verify_use_counts(d.graph, _expected_uses(counted, ratios_now), input_values,
+                                                   lambda dim: round(dim.base_size * dim.size.value(ratios_now)),
+                                                   first=False)
+                            if step == 0:
+                                # per engine parameter, its copies' mean squares by executed stack block (None outside)
+                                layers: dict[str, dict] = {}
+                                for torch_name, p in model.named_parameters():
+                                    if p.grad is not None and traced.engine_name(torch_name) not in d.unstepped:
+>                                       member = stack_member(traced.stack_outside, torch_name)
+                                                 ^^^^^^^^^^^^
+E                                       NameError: name 'stack_member' is not defined
+
+tensor_engine/validate.py:1550: NameError
+___________________ test_execution_behaviour_matches_golden ____________________
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+    def test_execution_behaviour_matches_golden():
+        [(path, dump)] = behaviour_dump.golden_files("execution").items()
+>       assert_matches_golden(path, dump)
+
+tests/test_behaviour_dump_execution.py:8: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+path = PosixPath('/home/user/Tensor-Engine/tests/golden/execution.txt')
+dump = <function execution at 0x7feeccc42d40>
+
+    def assert_matches_golden(path, dump):
+        update = "execution --update" if path.parent == behaviour_dump.GOLDEN else f"derivation --update --only {path.stem}"
+        golden = path.read_text(encoding="utf-8") if path.exists() else ""
+        now = dump()
+        assert not re.findall(r"^.*\bERROR\b.*$", now, re.M), f"{path.name} dump records a failure"
+        if now != golden:
+            diff = list(difflib.unified_diff(golden.splitlines(), now.splitlines(), "golden", "now", lineterm="", n=1))
+            changed = sum(1 for line in diff if line.startswith(("+", "-")) and not line.startswith(("+++", "---")))
+>           pytest.fail(f"{path.name} dump differs from its golden ({changed} lines); regenerate with "
+                        f"`python tools/behaviour_dump.py {update}` if intended:\n"
+                        + "\n".join(line[:300] for line in diff[:80]))
+E           Failed: execution.txt dump differs from its golden (6514 lines); regenerate with `python tools/behaviour_dump.py execution --update` if intended:
+E           --- golden
+E           +++ now
+E           @@ -1927,5 +1927,5 @@
+E              group name='unembed__0' lr='0.005' transform=Identity(memory_class='slow') sphere=False per='matrix' step='raw' side='in' out_ndim=1
+E           -  logits sum=14.541103596100584 abs=290.34199763298966 head=[1.7237281799316406 0.20201876759529114 -0.514183521270752 0.004352282267063856 -0.17948825657367706 0.514625608921051]
+E           -  train losses 3.379909038543701 3.3305816650390625 3.2382593154907227
+E           -  param embed__0 sum=32.93999626967707 abs=829.1453706868633
+E           +  logits sum=14.541110733291134 abs=290.3419984446373 head=[1.7237282991409302 0.20201866328716278 -0.5141836404800415 0.004352297633886337 -0.17948824167251587 0.5146255493164062]
+E           +  train losses 3.379909038543701 3.3305816650390625 3.2382595539093018
+E           +  param embed__0 sum=32.93999615532812 abs=829.1453705627937
+E              param ln_attn__0 sum=31.989771366119385 abs=31.989771366119385
+E           @@ -1933,11 +1933,11 @@
+E              param ln_attn__2 sum=32.0170156955719 abs=32.0170156955719
+E           -  param W_q__0 sum=-1.035372296726564 abs=144.90597048067139
+E           -  param W_q__1 sum=-5.745521220189403 abs=140.90495677870058
+E           -  param W_q__2 sum=-6.025467517469224 abs=137.57841711611036
+E           -  param W_k__0 sum=0.16422963735885787 abs=143.32988130080275
+E           -  param W_k__1 sum=-10.099349426451226 abs=151.51746059157085
+E           -  param W_k__2 sum=5.305959437697311 abs=145.25201916096557
+E           -  param W_v__0 sum=-0.2764028978708666 abs=144.381153783208
+E           -  param W_v__1 sum=-3.809849747682165 abs=147.05120256623923
+E           -  param W_v__2 sum=-2.0010495209135115 abs=137.8989586122625
+E           +  param W_q__0 sum=-1.0353723526059184 abs=144.90597052880912
+E           +  param W_q__1 sum=-5.745521226213896 abs=140.90495679898595
+E           +  param W_q__2 sum=-6.025467513161857 abs=137.57841705120882
+E           +  param W_k__0 sum=0.16422971237352613 abs=143.3298814508189
+E           +  param W_k__1 sum=-10.099349426694971 abs=151.51746048003406
+E           +  param W_k__2 sum=5.305959428864298 abs=145.25201919555548
+E           +  param W_v__0 sum=-0.27640290050476324 abs=144.38115369378647
+E           +  param W_v__1 sum=-3.8098496856400743 abs=147.05120262363926
+E           +  param W_v__2 sum=-2.0010495134920347 abs=137.89895854191855
+E              param q_norm__0 sum=7.9950918555259705 abs=7.9950918555259705
+E           @@ -1948,19 +1948,19 @@
+E              param k_norm__2 sum=8.000371217727661 abs=8.000371217727661
+E           -  param W_o__0 sum=-13.641458571248222 abs=146.41345068934606
+E           -  param W_o__1 sum=3.9672491519886535 abs=149.87781426441506
+E           -  param W_o__2 sum=-2.4711434580749483 abs=148.04067159858096
+E           +  param W_o__0 sum=-13.641458579804748 abs=146.4134507579729
+E           +  param W_o__1 sum=3.9672490700904746 abs=149.87781435551005
+E           +  param W_o__2 sum=-2.471143361661234 abs=148.0406715055724
+E              param ln_mlp__0 sum=31.999761164188385 abs=31.999761164188385
+E              param ln_mlp__1 sum=32.02521711587906 abs=32.02521711587906
+E           -  param ln_mlp__2 sum=32.01495814323425 abs=32.01495814323425
+E           -  param W_gate__0 sum=2.44427696297862 abs=289.25228950925884
+E           -  param W_gate__1 sum=1.345771865657298 abs=290.14855311876454
+E           -  param W_gate__2 sum=-10.610949345332301 abs=291.7432929771812
+E           -  param W_up__0 sum=-11.136531452374129 abs=280.7657615680341
+E           -  param W_up__1 sum=5.485150210908614 abs=288.2064516321989
+E           -  param W_up__2 sum=-1.0392550650831254 abs=292.09646594229343
+E           -  param W_down__0 sum=-10.471137428103248 abs=209.0607194615004
+E           -  param W_down__1 sum=-15.714228371860372 abs=199.42399908679727
+E           -  param W_down__2 sum=3.4378027706989087 abs=204.80630017910153
+E           -  param ln_f__0 sum=31.988238513469696 abs=31.988238513469696
+E           -  param unembed__0 sum=1.9627997276202223 abs=104.65818516403124
+E           +  param ln_mlp__2 sum=32.0149582028389 abs=32.0149582028389
+E           +  param W_gate__0 sum=2.444276931058994 abs=289.25228961155153
+E           +  param W_gate__1 sum=1.3457716705306666 abs=290.14855303087097
+E           +  param W_gate__2 sum=-10.610949384424202 abs=291.7432929672914
+E           +  param W_up__0 sum=-11.136531441056832 abs=280.76576169370037
+E           +  param W_up__1 sum=5.485150235312176 abs=288.2064516715036
+E           +  param W_up__2 sum=-1.0392550880278577 abs=292.0964658668381
+E           +  param W_down__0 sum=-10.471137432687101 abs=209.06071970098128
+E           +  param W_down__1 sum=-15.714228380138593 abs=199.4239990502556
+E           +  param W_down__2 sum=3.437802839500364 abs=204.80630010768073
+E           +  param ln_f__0 sum=31.98823857307434 abs=31.98823857307434
+E           +  param unembed__0 sum=1.9627997713978402 abs=104.65818521840265
+E            --- deep_modern/adam/mup
+E           @@ -2002,28 +2002,28 @@
+E              group name='unembed__0' lr='0.005' eps='1e-08' transform=Elementwise(power=1, damped=True, memory_class='slow', moment='entry') sphere=False per='matrix' step='raw' side='in' out_ndim=1
+E           -  logits sum=14.541103596100584 abs=290.34199763298966 head=[1.7237281799316406 0.20201876759529114 -0.514183521270752 0.004352282267063856 -0.17948825657367706 0.514625608921051]
+E           +  logits sum=14.541110733291134 abs=290.3419984446373 head=[1.7237282991409302 0.20201866328716278 -0.5141836404800415 0.004352297633886337 -0.17948824167251587 0.5146255493164062]
+E              rec embed sum=21.05362588504795 abs=411.3151007028064 head=[0.6920091509819031 0.11241118609905243 2.567232847213745 -1.6964744329452515 0.4668835401535034 -0.49871477484703064]
+E              rec stream sum=21.05362588504795 abs=411.3151007028064 head=[0.6920091509819031 0.11241118609905243 2.567232847213745 -1.6964744329452515 0.4668835401535034 -0.49871477484703064]
+E           -  rec ln_attn sum=15.026798519073054 abs=413.72173070465215 head=[0.6299528479576111 0.10233065485954285 2.33701491355896 -1.5443421602249146 0.42501550912857056 -0.45399224758148193] | sum=20.73202001862228 abs=409.6331929694861 head=[0.9492473602294922 1.235048770904541 1.8471673727035522 -1.4489
+E           -  rec W_q sum=18.507601578487083 abs=447.0088118694257 head=[-1.3461872339248657 -1.7253258228302002 0.01998959854245186 -0.5185667276382446 0.08683238923549652 0.2399318963289261] | sum=41.10187436826527 abs=395.0882090218365 head=[-0.12155815958976746 -0.5414241552352905 0.8000457882881165 -0.372
+E           -  rec W_k sum=24.89187689847313 abs=436.8765631180722 head=[-1.2960948944091797 0.6433311700820923 1.3755372762680054 0.6546169519424438 3.5829718112945557 0.2045784443616867] | sum=39.462804480455816 abs=428.72679357230663 head=[1.230725646018982 -2.517982006072998 -0.21173495054244995 -0.81993460
+E           -  rec W_v sum=27.73547217651503 abs=426.2699084582855 head=[0.6255398988723755 0.5748914480209351 -0.17369727790355682 0.37582722306251526 -0.251064270734787 0.6959854960441589] | sum=-6.998324798885733 abs=401.31130087701604 head=[0.24170123040676117 -0.2720092236995697 1.001420497894287 0.3412118
+E           -  rec q_norm sum=18.34758168552071 abs=425.25601434288546 head=[-1.535033941268921 -1.9673590660095215 0.022793792188167572 -0.5913126468658447 0.09901346266269684 0.27359017729759216] | sum=48.89902643475216 abs=418.9915317763807 head=[-0.1572830229997635 -0.7005438804626465 1.0351721048355103 -0.
+E           -  rec k_norm sum=13.831677784211934 abs=421.02982440404594 head=[-0.8523370027542114 0.42306700348854065 0.9045798778533936 0.4304887354373932 2.356231451034546 0.13453473150730133] | sum=33.88225102494471 abs=418.5733120527584 head=[1.0823109149932861 -2.2143354415893555 -0.1862015724182129 -0.721
+E           -  rec q_rope sum=-7.232646061107516 abs=422.4670479912311 head=[-1.535033941268921 -1.9673590660095215 0.022793792188167572 -0.5913126468658447 0.09901346266269684 0.27359017729759216] | sum=53.744464714080095 abs=418.9321130719036 head=[-0.1572830229997635 -0.7005438804626465 1.0351721048355103 -0
+
+tests/test_behaviour_dump.py:28: Failed
+=============================== warnings summary ===============================
+tests/test_first_step_mhc_latent.py::test_a_statistic_of_positive_per_use_factors_is_derived_from_the_latent[adam-mixed_biased_written]
+tests/test_tp_reference.py::test_mlp_rows_are_compares_at_a_small_limit[sgd]
+tests/test_tp_clamped_norm.py::test_clamped_norm_limit_matches_finite_width
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+tests/test_liveness.py::test_demand_matches_autograd[0-conv1d_same_even_dilated]
+  /home/user/Tensor-Engine/tensor_engine/torch_ops.py:107: UserWarning: Using padding='same' with even kernel lengths and odd dilation may require a zero-padded copy of the input be created (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/native/Convolution.cpp:1104.)
+    return convolve(x, weight, stride=stride, padding=padding, dilation=dilation, groups=groups) * factor
+
+tests/test_rule_findings.py::test_direct_readers_decide_the_concat_slices[zero-sgd]
+  /home/user/Tensor-Engine/tests/slope_null.py:29: RuntimeWarning: divide by zero encountered in log
+    return float(np.polyfit(np.log(xs), np.log(ys), 1)[0])
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 1
+=========================== short test summary info ============================
+FAILED tests/test_tp_reference.py::test_a_common_part_below_the_particle_floor_is_a_nondegeneracy_row[sgd]
+FAILED tests/test_fused_slices.py::test_fused_projection_is_the_separate_rule_up_to_exchanges
+FAILED tests/test_fused_slices.py::test_starved_value_slice_moves_the_stream_less_than_the_separate_one
+FAILED tests/test_fused_slices.py::test_slices_move_at_their_realised_steps[sgd]
+FAILED tests/test_fused_slices.py::test_slices_move_at_their_realised_steps[adam]
+FAILED tests/test_fused_slices.py::test_slices_move_at_their_realised_steps[muon-one-token]
+FAILED tests/test_fused_slices.py::test_slices_move_at_their_realised_steps[muon-tokens]
+FAILED tests/test_tied_head_gauge.py::test_measured_gauge_equivalence - NameE...
+FAILED tests/test_behaviour_dump_execution.py::test_execution_behaviour_matches_golden
+=========== 9 failed, 2441 passed, 5 warnings in 2045.52s (0:34:05) ============
