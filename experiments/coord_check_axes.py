@@ -314,6 +314,7 @@ class Fit:
     seed_slopes: tuple = ()
     steps: tuple = ()                 # slope over each consecutive pair of ratios, on the seed-mean
     share: float = 1.0                # the seeds' effective share (`validate.effective_share`)
+    varying: bool = False             # read pooled (`validate.Check.pooled`)
 
     @property
     def last(self):
@@ -323,7 +324,7 @@ class Fit:
         """The slope against ``predicted`` as a `validate.Check`, its standard error that of the seeds' slopes."""
         n = len(self.seed_slopes)
         se = float(np.std(self.seed_slopes, ddof=1) / math.sqrt(n))
-        return validate.Check("delta", name, predicted, self.slope, se, n, share=self.share)
+        return validate.Check("delta", name, predicted, self.slope, se, n, share=self.share, pooled=self.varying)
 
 
 PASS, FAIL, UNDERPOWERED = "pass", "fail", "underpowered"
@@ -366,7 +367,7 @@ def fit_module(by_ratio, *, varying: bool):
     seed_slopes = tuple(validate.seed_slopes(np.log(np.array(ratios, dtype=float)), values, 1, varying=varying))
     return Fit("fit", float(np.mean(seed_slopes)), seed_slopes,
                tuple(slope(ratios[i:i + 2], mean[i:i + 2]) for i in range(len(ratios) - 1)),
-               validate.effective_share(values, 1, varying=varying))
+               validate.effective_share(values, 1, varying=varying), varying)
 
 
 def pooled(records, quantity):

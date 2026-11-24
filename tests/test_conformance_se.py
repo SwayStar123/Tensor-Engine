@@ -101,6 +101,17 @@ def test_each_reading_is_centred_at_its_level_in_its_regime(entries, scale, vary
     assert off_by_one.tolist() == [1.0]
 
 
+@pytest.mark.slow
+def test_the_pooled_reading_s_tails_run_above_the_level_under_a_shared_seed_scale():
+    """Why a pooled row is marked (`Check.pooled`, `POOLED_TAILS`): pooled copies varying along the axis and a seed
+    scale shared across the depths (log-sd 1, the 99th percentile of real rows), 48 seeds, 200000 runs. At 1e-3 the
+    pooled reading fails above the level by more than 3.5 binomial sd; at 1e-3 and the split level 1.25e-4 below 2x
+    it."""
+    runs, levels = 200000, np.array([1e-3, 1.25e-4])
+    rate = _read(lambda rng, n, e: _law(rng, n, e, True, 1.0), True, runs, levels=tuple(levels))[1]
+    assert rate[0] > levels[0] + 3.5 * math.sqrt(levels[0] / runs) and (rate < 2 * levels).all(), rate / levels
+
+
 def test_the_paired_slope_leaves_its_regime_when_pooled_copies_vary():
     """Where a row's pooled copies vary along the axis the paired per-seed slope is biased by half the slope over log L
     of E log(chi2_L / L) = psi(L/2) - log(L/2), so it fails the gate far above ERROR_RATE (why such rows take the seeds'

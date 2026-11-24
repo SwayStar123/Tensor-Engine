@@ -17,8 +17,9 @@ Verdicts (h the half-width; |X| is X's size on the side a derived bound closes, 
 Sequential seeds: a run is measured in seed blocks up to `LOOKS` (cumulative counts) and stops at the first look at
 which no quantity is unresolved; a quantity's verdict is the one of its first resolving look. Error accounting:
 Bonferroni over the run's quantities and over every look of the fixed maximum `LOOKS` (level
-``alpha / (quantities x looks)`` at each), so seed noise fires a run whose deviations are all inside the band with
-probability at most ``alpha`` whatever the stopping.
+``alpha / (quantities x looks)`` at each), so seed noise fires a run whose paired quantities' deviations are all inside
+the band with probability at most ``alpha`` whatever the stopping. A pooled quantity's (`SlopeStat.varying`) tails run
+above its level (`validate.POOLED_TAILS`): its verdict is flagged ``calibrated=False`` and the bound does not cover it.
 The tolerance band is the empirical (1 - alpha) quantile of run excesses (the least band at which the sequential
 procedure does not fire, `excess`) on the calibration half of the conformance cases (`split`, `calibrate`): a heuristic
 never chosen by hand, its false-positive rate reported with a Clopper-Pearson interval (`rates`) and measured on the
@@ -145,7 +146,7 @@ class _Block:
     x: tuple[float, ...]
     rejected: dict
     skipped: dict
-    nulls: Mapping
+    nulls: validate.NullCheck
     varying: frozenset
 
 
@@ -275,13 +276,13 @@ class Verdict:
     half_width: float | None    # its Student-t half-width at the per-quantity, per-look level
     tolerance: float
     reason: str | None = None
-    calibrated: bool = True     # the quantity's axis and optimizer are ones the band was calibrated on
+    calibrated: bool = True     # its axis and optimizer are ones the band was calibrated on, and it reads paired
     seeds: int | None = None    # the seeds of the deciding (or last available) look
     side: str | None = None     # a derived bound's open side (`SlopeStat.side`)
 
     def __str__(self) -> str:
         flag = ("" if self.side is None else f" [{self.side} bound]") + ("" if self.calibrated else
-                                                                         " [uncalibrated axis or optimizer]")
+                                                                         " [uncalibrated: axis, optimizer or pooled]")
         if self.reason is not None:
             return f"{self.verdict:12s} {self.quantity:7s} {self.name:16s} step {self.step}: {self.reason}{flag}"
         return (f"{self.verdict:12s} {self.quantity:7s} {self.name:16s} step {self.step} engine {self.engine:+.2f} "
@@ -319,7 +320,7 @@ class Gate:
         return any(v.verdict == "unresolved" and v.seeds < self.looks[-1] for v in self.judge(stats))
 
     def calibrated(self, s: SlopeStat) -> bool:
-        return s.axis in self.axes and s.optimizer in self.optimizers
+        return s.axis in self.axes and s.optimizer in self.optimizers and not s.varying
 
     def _one(self, s: SlopeStat, level: float) -> Verdict:
         calibrated = self.calibrated(s)

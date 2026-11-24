@@ -194,6 +194,9 @@ class Check:
     undetermined: str | None = None     # why the derivation has no exponent over the range (engine NaN); never passes
     uncalibrated: str | None = None     # finite-window null missing: measurement only, no agreement/separation gate
     share: float = 1.0      # the seeds' effective share (`fit`): the margin's Student t has share n - 1 df at n seeds
+    # its seeds pool a copy count varying along the axis (`seed_slopes`): its tails are not calibrated at the level
+    # (`POOLED_TAILS`), so neither its failure nor its pass is at the nominal level
+    pooled: bool = False
 
     @property
     def error(self) -> float:
@@ -298,7 +301,8 @@ class Check:
         elif self.bound is not None:
             side = f" ({self.bound.side} bound)" + (f" [`{self.bound.stated.name}`]" if self.bound.stated else "")
         return (f"{self.quantity:7s} {self.name:16s} engine {self.engine:+.2f} measured {self.measured:+.2f} "
-                f"se {self.se:.3f}{side}" + (f" (uncalibrated: {self.uncalibrated})" if self.uncalibrated else ""))
+                f"se {self.se:.3f}{side}" + (f" (uncalibrated: {self.uncalibrated})" if self.uncalibrated else "")
+                + (f" (pooled: {POOLED_TAILS})" if self.pooled else ""))
 
 
 def n_tests(checks: Sequence[Check]) -> int:
@@ -310,7 +314,8 @@ def gate(checks: Sequence[Check], allowance: float, level: float | None = None) 
     """The checks failing at a finite-size ``allowance`` (`Check.failure`, underpowered or not), and, of the others, the
     underpowered ones (k se above the allowance: their noise would hide a deviation it admits) with the seeds the power
     rule needs; k from ``level`` (default ERROR_RATE split over the tests, `n_tests`, `Check.margin`). An upper bound's
-    floor is a second one-sided test at the same level, so it counts in that split."""
+    floor is a second one-sided test at the same level, so it counts in that split. The split level is shown only for
+    paired rows: a pooled row's (`Check.pooled`) tails run above it."""
     level = ERROR_RATE / max(n_tests(checks), 1) if level is None else level
     failing, underpowered = [], []
     for c in checks:
@@ -460,8 +465,11 @@ def _null_flags(d: Derivation, step: int) -> dict[tuple[str, str], tuple[bool, .
 
 def _live_blocks(key, by_block: Mapping[int, float], flags, residues: dict) -> list[float]:
     """The mean squares of ``key``'s live blocks, in block order (``by_block``: block -> mean square; ``flags``:
-    `_null_flags`); each null block's RMS relative to theirs goes into ``residues`` under (*key, block), the largest."""
+    `_null_flags`); each null block's RMS relative to theirs goes into ``residues`` under (*key, block), the largest.
+    A non-finite block raises before any is pooled or left out."""
     blocks = sorted(by_block)
+    if not all(math.isfinite(v) for v in by_block.values()):
+        raise UnsupportedMeasurementError(f"{key}: non-finite block mean squares {by_block}")
     null = flags.get(key)
     if null is None:
         return [by_block[b] for b in blocks]
@@ -483,25 +491,38 @@ def _live_blocks(key, by_block: Mapping[int, float], flags, residues: dict) -> l
 NULL_RESIDUE = math.sqrt(torch.finfo(torch.float64).eps)
 
 
-def _cancellations(residues: dict, rerun: Callable[[], "Executed"]) -> dict:
-    """``residues`` (`_live_blocks`) checked to be cancellations: in float64 (else ``rerun``, re-measured there, gives
-    them), each at most `NULL_RESIDUE`; a larger one is a block the derivation wrongly calls null, and raises."""
+@dataclass(frozen=True)
+class NullCheck:
+    """The blocks left out of pooled rows as null (`_null_flags`), each checked a cancellation in float64 at ``seeds``
+    only (every ratio): per (quantity, name, block), its largest RMS over the live blocks' there, at most
+    `NULL_RESIDUE`. The other seeds' left-out blocks are checked finite only (`_live_blocks`)."""
+    residues: Mapping[tuple[str, str, int], float] = field(default_factory=lambda: MappingProxyType({}))
+    seeds: tuple[int, ...] = ()
+
+
+def _cancellations(residues: dict, seeds: tuple[int, ...], rerun: Callable[[], "Executed"],
+                   earlier: NullCheck | None) -> NullCheck:
+    """``residues`` (`_live_blocks`, over the ``seeds`` run at every ratio) checked to be cancellations in float64: as
+    run, else ``earlier``'s check of the same blocks, else by ``rerun`` (re-measured there at the first seed alone); a
+    residue above `NULL_RESIDUE` is a block the derivation wrongly calls null, and raises."""
     if not residues:
-        return {}
-    if torch.get_default_dtype() != torch.float64:
-        previous = torch.get_default_dtype()
-        torch.set_default_dtype(torch.float64)
-        try:
-            return rerun().nulls
-        except RuntimeError as error:       # e.g. a module fixing a float32 dtype
-            raise UnsupportedMeasurementError(f"null blocks {sorted(residues)}: their float64 cancellation check does "
-                                              f"not run: {error}") from error
-        finally:
-            torch.set_default_dtype(previous)
-    if live := {key: value for key, value in residues.items() if not value <= NULL_RESIDUE}:
-        raise ValueError(f"blocks the derivation calls null (a cancellation at that block's copies) measure live, RMS "
-                         f"over the live blocks' in float64 above {NULL_RESIDUE:.1e}: {live}")
-    return residues
+        return NullCheck()
+    dtype = torch.get_default_dtype()
+    if dtype == torch.float64:
+        if live := {key: value for key, value in residues.items() if not value <= NULL_RESIDUE}:
+            raise ValueError(f"blocks the derivation calls null (a cancellation at that block's copies) measure live, "
+                             f"RMS over the live blocks' in float64 above {NULL_RESIDUE:.1e}: {live}")
+        return NullCheck(MappingProxyType(dict(residues)), seeds)
+    if earlier is not None and set(earlier.residues) == set(residues):
+        return earlier
+    torch.set_default_dtype(torch.float64)
+    try:
+        return rerun().nulls
+    except RuntimeError as error:       # e.g. a module fixing a float32 dtype
+        raise UnsupportedMeasurementError(f"null blocks {sorted(residues)}: their float64 cancellation check does "
+                                          f"not run: {error}") from error
+    finally:
+        torch.set_default_dtype(dtype)
 
 
 def _change(after, before):
@@ -816,7 +837,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
             seeds: int = 3, assumptions=None,
             init_independent_of=("depth",), derivation: Derivation | None = None, positions: Mono = ONE,
             gauge: Gauge = MultiplierFree(), edit_rules: Callable[[dict], dict] | None = None, step: int = 1,
-            seed_offset: int = 0, init_law: InitLaw | str = InitLaw.GAUSSIAN, nulls: Mapping | None = None):
+            seed_offset: int = 0, init_law: InitLaw | str = InitLaw.GAUSSIAN, nulls: NullCheck | None = None):
     """Per ratio along ``axis``: every quantity at each seed (an RMS; a parameter gradient's mean square, `_POWER`).
     Returns (derivation, rules, {ratio: {(quantity, name): (value per seed, ...)}}, `Executed`).
 
@@ -834,7 +855,8 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     graph at the measurement's counts (`at_measurement`). The declared use count of every parameter whose rules rest
     on it (a first-step lift, a rank read off the counts: `counted_uses`) is checked against the recorded matrix
     inputs at every size and seed; mismatched or uncountable executed uses raise. ``nulls``: an earlier measurement's
-    checked null blocks (`Executed.nulls`) at these arguments, reused instead of their float64 re-measure."""
+    null check (`Executed.nulls`) at these arguments but its seeds, whose float64 re-measure stands for this one's if it
+    left out the same blocks (`NullCheck.seeds` states its coverage)."""
     if isinstance(step, bool) or not isinstance(step, int) or step < 1:
         raise ValueError("measurement requires a positive integer selected step")
     kwargs = {} if assumptions is None else {"assumptions": assumptions}
@@ -929,11 +951,11 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     x = np.log(np.array(ratios, dtype=float))
     if positions.get(axis) != 0:   # the executed (rounded) positions, in units of the axis
         x = np.log(np.array([executed[r] for r in ratios], dtype=float)) / float(positions.get(axis))
-    nulls = nulls if nulls is not None and set(nulls) == set(residues) else _cancellations(residues, lambda: measure(
+    checked = _cancellations(residues, tuple(range(seed_offset, seed_offset + seeds)), lambda: measure(
         graph, optimizer, axis, ratios, base, base_depth, seq=seq, batch=batch, base_lr=base_lr, base_eps=base_eps,
         base_betas=base_betas, seeds=1, derivation=d, positions=positions, gauge=gauge, edit_rules=edit_rules,
-        step=step, seed_offset=seed_offset, init_law=init_law)[3])
-    return d, rules, out, Executed(tuple(x), first, MappingProxyType(nulls), _varying(pooled))
+        step=step, seed_offset=seed_offset, init_law=init_law)[3], nulls)
+    return d, rules, out, Executed(tuple(x), first, checked, _varying(pooled))
 
 
 def earliest_layer(graph) -> frozenset[str]:
@@ -967,9 +989,7 @@ class Executed:
     positions growing along the axis; `bounds.rank_one_lifts` reads each parameter's `ParamGeometry.uses`)."""
     x: tuple[float, ...]
     first_step: Optimizer | None
-    # per (quantity, name, block) left out of its pooled row as null (`_null_flags`): its float64 RMS over the live
-    # blocks', checked a cancellation (`_cancellations`)
-    nulls: Mapping[tuple[str, str, int], float] = MappingProxyType({})
+    nulls: NullCheck = field(default_factory=NullCheck)     # the blocks left out of pooled rows as null
     # the rows whose seed value pools a count of block copies that changes across the ratios (`seed_slopes`)
     varying: frozenset[tuple[str, str]] = frozenset()
 
@@ -1035,6 +1055,11 @@ class Fit(NamedTuple):
     share: float = 1.0  # the seeds' effective share (`effective_share`): Student t on share n - 1 df (`Check.margin`)
 
 
+# The pooled reading (`seed_slopes`, varying) holds its level at 0.05 under a Gaussian-block null but not in the tails
+# (tests/test_conformance_se.py), so a pooled row's verdict is marked (`Check.pooled`).
+POOLED_TAILS = "tails uncalibrated: up to 2x the level at 1e-3 and below under a shared seed scale"
+
+
 def seed_slopes(x, seeds, power: int, *, varying: bool) -> np.ndarray:
     """Per seed (``seeds``: ratios x seeds, paired across ratios as `measure` draws them), its least-squares log-log
     slope over ``x``; for a row whose seed value pools a count of copies that varies along the axis (``varying``), its
@@ -1050,7 +1075,11 @@ def seed_slopes(x, seeds, power: int, *, varying: bool) -> np.ndarray:
     whole = w @ np.log(squares.mean(axis=1)) / 2
     if n == 1:
         return np.array([whole])
-    left_out = (squares.sum(axis=1, keepdims=True) - squares) / (n - 1)
+    # each seed's leave-one-out sum from the sums before and after it: no cancellation, so a positive term stays
+    zero = np.zeros((len(squares), 1))
+    before = np.cumsum(np.hstack([zero, squares[:, :-1]]), axis=1)
+    after = np.cumsum(np.hstack([zero, squares[:, :0:-1]]), axis=1)[:, ::-1]
+    left_out = (before + after) / (n - 1)
     return n * whole - (n - 1) * (w @ np.log(left_out)) / 2
 
 
@@ -1184,7 +1213,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                 bound, floor = None, None       # its attained part leads over these ratios: two-sided here
         stated = d.stated + (gradient_regimes if quantity in ("grad", "param") else ())
         checks.append(Check(quantity, name, engine, f.slope, f.se, len(seeds[0]), bound, floor,
-                            stated=tuple(dict.fromkeys(stated)), share=f.share))
+                            stated=tuple(dict.fromkeys(stated)), share=f.share, pooled=varying))
     return checks
 
 
@@ -1545,12 +1574,11 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
         _MULTIPLIERS.clear()
         _MULTIPLIERS.update(previous_multipliers)
     first = optimizer if steps == 1 and len(rows) == 1 else None
-    nulls = _cancellations(residues, lambda: _module_measure(       # the gradients are read at init: one step
-        build, example, traced, d, rules, optimizer, axis, ratios, base_lr=base_lr, base_eps=base_eps,
+    nulls = _cancellations(residues, tuple(range(first_seed, first_seed + seeds)), lambda: _module_measure(
+        build, example, traced, d, rules, optimizer, axis, ratios, base_lr=base_lr, base_eps=base_eps,  # init: 1 step
         base_betas=base_betas, seeds=1, steps=1, device=device, stack_sizes=stack_sizes, first_seed=first_seed,
-        init_law=init_law)[1])
-    return out, Executed(tuple(np.log(np.array(ratios, dtype=float))), first, MappingProxyType(nulls),
-                         _varying(pooled))
+        init_law=init_law)[1], None)
+    return out, Executed(tuple(np.log(np.array(ratios, dtype=float))), first, nulls, _varying(pooled))
 
 
 def module_conformance(build: Callable, example: Callable, traced, derivation: Derivation, rules: Mapping,

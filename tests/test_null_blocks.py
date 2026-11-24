@@ -1,5 +1,6 @@
 """Pooled gradient rows leave out the blocks the derivation calls null (`onset.null_blocks`), each checked to measure as
 a float64 cancellation (`validate._cancellations`), on the hyper-residual stack graph and on the traced mHC module."""
+import math
 from collections import Counter
 
 import pytest
@@ -26,20 +27,48 @@ def _graph_measure(**kwargs):
                             init_independent_of=(), **kwargs)
 
 
-def _left_out(flags, rows, depths) -> set:
-    """The (quantity, name, block) `validate._live_blocks` leaves out of the measured ``rows`` at ``depths``."""
-    left: dict = {}
-    for key in flags.keys() & set(rows):
-        for L in depths:
-            validate._live_blocks(key, dict.fromkeys(range(L), 1.0), flags, left)
-    return set(left)
+def _spied(monkeypatch) -> dict:
+    """Per pooled row, every block -> mean square map the executor hands `validate._live_blocks`, in call order."""
+    calls, real = {}, validate._live_blocks
+
+    def spy(key, by_block, flags, residues):
+        calls.setdefault(key, []).append(dict(by_block))
+        return real(key, by_block, flags, residues)
+
+    monkeypatch.setattr(validate, "_live_blocks", spy)
+    return calls
 
 
-def test_the_graph_executor_leaves_out_exactly_the_derived_null_blocks_and_they_measure_zero():
+def _assert_pooled_live(d, data, ratios, calls, nulls):
+    """Each pooled value equals the mean of the blocks the derivation calls live (`onset.null_blocks`, the last flag
+    standing for every later block), read off the recorded per-block values; the left-out blocks are the null check's.
+    The float64 rerun's calls follow the measured ones and are not read."""
+    flags, left, differs = onset.null_blocks(d.graph, onset.zero_init_params(d)), set(), False
+    for key, null in flags.items():
+        recorded = iter(calls[key])
+        for ratio in ratios:
+            for value in data[ratio][key]:
+                by_block = next(recorded)
+                dead = {b for b in by_block if null[min(b, len(null) - 1)]}
+                live = [v for b, v in by_block.items() if b not in dead]
+                assert value == pytest.approx(sum(live) / len(live), rel=1e-12), (key, ratio, by_block)
+                differs |= bool(dead) and value != pytest.approx(sum(by_block.values()) / len(by_block))
+                left |= {(*key, b) for b in dead}
+    assert set(nulls.residues) == left and differs, (set(nulls.residues) ^ left, differs)
+
+
+def test_the_graph_executor_pools_exactly_the_derived_live_blocks_and_the_null_ones_measure_zero(monkeypatch):
+    calls = _spied(monkeypatch)
     d, _, data, executed = _graph_measure()
-    flags = onset.null_blocks(d.graph, onset.zero_init_params(d))
-    assert set(executed.nulls) == _left_out(flags, data[1], (2, 4, 8)) and executed.nulls
-    assert all(residue <= NULL_RESIDUE for residue in executed.nulls.values()), executed.nulls
+    _assert_pooled_live(d, data, DEPTHS, calls, executed.nulls)
+    assert executed.nulls.seeds == (0,), executed.nulls       # the float64 rerun: the first seed
+    assert all(residue <= NULL_RESIDUE for residue in executed.nulls.residues.values()), executed.nulls
+
+
+def test_a_non_finite_block_is_rejected_before_pooling():
+    """A NaN in a block called null raises, not pooled or read as a zero residue under a finite live scale."""
+    with pytest.raises(UnsupportedMeasurementError, match="non-finite block"):
+        validate._live_blocks(("param", "W"), {0: math.nan, 1: 1.0}, {("param", "W"): (True, False)}, {})
 
 
 def test_a_live_block_called_null_fails(monkeypatch):
@@ -49,19 +78,20 @@ def test_a_live_block_called_null_fails(monkeypatch):
         _graph_measure()
 
 
-def test_the_module_executor_leaves_out_exactly_the_derived_null_blocks_and_they_measure_zero():
+def test_the_module_executor_pools_exactly_the_derived_live_blocks_and_the_null_ones_measure_zero(monkeypatch):
     torch.manual_seed(0)
     traced = trace(lambda **kw: _FusedMHC(**kw), lambda m: (torch.randint(0, 64, (2, 8)),), None, {"idx": "BT"},
                    axes={"width": (32, 64), "depth": (1, 2)})
     d = derive_for(traced.graph, ADAM)
     rules = parameterize(d, ADAM)
+    calls = _spied(monkeypatch)
     data, executed = validate._module_measure(
         lambda **kw: _FusedMHC(**kw), lambda m: (torch.randint(0, 64, (2, 8)),), traced, d, rules, ADAM, "depth",
         (2, 4, 8), base_lr=1e-3, base_eps=validate.BASE_EPS, base_betas=validate.DEFAULT_BETAS, seeds=2, steps=1,
         device="cpu", stack_sizes={"depth": 2})
-    flags = onset.null_blocks(d.graph, onset.zero_init_params(d))
-    assert set(executed.nulls) == _left_out(flags, data[2], (2, 4, 8)) and executed.nulls
-    assert all(residue <= NULL_RESIDUE for residue in executed.nulls.values()), executed.nulls
+    _assert_pooled_live(d, data, (2, 4, 8), calls, executed.nulls)
+    assert executed.nulls.seeds == (0,), executed.nulls
+    assert all(residue <= NULL_RESIDUE for residue in executed.nulls.residues.values()), executed.nulls
 
 
 def test_a_pooled_row_with_one_nonzero_seed_at_a_ratio_has_no_jackknife_slope(monkeypatch):

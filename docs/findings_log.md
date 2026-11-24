@@ -37,7 +37,9 @@ pre-gate gradient cancels (the block reads exact copies: `onset.block_null`), ad
 pool a parameter's row over the blocks the derivation leaves live at the measured pass (`onset.null_blocks`: per
 block of `_blocks`, the last standing for every later one; at later steps `invariant_layers`), and check each one left
 out: re-measured in float64, its RMS over the live blocks' must be at most √eps64 (measured 2e-12 to 1.2e-11 on the
-mHC graph and the traced mHC module), else measurement raises. Extending the same per-block reading to tensor
+mHC graph and the traced mHC module), else measurement raises. The float64 re-measure covers the first seed only
+(`NullCheck.seeds`); the other seeds' left-out blocks are checked finite only (their float32 residues reach 2.5e-3 of
+the live blocks', above √eps32, so no float32 check holds). Extending the same per-block reading to tensor
 gradients failed that check: at mHC's first block the mixing B's gradient is live (1.3 to 1.6 of the live blocks'),
 the copy invariance only zeroing its projection onto the Sinkhorn tangent, so tensor rows stay pooled.
 
@@ -55,7 +57,9 @@ cancels a seed's scale reads ratios within a seed, whose expectation moves with 
 (`Executed.varying`: block rows along depth), which takes the jackknifed mean square on Kish's effective df (χ²_L
 0.046-0.051; under a log-sd-1 shared scale 0.039-0.062, at n = 5-48). At the gate's split levels (60000 runs) it runs
 above them: χ²_L 1.05-1.38x at 0.001, under the log-sd-1 scale 1.65x at 0.001 and 1.9x at 1.25e-4 (n = 48); the
-paired reading under that scale stays at or below its level. Real rows (conformance, module, recurrence,
+paired reading under that scale stays at or below its level (200000 runs, pooled: 1.6x at 0.001, 1.7x at 1.25e-4), so
+a pooled row's verdict is marked tails-uncalibrated (`Check.pooled`, `validate.POOLED_TAILS`; the fuzz gate's
+`calibrated=False`, outside its family-wise bound). Real rows (conformance, module, recurrence,
 mhc, routing files): seed log-sd of the mean square median 0.11, 90% 0.46, 99% 1.6. The second cause, pooled null
 blocks, is the next entry.
 ## 2026-11-22 — The fuzzer's two-sided band re-pinned to the calibrated 0.18; on train v43 both bands re-select far wider
