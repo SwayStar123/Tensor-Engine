@@ -177,19 +177,21 @@ def test_a_checkable_assumption_counts_checked_only_where_its_check_ran_and_conf
     before = reach.assess(d, rules_list, MODEL, {})
     target = _first_stated(d)
     moved, moved_rules = _move(d, rules_list, target, lambda s: replace(s, check="stub_check", unverifiable=None))
+    partial = validate.CheckReading({"op": (2.0,)}, {}, {"op": "1 of 2 rows zero"})
     for result, status, removed in ((validate.CheckReading({"op": (0.5,)}, {}), "refuted", 0),
                                     (validate.CheckReading({}, {"op": "not executed"}), "unmeasured", 0),
-                                    (validate.CheckReading({"op": ()}, {}), "unmeasured", 0),
-                                    (validate.CheckReading({"op": (2.0,)}, {}, {"op": "1 of 2 rows zero"}), "partial", 0),
+                                    (validate.CheckReading({"op": ()}, {}), "unmeasured", 0), (partial, "partial", 0),
                                     (validate.CheckReading({}, {}), "unmeasured", 0), (CONFIRMED, "checked", 1)):
         _stub_check(monkeypatch, target, result)
-        after = reach.assess(moved, moved_rules, MODEL, {target.name: reach.run_check("stub_check", target.name, MODEL, None)})
+        checked = {target.name: reach.run_check("stub_check", target.name, MODEL, None)}
+        after = reach.assess(moved, moved_rules, MODEL, checked)
         assert after["stated"][target.name]["rung"] == Rung.CHECKABLE
         assert after["stated"][target.name]["status"] == status
         assert reach.unchecked(after) == reach.unchecked(before) - removed
     assert reach.assess(moved, moved_rules, MODEL, {})["stated"][target.name]["status"] == "unmeasured"
     _stub_check(monkeypatch, target, validate.CheckReading({"op": (0.5,)}, {}, failures={"op": "row 3 non-finite"}))
-    failed = reach.assess(moved, moved_rules, MODEL, {target.name: reach.run_check("stub_check", target.name, MODEL, None)})
+    checked = {target.name: reach.run_check("stub_check", target.name, MODEL, None)}
+    failed = reach.assess(moved, moved_rules, MODEL, checked)
     assert failed["stated"][target.name]["failures"] == {"op": "row 3 non-finite"}
     assert f"| {target.name} | refuted | op (row 3 non-finite) | 1 |" in reach.report({MODEL: failed}, golden_only=True)
     run = reach.run_check("stub_check", target.name, MODEL, None)
@@ -336,7 +338,8 @@ def test_an_irreducible_subclass_carrying_the_token_is_refused():
         replace(decided, irreducible=Sub(DataLaw, decided.irreducible.values))
 
 
-@pytest.mark.parametrize("law", [[0.5, 0.5], (1,), (True,), (0.5, 0.5, 0), [1.0]], ids=["list", "int", "bool", "mixed", "list one"])
+@pytest.mark.parametrize("law", [[0.5, 0.5], (1,), (True,), (0.5, 0.5, 0), [1.0]],
+                         ids=["list", "int", "bool", "mixed", "list one"])
 @pytest.mark.parametrize("name", ["tokens", "targets"])
 def test_a_data_law_is_a_tuple_of_floats(law, name):
     with pytest.raises(ValueError, match="probability vector"):
@@ -656,7 +659,8 @@ def test_a_check_never_run_stays_unchecked_in_the_report_and_the_totals(path):
     """No base build (shipped), or a synthetic example whose law decides the op (module): the check does not run."""
     confirmed, unrun = ((_assessed(1e-12), _shipped(_norm_mlp_unbuilt())) if path == "shipped"
                         else (_module(1.0), _module(1.0, inputs_are_data=False)))
-    # without base sizes the fans are unknown, so the tall readout W_out's backward is not certified: both readings stay stated
+    # without base sizes the fans are unknown, so the tall readout W_out's backward is not certified: both readings
+    # stay stated
     assert set(unrun["stated"]) - set(confirmed["stated"]) == (
         {RANDOM_BACKWARD_INDEPENDENCE.name, TRAINED_RANDOM_BACKWARD_INDEPENDENCE.name} if path == "shipped" else set())
     _assert_counted_unchecked(unrun, confirmed, "unmeasured")

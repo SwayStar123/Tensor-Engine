@@ -106,6 +106,7 @@ import TensorEngine.Rules.Claims.SoftmaxUniformInit
 import TensorEngine.Rules.Claims.SparseAlignedSum
 import TensorEngine.Rules.Claims.SparseRms
 import TensorEngine.Rules.Claims.WeightedSumCoherent
+import TensorEngine.Rules.Claims.WeightedSumNonnegative
 import TensorEngine.Rules.Claims.WeightedSumOrthogonal
 import TensorEngine.Rules.Claims.WeightedSumVjp
 
@@ -659,7 +660,7 @@ def sinkSoftmaxWeight : Expr :=
 
 /-- `mix` -/
 @[simp] def mix : RuleSet where
-  forward := (.ite (.flag .initCoherent) (.sum (.claim Claims.WEIGHTED_SUM_COHERENT (.cons "size" (.var .coherentSize) (.cons "weight" (.input 0) (.cons "x" (.input 1) (.cons "factor" (.var .factor) .nil)))) false) (.sumGains (.sub (.var .overSize) (.var .coherentSize)) (.lit "independent"))) (.claim Claims.WEIGHTED_SUM_ORTHOGONAL (.cons "size" (.var .overSize) (.cons "weight" (.input 0) (.cons "x" (.input 1) (.cons "factor" (.var .factor) .nil)))) false))
+  forward := (.ite (.le (.var .overSize) .unit) (.claim Claims.WEIGHTED_SUM_NONNEGATIVE (.cons "weight" (.input 0) (.cons "x" (.input 1) (.cons "factor" (.var .factor) .nil))) false) (.ite (.flag .initCoherent) (.sum (.claim Claims.WEIGHTED_SUM_COHERENT (.cons "size" (.var .coherentSize) (.cons "weight" (.input 0) (.cons "x" (.input 1) (.cons "factor" (.var .factor) .nil)))) false) (.sumGains (.sub (.var .overSize) (.var .coherentSize)) (.lit "independent"))) (.claim Claims.WEIGHTED_SUM_ORTHOGONAL (.cons "size" (.var .overSize) (.cons "weight" (.input 0) (.cons "x" (.input 1) (.cons "factor" (.var .factor) .nil)))) false)))
   delta := (.letE "gain" mixGain (.ite (.fixedSums 0 "copy_axis") (.ite (.strIn (.var .channel) ["deviation"]) (.ite (.deviatingAlong "copy_axis") (.cat mixValuesChange (.sum (.claim Claims.FIXED_SUM_ANNIHILATION (.cons "change" (.change 0) (.cons "deviation" (.change 1) .nil)) true) (.ref "gain"))) mixChange) (.ite (.onCopies 1 "copy_axis") (.cat mixValuesChange (.sum (.claim Claims.FIXED_SUM_ANNIHILATION (.cons "change" (.change 0) (.cons "deviation" (.deviation 1 "copy_axis" .none) .nil)) true) (.ref "gain"))) mixChange)) mixChange))
   backward := .inputs [(.claim Claims.COEFFICIENT_GRADIENT (.cons "grad" (.var .grad) (.cons "count" mixSummed (.cons "mean" (.sum (.input 1) (.scale Claims.EQUICORRELATED_SUM "effective" (some 0) (.effectiveCount mixSummed (.var .gradientCoherence)))) (.cons "noise" (.input 1) (.cons "factor" (.var .factor) .nil))))) false), (.sum (.claim Claims.WEIGHTED_SUM_VJP (.cons "grad" (.var .grad) (.cons "weight" (.input 0) (.cons "factor" (.var .factor) .nil))) false) (.term (.sumGains (.var .targetsSize) (.var .gradientCoherence)) 0 (some 1)))]
   paramActivation := none

@@ -76,7 +76,8 @@ def test_the_null_fires_at_most_at_the_level():
 def test_the_default_models_confirm_on_declared_data(kind):
     model = _shipped(kind)
     found = uncorrelated_terms(model)
-    assert found.confirmed and set(found.margins) == {op.output.name for op in stating(model.derivation, CHECKS["uncorrelated_terms"])}
+    sites = {op.output.name for op in stating(model.derivation, CHECKS["uncorrelated_terms"])}
+    assert found.confirmed and set(found.margins) == sites
 
 
 @pytest.mark.parametrize("kind", sorted(DEFAULTS))

@@ -20,8 +20,8 @@ from tensor_engine import Assumptions, Graph, Mono, rules
 from tensor_engine.claims.streammix import (AREA, CLAIMS, COEFFICIENT_GRADIENT,
                                             COLUMN_SUBSTOCHASTIC_TRANSPORT, FIXED_SUM_ANNIHILATION, HYPER_DEPTH_BOUND,
                                             HYPER_DEPTH_SUM_COHERENT, HYPER_STREAM_DEVIATION, SINKHORN_EXECUTED,
-                                            SINKHORN_STEP_DERIVATIVE, WEIGHTED_SUM_COHERENT, WEIGHTED_SUM_ORTHOGONAL,
-                                            WEIGHTED_SUM_VJP)
+                                            SINKHORN_STEP_DERIVATIVE, WEIGHTED_SUM_COHERENT,
+                                            WEIGHTED_SUM_NONNEGATIVE, WEIGHTED_SUM_ORTHOGONAL, WEIGHTED_SUM_VJP)
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.torch_ops import sinkhorn
 from tests.patching import patch_claim, without_facts
@@ -63,8 +63,8 @@ class _Ctx:
 def test_area_and_claim_names():
     assert AREA == "StreamMix"
     assert [c.name for c in CLAIMS] == [
-        "weighted_sum_coherent", "weighted_sum_orthogonal", "coefficient_gradient", "weighted_sum_vjp",
-        "sinkhorn_step_derivative", "sinkhorn_executed", "fixed_sum_annihilation",
+        "weighted_sum_coherent", "weighted_sum_orthogonal", "weighted_sum_nonnegative", "coefficient_gradient",
+        "weighted_sum_vjp", "sinkhorn_step_derivative", "sinkhorn_executed", "fixed_sum_annihilation",
         "hyper_stream_deviation", "column_substochastic_transport", "hyper_depth_bound", "hyper_depth_sum_coherent"]
 
 
@@ -72,6 +72,7 @@ def test_weighted_sum_readings():
     size, w, x = Mono.of(width=1), Mono.of(width=-1), Mono.of(depth=F(1, 2))
     assert WEIGHTED_SUM_COHERENT.exponent(size=size, weight=w, x=x, factor=FACTOR) == [size + w + x + FACTOR]
     assert WEIGHTED_SUM_ORTHOGONAL.exponent(size=size, weight=w, x=x, factor=FACTOR) == [size / 2 + w + x + FACTOR]
+    assert WEIGHTED_SUM_NONNEGATIVE.exponent(weight=w, x=x, factor=FACTOR) == [w + x + FACTOR]
     assert COEFFICIENT_GRADIENT.exponent(grad=G, count=size, mean=x, noise=x, factor=FACTOR) == [
         G + size + x + FACTOR, G + size / 2 + x + FACTOR]
     assert WEIGHTED_SUM_VJP.exponent(grad=G, weight=w, factor=FACTOR) == [G + w + FACTOR]
@@ -113,6 +114,19 @@ def test_weighted_sum_orthogonal_monte_carlo():
     got = (s * u.sum(1)).pow(2).mean().item()
     want = s ** 2 * scale.pow(2).sum().item()
     assert abs(got - want) < 0.02 * want
+
+
+def test_weighted_sum_nonnegative_monte_carlo():
+    """Terms u_i = c_i Z + noise (c_i >= 0, one shared Z): E[y^2] strictly within [1, n] s^2 sum E[u_i^2]; equal
+    copies reach n, orthogonal terms 1."""
+    g = torch.Generator().manual_seed(3)
+    M, n, s = 400_000, 4, 0.9
+    z = torch.randn(M, 1, generator=g, dtype=DT)
+    for shared, noise, ratio in ((torch.arange(1.0, n + 1, dtype=DT), 1.0, None), (torch.ones(n, dtype=DT), 0.0, n),
+                                 (torch.zeros(n, dtype=DT), 1.0, 1)):
+        u = z * shared + noise * torch.randn(M, n, generator=g, dtype=DT)
+        got = (s * u.sum(1)).pow(2).mean().item() / (s ** 2 * u.pow(2).mean(0).sum().item())
+        assert 1 < got < n if ratio is None else abs(got - ratio) < 0.02 * ratio
 
 
 def test_coefficient_gradient_monte_carlo():
@@ -294,6 +308,18 @@ def test_mix_forward_drives_rule(monkeypatch):
         WEIGHTED_SUM_COHERENT, ((("size", F(2)), ("weight", F(1)), ("x", F(1)), ("factor", F(1))),)))
     every = Assumptions(init_coherent=((op.output, tuple(d.name for d in op.attrs["over"])),))
     assert rules.forward(op, [G, X], None, _Ctx(every)) == [N * 2 + G + X + FACTOR]
+
+
+def test_a_fixed_size_mix_forward_drives_the_nonnegative_rule(monkeypatch):
+    """Over a fixed n, coherent or not, the forward reads `weighted_sum_nonnegative`."""
+    g = Graph()
+    n, m = g.dim("n"), g.dim("m", width=1)
+    op = g.mix(g.input("w", (n,), encoding="dense"), g.input("x", (n, m), encoding="dense"), n, "y").producer
+    patch_claim(monkeypatch, rules, "WEIGHTED_SUM_NONNEGATIVE", _with_terms(
+        WEIGHTED_SUM_NONNEGATIVE, ((("weight", F(2)), ("x", F(1)), ("factor", F(1))),)))
+    every = Assumptions(init_coherent=((op.output, ("n",)),))
+    for assumptions in (Assumptions(init_coherent=()), every):
+        assert rules.forward(op, [G, X], None, _Ctx(assumptions)) == [G * 2 + X + FACTOR]
 
 
 def test_mix_backward_drives_rule(monkeypatch):

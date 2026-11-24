@@ -65,6 +65,30 @@ WEIGHTED_SUM_ORTHOGONAL = Claim(
 """,
 )
 
+WEIGHTED_SUM_NONNEGATIVE = Claim(
+    name="weighted_sum_nonnegative",
+    bounds=Bounds.EXACT,                # a sandwich within the constant [1, n]
+    used_by="the mix primitive's forward over fixed-size summed dims (`primitives.mix.NONNEGATIVE_TERMS`)",
+    statement=("A weighted sum y = s sum_i u_i of n terms (random, in L^2) whose cross moments are non-negative, "
+               "E[u_i u_j] >= 0 for i != j, satisfies s^2 sum_i E[u_i^2] <= E[y^2] <= n s^2 sum_i E[u_i^2] (the "
+               "upper side Cauchy-Schwarz, for every joint law). Exponent reading for a fixed n, terms of second "
+               "moment N^(2 (weight + x)) and s = N^factor: weight + x + factor, two-sided within the constant "
+               "[1, n]; orthogonal (n^(1/2)) and coherent (n) sums are its two ends."),
+    terms=((("weight", F(1)), ("x", F(1)), ("factor", F(1))),),
+    lean_identity=PROBABILITY + """
+  (n : ℕ) (s : ℝ) (u : Fin n → Ω → ℝ),
+  (∀ i, MemLp (u i) 2) →
+  (∀ i j, i ≠ j → 0 ≤ ∫ ω, u i ω * u j ω) →
+  s ^ 2 * ∑ i, ∫ ω, (u i ω) ^ 2 ≤ ∫ ω, (s * ∑ i, u i ω) ^ 2 ∧
+    ∫ ω, (s * ∑ i, u i ω) ^ 2 ≤ (n : ℝ) * (s ^ 2 * ∑ i, ∫ ω, (u i ω) ^ 2)
+""",
+    lean_scaling="""
+∀ (N κ a ξ : ℝ), 0 < N →
+  (N ^ κ) ^ 2 * ((N ^ a) ^ 2 * (N ^ ξ) ^ 2)
+    = (N ^ ({c0_weight} * a + {c0_x} * ξ + {c0_factor} * κ)) ^ 2
+""",
+)
+
 COEFFICIENT_GRADIENT = Claim(
     name="coefficient_gradient",
     bounds=Bounds.UPPER,
@@ -412,8 +436,8 @@ HYPER_DEPTH_SUM_COHERENT = Claim(
 """,
 )
 
-CLAIMS = (WEIGHTED_SUM_COHERENT, WEIGHTED_SUM_ORTHOGONAL, COEFFICIENT_GRADIENT, WEIGHTED_SUM_VJP,
-          SINKHORN_STEP_DERIVATIVE, SINKHORN_EXECUTED,
+CLAIMS = (WEIGHTED_SUM_COHERENT, WEIGHTED_SUM_ORTHOGONAL, WEIGHTED_SUM_NONNEGATIVE, COEFFICIENT_GRADIENT,
+          WEIGHTED_SUM_VJP, SINKHORN_STEP_DERIVATIVE, SINKHORN_EXECUTED,
           FIXED_SUM_ANNIHILATION, HYPER_STREAM_DEVIATION, COLUMN_SUBSTOCHASTIC_TRANSPORT, HYPER_DEPTH_BOUND,
           HYPER_DEPTH_SUM_COHERENT)
 
@@ -470,6 +494,8 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
        for term in (0, 1)},
     # orthogonal terms: E[y^2] = s^2 sum_i E[u_i^2] exactly, the term is the whole (nonnegative) sum
     ("mix", "forward", "weighted_sum_orthogonal", 0, "factor+x_values+x_weights"): "exact",
+    # fixed n, non-negative cross moments: E[y^2] within [1, n] of s^2 sum_i E[u_i^2], two-sided
+    ("mix", "forward", "weighted_sum_nonnegative", 0, "factor+x_values+x_weights"): "exact",
     **{("mix", "delta", "equicorrelated_sum", 0, role): _ALIGNED
        for role in ("dx_values+dx_weights+factor+gain", "dx_weights+factor+gain+x_values",
                     "dx_values+factor+gain+x_weights")},
