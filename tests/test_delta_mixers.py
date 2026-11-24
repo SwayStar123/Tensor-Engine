@@ -198,7 +198,7 @@ def coord_rows(case_, widths, seeds, monkeypatch):
     isolated from other tests."""
     build, traced, derivation, rules = case_
     base_model = build(traced.bases["width"])
-    base_positions = _node_positions(_symbolic_trace(base_model, example(base_model)), traced.stacks)
+    base_positions = _node_positions(_symbolic_trace(base_model, example(base_model)), traced.stack_outside)
     names = [*(stack_stream(prefix) for prefix in traced.stacks), *(t.name for t in traced.graph.loss_inputs)]
     positions = {name: _structural_position(traced, base_positions, name) for name in names}
     monkeypatch.setattr(frontend, "_MULTIPLIERS", {})
@@ -212,7 +212,7 @@ def coord_rows(case_, widths, seeds, monkeypatch):
             groups = traced.param_groups(model, rules, {"width": width}, 1e-3, BASE_EPS / SEQ,
                                          base_betas=(0.9, 0.95))
             tokens = torch.randint(0, VOCAB, (2, SEQ + 1))
-            samples.append(measure(model, groups, tokens, STEPS, traced.stacks, positions))
+            samples.append(measure(model, groups, tokens, STEPS, traced, positions))
         rms[width] = {key: [sample[key] for sample in samples] for key in samples[0]}
     rows = criteria("engine", held_reading(derivation), widths, rms, STEPS)
     return judge_at(rows, coord.test_level(n_row_tests(rows), 0), coord.pass_level(0))

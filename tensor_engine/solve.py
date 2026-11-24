@@ -5222,8 +5222,8 @@ def maxima_alone(d: Derivation, graph: Graph, assumptions: Assumptions, copies, 
             if v.owner not in tested or held:
                 continue
             try:
-                alone = _solve_axis(built.rows, variables, [v], axis, {u: x for u, x in at.items() if u != v},
-                                    required)[v]
+                alone = _solve_axis_unlogged(built.rows, variables, [v], axis, {u: x for u, x in at.items() if u != v},
+                                              required)[v]
             except Unbounded:
                 alone = None
             out[v, axis] = at[v], alone

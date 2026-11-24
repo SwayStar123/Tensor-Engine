@@ -40,7 +40,7 @@ def _base_positions(model: str) -> dict:
     traced, _, _ = engine(model, "muon")
     rep = _replicas()[model]
     sizes = {**rep.defaults, **traced.bases, **{axis: 1 for axis in traced.stacks.values()}}
-    positions = _node_positions(_symbolic_trace(rep.build(**sizes), example(rep)), traced.stacks)
+    positions = _node_positions(_symbolic_trace(rep.build(**sizes), example(rep)), traced.stack_outside)
     return {name: positions[node] for name, node in traced.tensor_nodes.items() if node in positions}
 
 
@@ -110,13 +110,13 @@ def _member_inputs(x: torch.Tensor, members: int, cols: int,
 class _CaptureRecorder:
     """Wrap `_ModuleRecorder` and retain the exact selected-member masks of executed route calls."""
 
-    def __new__(cls, model, inputs, stacks):
+    def __new__(cls, model, inputs, traced):
         from tensor_engine.primitives.route import route
         from tensor_engine.validate import _ModuleRecorder
 
         class Recorder(_ModuleRecorder):
             def __init__(self):
-                super().__init__(model, inputs, stacks)
+                super().__init__(model, inputs, traced)
                 self.selections = {}
 
             def run_node(self, node):
@@ -146,9 +146,9 @@ def measure(model: str, sizes: dict, seed: int, steps: int, batch: int, data, lr
     net, opt = make(model, "muon", sizes, seed, lr)
     (probe,), _ = data.batch(torch.Generator().manual_seed(7), batch)
     net.eval()
-    probe_recorder = _CaptureRecorder(net, (probe,), traced.stacks)
+    probe_recorder = _CaptureRecorder(net, (probe,), traced)
     net.train()
-    recorder = _CaptureRecorder(net, (probe,), traced.stacks)
+    recorder = _CaptureRecorder(net, (probe,), traced)
     tracked, skipped = _uses(model, net, opt, recorder)
     directions: dict[int, torch.Tensor] = {}
     executed = EngineOptimizer._direction
