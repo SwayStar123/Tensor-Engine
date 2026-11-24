@@ -4861,8 +4861,9 @@ class _Builder:
 
     def score_mask(self, n, x: Value, mask, fills: tuple, true_means_visible: bool) -> Value:
         """``x.masked_fill(mask, -inf)`` or ``torch.where(mask, x, -inf)`` at a fixed ``mask`` (the fill may be the
-        dtype's lowest value, where exp underflows to 0 as at -inf), read only by softmaxes over the last (key) axis:
-        their attention mask (`softmax`), so ``x`` passes through unchanged to them."""
+        dtype's lowest value: exp underflows to 0 as at -inf in a row keeping a key, and `attention_mask` refuses a row
+        keeping none), read only by softmaxes over the last (key) axis: their attention mask (`softmax`), so ``x``
+        passes through unchanged to them."""
         lowest = torch.finfo(self.records[0][n.name].dtype).min
         readers = [user.name for user in n.users if op_key(user) != "softmax"
                    or not isinstance(dim := node_argument(user, "dim", 1), int) or dim % len(x.axes) != len(x.axes) - 1]

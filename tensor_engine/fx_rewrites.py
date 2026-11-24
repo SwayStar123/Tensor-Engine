@@ -122,8 +122,9 @@ SPLITS = {"split": 2, "chunk": 2, "tensor_split": 2, "unbind": 1}      # the pos
 def parameter_splits_as_indexing(gm: fx.GraphModule, record: Mapping[str, Any]) -> bool:
     """Rewrite each piece ``w.split(...)[k]`` (``chunk``, ``tensor_split``, ``unbind``) of a parameter value
     (`_parameter_value`) to the identical indexing view ``w[:, ..., start:stop]`` (``w[:, ..., k]``) along the split's
-    dim, its bounds the traced fractions of ``w``'s extent there: the builder reads a parameter view by indexing. A split read other than by
-    its pieces is left for the builder to refuse. Returns whether it rewrote."""
+    dim, its bounds the traced fractions of ``w``'s extent there: the builder reads a parameter view by indexing. An
+    unread piece is dropped and a read empty one refused; a split read other than by its pieces is left for the builder
+    to refuse. Returns whether it rewrote."""
     rewritten = False
     for node in list(gm.graph.nodes):
         if op_key(node) not in SPLITS or any(op_key(user) != "getitem" or not isinstance(user.args[1], int)
@@ -137,14 +138,20 @@ def parameter_splits_as_indexing(gm: fx.GraphModule, record: Mapping[str, Any]) 
         extent = record[source.name].shape[dim]
         pieces = record[node.name]
         for user in list(node.users):
+            if not user.users:
+                gm.graph.erase_node(user)
+                continue
             k = user.args[1] % len(pieces)
+            if op_key(node) != "unbind" and not pieces[k].shape[dim]:
+                raise FrontendError(f"{user.name}: piece {k} of a parameter's {op_key(node)} is empty along dim {dim}; "
+                                    "an empty parameter view has no rule")
             with gm.graph.inserting_before(user):
                 if op_key(node) == "unbind":
                     selector = k
                 else:
                     start = sum(piece.shape[dim] for piece in pieces[:k])
-                    selector = slice(*(_fraction_of(gm, source, dim, Fraction(at, extent))
-                                       for at in (start, start + pieces[k].shape[dim])))
+                    selector = slice(*(_fraction_of(gm, source, dim, Fraction(at, extent), open_at)
+                                       for at, open_at in ((start, 0), (start + pieces[k].shape[dim], 1))))
             user.args = (source, (*(slice(None),) * dim, selector))
         gm.graph.erase_node(node)
         rewritten = True
@@ -213,9 +220,10 @@ def _parameter_value(gm: fx.GraphModule, node) -> bool:
     return any(n.op == "get_attr" and n.target in parameters for n in seen)
 
 
-def _fraction_of(gm: fx.GraphModule, source: fx.Node, dim: int, fraction: Fraction) -> fx.Node | None:
-    """``fraction`` of ``source``'s extent along ``dim`` as nodes (None: an open end, none or all of it)."""
-    if fraction in (0, 1):
+def _fraction_of(gm: fx.GraphModule, source: fx.Node, dim: int, fraction: Fraction, open_at: int) -> fx.Node | None:
+    """``fraction`` of ``source``'s extent along ``dim`` as a slice bound: None where it is ``open_at`` (0 for a start,
+    1 for a stop), else nodes."""
+    if fraction == open_at:
         return None
     length = gm.graph.call_function(operator.getitem, (gm.graph.call_function(getattr, (source, "shape")), dim))
     scaled = length if fraction.numerator == 1 else gm.graph.call_function(operator.mul, (length, fraction.numerator))
@@ -525,12 +533,15 @@ def canonical_maps(gm: fx.GraphModule, record: Mapping[str, Any]) -> bool:
     ``log_sigmoid(x)`` to ``-softplus(-x)``, ``addcmul(a, b, c, value=v)`` to ``a + b * c * v`` and a clamp with
     constant bounds (``clamp``, ``clip``, ``clamp_min``, ``clamp_max``, ``hardtanh``) to ``relu(x - lo) + lo``,
     ``hi - relu(hi - x)`` or, with both, ``relu6((x - lo) k) / k + lo`` at k = 6 / (hi - lo): a bounded 1-Lipschitz
-    map (relu6's class). An integer one (a clamp of token ids: `frontend._Builder.relabel`) is left as is. Returns
+    map (relu6's class); an in-place clamp (``clamp_``, ``inplace=True``) likewise where no other node sees its write
+    (`fx_ops.overwritten`). An integer one (a clamp of token ids: `frontend._Builder.relabel`) is left as is. Returns
     whether it rewrote."""
+    seen = set(overwritten(list(gm.graph.nodes), record).values())
     rewritten = False
     for node in list(gm.graph.nodes):
         key = op_key(node)
-        if node.op not in ("call_function", "call_method") or key not in ("log_sigmoid", "addcmul", *CLAMPS) \
+        clamp = key[:-1] if key and key.endswith("_") and key[:-1] in CLAMPS else key
+        if node.op not in ("call_function", "call_method") or clamp not in ("log_sigmoid", "addcmul", *CLAMPS) \
                 or not record[node.name].is_floating_point():
             continue
         with gm.graph.inserting_before(node):
@@ -540,7 +551,7 @@ def canonical_maps(gm: fx.GraphModule, record: Mapping[str, Any]) -> bool:
             elif key == "addcmul":
                 last = _addcmul(gm.graph, node)
             else:
-                last = _clamp(gm.graph, node, key)
+                last = _clamp(gm.graph, node, clamp, node in seen)
         _computed_by(node, last)
         rewritten = True
     if rewritten:
@@ -558,14 +569,17 @@ def _addcmul(graph: fx.Graph, node: fx.Node) -> fx.Node:
     return graph.call_function(operator.add, (a, _times(graph, graph.call_function(operator.mul, (b, c)), value)))
 
 
-def _clamp(graph: fx.Graph, node: fx.Node, key: str) -> fx.Node:
-    if node.kwargs.get("inplace") or "out" in node.kwargs:
-        raise FrontendError(f"{node.name}: an in-place {key} is not traced")
+def _clamp(graph: fx.Graph, node: fx.Node, key: str, seen: bool) -> fx.Node:
+    """``seen``: whether another node reads the value an in-place spelling writes."""
+    if "out" in node.kwargs:
+        raise FrontendError(f"{node.name}: {key} with out= is not traced")
+    if seen:
+        raise FrontendError(f"{node.name} ({op_key(node)}) writes in place while another node reads it; write it out "
+                            "of place")
     defaults = HARDTANH_BOUNDS if key == "hardtanh" else (None, None)
-    present = [name for name in CLAMPS[key] if name is not None]
-    given = dict(zip(present, (node_argument(node, name, k + 1) for k, name in enumerate(present))))
-    lo, hi = (given.get(name, default) if name is not None else None
-              for name, default in zip(CLAMPS[key], defaults))
+    named = [(name, default) for name, default in zip(CLAMPS[key], defaults) if name is not None]
+    given = {name: node_argument(node, name, k + 1, default) for k, (name, default) in enumerate(named)}
+    lo, hi = (given.get(name) for name in CLAMPS[key])
     if any(isinstance(bound, fx.Node) for bound in (lo, hi)):
         raise FrontendError(f"{node.name}: {key} with a tensor bound has no scale rule (constant bounds trace as a "
                             "bounded 1-Lipschitz map, relu6 rescaled)")
