@@ -1021,3 +1021,50 @@ def test_a_detached_slice_has_no_step_and_is_stated(optimizer):
         read = [g for scale in GradientScale for g in parts.slice_gradients(d, scale)[0]["qkv.weight"] if g is not None]
         assert read and all(d.params["qkv.weight"].eps_gradient.le(g) for g in read)
         assert EPS_DAMPED_ONSET not in d.param_stated["qkv.weight"]
+
+
+class FusedBlock(nn.Module):
+    """One pre-norm attention block with a fused qkv (rows q, k, v) and a head on token 0."""
+
+    def __init__(self, width=32):
+        super().__init__()
+        self.inp = nn.Linear(8, width)
+        self.norm = nn.LayerNorm(width)
+        self.qkv = nn.Linear(width, 3 * width)
+        self.proj = nn.Linear(width, width)
+        self.head = nn.Linear(width, 10)
+        for linear in (self.inp, self.qkv, self.proj, self.head):
+            nn.init.normal_(linear.weight, 0.0, 0.02)
+            nn.init.zeros_(linear.bias)
+
+    def forward(self, x):
+        h = self.inp(x)
+        b, t, d = h.shape
+        q, k, v = self.qkv(self.norm(h)).reshape(b, t, 3, HEADS, d // HEADS).permute(2, 0, 3, 1, 4).unbind(0)
+        y = F.scaled_dot_product_attention(q, k, v).transpose(1, 2).reshape(b, t, d)
+        return self.head((h + self.proj(y))[:, 0])
+
+
+def test_soap_sizes_a_fused_matrixs_eps_on_its_whole_gradient():
+    """SOAP's sqrt(v) at step 1 is the stacked gradient's singular values (`Rotated.row_blocks`: spanned), which the
+    value rows set, not the query rows' n^-1/2 smaller gradient: the derived eps tracks them (blind wave 7, N2)."""
+    batch, tokens, widths, seeds = 4, 5, (32, 64, 128, 256, 512), 4
+    traced = trace(FusedBlock, lambda model: (torch.randn(batch, tokens, 8),), None, {"x": "BTF"},
+                   axes={"width": (32, 64)})
+    rules = parameterize(derive_for(traced.graph, SOAP), SOAP)
+    init = {name: float(rules[name].init_std.get("width"))
+            for name in ("inp.weight", "qkv.weight", "proj.weight", "head.weight")}
+    points = []
+    for width in widths:
+        for seed in range(seeds):
+            torch.manual_seed(seed)
+            model = FusedBlock(width).double()
+            with torch.no_grad():
+                for name, exponent in init.items():
+                    model.get_parameter(name).normal_(0.0, 0.02 * (width / 32) ** exponent)
+            x = torch.randn(batch, tokens, 8, dtype=torch.float64)
+            F.cross_entropy(model(x), torch.randint(10, (batch,))).backward()
+            singular = torch.linalg.svdvals(model.qkv.weight.grad)[:batch * tokens]     # rank: one per token use
+            points.append((width, singular.square().mean().sqrt().item()))
+    measured = np.polyfit(np.log([w for w, _ in points]), np.log([s for _, s in points]), 1)[0]
+    assert abs(measured - float(rules["qkv.weight"].eps.get("width"))) <= 0.25, (rules["qkv.weight"].eps, measured)
