@@ -3,18 +3,22 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-24 — The understate gate's held-out over fires were derived finite-size biases read two-sided
+## 2026-11-24 — The understate gate's held-out over fires were derived crossover biases read as exponent errors
 
 With the known misses out of calibration, (0.08, 0.12) fired 4 of 20 held-out runs *over* (-0.13 to -0.17), identically
 on master 7c594789e and v43 36fae2e. Each fired row (changes of `head`, `unembed`, `W_router`, `scores`, `routed`) is
-reached only by identity crossovers lowering it (`sign_update_coherence`, `propagation_split`), and its local slopes
-fade (head -0.40 -> -0.04 over 32x): the gate read a bias of derived sign two-sided. Rows so reached are now gated on
-their closed side (`gate._open_side`); known misses leave both halves (`gate.null`). The rule came after seeing those
-fires, so the rates were re-checked at unseen seeds: understate (0.08, 0.09) fires 0 under and 2 over of 20 at seeds
-24-47 and 48-71 (ceiling 2); mismatch 0.14 fires 0 of 20 at both. The 2 over fires (`feature_softmax/width`, forward
-`routed` and the experts' gradients) are the top-k softmax weights' first-order term in the logit scale n^-1/2:
-E sum_top w^2 over N(0, n^-1 I_4) logits gives slope -0.119 over 1..32 (measured -0.11 to -0.13), no free constant.
-The same reading closes the 2026-11-07 candidate (fuzz seed 30, `W_probe_out`'s change -0.33 vs 0): lowering crossovers.
+reached by identity crossovers lowering it (`sign_update_coherence`, `propagation_split`); its local slopes fade (head
+-0.40 -> -0.04 over 32x). The gates now judge such a row beyond the range its crossovers' dropped terms can add to the
+slope on the gate's own grid (`crossover.slope_shift`: each term's coefficient between 0 and its crossover value;
+`PATH_MIX` atoms for a path mix), both sides still closed, and an underived range unresolved. Known misses leave both
+halves (`gate.null`). Bands from the calibration half: understate (0.08, 0.09), mismatch 0.14 (frozen before the
+held-out run). Held-out at seeds 48-71: understate 0 under, 2 over of 20 (the ceiling; a pass, not a calibration
+claim, with runs sharing graphs), mismatch 0 of 20. The 2 over fires (`feature_softmax/width`: forward `routed`, the
+experts' gradients) are the top-k softmax weights' first-order term in the logit scale n^-1/2: the gate's statistic on
+its grid (mean of per-seed slopes; 32 positions, top 2 of 4, logits N(0, 1/r)) gives -0.1185, measured -0.11 to -0.13;
+every expert gradient carries the selected weight as a factor. Open: Muon's `W_router` and `scores` changes sit ~0.12
+below their derived range (-0.03): Muon has no positions crossover. The same reading closes the 2026-11-07 candidate
+(fuzz seed 30, `W_probe_out` -0.33, inside its range -1.78).
 ## 2026-11-22 — The fuzzer's two-sided band re-pinned to the calibrated 0.18; on train v43 both bands re-select far wider
 
 On master 3e44c256d `gate.calibrate` selects the two-sided band 0.18 (stored 0.23) and `understate.reselect` the over band

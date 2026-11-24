@@ -700,7 +700,7 @@ before they are relied on.
 - [V4.1's own step on mHC's projection is UnitRMS, which declares no row-block share](findings_log.md#2026-11-19--v41s-own-step-on-mhcs-projection-is-unitrms-which-declares-no-row-block-share)
 - [DeepSeek-V4.1's own optimizer by structure: head-wise queries, Muon on every non-table matrix](findings_log.md#2026-11-19--deepseek-v41s-own-optimizer-by-structure-head-wise-queries-muon-on-every-non-table-matrix)
 - [A fixed rank above one is flat, not rank one](findings_log.md#2026-11-19--a-fixed-rank-above-one-is-flat-not-rank-one)
-- [The understate gate's held-out over fires were derived finite-size biases read two-sided](findings_log.md#2026-11-24--the-understate-gates-held-out-over-fires-were-derived-finite-size-biases-read-two-sided)
+- [The understate gate's held-out over fires were derived crossover biases read as exponent errors](findings_log.md#2026-11-24--the-understate-gates-held-out-over-fires-were-derived-crossover-biases-read-as-exponent-errors)
 - [Top-k swaps at init: beta = 1 uniformly in N and k for Gaussian scores](findings_log.md#2026-11-19--top-k-swaps-at-init-beta--1-uniformly-in-n-and-k-for-gaussian-scores)
 - [A polar router step concentrates on its selected rows](findings_log.md#2026-11-19--a-polar-router-step-concentrates-on-its-selected-rows-the-unsplit-router-refusal-was-a-missing-nk12)
 - [Sinkhorn's backward is two-sided off the gauge; its defects cross over per mode; row-coupled slice shares are derived](findings_log.md#2026-11-19--sinkhorns-backward-is-two-sided-off-the-gauge-its-defects-cross-over-per-mode-row-coupled-slice-shares-are-derived)
