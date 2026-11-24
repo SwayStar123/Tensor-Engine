@@ -650,18 +650,30 @@ def without_axes(x: Scale, prefix: str) -> Scale:
                         for g in _groups(x)))
 
 
-def moved(x: Scale, ratios: Mapping[str, float], what: str) -> float:
-    """The factor ``x`` moves by between two builds (``ratios``: each axis's end / start size) whatever its branches'
-    O(1) constants: the one every monomial of its normal form moves by (a common factor pulls through every min and
-    max; a branch the normal form dropped is dominated on every ray). Refused (`OpenBranchConstants`) where they
-    differ."""
-    factors = [m.value(ratios) for g in _groups(x) for m in g]
-    if max(factors) > min(factors) * (1 + 1e-9):
+def moved(x: Scale, ratios: Mapping[str, float | Fraction], what: str) -> float:
+    """The factor ``x`` moves by between two builds (``ratios``: each axis's end / start size, read exactly) whatever
+    its branches' O(1) constants: the one every monomial of its normal form moves by, compared in exact arithmetic (a
+    common factor pulls through every min and max). Refused (`OpenBranchConstants`) where two differ."""
+    if missing := sorted(x.axes - ratios.keys()):
+        raise ValueError(f"missing scaling axis {missing[0]!r}: {what} = {x} reads it")
+    exact = {axis: Fraction(ratios[axis]) for axis in x.axes}
+    first, *others = (m for g in _groups(x) for m in g)
+    if any(not _same_factor(first, m, exact) for m in others):
+        factors = [m.value(ratios) for g in _groups(x) for m in g]
         raise OpenBranchConstants(f"{what} = {x}: its branches move by different factors ({min(factors):.6g} to "
                                   f"{max(factors):.6g}) at size ratios {dict(ratios)}, so its factor rests on their "
                                   "relative constants, which the theory leaves open; move along builds where every "
                                   "branch scales alike")
-    return factors[0]
+    return first.value(ratios)
+
+
+def _same_factor(a: Mono, b: Mono, ratios: Mapping[str, Fraction]) -> bool:
+    """a(r) == b(r) exactly: prod_i r_i^(a_i - b_i) = 1 iff its power with integer exponents (times the exponents'
+    common denominator) is 1."""
+    differences = {axis: a.get(axis) - b.get(axis) for axis in ratios}
+    common = lcm(*(d.denominator for d in differences.values()))
+    return reduce(lambda product, axis: product * ratios[axis] ** int(differences[axis] * common), ratios,
+                  Fraction(1)) == 1
 
 
 def axes_carried(x: Scale, prefix: str) -> frozenset[str]:

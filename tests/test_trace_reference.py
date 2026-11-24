@@ -2,6 +2,7 @@
 multipliers and derived factors from the traced build; an envelope moves by one factor only where every branch does
 (`exponents.moved`), else its open branch constants refuse it."""
 from dataclasses import replace
+from fractions import Fraction
 from functools import cache
 
 import pytest
@@ -12,7 +13,8 @@ from tensor_engine import ADAM, Mono, coefficient_premises, derive_for, paramete
 from tensor_engine.codegen import generate
 from tensor_engine.errors import OpenBranchConstants
 from tensor_engine.exponents import ONE, Envelope, mono_max, mono_min, moved
-from tensor_engine.frontend import _MULTIPLIERS, multiplier
+from tensor_engine import frontend
+from tensor_engine.frontend import multiplier
 from tensor_engine.parameterization import UnitInit
 
 # (outer, inner) = merge's (fan-in, fan-out): A a first trace, B the tuning proxy, C the target
@@ -93,14 +95,16 @@ def test_hourglass_init_moves_from_the_traced_build_only_where_its_branches_agre
 
 
 def test_param_groups_check_only_the_coefficients_they_read():
-    """A weight decay envelope that does not factor is not read without a base weight decay; a frozen parameter's
-    eps is not read at all."""
+    """A weight decay that does not factor, or reads an axis neither build names, is not read without a base weight
+    decay; a frozen parameter's eps is not read at all."""
     traced, d = _traced(**A)
     rules = parameterize(d, ADAM)
-    apart = {**rules, "W_a.weight": replace(rules["W_a.weight"], weight_decay=mono_min([Mono.of(inner=1), Mono.of(outer=2)]))}
-    assert _groups(traced, apart, C, A)["W_a.weight"]["weight_decay"] == 0.0
-    with pytest.raises(OpenBranchConstants, match=r"W_a\.weight\.weight_decay"):
-        _groups(traced, apart, C, A, base_weight_decay=0.1)
+    for decay, refusal in ((mono_min([Mono.of(inner=1), Mono.of(outer=2)]), OpenBranchConstants),
+                           (Mono.of(batch=1), ValueError)):
+        read = {**rules, "W_a.weight": replace(rules["W_a.weight"], weight_decay=decay)}
+        assert _groups(traced, read, C, A)["W_a.weight"]["weight_decay"] == 0.0
+        with pytest.raises(refusal, match=r"W_a\.weight\.weight_decay"):
+            _groups(traced, read, C, A, base_weight_decay=0.1)
     model = Hourglass(**C)
     for name in ("merge", "W_b", "split"):
         getattr(model, name).weight.requires_grad_(False)
@@ -122,13 +126,37 @@ def test_gauge_multipliers_move_from_the_traced_build():
     assert not any(hasattr(module, "parametrizations") for module in model.modules())
 
 
-def test_derived_factors_move_from_the_traced_build():
+def test_unit_factors_check_each_rule_coefficient_beside_a_factor_of_its_name():
+    """Under `UnitInit` merge's multiplier is an envelope: a derived factor named ``merge.weight.multiplier`` does not
+    stand in for its check."""
+    traced, d = _traced(**A)
+    shadow = replace(d, factors={**d.factors, "merge.weight.multiplier": ONE})
+    with pytest.raises(OpenBranchConstants, match=r"merge\.weight\.multiplier = min\("):
+        traced.unit_factors(Hourglass(**B), parameterize(d, ADAM, UnitInit()), traced.ratios(B), shadow, 1)
+
+
+def test_derived_factors_move_from_the_traced_build(monkeypatch):
+    monkeypatch.setattr(frontend, "_MULTIPLIERS", {})
     traced, _ = _traced(**A)
     apart = {"merged": mono_max([Mono.of(outer=1), Mono.of(inner=1)]), "split_out": ONE}
     traced.set_multipliers(apart, {"outer": 32, "inner": 32})
-    assert _MULTIPLIERS["merged"] == pytest.approx(2)
+    assert frontend._MULTIPLIERS["merged"] == pytest.approx(2)
     with pytest.raises(OpenBranchConstants, match="merged"):
         traced.set_multipliers(apart, B)
+
+
+def test_generate_renders_groups_from_a_reference_off_the_trace():
+    """Traced at 16, tuned at 32, rendered at 64: W_a's lr width^-1 is the base / 2, its init the traced std / 2."""
+    traced = trace(lambda width: Hourglass(width, width), lambda model: (torch.randn(8, 4),), (16, 32), {"x": "BF"})
+    d = derive_for(traced.graph, ADAM)
+    rules = parameterize(d, ADAM)
+    code = generate(traced, Hourglass(64, 64), rules, {"width": 64}, 3e-3, 1e-8, reference={"width": 32},
+                    premises=coefficient_premises(d), numeric_scales=d.numeric_scales, base_betas=BETAS,
+                    factors=d.factors)
+    assert {g["name"]: g["lr"] for g in code.groups}["W_a.weight"] == pytest.approx(1.5e-3, rel=1e-12)
+    init = {name: value for name, _, value in code.init}
+    assert rules["W_a.weight"].init_std == Mono.of(width="-1/2")
+    assert init["W_a.weight"] == pytest.approx(traced.base_init["W_a.weight"][1] / 2, rel=1e-12)
 
 
 def test_generate_renders_reference_relative_groups_and_refuses_what_setup_refuses():
@@ -151,6 +179,9 @@ def test_moved_takes_the_joint_move_of_every_branch():
     assert moved(both, {"n": 2, "m": 2}, "x") == pytest.approx(2)
     with pytest.raises(OpenBranchConstants, match=r"x = max\(.*\(1 to 2\)"):
         moved(both, {"n": 2, "m": 1}, "x")
+    with pytest.raises(OpenBranchConstants, match=r"x = max\("):       # equal to 1e-9, not exactly
+        moved(both, {"n": 1, "m": Fraction(2000000001, 2000000000)}, "x")
+    assert moved(mono_min([Mono.of(n=1), Mono.of(m=2)]), {"n": 4, "m": 2}, "x") == 4     # unequal axis ratios
     nested = mono_min([Mono.of(a=1), mono_max([Mono.of(b=1), Mono.of(c=1)])]) + Mono.of(L=-1)
     assert moved(nested, {"a": 1, "b": 1, "c": 1, "L": 4}, "x") == pytest.approx(1 / 4)
     assert moved(nested, {"a": 3, "b": 3, "c": 3, "L": 3}, "x") == pytest.approx(1)

@@ -542,23 +542,41 @@ def test_group_lr_scales_its_engine_group_only_and_refuses_unknown_groups(tmp_pa
         replace(cfg, arm="sp", role_lr={}, group_lr={group: 1.0})
 
 
-def test_engine_lr_is_the_base_lr_at_the_tuning_build_and_moves_from_there(tmp_path):
-    """The reference (here a proxy at width 128, depth 2) is where the base lr is tuned, not the trace base (64, 1):
-    there every group's lr is the base lr; at a target, the base lr times its rule's proxy-to-target factor."""
+def test_engine_groups_are_the_base_values_at_the_tuning_build_and_move_from_there(tmp_path):
+    """The reference (here a proxy at width 128, depth 2) is where the base constants are tuned, not the trace base
+    (64, 1): there every group's lr, eps, weight decay and betas are the base values; at a target, each moves by its
+    rule's proxy-to-target factor (a beta by its complement's)."""
     proxy = {"width": 128, "depth": 2, "batch_seqs": 4, "tokens": 256}
     cfg, _ = _tiny_config(tmp_path, "tuned-at", **proxy, reference=proxy)
-    base = 2**cfg.log2_lr
+    base = {"lr": 2**cfg.log2_lr, "eps": cfg.eps, "weight_decay": cfg.weight_decay}
     _, at_proxy, info = build(cfg)
-    assert at_proxy and all(group["lr"] == pytest.approx(base, rel=1e-12) for group in at_proxy)
+    assert at_proxy
+    for group in at_proxy:
+        assert [group[c] for c in base] == pytest.approx(list(base.values()), rel=1e-12), group["name"]
+        assert group["betas"] == pytest.approx(cfg.betas, rel=1e-12), group["name"]
     target = replace(cfg, width=256, depth=4, batch_seqs=8, tokens=2048)
     _, at_target, _ = build(target)
     traced, rules = info["traced"], info["rules"]
     to_target, to_proxy = traced.ratios(target_scale(target)), traced.ratios(arms.tuned_scale(cfg))
-    lrs = {group["name"]: rules[traced.engine_name(group["name"])].lr for group in at_target}
+
+    def factor(scale):
+        return scale.value(to_target) / scale.value(to_proxy)
+
+    moved = set()
     for group in at_target:
-        lr = lrs[group["name"]]
-        assert group["lr"] == pytest.approx(base * lr.value(to_target) / lr.value(to_proxy), rel=1e-12), group["name"]
-    assert any(lr.value(to_proxy) != pytest.approx(1, rel=1e-6) for lr in lrs.values())    # the trace base would differ
+        rule = rules[traced.engine_name(group["name"])]
+        for coefficient, value in base.items():
+            assert group[coefficient] == pytest.approx(value * factor(getattr(rule, coefficient)), rel=1e-12), (
+                group["name"], coefficient)
+        complements = (rule.one_minus_beta1, rule.one_minus_beta2)
+        assert group["betas"] == pytest.approx([1 - (1 - b) * factor(c) for b, c in zip(cfg.betas, complements)],
+                                               rel=1e-12), group["name"]
+        moved |= {(c, "trace") for c in base if getattr(rule, c).value(to_proxy) != pytest.approx(1, rel=1e-6)}
+        moved |= {(c, "target") for c, value in zip(("one_minus_beta1", "one_minus_beta2"), complements)
+                  if factor(value) != pytest.approx(1, rel=1e-6)}
+    # every value moves: lr, eps and decay from the trace base (which would give other values), the betas to the target
+    assert moved == {("lr", "trace"), ("eps", "trace"), ("weight_decay", "trace"), ("one_minus_beta1", "target"),
+                     ("one_minus_beta2", "target")}
 
 
 def test_large_lr_divergence_is_recorded(tmp_path, monkeypatch):

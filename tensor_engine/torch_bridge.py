@@ -60,10 +60,14 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
         rule = rule_for(rules, name, True)
         if rule.lr is None:
             continue        # a frozen engine parameter, or one the loss ignores: no lr
-        for coefficient in ("lr", "eps", "weight_decay"):
+
+        def read(coefficient: str) -> float:
             value = getattr(rule, coefficient)
             if isinstance(value, Undetermined):
                 raise DerivationError(f"{name}: {coefficient} is undetermined: {value.reason}")
+            return evaluate(value, ratios, f"{name}.{coefficient}")
+
+        lr = read("lr")
         if base_eps is None and rule.eps is not None:
             raise ValueError(f"{name}: its rule scales eps ({rule.eps}); pass base_eps")
         clock = [o for o in rule.decided if o.name == MOVING_BETA_STEP_BOUND.name]
@@ -71,12 +75,12 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
         if clock and not on_run_clock and clock != [clock_bound_record(tuple(base_betas), base_eps)]:
             raise ValueError(f"{name}: its rule's moving-beta step bound was decided at other betas or eps "
                              f"({clock[0].reason}) than the groups' base_betas {base_betas} and base_eps {base_eps}")
-        group = {"params": [p], "name": key, "lr": base_lr * evaluate(rule.lr, ratios, f"{name}.lr")}
+        group = {"params": [p], "name": key, "lr": base_lr * lr}
         beta_factors = (rule.one_minus_beta1, rule.one_minus_beta2)
         if any(factor is None for factor in beta_factors):
             raise DerivationError(f"{name}: trainable parameter has no beta clock rule")
-        betas = tuple(1 - (1 - beta) * evaluate(factor, ratios, f"{name}.one_minus_beta{index}")
-                      for index, (beta, factor) in enumerate(zip(base_betas, beta_factors), 1))
+        betas = tuple(1 - (1 - beta) * read(f"one_minus_beta{index}")
+                      for index, beta in enumerate(base_betas, 1))
         invalid = [(index, beta) for index, beta in enumerate(betas, 1) if beta < 0 or beta >= 1]
         if invalid:
             index, beta = invalid[0]
@@ -92,10 +96,9 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
             group["verification"] = {c: v.level.value for c, v in rule.verification.items()
                                      if c not in ("multiplier", "init_std")}
         if rule.eps is not None:
-            group["eps"] = base_eps * evaluate(rule.eps, ratios, f"{name}.eps")
+            group["eps"] = base_eps * read("eps")
         no_decay = base_weight_decay is None or rule.weight_decay is None
-        group["weight_decay"] = (0.0 if no_decay else
-                                 base_weight_decay * evaluate(rule.weight_decay, ratios, f"{name}.weight_decay"))
+        group["weight_decay"] = 0.0 if no_decay else base_weight_decay * read("weight_decay")
         if base_weight_decay is not None:
             group["gradient_coupled_l2"] = rule.gradient_coupled_l2
         if optimizer is not None:

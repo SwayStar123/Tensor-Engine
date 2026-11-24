@@ -699,8 +699,8 @@ class Traced:
             if self.engine_name(name) not in self.graph.params and parameter_identity(p) in read:
                 self.aliases[self._unstacked_name(name)] = read[parameter_identity(p)]
 
-    def ratios(self, scale: Mapping[str, float], required: set[str] | None = None) -> dict[str, float]:
-        """Ratios for absolute target ``scale`` values against the trace's recorded axis bases."""
+    def ratios(self, scale: Mapping[str, float], required: set[str] | None = None) -> dict[str, Fraction]:
+        """Exact ratios of absolute target ``scale`` values to the trace's recorded axis bases."""
         invalid = next((axis for axis, value in scale.items()
                         if isinstance(value, bool) or not isinstance(value, numbers.Real)
                         or not math.isfinite(value) or value <= 0), None)
@@ -717,12 +717,7 @@ class Traced:
         unavailable = sorted(required - set(self.bases))
         if unavailable:
             raise ValueError(f"scaling axis {unavailable[0]!r} has no base value recorded by the trace")
-        return {axis: value / self.bases[axis] for axis, value in scale.items()}
-
-    @staticmethod
-    def _axes(rules: Mapping[str, Rule], attributes: tuple[str, ...]) -> set[str]:
-        return {axis for rule in rules.values() for attribute in attributes
-                if hasattr((value := getattr(rule, attribute)), "axes") for axis in value.axes}
+        return {axis: Fraction(value) / Fraction(self.bases[axis]) for axis, value in scale.items()}
 
     @staticmethod
     def _numel(dims, sizes: Mapping[str, int]) -> int:
@@ -837,9 +832,8 @@ class Traced:
         how it is updated, for `torch_optim.EngineOptimizer`. ``scale`` must be the one the model is built at. The base
         values are those at ``reference``, the build they were tuned at: each group gets base x F(scale) / F(reference)
         (`exponents.moved`)."""
-        axes = frozenset(self._axes(rules, ("lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2")))
-        built, at = self._check_built_at(model, scale, axes)
-        tuned = self.ratios(reference, set(axes))
+        built, at = self._check_built_at(model, scale, frozenset())
+        tuned = self.ratios(reference, set())
         ratios = {axis: at[axis] / tuned[axis] for axis in at.keys() & tuned.keys()}
         member_shapes = {name: tuple(built[name][dim.name] for dim in dims)
                          for name, dims in self.storage_member_dims.items()}
@@ -925,7 +919,7 @@ class Traced:
         ``scale`` must be the one the model is built at."""
         law = InitLaw(init_law)
         unit = unit_rules(rules)
-        built, ratios = self._check_built_at(model, scale, frozenset(self._axes(rules, ("init_std",))))
+        built, ratios = self._check_built_at(model, scale, frozenset())
         growing = {op.param.name for op in self.graph.ops if op.param is not None and contracted(op).axes}
 
         plan = []
@@ -1001,10 +995,12 @@ class Traced:
         if derivation is None or seq_len is None:
             raise ValueError("a unit gauge's rules execute as unit scaling: pass the derivation and seq_len, which its "
                              "op constants are computed from")
-        read = {f"{name}.{c}": value for name, rule in rules.items() for c in ("init_std", "multiplier")
-                if isinstance((value := getattr(rule, c)), (Mono, Envelope))} | dict(derivation.factors)
-        for what, value in read.items():      # the constants read them normalised at the traced build
-            moved(value, ratios, what)
+        for name, rule in rules.items():      # the constants read these normalised at the traced build
+            for coefficient in ("init_std", "multiplier"):
+                if isinstance((value := getattr(rule, coefficient)), (Mono, Envelope)):
+                    moved(value, ratios, f"{name}.{coefficient}")
+        for name, factor in derivation.factors.items():
+            moved(factor, ratios, name)
         with torch.random.fork_rng(devices=[]), torch.device("meta"):      # read its constants only: no parameters
             engine = self._graph_model(ratios, rules, derivation, init_law, None)
         constants = absorbed(self.graph, engine.unit_op_scales(seq_len))
@@ -1066,9 +1062,7 @@ class Traced:
         module factors (parameterizations live with ``model``).
         """
         factors = dict(factors or {})
-        required = self._axes(rules, ("multiplier", "init_std") if unit_rules(rules) else ("multiplier",))
-        required.update(axis for factor in factors.values() for axis in factor.axes)
-        _, ratios = self._check_built_at(model, scale, frozenset(required))
+        _, ratios = self._check_built_at(model, scale, frozenset())
 
         registrations = []
         for original, value in self.parameter_multipliers(model, rules, ratios, derivation, seq_len,
@@ -1104,8 +1098,7 @@ class Traced:
         if missing:
             raise ValueError(f"derived factors are missing marker multipliers: {missing}")
         names = [name for name in self.multiplier_names if name in factors]
-        required = {axis for name in names for axis in factors[name].axes}
-        ratios = self.ratios(scale, required)
+        ratios = self.ratios(scale, set())
         set_multiplier_values({name: moved(factors[name], ratios, name) for name in names})
 
 

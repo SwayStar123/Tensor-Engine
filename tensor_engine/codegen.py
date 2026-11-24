@@ -38,12 +38,11 @@ from typing import Mapping
 import torch.nn as nn
 
 from .assumptions import MAXIMALITY_UNCHECKED, Stated
-from .errors import DerivationError, UnsupportedMeasurementError
+from .errors import UnsupportedMeasurementError
 from .exponents import Envelope, Mono, moved
 from .frontend import original_parameter_name
 from .init_law import InitLaw, plan_stated, stated
 from .parameterization import Rule, rule_for, unit_stated, unreached_stated
-from .sde import Undetermined
 
 _HEADER = '''"""{title}.
 
@@ -221,22 +220,13 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
     ``derivation``, ``seq_len``: for a unit gauge's rules, what its op constants are computed from
     (`Traced.parameter_multipliers`).
     """
-    undetermined = [(name, coefficient, value.reason) for name, rule in rules.items()
-                    for coefficient in ("lr", "eps", "weight_decay")
-                    if isinstance((value := getattr(rule, coefficient)), Undetermined)]
-    if undetermined:
-        name, coefficient, reason = undetermined[0]
-        raise DerivationError(f"{name}: {coefficient} is undetermined: {reason}")
     unsupported = [name for name, rule in rules.items() if rule.lr is not None and not rule.plain_step]
     if unsupported:
         raise UnsupportedMeasurementError("codegen supports only plain per-group lr/eps/weight_decay optimizers, but "
                                           f"{unsupported} are updated by an engine transform or sphere: use "
                                           "EngineOptimizer")
     factors = dict(factors or {})
-    ratios = traced.ratios(scale, traced._axes(rules, ("init_std", "lr", "eps", "weight_decay", "one_minus_beta1",
-                                                       "one_minus_beta2", "multiplier"))
-                           | {axis for value in (*factors.values(), *(s for s, _ in numeric_scales.values()))
-                              for axis in value.axes})
+    ratios = traced.ratios(scale, set())
     init = traced.init_plan(model, rules, scale, init_law)
 
     reached = traced.reached
