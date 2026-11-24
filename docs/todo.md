@@ -103,8 +103,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **O1 Under-statement fuzzer** (built). Open: route findings 2026-11-16 (1)–(5); `contract_of_copies`' and
     `first_matching_axis`' triggers never arose; the shrink predicate is the screen; SGD uncalibrated, depth and more
     arch seeds not hunted; no null on random graphs; the top-k softmax's n^-1/2 logit term (a derived
-    -0.12 slope bias, findings 2026-11-24) has no crossover, so the over band absorbs it: a crossover there would gate
-    it one-sided. Engine defects hit: `validate._checks` crashes on a dead parameter; a
+    -0.12 slope bias, findings 2026-11-24) has no crossover, so the held-out over rate sits at its ceiling (2 of 20).
+    Next: a two-term claim for the route's selected weights (1/N and the order statistic times the logit scale), its
+    Lean identity, rulelang and goldens, so the gates read it one-sided. Engine defects hit: `validate._checks` crashes on a dead parameter; a
     fixed-position `contract` into a `residual` crashes the executor; a live broadcast bias refuses (ops seed 55).
   - **O2 Derive, don't refuse.** mHC sigmoid-gated norm statistics (quadrature over the gate law); attention gating
     (the TP route); MoE at depth 4 (the share iteration's jump at its envelope limit, bounded on #251; the cap
@@ -292,8 +293,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   values' maps −0.47 at B T = 4096). Derive the offset from the derivation (the per-loss-position gradient's common
   part and P_eff) and gate every case by it.
 - **Theory-fuzzer follow-ups.** → `research/theory_fuzzer.md` "Open after task 77"; then validator V2 (V3, V5 fixed
-  and V4 open in task 81) and fuzzer calibration (two-sided 0.18 from master's calibration; on v43 the bands
-  re-select at 0.49 and over 0.54: find the run that moved, findings 2026-11-22).
+  and V4 open in task 81). Fuzzer calibration: at 36fae2e the bands re-select as stored on the gate's own code
+  (0.16; the 0.49 / 0.54 of findings 2026-11-22 do not reproduce); with crossover sides and null runs, (0.08, 0.09)
+  and 0.14 (findings 2026-11-24).
   - the fuzzer skips exp's sub-Gaussian branch (a tanh precedes every on-range activation) until the gate reads its
     crossover.
 - **P0.10.3 Frontend reach.** The largest gap between "any architecture" and what traces today.
