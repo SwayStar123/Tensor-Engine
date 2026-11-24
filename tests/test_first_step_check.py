@@ -127,5 +127,6 @@ def test_a_parameter_with_no_stored_copy_is_unmeasured_not_confirmed(monkeypatch
     """A site the step returns no copy of (zero at init, its op dropped) is read as nothing, not as holding."""
     model = adam_mlp(BF16)[0]
     monkeypatch.setattr(ShippedModel, "step", lambda self, params, seed, dtype=None: dict.fromkeys(params, []))
-    for reading in (normal_range(model), gradient_free_slice(detached(ADAM, module=False))):
+    for reading in (normal_range(model), gradient_free_slice(detached(ADAM, module=False)),
+                    damping_above_roundoff(soap_mlp())):
         assert not reading.margins and reading.unmeasured and set(reading.unmeasured.values()) == {NO_COPY}

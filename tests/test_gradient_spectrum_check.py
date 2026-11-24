@@ -221,8 +221,8 @@ def test_no_stored_copy_is_unmeasured_not_confirmed(check, graph, optimizer, bas
     assert not found.margins and set(found.unmeasured) == sites and set(found.unmeasured.values()) == {NO_COPY}
 
 
-@pytest.mark.parametrize("check, graph, optimizer, base, sites", STATING[2:], ids=["factors", "linear"])
-def test_a_zero_gradient_is_unmeasured_not_a_nan_refutation(check, graph, optimizer, base, sites):
+@pytest.mark.parametrize("check, graph, optimizer, base, sites", STATING, ids=lambda c: getattr(c, "__name__", ""))
+def test_a_zero_gradient_is_unmeasured_not_read(check, graph, optimizer, base, sites):
     found = check(_shipped(graph(), optimizer, base, batch=1, seq=1, edit=_zeroed))
     assert not found.margins and set(found.unmeasured) == sites
     assert all("its gradient is zero" in why for why in found.unmeasured.values())

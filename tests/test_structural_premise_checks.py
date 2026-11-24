@@ -6,7 +6,7 @@ import torch
 from tensor_engine import ADAM, Graph, derive_for, validate
 from tensor_engine.assumptions import LOSS_INVARIANT_PARAMETER, USE_POSITIONS, ZERO_PRODUCTS, Rung
 from tensor_engine.model_zoo.models import mlp
-from tensor_engine.validate import (ShippedModel, Stepping, exact_zero_products, loss_invariant_parameter,
+from tensor_engine.validate import (NO_COPY, ShippedModel, Stepping, exact_zero_products, loss_invariant_parameter,
                                     use_positions)
 from tests.test_exact_arithmetic import _coupled_readout
 from tests.test_nondegeneracy import GAIN_PLACEMENTS, _gain_before_norm
@@ -50,6 +50,12 @@ def test_a_pairwise_use_refutes_beyond_one_position():
     assert set(found.refuted) == sites and "16 positions per example" in found.failures["s_gain"]
     one, _ = pairwise_use(1)
     assert one.confirmed and set(one.margins) == sites
+
+
+def test_an_exact_zero_product_with_no_stored_copy_is_unmeasured_not_confirmed(monkeypatch):
+    monkeypatch.setattr(ShippedModel, "step", lambda self, params, seed, dtype=None: dict.fromkeys(params, []))
+    found, sites = zero_product_step(torch.float32)
+    assert not found.margins and set(found.unmeasured) == sites and set(found.unmeasured.values()) == {NO_COPY}
 
 
 def zero_product_step(dtype) -> tuple:

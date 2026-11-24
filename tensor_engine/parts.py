@@ -103,8 +103,8 @@ ROW_BLOCK_SPECTRA = Stated(
 GRADIENT_FREE_SLICE = Stated(
     "gradient-free slice",
     "A row slice of a fused parameter whose gradient is identically zero (stop-gradient, unread) takes no update: it "
-    "is left out of the row-block comparison, and only weight decay (sized by its own rule) moves it; the others' "
-    "steps read their own slices.",
+    "is left out of the row-block comparison and its step moves none of its rows (weight decay, sized by its own rule, "
+    "set aside: a whole-matrix retraction moving it violates this); the others' steps read their own slices.",
     check="gradient_free_slice")
 
 

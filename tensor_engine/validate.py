@@ -3663,7 +3663,7 @@ def _spectrum_check(model: ShippedModel | UserModule, stated: Stated, seeds: int
     float64 and float32 (`_gradient_matrices`) read by ``read(name, copies, counted)`` to a (margin, failure) or why
     it is unmeasured; ``counted``: with ``terms``, each copy's distinct input rows (`_distinct_terms`), else None. The
     spectrum is the loss's backward's: on a module's surrogate loss (`model.surrogate`) unmeasured, as is a parameter
-    whose gradient the graph zeroes at init (`onset`)."""
+    whose gradient the graph zeroes at init (`onset`) or that executes a zero gradient."""
     d = model.derivation
     stating = _params_stating(d, stated)
     unmeasured = _spectrum_unread(model, stating)
@@ -3678,6 +3678,8 @@ def _spectrum_check(model: ShippedModel | UserModule, stated: Stated, seeds: int
             if name in unmeasured:
                 continue
             copies = _gradient_matrices(model, name, passes)
+            if not isinstance(copies, str) and (zero := next((c[0] for c in copies if not c[1].any()), None)):
+                copies = f"{zero}: its gradient is zero: no spectrum to read"
             counted = _distinct_terms(passes[0], name, ops[name]) if terms and not isinstance(copies, str) else None
             reading = next((r for r in (copies, counted) if isinstance(r, str)), None) or read(name, copies, counted)
             if isinstance(reading, str):
@@ -3768,8 +3770,6 @@ def _factor_margins(copies, tau: float, side: str) -> tuple[float, str] | str:
     found = []
     for label, high, low in copies:
         (u, s, vh), (ul, sl, vhl) = torch.linalg.svd(high), torch.linalg.svd(low.to(high.dtype))
-        if s[0] == 0:
-            return f"{label}: its gradient is zero: no factors a b^T to read"
         if len(s) > 1 and _rounding_ratios(high, low)[1][1] < 1:
             return f"{label}: not rank one at the base build ({RANK_ONE_GRADIENT.name}): no factors a b^T to read"
         sign = torch.sign(u[:, 0] @ ul[:, 0])
@@ -3796,10 +3796,7 @@ dense_rank_one_factor.checks = CHECKS[dense_rank_one_factor.__name__]
 
 
 def _linear_margin(name, copies, counted):
-    """Margin: a^-K over the largest Frobenius-normalised singular value s_1 / ||G||_F (at least 1 / sqrt(r)); a zero
-    gradient has none: unmeasured."""
-    if zero := next((label for label, high, _ in copies if not high.any()), None):
-        return f"{zero}: its gradient is zero: no singular value to normalise"
+    """Margin: a^-K over the largest Frobenius-normalised singular value s_1 / ||G||_F (at least 1 / sqrt(r))."""
     found = [((torch.linalg.matrix_norm(high) / torch.linalg.matrix_norm(high, 2)).item() / NEWTON_SCHULZ_LINEAR_GAIN,
               label) for label, high, _ in copies]
     margin, label = min(found)
@@ -3845,8 +3842,6 @@ def row_block_saturation(model: ShippedModel | UserModule, *, seeds: int = 3, fi
             slices = _slice_rows(model.derivation.graph, name, g.shape[0])
             if isinstance(slices, str):
                 return slices
-            if not g.any():
-                return f"{label}: its gradient is zero: no slice's share of ||G||_F to read"
             for reader, rows in slices.items():
                 s = torch.linalg.svdvals(g[rows.start:rows.stop])
                 t = (s[len(rows) - 1].item() if len(rows) <= len(s) else 0.0) / torch.linalg.matrix_norm(g).item()
