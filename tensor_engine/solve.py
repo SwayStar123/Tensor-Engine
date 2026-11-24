@@ -3619,6 +3619,15 @@ def _concat_consumers(d: Derivation, optimizer, geometry) -> None:
             decide(d, INPUT_PROPORTIONAL_UPDATE, outcome, reason)
 
 
+def _gradient_sized(d: Derivation, optimizer, geometry, name: str) -> bool:
+    """Whether a coefficient of ``name``'s step is read from its gradient's scale (`gradient_coefficients`); also where
+    that reading is not derived on this graph (it differs by scaling ray): its change rows then rest on its gradient's."""
+    try:
+        return bool(gradient_coefficients(d, optimizer, geometry, name))
+    except DerivationError:
+        return True
+
+
 def gradient_coefficients(d: Derivation, optimizer, geometry, name: str) -> tuple[str, ...]:
     """The coefficients of parameter ``name``'s rule read from its gradient's scale: the lr of a step that scales with
     the gradient, the weight decay derived from that lr or coupled to the gradient (L2,
@@ -3686,7 +3695,7 @@ def _use_crossovers(d: Derivation, optimizer, geometry) -> dict[str, tuple[State
     floored = {key: kept for key, found in d.crossovers.items()
                if (kept := tuple(c for c in found if c.claim == crossover.FLOORED_DIVISOR))}
     d.gradient_sized = frozenset(name for name, p in d.graph.params.items()
-                                 if p.trainable and gradient_coefficients(d, optimizer, geometry, name))
+                                 if p.trainable and _gradient_sized(d, optimizer, geometry, name))
     for key, found in rests_on(d.graph, floored, d.assumptions, d.gradient_sized).items():
         d.crossovers[key] = _union(d.crossovers.get(key, ()), found)
     return {name: reading.stated for name, reading in readings.items()}
