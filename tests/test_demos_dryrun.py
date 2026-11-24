@@ -978,9 +978,10 @@ def test_graph_model_holds_every_block_of_an_untraced_depth():
 def _match(name, ratio, exposure=1.0, relative_se=1e-3):
     """A match whose κ_g/κ_h estimate is ``ratio`` (None: undetermined) with standard error ``relative_se`` · ratio."""
     if ratio is None:
-        return {"name": name, "exposure": exposure, "ratio": None, "ratio_se": None,
+        return {"name": name, "exposure": exposure, "ratio": None, "ratio_se": None, "ratio_rounding": None,
                 "ratio_why": "first-step constants refused: an L2 norm"}
-    return {"name": name, "exposure": exposure, "ratio": ratio, "ratio_se": relative_se * ratio, "ratio_why": None}
+    return {"name": name, "exposure": exposure, "ratio": ratio, "ratio_se": relative_se * ratio, "ratio_rounding": 0.0,
+            "ratio_why": None}
 
 
 def _export(exposure=1.0, scale=1.0, relative_se=1e-3, **engine_arm):

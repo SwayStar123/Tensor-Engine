@@ -715,6 +715,15 @@ KAPPA_LIMIT_READOUT = Stated(
     "refuses. Dropped at finite n: the D in-span directions' own random energy (D / (K - 1 - D) of a gain's b_perp, "
     "findings 2026-11-19), and the readout step's finite-n excess, which closes with width.")
 
+KAPPA_FORWARD_ROUNDING = Stated(
+    "kappa forward rounding",
+    "`tp.kappa`'s stencil resolution: a stencil forward's float64 rounding moves each reduced logit by at most "
+    "`tp.series.ROUNDING` of the terms its limit coefficient sums (sum_j |W_cj| |z_j|) and each readout-input entry by "
+    "at most that share of its row's largest |z|; upstream amplification (a cancellation in a normaliser or softmax) "
+    "is covered only by ROUNDING's margin over float64's 1.1e-16. Propagated as an upper bound through a replica's a "
+    "and b (linear and bilinear: no truncation) and to second order through the replica means' functionals, the "
+    "control-variate refit's own shift neglected. Not derived from the forward's operations.")
+
 KAPPA_SAMPLING_NORMAL = Stated(
     "kappa sampling normal",
     "`tp.kappa`'s sampling error: the replica means of a and b are within a Student-t quantile (two-sided 0.27%) times "

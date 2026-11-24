@@ -677,7 +677,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
-- [GDN's R3 refusal was a pilot step ~150× too large; the piloted step is now shrunk into the smooth region](findings_log.md#2026-11-24--gdns-r3-refusal-was-a-pilot-step-150-too-large-the-piloted-step-is-now-shrunk-into-the-smooth-region)
+- [Probe (one seed): GDN's R3 refusal came from the pilot step; the piloted step is now shrunk into the smooth region](findings_log.md#2026-11-24--probe-one-seed-gdns-r3-refusal-came-from-the-pilot-step-the-piloted-step-is-now-shrunk-into-the-smooth-region)
 - [A clamp's branch on untracked particle noise is stated, not refused; GDN arm (d) at B = 1 now reaches R3](findings_log.md#2026-11-24--a-clamps-branch-on-untracked-particle-noise-is-stated-not-refused-gdn-arm-d-at-b--1-now-reaches-r3)
 - [Arm (d)'s GDN κ: ShortConv and kept pass values were the cost; at V/2 GDN refuses at every batch](findings_log.md#2026-11-24--arm-ds-gdn-κ-shortconv-and-kept-pass-values-were-the-cost-at-v2-gdn-refuses-at-every-batch)
 - [The fuzzer's two-sided band re-pinned to the calibrated 0.18; on train v43 both bands re-select far wider](findings_log.md#2026-11-22--the-fuzzers-two-sided-band-re-pinned-to-the-calibrated-018-on-train-v43-both-bands-re-select-far-wider)

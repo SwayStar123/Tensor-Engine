@@ -255,7 +255,7 @@ certified κ is out of reach for the release).
     widths V/2, V, 2V cannot certify it (P410 §4, P411). Certification is future work (`docs/todo.md`).
   - The 1-sequence estimand above, and that κ at init stands for Theorem S's κ.
 - **Cost:** 2 × 24 runs per match at 2V only, for the 3 matches per pair (tok, norm, out). Measured per replica,
-  GDN / dense side, 4 cores (findings 2026-11-24, "GDN's R3 refusal"): out / norm 850 / 500 s and 9.6 / 7.8 GB at
+  GDN / dense side, 4 cores (findings 2026-11-24, one-seed probe): out / norm 850 / 500 s and 9.6 / 7.8 GB at
   virtual 32; memory ~0.2 GB per unit of virtual width above 16 (dense 13.8 GB at 64), so ~26–29 GB at 2V = 128
   (extrapolated). Per out / norm match 24 × (GDN + dense): 9 h at virtual-32 times, ~17 h extrapolated linearly in
   virtual width to 128 (pilot replicas cost more: `_within` adds 2 forwards per pass); at R = 160 (pilot = R) ×13.
@@ -296,8 +296,9 @@ would read "fail". The arm therefore tunes each group on both variants first, as
   Δ = κ_lcb h²/8 and the regret Σ_C k_h y_h²/2 with Σ_C k_h ≤ κ_ucb, so the common log error the converted groups may
   carry is τ = (h/2)√(κ_lcb/κ_ucb) octaves (`arm_d.radius`; the two one-sided bounds hold jointly at 0.90 under
   `verdicts.curvature_bound`'s seed model: per-seed second differences i.i.d. normal). A converted group passes iff
-  every match's estimated band r ± 2 SE has its farthest endpoint from the applied r, −log₂(1 − 2 SE / r), within τ.
-  Where not, the block names the replica count that would fit (plug-in, SE ∝ 1/√R). From the export alone τ = h/2 (an
+  every match's estimated band r ± (2 SE + ρ), ρ its stencils' rounding bound, has its farthest endpoint from the
+  applied r, −log₂(1 − (2 SE + ρ) / r), within τ. Where not, the block names the replica count that would fit
+  (plug-in, SE ∝ 1/√R, ρ held). From the export alone τ = h/2 (an
   upper limit); phase D rechecks at B's Engine curvature bounds (`plan.arm_d_blockers`), and the analysis reports each
   group whose log₂(c_B,h / c*_B,h) exceeds τ. The band is an estimate, so passing it does not guarantee the regret stays
   within Δ.

@@ -127,6 +127,7 @@
        "exposure": 1.0,
        "ratio": null,
        "ratio_se": null,
+       "ratio_rounding": null,
        "ratio_why": "source kappa: its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)"
       }
      ],
@@ -935,6 +936,7 @@
        "exposure": 1.0,
        "ratio": null,
        "ratio_se": null,
+       "ratio_rounding": null,
        "ratio_why": "source kappa: its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)"
       }
      ],
@@ -953,6 +955,7 @@
        "exposure": 1.0,
        "ratio": null,
        "ratio_se": null,
+       "ratio_rounding": null,
        "ratio_why": "source kappa: its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)"
       }
      ],
@@ -1143,6 +1146,7 @@
        "exposure": 1.0,
        "ratio": null,
        "ratio_se": null,
+       "ratio_rounding": null,
        "ratio_why": "source kappa: its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)"
       }
      ],
@@ -1987,6 +1991,7 @@
        "exposure": 1.0,
        "ratio": null,
        "ratio_se": null,
+       "ratio_rounding": null,
        "ratio_why": "source kappa: its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)"
       }
      ],
@@ -2005,6 +2010,7 @@
        "exposure": 1.0,
        "ratio": null,
        "ratio_se": null,
+       "ratio_rounding": null,
        "ratio_why": "source kappa: its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)"
       }
      ],
