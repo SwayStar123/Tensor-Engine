@@ -515,12 +515,12 @@ def test_a_target_on_the_meta_device_keeps_a_passing_check_and_is_refused_a_new_
 
 
 class Activated(nn.Module):
-    """An MLP whose GELU approximates past width 64, or whose leaky slope is 1 / (width + 1)."""
+    """An MLP whose GELU approximates past width 64 (or past 16), or whose leaky slope is 1 / (width + 1)."""
 
     def __init__(self, width, setting):
         super().__init__()
         self.inp, self.head = nn.Linear(8, width), nn.Linear(width, 8)
-        late = width > 64 and setting == "approximate"
+        late = width > {"approximate": 64, "probes": 16}.get(setting, width)
         self.act = nn.LeakyReLU(1 / (width + 1)) if setting == "slope" else nn.GELU("tanh" if late else "none")
 
     def forward(self, x):
@@ -542,3 +542,9 @@ def test_a_module_setting_the_rule_reads_with_no_power_law_over_the_probes_is_re
     """1 / 17, 1 / 33, 1 / 65 at widths 16, 32, 64 is no power law of the width."""
     with pytest.raises(FrontendError, match=r"act\.negative_slope: \(0\.0588.*\) is not a power law along width"):
         _activated("slope")
+
+
+def test_a_module_setting_the_rule_reads_differing_between_probes_is_refused():
+    """The probes' forms are not compared with each other: the GELU rule's read of ``approximate`` is."""
+    with pytest.raises(FrontendError, match=r"act: a probe build sets approximate = 'tanh', the base build 'none'"):
+        _activated("probes")

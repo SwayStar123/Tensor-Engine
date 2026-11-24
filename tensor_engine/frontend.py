@@ -951,7 +951,7 @@ class Traced:
         for position, base in enumerate(self.forward.entries):
             node = nodes[realized[position]]
             if node.op in ("call_module", "get_attr"):
-                name = probe_targets[position]         # the base build's own name
+                name = probe_targets[position]      # the base build's own name
                 root[name] = _fetch(gm, node.target)
             else:
                 name = node.target
@@ -2270,7 +2270,8 @@ def _encoded(value, memo: dict | None = None, contents: list | None = None):
     if isinstance(value, (tuple, list)):
         return type(value).__qualname__, tuple(map(encode, value))
     if isinstance(value, (set, frozenset)):      # in a canonical order: each item on its own
-        items = sorted((repr(_encoded(item, contents=entries)), entries) for item in value for entries in [[]])
+        items = sorted(((repr(_encoded(item, contents=entries)), entries) for item in value for entries in [[]]),
+                       key=lambda item: item[0])
         if contents is not None:
             contents.extend(entry for _, entries in items for entry in entries)
         return type(value).__qualname__, tuple(item for item, _ in items)
@@ -8081,8 +8082,9 @@ def _reading(module: nn.Module) -> nn.Module:
     kind = type(module)
     if kind not in _VIEW_CLASSES:
         def __getattribute__(self, name):
-            if not name.startswith("_") and name in object.__getattribute__(self, "__dict__"):
-                _VIEW_READS.get(id(self), set()).add(name)        # after its rule, a view logs nothing
+            reads = _VIEW_READS.get(id(self))          # None: its rule has returned
+            if reads is not None and not name.startswith("_") and name in object.__getattribute__(self, "__dict__"):
+                reads.add(name)
             return object.__getattribute__(self, name)
         _VIEW_CLASSES[kind] = type(kind.__name__, (kind,), {"__getattribute__": __getattribute__, "_viewed": kind})
     view = object.__new__(_VIEW_CLASSES[kind])
