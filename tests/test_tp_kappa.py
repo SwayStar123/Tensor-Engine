@@ -185,8 +185,8 @@ def _frozen_embedding(mixer: str) -> tuple[Graph, dict]:
 @pytest.mark.parametrize("release", [False, True])
 def test_a_backward_skips_what_only_frozen_parameters_feed_and_changes_nothing(monkeypatch, release, mixer):
     """A frozen embedding (lr None, as `kappa._stepped`'s other groups): the backward does not pull its lookup into the
-    table (`Tape.backward`'s ``unread``: pure maps of frozen parameters alone), and a checkpoint's replay (the delta
-    rule's scan) pulls all it did; the update, the stepped forward, the refusals, the statements and every null test's
+    table (`Tape.backward`'s ``unread``: pure maps of frozen parameters alone), with a checkpoint (the delta rule's
+    scan) too; against a run where nothing is pure (never skipped), the pulls beyond the table's, the update, the stepped forward, the refusals, the statements and every null test's
     accounting (`nulltest.Resolution`) equal the unpruned run's."""
     from tensor_engine.tp.tape import Tape
     g, base = _frozen_embedding(mixer)
@@ -222,6 +222,22 @@ def test_a_backward_skips_what_only_frozen_parameters_feed_and_changes_nothing(m
         assert series.terms.keys() == full[3][key].terms.keys(), key
         assert all(torch.equal(t.coef, full[3][key].terms[e].coef) for e, t in series.terms.items()), key
 
+
+def test_a_checkpoints_replay_reads_no_unread_id():
+    """The replay allocates fresh nodes, which may take a released node's id: it runs with no unread ids."""
+    from tensor_engine.tp.series import Scalar
+    from tensor_engine.tp.tape import Layout, Node, Tape
+    tape = Tape(Layout(Graph(), {}, 1))
+    x = Node.leaf(Series.of(torch.ones(3, dtype=torch.float64)), ("F",), (3,), "x")
+    seen = []
+
+    def fn(a):
+        if tape.recording:
+            seen.append(tape.unread)
+        return tape.scale(a, Scalar(2.0))
+    y = tape.checkpoint(fn, [x])
+    tape.backward([(y, Series.of(torch.ones(3, dtype=torch.float64)))], unread=frozenset({id(x)}))
+    assert seen == [frozenset()] and tape.unread == frozenset()
 
 def test_a_keyed_stream_draws_a_shared_parameter_alike_whatever_precedes_it():
     """Common random numbers: a parameter's init is drawn from its own stream at the run's seed, so a model with an
