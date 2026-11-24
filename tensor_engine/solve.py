@@ -2331,17 +2331,27 @@ class AxisSolve(NamedTuple):
     desiderata: tuple
 
 
+@dataclass
+class LoggedSolve:
+    """One coupled `_solve`: the `_solve_axis` calls made while it ran, the derivation it returned and, where
+    `_check_previous_solve` certified its frozen reads, the formal system (`frozen_reads.Formal`) and its build."""
+    calls: list[AxisSolve] = field(default_factory=list)
+    derivation: Derivation | None = None
+    fixed_point: tuple | None = None
+
+
 class SolveLog:
-    """The `_solve_axis` calls of the last `_solve` while a `solve_log` is live (kept only if that solve looked for
-    couplings, `derive`'s final one), its derivation and, where `_check_previous_solve` certified its frozen reads,
-    the formal system (`frozen_reads.Formal`) and its build. An exchange's certifying re-derives (`exchange.certify`,
-    under `exchange_orders`) are not logged."""
+    """The `_solve`s that looked for couplings (`derive`'s final ones, one per share step) while a `solve_log` is live.
+    A solve made after one returned (a check on its result) is none of its calls. An exchange's certifying re-derives
+    (`exchange.certify`, under `exchange_orders`) are not logged."""
 
     def __init__(self):
-        self.final = False
-        self.calls: list[AxisSolve] = []
-        self.derivation: Derivation | None = None
-        self.fixed_point: tuple | None = None
+        self.solves: list[LoggedSolve] = []
+        self.running: LoggedSolve | None = None
+
+    def of(self, derivation) -> LoggedSolve | None:
+        """The last solve that returned ``derivation`` or what it is a copy of: copies share its pruning trace."""
+        return next((made for made in reversed(self.solves) if made.derivation.pruning is derivation.pruning), None)
 
 
 @contextmanager
@@ -2386,12 +2396,12 @@ def _logged_solve() -> SolveLog | None:
 
 def _solve_axis(rows, variables: list[Var], order: list[Var], axis: str | dict[str, Fraction],
                 pinned: dict[Var, Fraction], desiderata: tuple[Desideratum, ...] = ()) -> dict[Var, Fraction]:
-    """`_solve_axis_unlogged`, logged where a `solve_log` is live: the final `_solve`'s calls outside probes."""
+    """`_solve_axis_unlogged`, logged where a `solve_log` is live: a running coupled `_solve`'s calls outside probes."""
     solution = _solve_axis_unlogged(rows, variables, order, axis, pinned, desiderata)
     log = _logged_solve()
-    if log is not None and log.final and not probing.get():
-        log.calls.append(AxisSolve(rows, list(variables), list(order), axis, dict(pinned), dict(solution),
-                                   tuple(desiderata)))
+    if log is not None and log.running is not None and not probing.get():
+        log.running.calls.append(AxisSolve(rows, list(variables), list(order), axis, dict(pinned), dict(solution),
+                                           tuple(desiderata)))
     return solution
 
 
@@ -4348,8 +4358,8 @@ def _check_previous_solve(graph: Graph, assumptions: Assumptions, known: dict[st
     fixed_point = previous_solve_fixed_point(*(sorted(v.owner for v in built.frozen_reads if v.kind == kind)
                                                for kind in ("F", "T")), off)
     if system:
-        if (log := _logged_solve()) is not None:
-            log.fixed_point = (system, built)
+        if (log := _logged_solve()) is not None and (made := log.of(d)) is not None:
+            made.fixed_point = (system, built)
         if d.held_check is not None:
             assert set(d.held_check.reads) == built.known_read      # read off this same build
             d.held_check = replace(d.held_check, reads_certified=True)
@@ -4829,17 +4839,20 @@ def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction],
 def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, zero, fixed, grown, streams,
            couplings: bool = False, pinned_factors: dict[str, Mono] | None = None, hold_inits: bool = False,
            every_level: bool = True, unproved: str = "", builds: list | None = None) -> Derivation:
-    """`_solve_rows`; where a `solve_log` is live, its axis solves are logged afresh, kept if it looks for couplings.
-    Not reentrant under one log: a nested `_solve` would clear the calls of the one running."""
+    """`_solve_rows`; where a `solve_log` is live and it looks for couplings, logged with the axis solves it makes."""
     log = _logged_solve()
-    if log is not None:
-        log.final = couplings
-        log.calls.clear()
-        log.fixed_point = None
-    derivation = _solve_rows(graph, assumptions, init_independent_of, known, zero, fixed, grown, streams, couplings,
-                             pinned_factors, hold_inits, every_level, unproved, builds)
-    if log is not None:
-        log.derivation = derivation
+    if log is None:
+        return _solve_rows(graph, assumptions, init_independent_of, known, zero, fixed, grown, streams, couplings,
+                           pinned_factors, hold_inits, every_level, unproved, builds)
+    outer, log.running = log.running, LoggedSolve() if couplings else None
+    try:
+        derivation = _solve_rows(graph, assumptions, init_independent_of, known, zero, fixed, grown, streams, couplings,
+                                 pinned_factors, hold_inits, every_level, unproved, builds)
+    finally:
+        made, log.running = log.running, outer
+    if made is not None:
+        made.derivation = derivation
+        log.solves.append(made)
     return derivation
 
 
@@ -5222,8 +5235,8 @@ def maxima_alone(d: Derivation, graph: Graph, assumptions: Assumptions, copies, 
             if v.owner not in tested or held:
                 continue
             try:
-                alone = _solve_axis_unlogged(built.rows, variables, [v], axis, {u: x for u, x in at.items() if u != v},
-                                              required)[v]
+                alone = _solve_axis(built.rows, variables, [v], axis, {u: x for u, x in at.items() if u != v},
+                                    required)[v]
             except Unbounded:
                 alone = None
             out[v, axis] = at[v], alone
