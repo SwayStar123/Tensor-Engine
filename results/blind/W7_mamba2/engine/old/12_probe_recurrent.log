@@ -1,0 +1,25 @@
+Traceback (most recent call last):
+  File "/home/user/Tensor-Engine/results/blind/W7_mamba2/probe_recurrent.py", line 5, in <module>
+    out = engine_case.freeze()
+  File "/home/user/Tensor-Engine/results/blind/W7_mamba2/engine_case.py", line 15, in freeze
+    traced = traced_model()
+  File "/home/user/Tensor-Engine/results/blind/W7_mamba2/engine_case.py", line 11, in traced_model
+    return trace(cls, lambda m: (torch.randn(M.BATCH, M.SEQ, M.FEATURES),), None, {"x": "BTF"}, axes=AXES)
+  File "/usr/local/lib/python3.13/contextlib.py", line 85, in inner
+    return func(*args, **kwds)
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 1245, in trace
+    builder.run()
+    ~~~~~~~~~~~^^
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 3398, in run
+    value = self.visit(n1)
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 3504, in visit
+    value = self.visit_materialized(n1)
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 3764, in visit_materialized
+    classified = [_parameter_operation(node, record, source_node, source, output,
+                  ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                                        modules, p.param, details=True)
+                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 2504, in _parameter_operation
+    raise FrontendError(f"{node.name}: operation {target_name} "
+                        f"on parameter {parameter!r} is not an elementwise map")
+tensor_engine.errors.FrontendError: repeat_interleave_2: operation repeat_interleave on parameter 'blocks.0.mixer.D' is not an elementwise map

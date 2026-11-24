@@ -1,0 +1,61 @@
+Traceback (most recent call last):
+  File "/home/user/Tensor-Engine/results/blind/W7_mamba2/probe_stack_full.py", line 25, in <module>
+    derive_for(traced.graph, ADAM)
+    ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 2972, in derive_for
+    d = derive_uncertified(graph, optimizer, assumptions, init_independent_of, init)
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 3272, in derive_uncertified
+    d = _derive_stepped(graph, stepped, _for(stepped[0], optimizer, assumptions), init_independent_of, init, optimizer)
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 3844, in _derive_stepped
+    derivation = _derive(graph, assumptions, init_independent_of, init)
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 4053, in _derive
+    return held(False)
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 4045, in held
+    return _derived_propagation(
+        assumptions, step, start,
+        final=lambda a: _derive_with(graph, a, init_independent_of, init, assumptions, pretrained, True,
+                                     hold_inits),
+        floated=None if hold_inits else lambda d: d.floated_inits, implied=implied)
+  File "/usr/local/lib/python3.13/contextlib.py", line 85, in inner
+    return func(*args, **kwds)
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 6267, in _derived_propagation
+    starts = [s for s in (nothing_built(step), start) if s is not None]
+                          ~~~~~~~~~~~~~^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 6146, in nothing_built
+    whole, _ = solved(step, Propagation())
+               ~~~~~~^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 6136, in solved
+    result = step(assumed[id(current)][1])
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 4038, in step
+    _derive_with(graph, a, init_independent_of, init, assumptions, pretrained, False))
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 4268, in _derive_with
+    derivation = _solve(graph, assumptions, init_independent_of, known, zero, fixed, grown, streams,
+                        pinned_factors=pinned_factors, hold_inits=hold_inits, every_level=False)
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 4839, in _solve
+    derivation = _solve_rows(graph, assumptions, init_independent_of, known, zero, fixed, grown, streams, couplings,
+                             pinned_factors, hold_inits, every_level, unproved, builds)
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 4854, in _solve_rows
+    built = _built(graph, assumptions, known, zero, grown, structure=structure)
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 1788, in _built
+    made, logs = rule_memo.recorded(lambda: build(graph, a, known, zero, grown, with_desiderata, structure))
+                 ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/rule_memo.py", line 244, in recorded
+    result = compute()
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 1788, in <lambda>
+    made, logs = rule_memo.recorded(lambda: build(graph, a, known, zero, grown, with_desiderata, structure))
+                                            ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 1407, in build
+    return _build_rows(graph, a, known, zero, grown, with_desiderata, structure)
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 1697, in _build_rows
+    term_attained = [any(forward_attained(op, role, values, found, positivity, structure)
+                     ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                         for values, found in _readings_of(role, readings)) for role in roles]
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 1697, in <genexpr>
+    term_attained = [any(forward_attained(op, role, values, found, positivity, structure)
+                         ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/claims/attainment.py", line 264, in forward_attained
+    raise DerivationError(f"{op.output.name}: {op.kind} forward term {role} has no positivity classification "
+                          f"({lacking or 'no rule term of that value'})")
+tensor_engine.errors.DerivationError: stack_1: concat forward term F[unsqueeze_6] has no positivity classification ([Key(op_kind='concat', direction='forward', source='concat_forward', index=0, role='x2')])

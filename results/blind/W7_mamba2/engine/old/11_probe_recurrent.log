@@ -1,0 +1,30 @@
+Traceback (most recent call last):
+  File "/home/user/Tensor-Engine/results/blind/W7_mamba2/probe_recurrent.py", line 5, in <module>
+    out = engine_case.freeze()
+  File "/home/user/Tensor-Engine/results/blind/W7_mamba2/engine_case.py", line 15, in freeze
+    traced = traced_model()
+  File "/home/user/Tensor-Engine/results/blind/W7_mamba2/engine_case.py", line 11, in traced_model
+    return trace(cls, lambda m: (torch.randn(M.BATCH, M.SEQ, M.FEATURES),), None, {"x": "BTF"}, axes=AXES)
+  File "/usr/local/lib/python3.13/contextlib.py", line 85, in inner
+    return func(*args, **kwds)
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 1245, in trace
+    builder.run()
+    ~~~~~~~~~~~^^
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 3398, in run
+    value = self.visit(n1)
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 3504, in visit
+    value = self.visit_materialized(n1)
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 3969, in visit_materialized
+    return self.call_function(n1)
+           ~~~~~~~~~~~~~~~~~~^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 5148, in call_function
+    return self.reshape(n1, args[0])
+           ~~~~~~~~~~~~^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 6629, in reshape
+    return self.regroup(n, x, axes)
+           ~~~~~~~~~~~~^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 6687, in regroup
+    raise FrontendError(f"{n.name}: reshape changes the features of a tensor whose positions come from a "
+                        f"conv or flatten (a recorded physical layout {x.physical_axes}); splitting its "
+                        "features needs a redistribution rule")
+tensor_engine.errors.FrontendError: reshape: reshape changes the features of a tensor whose positions come from a conv or flatten (a recorded physical layout ['batch', 'pos', 'feat']); splitting its features needs a redistribution rule

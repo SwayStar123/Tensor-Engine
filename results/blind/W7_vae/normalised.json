@@ -1,0 +1,6556 @@
+{
+ "cells": [
+  {
+   "id": "encoder.inp.weight|init_std|width",
+   "param_or_knob": "encoder.inp.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.inp.weight|init_std|depth",
+   "param_or_knob": "encoder.inp.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.inp.weight|init_std|batch",
+   "param_or_knob": "encoder.inp.weight",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.inp.weight|init_std|duration",
+   "param_or_knob": "encoder.inp.weight",
+   "coefficient": "init_std",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.inp.weight|lr|width",
+   "param_or_knob": "encoder.inp.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.inp.weight|lr|depth",
+   "param_or_knob": "encoder.inp.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.inp.weight|lr|batch",
+   "param_or_knob": "encoder.inp.weight",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.inp.weight|lr|duration",
+   "param_or_knob": "encoder.inp.weight",
+   "coefficient": "lr",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.inp.weight|eps_init|width",
+   "param_or_knob": "encoder.inp.weight",
+   "coefficient": "eps_init",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-3/2",
+   "status": "DIFF"
+  },
+  {
+   "id": "encoder.inp.weight|eps_init|depth",
+   "param_or_knob": "encoder.inp.weight",
+   "coefficient": "eps_init",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.inp.weight|eps_init|batch",
+   "param_or_knob": "encoder.inp.weight",
+   "coefficient": "eps_init",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.inp.weight|eps_init|duration",
+   "param_or_knob": "encoder.inp.weight",
+   "coefficient": "eps_init",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.inp.weight|eps_trained|width",
+   "param_or_knob": "encoder.inp.weight",
+   "coefficient": "eps_trained",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.inp.weight|eps_trained|depth",
+   "param_or_knob": "encoder.inp.weight",
+   "coefficient": "eps_trained",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.inp.weight|eps_trained|batch",
+   "param_or_knob": "encoder.inp.weight",
+   "coefficient": "eps_trained",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.inp.weight|eps_trained|duration",
+   "param_or_knob": "encoder.inp.weight",
+   "coefficient": "eps_trained",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.inp.weight|wd|width",
+   "param_or_knob": "encoder.inp.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.inp.weight|wd|depth",
+   "param_or_knob": "encoder.inp.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.inp.weight|wd|batch",
+   "param_or_knob": "encoder.inp.weight",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.inp.weight|wd|duration",
+   "param_or_knob": "encoder.inp.weight",
+   "coefficient": "wd",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.inp.weight|one_minus_beta1|width",
+   "param_or_knob": "encoder.inp.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.inp.weight|one_minus_beta1|depth",
+   "param_or_knob": "encoder.inp.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.inp.weight|one_minus_beta1|batch",
+   "param_or_knob": "encoder.inp.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.inp.weight|one_minus_beta1|duration",
+   "param_or_knob": "encoder.inp.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.inp.weight|one_minus_beta2|width",
+   "param_or_knob": "encoder.inp.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.inp.weight|one_minus_beta2|depth",
+   "param_or_knob": "encoder.inp.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.inp.weight|one_minus_beta2|batch",
+   "param_or_knob": "encoder.inp.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.inp.weight|one_minus_beta2|duration",
+   "param_or_knob": "encoder.inp.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.inp.bias|init_std|width",
+   "param_or_knob": "encoder.inp.bias",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.inp.bias|init_std|depth",
+   "param_or_knob": "encoder.inp.bias",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.inp.bias|init_std|batch",
+   "param_or_knob": "encoder.inp.bias",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.inp.bias|init_std|duration",
+   "param_or_knob": "encoder.inp.bias",
+   "coefficient": "init_std",
+   "axis": "duration",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.inp.bias|lr|width",
+   "param_or_knob": "encoder.inp.bias",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.inp.bias|lr|depth",
+   "param_or_knob": "encoder.inp.bias",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.inp.bias|lr|batch",
+   "param_or_knob": "encoder.inp.bias",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.inp.bias|lr|duration",
+   "param_or_knob": "encoder.inp.bias",
+   "coefficient": "lr",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.inp.bias|eps_init|width",
+   "param_or_knob": "encoder.inp.bias",
+   "coefficient": "eps_init",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-3/2",
+   "status": "DIFF"
+  },
+  {
+   "id": "encoder.inp.bias|eps_init|depth",
+   "param_or_knob": "encoder.inp.bias",
+   "coefficient": "eps_init",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.inp.bias|eps_init|batch",
+   "param_or_knob": "encoder.inp.bias",
+   "coefficient": "eps_init",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.inp.bias|eps_init|duration",
+   "param_or_knob": "encoder.inp.bias",
+   "coefficient": "eps_init",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.inp.bias|eps_trained|width",
+   "param_or_knob": "encoder.inp.bias",
+   "coefficient": "eps_trained",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.inp.bias|eps_trained|depth",
+   "param_or_knob": "encoder.inp.bias",
+   "coefficient": "eps_trained",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.inp.bias|eps_trained|batch",
+   "param_or_knob": "encoder.inp.bias",
+   "coefficient": "eps_trained",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.inp.bias|eps_trained|duration",
+   "param_or_knob": "encoder.inp.bias",
+   "coefficient": "eps_trained",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.inp.bias|wd|width",
+   "param_or_knob": "encoder.inp.bias",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.inp.bias|wd|depth",
+   "param_or_knob": "encoder.inp.bias",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.inp.bias|wd|batch",
+   "param_or_knob": "encoder.inp.bias",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.inp.bias|wd|duration",
+   "param_or_knob": "encoder.inp.bias",
+   "coefficient": "wd",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.inp.bias|one_minus_beta1|width",
+   "param_or_knob": "encoder.inp.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.inp.bias|one_minus_beta1|depth",
+   "param_or_knob": "encoder.inp.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.inp.bias|one_minus_beta1|batch",
+   "param_or_knob": "encoder.inp.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.inp.bias|one_minus_beta1|duration",
+   "param_or_knob": "encoder.inp.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.inp.bias|one_minus_beta2|width",
+   "param_or_knob": "encoder.inp.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.inp.bias|one_minus_beta2|depth",
+   "param_or_knob": "encoder.inp.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.inp.bias|one_minus_beta2|batch",
+   "param_or_knob": "encoder.inp.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.inp.bias|one_minus_beta2|duration",
+   "param_or_knob": "encoder.inp.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.norm.weight|init_std|width",
+   "param_or_knob": "encoder.blocks.*.norm.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "const",
+   "blind": "const",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.norm.weight|init_std|depth",
+   "param_or_knob": "encoder.blocks.*.norm.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "const",
+   "blind": "const",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.norm.weight|init_std|batch",
+   "param_or_knob": "encoder.blocks.*.norm.weight",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "const",
+   "blind": "const",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.norm.weight|init_std|duration",
+   "param_or_knob": "encoder.blocks.*.norm.weight",
+   "coefficient": "init_std",
+   "axis": "duration",
+   "engine": "const",
+   "blind": "const",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.norm.weight|lr|width",
+   "param_or_knob": "encoder.blocks.*.norm.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.norm.weight|lr|depth",
+   "param_or_knob": "encoder.blocks.*.norm.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.norm.weight|lr|batch",
+   "param_or_knob": "encoder.blocks.*.norm.weight",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.norm.weight|lr|duration",
+   "param_or_knob": "encoder.blocks.*.norm.weight",
+   "coefficient": "lr",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.norm.weight|eps_init|width",
+   "param_or_knob": "encoder.blocks.*.norm.weight",
+   "coefficient": "eps_init",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-3/2",
+   "status": "DIFF"
+  },
+  {
+   "id": "encoder.blocks.*.norm.weight|eps_init|depth",
+   "param_or_knob": "encoder.blocks.*.norm.weight",
+   "coefficient": "eps_init",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.norm.weight|eps_init|batch",
+   "param_or_knob": "encoder.blocks.*.norm.weight",
+   "coefficient": "eps_init",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.norm.weight|eps_init|duration",
+   "param_or_knob": "encoder.blocks.*.norm.weight",
+   "coefficient": "eps_init",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.norm.weight|eps_trained|width",
+   "param_or_knob": "encoder.blocks.*.norm.weight",
+   "coefficient": "eps_trained",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.norm.weight|eps_trained|depth",
+   "param_or_knob": "encoder.blocks.*.norm.weight",
+   "coefficient": "eps_trained",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.norm.weight|eps_trained|batch",
+   "param_or_knob": "encoder.blocks.*.norm.weight",
+   "coefficient": "eps_trained",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.norm.weight|eps_trained|duration",
+   "param_or_knob": "encoder.blocks.*.norm.weight",
+   "coefficient": "eps_trained",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.norm.weight|wd|width",
+   "param_or_knob": "encoder.blocks.*.norm.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.norm.weight|wd|depth",
+   "param_or_knob": "encoder.blocks.*.norm.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.norm.weight|wd|batch",
+   "param_or_knob": "encoder.blocks.*.norm.weight",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.norm.weight|wd|duration",
+   "param_or_knob": "encoder.blocks.*.norm.weight",
+   "coefficient": "wd",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.norm.weight|one_minus_beta1|width",
+   "param_or_knob": "encoder.blocks.*.norm.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.norm.weight|one_minus_beta1|depth",
+   "param_or_knob": "encoder.blocks.*.norm.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.norm.weight|one_minus_beta1|batch",
+   "param_or_knob": "encoder.blocks.*.norm.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.norm.weight|one_minus_beta1|duration",
+   "param_or_knob": "encoder.blocks.*.norm.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.norm.weight|one_minus_beta2|width",
+   "param_or_knob": "encoder.blocks.*.norm.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.norm.weight|one_minus_beta2|depth",
+   "param_or_knob": "encoder.blocks.*.norm.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.norm.weight|one_minus_beta2|batch",
+   "param_or_knob": "encoder.blocks.*.norm.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.norm.weight|one_minus_beta2|duration",
+   "param_or_knob": "encoder.blocks.*.norm.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.norm.bias|init_std|width",
+   "param_or_knob": "encoder.blocks.*.norm.bias",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.norm.bias|init_std|depth",
+   "param_or_knob": "encoder.blocks.*.norm.bias",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.norm.bias|init_std|batch",
+   "param_or_knob": "encoder.blocks.*.norm.bias",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.norm.bias|init_std|duration",
+   "param_or_knob": "encoder.blocks.*.norm.bias",
+   "coefficient": "init_std",
+   "axis": "duration",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.norm.bias|lr|width",
+   "param_or_knob": "encoder.blocks.*.norm.bias",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.norm.bias|lr|depth",
+   "param_or_knob": "encoder.blocks.*.norm.bias",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.norm.bias|lr|batch",
+   "param_or_knob": "encoder.blocks.*.norm.bias",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.norm.bias|lr|duration",
+   "param_or_knob": "encoder.blocks.*.norm.bias",
+   "coefficient": "lr",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.norm.bias|eps_init|width",
+   "param_or_knob": "encoder.blocks.*.norm.bias",
+   "coefficient": "eps_init",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-3/2",
+   "status": "DIFF"
+  },
+  {
+   "id": "encoder.blocks.*.norm.bias|eps_init|depth",
+   "param_or_knob": "encoder.blocks.*.norm.bias",
+   "coefficient": "eps_init",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.norm.bias|eps_init|batch",
+   "param_or_knob": "encoder.blocks.*.norm.bias",
+   "coefficient": "eps_init",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.norm.bias|eps_init|duration",
+   "param_or_knob": "encoder.blocks.*.norm.bias",
+   "coefficient": "eps_init",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.norm.bias|eps_trained|width",
+   "param_or_knob": "encoder.blocks.*.norm.bias",
+   "coefficient": "eps_trained",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.norm.bias|eps_trained|depth",
+   "param_or_knob": "encoder.blocks.*.norm.bias",
+   "coefficient": "eps_trained",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.norm.bias|eps_trained|batch",
+   "param_or_knob": "encoder.blocks.*.norm.bias",
+   "coefficient": "eps_trained",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.norm.bias|eps_trained|duration",
+   "param_or_knob": "encoder.blocks.*.norm.bias",
+   "coefficient": "eps_trained",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.norm.bias|wd|width",
+   "param_or_knob": "encoder.blocks.*.norm.bias",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.norm.bias|wd|depth",
+   "param_or_knob": "encoder.blocks.*.norm.bias",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.norm.bias|wd|batch",
+   "param_or_knob": "encoder.blocks.*.norm.bias",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.norm.bias|wd|duration",
+   "param_or_knob": "encoder.blocks.*.norm.bias",
+   "coefficient": "wd",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.norm.bias|one_minus_beta1|width",
+   "param_or_knob": "encoder.blocks.*.norm.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.norm.bias|one_minus_beta1|depth",
+   "param_or_knob": "encoder.blocks.*.norm.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.norm.bias|one_minus_beta1|batch",
+   "param_or_knob": "encoder.blocks.*.norm.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.norm.bias|one_minus_beta1|duration",
+   "param_or_knob": "encoder.blocks.*.norm.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.norm.bias|one_minus_beta2|width",
+   "param_or_knob": "encoder.blocks.*.norm.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.norm.bias|one_minus_beta2|depth",
+   "param_or_knob": "encoder.blocks.*.norm.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.norm.bias|one_minus_beta2|batch",
+   "param_or_knob": "encoder.blocks.*.norm.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.norm.bias|one_minus_beta2|duration",
+   "param_or_knob": "encoder.blocks.*.norm.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc1.weight|init_std|width",
+   "param_or_knob": "encoder.blocks.*.fc1.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc1.weight|init_std|depth",
+   "param_or_knob": "encoder.blocks.*.fc1.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc1.weight|init_std|batch",
+   "param_or_knob": "encoder.blocks.*.fc1.weight",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc1.weight|init_std|duration",
+   "param_or_knob": "encoder.blocks.*.fc1.weight",
+   "coefficient": "init_std",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc1.weight|lr|width",
+   "param_or_knob": "encoder.blocks.*.fc1.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc1.weight|lr|depth",
+   "param_or_knob": "encoder.blocks.*.fc1.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc1.weight|lr|batch",
+   "param_or_knob": "encoder.blocks.*.fc1.weight",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc1.weight|lr|duration",
+   "param_or_knob": "encoder.blocks.*.fc1.weight",
+   "coefficient": "lr",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc1.weight|eps_init|width",
+   "param_or_knob": "encoder.blocks.*.fc1.weight",
+   "coefficient": "eps_init",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-3/2",
+   "status": "DIFF"
+  },
+  {
+   "id": "encoder.blocks.*.fc1.weight|eps_init|depth",
+   "param_or_knob": "encoder.blocks.*.fc1.weight",
+   "coefficient": "eps_init",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc1.weight|eps_init|batch",
+   "param_or_knob": "encoder.blocks.*.fc1.weight",
+   "coefficient": "eps_init",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc1.weight|eps_init|duration",
+   "param_or_knob": "encoder.blocks.*.fc1.weight",
+   "coefficient": "eps_init",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc1.weight|eps_trained|width",
+   "param_or_knob": "encoder.blocks.*.fc1.weight",
+   "coefficient": "eps_trained",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc1.weight|eps_trained|depth",
+   "param_or_knob": "encoder.blocks.*.fc1.weight",
+   "coefficient": "eps_trained",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc1.weight|eps_trained|batch",
+   "param_or_knob": "encoder.blocks.*.fc1.weight",
+   "coefficient": "eps_trained",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc1.weight|eps_trained|duration",
+   "param_or_knob": "encoder.blocks.*.fc1.weight",
+   "coefficient": "eps_trained",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc1.weight|wd|width",
+   "param_or_knob": "encoder.blocks.*.fc1.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc1.weight|wd|depth",
+   "param_or_knob": "encoder.blocks.*.fc1.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc1.weight|wd|batch",
+   "param_or_knob": "encoder.blocks.*.fc1.weight",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc1.weight|wd|duration",
+   "param_or_knob": "encoder.blocks.*.fc1.weight",
+   "coefficient": "wd",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc1.weight|one_minus_beta1|width",
+   "param_or_knob": "encoder.blocks.*.fc1.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc1.weight|one_minus_beta1|depth",
+   "param_or_knob": "encoder.blocks.*.fc1.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc1.weight|one_minus_beta1|batch",
+   "param_or_knob": "encoder.blocks.*.fc1.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc1.weight|one_minus_beta1|duration",
+   "param_or_knob": "encoder.blocks.*.fc1.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc1.weight|one_minus_beta2|width",
+   "param_or_knob": "encoder.blocks.*.fc1.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc1.weight|one_minus_beta2|depth",
+   "param_or_knob": "encoder.blocks.*.fc1.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc1.weight|one_minus_beta2|batch",
+   "param_or_knob": "encoder.blocks.*.fc1.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc1.weight|one_minus_beta2|duration",
+   "param_or_knob": "encoder.blocks.*.fc1.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc1.bias|init_std|width",
+   "param_or_knob": "encoder.blocks.*.fc1.bias",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc1.bias|init_std|depth",
+   "param_or_knob": "encoder.blocks.*.fc1.bias",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc1.bias|init_std|batch",
+   "param_or_knob": "encoder.blocks.*.fc1.bias",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc1.bias|init_std|duration",
+   "param_or_knob": "encoder.blocks.*.fc1.bias",
+   "coefficient": "init_std",
+   "axis": "duration",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc1.bias|lr|width",
+   "param_or_knob": "encoder.blocks.*.fc1.bias",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc1.bias|lr|depth",
+   "param_or_knob": "encoder.blocks.*.fc1.bias",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc1.bias|lr|batch",
+   "param_or_knob": "encoder.blocks.*.fc1.bias",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc1.bias|lr|duration",
+   "param_or_knob": "encoder.blocks.*.fc1.bias",
+   "coefficient": "lr",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc1.bias|eps_init|width",
+   "param_or_knob": "encoder.blocks.*.fc1.bias",
+   "coefficient": "eps_init",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-3/2",
+   "status": "DIFF"
+  },
+  {
+   "id": "encoder.blocks.*.fc1.bias|eps_init|depth",
+   "param_or_knob": "encoder.blocks.*.fc1.bias",
+   "coefficient": "eps_init",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc1.bias|eps_init|batch",
+   "param_or_knob": "encoder.blocks.*.fc1.bias",
+   "coefficient": "eps_init",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc1.bias|eps_init|duration",
+   "param_or_knob": "encoder.blocks.*.fc1.bias",
+   "coefficient": "eps_init",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc1.bias|eps_trained|width",
+   "param_or_knob": "encoder.blocks.*.fc1.bias",
+   "coefficient": "eps_trained",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc1.bias|eps_trained|depth",
+   "param_or_knob": "encoder.blocks.*.fc1.bias",
+   "coefficient": "eps_trained",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc1.bias|eps_trained|batch",
+   "param_or_knob": "encoder.blocks.*.fc1.bias",
+   "coefficient": "eps_trained",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc1.bias|eps_trained|duration",
+   "param_or_knob": "encoder.blocks.*.fc1.bias",
+   "coefficient": "eps_trained",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc1.bias|wd|width",
+   "param_or_knob": "encoder.blocks.*.fc1.bias",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc1.bias|wd|depth",
+   "param_or_knob": "encoder.blocks.*.fc1.bias",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc1.bias|wd|batch",
+   "param_or_knob": "encoder.blocks.*.fc1.bias",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc1.bias|wd|duration",
+   "param_or_knob": "encoder.blocks.*.fc1.bias",
+   "coefficient": "wd",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc1.bias|one_minus_beta1|width",
+   "param_or_knob": "encoder.blocks.*.fc1.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc1.bias|one_minus_beta1|depth",
+   "param_or_knob": "encoder.blocks.*.fc1.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc1.bias|one_minus_beta1|batch",
+   "param_or_knob": "encoder.blocks.*.fc1.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc1.bias|one_minus_beta1|duration",
+   "param_or_knob": "encoder.blocks.*.fc1.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc1.bias|one_minus_beta2|width",
+   "param_or_knob": "encoder.blocks.*.fc1.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc1.bias|one_minus_beta2|depth",
+   "param_or_knob": "encoder.blocks.*.fc1.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc1.bias|one_minus_beta2|batch",
+   "param_or_knob": "encoder.blocks.*.fc1.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc1.bias|one_minus_beta2|duration",
+   "param_or_knob": "encoder.blocks.*.fc1.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc2.weight|init_std|width",
+   "param_or_knob": "encoder.blocks.*.fc2.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc2.weight|init_std|depth",
+   "param_or_knob": "encoder.blocks.*.fc2.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc2.weight|init_std|batch",
+   "param_or_knob": "encoder.blocks.*.fc2.weight",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc2.weight|init_std|duration",
+   "param_or_knob": "encoder.blocks.*.fc2.weight",
+   "coefficient": "init_std",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc2.weight|lr|width",
+   "param_or_knob": "encoder.blocks.*.fc2.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc2.weight|lr|depth",
+   "param_or_knob": "encoder.blocks.*.fc2.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc2.weight|lr|batch",
+   "param_or_knob": "encoder.blocks.*.fc2.weight",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc2.weight|lr|duration",
+   "param_or_knob": "encoder.blocks.*.fc2.weight",
+   "coefficient": "lr",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc2.weight|eps_init|width",
+   "param_or_knob": "encoder.blocks.*.fc2.weight",
+   "coefficient": "eps_init",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-3/2",
+   "status": "DIFF"
+  },
+  {
+   "id": "encoder.blocks.*.fc2.weight|eps_init|depth",
+   "param_or_knob": "encoder.blocks.*.fc2.weight",
+   "coefficient": "eps_init",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc2.weight|eps_init|batch",
+   "param_or_knob": "encoder.blocks.*.fc2.weight",
+   "coefficient": "eps_init",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc2.weight|eps_init|duration",
+   "param_or_knob": "encoder.blocks.*.fc2.weight",
+   "coefficient": "eps_init",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc2.weight|eps_trained|width",
+   "param_or_knob": "encoder.blocks.*.fc2.weight",
+   "coefficient": "eps_trained",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc2.weight|eps_trained|depth",
+   "param_or_knob": "encoder.blocks.*.fc2.weight",
+   "coefficient": "eps_trained",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc2.weight|eps_trained|batch",
+   "param_or_knob": "encoder.blocks.*.fc2.weight",
+   "coefficient": "eps_trained",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc2.weight|eps_trained|duration",
+   "param_or_knob": "encoder.blocks.*.fc2.weight",
+   "coefficient": "eps_trained",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc2.weight|wd|width",
+   "param_or_knob": "encoder.blocks.*.fc2.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc2.weight|wd|depth",
+   "param_or_knob": "encoder.blocks.*.fc2.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc2.weight|wd|batch",
+   "param_or_knob": "encoder.blocks.*.fc2.weight",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc2.weight|wd|duration",
+   "param_or_knob": "encoder.blocks.*.fc2.weight",
+   "coefficient": "wd",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc2.weight|one_minus_beta1|width",
+   "param_or_knob": "encoder.blocks.*.fc2.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc2.weight|one_minus_beta1|depth",
+   "param_or_knob": "encoder.blocks.*.fc2.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc2.weight|one_minus_beta1|batch",
+   "param_or_knob": "encoder.blocks.*.fc2.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc2.weight|one_minus_beta1|duration",
+   "param_or_knob": "encoder.blocks.*.fc2.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc2.weight|one_minus_beta2|width",
+   "param_or_knob": "encoder.blocks.*.fc2.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc2.weight|one_minus_beta2|depth",
+   "param_or_knob": "encoder.blocks.*.fc2.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc2.weight|one_minus_beta2|batch",
+   "param_or_knob": "encoder.blocks.*.fc2.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc2.weight|one_minus_beta2|duration",
+   "param_or_knob": "encoder.blocks.*.fc2.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc2.bias|init_std|width",
+   "param_or_knob": "encoder.blocks.*.fc2.bias",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc2.bias|init_std|depth",
+   "param_or_knob": "encoder.blocks.*.fc2.bias",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc2.bias|init_std|batch",
+   "param_or_knob": "encoder.blocks.*.fc2.bias",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc2.bias|init_std|duration",
+   "param_or_knob": "encoder.blocks.*.fc2.bias",
+   "coefficient": "init_std",
+   "axis": "duration",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc2.bias|lr|width",
+   "param_or_knob": "encoder.blocks.*.fc2.bias",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc2.bias|lr|depth",
+   "param_or_knob": "encoder.blocks.*.fc2.bias",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc2.bias|lr|batch",
+   "param_or_knob": "encoder.blocks.*.fc2.bias",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc2.bias|lr|duration",
+   "param_or_knob": "encoder.blocks.*.fc2.bias",
+   "coefficient": "lr",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc2.bias|eps_init|width",
+   "param_or_knob": "encoder.blocks.*.fc2.bias",
+   "coefficient": "eps_init",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-3/2",
+   "status": "DIFF"
+  },
+  {
+   "id": "encoder.blocks.*.fc2.bias|eps_init|depth",
+   "param_or_knob": "encoder.blocks.*.fc2.bias",
+   "coefficient": "eps_init",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc2.bias|eps_init|batch",
+   "param_or_knob": "encoder.blocks.*.fc2.bias",
+   "coefficient": "eps_init",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc2.bias|eps_init|duration",
+   "param_or_knob": "encoder.blocks.*.fc2.bias",
+   "coefficient": "eps_init",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc2.bias|eps_trained|width",
+   "param_or_knob": "encoder.blocks.*.fc2.bias",
+   "coefficient": "eps_trained",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc2.bias|eps_trained|depth",
+   "param_or_knob": "encoder.blocks.*.fc2.bias",
+   "coefficient": "eps_trained",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc2.bias|eps_trained|batch",
+   "param_or_knob": "encoder.blocks.*.fc2.bias",
+   "coefficient": "eps_trained",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc2.bias|eps_trained|duration",
+   "param_or_knob": "encoder.blocks.*.fc2.bias",
+   "coefficient": "eps_trained",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc2.bias|wd|width",
+   "param_or_knob": "encoder.blocks.*.fc2.bias",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc2.bias|wd|depth",
+   "param_or_knob": "encoder.blocks.*.fc2.bias",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc2.bias|wd|batch",
+   "param_or_knob": "encoder.blocks.*.fc2.bias",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc2.bias|wd|duration",
+   "param_or_knob": "encoder.blocks.*.fc2.bias",
+   "coefficient": "wd",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc2.bias|one_minus_beta1|width",
+   "param_or_knob": "encoder.blocks.*.fc2.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc2.bias|one_minus_beta1|depth",
+   "param_or_knob": "encoder.blocks.*.fc2.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc2.bias|one_minus_beta1|batch",
+   "param_or_knob": "encoder.blocks.*.fc2.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc2.bias|one_minus_beta1|duration",
+   "param_or_knob": "encoder.blocks.*.fc2.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc2.bias|one_minus_beta2|width",
+   "param_or_knob": "encoder.blocks.*.fc2.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc2.bias|one_minus_beta2|depth",
+   "param_or_knob": "encoder.blocks.*.fc2.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc2.bias|one_minus_beta2|batch",
+   "param_or_knob": "encoder.blocks.*.fc2.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.fc2.bias|one_minus_beta2|duration",
+   "param_or_knob": "encoder.blocks.*.fc2.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.norm.weight|init_std|width",
+   "param_or_knob": "encoder.norm.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "const",
+   "blind": "const",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.norm.weight|init_std|depth",
+   "param_or_knob": "encoder.norm.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "const",
+   "blind": "const",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.norm.weight|init_std|batch",
+   "param_or_knob": "encoder.norm.weight",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "const",
+   "blind": "const",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.norm.weight|init_std|duration",
+   "param_or_knob": "encoder.norm.weight",
+   "coefficient": "init_std",
+   "axis": "duration",
+   "engine": "const",
+   "blind": "const",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.norm.weight|lr|width",
+   "param_or_knob": "encoder.norm.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.norm.weight|lr|depth",
+   "param_or_knob": "encoder.norm.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.norm.weight|lr|batch",
+   "param_or_knob": "encoder.norm.weight",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.norm.weight|lr|duration",
+   "param_or_knob": "encoder.norm.weight",
+   "coefficient": "lr",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.norm.weight|eps_init|width",
+   "param_or_knob": "encoder.norm.weight",
+   "coefficient": "eps_init",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-3/2",
+   "status": "DIFF"
+  },
+  {
+   "id": "encoder.norm.weight|eps_init|depth",
+   "param_or_knob": "encoder.norm.weight",
+   "coefficient": "eps_init",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.norm.weight|eps_init|batch",
+   "param_or_knob": "encoder.norm.weight",
+   "coefficient": "eps_init",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.norm.weight|eps_init|duration",
+   "param_or_knob": "encoder.norm.weight",
+   "coefficient": "eps_init",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.norm.weight|eps_trained|width",
+   "param_or_knob": "encoder.norm.weight",
+   "coefficient": "eps_trained",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.norm.weight|eps_trained|depth",
+   "param_or_knob": "encoder.norm.weight",
+   "coefficient": "eps_trained",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.norm.weight|eps_trained|batch",
+   "param_or_knob": "encoder.norm.weight",
+   "coefficient": "eps_trained",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.norm.weight|eps_trained|duration",
+   "param_or_knob": "encoder.norm.weight",
+   "coefficient": "eps_trained",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.norm.weight|wd|width",
+   "param_or_knob": "encoder.norm.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.norm.weight|wd|depth",
+   "param_or_knob": "encoder.norm.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.norm.weight|wd|batch",
+   "param_or_knob": "encoder.norm.weight",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.norm.weight|wd|duration",
+   "param_or_knob": "encoder.norm.weight",
+   "coefficient": "wd",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.norm.weight|one_minus_beta1|width",
+   "param_or_knob": "encoder.norm.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.norm.weight|one_minus_beta1|depth",
+   "param_or_knob": "encoder.norm.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.norm.weight|one_minus_beta1|batch",
+   "param_or_knob": "encoder.norm.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.norm.weight|one_minus_beta1|duration",
+   "param_or_knob": "encoder.norm.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.norm.weight|one_minus_beta2|width",
+   "param_or_knob": "encoder.norm.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.norm.weight|one_minus_beta2|depth",
+   "param_or_knob": "encoder.norm.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.norm.weight|one_minus_beta2|batch",
+   "param_or_knob": "encoder.norm.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.norm.weight|one_minus_beta2|duration",
+   "param_or_knob": "encoder.norm.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.norm.bias|init_std|width",
+   "param_or_knob": "encoder.norm.bias",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.norm.bias|init_std|depth",
+   "param_or_knob": "encoder.norm.bias",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.norm.bias|init_std|batch",
+   "param_or_knob": "encoder.norm.bias",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.norm.bias|init_std|duration",
+   "param_or_knob": "encoder.norm.bias",
+   "coefficient": "init_std",
+   "axis": "duration",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.norm.bias|lr|width",
+   "param_or_knob": "encoder.norm.bias",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.norm.bias|lr|depth",
+   "param_or_knob": "encoder.norm.bias",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.norm.bias|lr|batch",
+   "param_or_knob": "encoder.norm.bias",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.norm.bias|lr|duration",
+   "param_or_knob": "encoder.norm.bias",
+   "coefficient": "lr",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.norm.bias|eps_init|width",
+   "param_or_knob": "encoder.norm.bias",
+   "coefficient": "eps_init",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-3/2",
+   "status": "DIFF"
+  },
+  {
+   "id": "encoder.norm.bias|eps_init|depth",
+   "param_or_knob": "encoder.norm.bias",
+   "coefficient": "eps_init",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.norm.bias|eps_init|batch",
+   "param_or_knob": "encoder.norm.bias",
+   "coefficient": "eps_init",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.norm.bias|eps_init|duration",
+   "param_or_knob": "encoder.norm.bias",
+   "coefficient": "eps_init",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.norm.bias|eps_trained|width",
+   "param_or_knob": "encoder.norm.bias",
+   "coefficient": "eps_trained",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.norm.bias|eps_trained|depth",
+   "param_or_knob": "encoder.norm.bias",
+   "coefficient": "eps_trained",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.norm.bias|eps_trained|batch",
+   "param_or_knob": "encoder.norm.bias",
+   "coefficient": "eps_trained",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.norm.bias|eps_trained|duration",
+   "param_or_knob": "encoder.norm.bias",
+   "coefficient": "eps_trained",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.norm.bias|wd|width",
+   "param_or_knob": "encoder.norm.bias",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.norm.bias|wd|depth",
+   "param_or_knob": "encoder.norm.bias",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.norm.bias|wd|batch",
+   "param_or_knob": "encoder.norm.bias",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.norm.bias|wd|duration",
+   "param_or_knob": "encoder.norm.bias",
+   "coefficient": "wd",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.norm.bias|one_minus_beta1|width",
+   "param_or_knob": "encoder.norm.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.norm.bias|one_minus_beta1|depth",
+   "param_or_knob": "encoder.norm.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.norm.bias|one_minus_beta1|batch",
+   "param_or_knob": "encoder.norm.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.norm.bias|one_minus_beta1|duration",
+   "param_or_knob": "encoder.norm.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.norm.bias|one_minus_beta2|width",
+   "param_or_knob": "encoder.norm.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.norm.bias|one_minus_beta2|depth",
+   "param_or_knob": "encoder.norm.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.norm.bias|one_minus_beta2|batch",
+   "param_or_knob": "encoder.norm.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.norm.bias|one_minus_beta2|duration",
+   "param_or_knob": "encoder.norm.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.mu.weight|init_std|width",
+   "param_or_knob": "encoder.mu.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.mu.weight|init_std|depth",
+   "param_or_knob": "encoder.mu.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.mu.weight|init_std|batch",
+   "param_or_knob": "encoder.mu.weight",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.mu.weight|init_std|duration",
+   "param_or_knob": "encoder.mu.weight",
+   "coefficient": "init_std",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.mu.weight|lr|width",
+   "param_or_knob": "encoder.mu.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.mu.weight|lr|depth",
+   "param_or_knob": "encoder.mu.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.mu.weight|lr|batch",
+   "param_or_knob": "encoder.mu.weight",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.mu.weight|lr|duration",
+   "param_or_knob": "encoder.mu.weight",
+   "coefficient": "lr",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.mu.weight|eps_init|width",
+   "param_or_knob": "encoder.mu.weight",
+   "coefficient": "eps_init",
+   "axis": "width",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.mu.weight|eps_init|depth",
+   "param_or_knob": "encoder.mu.weight",
+   "coefficient": "eps_init",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.mu.weight|eps_init|batch",
+   "param_or_knob": "encoder.mu.weight",
+   "coefficient": "eps_init",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.mu.weight|eps_init|duration",
+   "param_or_knob": "encoder.mu.weight",
+   "coefficient": "eps_init",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.mu.weight|eps_trained|width",
+   "param_or_knob": "encoder.mu.weight",
+   "coefficient": "eps_trained",
+   "axis": "width",
+   "engine": "-1/2",
+   "blind": "0",
+   "status": "EPS_TRAINED_KNOWN"
+  },
+  {
+   "id": "encoder.mu.weight|eps_trained|depth",
+   "param_or_knob": "encoder.mu.weight",
+   "coefficient": "eps_trained",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.mu.weight|eps_trained|batch",
+   "param_or_knob": "encoder.mu.weight",
+   "coefficient": "eps_trained",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.mu.weight|eps_trained|duration",
+   "param_or_knob": "encoder.mu.weight",
+   "coefficient": "eps_trained",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.mu.weight|wd|width",
+   "param_or_knob": "encoder.mu.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.mu.weight|wd|depth",
+   "param_or_knob": "encoder.mu.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.mu.weight|wd|batch",
+   "param_or_knob": "encoder.mu.weight",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.mu.weight|wd|duration",
+   "param_or_knob": "encoder.mu.weight",
+   "coefficient": "wd",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.mu.weight|one_minus_beta1|width",
+   "param_or_knob": "encoder.mu.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.mu.weight|one_minus_beta1|depth",
+   "param_or_knob": "encoder.mu.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.mu.weight|one_minus_beta1|batch",
+   "param_or_knob": "encoder.mu.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.mu.weight|one_minus_beta1|duration",
+   "param_or_knob": "encoder.mu.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.mu.weight|one_minus_beta2|width",
+   "param_or_knob": "encoder.mu.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.mu.weight|one_minus_beta2|depth",
+   "param_or_knob": "encoder.mu.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.mu.weight|one_minus_beta2|batch",
+   "param_or_knob": "encoder.mu.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.mu.weight|one_minus_beta2|duration",
+   "param_or_knob": "encoder.mu.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.mu.bias|init_std|width",
+   "param_or_knob": "encoder.mu.bias",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.mu.bias|init_std|depth",
+   "param_or_knob": "encoder.mu.bias",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.mu.bias|init_std|batch",
+   "param_or_knob": "encoder.mu.bias",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.mu.bias|init_std|duration",
+   "param_or_knob": "encoder.mu.bias",
+   "coefficient": "init_std",
+   "axis": "duration",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.mu.bias|lr|width",
+   "param_or_knob": "encoder.mu.bias",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.mu.bias|lr|depth",
+   "param_or_knob": "encoder.mu.bias",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.mu.bias|lr|batch",
+   "param_or_knob": "encoder.mu.bias",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.mu.bias|lr|duration",
+   "param_or_knob": "encoder.mu.bias",
+   "coefficient": "lr",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.mu.bias|eps_init|width",
+   "param_or_knob": "encoder.mu.bias",
+   "coefficient": "eps_init",
+   "axis": "width",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.mu.bias|eps_init|depth",
+   "param_or_knob": "encoder.mu.bias",
+   "coefficient": "eps_init",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.mu.bias|eps_init|batch",
+   "param_or_knob": "encoder.mu.bias",
+   "coefficient": "eps_init",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.mu.bias|eps_init|duration",
+   "param_or_knob": "encoder.mu.bias",
+   "coefficient": "eps_init",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.mu.bias|eps_trained|width",
+   "param_or_knob": "encoder.mu.bias",
+   "coefficient": "eps_trained",
+   "axis": "width",
+   "engine": "-1/2",
+   "blind": "0",
+   "status": "EPS_TRAINED_KNOWN"
+  },
+  {
+   "id": "encoder.mu.bias|eps_trained|depth",
+   "param_or_knob": "encoder.mu.bias",
+   "coefficient": "eps_trained",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.mu.bias|eps_trained|batch",
+   "param_or_knob": "encoder.mu.bias",
+   "coefficient": "eps_trained",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.mu.bias|eps_trained|duration",
+   "param_or_knob": "encoder.mu.bias",
+   "coefficient": "eps_trained",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.mu.bias|wd|width",
+   "param_or_knob": "encoder.mu.bias",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.mu.bias|wd|depth",
+   "param_or_knob": "encoder.mu.bias",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.mu.bias|wd|batch",
+   "param_or_knob": "encoder.mu.bias",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.mu.bias|wd|duration",
+   "param_or_knob": "encoder.mu.bias",
+   "coefficient": "wd",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.mu.bias|one_minus_beta1|width",
+   "param_or_knob": "encoder.mu.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.mu.bias|one_minus_beta1|depth",
+   "param_or_knob": "encoder.mu.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.mu.bias|one_minus_beta1|batch",
+   "param_or_knob": "encoder.mu.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.mu.bias|one_minus_beta1|duration",
+   "param_or_knob": "encoder.mu.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.mu.bias|one_minus_beta2|width",
+   "param_or_knob": "encoder.mu.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.mu.bias|one_minus_beta2|depth",
+   "param_or_knob": "encoder.mu.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.mu.bias|one_minus_beta2|batch",
+   "param_or_knob": "encoder.mu.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.mu.bias|one_minus_beta2|duration",
+   "param_or_knob": "encoder.mu.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.logvar.weight|init_std|width",
+   "param_or_knob": "encoder.logvar.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.logvar.weight|init_std|depth",
+   "param_or_knob": "encoder.logvar.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.logvar.weight|init_std|batch",
+   "param_or_knob": "encoder.logvar.weight",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.logvar.weight|init_std|duration",
+   "param_or_knob": "encoder.logvar.weight",
+   "coefficient": "init_std",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.logvar.weight|lr|width",
+   "param_or_knob": "encoder.logvar.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.logvar.weight|lr|depth",
+   "param_or_knob": "encoder.logvar.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.logvar.weight|lr|batch",
+   "param_or_knob": "encoder.logvar.weight",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.logvar.weight|lr|duration",
+   "param_or_knob": "encoder.logvar.weight",
+   "coefficient": "lr",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.logvar.weight|eps_init|width",
+   "param_or_knob": "encoder.logvar.weight",
+   "coefficient": "eps_init",
+   "axis": "width",
+   "engine": "0",
+   "blind": "-1/2",
+   "status": "DIFF"
+  },
+  {
+   "id": "encoder.logvar.weight|eps_init|depth",
+   "param_or_knob": "encoder.logvar.weight",
+   "coefficient": "eps_init",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.logvar.weight|eps_init|batch",
+   "param_or_knob": "encoder.logvar.weight",
+   "coefficient": "eps_init",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.logvar.weight|eps_init|duration",
+   "param_or_knob": "encoder.logvar.weight",
+   "coefficient": "eps_init",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.logvar.weight|eps_trained|width",
+   "param_or_knob": "encoder.logvar.weight",
+   "coefficient": "eps_trained",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.logvar.weight|eps_trained|depth",
+   "param_or_knob": "encoder.logvar.weight",
+   "coefficient": "eps_trained",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.logvar.weight|eps_trained|batch",
+   "param_or_knob": "encoder.logvar.weight",
+   "coefficient": "eps_trained",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.logvar.weight|eps_trained|duration",
+   "param_or_knob": "encoder.logvar.weight",
+   "coefficient": "eps_trained",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.logvar.weight|wd|width",
+   "param_or_knob": "encoder.logvar.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.logvar.weight|wd|depth",
+   "param_or_knob": "encoder.logvar.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.logvar.weight|wd|batch",
+   "param_or_knob": "encoder.logvar.weight",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.logvar.weight|wd|duration",
+   "param_or_knob": "encoder.logvar.weight",
+   "coefficient": "wd",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.logvar.weight|one_minus_beta1|width",
+   "param_or_knob": "encoder.logvar.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.logvar.weight|one_minus_beta1|depth",
+   "param_or_knob": "encoder.logvar.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.logvar.weight|one_minus_beta1|batch",
+   "param_or_knob": "encoder.logvar.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.logvar.weight|one_minus_beta1|duration",
+   "param_or_knob": "encoder.logvar.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.logvar.weight|one_minus_beta2|width",
+   "param_or_knob": "encoder.logvar.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.logvar.weight|one_minus_beta2|depth",
+   "param_or_knob": "encoder.logvar.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.logvar.weight|one_minus_beta2|batch",
+   "param_or_knob": "encoder.logvar.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.logvar.weight|one_minus_beta2|duration",
+   "param_or_knob": "encoder.logvar.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.logvar.bias|init_std|width",
+   "param_or_knob": "encoder.logvar.bias",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.logvar.bias|init_std|depth",
+   "param_or_knob": "encoder.logvar.bias",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.logvar.bias|init_std|batch",
+   "param_or_knob": "encoder.logvar.bias",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.logvar.bias|init_std|duration",
+   "param_or_knob": "encoder.logvar.bias",
+   "coefficient": "init_std",
+   "axis": "duration",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.logvar.bias|lr|width",
+   "param_or_knob": "encoder.logvar.bias",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.logvar.bias|lr|depth",
+   "param_or_knob": "encoder.logvar.bias",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.logvar.bias|lr|batch",
+   "param_or_knob": "encoder.logvar.bias",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.logvar.bias|lr|duration",
+   "param_or_knob": "encoder.logvar.bias",
+   "coefficient": "lr",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.logvar.bias|eps_init|width",
+   "param_or_knob": "encoder.logvar.bias",
+   "coefficient": "eps_init",
+   "axis": "width",
+   "engine": "0",
+   "blind": "-1/2",
+   "status": "DIFF"
+  },
+  {
+   "id": "encoder.logvar.bias|eps_init|depth",
+   "param_or_knob": "encoder.logvar.bias",
+   "coefficient": "eps_init",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.logvar.bias|eps_init|batch",
+   "param_or_knob": "encoder.logvar.bias",
+   "coefficient": "eps_init",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.logvar.bias|eps_init|duration",
+   "param_or_knob": "encoder.logvar.bias",
+   "coefficient": "eps_init",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.logvar.bias|eps_trained|width",
+   "param_or_knob": "encoder.logvar.bias",
+   "coefficient": "eps_trained",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.logvar.bias|eps_trained|depth",
+   "param_or_knob": "encoder.logvar.bias",
+   "coefficient": "eps_trained",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.logvar.bias|eps_trained|batch",
+   "param_or_knob": "encoder.logvar.bias",
+   "coefficient": "eps_trained",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.logvar.bias|eps_trained|duration",
+   "param_or_knob": "encoder.logvar.bias",
+   "coefficient": "eps_trained",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.logvar.bias|wd|width",
+   "param_or_knob": "encoder.logvar.bias",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.logvar.bias|wd|depth",
+   "param_or_knob": "encoder.logvar.bias",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.logvar.bias|wd|batch",
+   "param_or_knob": "encoder.logvar.bias",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.logvar.bias|wd|duration",
+   "param_or_knob": "encoder.logvar.bias",
+   "coefficient": "wd",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.logvar.bias|one_minus_beta1|width",
+   "param_or_knob": "encoder.logvar.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.logvar.bias|one_minus_beta1|depth",
+   "param_or_knob": "encoder.logvar.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.logvar.bias|one_minus_beta1|batch",
+   "param_or_knob": "encoder.logvar.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.logvar.bias|one_minus_beta1|duration",
+   "param_or_knob": "encoder.logvar.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.logvar.bias|one_minus_beta2|width",
+   "param_or_knob": "encoder.logvar.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.logvar.bias|one_minus_beta2|depth",
+   "param_or_knob": "encoder.logvar.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.logvar.bias|one_minus_beta2|batch",
+   "param_or_knob": "encoder.logvar.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.logvar.bias|one_minus_beta2|duration",
+   "param_or_knob": "encoder.logvar.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.inp.weight|init_std|width",
+   "param_or_knob": "decoder.inp.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.inp.weight|init_std|depth",
+   "param_or_knob": "decoder.inp.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.inp.weight|init_std|batch",
+   "param_or_knob": "decoder.inp.weight",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.inp.weight|init_std|duration",
+   "param_or_knob": "decoder.inp.weight",
+   "coefficient": "init_std",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.inp.weight|lr|width",
+   "param_or_knob": "decoder.inp.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.inp.weight|lr|depth",
+   "param_or_knob": "decoder.inp.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.inp.weight|lr|batch",
+   "param_or_knob": "decoder.inp.weight",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.inp.weight|lr|duration",
+   "param_or_knob": "decoder.inp.weight",
+   "coefficient": "lr",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.inp.weight|eps_init|width",
+   "param_or_knob": "decoder.inp.weight",
+   "coefficient": "eps_init",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.inp.weight|eps_init|depth",
+   "param_or_knob": "decoder.inp.weight",
+   "coefficient": "eps_init",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.inp.weight|eps_init|batch",
+   "param_or_knob": "decoder.inp.weight",
+   "coefficient": "eps_init",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.inp.weight|eps_init|duration",
+   "param_or_knob": "decoder.inp.weight",
+   "coefficient": "eps_init",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.inp.weight|eps_trained|width",
+   "param_or_knob": "decoder.inp.weight",
+   "coefficient": "eps_trained",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.inp.weight|eps_trained|depth",
+   "param_or_knob": "decoder.inp.weight",
+   "coefficient": "eps_trained",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.inp.weight|eps_trained|batch",
+   "param_or_knob": "decoder.inp.weight",
+   "coefficient": "eps_trained",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.inp.weight|eps_trained|duration",
+   "param_or_knob": "decoder.inp.weight",
+   "coefficient": "eps_trained",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.inp.weight|wd|width",
+   "param_or_knob": "decoder.inp.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.inp.weight|wd|depth",
+   "param_or_knob": "decoder.inp.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.inp.weight|wd|batch",
+   "param_or_knob": "decoder.inp.weight",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.inp.weight|wd|duration",
+   "param_or_knob": "decoder.inp.weight",
+   "coefficient": "wd",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.inp.weight|one_minus_beta1|width",
+   "param_or_knob": "decoder.inp.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.inp.weight|one_minus_beta1|depth",
+   "param_or_knob": "decoder.inp.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.inp.weight|one_minus_beta1|batch",
+   "param_or_knob": "decoder.inp.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.inp.weight|one_minus_beta1|duration",
+   "param_or_knob": "decoder.inp.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.inp.weight|one_minus_beta2|width",
+   "param_or_knob": "decoder.inp.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.inp.weight|one_minus_beta2|depth",
+   "param_or_knob": "decoder.inp.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.inp.weight|one_minus_beta2|batch",
+   "param_or_knob": "decoder.inp.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.inp.weight|one_minus_beta2|duration",
+   "param_or_knob": "decoder.inp.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.inp.bias|init_std|width",
+   "param_or_knob": "decoder.inp.bias",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.inp.bias|init_std|depth",
+   "param_or_knob": "decoder.inp.bias",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.inp.bias|init_std|batch",
+   "param_or_knob": "decoder.inp.bias",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.inp.bias|init_std|duration",
+   "param_or_knob": "decoder.inp.bias",
+   "coefficient": "init_std",
+   "axis": "duration",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.inp.bias|lr|width",
+   "param_or_knob": "decoder.inp.bias",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.inp.bias|lr|depth",
+   "param_or_knob": "decoder.inp.bias",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.inp.bias|lr|batch",
+   "param_or_knob": "decoder.inp.bias",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.inp.bias|lr|duration",
+   "param_or_knob": "decoder.inp.bias",
+   "coefficient": "lr",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.inp.bias|eps_init|width",
+   "param_or_knob": "decoder.inp.bias",
+   "coefficient": "eps_init",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.inp.bias|eps_init|depth",
+   "param_or_knob": "decoder.inp.bias",
+   "coefficient": "eps_init",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.inp.bias|eps_init|batch",
+   "param_or_knob": "decoder.inp.bias",
+   "coefficient": "eps_init",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.inp.bias|eps_init|duration",
+   "param_or_knob": "decoder.inp.bias",
+   "coefficient": "eps_init",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.inp.bias|eps_trained|width",
+   "param_or_knob": "decoder.inp.bias",
+   "coefficient": "eps_trained",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.inp.bias|eps_trained|depth",
+   "param_or_knob": "decoder.inp.bias",
+   "coefficient": "eps_trained",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.inp.bias|eps_trained|batch",
+   "param_or_knob": "decoder.inp.bias",
+   "coefficient": "eps_trained",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.inp.bias|eps_trained|duration",
+   "param_or_knob": "decoder.inp.bias",
+   "coefficient": "eps_trained",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.inp.bias|wd|width",
+   "param_or_knob": "decoder.inp.bias",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.inp.bias|wd|depth",
+   "param_or_knob": "decoder.inp.bias",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.inp.bias|wd|batch",
+   "param_or_knob": "decoder.inp.bias",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.inp.bias|wd|duration",
+   "param_or_knob": "decoder.inp.bias",
+   "coefficient": "wd",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.inp.bias|one_minus_beta1|width",
+   "param_or_knob": "decoder.inp.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.inp.bias|one_minus_beta1|depth",
+   "param_or_knob": "decoder.inp.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.inp.bias|one_minus_beta1|batch",
+   "param_or_knob": "decoder.inp.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.inp.bias|one_minus_beta1|duration",
+   "param_or_knob": "decoder.inp.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.inp.bias|one_minus_beta2|width",
+   "param_or_knob": "decoder.inp.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.inp.bias|one_minus_beta2|depth",
+   "param_or_knob": "decoder.inp.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.inp.bias|one_minus_beta2|batch",
+   "param_or_knob": "decoder.inp.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.inp.bias|one_minus_beta2|duration",
+   "param_or_knob": "decoder.inp.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.norm.weight|init_std|width",
+   "param_or_knob": "decoder.blocks.*.norm.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "const",
+   "blind": "const",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.norm.weight|init_std|depth",
+   "param_or_knob": "decoder.blocks.*.norm.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "const",
+   "blind": "const",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.norm.weight|init_std|batch",
+   "param_or_knob": "decoder.blocks.*.norm.weight",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "const",
+   "blind": "const",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.norm.weight|init_std|duration",
+   "param_or_knob": "decoder.blocks.*.norm.weight",
+   "coefficient": "init_std",
+   "axis": "duration",
+   "engine": "const",
+   "blind": "const",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.norm.weight|lr|width",
+   "param_or_knob": "decoder.blocks.*.norm.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.norm.weight|lr|depth",
+   "param_or_knob": "decoder.blocks.*.norm.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.norm.weight|lr|batch",
+   "param_or_knob": "decoder.blocks.*.norm.weight",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.norm.weight|lr|duration",
+   "param_or_knob": "decoder.blocks.*.norm.weight",
+   "coefficient": "lr",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.norm.weight|eps_init|width",
+   "param_or_knob": "decoder.blocks.*.norm.weight",
+   "coefficient": "eps_init",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.norm.weight|eps_init|depth",
+   "param_or_knob": "decoder.blocks.*.norm.weight",
+   "coefficient": "eps_init",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.norm.weight|eps_init|batch",
+   "param_or_knob": "decoder.blocks.*.norm.weight",
+   "coefficient": "eps_init",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.norm.weight|eps_init|duration",
+   "param_or_knob": "decoder.blocks.*.norm.weight",
+   "coefficient": "eps_init",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.norm.weight|eps_trained|width",
+   "param_or_knob": "decoder.blocks.*.norm.weight",
+   "coefficient": "eps_trained",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.norm.weight|eps_trained|depth",
+   "param_or_knob": "decoder.blocks.*.norm.weight",
+   "coefficient": "eps_trained",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.norm.weight|eps_trained|batch",
+   "param_or_knob": "decoder.blocks.*.norm.weight",
+   "coefficient": "eps_trained",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.norm.weight|eps_trained|duration",
+   "param_or_knob": "decoder.blocks.*.norm.weight",
+   "coefficient": "eps_trained",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.norm.weight|wd|width",
+   "param_or_knob": "decoder.blocks.*.norm.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.norm.weight|wd|depth",
+   "param_or_knob": "decoder.blocks.*.norm.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.norm.weight|wd|batch",
+   "param_or_knob": "decoder.blocks.*.norm.weight",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.norm.weight|wd|duration",
+   "param_or_knob": "decoder.blocks.*.norm.weight",
+   "coefficient": "wd",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.norm.weight|one_minus_beta1|width",
+   "param_or_knob": "decoder.blocks.*.norm.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.norm.weight|one_minus_beta1|depth",
+   "param_or_knob": "decoder.blocks.*.norm.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.norm.weight|one_minus_beta1|batch",
+   "param_or_knob": "decoder.blocks.*.norm.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.norm.weight|one_minus_beta1|duration",
+   "param_or_knob": "decoder.blocks.*.norm.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.norm.weight|one_minus_beta2|width",
+   "param_or_knob": "decoder.blocks.*.norm.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.norm.weight|one_minus_beta2|depth",
+   "param_or_knob": "decoder.blocks.*.norm.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.norm.weight|one_minus_beta2|batch",
+   "param_or_knob": "decoder.blocks.*.norm.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.norm.weight|one_minus_beta2|duration",
+   "param_or_knob": "decoder.blocks.*.norm.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.norm.bias|init_std|width",
+   "param_or_knob": "decoder.blocks.*.norm.bias",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.norm.bias|init_std|depth",
+   "param_or_knob": "decoder.blocks.*.norm.bias",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.norm.bias|init_std|batch",
+   "param_or_knob": "decoder.blocks.*.norm.bias",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.norm.bias|init_std|duration",
+   "param_or_knob": "decoder.blocks.*.norm.bias",
+   "coefficient": "init_std",
+   "axis": "duration",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.norm.bias|lr|width",
+   "param_or_knob": "decoder.blocks.*.norm.bias",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.norm.bias|lr|depth",
+   "param_or_knob": "decoder.blocks.*.norm.bias",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.norm.bias|lr|batch",
+   "param_or_knob": "decoder.blocks.*.norm.bias",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.norm.bias|lr|duration",
+   "param_or_knob": "decoder.blocks.*.norm.bias",
+   "coefficient": "lr",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.norm.bias|eps_init|width",
+   "param_or_knob": "decoder.blocks.*.norm.bias",
+   "coefficient": "eps_init",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.norm.bias|eps_init|depth",
+   "param_or_knob": "decoder.blocks.*.norm.bias",
+   "coefficient": "eps_init",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.norm.bias|eps_init|batch",
+   "param_or_knob": "decoder.blocks.*.norm.bias",
+   "coefficient": "eps_init",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.norm.bias|eps_init|duration",
+   "param_or_knob": "decoder.blocks.*.norm.bias",
+   "coefficient": "eps_init",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.norm.bias|eps_trained|width",
+   "param_or_knob": "decoder.blocks.*.norm.bias",
+   "coefficient": "eps_trained",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.norm.bias|eps_trained|depth",
+   "param_or_knob": "decoder.blocks.*.norm.bias",
+   "coefficient": "eps_trained",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.norm.bias|eps_trained|batch",
+   "param_or_knob": "decoder.blocks.*.norm.bias",
+   "coefficient": "eps_trained",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.norm.bias|eps_trained|duration",
+   "param_or_knob": "decoder.blocks.*.norm.bias",
+   "coefficient": "eps_trained",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.norm.bias|wd|width",
+   "param_or_knob": "decoder.blocks.*.norm.bias",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.norm.bias|wd|depth",
+   "param_or_knob": "decoder.blocks.*.norm.bias",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.norm.bias|wd|batch",
+   "param_or_knob": "decoder.blocks.*.norm.bias",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.norm.bias|wd|duration",
+   "param_or_knob": "decoder.blocks.*.norm.bias",
+   "coefficient": "wd",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.norm.bias|one_minus_beta1|width",
+   "param_or_knob": "decoder.blocks.*.norm.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.norm.bias|one_minus_beta1|depth",
+   "param_or_knob": "decoder.blocks.*.norm.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.norm.bias|one_minus_beta1|batch",
+   "param_or_knob": "decoder.blocks.*.norm.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.norm.bias|one_minus_beta1|duration",
+   "param_or_knob": "decoder.blocks.*.norm.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.norm.bias|one_minus_beta2|width",
+   "param_or_knob": "decoder.blocks.*.norm.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.norm.bias|one_minus_beta2|depth",
+   "param_or_knob": "decoder.blocks.*.norm.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.norm.bias|one_minus_beta2|batch",
+   "param_or_knob": "decoder.blocks.*.norm.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.norm.bias|one_minus_beta2|duration",
+   "param_or_knob": "decoder.blocks.*.norm.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc1.weight|init_std|width",
+   "param_or_knob": "decoder.blocks.*.fc1.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc1.weight|init_std|depth",
+   "param_or_knob": "decoder.blocks.*.fc1.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc1.weight|init_std|batch",
+   "param_or_knob": "decoder.blocks.*.fc1.weight",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc1.weight|init_std|duration",
+   "param_or_knob": "decoder.blocks.*.fc1.weight",
+   "coefficient": "init_std",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc1.weight|lr|width",
+   "param_or_knob": "decoder.blocks.*.fc1.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc1.weight|lr|depth",
+   "param_or_knob": "decoder.blocks.*.fc1.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc1.weight|lr|batch",
+   "param_or_knob": "decoder.blocks.*.fc1.weight",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc1.weight|lr|duration",
+   "param_or_knob": "decoder.blocks.*.fc1.weight",
+   "coefficient": "lr",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc1.weight|eps_init|width",
+   "param_or_knob": "decoder.blocks.*.fc1.weight",
+   "coefficient": "eps_init",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc1.weight|eps_init|depth",
+   "param_or_knob": "decoder.blocks.*.fc1.weight",
+   "coefficient": "eps_init",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc1.weight|eps_init|batch",
+   "param_or_knob": "decoder.blocks.*.fc1.weight",
+   "coefficient": "eps_init",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc1.weight|eps_init|duration",
+   "param_or_knob": "decoder.blocks.*.fc1.weight",
+   "coefficient": "eps_init",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc1.weight|eps_trained|width",
+   "param_or_knob": "decoder.blocks.*.fc1.weight",
+   "coefficient": "eps_trained",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc1.weight|eps_trained|depth",
+   "param_or_knob": "decoder.blocks.*.fc1.weight",
+   "coefficient": "eps_trained",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc1.weight|eps_trained|batch",
+   "param_or_knob": "decoder.blocks.*.fc1.weight",
+   "coefficient": "eps_trained",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc1.weight|eps_trained|duration",
+   "param_or_knob": "decoder.blocks.*.fc1.weight",
+   "coefficient": "eps_trained",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc1.weight|wd|width",
+   "param_or_knob": "decoder.blocks.*.fc1.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc1.weight|wd|depth",
+   "param_or_knob": "decoder.blocks.*.fc1.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc1.weight|wd|batch",
+   "param_or_knob": "decoder.blocks.*.fc1.weight",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc1.weight|wd|duration",
+   "param_or_knob": "decoder.blocks.*.fc1.weight",
+   "coefficient": "wd",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc1.weight|one_minus_beta1|width",
+   "param_or_knob": "decoder.blocks.*.fc1.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc1.weight|one_minus_beta1|depth",
+   "param_or_knob": "decoder.blocks.*.fc1.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc1.weight|one_minus_beta1|batch",
+   "param_or_knob": "decoder.blocks.*.fc1.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc1.weight|one_minus_beta1|duration",
+   "param_or_knob": "decoder.blocks.*.fc1.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc1.weight|one_minus_beta2|width",
+   "param_or_knob": "decoder.blocks.*.fc1.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc1.weight|one_minus_beta2|depth",
+   "param_or_knob": "decoder.blocks.*.fc1.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc1.weight|one_minus_beta2|batch",
+   "param_or_knob": "decoder.blocks.*.fc1.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc1.weight|one_minus_beta2|duration",
+   "param_or_knob": "decoder.blocks.*.fc1.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc1.bias|init_std|width",
+   "param_or_knob": "decoder.blocks.*.fc1.bias",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc1.bias|init_std|depth",
+   "param_or_knob": "decoder.blocks.*.fc1.bias",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc1.bias|init_std|batch",
+   "param_or_knob": "decoder.blocks.*.fc1.bias",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc1.bias|init_std|duration",
+   "param_or_knob": "decoder.blocks.*.fc1.bias",
+   "coefficient": "init_std",
+   "axis": "duration",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc1.bias|lr|width",
+   "param_or_knob": "decoder.blocks.*.fc1.bias",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc1.bias|lr|depth",
+   "param_or_knob": "decoder.blocks.*.fc1.bias",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc1.bias|lr|batch",
+   "param_or_knob": "decoder.blocks.*.fc1.bias",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc1.bias|lr|duration",
+   "param_or_knob": "decoder.blocks.*.fc1.bias",
+   "coefficient": "lr",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc1.bias|eps_init|width",
+   "param_or_knob": "decoder.blocks.*.fc1.bias",
+   "coefficient": "eps_init",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc1.bias|eps_init|depth",
+   "param_or_knob": "decoder.blocks.*.fc1.bias",
+   "coefficient": "eps_init",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc1.bias|eps_init|batch",
+   "param_or_knob": "decoder.blocks.*.fc1.bias",
+   "coefficient": "eps_init",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc1.bias|eps_init|duration",
+   "param_or_knob": "decoder.blocks.*.fc1.bias",
+   "coefficient": "eps_init",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc1.bias|eps_trained|width",
+   "param_or_knob": "decoder.blocks.*.fc1.bias",
+   "coefficient": "eps_trained",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc1.bias|eps_trained|depth",
+   "param_or_knob": "decoder.blocks.*.fc1.bias",
+   "coefficient": "eps_trained",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc1.bias|eps_trained|batch",
+   "param_or_knob": "decoder.blocks.*.fc1.bias",
+   "coefficient": "eps_trained",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc1.bias|eps_trained|duration",
+   "param_or_knob": "decoder.blocks.*.fc1.bias",
+   "coefficient": "eps_trained",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc1.bias|wd|width",
+   "param_or_knob": "decoder.blocks.*.fc1.bias",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc1.bias|wd|depth",
+   "param_or_knob": "decoder.blocks.*.fc1.bias",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc1.bias|wd|batch",
+   "param_or_knob": "decoder.blocks.*.fc1.bias",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc1.bias|wd|duration",
+   "param_or_knob": "decoder.blocks.*.fc1.bias",
+   "coefficient": "wd",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc1.bias|one_minus_beta1|width",
+   "param_or_knob": "decoder.blocks.*.fc1.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc1.bias|one_minus_beta1|depth",
+   "param_or_knob": "decoder.blocks.*.fc1.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc1.bias|one_minus_beta1|batch",
+   "param_or_knob": "decoder.blocks.*.fc1.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc1.bias|one_minus_beta1|duration",
+   "param_or_knob": "decoder.blocks.*.fc1.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc1.bias|one_minus_beta2|width",
+   "param_or_knob": "decoder.blocks.*.fc1.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc1.bias|one_minus_beta2|depth",
+   "param_or_knob": "decoder.blocks.*.fc1.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc1.bias|one_minus_beta2|batch",
+   "param_or_knob": "decoder.blocks.*.fc1.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc1.bias|one_minus_beta2|duration",
+   "param_or_knob": "decoder.blocks.*.fc1.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc2.weight|init_std|width",
+   "param_or_knob": "decoder.blocks.*.fc2.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc2.weight|init_std|depth",
+   "param_or_knob": "decoder.blocks.*.fc2.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc2.weight|init_std|batch",
+   "param_or_knob": "decoder.blocks.*.fc2.weight",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc2.weight|init_std|duration",
+   "param_or_knob": "decoder.blocks.*.fc2.weight",
+   "coefficient": "init_std",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc2.weight|lr|width",
+   "param_or_knob": "decoder.blocks.*.fc2.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc2.weight|lr|depth",
+   "param_or_knob": "decoder.blocks.*.fc2.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc2.weight|lr|batch",
+   "param_or_knob": "decoder.blocks.*.fc2.weight",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc2.weight|lr|duration",
+   "param_or_knob": "decoder.blocks.*.fc2.weight",
+   "coefficient": "lr",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc2.weight|eps_init|width",
+   "param_or_knob": "decoder.blocks.*.fc2.weight",
+   "coefficient": "eps_init",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc2.weight|eps_init|depth",
+   "param_or_knob": "decoder.blocks.*.fc2.weight",
+   "coefficient": "eps_init",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc2.weight|eps_init|batch",
+   "param_or_knob": "decoder.blocks.*.fc2.weight",
+   "coefficient": "eps_init",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc2.weight|eps_init|duration",
+   "param_or_knob": "decoder.blocks.*.fc2.weight",
+   "coefficient": "eps_init",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc2.weight|eps_trained|width",
+   "param_or_knob": "decoder.blocks.*.fc2.weight",
+   "coefficient": "eps_trained",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc2.weight|eps_trained|depth",
+   "param_or_knob": "decoder.blocks.*.fc2.weight",
+   "coefficient": "eps_trained",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc2.weight|eps_trained|batch",
+   "param_or_knob": "decoder.blocks.*.fc2.weight",
+   "coefficient": "eps_trained",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc2.weight|eps_trained|duration",
+   "param_or_knob": "decoder.blocks.*.fc2.weight",
+   "coefficient": "eps_trained",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc2.weight|wd|width",
+   "param_or_knob": "decoder.blocks.*.fc2.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc2.weight|wd|depth",
+   "param_or_knob": "decoder.blocks.*.fc2.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc2.weight|wd|batch",
+   "param_or_knob": "decoder.blocks.*.fc2.weight",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc2.weight|wd|duration",
+   "param_or_knob": "decoder.blocks.*.fc2.weight",
+   "coefficient": "wd",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc2.weight|one_minus_beta1|width",
+   "param_or_knob": "decoder.blocks.*.fc2.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc2.weight|one_minus_beta1|depth",
+   "param_or_knob": "decoder.blocks.*.fc2.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc2.weight|one_minus_beta1|batch",
+   "param_or_knob": "decoder.blocks.*.fc2.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc2.weight|one_minus_beta1|duration",
+   "param_or_knob": "decoder.blocks.*.fc2.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc2.weight|one_minus_beta2|width",
+   "param_or_knob": "decoder.blocks.*.fc2.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc2.weight|one_minus_beta2|depth",
+   "param_or_knob": "decoder.blocks.*.fc2.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc2.weight|one_minus_beta2|batch",
+   "param_or_knob": "decoder.blocks.*.fc2.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc2.weight|one_minus_beta2|duration",
+   "param_or_knob": "decoder.blocks.*.fc2.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc2.bias|init_std|width",
+   "param_or_knob": "decoder.blocks.*.fc2.bias",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc2.bias|init_std|depth",
+   "param_or_knob": "decoder.blocks.*.fc2.bias",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc2.bias|init_std|batch",
+   "param_or_knob": "decoder.blocks.*.fc2.bias",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc2.bias|init_std|duration",
+   "param_or_knob": "decoder.blocks.*.fc2.bias",
+   "coefficient": "init_std",
+   "axis": "duration",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc2.bias|lr|width",
+   "param_or_knob": "decoder.blocks.*.fc2.bias",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc2.bias|lr|depth",
+   "param_or_knob": "decoder.blocks.*.fc2.bias",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc2.bias|lr|batch",
+   "param_or_knob": "decoder.blocks.*.fc2.bias",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc2.bias|lr|duration",
+   "param_or_knob": "decoder.blocks.*.fc2.bias",
+   "coefficient": "lr",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc2.bias|eps_init|width",
+   "param_or_knob": "decoder.blocks.*.fc2.bias",
+   "coefficient": "eps_init",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc2.bias|eps_init|depth",
+   "param_or_knob": "decoder.blocks.*.fc2.bias",
+   "coefficient": "eps_init",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc2.bias|eps_init|batch",
+   "param_or_knob": "decoder.blocks.*.fc2.bias",
+   "coefficient": "eps_init",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc2.bias|eps_init|duration",
+   "param_or_knob": "decoder.blocks.*.fc2.bias",
+   "coefficient": "eps_init",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc2.bias|eps_trained|width",
+   "param_or_knob": "decoder.blocks.*.fc2.bias",
+   "coefficient": "eps_trained",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc2.bias|eps_trained|depth",
+   "param_or_knob": "decoder.blocks.*.fc2.bias",
+   "coefficient": "eps_trained",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc2.bias|eps_trained|batch",
+   "param_or_knob": "decoder.blocks.*.fc2.bias",
+   "coefficient": "eps_trained",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc2.bias|eps_trained|duration",
+   "param_or_knob": "decoder.blocks.*.fc2.bias",
+   "coefficient": "eps_trained",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc2.bias|wd|width",
+   "param_or_knob": "decoder.blocks.*.fc2.bias",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc2.bias|wd|depth",
+   "param_or_knob": "decoder.blocks.*.fc2.bias",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc2.bias|wd|batch",
+   "param_or_knob": "decoder.blocks.*.fc2.bias",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc2.bias|wd|duration",
+   "param_or_knob": "decoder.blocks.*.fc2.bias",
+   "coefficient": "wd",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc2.bias|one_minus_beta1|width",
+   "param_or_knob": "decoder.blocks.*.fc2.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc2.bias|one_minus_beta1|depth",
+   "param_or_knob": "decoder.blocks.*.fc2.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc2.bias|one_minus_beta1|batch",
+   "param_or_knob": "decoder.blocks.*.fc2.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc2.bias|one_minus_beta1|duration",
+   "param_or_knob": "decoder.blocks.*.fc2.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc2.bias|one_minus_beta2|width",
+   "param_or_knob": "decoder.blocks.*.fc2.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc2.bias|one_minus_beta2|depth",
+   "param_or_knob": "decoder.blocks.*.fc2.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc2.bias|one_minus_beta2|batch",
+   "param_or_knob": "decoder.blocks.*.fc2.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.fc2.bias|one_minus_beta2|duration",
+   "param_or_knob": "decoder.blocks.*.fc2.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.norm.weight|init_std|width",
+   "param_or_knob": "decoder.norm.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "const",
+   "blind": "const",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.norm.weight|init_std|depth",
+   "param_or_knob": "decoder.norm.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "const",
+   "blind": "const",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.norm.weight|init_std|batch",
+   "param_or_knob": "decoder.norm.weight",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "const",
+   "blind": "const",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.norm.weight|init_std|duration",
+   "param_or_knob": "decoder.norm.weight",
+   "coefficient": "init_std",
+   "axis": "duration",
+   "engine": "const",
+   "blind": "const",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.norm.weight|lr|width",
+   "param_or_knob": "decoder.norm.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.norm.weight|lr|depth",
+   "param_or_knob": "decoder.norm.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.norm.weight|lr|batch",
+   "param_or_knob": "decoder.norm.weight",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.norm.weight|lr|duration",
+   "param_or_knob": "decoder.norm.weight",
+   "coefficient": "lr",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.norm.weight|eps_init|width",
+   "param_or_knob": "decoder.norm.weight",
+   "coefficient": "eps_init",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.norm.weight|eps_init|depth",
+   "param_or_knob": "decoder.norm.weight",
+   "coefficient": "eps_init",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.norm.weight|eps_init|batch",
+   "param_or_knob": "decoder.norm.weight",
+   "coefficient": "eps_init",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.norm.weight|eps_init|duration",
+   "param_or_knob": "decoder.norm.weight",
+   "coefficient": "eps_init",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.norm.weight|eps_trained|width",
+   "param_or_knob": "decoder.norm.weight",
+   "coefficient": "eps_trained",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.norm.weight|eps_trained|depth",
+   "param_or_knob": "decoder.norm.weight",
+   "coefficient": "eps_trained",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.norm.weight|eps_trained|batch",
+   "param_or_knob": "decoder.norm.weight",
+   "coefficient": "eps_trained",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.norm.weight|eps_trained|duration",
+   "param_or_knob": "decoder.norm.weight",
+   "coefficient": "eps_trained",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.norm.weight|wd|width",
+   "param_or_knob": "decoder.norm.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.norm.weight|wd|depth",
+   "param_or_knob": "decoder.norm.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.norm.weight|wd|batch",
+   "param_or_knob": "decoder.norm.weight",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.norm.weight|wd|duration",
+   "param_or_knob": "decoder.norm.weight",
+   "coefficient": "wd",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.norm.weight|one_minus_beta1|width",
+   "param_or_knob": "decoder.norm.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.norm.weight|one_minus_beta1|depth",
+   "param_or_knob": "decoder.norm.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.norm.weight|one_minus_beta1|batch",
+   "param_or_knob": "decoder.norm.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.norm.weight|one_minus_beta1|duration",
+   "param_or_knob": "decoder.norm.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.norm.weight|one_minus_beta2|width",
+   "param_or_knob": "decoder.norm.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.norm.weight|one_minus_beta2|depth",
+   "param_or_knob": "decoder.norm.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.norm.weight|one_minus_beta2|batch",
+   "param_or_knob": "decoder.norm.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.norm.weight|one_minus_beta2|duration",
+   "param_or_knob": "decoder.norm.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.norm.bias|init_std|width",
+   "param_or_knob": "decoder.norm.bias",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.norm.bias|init_std|depth",
+   "param_or_knob": "decoder.norm.bias",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.norm.bias|init_std|batch",
+   "param_or_knob": "decoder.norm.bias",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.norm.bias|init_std|duration",
+   "param_or_knob": "decoder.norm.bias",
+   "coefficient": "init_std",
+   "axis": "duration",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.norm.bias|lr|width",
+   "param_or_knob": "decoder.norm.bias",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.norm.bias|lr|depth",
+   "param_or_knob": "decoder.norm.bias",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.norm.bias|lr|batch",
+   "param_or_knob": "decoder.norm.bias",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.norm.bias|lr|duration",
+   "param_or_knob": "decoder.norm.bias",
+   "coefficient": "lr",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.norm.bias|eps_init|width",
+   "param_or_knob": "decoder.norm.bias",
+   "coefficient": "eps_init",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.norm.bias|eps_init|depth",
+   "param_or_knob": "decoder.norm.bias",
+   "coefficient": "eps_init",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.norm.bias|eps_init|batch",
+   "param_or_knob": "decoder.norm.bias",
+   "coefficient": "eps_init",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.norm.bias|eps_init|duration",
+   "param_or_knob": "decoder.norm.bias",
+   "coefficient": "eps_init",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.norm.bias|eps_trained|width",
+   "param_or_knob": "decoder.norm.bias",
+   "coefficient": "eps_trained",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.norm.bias|eps_trained|depth",
+   "param_or_knob": "decoder.norm.bias",
+   "coefficient": "eps_trained",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.norm.bias|eps_trained|batch",
+   "param_or_knob": "decoder.norm.bias",
+   "coefficient": "eps_trained",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.norm.bias|eps_trained|duration",
+   "param_or_knob": "decoder.norm.bias",
+   "coefficient": "eps_trained",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.norm.bias|wd|width",
+   "param_or_knob": "decoder.norm.bias",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.norm.bias|wd|depth",
+   "param_or_knob": "decoder.norm.bias",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.norm.bias|wd|batch",
+   "param_or_knob": "decoder.norm.bias",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.norm.bias|wd|duration",
+   "param_or_knob": "decoder.norm.bias",
+   "coefficient": "wd",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.norm.bias|one_minus_beta1|width",
+   "param_or_knob": "decoder.norm.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.norm.bias|one_minus_beta1|depth",
+   "param_or_knob": "decoder.norm.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.norm.bias|one_minus_beta1|batch",
+   "param_or_knob": "decoder.norm.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.norm.bias|one_minus_beta1|duration",
+   "param_or_knob": "decoder.norm.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.norm.bias|one_minus_beta2|width",
+   "param_or_knob": "decoder.norm.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.norm.bias|one_minus_beta2|depth",
+   "param_or_knob": "decoder.norm.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.norm.bias|one_minus_beta2|batch",
+   "param_or_knob": "decoder.norm.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.norm.bias|one_minus_beta2|duration",
+   "param_or_knob": "decoder.norm.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.out.weight|init_std|width",
+   "param_or_knob": "decoder.out.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.out.weight|init_std|depth",
+   "param_or_knob": "decoder.out.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.out.weight|init_std|batch",
+   "param_or_knob": "decoder.out.weight",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.out.weight|init_std|duration",
+   "param_or_knob": "decoder.out.weight",
+   "coefficient": "init_std",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.out.weight|lr|width",
+   "param_or_knob": "decoder.out.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.out.weight|lr|depth",
+   "param_or_knob": "decoder.out.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.out.weight|lr|batch",
+   "param_or_knob": "decoder.out.weight",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.out.weight|lr|duration",
+   "param_or_knob": "decoder.out.weight",
+   "coefficient": "lr",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.out.weight|eps_init|width",
+   "param_or_knob": "decoder.out.weight",
+   "coefficient": "eps_init",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.out.weight|eps_init|depth",
+   "param_or_knob": "decoder.out.weight",
+   "coefficient": "eps_init",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.out.weight|eps_init|batch",
+   "param_or_knob": "decoder.out.weight",
+   "coefficient": "eps_init",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.out.weight|eps_init|duration",
+   "param_or_knob": "decoder.out.weight",
+   "coefficient": "eps_init",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.out.weight|eps_trained|width",
+   "param_or_knob": "decoder.out.weight",
+   "coefficient": "eps_trained",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.out.weight|eps_trained|depth",
+   "param_or_knob": "decoder.out.weight",
+   "coefficient": "eps_trained",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.out.weight|eps_trained|batch",
+   "param_or_knob": "decoder.out.weight",
+   "coefficient": "eps_trained",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.out.weight|eps_trained|duration",
+   "param_or_knob": "decoder.out.weight",
+   "coefficient": "eps_trained",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.out.weight|wd|width",
+   "param_or_knob": "decoder.out.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.out.weight|wd|depth",
+   "param_or_knob": "decoder.out.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.out.weight|wd|batch",
+   "param_or_knob": "decoder.out.weight",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.out.weight|wd|duration",
+   "param_or_knob": "decoder.out.weight",
+   "coefficient": "wd",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.out.weight|one_minus_beta1|width",
+   "param_or_knob": "decoder.out.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.out.weight|one_minus_beta1|depth",
+   "param_or_knob": "decoder.out.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.out.weight|one_minus_beta1|batch",
+   "param_or_knob": "decoder.out.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.out.weight|one_minus_beta1|duration",
+   "param_or_knob": "decoder.out.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.out.weight|one_minus_beta2|width",
+   "param_or_knob": "decoder.out.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.out.weight|one_minus_beta2|depth",
+   "param_or_knob": "decoder.out.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.out.weight|one_minus_beta2|batch",
+   "param_or_knob": "decoder.out.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.out.weight|one_minus_beta2|duration",
+   "param_or_knob": "decoder.out.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.out.bias|init_std|width",
+   "param_or_knob": "decoder.out.bias",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.out.bias|init_std|depth",
+   "param_or_knob": "decoder.out.bias",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.out.bias|init_std|batch",
+   "param_or_knob": "decoder.out.bias",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.out.bias|init_std|duration",
+   "param_or_knob": "decoder.out.bias",
+   "coefficient": "init_std",
+   "axis": "duration",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.out.bias|lr|width",
+   "param_or_knob": "decoder.out.bias",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.out.bias|lr|depth",
+   "param_or_knob": "decoder.out.bias",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.out.bias|lr|batch",
+   "param_or_knob": "decoder.out.bias",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.out.bias|lr|duration",
+   "param_or_knob": "decoder.out.bias",
+   "coefficient": "lr",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.out.bias|eps_init|width",
+   "param_or_knob": "decoder.out.bias",
+   "coefficient": "eps_init",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.out.bias|eps_init|depth",
+   "param_or_knob": "decoder.out.bias",
+   "coefficient": "eps_init",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.out.bias|eps_init|batch",
+   "param_or_knob": "decoder.out.bias",
+   "coefficient": "eps_init",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.out.bias|eps_init|duration",
+   "param_or_knob": "decoder.out.bias",
+   "coefficient": "eps_init",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.out.bias|eps_trained|width",
+   "param_or_knob": "decoder.out.bias",
+   "coefficient": "eps_trained",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.out.bias|eps_trained|depth",
+   "param_or_knob": "decoder.out.bias",
+   "coefficient": "eps_trained",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.out.bias|eps_trained|batch",
+   "param_or_knob": "decoder.out.bias",
+   "coefficient": "eps_trained",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.out.bias|eps_trained|duration",
+   "param_or_knob": "decoder.out.bias",
+   "coefficient": "eps_trained",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.out.bias|wd|width",
+   "param_or_knob": "decoder.out.bias",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.out.bias|wd|depth",
+   "param_or_knob": "decoder.out.bias",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.out.bias|wd|batch",
+   "param_or_knob": "decoder.out.bias",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.out.bias|wd|duration",
+   "param_or_knob": "decoder.out.bias",
+   "coefficient": "wd",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.out.bias|one_minus_beta1|width",
+   "param_or_knob": "decoder.out.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.out.bias|one_minus_beta1|depth",
+   "param_or_knob": "decoder.out.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.out.bias|one_minus_beta1|batch",
+   "param_or_knob": "decoder.out.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.out.bias|one_minus_beta1|duration",
+   "param_or_knob": "decoder.out.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.out.bias|one_minus_beta2|width",
+   "param_or_knob": "decoder.out.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.out.bias|one_minus_beta2|depth",
+   "param_or_knob": "decoder.out.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.out.bias|one_minus_beta2|batch",
+   "param_or_knob": "decoder.out.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.out.bias|one_minus_beta2|duration",
+   "param_or_knob": "decoder.out.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  }
+ ]
+}

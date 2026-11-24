@@ -1,0 +1,19 @@
+{
+ "controls": [
+  {
+   "id": "layers.*.message_in.edge.weight:init_std:width",
+   "true": "-1/2",
+   "planted": "-1"
+  },
+  {
+   "id": "node_encoder.weight:lr:width",
+   "true": "0",
+   "planted": "-1/2"
+  },
+  {
+   "id": "node_encoder.bias:eps_init:width",
+   "true": "-1",
+   "planted": "-1/2"
+  }
+ ]
+}

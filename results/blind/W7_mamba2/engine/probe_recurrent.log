@@ -1,0 +1,24 @@
+param                           shape      multiplier  init std       lr         eps            wd   1-beta1  1-beta2
+------------------------------  ---------  ----------  -------------  ---------  -------------  ---  -------  -------
+encoder.weight                  n32 x f3   1           1              1          n^-1           1    1        1
+encoder.bias                    n32        1           0              1          n^-1           1    1        1
+blocks.0.norm.weight            n32        1           1              1          L^-1 n^-1      1    1        1
+blocks.0.mixer.z_proj.weight    n64 x n32  1           n^(-1/2)       n^-1       L^-1 n^-1      n    1        1
+blocks.0.mixer.x_proj.weight    n64 x n32  1           n^(-1/2)       n^-1       L^-1 n^-1      n    1        1
+blocks.0.mixer.conv_x.weight    n64 x f4   1           1              1          L^-1 n^-1      1    1        1
+blocks.0.mixer.conv_x.bias      n64        1           0              1          L^-1 n^-1      1    1        1
+blocks.0.mixer.B_proj.weight    f8 x n32   1           n^-1           n^-1       L^-1 n^-1      n    1        1
+blocks.0.mixer.conv_B.weight    f8 x f4    1           1              1          L^-1 n^(-3/2)  1    1        1
+blocks.0.mixer.conv_B.bias      f8         1           0              1          L^-1 n^-1      1    1        1
+blocks.0.mixer.C_proj.weight    f8 x n32   1           n^-1           n^-1       L^-1 n^-1      n    1        1
+blocks.0.mixer.conv_C.weight    f8 x f4    1           1              1          L^-1 n^(-3/2)  1    1        1
+blocks.0.mixer.conv_C.bias      f8         1           0              1          L^-1 n^-1      1    1        1
+blocks.0.mixer.dt_proj.weight   n4 x n32   1           n^(-1/2)       n^-1       L^-1 n^-2      n    1        1
+blocks.0.mixer.dt_bias          n4         1           1              1          L^-1 n^-2      1    1        1
+blocks.0.mixer.A_log            n4         1           1              1          L^-1 n^-2      1    1        1
+blocks.0.mixer.D                n64        1           1              1          L^-1 n^-1      1    1        1
+blocks.0.mixer.norm.weight      n64        1           1              1          L^-1 n^-1      1    1        1
+blocks.0.mixer.out_proj.weight  n32 x n64  1           L^-1 n^(-1/2)  L^-1 n^-1  n^-1           L n  1        1
+norm_f.weight                   n32        1           1              1          n^-1           1    1        1
+head.weight                     f2 x n32   1           n^-1           n^-1       1              n    1        1
+head.bias                       f2         1           0              1          1              1    1        1

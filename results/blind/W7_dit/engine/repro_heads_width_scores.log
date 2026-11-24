@@ -1,0 +1,78 @@
+Traceback (most recent call last):
+  File "/home/user/Tensor-Engine/results/blind/W7_dit/repro_heads_width_scores.py", line 29, in <module>
+    derive_for(traced.graph, ADAM)
+    ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 2972, in derive_for
+    d = derive_uncertified(graph, optimizer, assumptions, init_independent_of, init)
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 3272, in derive_uncertified
+    d = _derive_stepped(graph, stepped, _for(stepped[0], optimizer, assumptions), init_independent_of, init, optimizer)
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 3844, in _derive_stepped
+    derivation = _derive(graph, assumptions, init_independent_of, init)
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 4053, in _derive
+    return held(False)
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 4045, in held
+    return _derived_propagation(
+        assumptions, step, start,
+        final=lambda a: _derive_with(graph, a, init_independent_of, init, assumptions, pretrained, True,
+                                     hold_inits),
+        floated=None if hold_inits else lambda d: d.floated_inits, implied=implied)
+  File "/usr/local/lib/python3.13/contextlib.py", line 85, in inner
+    return func(*args, **kwds)
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 6267, in _derived_propagation
+    starts = [s for s in (nothing_built(step), start) if s is not None]
+                          ~~~~~~~~~~~~~^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 6146, in nothing_built
+    whole, _ = solved(step, Propagation())
+               ~~~~~~^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 6136, in solved
+    result = step(assumed[id(current)][1])
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 4038, in step
+    _derive_with(graph, a, init_independent_of, init, assumptions, pretrained, False))
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 4268, in _derive_with
+    derivation = _solve(graph, assumptions, init_independent_of, known, zero, fixed, grown, streams,
+                        pinned_factors=pinned_factors, hold_inits=hold_inits, every_level=False)
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 4839, in _solve
+    derivation = _solve_rows(graph, assumptions, init_independent_of, known, zero, fixed, grown, streams, couplings,
+                             pinned_factors, hold_inits, every_level, unproved, builds)
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 4854, in _solve_rows
+    built = _built(graph, assumptions, known, zero, grown, structure=structure)
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 1788, in _built
+    made, logs = rule_memo.recorded(lambda: build(graph, a, known, zero, grown, with_desiderata, structure))
+                 ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/rule_memo.py", line 244, in recorded
+    result = compute()
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 1788, in <lambda>
+    made, logs = rule_memo.recorded(lambda: build(graph, a, known, zero, grown, with_desiderata, structure))
+                                            ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 1407, in build
+    return _build_rows(graph, a, known, zero, grown, with_desiderata, structure)
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 1555, in _build_rows
+    terms = _delta_terms(op, operand_xs, change, live.get(name), frozen.get(name), ctx)
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 644, in _delta_terms
+    terms[c] = rule_delta(op, xs, [change[t][c] for t in operands], live if c == Channel.SHARED else frozen, ctx)
+               ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 701, in rule_delta
+    return rules.delta(op, xs, dxs, p, ctx)
+           ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/rules.py", line 626, in delta
+    return primitives.of(op).delta(op, xs, dxs, p, ctx)
+           ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/primitives/base.py", line 653, in delta
+    return semantics.delta(self._rules(), op, xs, dxs, p, ctx)
+           ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/rulelang/semantics.py", line 606, in delta
+    return evaluate(rs.delta, env)
+  File "/home/user/Tensor-Engine/tensor_engine/rulelang/semantics.py", line 514, in evaluate
+    return handler(node, env)
+  File "/home/user/Tensor-Engine/tensor_engine/rulelang/semantics.py", line 237, in _eval_Sum
+    return _used(terms)
+  File "/home/user/Tensor-Engine/tensor_engine/rulelang/semantics.py", line 224, in _used
+    out = evaluate_terms()
+  File "/home/user/Tensor-Engine/tensor_engine/rulelang/semantics.py", line 234, in terms
+    parts = evaluate(part, env)
+  File "/home/user/Tensor-Engine/tensor_engine/rulelang/semantics.py", line 514, in evaluate
+    return handler(node, env)
+  File "/home/user/Tensor-Engine/tensor_engine/rulelang/semantics.py", line 305, in _eval_Term
+    raise ValueError(f"term {node.index} of {len(terms)} (expected {node.count})")
+ValueError: term 0 of 2 (expected 1)

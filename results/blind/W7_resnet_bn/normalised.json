@@ -1,0 +1,4432 @@
+{
+ "cells": [
+  {
+   "id": "conv1.weight:init_std:width",
+   "param_or_knob": "conv1.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "0",
+   "blind": "-1/2",
+   "status": "DIFF"
+  },
+  {
+   "id": "conv1.weight:init_std:depth",
+   "param_or_knob": "conv1.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "conv1.weight:init_std:batch",
+   "param_or_knob": "conv1.weight",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "conv1.weight:lr:width",
+   "param_or_knob": "conv1.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "1",
+   "blind": "0",
+   "status": "DIFF"
+  },
+  {
+   "id": "conv1.weight:lr:depth",
+   "param_or_knob": "conv1.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "conv1.weight:lr:batch",
+   "param_or_knob": "conv1.weight",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "2",
+   "blind": "2",
+   "status": "AGREE"
+  },
+  {
+   "id": "conv1.weight:wd:width",
+   "param_or_knob": "conv1.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "0",
+   "status": "DIFF"
+  },
+  {
+   "id": "conv1.weight:wd:depth",
+   "param_or_knob": "conv1.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "conv1.weight:wd:batch",
+   "param_or_knob": "conv1.weight",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "conv1.weight:one_minus_beta1:width",
+   "param_or_knob": "conv1.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "conv1.weight:one_minus_beta1:depth",
+   "param_or_knob": "conv1.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "conv1.weight:one_minus_beta1:batch",
+   "param_or_knob": "conv1.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "bn1.weight:init_std:width",
+   "param_or_knob": "bn1.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "const",
+   "blind": "const",
+   "status": "AGREE"
+  },
+  {
+   "id": "bn1.weight:init_std:depth",
+   "param_or_knob": "bn1.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "const",
+   "blind": "const",
+   "status": "AGREE"
+  },
+  {
+   "id": "bn1.weight:init_std:batch",
+   "param_or_knob": "bn1.weight",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "const",
+   "blind": "const",
+   "status": "AGREE"
+  },
+  {
+   "id": "bn1.weight:lr:width",
+   "param_or_knob": "bn1.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "bn1.weight:lr:depth",
+   "param_or_knob": "bn1.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "bn1.weight:lr:batch",
+   "param_or_knob": "bn1.weight",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "2",
+   "blind": "2",
+   "status": "AGREE"
+  },
+  {
+   "id": "bn1.weight:wd:width",
+   "param_or_knob": "bn1.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "bn1.weight:wd:depth",
+   "param_or_knob": "bn1.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "bn1.weight:wd:batch",
+   "param_or_knob": "bn1.weight",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "bn1.weight:one_minus_beta1:width",
+   "param_or_knob": "bn1.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "bn1.weight:one_minus_beta1:depth",
+   "param_or_knob": "bn1.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "bn1.weight:one_minus_beta1:batch",
+   "param_or_knob": "bn1.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "bn1.bias:init_std:width",
+   "param_or_knob": "bn1.bias",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "bn1.bias:init_std:depth",
+   "param_or_knob": "bn1.bias",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "bn1.bias:init_std:batch",
+   "param_or_knob": "bn1.bias",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "bn1.bias:lr:width",
+   "param_or_knob": "bn1.bias",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "bn1.bias:lr:depth",
+   "param_or_knob": "bn1.bias",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "bn1.bias:lr:batch",
+   "param_or_knob": "bn1.bias",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "2",
+   "blind": "2",
+   "status": "AGREE"
+  },
+  {
+   "id": "bn1.bias:wd:width",
+   "param_or_knob": "bn1.bias",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "bn1.bias:wd:depth",
+   "param_or_knob": "bn1.bias",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "bn1.bias:wd:batch",
+   "param_or_knob": "bn1.bias",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "bn1.bias:one_minus_beta1:width",
+   "param_or_knob": "bn1.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "bn1.bias:one_minus_beta1:depth",
+   "param_or_knob": "bn1.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "bn1.bias:one_minus_beta1:batch",
+   "param_or_knob": "bn1.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.0.*.conv1.weight:init_std:width",
+   "param_or_knob": "stages.0.*.conv1.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.0.*.conv1.weight:init_std:depth",
+   "param_or_knob": "stages.0.*.conv1.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.0.*.conv1.weight:init_std:batch",
+   "param_or_knob": "stages.0.*.conv1.weight",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.0.*.conv1.weight:lr:width",
+   "param_or_knob": "stages.0.*.conv1.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.0.*.conv1.weight:lr:depth",
+   "param_or_knob": "stages.0.*.conv1.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.0.*.conv1.weight:lr:batch",
+   "param_or_knob": "stages.0.*.conv1.weight",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "2",
+   "blind": "2",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.0.*.conv1.weight:wd:width",
+   "param_or_knob": "stages.0.*.conv1.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.0.*.conv1.weight:wd:depth",
+   "param_or_knob": "stages.0.*.conv1.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.0.*.conv1.weight:wd:batch",
+   "param_or_knob": "stages.0.*.conv1.weight",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.0.*.conv1.weight:one_minus_beta1:width",
+   "param_or_knob": "stages.0.*.conv1.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.0.*.conv1.weight:one_minus_beta1:depth",
+   "param_or_knob": "stages.0.*.conv1.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.0.*.conv1.weight:one_minus_beta1:batch",
+   "param_or_knob": "stages.0.*.conv1.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.0.*.bn1.weight:init_std:width",
+   "param_or_knob": "stages.0.*.bn1.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "const",
+   "blind": "const",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.0.*.bn1.weight:init_std:depth",
+   "param_or_knob": "stages.0.*.bn1.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "const",
+   "blind": "const",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.0.*.bn1.weight:init_std:batch",
+   "param_or_knob": "stages.0.*.bn1.weight",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "const",
+   "blind": "const",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.0.*.bn1.weight:lr:width",
+   "param_or_knob": "stages.0.*.bn1.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.0.*.bn1.weight:lr:depth",
+   "param_or_knob": "stages.0.*.bn1.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.0.*.bn1.weight:lr:batch",
+   "param_or_knob": "stages.0.*.bn1.weight",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "2",
+   "blind": "2",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.0.*.bn1.weight:wd:width",
+   "param_or_knob": "stages.0.*.bn1.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.0.*.bn1.weight:wd:depth",
+   "param_or_knob": "stages.0.*.bn1.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.0.*.bn1.weight:wd:batch",
+   "param_or_knob": "stages.0.*.bn1.weight",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.0.*.bn1.weight:one_minus_beta1:width",
+   "param_or_knob": "stages.0.*.bn1.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.0.*.bn1.weight:one_minus_beta1:depth",
+   "param_or_knob": "stages.0.*.bn1.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.0.*.bn1.weight:one_minus_beta1:batch",
+   "param_or_knob": "stages.0.*.bn1.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.0.*.bn1.bias:init_std:width",
+   "param_or_knob": "stages.0.*.bn1.bias",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.0.*.bn1.bias:init_std:depth",
+   "param_or_knob": "stages.0.*.bn1.bias",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.0.*.bn1.bias:init_std:batch",
+   "param_or_knob": "stages.0.*.bn1.bias",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.0.*.bn1.bias:lr:width",
+   "param_or_knob": "stages.0.*.bn1.bias",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.0.*.bn1.bias:lr:depth",
+   "param_or_knob": "stages.0.*.bn1.bias",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.0.*.bn1.bias:lr:batch",
+   "param_or_knob": "stages.0.*.bn1.bias",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "2",
+   "blind": "2",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.0.*.bn1.bias:wd:width",
+   "param_or_knob": "stages.0.*.bn1.bias",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.0.*.bn1.bias:wd:depth",
+   "param_or_knob": "stages.0.*.bn1.bias",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.0.*.bn1.bias:wd:batch",
+   "param_or_knob": "stages.0.*.bn1.bias",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.0.*.bn1.bias:one_minus_beta1:width",
+   "param_or_knob": "stages.0.*.bn1.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.0.*.bn1.bias:one_minus_beta1:depth",
+   "param_or_knob": "stages.0.*.bn1.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.0.*.bn1.bias:one_minus_beta1:batch",
+   "param_or_knob": "stages.0.*.bn1.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.0.*.conv2.weight:init_std:width",
+   "param_or_knob": "stages.0.*.conv2.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.0.*.conv2.weight:init_std:depth",
+   "param_or_knob": "stages.0.*.conv2.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.0.*.conv2.weight:init_std:batch",
+   "param_or_knob": "stages.0.*.conv2.weight",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.0.*.conv2.weight:lr:width",
+   "param_or_knob": "stages.0.*.conv2.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.0.*.conv2.weight:lr:depth",
+   "param_or_knob": "stages.0.*.conv2.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.0.*.conv2.weight:lr:batch",
+   "param_or_knob": "stages.0.*.conv2.weight",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "2",
+   "blind": "2",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.0.*.conv2.weight:wd:width",
+   "param_or_knob": "stages.0.*.conv2.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.0.*.conv2.weight:wd:depth",
+   "param_or_knob": "stages.0.*.conv2.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.0.*.conv2.weight:wd:batch",
+   "param_or_knob": "stages.0.*.conv2.weight",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.0.*.conv2.weight:one_minus_beta1:width",
+   "param_or_knob": "stages.0.*.conv2.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.0.*.conv2.weight:one_minus_beta1:depth",
+   "param_or_knob": "stages.0.*.conv2.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.0.*.conv2.weight:one_minus_beta1:batch",
+   "param_or_knob": "stages.0.*.conv2.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.0.*.bn2.weight:init_std:width",
+   "param_or_knob": "stages.0.*.bn2.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.0.*.bn2.weight:init_std:depth",
+   "param_or_knob": "stages.0.*.bn2.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.0.*.bn2.weight:init_std:batch",
+   "param_or_knob": "stages.0.*.bn2.weight",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.0.*.bn2.weight:lr:width",
+   "param_or_knob": "stages.0.*.bn2.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.0.*.bn2.weight:lr:depth",
+   "param_or_knob": "stages.0.*.bn2.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.0.*.bn2.weight:lr:batch",
+   "param_or_knob": "stages.0.*.bn2.weight",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "2",
+   "blind": "2",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.0.*.bn2.weight:wd:width",
+   "param_or_knob": "stages.0.*.bn2.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.0.*.bn2.weight:wd:depth",
+   "param_or_knob": "stages.0.*.bn2.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.0.*.bn2.weight:wd:batch",
+   "param_or_knob": "stages.0.*.bn2.weight",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.0.*.bn2.weight:one_minus_beta1:width",
+   "param_or_knob": "stages.0.*.bn2.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.0.*.bn2.weight:one_minus_beta1:depth",
+   "param_or_knob": "stages.0.*.bn2.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.0.*.bn2.weight:one_minus_beta1:batch",
+   "param_or_knob": "stages.0.*.bn2.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.0.*.bn2.bias:init_std:width",
+   "param_or_knob": "stages.0.*.bn2.bias",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.0.*.bn2.bias:init_std:depth",
+   "param_or_knob": "stages.0.*.bn2.bias",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.0.*.bn2.bias:init_std:batch",
+   "param_or_knob": "stages.0.*.bn2.bias",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.0.*.bn2.bias:lr:width",
+   "param_or_knob": "stages.0.*.bn2.bias",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.0.*.bn2.bias:lr:depth",
+   "param_or_knob": "stages.0.*.bn2.bias",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.0.*.bn2.bias:lr:batch",
+   "param_or_knob": "stages.0.*.bn2.bias",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "2",
+   "blind": "2",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.0.*.bn2.bias:wd:width",
+   "param_or_knob": "stages.0.*.bn2.bias",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.0.*.bn2.bias:wd:depth",
+   "param_or_knob": "stages.0.*.bn2.bias",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.0.*.bn2.bias:wd:batch",
+   "param_or_knob": "stages.0.*.bn2.bias",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.0.*.bn2.bias:one_minus_beta1:width",
+   "param_or_knob": "stages.0.*.bn2.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.0.*.bn2.bias:one_minus_beta1:depth",
+   "param_or_knob": "stages.0.*.bn2.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.0.*.bn2.bias:one_minus_beta1:batch",
+   "param_or_knob": "stages.0.*.bn2.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.conv1.weight:init_std:width",
+   "param_or_knob": "transitions.0.conv1.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.conv1.weight:init_std:depth",
+   "param_or_knob": "transitions.0.conv1.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.conv1.weight:init_std:batch",
+   "param_or_knob": "transitions.0.conv1.weight",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.conv1.weight:lr:width",
+   "param_or_knob": "transitions.0.conv1.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.conv1.weight:lr:depth",
+   "param_or_knob": "transitions.0.conv1.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.conv1.weight:lr:batch",
+   "param_or_knob": "transitions.0.conv1.weight",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "2",
+   "blind": "2",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.conv1.weight:wd:width",
+   "param_or_knob": "transitions.0.conv1.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.conv1.weight:wd:depth",
+   "param_or_knob": "transitions.0.conv1.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.conv1.weight:wd:batch",
+   "param_or_knob": "transitions.0.conv1.weight",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.conv1.weight:one_minus_beta1:width",
+   "param_or_knob": "transitions.0.conv1.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.conv1.weight:one_minus_beta1:depth",
+   "param_or_knob": "transitions.0.conv1.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.conv1.weight:one_minus_beta1:batch",
+   "param_or_knob": "transitions.0.conv1.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.bn1.weight:init_std:width",
+   "param_or_knob": "transitions.0.bn1.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "const",
+   "blind": "const",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.bn1.weight:init_std:depth",
+   "param_or_knob": "transitions.0.bn1.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "const",
+   "blind": "const",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.bn1.weight:init_std:batch",
+   "param_or_knob": "transitions.0.bn1.weight",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "const",
+   "blind": "const",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.bn1.weight:lr:width",
+   "param_or_knob": "transitions.0.bn1.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.bn1.weight:lr:depth",
+   "param_or_knob": "transitions.0.bn1.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.bn1.weight:lr:batch",
+   "param_or_knob": "transitions.0.bn1.weight",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "2",
+   "blind": "2",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.bn1.weight:wd:width",
+   "param_or_knob": "transitions.0.bn1.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.bn1.weight:wd:depth",
+   "param_or_knob": "transitions.0.bn1.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.bn1.weight:wd:batch",
+   "param_or_knob": "transitions.0.bn1.weight",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.bn1.weight:one_minus_beta1:width",
+   "param_or_knob": "transitions.0.bn1.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.bn1.weight:one_minus_beta1:depth",
+   "param_or_knob": "transitions.0.bn1.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.bn1.weight:one_minus_beta1:batch",
+   "param_or_knob": "transitions.0.bn1.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.bn1.bias:init_std:width",
+   "param_or_knob": "transitions.0.bn1.bias",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.bn1.bias:init_std:depth",
+   "param_or_knob": "transitions.0.bn1.bias",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.bn1.bias:init_std:batch",
+   "param_or_knob": "transitions.0.bn1.bias",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.bn1.bias:lr:width",
+   "param_or_knob": "transitions.0.bn1.bias",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.bn1.bias:lr:depth",
+   "param_or_knob": "transitions.0.bn1.bias",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.bn1.bias:lr:batch",
+   "param_or_knob": "transitions.0.bn1.bias",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "2",
+   "blind": "2",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.bn1.bias:wd:width",
+   "param_or_knob": "transitions.0.bn1.bias",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.bn1.bias:wd:depth",
+   "param_or_knob": "transitions.0.bn1.bias",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.bn1.bias:wd:batch",
+   "param_or_knob": "transitions.0.bn1.bias",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.bn1.bias:one_minus_beta1:width",
+   "param_or_knob": "transitions.0.bn1.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.bn1.bias:one_minus_beta1:depth",
+   "param_or_knob": "transitions.0.bn1.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.bn1.bias:one_minus_beta1:batch",
+   "param_or_knob": "transitions.0.bn1.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.conv2.weight:init_std:width",
+   "param_or_knob": "transitions.0.conv2.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.conv2.weight:init_std:depth",
+   "param_or_knob": "transitions.0.conv2.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.conv2.weight:init_std:batch",
+   "param_or_knob": "transitions.0.conv2.weight",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.conv2.weight:lr:width",
+   "param_or_knob": "transitions.0.conv2.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.conv2.weight:lr:depth",
+   "param_or_knob": "transitions.0.conv2.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.conv2.weight:lr:batch",
+   "param_or_knob": "transitions.0.conv2.weight",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "2",
+   "blind": "2",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.conv2.weight:wd:width",
+   "param_or_knob": "transitions.0.conv2.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.conv2.weight:wd:depth",
+   "param_or_knob": "transitions.0.conv2.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.conv2.weight:wd:batch",
+   "param_or_knob": "transitions.0.conv2.weight",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.conv2.weight:one_minus_beta1:width",
+   "param_or_knob": "transitions.0.conv2.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.conv2.weight:one_minus_beta1:depth",
+   "param_or_knob": "transitions.0.conv2.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.conv2.weight:one_minus_beta1:batch",
+   "param_or_knob": "transitions.0.conv2.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.bn2.weight:init_std:width",
+   "param_or_knob": "transitions.0.bn2.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "const",
+   "blind": "const",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.bn2.weight:init_std:depth",
+   "param_or_knob": "transitions.0.bn2.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "const",
+   "blind": "const",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.bn2.weight:init_std:batch",
+   "param_or_knob": "transitions.0.bn2.weight",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "const",
+   "blind": "const",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.bn2.weight:lr:width",
+   "param_or_knob": "transitions.0.bn2.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.bn2.weight:lr:depth",
+   "param_or_knob": "transitions.0.bn2.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.bn2.weight:lr:batch",
+   "param_or_knob": "transitions.0.bn2.weight",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "2",
+   "blind": "2",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.bn2.weight:wd:width",
+   "param_or_knob": "transitions.0.bn2.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.bn2.weight:wd:depth",
+   "param_or_knob": "transitions.0.bn2.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.bn2.weight:wd:batch",
+   "param_or_knob": "transitions.0.bn2.weight",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.bn2.weight:one_minus_beta1:width",
+   "param_or_knob": "transitions.0.bn2.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.bn2.weight:one_minus_beta1:depth",
+   "param_or_knob": "transitions.0.bn2.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.bn2.weight:one_minus_beta1:batch",
+   "param_or_knob": "transitions.0.bn2.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.bn2.bias:init_std:width",
+   "param_or_knob": "transitions.0.bn2.bias",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.bn2.bias:init_std:depth",
+   "param_or_knob": "transitions.0.bn2.bias",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.bn2.bias:init_std:batch",
+   "param_or_knob": "transitions.0.bn2.bias",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.bn2.bias:lr:width",
+   "param_or_knob": "transitions.0.bn2.bias",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.bn2.bias:lr:depth",
+   "param_or_knob": "transitions.0.bn2.bias",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.bn2.bias:lr:batch",
+   "param_or_knob": "transitions.0.bn2.bias",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "2",
+   "blind": "2",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.bn2.bias:wd:width",
+   "param_or_knob": "transitions.0.bn2.bias",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.bn2.bias:wd:depth",
+   "param_or_knob": "transitions.0.bn2.bias",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.bn2.bias:wd:batch",
+   "param_or_knob": "transitions.0.bn2.bias",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.bn2.bias:one_minus_beta1:width",
+   "param_or_knob": "transitions.0.bn2.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.bn2.bias:one_minus_beta1:depth",
+   "param_or_knob": "transitions.0.bn2.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.bn2.bias:one_minus_beta1:batch",
+   "param_or_knob": "transitions.0.bn2.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.shortcut.0.weight:init_std:width",
+   "param_or_knob": "transitions.0.shortcut.0.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.shortcut.0.weight:init_std:depth",
+   "param_or_knob": "transitions.0.shortcut.0.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.shortcut.0.weight:init_std:batch",
+   "param_or_knob": "transitions.0.shortcut.0.weight",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.shortcut.0.weight:lr:width",
+   "param_or_knob": "transitions.0.shortcut.0.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.shortcut.0.weight:lr:depth",
+   "param_or_knob": "transitions.0.shortcut.0.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.shortcut.0.weight:lr:batch",
+   "param_or_knob": "transitions.0.shortcut.0.weight",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "2",
+   "blind": "2",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.shortcut.0.weight:wd:width",
+   "param_or_knob": "transitions.0.shortcut.0.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.shortcut.0.weight:wd:depth",
+   "param_or_knob": "transitions.0.shortcut.0.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.shortcut.0.weight:wd:batch",
+   "param_or_knob": "transitions.0.shortcut.0.weight",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.shortcut.0.weight:one_minus_beta1:width",
+   "param_or_knob": "transitions.0.shortcut.0.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.shortcut.0.weight:one_minus_beta1:depth",
+   "param_or_knob": "transitions.0.shortcut.0.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.shortcut.0.weight:one_minus_beta1:batch",
+   "param_or_knob": "transitions.0.shortcut.0.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.shortcut.1.weight:init_std:width",
+   "param_or_knob": "transitions.0.shortcut.1.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "const",
+   "blind": "const",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.shortcut.1.weight:init_std:depth",
+   "param_or_knob": "transitions.0.shortcut.1.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "const",
+   "blind": "const",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.shortcut.1.weight:init_std:batch",
+   "param_or_knob": "transitions.0.shortcut.1.weight",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "const",
+   "blind": "const",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.shortcut.1.weight:lr:width",
+   "param_or_knob": "transitions.0.shortcut.1.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.shortcut.1.weight:lr:depth",
+   "param_or_knob": "transitions.0.shortcut.1.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.shortcut.1.weight:lr:batch",
+   "param_or_knob": "transitions.0.shortcut.1.weight",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "2",
+   "blind": "2",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.shortcut.1.weight:wd:width",
+   "param_or_knob": "transitions.0.shortcut.1.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.shortcut.1.weight:wd:depth",
+   "param_or_knob": "transitions.0.shortcut.1.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.shortcut.1.weight:wd:batch",
+   "param_or_knob": "transitions.0.shortcut.1.weight",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.shortcut.1.weight:one_minus_beta1:width",
+   "param_or_knob": "transitions.0.shortcut.1.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.shortcut.1.weight:one_minus_beta1:depth",
+   "param_or_knob": "transitions.0.shortcut.1.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.shortcut.1.weight:one_minus_beta1:batch",
+   "param_or_knob": "transitions.0.shortcut.1.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.shortcut.1.bias:init_std:width",
+   "param_or_knob": "transitions.0.shortcut.1.bias",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.shortcut.1.bias:init_std:depth",
+   "param_or_knob": "transitions.0.shortcut.1.bias",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.shortcut.1.bias:init_std:batch",
+   "param_or_knob": "transitions.0.shortcut.1.bias",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.shortcut.1.bias:lr:width",
+   "param_or_knob": "transitions.0.shortcut.1.bias",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.shortcut.1.bias:lr:depth",
+   "param_or_knob": "transitions.0.shortcut.1.bias",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.shortcut.1.bias:lr:batch",
+   "param_or_knob": "transitions.0.shortcut.1.bias",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "2",
+   "blind": "2",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.shortcut.1.bias:wd:width",
+   "param_or_knob": "transitions.0.shortcut.1.bias",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.shortcut.1.bias:wd:depth",
+   "param_or_knob": "transitions.0.shortcut.1.bias",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.shortcut.1.bias:wd:batch",
+   "param_or_knob": "transitions.0.shortcut.1.bias",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.shortcut.1.bias:one_minus_beta1:width",
+   "param_or_knob": "transitions.0.shortcut.1.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.shortcut.1.bias:one_minus_beta1:depth",
+   "param_or_knob": "transitions.0.shortcut.1.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.0.shortcut.1.bias:one_minus_beta1:batch",
+   "param_or_knob": "transitions.0.shortcut.1.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.1.*.conv1.weight:init_std:width",
+   "param_or_knob": "stages.1.*.conv1.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.1.*.conv1.weight:init_std:depth",
+   "param_or_knob": "stages.1.*.conv1.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.1.*.conv1.weight:init_std:batch",
+   "param_or_knob": "stages.1.*.conv1.weight",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.1.*.conv1.weight:lr:width",
+   "param_or_knob": "stages.1.*.conv1.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.1.*.conv1.weight:lr:depth",
+   "param_or_knob": "stages.1.*.conv1.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.1.*.conv1.weight:lr:batch",
+   "param_or_knob": "stages.1.*.conv1.weight",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "2",
+   "blind": "2",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.1.*.conv1.weight:wd:width",
+   "param_or_knob": "stages.1.*.conv1.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.1.*.conv1.weight:wd:depth",
+   "param_or_knob": "stages.1.*.conv1.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.1.*.conv1.weight:wd:batch",
+   "param_or_knob": "stages.1.*.conv1.weight",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.1.*.conv1.weight:one_minus_beta1:width",
+   "param_or_knob": "stages.1.*.conv1.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.1.*.conv1.weight:one_minus_beta1:depth",
+   "param_or_knob": "stages.1.*.conv1.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.1.*.conv1.weight:one_minus_beta1:batch",
+   "param_or_knob": "stages.1.*.conv1.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.1.*.bn1.weight:init_std:width",
+   "param_or_knob": "stages.1.*.bn1.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "const",
+   "blind": "const",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.1.*.bn1.weight:init_std:depth",
+   "param_or_knob": "stages.1.*.bn1.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "const",
+   "blind": "const",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.1.*.bn1.weight:init_std:batch",
+   "param_or_knob": "stages.1.*.bn1.weight",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "const",
+   "blind": "const",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.1.*.bn1.weight:lr:width",
+   "param_or_knob": "stages.1.*.bn1.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.1.*.bn1.weight:lr:depth",
+   "param_or_knob": "stages.1.*.bn1.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.1.*.bn1.weight:lr:batch",
+   "param_or_knob": "stages.1.*.bn1.weight",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "2",
+   "blind": "2",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.1.*.bn1.weight:wd:width",
+   "param_or_knob": "stages.1.*.bn1.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.1.*.bn1.weight:wd:depth",
+   "param_or_knob": "stages.1.*.bn1.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.1.*.bn1.weight:wd:batch",
+   "param_or_knob": "stages.1.*.bn1.weight",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.1.*.bn1.weight:one_minus_beta1:width",
+   "param_or_knob": "stages.1.*.bn1.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.1.*.bn1.weight:one_minus_beta1:depth",
+   "param_or_knob": "stages.1.*.bn1.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.1.*.bn1.weight:one_minus_beta1:batch",
+   "param_or_knob": "stages.1.*.bn1.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.1.*.bn1.bias:init_std:width",
+   "param_or_knob": "stages.1.*.bn1.bias",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.1.*.bn1.bias:init_std:depth",
+   "param_or_knob": "stages.1.*.bn1.bias",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.1.*.bn1.bias:init_std:batch",
+   "param_or_knob": "stages.1.*.bn1.bias",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.1.*.bn1.bias:lr:width",
+   "param_or_knob": "stages.1.*.bn1.bias",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.1.*.bn1.bias:lr:depth",
+   "param_or_knob": "stages.1.*.bn1.bias",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.1.*.bn1.bias:lr:batch",
+   "param_or_knob": "stages.1.*.bn1.bias",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "2",
+   "blind": "2",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.1.*.bn1.bias:wd:width",
+   "param_or_knob": "stages.1.*.bn1.bias",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.1.*.bn1.bias:wd:depth",
+   "param_or_knob": "stages.1.*.bn1.bias",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.1.*.bn1.bias:wd:batch",
+   "param_or_knob": "stages.1.*.bn1.bias",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.1.*.bn1.bias:one_minus_beta1:width",
+   "param_or_knob": "stages.1.*.bn1.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.1.*.bn1.bias:one_minus_beta1:depth",
+   "param_or_knob": "stages.1.*.bn1.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.1.*.bn1.bias:one_minus_beta1:batch",
+   "param_or_knob": "stages.1.*.bn1.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.1.*.conv2.weight:init_std:width",
+   "param_or_knob": "stages.1.*.conv2.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.1.*.conv2.weight:init_std:depth",
+   "param_or_knob": "stages.1.*.conv2.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.1.*.conv2.weight:init_std:batch",
+   "param_or_knob": "stages.1.*.conv2.weight",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.1.*.conv2.weight:lr:width",
+   "param_or_knob": "stages.1.*.conv2.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.1.*.conv2.weight:lr:depth",
+   "param_or_knob": "stages.1.*.conv2.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.1.*.conv2.weight:lr:batch",
+   "param_or_knob": "stages.1.*.conv2.weight",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "2",
+   "blind": "2",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.1.*.conv2.weight:wd:width",
+   "param_or_knob": "stages.1.*.conv2.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.1.*.conv2.weight:wd:depth",
+   "param_or_knob": "stages.1.*.conv2.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.1.*.conv2.weight:wd:batch",
+   "param_or_knob": "stages.1.*.conv2.weight",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.1.*.conv2.weight:one_minus_beta1:width",
+   "param_or_knob": "stages.1.*.conv2.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.1.*.conv2.weight:one_minus_beta1:depth",
+   "param_or_knob": "stages.1.*.conv2.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.1.*.conv2.weight:one_minus_beta1:batch",
+   "param_or_knob": "stages.1.*.conv2.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.1.*.bn2.weight:init_std:width",
+   "param_or_knob": "stages.1.*.bn2.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.1.*.bn2.weight:init_std:depth",
+   "param_or_knob": "stages.1.*.bn2.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.1.*.bn2.weight:init_std:batch",
+   "param_or_knob": "stages.1.*.bn2.weight",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.1.*.bn2.weight:lr:width",
+   "param_or_knob": "stages.1.*.bn2.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.1.*.bn2.weight:lr:depth",
+   "param_or_knob": "stages.1.*.bn2.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.1.*.bn2.weight:lr:batch",
+   "param_or_knob": "stages.1.*.bn2.weight",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "2",
+   "blind": "2",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.1.*.bn2.weight:wd:width",
+   "param_or_knob": "stages.1.*.bn2.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.1.*.bn2.weight:wd:depth",
+   "param_or_knob": "stages.1.*.bn2.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.1.*.bn2.weight:wd:batch",
+   "param_or_knob": "stages.1.*.bn2.weight",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.1.*.bn2.weight:one_minus_beta1:width",
+   "param_or_knob": "stages.1.*.bn2.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.1.*.bn2.weight:one_minus_beta1:depth",
+   "param_or_knob": "stages.1.*.bn2.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.1.*.bn2.weight:one_minus_beta1:batch",
+   "param_or_knob": "stages.1.*.bn2.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.1.*.bn2.bias:init_std:width",
+   "param_or_knob": "stages.1.*.bn2.bias",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.1.*.bn2.bias:init_std:depth",
+   "param_or_knob": "stages.1.*.bn2.bias",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.1.*.bn2.bias:init_std:batch",
+   "param_or_knob": "stages.1.*.bn2.bias",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.1.*.bn2.bias:lr:width",
+   "param_or_knob": "stages.1.*.bn2.bias",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.1.*.bn2.bias:lr:depth",
+   "param_or_knob": "stages.1.*.bn2.bias",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.1.*.bn2.bias:lr:batch",
+   "param_or_knob": "stages.1.*.bn2.bias",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "2",
+   "blind": "2",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.1.*.bn2.bias:wd:width",
+   "param_or_knob": "stages.1.*.bn2.bias",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.1.*.bn2.bias:wd:depth",
+   "param_or_knob": "stages.1.*.bn2.bias",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.1.*.bn2.bias:wd:batch",
+   "param_or_knob": "stages.1.*.bn2.bias",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.1.*.bn2.bias:one_minus_beta1:width",
+   "param_or_knob": "stages.1.*.bn2.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.1.*.bn2.bias:one_minus_beta1:depth",
+   "param_or_knob": "stages.1.*.bn2.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.1.*.bn2.bias:one_minus_beta1:batch",
+   "param_or_knob": "stages.1.*.bn2.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.conv1.weight:init_std:width",
+   "param_or_knob": "transitions.1.conv1.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.conv1.weight:init_std:depth",
+   "param_or_knob": "transitions.1.conv1.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.conv1.weight:init_std:batch",
+   "param_or_knob": "transitions.1.conv1.weight",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.conv1.weight:lr:width",
+   "param_or_knob": "transitions.1.conv1.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.conv1.weight:lr:depth",
+   "param_or_knob": "transitions.1.conv1.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.conv1.weight:lr:batch",
+   "param_or_knob": "transitions.1.conv1.weight",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "2",
+   "blind": "2",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.conv1.weight:wd:width",
+   "param_or_knob": "transitions.1.conv1.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.conv1.weight:wd:depth",
+   "param_or_knob": "transitions.1.conv1.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.conv1.weight:wd:batch",
+   "param_or_knob": "transitions.1.conv1.weight",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.conv1.weight:one_minus_beta1:width",
+   "param_or_knob": "transitions.1.conv1.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.conv1.weight:one_minus_beta1:depth",
+   "param_or_knob": "transitions.1.conv1.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.conv1.weight:one_minus_beta1:batch",
+   "param_or_knob": "transitions.1.conv1.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.bn1.weight:init_std:width",
+   "param_or_knob": "transitions.1.bn1.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "const",
+   "blind": "const",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.bn1.weight:init_std:depth",
+   "param_or_knob": "transitions.1.bn1.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "const",
+   "blind": "const",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.bn1.weight:init_std:batch",
+   "param_or_knob": "transitions.1.bn1.weight",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "const",
+   "blind": "const",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.bn1.weight:lr:width",
+   "param_or_knob": "transitions.1.bn1.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.bn1.weight:lr:depth",
+   "param_or_knob": "transitions.1.bn1.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.bn1.weight:lr:batch",
+   "param_or_knob": "transitions.1.bn1.weight",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "2",
+   "blind": "2",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.bn1.weight:wd:width",
+   "param_or_knob": "transitions.1.bn1.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.bn1.weight:wd:depth",
+   "param_or_knob": "transitions.1.bn1.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.bn1.weight:wd:batch",
+   "param_or_knob": "transitions.1.bn1.weight",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.bn1.weight:one_minus_beta1:width",
+   "param_or_knob": "transitions.1.bn1.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.bn1.weight:one_minus_beta1:depth",
+   "param_or_knob": "transitions.1.bn1.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.bn1.weight:one_minus_beta1:batch",
+   "param_or_knob": "transitions.1.bn1.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.bn1.bias:init_std:width",
+   "param_or_knob": "transitions.1.bn1.bias",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.bn1.bias:init_std:depth",
+   "param_or_knob": "transitions.1.bn1.bias",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.bn1.bias:init_std:batch",
+   "param_or_knob": "transitions.1.bn1.bias",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.bn1.bias:lr:width",
+   "param_or_knob": "transitions.1.bn1.bias",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.bn1.bias:lr:depth",
+   "param_or_knob": "transitions.1.bn1.bias",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.bn1.bias:lr:batch",
+   "param_or_knob": "transitions.1.bn1.bias",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "2",
+   "blind": "2",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.bn1.bias:wd:width",
+   "param_or_knob": "transitions.1.bn1.bias",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.bn1.bias:wd:depth",
+   "param_or_knob": "transitions.1.bn1.bias",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.bn1.bias:wd:batch",
+   "param_or_knob": "transitions.1.bn1.bias",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.bn1.bias:one_minus_beta1:width",
+   "param_or_knob": "transitions.1.bn1.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.bn1.bias:one_minus_beta1:depth",
+   "param_or_knob": "transitions.1.bn1.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.bn1.bias:one_minus_beta1:batch",
+   "param_or_knob": "transitions.1.bn1.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.conv2.weight:init_std:width",
+   "param_or_knob": "transitions.1.conv2.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.conv2.weight:init_std:depth",
+   "param_or_knob": "transitions.1.conv2.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.conv2.weight:init_std:batch",
+   "param_or_knob": "transitions.1.conv2.weight",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.conv2.weight:lr:width",
+   "param_or_knob": "transitions.1.conv2.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.conv2.weight:lr:depth",
+   "param_or_knob": "transitions.1.conv2.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.conv2.weight:lr:batch",
+   "param_or_knob": "transitions.1.conv2.weight",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "2",
+   "blind": "2",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.conv2.weight:wd:width",
+   "param_or_knob": "transitions.1.conv2.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.conv2.weight:wd:depth",
+   "param_or_knob": "transitions.1.conv2.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.conv2.weight:wd:batch",
+   "param_or_knob": "transitions.1.conv2.weight",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.conv2.weight:one_minus_beta1:width",
+   "param_or_knob": "transitions.1.conv2.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.conv2.weight:one_minus_beta1:depth",
+   "param_or_knob": "transitions.1.conv2.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.conv2.weight:one_minus_beta1:batch",
+   "param_or_knob": "transitions.1.conv2.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.bn2.weight:init_std:width",
+   "param_or_knob": "transitions.1.bn2.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "const",
+   "blind": "const",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.bn2.weight:init_std:depth",
+   "param_or_knob": "transitions.1.bn2.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "const",
+   "blind": "const",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.bn2.weight:init_std:batch",
+   "param_or_knob": "transitions.1.bn2.weight",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "const",
+   "blind": "const",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.bn2.weight:lr:width",
+   "param_or_knob": "transitions.1.bn2.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.bn2.weight:lr:depth",
+   "param_or_knob": "transitions.1.bn2.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.bn2.weight:lr:batch",
+   "param_or_knob": "transitions.1.bn2.weight",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "2",
+   "blind": "2",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.bn2.weight:wd:width",
+   "param_or_knob": "transitions.1.bn2.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.bn2.weight:wd:depth",
+   "param_or_knob": "transitions.1.bn2.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.bn2.weight:wd:batch",
+   "param_or_knob": "transitions.1.bn2.weight",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.bn2.weight:one_minus_beta1:width",
+   "param_or_knob": "transitions.1.bn2.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.bn2.weight:one_minus_beta1:depth",
+   "param_or_knob": "transitions.1.bn2.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.bn2.weight:one_minus_beta1:batch",
+   "param_or_knob": "transitions.1.bn2.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.bn2.bias:init_std:width",
+   "param_or_knob": "transitions.1.bn2.bias",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.bn2.bias:init_std:depth",
+   "param_or_knob": "transitions.1.bn2.bias",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.bn2.bias:init_std:batch",
+   "param_or_knob": "transitions.1.bn2.bias",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.bn2.bias:lr:width",
+   "param_or_knob": "transitions.1.bn2.bias",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.bn2.bias:lr:depth",
+   "param_or_knob": "transitions.1.bn2.bias",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.bn2.bias:lr:batch",
+   "param_or_knob": "transitions.1.bn2.bias",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "2",
+   "blind": "2",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.bn2.bias:wd:width",
+   "param_or_knob": "transitions.1.bn2.bias",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.bn2.bias:wd:depth",
+   "param_or_knob": "transitions.1.bn2.bias",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.bn2.bias:wd:batch",
+   "param_or_knob": "transitions.1.bn2.bias",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.bn2.bias:one_minus_beta1:width",
+   "param_or_knob": "transitions.1.bn2.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.bn2.bias:one_minus_beta1:depth",
+   "param_or_knob": "transitions.1.bn2.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.bn2.bias:one_minus_beta1:batch",
+   "param_or_knob": "transitions.1.bn2.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.shortcut.0.weight:init_std:width",
+   "param_or_knob": "transitions.1.shortcut.0.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.shortcut.0.weight:init_std:depth",
+   "param_or_knob": "transitions.1.shortcut.0.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.shortcut.0.weight:init_std:batch",
+   "param_or_knob": "transitions.1.shortcut.0.weight",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.shortcut.0.weight:lr:width",
+   "param_or_knob": "transitions.1.shortcut.0.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.shortcut.0.weight:lr:depth",
+   "param_or_knob": "transitions.1.shortcut.0.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.shortcut.0.weight:lr:batch",
+   "param_or_knob": "transitions.1.shortcut.0.weight",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "2",
+   "blind": "2",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.shortcut.0.weight:wd:width",
+   "param_or_knob": "transitions.1.shortcut.0.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.shortcut.0.weight:wd:depth",
+   "param_or_knob": "transitions.1.shortcut.0.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.shortcut.0.weight:wd:batch",
+   "param_or_knob": "transitions.1.shortcut.0.weight",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.shortcut.0.weight:one_minus_beta1:width",
+   "param_or_knob": "transitions.1.shortcut.0.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.shortcut.0.weight:one_minus_beta1:depth",
+   "param_or_knob": "transitions.1.shortcut.0.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.shortcut.0.weight:one_minus_beta1:batch",
+   "param_or_knob": "transitions.1.shortcut.0.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.shortcut.1.weight:init_std:width",
+   "param_or_knob": "transitions.1.shortcut.1.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "const",
+   "blind": "const",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.shortcut.1.weight:init_std:depth",
+   "param_or_knob": "transitions.1.shortcut.1.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "const",
+   "blind": "const",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.shortcut.1.weight:init_std:batch",
+   "param_or_knob": "transitions.1.shortcut.1.weight",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "const",
+   "blind": "const",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.shortcut.1.weight:lr:width",
+   "param_or_knob": "transitions.1.shortcut.1.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.shortcut.1.weight:lr:depth",
+   "param_or_knob": "transitions.1.shortcut.1.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.shortcut.1.weight:lr:batch",
+   "param_or_knob": "transitions.1.shortcut.1.weight",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "2",
+   "blind": "2",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.shortcut.1.weight:wd:width",
+   "param_or_knob": "transitions.1.shortcut.1.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.shortcut.1.weight:wd:depth",
+   "param_or_knob": "transitions.1.shortcut.1.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.shortcut.1.weight:wd:batch",
+   "param_or_knob": "transitions.1.shortcut.1.weight",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.shortcut.1.weight:one_minus_beta1:width",
+   "param_or_knob": "transitions.1.shortcut.1.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.shortcut.1.weight:one_minus_beta1:depth",
+   "param_or_knob": "transitions.1.shortcut.1.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.shortcut.1.weight:one_minus_beta1:batch",
+   "param_or_knob": "transitions.1.shortcut.1.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.shortcut.1.bias:init_std:width",
+   "param_or_knob": "transitions.1.shortcut.1.bias",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.shortcut.1.bias:init_std:depth",
+   "param_or_knob": "transitions.1.shortcut.1.bias",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.shortcut.1.bias:init_std:batch",
+   "param_or_knob": "transitions.1.shortcut.1.bias",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.shortcut.1.bias:lr:width",
+   "param_or_knob": "transitions.1.shortcut.1.bias",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.shortcut.1.bias:lr:depth",
+   "param_or_knob": "transitions.1.shortcut.1.bias",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.shortcut.1.bias:lr:batch",
+   "param_or_knob": "transitions.1.shortcut.1.bias",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "2",
+   "blind": "2",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.shortcut.1.bias:wd:width",
+   "param_or_knob": "transitions.1.shortcut.1.bias",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.shortcut.1.bias:wd:depth",
+   "param_or_knob": "transitions.1.shortcut.1.bias",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.shortcut.1.bias:wd:batch",
+   "param_or_knob": "transitions.1.shortcut.1.bias",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.shortcut.1.bias:one_minus_beta1:width",
+   "param_or_knob": "transitions.1.shortcut.1.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.shortcut.1.bias:one_minus_beta1:depth",
+   "param_or_knob": "transitions.1.shortcut.1.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "transitions.1.shortcut.1.bias:one_minus_beta1:batch",
+   "param_or_knob": "transitions.1.shortcut.1.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.2.*.conv1.weight:init_std:width",
+   "param_or_knob": "stages.2.*.conv1.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.2.*.conv1.weight:init_std:depth",
+   "param_or_knob": "stages.2.*.conv1.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.2.*.conv1.weight:init_std:batch",
+   "param_or_knob": "stages.2.*.conv1.weight",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.2.*.conv1.weight:lr:width",
+   "param_or_knob": "stages.2.*.conv1.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.2.*.conv1.weight:lr:depth",
+   "param_or_knob": "stages.2.*.conv1.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.2.*.conv1.weight:lr:batch",
+   "param_or_knob": "stages.2.*.conv1.weight",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "2",
+   "blind": "2",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.2.*.conv1.weight:wd:width",
+   "param_or_knob": "stages.2.*.conv1.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.2.*.conv1.weight:wd:depth",
+   "param_or_knob": "stages.2.*.conv1.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.2.*.conv1.weight:wd:batch",
+   "param_or_knob": "stages.2.*.conv1.weight",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.2.*.conv1.weight:one_minus_beta1:width",
+   "param_or_knob": "stages.2.*.conv1.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.2.*.conv1.weight:one_minus_beta1:depth",
+   "param_or_knob": "stages.2.*.conv1.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.2.*.conv1.weight:one_minus_beta1:batch",
+   "param_or_knob": "stages.2.*.conv1.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.2.*.bn1.weight:init_std:width",
+   "param_or_knob": "stages.2.*.bn1.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "const",
+   "blind": "const",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.2.*.bn1.weight:init_std:depth",
+   "param_or_knob": "stages.2.*.bn1.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "const",
+   "blind": "const",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.2.*.bn1.weight:init_std:batch",
+   "param_or_knob": "stages.2.*.bn1.weight",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "const",
+   "blind": "const",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.2.*.bn1.weight:lr:width",
+   "param_or_knob": "stages.2.*.bn1.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.2.*.bn1.weight:lr:depth",
+   "param_or_knob": "stages.2.*.bn1.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.2.*.bn1.weight:lr:batch",
+   "param_or_knob": "stages.2.*.bn1.weight",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "2",
+   "blind": "2",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.2.*.bn1.weight:wd:width",
+   "param_or_knob": "stages.2.*.bn1.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.2.*.bn1.weight:wd:depth",
+   "param_or_knob": "stages.2.*.bn1.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.2.*.bn1.weight:wd:batch",
+   "param_or_knob": "stages.2.*.bn1.weight",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.2.*.bn1.weight:one_minus_beta1:width",
+   "param_or_knob": "stages.2.*.bn1.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.2.*.bn1.weight:one_minus_beta1:depth",
+   "param_or_knob": "stages.2.*.bn1.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.2.*.bn1.weight:one_minus_beta1:batch",
+   "param_or_knob": "stages.2.*.bn1.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.2.*.bn1.bias:init_std:width",
+   "param_or_knob": "stages.2.*.bn1.bias",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.2.*.bn1.bias:init_std:depth",
+   "param_or_knob": "stages.2.*.bn1.bias",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.2.*.bn1.bias:init_std:batch",
+   "param_or_knob": "stages.2.*.bn1.bias",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.2.*.bn1.bias:lr:width",
+   "param_or_knob": "stages.2.*.bn1.bias",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.2.*.bn1.bias:lr:depth",
+   "param_or_knob": "stages.2.*.bn1.bias",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.2.*.bn1.bias:lr:batch",
+   "param_or_knob": "stages.2.*.bn1.bias",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "2",
+   "blind": "2",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.2.*.bn1.bias:wd:width",
+   "param_or_knob": "stages.2.*.bn1.bias",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.2.*.bn1.bias:wd:depth",
+   "param_or_knob": "stages.2.*.bn1.bias",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.2.*.bn1.bias:wd:batch",
+   "param_or_knob": "stages.2.*.bn1.bias",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.2.*.bn1.bias:one_minus_beta1:width",
+   "param_or_knob": "stages.2.*.bn1.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.2.*.bn1.bias:one_minus_beta1:depth",
+   "param_or_knob": "stages.2.*.bn1.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.2.*.bn1.bias:one_minus_beta1:batch",
+   "param_or_knob": "stages.2.*.bn1.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.2.*.conv2.weight:init_std:width",
+   "param_or_knob": "stages.2.*.conv2.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.2.*.conv2.weight:init_std:depth",
+   "param_or_knob": "stages.2.*.conv2.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.2.*.conv2.weight:init_std:batch",
+   "param_or_knob": "stages.2.*.conv2.weight",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.2.*.conv2.weight:lr:width",
+   "param_or_knob": "stages.2.*.conv2.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.2.*.conv2.weight:lr:depth",
+   "param_or_knob": "stages.2.*.conv2.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.2.*.conv2.weight:lr:batch",
+   "param_or_knob": "stages.2.*.conv2.weight",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "2",
+   "blind": "2",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.2.*.conv2.weight:wd:width",
+   "param_or_knob": "stages.2.*.conv2.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.2.*.conv2.weight:wd:depth",
+   "param_or_knob": "stages.2.*.conv2.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.2.*.conv2.weight:wd:batch",
+   "param_or_knob": "stages.2.*.conv2.weight",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.2.*.conv2.weight:one_minus_beta1:width",
+   "param_or_knob": "stages.2.*.conv2.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.2.*.conv2.weight:one_minus_beta1:depth",
+   "param_or_knob": "stages.2.*.conv2.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.2.*.conv2.weight:one_minus_beta1:batch",
+   "param_or_knob": "stages.2.*.conv2.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.2.*.bn2.weight:init_std:width",
+   "param_or_knob": "stages.2.*.bn2.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.2.*.bn2.weight:init_std:depth",
+   "param_or_knob": "stages.2.*.bn2.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.2.*.bn2.weight:init_std:batch",
+   "param_or_knob": "stages.2.*.bn2.weight",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.2.*.bn2.weight:lr:width",
+   "param_or_knob": "stages.2.*.bn2.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.2.*.bn2.weight:lr:depth",
+   "param_or_knob": "stages.2.*.bn2.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.2.*.bn2.weight:lr:batch",
+   "param_or_knob": "stages.2.*.bn2.weight",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "2",
+   "blind": "2",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.2.*.bn2.weight:wd:width",
+   "param_or_knob": "stages.2.*.bn2.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.2.*.bn2.weight:wd:depth",
+   "param_or_knob": "stages.2.*.bn2.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.2.*.bn2.weight:wd:batch",
+   "param_or_knob": "stages.2.*.bn2.weight",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.2.*.bn2.weight:one_minus_beta1:width",
+   "param_or_knob": "stages.2.*.bn2.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.2.*.bn2.weight:one_minus_beta1:depth",
+   "param_or_knob": "stages.2.*.bn2.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.2.*.bn2.weight:one_minus_beta1:batch",
+   "param_or_knob": "stages.2.*.bn2.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.2.*.bn2.bias:init_std:width",
+   "param_or_knob": "stages.2.*.bn2.bias",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.2.*.bn2.bias:init_std:depth",
+   "param_or_knob": "stages.2.*.bn2.bias",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.2.*.bn2.bias:init_std:batch",
+   "param_or_knob": "stages.2.*.bn2.bias",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.2.*.bn2.bias:lr:width",
+   "param_or_knob": "stages.2.*.bn2.bias",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.2.*.bn2.bias:lr:depth",
+   "param_or_knob": "stages.2.*.bn2.bias",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.2.*.bn2.bias:lr:batch",
+   "param_or_knob": "stages.2.*.bn2.bias",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "2",
+   "blind": "2",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.2.*.bn2.bias:wd:width",
+   "param_or_knob": "stages.2.*.bn2.bias",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.2.*.bn2.bias:wd:depth",
+   "param_or_knob": "stages.2.*.bn2.bias",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.2.*.bn2.bias:wd:batch",
+   "param_or_knob": "stages.2.*.bn2.bias",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.2.*.bn2.bias:one_minus_beta1:width",
+   "param_or_knob": "stages.2.*.bn2.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.2.*.bn2.bias:one_minus_beta1:depth",
+   "param_or_knob": "stages.2.*.bn2.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "stages.2.*.bn2.bias:one_minus_beta1:batch",
+   "param_or_knob": "stages.2.*.bn2.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "fc.weight:init_std:width",
+   "param_or_knob": "fc.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "fc.weight:init_std:depth",
+   "param_or_knob": "fc.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "fc.weight:init_std:batch",
+   "param_or_knob": "fc.weight",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "fc.weight:lr:width",
+   "param_or_knob": "fc.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "fc.weight:lr:depth",
+   "param_or_knob": "fc.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "fc.weight:lr:batch",
+   "param_or_knob": "fc.weight",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "2",
+   "blind": "2",
+   "status": "AGREE"
+  },
+  {
+   "id": "fc.weight:wd:width",
+   "param_or_knob": "fc.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "fc.weight:wd:depth",
+   "param_or_knob": "fc.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "fc.weight:wd:batch",
+   "param_or_knob": "fc.weight",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "fc.weight:one_minus_beta1:width",
+   "param_or_knob": "fc.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "fc.weight:one_minus_beta1:depth",
+   "param_or_knob": "fc.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "fc.weight:one_minus_beta1:batch",
+   "param_or_knob": "fc.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "fc.bias:init_std:width",
+   "param_or_knob": "fc.bias",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "fc.bias:init_std:depth",
+   "param_or_knob": "fc.bias",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "fc.bias:init_std:batch",
+   "param_or_knob": "fc.bias",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "fc.bias:lr:width",
+   "param_or_knob": "fc.bias",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "fc.bias:lr:depth",
+   "param_or_knob": "fc.bias",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "fc.bias:lr:batch",
+   "param_or_knob": "fc.bias",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "2",
+   "blind": "2",
+   "status": "AGREE"
+  },
+  {
+   "id": "fc.bias:wd:width",
+   "param_or_knob": "fc.bias",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "fc.bias:wd:depth",
+   "param_or_knob": "fc.bias",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "fc.bias:wd:batch",
+   "param_or_knob": "fc.bias",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "fc.bias:one_minus_beta1:width",
+   "param_or_knob": "fc.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "fc.bias:one_minus_beta1:depth",
+   "param_or_knob": "fc.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "fc.bias:one_minus_beta1:batch",
+   "param_or_knob": "fc.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  }
+ ]
+}

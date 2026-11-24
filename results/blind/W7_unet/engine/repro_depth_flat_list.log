@@ -1,0 +1,13 @@
+Traceback (most recent call last):
+  File "/home/user/Tensor-Engine/results/blind/W7_unet/repro_depth_flat_list.py", line 36, in <module>
+    trace(lambda width, depth: Net(width, depth), lambda m: (torch.randn(2, 3, 4, 4),), None, {"x": "BCHW"},
+    ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+          axes={"width": (8, 16), "depth": (1, 2)})
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.13/contextlib.py", line 85, in inner
+    return func(*args, **kwds)
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 1194, in trace
+    repeated = repeated_blocks(built[None], built[a])
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 2716, in repeated_blocks
+    raise FrontendError(f"a build lacks parameters of the base build: {sorted(old - new)[:3]}")
+tensor_engine.errors.FrontendError: a build lacks parameters of the base build: ['input_blocks.2.bias', 'input_blocks.2.weight', 'input_blocks.3.conv.bias']

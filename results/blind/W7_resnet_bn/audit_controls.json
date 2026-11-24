@@ -1,0 +1,17 @@
+[
+ {
+  "id": "stages.1.*.conv2.weight:init_std:width",
+  "true": "-1/2",
+  "planted": "-1"
+ },
+ {
+  "id": "stages.0.*.conv1.weight:lr:batch",
+  "true": "2",
+  "planted": "5/2"
+ },
+ {
+  "id": "transitions.0.conv2.weight:wd:batch",
+  "true": "-1",
+  "planted": "-1/2"
+ }
+]

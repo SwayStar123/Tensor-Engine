@@ -1,12 +1,18 @@
-"""W7 case `dit`: DiT with adaLN-Zero (model.py), AdamW (ADAM), width x depth x heads (head dim = width / heads)."""
+"""W7 case `dit`: DiT with adaLN-Zero (model.py), AdamW (ADAM), along head_dim (per-head size h, heads fixed), depth
+and heads (head count H at fixed h); the model width is n = H h. (Traced along (width, heads) with h = n / H, the
+derivation crashes: repro_heads_width_scores.py, author_notes.md; (h, H) are the same family in other coordinates.)"""
 import torch
 
 from model import BATCH, Model, training_batch
 from tensor_engine import ADAM, derive_for, parameterize, trace
 
-AXES = {"width": (32, 64), "depth": (1, 2), "heads": (2, 4)}
+AXES = {"head_dim": (16, 32), "depth": (1, 2), "heads": (2, 4)}
 LAYOUTS = {"x": "BCHW", "t": "B", "y": "B"}
 OPT = ADAM
+
+
+def build(head_dim, depth, heads):
+    return Model(width=head_dim * heads, depth=depth, heads=heads)
 
 
 def example(_model):
@@ -15,9 +21,8 @@ def example(_model):
 
 
 def freeze():
-    traced = trace(lambda width, depth, heads: Model(width=width, depth=depth, heads=heads), example, None, LAYOUTS,
-                   axes=AXES)
+    traced = trace(build, example, None, LAYOUTS, axes=AXES)
     derivation = derive_for(traced.graph, OPT)
     rules = parameterize(derivation, OPT)
     return dict(traced=traced, derivation=derivation, rules=rules, optimizer=OPT,
-                model=Model(**{axis: values[0] for axis, values in AXES.items()}))
+                model=build(**{axis: values[0] for axis, values in AXES.items()}))

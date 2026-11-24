@@ -1,0 +1,16 @@
+DERIVED
+Traceback (most recent call last):
+  File "/home/user/Tensor-Engine/results/blind/W7_unet/repro_undetermined_film.py", line 43, in <module>
+    print(derivation.undetermined())
+          ~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/home/user/Tensor-Engine/tensor_engine/desiderata.py", line 106, in undetermined
+    return self.uniqueness().undetermined()
+           ~~~~~~~~~~~~~~~^^
+  File "/home/user/Tensor-Engine/tensor_engine/desiderata.py", line 100, in uniqueness
+    self.uniqueness_report = uniqueness.report(self)
+                             ~~~~~~~~~~~~~~~~~^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/uniqueness.py", line 582, in report
+    calls = sc.capture(lambda: solve.derive(derivation.graph, derivation.assumptions, *derivation.derived_with))
+  File "/home/user/Tensor-Engine/tensor_engine/claims/solver_certificates.py", line 73, in capture
+    raise ValueError(f"cannot capture final desiderata: variables absent from solver call: {names}")
+ValueError: cannot capture final desiderata: variables absent from solver call: Dlocal[blocks.0.emb.bias], Dlocal[blocks.0.emb.weight], Dshared[blocks.0.emb.bias], Dshared[blocks.0.emb.weight], F[blocks.0.emb.bias], F[blocks.0.emb.weight], mu[blocks.0.emb.bias], mu[blocks.0.emb.weight], sigma[blocks.0.emb.bias], sigma[blocks.0.emb.weight]

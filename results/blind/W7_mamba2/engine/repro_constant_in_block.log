@@ -1,0 +1,12 @@
+Traceback (most recent call last):
+  File "/home/user/Tensor-Engine/results/blind/W7_mamba2/repro_constant_in_block.py", line 37, in <module>
+    trace(Model, lambda m: (torch.randn(2, T, 3),), None, {"x": "BTF"}, axes={"width": (32, 64), "depth": (1, 2)})
+    ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.13/contextlib.py", line 85, in inner
+    return func(*args, **kwds)
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 1245, in trace
+    builder.run()
+    ~~~~~~~~~~~^^
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 3371, in run
+    raise FrontendError(f"the builds trace differently at {group[0].name}")
+tensor_engine.errors.FrontendError: the builds trace differently at blocks_0__tensor_constant0

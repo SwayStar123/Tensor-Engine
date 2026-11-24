@@ -22,11 +22,16 @@ def normal_(weight, fan_in):
     nn.init.normal_(weight, mean=0.0, std=fan_in ** -0.5)
 
 
-def causal_conv(channels):
-    conv = nn.Conv1d(channels, channels, D_CONV, groups=channels, padding=D_CONV - 1, bias=True)
-    normal_(conv.weight, D_CONV)
-    nn.init.zeros_(conv.bias)
-    return conv
+class CausalConv(nn.Module):
+    def __init__(self, channels):
+        super().__init__()
+        self.weight = nn.Parameter(torch.empty(channels, D_CONV))
+        self.bias = nn.Parameter(torch.zeros(channels))
+        normal_(self.weight, D_CONV)
+
+    def forward(self, x):
+        windows = F.pad(x, (0, 0, D_CONV - 1, 0)).unfold(1, D_CONV, 1)
+        return (windows * self.weight).sum(-1) + self.bias
 
 
 class GatedRMSNorm(nn.Module):
@@ -48,12 +53,12 @@ class Mixer(nn.Module):
         self.B_proj = nn.Linear(width, D_STATE, bias=False)
         self.C_proj = nn.Linear(width, D_STATE, bias=False)
         self.dt_proj = nn.Linear(width, self.heads, bias=False)
-        self.conv_x = causal_conv(self.inner)
-        self.conv_B = causal_conv(D_STATE)
-        self.conv_C = causal_conv(D_STATE)
+        self.conv_x = CausalConv(self.inner)
+        self.conv_B = CausalConv(D_STATE)
+        self.conv_C = CausalConv(D_STATE)
         self.dt_bias = nn.Parameter(torch.empty(self.heads))
         self.A_log = nn.Parameter(torch.empty(self.heads))
-        self.D = nn.Parameter(torch.empty(self.heads))
+        self.D = nn.Parameter(torch.empty(self.inner))
         self.norm = GatedRMSNorm(self.inner)
         self.out_proj = nn.Linear(self.inner, width, bias=False)
 
@@ -67,27 +72,25 @@ class Mixer(nn.Module):
         normal_(self.out_proj.weight, self.inner)
 
     def ssd(self, x, dt, A, B, C):
-        dA = torch.exp(dt * A)
-        state = (dt[:, 0].unsqueeze(-1) * x[:, 0]).unsqueeze(-1) * B[:, 0].unsqueeze(1).unsqueeze(1)
-        ys = [(state * C[:, 0].unsqueeze(1).unsqueeze(1)).sum(-1)]
+        decay = torch.exp(dt * A).repeat_interleave(HEADDIM, dim=-1).unsqueeze(-1).expand(-1, -1, -1, D_STATE)
+        write = (dt.repeat_interleave(HEADDIM, dim=-1) * x).unsqueeze(-1)
+        write = write * B.unsqueeze(2).expand(-1, -1, self.inner, -1)
+        state = write[:, 0]
+        states = state.unsqueeze(1)
         for i in range(1, SEQ):
-            write = (dt[:, i].unsqueeze(-1) * x[:, i]).unsqueeze(-1) * B[:, i].unsqueeze(1).unsqueeze(1)
-            state = dA[:, i].unsqueeze(-1).unsqueeze(-1) * state + write
-            ys.append((state * C[:, i].unsqueeze(1).unsqueeze(1)).sum(-1))
-        return torch.stack(ys, dim=1)
+            state = decay[:, i] * state + write[:, i]
+            states = torch.cat([states, state.unsqueeze(1)], dim=1)
+        return (states * C.unsqueeze(2)).sum(-1)
 
     def forward(self, u):
-        seqlen = u.shape[1]
         z = self.z_proj(u)
-        x = F.silu(self.conv_x(self.x_proj(u).transpose(1, 2))[:, :, :seqlen].transpose(1, 2))
-        B = F.silu(self.conv_B(self.B_proj(u).transpose(1, 2))[:, :, :seqlen].transpose(1, 2))
-        C = F.silu(self.conv_C(self.C_proj(u).transpose(1, 2))[:, :, :seqlen].transpose(1, 2))
+        x = F.silu(self.conv_x(self.x_proj(u)))
+        B = F.silu(self.conv_B(self.B_proj(u)))
+        C = F.silu(self.conv_C(self.C_proj(u)))
         dt = torch.sigmoid(self.dt_proj(u) + self.dt_bias)
         A = -torch.exp(self.A_log)
-        x = x.reshape(x.shape[0], seqlen, self.heads, HEADDIM)
-        y = self.ssd(x, dt, A, B, C) + x * self.D.unsqueeze(-1)
-        y = self.norm(y.reshape(y.shape[0], seqlen, self.inner), z)
-        return self.out_proj(y)
+        y = self.ssd(x, dt, A, B, C) + x * self.D
+        return self.out_proj(self.norm(y, z))
 
 
 class Block(nn.Module):
@@ -138,10 +141,15 @@ if __name__ == "__main__":
     mixer = model.blocks[0].mixer
     with torch.no_grad():
         u = torch.randn(BATCH, SEQ, mixer.inner // EXPAND)
-        conv = lambda mod, v: F.silu(mod(v.transpose(1, 2))[:, :, :SEQ].transpose(1, 2))
-        xs = conv(mixer.conv_x, mixer.x_proj(u)).reshape(BATCH, SEQ, mixer.heads, HEADDIM)
+        def conv(mod, v):
+            out = F.conv1d(v.transpose(1, 2), mod.weight.unsqueeze(1), mod.bias, padding=D_CONV - 1, groups=v.shape[-1])
+            return F.silu(out[:, :, :SEQ].transpose(1, 2))
+
+        xs = conv(mixer.conv_x, mixer.x_proj(u))
+        assert torch.allclose(xs, F.silu(mixer.conv_x(mixer.x_proj(u))), atol=1e-6)
         B, C = conv(mixer.conv_B, mixer.B_proj(u)), conv(mixer.conv_C, mixer.C_proj(u))
         dt = torch.sigmoid(mixer.dt_proj(u) + mixer.dt_bias)
         A = -torch.exp(mixer.A_log)
-        assert torch.allclose(mixer.ssd(xs, dt, A, B, C), ssd_quadratic(xs, dt, A, B, C), atol=1e-5)
+        ref = ssd_quadratic(xs.reshape(BATCH, SEQ, mixer.heads, HEADDIM), dt, A, B, C).flatten(2)
+        assert torch.allclose(mixer.ssd(xs, dt, A, B, C), ref, atol=1e-5)
     print("loss", loss.item(), "params", sum(p.numel() for p in model.parameters()))

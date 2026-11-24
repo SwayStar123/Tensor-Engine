@@ -1,0 +1,43 @@
+Traceback (most recent call last):
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 3504, in visit
+    value = self.visit_materialized(n1)
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 3969, in visit_materialized
+    return self.call_function(n1)
+           ~~~~~~~~~~~~~~~~~~^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 5138, in call_function
+    return self.multiply(n1, args, divide=t in (operator.truediv, torch.div) or t == "div")
+           ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 6181, in multiply
+    a, b = self.broadcast(n, a, n.args[0]), self.broadcast(n, b, n.args[1])
+                                            ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 5925, in broadcast
+    return self.expand_copies(n, x, axes, source, n.name + "_expand")
+           ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 7125, in expand_copies
+    tensor = self.g.reshape(x.tensor, self.feat_dims(x.axes), n.name + "_copies_source")
+  File "/home/user/Tensor-Engine/tensor_engine/primitives/reshape.py", line 230, in reshape
+    return graph._op(Reshape.kind, (x,), dims, name, **attrs)
+           ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/graph.py", line 538, in _op
+    op.output = self._tensor(name, dims, op)
+                ~~~~~~~~~~~~^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/graph.py", line 498, in _tensor
+    raise ValueError(f"duplicate tensor {name!r}")
+ValueError: duplicate tensor 'mul_copies_source'
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/home/user/Tensor-Engine/results/blind/W7_mamba2/repro_two_sided_broadcast.py", line 23, in <module>
+    trace(Model, lambda m: (torch.randn(2, 4, 3),), None, {"u": "BTF"}, axes={"width": (32, 64)})
+    ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.13/contextlib.py", line 85, in inner
+    return func(*args, **kwds)
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 1245, in trace
+    builder.run()
+    ~~~~~~~~~~~^^
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 3398, in run
+    value = self.visit(n1)
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 3507, in visit
+    raise FrontendError(f"{n1.name}: {exc}") from exc
+tensor_engine.errors.FrontendError: mul: duplicate tensor 'mul_copies_source'

@@ -1,0 +1,17 @@
+[
+ {
+  "id": "encoder.mu.weight|init_std|depth",
+  "true": "0",
+  "planted": "1/2"
+ },
+ {
+  "id": "encoder.logvar.bias|lr|depth",
+  "true": "0",
+  "planted": "1/2"
+ },
+ {
+  "id": "decoder.inp.bias|eps_init|batch",
+  "true": "-1/2",
+  "planted": "-1"
+ }
+]

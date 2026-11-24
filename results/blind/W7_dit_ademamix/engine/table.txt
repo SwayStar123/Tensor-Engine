@@ -1,0 +1,24 @@
+param                                  shape          multiplier  init std       lr                              eps                     wd                          1-beta1  1-beta2
+-------------------------------------  -------------  ----------  -------------  ------------------------------  ----------------------  --------------------------  -------  -------
+x_embedder.weight                      n32 x f4 x f4  1           1              B^(1/2) D^(-1/2)                B^(-1/2) n^-1           B^(1/2) D^(-1/2)            B D^-1   B D^-1
+x_embedder.bias                        n32            1           0              B^(1/2) D^(-1/2)                B^(-1/2) n^-1           B^(1/2) D^(-1/2)            B D^-1   B D^-1
+pos_embed                              n32 x f16      1           1              -                               -                       -                           -        -
+t_embedder.mlp.0.weight                n32 x f32      1           1              B^(1/2) D^(-1/2)                B^(-1/2) n^-1           B^(1/2) D^(-1/2)            B D^-1   B D^-1
+t_embedder.mlp.0.bias                  n32            1           0              B^(1/2) D^(-1/2)                B^(-1/2) n^-1           B^(1/2) D^(-1/2)            B D^-1   B D^-1
+t_embedder.mlp.2.weight                n32 x n32      1           n^(-1/2)       B^(1/2) D^(-1/2) n^-1           B^(-1/2) n^-1           B^(1/2) D^(-1/2) n          B D^-1   B D^-1
+t_embedder.mlp.2.bias                  n32            1           0              B^(1/2) D^(-1/2)                B^(-1/2) n^-1           B^(1/2) D^(-1/2)            B D^-1   B D^-1
+y_embedder.weight                      n32 x f10      1           1              B^(1/2) D^(-1/2)                B^(-1/2) n^-1           B^(1/2) D^(-1/2)            B D^-1   B D^-1
+blocks.0.adaLN_modulation.1.weight     n192 x n32     1           0              B^(1/2) D^(-1/2) n^-1           B^(-1/2) L^-1 n^-1      B^(1/2) D^(-1/2) n          B D^-1   B D^-1
+blocks.0.adaLN_modulation.1.bias       n192           1           0              B^(1/2) D^(-1/2)                B^(-1/2) L^-1 n^-1      B^(1/2) D^(-1/2)            B D^-1   B D^-1
+blocks.0.attn.mha.in_proj_weight       n96 x n32      1           n^(-3/4)       B^(1/2) D^(-1/2) n^(-5/4)       B^(-1/2) L^-1 n^(-3/4)  B^(1/2) D^(-1/2) n^(5/4)    B D^-1   B D^-1
+blocks.0.attn.mha.in_proj_bias         n96            1           0              B^(1/2) D^(-1/2) n^(-1/4)       B^(-1/2) L^-1 n^(-3/4)  B^(1/2) D^(-1/2) n^(1/4)    B D^-1   B D^-1
+blocks.0.attn.mha.out_proj.weight      n32 x n32      1           L^-1 n^(-1/4)  B^(1/2) L^-1 D^(-1/2) n^(-3/4)  B^(-1/2) n^(-5/4)       B^(1/2) L D^(-1/2) n^(3/4)  B D^-1   B D^-1
+blocks.0.attn.mha.out_proj.bias        n32            1           0              B^(1/2) L^-1 D^(-1/2)           B^(-1/2) n^-1           B^(1/2) L D^(-1/2)          B D^-1   B D^-1
+blocks.0.mlp.fc1.weight                n128 x n32     1           n^(-1/2)       B^(1/2) D^(-1/2) n^-1           B^(-1/2) L^-1 n^-1      B^(1/2) D^(-1/2) n          B D^-1   B D^-1
+blocks.0.mlp.fc1.bias                  n128           1           0              B^(1/2) D^(-1/2)                B^(-1/2) L^-1 n^-1      B^(1/2) D^(-1/2)            B D^-1   B D^-1
+blocks.0.mlp.fc2.weight                n32 x n128     1           L^-1 n^(-1/2)  B^(1/2) L^-1 D^(-1/2) n^-1      B^(-1/2) n^-1           B^(1/2) L D^(-1/2) n        B D^-1   B D^-1
+blocks.0.mlp.fc2.bias                  n32            1           0              B^(1/2) L^-1 D^(-1/2)           B^(-1/2) n^-1           B^(1/2) L D^(-1/2)          B D^-1   B D^-1
+final_layer.adaLN_modulation.1.weight  n64 x n32      1           0              B^(1/2) D^(-1/2) n^-1           B^(-1/2) n^-1           B^(1/2) D^(-1/2) n          B D^-1   B D^-1
+final_layer.adaLN_modulation.1.bias    n64            1           0              B^(1/2) D^(-1/2)                B^(-1/2) n^-1           B^(1/2) D^(-1/2)            B D^-1   B D^-1
+final_layer.linear.weight              f16 x n32      1           0              B^(1/2) D^(-1/2) n^-1           B^(-1/2)                B^(1/2) D^(-1/2) n          B D^-1   B D^-1
+final_layer.linear.bias                f16            1           0              B^(1/2) D^(-1/2)                B^(-1/2)                B^(1/2) D^(-1/2)            B D^-1   B D^-1

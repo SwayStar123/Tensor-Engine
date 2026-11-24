@@ -1,0 +1,21 @@
+Traceback (most recent call last):
+  File "/home/user/Tensor-Engine/results/blind/W7_dit/repro_label_drop.py", line 23, in <module>
+    trace(Repro, lambda _m: (torch.randint(0, CLASSES, (2,)),), (32, 64), {"y": "B"})
+    ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.13/contextlib.py", line 85, in inner
+    return func(*args, **kwds)
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 1245, in trace
+    builder.run()
+    ~~~~~~~~~~~^^
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 3398, in run
+    value = self.visit(n1)
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 3504, in visit
+    value = self.visit_materialized(n1)
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 3969, in visit_materialized
+    return self.call_function(n1)
+           ~~~~~~~~~~~~~~~~~~^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 5227, in call_function
+    raise FrontendError(f"unsupported op {_unsupported(t, n1)}: a hand-written random mask. Dropout traces as "
+                        "nn.Dropout, F.dropout, timm's drop_path / DropPath, torchvision's stochastic_depth / "
+                        "StochasticDepth and tensor_engine.primitives.dropout.drop_path; write the mask with one of them")
+tensor_engine.errors.FrontendError: unsupported op _VariableFunctionsClass.rand at rand: a hand-written random mask. Dropout traces as nn.Dropout, F.dropout, timm's drop_path / DropPath, torchvision's stochastic_depth / StochasticDepth and tensor_engine.primitives.dropout.drop_path; write the mask with one of them

@@ -1,0 +1,29 @@
+Traceback (most recent call last):
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 2820, in _block_graph
+    gm = _symbolic_trace(module)
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 1928, in _symbolic_trace
+    return einsums_as_matmul(_fx_trace(m, inputs, use_export=use_export, leaf_modules=leaf_modules), inputs)
+  File "/home/user/Tensor-Engine/tensor_engine/fx_rewrites.py", line 139, in einsums_as_matmul
+    plan = einsum_plan(node.name, node.args[0], len(operands_of(node)))
+  File "/home/user/Tensor-Engine/tensor_engine/fx_rewrites.py", line 95, in einsum_plan
+    raise FrontendError(f"{name}: einsum {equation!r} is lowered to one matmul: one contracted label, one free "
+                        "label of the second operand and free labels of the first (several only without batch "
+                        "labels); merge or add labels with a reshape first")
+tensor_engine.errors.FrontendError: einsum: einsum 'ls,bsd->bld' is lowered to one matmul: one contracted label, one free label of the second operand and free labels of the first (several only without batch labels); merge or add labels with a reshape first
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/home/user/Tensor-Engine/results/blind/W7_mamba2/repro_constant_in_block.py", line 35, in <module>
+    trace(Model, lambda m: (torch.randn(2, T, 3),), None, {"x": "BTF"}, axes={"width": (32, 64), "depth": (1, 2)})
+    ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.13/contextlib.py", line 85, in inner
+    return func(*args, **kwds)
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 1194, in trace
+    repeated = repeated_blocks(built[None], built[a])
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 2737, in repeated_blocks
+    signature, _ = _block_graph(deeper.get_submodule(child_path(prefix, child)))
+                   ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 2822, in _block_graph
+    raise FrontendError(f"block {type(module).__name__}: cannot compare executed graph: {exc}") from exc
+tensor_engine.errors.FrontendError: block Block: cannot compare executed graph: einsum: einsum 'ls,bsd->bld' is lowered to one matmul: one contracted label, one free label of the second operand and free labels of the first (several only without batch labels); merge or add labels with a reshape first
