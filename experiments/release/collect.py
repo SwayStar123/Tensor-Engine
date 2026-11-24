@@ -359,6 +359,7 @@ def _gate21(runs):
     reported."""
     decided = {arch: _regret21(runs, arch) for arch in ("llama", "deepseek")}
     notes = [note for arch, (_, note) in decided.items()] + [_slopes21(runs, arch) for arch in decided]
+    notes.append("step conformance not yet read (executor pending, PROTOCOL \"Gate 2.1, step conformance\")")
     return _combine([status for status, _ in decided.values()], "FAIL"), "".join(f"; {note}" for note in notes)
 
 

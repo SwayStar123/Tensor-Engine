@@ -1,9 +1,10 @@
 """Gate 2.1's step test simulated on the shipped engine path (release PROTOCOL "Gate 2.1, step conformance"): per
 repetition, `validate.conformance` along width at one update, unplanted and with one parameter's lr exponent moved by
 ±`verdicts.PLANTED`, read by `verdicts.step_conformance` and `verdicts.step_control`. Prints per update: the unplanted
-pass rate, each control's firing rate, and the reads' seed-slope sd (the spread the power rule reads).
+pass rate, each control's firing rate, and the reads' seed-slope sd (the spread the power rule reads); with --power,
+the seeds `bounds_power` needs at the release's 64 reads × 4 updates.
 
-    python -m experiments.step_conformance [--reps 10] [--seeds 6]
+    python -m experiments.step_conformance [--reps 10] [--seeds 6] [--power]
 """
 from __future__ import annotations
 
@@ -26,9 +27,8 @@ def planted_param(graph):
                 if all(d.size.get("width") for d in (*p.out_dims, *p.in_dims)))
 
 
-def reads(planted=0, *, step, seeds, offset):
-    """The reads' (each parameter's output) `validate.Check`s, the planted parameter's lr exponent moved by ``planted``."""
-    graph = mlp(depth=3, biases=False)
+def reads(graph, planted=0, *, step, seeds, offset):
+    """{parameter: the `validate.Check` of its output's change}, `planted_param`'s lr exponent moved by ``planted``."""
     name = planted_param(graph)
 
     def edit(rules):
@@ -37,29 +37,46 @@ def reads(planted=0, *, step, seeds, offset):
 
     checks = validate.conformance(graph, ADAM, "width", ratios=RATIOS, base=BASE, batch=8, seq=1, seeds=seeds,
                                   step=step, seed_offset=offset, edit_rules=edit if planted else None)
-    return [c for c in checks if c.quantity == "delta" and graph.tensors[c.name].producer.param is not None]
+    return {graph.tensors[c.name].producer.param.name: c for c in checks
+            if c.quantity == "delta" and graph.tensors[c.name].producer.param is not None}
 
 
 def simulate(reps, seeds, step):
+    graph = mlp(depth=3, biases=False)
+    name = planted_param(graph)
     passed, fired, spread = 0, {1: 0, -1: 0}, []
     for rep in range(reps):
         offset = rep * seeds
-        checks = reads(step=step, seeds=seeds, offset=offset)
+        checks = reads(graph, step=step, seeds=seeds, offset=offset).values()
         passed += verdicts.step_conformance(checks)["shown"]
         spread += [c.se * seeds**0.5 for c in checks]
         for side in fired:
-            planted = next(c for c in reads(side * verdicts.PLANTED, step=step, seeds=seeds, offset=offset)
-                           if c.name == planted_param(mlp(depth=3, biases=False)))
+            planted = reads(graph, side * verdicts.PLANTED, step=step, seeds=seeds, offset=offset)[name]
             fired[side] += verdicts.step_control(planted, side * verdicts.PLANTED)
     return {"pass": passed / reps, "fires +": fired[1] / reps, "fires −": fired[-1] / reps,
             "slope sd": statistics.median(spread)}
+
+
+def seeds_for(tests, error, spread, power=verdicts.POWER):
+    """The least seeds at which `verdicts.bounds_power` of ``tests`` reads at |error| ``error`` (each side of the TOST
+    one bound) reaches ``power`` at slope sd ``spread``."""
+    seeds = 3
+    while verdicts.bounds_power([error, -error] * tests, float(verdicts.STEP_MARGIN), spread, seeds,
+                                verdicts.LEVEL) < power:
+        seeds += 1
+    return seeds
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument("--reps", type=int, default=10)
     parser.add_argument("--seeds", type=int, default=6)
+    parser.add_argument("--power", action="store_true", help="only the seed counts at the release's 64 reads x 4 updates")
     args = parser.parse_args(argv)
+    if args.power:
+        for spread in (0.03, 0.1):
+            print(f"slope sd {spread}:", {error: seeds_for(256, error, spread) for error in (0.0, 0.035, 0.07)})
+        return
     for step in (1, 8):
         print(f"update {step}:", simulate(args.reps, args.seeds, step))
 

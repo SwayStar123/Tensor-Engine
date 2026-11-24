@@ -582,12 +582,13 @@ def step_conformance(checks, level=LEVEL, margin=STEP_MARGIN):
     """Gate 2.1's step test on `validate.Check`s of the reads' own-output changes along width: per read with a derived
     exponent, the TOST of its slope's error within ±``margin`` (t on the seeds' slopes, `Check.se`, n − 1 df, each side
     at ``level``); "shown": every read's (intersection-union: no split); "undetermined": the reads measured across a
-    crossover of their derived exponent (`Check.undetermined`), reported only."""
-    tested = [c for c in checks if c.undetermined is None]
+    crossover of their derived exponent (`Check.undetermined`), whose exponent is only a bound (`Check.bound`) or which
+    are uncalibrated, reported only."""
+    tested = [c for c in checks if c.undetermined is None and c.bound is None and c.uncalibrated is None]
     shown = {c.name: within(c.error, c.se, c.seeds, float(margin), level) for c in tested}
     return {"errors": {c.name: c.error for c in tested}, "shown": bool(shown) and all(shown.values()),
             "failing": sorted(name for name, ok in shown.items() if not ok),
-            "undetermined": sorted(c.name for c in checks if c.undetermined is not None)}
+            "undetermined": sorted(c.name for c in checks if c not in tested)}
 
 
 def within(error, se, seeds, margin, level):

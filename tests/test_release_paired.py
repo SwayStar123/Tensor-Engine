@@ -15,6 +15,7 @@ from experiments.verdicts import (LEVEL, POWER, STEP, dropped, drift_tolerance,
 from experiments import verdicts
 from experiments.looks import look_level
 from experiments.release import coord
+from tensor_engine.validate import Check
 
 DRAWS = 3000
 INF = math.inf
@@ -958,7 +959,6 @@ def test_slope_difference_cancels_a_shared_finite_size_drift():
 
 
 def read(error, se=0.01, seeds=32, undetermined=None):
-    from tensor_engine.validate import Check
     return Check("delta", f"r{error}", 0.0, error, se, seeds, undetermined=undetermined)
 
 
@@ -969,6 +969,8 @@ def test_step_conformance_is_a_tost_per_read_and_every_read_must_pass():
     found = verdicts.step_conformance([read(0.0), read(0.11), read(0.3, undetermined="crossed")])
     assert not found["shown"] and found["failing"] == ["r0.11"] and found["undetermined"] == ["r0.3"]
     assert not verdicts.step_conformance([read(0.0, undetermined="crossed")])["shown"]
+    for few in (read(0.0, se=math.nan, seeds=1), read(0.0, se=math.nan, seeds=0)):    # no seed scatter: not shown
+        assert not verdicts.step_conformance([few])["shown"] and not verdicts.step_control(few, 0.25)
 
 
 @pytest.mark.parametrize("planted", [0.25, -0.25])
