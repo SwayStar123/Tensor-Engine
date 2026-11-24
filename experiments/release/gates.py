@@ -152,7 +152,7 @@ def _slopes(runs, root, variant):
 
 def _step(runs, root, variant):
     """The step-conformance evidence, a `Component` (its status: every read and both planted controls; FAIL on any);
-    none until its executor exists (`STEP_PENDING`)."""
+    none until its executor exists (gate 2.1's pending input)."""
     return Input("no step-conformance evidence")
 
 

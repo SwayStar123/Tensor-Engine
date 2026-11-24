@@ -2347,8 +2347,8 @@ def test_gate_25_reads_the_registered_curves_only(tmp_path, planted, monkeypatch
 
 
 def test_authorize_holds_a_target_run_to_the_seed_counts_approval(tmp_path, planted, monkeypatch):
-    """With no input pending, a target config is still refused until ACCEPT_SEEDS holds the derived counts; a W config
-    is not held to it."""
+    """With no input pending, a run that follows the paired seed counts (a target, an exploratory X or XT config) is still
+    refused until ACCEPT_SEEDS holds the derived counts; a W config is not held to it."""
     planted(tmp_path, _stage2_fixture)
     monkeypatch.setattr(gates, "GATES", {number: dataclasses.replace(gate, pending=None)
                                          for number, gate in gates.GATES.items()})
@@ -2356,7 +2356,10 @@ def test_authorize_holds_a_target_run_to_the_seed_counts_approval(tmp_path, plan
                  if row["stage"] == "T" and row["arch"] == "llama" and row["arm"] == "engine" and row["seed"] == 2
                  and not row["engine_hold_betas"]]
     width = sweep.base_config("small", "W", "llama", "engine", 256, 8, -8.0, 2)
-    assert "need your approval" in gates.authorize(target, tmp_path) and gates.authorize(width, tmp_path) is None
+    seeded = [target, *(sweep.base_config("small", stage, "deepseek", "engine", *sweep._shape(shape, "deepseek", "small")[0],
+                                          -8.0, 2) for stage, shape in (("X", "P"), ("XT", "XT")))]
+    assert all("need your approval" in gates.authorize(config, tmp_path) for config in seeded)
+    assert gates.authorize(width, tmp_path) is None
     counts = _counts(tmp_path)
     (tmp_path / "ACCEPT_SEEDS").write_text("".join(f"{arch} {count}\n" for arch, count in counts.items()))
-    assert gates.authorize(target, tmp_path) is None
+    assert all(gates.authorize(config, tmp_path) is None for config in seeded)
