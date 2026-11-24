@@ -9,6 +9,7 @@ from numbers import Integral
 import numpy as np
 
 from .. import coordinates, lineage, rulelang
+from ..assumptions import REPEATED_SELECTION
 from ..capture import Law
 from ..errors import DerivationError, LimitRefusal, UnsupportedMeasurementError
 from ..exponents import ONE
@@ -247,6 +248,9 @@ class Reshape(Gather, Primitive):
                      Fail("{name}: the scatter backward needs an injective selection, but the output outgrows "
                           "the input")),))
     claims = rule_set.claims()
+
+    def own_stated(self, op, assumptions=None):
+        return (REPEATED_SELECTION,) if repeats_positions(op) else ()
 
     def local_along(self, op, dim, index):
         x = op.inputs[0]
@@ -710,3 +714,14 @@ def _touched(op, n_in: Bound, n_out: Bound) -> Bound | None:
     if "select" in attrs and len(y.dims) > len(x.dims):
         return None                                   # the regroup may fold positions in
     return UNIT_BOUND                                     # a regroup (or a feature selection) within the slot
+
+
+def repeats_positions(op) -> bool:
+    """Whether a position selection's fixed table may name a position twice (a repeat, or negative and nonnegative
+    indices, which may coincide)."""
+    index = op.attrs.get("position_index")
+    index = index[1] if isinstance(index, tuple) else index
+    if index is None or isinstance(index, (Integral, slice)):
+        return False
+    table = np.asarray(index)
+    return table.dtype != bool and (len(np.unique(table)) < table.size or bool((table < 0).any() and (table >= 0).any()))

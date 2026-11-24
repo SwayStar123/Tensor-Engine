@@ -553,7 +553,11 @@ class GraphModel(torch.nn.Module):
         self._runtime_shapes = {name: tuple(value.shape) for name, value in given.items()}
         for inp in (t for t in self.graph.tensors.values() if t.producer is None):
             if inp.name in given:
-                values[inp] = given[inp.name]
+                value, want = given[inp.name], tuple(self.ctx.size(d) for d in inp.dims)
+                if tuple(value.shape[value.dim() - len(want):]) != want:
+                    raise ValueError(f"input {inp.name!r}: feature extents {tuple(value.shape)} do not end in "
+                                     f"{want} ({', '.join(d.name for d in inp.dims)})")
+                values[inp] = value
                 continue
             build = ops.ENCODINGS[inp.encoding].build
             if build is None:

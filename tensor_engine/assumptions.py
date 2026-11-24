@@ -757,6 +757,15 @@ GAUSSIAN_BACKWARD_LAW = Stated(
     "backward. The claims give its second moment only; claims.TRANSPOSE_EVENT_PROGRAM gives no law.",
 )
 
+REPEATED_SELECTION = Stated(
+    "repeated selection",
+    "A position selection whose fixed table repeats a position accumulates the copies' gradients there (`Ops.scatter`, "
+    "the executed backward): at most r times the injective scatter's mean square (Cauchy-Schwarz, r the table's largest "
+    "multiplicity, fixed), so the scatter's exponent is an upper bound, read as attained: the copies' gradients are read "
+    "as not cancelling.",
+    consequence=("reshape_backward_scatter",),
+)
+
 UNCORRELATED_COPY_GRADIENTS = Stated(
     "uncorrelated copy gradients",
     "Copies' gradients that a random weight or data separates, and a readout reads (their mean zero at init, "

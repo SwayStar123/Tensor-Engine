@@ -70,7 +70,11 @@ class Expand(Gather, Primitive):
         """Repeat x's features into more copies (e.g. key/value heads shared by several query heads
         in grouped-query attention). The gradient then sums over the copies. ``new``: the output axes that are new axes
         of copies, the others repeating x's in order."""
-        return graph._op(Expand.kind, (x,), dims, name, sources=tuple(placed_sources(len(x.dims), len(dims), new)))
+        sources = tuple(placed_sources(len(x.dims), len(dims), new))
+        for j, i in enumerate(sources):
+            if i is not None:
+                check_repeat(f"expand {name}", x.dims[i], dims[j], x.dims[i].base_size, dims[j].base_size)
+        return graph._op(Expand.kind, (x,), dims, name, sources=sources)
 
     def capture_law(self, op, laws, scales):
         return laws[0]
@@ -145,6 +149,13 @@ class Expand(Gather, Primitive):
         k = {n: copies if n == "l1" else UNIT_BOUND for n in (x.norm, *x.also)}
         return OpBound((x.norm,), (k[x.norm],), k[x.norm] * x.size, x.norm, keys=x.keys,
                        also={n: k[n] * b for n, b in x.also.items()})
+
+    def validate_shape(self, op, ctx) -> None:
+        x = op.inputs[0].dims
+        for j, i in enumerate(op.attrs["sources"]):
+            if i is not None:
+                out = op.output.dims[j]
+                check_repeat(f"expand {op.output.name}", x[i], out, ctx.size(x[i]), ctx.size(out))
 
     def run(self, op, xs, w, ctx):
         return expand_copies(xs[0], op.attrs["sources"], op.output.dims, ctx.size)
@@ -290,6 +301,15 @@ def placed_sources(n_in: int, n_out: int, new: tuple[int, ...]) -> list:
         raise ValueError(f"expand: new axes {new} do not take {n_in} input axes to {n_out}")
     kept = iter(range(n_in))
     return [None if j in new else next(kept) for j in range(n_out)]
+
+
+def check_repeat(where: str, source: Dim, out: Dim, have: int | None, want: int | None) -> None:
+    """Refuse an output dim that is not a whole number of repeats of its source: by exponents, and by extents where
+    both are known (``have``, ``want``), before any rule reads the copies (``output_size - input_size``)."""
+    if not source.size.le(out.size):
+        raise ValueError(f"{where}: {out} ({out.size}) grows slower than its source {source} ({source.size})")
+    if None not in (have, want) and want % have:
+        raise ValueError(f"{where}: {out} ({want}) is not a multiple of its source {source}'s size ({have})")
 
 
 def expand_copies(x, sources: tuple, out_dims: tuple, size):

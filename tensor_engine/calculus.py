@@ -1265,6 +1265,7 @@ class Elementwise(Transform):
     keeps_sign = True           # g over a positive per-entry, factored or block denominator, or Sign(g)
 
     covariant = True
+
     @property
     def bias_corrected(self) -> bool:
         return self.damped

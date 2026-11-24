@@ -7377,7 +7377,7 @@ class _Builder:
 
     def gather(self, n, x: Value, index_nodes) -> Value:
         """``x[..., idx, ...]`` at a fixed integer table ``idx`` over a position axis: a selection of positions (repeats
-        allowed), as a literal list selects them (`Reshape.slice`)."""
+        allowed, `assumptions.REPEATED_SELECTION`), as a literal list selects them (`Reshape.slice`)."""
         items = _index_items(n.args[1], len(x.axes))
         if len(index_nodes) != 1 or index_nodes[0] not in items:
             raise FrontendError(f"{n.name}: a gather is modelled at one fixed index table")
