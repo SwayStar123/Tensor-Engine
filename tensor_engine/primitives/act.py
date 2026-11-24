@@ -21,9 +21,9 @@ from ..netsor import Nonlin, Outside
 from ..overlap import Carry, Role
 from ..rulelang import Case, Input, Str, Var, claim, present
 from ..uniform_value import ZERO_VALUE
-from .base import (ALL, BOUNDED, CARRIES, KEPT, NONNEGATIVE, POSITION_WISE, POSITIVE, ZERO, Dependence, Primitive, Sums,
-                   Tail, bounded, data_premises, entry_floor, entry_tail, own_first, passes, rescaled, subgaussian,
-                   same_axes)
+from .base import (ALL, BOUNDED, CARRIES, KEPT, NONNEGATIVE, POSITION_WISE, POSITIVE, ZERO, Base, Dependence, Primitive,
+                   Sums, Tail, bounded, data_premises, entry_floor, entry_tail, own_first, passes, rescaled,
+                   sign_symmetric_draw, subgaussian, same_axes)
 
 FN = Str("fn")
 SUBGAUSSIAN_INPUT = rulelang.Flag("subgaussian_input")     # `subgaussian_read`
@@ -163,6 +163,18 @@ class Act(Primitive):
     elementwise = True
     equivariant = True
     unit_constant = True
+
+    def base_value(self, op, bases):
+        """Its declared second moment's (`Activation.second_moment_claim`: E phi(y)^2 = c E y^2 for a symmetric y,
+        ReLU's c = 1/2, which its claim proves for every symmetric law) at an input a fresh sign-symmetric draw makes
+        symmetric; else not derived."""
+        a, x = ACTIVATIONS[executed(op)], op.inputs[0].producer
+        if a.second_moment_claim is None or bases[0] is None or x is None or x.param is None or x.kind != "linear":
+            return None
+        if not sign_symmetric_draw(x):
+            return None
+        c = float(getattr(claims, a.second_moment_claim).value("second_moment"))
+        return Base(bases[0].value * math.sqrt(c), bases[0].side)
 
     def vanishing_order(self, op, orders, n):
         """Entrywise: the input's order where the function's only zero on [-8, 8] is a simple one at 0 (f(0) = 0,

@@ -488,8 +488,9 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
                 "response_source": rule.response_source,
             },
             "capture": None if rule.capture is None else _capture(rule.capture),
-            "past_crossover": [{"fields": list(c.fields), "tensor": c.tensor, "axis": c.axis, "at": c.at,
-                                "branch": c.branch, "limit": str(c.limit), "text": str(c)} for c in rule.past_crossover],
+            "past_crossover": [{"fields": list(c.fields), "tensor": c.tensor, "axis": c.axis, "side": c.side,
+                                "at": c.at, "branch": c.branch, "limit": str(c.limit), "text": str(c)}
+                               for c in rule.past_crossover],
             "verification": _links(rule.verification),
             "entries": entries,
         }
@@ -708,8 +709,8 @@ def load_rules(data: Mapping) -> LoadedRules:
                             response_source=diagnostics["response_source"],
                             gradient_coupled_l2=parameter["gradient_coupled_l2"],
                             capture=_load_capture(parameter["capture"], name),
-                            past_crossover=tuple(PastCrossover(tuple(c["fields"]), c["tensor"], c["axis"], c["at"],
-                                                               c["branch"], Fraction(c["limit"]))
+                            past_crossover=tuple(PastCrossover(tuple(c["fields"]), c["tensor"], c["axis"], c["side"],
+                                                               c["at"], c["branch"], Fraction(c["limit"]))
                                                  for c in parameter["past_crossover"]),
                             exposure=exposure,
                             role=role,

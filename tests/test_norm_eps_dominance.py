@@ -1253,3 +1253,71 @@ def test_a_floored_norms_base_value_is_an_upper_bound_only_from_an_input_bounded
     op = _norm(derive_for(_scaled_mlp(ONE, 1.0), ADAM), "norm")
     found = of(op).base_value(op, [Base(1.0, side)])
     assert (found is not None and found.side == AT_MOST) is bounded and (found is None) is not bounded
+
+
+def _onset_l2(base_size):
+    """Break-it A1: x -> W_in -> W_mid -> a multiplier width (1e-4 at the base) -> an L2 norm over the width at eps
+    1e-6 (moment order +1, 3.7e-7 at the base build) -> W_out; ``base_size``: the width's declared base size."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1, base_size=base_size), g.dim("out")
+    h = g.linear(g.linear(g.input("x", d_in), n, "W_in"), n, "W_mid")
+    h = g.scale(h, Mono.of(width=1), "scaled", base_factor=1e-4)
+    g.loss(g.linear(g.norm(h, "norm", eps=P402_EPS, kind="l2"), d_out, "W_out"))
+    return g
+
+
+def test_a_moment_bounded_only_below_leaves_every_field_undetermined_below_its_onset():
+    """Break-it A1. With the width's base size undeclared the base moment is only bounded below (one entry): its
+    eps-free reading holds only past an onset at most 100x away, so at the base build every field is undetermined
+    below it, never read as determined (the executed output grows ~n^1/2 there against the eps-free 0). Declared,
+    the floor-bound branch is proved and ends at 3.125x."""
+    d = derive_for(_onset_l2(None), ADAM)
+    _, ratio, side = of(_norm(d, "norm")).eps_moment(_norm(d, "norm"), [d.forward["scaled"]],
+                                                       [declared_base(_norm(d, "norm").inputs[0])])
+    assert side == AT_LEAST and ratio == pytest.approx(100) and not floor_bound(_norm(d, "norm"))
+    for rule in parameterize(d, ADAM).values():
+        (past,) = rule.past_crossover
+        assert (past.side, past.branch, past.at) == ("below", "eps-dominated", pytest.approx(100))
+        assert set(past.fields) >= {"init_std", "lr"}
+    declared = parameterize(derive_for(_onset_l2(32), ADAM), ADAM)
+    assert all([(p.side, p.branch) for p in rule.past_crossover] == [("past", "eps-free")]
+               for rule in declared.values())
+
+
+def _relu_feed(relu: bool):
+    """Break-it A2: x -> W_in (-> ReLU) -> W_mid -> a multiplier width^-1 (1e-4 at the base) -> RMS norm (eps 1e-6)."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in", base_size=16), g.dim("hidden", base_size=32, width=1), g.dim("out", base_size=8)
+    h = g.linear(g.input("x", d_in), n, "W_in")
+    h = g.linear(g.act(h, "relu", name="act") if relu else h, n, "W_mid")
+    h = g.scale(h, Mono.of(width=-1), "scaled", base_factor=1e-4)
+    g.loss(g.linear(g.norm(h, "norm", eps=P402_EPS), d_out, "W_out"))
+    return g
+
+
+def test_a_relu_of_a_fresh_draw_keeps_its_declared_base_value_and_the_branch_it_selects():
+    """Break-it A2. A ReLU of a sign-symmetric draw has E relu(y)^2 = E y^2 / 2 (claims.ACT_RELU_FORWARD): the base
+    value passes through it (7.07e-5, the executed RMS), so the norm reads the floor-bound branch its moment (~5e-9)
+    is on, as without the ReLU, and the measured slopes are the derived ones (not the eps-free reading's -1)."""
+    d = derive_for(_relu_feed(True), ADAM)
+    op = _norm(d, "norm")
+    base = declared_base(op.inputs[0])
+    assert base == (pytest.approx(1e-4 * 0.5 ** 0.5), EXACT) and floor_bound(op)
+    assert parameterize(d, ADAM)["norm"] == parameterize(derive_for(_relu_feed(False), ADAM), ADAM)["norm"]
+    passes = _passes(d, op, batch=4, seq=4)
+    assert _rms(passes[0][0][0]) == pytest.approx(base.value, rel=0.1)
+    assert not _slope_failures(op, passes, _derived(d, op))
+
+
+def test_an_underived_base_value_leaves_its_crossover_location_unknown():
+    """A base value no rule derives (a GELU of the draw) is never read at 1 as a location: the crossover is unknown
+    and every field resting on it undetermined, printed as such."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in", base_size=16), g.dim("hidden", base_size=32, width=1), g.dim("out", base_size=8)
+    h = g.linear(g.act(g.linear(g.input("x", d_in), n, "W_in"), "gelu", name="act"), n, "W_mid")
+    g.loss(g.linear(g.norm(g.scale(h, Mono.of(width=-1), "scaled"), "norm", eps=P402_EPS), d_out, "W_out"))
+    d = derive_for(g, ADAM)
+    assert declared_base(_norm(d, "norm").inputs[0]) is None
+    for rule in parameterize(d, ADAM).values():
+        (past,) = rule.past_crossover
+        assert past.at is None and "at width an underived ratio" in str(past)

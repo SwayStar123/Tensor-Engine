@@ -79,27 +79,30 @@ STEP_FIELDS = ("lr", "eps", "weight_decay")
 
 @dataclass(frozen=True)
 class PastCrossover:
-    """Past a floored divisor's recorded crossover (`solve._eps_crossovers`, its "below" kind) the branch its rule reads
-    ends and ``branch`` begins: ``fields`` of a rule resting on it are undetermined there (their value holds below
-    it). ``limit``: the divisor's output attenuation exponent in the scaling limit along ``axis``, 1/2 min(a, 0) for
-    its moment's order a (sqrt(min(1, m / eps))), a non-binding diagnostic (no solve reads it)."""
+    """A floored divisor's recorded crossover (`solve._eps_crossovers`) whose far side holds sizes the branch its rule
+    reads does not: ``fields`` of a rule resting on it are undetermined ``side`` it ("past": the branch ends there;
+    "below": an onset the branch holds only above, at a ratio above the base build or unknown), where ``branch``
+    holds. ``limit``: the divisor's output attenuation exponent in the scaling limit along ``axis``, 1/2 min(a, 0)
+    for its moment's order a (sqrt(min(1, m / eps))), a non-binding diagnostic (no solve reads it)."""
     fields: tuple[str, ...]
     tensor: str
     axis: str
+    side: str
     at: float | None        # the crossover's ratio to the base build (None: not derived)
     branch: str             # "eps-dominated" or "eps-free"
     limit: Fraction
 
     def __str__(self) -> str:
         at = "an underived ratio" if self.at is None else f"~{self.at:.3g}x"
-        return (f"{', '.join(self.fields)} undetermined past crossover at {self.axis} {at}: {self.branch} branch of "
-                f"{self.tensor} (its limit attenuation exponent {self.limit}, a diagnostic)")
+        return (f"{', '.join(self.fields)} undetermined {self.side} crossover at {self.axis} {at}: {self.branch} "
+                f"branch of {self.tensor} (its limit attenuation exponent {self.limit}, a diagnostic)")
 
 
 def past_crossovers(d: Derivation, name: str) -> tuple[PastCrossover, ...]:
-    """The floored divisors' crossovers past which parameter ``name``'s coefficients are undetermined: the forward rows
-    its uses feed (the multiplier and init the solve reads off them, `rests_on`'s closure) and its uses' change rows'
-    and its own gradient row's (the step's coefficients)."""
+    """The floored divisors' crossovers on whose far side parameter ``name``'s coefficients are undetermined: the
+    forward rows its uses feed (the multiplier and init the solve reads off them, `rests_on`'s closure) and its uses'
+    change rows' and its own gradient row's (the step's coefficients). An onset counts where the base build may lie
+    below it."""
     uses = [op.output for op in d.graph.ops if op.param is not None and op.param.name == name]
     downstream = set(uses)
     for op in d.graph.ops:
@@ -110,11 +113,12 @@ def past_crossovers(d: Derivation, name: str) -> tuple[PastCrossover, ...]:
     found: dict[Crossover, tuple[str, ...]] = {}
     for key, fields in rows.items():
         for c in d.crossovers.get(key, ()):
-            if c.claim == FLOORED_DIVISOR and c.holds == "below":
+            if c.claim == FLOORED_DIVISOR and (c.holds == "below" or c.crossover is None or c.crossover > 1):
                 found[c] = tuple(dict.fromkeys(found.get(c, ()) + fields))
-    return tuple(PastCrossover(fields, c.tensor, c.axis, c.crossover,
-                               "eps-dominated" if c.leading + c.dropped < 0 else "eps-free",
+    return tuple(PastCrossover(fields, c.tensor, c.axis, "past" if c.holds == "below" else "below", c.crossover,
+                               "eps-free" if c.holds == "below" and c.leading + c.dropped > 0 else "eps-dominated",
                                min(c.leading + c.dropped, Fraction(0)) / 2) for c, fields in found.items())
+
 
 class Status(Enum):
     """Whether a rule's parameter is stepped: frozen by the user, not stepped by the derivation
