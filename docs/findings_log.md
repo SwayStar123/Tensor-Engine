@@ -5,7 +5,7 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-11-24 — Premise checks refute stated assumptions on release and zoo models
 
-Every `Stated` now has a `validate` check or an `Unverifiable` label (395 sites: 24 checked at first, 371 labelled;
+Every `Stated` now has a `validate` check or an `Unverifiable` label (403 sites: 32 checked by 28 checks, 371 labelled;
 `tools/assumption_reach.py` over 212 grid / rank / corpus models: 474 checked, 8 refuted, 25 partial, 780 unmeasured
 of 11069 instances). Refuted, on the shipped path, unfixed:
 - `norm eps dominance` on the Llama GDN and KDA proxies (`rms_norm`, `rms_norm_1`, `rms_norm_2`), with their drawn
@@ -17,8 +17,6 @@ of 11069 instances). Refuted, on the shipped path, unfixed:
 - `full_rank_gradient` on every Shampoo rank model's head: a cross-entropy readout's gradient sums to zero over
   classes, so its rank is classes - 1.
 - `orthogonal linear Newton-Schulz branch` refutes at any base build with counted rank below a^(2K) ~ 2.4e5.
-- `damping_above_roundoff` on the fused-attention module under SOAP at eps 1e-12 (float64 `o.weight` margin 1e-3;
-  every matrix in float32).
 - `regular map of a constant parameter`: `cos(g - 1)` at g = 0 traces (f' = sin 1) but the shipped model holds the
   parameter at 1, where f' = 0.
 Data-dependent checks are unmeasured on the release models until a data law is declared. Pre-existing on master:
