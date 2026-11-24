@@ -1,0 +1,17 @@
+Traceback (most recent call last):
+  File "/home/user/Tensor-Engine/results/blind/W7_vit_ls/repro_undetermined_attention_muon.py", line 29, in <module>
+    print("UNDETERMINED", derivation.undetermined())
+                          ~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/home/user/Tensor-Engine/tensor_engine/desiderata.py", line 106, in undetermined
+    return self.uniqueness().undetermined()
+           ~~~~~~~~~~~~~~~^^
+  File "/home/user/Tensor-Engine/tensor_engine/desiderata.py", line 100, in uniqueness
+    self.uniqueness_report = uniqueness.report(self)
+                             ~~~~~~~~~~~~~~~~~^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/uniqueness.py", line 586, in report
+    t.effects = effects_at(derivation, s.call, t.alternative)
+                ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/uniqueness.py", line 508, in effects_at
+    effects[f"grad[{name}]"] = alt.params[name].grad.get("t") - base.params[name].grad.get("t")
+                               ^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: 'NoneType' object has no attribute 'get'

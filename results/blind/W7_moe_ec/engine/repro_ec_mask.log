@@ -1,0 +1,16 @@
+Traceback (most recent call last):
+  File "/home/user/Tensor-Engine/results/blind/W7_moe_ec/repro_ec_mask.py", line 32, in <module>
+    traced = trace(lambda width: EC(width), lambda m: (torch.randint(0, 32, (2, 4)),), (8, 16), {"tokens": "BT"})
+  File "/usr/local/lib/python3.13/contextlib.py", line 85, in inner
+    return func(*args, **kwds)
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 1233, in trace
+    if canonical_routes(gm, record):
+       ~~~~~~~~~~~~~~~~^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/topk_dispatch.py", line 581, in canonical_routes
+    region.run()
+    ~~~~~~~~~~^^
+  File "/home/user/Tensor-Engine/tensor_engine/topk_dispatch.py", line 159, in run
+    value = self.transfer(node)
+  File "/home/user/Tensor-Engine/tensor_engine/topk_dispatch.py", line 232, in transfer
+    raise self.reject(node, f"{key} of the {self.describe(node)} has no known semantics in the index algebra")
+tensor_engine.errors.FrontendError: scatter: top-k dispatch from topk: scatter of the member ids has no known semantics in the index algebra

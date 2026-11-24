@@ -1,0 +1,49 @@
+Traceback (most recent call last):
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 1589, in _run_check_graph
+    outputs, values = engine(None, inputs=given, record=True, retain_grad=True)
+                      ~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.13/site-packages/torch/nn/modules/module.py", line 1787, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.13/site-packages/torch/nn/modules/module.py", line 1798, in _call_impl
+    return forward_call(*args, **kwargs)
+  File "/home/user/Tensor-Engine/tensor_engine/torch_model.py", line 569, in forward
+    self._walk(lambda op, layer: self._run(op, values, layer, recorded if record else None), values)
+    ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/torch_model.py", line 537, in _walk
+    run(op, 0)
+    ~~~^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/torch_model.py", line 569, in <lambda>
+    self._walk(lambda op, layer: self._run(op, values, layer, recorded if record else None), values)
+                                 ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/torch_model.py", line 589, in _run
+    out = self.execute(op, xs, layer)
+  File "/home/user/Tensor-Engine/tensor_engine/torch_model.py", line 582, in execute
+    out = of(op).run(op, xs, w, replace(self.ctx, buffer=lambda name: self.fixed_buffer(name, layer)))
+  File "/home/user/Tensor-Engine/tensor_engine/primitives/linear.py", line 597, in run
+    return torch_ops.convolution(xs[0], w, ctx.factor(op), **attrs)
+           ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/torch_ops.py", line 107, in convolution
+    return convolve(x, weight, stride=stride, padding=padding, dilation=dilation, groups=groups) * factor
+           ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+RuntimeError: Given groups=1, weight of size [8, 8, 1], expected input[2, 16, 8] to have 8 channels, but got 16 channels instead
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/home/user/Tensor-Engine/results/blind/W7_unet/repro_attn_out_conv1d.py", line 28, in <module>
+    trace(Net, lambda m: (torch.randn(2, 3, 4, 4),), (8, 16), {"x": "BCHW"})
+    ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.13/contextlib.py", line 85, in inner
+    return func(*args, **kwds)
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 1277, in trace
+    _check_graph(builder.result, models[0], examples[0], gms[0], exact_records[0])
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 1832, in _check_graph
+    module_outputs, engine_outputs = _run_check_graph(
+                                     ~~~~~~~~~~~~~~~~^
+        traced, check_model, engine, check_inputs, gm, check_recorded)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 1591, in _run_check_graph
+    raise FrontendError(f"graph check could not run an engine op: {exc}") from exc
+tensor_engine.errors.FrontendError: graph check could not run an engine op: Given groups=1, weight of size [8, 8, 1], expected input[2, 16, 8] to have 8 channels, but got 16 channels instead

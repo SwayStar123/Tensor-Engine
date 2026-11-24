@@ -1,0 +1,49 @@
+Traceback (most recent call last):
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 1987, in _fx_trace
+    exported = torch._dynamo.export(m, aten_graph=False)(*inputs)[0]
+               ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^
+  File "/usr/local/lib/python3.13/site-packages/torch/_dynamo/eval_frame.py", line 2435, in inner
+    combined_args = _combine_args(_f, args, kwargs)
+  File "/usr/local/lib/python3.13/site-packages/torch/export/dynamic_shapes.py", line 757, in _combine_args
+    return _combine_args_from_signature(_signature(f), args, kwargs)
+  File "/usr/local/lib/python3.13/site-packages/torch/export/dynamic_shapes.py", line 747, in _combine_args_from_signature
+    return signature.bind(*args, **kwargs).arguments
+           ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.13/inspect.py", line 3316, in bind
+    return self._bind(args, kwargs)
+           ~~~~~~~~~~^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.13/inspect.py", line 3229, in _bind
+    raise TypeError(msg) from None
+TypeError: missing a required argument: 'h'
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 2820, in _block_graph
+    gm = _symbolic_trace(module)
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 1928, in _symbolic_trace
+    return einsums_as_matmul(_fx_trace(m, inputs, use_export=use_export, leaf_modules=leaf_modules), inputs)
+                             ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 1994, in _fx_trace
+    raise FrontendError(f"{prefix}: {export_error}") from export_error
+tensor_engine.errors.FrontendError: FX tracing failed ('AugmentedProxy' object cannot be interpreted as an integer); torch.export tracing also failed: missing a required argument: 'h'
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/home/user/Tensor-Engine/results/blind/W7_mamba2/probe_recurrent.py", line 5, in <module>
+    out = engine_case.freeze()
+  File "/home/user/Tensor-Engine/results/blind/W7_mamba2/engine_case.py", line 15, in freeze
+    traced = traced_model()
+  File "/home/user/Tensor-Engine/results/blind/W7_mamba2/engine_case.py", line 11, in traced_model
+    return trace(cls, lambda m: (torch.randn(M.BATCH, M.SEQ, M.FEATURES),), None, {"x": "BTF"}, axes=AXES)
+  File "/usr/local/lib/python3.13/contextlib.py", line 85, in inner
+    return func(*args, **kwds)
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 1194, in trace
+    repeated = repeated_blocks(built[None], built[a])
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 2737, in repeated_blocks
+    signature, _ = _block_graph(deeper.get_submodule(child_path(prefix, child)))
+                   ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 2822, in _block_graph
+    raise FrontendError(f"block {type(module).__name__}: cannot compare executed graph: {exc}") from exc
+tensor_engine.errors.FrontendError: block Block: cannot compare executed graph: FX tracing failed ('AugmentedProxy' object cannot be interpreted as an integer); torch.export tracing also failed: missing a required argument: 'h'

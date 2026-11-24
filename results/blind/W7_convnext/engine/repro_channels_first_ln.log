@@ -1,0 +1,16 @@
+Traceback (most recent call last):
+  File "/home/user/Tensor-Engine/results/blind/W7_convnext/repro_channels_first_ln.py", line 25, in <module>
+    traced = trace(lambda width: Net(width), lambda m: (torch.randn(4, 3, 8, 8),), None, {"x": "BCHW"},
+                   axes={"width": (32, 64)})
+  File "/usr/local/lib/python3.13/contextlib.py", line 85, in inner
+    return func(*args, **kwds)
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 1245, in trace
+    builder.run()
+    ~~~~~~~~~~~^^
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 3398, in run
+    value = self.visit(n1)
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 3504, in visit
+    value = self.visit_materialized(n1)
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 3642, in visit_materialized
+    raise FrontendError(f"{n1.name}: operation {target} does not handle non-token physical layout")
+tensor_engine.errors.FrontendError: sub: operation sub does not handle non-token physical layout

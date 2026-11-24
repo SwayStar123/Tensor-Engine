@@ -1,0 +1,6 @@
+===== conv1d only
+TRACED
+===== conv1d + residual
+TRACED
+===== einsum scores
+TRACED

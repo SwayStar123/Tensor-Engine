@@ -1,0 +1,14 @@
+Traceback (most recent call last):
+  File "/home/user/Tensor-Engine/results/blind/W7_unet/repro_depth_skips.py", line 38, in <module>
+    trace(lambda width, depth: Net(width, depth), lambda m: (torch.randn(2, 3, 4, 4),), None, {"x": "BCHW"},
+    ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+          axes={"width": (8, 16), "depth": (1, 2)})
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.13/contextlib.py", line 85, in inner
+    return func(*args, **kwds)
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 1195, in trace
+    order = _validate_stack_connections(built[None], built[a], repeated) if repeated else {}
+            ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 2797, in _validate_stack_connections
+    raise FrontendError(f"stack {prefix!r}: repeated block connections are not sequential")
+tensor_engine.errors.FrontendError: stack 'decoder': repeated block connections are not sequential

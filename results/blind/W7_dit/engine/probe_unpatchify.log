@@ -1,0 +1,3 @@
+== fold: FrontendError: fold: operation fold does not handle non-token physical layout
+== pixel_shuffle: FrontendError: reshape: runtime position axis split/merged by reshape is not supported
+== unflatten: FrontendError: unflatten: operation unflatten does not handle non-token physical layout

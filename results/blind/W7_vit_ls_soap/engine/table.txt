@@ -1,0 +1,24 @@
+param                      shape           multiplier  init std  lr        eps            wd        1-beta1  1-beta2
+-------------------------  --------------  ----------  --------  --------  -------------  --------  -------  -------
+patch_embed.weight         n32 x f3 x f16  1           1         n^(1/2)   n^(-1/2)       n^(-1/2)  1        1
+patch_embed.bias           n32             1           0         1         n^-1           1         1        1
+cls_token                  n32 x f1        1           1         n^(1/2)   n^(-1/2)       n^(-1/2)  1        1
+pos_embed                  n32 x f5        1           1         n^(1/2)   n^(-1/2)       n^(-1/2)  1        1
+blocks.0.norm1.weight      n32             1           1         1         L^-1 n^-1      1         1        1
+blocks.0.norm1.bias        n32             1           0         1         L^-1 n^-1      1         1        1
+blocks.0.attn.qkv.weight   n96 x n32       1           n^(-3/4)  n^(-1/4)  L^-1 n^(-1/4)  n^(1/4)   1        1
+blocks.0.attn.qkv.bias     n96             1           0         n^(-1/4)  L^-1 n^(-5/4)  n^(1/4)   1        1
+blocks.0.attn.proj.weight  n32 x n32       1           n^(-1/4)  n^(1/4)   L^-1 n^(-1/4)  n^(-1/4)  1        1
+blocks.0.attn.proj.bias    n32             1           0         1         L^-1 n^-1      1         1        1
+blocks.0.ls1.gamma         n32             1           L^-1      L^-1      n^-1           L         1        1
+blocks.0.norm2.weight      n32             1           1         1         L^-1 n^-1      1         1        1
+blocks.0.norm2.bias        n32             1           0         1         L^-1 n^-1      1         1        1
+blocks.0.mlp.fc1.weight    n128 x n32      1           n^(-1/2)  1         L^-1           1         1        1
+blocks.0.mlp.fc1.bias      n128            1           0         1         L^-1 n^-1      1         1        1
+blocks.0.mlp.fc2.weight    n32 x n128      1           n^(-1/2)  1         L^-1           1         1        1
+blocks.0.mlp.fc2.bias      n32             1           0         1         L^-1 n^-1      1         1        1
+blocks.0.ls2.gamma         n32             1           L^-1      L^-1      n^-1           L         1        1
+norm.weight                n32             1           1         1         n^-1           1         1        1
+norm.bias                  n32             1           0         1         n^-1           1         1        1
+head.weight                f10 x n32       1           n^-1      n^(-1/2)  n^(1/2)        n^(1/2)   1        1
+head.bias                  f10             1           0         1         1              1         1        1

@@ -1,0 +1,22 @@
+Traceback (most recent call last):
+  File "/home/user/Tensor-Engine/results/blind/W7_gnn/repro_param_split.py", line 22, in <module>
+    traced = trace(Net, lambda _m: (torch.randn(4, 6, 4),), (32, 64), {"x": "BTF"})
+  File "/usr/local/lib/python3.13/contextlib.py", line 85, in inner
+    return func(*args, **kwds)
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 1245, in trace
+    builder.run()
+    ~~~~~~~~~~~^^
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 3398, in run
+    value = self.visit(n1)
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 3504, in visit
+    value = self.visit_materialized(n1)
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 3969, in visit_materialized
+    return self.call_function(n1)
+           ~~~~~~~~~~~~~~~~~~^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 5160, in call_function
+    return self.getitem(n1, args)
+           ~~~~~~~~~~~~^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 7572, in getitem
+    raise FrontendError(f"{n.name}: {container[0]} of parameter {src.param!r} is not supported: a "
+                        "parameter view is selected by indexing")
+tensor_engine.errors.FrontendError: getitem_1: split of parameter 'pair.weight' is not supported: a parameter view is selected by indexing

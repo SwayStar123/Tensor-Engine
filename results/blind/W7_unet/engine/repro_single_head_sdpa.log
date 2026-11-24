@@ -1,0 +1,24 @@
+Traceback (most recent call last):
+  File "/home/user/Tensor-Engine/results/blind/W7_unet/repro_single_head_sdpa.py", line 26, in <module>
+    trace(Net, lambda m: (torch.randn(2, 3, 4, 4),), (8, 16), {"x": "BCHW"})
+    ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.13/contextlib.py", line 85, in inner
+    return func(*args, **kwds)
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 1245, in trace
+    builder.run()
+    ~~~~~~~~~~~^^
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 3398, in run
+    value = self.visit(n1)
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 3504, in visit
+    value = self.visit_materialized(n1)
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 3969, in visit_materialized
+    return self.call_function(n1)
+           ~~~~~~~~~~~~~~~~~~^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 5144, in call_function
+    return self.sdpa(n1, args)
+           ~~~~~~~~~^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 6438, in sdpa
+    q = self.canonical_operand(n, args[0], "_operand0_canonical")
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 6275, in canonical_operand
+    raise FrontendError(f"{n.name}: contraction requires {positions} position axes")
+tensor_engine.errors.FrontendError: scaled_dot_product_attention: contraction requires 1 position axes

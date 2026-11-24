@@ -1,0 +1,23 @@
+Traceback (most recent call last):
+  File "/home/user/Tensor-Engine/results/blind/W7_pipeline/freeze.py", line 24, in <module>
+    frozen = module.freeze()
+  File "/home/user/Tensor-Engine/results/blind/W7_mixer/engine_case.py", line 11, in freeze
+    traced = trace(lambda width, depth: Model(width=width, depth=depth),
+                   lambda model: (torch.randn(BATCH, CHANNELS, IMAGE, IMAGE),), None, {"image": "BCHW"}, axes=AXES)
+  File "/usr/local/lib/python3.13/contextlib.py", line 85, in inner
+    return func(*args, **kwds)
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 1245, in trace
+    builder.run()
+    ~~~~~~~~~~~^^
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 3398, in run
+    value = self.visit(n1)
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 3504, in visit
+    value = self.visit_materialized(n1)
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 3685, in visit_materialized
+    return self.call_module(n1)
+           ~~~~~~~~~~~~~~~~^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 4214, in call_module
+    return rule(self, n, x, mod, path)
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 4251, in linear_module
+    raise FrontendError(TOKEN_MIXING.format(f"{path}: nn.Linear over a position axis"))
+tensor_engine.errors.FrontendError: blocks.0.token_mixing.fc1: nn.Linear over a position axis (a learned map over positions, e.g. MLP-Mixer token mixing) needs a primitive the engine does not have

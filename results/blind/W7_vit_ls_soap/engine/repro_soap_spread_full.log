@@ -1,0 +1,9 @@
+Traceback (most recent call last):
+  File "/home/user/Tensor-Engine/results/blind/W7_vit_ls_soap/repro_soap_spread_full.py", line 22, in <module>
+    OPT = Chain(Rotated(True, True, rank="full", spread=(Fraction(3, 4), Fraction(1, 5))), "soap_spread")
+                ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<string>", line 11, in __init__
+  File "/home/user/Tensor-Engine/tensor_engine/calculus.py", line 2659, in __post_init__
+    raise DerivationError(f"Rotated rank {self.rank!r}: two-sided SOAP reads a spread or decay only at rank "
+                          "'one'")
+tensor_engine.errors.DerivationError: Rotated rank 'full': two-sided SOAP reads a spread or decay only at rank 'one'

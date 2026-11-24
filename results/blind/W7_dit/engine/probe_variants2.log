@@ -1,0 +1,67 @@
+== image_in/einsum: FrontendError: reshape: runtime position axis split/merged by reshape is not supported
+Traceback (most recent call last):
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 5148, in call_function
+    return self.reshape(n1, args[0])
+           ~~~~~~~~~~~~^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 6611, in reshape
+    raise FrontendError(
+        f"{n.name}: runtime position axis split/merged by reshape is not supported")
+tensor_engine.errors.FrontendError: reshape: runtime position axis split/merged by reshape is not supported
+== patches_in/einsum: FrontendError: reshape: reshape changes the features of a tensor whose positions come from a conv or flatten (a recorded physical layout ['batch', 'pos', 'feat']); splitting its features needs a redistribution rule
+Traceback (most recent call last):
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 6629, in reshape
+    return self.regroup(n, x, axes)
+           ~~~~~~~~~~~~^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 6687, in regroup
+    raise FrontendError(f"{n.name}: reshape changes the features of a tensor whose positions come from a "
+                        f"conv or flatten (a recorded physical layout {x.physical_axes}); splitting its "
+                        "features needs a redistribution rule")
+tensor_engine.errors.FrontendError: reshape: reshape changes the features of a tensor whose positions come from a conv or flatten (a recorded physical layout ['batch', 'pos', 'feat']); splitting its features needs a redistribution rule
+== image_in/permute: FrontendError: reshape: runtime position axis split/merged by reshape is not supported
+Traceback (most recent call last):
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 5148, in call_function
+    return self.reshape(n1, args[0])
+           ~~~~~~~~~~~~^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 6611, in reshape
+    raise FrontendError(
+        f"{n.name}: runtime position axis split/merged by reshape is not supported")
+tensor_engine.errors.FrontendError: reshape: runtime position axis split/merged by reshape is not supported
+== patches_in/permute: FrontendError: reshape: reshape changes the features of a tensor whose positions come from a conv or flatten (a recorded physical layout ['batch', 'pos', 'feat']); splitting its features needs a redistribution rule
+Traceback (most recent call last):
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 6629, in reshape
+    return self.regroup(n, x, axes)
+           ~~~~~~~~~~~~^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 6687, in regroup
+    raise FrontendError(f"{n.name}: reshape changes the features of a tensor whose positions come from a "
+                        f"conv or flatten (a recorded physical layout {x.physical_axes}); splitting its "
+                        "features needs a redistribution rule")
+tensor_engine.errors.FrontendError: reshape: reshape changes the features of a tensor whose positions come from a conv or flatten (a recorded physical layout ['batch', 'pos', 'feat']); splitting its features needs a redistribution rule
+== image_in/tokens: FrontendError: reshape: runtime position axis split/merged by reshape is not supported
+Traceback (most recent call last):
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 5148, in call_function
+    return self.reshape(n1, args[0])
+           ~~~~~~~~~~~~^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 6611, in reshape
+    raise FrontendError(
+        f"{n.name}: runtime position axis split/merged by reshape is not supported")
+tensor_engine.errors.FrontendError: reshape: runtime position axis split/merged by reshape is not supported
+== patches_in/tokens: FrontendError: reshape: reshape changes the features of a tensor whose positions come from a conv or flatten (a recorded physical layout ['batch', 'pos', 'feat']); splitting its features needs a redistribution rule
+Traceback (most recent call last):
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 6629, in reshape
+    return self.regroup(n, x, axes)
+           ~~~~~~~~~~~~^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 6687, in regroup
+    raise FrontendError(f"{n.name}: reshape changes the features of a tensor whose positions come from a "
+                        f"conv or flatten (a recorded physical layout {x.physical_axes}); splitting its "
+                        "features needs a redistribution rule")
+tensor_engine.errors.FrontendError: reshape: reshape changes the features of a tensor whose positions come from a conv or flatten (a recorded physical layout ['batch', 'pos', 'feat']); splitting its features needs a redistribution rule
+== patches_in/tokens/float_t: FrontendError: reshape: reshape changes the features of a tensor whose positions come from a conv or flatten (a recorded physical layout ['batch', 'pos', 'feat']); splitting its features needs a redistribution rule
+Traceback (most recent call last):
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 6629, in reshape
+    return self.regroup(n, x, axes)
+           ~~~~~~~~~~~~^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 6687, in regroup
+    raise FrontendError(f"{n.name}: reshape changes the features of a tensor whose positions come from a "
+                        f"conv or flatten (a recorded physical layout {x.physical_axes}); splitting its "
+                        "features needs a redistribution rule")
+tensor_engine.errors.FrontendError: reshape: reshape changes the features of a tensor whose positions come from a conv or flatten (a recorded physical layout ['batch', 'pos', 'feat']); splitting its features needs a redistribution rule

@@ -1,0 +1,125 @@
+===== exp_of_linear_data
+traced; loss inputs ['d.bias']
+===== exp_of_linear_norm
+ERROR FrontendError y: y: exp is Lipschitz and bounded only on a bounded input range, and the graph derives neither a bounded range nor a sub-Gaussian law at init for its input b.bias (e.g. exp of an exp, of a random linear map or gain of an unbounded input (stacked linear maps W2 W1 x: their exponential moments are infinite at small sizes, at every size for three), of a tied linear map, of a product of two unbounded factors, of a loaded buffer or a fixed projection by one, or of a growing sum of entries not independent along it: bounded data, a random parameter broadcast over the summed dims, or a sum or product of operands that share a random source), so no rule reads it; bound the input first (e.g. through a tanh or a sigmoid)
+Traceback (most recent call last):
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 3504, in visit
+    value = self.visit_materialized(n1)
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 3969, in visit_materialized
+    return self.call_function(n1)
+           ~~~~~~~~~~~~~~~~~~^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 4953, in call_function
+    return replace(x, tensor=self.g.act(x.tensor, fn, n1.name, **params))
+                             ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine.errors.DerivationError: y: exp is Lipschitz and bounded only on a bounded input range, and the graph derives neither a bounded range nor a sub-Gaussian law at init for its input b.bias (e.g. exp of an exp, of a random linear map or gain of an unbounded input (stacked linear maps W2 W1 x: their exponential moments are infinite at small sizes, at every size for three), of a tied linear map, of a product of two unbounded factors, of a loaded buffer or a fixed projection by one, or of a growing sum of entries not independent along it: bounded data, a random parameter broadcast over the summed dims, or a sum or product of operands that share a random source), so no rule reads it; bound the input first (e.g. through a tanh or a sigmoid)
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/home/user/Tensor-Engine/results/blind/W7_vae/probe_explore2.py", line 82, in run
+    traced = trace(build, example, None, layouts, axes=axes)
+  File "/usr/local/lib/python3.13/contextlib.py", line 85, in inner
+    return func(*args, **kwds)
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 1245, in trace
+    builder.run()
+    ~~~~~~~~~~~^^
+tensor_engine.errors.FrontendError: y: y: exp is Lipschitz and bounded only on a bounded input range, and the graph derives neither a bounded range nor a sub-Gaussian law at init for its input b.bias (e.g. exp of an exp, of a random linear map or gain of an unbounded input (stacked linear maps W2 W1 x: their exponential moments are infinite at small sizes, at every size for three), of a tied linear map, of a product of two unbounded factors, of a loaded buffer or a fixed projection by one, or of a growing sum of entries not independent along it: bounded data, a random parameter broadcast over the summed dims, or a sum or product of operands that share a random source), so no rule reads it; bound the input first (e.g. through a tanh or a sigmoid)
+===== exp_of_tanh
+traced; loss inputs ['d.bias']
+===== drawn
+ERROR FrontendError unsupported op _VariableFunctionsClass.randn_like at randn_like: a hand-written random mask. Dropout traces as nn.Dropout, F.dropout, timm's drop_path / DropPath, torchvision's stochastic_depth / StochasticDepth and tensor_engine.primitives.dropout.drop_path; write the mask with one of them
+Traceback (most recent call last):
+  File "/home/user/Tensor-Engine/results/blind/W7_vae/probe_explore2.py", line 82, in run
+    traced = trace(build, example, None, layouts, axes=axes)
+  File "/usr/local/lib/python3.13/contextlib.py", line 85, in inner
+    return func(*args, **kwds)
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 1245, in trace
+    builder.run()
+    ~~~~~~~~~~~^^
+tensor_engine.errors.FrontendError: unsupported op _VariableFunctionsClass.randn_like at randn_like: a hand-written random mask. Dropout traces as nn.Dropout, F.dropout, timm's drop_path / DropPath, torchvision's stochastic_depth / StochasticDepth and tensor_engine.primitives.dropout.drop_path; write the mask with one of them
+===== drawn_shape
+ERROR FrontendError unsupported op _VariableFunctionsClass.randn at randn: a hand-written random mask. Dropout traces as nn.Dropout, F.dropout, timm's drop_path / DropPath, torchvision's stochastic_depth / StochasticDepth and tensor_engine.primitives.dropout.drop_path; write the mask with one of them
+Traceback (most recent call last):
+  File "/home/user/Tensor-Engine/results/blind/W7_vae/probe_explore2.py", line 82, in run
+    traced = trace(build, example, None, layouts, axes=axes)
+  File "/usr/local/lib/python3.13/contextlib.py", line 85, in inner
+    return func(*args, **kwds)
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 1245, in trace
+    builder.run()
+    ~~~~~~~~~~~^^
+tensor_engine.errors.FrontendError: unsupported op _VariableFunctionsClass.randn at randn: a hand-written random mask. Dropout traces as nn.Dropout, F.dropout, timm's drop_path / DropPath, torchvision's stochastic_depth / StochasticDepth and tensor_engine.primitives.dropout.drop_path; write the mask with one of them
+===== Bounded
+ERROR FrontendError mean: mean over the batch axis is not supported
+Traceback (most recent call last):
+  File "/home/user/Tensor-Engine/results/blind/W7_vae/probe_explore2.py", line 82, in run
+    traced = trace(build, example, None, layouts, axes=axes)
+  File "/usr/local/lib/python3.13/contextlib.py", line 85, in inner
+    return func(*args, **kwds)
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 1245, in trace
+    builder.run()
+    ~~~~~~~~~~~^^
+tensor_engine.errors.FrontendError: mean: mean over the batch axis is not supported
+===== BoundedPerSample
+traced; loss inputs ['add_4']
+param                         shape      multiplier  init std       lr                          eps                 wd                    1-beta1  1-beta2
+----------------------------  ---------  ----------  -------------  --------------------------  ------------------  --------------------  -------  -------
+encoder.inp.weight            n32 x f16  1           1              B^(1/2) D^(-1/2)            B^(-1/2) n^-1       B^(1/2) D^(-1/2)      B D^-1   B D^-1
+encoder.inp.bias              n32        1           0              B^(1/2) D^(-1/2)            B^(-1/2) n^-1       B^(1/2) D^(-1/2)      B D^-1   B D^-1
+encoder.blocks.0.norm.weight  n32        1           1              B^(1/2) D^(-1/2)            B^(-1/2) L^-1 n^-1  B^(1/2) D^(-1/2)      B D^-1   B D^-1
+encoder.blocks.0.norm.bias    n32        1           0              B^(1/2) D^(-1/2)            B^(-1/2) L^-1 n^-1  B^(1/2) D^(-1/2)      B D^-1   B D^-1
+encoder.blocks.0.fc1.weight   n64 x n32  1           n^(-1/2)       B^(1/2) D^(-1/2) n^-1       B^(-1/2) L^-1 n^-1  B^(1/2) D^(-1/2) n    B D^-1   B D^-1
+encoder.blocks.0.fc1.bias     n64        1           0              B^(1/2) D^(-1/2)            B^(-1/2) L^-1 n^-1  B^(1/2) D^(-1/2)      B D^-1   B D^-1
+encoder.blocks.0.fc2.weight   n32 x n64  1           L^-1 n^(-1/2)  B^(1/2) L^-1 D^(-1/2) n^-1  B^(-1/2) n^-1       B^(1/2) L D^(-1/2) n  B D^-1   B D^-1
+encoder.blocks.0.fc2.bias     n32        1           0              B^(1/2) L^-1 D^(-1/2)       B^(-1/2) n^-1       B^(1/2) L D^(-1/2)    B D^-1   B D^-1
+encoder.norm.weight           n32        1           1              B^(1/2) D^(-1/2)            B^(-1/2) n^-1       B^(1/2) D^(-1/2)      B D^-1   B D^-1
+encoder.norm.bias             n32        1           0              B^(1/2) D^(-1/2)            B^(-1/2) n^-1       B^(1/2) D^(-1/2)      B D^-1   B D^-1
+encoder.mu.weight             f4 x n32   1           n^-1           B^(1/2) D^(-1/2) n^-1       B^(-1/2) n^(-1/2)   B^(1/2) D^(-1/2) n    B D^-1   B D^-1
+encoder.mu.bias               f4         1           0              B^(1/2) D^(-1/2)            B^(-1/2) n^(-1/2)   B^(1/2) D^(-1/2)      B D^-1   B D^-1
+encoder.logvar.weight         f4 x n32   1           n^-1           B^(1/2) D^(-1/2) n^-1       B^(-1/2)            B^(1/2) D^(-1/2) n    B D^-1   B D^-1
+encoder.logvar.bias           f4         1           0              B^(1/2) D^(-1/2)            B^(-1/2)            B^(1/2) D^(-1/2)      B D^-1   B D^-1
+decoder.inp.weight            n32 x f4   1           1              B^(1/2) D^(-1/2)            B^(-1/2) n^-1       B^(1/2) D^(-1/2)      B D^-1   B D^-1
+decoder.inp.bias              n32        1           0              B^(1/2) D^(-1/2)            B^(-1/2) n^-1       B^(1/2) D^(-1/2)      B D^-1   B D^-1
+decoder.blocks.0.norm.weight  n32        1           1              B^(1/2) D^(-1/2)            B^(-1/2) L^-1 n^-1  B^(1/2) D^(-1/2)      B D^-1   B D^-1
+decoder.blocks.0.norm.bias    n32        1           0              B^(1/2) D^(-1/2)            B^(-1/2) L^-1 n^-1  B^(1/2) D^(-1/2)      B D^-1   B D^-1
+decoder.blocks.0.fc1.weight   n64 x n32  1           n^(-1/2)       B^(1/2) D^(-1/2) n^-1       B^(-1/2) L^-1 n^-1  B^(1/2) D^(-1/2) n    B D^-1   B D^-1
+decoder.blocks.0.fc1.bias     n64        1           0              B^(1/2) D^(-1/2)            B^(-1/2) L^-1 n^-1  B^(1/2) D^(-1/2)      B D^-1   B D^-1
+decoder.blocks.0.fc2.weight   n32 x n64  1           L^-1 n^(-1/2)  B^(1/2) L^-1 D^(-1/2) n^-1  B^(-1/2) n^-1       B^(1/2) L D^(-1/2) n  B D^-1   B D^-1
+decoder.blocks.0.fc2.bias     n32        1           0              B^(1/2) L^-1 D^(-1/2)       B^(-1/2) n^-1       B^(1/2) L D^(-1/2)    B D^-1   B D^-1
+decoder.norm.weight           n32        1           1              B^(1/2) D^(-1/2)            B^(-1/2) n^-1       B^(1/2) D^(-1/2)      B D^-1   B D^-1
+decoder.norm.bias             n32        1           0              B^(1/2) D^(-1/2)            B^(-1/2) n^-1       B^(1/2) D^(-1/2)      B D^-1   B D^-1
+decoder.out.weight            f16 x n32  1           n^-1           B^(1/2) D^(-1/2) n^-1       B^(-1/2)            B^(1/2) D^(-1/2) n    B D^-1   B D^-1
+decoder.out.bias              f16        1           0              B^(1/2) D^(-1/2)            B^(-1/2)            B^(1/2) D^(-1/2)      B D^-1   B D^-1
+factors {}
+stated ['traced power laws along width', 'structural depth depth', 'norm eps dominance', 'norm eps dominance beyond the sample', 'LayerNorm uncorrelated coordinates', 'bounded centred share', 'tested-use noncancellation', 'declared P_eff', 'bounded input range at exp', 'product change moments', 'feature-reduction trained-change coherence', 'bounded input range at exp_1', 'correlated operands do not cancel', 'Gaussian scalar-map sources', 'depth coherence policy', 'trained depth coherence', 'grown-map near identity', 'grown-map attainment', 'canonical built part', 'unit crossover constant', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'trained random backward independence', 'backward alignment', 'summed backward noncancellation', 'product scale coefficient', 'random backward independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'dense gradient support', 'dense gradient support beyond the sample', 'grown update operator: sign', 'grown update operator: decay', 'eps below the trained gradient', 'attainment step undetermined', 'readout coherence, generic constants']
+===== BoundedTuple
+traced; loss inputs ['decoder.out.bias']
+param                         shape      multiplier  init std       lr                          eps                     wd                    1-beta1  1-beta2
+----------------------------  ---------  ----------  -------------  --------------------------  ----------------------  --------------------  -------  -------
+encoder.inp.weight            n32 x f16  1           1              B^(1/2) D^(-1/2)            B^(-1/2) n^(-3/2)       B^(1/2) D^(-1/2)      B D^-1   B D^-1
+encoder.inp.bias              n32        1           0              B^(1/2) D^(-1/2)            B^(-1/2) n^(-3/2)       B^(1/2) D^(-1/2)      B D^-1   B D^-1
+encoder.blocks.0.norm.weight  n32        1           1              B^(1/2) D^(-1/2)            B^(-1/2) L^-1 n^(-3/2)  B^(1/2) D^(-1/2)      B D^-1   B D^-1
+encoder.blocks.0.norm.bias    n32        1           0              B^(1/2) D^(-1/2)            B^(-1/2) L^-1 n^(-3/2)  B^(1/2) D^(-1/2)      B D^-1   B D^-1
+encoder.blocks.0.fc1.weight   n64 x n32  1           n^(-1/2)       B^(1/2) D^(-1/2) n^-1       B^(-1/2) L^-1 n^(-3/2)  B^(1/2) D^(-1/2) n    B D^-1   B D^-1
+encoder.blocks.0.fc1.bias     n64        1           0              B^(1/2) D^(-1/2)            B^(-1/2) L^-1 n^(-3/2)  B^(1/2) D^(-1/2)      B D^-1   B D^-1
+encoder.blocks.0.fc2.weight   n32 x n64  1           L^-1 n^(-1/2)  B^(1/2) L^-1 D^(-1/2) n^-1  B^(-1/2) n^(-3/2)       B^(1/2) L D^(-1/2) n  B D^-1   B D^-1
+encoder.blocks.0.fc2.bias     n32        1           0              B^(1/2) L^-1 D^(-1/2)       B^(-1/2) n^(-3/2)       B^(1/2) L D^(-1/2)    B D^-1   B D^-1
+encoder.norm.weight           n32        1           1              B^(1/2) D^(-1/2)            B^(-1/2) n^(-3/2)       B^(1/2) D^(-1/2)      B D^-1   B D^-1
+encoder.norm.bias             n32        1           0              B^(1/2) D^(-1/2)            B^(-1/2) n^(-3/2)       B^(1/2) D^(-1/2)      B D^-1   B D^-1
+encoder.mu.weight             f4 x n32   1           n^-1           B^(1/2) D^(-1/2) n^-1       B^(-1/2) n^(-1/2)       B^(1/2) D^(-1/2) n    B D^-1   B D^-1
+encoder.mu.bias               f4         1           0              B^(1/2) D^(-1/2)            B^(-1/2) n^(-1/2)       B^(1/2) D^(-1/2)      B D^-1   B D^-1
+encoder.logvar.weight         f4 x n32   1           n^-1           B^(1/2) D^(-1/2) n^-1       B^(-1/2) n^(-1/2)       B^(1/2) D^(-1/2) n    B D^-1   B D^-1
+encoder.logvar.bias           f4         1           0              B^(1/2) D^(-1/2)            B^(-1/2) n^(-1/2)       B^(1/2) D^(-1/2)      B D^-1   B D^-1
+decoder.inp.weight            n32 x f4   1           1              B^(1/2) D^(-1/2)            B^(-1/2) n^-1           B^(1/2) D^(-1/2)      B D^-1   B D^-1
+decoder.inp.bias              n32        1           0              B^(1/2) D^(-1/2)            B^(-1/2) n^-1           B^(1/2) D^(-1/2)      B D^-1   B D^-1
+decoder.blocks.0.norm.weight  n32        1           1              B^(1/2) D^(-1/2)            B^(-1/2) L^-1 n^-1      B^(1/2) D^(-1/2)      B D^-1   B D^-1
+decoder.blocks.0.norm.bias    n32        1           0              B^(1/2) D^(-1/2)            B^(-1/2) L^-1 n^-1      B^(1/2) D^(-1/2)      B D^-1   B D^-1
+decoder.blocks.0.fc1.weight   n64 x n32  1           n^(-1/2)       B^(1/2) D^(-1/2) n^-1       B^(-1/2) L^-1 n^-1      B^(1/2) D^(-1/2) n    B D^-1   B D^-1
+decoder.blocks.0.fc1.bias     n64        1           0              B^(1/2) D^(-1/2)            B^(-1/2) L^-1 n^-1      B^(1/2) D^(-1/2)      B D^-1   B D^-1
+decoder.blocks.0.fc2.weight   n32 x n64  1           L^-1 n^(-1/2)  B^(1/2) L^-1 D^(-1/2) n^-1  B^(-1/2) n^-1           B^(1/2) L D^(-1/2) n  B D^-1   B D^-1
+decoder.blocks.0.fc2.bias     n32        1           0              B^(1/2) L^-1 D^(-1/2)       B^(-1/2) n^-1           B^(1/2) L D^(-1/2)    B D^-1   B D^-1
+decoder.norm.weight           n32        1           1              B^(1/2) D^(-1/2)            B^(-1/2) n^-1           B^(1/2) D^(-1/2)      B D^-1   B D^-1
+decoder.norm.bias             n32        1           0              B^(1/2) D^(-1/2)            B^(-1/2) n^-1           B^(1/2) D^(-1/2)      B D^-1   B D^-1
+decoder.out.weight            f16 x n32  1           n^-1           B^(1/2) D^(-1/2) n^-1       B^(-1/2)                B^(1/2) D^(-1/2) n    B D^-1   B D^-1
+decoder.out.bias              f16        1           0              B^(1/2) D^(-1/2)            B^(-1/2)                B^(1/2) D^(-1/2)      B D^-1   B D^-1
+factors {}
+stated ['traced power laws along width', 'structural depth depth', 'norm eps dominance', 'norm eps dominance beyond the sample', 'LayerNorm uncorrelated coordinates', 'bounded centred share', 'tested-use noncancellation', 'declared P_eff', 'bounded input range at exp', 'product change moments', 'depth coherence policy', 'trained depth coherence', 'grown-map near identity', 'grown-map attainment', 'canonical built part', 'unit crossover constant', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'trained random backward independence', 'backward alignment', 'summed backward noncancellation', 'product scale coefficient', 'random backward independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'dense gradient support', 'dense gradient support beyond the sample', 'eps below the trained gradient', 'grown update operator: sign', 'grown update operator: decay', 'attainment step undetermined', 'readout coherence, generic constants']

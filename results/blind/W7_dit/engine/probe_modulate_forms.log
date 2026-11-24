@@ -1,0 +1,9 @@
+== unsqueeze: FrontendError: reshape: reshape changes the features of a tensor whose positions come from a conv or flatten (a recorded physical layout ['batch', 'pos', 'feat']); splitting its features needs a redistribution rule
+== index_none: FrontendError: reshape: reshape changes the features of a tensor whose positions come from a conv or flatten (a recorded physical layout ['batch', 'pos', 'feat']); splitting its features needs a redistribution rule
+== expand: FrontendError: unsupported op expand_as at expand_as
+== addcmul: FrontendError: unsupported op _VariableFunctionsClass.addcmul at addcmul
+== tokens_first: FrontendError: mul: unequal-rank virtual broadcasts are not supported
+== view: FrontendError: reshape: reshape changes the features of a tensor whose positions come from a conv or flatten (a recorded physical layout ['batch', 'pos', 'feat']); splitting its features needs a redistribution rule
+== scale_only: FrontendError: reshape: reshape changes the features of a tensor whose positions come from a conv or flatten (a recorded physical layout ['batch', 'pos', 'feat']); splitting its features needs a redistribution rule
+== shift_only: FrontendError: reshape: reshape changes the features of a tensor whose positions come from a conv or flatten (a recorded physical layout ['batch', 'pos', 'feat']); splitting its features needs a redistribution rule
+== one_plus_first: FrontendError: reshape: reshape changes the features of a tensor whose positions come from a conv or flatten (a recorded physical layout ['batch', 'pos', 'feat']); splitting its features needs a redistribution rule

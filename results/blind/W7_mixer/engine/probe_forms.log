@@ -1,0 +1,4 @@
+Einsum -> tensor_engine.errors.FrontendError: einsum: einsum 'qp,bpc->bqc' is lowered to one matmul: one contracted label, one free label of the second operand and free labels of the first (several only without batch labels); merge or add labels with a reshape first
+Functional -> tensor_engine.errors.FrontendError: linear: F.linear requires a trailing feature axis
+Conv1x1 -> tensor_engine.errors.FrontendError: conv: Conv1d requires batch, channel, and 1 spatial axes
+Raw -> tensor_engine.errors.FrontendError: matmul: matmul with a parameter used directly (a learned map over positions, e.g. MLP-Mixer token mixing) needs a primitive the engine does not have; a feature map should be an nn.Linear

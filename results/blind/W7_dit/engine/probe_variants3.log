@@ -1,0 +1,6 @@
+== einsum/long_t: FrontendError: reshape: runtime position axis split/merged by reshape is not supported
+== einsum/float_t: FrontendError: reshape: runtime position axis split/merged by reshape is not supported
+== permute/long_t: FrontendError: reshape: runtime position axis split/merged by reshape is not supported
+== permute/float_t: FrontendError: reshape: runtime position axis split/merged by reshape is not supported
+== tokens/long_t: TRACED
+== tokens/float_t: TRACED

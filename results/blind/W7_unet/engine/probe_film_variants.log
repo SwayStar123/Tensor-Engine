@@ -1,0 +1,10 @@
+===== (1 + scale)[..., None, None]
+TRACED
+===== h + h * scale + shift
+TRACED
+===== h * scale + shift (no 1+)
+TRACED
+===== h * (1 + scale) only
+tensor_engine.errors.FrontendError: add: operation add does not handle non-token physical layout
+===== h + shift only
+TRACED

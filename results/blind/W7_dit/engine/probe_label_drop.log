@@ -1,0 +1,1 @@
+== label_drop: FrontendError: unsupported op _VariableFunctionsClass.rand at rand: a hand-written random mask. Dropout traces as nn.Dropout, F.dropout, timm's drop_path / DropPath, torchvision's stochastic_depth / StochasticDepth and tensor_engine.primitives.dropout.drop_path; write the mask with one of them

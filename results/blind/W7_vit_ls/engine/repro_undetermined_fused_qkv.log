@@ -1,0 +1,15 @@
+Traceback (most recent call last):
+  File "/home/user/Tensor-Engine/results/blind/W7_vit_ls/repro_undetermined_fused_qkv.py", line 29, in <module>
+    print("UNDETERMINED", derivation.undetermined())
+                          ~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/home/user/Tensor-Engine/tensor_engine/desiderata.py", line 106, in undetermined
+    return self.uniqueness().undetermined()
+           ~~~~~~~~~~~~~~~^^
+  File "/home/user/Tensor-Engine/tensor_engine/desiderata.py", line 100, in uniqueness
+    self.uniqueness_report = uniqueness.report(self)
+                             ~~~~~~~~~~~~~~~~~^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/uniqueness.py", line 582, in report
+    calls = sc.capture(lambda: solve.derive(derivation.graph, derivation.assumptions, *derivation.derived_with))
+  File "/home/user/Tensor-Engine/tensor_engine/claims/solver_certificates.py", line 73, in capture
+    raise ValueError(f"cannot capture final desiderata: variables absent from solver call: {names}")
+ValueError: cannot capture final desiderata: variables absent from solver call: Dlocal[getitem_3_layout], Dlocal[getitem_3_layout_permute], Dlocal[getitem_4_layout], Dlocal[getitem_4_layout_permute], Dlocal[getitem_5_layout], Dlocal[getitem_5_layout_permute], Dlocal[qkv.bias], Dlocal[qkv.weight], Dlocal[reshape], Dshared[getitem_3_layout], Dshared[getitem_3_layout_permute], Dshared[getitem_4_layout], Dshared[getitem_4_layout_permute], Dshared[getitem_5_layout], Dshared[getitem_5_layout_permute], Dshared[qkv.bias], Dshared[qkv.weight], Dshared[reshape], F[getitem_3_layout], F[getitem_3_layout_permute], F[getitem_4_layout], F[getitem_4_layout_permute], F[getitem_5_layout], F[getitem_5_layout_permute], F[qkv.bias], F[qkv.weight], F[reshape], mu[qkv.bias], mu[qkv.weight], sigma[qkv.bias], sigma[qkv.weight]

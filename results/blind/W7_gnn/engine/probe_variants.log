@@ -1,0 +1,39 @@
+expand_cat FAILED: tensor_engine.errors.FrontendError: cat: contraction requires 1 position axes
+repeat_cat FAILED: tensor_engine.errors.FrontendError: cat: contraction requires 1 position axes
+split_sum TRACED
+param        shape      multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+-----------  ---------  ----------  --------  ----  ----  --  -------  -------
+enc.weight   n32 x f4   1           1         1     n^-1  1   1        1
+enc.bias     n32        1           1         1     n^-1  1   1        1
+eenc.weight  n32 x f3   1           1         1     n^-1  1   1        1
+eenc.bias    n32        1           1         1     n^-1  1   1        1
+a.weight     n32 x n32  1           n^(-1/2)  n^-1  n^-1  n   1        1
+a.bias       n32        1           1         1     n^-1  1   1        1
+b.weight     n32 x n32  1           n^(-1/2)  n^-1  n^-1  n   1        1
+c.weight     n32 x n32  1           n^(-1/2)  n^-1  n^-1  n   1        1
+head.weight  f1 x n32   1           n^-1      n^-1  1     n   1        1
+head.bias    f1         1           1         1     1     1   1        1
+no_mask TRACED
+param        shape      multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+-----------  ---------  ----------  --------  ----  ----  --  -------  -------
+enc.weight   n32 x f4   1           1         1     n^-1  1   1        1
+enc.bias     n32        1           1         1     n^-1  1   1        1
+eenc.weight  n32 x f3   1           1         1     n^-1  1   1        1
+eenc.bias    n32        1           1         1     n^-1  1   1        1
+a.weight     n32 x n32  1           n^(-1/2)  n^-1  n^-1  n   1        1
+a.bias       n32        1           1         1     n^-1  1   1        1
+b.weight     n32 x n32  1           n^(-1/2)  n^-1  n^-1  n   1        1
+c.weight     n32 x n32  1           n^(-1/2)  n^-1  n^-1  n   1        1
+head.weight  f1 x n32   1           n^-1      n^-1  1     n   1        1
+head.bias    f1         1           1         1     1     1   1        1
+mask_matmul TRACED
+param        shape      multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+-----------  ---------  ----------  --------  ----  ----  --  -------  -------
+enc.weight   n32 x f4   1           1         1     n^-1  1   1        1
+enc.bias     n32        1           1         1     n^-1  1   1        1
+eenc.weight  n32 x f3   1           0         -     -     -   -        -
+eenc.bias    n32        1           0         -     -     -   -        -
+a.weight     n32 x n32  1           n^(-1/2)  n^-1  n^-1  n   1        1
+a.bias       n32        1           1         1     n^-1  1   1        1
+head.weight  f1 x n32   1           n^-1      n^-1  1     n   1        1
+head.bias    f1         1           1         1     1     1   1        1

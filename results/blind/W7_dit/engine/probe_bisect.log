@@ -1,0 +1,5 @@
+== frozen_pos: TRACED
+== trained_pos: TRACED
+== layernorm: TypeError: object of type 'Node' has no len()
+== modulate: TypeError: object of type 'Node' has no len()
+== gate: TRACED

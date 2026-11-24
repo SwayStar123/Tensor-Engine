@@ -1,0 +1,8 @@
+== ('norm',): TRACED
+== ('modulate',): FrontendError: reshape: reshape changes the features of a tensor whose positions come from a conv or flatten (a recorded physical layout ['batch', 'pos', 'feat']); splitting its features needs a redistribution rule
+== ('qkv',): TRACED
+== ('attention',): TRACED
+== ('norm', 'modulate'): FrontendError: reshape: reshape changes the features of a tensor whose positions come from a conv or flatten (a recorded physical layout ['batch', 'pos', 'feat']); splitting its features needs a redistribution rule
+== ('norm', 'attention'): TRACED
+== ('modulate', 'attention'): FrontendError: reshape: reshape changes the features of a tensor whose positions come from a conv or flatten (a recorded physical layout ['batch', 'pos', 'feat']); splitting its features needs a redistribution rule
+== ('norm', 'modulate', 'attention'): FrontendError: reshape: reshape changes the features of a tensor whose positions come from a conv or flatten (a recorded physical layout ['batch', 'pos', 'feat']); splitting its features needs a redistribution rule

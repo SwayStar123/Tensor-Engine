@@ -1,0 +1,2 @@
+fused False muon RAISES AttributeError("'NoneType' object has no attribute 'get'")
+fused True adam RAISES ValueError('cannot capture final desiderata: variables absent from solver call: Dlocal[getitem_3_layout], Dlocal[getitem_3_layout_permute], Dlocal[getitem_4_layout], Dlocal[getitem_4_layout_permute], Dlocal[getitem_5_layout], Dlocal[getitem_5_layout_permute], Dlocal[qkv.bias], Dlocal[qkv.weight], Dl

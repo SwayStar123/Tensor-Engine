@@ -1,0 +1,16 @@
+Traceback (most recent call last):
+  File "/home/user/Tensor-Engine/results/blind/W7_unet/repro_chunk_layout.py", line 19, in <module>
+    trace(FiLM, lambda m: (torch.randn(2, 3, 4, 4), torch.randn(2, 4)), (8, 16), {"x": "BCHW", "cond": "BF"})
+    ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.13/contextlib.py", line 85, in inner
+    return func(*args, **kwds)
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 1245, in trace
+    builder.run()
+    ~~~~~~~~~~~^^
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 3398, in run
+    value = self.visit(n1)
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 3504, in visit
+    value = self.visit_materialized(n1)
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 3642, in visit_materialized
+    raise FrontendError(f"{n1.name}: operation {target} does not handle non-token physical layout")
+tensor_engine.errors.FrontendError: chunk: operation chunk does not handle non-token physical layout

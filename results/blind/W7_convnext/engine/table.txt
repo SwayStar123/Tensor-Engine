@@ -1,0 +1,45 @@
+param                         shape                 multiplier  init std  lr    eps  wd  1-beta1  1-beta2
+----------------------------  --------------------  ----------  --------  ----  ---  --  -------  -------
+downsample_layers.0.0.weight  n32 x f3 x f4         1           1         1     -    1   1        1
+downsample_layers.0.0.bias    n32                   1           0         1     -    1   1        1
+downsample_layers.0.1.weight  n32                   1           1         1     -    1   1        1
+downsample_layers.0.1.bias    n32                   1           0         1     -    1   1        1
+stages.0.0.dwconv.weight      n32 x f1 x f1 x f49   1           1         1     -    1   1        1
+stages.0.0.dwconv.bias        n32                   1           0         1     -    1   1        1
+stages.0.0.norm.weight        n32                   1           1         1     -    1   1        1
+stages.0.0.norm.bias          n32                   1           0         1     -    1   1        1
+stages.0.0.pwconv1.weight     n128 x n32            1           n^(-1/2)  n^-1  -    n   1        1
+stages.0.0.pwconv1.bias       n128                  1           0         1     -    1   1        1
+stages.0.0.pwconv2.weight     n32 x n128            1           n^(-1/2)  n^-1  -    n   1        1
+stages.0.0.pwconv2.bias       n32                   1           0         1     -    1   1        1
+stages.0.0.gamma              n32                   1           L^-1      L^-1  -    L   1        1
+downsample_layers.1.0.weight  n32                   1           1         1     -    1   1        1
+downsample_layers.1.0.bias    n32                   1           0         1     -    1   1        1
+downsample_layers.1.1.weight  n64 x n32 x f4        1           n^(-1/2)  n^-1  -    n   1        1
+downsample_layers.1.1.bias    n64                   1           0         1     -    1   1        1
+stages.1.0.dwconv.weight      n64 x f1 x f1 x f49   1           1         1     -    1   1        1
+stages.1.0.dwconv.bias        n64                   1           0         1     -    1   1        1
+stages.1.0.norm.weight        n64                   1           1         1     -    1   1        1
+stages.1.0.norm.bias          n64                   1           0         1     -    1   1        1
+stages.1.0.pwconv1.weight     n256 x n64            1           n^(-1/2)  n^-1  -    n   1        1
+stages.1.0.pwconv1.bias       n256                  1           0         1     -    1   1        1
+stages.1.0.pwconv2.weight     n64 x n256            1           n^(-1/2)  n^-1  -    n   1        1
+stages.1.0.pwconv2.bias       n64                   1           0         1     -    1   1        1
+stages.1.0.gamma              n64                   1           L^-1      L^-1  -    L   1        1
+downsample_layers.2.0.weight  n64                   1           1         1     -    1   1        1
+downsample_layers.2.0.bias    n64                   1           0         1     -    1   1        1
+downsample_layers.2.1.weight  n128 x n64 x f4       1           n^(-1/2)  n^-1  -    n   1        1
+downsample_layers.2.1.bias    n128                  1           0         1     -    1   1        1
+stages.2.0.dwconv.weight      n128 x f1 x f1 x f49  1           1         1     -    1   1        1
+stages.2.0.dwconv.bias        n128                  1           0         1     -    1   1        1
+stages.2.0.norm.weight        n128                  1           1         1     -    1   1        1
+stages.2.0.norm.bias          n128                  1           0         1     -    1   1        1
+stages.2.0.pwconv1.weight     n512 x n128           1           n^(-1/2)  n^-1  -    n   1        1
+stages.2.0.pwconv1.bias       n512                  1           0         1     -    1   1        1
+stages.2.0.pwconv2.weight     n128 x n512           1           n^(-1/2)  n^-1  -    n   1        1
+stages.2.0.pwconv2.bias       n128                  1           0         1     -    1   1        1
+stages.2.0.gamma              n128                  1           L^-1      L^-1  -    L   1        1
+norm.weight                   n128                  1           1         1     -    1   1        1
+norm.bias                     n128                  1           0         1     -    1   1        1
+head.weight                   f10 x n128            1           n^-1      n^-1  -    n   1        1
+head.bias                     f10                   1           0         1     -    1   1        1

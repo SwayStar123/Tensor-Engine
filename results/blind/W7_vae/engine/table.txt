@@ -1,0 +1,28 @@
+param                         shape      multiplier  init std       lr                          eps                 wd                    1-beta1  1-beta2
+----------------------------  ---------  ----------  -------------  --------------------------  ------------------  --------------------  -------  -------
+encoder.inp.weight            n32 x f16  1           1              B^(1/2) D^(-1/2)            B^(-1/2) n^-1       B^(1/2) D^(-1/2)      B D^-1   B D^-1
+encoder.inp.bias              n32        1           0              B^(1/2) D^(-1/2)            B^(-1/2) n^-1       B^(1/2) D^(-1/2)      B D^-1   B D^-1
+encoder.blocks.0.norm.weight  n32        1           1              B^(1/2) D^(-1/2)            B^(-1/2) L^-1 n^-1  B^(1/2) D^(-1/2)      B D^-1   B D^-1
+encoder.blocks.0.norm.bias    n32        1           0              B^(1/2) D^(-1/2)            B^(-1/2) L^-1 n^-1  B^(1/2) D^(-1/2)      B D^-1   B D^-1
+encoder.blocks.0.fc1.weight   n64 x n32  1           n^(-1/2)       B^(1/2) D^(-1/2) n^-1       B^(-1/2) L^-1 n^-1  B^(1/2) D^(-1/2) n    B D^-1   B D^-1
+encoder.blocks.0.fc1.bias     n64        1           0              B^(1/2) D^(-1/2)            B^(-1/2) L^-1 n^-1  B^(1/2) D^(-1/2)      B D^-1   B D^-1
+encoder.blocks.0.fc2.weight   n32 x n64  1           L^-1 n^(-1/2)  B^(1/2) L^-1 D^(-1/2) n^-1  B^(-1/2) n^-1       B^(1/2) L D^(-1/2) n  B D^-1   B D^-1
+encoder.blocks.0.fc2.bias     n32        1           0              B^(1/2) L^-1 D^(-1/2)       B^(-1/2) n^-1       B^(1/2) L D^(-1/2)    B D^-1   B D^-1
+encoder.norm.weight           n32        1           1              B^(1/2) D^(-1/2)            B^(-1/2) n^-1       B^(1/2) D^(-1/2)      B D^-1   B D^-1
+encoder.norm.bias             n32        1           0              B^(1/2) D^(-1/2)            B^(-1/2) n^-1       B^(1/2) D^(-1/2)      B D^-1   B D^-1
+encoder.mu.weight             f4 x n32   1           n^-1           B^(1/2) D^(-1/2) n^-1       B^(-1/2) n^(-1/2)   B^(1/2) D^(-1/2) n    B D^-1   B D^-1
+encoder.mu.bias               f4         1           0              B^(1/2) D^(-1/2)            B^(-1/2) n^(-1/2)   B^(1/2) D^(-1/2)      B D^-1   B D^-1
+encoder.logvar.weight         f4 x n32   1           n^-1           B^(1/2) D^(-1/2) n^-1       B^(-1/2)            B^(1/2) D^(-1/2) n    B D^-1   B D^-1
+encoder.logvar.bias           f4         1           0              B^(1/2) D^(-1/2)            B^(-1/2)            B^(1/2) D^(-1/2)      B D^-1   B D^-1
+decoder.inp.weight            n32 x f4   1           1              B^(1/2) D^(-1/2)            B^(-1/2) n^-1       B^(1/2) D^(-1/2)      B D^-1   B D^-1
+decoder.inp.bias              n32        1           0              B^(1/2) D^(-1/2)            B^(-1/2) n^-1       B^(1/2) D^(-1/2)      B D^-1   B D^-1
+decoder.blocks.0.norm.weight  n32        1           1              B^(1/2) D^(-1/2)            B^(-1/2) L^-1 n^-1  B^(1/2) D^(-1/2)      B D^-1   B D^-1
+decoder.blocks.0.norm.bias    n32        1           0              B^(1/2) D^(-1/2)            B^(-1/2) L^-1 n^-1  B^(1/2) D^(-1/2)      B D^-1   B D^-1
+decoder.blocks.0.fc1.weight   n64 x n32  1           n^(-1/2)       B^(1/2) D^(-1/2) n^-1       B^(-1/2) L^-1 n^-1  B^(1/2) D^(-1/2) n    B D^-1   B D^-1
+decoder.blocks.0.fc1.bias     n64        1           0              B^(1/2) D^(-1/2)            B^(-1/2) L^-1 n^-1  B^(1/2) D^(-1/2)      B D^-1   B D^-1
+decoder.blocks.0.fc2.weight   n32 x n64  1           L^-1 n^(-1/2)  B^(1/2) L^-1 D^(-1/2) n^-1  B^(-1/2) n^-1       B^(1/2) L D^(-1/2) n  B D^-1   B D^-1
+decoder.blocks.0.fc2.bias     n32        1           0              B^(1/2) L^-1 D^(-1/2)       B^(-1/2) n^-1       B^(1/2) L D^(-1/2)    B D^-1   B D^-1
+decoder.norm.weight           n32        1           1              B^(1/2) D^(-1/2)            B^(-1/2) n^-1       B^(1/2) D^(-1/2)      B D^-1   B D^-1
+decoder.norm.bias             n32        1           0              B^(1/2) D^(-1/2)            B^(-1/2) n^-1       B^(1/2) D^(-1/2)      B D^-1   B D^-1
+decoder.out.weight            f16 x n32  1           n^-1           B^(1/2) D^(-1/2) n^-1       B^(-1/2)            B^(1/2) D^(-1/2) n    B D^-1   B D^-1
+decoder.out.bias              f16        1           0              B^(1/2) D^(-1/2)            B^(-1/2)            B^(1/2) D^(-1/2)      B D^-1   B D^-1

@@ -1,0 +1,26 @@
+Traceback (most recent call last):
+  File "/home/user/Tensor-Engine/results/blind/W7_mamba2/repro_fused_in_proj.py", line 24, in <module>
+    trace(Model, lambda m: (torch.randn(2, 4, 3),), None, {"x": "BTF"}, axes={"width": (32, 64)})
+    ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.13/contextlib.py", line 85, in inner
+    return func(*args, **kwds)
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 1245, in trace
+    builder.run()
+    ~~~~~~~~~~~^^
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 3398, in run
+    value = self.visit(n1)
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 3504, in visit
+    value = self.visit_materialized(n1)
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 3685, in visit_materialized
+    return self.call_module(n1)
+           ~~~~~~~~~~~~~~~~^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 4214, in call_module
+    return rule(self, n, x, mod, path)
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 4254, in linear_module
+    out = self.dim(*self.sizes(n, -1))
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 3037, in dim
+    exps = self.exponents(sizes)
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 2994, in exponents
+    raise FrontendError(f"{self.current_node}: {values} is not a power law along {axis} (e.g. a logarithm "
+                        "of a size)")
+tensor_engine.errors.FrontendError: in_proj: (72, 136, 264) is not a power law along width (e.g. a logarithm of a size)

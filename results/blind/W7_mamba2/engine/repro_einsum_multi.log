@@ -1,0 +1,16 @@
+Traceback (most recent call last):
+  File "/home/user/Tensor-Engine/results/blind/W7_mamba2/repro_einsum_multi.py", line 20, in <module>
+    trace(Model, lambda m: (torch.randn(2, 4, 3),), None, {"u": "BTF"}, axes={"width": (32, 64)})
+    ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.13/contextlib.py", line 85, in inner
+    return func(*args, **kwds)
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 1215, in trace
+    gms = [_symbolic_trace(m, inputs, use_export=use_export) for m, inputs in zip(models, examples)]
+           ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 1928, in _symbolic_trace
+    return einsums_as_matmul(_fx_trace(m, inputs, use_export=use_export, leaf_modules=leaf_modules), inputs)
+  File "/home/user/Tensor-Engine/tensor_engine/fx_rewrites.py", line 139, in einsums_as_matmul
+    plan = einsum_plan(node.name, node.args[0], len(operands_of(node)))
+  File "/home/user/Tensor-Engine/tensor_engine/fx_rewrites.py", line 77, in einsum_plan
+    raise FrontendError(f"{name}: einsum {equation!r} is lowered for one or two operands")
+tensor_engine.errors.FrontendError: einsum: einsum 'bln,bsn,bsp->blp' is lowered for one or two operands

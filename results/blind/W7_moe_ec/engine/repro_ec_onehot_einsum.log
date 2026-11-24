@@ -1,0 +1,15 @@
+Traceback (most recent call last):
+  File "/home/user/Tensor-Engine/results/blind/W7_moe_ec/repro_ec_onehot.py", line 33, in <module>
+    traced = trace(lambda width: EC(width), lambda m: (torch.randint(0, 32, (2, 4)),), (8, 16), {"tokens": "BT"})
+  File "/usr/local/lib/python3.13/contextlib.py", line 85, in inner
+    return func(*args, **kwds)
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 1215, in trace
+    gms = [_symbolic_trace(m, inputs, use_export=use_export) for m, inputs in zip(models, examples)]
+           ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 1928, in _symbolic_trace
+    return einsums_as_matmul(_fx_trace(m, inputs, use_export=use_export, leaf_modules=leaf_modules), inputs)
+  File "/home/user/Tensor-Engine/tensor_engine/fx_rewrites.py", line 139, in einsums_as_matmul
+    plan = einsum_plan(node.name, node.args[0], len(operands_of(node)))
+  File "/home/user/Tensor-Engine/tensor_engine/fx_rewrites.py", line 77, in einsum_plan
+    raise FrontendError(f"{name}: einsum {equation!r} is lowered for one or two operands")
+tensor_engine.errors.FrontendError: einsum_3: einsum 'ect,ec,ecd->td' is lowered for one or two operands

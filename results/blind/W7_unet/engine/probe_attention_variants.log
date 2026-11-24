@@ -1,0 +1,16 @@
+===== conv flat norm
+RuntimeError: Given groups=1, weight of size [8, 8, 1], expected input[2, 16, 8] to have 8 channels, but got 16 channels instead
+
+The above exception was the direct cause of the following exception:
+
+tensor_engine.errors.FrontendError: graph check could not run an engine op: Given groups=1, weight of size [8, 8, 1], expected input[2, 16, 8] to have 8 channels, but got 16 channels instead
+===== conv 4d norm
+RuntimeError: Given groups=1, weight of size [8, 8, 1], expected input[2, 16, 8] to have 8 channels, but got 16 channels instead
+
+The above exception was the direct cause of the following exception:
+
+tensor_engine.errors.FrontendError: graph check could not run an engine op: Given groups=1, weight of size [8, 8, 1], expected input[2, 16, 8] to have 8 channels, but got 16 channels instead
+===== tokens sdpa 1 head
+tensor_engine.errors.FrontendError: scaled_dot_product_attention: contraction requires 1 position axes
+===== tokens sdpa 2 heads
+TRACED

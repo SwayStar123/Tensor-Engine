@@ -1,0 +1,15 @@
+Traceback (most recent call last):
+  File "/home/user/Tensor-Engine/results/blind/W7_resnet_bn/repro_stage_transition.py", line 32, in <module>
+    trace(lambda width, depth: Net(width, depth), lambda model: (torch.randn(4, 3, 8, 8),), None, {"x": "BCHW"},
+    ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+          axes={"width": (32, 64), "depth": (1, 2)})
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.13/contextlib.py", line 85, in inner
+    return func(*args, **kwds)
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 1194, in trace
+    repeated = repeated_blocks(built[None], built[a])
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 2743, in repeated_blocks
+    raise FrontendError(f"stack {prefix!r}: added blocks do not execute the same operations as the base "
+                        f"block ({child!r} pairs with none of {sorted(blocks)}; children that do not "
+                        f"trace alone pair with none: {untraced})")
+tensor_engine.errors.FrontendError: stack 'stage': added blocks do not execute the same operations as the base block ('1' pairs with none of ['0']; children that do not trace alone pair with none: [])

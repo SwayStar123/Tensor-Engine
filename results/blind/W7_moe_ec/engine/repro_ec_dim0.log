@@ -1,0 +1,15 @@
+Traceback (most recent call last):
+  File "/home/user/Tensor-Engine/results/blind/W7_moe_ec/repro_ec_dim0.py", line 33, in <module>
+    traced = trace(lambda width: EC(width), lambda m: (torch.randint(0, 32, (2, 4)),), (8, 16), {"tokens": "BT"})
+  File "/usr/local/lib/python3.13/contextlib.py", line 85, in inner
+    return func(*args, **kwds)
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 1233, in trace
+    if canonical_routes(gm, record):
+       ~~~~~~~~~~~~~~~~^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/topk_dispatch.py", line 579, in canonical_routes
+    regions = [_Region(gm, record, node) for node in gm.graph.nodes if op_key(node) == "topk"]
+               ~~~~~~~^^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/topk_dispatch.py", line 115, in __init__
+    raise FrontendError(f"{topk.name}: a dispatch selects the largest scores over their last axis (the "
+                        "members)")
+tensor_engine.errors.FrontendError: topk: a dispatch selects the largest scores over their last axis (the members)

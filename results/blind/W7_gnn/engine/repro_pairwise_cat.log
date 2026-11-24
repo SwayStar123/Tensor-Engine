@@ -1,0 +1,25 @@
+Traceback (most recent call last):
+  File "/home/user/Tensor-Engine/results/blind/W7_gnn/repro_pairwise_cat.py", line 25, in <module>
+    traced = trace(Net, lambda _m: (torch.randn(4, N, 4), torch.randn(4, N, N, 3)), (32, 64),
+                   {"nodes": "BTF", "edges": "BTSF"})
+  File "/usr/local/lib/python3.13/contextlib.py", line 85, in inner
+    return func(*args, **kwds)
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 1245, in trace
+    builder.run()
+    ~~~~~~~~~~~^^
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 3398, in run
+    value = self.visit(n1)
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 3504, in visit
+    value = self.visit_materialized(n1)
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 3969, in visit_materialized
+    return self.call_function(n1)
+           ~~~~~~~~~~~~~~~~~~^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 5130, in call_function
+    return self.concat(n1, args[0])
+           ~~~~~~~~~~~^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 7067, in concat
+    parts = [self.canonical_operand(n, v, f"_part{k}_canonical", positions=positions)
+             ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 6275, in canonical_operand
+    raise FrontendError(f"{n.name}: contraction requires {positions} position axes")
+tensor_engine.errors.FrontendError: cat: contraction requires 1 position axes

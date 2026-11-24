@@ -1,0 +1,23 @@
+Traceback (most recent call last):
+  File "/home/user/Tensor-Engine/results/blind/W7_pipeline/freeze.py", line 24, in <module>
+    frozen = module.freeze()
+  File "/home/user/Tensor-Engine/results/blind/W7_moe_ec/engine_case.py", line 18, in freeze
+    traced = trace(build, example, None, {"image": "BCHW"}, axes=AXES)
+  File "/usr/local/lib/python3.13/contextlib.py", line 85, in inner
+    return func(*args, **kwds)
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 1233, in trace
+    if canonical_routes(gm, record):
+       ~~~~~~~~~~~~~~~~^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/topk_dispatch.py", line 581, in canonical_routes
+    region.run()
+    ~~~~~~~~~~^^
+  File "/home/user/Tensor-Engine/tensor_engine/topk_dispatch.py", line 159, in run
+    value = self.transfer(node)
+  File "/home/user/Tensor-Engine/tensor_engine/topk_dispatch.py", line 207, in transfer
+    return self.gather(node)
+           ~~~~~~~~~~~^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/topk_dispatch.py", line 305, in gather
+    index = self.index(node, node.args[1] if op_key(node) == "getitem" else node_argument(node, "index", 2))
+  File "/home/user/Tensor-Engine/tensor_engine/topk_dispatch.py", line 287, in index
+    raise self.reject(node, "an index into a region tensor that is not a flat slot index, token or member")
+tensor_engine.errors.FrontendError: getitem_10: top-k dispatch from topk: an index into a region tensor that is not a flat slot index, token or member

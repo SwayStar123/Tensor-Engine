@@ -1,0 +1,31 @@
+Traceback (most recent call last):
+  File "/home/user/Tensor-Engine/results/blind/W7_gnn/repro_edge_index_input.py", line 23, in <module>
+    traced = trace(Net, lambda _m: (torch.randn(NODES, 4), edges[0], edges[1]), (32, 64),
+                   {"x": "TF", "src": "T", "dst": "T"})
+  File "/usr/local/lib/python3.13/contextlib.py", line 85, in inner
+    return func(*args, **kwds)
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 1245, in trace
+    builder.run()
+    ~~~~~~~~~~~^^
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 3398, in run
+    value = self.visit(n1)
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 3504, in visit
+    value = self.visit_materialized(n1)
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 3969, in visit_materialized
+    return self.call_function(n1)
+           ~~~~~~~~~~~~~~~~~~^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 5160, in call_function
+    return self.getitem(n1, args)
+           ~~~~~~~~~~~~^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 7612, in getitem
+    return self.index(n, container, index)
+           ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 7185, in index
+    return self.gather(n, x, tensor_indices)
+           ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 7384, in gather
+    index = self.fixed_index_table(n, index_nodes[0], "the index table")
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 7360, in fixed_index_table
+    raise FrontendError(f"{n.name}: {what} is computed from the input's values or runtime position extents (a "
+                        "data-dependent gather or map is not modelled); only a fixed table is")
+tensor_engine.errors.FrontendError: getitem: the index table is computed from the input's values or runtime position extents (a data-dependent gather or map is not modelled); only a fixed table is

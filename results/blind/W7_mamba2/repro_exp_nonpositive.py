@@ -1,0 +1,22 @@
+"""Repro: Mamba's decay exp(dt A) with dt = softplus(.) >= 0 and A < 0 lies in (0, 1], but exp of a nonpositive input
+is refused (here A = -1: exp(-softplus(s)), which equals sigmoid(-s))."""
+import torch
+import torch.nn.functional as F
+from torch import nn
+
+from tensor_engine import trace
+
+
+class Model(nn.Module):
+    def __init__(self, width=32):
+        super().__init__()
+        self.inp = nn.Linear(3, width, bias=False)
+        self.gate = nn.Linear(3, width, bias=False)
+        self.out = nn.Linear(width, 2, bias=False)
+
+    def forward(self, x):
+        return self.out(self.inp(x) * torch.exp(-F.softplus(self.gate(x))))
+
+
+trace(Model, lambda m: (torch.randn(2, 4, 3),), None, {"x": "BTF"}, axes={"width": (32, 64)})
+print("traced")
