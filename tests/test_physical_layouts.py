@@ -10,7 +10,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from tensor_engine import ADAM, Mono, TrainingScale, derive_for, parameterize, validate
+from tensor_engine import ADAM, Mono, TrainingScale, derive_for, lint, parameterize, validate
 from tensor_engine.assumptions import IN_BATCH_SCORES
 from tensor_engine.errors import DerivationError, FrontendError
 from tensor_engine.frontend import trace
@@ -473,6 +473,13 @@ def test_heads_split_after_a_modulation_broadcast_over_positions_derive_the_per_
     assert _rules(Modulated, lambda m: (torch.randn(2, 4, 3), torch.randn(2, 6)), layouts) == \
         _rules(lambda w: Modulated(w, True), lambda m: (torch.randn(2, 4, 3), torch.randn(2, 4, 6)),
                layouts | {"cond": "BTF"})
+
+
+def test_liveness_executes_a_position_free_input_broadcast_over_positions():
+    """``cond`` is executed on (batch, features) alone: laid out with a position axis of its own extent, the broadcast
+    over the traced positions would not execute and nothing would be checked."""
+    traced = trace(Modulated, lambda m: (torch.randn(2, 4, 3), torch.randn(2, 6)), (8, 16), {"x": "BTF", "cond": "BF"})
+    assert [f.kind for f in lint(traced) if f.kind in ("unchecked", "dead")] == []
 
 
 class Joint(nn.Module):

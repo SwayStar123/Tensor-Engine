@@ -1408,11 +1408,42 @@ def test_einsum_over_a_summed_label_is_rope_only_at_size_one(expanded):
         trace(lambda width: _Rotary(width, angles=angles), TOKENS, (8, 16), {"x": "BTF"}, use_export=True)
 
 
-def test_lint_states_why_a_buffer_loading_graph_is_unchecked():
+class _OwnRotary(nn.Module):
+    """Each block holds its own frequency buffer."""
+
+    class Block(_RotaryBlock):
+        def __init__(self, width):
+            super().__init__(width)
+            self.register_buffer("inv_freq", 1.0 / (10000.0 ** (torch.arange(0, width // 2, 2).float() / (width // 2))))
+
+        def forward(self, x):
+            freqs = torch.arange(x.shape[1])[:, None].float() * self.inv_freq
+            emb = torch.cat((freqs, freqs), dim=-1)
+            return super().forward(x, emb.cos()[None, None], emb.sin()[None, None])
+
+    def __init__(self, width, depth):
+        super().__init__()
+        self.width = width
+        self.blocks = nn.ModuleList(self.Block(width) for _ in range(depth))
+        self.out = nn.Linear(width, 3, bias=False)
+
+    def forward(self, x):
+        for block in self.blocks:
+            x = block(x)
+        return self.out(x)
+
+
+def test_lint_checks_liveness_with_the_buffers_a_trace_keeps():
+    """A trace keeps the loaded buffers outside its stacks (the values liveness executes with); a bare graph holds
+    none, and a block's buffer has a value per layer of which the trace holds one: both stay unchecked, with why."""
     from tensor_engine import lint
+    unchecked = lambda model: [f.reason for f in lint(model) if f.kind == "unchecked"]  # noqa: E731
+    why = "liveness: the graph loads module buffers ['{}'], whose values it does not hold"
     traced, _ = _rope()
-    (finding,) = [f for f in lint(traced) if f.kind == "unchecked"]
-    assert "the graph loads module buffers ['inv_freq'], which a trace does not keep" in finding.reason
+    assert list(traced.buffers) == ["inv_freq"] and unchecked(traced) == []
+    assert unchecked(traced.graph) == [why.format("inv_freq")]
+    own = trace(_OwnRotary, TOKENS, None, {"x": "BTF"}, axes={"width": (8, 16), "depth": (1, 2)})
+    assert not own.buffers and unchecked(own) == [why.format("blocks.0.inv_freq")]
 
 
 class _TwoRotations(_Rotary):
