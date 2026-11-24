@@ -1298,20 +1298,8 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     if data.transform.weight_relative and not scale.displacement.le(Mono()) and not moment_error:
         moment_error = (f"transform {name}: its weight-relative step reads RMS(W) at the init's scale, but the "
                         f"displacement {scale.displacement} may outgrow it (`RELATIVE_WEIGHT_SCALE`)")
-    lr = (SDE_HORIZON_RESPONSE.exponent(horizon=horizon, response=m, displacement=scale.displacement)[0]
-          if not moment_error else Mono())
-    # a joint drift-diffusion match sets the batch power; its tokens power is the asserted duration exponent
     joint_match = not (moment_error or declared_response or drift_only)
-    shift = Mono()
-    unasserted = None       # why the factors reading gamma_D are undetermined; eps, decoupled decay and betas do not
-    if joint_match:
-        effective = lr + gain - scale.displacement
-        if scale.duration_exponent is None:
-            unasserted = Undetermined(_unasserted_duration(effective, tokens))
-            lr = unasserted
-        else:
-            shift = tokens * (scale.duration_exponent - effective.get("tokens"))
-            lr = lr + shift
+    unasserted = None
     if moment_error:
         unknown = Undetermined(moment_error)
         lr = decay = unknown
@@ -1319,6 +1307,16 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
         decoupled = unknown
         coupled_l2 = unknown if parameter_scale is not None else None
     else:
+        lr_inputs = dict(horizon=horizon, response=m, displacement=scale.displacement)
+        shift = Mono()
+        lr = SDE_HORIZON_RESPONSE.exponent(**lr_inputs, duration_shift=shift)[0]
+        if joint_match:
+            effective = lr + gain - scale.displacement
+            if scale.duration_exponent is None:
+                lr = unasserted = Undetermined(_unasserted_duration(effective, tokens))
+            else:
+                shift = tokens * (scale.duration_exponent - effective.get("tokens"))
+                lr = SDE_HORIZON_RESPONSE.exponent(**lr_inputs, duration_shift=shift)[0]
         trained = _trained_scale(scale.displacement, zero_init)
         decoupled = trained if isinstance(trained, Undetermined) else SDE_DECAY_DISPLACEMENT.exponent(
             horizon=horizon, displacement=scale.displacement, trained=trained)[0]

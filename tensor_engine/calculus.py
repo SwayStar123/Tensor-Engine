@@ -34,6 +34,7 @@ from typing import TYPE_CHECKING, Callable
 
 import numpy as np
 
+from ._scalar import full_rank_rms_width
 from .assumptions import (ATTAINED_STEP_MAGNITUDE, BALANCED_EXPOSURE,
                           CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ROUTED_SELECTION, Choice, ExactRank, Monotonicity,
                           Stated, Structure)
@@ -2364,10 +2365,9 @@ class Orthogonal(Transform):
     def full_rank_rms(self, rows, cols):
         if self.branch == "linear":     # executed polar below min(rows, cols) ~ a^(2K): no shape-fixed RMS
             return None
-        # claims.ORTHOGONAL_FULL_RANK_RMS: ||U V^T||_F^2 = r = min(rows, cols) (unit singular values), so the RMS is
-        # sqrt(r / (rows cols)) = 1 / sqrt(max(rows, cols))
+        width = full_rank_rms_width(rows, cols)
         per_rank = float(ORTHOGONAL_FULL_RANK_RMS.value("frobenius_per_rank"))
-        return math.sqrt(per_rank * min(rows, cols) / (rows * cols))
+        return math.sqrt(per_rank / width)
 
 
 def _frobenius(entry: Mono, fi: Mono, fo: Mono) -> Mono:
