@@ -1,19 +1,14 @@
-"""The release's verification of the rows the suite lists as underpowered (`tests/known_misses.py`, category
-"underpowered", release models): the suite's own checks (`tests/test_release_checks.py`) on fresh seeds, at the design
-PLAN fixes before any run, every row read at one level, ERROR_RATE over the verified rows. The suite's 16 / 48-seed
-design stays the ratchet; this runs once per release on cloud compute, one part per (model, group) (`run`, recorded
-in DIR with its head and plan), and `report` prints the verdicts for findings.
-
-PLAN's seeds are the power rule's (`Check.seeds_needed` at the plan's level) on the rows as listed at head 748a74f,
-from their recorded se: 144 first-step seeds cover all 56 law rows (at most 134 needed); 256 conformance seeds cover 56
-of V4.1's 59 (three need 391-519, left underpowered rather than double V4.1's cost)."""
+"""Once per release: the rows `tests/known_misses.py` lists underpowered, re-read by the suite's checks on fresh seeds
+at PLAN's pre-specified design, one level (ERROR_RATE over those rows); one part per (model, group) into DIR, `report`
+for findings. PLAN's seeds are the power rule's on the rows as listed at 748a74f: 144 first-step seeds power all 56
+law rows; 256 conformance seeds 56 of V4.1's 59 (three need 391-519)."""
 import argparse
 import json
 import subprocess
 from pathlib import Path
 
 PLAN = {"first_seed": 1000, "rows": 115, "seeds": {"release first step": 144, "release conformance": 256}}
-DIR = Path(__file__).with_name("release_verification")
+DIR = Path(__file__).resolve().parents[1] / "results" / "release_verification"     # gitignored
 CHECKS = {"release first step": "_first_steps", "release conformance": "_conformance"}
 
 
@@ -49,11 +44,11 @@ def run(model: str, group: str) -> dict:
     """One part: ``model``'s listed underpowered rows of ``group`` on PLAN's seeds, read by the suite's `_missed` at
     `level` ("pass" where nothing fails or is unresolved)."""
     from tests import test_release_checks as checks_module
-    head, keys = _head(), rows()[model, group]
+    head, keys, at = _head(), rows()[model, group], level()
     build = getattr(checks_module, CHECKS[group])
     checks = build(model, first_seed=PLAN["first_seed"], seeds=PLAN["seeds"][group])
-    found = checks_module._missed({key: checks[key] for key in keys}, level=level())
-    part = {"head": head, "plan": PLAN, "level": level(), "model": model, "group": group,
+    found = checks_module._missed({key: checks[key] for key in keys}, level=at)
+    part = {"head": head, "plan": PLAN, "level": at, "model": model, "group": group,
             "rows": {repr(key): {"verdict": found[key][0] if key in found else "pass",
                                  "reading": found[key][1] if key in found else str(checks[key])} for key in keys}}
     DIR.mkdir(exist_ok=True)
@@ -63,7 +58,7 @@ def run(model: str, group: str) -> dict:
 
 def report() -> str:
     """The verdicts of every part, each on PLAN and on one head; a part missing is named."""
-    lines = []
+    lines, heads = [], set()
     for model, group in sorted(rows()):
         path = _path(model, group)
         if not path.exists():
@@ -72,6 +67,9 @@ def report() -> str:
         part = json.loads(path.read_text(encoding="utf-8"))
         if part["plan"] != PLAN:
             raise ValueError(f"{path}: run on another plan")
+        heads.add(part["head"])
+        if len(heads) > 1:
+            raise ValueError(f"{path}: run on another head than the parts before it ({sorted(heads)})")
         verdicts = [row["verdict"] for row in part["rows"].values()]
         counts = ", ".join(f"{verdicts.count(v)} {v}" for v in sorted(set(verdicts)))
         lines.append(f"{model}, {group} (head {part['head'][:9]}, level {part['level']:.2e}): {counts}")
@@ -86,6 +84,8 @@ def main(argv=None):
     parser.add_argument("--model")
     parser.add_argument("--group", choices=tuple(CHECKS))
     args = parser.parse_args(argv)
+    if args.command == "run" and not (args.model and args.group):
+        parser.error("run needs --model and --group")
     if args.command == "run":
         part = run(args.model, args.group)
         print(f"{args.model}, {args.group}: {len(part['rows'])} rows")

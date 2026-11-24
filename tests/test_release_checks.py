@@ -10,14 +10,14 @@ Conformance: `validate.module_conformance` on the traced module as released, wid
 and parameter rows (measured at init) read at the derivation's init gradients. Its change rows are every group's joint
 step: the logits' row is not a check of the head's own rule. First step: each group the derivation steps, stepped alone
 on the shipped executor (`validate.measure_first_step`, the released rules). A matrix's own output (`_law_uses`) is
-compared with the sign step's finite-width law on its init kernels times the derivation's step scale and the isolated
-update's signed departure from sign (`tests/sign_law.py`: exact under its premises; its allowance is the departure's
-seed spread, which bounds the gated error's distance from the calibrated pure-sign one); every other layer output with
+compared, as U = sign(G)'s move (the measured one over the isolated update's departure from sign, capped at
+OFF_SIGN_CAP), with the sign step's finite-width law on its init kernels times the derivation's step scale
+(`tests/sign_law.py`: exact under its premises, so no allowance); every other layer output with
 the derivation with that group alone stepped (`slope_null.alone`, allowance `validate.SMALL_SIZES`). A check misses
 where it fails its allowance plus its seed margin, Bonferroni over the model's checks; is underpowered where that does
 not resolve its power target (a LAW row: LAW_POWER); is undefined where its measured slope is not finite and invalid
-where its prediction is not; and a listed miss must keep its category. The pure-sign LAW gate is calibrated at each
-model's level and LAW row shapes on the law's own model, the margin's spread on a held-out seed block; a renderer
+where its prediction is not; and a listed miss must keep its category. The LAW gate is calibrated at each model's
+level and LAW row shapes on the law's own model, the margin's spread on a held-out seed block; a renderer
 fault fires both checks and the release gate, its predictions unchanged. Executed: conformance runs the traced module
 with `Traced.param_groups`, which the release arm's groups (`arms.make_groups`) are tied to; the first steps run
 `GraphModel` with `torch_model.param_groups`, the same rules.
@@ -53,7 +53,7 @@ POOLS = 4                       # independent pools per row shape: their spread 
 EXPECTED_ALARMS = 20            # the law null's resamples per pool: this many over the gate's level
 CALIBRATION = 2                 # the declared size tolerance: the gate's false-alarm rate within twice its level
 RESOLUTION = 0.01               # the LAW rows' declared slope resolution: the scale of the observed law gaps
-LAW_POWER = RESOLUTION / 2      # powered: margin plus spread within it, so a missed RESOLUTION gap is a null alarm
+LAW_POWER = RESOLUTION / 2      # powered: margin within it, so a missed RESOLUTION gap is a null alarm
 OFF_SIGN_CAP = RESOLUTION / 2   # the most the executed step's departure from sign may add (by design LAW_POWER)
 ACTION_TIE = 1e-6               # change over action, equal across seeds within it (above a difference's roundoff)
 STEP_SEEDS = 16                 # first-step checks: 8 under-read a few-output law row's spread (held-out calibration)
@@ -236,6 +236,8 @@ def _first_steps(model, first_seed=0, perturbed=(), seeds=STEP_SEEDS) -> dict:
                    for ratio in WIDTH_RATIOS]
             off = [[a[g][1] for a in squares[ratio]] for ratio in WIDTH_RATIOS]
             shapes = tuple(squares[ratio][0][g][3] for ratio in WIDTH_RATIOS)
+            assert all(a[g][3] == shape for shape, ratio in zip(shapes, WIDTH_RATIOS) for a in squares[ratio]), \
+                f"{g}: its (fan-in, outputs) differ over seeds, so one null shape does not calibrate it"
             checks["width", LAW, f"{g} -> {t}"] = law_check(f"{g} -> {t}", x, measured.pop(t), law, off, shapes)
         if not measured:
             continue
@@ -264,13 +266,11 @@ def _first_steps(model, first_seed=0, perturbed=(), seeds=STEP_SEEDS) -> dict:
 
 def _missed(checks: dict, underpowered: bool = True, level: float | None = None) -> dict:
     """{key: (category, why)} of the checks undetermined (with why), undefined (a measured slope that is not finite:
-    undetermined), "invalid" (a finite measured slope against a prediction or spread that is not: no comparison),
-    failing their allowance plus their margin ("miss") or (``underpowered``) not resolving their power target,
-    Bonferroni over all of them (`_level`) unless ``level`` is given. A LAW row's allowance is its `spread` (the law
-    is exact under its premises; the gated error sits within it of the calibrated pure-sign one) and it is powered
-    where its margin plus that spread is within LAW_POWER; a departure from sign that adds OFF_SIGN_CAP or more to its
-    prediction, or a spread of LAW_POWER or more, leaves it undetermined. An exponent row's allowance and target are
-    SMALL_SIZES."""
+    undetermined), "invalid" (a finite measured slope against a prediction that is not: no comparison), failing
+    their allowance plus their margin ("miss") or (``underpowered``) not resolving their power target, Bonferroni over
+    all of them (`_level`) unless ``level`` is given. A LAW row's allowance is 0 (the law is exact under its premises)
+    and its power target LAW_POWER; an executed step whose departure from sign adds OFF_SIGN_CAP or more leaves it
+    undetermined. An exponent row's allowance and target are SMALL_SIZES."""
     level = _level(checks) if level is None else level
     out = {}
     for key, c in checks.items():
@@ -278,16 +278,16 @@ def _missed(checks: dict, underpowered: bool = True, level: float | None = None)
         if c.undetermined is None and not math.isfinite(c.measured):
             c = replace(c, undetermined=f"undefined: measured slope {c.measured}")
         if c.undetermined is None and not (math.isfinite(c.engine) and math.isfinite(c.se)):
-            out[key] = "invalid", f"{c}: a prediction or spread that is not finite (se {c.se})"
+            out[key] = "invalid", f"{c}: a prediction that is not finite (se {c.se})"
             continue
-        if law and c.undetermined is None and (abs(c.correction) >= OFF_SIGN_CAP or c.spread >= LAW_POWER):
+        if law and c.undetermined is None and abs(c.correction) >= OFF_SIGN_CAP:
             c = replace(c, undetermined=f"off sign: the executed step's departure from sign adds {c.correction:+.4f} "
-                                        f"to the predicted slope, its seeds' spread bounds {c.spread:.4f}")
+                                        "to its slope")
         if c.undetermined is not None:
             out[key] = f"undetermined ({c.undetermined.split(':')[0]})", str(c)
-        elif (why := c.failure(c.spread if law else SMALL_SIZES, level)) is not None:
+        elif (why := c.failure(0.0 if law else SMALL_SIZES, level)) is not None:
             out[key] = "miss", why
-        elif underpowered and (n := c.seeds_needed(LAW_POWER - c.spread if law else SMALL_SIZES, level)) is not None:
+        elif underpowered and (n := c.seeds_needed(LAW_POWER if law else SMALL_SIZES, level)) is not None:
             out[key] = "underpowered", f"{c}: underpowered, needs ~{n} seeds"
     return out
 
@@ -431,18 +431,16 @@ def _upper(rates) -> float:
 @pytest.mark.slow       # an hour or more: POOLS x POOL sign steps per width at each LAW row shape, then resamples
 @pytest.mark.parametrize("model", RELEASE_MODELS)
 def test_the_law_gate_is_calibrated_at_its_level_and_its_rows_shapes(model):
-    """The LAW rows' gate at the model's own level (`_level` of its first steps), batch and every LAW row shape
-    (`LawCheck.shapes`), on the law's own model at the checks' data law (token collisions): STEP_SEEDS draws per size
-    resampled from a `_pool`, EXPECTED_ALARMS over the level resamples, POOLS independent pools. The statistic is the
-    pure-sign one (no off sign): a release row's gated error sits within its `spread` of it (`law_check`, checked by
-    `test_the_gated_error_sits_within_its_spread_of_the_pure_sign_one`), which `_missed` adds to its allowance. Over
-    the pools (`_upper`, the pool's own uncertainty): the false-alarm rate is within CALIBRATION times the level; a
-    RESOLUTION slope planted in the measured change is powered (margin within LAW_POWER) and missed jointly at most at
-    the same rate, the guarantee LAW_POWER gives (a missed powered gap is a null error beyond the margin), and at
-    least 99% of resamples are powered; where the fan grows, the engine's limit reading (each step coherent from the
-    base: the mean square grows like the fan squared) fails in every resample. Not calibrated: a rank-one Gram (one
-    input row repeated, P_eff = 1), where the per-seed squares' skew makes the gate over-reject (about twice its
-    level at 64 outputs) and resolve nothing at STEP_SEEDS."""
+    """The LAW rows' gate (`law_check`, U's move against the law; `Check.failure` at allowance 0) at the model's own
+    level (`_level` of its first steps), batch and every LAW row shape (`LawCheck.shapes`), on the law's own model at
+    the checks' data law (token collisions): STEP_SEEDS draws per size resampled from a `_pool`, EXPECTED_ALARMS over
+    the level resamples, POOLS independent pools. Over the pools (`_upper`, the pool's own uncertainty): the
+    false-alarm rate is within CALIBRATION times the level; a RESOLUTION slope planted in the measured change is
+    powered (margin within LAW_POWER) and missed jointly at most at the same rate, and at least 99% of resamples are
+    powered; where the fan grows, the engine's limit reading (each step coherent from the base: the mean square grows
+    like the fan squared) fails in every resample. Not calibrated: a rank-one Gram (one input row repeated, P_eff =
+    1), where the per-seed squares' skew makes the gate over-reject (about twice its level at 64 outputs) and resolve
+    nothing at STEP_SEEDS."""
     checks = _first_steps(model)
     level = _level(checks)
     batch, seq = _release(model).example(None)[0].shape
@@ -476,26 +474,18 @@ def test_the_law_gate_is_calibrated_at_its_level_and_its_rows_shapes(model):
     assert found and bad == {}, (level, bad)
 
 
-def test_the_gated_error_sits_within_its_spread_of_the_pure_sign_one():
-    """`law_check`'s spread bounds the damping-weighted (gated) error's distance from the pure-sign one (the measured
-    squares divided by W = exp(2 off), against the undamped law) on random draws with damping varying over seeds and
-    sizes; and it is nearly attained where one seed carries a size's measured square and all its damping (so it is
-    not loose by construction)."""
+def test_the_gated_statistic_is_the_calibrated_one():
+    """A LAW row gates U's move (the measured one over exp(off)) against the law, the statistic the law null
+    calibrates with no off: its slope, prediction and margin are that statistic's on random damped draws."""
     rng = np.random.default_rng(0)
     x = np.log(np.array(WIDTH_RATIOS, dtype=float))
-    for _ in range(2000):
+    for _ in range(200):
         law = rng.uniform(0.5, 2, (len(WIDTH_RATIOS), STEP_SEEDS))
-        pure = law * rng.lognormal(0, 0.2, law.shape)
-        off = rng.normal(0, rng.uniform(0.001, 0.1), law.shape) + rng.normal(0, 0.1, (len(WIDTH_RATIOS), 1))
-        gated = law_check("a", x, np.sqrt(pure * np.exp(2 * off)), law, off)
-        sign = law_check("a", x, np.sqrt(pure), law, 0.0)
-        assert abs((gated.measured - gated.engine) - (sign.measured - sign.engine)) <= gated.spread * (1 + 1e-12)
-    law = np.ones((len(WIDTH_RATIOS), STEP_SEEDS))
-    pure, off = law.copy(), np.zeros_like(law)
-    pure[0, 0], off[0, 0] = 1e6, 0.1
-    gated = law_check("a", x, np.sqrt(pure * np.exp(2 * off)), law, off)
-    sign = law_check("a", x, np.sqrt(pure), law, 0.0)
-    assert abs((gated.measured - gated.engine) - (sign.measured - sign.engine)) > 0.9 * gated.spread
+        pure = np.sqrt(law * rng.lognormal(0, 0.2, law.shape))
+        off = rng.normal(0, 0.1, law.shape)
+        gated, sign = law_check("a", x, pure * np.exp(off), law, off), law_check("a", x, pure, law, 0.0)
+        assert gated.engine == sign.engine
+        assert (gated.measured, gated.se) == pytest.approx((sign.measured, sign.se), rel=1e-12, abs=1e-15)
 
 
 def test_an_invalid_prediction_is_its_own_category_and_fails_a_listed_miss():
