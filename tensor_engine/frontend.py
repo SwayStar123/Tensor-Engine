@@ -7817,7 +7817,7 @@ class _Builder:
             kept = {executor_axis: self.kept_fraction(n, source, dim, starts, stops)}
             if nonsingleton_positions <= 1:
                 select = kept
-            elif src.physical_axes is not None:
+            elif src.physical_axes is not None and src.physical_axes[-1] != "feat":
                 raise FrontendError(f"{n.name}: {container[0]} of the features of a tensor with {nonsingleton_positions} "
                                     f"position axes in a recorded physical layout {src.physical_axes} is not executed: "
                                     "a feature selection is recorded with one position axis")
