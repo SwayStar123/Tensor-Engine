@@ -16,9 +16,9 @@ from tensor_engine.torch_model import GraphModel
 from tensor_engine.tp.kappa import first_steps
 from tensor_engine.tp.program import LimitModel
 
-from .test_tp_kappa import PROBE, _model, refused
 from .test_vanishing_order import order
 from .tp_checks import data
+from .tp_kappa_helpers import PROBE, _model, refused
 
 BASE = {"in": 16, "d": 16, "heads": 4, "dk": 8, "dv": 8, "dv2": 8, "hv": 32, "out": 8}
 ROWS = 100_000

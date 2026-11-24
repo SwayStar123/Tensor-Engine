@@ -741,6 +741,11 @@ class Primitive:
         """Input whose independent ``dims`` scales remain independent at the output; default: none."""
         return None
 
+    def reads_rows(self, op: Op) -> bool:
+        """Whether the op reads its lone input, built from token ids, by row lookup: the TP limit then holds that input
+        as its ids and the op gathers rows (`tp.program.LookupInput`); default: no."""
+        return False
+
     def noise_channel(self, op: Op):
         """The noise channel (`rules.NOISE_CHANNELS`) the op injects a fresh-per-step perturbation into (e.g. a dropout
         mask), or None. Its delta rule gives the injected noise when called in that channel; `solve` sweeps the noise

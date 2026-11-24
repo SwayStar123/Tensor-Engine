@@ -6,7 +6,7 @@ import TensorEngine.Proofs.RuleCheck.Delta4Basic
 import TensorEngine.Proofs.RuleCheck.Forward2Basic
 import TensorEngine.Proofs.RuleCheck.GenRules
 import TensorEngine.Proofs.LinearRows
-import TensorEngine.Rules.Model
+import TensorEngine.Rules.ParamActivation
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

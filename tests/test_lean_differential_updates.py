@@ -15,20 +15,15 @@ the quintic (whose derivative is O(1) on the band the singular values end in) th
 change nothing in exact arithmetic: the transpose for tall matrices (p(X Xᵀ) X = X p(Xᵀ X)) and `(c * s) @ s`
 vs `c * (s @ s)`; tall and wide shapes are both tested.
 """
-import pytest
 import torch
 
 from tensor_engine.calculus import Elementwise
 from tensor_engine.claims import NEWTON_SCHULZ_BAND
 from tensor_engine.torch_optim import orthogonalise
-from tests.lean_runner import TOL, check, floats, randn, requires_lean, runner
+from tests.lean_runner import TOL, check, floats, randn, lean, requires_lean
 
 pytestmark = requires_lean
-
-
-@pytest.fixture(scope="module")
-def lean():
-    return runner("primcheck_updates")
+PRIMCHECK = "primcheck_updates"
 
 
 def test_coefficients_bit_exact(lean):

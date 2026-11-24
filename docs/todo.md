@@ -194,6 +194,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     holds over a short range only. Next: B's §6 measurable (G^T H G / |G|² along tuned runs) to separate the two
     γ_D branches, and a duration law for decay-to-zero schedules (outside D^[−1, 0]).
   - **O18 Coherent position_reduce in Lean.** Its aligned branch (`initCoherent`) has no kind-soundness theorem.
+  - **O20 Init moments along fixed axes.** The unit gauge refuses DeepSeek (`tests/known_misses.py`, 'unit gauge
+    refusals'): `predict` carries (RMS, ρ), not second moments along a fixed axis. A read of exact copies is
+    y = s (Σ_i w_i) x, E y² = s² E[(Σ w)²] E x² (w reads x through a fresh map), but the reads after a
+    `hyper_residual` see x 1 + post ⊗ F and the indexer's head sums relu of a shared key: a copy rule alone unblocks
+    nothing. Route: carry `along.Along` through `predict`, as `mix.mixed_stream` does for first steps.
   - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset
     ("attainment step undetermined", 125 lists, 33 on a rule's own reading; next, the built fraction and a derived
     attainment step for SGD, P59) and the delta-rule rank hypothesis into O5; an exact moment recursion
@@ -286,12 +291,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   values' maps −0.47 at B T = 4096). Derive the offset from the derivation (the per-loss-position gradient's common
   part and P_eff) and gate every case by it.
 - **Theory-fuzzer follow-ups.** → `research/theory_fuzzer.md` "Open after task 77"; then validator V2 (V3, V5 fixed
-  and V4 open in task 81) and fuzzer calibration (band 0.23 not reproduced: `calibrate` selects 0.32 on the O7 base,
-  0.16 with the pool fix, where the held-out rate fails its ceiling, 2 of 23 runs, upper 0.28; findings 2026-11-17).
+  and V4 open in task 81) and fuzzer calibration (two-sided 0.18 from master's calibration; on v43 the bands
+  re-select at 0.49 and over 0.54: find the run that moved, findings 2026-11-22).
   - the fuzzer skips exp's sub-Gaussian branch (a tanh precedes every on-range activation) until the gate reads its
     crossover.
   - candidate: seed 30 after task 80's registry change (sin and gelu blocks, a probe on the detached trunk), delta
-    `W_probe_out` −0.33 ± 0.09 vs 0 under Adam / width (band 0.23); not shrunk.
+    `W_probe_out` −0.33 ± 0.09 vs 0 under Adam / width (band 0.18); not shrunk.
 - **P0.10.3 Frontend reach.** The largest gap between "any architecture" and what traces today.
   → `research/library.md` "Reach roadmap" and "P0.10.3"
   - data masks (runtime padding, packed documents): needs a visible-count law stated as an input;
@@ -484,9 +489,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   CLT by its Gaussian rows, which the lineage does not certify.
   - Under-stated (pre-existing, O16 axes re-review): two maps applied along an axis c their input carries, over a
     fixed side, contracted over c (`Linear.lineage` lays the weight's entries as distinct along c, but E[T_c T_c'] =
-    σ⁴ E[(x_c·x_c')²]): 0 vs +0.45. Over-stated by `product_coherence`: shifted overlapping slices (0 → ½, executed
-    0; a pair's terms need only one entry the other does not read) and operands scaled by an even copy (the read-once
-    guard takes any omitted source for a joint flip). xfail regressions in `tests/test_lineage.py`.
+    σ⁴ E[(x_c·x_c')²]): 0 vs +0.45. Over-stated by `product_coherence`: operands scaled by an even copy (the read-once
+    guard takes any omitted source for a joint flip). xfail regression in `tests/test_lineage.py`.
   - A read through a fixed number of width sums (`lineage.diluted`) is still a same-coordinate meeting for
     `correlated_operands`: `first · k` of a query read from an attention over k refuses its first-step constant
     (correlation O(n^-1/2)). The dilution's non-saturating premise is stated (`DILUTED_READS`), not derived: the
@@ -594,7 +598,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   → `research/tp_calculator.md`
   - Exact-zero certificate in the TP limit for copy exchangeability and identically zero derivatives: mHC's
     `S_res`/`W_res` gradients over identical copies and attnres's one-entry depth read cancel above a floor, so they
-    are refused (`Series.floor`), not decided; `onset.block_null` already derives them.
+    are refused (`Series.floor`), not decided; `onset.block_null` already derives them. #283's eps puts that floor in Adam's step
+    window, so zero-bias mHC is undetermined after B@0's first change (`test_hyper_residual_limit_refuses_only_...`).
   - Floor open items: `smooth` sets a Taylor floor for a map whose higher derivatives vanish identically unless it is
     declared `linear` (over-conservative); a forward rounding residue of an exact real cancellation reads as a decided
     order (pre-existing); Adam/Muon read entrywise: an entry whose leading gradient coefficient is exactly zero while a

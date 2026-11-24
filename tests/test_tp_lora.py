@@ -3,6 +3,7 @@
 A's init makes A x an O(1) Gaussian fluctuation whose LLN limit is 0. Dropping it (the LLN-only limit, `fluctuations=False`)
 freezes every adapter: B's first gradient and A's vanish. Keeping it (the default) makes the adapters train in the limit;
 the sampled fluctuation is checked against explicit finite-width computations, and the engine's rules against the limit."""
+from dataclasses import replace
 from fractions import Fraction
 from types import SimpleNamespace
 
@@ -14,6 +15,7 @@ from tensor_engine import ADAM, SGD, Graph, derive_for, parameterize
 from tensor_engine.linear_filter import Filter
 from tensor_engine.newton_schulz import Orthogonaliser
 from tensor_engine.onset import orders
+from tensor_engine.solve import _at_other_scale
 from tensor_engine.tp.compare import STEP_QUANTITIES, _tested, compare, width_exp
 from tensor_engine.tp.finite import finite_trace, rms
 from tensor_engine.tp.limits import ADAM_ENTRYWISE, LINEAR, ORTHOGONAL
@@ -254,17 +256,26 @@ def test_clt_provenance_survives_the_lora_program():
 
 
 @pytest.mark.slow
-def test_scale_epsilon_exposes_zero_init_adapter_stack_eps_dominated_steps():
-    """With scale-aware epsilon, B's first gradient and A's later gradient remain visible below the damping order."""
+def test_zero_init_adapter_steps_are_eps_damped_only_with_eps_at_the_trained_gradient():
+    """The engine's eps (the run's smallest gradient, `solve.size_eps`) damps no adapter step: each first update is at
+    its lr order. eps at the trained gradient damps B's first step by B's smallest over trained gradient, and A's next
+    step reads it."""
     g = lora_stack()
     d = derive_for(g, ADAM)
     rules = parameterize(d, ADAM)
-    trace = LimitModel(g, d, rules, ADAM, {"vocab": 8, "d_model": 16, "rank": 2}, {"stream": 2},
-                       base_lr=0.02, base_eps=1.0, virtual=64, sample=64).train(TOKENS[:4], TARGETS[:4], 2)
-    for name in ("W_up", "W_down"):
-        assert trace.updates[0][f"{name}_A__0"] is None
-        assert trace.updates[0][f"{name}_B__0"][0] == Fraction(-1, 2)
-        assert trace.updates[1][f"{name}_A__0"][0] == Fraction(-3, 2)
+    trained = {n: replace(r, eps=ADAM.eps(replace(d.params[n], eps_gradient=None), r.multiplier))
+               for n, r in rules.items() if r.eps is not None}
+    first = _at_other_scale(d)      # the init gradient: B's first
+    for run, damped in ((rules, False), (rules | trained, True)):
+        trace = LimitModel(g, d, run, ADAM, {"vocab": 8, "d_model": 16, "rank": 2}, {"stream": 2},
+                           base_lr=0.02, base_eps=1.0, virtual=64, sample=64).train(TOKENS[:4], TARGETS[:4], 2)
+        for name in ("W_up", "W_down"):
+            gap = width_exp(first.params[f"{name}_B"].grad) - width_exp(d.params[f"{name}_B"].grad) if damped else 0
+            if damped:
+                assert gap < 0
+            assert trace.updates[0][f"{name}_A__0"] is None
+            assert trace.updates[0][f"{name}_B__0"][0] == width_exp(rules[f"{name}_B"].lr) + gap
+            assert trace.updates[1][f"{name}_A__0"][0] == width_exp(rules[f"{name}_A"].lr) + gap
 
 
 @pytest.fixture(scope="module")

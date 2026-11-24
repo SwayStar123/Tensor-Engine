@@ -295,7 +295,7 @@ MISSES: tuple[Miss, ...] = (
            "its RMS n^-1/2 below the engine's per-row gradient", "none (no todo item or findings entry names it)", -0.5)
       for name in ("embed", "pos_embed")),
     # ----- strict xfails on numerical misses --------------------------------------------------------------------------
-    Miss("fuzz probe recipe", ("delta", "W_probe_out17"), "-0.33 +- 0.09 vs 0 under Adam / width (band 0.23)",
+    Miss("fuzz probe recipe", ("delta", "W_probe_out17"), "-0.33 +- 0.09 vs 0 under Adam / width (band 0.18)",
          "undiagnosed (fuzz seed 30 after task 80's registry change; not shrunk)",
          "todo 'Theory-fuzzer follow-ups' (candidate: seed 30 after task 80's registry change); findings 2026-11-07 "
          "'Task-80 probe reruns contradict the engine on GCN's readout, CLIP's logit_scale, GAT and Swin's score path "
@@ -346,9 +346,6 @@ MISSES: tuple[Miss, ...] = (
          "`Linear.lineage` lays one weight's entries as distinct along an axis its input carries, but "
          "E[T_c T_c'] = sigma^4 E[(x_c . x_c')^2] > 0: under-stated",
          "todo 'Copy-axis coherence, over-stated' (under-stated, O16 axes re-review)"),
-    Miss("lineage growth", "_shifted_slices", "growth exponent 0 executed vs derived 1/2 (band 0.15)",
-         "`provenance.product_coherence` requires no two terms to share a source entry; a pair's terms need only one "
-         "entry the other does not read: over-stated", "todo 'Copy-axis coherence, over-stated'"),
     Miss("lineage growth", "_even_scaled", "growth exponent -0.35 executed vs derived 1/2 (band 0.15)",
          "`provenance.product_coherence`'s read-once guard takes an even factor for a joint flip: over-stated",
          "todo 'Copy-axis coherence, over-stated'"),
@@ -426,7 +423,7 @@ MISSES: tuple[Miss, ...] = (
          "under-predicted, 0.56 (readout and values; per parameter not recorded) against 0.25",
          "undiagnosed: the attention layer's, not the sink's",
          "none in docs/todo.md; findings 2026-11-12 'A sink's first-step gradient is mostly its population part'"),
-    # tests/test_first_step_mhc.py `_assert_listed_misses`: (case, optimizer, batch, seq, seeds, parameter) -> its
+    # tests/first_step_mhc_cases.py `_assert_listed_misses`: (case, optimizer, batch, seq, seeds, parameter) -> its
     # predicted / measured gain, pinned at 1e-3 (hashed seeds: 48 unless stated)
     *(Miss("first-step misses", ("gated_mix", "adam", 2, 4, 48, p),
            f"{r} predicted / measured (se {se}) against 0.15",
@@ -633,6 +630,23 @@ MISSES: tuple[Miss, ...] = (
            "the group keeps the independent reading of values and logits (`pool.POOLED_SHARED_INPUT`: no error bound)",
            "findings 2026-11-19 'Pool's shared input at random logits'")
       for name, ratio in (("W_out", "0.831 ± 0.022"), ("W_v", "0.804 ± 0.023"), ("W_in", "0.802 ± 0.021"))),
+)
+
+MISSES += (
+    Miss("arm d inputs", "regeneration",
+         "not run: killed at ~13 GB (a 15 GB VM) at kappa's first norm; arm_d_inputs.json predates #354 (its 123 "
+         "groups hold the removed 'classes per particle' refusal)",
+         "#354 runs kappa at the proxy: lookups gather (no one-hot), but each activation part is 16384 rows x 8192 "
+         "virtual width in float64 (~1 GB), held for the backward",
+         "pool task eba33f6e (kappa / arm (d) lead): arm_d_inputs.json regenerated on a large VM"),
+    # test_unit_gauge_trains_the_mup_gauge_at_its_own_base_constants: unit scaling's op constants need every init moment
+    Miss("unit gauge refusals", "deepseek", "refused: no init moment for the mHC reads (`TorchModel.unpredicted`)",
+         "`predict` carries (RMS, correlation across positions) only, not second moments along a fixed axis: the first "
+         "read of a stream of exact copies is s (sum_i w_i) x, but every later read (mix_2, mix_3, ..., and the first "
+         "at layer >= 1) sees x 1 + post (x) F, and the indexer's head sums (mix_1, mix_5) relu of a shared key",
+         "todo O20 'Init moments along fixed axes'",
+         "mix: mix reads the entries of enc.stream along f4 as uncorrelated at init, but they read 'embed.weight' at "
+         "more than one coordinate along it: its init moment has no rule for correlated operands"),
 )
 
 

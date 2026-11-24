@@ -117,7 +117,8 @@ CERTIFICATE_BRIDGES = (     # (generator whose CERTIFIED names are bridged, test
      ("tests/test_coefficient_certificates.py::test_mlp_coefficients_match_the_executed_first_step",
       "tests/test_coefficient_certificates.py::test_transformer_coefficients_lower_bound_the_executed_model")))
 MODEL_ENTRY = "TensorEngine.Rules.Protocol"      # the rule model's module, run by `rulecheck`
-MODEL_EVALUATOR = ("TensorEngine.Rules.Sweep", "TensorEngine.Rules.Backward")    # rules.py + solve.evaluate's sweep
+MODEL_EVALUATOR = ("TensorEngine.Rules.Sweep", "TensorEngine.Rules.Backward",    # rules.py + solve.evaluate's sweep
+                   "TensorEngine.Rules.ParamActivation")
 MODEL_ALGEBRA = "TensorEngine.Rules.Exp"         # the exponent algebra: its functions are not the evaluation
 MODEL_BRIDGE = "rule model"
 CONDITIONAL, ONE_SIDED, UNDECLARED, SERVES_DEMOTED = "conditional", "one-sided", "undeclared", "serves demoted"
@@ -320,6 +321,14 @@ ASSUMPTION_DISPOSITIONS = {
                             "singularity's rate",
     "kappa particle bias": "estimator premise, stated — `tp.kappa` reads the particle bias at 2V as |kappa_V - "
                            "kappa_2V|, exact only for an O(1/V) bias",
+    "unit base ratios": "transfer policy, stated — executing the unit gauge as unit scaling fixes the k - 1 per-group "
+                        "base ratios (lr proportional to the base gain a, eps to 1 / a): a choice of O(1) constants, "
+                        "not derived",
+    "kappa limit readout": "transfer reading, approximation, stated — `tp.kappa` reads the readout in its width limit "
+                           "(the logits' own curvature vanishing is given); the finite-K term b_perp is 0 behind a "
+                           "fixed-gain producer, read for an input affine in the step, refused otherwise",
+    "kappa sampling normal": "estimator premise, stated — `tp.kappa`'s replica means are read within a Student-t "
+                             "quantile of their expectations, as if the replicas were normal (they are skewed)",
     "factorised rate split":"transfer policy, stated — role matching's first-order flat split of one group's rate "
                              "over the factors of its factorised counterpart",
     "head-averaged scores": "conditional modelling assumption: head scores, score changes and shares read as averages "
@@ -735,8 +744,8 @@ ASSUMPTION_DISPOSITIONS = {
                                   "bound over k"),
     "summed router update": ("conditional modelling approximation — a sign, aligned or flat router update keeps the "
                              "descent exponents, with the along part bounded and the rest summed uncorrelated"),
-    "polar router rows": ("upper-bound reading — `selected_rms` proves the selected-row gain is at most the flat "
-                          "gain times sqrt(N / k). Attainment and the high-position law are unformalised"),
+    "polar router rows": ("upper-bound reading — `claims.SELECTED_RMS` proves the selected-row gain is at most the "
+                          "flat gain times sqrt(N / k). Attainment and the high-position law are unformalised"),
     "selection fixed over a step": ("conditional attainment assumption — re-selection can cancel the held change. "
                                     "The upper side is decided separately"),
     "re-selection bounded by the held change": ("decided — checks a convex-combination path with a finite slot, fixed "
@@ -1917,6 +1926,8 @@ def rule_gaps() -> dict[str, str]:
         if not reads(prefix, cls, True):
             out[kind] = f"primitive `{kind}` ({prefix})"
     for cls in calculus._TRANSFORMS:
+        if not cls.__module__.startswith("tensor_engine."):
+            continue        # a test's own transform subclass, registered when its module is imported
         prefix = cls.__module__.removeprefix("tensor_engine.")
         if not reads(prefix, cls, False):
             out[cls.__name__] = f"transform `{cls.__name__}` ({prefix})"

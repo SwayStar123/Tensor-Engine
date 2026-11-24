@@ -2,6 +2,7 @@ import copy
 import json
 import math
 import os
+import re
 from dataclasses import replace
 from functools import cache
 from typing import NamedTuple
@@ -37,9 +38,11 @@ from experiments.release.data import Order, Shards
 from experiments.release.train import Throughput, _eval_windows, _ema_update, _load, _save, _swap, digest, is_logged, next_logged
 from experiments.release.train import main as train_main
 from tensor_engine import ADAM, UnitInit, derive_for, lint, parameterize, solve, trace
-from tensor_engine.assumptions import NORM_EPS_NEGLIGIBLE, NotMaximal
+from tensor_engine.assumptions import NotMaximal
+from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Mono
-from tensor_engine.onset import block_null, invariant_layers
+from tensor_engine.onset import invariant_layers
+from tests.known_misses import listed
 
 
 TINY_DIMS = {
@@ -1433,60 +1436,66 @@ def _adam_drift(grads, levels, group):
     return group["lr"] * total
 
 
-@pytest.mark.parametrize("arch", ["llama", "deepseek"])
-def test_unit_gauge_trains_the_mup_trajectory(tmp_path, monkeypatch, arch):
-    """Why the exploratory arm has no unit-gauge runs (PROTOCOL change log 2026-11-12): off the trace base, `UnitInit`
-    stores weight / α under a forward multiplier α with lr / α, ε α and wd α, so plain AdamW trains the μP trajectory
-    (`docs/research/cross_arch_constants.md` Proposition 4). Exact in real arithmetic; here within fp64 rounding, which
-    Adam amplifies where ε dominates. A parameter the loss ignores at every step (`onset.invariant_layers`) only decays,
-    up to its norm's eps term, which torch's default eps (finfo(dtype).eps) puts at the rounding scale ρ covers (an
-    approximation): each gauge moves it off that by at most the Adam steps of a gradient of size ρ."""
-    cfg, _ = _tiny_config(tmp_path, f"gauge-{arch}", arch, width=128, depth=2,
-                          **({"experts": 8} if arch == "deepseek" else {}))
+def _unit_gauge(tmp_path, arch, **dims):
+    """``arch``'s tiny config, its engine (traced, derivation, μP rules) and its unit gauge's rules."""
+    cfg, _ = _tiny_config(tmp_path, f"gauge-{arch}", arch, width=128, depth=2, **dims)
     traced, derivation, rules = arms.engine(cfg)
-    unit_rules = parameterize(derivation, ADAM, UnitInit(), training=arms.engine_training(derivation))
-    mup_model, mup_groups, _ = build(cfg)
+    return cfg, traced, derivation, rules, parameterize(derivation, ADAM, UnitInit(),
+                                                        training=arms.engine_training(derivation))
+
+
+@pytest.mark.parametrize("arch", ["llama", "deepseek"])
+def test_unit_gauge_trains_the_mup_gauge_at_its_own_base_constants(tmp_path, monkeypatch, arch):
+    """The unit gauge executes unit scaling (#369): unit stored entries under a forward multiplier α carrying the base
+    gain and op constants, with lr / α, ε α and wd α. So plain AdamW trains the μP gauge's trajectory at the unit
+    gauge's base constants (its effective init, lr α, ε / α, wd / α; `docs/research/cross_arch_constants.md`
+    Proposition 4), which differ from μP's. Exact in real arithmetic; here within fp64 rounding, which Adam amplifies
+    where ε dominates. A gauge whose op constants have no init moment is listed (`tests/known_misses.py`, 'unit gauge
+    refusals'; DeepSeek's: its loss-ignored layers' decay bounds, c788d6842, return with it)."""
+    cfg, traced, derivation, rules, unit_rules = _unit_gauge(tmp_path, arch,
+                                                             **({"experts": 8} if arch == "deepseek" else {}))
+    refusal = listed("unit gauge refusals").get(arch)
     monkeypatch.setattr(arms, "engine", lambda _: (traced, derivation, unit_rules))
-    unit_model, unit_groups, _ = build(cfg)
-    ratios = traced.ratios(target_scale(cfg))
+    try:
+        unit_model, unit_groups, _ = build(cfg)
+    except DerivationError as error:
+        if refusal is None or refusal not in str(error):
+            raise
+        pytest.xfail(f"listed in tests/known_misses.py ('unit gauge refusals'): {error}")
+    assert refusal is None, "closed: remove it from tests/known_misses.py ('unit gauge refusals')"
+    monkeypatch.setattr(arms, "engine", lambda _: (traced, derivation, rules))
+    mup_model, mup_groups, _ = build(cfg)
+    scale = target_scale(cfg)
+    ratios = traced.ratios(scale)
     assert any(ratio != 1 for ratio in ratios.values())
-    alphas = traced.parameter_multipliers(unit_model, unit_rules, ratios)
+    alphas = traced.parameter_multipliers(unit_model, unit_rules, ratios, derivation, cfg.seq)
     assert alphas and not traced.parameter_multipliers(mup_model, rules, ratios)
     mup, unit = _effective(mup_model), _effective(unit_model)
-    for name, (stored, read) in unit.items():
-        torch.testing.assert_close(read, mup[name][1], rtol=1e-6, atol=0)    # the fp32 init's rounding of α W
+    drawn = {name: std for name, kind, std in traced.init_plan(mup_model, rules, scale) if kind == "normal"}
+    assert drawn
+    for name, std in drawn.items():         # one draw: the unit gauge stores μP's entries at unit RMS
+        torch.testing.assert_close(unit[name][0], mup[name][1] / std, rtol=1e-6, atol=0)
     by_name = {group["name"]: group for group in mup_groups}
-    for group in unit_groups:
+    assert any(group["lr"] * alphas.get(group["name"], 1.0) != pytest.approx(by_name[group["name"]]["lr"])
+               for group in unit_groups), "the unit gauge's base constants are μP's"
+    for group in unit_groups:   # μP at the unit gauge's base constants
         alpha, reference = alphas.get(group["name"], 1.0), by_name[group["name"]]
-        assert group["lr"] * alpha == pytest.approx(reference["lr"], rel=1e-12)
-        assert group["eps"] == pytest.approx(reference["eps"] * alpha, rel=1e-12)
-        assert group["weight_decay"] == pytest.approx(reference["weight_decay"] * alpha, rel=1e-12)
         assert group["betas"] == reference["betas"]
+        reference.update(lr=group["lr"] * alpha, eps=group["eps"] / alpha, weight_decay=group["weight_decay"] / alpha)
     mup_model.double()
     unit_model.double()
     with torch.no_grad():    # start both from one fp64 point: what remains is the update's own rounding
-        for name, alpha in alphas.items():
-            unit[name][0].copy_(mup[name][1] / alpha)
+        for name, (_, read) in _effective(unit_model).items():
+            mup[name][0].copy_(read)
     starts = {name: read.detach().clone() for name, (_, read) in _effective(mup_model).items()}
-    graph = traced.graph
-    for prefix, members in traced.stack_members.items():    # `Traced.layer`'s order: the blocks' registration order
-        children = mup_model.get_submodule(prefix).named_children()
-        assert members == tuple(n for n, _ in children if n not in traced.stack_outside[prefix]), prefix
-    layers = invariant_layers(graph)
-    dead = {name for name in starts if (ignored := layers.get(traced.engine_name(name)))
-            and ignored.layers[min(traced.layer(name), len(ignored.layers) - 1)]}
-    assert {traced.engine_name(name) for name in dead} == block_null(graph) and bool(dead) == (arch == "deepseek")
-    assert all(set(layers[traced.engine_name(name)].reliance) <= {NORM_EPS_NEGLIGIBLE}
-               for name in dead)
+    assert not any(any(v.layers) for v in invariant_layers(traced.graph).values())   # none only decays
     data = torch.randint(0, cfg.vocab, (5, 2, cfg.seq + 1), generator=torch.Generator().manual_seed(0))
     gauges = {"mup": (mup_model, mup_groups, {}), "unit": (unit_model, unit_groups, alphas)}
     runs = {label: _train(model, groups, data) for label, (model, groups, _) in gauges.items()}
     assert runs["unit"][0] == pytest.approx(runs["mup"][0], rel=1e-12)
     choices = [runs[label][1] for label in gauges]
     assert len(choices[0]) == len(choices[1]) and all(map(torch.equal, *choices))
-    assert bool(choices[0]) == (arch == "deepseek")
-    u, drift, weak, checked = torch.finfo(torch.float64).eps, {}, {}, []
-    largest = {label: [max(level.values()) for level in runs[label][3]] for label in gauges}
+    drift, weak = {}, {}
     for label, (model, groups, alpha_of) in gauges.items():
         _, _, grads, levels = runs[label]
         for group in groups:
@@ -1494,33 +1503,20 @@ def test_unit_gauge_trains_the_mup_trajectory(tmp_path, monkeypatch, arch):
             if name not in grads[0]:
                 continue        # never stepped: compared with no slack
             steps, rho = [g[name] for g in grads], [level[name] for level in levels]
-            moments = _adam_moments(steps, *group["betas"])
-            if name in dead:
-                # its own float32 residue is one rounding draw, not its terms: ρ is the step's largest (the terms'
-                # scale), which bounds the residue (given); |m̂_k| <= the largest ρ so far, |step| <= its saturation
-                residue = alpha * group["lr"] * sum(min(max(largest[label][:k + 1]) / group["eps"], step.cap)
-                                                    for k, step in enumerate(moments))
-                assert residue < alpha * group["lr"], name     # below one Adam step: the bound can fire
-                decayed = (1 - group["lr"] * group["weight_decay"]) ** len(data) * starts[name]
-                moved = (_effective(model)[name][1] - decayed).abs().max()
-                assert moved <= residue + (len(data) + 1) * u * starts[name].abs().max(), (label, name)
-                checked.append(name)
-            else:
-                drift[name] = drift.get(name, 0) + alpha * _adam_drift(steps, rho, group)
-                dominated = torch.stack([(step.root <= group["eps"]) & (step.root > 0) for step in moments]).any(0)
-                weak[name] = weak.get(name, dominated) | dominated
-    assert sorted(checked) == sorted([*dead, *dead])
+            drift[name] = drift.get(name, 0) + alpha * _adam_drift(steps, rho, group)
+            dominated = torch.stack([(step.root <= group["eps"]) & (step.root > 0)
+                                     for step in _adam_moments(steps, *group["betas"])]).any(0)
+            weak[name] = weak.get(name, dominated) | dominated
     blind = {}
     for name, (_, read) in _effective(unit_model).items():
-        if name not in dead:
-            reference = _effective(mup_model)[name][1]
-            moved = (reference - starts[name]).abs()
-            slack = drift.get(name, torch.zeros_like(moved))      # none: a parameter AdamW never steps
-            # 1e-9 moved + 1e-12 also absorbs a single-draw ρ that underestimates its terms
-            assert ((read - reference).abs() <= 1e-9 * moved + 1e-12 + slack).all(), name
-            if name in weak:        # a gauge bug above 1e-6 of the move still fires (1e-3 where a step is ε-dominated)
-                assert (slack <= 1e-6 * moved)[~weak[name]].all(), name
-                blind[name] = int(((slack > 1e-3 * moved) & weak[name]).sum())
+        reference = _effective(mup_model)[name][1]
+        moved = (reference - starts[name]).abs()
+        slack = drift.get(name, torch.zeros_like(moved))      # none: a parameter AdamW never steps
+        # 1e-9 moved + 1e-12 also absorbs a single-draw ρ that underestimates its terms
+        assert ((read - reference).abs() <= 1e-9 * moved + 1e-12 + slack).all(), name
+        if name in weak:        # a gauge bug above 1e-6 of the move still fires (1e-3 where a step is ε-dominated)
+            assert (slack <= 1e-6 * moved)[~weak[name]].all(), name
+            blind[name] = int(((slack > 1e-3 * moved) & weak[name]).sum())
     # entries where even 1e-3 is lost (e.g. a gradient at its rounding level): at most 1e-4 of the stepped ones, listed
     assert sum(blind.values()) <= 1e-4 * sum(mask.numel() for mask in weak.values()), {
         name: count for name, count in blind.items() if count}

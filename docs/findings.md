@@ -442,7 +442,7 @@ before they are relied on.
     asserting power ≥ 0.99; three SEs from four seed sets was a 94% band), and most named opt-outs were seed noise. Under held
     selections the MoE cases' re-selection switching is absent, so far-seed trimming and the full-mean tier are removed (a
     step past the first is gated untrimmed). A copy deviation not converging in 200 sweeps unsettles the derivation. The
-    fuzzer's calibration band is 0.23: the AttnRes case's narrowed deviations entered its null, not a measurement; re-selection is unstable (0.32 / 0.16, findings 2026-11-17)
+    fuzzer's calibration band is 0.18 (master's calibration, Linux and Windows alike); on train v43 the bands re-select at 0.49 and over 0.54, open (findings log 2026-11-22)
     (findings log 2026-11-04 'Most named conformance opt-outs were seed noise'; 2026-11-05 'Three standard errors...'; 2026-11-06 the three entries on held selections, copy deviations and the fuzzer band).
 - **Formal verification** (`docs/formalization.md`). About 15,700 Lean theorems and lemmas, using only propext /
   Classical.choice / Quot.sound; the scan enforces it.
@@ -678,6 +678,7 @@ before they are relied on.
 3. Update "Current beliefs" if the finding changes what is believed.
 
 - [`norm eps dominance` was false on release GDN and unnecessary there; a floored divisor reads its base branch](findings_log.md#2026-11-23--norm-eps-dominance-was-false-on-release-gdn-and-unnecessary-there-a-floored-divisor-reads-its-base-branch)
+- [The fuzzer's two-sided band re-pinned to the calibrated 0.18; on train v43 both bands re-select far wider](findings_log.md#2026-11-22--the-fuzzers-two-sided-band-re-pinned-to-the-calibrated-018-on-train-v43-both-bands-re-select-far-wider)
 - [At a fixed eps a normaliser's sub-eps heads are draws of the eps-regularised law](findings_log.md#2026-11-20--at-a-fixed-eps-a-normalisers-sub-eps-heads-are-draws-of-the-eps-regularised-law)
 - [HORTH holds at Gaussian init for the pre-norm ReLU MLP](findings_log.md#2026-11-21--horth-holds-at-gaussian-init-for-the-pre-norm-relu-mlp)
 - [A bias before training-mode BatchNorm got coefficients (blind test P157, cnn)](findings_log.md#2026-11-21--a-bias-before-training-mode-batchnorm-got-coefficients-blind-test-p157-cnn)

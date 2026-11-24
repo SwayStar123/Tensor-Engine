@@ -621,6 +621,11 @@ class Linear(Primitive):
         return torch_ops.linear(xs[0], w, len(op.param.out_dims), len(op.param.in_dims), ctx.factor(op),
                                 transpose=bool(transpose))
 
+    def reads_rows(self, op):
+        """A plain, unbatched linear map of a one-hot input over one summed dim: `torch_ops.lookup`'s gather."""
+        return (executes_plain_linear(op) and is_lookup_input(op.inputs[0]) and len(op.inputs[0].dims) == 1
+                and len(summed_side(op)) == 1 and not op.attrs.get("batched"))
+
     def predict(self, op, xs, ctx):
         x, rho = xs[0]
         fan_in = ctx.numel(summed_side(op))
@@ -764,6 +769,8 @@ def _product(op, model, x, layer: int, name: str, factor):
     w = model.param(op, layer)
     if model.is_grown(w):
         return model.grown(w, x, transpose, op.output.dims, axes, name, op.attrs.get("batched"))
+    if model.is_lookup(x):
+        return model.lookup(op, w, x, transpose, axes, name)
     summed = tuple(d for d in in_dims if model.layout.grows(d))
     fn = model.fn(op)
 

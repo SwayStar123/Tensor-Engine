@@ -122,8 +122,11 @@ multiplicative nonlinearity (conjecture: nearly flat, as in C2'). Groups with no
 
 1. Gauge: for the entrywise degree-0 groups, μP-style and unit gauges give the same trajectories for the same base
    constants (Proposition 4); a systematic gap there is a bug or a convention. Manifold groups are not covered.
-   Executed on the release P models, every group AdamW (PROTOCOL change log 2026-11-12): the gauges agree to the
-   init's fp32 rounding, so the release arm dropped its unit-gauge runs.
+   Executed on the release P models, every group AdamW (PROTOCOL change log 2026-11-12): the gauges agreed to the
+   init's fp32 rounding, so the release arm dropped its unit-gauge runs. Since #369 (findings 2026-11-20) the unit
+   gauge executes unit scaling, whose base constants differ from μP's: on Llama it is μP at those constants (to fp64
+   rounding); DeepSeek's mHC reads have no init moment for its op constants (listed, `tests/known_misses.py`;
+   todo O20).
 2. (b) fails beyond noise, role-specifically. Hypothesis to test (C2 and C2' cover an additive and a diagonal gate
    only): matched groups whose branch output carries a new trainable factor (expert `w_down`, `shared_down`, `wo_b`,
    and the branch's upstream matrices) have B-optima below A's constants. Derived in (Q): routed experts shift by

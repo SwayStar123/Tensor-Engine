@@ -85,7 +85,7 @@ def initialize(cfg, model):
     }
     if cfg.nested_init:
         nest_(cfg, model, info)
-    traced.apply_multipliers(model, rules, scale, factors=derivation.factors)
+    traced.apply_multipliers(model, rules, scale, factors=derivation.factors, derivation=derivation, seq_len=cfg.seq)
     return info
 
 

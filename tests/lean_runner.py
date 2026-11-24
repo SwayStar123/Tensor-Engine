@@ -8,12 +8,9 @@ Differential tests (`tests/test_lean_differential*.py`) run a `primcheck*` execu
 evaluated on Float) and compare its outputs with `tensor_engine.torch_ops`. Inputs and outputs cross the process
 boundary bit-exactly (IEEE-754 binary64 bit patterns; protocol in `formal/PrimCheck/Parse.lean`). Usage:
 
-    from tests.lean_runner import check, floats, randn, requires_lean, runner
+    from tests.lean_runner import check, floats, lean, randn, requires_lean
     pytestmark = requires_lean
-
-    @pytest.fixture(scope="module")
-    def lean():
-        return runner("primcheck_norm")
+    PRIMCHECK = "primcheck_norm"
 
 Building an executable is memoised per process (`build_exe`), so modules sharing an executable build it once.
 """
@@ -134,6 +131,11 @@ def runner(exe_name: str):
     return run
 
 
+@pytest.fixture(scope="module")
+def lean(request):
+    return runner(request.module.PRIMCHECK)
+
+
 def check(lean_out: list[torch.Tensor], refs: list[torch.Tensor], what: str, tol: float = TOL) -> None:
     """|lean - torch| <= tol * (1 + |torch|) elementwise, for every case."""
     worst = 0.0
@@ -145,7 +147,7 @@ def check(lean_out: list[torch.Tensor], refs: list[torch.Tensor], what: str, tol
         assert err <= tol, f"{what} case {i}: Lean and torch_ops differ by {err:.3e} (> {tol})"
         worst = max(worst, err)
     print(f"{what}: {len(refs)} cases, max relative difference {worst:.2e}")
-    if directory := os.environ.get("TE_PRIMCHECK_CASES_DIR"):    # the checked queries, for test_primcheck_coverage.py
+    if directory := os.environ.get("TE_PRIMCHECK_CASES_DIR"):    # Coverage replays only checked outputs.
         for got in lean_out:
             if case := getattr(got, "primcheck_case", None):
                 exe_name, query, answer = case

@@ -1,6 +1,4 @@
-"""The one-sided under-statement fuzzer (experiments/fuzz/understate.py): its judge on synthetic slopes against its
-null, a deterministic hunt on fixed seeds with its pipeline stages checked, and (slow) its calibrated bands, held-out
-false-positive rates and pipeline rate on the conformance cases at the confirmation window (`CONFIRM_SPAN`)."""
+"""The one-sided under-statement judge on synthetic slopes and the stages of a deterministic hunt."""
 import dataclasses
 import json
 import os
@@ -17,6 +15,7 @@ from experiments.fuzz.shrink import shrink_recipe
 from experiments.fuzz.understate import CONFIRMATION, Finding
 from tensor_engine import provenance
 from tensor_engine.bounds import LOWER, UPPER
+from tests.fuzz_understate_helpers import KNOWN_FAST, KNOWN_OPS, MECHANISMS, hunted_records, standing
 from tests.test_fuzz_gate import RATIOS, SEEDS as LAST_LOOK, slope, synthetic
 
 pytestmark = pytest.mark.usefixtures("one_thread")
@@ -404,30 +403,6 @@ def test_a_crash_in_a_stage_is_recorded_not_raised(monkeypatch):
     assert lost["status"] == "crashed" and lost["seed"] == 0
 
 
-# ----- the calibrated bands and their held-out false-positive rates -----------------------------------------------
-
-@pytest.mark.slow
-def test_the_band_is_the_one_calibration_selects():
-    reselected = understate.reselect(understate.CONFIRM_SPAN)
-    assert reselected == CONFIRMATION, reselected
-
-
-@pytest.mark.slow
-def test_held_out_false_positive_rates_are_below_the_ceiling_at_fresh_seeds():
-    rates = understate.held_out_rates(CONFIRMATION, understate.CONFIRM_SPAN)
-    for side in ("under", "over"):
-        assert rates[side]["runs"][0] <= gate.admitted(rates[side]["runs"][1]), (side, rates[side])
-    assert not rates["left_out"], rates["left_out"]
-
-
-@pytest.mark.slow
-def test_the_hunt_pipeline_has_a_false_positive_rate_below_the_ceiling_on_held_out_conformance_runs():
-    """Screen, candidates, wide re-measurement and `judge_entry` at the candidate count the held-out runs produce
-    (`understate.pipeline_rates`): at most `gate.admitted` runs have a confirmed candidate (each a false positive)."""
-    rates = understate.pipeline_rates()
-    assert rates["runs"][0] <= gate.admitted(rates["runs"][1]), rates
-
-
 # ----- a task that does not survive is a record ----------------------------------------------------------------------
 
 def test_a_lost_worker_is_that_tasks_record_and_the_others_complete():
@@ -536,51 +511,12 @@ def test_nothing_is_floored_where_no_quantity_is_an_exact_zero():
 
 # ----- the standing gates: what the fuzzer confirms on master, and what a planted control adds ----------------
 
-# The under-statements the hunts below confirm on master, keyed by tensor or parameter name (recipes are deterministic),
-# each with its mechanism (findings 2026-11-16). A new confirmation fails; a fix forces its entries off the list. A
-# mechanism's pattern (experiments/fuzz/controls.py) places the bug by structure: every entry's name must be where its
-# own mechanism's pattern, and no other's, puts one (`test_every_known_entry_is_where_its_mechanism_places_a_bug`).
-MECHANISMS = {
-    "weight along copies": controls.weight_along_copies,       # finding 1; the copy_axis_gradient control
-    "weight over copies": controls.weight_over_copies,         # finding 4: the sign step's fan-in dilution
-    "copies read alike": controls.copies_read_alike,           # finding 2: expand's backward read CLT
-}
-
-
-def known(seed: int, mechanism: str, *entries) -> dict:
-    """{(seed, quantity, name, step, optimizer, axis): mechanism} of (quantity, name, step) entries, adam, width."""
-    return {(seed, *entry, "adam", "width"): mechanism for entry in entries}
-
-
-ALONG, OVER, _ = MECHANISMS        # copies read alike: no live entry (seed 35 W3 fixed by 82ffe0997)
-KNOWN_FAST = known(175, ALONG, ("delta", "W11", 1), ("delta", "W11", 3), ("delta", "sum12", 1), ("delta", "sum12", 3),
-                   ("param", "W11", 1))
-KNOWN_OPS = {
-    **known(2, OVER, ("delta", "W5", 1), ("delta", "sum6", 1)),
-    **known(27, ALONG, ("delta", "W7", 1), ("delta", "W7", 3), ("delta", "reshape11", 1), ("delta", "reshape11", 3),
-            ("param", "W7", 1)),
-    **known(28, ALONG, ("param", "W7", 1)),
-    **known(32, ALONG, ("delta", "copies17", 1), ("delta", "ln16", 1), ("param", "W11", 1)),
-}
-KNOWN_ARCH = {}         # the six smallest `arch` recipes confirm nothing
-
 
 def test_every_known_entry_is_where_its_mechanism_places_a_bug():
     for (seed, _, name, *_), mechanism in {**KNOWN_FAST, **KNOWN_OPS}.items():
         graph = build(random_ops_recipe(random.Random(seed)))
         placing = {m for m, pattern in MECHANISMS.items() if name in pattern(graph)}
         assert placing == {mechanism}, (seed, name, mechanism, placing)
-
-
-def hunted_records(out, seeds, generator, plant=None, workers=1):
-    understate.hunt(seeds, out, generators=(generator,), optimizers=(OPTIMIZERS["adam"],), budget=0, plant=plant,
-                    workers=workers)
-    return [understate.read_lines(out / f) for f in (understate.SEEDS_FILE, understate.CONFIRMS_FILE)]
-
-
-def standing(confirmed: set, known: dict) -> tuple[set, set]:
-    """(new, gone): the confirmations a known list lacks, and its entries no longer confirmed."""
-    return confirmed - known.keys(), known.keys() - confirmed
 
 
 def test_a_new_under_statement_on_a_second_op_of_the_same_kind_fails_the_gate(tmp_path, monkeypatch):
@@ -618,30 +554,3 @@ def test_the_hunt_confirms_exactly_the_known_under_statements_and_a_plant_adds_i
     control = next(c for c in controls.CONTROLS if c.name == "copy_axis_clt")
     where = control.pattern(build(random_ops_recipe(random.Random(175))))
     assert found and all(name in where for _, _, name, *_ in found), found
-
-
-@pytest.mark.slow
-def test_a_longer_hunt_confirms_exactly_the_known_under_statements(tmp_path):
-    """Ops seeds 0:60 and six small `arch` seeds, adam, width, no shrinking: the confirmed set equals the recorded
-    one, so a new under-statement fails and a fix must shrink `KNOWN_OPS`."""
-    ops = hunted_records(tmp_path / "ops", range(60), "ops", workers=2)
-    assert standing(understate.confirmed(*ops), KNOWN_OPS) == (set(), set())
-    arch = hunted_records(tmp_path / "arch", (11, 13, 29, 30, 31, 37), "arch", workers=2)
-    assert all(r["status"] == "measured" and r["runs"] and all("counts" in x for x in r["runs"]) for r in arch[0])
-    assert standing(understate.confirmed(*arch), KNOWN_ARCH) == (set(), set())
-
-
-# One ops seed per planted control whose derivation its plant changes and where a hunt detects it: from
-# `python -m experiments.fuzz.controls --plant NAME --seeds lo:hi --out DIR`, which reproduces the detection rates.
-PLANT_SEEDS = {"copy_axis_clt": 64, "broadcast_bias": 234, "fixed_norm_of_copies": 2186, "data_mean_clt": 386}
-
-
-@pytest.mark.slow
-@pytest.mark.parametrize("name", sorted(PLANT_SEEDS))
-def test_a_planted_control_is_detected_where_it_changes_the_derivation(name, tmp_path):
-    seed, control = PLANT_SEEDS[name], next(c for c in controls.CONTROLS if c.name == name)
-    recipe = random_ops_recipe(random.Random(seed))
-    assert controls.changed(name, recipe, OPTIMIZERS["adam"])
-    master = hunted_records(tmp_path / "master", (seed,), "ops")
-    found = controls.detected(hunted_records(tmp_path / "planted", (seed,), "ops", plant=name), master)
-    assert found and all(n in control.pattern(build(recipe)) for _, _, n, *_ in found), found
