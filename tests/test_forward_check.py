@@ -5,12 +5,15 @@ from fractions import Fraction
 import numpy as np
 import pytest
 import torch
+import torch.nn.functional as F
 from torch import nn
 from torch.nn.utils import parametrize
 
 from tensor_engine import ADAM, EngineOptimizer, derive_for, parameterize, trace
 from tensor_engine.errors import FrontendError
 from tensor_engine.forward_check import Law
+from tensor_engine.frontend import _state_of
+from tensor_engine.read_log import REGISTRIES
 from tensor_engine.parameterization import UnitInit
 
 SETUP = ("init_", "apply_multipliers", "param_groups")
@@ -35,6 +38,7 @@ def _refused_unchanged(traced, derivation, rules, model, scale, match):
     parametrizations and hooks, and the caller's RNG, as they were."""
     state = {name: value.clone() for name, value in model.state_dict().items()}
     attributes = {name: _plain(module) for name, module in model.named_modules()}
+    hooks = {name: _hooks(module) for name, module in model.named_modules()}
     rng = torch.get_rng_state()
     for step in SETUP:
         with pytest.raises(FrontendError, match=match):
@@ -43,11 +47,17 @@ def _refused_unchanged(traced, derivation, rules, model, scale, match):
     assert {name: _plain(module) for name, module in model.named_modules()} == attributes
     assert model.state_dict().keys() == state.keys()
     assert all(torch.equal(model.state_dict()[name], value) for name, value in state.items())
-    assert not any(module._forward_hooks or hasattr(module, "parametrizations") for module in model.modules())
+    assert {name: _hooks(module) for name, module in model.named_modules()} == hooks
+    assert not any(hasattr(module, "parametrizations") for module in model.modules())
+
+
+def _hooks(module):
+    return [list(getattr(module, kind)) for kind in ("_forward_hooks", "_forward_pre_hooks", "_backward_hooks")]
 
 
 def _plain(module):
-    return {key: type(value) if key.startswith("_") else copy.deepcopy(value) for key, value in vars(module).items()}
+    """Every attribute by value (private ones too; torch's registries are compared above)."""
+    return {key: _state_of(value) for key, value in vars(module).items() if key not in REGISTRIES}
 
 
 def _trains(traced, derivation, rules, model, scale):
@@ -228,12 +238,12 @@ def _rules_of(kind, change):
 
 
 class RoundedScale(nn.Module):
-    """Scales by a power of a hidden extent int(8 width / 3), optionally clamped."""
+    """Scales by a power of a hidden extent int(8 width / 3), optionally clamped or off by ``shift``."""
 
-    def __init__(self, width, clamp=None):
+    def __init__(self, width, clamp=None, shift=0):
         super().__init__()
         hidden = int(8 * width / 3)
-        self.scale = min(hidden, clamp or hidden) ** -0.5
+        self.scale = (min(hidden, clamp or hidden) + shift) ** -0.5
         self.inp, self.mid, self.out = nn.Linear(32, width), nn.Linear(width, hidden), nn.Linear(hidden, 4)
 
     def forward(self, x):
@@ -393,9 +403,12 @@ def test_a_batch_norm_target_in_another_mode_than_traced_is_refused():
 
 
 def test_eval_mode_dropout_rates_are_not_read():
-    """In eval mode every dropout is the identity: the later blocks' other rates are consumed by no reading."""
+    """In eval mode every dropout is the identity: the later blocks' other rates and in-place flags are consumed by no
+    reading."""
     traced, derivation, rules = _normed("eval", (0.1, 0.3))
     model = Normed(32, 4, (0.1, 0.3)).eval()
+    for block in model.drops[2:]:
+        block.drop.inplace = True
     for step in SETUP:
         _setup(traced, derivation, rules, model, {"width": 32, "depth": 4}, step)
 
@@ -456,6 +469,14 @@ def test_a_later_block_in_another_mode_than_the_traced_one_is_refused():
                        r"blocks_0_drop: the training flag differs between builds")
 
 
+def test_a_power_of_a_rounded_extent_is_read_at_the_targets_extent():
+    """The target's hidden extent is 106; a scale of 107^-1/2 is a power of another rounding of the law (107 is a
+    nearest rounding too), not of the extent the target has."""
+    traced, derivation, rules = _rounded()
+    _refused_unchanged(traced, derivation, rules, RoundedScale(40, shift=1), {"width": 40},
+                       r"mul: the target reads 0\.0966\d*, where the trace predicts 0\.0970143 ")
+
+
 def test_an_integer_exact_over_the_probes_continues_exactly():
     """64, 128, 256 at widths 16, 32, 64 are exactly 4 width: 4097 at width 1024 (321 at 80) is off by one, not a
     rounding; int(8 width / 3) (85, 170, 341 at 32, 64, 128) is one rounding, and continues as one (106 at 40)."""
@@ -497,21 +518,18 @@ def test_a_class_attribute_changed_after_a_passing_setup_step_is_refused_by_the_
         Classy.GAIN = 1.0
 
 
-def test_a_target_on_the_meta_device_keeps_a_passing_check_and_is_refused_a_new_one():
-    """Its forward cannot run there: a target first set up there is refused; one checked elsewhere and moved there keeps
-    the check, unless a tensor it still holds changes."""
+def test_a_target_with_tensors_on_the_meta_device_is_refused_even_after_a_passing_check():
+    """Its forward cannot run there and its entries cannot be verified: a gain buffer changed and then moved to meta
+    does not reuse the check its old value passed."""
     traced, derivation, rules = _rules_of(Policy, "none")
     scale = {"width": 128}
-    with pytest.raises(FrontendError, match="the target has tensors on the meta device"):
-        _setup(traced, derivation, rules, Policy(128, "none").to("meta"), scale, "param_groups")
-    moved, partly = Policy(128, "none"), Policy(128, "none")
-    for model in (moved, partly):
-        traced.init_(model, rules, scale)
-    _setup(traced, derivation, rules, moved.to("meta"), scale, "param_groups")
-    partly.inp.to("meta")
-    partly.gain.fill_(0.5)
-    with pytest.raises(FrontendError, match="the target has tensors on the meta device"):
-        _setup(traced, derivation, rules, partly, scale, "param_groups")
+    model = Policy(128, "none")
+    traced.init_(model, rules, scale)
+    model.gain.fill_(0.5)
+    model.gain = model.gain.to("meta")
+    for target in (model, Policy(128, "none").to("meta")):
+        with pytest.raises(FrontendError, match="the target has tensors on the meta device"):
+            _setup(traced, derivation, rules, target, scale, "param_groups")
 
 
 class Activated(nn.Module):
@@ -532,10 +550,10 @@ def _activated(setting):
 
 
 def test_a_module_setting_that_is_no_number_is_the_base_builds_at_the_target():
-    """A leaf module's plain settings are part of its operation's form."""
+    """The GELU rule reads ``approximate`` off the base build's module alone: at the target it is held to it."""
     traced = _activated("approximate")
     _refused_unchanged(traced, *_rules(traced), Activated(256, "approximate"), {"width": 256},
-                       r"act \(act of inp\) runs where the trace has act \(act of inp\)")
+                       r"act\.approximate: the target reads 'tanh', the base build 'none'")
 
 
 def test_a_module_setting_the_rule_reads_with_no_power_law_over_the_probes_is_refused():
@@ -548,3 +566,168 @@ def test_a_module_setting_the_rule_reads_differing_between_probes_is_refused():
     """The probes' forms are not compared with each other: the GELU rule's read of ``approximate`` is."""
     with pytest.raises(FrontendError, match=r"act\.approximate: a probe build reads 'tanh', the base build 'none'"):
         _activated("probes")
+
+
+class Leaky(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.conv = nn.Conv2d(width, width, 3, padding=1)
+
+    def forward(self, h):
+        self.inner = torch.relu(self.conv(h))
+        return h + self.inner
+
+
+class Slots(nn.Module):
+    """A residual stack whose blocks past depth 2 feed the next block an inner value ("leak"), or whose last slot holds
+    the third block's object again and is skipped ("shared")."""
+
+    def __init__(self, width, depth, wiring):
+        super().__init__()
+        self.stem, self.head = nn.Conv2d(3, width, 3, padding=1), nn.Conv2d(width, 3, 3, padding=1)
+        blocks = [Leaky(width) for _ in range(depth)]
+        if wiring == "shared" and depth > 2:
+            blocks[-1] = blocks[-2]
+        self.blocks = nn.ModuleList(blocks)
+        self.leak, self.skip = wiring == "leak" and depth > 2, wiring == "shared" and depth > 2
+
+    def forward(self, x):
+        h = self.stem(x)
+        for layer, block in enumerate(self.blocks[:-1] if self.skip else self.blocks):
+            out = block(h)
+            h = block.inner if self.leak else out
+        return self.head(h)
+
+
+@pytest.mark.parametrize("wiring, match", [
+    ("leak", r"blocks_1_conv \(blocks\.0\.conv of relu\) runs where the trace has blocks_0_conv \(blocks\.0\.conv "
+             r"of stem\)"),
+    ("shared", r"stack 'blocks' registers blocks \['3'\] its forward never runs")])
+def test_a_later_block_reads_the_traced_output_and_every_slot_runs(wiring, match):
+    """Past the traced depths a block may hand on its inner value rather than its output, or the stack may hold one
+    block object in two slots and run it once."""
+    traced = trace(lambda width, depth: Slots(width, depth, wiring), lambda _: (torch.randn(2, 3, 8, 8),), None,
+                   {"x": "BCHW"}, axes={"width": (8, 16), "depth": (1, 2)})
+    _refused_unchanged(traced, *_rules(traced), Slots(32, 4, wiring), {"width": 32, "depth": 4}, match)
+
+
+def test_a_target_with_a_hook_is_refused():
+    """A hook runs code the trace does not see."""
+    traced, derivation, rules = _denoiser(capped=False)
+    model = Denoiser(256, capped=False)
+    model.mid.register_forward_hook(lambda module, args, output: output * 2)
+    _refused_unchanged(traced, derivation, rules, model, {"width": 256}, r"mid: module hooks run code the trace does not")
+
+
+class Mixed(nn.Module):
+    """A convolution pair whose hidden map is weighted by a square table over its positions."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.inp, self.head = nn.Conv2d(3, width, 3, padding=1), nn.Conv2d(width, 3, 3, padding=1)
+        self.register_buffer("mix", torch.ones(8, 8))
+
+    def forward(self, x):
+        return self.head(torch.relu(self.inp(x)) * self.mix)
+
+
+def test_a_buffer_whose_layout_changed_after_a_passing_check_is_checked_again(monkeypatch):
+    """The cache holds only what the check verified: the same entries stored transposed are a new layout."""
+    traced = trace(Mixed, lambda _: (torch.randn(2, 3, 8, 8),), (16, 32), {"x": "BCHW"})
+    derivation, rules = _rules(traced)
+    model, scale = Mixed(64), {"width": 64}
+    _setup(traced, derivation, rules, model, scale, "param_groups")
+    checks = []
+    monkeypatch.setattr(type(traced), "_check_folds", lambda self, *args: checks.append(args))
+    _setup(traced, derivation, rules, model, scale, "param_groups")
+    model.mix = model.mix.t()
+    _setup(traced, derivation, rules, model, scale, "param_groups")
+    assert not model.mix.is_contiguous() and len(checks) == 1
+
+
+class Writing(Denoiser):
+    """The denoiser, its forward writing a parameter's storage in place (out of the traced graph)."""
+
+    def forward(self, x):
+        with torch.no_grad():
+            self.mid._parameters["weight"].add_(1.0)
+        return super().forward(x)
+
+
+@pytest.mark.parametrize("capped", [False, True])
+def test_a_forward_writing_a_parameter_leaves_the_target_as_it_was(capped):
+    """Setup traces and runs copies of the target's tensors, on the accepting path and the refusing one."""
+    traced = trace(lambda width: Writing(width, capped), lambda _: (torch.randn(2, 3, 8, 8),), (16, 32),
+                   {"x": "BCHW"}, check=False)
+    derivation, rules = _rules(traced)
+    model = Writing(256, capped)
+    if capped:
+        _refused_unchanged(traced, derivation, rules, model, {"width": 256}, r"mul: the target reads 0\.5")
+    else:
+        before = {name: value.clone() for name, value in model.state_dict().items()}
+        _setup(traced, derivation, rules, model, {"width": 256}, "param_groups")
+        assert all(torch.equal(model.state_dict()[name], value) for name, value in before.items())
+
+
+@pytest.mark.parametrize("consumer", ["offset", "scale"])
+def test_a_declared_buffer_family_carries_to_the_target(consumer):
+    """A growing offset table, or an eval batch norm's running variance, declared as a family the probes reproduce."""
+    from tensor_engine import BufferFamily
+
+    family = BufferFamily("linspace profile", lambda op, ctx: torch.linspace(1.0, 2.0, ctx.size(op.inputs[0].dims[-1])))
+
+    class Tabled(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj = nn.Linear(4, width)
+            if consumer == "offset":
+                self.register_buffer("table", torch.linspace(1.0, 2.0, width))
+                self.tensor_engine_buffer_families = {"table": family}
+            else:
+                self.norm = nn.BatchNorm1d(width).eval()
+                self.norm.running_var.copy_(torch.linspace(1.0, 2.0, width))
+                self.tensor_engine_buffer_families = {"norm.running_var": family}
+
+        def forward(self, x):
+            y = self.proj(x)
+            return y + self.table if consumer == "offset" else self.norm(y.transpose(1, 2)).transpose(1, 2)
+
+    traced = trace(Tabled, lambda _: (torch.randn(2, 3, 4),), (8, 16), {"x": "BTF"})
+    derivation, rules = _rules(traced)
+    for step in SETUP:
+        _setup(traced, derivation, rules, Tabled(64), {"width": 64}, step)
+
+
+class Sloped(nn.Module):
+    """An MLP with a functional leaky ReLU whose slope, and positions per example, may change past width 64."""
+
+    def __init__(self, width, change):
+        super().__init__()
+        late = width > 64
+        self.inp, self.head = nn.Linear(8, width), nn.Linear(width, 8)
+        self.slope = 0.5 if late and change == "slope" else 0.1
+        self.positions = 5 if late and change == "positions" else 4
+
+    def forward(self, x):
+        return self.head(F.leaky_relu(self.inp(x), negative_slope=self.slope))
+
+
+@pytest.mark.parametrize("change, match", [
+    ("slope", r"leaky_relu kwargs\.negative_slope: the target reads 0\.5, where the trace predicts 0\.1 "),
+    ("positions", r"the target reads 5, where the trace predicts 4 ")])
+def test_a_functional_option_or_a_position_count_off_its_law_is_refused(change, match):
+    """A function's keyword option is read off its call; the example's positions, a count the probes hold fixed."""
+    traced = trace(lambda width: Sloped(width, change), lambda m: (torch.randn(2, m.positions, 8),), (16, 32),
+                   {"x": "BTF"})
+    _refused_unchanged(traced, *_rules(traced), Sloped(256, change), {"width": 256}, match)
+
+
+def test_the_read_log_holds_each_reading_with_its_probe_values_and_law():
+    """The settings and options the builder read, as the probes hold them: the norm's eps, fixed; the slope, fixed;
+    the input projection's width, its first power."""
+    eps = trace(lambda width: Settings(width, "none"), lambda _: (torch.randn(4, 8),), (16, 32), {"x": "BF"}).reads
+    slope = trace(lambda width: Sloped(width, "none"), lambda m: (torch.randn(2, m.positions, 8),), (16, 32),
+                  {"x": "BTF"}).reads
+    assert ("norm.eps", (1e-05, 1e-05, 1e-05), Law((1e-05, 1e-05, 1e-05), {}, {})) in eps
+    assert ("leaky_relu kwargs.negative_slope", (0.1, 0.1, 0.1), Law((0.1, 0.1, 0.1), {}, {})) in slope
+    assert ("inp", (16, 32, 64), Law((16, 32, 64), {"width": Fraction(1)}, {})) in eps

@@ -93,10 +93,11 @@ class Law:
     def predicted(self, points: list[Mapping[str, float]], target: Mapping[str, float]) -> float:
         return self.values[0] * self.scale(target, points[0])
 
-    def holds(self, actual, points: list[Mapping[str, float]], target: Mapping[str, float]) -> bool:
+    def holds(self, actual, points: list[Mapping[str, float]], target: Mapping[str, float],
+              observed: Mapping[str, int] | None = None) -> bool:
         """Whether ``actual`` continues the law at ``target`` (integers exactly where the probes are an exact power,
-        else within one rounding; others to 1e-6, the trace's reading tolerance, up to a rounded extent's
-        rounding)."""
+        else within one rounding; others to 1e-6, the trace's reading tolerance, a rounded extent's power taken at
+        the extent the target is ``observed`` to have, else at any one rounding of it)."""
         if isinstance(actual, bool) or not isinstance(actual, numbers.Real):
             return False
         scales = [self.scale(point, points[0]) for point in (*points, target)]
@@ -111,8 +112,10 @@ class Law:
             return rounds_power_law((*self.values, actual), scales)
         exact = self.values[0] * math.prod((target[axis] / points[0][axis]) ** float(e)
                                            for axis, e in self.exponents.items() if axis not in self.rounded)
-        return any(math.isclose(actual, exact * math.prod(factors), rel_tol=1e-6) for factors in
-                   itertools.product(*(rounded.factors(target[axis]) for axis, rounded in self.rounded.items())))
+        observed = observed or {}
+        return any(math.isclose(actual, exact * math.prod(factors), rel_tol=1e-6) for factors in itertools.product(
+            *([(observed[axis] / rounded.extent[0]) ** rounded.power] if axis in observed else rounded.factors(
+                target[axis]) for axis, rounded in self.rounded.items())))
 
 
 @dataclass(frozen=True)
@@ -145,19 +148,10 @@ def qualified(value) -> str:
 
 
 def _configuration(gm: fx.GraphModule, node) -> Any:
-    """What a node reads besides its arguments: a module call its module's class and plain attributes, a scalar (0-d)
-    buffer its value."""
+    """What a module call runs besides its arguments: its module's class (the settings its rule reads are held to every
+    build by `_Builder.check_reads`)."""
     if node.op == "call_module":
-        module = gm.get_submodule(node.target)
-        return (qualified(parametrize.type_before_parametrizations(module)),
-                tuple(sorted((key, value) for key, value in vars(module).items()
-                             if not key.startswith("_") and key != "training")))
-    if node.op == "get_attr":
-        value = gm
-        for atom in node.target.split("."):
-            value = getattr(value, atom)
-        if isinstance(value, torch.Tensor) and not isinstance(value, nn.Parameter) and value.dim() == 0:
-            return value.item()
+        return qualified(parametrize.type_before_parametrizations(gm.get_submodule(node.target)))
     return None
 
 
@@ -208,6 +202,29 @@ def _reads(form) -> list[int]:
     if isinstance(form, Ref):
         return [form.index]
     return [k for item in form for k in _reads(item)] if isinstance(form, tuple) else []
+
+
+def _backs(form) -> list[Ref]:
+    if isinstance(form, Ref):
+        return [form] if form.kind == "back" else []
+    return [ref for item in form for ref in _backs(item)] if isinstance(form, tuple) else []
+
+
+def _outputs(base: tuple[Entry, ...]) -> dict[str, set[int]]:
+    """Per stack, the positions in the traced block of the operations read outside it: where a later block reads
+    the block before it."""
+    blocks: dict[tuple, list[int]] = {}
+    for k, entry in enumerate(base):
+        if entry.block is not None:
+            blocks.setdefault(entry.block, []).append(k)
+    position = {k: i for indices in blocks.values() for i, k in enumerate(indices)}
+    out: dict[str, set[int]] = {}
+    for entry in base:
+        for k in _reads(entry.form):
+            read = base[k].block
+            if read is not None and (entry.block is None or entry.block[0] != read[0]):
+                out.setdefault(read[0], set()).add(position[k])
+    return out
 
 
 def _same_block(first, other, stream: tuple[Ref, Ref]) -> bool:
@@ -263,6 +280,7 @@ def check(base: tuple[Entry, ...], target: list[Entry], streams: Mapping[tuple[s
 
     last = {block[0]: block for block in members}     # each stack's last block
     entered: dict[str, Ref] = {}       # per stack, where a later block's stream comes from
+    outputs = _outputs(base)
 
     def wired(stack, stream: tuple[Ref | None, Ref | None]) -> bool:
         """A later block's stream is one fixed node of the block before it, as its first block's is a node outside."""
@@ -278,9 +296,10 @@ def check(base: tuple[Entry, ...], target: list[Entry], streams: Mapping[tuple[s
             first = target[counterpart[k]]
             stream = tuple(block_ref(block, Ref("node", streams[block])) if block in streams else None
                            for block in (first.block, entry.block))
+            relative = _relative(entry.form, lambda ref: block_ref(entry.block, ref))
             same = wired(stack, stream) and _same_block(_relative(first.form, lambda ref: block_ref(first.block, ref)),
-                                                        _relative(entry.form, lambda ref: block_ref(entry.block, ref)),
-                                                        stream)
+                                                        relative, stream) \
+                and all(ref.index[0] == 1 and ref.index[1] in outputs.get(stack, ()) for ref in _backs(relative))
         else:
             same = _relative(entry.form, lambda ref: Ref("node", folded[ref.index])) == expected.form
         # a read of another stack must be of its last block

@@ -116,15 +116,17 @@ for _ in range(3):
 The base constants (`base_lr`, `base_eps`, ...) are the O(1) numbers the theory leaves open: tune them on a small
 model and reuse them at scale (section 3).
 
-`init_`, `apply_multipliers` and `param_groups` first check that the target's forward is the traced graph at its
-scale (`Traced.check_forward`). The FX trace of a copy must run the same operations, wired the same way, and run every
-registered stack block exactly once. The target, folded to one block per stack (one fold per distinct block, each
-running that block on copies of its tensors), is then built with the probe builds, and every value the builder
-consumes (a scalar computed from shapes, a buffer's value, a dropout's rate as the primitive reads it, a module's
-mode, a module setting its rule reads) must continue the probes' power law; `Traced.reads` logs each with its law. A target that is not (e.g. a gain capped past the traced widths) is refused
-before anything changes, naming the operation and both values. One example input is checked: a branch the forward
-takes only for other input shapes is not. A passing check is reused until the model's own state (attributes, buffers,
-hooks) or the scale changes.
+**Setup check.** `init_`, `apply_multipliers` and `param_groups` refuse, before changing anything, a target whose
+forward is not the traced graph at its scale (`Traced.check_forward`), naming the reading and both values. The builder
+reads the target only through logged views (`read_log`), so the check replays everything the coefficients rest on;
+`Traced.reads` logs each reading with its power law over the probes.
+
+- Checked: module parameters' shapes and layouts, buffers, attributes (private ones too) as the rules read them;
+  FX-visible operations, their wiring and arguments; every registered block run once; the globals the module's code
+  names directly.
+- Refused: hooks, tensors on the meta device, a reading with no power law over the probes.
+- Premise, not checked: Python side effects the forward reaches transitively, state behind closures, branches on
+  parameter values or on input shapes other than the example's.
 
 ### 1. Export the coefficients
 

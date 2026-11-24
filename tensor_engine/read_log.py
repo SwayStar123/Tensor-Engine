@@ -100,6 +100,9 @@ class _Kwargs(dict):
             self.note(key)
         return super().get(key, default)
 
+    def __iter__(self):        # overridden, so ``**kwargs`` and ``dict(kwargs)`` read through ``__getitem__``
+        return super().__iter__()
+
     def items(self):
         self.note(list(self.keys()))
         return super().items()
