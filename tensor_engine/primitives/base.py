@@ -526,11 +526,6 @@ class Primitive:
         `EXACT`, `AT_MOST`, `AT_LEAST`, or `UNIT` where it is not derived), None: no epsilon."""
         return None
 
-    def dtype_eps(self, op: Op, dtype=None) -> float | None:
-        """That epsilon where it is a dtype's machine epsilon (a default): ``dtype``'s, the traced one's without; None:
-        a fixed epsilon, the same in every run."""
-        return None
-
     def base_value(self, op: Op, bases: list[float | None]) -> float | None:
         """Its output's RMS at the base build per unit of the base constants the rules leave open, before its fused
         multiplier's base value, from its inputs' (``bases``, `declared_base`); None: its rule does not give it."""
@@ -553,7 +548,7 @@ class Primitive:
     def eps_statistic(self, op: Op, xs: list, w, ctx) -> tuple | None:
         """`eps_moment` executed (`validate.norm_eps_dominance`): (per entry of each statistic, the quantity the op adds
         its fixed epsilon to, in float64 from its executed inputs ``xs`` as recorded and used parameter ``w``; that
-        epsilon as traced (`dtype_eps`); the rounding floor at or below which a statistic is a zero one, per entry or
+        epsilon as traced (`default_eps`); the rounding floor at or below which a statistic is a zero one, per entry or
         0.0), None where `eps_moment` is. On a user's module ``w`` and ``ctx`` are None; a statistic that needs ``w``
         then raises `errors.UnsupportedMeasurementError`."""
         return None
@@ -1502,17 +1497,28 @@ def branch_stated(op: Op, d: Derivation) -> Stated | None:
     if found is None or not found[0].axes:
         return None
     read = ", ".join(f"{name}: {'not derived' if base is None else f'{base:g}'}" for name, base in bases.items())
-    eps = of(op).dtype_eps(op) if found[2] != UNIT else None
+    eps = default_eps(op) if found[2] != UNIT else None
     default = "" if eps is None else f" against its default epsilon at the traced dtype ({eps:g})"
     return floor_branch(op.output.name, floor_bound(op), f"its inputs' declared base values ({read}){default}")
+
+
+def default_eps(op: Op, dtype=None) -> float | None:
+    """``op``'s epsilon where it is a dtype's machine epsilon (attr ``default_eps``): ``dtype``'s, the traced one's
+    without; None: a fixed epsilon, the same in every run."""
+    if not op.attrs.get("default_eps"):
+        return None
+    if dtype is None:
+        return op.attrs["eps"]
+    import torch
+    return torch.finfo(dtype).eps
 
 
 def other_eps(op: Op, d: Derivation, dtype) -> str | None:
     """Why a run in ``dtype`` (None: the traced one) is off the branch ``op`` states (`branch_stated`): it executes
     another default epsilon than the one the base moment was read against. None: the same, or none was read."""
     from . import of
-    read = of(op).dtype_eps(op)
-    if dtype is None or read is None or (run := of(op).dtype_eps(op, dtype)) == read:
+    read = default_eps(op)
+    if dtype is None or read is None or (run := default_eps(op, dtype)) == read:
         return None
     found = of(op).eps_moment(op, [d.forward[t.name] for t in op.inputs], [declared_base(t) for t in op.inputs])
     if found[2] == UNIT:

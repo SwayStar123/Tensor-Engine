@@ -1092,7 +1092,9 @@ def test_a_default_eps_branch_is_neither_confirmed_nor_compared_in_another_dtype
         torch.set_default_dtype(torch.float32)
     resting = {key for key, c in other.items() if c.undetermined is not None}
     assert resting >= {("forward", "norm"), ("delta", "norm"), ("grad", "scaled"), ("param", "W_in")}
-    assert not resting & {("forward", "scaled"), ("delta", "scaled"), ("delta", "W_in")}
+    assert ("forward", "scaled") not in resting
+    # a step sized by its gradient (`Derivation.gradient_sized`) carries the mismatch on to its change rows
+    assert ({("delta", "scaled"), ("delta", "W_in")} <= resting) is ("W_in" in d.gradient_sized)
     assert all("torch.float64" in other[key].undetermined for key in resting)
     assert abs(other["forward", "norm"].measured - traced["forward", "norm"].engine) > 3 * SMALL_SIZES
     assert not off([c for c in other.values() if c.undetermined is None], SMALL_SIZES)
@@ -1128,7 +1130,8 @@ def _small_start_stream() -> Graph:
 
 def test_a_streams_base_value_is_not_its_starts():
     """Past block 0 the pre-norm reads the writes (moment ~1, not the start's 1e-8): the stream's base value is not
-    derived, the norm reads its eps-free branch to an end of unit magnitude (stated), and over blocks 1-3 its measured output slope is
+    derived, the norm reads its eps-free branch to an end of unit magnitude (stated), and over blocks 1-3 its measured
+    output slope is
     the derived one. A normalised residual's moment (it reads the write and the step) is not derived either."""
     import numpy as np
 
@@ -1139,7 +1142,8 @@ def test_a_streams_base_value_is_not_its_starts():
     assert declared_base(op.inputs[0]) is None and not floor_bound(op)
     (end,) = [c for c in d.crossovers["forward", "pre"] if c.tensor == "pre"]
     assert end.claim == FLOORED_DIVISOR and end.holds == "below" and end.unit == ("the moment's base value",)
-    assert end.crossover == pytest.approx(P402_EPS ** (1 / float(end.leading))) and UNIT_CROSSOVER_CONSTANT in end.stated
+    assert end.crossover == pytest.approx(P402_EPS ** (1 / float(end.leading)))
+    assert UNIT_CROSSOVER_CONSTANT in end.stated
     (branch,) = _branch(d)
     assert "is above its epsilon" in branch.statement and "s: not derived" in branch.statement
     rms = [[_rms(_rows(backward_pass(

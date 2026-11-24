@@ -532,8 +532,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     output norms, the gradient side and training (stated, `floor_attained`), then the rule model's `NormLower`.
     Base values: a floored norm over a growing count is read at E m, which needs its input's row moment to
     concentrate (a fixed-size random row upstream breaks it: lookup into 1 entry, a wide map, eps 1 executes 0.48-0.62
-    against 0.71). Default eps: `ShippedModel` runs float64, so `floor_branch` leaves a traced default-eps branch
-    unmeasured there (run it in the traced dtype); `validate.compare` trusts its caller's ``dtype``.
+    against 0.71); over a fixed count none is given even far above eps (readers fall to the unit reading). Default
+    eps: `ShippedModel` runs float64, so `floor_branch` leaves a traced default-eps branch unmeasured there (run it
+    in the traced dtype); `validate.compare` trusts its caller's ``dtype``.
   P42/P43/P49 (114c, 114f): open are the positions axis of `head-averaged scores`, the optimal k_t, the sharp
   T >= 2 score-convergence thresholds (P49 at beta = 2/3: gamma < 3/(4 zeta_T) vs failure from 3/(4T)), spread
   at the engine's derived keys rate past t = 2, and any `spread attention` discharge (data and loss facts).

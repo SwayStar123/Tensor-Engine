@@ -458,12 +458,6 @@ class Norm(Primitive):
         side = UNIT if base is None else AT_MOST if kind == "layer" else AT_LEAST if entries is None else EXACT
         return moment, floor_ratio(_against(op, _eps(op)) / (entries or 1), 1.0 if base is None else base), side
 
-    def dtype_eps(self, op, dtype=None):
-        if not op.attrs.get("default_eps"):
-            return None
-        import torch
-        return op.attrs["eps"] if dtype is None else torch.finfo(dtype).eps
-
     def base_value(self, op, bases):
         """c (m / D^2)^1/2 at the input's base value, an l2 norm's over its root entry count: c a gain starting at 1
         (`unit_start`) times the constant one. A centred statistic's value is not derived, nor a floored one's over a

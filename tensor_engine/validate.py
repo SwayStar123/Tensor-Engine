@@ -894,7 +894,7 @@ def _off_branch(d: Derivation, axis: str, dtype) -> dict[tuple[str, str], tuple[
             moment = of(op).eps_moment(op, [d.forward[t.name] for t in op.inputs], [None] * len(op.inputs))[0]
             if moment.get(axis) != 0:
                 own["forward", op.output.name] = (f"{op.output.name}: {why}",)
-    return rests_on(d.graph, own, d.assumptions)
+    return rests_on(d.graph, own, d.assumptions, d.gradient_sized)
 
 
 def conformance(graph, optimizer, axis: str, ratios=DEFAULT_RATIOS, base: dict | None = None,

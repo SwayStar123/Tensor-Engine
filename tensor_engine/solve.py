@@ -400,6 +400,8 @@ class Derivation(DesiderataReport):
     # equal to ``forward``: its scale is attained at init. Empty for an evaluation
     attained_forward: dict[str, Mono] = field(default_factory=dict)
     row_floors: object | None = field(default=None, repr=False, compare=False)     # `measurable.rows`' memo
+    # the stepped parameters a coefficient of whose step is read from the gradient's scale (`_use_crossovers`)
+    gradient_sized: frozenset[str] = frozenset()
     claims_read: frozenset[str] = frozenset()   # the claims the derivation computed from (`claims_computed`)
     # input-capture certificates of the parameters whose transform states the capture lr contract (`capture`)
     capture: dict = field(default_factory=dict)
@@ -3683,9 +3685,9 @@ def _use_crossovers(d: Derivation, optimizer, geometry) -> dict[str, tuple[State
             d.crossovers[key] = _union(d.crossovers.get(key, ()), found)
     floored = {key: kept for key, found in d.crossovers.items()
                if (kept := tuple(c for c in found if c.claim == crossover.FLOORED_DIVISOR))}
-    sized = {name for name, p in d.graph.params.items()
-             if p.trainable and gradient_coefficients(d, optimizer, geometry, name)}
-    for key, found in rests_on(d.graph, floored, d.assumptions, sized).items():
+    d.gradient_sized = frozenset(name for name, p in d.graph.params.items()
+                                 if p.trainable and gradient_coefficients(d, optimizer, geometry, name))
+    for key, found in rests_on(d.graph, floored, d.assumptions, d.gradient_sized).items():
         d.crossovers[key] = _union(d.crossovers.get(key, ()), found)
     return {name: reading.stated for name, reading in readings.items()}
 
