@@ -474,5 +474,15 @@ def test_the_ceiling_brackets_every_cotangent_law_at_init():
             low, high = law.span if law.span is not None else (law.inverse - law.error, law.inverse + law.error)
             assert top.bracket[0] <= low and high <= top.bracket[1], (batch, seq)
         assert p.max() <= top.bracket[1]
+    assert ep.ceiling(4, 16, [1 / 64] * 64).bracket == ep.ceiling(4, 16, vocab=64).bracket
     with pytest.raises(ValueError, match="exactly one"):
         ep.ceiling(1, 4)
+
+
+def test_the_ceilings_tail_sum_over_many_chunks_bounds_the_drawn_maximum():
+    """At T = 4096 over 4 ids the union bound's sum runs over several CHUNKs and stops on its truncation bound: it is
+    at least the mean of 200,000 multinomial draws' c_max (less 4 standard errors) and at least T p_max."""
+    p = np.array([0.5, 0.2, 0.2, 0.1])
+    top = ep.ceiling(1, 4096, list(p)).bracket[1] * 4096
+    drawn = np.random.default_rng(5).multinomial(4096, p, size=200_000).max(1)
+    assert top >= drawn.mean() - 4 * drawn.std() / math.sqrt(drawn.size) and top >= 4096 * p.max()

@@ -294,6 +294,22 @@ def _law(p, name: str) -> np.ndarray:
     return p / math.fsum(p)
 
 
+def _ids(batch: int, seq_len: int, tokens, vocab) -> tuple:
+    """(T, the ids' law, its distinct probabilities and their multiplicities, its description) of a lookup's uses."""
+    if not all(isinstance(x, int) and x >= 1 for x in (batch, seq_len)):
+        raise ValueError(f"batch {batch!r} and seq_len {seq_len!r} must be positive ints")
+    if (tokens is None) == (vocab is None):
+        raise ValueError("give exactly one of tokens (a unigram law) and vocab (uniform ids)")
+    if tokens is None:
+        if not isinstance(vocab, int) or vocab < 1:
+            raise ValueError(f"vocab = {vocab!r} must be a positive int")
+        return (batch * seq_len, np.full(vocab, 1 / vocab), np.array([1 / vocab]), np.array([vocab]),
+                f"token ids uniform over {vocab}")
+    p = _law(tokens, "tokens")
+    probs, counts = np.unique(p[p > 0], return_counts=True)
+    return batch * seq_len, p, probs, counts, f"token ids of a given unigram law over {p.size} ids"
+
+
 def collisions(batch: int, seq_len: int, tokens: Sequence[float] | None = None, *, vocab: int | None = None,
                targets: Sequence[float] | None = None, successors=None) -> EffectivePositions:
     """P_eff of a read whose input is a function of its own use's token id alone (i.i.d. standard Gaussian coordinates
@@ -315,23 +331,9 @@ def collisions(batch: int, seq_len: int, tokens: Sequence[float] | None = None, 
     read as the bracket, or with a shared mean `_poissonized`'s, which decides nothing. A point-mass target law
     (sigma^2 = 0) shares the whole cotangent: D_v = c_v M, the ratio sum c^3 / sum c^2 given the counts.
     ``successors``: targets depending on the id, by `_successor_closure` (needs ``targets``)."""
-    if not all(isinstance(x, int) and x >= 1 for x in (batch, seq_len)):
-        raise ValueError(f"batch {batch!r} and seq_len {seq_len!r} must be positive ints")
-    total = batch * seq_len
-    if (tokens is None) == (vocab is None):
-        raise ValueError("give exactly one of tokens (a unigram law) and vocab (uniform ids)")
-    if tokens is None:
-        if not isinstance(vocab, int) or vocab < 1:
-            raise ValueError(f"vocab = {vocab!r} must be a positive int")
-        probs, counts = np.array([1 / vocab]), np.array([vocab])
-        law = f"token ids uniform over {vocab}"
-    else:
-        p = _law(tokens, "tokens")
-        probs, counts = np.unique(p[p > 0], return_counts=True)
-        law = f"token ids of a given unigram law over {p.size} ids"
+    total, p, probs, counts, law = _ids(batch, seq_len, tokens, vocab)
     if successors is not None:
-        return _successor_closure(batch, seq_len, np.full(vocab, 1 / vocab) if tokens is None else p, targets,
-                                  successors, law)
+        return _successor_closure(batch, seq_len, p, targets, successors, law)
     beta, white = 0.0, 1.0
     cotangents = "cotangents independent equal-variance Gaussians across uses"
     if targets is not None:
@@ -381,7 +383,7 @@ def collisions(batch: int, seq_len: int, tokens: Sequence[float] | None = None, 
                    "lower Jensen over the other ids' energy")
     stated = (read, Stated("token law", law), INDEPENDENT_TOKENS, SIGN_LAW, Stated("collision P_eff method", method))
     return EffectivePositions(float(inverse), stated, float(error), (lower, upper) if bracketed else None,
-                              total == 1 or cost <= EXACT_BUDGET, IdScope(vocab or p.size, total), bounded=True)
+                              total == 1 or cost <= EXACT_BUDGET, IdScope(p.size, total), bounded=True)
 
 
 def ceiling(batch: int, seq_len: int, tokens: Sequence[float] | None = None, *, vocab: int | None = None
@@ -390,20 +392,11 @@ def ceiling(batch: int, seq_len: int, tokens: Sequence[float] | None = None, *, 
     law independent of the fresh table, 1/P_eff = E[sum_u c_u a_u^2 / (T sum_u a_u^2)], a_u id u's summed cotangent,
     lies in [1/T, E c_max / T]. E c_max is bounded above by sum_k min(1, sum_v P(c_v >= k)) over the multinomial
     counts (a union bound, exact binomial tails); the value is the bracket, deciding no side inside it."""
-    if not all(isinstance(x, int) and x >= 1 for x in (batch, seq_len)):
-        raise ValueError(f"batch {batch!r} and seq_len {seq_len!r} must be positive ints")
-    if (tokens is None) == (vocab is None):
-        raise ValueError("give exactly one of tokens (a unigram law) and vocab (uniform ids)")
-    if tokens is None:
-        if not isinstance(vocab, int) or vocab < 1:
-            raise ValueError(f"vocab = {vocab!r} must be a positive int")
-        probs, counts, ids = np.array([1 / vocab]), np.array([vocab]), vocab
-    else:
-        p = _law(tokens, "tokens")
-        probs, counts = np.unique(p[p > 0], return_counts=True)
-        ids = p.size
-    total = batch * seq_len
-    tail = lambda k: float(counts @ binom.sf(k - 1, total, probs))     # sum_v P(c_v >= k), decreasing in k
+    total, p, probs, counts, law = _ids(batch, seq_len, tokens, vocab)
+
+    def tail(k):
+        """sum_v P(c_v >= k), decreasing in k."""
+        return float(counts @ binom.sf(k - 1, total, probs))
     low, high = 1, total + 1                                             # tail(low) >= 1 > tail(high) (or high = T + 1)
     while high - low > 1:
         mid = (low + high) // 2
@@ -417,18 +410,17 @@ def ceiling(batch: int, seq_len: int, tokens: Sequence[float] | None = None, *, 
         if k <= total and (rest := (total - k + 1) * float(terms[-1])) <= TAIL * most:
             most += rest
             break
-    law = (f"token ids uniform over {vocab}" if tokens is None else f"token ids of a given unigram law over {ids} ids")
     read = Stated("token-collision read",
                   "applied only where its scope holds by structure (`effective_positions._lookup`, `IdScope`, "
                   "Gaussian input by `Primitive.law`), at init; any cotangent law independent of the table")
     method = Stated("collision P_eff ceiling",
-                    f"certified bracket [1/T, E c_max / T] = [{1 / total:.8g}, {most / total:.8g}] on 1/P_eff "
+                    f"certified bracket (up to the binomial tails' rounding) [1/T, E c_max / T] = [{1 / total:.8g}, {most / total:.8g}] on 1/P_eff "
                     "(sum_u c_u a_u^2 <= c_max sum_u a_u^2 and >= sum_u a_u^2 for every cotangent; E c_max by the "
                     "union bound on the binomial tails); the value is its midpoint, deciding no side")
     bracket = (1 / total, min(most / total, 1.0))
     return EffectivePositions(sum(bracket) / 2, (read, Stated("token law", f"{law}, T = {batch} x {seq_len} = "
                                                                f"{total} uses"), INDEPENDENT_TOKENS, SIGN_LAW, method),
-                              (bracket[1] - bracket[0]) / 2, bracket, certified=False, scope=IdScope(ids, total),
+                              (bracket[1] - bracket[0]) / 2, bracket, certified=False, scope=IdScope(p.size, total),
                               bounded=True)
 
 
