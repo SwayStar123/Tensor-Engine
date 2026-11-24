@@ -683,6 +683,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Metamorphic gap (d) is closed on master: a conv bias before BatchNorm stays unstepped through a double transpose](findings_log.md#2026-11-24--metamorphic-gap-d-is-closed-on-master-a-conv-bias-before-batchnorm-stays-unstepped-through-a-double-transpose)
 - [Metamorphic rewrites: seven structure-reading gaps, fused slices equal up to exact rescalings](findings_log.md#2026-11-23--metamorphic-rewrites-seven-structure-reading-gaps-fused-slices-equal-up-to-exact-rescalings)
 - [Adam eps along duration: Complete(d)P's sqrt(D) is Malladi's batch rule, a differing assumption](findings_log.md#2026-11-23--adam-eps-along-duration-completedps-sqrtd-is-malladis-batch-rule-a-differing-assumption)
 - [The fuzzer's two-sided band re-pinned to the calibrated 0.18; on train v43 both bands re-select far wider](findings_log.md#2026-11-22--the-fuzzers-two-sided-band-re-pinned-to-the-calibrated-018-on-train-v43-both-bands-re-select-far-wider)

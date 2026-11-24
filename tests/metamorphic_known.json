@@ -4,39 +4,6 @@
    "finding": "e",
    "refused": "unflatten_5: reshape changes the features of a tensor whose positions come from a conv or flatten (a recorded physical layout ['batch', 'feat']); splitting its features needs a redistribution rule"
   },
-  "cnn|identity_transpose2": {
-   "finding": "d",
-   "mismatches": [
-    ["conv1.bias", "conv1.bias", "mup", "eps", "None", "n^-1"],
-    ["conv1.bias", "conv1.bias", "mup", "lr", "None", "1"],
-    ["conv1.bias", "conv1.bias", "mup", "one_minus_beta1", "None", "1"],
-    ["conv1.bias", "conv1.bias", "mup", "one_minus_beta2", "None", "1"],
-    ["conv1.bias", "conv1.bias", "mup", "plain_step", "False", "True"],
-    ["conv1.bias", "conv1.bias", "mup", "status", "Status.UNSTEPPED", "Status.STEPPED"],
-    ["conv1.bias", "conv1.bias", "mup", "weight_decay", "None", "1"],
-    ["conv1.bias", "conv1.bias", "unit", "eps", "None", "n^-1"],
-    ["conv1.bias", "conv1.bias", "unit", "lr", "None", "1"],
-    ["conv1.bias", "conv1.bias", "unit", "one_minus_beta1", "None", "1"],
-    ["conv1.bias", "conv1.bias", "unit", "one_minus_beta2", "None", "1"],
-    ["conv1.bias", "conv1.bias", "unit", "plain_step", "False", "True"],
-    ["conv1.bias", "conv1.bias", "unit", "status", "Status.UNSTEPPED", "Status.STEPPED"],
-    ["conv1.bias", "conv1.bias", "unit", "weight_decay", "None", "1"],
-    ["conv2.bias", "conv2.bias", "mup", "eps", "None", "n^-1"],
-    ["conv2.bias", "conv2.bias", "mup", "lr", "None", "1"],
-    ["conv2.bias", "conv2.bias", "mup", "one_minus_beta1", "None", "1"],
-    ["conv2.bias", "conv2.bias", "mup", "one_minus_beta2", "None", "1"],
-    ["conv2.bias", "conv2.bias", "mup", "plain_step", "False", "True"],
-    ["conv2.bias", "conv2.bias", "mup", "status", "Status.UNSTEPPED", "Status.STEPPED"],
-    ["conv2.bias", "conv2.bias", "mup", "weight_decay", "None", "1"],
-    ["conv2.bias", "conv2.bias", "unit", "eps", "None", "n^-1"],
-    ["conv2.bias", "conv2.bias", "unit", "lr", "None", "1"],
-    ["conv2.bias", "conv2.bias", "unit", "one_minus_beta1", "None", "1"],
-    ["conv2.bias", "conv2.bias", "unit", "one_minus_beta2", "None", "1"],
-    ["conv2.bias", "conv2.bias", "unit", "plain_step", "False", "True"],
-    ["conv2.bias", "conv2.bias", "unit", "status", "Status.UNSTEPPED", "Status.STEPPED"],
-    ["conv2.bias", "conv2.bias", "unit", "weight_decay", "None", "1"]
-   ]
-  },
   "gpt_tied|identity_between_modules": {
    "finding": "a",
    "refused": "stack 'h': repeated block connections are not sequential"

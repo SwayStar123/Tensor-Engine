@@ -1382,8 +1382,8 @@ theorem adapted_readout (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : R
     apply tendsto_pi_nhds.mpr
     intro b
     exact tendsto_pi_nhds.mp (hw (e.symm b).1.val (e.symm b).1.isLt) (e.symm b).2
-  have had := nexort_ae P K hZ (θ := fun n ω => pack (γ n ω)) (c₀ := pack γ₀) hθ
-  have hfix := nexort_ae P K hZ (θ := fun _ _ => pack γ₀) (c₀ := pack γ₀)
+  have had := nexort_ae_readout P K hZ (θ := fun n ω => pack (γ n ω)) (c₀ := pack γ₀) hθ
+  have hfix := nexort_ae_readout P K hZ (θ := fun _ _ => pack γ₀) (c₀ := pack γ₀)
     (ae_of_all μ fun _ => tendsto_const_nhds)
   filter_upwards [had, hfix, (A γ₀ t q).ae Z hZ] with ω ha hb hc
   have hk : P.encoded.ketAvg f (pack γ₀) = (A γ₀ t q).ket := by

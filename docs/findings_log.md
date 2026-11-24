@@ -3,6 +3,12 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-24 — Metamorphic gap (d) is closed on master: a conv bias before BatchNorm stays unstepped through a double transpose
+
+On train v44 (master 36fae2e31 + #420) `cnn` / `identity_transpose2` finds no mismatch: the rewritten conv biases read
+`UNSTEPPED` like the original's, so the pinned entry is gone from `tests/metamorphic_known.json`. At #420's own head
+(base 10bb50fd5) the pair still mismatched; a master change after that base closed it.
+
 ## 2026-11-22 — The fuzzer's two-sided band re-pinned to the calibrated 0.18; on train v43 both bands re-select far wider
 
 On master 3e44c256d `gate.calibrate` selects the two-sided band 0.18 (stored 0.23) and `understate.reselect` the over band

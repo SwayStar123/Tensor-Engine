@@ -1834,7 +1834,7 @@ private theorem trainingReadout_ae (A : TrainingReadout H d B) {c : ℕ → Rows
       atTop (𝓝 (A.P.encoded.ketAvg (fun row => row A.coord) c₀)) := by
   obtain ⟨L,k,h⟩ := Blocks.PLx.coord A.coord
   have hZ := fun n => measurePreserving_eval_infinitePi (primitiveLaw H (d+1)) n
-  exact (nexort_ae A.P A.K hZ (θ := fun n _ => c n) (ae_of_all _ fun _ => hc)).mono
+  exact (nexort_ae_readout A.P A.K hZ (θ := fun n _ => c n) (ae_of_all _ fun _ => hc)).mono
     fun _ hz => hz _ L k h
 
 /-- The nonnegative row test contains the two readout factors and the normalized prefix increment. -/
@@ -2326,7 +2326,7 @@ private theorem cutoff_row_bound {J : ℕ} (P : PrimitiveProgram H (d+1) J) (k :
   let v := P.encoded.ketAvg F 0
   have hZ := fun n => measurePreserving_eval_infinitePi (primitiveLaw H (d+1)) n
   obtain ⟨L,m,hF⟩ := Programs.NoRank.pl_normPow (k+k) (q+1)
-  filter_upwards [nexort_ae P k hZ (θ := fun n z => c n (z n)) hc] with z hz
+  filter_upwards [nexort_ae_readout P k hZ (θ := fun n z => c n (z n)) hc] with z hz
   have hlim := (hz F L m hF).eventually (Iio_mem_nhds (show v < v+1 by linarith))
   filter_upwards [hlim, tendsto_natCast_atTop_atTop.eventually_ge_atTop (v+1),
     eventually_ge_atTop (1 : ℕ)] with n hn hv hwidth i

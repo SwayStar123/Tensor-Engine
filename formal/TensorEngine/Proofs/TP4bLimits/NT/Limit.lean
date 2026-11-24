@@ -38,7 +38,7 @@ theorem Readout.ae (A : Readout H d) {S : Type*} [MeasurableSpace S] {μ : Measu
     (hZ : ∀ n, MeasurePreserving (Z n) μ (primitiveLaw H (d+1) n)) :
     ∀ᵐ ω ∂μ, Tendsto (fun n => A.eval (Z n ω)) atTop (𝓝 A.ket) := by
   obtain ⟨C,p,h⟩ := A.regular
-  have ha := nexort_ae A.program A.K hZ (θ := fun _ _ => 0) (c₀ := 0)
+  have ha := nexort_ae_readout A.program A.K hZ (θ := fun _ _ => 0) (c₀ := 0)
     (ae_of_all μ fun _ => tendsto_const_nhds)
   exact ha.mono fun _ hw => hw A.test C p h
 
