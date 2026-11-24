@@ -3,6 +3,20 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-24 — A multi-stream mixing's own gradient is a bound on every stream, not only from exact copies
+
+DeepSeek-V4.1's decoder rows `grad sinkhorn_2`, `grad sinkhorn_3` (depth, init reading) were asserted L^0 two-sided;
+measured on the shipped release path, 16 seeds, depths 4..32: bulk and pooled L^-0.50 ± 0.02, last block L^-0.98.
+- Cause: `COEFFICIENT_GRADIENT` reads dM_jk = <X_j, g'_k> as independent factors. Exactly, <M, dM> = <X', g'> − c · dc
+  (X' = MᵀX + c b), and every later reader being degree 0 in the stream, <M_l, dM_l> = −Σ_{l' ≥ l} c_l' · dc_l'. In
+  consensus dM is source-constant, that sum over n: orthogonal at init (Θ(L^-1) terms, L^-1/2 bulk, L^-1 last blocks).
+- `HyperResidual.unattained_inputs` cut the edge only where the stream starts as an exact broadcast, so a stack
+  continuing another's streams was asserted. A start apart is in consensus past the first blocks too
+  (`STREAM_CONSENSUS`): one stack on a graph input per stream, `validate.measure`, 16 seeds, depths 4..64, reads
+  L^-0.50 ± 0.01 (on copies −0.50 ± 0.02). The edge is now cut for every multi-stream residual.
+- Moved: bound marks only (`grad` of the mixing `upper`, `unattained_grads`); no rule, gradient or change exponent.
+- Open (todo, "Frontier primitives"): the exponent itself; the coherent training reading (L^0) and the width axis are
+  unmeasured.
 ## 2026-11-20 — A plain norm stack's final gain and small vocabularies miss the executed first step
 
 `tests/test_first_step_mhc.py` `norm_stack` (embed → norm → MLP → norm → head, no streams), 48 hashed seeds: ln_f's

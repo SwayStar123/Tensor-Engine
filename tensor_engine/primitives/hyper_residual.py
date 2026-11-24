@@ -210,12 +210,12 @@ class HyperResidual(Primitive):
                             if gradient_formed(op, d, i))
 
     def unattained_inputs(self, op, claim, graph):
-        """claims.COEFFICIENT_GRADIENT is not known attained for the mixing's gradient where the streams start as copies
-        of one input (its `unattained`); the write's reads the branch, not a copy."""
-        from .. import copies
+        """claims.COEFFICIENT_GRADIENT is an upper bound for the mixing's gradient (its `unattained`): past the first
+        blocks the streams are in consensus whatever they start as (`STREAM_CONSENSUS`, stated for every mixing the
+        builder accepts), so the edge is cut on no further condition; the write's reads the branch, not a stream."""
         if claim.name != COEFFICIENT_GRADIENT.name:
             return super().unattained_inputs(op, claim, graph)
-        return frozenset({1}) if 0 in copies.exact_axes(graph).get(op.attrs["stream"], frozenset()) else frozenset()
+        return frozenset({1})
 
     def copy_flow(self, op, copies, shared):
         """out_k = sum_j M_jk X_j + c_k b. The streams (axis 0) are identical when the write is and either the mixing

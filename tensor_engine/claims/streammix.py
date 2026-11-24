@@ -83,12 +83,14 @@ COEFFICIENT_GRADIENT = Claim(
            (("grad", F(1)), ("count", F(1, 2)), ("noise", F(1)), ("factor", F(1)))),
     counts=("count",),                  # the coherent term is a Cauchy-Schwarz bound: no constants
     terms_kind="bound",
-    unattained=("the mean term is Cauchy-Schwarz's bound, attained only where g aligns with the vector's mean. For a "
-                "multi-stream mixing over streams that start as copies of one input the gradient is source-constant, "
-                "<g_k, x>, a direction the mixing's fixed column sums leave without effect: no argument gives the "
-                "alignment, and it is measured absent (L^-1/2 below the exponent along depth, `hyper_residual`'s "
-                "case). Not derived: Cauchy-Schwarz plus that measurement. Where a use fails is its primitive's "
-                "`unattained_inputs`"),
+    unattained=("the mean term is Cauchy-Schwarz's bound, attained only where g aligns with the vector's mean, and g "
+                "is not independent of the vector for a multi-stream mixing M: <M, dM> = <X', g'> - sum_k c_k dc_k "
+                "exactly (X' = M^T X + c b), and where every later reader of the stream is degree 0 in it <X', g'> is "
+                "the next block's <M, dM> + c . dc, so <M, dM> is minus the write alignments c . dc summed over the "
+                "later blocks. On streams in consensus dM is source-constant, that sum over the stream count: "
+                "orthogonal over blocks at init (L^-1/2 below the exponent along depth, L^-1 in the last blocks; "
+                "measured), coherent in training. Not a rule (docs/todo.md): the exponent stays the bound. Where a use "
+                "fails is its primitive's `unattained_inputs`"),
     lean_identity=PROBABILITY + """
   (K : ℕ) (s σ : ℝ) (g μ : Fin K → ℝ) (ξ : Fin K → Ω → ℝ),
   (∀ c, MemLp (ξ c) 2) →

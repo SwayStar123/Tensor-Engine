@@ -635,6 +635,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     projection's gap-0 slices miss the base rule by ~0.1 along depth; `validate` cannot measure an embedding under
     Balanced. SOAP (eigenbasis rotation) and HyperP (tangent projection) couple rows: no share. V4.1's own step on
     the projection is `UnitRMS`, which declares none: forward the inner's `row_blocks` for `scalar_multiple` wrappers.
+  - the mixing's own gradient (findings 2026-11-24) is bounded, not derived. Its value in consensus: max(the
+    source-centred part, `copy_backward`'s; the write's gradient times the write, summed over the later blocks:
+    orthogonal at init, L^-1/2, coherent in training, L^0), L^-1 in the last blocks before a reader not degree 0.
+    Missing: a claim for <M, dM> = <X', g'> − c · dc with its Lean proof; the degree-0 premise read off every later
+    reader's `Primitive.rescaling`; the later stacks' writes in the sum; the cotangent's consensus; a last-block
+    reading (the typical layer has none); an executed gate (middle and last block, L^0 and L^-1 as detectors, depths
+    past 2..8). A fixed-depth stack on streams apart may attain the bound: unmeasured, kept a bound.
   - stream least fixed points (task 98; gradients too since 2026-11-19, `fixpoint` rule and Bekić in Lean): a jump
     (DeepSeek-V4.1's mHC gain (n/L)^(1/2) under a cap) has no scale and no least scale bound; its exact form is a
     value per relatively open cell of the ray cone, which every downstream rule and LP would have to carry (findings
