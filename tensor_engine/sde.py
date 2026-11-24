@@ -1262,6 +1262,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
         moment_error = (f"transform {name}: its weight-relative step reads RMS(W) at the init's scale, but the "
                         f"displacement {scale.displacement} may outgrow it (`RELATIVE_WEIGHT_SCALE`)")
     joint_match = not (moment_error or declared_response or drift_only)
+    unasserted = None
     if moment_error:
         unknown = Undetermined(moment_error)
         lr = decay = unknown
@@ -1271,7 +1272,6 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     else:
         lr_inputs = dict(horizon=horizon, response=m, displacement=scale.displacement)
         shift = Mono()
-        unasserted = None
         lr = SDE_HORIZON_RESPONSE.exponent(**lr_inputs, duration_shift=shift)[0]
         if joint_match:
             effective = lr + gain - scale.displacement
