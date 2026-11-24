@@ -9,13 +9,17 @@ All 21 new engine losses of wave 7 (`cl-blind-w7`, `results/blind/W7_findings/`)
 measured value, each class's repro is a regression test, and no other coefficient of the 13 frozen cases moves.
 - **N1 (vae, 12 cells).** A tensor's gradient was the max over its consumers' contributions, so a small-init head whose
   two loss paths cancel at u = 0 (the KL's 1 + u − e^u) read Θ(1) at init where the sum is ~u: eps n^-1 on the encoder
-  body, measured n^-3/2. The entrywise ops after a vanishing tensor (`entrywise_cones`) now send it Σ_e φ_e'(u) g_e,
-  φ_e'(u) ~ u^k at the first nonzero derivative at 0, evaluated on the ops' executors (exact zeros only; a rounding
-  miss reads the max). VAE: encoder body n^-3/2, `encoder.logvar.*` n^-1/2, as measured; `u − tanh(u)` reads order 2
+  body, measured n^-3/2. The entrywise ops after a vanishing tensor (`entrywise_cones`) now send it Σ_e d_e(u) g_e,
+  d_e(u) ~ u^k at the first nonzero coefficient of the executed pullback d_e, composed exactly from per-primitive
+  `jet` rules (activations' stated rational Taylor coefficients; a stop-gradient's path carries none); where no rule
+  expands it, the max is kept and stated (`uncancelled entrywise paths`). A float evaluation was refuted in review:
+  u ((u + 2^53) + 1 − 2^53) rounds its order-0 term away, u u.detach() + u³ reads order 2 for the executed 1.
+  VAE: encoder body n^-3/2, `encoder.logvar.*` n^-1/2, as measured; `u − tanh(u)` reads order 2
   (n^-2, measured −2.00). Depth, batch and duration factors of these cells are unverified.
 - **N2 (vit_ls_soap, 2 cells).** `Rotated` declared no row-block share, so `solve.eps_readings` sized SOAP's fused qkv
   eps on its query rows (n^-1/4); two-sided unblocked SOAP's step is G h(GᵀG) under `EIGENBASIS_DIAGONAL_GRADIENT`
-  (`RowBlocks.SPANNED`), its eps the whole matrix's: n^1/4 (measured +0.29).
+  (`RowBlocks.SPANNED`), its eps the whole matrix's: n^1/4 (measured +0.29). Declared only where that premise is
+  stated: a spread's off-diagonal mass can turn a rank-one gradient's left direction.
 - **N3 (three ViT cases, 6 of 7 cells).** Every position of a tensor carried one gradient scale, so with a class-token
   read the patch embedding inherited the stream's identity-path L^0, though only the L branch reads (1/L each,
   independent at init) reach the positions the loss does not read: L^-1/2. The sweep now tracks the positions the loss
