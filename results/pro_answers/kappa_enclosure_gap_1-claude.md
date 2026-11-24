@@ -1,8 +1,8 @@
 # Gap 1: proofs (Lemma G1 a–e)
 
-Scripts and logs: `/tmp/claude-0/gaps/work/gap1_numerics.py`, `gap1_numerics.log` (mpmath.iv, 60 digits,
+Scripts and logs: `results/pro_answers/kappa_limit_direct_referee.d/gaps/work/gap1_numerics.py`, `gap1_numerics.log` (mpmath.iv, 60 digits,
 outward-rounded intervals; every number below is the upper end of a printed interval, rounded up).
-Source check: Maurer & Pontil 2009 (arXiv 0907.3740, `work/mp2009.pdf`, text `work/mp.txt`).
+Source check: Maurer & Pontil 2009 (arXiv 0907.3740, `Maurer & Pontil 2009 (arXiv:0907.3740)`, text `work/mp.txt`).
 
 | part | status |
 |---|---|

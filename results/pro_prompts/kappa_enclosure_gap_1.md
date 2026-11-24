@@ -69,7 +69,8 @@ sampled quantity (z, E Z^2, targets, strata), the true limit lies in the compute
 Let G = {|q_{h,t}|^2 >= 16 and |k_t|^2 >= 16 for all heads h and positions t} (the 320 chi^2_64 norms).
 
 **Lemma G1.** For every correlation matrix C^, radii e with rho = max|e| and every entry (u, v):
-(a) (pathwise, on G) 0 <= Z_uv(e; X, C^) <= B(rho) with B explicit (the reference value is about 37 rho (1 + rho);
+(a) (pathwise, on G) 0 <= Z_uv(e; X, C^) <= B(rho) with B explicit (proved: 26 rho + 56 rho^2 for C^ PSD,
+    58 rho + 56 rho^2 without; the swarm's "about 37 rho (1 + rho)" holds only for rho <= 11/19;
     derive the constant from the definition of Z and the pathwise facts sum_s A_us = 1, |k~| = |q~| = 8,
     |P_x y| <= |y|, |g_ua| <= 8/|k_a|, sum_s |D_us| <= 8/|q_u|);
 (b) (moments) E_{C^}[Z_uv^2] <= M2(rho) with M2 explicit, using E[(64/chi^2_64)^p] = 32^p Gamma(32 - p)/Gamma(32) for

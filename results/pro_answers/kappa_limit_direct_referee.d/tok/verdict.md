@@ -1,5 +1,5 @@
 # Referee verdict: tok.weight claims T1-T14 (master 36fae2e)
-Scripts and logs: /tmp/claude-0/ref/tok/ (t1_exec.py/.log, t5_mc.py + t5_{attention,gdn,kda}.log, t2_engine.py + t2_*.raw, t10.py)
+Scripts and logs: results/pro_answers/kappa_limit_direct_referee.d/tok/ (t1_exec.py/.log, t5_mc.py + t5_{attention,gdn,kda}.log, t2_engine.py + t2_*.raw, t10.py)
 
 | claim | verdict | evidence |
 |---|---|---|

@@ -82,11 +82,12 @@ normalisation q~ = q / sqrt(|q|^2/64 + eps') (and likewise k~), show
 
 **Lemma G3c (finite-precision sampling).** If each Gaussian draw is produced in IEEE double precision from a
 generator assumed to give exact uniforms (state this assumption), the computed summand F^(X; C^) differs from
-F(X; C^) by at most an explicit pathwise amount (relative 1e-13 scale, depending on the condition of the Cholesky
+F(X; C^) by at most an explicit pathwise amount (proved: about (6.7/sqrt(lambda_min) + 1.2) 1e-10 under
+hypotheses H1-H5 of the proof file, including an exact-uniform Box–Muller sampler, which is unrealisable and so stated; depending on the condition of the Cholesky
 factor of C^ and the 1/|q|, 1/|k| factors), so that the empirical-Bernstein step remains valid after adding a
 deterministic widening on G and the tail term of gap 1 off G. (float32 draws are then simply not used.)
 
-**Lemma G3d (outward rounding).** The interval evaluation of the normaliser N (mixed-monotone for K_ab >= 0:
+**Lemma G3d (outward rounding).** The interval evaluation of the normaliser N (intersected with K >= 0, Lemma A0(a), where K^_ab - E_ab < 0; mixed-monotone for K_ab >= 0:
 increasing in K_ab, decreasing in K_aa, K_bb) and of g on [c_lo, c_hi] (g increasing on [c*, 1], c* the root of g')
 is exact at corners; give c* with a verified enclosure, and show that computing the corners in round-up /
 round-down double arithmetic encloses the exact interval.

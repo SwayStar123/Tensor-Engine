@@ -11,7 +11,7 @@ Llama's forward-only roles the limit is a deterministic kernel recursion (below)
 proved enclosure (Theorem 1). Its attention step needs a bound z on |Att(C') - Att(C^)| over a box of correlation
 matrices around the computed C^. The available bound (Lemma A3) samples a nonnegative functional Z at C^ and moves
 it to the rest of the box by a chi-square change of measure, a factor 1 + theta with
-theta^2 = exp(160 alpha^2/(1 - alpha^2)) - 1, alpha = |e|_F / lambda_min(C^). In the reference run theta = 0.41,
+theta^2 = exp(160 alpha^2/(1 - alpha^2)) - 1, alpha = |e|_F / lambda_min(C^) < 1 (so lambda_min(C^) > 0), with an upper confidence bound for E_{C^} Z^2. In the reference run theta = 0.41,
 0.94, 3.43 over three layers and the factor feeds itself; theta <= 0.1 needs about 4e7 Monte Carlo groups for the
 universal within-row block. This does not block correctness (the chi-square route is valid) but it sets the cost.
 A linear-in-e coverage would cut it by orders of magnitude.

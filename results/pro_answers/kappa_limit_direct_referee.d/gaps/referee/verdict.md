@@ -1,14 +1,14 @@
 # Referee verdict: kappa enclosure gaps 1 and 3
 
 Independent recomputation: `referee/check.py` -> `referee/check.log` (mpmath.quad / gammainc, 40 digits). Every key number
-in proofs_gap1.md / proofs_gap3.md was reproduced to >= 15 digits.
+in kappa_enclosure_gap_1-claude.md / kappa_enclosure_gap_3-claude.md was reproduced to >= 15 digits.
 
 | part | verdict | notes |
 |---|---|---|
 | G1(a) | SURVIVES | B = 26rho + 56rho^2. F3 is valid *with* absolute values: m = x_a^T C y_b exactly (x_a = e_a - A_u), then CS for the PSD form + Jensen gives sum A_ua A_vb abs(m) <= sqrt(1 - A_u^T C A_u) sqrt(1 - A_v^T C A_v) <= 1; n = -(x_a + x_b)^T C A_v gives <= 2. Count 2 + 8 + 16 / 8 + 48 re-derived. Needs C^ exactly PSD (it is a correlation matrix by hypothesis); if the float C^ is only approximately PSD, F3 fails and the PSD-free 58rho + 56rho^2 must be used. |
 | G1(b) | SURVIVES | c1 = sqrt(512/465) = 1.0493213, c2 = (64 E y^14)^(1/14) = 1.7824746 (p = 14 is optimal); sqrt(M2) = 11.2286rho + 23.4884rho^2. Only CS + Lyapunov + max <= sum used; all powers < 32. |
 | G1(c) | SURVIVES | P(chi2_64 < 16) = 1.3294482e-10 (gammainc, independent); 320 P = 4.2542e-8. |
-| G1(d) | SURVIVES | MP 2009 Thm 4 (mp.txt l.177-191) is one-sided with ln(2/delta), n >= 2, Z in [0,1]; rescaling by B, truncation by CS (correct direction), union bound over 2080 entries all correct. V_N must be the (n-1)-normalised variance (MP's definition), not the 1/n one. Note: proofs_gap1.md's table calls the ln(1/delta) form OPEN; the current statement already uses ln(2/delta), so that remark concerns a superseded wording. |
+| G1(d) | SURVIVES | MP 2009 Thm 4 (mp.txt l.177-191) is one-sided with ln(2/delta), n >= 2, Z in [0,1]; rescaling by B, truncation by CS (correct direction), union bound over 2080 entries all correct. V_N must be the (n-1)-normalised variance (MP's definition), not the 1/n one. Note: kappa_enclosure_gap_1-claude.md's table calls the ln(1/delta) form OPEN; the current statement already uses ln(2/delta), so that remark concerns a superseded wording. |
 | G1(e) | SURVIVES | N_J >= ceil(21239.66 + 45744.81 rho) at delta = 5e-8 (L = ln 4e7 = 17.50439). |
 | G3a | SURVIVES | silu = x/2 + (x/2)tanh(x/2) (even part) => a1^2 = 1/4, odd a_k = 0 for k >= 3. Strip half-width pi/2 is legitimate: poles of sigma at i pi(2m+1), and abs(sigma) <= 1 needs cos y >= 0, i.e. abs(Im z) <= pi/2. TW Thm 5.1 hypotheses (analytic in open strip, uniform decay, L1 bound on horizontal lines) hold; truncation and dyadic nodes fine. a_k^2 (k < 24), E silu^2 = 0.3557755198, E silu'^2, tails t12/t16/t24, T'_M all reproduced. |
 | G3b(i) | SURVIVES (with the proof's usage caveat) | Inequality and K_aa >= 1 correct. The widened N box must NOT be fed to A3 (not correlation matrices); the scale-invariance route (attention widens by eps, SwiGLU by gamma(1) eps = 0.73526 eps) is the correct use and is proved. |

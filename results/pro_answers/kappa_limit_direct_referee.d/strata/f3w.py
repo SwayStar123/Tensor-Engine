@@ -1,5 +1,5 @@
 import sys, torch, math
-sys.path.insert(0,'/tmp/claude-0/ref/strata'); torch.set_num_threads(1)
+sys.path.insert(0,'results/pro_answers/kappa_limit_direct_referee.d/strata'); torch.set_num_threads(1)
 import f3
 from f3 import feats, K, P
 def run(w,seed,shared,draws):

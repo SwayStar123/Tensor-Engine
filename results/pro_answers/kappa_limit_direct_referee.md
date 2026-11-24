@@ -1,29 +1,33 @@
 # Referee of HARD_kappa_certificate (branch `claude/adoring-fermi-al1swc`): which claims survive
 
 Four independent Opus referees received the swarm's statements only (no proofs, no scripts) and ran their own checks
-on master `36fae2e`. Verdicts, scripts and logs: `kappa_limit_direct_referee.d/{limit_direct,tok,strata,gaps}/`.
+on master `36fae2e`. Numbers are for the swarm's probe, B = 1, P = 32, K = 50304, unless stated; the demo's default
+is `batch_seqs` = 4 at vocabulary 64. Verdicts, scripts and logs: `kappa_limit_direct_referee.d/{limit_direct,tok,strata,gaps}/`.
 Labels: P proved, N numerical, C code reading, H heuristic.
 
 ## Survives
 
 - **Exact zero, `tok.weight`** (T1): off the event "held row shares no id with the step row" the held logits do not
   depend on c, on dense, GDN and KDA (C: every op acts within one batch row, untied readout, held seeds 0, psi(0) = 0;
-  N: change exactly 0.0 in float64 at c = 1e-3, 1, 10 on all three). On the engine's tape it is round-off (1e-14..1e-11).
+  N: change exactly 0.0 in float64 at c = 1e-3, 1, 10 on all three). On the engine's tape it is round-off (1e-14..6e-12).
 - **Vacuous pilot** (T2, C + run on dense): `rms <= ZERO_TOL * rms` fires only at exactly 0; id-disjoint pilots give
   h ~ 2.5e18 and refuse. (Fix is PR #446's.)
-- **Exact strata** (P, exact rationals): P_c = 0.0201506410578; the Prop S table; 1024 clean single coincidences of
+- **Exact strata at B = 1, K = 50304** (P, exact rationals): P_c = 0.0201506410578; the Prop S table; 1024 clean single coincidences of
   probability 1.912183e-5 each; the B table (B = 1, 2, 4, 16, 256). Zipf target moments E sum_C pi = 0.192757553,
   E D = 28.213916680 (N, mp40). Prop T (targets enter a_out only through I_c) and its omega_m (C + N).
-- **Theorem Z** (dense limit: id-disjoint held x step block of every limit Gram is 0; P). Finite width: block rms
+- **Theorem Z** (dense limit: id-disjoint held x step block of every limit Gram is 0; P from A0(c) per the
+  limit-direct referee, H + N per the strata referee). Finite width: block rms
   0.124, 0.061, 0.032, 0.022 at n = 64..2048 (n^-1/2); a shared id stays flat at 0.94 (N).
 - **Hybrid common mode**: nonzero, width-flat cross-row kernel of the GDN mixer (N, 0.00368 +- 0.00016 at width 2048,
   N(0, 1/fan_in) init); mechanism silu(v)'s mean through the delta rule times the sigmoid gate's mean (ablation).
-- **Limit recursion = the engine's dense limit** (P + N against real `LlamaBlock`s at n = 1024, 4096), at the default
+- **Limit recursion = the engine's dense limit** (pieces P; Theorem L a sketch, H; N against real `LlamaBlock`s at
+  n = 1024, 4096), at the default
   base init constants only. SwiGLU coefficients a_0^2 = 0.0426922228229, a_1^2 = 1/4, a_2^2 = 0.0615462629016,
   E silu^2 = 0.355775519817352, c* = -0.0882620563454 (verified enclosures, mpmath.iv).
 - **Lemmas A0 (a)-(e), A1 (Price form; forward-mode check, rms z 1.075 over 133 entries), A3 (a)(b)** (P/N).
-  A2's constant c_32 = min_p (32 E(64/chi^2_64)^p)^(1/p) = 1.68961 (p ~ 12.6) checks; the union bound needs no
-  independence across positions.
+  A2: the referee had no definition of c_32 (UNVERIFIED); the lead checked the swarm's definition
+  c_32 = min_p (32 E(64/chi^2_64)^p)^(1/p) = 1.68961 at p ~ 12.6 (E max_a X_a <= (sum_a E X_a^p)^(1/p) needs no
+  independence), so A2's arithmetic stands; not independently refereed.
 - **E[a_out | pattern (15, 0)] ~ 2.24e-3** as a number: independent recursion 2.2395e-3 +- 1e-5 (N).
 - **T5** (readout and Adam's kink integrated in closed form): Monte Carlo ratios 0.99999 / 0.99959 / 0.99937
   (dense / GDN / KDA), under two hypotheses it must state: seeds at the limit readout's r0 and a Gaussian readout.
@@ -59,9 +63,9 @@ Labels: P proved, N numerical, C code reading, H heuristic.
 | 2. linear-in-e tube coverage (`..._gap_2.md`) | OPEN, CTO | no: the chi-square coverage (A3(b)) is valid; gap 2 only cuts the sample count (~4e7 groups for the universal block) |
 | 3. rigorous arithmetic (`..._gap_3.md`) | **PROVED, refereed**; G3c narrowed: the sampler law is a stated assumption (Box-Muller from exact uniforms is unrealisable; real 53-bit uniforms add ~1.5e-8 per normal) | no (closed), one Stated |
 | Theorem 1 fixes (i)-(v), Prop F sign | restatement | yes, easy |
-| Adam eps != 0 (psi is not sign) | forward_dense F7's bound, to be carried into the budget | yes, easy |
+| Adam eps != 0 (psi is not sign; limit-direct referee gap 8) | to be bounded and budgeted (swarm's unrefereed F7 bound) | yes, easy |
 | base init constants (the limit runs master's law, not the proxy's) | the init-law fix (one source) | **yes** |
-| a_norm (sub-Gaussian inner sample), b_out, all strata j <= 3/4 | not run; Theorem 1 needs an unbounded-summand version for a_norm | **yes** |
-| hybrids: first-order constant through the delta output RMSNorm | not built | **yes** |
-| `tok.weight` on the event: backward/JVP kernel recursion | specified, not implemented | **yes** |
+| a_norm, b_out (skipped by the claims; the swarm's own open items: strata j <= 3 / 4, an unbounded-summand Theorem 1 for a_norm) | not run | **yes** |
+| hybrids: no limit-direct recursion (swarm's open item: the first-order constant through the delta output RMSNorm) | not built | **yes** |
+| `tok.weight` on the event: the TP tape has no JVP; the kernel recursion is the swarm's unverified proposal | not implemented | **yes** |
 | F3 in the limit (n/K concern) | open | **yes** for the B_g/B_h claim |

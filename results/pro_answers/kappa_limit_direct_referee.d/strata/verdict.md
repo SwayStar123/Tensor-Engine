@@ -1,6 +1,6 @@
 # Referee verdict: exact zeros / strata / Prop T / F3 / Theorem Z (arm (d) kappa), master 36fae2e
 
-Scripts + logs: /tmp/claude-0/ref/strata/{strata,targets,bounds,gram,gdn_cross,gdn_ablate,f3,f3w}.{py,log}
+Scripts + logs: results/pro_answers/kappa_limit_direct_referee.d/strata/{strata,targets,bounds,gram,gdn_cross,gdn_ablate,f3,f3w}.{py,log}
 
 ## Scope finding (code reading)
 Probe layout (`kappa.probe`, `_stepped`, `executed`): at batch B, B step rows and B independent held rows, P = seq positions

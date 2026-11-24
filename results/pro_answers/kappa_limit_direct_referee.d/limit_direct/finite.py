@@ -1,7 +1,7 @@
 # finite-width materialised dense Llama (experiments/models/llama.py blocks), engine init law: tok N(0,1),
 # linear N(0, 1/fan_in), norm gains 1. Returns the final normed stream's Gram / n for pattern (15,0).
 import sys, math, time, torch
-sys.path.insert(0, "/home/user/Tensor-Engine"); sys.path.insert(0, "/tmp/claude-0/ref/limit_direct")
+sys.path.insert(0, "/home/user/Tensor-Engine"); sys.path.insert(0, "results/pro_answers/kappa_limit_direct_referee.d/limit_direct")
 torch.set_num_threads(1)
 import torch.nn as nn
 from experiments.models.llama import LlamaBlock
@@ -26,4 +26,4 @@ for seed in range(seeds):
     z = z.reshape(T, n).double()
     grams.append(z @ z.T / n)
     print(seed, round(time.time() - t0, 1), flush=True)
-torch.save(torch.stack(grams), f"/tmp/claude-0/ref/limit_direct/finite_{n}.pt")
+torch.save(torch.stack(grams), f"results/pro_answers/kappa_limit_direct_referee.d/limit_direct/finite_{n}.pt")

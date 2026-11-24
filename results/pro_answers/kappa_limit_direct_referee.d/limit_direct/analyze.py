@@ -1,7 +1,7 @@
 import sys, math, torch
-sys.path.insert(0, "/tmp/claude-0/ref/limit_direct")
+sys.path.insert(0, "results/pro_answers/kappa_limit_direct_referee.d/limit_direct")
 from common import *
-L = torch.load("/tmp/claude-0/ref/limit_direct/limit_8x10000.pt")
+L = torch.load("results/pro_answers/kappa_limit_direct_referee.d/limit_direct/limit_8x10000.pt")
 Lm, Ls = L.mean(0), L.std(0) / math.sqrt(len(L))
 print("A0(c): max |K~_HS[u,v]| over u<15 (held) :", Lm[R:R+15, :R].abs().max().item())
 print("A0(b): max |K~_SS - K~_HH| =", (Lm[:R, :R] - Lm[R:, R:]).abs().max().item(), " typical se", Ls[:R, :R].max().item())
@@ -9,7 +9,7 @@ print("1_S^T K~_SS 1_S =", Lm[:R, :R].sum().item(), "(claim 208);  lambda_min(K~
 print("lambda_min K~ (64x64) =", torch.linalg.eigvalsh(Lm).min().item())
 for n in (1024, 4096):
     try:
-        F = torch.load(f"/tmp/claude-0/ref/limit_direct/finite_{n}.pt")
+        F = torch.load(f"results/pro_answers/kappa_limit_direct_referee.d/limit_direct/finite_{n}.pt")
     except FileNotFoundError:
         continue
     Fm, Fs = F.mean(0), F.std(0) / math.sqrt(len(F))

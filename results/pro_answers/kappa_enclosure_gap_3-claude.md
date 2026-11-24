@@ -1,6 +1,6 @@
 # Gap 3: proofs (Lemmas G3a–d)
 
-Scripts and logs are in `/tmp/claude-0/gaps/work/`: `gap3_hermite.py` / `.log` (a_k², moments, tails, c*) and
+Scripts and logs are in `results/pro_answers/kappa_limit_direct_referee.d/gaps/work/`: `gap3_hermite.py` / `.log` (a_k², moments, tails, c*) and
 `gap3_misc.py` / `.log` (G3b and G3c constants). All arithmetic uses mpmath.iv at 60 digits with outward rounding.
 The non-rigorous mpmath.quad cross-check agrees to 30 digits (end of `gap3_misc.log`).
 

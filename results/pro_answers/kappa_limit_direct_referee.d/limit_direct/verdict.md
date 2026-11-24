@@ -1,6 +1,6 @@
 # Referee verdict: limit-direct enclosure (dense Llama, out.weight / final norm.weight)
 
-Scripts and logs: /tmp/claude-0/ref/limit_direct/. Own code throughout (`common.py`: my limit recursion, built from
+Scripts and logs: results/pro_answers/kappa_limit_direct_referee.d/limit_direct/. Own code throughout (`common.py`: my limit recursion, built from
 `experiments/models/llama.py` and the engine's `rotary`; `finite.py`: the real `LlamaBlock`s materialised at width n).
 Labels: [P] proved here, [N] numerical, [H] heuristic.
 

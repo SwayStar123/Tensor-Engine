@@ -2,7 +2,7 @@
 # exactly 0 here: A_2a = 0 for a in {3,7}). C = I (layer 0, distinct ids) and C = N(K_2) of my limit recursion.
 import sys, math, torch
 import torch.autograd.forward_ad as fwAD
-sys.path.insert(0, "/tmp/claude-0/ref/limit_direct")
+sys.path.insert(0, "results/pro_answers/kappa_limit_direct_referee.d/limit_direct")
 from common import *
 r = R
 mask = torch.ones(r, r, dtype=torch.bool).tril()
