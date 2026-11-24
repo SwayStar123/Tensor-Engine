@@ -301,9 +301,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   → `research/library.md` "Reach roadmap" and "P0.10.3"
   - data masks (runtime padding, packed documents): needs a visible-count law stated as an input;
   - MoE as libraries write it (grouped_mm, per-expert biases, capacity, stacked expert weights);
-  - group-limited routing (DeepSeek-V3's `topk_group < n_group`; refused by `topk_dispatch.unmasked_selections`): a
-    two-stage selection needs its own route rule (a member's exposure given its group's, the margin and flip term of
-    each stage);
+  - group-limited routing is refused (`topk_group < n_group`: DeepSeek-V3's default config keeps 4 of 8 groups;
+    GLM-4-MoE's default 1 of 1 traces). `topk_dispatch.unmasked_selections` only removes a mask that masks nothing.
+    A two-stage selection needs its own route rule (a member's exposure given its group's, the margin and flip term
+    of each stage);
+  - a route's loaded selection bias: no TP limit rule without a declared `ConstantBias`; liveness reads it at a
+    generic point (a member a real bias never selects reads live); `roles` does not read a per-layer bias as
+    making depth-tied blocks differ (the frontend refuses depth-tied stacks today);
   - norms over batch / group axes (BatchNorm / GroupNorm init, first step, TP limit, unit-scaling constants);
   - R1 leftovers (`research/library.md` "Reach roadmap" R1); R2 recurrences (scans, LSTM / GRU); R3 fused outputs,
     Perceiver, Mixer, U-ViT, loss inside the module, randomness in forward; width-dependent tables; liveness / lint

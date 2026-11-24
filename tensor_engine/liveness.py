@@ -357,6 +357,13 @@ def executed(graph, sizes: Mapping[str, int] | None = None, size: int = 4, depth
     shape = Shape(sizes, dict.fromkeys(graph.scaling_axes, 1.0), {s: depth for s in roles.blocks(graph)})
     model = GraphModel(graph, None, rules, shape).double()
     model.factors = {op.output.name: 1.0 for op in graph.free_scales}
+    # a buffer only a selection reads, without a declared family: a generic point, as the inputs' (no dependence
+    # passes through its values; a member it never selects reads live)
+    for op in graph.ops:
+        for name, dims in ({} if "buffer_family" in op.attrs else of(op).selection_buffers(op)).items():
+            for layer in range(model.copies(op)):
+                setattr(model, model._fixed_buffer_names[name, layer],
+                        torch.randn([shape.size(graph, d.name) for d in dims], dtype=torch.float64))
     seq = seq or 2 * max((shape.size(graph, d) for d in graph.dims), default=2) + 1
 
     def extent(t, axis: int, entry) -> int:
