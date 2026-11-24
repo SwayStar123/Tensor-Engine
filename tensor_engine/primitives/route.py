@@ -330,8 +330,9 @@ NORMALIZER_EPS = Stated(
 
 SELECTION_BIAS = Stated(
     "selection bias",
-    "a route selecting on s + b (b a balancing bias without gradient) reads its flip term's margin at the scores s, at "
-    "their scale; a bias updated between steps (aux-free balancing) re-selects with no counterpart in the graph",
+    "a route selecting on s + b (b a balancing bias without gradient) reads its flip term's margin where the scores' "
+    "order is formed (`rules.ranking_tensor`), at its scale: the bias's own differences are not read; a bias updated "
+    "between steps (aux-free balancing) re-selects with no counterpart in the graph",
     consequence=("route_flip",))
 
 VALUES, TOP = Input(1), Need(Attr("top"), "attrs[top]")
@@ -508,7 +509,7 @@ class Route(Primitive):
         s_e / sum of the selected scores (else s_e). ``scale``: how the route scale c grows (fixed; None: derived by
         the engine, varying only along ``free_axes``); ``base_scale``: its base value (e.g. 1.5 or 2.5).
         ``selection_bias``: the members are selected on scores + b (b a non-gradient bias, executed by the torch-level
-        `route`), so their ranking is formed at the scores (`SELECTION_BIAS`). ``eps``: a constant added to the
+        `route`; its own differences are not read: `SELECTION_BIAS`). ``eps``: a constant added to the
         normalised weights' denominator (`NORMALIZER_EPS`)."""
         if eps and not normalize:
             raise ValueError(f"route {name}: eps is added to the normaliser of normalised weights only")

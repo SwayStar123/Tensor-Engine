@@ -3748,9 +3748,6 @@ class _Builder:
             options = [self.literal(n1, k, key, default)[0] for k, key, default in
                        ((2, "padding_idx", None), (3, "max_norm", None), (5, "scale_grad_by_freq", False))]
             return self.gathered_lookup(n1, operand_nodes[0], weight.param, *options)
-        if n1.op == "call_method" and target in IDENTITY_METHODS and [v.kind for v in values] == ["param"] \
-                and r1.is_floating_point():
-            return values[0]            # a parameter cast or copied: the parameter (the graph models casts as identity)
         if values and all(v.kind in ("param", "const") for v in values) and any(v.kind == "param" for v in values):
             params = sorted({v.param for v in values if v.kind == "param"})
             if len(params) > 1:

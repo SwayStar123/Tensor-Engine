@@ -143,13 +143,13 @@ def test_check_computes_through_explicit_float32_casts(cast):
     _trace(body)
 
 
-def test_a_parameter_cast_is_the_parameter():
-    """transformers' routers read ``weight.type(torch.float32)``: the same use as the weight itself."""
-    def body(self, y):
-        return F.linear(y.type(torch.float32), self.proj.weight.type(torch.float32))
-    traced = _trace(body)
-    uses = [op for op in traced.graph.ops if op.param is not None and op.param.name == "proj.weight"]
-    assert len(uses) == 2 and not any("parameter_map" in op.attrs for op in uses)
+def test_a_parameter_cast_reads_like_to():
+    """transformers' routers read ``weight.type(torch.float32)``: the same use as ``weight.to(torch.float32)``."""
+    def body(cast):
+        return lambda self, y: F.linear(y, getattr(self.proj.weight, cast)(torch.float32))
+    uses = [[(op.kind, sorted(op.attrs)) for op in _trace(body(cast)).graph.ops if op.param is not None]
+            for cast in ("to", "type")]
+    assert uses[0] == uses[1]
 
 
 class _Latent(_Block):

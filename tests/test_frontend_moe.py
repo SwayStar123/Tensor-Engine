@@ -316,7 +316,8 @@ class _Routed(_MoE):
         b, t, d = h.shape
         x = h.reshape(-1, d)
         values = grouped_linear(self.expert(grouped_linear(x, self.up)), self.down, batched=True)
-        routed = route(torch.sigmoid(self.router(x)), values, self.k, scale=2.5, bias=self.bias, eps=1e-20)
+        scores = torch.sigmoid(F.linear(x.type(torch.float32), self.router.weight.type(torch.float32)))
+        routed = route(scores, values, self.k, scale=2.5, bias=self.bias, eps=1e-20)
         return self.head(h + routed.reshape(b, t, d))
 
 

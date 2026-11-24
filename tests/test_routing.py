@@ -1445,6 +1445,23 @@ def test_a_vanishing_init_margin_is_a_diagnostic_on_its_ray():
     assert [i for i in d.diagnostic_issues() if "selection margin" in i] and not d.degenerate_issues()
 
 
+def test_a_selection_bias_reads_the_margin_where_the_scores_are_ranked():
+    """A margin is a difference of ranked entries: through a strictly increasing activation (a sigmoid's constant 1/2
+    cancels) it is read at the activation's input, the router's logits, with a selection bias (its own differences are
+    `SELECTION_BIAS`'s) exactly as without one: vanishing on the same ray."""
+    def reads(bias: bool) -> list:
+        g = Graph()
+        vocab, d, members = g.dim("vocab"), g.dim("d", width=1), g.dim("members", base_size=4)
+        x = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln")
+        scores = g.act(g.linear(x, members, "router"), "sigmoid", "scores")
+        routed = g.route(scores, g.grouped(x, members, d, "expert"), members, g.dim("top", base_size=2), "routed",
+                         selection_bias=bias)
+        g.loss(g.linear(g.add(x, routed, "res"), vocab, "head"))
+        return [(read.tensor, ray) for read, ray in _margin_reads(derive_for(g, ADAM)).items()]
+    ((tensor, ray),) = reads(True)
+    assert reads(False) == [(tensor, ray)] and tensor == "router" and ray is not None
+
+
 @pytest.mark.parametrize("graph", [lambda: topk_moe(True), lambda: route_graph(every=True, members_base=2)],
                          ids=["O(1) logits", "k=N"])
 def test_a_margin_kept_at_its_trained_scale_or_no_selection_is_not_reported(graph):
@@ -2265,8 +2282,10 @@ def test_an_nn_module_moe_traces_along_width_and_experts(router):
     route_op = next(op for op in t.graph.ops if op.kind == "route")
     assert route_op.attrs["base_scale"] == 1.5 and route_op.inputs[0].dims[0].size == Mono.of(experts=1)
     assert any(op.kind == "act" and op.attrs["fn"] == router for op in t.graph.ops)
-    # it selects on scores + its balancing buffer: the flip term reads the margin at the scores, stated
-    assert route_op.attrs["selection_bias"] and rules.operands(route_op)[2] is route_op.inputs[0]
+    # it selects on scores + its balancing buffer: the flip term reads the margin where the scores' order is formed (the
+    # logits under a monotone activation), the bias's differences stated
+    assert route_op.attrs["selection_bias"] and rules.operands(route_op)[2] is rules.ranking_tensor(route_op.inputs[0])
+    assert rules.operands(route_op)[2] is not route_op.inputs[0]
     for opt in (ADAM, MUON, HYPERP):
         d = derive_for(t.graph, opt)
         assert not d.issues, (opt.name, d.issues)

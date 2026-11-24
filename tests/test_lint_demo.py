@@ -93,21 +93,21 @@ ROUTED_GAUGES = [*MOE_GAUGES[:2], ROUTE_PLACEMENT, MOE_GAUGES[2]]
 NORMALIZED_EXPERTS = [MARGIN, ("starved", (*EXPERTS, ROUTER)), HELD_ROUTER, *ROUTED_GAUGES, *QK_NORM_GAUGES]
 
 
-def sigmoid_routed_gauges(attention: tuple) -> list:
-    """DeepSeek-V3's and GLM-4-MoE's gauges (sigmoid scores, a shared expert): one group per layer, with the
-    ``attention`` projections (no q / k norms). No margin finding: under a selection bias the route reads its margin
-    at the scores (`route.SELECTION_BIAS`), whose RMS keeps the sigmoid's offset 1/2."""
-    return [MOE_GAUGES[0], ("gauge", tuple(sorted((
+def sigmoid_routed(attention: tuple) -> list:
+    """DeepSeek-V3's and GLM-4-MoE's findings (sigmoid scores selected with a bias, a shared expert): the router's
+    margin, read at its logits as for a softmax router (a sigmoid's 1/2 cancels in a difference), then the gauges, one
+    group per layer with the ``attention`` projections (no q / k norms)."""
+    return [MARGIN, MOE_GAUGES[0], ("gauge", tuple(sorted((
         MOE + "embed_tokens.weight", *EXPERTS, ROUTER, *(MOE_LAYER + p for p in (
             "input_layernorm.weight", "post_attention_layernorm.weight",
             *(f"mlp.shared_experts.{p}_proj.weight" for p in ("down", "gate", "up")),
             *(f"self_attn.{p}.weight" for p in attention))))))), ROUTE_PLACEMENT]
 
 
-GLM_GAUGES = sigmoid_routed_gauges(tuple(f"{p}_proj" for p in "koqv"))
+GLM_FINDINGS = sigmoid_routed(tuple(f"{p}_proj" for p in "koqv"))
 # sigmoid scores are entrywise: an unselected expert's logit gets no gradient whether the weights are normalised or
 # raw, so the router starves like the experts; raw sigmoid weights stay Theta(1) each, so the routed write does not fade
-SIGMOID_EXPERTS = [("starved", (*EXPERTS, ROUTER)), HELD_ROUTER, *GLM_GAUGES]
+SIGMOID_EXPERTS = [MARGIN, ("starved", (*EXPERTS, ROUTER)), HELD_ROUTER, *GLM_FINDINGS[1:]]
 EXPECTED = {
     "hf_llama": LLAMA_GAUGES,
     "hf_vit": [VIT_DEAD, *VIT_GAUGES],
@@ -131,8 +131,8 @@ EXPECTED = {
     "hf_olmoe_experts": [OLMOE_PADDING, *RAW_EXPERTS],
     "hf_olmoe_normalized_experts": [OLMOE_PADDING, *NORMALIZED_EXPERTS],
     # MLA: the latent's norm gain against kv_b_proj, the shared rotary key part with kv_b_proj against q_proj
-    "hf_deepseek_v3": sigmoid_routed_gauges(("kv_a_layernorm", "kv_a_proj_with_mqa", "kv_b_proj", "o_proj", "q_proj")),
-    "hf_glm4_moe": GLM_GAUGES,
+    "hf_deepseek_v3": sigmoid_routed(("kv_a_layernorm", "kv_a_proj_with_mqa", "kv_b_proj", "o_proj", "q_proj")),
+    "hf_glm4_moe": GLM_FINDINGS,
     "hf_glm4_moe_experts": SIGMOID_EXPERTS,
     "hf_glm4_moe_raw_experts": SIGMOID_EXPERTS,
     "sd3_cropped_table": SD3,
