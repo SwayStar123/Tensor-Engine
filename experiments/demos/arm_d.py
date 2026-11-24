@@ -3,12 +3,11 @@
 zero-shot values, the detectability precondition, the per-group vertex fit, and the pass / fail / void verdict with its
 secondary rule. Nothing here reads the live engine.
 
-A pair's export: ``A``, ``B``; ``replicas`` (the first steps' R); ``engine_arm`` {variant: refusal or None};
-``stepped`` {variant: stepped groups in graph order}; ``groups`` {B group: {"kappa", "se", "why" (None, or why κ is
-undetermined), "matches": [{"name", "kappa", "se", "why", "exposure" (e_h/e_g), "ratio", "ratio_se" (κ_g/κ_h paired
-over the shared replicas and its Monte Carlo standard error, `tp.kappa.estimate`: an estimate, not certified),
-"ratio_why" (None, or why the ratio is undetermined)}], "share", "gates", "unmatched", ...}}. Per-side κ is context
-only: the conversion applies the paired ratio. Log2 lrs are absolute: a group's base lr times its multiplier.
+A pair's export: ``A``, ``B``; ``replicas`` (the estimates' production R); ``engine_arm`` {variant: refusal or None};
+``stepped`` {variant: stepped groups in graph order}; ``groups`` {B group: {"matches": [{"name", "exposure" (e_h/e_g),
+"ratio", "ratio_se" (κ_g/κ_h as a finite-2V estimate and its Monte Carlo standard error, `tp.kappa.estimate`: not
+certified), "ratio_why" (None, or why the ratio is undetermined)}], "share", "gates", "unmatched", ...}}. Log2 lrs are
+absolute: a group's base lr times its multiplier.
 """
 from __future__ import annotations
 
@@ -29,12 +28,13 @@ INPUTS = Path(__file__).with_name("arm_d_inputs.json")
 FAVOURABLE_R = 0.05
 SES = 2    # the release rule's band: 2 standard errors
 TOLERANCE_STATED = (
-    "κ estimated, not certified: each ratio's band is its 2V value ± SES Monte Carlo standard errors (approximate, "
-    "normal); the width limit's particle bias, the step term and the delta method's second-order bias are neither "
-    "bounded nor included, and each side's κ is screened only by its Monte Carlo term, so the band can miss the "
-    "width-limit ratio by more than its width",
+    "κ estimated, not certified: each ratio is a finite-2V estimate and its band is the value ± SES Monte Carlo "
+    "standard errors (approximate, normal); the width limit's particle bias, the step term and the delta method's "
+    "second-order bias are neither bounded nor included, and each side's κ is screened only by its Monte Carlo term, "
+    "so the band can miss the width-limit ratio by more than its width",
     "budget Δ = κ_lcb h²/8 (`verdicts.tolerance`) and Σ_C k_h ≤ κ_ucb, B's global-lr curvature bounds "
-    "(`plan.curvature_interval`, each one-sided at `verdicts.LEVEL`, jointly at 1 − 2 LEVEL): τ = (h/2)√(κ_lcb/κ_ucb); "
+    "(`plan.curvature_interval`, each one-sided at `verdicts.LEVEL`, jointly at 1 − 2 LEVEL under its seed model: "
+    "per-seed second differences i.i.d. normal): τ = (h/2)√(κ_lcb/κ_ucb); "
     "from the export alone τ = h/2, an upper limit",
     "Σ_C k_h ≤ the global-lr curvature: no cross-term between groups in log constants and every group convex",
     "exact centres: A's fitted optima and Theorem S land on B's optima",
@@ -123,36 +123,37 @@ def power(pair, seeds, alpha=None, r=FAVOURABLE_R):
     """The power of a one-sided paired t test (`verdicts.LEVEL`, ``seeds`` − 1 df) to see d0 below b when the
     conversion is right, at noise ratio r = σ/(κh²) (h = `verdicts.STEP`): quadratic loss in log2 lr with Σ_C k_h ≤ κ
     (`TOLERANCE_STATED`), whose largest gain over the `moves` m_h is κ max_h m_h²/2 (the whole sum on the farthest
-    moved): under that premise a pair this rejects is vacuous whatever the split. Against a paired sd √2σ (seed
-    pairing cancels the common shift)."""
+    moved), against a paired sd √2σ (seed pairing cancels the common shift). A best-case power: under that premise a
+    pair this rejects is vacuous whatever the split, but one it passes can have much lower power when the curvature
+    lies on less moved groups."""
     gain = max(m * m for m in moves(pair, alpha).values()) / (2 * math.sqrt(2) * r * verdicts.STEP**2)
     df = seeds - 1
     return float(stats.nct.sf(stats.t.isf(verdicts.LEVEL, df), df, gain * math.sqrt(seeds)))
 
 
-def half_width(match):
-    """The estimated band's log₂ half-width, log₂((r + SES se)/(r − SES se))/2 about the ratio r (inf where the band
-    reaches 0)."""
-    low, high = match["ratio"] - SES * match["ratio_se"], match["ratio"] + SES * match["ratio_se"]
-    return math.log2(high / low) / 2 if low > 0 else math.inf
+def log_error(match):
+    """The estimated band's farthest endpoint from the applied ratio r in octaves, −log₂(1 − SES se / r) (the lower
+    one; inf where the band reaches 0)."""
+    reach = SES * match["ratio_se"] / match["ratio"]
+    return -math.log2(1 - reach) if reach < 1 else math.inf
 
 
 def replicas(match, runs, tau):
-    """The replica count at which `half_width` fits τ, the se scaled as 1/√R from its ``runs`` replicas: R ≥
-    runs (SES se / (r tanh(τ ln 2)))². A plug-in design from the export, not a guarantee."""
-    return math.ceil(runs * (SES * match["ratio_se"] / (match["ratio"] * math.tanh(tau * math.log(2)))) ** 2)
+    """The replica count at which `log_error` fits τ, the se scaled as 1/√R from its ``runs`` replicas: R ≥
+    runs (SES se / (r (1 − 2^−τ)))². A plug-in design from the export, not a guarantee."""
+    return math.ceil(runs * (SES * match["ratio_se"] / (match["ratio"] * (1 - 2.0 ** -tau))) ** 2)
 
 
 def tolerance(pair, tau=RADIUS):
-    """Per converted group: its widest match's `half_width` (octaves), within iff ≤ ``tau`` (with only Σ_C k_h bounded,
+    """Per converted group: its widest match's `log_error` (octaves), within iff ≤ ``tau`` (with only Σ_C k_h bounded,
     the worst case puts the whole regret on the widest), and where not, the `replicas` that would fit it. ``tau``:
     `RADIUS` from the export alone (an upper limit), `plan.arm_d_blockers` from the runs. On estimated κ
     (`TOLERANCE_STATED`)."""
     groups = {}
     for h in _converted(pair):
-        widest = max(pair["groups"][h]["matches"], key=half_width)
-        width = half_width(widest)
-        groups[h] = {"half_width": width, "within": width <= tau}
+        widest = max(pair["groups"][h]["matches"], key=log_error)
+        width = log_error(widest)
+        groups[h] = {"log_error": width, "within": width <= tau}
         if width > tau:
             groups[h]["replicas"] = replicas(widest, pair["replicas"], tau)
     return groups
@@ -166,7 +167,7 @@ def _wide(pair, tau):
         return []
     return [f"κ ratio estimate wider than the loss budget: τ = {tau:.3g} octave{limit} at {pair['replicas']} replicas "
             "(estimated, not certified: `arm_d.TOLERANCE_STATED`); " + "; ".join(
-                f"{h} ±{found['half_width']:.3g} octave, ~{found['replicas']} replicas would fit it (plug-in)"
+                f"{h} off by up to {found['log_error']:.3g} octave, ~{found['replicas']} replicas would fit it (plug-in)"
                 for h, found in wide.items())]
 
 

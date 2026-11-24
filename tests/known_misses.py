@@ -634,7 +634,8 @@ MISSES: tuple[Miss, ...] = (
 
 MISSES += (
     Miss("arm d inputs", "regeneration",
-         "not run: the estimate path (`tp.kappa.estimate` at KAPPA_BATCH = 1, V = 64, R = 12) does not fit a cloud VM; "
+         "not run: the finite-2V estimate path (`tp.kappa.estimate` at KAPPA_BATCH = 1, 2V = 128, pilot and R 12) does "
+         "not fit a cloud VM; "
          "arm_d_inputs.json predates it (its fields renamed by hand, every kappa undetermined by a removed refusal)",
          "the hybrids' limit ops' run time and the retained stencil values' memory "
          "(experiments/demos/PROTOCOL.md 'Cost')",

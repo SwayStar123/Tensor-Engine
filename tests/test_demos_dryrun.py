@@ -26,7 +26,6 @@ from experiments.release.config import RunConfig
 from tensor_engine.exponents import ONE
 from tensor_engine.rules_data import COEFFICIENTS
 from tensor_engine.sde import Exposure, Undetermined
-from tensor_engine.tp.kappa import FirstStep
 from tests.known_misses import listed
 
 pytestmark = pytest.mark.usefixtures("one_thread")
@@ -82,17 +81,17 @@ def _paired(variant):
 
 @lru_cache(maxsize=None)
 def _pair_part(name):
-    return architecture_part.pair_part(name, _paired, replicas=2, virtual=4)
+    return architecture_part.pair_part(name, _paired)
 
 
 @pytest.mark.slow
 @pytest.mark.parametrize("name", list(plan.PAIRS))
-def test_architecture_part_reports_every_group_once_kappa_or_its_refusal_and_unit_exposures(name):
+def test_architecture_part_reports_every_group_once_without_first_steps_and_unit_exposures(name):
     """Every B group once, matched (to its namesake when A has one, else to A-only groups) or unmatched with why (dense's
     four attention blocks are ambiguous for a hybrid's one); the shared embedding, final norm and head match their
     namesakes and each FFN does or is ambiguous between layers whose first steps are not shown equal; every A group
-    matched or listed unmatched; every engine arm runs; κ undetermined with its refusal, else a positive number; every
-    exposure, so every ratio, 1."""
+    matched or listed unmatched; every engine arm runs; no first step run (κ is `tp.kappa.estimate`'s, per match);
+    every exposure, so every ratio, 1."""
     part = _pair_part(name)
     cfgs = {variant: _paired(variant) for variant in plan.PAIRS[name]}
     models = {variant: architecture_part.graph_model(cfg) for variant, cfg in cfgs.items()}
@@ -117,9 +116,7 @@ def test_architecture_part_reports_every_group_once_kappa_or_its_refusal_and_uni
     steps += [group.first_step for group in part.groups.values()]
     for variant, cfg in cfgs.items():
         assert architecture_part.refusal(cfg) is None, variant
-    for step in steps:
-        assert (isinstance(step, Undetermined) and step.reason
-                or isinstance(step, FirstStep) and 0 < step.error < step.kappa < math.inf), step
+    assert all(isinstance(step, Undetermined) and step.reason == "first steps not run" for step in steps)
     for variant, model in models.items():
         for group, rule in model.rules.items():
             exposure = rule.exposure.constant * Fraction(rule.exposure.scale.value(model.shape.ratios))
@@ -979,29 +976,25 @@ def test_graph_model_holds_every_block_of_an_untraced_depth():
 
 
 def _match(name, ratio, exposure=1.0, relative_se=1e-3):
-    """A match whose paired κ_g/κ_h estimate is ``ratio`` (None: undetermined) with standard error
-    ``relative_se`` · ratio; per-side κ unread context."""
+    """A match whose κ_g/κ_h estimate is ``ratio`` (None: undetermined) with standard error ``relative_se`` · ratio."""
     if ratio is None:
-        return {"name": name, "kappa": None, "se": None, "why": "first-step constants refused: an L2 norm",
-                "exposure": exposure, "ratio": None, "ratio_se": None,
-                "ratio_why": "target kappa: first-step constants refused: an L2 norm"}
-    return {"name": name, "kappa": 1.0, "se": 0.1, "why": None, "exposure": exposure, "ratio": ratio,
-            "ratio_se": relative_se * ratio, "ratio_why": None}
+        return {"name": name, "exposure": exposure, "ratio": None, "ratio_se": None,
+                "ratio_why": "first-step constants refused: an L2 norm"}
+    return {"name": name, "exposure": exposure, "ratio": ratio, "ratio_se": relative_se * ratio, "ratio_why": None}
 
 
 def _export(exposure=1.0, scale=1.0, relative_se=1e-3, **engine_arm):
     """A synthetic arm (d) export (`arm_d`'s module doc) of the pair dense → gdn: a matched group, the two factors of a
     composed map matched to one A group, a gated, an unmatched and an undetermined one; κ ratios scaled by ``scale``,
     each with standard error ``relative_se`` · ratio."""
-    def group(kappa, matches, share="1", gates=(), unmatched=None, why=None):
-        return {"kappa": kappa, "se": None, "why": why, "matches": matches, "share": share, "gates": list(gates),
-                "unmatched": unmatched}
-    groups = {"w1": group(2.0, [_match("w1", scale, exposure, relative_se)]),
-              "f_down": group(1.0, [_match("a", 2.0 * scale, relative_se=relative_se)], share="1/2"),
-              "f_up": group(1.0 / scale, [_match("a", 2.0 * scale**2, relative_se=relative_se)], share="1/2"),
-              "gate": group(1.0, [_match("gate", 2.0)], gates=["w1"]),
-              "new": group(1.0, [], unmatched="no candidate"),
-              "odd": group(None, [_match("odd", None)], why="first-step constants refused: an L2 norm")}
+    def group(matches, share="1", gates=(), unmatched=None):
+        return {"matches": matches, "share": share, "gates": list(gates), "unmatched": unmatched}
+    groups = {"w1": group([_match("w1", scale, exposure, relative_se)]),
+              "f_down": group([_match("a", 2.0 * scale, relative_se=relative_se)], share="1/2"),
+              "f_up": group([_match("a", 2.0 * scale**2, relative_se=relative_se)], share="1/2"),
+              "gate": group([_match("gate", 2.0)], gates=["w1"]),
+              "new": group([], unmatched="no candidate"),
+              "odd": group([_match("odd", None)])}
     return {"A": "dense", "B": "gdn", "replicas": 12, "engine_arm": {"dense": None, "gdn": None, **engine_arm},
             "stepped": {"dense": ["w1", "a", "gate", "odd"], "gdn": list(groups)}, "groups": groups}
 
@@ -1026,14 +1019,6 @@ def test_arm_d_conversion_follows_the_export():
     assert any("needs α̂" in why for why in arm_d.blockers(routed, 3))
 
 
-def test_arm_d_conversion_applies_the_paired_ratio_not_the_per_side_kappas_quotient():
-    """Per-side κ 3 / 2 is context: the conversion reads the paired estimate 1.25."""
-    pair = _export(scale=2.0)
-    pair["groups"]["w1"] = {**pair["groups"]["w1"], "kappa": 2.0,
-                            "matches": [{**_match("w1", 1.25), "kappa": 3.0}]}    # κ_g/κ_h 1.5
-    assert arm_d.conversion(pair, {"w1": -8.0, "a": -9.0})["w1"] == pytest.approx(-8.0 + math.log2(1.25))
-
-
 def _anchor(variant, centre, noise=0.02):
     """``variant``'s Engine fixed seeds on the proxy's registered grid, LOSS (lr − centre)² plus per-run noise: the
     curvature `plan.curvature_interval` reads."""
@@ -1042,22 +1027,28 @@ def _anchor(variant, centre, noise=0.02):
             for lr in plan.registered([], variant, "engine", plan.PROXY) for seed in plan.fixed_seeds("engine")]
 
 
-def _relative_se(half_width):
-    """The relative se whose `arm_d.half_width` (2 SE band, octaves) is ``half_width``: tanh(w ln 2) / SES."""
-    return math.tanh(half_width * math.log(2)) / arm_d.SES
+def _relative_se(log_error):
+    """The relative se whose `arm_d.log_error` (2 SE band's lower endpoint, octaves) is ``log_error``: (1 − 2^−w) / SES."""
+    return (1 - 2.0 ** -log_error) / arm_d.SES
 
 
-def test_arm_d_half_width_is_the_estimated_bands_and_replicas_scale_its_se_as_one_over_root_r():
-    """The band r ± 2 SE in log₂ about r; the plug-in count R at which the se scaled by √(12/R) fits τ, R − 1 not; a
-    band reaching 0 is infinitely wide."""
+def test_arm_d_log_error_is_the_bands_farthest_endpoint_and_replicas_scale_its_se_as_one_over_root_r():
+    """The band r ± 2 SE's farthest endpoint from r in log₂ (the lower: log₂(r / (r − 2 SE)), above the upper's); the
+    regression case r = 1, 2 SE = 1/6: the geometric half-width log₂(7/5)/2 = 0.243 passed τ = 1/4 while the lower
+    endpoint lies 0.263 octave from the applied ratio, so it now blocks; the plug-in count R at which the se scaled by
+    √(12/R) fits τ, R − 1 not; a band reaching 0 is infinitely far."""
     match = _match("w1", 3.0, relative_se=0.05)
-    assert arm_d.half_width(match) == pytest.approx(math.log2(1.1 / 0.9) / 2)
+    assert arm_d.log_error(match) == pytest.approx(math.log2(1 / 0.9)) and math.log2(1 / 0.9) > math.log2(1.1)
+    case = _match("w1", 1.0, relative_se=1 / 12)
+    assert math.log2(7 / 5) / 2 < 0.25 < arm_d.log_error(case) == pytest.approx(math.log2(6 / 5))
+    assert not arm_d.tolerance({"stepped": {"gdn": ["w1"]}, "B": "gdn", "replicas": 12, "groups": {
+        "w1": {"matches": [case], "share": "1", "gates": [], "unmatched": None}}}, 0.25)["w1"]["within"]
     tau = 0.05
     needed = arm_d.replicas(match, 12, tau)
     def width(n):
-        return arm_d.half_width({**match, "ratio_se": match["ratio_se"] * math.sqrt(12 / n)})
+        return arm_d.log_error({**match, "ratio_se": match["ratio_se"] * math.sqrt(12 / n)})
     assert width(needed) <= tau < width(needed - 1)
-    assert arm_d.half_width(_match("w1", 3.0, relative_se=0.5)) == math.inf
+    assert arm_d.log_error(_match("w1", 3.0, relative_se=0.5)) == math.inf
 
 
 def test_arm_d_blockers_from_the_runs_shrink_tau_by_the_curvatures_bounds():
@@ -1124,7 +1115,7 @@ def test_arm_d_tolerance_passes_inside_tau_and_blocks_outside_naming_the_replica
                               "export's upper limit) at 12 replicas (estimated, not certified: ")
     needed = arm_d.replicas(outside["groups"]["w1"]["matches"][0], 12, arm_d.RADIUS)
     assert found["w1"]["replicas"] == needed == 13
-    assert f"w1 ±{found['w1']['half_width']:.3g} octave, ~{needed} replicas would fit it (plug-in)" in blocked
+    assert f"w1 off by up to {found['w1']['log_error']:.3g} octave, ~{needed} replicas would fit it (plug-in)" in blocked
     routed = _export(exposure=0.25, scale=2.0, relative_se=0.3)
     reasons = arm_d.blockers(routed, 3)
     assert len(reasons) == 2 and reasons[0].startswith("κ ratio estimate wider") and "needs α̂" in reasons[1]
@@ -1243,10 +1234,9 @@ def test_every_hybrid_pair_is_held_back_by_kappas_readout_refusal(name):
     and phase D notes the pair with no runs."""
     pair = arm_d.inputs()[name]
     assert (pair["A"], pair["B"]) == plan.PAIRS[name] and pair["engine_arm"] == dict.fromkeys(plan.PAIRS[name])
-    (route,) = {group["why"] for group in pair["groups"].values()}
+    (route,) = {m["ratio_why"] for group in pair["groups"].values() for m in group["matches"]}
     assert "`KAPPA_PARTICLE_BIAS`" in route
-    assert {detail for kind, detail in arm_d.unconverted(pair).values() if kind == "κ ratio undetermined"} == {
-        f"source kappa: {route}"}
+    assert {detail for kind, detail in arm_d.unconverted(pair).values() if kind == "κ ratio undetermined"} == {route}
     assert arm_d.conversion(pair, dict.fromkeys(pair["stepped"][pair["A"]], -9.0)) == {}
     blocked = arm_d.blockers(pair, len(plan.ARM_D_SEEDS))
     assert len(blocked) == 1 and blocked[0].startswith("no group is converted") and route in blocked[0]

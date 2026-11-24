@@ -216,17 +216,23 @@ Ranges over the laws:
 ## Arm (d): theory-converted constants across a pair (d-init)
 
 The release's arm (d) (`experiments/release/PROTOCOL.md`; `docs/research/cross_arch_conversion.md` §6, Theorem S's
-second form) on each `plan.PAIRS` pair, A → B, Engine arm, at the proxy, with κ at init estimated in the engine's width
-limit (d-init) in place of a measured κ. Registered, not run: a pair runs only once its preconditions hold (below,
+second form) on each `plan.PAIRS` pair, A → B, Engine arm, at the proxy, with κ at init as a finite-2V estimate in the
+engine's limit (d-init) in place of a measured κ. Registered, not run: a pair runs only once its preconditions hold (below,
 generated). The committed export predates the estimate path and cannot be regenerated on a cloud VM ("κ is an
-estimate"), so today neither pair fires.
+estimate"); its regeneration is unverified (`test_arm_d_inputs_are_current` xfails before comparing), so today neither
+pair fires.
 
 **κ is an estimate, not certified** (owner decision 2026-11-24, after the P410 referee showed by execution that a
 certified κ is out of reach for the release).
-- **Reported** (`tp.kappa.estimate`, `architecture_part._estimate`): per match, κ_g/κ_h at virtual width 2V (V = 64),
-  paired over the R = 12 replicas both models share (same seeds, probe batches and shared draws), Richardson-extrapolated
-  in the step, adjusted by control variates, with its delta-method Monte Carlo standard error. Per-side κ ± SE is
-  context only.
+- **Reported** (`tp.kappa.estimate`, `architecture_part._estimate`): per match, κ_g/κ_h as a finite-2V estimate: both
+  groups run in the limit at virtual width 2V only (V = 64), on the same probe batches per seed, Richardson-extrapolated
+  in the step, with its delta-method Monte Carlo standard error.
+  - An independent pilot of 12 seeds fixes each side's stencil step and the control-variate coefficients; the R = 12
+    production seeds after it are then independent rows, so the SE is a plain sd/√R (its calibration:
+    `test_the_ratio_estimates_se_is_calibrated_with_active_controls_at_r_12`).
+  - The legacy bound is not run: the export skips `cross_arch.architecture_part`'s first steps (matching does not
+    read them), so no particle-expansion or step-remainder refusal or premise enters. The export's `stated` lists only
+    what the estimate and the matching use.
 - **Operating point:** κ's probe batches are `architecture_part.KAPPA_BATCH` = 1 sequence × `predictions.TRACE_SEQ` = 32
   positions, not the proxy's 256-sequence batch.
   - At 256 the limit refuses whatever the compute: rank saturation at `blocks.0.mixer.wq` (P410).
@@ -243,14 +249,14 @@ certified κ is out of reach for the release).
   - The band (ratio ± 2 SE, normal) is approximate. At R = 12 it may undercover, and no moment premise is checked.
     Each side's κ is screened only by its own Monte Carlo term (not its step or particle terms) before the ratio is
     formed, so a denominator near 0 can still leave a misleadingly tight band.
-  - The width limit's particle bias (V/2, V, 2V are read as replicas, not as a bound), the step term and the delta
-    method's second-order bias are neither bounded nor included in the band.
+  - The value is κ at the finite width 2V: the width limit's particle bias, the step term and the delta method's
+    second-order bias are neither bounded nor included in the band.
   - κ is uncertified at any R. The width limit's remainder bound is not derived, and even exact means at the three
     widths V/2, V, 2V cannot certify it (P410 §4, P411). Certification is future work (`docs/todo.md`).
   - The 1-sequence estimand above, and that κ at init stands for Theorem S's κ.
-- **Cost:** the hybrids' limit ops dominate, not the conditioning. The referee's rough lower bound is about 8 h per
-  hybrid replica at V/2. Peak memory is about 16 GB at 2V only once each stencil forward's retained values are freed (not
-  done), and about 4.5× that without. The export therefore does not regenerate on a cloud VM (`tests/known_misses.py`,
+- **Cost:** 2 × 24 runs per match at 2V only, for the 3 matches per pair. The hybrids' limit ops dominate, not the
+  conditioning; the referee's rough lower bound is about 8 h per hybrid replica at V/2, more at 2V. Peak memory is about
+  16 GB at 2V only once each stencil forward's retained values are freed (not done), and about 4.5× that without. The export therefore does not regenerate on a cloud VM (`tests/known_misses.py`,
   "arm d inputs").
 
 **Why per-group optima.** The rule S = D rests on a and on A's constants being per-group optima. With the demo's one
@@ -269,10 +275,10 @@ would read "fail". The arm therefore tunes each group on both variants first, as
   its own, only their sum. This costs a and D little (flat direction), but the per-group signature below is read for
   the pair's sum only. The pass is not run jointly.
 - **Inputs** (frozen, `arm_d_inputs.json` and the block below, `python -m experiments.demos.architecture_part --write`;
-  `--check` and `test_arm_d_inputs_are_current` find it stale): per pair the match, the paired κ_g/κ_h estimate and its
-  SE (6 and 2 significant digits), each side's κ ± SE as context, e_h/e_g at the proxy, shares, gates, each variant's
-  stepped groups and engine-arm refusal (`cross_arch.architecture_part` on both variants' engine-arm traces at the
-  proxy config, first step at `KAPPA_BATCH`, B's betas and the trace's sequence `predictions.TRACE_SEQ`). The analysis
+  `--check` and `test_arm_d_inputs_are_current` find it stale): per pair the match, the κ_g/κ_h estimate and its SE at
+  full precision, e_h/e_g at the proxy, shares, gates, each variant's stepped groups and engine-arm refusal
+  (`cross_arch.architecture_part` on both variants' engine-arm traces at the proxy config, without first steps; the
+  estimates at `KAPPA_BATCH`, B's betas and the trace's sequence `predictions.TRACE_SEQ`). The analysis
   and the plan read only this export. Nothing measured.
 - **α̂.** The demo trains one horizon, so it has none. α̂ enters only through (e_h/e_g)^(1/(α̂+1)) where a matched
   group's ratio ≠ 1; the conversion refuses such a group without α̂ (`arm_d.conversion`). A pair with a ratio ≠ 1 needs
@@ -284,9 +290,10 @@ would read "fail". The arm therefore tunes each group on both variants first, as
   ones whose paired ratio is undetermined. No taring.
 - **Tolerance (P306), on estimated κ** (`arm_d.tolerance`, `arm_d.TOLERANCE_STATED`). The loss budget is
   Δ = κ_lcb h²/8 and the regret Σ_C k_h y_h²/2 with Σ_C k_h ≤ κ_ucb, so the common log error the converted groups may
-  carry is τ = (h/2)√(κ_lcb/κ_ucb) octaves (`arm_d.radius`; the two one-sided bounds hold jointly at 0.90). A converted group passes iff its widest match's estimated
-  band, log₂((r + 2 SE)/(r − 2 SE))/2, is ≤ τ. Where not, the block names the replica count that would fit (plug-in,
-  SE ∝ 1/√R). From the export alone τ = h/2 (an upper limit); phase D rechecks at B's Engine curvature bounds
+  carry is τ = (h/2)√(κ_lcb/κ_ucb) octaves (`arm_d.radius`; the two one-sided bounds hold jointly at 0.90 under
+  `verdicts.curvature_bound`'s seed model: per-seed second differences i.i.d. normal). A converted group passes iff
+  every match's estimated band r ± 2 SE has its farthest endpoint from the applied r, −log₂(1 − 2 SE / r), within τ.
+  Where not, the block names the replica count that would fit (plug-in, SE ∝ 1/√R). From the export alone τ = h/2 (an upper limit); phase D rechecks at B's Engine curvature bounds
   (`plan.arm_d_blockers`), and the analysis reports each group whose log₂(c_B,h / c*_B,h) exceeds τ. The band is an
   estimate, so passing it does not guarantee the regret stays within Δ.
 - **Runs on B** (phase D, `plan.arm_d_plan`; seeds `plan.ARM_D_SEEDS` = 2–4): a = B at c*_B,h; b = B zero-shot at A's
@@ -307,11 +314,11 @@ would read "fail". The arm therefore tunes each group on both variants first, as
   default; unmatched groups' zero-shot value A's global optimum.
 - **Preconditions** per pair (`arm_d.blockers`, evaluated from the export): both variants' engine arms run; some
   stepped B group is converted; every converted ratio's estimated band is within τ; no converted group needs α̂; and the
-  conversion is not vacuous: a one-sided paired t test (level 0.05, 2 df) sees d0 below b with power ≥ 0.95 when the
-  conversion is right (`arm_d.power`). The power reads the quadratic model in log₂ lr with Σ_C k_h ≤ κ, so the gain is
-  at most κ max_h m_h²/2 over the conversion's moves m_h = log₂(c_B,h / b_h), against the paired sd √2σ, at
+  conversion is not vacuous: a one-sided paired t test (level 0.05, 2 df) sees d0 below b with best-case power ≥ 0.95
+  when the conversion is right (`arm_d.power`). The power reads the quadratic model in log₂ lr with Σ_C k_h ≤ κ, so the
+  gain is at most κ max_h m_h²/2 over the conversion's moves m_h = log₂(c_B,h / b_h), against the paired sd √2σ, at
   r = σ/(κh²) = 0.05, the least noise the release's power table considers. A pair failing it is vacuous at any noise
-  the release plans for.
+  the release plans for; one passing it can have much lower power when the curvature lies on less moved groups.
 - **Cost** (`plan.arm_d_cost`, `sweep.config_gpu_hours` at the proxy config, before extensions): 5 scan runs per
   stepped group on A and B, and on B (stepped groups + 4) × 3 + 7 more; the wall-clock on `plan.ARM_D_GPUS` GPUs, each
   scan step after the one before (A and B side by side), then B's runs, then d1's best. Per pair below; the groups,
@@ -421,6 +428,9 @@ contingency, $1,283 at $2 and $962 at $1.5 per GPU-h; at 16 (the cubic law's exp
 - 2026-11-18, before any run: predictions and arm (d)'s inputs regenerated on train 1123 (#283's ε sizing, #277's
   κ particle-bias refusal, #259's gates): KDA's `f_down` / `f_up` ε exponents and the stated sets move; no pair fires.
 - 2026-11-24, before any run (owner decision after the P410 referee): arm (d)'s κ is an estimate, not certified. The
-  conversion applies the paired κ_g/κ_h estimate with its Monte Carlo SE, probed at 1 sequence (the only batch whose
-  gate regression clears by count at V = 64, P411; not run end to end), not 256. κ is uncertified at any R. The P306 tolerance and the regret logic are kept on the estimated band. The committed
-  export's fields were renamed to this schema by hand (its refusals unchanged, all κ undetermined); it stays stale.
+  conversion applies the κ_g/κ_h finite-2V estimate with its Monte Carlo SE, probed at 1 sequence (the only batch
+  whose gate regression clears by count at V = 64, P411; not run end to end), not 256, on production rows independent
+  of the pilot that fixes the step and the controls; the legacy bound is not run. κ is uncertified at any R. The P306
+  tolerance (on the band's farthest endpoint) and the regret logic are kept, on the estimated band; the power screen
+  is best case. The committed export's fields were renamed to this schema by hand (its refusals unchanged, all κ
+  undetermined); it stays stale.

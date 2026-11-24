@@ -803,54 +803,6 @@ class Ratio:
     bounds: tuple[float, float]
 
 
-@dataclass(frozen=True)
-class Estimate:
-    """kappa_source / kappa_target at 2V on the paired replicas (`estimate`): ``value`` and its Monte Carlo standard
-    error ``se`` only."""
-    value: float
-    se: float
-
-
-def _paired(source: FirstStep | Unbounded, target: FirstStep | Unbounded) -> torch.Tensor | Undetermined:
-    """The two first steps' replicas side by side, adjusted by both sides' controls (`_adjusted`), or why they do not
-    pair."""
-    source, target = (s.estimate if isinstance(s, Unbounded) else s for s in (source, target))
-    if (source.seeds, source.virtual) != (target.seeds, target.virtual):
-        raise ValueError(f"a paired ratio needs the same replica seeds and virtual width on both sides "
-                         f"({source.seeds}, {source.virtual} vs {target.seeds}, {target.virtual})")
-    y = _adjusted(torch.cat((source.replicas, target.replicas), 1), torch.cat((source.controls, target.controls), 1))
-    try:
-        _quadratic(y)
-    except LimitRefusal as e:
-        return Undetermined(f"paired: {e}")
-    return y
-
-
-def _ratio_at(m: torch.Tensor, width: int, i: int) -> torch.Tensor:
-    """R at virtual width i of paired means ``m`` (each side ``width`` columns: a, b at h and h / 2 per width)."""
-    return _richardson(m[4 * i:4 * i + 4]) / _richardson(m[width + 4 * i:width + 4 * i + 4])
-
-
-def estimate(source: FirstStep | Unbounded, target: FirstStep | Unbounded) -> Estimate | Undetermined:
-    """`ratio`'s paired value at 2V with its delta-method standard error, without its bound: no particle bias, step
-    term, second-order bias or `FIXED_EPS_PARTICLES` screen, so not certified (`Estimate`); a side `Unbounded` by its
-    own bound pairs. Undetermined where a paired stencil mean or the estimate is not positive, or a side's κ at 2V is
-    not bounded away from 0 by its t-quantile Monte Carlo term (`_quantile`; no step or particle term)."""
-    y = _paired(source, target)
-    if isinstance(y, Undetermined):
-        return y
-    width = y.shape[1] // 2
-    for side, at in (("source", width - 4), ("target", 2 * width - 4)):
-        kappa, psi, _ = _delta(lambda m: _richardson(m[at:at + 4]), y)
-        if _quantile(len(y)) * _se(psi) >= kappa:
-            return Undetermined(f"paired: the {side}'s kappa {kappa:.4g} at 2V is not bounded away from 0 by its "
-                                "Monte Carlo term")
-    value, psi, _ = _delta(lambda m: _ratio_at(m, width, width // 4 - 1), y)
-    if value <= 0:
-        return Undetermined(f"paired: the ratio estimate {value:.4g} is not positive")
-    return Estimate(value, _se(psi))
-
-
 def ratio(source: FirstStep | Unbounded, target: FirstStep | Unbounded) -> Ratio | Undetermined:
     """kappa_source / kappa_target on the replicas the two first steps share (the same seeds and V: common random
     numbers wherever the models' draws coincide, `LimitModel.stream`, and the same probe batches where their inputs
@@ -867,13 +819,18 @@ def ratio(source: FirstStep | Unbounded, target: FirstStep | Unbounded) -> Ratio
     if any(s.doubling is not None and s.doubling > 1 for s in (source, target)):
         return Undetermined("a side's particle error does not halve per doubling of V (`FIXED_EPS_PARTICLES`): "
                             "the paired particle bias does not bound it")
-    y = _paired(source, target)
-    if isinstance(y, Undetermined):
-        return y
+    if (source.seeds, source.virtual) != (target.seeds, target.virtual):
+        raise ValueError(f"a paired ratio needs the same replica seeds and virtual width on both sides "
+                         f"({source.seeds}, {source.virtual} vs {target.seeds}, {target.virtual})")
+    y = _adjusted(torch.cat((source.replicas, target.replicas), 1), torch.cat((source.controls, target.controls), 1))
+    try:
+        _quadratic(y)
+    except LimitRefusal as e:
+        return Undetermined(f"paired: {e}")
     width = source.replicas.shape[1]    # each side: a, b at h and h / 2 per virtual width
 
     def at(m, i):       # R at width i
-        return _ratio_at(m, width, i)
+        return _richardson(m[4 * i:4 * i + 4]) / _richardson(m[width + 4 * i:width + 4 * i + 4])
 
     def step(m):        # R's (R_(h/2) - R_h) / 3 at 2V
         source_at, target_at = m[width - 4:width], m[2 * width - 4:]
@@ -900,6 +857,98 @@ def ratio(source: FirstStep | Unbounded, target: FirstStep | Unbounded) -> Ratio
                             f"{_se(psi):.2g}, particle bias {bias:.3g} bounded by {particle:.3g}, second-order bias "
                             f"{second:.2g}, step term {steps:.2g})")
     return Ratio(value, _se(psi), (value - error, value + error))
+
+
+@dataclass(frozen=True)
+class Estimate:
+    """kappa_g(source) / kappa_h(target) at the finite virtual width 2V (`estimate`): ``value``, its Monte Carlo
+    standard error ``se`` over independent replicas, ``replicas`` and ``pilot`` their counts, ``stated`` what the runs
+    rest on. No bound: not certified."""
+    value: float
+    se: float
+    replicas: int
+    pilot: int
+    stated: tuple[Stated, ...]
+
+
+def _seed_row(model, group: str, optimizer, betas, batch, seq_len, data, virtual, seed, step):
+    """One replica of ``group`` stepping alone at ``seed``: (its `_Replica`, its `_controls`)."""
+    rules = {name: rule if name == group else replace(rule, lr=None) for name, rule in model.rules.items()}
+    gen = torch.Generator().manual_seed(seed)
+    batches = [probe(model.graph, model.shape.base, batch, seq_len, data, gen) for _ in range(2)]
+    return (_run(model, group, rules, optimizer, betas, virtual, seed, data, batches, step),
+            _controls(model.graph, model.shape.base, data, batches))
+
+
+def _rows(sides, optimizer, settings, virtual, seeds, steps):
+    """Both sides' replicas side by side at ``seeds`` (rows: a, b at h and h / 2 per side), their controls side by
+    side, each side's step (``steps``, or its first replica's pilot) and what the runs stated."""
+    rows, controls, stated, steps = [], [], [], list(steps)
+    for seed in seeds:
+        row, control = [], []
+        for i, (model, group) in enumerate(sides):
+            replica, c = _seed_row(model, group, optimizer, *settings, virtual, seed, steps[i])
+            steps[i] = replica.step
+            row += replica.row
+            control.append(c)
+            stated += replica.stated
+        rows.append(row)
+        controls.append(torch.cat(control))
+    return torch.tensor(rows, dtype=torch.float64), torch.stack(controls), steps, stated
+
+
+def _coefficients(x: torch.Tensor, controls: torch.Tensor) -> tuple[list[int], torch.Tensor]:
+    """(the live, distinct control columns, ``x``'s regression coefficients on them) fitted on these rows (a pilot's):
+    none fitted where they give fewer than 4 rows per control (as `_adjusted`)."""
+    none = [], torch.zeros(0, x.shape[1], dtype=x.dtype)
+    if len(x) < 4:
+        return none
+    kept = []
+    for j in range(controls.shape[1]):
+        column = controls[:, j]
+        if column.std() > 0 and not any(torch.equal(column, controls[:, k]) for k in kept):
+            kept.append(j)
+    if not kept or len(x) < 4 * len(kept):
+        return none
+    design = torch.cat((torch.ones(len(x), 1, dtype=x.dtype), controls[:, kept]), 1)
+    return kept, torch.linalg.lstsq(design, x).solution[1:]
+
+
+def estimate(source, target, g: str, h: str, optimizer, *, betas: tuple[float, float], batch: int, seq_len: int,
+             data: DataLaw, replicas: int = REPLICAS, pilot: int = REPLICAS, virtual: int = VIRTUAL,
+             seed: int = 0) -> Estimate | Undetermined:
+    """kappa_g(source) / kappa_h(target) as a finite-2V estimate: each group stepping alone in the limit at virtual
+    width 2V only (`_run`), both on the same probe batches per seed (common random numbers, `LimitModel.stream`). An
+    independent pilot (seeds ``seed`` onwards, ``pilot`` of them) fixes each side's stencil step (its first replica's
+    `_pilot`) and the control-variate coefficients (`_coefficients`); the ``replicas`` production rows (the seeds after
+    it) are then independent, so their adjusted ratio's delta-method se is a plain sd / sqrt(R). The value is the ratio
+    of the step-Richardson-extrapolated means at 2V. Neither the width limit's particle bias nor the step term is
+    bounded or included, and no particle-expansion or step-remainder premise is used. Undetermined where the limit
+    refuses a run, a production stencil mean or the estimate is not positive, or a side's kappa is not bounded away from
+    0 by its t-quantile Monte Carlo term."""
+    if replicas < 2 or pilot < 1:
+        raise ValueError("the standard error needs at least two replicas and the step a pilot")
+    sides, settings = ((source, g), (target, h)), (betas, batch, seq_len, data)
+    try:
+        x, c, steps, stated = _rows(sides, optimizer, settings, 2 * virtual, range(seed, seed + pilot), (None, None))
+        kept, beta = _coefficients(x, c)
+        x, c, _, more = _rows(sides, optimizer, settings, 2 * virtual, range(seed + pilot, seed + pilot + replicas),
+                              steps)
+        y = x - c[:, kept] @ beta
+        _quadratic(y)
+        for side, at in (("source", 0), ("target", 4)):
+            kappa, psi, _ = _delta(lambda m: _richardson(m[at:at + 4]), y)
+            if _quantile(replicas) * _se(psi) >= kappa:
+                return Undetermined(f"the {side}'s kappa {kappa:.4g} at 2V is not bounded away from 0 by its Monte "
+                                    "Carlo term")
+        value, psi, _ = _delta(lambda m: _richardson(m[:4]) / _richardson(m[4:]), y)
+    except LimitRefusal as e:
+        return Undetermined(str(e))
+    except LogitsGrow as e:
+        return Undetermined(f"the limit refuses: {e}")
+    if value <= 0:
+        return Undetermined(f"the ratio estimate {value:.4g} is not positive")
+    return Estimate(value, _se(psi), replicas, pilot, tuple(dict.fromkeys((*stated, *more, KAPPA_LIMIT_READOUT))))
 
 
 def first_steps(model, optimizer, *, betas: tuple[float, float], batch: int, seq_len: int, data: DataLaw,
