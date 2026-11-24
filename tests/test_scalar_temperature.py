@@ -120,7 +120,7 @@ def test_log_temperature_conforms_under_adam():
 
 
 # SGD's slowed step is the noisier: 20 seed sets give its detector the power `Mean.rejects` asks (16 gave 0.978 on
-# the mean per-seed slope, `validate.fit`)
+# the former mean per-seed slope of `validate.fit`)
 @pytest.mark.parametrize("optimizer, sets", [(ADAM, SETS), (SGD, 20)], ids=["adam", "sgd"])
 def test_capped_temperature_step_conforms_and_a_wrong_lr_is_detected(optimizer, sets):
     """With frozen towers only the temperature moves the logits, so their change measures its step: the step capped at

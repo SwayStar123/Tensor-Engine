@@ -5,9 +5,9 @@ the engine's slope over them (`validate._checks`); a quantity `_checks` cannot c
 over the ratios (a crossover), is kept with its reason.
 
 Null: the engine's exponent is the asymptotic slope; errors are seed noise and finite-size bias. The statistic is each
-seed's least-squares log-RMS slope over every ratio (`validate.seed_slopes`, over `validate.Executed`'s abscissa) minus
-the engine's (`estimates`), paired within the seed (one model and batch per seed and ratio), its seed mean judged with a
-Student-t interval (seeds - 1 df). Finite-size bias is handled by span, not by a model of it: the ratios cover at least
+seed's jackknife pseudo-slope of the seeds' RMS over every ratio (`validate.seed_slopes`, over `validate.Executed`'s
+abscissa, among the seeds of a look) minus the engine's (`estimates`), paired within the seed (one model and batch per
+seed and ratio), its seed mean judged with a Student-t interval (seeds - 1 df). Finite-size bias is handled by span, not by a model of it: the ratios cover at least
 `SPAN` (`extended`), where a bias decaying with size weighs little in the slope, and the band absorbs what remains.
 Verdicts (h the half-width; |X| is X's size on the side a derived bound closes, `SlopeStat.closed`): mismatch
 (|X| - h > tolerance, or an unpredicted zero RMS), diverged (non-finite or negative RMS; a fire like mismatch), agree
@@ -86,15 +86,16 @@ class SlopeStat:
 
     @property
     def measured(self) -> float:
-        """The seed-mean least-squares slope."""
+        """The jackknife slope over every seed (`validate.fit`)."""
         return float(np.mean(self._slopes()))
 
-    def estimates(self) -> np.ndarray:
-        """Per seed: the measured least-squares slope minus the engine's."""
-        return self._slopes() - self.engine
+    def estimates(self, seeds: int | None = None) -> np.ndarray:
+        """Per seed of the first ``seeds`` (default: all): its pseudo-slope among them minus the engine's."""
+        return self._slopes(seeds) - self.engine
 
-    def _slopes(self) -> np.ndarray:
-        return validate.seed_slopes(np.array(self.x), np.array(self.values).T, validate._POWER.get(self.quantity, 1))
+    def _slopes(self, seeds: int | None = None) -> np.ndarray:
+        return validate.seed_slopes(np.array(self.x), np.array(self.values[:seeds]).T,
+                                    validate._POWER.get(self.quantity, 1))
 
     def closed(self, deviation: float) -> float:
         """A mean deviation's size on the side the engine's exponent closes: both for a point prediction, above it for
@@ -275,12 +276,11 @@ class Verdict:
 
 
 def _looks(s: SlopeStat, looks: Sequence[int]) -> list[tuple[int, np.ndarray]]:
-    """(seeds, the per-seed X of the first that many seeds) for every look the quantity has the seeds for."""
-    x = s.estimates()
-    usable = [n for n in looks if n <= len(x)]
+    """(seeds, the per-seed X among the first that many seeds) for every look the quantity has the seeds for."""
+    usable = [n for n in looks if n <= s.seeds]
     if not usable:
-        raise ValueError(f"{s.quantity} {s.name}: {len(x)} seeds, below the first look {looks[0]}")
-    return [(n, x[:n]) for n in usable]
+        raise ValueError(f"{s.quantity} {s.name}: {s.seeds} seeds, below the first look {looks[0]}")
+    return [(n, s.estimates(n)) for n in usable]
 
 
 @dataclass(frozen=True)

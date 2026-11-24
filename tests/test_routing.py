@@ -2443,8 +2443,8 @@ def _row(graph, derivation, axis: str, ratios, data, key):
 
 
 def _band(check, seeds: int, ratios) -> float:
-    """The slope's one-sided Student-t margin at LEVEL (`validate.fit`: the seeds' paired slopes, seeds - 1 degrees of
-    freedom)."""
+    """The slope's one-sided Student-t margin at LEVEL (`validate.fit`: the seeds' paired pseudo-slopes, seeds - 1
+    degrees of freedom)."""
     return float(stats.t.isf(LEVEL, seeds - 1)) * check.se
 
 

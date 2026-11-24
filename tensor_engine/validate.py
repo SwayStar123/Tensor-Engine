@@ -916,32 +916,44 @@ def conformance(graph, optimizer, axis: str, ratios=DEFAULT_RATIOS, base: dict |
     return _checks(d.graph, d, rules, axis, ratios, data, gradient_scale, executed, step=step)
 
 
-# A parameter gradient's seeds hold mean squares (its point is the RMS of their mean); every other quantity's an RMS.
+# A parameter gradient's seeds hold mean squares; every other quantity's an RMS.
 _POWER = {"param": 2}
 
 
+def _squares(values, power: int) -> np.ndarray:
+    """Each seed's mean square: an RMS squared, a mean square (``power`` 2) as is."""
+    return np.asarray(values, dtype=float) ** (2 / power)
+
+
 def seed_mean(quantity: str, values) -> float:
-    """A measured quantity's value at one ratio over its seeds (`measure`): their mean RMS (a parameter gradient's: the
-    RMS of their mean square)."""
-    return float(np.mean(values)) ** (1 / _POWER.get(quantity, 1))
+    """A measured quantity's value at one ratio over its seeds (`measure`): the root of their mean square."""
+    return math.sqrt(float(np.mean(_squares(values, _POWER.get(quantity, 1)))))
 
 
 class Fit(NamedTuple):
-    slope: float        # the seeds' mean slope
+    slope: float        # the mean of the seeds' pseudo-slopes (`seed_slopes`)
     se: float           # its standard error (n - 1 degrees of freedom: `Check.margin`)
 
 
 def seed_slopes(x, seeds, power: int) -> np.ndarray:
-    """Each seed's least-squares slope of log(value) / power over ``x`` (``seeds``: ratios x seeds; the seeds are paired
-    across ratios, as `measure` draws them)."""
+    """Per seed, its jackknife pseudo-value of the log-log slope over ``x`` of the seeds' RMS (`seed_mean`): n times the
+    slope over all ``seeds`` (ratios x seeds, paired across ratios as `measure` draws them) less n - 1 times the slope
+    without that seed. One seed: the slope."""
+    # premise: the seeds' mean square is unbiased for the expected one however few entries a seed averages over (a mean
+    # of per-seed logs is not: findings_log 2026-11-24), so its log's slope is consistent for the RMS exponent
+    squares = _squares(seeds, power)
+    n = squares.shape[1]
     w = (x - x.mean()) / ((x - x.mean()) ** 2).sum()
-    return (w[:, None] * np.log(np.asarray(seeds, dtype=float))).sum(axis=0) / power
+    whole = w @ np.log(squares.mean(axis=1)) / 2
+    if n == 1:
+        return np.array([whole])
+    left_out = (squares.sum(axis=1, keepdims=True) - squares) / (n - 1)
+    return n * whole - (n - 1) * (w @ np.log(left_out)) / 2
 
 
 def fit(x, seeds, power: int) -> Fit:
-    """The seeds' slopes' (`seed_slopes`) mean with its standard error. One seed gives the standard error NaN
-    (`Check.margin` refuses it). A mean of logs, so Jensen-shifted from the log of the seeds' mean value (measured:
-    findings_log 2026-11-05)."""
+    """The seeds' pseudo-slopes' (`seed_slopes`) mean, the jackknife's slope, with its standard error (the jackknife's,
+    paired over the seeds). One seed gives the standard error NaN (`Check.margin` refuses it)."""
     slopes = seed_slopes(x, seeds, power)
     se = float(slopes.std(ddof=1) / math.sqrt(len(slopes))) if len(slopes) > 1 else math.nan
     return Fit(float(slopes.mean()), se)
@@ -1019,9 +1031,9 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
             if all(y == 0 for y in ys) and structural_zero(quantity, name):
                 continue
             raise ValueError(f"{quantity} {name}: unexpected zero RMS {ys} along {axis}")
-        if any(y == 0 for v in seeds for y in v):
-            raise UnsupportedMeasurementError(f"{quantity} {name}: a seed's RMS is zero, so it has no log-slope: "
-                                              f"{seeds} along {axis}")
+        if len(seeds[0]) > 1 and any(sum(y > 0 for y in v) == 1 for v in seeds):
+            raise UnsupportedMeasurementError(f"{quantity} {name}: one seed alone is nonzero at a ratio, so the "
+                                              f"jackknife leaving it out has no log-slope: {seeds} along {axis}")
         f = fit(x, seeds, _POWER.get(quantity, 1))
         if quantity == "forward":
             producer = graph.tensors[name].producer if name in graph.tensors else None

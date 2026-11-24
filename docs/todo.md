@@ -203,6 +203,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Now: the library path and the release
 
+- **Checker estimator follow-ups (findings 2026-11-24).** `experiments/coord_check_axes.py` still gates the mean of
+  per-seed log-slopes (the biased estimator `validate.fit` dropped); the fuzzer's band (0.23) was calibrated on the old
+  per-seed statistic: recalibrate (`tests/test_fuzz_gate.py` slow). Seed counts set by the old se's power rule may sit
+  a seed short (`test_recurrence` `BETA_SEEDS`: needs 34, runs 33).
 - **Totality classifier, latent holes (#243 review; no shipped claim hits them).** An alias in an equation's codomain
   is not unfolded; `indexBinder` runs before the proof-carrying tests (a function into `Fin m` skips them); library
   classes such as `[Unique (Fin n)]` read as domains; an unused compound binder (`Fin n × ℝ`) is not an index.

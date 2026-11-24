@@ -17,6 +17,17 @@ measured on the shipped release path, 16 seeds, depths 4..32: bulk and pooled L^
 - Moved: bound marks only (`grad` of the mixing `upper`, `unattained_grads`); no rule, gradient or change exponent.
 - Open (todo, "Frontier primitives"): the exponent itself; the coherent training reading (L^0) and the width axis are
   unmeasured.
+## 2026-11-24 — The conformance slope moved with the entries a seed averages over
+
+V4.1's `('depth', 'param', 'enc.0.attn.hc.alpha_pre')` row read −1.05 against the engine's −2, which holds per block
+(−1.92 to −2.12 at depths 8 → 32; `results/pro_answers/verify/v41_rows/`). One cause: `validate.fit` averaged per-seed
+log-slopes. A seed holding the mean square of one Gaussian scalar per block over L blocks is χ²_L / L, and E log of it
+moves with L. The law's own model (L^-2, every block live, 48 seeds, depths 2, 4, 8, 2000 runs) read −1.84 and failed
+the gate at no allowance in 58% of runs at a nominal 5% (19% at 16 seeds). `fit` now jackknifes the log-slope of the
+seeds' mean square (Tukey pseudo-values per seed, paired across ratios, t on n − 1 df): −2.00, failing 4.9% (5.8% at
+16 seeds); an L^-1 law fails at `SMALL_SIZES` in every run (`tests/test_conformance_se.py`). The 2026-11-05 `S_pre`
++0.15 gap is probably this. The second cause, pooled null blocks, is the next entry.
+
 ## 2026-11-20 — A plain norm stack's final gain and small vocabularies miss the executed first step
 
 `tests/test_first_step_mhc.py` `norm_stack` (embed → norm → MLP → norm → head, no streams), 48 hashed seeds: ln_f's
