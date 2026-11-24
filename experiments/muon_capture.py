@@ -36,11 +36,12 @@ def _kappa(xs: list[torch.Tensor | None], us: list[torch.Tensor]) -> float:
 def _base_positions(model: str) -> dict:
     """Each traced tensor's structural FX position (`validate._node_positions`), from a base build of the replica:
     node names shift between builds, positions do not."""
-    from tensor_engine.validate import _node_positions, _symbolic_trace
+    from tensor_engine.frontend import canonical_graph
+    from tensor_engine.validate import _node_positions
     traced, _, _ = engine(model, "muon")
     rep = _replicas()[model]
     sizes = {**rep.defaults, **traced.bases, **{axis: 1 for axis in traced.stacks.values()}}
-    positions = _node_positions(_symbolic_trace(rep.build(**sizes), example(rep)), traced.stack_outside)
+    positions = _node_positions(canonical_graph(rep.build(**sizes), example(rep))[0], traced.stack_outside)
     return {name: positions[node] for name, node in traced.tensor_nodes.items() if node in positions}
 
 
@@ -111,12 +112,13 @@ class _CaptureRecorder:
     """Wrap `_ModuleRecorder` and retain the exact selected-member masks of executed route calls."""
 
     def __new__(cls, model, inputs, traced):
+        from tensor_engine.frontend import canonical_graph
         from tensor_engine.primitives.route import route
         from tensor_engine.validate import _ModuleRecorder
 
         class Recorder(_ModuleRecorder):
-            def __init__(self):
-                super().__init__(model, inputs, traced)
+            def __init__(self):     # the canonical graph's record passes leave a route's state as it was
+                super().__init__(canonical_graph(model, inputs)[0], traced)
                 self.selections = {}
 
             def run_node(self, node):

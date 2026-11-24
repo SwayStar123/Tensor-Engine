@@ -28,6 +28,18 @@ class Level(Enum):
     PROVED = "proved"                           # every claim it reads is Lean-credited; nothing stated or unresolved
 
 
+class Outcome(Enum):
+    """A coefficient's executed conformance along one axis on the model measured (`coverage.coverage`), worst first."""
+    FAILED = "failed"               # a check reading it fails beyond its calibrated band
+    UNDETERMINED = "undetermined"   # its coefficient, or a check reading it, has no exponent over the range
+    UNDERPOWERED = "underpowered"   # no failure, but an identifying check is too noisy to see a `DEPARTURE`
+    CONSISTENT = "consistent"       # no check identifies it: its execution, or the law it follows, agrees
+    BOUNDED = "bounded"             # identified on one side only: a departure on the other is not tested
+    PASSED = "passed"               # identified on both sides by powered checks (the cell names the departure seen)
+    REFUSED = "refused"             # conformance refused the module along this axis
+    UNCHECKED = "unchecked"         # no check reads it on this model
+
+
 @dataclass(frozen=True)
 class Verification:
     level: Level
@@ -35,6 +47,7 @@ class Verification:
     stated: tuple[str, ...] = ()        # the `Stated` assumptions it rests on, by name
     issues: tuple[str, ...] = ()        # the derivation's unresolved issues (`Derivation.unresolved`)
     misses: tuple[str, ...] = ()        # the executed conformance misses it fails (`failed`)
+    conformance: tuple[tuple[str, Outcome, str], ...] = ()     # (axis, outcome, why) on a measured model (`conformed`)
 
 
 def credited(claim: str) -> bool:
@@ -83,13 +96,24 @@ def failed(rules: Mapping, misses: Iterable[str]) -> dict:
         for c, v in rule.verification.items()}) for name, rule in rules.items()}
 
 
+def conformed(rules: Mapping, cells: Mapping) -> dict:
+    """``rules`` with each coefficient's executed conformance per axis (`coverage.coverage`'s ``cells``), never silent:
+    an `Outcome` with why; a failed cell is a miss charged as `failed` charges one."""
+    misses = [f"{name} {c} ({axis}): {cell.reason}" for name, by_coef in cells.items() for c, by_axis in by_coef.items()
+              for axis, cell in by_axis.items() if cell.status is Outcome.FAILED]
+    return failed({name: replace(rule, verification={c: replace(v, conformance=tuple(
+        (axis, cell.status, cell.reason) for axis, cell in cells.get(name, {}).get(c, {}).items()))
+        for c, v in rule.verification.items()}) for name, rule in rules.items()}, misses)
+
+
 def follows(given: Mapping[str, Verification] | None, rendered: Mapping[str, Verification]) -> bool:
-    """Whether ``given`` is ``rendered``, or it with executed misses applied (`failed`): never a stronger level."""
+    """Whether ``given`` is ``rendered``, or it with executed misses or conformance applied (`failed`, `conformed`):
+    never a stronger level."""
     def one(g, r):
         added = g.misses[len(r.misses):]
         level = r.level if not added or r.level is Level.UNDETERMINED else Level.CONFORMANCE_FAILED
-        return (g.misses[:len(r.misses)] == r.misses and replace(g, level=r.level, misses=r.misses) == r
-                and g.level is level)
+        return (g.misses[:len(r.misses)] == r.misses
+                and replace(g, level=r.level, misses=r.misses, conformance=r.conformance) == r and g.level is level)
     return given is not None and given.keys() == rendered.keys() and all(one(given[c], rendered[c]) for c in given)
 
 
@@ -105,11 +129,20 @@ def counts(rules: Mapping) -> str:
 
 
 def summary(rules: Mapping) -> str:
-    """`counts`, then the parameters at each level (with the coefficients there, where not all of theirs)."""
+    """`counts`, then the parameters at each level (with the coefficients there, where not all of theirs), then the
+    coefficients executed conformance did not pass, or passed only in part, on the model measured (`conformed`)."""
     at: dict[Level, list[str]] = {level: [] for level in Level}
     for name, rule in rules.items():
         for level in Level:
             if here := [c for c, v in rule.verification.items() if v.level is level]:
                 at[level].append(name if len(here) == len(rule.verification) else f"{name} [{' '.join(here)}]")
+    unverified: dict[str, list[str]] = {}       # executed conformance short of passed, by status and why (`conformed`)
+    for name, rule in rules.items():
+        for c, v in rule.verification.items():
+            for axis, outcome, why in v.conformance:
+                if outcome is not Outcome.PASSED or why:        # a passed cell's why: what no check measured
+                    key = outcome.value + (f": {why}" if why else "")
+                    unverified.setdefault(key, []).append(f"{name} {c} ({axis})")
     return "\n".join([counts(rules), *(f"{level.value}: {', '.join(at[level])}" for level in reversed(Level)
-                                        if at[level])])
+                                        if at[level]),
+                      *(f"conformance {outcome}: {', '.join(cells)}" for outcome, cells in unverified.items())])

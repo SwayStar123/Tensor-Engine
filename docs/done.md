@@ -2107,3 +2107,4 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   against the parameter's own init (unled forwards, unequal tied uses undetermined); the range checked at render on the
   actual share and recurrence; runs refused beside batch / duration schedules; the share measured on the shipped path
   (MoE W_down a known miss); validation rerun through the engine's decision, reported descriptively.
+- **Conformance coverage (2026-11-23).** `validate.verify` gives each emitted coefficient a verdict per axis (`coverage`): passed / bounded only through a check that separates it off by 1/2, else consistent, underpowered, failed or unchecked with why; catches P420 B1 and P157; refusals closed (findings 2026-11-23).

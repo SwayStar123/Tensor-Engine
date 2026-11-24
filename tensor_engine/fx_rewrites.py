@@ -56,12 +56,15 @@ def _summed_stack(gm: fx.GraphModule, stack: fx.Node, total: fx.Node) -> bool:
             or op_key(total) != "sum" or total.args[:1] != (stack,) or total.kwargs.keys() - {"dim"} \
             or node_argument(total, "dim", 1) != dim or len(total.args) > 2:
         return False
-    added = tensors[0]
+    added, additions = tensors[0], []
     with gm.graph.inserting_before(total):
         for tensor in tensors[1:]:
             added = gm.graph.call_function(operator.add, (added, tensor))
-            added.meta[SUMMED_STACK] = stack.name
+            additions.append(added)
+    inherit_meta(total, additions[:-1])
     added.meta |= total.meta
+    for addition in additions:
+        addition.meta[SUMMED_STACK] = stack.name
     total.replace_all_uses_with(added)
     gm.graph.erase_node(total)
     gm.graph.erase_node(stack)
@@ -96,8 +99,7 @@ def stacks_as_cat(gm: fx.GraphModule) -> fx.GraphModule:
         with gm.graph.inserting_before(node):
             parts = [gm.graph.call_method("unsqueeze", (tensor, dim)) for tensor in tensors]
             joined = gm.graph.call_function(torch.cat, (parts, dim))
-        for created in (*parts, joined):
-            created.meta = dict(node.meta)
+        inherit_meta(node, (*parts, joined))
         node.replace_all_uses_with(joined)
         name = node.name
         gm.graph.erase_node(node)
@@ -141,6 +143,7 @@ def narrows_as_slices(gm: fx.GraphModule) -> fx.GraphModule:
                                     "of 0 or more")
             else:
                 stop = gm.graph.call_function(operator.add, (start, length))
+                inherit_meta(node, [stop])
             index = (*[slice(None)] * dim, slice(start, stop)) if dim >= 0 else \
                 (Ellipsis, slice(start, stop), *[slice(None)] * (-dim - 1))
             sliced = gm.graph.call_function(operator.getitem, (x, index))
@@ -252,8 +255,7 @@ def einsums_as_matmul(gm: fx.GraphModule, inputs: tuple = ()) -> fx.GraphModule:
                     b = expanded(b, -2, len(second), operands[0], first[-1], created)
                 created.append(gm.graph.call_function(operator.matmul, (a, b)))
             permuted(created[-1] if created else parts[0], output or (), created)
-        for new in created:
-            new.meta = {key: value for key, value in node.meta.items() if key not in ("val", "example_value")}
+        inherit_meta(node, created)
         if created:
             _computed_by(node, created[-1])
         else:
@@ -274,6 +276,13 @@ def _fake_shapes(gm: fx.GraphModule, inputs: tuple) -> None:
     except Exception as error:
         raise FrontendError(f"einsum lowering reads its operands' shapes (a size-1 contracted label is broadcast) from "
                             f"a fake-tensor run, which failed: {error}") from error
+
+
+def inherit_meta(node: fx.Node, created) -> None:
+    """Give nodes a rewrite inserts for ``node`` its meta except its value (``val``, ``example_value``), so they keep
+    its module path (structural positions agree across builds)."""
+    for new in created:
+        new.meta = {key: value for key, value in node.meta.items() if key not in ("val", "example_value")}
 
 
 def _computed_by(node: fx.Node, new: fx.Node) -> None:
@@ -297,6 +306,7 @@ def canonical_addmm(gm: fx.GraphModule) -> None:
         with gm.graph.inserting_before(node):
             transposed = gm.graph.call_method("t", (weight,))
             linear = gm.graph.call_function(F.linear, (x, transposed, bias))
+        inherit_meta(node, (transposed, linear))
         node.replace_all_uses_with(linear)
         gm.graph.erase_node(node)
         rewritten = True
@@ -335,6 +345,7 @@ def parameter_matmuls_as_linear(gm: fx.GraphModule) -> None:
         elif parameter(weight):
             with gm.graph.inserting_before(node):
                 weight = gm.graph.call_method("t", (weight,))
+            inherit_meta(node, (weight,))
         else:
             continue
         with gm.graph.inserting_before(node):
@@ -369,6 +380,7 @@ def canonical_activations(gm: fx.GraphModule) -> None:
                 continue
             with gm.graph.inserting_before(node):
                 call = gm.graph.call_function(resolve(activation.functions[0]), (source,), dict(activation.options))
+            inherit_meta(node, [call])
             node.replace_all_uses_with(call)
             for dead in [current for current in reversed(gm.graph.nodes) if current in inner]:
                 gm.graph.erase_node(dead)

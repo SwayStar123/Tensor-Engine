@@ -321,6 +321,38 @@ random (a loss floor, stationary gradient) -0.40 +- 0.00; beta2 = 0.9 -0.60 +- 0
 unchanged at 400 steps. So 6.2's c = 40 rows do not test the box exponent and support the per-copy rule less than
 stated. The post-norm rows were not rerun. Side observation, not split per parameter: under label noise the gains'
 gradient falls as L^-0.98, not the L^-1/2 their eps rule is sized at.
+## 2026-11-23 — Conformance coverage map: identifying checks catch post-norm depth; a loss-invariant class is caught
+
+`experiments/conformance_coverage.py` (`validate.verify`: a pilot sizes a fresh confirmation, at most 32 seeds, for
+power 0.8 at a 1/4 exponent departure, judged at the pilot's frozen level), the zoo and P420's measurable cases (3089
+coefficient x axis cells), cl-train-v43 -> this change: passed 240 -> 1102, bounded 55 -> 49, consistent 0 -> 661,
+underpowered 6 -> 136, failed 21 -> 90, undetermined 0 -> 58, unchecked 1160 -> 993 (each listed with its reason in
+`docs/coverage_unchecked.md`), refused 1607 -> 0. A side passes or is bounded only through a check whose derived
+exponent moves by at least the allowance plus 1/4 when the coefficient's is off by 1/2 (`coverage.identified`); init /
+eps / decay / step checks read consistency at best. Not in the count: `llama_soap` (its derivation refuses the
+declared spread), nGPT (no traced module), the DeepSeek-V4.1 replica (its 32-seed map did not finish in 100 min).
+
+- P420 B1 fails BERT's attn_norm / ffn_norm / fc1 / fc2 lr and decay along depth (own step L^0.82 .. 0.85 vs L^0).
+- P157 (a bias before BatchNorm given coefficients): a class's float64 gradient over its float32 rounding is ~1e6
+  for real classes, ~1e-9 for these; below sqrt(eps64 / eps32) fails its step coefficients.
+- Not caught: B2 (eps is consistency at best: its statistic is not measured), B3 (underpowered); NeoX's fused qkv rule
+  is an exact gauge of the split one, so nothing fails, correctly.
+- Undiagnosed (listed misses, `tests/test_coverage_misses.py`): the Llama q / k gradients through rope along width
+  (n^-1.94 vs n^-1, on v43 too); BERT's attention-score gradients along width (q / k params n^-1.3 vs n^-0.75, at
+  seeds 4 .. 35; at 0 .. 15 within the band); vitmoe's k and expert steps along depth.
+
+## 2026-11-23 — One-step conformance is blind to a misread residual; a class's own step sees it
+
+P420 B1 (post-norm BERT: only the first add read as a residual write) passes every forward / grad / delta check along
+depth: the derivation predicts its own rules' one-step scales (attn.o's change L^-1, fc2's L^0, both measured), and
+at L = 2 .. 8 the misread classes are a small share of the whole step (+0.19). Stepping one class alone (`validate`
+"step", bounded by the whole step's change of the loss inputs) moves BERT's logits like L for the attn_norm and
+ffn_norm gains (+0.93 ± 0.03, 4 seeds). `tests/test_conformance_coverage.py`'s post-norm stack, 6 seeds: post-add gain
++1.10 ± 0.045, the first branch's gradient (so its eps) -2.21 ± 0.08 and -1.27 ± 0.10 against -1 and 0 (listed
+misses); its pre-norm twin fires nothing. A class's own step (`own`) reads its lr on both sides; its decay is
+bounded from above only. Coverage before / after: `experiments/conformance_coverage.py` on cl-train-v43 and on this
+change (README section 2).
+
 ## 2026-11-20 — A plain norm stack's final gain and small vocabularies miss the executed first step
 
 `tests/test_first_step_mhc.py` `norm_stack` (embed → norm → MLP → norm → head, no streams), 48 hashed seeds: ln_f's

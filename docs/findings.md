@@ -706,6 +706,8 @@ before they are relied on.
 - [The conformance slope moved with the entries a seed averages over](findings_log.md#2026-11-24--the-conformance-slope-moved-with-the-entries-a-seed-averages-over)
 - [HF Llama / ViT engine vs tuned SP restated as paired differences; the "within tolerance" verdict used the removed range rule](findings_log.md#2026-11-24--hf-llama--vit-engine-vs-tuned-sp-restated-as-paired-differences-the-within-tolerance-verdict-used-the-removed-range-rule)
 - [Arm (d)'s GDN κ: ShortConv and kept pass values were the cost; at V/2 GDN refuses at every batch](findings_log.md#2026-11-24--arm-ds-gdn-κ-shortconv-and-kept-pass-values-were-the-cost-at-v2-gdn-refuses-at-every-batch)
+- [Conformance coverage map: identifying checks catch post-norm depth; a loss-invariant class is caught](findings_log.md#2026-11-23--conformance-coverage-map-identifying-checks-catch-post-norm-depth-a-loss-invariant-class-is-caught)
+- [One-step conformance is blind to a misread residual; a class's own step sees it](findings_log.md#2026-11-23--one-step-conformance-is-blind-to-a-misread-residual-a-classs-own-step-sees-it)
 - [A depth read's query gradient counted its sources twice](findings_log.md#2026-11-23--a-depth-reads-query-gradient-counted-its-sources-twice)
 - [Metamorphic rewrites: seven structure-reading gaps, fused slices equal up to exact rescalings](findings_log.md#2026-11-23--metamorphic-rewrites-seven-structure-reading-gaps-fused-slices-equal-up-to-exact-rescalings)
 - [Adam eps along duration: Complete(d)P's sqrt(D) is Malladi's batch rule, a differing assumption](findings_log.md#2026-11-23--adam-eps-along-duration-completedps-sqrtd-is-malladis-batch-rule-a-differing-assumption)

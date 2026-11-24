@@ -84,6 +84,23 @@ def test_training_assumptions_reach_rules_export():
     assert loaded.rules == rules
 
 
+def test_conformed_rules_round_trip():
+    """Each coefficient's executed conformance (`verification.conformed`) survives export and load; a failed cell is a
+    miss on every coefficient, so the levels the loader expects hold."""
+    from tensor_engine.coverage import Cell
+    from tensor_engine.verification import Level, Outcome, conformed
+    derivation = derive(_hand_graph())
+    rules = parameterize(derivation, ADAM)
+    first, second = sorted(rules)
+    cells = {first: {"lr": {"width": Cell(Outcome.FAILED, "fails: own")}},
+             second: {"eps": {"width": Cell(Outcome.CONSISTENT, "the law agrees")}}}
+    out = conformed(rules, cells)
+    raw = json.loads(json.dumps(export_rules(derivation, out, optimizer=ADAM, base_sizes={"width": 32})))
+    assert load_rules(raw).rules == out
+    assert out[second].verification["eps"].conformance == (("width", Outcome.CONSISTENT, "the law agrees"),)
+    assert all(v.level is Level.CONFORMANCE_FAILED for rule in out.values() for v in rule.verification.values())
+
+
 def test_derivation_assumed_notes_round_trip():
     graph = _hand_graph()
     derivation = replace(derive(graph), assumed=["norm eps dominates h along width"])
@@ -402,6 +419,7 @@ def test_undetermined_skew_coefficients_survive_public_export():
         "reason": "skewed response below sqrt(duration) has no scalar transfer rule",
         "depends_on": [],
         "level": "undetermined",
+        "conformance": [],
     }
     loaded = load_rules(json.loads(json.dumps(data)))
     assert loaded.rules["W_h1"].lr == rule.lr

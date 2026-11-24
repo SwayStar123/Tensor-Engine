@@ -86,7 +86,7 @@ def test_the_module_executor_pools_exactly_the_derived_live_blocks_and_the_null_
     d = derive_for(traced.graph, ADAM)
     rules = parameterize(d, ADAM)
     calls = _spied(monkeypatch)
-    data, executed = validate._module_measure(
+    data, executed, *_ = validate._module_measure(
         lambda **kw: _FusedMHC(**kw), lambda m: (torch.randint(0, 64, (2, 8)),), traced, d, rules, ADAM, "depth",
         (2, 4, 8), base_lr=1e-3, base_eps=validate.BASE_EPS, base_betas=validate.DEFAULT_BETAS, seeds=2, steps=1,
         device="cpu", stack_sizes={"depth": 2})
@@ -153,7 +153,7 @@ def test_the_module_executor_reads_varying_exactly_the_parameters_whose_copies_v
                    axes={"width": (32, 64), "depth": (1, 2)})
     d = derive_for(traced.graph, ADAM)
     ratios = (2, 4, 8) if axis == "depth" else (1, 2, 4)
-    data, executed = validate._module_measure(
+    data, executed, *_ = validate._module_measure(
         lambda **kw: _FusedMHC(**kw), lambda m: (torch.randint(0, 64, (2, 8)),), traced, d, parameterize(d, ADAM), ADAM,
         axis, ratios, base_lr=1e-3, base_eps=validate.BASE_EPS, base_betas=validate.DEFAULT_BETAS, seeds=2, steps=1,
         device="cpu", stack_sizes={"depth": 2})

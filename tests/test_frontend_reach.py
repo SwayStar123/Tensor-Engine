@@ -17,14 +17,16 @@ from torch import nn
 from tensor_engine import ADAM, Mono, derive, derive_for, parameterize
 from tensor_engine.assumptions import LOADED_COMPARISON_SDS, bounded_data, subgaussian_input
 from tensor_engine.errors import FrontendError
-from tensor_engine.frontend import _check_graph, _exact_record, _symbolic_trace, trace
-from tensor_engine.fx_rewrites import (explicit_equation, narrows_as_slices, stacks_as_cat,
+from tensor_engine.frontend import (_canonical_rms_norms, _check_graph, _exact_record, _record, _symbolic_trace,
+                                    node_block, trace)
+from tensor_engine.fx_rewrites import (canonical_activations, explicit_equation, narrows_as_slices, stacks_as_cat,
                                        summed_stacks_promote_nothing)
 from tensor_engine.graph import Count, Dim
 from tensor_engine.primitives.act import range_claims
 from tensor_engine.primitives.concat import Concat
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.primitives.rope import rotary
+from tensor_engine.validate import _node_positions
 from tests.cached import cache
 from tests.metamorphic import COMPARED
 
@@ -193,6 +195,76 @@ def test_hand_written_tanh_gelu_is_its_activation():
         return y * 0.5 * (torch.tanh(inner) + 1.0)
     traced = _trace(body)
     assert [op.attrs["fn"] for op in traced.graph.ops if op.kind == "act"] == ["gelu_tanh"]
+
+
+class _HandWrittenBlock(nn.Module):
+    """A residual block with a hand-written RMS norm and tanh GELU (both rewritten by the canonical graph)."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.fc = nn.Linear(width, width, bias=False)
+
+    def forward(self, x):
+        y = x * torch.rsqrt(x.pow(2).mean(-1, keepdim=True) + 1e-6)
+        y = self.fc(y)
+        return x + 0.5 * y * (1.0 + torch.tanh(math.sqrt(2.0 / math.pi) * (y + 0.044715 * torch.pow(y, 3.0))))
+
+
+class _HandWrittenStack(nn.Module):
+    def __init__(self, depth, width=8):
+        super().__init__()
+        self.blocks = nn.ModuleList(_HandWrittenBlock(width) for _ in range(depth))
+        self.out = nn.Linear(width, 3, bias=False)
+
+    def forward(self, x):
+        for block in self.blocks:
+            x = block(x)
+        return self.out(x)
+
+
+def test_rewritten_nodes_keep_their_block():
+    """The norm and activation a rewrite inserts stay in their block: outside the stack each build has the same nodes,
+    so the returned value's structural position is the same at every depth (P420 gemma: conformance refused it)."""
+    outside = []
+    for depth in (1, 3):
+        x = (torch.randn(2, 4, 8),)
+        gm = _symbolic_trace(_HandWrittenStack(depth), x)
+        canonical_activations(gm)
+        _canonical_rms_norms(gm, _record(gm, x))
+        rewritten = [n for n in gm.graph.nodes if n.target in (F.rms_norm, F.gelu)]
+        assert all(node_block(n, {"blocks": frozenset()}) is not None for n in rewritten)
+        assert len(rewritten) == 2 * depth
+        positions = _node_positions(gm, {"blocks": frozenset()})
+        outside.append([n.op for n in gm.graph.nodes if positions[n.name][0] == "outside"])
+    assert outside[0] == outside[1]
+
+
+class _ConstantBlock(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.fc = nn.Linear(width, width, bias=False)
+
+    def forward(self, x):
+        return x + self.fc(x) * torch.tensor(0.5)
+
+
+class _ConstantStack(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.blocks = nn.ModuleList(_ConstantBlock(8) for _ in range(2))
+
+    def forward(self, x):
+        for block in self.blocks:
+            x = block(x)
+        return x
+
+
+def test_blocks_lifting_a_tensor_constant_each_have_one_structure():
+    """The tracer names each block's lifted constant apart (``_tensor_constant0``, ``1``): one structural op."""
+    gm = _symbolic_trace(_ConstantStack(), (torch.randn(2, 8),))
+    assert len({n.target for n in gm.graph.nodes if n.op == "get_attr" and "constant" in n.target}) == 2
+    positions = _node_positions(gm, {"blocks": frozenset()})
+    assert [p for p in positions.values() if p[0] == "stack"].count(("stack", "blocks", 0)) == 2
 
 
 @pytest.mark.parametrize("shared", [True, False])
@@ -831,7 +903,7 @@ class _GroupedStack(nn.Module):
 
 # Finite-size allowance (`validate.off`): widths 32-128 through a 3x3 conv, a group norm and a pooled head, the pooled
 # map's subleading terms; and the seeds giving every check k se within it (`validate.off`'s power rule)
-GROUP_NORM_SIZES, GROUP_NORM_SEEDS = 0.15, 72
+GROUP_NORM_SIZES, GROUP_NORM_SEEDS = 0.15, 80
 
 
 @cache

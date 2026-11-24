@@ -813,7 +813,8 @@ def test_frontend_convolution_padding_mode_conformance(padding_mode, rank):
         ratios=(1, 2, 4), seeds=CONVOLUTION_SEEDS, device="cpu")
     for axis in axes:
         assert expected_quantities(traced.graph) <= measured(checks[axis])
-        assert off(checks[axis], CONVOLUTION_SIZES) == []
+        claimed = [c for c in checks[axis] if c.quantity in ("forward", "grad", "delta", "param")]
+        assert off(claimed, CONVOLUTION_SIZES) == []
 
 
 @cache
@@ -831,10 +832,10 @@ def _node_map_setup(aggregate, options):
 
 
 def _node_map_checks(aggregate, edit=lambda rules: rules, seeds=GRAPH_SEEDS, **options):
-    """``options``: the module's (`MessagePassing`); a bias fuses the readout's weight with it (unobservable)."""
+    """``options``: the module's (`MessagePassing`)."""
     build, example, traced, derivation, rules = _node_map_setup(aggregate, tuple(sorted(options.items())))
     checks = validate.module_conformance(build, example, traced, derivation, edit(rules.copy()), ADAM, ratios=(1, 2, 4),
-                                         seeds=seeds, device="cpu", allow_unobservable=options.get("bias", False))
+                                         seeds=seeds, device="cpu")
     return traced, checks["width"]
 
 
@@ -869,7 +870,7 @@ def test_frontend_fixed_node_map_conformance_of_a_biased_readout():
     """The node map with a two-feature biased readout (the probe's GCN), its bias drawn at std 1 so that it leads W h
     (0.09 at width 32) over the widths: every check passes (head.bias forward -0.09 se 0.04, held-out +0.05)."""
     traced, checks = _node_map_checks("index_add", seeds=BIASED_SEEDS, bias_std=1.0, **BIASED)
-    assert expected_quantities(traced.graph) - set(traced.unobservable) <= measured(checks)
+    assert expected_quantities(traced.graph) <= measured(checks)
     assert off(checks, GRAPH_SIZES) == []
 
 

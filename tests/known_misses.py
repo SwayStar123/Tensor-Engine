@@ -50,6 +50,15 @@ _TIED_CAUSE = ("undiagnosed: not Adam's eps, the CLT reading or the graph's posi
                "the fixed input dim, as if the sign-like step of a gradient summed over T ~ n positions aligned with "
                "each position's input like T^-1/2 down to an input-dim floor, a crossover the engine does not model")
 
+_ROPE = ("undiagnosed (lead c412647d): along width the q / k gradients through rope fall about n^-1 below their derived "
+         "exponents, at the projections and every rope intermediate")
+_VITMOE = ("undiagnosed (lead c412647d): along depth these classes' own steps move the logits like L^0.7 .. L^0.9, above the "
+           "whole step's change")
+_BERT = ("undiagnosed: along width the attention scores' gradients (and so q's and k's) fall about n^-1/2 below their "
+         "derived exponents, at two fixed heads with q / k biases zero at init")
+_POST_NORM = ("undiagnosed: the post-add norm gain after a block's last add keeps lr L^0 and moves the output like L; "
+              "the first branch's gradient (and so the eps sized at it) falls below its derived exponent")
+
 MISSES: tuple[Miss, ...] = (
     Miss("step share", ("moe", "W_down", "granularity"),
          "slope -0.104 against derived -1/2 (band ±0.085, 8 seeds, granularity 1 .. 4)",
@@ -628,6 +637,55 @@ MISSES: tuple[Miss, ...] = (
            "the group keeps the independent reading of values and logits (`pool.POOLED_SHARED_INPUT`: no error bound)",
            "findings 2026-11-19 'Pool's shared input at random logits'")
       for name, ratio in (("W_out", "0.831 ± 0.022"), ("W_v", "0.804 ± 0.023"), ("W_in", "0.802 ± 0.021"))),
+    # tests/test_conformance_coverage.py's post-norm stack (P420 B1): `x = LN(x + f(x))` twice per block
+    *(Miss("post-norm stack class checks", key, measured, _POST_NORM, "todo P0.10.2 'Coverage'")
+      for key, measured in ((("step", "blocks.0.n2.weight"), "+1.10 ± 0.045 over L = 2 .. 8 (bound 0)"),
+                            (("own", "blocks.0.n2.weight"), "+0.85 ± 0.006 over L = 2 .. 8 (engine 0)"),
+                            (("eps", "blocks.0.f1.0.weight"), "-2.21 ± 0.079 (engine -1)"),
+                            (("eps", "blocks.0.f1.2.weight"), "-1.27 ± 0.102 (engine 0)"))),
+    # tests/test_coverage_misses.py: the coverage map's (findings 2026-11-23) on the zoo Llama and P420's bert, vitmoe
+    *(Miss("zoo llama rope width", (quantity, name), measured, _ROPE, "todo P0.10.2 'Coverage'")
+      for quantity, name, measured in (
+          ("delta", "scaled_dot_product_attention_scores", "-0.50 ± 0.036 (engine 0)"),
+          ("grad", "add", "-2.14 ± 0.058 (engine -1)"),
+          ("grad", "add_1", "-1.08 ± 0.078 (engine 0)"),
+          ("grad", "blocks.0.wk.weight", "-1.08 ± 0.078 (engine 0)"),
+          ("grad", "blocks.0.wq.weight", "-2.14 ± 0.058 (engine -1)"),
+          ("grad", "cat", "-2.08 ± 0.049 (engine -1)"),
+          ("grad", "cat_1", "-1.04 ± 0.094 (engine 0)"),
+          ("grad", "getitem_4", "-2.02 ± 0.051 (engine -1)"),
+          ("grad", "getitem_6", "-2.13 ± 0.082 (engine -1)"),
+          ("grad", "getitem_8", "-1.04 ± 0.072 (engine 0)"),
+          ("grad", "mul", "-2.14 ± 0.058 (engine -1)"),
+          ("grad", "mul_1", "-2.14 ± 0.058 (engine -1)"),
+          ("grad", "mul_2", "-1.08 ± 0.078 (engine 0)"),
+          ("grad", "mul_3", "-1.08 ± 0.078 (engine 0)"),
+          ("grad", "neg", "-2.13 ± 0.082 (engine -1)"),
+          ("grad", "scaled_dot_product_attention_probs", "-1.59 ± 0.039 (engine -1)"),
+          ("grad", "view", "-2.14 ± 0.058 (engine -1)"),
+          ("grad", "view_1", "-1.08 ± 0.078 (engine 0)"),
+          ("param", "blocks.0.wk.weight", "-1.11 ± 0.076 (engine 0)"),
+          ("param", "blocks.0.wq.weight", "-2.11 ± 0.055 (engine -1)"),
+      )),
+    *(Miss("bert attention width", (quantity, name), measured, _BERT, "todo P0.10.2 'Coverage'")
+      for quantity, name, measured in (
+          ("grad", "blocks.0.attn.q.bias", "-1.33 ± 0.049 (engine -0.75)"),
+          ("grad", "blocks.0.attn.q.weight", "-1.33 ± 0.049 (engine -0.75)"),
+          ("grad", "blocks.0.attn.k.weight", "-1.22 ± 0.036 (engine -0.75)"),
+          ("grad", "view", "-1.33 ± 0.049 (engine -0.75)"),
+          ("grad", "view_1", "-1.22 ± 0.036 (engine -0.75)"),
+          ("grad", "matmul", "-0.51 ± 0.036 (engine 0)"),
+          ("grad", "softmax", "-0.51 ± 0.040 (engine 0)"),
+          ("param", "blocks.0.attn.q.weight", "-1.34 ± 0.060 (engine -0.75)"),
+          ("param", "blocks.0.attn.q.bias", "-1.35 ± 0.065 (engine -0.75)"),
+          ("param", "blocks.0.attn.k.weight", "-1.29 ± 0.054 (engine -0.75)"),
+      )),
+    *(Miss("vitmoe depth steps", (quantity, name), measured, _VITMOE, "todo P0.10.2 'Coverage'")
+      for quantity, name, measured in (
+          ("step", "blocks.0.attn.k.weight", "+0.69 ± 0.070 over L = 2 .. 8 (bound 0)"),
+          ("step", "blocks.0.moe.down", "+0.86 ± 0.092 over L = 2 .. 8 (bound 0)"),
+          ("step", "blocks.0.moe.up", "+0.86 ± 0.097 over L = 2 .. 8 (bound 0)"),
+      )),
 )
 
 MISSES += (

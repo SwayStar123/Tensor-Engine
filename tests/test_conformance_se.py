@@ -143,6 +143,7 @@ def test_se_is_not_estimable_from_one_seed():
 def _assert_se(checks, seeds, deterministic=()):
     """``deterministic``: checks whose value is the same for every seed (the summed loss's gradient is 1), whose
     spread, hence SE, is exactly 0."""
+    checks = [c for c in checks if isinstance(c, Check)]     # a deterministic `Finding` has no SE
     assert checks
     for check in checks:
         if seeds == 1:

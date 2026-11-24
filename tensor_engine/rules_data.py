@@ -24,7 +24,7 @@ from .crossover import BaseCount, Crossover
 from .param_geometry import param_geometry
 from .primitives import of
 from .solve import QUALIFYING_KINDS, Derivation, Violation, derive, gradient_coefficients, resolve_assumptions
-from .verification import Level, Verification, charged, follows, verified
+from .verification import Level, Outcome as Conformance, Verification, charged, follows, verified
 
 SCHEMA_VERSION = 23
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
@@ -489,7 +489,10 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
                 entries[coefficient] = {"status": "exponent", "expression": _expression(value),
                                         "depends_on": list(provenance[name][coefficient])}
             if value is not None:
-                entries[coefficient]["level"] = rule.verification[coefficient].level.value
+                found = rule.verification[coefficient]
+                entries[coefficient]["level"] = found.level.value
+                entries[coefficient]["conformance"] = [{"axis": axis, "outcome": outcome.value, "why": why}
+                                                       for axis, outcome, why in found.conformance]
         # Shape is display-only; plain_step permits a stock Torch optimizer (`Transform.plain_step`).
         parameters[name] = {
             "shape": rule.shape,
@@ -524,7 +527,8 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
     numeric_scales = [{"op": op, "attribute": attribute, "expression": _mono_data(scale), "reason": reason}
                       for (op, attribute), (scale, reason) in sorted(derivation.numeric_scales.items())]
     # a factor rests on what every rule does (`statuses`, `failed`); without rules, on what the derivation read
-    shared = {rule.verification["multiplier"] for rule in (rules or rendered).values()} or {
+    # its conformance is its parameter's own (`verification.conformed`): not the factor's
+    shared = {replace(rule.verification["multiplier"], conformance=()) for rule in (rules or rendered).values()} or {
         verified(derivation, charged(derivation, {}))}
     if len(shared) != 1:
         raise ValueError(f"the rules carry {len(shared)} verifications, not one to give the factors")
@@ -553,6 +557,18 @@ def _links(found: Mapping[str, Verification]) -> dict:
     if len(links) != 1:
         raise ValueError(f"coefficients {sorted(found)} do not share their verification links")
     return dict(zip(LINKS, map(list, links.pop())))
+
+
+def _load_conformance(notes, where: str) -> tuple:
+    """A coefficient's executed conformance (`verification.conformed`): (axis, `Outcome`, why) per measured axis."""
+    if not isinstance(notes, list) or not all(isinstance(note, Mapping) and set(note) == {"axis", "outcome", "why"}
+                                              and isinstance(note["axis"], str) and isinstance(note["why"], str)
+                                              for note in notes):
+        raise ValueError(f"{where}.conformance: expected a list of {{axis, outcome, why}}")
+    try:
+        return tuple((note["axis"], Conformance(note["outcome"]), note["why"]) for note in notes)
+    except ValueError:
+        raise ValueError(f"{where}.conformance: unknown outcome in {notes}") from None
 
 
 def _load_verification(level, links, where: str, *, undetermined: bool = False) -> Verification:
@@ -680,9 +696,10 @@ def load_rules(data: Mapping) -> LoadedRules:
             if (values[coefficient] is None) != ("level" not in entry):
                 raise ValueError(f"{name}.{coefficient}: a verification level goes with a value, and only with one")
             if values[coefficient] is not None:
-                verification[coefficient] = _load_verification(
+                verification[coefficient] = replace(_load_verification(
                     entry["level"], parameter.get("verification"), f"{name}.{coefficient}",
-                    undetermined=isinstance(values[coefficient], Undetermined))
+                    undetermined=isinstance(values[coefficient], Undetermined)),
+                    conformance=_load_conformance(entry.get("conformance"), f"{name}.{coefficient}"))
             provenance[name][coefficient] = tuple(entry["depends_on"])
         exposure_data = parameter["exposure"]
         constant_data = exposure_data["constant"]
