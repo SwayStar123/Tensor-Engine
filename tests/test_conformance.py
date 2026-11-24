@@ -1513,8 +1513,8 @@ def test_the_slope_is_the_seeds_mean_log_slope():
     seeds = np.exp(np.outer(x, rng.normal(1.0, 0.1, 12)) + rng.normal(0, 0.05, (3, 12)))
     slopes = np.array([np.polyfit(x, np.log(per_seed), 1)[0] for per_seed in seeds.T])
     whole = (slopes.mean(), slopes.std(ddof=1) / math.sqrt(12))
-    assert validate.fit(x, seeds, 1) == pytest.approx(whole)
-    assert validate.fit(x, seeds, 2) == pytest.approx(tuple(v / 2 for v in whole))
+    assert validate.fit(x, seeds, 1, varying=False) == pytest.approx((*whole, 1.0))     # paired: every seed's share
+    assert validate.fit(x, seeds, 2, varying=False) == pytest.approx((*(v / 2 for v in whole), 1.0))
 
 
 def _fires(runs, allowance, shift=0.0) -> float:
@@ -1522,7 +1522,7 @@ def _fires(runs, allowance, shift=0.0) -> float:
     ERROR_RATE fails, each shifted by ``shift`` (alternating in sign if a pair)."""
     shifts = np.resize(np.atleast_1d(shift), len(runs))
     def check(slopes):
-        f = validate.fit(np.array([0.0, 1.0]), np.stack([np.ones_like(slopes), np.exp(slopes)]), 1)
+        f = validate.fit(np.array([0.0, 1.0]), np.stack([np.ones_like(slopes), np.exp(slopes)]), 1, varying=False)
         return Check("delta", "x", 0.0, f.slope, f.se, len(slopes))
     return float(np.mean([check(s + d).failure(allowance, validate.ERROR_RATE) is not None
                           for s, d in zip(runs, shifts)]))
@@ -1614,29 +1614,30 @@ def test_the_pool_logits_deviation_covers_the_parameters_reaching_the_loss_only_
     assert _through_logits(g, out.producer) == expected
 
 
-def test_a_multi_stream_mixing_s_own_gradient_over_copies_is_an_upper_bound():
-    """`COEFFICIENT_GRADIENT`'s unattained reading (Cauchy-Schwarz plus a measured L^-1/2) cuts the mixing's gradient
-    alone where the streams start as copies (`HyperResidual.unattained_inputs`): grad B is an upper bound along every
-    axis; the write's (C) and a mix weight's (A) gradients are not."""
+@pytest.mark.parametrize("copied", [True, False])
+def test_a_multi_stream_mixing_s_own_gradient_is_an_upper_bound_where_its_reading_is_the_bound(copied):
+    """`COEFFICIENT_GRADIENT`'s unattained reading cuts the mixing's gradient alone (`HyperResidual.unattained_inputs`),
+    on streams that start apart too (findings_log 2026-11-24). Grad B is an upper bound where its exponent is the
+    full count's Cauchy-Schwarz bound: along depth, and along width in the training reading. Along width at init it is
+    the sqrt(count) reading of `COEFFICIENT_GRADIENT_INDEPENDENCE`, stated and two-sided. The write's (C) and a mix
+    weight's (A) gradients are bounded nowhere."""
+    from tensor_engine.assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE
     from tensor_engine.bounds import bounds
-    from tensor_engine.primitives.hyper_residual import conformance_graph
-    d = derive_for(conformance_graph(), ADAM, init_independent_of=())
-    for axis in ("width", "depth"):
-        found = bounds(d, d, axis, None)
-        assert found[("grad", "B")].side == UPPER
-        assert ("grad", "C") not in found and ("grad", "A") not in found
-
-
-def test_a_multi_stream_mixing_s_own_gradient_is_attained_off_copies(monkeypatch):
-    """Where the streams do not start as copies, `COEFFICIENT_GRADIENT` cuts no input of the multi-stream residual."""
-    from tensor_engine import copies
     from tensor_engine.claims import COEFFICIENT_GRADIENT
     from tensor_engine.primitives.hyper_residual import conformance_graph
-    g = conformance_graph()
+    g = conformance_graph(copied=copied)
     (op,) = (op for op in g.ops if op.kind == "hyper_residual")
     assert of(op).unattained_inputs(op, COEFFICIENT_GRADIENT, g) == frozenset({1})
-    monkeypatch.setattr(copies, "exact_axes", lambda graph: {})
-    assert of(op).unattained_inputs(op, COEFFICIENT_GRADIENT, g) == frozenset()
+    d = derive_for(g, ADAM, init_independent_of=())
+    init = evaluate_resolved(g, d.scales, replace(d.assumptions, gradient_scale=GradientScale.INIT),
+                             d.evaluated_factors)
+    marked = {(grads.assumptions.gradient_scale, axis): bounds(d, grads, axis, None)
+              for grads in (d, init) for axis in ("width", "depth")}
+    two_sided = (GradientScale.INIT, "width")
+    assert {key for key, found in marked.items() if ("grad", "B") not in found} == {two_sided}
+    assert all(found[("grad", "B")].side == UPPER for key, found in marked.items() if key != two_sided)
+    assert COEFFICIENT_GRADIENT_INDEPENDENCE in d.stated      # a `Check`'s stated assumptions are the derivation's
+    assert all(("grad", name) not in found for found in marked.values() for name in "CA")
 
 
 @pytest.mark.parametrize("step", [0, -1, True, 1.5])

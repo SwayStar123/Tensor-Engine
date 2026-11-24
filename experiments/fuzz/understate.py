@@ -120,8 +120,8 @@ class OneSided(gate.Gate):
             return Finding(s.quantity, s.name, s.step, verdict, None, None, None, None, self.tolerance, s.reason,
                            calibrated)
         looks = _looks(s, self.looks)
-        means = [float(np.mean(x)) for _, x in looks]
-        hs = [half_width(x, level) for _, x in looks]
+        means = [float(np.mean(x)) for _, x, _ in looks]
+        hs = [half_width(x, level, share) for _, x, share in looks]
         up, up_at = self._first([(growth(s, m), h) for m, h in zip(means, hs)], self.tolerance)
         down, down_at = self._first([(shrinkage(s, m), h) for m, h in zip(means, hs)], self.over_tolerance)
         verdict, at = (("under", up_at) if up else ("over", down_at) if down else

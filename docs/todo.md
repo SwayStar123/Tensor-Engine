@@ -229,6 +229,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Now: the library path and the release
 
+- **Checker follow-ups (findings 2026-11-24).** hyper_residual's depth `grad` rows (−1.71 to −1.73) still pool block
+  0, a tensor null no derivation gives. A varying-copy row's mean-square reading runs above its level: 1.05-1.4x at
+  0.001 on the few-entry law, 1.65x (1.9x at 1.25e-4) under a shared seed scale of log-sd 1 at 48 seeds; measure that
+  spread on the depth rows. `seeds_needed` holds Kish's share fixed in n, though it falls with n under a seed scale.
 - **Totality classifier, latent holes (#243 review; no shipped claim hits them).** An alias in an equation's codomain
   is not unfolded; `indexBinder` runs before the proof-carrying tests (a function into `Fin m` skips them); library
   classes such as `[Unique (Fin n)]` read as domains; an unused compound binder (`Fin n × ℝ`) is not an index.
@@ -672,6 +676,20 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     projection's gap-0 slices miss the base rule by ~0.1 along depth; `validate` cannot measure an embedding under
     Balanced. SOAP (eigenbasis rotation) and HyperP (tangent projection) couple rows: no share. V4.1's own step on
     the projection is `UnitRMS`, which declares none: forward the inner's `row_blocks` for `scalar_multiple` wrappers.
+  - the mixing's own gradient (findings 2026-11-24) is bounded, not derived. Its value in consensus: max(the
+    source-centred part, `copy_backward`'s; the write's gradient times the write, summed over this and the later
+    blocks: orthogonal at init, L^-1/2, coherent in training, L^0), L^-1 in the last blocks before the stream's end
+    (a later stack's mixing, not degree 0, keeps the sum running: V4.1's last encoder block reads L^-1/2).
+    Missing: a claim for <M, dM> = <X', g'> − c · dc with its Lean proof; the degree-0 premise read off every later
+    reader's `Primitive.rescaling` (a finite-eps norm is degree 0 only approximately); the later stacks' writes in
+    the sum; the cotangent's consensus; a last-block reading (the typical layer has none); an executed gate (middle
+    and last block, L^0 and L^-1 as detectors, depths past 2..8). The mark is `upper` where the reading is the full
+    count's Cauchy-Schwarz bound (depth; every axis in the training reading), two-sided under
+    `COEFFICIENT_GRADIENT_INDEPENDENCE` along the feature count's axes at init (`bounds._independence_reading`: no
+    bound covers aligned features there). Still bounded without evidence: the training reading, a fixed-depth stack
+    on streams apart. The solve's weak sets stay per edge. `_independence_reading` reads only a reader's counted
+    claims: a reader also unattained otherwise (a zero-at-init weight, a coherent copy sum) would read two-sided;
+    a weak parameter (`unattained_grads[0]`) stays upper on every axis.
   - stream least fixed points (task 98; gradients too since 2026-11-19, `fixpoint` rule and Bekić in Lean): a jump
     (DeepSeek-V4.1's mHC gain (n/L)^(1/2) under a cap) has no scale and no least scale bound; its exact form is a
     value per relatively open cell of the ray cone, which every downstream rule and LP would have to carry (findings

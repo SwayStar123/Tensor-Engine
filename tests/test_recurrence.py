@@ -756,7 +756,9 @@ def _memory_read_checks(graph):
     count, an upper bound: the triangle inequality)."""
     kwargs = {k: v for k, v in SEQUENCE_KWARGS.items() if k not in ("ratios", "base", "gradient_scale", "seeds")}
     ratios = SEQUENCE_KWARGS["ratios"]
-    d, _, data, _ = measure(graph, ADAM, "seq", ratios, SEQUENCE_KWARGS["base"], {}, seeds=SEQUENCE_SEEDS, **kwargs)
+    d, _, data, executed = measure(graph, ADAM, "seq", ratios, SEQUENCE_KWARGS["base"], {}, seeds=SEQUENCE_SEEDS,
+                                   **kwargs)
+    varying = bool({("forward", "o"), ("forward", "W_v")} & executed.varying)
     derived = {t.name: (t, dims) for t, dims in resolve_assumptions(graph, Assumptions()).init_coherent}
     t, dims = derived.get("o", (graph.tensors["o"], ()))
     derived["o"] = (t, dims + (AVERAGED,))
@@ -767,9 +769,9 @@ def _memory_read_checks(graph):
         slope = lambda name: engine_slope(derivation.forward[name], "seq", ratios)  # noqa: E731
         return slope("o") - slope("W_v")
 
-    return [slope_check("memory", "CLT reading", engine(d), ratios, read,
+    return [slope_check("memory", "CLT reading", engine(d), ratios, read, varying=varying,
                         bound=Bound(LOWER, "the CLT part of the read; coherence only adds")),
-            slope_check("memory", "aligned reading", engine(aligned), ratios, read,
+            slope_check("memory", "aligned reading", engine(aligned), ratios, read, varying=varying,
                         bound=Bound(UPPER, "the aligned sum bounds the read (triangle inequality)"))]
 
 
