@@ -112,7 +112,9 @@ The corpus (`tests/test_community_model_corpus.py`) pins each model's outcome an
 newest traces, its `lint` kinds (Llama RoPE `unchecked` + `vanishing`; Mixtral / Qwen3-MoE `batched_mm` clean;
 T5 `dead` buckets and tied aliases, `vanishing`; Whisper `unchecked` position table, `dead` tied proj_out,
 `vanishing`). Open (done items: `docs/done.md`):
-- SD3's head split of tokens whose positions come from a conv and flatten (a redistribution rule);
+- SD3's MMDiT traces at a fixed depth (`unchecked` liveness, gauges). Open: its depth (a stack carries one residual
+  stream; diffusers builds the last block differently), liveness on its loaded position table and positionless
+  conditioning, and the init coherence of joint-attention scores (a position concat sums its parts' parities);
 - train-mode Whisper's LayerDrop (a random branch rejects even at layerdrop 0); its frozen position table is a
   fresh draw `init_` redraws (keeping it needs `pretrained`);
 - transformers' grouped_mm top-k dispatch (library grouped matmul, histogram segments: no semantics on slot rows,
@@ -357,7 +359,7 @@ Done: `docs/done.md`. Open:
 - a tied weight's gradient sum is coherent only when every update of its block is depth-tied
   (`solve._tied_gradient_gains`): per parameter needs a stated stream-gradient coherence assumption; a per-layer
   buffer counts as differing across blocks (stated);
-- the demo on SD3 (rejected: a feature split after its patch conv) and the frontier replicas; an embedding's
+- the demo on SD3 with liveness (its dead last-block text queries) and the frontier replicas; an embedding's
   `padding_idx` row is modelled unread, so lint reports it dead (OLMoE) although a checkpoint's nonzero row is read;
 - per-entry liveness has no invariance kind for a per-position shift along a feature dim (`feature_softmax`'s
   logits, a centred norm's input): a parameter whose every change is one is not found dead;
@@ -470,5 +472,5 @@ loudly at trace time. Its suspect rules went to task 68 (#110). Status per gap:
 - **R3:** growing + fixed fused outputs (MLA) and strided rope slices; Perceiver latents; token mixing (MLP-Mixer);
   U-ViT depth stacks; loss inside the module (int targets, label smoothing, in-batch contrastive); randomness in
   forward (`randn_like` as a named draw: VAEs).
-- **Smaller:** SD3 MMDiT's feature reshape after conv-and-flatten positions; train-mode LayerDrop (a random branch);
+- **Smaller:** SD3 MMDiT's depth (two residual streams per block); train-mode LayerDrop (a random branch);
   reshapes that merge or split parameter axes.

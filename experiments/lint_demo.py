@@ -111,7 +111,9 @@ def timm_vit(heads: Callable[[int], int]) -> Callable[..., nn.Module]:
 
 
 def sd3_mmdit(pos_embed_max_size: int | None) -> Callable[..., nn.Module]:
-    def build(width: int, depth: int = 1) -> nn.Module:
+    """SD3's MMDiT with 2 heads of width / 2: ``depth`` - 1 joint blocks and diffusers' last block, which writes no
+    text stream (``context_pre_only``)."""
+    def build(width: int, depth: int = 2) -> nn.Module:
         import diffusers
         return Velocity(diffusers.SD3Transformer2DModel(
             sample_size=8, patch_size=2, in_channels=4, num_layers=depth, attention_head_dim=width // 2,
@@ -176,6 +178,7 @@ CASES = {
     "hf_vit_fixed_heads": Case(hf_vit(fixed), image_batch, PIXELS, ENCODER),
     "timm_vit": Case(timm_vit(growing), image_batch, PIXELS, DEPTH),
     "timm_vit_fixed_heads": Case(timm_vit(fixed), image_batch, PIXELS, DEPTH),
+    # width only: its depth is no stack (the last block differs, and a joint block carries two residual streams)
     "sd3_cropped_table": Case(sd3_mmdit(8), latent_batch, MMDIT, {"widths": WIDTHS}),
     "sd3_sincos_table": Case(sd3_mmdit(None), latent_batch, MMDIT, {"widths": WIDTHS}),
 }
