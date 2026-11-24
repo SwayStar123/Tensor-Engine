@@ -15,16 +15,13 @@ flagged 2/45); count-only-test 1/4; swallow-except 1/12; getattr-default 1/1 (th
 so the rules only guard against regressions: bare-except, broad-except (all 11 `except Exception` re-raise),
 role-from-name, derivation-imports-execution, unconditional-skip, xfail-not-strict, semicolon.
 Real defects, open unless noted:
-- `step_constants._total` merged all-radial paths to 0.9999999999999999 in ~14% of merges, flipping ~10 `radial == 1.0`
-  branches (fixed in its own PR).
-- `Act.vanishing_order` finds zeros and f'(0) on a float grid with a 1e-3 slope cut: the theory-only rule.
-- Kronecker / Shampoo exponents are typed float and rationalised two inconsistent ways.
-- Claims' `term_constants` are floats that Lean reads through `Fraction(c)`.
-- frontend `param_bias` overwrites a bias's `uses` with ONE when the norm before it has no gain.
-- `seeded.reductions` gives an op without `positions` `Mono()`, not the graph's positions.
-- `bounds.py:180` re-derives P_eff by hand instead of calling `gradient_positions`.
-- `attainment.Symbolic.run` catches `ValueError`, so a bug reads as an empty attribution.
-- Round-off in float-equality guards at `along.py:155`, `sinkhorn.py:322` and `rescaling.py:136`.
+- `step_constants._total` merged radial paths to 0.9999999999999999 (~14% of merges), flipping `radial == 1.0` (fixed).
+- `Act.vanishing_order` reads zeros and f'(0) off a float grid (1e-3 slope cut): numerics in a rule.
+- Kronecker / Shampoo exponents are floats rationalised two ways; claims' `term_constants` are floats read via Fraction.
+- frontend `param_bias` overwrites a bias's `uses` with ONE when the preceding norm has no gain.
+- `seeded.reductions` gives an op without `positions` `Mono()`; `bounds.py:180` re-derives P_eff by hand.
+- `attainment.Symbolic.run` catches `ValueError`: a bug reads as an empty attribution.
+- Round-off in float-equality guards at `along.py:155`, `sinkhorn.py:322`, `rescaling.py:136`.
 - About 120 hand-picked tolerances on Monte Carlo statistics.
 
 ## 2026-11-22 — The fuzzer's two-sided band re-pinned to the calibrated 0.18; on train v43 both bands re-select far wider
