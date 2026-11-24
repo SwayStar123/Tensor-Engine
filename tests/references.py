@@ -29,7 +29,8 @@ TP5_TABLE3 = {
 
 # Complete(d)P (Mlodozeniec et al. 2025), Table 1, width part of Adam epsilon
 # (`docs/papers/complete_d_p.md`, §4.1, [tab:46-50]).
-# (It notes CompleteP's table had the input-embedding epsilon constant; it should be 1/n.)
+# (It notes CompleteP's table had the input-embedding epsilon constant: a table typo in CompleteP v2-v3, whose appendix
+# always had 1/n; v1 had no such row and v4 fixed it [main:166, 237-239]; audit completep-cdp-emb_eps.)
 COMPLETE_D_P_EPS = {
     ("input", "adam_eps"): n(-1), ("hidden", "adam_eps"): n(-1), ("bias", "adam_eps"): n(-1),
     ("output", "adam_eps"): ONE,
@@ -234,10 +235,9 @@ KNOWN_DISAGREEMENTS[("COMPLETE_D_P_TRANSFORMER", "ln_f", "adam_eps")] = (
     "norm gain's gradient is the hidden-state gradient (W_out^T dlogits ~ 1/n) times the "
     "normalised input, so its entries are Theta(1/n); measured at init: grad*width = 0.044 "
     "constant for widths 128-8192. A constant epsilon then dominates the gradient by a factor "
-    "~n and freezes the gain at large width. CompleteP's reference code (nanoGPT-mup@completep; "
-    "external code, not transcribed) "
-    "after its Jan 2026 epsilon fix) gives ln_f eps/m_N, agreeing with the engine; Complete(d)P's "
-    "code is not public. Likely a table error in Complete(d)P."
+    "~n and freezes the gain at large width. Inconsistent with the paper's own rules (eps matches the gradient "
+    "[app:169]; hidden-activation gradients are Theta(1/N) [app:161]), reading 'norms' in that row as the final "
+    "norm (audit cdp-ref-ln_f_eps, arXiv 2512.22382v1)."
 )
 
 
@@ -384,7 +384,9 @@ for _name in ("alpha", "s_qk", "s_z"):
 
 COMPLETE_D_P_EPS_OVER_ENGINE = Mono.of(tokens="1/2")   # paper eps / engine eps on the noise-dominated family
 KNOWN_DISAGREEMENTS[("COMPLETE_D_P_SCHEDULE", "eps")] = (
-    "Differing assumption, not a paper error (docs/research/adam_eps_duration.md). The paper's sqrt(m_D/m_B) [tab:47] "
+    "Differing assumption, not a paper error, in tension with the paper's own eps-matches-gradient principle "
+    "[app:169,179,185] (audit cdp-ref-schedule_eps, arXiv 2512.22382v1; docs/research/adam_eps_duration.md). "
+    "The paper's sqrt(m_D/m_B) [tab:47] "
     "is Malladi's batch rule at kappa = m_B/m_D ('B and D grown together need no change' [cdp:151-154] with the batch "
     "rule [cdp:173-174]); it claims no kept eps / sqrt(v) along D. Both agree along B. Along D the engine's D^0 is "
     "the weak limit's eps on its iso-horizon family (mean gradient ~ D^-1/2 at fixed one-sample noise) and keeps "

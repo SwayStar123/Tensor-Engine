@@ -581,13 +581,15 @@ before they are relied on.
 - **Geometry** (3 seeds): tuned HyperP beats tuned SP / μP AdamW by ~0.2-0.3 on ViT and ResNet; LoRA is the exception
   (tuned SP 1.498 vs HyperP 1.593 at width 256).
 - **Disagreements with papers.**
-  - Complete(d)P's final-norm Adam ε should be ∝ 1/n.
-  - Complete(d)P's batch/token ε √(D/B) is Malladi's batch rule at κ = m_B/m_D: a differing assumption, equal to the
-    engine's along B. Along D the engine's B^-½ D^0 is the weak limit's ε on its iso-horizon family and keeps ε/√v
+  - Complete(d)P's final-norm Adam ε should be ∝ 1/n, by the paper's own ε rule (reading "norms" in its output row
+    as the final norm).
+  - Complete(d)P's batch/token ε √(D/B) is underived and is Malladi's batch rule at κ = m_B/m_D: a differing
+    assumption, not a paper error, in tension with its own ε-matches-gradient principle, and equal to the engine's
+    along B. Along D the engine's B^-½ D^0 is the weak limit's ε on its iso-horizon family and keeps ε/√v
     on a fixed loss whose path-averaged second moment has no D power (measured: √v̂ within 0.06 per doubling with
     label noise); the paper's raises ε/√v by √m_D and tends to a D-independent loss as D grows (sketch). At one
     state the steps differ by at most (ε/√v)(√m_D − 1). No loss optimum of ε along D is derived; where the loss
-    interpolates √v̂ falls with D and neither keeps ε/√v (2026-11-23).
+    interpolates √v̂ falls with D and neither keeps ε/√v (2026-11-23; audit 2026-11-24).
   - Normalised top-k routing shrinks the MoE output by k^-½ at init. DeepSeek's route_scale and K3's norm compensate
     for it.
   - A Muon bug that grew stream gradients with the number of experts was found and fixed.
@@ -614,8 +616,9 @@ before they are relied on.
 - **The propagation reading is derived, and the two implicit desiderata are stated (2026-10-05; T8, T9).**
   - Which part of a change reaches a contraction through its own weight's transpose is derived from the graph (a fixed
     point with one solution on the 19 + 4 models checked; `Assumptions.delta_propagation` is gone). Readouts, tied heads,
-    shared QK and GQA's K / V keep their exponents; GQA-muP's K / V init n^-1/2 breaks at width ~ 1/b (K ~ 400, V ~ 130)
-    while the engine's n^-1 is stable. The shares' constants are not predicted (b ~ 1e-3 .. 1e-2).
+    shared QK and GQA's K / V keep their exponents; with fixed KV heads and r ∝ n (a regime GQA-muP
+    does not target), its K / V init n^-1/2 breaks at width ~ 1/b (K ~ 400, V ~ 130) while the engine's n^-1 is stable;
+    at fixed r they agree. The shares' constants are not predicted (b ~ 1e-3 .. 1e-2).
   - "Hidden tensors are Theta(1) in training where a saturating op reads them" (at init until 2026-10-12) and
     "blocks are not lazy" are constraints (`Assumptions.desiderata`), not an order. For the 12 certified derivations
     every solve has a certified engine-order maximum and one-sided gauge cone. alpha = 1 follows from non-laziness given that blocks' own updates add coherently (the default,
@@ -697,6 +700,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Paper-error audit corrections: several recorded "paper errors" were ours](findings_log.md#2026-11-24--paper-error-audit-corrections-several-recorded-paper-errors-were-ours)
 - [Metamorphic gap (d) is closed on master: a conv bias before BatchNorm stays unstepped through a double transpose](findings_log.md#2026-11-24--metamorphic-gap-d-is-closed-on-master-a-conv-bias-before-batchnorm-stays-unstepped-through-a-double-transpose)
 - [At c = 10 the horizon reading's loss-optimal decay is flat over depth, the fixed-point one's drifts (descriptive)](findings_log.md#2026-11-24--at-c--10-the-horizon-readings-loss-optimal-decay-is-flat-over-depth-the-fixed-point-ones-drifts-descriptive)
 - [A decayed group's radius fell twice as fast as its box; a learnable teacher is the plausible cause](findings_log.md#2026-11-24--a-decayed-groups-radius-fell-twice-as-fast-as-its-box-a-learnable-teacher-is-the-plausible-cause)
