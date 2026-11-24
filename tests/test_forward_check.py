@@ -512,3 +512,33 @@ def test_a_target_on_the_meta_device_keeps_a_passing_check_and_is_refused_a_new_
     partly.gain.fill_(0.5)
     with pytest.raises(FrontendError, match="the target has tensors on the meta device"):
         _setup(traced, derivation, rules, partly, scale, "param_groups")
+
+
+class Activated(nn.Module):
+    """An MLP whose GELU approximates past width 64, or whose leaky slope is 1 / (width + 1)."""
+
+    def __init__(self, width, setting):
+        super().__init__()
+        self.inp, self.head = nn.Linear(8, width), nn.Linear(width, 8)
+        late = width > 64 and setting == "approximate"
+        self.act = nn.LeakyReLU(1 / (width + 1)) if setting == "slope" else nn.GELU("tanh" if late else "none")
+
+    def forward(self, x):
+        return self.head(self.act(self.inp(x)))
+
+
+def _activated(setting):
+    return trace(lambda width: Activated(width, setting), lambda _: (torch.randn(4, 8),), (16, 32), {"x": "BF"})
+
+
+def test_a_module_setting_that_is_no_number_is_the_base_builds_at_the_target():
+    """A leaf module's plain settings are part of its operation's form."""
+    traced = _activated("approximate")
+    _refused_unchanged(traced, *_rules(traced), Activated(256, "approximate"), {"width": 256},
+                       r"act \(act of inp\) runs where the trace has act \(act of inp\)")
+
+
+def test_a_module_setting_the_rule_reads_with_no_power_law_over_the_probes_is_refused():
+    """1 / 17, 1 / 33, 1 / 65 at widths 16, 32, 64 is no power law of the width."""
+    with pytest.raises(FrontendError, match=r"act\.negative_slope: \(0\.0588.*\) is not a power law along width"):
+        _activated("slope")

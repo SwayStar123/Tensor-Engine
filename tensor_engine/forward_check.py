@@ -10,8 +10,8 @@ from __future__ import annotations
 
 import itertools
 import math
-import re
 import numbers
+import re
 from dataclasses import dataclass
 from fractions import Fraction
 from typing import Any, Callable, Mapping

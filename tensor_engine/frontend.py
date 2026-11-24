@@ -942,7 +942,7 @@ class Traced:
 
         graph, env, root = fx.Graph(), {}, {}
         index = {node: k for k, node in enumerate(nodes)}
-        probe_nodes = list(self.forward.probes.traced_graph.nodes)
+        probe_targets = self.forward.probes.traced_targets
 
         def read(node):
             k = index[node]
@@ -951,7 +951,7 @@ class Traced:
         for position, base in enumerate(self.forward.entries):
             node = nodes[realized[position]]
             if node.op in ("call_module", "get_attr"):
-                name = probe_nodes[position].target         # the base build's own name
+                name = probe_targets[position]         # the base build's own name
                 root[name] = _fetch(gm, node.target)
             else:
                 name = node.target
@@ -1354,12 +1354,12 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     with torch.enable_grad():       # Dynamo records grad mode changes: trace as `Traced.check_forward` binds a target
         gms = [_symbolic_trace(m, inputs, use_export=use_export) for m, inputs in zip(models, examples)]
     forward = entries(gms[0], functools.partial(node_block, outside))     # before any rewrite
-    traced_graph = copy.deepcopy(gms[0].graph)
+    traced_targets = tuple(node.target for node in gms[0].graph.nodes)
     for gm, model in zip(gms, models):
         _rewrite(gm, model)
     records, exact_records = map(list, zip(*(_records(gm, inputs) for gm, inputs in zip(gms, examples))))
     probes = Probes(dict(axes), models, gms, records, exact_records, dict(layouts), dict(free or {}), dict(stacks),
-                    outside, dict(redraw.named_parameters(remove_duplicate=False)), pretrained, traced_graph)
+                    outside, dict(redraw.named_parameters(remove_duplicate=False)), pretrained, traced_targets)
     builder = probes.builder(models, gms, records, exact_records)
     builder.result.build_axes = tuple(base)
     builder.run()
@@ -2091,7 +2091,7 @@ class Probes:
     outside: dict
     redraw: dict
     pretrained: object
-    traced_graph: fx.Graph       # the base build's graph before the rewrites (`entries`' order)
+    traced_targets: tuple        # the base build's node targets before the rewrites (`entries`' order)
 
     @functools.cached_property
     def dtype(self) -> torch.dtype | None:
@@ -2234,6 +2234,12 @@ def _cell(cell):
         return _cell
 
 
+def _state_of(value) -> tuple:
+    """``value``'s encoding with its tensors' entries (`_encoded`)."""
+    contents = []
+    return _encoded(value, contents=contents), tuple(contents)
+
+
 def _encoded(value, memo: dict | None = None, contents: list | None = None):
     """``value`` as nested builtins equal for equal states (`_forward_state`; tensors and arrays by dtype and shape,
     their entries' digests appended to ``contents``). An object met again in ``memo`` (one per state) is its index
@@ -2263,8 +2269,11 @@ def _encoded(value, memo: dict | None = None, contents: list | None = None):
         return "property", encode((value.fget, value.fset, value.fdel))
     if isinstance(value, (tuple, list)):
         return type(value).__qualname__, tuple(map(encode, value))
-    if isinstance(value, (set, frozenset)):
-        return type(value).__qualname__, tuple(sorted(repr(encode(item)) for item in value))
+    if isinstance(value, (set, frozenset)):      # in a canonical order: each item on its own
+        items = sorted((repr(_encoded(item, contents=entries)), entries) for item in value for entries in [[]])
+        if contents is not None:
+            contents.extend(entry for _, entries in items for entry in entries)
+        return type(value).__qualname__, tuple(item for item, _ in items)
     if isinstance(value, dict):
         return "dict", tuple((repr(key), encode(item)) for key, item in value.items())
     if inspect.ismethod(value):
@@ -4622,7 +4631,10 @@ class _Builder:
         """The settings ``names`` a module rule read off the base build's module at ``path``, read in every build and
         logged (`reads`): a number on the probes' power law (`law`), anything else as the base build's."""
         settings = [vars(modules[path]) for modules in self.modules]
+        node = self.current_node
         for name in sorted(names):
+            if any(name not in setting for setting in settings):
+                raise FrontendError(f"{path}: {name} is set in some builds only")
             values = [setting[name] for setting in settings]
             base = values[0]
             sequence = isinstance(base, (tuple, list)) and all(
@@ -4632,10 +4644,12 @@ class _Builder:
                 if all(isinstance(v, numbers.Real) and not isinstance(v, bool) for v in slot):
                     self.law(slot)
                     continue
-                for label, value in zip(["the probes", *(label for label, _ in self.targets)], slot[1:]):
-                    if _encoded(value) != _encoded(slot[0]):
-                        raise FrontendError(f"{path}: {label} set {name} = {value!r}, the base build {slot[0]!r}")
+                labels = ["a probe build"] * (self.probe_count - 1) + [label for label, _ in self.targets]
+                for label, value in zip(labels, slot[1:], strict=True):
+                    if _state_of(value) != _state_of(slot[0]):
+                        raise FrontendError(f"{path}: {label} sets {name} = {value!r}, the base build {slot[0]!r}")
                 self.reads.append((self.current_node, tuple(slot[:self.probe_count]), None))
+        self.current_node = node
 
     def embedding_module(self, n, x: Value, mod, path: str) -> Value:
         """`nn.Embedding`: a lookup of runtime ids, or a fixed-index gather."""
@@ -8068,7 +8082,7 @@ def _reading(module: nn.Module) -> nn.Module:
     if kind not in _VIEW_CLASSES:
         def __getattribute__(self, name):
             if not name.startswith("_") and name in object.__getattribute__(self, "__dict__"):
-                _VIEW_READS[id(self)].add(name)
+                _VIEW_READS.get(id(self), set()).add(name)        # after its rule, a view logs nothing
             return object.__getattribute__(self, name)
         _VIEW_CLASSES[kind] = type(kind.__name__, (kind,), {"__getattribute__": __getattribute__, "_viewed": kind})
     view = object.__new__(_VIEW_CLASSES[kind])
