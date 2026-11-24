@@ -13,6 +13,7 @@ from .capture import Capture, Law, Obligation, Outcome
 from .exponents import Envelope, Mono, is_mono, mono_max, mono_min
 from .graph import AVERAGED, Tensor
 from .calculus import DecayRadius
+from .decay_reading import DecayReading, DecayRun, Reading
 from .parameterization import (PRODUCT_COEFFICIENTS, Gauge, MultiplierFree, Rule, Status, coefficient_premises,
                                parameterize, unit_rules)
 from .roles import ParamRole
@@ -25,7 +26,7 @@ from .primitives import of
 from .solve import QUALIFYING_KINDS, Derivation, Violation, derive, gradient_coefficients, resolve_assumptions
 from .verification import Level, Verification, charged, follows, verified
 
-SCHEMA_VERSION = 22
+SCHEMA_VERSION = 23
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
                 "one_minus_beta1", "one_minus_beta2")
 
@@ -350,6 +351,18 @@ def _load_crossover(c) -> Crossover:
         tuple(_load_stated(a, "crossovers.under") for a in c["under"]), c["holds"], c["regime"])
 
 
+def _reading(item: Reading) -> dict:
+    wd = item.weight_decay
+    return {"reading": item.reading.value, "holds": [_crossover(c) for c in item.holds],
+            "weight_decay": {"undetermined": wd.reason} if isinstance(wd, Undetermined) else _expression(wd)}
+
+
+def _load_reading(data, where: str) -> Reading:
+    wd = data["weight_decay"]
+    return Reading(DecayReading(data["reading"]), Undetermined(wd["undetermined"]) if "undetermined" in wd
+                   else _decode_expression(wd, f"{where}.weight_decay"), tuple(_load_crossover(c) for c in data["holds"]))
+
+
 def _load_crossovers(data) -> dict[tuple[str, str], tuple[Crossover, ...]]:
     return {(entry["quantity"], entry["name"]): tuple(_load_crossover(c) for c in entry["crossovers"])
             for entry in data}
@@ -362,7 +375,8 @@ def _diagnostics(derivation: Derivation) -> list[str]:
 
 
 def _provenance(derivation: Derivation, rules: Mapping[str, Rule], optimizer, gauge: Gauge,
-                training: TrainingScale | None, decay_radius: DecayRadius | str) -> tuple[dict, dict]:
+                training: TrainingScale | None, decay_radius: DecayRadius | str,
+                run: DecayRun | None) -> tuple[dict, dict]:
     result = {name: {coefficient: [] for coefficient in COEFFICIENTS} for name in rules}
     requires = {}
     independent, init = derivation.derived_with
@@ -389,7 +403,7 @@ def _provenance(derivation: Derivation, rules: Mapping[str, Rule], optimizer, ga
         if diagnostics:
             requires[label] = diagnostics
             continue
-        changed = parameterize(ablated, optimizer, gauge, training, decay_radius)
+        changed = parameterize(ablated, optimizer, gauge, training, decay_radius, run)
         dependency = ":".join(label.split(":")[:2])
         for name, rule in rules.items():
             if name not in changed:
@@ -415,7 +429,7 @@ def base_gains(graph, base_dims: Mapping[str, int]) -> dict[str, float]:
 def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer,
                  base_sizes: Mapping[str, int | float], gauge: Gauge = MultiplierFree(),
                  training: TrainingScale | Mapping[str, TrainingScale] | None = None,
-                 decay_radius: DecayRadius | str = DecayRadius.UPDATE,
+                 decay_radius: DecayRadius | str = DecayRadius.UPDATE, run: DecayRun | None = None,
                  include_provenance: bool = False, base_dims: Mapping[str, int] | None = None) -> dict:
     """Rules must match the rendering options. Provenance re-derives each alternative; O(1) constants are omitted, but
     a unit gauge's base gains (`base_gains`, at the base build's dim sizes ``base_dims``, which it requires) are kept;
@@ -427,7 +441,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
     used |= {axis for factor in derivation.factors.values() for axis in factor.axes}
     sizes = _validate_base_sizes(base_sizes, used)
 
-    rendered = parameterize(derivation, optimizer, gauge, training, decay_radius)
+    rendered = parameterize(derivation, optimizer, gauge, training, decay_radius, run)
     if dict(rules) != rendered:
         different = sorted(set(rules) | set(rendered))
         different = [name for name in different if rules.get(name) != rendered.get(name)]
@@ -442,7 +456,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
     requires = {}
     if include_provenance:
         provenance, requires = _provenance(
-            derivation, rules, optimizer, gauge, training, decay_radius)
+            derivation, rules, optimizer, gauge, training, decay_radius, run)
     parameters, qualified_by = {}, coefficient_premises(derivation)
     for name, rule in rules.items():
         entries = {}
@@ -488,6 +502,9 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
                 "response_source": rule.response_source,
             },
             "capture": None if rule.capture is None else _capture(rule.capture),
+            "step_share": None if rule.step_share is None else _expression(rule.step_share),
+            "decay_reading": None if rule.decay_reading is None else rule.decay_reading.value,
+            "decay_readings": [_reading(item) for item in rule.decay_readings],
             "verification": _links(rule.verification),
             "entries": entries,
         }
@@ -711,7 +728,13 @@ def load_rules(data: Mapping) -> LoadedRules:
                             plain_step=parameter["plain_step"],
                             qualified_by=kept,
                             status=rule_status, unit=unit,
-                            verification=verification)
+                            verification=verification,
+                            step_share=(None if parameter["step_share"] is None else
+                                        _decode_expression(parameter["step_share"], f"{name}.step_share")),
+                            decay_reading=(None if parameter["decay_reading"] is None
+                                           else DecayReading(parameter["decay_reading"])),
+                            decay_readings=tuple(_load_reading(item, f"{name}.decay_readings[{i}]")
+                                                 for i, item in enumerate(parameter["decay_readings"])))
     numeric_scales = {}
     for i, entry in enumerate(data["numeric_scales"]):
         field = f"numeric_scales[{i}]"

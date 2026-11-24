@@ -14,6 +14,7 @@ from .graph import Graph, Param
 from .parameterization import Rule, rule_for
 from .assumptions import MOVING_BETA_STEP_BOUND
 from .sde import H, Undetermined, clock_bound_record, horizon_bound_record
+from .decay_reading import DECAY_BOX, run_record
 from .param_geometry import ParamGeometry, param_geometry
 from .roles import stream_sides
 from .errors import DerivationError
@@ -61,6 +62,15 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
             value = getattr(rule, coefficient)
             if isinstance(value, Undetermined):
                 raise DerivationError(f"{name}: {coefficient} is undetermined: {value.reason}")
+        chosen = [o for o in rule.decided if o.name == DECAY_BOX.name]
+        if chosen and chosen != [run_record(base_lr, base_weight_decay or 0.0)]:
+            raise ValueError(f"{name}: its decay reading was chosen for another run ({chosen[0].reason}) than base_lr "
+                             f"{base_lr} and base_weight_decay {base_weight_decay}")
+        crossed = [c for reading in rule.decay_readings if reading.reading == rule.decay_reading
+                   for c in reading.holds if c.crossed_by(ratios.get(c.axis, 1.0), ratios.get(c.axis, 1.0))]
+        if crossed:
+            raise DerivationError(f"{name}: weight_decay is undetermined in c at these sizes: its {rule.decay_reading} "
+                                  f"reading holds only within {crossed[0]} (`decay_reading.readings`)")
         if base_eps is None and rule.eps is not None:
             raise ValueError(f"{name}: its rule scales eps ({rule.eps}); pass base_eps")
         clock = [o for o in rule.decided if o.name == MOVING_BETA_STEP_BOUND.name]
