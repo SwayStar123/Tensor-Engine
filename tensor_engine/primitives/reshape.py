@@ -426,10 +426,10 @@ class Reshape(Gather, Primitive):
 
     def invariance(self, op, out, copies):
         # exact shift invariance (not a scale's): a shift the same at every position stays one under a selection of
-        # features alone: an unbound feature axis
-        # (`physical_index`), or `select` ranges regrouped into as many feature axes (the executor's batch and position
-        # axes kept); another slice's selection is not recorded: no claim. A regroup passes it where each output entry
-        # has its input entry's features: every output position axis reading input position axes only
+        # features alone: an unbound feature axis (`physical_index`), or `select` ranges regrouped into as many feature
+        # axes (the executor's batch and position axes kept); another slice's selection is not recorded: no claim. A
+        # regroup passes it where each output entry has its input entry's features: every output position axis reading
+        # input position axes only
         # (`_positions_from_positions`), or permuted or merged with every feature axis carried whole (`_executed_order`:
         # a flatten of positions), not one laying features over positions
         features_only = "physical_index" in op.attrs or (

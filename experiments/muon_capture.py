@@ -41,7 +41,9 @@ def _base_positions(model: str) -> dict:
     traced, _, _ = engine(model, "muon")
     rep = _replicas()[model]
     sizes = {**rep.defaults, **traced.bases, **{axis: 1 for axis in traced.stacks.values()}}
-    positions = _node_positions(canonical_graph(rep.build(**sizes), example(rep))[0], traced.stack_outside)
+    with torch.random.fork_rng():       # its record passes draw nothing the probe and steps will
+        graph = canonical_graph(rep.build(**sizes), example(rep), use_export=traced.use_export)[0]
+    positions = _node_positions(graph, traced.stack_outside)
     return {name: positions[node] for name, node in traced.tensor_nodes.items() if node in positions}
 
 
@@ -117,8 +119,10 @@ class _CaptureRecorder:
         from tensor_engine.validate import _ModuleRecorder
 
         class Recorder(_ModuleRecorder):
-            def __init__(self):     # the canonical graph's record passes leave a route's state as it was
-                super().__init__(canonical_graph(model, inputs)[0], traced)
+            def __init__(self):     # the canonical graph's record passes leave a route's state and the RNG as they were
+                with torch.random.fork_rng():
+                    graph = canonical_graph(model, inputs, use_export=traced.use_export)[0]
+                super().__init__(graph, traced)
                 self.selections = {}
 
             def run_node(self, node):

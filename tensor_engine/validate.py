@@ -300,7 +300,8 @@ class Check:
             raise ValueError(f"{self.quantity} {self.name}: no standard error at {n} seeds, so no power")
         if self.se == 0:        # the same slope at every seed: any departure beyond the allowance fails it
             return 1.0
-        return float(stats.nct.sf(t_ppf(self._quantile(level), n - 1), n - 1,
+        df = self._df(n)        # the gate's (`margin`): Kish-effective seeds for a pooled check
+        return float(stats.nct.sf(t_ppf(self._quantile(level), df), df,
                                   departure / (self.se * math.sqrt(self.seeds / n))))
 
     def seeds_for(self, departure: float, power: float, level: float, cap: int) -> int | None:
@@ -1588,10 +1589,10 @@ def _node_layout(gm, stacks) -> tuple[dict, dict]:
         if found is not None:
             block_ops.setdefault(found, []).append(signature)
 
-    def agree(first, other):       # an edge back one block where the first block reads an outside node
+    def agree(first, other):       # an edge back one block where the first block reads a node outside its stack
         return len(first) == len(other) and all(
             a[:2] == b[:2] and len(a[2]) == len(b[2]) and all(
-                x == y or (y[:2] == ("back", 1) and x[0] == "outside") for x, y in zip(a[2], b[2]))
+                x == y or (y[:2] == ("back", 1) and x[0] != "back") for x, y in zip(a[2], b[2]))
             for a, b in zip(first, other))
     for prefix, found in order.items():
         ops = [block_ops[block] for block in found]

@@ -13,7 +13,7 @@ from tensor_engine import calculus
 from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.calculus import SOAP
 from tensor_engine.coverage import (ALTERNATIVE, FIRST_STEP, INIT, STEP_COEFFICIENTS, TRAINED_UNCHECKED,
-                                    TRAINING_READING, coverage, identified)
+                                    TRAINING_READING, UNREAD, coverage, identified)
 from tensor_engine.frontend import canonical_graph, trace
 from tensor_engine.model_zoo import torch_models as zoo
 from tensor_engine.parameterization import COEFFICIENTS
@@ -453,6 +453,14 @@ def test_the_power_is_the_gates_simulated_rejection_rate_and_its_null_holds_the_
                                                                                                  null)
 
 
+def test_a_pooled_checks_power_uses_its_effective_seeds():
+    """A check on Kish-effective seeds (share < 1) is gated at share n - 1 degrees of freedom (`Check.margin`), so its
+    power is lower than the same spread's at share 1 and it asks for more seeds."""
+    full, pooled = Check("forward", "x", 0.0, 0.0, 0.08, 8), Check("forward", "x", 0.0, 0.0, 0.08, 8, share=0.5)
+    assert pooled.power(DEPARTURE, 0.01) < full.power(DEPARTURE, 0.01)
+    assert pooled.seeds_for(DEPARTURE, 0.8, 0.01, 200) > full.seeds_for(DEPARTURE, 0.8, 0.01, 200)
+
+
 def test_verify_sizes_a_fresh_confirmation_from_an_independent_pilot(monkeypatch):
     """`verify` runs the pilot from seed 0 and the confirmation, at the pilot's power-rule seed count, from the seed
     after it; the cells are the confirmation's."""
@@ -558,7 +566,11 @@ def test_coverage_names_the_regime_and_never_passes_a_step_coefficient_plainly()
         for name, by_coefficient in cells.items():
             for coefficient, by_axis in by_coefficient.items():
                 cell = by_axis["width"]
-                if not cell.checks:     # no check reads it (e.g. a moment clock): no regime
+                if coefficient in UNREAD:       # no check reads it (a moment clock): no regime
+                    continue
+                if not cell.checks:
+                    assert cell.regime == "" and cell.status in (Outcome.UNCHECKED, Outcome.REFUSED,
+                                                                 Outcome.UNDETERMINED), (name, coefficient, cell)
                     continue
                 stepped = coefficient in STEP_COEFFICIENTS
                 assert cell.regime == (FIRST_STEP if stepped else INIT), (name, coefficient, cell)

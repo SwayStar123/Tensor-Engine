@@ -234,7 +234,7 @@ def measure(model, groups, tokens, steps, traced, positions):
     inputs, targets = tokens[:, :-1], tokens[:, 1:]
     model.eval()
     with _without_indexer_kl(model):
-        graph = canonical_graph(model, (inputs,))[0]      # its record runs: unheld
+        graph = canonical_graph(model, (inputs,), use_export=traced.use_export)[0]      # its record runs: unheld
     with HeldSelection() as held:
         before, objectives = _record(model, graph, inputs, traced, positions)
         for _ in range(steps):

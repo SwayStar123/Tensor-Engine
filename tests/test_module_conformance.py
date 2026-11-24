@@ -12,8 +12,7 @@ from torch import nn
 
 from tensor_engine import ADAM, Mono, derive, derive_for, parameterize
 from tensor_engine.errors import FrontendError, UnsupportedMeasurementError
-from tensor_engine.frontend import (Traced, _Builder, _MULTIPLIERS, _symbolic_trace, canonical_graph, multiplier,
-                                    stack_stream, trace)
+from tensor_engine.frontend import Traced, _Builder, _MULTIPLIERS, canonical_graph, multiplier, stack_stream, trace
 from tensor_engine.fused_reference import (KEY_SHARED, MASKED, OPERAND_SHARED, PROBS, REFERENCES, SCORES, SUBTRAHEND,
                                            UNBIASED, VALUE_SHARED, linear, matmul, reverse_subtract, sdpa, subtract,
                                            usable_roles)
@@ -724,8 +723,9 @@ def _recorded_sdpa(cls):
     traced = trace(cls, SDPA_EXAMPLE, (16, 32), {"x": "BTF"})
     model = cls(16)
     inputs = SDPA_EXAMPLE(model)
-    positions = _node_positions(_symbolic_trace(model, inputs), traced.stack_outside)
-    recorder = _ModuleRecorder(canonical_graph(model, inputs)[0], traced,
+    graph = canonical_graph(model, inputs)[0]
+    positions = _node_positions(graph, traced.stack_outside)
+    recorder = _ModuleRecorder(graph, traced,
                                frozenset(positions[node] for node, _ in traced.internal_nodes.values()))
     recorder.run(*inputs)
     node = next(n for n in recorder.module.graph.nodes if n.target is F.scaled_dot_product_attention)
