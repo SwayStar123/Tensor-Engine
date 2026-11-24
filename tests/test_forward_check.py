@@ -452,10 +452,11 @@ def test_a_later_block_in_another_mode_than_the_traced_one_is_refused():
 
 
 def test_an_integer_exact_over_the_probes_continues_exactly():
-    """64, 128, 256 at widths 16, 32, 64 are exactly 4 width: 4097 at width 1024 is off by one, not a rounding;
-    int(8 width / 3) (85, 170, 341 at 32, 64, 128) is one rounding, and continues as one (106 at 40)."""
+    """64, 128, 256 at widths 16, 32, 64 are exactly 4 width: 4097 at width 1024 (321 at 80) is off by one, not a
+    rounding; int(8 width / 3) (85, 170, 341 at 32, 64, 128) is one rounding, and continues as one (106 at 40)."""
     exact, points = Law((64, 128, 256), {"width": Fraction(1)}, {}), [{"width": 16}, {"width": 32}, {"width": 64}]
     assert exact.holds(4096, points, {"width": 1024}) and not exact.holds(4097, points, {"width": 1024})
+    assert exact.holds(320, points, {"width": 80}) and not exact.holds(321, points, {"width": 80})
     rounded = Law((85, 170, 341), {"width": Fraction(1)}, {})
     assert rounded.holds(106, [{"width": 32}, {"width": 64}, {"width": 128}], {"width": 40})
 

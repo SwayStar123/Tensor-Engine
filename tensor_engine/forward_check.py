@@ -102,9 +102,11 @@ class Law:
         if all(isinstance(v, numbers.Integral) for v in self.values):
             if not float(actual).is_integer():
                 return False
-            if all(math.isclose(v, self.values[0] * scale, rel_tol=1e-12) for v, scale in zip(self.values, scales)):
+            if all(v == round(self.values[0] * scale) and math.isclose(v, self.values[0] * scale, rel_tol=1e-12)
+                   for v, scale in zip(self.values, scales)):
                 exact = self.values[0] * scales[-1]       # exact over the probes: continued exactly
-                return math.floor(exact + 1e-9) <= actual <= math.ceil(exact - 1e-9)
+                noise = 1e-12 * max(1.0, abs(exact))
+                return math.floor(exact + noise) <= actual <= math.ceil(exact - noise)
             return rounds_power_law((*self.values, actual), scales)
         exact = self.values[0] * math.prod((target[axis] / points[0][axis]) ** float(e)
                                            for axis, e in self.exponents.items() if axis not in self.rounded)
