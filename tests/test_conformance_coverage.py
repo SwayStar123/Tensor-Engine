@@ -231,7 +231,8 @@ def _signal(body, w=1.0):
     model = _Readout(body, w)
     x = (torch.randn(3, 4, generator=torch.Generator().manual_seed(1)),)
     graph = canonical_graph(model, x)[0]
-    returned = next(node for node in graph.graph.nodes if node.op == "output").args[0].name
+    returned = next(node for node in graph.graph.nodes if node.op == "output").args[0]
+    returned = (returned[0] if isinstance(returned, (list, tuple)) else returned).name
     with HeldSelection() as held:
         found = _gradient_signal(graph, x, _Stub, {_node_positions(graph, {})[returned]: ("batch", "feat")}, held,
                                  {"w"})
@@ -255,6 +256,12 @@ def test_the_signal_reads_a_real_gradient_rounding_changes_as_real():
 def test_the_signal_reads_an_exact_zero_as_residue():
     """A parameter added and taken away has a gradient exactly zero at both precisions: zero over zero is residue."""
     assert _signal(lambda z: z - z + z.detach()) == (0.0, 0.0)
+
+
+def test_the_signal_runs_each_pass_at_its_precision_and_restores_the_default():
+    """A module that creates its own tensor (a zeros buffer it adds into) runs in float64 too: a real gradient."""
+    found, _ = _signal(lambda z: torch.zeros(z.shape[0], 4).index_add_(1, torch.arange(4), z))
+    assert abs(found - 1) < 1e-6 and torch.get_default_dtype() is torch.float32, found
 
 
 def test_the_signal_is_unmeasured_where_a_pass_draws_random_numbers():

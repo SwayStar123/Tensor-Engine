@@ -10,9 +10,9 @@ power 0.8 at a 1/4 exponent departure, judged at the pilot's frozen level), the 
 coefficient x axis cells), cl-train-v43 -> this change: passed 240 -> 1102, bounded 55 -> 49, consistent 0 -> 661,
 underpowered 6 -> 136, failed 21 -> 90, undetermined 0 -> 58, unchecked 1160 -> 993 (each listed with its reason in
 `docs/coverage_unchecked.md`), refused 1607 -> 0. A side passes or is bounded only through a check whose derived
-exponent moves by the allowance plus 1/4 with the coefficient's off by 1/2 (`coverage.identified`); init / eps / decay /
-step checks read consistency at best. Not in the count: `llama_soap` (its derivation refuses the declared spread),
-nGPT (no traced module), the DeepSeek-V4.1 replica (its 32-seed map did not finish in 100 min).
+exponent moves by at least the allowance plus 1/4 when the coefficient's is off by 1/2 (`coverage.identified`); init /
+eps / decay / step checks read consistency at best. Not in the count: `llama_soap` (its derivation refuses the
+declared spread), nGPT (no traced module), the DeepSeek-V4.1 replica (its 32-seed map did not finish in 100 min).
 
 - P420 B1 fails BERT's attn_norm / ffn_norm / fc1 / fc2 lr and decay along depth (own step L^0.82 .. 0.85 vs L^0).
 - P157 (a bias before BatchNorm given coefficients): a class's float64 gradient over its float32 rounding is ~1e6

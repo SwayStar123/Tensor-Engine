@@ -114,8 +114,9 @@ def unchecked(folder: Path, commit: str) -> str:
         for name, by_coef in report.get("cells", {}).items():
             for coefficient, by_axis in by_coef.items():
                 for axis, cell in by_axis.items():
-                    if cell["status"] == "unchecked":
-                        rows.setdefault((report["case"], coefficient, axis, cell["reason"]), []).append(name)
+                    if cell["status"] == "unchecked":     # its own name read as "it", so reasons group
+                        reason = cell["reason"].replace(f" {name}:", " it:")
+                        rows.setdefault((report["case"], coefficient, axis, reason), []).append(name)
     lines = [f"# Unchecked coverage cells at {commit}", "",
              f"`experiments/conformance_coverage.py` at {commit}: {sum(map(len, rows.values()))} cells.", "",
              "| case | coefficient | axis | reason | parameters |", "|---|---|---|---|---|"]
