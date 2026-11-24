@@ -61,33 +61,56 @@ CASES = [
     ("swallow-except", "tensor_engine/a.py",
      "def f(x):\n    try:\n        return g(x)\n    except KeyError:\n        return None\n",
      "def f(x):\n    try:\n        return g(x)\n    except KeyError:  # absent: no reading\n        return None\n"),
+    ("swallow-except", "tensor_engine/a.py",
+     "def f(x):\n    try:\n        r = g(x)\n    except ZeroDivisionError:\n        r = 0\n    return r\n",
+     "def f(x):\n    try:\n        r = g(x)\n    except KeyError:\n        r = 0\n    raise ValueError(r)\n"),
     ("getattr-default", "tensor_engine/primitives/a.py",
      "def f(op):\n    return getattr(op, 'rank', None)\n",
      "def f(op):\n    return getattr(op, '__name__', None)\n"),
     ("attrs-default", "tensor_engine/a.py",
      "def f(op):\n    return op.attrs['kind'], op.attrs.get('kind', 'rms')\n",
-     "def f(op):\n    return op.attrs['kind'], op.attrs.get('gain', 1) if 'gain' in op.attrs else 1\n"),
+     "def f(op):\n    return op.attrs['gain'] if 'gain' in op.attrs else op.attrs.get('gain', 1)\n"),
     ("float-in-exact", "tensor_engine/exponents.py",
      "def f(x):\n    return x * 0.5\n",
      "def f(x):  # boundary: float — HiGHS input\n    return x * 0.5\n"),
     ("float-in-exact", "tensor_engine/exponents.py",
-     "import math\ndef f(x):\n    return math.log(x)\n",
-     "import math\ndef f(x, y):\n    return math.gcd(x, y) if 0.0 < x else 0\n"),
+     "import math as m\ndef f(x):\n    return m.log(x)\n",
+     "import math\ndef f(x, y):\n    return math.gcd(x, y) if -0.5 < x else 0\n"),
+    ("float-in-exact", "tensor_engine/exponents.py",
+     "class Base:\n    def value(self):\n        return 0.5\n"
+     "class Child(Base):\n    def value(self):\n        return 0.5\n",
+     "class Base:\n    def value(self):  # boundary: float — report\n        return 0.5\n"
+     "class Child(Base):\n    def value(self):\n        return 0.5\n"),
+    ("float-in-exact", "tensor_engine/exponents.py",
+     "import numpy\nX = numpy.zeros(2)\n",
+     "# boundary: float — a quadrature module\nimport numpy\nX = numpy.zeros(2)\n"),
     ("float-equality", "tensor_engine/a.py",
      "def f(w):\n    return sum(w) == 1.0\n",
      "def f(t, d):\n    return t.item() == 0.0 or d.get('k', 1.0) == 1.0\n"),
     ("numeric-in-derivation", "tensor_engine/primitives/act.py",
-     "from .base import Primitive\nclass Act(Primitive):\n    def forward(self, op, xs):\n        import torch\n"
+     "import torch\nfrom .base import Primitive\nclass Act(Primitive):\n    def forward(self, op, xs):\n"
      "        return torch.autograd.grad(xs, xs)\n",
      "from .base import Primitive\nclass Act(Primitive):\n    def run(self, op, xs, w, ctx):\n        import torch\n"
      "        return torch.autograd.grad(xs, w)\n    def constants(self, op, step):\n        import torch\n"
      "        return torch.zeros(1)\n"),
+    ("numeric-in-derivation", "tensor_engine/primitives/act.py",
+     "import torch\nfrom .base import Primitive\ndef slope(x):\n    return torch.func.grad(x)\n"
+     "class Act(Primitive):\n    def forward(self, op, xs):\n        return slope(xs)\n",
+     "import torch\nfrom .base import Primitive\ndef slope(x):\n    return torch.func.grad(x)\n"
+     "class Act(Primitive):\n    def run(self, op, xs, w, ctx):\n        return slope(xs)\n"),
     ("derivation-imports-execution", "tensor_engine/exponents.py",
      "import torch\n",
+     "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    import torch\n"
      "def f():\n    import torch\n    return torch\n"),
+    ("derivation-imports-execution", "tensor_engine/__init__.py",
+     "from . import solve\nfrom .torch_optim import EngineOptimizer\n",
+     "from . import solve\nfrom .optim import EngineOptimizer\n"),
     ("role-from-name", "tensor_engine/a.py",
      "def f(param):\n    return 2 if param.name.endswith('lm_head') else 1\n",
      "def f(op):\n    return 2 if op.kind == 'norm' else 1\n"),
+    ("role-from-name", "tensor_engine/a.py",
+     "def f(p):\n    return p.name in ('wte', 'h.attn.c_proj')\n",
+     "def f(field_name):\n    return field_name in ('weight_reads', 'steps')\n"),
     ("handwritten-exponent", "tests/test_a.py",
      "def test_x():\n    d = derive(g)\n    m = Model(d)\n    assert d.rules['w'].lr == Fraction(-1, 2)\n",
      "def test_x():\n    d = derive(g)\n    assert d.rules['w'].lr == Fraction(-1, 2)\n"),
@@ -108,7 +131,7 @@ CASES = [
      "x = 1; y = 2\n",
      "x = '1; 2'\n"),
     ("dead-code", "tensor_engine/a.py",
-     "def never_named_elsewhere():\n    return 1\n",
+     "def never_named_elsewhere():\n    \"\"\"never_named_elsewhere\"\"\"\n    return 1  # never_named_elsewhere\n",
      "def used():\n    return 1\n\nVALUE = used()\n"),
 ]
 DUPLICATE = """
@@ -124,7 +147,7 @@ def {name}(op, xs):
 """
 
 
-@pytest.mark.parametrize("rule, path, planted, near", CASES, ids=[c[0] for c in CASES])
+@pytest.mark.parametrize("rule, path, planted, near", CASES, ids=[f"{c[0]}-{i}" for i, c in enumerate(CASES)])
 def test_rule_flags_its_planted_violation_and_not_its_near_miss(rule, path, planted, near):
     assert flagged(path, planted, rule), f"{rule} missed its planted violation"
     assert not flagged(path, near, rule), f"{rule} flagged its near miss"

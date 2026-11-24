@@ -3,14 +3,15 @@
 Each rule yields `Violation`s keyed by (rule, path, scope); `tools/code_check_allow.py` lists the tolerated ones with a
 reason and only shrinks: `tests/test_code_check.py` fails on a new violation and on a stale entry.
 `python -m tools.code_check [--rule R] [--list]` prints counts per rule, or every site.
-A function whose ``def`` line carries ``# boundary: <float|numeric> — <why>`` is an explicit output boundary: the
-exactness (float) or layering (numeric) rules skip its body, and its overrides in the same file; the same comment on a
-line of its own at column 0 marks the whole module.
+A function whose ``def`` line carries ``# boundary: float — <why>`` is an explicit float output boundary of the exact
+layer: float-in-exact skips its body and its overrides in the same file; the comment on a line of its own at column 0
+marks the whole module.
 """
 from __future__ import annotations
 
 import ast
 import builtins
+import importlib.util
 import io
 import json
 import re
@@ -31,12 +32,12 @@ EXACT = ("tensor_engine/solve.py", "tensor_engine/exponents.py", "tensor_engine/
 NAME_MAPPERS = ("tensor_engine/frontend.py", "tensor_engine/fx_ops.py", "tensor_engine/fx_rewrites.py")
 NUMERIC_ROOTS = {"torch", "numpy", "scipy"}       # execution / measurement libraries
 EXECUTION_MODULES = re.compile(r"tensor_engine\.(torch_\w+|validate|probes|fused_reference)$")
-MEASURING = re.compile(r"(^|\.)(autograd|func|randn\w*|rand|randint|normal_|manual_seed|backward)$")
+MEASURING = re.compile(r"(^|\.)(autograd|func|randn\w*|rand|randint|normal_|manual_seed|backward)(\.|$)")
 MATH_EXACT = {"gcd", "lcm", "comb", "perm", "isqrt", "factorial", "prod", "floor", "ceil", "inf"}
-ROLE = re.compile(r"(^|[._])(attn|attention|embed\w*|wte|wpe|lm_head|head|heads|norm|ln\w*|layernorm|mlp|ffn|fc\d?|"
-                  r"proj|[qkvo]_proj|qkv|query|key|value|router|gate|expert\w*|up|down|readout|unembed|bias|weight|"
-                  r"c_attn|c_proj|c_fc)([._]|$)")
-BOUNDARY = re.compile(r"#\s*boundary:\s*(float|numeric)\b")
+ROLE = re.compile(r"(attn|attention|embed\w*|wte|wpe|lm_head|head|heads|norm|ln_?\w?|layernorm|mlp|ffn|fc|proj|"
+                  r"[qkvo]_proj|qkv|query|key|value|router|gate|experts?|up|down|readout|unembed|bias|weight|"
+                  r"c_attn|c_proj|c_fc)\d*")         # one dotted component of a parameter or module name
+BOUNDARY = re.compile(r"#\s*boundary:\s*(float)\b")
 TIGHT = 1e-4                                      # tolerances at or below this are round-off bands, not statistical
 TOL_KEYS = {"rel", "abs", "rtol", "atol", "rel_tol", "abs_tol"}
 DUP_MIN_NODES = 40                                # near-duplicate functions: at least this many AST nodes
@@ -93,6 +94,7 @@ class Source:
 
     def __init__(self, path: str, text: str):
         self.path, self.text = path, text
+        self.module, self.package = module_name(path), path.endswith("__init__.py")
         self.lines = text.splitlines()
         self.tree = ast.parse(text)
         self.parent: dict[ast.AST, ast.AST] = {}
@@ -132,6 +134,30 @@ class Source:
             self.nodes.append(child)
             self._index(child, inner, inner_marks, functions + (child,) * isinstance(child, ast.FunctionDef))
 
+    def imports(self, node) -> list[str]:
+        """The modules an import names, and each ``module.name`` it takes (a submodule or an attribute)."""
+        if isinstance(node, ast.Import):
+            return [a.name for a in node.names]
+        if not isinstance(node, ast.ImportFrom):
+            return []
+        if node.level:
+            parts = self.module.split(".")[:len(self.module.split(".")) - node.level + self.package]
+            stem = ".".join(parts + ([node.module] if node.module else []))
+        else:
+            stem = node.module
+        return [stem] + [f"{stem}.{a.name}" for a in node.names]
+
+    def module_level_imports(self):
+        """Imports that run when the module loads (outside functions and ``if TYPE_CHECKING:``)."""
+        return [n for n in self.nodes if isinstance(n, (ast.Import, ast.ImportFrom)) and n not in self.outer
+                and not any(dotted(i.test).endswith("TYPE_CHECKING") for i in self.ancestors(n, ast.If))]
+
+    def ancestors(self, node, kinds):
+        while node in self.parent:
+            node = self.parent[node]
+            if isinstance(node, kinds):
+                yield node
+
     def at(self, rule, node, message) -> Violation:
         return Violation(rule, self.path, self.scope.get(node, "<module>"), node.lineno, message)
 
@@ -139,11 +165,7 @@ class Source:
         return ast.get_source_segment(self.text, node) or ""
 
     def enclosing(self, node, kinds):
-        while node in self.parent:
-            node = self.parent[node]
-            if isinstance(node, kinds):
-                return node
-        return None
+        return next(self.ancestors(node, kinds), None)
 
 
 def dotted(node) -> str:
@@ -205,11 +227,11 @@ def silent_fallbacks(src: Source, required: set[str]):
                 if node.type else set()
             if node.type is None:
                 yield src.at("bare-except", node, "bare except")
-            elif any(isinstance(n, ast.Raise) for n in ast.walk(node)) or handled(src, node, names):
+            elif any(isinstance(n, ast.Raise) for n in ast.walk(node)):
                 continue
             elif names & {"Exception", "BaseException"}:
                 yield src.at("broad-except", node, f"except {', '.join(sorted(names))} without re-raise")
-            elif names & BUILTIN_ERRORS and swallows(node):
+            elif names & BUILTIN_ERRORS and swallows(node) and not handled(src, node, names):
                 yield src.at("swallow-except", node, f"except {', '.join(sorted(names))}: {src.segment(node.body[0])}")
         elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "getattr" \
                 and len(node.args) == 3 and constant(node.args[2]) and not dunder(node.args[1]) \
@@ -222,8 +244,7 @@ def silent_fallbacks(src: Source, required: set[str]):
 def rule_facing(src: Source, node) -> bool:
     """An op, a primitive (``of(op)``), or ``self`` inside the two rule hierarchies (per-primitive, per-transform)."""
     if isinstance(node, ast.Name):
-        return node.id in ("op", "producer") or node.id == "self" and src.path in RULE_HIERARCHIES or (
-            src.path.startswith(RULE_HIERARCHIES[0]) and node.id == "self")
+        return node.id in ("op", "producer") or node.id == "self" and src.path.startswith(RULE_HIERARCHIES)
     return call_name_of(node) == "of"
 
 
@@ -247,10 +268,10 @@ def constant(node) -> bool:
 
 
 def handled(src: Source, handler: ast.ExceptHandler, names: set[str]) -> bool:
-    """The handler's silence is a decision the code states: a comment on its ``except`` or first body line, a raise
-    right after it or in the ``try``'s ``else``, a signal the same function raises itself, or a ``__contains__``."""
-    lines = src.lines[handler.lineno - 1], src.lines[handler.body[0].lineno - 1]
-    if any("#" in line for line in lines):
+    """The handler's silence is a decision the code states: a comment on its ``except`` line, a raise right after it
+    or in the ``try``'s ``else``, a signal the same function raises itself, or a ``__contains__``."""
+    if any(t.type == tokenize.COMMENT for t in tokenize.generate_tokens(
+            io.StringIO(src.lines[handler.lineno - 1].strip() + "\n").readline)):
         return True
     trial = src.parent.get(handler)
     if isinstance(trial, ast.Try) and any(isinstance(n, ast.Raise) for s in trial.orelse for n in ast.walk(s)):
@@ -269,13 +290,14 @@ def handled(src: Source, handler: ast.ExceptHandler, names: set[str]) -> bool:
 
 def swallows(handler: ast.ExceptHandler) -> bool:
     body = [s for s in handler.body if not (isinstance(s, ast.Expr) and isinstance(s.value, ast.Constant))]
-    return not body or all(isinstance(s, (ast.Pass, ast.Continue)) or (isinstance(s, ast.Return) and (
+    return not body or all(isinstance(s, (ast.Pass, ast.Continue)) or (isinstance(s, (ast.Return, ast.Assign)) and (
         s.value is None or constant(s.value))) for s in body)
 
 
 # ----- rule 2: exactness ---------------------------------------------------------------------------------------------
 def exactness(src: Source):
     exact = in_exact(src.path)
+    aliases = {a.asname or a.name: a.name for n in src.nodes if isinstance(n, ast.Import) for a in n.names}
     for node in src.nodes:
         if isinstance(node, ast.Compare) and any(isinstance(o, (ast.Eq, ast.NotEq)) for o in node.ops) \
                 and any(is_float_literal(x) for x in [node.left, *node.comparators]) and not exact_scalar_test(node):
@@ -288,7 +310,8 @@ def exactness(src: Source):
         elif isinstance(node, ast.Call) and dotted(node.func) == "float":
             yield src.at("float-in-exact", node, src.segment(node))
         elif isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and (
-                node.value.id in ("np", "numpy") or (node.value.id == "math" and node.attr not in MATH_EXACT)):
+                aliases.get(node.value.id) == "numpy" or (aliases.get(node.value.id) == "math"
+                                                          and node.attr not in MATH_EXACT)):
             yield src.at("float-in-exact", node, src.segment(node))
         elif isinstance(node, ast.ImportFrom) and node.module == "math" \
                 and {a.name for a in node.names} - MATH_EXACT:
@@ -296,8 +319,8 @@ def exactness(src: Source):
 
 
 def exact_scalar_test(node: ast.Compare) -> bool:
-    """An executed scalar read at a representable point (``x.item() == 0.0``), or a value against its own absence
-    default (``d.get(k, 1.0) == 1.0``): the literal is the exact value tested, not a rounded quantity."""
+    """An executed scalar against a literal (``x.item() == 0.0``: the executed value is the subject), or a value
+    against its own absence default (``d.get(k, 1.0) == 1.0``): the literal is the exact case tested."""
     sides = [node.left, *node.comparators]
     literals = {ast.dump(x) for x in sides if is_float_literal(x)}
     return any(isinstance(x, ast.Call) and isinstance(x.func, ast.Attribute) and (
@@ -308,17 +331,16 @@ def exact_scalar_test(node: ast.Compare) -> bool:
 def dyadic_ordering(src: Source, node) -> bool:
     """A float literal in an ordering (``<``, ``<=``, ...) whose decimal is its binary value: it compares exactly."""
     parent = src.parent.get(node)
-    if isinstance(parent, ast.UnaryOp):
-        parent = src.parent.get(parent)
+    value = node.operand.value if isinstance(node, ast.UnaryOp) else node.value
     return isinstance(parent, ast.Compare) and all(isinstance(o, (ast.Lt, ast.LtE, ast.Gt, ast.GtE)) for o in
-                                                    parent.ops) and Fraction(repr(node.value)) == Fraction(node.value)
+                                                    parent.ops) and Fraction(repr(value)) == Fraction(value)
 
 
 # ----- rule 3: layering ----------------------------------------------------------------------------------------------
 def numeric_modules(sources: dict[str, Source]) -> set[str]:
     """Engine modules that import a numeric library anywhere (they execute or measure)."""
-    return {module_name(p) for p, src in sources.items() if any(
-        t.split(".")[0] in NUMERIC_ROOTS for n in src.nodes for t in imported(n, module_name(p)))}
+    return {src.module for src in sources.values() if any(
+        t.split(".")[0] in NUMERIC_ROOTS for n in src.nodes for t in src.imports(n))}
 
 
 def module_name(path: str) -> str:
@@ -356,13 +378,12 @@ def rule_references(sources, theory: set[str]) -> set[tuple[str, str]]:
     """(module, function) pairs a primitive's rule method reads by a free name: the helpers a derivation reaches."""
     out = set()
     for src in sources:
-        module = module_name(src.path)
-        origin = {a.asname or a.name: f"{imported(n, module)[0]}" for n in src.tree.body
+        origin = {a.asname or a.name: src.imports(n)[0] for n in src.tree.body
                   if isinstance(n, ast.ImportFrom) and n.module for a in n.names}
         for node in src.nodes:
             method = rule_method(src, node, theory) if isinstance(node, ast.Name) else None
             if method and node.id not in bound_names(src, method):
-                out.add((origin.get(node.id, module), node.id))
+                out.add((origin.get(node.id, src.module), node.id))
     return out
 
 
@@ -373,56 +394,37 @@ def bound_names(src: Source, fn: ast.FunctionDef) -> set[str]:
 
 
 def layering(src: Source, derivation: set[str], theory: set[str], reached: set[str]):
-    module = module_name(src.path)
-    if module in derivation:
-        for node in src.tree.body:
-            for target in imported(node, module):
-                if target.split(".")[0] in NUMERIC_ROOTS - {"numpy"} or EXECUTION_MODULES.match(target):
-                    yield src.at("derivation-imports-execution", node, f"module-level import of {target}")
+    if src.module in derivation:
+        for node in src.module_level_imports():
+            loaded = [t for t in src.imports(node) if t.split(".")[0] == "torch" or EXECUTION_MODULES.match(t)]
+            if loaded:
+                yield src.at("derivation-imports-execution", node, f"module-level import of {loaded[0]}")
     if not src.path.startswith("tensor_engine/primitives/"):
         return
     for node in src.nodes:
-        if "numeric" in src.boundary.get(node, ()):
-            continue
         method = rule_method(src, node, theory)
         if isinstance(node, (ast.Attribute, ast.Name)) and dotted(node).split(".")[0] == "torch" \
                 and MEASURING.search(dotted(node)) and not isinstance(src.parent.get(node), ast.Attribute):
-            helper = src.enclosing(node, (ast.FunctionDef,))
-            while helper is not None and src.parent.get(helper) is not src.tree:
-                helper = src.enclosing(helper, (ast.FunctionDef,))
+            helper = src.outer.get(node)        # a module-level function, not a method
             if method:
                 yield src.at("numeric-in-derivation", node, f"{dotted(node)} in rule method {method.name}")
-            elif helper is not None and (module, helper.name) in reached:
+            elif helper is not None and src.parent[helper] is src.tree and (src.module, helper.name) in reached:
                 yield src.at("numeric-in-derivation", node, f"{dotted(node)} in {helper.name}, read by a rule method")
         elif method and isinstance(node, (ast.Import, ast.ImportFrom)) and any(
-                t.split(".")[0] in NUMERIC_ROOTS for t in imported(node, module)):
+                t.split(".")[0] in NUMERIC_ROOTS for t in src.imports(node)):
             yield src.at("numeric-in-derivation", node, f"{src.segment(node)} in rule method {method.name}")
-
-
-def imported(node, module: str) -> list[str]:
-    if isinstance(node, ast.Import):
-        return [a.name for a in node.names]
-    if isinstance(node, ast.ImportFrom):
-        if node.level:
-            base = module.split(".")[:-node.level] if not module.endswith("__init__") else module.split(".")
-            stem = ".".join(base + ([node.module] if node.module else []))
-            return [stem] if node.module else [f"{stem}.{a.name}" for a in node.names]
-        return [node.module or ""]
-    return []
 
 
 def derivation_closure(sources: dict[str, Source]) -> set[str]:
     """Modules `tensor_engine.solve` (the derivation) imports at module level, transitively."""
-    modules = {p[:-3].replace("/", ".").removesuffix(".__init__"): s for p, s in sources.items()}
+    modules = {s.module: s for s in sources.values()}
     seen, stack = set(), ["tensor_engine.solve"]
     while stack:
         name = stack.pop()
         if name in seen or name not in modules:
             continue
         seen.add(name)
-        for node in modules[name].tree.body:
-            for target in imported(node, name if not modules[name].path.endswith("__init__.py") else name + ".x"):
-                stack += [target, target.rsplit(".", 1)[0]]
+        stack += [t for node in modules[name].module_level_imports() for t in modules[name].imports(node)]
     return seen
 
 
@@ -440,15 +442,18 @@ def roles_from_names(src: Source):
         if isinstance(node, ast.Compare):
             for left, op, right in zip([node.left, *node.comparators], node.ops, node.comparators):
                 if isinstance(op, (ast.Eq, ast.NotEq, ast.In, ast.NotIn)):
-                    literals += [x for x in (left, right) if isinstance(x, ast.Constant) and isinstance(x.value, str)]
-                    subjects += [x for x in (left, right) if not isinstance(x, ast.Constant)]
+                    for side in (left, right):
+                        items = side.elts if isinstance(side, (ast.Tuple, ast.List, ast.Set)) else [side]
+                        literals += [x for x in items if isinstance(x, ast.Constant) and isinstance(x.value, str)]
+                        subjects += [side] if not isinstance(side, (ast.Constant, ast.Tuple, ast.List, ast.Set)) else []
         elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) \
                 and node.func.attr in ("startswith", "endswith") and node.args:
             arg = node.args[0]
             literals = [x for x in (arg.elts if isinstance(arg, ast.Tuple) else [arg])
                         if isinstance(x, ast.Constant) and isinstance(x.value, str)]
             subjects = [node.func.value]
-        if any(ROLE.search(x.value.lower()) for x in literals) and any(names_a_name(s) for s in subjects):
+        roles = [x for x in literals if any(ROLE.fullmatch(c) for c in x.value.lower().split(".") if c)]
+        if roles and any(names_a_name(s) for s in subjects):
             yield src.at("role-from-name", node, src.segment(node))
 
 
@@ -563,7 +568,6 @@ def test_honesty(src: Source):
     consumed = {fn: consumed_derivations(src.inside[fn], deriving) for fn in test_functions(src)}
     for node in src.nodes:
         fn = src.outer.get(node)
-        fn = fn if fn in consumed else src.enclosing(node, (ast.FunctionDef,)) if fn is not None else None
         if isinstance(node, ast.Assert) and isinstance(node.test, ast.Compare) and fn in consumed \
                 and any(isinstance(o, (ast.Eq, ast.NotEq)) for o in node.test.ops):
             sides = [node.test.left, *node.test.comparators]
@@ -584,7 +588,7 @@ def test_honesty(src: Source):
                 yield src.at("xfail-not-strict", node, src.segment(node)[:120])
             outer = src.enclosing(node, (ast.FunctionDef,))
             negated = isinstance(src.parent.get(node), ast.UnaryOp) and isinstance(src.parent[node].op, ast.Not)
-            if outer is None or negated or not ({outer.name, getattr(fn, "name", None)} & random):
+            if outer is None or negated or not ({outer.name, fn.name} & random):
                 continue                # a sampled statistic only; `not allclose(...)` asserts a difference
             for key in sorted(TOL_KEYS & kwargs.keys()):
                 value = kwargs[key]
@@ -626,14 +630,28 @@ def scope_at(src: Source, line: int) -> str:
     return src.scope[max(holding, key=lambda n: n.lineno)] if holding else "<module>"
 
 
-def referenced_names(texts: list[str]) -> Counter:
-    words = Counter()
-    for text in texts:
-        words.update(re.findall(r"[A-Za-z_]\w*", text))
-    return words
+def references(trees) -> Counter:
+    """Names the code reads: identifiers, attributes, imported names, keywords and identifier strings (``getattr``,
+    ``__all__``); docstrings and comments do not count."""
+    found = Counter()
+    for tree in trees:
+        docs = {id(n.value) for n in ast.walk(tree) if isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant)}
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Name):
+                found[node.id] += 1
+            elif isinstance(node, ast.Attribute):
+                found[node.attr] += 1
+            elif isinstance(node, ast.alias):
+                found.update(node.name.split("."))
+            elif isinstance(node, ast.keyword) and node.arg:
+                found[node.arg] += 1
+            elif isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in docs \
+                    and re.fullmatch(r"[\w.]+", node.value):
+                found.update(node.value.split("."))
+    return found
 
 
-def dead_code(sources: dict[str, Source], words: Counter):
+def dead_code(sources: dict[str, Source], used: Counter):
     for src in sources.values():
         for node in src.nodes:
             if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
@@ -641,10 +659,10 @@ def dead_code(sources: dict[str, Source], words: Counter):
             name = node.name
             if name.startswith("__") or name.startswith("test") or any(
                     dotted(d).split("(")[0].endswith(("fixture", "setter", "register", "overload")) for d in
-                    getattr(node, "decorator_list", ())):
+                    node.decorator_list):
                 continue
-            if words[name] <= 1:
-                yield src.at("dead-code", node, f"{name} is named nowhere else")
+            if not used[name]:
+                yield src.at("dead-code", node, f"{name} is read nowhere")
 
 
 def fingerprint(fn: ast.FunctionDef) -> str:
@@ -698,7 +716,7 @@ def load(root: Path, dirs=(ENGINE, TESTS)) -> dict[str, Source]:
     return out
 
 
-def check(sources: dict[str, Source], extra_texts: list[str] = ()) -> list[Violation]:
+def check(sources: dict[str, Source], extra=()) -> list[Violation]:
     engine = {p: s for p, s in sources.items() if p.startswith(ENGINE + "/")}
     tests = {p: s for p, s in sources.items() if p.startswith(TESTS + "/")}
     base = engine.get("tensor_engine/primitives/base.py")
@@ -716,14 +734,15 @@ def check(sources: dict[str, Source], extra_texts: list[str] = ()) -> list[Viola
         out += test_honesty(src)
     for src in sources.values():
         out += semicolons(src)
-    words = referenced_names([s.text for s in sources.values()] + list(extra_texts))
-    out += dead_code(engine, words)
+    out += dead_code(engine, references([s.tree for s in sources.values()] + list(extra)))
     out += duplicates(engine)
     return sorted(out, key=lambda v: (v.rule, v.path, v.line))
 
 
 def ruff(sources: dict[str, Source]) -> list[Violation]:
     """The ruff codes `RULES` names, run on the checked trees with the repo's [tool.ruff] settings."""
+    if importlib.util.find_spec("ruff") is None:
+        raise RuntimeError("ruff is not installed: `pip install -e .[dev]` (pyproject pins it)")
     found = subprocess.run([sys.executable, "-m", "ruff", "check", "--output-format", "json", "--exit-zero", ENGINE,
                             TESTS], cwd=ROOT, capture_output=True, text=True, check=True)
     out = []
@@ -735,7 +754,7 @@ def ruff(sources: dict[str, Source]) -> list[Violation]:
 
 
 def repo_violations() -> list[Violation]:
-    extra = [p.read_text(encoding="utf-8", errors="replace") for d in ("tools", "experiments")
+    extra = [ast.parse(p.read_text(encoding="utf-8")) for d in ("tools", "experiments")
              for p in (ROOT / d).rglob("*.py") if p.name != "code_check_allow.py"]    # entries name dead defs
     sources = load(ROOT)
     return sorted(check(sources, extra) + ruff(sources), key=lambda v: (v.rule, v.path, v.line))
@@ -748,7 +767,7 @@ def main(argv):
         for v in found:
             print(f"{v.path}:{v.line}: {v.rule} [{v.scope}] {v.message}")
     for rule, n in sorted(Counter(v.rule for v in found).items()):
-        print(f"{rule:30} {n}")
+        print(f"{rule:30} {n:5}  {RULES[rule].why}")
 
 
 if __name__ == "__main__":

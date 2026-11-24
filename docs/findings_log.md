@@ -3,6 +3,30 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-24 — A static checker for the recurring review classes: calibrated precision and the real bugs it found
+
+`tools/code_check.py` (run by `tests/test_code_check.py`, allowlist `tools/code_check_allow.py`). Opus classifiers read
+every flagged site, or a random sample of 30-45, as real or benign; rules were refined until the flags were mostly real.
+Final precision (real / classified): attrs-default 32/37; duplicate-function 15/17; dead-code 2/2; ruff F401 8/8 and
+F841 ~15/17; numeric-in-derivation 1/3 (the other 2 are measurement hooks declared in base.py's rule region);
+float-in-exact ~23/51 left unmarked after 206 sites were marked `# boundary: float`; float-equality 13/34;
+bare-tolerance ~16/21 (estimated after refinement, from a 30-site sample); handwritten-exponent 1/1 (the first version
+flagged 2/45); count-only-test 1/4; swallow-except 1/12; getattr-default 1/1 (the first version flagged 0/42). Clean,
+so the rules only guard against regressions: bare-except, broad-except (all 11 `except Exception` re-raise),
+role-from-name, derivation-imports-execution, unconditional-skip, xfail-not-strict, semicolon.
+Real defects, open unless noted:
+- `step_constants._total` merged all-radial paths to 0.9999999999999999 in ~14% of merges, flipping ~10 `radial == 1.0`
+  branches (fixed in its own PR).
+- `Act.vanishing_order` finds zeros and f'(0) on a float grid with a 1e-3 slope cut: the theory-only rule.
+- Kronecker / Shampoo exponents are typed float and rationalised two inconsistent ways.
+- Claims' `term_constants` are floats that Lean reads through `Fraction(c)`.
+- frontend `param_bias` overwrites a bias's `uses` with ONE when the norm before it has no gain.
+- `seeded.reductions` gives an op without `positions` `Mono()`, not the graph's positions.
+- `bounds.py:180` re-derives P_eff by hand instead of calling `gradient_positions`.
+- `attainment.Symbolic.run` catches `ValueError`, so a bug reads as an empty attribution.
+- Round-off in float-equality guards at `along.py:155`, `sinkhorn.py:322` and `rescaling.py:136`.
+- About 120 hand-picked tolerances on Monte Carlo statistics.
+
 ## 2026-11-22 — The fuzzer's two-sided band re-pinned to the calibrated 0.18; on train v43 both bands re-select far wider
 
 On master 3e44c256d `gate.calibrate` selects the two-sided band 0.18 (stored 0.23) and `understate.reselect` the over band

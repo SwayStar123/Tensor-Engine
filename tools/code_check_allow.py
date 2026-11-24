@@ -22,7 +22,7 @@ DUP = 'duplicated across the listed group (`python -m tools.code_check --rule du
 EXACT_GUARD = 'an exact zero or user-configured value: the literal is the exact case tested'
 FLOAT_DECISION = 'a float comparison choosing an exact branch (rank kind / regime); could be decided exactly'
 GRID = 'derivative order and zeros measured on a float grid with a 1e-3 slope cut (theory-only rule)'
-HOOK = 'a constant-default hook predating the rule; lead 75ca5587 (infra-abstract-domains) is removing them'
+HOOK = 'a constant-default hook predating the rule; the infra-abstract-domains task removes them from base.py'
 KRONECKER = 'Kronecker exponents typed float, rationalised two ways (Fraction(str(x)) vs frac(x)); exact for 1/4, 1/2'
 MC_TOL = 'a hand-picked tolerance on a random statistic, no calibrated band (calibration: mostly real)'
 MISPLACED = "a measurement hook declared in base.py's rule region; moves below the execution marker"
@@ -445,6 +445,8 @@ ALLOWED: tuple[Allow, ...] = (
           'test_sequential_looks_leave_a_flat_curve_undetermined_after_the_last_look', 1, UNUSED),
     Allow('ruff-F841', 'tests/test_lean_differential_elementwise.py', 'test_lerp', 1, UNUSED),
     Allow('ruff-F841', 'tests/test_update_norms.py', '_concatenated_score', 1, UNUSED),
+    Allow('swallow-except', 'tensor_engine/claim_readers.py', '_Flow._next', 1, PROBE),
+    Allow('swallow-except', 'tensor_engine/claim_readers.py', '_Flow._slot_next', 1, PROBE),
     Allow('swallow-except', 'tensor_engine/claim_readers.py', '_Flow._stable_container', 1, PROBE),
     Allow('swallow-except', 'tensor_engine/claims/attainment.py', 'Symbolic.run', 1, SYMBOLIC_RUN),
     Allow('swallow-except', 'tensor_engine/claims/attainment.py', '_input_of', 1, PROBE),
