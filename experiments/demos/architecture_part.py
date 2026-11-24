@@ -106,8 +106,9 @@ def _paired(match):
     found = match.ratio
     bounds = None if found.bounds is None else [_outward(found.bounds[0], ROUND_FLOOR),
                                                 _outward(found.bounds[1], ROUND_CEILING)]
-    return {"ratio": float(f"{found.value:.{DIGITS}g}"), "ratio_bounds": bounds,
-            "ratio_moments": [float(f"{x:.{DIGITS}g}") for x in found.moments], "ratio_rest": _outward(found.rest, ROUND_CEILING), "ratio_why": None}
+    moments = [float(f"{x:.{DIGITS}g}") for x in found.moments]
+    return {"ratio": float(f"{found.value:.{DIGITS}g}"), "ratio_bounds": bounds, "ratio_moments": moments,
+            "ratio_rest": _outward(found.rest, ROUND_CEILING), "ratio_why": None}
 
 
 def _exposure(model, group):

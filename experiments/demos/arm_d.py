@@ -99,7 +99,7 @@ class NeedsAlpha(ValueError):
 
 
 class NoZeroShot(ValueError):
-    """A group with several matches: run b has no zero-shot value for it."""
+    """A stepped B group with several matches: run b has no zero-shot value for it."""
 
 
 def _exposure_power(exposure, alpha):
@@ -236,7 +236,7 @@ def detectable(pair, seeds, r=FAVOURABLE_R):
 def blockers(pair, seeds, alpha=None, tau=None):
     """Why the pair cannot fire (empty: it can): an engine arm refuses, no group is converted, a paired ratio's
     certified interval is missing or exceeds ``tau`` (`certificate`; None: the export's upper limit `RADIUS`), the
-    conversion needs α̂, a converted group has several matches (no zero-shot value), or it is vacuous (`power` below
+    conversion needs α̂, a stepped group has several matches (no zero-shot value), or it is vacuous (`power` below
     `verdicts.POWER` at ``seeds`` seeds)."""
     found = [f"{variant}'s engine arm refuses: {why}" for variant, why in pair["engine_arm"].items() if why]
     skipped = unconverted(pair).values()
