@@ -1880,6 +1880,16 @@ NORM_EPS_DOMINANCE = Stated(
     "structurally.",
     check=Check("norm_eps_dominance"),
     remainder=NORM_EPS_DOMINANCE_BEYOND_SAMPLE)
+# A normaliser reading rows whose norm has a density at zero (`Primitive.vanishing_rows`): those rows leave the bound
+EPS_ATTENUATED_ROWS = Stated(
+    "eps-attenuated rows",
+    "the leading positions of a normaliser's input whose rows have a density at zero at init (`Primitive.vanishing_rows`: "
+    "the delta rule's first read o_0 = beta_0 (q_0 . k_0) v_0) are not read under `norm eps dominance`: there eps "
+    "dominates a fixed share of rows at every size, so the output is attenuated below its unit RMS and the gradient "
+    "bounded by eps^-1/2 times its cotangent (the fallback `integrable normalised read` states). The finite-size rule is "
+    "conditional on those positions being a vanishing share of the rows (their count over the sequence); "
+    "`norm_eps_dominance` leaves them out of its per-row bound and reports how many it read.",
+    unverifiable=Unverifiable.LIMIT)
 # The TP limit's reading of a normaliser over a fixed statistic (`norm._tail_guard`): d > 4 is checked, this is the rest
 NORMALISER_TAIL = Stated(
     "normaliser input tail",

@@ -9,8 +9,8 @@ from typing import Literal, get_args
 
 from .. import lineage, provenance, rulelang, rules
 from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, DELTA_RULE_ROWS, FIXED_EPS_PARTICLES,
-                           FIXED_NORM_GROUP_ENTRIES, LAYER_NORM_UNCORRELATED, NORM_EPS_DOMINANCE, NORMALISER_TAIL,
-                           SHARED_BATCH_MEAN, UNCORRELATED_COPY_GRADIENTS, Coherence, Stated, Unverifiable)
+                           EPS_ATTENUATED_ROWS, FIXED_NORM_GROUP_ENTRIES, LAYER_NORM_UNCORRELATED, NORM_EPS_DOMINANCE,
+                           NORMALISER_TAIL, SHARED_BATCH_MEAN, UNCORRELATED_COPY_GRADIENTS, Coherence, Stated, Unverifiable)
 from ..capture import Law
 from ..claims import CENTRED_MEAN_SQUARE
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal
@@ -133,6 +133,17 @@ Kind = Literal["rms", "l2", "layer"]
 KINDS = get_args(Kind)
 
 
+def attenuated_rows(op, ctx=None) -> float:
+    """How many leading positions of a feature-wise normaliser's input its producer declares vanishing
+    (`Primitive.vanishing_rows`, at ``ctx``'s sizes), where its eps is positive: those rows are read under
+    `EPS_ATTENUATED_ROWS`."""
+    from . import of
+    producer = op.inputs[0].producer
+    if producer is None or not all(isinstance(e, Dim) for e in op.attrs["over"].extents) or not _eps(op) > 0:
+        return 0
+    return of(producer).vanishing_rows(producer, ctx)
+
+
 class Norm(Primitive):
     kind = "norm"
     first_step_profile = MAPS  # `Stat.profile`: its projection adds a floor to every coordinate
@@ -207,7 +218,8 @@ class Norm(Primitive):
     def stated(self, op, assumptions=None):
         centred = op.attrs.get("norm_kind", "rms") == "layer"     # its backward also annihilates the constant exactly
         return (tuple(a for a in super().stated(op, assumptions) if not centred or a is not BOUNDED_RADIAL_SHARE)
-                + ((LAYER_NORM_UNCORRELATED, BOUNDED_CENTRED_SHARE) if centred else ()))
+                + ((LAYER_NORM_UNCORRELATED, BOUNDED_CENTRED_SHARE) if centred else ())
+                + ((EPS_ATTENUATED_ROWS,) if attenuated_rows(op) else ()))
 
     def group_entries(self, op, graph):
         return (op.attrs["over"], _needed_entries(op)) if undeclared_fixed_extent(op, graph) else None

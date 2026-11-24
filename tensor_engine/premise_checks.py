@@ -14,10 +14,10 @@ import torch
 from scipy import stats
 
 from . import provenance, roles
-from .assumptions import (BOUNDED_RADIAL_SHARE, DENSE_GRADIENT_SUPPORT, EXACT_CANCELLATION, FIXED_NORM_GROUP_ENTRIES,
-                          LOSS_INVARIANT_PARAMETER, NORM_EPS_DOMINANCE, SPREAD_ATTENTION, UNCORRELATED_COPY_GRADIENTS,
-                          UNCORRELATED_TERMS, UNIFORM_IDS, UNREACHED_PARAMETER, USE_POSITIONS, USE_SUM_NONCANCELLATION,
-                          ZERO_PRODUCTS, Check, GradientScale, Stated)
+from .assumptions import (BOUNDED_RADIAL_SHARE, DENSE_GRADIENT_SUPPORT, EPS_ATTENUATED_ROWS, EXACT_CANCELLATION,
+                          FIXED_NORM_GROUP_ENTRIES, LOSS_INVARIANT_PARAMETER, NORM_EPS_DOMINANCE, SPREAD_ATTENTION,
+                          UNCORRELATED_COPY_GRADIENTS, UNCORRELATED_TERMS, UNIFORM_IDS, UNREACHED_PARAMETER,
+                          USE_POSITIONS, USE_SUM_NONCANCELLATION, ZERO_PRODUCTS, Check, GradientScale, Stated)
 from .calculus import (BLOCK_SECOND_MOMENT, CAPPED_RANK_GRADIENT, DAMPING_ABOVE_ROUNDOFF, FULL_RANK_GRADIENT,
                        RANK_ONE_GRADIENT, Transform)
 from .claims.updates import NEWTON_SCHULZ_BAND
@@ -59,11 +59,14 @@ def checks(check: Check) -> Callable:
     return bind
 
 
-def _smallest_ratio(op, executions) -> tuple[float, int, int] | str:
+def _smallest_ratio(op, executions, attenuated: bool) -> tuple[float, int, int, int] | str:
     """(the smallest ratio of a read row's normalising moment to its epsilon over ``executions`` of ``op``, inf for a
     zero epsilon; the rows sampled; those not read: a moment at most the statistic's rounding floor, exactly zero for
-    an uncentred one), or why there is none (a non-finite epsilon). A non-finite moment raises."""
-    ratios, rows, zero = [], 0, 0
+    an uncentred one; with ``attenuated`` (it states `EPS_ATTENUATED_ROWS`), those at the leading positions its input's
+    producer declares vanishing, `norm.attenuated_rows`), or why there is none (a non-finite epsilon). A non-finite
+    moment raises."""
+    from .primitives.norm import attenuated_rows
+    ratios, rows, zero, excluded = [], 0, 0, 0
     for xs, w, ctx in executions:
         try:
             found = of(op).eps_statistic(op, xs, w, ctx)
@@ -77,45 +80,56 @@ def _smallest_ratio(op, executions) -> tuple[float, int, int] | str:
             return f"a non-finite epsilon {eps}"
         if not torch.isfinite(moment).all():
             raise FloatingPointError(f"{op.output.name}: a non-finite row moment at init")
-        read = moment > floor
-        rows += moment.numel()
-        zero += int((~read).sum())
+        vanishing = torch.zeros_like(moment, dtype=torch.bool)
+        if attenuated and (lead := attenuated_rows(op, ctx)):  # the executed axis after the batch holds the positions
+            vanishing[:, :min(lead, moment.shape[1])] = True
+        excluded += int(vanishing.sum())
+        read = (moment > floor) & ~vanishing
+        rows += moment.numel() - int(vanishing.sum())
+        zero += int(((moment <= floor) & ~vanishing).sum())
         if read.any():
             ratios.append(math.inf if eps == 0 else (moment[read].min() / eps).item())
     if not ratios:
         return "no row with a moment above its rounding floor executed"
-    return min(ratios), rows, zero
+    return min(ratios), rows, zero, excluded
 
 
 @checks(NORM_EPS_DOMINANCE.check)
 def norm_eps_dominance(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
     """`assumptions.NORM_EPS_DOMINANCE` checked at init: per op stating it, each seed's smallest ratio of a sampled
     row's normalising moment to its epsilon (`_smallest_ratio`; the claim's eps <= ms holds at 1); an op whose
-    sampled rows include zero ones (data-dependent: not the claim's) is partial; one whose inputs as executed are no
+    sampled rows include zero ones (data-dependent: not the claim's) is partial; rows read under
+    `EPS_ATTENUATED_ROWS` are left out and counted (``excluded``); one whose inputs as executed are no
     evidence about the user's data (`model.undeclared`) is unmeasured. It validates; it sets no coefficient."""
     d = model.derivation
     stating = [op for op in d.graph.ops if NORM_EPS_DOMINANCE in of(op).stated(op, d.assumptions)]
     unmeasured = {op.output.name: why for op in stating if (why := model.undeclared(op)) is not None}
     ops = [op for op in stating if op.output.name not in unmeasured]
+    attenuated = [op for op in ops if EPS_ATTENUATED_ROWS in of(op).stated(op, d.assumptions)]
     margins: dict[str, list[float]] = {op.output.name: [] for op in ops}
     zero_rows = {op.output.name: [0, 0] for op in ops}
+    excluded = {op.output.name: 0 for op in ops}
     for seed in range(first_seed, first_seed + seeds) if ops else ():
         executed = _executions(model, ops, seed)
         if unread := [op.output.name for op in ops if op not in executed]:
             raise ValueError(f"{type(model).__name__}.executions returned nothing for {', '.join(unread)}")
         for op in ops:
             found = executed[op]
-            reading = found if isinstance(found, str) else _smallest_ratio(op, found)
+            reading = found if isinstance(found, str) else _smallest_ratio(op, found, op in attenuated)
             if isinstance(reading, str):
                 unmeasured.setdefault(op.output.name, reading)
             else:
-                ratio, rows, zero = reading
+                ratio, rows, zero, left = reading
                 margins[op.output.name].append(ratio)
+                excluded[op.output.name] += left
                 zero_rows[op.output.name][0] += zero
                 zero_rows[op.output.name][1] += rows
     partial = {name: f"{zero} of {rows} sampled rows have a zero moment (at most its rounding floor)"
                for name, (zero, rows) in zero_rows.items() if zero}
-    return CheckReading({name: tuple(found) for name, found in margins.items() if found}, unmeasured, partial)
+    left = {name: f"{count} rows at the leading positions its input's producer declares vanishing, read under "
+                  f"{EPS_ATTENUATED_ROWS.name!r}" for name, count in excluded.items() if count}
+    return CheckReading({name: tuple(found) for name, found in margins.items() if found}, unmeasured, partial,
+                        excluded=left)
 
 
 

@@ -2,6 +2,7 @@
 statistic, near 0, at the order the rule declares; a Gaussian image of the statistic's size (no declared order)
 vanishes far faster, so the measurement can tell them apart."""
 import math
+from types import SimpleNamespace
 
 import torch
 import torch.nn.functional as F
@@ -45,3 +46,27 @@ def test_a_gaussian_image_of_the_statistics_size_vanishes_with_order_above_four(
     norms = torch.randn(N, DV, generator=torch.Generator().manual_seed(1), dtype=torch.float64).norm(dim=-1)
     measured, se = order(norms, 0.1, 2.0)
     assert measured - 3 * se > 4, (measured, se)
+
+
+def _sizes(dv: int):
+    """A build's sizes as `Primitive.vanishing_rows` reads them (``ctx.numel``)."""
+    sizes = {"heads": 2, "dk": DK, "dv": dv}
+    return SimpleNamespace(numel=lambda dims: math.prod(sizes[d.name] for d in dims))
+
+
+def test_the_delta_rule_declares_exactly_its_order_one_positions_vanishing():
+    """`DeltaRule.vanishing_rows` against the executed scan: position t's read has order min(t + 1, dk, dv), so only
+    the declared leading positions measure order 1 and the next one order 2; a one-entry value makes every position
+    order 1, all declared."""
+    from tensor_engine.primitives import of
+    op = delta_op()
+    rows = of(op).vanishing_rows(op)
+    assert rows == of(op).vanishing_rows(op, _sizes(DV)) == 1 and math.isinf(of(op).vanishing_rows(op, _sizes(1)))
+    gen = torch.Generator().manual_seed(2)
+    q, k = (F.normalize(torch.randn(N, rows + 1, 1, DK, generator=gen, dtype=torch.float64), dim=-1) for _ in range(2))
+    v = torch.randn(N, rows + 1, 1, DV, generator=gen, dtype=torch.float64)
+    beta = torch.sigmoid(torch.randn(N, rows + 1, 1, generator=gen, dtype=torch.float64))
+    norms = delta_rule(q, k, v, None, beta)[:, :, 0].norm(dim=-1)
+    for t in range(rows + 1):
+        measured, se = order(norms[:, t], 1e-2, 4.0)
+        assert abs(measured - min(t + 1, DK, DV)) <= 3 * se + 0.1, (t, measured, se)
