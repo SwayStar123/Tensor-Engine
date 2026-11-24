@@ -1,10 +1,10 @@
 """Certified rounding of positive reals given by their logs. `rounded` returns the float e^log rounds to (half-even),
-`product` that of prod x^g (`scaled_power`: x y^g), `sign_of_log` decides it against 1 (`exceeds_one`),
-`equals_one` and `product_is_one` decide exact equalities, `exact_power` gives x^g where it is rational. A log is an
-interval in private Decimal contexts at doubling precision: +, -, x, / rounded outward, ln and exp (correctly rounded
-half-even) widened by one step, a rational past 3 x digits bits by its top bits. A float is returned only once both ends of the value's interval round to it (opposite
-signed zeros and infinities disagree), or to adjacent floats whose midpoint is decided exactly to be the value; past
-CAP digits the value is refused as undecided, never guessed.
+`product` that of prod x^g (`scaled_power`: x y^g), `sign_of_log` decides it against 1 (`exceeds_one`), `equals_one`
+and `product_is_one` decide exact equalities, `exact_power` gives x^g where it is rational. A log is an interval in
+private Decimal contexts at doubling precision: +, -, x, / rounded outward, ln and exp (correctly rounded half-even)
+widened by one step, a rational past 3 x digits bits by its top bits. A float is returned only once both ends of the
+value's interval round to it (opposite signed zeros and infinities disagree), or to adjacent floats whose midpoint is
+decided exactly to be the value; past CAP digits the value is refused as undecided, never guessed.
 
 The domain: a product of at most TERMS factors x^g, each x a positive rational of at most OPERAND_BITS bits (numerator
 and denominator), each g a rational whose numerator and denominator are at most 2^EXPONENT_BITS, |log2 of the
