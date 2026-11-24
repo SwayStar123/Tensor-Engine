@@ -3,14 +3,19 @@ covers `assumptions.CHECKS` exactly, and each entry's planted model must be refu
 show its premise, left unconfirmed) at exactly the planted sites."""
 import numpy as np
 import pytest
+import torch
 
 from tensor_engine import ADAM, derive_for
 from tensor_engine.assumptions import CHECKS, DataLaw
 from tensor_engine.model_zoo import models as M
 from tensor_engine.primitives import of
-from tensor_engine.validate import (ShippedModel, bounded_radial_share, dense_gradient_support, norm_eps_dominance,
-                                    spread_attention, uniform_ids, use_sum_noncancellation)
+from tensor_engine.torch_model import GraphModel
+from tensor_engine.validate import (ShippedModel, bounded_radial_share, buffers_coincide, dense_gradient_support,
+                                    fixed_norm_group_entries, norm_eps_dominance, regular_parameter_map,
+                                    spread_attention, uniform_ids, unreached_parameter, use_sum_noncancellation)
+from tests import test_exact_base_build_check as exact
 from tests import test_gradient_checks as grad
+from tests import test_input_maps_check as maps
 from tests import test_norm_eps_dominance as eps
 from tests import test_use_sum_noncancellation as use_sum
 from tests.derivation_grid import BASE
@@ -50,11 +55,33 @@ def _odd_activation_cancels(monkeypatch):
     return use_sum_noncancellation(use_sum._shipped("tanh")), {"W_in", "W_out"}
 
 
+def _one_entry_group(monkeypatch):
+    model = ShippedModel(derive_for(exact.undeclared_group_graph("rms"), ADAM), ADAM, {"d": 1}, {})
+    return fixed_norm_group_entries(model), {"norm"}
+
+
+def _layer_dependent_buffers(monkeypatch):
+    executed = GraphModel.fixed_buffer
+    monkeypatch.setattr(GraphModel, "fixed_buffer", lambda self, name, layer: executed(self, name, layer) + layer)
+    return buffers_coincide(exact._shipped_buffers(exact.ONES)), {"res_c"}
+
+
+def _parameter_the_output_reads(monkeypatch):
+    return unreached_parameter(exact.side_module(reads=True)), {"side.weight"}
+
+
+def _map_flat_at_the_held_constant(monkeypatch):
+    return regular_parameter_map(maps.mapped(lambda g: torch.cos(g - 1), 0.0)[1]), {"mul"}
+
+
 # check -> (monkeypatch -> (its reading of the planted model, the planted sites)), and whether it can refute
 PLANTED = {"norm_eps_dominance": (_eps_above_the_moment, True), "dense_gradient_support": (_structural_zero, True),
            "bounded_radial_share": (_magnitude_only_consumer, True), "uniform_ids": (_zipf_tokens, True),
            "spread_attention": (_query_init_scaled_up, True),
-           "use_sum_noncancellation": (_odd_activation_cancels, False)}     # shows alignment; cancelling is partial
+           "use_sum_noncancellation": (_odd_activation_cancels, False),     # shows alignment; cancelling is partial
+           "fixed_norm_group_entries": (_one_entry_group, True), "buffers_coincide": (_layer_dependent_buffers, True),
+           "unreached_parameter": (_parameter_the_output_reads, True),
+           "regular_parameter_map": (_map_flat_at_the_held_constant, True)}
 
 
 def test_every_check_has_a_planted_violation():

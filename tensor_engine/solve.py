@@ -5123,7 +5123,7 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
     unattained_divided = _unattained_divisors(derivation, divided, forward_attainment)
     if unattained_divided:
         derivation.stated += (attained_divisors(unattained_divided),)
-    derivation.stated += _buffers_attained(derivation, divided)
+    derivation.stated += tuple(s for s in _buffers_attained(derivation, divided) if s not in derivation.stated)
     derivation.stated += tuple(s for s in structure.readings() if s not in derivation.stated)
     derivation.proof_forms_capped = tuple(sorted(str(v) for v in built.capped))
     _state_bound(graph, derivation, {axis: bound_on(axis) for axis, how in mode.items() if how == "enforced"})
@@ -6980,6 +6980,12 @@ def _buffer_issues(graph: Graph, a: Assumptions) -> list[NotMaximal]:
     return out
 
 
+BUFFERS_COINCIDE_DEEPER = Stated(
+    "per-layer buffers coincide beyond the checked build",
+    "the buffered updates' per-layer buffers coincide in every block at the deeper builds too, whose blocks the "
+    "checked build does not hold", unverifiable=Unverifiable.LIMIT)
+
+
 def _buffers_coincide(updates: list[Op]) -> Stated:
     """The coherent sum of `_buffered_updates`' writes read as attained (by a rule dividing by a tensor computed from the
     stream they write, a requested nondegenerate / non-lazy row, or a reading an evaluation cannot see): attained only
@@ -6989,7 +6995,9 @@ def _buffers_coincide(updates: list[Op]) -> Stated:
                   "in every block, so the writes (or their part read as identical in every block) add coherently over "
                   "depth (L), which a reading may take as attained (a divisor computed from the stream, the "
                   "nondegenerate or non-lazy rows); it is attained only if the buffers' values coincide (a "
-                  "sign-symmetric per-block draw gives sqrt L)", unverifiable=Unverifiable.LIMIT)
+                  "sign-symmetric per-block draw gives sqrt L). Checked: each buffer is equal (to one rounding) in "
+                  "every block of the base build (a module's: of its two-block depth pair)", check="buffers_coincide",
+                  remainder=BUFFERS_COINCIDE_DEEPER)
 
 
 def _buffers_attained(d: Derivation, divided: frozenset[str]) -> tuple[Stated, ...]:
@@ -6999,7 +7007,7 @@ def _buffers_attained(d: Derivation, divided: frozenset[str]) -> tuple[Stated, .
     updates = _buffered_updates(d.graph, d.assumptions)
     divisors = [name for name in divided for op in updates if depends_on(d.graph.tensors[name], op.output)]
     rows = [f for f in ("nondegenerate", "non_lazy") if f in d.assumptions.desiderata]
-    return (_buffers_coincide(updates),) if updates and (divisors or rows) else ()
+    return beside((_buffers_coincide(updates),)) if updates and (divisors or rows) else ()
 
 
 def _tied_stated(graph: Graph, a: Assumptions) -> tuple:
@@ -7227,7 +7235,7 @@ def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict], 
     # an evaluation does not see which readings take the buffered writes' coherent sum as attained: any may
     if buffered := _buffered_updates(graph, assumptions):
         stated.append(_buffers_coincide(buffered))
-    return tuple(dict.fromkeys(stated))
+    return beside(tuple(dict.fromkeys(stated)))
 
 
 def _growing_updates(graph: Graph) -> list[Op]:

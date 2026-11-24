@@ -209,8 +209,11 @@ class Norm(Primitive):
         return (tuple(a for a in super().own_stated(op, assumptions) if not centred or a is not BOUNDED_RADIAL_SHARE)
                 + ((LAYER_NORM_UNCORRELATED, BOUNDED_CENTRED_SHARE) if centred else ()))
 
+    def group_entries(self, op, graph):
+        return (op.attrs["over"], _needed_entries(op)) if undeclared_fixed_extent(op, graph) else None
+
     def upstream_stated(self, op, d, optimizer):
-        return (FIXED_NORM_GROUP_ENTRIES,) if undeclared_fixed_extent(op, d.graph) else ()
+        return (FIXED_NORM_GROUP_ENTRIES,) if self.group_entries(op, d.graph) else ()
 
     def unattained_inputs(self, op, claim, graph):
         if claim.name == f"{op.attrs.get('norm_kind', 'rms')}_norm_backward":
@@ -1037,8 +1040,12 @@ def backward_entries(op, graph) -> bool:
         # The statistic grows on some axis and shrinks on none.
         return all(over.size.get(axis) >= 0 for axis in over.size.axes)
     entries = _fixed_entries(op, graph)
-    needed = 3 if op.attrs.get("norm_kind", "rms") == "layer" else 2
-    return undeclared_fixed_extent(op, graph) if entries is None else entries >= needed
+    return undeclared_fixed_extent(op, graph) if entries is None else entries >= _needed_entries(op)
+
+
+def _needed_entries(op) -> int:
+    """The entries a statistic needs for a tangential gradient: three when centred, two otherwise."""
+    return 3 if op.attrs.get("norm_kind", "rms") == "layer" else 2
 
 
 def undeclared_fixed_extent(op, graph) -> bool:

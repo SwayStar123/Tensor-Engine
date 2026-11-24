@@ -178,7 +178,10 @@ class Unverifiable(Choice):
 # `validate` function name -> the assumptions it checks (its ``checks``), held here so a rung reads without torch
 CHECKS = {"norm_eps_dominance": ("norm eps dominance",), "dense_gradient_support": ("dense gradient support",),
           "bounded_radial_share": ("bounded radial share",), "uniform_ids": ("uniform ids",),
-          "spread_attention": ("spread attention",), "use_sum_noncancellation": ("use-sum noncancellation",)}
+          "spread_attention": ("spread attention",), "use_sum_noncancellation": ("use-sum noncancellation",),
+          "fixed_norm_group_entries": ("fixed norm group entries",),
+          "buffers_coincide": ("per-layer buffers coincide",), "unreached_parameter": ("unreached parameter",),
+          "regular_parameter_map": ("regular map of a constant parameter",)}
 
 _SUPPLIED = object()    # `Irreducible`'s builder's token (`supplied`): no other code builds one
 
@@ -1148,7 +1151,7 @@ GRADIENT_CUT_PARAMETER = Stated(
 UNREACHED_PARAMETER = Stated(
     "unreached parameter",
     "No loss or returned tensor is computed from this parameter: no gradient, no rule. It is left out of the "
-    "optimizer, gets no multiplier and keeps the module's own init.", unverifiable=Unverifiable.IDEALISED)
+    "optimizer, gets no multiplier and keeps the module's own init.", check="unreached_parameter")
 
 UNIT_BASE_RATIOS = Stated(
     "unit base ratios",
@@ -1875,7 +1878,8 @@ FIXED_NORM_GROUP_ENTRIES = Stated(
     "fixed norm group entries",
     "a norm statistic over a fixed group whose extent the graph does not declare has at least two entries per group "
     "(three when centred), so its backward keeps a tangential part and the change through it is attained; a group of one entry "
-    "is a declared count, which the engine reads as zero, never this premise.", unverifiable=Unverifiable.LIMIT)
+    "is a declared count, which the engine reads as zero, never this premise. The extent is fixed, so the base "
+    "build's executed count is every build's.", check="fixed_norm_group_entries")
 
 SOFTPLUS_RARE_STRADDLE = Stated(
     "rare threshold straddles",
