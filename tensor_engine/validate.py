@@ -1698,18 +1698,19 @@ def measured(checks: list[Check]) -> set[tuple[str, str]]:
 
 
 def compare(graph, derivation: Derivation, axis: str, ratios, data, rules=None, *, step: int,
-            first_step: Optimizer | None) -> list[Check]:
+            first_step: Optimizer | None, optimizer=None, row_keyed: frozenset[str] = frozenset()) -> list[Check]:
     """`_checks` for another executor's forward / grad / delta RMS ({ratio: {(quantity, name): [value per seed]}}) of
     the change through optimizer step ``step``, and parameter gradients given the rendered ``rules``, against the
     derivation at its own gradient scale; fitted over log ``ratios``. The data must come from passes holding the
     measured step's selections (`HeldSelection`), as `_checks` reads the change rows held. ``first_step``:
-    the executed optimizer where the update compared is the first at the derivation's use counts (`Executed`)."""
+    the executed optimizer where the update compared is the first at the derivation's use counts (`Executed`); damped
+    rows need the ``optimizer`` whose eps they check and the measurement's ``row_keyed`` (`Executed.row_keyed`)."""
     params = sorted(name for ratio in ratios for quantity, name in data[ratio] if quantity == "param")
     if params and rules is None:
         raise ValueError(f"compare: parameter rows {params} need the rules' multipliers; pass the rendered rules")
-    executed = Executed(tuple(np.log(np.array(ratios, dtype=float))), first_step)
+    executed = Executed(tuple(np.log(np.array(ratios, dtype=float))), first_step, row_keyed)
     return _checks(graph, derivation, rules, axis, ratios, data, derivation.assumptions.gradient_scale, executed,
-                   step=step)
+                   step=step, optimizer=optimizer)
 
 
 def _structural_zeros(graph):
