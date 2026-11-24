@@ -1,0 +1,1017 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+testpaths: tests
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [3486 items]
+
+........................................................................ [  2%]
+........................................................................ [  4%]
+........................................................................ [  6%]
+........................................................................ [  8%]
+........................................................................ [ 10%]
+........................................................................ [ 12%]
+........................................................................ [ 14%]
+........................................................................ [ 16%]
+........................................................................ [ 18%]
+........................................................................ [ 20%]
+........................................................................ [ 22%]
+........................................................................ [ 24%]
+........................................................................ [ 26%]
+........................................................................ [ 28%]
+........................................................................ [ 30%]
+........................................................................ [ 33%]
+........................................................................ [ 35%]
+........................................................................ [ 37%]
+........................................................................ [ 39%]
+........................................................................ [ 41%]
+........................................................................ [ 43%]
+........................................................................ [ 45%]
+..................FF.................................................... [ 47%]
+........................................................................ [ 49%]
+........................................................................ [ 51%]
+........................................................................ [ 53%]
+........................................................................ [ 55%]
+........................................................................ [ 57%]
+...FFF.FFFFFFFFF...F.....FF.F.F.....F....FF.FF..FFFFF................... [ 59%]
+........................................................................ [ 61%]
+....................................................................x... [ 64%]
+........................................................................ [ 66%]
+........................................................................ [ 68%]
+........................................................................ [ 70%]
+........................................................................ [ 72%]
+........................................................................ [ 74%]
+........................................................................ [ 76%]
+........................................................................ [ 78%]
+........................................................................ [ 80%]
+........................................................................ [ 82%]
+........................................................................ [ 84%]
+........................................................................ [ 86%]
+........................................................................ [ 88%]
+........................................................................ [ 90%]
+........................................................................ [ 92%]
+........................................................................ [ 95%]
+........................................................................ [ 97%]
+........................................................................ [ 99%]
+..............................                                           [100%]--write-file-times: unexpected failures ['tests/test_centred_norm_backward.py::test_an_independent_attained_path_keeps_the_upstream_update_attained[l2-1]', 'tests/test_centred_norm_backward.py::test_an_independent_attained_path_keeps_the_upstream_update_attained[layer-2]', 'tests/test_centred_norm_backward.py::test_an_independent_attained_path_keeps_the_upstream_update_attained[rms-1]', 'tests/test_centred_norm_backward.py::test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers[False-1-l2-1-False]', 'tests/test_centred_norm_backward.py::test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers[False-1-l2-2-True]', 'tests/test_centred_norm_backward.py::test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers[False-1-layer-2-False]', 'tests/test_centred_norm_backward.py::test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers[False-1-layer-3-True]', 'tests/test_centred_norm_backward.py::test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers[False-1-rms-1-False]', 'tests/test_centred_norm_backward.py::test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers[False-1-rms-2-True]', 'tests/test_centred_norm_backward.py::test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers[False-2-l2-1-False]', 'tests/test_centred_norm_backward.py::test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers[False-2-l2-2-True]', 'tests/test_centred_norm_backward.py::test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers[False-2-layer-2-False]', 'tests/test_centred_norm_backward.py::test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers[False-2-layer-3-True]', 'tests/test_centred_norm_backward.py::test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers[False-2-rms-1-False]', 'tests/test_centred_norm_backward.py::test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers[False-2-rms-2-True]', 'tests/test_centred_norm_backward.py::test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers[True-1-l2-1-False]', 'tests/test_centred_norm_backward.py::test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers[True-1-l2-2-True]', 'tests/test_centred_norm_backward.py::test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers[True-1-layer-2-False]', 'tests/test_centred_norm_backward.py::test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers[True-1-layer-3-True]', 'tests/test_centred_norm_backward.py::test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers[True-1-rms-1-False]', 'tests/test_centred_norm_backward.py::test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers[True-1-rms-2-True]', 'tests/test_centred_norm_backward.py::test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers[True-2-l2-1-False]', 'tests/test_centred_norm_backward.py::test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers[True-2-l2-2-True]', 'tests/test_centred_norm_backward.py::test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers[True-2-layer-2-False]', 'tests/test_centred_norm_backward.py::test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers[True-2-layer-3-True]', 'tests/test_centred_norm_backward.py::test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers[True-2-rms-1-False]', 'tests/test_centred_norm_backward.py::test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers[True-2-rms-2-True]', 'tests/test_physical_layouts.py::test_in_batch_scores_hold_their_width_exponents_on_the_module', 'tests/test_physical_layouts.py::test_the_module_check_of_in_batch_scores_fires_on_a_mutated_rule'], timing and memory tables not written
+
+=================================== FAILURES ===================================
+________ test_in_batch_scores_hold_their_width_exponents_on_the_module _________
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+    @pytest.mark.slow
+    def test_in_batch_scores_hold_their_width_exponents_on_the_module():
+>       assert validate.off(_contrastive_checks(), validate.SMALL_SIZES) == []
+                            ^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_physical_layouts.py:199: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_physical_layouts.py:193: in _contrastive_checks
+    return validate.module_conformance(Contrastive, PAIRS, traced, d, edit(parameterize(d, ADAM)), ADAM,
+tensor_engine/validate.py:1655: in module_conformance
+    data, executed = _module_measure(build, example, traced, derivation, rules, optimizer, axis, executed_ratios,
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+build = <class 'tests.test_physical_layouts.Contrastive'>
+example = <function <lambda> at 0x7f8e3200aac0>
+traced = Traced(graph=<tensor_engine.graph.Graph object at 0x7f8e256603d0>, bases={'width': 8}, base_init={'image.weight': ('no...}, held_modes={}, use_names={'image.weight': 'image.weight', 'emb.weight': 'emb.weight', 'text.weight': 'text.weight'})
+d = Derivation(graph=<tensor_engine.graph.Graph object at 0x7f8e24484ad0>, assumptions=Assumptions(update_alignment='align..., 'weighted=1'), unsettled=(), proof_forms_capped=(), exchanges=(), exchange_certificates=(), uncertified_exchanges={})
+rules = {'image.weight': Rule(param='image.weight', shape='n8 x f6', multiplier=1, init_std=1, lr=1, eps=n^-1, weight_decay=1,...step stationarity', 'decay equilibrium'), issues=(), misses=())}, step_share=1, decay_reading=None, decay_readings=())}
+optimizer = Chain(transform=Elementwise(power=1, damped=True, memory_class='slow', moment='entry'), vectors=Elementwise(power=1, d..., memory_class='slow', moment='entry'), name='adam', memory_clocks=None, gradient_coupled_l2=False, coupled_decay=None)
+axis = 'width', ratios = (1.0, 2.0, 4.0), base_lr = 0.001, base_eps = 0.0001
+base_betas = (0.9, 0.99), seeds = 60, steps = 1, device = 'cpu'
+stack_sizes = {}, first_seed = 0, init_law = 'gaussian'
+
+    def _module_measure(build: Callable, example: Callable, traced, d: Derivation, rules, optimizer, axis: str,
+                        ratios, *, base_lr: float, base_eps: float, base_betas: tuple[float, float], seeds: int,
+                        steps: int, device, stack_sizes: Mapping[str, int], first_seed: int = 0,
+                        init_law: InitLaw | str = InitLaw.GAUSSIAN):
+        """Measure one scaling axis on fresh instances of the user's module, the other stack axes at ``stack_sizes``:
+        `measure`'s data and `Executed`."""
+        base = {name: traced.bases[name] for name in traced.build_axes}
+        fixed_scale = {name: value for name, value in traced.bases.items() if name not in traced.build_axes}
+    
+        def build_at(values):
+            return build(**values) if traced.build_with_keywords else build(values["width"])
+    
+        base_model = build_at(base)
+        base_positions = _node_positions(_symbolic_trace(base_model, example(base_model)), traced.stack_outside)
+        streams = [stack_stream(prefix) for prefix in traced.stacks if stack_stream(prefix) in traced.graph.tensors]
+        positions = {name: _structural_position(traced, base_positions, name)      # engine tensor -> (position, role)
+                     for name in [*traced.layout_nodes, *traced.tensor_nodes, *traced.internal_nodes, *streams]
+                     if name in d.graph.tensors}
+        reference_positions = frozenset(position for position, role in positions.values() if role is not None)
+        roles_at = {base_positions[node]: roles for node, roles in traced.loss_roles.items()}
+        counted = counted_uses(d, optimizer, rank_one_lifts(d, axis, optimizer) if steps == 1 else {})
+        eps = None                  # base_eps / T at the first ratio's build, then held (as `measure`'s base seq)
+        out, rows = {}, set()
+        flags, residues, pooled = _null_flags(d, 1), {}, {}        # the gradients are read at init
+        previous_multipliers = dict(_MULTIPLIERS)
+        try:
+            for ratio in ratios:
+                values = {name: value * (ratio if name == axis else 1) for name, value in base.items()}
+                values.update({name: size for name, size in stack_sizes.items() if name != axis})
+                values[axis] = round(values[axis])
+                acc: dict[tuple[str, str], list[float]] = {}
+                for seed in range(first_seed, first_seed + seeds):
+                    # every pass of this model reuses the first pass's top-k selections
+                    with HeldSelection() as held:
+                        torch.manual_seed(seed)
+                        scale = {**fixed_scale, **values}
+                        model, inputs = _initialised(build_at(values).to(device), example, traced, d, rules, scale,
+                                                     device, init_law)
+                        traced.hold_modes(model.eval())
+                        recorder = _ModuleRecorder(model, inputs, traced, reference_positions)
+                        recorder.run(*inputs)
+                        recorder.loss(roles_at).backward()
+                        batch, T = recorder.rows(roles_at)
+                        rows.add(batch * T)
+                        eps = base_eps / T if eps is None else eps
+                        recorded = {}
+                        for name, (position, role) in positions.items():
+                            xs = _recorded_values(recorder, name, position, role)
+                            recorded[name] = xs
+                            if ("forward", name) not in traced.unobservable:
+                                acc.setdefault(("forward", name), []).append(_rms(xs))
+                                pooled.setdefault(("forward", name), set()).add((ratio, len(xs)))
+                            if ("grad", name) not in traced.unobservable and all(x.grad is not None for x in xs):
+                                acc.setdefault(("grad", name), []).append(batch * T * _rms([x.grad for x in xs], xs))
+                                pooled.setdefault(("grad", name), set()).add((ratio, len(xs)))
+                        before = {name: [x.detach().clone() for x in xs] for name, xs in recorded.items()}
+                        groups = traced.param_groups(model, rules, scale, base_lr, eps, optimizer=optimizer,
+                                                     base_betas=base_betas)
+                        opt = EngineOptimizer(groups)
+                        held_fixed = {name: p.detach().clone() for name, p in model.named_parameters()
+                                      if traced.engine_name(name) in d.unstepped}
+                        for step in range(steps):
+                            opt.zero_grad()
+                            held.rewind()
+                            traced.hold_modes(model.train())
+                            stepper = _ModuleRecorder(model, inputs, traced, reference_positions)
+                            stepper.run(*inputs)
+                            stepper.loss(roles_at).backward()
+                            if counted:
+                                def input_values(t):
+                                    position, role = _structural_position(traced, base_positions, t.name)
+                                    return _recorded_values(stepper, t.name, position, role)
+    
+                                ratios_now = traced.ratios(scale)
+                                # traced modules tie no depth (`trace`), so no use's inputs coincide at init
+                                _verify_use_counts(d.graph, _expected_uses(counted, ratios_now), input_values,
+                                                   lambda dim: round(dim.base_size * dim.size.value(ratios_now)),
+                                                   first=False)
+                            if step == 0:
+                                # per engine parameter, its copies' mean squares by executed stack block (None outside)
+                                layers: dict[str, dict] = {}
+                                for torch_name, p in model.named_parameters():
+                                    if p.grad is not None and traced.engine_name(torch_name) not in d.unstepped:
+>                                       member = stack_member(traced.stack_outside, torch_name)
+                                                 ^^^^^^^^^^^^
+E                                       NameError: name 'stack_member' is not defined
+
+tensor_engine/validate.py:1550: NameError
+_______ test_the_module_check_of_in_batch_scores_fires_on_a_mutated_rule _______
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+    @pytest.mark.slow
+    def test_the_module_check_of_in_batch_scores_fires_on_a_mutated_rule():
+        """The text tower's lr raised by n^1: its per-step change leaves the derived exponent."""
+        def mutate(rules):
+            rules["text.weight"] = replace(rules["text.weight"], lr=rules["text.weight"].lr + Mono.of(width=1))
+            return rules
+    
+>       assert any(f.startswith("delta   text.weight ") for f in validate.fired(_contrastive_checks(mutate),
+                                                                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                                                                                validate.SMALL_SIZES))
+
+tests/test_physical_layouts.py:209: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_physical_layouts.py:193: in _contrastive_checks
+    return validate.module_conformance(Contrastive, PAIRS, traced, d, edit(parameterize(d, ADAM)), ADAM,
+tensor_engine/validate.py:1655: in module_conformance
+    data, executed = _module_measure(build, example, traced, derivation, rules, optimizer, axis, executed_ratios,
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+build = <class 'tests.test_physical_layouts.Contrastive'>
+example = <function <lambda> at 0x7f8e3200aac0>
+traced = Traced(graph=<tensor_engine.graph.Graph object at 0x7f8e25298750>, bases={'width': 8}, base_init={'image.weight': ('no...}, held_modes={}, use_names={'image.weight': 'image.weight', 'emb.weight': 'emb.weight', 'text.weight': 'text.weight'})
+d = Derivation(graph=<tensor_engine.graph.Graph object at 0x7f8e0b491a90>, assumptions=Assumptions(update_alignment='align..., 'weighted=1'), unsettled=(), proof_forms_capped=(), exchanges=(), exchange_certificates=(), uncertified_exchanges={})
+rules = {'image.weight': Rule(param='image.weight', shape='n8 x f6', multiplier=1, init_std=1, lr=1, eps=n^-1, weight_decay=1,...step stationarity', 'decay equilibrium'), issues=(), misses=())}, step_share=1, decay_reading=None, decay_readings=())}
+optimizer = Chain(transform=Elementwise(power=1, damped=True, memory_class='slow', moment='entry'), vectors=Elementwise(power=1, d..., memory_class='slow', moment='entry'), name='adam', memory_clocks=None, gradient_coupled_l2=False, coupled_decay=None)
+axis = 'width', ratios = (1.0, 2.0, 4.0), base_lr = 0.001, base_eps = 0.0001
+base_betas = (0.9, 0.99), seeds = 60, steps = 1, device = 'cpu'
+stack_sizes = {}, first_seed = 0, init_law = 'gaussian'
+
+    def _module_measure(build: Callable, example: Callable, traced, d: Derivation, rules, optimizer, axis: str,
+                        ratios, *, base_lr: float, base_eps: float, base_betas: tuple[float, float], seeds: int,
+                        steps: int, device, stack_sizes: Mapping[str, int], first_seed: int = 0,
+                        init_law: InitLaw | str = InitLaw.GAUSSIAN):
+        """Measure one scaling axis on fresh instances of the user's module, the other stack axes at ``stack_sizes``:
+        `measure`'s data and `Executed`."""
+        base = {name: traced.bases[name] for name in traced.build_axes}
+        fixed_scale = {name: value for name, value in traced.bases.items() if name not in traced.build_axes}
+    
+        def build_at(values):
+            return build(**values) if traced.build_with_keywords else build(values["width"])
+    
+        base_model = build_at(base)
+        base_positions = _node_positions(_symbolic_trace(base_model, example(base_model)), traced.stack_outside)
+        streams = [stack_stream(prefix) for prefix in traced.stacks if stack_stream(prefix) in traced.graph.tensors]
+        positions = {name: _structural_position(traced, base_positions, name)      # engine tensor -> (position, role)
+                     for name in [*traced.layout_nodes, *traced.tensor_nodes, *traced.internal_nodes, *streams]
+                     if name in d.graph.tensors}
+        reference_positions = frozenset(position for position, role in positions.values() if role is not None)
+        roles_at = {base_positions[node]: roles for node, roles in traced.loss_roles.items()}
+        counted = counted_uses(d, optimizer, rank_one_lifts(d, axis, optimizer) if steps == 1 else {})
+        eps = None                  # base_eps / T at the first ratio's build, then held (as `measure`'s base seq)
+        out, rows = {}, set()
+        flags, residues, pooled = _null_flags(d, 1), {}, {}        # the gradients are read at init
+        previous_multipliers = dict(_MULTIPLIERS)
+        try:
+            for ratio in ratios:
+                values = {name: value * (ratio if name == axis else 1) for name, value in base.items()}
+                values.update({name: size for name, size in stack_sizes.items() if name != axis})
+                values[axis] = round(values[axis])
+                acc: dict[tuple[str, str], list[float]] = {}
+                for seed in range(first_seed, first_seed + seeds):
+                    # every pass of this model reuses the first pass's top-k selections
+                    with HeldSelection() as held:
+                        torch.manual_seed(seed)
+                        scale = {**fixed_scale, **values}
+                        model, inputs = _initialised(build_at(values).to(device), example, traced, d, rules, scale,
+                                                     device, init_law)
+                        traced.hold_modes(model.eval())
+                        recorder = _ModuleRecorder(model, inputs, traced, reference_positions)
+                        recorder.run(*inputs)
+                        recorder.loss(roles_at).backward()
+                        batch, T = recorder.rows(roles_at)
+                        rows.add(batch * T)
+                        eps = base_eps / T if eps is None else eps
+                        recorded = {}
+                        for name, (position, role) in positions.items():
+                            xs = _recorded_values(recorder, name, position, role)
+                            recorded[name] = xs
+                            if ("forward", name) not in traced.unobservable:
+                                acc.setdefault(("forward", name), []).append(_rms(xs))
+                                pooled.setdefault(("forward", name), set()).add((ratio, len(xs)))
+                            if ("grad", name) not in traced.unobservable and all(x.grad is not None for x in xs):
+                                acc.setdefault(("grad", name), []).append(batch * T * _rms([x.grad for x in xs], xs))
+                                pooled.setdefault(("grad", name), set()).add((ratio, len(xs)))
+                        before = {name: [x.detach().clone() for x in xs] for name, xs in recorded.items()}
+                        groups = traced.param_groups(model, rules, scale, base_lr, eps, optimizer=optimizer,
+                                                     base_betas=base_betas)
+                        opt = EngineOptimizer(groups)
+                        held_fixed = {name: p.detach().clone() for name, p in model.named_parameters()
+                                      if traced.engine_name(name) in d.unstepped}
+                        for step in range(steps):
+                            opt.zero_grad()
+                            held.rewind()
+                            traced.hold_modes(model.train())
+                            stepper = _ModuleRecorder(model, inputs, traced, reference_positions)
+                            stepper.run(*inputs)
+                            stepper.loss(roles_at).backward()
+                            if counted:
+                                def input_values(t):
+                                    position, role = _structural_position(traced, base_positions, t.name)
+                                    return _recorded_values(stepper, t.name, position, role)
+    
+                                ratios_now = traced.ratios(scale)
+                                # traced modules tie no depth (`trace`), so no use's inputs coincide at init
+                                _verify_use_counts(d.graph, _expected_uses(counted, ratios_now), input_values,
+                                                   lambda dim: round(dim.base_size * dim.size.value(ratios_now)),
+                                                   first=False)
+                            if step == 0:
+                                # per engine parameter, its copies' mean squares by executed stack block (None outside)
+                                layers: dict[str, dict] = {}
+                                for torch_name, p in model.named_parameters():
+                                    if p.grad is not None and traced.engine_name(torch_name) not in d.unstepped:
+>                                       member = stack_member(traced.stack_outside, torch_name)
+                                                 ^^^^^^^^^^^^
+E                                       NameError: name 'stack_member' is not defined
+
+tensor_engine/validate.py:1550: NameError
+_ test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers[False-1-layer-2-False] _
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+kind = 'layer', entries = 2, enough = False, groups = 1, gain = False
+
+    @pytest.mark.parametrize("kind, entries, enough", [
+        ("layer", 2, False), ("layer", 3, True), ("rms", 1, False), ("rms", 2, True),
+        ("l2", 1, False), ("l2", 2, True)])
+    @pytest.mark.parametrize("groups", [1, 2])
+    @pytest.mark.parametrize("gain", [False, True])
+    def test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers(kind, entries, enough, groups, gain):
+        """Fixed LayerNorm/GroupNorm pairs and RMS/L2 singletons lack a tangent; the next size restores conditional
+        attainment. Check the witness row, weak updates, and reported gradient bounds, with and without a gain."""
+        graph = fixed_norm_graph(kind, entries, groups, gain)
+        d = derive_for(graph, ADAM)
+        norm = next(op for op in graph.ops if op.kind == "norm")
+        weak, tensors = unattained_gradients(graph, d.assumptions, set())
+        assert norm_backward_status(graph, d.assumptions) == ("conditional" if enough else "upper_only")
+        assert ("embed.weight" in weak) == (not enough)
+        assert (norm.inputs[0] in tensors) == (not enough)
+        assert "head.weight" not in weak and norm.output not in tensors
+>       bounds = _gradients(d)
+                 ^^^^^^^^^^^^^
+E       TypeError: _gradients() missing 1 required positional argument: 'axis'
+
+tests/test_centred_norm_backward.py:258: TypeError
+_ test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers[False-1-layer-3-True] _
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+kind = 'layer', entries = 3, enough = True, groups = 1, gain = False
+
+    @pytest.mark.parametrize("kind, entries, enough", [
+        ("layer", 2, False), ("layer", 3, True), ("rms", 1, False), ("rms", 2, True),
+        ("l2", 1, False), ("l2", 2, True)])
+    @pytest.mark.parametrize("groups", [1, 2])
+    @pytest.mark.parametrize("gain", [False, True])
+    def test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers(kind, entries, enough, groups, gain):
+        """Fixed LayerNorm/GroupNorm pairs and RMS/L2 singletons lack a tangent; the next size restores conditional
+        attainment. Check the witness row, weak updates, and reported gradient bounds, with and without a gain."""
+        graph = fixed_norm_graph(kind, entries, groups, gain)
+        d = derive_for(graph, ADAM)
+        norm = next(op for op in graph.ops if op.kind == "norm")
+        weak, tensors = unattained_gradients(graph, d.assumptions, set())
+        assert norm_backward_status(graph, d.assumptions) == ("conditional" if enough else "upper_only")
+        assert ("embed.weight" in weak) == (not enough)
+        assert (norm.inputs[0] in tensors) == (not enough)
+        assert "head.weight" not in weak and norm.output not in tensors
+>       bounds = _gradients(d)
+                 ^^^^^^^^^^^^^
+E       TypeError: _gradients() missing 1 required positional argument: 'axis'
+
+tests/test_centred_norm_backward.py:258: TypeError
+_ test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers[False-1-rms-1-False] _
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+kind = 'rms', entries = 1, enough = False, groups = 1, gain = False
+
+    @pytest.mark.parametrize("kind, entries, enough", [
+        ("layer", 2, False), ("layer", 3, True), ("rms", 1, False), ("rms", 2, True),
+        ("l2", 1, False), ("l2", 2, True)])
+    @pytest.mark.parametrize("groups", [1, 2])
+    @pytest.mark.parametrize("gain", [False, True])
+    def test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers(kind, entries, enough, groups, gain):
+        """Fixed LayerNorm/GroupNorm pairs and RMS/L2 singletons lack a tangent; the next size restores conditional
+        attainment. Check the witness row, weak updates, and reported gradient bounds, with and without a gain."""
+        graph = fixed_norm_graph(kind, entries, groups, gain)
+        d = derive_for(graph, ADAM)
+        norm = next(op for op in graph.ops if op.kind == "norm")
+        weak, tensors = unattained_gradients(graph, d.assumptions, set())
+        assert norm_backward_status(graph, d.assumptions) == ("conditional" if enough else "upper_only")
+        assert ("embed.weight" in weak) == (not enough)
+        assert (norm.inputs[0] in tensors) == (not enough)
+        assert "head.weight" not in weak and norm.output not in tensors
+>       bounds = _gradients(d)
+                 ^^^^^^^^^^^^^
+E       TypeError: _gradients() missing 1 required positional argument: 'axis'
+
+tests/test_centred_norm_backward.py:258: TypeError
+_ test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers[False-1-rms-2-True] _
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+kind = 'rms', entries = 2, enough = True, groups = 1, gain = False
+
+    @pytest.mark.parametrize("kind, entries, enough", [
+        ("layer", 2, False), ("layer", 3, True), ("rms", 1, False), ("rms", 2, True),
+        ("l2", 1, False), ("l2", 2, True)])
+    @pytest.mark.parametrize("groups", [1, 2])
+    @pytest.mark.parametrize("gain", [False, True])
+    def test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers(kind, entries, enough, groups, gain):
+        """Fixed LayerNorm/GroupNorm pairs and RMS/L2 singletons lack a tangent; the next size restores conditional
+        attainment. Check the witness row, weak updates, and reported gradient bounds, with and without a gain."""
+        graph = fixed_norm_graph(kind, entries, groups, gain)
+        d = derive_for(graph, ADAM)
+        norm = next(op for op in graph.ops if op.kind == "norm")
+        weak, tensors = unattained_gradients(graph, d.assumptions, set())
+        assert norm_backward_status(graph, d.assumptions) == ("conditional" if enough else "upper_only")
+        assert ("embed.weight" in weak) == (not enough)
+        assert (norm.inputs[0] in tensors) == (not enough)
+        assert "head.weight" not in weak and norm.output not in tensors
+>       bounds = _gradients(d)
+                 ^^^^^^^^^^^^^
+E       TypeError: _gradients() missing 1 required positional argument: 'axis'
+
+tests/test_centred_norm_backward.py:258: TypeError
+_ test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers[False-1-l2-1-False] _
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+kind = 'l2', entries = 1, enough = False, groups = 1, gain = False
+
+    @pytest.mark.parametrize("kind, entries, enough", [
+        ("layer", 2, False), ("layer", 3, True), ("rms", 1, False), ("rms", 2, True),
+        ("l2", 1, False), ("l2", 2, True)])
+    @pytest.mark.parametrize("groups", [1, 2])
+    @pytest.mark.parametrize("gain", [False, True])
+    def test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers(kind, entries, enough, groups, gain):
+        """Fixed LayerNorm/GroupNorm pairs and RMS/L2 singletons lack a tangent; the next size restores conditional
+        attainment. Check the witness row, weak updates, and reported gradient bounds, with and without a gain."""
+        graph = fixed_norm_graph(kind, entries, groups, gain)
+        d = derive_for(graph, ADAM)
+        norm = next(op for op in graph.ops if op.kind == "norm")
+        weak, tensors = unattained_gradients(graph, d.assumptions, set())
+        assert norm_backward_status(graph, d.assumptions) == ("conditional" if enough else "upper_only")
+        assert ("embed.weight" in weak) == (not enough)
+        assert (norm.inputs[0] in tensors) == (not enough)
+        assert "head.weight" not in weak and norm.output not in tensors
+>       bounds = _gradients(d)
+                 ^^^^^^^^^^^^^
+E       TypeError: _gradients() missing 1 required positional argument: 'axis'
+
+tests/test_centred_norm_backward.py:258: TypeError
+_ test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers[False-1-l2-2-True] _
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+kind = 'l2', entries = 2, enough = True, groups = 1, gain = False
+
+    @pytest.mark.parametrize("kind, entries, enough", [
+        ("layer", 2, False), ("layer", 3, True), ("rms", 1, False), ("rms", 2, True),
+        ("l2", 1, False), ("l2", 2, True)])
+    @pytest.mark.parametrize("groups", [1, 2])
+    @pytest.mark.parametrize("gain", [False, True])
+    def test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers(kind, entries, enough, groups, gain):
+        """Fixed LayerNorm/GroupNorm pairs and RMS/L2 singletons lack a tangent; the next size restores conditional
+        attainment. Check the witness row, weak updates, and reported gradient bounds, with and without a gain."""
+        graph = fixed_norm_graph(kind, entries, groups, gain)
+        d = derive_for(graph, ADAM)
+        norm = next(op for op in graph.ops if op.kind == "norm")
+        weak, tensors = unattained_gradients(graph, d.assumptions, set())
+        assert norm_backward_status(graph, d.assumptions) == ("conditional" if enough else "upper_only")
+        assert ("embed.weight" in weak) == (not enough)
+        assert (norm.inputs[0] in tensors) == (not enough)
+        assert "head.weight" not in weak and norm.output not in tensors
+>       bounds = _gradients(d)
+                 ^^^^^^^^^^^^^
+E       TypeError: _gradients() missing 1 required positional argument: 'axis'
+
+tests/test_centred_norm_backward.py:258: TypeError
+_ test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers[False-2-layer-2-False] _
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+kind = 'layer', entries = 2, enough = False, groups = 2, gain = False
+
+    @pytest.mark.parametrize("kind, entries, enough", [
+        ("layer", 2, False), ("layer", 3, True), ("rms", 1, False), ("rms", 2, True),
+        ("l2", 1, False), ("l2", 2, True)])
+    @pytest.mark.parametrize("groups", [1, 2])
+    @pytest.mark.parametrize("gain", [False, True])
+    def test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers(kind, entries, enough, groups, gain):
+        """Fixed LayerNorm/GroupNorm pairs and RMS/L2 singletons lack a tangent; the next size restores conditional
+        attainment. Check the witness row, weak updates, and reported gradient bounds, with and without a gain."""
+        graph = fixed_norm_graph(kind, entries, groups, gain)
+        d = derive_for(graph, ADAM)
+        norm = next(op for op in graph.ops if op.kind == "norm")
+        weak, tensors = unattained_gradients(graph, d.assumptions, set())
+        assert norm_backward_status(graph, d.assumptions) == ("conditional" if enough else "upper_only")
+        assert ("embed.weight" in weak) == (not enough)
+        assert (norm.inputs[0] in tensors) == (not enough)
+        assert "head.weight" not in weak and norm.output not in tensors
+>       bounds = _gradients(d)
+                 ^^^^^^^^^^^^^
+E       TypeError: _gradients() missing 1 required positional argument: 'axis'
+
+tests/test_centred_norm_backward.py:258: TypeError
+_ test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers[False-2-layer-3-True] _
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+kind = 'layer', entries = 3, enough = True, groups = 2, gain = False
+
+    @pytest.mark.parametrize("kind, entries, enough", [
+        ("layer", 2, False), ("layer", 3, True), ("rms", 1, False), ("rms", 2, True),
+        ("l2", 1, False), ("l2", 2, True)])
+    @pytest.mark.parametrize("groups", [1, 2])
+    @pytest.mark.parametrize("gain", [False, True])
+    def test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers(kind, entries, enough, groups, gain):
+        """Fixed LayerNorm/GroupNorm pairs and RMS/L2 singletons lack a tangent; the next size restores conditional
+        attainment. Check the witness row, weak updates, and reported gradient bounds, with and without a gain."""
+        graph = fixed_norm_graph(kind, entries, groups, gain)
+        d = derive_for(graph, ADAM)
+        norm = next(op for op in graph.ops if op.kind == "norm")
+        weak, tensors = unattained_gradients(graph, d.assumptions, set())
+        assert norm_backward_status(graph, d.assumptions) == ("conditional" if enough else "upper_only")
+        assert ("embed.weight" in weak) == (not enough)
+        assert (norm.inputs[0] in tensors) == (not enough)
+        assert "head.weight" not in weak and norm.output not in tensors
+>       bounds = _gradients(d)
+                 ^^^^^^^^^^^^^
+E       TypeError: _gradients() missing 1 required positional argument: 'axis'
+
+tests/test_centred_norm_backward.py:258: TypeError
+_ test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers[False-2-rms-1-False] _
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+kind = 'rms', entries = 1, enough = False, groups = 2, gain = False
+
+    @pytest.mark.parametrize("kind, entries, enough", [
+        ("layer", 2, False), ("layer", 3, True), ("rms", 1, False), ("rms", 2, True),
+        ("l2", 1, False), ("l2", 2, True)])
+    @pytest.mark.parametrize("groups", [1, 2])
+    @pytest.mark.parametrize("gain", [False, True])
+    def test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers(kind, entries, enough, groups, gain):
+        """Fixed LayerNorm/GroupNorm pairs and RMS/L2 singletons lack a tangent; the next size restores conditional
+        attainment. Check the witness row, weak updates, and reported gradient bounds, with and without a gain."""
+        graph = fixed_norm_graph(kind, entries, groups, gain)
+        d = derive_for(graph, ADAM)
+        norm = next(op for op in graph.ops if op.kind == "norm")
+        weak, tensors = unattained_gradients(graph, d.assumptions, set())
+        assert norm_backward_status(graph, d.assumptions) == ("conditional" if enough else "upper_only")
+        assert ("embed.weight" in weak) == (not enough)
+        assert (norm.inputs[0] in tensors) == (not enough)
+        assert "head.weight" not in weak and norm.output not in tensors
+>       bounds = _gradients(d)
+                 ^^^^^^^^^^^^^
+E       TypeError: _gradients() missing 1 required positional argument: 'axis'
+
+tests/test_centred_norm_backward.py:258: TypeError
+_ test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers[False-2-rms-2-True] _
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+kind = 'rms', entries = 2, enough = True, groups = 2, gain = False
+
+    @pytest.mark.parametrize("kind, entries, enough", [
+        ("layer", 2, False), ("layer", 3, True), ("rms", 1, False), ("rms", 2, True),
+        ("l2", 1, False), ("l2", 2, True)])
+    @pytest.mark.parametrize("groups", [1, 2])
+    @pytest.mark.parametrize("gain", [False, True])
+    def test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers(kind, entries, enough, groups, gain):
+        """Fixed LayerNorm/GroupNorm pairs and RMS/L2 singletons lack a tangent; the next size restores conditional
+        attainment. Check the witness row, weak updates, and reported gradient bounds, with and without a gain."""
+        graph = fixed_norm_graph(kind, entries, groups, gain)
+        d = derive_for(graph, ADAM)
+        norm = next(op for op in graph.ops if op.kind == "norm")
+        weak, tensors = unattained_gradients(graph, d.assumptions, set())
+        assert norm_backward_status(graph, d.assumptions) == ("conditional" if enough else "upper_only")
+        assert ("embed.weight" in weak) == (not enough)
+        assert (norm.inputs[0] in tensors) == (not enough)
+        assert "head.weight" not in weak and norm.output not in tensors
+>       bounds = _gradients(d)
+                 ^^^^^^^^^^^^^
+E       TypeError: _gradients() missing 1 required positional argument: 'axis'
+
+tests/test_centred_norm_backward.py:258: TypeError
+_ test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers[False-2-l2-1-False] _
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+kind = 'l2', entries = 1, enough = False, groups = 2, gain = False
+
+    @pytest.mark.parametrize("kind, entries, enough", [
+        ("layer", 2, False), ("layer", 3, True), ("rms", 1, False), ("rms", 2, True),
+        ("l2", 1, False), ("l2", 2, True)])
+    @pytest.mark.parametrize("groups", [1, 2])
+    @pytest.mark.parametrize("gain", [False, True])
+    def test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers(kind, entries, enough, groups, gain):
+        """Fixed LayerNorm/GroupNorm pairs and RMS/L2 singletons lack a tangent; the next size restores conditional
+        attainment. Check the witness row, weak updates, and reported gradient bounds, with and without a gain."""
+        graph = fixed_norm_graph(kind, entries, groups, gain)
+        d = derive_for(graph, ADAM)
+        norm = next(op for op in graph.ops if op.kind == "norm")
+        weak, tensors = unattained_gradients(graph, d.assumptions, set())
+        assert norm_backward_status(graph, d.assumptions) == ("conditional" if enough else "upper_only")
+        assert ("embed.weight" in weak) == (not enough)
+        assert (norm.inputs[0] in tensors) == (not enough)
+        assert "head.weight" not in weak and norm.output not in tensors
+>       bounds = _gradients(d)
+                 ^^^^^^^^^^^^^
+E       TypeError: _gradients() missing 1 required positional argument: 'axis'
+
+tests/test_centred_norm_backward.py:258: TypeError
+_ test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers[False-2-l2-2-True] _
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+kind = 'l2', entries = 2, enough = True, groups = 2, gain = False
+
+    @pytest.mark.parametrize("kind, entries, enough", [
+        ("layer", 2, False), ("layer", 3, True), ("rms", 1, False), ("rms", 2, True),
+        ("l2", 1, False), ("l2", 2, True)])
+    @pytest.mark.parametrize("groups", [1, 2])
+    @pytest.mark.parametrize("gain", [False, True])
+    def test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers(kind, entries, enough, groups, gain):
+        """Fixed LayerNorm/GroupNorm pairs and RMS/L2 singletons lack a tangent; the next size restores conditional
+        attainment. Check the witness row, weak updates, and reported gradient bounds, with and without a gain."""
+        graph = fixed_norm_graph(kind, entries, groups, gain)
+        d = derive_for(graph, ADAM)
+        norm = next(op for op in graph.ops if op.kind == "norm")
+        weak, tensors = unattained_gradients(graph, d.assumptions, set())
+        assert norm_backward_status(graph, d.assumptions) == ("conditional" if enough else "upper_only")
+        assert ("embed.weight" in weak) == (not enough)
+        assert (norm.inputs[0] in tensors) == (not enough)
+        assert "head.weight" not in weak and norm.output not in tensors
+>       bounds = _gradients(d)
+                 ^^^^^^^^^^^^^
+E       TypeError: _gradients() missing 1 required positional argument: 'axis'
+
+tests/test_centred_norm_backward.py:258: TypeError
+_ test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers[True-1-layer-2-False] _
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+kind = 'layer', entries = 2, enough = False, groups = 1, gain = True
+
+    @pytest.mark.parametrize("kind, entries, enough", [
+        ("layer", 2, False), ("layer", 3, True), ("rms", 1, False), ("rms", 2, True),
+        ("l2", 1, False), ("l2", 2, True)])
+    @pytest.mark.parametrize("groups", [1, 2])
+    @pytest.mark.parametrize("gain", [False, True])
+    def test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers(kind, entries, enough, groups, gain):
+        """Fixed LayerNorm/GroupNorm pairs and RMS/L2 singletons lack a tangent; the next size restores conditional
+        attainment. Check the witness row, weak updates, and reported gradient bounds, with and without a gain."""
+        graph = fixed_norm_graph(kind, entries, groups, gain)
+        d = derive_for(graph, ADAM)
+        norm = next(op for op in graph.ops if op.kind == "norm")
+        weak, tensors = unattained_gradients(graph, d.assumptions, set())
+        assert norm_backward_status(graph, d.assumptions) == ("conditional" if enough else "upper_only")
+        assert ("embed.weight" in weak) == (not enough)
+        assert (norm.inputs[0] in tensors) == (not enough)
+        assert "head.weight" not in weak and norm.output not in tensors
+>       bounds = _gradients(d)
+                 ^^^^^^^^^^^^^
+E       TypeError: _gradients() missing 1 required positional argument: 'axis'
+
+tests/test_centred_norm_backward.py:258: TypeError
+_ test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers[True-1-layer-3-True] _
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+kind = 'layer', entries = 3, enough = True, groups = 1, gain = True
+
+    @pytest.mark.parametrize("kind, entries, enough", [
+        ("layer", 2, False), ("layer", 3, True), ("rms", 1, False), ("rms", 2, True),
+        ("l2", 1, False), ("l2", 2, True)])
+    @pytest.mark.parametrize("groups", [1, 2])
+    @pytest.mark.parametrize("gain", [False, True])
+    def test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers(kind, entries, enough, groups, gain):
+        """Fixed LayerNorm/GroupNorm pairs and RMS/L2 singletons lack a tangent; the next size restores conditional
+        attainment. Check the witness row, weak updates, and reported gradient bounds, with and without a gain."""
+        graph = fixed_norm_graph(kind, entries, groups, gain)
+        d = derive_for(graph, ADAM)
+        norm = next(op for op in graph.ops if op.kind == "norm")
+        weak, tensors = unattained_gradients(graph, d.assumptions, set())
+        assert norm_backward_status(graph, d.assumptions) == ("conditional" if enough else "upper_only")
+        assert ("embed.weight" in weak) == (not enough)
+        assert (norm.inputs[0] in tensors) == (not enough)
+        assert "head.weight" not in weak and norm.output not in tensors
+>       bounds = _gradients(d)
+                 ^^^^^^^^^^^^^
+E       TypeError: _gradients() missing 1 required positional argument: 'axis'
+
+tests/test_centred_norm_backward.py:258: TypeError
+_ test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers[True-1-rms-1-False] _
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+kind = 'rms', entries = 1, enough = False, groups = 1, gain = True
+
+    @pytest.mark.parametrize("kind, entries, enough", [
+        ("layer", 2, False), ("layer", 3, True), ("rms", 1, False), ("rms", 2, True),
+        ("l2", 1, False), ("l2", 2, True)])
+    @pytest.mark.parametrize("groups", [1, 2])
+    @pytest.mark.parametrize("gain", [False, True])
+    def test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers(kind, entries, enough, groups, gain):
+        """Fixed LayerNorm/GroupNorm pairs and RMS/L2 singletons lack a tangent; the next size restores conditional
+        attainment. Check the witness row, weak updates, and reported gradient bounds, with and without a gain."""
+        graph = fixed_norm_graph(kind, entries, groups, gain)
+        d = derive_for(graph, ADAM)
+        norm = next(op for op in graph.ops if op.kind == "norm")
+        weak, tensors = unattained_gradients(graph, d.assumptions, set())
+        assert norm_backward_status(graph, d.assumptions) == ("conditional" if enough else "upper_only")
+        assert ("embed.weight" in weak) == (not enough)
+        assert (norm.inputs[0] in tensors) == (not enough)
+        assert "head.weight" not in weak and norm.output not in tensors
+>       bounds = _gradients(d)
+                 ^^^^^^^^^^^^^
+E       TypeError: _gradients() missing 1 required positional argument: 'axis'
+
+tests/test_centred_norm_backward.py:258: TypeError
+_ test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers[True-1-rms-2-True] _
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+kind = 'rms', entries = 2, enough = True, groups = 1, gain = True
+
+    @pytest.mark.parametrize("kind, entries, enough", [
+        ("layer", 2, False), ("layer", 3, True), ("rms", 1, False), ("rms", 2, True),
+        ("l2", 1, False), ("l2", 2, True)])
+    @pytest.mark.parametrize("groups", [1, 2])
+    @pytest.mark.parametrize("gain", [False, True])
+    def test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers(kind, entries, enough, groups, gain):
+        """Fixed LayerNorm/GroupNorm pairs and RMS/L2 singletons lack a tangent; the next size restores conditional
+        attainment. Check the witness row, weak updates, and reported gradient bounds, with and without a gain."""
+        graph = fixed_norm_graph(kind, entries, groups, gain)
+        d = derive_for(graph, ADAM)
+        norm = next(op for op in graph.ops if op.kind == "norm")
+        weak, tensors = unattained_gradients(graph, d.assumptions, set())
+        assert norm_backward_status(graph, d.assumptions) == ("conditional" if enough else "upper_only")
+        assert ("embed.weight" in weak) == (not enough)
+        assert (norm.inputs[0] in tensors) == (not enough)
+        assert "head.weight" not in weak and norm.output not in tensors
+>       bounds = _gradients(d)
+                 ^^^^^^^^^^^^^
+E       TypeError: _gradients() missing 1 required positional argument: 'axis'
+
+tests/test_centred_norm_backward.py:258: TypeError
+_ test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers[True-1-l2-1-False] _
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+kind = 'l2', entries = 1, enough = False, groups = 1, gain = True
+
+    @pytest.mark.parametrize("kind, entries, enough", [
+        ("layer", 2, False), ("layer", 3, True), ("rms", 1, False), ("rms", 2, True),
+        ("l2", 1, False), ("l2", 2, True)])
+    @pytest.mark.parametrize("groups", [1, 2])
+    @pytest.mark.parametrize("gain", [False, True])
+    def test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers(kind, entries, enough, groups, gain):
+        """Fixed LayerNorm/GroupNorm pairs and RMS/L2 singletons lack a tangent; the next size restores conditional
+        attainment. Check the witness row, weak updates, and reported gradient bounds, with and without a gain."""
+        graph = fixed_norm_graph(kind, entries, groups, gain)
+        d = derive_for(graph, ADAM)
+        norm = next(op for op in graph.ops if op.kind == "norm")
+        weak, tensors = unattained_gradients(graph, d.assumptions, set())
+        assert norm_backward_status(graph, d.assumptions) == ("conditional" if enough else "upper_only")
+        assert ("embed.weight" in weak) == (not enough)
+        assert (norm.inputs[0] in tensors) == (not enough)
+        assert "head.weight" not in weak and norm.output not in tensors
+>       bounds = _gradients(d)
+                 ^^^^^^^^^^^^^
+E       TypeError: _gradients() missing 1 required positional argument: 'axis'
+
+tests/test_centred_norm_backward.py:258: TypeError
+_ test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers[True-1-l2-2-True] _
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+kind = 'l2', entries = 2, enough = True, groups = 1, gain = True
+
+    @pytest.mark.parametrize("kind, entries, enough", [
+        ("layer", 2, False), ("layer", 3, True), ("rms", 1, False), ("rms", 2, True),
+        ("l2", 1, False), ("l2", 2, True)])
+    @pytest.mark.parametrize("groups", [1, 2])
+    @pytest.mark.parametrize("gain", [False, True])
+    def test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers(kind, entries, enough, groups, gain):
+        """Fixed LayerNorm/GroupNorm pairs and RMS/L2 singletons lack a tangent; the next size restores conditional
+        attainment. Check the witness row, weak updates, and reported gradient bounds, with and without a gain."""
+        graph = fixed_norm_graph(kind, entries, groups, gain)
+        d = derive_for(graph, ADAM)
+        norm = next(op for op in graph.ops if op.kind == "norm")
+        weak, tensors = unattained_gradients(graph, d.assumptions, set())
+        assert norm_backward_status(graph, d.assumptions) == ("conditional" if enough else "upper_only")
+        assert ("embed.weight" in weak) == (not enough)
+        assert (norm.inputs[0] in tensors) == (not enough)
+        assert "head.weight" not in weak and norm.output not in tensors
+>       bounds = _gradients(d)
+                 ^^^^^^^^^^^^^
+E       TypeError: _gradients() missing 1 required positional argument: 'axis'
+
+tests/test_centred_norm_backward.py:258: TypeError
+_ test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers[True-2-layer-2-False] _
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+kind = 'layer', entries = 2, enough = False, groups = 2, gain = True
+
+    @pytest.mark.parametrize("kind, entries, enough", [
+        ("layer", 2, False), ("layer", 3, True), ("rms", 1, False), ("rms", 2, True),
+        ("l2", 1, False), ("l2", 2, True)])
+    @pytest.mark.parametrize("groups", [1, 2])
+    @pytest.mark.parametrize("gain", [False, True])
+    def test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers(kind, entries, enough, groups, gain):
+        """Fixed LayerNorm/GroupNorm pairs and RMS/L2 singletons lack a tangent; the next size restores conditional
+        attainment. Check the witness row, weak updates, and reported gradient bounds, with and without a gain."""
+        graph = fixed_norm_graph(kind, entries, groups, gain)
+        d = derive_for(graph, ADAM)
+        norm = next(op for op in graph.ops if op.kind == "norm")
+        weak, tensors = unattained_gradients(graph, d.assumptions, set())
+        assert norm_backward_status(graph, d.assumptions) == ("conditional" if enough else "upper_only")
+        assert ("embed.weight" in weak) == (not enough)
+        assert (norm.inputs[0] in tensors) == (not enough)
+        assert "head.weight" not in weak and norm.output not in tensors
+>       bounds = _gradients(d)
+                 ^^^^^^^^^^^^^
+E       TypeError: _gradients() missing 1 required positional argument: 'axis'
+
+tests/test_centred_norm_backward.py:258: TypeError
+_ test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers[True-2-layer-3-True] _
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+kind = 'layer', entries = 3, enough = True, groups = 2, gain = True
+
+    @pytest.mark.parametrize("kind, entries, enough", [
+        ("layer", 2, False), ("layer", 3, True), ("rms", 1, False), ("rms", 2, True),
+        ("l2", 1, False), ("l2", 2, True)])
+    @pytest.mark.parametrize("groups", [1, 2])
+    @pytest.mark.parametrize("gain", [False, True])
+    def test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers(kind, entries, enough, groups, gain):
+        """Fixed LayerNorm/GroupNorm pairs and RMS/L2 singletons lack a tangent; the next size restores conditional
+        attainment. Check the witness row, weak updates, and reported gradient bounds, with and without a gain."""
+        graph = fixed_norm_graph(kind, entries, groups, gain)
+        d = derive_for(graph, ADAM)
+        norm = next(op for op in graph.ops if op.kind == "norm")
+        weak, tensors = unattained_gradients(graph, d.assumptions, set())
+        assert norm_backward_status(graph, d.assumptions) == ("conditional" if enough else "upper_only")
+        assert ("embed.weight" in weak) == (not enough)
+        assert (norm.inputs[0] in tensors) == (not enough)
+        assert "head.weight" not in weak and norm.output not in tensors
+>       bounds = _gradients(d)
+                 ^^^^^^^^^^^^^
+E       TypeError: _gradients() missing 1 required positional argument: 'axis'
+
+tests/test_centred_norm_backward.py:258: TypeError
+_ test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers[True-2-rms-1-False] _
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+kind = 'rms', entries = 1, enough = False, groups = 2, gain = True
+
+    @pytest.mark.parametrize("kind, entries, enough", [
+        ("layer", 2, False), ("layer", 3, True), ("rms", 1, False), ("rms", 2, True),
+        ("l2", 1, False), ("l2", 2, True)])
+    @pytest.mark.parametrize("groups", [1, 2])
+    @pytest.mark.parametrize("gain", [False, True])
+    def test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers(kind, entries, enough, groups, gain):
+        """Fixed LayerNorm/GroupNorm pairs and RMS/L2 singletons lack a tangent; the next size restores conditional
+        attainment. Check the witness row, weak updates, and reported gradient bounds, with and without a gain."""
+        graph = fixed_norm_graph(kind, entries, groups, gain)
+        d = derive_for(graph, ADAM)
+        norm = next(op for op in graph.ops if op.kind == "norm")
+        weak, tensors = unattained_gradients(graph, d.assumptions, set())
+        assert norm_backward_status(graph, d.assumptions) == ("conditional" if enough else "upper_only")
+        assert ("embed.weight" in weak) == (not enough)
+        assert (norm.inputs[0] in tensors) == (not enough)
+        assert "head.weight" not in weak and norm.output not in tensors
+>       bounds = _gradients(d)
+                 ^^^^^^^^^^^^^
+E       TypeError: _gradients() missing 1 required positional argument: 'axis'
+
+tests/test_centred_norm_backward.py:258: TypeError
+_ test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers[True-2-rms-2-True] _
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+kind = 'rms', entries = 2, enough = True, groups = 2, gain = True
+
+    @pytest.mark.parametrize("kind, entries, enough", [
+        ("layer", 2, False), ("layer", 3, True), ("rms", 1, False), ("rms", 2, True),
+        ("l2", 1, False), ("l2", 2, True)])
+    @pytest.mark.parametrize("groups", [1, 2])
+    @pytest.mark.parametrize("gain", [False, True])
+    def test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers(kind, entries, enough, groups, gain):
+        """Fixed LayerNorm/GroupNorm pairs and RMS/L2 singletons lack a tangent; the next size restores conditional
+        attainment. Check the witness row, weak updates, and reported gradient bounds, with and without a gain."""
+        graph = fixed_norm_graph(kind, entries, groups, gain)
+        d = derive_for(graph, ADAM)
+        norm = next(op for op in graph.ops if op.kind == "norm")
+        weak, tensors = unattained_gradients(graph, d.assumptions, set())
+        assert norm_backward_status(graph, d.assumptions) == ("conditional" if enough else "upper_only")
+        assert ("embed.weight" in weak) == (not enough)
+        assert (norm.inputs[0] in tensors) == (not enough)
+        assert "head.weight" not in weak and norm.output not in tensors
+>       bounds = _gradients(d)
+                 ^^^^^^^^^^^^^
+E       TypeError: _gradients() missing 1 required positional argument: 'axis'
+
+tests/test_centred_norm_backward.py:258: TypeError
+_ test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers[True-2-l2-1-False] _
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+kind = 'l2', entries = 1, enough = False, groups = 2, gain = True
+
+    @pytest.mark.parametrize("kind, entries, enough", [
+        ("layer", 2, False), ("layer", 3, True), ("rms", 1, False), ("rms", 2, True),
+        ("l2", 1, False), ("l2", 2, True)])
+    @pytest.mark.parametrize("groups", [1, 2])
+    @pytest.mark.parametrize("gain", [False, True])
+    def test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers(kind, entries, enough, groups, gain):
+        """Fixed LayerNorm/GroupNorm pairs and RMS/L2 singletons lack a tangent; the next size restores conditional
+        attainment. Check the witness row, weak updates, and reported gradient bounds, with and without a gain."""
+        graph = fixed_norm_graph(kind, entries, groups, gain)
+        d = derive_for(graph, ADAM)
+        norm = next(op for op in graph.ops if op.kind == "norm")
+        weak, tensors = unattained_gradients(graph, d.assumptions, set())
+        assert norm_backward_status(graph, d.assumptions) == ("conditional" if enough else "upper_only")
+        assert ("embed.weight" in weak) == (not enough)
+        assert (norm.inputs[0] in tensors) == (not enough)
+        assert "head.weight" not in weak and norm.output not in tensors
+>       bounds = _gradients(d)
+                 ^^^^^^^^^^^^^
+E       TypeError: _gradients() missing 1 required positional argument: 'axis'
+
+tests/test_centred_norm_backward.py:258: TypeError
+_ test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers[True-2-l2-2-True] _
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+kind = 'l2', entries = 2, enough = True, groups = 2, gain = True
+
+    @pytest.mark.parametrize("kind, entries, enough", [
+        ("layer", 2, False), ("layer", 3, True), ("rms", 1, False), ("rms", 2, True),
+        ("l2", 1, False), ("l2", 2, True)])
+    @pytest.mark.parametrize("groups", [1, 2])
+    @pytest.mark.parametrize("gain", [False, True])
+    def test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers(kind, entries, enough, groups, gain):
+        """Fixed LayerNorm/GroupNorm pairs and RMS/L2 singletons lack a tangent; the next size restores conditional
+        attainment. Check the witness row, weak updates, and reported gradient bounds, with and without a gain."""
+        graph = fixed_norm_graph(kind, entries, groups, gain)
+        d = derive_for(graph, ADAM)
+        norm = next(op for op in graph.ops if op.kind == "norm")
+        weak, tensors = unattained_gradients(graph, d.assumptions, set())
+        assert norm_backward_status(graph, d.assumptions) == ("conditional" if enough else "upper_only")
+        assert ("embed.weight" in weak) == (not enough)
+        assert (norm.inputs[0] in tensors) == (not enough)
+        assert "head.weight" not in weak and norm.output not in tensors
+>       bounds = _gradients(d)
+                 ^^^^^^^^^^^^^
+E       TypeError: _gradients() missing 1 required positional argument: 'axis'
+
+tests/test_centred_norm_backward.py:258: TypeError
+_ test_an_independent_attained_path_keeps_the_upstream_update_attained[layer-2] _
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+kind = 'layer', entries = 2
+
+    @pytest.mark.parametrize("kind, entries", [("layer", 2), ("rms", 1), ("l2", 1)])
+    def test_an_independent_attained_path_keeps_the_upstream_update_attained(kind, entries):
+        graph = fixed_norm_graph(kind, entries, bypass=True)
+        d = derive_for(graph, ADAM)
+        assert norm_backward_status(graph, d.assumptions) == "upper_only"
+        assert "embed.weight" not in unattained_gradients(graph, d.assumptions, set())[0]
+>       assert ("param", "embed.weight") not in _gradients(d)
+                                                ^^^^^^^^^^^^^
+E       TypeError: _gradients() missing 1 required positional argument: 'axis'
+
+tests/test_centred_norm_backward.py:275: TypeError
+_ test_an_independent_attained_path_keeps_the_upstream_update_attained[rms-1] __
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+kind = 'rms', entries = 1
+
+    @pytest.mark.parametrize("kind, entries", [("layer", 2), ("rms", 1), ("l2", 1)])
+    def test_an_independent_attained_path_keeps_the_upstream_update_attained(kind, entries):
+        graph = fixed_norm_graph(kind, entries, bypass=True)
+        d = derive_for(graph, ADAM)
+        assert norm_backward_status(graph, d.assumptions) == "upper_only"
+        assert "embed.weight" not in unattained_gradients(graph, d.assumptions, set())[0]
+>       assert ("param", "embed.weight") not in _gradients(d)
+                                                ^^^^^^^^^^^^^
+E       TypeError: _gradients() missing 1 required positional argument: 'axis'
+
+tests/test_centred_norm_backward.py:275: TypeError
+__ test_an_independent_attained_path_keeps_the_upstream_update_attained[l2-1] __
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+kind = 'l2', entries = 1
+
+    @pytest.mark.parametrize("kind, entries", [("layer", 2), ("rms", 1), ("l2", 1)])
+    def test_an_independent_attained_path_keeps_the_upstream_update_attained(kind, entries):
+        graph = fixed_norm_graph(kind, entries, bypass=True)
+        d = derive_for(graph, ADAM)
+        assert norm_backward_status(graph, d.assumptions) == "upper_only"
+        assert "embed.weight" not in unattained_gradients(graph, d.assumptions, set())[0]
+>       assert ("param", "embed.weight") not in _gradients(d)
+                                                ^^^^^^^^^^^^^
+E       TypeError: _gradients() missing 1 required positional argument: 'axis'
+
+tests/test_centred_norm_backward.py:275: TypeError
+=============================== warnings summary ===============================
+tests/test_release_tools.py: 16 warnings
+  /usr/local/lib/python3.13/site-packages/torch/distributed/checkpoint/utils.py:488: UserWarning: torch.distributed is disabled, unavailable or uninitialized, assuming the intent is to save in a single process.
+    return func(*args, **kwargs)
+
+tests/test_release_tools.py::test_gate_1a3_ignores_wall_clock_fields_of_trainer_records
+tests/test_release_tools.py::test_gate_1a3_ignores_wall_clock_fields_of_trainer_records
+tests/test_release_tools.py::test_gate_1b3_accepts_the_trainers_stop_and_resume
+  /usr/local/lib/python3.13/site-packages/torch/distributed/checkpoint/utils.py:488: UserWarning: torch.distributed is disabled, unavailable or uninitialized, assuming the intent is to load in a single process.
+    return func(*args, **kwargs)
+
+tests/test_provenance.py::test_a_round_trip_through_a_fixed_side_reads_the_limits_forward_order[linear-sgd-tied]
+tests/test_sinkhorn_quadrature.py::test_the_quadrature_at_the_largest_admitted_size_is_a_doubly_stochastic_map_with_the_shift_invariance
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 1
+=========================== short test summary info ============================
+FAILED tests/test_physical_layouts.py::test_in_batch_scores_hold_their_width_exponents_on_the_module
+FAILED tests/test_physical_layouts.py::test_the_module_check_of_in_batch_scores_fires_on_a_mutated_rule
+FAILED tests/test_centred_norm_backward.py::test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers[False-1-layer-2-False]
+FAILED tests/test_centred_norm_backward.py::test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers[False-1-layer-3-True]
+FAILED tests/test_centred_norm_backward.py::test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers[False-1-rms-1-False]
+FAILED tests/test_centred_norm_backward.py::test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers[False-1-rms-2-True]
+FAILED tests/test_centred_norm_backward.py::test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers[False-1-l2-1-False]
+FAILED tests/test_centred_norm_backward.py::test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers[False-1-l2-2-True]
+FAILED tests/test_centred_norm_backward.py::test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers[False-2-layer-2-False]
+FAILED tests/test_centred_norm_backward.py::test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers[False-2-layer-3-True]
+FAILED tests/test_centred_norm_backward.py::test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers[False-2-rms-1-False]
+FAILED tests/test_centred_norm_backward.py::test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers[False-2-rms-2-True]
+FAILED tests/test_centred_norm_backward.py::test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers[False-2-l2-1-False]
+FAILED tests/test_centred_norm_backward.py::test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers[False-2-l2-2-True]
+FAILED tests/test_centred_norm_backward.py::test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers[True-1-layer-2-False]
+FAILED tests/test_centred_norm_backward.py::test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers[True-1-layer-3-True]
+FAILED tests/test_centred_norm_backward.py::test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers[True-1-rms-1-False]
+FAILED tests/test_centred_norm_backward.py::test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers[True-1-rms-2-True]
+FAILED tests/test_centred_norm_backward.py::test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers[True-1-l2-1-False]
+FAILED tests/test_centred_norm_backward.py::test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers[True-1-l2-2-True]
+FAILED tests/test_centred_norm_backward.py::test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers[True-2-layer-2-False]
+FAILED tests/test_centred_norm_backward.py::test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers[True-2-layer-3-True]
+FAILED tests/test_centred_norm_backward.py::test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers[True-2-rms-1-False]
+FAILED tests/test_centred_norm_backward.py::test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers[True-2-rms-2-True]
+FAILED tests/test_centred_norm_backward.py::test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers[True-2-l2-1-False]
+FAILED tests/test_centred_norm_backward.py::test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers[True-2-l2-2-True]
+FAILED tests/test_centred_norm_backward.py::test_an_independent_attained_path_keeps_the_upstream_update_attained[layer-2]
+FAILED tests/test_centred_norm_backward.py::test_an_independent_attained_path_keeps_the_upstream_update_attained[rms-1]
+FAILED tests/test_centred_norm_backward.py::test_an_independent_attained_path_keeps_the_upstream_update_attained[l2-1]
+===== 29 failed, 3456 passed, 1 xfailed, 21 warnings in 4589.52s (1:16:29) =====
