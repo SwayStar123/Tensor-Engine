@@ -8326,32 +8326,37 @@ def state_reads(graph: Graph, d) -> dict[tuple[int, int], tuple[Op, Mono | None,
     """(id(op), input index) -> (op, the scale its own parameter's gradient sees that input at, the premise), for the
     inputs a trained read of a history stream declares its projection off the state removes
     (`Primitive.state_projection`) where the loss ignores the read's scale (not `profiled_reads`): what is left of
-    them is the updates' writes summed over the depth, as their own `Primitive.depth_share` sums them at ``d``'s
-    scales (a derivation's, or `DepthScales`): the init sum, at the training scale the changes' too. None where an
-    update's sum is not derived: the state is kept, not a derived reading. A stream no update op writes to is refused:
-    the projection removes its one entry."""
+    them is minus the sources the projection keeps (g . sum_s alpha_s v_s = 0): the updates' writes summed over the
+    depth, as their own `Primitive.depth_share` sums them at ``d``'s scales (a derivation's, or `DepthScales`), and the
+    read's other inputs: the init sums, at the training scale the changes' too. None where an update's sum is not
+    derived: the state is kept, not a derived reading. A read no source survives the projection of is refused."""
     from .roles import blocks
     profiled, found = profiled_reads(graph), blocks(graph)
     training = d.assumptions.gradient_scale == GradientScale.TRAINING
-    writes: dict[Op, Mono | None] = {}
+    writes: dict[Op, list[Mono | None]] = {}
     out = {}
+
+    def trained(init: Mono, change: Mono | None) -> Mono:
+        return mono_max([init] + ([change] if training and change is not None else []))
     for op, i, start in _history_reads(graph):
         declared = primitives.of(op).state_projection(op, i)
         if declared is None or op.output.name in profiled or op.param is None or not op.param.trainable:
             continue
-        block = found.get(start.output.name)
-        if block is None:
-            raise DerivationError(
-                f"{op.output.name}: no update op writes to the stream {start.output.name} it reads: with one entry, "
-                f"the read's direction, the gradient of its parameter {op.param.name}, orthogonal to it, sees no "
-                "source, and other writes are not modelled: freeze the parameter or write through an update")
-        if start not in writes:
-            shares = [primitives.of(update).depth_share(update, d) for update in block.updates]
-            sums = [None if s.init is None else mono_max([s.init] + ([s.change] if training and s.change is not None
-                                                                     else [])) for s in shares]
-            writes[start] = None if None in sums else mono_max(sums)
         removed, premise = declared
-        out.update({(id(op), j): (op, writes[start], premise) for j in removed})
+        block = found.get(start.output.name)
+        kept = [t for j, t in enumerate(op.inputs) if j not in removed]
+        if block is None and not kept:
+            raise DerivationError(
+                f"{op.output.name}: no source survives the projection off the read's direction (no update op writes "
+                f"to the stream {start.output.name}, and the read has no other input), so the gradient of its "
+                f"parameter {op.param.name} sees none: freeze the parameter or write through an update")
+        if block is not None and start not in writes:
+            shares = [primitives.of(update).depth_share(update, d) for update in block.updates]
+            writes[start] = [None if s.init is None else trained(s.init, s.change) for s in shares]
+        sums = (writes[start] if block is not None else []) + [trained(d.forward[t.name], d.delta.get(t.name))
+                                                               for t in kept]
+        seen = None if None in sums else mono_max(sums)
+        out.update({(id(op), j): (op, seen, premise) for j in removed})
     return out
 
 

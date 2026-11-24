@@ -14,19 +14,22 @@ depth sum, never a second count gain.
   P v_0 = -P B: the start enters only through the writes. A trained query of such a read then sees the writes' depth
   sum B, not the state (`STATE_DIRECTION`, `solve.state_reads`: the push's own `depth_share`, its init sum, in
   training its change's too). Only the inputs a read declares the projection removes (`Primitive.state_projection`:
-  the stack, and a partial sum that is its start); where the loss sees the read's scale, the state. A stack no
-  block writes to is refused (one entry: no gradient).
+  the stack, and a partial sum that is its start); they read minus what the projection keeps, the writes and the
+  read's other inputs. Where the loss sees the read's scale, the state. A read no source survives the projection of
+  is refused (a one-entry stack without a partial: no gradient).
 - The init gradient is the keys' matrix on its own transpose's product, U U^T g (claims.PROPAGATION_SPLIT,
-  `ORTHOGONAL_KEYS`): the CLT part N sum r_s^2 and the keys' mean term (sum r_s)^2. Over L writes of RMS rho / L
-  behind a dominant start: rho^2 (2 N / L + 1), crossing at L ~ 2 N (the record's constant is read at 1).
+  `ORTHOGONAL_KEYS`): per |g|^2 (N - 1) sum r_s^2 + (sum r_s)^2 for unit keys, a CLT part and the keys' mean term
+  ((N + 1) sum r_s^2 + (sum r_s)^2 for Gaussian keys before normalisation). The terms cross at L ~ N (the record's
+  constant is read at 1).
 - AttnRes (`tests/golden/derivation/attnres.txt`): the queries' init gradients are max(L^-1/2 n^-1/2, n^-1)
   (`read_out`) and max(L^-3/2 n^-1/2, L^-1 n^-1) (in-block): along depth at a fixed width 0 and -1, with the
   crossover below which -1/2 and -3/2 hold (`Derivation.crossovers`, "param" rows); in training at most 1 and L^-1
   (attained once the writes grow to the start with a non-cancelling part orthogonal to the read). SGD lr follows the
   training gradient; Adam / Muon eps is sized at the smallest reading (`eps_readings`), the init one.
-- Finite depth (`depth_read.key_share`, `query_moments`, from the predicted RMS): given the keys' cosines the
-  gradient's second moment is N sum_st (V^T P V)_st c_st exactly; its mean to second order in them adds a 1/N term
-  to the orthogonal keys' 1 - Σ r_s^4 / (Σ r_s^2)^2 (two equal sources: 1 + 1/N; remainder (n / N)^2). A query's
+- Finite depth (`depth_read.key_share`, `query_moments`, from the predicted RMS): given the keys the gradient's
+  second moment is (tr M^2 - |M h|^2 / |h|^2), M = sum_s r_s u_s u_s^T, h = sum_s r_s u_s; its mean over independent
+  spherical keys by quadrature (the trace's exact mean its control variate; relative SE 0.002), valid at any n and N
+  (two equal sources: (1 + 1/N) / 2, the orthogonal keys' 1 - Σ r_s^4 / (Σ r_s^2)^2 the n << N limit). A query's
   blocks pool by their consumers' gradients, a backward recursion over the reads (a branch's backward gain read as
   its forward one: exact for a linear branch, not derived for an attention or a nonlinearity).
 - A read at block l sees the l writes so far: the representative reading over-states the early queries by up to

@@ -151,7 +151,8 @@ class Deviation:
     in runs whose derivation states that assumption (`Check.stated`), the deviation being its failure.
     Gated two-sided: ``offset`` (a known offset: within the allowance of engine + offset) or ``cap`` (the open side
     gated at the exponent -/+ cap). A cap set at a measured size, held-out seeds rounded up, is a regression
-    tripwire, not a bound: nothing derives it."""
+    tripwire, not a bound: nothing derives it. ``derived``: an offset the theory computes under that premise, valid
+    only in runs stating it (`expect`) and not required to be seen (`stale`): it centres its gate at any size."""
     quantity: str
     name: str
     side: str
@@ -160,6 +161,7 @@ class Deviation:
     rests_on: Stated | None = None
     offset: float | None = None
     cap: float | None = None
+    derived: Stated | None = None
 
     def __post_init__(self):
         if self.side not in (UPPER, LOWER):
@@ -170,6 +172,8 @@ class Deviation:
             raise ValueError(f"deviation {self.quantity} {self.name}: offset {self.offset} not on its {self.side} side")
         if self.cap is not None and self.cap <= 0:
             raise ValueError(f"deviation {self.quantity} {self.name}: cap {self.cap} not positive")
+        if self.derived is not None and self.offset is None:
+            raise ValueError(f"deviation {self.quantity} {self.name}: derived without an offset")
 
     @property
     def bounded(self) -> bool:
@@ -329,7 +333,7 @@ def fired(checks: Sequence[Check], allowance: float) -> list[str]:
 def expect(checks: Sequence[Check], deviations: Sequence[Deviation], axis: str) -> list[Check]:
     """New checks: ``checks`` with each `Deviation` that applies along ``axis`` (and to the check's derivation:
     `Deviation.rests_on`) attached; one naming no check raises (a misspelt expectation), as does one on a derived
-    bound's side (the derivation already allows it)."""
+    bound's side (the derivation already allows it) and a derived offset whose premise the run does not state."""
     by_key = {(c.quantity, c.name): c for c in checks}
     for dev in deviations:
         if dev.axis not in (None, axis):
@@ -341,16 +345,19 @@ def expect(checks: Sequence[Check], deviations: Sequence[Deviation], axis: str) 
             continue
         if check.bound is not None and check.bound.side == dev.side:
             raise ValueError(f"deviation {dev.quantity} {dev.name}: the derivation marks it ({check.bound.why})")
+        if dev.derived is not None and dev.derived not in check.stated:
+            raise ValueError(f"deviation {dev.quantity} {dev.name}: its offset is derived under "
+                             f"`{dev.derived.name}`, which this run does not state")
         by_key[dev.quantity, dev.name] = replace(check, expected=dev)
     return list(by_key.values())
 
 
 def stale(runs: Sequence[Sequence[Check]], deviations: Sequence[Deviation], allowance: float) -> list[Deviation]:
     """The deviations seen (`Check.seen`, at each run's `gate` level) in none of ``runs`` (checks with the deviations
-    attached, `expect`). An offset within ``allowance`` only centres its gate: it cannot be seen and is never stale."""
+    attached, `expect`), but a derived offset (`Deviation.derived`)."""
     seen = {c.expected for checks in runs for c in checks
             if c.expected is not None and c.seen(allowance, ERROR_RATE / max(n_tests(checks), 1))}
-    return [dev for dev in deviations if dev not in seen and (dev.offset is None or abs(dev.offset) > allowance)]
+    return [dev for dev in deviations if dev not in seen and dev.derived is None]
 
 
 @dataclass(frozen=True)

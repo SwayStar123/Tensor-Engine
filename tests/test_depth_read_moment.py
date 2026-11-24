@@ -2,7 +2,7 @@
 import numpy as np
 import pytest
 
-from tensor_engine.primitives.depth_read import key_share
+from tensor_engine.primitives.depth_read import SHARE_TOLERANCE, key_share
 
 
 def gram_share(rms, cosines) -> float:
@@ -35,39 +35,24 @@ def test_the_gram_share_is_the_gradients_second_moment_over_an_isotropic_gradien
 
 def test_two_equal_sources_see_one_plus_one_over_n():
     """Two equal sources at cosine c: the share is (1 - c)^2 / 2 exactly, whose mean over spherical keys
-    (E c^2 = 1 / N) is `key_share`'s (1 + 1 / N) / 2; the orthogonal keys' is 1 / 2."""
+    (E c^2 = 1 / N) is (1 + 1 / N) / 2: `key_share`'s within its quadrature's tolerance; the orthogonal keys' is 1 / 2."""
     for c in (-0.4, 0.0, 0.3):
         assert gram_share([2.0, 2.0], [[1, c], [c, 1]]) == pytest.approx((1 - c) ** 2 / 2)
     for features in (8, 32):
-        assert key_share([2.0, 2.0], features) == pytest.approx((1 + 1 / features) / 2)
+        assert key_share([2.0, 2.0], features) == pytest.approx((1 + 1 / features) / 2, rel=4 * SHARE_TOLERANCE)
         assert key_share([2.0, 2.0], features, cosines=False) == pytest.approx(0.5)
 
 
-@pytest.mark.parametrize("rms", [[1.0, 0.5], [1.0, 0.6, 0.3, 0.3], [1.0] + [0.1] * 6, [0.4] * 5])
-def test_the_share_is_the_gram_shares_second_order_mean(rms):
-    """`key_share` is `gram_share` at orthogonal keys plus half its second derivative in each cosine over N (pairs
-    uncorrelated, E c^2 = 1 / N), the derivatives by central differences."""
-    n, features, h = len(rms), 32, 1e-4
-    eye = np.eye(n)
-    second = 0.0
-    for s in range(n):
-        for t in range(s + 1, n):
-            step = np.zeros((n, n))
-            step[s, t] = step[t, s] = h
-            second += (gram_share(rms, eye + step) - 2 * gram_share(rms, eye) + gram_share(rms, eye - step)) / h ** 2
-    assert key_share(rms, features, cosines=False) == pytest.approx(gram_share(rms, eye))
-    assert key_share(rms, features) == pytest.approx(gram_share(rms, eye) + second / (2 * features), rel=1e-6)
-
-
-@pytest.mark.parametrize("rms", [[1.0] + [0.1] * 16, [1.0] * 9])
-def test_the_remainder_is_third_order_in_the_cosines(rms):
-    """Against sampled spherical keys (N = 32): the second-order share is within (n / N)^2 of the sampled mean,
-    relative, and five times closer than the orthogonal keys' value."""
+@pytest.mark.parametrize("rms, features", [([1.0, 0.6, 0.3, 0.3], 32), ([1.0] + [0.1] * 16, 32), ([1.0] * 9, 32),
+                                           ([1.0] * 12, 8), ([1.0] + [0.2] * 40, 16)])
+def test_the_share_is_the_mean_of_the_gram_share_over_spherical_keys(rms, features):
+    """`key_share` against `gram_share` at independently sampled spherical keys, within both standard errors, up to
+    and past n = N; the orthogonal keys' value is not (n / N from 1/8 to 2.6)."""
     rng = np.random.default_rng(1)
-    features = 32
     norms = np.asarray(rms) * np.sqrt(features)
-    sampled = np.mean([gram_share(rms, (v := spherical(rng, rms, features)) @ v.T / np.outer(norms, norms))
-                       for _ in range(4000)])
-    error = abs(key_share(rms, features) - sampled)
-    assert error <= (len(rms) / features) ** 2 * sampled
-    assert 5 * error <= abs(key_share(rms, features, cosines=False) - sampled)
+    samples = [gram_share(rms, (v := spherical(rng, rms, features)) @ v.T / np.outer(norms, norms))
+               for _ in range(4000)]
+    sampled, se = np.mean(samples), np.std(samples, ddof=1) / np.sqrt(len(samples))
+    band = 4 * (se + SHARE_TOLERANCE * sampled)
+    assert abs(key_share(rms, features) - sampled) <= band
+    assert abs(key_share(rms, features, cosines=False) - sampled) > band

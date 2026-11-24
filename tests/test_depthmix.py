@@ -638,23 +638,37 @@ def test_a_partial_sum_that_is_the_start_drops_to_the_writes_with_it():
     assert primitives.of(other).state_projection(other, 0)[0] == (0,)
 
 
-def _one_entry_read(frozen: bool) -> Graph:
-    """A normed read of a depth stack nothing pushes to."""
+def _unwritten_read(frozen: bool = False, partial: bool = False) -> Graph:
+    """A normed read of a depth stack nothing pushes to, with a partial sum of its own or not."""
     g = Graph()
     vocab, d_model = g.dim("vocab"), g.dim("d_model", width=1)
-    stack = g.depth_stack(g.linear(g.input("tokens", vocab), d_model, "embed"), "stack", depth=L(1))
-    g.loss(g.linear(g.norm(g.depth_read(stack, "read", zero_init=not frozen), "ln"), vocab, "unembed"))
+    tokens = g.input("tokens", vocab)
+    stack = g.depth_stack(g.linear(tokens, d_model, "embed"), "stack", depth=L(1))
+    other = g.scale(g.linear(tokens, d_model, "other"), n(Fraction(-1, 4)), "small") if partial else None
+    g.loss(g.linear(g.norm(g.depth_read(stack, "read", other, zero_init=not frozen), "ln"), vocab, "unembed"))
     if frozen:
         g.freeze("read")
     return g
 
 
-def test_a_trained_read_of_a_stack_no_block_writes_to_is_refused():
+def test_a_trained_read_no_source_survives_the_projection_of_is_refused():
     """The read of a one-entry stack is that entry's direction: its query's gradient, orthogonal to it, sees no
     source (`solve.state_reads` refuses, not a silent state reading). A frozen query is derived."""
-    with pytest.raises(DerivationError, match="no update op writes to the stream stack"):
-        derive_for(_one_entry_read(frozen=False), ADAM)
-    assert "read" in derive_for(_one_entry_read(frozen=True), ADAM).params
+    with pytest.raises(DerivationError, match="no source survives the projection"):
+        derive_for(_unwritten_read(), ADAM)
+    assert "read" in derive_for(_unwritten_read(frozen=True), ADAM).params
+
+
+def test_an_unwritten_stack_beside_its_own_partial_reads_the_partial():
+    """g . (alpha_0 v_0 + alpha_1 v_1) = 0: with no writes the start's term is minus the partial's, so the query reads
+    both inputs at the partial's scale, not the start's (a smaller partial: the two differ)."""
+    d = derive_for(_unwritten_read(partial=True), ADAM, Assumptions(gradient_scale="init"))
+    op = d.graph.tensors["read"].producer
+    own = d.params["read"].grad - d.grad["read"]
+    other, embed = d.forward["small"], d.forward["embed"]
+    assert other != embed
+    assert own == rules.param_activation(op, [other, other], d.assumptions)
+    assert own != rules.param_activation(op, [embed, other], d.assumptions)
 
 
 IDENTITY_SHAPE = ({"width": 2, "depth": 16}, {"stack": 2})       # d_model 64, 32 blocks

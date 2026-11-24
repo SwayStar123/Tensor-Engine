@@ -1351,6 +1351,22 @@ def test_an_expected_deviation_is_open_on_its_side_and_must_be_seen_in_some_run(
         Deviation("forward", "x", "both", "no side")
 
 
+def test_only_a_derived_offset_is_spared_being_seen_and_only_where_its_premise_is_stated():
+    """An ordinary offset within the allowance must still be seen (`stale`); one derived under a premise
+    (`Deviation.derived`) is not, and attaching it to a run that does not state the premise raises (`expect`)."""
+    from tensor_engine.assumptions import Stated
+    premise = Stated("a test premise", "the offset's theory")
+    ordinary = Deviation("forward", "x", UPPER, "a small offset", offset=-0.1)
+    derived = replace(ordinary, derived=premise)
+    run = [replace(_check(-0.1), stated=(premise,))]
+    assert stale([expect(run, [ordinary], "width")], [ordinary], 0.15) == [ordinary]
+    assert stale([expect(run, [derived], "width")], [derived], 0.15) == []
+    with pytest.raises(ValueError, match="does not state"):
+        expect([_check(-0.1)], [derived], "width")
+    with pytest.raises(ValueError, match="without an offset"):
+        Deviation("forward", "x", UPPER, "no offset", derived=premise)
+
+
 def test_a_bounded_deviation_is_gated_on_both_sides():
     """An offset gates two-sided around engine + offset (the lookup's -1/2, the use mean's); a cap gates the open side
     at the cap (the piecewise, dual crossovers): each fires beyond its edge plus k se, on either side."""

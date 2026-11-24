@@ -94,10 +94,11 @@ STATE_DIRECTION = Stated(
 ORTHOGONAL_KEYS = Stated(
     "near-orthogonal depth keys",
     "a query's init gradient sum_s alpha_s (g . v_s) u_s is the unit keys' matrix U (N features x n sources) acting "
-    "on its own transpose's product, U U^T g weighted by the sources' RMS r_s: in mean square a CLT part "
-    "N sum_s r_s^2 and the keys' mean term E[(g . v_s) u_s] = r_s g, coherent over the sources, (sum_s r_s)^2 "
-    "(claims.PROPAGATION_SPLIT's two terms; N + n + 1 at equal RMS). Exact for independent isotropic keys and g "
-    "independent of them; the mean term is read at the sources' CLT sum times n^1/2, their l1 sum for comparable "
+    "on its own transpose's product, U U^T g weighted by the sources' RMS r_s: in mean square per |g|^2 a CLT part "
+    "and the keys' mean term E[(g . v_s) u_s] = r_s g, coherent over the sources (claims.PROPAGATION_SPLIT's two "
+    "terms): (N - 1) sum_s r_s^2 + (sum_s r_s)^2 for unit keys (N + n - 1 at equal RMS), (N + 1) sum_s r_s^2 + "
+    "(sum_s r_s)^2 for Gaussian ones before normalisation. Exact for independent isotropic keys and g independent "
+    "of them; the mean term is read at the sources' CLT sum times n^1/2, their l1 sum for comparable "
     "sources and a bound where one dominates (a read at the state: its start). The terms cross at n ~ N "
     "(`Derivation.crossovers`, constants read at 1): along depth at a fixed width the exponent is the mean term's, "
     "the CLT one holding below the crossover. Behind a scale-invariant consumer the start's key doubles the CLT "
@@ -544,25 +545,43 @@ STATE_SHARE = ("at these depths a query's sources are not yet a dominant start b
                "consumers' gradients (`query_moments`), larger at the early blocks than the representative's")
 
 
+SHARE_TOLERANCE = 0.002    # `key_share`'s quadrature: its relative standard error (0.001 in 1/2 log of the share)
+SHARE_BATCH, SHARE_MAX_DRAWS = 1024, 1 << 18      # draws of the keys per batch, and at most
+
+
 def key_share(rms, features: int, cosines: bool = True) -> float:
     """E|sum_s (g . v_s) u_s|^2 / (N^2 A), A = sum_s r_s^2, per unit of g's isotropic source's variance: the share of
-    the sources' mean square (RMS ``rms``, N ``features``) a query's gradient sees, g isotropic off their sum and the
-    keys independent and spherical. Given
-    the keys' cosines c it is N sum_st (V^T P V)_st c_st exactly; its mean to second order in them (E c^2 = 1 / N; the
-    remainder is third order, of relative size (n / N)^2 over comparable sources) is the orthogonal keys'
-    1 - sum r^4 / A^2 plus, with ``cosines``, the 1 / N term: two equal sources' is (1 + 1 / N) / 2. Valid for n << N."""
-    squares = [x * x for x in rms]
-    total, fourth = sum(squares), sum(x * x for x in squares)
-    share = total - fourth / total
-    if cosines:
-        pairs = 0.0
-        for s, x in enumerate(rms):
-            for t in range(s + 1, len(rms)):
-                beta = 2 * x * rms[t]
-                alpha = beta * (squares[s] + squares[t]) + 2 * squares[s] * squares[t]
-                pairs += alpha * (1 - beta / total) + fourth * (beta / total) ** 2
-        share += (sum(rms) ** 2 - total - pairs / total) / features
-    return share / total
+    the sources' mean square (RMS ``rms``, N ``features``) a query's gradient sees, g isotropic off their sum. With M =
+    sum_s r_s u_s u_s^T over the unit keys and h = sum_s r_s u_s it is (tr M^2 - |M h|^2 / |h|^2) / A. Orthogonal keys
+    (not ``cosines``): 1 - sum r^4 / A^2. Independent spherical keys: E tr M^2 = A + ((sum r)^2 - A) / N exactly
+    (unit keys; Gaussian ones before normalisation add 2 A / N), the share's mean by quadrature over the keys' law at
+    any n and N, that trace its control variate (seeded; refused beyond `SHARE_TOLERANCE`)."""
+    import numpy as np
+    r = np.asarray(rms, dtype=float)
+    total = float(r @ r)
+    if len(r) == 1:
+        return 0.0          # the projection removes the one source
+    if not cosines:
+        return 1 - float((r ** 4).sum()) / total ** 2
+    trace = total + (r.sum() ** 2 - total) / features
+    rng, shares, traces = np.random.default_rng(0), np.empty(0), np.empty(0)
+    while True:
+        keys = rng.standard_normal((SHARE_BATCH, len(r), features))
+        keys /= np.linalg.norm(keys, axis=2, keepdims=True)
+        h = np.einsum("s,ksn->kn", r, keys)
+        moved = np.einsum("s,ksn,ks->kn", r, keys, np.einsum("ksn,kn->ks", keys, h))
+        drawn = np.einsum("s,t,kst->k", r, r, np.einsum("ksn,ktn->kst", keys, keys) ** 2)
+        traces = np.append(traces, drawn)
+        shares = np.append(shares, drawn - (moved ** 2).sum(1) / (h ** 2).sum(1))
+        # the trace's known mean as a control variate: the share's error is mostly the draws' trace's
+        beta = np.cov(shares, traces)[0, 1] / traces.var(ddof=1)
+        corrected = shares - beta * (traces - trace)
+        share = corrected.mean() / total
+        if corrected.std(ddof=1) / np.sqrt(len(corrected)) / total <= SHARE_TOLERANCE * share:
+            return float(share)
+        if len(shares) >= SHARE_MAX_DRAWS:
+            raise ValueError(f"key_share: the quadrature's relative standard error exceeds {SHARE_TOLERANCE} at "
+                             f"{SHARE_MAX_DRAWS} draws ({len(r)} sources, {features} features)")
 
 
 def query_moments(model, start, seq: int, cosines: bool = True) -> dict[str, list[tuple[float, float]]]:
@@ -655,7 +674,8 @@ def state_direction_bends(graph, optimizer, kwargs: dict) -> dict[str, float]:
 def _deviations(axes: tuple[str, ...], kwargs: dict) -> tuple:
     """The known deviations along ``axes`` (`validate.Deviation`): along depth, the pushed stack's forward, recorded as
     its entries (`_ENTRIES`: offset by the stack's entries' count to the -1/2), and each query's gradient
-    (`STATE_SHARE`: offset by its derived bend, on the side of its sign, `state_direction_bends`); along width, the
+    (`STATE_SHARE`: offset by its derived bend under `STATE_DIRECTION`, on the side of its sign,
+    `state_direction_bends`); along width, the
     final gain's gradient
     (`final_gain_mean`, at the case's settings ``kwargs``) and the head's change (also the plain transformer's)."""
     from ..calculus import ADAM
@@ -666,7 +686,7 @@ def _deviations(axes: tuple[str, ...], kwargs: dict) -> tuple:
     depth = (Deviation("forward", push.output.name, "upper", _ENTRIES, axis="depth", offset=-float(entries) / 2),)
     if "depth" in axes:
         depth += tuple(Deviation("param", query, "lower" if bend > 0 else "upper", STATE_SHARE, axis="depth",
-                                 offset=bend)
+                                 offset=bend, derived=STATE_DIRECTION)
                        for query, bend in state_direction_bends(g, ADAM, kwargs).items() if bend)
     if "width" not in axes:
         return depth if "depth" in axes else ()
