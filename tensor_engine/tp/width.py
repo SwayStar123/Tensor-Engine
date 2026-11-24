@@ -41,7 +41,8 @@ class Limit:
 
 def ratio(numerators, denominators) -> Bounded | Undetermined:
     """prod numerators / prod denominators from the means' `Bounded` intervals: their box's projection
-    [prod L_n / prod U_d, prod U_n / prod L_d], exact for positive means; coverage by the union bound."""
+    [prod L_n / prod U_d, prod U_n / prod L_d] for positive means, each end rounded outward one ulp per operation;
+    coverage by the union bound."""
     sides = (*numerators, *denominators)
     for x in sides:
         if isinstance(x, Undetermined):
@@ -51,9 +52,16 @@ def ratio(numerators, denominators) -> Bounded | Undetermined:
             return Undetermined(f"a mean's interval [{x.bounds[0]:.6g}, {x.bounds[1]:.6g}] is not positive: the "
                                 "ratio's projection needs positive means")
 
-    def quotient(pick_n, pick_d):
-        return math.prod(pick_n(x) for x in numerators) / math.prod(pick_d(x) for x in denominators)
+    def quotient(pick_n, pick_d, toward=None):
+        out = 1.0
+        for x in numerators:
+            out = out * pick_n(x)
+            out = out if toward is None else math.nextafter(out, toward)
+        for x in denominators:
+            out = out / pick_d(x)
+            out = out if toward is None else math.nextafter(out, toward)
+        return out
     return Bounded(quotient(lambda x: x.value, lambda x: x.value),
-                   (quotient(lambda x: x.bounds[0], lambda x: x.bounds[1]),
-                    quotient(lambda x: x.bounds[1], lambda x: x.bounds[0])),
+                   (quotient(lambda x: x.bounds[0], lambda x: x.bounds[1], -math.inf),
+                    quotient(lambda x: x.bounds[1], lambda x: x.bounds[0], math.inf)),
                    sum(x.miss for x in sides), tuple(dict.fromkeys(s for x in sides for s in x.stated)))

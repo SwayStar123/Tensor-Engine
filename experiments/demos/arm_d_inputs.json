@@ -128,7 +128,7 @@
        "ratio": null,
        "ratio_se": null,
        "ratio_rounding": null,
-       "ratio_why": "source kappa: its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)"
+       "ratio_why": "not estimated: this export predates `tp.kappa.estimate`; its recorded refusal (a K / N particle-bias series) no longer exists (`tests/known_misses.py`, 'arm d inputs')"
       }
      ],
      "share": "1",
@@ -937,7 +937,7 @@
        "ratio": null,
        "ratio_se": null,
        "ratio_rounding": null,
-       "ratio_why": "source kappa: its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)"
+       "ratio_why": "not estimated: this export predates `tp.kappa.estimate`; its recorded refusal (a K / N particle-bias series) no longer exists (`tests/known_misses.py`, 'arm d inputs')"
       }
      ],
      "share": "1",
@@ -956,7 +956,7 @@
        "ratio": null,
        "ratio_se": null,
        "ratio_rounding": null,
-       "ratio_why": "source kappa: its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)"
+       "ratio_why": "not estimated: this export predates `tp.kappa.estimate`; its recorded refusal (a K / N particle-bias series) no longer exists (`tests/known_misses.py`, 'arm d inputs')"
       }
      ],
      "share": "1",
@@ -1147,7 +1147,7 @@
        "ratio": null,
        "ratio_se": null,
        "ratio_rounding": null,
-       "ratio_why": "source kappa: its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)"
+       "ratio_why": "not estimated: this export predates `tp.kappa.estimate`; its recorded refusal (a K / N particle-bias series) no longer exists (`tests/known_misses.py`, 'arm d inputs')"
       }
      ],
      "share": "1",
@@ -1992,7 +1992,7 @@
        "ratio": null,
        "ratio_se": null,
        "ratio_rounding": null,
-       "ratio_why": "source kappa: its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)"
+       "ratio_why": "not estimated: this export predates `tp.kappa.estimate`; its recorded refusal (a K / N particle-bias series) no longer exists (`tests/known_misses.py`, 'arm d inputs')"
       }
      ],
      "share": "1",
@@ -2011,7 +2011,7 @@
        "ratio": null,
        "ratio_se": null,
        "ratio_rounding": null,
-       "ratio_why": "source kappa: its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)"
+       "ratio_why": "not estimated: this export predates `tp.kappa.estimate`; its recorded refusal (a K / N particle-bias series) no longer exists (`tests/known_misses.py`, 'arm d inputs')"
       }
      ],
      "share": "1",

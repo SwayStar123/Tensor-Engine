@@ -3,11 +3,19 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-24 — κ's rounding is an estimated component; replica locality is proved from the graph
+
+Codex review of #446: 1e-10 of the final readout's products bounds nothing upstream (relu(u + 1e8) - 1e8 moves a and
+b by 70-170 times that estimate), so `KAPPA_ROUNDING_ESTIMATE` is an estimate with a resolution guard, carried through
+the estimator by interval enclosure (a second-order expansion missed 0.148148 by 0.0015) and through the leave-one-out
+adjustment exactly. A regroup of (position, batch) storage back to (batch, position) mixes examples while the ids stay
+disjoint: the zero stratum now needs `_batch_local`. An all-zero pilot leaves `estimate` undetermined.
+
 ## 2026-11-24 — The three-width particle bias is refuted as a bound; embedding replicas off the shared-id event are exact zeros
 
 `KAPPA_PARTICLE_BIAS` read a 1/V series from V/2, V, 2V as a bound; a cubic in 1/V with node values 1, 1, 1 has limit
 0.8, and `_particle` reads ~0 (P410's control, HARD_kappa_certificate). It is now a reported uncertified number;
-`FirstStep.error`, `ratio` and `estimate` bound only Monte Carlo, step and rounding at 2V. A mean whose width limit a
+`FirstStep.error`, `ratio` and `estimate` carry only Monte Carlo, step and estimated rounding at 2V. A mean whose width limit a
 derivation bounds carries a certificate (`tp.width`; the prototype's rules reviewed sound, only `Limit` ships, the kind
 forward_dense F3 derives for norm.weight E[b], which no caller supplies yet). Off the event that the held-out row shares
 a step id, an embedding stepped alone leaves the held-out logits exactly unmoved (every op acts within one batch
@@ -22,7 +30,7 @@ head) particles is the finite-V radius. On this seed GDN's output-norm statistic
 (small-V probe: median 7.6e-4, min 2e-9 to 8e-8), so a few near-silent heads set it: rho 14 at ±c, linear in c only
 below ~5e-7. `_within` now shrinks the piloted step (`_run`,
 pilot replica only; later rows reuse it) to a stencil rho ≤ 1/4 (`_step_bound`'s factor 1.1), and every stencil
-carries a rounding bound (`KAPPA_FORWARD_ROUNDING`). `tp.kappa.estimate` needs the check, as central differences
+carries an estimated rounding component (`KAPPA_ROUNDING_ESTIMATE`, not a bound). `tp.kappa.estimate` needs the check, as central differences
 require the stencil inside the smooth region, but not the remainder bound.
 One seed, B = 1, 4 cores, 15 GB, virtual 32 (V/2): `blocks.0.mixer.wq` (unmatched) shrinks in 3 passes to c = 1.94e-7
 and runs (a 0.01377, b 0.02632; 2277 s, 13.9 GB). Matched groups, GDN / dense, one replica's b / a (no SE, not an

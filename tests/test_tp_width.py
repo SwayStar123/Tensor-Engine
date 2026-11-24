@@ -1,5 +1,7 @@
 """Width certificates (`tp.width`), the three-width extrapolation (`kappa._particle`) refuted as a bound by a cubic, and
 `first_steps`' `FirstStep.limits`."""
+from fractions import Fraction
+
 import pytest
 import torch
 
@@ -36,10 +38,14 @@ def test_a_limit_certificate_reads_no_width_and_misses_nothing():
 
 
 def test_a_ratio_projects_positive_intervals_and_refuses_one_reaching_zero():
-    """[prod L_n / prod U_d, prod U_n / prod L_d] with the misses summed; a mean's interval not positive refuses."""
+    """[prod L_n / prod U_d, prod U_n / prod L_d] rounded outward, the misses summed: Limit(1, 1) / Limit(3, 3) holds
+    1/3, which the float quotient alone does not; a mean's interval not positive refuses."""
     a, b = width.Bounded(2.0, (1.0, 3.0), 0.01, ()), width.Bounded(4.0, (3.0, 5.0), 0.02, ())
     found = width.ratio((b,), (a,))
-    assert found.value == 2.0 and found.bounds == (1.0, 5.0) and found.miss == pytest.approx(0.03), found
+    assert found.value == 2.0 and found.miss == pytest.approx(0.03), found
+    assert found.bounds[0] < 1.0 == pytest.approx(found.bounds[0]) and 5.0 < found.bounds[1] == pytest.approx(5.0)
+    third = width.ratio((width.Limit(1, 1, "one").bounds(),), (width.Limit(3, 3, "three").bounds(),))
+    assert third.bounds[0] < third.bounds[1] and Fraction(third.bounds[0]) <= Fraction(1, 3) <= Fraction(third.bounds[1])
     zero = width.Bounded(1.0, (-1.0, 3.0), 0.0, ())
     assert "not positive" in width.ratio((b,), (zero,)).reason
     assert width.ratio((b,), (Undetermined("why"),)) == Undetermined("why")

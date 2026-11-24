@@ -13,7 +13,7 @@ def test_a_jacobian_only_rescale_scales_kappa_by_its_power(optimizer):
 
 def test_identical_models_give_ratio_one_for_every_group():
     """Two copies of one model on shared replicas (`LimitModel.stream`): every ratio is exactly 1, with no Monte Carlo
-    spread and no step term; its bounds are 1 widened by the stencils' rounding bound alone (`KAPPA_FORWARD_ROUNDING`,
+    spread and no step term; its interval is 1 widened by the estimated rounding alone (`KAPPA_ROUNDING_ESTIMATE`,
     ~1e-8 here)."""
     part = architecture_part(_model(mlp(), ADAM, MLP_BASE), _model(mlp(), ADAM, MLP_BASE), ADAM, **PROBE,
                              replicas=REPLICAS)

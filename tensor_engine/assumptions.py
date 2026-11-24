@@ -724,14 +724,14 @@ KAPPA_LIMIT_READOUT = Stated(
     "refuses. Dropped at finite n: the D in-span directions' own random energy (D / (K - 1 - D) of a gain's b_perp, "
     "findings 2026-11-19), and the readout step's finite-n excess, which closes with width.")
 
-KAPPA_FORWARD_ROUNDING = Stated(
-    "kappa forward rounding",
-    "`tp.kappa`'s stencil resolution: a stencil forward's float64 rounding moves each reduced logit by at most "
-    "`tp.series.ROUNDING` of the terms its limit coefficient sums (sum_j |W_cj| |z_j|) and each readout-input entry by "
-    "at most that share of its row's largest |z|; upstream amplification (a cancellation in a normaliser or softmax) "
-    "is covered only by ROUNDING's margin over float64's 1.1e-16. Propagated as an upper bound through a replica's a "
-    "and b (linear and bilinear: no truncation) and to second order through the replica means' functionals, the "
-    "control-variate refit's own shift neglected. Not derived from the forward's operations.")
+KAPPA_ROUNDING_ESTIMATE = Stated(
+    "kappa rounding estimate",
+    "`tp.kappa`'s float64 rounding is estimated, not bounded: a stencil forward's reduced logits at `tp.series.ROUNDING` "
+    "(1e-10) of the terms their limit coefficient sums (sum_j |W_cj| |z_j|), the readout input at that share of each "
+    "row's largest |z|, divided by the stencil's 2c and carried exactly through a and b and as an interval through the "
+    "estimator (`kappa._enclosed`, the leave-one-out adjustment included). It reads the final readout's products only: "
+    "an upstream cancellation (fl(fl(1 + c) - 1) is 0 for c = 2^-54) can lose far more, unseen. A stencil whose estimate "
+    "is not below `kappa.RESOLUTION` of its signal is refused. A bound needs certified arithmetic (#451).")
 
 KAPPA_SAMPLING_NORMAL = Stated(
     "kappa sampling normal",

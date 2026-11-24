@@ -12,7 +12,7 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, SGD, Graph, Mono, derive_for, parameterize
-from tensor_engine.assumptions import (FIXED_EPS_PARTICLES, KAPPA_FORWARD_ROUNDING, KAPPA_LIMIT_READOUT,
+from tensor_engine.assumptions import (FIXED_EPS_PARTICLES, KAPPA_ROUNDING_ESTIMATE, KAPPA_LIMIT_READOUT,
                                       KAPPA_PARTICLE_BIAS, KAPPA_SAMPLING_NORMAL, KAPPA_STEP_EXPANSION, DataLaw)
 from tensor_engine.errors import LimitRefusal, UnsupportedMeasurementError
 from tensor_engine.graph import Dim, Reduction
@@ -276,34 +276,40 @@ def test_the_ratio_estimate_fixes_step_and_controls_on_an_independent_pilot(monk
     expected = ((4 * y[3] / y[2] - y[1] / y[0]) / 3) / ((4 * y[7] / y[6] - y[5] / y[4]) / 3)
     assert found.value == pytest.approx(expected.item(), rel=1e-12)
     assert found.controls == 3 and found.rounding == 0
-    assert {KAPPA_LIMIT_READOUT, KAPPA_SAMPLING_NORMAL, KAPPA_FORWARD_ROUNDING} <= set(found.stated)
+    assert {KAPPA_LIMIT_READOUT, KAPPA_SAMPLING_NORMAL, KAPPA_ROUNDING_ESTIMATE} <= set(found.stated)
 
 
-def test_zero_stratum_replicas_leave_the_step_to_the_first_moving_one(monkeypatch):
-    """Seeds 0 and 1 the exact zero stratum (`_unread`: a zero row, no step read) on both sides: seed 2's replica pilots
-    (its step 0.01 · (1 + 2)) and every later run uses that step."""
+@pytest.mark.parametrize("zeros", [2, 12], ids=["pilot-moves", "all-zero-pilot"])
+def test_zero_stratum_replicas_leave_the_step_to_the_first_moving_pilot_replica(monkeypatch, zeros):
+    """The first ``zeros`` seeds the exact zero stratum (`_unread`: a zero row, no step read) on both sides. Seed 2 of
+    the 12 pilot seeds pilots (its step 0.01 · (1 + 2)) and every later run uses that step; a pilot all zero (about
+    0.98^24 = 62% at a 2% coincidence rate) leaves the step unfixed apart from production: undetermined, no production
+    row run."""
     calls, rows = [], _synthetic_rows([])
 
     def seed_row(*args):
         calls.append(args[9])
-        if args[8] < 2:
+        if args[8] < zeros:
             return SimpleNamespace(row=[0.0] * 4, rounding=[0.0] * 4, step=args[9], stated=()), torch.zeros(3)
         return rows(*args)
     monkeypatch.setattr(kappa, "_seed_row", seed_row)
     found = kappa.estimate(_TINY, _TINY, "g", "h", ADAM, betas=DEFAULT_BETAS, batch=1, seq_len=4, data=DataLaw(),
                            replicas=12, pilot=12, virtual=8)
-    assert calls == [None] * 6 + [0.03] * 42 and isinstance(found, kappa.Estimate), (calls, found)
+    if zeros == 2:
+        assert calls == [None] * 6 + [0.03] * 42 and isinstance(found, kappa.Estimate), (calls, found)
+    else:
+        assert calls == [None] * 24 and "no pilot replica of g moves" in found.reason, (calls, found)
 
 
 def test_the_ratio_estimate_carries_its_stencils_rounding_and_refuses_where_it_reaches_a_kappa(monkeypatch):
-    """Every replica column's rounding bound r: the estimate reports the ratio's shift under it, |grad R| r to first
-    order (doubling r doubles it); r of the source's kappa's size leaves it undetermined, naming the rounding."""
+    """Every replica column's estimated rounding r: the estimate reports the ratio's shift over that box (`_enclosed`,
+    linear in r for small r); r of the source's kappa's size leaves it undetermined, naming the rounding."""
     found = []
     for rounding in (1e-6, 2e-6, 0.5):
         monkeypatch.setattr(kappa, "_seed_row", _synthetic_rows([], rounding=rounding))
         found.append(kappa.estimate(_TINY, _TINY, "g", "h", ADAM, betas=DEFAULT_BETAS, batch=1, seq_len=4,
                                     data=DataLaw(), replicas=12, pilot=12, virtual=8))
-    assert 0 < found[0].rounding and found[1].rounding == pytest.approx(2 * found[0].rounding, rel=1e-5), found
+    assert 0 < found[0].rounding and found[1].rounding == pytest.approx(2 * found[0].rounding, rel=1e-4), found
     assert isinstance(found[2], Undetermined) and "Monte Carlo and rounding terms" in found[2].reason, found[2]
 
 
@@ -366,10 +372,10 @@ def test_an_attention_models_embedding_off_the_shared_id_event_is_the_zero_row()
 
 
 def test_an_unusable_step_is_refused():
-    """A step that is not finite, not positive, or whose half is below the normal floats (the stencil divides by
-    c / 2) refuses, at the pilot (logits that do not move at its step), at `_within`'s
+    """A step that is not finite, not positive, whose half is below the normal floats or whose double overflows (the
+    stencil divides by 2c at c and c / 2) refuses, at the pilot (logits that do not move at its step), at `_within`'s
     rescaling (an underflow) and at the replica; a tiny normal step passes."""
-    for step in (0.0, -1.0, math.inf, math.nan, sys.float_info.min):
+    for step in (0.0, -1.0, math.inf, math.nan, sys.float_info.min, 1e308):
         with pytest.raises(LimitRefusal, match="no usable step"):
             kappa._checked(step)
     assert kappa._checked(1e-300) == 1e-300
@@ -380,46 +386,55 @@ def test_an_unusable_step_is_refused():
         with pytest.raises(LimitRefusal, match="no usable step"):
             kappa._within(None, 1.0)
     with pytest.raises(LimitRefusal, match="no usable step"):
-        kappa._replica(SimpleNamespace(limit=None, readout=SimpleNamespace(classes=None)), 0.0)
+        kappa._replica(SimpleNamespace(limit=None, readout=SimpleNamespace(classes=None)), 0.0, False)
 
 
-def test_a_replicas_rounding_bounds_and_their_scaling_with_the_step_enter_kappas_bound(monkeypatch):
-    """W_h of the spherical-readout MLP at its piloted step c and at c / 8: each a and b carries a positive rounding
-    bound (`KAPPA_FORWARD_ROUNDING`) far below the row and about the same at c / 8 (the logits' limit coefficient sums
-    only O(c) terms, so f's resolution does not grow as 1 / c); the readout input's tangent, whose resolution is z's
-    own, has a bound 8 times larger at c / 8 (the stencil's 1 / c); under a `ROUNDING` of 1e-2 kappa's error bound
-    grows and at 1 it reaches kappa (`Unbounded`)."""
-    model = _model(mlp(), ADAM, MLP_BASE)
-    probe = (ADAM, *(PROBE[k] for k in ("betas", "batch", "seq_len", "data")), kappa.VIRTUAL // 2, 0)
-    replica, _ = kappa._seed_row(model, "W_h", *probe, None)
-    small, _ = kappa._seed_row(model, "W_h", *probe, replica.step / 8)
-    assert all(0 < r < 1e-6 * abs(x) for r, x in zip(replica.rounding, replica.row)), replica
-    assert small.radial_rounding == pytest.approx([8 * r for r in replica.radial_rounding], rel=1e-3), (small, replica)
-    assert all(r / 2 < q < 2 * r for q, r in zip(small.rounding, replica.rounding)), (small, replica)
-    found = [first_steps(model, ADAM, **PROBE, replicas=4, groups={"W_h"})["W_h"]]
-    for rounding in (1e-2, 1.0):
-        monkeypatch.setattr(kappa, "ROUNDING", rounding)
-        found.append(first_steps(model, ADAM, **PROBE, replicas=4, groups={"W_h"})["W_h"])
-    base, coarse, vacuous = (f.estimate if isinstance(f, kappa.Unbounded) else f for f in found)
-    assert KAPPA_FORWARD_ROUNDING in base.stated
-    assert coarse.a_error > base.a_error and coarse.b_error > base.b_error, (base, coarse)
-    assert isinstance(found[2], kappa.Unbounded) and vacuous.error >= vacuous.kappa, found[2]
+def test_a_stencil_whose_estimated_rounding_does_not_resolve_its_signal_is_refused():
+    """`_resolved`: an estimate at `RESOLUTION` of the signal's RMS passes, above it (or not finite) refuses."""
+    x = torch.ones(4, dtype=torch.float64)
+    kappa._resolved(x, kappa.RESOLUTION * x, 1e-3, "logits")
+    for e in (2 * kappa.RESOLUTION * x, math.inf * x):
+        with pytest.raises(LimitRefusal, match="does not resolve the logits' change"):
+            kappa._resolved(x, e, 1e-3, "logits")
 
 
-def test_a_rounding_bound_covers_every_corner_and_its_curvature_term_is_the_absolute_form():
-    """`kappa._rounding` of a quadratic over a box bounds |f(x + d) - f(x)| at every corner d, its linear part alone by
-    |grad| r; a replica's b bound (`_first_order` plus `_Classes.cross`) bounds the curvature's shift at random corners
-    of its f, g and beta deviations, sampled and integrated targets."""
+def _cancelling(offset: float | None) -> Graph:
+    """The spherical-readout MLP with W's output passed through relu(u + offset) - offset: one coefficient array holds
+    u + offset, so float64 rounds u to the ulp of the offset (an upstream cancellation)."""
+    g = Graph()
+    n = g.dim("hidden", width=1)
+    u = g.linear(g.act(g.linear(g.input("x", g.dim("in")), n, "W_in"), "tanh", name="h"), n, "W")
+    if offset is not None:
+        u = g.offset(g.act(g.offset(u, "up", value=offset), "relu", name="r"), "down", value=-offset)
+    g.loss(readout(g, g.act(u, "tanh", name="t"), g.dim("out"), "R"))
+    return g
+
+
+def test_the_rounding_estimate_misses_an_upstream_cancellation():
+    """`KAPPA_ROUNDING_ESTIMATE` is an estimate, not a bound: through relu(u + 1e8) - 1e8 the same replica at the same
+    step moves a and b by over 10 times their estimated rounding (the estimate reads the final readout's products
+    only), and the stencil still passes the resolution guard."""
+    probe = (ADAM, *(PROBE[k] for k in ("betas", "batch", "seq_len", "data")), 8, 0)
+    clean, _ = kappa._seed_row(_model(_cancelling(None), ADAM, MLP_BASE), "W", *probe, None)
+    lossy, _ = kappa._seed_row(_model(_cancelling(1e8), ADAM, MLP_BASE), "W", *probe, clean.step)
+    assert all(abs(x - y) > 10 * r for x, y, r in zip(clean.row, lossy.row, lossy.rounding)), (clean, lossy)
+    assert "not bounded" in KAPPA_ROUNDING_ESTIMATE.statement and "#451" in KAPPA_ROUNDING_ESTIMATE.statement
+
+
+def test_the_estimators_rational_maps_are_enclosed_over_their_error_box():
+    """All four means 1 and a_(h/2) within 0.1: the Richardson value's largest shift is 4 / 0.9 / 3 - 1 / 3 - 1 =
+    0.148148 (a second-order expansion reads 0.146667); `_enclosed` covers it and every corner, and refuses a box
+    reaching a zero denominator. A replica's b (`_first_order` plus `_Classes.cross`, exact for a bilinear map) covers
+    the curvature's shift at random corners of its f, g and beta deviations, sampled and integrated targets."""
+    m = torch.ones(4, dtype=torch.float64)
+    r = torch.tensor([0.0, 0.0, 0.1, 0.0], dtype=torch.float64)
+    shift = kappa._enclosed(kappa._richardson, m, r)
+    assert shift >= 4 / 0.9 / 3 - 1 / 3 - 1 == pytest.approx(0.148148, abs=1e-6), shift
+    assert all(shift >= abs(kappa._richardson(m + d) - 1).item()
+               for d in (torch.tensor(c, dtype=torch.float64) * r for c in product((-1, 1), repeat=4)))
+    with pytest.raises(LimitRefusal, match="zero denominator"):
+        kappa._enclosed(kappa._richardson, m, torch.tensor([0.0, 0.0, 1.5, 0.0], dtype=torch.float64))
     gen = torch.Generator().manual_seed(0)
-    m, v, x = (torch.randn(*shape, generator=gen, dtype=torch.float64) for shape in ((3, 3), (3,), (3,)))
-    r = torch.tensor([1e-3, 2e-3, 5e-4], dtype=torch.float64)
-
-    def f(y):
-        return y @ m @ y + v @ y
-    bound = kappa._rounding(f, x, r)
-    corners = [torch.tensor(signs, dtype=torch.float64) * r for signs in product((-1, 1), repeat=3)]
-    assert max(abs(f(x + d) - f(x)).item() for d in corners) <= bound
-    assert kappa._rounding(lambda y: v @ y, x, r) == pytest.approx((v.abs() @ r).item(), rel=1e-12)
     for labels in (torch.tensor([0, 2]), None):
         classes = kappa._Classes(None, None, 0.3, 6, labels, None if labels is None else torch.tensor([0.5, 0.2]),
                                  labels is not None)
@@ -435,25 +450,56 @@ def test_a_rounding_bound_covers_every_corner_and_its_curvature_term_is_the_abso
             assert abs(classes.curvature(*shifted) - base).item() <= bound * (1 + 1e-12)
 
 
-def test_the_logits_resolution_bounds_a_relative_rounding_of_the_readout_input():
-    """`KAPPA_FORWARD_ROUNDING` read on the limit itself: the readout input z of a stepped MLP's forward perturbed
-    entrywise by a relative ROUNDING moves the logits' coefficients by at most `_Line.resolution` (the readout's own
-    series algebra, not a reimplementation)."""
-    model = _model(mlp(), ADAM, MLP_BASE)
-    gen = torch.Generator().manual_seed(0)
-    batches = [kappa.probe(model.graph, model.shape.base, BATCH, SEQ, PROBE["data"], gen) for _ in range(2)]
-    line = kappa._stepped(model, "W_h", kappa._alone(model, "W_h"), ADAM, DEFAULT_BETAS, 8, 0, PROBE["data"], *batches)
-    value = line.limit.params[line.readout.key].value
-    logits = line.forward(1e-3)
-    resolution = line.resolution()
-    node = line._input()
-    kept = node.value
-    for _ in range(8):
-        node.value = kept.map(lambda t: t * (1 + kappa.ROUNDING * (2 * torch.rand(t.shape, generator=gen,
-                                                                                  dtype=t.dtype) - 1)))
-        moved = (line._halves(value) - logits).abs()
-        assert bool((moved <= resolution * (1 + 1e-6)).all()) and moved.max() > 0, (moved.max(), resolution.max())
-    node.value = kept
+def test_the_leave_one_out_adjustment_carries_each_replicas_rounding_exactly():
+    """`_adjusted`'s mean is linear in the replicas: `_adjusted_rounding` equals its largest shift over the replicas'
+    box (attained at the sign corner of its weights) and exceeds the raw mean of the radii there."""
+    gen = torch.Generator().manual_seed(2)
+    x = torch.randn(12, 2, generator=gen, dtype=torch.float64)
+    controls = torch.randn(12, 2, generator=gen, dtype=torch.float64)
+    rounding = 0.01 * torch.rand(12, 2, generator=gen, dtype=torch.float64)
+    radius = kappa._adjusted_rounding(x, controls, rounding)
+    weights = torch.autograd.functional.jacobian(lambda v: kappa._adjusted(v, controls).mean(0), x)
+    for j in range(2):
+        corner = x + torch.sign(weights[j]) * rounding
+        attained = (kappa._adjusted(corner, controls).mean(0) - kappa._adjusted(x, controls).mean(0))[j]
+        assert attained.item() == pytest.approx(radius[j].item(), rel=1e-9)
+    assert (radius > rounding.mean(0)).all(), (radius, rounding.mean(0))
+
+
+def _regrouped(mixed: bool) -> Graph:
+    """Embedding -> its executed (batch, position, H) permuted to (position, batch, H) -> (``mixed``) reshaped to
+    (batch, position, H) without un-permuting, so rows mix examples -> tanh -> a spherical readout."""
+    from tensor_engine.primitives.reshape import Reshape
+    g = Graph()
+    d = g.dim("d_model", width=1)
+    p = g.reshape(g.linear(g.input("tokens", g.dim("vocab")), d, "embed"), (d,), "perm", order=(1, 0, 2))
+    if mixed:
+        p = g._op(Reshape.kind, (p,), (d,), "back", physical_shape=("batch", ("input", "tokens", 1), d),
+                  source_batch_axis=1)
+    g.loss(g.linear(g.norm(g.act(p, "tanh", name="h"), "sphere", gain=False, eps=0.0), g.dim("classes"), "W"))
+    return g
+
+
+def test_a_regroup_mixing_examples_is_not_batch_local_and_its_replica_is_no_zero_row():
+    """Locality is proved from the graph (`_batch_local`), not from the ids: a permutation keeps each example's rows;
+    reshaping the permuted (position, batch, H) storage back to (batch, position, H) mixes the step row's tokens into
+    the held-out row, so at held-out ids disjoint from the step's `_unread` does not claim the zero stratum."""
+    assert kappa._batch_local(_regrouped(False)) and not kappa._batch_local(_regrouped(True))
+    base = {"vocab": 512, "d_model": 4, "classes": 8}
+    model = _model(_regrouped(True), ADAM, base)
+
+    def ids(seed):
+        gen = torch.Generator().manual_seed(seed)
+        return [set(kappa.probe(model.graph, base, 1, 2, PROBE["data"], gen)[0].flatten().tolist()) for _ in range(2)]
+    seed = next(s for s in range(100) if not ids(s)[0] & ids(s)[1])
+    with pytest.MonkeyPatch.context() as patch:
+        unread = []
+        patch.setattr(kappa, "_unread", lambda *args, f=kappa._unread: unread.append(f(*args)) or unread[-1])
+        try:
+            kappa._seed_row(model, "embed", ADAM, DEFAULT_BETAS, 1, 2, PROBE["data"], 8, seed, None)
+        except LimitRefusal:
+            pass
+    assert unread == [False], unread
 
 
 def test_the_ratio_estimates_se_is_calibrated_with_active_controls_at_r_12(monkeypatch):

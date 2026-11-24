@@ -2066,8 +2066,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Rank reading in the limit (2026-11-20, P157 bug class 1):** `rank="auto"` reads min(R, b_in, b_out) as its limit's
   term, the finite-size side reported as an "above" crossover; Llama wk / wv Shampoo eps L^-2 (was n^-1 L^-2).
 - **κ stencil inside the smooth region (2026-11-24).** `tp.kappa._within` shrinks the piloted step until its stencil's
-  largest rho is ≤ 1/4, steps are validated, and each stencil's rounding enters κ's bounds and the estimate
-  (`KAPPA_FORWARD_ROUNDING`). One-seed probe: GDN's arm (d) step left its output norms' smooth region at R3.
+  largest rho is ≤ 1/4, steps are validated, and each stencil's rounding is an estimated component, an unresolved
+  stencil refused (`KAPPA_ROUNDING_ESTIMATE`). One-seed probe: GDN's arm (d) step left its output norms' smooth region.
 - **κ particle bias uncertified, width certificates (2026-11-24).** `KAPPA_PARTICLE_BIAS` no longer enters any bound
   (a cubic in 1/V refutes it); `tp.width` carries derived certificates (`FirstStep.limits`); embedding replicas whose
   held-out ids miss the step's are exact zeros (`kappa._unread`).

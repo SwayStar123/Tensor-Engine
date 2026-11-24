@@ -319,8 +319,8 @@ ASSUMPTION_DISPOSITIONS = {
     "kappa step expansion": "estimator premise, stated — `tp.kappa._step_bound` widens the removed h^2 term by a "
                             "remainder bounded only if kappa's step expansion decays at the nearest recorded "
                             "singularity's rate",
-    "kappa forward rounding": "estimator premise, stated — `tp.kappa` bounds each stencil forward's float64 rounding "
-                              "by `tp.series.ROUNDING` of the terms it sums and carries it into the bounds",
+    "kappa rounding estimate": "estimator component, stated — `tp.kappa` estimates each stencil's float64 rounding "
+                               "from the final readout's terms (not a bound) and refuses an unresolved stencil",
     "kappa particle bias": "estimator caveat, stated — `tp.kappa` reads kappa at 2V for its width limit; the "
                            "particle bias is uncertified (a reported extrapolation, never a bound) unless a width "
                            "certificate bounds a mean (`tp.width`)",
