@@ -742,7 +742,7 @@ def test_the_module_loss_is_the_mean_over_batch_and_positions_with_pairwise_scor
     assert recorder.rows(roles_at) == (2, 6)
     scores = recorder.values[index]
     total = out.sum() + scores[~torch.isneginf(scores)].sum()
-    assert recorder.loss(roles_at).item() == pytest.approx(total.item() / 12, rel=1e-6)
+    assert recorder.loss(roles_at, 1.0).item() == pytest.approx(total.item() / 12, rel=1e-6)
 
 
 class FlatScores(nn.Module):

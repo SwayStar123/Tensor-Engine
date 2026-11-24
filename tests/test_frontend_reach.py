@@ -1925,16 +1925,16 @@ def _exponent_table(graph, optimizer):
             for name, rule in parameterize(derive_for(graph, optimizer), optimizer).items()}
 
 
-@pytest.mark.parametrize("model, example, layouts, spellings", [
-    (_Spelled, TOKENS, {"x": "BTF"}, ("matmul", "linear")),
-    (_InBatch, lambda m: (torch.randn(4, 6), torch.randn(4, 5)), {"image": "BF", "text": "BF"}, ("matmul",)),
-    (_Broadcast, TOKENS, {"x": "BTF"}, ("expanded",)),
+@pytest.mark.parametrize("model, example, layouts, spellings, reduction", [
+    (_Spelled, TOKENS, {"x": "BTF"}, ("matmul", "linear"), "sum"),
+    (_InBatch, lambda m: (torch.randn(4, 6), torch.randn(4, 5)), {"image": "BF", "text": "BF"}, ("matmul",), None),
+    (_Broadcast, TOKENS, {"x": "BTF"}, ("expanded",), "sum"),
 ], ids=["attention_and_readout", "in_batch_logits", "broadcast_contracted_label"])
-def test_einsum_derives_as_its_matmul_spelling(model, example, layouts, spellings):
+def test_einsum_derives_as_its_matmul_spelling(model, example, layouts, spellings, reduction):
     """``einsum`` is its definition, a batched matmul between permutations; a parameter readout ``x @ W.t()`` is
     ``F.linear(x, W)``."""
     from tensor_engine import ADAM, MUON
-    graphs = {s: trace(lambda width: model(width, s), example, (8, 16), layouts, loss_reduction="sum").graph
+    graphs = {s: trace(lambda width: model(width, s), example, (8, 16), layouts, loss_reduction=reduction).graph
               for s in ("einsum", *spellings)}
     assert all([op.kind for op in graphs[s].ops] == [op.kind for op in graphs["einsum"].ops] for s in spellings)
     for optimizer in (ADAM, MUON):
