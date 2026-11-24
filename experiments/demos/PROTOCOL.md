@@ -254,7 +254,7 @@ would read "fail". The arm therefore tunes each group on both variants first, as
   Stated (`arm_d.STATED`): Theorem S's residual-share factor ρ_h^(1/(α+1)) is taken as 1; ρ_h is a data statistic (a
   ratio of residual-weighted spectral masses) that neither the export nor the runs measure.
 - **U** (`arm_d.unconverted`), each stepped B group once: the unmatched, the gated (non-empty gates), and the matched
-  ones whose paired ratio is undetermined. No taring.
+  ones whose paired ratio is undetermined or not certified at the export's replicas. No taring.
 - **Runs on B** (phase D, `plan.arm_d_plan`; seeds `plan.ARM_D_SEEDS` = 2–4): a = B at c*_B,h; b = B zero-shot at A's
   proxy optimum, a matched group at c*_A,g of its one match (several matches: refused), an unmatched one at c*_A;
   d0 = the conversion, U at its b value; d1 = d0 times one global scalar re-tuned on B (a `plan.ARM_D_GRID`-point
@@ -281,8 +281,9 @@ would read "fail". The arm therefore tunes each group on both variants first, as
   interval (Fieller on kernels of disjoint replica pairs, which keep the models' shared draws paired; Maurer's lower tail
   for the variance, Markov on the mean's fourth moment) under one stated premise, kernel kurtosis ≤ 9
   (`KAPPA_SAMPLING_KURTOSIS`); without some moment bound no interval can be certified (Bahadur–Savage). It needs
-  R ≥ 288 replicas to be finite at all. Its particle and step terms widen it as bounds under `KAPPA_PARTICLE_BIAS` and
-  `KAPPA_STEP_EXPANSION` (stated, not derived; their sampling parts plug-in); the width limit's gap to the executed
+  R ≥ 284 replicas (the variance bound's floor) to be finite at all. Its particle and step terms widen it as bounds
+  under `KAPPA_PARTICLE_BIAS` and `KAPPA_STEP_EXPANSION` (stated, not derived; their sampling parts plug-in), all of one
+  estimand (κ_g/κ_h of step-extrapolated means); the width limit's gap to the executed
   model is in no bound. Sample size (`arm_d.replicas`): the least R at which `interval` on the export's moments, rest
   held, fits τ; none where the rest alone exceeds τ. A design from plug-in moments: the run at that R certifies or
   not. Coverage: each interval misses at most 1.35% (five events at 0.27%), so n converted ratios hold jointly at

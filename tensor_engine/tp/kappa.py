@@ -635,6 +635,11 @@ def _richardson(m: torch.Tensor) -> torch.Tensor:
     return (4 * m[3] / m[2] - m[1] / m[0]) / 3
 
 
+def _kappa(m: torch.Tensor) -> torch.Tensor:
+    """E[b] / E[a] of the step-extrapolated means (4 m_(h/2) - m_h) / 3 of means (a_h, b_h, a_(h/2), b_(h/2))."""
+    return (4 * m[3] - m[1]) / (4 * m[2] - m[0])
+
+
 def _step(m: torch.Tensor) -> torch.Tensor:
     """(kappa_(h/2) - kappa_h) / 3: the h^2 term `_richardson` removes."""
     return (m[3] / m[2] - m[1] / m[0]) / 3
@@ -832,7 +837,7 @@ def _group(model, h: str, optimizer, betas, eps, batch, seq_len, data, replicas,
     a, a_se, e_a = _bounded(y, 0, z, reach)
     b, b_se, e_b = _bounded(y, 1, z, reach)
     def at(m, i):       # E[b] / E[a] at width i, each Richardson-extrapolated in the step
-        return (4 * m[4 * i + 3] - m[4 * i + 1]) / (4 * m[4 * i + 2] - m[4 * i])
+        return _kappa(m[4 * i:4 * i + 4])
     kappa, psi, _ = _delta(lambda m: at(m, 2), y)
     bias, _ = _particle(y, at, z)
     step_error = _delta(lambda m: _step(m[8:]), y)[0]
@@ -876,7 +881,7 @@ def _kernels(source: torch.Tensor, target: torch.Tensor) -> tuple[float, float, 
     """`fieller`'s moments of the replicas' (rows) step-extrapolated a, b at 2V: kernels U = B_g,r A_h,s and
     W = B_h,r A_g,s over disjoint replica pairs (r, s), so E[U] / E[W] = kappa_g / kappa_h with the draws shared
     across the models paired; then the means of U, W and the half mean squares and product of the differences of
-    disjoint kernel pairs."""
+    disjoint kernel pairs. The estimand is `ratio`'s: kappa_g / kappa_h of step-extrapolated means (`_kappa`)."""
     def extrapolated(x, column):
         return (4 * x[:, column + 2] - x[:, column]) / 3
     last = source.shape[1] - 4
@@ -948,14 +953,14 @@ def ratio(source: FirstStep | Unbounded, target: FirstStep | Unbounded) -> Ratio
         return Undetermined(f"paired: {e}")
     width = source.replicas.shape[1]    # each side: a, b at h and h / 2 per virtual width
 
-    def at(m, i):       # R at width i
-        return _richardson(m[4 * i:4 * i + 4]) / _richardson(m[width + 4 * i:width + 4 * i + 4])
+    def at(m, i):       # R at width i: the kernels' estimand (`_kernels`)
+        return _kappa(m[4 * i:4 * i + 4]) / _kappa(m[width + 4 * i:width + 4 * i + 4])
 
     z, reach, last = _quantile(len(y)), max(source.reach, target.reach), width // 4 - 1
     for (side, at_side), i in product((("source", 0), ("target", width)), range(width // 4)):    # no pole
         columns = slice(at_side + 4 * i, at_side + 4 * i + 4)
-        kappa, psi, second = _delta(lambda m: _richardson(m[columns]), y)
-        steps = _step_term(_removed(lambda m: _richardson(m[columns]), y), z, reach)
+        kappa, psi, second = _delta(lambda m: _kappa(m[columns]), y)
+        steps = _step_term(_removed(lambda m: _kappa(m[columns]), y), z, reach)
         if z * _se(psi) + abs(second) + steps >= kappa:
             return Undetermined(f"paired: the {side}'s kappa {kappa:.4g} at width {i} is not bounded away from 0 "
                                 "by its Monte Carlo and step terms alone")

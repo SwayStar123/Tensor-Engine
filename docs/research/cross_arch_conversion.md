@@ -162,7 +162,7 @@ $a=\langle-\nabla_fL,\Delta f\rangle$ and $b=\Delta f^\top H_f\Delta f+\langle\n
   not joint. Not bounded: what no replica sampled. The limit's $r^{-1/2}$ gap to finite width is not an MC error.
   The paired ratio $\kappa_g/\kappa_h$ replaces its $t$-term and delta-method bias by a finite-sample interval at $2V$
   (`tp.kappa.fieller`): Fieller on kernels $B_{g,r}A_{h,s}-\rho B_{h,r}A_{g,s}$ of disjoint replica pairs, valid under
-  kernel kurtosis $\le9$ (`KAPPA_SAMPLING_KURTOSIS`), finite only from $R=288$; its particle and step terms stay as above.
+  kernel kurtosis $\le9$ (`KAPPA_SAMPLING_KURTOSIS`), finite only from $R=284$; its particle and step terms stay as above.
   The readout's rows outside the step residuals' span add $b_\perp=\frac{K-1-D}{2K}v\,\partial_c^2\|z\|^2$ ($z$ the
   readout's input, $v$ its entry variance, $D$ the step's distinct targets) at the model's own $n$, $K$ and init
   ($v$ from the model's base stds), to first order in the init logits' variance $v\|z\|^2$ (the remainder, of that

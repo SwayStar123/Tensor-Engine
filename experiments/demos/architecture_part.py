@@ -1,8 +1,8 @@
 """Arm (d)'s frozen inputs (PROTOCOL.md, "Arm (d)"): the engine's architecture part
 (`tensor_engine.cross_arch.architecture_part`) on each pair of the plan at the proxy config, per B group its A match, κ
-on both sides (context) and the paired ratio κ_g/κ_h with its certified interval, or why undetermined, the exposure ratio, shares,
-gates, factorised splits and what stays unmatched; per variant its engine arm's refusal and its stepped groups. The
-engine's output only: the conversion and its tolerance are `arm_d`'s.
+on both sides (context) and the paired ratio κ_g/κ_h with its certified interval, or why undetermined, the exposure
+ratio, shares, gates, factorised splits and what stays unmatched; per variant its engine arm's refusal and its stepped
+groups. The engine's output only: the conversion and its tolerance are `arm_d`'s.
 
     python -m experiments.demos.architecture_part --write    # arm_d_inputs.json and PROTOCOL.md's generated block
     python -m experiments.demos.architecture_part --check    # exit 1 when either is stale
@@ -107,7 +107,7 @@ def _paired(match):
     bounds = None if found.bounds is None else [_outward(found.bounds[0], ROUND_FLOOR),
                                                 _outward(found.bounds[1], ROUND_CEILING)]
     return {"ratio": float(f"{found.value:.{DIGITS}g}"), "ratio_bounds": bounds,
-            "ratio_moments": list(found.moments), "ratio_rest": _outward(found.rest, ROUND_CEILING), "ratio_why": None}
+            "ratio_moments": [float(f"{x:.{DIGITS}g}") for x in found.moments], "ratio_rest": _outward(found.rest, ROUND_CEILING), "ratio_why": None}
 
 
 def _exposure(model, group):

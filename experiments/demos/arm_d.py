@@ -54,7 +54,7 @@ TOLERANCE_STATED = (
 def radius(budget, curvature):
     """τ in octaves (log₂ lr, the sweep's unit; ln 2 τ in nats of log c): the largest common log error of the converted
     groups' constants whose regret Σ_C k_h y_h²/2 stays within ``budget`` (nats) given Σ_C k_h ≤ ``curvature`` (nats
-    per octave²); at most half `verdicts.STEP` for a budget from a curvature bound not above ``curvature``."""
+    per octave²); (h/2)√(κ_lcb/κ_ucb) for the budget `verdicts.tolerance`(κ_lcb) and curvature κ_ucb."""
     if not (budget > 0 and curvature > 0):
         raise ValueError(f"no radius: budget {budget} and curvature {curvature} must be positive")
     return math.sqrt(2 * budget / curvature)
@@ -98,6 +98,10 @@ class NeedsAlpha(ValueError):
     """A conversion that needs the exposure exponent α̂, which the plan does not measure."""
 
 
+class NoZeroShot(ValueError):
+    """A group with several matches: run b has no zero-shot value for it."""
+
+
 def _exposure_power(exposure, alpha):
     """(e_h/e_g)^(1/(α̂+1)); without α̂ only a ratio of 1."""
     if exposure == 1:
@@ -126,7 +130,7 @@ def zero_shot(pair, optima, centre):
     for h in pair["stepped"][pair["B"]]:
         matches = pair["groups"][h]["matches"]
         if len(matches) > 1:
-            raise ValueError(f"{h} has {len(matches)} matches: no zero-shot value")
+            raise NoZeroShot(f"{h} has {len(matches)} matches: no zero-shot value")
         out[h] = optima[matches[0]["name"]] if matches else centre
     return out
 
@@ -232,12 +236,13 @@ def detectable(pair, seeds, r=FAVOURABLE_R):
 def blockers(pair, seeds, alpha=None, tau=None):
     """Why the pair cannot fire (empty: it can): an engine arm refuses, no group is converted, a paired ratio's
     certified interval is missing or exceeds ``tau`` (`certificate`; None: the export's upper limit `RADIUS`), the
-    conversion needs α̂, or it is vacuous (`power` below `verdicts.POWER` at ``seeds`` seeds)."""
+    conversion needs α̂, a converted group has several matches (no zero-shot value), or it is vacuous (`power` below
+    `verdicts.POWER` at ``seeds`` seeds)."""
     found = [f"{variant}'s engine arm refuses: {why}" for variant, why in pair["engine_arm"].items() if why]
     skipped = unconverted(pair).values()
     if len(skipped) == len(pair["stepped"][pair["B"]]):
         counts = sorted(Counter(kind for kind, _ in skipped).items())
-        reasons = sorted({detail for kind, detail in skipped if kind.startswith("κ ratio")})
+        reasons = sorted({detail for kind, detail in skipped if kind == "κ ratio undetermined"})
         found.append(f"no group is converted ({', '.join(f'{kind} {count}' for kind, count in counts) or 'none stepped'}"
                      + "".join(f"; {reason}" for reason in reasons) + ")")
     stopped = bool(found)
@@ -246,8 +251,8 @@ def blockers(pair, seeds, alpha=None, tau=None):
         return found
     try:
         return found + _vacuous(pair, seeds, alpha)
-    except NeedsAlpha as needs:
-        return [*found, str(needs)]
+    except (NeedsAlpha, NoZeroShot) as refused:
+        return [*found, str(refused)]
 
 
 def _uncertified(pair, tau):
@@ -260,7 +265,8 @@ def _uncertified(pair, tau):
             f"{pair['replicas']} replicas; " + "; ".join(
                 f"{h} ±{found['half_width']:.3g} octave, "
                 + ("no replica count fits it (its particle and step terms alone exceed τ)" if found["replicas"] is None
-                   else f"~{found['replicas']} replicas would (a design from the export's moments)")
+                   else f"~{found['replicas']} replicas would (a plug-in design from the export's "
+                        f"{pair['replicas'] // 4} kernel differences)")
                 for h, found in wide.items())]
 
 

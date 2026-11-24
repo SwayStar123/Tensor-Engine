@@ -1,7 +1,7 @@
 """Arm (d)'s κ ratios on CPU-sized models: dense against a hybrid at `tests.test_demos_dryrun.tiny`'s shape (depth 4),
 each group's width-limit κ (`tp.kappa.first_steps`) on both and κ_dense / κ_hybrid paired over the shared replicas
-(`tp.kappa.ratio`), for the readout, every block's w2 and wo, and the hybrid's delta-layer groups (κ on the hybrid
-only). A validation of the estimator's precision, never an input.
+(`tp.kappa.ratio`: its plug-in value, then its certified interval), for the readout, every block's w2 and wo, and the
+hybrid's delta-layer groups (κ on the hybrid only). A validation of the estimator's precision, never an input.
 
     python -m experiments.demos.kappa_ratios gdn kda [--replicas 16] [--virtual 16] [--vocab 50304]
 

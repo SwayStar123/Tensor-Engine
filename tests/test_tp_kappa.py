@@ -244,8 +244,8 @@ def test_a_jacobian_only_rescale_scales_kappa_by_its_power(optimizer):
     """A fixed factor s on a tensor zero at init changes no value at init and scales Z's Jacobian by s: Z's step moves
     the logits s^(1+d) times as far per unit constant (d its update's gradient degree), so kappa_Z scales by s^(1+d)
     and every other group's by 1. Paired on shared draws (`tp.kappa.ratio`), the models differ only by s: each ratio
-    is its power to rounding, and its kernels are proportional, so the certified interval at a large replica count
-    is that point (no particle or step term)."""
+    is its power to rounding, and its kernels are proportional, so `fieller` at a large replica count holds that point
+    within rounding and the particle and step terms are rounding."""
     base, s = {"in": 8, "hidden": 16, "out": 8}, 2.0
     target = _zero_branch(s)
     d = optimizer.noise_powers(target.params["Z"], param_geometry(target)["Z"])[0]
@@ -255,8 +255,9 @@ def test_a_jacobian_only_rescale_scales_kappa_by_its_power(optimizer):
         (match,) = part.groups[name].matches
         expected = scale ** -(1 + d)
         assert math.isclose(match.ratio.value, expected, rel_tol=1e-9), name
-        assert kappa.interval(match.ratio.moments, match.ratio.rest, 10 ** 6) == pytest.approx((expected,) * 2,
-                                                                                                rel=1e-9), name
+        low, high = kappa.fieller(match.ratio.moments, 10 ** 6)
+        assert low <= expected * (1 + 1e-9) and high >= expected * (1 - 1e-9), name      # contains it, to rounding
+        assert high - low < 1e-7 * expected and match.ratio.rest < 1e-6 * expected, name
 
 
 def test_identical_models_give_ratio_one_for_every_group():
@@ -267,7 +268,7 @@ def test_identical_models_give_ratio_one_for_every_group():
     for name, group in part.groups.items():
         (match,) = group.matches
         assert match.ratio.value == pytest.approx(1, abs=1e-12) and match.ratio.rest == pytest.approx(0, abs=1e-12)
-        assert kappa.interval(match.ratio.moments, match.ratio.rest, 10 ** 6) == pytest.approx((1, 1), abs=1e-9), name
+        assert kappa.fieller(match.ratio.moments, 10 ** 6) == pytest.approx((1, 1), abs=1e-9), name
 
 
 def _estimate(replicas: torch.Tensor) -> FirstStep:
@@ -337,6 +338,36 @@ def test_fieller_covers_the_true_ratio_at_its_level_and_excludes_a_wrong_one(sd)
         assert sum(f is not None and not f[0] <= 2.5 <= f[1] for f in found) > 0.9 * 2000
     floor = 4 * math.ceil((kappa.KURTOSIS + 3) * math.log(1 / kappa.MISS))
     assert kappa.fieller(_gaussian_kernels(floor - 4, 2.0, sd, gen), floor - 4) is None
+
+
+def test_fieller_solves_its_inequality_and_refuses_where_it_is_unbounded():
+    """With no W spread the set is U-bar / W-bar ± sqrt(K suu) / W-bar, K = sqrt((k + 3 (m - 1)) / (m^3 MISS)) /
+    (1 - c), c = sqrt((k + 3) ln(1 / MISS) / n); None where W's spread swamps its mean (unbounded), where the set reaches
+    0, and below the variance bound's floor: n = 71 differences (284 replicas) is the first with c < 1."""
+    replicas, m, n = 1000, 500, 250
+    c = math.sqrt((kappa.KURTOSIS + 3) * math.log(1 / kappa.MISS) / n)
+    k = math.sqrt((kappa.KURTOSIS + 3 * (m - 1)) / (m ** 3 * kappa.MISS)) / (1 - c)
+    half = math.sqrt(k * 0.5) / 4
+    assert kappa.fieller((8.0, 4.0, 0.5, 0.0, 0.0), replicas) == pytest.approx((2 - half, 2 + half), rel=1e-12)
+    assert kappa.fieller((8.0, 4.0, 0.5, 0.0, 16 / k), replicas) is None       # square = w^2 - K sww = 0
+    assert kappa.fieller((8.0, 4.0, 64 / k, 0.0, 0.0), replicas) is None       # low = 2 - 2 = 0
+    assert kappa.fieller((8.0, 4.0, 1e-20, 0.0, 0.0), 283) is None
+    assert kappa.fieller((8.0, 4.0, 1e-20, 0.0, 0.0), 284) == pytest.approx((2, 2), rel=1e-6)
+
+
+def test_fieller_misses_often_where_the_kurtosis_premise_fails():
+    """The premise does work (Bahadur-Savage): a source b that is 1 but 51 with chance 1/200 (kurtosis ~200, true
+    ratio 1.25) leaves no spike in about a third of 400-replica samples, whose interval is then the point 1. The miss
+    rate is far above `MISS`."""
+    gen = torch.Generator().manual_seed(2)
+    missed = 0
+    for _ in range(500):
+        b = 1 + 50 * (torch.rand(400, 1, generator=gen, dtype=torch.float64) < 1 / 200)
+        ones = torch.ones_like(b)
+        source = torch.cat((ones, b, ones, b), 1).repeat(1, 3)
+        found = kappa.fieller(kappa._kernels(source, torch.ones_like(source)), 400)
+        missed += found is not None and not found[0] <= 1.25 <= found[1]
+    assert missed > 0.25 * 500, missed
 
 
 def test_a_keyed_stream_draws_a_shared_parameter_alike_whatever_precedes_it():

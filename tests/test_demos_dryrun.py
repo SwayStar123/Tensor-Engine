@@ -1153,6 +1153,15 @@ def test_arm_d_blockers_keep_the_tolerances_reason_beside_a_refused_alpha():
     assert len(found) == 2 and found[0].startswith("κ ratio not certified") and "needs α̂" in found[1]
 
 
+def test_arm_d_blockers_name_a_converted_group_of_several_matches():
+    """A converted group with two matches converts (their sum) but has no zero-shot value for run b: a blocker, not a
+    crash."""
+    pair = _export(scale=2.0)
+    pair["groups"]["w1"]["matches"].append(_match("a", 2.0))
+    assert "w1" not in arm_d.unconverted(pair)
+    assert "w1 has 2 matches: no zero-shot value" in arm_d.blockers(pair, 3)
+
+
 def test_arm_d_coverage_is_the_union_bound_over_every_converted_ratios_events():
     """Three converted ratios per synthetic pair, each missing at most `tp.kappa.RATIO_MISS` (five events at 0.27%):
     two pairs' six ratios hold jointly at ≥ 91.9%; past the union bound's reach the level is 0, not negative."""
