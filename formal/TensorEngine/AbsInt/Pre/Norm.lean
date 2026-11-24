@@ -64,7 +64,7 @@ noncomputable def normκ (C : NormConsts) (l2 : Bool) (eps : ℝ) (o : Exp) (A :
     `C.N0` the output is nonempty, the gain's squared entries within `[gLo, gHi] N^(2γ)` (`gLo > 0`) and, l2, `D`
     within `[cD, CD] N^(val o)` (`cD > 0`), `o` the norm's size;
     constants `normκ C l2 eps o` on the ray, no law fact. The rule's eps-free branch (`floorBound` false:
-    `Primitive.floor_bound`, the base moment above eps); `normLo` checks eps against the input's certificate. -/
+    `primitives.base.floor_bound`, the base moment above eps); `normLo` checks eps against the input's certificate. -/
 def normEpsDominated (C : NormConsts) (l2 : Bool) : Precond Ω := fun A r _ _ n μ ins od =>
   n.op.op.floorBound = false ∧
       ∃ (d : ℝ → ℕ) (v : ℝ → Ω → ℕ → ℝ) (γ o : Exp), ∃ P D : ℝ → ℕ, ∃ ix : ∀ N,
