@@ -140,8 +140,8 @@ def test_the_damped_rows_hold_their_error_rate_under_the_null():
     """The null at the operating point: the shipped engine on an MLP, SEED_SETS disjoint seed sets of each damped
     family. Every run measures every eps parameter, and the gate (ERROR_RATE split over a run's damped rows, plus the
     finite-size allowance) fails at most the binomial 99.9% quantile of the runs at that rate."""
-    runs = [conformance(mlp(), optimizer, "width", **MLP, seed_offset=MLP["seeds"] * k)
-            for optimizer, _ in FAMILIES.values() for k in range(SEED_SETS)]
+    runs = [conformance(mlp(), optimizer, "width", **MLP, seed_offset=MLP["seeds"] * (SEED_SETS * i + k))
+            for i, (optimizer, _) in enumerate(FAMILIES.values()) for k in range(SEED_SETS)]
     assert all(_damped(checks) for checks in runs)      # every eps parameter's (`validate._checks` holds them to it)
     failed = sum(bool(_fired(checks)) for checks in runs)
     assert failed <= scipy.stats.binom.ppf(0.999, len(runs), ERROR_RATE)

@@ -311,7 +311,7 @@ def gate(checks: Sequence[Check], allowance: float, level: float | None = None) 
     """The checks failing at a finite-size ``allowance`` (`Check.failure`, underpowered or not), and, of the others, the
     underpowered ones (k se above the allowance: their noise would hide a deviation it admits) with the seeds the power
     rule needs; k from ``level`` (default ERROR_RATE split over the tests, `n_tests`, `Check.margin`). An upper bound's
-    floor is a second one-sided test at the same level, so it counts in that split."""
+    floor and a lower bound's ceiling are second one-sided tests at the same level, so they count in that split."""
     level = ERROR_RATE / max(n_tests(checks), 1) if level is None else level
     failing, underpowered = [], []
     for c in checks:
@@ -908,7 +908,8 @@ def slice_probes(readers: Mapping[str, list[str]], values: Callable, params: Map
                 probe = (x * torch.randn(x.shape, generator=generator, dtype=x.dtype).to(x.device)).sum()
                 (g,) = torch.autograd.grad(probe, [keys[key]], retain_graph=True, allow_unused=True)
                 if g is None or not g.any():
-                    raise UnsupportedMeasurementError(f"{key}: its slice {reader} reads none of its rows")
+                    raise UnsupportedMeasurementError(f"{key}: its slice {reader} reads none of its rows (a zero input "
+                                                      "to it: no rows to read the slice's damped statistic on)")
                 found[key].append(g.detach().abs())
     return found
 
@@ -1222,9 +1223,10 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                 f"{'; '.join(map(str, crossed[key]))}")))
             continue
         engine = engine_slope(m, axis, ratios)
-        bound, floor = one_sided.get(key), None
-        bound, ceiling = (_damped_bound(m, sized[name], first_eps[name], axis, ratios) if quantity == "damped"
-                          else (bound, None))
+        if quantity == "damped":
+            (bound, ceiling), floor = _damped_bound(m, sized[name], first_eps[name], axis, ratios), None
+        else:
+            bound, floor, ceiling = one_sided.get(key), None, None
         if bound is not None and bound.floor is not None:
             floor = engine_slope(bound.floor, axis, ratios)
             if floor >= engine:
