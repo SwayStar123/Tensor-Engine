@@ -5212,7 +5212,7 @@ def maxima_alone(d: Derivation, graph: Graph, assumptions: Assumptions, copies, 
     unbounded). A sigma ``d`` held (`Derivation.given_inits`, zero, ``init_independent_of``'s axes) is not tested.
     Its axis solves are logged (`_solve_axis`) as a running solve's, so none may be running."""
     if (log := _logged_solve()) is not None and log.running is not None:
-        raise InvalidState("maxima_alone ran inside a logged coupled solve")
+        raise DerivationError("maxima_alone ran inside a logged coupled solve")
     origin = {c: name for name, cs in copies.params.items() for c in cs}
     init_independent_of, init = d.derived_with
     known = _known(d.graph, d)

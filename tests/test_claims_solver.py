@@ -538,7 +538,7 @@ def test_maxima_alone_refuses_to_run_inside_a_logged_solve():
     """Its axis solves would be logged as the running solve's (`solve.maxima_alone`)."""
     with solve.solve_log() as log:
         log.running = solve.LoggedSolve()
-        with pytest.raises(solve.InvalidState, match="maxima_alone ran inside a logged coupled solve"):
+        with pytest.raises(solve.DerivationError, match="maxima_alone ran inside a logged coupled solve"):
             solve.maxima_alone(None, None, None, None, set())
 
 
