@@ -71,6 +71,7 @@ from . import lipschitz
 from . import no_rank
 from . import outer
 from . import programs_as
+from . import bplike_plus
 from . import programs_measurable
 from . import programs_modes
 from . import universality
@@ -176,6 +177,7 @@ from .lipschitz import *  # noqa: F401,F403
 from .no_rank import *  # noqa: F401,F403
 from .outer import *  # noqa: F401,F403
 from .programs_as import *  # noqa: F401,F403
+from .bplike_plus import *  # noqa: F401,F403
 from .programs_measurable import *  # noqa: F401,F403
 from .programs_modes import *  # noqa: F401,F403
 from .universality import *  # noqa: F401,F403
@@ -229,8 +231,8 @@ AREAS = {m.AREA: m for m in (sums, linear, norm, attention, elementwise, updates
                              trained_deep, trained_attention, prenorm_limit, attention_heads, trained_stack,
                              adam_positions, recurrence, streammix, routing, update_norms, compression, depthmix,
                              blocks, step_constants, position_pairing, capture, post_filter, attention_ball, shift_exp,
-                             net_law, lora_onset, lipschitz, no_rank, outer, programs_as, programs_measurable, programs_modes,
-                             universality, adam_net,
+                             net_law, lora_onset, lipschitz, no_rank, outer, programs_as, bplike_plus,
+                             programs_measurable, programs_modes, universality, adam_net,
                              transformer_adam, depth_ray, rates_general, soundness, adam_sde, adam_sde_limit,
                              adam_sde_variants, stream_transport, uniform_in_time, clt, block_depth_two, vardim,
                              lr_transfer, precision, vardim_poincare, vardim_uniform, vardim_pl, absint,
@@ -284,7 +286,8 @@ def generated_lean(area: str) -> str:
               + "".join(f"import {m}\n" for m in getattr(AREAS[area], "LEAN_IMPORTS", ()))
               + "".join(f"open {namespace}\n" for namespace in getattr(AREAS[area], "LEAN_OPENS", ()))
               + "\n"
-              "namespace TensorEngine\n\n")
+              "namespace TensorEngine\n\n"
+              + "".join(f"universe {u}\n\n" for u in getattr(AREAS[area], "LEAN_UNIVERSES", ())))
     return header + "\n".join(c.lean() for c in AREAS[area].CLAIMS) + "\nend TensorEngine\n"
 
 

@@ -2069,3 +2069,22 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `dominant eps`, generated from the grade records: lr * eps^p, p = -1/2 for eps on g^2); Complete(d)P's eps
   recorded as a differing assumption (Malladi's rule with kappa = m_B/m_D; theorem in
   `docs/research/adam_eps_duration.md`); experiment rounds 3-4 (findings 2026-11-23).
+- **G9b VarDim.** Registered P72's profile rates, complete and a.s. convergence, Gaussian forward inputs and both counterexamples.
+- **G9-F2 (task 136, 2026-11-21).** Local VarDim feedback converges in probability at fixed real ratios, with an ε-free RMSNorm/LayerNorm witness. Empirical powers are uniformly tight under local regularity at every normalized ratio in a balanced box.
+- **G10 Gaussian NE⊗OR⊤ (2026-11-22).** Lean proves PL readout convergence in probability, a.s. on the given space,
+  and completely with complete initial scalars. A scalar-copy program refutes completeness from a.s. inputs alone.
+  Empirical W_q remains open.
+- **G10 Gaussian rate (2026-11-22).** Registered complete and a.s. Õ(n^-1/2) rates for scalar readouts and
+  for the distance to coupled iid ket rows. A Gaussian mean witnesses sharpness of the scalar rate.
+
+- **TP4 initial data (task 136, G1, 2026-11-22).** `master_initial_*` covers Gaussian initial vectors with random
+  scalars and continuous parameter-only moments, in probability, a.s. on the given space, or completely.
+
+- **TP3 modes G6 (2026-11-22).** Lean proves PL mean and distinct-row limits with Gaussian inputs, moment feedback
+  and VarDim, plus a.s. conditional means for width-dependent σ-algebras on proportional schedules.
+- **G7/G9 clipping (2026-11-22).** Square `MomBdd` and VarDim feedback share one moment induction. VarDim
+  truncation uses the profile mean-square gap. The explicit `clipErr` claim still uses the separate feedback
+  recursion in `VardimPL/ClipGap` and `VardimPL/ClipError`.
+- **TP gaps G2⁺/G3 (2026-11-22).** Formalised BP-like ⁺ Gaussian limits for PL tests, a.s. at square widths and in
+  probability and integral Lʳ at real ratios. Identified TP3's VarDim Ż with computed moments, including the expected
+  partial formula for differentiable frozen row maps.
