@@ -41,11 +41,16 @@ the copy invariance only zeroing its projection onto the Sinkhorn tangent, so te
 V4.1's `('depth', 'param', 'enc.0.attn.hc.alpha_pre')` row read −1.05 against the engine's −2, which holds per block
 (−1.92 to −2.12 at depths 8 → 32; `results/pro_answers/verify/v41_rows/`). One cause: `validate.fit` averaged per-seed
 log-slopes. A seed holding the mean square of one Gaussian scalar per block over L blocks is χ²_L / L, and E log of it
-moves with L. The law's own model (L^-2, every block live, 48 seeds, depths 2, 4, 8, 2000 runs) read −1.84 and failed
-the gate at no allowance in 58% of runs at a nominal 5% (19% at 16 seeds). `fit` now jackknifes the log-slope of the
-seeds' mean square (Tukey pseudo-values per seed, paired across ratios, t on n − 1 df): −2.00, failing 4.9% (5.8% at
-16 seeds); an L^-1 law fails at `SMALL_SIZES` in every run (`tests/test_conformance_se.py`). The 2026-11-05 `S_pre`
-+0.15 gap is probably this. The second cause, pooled null blocks, is the next entry.
+moves with L: the law's own model (L^-2, 48 seeds, depths 2, 4, 8) read −1.84 and failed the gate at no allowance in
+59% of runs at a nominal 5%. The log of the seeds' mean square is centred there (−2.00, 5.1%), but a seed scale shared
+across ratios weighs it, and its jackknife-t ran to 0.08-0.10 at log-sd 1 (review). No estimator does both: one that
+cancels a seed's scale reads ratios within a seed, whose expectation moves with the seed's law along the axis
+(normalising by a seed's own geometric mean kept 70% of the bias). So `fit` reads by structure: the paired log-slope
+(exact under a shared scale: 0.043-0.054) unless the row pools a copy count that varies along the axis
+(`Executed.varying`: block rows along depth), which takes the jackknifed mean square on Kish's effective df (χ²_L
+0.046-0.051; under a log-sd-1 shared scale 0.039-0.062, at n = 5-48). Real rows (conformance, module, recurrence,
+mhc, routing files): seed log-sd of the mean square median 0.11, 90% 0.46, 99% 1.6. The second cause, pooled null
+blocks, is the next entry.
 
 ## 2026-11-20 — A plain norm stack's final gain and small vocabularies miss the executed first step
 

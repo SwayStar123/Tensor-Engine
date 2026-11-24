@@ -1486,17 +1486,16 @@ def test_a_nan_slope_fails_and_fewer_than_two_seeds_refuse():
         off(conformance(mlp(), ADAM, "width", **{**MLP, "seeds": 1}), MLP_SIZES)
 
 
-def test_the_slope_is_the_jackknife_of_the_seeds_rms_slope():
-    """`fit`: the least-squares log-slope of the seeds' RMS (`seed_mean`), jackknifed over the seeds paired across
-    ratios: the pseudo-values' mean and spread over sqrt(S); a parameter gradient's seeds are mean squares (power 2)."""
+def test_the_slope_is_the_seeds_mean_log_slope():
+    """`fit`: each seed's least-squares log-slope (paired across ratios), their mean and spread over sqrt(S); a
+    parameter gradient's seeds are mean squares (power 2)."""
     x = np.log([1.0, 2.0, 4.0])
     rng = np.random.default_rng(0)
     seeds = np.exp(np.outer(x, rng.normal(1.0, 0.1, 12)) + rng.normal(0, 0.05, (3, 12)))
-    for power, quantity in ((1, "forward"), (2, "param")):
-        def slope(columns):
-            return np.polyfit(x, np.log([validate.seed_mean(quantity, row) for row in seeds[:, columns]]), 1)[0]
-        pseudo = np.array([12 * slope(range(12)) - 11 * slope([j for j in range(12) if j != i]) for i in range(12)])
-        assert validate.fit(x, seeds, power) == pytest.approx((pseudo.mean(), pseudo.std(ddof=1) / math.sqrt(12)))
+    slopes = np.array([np.polyfit(x, np.log(per_seed), 1)[0] for per_seed in seeds.T])
+    whole = (slopes.mean(), slopes.std(ddof=1) / math.sqrt(12))
+    assert validate.fit(x, seeds, 1) == pytest.approx((*whole, 1.0))           # a paired slope: every seed's share
+    assert validate.fit(x, seeds, 2) == pytest.approx((*(v / 2 for v in whole), 1.0))
 
 
 def _fires(runs, allowance, shift=0.0) -> float:

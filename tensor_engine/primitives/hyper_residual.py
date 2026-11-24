@@ -435,9 +435,7 @@ class HyperResidual(Primitive):
         # logits', the Sinkhorn bound) and the copies' first-step changes rest on unattained claims: upper bounds
         # `bounds` reads off them, not listed
         read = "first order in copy deviation, which the bound keeps: measured above it along depth"
-        deviations = tuple(Deviation(q, name, "lower", read, axis="depth")
-                           for q, name in (("grad", "A"), *((q, name) for q in ("grad", "param")
-                                                            for name in ("W_pre", "S_pre"))))
+        deviations = tuple(Deviation("grad", name, "lower", read, axis="depth") for name in ("A", "W_pre", "S_pre"))
         return ConformanceCase(graph=conformance_graph, allowance=SMALL_SIZES, axes=("width", "depth"),
                                optimizers=("adam", "muon"),
                                kwargs=(("base", {"vocab": 64, "d": 32, "n": 4, "d_ff": 64}), ("ratios", (1, 2, 4, 8)),

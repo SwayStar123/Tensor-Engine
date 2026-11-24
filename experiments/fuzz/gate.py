@@ -5,10 +5,10 @@ the engine's slope over them (`validate._checks`); a quantity `_checks` cannot c
 over the ratios (a crossover), is kept with its reason.
 
 Null: the engine's exponent is the asymptotic slope; errors are seed noise and finite-size bias. The statistic is each
-seed's jackknife pseudo-slope of the seeds' RMS over every ratio (`validate.seed_slopes`, over `validate.Executed`'s
-abscissa, among the seeds of a look) minus the engine's (`estimates`), paired within the seed (one model and batch per
-seed and ratio), its seed mean judged with a Student-t interval (seeds - 1 df). Finite-size bias is handled by span, not by a model of it: the ratios cover at least
-`SPAN` (`extended`), where a bias decaying with size weighs little in the slope, and the band absorbs what remains.
+seed's slope over every ratio (`validate.seed_slopes`, over `validate.Executed`'s abscissa, among the seeds of a look)
+minus the engine's (`estimates`), paired within the seed (one model and batch per seed and ratio), its seed mean judged
+with a Student-t interval (share x seeds - 1 df, `validate.effective_share`). Finite-size bias is handled by span,
+not by a model of it: the ratios cover at least `SPAN` (`extended`), where a bias decaying with size weighs little in the slope, and the band absorbs what remains.
 Verdicts (h the half-width; |X| is X's size on the side a derived bound closes, `SlopeStat.closed`): mismatch
 (|X| - h > tolerance, or an unpredicted zero RMS), diverged (non-finite or negative RMS; a fire like mismatch), agree
 (|X| + h <= tolerance), unresolved (straddles the band's edge), unobservable (no slope).
@@ -75,6 +75,7 @@ class SlopeStat:
     axis: str | None = None
     side: str | None = None
     optimizer: str | None = None
+    varying: bool = False       # its seed value pools a copy count changing across the ratios (`validate.Executed`)
 
     @property
     def key(self) -> tuple[str, str, int]:
@@ -86,16 +87,21 @@ class SlopeStat:
 
     @property
     def measured(self) -> float:
-        """The jackknife slope over every seed (`validate.fit`)."""
+        """The slope over every seed (`validate.fit`)."""
         return float(np.mean(self._slopes()))
 
     def estimates(self, seeds: int | None = None) -> np.ndarray:
-        """Per seed of the first ``seeds`` (default: all): its pseudo-slope among them minus the engine's."""
+        """Per seed of the first ``seeds`` (default: all): its slope among them minus the engine's."""
         return self._slopes(seeds) - self.engine
+
+    def share(self, seeds: int | None = None) -> float:
+        """The first ``seeds``' effective share (`validate.effective_share`)."""
+        return validate.effective_share(np.array(self.values[:seeds]).T, validate._POWER.get(self.quantity, 1),
+                                        self.varying)
 
     def _slopes(self, seeds: int | None = None) -> np.ndarray:
         return validate.seed_slopes(np.array(self.x), np.array(self.values[:seeds]).T,
-                                    validate._POWER.get(self.quantity, 1))
+                                    validate._POWER.get(self.quantity, 1), self.varying)
 
     def closed(self, deviation: float) -> float:
         """A mean deviation's size on the side the engine's exponent closes: both for a point prediction, above it for
@@ -129,19 +135,25 @@ def _skipped(graph, key) -> str:
 @dataclass(frozen=True)
 class _Block:
     """One block of seeds measured at one step: {key: per-seed values per ratio (seeds x ratios)}, {key: the engine's
-    slope and its bound's open side}, the log abscissa, the rejected quantities ({key: (verdict, reason)}) and the ones
-    `_checks` left out or has no exponent for ({key: reason})."""
+    slope and its bound's open side}, the log abscissa, the rejected quantities ({key: (verdict, reason)}), the ones
+    `_checks` left out or has no exponent for ({key: reason}), its checked null blocks and its rows pooling a varying
+    copy count (`validate.Executed`)."""
     seeds: int
     values: dict
     engine: dict
     x: tuple[float, ...]
     rejected: dict
     skipped: dict
+    nulls: Mapping
+    varying: frozenset
 
 
-def _measure_block(graph, d, optimizer, axis, ratios, seeds: range, step, gradient_scale, measure_kwargs) -> _Block:
+def _measure_block(graph, d, optimizer, axis, ratios, seeds: range, step, gradient_scale, measure_kwargs,
+                   nulls=None) -> _Block:
+    """``nulls``: the first block's checked null blocks at this step (`validate.measure`), not re-measured."""
     _, rules, data, executed = validate.measure(graph, optimizer, axis, ratios, **{
-        **measure_kwargs, "seeds": len(seeds), "seed_offset": seeds.start, "step": step, "derivation": d})
+        **measure_kwargs, "seeds": len(seeds), "seed_offset": seeds.start, "step": step, "derivation": d,
+        "nulls": nulls})
     data, rejected = _clean(graph, data)
     checks = {(c.quantity, c.name): c for c in validate._checks(graph, d, rules, axis, ratios, data, gradient_scale,
                                                                  executed, step=step)}
@@ -150,7 +162,7 @@ def _measure_block(graph, d, optimizer, axis, ratios, seeds: range, step, gradie
     skipped = {key: checks[key].undetermined if key in checks else _skipped(graph, key)
                for key in data[ratios[0]] if key not in compared}
     return _Block(len(seeds), values, {key: (checks[key].engine, checks[key].side) for key in compared}, executed.x,
-                  rejected, skipped)
+                  rejected, skipped, executed.nulls, executed.varying)
 
 
 def _stats(blocks: list[_Block], step: int, ratios, axis, optimizer: str) -> list[SlopeStat]:
@@ -169,7 +181,7 @@ def _stats(blocks: list[_Block], step: int, ratios, axis, optimizer: str) -> lis
             engine, side = blocks[0].engine[key]
             out.append(SlopeStat(*key, step, ratios, blocks[0].x, engine,
                                  tuple(v for b in blocks for v in b.values[key]), axis=axis, side=side,
-                                 optimizer=optimizer))
+                                 optimizer=optimizer, varying=key in blocks[0].varying))
         else:
             failed, reason = rejected.get(key) or (None, skipped[key])
             out.append(SlopeStat(*key, step, ratios, blocks[0].x, None, (), reason, failed, axis, optimizer=optimizer))
@@ -201,9 +213,10 @@ def slopes(graph_factory: Callable, optimizer, axis: str, *, ratios: Sequence[fl
     measured: dict[int, list[_Block]] = {step: [] for step in steps}
     for lo, hi in pairwise((0, *looks)):
         for step in steps:
+            first = measured[step][0].nulls if measured[step] else None
             measured[step].append(_measure_block(graph, d, optimizer, axis, ratios,
                                                  range(seed_offset + lo, seed_offset + hi), step, gradient_scale,
-                                                 measure_kwargs))
+                                                 measure_kwargs, first))
         stats = [s for step in steps for s in _stats(measured[step], step, ratios, axis, optimizer.name)]
         if gate is not None and not gate.pending(stats):
             break
@@ -256,7 +269,7 @@ class Verdict:
     step: int
     verdict: str
     engine: float | None
-    measured: float | None      # mean least-squares slope
+    measured: float | None      # the jackknife slope (`SlopeStat.measured`)
     deviation: float | None     # mean X at the deciding look
     half_width: float | None    # its Student-t half-width at the per-quantity, per-look level
     tolerance: float
@@ -275,12 +288,13 @@ class Verdict:
                 f"(band {self.tolerance:.2f}, {self.seeds} seeds){flag}")
 
 
-def _looks(s: SlopeStat, looks: Sequence[int]) -> list[tuple[int, np.ndarray]]:
-    """(seeds, the per-seed X among the first that many seeds) for every look the quantity has the seeds for."""
+def _looks(s: SlopeStat, looks: Sequence[int]) -> list[tuple[int, np.ndarray, float]]:
+    """(seeds, the per-seed X among the first that many seeds, their share) for every look the quantity has the seeds
+    for."""
     usable = [n for n in looks if n <= s.seeds]
     if not usable:
         raise ValueError(f"{s.quantity} {s.name}: {s.seeds} seeds, below the first look {looks[0]}")
-    return [(n, s.estimates(n)) for n in usable]
+    return [(n, s.estimates(n), s.share(n)) for n in usable]
 
 
 @dataclass(frozen=True)
@@ -311,8 +325,8 @@ class Gate:
         if s.reason is not None:
             return Verdict(s.quantity, s.name, s.step, s.failed or "unobservable", None, None, None, None,
                            self.tolerance, s.reason, calibrated)
-        for n, x in _looks(s, self.looks):
-            dev, h = float(np.mean(x)), half_width(x, level)
+        for n, x, share in _looks(s, self.looks):
+            dev, h = float(np.mean(x)), half_width(x, level, share)
             verdict = ("mismatch" if s.closed(dev) - h > self.tolerance else
                        "agree" if s.closed(dev) + h <= self.tolerance else "unresolved")
             if verdict != "unresolved":
@@ -326,11 +340,11 @@ def _level(alpha: float, tests: int, looks: Sequence[int]) -> float:
     return alpha / (max(tests, 1) * len(looks))
 
 
-def half_width(x: np.ndarray, level: float) -> float:
-    """Two-sided Student-t half-width of the mean of ``x`` at ``level``."""
+def half_width(x: np.ndarray, level: float, share: float = 1.0) -> float:
+    """Two-sided Student-t half-width of the mean of ``x`` at ``level``, on share n - 1 df (at least 1)."""
     if len(x) < 2:
         raise ValueError("a seed interval needs at least two seeds")
-    return _quantile(level, len(x) - 1) * float(np.std(x, ddof=1)) / math.sqrt(len(x))
+    return _quantile(level, max(share * len(x) - 1, 1)) * float(np.std(x, ddof=1)) / math.sqrt(len(x))
 
 
 @cache
@@ -352,8 +366,8 @@ def excess(stats: Iterable[SlopeStat], alpha: float = ALPHA, looks: Sequence[int
     out = -math.inf
     for s in stats:
         agreed = math.inf
-        for _, x in _looks(s, looks):
-            dev, h = closed(s, float(np.mean(x))), half_width(x, level)
+        for _, x, share in _looks(s, looks):
+            dev, h = closed(s, float(np.mean(x))), half_width(x, level, share)
             out = max(out, min(dev - h, agreed))
             agreed = min(agreed, dev + h)
     return out

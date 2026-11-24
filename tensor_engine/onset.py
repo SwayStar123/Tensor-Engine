@@ -410,6 +410,7 @@ def null_blocks(graph: Graph, zero: Iterable[str] = ()) -> dict[tuple[str, str],
     """Per `block_null` parameter used only in a stream's block, not depth-tied (one copy per block): whether its init
     gradient cancels at each block's copies (`_block_invariances`), the last standing for every later block. Keyed as
     its "param" row. In floats a rounding residue."""
+    # parameters only: a tensor's invariance at copies can zero only its gradient's tangent part (mHC's B: live)
     found, inside = _block_invariances(graph, zero), roles.containing(graph)
     outside = {op.param.name for op in graph.ops if op.param is not None and id(op) not in inside}
     flags = {("param", p): tuple(f.null.get(p, False) for f in found)

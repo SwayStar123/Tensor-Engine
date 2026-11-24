@@ -203,14 +203,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Now: the library path and the release
 
-- **Checker estimator follow-ups (findings 2026-11-24).** `experiments/coord_check_axes.py` still gates the mean of
-  per-seed log-slopes (the biased estimator `validate.fit` dropped); the fuzzer's band (0.23) was calibrated on the old
-  per-seed statistic: recalibrate (`tests/test_fuzz_gate.py` slow). The jackknife's se is larger on skewed seeds, so
-  seed counts set by the old se's power rule now sit short (k se 0.01-0.09 over the allowance): `test_recurrence`
-  `BETA_SEEDS`; conformance cases feature_reduce, score_bias, spatial_transform, stop_gradient (width), hyper_residual
-  (width, `S_pre`); `test_frontend_fixed_node_map_conformance`, `test_frontend_integer_power_conformance[3]`, the
-  `exp` sub-Gaussian width tests (its v = 9 detector at 3.0 no longer fires). Re-run each power rule and raise the
-  counts; the hyper_residual case's lower deviations on `W_pre` / `S_pre` along depth may go stale.
+- **Checker follow-ups (findings 2026-11-24).** hyper_residual's depth `param W_pre` / `S_pre` lower deviations are
+  stale once its null block is left out (−1.88 / −1.89 against −2): drop them with their `known_misses` rows. Its
+  `grad` rows (−1.71 to −1.73) still pool block 0, a tensor null no derivation gives. A varying-copy row's mean-square
+  reading runs to 1.25x its level under a shared seed scale of log-sd 1 (0.062 at 48 seeds): measure that spread on
+  the depth rows.
 - **Totality classifier, latent holes (#243 review; no shipped claim hits them).** An alias in an equation's codomain
   is not unfolded; `indexBinder` runs before the proof-carrying tests (a function into `Fin m` skips them); library
   classes such as `[Unique (Fin n)]` read as domains; an unused compound binder (`Fin n × ℝ`) is not an index.

@@ -350,9 +350,8 @@ def test_a_batch_ratio_that_renders_a_beta_below_zero_is_a_derivation_error():
                      base_eps=1e-8, base_betas=(0.99, 0.999), base_weight_decay=0.0)
 
 
-def test_one_nonzero_seed_at_a_ratio_has_no_jackknife_slope(monkeypatch):
-    """Forces the branch: a real run does not draw an exact zero in one seed only, so one of two seeds is zeroed and
-    the jackknife leaving out the other has a zero mean."""
+def test_a_seed_with_zero_rms_has_no_log_slope(monkeypatch):
+    """Forces the branch: a real run does not draw an exact zero in one seed only, so one seed's value is zeroed."""
     from tensor_engine.model_zoo.models import mlp
     real = validate.measure
 
@@ -363,7 +362,7 @@ def test_one_nonzero_seed_at_a_ratio_has_no_jackknife_slope(monkeypatch):
         return derivation, rules, data, executed
 
     monkeypatch.setattr(validate, "measure", with_a_zero_seed)
-    with pytest.raises(UnsupportedMeasurementError, match="forward h0: one seed alone is nonzero at a ratio"):
+    with pytest.raises(UnsupportedMeasurementError, match="forward h0: a seed's RMS is zero, so it has no log-slope"):
         validate.conformance(mlp(), ADAM, "width", ratios=(2, 8, 32), base={"in": 32, "hidden": 32, "out": 32},
                              batch=1, seq=1, seeds=2)
 

@@ -2430,7 +2430,8 @@ def _measured(graph, optimizer, axis: str, ratios, base: dict, *, seeds: int, ba
     [seeds]}})."""
     d, rules, data, executed = measure(graph, optimizer, axis, ratios, base, {}, batch=batch, seq=seq, seeds=seeds,
                                        assumptions=assumptions)
-    checks = compare(d.graph, d, axis, ratios, data, rules, step=1, first_step=executed.first_step)
+    checks = compare(d.graph, d, axis, ratios, data, rules, step=1, first_step=executed.first_step,
+                     varying=executed.varying)
     return d, data, {(c.quantity, c.name): c for c in checks}
 
 
@@ -2443,8 +2444,8 @@ def _row(graph, derivation, axis: str, ratios, data, key):
 
 
 def _band(check, seeds: int, ratios) -> float:
-    """The slope's one-sided Student-t margin at LEVEL (`validate.fit`: the seeds' paired pseudo-slopes, seeds - 1
-    degrees of freedom)."""
+    """The slope's one-sided Student-t margin at LEVEL (`validate.fit`: the seeds' paired slopes, seeds - 1 degrees of
+    freedom)."""
     return float(stats.t.isf(LEVEL, seeds - 1)) * check.se
 
 

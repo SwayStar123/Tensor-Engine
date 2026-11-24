@@ -4,6 +4,7 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, onset, validate
+from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.frontend import trace
 from tensor_engine.parameterization import parameterize
 from tensor_engine.primitives.hyper_residual import conformance_graph
@@ -31,7 +32,6 @@ def _left_out(flags, rows, depths) -> set:
 def test_the_graph_executor_leaves_out_exactly_the_derived_null_blocks_and_they_measure_zero():
     d, _, data, executed = _graph_measure()
     flags = onset.null_blocks(d.graph, onset.zero_init_params(d))
-    assert set(flags) == {("param", "W_pre"), ("param", "S_pre")} and all(null == (True, False) for null in flags.values())
     assert set(executed.nulls) == _left_out(flags, data[1], (2, 4, 8)) and executed.nulls
     assert all(residue <= NULL_RESIDUE for residue in executed.nulls.values()), executed.nulls
 
@@ -57,3 +57,21 @@ def test_the_module_executor_leaves_out_exactly_the_derived_null_blocks_and_they
     assert ("param", next(p for p in d.graph.params if p.endswith("alpha_pre"))) in flags
     assert set(executed.nulls) == _left_out(flags, data[2], (2, 4, 8)) and executed.nulls
     assert all(residue <= NULL_RESIDUE for residue in executed.nulls.values()), executed.nulls
+
+
+def test_a_pooled_row_with_one_nonzero_seed_at_a_ratio_has_no_jackknife_slope(monkeypatch):
+    """A row pooling a varying block count (W_pre along depth) reads the seeds' mean square, jackknifed: one nonzero
+    seed at a ratio leaves the jackknife without it a zero mean, so it refuses (forced: real seeds are never 0)."""
+    real = validate.measure
+
+    def zeroed(*args, **kwargs):
+        d, rules, data, executed = real(*args, **kwargs)
+        first = next(iter(data))
+        assert ("param", "W_pre") in executed.varying
+        data[first]["param", "W_pre"] = (0.0, *data[first]["param", "W_pre"][1:])
+        return d, rules, data, executed
+
+    monkeypatch.setattr(validate, "measure", zeroed)
+    with pytest.raises(UnsupportedMeasurementError, match="param W_pre: one seed alone is nonzero at a ratio"):
+        validate.conformance(conformance_graph(random_biases=True, eps=1e-6), ADAM, "depth", DEPTHS, BASE,
+                             {"stream": 2}, batch=2, seq=4, seeds=2, init_independent_of=())

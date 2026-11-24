@@ -8,7 +8,7 @@ import torch
 from tensor_engine import ADAM, derive, parameterize
 from tensor_engine.frontend import trace
 from tensor_engine.model_zoo.models import mlp
-from tensor_engine.validate import ERROR_RATE, SMALL_SIZES, Check, conformance, fit, module_conformance
+from tensor_engine.validate import ERROR_RATE, SMALL_SIZES, Check, conformance, fit, module_conformance, seed_mean
 from tests.test_conformance import MLP
 from tests.test_module_conformance import EXAMPLE, BiaslessMLP
 
@@ -40,38 +40,66 @@ def test_se_matches_the_monte_carlo_sd_of_the_slope(power):
     assert abs(ratio - 1) < band and abs(off_by - 1) > band, (ratio, off_by)
 
 
-def _mean_of_seed_logs(x, seeds, power):
-    """The former estimator, for contrast: the mean of each seed's log-slope, with its spread over sqrt(S)."""
-    slopes = np.array([np.polyfit(x, np.log(per_seed) / power, 1)[0] for per_seed in np.transpose(seeds)])
-    return slopes.mean(), slopes.std(ddof=1) / math.sqrt(len(slopes))
-
-
-def test_a_few_entry_law_reads_its_exponent_at_the_nominal_level_and_a_power_off_is_rejected():
-    """The pooled row of one Gaussian scalar per block (a gate's gradient), its per-block RMS at L^e, each seed the mean
-    square over its L blocks at L = 2, 4, 8 (48 seeds, 2000 runs): `fit` is centred on e (within 4 of its Monte-Carlo
-    se) and the gate at no allowance fails it at ERROR_RATE (within 3.5 binomial sd); a law one power off (e + 1) fails
-    the gate at SMALL_SIZES in every run. The mean of per-seed logs is not centred: E log of a chi-square mean over k
-    entries moves with k = L, so it reads e + 0.16 and fails far above the level."""
-    depths, seeds, runs, e = (2, 4, 8), 48, 2000, -2.0
-    x = np.log(np.array(depths, dtype=float))
+def test_a_varying_copy_count_reads_the_jackknife_of_the_seeds_rms_slope():
+    """`fit` on a row pooling a copy count that varies along the axis: the least-squares log-slope of the seeds' RMS
+    (`seed_mean`), jackknifed over the seeds paired across ratios (the pseudo-values' mean and spread over sqrt(S)),
+    at Kish's effective share of the seeds' mean masses."""
     rng = np.random.default_rng(0)
-    read = {"fit": [], "former": []}
-    fails = {"fit": 0, "former": 0, "one off": 0}
+    seeds = np.exp(np.outer(X, rng.normal(1.0, 0.1, 12)) + rng.normal(0, 0.3, (3, 12)))
+    for power, quantity in ((1, "forward"), (2, "param")):
+        def slope(columns):
+            return np.polyfit(X, np.log([seed_mean(quantity, row) for row in seeds[:, columns]]), 1)[0]
+        pseudo = np.array([12 * slope(range(12)) - 11 * slope([j for j in range(12) if j != i]) for i in range(12)])
+        mass = (seeds ** (2 / power) / (seeds ** (2 / power)).mean(axis=1, keepdims=True)).mean(axis=0)
+        assert fit(X, seeds, power, varying=True) == pytest.approx(
+            (pseudo.mean(), pseudo.std(ddof=1) / math.sqrt(12), mass.sum() ** 2 / (12 * (mass ** 2).sum())))
+
+
+def _law(rng, seeds: int, e: float, entries: bool, scale: float):
+    """Per depth L of `DEPTHS`, each seed's mean square of a row at L^e: with ``entries``, of one Gaussian scalar per
+    block over its L blocks (its pooled copies vary along the axis); with ``scale``, times a seed's own lognormal scale
+    shared across the depths (log-sd ``scale`` on the mean square) and a per-depth lognormal noise (log-sd 0.3)."""
+    shared = np.exp(scale * rng.standard_normal(seeds))
+    return [shared * L ** (2 * e) * (((rng.standard_normal((seeds, L))) ** 2).mean(axis=1) if entries else
+                                     np.exp(0.3 * rng.standard_normal(seeds))) for L in DEPTHS]
+
+
+def _read(law, varying: bool, runs: int, e: float = -2.0, allowance: float = 0.0) -> tuple[list, float]:
+    """The slopes `fit` reads on ``runs`` draws of ``law`` at 48 seeds and the rate the gate at ``allowance`` fails
+    them against the exponent -2 at ERROR_RATE."""
+    rng, x = np.random.default_rng(0), np.log(np.array(DEPTHS, dtype=float))
+    slopes, fails = [], 0
     for _ in range(runs):
-        for law, name in ((e, "fit"), (e + 1, "one off")):
-            values = [((rng.standard_normal((seeds, L)) * L ** law) ** 2).mean(axis=1) for L in depths]
-            f = fit(x, values, 2)
-            if name == "one off":
-                fails[name] += Check("param", "g", e, f.slope, f.se, seeds).failure(SMALL_SIZES, ERROR_RATE) is not None
-                continue
-            for estimator, (slope, se) in (("fit", f), ("former", _mean_of_seed_logs(x, values, 2))):
-                read[estimator].append(slope)
-                fails[estimator] += Check("param", "g", e, slope, se, seeds).failure(0.0, ERROR_RATE) is not None
-    band = 3.5 * math.sqrt(ERROR_RATE * (1 - ERROR_RATE) / runs)
-    centred = {k: abs(np.mean(v) - e) < 4 * np.std(v) / math.sqrt(runs) for k, v in read.items()}
-    level = {k: abs(fails[k] / runs - ERROR_RATE) < band for k in read}
-    assert centred == {"fit": True, "former": False} and level == {"fit": True, "former": False}, (read, fails)
-    assert fails["one off"] == runs, fails
+        f = fit(x, law(rng, 48, e), 2, varying)
+        slopes.append(f.slope)
+        fails += Check("param", "g", -2.0, f.slope, f.se, 48, share=f.share).failure(allowance, ERROR_RATE) is not None
+    return slopes, fails / runs
+
+
+DEPTHS, RUNS = (2, 4, 8), 2000
+LEVEL_BAND = 3.5 * math.sqrt(ERROR_RATE * (1 - ERROR_RATE) / RUNS)     # 3.5 binomial sd at RUNS
+
+
+@pytest.mark.parametrize("entries, scale, varying", [(True, 0.0, True), (False, 1.0, False)],
+                         ids=["few entries, pooled copies varying", "shared seed scale, copies fixed"])
+def test_each_reading_is_centred_at_its_level_in_its_regime(entries, scale, varying):
+    """`seed_slopes`' rule on its two laws (48 seeds, depths 2-8): a row whose pooled copies vary along the axis (one
+    Gaussian scalar per block, a gate's gradient) through the seeds' mean square; a row with a seed scale shared across
+    the depths (lognormal, log-sd 1 on the mean square) through the paired per-seed slope, which cancels it. Each is
+    centred on the exponent (within 4 of its Monte-Carlo se) and fails the gate at no allowance at ERROR_RATE; a law one
+    power off fails the gate at SMALL_SIZES in every run."""
+    slopes, rate = _read(lambda rng, n, e: _law(rng, n, e, entries, scale), varying, RUNS)
+    assert abs(np.mean(slopes) + 2.0) < 4 * np.std(slopes) / math.sqrt(RUNS), np.mean(slopes)
+    assert abs(rate - ERROR_RATE) < LEVEL_BAND, rate
+    assert _read(lambda rng, n, e: _law(rng, n, e, entries, scale), varying, 200, -1.0, SMALL_SIZES)[1] == 1
+
+
+def test_the_paired_slope_leaves_its_regime_when_pooled_copies_vary():
+    """Where a row's pooled copies vary along the axis the paired per-seed slope is biased: E log of a mean over k
+    entries moves with k = L, so the few-entry law reads e + 0.16 and fails the gate far above ERROR_RATE (why such
+    rows take the seeds' mean square)."""
+    slopes, rate = _read(lambda rng, n, e: _law(rng, n, e, True, 0.0), False, RUNS)
+    assert abs(np.mean(slopes) + 2.0 - 0.16) < 0.02 and rate > 0.5, (np.mean(slopes), rate)
 
 
 def test_se_is_not_estimable_from_one_seed():

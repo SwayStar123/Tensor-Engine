@@ -193,6 +193,7 @@ class Check:
     stated: tuple[Stated, ...] = ()     # the assumptions of the derivation compared (`Derivation.stated`)
     undetermined: str | None = None     # why the derivation has no exponent over the range (engine NaN); never passes
     uncalibrated: str | None = None     # finite-window null missing: measurement only, no agreement/separation gate
+    share: float = 1.0      # the seeds' effective share (`fit`): the margin's Student t has share n - 1 df at n seeds
 
     @property
     def error(self) -> float:
@@ -223,13 +224,17 @@ class Check:
         return (-math.inf if self.side == UPPER else -allowance, math.inf if self.side == LOWER else allowance)
 
     def margin(self, level: float, seeds: int | None = None) -> float:
-        """k se at ``seeds`` (default: the check's), k the Student-t quantile at ``level`` with n - 1 degrees of
-        freedom, one-sided for a bound or a deviation."""
+        """k se at ``seeds`` (default: the check's), k the Student-t quantile at ``level`` with share n - 1 degrees of
+        freedom (`_df`), one-sided for a bound or a deviation."""
         self._require_calibrated()
         n = seeds or self.seeds
         if n < 2:
             raise ValueError(f"{self.quantity} {self.name}: fewer than two seeds give no standard error, so no gate")
-        return t_ppf(self._quantile(level), n - 1) * self.se * math.sqrt(self.seeds / n)
+        return t_ppf(self._quantile(level), self._df(n)) * self.se * math.sqrt(self.seeds / n)
+
+    def _df(self, n):
+        """The degrees of freedom at ``n`` seeds: share n - 1, at least 1."""
+        return np.maximum(self.share * n - 1, 1)
 
     def _quantile(self, level: float) -> float:
         return 1 - level / (1 if self.side else 2)
@@ -251,7 +256,7 @@ class Check:
         start = max(self.seeds + 1, math.floor(bound ** 2 * self.seeds * (1 - 1e-9)))
         while True:    # `margin` at each n from start up, a block of at most `SCAN_BLOCK` counts at a time
             n = np.arange(start, start + min(start, SCAN_BLOCK))
-            hits = np.flatnonzero(stats.t.ppf(self._quantile(level), n - 1) * self.se * np.sqrt(self.seeds / n)
+            hits = np.flatnonzero(stats.t.ppf(self._quantile(level), self._df(n)) * self.se * np.sqrt(self.seeds / n)
                                   <= allowance)
             if hits.size:
                 count = int(n[hits[0]])
@@ -444,19 +449,21 @@ def _null_flags(d: Derivation, step: int) -> dict[tuple[str, str], tuple[bool, .
             if any(found.layers) and not all(found.layers)}
 
 
-def _live_blocks(key, per_block: Sequence[float], flags, residues: dict) -> list[float]:
-    """The mean squares of ``key``'s live blocks (``flags``: `_null_flags`); each null block's RMS relative to theirs
-    goes into ``residues`` under (*key, block), the largest over seeds and ratios."""
+def _live_blocks(key, by_block: Mapping[int, float], flags, residues: dict) -> list[float]:
+    """The mean squares of ``key``'s live blocks, in block order (``by_block``: block -> mean square; ``flags``:
+    `_null_flags`); each null block's RMS relative to theirs goes into ``residues`` under (*key, block), the largest."""
+    blocks = sorted(by_block)
     null = flags.get(key)
-    if null is None or len(per_block) < 2:
-        return list(per_block)
-    dead = [null[min(b, len(null) - 1)] for b in range(len(per_block))]
-    live = [v for v, null_here in zip(per_block, dead) if not null_here]
+    if null is None:
+        return [by_block[b] for b in blocks]
+    dead = {b: null[min(b, len(null) - 1)] for b in blocks}
+    live = [by_block[b] for b in blocks if not dead[b]]
     if not live:
-        raise ValueError(f"{key}: the derivation calls every executed block null {null}")
+        raise ValueError(f"{key}: the derivation calls every executed block {blocks} null {null}")
     scale = float(np.mean(live))
-    for b, v in enumerate(per_block):
+    for b in blocks:
         if dead[b]:
+            v = by_block[b]
             residue = math.sqrt(v / scale) if scale > 0 else math.inf if v > 0 else 0.0
             residues[(*key, b)] = max(residues.get((*key, b), 0.0), residue)
     return live
@@ -477,6 +484,9 @@ def _cancellations(residues: dict, rerun: Callable[[], "Executed"]) -> dict:
         torch.set_default_dtype(torch.float64)
         try:
             return rerun().nulls
+        except RuntimeError as error:       # e.g. a module fixing a float32 dtype
+            raise UnsupportedMeasurementError(f"null blocks {sorted(residues)}: their float64 cancellation check does "
+                                              f"not run: {error}") from error
         finally:
             torch.set_default_dtype(previous)
     if live := {key: value for key, value in residues.items() if not value <= NULL_RESIDUE}:
@@ -797,7 +807,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
             seeds: int = 3, assumptions=None,
             init_independent_of=("depth",), derivation: Derivation | None = None, positions: Mono = ONE,
             gauge: Gauge = MultiplierFree(), edit_rules: Callable[[dict], dict] | None = None, step: int = 1,
-            seed_offset: int = 0, init_law: InitLaw | str = InitLaw.GAUSSIAN):
+            seed_offset: int = 0, init_law: InitLaw | str = InitLaw.GAUSSIAN, nulls: Mapping | None = None):
     """Per ratio along ``axis``: every quantity at each seed (an RMS; a parameter gradient's mean square, `_POWER`).
     Returns (derivation, rules, {ratio: {(quantity, name): (value per seed, ...)}}, `Executed`).
 
@@ -814,7 +824,8 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     docstring's; ``base_betas``: the optimizer's (`param_groups`). Without a ``derivation`` it derives and runs the
     graph at the measurement's counts (`at_measurement`). The declared use count of every parameter whose rules rest
     on it (a first-step lift, a rank read off the counts: `counted_uses`) is checked against the recorded matrix
-    inputs at every size and seed; mismatched or uncountable executed uses raise."""
+    inputs at every size and seed; mismatched or uncountable executed uses raise. ``nulls``: an earlier measurement's
+    checked null blocks (`Executed.nulls`) at these arguments, reused instead of their float64 re-measure."""
     if isinstance(step, bool) or not isinstance(step, int) or step < 1:
         raise ValueError("measurement requires a positive integer selected step")
     kwargs = {} if assumptions is None else {"assumptions": assumptions}
@@ -836,7 +847,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                              f"added {sorted(map(str, rules.keys() - rendered))}")
     out, executed = {}, {}
     earliest = earliest_layer(graph)
-    flags, residues = _null_flags(d, step), {}
+    flags, residues, pooled = _null_flags(d, step), {}, {}
     for ratio in ratios:
         shape = Shape(base, _ratios(axis, ratio), base_depth)
         T = executed[ratio] = _positions(seq, positions, shape.ratios)
@@ -878,18 +889,21 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                 count = batch * _loss_positions(graph.loss_inputs[0], logits[0], batch)
                 for name, xs in rec.items():
                     acc.setdefault(("forward", name), []).append(_rms(xs))
+                    pooled.setdefault(("forward", name), set()).add((ratio, len(xs)))
                     if all(x.grad is not None for x in xs):
                         rms = (_first_nonzero([_rms([x.grad], [x]) for x in xs]) if name in earliest
                                else _rms([x.grad for x in xs], xs))
                         acc.setdefault(("grad", name), []).append(count * rms)
+                        pooled.setdefault(("grad", name), set()).add((ratio, 1 if name in earliest else len(xs)))
                 layers: dict[str, dict[int, float]] = {}    # a block parameter's mean square per layer
                 for key, p in model.params.items():
                     if p.grad is not None:
                         name, layer = key.rsplit("__", 1)
                         layers.setdefault(name, {})[int(layer)] = p.grad.pow(2).mean().item()
                 for name, by_layer in layers.items():   # the live layers' average, or the earliest
-                    ms = _live_blocks(("param", name), [by_layer[k] for k in sorted(by_layer)], flags, residues)
+                    ms = _live_blocks(("param", name), by_layer, flags, residues)
                     acc.setdefault(("param", name), []).append(float(_first_nonzero(ms) if name in earliest else np.mean(ms)))
+                    pooled.setdefault(("param", name), set()).add((ratio, 1 if name in earliest else len(ms)))
                 before = {n: [x.detach().clone() for x in xs] for n, xs in rec.items()}
                 opt.step()
                 _set_rng_states(masks)
@@ -901,15 +915,16 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                 diffs = [torch.where(torch.isneginf(a) | torch.isneginf(b), float("-inf"), a - b)
                          for a, b in zip(xs, before[name])]
                 acc.setdefault(("delta", name), []).append(_rms(diffs))
+                pooled.setdefault(("delta", name), set()).add((ratio, len(diffs)))
         out[ratio] = {k: tuple(v) for k, v in acc.items()}
     x = np.log(np.array(ratios, dtype=float))
     if positions.get(axis) != 0:   # the executed (rounded) positions, in units of the axis
         x = np.log(np.array([executed[r] for r in ratios], dtype=float)) / float(positions.get(axis))
-    nulls = _cancellations(residues, lambda: measure(
+    nulls = nulls if nulls is not None and set(nulls) == set(residues) else _cancellations(residues, lambda: measure(
         graph, optimizer, axis, ratios, base, base_depth, seq=seq, batch=batch, base_lr=base_lr, base_eps=base_eps,
         base_betas=base_betas, seeds=1, derivation=d, positions=positions, gauge=gauge, edit_rules=edit_rules,
         step=step, seed_offset=seed_offset, init_law=init_law)[3])
-    return d, rules, out, Executed(tuple(x), first, MappingProxyType(nulls))
+    return d, rules, out, Executed(tuple(x), first, MappingProxyType(nulls), _varying(pooled))
 
 
 def earliest_layer(graph) -> frozenset[str]:
@@ -923,6 +938,11 @@ def earliest_layer(graph) -> frozenset[str]:
         if any(op.output.name in profiled for op in block.ops):
             out |= {op.output.name for op in block.ops} | {op.param.name for op in block.ops if op.param is not None}
     return frozenset(out)
+
+
+def _varying(pooled: Mapping) -> frozenset:
+    """The rows whose pooled copy count (``pooled``: row -> {(ratio, count)}) changes across the ratios."""
+    return frozenset(key for key, counts in pooled.items() if len({count for _, count in counts}) > 1)
 
 
 def _first_nonzero(values: list[float]) -> float:
@@ -941,6 +961,8 @@ class Executed:
     # per (quantity, name, block) left out of its pooled row as null (`_null_flags`): its float64 RMS over the live
     # blocks', checked a cancellation (`_cancellations`)
     nulls: Mapping[tuple[str, str, int], float] = MappingProxyType({})
+    # the rows whose seed value pools a count of block copies that changes across the ratios (`seed_slopes`)
+    varying: frozenset[tuple[str, str]] = frozenset()
 
 
 def conformance(graph, optimizer, axis: str, ratios=DEFAULT_RATIOS, base: dict | None = None,
@@ -992,19 +1014,22 @@ def seed_mean(quantity: str, values) -> float:
 
 
 class Fit(NamedTuple):
-    slope: float        # the mean of the seeds' pseudo-slopes (`seed_slopes`)
-    se: float           # its standard error (n - 1 degrees of freedom: `Check.margin`)
+    slope: float        # the mean of the seeds' slopes (`seed_slopes`)
+    se: float           # its standard error
+    share: float = 1.0  # the seeds' effective share (`effective_share`): Student t on share n - 1 df (`Check.margin`)
 
 
-def seed_slopes(x, seeds, power: int) -> np.ndarray:
-    """Per seed, its jackknife pseudo-value of the log-log slope over ``x`` of the seeds' RMS (`seed_mean`): n times the
-    slope over all ``seeds`` (ratios x seeds, paired across ratios as `measure` draws them) less n - 1 times the slope
-    without that seed. One seed: the slope."""
-    # premise: the seeds' mean square is unbiased for the expected one however few entries a seed averages over (a mean
-    # of per-seed logs is not: findings_log 2026-11-24), so its log's slope is consistent for the RMS exponent
+def seed_slopes(x, seeds, power: int, varying: bool = False) -> np.ndarray:
+    """Per seed (``seeds``: ratios x seeds, paired across ratios as `measure` draws them), its least-squares log-log
+    slope over ``x``; for a row whose seed value pools a count of copies that varies along the axis (``varying``), its
+    jackknife pseudo-value of the slope of the seeds' RMS (`seed_mean`) instead. One seed: the slope."""
+    # premise: a seed's law is fixed along the axis but for its scale (a seed's shared scale cancels exactly), unless
+    # its pooled copies vary there: then the seeds' mean square is unbiased however few entries a seed pools
     squares = _squares(seeds, power)
-    n = squares.shape[1]
     w = (x - x.mean()) / ((x - x.mean()) ** 2).sum()
+    n = squares.shape[1]
+    if not varying:
+        return (w @ np.log(squares)) / 2
     whole = w @ np.log(squares.mean(axis=1)) / 2
     if n == 1:
         return np.array([whole])
@@ -1012,12 +1037,22 @@ def seed_slopes(x, seeds, power: int) -> np.ndarray:
     return n * whole - (n - 1) * (w @ np.log(left_out)) / 2
 
 
-def fit(x, seeds, power: int) -> Fit:
-    """The seeds' pseudo-slopes' (`seed_slopes`) mean, the jackknife's slope, with its standard error (the jackknife's,
-    paired over the seeds). One seed gives the standard error NaN (`Check.margin` refuses it)."""
-    slopes = seed_slopes(x, seeds, power)
+def effective_share(seeds, power: int, varying: bool = False) -> float:
+    """The seeds' effective share of their count: 1 for a paired slope; for a pooled one (``varying``: `seed_slopes`)
+    Kish's (sum u)^2 / (n sum u^2) of the seeds' mean masses u over the ratios (the mean square weighs each seed so)."""
+    if not varying:
+        return 1.0
+    squares = _squares(seeds, power)
+    mass = (squares / squares.mean(axis=1, keepdims=True)).mean(axis=0)
+    return float(mass.sum() ** 2 / (len(mass) * (mass ** 2).sum()))
+
+
+def fit(x, seeds, power: int, varying: bool = False) -> Fit:
+    """The seeds' slopes' (`seed_slopes`) mean with its standard error and effective share (`effective_share`). One
+    seed gives the standard error NaN (`Check.margin` refuses it)."""
+    slopes = seed_slopes(x, seeds, power, varying)
     se = float(slopes.std(ddof=1) / math.sqrt(len(slopes))) if len(slopes) > 1 else math.nan
-    return Fit(float(slopes.mean()), se)
+    return Fit(float(slopes.mean()), se, effective_share(seeds, power, varying))
 
 
 def held_reading(d: Derivation) -> Derivation:
@@ -1092,10 +1127,14 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
             if all(y == 0 for y in ys) and structural_zero(quantity, name):
                 continue
             raise ValueError(f"{quantity} {name}: unexpected zero RMS {ys} along {axis}")
-        if len(seeds[0]) > 1 and any(sum(y > 0 for y in v) == 1 for v in seeds):
+        varying = key in executed.varying
+        if not varying and any(y == 0 for v in seeds for y in v):
+            raise UnsupportedMeasurementError(f"{quantity} {name}: a seed's RMS is zero, so it has no log-slope: "
+                                              f"{seeds} along {axis}")
+        if varying and len(seeds[0]) > 1 and any(sum(y > 0 for y in v) == 1 for v in seeds):
             raise UnsupportedMeasurementError(f"{quantity} {name}: one seed alone is nonzero at a ratio, so the "
                                               f"jackknife leaving it out has no log-slope: {seeds} along {axis}")
-        f = fit(x, seeds, _POWER.get(quantity, 1))
+        f = fit(x, seeds, _POWER.get(quantity, 1), varying)
         if quantity == "forward":
             producer = graph.tensors[name].producer if name in graph.tensors else None
             if producer is not None and producer.param is not None and producer.param.zero_init:
@@ -1111,12 +1150,12 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
         if m is None:
             raise ValueError(f"{quantity} {name}: the derivation has no exponent to compare with")
         if key in unsound:
-            checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), undetermined=(
+            checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), share=f.share, undetermined=(
                 f"its derived exponent rests on rule requirements violated along {axis}, so bounds nothing: "
                 f"{[v.issue for v in unsound[key]]}")))
             continue
         if key in crossed:
-            checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), undetermined=(
+            checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), share=f.share, undetermined=(
                 f"measured across a crossover of its derived exponent, so it has none over ratios {tuple(ratios)}: "
                 f"{'; '.join(map(str, crossed[key]))}")))
             continue
@@ -1128,7 +1167,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                 bound, floor = None, None       # its attained part leads over these ratios: two-sided here
         stated = d.stated + (gradient_regimes if quantity in ("grad", "param") else ())
         checks.append(Check(quantity, name, engine, f.slope, f.se, len(seeds[0]), bound, floor,
-                            stated=tuple(dict.fromkeys(stated))))
+                            stated=tuple(dict.fromkeys(stated)), share=f.share))
     return checks
 
 
@@ -1390,7 +1429,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
     counted = counted_uses(d, optimizer, rank_one_lifts(d, axis, optimizer) if steps == 1 else {})
     eps = None                  # base_eps / T at the first ratio's build, then held (as `measure`'s base seq)
     out, rows = {}, set()
-    flags, residues = _null_flags(d, 1), {}        # the gradients are read at init
+    flags, residues, pooled = _null_flags(d, 1), {}, {}        # the gradients are read at init
     previous_multipliers = dict(_MULTIPLIERS)
     try:
         for ratio in ratios:
@@ -1418,8 +1457,10 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                         recorded[name] = xs
                         if ("forward", name) not in traced.unobservable:
                             acc.setdefault(("forward", name), []).append(_rms(xs))
+                            pooled.setdefault(("forward", name), set()).add((ratio, len(xs)))
                         if ("grad", name) not in traced.unobservable and all(x.grad is not None for x in xs):
                             acc.setdefault(("grad", name), []).append(batch * T * _rms([x.grad for x in xs], xs))
+                            pooled.setdefault(("grad", name), set()).add((ratio, len(xs)))
                     before = {name: [x.detach().clone() for x in xs] for name, xs in recorded.items()}
                     groups = traced.param_groups(model, rules, scale, base_lr, eps, optimizer=optimizer,
                                                  base_betas=base_betas)
@@ -1456,13 +1497,13 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                                 ms = [v for _, v in copies.values()]
                                 if ("param", name) in flags:    # pooled over its live blocks, one copy each
                                     by_block = dict(copies.values())
-                                    if set(by_block) != set(range(len(copies))):
+                                    if None in by_block or len(by_block) != len(copies):
                                         raise UnsupportedMeasurementError(
                                             f"{name}: copies {sorted(copies)} are not one per block of a stack, so its "
                                             "null blocks (`onset.null_blocks`) cannot be left out")
-                                    ms = _live_blocks(("param", name), [by_block[b] for b in range(len(copies))],
-                                                      flags, residues)
+                                    ms = _live_blocks(("param", name), by_block, flags, residues)
                                 acc.setdefault(("param", name), []).append(float(np.mean(ms)))
+                                pooled.setdefault(("param", name), set()).add((ratio, len(ms)))
                         opt.step()
                     changed = [name for name, p in model.named_parameters() if name in held_fixed
                                and not torch.equal(p, held_fixed[name])]
@@ -1481,16 +1522,18 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                         if ("delta", name) not in traced.unobservable:
                             change = _rms([_change(x, y) for x, y in zip(xs, before[name])])
                             acc.setdefault(("delta", name), []).append(change)
+                            pooled.setdefault(("delta", name), set()).add((ratio, len(xs)))
             out[ratio] = {key: tuple(v) for key, v in acc.items()}
     finally:
         _MULTIPLIERS.clear()
         _MULTIPLIERS.update(previous_multipliers)
     first = optimizer if steps == 1 and len(rows) == 1 else None
-    nulls = _cancellations(residues, lambda: _module_measure(
+    nulls = _cancellations(residues, lambda: _module_measure(       # the gradients are read at init: one step
         build, example, traced, d, rules, optimizer, axis, ratios, base_lr=base_lr, base_eps=base_eps,
-        base_betas=base_betas, seeds=1, steps=steps, device=device, stack_sizes=stack_sizes, first_seed=first_seed,
+        base_betas=base_betas, seeds=1, steps=1, device=device, stack_sizes=stack_sizes, first_seed=first_seed,
         init_law=init_law)[1])
-    return out, Executed(tuple(np.log(np.array(ratios, dtype=float))), first, MappingProxyType(nulls))
+    return out, Executed(tuple(np.log(np.array(ratios, dtype=float))), first, MappingProxyType(nulls),
+                         _varying(pooled))
 
 
 def module_conformance(build: Callable, example: Callable, traced, derivation: Derivation, rules: Mapping,
@@ -1598,16 +1641,17 @@ def measured(checks: list[Check]) -> set[tuple[str, str]]:
 
 
 def compare(graph, derivation: Derivation, axis: str, ratios, data, rules=None, *, step: int,
-            first_step: Optimizer | None) -> list[Check]:
+            first_step: Optimizer | None, varying: frozenset = frozenset()) -> list[Check]:
     """`_checks` for another executor's forward / grad / delta RMS ({ratio: {(quantity, name): [value per seed]}}) of
     the change through optimizer step ``step``, and parameter gradients given the rendered ``rules``, against the
     derivation at its own gradient scale; fitted over log ``ratios``. The data must come from passes holding the
     measured step's selections (`HeldSelection`), as `_checks` reads the change rows held. ``first_step``:
-    the executed optimizer where the update compared is the first at the derivation's use counts (`Executed`)."""
+    the executed optimizer where the update compared is the first at the derivation's use counts (`Executed`);
+    ``varying``: the rows whose seed value pools a copy count that changes across the ratios (`Executed.varying`)."""
     params = sorted(name for ratio in ratios for quantity, name in data[ratio] if quantity == "param")
     if params and rules is None:
         raise ValueError(f"compare: parameter rows {params} need the rules' multipliers; pass the rendered rules")
-    executed = Executed(tuple(np.log(np.array(ratios, dtype=float))), first_step)
+    executed = Executed(tuple(np.log(np.array(ratios, dtype=float))), first_step, varying=frozenset(varying))
     return _checks(graph, derivation, rules, axis, ratios, data, derivation.assumptions.gradient_scale, executed,
                    step=step)
 
