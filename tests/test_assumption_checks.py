@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine import ADAM, SHAMPOO, derive_for, validate
+from tensor_engine import ADAM, SHAMPOO, Sphere, derive_for, validate
 from tensor_engine.assumptions import CHECKS, DataLaw
 from tensor_engine.formats import BF16, E4M3
 from tensor_engine.model_zoo import models as M
@@ -174,12 +174,12 @@ def _eigenbasis(dtype):
 def _stored_range(fmt, **stepping):
     def read(monkeypatch):
         model, noise = first_step.adam_mlp(fmt, **stepping)
-        return normal_range(model, noise), set(noise)
+        return normal_range(model), set(noise)
     return read
 
 
-def _detached_slice(**stepping):
-    return lambda monkeypatch: (gradient_free_slice(first_step.detached(ADAM, module=False, **stepping)),
+def _detached_slice(optimizer, **stepping):
+    return lambda monkeypatch: (gradient_free_slice(first_step.detached(optimizer, module=False, **stepping)),
                                 {"qkv.weight"})
 
 
@@ -224,7 +224,8 @@ PLANTED = {
     "row_block_saturation": (_slice(1e-4, 3), _slice(1.0, 10), True),
     "damping_above_roundoff": (_eigenbasis(torch.float32), _eigenbasis(None), True),
     "normal_range": (_stored_range(E4M3, base_lr=1e3), _stored_range(BF16), True),
-    "gradient_free_slice": (_detached_slice(base_weight_decay=0.1), _detached_slice(), True),
+    # a sphere of one radius per matrix rescales the free rows; decoupled decay is set aside (its own rule's)
+    "gradient_free_slice": (_detached_slice(Sphere(ADAM)), _detached_slice(ADAM, base_weight_decay=0.1), True),
     "exact_zero_products": (_zero_products(torch.float16), _zero_products(None), True),
 }
 

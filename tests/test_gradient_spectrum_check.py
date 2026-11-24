@@ -5,6 +5,7 @@ so the null is rounding: an exact rank sits orders of magnitude on its side of i
 holds, fires on a planted violation at exactly the planted sites, and leaves unmeasured what its base build cannot
 read (a counted rank out of reach, a surrogate loss, a gradient that is not rank one)."""
 import math
+from dataclasses import replace
 from fractions import Fraction
 
 import pytest
@@ -21,9 +22,9 @@ from tensor_engine.graph import Graph
 from tensor_engine.model_zoo.models import transformer
 from tensor_engine.newton_schulz import NEWTON_SCHULZ_LINEAR_GAIN, ORTHOGONAL_LINEAR_BRANCH, ROW_BLOCK_SATURATION
 from tensor_engine.update_norms import DENSE_RANK_ONE_FACTOR, Balanced
-from tensor_engine.validate import (ShippedModel, UserModule, _rounding_ratios, capped_rank_gradient,
-                                    dense_rank_one_factor, full_rank_gradient, orthogonal_linear_branch,
-                                    rank_one_gradient, row_block_saturation)
+from tensor_engine.validate import (NO_COPY, ShippedModel, UserModule, _rounding_ratios, _second_at_floor,
+                                    capped_rank_gradient, dense_rank_one_factor, full_rank_gradient,
+                                    orthogonal_linear_branch, rank_one_gradient, row_block_saturation)
 from tests.derivation_grid import BASE
 from tests.test_gradient_checks import Edited, _dense_mlp
 from tests.test_grown_map import _branch
@@ -198,3 +199,46 @@ def test_a_surrogate_loss_leaves_every_spectrum_unmeasured():
 def test_a_model_stating_none_reads_nothing(check):
     found = check(ShippedModel(derive_for(_dense_mlp(), ADAM), ADAM, NARROW))
     assert not found.margins and not found.unmeasured and not found.confirmed
+
+
+LINEAR_SIZES = {"in": 8, "d": 4, "out": 4, **FUSED}
+STATING = [(full_rank_gradient, _dense_mlp, SHAMPOO, NARROW, {"W_in", "W_out"}),
+           (rank_one_gradient, _dense_mlp, RANK_ONE, NARROW, {"W_in", "W_out"}),
+           (dense_rank_one_factor, _dense_mlp, BALANCED_ONE, NARROW, {"W_in", "W_out"}),
+           (orthogonal_linear_branch, fused_attention_graph, LINEAR, LINEAR_SIZES, {"W_qkv"})]
+
+
+def _zeroed(model):
+    """Every parameter zero: every gradient is exactly zero."""
+    for p in model.params.values():
+        p.zero_()
+
+
+@pytest.mark.parametrize("check, graph, optimizer, base, sites", STATING, ids=lambda c: getattr(c, "__name__", ""))
+def test_no_stored_copy_is_unmeasured_not_confirmed(check, graph, optimizer, base, sites, monkeypatch):
+    monkeypatch.setattr(ShippedModel, "_stored", staticmethod(lambda model, params: dict.fromkeys(params, [])))
+    found = check(_shipped(graph(), optimizer, base, batch=1, seq=1))
+    assert not found.margins and set(found.unmeasured) == sites and set(found.unmeasured.values()) == {NO_COPY}
+
+
+@pytest.mark.parametrize("check, graph, optimizer, base, sites", STATING[2:], ids=["factors", "linear"])
+def test_a_zero_gradient_is_unmeasured_not_a_nan_refutation(check, graph, optimizer, base, sites):
+    found = check(_shipped(graph(), optimizer, base, batch=1, seq=1, edit=_zeroed))
+    assert not found.margins and set(found.unmeasured) == sites
+    assert all("its gradient is zero" in why for why in found.unmeasured.values())
+
+
+def test_a_zero_fused_gradient_has_no_slice_share():
+    found = row_block_saturation(replace(banded(), edit=lambda model: model.params["W_in__0"].zero_()))
+    assert not found.margins and "its gradient is zero" in found.unmeasured["W_f"]
+
+
+def test_the_second_singular_value_above_a_zero_floor_refutes_and_one_row_has_none():
+    """Equal float64 and float32 passes give a zero rounding floor: any nonzero s2 is above it. A single row has no
+    second singular value to read."""
+    eye = torch.eye(2, dtype=torch.float64)
+    margin, why = _second_at_floor("W", [("W__0", eye, eye.float())], None)
+    assert margin == 0 and why == "W__0: its second singular value 1 is above its rounding floor 0"
+    row = torch.ones(1, 4, dtype=torch.float64)
+    assert _second_at_floor("W", [("W__0", row, row.float())], None) == \
+        "W__0: a (1, 4) matrix has no second singular value"

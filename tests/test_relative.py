@@ -128,7 +128,7 @@ def _relative_changes(model, opt, inputs, loss):
         opt.step()
         for group, params0 in zip(opt.param_groups, before):
             for p, p0 in zip(group["params"], params0 if group["transform"].weight_relative else ()):
-                members, rows = opt._members(group, p)
+                members, rows = opt.members(group, p)
                 for w0, w1 in zip(p0.reshape(members, rows, -1), p.detach().reshape(members, rows, -1)):
                     ratios.append((_rms(w1 - w0) / (group["lr"] * _rms(w0)), group["name"]))
     return ratios

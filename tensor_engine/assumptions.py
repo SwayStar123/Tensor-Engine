@@ -169,8 +169,8 @@ class Rung(Choice):
 
 class Unverifiable(Choice):
     """Why no finite check on the user's model establishes a stated assumption (`Stated.unverifiable`). A statement
-    several block (a check's remainder: other sizes, steps and rows) carries the first that applies: LIMIT, TRAINING,
-    UNSAMPLED."""
+    that several of these block (a check's remainder: other sizes, steps and rows) carries the first that applies:
+    LIMIT, TRAINING, UNSAMPLED."""
     LIMIT = "limit"             # a limit, rate or size-uniform constant along a scaling axis: no finite build bounds it
     UNSAMPLED = "unsampled"     # every input, row or the data law: executions only sample them
     TRAINING = "training"       # every step, a trajectory or a long-run state: a check runs a few steps
