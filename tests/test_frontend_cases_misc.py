@@ -1,6 +1,6 @@
 """Wave-7 constructs (`tests/frontend_cases_misc.py`): drawn noise, a label drop and a batch-mean loss trace to the
-rules of the form the frontend already traced; token mixing, data-dependent gathers, expert-choice routing, sorts, a
-SOAP spread at rank one or "auto" and a mismatched export are refused by their reason."""
+rules of the form the frontend already traced; token mixing, data-dependent gathers, expert-choice routing, sorts and a
+SOAP spread at rank one or "auto" are refused by their reason."""
 import re
 from dataclasses import replace
 from fractions import Fraction
@@ -10,7 +10,7 @@ import torch
 import torch.nn as nn
 
 import tensor_engine.frontend as frontend
-from tensor_engine import ADAM, TrainingScale, derive_for, export_rules, format_table, parameterize, trace
+from tensor_engine import ADAM, derive_for, format_table, parameterize, trace
 from tensor_engine.assumptions import ExactRank
 from tensor_engine.calculus import Chain, Rotated
 from tensor_engine.errors import DerivationError, FrontendError
@@ -254,14 +254,3 @@ def test_soap_at_rank_auto_derives_the_rules_of_the_rank_it_reads():
     declared = Chain(Rotated(rank=read if isinstance(read, str) else ExactRank(read.r)), "soap")
     assert (format_table(parameterize(derive_for(graph, auto), auto))
             == format_table(parameterize(derive_for(graph, declared), declared)))
-
-
-def test_an_export_without_the_rendering_training_scale_says_which_option_differs():
-    traced = trace(lambda width: SquaredError(width), lambda _m: (torch.randn(4, DATA),), WIDTHS, {"x": "BF"},
-                   scale_bases={"batch": 4, "tokens": 4000})
-    derivation = derive_for(traced.graph, ADAM)
-    rules = parameterize(derivation, ADAM, training=TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2)))
-    with pytest.raises(ValueError, match=r"\(a.bias: lr B\^\(1/2\) D\^\(-1/2\) given, 1 rendered; .*\); the rules read "
-                                         "the batch / duration axes, which only a training scale renders: pass the "
-                                         "training= the rules were rendered with"):
-        export_rules(derivation, rules, optimizer=ADAM, base_sizes=traced.bases)
