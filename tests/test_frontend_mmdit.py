@@ -179,6 +179,28 @@ def test_unpatchify_executes_at_other_extents(spelling):
         _check_graph(traced, model, inputs, gm, _exact_record(gm, inputs), None)
 
 
+class _Split(nn.Module):
+    def __init__(self, width, split):
+        super().__init__()
+        self.split = split
+        self.proj = nn.Linear(4, width)
+        self.out = nn.Linear(width, 3)
+
+    def forward(self, x):
+        y = self.proj(x)
+        return self.out(self.split(y, (y.shape[0], y.shape[1], 2, y.shape[2] // 2)).flatten(2))
+
+
+@pytest.mark.parametrize("keyword", [lambda y, shape: y.reshape(shape=shape), lambda y, shape: y.view(size=shape)],
+                         ids=["reshape", "view"])
+def test_shape_passed_by_keyword_is_the_positional_one(keyword):
+    graphs = [trace(lambda width: _Split(width, split), lambda m: (torch.randn(2, 5, 4),), WIDTHS, {"x": "BTF"}).graph
+              for split in (keyword, lambda y, shape: y.reshape(shape))]
+    kinds = [[op.kind for op in graph.ops] for graph in graphs]
+    assert kinds[0] == kinds[1] and kinds[0].count("reshape") == 2
+    assert _rules(graphs[0]) == _rules(graphs[1])
+
+
 class _Residual(nn.Module):
     def __init__(self, width):
         super().__init__()

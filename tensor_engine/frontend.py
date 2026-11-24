@@ -6543,7 +6543,7 @@ class _Builder:
         if self.shapes(n) == self.shapes(n.args[0]) and x.physical_axes is None \
                 and x.part_roles() == x.storage_axes:
             return x                            # the identity, e.g. flattened token rows flattened again
-        shape_args = n.args[1:] or (n.kwargs["shape"],)
+        shape_args = n.args[1:] or tuple(n.kwargs[key] for key in ("shape", "size") if key in n.kwargs)
         if len(shape_args) == 1 and isinstance(shape_args[0], fx.Node) and shape_args[0].target is torch.Size:
             shape_args = shape_args[0].args     # a torch.Size built from sizes, e.g. x.size()[:-1] + (n,)
         if len(shape_args) == 1 and isinstance(shape_args[0], (tuple, list)):

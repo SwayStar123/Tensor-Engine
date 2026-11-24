@@ -2068,4 +2068,4 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **SD3 MMDiT traces (2026-11-24).** diffusers' `SD3Transformer2DModel` traces, derives and lints at a fixed depth: a
   token-order recorded layout regroups its features (the head split after an adaLN broadcast), `reshape(shape=...)`, a
   recorded layout's permutation may reorder features (the unpatchify), stack paths under a `__getattr__` parent.
-  Stacks refuse a second carried value and a deeper build that changes a base block (both derived silently before).
+  Stacks refuse a second carried value (derived silently before) and name a deeper build that changes a base block.
