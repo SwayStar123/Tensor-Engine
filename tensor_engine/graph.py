@@ -478,7 +478,8 @@ class Graph:
         """Mark a tensor as feeding a loss (e.g. cross-entropy), averaged over its positions (`solve.mean_shares`).
         ``denominator``: how the count the loss further divides each position's sum by scales, relative to the base
         (``Mono.of(width=1)`` for a mean over a width-sized dim, ONE for a sum or a fixed count). The backward seed
-        is its inverse per entry; undeclared, it is ONE and stated where the input grows (`UNIT_LOSS_GRADIENT`)."""
+        is its inverse per entry (`solve._backward_sweep`); undeclared, a fixed count stated where the input grows
+        (`UNIT_LOSS_GRADIENT`)."""
         from .primitives.base import read_pairs
         self.loss_inputs.append(logits)
         if denominator is not None:

@@ -1527,6 +1527,9 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
     if len(graph.loss_inputs) != 1:
         raise FirstStepRefused("first-step coefficients of a graph with several loss inputs")
     (t,) = graph.loss_inputs
+    if graph.loss_denominators.get(t.name, ONE).axes:
+        raise FirstStepRefused(f"first-step coefficients of loss input {t.name} under a growing declared reduction "
+                               "denominator: the cross-entropy gradient law reads a unit seed")
     if pairwise_contractions(t):
         raise FirstStepRefused(f"first-step coefficients of the pairwise (query, key) loss input {t.name}: its "
                                "cross-entropy over the keys has no derived gradient law")

@@ -1121,6 +1121,8 @@ class LimitModel:
             raise ValueError("position weights apply to the cross-entropy seed, not to explicit loss gradients")
         seeds, counts = [], set()
         for t in self.graph.loss_inputs:
+            if t.name in self.graph.loss_denominators and self.graph.loss_denominators[t.name].axes:
+                raise LimitRefusal(f"{t.name}: the limit's cross-entropy seed has no growing reduction denominator")
             node = self.values[(t.name, self._final_layer(t))]
             lead = node.value.lead
             if lead is not None and lead > 0:

@@ -196,6 +196,8 @@ def _readout(graph) -> Op:
     if len(graph.loss_inputs) != 1:
         raise LimitRefusal(f"{len(graph.loss_inputs)} loss inputs: the limit readout reads one")
     (t,) = graph.loss_inputs
+    if t.name in graph.loss_denominators and graph.loss_denominators[t.name].axes:
+        raise LimitRefusal(f"{t.name}: the limit readout's cross-entropy has no growing reduction denominator")
     op = t.producer
     if op is None or op.param is None or not executes_plain_linear(op):
         raise LimitRefusal(f"the loss input {t.name} is not a plain linear readout's output: the class contractions of the "

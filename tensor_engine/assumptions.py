@@ -870,11 +870,9 @@ ONSET_EPS_SCHEDULE = Stated(
 
 UNIT_LOSS_GRADIENT = Stated(
     "unit loss gradient per coordinate",
-    "the loss's input gradient is Theta(1) per coordinate (`Graph.loss`): its per-entry derivative is Theta(1) "
-    "(cross-entropy over a scaled class dim is RMS classes^-1/2, l1 at most 2) and its reduction divides each "
-    "position's sum by a count fixed along every axis (a sum, or a fixed reference count); declare another "
-    "reduction's denominator with `Graph.loss(t, denominator=)` or `trace(loss_denominator=)`, e.g. "
-    "Mono.of(width=1) for a mean over a width-sized dim")
+    "the loss's input gradient is Theta(1) per coordinate: its per-entry derivative is Theta(1) (cross-entropy over a "
+    "scaled class dim is RMS classes^-1/2, l1 at most 2) and it divides each position's sum by a fixed count; a mean "
+    "over a grown dim is declared with `Graph.loss(t, denominator=)` or `trace(loss_denominator=)`")
 
 LOSS_ENTRY_GRADIENT = Stated(
     "unit loss gradient per entry",

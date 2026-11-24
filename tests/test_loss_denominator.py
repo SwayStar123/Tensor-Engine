@@ -5,6 +5,9 @@ from torch import nn
 
 from tensor_engine import SGD, EngineOptimizer, Graph, Mono, derive_for, parameterize, trace, validate
 from tensor_engine.assumptions import LOSS_ENTRY_GRADIENT, UNIT_LOSS_GRADIENT
+from tensor_engine.errors import FirstStepRefused
+from tensor_engine.step_constants import step_constants
+from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
 
 BASE, TARGET = 4, 64
 
@@ -60,7 +63,7 @@ def test_mean_and_fixed_count_reductions_transfer_to_the_same_update():
     x, y = torch.randn(16, 8, dtype=torch.float64), torch.randn(16, TARGET, dtype=torch.float64)
     after_mean, lr_mean = _stepped(*mean, state, lambda out, y: (out - y).square().mean(), x, y)
     after_fixed, lr_fixed = _stepped(*fixed, state, lambda out, y: (out - y).square().sum(-1).mean() / BASE, x, y)
-    assert [a / b for a, b in zip(lr_fixed, lr_mean)] == [BASE / TARGET] * len(lr_mean)
+    assert [a / b for a, b in zip(lr_fixed, lr_mean)] == pytest.approx([BASE / TARGET] * len(lr_mean), rel=1e-12)
     for name, value in after_mean.items():
         assert not torch.equal(value, state[name]), name
         torch.testing.assert_close(after_fixed[name], value, rtol=1e-12, atol=0)
@@ -94,3 +97,16 @@ def test_graph_conformance_measures_the_declared_reduction():
     grads = [{c.name: c.engine for c in checks if c.quantity == "grad"} for checks in (undeclared, declared)]
     assert grads[1] == pytest.approx({name: e - 1 for name, e in grads[0].items()}), grads
     assert not validate.misses(undeclared, validate.SMALL_SIZES) and not validate.misses(declared, validate.SMALL_SIZES)
+
+
+def test_a_growing_denominator_is_refused_where_a_unit_seed_is_read():
+    """The first-step law reads cross-entropy's unit seed; the mean loss needs the run's ratios for a growing one."""
+    graph = _hand_built(Mono.of(width=1))
+    derivation = derive_for(graph, SGD)
+    model = GraphModel(graph, derivation, parameterize(derivation, SGD), Shape({"in": 8, "hidden": 8, "out": 4},
+                                                                              AxisRatios({}), {}))
+    with pytest.raises(FirstStepRefused, match="growing declared reduction denominator"):
+        step_constants(model, SGD, betas=(0.9, 0.99))
+    logits, _ = model(None, inputs={"x": torch.randn(2, 1, 8)})
+    with pytest.raises(ValueError, match="pass the run's axis ratios"):
+        validate.mean_loss(graph, logits, None, 2)

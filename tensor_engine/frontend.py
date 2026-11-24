@@ -1155,9 +1155,7 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
 
     ``probe_loss`` enables finite-size P_eff diagnostics for the supplied examples and loss.
 
-    The first returned tensor feeds the loss, averaged over its positions; ``loss_denominator`` declares how the count
-    the trainer further divides it by scales (`Graph.loss`), e.g. ``Mono.of(width=1)`` for a mean over a width-sized
-    output dim.
+    The first returned tensor feeds the loss; ``loss_denominator`` is its reduction's (`Graph.loss`).
 
     The trace runs under `_fixed_rng`: each parameter's base init std (the user's base constant) is the sample std of
     one seed-0 draw (relative error about 1/sqrt(2 numel)), the same in every process. The base build is redrawn under
