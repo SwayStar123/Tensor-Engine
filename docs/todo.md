@@ -205,8 +205,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 - **Checker estimator follow-ups (findings 2026-11-24).** `experiments/coord_check_axes.py` still gates the mean of
   per-seed log-slopes (the biased estimator `validate.fit` dropped); the fuzzer's band (0.23) was calibrated on the old
-  per-seed statistic: recalibrate (`tests/test_fuzz_gate.py` slow). Seed counts set by the old se's power rule may sit
-  a seed short (`test_recurrence` `BETA_SEEDS`: needs 34, runs 33).
+  per-seed statistic: recalibrate (`tests/test_fuzz_gate.py` slow). The jackknife's se is larger on skewed seeds, so
+  seed counts set by the old se's power rule now sit short (k se 0.01-0.09 over the allowance): `test_recurrence`
+  `BETA_SEEDS`; conformance cases feature_reduce, score_bias, spatial_transform, stop_gradient (width), hyper_residual
+  (width, `S_pre`); `test_frontend_fixed_node_map_conformance`, `test_frontend_integer_power_conformance[3]`, the
+  `exp` sub-Gaussian width tests (its v = 9 detector at 3.0 no longer fires). Re-run each power rule and raise the
+  counts; the hyper_residual case's lower deviations on `W_pre` / `S_pre` along depth may go stale.
 - **Totality classifier, latent holes (#243 review; no shipped claim hits them).** An alias in an equation's codomain
   is not unfolded; `indexBinder` runs before the proof-carrying tests (a function into `Fin m` skips them); library
   classes such as `[Unique (Fin n)]` read as domains; an unused compound binder (`Fin n × ℝ`) is not an index.

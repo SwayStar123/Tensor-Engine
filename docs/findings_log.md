@@ -17,6 +17,18 @@ measured on the shipped release path, 16 seeds, depths 4..32: bulk and pooled L^
 - Moved: bound marks only (`grad` of the mixing `upper`, `unattained_grads`); no rule, gradient or change exponent.
 - Open (todo, "Frontier primitives"): the exponent itself; the coherent training reading (L^0) and the width axis are
   unmeasured.
+## 2026-11-24 — Pooled parameter rows averaged blocks the derivation calls null
+
+The second cause of V4.1's `alpha_pre` depth row (previous entry): its pooled mean square averaged block 0, whose
+pre-gate gradient cancels (the block reads exact copies: `onset.block_null`), adding about +0.2 over depths 2 to 8
+(the law's own model with block 0 zero read −1.80 through the new `fit`, −1.40 through the old). Both executors now
+pool a parameter's row over the blocks the derivation leaves live at the measured pass (`onset.null_blocks`: per
+block of `_blocks`, the last standing for every later one; at later steps `invariant_layers`), and check each one left
+out: re-measured in float64, its RMS over the live blocks' must be at most √eps64 (measured 2e-12 to 1.2e-11 on the
+mHC graph and the traced mHC module), else measurement raises. Extending the same per-block reading to tensor
+gradients failed that check: at mHC's first block the mixing B's gradient is live (1.3 to 1.6 of the live blocks'),
+the copy invariance only zeroing its projection onto the Sinkhorn tangent, so tensor rows stay pooled.
+
 ## 2026-11-24 — The conformance slope moved with the entries a seed averages over
 
 V4.1's `('depth', 'param', 'enc.0.attn.hc.alpha_pre')` row read −1.05 against the engine's −2, which holds per block

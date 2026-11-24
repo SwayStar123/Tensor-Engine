@@ -47,7 +47,7 @@ from .exponents import ONE, Mono, is_mono
 from .init_law import InitLaw
 from .lipschitz import layout_of
 from .liveness import Liveness, Unexecuted, executed, liveness
-from .onset import gradient_tracked, onset
+from .onset import gradient_tracked, invariant_layers, null_blocks, onset, zero_init_params
 from .param_geometry import LOOKUP_ENCODINGS, ParamGeometry, is_lookup_input
 from .parameterization import Gauge, MultiplierFree, parameterize
 from .primitives import of
@@ -434,6 +434,57 @@ def _rms(xs, likes=None) -> float:
     return math.sqrt(float(np.mean([ms(x, y) for x, y in zip(xs, xs if likes is None else likes)])))
 
 
+def _null_flags(d: Derivation, step: int) -> dict[tuple[str, str], tuple[bool, ...]]:
+    """Per parameter row, whether its gradient cancels at each block (the last: every later one) at the measured
+    ``step``'s pass: at init `onset.null_blocks`; later only a parameter the loss ignores there at every step
+    (`onset.invariant_layers`)."""
+    if step == 1:
+        return null_blocks(d.graph, zero_init_params(d))
+    return {("param", p): found.layers for p, found in invariant_layers(d.graph).items()
+            if any(found.layers) and not all(found.layers)}
+
+
+def _live_blocks(key, per_block: Sequence[float], flags, residues: dict) -> list[float]:
+    """The mean squares of ``key``'s live blocks (``flags``: `_null_flags`); each null block's RMS relative to theirs
+    goes into ``residues`` under (*key, block), the largest over seeds and ratios."""
+    null = flags.get(key)
+    if null is None or len(per_block) < 2:
+        return list(per_block)
+    dead = [null[min(b, len(null) - 1)] for b in range(len(per_block))]
+    live = [v for v, null_here in zip(per_block, dead) if not null_here]
+    if not live:
+        raise ValueError(f"{key}: the derivation calls every executed block null {null}")
+    scale = float(np.mean(live))
+    for b, v in enumerate(per_block):
+        if dead[b]:
+            residue = math.sqrt(v / scale) if scale > 0 else math.inf if v > 0 else 0.0
+            residues[(*key, b)] = max(residues.get((*key, b), 0.0), residue)
+    return live
+
+
+# A cancellation leaves a float64 residue of order eps64 relative to its terms, a live block a value of order the live
+# blocks': the geometric middle, for terms within a few orders of the live blocks' scale.
+NULL_RESIDUE = math.sqrt(torch.finfo(torch.float64).eps)
+
+
+def _cancellations(residues: dict, rerun: Callable[[], "Executed"]) -> dict:
+    """``residues`` (`_live_blocks`) checked to be cancellations: in float64 (else ``rerun``, re-measured there, gives
+    them), each at most `NULL_RESIDUE`; a larger one is a block the derivation wrongly calls null, and raises."""
+    if not residues:
+        return {}
+    if torch.get_default_dtype() != torch.float64:
+        previous = torch.get_default_dtype()
+        torch.set_default_dtype(torch.float64)
+        try:
+            return rerun().nulls
+        finally:
+            torch.set_default_dtype(previous)
+    if live := {key: value for key, value in residues.items() if not value <= NULL_RESIDUE}:
+        raise ValueError(f"blocks the derivation calls null (a cancellation at that block's copies) measure live, RMS "
+                         f"over the live blocks' in float64 above {NULL_RESIDUE:.1e}: {live}")
+    return residues
+
+
 def _change(after, before):
     """``after - before`` with -inf where either is -inf (`_rms` leaves those out): a key mask's masked scores do not
     move, and ``-inf - -inf`` would be NaN. (Other -inf tensors are left out the same way.)"""
@@ -785,6 +836,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                              f"added {sorted(map(str, rules.keys() - rendered))}")
     out, executed = {}, {}
     earliest = earliest_layer(graph)
+    flags, residues = _null_flags(d, step), {}
     for ratio in ratios:
         shape = Shape(base, _ratios(axis, ratio), base_depth)
         T = executed[ratio] = _positions(seq, positions, shape.ratios)
@@ -830,11 +882,13 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                         rms = (_first_nonzero([_rms([x.grad], [x]) for x in xs]) if name in earliest
                                else _rms([x.grad for x in xs], xs))
                         acc.setdefault(("grad", name), []).append(count * rms)
-                layers: dict[str, list[float]] = {}     # a block parameter's mean square per layer: averaged, or the earliest
+                layers: dict[str, dict[int, float]] = {}    # a block parameter's mean square per layer
                 for key, p in model.params.items():
                     if p.grad is not None:
-                        layers.setdefault(key.rsplit("__", 1)[0], []).append(p.grad.pow(2).mean().item())
-                for name, ms in layers.items():
+                        name, layer = key.rsplit("__", 1)
+                        layers.setdefault(name, {})[int(layer)] = p.grad.pow(2).mean().item()
+                for name, by_layer in layers.items():   # the live layers' average, or the earliest
+                    ms = _live_blocks(("param", name), [by_layer[k] for k in sorted(by_layer)], flags, residues)
                     acc.setdefault(("param", name), []).append(float(_first_nonzero(ms) if name in earliest else np.mean(ms)))
                 before = {n: [x.detach().clone() for x in xs] for n, xs in rec.items()}
                 opt.step()
@@ -851,7 +905,11 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     x = np.log(np.array(ratios, dtype=float))
     if positions.get(axis) != 0:   # the executed (rounded) positions, in units of the axis
         x = np.log(np.array([executed[r] for r in ratios], dtype=float)) / float(positions.get(axis))
-    return d, rules, out, Executed(tuple(x), first)
+    nulls = _cancellations(residues, lambda: measure(
+        graph, optimizer, axis, ratios, base, base_depth, seq=seq, batch=batch, base_lr=base_lr, base_eps=base_eps,
+        base_betas=base_betas, seeds=1, derivation=d, positions=positions, gauge=gauge, edit_rules=edit_rules,
+        step=step, seed_offset=seed_offset, init_law=init_law)[3])
+    return d, rules, out, Executed(tuple(x), first, MappingProxyType(nulls))
 
 
 def earliest_layer(graph) -> frozenset[str]:
@@ -880,6 +938,9 @@ class Executed:
     positions growing along the axis; `bounds.rank_one_lifts` reads each parameter's `ParamGeometry.uses`)."""
     x: tuple[float, ...]
     first_step: Optimizer | None
+    # per (quantity, name, block) left out of its pooled row as null (`_null_flags`): its float64 RMS over the live
+    # blocks', checked a cancellation (`_cancellations`)
+    nulls: Mapping[tuple[str, str, int], float] = MappingProxyType({})
 
 
 def conformance(graph, optimizer, axis: str, ratios=DEFAULT_RATIOS, base: dict | None = None,
@@ -1329,6 +1390,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
     counted = counted_uses(d, optimizer, rank_one_lifts(d, axis, optimizer) if steps == 1 else {})
     eps = None                  # base_eps / T at the first ratio's build, then held (as `measure`'s base seq)
     out, rows = {}, set()
+    flags, residues = _null_flags(d, 1), {}        # the gradients are read at init
     previous_multipliers = dict(_MULTIPLIERS)
     try:
         for ratio in ratios:
@@ -1382,12 +1444,24 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                                                lambda dim: round(dim.base_size * dim.size.value(ratios_now)),
                                                first=False)
                         if step == 0:
-                            layers: dict[str, list[float]] = {}     # per engine parameter, averaged per seed
+                            # per engine parameter, its copies' mean squares by executed stack block (None outside)
+                            layers: dict[str, dict] = {}
                             for torch_name, p in model.named_parameters():
                                 if p.grad is not None and traced.engine_name(torch_name) not in d.unstepped:
-                                    layers.setdefault(traced.engine_name(torch_name), []).append(
-                                        p.grad.pow(2).mean().item())
-                            for name, ms in layers.items():
+                                    member = stack_member(traced.stack_outside, torch_name)
+                                    block = None if member is None else stepper.blocks[member[0]].index(member[1])
+                                    layers.setdefault(traced.engine_name(torch_name), {})[torch_name] = (
+                                        block, p.grad.pow(2).mean().item())
+                            for name, copies in layers.items():
+                                ms = [v for _, v in copies.values()]
+                                if ("param", name) in flags:    # pooled over its live blocks, one copy each
+                                    by_block = dict(copies.values())
+                                    if set(by_block) != set(range(len(copies))):
+                                        raise UnsupportedMeasurementError(
+                                            f"{name}: copies {sorted(copies)} are not one per block of a stack, so its "
+                                            "null blocks (`onset.null_blocks`) cannot be left out")
+                                    ms = _live_blocks(("param", name), [by_block[b] for b in range(len(copies))],
+                                                      flags, residues)
                                 acc.setdefault(("param", name), []).append(float(np.mean(ms)))
                         opt.step()
                     changed = [name for name, p in model.named_parameters() if name in held_fixed
@@ -1412,7 +1486,11 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
         _MULTIPLIERS.clear()
         _MULTIPLIERS.update(previous_multipliers)
     first = optimizer if steps == 1 and len(rows) == 1 else None
-    return out, Executed(tuple(np.log(np.array(ratios, dtype=float))), first)
+    nulls = _cancellations(residues, lambda: _module_measure(
+        build, example, traced, d, rules, optimizer, axis, ratios, base_lr=base_lr, base_eps=base_eps,
+        base_betas=base_betas, seeds=1, steps=steps, device=device, stack_sizes=stack_sizes, first_seed=first_seed,
+        init_law=init_law)[1])
+    return out, Executed(tuple(np.log(np.array(ratios, dtype=float))), first, MappingProxyType(nulls))
 
 
 def module_conformance(build: Callable, example: Callable, traced, derivation: Derivation, rules: Mapping,
