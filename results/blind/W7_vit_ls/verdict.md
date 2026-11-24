@@ -23,6 +23,6 @@ Engine frozen at `36fae2e31` (origin/master (36fae2e)). Cells: 220 (AGREE 202, D
 | `patch_embed.weight / eps_init / depth` | 0 | -1/2 | blind | medium | /G/_F vs depth: step 1 -0.482 +- 0.015, step 2 -0.376 +- 0.016, step 4 -0.215 +- 0.020, step 8 -0.159 +- 0.024 | N3 |
 | `patch_embed.bias / eps_init / depth` | 0 | -1/2 | blind | medium | rms bias grad vs depth: step 1 -0.497 +- 0.030, step 2 -0.386 +- 0.026, step 4 -0.203 +- 0.032, step 8 -0.159 +- 0.037 | N3 |
 
-Measurement audit of agreed cells: CONVENTION 1, FALSIFIED 7, HOLDS 18, INCONCLUSIVE 1.
+Measurement audit of agreed cells: FALSIFIED 5, HOLDS 19, INCONCLUSIVE 3.
 
 Classes: N1 = eps at init where two backward paths cancel at the init state (the gradient is read at the larger path); N2 = SOAP sizes a fused matrix's eps on its smallest row block (Rotated declares no row-block share); N3 = eps_init along depth of a pre-stack parameter the loss reads only through the blocks (class-token read); B2 = eps_trained: the engine's one eps is the first steps' (stated: eps below the trained gradient); EQ = exact symmetry or zero-gradient parameter: same function; CV = convention: a fused tensor whose row blocks have different gradient scales; W = engine right, blind solver wrong.

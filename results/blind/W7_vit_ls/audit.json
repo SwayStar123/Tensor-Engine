@@ -1,0 +1,274 @@
+{
+ "cells": [
+  {
+   "id": "blocks.*.mlp.fc2.bias|lr|width",
+   "claimed": "1/2",
+   "verdict": "FALSIFIED",
+   "supported": "0",
+   "measured": "fc2-output change per step +0.50+-0.00 (init), +0.58+-0.03 (t30), +0.69+-0.07 (t100); bias size +0.43+-0.02",
+   "confidence": "high",
+   "why": "The AdamW update moves each bias coordinate by about lr, so the claimed lr makes the branch change grow like sqrt(n) and the trained bias grows with width. It is also inconsistent with proj.bias, which plays the same role and is claimed at 0.",
+   "control": true
+  },
+  {
+   "id": "blocks.*.mlp.fc1.bias|eps_init|width",
+   "claimed": "-1/2",
+   "verdict": "FALSIFIED",
+   "supported": "-1",
+   "measured": "-1.03+-0.05 (step 1); -0.96+-0.04 (long run)",
+   "confidence": "high",
+   "why": "At init the per-coordinate gradient is gelu' times fc2^T delta, about 1/n, like every other bias. Measured -1 at step 1, clearly separated from -1/2.",
+   "control": true
+  },
+  {
+   "id": "blocks.*.mlp.fc1.bias|eps_trained|width",
+   "claimed": "-1",
+   "verdict": "HOLDS",
+   "supported": "-1",
+   "measured": "-0.93+-0.04 (t31); -0.98+-0.06 (t101)",
+   "confidence": "medium",
+   "why": "The trained per-coordinate gradient stays at about 1/n. Clearly separated from -1/2.",
+   "control": false
+  },
+  {
+   "id": "blocks.*.mlp.fc1.weight|wd|depth",
+   "claimed": "-1/2",
+   "verdict": "FALSIFIED",
+   "supported": "0",
+   "measured": "decay/update ratio slope -0.64+-0.02 under the claimed scaling (fc2.weight comparator at wd 0: -0.02+-0.03)",
+   "confidence": "high",
+   "why": "Neither the decay effect lr*wd*Wx nor the update effect lr*Ux depends on L, because lr is 0 in depth and the input is LayerNorm output. The ratio falls like L^-1/2 under the claim, so wd should be L^0, as for fc2.",
+   "control": true
+  },
+  {
+   "id": "blocks.*.mlp.fc2.weight|wd|depth",
+   "claimed": "0",
+   "verdict": "HOLDS",
+   "supported": "0",
+   "measured": "-0.02+-0.03",
+   "confidence": "high",
+   "why": "The decay/update ratio is flat in depth. Alternatives of +-1/2 would give +-0.5.",
+   "control": false
+  },
+  {
+   "id": "blocks.*.ls1.gamma|init_std|depth",
+   "claimed": "-1",
+   "verdict": "HOLDS",
+   "supported": "-1",
+   "measured": "per-block stream change at init -1.02+-0.01",
+   "confidence": "high",
+   "why": "Each block changes the stream by Theta(1/L) at init. A constant LayerScale would give slope 0.",
+   "control": false
+  },
+  {
+   "id": "blocks.*.ls1.gamma|lr|depth",
+   "claimed": "-1",
+   "verdict": "HOLDS",
+   "supported": "-1",
+   "measured": "LayerScale output change per step -1.02+-0.03 (init), -1.08+-0.03 (t30)",
+   "confidence": "high",
+   "why": "The AdamW step moves gamma by about lr, so lr ~ 1/L keeps each block's change at 1/L. An lr exponent of 0 would give slope 0.",
+   "control": false
+  },
+  {
+   "id": "blocks.*.ls2.gamma|wd|depth",
+   "claimed": "1",
+   "verdict": "HOLDS",
+   "supported": "1",
+   "measured": "decay/update ratio +0.16+-0.06 (ls1: -0.03+-0.01)",
+   "confidence": "medium",
+   "why": "Decay effect over update effect is about wd*gamma ~ wd/L, which is flat when wd ~ L. A wd exponent of 0 would give -1.",
+   "control": false
+  },
+  {
+   "id": "blocks.*.ls1.gamma|eps_trained|width",
+   "claimed": "-1",
+   "verdict": "FALSIFIED",
+   "supported": "about -3/4 (measured)",
+   "measured": "-0.74+-0.03 (t31); -0.69+-0.06 (t101); step 1: -1.04+-0.04",
+   "confidence": "low",
+   "why": "After training, the gain gradient (stream gradient times aligned branch output) falls more slowly than 1/n, at the same rate in both training lengths. I have no clean theoretical exponent, and the long run is confounded by loss that changes with size.",
+   "control": false
+  },
+  {
+   "id": "norm.weight|eps_trained|width",
+   "claimed": "-1",
+   "verdict": "FALSIFIED",
+   "supported": "about -3/4 (measured)",
+   "measured": "-0.81+-0.04 (t31); -0.77+-0.03 (t101, local slopes -0.77,-0.75,-0.77,-0.80)",
+   "confidence": "low",
+   "why": "The step-1 slope is -1.00, but the trained gain gradient is steady at about -0.78 across five width doublings, while norm.bias stays at -1. The exponent is empirical, not derived.",
+   "control": false
+  },
+  {
+   "id": "norm.bias|eps_trained|width",
+   "claimed": "-1",
+   "verdict": "HOLDS",
+   "supported": "-1",
+   "measured": "-0.99+-0.02 (t31)",
+   "confidence": "high",
+   "why": "The bias gradient equals the stream gradient, about 1/n, before and after training.",
+   "control": false
+  },
+  {
+   "id": "head.weight|init_std|width",
+   "claimed": "-1",
+   "verdict": "HOLDS",
+   "supported": "-1",
+   "measured": "init logits -0.57+-0.09, after training flat (+0.01 at t10); alternative -1/2: trained logits +0.30+-0.03 (t10)",
+   "confidence": "medium",
+   "why": "Init std n^-1/2 is stable at init but logits then grow with width after training. Init 1/n keeps them O(1).",
+   "control": false
+  },
+  {
+   "id": "head.weight|lr|width",
+   "claimed": "-1/2",
+   "verdict": "HOLDS",
+   "supported": "-1/2",
+   "measured": "logit change per step +0.06+-0.03",
+   "confidence": "high",
+   "why": "The Muon update has spectral norm about 1 and acts on a feature of norm sqrt(n), so lr ~ n^-1/2 gives an O(1) logit change. Alternatives of 0 or -1 give +-0.5.",
+   "control": false
+  },
+  {
+   "id": "head.weight|eps_init|width",
+   "claimed": "1/2",
+   "verdict": "HOLDS",
+   "supported": "1/2",
+   "measured": "+0.50+-0.00 (step 1); +0.51+-0.02 (t31)",
+   "confidence": "high",
+   "why": "The Frobenius norm of the gradient scales with the feature norm, sqrt(n).",
+   "control": false
+  },
+  {
+   "id": "head.weight|wd|width",
+   "claimed": "1/2",
+   "verdict": "HOLDS",
+   "supported": "1/2",
+   "measured": "+0.01+-0.04",
+   "confidence": "high",
+   "why": "The decay/update ratio is flat. wd = n^0 would give -0.5.",
+   "control": false
+  },
+  {
+   "id": "patch_embed.weight|lr|width",
+   "claimed": "1/2",
+   "verdict": "HOLDS",
+   "supported": "1/2",
+   "measured": "output change per step +0.02+-0.01 (t30)",
+   "confidence": "high",
+   "why": "The fixed fan-in of 48 means the unit-spectral update spreads over n outputs, so lr ~ sqrt(n). Alternative 0 gives -0.5.",
+   "control": false
+  },
+  {
+   "id": "patch_embed.weight|wd|width",
+   "claimed": "-1/2",
+   "verdict": "HOLDS",
+   "supported": "-1/2",
+   "measured": "+0.01+-0.02",
+   "confidence": "high",
+   "why": "lr grows like sqrt(n) while the weight's output stays O(1), so wd ~ n^-1/2 balances decay against the update. The ratio is flat.",
+   "control": false
+  },
+  {
+   "id": "patch_embed.weight|eps_trained|width",
+   "claimed": "-1/2",
+   "verdict": "INCONCLUSIVE",
+   "supported": "-1/2 to -3/8",
+   "measured": "-0.37+-0.04 (t31); step 1 -0.53+-0.04",
+   "confidence": "low",
+   "why": "Same trained-regime drift as the gains, about 3 standard errors from the claim with noisy local slopes. Neither confirmed nor ruled out.",
+   "control": false
+  },
+  {
+   "id": "patch_embed.weight|eps_trained|depth",
+   "claimed": "0",
+   "verdict": "INCONCLUSIVE",
+   "supported": "0 (trending); init reading -1/2",
+   "measured": "t31 -0.16+-0.03 (local -0.32,-0.16,-0.22,+0.08); step 1 -0.51+-0.04",
+   "confidence": "low",
+   "why": "At init the patch-token gradient adds over blocks as sqrt(L)/L. Training makes the contributions coherent, and the slope moves toward the claimed 0 but has not reached it by L=32.",
+   "control": false
+  },
+  {
+   "id": "cls_token|lr|width",
+   "claimed": "1/2",
+   "verdict": "HOLDS",
+   "supported": "1/2",
+   "measured": "-0.00+-0.00",
+   "confidence": "high",
+   "why": "Muon gives a unit-norm column with entries about n^-1/2, so lr ~ sqrt(n) gives an O(1) coordinate change.",
+   "control": false
+  },
+  {
+   "id": "pos_embed|eps_init|width",
+   "claimed": "-1/2",
+   "verdict": "HOLDS",
+   "supported": "-1/2",
+   "measured": "-0.51+-0.03",
+   "confidence": "high",
+   "why": "The Frobenius norm of the gradient is the norm of n stream-gradient coordinates of size about 1/n, so it scales as n^-1/2.",
+   "control": false
+  },
+  {
+   "id": "blocks.*.mlp.fc1.weight|init_std|width",
+   "claimed": "-1/2",
+   "verdict": "HOLDS",
+   "supported": "-1/2",
+   "measured": "fc1 output RMS at init -0.01+-0.00",
+   "confidence": "high",
+   "why": "A fan-in of n needs std n^-1/2 for O(1) pre-activations. Alternative 0 gives +0.5.",
+   "control": false
+  },
+  {
+   "id": "blocks.*.attn.qkv.weight|lr|depth",
+   "claimed": "0",
+   "verdict": "HOLDS",
+   "supported": "0",
+   "measured": "layer output change -0.03+-0.01; block output change -1.10+-0.03",
+   "confidence": "medium",
+   "why": "Features inside the block keep learning at an O(1) rate while the change to the stream is about 1/L. Alternatives of +-1/2 would shift both slopes by 0.5.",
+   "control": false
+  },
+  {
+   "id": "blocks.*.attn.qkv.weight|eps_init|depth",
+   "claimed": "-1",
+   "verdict": "HOLDS",
+   "supported": "-1",
+   "measured": "-0.98+-0.05",
+   "confidence": "high",
+   "why": "The gradient passes through gamma ~ 1/L.",
+   "control": false
+  },
+  {
+   "id": "blocks.*.norm1.weight|eps_init|depth",
+   "claimed": "-1",
+   "verdict": "HOLDS",
+   "supported": "-1",
+   "measured": "-0.96+-0.05",
+   "confidence": "high",
+   "why": "The gradient passes through gamma ~ 1/L.",
+   "control": false
+  },
+  {
+   "id": "blocks.*.norm2.weight|eps_init|width",
+   "claimed": "-1",
+   "verdict": "HOLDS",
+   "supported": "-1",
+   "measured": "-1.01+-0.05",
+   "confidence": "high",
+   "why": "The per-coordinate gradient is about 1/n at init.",
+   "control": false
+  },
+  {
+   "id": "blocks.*.mlp.fc2.weight|eps_trained|depth",
+   "claimed": "-1",
+   "verdict": "INCONCLUSIVE",
+   "supported": "-1 (likely)",
+   "measured": "-1.34+-0.07 (t31)",
+   "confidence": "low",
+   "why": "The extra fall below -1 is the stream gradient shrinking by about L^-0.2 to -0.3 on top of gamma's 1/L, and that shrinking is flattening out (cls-token local slopes trend toward 0). Not separated within L<=16.",
+   "control": false
+  }
+ ]
+}
