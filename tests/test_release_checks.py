@@ -85,12 +85,12 @@ def _release(model, perturbed=()):
 
 
 @cached.cache
-def _conformance(model, first_seed=0, perturbed=()) -> dict:
+def _conformance(model, first_seed=0, perturbed=(), seeds=SEEDS) -> dict:
     """{(axis, quantity, name): Check} of `module_conformance` on the model as released (``perturbed``: `_release`'s
     renderer fault), gradients read at init as measured."""
     r = _release(model, perturbed)
     result = module_conformance(r.build, r.example, r.traced, r.derivation, r.rules, ADAM,
-                                ratios=_ratios(r.traced), seeds=SEEDS, first_seed=first_seed,
+                                ratios=_ratios(r.traced), seeds=seeds, first_seed=first_seed,
                                 gradient_scale=GradientScale.INIT)
     return {(axis, c.quantity, c.name): c for axis, checks in result.items() for c in checks}
 
@@ -184,7 +184,7 @@ def _undefined(values) -> str | None:
 
 
 @cached.cache
-def _first_steps(model, first_seed=0, perturbed=()) -> dict:
+def _first_steps(model, first_seed=0, perturbed=(), seeds=STEP_SEEDS) -> dict:
     """{("width", kind, "group -> tensor"): Check}: each stepped group's first step alone, its layer outputs' change
     slope along width (``perturbed``: `_release`'s renderer fault). A `_law_uses` matrix's own output (kind LAW)
     against the finite law on that seed's init kernels times the derivation's step scale (`_step_scale`: the rendered
@@ -201,10 +201,10 @@ def _first_steps(model, first_seed=0, perturbed=()) -> dict:
     groups = _stepped(r)
     assert [g for g in groups if r.rules[g].lr is None] == [], "a group the derivation steps has no rendered lr"
     uses = {g: op for g, op in _law_uses(graph).items() if g in groups}
-    seeds = range(first_seed, first_seed + STEP_SEEDS)
+    drawn = range(first_seed, first_seed + seeds)
     runs, squares = {ratio: [] for ratio in WIDTH_RATIOS}, {ratio: [] for ratio in WIDTH_RATIOS}
     for ratio in WIDTH_RATIOS:
-        for seed in seeds:
+        for seed in drawn:
             m = measure_first_step(graph, ADAM, r.traced.base_sizes, {"width": ratio}, batch=batch, seq=seq, seed=seed,
                                    base_depth=graph.base_depths, derivation=d, rules=r.rules,
                                    groups={g: [g] for g in groups}, updates=uses)
@@ -220,7 +220,7 @@ def _first_steps(model, first_seed=0, perturbed=()) -> dict:
             if (why := _undefined(values)) is not None:
                 kind = LAW if g in uses and t == uses[g].output.name else "delta"
                 checks["width", kind, f"{g} -> {t}"] = Check("delta", f"{g} -> {t}", math.nan, math.nan, math.nan,
-                                                             STEP_SEEDS, undetermined=why)
+                                                             seeds, undetermined=why)
                 del measured[t]
         if g in uses and (t := uses[g].output.name) in measured:
             for ratio, values in zip(WIDTH_RATIOS, measured[t]):     # change / action: one constant across seeds
@@ -242,7 +242,7 @@ def _first_steps(model, first_seed=0, perturbed=()) -> dict:
                 raise
             for t, f in slopes.items():
                 checks["width", "delta", f"{g} -> {t}"] = Check(
-                    "delta", f"{g} -> {t}", math.nan, f.slope, f.se, STEP_SEEDS,
+                    "delta", f"{g} -> {t}", math.nan, f.slope, f.se, seeds,
                     undetermined=f"frozen zero: {param}, zero-init and frozen, has no grown scale, so the "
                                  "derivation cannot evaluate this step alone")
             continue
@@ -250,19 +250,19 @@ def _first_steps(model, first_seed=0, perturbed=()) -> dict:
         crossed = e.crossed_along("width", WIDTH_RATIOS, step=1, tolerance=SMALL_SIZES)
         one_sided = bounds(e, e, "width", ADAM)
         for t, f in slopes.items():
-            check = compared(("delta", t), e.delta[t], f, STEP_SEEDS, "width", WIDTH_RATIOS, unsound=unsound,
+            check = compared(("delta", t), e.delta[t], f, seeds, "width", WIDTH_RATIOS, unsound=unsound,
                              crossed=crossed, one_sided=one_sided, stated=e.stated)
             checks["width", "delta", f"{g} -> {t}"] = replace(check, name=f"{g} -> {t}")
     return checks
 
 
-def _missed(checks: dict, underpowered: bool = True) -> dict:
+def _missed(checks: dict, underpowered: bool = True, level: float | None = None) -> dict:
     """{key: (category, why)} of the checks undetermined (with why; a slope that is not finite is "undefined"), failing
     their allowance plus their margin ("miss") or (``underpowered``) not resolving their power target, Bonferroni over
-    all of them (`_level`). A LAW row's allowance is 0 (the law is exact under its premises) and its power target
+    all of them (`_level`) unless ``level`` is given. A LAW row's allowance is 0 (the law is exact under its premises) and its power target
     LAW_POWER; an executed step whose departure from sign adds OFF_SIGN_CAP or more to its prediction leaves it
     undetermined. An exponent row's allowance and target are SMALL_SIZES."""
-    level = _level(checks)
+    level = _level(checks) if level is None else level
     out = {}
     for key, c in checks.items():
         law = isinstance(c, LawCheck)

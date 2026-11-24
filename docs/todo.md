@@ -93,6 +93,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   → `cloud_leads/136.md`
 - **R4 Release readiness (task 135).** The public-tree export, the paper-transcription licence audit, a quickstart that runs
   as tests, and the release checklist. Owner actions: licence, PyPI, the public push. → `cloud_leads/135.md`
+  Once per release, on cloud compute: `python -m experiments.release_verification run` per (model, group) (the
+  suite's underpowered rows at a pre-specified design), its verdicts into findings.
 - **R5 The review queue.** Open: #189 → #201 → #208 (fixing), #238 (merging master), #233 + exact κ (final merge),
   #241 (after #233), share-bound / #226, #161, #166, #180, #182, #198, #199, #202, #203, #204, #209, #232, #235.
 - **Opportunities (owner, 2026-11-15): refusals, caps and stated limits are research targets, not endpoints.**
