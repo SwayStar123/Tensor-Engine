@@ -33,11 +33,9 @@ RADIAL = "`radial` sentinel compared after `step_constants._total`'s float-weigh
 RANK = 'an undeclared `rank` field read by duck typing (declare it on `Transform`)'
 ROUNDOFF = 'compares a quantity that round-off can leave nonzero / off 1.0 (calibration: real)'
 SAME_TEXT = 'same text, but `_conformance_graph` is a different module-level graph in each file'
-SYMBOLIC_RUN = 'catches ValueError too: a bug in the symbolic re-run reads as an empty attribution'
 TERM_CONSTANTS = '`Claim.term_constants` typed float (1.0 is exact; Lean reads Fraction(c)); should be Fraction'
 UNUSED = 'unused import or local predating the checker'
 VARDIM_PIN = "pins the derived init_std width exponent the test's subject already checks"
-WRONG_FALLBACK = "an op without `positions` gets Mono() (batch only), not the graph's positions its gradient sums over"
 
 
 ALLOWED: tuple[Allow, ...] = (
@@ -47,7 +45,6 @@ ALLOWED: tuple[Allow, ...] = (
     Allow('attrs-default', 'tensor_engine/graph.py', 'Op.has_copies', 1, OPTIONAL_ATTR),
     Allow('attrs-default', 'tensor_engine/primitives/bias.py', 'Bias.entry_tail', 1, OPTIONAL_ATTR),
     Allow('attrs-default', 'tensor_engine/primitives/bias.py', 'Bias.invariance', 1, OPTIONAL_ATTR),
-    Allow('attrs-default', 'tensor_engine/primitives/depth_read.py', 'DepthRead.own_stated', 1, DEAD_ATTR),
     Allow('attrs-default', 'tensor_engine/primitives/mix.py', 'Mix.copy_backward', 1, DEAD_ATTR),
     Allow('attrs-default', 'tensor_engine/primitives/mix.py', 'Mix.run', 1, DEAD_ATTR),
     Allow('attrs-default', 'tensor_engine/primitives/mix.py', '_laid_out', 1, DEAD_ATTR),
@@ -76,7 +73,6 @@ ALLOWED: tuple[Allow, ...] = (
     Allow('attrs-default', 'tensor_engine/primitives/softmax.py', '_mask', 1, DEAD_ATTR),
     Allow('attrs-default', 'tensor_engine/rulelang/vocabulary.py', '<module>', 1, DEAD_ATTR),
     Allow('attrs-default', 'tensor_engine/rulelang/vocabulary.py', 'slot_index', 1, OPTIONAL_ATTR),
-    Allow('attrs-default', 'tensor_engine/seeded.py', 'reductions', 1, WRONG_FALLBACK),
     Allow('bare-tolerance', 'tests/step_constants_cases.py',
           'test_a_random_bias_adds_its_shared_part_to_the_first_step_statistics', 1, MC_TOL),
     Allow('bare-tolerance', 'tests/step_constants_cases.py',
@@ -437,8 +433,6 @@ ALLOWED: tuple[Allow, ...] = (
           'test_spiky_gram_schmidt_direction_has_growing_fourth_moment_while_g_vars_stay_bounded', 1, UNUSED),
     Allow('ruff-F841', 'tests/test_claims_prenorm_limit.py', 'row_val', 2, UNUSED),
     Allow('ruff-F841', 'tests/test_claims_residual_limit.py', 'row_val', 1, UNUSED),
-    Allow('ruff-F841', 'tests/test_claims_update_actions.py',
-          'test_flat_product_does_not_depend_on_the_rank', 1, UNUSED),
     Allow('ruff-F841', 'tests/test_compression.py',
           'test_the_compressed_block_traces_along_width_and_depth', 1, UNUSED),
     Allow('ruff-F841', 'tests/test_hf_transfer.py',
@@ -448,7 +442,6 @@ ALLOWED: tuple[Allow, ...] = (
     Allow('swallow-except', 'tensor_engine/claim_readers.py', '_Flow._next', 1, PROBE),
     Allow('swallow-except', 'tensor_engine/claim_readers.py', '_Flow._slot_next', 1, PROBE),
     Allow('swallow-except', 'tensor_engine/claim_readers.py', '_Flow._stable_container', 1, PROBE),
-    Allow('swallow-except', 'tensor_engine/claims/attainment.py', 'Symbolic.run', 1, SYMBOLIC_RUN),
     Allow('swallow-except', 'tensor_engine/claims/attainment.py', '_input_of', 1, PROBE),
     Allow('swallow-except', 'tensor_engine/fixpoint.py', '_memo_key', 1, PROBE),
     Allow('swallow-except', 'tensor_engine/frontend.py', '_Builder.is_stream', 1, PROBE),

@@ -601,6 +601,26 @@ def test_partial_feature_parameters_count_each_broadcast_feature_axis():
         assert param_geometry(traced.graph)[name].uses == expected
 
 
+@pytest.mark.parametrize("gain", [False, True])
+def test_a_functional_norm_bias_counts_its_own_uses_with_or_without_a_gain(gain):
+    """The bias's uses are its own entry count (batch x seq), not copied from the norm before it, which has none
+    without a gain."""
+    class Model(nn.Module):
+        def __init__(self, width, batch, seq):
+            super().__init__()
+            self.weight = nn.Parameter(torch.ones(width)) if gain else None
+            self.bias = nn.Parameter(torch.zeros(width))
+            self.batch, self.seq = batch, seq
+
+        def forward(self, x):
+            return F.layer_norm(x, (x.shape[-1],), self.weight, self.bias)
+
+    traced = trace(Model, lambda m: (torch.randn(m.batch, m.seq, m.bias.shape[0]),), widths=None,
+                   axes={"width": (4, 8), "batch": (2, 4), "seq": (3, 12)}, layouts={"x": "BTF"})
+    bias = next(op for op in traced.graph.ops if op.param is traced.graph.params["bias"])
+    assert bias.attrs["uses"] == Mono.of(batch=1, seq=1) == param_geometry(traced.graph)["bias"].uses
+
+
 # 2 x 3 uses at the base, at a base width below (4) or above (8) them: the same limit (`TRACED_RANK`)
 @pytest.mark.parametrize("widths", [(4, 8), (8, 16)])
 @pytest.mark.parametrize("batched", [False, True])

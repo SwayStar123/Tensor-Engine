@@ -495,6 +495,18 @@ def test_reduction_seed_counts_positions_and_exposure():
     assert reductions(_linear_chain(), "W_2")["examples"] == Mono.of(batch=1)      # positions fixed, no routing
 
 
+def test_a_use_declaring_no_positions_sums_over_its_primitives():
+    """A gain declares no ``positions``: its gradient sums over the graph's positions (`Primitive.gradient_positions`),
+    as a linear's over its declared ones."""
+    g = Graph(positions=Mono.of(positions=1))
+    d = g.dim("d", width=1)
+    h = g.gain(g.linear(g.input("x", d), d, "W_0"), "W_1", (d,))
+    g.loss(g.linear(h, d, "W_2"))
+    assert "positions" not in next(op for op in g.ops if op.param.name == "W_1").attrs
+    for name in ("W_0", "W_1", "W_2"):
+        assert reductions(g, name)["examples"] == Mono.of(batch=1, positions=1)
+
+
 def test_symmetric_pairs_map_the_limits_index_space_refusal_to_the_derivation_layers(monkeypatch):
     def refuse(graph):
         raise LimitRefusal("axis links join different dims")

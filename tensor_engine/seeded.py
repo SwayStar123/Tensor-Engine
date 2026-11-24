@@ -233,12 +233,14 @@ def _fans(op: Op) -> tuple[Mono, Mono]:
 def reductions(graph: Graph, name: str) -> dict[str, Mono]:
     """Lengths of the reductions parameter ``name``'s op runs each step: its matrix's forward fan-in and backward
     fan-out (`_fans`; an op applying no matrix has neither), and its weight gradient's sum over examples, batch
-    times the use's positions (P_eff, as `linear` reads its ``positions``) times its data exposure
+    times the use's P_eff times its data exposure
     (`sde.parameter_exposures`, B a / N for a routed expert)."""
     op = _use(graph, name)
     if op.attrs.get("parameter_detached"):
         raise DerivationError(f"{name}: its use is detached, so no weight gradient sums over its examples")
-    examples = BATCH + op.attrs.get("positions", Mono()) + parameter_exposures(graph, (op.output.name,))[name].scale
+    # the use's declared dense P_eff (a linear's, a depth read's), else its primitive's; routing is the exposure's
+    positions = op.attrs["positions"] if "positions" in op.attrs else of(op).gradient_positions(op, graph)
+    examples = BATCH + positions + parameter_exposures(graph, (op.output.name,))[name].scale
     if not of(op).applies_matrix:
         return {"examples": examples}
     fan_in, fan_out = _fans(op)
