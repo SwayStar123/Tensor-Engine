@@ -99,7 +99,6 @@ def test_a_gain_whose_case_split_runs_out_of_budget_is_reported_as_not_computed(
             assert f"rises (to {t.alternative[t.partner]} at least; maximum not computed: {why})" in str(t)
 
 
-@pytest.mark.slow
 def test_the_report_of_neox_returns():
     """Its witnesses took a depth-first search over every alternative of 90 disjunctions (over 40 minutes, unfinished):
     a witness lies on the alternatives its float point already holds."""
