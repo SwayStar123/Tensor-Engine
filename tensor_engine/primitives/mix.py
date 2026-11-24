@@ -167,7 +167,7 @@ def mixed_stream(sc, op, w, x, over: int, targets: int, rest: int, scale: float)
 
 
 VALUES, OVER = Input(1), Var("over_size")
-FIXED_OVER = Le(OVER, ONE_)          # no summed dim grows
+FIXED_OVER = Le(OVER, ONE_)          # a bounded term count: the constant within [1, n] at the base build
 AXIS = "copy_axis"                  # the summed dim, when it is one (`Mix.mix`)
 # the coordinates the weights' gradient sums over: the values' other dims, and the keys for pair values
 REST = Sub(Item("size", "values"), OVER)

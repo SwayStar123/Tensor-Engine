@@ -9,17 +9,25 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, Graph, derive_for, parameterize
+from tensor_engine.assumptions import Rung
 from tensor_engine.errors import DerivationError
 from tensor_engine.model_zoo.models import multi_stream
 from tensor_engine.primitives import of
 from tensor_engine.primitives.mix import NONNEGATIVE_TERMS, ORTHOGONAL_TERMS, _conformance_graph
 from tensor_engine.torch_model import GraphModel, Shape
-from tensor_engine.premise_checks import negative_term_p_value, nonnegative_terms
+from tensor_engine.premise_checks import CHECKS, negative_term_p_value, nonnegative_terms
 from tensor_engine.validate import ERROR_RATE, ShippedModel
 from tests.first_step_mhc_cases import BASE as MHC_BASE
 
 TRIALS = 200
 MIX_BASE = {"vocab": 64, "d": 32, "n": 2, "m": 32}
+
+
+def test_the_statement_is_checked_and_its_remainder_stated_beside_it():
+    assert CHECKS[NONNEGATIVE_TERMS.check] is nonnegative_terms
+    assert NONNEGATIVE_TERMS.rung is Rung.CHECKABLE and NONNEGATIVE_TERMS.remainder.rung is Rung.STATED
+    d = derive_for(_conformance_graph(), ADAM)
+    assert d.stated[d.stated.index(NONNEGATIVE_TERMS) + 1] == NONNEGATIVE_TERMS.remainder
 
 
 def _correlations(rng, sign=0):
