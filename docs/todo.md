@@ -310,7 +310,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (R18); a value-changing map of a spread-init parameter (R6, `A_log`); one-sided exp bounds, log as a floored
     activation, a per-head norm whose `NORMALISED.over` survives the head merge (R5); a batch-sum loss (R17); random
     draws in forward (R4).
-    - R19: two-sided SOAP at a counted rank > 1; `rank='auto'` reads rank 1 where `check_rank_one` reads 4.
+    - R19: two-sided SOAP's spread / decay at a counted rank > 1 (refused; `rank='auto'` reads the same fixed count as
+      `check_rank_one`, never the rank-one regime).
     - U: fused qkv's choice at `sigma[inp.weight]` has a witness in S that is not exact (`exact_at`: probs lazy along
       it; strict xfail in `test_frontend_cases_undet.py`): the choice or S is too loose.
   - depth-tied parameters (shared across a stack's blocks; refused today): then restore the module path's step-0

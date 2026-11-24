@@ -110,6 +110,18 @@ def label_example(model):
     return torch.randn(BATCH, DATA), torch.randint(0, CLASSES + (model.form == "input"), (BATCH,))
 
 
+class SoapSpreadMLP(nn.Module):
+    """`W7_vit_ls_soap/repro_soap_spread_auto.py`: a minimal MLP the case trained with SOAP at a declared spread."""
+    def __init__(self, width=32):
+        super().__init__()
+        self.inp = nn.Linear(8, width)
+        self.hidden = nn.Linear(width, width)
+        self.out = nn.Linear(width, 4)
+
+    def forward(self, x):
+        return self.out(torch.relu(self.hidden(torch.relu(self.inp(x)))))
+
+
 class SquaredError(nn.Module):
     """`W7_vae/repro_batch_mean_loss.py`: the squared error's mean over the batch and features ("mean"), or per
     example ("example")."""
