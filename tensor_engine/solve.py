@@ -2524,10 +2524,10 @@ def _row_entries(rows, index: dict[Var, int], weights) -> list[tuple[tuple, Row]
     ``weights``; shared read-only within a `derive` call (`_solve_memo`) per expression, ``index`` and ``weights`` (a row
     is a function of the expression's value: an `Envelope` constant is read at ``weights``, where equal envelopes agree),
     so the certificates of a case split's solves hold each exact row once."""
-    def entry(expr) -> tuple[tuple, Row]:  # boundary: float — HiGHS float form
+    def entry(expr) -> tuple[tuple, Row]:
         bound = -expr.const.at(weights)
         exact = {index[v]: Fraction(c) for v, c in expr.coeffs}
-        return (exact, bound, {index[v]: float(c) for v, c in expr.coeffs}, float(bound)), (exact, bound)
+        return (exact, bound, {index[v]: float(c) for v, c in expr.coeffs}, float(bound)), (exact, bound)  # boundary: float — HiGHS row form
 
     memo = _solve_memo.get()
     if memo is None:
@@ -2703,15 +2703,15 @@ def _refute(elements, subset: list[int], n: int, pins: dict[int, Fraction], core
     (`infeasibility_witness`), not steered toward early elements."""
     nodes = 0
 
-    def witness(rows: list, chosen: list[tuple[int, int]]) -> list[int] | None:  # boundary: float — HiGHS steering
+    def witness(rows: list, chosen: list[tuple[int, int]]) -> list[int] | None:
         if not exact:
-            return farkas_support(rows, n, pins, [float(e + 1) for e, _ in chosen])
+            return farkas_support(rows, n, pins, [float(e + 1) for e, _ in chosen])  # boundary: float — HiGHS steering weights
         try:
             return list(infeasibility_witness(rows, n, pins))
         except FeasibleRows:
             return None
 
-    def refute(chosen: list[tuple[int, int]], pending: list[int]):  # boundary: float — HiGHS-steered, re-certified
+    def refute(chosen: list[tuple[int, int]], pending: list[int]):
         nonlocal nodes
         nodes += 1
         if nodes > MAX_CASES:
@@ -2733,7 +2733,7 @@ def _refute(elements, subset: list[int], n: int, pins: dict[int, Fraction], core
             return None, rows
 
         def level(row) -> float:
-            return sum(float(c) * result.x[i] for i, c in row[0].items()) - float(row[1])
+            return sum(float(c) * result.x[i] for i, c in row[0].items()) - float(row[1])  # boundary: float — HiGHS point read back
 
         selected = []
         for split in pending:
@@ -2821,15 +2821,13 @@ def _fresh_certificate(certificate: SolveCertificate) -> SolveCertificate:
                                    if isinstance(value := getattr(certificate, f.name), (list, dict))})
 
 
-def _lexicographic_solve(rows, variables: list[Var], order: list[Var],  # boundary: float — HiGHS, made exact
+def _lexicographic_solve(rows, variables: list[Var], order: list[Var],
                          axis: str | dict[str, Fraction], pinned: dict[Var, Fraction], point: list | None = None,
                          constraint_set: str = "stability constraints") -> dict[Var, Fraction]:
     """The LPs of `_solve_axis`: one persistent HiGHS model (`highspy`) per call, one LP per ordered variable with only
     the objective and the solved variable's bounds changing between solves. ``point`` receives the last solve's values
     of all variables (bound variables included), for `desiderata.enforce`'s checks. An infeasible LP is remembered for
     the `derive` call (`_solve_memo`)."""
-    from scipy import sparse
-
     weights = {axis: Fraction(1)} if isinstance(axis, str) else axis
     index = {v: i for i, v in enumerate(variables)}
     entries = _row_entries([expr for expr, _ in rows], index, weights)
@@ -2840,27 +2838,7 @@ def _lexicographic_solve(rows, variables: list[Var], order: list[Var],  # bounda
     infeasible = None if memo is None else ("infeasible", *_memo_key(rows, variables, order, axis, pinned, ()))
     if memo is not None and infeasible in memo:
         raise _infeasible(constraint_set, rows, variables, pinned, axis, memo[infeasible])
-    columns = [floats for _, _, floats, _ in forms]
-    A = sparse.csc_matrix(sparse.csr_matrix(([x for row in columns for x in row.values()],
-                                             [j for row in columns for j in row],
-                                             np.cumsum([0] + [len(row) for row in columns])),
-                                            shape=(len(rows), len(variables))))
-    inf = highspy.kHighsInf
-    lp = highspy.HighsLp()
-    lp.num_col_, lp.num_row_ = len(variables), len(rows)
-    lower = np.full(len(variables), -inf)
-    upper = np.full(len(variables), inf)
-    for v, value in pinned.items():
-        if v in index:
-            lower[index[v]] = upper[index[v]] = float(value)
-    lp.col_cost_, lp.col_lower_, lp.col_upper_ = np.zeros(len(variables)), lower, upper
-    lp.row_lower_ = np.full(len(rows), -inf)
-    lp.row_upper_ = np.array([bound for _, _, _, bound in forms])
-    lp.a_matrix_.format_ = highspy.MatrixFormat.kColwise
-    lp.a_matrix_.start_, lp.a_matrix_.index_, lp.a_matrix_.value_ = A.indptr, A.indices, A.data
-    model = highspy.Highs()
-    model.setOptionValue("output_flag", False)
-    model.passModel(lp)
+    model = _highs_model(forms, variables, index, pinned)
 
     solution = dict(pinned)
     certifying = _solve_certificates.get() is not None
@@ -2872,8 +2850,8 @@ def _lexicographic_solve(rows, variables: list[Var], order: list[Var],  # bounda
             continue
         i = index[v]
         if previous is not None:
-            model.changeColCost(previous, 0.0)
-        model.changeColCost(i, -1.0)
+            model.changeColCost(previous, 0.0)  # boundary: float — HiGHS objective handoff
+        model.changeColCost(i, -1.0)  # boundary: float — HiGHS objective handoff
         previous = i
         status = highs_status(model)
         if status == highspy.HighsModelStatus.kUnbounded:
@@ -2887,7 +2865,7 @@ def _lexicographic_solve(rows, variables: list[Var], order: list[Var],  # bounda
         solved = model.getSolution()
         values = solved.col_value         # (each read converts the whole vector)
         try:
-            dual = exact_dual(exact_rows, fixed_indices, {i: Fraction(1)},
+            dual = exact_dual(exact_rows, fixed_indices, {i: Fraction(1)},  # boundary: float — HiGHS dual read back
                               np.maximum(-np.array(solved.row_dual), 0.0))
         except ValueError as error:
             raise CertificateValidationError(f"[{axis}] exact dual of stage {v}: {error}") from error
@@ -2903,7 +2881,7 @@ def _lexicographic_solve(rows, variables: list[Var], order: list[Var],  # bounda
         fixed_indices[i] = value
         if point is not None:
             point[:] = values
-        model.changeColBounds(i, float(value), float(value))
+        model.changeColBounds(i, float(value), float(value))  # boundary: float — HiGHS bound handoff
     status = highs_status(model) if previous is None else None    # nothing was maximised (or all pinned)
     if status is not None and status != highspy.HighsModelStatus.kOptimal:
         raise _infeasible(constraint_set, rows, variables, pinned, axis, model.modelStatusToString(status))
@@ -2934,7 +2912,36 @@ def _lexicographic_solve(rows, variables: list[Var], order: list[Var],  # bounda
     return solution
 
 
-def _ray(model: highspy.Highs, variables: list[Var]) -> frozenset:  # boundary: float — HiGHS ray
+def _highs_model(forms, variables: list[Var], index: dict[Var, int], pinned: dict[Var, Fraction]) -> highspy.Highs:
+    """`_lexicographic_solve`'s HiGHS model: the float forms of `_row_entries` as ``row <= bound``, pins as fixed
+    columns, a zero objective."""
+    from scipy import sparse
+
+    columns = [floats for _, _, floats, _ in forms]
+    A = sparse.csc_matrix(sparse.csr_matrix(([x for row in columns for x in row.values()],  # boundary: float — HiGHS model marshalling
+                                             [j for row in columns for j in row],
+                                             np.cumsum([0] + [len(row) for row in columns])),
+                                            shape=(len(forms), len(variables))))
+    inf = highspy.kHighsInf
+    lp = highspy.HighsLp()
+    lp.num_col_, lp.num_row_ = len(variables), len(forms)
+    lower = np.full(len(variables), -inf)  # boundary: float — HiGHS model marshalling
+    upper = np.full(len(variables), inf)  # boundary: float — HiGHS model marshalling
+    for v, value in pinned.items():
+        if v in index:
+            lower[index[v]] = upper[index[v]] = float(value)  # boundary: float — HiGHS model marshalling
+    lp.col_cost_, lp.col_lower_, lp.col_upper_ = np.zeros(len(variables)), lower, upper  # boundary: float — HiGHS model marshalling
+    lp.row_lower_ = np.full(len(forms), -inf)  # boundary: float — HiGHS model marshalling
+    lp.row_upper_ = np.array([bound for _, _, _, bound in forms])  # boundary: float — HiGHS model marshalling
+    lp.a_matrix_.format_ = highspy.MatrixFormat.kColwise
+    lp.a_matrix_.start_, lp.a_matrix_.index_, lp.a_matrix_.value_ = A.indptr, A.indices, A.data
+    model = highspy.Highs()
+    model.setOptionValue("output_flag", False)
+    model.passModel(lp)
+    return model
+
+
+def _ray(model: highspy.Highs, variables: list[Var]) -> frozenset:
     """The variables moved by a direction along which the objective is unbounded (solved again without presolve, which
     HiGHS needs to return a ray)."""
     model.setOptionValue("presolve", "off")
@@ -7265,7 +7272,7 @@ def _grown_response_unchecked(updates: list[str]) -> Stated:
                   "action a relative to the incoming change as L^(a - 1): bounded only for a <= 1)")
 
 
-def _eps_crossovers(graph: Graph,  # boundary: float — numeric crossover ratio
+def _eps_crossovers(graph: Graph,
                     fwd: dict[Tensor, Mono]) -> dict[tuple[str, str], tuple[Crossover, ...]]:
     """At the forward row of each op whose fixed eps outgrows, along an axis, the init scale of the moment it is added to
     (`Primitive.eps_moment`): the stated `norm eps dominance`, and the rules with it, hold only below the ratio where
@@ -7277,7 +7284,7 @@ def _eps_crossovers(graph: Graph,  # boundary: float — numeric crossover ratio
         if (found := primitives.of(op).eps_moment(op, [fwd[t] for t in op.inputs])) is None:
             continue
         moment, eps = found
-        out["forward", op.output.name] = tuple(
+        out["forward", op.output.name] = tuple(  # boundary: float — numeric crossover ratio
             Crossover(op.output.name, "forward", axis, NORM_EPS_DOMINANCE.name, "identity", moment.get(axis),
                       Fraction(0), (), None if eps is None else eps ** (1 / float(moment.get(axis))), 1, None,
                       ("the moment's base value",), False, holds="below")
