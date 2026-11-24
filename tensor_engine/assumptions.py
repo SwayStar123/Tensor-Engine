@@ -168,7 +168,9 @@ class Rung(Choice):
 
 
 class Unverifiable(Choice):
-    """Why no finite check on the user's model establishes a stated assumption (`Stated.unverifiable`)."""
+    """Why no finite check on the user's model establishes a stated assumption (`Stated.unverifiable`). A statement
+    several block (a check's remainder: other sizes, steps and rows) carries the first that applies: LIMIT, TRAINING,
+    UNSAMPLED."""
     LIMIT = "limit"             # a limit, rate or size-uniform constant along a scaling axis: no finite build bounds it
     UNSAMPLED = "unsampled"     # every input, row or the data law: executions only sample them
     TRAINING = "training"       # every step, a trajectory or a long-run state: a check runs a few steps
@@ -182,6 +184,10 @@ CHECKS = {"norm_eps_dominance": ("norm eps dominance",), "dense_gradient_support
           "uncorrelated_coordinates": ("operand coordinates uncorrelated",),
           "uncorrelated_writes": ("normalised-stream writes uncorrelated",),
           "uncorrelated_copy_gradients": ("uncorrelated copy gradients",),
+          "uncorrelated_terms": ("uncorrelated depth sources", "uncorrelated selected members", "tap independence",
+                                 "orthogonal mixed terms", "position-reduction initialization independence"),
+          "use_positions": ("use positions",), "exact_zero_products": ("exact zero products",),
+          "loss_invariant_parameter": ("loss-invariant parameter",),
           "fixed_norm_group_entries": ("fixed norm group entries",),
           "buffers_coincide": ("per-layer buffers coincide",), "unreached_parameter": ("unreached parameter",),
           "regular_parameter_map": ("regular map of a constant parameter",),
@@ -353,8 +359,10 @@ EXCHANGE_EXECUTION_ARITHMETIC = Stated(
     "exchange execution arithmetic",
     "Exchange certificates prove identities of real update formulas. Equality of finite-precision trajectories "
     "additionally assumes that both runs' intermediates and states remain representable without losing nonzero "
-    "contributions to underflow, and that rounding commutes with the rescaling. The derivation checks neither "
-    "premise; finite inputs and outputs alone do not establish them, nor does validation at another dtype or scale.",
+    "contributions to underflow, and that rounding commutes with the rescaling. Neither premise is checked: "
+    "`validate.normal_range` reads only the stepped stored values' range in a storage format, on one step at the base "
+    "build, not the intermediates, the optimizer states or the rescaled run; finite inputs and outputs alone do not "
+    "establish them, nor does validation at another dtype or scale.",
     unverifiable=Unverifiable.IDEALISED)
 
 
@@ -1102,6 +1110,11 @@ FRACTIONAL_UPDATE_OPERATOR = Stated(
 # Exact arithmetic (`copies.exact_copies`, `solve.derive_for`). A zero that is a product with an exact zero (the zero-init
 # deadlock, claim `zero_gradient_fixed_point`) needs no exact-cancellation or exact-copies assumption, only the finiteness
 # and eps condition stated here.
+ZERO_PRODUCTS_IN_TRAINING = Stated(
+    "exact zero products in training",
+    "the steps after the first, before the zero-init's dependents first move, keep the gradient exactly zero and every "
+    "value finite", unverifiable=Unverifiable.TRAINING)
+
 ZERO_PRODUCTS = Stated(
     "exact zero products",
     "A gradient that is identically zero because a zero-initialised parameter multiplies it (`onset`: the exact "
@@ -1111,7 +1124,9 @@ ZERO_PRODUCTS = Stated(
     "the saddle. A damped step on it is then exactly 0 / (0 + eps) = 0: no rounding noise for the damping to "
     "suppress. With L2 coupled into a normalised step, lambda W alone reaches the normaliser: a full step from step 1 "
     "(`Optimizer.steps_at_zero_gradient`, where lambda is declared), finite only while eps or (lambda W)^2 does not "
-    "vanish in the state dtype.", unverifiable=Unverifiable.TRAINING)
+    "vanish in the state dtype. Checked on one executed step from init at the base build: the gradient is exactly "
+    "zero and every stepped value finite (`validate.exact_zero_products`).", check="exact_zero_products",
+    remainder=ZERO_PRODUCTS_IN_TRAINING)
 
 EXACT_CANCELLATION = Stated(
     "exact cancellation",
@@ -1128,6 +1143,11 @@ CROSS_ENTROPY_SHIFT = Stated(
     "gradient is zero only through that shift is live under another loss (MSE, BCE, a z-loss).",
     unverifiable=Unverifiable.IDEALISED)
 
+LOSS_INVARIANT_PARAMETER_BEYOND_SAMPLE = Stated(
+    "loss-invariant parameter beyond the sample",
+    "the gradient stays zero to rounding on the inputs and rows the init check does not sample and at every later "
+    "state (a router's only until a move re-selects)", unverifiable=Unverifiable.TRAINING)
+
 LOSS_INVARIANT_PARAMETER = Stated(
     "loss-invariant parameter",
     "The gradient is identically zero wherever defined (`onset.invariant_params`: a key bias before a softmax, a "
@@ -1135,7 +1155,9 @@ LOSS_INVARIANT_PARAMETER = Stated(
     "gain before a normaliser, a router before normalised top-1 weights: there only locally, a finite move "
     "re-selects), up to rounding, so the parameter is not stepped (no lr, eps, decay or beta clocks; one zero at init "
     "stays zero, its op dropped): decay would shrink it, and a scale-invariant step would make the rounding residue "
-    "full-size (`exact cancellation`).", unverifiable=Unverifiable.UNSAMPLED)
+    "full-size (`exact cancellation`). Checked at init at the base build on the sampled rows: no entry of its loss "
+    "gradient is witnessed above its rounding (`validate.loss_invariant_parameter`).",
+    check="loss_invariant_parameter", remainder=LOSS_INVARIANT_PARAMETER_BEYOND_SAMPLE)
 
 GAUSSIAN_GATE_SEEDS = Stated(
     "Gaussian gate seeds",
@@ -1225,7 +1247,7 @@ DENSE_GRADIENT_SUPPORT_BEYOND_SAMPLE = Stated(
     "beyond the base build, and its outputs' downstream reads cover every coordinate. Not derived: that needs "
     "per-coordinate structural zeros of the inputs and of the downstream reads (`Primitive.gradient_support` reads "
     "neither). Read by the entrywise batch law, the whole-tensor range rows and compounding's flush and eps onsets.",
-    unverifiable=Unverifiable.UNSAMPLED)
+    unverifiable=Unverifiable.LIMIT)
 DENSE_GRADIENT_SUPPORT = Stated(
     "dense gradient support",
     "at init on the base build, no coordinate of the parameter's gradient (for a column lookup, of the columns its "
@@ -1374,8 +1396,9 @@ MOVING_BETA_STEP_BOUND = Stated(
 REPRESENTABLE_SECOND_MOMENT = Stated(
     "representable second moment",
     "The executed second-moment update g² stays representable (no underflow to zero) at the rendered betas, eps "
-    "and state dtype: stated, neither checked at execution nor derived (a base-betas eps floor does not establish "
-    "it after the clock transfer).",
+    "and state dtype: stated, not derived (a base-betas eps floor does not establish it after the clock transfer) and "
+    "not checked: `validate.normal_range` reads the stepped stored values' range on one step, not the second-moment "
+    "state.",
     unverifiable=Unverifiable.TRAINING
 )
 
@@ -1529,12 +1552,18 @@ USE_SUM_NONCANCELLATION = Stated(
     check="use_sum_noncancellation",
     remainder=USE_SUM_NONCANCELLATION_BEYOND_SAMPLE)
 
+USE_POSITIONS_ELSEWHERE = Stated(
+    "use positions at other sizes",
+    "a parameter's uses and the loss inputs they reach keep equal position counts per example along the scaling axes, "
+    "where the graph does not derive their ratio", unverifiable=Unverifiable.LIMIT)
+
 USE_POSITIONS = Stated(
     "use positions",
     "A parameter's uses sit at as many positions per example as each loss input averages over (each its own mean): "
     "its share of the loss's positions is not derived (`solve.mean_shares`: a count not derived, losses at different "
     "counts, a pairwise use, a broadcast position-free tensor), so its gradient is read as the mean over its uses "
-    "(`rules.param_activation`), off by their ratio where they differ.", unverifiable=Unverifiable.IDEALISED)
+    "(`rules.param_activation`), off by their ratio where they differ. Checked at the base build: the executed counts "
+    "are equal (`validate.use_positions`).", check="use_positions", remainder=USE_POSITIONS_ELSEWHERE)
 
 
 BALANCED_EXPOSURE = Stated(

@@ -66,7 +66,9 @@ UNCORRELATED_SCORES = Stated(
     "Once trained they are read aligned (`TRAINED_MEMORY`). With "
     "q and k one tensor the key sum is read aligned at every position: exact at its own (claims.DELTA_RULE_SELF_READ), "
     "at the others while the keys' Gram across positions is Theta(1), an upper bound for keys reading only inputs "
-    "whose features grow", unverifiable=Unverifiable.IDEALISED)
+    "whose features grow. A rate, not a finite fact: the scores are internal to the scan, and the read's executed "
+    "terms (a score times its value) share P52's mean at every finite size, so only (N - 1) f = O(1) decides",
+    unverifiable=Unverifiable.LIMIT)
 
 EFFECTIVE_MEMORY = Stated(
     "effective memory",

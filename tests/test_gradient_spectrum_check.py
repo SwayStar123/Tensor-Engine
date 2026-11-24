@@ -1,9 +1,9 @@
 """The checks reading the init gradient's spectrum: `full_rank_gradient`, `capped_rank_gradient`, `rank_one_gradient`,
 `dense_rank_one_factor`, `orthogonal_linear_branch` and `row_block_saturation`. A singular value (an entry) is
-witnessed nonzero when it exceeds its float32-vs-float64 pass discrepancy, so the null is rounding: an exact rank sits
-orders of magnitude on its side of it. Each confirms where the premise holds, fires on a planted violation at exactly
-the planted sites, and leaves unmeasured what its base build cannot read (a counted rank out of reach, a surrogate
-loss, a gradient that is not rank one)."""
+witnessed nonzero when it exceeds an absolute rounding floor read off the float32-vs-float64 pass discrepancy (Weyl),
+so the null is rounding: an exact rank sits orders of magnitude on its side of it. Each confirms where the premise
+holds, fires on a planted violation at exactly the planted sites, and leaves unmeasured what its base build cannot
+read (a counted rank out of reach, a surrogate loss, a gradient that is not rank one)."""
 import math
 from fractions import Fraction
 
@@ -21,9 +21,9 @@ from tensor_engine.graph import Graph
 from tensor_engine.model_zoo.models import transformer
 from tensor_engine.newton_schulz import NEWTON_SCHULZ_LINEAR_GAIN, ORTHOGONAL_LINEAR_BRANCH, ROW_BLOCK_SATURATION
 from tensor_engine.update_norms import DENSE_RANK_ONE_FACTOR, Balanced
-from tensor_engine.validate import (ShippedModel, UserModule, capped_rank_gradient, dense_rank_one_factor,
-                                    full_rank_gradient, orthogonal_linear_branch, rank_one_gradient,
-                                    row_block_saturation)
+from tensor_engine.validate import (ShippedModel, UserModule, _rounding_ratios, capped_rank_gradient,
+                                    dense_rank_one_factor, full_rank_gradient, orthogonal_linear_branch,
+                                    rank_one_gradient, row_block_saturation)
 from tests.derivation_grid import BASE
 from tests.test_gradient_checks import Edited, _dense_mlp
 from tests.test_grown_map import _branch
@@ -48,6 +48,20 @@ def _shipped(graph, optimizer, base, depth=None, **kwargs):
 def _confined_hidden(model):
     """W_in's rows past the fourth hidden unit zeroed: W_out's inputs span four of the hidden width's dims."""
     model.params["W_in__0"][4:].zero_()
+
+
+def test_the_rounding_floor_is_absolute_so_a_small_well_conditioned_tail_is_witnessed():
+    """A rotated diag(1, 1e-9): its tail singular value sits below float32's absolute error u32 s_1 (~6e-8), which a
+    per-value comparison with the float32 pass reads as rounding; the floor (Weyl) witnesses it. An exact rank one
+    (an outer product) keeps its second singular value far below the floor."""
+    q = torch.linalg.qr(torch.randn(2, 2, generator=torch.Generator().manual_seed(0), dtype=torch.float64))[0]
+    tail = q @ torch.diag(torch.tensor([1.0, 1e-9], dtype=torch.float64)) @ q.T
+    assert (torch.linalg.svdvals(tail.float()).double()[1] - 1e-9).abs() > 1e-9      # float32 loses it
+    assert (_rounding_ratios(tail, tail.float())[1] < 1).all()
+    u = torch.randn(8, 1, generator=torch.Generator().manual_seed(1), dtype=torch.float64)
+    one = u @ torch.randn(1, 6, generator=torch.Generator().manual_seed(2), dtype=torch.float64)
+    ratios = _rounding_ratios(one, one.float())[1]
+    assert ratios[0] < 1e-3 and (ratios[1:] > 1e3).all()
 
 
 def test_each_base_build_part_is_checked_and_its_remainder_stated_beside_it():

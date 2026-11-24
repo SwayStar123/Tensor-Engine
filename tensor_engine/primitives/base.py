@@ -277,6 +277,7 @@ def passes(out: frozenset, kinds=()) -> frozenset:
 
 
 PARAM = "param"            # the op's parameter as a `Rescaling` slot (the inputs are their indices)
+OUTPUT = "output"          # `Primitive.summed_terms`: the output holds the terms side by side
 
 
 @dataclass(frozen=True)
@@ -719,6 +720,13 @@ class Primitive:
         `PARAM`); no second derivative there. Read by `seeded` (a pair's factors and path curvature). Default:
         nowhere."""
         return ()
+
+    def summed_terms(self, op: Op) -> tuple[int | str, tuple[int, ...]] | None:
+        """Where the sum its init reading takes as pairwise orthogonal terms executes them
+        (`validate.uncorrelated_terms`): (slot, axes), one term per entry of the executed ``axes`` (from the end) of
+        ``slot``: an input index or `PARAM` the output is linear in (a term: the output from that entry alone), or
+        `OUTPUT` (the terms side by side). Default: None, no such sum."""
+        return None
 
     def coordinate_scale_input(self, op: Op, dims: set) -> int | None:
         """Input whose independent ``dims`` scales remain independent at the output; default: none."""

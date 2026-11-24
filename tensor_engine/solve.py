@@ -4585,7 +4585,7 @@ def unstepped_graph(graph: Graph, init: dict | None
         del g.params[name]
         g.depth_tied.discard(name)
     cut, through = gradient_cut(graph), invariances(graph, dominated=eps_dominated(graph, zero)).reliance
-    return g, unreached, {name: () if name in cut else (LOSS_INVARIANT_PARAMETER, *reliance[name])
+    return g, unreached, {name: () if name in cut else beside((LOSS_INVARIANT_PARAMETER, *reliance[name]))
                           if name in reliance else (GRADIENT_CUT_PARAMETER, *through.get(name, ()))
                           for name in ignored}
 

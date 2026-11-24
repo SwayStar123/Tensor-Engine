@@ -274,6 +274,7 @@ ASSUMPTION_DISPOSITIONS = {
     "update clipping changes no exponent": "conditional modelling assumption — the clip rescales by an O(1) factor; batch/duration responses are exact only where it does not bind",
     "use-sum noncancellation": "checked at init on declared data and loss at the base build (`validate.use_sum_noncancellation`) — a parameter's gradient contributions within an example need not be positively aligned beyond independent sign-symmetric ones",
     "use-sum noncancellation beyond the sample": "conditional modelling assumption — a parameter's gradients can cancel across its uses as their count grows and in training",
+    "use positions at other sizes": "conditional modelling assumption — the counts' ratio along the scaling axes is not derived from the lineage",
     "use positions": "conditional modelling assumption — a parameter's uses and the loss may sit at different position counts the lineage does not derive",
     "tangent step: undamped, unit norm, the transform's step size": "conditional modelling assumption — the tangent step is undamped by choice; its unit-norm entry scale needs the gradient's tangent part above the projection's rounding floor (modelled, not derived: a worst case on a sphere, eigh's unproven backward error on a Stiefel matrix) and its own dtype rounding",
     "input feature map": "conditional modelling assumption — a feature map of integer, per-sample scalar inputs and "
@@ -282,6 +283,7 @@ ASSUMPTION_DISPOSITIONS = {
     "per-layer buffers differ": "optimistic reading, stated — only where a user's `Assumptions.depth_tied` leaves "
                                 "out writes differing only through a per-layer fixed buffer: read as a CLT sum "
                                 "(sqrt L); by default they are read coherently (L), the bound, reported NotMaximal",
+    "per-layer buffers coincide beyond the checked build": "optimistic reading, stated — the deeper builds' blocks the checked build does not hold",
     "per-layer buffers coincide": ("optimistic reading, stated — writes differing only through per-layer buffers "
                                    "are read coherently (L), an upper bound; where a divisor or a nondegenerate / "
                                    "non-lazy row reads it as attained, it holds only if the buffers coincide"),
@@ -397,8 +399,9 @@ ASSUMPTION_DISPOSITIONS = {
         "attainment requires the coordinate mean's RMS comparable to an entry's RMS; neither a shared source nor "
         "absence of odd sign parity establishes it (EQUICORRELATED_SUM proves only the consequence given the "
         "covariance reading)"),
-    "position-reduction initialization independence and trained-change coherence":
-        "conditional modelling assumption, not proved: zero-mean initial positions use a square-root count (the rest are read coherent, `provenance.position_mean`: exact for a mean of sign-symmetric data, an upper bound otherwise; that branch has no Lean soundness obligation) and aligned trained changes use the full count",
+    "position-reduction initialization independence":
+        "conditional modelling assumption, not proved: zero-mean initial positions use a square-root count (the rest are read coherent, `provenance.position_mean`: exact for a mean of sign-symmetric data, an upper bound otherwise; that branch has no Lean soundness obligation)",
+    "position-reduction trained-change coherence": "conditional modelling assumption, not proved: aligned trained changes use the full count",
     "value-change coherence": "conditional modelling assumption, not proved: a typical reading of an averaged value change; the Lean delta_attend_sound checks the rule given the reading as a hypothesis (the value term at a value-change gain), and a position-shared value change breaks the reading",
     "first-moment forgetting condition": "conditional regime-change assumption — enough post-transition relaxation is required to erase the old first moment",
     "rare threshold straddles": (
@@ -452,7 +455,9 @@ ASSUMPTION_DISPOSITIONS = {
     "exact cancellation": "conditional numerical regime, not proved: the Lean statements are over ℝ; executed in floats a cancelled gradient is a rounding residue (tests/test_exact_arithmetic.py)",
     "Gaussian gate seeds": "distributional hypothesis of gate 1a.1's level (RMS^power is not Gaussian): the claims prove the rejection's form from that law, given its computed bounds (exact annihilator, interval T², polar_support's branch and bound, certified quantiles: Python only)",
     "Gaussian drift seeds": "distributional hypothesis of gate 2.1's level (losses are not Gaussian): the claims prove the bounds' form from that law, given the t / sign interval cuts and certified quantiles (Python only)",
+    "loss-invariant parameter beyond the sample": "conditional numerical regime — the invariance at unsampled inputs and later states (a router's only locally)",
     "loss-invariant parameter": "conditional numerical regime, not proved: the loss's invariance (`onset.invariant_params`) is exact over ℝ, a normaliser's up to its eps; executed, the gradient is a rounding residue (checked against autograd in tests/test_liveness.py, tests/test_nondegeneracy.py)",
+    "exact zero products in training": "conditional numerical regime — the later steps before a zero-init's dependents move keep values finite and eps nonvanishing",
     "exact zero products": "conditional numerical regime, not proved: the Lean statements are over ℝ; an exact zero product stays 0 in floats only while values are finite and no eps vanishes in the state dtype (tests/test_exact_arithmetic.py)",
     "bitwise copies": "conditional numerical regime, not proved: the Lean statements are over ℝ; copies stay bitwise identical only under copy-alike arithmetic (tests/test_exact_arithmetic.py)",
     "uniform rounding position": "conditional numerical model, not proved: seed laws `seeded.reordered_sum_seed`, `seeded.stochastic_rounding_seed`; checked against executed rounding in tests/test_seeded.py",
@@ -499,6 +504,7 @@ ASSUMPTION_DISPOSITIONS = {
         "conditional modelling assumption — a coupled rule is read off sampled rays by finite differences where no "
         "certified atlas covers its axes, or summed from its axis groups' rules, and checked at sampled rays' "
         "certificates only, not on the whole cone"),
+    "damping_above_roundoff beyond the sample": "conditional numerical regime — the eigh roundoff floor grows with the counted rank, a width crossover not derived",
     "damping_above_roundoff": "conditional modelling assumption — floating-point roundoff and damping are executor choices; its width crossover is reported undetermined",
     "eigenbasis_diagonal_gradient": "conditional modelling assumption — whether gradient noise exceeds eps in the statistics' eigenbases depends on data and batch; the stale-basis step-two algebra is exact (tested)",
     "depth coherence policy": ("conditional modelling assumption — the init-map prefix bound (HDEPTH) is proved "
@@ -687,6 +693,7 @@ ASSUMPTION_DISPOSITIONS = {
     "newton-schulz quintic not monotone": ("a refutation, not an assumption: an exact-rational witness and an "
                                            "executed pair (tests/test_orthogonaliser.py); it says why no "
                                            "monotone-map certificate covers the quintic"),
+    "orthogonal mixed terms beyond the sample": "conditional modelling assumption — rows and inputs the init check does not sample may correlate the terms",
     "orthogonal mixed terms": "conditional modelling assumption — cross-term cancellation depends on the joint input law",
     "orthogonal_flat_spectrum": "conditional modelling assumption — an orthogonalised update need not have a flat nonzero spectrum",
     "positive sinkhorn epsilon transfer": "conditional modelling assumption — the epsilon * (composed depth) transfer is the numeric-scale record's choice, not derived beyond the mean-retention reading",
@@ -790,12 +797,15 @@ ASSUMPTION_DISPOSITIONS = {
     "steady-state transient propagation": "conditional modelling approximation — transient paths use their steady-state propagation shares",
     "tested-use noncancellation": "conditional modelling assumption — tested inputs can cancel a sign-like update's predicted action",
     "stream-gradient independence": "conditional modelling assumption — the stream gradient can correlate with the write it is summed against; carried by the parameters upstream of the branch (`provenance.backward_regimes`)",
+    "tap gradient independence": "conditional modelling assumption — the gradient-independence approximation for a convolution's backward window",
     "tap independence": "conditional modelling assumption — convolution taps can be correlated by the input process",
+    "uncorrelated depth sources beyond the sample": "conditional modelling assumption — rows and inputs the init check does not sample may correlate a depth stack's entries",
     "uncorrelated depth sources": "conditional modelling assumption — depth readouts may share trained directions",
     "trained memory alignment": ("conditional modelling assumption — the Cauchy-Schwarz bound on a growing trained "
                                  "memory sum always holds; its attainment (the sum read aligned) is certified only "
                                  "under P53's memory-sum classification hypotheses"),
     "uncorrelated scores": "conditional modelling assumption — recurrent scan scores can correlate across time",
+    "uncorrelated selected members beyond the sample": "conditional modelling assumption — rows and inputs the init check does not sample may correlate the selected members",
     "uncorrelated selected members": "conditional modelling assumption — router selection can choose correlated experts",
     "uncorrelated members' own changes": ("conditional modelling assumption — members' own changes can correlate "
                                           "through what they share"),
@@ -901,8 +911,9 @@ ASSUMPTION_DISPOSITIONS = {
     "input law override": "user input — overridden input moments for the first-step constants",
     "norm ball clips at most O(1)": ("derived from the exponents (the column norm is Theta(1) along some axis), so the "
                                      "exponents are unchanged; whether it clips at the base sizes is not determined"),
-    "norm ball inactive": ("derived from the exponents (the column norm shrinks along every axis, or the table is "
-                           "zero); whether it clips at the base sizes is not determined"),
+    "norm ball inactive": ("derived from the exponents (the column norm shrinks along every axis); whether it clips "
+                           "at the base sizes is not determined"),
+    "norm ball on a zero table": "derived from the exponents — the table has no init or update part, so nothing clips",
     "optimizer memory class": "transform declaration — the memory class (slow, hybrid or fixed) that selects the clock rules is declared, not derived",
     "orthogonal init law": ("conditional modelling assumption — the Gaussian init's limits are proved for orthogonal "
                             "init only on square layered forward passes (`init_law.stated`); Jacobians' anisotropy "
@@ -915,6 +926,7 @@ ASSUMPTION_DISPOSITIONS = {
     "probed effective positions": ("diagnostic — finite-size joint-gradient covariance P_eff (a sign update's only "
                                    "for jointly Gaussian coordinates) for the supplied examples, stored "
                                    "on the ops by `frontend._probe_effective_positions`; no rule reads it"),
+    "regular map of a constant parameter along training": "frontend representation — the map stays regular along the parameter's steps, which a check at init does not reach",
     "regular map of a constant parameter": ("frontend representation — an elementwise map of a constant-initialised "
                                             "parameter (f, f' finite and nonzero there) is read as that parameter"),
     "transform response degree": ("conditional transfer regime — the executed step's grade (`grades.Expression`) read "
@@ -935,6 +947,7 @@ ASSUMPTION_DISPOSITIONS = {
     "linear step-diffusion response": "conditional modelling assumption — step diffusion linear in the filtered first moment (`claims.SDE_STEP_DIFFUSION`), else undetermined",
     "mean loss": "conditional modelling assumption — the loss is the mean over the step's B tokens",
     "mean-independent rounding": "conditional numerical regime — Connolly-Higham-Mary's Model 4.7 for round to nearest (deterministic, so a model); stochastic rounding needs none",
+    "normal-range storage beyond the sample": "conditional numerical regime — larger builds and later steps reach subnormals as entries shrink with width",
     "normal-range storage": "conditional numerical regime — stepped values are normal numbers, so the grid spacing is relative (`claims.STOCHASTIC_ROUNDING_VARIANCE` proves the bound under it)",
     "SR bound at RMS values": "conditional modelling approximation — the pointwise SR bound read at RMS values with the stored weight RMS for |w + Δ|; low when the step is not small against the weight",
     "readout entries": "conditional modelling approximation, known to fail — the Gaussian entry law applied to readout tensors (softmax minus one-hot); stated so fractions there are flagged",

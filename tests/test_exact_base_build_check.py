@@ -192,6 +192,15 @@ def test_an_unreached_parameter_moves_no_returned_tensor():
     assert found.margins == {"side.weight": (float("inf"),)} and found.confirmed
 
 
+def test_a_frozen_module_leaves_the_gradient_half_unread_so_the_parameter_is_unmeasured():
+    """No returned tensor requires grad: the move alone cannot show the parameter unread, so it does not pass."""
+    module = side_module(reads=False)
+    frozen = UserModule(lambda width: Side(width).requires_grad_(False), _example, module.traced,
+                        module.derivation, parameterize(module.derivation, ADAM))
+    found = unreached_parameter(frozen)
+    assert not found.margins and "no returned tensor requires grad" in found.unmeasured["side.weight"]
+
+
 def test_a_parameter_the_output_reads_refutes_and_the_shipped_model_is_unmeasured():
     """Run after tracing so that the returned tensor reads it, the parameter refutes; the shipped model builds the
     graph without it."""

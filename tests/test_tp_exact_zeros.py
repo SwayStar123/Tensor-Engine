@@ -370,7 +370,7 @@ def test_a_gate_before_a_norm_is_unstepped(optimizer):
     tokens, targets = _tokens()
     for eps in (0.0, 1e-12):
         d = derive_for(_gated(eps), optimizer)
-        assert d.unstepped == {"gate": (LOSS_INVARIANT_PARAMETER,)
+        assert d.unstepped == {"gate": (LOSS_INVARIANT_PARAMETER, LOSS_INVARIANT_PARAMETER.remainder)
                                + ((NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE) if eps else ())}
         trace = LimitModel(d.graph, d, parameterize(d, optimizer), optimizer, {"vocab": 16, "d": 16, "d_ff": 32},
                            base_lr=0.05, virtual=32, sample=256, seed=0, base_eps=None).train(tokens, targets, 3)

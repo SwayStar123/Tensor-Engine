@@ -31,12 +31,18 @@ from . import linear
 from .base import (PARAM, Dependence, OwnGains, PositionMap, Primitive, Sums, backward_sum, gradient_formed,
                    product_sum, rescaled, weight_gradient, weight_std, same_axes)
 
+TAP_GRADIENT_INDEPENDENCE = Stated(
+    "tap gradient independence",
+    "the output gradients a short convolution's backward sums are read independent of its random taps: the "
+    "gradient-independence approximation, which no execution witnesses (a real backward pass computes them from a "
+    "forward pass that used the taps)", unverifiable=Unverifiable.IDEALISED)
 TAP_INDEPENDENCE = Stated(
     "tap independence",
     "a short convolution's random taps are independent of the windows they sum at init: exact for its input (the "
-    "taps are drawn independently of the data and of earlier layers), and the gradient-independence approximation "
-    "for the output gradients its backward sums (computed from a forward pass that used the taps)",
-    unverifiable=Unverifiable.IDEALISED)
+    "taps are drawn independently of the data and of earlier layers), so the window's terms are pairwise "
+    "orthogonal. Checked at init at the base build on the sampled rows: the per-tap terms' correlations across "
+    "independent seeds stay within their sign-flip null (`validate.uncorrelated_terms`)",
+    check="uncorrelated_terms", remainder=TAP_GRADIENT_INDEPENDENCE)
 
 SIGMA, GROWN = linear.SIGMA, linear.GROWN
 MU, TAPS, SHARE = Var("mu"), Var("kernel_size"), Var("share")
@@ -142,6 +148,9 @@ class ShortConv(Primitive):
 
     def carried(self, op):
         return op.inputs           # per channel
+
+    def summed_terms(self, op):
+        return PARAM, (-1,)        # the taps: the parameter's (*x.dims, kernel) last axis
 
     def dependence(self, op):
         # random taps over a window: independent of it by TAP_INDEPENDENCE, whatever the window's dependence

@@ -21,7 +21,7 @@ from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..rulelang import ONE_, Attr, G, Cat, Change, If, Input, Let, Ref, Str, Sum, SumGains
 from ..rulelang import semantics
-from .base import (MOVES_COORDINATES, POSITION_WISE, Dependence, Primitive, Sums, backward_sum,
+from .base import (MOVES_COORDINATES, OUTPUT, POSITION_WISE, Dependence, Primitive, Sums, backward_sum,
                    gradient_formed, own_sum, same_axes)
 from .dependence import Gather
 from .depth_stack import DepthStack, _count_key, stack_depth, stack_start
@@ -30,6 +30,10 @@ from .residual import GROWN_RESPONSE_READ, grown_response, summed_forward, summe
 STACK, ENTRY, DEPTH = Input(0), Input(1), Attr("depth")         # the stack's blocks (`Primitive.depth_rules`)
 PUSHED = dict(stream=STACK, factor=ONE_, depth=DEPTH, branch=ENTRY)     # the stack's start plus the entries over depth
 
+UNCORRELATED_BEYOND_SAMPLE = Stated(
+    "uncorrelated depth sources beyond the sample",
+    "the rows and inputs the init check does not sample keep a depth stack's pushed entries and its start pairwise "
+    "uncorrelated at init", unverifiable=Unverifiable.UNSAMPLED)
 UNCORRELATED = Stated(
     "uncorrelated depth sources",
     "at init the entries pushed to a depth stack are pairwise uncorrelated and uncorrelated with its start: each "
@@ -37,7 +41,9 @@ UNCORRELATED = Stated(
     "is independent of them, so the stack's state (their sum) is a CLT sum (claims.RESIDUAL_FORWARD) and a read at a "
     "zero query, that state over n, is its start's scale over n (a random query's read: `depth_read.RANDOM_QUERY`). "
     "Entries written by no independent random map (a zero-initialised last map, a shared component) are read as the "
-    "depth-tied writes of a residual", unverifiable=Unverifiable.IDEALISED)
+    "depth-tied writes of a residual. Checked at init at the base build on the sampled rows: the entries' correlations "
+    "across independent seeds stay within their sign-flip null (`validate.uncorrelated_terms`)",
+    check="uncorrelated_terms", remainder=UNCORRELATED_BEYOND_SAMPLE)
 
 
 class DepthPush(Gather, Primitive):
@@ -112,6 +118,9 @@ class DepthPush(Gather, Primitive):
 
     def carried(self, op):
         return op.inputs
+
+    def summed_terms(self, op):
+        return OUTPUT, (-len(op.output.dims) - 1,)      # the entries axis of (batch, positions, entries, *dims)
 
     def dependence(self, op):
         # the state the engine reads, the stack plus the entry (claims.RESIDUAL_FORWARD): provenance checks their cross

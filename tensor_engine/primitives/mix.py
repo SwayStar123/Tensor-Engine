@@ -31,7 +31,7 @@ from ..capture import averaged
 from ..claims import COEFFICIENT_GRADIENT
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims
-from ..lipschitz import OpBound, extent, factor, least
+from ..lipschitz import OpBound, extent, factor, feature_axes, least
 from ..rulelang import (COHERENT_SIZE, DX, G, INIT_COHERENT, K, NOTHING, X, Absent, Attr, Cat, Change, DeviatingAlong,
                         Deviation, FixedSums, If, Input, Item, Let, OnCopies, Ref, Str, Sub, Sum, SumGains, Under, Var,
                         activation_gain, aligned_gain, claim, common_part, present, semantics, str_eq)
@@ -40,12 +40,18 @@ from .base import (ALL, POSITION_WISE, SCALE, Dependence, OwnGains, PositionMap,
                    UnsupportedFirstStepError, attr_axes, backward_sum, derived_factor, gradient_formed, grown_attr_axes,
                    passes, product_sum, rescaled, weights_logits)
 
+ORTHOGONAL_TERMS_BEYOND_SAMPLE = Stated(
+    "orthogonal mixed terms beyond the sample",
+    "the rows and inputs the init check does not sample keep a weighted sum's terms pairwise orthogonal at init",
+    unverifiable=Unverifiable.UNSAMPLED)
 ORTHOGONAL_TERMS = Stated(
     "orthogonal mixed terms",
     "a weighted sum read as not coherent at init (the weights' and values' product odd under some random source) "
     "takes its terms w_i x_i pairwise orthogonal (E[w_i x_i w_j x_j] = 0 for i != j, claims.WEIGHTED_SUM_ORTHOGONAL), "
     "as a contraction takes its coordinates; the parity analysis shows only E[w_i x_i] = 0, and terms built from "
-    "rows of one random matrix are orthogonal, others need not be", unverifiable=Unverifiable.IDEALISED)
+    "rows of one random matrix are orthogonal, others need not be. Checked at init at the base build on the sampled "
+    "rows: the terms' correlations across independent seeds stay within their sign-flip null "
+    "(`validate.uncorrelated_terms`)", check="uncorrelated_terms", remainder=ORTHOGONAL_TERMS_BEYOND_SAMPLE)
 
 STREAM_MOMENTS = Stated(
     "stream second moments",
@@ -285,6 +291,9 @@ class Mix(Primitive):
 
     def linear_inputs(self, op):
         return (0, 1)  # sum_i w_i x_i: bilinear in the weights and values
+
+    def summed_terms(self, op):
+        return 1, feature_axes(op.inputs[1])[:len(op.attrs["over"])]     # the values' summed dims
 
     @staticmethod
     def mix(graph: Graph, weights: Tensor, values: Tensor, over: Dim | tuple[Dim, ...], name: str,

@@ -22,14 +22,21 @@ SIZE = Need(Attr("size"), "attrs[size]")       # the reduced positions
 Operation = Literal["mean", "sum", "table"]     # "table": rows of a fixed table over a fixed axis
 
 
+TRAINED_POSITIONS = Stated(
+    "position-reduction trained-change coherence",
+    "Trained changes are aligned across every growing reduced position axis, adding with the full count; the rows "
+    "and inputs the init check does not sample keep the positions it reads orthogonal so",
+    unverifiable=Unverifiable.TRAINING)
 INDEPENDENT_POSITIONS = Stated(
-    "position-reduction initialization independence and trained-change coherence",
+    "position-reduction initialization independence",
     "At init, positions entering a reduction over a growing count are pairwise orthogonal in uncentered second moment "
     "where their entries are odd under a sign-symmetric data input read position-wise (`provenance.position_mean`): "
     "zero-mean, and no upstream op mixes positions. Other entries are read coherent: exact for a mean of such data, an "
-    "upper bound otherwise. Trained changes are aligned across every growing reduced position axis, adding with the "
-    "full count",
-    consequence=("equicorrelated_sum", "obl_position_reduce_orthogonal"), unverifiable=Unverifiable.IDEALISED)
+    "upper bound otherwise. Checked at init at the base build on the sampled rows of a reduction read orthogonal: "
+    "its positions' correlations across independent seeds stay within their sign-flip null "
+    "(`validate.uncorrelated_terms`)",
+    consequence=("equicorrelated_sum", "obl_position_reduce_orthogonal"), check="uncorrelated_terms",
+    remainder=TRAINED_POSITIONS)
 
 
 def _reduction_size(reduced):
@@ -136,6 +143,10 @@ class PositionReduce(Primitive):
 
     def carried(self, op):
         return op.inputs
+
+    def summed_terms(self, op):
+        n = len(op.inputs[0].physical_layout)
+        return 0, tuple(sorted(axis % n - n for axis in op.attrs["reduce_axes"]))
 
     def dependence(self, op):
         return Dependence()     # zero-mean positions read as orthogonal (INDEPENDENT_POSITIONS), the rest coherent

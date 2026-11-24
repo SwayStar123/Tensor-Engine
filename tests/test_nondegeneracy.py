@@ -499,7 +499,8 @@ def test_a_gain_rescaling_a_norms_whole_input_gets_no_optimizer_coefficients(pla
     rules = parameterize(d, ADAM)
     s = rules["s"]
     coefficients = (s.lr, s.eps, s.weight_decay, s.one_minus_beta1, s.one_minus_beta2)
-    assert (coefficients == (None,) * 5 and s.assumes == (LOSS_INVARIANT_PARAMETER,)) is invariant
+    invariant_rule = (LOSS_INVARIANT_PARAMETER, LOSS_INVARIANT_PARAMETER.remainder)
+    assert (coefficients == (None,) * 5 and s.assumes == invariant_rule) is invariant
     assert all(c is not None for c in coefficients) is not invariant
     torch.manual_seed(0)
     model = GraphModel(graph, d, rules, Shape({"vocab": 8, "d": 16}, {"width": 1.0}, {})).double()
@@ -635,7 +636,8 @@ def test_a_gain_frozen_before_a_norm_states_the_norms_eps_dominance():
 
     for eps, stated in ((0.0, ()), (100.0, (NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE))):
         d = derive_for(_gain_before_norm(GAIN_PLACEMENTS["direct"], eps)(lambda dim: ()), ADAM)
-        assert parameterize(d, ADAM)["s"].assumes == (LOSS_INVARIANT_PARAMETER,) + stated
+        assert parameterize(d, ADAM)["s"].assumes == (LOSS_INVARIANT_PARAMETER, LOSS_INVARIANT_PARAMETER.remainder) \
+            + stated
 
 
 def distinct_start_mhc(consensus: bool) -> Graph:

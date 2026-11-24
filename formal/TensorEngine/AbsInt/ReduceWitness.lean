@@ -26,7 +26,7 @@ def reduceIn : Cert := ⟨Exp.one, 1, some 1, 1, [], {}, none⟩
 /-- The output's: exponent −1/2 (E ms = 1/⌈N⌉), two-sided, resting on the kind's stated assumption. -/
 noncomputable def reduceOut : Cert :=
   ⟨Mlp2.width (-1 / 2), 2, some (1 / 4), 1,
-    ["position-reduction initialization independence and trained-change coherence"], {}, none⟩
+    ["position-reduction initialization independence"], {}, none⟩
 
 /-- Tensor 0 the positions `ω (0, j)`, tensor 1 their executed mean. -/
 noncomputable def reduceNet : Net WΩ where
@@ -39,7 +39,7 @@ noncomputable def reduceNet : Net WΩ where
 
 theorem reduce_certRun : certRun [reduceIn] [reduceNode] = some [.ok reduceIn, .ok reduceOut] := by
   have h : reduceNode.rule.rule [Exp.one] = some (Mlp2.width (-1 / 2)) := by decide +kernel
-  have hs : reduceNode.stated = ["position-reduction initialization independence and trained-change coherence"] := by
+  have hs : reduceNode.stated = ["position-reduction initialization independence"] := by
     decide
   have t : reduceNode.transfer [.ok reduceIn] = .ok reduceOut :=
     Node.transfer_of_certify (cs := [_]) rfl (by

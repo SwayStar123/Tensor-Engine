@@ -40,13 +40,15 @@ from scipy import stats
 
 from . import provenance, roles
 from .assumptions import (BOUNDED_RADIAL_SHARE, CHECKS, DENSE_GRADIENT_SUPPORT, EXACT_CANCELLATION,
-                          FIXED_NORM_GROUP_ENTRIES, NORM_EPS_DOMINANCE, SPREAD_ATTENTION, UNCORRELATED_COPY_GRADIENTS,
-                          UNIFORM_IDS, UNREACHED_PARAMETER, USE_SUM_NONCANCELLATION, GradientScale, Stated)
+                          FIXED_NORM_GROUP_ENTRIES, LOSS_INVARIANT_PARAMETER, NORM_EPS_DOMINANCE, SPREAD_ATTENTION,
+                          UNCORRELATED_COPY_GRADIENTS, UNIFORM_IDS, UNREACHED_PARAMETER, USE_POSITIONS,
+                          USE_SUM_NONCANCELLATION, ZERO_PRODUCTS, GradientScale, Stated)
 from .bounds import LOWER, UPPER, Bound, bounds, rank_one_lifts
 from .calculus import (BLOCK_SECOND_MOMENT, CAPPED_RANK_GRADIENT, DAMPING_ABOVE_ROUNDOFF, FULL_RANK_GRADIENT,
                        RANK_ONE_GRADIENT, Optimizer, Transform)
 from .errors import UnsupportedMeasurementError
 from .exponents import ONE, Mono, is_mono
+from .graph import AVERAGED, Graph
 from .init_law import InitLaw
 from .lipschitz import feature_axes, features_last, layout_of
 from .liveness import Liveness, Unexecuted, executed, liveness
@@ -57,10 +59,10 @@ from .parameterization import Gauge, MultiplierFree, parameterize
 from .parts import GRADIENT_FREE_SLICE
 from .precision.rounding import NORMAL_RANGE
 from .primitives import of
-from .primitives.base import Sums, UndeclaredSums, weights_logits
+from .primitives.base import OUTPUT, PARAM, Sums, UndeclaredSums, weights_logits
 from .primitives.residual import UNCORRELATED_WRITES
 from .primitives.softmax import plain_rows
-from .rules import reselects
+from .rules import coherent_dims, reselects, summed_dims
 from .primitives.keymask import objective
 from .provenance import backward_regimes_at, scoped, zero_set
 from .solve import Derivation, _buffered_updates, derive_for, evaluate_resolved, profiled_reads
@@ -2244,10 +2246,7 @@ def norm_eps_dominance(model: ShippedModel | UserModule, *, seeds: int = 3, firs
     margins: dict[str, list[float]] = {op.output.name: [] for op in ops}
     zero_rows = {op.output.name: [0, 0] for op in ops}
     for seed in range(first_seed, first_seed + seeds) if ops else ():
-        try:
-            executed = model.executions(ops, seed)
-        except UnsupportedMeasurementError as error:
-            executed = {op: str(error) for op in ops}
+        executed = _executions(model, ops, seed)
         if unread := [op.output.name for op in ops if op not in executed]:
             raise ValueError(f"{type(model).__name__}.executions returned nothing for {', '.join(unread)}")
         for op in ops:
@@ -2266,6 +2265,26 @@ def norm_eps_dominance(model: ShippedModel | UserModule, *, seeds: int = 3, firs
 
 
 norm_eps_dominance.checks = CHECKS[norm_eps_dominance.__name__]
+
+
+def _executions(model: ShippedModel | UserModule, ops, seed: int) -> dict:
+    """`model.executions` of ``ops`` at ``seed``; where the executor does not run them, the refusal for each."""
+    try:
+        return model.executions(ops, seed)
+    except UnsupportedMeasurementError as error:
+        return {op: str(error) for op in ops}
+
+
+def _params_stating(d: Derivation, stated: Stated) -> list[str]:
+    return sorted(name for name, items in d.param_stated.items() if stated in items)
+
+
+def _zero_at_init(d: Derivation, names) -> dict[str, str]:
+    """Per parameter of ``names`` whose gradient the graph zeroes at init (a zero-initialised read on its way to the
+    loss, `onset`), why."""
+    first = onset(d.graph, strict=False).update
+    return {name: f"its gradient is structurally zero at init (`onset`: first update at step {first.get(name)})"
+            for name in names if first.get(name) != 1}
 
 
 def param_uses(graph, name: str) -> list:
@@ -2384,10 +2403,8 @@ def _dense_support(model: ShippedModel | UserModule, stated: Stated, seeds: int,
     zero-initialised read on its way to the loss, `onset`) is unmeasured."""
     from .torch_ops import ENCODINGS
     d = model.derivation
-    stating = sorted(name for name, items in d.param_stated.items() if stated in items)
-    first = onset(d.graph, strict=False).update
-    unmeasured = {name: f"its gradient is structurally zero at init (`onset`: first update at step {first.get(name)})"
-                  for name in stating if first.get(name) != 1}
+    stating = _params_stating(d, stated)
+    unmeasured = _zero_at_init(d, stating)
     params = [name for name in stating if name not in unmeasured]
     lookups = {name: param_uses(d.graph, name) for name in params
                if d.params[name].geometry.gradient_support == "columns"}
@@ -2589,10 +2606,7 @@ def uniform_ids(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed:
     ops = [op for op in reads if op.output.name not in unmeasured]
     pooled: dict[str, tuple[int, list]] = {}       # id input -> (its size, its ids at each seed)
     for seed in range(first_seed, first_seed + seeds) if ops else ():
-        try:
-            executed = model.executions(ops, seed)
-        except UnsupportedMeasurementError as error:
-            executed = {op: str(error) for op in ops}
+        executed = _executions(model, ops, seed)
         read = set()
         for op in ops:
             runs = executed[op]
@@ -2702,10 +2716,7 @@ def spread_attention(model: ShippedModel | UserModule, *, seeds: int = 5, first_
     why: dict[tuple, str] = {}
     predicted: dict[tuple[int, int], Mapping | str] = {}
     for seed in range(first_seed, first_seed + seeds) if ops else ():
-        try:
-            executed = model.executions([op for op, _ in ops], seed)
-        except UnsupportedMeasurementError as error:
-            executed = {op: str(error) for op, _ in ops}
+        executed = _executions(model, [op for op, _ in ops], seed)
         for op, i in ops:
             runs = executed[op]
             rows = (runs if isinstance(runs, str) else "not executed" if not runs else
@@ -2822,7 +2833,7 @@ def use_sum_noncancellation(model: ShippedModel | UserModule, *, seeds: int = 3,
     if seeds < 1:
         raise ValueError(f"use_sum_noncancellation reads the gradients of at least 1 seed, not {seeds}")
     d = model.derivation
-    stating = sorted(name for name, items in d.param_stated.items() if USE_SUM_NONCANCELLATION in items)
+    stating = _params_stating(d, USE_SUM_NONCANCELLATION)
     why = "inputs and targets are not declared data" if not model.inputs_are_data else model.surrogate()
     unmeasured = {} if why is None else {name: why for name in stating}
     params = [name for name in stating if name not in unmeasured]
@@ -2883,8 +2894,13 @@ def _coordinate_correlations(x: torch.Tensor, t, axis: int) -> np.ndarray:
     axes = [x.dim() + a for a in feature_axes(t)]
     others = [a for a in axes if a != axes[axis]]
     rows = [a for a in range(x.dim()) if a not in axes]
-    x = x.double().permute(*others, *rows, axes[axis]).reshape(math.prod(x.shape[a] for a in others), -1,
-                                                                x.shape[axes[axis]])
+    return _correlations(x.double().permute(*others, *rows, axes[axis]).reshape(
+        math.prod(x.shape[a] for a in others), -1, x.shape[axes[axis]]))
+
+
+def _correlations(x: torch.Tensor) -> np.ndarray:
+    """Per block of ``x`` (blocks, rows, K), the correlation matrix over its rows of its K coordinates, its diagonal
+    zeroed (an all-zero coordinate correlates with nothing)."""
     gram = x.transpose(1, 2) @ x
     scale = gram.diagonal(dim1=1, dim2=2).sqrt()
     outer = scale[:, :, None] * scale[:, None, :]
@@ -2925,10 +2941,7 @@ def uncorrelated_coordinates(model: ShippedModel | UserModule, *, seeds: int = 3
     reads = [r for r in reads if r.op not in unmeasured]
     blocks: dict = {(r.op, r.operand): [] for r in reads}
     for seed in range(first_seed, first_seed + seeds) if reads else ():
-        try:
-            executed = model.executions([ops[r.op] for r in reads], seed)
-        except UnsupportedMeasurementError as error:
-            executed = {ops[r.op]: str(error) for r in reads}
+        executed = _executions(model, [ops[r.op] for r in reads], seed)
         for r in reads:
             runs, t = executed[ops[r.op]], ops[r.op].inputs[r.operand]
             if isinstance(runs, str) or not runs:
@@ -2998,10 +3011,7 @@ def uncorrelated_writes(model: ShippedModel | UserModule, *, seeds: int = 5, fir
     ops = [op for op in ops if op.output.name not in unmeasured]
     cosines: dict[str, list[float]] = {op.output.name: [] for op in ops}
     for seed in range(first_seed, first_seed + seeds) if ops else ():
-        try:
-            executed = model.executions(ops, seed)
-        except UnsupportedMeasurementError as error:
-            executed = {op: str(error) for op in ops}
+        executed = _executions(model, ops, seed)
         for op in ops:
             runs = executed[op]
             if isinstance(runs, str) or not runs:
@@ -3068,7 +3078,7 @@ def _copy_sites(d: Derivation) -> dict:
     """Per sum over copies read as a CLT sum at init (`provenance.copy_sums`: neither identical nor a bound, over a
     growing count, not read coherent at the training scale) that a parameter stating `UNCORRELATED_COPY_GRADIENTS`
     reads (`provenance.copy_sum_readers`), its summing op -> the sum's output axes."""
-    stating = {name for name, items in d.param_stated.items() if UNCORRELATED_COPY_GRADIENTS in items}
+    stating = set(_params_stating(d, UNCORRELATED_COPY_GRADIENTS))
     training = d.assumptions.gradient_scale == GradientScale.TRAINING
     with scoped(zero_set(d)):
         sums = provenance.copy_sums(d.graph)
@@ -3112,6 +3122,141 @@ def uncorrelated_copy_gradients(model: ShippedModel | UserModule, *, seeds: int 
 uncorrelated_copy_gradients.checks = CHECKS[uncorrelated_copy_gradients.__name__]
 
 
+def term_p_value(correlations, draws: int = NULL_DRAWS) -> float:
+    """The one-sided p-value of sum_b ||sum_s C_sb||_F^2 over off-diagonal correlation matrices C_sb of K terms (seed
+    s, block b) under independent sign flips of each seed's terms, one per term over all its blocks (a term's sign is
+    its own random source's, shared by its coordinates), the randomisation null of independent sign-symmetric terms
+    (`_p_value`). A correlation of either sign raises it."""
+    c = np.asarray(correlations, dtype=np.float64)
+    cross = np.einsum("sbij,rbij->srij", c, c)
+
+    def draw(rng, n):
+        signs = rng.choice((-1.0, 1.0), (n, c.shape[0], c.shape[-1]))
+        flips = signs[:, :, :, None] * signs[:, :, None, :]
+        return np.einsum("nsij,nrij,srij->n", flips, flips, cross)
+    return _p_value(cross.sum(), draw, c.shape[0] * c.shape[-1] ** 2, draws)
+
+
+def _term_sites(d: Derivation) -> list:
+    """The ops whose rules, or one of whose declared sums (`Primitive.accumulations`), state one of
+    `uncorrelated_terms`' assumptions."""
+    names = set(CHECKS["uncorrelated_terms"])
+
+    def states(op) -> bool:
+        if any(s.name in names for s in of(op).stated(op, d.assumptions)):
+            return True
+        try:
+            return of(op).sums is Sums.DECLARED and any(s.name in names for found in of(op).accumulations(op, d)
+                                                        for s in found.assumes)
+        except UndeclaredSums:
+            return False
+    return [op for op in d.graph.ops if states(op)]
+
+
+def _executed_terms(found: GradientPass, op, use: Use, slot, axes: tuple[int, ...]) -> torch.Tensor:
+    """``use``'s terms of ``op``'s sum (`Primitive.summed_terms`), stacked first: the output's entries along ``axes``
+    (`OUTPUT`), else the output from one entry along ``axes`` of the input or stored parameter ``slot`` alone (the
+    other entries zeroed, each stored copy alike), per entry."""
+    with torch.no_grad():
+        if slot == OUTPUT:
+            y = use.run(list(use.inputs))
+            return y.movedim(tuple(y.dim() + a for a in axes), tuple(range(len(axes)))).flatten(0, len(axes) - 1)
+        held = [leaf for _, leaf in found.stored[op.param.name]] if slot == PARAM else []
+        kept = [leaf.detach().clone() for leaf in held]
+        x = held[0] if held else use.inputs[slot]
+        terms = []
+        try:
+            for index in itertools.product(*(range(x.shape[a]) for a in axes)):
+                entry = [slice(None)] * x.dim()
+                for a, i in zip(axes, index):
+                    entry[x.dim() + a] = i
+
+                def alone(v):
+                    out = torch.zeros_like(v)
+                    out[tuple(entry)] = v[tuple(entry)]
+                    return out
+                for leaf, value in zip(held, kept):
+                    leaf.copy_(alone(value))
+                inputs = list(use.inputs) if held else [alone(v) if i == slot else v for i, v in enumerate(use.inputs)]
+                terms.append(use.run(inputs))
+        finally:
+            for leaf, value in zip(held, kept):
+                leaf.copy_(value)
+        return torch.stack(terms)
+
+
+def _term_correlations(terms: torch.Tensor, t) -> np.ndarray:
+    """Per entry of executed ``t``'s features, the correlation matrix of ``terms`` ((K, *t's executed shape)) over the
+    sampled rows (`_correlations`)."""
+    axes = [terms.dim() + a for a in feature_axes(t)]
+    rows = [a for a in range(1, terms.dim()) if a not in axes]
+    return _correlations(terms.double().permute(*axes, *rows, 0).reshape(
+        math.prod(terms.shape[a] for a in axes), -1, terms.shape[0]))
+
+
+def uncorrelated_terms(model: ShippedModel | UserModule, *, seeds: int = 8, first_seed: int = 0) -> CheckReading:
+    """The init orthogonality of a sum's terms checked at init (`_term_sites`): per op stating it, the terms its
+    primitive locates (`Primitive.summed_terms`) executed through the shipped op (`_executed_terms`), their correlation
+    matrices over the sampled rows per seed, execution and output entry (`_term_correlations`), against independent
+    sign-symmetric terms across the seeds (`term_p_value`; within one seed rows share the init); margin p / level,
+    `ERROR_RATE` split over the sums read, an op's the least of its sums' (one per term count). Exact where each
+    term's sign is its own random source's (a member's or a tap's weight, an odd entry of sign-symmetric data); an
+    approximation where later terms read earlier ones (a depth stack's entries). An op read coherent at init along
+    every summed dim (`rules.coherent_dims`) takes nothing orthogonal and is not read; along some, its orthogonal
+    part is not separated: unmeasured. Read where the inputs are evidence about the user's data (`model.undeclared`)."""
+    if seeds < 2:
+        raise ValueError(f"uncorrelated_terms compares correlations across seeds: at least 2, not {seeds}")
+    d = model.derivation
+    sites, unmeasured = {}, {}
+    for op in _term_sites(d):
+        coherent = set(coherent_dims(op, d.assumptions)) - {AVERAGED}
+        if coherent and coherent >= {dim.name for dim in summed_dims(op)}:
+            continue
+        located = of(op).summed_terms(op)
+        if (why := model.undeclared(op)) is None and coherent:
+            why = f"read coherent along {', '.join(sorted(coherent))}: its orthogonal part is not separated"
+        if why is None and located is None:
+            why = "its primitive locates no terms (`Primitive.summed_terms`)"
+        if why is None and located[0] == PARAM and op.value_mapped:
+            why = "its parameter is read through a value-changing map: the output is not linear in it"
+        if why is None:
+            sites[op] = located
+        else:
+            unmeasured[op.output.name] = why
+    blocks: dict[tuple[str, int], list] = {}
+    params = sorted({op.param.name for op, (slot, _) in sites.items() if slot == PARAM})
+    for seed in range(first_seed, first_seed + seeds) if sites else ():
+        found = model.gradients(list(sites), params, seed)
+        drawn = {}
+        for op, (slot, axes) in sites.items():
+            uses = found.uses[op]
+            stored = found.stored[op.param.name] if slot == PARAM else None
+            why = next((r for r in (uses, stored) if isinstance(r, str)), None if uses else "not executed")
+            if why is not None:
+                unmeasured.setdefault(op.output.name, why)
+                continue
+            for use in uses:
+                c = _term_correlations(_executed_terms(found, op, use, slot, axes), op.output)
+                drawn.setdefault((op.output.name, c.shape[-1]), []).append(c)
+        for key, found_blocks in drawn.items():
+            blocks.setdefault(key, []).append(np.concatenate(found_blocks))
+    tests = {}
+    for (name, k), found in blocks.items():
+        if name in unmeasured:
+            continue
+        if len(found) != seeds or len({c.shape for c in found}) > 1:
+            unmeasured[name] = f"its seeds execute different shapes {sorted({c.shape for c in found})}"
+            continue
+        tests[name, k] = (partial(term_p_value, np.stack(found)), (seeds - 1) * (k - 1))
+    margins, unreachable = _sign_flip_margins(tests, 1)
+    unmeasured |= {name: why for (name, _), why in unreachable.items()}
+    return CheckReading({name: (min(m for (n, _), m in margins.items() if n == name),)
+                         for name in dict.fromkeys(n for n, _ in margins) if name not in unmeasured}, unmeasured)
+
+
+uncorrelated_terms.checks = CHECKS[uncorrelated_terms.__name__]
+
+
 # exact reads of the base build at init: a site holds (margin inf) or not (0); no statistic, so no null
 
 def _exact(held: bool) -> tuple[float, ...]:
@@ -3124,10 +3269,7 @@ def fixed_norm_group_entries(model: ShippedModel | UserModule, *, seed: int = 0)
     (holds at 1). The group's extent is fixed, so the base build's count is every build's."""
     d = model.derivation
     groups = {op: found for op in d.graph.ops if (found := of(op).group_entries(op, d.graph)) is not None}
-    try:
-        executed = model.executions(list(groups), seed) if groups else {}
-    except UnsupportedMeasurementError as error:
-        executed = {op: str(error) for op in groups}
+    executed = _executions(model, list(groups), seed) if groups else {}
     margins, unmeasured = {}, {}
     for op, (reduction, needed) in groups.items():
         if isinstance(runs := executed[op], str):
@@ -3177,8 +3319,11 @@ buffers_coincide.checks = CHECKS[buffers_coincide.__name__]
 
 def unreached_parameter(model: ShippedModel | UserModule, *, seed: int = 0) -> CheckReading:
     """`assumptions.UNREACHED_PARAMETER` read exactly on the module as run (`model.run`): per unreached parameter,
-    every returned tensor is bitwise unchanged when each of its module parameters is moved by one, and their sum's
-    gradient reaches none of them (None or zero). The shipped model builds the graph without it: unmeasured."""
+    every returned tensor is bitwise unchanged when every entry of each of its module parameters is shifted by +1.0
+    (one move: a read the shift happens to leave unchanged passes this half), and the gradient of the returned
+    tensors' sum reaches none of them (None or zero). Moving it changing a returned tensor refutes; with no returned
+    tensor or none of its parameters requiring grad the gradient half is vacuous, so a parameter the move leaves
+    unchanged is unmeasured. The shipped model builds the graph without it: unmeasured."""
     names = sorted(n for n, stated in model.derivation.unstepped.items() if UNREACHED_PARAMETER in stated)
     base = model.run(seed) if names else None
     if isinstance(base, str):
@@ -3202,8 +3347,12 @@ def unreached_parameter(model: ShippedModel | UserModule, *, seed: int = 0) -> C
         unchanged = len(changed) == len(returned) and all(
             a.shape == b.shape and torch.equal(a, b) for a, b in zip(returned, changed))
         graded = [p for p in leaves if p.requires_grad]
+        if unchanged and not (floating and graded):
+            unmeasured[name] = ("no returned tensor requires grad" if not floating else
+                                "none of its module parameters requires grad") + ": its gradient is not read"
+            continue
         grads = torch.autograd.grad(sum(t.sum() for t in floating), graded, allow_unused=True, retain_graph=True) \
-            if floating and graded else ()
+            if unchanged else ()
         unread = all(g is None or not g.any() for g in grads)
         margins[name] = _exact(unchanged and unread)
         if not (unchanged and unread):
@@ -3213,6 +3362,63 @@ def unreached_parameter(model: ShippedModel | UserModule, *, seed: int = 0) -> C
 
 
 unreached_parameter.checks = CHECKS[unreached_parameter.__name__]
+
+
+def _use_gradient(found: GradientPass, name: str, ops) -> list[torch.Tensor] | str:
+    """Per stored copy of parameter ``name``, its loss gradient summed over its uses ``ops``' contributions
+    (`GradientPass.contribution`; a frozen copy is made to require grad for it), or why none is read."""
+    stored = found.stored[name]
+    if isinstance(stored, str) or not stored:
+        return stored or "the model holds no copy of it (zero at init, its op dropped)"
+    for _, leaf in stored:
+        leaf.requires_grad_(True)
+    total = [torch.zeros_like(leaf) for _, leaf in stored]
+    for op in ops:
+        if isinstance(uses := found.uses[op], str):
+            return uses
+        for use in uses:
+            if use.grad is None:
+                return f"{op.output.name}: no loss gradient reaches its output"
+            total = [t + g for t, g in zip(total, found.contribution(name, use))]
+    return total
+
+
+def loss_invariant_parameter(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
+    """`assumptions.LOSS_INVARIANT_PARAMETER` checked at init: per parameter held unstepped on it, no entry of its
+    loss gradient over its uses (`_use_gradient`) witnessed nonzero at any seed (nonzero in float64 and within its own
+    size of the float32 pass's, `_support`'s witness); exact. The gradient, not a finite move (which may re-select a
+    router), so it reads the local invariance the statement claims. An invariance resting on other premises
+    (`onset.invariant_reliance`: a normaliser's eps dominance) leaves their residue in the gradient: unmeasured, as on
+    a module's surrogate loss (`model.surrogate`) or where the model holds no copy of it (one zero at init, its op
+    dropped)."""
+    d = model.derivation
+    names = sorted(n for n, stated in d.unstepped.items() if LOSS_INVARIANT_PARAMETER in stated)
+    own = (LOSS_INVARIANT_PARAMETER, LOSS_INVARIANT_PARAMETER.remainder)
+    relied = {name: [s.name for s in d.unstepped[name] if s not in own] for name in names}
+    why = model.surrogate()
+    unmeasured = dict.fromkeys(names, why) if why is not None else {
+        name: f"its invariance rests on {', '.join(found)}, whose residue its gradient carries"
+        for name, found in relied.items() if found}
+    ops = {name: param_uses(d.graph, name) for name in names if name not in unmeasured}
+    margins: dict[str, list[float]] = {name: [] for name in ops}
+    failures = {}
+    for seed in range(first_seed, first_seed + seeds) if ops else ():
+        high, low = (model.gradients([op for found in ops.values() for op in found], list(ops), seed, dtype)
+                     for dtype in (torch.float64, torch.float32))
+        for name, uses in ops.items():
+            grads = [_use_gradient(found, name, uses) for found in (high, low)]
+            if why := next((g for g in grads if isinstance(g, str)), None):
+                unmeasured.setdefault(name, why)
+                continue
+            seen = sum(int(((g32.to(g64.dtype) - g64).abs() < g64.abs()).sum()) for g64, g32 in zip(*grads))
+            margins[name].append(_exact(not seen)[0])
+            if seen:
+                failures.setdefault(name, f"seed {seed}: {seen} entries of its loss gradient witnessed nonzero")
+    return CheckReading({name: tuple(found) for name, found in margins.items() if name not in unmeasured},
+                        unmeasured, failures=failures)
+
+
+loss_invariant_parameter.checks = CHECKS[loss_invariant_parameter.__name__]
 
 
 def _regular(stored: torch.Tensor, factor: torch.Tensor, parameter_map) -> str | None:
@@ -3299,6 +3505,54 @@ def loss_reads_all(model: ShippedModel | UserModule, *, seeds: int = 3, first_se
 loss_reads_all.checks = CHECKS[loss_reads_all.__name__]
 
 
+def _lead_count(y: torch.Tensor, t) -> int:
+    """Executed ``t``'s entries per example off its features (its batch the first axis)."""
+    features = {y.dim() + a for a in feature_axes(t)}
+    return math.prod(y.shape[a] for a in range(1, y.dim()) if a not in features)
+
+
+def use_positions(model: ShippedModel | UserModule, *, seed: int = 0) -> CheckReading:
+    """`assumptions.USE_POSITIONS` read exactly at the base build: per parameter stating it, every execution of each
+    of its uses sits at as many positions per example (its output's entries off its features, `_lead_count`) as the
+    returned instance of each loss input it reaches averages over (`_loss_positions`); holds at 1. Other sizes are its
+    remainder's. A mean loss the shipped executor refuses (loss inputs of different counts) is unmeasured."""
+    d = model.derivation
+    graph, stating = d.graph, _params_stating(d, USE_POSITIONS)
+    uses = {name: param_uses(graph, name) for name in stating}
+    upstream = {t: {o.output for o in Graph.upstream_ops((t,))} for t in graph.loss_inputs}
+    ops = list(dict.fromkeys([op for found in uses.values() for op in found] + [t.producer for t in upstream]))
+    found = model.gradients(ops, [], seed) if stating else None
+
+    def counts(op, read) -> list[int] | str:
+        runs = found.uses[op]
+        if isinstance(runs, str) or not runs:
+            return runs or "not executed"
+        with torch.no_grad():
+            return [read(use.run(list(use.inputs))) for use in runs]
+    losses = {t: counts(t.producer, lambda y, t=t: _loss_positions(t, y, y.shape[0])) for t in upstream}
+    margins, unmeasured, failures = {}, {}, {}
+    for name, ops in uses.items():
+        off = []
+        for op in ops:
+            used = counts(op, lambda y, op=op: _lead_count(y, op.output))
+            for t in (t for t in upstream if op.output in upstream[t]):
+                if why := next((r for r in (used, losses[t]) if isinstance(r, str)), None):
+                    unmeasured[name] = why
+                    break
+                off += [f"{op.output.name} sits at {n} positions per example, {t.name} averages over "
+                        f"{losses[t][-1]}" for n in used if n != losses[t][-1]]
+            if name in unmeasured:
+                break
+        if name not in unmeasured:
+            margins[name] = _exact(not off)
+            if off:
+                failures[name] = off[0]
+    return CheckReading(margins, unmeasured, failures=failures)
+
+
+use_positions.checks = CHECKS[use_positions.__name__]
+
+
 # ----- the gradient's rank and spectrum at init (`calculus.FULL_RANK_GRADIENT` and its kin) --------------------------
 
 def _matrix(model: ShippedModel | UserModule, name: str, label: str, stored: torch.Tensor) -> torch.Tensor | str:
@@ -3362,21 +3616,27 @@ def _distinct_terms(found: GradientPass, name: str, ops) -> dict[str, int] | str
             for label, widths in rows.items()}
 
 
+# a rounding floor between the float64 pass's error and the float32 pass's: their geometric mean, 2^14.5 from each
+ROUNDING_FLOOR = math.sqrt(torch.finfo(torch.float64).eps / torch.finfo(torch.float32).eps)
+
+
 def _rounding_ratios(high: torch.Tensor, low: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-    """(``high``'s singular values (the float64 pass's), each one's distance to ``low``'s (the float32 pass's) over
-    itself, inf at an exact zero): below 1 it is witnessed nonzero; an analytically zero one holds only its pass's
-    rounding, ~2^29 times larger in float32 (`_support`'s witness, on singular values)."""
+    """(``high``'s singular values (the float64 pass's), its rounding floor over each, inf at an exact zero): below 1
+    it is witnessed nonzero. The error is absolute: by Weyl each singular value of the float64 gradient is within
+    ||E||_2 of the exact one's, E its rounding, ~(u64 / u32) ||low - high||_2 (the float32 pass's distance, rounding
+    scaling with the unit roundoff); the floor is ||low - high||_2 `ROUNDING_FLOOR`, far above an analytically zero
+    value's ||E||_2 and far below a tail value s_i ~ u32 s_1, which a per-value comparison with the float32 pass reads
+    as zero."""
     s = torch.linalg.svdvals(high)
-    return s, torch.where(s > 0, (torch.linalg.svdvals(low) - s).abs() / s, math.inf)
+    floor = torch.linalg.matrix_norm(low.to(high.dtype) - high, 2) * ROUNDING_FLOOR
+    return s, torch.where(s > 0, floor / s, math.inf)
 
 
 def _spectrum_unread(model: ShippedModel | UserModule, stating: Sequence[str]) -> dict[str, str]:
     """Per parameter of ``stating`` whose gradient's spectrum is not the loss's at init, why (`_spectrum_check`)."""
     if (why := model.surrogate()) is not None:
         return dict.fromkeys(stating, why)
-    first = onset(model.derivation.graph, strict=False).update
-    return {name: f"its gradient is structurally zero at init (`onset`: first update at step {first.get(name)})"
-            for name in stating if first.get(name) != 1}
+    return _zero_at_init(model.derivation, stating)
 
 
 def _spectrum_check(model: ShippedModel | UserModule, stated: Stated, seeds: int, first_seed: int, read: Callable,
@@ -3387,7 +3647,7 @@ def _spectrum_check(model: ShippedModel | UserModule, stated: Stated, seeds: int
     spectrum is the loss's backward's: on a module's surrogate loss (`model.surrogate`) unmeasured, as is a parameter
     whose gradient the graph zeroes at init (`onset`)."""
     d = model.derivation
-    stating = sorted(name for name, items in d.param_stated.items() if stated in items)
+    stating = _params_stating(d, stated)
     unmeasured = _spectrum_unread(model, stating)
     params = [name for name in stating if name not in unmeasured]
     ops = {name: param_uses(d.graph, name) for name in params} if terms else {}
@@ -3452,11 +3712,11 @@ capped_rank_gradient.checks = CHECKS[capped_rank_gradient.__name__]
 
 
 def _second_at_floor(name, copies, counted):
-    """Margin: the second singular value's rounding ratio (`_rounding_ratios`), at least 1 at its floor."""
+    """Margin: the second singular value's rounding ratio (`_rounding_ratios`), at least 1 at or below its floor."""
     ratios = [(ratio[1].item() if len(ratio) > 1 else math.inf, label)
               for label, high, low in copies for ratio in [_rounding_ratios(high, low)[1]]]
     margin, label = min(ratios)
-    return margin, f"{label}: its second singular value is {1 / margin:.3g} x its distance to the float32 pass's"
+    return margin, f"{label}: its second singular value is {1 / margin:.3g} x its rounding floor"
 
 
 def rank_one_gradient(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
@@ -3479,17 +3739,18 @@ def _transform_stating(transform, stated: Stated):
 def _factor_margins(copies, tau: float, side: str) -> tuple[float, str] | str:
     """The smaller of `DENSE_RANK_ONE_FACTOR`'s two margins over ``copies`` of a rank-one gradient a b^T (the leading
     singular pair, the float32 pass's aligned to it): the share of the last-normalised factor's entries witnessed
-    nonzero (`_support`'s witness), and the other factor's smallest entry over tau x its mean magnitude; or why the
-    gradient has no such factors (its second singular value witnessed, `_rounding_ratios`)."""
+    nonzero (above its largest entry's distance to the float32 pass's times `ROUNDING_FLOOR`, the absolute floor
+    `_rounding_ratios` reads), and the other factor's smallest entry over tau x its mean magnitude; or why the gradient
+    has no such factors (its second singular value witnessed, `_rounding_ratios`)."""
     found = []
     for label, high, low in copies:
-        (u, s, vh), (ul, sl, vhl) = torch.linalg.svd(high), torch.linalg.svd(low)
-        if len(s) > 1 and (sl[1] - s[1]).abs() < s[1]:
+        (u, s, vh), (ul, sl, vhl) = torch.linalg.svd(high), torch.linalg.svd(low.to(high.dtype))
+        if len(s) > 1 and _rounding_ratios(high, low)[1][1] < 1:
             return f"{label}: not rank one at the base build ({RANK_ONE_GRADIENT.name}): no factors a b^T to read"
         sign = torch.sign(u[:, 0] @ ul[:, 0])
         a, b, a_low, b_low = u[:, 0] * s[0], vh[0], ul[:, 0] * sl[0] * sign, vhl[0] * sign
         (last, last_low), other = ((b, b_low), a) if side == "in" else ((a, a_low), b)
-        kept = int(((last_low - last).abs() < last.abs()).sum())
+        kept = int((last.abs() > (last_low - last).abs().max() * ROUNDING_FLOOR).sum())
         smallest = (other.abs().min() / (tau * other.abs().mean())).item()
         found += [(kept / len(last), f"{label}: {len(last) - kept} of {len(last)} entries of its last-normalised "
                                      "factor at their rounding"),
@@ -3586,10 +3847,6 @@ def _stepped_reading(model: ShippedModel | UserModule, sites, measure: Callable,
     return CheckReading({name: tuple(found) for name, found in margins.items() if found}, unmeasured)
 
 
-def _params_stating(d: Derivation, stated: Stated) -> list[str]:
-    return [name for name, items in d.param_stated.items() if stated in items]
-
-
 def _eigenbasis_states(state: dict):
     """The rotated steps' states in a parameter's optimizer state (a wrapper's or a stacked member's nested in it)."""
     if "QL" in state:
@@ -3676,6 +3933,24 @@ def gradient_free_slice(model: ShippedModel | UserModule, *, seeds: int = 3, fir
 
 
 gradient_free_slice.checks = CHECKS[gradient_free_slice.__name__]
+
+
+def _zero_product_margin(copies: list[Stepped]) -> float:
+    """1 where every copy's loss gradient is exactly zero and every stepped value finite, 0 otherwise."""
+    return _exact(all((c.grad is None or not c.grad.any()) and bool(torch.isfinite(c.after).all())
+                      for c in copies))[0]
+
+
+def exact_zero_products(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0,
+                        dtype: torch.dtype | None = None) -> CheckReading:
+    """`assumptions.ZERO_PRODUCTS` checked on one executed step from init (in ``dtype``; None: float64): per parameter
+    stating it, each seed's `_zero_product_margin`. Exact: the saddle holds or the state is not finite."""
+    return _stepped_reading(model, _params_stating(model.derivation, ZERO_PRODUCTS),
+                            lambda _, copies: _zero_product_margin(copies), seeds=seeds, first_seed=first_seed,
+                            dtype=dtype)
+
+
+exact_zero_products.checks = CHECKS[exact_zero_products.__name__]
 
 
 # ----- first-step response: the measured counterpart of `step_constants` ---------------------------------------------

@@ -79,8 +79,9 @@ def ball_effects(graph: Graph, scales: dict[str, ParamScales]) -> tuple[list[Not
             continue
         entries = [v for v in (scale.sigma, scale.mu, scale.grown) if v is not None]
         if not entries:
-            stated.append(Stated("norm ball inactive", f"{name}: the table is identically zero, so the radius "
-                                 f"{ball.radius:g} clips nothing", unverifiable=Unverifiable.IDEALISED))
+            stated.append(Stated("norm ball on a zero table", f"{name}: the table is identically zero (no "
+                                 f"init or update part: an engine reading), so the radius {ball.radius:g} clips "
+                                 "nothing", unverifiable=Unverifiable.IDEALISED))
             continue
         norm = mono_max(entries) + param.fan_out * ball.exponent
         binding = [a for a in axes if norm.get(a) > 0]

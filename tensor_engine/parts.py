@@ -94,7 +94,9 @@ ROW_BLOCK_SPECTRA = Stated(
     "row-block spectra comparable",
     "A row-coupled step (Muon, Shampoo, SOAP, Newton-Schulz of Sign) over row slices whose gradients share one scale "
     "moves each at the parameter's rule: no slice's gradient (or its Sign) has a spectrum much narrower than the "
-    "others', and under a relative row threshold (Balanced's tau) no slice's rows fall below it by a constant factor.",
+    "others', and under a relative row threshold (Balanced's tau) no slice's rows fall below it by a constant factor. "
+    "Those are constants uniform along the scaling axes, which no finite build fixes (the Newton-Schulz band's finite "
+    "part is `row_block_saturation`'s, where `row-block Newton-Schulz saturation` is stated).",
     unverifiable=Unverifiable.LIMIT)
 
 
@@ -130,7 +132,8 @@ def row_block_steps(d, optimizer, slices: Slices | None = None) -> RowBlockSteps
     if unchecked:
         statement = Stated("row-block step unchecked", "The one step of " + "; ".join(
             f"{s.param} ({s.reason})" for s in unchecked) + " is read as moving each of its row slices at the "
-            "parameter's rule, which holds when their gradients have one scale.", unverifiable=Unverifiable.LIMIT)
+            "parameter's rule, which holds when their gradients have one scale: an exponent along the scaling axes, "
+            "which no finite build fixes (and its slices are not located to be read).", unverifiable=Unverifiable.LIMIT)
         _state(steps, statement, [s.param for s in unchecked])
     free = [slices.parts[name].param for name, grad in _gradients_by_slice(d, slices, None).items() if grad is None]
     if free := [name for name in free if name in steps_of]:

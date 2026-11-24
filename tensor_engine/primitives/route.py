@@ -51,7 +51,7 @@ from ..crossover import BaseCount, Crossover
 from ..errors import DerivationError, LimitRefusal
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Op, Tensor
-from ..lipschitz import OpBound, extent, factor, no_rule
+from ..lipschitz import OpBound, extent, factor, feature_axes, no_rule
 from ..param_geometry import op_share, routed_share, use_terms
 from ..rulelang import (COHERENT_AVERAGE, DX, G, K, NOTHING, ONE_, TRAINING, X, And, Attr, Cat, Change, Flag, If, Input,
                         Need, Not, Or, Saturate, Str, Sub, Sum, SumGains, Times, Under, Var, activation_gain, claim,
@@ -289,12 +289,19 @@ SELECTED_MEAN_CENTERING = Stated(
     consequence=("route_weight_change",), special_cases=("route_weights_split",), rise=_centering,
     unverifiable=Unverifiable.LIMIT)
 
+UNCORRELATED_MEMBERS_BEYOND_SAMPLE = Stated(
+    "uncorrelated selected members beyond the sample",
+    "the rows and inputs the init check does not sample keep the selected members' outputs uncorrelated given the "
+    "input", unverifiable=Unverifiable.UNSAMPLED)
 UNCORRELATED_MEMBERS = Stated(
     "uncorrelated selected members",
     "at init the selected members' outputs are uncorrelated given the input (independent member weights; the "
     "selection and the weights depend on the router only), claims.ROUTE_FORWARD's hypothesis; members that share "
-    "weights, or outputs correlated with their scores (in training), add more coherently",
-    consequence=("route_forward", "route_flip"), unverifiable=Unverifiable.IDEALISED)
+    "weights, or outputs correlated with their scores (in training), add more coherently. Checked at init at the base "
+    "build on the sampled rows: the routed terms' correlations across independent seeds stay within their sign-flip "
+    "null (`validate.uncorrelated_terms`)",
+    consequence=("route_forward", "route_flip"), check="uncorrelated_terms",
+    remainder=UNCORRELATED_MEMBERS_BEYOND_SAMPLE)
 
 UNCORRELATED_OWN_CHANGES = Stated(
     "uncorrelated members' own changes",
@@ -487,6 +494,9 @@ class Route(Primitive):
 
     def linear_inputs(self, op):
         return (1,)  # the scores pick the members (top-k) and weight them: linear in the values only
+
+    def summed_terms(self, op):
+        return 1, feature_axes(op.inputs[1])[:1]        # the values' members
 
     @staticmethod
     def route(graph: Graph, scores: Tensor, values: Tensor, over: Dim, top: Dim | Mono, name: str,
