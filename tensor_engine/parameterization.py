@@ -216,10 +216,8 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     `weight_decay_equilibrium`, `Optimizer.weight_decay`): ``decay_radius`` "update" (default) puts it at the
     step scale, so ratio = 1 and lr wd is one horizon for every group; "init" holds the random-walk radius. A
     zero-init weight under "init" falls back to "update".
-    Under "update", a group whose step is a share below 1 of what it stores (`Rule.step_share`) has two readings
-    (`decay_reading`): without ``run`` it keeps the horizon one and states its box (`DECAY_BOX`); with it, the run's
-    c chooses one or leaves the coefficient undetermined in c (`decay_reading.readings`). A weight-relative step
-    and gradient-coupled L2 keep their own decay.
+    Under "update", a group whose step share is below 1 keeps the horizon reading and states its box without ``run``;
+    with it, `decay_reading.readings` chooses. Weight-relative steps and gradient-coupled L2 keep their own decay.
     A frozen or unstepped parameter (`Derivation.unstepped`, with why) gets no optimizer hyperparameters (all None); a
     dropped one has no multiplier and a zero init, or no init at all if no loss reaches it (`UNREACHED_PARAMETER`);
     `Rule.status` says which.
@@ -281,7 +279,8 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
         wd = optimizer.weight_decay(r, lr, radius)
         transform = optimizer.transform_for(r.param, r.geometry)
         reading, alternatives, decay_box, chosen = None, (), (), ()
-        if (shares[name] != ONE and isinstance(wd, Mono | Envelope) and radius == DecayRadius.UPDATE.value
+        share = shares.get(name)
+        if (share is not None and share != ONE and isinstance(wd, Mono | Envelope) and radius == DecayRadius.UPDATE.value
                 and not coupled_l2 and not transform.weight_relative):
             if run is None:
                 decay_box = (DECAY_BOX,)
@@ -289,8 +288,8 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
                 if invariant is None:
                     from .rescaling import scale_invariant      # rescaling imports this module
                     invariant = scale_invariant(d.graph, optimizer)
-                wd, reading, alternatives, decay_box = readings(name, wd, shares[name], run, name in invariant)
-                chosen = (run_record(run.lr, run.weight_decay),) if reading is not None else ()
+                wd, reading, alternatives, decay_box = readings(name, wd, share, run, name in invariant)
+                chosen = (run_record(run),) if reading is not None else ()
         beta1, beta2 = ONE, ONE
         if extra:
             lr = _schedule_factor(lr, extra.lr)
@@ -345,7 +344,7 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
                            gradient_coupled_l2=coupled_l2, capture=capture, exposure=exposures[name],
                            qualified_by=premises[name],
                            role=roles[name], plain_step=plain and not coupled_l2, status=Status.STEPPED,
-                           unit=gauge.unit, update=descriptors[name], step_share=shares[name],
+                           unit=gauge.unit, update=descriptors[name], step_share=share,
                            decay_reading=reading, decay_readings=alternatives)
     return {name: rules[name] for name in d.source.params if name in rules}
 

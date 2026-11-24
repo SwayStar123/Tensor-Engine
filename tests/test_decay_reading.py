@@ -2,6 +2,7 @@
 fixed-point readings where the share is below 1, checked against the executed decay recursion (claim `decay_box`)."""
 import json
 import math
+from fractions import Fraction
 from functools import cache
 
 import pytest
@@ -30,19 +31,18 @@ def _derived(name, optimizer=ADAM):
 
 
 @pytest.mark.parametrize("name", sorted(GRAPHS))
-def test_step_share_is_at_most_one_and_one_for_a_zero_init(name):
+def test_a_zero_init_stores_only_its_steps(name):
     d = _derived(name)
-    for param, share in step_shares(d).items():
-        assert share.le(ONE), (param, share)
-        if d.params[param].sigma is None:
-            assert share == ONE, param
+    shares = step_shares(d)
+    assert all(shares[param] == ONE for param, r in d.params.items() if r.mu is not None and r.sigma is None)
 
 
-def test_alpha_one_blocks_step_their_stored_size():
-    """At alpha = 1 a block's step moves its use's output by what it stores (one copy is not lazy), so no group has
-    a share below 1; alpha = 1/2 makes the block matrices' and pre-norm gains' L^-1/2 of it."""
-    assert set(step_shares(derive_for(deep_transformer(), ADAM)).values()) == {ONE}
-    assert any(share != ONE for share in step_shares(_derived("deep_alpha_half")).values())
+@pytest.mark.parametrize("alpha", [Fraction(1), Fraction(1, 2)])
+def test_a_blocks_step_share_is_l_to_the_alpha_minus_one(alpha):
+    """One copy's update moves its block by L^-1 against the init's L^-alpha, so a block's own share is L^(alpha - 1)
+    and every other group's 1: at alpha = 1 no group's share is below 1."""
+    shares = step_shares(derive_for(deep_transformer(branch_scale=Mono.of(depth=-alpha)), ADAM))
+    assert {share for share in shares.values()} == {ONE, Mono.of(depth=alpha - 1)}
 
 
 @pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
@@ -99,34 +99,33 @@ def _decay(lr, d, steps, u):
     return remnant, abs(learned)
 
 
+def _reading(rule, which):
+    reading = next(r for r in rule.decay_readings if r.reading is which)
+    (cross,) = reading.holds
+    return cross, -float(rule.step_share.get(cross.axis))
+
+
 @pytest.mark.parametrize("run", [DecayRun(1e-2, 0.25, 400), DecayRun(1e-2, 2.0, 400)])
 def test_horizon_crossover_is_where_the_attained_box_meets_the_remnant(run):
     """A constant step attains the box (`decay_box`'s sharpness); under the horizon reading (lr ~ X^-rho, lr wd fixed)
-    the learned part equals the remnant at the recorded crossover."""
-    rule = next(iter(_lazy(run).values()))
-    horizon = next(r for r in rule.decay_readings if r.reading is DecayReading.HORIZON)
-    (cross,) = horizon.holds
-    rho = -float(rule.step_share.get(cross.axis))
-    d = run.lr * run.weight_decay
-    remnant, learned = _decay(run.lr * cross.crossover ** -rho, d, int(run.steps), 1.0)
-    assert learned == pytest.approx(remnant, rel=run.horizon * d)      # e^-c against (1 - d)^steps
+    the executed recursion's learned part equals the init's remnant at the recorded crossover."""
+    cross, rho = _reading(next(iter(_lazy(run).values())), DecayReading.HORIZON)
+    remnant, learned = _decay(run.lr * cross.crossover ** -rho, run.lr * run.weight_decay, int(run.steps), 1.0)
+    assert learned == pytest.approx(remnant, rel=1e-9)
 
 
-def test_fixed_point_holds_its_coherent_box_below_its_crossover():
-    """Below the recorded crossover the fixed-point reading's (lr, lr wd ~ X^-rho) remnant is below even the coherent
-    learned part it holds; past the crossover far enough it is not (the crossover is conservative, not vacuous)."""
+def test_fixed_point_crossover_is_where_its_remnant_meets_the_incoherent_level():
+    """At the recorded crossover the fixed-point reading's (lr, lr wd ~ X^-rho) remnant is level / (1 + level), the
+    base's incoherent level (K_a = 1); below it the remnant is under the coherent box it holds, far past it above."""
     run = RUNS[2]
-    rule = next(iter(_lazy(run).values()))
-    fixed = next(r for r in rule.decay_readings if r.reading is DecayReading.FIXED_POINT)
-    (cross,) = fixed.holds
-    rho = -float(rule.step_share.get(cross.axis))
+    cross, rho = _reading(next(iter(_lazy(run).values())), DecayReading.FIXED_POINT)
     d = run.lr * run.weight_decay
-    for ratio in (1.0, cross.crossover):
+    level = run.lr / math.sqrt(d * (2 - d))
+    remnant, _ = _decay(run.lr, d * cross.crossover ** -rho, int(run.steps), 1.0)
+    assert remnant == pytest.approx(level / (1 + level), rel=1e-9)
+    for ratio, below in ((1.0, True), (cross.crossover, True), (1e3 * cross.crossover, False)):
         remnant, learned = _decay(run.lr * ratio ** -rho, d * ratio ** -rho, int(run.steps), 1.0)
-        assert remnant < learned, ratio
-    far = 1e3 * cross.crossover
-    remnant, learned = _decay(run.lr * far ** -rho, d * far ** -rho, int(run.steps), 1.0)
-    assert remnant > learned
+        assert (remnant < learned) is below, ratio
 
 
 def test_param_groups_render_a_chosen_reading_only_within_its_range():
@@ -134,14 +133,35 @@ def test_param_groups_render_a_chosen_reading_only_within_its_range():
     name, rule = next(iter(_lazy(run).items()))
     (cross,) = next(r for r in rule.decay_readings if r.reading is rule.decay_reading).holds
     params = {name: torch.zeros(2, requires_grad=True)}
-    kw = dict(base_eps=1e-8, base_betas=(0.9, 0.99))
-    within = param_groups(params, {name: rule}, _ratios("depth", 2.0), run.lr, base_weight_decay=run.weight_decay, **kw)
-    assert within[0]["weight_decay"] == run.weight_decay * rule.weight_decay.value(_ratios("depth", 2.0))
+
+    def groups(ratio, wd=run.weight_decay, steps=run.steps):
+        return param_groups(params, {name: rule}, _ratios("depth", ratio), run.lr, 1e-8, base_betas=(0.9, 0.99),
+                            base_weight_decay=wd, base_steps=steps)
+
+    assert groups(2.0)[0]["weight_decay"] == run.weight_decay * rule.weight_decay.value(_ratios("depth", 2.0))
     with pytest.raises(DerivationError, match="undetermined in c"):
-        param_groups(params, {name: rule}, _ratios("depth", 2 * cross.crossover), run.lr,
-                     base_weight_decay=run.weight_decay, **kw)
-    with pytest.raises(ValueError, match="chosen for another run"):
-        param_groups(params, {name: rule}, _ratios("depth", 2.0), run.lr, base_weight_decay=2 * run.weight_decay, **kw)
+        groups(2 * cross.crossover)
+    for wd, steps in ((2 * run.weight_decay, run.steps), (run.weight_decay, 2 * run.steps), (run.weight_decay, None)):
+        with pytest.raises(ValueError, match="chosen for a run"):
+            groups(2.0, wd, steps)
+
+
+def test_a_reading_on_two_axes_holds_on_their_joint_ray():
+    """Within the range along each axis alone, outside it on the joint ray: rho (ln X + ln Y) passes the threshold."""
+    _, reading, both, _ = readings("g", ONE, Mono.of(depth="-1/2", heads="-1/2"), RUNS[2], False)
+    fixed = next(r for r in both if r.reading is reading)
+    alone = fixed.holds[0].crossover ** 0.75
+    assert fixed.outside({"depth": alone}) is None and fixed.outside({"heads": alone}) is None
+    assert fixed.outside({"depth": alone, "heads": alone}) is not None
+
+
+def test_a_long_horizon_saturates_instead_of_overflowing():
+    wd, reading, both, _ = readings("g", ONE, HALF, DecayRun(1e-3, 0.1, 1e7), False)
+    assert reading is DecayReading.FIXED_POINT and both[0].holds[0].crossover == math.inf
+
+
+def test_no_decay_has_one_reading():
+    assert readings("g", ONE, HALF, DecayRun(1e-2, 0.0, 100), False)[1:3] == (DecayReading.HORIZON, ())
 
 
 @pytest.mark.parametrize("run", RUNS)
@@ -159,11 +179,11 @@ def test_run_is_refused_beside_the_init_radius():
 
 
 def test_band_edges_follow_the_box_bound():
-    """The horizon reading holds from the base exactly while c <= ln(1 + wd) (`decay_box`: box U / (wd s) times
-    e^c - 1 at most the remnant)."""
+    """The horizon reading holds from the base exactly while (1 - q) / q <= wd, q = (1 - lr wd)^steps (`decay_box`:
+    its box U / (wd s) (1 - q) at most the remnant q)."""
     wd, steps = 0.5, 1000
-    edge = math.log1p(wd)
-    below, above = (DecayRun(edge / (wd * steps) * f, wd, steps) for f in (0.999, 1.001))
+    edge = -math.expm1(-math.log1p(wd) / steps) / wd
+    below, above = (DecayRun(edge * f, wd, steps) for f in (0.999, 1.001))
     assert readings("g", ONE, HALF, below, False)[1] is DecayReading.HORIZON
     assert readings("g", ONE, HALF, above, False)[1] is not DecayReading.HORIZON
 
