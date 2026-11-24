@@ -738,22 +738,26 @@ def test_a_forced_laziness_is_derived_and_reported():
 
 
 @pytest.mark.parametrize("optimizer", [SGD, ADAM, MUON])
-def test_attention_logits_are_nondegenerate_only_through_an_attained_aligned_change(optimizer, monkeypatch):
-    """muP's vanishing initial logits have a Theta(1) change under the stated update alignment. That change is driven
-    by W_q / W_k's gradients, upper bounds by `SCORE_GRADIENT_ROWS`: the read rests on its vanishing init alone, so its
-    desideratum conflicts with stability (the rules are the order's); with those rows attained it is nondegenerate."""
+def test_attention_logits_are_nondegenerate_through_the_aligned_score_gradient(optimizer, monkeypatch):
+    """muP's vanishing initial logits have a Theta(1) change under the stated update alignment, driven by W_q / W_k's
+    gradients, whose mean terms (`SCORE_GRADIENT_ROWS`) are attained under the alignment their rules state
+    (`positivity.ALIGNED_MEAN_READINGS`, stated): the read is nondegenerate. With those rows upper_only the read rests on
+    its vanishing init alone and its desideratum conflicts with stability; the rules are the order's either way."""
     d = derive_for(transformer(), optimizer)
     assert d.factors["scores0"] == Mono.of(width=-1) and d.forward["scores0"] == Mono.of(width=F(-1, 2))
-    assert d.delta["scores0"] == Mono() and d.enforced == {}
+    assert d.delta["scores0"] == Mono() and d.enforced == {} and d.unmet() == {}
+    assert not {"W_q0", "W_k0", "W_q1", "W_k1"} & d.unattained_grads[0]
+    assert {"gradient independence", "coefficient-gradient independence"} <= {s.name for s in d.stated}
+    assert _same_rules(d, derive_for(transformer(), optimizer, OFF))
+    for key in SCORE_GRADIENT_ROWS:
+        assert attains_table()[key][0] == "conditional", key
+        monkeypatch.setitem(positivity.ATTAINS, key, "upper_only: the mean term read without its alignment")
+    d = derive_for(transformer(), optimizer)
     assert {"W_q0", "W_k0", "W_q1", "W_k1"} <= d.unattained_grads[0]
     unmet = d.unmet()
     assert set(unmet) == {"conflict", "nondegenerate"}
     assert {(read.tensor, read.change_attained, scale) for read, scale in unmet["nondegenerate"].items()} == {
         (name, False, d.forward[name]) for name in ("scores0", "scores1")}
-    assert _same_rules(d, derive_for(transformer(), optimizer, OFF))
-    _exempt(monkeypatch, *SCORE_GRADIENT_ROWS)
-    d = derive_for(transformer(), optimizer)
-    assert d.delta["scores0"] == Mono() and d.enforced == {} and d.unmet() == {}
     assert _same_rules(d, derive_for(transformer(), optimizer, OFF))
 
 
@@ -901,9 +905,8 @@ def test_normalized_half_depth_attention_reports_the_forced_tradeoff():
         (Mono.of(width=-1), Mono.of(depth=-1, width=-1)),
     ]
     assert any(issue.startswith("degenerate: softmax probs reads its input scores") for issue in derived.issues)
-    # the canonical conflict: the scores read, enforced at its vanishing init alone (its change is driven by the
-    # upper-bound W_q / W_k gradients, `SCORE_GRADIENT_ROWS`), against the q / k norms' exchange midpoint; W_v's
-    # non-laziness (the conflict with those rows attained) has no desideratum (`PROPAGATION_ROWS`: W_v is exempt)
+    # the canonical conflict: the scores read against the q / k norms' exchange midpoint; W_v's non-laziness has no
+    # desideratum (`PROPAGATION_ROWS`: W_v is exempt)
     every_case = ("no stable parameterization exists: every case of the stability and desiderata constraints is "
                   "infeasible; conflicting ")
     read = "scores is Theta(1) in training (read by probs)"

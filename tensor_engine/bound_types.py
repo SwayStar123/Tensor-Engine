@@ -80,15 +80,18 @@ def tagging(unattained: Unattained, op: Op, direction: str, power: int, issued: 
 def typed_run(unattained: Unattained, op: Op, direction: str, run: Callable[[], dict]) -> Typed | None:
     """``run()`` (a rule call of ``direction`` at op, by key a list of terms) typed by its claim readings. A tag survives
     sums, scalings and the maxes and minimums a rule takes while they keep its member; None where the tags moved the
-    rule's result (a branch read a tagged term) or a tag was lost where the result may rest on it (a minimum against a
+    rule's result (a branch read a tagged term, a term count read two tagged terms apart) or a tag was lost where the result may rest on it (a minimum against a
     cap, a tagged divisor under a maximum: the lowered term, tagged by the axis's inverse, reaches the result), so no
     part is witnessed. A term lost at both signs reaches no result (e.g. a gain on no change)."""
     plain = run()
 
     def tagged(power: int) -> tuple[dict, list, set] | None:
         issued = []
-        with shifted(tagging(unattained, op, direction, power, issued)):
-            out = run()
+        try:
+            with shifted(tagging(unattained, op, direction, power, issued)):
+                out = run()
+        except ValueError:      # the tags split terms the rule reads as one (a term count): they moved its result
+            return None
         if {k: [unmarked(t) for t in v] for k, v in out.items()} != plain:
             return None
         return out, issued, set(issued) - {axis for v in out.values() for t in v for axis in _tags(t)}

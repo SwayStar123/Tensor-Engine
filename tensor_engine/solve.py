@@ -1297,7 +1297,7 @@ def _uncancelled_reads(d: Derivation) -> list[Read]:
     """The reads met through an attained change whose unattained part is not `unattained_below` it."""
     return [read for read in d.reads
             if not read.parameter and not read.ratio and read.change_attained and read.tensor in d.unattained_delta
-            and ONE.le(read.attained_scale(d))
+            and (scale := read.attained_scale(d)) is not None and ONE.le(scale)     # else open (`regimes`)
             and not (read.forward_attained and ONE.le(d.forward[read.tensor] + read.gain))
             and not unattained_below(d, read.tensor)]
 

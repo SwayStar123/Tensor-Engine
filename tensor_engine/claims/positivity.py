@@ -20,7 +20,9 @@ Lean: statements generated into `formal/TensorEngine/Generated/Positivity.lean`;
 from __future__ import annotations
 
 from .attention import ATTEND_MEAN_PLUS_NOISE, CONTRACT_SELF_DIAGONAL, SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT
-from ..assumptions import INIT_STREAM_BRANCH_ORTHOGONALITY, NONCANCELLING_CHANGE_TERMS, SYMMETRIC_ACT_INPUT
+from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, CONTRACT_GRADIENT_INDEPENDENCE,
+                           INIT_STREAM_BRANCH_ORTHOGONALITY, NONCANCELLING_CHANGE_TERMS, SYMMETRIC_ACT_INPUT,
+                           VALUES_GRADIENT_INDEPENDENCE)
 from .act_lower import (ACT_BACKWARD_LOWER, ACT_GELU_BACKWARD_LOWER, ACT_GELU_LOWER, ACT_GELU_TANH_LOWER,
                         ACT_HARDSWISH_LOWER, ACT_RELU6_LOWER, ACT_SILU_LOWER)
 from .core import Bounds, Claim, F, GRADIENT_INDEPENDENCE, PROBABILITY, claim_exports
@@ -726,6 +728,18 @@ VALUE_CHANGE_READING = ("the aligned gain is the average's upper bound (activati
                         "(value_independence) is a typical reading, not a bound (VALUE_CHANGE_COHERENCE)")
 _TIES = ("ties with possibly negative correlation can cancel (changes are correlated by construction); a strictly "
          "dominant term is attained by noncancel_strict_dominance")
+# the attention backward's mean terms (the sum's common part, aligned with the gradient), read under the alignment their
+# rules state: complete alignment in training, the common part per value_independence at init
+ALIGNED_MEAN_READINGS = {
+    **{('attend', 'backward', claim, 0, 'in0: g+x1'): COEFFICIENT_GRADIENT_INDEPENDENCE
+       for claim in ('attend_backward_probs', 'equicorrelated_sum')},
+    **{('attend', 'backward', claim, 0, 'in1: g+x0'): VALUES_GRADIENT_INDEPENDENCE
+       for claim in ('attend_backward_values', 'equicorrelated_sum')},
+    **{('contract', 'backward', claim, 0, role): CONTRACT_GRADIENT_INDEPENDENCE
+       for claim, role in (('contract_backward_keys', 'in0: factor+g+x1'), ('equicorrelated_sum', 'in0: factor+g+x1'),
+                           ('contract_backward_queries', 'in1: factor+g+x0'),
+                           ('equicorrelated_sum', 'in1: factor+g+x0'))},
+}
 # a sum's or product's change terms, attained unless anticorrelated terms tie (`NONCANCELLING_CHANGE_TERMS`)
 TIES_CONDITIONAL = f"conditional: noncancel_sum given {NONCANCELLING_CHANGE_TERMS.name}"
 # the update terms: the Pairing area proves the first step descends, but not a constant uniform in N for its action
@@ -822,9 +836,6 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     # ----- attend -----
     # the common part's size (`rulelang.common_part`: equicorrelated_sum's effective count), a factor of the mean term
     ('attend', 'forward', 'equicorrelated_sum', 0, 'x0+x1'): COMMON_PART,
-    **{('attend', 'backward', 'equicorrelated_sum', 0, role): COMMON_PART for role in ('in0: g+x1', 'in1: g+x0')},
-    **{('contract', 'backward', 'equicorrelated_sum', 0, role): COMMON_PART
-       for role in ('in0: factor+g+x1', 'in1: factor+g+x0')},
     ('attend', 'forward', 'attend_mean_plus_noise', 0, 'x0+x1'):
         'upper_only: value_independence specifies a scale but does not establish a nonzero common component',
     ('attend', 'forward', 'attend_mean_plus_noise', 1, 'x0+x1'): 'lower: attend_noise_lower',
@@ -849,11 +860,7 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
         ('upper_only: aligned attention changes (activation_alignment); '
          + _TIES),
     ('attend', 'delta', 'mul_delta', 2, 'dx0+dx1+gain'): TIES_CONDITIONAL,
-    ('attend', 'backward', 'attend_backward_probs', 0, 'in0: g+x1'):
-        'upper_only: the mean term needs g aligned with v (training alignment)',
     ('attend', 'backward', 'attend_backward_probs', 1, 'in0: g+x1'): 'exact',
-    ('attend', 'backward', 'attend_backward_values', 0, 'in1: g+x0'):
-        'upper_only: the mean term needs g aligned over queries (training alignment / value_independence)',
     ('attend', 'backward', 'attend_backward_values', 1, 'in1: g+x0'): 'exact',
     # ----- bias -----
     ('bias', 'forward', 'add_forward', 0, 'x0'): 'exact',
@@ -915,14 +922,11 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('contract', 'delta', 'mul_delta', 0, 'dx0+factor+gain+x1'): TIES_CONDITIONAL,
     ('contract', 'delta', 'mul_delta', 1, 'dx1+factor+gain+x0'): TIES_CONDITIONAL,
     ('contract', 'delta', 'mul_delta', 2, 'dx0+dx1+factor+gain'): TIES_CONDITIONAL,
-    ('contract', 'backward', 'contract_backward_keys', 0, 'in0: factor+g+x1'):
-        ('upper_only: the mean term needs dS aligned with the keys (training alignment / '
-         'value_independence)'),
     ('contract', 'backward', 'contract_backward_keys', 1, 'in0: factor+g+x1'): 'exact',
-    ('contract', 'backward', 'contract_backward_queries', 0, 'in1: factor+g+x0'):
-        ('upper_only: the mean term needs dS aligned with the queries (training alignment / '
-         'value_independence)'),
     ('contract', 'backward', 'contract_backward_queries', 1, 'in1: factor+g+x0'): 'exact',
+    # the mean terms and their common part's size: attained under the alignment reading the rule states (`Under`,
+    # `Claim.regime`)
+    **{key: f'conditional: {key[2]} given {reading.name}' for key, reading in ALIGNED_MEAN_READINGS.items()},
     # ----- dropout -----
     # forward: claims.DROPOUT_FORWARD, E[y^2] = (1 + r^2) E[x^2] = E[x^2] + r^2 E[x^2] exactly (mask independent of x,
     # which holds at init: the mask is drawn independently of every input and weight), both summands nonnegative
@@ -1392,7 +1396,8 @@ def tie_readings(entries: dict) -> dict:
 
 
 READINGS = {('residual', 'forward', 'normalized_residual_forward', 0, '1'): INIT_STREAM_BRANCH_ORTHOGONALITY,
-            **{key: SYMMETRIC_ACT_INPUT for key, how in ATTAINS.items() if _paired(key, how)}, **tie_readings(ATTAINS)}
+            **{key: SYMMETRIC_ACT_INPUT for key, how in ATTAINS.items() if _paired(key, how)}, **tie_readings(ATTAINS),
+            **ALIGNED_MEAN_READINGS}
 # the pairings proved for every symmetric law: their reading is discharged at a use whose input is odd under a certified
 # flip (`attainment.InitStructure.readings`, `measurable.symmetric_input`); relu6's forward (E z^4 = 3 v^2) and the
 # backward pairings (relu's P(z > 0) = 1/2: no atom at 0) are proved for gaussianReal 0 v only, so stay stated
