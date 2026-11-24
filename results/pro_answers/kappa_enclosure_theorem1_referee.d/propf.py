@@ -1,3 +1,4 @@
+from pathlib import Path
 # Prop F on pattern (15,0): exact target integration (Prop T: m<=3 enumerated, m>=4 uniform subsets), corrected vs
 # written form, per independent recursion; Adam-eps widening bound; kappa_a.
 import sys, glob, itertools, math, numpy as np, mpmath as mp, torch
@@ -45,7 +46,7 @@ def eps_bound(Kt, eps):
         tot += oma[m]*math.comb(32, m)*h.mean()
     return tot, rR
 
-files = sorted(glob.glob("/tmp/claude-0/ref_t1/Kt_*.pt"))
+files = sorted(glob.glob(str(Path(__file__).parent / "Kt_*.pt")))
 Ks = [torch.load(f).numpy() for f in files]
 vals, wvals = [], []
 for f, Kt in zip(files, Ks):

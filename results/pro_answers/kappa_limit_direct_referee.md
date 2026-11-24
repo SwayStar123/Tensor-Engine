@@ -39,7 +39,7 @@ Labels: P proved, N numerical, C code reading, H heuristic.
   tail, (iv) every sampled quantity in the budget (z, E Z^2 in theta, targets, strata), (v) the truncated-pattern
   remainder written out.
 - **Prop F**: wrong as written. Correct: X_ac = sqrt(2/pi)(rho_a(1_S) - rho_a(1_S/K - s_c)) (written form gives
-  6.40e-4, correct 2.2433e-3; the swarm's code used the correct one).
+  6.40e-4, correct 2.2433e-3; second referee with exact targets: 2.2483e-3 +- 4e-7; the swarm's code used the correct one).
 - **The first run's radius 5.8e-5 is not an enclosure** (no law-coverage factor; it excludes the particle value).
   Only the rerun's 7.1% interval is a candidate, still subject to the gaps below.
 - **F3 (`norm.weight` E[b] = 0.99941925 eta^2 +- 0.33%)**: matches finite width up to n = 2048 (12 trunks, inside the

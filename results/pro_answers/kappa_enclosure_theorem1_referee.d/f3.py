@@ -1,7 +1,8 @@
+from pathlib import Path
 # F3 limit: per held a, sum_c X_ac^2 (eta = 1) against Jensen's (512/pi)/(1 - D/K), on my K~ of (15,0), a few target draws
 import numpy as np, torch, glob
 K, R = 50304, 32
-Kt = np.mean([torch.load(f).numpy() for f in sorted(glob.glob("/tmp/claude-0/ref_t1/Kt_*.pt"))], 0)
+Kt = np.mean([torch.load(f).numpy() for f in sorted(glob.glob(str(Path(__file__).parent / "Kt_*.pt")))], 0)
 w, V = np.linalg.eigh(Kt)
 L = V*np.sqrt(np.clip(w, 0, None))
 rng = np.random.default_rng(2)
