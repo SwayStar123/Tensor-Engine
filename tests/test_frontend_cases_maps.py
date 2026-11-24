@@ -9,9 +9,9 @@ from tensor_engine import ADAM, derive_for, trace
 from tensor_engine.errors import FrontendError
 from tensor_engine.exponents import ONE
 from tests.cached import cache
-from tests.frontend_cases_maps import (AXES, ClampedIds, Decay, Gated, LogVariance, Modulate, PrefixDecay, Stacked,
-                                       growing_positions_example, ids_example, modulate_example,
-                                       out_of_range_ids_example, tokens_example)
+from tests.frontend_cases_maps import (AXES, NORMALISED_MISUSES, ClampedIds, Decay, Gated, LogVariance, Modulate,
+                                       Normalised, PrefixDecay, Stacked, growing_positions_example, ids_example,
+                                       modulate_example, out_of_range_ids_example, tokens_example)
 from tests.test_frontend_cases import rendered
 
 TOKENS = {"x": "BTF"}
@@ -80,6 +80,25 @@ def test_exp_of_a_log_variance_head_reading_a_layer_norm_traces_on_its_sub_gauss
 def test_exp_of_a_map_of_an_input_without_a_bounded_mean_square_is_refused(build):
     with pytest.raises(FrontendError, match=UNBOUNDED):
         trace(build, tokens_example, None, TOKENS, axes=AXES)
+
+
+def test_a_linear_map_of_a_layer_norm_output_is_at_the_scale_of_one_under_the_engine_s_init():
+    """The law is scale-free: exp reads it at its input's derived scale, which the init rule keeps at one (no
+    calibrated band for a pre-activation RMS exists, so the exponent is checked, not a measurement)."""
+    d = derived(lambda width, _: LogVariance(width), None)
+    assert d.forward["b.bias"] == ONE and set(exp_scales(d).values()) == {ONE}
+
+
+@pytest.mark.parametrize("form", NORMALISED_MISUSES)
+def test_a_norm_output_without_its_mean_square_bound_is_refused_at_exp(form):
+    """A join with or product by an unbounded tensor, a slice of the norm's dims, a sum over positions, a GroupNorm's
+    or BatchNorm's statistic over positions or the batch, a weight tied across the norm: no bound on the input's mean
+    square, so no sub-Gaussian law at exp (a random norm gain is refused above)."""
+    bias = "b_1_bias" if form == "tied" else "b.bias"
+    with pytest.raises(FrontendError, match="^" + re.escape("exp: exp: exp is Lipschitz and bounded only on a bounded "
+                                                            f"input range, and the graph {UNBOUNDED[:-len('b.bias')]}"
+                                                            f"{bias} (")):
+        trace(lambda width: Normalised(width, form), tokens_example, None, TOKENS, axes=AXES)
 
 
 MODULATE = (("x", "BTF"), ("c", "BF"))

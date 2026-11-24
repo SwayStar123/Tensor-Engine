@@ -482,6 +482,7 @@ class Symbolic:
         found = []
         for slot, t in out:
             # exchangeable inputs are numbered in order of appearance, the gradient's first: input i's term is input 0's
+            # (canonical as each rule is an `Each` body: a term reads one input, beside the gradient's slot)
             order = ({slot[len("in"):-len(": ")]: "0"} if slot.startswith("in") else {}) if exchangeable else None
             for factors, instances, term in self._attribute(t):
                 role = prefix + slot + self._role(term, signs)

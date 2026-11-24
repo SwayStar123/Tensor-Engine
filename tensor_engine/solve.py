@@ -2350,7 +2350,10 @@ class SolveLog:
         self.running: LoggedSolve | None = None
 
     def of(self, derivation) -> LoggedSolve | None:
-        """The last solve that returned ``derivation`` or what it is a copy of: copies share its pruning trace."""
+        """The last solve that returned ``derivation`` or what it is a copy of: copies share its pruning trace, which
+        every coupled solve sets (`_solve_rows`)."""
+        if derivation.pruning is None:
+            raise ValueError("the derivation has no pruning trace, so no logged solve is identified as its own")
         return next((made for made in reversed(self.solves) if made.derivation.pruning is derivation.pruning), None)
 
 
@@ -5206,7 +5209,9 @@ def maxima_alone(d: Derivation, graph: Graph, assumptions: Assumptions, copies, 
     """Per (variable, axis) of the parameters ``tested`` of ``graph`` (a copy of ``d.graph`` whose names ``copies``,
     `parts.Copies`, maps from the originals): its value at ``d``'s rules (a copy's mu times its ``moved`` factor) and
     its maximum over stability and the imposed desiderata with every other sigma, mu and alpha at theirs (None:
-    unbounded). A sigma ``d`` held (`Derivation.given_inits`, zero, ``init_independent_of``'s axes) is not tested."""
+    unbounded). A sigma ``d`` held (`Derivation.given_inits`, zero, ``init_independent_of``'s axes) is not tested.
+    Its axis solves are logged (`_solve_axis`) as a running solve's, so none may be running."""
+    assert (log := _logged_solve()) is None or log.running is None, "maxima_alone ran inside a logged coupled solve"
     origin = {c: name for name, cs in copies.params.items() for c in cs}
     init_independent_of, init = d.derived_with
     known = _known(d.graph, d)

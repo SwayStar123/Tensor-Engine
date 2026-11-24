@@ -61,7 +61,7 @@ from . import provenance, rule_memo, solve
 from .claims import solver_certificates as sc
 from .errors import CaseSplitLimitError, DerivationError
 from .exponents import Mono, Var
-from .lp import Polyhedron, Row, rational, solve_exact
+from .lp import Polyhedron, Row, rational, rational_point, solve_exact
 
 REPORTED = ("sigma", "mu", "alpha")     # the quantities `derive` reports per parameter / multiplier
 TOL = 1e-9
@@ -89,7 +89,7 @@ class Tradeoff:
     objective: Var                         # the pivot that is lowered
     partner: Var                           # an objective that rises when it is
     engine: Fraction                       # the pivot's value in the engine's solution x*
-    gain: Fraction | None                  # the partner's maximum with the other pivots fixed (None: unbounded)
+    gain: Fraction | None                  # the partner's maximum, other pivots fixed (None: unbounded or unchecked)
     alternative: dict[Var, Fraction]       # every objective's value at the witness
     competitors: dict[Var, Fraction]       # objectives that drop at the witness, with their change
     comoving: dict[Var, Fraction]          # objectives that rise, with their change
@@ -439,8 +439,8 @@ def _tradeoff(space: Space, call: sc.LexSolve, pivots: list[int], p: int,
                     for d, level in zip(call.desiderata, cert.levels))
     fixed = {names[i]: value for i, value in space.fixed(others).items()}
     gain, unchecked = None, ""
-    # unbounded on the witness's piece is unbounded over S: only a bounded piece needs the search over the union
-    if space.poly.maximize({v: 1.0}, space.fixed(others), piece).status != "unbounded":
+    # unbounded on the witness's piece (an exact ray from the witness) is unbounded over S: else search the union
+    if _ray(space.rows + piece, space.n, space.fixed(others), v) is None:
         try:
             gain = solve._enforce(call.rows, names, [names[v]], call.axis, fixed, pending)[names[v]]
         except solve.Unbounded:
@@ -451,6 +451,20 @@ def _tradeoff(space: Space, call: sc.LexSolve, pivots: list[int], p: int,
                       {u: c for u, c in change.items() if c < 0},
                       {u: c for u, c in change.items() if c > 0 and u != names[p]}, gain_unchecked=unchecked)
     return report, sc.TradeoffData(p, v, point)
+
+
+def _ray(rows: list[Row], n: int, fixed: dict[int, Fraction], v: int) -> list[Fraction] | None:
+    """An exact direction of the rows' recession cone, ``fixed`` held, along which ``v`` rises by one (None: the LP
+    finds none, or it does not survive rationalising)."""
+    cone = [(form, Fraction(0)) for form, _ in rows]
+    held = dict.fromkeys(fixed, Fraction(0)) | {v: Fraction(1)}
+    found = Polyhedron(cone, n).maximize({}, held)
+    if not found.optimal:
+        return None
+    try:
+        return rational_point(cone, held, found.x)
+    except ValueError:
+        return None
 
 
 def _face(space: Space, call: sc.LexSolve):

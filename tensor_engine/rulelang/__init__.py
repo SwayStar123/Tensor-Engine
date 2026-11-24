@@ -516,7 +516,8 @@ class RuleSet:
 
     @property
     def exchangeable(self) -> bool:
-        """Whether its inputs are exchangeable: each rule is an `Each` body at every input, none read by position."""
+        """Whether its inputs are exchangeable: each rule is an `Each` body at every input, none read by position. A
+        syntactic criterion on the rule set: it does not see per-input data such as part sizes."""
         roots = (self.forward, self.delta, self.backward)
         return all(isinstance(r, Each) and not r.first for r in roots) and not any(
             isinstance(n, (Input, Change)) or isinstance(n, Item) and n.slot for r in roots for n in walk(r))

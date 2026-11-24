@@ -101,6 +101,35 @@ class Stacked(nn.Module):
         return self.c(torch.exp(self.b(self.a(x))))
 
 
+NORMALISED_MISUSES = {
+    "join": lambda m, h, x: m.norm(h) + m.other(x),
+    "product": lambda m, h, x: m.norm(h) * m.other(x),
+    "slice": lambda m, h, x: m.norm(h)[..., :h.shape[-1] // 2],
+    "positions": lambda m, h, x: m.norm(h).sum(1),
+    "group_norm": lambda m, h, x: m.norm(h.transpose(1, 2)).transpose(1, 2),
+    "batch_norm": lambda m, h, x: m.norm(h.transpose(1, 2)).transpose(1, 2),
+    "tied": lambda m, h, x: m.norm(m.b(m.norm(h))),
+}
+
+
+class Normalised(nn.Module):
+    """``exp(b(s))``, s built from an RMSNorm output (a GroupNorm's or BatchNorm's) without the mean-square bound the
+    norm gives: ``form`` names how (`NORMALISED_MISUSES`)."""
+
+    def __init__(self, width, form):
+        super().__init__()
+        self.form = form
+        self.a = nn.Linear(FEATURES, width)
+        self.other = nn.Linear(FEATURES, width)
+        self.norm = {"group_norm": nn.GroupNorm(4, width), "batch_norm": nn.BatchNorm1d(width)}.get(form,
+                                                                                                    nn.RMSNorm(width))
+        self.b = nn.Linear(width // 2 if form == "slice" else width, width if form == "tied" else 4)
+        self.c = nn.Linear(width if form == "tied" else 4, FEATURES)
+
+    def forward(self, x):
+        return self.c(torch.exp(self.b(NORMALISED_MISUSES[self.form](self, self.a(x), x))))
+
+
 # ----- DiT's adaLN modulate, spelled with expand_as, expand to runtime sizes and addcmul -----------------------------
 
 MODULATES = {
