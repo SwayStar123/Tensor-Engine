@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.Limits.MLP
 import TensorEngine.Proofs.TPCor.TP2b.ProductWidths
 
 open MeasureTheory ProbabilityTheory Filter Topology Matrix
