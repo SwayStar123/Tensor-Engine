@@ -1,0 +1,32 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+testpaths: tests
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [73 items]
+
+.....................................................F.................x [ 98%]
+.                                                                        [100%]--write-file-times: unexpected failures ['tests/test_demos_dryrun.py::test_pair_at_depth_eight_matches_every_attention_block_by_role'], timing and memory tables not written
+
+=================================== FAILURES ===================================
+________ test_pair_at_depth_eight_matches_every_attention_block_by_role ________
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+    @pytest.mark.slow
+    def test_pair_at_depth_eight_matches_every_attention_block_by_role():
+        """dense and gdn traced at depth 8 (two gdn patterns): dense's eight attention blocks and gdn's two (blocks 3 and
+        7) share one role per projection, nothing of dense is a role only it has, and gdn's delta-rule projections are
+        roles only gdn has."""
+>       groups = {variant: predictions._variant(tiny(variant, depth=8))[1] for variant in ("dense", "gdn")}
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       TypeError: _variant() missing 1 required positional argument: 'run'
+
+tests/test_demos_dryrun.py:945: TypeError
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 0
+=========================== short test summary info ============================
+FAILED tests/test_demos_dryrun.py::test_pair_at_depth_eight_matches_every_attention_block_by_role
+============= 1 failed, 71 passed, 1 xfailed in 145.84s (0:02:25) ==============
