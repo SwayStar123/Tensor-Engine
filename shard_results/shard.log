@@ -1,0 +1,1087 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+testpaths: tests
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [2012 items]
+
+FF................................x..................................... [  3%]
+.....................[gw1] node down: Not properly terminated
+F
+replacing crashed worker gw1
+........................................................................ [  8%]
+........................................................................ [ 11%]
+........................................................................ [ 15%]
+........................................................................ [ 18%]
+........................................................................ [ 22%]
+........................................................................ [ 26%]
+....x.x................................................................. [ 29%]
+........................................................................ [ 33%]
+................ssssssss................................................ [ 36%]
+........................................................................ [ 40%]
+.........................................................xxxxx.......... [ 44%]
+...........................................................F............ [ 47%]
+........................................................................ [ 51%]
+........................................................................ [ 54%]
+........................................................................ [ 58%]
+........................................................................ [ 61%]
+........................................................................ [ 65%]
+........................................................................ [ 69%]
+........................................................................ [ 72%]
+........................................................................ [ 76%]
+........................................................................ [ 79%]
+........................................................................ [ 83%]
+........................................................................ [ 86%]
+......................F................................................. [ 90%]
+........................................................................ [ 94%]
+........................................................................ [ 97%]
+..............................................                           [100%]--write-file-times: unexpected failures ['tests/test_frontier_replicas_kimi_k3_hyperp.py::test_replica_issues_are_exactly_the_known_degenerate_reads[kimi_k3-hyperp]', 'tests/test_frontier_replicas_kimi_k3_hyperp.py::test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate[kimi_k3-hyperp]', 'tests/test_module_conformance.py::test_module_conformance_measures_a_pre_norm_stack_along_depth_from_two_blocks', 'tests/test_release_private.py::test_the_export_references_no_cited_path', 'tests/test_sequence.py::test_measure_attention_over_maps_of_one_token_input_on_the_joint_ray[scaled] (???)'], timing and memory tables not written
+
+=================================== FAILURES ===================================
+__ test_replica_issues_are_exactly_the_known_degenerate_reads[kimi_k3-hyperp] __
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+build = <function traced.<locals>.<lambda> at 0x7f66ac834220>
+example = <function traced.<locals>.<lambda> at 0x7f66ac8342c0>, widths = None
+layouts = {'idx': 'BT'}, free = None, stacks = {'blocks': 'depth'}
+axes = {'width': (64, 128, 256), 'experts': (4, 8, 16), 'granularity': (1, 2, 4)}
+scale_bases = None, pretrained = None, check = True, use_export = False
+probe_loss = None
+
+    @_fixed_rng(0)
+    def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple], widths: tuple[float, float] | None,
+              layouts: Mapping[str, str], free: Mapping[str, tuple[str, ...]] | None = None,
+              stacks: Mapping[str, str] | None = None, *, axes: Mapping[str, tuple[float, float]] | None = None,
+              scale_bases: Mapping[str, float] | None = None,
+              pretrained: object = None, check: bool = True, use_export: bool = False,
+              probe_loss: Callable[[Any], torch.Tensor] | None = None) -> Traced:
+        """Trace ``build(width)`` at three widths per axis into an engine graph.
+    
+        Several independent width-like axes: pass ``axes={"width_outer": (32, 64), "width_mid": (64, 128)}``
+        (and ``widths=None``); ``build`` is then called with keyword arguments. The model is built at the
+        base values and once more per axis with only that axis changed, so each tensor dimension gets an
+        exponent along every axis. Each such axis gets a third build at ``high**2 / low`` (`_third_value`; one more build
+        per axis, the largest of the three), which checks every exponent and refuses a size, scalar or RMS that is not
+        one power law over the three (e.g. ``max(width, 128)``); `assumptions.traced_power_law` states what stays unseen.
+        Depth axes get no third build: they are read from the block structure, not from sizes
+        (`assumptions.structural_depth`).
+    
+        The example's batch x positions are the training step's uses per step (``base_uses``) and cap gradient ranks
+        wherever a rule rests on a full rank (`calculus.declared_rank`): trace with the training step's shape.
+    
+        ``scale_bases`` records absolute base values for training axes that tracing cannot infer, such as effective
+        ``batch`` and total ``tokens``. Stack-axis bases are recorded as one.
+    
+        ``example(model)`` returns example inputs; ``layouts`` gives each input's axis roles as a
+        string, one letter per axis: B = batch, F/C = feature, T/H/W/S/D = position, e.g. {"idx": "BT"} for token ids or
+        {"x": "BCHW"} for images (integer inputs are ids, embedded later). ``free`` names modules
+        whose use gets a multiplier for the engine to derive, with the axes it may depend on, e.g.
+        {"lm_head": ("width",)} for a tied output head.
+    
+        Depth axes are found by building: an axis of ``axes`` whose build has parameters the base build does not
+        (e.g. ``axes={"width": (32, 64), "depth": (1, 2)}`` with ``build(width, depth)``) adds blocks;
+        `repeated_blocks` finds the residual stacks it repeats, which then act as ``stacks`` entries (explicit
+        ``stacks`` entries take precedence). Its base value must be 1: one block per stack is traced, and each build
+        must hold exactly one block in each stack.
+    
+        ``probe_loss`` enables finite-size P_eff diagnostics for the supplied examples and loss.
+    
+        The trace runs under `_fixed_rng`: each parameter's base init std (the user's base constant) is the sample std of
+        one seed-0 draw (relative error about 1/sqrt(2 numel)), the same in every process. The base build is redrawn under
+        seed 1 to classify each parameter's init (`init_law.base_law`).
+    
+        Parameters with requires_grad=False are frozen; ``pretrained`` (True, or the optimizer they were trained with)
+        declares them frozen after training (`Graph.freeze`), e.g. a LoRA base loaded from a checkpoint.
+    
+        By default the base graph is executed with exactly the base module's parameters and the same ``example`` inputs.
+        Its output and the gradients of a deterministic scalar projection are checked against the module.  Random
+        operations use the same fixed RNG seed on both executions (the module's train/eval state is preserved).  Pass
+        ``check=False`` only when deliberately tracing an op or input which :class:`GraphModel` cannot execute.
+        A stack found from a depth axis is checked at its deeper build too (`assumptions.structural_depth` says which
+        were); a value leaving a stack with its stream's features that is not the stream is refused in every trace.
+        Returns:
+            A :class:`Traced` bridge containing the structural graph, base sizes, and
+            methods that apply rendered rules. The trace assumes the builds differ
+            only along the declared axes; unsupported or inconsistent operations raise
+            :class:`FrontendError` rather than being skipped.
+        """
+        if axes is None:
+            axes = {"width": tuple(widths)}
+            call = lambda config: build(config["width"])  # noqa: E731
+            build_with_keywords = False
+        else:
+            call = lambda config: build(**config)  # noqa: E731
+            build_with_keywords = True
+        base = {a: v[0] for a, v in axes.items()}
+        built = {None: call(base)} | {a: call({**base, a: v[1]}) for a, v in axes.items()}
+        probes = {"the base build": built[None]} | {f"the {a}={v[1]} build": built[a] for a, v in axes.items()}
+        path, module = next(((path, module) for model in built.values() for path, module in model.named_modules()
+                             if parametrize.is_parametrized(module)), (None, None))
+        if module is not None:
+            raise FrontendError(f"{path or 'model'}: torch parametrizations of {sorted(module.parametrizations)} are not "
+                                "traced (the module uses a computed tensor, not its stored parameter)")
+        unknown = sorted(set(free or {}) - {path for path, _ in built[None].named_modules()})
+        if unknown:
+            raise FrontendError(f"free names {unknown}, which are not modules of the base build")
+        found: dict[str, str] = {}
+        outside: dict[str, frozenset[str]] = {prefix: frozenset() for prefix in stacks or {}}
+        stack_members: dict[str, tuple[str, ...]] = {}
+        for a in axes:
+            repeated = repeated_blocks(built[None], built[a])
+            order = _validate_stack_connections(built[None], built[a], repeated) if repeated else {}
+            for prefix in repeated:
+                if axes[a][0] != 1:
+                    raise FrontendError(f"depth axis {a!r}: trace one block per stack (base value 1, not {axes[a][0]})")
+                if found.setdefault(prefix, a) != a:
+                    raise FrontendError(f"stack {prefix!r} grows along two axes, {found[prefix]!r} and {a!r}")
+                stack_members[prefix] = order[prefix]
+            outside = {**repeated, **outside}
+        deeper = {a: (built[a], axes[a][1]) for a in dict.fromkeys(found.values())}
+        axes = {a: (*v, _third_value(a, *v)) for a, v in axes.items() if a not in found.values()}
+        stacks = {**found, **(stacks or {})}
+        with _fixed_rng(2):     # the other builds' draws and examples are those of a trace without third builds
+            thirds = {f"the {a}={v[2]} build": call({**base, a: v[2]}) for a, v in axes.items() if v[2] != v[1]}
+        models = [built[None]] + [built[a] for a in axes] + list(thirds.values())
+        _check_stacks(outside, models)
+        # a container's own parameters and buffers are not blocks (`repeated_blocks` adds them for the stacks it finds)
+        outside = {prefix: names | _own_tensors(models[0].get_submodule(prefix)) for prefix, names in outside.items()}
+        with _fixed_rng(1):
+            redraw = call(base)
+        _check_parameter_sharing(probes | thirds | {"the base build's init redraw": redraw}, outside)
+        examples = [example(m) for m in models]
+        canonical = [canonical_graph(m, inputs, use_export=use_export) for m, inputs in zip(models, examples)]
+        gms = [gm for gm, _ in canonical]
+        records = [record for _, record in canonical]
+        exact_records = [_exact_record(gm, inputs) for gm, inputs in zip(gms, examples)]
+        carried = {}        # in the canonical graph the builder reads and the module measurements execute
+        for a in dict.fromkeys(found.values()):
+            with _fixed_rng(3):
+                inputs = example(built[a])
+            gm, _ = canonical_graph(built[a], inputs, use_export=use_export)
+            carried |= stream_positions(gm.graph.nodes, lambda n: node_block(n, outside))
+        builder = _Builder(dict(axes), models, gms, records, exact_records, layouts, free or {}, stacks, outside,
+                           _rotary_candidates(gms, models, exact_records),
+                           dict(redraw.named_parameters(remove_duplicate=False)), carried, pretrained)
+        builder.result.build_axes = tuple(base)
+        builder.result.use_export = use_export
+        builder.result.stack_blocks = {prefix: next(name for name, _ in models[0].get_submodule(prefix).named_children()
+                                                    if name not in outside[prefix]) for prefix in stacks}
+        builder.witnessed = set(found) if check else set()
+        builder.run()
+        _check_families_consumed(models, builder.attached)
+        builder.g.stated.extend(traced_power_law(a, v) for a, v in axes.items() if v[2] != v[1])
+        builder.g.stated.extend(structural_depth(a, deeper[a][1] if check and a in deeper else None)
+                                for a in sorted(set(stacks.values())))
+        if probe_loss is not None:
+            _probe_effective_positions(builder, examples, probe_loss)
+        for prefix in stacks:
+            stack_members.setdefault(prefix, tuple(dict.fromkeys(
+                block for model in models for name, _ in model.named_parameters()
+                if (block := stack_block(prefix, outside[prefix], name)) is not None)))
+            if not stack_members[prefix]:
+                raise FrontendError(f"stack {prefix!r}: no parameterized sibling blocks found")
+        builder.result.stack_members = stack_members
+        builder.result._alias_tied_names(models[0])
+        builder.result.unused = tuple(name for name, _ in models[0].named_parameters(remove_duplicate=False)
+                                      if builder.result.engine_name(name) not in builder.g.params)
+        builder.result.stored_shapes = {builder.result.engine_name(name): tuple(p.shape)
+                                        for name, p in models[0].named_parameters(remove_duplicate=False)}
+        stack_bases = {axis: 1 for axis in stacks.values()}
+        extra_bases = dict(scale_bases or {})
+        overlap = set(extra_bases) & (set(builder.result.bases) | set(stack_bases))
+        if overlap:
+            raise ValueError(f"scaling axis {sorted(overlap)[0]!r} already has a base value from the trace")
+        recorded_bases = {**stack_bases, **extra_bases}
+        invalid = next((axis for axis, value in recorded_bases.items()
+                        if isinstance(value, bool) or not isinstance(value, numbers.Real)
+                        or not math.isfinite(value) or value <= 0), None)
+        if invalid is not None:
+            raise ValueError(f"scaling axis {invalid!r} must have a finite positive base value")
+        builder.result.bases.update(recorded_bases)
+        builder.result.build_with_keywords = build_with_keywords
+        if check:
+            streams = builder.kept_shapes(records[0])
+            _check_stack_edges(models[0], examples[0], stack_members, streams)
+            _check_graph(builder.result, models[0], examples[0], gms[0], exact_records[0])
+            for a, (model, blocks) in deeper.items():       # the repeated block is the deeper build's
+                inputs = example(model)
+                _check_stack_edges(model, inputs, stack_members, streams)     # (widths are the base's)
+                gm = _symbolic_trace(model, inputs, use_export=use_export)
+                try:
+>                   _check_graph(builder.result, model, inputs, gm, _exact_record(gm, inputs),
+                                 builder.result.ratios({**builder.result.bases, a: blocks}))
+
+tensor_engine/frontend.py:1309: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tensor_engine/frontend.py:1937: in _check_graph
+    _compare_check_gradients(traced, parameters, engine, module_outputs, engine_outputs, members, check_inputs)
+tensor_engine/frontend.py:1764: in _compare_check_gradients
+    _compare_one_projection_gradients(traced, parameters, engine, members, projection, module_gradients,
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+traced = Traced(graph=<tensor_engine.graph.Graph object at 0x7f66944ab070>, bases={'width': 64, 'experts': 4, 'granularity': 1,... 'blocks.0.layers.3.moe.shared.1.w2.weight': 'blocks.0.layers.3.moe.shared.1.w2.weight', 'head.weight': 'head.weight'})
+parameters = {'q_out': Parameter containing:
+tensor([0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0.... 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0.],
+       dtype=torch.float64, requires_grad=True), ...}
+engine = GraphModel(
+  (params): _Params(
+      (embed.weight__0): Parameter containing: [torch.DoubleTensor of size 256x64]
+  ...[torch.DoubleTensor of size 64]
+      (head.weight__0): Parameter containing: [torch.DoubleTensor of size 256x64]
+  )
+)
+members = {'blocks': ('0', '1')}
+projection = tensor([0.0055, 0.0055, 0.0055,  ..., 0.0055, 0.0055, 0.0055],
+       dtype=torch.float64, requires_grad=True)
+gradients = {140078894749552: tensor([-1.8473, -0.2403, -0.0911, -2.0074, -0.4284, -0.4174, -0.8897, -0.5989,
+        -0.5959,  0....1.2075e+00,  3.8122e-01,
+         7.3617e-01, -1.4744e+00, -1.4642e+00, -8.7978e-01],
+       dtype=torch.float64), ...}
+differentiable_gradients = <function _compare_check_gradients.<locals>.differentiable_gradients at 0x7f669437af20>
+
+    def _compare_one_projection_gradients(traced: Traced, parameters, engine,
+                                          members: Mapping[str, tuple[str, ...]] | None, projection,
+                                          gradients, differentiable_gradients: Callable[[], dict]) -> None:
+        """Compare gradients with relative, global and cancellation roundoff bounds; the cancellation bound differentiates
+        the module's gradients by the projection, so they are recomputed with their graph (``differentiable_gradients``)
+        only when an entry exceeds the relative bound."""
+        def dense(gradients):
+            return {key: value.to_dense() if value is not None and value.layout != torch.strided else value
+                    for key, value in gradients.items()}
+    
+        gradients, graphed = dense(gradients), {}
+        global_scale = max((float(gradient.detach().abs().max()) for gradient in gradients.values()
+                            if gradient is not None), default=0.0)
+        compared: set[tuple[str, int]] = set()
+        for name, parameter in parameters.items():
+            engine_name = traced.engine_name(name)
+            layer = _stack_layer(traced, name, members)
+            identity = (engine_name, layer)
+            if identity in compared:
+                continue
+            compared.add(identity)
+            key = engine.key(engine_name, layer)
+            if key not in engine.params or not parameter.requires_grad:
+                continue
+            graph_gradient = engine.params[key].grad
+            module_gradient = gradients.get(id(parameter))
+            if module_gradient is None and graph_gradient is None:
+                continue
+            if graph_gradient is not None and _stored_reshaped(traced, engine, engine_name):
+                graph_gradient = graph_gradient.reshape_as(parameter)
+            if graph_gradient is not None and graph_gradient.shape != parameter.shape:
+                raise FrontendError(f"graph check: parameter gradient {name!r} has shape {tuple(parameter.shape)}, "
+                                    f"but the graph gradient has {tuple(graph_gradient.shape)}")
+            missing = module_gradient is None or graph_gradient is None
+            if missing:
+                difference = math.inf
+            else:
+                expected, actual = module_gradient, graph_gradient
+                differences = (expected - actual).abs()
+                difference = float(differences.detach().max())
+            budget = 1e-8 * expected.abs() + 1e-12 * global_scale if not missing else torch.zeros(())
+            if not missing and math.isfinite(difference) and torch.any(differences > budget):
+                if not graphed:
+                    try:
+                        graphed.update(dense(differentiable_gradients()))
+                    except FrontendError as exc:
+                        raise FrontendError(f"graph check parameter gradient differs for {name!r} (max abs difference "
+                                            f"{difference:.3g}) and the cancellation bound needs a double backward: "
+                                            f"{exc}") from exc
+                expected = graphed[id(parameter)]
+                differences = (expected - actual).abs()
+                budget = 1e-8 * expected.abs() + 1e-12 * global_scale
+                for entry in torch.nonzero((differences > budget).reshape(-1)).flatten():
+                    contributions = torch.autograd.grad(expected.reshape(-1)[entry], projection,
+                                                        retain_graph=True)[0] * projection
+                    # Sum absolute backward operands before cancellation, with a reduction roundoff bound.
+                    count = contributions.numel()
+                    epsilon = torch.finfo(contributions.dtype).eps
+                    roundoff = count * epsilon / (1 - count * epsilon) * contributions.detach().abs().sum()
+                    budget.reshape(-1)[entry] += roundoff
+                    if differences.reshape(-1)[entry] > budget.reshape(-1)[entry]:
+                        break
+            if missing or not math.isfinite(difference) or torch.any(differences > budget):
+>               raise FrontendError(f"graph check parameter gradient differs for {name!r} "
+                                    f"(max abs difference {difference:.3g})")
+E               tensor_engine.errors.FrontendError: graph check parameter gradient differs for 'blocks.0.layers.0.moe.w_out' (max abs difference 7.44e-11)
+
+tensor_engine/frontend.py:1838: FrontendError
+
+The above exception was the direct cause of the following exception:
+
+model = 'kimi_k3', optimizer = 'hyperp', replica_tier = 'full'
+
+    def test_replica_issues_are_exactly_the_known_degenerate_reads(model, optimizer, replica_tier):
+>       d, r = rules(model, optimizer, replica_tier)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/frontier_replicas_shared.py:313: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/cached.py:67: in call
+    memo.held[key] = fn(**dict(key))
+                     ^^^^^^^^^^^^^^^
+tests/frontier_replicas_shared.py:83: in rules
+    d = derive_for(traced(model, tier).graph, opt)
+                   ^^^^^^^^^^^^^^^^^^^
+tests/cached.py:35: in call
+    return deepcopy(cached(*args, **kwargs))
+                    ^^^^^^^^^^^^^^^^^^^^^^^
+tests/cached.py:25: in call
+    return by_key(tuple(bound.arguments.items()))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/cached.py:18: in <lambda>
+    by_key = functools.cache(lambda key: fn(**dict(key)))
+                                         ^^^^^^^^^^^^^^^
+tests/frontier_replicas_shared.py:74: in traced
+    return trace(lambda **kw: rep.build(**kw), lambda m: (torch.randint(0, 256, (2, rep.seq)),), None, {"idx": "BT"},
+/usr/local/lib/python3.13/contextlib.py:85: in inner
+    return func(*args, **kwds)
+           ^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+build = <function traced.<locals>.<lambda> at 0x7f66ac834220>
+example = <function traced.<locals>.<lambda> at 0x7f66ac8342c0>, widths = None
+layouts = {'idx': 'BT'}, free = None, stacks = {'blocks': 'depth'}
+axes = {'width': (64, 128, 256), 'experts': (4, 8, 16), 'granularity': (1, 2, 4)}
+scale_bases = None, pretrained = None, check = True, use_export = False
+probe_loss = None
+
+    @_fixed_rng(0)
+    def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple], widths: tuple[float, float] | None,
+              layouts: Mapping[str, str], free: Mapping[str, tuple[str, ...]] | None = None,
+              stacks: Mapping[str, str] | None = None, *, axes: Mapping[str, tuple[float, float]] | None = None,
+              scale_bases: Mapping[str, float] | None = None,
+              pretrained: object = None, check: bool = True, use_export: bool = False,
+              probe_loss: Callable[[Any], torch.Tensor] | None = None) -> Traced:
+        """Trace ``build(width)`` at three widths per axis into an engine graph.
+    
+        Several independent width-like axes: pass ``axes={"width_outer": (32, 64), "width_mid": (64, 128)}``
+        (and ``widths=None``); ``build`` is then called with keyword arguments. The model is built at the
+        base values and once more per axis with only that axis changed, so each tensor dimension gets an
+        exponent along every axis. Each such axis gets a third build at ``high**2 / low`` (`_third_value`; one more build
+        per axis, the largest of the three), which checks every exponent and refuses a size, scalar or RMS that is not
+        one power law over the three (e.g. ``max(width, 128)``); `assumptions.traced_power_law` states what stays unseen.
+        Depth axes get no third build: they are read from the block structure, not from sizes
+        (`assumptions.structural_depth`).
+    
+        The example's batch x positions are the training step's uses per step (``base_uses``) and cap gradient ranks
+        wherever a rule rests on a full rank (`calculus.declared_rank`): trace with the training step's shape.
+    
+        ``scale_bases`` records absolute base values for training axes that tracing cannot infer, such as effective
+        ``batch`` and total ``tokens``. Stack-axis bases are recorded as one.
+    
+        ``example(model)`` returns example inputs; ``layouts`` gives each input's axis roles as a
+        string, one letter per axis: B = batch, F/C = feature, T/H/W/S/D = position, e.g. {"idx": "BT"} for token ids or
+        {"x": "BCHW"} for images (integer inputs are ids, embedded later). ``free`` names modules
+        whose use gets a multiplier for the engine to derive, with the axes it may depend on, e.g.
+        {"lm_head": ("width",)} for a tied output head.
+    
+        Depth axes are found by building: an axis of ``axes`` whose build has parameters the base build does not
+        (e.g. ``axes={"width": (32, 64), "depth": (1, 2)}`` with ``build(width, depth)``) adds blocks;
+        `repeated_blocks` finds the residual stacks it repeats, which then act as ``stacks`` entries (explicit
+        ``stacks`` entries take precedence). Its base value must be 1: one block per stack is traced, and each build
+        must hold exactly one block in each stack.
+    
+        ``probe_loss`` enables finite-size P_eff diagnostics for the supplied examples and loss.
+    
+        The trace runs under `_fixed_rng`: each parameter's base init std (the user's base constant) is the sample std of
+        one seed-0 draw (relative error about 1/sqrt(2 numel)), the same in every process. The base build is redrawn under
+        seed 1 to classify each parameter's init (`init_law.base_law`).
+    
+        Parameters with requires_grad=False are frozen; ``pretrained`` (True, or the optimizer they were trained with)
+        declares them frozen after training (`Graph.freeze`), e.g. a LoRA base loaded from a checkpoint.
+    
+        By default the base graph is executed with exactly the base module's parameters and the same ``example`` inputs.
+        Its output and the gradients of a deterministic scalar projection are checked against the module.  Random
+        operations use the same fixed RNG seed on both executions (the module's train/eval state is preserved).  Pass
+        ``check=False`` only when deliberately tracing an op or input which :class:`GraphModel` cannot execute.
+        A stack found from a depth axis is checked at its deeper build too (`assumptions.structural_depth` says which
+        were); a value leaving a stack with its stream's features that is not the stream is refused in every trace.
+        Returns:
+            A :class:`Traced` bridge containing the structural graph, base sizes, and
+            methods that apply rendered rules. The trace assumes the builds differ
+            only along the declared axes; unsupported or inconsistent operations raise
+            :class:`FrontendError` rather than being skipped.
+        """
+        if axes is None:
+            axes = {"width": tuple(widths)}
+            call = lambda config: build(config["width"])  # noqa: E731
+            build_with_keywords = False
+        else:
+            call = lambda config: build(**config)  # noqa: E731
+            build_with_keywords = True
+        base = {a: v[0] for a, v in axes.items()}
+        built = {None: call(base)} | {a: call({**base, a: v[1]}) for a, v in axes.items()}
+        probes = {"the base build": built[None]} | {f"the {a}={v[1]} build": built[a] for a, v in axes.items()}
+        path, module = next(((path, module) for model in built.values() for path, module in model.named_modules()
+                             if parametrize.is_parametrized(module)), (None, None))
+        if module is not None:
+            raise FrontendError(f"{path or 'model'}: torch parametrizations of {sorted(module.parametrizations)} are not "
+                                "traced (the module uses a computed tensor, not its stored parameter)")
+        unknown = sorted(set(free or {}) - {path for path, _ in built[None].named_modules()})
+        if unknown:
+            raise FrontendError(f"free names {unknown}, which are not modules of the base build")
+        found: dict[str, str] = {}
+        outside: dict[str, frozenset[str]] = {prefix: frozenset() for prefix in stacks or {}}
+        stack_members: dict[str, tuple[str, ...]] = {}
+        for a in axes:
+            repeated = repeated_blocks(built[None], built[a])
+            order = _validate_stack_connections(built[None], built[a], repeated) if repeated else {}
+            for prefix in repeated:
+                if axes[a][0] != 1:
+                    raise FrontendError(f"depth axis {a!r}: trace one block per stack (base value 1, not {axes[a][0]})")
+                if found.setdefault(prefix, a) != a:
+                    raise FrontendError(f"stack {prefix!r} grows along two axes, {found[prefix]!r} and {a!r}")
+                stack_members[prefix] = order[prefix]
+            outside = {**repeated, **outside}
+        deeper = {a: (built[a], axes[a][1]) for a in dict.fromkeys(found.values())}
+        axes = {a: (*v, _third_value(a, *v)) for a, v in axes.items() if a not in found.values()}
+        stacks = {**found, **(stacks or {})}
+        with _fixed_rng(2):     # the other builds' draws and examples are those of a trace without third builds
+            thirds = {f"the {a}={v[2]} build": call({**base, a: v[2]}) for a, v in axes.items() if v[2] != v[1]}
+        models = [built[None]] + [built[a] for a in axes] + list(thirds.values())
+        _check_stacks(outside, models)
+        # a container's own parameters and buffers are not blocks (`repeated_blocks` adds them for the stacks it finds)
+        outside = {prefix: names | _own_tensors(models[0].get_submodule(prefix)) for prefix, names in outside.items()}
+        with _fixed_rng(1):
+            redraw = call(base)
+        _check_parameter_sharing(probes | thirds | {"the base build's init redraw": redraw}, outside)
+        examples = [example(m) for m in models]
+        canonical = [canonical_graph(m, inputs, use_export=use_export) for m, inputs in zip(models, examples)]
+        gms = [gm for gm, _ in canonical]
+        records = [record for _, record in canonical]
+        exact_records = [_exact_record(gm, inputs) for gm, inputs in zip(gms, examples)]
+        carried = {}        # in the canonical graph the builder reads and the module measurements execute
+        for a in dict.fromkeys(found.values()):
+            with _fixed_rng(3):
+                inputs = example(built[a])
+            gm, _ = canonical_graph(built[a], inputs, use_export=use_export)
+            carried |= stream_positions(gm.graph.nodes, lambda n: node_block(n, outside))
+        builder = _Builder(dict(axes), models, gms, records, exact_records, layouts, free or {}, stacks, outside,
+                           _rotary_candidates(gms, models, exact_records),
+                           dict(redraw.named_parameters(remove_duplicate=False)), carried, pretrained)
+        builder.result.build_axes = tuple(base)
+        builder.result.use_export = use_export
+        builder.result.stack_blocks = {prefix: next(name for name, _ in models[0].get_submodule(prefix).named_children()
+                                                    if name not in outside[prefix]) for prefix in stacks}
+        builder.witnessed = set(found) if check else set()
+        builder.run()
+        _check_families_consumed(models, builder.attached)
+        builder.g.stated.extend(traced_power_law(a, v) for a, v in axes.items() if v[2] != v[1])
+        builder.g.stated.extend(structural_depth(a, deeper[a][1] if check and a in deeper else None)
+                                for a in sorted(set(stacks.values())))
+        if probe_loss is not None:
+            _probe_effective_positions(builder, examples, probe_loss)
+        for prefix in stacks:
+            stack_members.setdefault(prefix, tuple(dict.fromkeys(
+                block for model in models for name, _ in model.named_parameters()
+                if (block := stack_block(prefix, outside[prefix], name)) is not None)))
+            if not stack_members[prefix]:
+                raise FrontendError(f"stack {prefix!r}: no parameterized sibling blocks found")
+        builder.result.stack_members = stack_members
+        builder.result._alias_tied_names(models[0])
+        builder.result.unused = tuple(name for name, _ in models[0].named_parameters(remove_duplicate=False)
+                                      if builder.result.engine_name(name) not in builder.g.params)
+        builder.result.stored_shapes = {builder.result.engine_name(name): tuple(p.shape)
+                                        for name, p in models[0].named_parameters(remove_duplicate=False)}
+        stack_bases = {axis: 1 for axis in stacks.values()}
+        extra_bases = dict(scale_bases or {})
+        overlap = set(extra_bases) & (set(builder.result.bases) | set(stack_bases))
+        if overlap:
+            raise ValueError(f"scaling axis {sorted(overlap)[0]!r} already has a base value from the trace")
+        recorded_bases = {**stack_bases, **extra_bases}
+        invalid = next((axis for axis, value in recorded_bases.items()
+                        if isinstance(value, bool) or not isinstance(value, numbers.Real)
+                        or not math.isfinite(value) or value <= 0), None)
+        if invalid is not None:
+            raise ValueError(f"scaling axis {invalid!r} must have a finite positive base value")
+        builder.result.bases.update(recorded_bases)
+        builder.result.build_with_keywords = build_with_keywords
+        if check:
+            streams = builder.kept_shapes(records[0])
+            _check_stack_edges(models[0], examples[0], stack_members, streams)
+            _check_graph(builder.result, models[0], examples[0], gms[0], exact_records[0])
+            for a, (model, blocks) in deeper.items():       # the repeated block is the deeper build's
+                inputs = example(model)
+                _check_stack_edges(model, inputs, stack_members, streams)     # (widths are the base's)
+                gm = _symbolic_trace(model, inputs, use_export=use_export)
+                try:
+                    _check_graph(builder.result, model, inputs, gm, _exact_record(gm, inputs),
+                                 builder.result.ratios({**builder.result.bases, a: blocks}))
+                except FrontendError as error:
+>                   raise FrontendError(f"{error} at the {a}={blocks} build: the graph's one block repeated does not "
+                                        "execute it") from error
+E                   tensor_engine.errors.FrontendError: graph check parameter gradient differs for 'blocks.0.layers.0.moe.w_out' (max abs difference 7.44e-11) at the depth=2 build: the graph's one block repeated does not execute it
+
+tensor_engine/frontend.py:1312: FrontendError
+_ test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate[kimi_k3-hyperp] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+build = <function traced.<locals>.<lambda> at 0x7f66ac99f4c0>
+example = <function traced.<locals>.<lambda> at 0x7f66ac99f560>, widths = None
+layouts = {'idx': 'BT'}, free = None, stacks = {'blocks': 'depth'}
+axes = {'width': (64, 128, 256), 'experts': (4, 8, 16), 'granularity': (1, 2, 4)}
+scale_bases = None, pretrained = None, check = True, use_export = False
+probe_loss = None
+
+    @_fixed_rng(0)
+    def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple], widths: tuple[float, float] | None,
+              layouts: Mapping[str, str], free: Mapping[str, tuple[str, ...]] | None = None,
+              stacks: Mapping[str, str] | None = None, *, axes: Mapping[str, tuple[float, float]] | None = None,
+              scale_bases: Mapping[str, float] | None = None,
+              pretrained: object = None, check: bool = True, use_export: bool = False,
+              probe_loss: Callable[[Any], torch.Tensor] | None = None) -> Traced:
+        """Trace ``build(width)`` at three widths per axis into an engine graph.
+    
+        Several independent width-like axes: pass ``axes={"width_outer": (32, 64), "width_mid": (64, 128)}``
+        (and ``widths=None``); ``build`` is then called with keyword arguments. The model is built at the
+        base values and once more per axis with only that axis changed, so each tensor dimension gets an
+        exponent along every axis. Each such axis gets a third build at ``high**2 / low`` (`_third_value`; one more build
+        per axis, the largest of the three), which checks every exponent and refuses a size, scalar or RMS that is not
+        one power law over the three (e.g. ``max(width, 128)``); `assumptions.traced_power_law` states what stays unseen.
+        Depth axes get no third build: they are read from the block structure, not from sizes
+        (`assumptions.structural_depth`).
+    
+        The example's batch x positions are the training step's uses per step (``base_uses``) and cap gradient ranks
+        wherever a rule rests on a full rank (`calculus.declared_rank`): trace with the training step's shape.
+    
+        ``scale_bases`` records absolute base values for training axes that tracing cannot infer, such as effective
+        ``batch`` and total ``tokens``. Stack-axis bases are recorded as one.
+    
+        ``example(model)`` returns example inputs; ``layouts`` gives each input's axis roles as a
+        string, one letter per axis: B = batch, F/C = feature, T/H/W/S/D = position, e.g. {"idx": "BT"} for token ids or
+        {"x": "BCHW"} for images (integer inputs are ids, embedded later). ``free`` names modules
+        whose use gets a multiplier for the engine to derive, with the axes it may depend on, e.g.
+        {"lm_head": ("width",)} for a tied output head.
+    
+        Depth axes are found by building: an axis of ``axes`` whose build has parameters the base build does not
+        (e.g. ``axes={"width": (32, 64), "depth": (1, 2)}`` with ``build(width, depth)``) adds blocks;
+        `repeated_blocks` finds the residual stacks it repeats, which then act as ``stacks`` entries (explicit
+        ``stacks`` entries take precedence). Its base value must be 1: one block per stack is traced, and each build
+        must hold exactly one block in each stack.
+    
+        ``probe_loss`` enables finite-size P_eff diagnostics for the supplied examples and loss.
+    
+        The trace runs under `_fixed_rng`: each parameter's base init std (the user's base constant) is the sample std of
+        one seed-0 draw (relative error about 1/sqrt(2 numel)), the same in every process. The base build is redrawn under
+        seed 1 to classify each parameter's init (`init_law.base_law`).
+    
+        Parameters with requires_grad=False are frozen; ``pretrained`` (True, or the optimizer they were trained with)
+        declares them frozen after training (`Graph.freeze`), e.g. a LoRA base loaded from a checkpoint.
+    
+        By default the base graph is executed with exactly the base module's parameters and the same ``example`` inputs.
+        Its output and the gradients of a deterministic scalar projection are checked against the module.  Random
+        operations use the same fixed RNG seed on both executions (the module's train/eval state is preserved).  Pass
+        ``check=False`` only when deliberately tracing an op or input which :class:`GraphModel` cannot execute.
+        A stack found from a depth axis is checked at its deeper build too (`assumptions.structural_depth` says which
+        were); a value leaving a stack with its stream's features that is not the stream is refused in every trace.
+        Returns:
+            A :class:`Traced` bridge containing the structural graph, base sizes, and
+            methods that apply rendered rules. The trace assumes the builds differ
+            only along the declared axes; unsupported or inconsistent operations raise
+            :class:`FrontendError` rather than being skipped.
+        """
+        if axes is None:
+            axes = {"width": tuple(widths)}
+            call = lambda config: build(config["width"])  # noqa: E731
+            build_with_keywords = False
+        else:
+            call = lambda config: build(**config)  # noqa: E731
+            build_with_keywords = True
+        base = {a: v[0] for a, v in axes.items()}
+        built = {None: call(base)} | {a: call({**base, a: v[1]}) for a, v in axes.items()}
+        probes = {"the base build": built[None]} | {f"the {a}={v[1]} build": built[a] for a, v in axes.items()}
+        path, module = next(((path, module) for model in built.values() for path, module in model.named_modules()
+                             if parametrize.is_parametrized(module)), (None, None))
+        if module is not None:
+            raise FrontendError(f"{path or 'model'}: torch parametrizations of {sorted(module.parametrizations)} are not "
+                                "traced (the module uses a computed tensor, not its stored parameter)")
+        unknown = sorted(set(free or {}) - {path for path, _ in built[None].named_modules()})
+        if unknown:
+            raise FrontendError(f"free names {unknown}, which are not modules of the base build")
+        found: dict[str, str] = {}
+        outside: dict[str, frozenset[str]] = {prefix: frozenset() for prefix in stacks or {}}
+        stack_members: dict[str, tuple[str, ...]] = {}
+        for a in axes:
+            repeated = repeated_blocks(built[None], built[a])
+            order = _validate_stack_connections(built[None], built[a], repeated) if repeated else {}
+            for prefix in repeated:
+                if axes[a][0] != 1:
+                    raise FrontendError(f"depth axis {a!r}: trace one block per stack (base value 1, not {axes[a][0]})")
+                if found.setdefault(prefix, a) != a:
+                    raise FrontendError(f"stack {prefix!r} grows along two axes, {found[prefix]!r} and {a!r}")
+                stack_members[prefix] = order[prefix]
+            outside = {**repeated, **outside}
+        deeper = {a: (built[a], axes[a][1]) for a in dict.fromkeys(found.values())}
+        axes = {a: (*v, _third_value(a, *v)) for a, v in axes.items() if a not in found.values()}
+        stacks = {**found, **(stacks or {})}
+        with _fixed_rng(2):     # the other builds' draws and examples are those of a trace without third builds
+            thirds = {f"the {a}={v[2]} build": call({**base, a: v[2]}) for a, v in axes.items() if v[2] != v[1]}
+        models = [built[None]] + [built[a] for a in axes] + list(thirds.values())
+        _check_stacks(outside, models)
+        # a container's own parameters and buffers are not blocks (`repeated_blocks` adds them for the stacks it finds)
+        outside = {prefix: names | _own_tensors(models[0].get_submodule(prefix)) for prefix, names in outside.items()}
+        with _fixed_rng(1):
+            redraw = call(base)
+        _check_parameter_sharing(probes | thirds | {"the base build's init redraw": redraw}, outside)
+        examples = [example(m) for m in models]
+        canonical = [canonical_graph(m, inputs, use_export=use_export) for m, inputs in zip(models, examples)]
+        gms = [gm for gm, _ in canonical]
+        records = [record for _, record in canonical]
+        exact_records = [_exact_record(gm, inputs) for gm, inputs in zip(gms, examples)]
+        carried = {}        # in the canonical graph the builder reads and the module measurements execute
+        for a in dict.fromkeys(found.values()):
+            with _fixed_rng(3):
+                inputs = example(built[a])
+            gm, _ = canonical_graph(built[a], inputs, use_export=use_export)
+            carried |= stream_positions(gm.graph.nodes, lambda n: node_block(n, outside))
+        builder = _Builder(dict(axes), models, gms, records, exact_records, layouts, free or {}, stacks, outside,
+                           _rotary_candidates(gms, models, exact_records),
+                           dict(redraw.named_parameters(remove_duplicate=False)), carried, pretrained)
+        builder.result.build_axes = tuple(base)
+        builder.result.use_export = use_export
+        builder.result.stack_blocks = {prefix: next(name for name, _ in models[0].get_submodule(prefix).named_children()
+                                                    if name not in outside[prefix]) for prefix in stacks}
+        builder.witnessed = set(found) if check else set()
+        builder.run()
+        _check_families_consumed(models, builder.attached)
+        builder.g.stated.extend(traced_power_law(a, v) for a, v in axes.items() if v[2] != v[1])
+        builder.g.stated.extend(structural_depth(a, deeper[a][1] if check and a in deeper else None)
+                                for a in sorted(set(stacks.values())))
+        if probe_loss is not None:
+            _probe_effective_positions(builder, examples, probe_loss)
+        for prefix in stacks:
+            stack_members.setdefault(prefix, tuple(dict.fromkeys(
+                block for model in models for name, _ in model.named_parameters()
+                if (block := stack_block(prefix, outside[prefix], name)) is not None)))
+            if not stack_members[prefix]:
+                raise FrontendError(f"stack {prefix!r}: no parameterized sibling blocks found")
+        builder.result.stack_members = stack_members
+        builder.result._alias_tied_names(models[0])
+        builder.result.unused = tuple(name for name, _ in models[0].named_parameters(remove_duplicate=False)
+                                      if builder.result.engine_name(name) not in builder.g.params)
+        builder.result.stored_shapes = {builder.result.engine_name(name): tuple(p.shape)
+                                        for name, p in models[0].named_parameters(remove_duplicate=False)}
+        stack_bases = {axis: 1 for axis in stacks.values()}
+        extra_bases = dict(scale_bases or {})
+        overlap = set(extra_bases) & (set(builder.result.bases) | set(stack_bases))
+        if overlap:
+            raise ValueError(f"scaling axis {sorted(overlap)[0]!r} already has a base value from the trace")
+        recorded_bases = {**stack_bases, **extra_bases}
+        invalid = next((axis for axis, value in recorded_bases.items()
+                        if isinstance(value, bool) or not isinstance(value, numbers.Real)
+                        or not math.isfinite(value) or value <= 0), None)
+        if invalid is not None:
+            raise ValueError(f"scaling axis {invalid!r} must have a finite positive base value")
+        builder.result.bases.update(recorded_bases)
+        builder.result.build_with_keywords = build_with_keywords
+        if check:
+            streams = builder.kept_shapes(records[0])
+            _check_stack_edges(models[0], examples[0], stack_members, streams)
+            _check_graph(builder.result, models[0], examples[0], gms[0], exact_records[0])
+            for a, (model, blocks) in deeper.items():       # the repeated block is the deeper build's
+                inputs = example(model)
+                _check_stack_edges(model, inputs, stack_members, streams)     # (widths are the base's)
+                gm = _symbolic_trace(model, inputs, use_export=use_export)
+                try:
+>                   _check_graph(builder.result, model, inputs, gm, _exact_record(gm, inputs),
+                                 builder.result.ratios({**builder.result.bases, a: blocks}))
+
+tensor_engine/frontend.py:1309: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tensor_engine/frontend.py:1937: in _check_graph
+    _compare_check_gradients(traced, parameters, engine, module_outputs, engine_outputs, members, check_inputs)
+tensor_engine/frontend.py:1764: in _compare_check_gradients
+    _compare_one_projection_gradients(traced, parameters, engine, members, projection, module_gradients,
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+traced = Traced(graph=<tensor_engine.graph.Graph object at 0x7f668f91c3d0>, bases={'width': 64, 'experts': 4, 'granularity': 1,... 'blocks.0.layers.3.moe.shared.1.w2.weight': 'blocks.0.layers.3.moe.shared.1.w2.weight', 'head.weight': 'head.weight'})
+parameters = {'q_out': Parameter containing:
+tensor([0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0.... 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0.],
+       dtype=torch.float64, requires_grad=True), ...}
+engine = GraphModel(
+  (params): _Params(
+      (embed.weight__0): Parameter containing: [torch.DoubleTensor of size 256x64]
+  ...[torch.DoubleTensor of size 64]
+      (head.weight__0): Parameter containing: [torch.DoubleTensor of size 256x64]
+  )
+)
+members = {'blocks': ('0', '1')}
+projection = tensor([0.0055, 0.0055, 0.0055,  ..., 0.0055, 0.0055, 0.0055],
+       dtype=torch.float64, requires_grad=True)
+gradients = {140078579954976: tensor([-1.8473, -0.2403, -0.0911, -2.0074, -0.4284, -0.4174, -0.8897, -0.5989,
+        -0.5959,  0....1.2075e+00,  3.8122e-01,
+         7.3617e-01, -1.4744e+00, -1.4642e+00, -8.7978e-01],
+       dtype=torch.float64), ...}
+differentiable_gradients = <function _compare_check_gradients.<locals>.differentiable_gradients at 0x7f6694289260>
+
+    def _compare_one_projection_gradients(traced: Traced, parameters, engine,
+                                          members: Mapping[str, tuple[str, ...]] | None, projection,
+                                          gradients, differentiable_gradients: Callable[[], dict]) -> None:
+        """Compare gradients with relative, global and cancellation roundoff bounds; the cancellation bound differentiates
+        the module's gradients by the projection, so they are recomputed with their graph (``differentiable_gradients``)
+        only when an entry exceeds the relative bound."""
+        def dense(gradients):
+            return {key: value.to_dense() if value is not None and value.layout != torch.strided else value
+                    for key, value in gradients.items()}
+    
+        gradients, graphed = dense(gradients), {}
+        global_scale = max((float(gradient.detach().abs().max()) for gradient in gradients.values()
+                            if gradient is not None), default=0.0)
+        compared: set[tuple[str, int]] = set()
+        for name, parameter in parameters.items():
+            engine_name = traced.engine_name(name)
+            layer = _stack_layer(traced, name, members)
+            identity = (engine_name, layer)
+            if identity in compared:
+                continue
+            compared.add(identity)
+            key = engine.key(engine_name, layer)
+            if key not in engine.params or not parameter.requires_grad:
+                continue
+            graph_gradient = engine.params[key].grad
+            module_gradient = gradients.get(id(parameter))
+            if module_gradient is None and graph_gradient is None:
+                continue
+            if graph_gradient is not None and _stored_reshaped(traced, engine, engine_name):
+                graph_gradient = graph_gradient.reshape_as(parameter)
+            if graph_gradient is not None and graph_gradient.shape != parameter.shape:
+                raise FrontendError(f"graph check: parameter gradient {name!r} has shape {tuple(parameter.shape)}, "
+                                    f"but the graph gradient has {tuple(graph_gradient.shape)}")
+            missing = module_gradient is None or graph_gradient is None
+            if missing:
+                difference = math.inf
+            else:
+                expected, actual = module_gradient, graph_gradient
+                differences = (expected - actual).abs()
+                difference = float(differences.detach().max())
+            budget = 1e-8 * expected.abs() + 1e-12 * global_scale if not missing else torch.zeros(())
+            if not missing and math.isfinite(difference) and torch.any(differences > budget):
+                if not graphed:
+                    try:
+                        graphed.update(dense(differentiable_gradients()))
+                    except FrontendError as exc:
+                        raise FrontendError(f"graph check parameter gradient differs for {name!r} (max abs difference "
+                                            f"{difference:.3g}) and the cancellation bound needs a double backward: "
+                                            f"{exc}") from exc
+                expected = graphed[id(parameter)]
+                differences = (expected - actual).abs()
+                budget = 1e-8 * expected.abs() + 1e-12 * global_scale
+                for entry in torch.nonzero((differences > budget).reshape(-1)).flatten():
+                    contributions = torch.autograd.grad(expected.reshape(-1)[entry], projection,
+                                                        retain_graph=True)[0] * projection
+                    # Sum absolute backward operands before cancellation, with a reduction roundoff bound.
+                    count = contributions.numel()
+                    epsilon = torch.finfo(contributions.dtype).eps
+                    roundoff = count * epsilon / (1 - count * epsilon) * contributions.detach().abs().sum()
+                    budget.reshape(-1)[entry] += roundoff
+                    if differences.reshape(-1)[entry] > budget.reshape(-1)[entry]:
+                        break
+            if missing or not math.isfinite(difference) or torch.any(differences > budget):
+>               raise FrontendError(f"graph check parameter gradient differs for {name!r} "
+                                    f"(max abs difference {difference:.3g})")
+E               tensor_engine.errors.FrontendError: graph check parameter gradient differs for 'blocks.0.layers.0.moe.w_out' (max abs difference 7.44e-11)
+
+tensor_engine/frontend.py:1838: FrontendError
+
+The above exception was the direct cause of the following exception:
+
+model = 'kimi_k3', optimizer = 'hyperp', replica_tier = 'full'
+
+    def test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate(model, optimizer, replica_tier):
+        """Also: each positive epsilon is derived as the inverse composed depth (eps L fixed)."""
+>       d, _ = rules(model, optimizer, replica_tier)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/frontier_replicas_shared.py:377: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/cached.py:67: in call
+    memo.held[key] = fn(**dict(key))
+                     ^^^^^^^^^^^^^^^
+tests/frontier_replicas_shared.py:83: in rules
+    d = derive_for(traced(model, tier).graph, opt)
+                   ^^^^^^^^^^^^^^^^^^^
+tests/cached.py:35: in call
+    return deepcopy(cached(*args, **kwargs))
+                    ^^^^^^^^^^^^^^^^^^^^^^^
+tests/cached.py:25: in call
+    return by_key(tuple(bound.arguments.items()))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/cached.py:18: in <lambda>
+    by_key = functools.cache(lambda key: fn(**dict(key)))
+                                         ^^^^^^^^^^^^^^^
+tests/frontier_replicas_shared.py:74: in traced
+    return trace(lambda **kw: rep.build(**kw), lambda m: (torch.randint(0, 256, (2, rep.seq)),), None, {"idx": "BT"},
+/usr/local/lib/python3.13/contextlib.py:85: in inner
+    return func(*args, **kwds)
+           ^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+build = <function traced.<locals>.<lambda> at 0x7f66ac99f4c0>
+example = <function traced.<locals>.<lambda> at 0x7f66ac99f560>, widths = None
+layouts = {'idx': 'BT'}, free = None, stacks = {'blocks': 'depth'}
+axes = {'width': (64, 128, 256), 'experts': (4, 8, 16), 'granularity': (1, 2, 4)}
+scale_bases = None, pretrained = None, check = True, use_export = False
+probe_loss = None
+
+    @_fixed_rng(0)
+    def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple], widths: tuple[float, float] | None,
+              layouts: Mapping[str, str], free: Mapping[str, tuple[str, ...]] | None = None,
+              stacks: Mapping[str, str] | None = None, *, axes: Mapping[str, tuple[float, float]] | None = None,
+              scale_bases: Mapping[str, float] | None = None,
+              pretrained: object = None, check: bool = True, use_export: bool = False,
+              probe_loss: Callable[[Any], torch.Tensor] | None = None) -> Traced:
+        """Trace ``build(width)`` at three widths per axis into an engine graph.
+    
+        Several independent width-like axes: pass ``axes={"width_outer": (32, 64), "width_mid": (64, 128)}``
+        (and ``widths=None``); ``build`` is then called with keyword arguments. The model is built at the
+        base values and once more per axis with only that axis changed, so each tensor dimension gets an
+        exponent along every axis. Each such axis gets a third build at ``high**2 / low`` (`_third_value`; one more build
+        per axis, the largest of the three), which checks every exponent and refuses a size, scalar or RMS that is not
+        one power law over the three (e.g. ``max(width, 128)``); `assumptions.traced_power_law` states what stays unseen.
+        Depth axes get no third build: they are read from the block structure, not from sizes
+        (`assumptions.structural_depth`).
+    
+        The example's batch x positions are the training step's uses per step (``base_uses``) and cap gradient ranks
+        wherever a rule rests on a full rank (`calculus.declared_rank`): trace with the training step's shape.
+    
+        ``scale_bases`` records absolute base values for training axes that tracing cannot infer, such as effective
+        ``batch`` and total ``tokens``. Stack-axis bases are recorded as one.
+    
+        ``example(model)`` returns example inputs; ``layouts`` gives each input's axis roles as a
+        string, one letter per axis: B = batch, F/C = feature, T/H/W/S/D = position, e.g. {"idx": "BT"} for token ids or
+        {"x": "BCHW"} for images (integer inputs are ids, embedded later). ``free`` names modules
+        whose use gets a multiplier for the engine to derive, with the axes it may depend on, e.g.
+        {"lm_head": ("width",)} for a tied output head.
+    
+        Depth axes are found by building: an axis of ``axes`` whose build has parameters the base build does not
+        (e.g. ``axes={"width": (32, 64), "depth": (1, 2)}`` with ``build(width, depth)``) adds blocks;
+        `repeated_blocks` finds the residual stacks it repeats, which then act as ``stacks`` entries (explicit
+        ``stacks`` entries take precedence). Its base value must be 1: one block per stack is traced, and each build
+        must hold exactly one block in each stack.
+    
+        ``probe_loss`` enables finite-size P_eff diagnostics for the supplied examples and loss.
+    
+        The trace runs under `_fixed_rng`: each parameter's base init std (the user's base constant) is the sample std of
+        one seed-0 draw (relative error about 1/sqrt(2 numel)), the same in every process. The base build is redrawn under
+        seed 1 to classify each parameter's init (`init_law.base_law`).
+    
+        Parameters with requires_grad=False are frozen; ``pretrained`` (True, or the optimizer they were trained with)
+        declares them frozen after training (`Graph.freeze`), e.g. a LoRA base loaded from a checkpoint.
+    
+        By default the base graph is executed with exactly the base module's parameters and the same ``example`` inputs.
+        Its output and the gradients of a deterministic scalar projection are checked against the module.  Random
+        operations use the same fixed RNG seed on both executions (the module's train/eval state is preserved).  Pass
+        ``check=False`` only when deliberately tracing an op or input which :class:`GraphModel` cannot execute.
+        A stack found from a depth axis is checked at its deeper build too (`assumptions.structural_depth` says which
+        were); a value leaving a stack with its stream's features that is not the stream is refused in every trace.
+        Returns:
+            A :class:`Traced` bridge containing the structural graph, base sizes, and
+            methods that apply rendered rules. The trace assumes the builds differ
+            only along the declared axes; unsupported or inconsistent operations raise
+            :class:`FrontendError` rather than being skipped.
+        """
+        if axes is None:
+            axes = {"width": tuple(widths)}
+            call = lambda config: build(config["width"])  # noqa: E731
+            build_with_keywords = False
+        else:
+            call = lambda config: build(**config)  # noqa: E731
+            build_with_keywords = True
+        base = {a: v[0] for a, v in axes.items()}
+        built = {None: call(base)} | {a: call({**base, a: v[1]}) for a, v in axes.items()}
+        probes = {"the base build": built[None]} | {f"the {a}={v[1]} build": built[a] for a, v in axes.items()}
+        path, module = next(((path, module) for model in built.values() for path, module in model.named_modules()
+                             if parametrize.is_parametrized(module)), (None, None))
+        if module is not None:
+            raise FrontendError(f"{path or 'model'}: torch parametrizations of {sorted(module.parametrizations)} are not "
+                                "traced (the module uses a computed tensor, not its stored parameter)")
+        unknown = sorted(set(free or {}) - {path for path, _ in built[None].named_modules()})
+        if unknown:
+            raise FrontendError(f"free names {unknown}, which are not modules of the base build")
+        found: dict[str, str] = {}
+        outside: dict[str, frozenset[str]] = {prefix: frozenset() for prefix in stacks or {}}
+        stack_members: dict[str, tuple[str, ...]] = {}
+        for a in axes:
+            repeated = repeated_blocks(built[None], built[a])
+            order = _validate_stack_connections(built[None], built[a], repeated) if repeated else {}
+            for prefix in repeated:
+                if axes[a][0] != 1:
+                    raise FrontendError(f"depth axis {a!r}: trace one block per stack (base value 1, not {axes[a][0]})")
+                if found.setdefault(prefix, a) != a:
+                    raise FrontendError(f"stack {prefix!r} grows along two axes, {found[prefix]!r} and {a!r}")
+                stack_members[prefix] = order[prefix]
+            outside = {**repeated, **outside}
+        deeper = {a: (built[a], axes[a][1]) for a in dict.fromkeys(found.values())}
+        axes = {a: (*v, _third_value(a, *v)) for a, v in axes.items() if a not in found.values()}
+        stacks = {**found, **(stacks or {})}
+        with _fixed_rng(2):     # the other builds' draws and examples are those of a trace without third builds
+            thirds = {f"the {a}={v[2]} build": call({**base, a: v[2]}) for a, v in axes.items() if v[2] != v[1]}
+        models = [built[None]] + [built[a] for a in axes] + list(thirds.values())
+        _check_stacks(outside, models)
+        # a container's own parameters and buffers are not blocks (`repeated_blocks` adds them for the stacks it finds)
+        outside = {prefix: names | _own_tensors(models[0].get_submodule(prefix)) for prefix, names in outside.items()}
+        with _fixed_rng(1):
+            redraw = call(base)
+        _check_parameter_sharing(probes | thirds | {"the base build's init redraw": redraw}, outside)
+        examples = [example(m) for m in models]
+        canonical = [canonical_graph(m, inputs, use_export=use_export) for m, inputs in zip(models, examples)]
+        gms = [gm for gm, _ in canonical]
+        records = [record for _, record in canonical]
+        exact_records = [_exact_record(gm, inputs) for gm, inputs in zip(gms, examples)]
+        carried = {}        # in the canonical graph the builder reads and the module measurements execute
+        for a in dict.fromkeys(found.values()):
+            with _fixed_rng(3):
+                inputs = example(built[a])
+            gm, _ = canonical_graph(built[a], inputs, use_export=use_export)
+            carried |= stream_positions(gm.graph.nodes, lambda n: node_block(n, outside))
+        builder = _Builder(dict(axes), models, gms, records, exact_records, layouts, free or {}, stacks, outside,
+                           _rotary_candidates(gms, models, exact_records),
+                           dict(redraw.named_parameters(remove_duplicate=False)), carried, pretrained)
+        builder.result.build_axes = tuple(base)
+        builder.result.use_export = use_export
+        builder.result.stack_blocks = {prefix: next(name for name, _ in models[0].get_submodule(prefix).named_children()
+                                                    if name not in outside[prefix]) for prefix in stacks}
+        builder.witnessed = set(found) if check else set()
+        builder.run()
+        _check_families_consumed(models, builder.attached)
+        builder.g.stated.extend(traced_power_law(a, v) for a, v in axes.items() if v[2] != v[1])
+        builder.g.stated.extend(structural_depth(a, deeper[a][1] if check and a in deeper else None)
+                                for a in sorted(set(stacks.values())))
+        if probe_loss is not None:
+            _probe_effective_positions(builder, examples, probe_loss)
+        for prefix in stacks:
+            stack_members.setdefault(prefix, tuple(dict.fromkeys(
+                block for model in models for name, _ in model.named_parameters()
+                if (block := stack_block(prefix, outside[prefix], name)) is not None)))
+            if not stack_members[prefix]:
+                raise FrontendError(f"stack {prefix!r}: no parameterized sibling blocks found")
+        builder.result.stack_members = stack_members
+        builder.result._alias_tied_names(models[0])
+        builder.result.unused = tuple(name for name, _ in models[0].named_parameters(remove_duplicate=False)
+                                      if builder.result.engine_name(name) not in builder.g.params)
+        builder.result.stored_shapes = {builder.result.engine_name(name): tuple(p.shape)
+                                        for name, p in models[0].named_parameters(remove_duplicate=False)}
+        stack_bases = {axis: 1 for axis in stacks.values()}
+        extra_bases = dict(scale_bases or {})
+        overlap = set(extra_bases) & (set(builder.result.bases) | set(stack_bases))
+        if overlap:
+            raise ValueError(f"scaling axis {sorted(overlap)[0]!r} already has a base value from the trace")
+        recorded_bases = {**stack_bases, **extra_bases}
+        invalid = next((axis for axis, value in recorded_bases.items()
+                        if isinstance(value, bool) or not isinstance(value, numbers.Real)
+                        or not math.isfinite(value) or value <= 0), None)
+        if invalid is not None:
+            raise ValueError(f"scaling axis {invalid!r} must have a finite positive base value")
+        builder.result.bases.update(recorded_bases)
+        builder.result.build_with_keywords = build_with_keywords
+        if check:
+            streams = builder.kept_shapes(records[0])
+            _check_stack_edges(models[0], examples[0], stack_members, streams)
+            _check_graph(builder.result, models[0], examples[0], gms[0], exact_records[0])
+            for a, (model, blocks) in deeper.items():       # the repeated block is the deeper build's
+                inputs = example(model)
+                _check_stack_edges(model, inputs, stack_members, streams)     # (widths are the base's)
+                gm = _symbolic_trace(model, inputs, use_export=use_export)
+                try:
+                    _check_graph(builder.result, model, inputs, gm, _exact_record(gm, inputs),
+                                 builder.result.ratios({**builder.result.bases, a: blocks}))
+                except FrontendError as error:
+>                   raise FrontendError(f"{error} at the {a}={blocks} build: the graph's one block repeated does not "
+                                        "execute it") from error
+E                   tensor_engine.errors.FrontendError: graph check parameter gradient differs for 'blocks.0.layers.0.moe.w_out' (max abs difference 7.44e-11) at the depth=2 build: the graph's one block repeated does not execute it
+
+tensor_engine/frontend.py:1312: FrontendError
+____________________________ tests/test_sequence.py ____________________________
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+worker 'gw1' crashed while running 'tests/test_sequence.py::test_measure_attention_over_maps_of_one_token_input_on_the_joint_ray[scaled]'
+_ test_module_conformance_measures_a_pre_norm_stack_along_depth_from_two_blocks _
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+    @pytest.mark.slow
+    def test_module_conformance_measures_a_pre_norm_stack_along_depth_from_two_blocks():
+        traced, derivation, rules = _prenorm_case()
+        checks = module_conformance(PreNormStack, PRENORM_EXAMPLE, traced, derivation, rules, ADAM,
+                                    ratios={"depth": (2, 4, 8)}, seeds=8)
+        assert expected_quantities(traced.graph) <= measured(checks["depth"])
+>       assert off(checks["depth"], MODULE_SIZES) == []
+E       AssertionError: assert ['param   blo...eds ~9 seeds'] == []
+E         
+E         Left contains 2 more items, first extra item: 'param   blocks.0.norm.weight engine -1.00 measured -0.92 se 0.081 (pooled: tails uncalibrated: 1.6x the level at 1e-3, 1.7x at 1.25e-4 under a shared seed scale): underpowered, k se 0.44 > allowance 0.40: needs ~9 seeds'
+E         Use -v to get more diff
+
+tests/test_module_conformance.py:1402: AssertionError
+___________________ test_the_export_references_no_cited_path ___________________
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+head = {'.gitattributes': (436, b'*.sh text eol=lf\n*.sbatch text eol=lf\ndocs/done.md merge=union\ndocs/findings_log.md merg...d.\n   See the License for the specific language governing permissions and\n   limitations under the License.\n'), ...}
+export = {'.gitattributes': b'*.sh text eol=lf\n*.sbatch text eol=lf\ndocs/done.md merge=union\ndocs/findings_log.md merge=unio....in': b'# the test suite needs the whole repository (formal/, tools/, goldens); it is not shipped\nprune tests\n', ...}
+
+    def test_the_export_references_no_cited_path(head, export):
+        """Every reference to a paper's source or a cited note became its citation (the other dropped files are release
+        blockers, listed by the CLI)."""
+        found = release_tree.problems(export, {}, frozenset(RULES.citations(head)) | frozenset(RULES.CITED_DIRS))
+>       assert not found, "\n".join(found)
+E       AssertionError: docs/findings_log.md:113: names a dropped file
+E       assert not ['docs/findings_log.md:113: names a dropped file']
+
+tests/test_release_private.py:36: AssertionError
+=============================== warnings summary ===============================
+tests/test_first_step_mhc.py::test_a_sinkhorn_mixing_of_copies_matches_the_executed_step[adam]
+tests/test_pretrained_pins.py::test_the_limit_agrees_a_pretrained_head_starts_at_order_one
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+tests/test_lineage.py::test_an_unbound_half_of_a_fused_map_keeps_its_rows_distinct
+  /home/user/Tensor-Engine/tests/test_lineage.py:1473: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+  Consider using tensor.detach() first. (Triggered internally at /__w/pytorch/pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:820.)
+    return math.sqrt(sum(squares) / len(squares))
+
+tests/test_first_step_norm_statistic.py::test_at_most_two_entries_at_the_eps_boundary_are_averaged[1-adam]
+tests/test_first_step_norm_statistic.py::test_at_most_two_entries_at_the_eps_boundary_are_averaged[1-sgd]
+  /home/user/Tensor-Engine/tensor_engine/step_constants.py:527: IntegrationWarning: The integral is probably divergent, or slowly convergent.
+    return sum(integrate.quad(f, a, b, epsabs=0.0, epsrel=1e-11, limit=400)[0] for a, b in zip(bounds, bounds[1:]))
+
+tests/test_claims_act_lower.py::test_pair_lower_on_symmetric_laws[silu-claim0-30.0]
+  /home/user/Tensor-Engine/tensor_engine/activations.py:443: RuntimeWarning: overflow encountered in exp
+    "silu": Activation("bounded_input", "torch.nn.functional.silu", lambda x: x / (1.0 + np.exp(-x)),
+
+tests/test_frontend_refusals.py::test_softmax_without_a_dim_is_refused[False]
+tests/test_frontend_refusals.py::test_softmax_without_a_dim_is_refused[False]
+tests/test_frontend_refusals.py::test_softmax_without_a_dim_is_refused[False]
+tests/test_frontend_refusals.py::test_softmax_without_a_dim_is_refused[True]
+  /usr/local/lib/python3.13/site-packages/torch/fx/interpreter.py:377: UserWarning: Implicit dimension choice for softmax has been deprecated. Change the call to include dim=X as an argument.
+    return target(*args, **kwargs)
+
+tests/test_frontend_refusals.py::test_softmax_without_a_dim_is_refused[False]
+tests/test_frontend_refusals.py::test_softmax_without_a_dim_is_refused[True]
+  /home/user/Tensor-Engine/tensor_engine/frontend.py:1885: UserWarning: Implicit dimension choice for softmax has been deprecated. Change the call to include dim=X as an argument.
+    result = func(*args, **kwargs)
+
+tests/test_frontend_refusals.py::test_softmax_without_a_dim_is_refused[True]
+  /usr/local/lib/python3.13/site-packages/torch/_dynamo/utils.py:4415: UserWarning: Implicit dimension choice for softmax has been deprecated. Change the call to include dim=X as an argument.
+    return node.target(*args, **kwargs)  # type: ignore[operator]
+
+tests/test_frontend_refusals.py::test_softmax_without_a_dim_is_refused[True]
+  <eval_with_key>.773:20: UserWarning: Implicit dimension choice for softmax has been deprecated. Change the call to include dim=X as an argument.
+
+tests/test_frontend_refusals.py::test_softmax_without_a_dim_is_refused[True]
+  <eval_with_key>.778:20: UserWarning: Implicit dimension choice for softmax has been deprecated. Change the call to include dim=X as an argument.
+
+tests/test_frontend_refusals.py::test_softmax_without_a_dim_is_refused[True]
+  <eval_with_key>.783:20: UserWarning: Implicit dimension choice for softmax has been deprecated. Change the call to include dim=X as an argument.
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 1
+=========================== short test summary info ============================
+FAILED tests/test_frontier_replicas_kimi_k3_hyperp.py::test_replica_issues_are_exactly_the_known_degenerate_reads[kimi_k3-hyperp]
+FAILED tests/test_frontier_replicas_kimi_k3_hyperp.py::test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate[kimi_k3-hyperp]
+FAILED tests/test_sequence.py::test_measure_attention_over_maps_of_one_token_input_on_the_joint_ray[scaled]
+FAILED tests/test_module_conformance.py::test_module_conformance_measures_a_pre_norm_stack_along_depth_from_two_blocks
+FAILED tests/test_release_private.py::test_the_export_references_no_cited_path
+= 5 failed, 1991 passed, 8 skipped, 8 xfailed, 16 warnings in 2801.43s (0:46:41) =
