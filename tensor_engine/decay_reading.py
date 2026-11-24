@@ -22,7 +22,9 @@ DECAY_BOX = Stated(
     "restore what the horizon reading's decay erases: |W_t - (1 - lr wd)^t W_0| <= lr U (1 - (1 - lr wd)^t) / (lr wd) "
     "(claim `decay_box`), a box falling as X^-rho relative to the init. Where exp(-c) is below it the weight is capped "
     "at a size-dependent box; the fixed-point reading holds the box and lets the horizon fall as X^-rho. A bound: no "
-    "collapse is asserted.",
+    "collapse is asserted. Past the remnant the radius is lr |E u| / (lr wd), which carries lr's X^-rho only while the "
+    "gradient is stationary over the step's second-moment memory and above eps; a vanishing gradient adds its own "
+    "size exponent through |E u|.",
     consequence=("decay_box",),
 )
 
