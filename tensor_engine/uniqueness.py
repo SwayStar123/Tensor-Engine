@@ -59,9 +59,10 @@ from fractions import Fraction
 
 from . import solve
 from .claims import solver_certificates as sc
-from .errors import DerivationError
+from .errors import CertificateValidationError, DerivationError
 from .exponents import Mono, Var
-from .lp import Polyhedron, Row, rational, solve_exact
+from .lp import (Polyhedron, Row, dot, exact_dual, infeasibility_witness, rational, rational_point, recession,
+                 solve_exact, vertex)
 
 REPORTED = ("sigma", "mu", "alpha")     # the quantities `derive` reports per parameter / multiplier
 TOL = 1e-9
@@ -166,15 +167,27 @@ class UniquenessReport:
 
 @dataclass
 class Unproved:
-    """A bound that does not hold: a point of S beating it (floats; made exact by `_witness`)."""
-    point: list[float]
-    unbounded: bool                        # the form is unbounded above over S with this fixing
+    """A bound that does not hold: an exact point of S beating it."""
+    point: list[Fraction]
 
 
-def _violation(row: Row, point) -> float:
-    """By how much the row fails at the float point (<= 0: it holds)."""
-    form, bound = row
-    return sum(float(c) * point[i] for i, c in form.items()) - float(bound)
+def _exact_dual(rows: list[Row], fixed, form, multipliers) -> dict[int, Fraction] | None:
+    """`lp.exact_dual` of HiGHS's multipliers, None where they do not repair."""
+    try:
+        return exact_dual(rows, fixed, form, multipliers)
+    except ValueError:
+        return None
+
+
+def _beyond(rows: list[Row], n: int, fixed, form, limit) -> list[Fraction] | None:
+    """An exact point beating ``limit`` on ``form`` by one along an exact ray of `lp.recession`; None if HiGHS's
+    unboundedness is not made exact."""
+    try:
+        start, ray = recession(rows, n, fixed, form)
+    except ValueError:
+        return None
+    step = max(Fraction(0), limit + 1 - dot(form, start))
+    return [p + step * d for p, d in zip(start, ray)]
 
 
 class Space:
@@ -196,59 +209,81 @@ class Space:
     def value(self, form: dict[int, Fraction]) -> Fraction:
         return sum((c * self.x[i] for i, c in form.items()), Fraction(0))
 
-    def search(self, form: dict[int, Fraction], extra: tuple[int, ...]) -> Unproved | None:
-        """None if ``form`` at any point of S that agrees with x* on the pins and ``extra`` is at most its value at x*
-        (floats), else a point that beats it."""
+    def outcome(self, form: dict[int, Fraction], extra: tuple[int, ...]):
+        """The exact proof (sc.Proof) that ``form`` at any point of S agreeing with x* on the pins and ``extra`` is at
+        most its value at x*, else an `Unproved` point beating it."""
         key = (tuple(sorted(form.items())), tuple(extra))
         if key not in self._memo:
-            outcome = self._prove(form, self.fixed(extra), self.value(form), [], frozenset(), False)
-            self._memo[key] = outcome if isinstance(outcome, Unproved) else None
+            self._memo[key] = self._prove(form, self.fixed(extra), self.value(form), [], frozenset())
         return self._memo[key]
+
+    def search(self, form: dict[int, Fraction], extra: tuple[int, ...]) -> Unproved | None:
+        outcome = self.outcome(form, extra)
+        return outcome if isinstance(outcome, Unproved) else None
 
     def provable(self, form: dict[int, Fraction], extra: tuple[int, ...]) -> bool:
         return self.search(form, extra) is None
 
     def prove(self, form: dict[int, Fraction], extra: tuple[int, ...]) -> sc.Proof:
-        """The exact proof of the bound `search` found (a tree: sc.Proof)."""
-        outcome = self._prove(form, self.fixed(extra), self.value(form), [], frozenset(), True)
+        outcome = self.outcome(form, extra)
         if isinstance(outcome, Unproved):
             raise ValueError(f"{form} is not bounded by x* given {extra}")
         return outcome
 
-    def _prove(self, form, fixed, limit, added: list[Row], done: frozenset, exact: bool):
+    def _prove(self, form, fixed, limit, added: list[Row], done: frozenset):
         self.lps += 1
         if self.lps > MAX_LPS:
             raise DerivationError("the proof search over the desiderata's alternatives is too large")
-        objective = {i: float(c) for i, c in form.items()}
-        result = self.poly.maximize(objective, fixed, added)
+        rows = self.rows + added
+        result = self.poly.maximize({i: float(c) for i, c in form.items()}, fixed, added)
         if result.status == "infeasible":
-            return ("empty", self._farkas(fixed, added) if exact else None)
-        if result.optimal and result.value <= float(limit) + TOL:
-            if not exact:
-                return ("leaf", None)
-            dual = sc.exact_dual(self.poly, fixed, form, added)
-            if dual is None or sc._bound_problems(self.rows + added, self.x, set(fixed), form, dual, "leaf"):
-                raise ValueError(f"no exact dual certifies {form} <= {limit} (float optimum {result.value})")
-            return ("leaf", dual)
-        unbounded = not result.optimal
-        point = result.x
-        if unbounded:           # no maximiser: a point that beats the limit by one
-            beating = ({i: -c for i, c in form.items()}, -(limit + 1))
-            point = self.poly.maximize({}, fixed, added + [beating]).x
+            return ("empty", self._farkas(fixed, added))
+        proof, point = self._optimum(rows, fixed, form, limit, result) if result.optimal else (
+            None, _beyond(rows, self.n, fixed, form, limit))
+        if proof is not None:
+            return proof
+        if point is None:
+            raise CertificateValidationError(f"{form} <= {limit}: HiGHS's {result.status} answer ({result.value}) is "
+                                             "made exact neither by a dual bound nor by a point beating it")
         # split on the violated disjunction whose best alternative is violated most (the cut that moves the point most)
-        violated = [(min(_violation(row, point) for row in alternatives), -len(alternatives), k)
+        violated = [(min(dot(f, point) - bound for f, bound in alternatives), -len(alternatives), k)
                     for k, alternatives in enumerate(self.cert.disjunctions) if k not in done]
-        violated = [v for v in violated if v[0] > 1e-7]
+        violated = [v for v in violated if v[0] > 0]
         if not violated:
-            return Unproved(list(point), unbounded)
+            return Unproved(point)
         k = max(violated)[2]
         children = []
         for alternative in self.cert.disjunctions[k]:
-            child = self._prove(form, fixed, limit, added + [alternative], done | {k}, exact)
+            child = self._prove(form, fixed, limit, added + [alternative], done | {k})
             if isinstance(child, Unproved):
                 return child
             children.append(child)
         return ("split", k, children)
+
+    def _optimum(self, rows, fixed, form, limit, result):
+        """HiGHS's optimum made exact, as (leaf, None) or (None, point): a leaf proving ``form`` <= ``limit`` by HiGHS's
+        multipliers, else an exact point (HiGHS's rounded, else its exact vertex) beating the limit, else a leaf by
+        multipliers on the rows tight at one attaining it (complementary slackness); (None, None) if none is exact."""
+        def leaf(multipliers):
+            dual = _exact_dual(rows, fixed, form, multipliers)
+            if dual is not None and not sc._bound_problems(rows, self.x, set(fixed), form, dual, "leaf"):
+                return ("leaf", dual)
+            return None
+
+        proof = leaf(result.dual)
+        if proof is not None:
+            return proof, None
+        for exact in (rational_point, vertex):
+            try:
+                point = exact(rows, fixed, result.x)
+            except ValueError:
+                continue
+            value = dot(form, point)
+            if value > limit:
+                return None, point
+            if value == limit and (proof := leaf([float(dot(f, point) == bound) for f, bound in rows])) is not None:
+                return proof, None
+        return None, None
 
     def _farkas(self, fixed, added: list[Row]) -> dict[int, Fraction]:
         """Multipliers y >= 0 with sum y_r form_r vanishing off the fixed variables and sum y_r b_r below the fixed
@@ -269,7 +304,7 @@ class Space:
                for r, (form, bound) in enumerate(rows)}
         result = Polyhedron(constraints, m).maximize({r: -float(g) for r, g in gap.items()})
         if not result.optimal or result.value < TOL:
-            raise ValueError("an infeasible case has no Farkas certificate")
+            raise CertificateValidationError("an infeasible case has no Farkas certificate")
         y = {r: rational(v) for r, v in enumerate(result.x) if v > TOL}
         if sc._residual_of(rows, y, fixed, {}) or not sum(v * gap[r] for r, v in y.items()) < 0:
             support = sorted(y)
@@ -277,7 +312,7 @@ class Space:
             equations.append(({r: gap[r] for r in support}, Fraction(-1)))
             solved = solve_exact(equations, support)
             if solved is None or any(v < 0 for v in solved.values()):
-                raise ValueError("could not repair the Farkas multipliers")
+                raise CertificateValidationError("could not repair the Farkas multipliers")
             y = {r: v for r, v in solved.items() if v != 0}
         return y
 
@@ -291,7 +326,7 @@ def _direction(space: Space, pivots: list[int], p: int, reads: list[int]) -> lis
     other objective (it is compensated: a direction that only lowers ``p`` is no symmetry), every row with two or more
     variables kept exactly (a row of one variable, a bound on one tensor's scale, may gain slack; so may the rows built
     from the previous solve's scales, `Certificate.frozen`), one alternative of every disjunction that holds at x* kept,
-    and the smallest l1 norm. None if there is none."""
+    and the smallest l1 norm (HiGHS's, made exact). None if exact Farkas witnesses show there is none."""
     n, cert, x = space.n, space.cert, space.x
     held = [[row for row in d if sc._holds(row, x)] for d in cert.disjunctions]
     rows: list[Row] = []
@@ -316,33 +351,19 @@ def _direction(space: Space, pivots: list[int], p: int, reads: list[int]) -> lis
             continue
         compensated = rows + [(split({partner: Fraction(-1)}), Fraction(-1, 64))]
         result = Polyhedron(compensated, 2 * n).maximize({k: -1.0 for k in range(2 * n)})
-        if not result.optimal:
-            continue
-        d = [rational(result.x[i] - result.x[n + i]) for i in range(n)]
-        ok = d[p] < 0 and d[partner] > 0 and all(d[i] == 0 for i in fixed_zero)
-        ok = ok and all((sum(c * d[i] for i, c in form.items()) == 0) if len(form) >= 2 and r not in cert.frozen
-                        else (sum(c * d[i] for i, c in form.items()) <= 0) for r, (form, _) in enumerate(cert.rows))
-        ok = ok and all(any(sum(c * d[i] for i, c in form.items()) <= 0 for form, _ in alternatives)
-                        for alternatives in held)
-        if ok:
-            return d
+        try:        # the exact basic solution (it meets every requirement above), or an exact proof there is none
+            if result.optimal:
+                uv = rational_point(compensated, {}, result.x)
+                return [uv[i] - uv[n + i] for i in range(n)]
+            infeasibility_witness(compensated, 2 * n, {})
+        except ValueError as error:
+            raise CertificateValidationError(
+                f"gauge direction of {cert.names[p]} raising {cert.names[partner]}: HiGHS's {result.status} is not "
+                f"made exact ({error})") from error
     return None
 
 
 # ----- the analysis ------------------------------------------------------------------------------------
-
-def _witness(space: Space, unproved: Unproved, fixed_extra) -> list[Fraction] | None:
-    """An exact point of S (the rows and one alternative of each disjunction) agreeing with x* on the pins and
-    ``fixed_extra``, close to the float point; None if rationalising it breaks a row."""
-    cert = space.cert
-    free = set(cert.order) - set(fixed_extra)
-    fixed = {**space.fixed(fixed_extra), **{i: rational(unproved.point[i]) for i in free}}
-    try:
-        chosen = sc._carriers(space.rows, space.n, fixed, cert.disjunctions)
-        return sc._complete_point(space.rows + chosen, space.n, fixed)
-    except ValueError:
-        return None
-
 
 def analyse(call: sc.LexSolve, cert: sc.Certificate | None = None) -> SolveUniqueness:
     """Order independence up to gauge, choices and face bounds of one lexicographic solve (``cert``: its LP
@@ -421,8 +442,8 @@ def _tradeoff(space: Space, call: sc.LexSolve, pivots: list[int], p: int,
             break
     else:
         raise ValueError(f"{names[p]} is a choice but nothing rises when it is lowered")
-    point = _witness(space, outcome, others)
-    if point is None or not point[p] < x[p] or not point[v] > x[v]:
+    point = outcome.point
+    if not point[p] < x[p]:
         raise ValueError(f"no exact witness for the choice at {names[p]}")
     change = {names[t]: point[t] - x[t] for t in cert.order}
     pending = tuple(solve.Desideratum(d.family, tuple(alt + sc._shift(call, level) for alt in d.alternatives), d.why)

@@ -284,10 +284,12 @@ def rational_point(rows: Sequence[Row], fixed: dict[int, Fraction], values: Sequ
 
 
 def vertex(rows: Sequence[Row], fixed: dict[int, Fraction], values: Sequence[float]) -> list[Fraction]:
-    """The exact point on the rows a solver point holds tight (its float slack below TOL), checked feasible."""
+    """The exact point on the rows a solver point holds tight (its float slack below TOL), checked feasible; the
+    coordinates the rows leave free are zero, preferring those the solver has at zero (a basic solution's nonbasic
+    free columns)."""
     n = len(values)
     slack = [float(bound) - sum(float(c) * values[i] for i, c in form.items()) for form, bound in rows]
-    free = [i for i in range(n) if i not in fixed]
+    free = sorted((i for i in range(n) if i not in fixed), key=lambda i: values[i] == 0)
     equations = [({i: c for i, c in form.items() if i in free},
                   bound - sum(c * fixed[i] for i, c in form.items() if i in fixed))
                  for (form, bound), gap in zip(rows, slack) if abs(gap) < TOL]
@@ -298,6 +300,18 @@ def vertex(rows: Sequence[Row], fixed: dict[int, Fraction], values: Sequence[flo
     if not satisfies(rows, point):
         raise ValueError("reconstructed primal point is infeasible")
     return point
+
+
+def recession(rows: Sequence[Row], n: int, fixed: dict[int, Fraction],
+              objective: dict[int, Fraction]) -> tuple[list[Fraction], list[Fraction]]:
+    """An exact point of the rows with the ``fixed`` coordinates and an exact ray (zero on them, every form <= 0 along
+    it, ``objective`` >= 1): ``objective`` is unbounded above there. ValueError where HiGHS finds none exactly."""
+    cone = [(form, Fraction(0)) for form, _ in rows] + [({i: -c for i, c in objective.items()}, Fraction(-1))]
+    zero = dict.fromkeys(fixed, Fraction(0))
+    found, ray = Polyhedron(rows, n).maximize({}, fixed), Polyhedron(cone, n).maximize({}, zero)
+    if not (found.optimal and ray.optimal):
+        raise ValueError(f"no point ({found.status}) or no ray ({ray.status})")
+    return rational_point(rows, fixed, found.x), rational_point(cone, zero, ray.x)
 
 
 class FeasibleRows(ValueError):
