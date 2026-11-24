@@ -23,7 +23,8 @@ from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.tp import kappa
 from tensor_engine.tp.kappa import FirstStep, executed, first_steps
-from tensor_engine.tp.program import LimitModel
+from tensor_engine.tp.program import LimitModel, lookup_dims
+from tensor_engine.tp.spaces import split
 from tensor_engine.tp.select import UNTRACKED
 from tensor_engine.tp.series import Series, Term
 from tensor_engine.validate import _ratios_of, expected_loss, mean_loss
@@ -31,7 +32,7 @@ from tests.known_misses import listed
 
 from .tp_kappa_helpers import (BATCH, CONSTANT_BASE, CONSTANT_PROBE, MLP_BASE, PROBE, REPLICAS, SEQ, Z,
                                _constant_layer_norm, _model, limit, mlp, readout, refused)
-from .tp_models import mlp_zero_readout
+from .tp_models import attention_growing_heads_and_dim, mlp_zero_readout
 
 
 def _estimate(replicas: torch.Tensor) -> FirstStep:
@@ -354,6 +355,39 @@ def test_a_checkpoints_replay_reads_no_unread_id():
     y = tape.checkpoint(fn, [x])
     tape.backward([(y, Series.of(torch.ones(3, dtype=torch.float64)))], unread=frozenset({id(x)}))
     assert seen == [frozenset()]
+
+
+def _lookup_net() -> Graph:
+    """Token ids -> embedding -> tanh -> W -> a readout onto classes of their own dim."""
+    g = Graph()
+    vocab, classes, d = g.dim("vocab"), g.dim("classes"), g.dim("d_model", width=1)
+    h = g.act(g.linear(g.input("tokens", vocab), d, "embed"), "tanh", name="h")
+    g.loss(g.linear(g.linear(h, d, "W"), classes, "unembed"))
+    return g
+
+
+@pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=["sgd", "adam"])
+def test_a_lookup_dim_runs_at_its_present_ids_alone_exactly(optimizer):
+    """`program.lookup_dims` admits the token dim read only by the embedding's lookup (entrywise steps): a run holding it
+    at the batch's 3 ids is the run holding all 32 (each id's column its own stream), the logits equal to the bit at
+    init and after two steps, the table 3 columns wide. A vocabulary the readout writes too (tied classes) is not
+    admitted, and a token outside the present ids is refused."""
+    g, base = _lookup_net(), {"vocab": 32, "classes": 8, "d_model": 8}
+    d = derive_for(g, optimizer)
+    rules = parameterize(d, optimizer)
+    tokens, targets = torch.tensor([[3, 7], [7, 20]]), torch.tensor([[1, 2], [0, 5]])
+    assert lookup_dims(split(g, base)[0], optimizer) == {"vocab"}
+    models = [LimitModel(g, d, rules, optimizer, base, virtual=16, present_ids=ids)
+              for ids in (torch.arange(32), torch.unique(tokens))]
+    traces = [m.train(tokens, targets, 2) for m in models]
+    assert models[1].params["embed__0"].shape[1] == 3
+    for full, compacted in zip(*(t.values for t in traces)):
+        a, b = full[("unembed", 0)].terms, compacted[("unembed", 0)].terms
+        assert a.keys() == b.keys() and all(torch.equal(a[e].coef, b[e].coef) for e in a)
+    tied = attention_growing_heads_and_dim()
+    assert lookup_dims(split(tied, {"vocab": 8, "d_model": 4, "heads": 2, "head_dim": 2})[0], optimizer) == set()
+    with pytest.raises(ValueError, match="outside present_ids"):
+        LimitModel(g, d, rules, optimizer, base, virtual=16, present_ids=torch.tensor([3, 7])).forward(tokens)
 
 
 def test_a_keyed_stream_draws_a_shared_parameter_alike_whatever_precedes_it():

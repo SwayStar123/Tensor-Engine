@@ -508,7 +508,8 @@ def _stepped(model, group: str, rules: dict, optimizer, betas, virtual: int, see
     ``held_out``. Refused where ``group``'s gradient flows back through a tensor whose backward the limit could not
     determine (`LimitModel.refuse_backward`), where the init logits do not vanish (the limit readout's r0 = 1/K - e_y)
     and under uniform targets (`_NO_GRADIENT`). The two batches run as one (the step seeds the held-out rows 0): a
-    held-out forward after the step would draw its new directions' fresh parts with a kink in c."""
+    held-out forward after the step would draw its new directions' fresh parts with a kink in c. An id dim runs at the
+    two batches' ids alone (`program.lookup_dims`): exact in law, and alike on both models."""
     (tokens, targets, inputs), held = [torch.cat(pair) for pair in zip(step_batch[:2], held_out[:2])] + [
         {name: torch.cat((x, held_out[2][name])) for name, x in step_batch[2].items()}], step_batch[0].shape[0]
     if _uniform_targets(data):
@@ -522,7 +523,8 @@ def _stepped(model, group: str, rules: dict, optimizer, betas, virtual: int, see
     graph, dim = _reclassed(model.graph, op, len(classes.scales))
     limit = LimitModel(graph, model.derivation, rules, optimizer, {**model.shape.base, dim: len(classes.scales)},
                        dict(model.shape.base_depth), dict(model.shape.ratios), base_lr=1.0, base_eps=run.eps,
-                       betas=betas, virtual=virtual, sample=SAMPLE * virtual, seed=seed, base_init=model.base_init)
+                       betas=betas, virtual=virtual, sample=SAMPLE * virtual, seed=seed, base_init=model.base_init,
+                       present_ids=torch.unique(tokens))
     op = limit.graph.tensors[op.output.name].producer
     layer = limit._final_layer(op.output)
     key = limit._param_key(op, layer)
