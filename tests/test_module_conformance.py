@@ -1,5 +1,6 @@
 """Conformance of rules on ordinary frontend modules, rather than GraphModel."""
 import math
+import weakref
 from dataclasses import replace
 from functools import partial
 from types import MethodType, SimpleNamespace
@@ -562,23 +563,33 @@ class SharedKeyAlsoOutput(SharedHeadsAttention):
 
 def _projection_values(cls, name):
     """The measured values at three widths, and the output of projection ``name`` at each width's three passes."""
-    captured = []
+    captured, live = [], weakref.WeakSet()
+    kind = type(getattr(cls(16), name))
 
-    def build(width):
+    class Kept(kind):
+        """Keeps its output when it is a measured model's own (not a hook: setup refuses those)."""
+
+        def forward(self, *inputs):
+            output = super().forward(*inputs)
+            if self in live and not (torch.compiler.is_compiling() or torch.fx._symbolic_trace.is_fx_tracing()):
+                if output.requires_grad:
+                    output.retain_grad()
+                captured.append(output)
+            return output
+
+    def made(width, measured):
         model = cls(width)
-
-        def keep(module, inputs, output):
-            if output.requires_grad:
-                output.retain_grad()
-            captured.append(output)
-        getattr(model, name).register_forward_hook(keep)
+        getattr(model, name).__class__ = Kept
+        if measured:
+            live.add(getattr(model, name))
         return model
 
-    traced = trace(cls, SDPA_EXAMPLE, (16, 32), {"x": "BTF"})
+    traced = trace(lambda width: made(width, False), SDPA_EXAMPLE, (16, 32), {"x": "BTF"})
     derivation = derive(traced.graph)
-    values, _ = _module_measure(build, SDPA_EXAMPLE, traced, derivation, parameterize(derivation, ADAM), ADAM,
-                                "width", (1, 2, 4), base_lr=1e-3, base_eps=BASE_EPS, base_betas=(0.9, 0.99), seeds=1,
-                                steps=1, device="cpu", stack_sizes={})
+    values, _ = _module_measure(lambda width: made(width, True), SDPA_EXAMPLE, traced, derivation,
+                                parameterize(derivation, ADAM), ADAM, "width", (1, 2, 4), base_lr=1e-3,
+                                base_eps=BASE_EPS, base_betas=(0.9, 0.99), seeds=1, steps=1, device="cpu",
+                                stack_sizes={})
     return traced, values, [captured[i:i + 3] for i in range(0, len(captured), 3)]    # per width: probe, step, after
 
 

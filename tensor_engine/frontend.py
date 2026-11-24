@@ -964,7 +964,7 @@ class Traced:
                 new.meta["nn_module_stack"] = {key: (rename(path), kind)
                                                for key, (path, kind) in node.meta["nn_module_stack"].items()}
             env[realized[position]] = new
-        folded = fx.GraphModule(copy.deepcopy(root, memo), graph)
+        folded = fx.GraphModule(_deep_copy(root, memo), graph)
         folded.tensor_engine_buffer_families = {rename(key): family for key, family in
                                                 vars(isolated).get("tensor_engine_buffer_families", {}).items()}
         for module in folded.modules():     # hooks on a called module are no part of the traced graph
@@ -2145,6 +2145,18 @@ def _placed(inputs: tuple, model: nn.Module, traced: torch.dtype | None) -> tupl
     return tuple(torch.utils._pytree.tree_map(place, list(inputs)))
 
 
+def _deep_copy(value, memo: dict):
+    """``copy.deepcopy`` of ``value``, the functions its modules hold copied with their closures (deepcopy shares
+    functions), so a closure's module or tensor is the copy's."""
+    copied = copy.deepcopy(value, memo)
+    for root in copied.values() if isinstance(copied, dict) else [copied]:
+        for module in root.modules() if isinstance(root, nn.Module) else ():
+            for key, attribute in list(vars(module).items()):
+                if inspect.isfunction(attribute) and attribute.__closure__:
+                    vars(module)[key] = _closure_copied(attribute, memo)
+    return copied
+
+
 def _closure_copied(function, memo: dict):
     """``function`` with copies of the values its closure holds."""
     cells = tuple(CellType(copy.deepcopy(value, memo)) if (value := _cell(cell)) is not _cell else CellType()
@@ -2159,14 +2171,10 @@ def _isolated(model: nn.Module) -> nn.Module:
     closure too: deepcopy shares functions), setup's own multipliers (`_Scale` parametrizations, `_FactorHook`s)
     removed; any other parametrization is refused."""
     memo = {id(p): nn.Parameter(p.detach().clone(), requires_grad=p.requires_grad) for p in model.parameters()}
-    for module in model.modules():
-        for value in vars(module).values():
-            if isinstance(value, torch.Tensor) and not value.is_leaf:      # deepcopy refuses a non-leaf
-                memo[id(value)] = value.detach().clone()
-            elif inspect.isfunction(value) and value.__closure__:
-                memo[id(value)] = _closure_copied(value, memo)
+    memo.update((id(value), value.detach().clone()) for module in model.modules() for value in vars(module).values()
+                if isinstance(value, torch.Tensor) and not value.is_leaf)      # deepcopy refuses a non-leaf
     try:
-        isolated = copy.deepcopy(model, memo)
+        isolated = _deep_copy(model, memo)
     except (TypeError, ValueError, AttributeError, NotImplementedError, RuntimeError, copy.Error) as error:
         raise FrontendError(f"the target cannot be copied to trace it without changing it: {error}") from error
     for path, module in list(isolated.named_modules()):
