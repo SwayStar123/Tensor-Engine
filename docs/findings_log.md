@@ -21,9 +21,13 @@ last decoder block −0.98 (`results/pro_answers/verify/v41_rows/sinkhorn_depth.
   variant reads −0.49 ± 0.02 at base depth 1, −0.44 ± 0.02 at 2, −0.30 ± 0.02 at 4 (doublings −0.11 .. −0.44); the
   write's own gradient (engine L^-1, two-sided) reads −0.98, −0.92, −0.77 there, the same bend. No reading is at L^0.
   Script and raw data: `results/pro_answers/verify/v41_rows/streams_apart.py`, `data/streams_*`.
-- Moved: bound marks only (`grad` of the mixing `upper`, `unattained_grads`); no rule, gradient or change exponent.
-- Open (todo, "Frontier primitives"): the exponent itself; the coherent training reading (L^0) and the width axis are
-  unmeasured.
+- The telescoping needs degree-0 readers, which a norm at a finite eps supplies only approximately.
+- The mark is per reading (`bounds._independence_reading`): `upper` where the exponent is the full count's
+  Cauchy-Schwarz bound (depth; every axis in the training reading); along the feature count's axes the init reading is
+  sqrt(count) under `COEFFICIENT_GRADIENT_INDEPENDENCE`, no bound (aligned features sum linearly), and stays two-sided.
+  There the identity agrees with it: the mixing's and the write's init gradients have the same width exponent.
+- Moved: bound marks only (`unattained_grads`, `grad` of the mixing); no rule, gradient or change exponent.
+- Open (todo, "Frontier primitives"): the exponent itself; the coherent training reading (L^0) is unmeasured.
 
 ## 2026-11-24 — Pooled parameter rows averaged blocks the derivation calls null
 

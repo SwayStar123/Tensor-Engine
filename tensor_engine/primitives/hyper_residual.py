@@ -211,8 +211,8 @@ class HyperResidual(Primitive):
 
     def unattained_inputs(self, op, claim, graph):
         """claims.COEFFICIENT_GRADIENT's Cauchy-Schwarz bound is shown attained for the mixing's gradient at no stream
-        start (its `unattained`), so the edge is cut: per edge, hence on every axis and reading (docs/todo.md). The
-        write's reads the branch, not a stream."""
+        start (its `unattained`), so the edge is cut; along the feature count's axes the init reading is the
+        independence one, which `bounds` keeps two-sided. The write's reads the branch, not a stream."""
         if claim.name != COEFFICIENT_GRADIENT.name:
             return super().unattained_inputs(op, claim, graph)
         return frozenset({1})

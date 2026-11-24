@@ -1596,10 +1596,13 @@ def test_the_pool_logits_deviation_covers_the_parameters_reaching_the_loss_only_
 
 
 @pytest.mark.parametrize("copied", [True, False])
-def test_a_multi_stream_mixing_s_own_gradient_is_an_upper_bound_whatever_the_streams_start_as(copied):
+def test_a_multi_stream_mixing_s_own_gradient_is_an_upper_bound_where_its_reading_is_the_bound(copied):
     """`COEFFICIENT_GRADIENT`'s unattained reading cuts the mixing's gradient alone (`HyperResidual.unattained_inputs`),
-    on streams that start apart too (measured below the exponent along depth there as well: findings_log 2026-11-24):
-    grad B is an upper bound; the write's (C) and a mix weight's (A) gradients are not."""
+    on streams that start apart too (findings_log 2026-11-24). Grad B is an upper bound where its exponent is the
+    full count's Cauchy-Schwarz bound: along depth, and along width in the training reading. Along width at init it is
+    the sqrt(count) reading of `COEFFICIENT_GRADIENT_INDEPENDENCE`, stated and two-sided. The write's (C) and a mix
+    weight's (A) gradients are bounded nowhere."""
+    from tensor_engine.assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE
     from tensor_engine.bounds import bounds
     from tensor_engine.claims import COEFFICIENT_GRADIENT
     from tensor_engine.primitives.hyper_residual import conformance_graph
@@ -1607,9 +1610,15 @@ def test_a_multi_stream_mixing_s_own_gradient_is_an_upper_bound_whatever_the_str
     (op,) = (op for op in g.ops if op.kind == "hyper_residual")
     assert of(op).unattained_inputs(op, COEFFICIENT_GRADIENT, g) == frozenset({1})
     d = derive_for(g, ADAM, init_independent_of=())
-    found = bounds(d, d, "depth", None)
-    assert found[("grad", "B")].side == UPPER
-    assert ("grad", "C") not in found and ("grad", "A") not in found
+    init = evaluate_resolved(g, d.scales, replace(d.assumptions, gradient_scale=GradientScale.INIT),
+                             d.evaluated_factors)
+    marked = {(grads.assumptions.gradient_scale, axis): bounds(d, grads, axis, None)
+              for grads in (d, init) for axis in ("width", "depth")}
+    two_sided = (GradientScale.INIT, "width")
+    assert {key for key, found in marked.items() if ("grad", "B") not in found} == {two_sided}
+    assert all(found[("grad", "B")].side == UPPER for key, found in marked.items() if key != two_sided)
+    assert COEFFICIENT_GRADIENT_INDEPENDENCE in d.stated      # a `Check`'s stated assumptions are the derivation's
+    assert all(("grad", name) not in found for found in marked.values() for name in "CA")
 
 
 @pytest.mark.parametrize("step", [0, -1, True, 1.5])
