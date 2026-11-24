@@ -797,8 +797,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                              f"added {sorted(map(str, rules.keys() - rendered))}")
     out, executed = {}, {}
     earliest = earliest_layer(graph)
-    branches = unplaced(d)
-    holding = set(op.output.name for op in branches)
+    off, below = set(), set()
     for ratio in ratios:
         shape = Shape(base, _ratios(axis, ratio), base_depth)
         T = executed[ratio] = _positions(seq, positions, shape.ratios)
@@ -850,13 +849,14 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                         layers.setdefault(key.rsplit("__", 1)[0], []).append(p.grad.pow(2).mean().item())
                 for name, ms in layers.items():
                     acc.setdefault(("param", name), []).append(float(_first_nonzero(ms) if name in earliest else np.mean(ms)))
-                holding -= {op.output.name for op, bound in branches.items() if not _on_branch(op, rec, bound)}
+                _gather(graph, rec, off, below)
                 before = {n: [x.detach().clone() for x in xs] for n, xs in rec.items()}
                 opt.step()
                 _set_rng_states(masks)
                 held.rewind()
                 with torch.no_grad():
                     _, rec2 = model(None, record=True, inputs=inputs)
+                _gather(graph, rec2, off, below)       # the update's other end
             for name, xs in rec2.items():
                 # entries masked (-inf) before or after the step are left out of the change
                 diffs = [torch.where(torch.isneginf(a) | torch.isneginf(b), float("-inf"), a - b)
@@ -866,7 +866,8 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     x = np.log(np.array(ratios, dtype=float))
     if positions.get(axis) != 0:   # the executed (rounded) positions, in units of the axis
         x = np.log(np.array([executed[r] for r in ratios], dtype=float)) / float(positions.get(axis))
-    return d, rules, out, Executed(tuple(x), first, torch.get_default_dtype(), frozenset(holding))  # `GraphModel`'s
+    return d, rules, out, Executed(tuple(x), first, torch.get_default_dtype(), _floored(graph) - off,
+                                      _floored(graph) - below)
 
 
 def earliest_layer(graph) -> frozenset[str]:
@@ -897,33 +898,81 @@ class Executed:
     x: tuple[float, ...]
     first_step: Optimizer | None
     dtype: torch.dtype | None = None
-    # the floored divisors of an underived crossover location whose executed rows stayed, at every measured size, on
-    # the side of eps their rule reads (`_on_branch`): over these sizes their branch holds
+    # the floored divisors whose executed rows stayed, at every measured size and on both sides of the measured
+    # update, on the side of eps their rule reads (`_evidence`): over these runs their branch holds
     on_branch: frozenset[str] = frozenset()
+    above_eps: frozenset[str] = frozenset()     # the floored divisors whose every row stayed above its executed eps
 
 
-def unplaced(d: Derivation) -> dict[Op, bool]:
-    """The floored divisors whose crossover location is not derived (`solve._eps_crossovers`: None) and rests on no
-    premise, with the side of eps their rule reads (`floor_bound`)."""
-    ops = {op.output.name: op for op in d.graph.ops}
-    return {ops[c.tensor]: floor_bound(ops[c.tensor]) for cs in d.crossovers.values() for c in cs
-            if c.claim == FLOORED_DIVISOR and c.crossover is None and not _premised(c)}
+def executed_eps(op: Op, dtype: torch.dtype, eps: float) -> float:
+    """``eps`` (`Primitive.eps_statistic`'s, as traced) as ``op`` executes it in ``dtype``: a default epsilon is that
+    dtype's machine epsilon (squared where a clamp compares the squared norm)."""
+    if not op.attrs.get("default_eps"):
+        return eps
+    machine = torch.finfo(dtype).eps
+    return machine * machine if op.attrs.get("clamp") else machine
 
 
-def _on_branch(op: Op, recorded: Mapping[str, list], bound: bool) -> bool:
-    """Whether ``op``'s executed rows (its recorded inputs ``recorded``, one per use) sit on the side of eps its rule
-    reads: their mean moment at most eps on the floor-bound branch, above it on the eps-free one (`floor_branch`'s
-    comparison). A statistic that needs the used parameter is not read: False."""
-    try:
-        uses = [recorded[t.name] for t in op.inputs]
-        count = max(map(len, uses))     # an input recorded once (a stack) is read beside each use of the others
-        found = [of(op).eps_statistic(op, [(xs[i] if len(xs) > 1 else xs[0]).detach() for xs in uses], None, None)
-                 for i in range(count)]
-    except UnsupportedMeasurementError:
-        return False
-    total = sum(float(m.sum()) for m, _, _ in found)
-    mean, eps = total / sum(m.numel() for m, _, _ in found), found[0][1]
-    return mean <= eps if bound else mean > eps
+def _moments(op: Op, recorded: Mapping[str, list]) -> list[tuple] | None:
+    """``op``'s executed row moments and epsilons, one per use (its recorded inputs ``recorded``), at the executed
+    dtype's epsilon (`executed_eps`); None where the statistic needs the used parameter or an input is not recorded."""
+    if any(t.name not in recorded for t in op.inputs):
+        return None
+    uses = [recorded[t.name] for t in op.inputs]
+    count = max(map(len, uses))     # an input recorded once (a stack) is read beside each use of the others
+    found = []
+    for i in range(count):
+        xs = [(use[i] if len(use) > 1 else use[0]).detach() for use in uses]
+        try:
+            moment, eps, _ = of(op).eps_statistic(op, xs, None, None)
+        except UnsupportedMeasurementError:
+            return None
+        found.append((moment, executed_eps(op, xs[0].dtype, eps)))
+    return found
+
+
+def _evidence(graph, recorded: Mapping[str, list]) -> tuple[set[str], set[str]]:
+    """From one executed pass's recorded tensors, of every floored divisor of ``graph``: (those whose rows are off the
+    side of eps their rule reads, `floor_bound`, the mean moment against the executed eps as `floor_branch` compares
+    it; those with a row at or below its executed eps). Unread: counted in both."""
+    off, below = set(), set()
+    for op in graph.ops:
+        if of(op).eps_moment(op, [ONE] * len(op.inputs), [None] * len(op.inputs)) is None:
+            continue
+        found = _moments(op, recorded)
+        if found is None:
+            off.add(op.output.name)
+            below.add(op.output.name)
+            continue
+        mean = sum(float(m.sum()) for m, _ in found) / sum(m.numel() for m, _ in found)
+        if (mean > found[0][1]) if floor_bound(op) else (mean <= found[0][1]):
+            off.add(op.output.name)
+        if any(bool((m <= eps).any()) for m, eps in found):
+            below.add(op.output.name)
+    return off, below
+
+
+def _gather(graph, recorded: Mapping[str, list], off: set, below: set) -> None:
+    """Add one pass's `_evidence` to ``off`` and ``below``."""
+    found = _evidence(graph, recorded)
+    off |= found[0]
+    below |= found[1]
+
+
+def _floored(graph) -> frozenset[str]:
+    return frozenset(op.output.name for op in graph.ops
+                     if of(op).eps_moment(op, [ONE] * len(op.inputs), [None] * len(op.inputs)) is not None)
+
+
+def _evidenced(d: Derivation, executed: "Executed") -> Derivation:
+    """``d`` with the measured runs' evidence (`Executed`): a premised location whose floored sources had a row at or
+    below eps is unknown; an underived one whose divisor stayed on its branch at every run is read as outside the
+    measured sizes."""
+    refuted = {op.output.name for op, sources in premised_locations(d).items()
+               if not {o.output.name for o in sources} <= executed.above_eps}
+    crossovers = {key: tuple(replace(c, crossover=None) if c.tensor in refuted and _premised(c) else c for c in cs)
+                  for key, cs in d.crossovers.items()}
+    return _held_over(replace(d, crossovers=crossovers), executed.on_branch)
 
 
 def _held_over(d: Derivation, on_branch: frozenset[str]) -> Derivation:
@@ -969,8 +1018,7 @@ def conformance(graph, optimizer, axis: str, ratios=DEFAULT_RATIOS, base: dict |
     Returns:
         A check for every measured tensor and parameter quantity; one measured across a crossover of its derived
         exponent (`Derivation.crossed_along`, at the measured ``step``) is undetermined (`Check.undetermined`), not
-        compared, as is one whose crossover location rests on a premise its check does not confirm here
-        (`upstream_floor_rows`).
+        compared, as is one whose crossover location rests on a premise the measured runs refute (`Executed.refuted`).
 
     Assumptions:
         Measurements execute :class:`torch_model.GraphModel`; comparison uses the
@@ -982,7 +1030,6 @@ def conformance(graph, optimizer, axis: str, ratios=DEFAULT_RATIOS, base: dict |
     literally, whereas onset models a typical layer including earlier residual updates: freezing the stream input
     can raise unexpected zero RMS for its delta (see ``expected_quantities``)."""
     d, rules, data, executed = measure(graph, optimizer, axis, ratios, base, base_depth or {}, step=step, **kwargs)
-    d = _unpremised(d, optimizer, base, base_depth, **kwargs)
     return _checks(d.graph, d, rules, axis, ratios, data, gradient_scale, executed, step=step)
 
 
@@ -1067,7 +1114,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
             grads = evaluate_resolved(graph, d.scales, other, d.evaluated_factors)
             gradient_regimes = backward_regimes_at(graph, d.assumptions, d.scales, other.gradient_scale, d.params).flat
     off_branch = _off_branch(d, axis, executed.dtype)
-    d, grads = held_reading(_held_over(d, executed.on_branch)), _held_over(grads, executed.on_branch)
+    d, grads = held_reading(_evidenced(d, executed)), _evidenced(grads, executed)
     x = np.array(executed.x)
     structural_zero = _structural_zeros(graph)
     ray = {axis: Fraction(1)}
@@ -1394,8 +1441,9 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
     counted = counted_uses(d, optimizer, rank_one_lifts(d, axis, optimizer) if steps == 1 else {})
     eps = None                  # base_eps / T at the first ratio's build, then held (as `measure`'s base seq)
     out, rows = {}, set()
-    branches = unplaced(d)
-    holding = set(op.output.name for op in branches)
+    off, below = set(), set()
+    # measured sizes may lie past a crossover: running them there is the check (`_evidenced`), not an application
+    rules = {name: replace(rule, past_crossover=()) for name, rule in rules.items()}
     previous_multipliers = dict(_MULTIPLIERS)
     try:
         for ratio in ratios:
@@ -1425,9 +1473,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                             acc.setdefault(("forward", name), []).append(_rms(xs))
                         if ("grad", name) not in traced.unobservable and all(x.grad is not None for x in xs):
                             acc.setdefault(("grad", name), []).append(batch * T * _rms([x.grad for x in xs], xs))
-                    holding -= {op.output.name for op, bound in branches.items()
-                                if any(t.name not in recorded for t in op.inputs)
-                                or not _on_branch(op, recorded, bound)}
+                    _gather(d.graph, recorded, off, below)
                     before = {name: [x.detach().clone() for x in xs] for name, xs in recorded.items()}
                     groups = traced.param_groups(model, rules, scale, base_lr, eps, optimizer=optimizer,
                                                  base_betas=base_betas)
@@ -1470,8 +1516,10 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                     with torch.no_grad():
                         after = _ModuleRecorder(model, inputs, traced.stack_outside, reference_positions)
                         after.run(*inputs)
-                    for name, (position, role) in positions.items():
-                        xs = _recorded_values(after, name, position, role)
+                    recorded = {name: _recorded_values(after, name, position, role)
+                                for name, (position, role) in positions.items()}
+                    _gather(d.graph, recorded, off, below)       # the update's other end
+                    for name, xs in recorded.items():
                         if len(xs) != len(before[name]):
                             raise ValueError(f"{name}: depth-stack recording changed across the optimizer step")
                         if ("delta", name) not in traced.unobservable:
@@ -1482,7 +1530,9 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
         _MULTIPLIERS.clear()
         _MULTIPLIERS.update(previous_multipliers)
     first = optimizer if steps == 1 and len(rows) == 1 else None
-    return out, Executed(tuple(np.log(np.array(ratios, dtype=float))), first, on_branch=frozenset(holding))
+    floored = _floored(d.graph)
+    return out, Executed(tuple(np.log(np.array(ratios, dtype=float))), first, on_branch=floored - off,
+                         above_eps=floored - below)
 
 
 def module_conformance(build: Callable, example: Callable, traced, derivation: Derivation, rules: Mapping,
@@ -1590,18 +1640,19 @@ def measured(checks: list[Check]) -> set[tuple[str, str]]:
 
 
 def compare(graph, derivation: Derivation, axis: str, ratios, data, rules=None, *, step: int,
-            first_step: Optimizer | None, dtype: torch.dtype | None = None,
-            on_branch: frozenset[str] = frozenset()) -> list[Check]:
+            first_step: Optimizer | None, dtype: torch.dtype | None = None, on_branch: frozenset[str] = frozenset(),
+            above_eps: frozenset[str] = frozenset()) -> list[Check]:
     """`_checks` for another executor's forward / grad / delta RMS ({ratio: {(quantity, name): [value per seed]}}) of
     the change through optimizer step ``step``, and parameter gradients given the rendered ``rules``, against the
     derivation at its own gradient scale; fitted over log ``ratios``. The data must come from passes holding the
     measured step's selections (`HeldSelection`), as `_checks` reads the change rows held. ``first_step``:
     the executed optimizer where the update compared is the first at the derivation's use counts, ``dtype`` the one
-    the executor's default epsilons ran at, ``on_branch`` the divisors whose branch its runs verified (`Executed`)."""
+    the executor's default epsilons ran at, ``on_branch`` and ``above_eps`` what its runs showed of the floored
+    divisors (`Executed`; an executor reporting neither leaves their underived and premised locations unknown)."""
     params = sorted(name for ratio in ratios for quantity, name in data[ratio] if quantity == "param")
     if params and rules is None:
         raise ValueError(f"compare: parameter rows {params} need the rules' multipliers; pass the rendered rules")
-    executed = Executed(tuple(np.log(np.array(ratios, dtype=float))), first_step, dtype, on_branch)
+    executed = Executed(tuple(np.log(np.array(ratios, dtype=float))), first_step, dtype, on_branch, above_eps)
     return _checks(graph, derivation, rules, axis, ratios, data, derivation.assumptions.gradient_scale, executed,
                    step=step)
 
@@ -2098,12 +2149,13 @@ def law_free(graph, op) -> str | None:
     return None
 
 
-def _smallest_ratio(op, executions, side: bool | None = None) -> tuple[float, int, int] | str:
+def _smallest_ratio(op, executions, side: bool | None = None, machine: bool = False) -> tuple[float, int, int] | str:
     """(the smallest ratio of a read row's normalising moment to its epsilon over ``executions`` of ``op``, inf for a
     zero epsilon; the rows sampled; those not read: a moment at most the statistic's rounding floor, exactly zero for
     an uncentred one), or why there is none (a non-finite epsilon). ``side`` (the branch the base moment is read on,
     `assumptions.floor_branch`): the mean row moment over the epsilon (False: eps-free) or the epsilon over it (True:
-    floor-bound), every row read (a zero row is one of the mean's). A non-finite moment raises."""
+    floor-bound), every row read (a zero row is one of the mean's). ``machine``: against the epsilon the run executes
+    (`executed_eps`, its dtype's) rather than the traced one. A non-finite moment raises."""
     ratios, rows, zero, total = [], 0, 0, 0.0
     eps = math.nan
     for xs, w, ctx in executions:
@@ -2115,6 +2167,8 @@ def _smallest_ratio(op, executions, side: bool | None = None) -> tuple[float, in
             raise AssertionError(f"{op.output.name}: op kind {op.kind!r} has an eps moment but executes no epsilon "
                                  "statistic (`Primitive.eps_statistic`)")
         moment, eps, floor = found
+        if machine:
+            eps = executed_eps(op, xs[0].dtype if ctx is None else ctx.dtype, eps)
         if not math.isfinite(eps):
             return f"a non-finite epsilon {eps}"
         if not torch.isfinite(moment).all():
@@ -2133,7 +2187,8 @@ def _smallest_ratio(op, executions, side: bool | None = None) -> tuple[float, in
     return min(ratios), rows, zero
 
 
-def _row_margins(model, stating: dict, seeds: int, first_seed: int, branch: bool = False) -> CheckReading:
+def _row_margins(model, stating: dict, seeds: int, first_seed: int, branch: bool = False,
+                 machine: bool = False) -> CheckReading:
     """Per op of ``stating`` (op -> its side, `_smallest_ratio`), each seed's `_smallest_ratio`; an op whose sampled
     rows include zero ones (data-dependent) is partial, one whose inputs as executed are no evidence about the user's
     data (`model.undeclared`) unmeasured, as with ``branch`` one a run executes at another epsilon than its branch
@@ -2154,7 +2209,7 @@ def _row_margins(model, stating: dict, seeds: int, first_seed: int, branch: bool
             if branch and not isinstance(found, str):
                 found = next((why for *_, ctx in found
                               if (why := other_eps(op, model.derivation, None if ctx is None else ctx.dtype))), found)
-            reading = found if isinstance(found, str) else _smallest_ratio(op, found, stating[op])
+            reading = found if isinstance(found, str) else _smallest_ratio(op, found, stating[op], machine)
             if isinstance(reading, str):
                 unmeasured.setdefault(op.output.name, reading)
             else:
@@ -2205,25 +2260,13 @@ def premised_locations(d: Derivation) -> dict[Op, list[Op]]:
 
 def upstream_floor_rows(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
     """`assumptions.floor_rows_above_eps` checked at the sizes ``model`` executes: per floored norm it names, each
-    seed's smallest ratio of a row's normalising moment to its epsilon (at least 1: every row above it)."""
+    seed's smallest ratio of a row's normalising moment to the epsilon its run executes (`executed_eps`: a default one
+    at the executed dtype's), at least 1: every row above it."""
     sources = {op for found in premised_locations(model.derivation).values() for op in found}
-    return _row_margins(model, dict.fromkeys(sources), seeds, first_seed)
+    return _row_margins(model, dict.fromkeys(sources), seeds, first_seed, machine=True)
 
 
 upstream_floor_rows.checks = CHECKS[upstream_floor_rows.__name__]
-
-
-def _unpremised(d: Derivation, optimizer, base: dict | None, base_depth: dict | None, **kwargs) -> Derivation:
-    """``d`` with each crossover location resting on `assumptions.floor_rows_above_eps` unknown (None) unless its check
-    (`upstream_floor_rows`) confirms it on the measured base build."""
-    if not premised_locations(d):
-        return d
-    model = ShippedModel(d, optimizer, base, base_depth or None, batch=kwargs.get("batch", BATCH),
-                         seq=kwargs.get("seq", SEQ), inputs_are_data=True)     # the measured run's own inputs
-    if upstream_floor_rows(model).confirmed:
-        return d
-    return replace(d, crossovers={key: tuple(replace(c, crossover=None) if _premised(c) else c for c in cs)
-                                  for key, cs in d.crossovers.items()})
 
 
 def param_uses(graph, name: str) -> list:

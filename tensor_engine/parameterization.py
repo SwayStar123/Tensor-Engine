@@ -92,6 +92,15 @@ class PastCrossover:
     branch: str             # "eps-dominated" or "eps-free"
     limit: Fraction
 
+    def excludes(self, ratios: Mapping[str, float]) -> bool:
+        """Whether a build at ``ratios`` (to the base build, where the branch is selected) may lie off the branch."""
+        ratio = ratios.get(self.axis, 1.0)
+        if ratio == 1:
+            return False
+        if self.side == "past":
+            return ratio >= (1.0 if self.at is None else self.at)
+        return self.at is None or ratio < self.at
+
     def __str__(self) -> str:
         at = "an underived ratio" if self.at is None else f"~{self.at:.3g}x"
         return (f"{', '.join(self.fields)} undetermined {self.side} crossover at {self.axis} {at}: {self.branch} "
@@ -118,6 +127,13 @@ def past_crossovers(d: Derivation, name: str) -> tuple[PastCrossover, ...]:
     return tuple(PastCrossover(fields, c.tensor, c.axis, "past" if c.holds == "below" else "below", c.crossover,
                                "eps-free" if c.holds == "below" and c.leading + c.dropped > 0 else "eps-dominated",
                                min(c.leading + c.dropped, Fraction(0)) / 2) for c, fields in found.items())
+
+
+def require_branch(rule: Rule, ratios: Mapping[str, float], fields: tuple[str, ...]) -> None:
+    """Refuse applying ``rule``'s ``fields`` at ``ratios`` where a build there may lie off the branch they rest on."""
+    off = [str(p) for p in rule.past_crossover if p.excludes(ratios) and set(p.fields) & set(fields)]
+    if off:
+        raise DerivationError(f"{rule.param} at ratios {dict(ratios)}: {'; '.join(off)}")
 
 
 class Status(Enum):
@@ -383,12 +399,13 @@ def _shape(param) -> str:
 
 def format_table(rules: dict[str, Rule]) -> str:
     """Display symbolic coefficients from :func:`parameterize` as a plain-text table; a ``*`` marks a rule whose
-    `PRODUCT_COEFFICIENTS` are qualified (`Rule.qualified_by`)."""
+    `PRODUCT_COEFFICIENTS` are qualified (`Rule.qualified_by`), a ``+`` one with fields valid only on one side of a
+    floored divisor's crossover (`Rule.past_crossover`, listed below the table)."""
     header = ("param", "shape", "multiplier", "init std", "lr", "eps", "wd", "1-beta1", "1-beta2")
     def cell(m) -> str:
         return "-" if m is None else str(m)
 
-    rows = [header] + [(r.param + "*" * bool(r.qualified_by), r.shape, str(r.multiplier),
+    rows = [header] + [(r.param + "*" * bool(r.qualified_by) + "+" * bool(r.past_crossover), r.shape, str(r.multiplier),
                         "0" if r.init_std is None else str(r.init_std), cell(r.lr), cell(r.eps),
                         cell(r.weight_decay), cell(r.one_minus_beta1), cell(r.one_minus_beta2))
                        for r in rules.values()]
@@ -397,4 +414,5 @@ def format_table(rules: dict[str, Rule]) -> str:
     lines.insert(1, "  ".join("-" * w for w in widths))
     if any(r.qualified_by for r in rules.values()):
         lines.append(f"* {MAXIMALITY_UNCHECKED} (Rule.qualified_by)")
+    lines += [f"+ {r.param}: {p}" for r in rules.values() for p in r.past_crossover]
     return "\n".join(lines)

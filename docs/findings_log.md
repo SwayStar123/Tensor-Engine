@@ -22,6 +22,10 @@ exponent 0 and a VJP divisor +1 where the limit gives -1 and 0 (control B, base 
   value (E relu(y)^2 = E y^2 / 2). A floored norm's upper-bound base places a downstream location only under the
   checked `upstream floored rows above eps`; an unknown location's rows are compared only where the measured runs
   stay on the branch.
+- Break-it on 70cd14639: a downstream location is placed only inside the upstream branches' validity intervals (else
+  unknown); the premise is read against the eps the run executes (its dtype's default); applying a field at a target
+  outside its established branch refuses (`require_branch`: init, multipliers, groups); measured evidence is read on
+  both ends of the update in both executors and survives a gradient reread and `compare`.
 
 ## 2026-11-23 — `norm eps dominance` was false on release GDN and unnecessary there; a floored divisor reads its base branch
 

@@ -2431,15 +2431,23 @@ def _measured(graph, optimizer, axis: str, ratios, base: dict, *, seeds: int, ba
     d, rules, data, executed = measure(graph, optimizer, axis, ratios, base, {}, batch=batch, seq=seq, seeds=seeds,
                                        assumptions=assumptions)
     checks = compare(d.graph, d, axis, ratios, data, rules, step=1, first_step=executed.first_step,
-                     on_branch=executed.on_branch)
-    return d, data, {(c.quantity, c.name): c for c in checks}
+                     on_branch=executed.on_branch, above_eps=executed.above_eps)
+    return d, _Measured(data, executed), {(c.quantity, c.name): c for c in checks}
+
+
+class _Measured(dict):
+    """`measure`'s per-ratio data with the floored divisors' evidence of its runs (`Executed`), which a reread of the
+    same measurement under another derivation (`_row`) carries."""
+    def __init__(self, data, executed):
+        super().__init__(data)
+        self.executed = executed
 
 
 def _row(graph, derivation, axis: str, ratios, data, key):
     """``key``'s check against another derivation of the same graph, on the same measurement (every one here runs
     batch x positions > 1 uses: not a first one-use step)."""
     (check,) = compare(graph, derivation, axis, ratios, {r: {key: data[r][key]} for r in ratios}, step=1,
-                       first_step=None)
+                       first_step=None, on_branch=data.executed.on_branch, above_eps=data.executed.above_eps)
     return check
 
 

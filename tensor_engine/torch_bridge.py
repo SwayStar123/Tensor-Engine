@@ -11,7 +11,7 @@ from typing import Callable, Collection, Mapping
 import torch
 
 from .graph import Graph, Param
-from .parameterization import Rule, rule_for
+from .parameterization import STEP_FIELDS, Rule, require_branch, rule_for
 from .assumptions import MOVING_BETA_STEP_BOUND
 from .sde import H, Undetermined, clock_bound_record, horizon_bound_record
 from .param_geometry import ParamGeometry, param_geometry
@@ -61,6 +61,7 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
             value = getattr(rule, coefficient)
             if isinstance(value, Undetermined):
                 raise DerivationError(f"{name}: {coefficient} is undetermined: {value.reason}")
+        require_branch(rule, ratios, STEP_FIELDS)
         if base_eps is None and rule.eps is not None:
             raise ValueError(f"{name}: its rule scales eps ({rule.eps}); pass base_eps")
         clock = [o for o in rule.decided if o.name == MOVING_BETA_STEP_BOUND.name]

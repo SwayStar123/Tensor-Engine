@@ -7333,16 +7333,16 @@ def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono]) -> dict[tuple[str, st
     falling moment and only above it (an onset) for a growing one not proved above eps (`above_floor`); the
     floor-bound one below it for a growing moment. Its location is derived only where the base value bounds the
     moment on the side that makes it conservative (the eps-free branch: exact or a lower bound; the floor-bound one:
-    exact or an upper bound); a base value not derived (`UNIT`) or bounded the other way leaves it unknown (None), as
-    does an upstream divisor crossing on the axis at an unknown location (one known bounds it: past it the moment
+    exact or an upper bound); a base value not derived (`UNIT`) or bounded the other way leaves it unknown (None). It
+    is read only over the interval where every upstream divisor's reading holds (`_inside`; outside it the moment
     moves at another order). A moment of exponent 0 has none: both branches share the exponents. Read at init: an
     input's change adds to the moment. Fields resting on a crossover are undetermined on its far side
     (`parameterization.PastCrossover`)."""
     out = {}
-    crossing: dict[Tensor, dict[str, float | None]] = {}      # by axis, the earliest upstream crossover
+    supported: dict[Tensor, dict[str, Interval]] = {}     # by axis, where every upstream divisor's reading holds
     for op in graph.ops:
-        upstream = _first_crossings([crossing.get(t, {}) for t in op.inputs])
-        crossing[op.output] = upstream
+        upstream = _intersected([supported.get(t, {}) for t in op.inputs])
+        supported[op.output] = upstream
         primitive = primitives.of(op)
         found = primitive.eps_moment(op, [fwd[t] for t in op.inputs], [declared_base(t) for t in op.inputs])
         if found is None:
@@ -7363,8 +7363,8 @@ def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono]) -> dict[tuple[str, st
         def record(axis, order, leading, dropped, holds):
             kind = "identity" if holds == "below" else "alternatives"
             return Crossover(op.output.name, "forward", axis, crossover.FLOORED_DIVISOR, kind, leading, dropped, (),
-                             _earlier(_meets(eps, order) if known else None, upstream, axis), 1, None, under, False,
-                             premise, holds=holds)
+                             _inside(_meets(eps, order) if known else None, upstream.get(axis, WHOLE), holds), 1,
+                             None, under, False, premise, holds=holds)
         records = []
         for axis in sorted(moment.axes):
             order = moment.get(axis)
@@ -7376,23 +7376,42 @@ def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono]) -> dict[tuple[str, st
                 records.append(record(axis, order, order, Fraction(0), "above"))
         if records:
             out["forward", op.output.name] = tuple(records)
-            crossing[op.output] = _first_crossings([upstream, {c.axis: c.crossover for c in records}])
+            supported[op.output] = _intersected([upstream, {c.axis: _validity(c) for c in records}])
     return out
 
 
-def _earlier(at: float | None, upstream: dict[str, float | None], axis: str) -> float | None:
-    """``at``, or the earliest upstream crossover along ``axis`` where that comes first (None: unknown)."""
-    if axis not in upstream:
-        return at
-    return None if at is None or upstream[axis] is None else min(at, upstream[axis])
+Interval = tuple[float, float] | None     # (lowest, highest) ratio where a reading holds; None: not derived
+WHOLE: Interval = (0.0, math.inf)
 
 
-def _first_crossings(found: list[dict[str, float | None]]) -> dict[str, float | None]:
-    """By axis, the earliest of the crossovers ``found`` (None, unknown, wins)."""
-    out: dict[str, float | None] = {}
-    for crossings in found:
-        for axis, at in crossings.items():
-            out[axis] = _earlier(at, out, axis)
+def _inside(at: float | None, region: Interval, holds: str) -> float | None:
+    """A divisor's own crossover ``at``, read over ``region`` (where every upstream reading holds, so its moment moves
+    at its derived order): a branch end ("below") is kept, or the region's own end where that comes first (the branch
+    holds at least to it); an onset ("above") is kept inside the region, at its start where it falls before it, and is
+    unknown past its end (the moment there moves at another order)."""
+    if at is None or region is None:
+        return None
+    low, high = region
+    if holds == "below":
+        return None if at < low else min(at, high)
+    return None if at > high else max(at, low)
+
+
+def _validity(c: Crossover) -> Interval:
+    """Where the branch read at ``c`` holds along its axis (None: not derived)."""
+    if c.crossover is None:
+        return None
+    return (0.0, c.crossover) if c.holds == "below" else (c.crossover, math.inf)
+
+
+def _intersected(found: list[dict[str, Interval]]) -> dict[str, Interval]:
+    """By axis, the intersection of the intervals ``found`` (an underived one, None, wins)."""
+    out: dict[str, Interval] = {}
+    for intervals in found:
+        for axis, interval in intervals.items():
+            current = out.get(axis, WHOLE)
+            out[axis] = None if interval is None or current is None else (
+                max(current[0], interval[0]), min(current[1], interval[1]))
     return out
 
 
