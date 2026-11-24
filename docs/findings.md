@@ -1,6 +1,3 @@
-- [ρ's horizon floor ρ_t ≥ ρ_1 is vacuous on engine builds; executed ρ_T rose with T in every cell](findings_log.md#2026-11-23--ρs-horizon-floor-ρ_t--ρ_1-is-vacuous-on-engine-builds-executed-ρ_t-rose-with-t-in-every-cell)
-- [The depth law's ρ = 0 end fails for a pre-norm ReLU-MLP stack under Adam at T = 1, 5, 20](findings_log.md#2026-11-21--the-depth-laws-ρ--0-end-fails-for-a-pre-norm-relu-mlp-stack-under-adam-at-t--1-5-20)
-- [A fixed count is the rank's limit even where a growing fan is below it at the trace sizes](findings_log.md#2026-11-20--a-fixed-count-is-the-ranks-limit-even-where-a-growing-fan-is-below-it-at-the-trace-sizes)
 # Findings
 
 Results the engine and its validation produced beyond reproducing published rules: what is believed now, and an
