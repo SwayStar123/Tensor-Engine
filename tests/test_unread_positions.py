@@ -1,0 +1,87 @@
+"""A tensor the loss reads at some positions only (`solve.position_reads`): at the others its gradient is what a
+stack's branches send, summed over the blocks. A class token prepended to embedded tokens, L attention blocks with
+LayerScale, the head on the class token: the embedding's init gradient (its eps) carries L^-1/2, measured in plain
+torch at the engine's inits; read through the mean over positions it carries none (blind wave 7, N3)."""
+import math
+
+import pytest
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+from tensor_engine import ADAM, derive_for, parameterize, trace
+
+WIDTH, DEPTHS, SEEDS, TOKENS, FEATURES, CLASSES, HEADS, STD, LAYERSCALE = 32, (1, 4, 16), 4, 4, 8, 10, 2, 0.02, 0.1
+TOLERANCE = 0.2
+
+
+class Block(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.norm = nn.LayerNorm(width)
+        self.qkv = nn.Linear(width, 3 * width)
+        self.proj = nn.Linear(width, width)
+        self.gamma = nn.Parameter(torch.full((width,), LAYERSCALE))
+
+    def forward(self, x):
+        b, t, d = x.shape
+        q, k, v = self.qkv(self.norm(x)).reshape(b, t, 3, HEADS, d // HEADS).permute(2, 0, 3, 1, 4).unbind(0)
+        y = F.scaled_dot_product_attention(q, k, v).transpose(1, 2).reshape(b, t, d)
+        return x + self.proj(y) * self.gamma
+
+
+class Model(nn.Module):
+    def __init__(self, width=WIDTH, depth=1, read="cls"):
+        super().__init__()
+        self.read = read
+        self.emb = nn.Linear(FEATURES, width)
+        self.cls = nn.Parameter(torch.randn(1, 1, width) * STD)
+        self.blocks = nn.ModuleList(Block(width) for _ in range(depth))
+        self.norm = nn.LayerNorm(width)
+        self.head = nn.Linear(width, CLASSES)
+        for module in self.modules():
+            if isinstance(module, nn.Linear):
+                nn.init.normal_(module.weight, 0.0, STD)
+                nn.init.zeros_(module.bias)
+
+    def forward(self, x):
+        h = torch.cat([self.cls.expand(x.shape[0], -1, -1), self.emb(x)], dim=1)
+        for block in self.blocks:
+            h = block(h)
+        h = self.norm(h)
+        return self.head(h[:, 0] if self.read == "cls" else h.mean(1))
+
+
+def gradients(depth: int, read: str, gamma: float, seed: int) -> dict[str, float]:
+    """Step-1 gradient RMS of the pre-stack parameters, LayerScale at the engine's depth exponent ``gamma``."""
+    torch.manual_seed(seed)
+    model = Model(depth=depth, read=read).double()
+    with torch.no_grad():
+        for block in model.blocks:
+            block.gamma.mul_(depth ** gamma)
+    x = torch.randn(4, TOKENS, FEATURES, dtype=torch.float64)
+    F.cross_entropy(model(x), torch.randint(CLASSES, (4,))).backward()
+    return {name: model.get_parameter(name).grad.square().mean().sqrt().item() for name in ("emb.weight", "emb.bias",
+                                                                                         "cls")}
+
+
+def slope(points: list[tuple[int, float]]) -> float:
+    xs, ys = zip(*((math.log(n), math.log(g)) for n, g in points))
+    mx, my = sum(xs) / len(xs), sum(ys) / len(ys)
+    return sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / sum((x - mx) ** 2 for x in xs)
+
+
+@pytest.mark.parametrize("read", ["cls", "mean"])
+def test_a_position_read_only_through_the_branches_sizes_its_eps_on_their_depth_sum(read):
+    traced = trace(lambda width, depth: Model(width, depth, read), lambda m: (torch.randn(4, TOKENS, FEATURES),), None,
+                   {"x": "BTF"}, axes={"width": (32, 64), "depth": (1, 2)})
+    d = derive_for(traced.graph, ADAM)
+    rules = parameterize(d, ADAM)
+    eps = {name: rules[traced.engine_name(name)].eps.get("depth") for name in ("emb.weight", "emb.bias", "cls")}
+    assert eps == ({"emb.weight": -0.5, "emb.bias": -0.5, "cls": 0} if read == "cls" else dict.fromkeys(eps, 0))
+    assert all(d.params[traced.engine_name(name)].grad.get("depth") == 0 for name in eps)     # trained: L^0
+    gamma = float(rules[traced.engine_name("blocks.0.gamma")].init_std.get("depth"))
+    runs = [(depth, gradients(depth, read, gamma, seed)) for depth in DEPTHS for seed in range(SEEDS)]
+    for name, exponent in eps.items():
+        measured = slope([(depth, run[name]) for depth, run in runs])
+        assert abs(measured - float(exponent)) < TOLERANCE, (name, exponent, measured)

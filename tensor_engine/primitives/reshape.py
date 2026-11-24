@@ -180,6 +180,13 @@ class Reshape(Gather, Primitive):
 
     sums = Sums.NONE  # regroups entries
 
+    def read_positions(self, op, read):
+        # one integer position on the position axis (1) removes that axis: the output's every read is that position
+        axis, index = op.attrs.get("position_index", (None, None))
+        if axis == 1 and isinstance(index, int) and not isinstance(index, bool):
+            return [frozenset({index}) if read is None or read else frozenset()]
+        return super().read_positions(op, read)
+
     def position_map(self, op):
         if _keeps_positions(op):
             return POSITION_WISE
