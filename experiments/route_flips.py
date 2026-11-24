@@ -113,7 +113,7 @@ def built(traced, derivation, rules, scale: dict, seed: int, base_lr: float, top
     traced.init_(model, rules, scale)
     groups = traced.param_groups(model, rules, scale, base_lr=base_lr, base_eps=1e-8, base_betas=BETAS,
                                  optimizer=ADAM)
-    traced.apply_multipliers(model, rules, scale, factors=derivation.factors)
+    traced.apply_multipliers(model, rules, scale, factors=derivation.factors, derivation=derivation)
     return model, EngineOptimizer(groups)
 
 

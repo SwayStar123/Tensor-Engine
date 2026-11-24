@@ -914,12 +914,15 @@ def executed_eps(op: Op, dtype: torch.dtype, eps: float) -> float:
 
 
 def _moments(op: Op, recorded: Mapping[str, list]) -> list[tuple] | None:
-    """``op``'s executed row moments and epsilons, one per use (its recorded inputs ``recorded``), at the executed
-    dtype's epsilon (`executed_eps`); None where the statistic needs the used parameter or an input is not recorded."""
+    """``op``'s executed row moments, one per use (its recorded inputs ``recorded``), each with the epsilon its run
+    executes (`executed_eps`) and the traced one; None where the statistic needs the used parameter or an input is
+    not recorded or the inputs' uses do not pair up."""
     if any(t.name not in recorded for t in op.inputs):
         return None
     uses = [recorded[t.name] for t in op.inputs]
     count = max(map(len, uses))     # an input recorded once (a stack) is read beside each use of the others
+    if any(len(use) not in (1, count) for use in uses):
+        return None
     found = []
     for i in range(count):
         xs = [(use[i] if len(use) > 1 else use[0]).detach() for use in uses]
@@ -927,14 +930,15 @@ def _moments(op: Op, recorded: Mapping[str, list]) -> list[tuple] | None:
             moment, eps, _ = of(op).eps_statistic(op, xs, None, None)
         except UnsupportedMeasurementError:
             return None
-        found.append((moment, executed_eps(op, xs[0].dtype, eps)))
+        found.append((moment, executed_eps(op, xs[0].dtype, eps), eps))
     return found
 
 
 def _evidence(graph, recorded: Mapping[str, list]) -> tuple[set[str], set[str]]:
     """From one executed pass's recorded tensors, of every floored divisor of ``graph``: (those whose rows are off the
     side of eps their rule reads, `floor_bound`, the mean moment against the executed eps as `floor_branch` compares
-    it; those with a row at or below its executed eps). Unread: counted in both."""
+    it; those with a row at or below its executed or its traced eps, the larger, which a premised location was
+    placed against). Unread: counted in both."""
     off, below = set(), set()
     for op in graph.ops:
         if of(op).eps_moment(op, [ONE] * len(op.inputs), [None] * len(op.inputs)) is None:
@@ -944,10 +948,10 @@ def _evidence(graph, recorded: Mapping[str, list]) -> tuple[set[str], set[str]]:
             off.add(op.output.name)
             below.add(op.output.name)
             continue
-        mean = sum(float(m.sum()) for m, _ in found) / sum(m.numel() for m, _ in found)
+        mean = sum(float(m.sum()) for m, *_ in found) / sum(m.numel() for m, *_ in found)
         if (mean > found[0][1]) if floor_bound(op) else (mean <= found[0][1]):
             off.add(op.output.name)
-        if any(bool((m <= eps).any()) for m, eps in found):
+        if any(bool((m <= max(eps, traced)).any()) for m, eps, traced in found):
             below.add(op.output.name)
     return off, below
 
@@ -960,6 +964,7 @@ def _gather(graph, recorded: Mapping[str, list], off: set, below: set) -> None:
 
 
 def _floored(graph) -> frozenset[str]:
+    """The outputs of ``graph``'s floored divisors (an eps moment)."""
     return frozenset(op.output.name for op in graph.ops
                      if of(op).eps_moment(op, [ONE] * len(op.inputs), [None] * len(op.inputs)) is not None)
 
@@ -1414,7 +1419,7 @@ def _initialised(model, example: Callable, traced, d: Derivation, rules, scale: 
     set_multiplier_values({name: d.factors[name].value(traced.ratios(scale))
                            for name in traced.multiplier_names if name in d.graph.tensors})
     traced.init_(model, rules, scale, init_law=init_law)
-    traced.apply_multipliers(model, rules, scale, d.factors)
+    traced.apply_multipliers(model, rules, scale, d.factors, derivation=d)
     return model, tuple(x.to(device) if isinstance(x, torch.Tensor) else x for x in example(model))
 
 
@@ -2154,8 +2159,8 @@ def _smallest_ratio(op, executions, side: bool | None = None, machine: bool = Fa
     zero epsilon; the rows sampled; those not read: a moment at most the statistic's rounding floor, exactly zero for
     an uncentred one), or why there is none (a non-finite epsilon). ``side`` (the branch the base moment is read on,
     `assumptions.floor_branch`): the mean row moment over the epsilon (False: eps-free) or the epsilon over it (True:
-    floor-bound), every row read (a zero row is one of the mean's). ``machine``: against the epsilon the run executes
-    (`executed_eps`, its dtype's) rather than the traced one. A non-finite moment raises."""
+    floor-bound), every row read (a zero row is one of the mean's). ``machine``: against the larger of the traced
+    epsilon and the one the run executes (`executed_eps`, its dtype's). A non-finite moment raises."""
     ratios, rows, zero, total = [], 0, 0, 0.0
     eps = math.nan
     for xs, w, ctx in executions:
@@ -2168,7 +2173,7 @@ def _smallest_ratio(op, executions, side: bool | None = None, machine: bool = Fa
                                  "statistic (`Primitive.eps_statistic`)")
         moment, eps, floor = found
         if machine:
-            eps = executed_eps(op, xs[0].dtype if ctx is None else ctx.dtype, eps)
+            eps = max(eps, executed_eps(op, xs[0].dtype if ctx is None else ctx.dtype, eps))
         if not math.isfinite(eps):
             return f"a non-finite epsilon {eps}"
         if not torch.isfinite(moment).all():
@@ -2260,8 +2265,8 @@ def premised_locations(d: Derivation) -> dict[Op, list[Op]]:
 
 def upstream_floor_rows(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
     """`assumptions.floor_rows_above_eps` checked at the sizes ``model`` executes: per floored norm it names, each
-    seed's smallest ratio of a row's normalising moment to the epsilon its run executes (`executed_eps`: a default one
-    at the executed dtype's), at least 1: every row above it."""
+    seed's smallest ratio of a row's normalising moment to the larger of the traced epsilon (the location's) and the
+    one its run executes (`executed_eps`: a default one at the executed dtype's), at least 1: every row above both."""
     sources = {op for found in premised_locations(model.derivation).values() for op in found}
     return _row_margins(model, dict.fromkeys(sources), seeds, first_seed, machine=True)
 

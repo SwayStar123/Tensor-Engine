@@ -42,7 +42,7 @@ from .errors import DerivationError, UnsupportedMeasurementError
 from .exponents import Envelope, Mono
 from .frontend import original_parameter_name
 from .init_law import InitLaw, plan_stated, stated
-from .parameterization import Rule, rule_for, unit_stated, unreached_stated
+from .parameterization import Rule, require_factor_branch, rule_for, unit_stated, unreached_stated
 from .sde import Undetermined
 
 _HEADER = '''"""{title}.
@@ -217,8 +217,8 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
     ``numeric_scales`` must be the corresponding derivation's complete mapping; unsupported transforms are rejected.
     ``base_betas``: as `Traced.param_groups`'s; ``init_law``: as `Traced.init_`'s. ``premises``: the derivation's
     `parameterization.coefficient_premises` (or `rules_data.LoadedRules.premises`), read for every coefficient rendered.
-    ``derivation``, ``seq_len``: for a unit gauge's rules, what its op constants are computed from
-    (`Traced.parameter_multipliers`).
+    ``derivation``: the one ``factors`` come from (their crossovers, `require_factor_branch`); with ``seq_len``, for a
+    unit gauge's rules, what its op constants are computed from (`Traced.parameter_multipliers`).
     """
     undetermined = [(name, coefficient, value.reason) for name, rule in rules.items()
                     for coefficient in ("lr", "eps", "weight_decay")
@@ -245,6 +245,10 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
     if missing:
         raise ValueError(f"the model has free modules {missing}: pass the derivation's factors")
     marker_ratios = traced.ratios(scale, {axis for factor in factors.values() for axis in factor.axes})
+    if factors:
+        if derivation is None:
+            raise ValueError("derived factors are checked against the derivation's crossovers: pass derivation=")
+        require_factor_branch(derivation, list(factors), traced.ratios(scale))
     multipliers = {name: factors[name].value(marker_ratios) for name in markers}
     modules = dict(model.named_modules())
     free = {}

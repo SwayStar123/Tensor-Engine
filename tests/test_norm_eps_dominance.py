@@ -3,6 +3,7 @@ the base build: it confirms the default epsilons, it refutes exactly where an ep
 the null runs measure (eps <= ms), on every kind of op with an eps moment, and it leaves unmeasured what it cannot
 read. It is no premise of a coefficient."""
 from dataclasses import dataclass
+from fractions import Fraction
 import math
 
 import pytest
@@ -1399,8 +1400,6 @@ def test_a_downstream_location_outside_the_upstream_branch_is_unknown():
     """x -> RMS norm h0 -> width^-1 -> RMS norm h (eps 0.4) -> width^-1/4 -> clamped L2 q (eps^2 22.4): h's eps-free
     branch ends at ~1.118x, below q's own onset, so q's onset lies outside where its premise's bound holds: unknown,
     not moved to h's end (where q is still clamped)."""
-    from fractions import Fraction
-
     from tensor_engine.crossover import FLOORED_DIVISOR
     g = Graph()
     d_in, n, d_out = g.dim("in", base_size=16), g.dim("hidden", base_size=32, width=1), g.dim("out", base_size=8)
@@ -1475,8 +1474,6 @@ def test_the_release_application_path_refuses_a_target_past_a_rules_branch(monke
     """The release arm's init, multipliers and groups at width 64 (2x the traced base) with one rule's fields resting
     on an eps-free branch that ends at ``at``x: applied inside it, refused past it."""
     from dataclasses import replace
-    from fractions import Fraction
-
     from experiments.release import arms
     from tensor_engine.errors import DerivationError
     from tensor_engine.parameterization import PastCrossover
@@ -1485,7 +1482,7 @@ def test_the_release_application_path_refuses_a_target_past_a_rules_branch(monke
     traced, derivation, rules = arms.engine(cfg)
     name = next(n for n, rule in rules.items() if rule.init_std is not None and rule.lr is not None)
     end = PastCrossover(("multiplier", "init_std", "lr", "eps", "weight_decay"), "a norm", "width", "past", at,
-                        "eps-free", Fraction(0))
+                        "eps-free", Fraction(0), (("width", Fraction(1)),))
     edited = {**rules, name: replace(rules[name], past_crossover=(end,))}
     monkeypatch.setattr(arms, "engine", lambda _: (traced, derivation, edited))
     model = arms.construct(cfg)
@@ -1593,3 +1590,80 @@ def test_the_evidence_reads_both_ends_of_the_update(lr, stays):
                                 base_lr=lr, base_eps=1e-8, base_betas=(0.9, 0.95), seeds=2, steps=1, device="cpu",
                                 stack_sizes={})
     assert (name in module.on_branch) is stays
+
+
+# ----- own break-it pass on bfe0a67c2 -----
+
+def test_a_joint_move_along_several_axes_is_read_as_one():
+    """A norm (eps 0.1) whose moment moves as width^-2 batch^-2: each axis alone ends the branch at ~3.16x, so 2x
+    along both (moment 1/16, below eps) is refused though each axis alone is inside."""
+    from tensor_engine.errors import DerivationError
+    from tensor_engine.parameterization import STEP_FIELDS, require_branch
+    g = Graph()
+    d_in, n, d_out = g.dim("in", base_size=16), g.dim("hidden", base_size=32, width=1), g.dim("out", base_size=8)
+    h = g.scale(g.linear(g.input("x", d_in), n, "W_in"), Mono.of(width=-1, batch=-1), "scaled")
+    g.loss(g.linear(g.norm(h, "norm", eps=1e-1), d_out, "W_out"))
+    rule = parameterize(derive_for(g, ADAM), ADAM)["W_out"]
+    assert sorted(p.axis for p in rule.past_crossover) == ["batch", "width"]
+    require_branch(rule, {"width": 2}, STEP_FIELDS)
+    require_branch(rule, {"batch": 2}, STEP_FIELDS)
+    with pytest.raises(DerivationError):
+        require_branch(rule, {"width": 2, "batch": 2}, STEP_FIELDS)
+
+
+def test_an_onset_below_the_base_build_refuses_a_target_below_it():
+    """q (a clamped L2 norm, eps^2 8) after an RMS norm: its onset sits at 0.5x the base width, so a build at 0.25x
+    lies below it."""
+    from tensor_engine.errors import DerivationError
+    from tensor_engine.parameterization import STEP_FIELDS, require_branch
+    g = Graph()
+    d_in, n, d_out = g.dim("in", base_size=16), g.dim("hidden", base_size=32, width=1), g.dim("out", base_size=8)
+    q = g.linear(g.norm(g.linear(g.input("x", d_in), n, "W_in"), "h", eps=P402_EPS, gain=False), n, "W_q")
+    g.loss(g.linear(g.norm(q, "q", eps=math.sqrt(8.0), kind="l2", clamp=True, gain=False), d_out, "W_out"))
+    rule = parameterize(derive_for(g, ADAM), ADAM)["W_out"]
+    (onset,) = [p for p in rule.past_crossover if p.tensor == "q"]
+    assert (onset.side, onset.at) == ("below", pytest.approx(0.5))
+    require_branch(rule, {"width": 2}, STEP_FIELDS)
+    with pytest.raises(DerivationError):
+        require_branch(rule, {"width": 0.25}, STEP_FIELDS)
+
+
+def test_a_derived_factor_past_a_crossover_is_refused():
+    """A free factor after a norm whose branch ends at ~3.16x: applying it at 100x refuses, at 2x it does not."""
+    from tensor_engine.errors import DerivationError
+    from tensor_engine.parameterization import require_factor_branch
+    g = Graph()
+    d_in, n, d_out = g.dim("in", base_size=16), g.dim("hidden", base_size=32, width=1), g.dim("out", base_size=8)
+    h = g.scale(g.linear(g.input("x", d_in), n, "W_in"), Mono.of(width=-1), "scaled")
+    g.loss(g.linear(g.scale(g.norm(h, "norm", eps=1e-1), None, "free"), d_out, "W_out"))
+    d = derive_for(g, ADAM)
+    assert "free" in d.factors
+    require_factor_branch(d, ["free"], {"width": 2})
+    with pytest.raises(DerivationError, match="free: "):
+        require_factor_branch(d, ["free"], {"width": 100})
+
+
+def test_an_unbounded_branch_end_exports_as_strict_json():
+    import json
+
+    from tensor_engine.rules_data import export_rules, load_rules
+    g = Graph()
+    d_in, n, d_out = g.dim("in", base_size=16), g.dim("hidden", base_size=32, width=1), g.dim("out", base_size=8)
+    h = g.scale(g.linear(g.input("x", d_in), n, "W_in"), Mono.of(width=Fraction(-1, 2000)), "scaled")
+    g.loss(g.linear(g.norm(h, "norm", eps=P402_EPS), d_out, "W_out"))
+    d = derive_for(g, ADAM)
+    rules = parameterize(d, ADAM)
+    assert [p.at for p in rules["W_out"].past_crossover] == [math.inf]
+    data = json.loads(json.dumps(export_rules(d, rules, optimizer=ADAM, base_sizes={"width": 32}),
+                                 allow_nan=False))
+    assert load_rules(data).rules["W_out"].past_crossover == rules["W_out"].past_crossover
+
+
+def test_the_float64_executor_reads_the_premise_at_the_traced_default_eps():
+    """Traced in float32 (default eps 2^-23, h's rows at 2^-30 below it), the float64 executor's own eps 2^-52 does
+    not confirm the premise: it is read against the larger of the two."""
+    from tensor_engine.validate import upstream_floor_rows
+    d = derive_for(_machine_premised(torch.float32), ADAM)
+    found = upstream_floor_rows(ShippedModel(d, ADAM, _base_sizes(d, 1), batch=4, seq=4, inputs_are_data=True),
+                                seeds=SEEDS)
+    assert not found.confirmed and "h" in found.refuted

@@ -489,7 +489,8 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             },
             "capture": None if rule.capture is None else _capture(rule.capture),
             "past_crossover": [{"fields": list(c.fields), "tensor": c.tensor, "axis": c.axis, "side": c.side,
-                                "at": c.at, "branch": c.branch, "limit": str(c.limit), "text": str(c)}
+                                "at": "inf" if c.at == math.inf else c.at, "branch": c.branch, "limit": str(c.limit),
+                                "orders": {axis: str(order) for axis, order in c.orders}, "text": str(c)}
                                for c in rule.past_crossover],
             "verification": _links(rule.verification),
             "entries": entries,
@@ -710,7 +711,10 @@ def load_rules(data: Mapping) -> LoadedRules:
                             gradient_coupled_l2=parameter["gradient_coupled_l2"],
                             capture=_load_capture(parameter["capture"], name),
                             past_crossover=tuple(PastCrossover(tuple(c["fields"]), c["tensor"], c["axis"], c["side"],
-                                                               c["at"], c["branch"], Fraction(c["limit"]))
+                                                               math.inf if c["at"] == "inf" else c["at"], c["branch"],
+                                                               Fraction(c["limit"]),
+                                                               tuple((axis, Fraction(order))
+                                                                     for axis, order in c["orders"].items()))
                                                  for c in parameter["past_crossover"]),
                             exposure=exposure,
                             role=role,

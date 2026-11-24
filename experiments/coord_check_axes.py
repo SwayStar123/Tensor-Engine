@@ -161,7 +161,8 @@ def build_arm(engine, arm, scale, seed, lr=LR):
     if arm == "engine":
         traced.init_(model, rules, scale)
         groups = traced.param_groups(model, rules, scale, lr, base_eps=EPS, base_betas=BETAS)
-        free_factors = len(traced.apply_multipliers(model, rules, scale, factors=derivation.factors))
+        free_factors = len(traced.apply_multipliers(model, rules, scale, factors=derivation.factors,
+                                                     derivation=derivation))
         optimizer = torch.optim.Adam(groups, betas=BETAS)
     elif arm == "standard":
         optimizer = torch.optim.Adam(model.parameters(), lr=lr, betas=BETAS, eps=EPS)

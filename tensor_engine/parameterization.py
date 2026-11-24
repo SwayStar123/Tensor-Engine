@@ -9,6 +9,7 @@ Exponents throughout: multiplier alpha, init std (sigma - alpha), learning rate.
 """
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from enum import Enum
@@ -81,9 +82,10 @@ STEP_FIELDS = ("lr", "eps", "weight_decay")
 class PastCrossover:
     """A floored divisor's recorded crossover (`solve._eps_crossovers`) whose far side holds sizes the branch its rule
     reads does not: ``fields`` of a rule resting on it are undetermined ``side`` it ("past": the branch ends there;
-    "below": an onset the branch holds only above, at a ratio above the base build or unknown), where ``branch``
-    holds. ``limit``: the divisor's output attenuation exponent in the scaling limit along ``axis``, 1/2 min(a, 0)
-    for its moment's order a (sqrt(min(1, m / eps))), a non-binding diagnostic (no solve reads it)."""
+    "below": an onset the branch holds only above), where ``branch`` holds. ``limit``: the divisor's output
+    attenuation exponent in the scaling limit along ``axis``, 1/2 min(a, 0) for its moment's order a
+    (sqrt(min(1, m / eps))), a non-binding diagnostic (no solve reads it). ``orders``: the moment's order along each
+    axis it moves on, so a joint move is read as one along ``axis``."""
     fields: tuple[str, ...]
     tensor: str
     axis: str
@@ -91,10 +93,13 @@ class PastCrossover:
     at: float | None        # the crossover's ratio to the base build (None: not derived)
     branch: str             # "eps-dominated" or "eps-free"
     limit: Fraction
+    orders: tuple[tuple[str, Fraction], ...]
 
     def excludes(self, ratios: Mapping[str, float]) -> bool:
-        """Whether a build at ``ratios`` (to the base build, where the branch is selected) may lie off the branch."""
-        ratio = ratios.get(self.axis, 1.0)
+        """Whether a build at ``ratios`` (to the base build, where the branch is selected) may lie off the branch: the
+        ratio along ``axis`` moving the moment as far as ``ratios`` do, against the crossover."""
+        own = dict(self.orders)[self.axis]
+        ratio = math.exp(sum(order * math.log(ratios.get(axis, 1.0)) for axis, order in self.orders) / own)
         if ratio == 1:
             return False
         if self.side == "past":
@@ -107,26 +112,47 @@ class PastCrossover:
                 f"branch of {self.tensor} (its limit attenuation exponent {self.limit}, a diagnostic)")
 
 
-def past_crossovers(d: Derivation, name: str) -> tuple[PastCrossover, ...]:
-    """The floored divisors' crossovers on whose far side parameter ``name``'s coefficients are undetermined: the
-    forward rows its uses feed (the multiplier and init the solve reads off them, `rests_on`'s closure) and its uses'
-    change rows' and its own gradient row's (the step's coefficients). An onset counts where the base build may lie
-    below it."""
-    uses = [op.output for op in d.graph.ops if op.param is not None and op.param.name == name]
-    downstream = set(uses)
+def _downstream(d: Derivation, starts) -> set:
+    found = set(starts)
     for op in d.graph.ops:
-        if downstream.intersection(op.inputs):
-            downstream.add(op.output)
-    rows = {("forward", t.name): ("multiplier", "init_std") for t in downstream}
-    rows |= {("delta", t.name): STEP_FIELDS for t in uses} | {("param", name): STEP_FIELDS}
+        if found.intersection(op.inputs):
+            found.add(op.output)
+    return found
+
+
+def _past(d: Derivation, rows: Mapping[tuple[str, str], tuple[str, ...]]) -> tuple[PastCrossover, ...]:
+    """The floored divisors' crossovers recorded on ``rows``, each with the fields of the rows it sits on."""
     found: dict[Crossover, tuple[str, ...]] = {}
     for key, fields in rows.items():
         for c in d.crossovers.get(key, ()):
-            if c.claim == FLOORED_DIVISOR and (c.holds == "below" or c.crossover is None or c.crossover > 1):
+            if c.claim == FLOORED_DIVISOR:
                 found[c] = tuple(dict.fromkeys(found.get(c, ()) + fields))
+    orders = {}
+    for c in found:
+        orders.setdefault(c.tensor, {})[c.axis] = c.leading + c.dropped
     return tuple(PastCrossover(fields, c.tensor, c.axis, "past" if c.holds == "below" else "below", c.crossover,
                                "eps-free" if c.holds == "below" and c.leading + c.dropped > 0 else "eps-dominated",
-                               min(c.leading + c.dropped, Fraction(0)) / 2) for c, fields in found.items())
+                               min(c.leading + c.dropped, Fraction(0)) / 2, tuple(sorted(orders[c.tensor].items())))
+                 for c, fields in found.items())
+
+
+def past_crossovers(d: Derivation, name: str) -> tuple[PastCrossover, ...]:
+    """The floored divisors' crossovers on whose far side parameter ``name``'s coefficients are undetermined: the
+    forward rows its uses feed (the multiplier and init the solve reads off them, `rests_on`'s closure) and its uses'
+    change rows' and its own gradient row's (the step's coefficients)."""
+    uses = [op.output for op in d.graph.ops if op.param is not None and op.param.name == name]
+    rows = {("forward", t.name): ("multiplier", "init_std") for t in _downstream(d, uses)}
+    return _past(d, rows | {("delta", t.name): STEP_FIELDS for t in uses} | {("param", name): STEP_FIELDS})
+
+
+def require_factor_branch(d: Derivation, names, ratios: Mapping[str, float]) -> None:
+    """Refuse applying derived factors ``names`` (`Derivation.factors`) at ``ratios`` where a build there may lie off
+    the branch of a floored divisor on a forward row they feed."""
+    off = [f"{name}: {p}" for name in names
+           for p in _past(d, {("forward", t.name): ("factor",) for t in _downstream(d, [d.graph.tensors[name]])})
+           if p.excludes(ratios)]
+    if off:
+        raise DerivationError(f"derived factors at ratios {dict(ratios)}: {'; '.join(off)}")
 
 
 def require_branch(rule: Rule, ratios: Mapping[str, float], fields: tuple[str, ...]) -> None:

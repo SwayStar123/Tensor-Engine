@@ -85,7 +85,7 @@ from .graph import DENSE, ONE_HOT, POSITION_INDEX, Count, Dim, Graph, Op, Param,
 from .init_law import InitLaw, base_law, matrices, orthogonal_, plan_stated, rms, stated, uniform_
 from .norm_ball import NormBall
 from .param_geometry import contracted
-from .parameterization import Rule, Status, qualified_stated, require_branch, unit_rules, unit_stated, unreached_stated
+from .parameterization import Rule, Status, qualified_stated, require_branch, require_factor_branch, unit_rules, unit_stated, unreached_stated
 from .primitives import PRIMITIVES, of
 from .primitives.base import MASKED, ZERO, PairCounts, visible_counts
 from .primitives.offset import selected_table, slot_rows, table_axes
@@ -1085,6 +1085,10 @@ class Traced:
         if unknown:
             raise ValueError(f"derived factors name no module of the model: {unknown}")
 
+        if free_names:
+            if derivation is None:
+                raise ValueError("derived factors are checked against the derivation's crossovers: pass derivation=")
+            require_factor_branch(derivation, free_names, ratios)
         # Validation above is deliberately atomic: no bad late parameter or factor may leave a half-modified model.
         for module, attribute, value in registrations:
             parametrize.register_parametrization(module, attribute, _Scale(value))
@@ -1092,8 +1096,9 @@ class Traced:
             lambda module, args, output, value=factors[name].value(ratios): output * value)
                 for name in free_names]
 
-    def set_multipliers(self, factors: Mapping[str, Mono | Envelope], scale: Mapping[str, float]) -> None:
-        """Set derived multipliers (from `multiplier(x, name)` markers) at an absolute target scale."""
+    def set_multipliers(self, factors: Mapping[str, Mono | Envelope], scale: Mapping[str, float], derivation) -> None:
+        """Set derived multipliers (from `multiplier(x, name)` markers) at an absolute target scale; ``derivation``:
+        the one ``factors`` come from, whose crossovers they are checked against (`require_factor_branch`)."""
         reached = self.reached.tensors
         missing = [name for name in self.multiplier_names if name in reached and name not in factors]
         if missing:
@@ -1101,6 +1106,7 @@ class Traced:
         names = [name for name in self.multiplier_names if name in factors]
         required = {axis for name in names for axis in factors[name].axes}
         ratios = self.ratios(scale, required)
+        require_factor_branch(derivation, names, ratios)
         set_multiplier_values({name: factors[name].value(ratios) for name in names})
 
 
