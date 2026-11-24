@@ -1,0 +1,312 @@
+dense proxy: batch_seqs=256 seq=32; run batch=2 seq=32 virtual=32; group=tok.weight; stepped groups=39
+tokens (4, 32), distinct ids 128
+[     18s] {'source': 'blocks.0.mixer.wq.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (0, 128), 'regression': (0, 0), 'regression_n': None, 'seconds': 0.0, 'rss_gb': 1.32}
+[     18s] {'source': 'blocks.0.mixer.wk.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (0, 128), 'regression': (0, 0), 'regression_n': None, 'seconds': 0.0, 'rss_gb': 1.32}
+[     18s] {'source': 'blocks.0.mixer.wv.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (0, 128), 'regression': (0, 0), 'regression_n': None, 'seconds': 0.0, 'rss_gb': 1.32}
+[     18s] {'source': 'blocks.0.mixer.wo.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (0, 128), 'regression': (0, 0), 'regression_n': None, 'seconds': 0.1, 'rss_gb': 1.32}
+[     18s] {'source': 'blocks.0.mlp.w1.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (0, 128), 'regression': (0, 0), 'regression_n': None, 'seconds': 0.1, 'rss_gb': 1.32}
+[     19s] {'source': 'blocks.0.mlp.w3.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (0, 128), 'regression': (0, 0), 'regression_n': None, 'seconds': 0.1, 'rss_gb': 1.43}
+[     19s] {'source': 'blocks.0.mlp.w2.weight__0', 'direction': 'forward', 'n': 22528, 'm': 128, 'nonzero_cols': 128, 'basis': (0, 128), 'regression': (0, 0), 'regression_n': None, 'seconds': 0.1, 'rss_gb': 1.56}
+[     19s] {'source': 'blocks.1.mixer.wq.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (0, 128), 'regression': (0, 0), 'regression_n': None, 'seconds': 0.0, 'rss_gb': 1.61}
+[     19s] {'source': 'blocks.1.mixer.wk.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (0, 128), 'regression': (0, 0), 'regression_n': None, 'seconds': 0.0, 'rss_gb': 1.65}
+[     19s] {'source': 'blocks.1.mixer.wv.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (0, 128), 'regression': (0, 0), 'regression_n': None, 'seconds': 0.0, 'rss_gb': 1.68}
+[     19s] {'source': 'blocks.1.mixer.wo.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (0, 128), 'regression': (0, 0), 'regression_n': None, 'seconds': 0.0, 'rss_gb': 1.78}
+[     20s] {'source': 'blocks.1.mlp.w1.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (0, 128), 'regression': (0, 0), 'regression_n': None, 'seconds': 0.1, 'rss_gb': 1.94}
+[     20s] {'source': 'blocks.1.mlp.w3.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (0, 128), 'regression': (0, 0), 'regression_n': None, 'seconds': 0.1, 'rss_gb': 2.11}
+[     20s] {'source': 'blocks.1.mlp.w2.weight__0', 'direction': 'forward', 'n': 22528, 'm': 128, 'nonzero_cols': 128, 'basis': (0, 128), 'regression': (0, 0), 'regression_n': None, 'seconds': 0.1, 'rss_gb': 2.26}
+[     20s] {'source': 'blocks.2.mixer.wq.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (0, 128), 'regression': (0, 0), 'regression_n': None, 'seconds': 0.1, 'rss_gb': 2.3}
+[     20s] {'source': 'blocks.2.mixer.wk.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (0, 128), 'regression': (0, 0), 'regression_n': None, 'seconds': 0.0, 'rss_gb': 2.33}
+[     20s] {'source': 'blocks.2.mixer.wv.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (0, 128), 'regression': (0, 0), 'regression_n': None, 'seconds': 0.0, 'rss_gb': 2.36}
+[     21s] {'source': 'blocks.2.mixer.wo.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (0, 128), 'regression': (0, 0), 'regression_n': None, 'seconds': 0.1, 'rss_gb': 2.46}
+[     21s] {'source': 'blocks.2.mlp.w1.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (0, 128), 'regression': (0, 0), 'regression_n': None, 'seconds': 0.1, 'rss_gb': 2.61}
+[     21s] {'source': 'blocks.2.mlp.w3.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (0, 128), 'regression': (0, 0), 'regression_n': None, 'seconds': 0.1, 'rss_gb': 2.79}
+[     22s] {'source': 'blocks.2.mlp.w2.weight__0', 'direction': 'forward', 'n': 22528, 'm': 128, 'nonzero_cols': 128, 'basis': (0, 128), 'regression': (0, 0), 'regression_n': None, 'seconds': 0.1, 'rss_gb': 2.94}
+[     22s] {'source': 'blocks.3.mixer.wq.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (0, 128), 'regression': (0, 0), 'regression_n': None, 'seconds': 0.1, 'rss_gb': 2.99}
+[     22s] {'source': 'blocks.3.mixer.wk.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (0, 128), 'regression': (0, 0), 'regression_n': None, 'seconds': 0.1, 'rss_gb': 3.02}
+[     22s] {'source': 'blocks.3.mixer.wv.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (0, 128), 'regression': (0, 0), 'regression_n': None, 'seconds': 0.1, 'rss_gb': 3.05}
+[     23s] {'source': 'blocks.3.mixer.wo.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (0, 128), 'regression': (0, 0), 'regression_n': None, 'seconds': 0.1, 'rss_gb': 3.15}
+[     24s] {'source': 'blocks.3.mlp.w1.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (0, 128), 'regression': (0, 0), 'regression_n': None, 'seconds': 0.1, 'rss_gb': 3.33}
+[     24s] {'source': 'blocks.3.mlp.w3.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (0, 128), 'regression': (0, 0), 'regression_n': None, 'seconds': 0.1, 'rss_gb': 3.5}
+[     25s] {'source': 'blocks.3.mlp.w2.weight__0', 'direction': 'forward', 'n': 22528, 'm': 128, 'nonzero_cols': 128, 'basis': (0, 128), 'regression': (0, 0), 'regression_n': None, 'seconds': 0.1, 'rss_gb': 3.65}
+[     25s] {'source': 'blocks.3.mlp.w2.weight__0', 'direction': 'transpose', 'n': 8192, 'm': 128, 'nonzero_cols': 64, 'basis': (0, 64), 'regression': (0, 128), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 3.96}
+[     26s] {'source': 'blocks.3.mlp.w3.weight__0', 'direction': 'transpose', 'n': 22528, 'm': 128, 'nonzero_cols': 64, 'basis': (0, 64), 'regression': (0, 128), 'regression_n': 22528, 'seconds': 0.1, 'rss_gb': 4.03}
+[     26s] {'source': 'blocks.3.mlp.w1.weight__0', 'direction': 'transpose', 'n': 22528, 'm': 128, 'nonzero_cols': 64, 'basis': (0, 64), 'regression': (0, 128), 'regression_n': 22528, 'seconds': 0.1, 'rss_gb': 4.05}
+[     26s] {'source': 'blocks.3.mixer.wo.weight__0', 'direction': 'transpose', 'n': 8192, 'm': 128, 'nonzero_cols': 64, 'basis': (0, 64), 'regression': (0, 128), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 4.09}
+[     27s] {'source': 'blocks.3.mixer.wv.weight__0', 'direction': 'transpose', 'n': 2048, 'm': 128, 'nonzero_cols': 64, 'basis': (0, 64), 'regression': (0, 128), 'regression_n': 2048, 'seconds': 0.0, 'rss_gb': 4.11}
+[     27s] {'source': 'blocks.3.mixer.wk.weight__0', 'direction': 'transpose', 'n': 2048, 'm': 128, 'nonzero_cols': 64, 'basis': (0, 64), 'regression': (0, 128), 'regression_n': 2048, 'seconds': 0.0, 'rss_gb': 4.12}
+[     27s] {'source': 'blocks.3.mixer.wq.weight__0', 'direction': 'transpose', 'n': 8192, 'm': 128, 'nonzero_cols': 62, 'basis': (0, 62), 'regression': (0, 128), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 4.16}
+[     28s] {'source': 'blocks.2.mlp.w2.weight__0', 'direction': 'transpose', 'n': 8192, 'm': 128, 'nonzero_cols': 64, 'basis': (0, 64), 'regression': (0, 128), 'regression_n': 8192, 'seconds': 0.2, 'rss_gb': 4.32}
+[     28s] {'source': 'blocks.2.mlp.w3.weight__0', 'direction': 'transpose', 'n': 22528, 'm': 128, 'nonzero_cols': 64, 'basis': (0, 64), 'regression': (0, 128), 'regression_n': 22528, 'seconds': 0.2, 'rss_gb': 4.41}
+[     29s] {'source': 'blocks.2.mlp.w1.weight__0', 'direction': 'transpose', 'n': 22528, 'm': 128, 'nonzero_cols': 64, 'basis': (0, 64), 'regression': (0, 128), 'regression_n': 22528, 'seconds': 0.1, 'rss_gb': 4.45}
+[     29s] {'source': 'blocks.2.mixer.wo.weight__0', 'direction': 'transpose', 'n': 8192, 'm': 128, 'nonzero_cols': 64, 'basis': (0, 64), 'regression': (0, 128), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 4.49}
+[     30s] {'source': 'blocks.2.mixer.wv.weight__0', 'direction': 'transpose', 'n': 2048, 'm': 128, 'nonzero_cols': 64, 'basis': (0, 64), 'regression': (0, 128), 'regression_n': 2048, 'seconds': 0.0, 'rss_gb': 4.52}
+[     30s] {'source': 'blocks.2.mixer.wk.weight__0', 'direction': 'transpose', 'n': 2048, 'm': 128, 'nonzero_cols': 64, 'basis': (0, 64), 'regression': (0, 128), 'regression_n': 2048, 'seconds': 0.0, 'rss_gb': 4.55}
+[     30s] {'source': 'blocks.2.mixer.wq.weight__0', 'direction': 'transpose', 'n': 8192, 'm': 128, 'nonzero_cols': 62, 'basis': (0, 62), 'regression': (0, 128), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 4.59}
+[     30s] {'source': 'blocks.1.mlp.w2.weight__0', 'direction': 'transpose', 'n': 8192, 'm': 128, 'nonzero_cols': 64, 'basis': (0, 64), 'regression': (0, 128), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 4.77}
+[     31s] {'source': 'blocks.1.mlp.w3.weight__0', 'direction': 'transpose', 'n': 22528, 'm': 128, 'nonzero_cols': 64, 'basis': (0, 64), 'regression': (0, 128), 'regression_n': 22528, 'seconds': 0.1, 'rss_gb': 4.87}
+[     31s] {'source': 'blocks.1.mlp.w1.weight__0', 'direction': 'transpose', 'n': 22528, 'm': 128, 'nonzero_cols': 64, 'basis': (0, 64), 'regression': (0, 128), 'regression_n': 22528, 'seconds': 0.1, 'rss_gb': 4.87}
+[     31s] {'source': 'blocks.1.mixer.wo.weight__0', 'direction': 'transpose', 'n': 8192, 'm': 128, 'nonzero_cols': 64, 'basis': (0, 64), 'regression': (0, 128), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 4.93}
+[     33s] {'source': 'blocks.1.mixer.wv.weight__0', 'direction': 'transpose', 'n': 2048, 'm': 128, 'nonzero_cols': 64, 'basis': (0, 64), 'regression': (0, 128), 'regression_n': 2048, 'seconds': 0.1, 'rss_gb': 4.96}
+[     33s] {'source': 'blocks.1.mixer.wk.weight__0', 'direction': 'transpose', 'n': 2048, 'm': 128, 'nonzero_cols': 64, 'basis': (0, 64), 'regression': (0, 128), 'regression_n': 2048, 'seconds': 0.0, 'rss_gb': 4.97}
+[     33s] {'source': 'blocks.1.mixer.wq.weight__0', 'direction': 'transpose', 'n': 8192, 'm': 128, 'nonzero_cols': 62, 'basis': (0, 62), 'regression': (0, 128), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 5.01}
+[     33s] {'source': 'blocks.0.mlp.w2.weight__0', 'direction': 'transpose', 'n': 8192, 'm': 128, 'nonzero_cols': 64, 'basis': (0, 64), 'regression': (0, 128), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 5.18}
+[     33s] {'source': 'blocks.0.mlp.w3.weight__0', 'direction': 'transpose', 'n': 22528, 'm': 128, 'nonzero_cols': 64, 'basis': (0, 64), 'regression': (0, 128), 'regression_n': 22528, 'seconds': 0.2, 'rss_gb': 5.25}
+[     34s] {'source': 'blocks.0.mlp.w1.weight__0', 'direction': 'transpose', 'n': 22528, 'm': 128, 'nonzero_cols': 64, 'basis': (0, 64), 'regression': (0, 128), 'regression_n': 22528, 'seconds': 0.1, 'rss_gb': 5.31}
+[     34s] {'source': 'blocks.0.mixer.wo.weight__0', 'direction': 'transpose', 'n': 8192, 'm': 128, 'nonzero_cols': 64, 'basis': (0, 64), 'regression': (0, 128), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 5.36}
+[     35s] {'source': 'blocks.0.mixer.wv.weight__0', 'direction': 'transpose', 'n': 2048, 'm': 128, 'nonzero_cols': 64, 'basis': (0, 64), 'regression': (0, 128), 'regression_n': 2048, 'seconds': 0.0, 'rss_gb': 5.38}
+[     36s] {'source': 'blocks.0.mixer.wk.weight__0', 'direction': 'transpose', 'n': 2048, 'm': 128, 'nonzero_cols': 64, 'basis': (0, 64), 'regression': (0, 128), 'regression_n': 2048, 'seconds': 0.1, 'rss_gb': 5.4}
+[     36s] {'source': 'blocks.0.mixer.wq.weight__0', 'direction': 'transpose', 'n': 8192, 'm': 128, 'nonzero_cols': 62, 'basis': (0, 62), 'regression': (0, 128), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 5.42}
+[     38s] {'source': 'blocks.0.mixer.wq.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (128, 192), 'regression': (0, 190), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 5.44}
+[     39s] {'source': 'blocks.0.mixer.wk.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (128, 192), 'regression': (0, 192), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 5.44}
+[     39s] {'source': 'blocks.0.mixer.wv.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (128, 192), 'regression': (0, 192), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 5.44}
+[     39s] {'source': 'blocks.0.mixer.wo.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (128, 192), 'regression': (0, 192), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 5.44}
+[     40s] {'source': 'blocks.0.mlp.w1.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (128, 256), 'regression': (0, 192), 'regression_n': 8192, 'seconds': 0.3, 'rss_gb': 5.44}
+[     40s] {'source': 'blocks.0.mlp.w3.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (128, 256), 'regression': (0, 192), 'regression_n': 8192, 'seconds': 0.2, 'rss_gb': 5.48}
+[     40s] {'source': 'blocks.0.mlp.w2.weight__0', 'direction': 'forward', 'n': 22528, 'm': 128, 'nonzero_cols': 128, 'basis': (128, 256), 'regression': (0, 192), 'regression_n': 22528, 'seconds': 0.2, 'rss_gb': 5.72}
+[     41s] {'source': 'blocks.1.mixer.wq.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (128, 256), 'regression': (0, 190), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 5.75}
+[     41s] {'source': 'blocks.1.mixer.wk.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (128, 256), 'regression': (0, 192), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 5.81}
+[     41s] {'source': 'blocks.1.mixer.wv.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (128, 256), 'regression': (0, 192), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 5.83}
+[     42s] {'source': 'blocks.1.mixer.wo.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (128, 256), 'regression': (0, 192), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 6.11}
+[     42s] {'source': 'blocks.1.mlp.w1.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (128, 256), 'regression': (0, 192), 'regression_n': 8192, 'seconds': 0.4, 'rss_gb': 6.46}
+[     43s] {'source': 'blocks.1.mlp.w3.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (128, 256), 'regression': (0, 192), 'regression_n': 8192, 'seconds': 0.4, 'rss_gb': 6.74}
+[     44s] {'source': 'blocks.1.mlp.w2.weight__0', 'direction': 'forward', 'n': 22528, 'm': 128, 'nonzero_cols': 128, 'basis': (128, 256), 'regression': (0, 192), 'regression_n': 22528, 'seconds': 0.1, 'rss_gb': 7.06}
+[     44s] {'source': 'blocks.2.mixer.wq.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (128, 256), 'regression': (0, 190), 'regression_n': 8192, 'seconds': 0.2, 'rss_gb': 7.11}
+[     44s] {'source': 'blocks.2.mixer.wk.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (128, 256), 'regression': (0, 192), 'regression_n': 8192, 'seconds': 0.2, 'rss_gb': 7.18}
+[     44s] {'source': 'blocks.2.mixer.wv.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (128, 256), 'regression': (0, 192), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 7.19}
+[     46s] {'source': 'blocks.2.mixer.wo.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (128, 256), 'regression': (0, 192), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 7.47}
+[     46s] {'source': 'blocks.2.mlp.w1.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (128, 256), 'regression': (0, 192), 'regression_n': 8192, 'seconds': 0.5, 'rss_gb': 7.8}
+[     47s] {'source': 'blocks.2.mlp.w3.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (128, 256), 'regression': (0, 192), 'regression_n': 8192, 'seconds': 0.4, 'rss_gb': 8.08}
+[     47s] {'source': 'blocks.2.mlp.w2.weight__0', 'direction': 'forward', 'n': 22528, 'm': 128, 'nonzero_cols': 128, 'basis': (128, 256), 'regression': (0, 192), 'regression_n': 22528, 'seconds': 0.1, 'rss_gb': 8.4}
+[     48s] {'source': 'blocks.3.mixer.wq.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (128, 256), 'regression': (0, 190), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 8.47}
+[     48s] {'source': 'blocks.3.mixer.wk.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (128, 256), 'regression': (0, 192), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 8.54}
+[     48s] {'source': 'blocks.3.mixer.wv.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (128, 256), 'regression': (0, 192), 'regression_n': 8192, 'seconds': 0.0, 'rss_gb': 8.55}
+[     49s] {'source': 'blocks.3.mixer.wo.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (128, 256), 'regression': (0, 192), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 8.84}
+[     49s] {'source': 'blocks.3.mlp.w1.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (128, 256), 'regression': (0, 192), 'regression_n': 8192, 'seconds': 0.2, 'rss_gb': 9.18}
+[     50s] {'source': 'blocks.3.mlp.w3.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (128, 256), 'regression': (0, 192), 'regression_n': 8192, 'seconds': 0.4, 'rss_gb': 9.46}
+[     50s] {'source': 'blocks.3.mlp.w2.weight__0', 'direction': 'forward', 'n': 22528, 'm': 128, 'nonzero_cols': 128, 'basis': (128, 256), 'regression': (0, 192), 'regression_n': 22528, 'seconds': 0.2, 'rss_gb': 9.78}
+[     52s] {'source': 'blocks.0.mixer.wq.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (192, 192), 'regression': (190, 190), 'regression_n': 8192, 'seconds': 0.0, 'rss_gb': 9.79}
+[     52s] {'source': 'blocks.0.mixer.wk.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (192, 192), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.0, 'rss_gb': 9.79}
+[     52s] {'source': 'blocks.0.mixer.wv.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (192, 192), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.0, 'rss_gb': 9.79}
+[     53s] {'source': 'blocks.0.mixer.wo.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (192, 254), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 9.79}
+[     53s] {'source': 'blocks.0.mlp.w1.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (256, 320), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 9.79}
+[     53s] {'source': 'blocks.0.mlp.w3.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (256, 320), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 9.74}
+[     54s] {'source': 'blocks.0.mlp.w2.weight__0', 'direction': 'forward', 'n': 22528, 'm': 128, 'nonzero_cols': 128, 'basis': (256, 330), 'regression': (192, 192), 'regression_n': 22528, 'seconds': 0.1, 'rss_gb': 9.74}
+[     54s] {'source': 'blocks.1.mixer.wq.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (256, 322), 'regression': (190, 190), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 9.74}
+[     54s] {'source': 'blocks.1.mixer.wk.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (256, 322), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.0, 'rss_gb': 9.74}
+[     54s] {'source': 'blocks.1.mixer.wv.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (256, 322), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.0, 'rss_gb': 9.74}
+[     55s] {'source': 'blocks.1.mixer.wo.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (256, 382), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 9.74}
+[     55s] {'source': 'blocks.1.mlp.w1.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (256, 351), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 9.7}
+[     55s] {'source': 'blocks.1.mlp.w3.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (256, 351), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.2, 'rss_gb': 9.66}
+[     55s] {'source': 'blocks.1.mlp.w2.weight__0', 'direction': 'forward', 'n': 22528, 'm': 128, 'nonzero_cols': 128, 'basis': (256, 384), 'regression': (192, 192), 'regression_n': 22528, 'seconds': 0.2, 'rss_gb': 9.66}
+[     56s] {'source': 'blocks.2.mixer.wq.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (256, 379), 'regression': (190, 190), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 9.66}
+[     56s] {'source': 'blocks.2.mixer.wk.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (256, 379), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 9.66}
+[     56s] {'source': 'blocks.2.mixer.wv.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (256, 379), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.0, 'rss_gb': 9.66}
+[     56s] {'source': 'blocks.2.mixer.wo.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (256, 384), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 9.66}
+[     57s] {'source': 'blocks.2.mlp.w1.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (256, 384), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.2, 'rss_gb': 9.61}
+[     57s] {'source': 'blocks.2.mlp.w3.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (256, 384), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.2, 'rss_gb': 9.57}
+[     57s] {'source': 'blocks.2.mlp.w2.weight__0', 'direction': 'forward', 'n': 22528, 'm': 128, 'nonzero_cols': 128, 'basis': (256, 384), 'regression': (192, 192), 'regression_n': 22528, 'seconds': 0.1, 'rss_gb': 9.77}
+[     57s] {'source': 'blocks.3.mixer.wq.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (256, 384), 'regression': (190, 190), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 9.77}
+[     58s] {'source': 'blocks.3.mixer.wk.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (256, 384), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.0, 'rss_gb': 9.77}
+[     58s] {'source': 'blocks.3.mixer.wv.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (256, 384), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 9.77}
+[     58s] {'source': 'blocks.3.mixer.wo.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (256, 384), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 9.98}
+[     59s] {'source': 'blocks.3.mlp.w1.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (256, 384), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.3, 'rss_gb': 10.19}
+[     59s] {'source': 'blocks.3.mlp.w3.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (256, 384), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.3, 'rss_gb': 10.47}
+[     60s] {'source': 'blocks.3.mlp.w2.weight__0', 'direction': 'forward', 'n': 22528, 'm': 128, 'nonzero_cols': 128, 'basis': (256, 384), 'regression': (192, 192), 'regression_n': 22528, 'seconds': 0.1, 'rss_gb': 10.77}
+[     62s] {'source': 'blocks.0.mixer.wq.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (192, 192), 'regression': (190, 190), 'regression_n': 8192, 'seconds': 0.0, 'rss_gb': 10.71}
+[     62s] {'source': 'blocks.0.mixer.wk.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (192, 192), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.0, 'rss_gb': 10.71}
+[     62s] {'source': 'blocks.0.mixer.wv.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (192, 192), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.0, 'rss_gb': 10.71}
+[     63s] {'source': 'blocks.0.mixer.wo.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (254, 254), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.0, 'rss_gb': 10.71}
+[     63s] {'source': 'blocks.0.mlp.w1.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (320, 320), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 10.71}
+[     63s] {'source': 'blocks.0.mlp.w3.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (320, 320), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 10.71}
+[     63s] {'source': 'blocks.0.mlp.w2.weight__0', 'direction': 'forward', 'n': 22528, 'm': 128, 'nonzero_cols': 128, 'basis': (330, 330), 'regression': (192, 192), 'regression_n': 22528, 'seconds': 0.1, 'rss_gb': 10.71}
+[     63s] {'source': 'blocks.1.mixer.wq.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (322, 322), 'regression': (190, 190), 'regression_n': 8192, 'seconds': 0.0, 'rss_gb': 10.71}
+[     63s] {'source': 'blocks.1.mixer.wk.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (322, 322), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.0, 'rss_gb': 10.71}
+[     63s] {'source': 'blocks.1.mixer.wv.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (322, 322), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.0, 'rss_gb': 10.71}
+[     63s] {'source': 'blocks.1.mixer.wo.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (382, 382), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.0, 'rss_gb': 10.71}
+[     64s] {'source': 'blocks.1.mlp.w1.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (351, 351), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 10.71}
+[     64s] {'source': 'blocks.1.mlp.w3.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (351, 351), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 10.71}
+[     64s] {'source': 'blocks.1.mlp.w2.weight__0', 'direction': 'forward', 'n': 22528, 'm': 128, 'nonzero_cols': 128, 'basis': (384, 384), 'regression': (192, 192), 'regression_n': 22528, 'seconds': 0.1, 'rss_gb': 10.71}
+[     64s] {'source': 'blocks.2.mixer.wq.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (379, 379), 'regression': (190, 190), 'regression_n': 8192, 'seconds': 0.0, 'rss_gb': 10.71}
+[     64s] {'source': 'blocks.2.mixer.wk.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (379, 379), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.0, 'rss_gb': 10.71}
+[     64s] {'source': 'blocks.2.mixer.wv.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (379, 379), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.0, 'rss_gb': 10.71}
+[     64s] {'source': 'blocks.2.mixer.wo.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (384, 384), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 10.71}
+[     65s] {'source': 'blocks.2.mlp.w1.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (384, 384), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 10.71}
+[     65s] {'source': 'blocks.2.mlp.w3.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (384, 384), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 10.71}
+[     65s] {'source': 'blocks.2.mlp.w2.weight__0', 'direction': 'forward', 'n': 22528, 'm': 128, 'nonzero_cols': 128, 'basis': (384, 384), 'regression': (192, 192), 'regression_n': 22528, 'seconds': 0.1, 'rss_gb': 10.71}
+[     65s] {'source': 'blocks.3.mixer.wq.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (384, 384), 'regression': (190, 190), 'regression_n': 8192, 'seconds': 0.0, 'rss_gb': 10.71}
+[     65s] {'source': 'blocks.3.mixer.wk.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (384, 384), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.0, 'rss_gb': 10.71}
+[     65s] {'source': 'blocks.3.mixer.wv.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (384, 384), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.0, 'rss_gb': 10.71}
+[     66s] {'source': 'blocks.3.mixer.wo.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (384, 384), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.0, 'rss_gb': 10.71}
+[     66s] {'source': 'blocks.3.mlp.w1.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (384, 384), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 10.71}
+[     66s] {'source': 'blocks.3.mlp.w3.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (384, 384), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 10.71}
+[     66s] {'source': 'blocks.3.mlp.w2.weight__0', 'direction': 'forward', 'n': 22528, 'm': 128, 'nonzero_cols': 128, 'basis': (384, 384), 'regression': (192, 192), 'regression_n': 22528, 'seconds': 0.1, 'rss_gb': 10.71}
+[     67s] {'source': 'blocks.0.mixer.wq.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (192, 192), 'regression': (190, 190), 'regression_n': 8192, 'seconds': 0.0, 'rss_gb': 10.71}
+[     67s] {'source': 'blocks.0.mixer.wk.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (192, 192), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.0, 'rss_gb': 10.71}
+[     67s] {'source': 'blocks.0.mixer.wv.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (192, 192), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.0, 'rss_gb': 10.71}
+[     67s] {'source': 'blocks.0.mixer.wo.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (254, 316), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 10.71}
+[     68s] {'source': 'blocks.0.mlp.w1.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (320, 384), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.2, 'rss_gb': 10.71}
+[     68s] {'source': 'blocks.0.mlp.w3.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (320, 384), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 10.71}
+[     68s] {'source': 'blocks.0.mlp.w2.weight__0', 'direction': 'forward', 'n': 22528, 'm': 128, 'nonzero_cols': 128, 'basis': (330, 396), 'regression': (192, 192), 'regression_n': 22528, 'seconds': 0.1, 'rss_gb': 10.71}
+[     68s] {'source': 'blocks.1.mixer.wq.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (322, 388), 'regression': (190, 190), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 10.71}
+[     68s] {'source': 'blocks.1.mixer.wk.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (322, 388), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.0, 'rss_gb': 10.71}
+[     68s] {'source': 'blocks.1.mixer.wv.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (322, 388), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.0, 'rss_gb': 10.71}
+[     69s] {'source': 'blocks.1.mixer.wo.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (382, 448), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 10.71}
+[     69s] {'source': 'blocks.1.mlp.w1.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (351, 420), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.2, 'rss_gb': 10.71}
+[     69s] {'source': 'blocks.1.mlp.w3.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (351, 420), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 10.71}
+[     70s] {'source': 'blocks.1.mlp.w2.weight__0', 'direction': 'forward', 'n': 22528, 'm': 128, 'nonzero_cols': 128, 'basis': (384, 452), 'regression': (192, 192), 'regression_n': 22528, 'seconds': 0.1, 'rss_gb': 10.71}
+[     70s] {'source': 'blocks.2.mixer.wq.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (379, 448), 'regression': (190, 190), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 10.71}
+[     70s] {'source': 'blocks.2.mixer.wk.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (379, 448), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.0, 'rss_gb': 10.71}
+[     70s] {'source': 'blocks.2.mixer.wv.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (379, 448), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 10.71}
+[     70s] {'source': 'blocks.2.mixer.wo.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (384, 448), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 10.71}
+[     70s] {'source': 'blocks.2.mlp.w1.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (384, 448), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 10.71}
+[     71s] {'source': 'blocks.2.mlp.w3.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (384, 448), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 10.71}
+[     71s] {'source': 'blocks.2.mlp.w2.weight__0', 'direction': 'forward', 'n': 22528, 'm': 128, 'nonzero_cols': 128, 'basis': (384, 448), 'regression': (192, 192), 'regression_n': 22528, 'seconds': 0.1, 'rss_gb': 10.71}
+[     71s] {'source': 'blocks.3.mixer.wq.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (384, 448), 'regression': (190, 190), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 10.71}
+[     71s] {'source': 'blocks.3.mixer.wk.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (384, 448), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.0, 'rss_gb': 10.71}
+[     71s] {'source': 'blocks.3.mixer.wv.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (384, 448), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.0, 'rss_gb': 10.71}
+[     72s] {'source': 'blocks.3.mixer.wo.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (384, 448), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 10.71}
+[     72s] {'source': 'blocks.3.mlp.w1.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (384, 448), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 10.71}
+[     72s] {'source': 'blocks.3.mlp.w3.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (384, 448), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 10.71}
+[     72s] {'source': 'blocks.3.mlp.w2.weight__0', 'direction': 'forward', 'n': 22528, 'm': 128, 'nonzero_cols': 128, 'basis': (384, 448), 'regression': (192, 192), 'regression_n': 22528, 'seconds': 0.1, 'rss_gb': 10.77}
+[     75s] {'source': 'blocks.0.mixer.wq.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (192, 192), 'regression': (190, 190), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 10.84}
+[     75s] {'source': 'blocks.0.mixer.wk.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (192, 192), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.0, 'rss_gb': 10.84}
+[     75s] {'source': 'blocks.0.mixer.wv.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (192, 192), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 10.84}
+[     75s] {'source': 'blocks.0.mixer.wo.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (316, 378), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 10.84}
+[     75s] {'source': 'blocks.0.mlp.w1.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (384, 446), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 10.84}
+[     76s] {'source': 'blocks.0.mlp.w3.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (384, 446), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 10.84}
+[     76s] {'source': 'blocks.0.mlp.w2.weight__0', 'direction': 'forward', 'n': 22528, 'm': 128, 'nonzero_cols': 128, 'basis': (396, 463), 'regression': (192, 192), 'regression_n': 22528, 'seconds': 0.1, 'rss_gb': 10.84}
+[     76s] {'source': 'blocks.1.mixer.wq.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (388, 456), 'regression': (190, 190), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 10.84}
+[     76s] {'source': 'blocks.1.mixer.wk.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (388, 456), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 10.84}
+[     76s] {'source': 'blocks.1.mixer.wv.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (388, 456), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 10.84}
+[     77s] {'source': 'blocks.1.mixer.wo.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (448, 517), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 10.84}
+[     77s] {'source': 'blocks.1.mlp.w1.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (420, 495), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 10.84}
+[     77s] {'source': 'blocks.1.mlp.w3.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (420, 495), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 10.84}
+[     77s] {'source': 'blocks.1.mlp.w2.weight__0', 'direction': 'forward', 'n': 22528, 'm': 128, 'nonzero_cols': 128, 'basis': (452, 528), 'regression': (192, 192), 'regression_n': 22528, 'seconds': 0.1, 'rss_gb': 10.84}
+[     77s] {'source': 'blocks.2.mixer.wq.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (448, 512), 'regression': (190, 190), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 10.84}
+[     78s] {'source': 'blocks.2.mixer.wk.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (448, 512), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.0, 'rss_gb': 10.84}
+[     78s] {'source': 'blocks.2.mixer.wv.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (448, 512), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 10.84}
+[     78s] {'source': 'blocks.2.mixer.wo.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (448, 512), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 10.84}
+[     78s] {'source': 'blocks.2.mlp.w1.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (448, 512), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 10.84}
+[     78s] {'source': 'blocks.2.mlp.w3.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (448, 512), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 10.84}
+[     79s] {'source': 'blocks.2.mlp.w2.weight__0', 'direction': 'forward', 'n': 22528, 'm': 128, 'nonzero_cols': 128, 'basis': (448, 512), 'regression': (192, 192), 'regression_n': 22528, 'seconds': 0.1, 'rss_gb': 10.84}
+[     79s] {'source': 'blocks.3.mixer.wq.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (448, 512), 'regression': (190, 190), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 10.84}
+[     79s] {'source': 'blocks.3.mixer.wk.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (448, 512), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.0, 'rss_gb': 10.84}
+[     79s] {'source': 'blocks.3.mixer.wv.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (448, 512), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.0, 'rss_gb': 10.84}
+[     79s] {'source': 'blocks.3.mixer.wo.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (448, 512), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 10.84}
+[     80s] {'source': 'blocks.3.mlp.w1.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (448, 512), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 10.84}
+[     80s] {'source': 'blocks.3.mlp.w3.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (448, 512), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.2, 'rss_gb': 10.84}
+[     80s] {'source': 'blocks.3.mlp.w2.weight__0', 'direction': 'forward', 'n': 22528, 'm': 128, 'nonzero_cols': 128, 'basis': (448, 512), 'regression': (192, 192), 'regression_n': 22528, 'seconds': 0.1, 'rss_gb': 11.1}
+[     82s] {'source': 'blocks.0.mixer.wq.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (192, 192), 'regression': (190, 190), 'regression_n': 8192, 'seconds': 0.0, 'rss_gb': 10.97}
+[     82s] {'source': 'blocks.0.mixer.wk.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (192, 192), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.0, 'rss_gb': 10.97}
+[     82s] {'source': 'blocks.0.mixer.wv.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (192, 192), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.0, 'rss_gb': 10.97}
+[     83s] {'source': 'blocks.0.mixer.wo.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (378, 424), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 10.97}
+[     83s] {'source': 'blocks.0.mlp.w1.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (446, 446), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 10.97}
+[     83s] {'source': 'blocks.0.mlp.w3.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (446, 446), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.2, 'rss_gb': 10.97}
+[     83s] {'source': 'blocks.0.mlp.w2.weight__0', 'direction': 'forward', 'n': 22528, 'm': 128, 'nonzero_cols': 128, 'basis': (463, 463), 'regression': (192, 192), 'regression_n': 22528, 'seconds': 0.1, 'rss_gb': 10.97}
+[     83s] {'source': 'blocks.1.mixer.wq.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (456, 456), 'regression': (190, 190), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 10.97}
+[     83s] {'source': 'blocks.1.mixer.wk.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (456, 456), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.0, 'rss_gb': 10.97}
+[     83s] {'source': 'blocks.1.mixer.wv.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (456, 456), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.0, 'rss_gb': 10.97}
+[     84s] {'source': 'blocks.1.mixer.wo.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (517, 579), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 10.97}
+[     84s] {'source': 'blocks.1.mlp.w1.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (495, 495), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 10.97}
+[     84s] {'source': 'blocks.1.mlp.w3.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (495, 495), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 10.97}
+[     85s] {'source': 'blocks.1.mlp.w2.weight__0', 'direction': 'forward', 'n': 22528, 'm': 128, 'nonzero_cols': 128, 'basis': (528, 530), 'regression': (192, 192), 'regression_n': 22528, 'seconds': 0.1, 'rss_gb': 10.97}
+[     85s] {'source': 'blocks.2.mixer.wq.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (512, 512), 'regression': (190, 190), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 10.97}
+[     85s] {'source': 'blocks.2.mixer.wk.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (512, 512), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.0, 'rss_gb': 10.97}
+[     85s] {'source': 'blocks.2.mixer.wv.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (512, 512), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.0, 'rss_gb': 10.97}
+[     85s] {'source': 'blocks.2.mixer.wo.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (512, 574), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 10.97}
+[     86s] {'source': 'blocks.2.mlp.w1.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (512, 517), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.2, 'rss_gb': 10.97}
+[     86s] {'source': 'blocks.2.mlp.w3.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (512, 517), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.2, 'rss_gb': 10.97}
+[     86s] {'source': 'blocks.2.mlp.w2.weight__0', 'direction': 'forward', 'n': 22528, 'm': 128, 'nonzero_cols': 128, 'basis': (512, 526), 'regression': (192, 192), 'regression_n': 22528, 'seconds': 0.1, 'rss_gb': 10.88}
+[     86s] {'source': 'blocks.3.mixer.wq.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (512, 517), 'regression': (190, 190), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 10.88}
+[     86s] {'source': 'blocks.3.mixer.wk.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (512, 517), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.0, 'rss_gb': 10.88}
+[     86s] {'source': 'blocks.3.mixer.wv.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (512, 517), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 10.88}
+[     87s] {'source': 'blocks.3.mixer.wo.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (512, 574), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 10.99}
+[     88s] {'source': 'blocks.3.mlp.w1.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (512, 522), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.2, 'rss_gb': 11.3}
+[     88s] {'source': 'blocks.3.mlp.w3.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (512, 522), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.7, 'rss_gb': 11.63}
+[     89s] {'source': 'blocks.3.mlp.w2.weight__0', 'direction': 'forward', 'n': 22528, 'm': 128, 'nonzero_cols': 128, 'basis': (512, 544), 'regression': (192, 192), 'regression_n': 22528, 'seconds': 0.2, 'rss_gb': 12.06}
+[     92s] {'source': 'blocks.0.mixer.wq.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (192, 192), 'regression': (190, 190), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 12.01}
+[     92s] {'source': 'blocks.0.mixer.wk.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (192, 192), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.0, 'rss_gb': 12.01}
+[     92s] {'source': 'blocks.0.mixer.wv.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (192, 192), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.0, 'rss_gb': 12.01}
+[     92s] {'source': 'blocks.0.mixer.wo.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (424, 445), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 12.01}
+[     92s] {'source': 'blocks.0.mlp.w1.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (446, 457), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.2, 'rss_gb': 12.01}
+[     93s] {'source': 'blocks.0.mlp.w3.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (446, 457), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 12.01}
+[     93s] {'source': 'blocks.0.mlp.w2.weight__0', 'direction': 'forward', 'n': 22528, 'm': 128, 'nonzero_cols': 128, 'basis': (463, 517), 'regression': (192, 192), 'regression_n': 22528, 'seconds': 0.2, 'rss_gb': 12.01}
+[     93s] {'source': 'blocks.1.mixer.wq.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (456, 468), 'regression': (190, 190), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 12.01}
+[     93s] {'source': 'blocks.1.mixer.wk.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (456, 468), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.0, 'rss_gb': 12.01}
+[     93s] {'source': 'blocks.1.mixer.wv.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (456, 468), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 12.01}
+[     94s] {'source': 'blocks.1.mixer.wo.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (579, 634), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.2, 'rss_gb': 12.01}
+[     95s] {'source': 'blocks.1.mlp.w1.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (495, 532), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.3, 'rss_gb': 12.01}
+[     95s] {'source': 'blocks.1.mlp.w3.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (495, 532), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.3, 'rss_gb': 12.01}
+[     96s] {'source': 'blocks.1.mlp.w2.weight__0', 'direction': 'forward', 'n': 22528, 'm': 128, 'nonzero_cols': 128, 'basis': (530, 592), 'regression': (192, 192), 'regression_n': 22528, 'seconds': 0.2, 'rss_gb': 12.01}
+[     96s] {'source': 'blocks.2.mixer.wq.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (512, 553), 'regression': (190, 190), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 12.01}
+[     96s] {'source': 'blocks.2.mixer.wk.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (512, 553), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 12.01}
+[     96s] {'source': 'blocks.2.mixer.wv.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (512, 553), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 12.01}
+[     97s] {'source': 'blocks.2.mixer.wo.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (574, 636), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 12.01}
+[     97s] {'source': 'blocks.2.mlp.w1.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (517, 578), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.2, 'rss_gb': 12.01}
+[     97s] {'source': 'blocks.2.mlp.w3.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (517, 578), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.2, 'rss_gb': 12.01}
+[     97s] {'source': 'blocks.2.mlp.w2.weight__0', 'direction': 'forward', 'n': 22528, 'm': 128, 'nonzero_cols': 128, 'basis': (526, 588), 'regression': (192, 192), 'regression_n': 22528, 'seconds': 0.1, 'rss_gb': 12.01}
+[     98s] {'source': 'blocks.3.mixer.wq.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (517, 578), 'regression': (190, 190), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 12.01}
+[     98s] {'source': 'blocks.3.mixer.wk.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (517, 578), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 12.01}
+[     98s] {'source': 'blocks.3.mixer.wv.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (517, 578), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 12.01}
+[     98s] {'source': 'blocks.3.mixer.wo.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (574, 636), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.1, 'rss_gb': 12.01}
+[     99s] {'source': 'blocks.3.mlp.w1.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (522, 584), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.2, 'rss_gb': 12.03}
+[     99s] {'source': 'blocks.3.mlp.w3.weight__0', 'direction': 'forward', 'n': 8192, 'm': 128, 'nonzero_cols': 128, 'basis': (522, 584), 'regression': (192, 192), 'regression_n': 8192, 'seconds': 0.2, 'rss_gb': 12.23}
+[     99s] {'source': 'blocks.3.mlp.w2.weight__0', 'direction': 'forward', 'n': 22528, 'm': 128, 'nonzero_cols': 128, 'basis': (544, 608), 'regression': (192, 192), 'regression_n': 22528, 'seconds': 0.1, 'rss_gb': 12.49}
+replica row: [3.317409438222827e-05, -3.990640695225889e-06, 3.31168293945478e-05, -3.0697707285441305e-06]
+per (matrix, side): n, final basis, applications, basis/(columns per application)
+('blocks.0.mixer.wk.weight__0', 'forward') 8192 192 8 1.5
+('blocks.0.mixer.wk.weight__0', 'transpose') 2048 64 1 0.5
+('blocks.0.mixer.wo.weight__0', 'forward') 8192 445 8 3.48
+('blocks.0.mixer.wo.weight__0', 'transpose') 8192 64 1 0.5
+('blocks.0.mixer.wq.weight__0', 'forward') 8192 192 8 1.5
+('blocks.0.mixer.wq.weight__0', 'transpose') 8192 62 1 0.48
+('blocks.0.mixer.wv.weight__0', 'forward') 8192 192 8 1.5
+('blocks.0.mixer.wv.weight__0', 'transpose') 2048 64 1 0.5
+('blocks.0.mlp.w1.weight__0', 'forward') 8192 457 8 3.57
+('blocks.0.mlp.w1.weight__0', 'transpose') 22528 64 1 0.5
+('blocks.0.mlp.w2.weight__0', 'forward') 22528 517 8 4.04
+('blocks.0.mlp.w2.weight__0', 'transpose') 8192 64 1 0.5
+('blocks.0.mlp.w3.weight__0', 'forward') 8192 457 8 3.57
+('blocks.0.mlp.w3.weight__0', 'transpose') 22528 64 1 0.5
+('blocks.1.mixer.wk.weight__0', 'forward') 8192 468 8 3.66
+('blocks.1.mixer.wk.weight__0', 'transpose') 2048 64 1 0.5
+('blocks.1.mixer.wo.weight__0', 'forward') 8192 634 8 4.95
+('blocks.1.mixer.wo.weight__0', 'transpose') 8192 64 1 0.5
+('blocks.1.mixer.wq.weight__0', 'forward') 8192 468 8 3.66
+('blocks.1.mixer.wq.weight__0', 'transpose') 8192 62 1 0.48
+('blocks.1.mixer.wv.weight__0', 'forward') 8192 468 8 3.66
+('blocks.1.mixer.wv.weight__0', 'transpose') 2048 64 1 0.5
+('blocks.1.mlp.w1.weight__0', 'forward') 8192 532 8 4.16
+('blocks.1.mlp.w1.weight__0', 'transpose') 22528 64 1 0.5
+('blocks.1.mlp.w2.weight__0', 'forward') 22528 592 8 4.62
+('blocks.1.mlp.w2.weight__0', 'transpose') 8192 64 1 0.5
+('blocks.1.mlp.w3.weight__0', 'forward') 8192 532 8 4.16
+('blocks.1.mlp.w3.weight__0', 'transpose') 22528 64 1 0.5
+('blocks.2.mixer.wk.weight__0', 'forward') 8192 553 8 4.32
+('blocks.2.mixer.wk.weight__0', 'transpose') 2048 64 1 0.5
+('blocks.2.mixer.wo.weight__0', 'forward') 8192 636 8 4.97
+('blocks.2.mixer.wo.weight__0', 'transpose') 8192 64 1 0.5
+('blocks.2.mixer.wq.weight__0', 'forward') 8192 553 8 4.32
+('blocks.2.mixer.wq.weight__0', 'transpose') 8192 62 1 0.48
+('blocks.2.mixer.wv.weight__0', 'forward') 8192 553 8 4.32
+('blocks.2.mixer.wv.weight__0', 'transpose') 2048 64 1 0.5
+('blocks.2.mlp.w1.weight__0', 'forward') 8192 578 8 4.52
+('blocks.2.mlp.w1.weight__0', 'transpose') 22528 64 1 0.5
+('blocks.2.mlp.w2.weight__0', 'forward') 22528 588 8 4.59
+('blocks.2.mlp.w2.weight__0', 'transpose') 8192 64 1 0.5
+('blocks.2.mlp.w3.weight__0', 'forward') 8192 578 8 4.52
+('blocks.2.mlp.w3.weight__0', 'transpose') 22528 64 1 0.5
+('blocks.3.mixer.wk.weight__0', 'forward') 8192 578 8 4.52
+('blocks.3.mixer.wk.weight__0', 'transpose') 2048 64 1 0.5
+('blocks.3.mixer.wo.weight__0', 'forward') 8192 636 8 4.97
+('blocks.3.mixer.wo.weight__0', 'transpose') 8192 64 1 0.5
+('blocks.3.mixer.wq.weight__0', 'forward') 8192 578 8 4.52
+('blocks.3.mixer.wq.weight__0', 'transpose') 8192 62 1 0.48
+('blocks.3.mixer.wv.weight__0', 'forward') 8192 578 8 4.52
+('blocks.3.mixer.wv.weight__0', 'transpose') 2048 64 1 0.5
+('blocks.3.mlp.w1.weight__0', 'forward') 8192 584 8 4.56
+('blocks.3.mlp.w1.weight__0', 'transpose') 22528 64 1 0.5
+('blocks.3.mlp.w2.weight__0', 'forward') 22528 608 8 4.75
+('blocks.3.mlp.w2.weight__0', 'transpose') 8192 64 1 0.5
+('blocks.3.mlp.w3.weight__0', 'forward') 8192 584 8 4.56
+('blocks.3.mlp.w3.weight__0', 'transpose') 22528 64 1 0.5

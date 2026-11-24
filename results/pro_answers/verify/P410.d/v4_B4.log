@@ -1,0 +1,195 @@
+dense proxy: batch_seqs=256 seq=32; run batch=4 seq=32 virtual=4; group=tok.weight; stepped groups=39
+tokens (8, 32), distinct ids 256
+[     17s] {'source': 'blocks.0.mixer.wq.weight__0', 'direction': 'forward', 'n': 1024, 'm': 256, 'nonzero_cols': 256, 'basis': (0, 256), 'regression': (0, 0), 'regression_n': None, 'seconds': 0.0, 'rss_gb': 1.32}
+[     17s] {'source': 'blocks.0.mixer.wk.weight__0', 'direction': 'forward', 'n': 1024, 'm': 256, 'nonzero_cols': 256, 'basis': (0, 256), 'regression': (0, 0), 'regression_n': None, 'seconds': 0.0, 'rss_gb': 1.32}
+[     17s] {'source': 'blocks.0.mixer.wv.weight__0', 'direction': 'forward', 'n': 1024, 'm': 256, 'nonzero_cols': 256, 'basis': (0, 256), 'regression': (0, 0), 'regression_n': None, 'seconds': 0.0, 'rss_gb': 1.32}
+[     17s] {'source': 'blocks.0.mixer.wo.weight__0', 'direction': 'forward', 'n': 1024, 'm': 256, 'nonzero_cols': 256, 'basis': (0, 256), 'regression': (0, 0), 'regression_n': None, 'seconds': 0.0, 'rss_gb': 1.32}
+[     17s] {'source': 'blocks.0.mlp.w1.weight__0', 'direction': 'forward', 'n': 1024, 'm': 256, 'nonzero_cols': 256, 'basis': (0, 256), 'regression': (0, 0), 'regression_n': None, 'seconds': 0.0, 'rss_gb': 1.32}
+[     18s] {'source': 'blocks.0.mlp.w3.weight__0', 'direction': 'forward', 'n': 1024, 'm': 256, 'nonzero_cols': 256, 'basis': (0, 256), 'regression': (0, 0), 'regression_n': None, 'seconds': 0.0, 'rss_gb': 1.32}
+[     18s] {'source': 'blocks.0.mlp.w2.weight__0', 'direction': 'forward', 'n': 2816, 'm': 256, 'nonzero_cols': 256, 'basis': (0, 256), 'regression': (0, 0), 'regression_n': None, 'seconds': 0.0, 'rss_gb': 1.32}
+[     18s] {'source': 'blocks.1.mixer.wq.weight__0', 'direction': 'forward', 'n': 1024, 'm': 256, 'nonzero_cols': 256, 'basis': (0, 256), 'regression': (0, 0), 'regression_n': None, 'seconds': 0.0, 'rss_gb': 1.32}
+[     18s] {'source': 'blocks.1.mixer.wk.weight__0', 'direction': 'forward', 'n': 1024, 'm': 256, 'nonzero_cols': 256, 'basis': (0, 256), 'regression': (0, 0), 'regression_n': None, 'seconds': 0.0, 'rss_gb': 1.32}
+[     18s] {'source': 'blocks.1.mixer.wv.weight__0', 'direction': 'forward', 'n': 1024, 'm': 256, 'nonzero_cols': 256, 'basis': (0, 256), 'regression': (0, 0), 'regression_n': None, 'seconds': 0.0, 'rss_gb': 1.32}
+[     18s] {'source': 'blocks.1.mixer.wo.weight__0', 'direction': 'forward', 'n': 1024, 'm': 256, 'nonzero_cols': 256, 'basis': (0, 256), 'regression': (0, 0), 'regression_n': None, 'seconds': 0.0, 'rss_gb': 1.32}
+[     18s] {'source': 'blocks.1.mlp.w1.weight__0', 'direction': 'forward', 'n': 1024, 'm': 256, 'nonzero_cols': 256, 'basis': (0, 256), 'regression': (0, 0), 'regression_n': None, 'seconds': 0.0, 'rss_gb': 1.32}
+[     18s] {'source': 'blocks.1.mlp.w3.weight__0', 'direction': 'forward', 'n': 1024, 'm': 256, 'nonzero_cols': 256, 'basis': (0, 256), 'regression': (0, 0), 'regression_n': None, 'seconds': 0.0, 'rss_gb': 1.32}
+[     18s] {'source': 'blocks.1.mlp.w2.weight__0', 'direction': 'forward', 'n': 2816, 'm': 256, 'nonzero_cols': 256, 'basis': (0, 256), 'regression': (0, 0), 'regression_n': None, 'seconds': 0.0, 'rss_gb': 1.32}
+[     18s] {'source': 'blocks.2.mixer.wq.weight__0', 'direction': 'forward', 'n': 1024, 'm': 256, 'nonzero_cols': 256, 'basis': (0, 256), 'regression': (0, 0), 'regression_n': None, 'seconds': 0.0, 'rss_gb': 1.32}
+[     18s] {'source': 'blocks.2.mixer.wk.weight__0', 'direction': 'forward', 'n': 1024, 'm': 256, 'nonzero_cols': 256, 'basis': (0, 256), 'regression': (0, 0), 'regression_n': None, 'seconds': 0.0, 'rss_gb': 1.32}
+[     18s] {'source': 'blocks.2.mixer.wv.weight__0', 'direction': 'forward', 'n': 1024, 'm': 256, 'nonzero_cols': 256, 'basis': (0, 256), 'regression': (0, 0), 'regression_n': None, 'seconds': 0.0, 'rss_gb': 1.32}
+[     18s] {'source': 'blocks.2.mixer.wo.weight__0', 'direction': 'forward', 'n': 1024, 'm': 256, 'nonzero_cols': 256, 'basis': (0, 256), 'regression': (0, 0), 'regression_n': None, 'seconds': 0.0, 'rss_gb': 1.32}
+[     18s] {'source': 'blocks.2.mlp.w1.weight__0', 'direction': 'forward', 'n': 1024, 'm': 256, 'nonzero_cols': 256, 'basis': (0, 256), 'regression': (0, 0), 'regression_n': None, 'seconds': 0.0, 'rss_gb': 1.32}
+[     18s] {'source': 'blocks.2.mlp.w3.weight__0', 'direction': 'forward', 'n': 1024, 'm': 256, 'nonzero_cols': 256, 'basis': (0, 256), 'regression': (0, 0), 'regression_n': None, 'seconds': 0.0, 'rss_gb': 1.32}
+[     18s] {'source': 'blocks.2.mlp.w2.weight__0', 'direction': 'forward', 'n': 2816, 'm': 256, 'nonzero_cols': 256, 'basis': (0, 256), 'regression': (0, 0), 'regression_n': None, 'seconds': 0.0, 'rss_gb': 1.32}
+[     18s] {'source': 'blocks.3.mixer.wq.weight__0', 'direction': 'forward', 'n': 1024, 'm': 256, 'nonzero_cols': 256, 'basis': (0, 256), 'regression': (0, 0), 'regression_n': None, 'seconds': 0.0, 'rss_gb': 1.32}
+[     18s] {'source': 'blocks.3.mixer.wk.weight__0', 'direction': 'forward', 'n': 1024, 'm': 256, 'nonzero_cols': 256, 'basis': (0, 256), 'regression': (0, 0), 'regression_n': None, 'seconds': 0.0, 'rss_gb': 1.32}
+[     18s] {'source': 'blocks.3.mixer.wv.weight__0', 'direction': 'forward', 'n': 1024, 'm': 256, 'nonzero_cols': 256, 'basis': (0, 256), 'regression': (0, 0), 'regression_n': None, 'seconds': 0.0, 'rss_gb': 1.32}
+[     19s] {'source': 'blocks.3.mixer.wo.weight__0', 'direction': 'forward', 'n': 1024, 'm': 256, 'nonzero_cols': 256, 'basis': (0, 256), 'regression': (0, 0), 'regression_n': None, 'seconds': 0.0, 'rss_gb': 1.32}
+[     19s] {'source': 'blocks.3.mlp.w1.weight__0', 'direction': 'forward', 'n': 1024, 'm': 256, 'nonzero_cols': 256, 'basis': (0, 256), 'regression': (0, 0), 'regression_n': None, 'seconds': 0.0, 'rss_gb': 1.32}
+[     19s] {'source': 'blocks.3.mlp.w3.weight__0', 'direction': 'forward', 'n': 1024, 'm': 256, 'nonzero_cols': 256, 'basis': (0, 256), 'regression': (0, 0), 'regression_n': None, 'seconds': 0.0, 'rss_gb': 1.34}
+[     19s] {'source': 'blocks.3.mlp.w2.weight__0', 'direction': 'forward', 'n': 2816, 'm': 256, 'nonzero_cols': 256, 'basis': (0, 256), 'regression': (0, 0), 'regression_n': None, 'seconds': 0.0, 'rss_gb': 1.37}
+[     19s] {'source': 'blocks.3.mlp.w2.weight__0', 'direction': 'transpose', 'n': 1024, 'm': 256, 'nonzero_cols': 128, 'basis': (0, 128), 'regression': (0, 256), 'regression_n': 1024, 'seconds': 0.1, 'rss_gb': 1.43}
+[     19s] {'source': 'blocks.3.mlp.w3.weight__0', 'direction': 'transpose', 'n': 2816, 'm': 256, 'nonzero_cols': 128, 'basis': (0, 128), 'regression': (0, 256), 'regression_n': 2816, 'seconds': 0.1, 'rss_gb': 1.45}
+[     19s] {'source': 'blocks.3.mlp.w1.weight__0', 'direction': 'transpose', 'n': 2816, 'm': 256, 'nonzero_cols': 128, 'basis': (0, 128), 'regression': (0, 256), 'regression_n': 2816, 'seconds': 0.1, 'rss_gb': 1.47}
+[     19s] {'source': 'blocks.3.mixer.wo.weight__0', 'direction': 'transpose', 'n': 1024, 'm': 256, 'nonzero_cols': 128, 'basis': (0, 128), 'regression': (0, 256), 'regression_n': 1024, 'seconds': 0.0, 'rss_gb': 1.49}
+[     20s] {'source': 'blocks.3.mixer.wv.weight__0', 'direction': 'transpose', 'n': 256, 'm': 256, 'nonzero_cols': 128, 'basis': (0, 128), 'regression': (0, 256), 'regression_n': 256, 'seconds': 0.0, 'rss_gb': 1.49}
+SATURATED read by act(blocks.3.mixer.wv.weight__0, transpose=True): basis fill fwd/bwd 0.2500/0.5000, regression fill 0.0000/1.0000; c_in=1024 c_out=256
+[     20s] {'source': 'blocks.3.mixer.wk.weight__0', 'direction': 'transpose', 'n': 256, 'm': 256, 'nonzero_cols': 128, 'basis': (0, 128), 'regression': (0, 256), 'regression_n': 256, 'seconds': 0.0, 'rss_gb': 1.49}
+SATURATED read by act(blocks.3.mixer.wk.weight__0, transpose=True): basis fill fwd/bwd 0.2500/0.5000, regression fill 0.0000/1.0000; c_in=1024 c_out=256
+[     20s] {'source': 'blocks.3.mixer.wq.weight__0', 'direction': 'transpose', 'n': 1024, 'm': 256, 'nonzero_cols': 124, 'basis': (0, 124), 'regression': (0, 256), 'regression_n': 1024, 'seconds': 0.0, 'rss_gb': 1.5}
+[     20s] {'source': 'blocks.2.mlp.w2.weight__0', 'direction': 'transpose', 'n': 1024, 'm': 256, 'nonzero_cols': 128, 'basis': (0, 128), 'regression': (0, 256), 'regression_n': 1024, 'seconds': 0.1, 'rss_gb': 1.55}
+SATURATED read by act(blocks.2.mlp.w2.weight__0, transpose=True): basis fill fwd/bwd 0.0909/0.1250, regression fill 0.0000/0.2500; c_in=2816 c_out=1024
+[     20s] {'source': 'blocks.2.mlp.w3.weight__0', 'direction': 'transpose', 'n': 2816, 'm': 256, 'nonzero_cols': 128, 'basis': (0, 128), 'regression': (0, 256), 'regression_n': 2816, 'seconds': 0.1, 'rss_gb': 1.56}
+SATURATED read by act(blocks.2.mlp.w3.weight__0, transpose=True): basis fill fwd/bwd 0.2500/0.0455, regression fill 0.0000/0.0909; c_in=1024 c_out=2816
+[     20s] {'source': 'blocks.2.mlp.w1.weight__0', 'direction': 'transpose', 'n': 2816, 'm': 256, 'nonzero_cols': 128, 'basis': (0, 128), 'regression': (0, 256), 'regression_n': 2816, 'seconds': 0.0, 'rss_gb': 1.6}
+SATURATED read by act(blocks.2.mlp.w1.weight__0, transpose=True): basis fill fwd/bwd 0.2500/0.0455, regression fill 0.0000/0.0909; c_in=1024 c_out=2816
+[     20s] {'source': 'blocks.2.mixer.wo.weight__0', 'direction': 'transpose', 'n': 1024, 'm': 256, 'nonzero_cols': 128, 'basis': (0, 128), 'regression': (0, 256), 'regression_n': 1024, 'seconds': 0.0, 'rss_gb': 1.6}
+SATURATED read by act(blocks.2.mixer.wo.weight__0, transpose=True): basis fill fwd/bwd 0.2500/0.1250, regression fill 0.0000/0.2500; c_in=1024 c_out=1024
+[     20s] {'source': 'blocks.2.mixer.wv.weight__0', 'direction': 'transpose', 'n': 256, 'm': 256, 'nonzero_cols': 128, 'basis': (0, 128), 'regression': (0, 256), 'regression_n': 256, 'seconds': 0.0, 'rss_gb': 1.6}
+SATURATED read by act(blocks.2.mixer.wv.weight__0, transpose=True): basis fill fwd/bwd 0.2500/0.5000, regression fill 0.0000/1.0000; c_in=1024 c_out=256
+[     20s] {'source': 'blocks.2.mixer.wk.weight__0', 'direction': 'transpose', 'n': 256, 'm': 256, 'nonzero_cols': 128, 'basis': (0, 128), 'regression': (0, 256), 'regression_n': 256, 'seconds': 0.0, 'rss_gb': 1.6}
+SATURATED read by act(blocks.2.mixer.wk.weight__0, transpose=True): basis fill fwd/bwd 0.2500/0.5000, regression fill 0.0000/1.0000; c_in=1024 c_out=256
+[     20s] {'source': 'blocks.2.mixer.wq.weight__0', 'direction': 'transpose', 'n': 1024, 'm': 256, 'nonzero_cols': 124, 'basis': (0, 124), 'regression': (0, 256), 'regression_n': 1024, 'seconds': 0.0, 'rss_gb': 1.61}
+SATURATED read by act(blocks.2.mixer.wq.weight__0, transpose=True): basis fill fwd/bwd 0.2500/0.1211, regression fill 0.0000/0.2500; c_in=1024 c_out=1024
+[     20s] {'source': 'blocks.1.mlp.w2.weight__0', 'direction': 'transpose', 'n': 1024, 'm': 256, 'nonzero_cols': 128, 'basis': (0, 128), 'regression': (0, 256), 'regression_n': 1024, 'seconds': 0.0, 'rss_gb': 1.66}
+SATURATED read by act(blocks.1.mlp.w2.weight__0, transpose=True): basis fill fwd/bwd 0.0909/0.1250, regression fill 0.0000/0.2500; c_in=2816 c_out=1024
+[     21s] {'source': 'blocks.1.mlp.w3.weight__0', 'direction': 'transpose', 'n': 2816, 'm': 256, 'nonzero_cols': 128, 'basis': (0, 128), 'regression': (0, 256), 'regression_n': 2816, 'seconds': 0.1, 'rss_gb': 1.68}
+SATURATED read by act(blocks.1.mlp.w3.weight__0, transpose=True): basis fill fwd/bwd 0.2500/0.0455, regression fill 0.0000/0.0909; c_in=1024 c_out=2816
+[     21s] {'source': 'blocks.1.mlp.w1.weight__0', 'direction': 'transpose', 'n': 2816, 'm': 256, 'nonzero_cols': 128, 'basis': (0, 128), 'regression': (0, 256), 'regression_n': 2816, 'seconds': 0.1, 'rss_gb': 1.68}
+SATURATED read by act(blocks.1.mlp.w1.weight__0, transpose=True): basis fill fwd/bwd 0.2500/0.0455, regression fill 0.0000/0.0909; c_in=1024 c_out=2816
+[     21s] {'source': 'blocks.1.mixer.wo.weight__0', 'direction': 'transpose', 'n': 1024, 'm': 256, 'nonzero_cols': 128, 'basis': (0, 128), 'regression': (0, 256), 'regression_n': 1024, 'seconds': 0.0, 'rss_gb': 1.71}
+SATURATED read by act(blocks.1.mixer.wo.weight__0, transpose=True): basis fill fwd/bwd 0.2500/0.1250, regression fill 0.0000/0.2500; c_in=1024 c_out=1024
+[     21s] {'source': 'blocks.1.mixer.wv.weight__0', 'direction': 'transpose', 'n': 256, 'm': 256, 'nonzero_cols': 128, 'basis': (0, 128), 'regression': (0, 256), 'regression_n': 256, 'seconds': 0.0, 'rss_gb': 1.71}
+SATURATED read by act(blocks.1.mixer.wv.weight__0, transpose=True): basis fill fwd/bwd 0.2500/0.5000, regression fill 0.0000/1.0000; c_in=1024 c_out=256
+[     21s] {'source': 'blocks.1.mixer.wk.weight__0', 'direction': 'transpose', 'n': 256, 'm': 256, 'nonzero_cols': 128, 'basis': (0, 128), 'regression': (0, 256), 'regression_n': 256, 'seconds': 0.0, 'rss_gb': 1.71}
+SATURATED read by act(blocks.1.mixer.wk.weight__0, transpose=True): basis fill fwd/bwd 0.2500/0.5000, regression fill 0.0000/1.0000; c_in=1024 c_out=256
+[     21s] {'source': 'blocks.1.mixer.wq.weight__0', 'direction': 'transpose', 'n': 1024, 'm': 256, 'nonzero_cols': 124, 'basis': (0, 124), 'regression': (0, 256), 'regression_n': 1024, 'seconds': 0.0, 'rss_gb': 1.72}
+SATURATED read by act(blocks.1.mixer.wq.weight__0, transpose=True): basis fill fwd/bwd 0.2500/0.1211, regression fill 0.0000/0.2500; c_in=1024 c_out=1024
+[     21s] {'source': 'blocks.0.mlp.w2.weight__0', 'direction': 'transpose', 'n': 1024, 'm': 256, 'nonzero_cols': 128, 'basis': (0, 128), 'regression': (0, 256), 'regression_n': 1024, 'seconds': 0.0, 'rss_gb': 1.77}
+SATURATED read by act(blocks.0.mlp.w2.weight__0, transpose=True): basis fill fwd/bwd 0.0909/0.1250, regression fill 0.0000/0.2500; c_in=2816 c_out=1024
+[     21s] {'source': 'blocks.0.mlp.w3.weight__0', 'direction': 'transpose', 'n': 2816, 'm': 256, 'nonzero_cols': 128, 'basis': (0, 128), 'regression': (0, 256), 'regression_n': 2816, 'seconds': 0.1, 'rss_gb': 1.78}
+SATURATED read by act(blocks.0.mlp.w3.weight__0, transpose=True): basis fill fwd/bwd 0.2500/0.0455, regression fill 0.0000/0.0909; c_in=1024 c_out=2816
+[     21s] {'source': 'blocks.0.mlp.w1.weight__0', 'direction': 'transpose', 'n': 2816, 'm': 256, 'nonzero_cols': 128, 'basis': (0, 128), 'regression': (0, 256), 'regression_n': 2816, 'seconds': 0.1, 'rss_gb': 1.8}
+SATURATED read by act(blocks.0.mlp.w1.weight__0, transpose=True): basis fill fwd/bwd 0.2500/0.0455, regression fill 0.0000/0.0909; c_in=1024 c_out=2816
+[     21s] {'source': 'blocks.0.mixer.wo.weight__0', 'direction': 'transpose', 'n': 1024, 'm': 256, 'nonzero_cols': 128, 'basis': (0, 128), 'regression': (0, 256), 'regression_n': 1024, 'seconds': 0.0, 'rss_gb': 1.82}
+SATURATED read by act(blocks.0.mixer.wo.weight__0, transpose=True): basis fill fwd/bwd 0.2500/0.1250, regression fill 0.0000/0.2500; c_in=1024 c_out=1024
+[     22s] {'source': 'blocks.0.mixer.wv.weight__0', 'direction': 'transpose', 'n': 256, 'm': 256, 'nonzero_cols': 128, 'basis': (0, 128), 'regression': (0, 256), 'regression_n': 256, 'seconds': 0.0, 'rss_gb': 1.82}
+SATURATED read by act(blocks.0.mixer.wv.weight__0, transpose=True): basis fill fwd/bwd 0.2500/0.5000, regression fill 0.0000/1.0000; c_in=1024 c_out=256
+[     22s] {'source': 'blocks.0.mixer.wk.weight__0', 'direction': 'transpose', 'n': 256, 'm': 256, 'nonzero_cols': 128, 'basis': (0, 128), 'regression': (0, 256), 'regression_n': 256, 'seconds': 0.0, 'rss_gb': 1.82}
+SATURATED read by act(blocks.0.mixer.wk.weight__0, transpose=True): basis fill fwd/bwd 0.2500/0.5000, regression fill 0.0000/1.0000; c_in=1024 c_out=256
+[     22s] {'source': 'blocks.0.mixer.wq.weight__0', 'direction': 'transpose', 'n': 1024, 'm': 256, 'nonzero_cols': 124, 'basis': (0, 124), 'regression': (0, 256), 'regression_n': 1024, 'seconds': 0.0, 'rss_gb': 1.83}
+SATURATED read by act(blocks.0.mixer.wq.weight__0, transpose=True): basis fill fwd/bwd 0.2500/0.1211, regression fill 0.0000/0.2500; c_in=1024 c_out=1024
+[     22s] {'source': 'blocks.0.mixer.wq.weight__0', 'direction': 'forward', 'n': 1024, 'm': 256, 'nonzero_cols': 256, 'basis': (256, 384), 'regression': (0, 380), 'regression_n': 1024, 'seconds': 0.0, 'rss_gb': 1.83}
+SATURATED read by act(blocks.0.mixer.wq.weight__0, transpose=False): basis fill fwd/bwd 0.3750/0.1211, regression fill 0.3711/0.2500; c_in=1024 c_out=1024
+[     22s] {'source': 'blocks.0.mixer.wk.weight__0', 'direction': 'forward', 'n': 1024, 'm': 256, 'nonzero_cols': 256, 'basis': (256, 384), 'regression': (0, 384), 'regression_n': 1024, 'seconds': 0.0, 'rss_gb': 1.83}
+SATURATED read by act(blocks.0.mixer.wk.weight__0, transpose=False): basis fill fwd/bwd 0.3750/0.5000, regression fill 0.3750/1.0000; c_in=1024 c_out=256
+[     22s] {'source': 'blocks.0.mixer.wv.weight__0', 'direction': 'forward', 'n': 1024, 'm': 256, 'nonzero_cols': 256, 'basis': (256, 384), 'regression': (0, 384), 'regression_n': 1024, 'seconds': 0.0, 'rss_gb': 1.83}
+SATURATED read by act(blocks.0.mixer.wv.weight__0, transpose=False): basis fill fwd/bwd 0.3750/0.5000, regression fill 0.3750/1.0000; c_in=1024 c_out=256
+[     23s] {'source': 'blocks.0.mixer.wo.weight__0', 'direction': 'forward', 'n': 1024, 'm': 256, 'nonzero_cols': 256, 'basis': (256, 384), 'regression': (0, 384), 'regression_n': 1024, 'seconds': 0.0, 'rss_gb': 1.83}
+SATURATED read by act(blocks.0.mixer.wo.weight__0, transpose=False): basis fill fwd/bwd 0.3750/0.1250, regression fill 0.3750/0.2500; c_in=1024 c_out=1024
+[     23s] {'source': 'blocks.0.mlp.w1.weight__0', 'direction': 'forward', 'n': 1024, 'm': 256, 'nonzero_cols': 256, 'basis': (256, 512), 'regression': (0, 384), 'regression_n': 1024, 'seconds': 0.1, 'rss_gb': 1.83}
+SATURATED read by act(blocks.0.mlp.w1.weight__0, transpose=False): basis fill fwd/bwd 0.5000/0.0455, regression fill 0.3750/0.0909; c_in=1024 c_out=2816
+[     23s] {'source': 'blocks.0.mlp.w3.weight__0', 'direction': 'forward', 'n': 1024, 'm': 256, 'nonzero_cols': 256, 'basis': (256, 512), 'regression': (0, 384), 'regression_n': 1024, 'seconds': 0.1, 'rss_gb': 1.87}
+SATURATED read by act(blocks.0.mlp.w3.weight__0, transpose=False): basis fill fwd/bwd 0.5000/0.0455, regression fill 0.3750/0.0909; c_in=1024 c_out=2816
+[     23s] {'source': 'blocks.0.mlp.w2.weight__0', 'direction': 'forward', 'n': 2816, 'm': 256, 'nonzero_cols': 256, 'basis': (256, 512), 'regression': (0, 384), 'regression_n': 2816, 'seconds': 0.1, 'rss_gb': 1.95}
+SATURATED read by act(blocks.0.mlp.w2.weight__0, transpose=False): basis fill fwd/bwd 0.1818/0.1250, regression fill 0.1364/0.2500; c_in=2816 c_out=1024
+[     23s] {'source': 'blocks.1.mixer.wq.weight__0', 'direction': 'forward', 'n': 1024, 'm': 256, 'nonzero_cols': 256, 'basis': (256, 512), 'regression': (0, 380), 'regression_n': 1024, 'seconds': 0.1, 'rss_gb': 1.96}
+SATURATED read by act(blocks.1.mixer.wq.weight__0, transpose=False): basis fill fwd/bwd 0.5000/0.1211, regression fill 0.3711/0.2500; c_in=1024 c_out=1024
+[     23s] {'source': 'blocks.1.mixer.wk.weight__0', 'direction': 'forward', 'n': 1024, 'm': 256, 'nonzero_cols': 256, 'basis': (256, 512), 'regression': (0, 384), 'regression_n': 1024, 'seconds': 0.1, 'rss_gb': 1.99}
+SATURATED read by act(blocks.1.mixer.wk.weight__0, transpose=False): basis fill fwd/bwd 0.5000/0.5000, regression fill 0.3750/1.0000; c_in=1024 c_out=256
+[     23s] {'source': 'blocks.1.mixer.wv.weight__0', 'direction': 'forward', 'n': 1024, 'm': 256, 'nonzero_cols': 256, 'basis': (256, 512), 'regression': (0, 384), 'regression_n': 1024, 'seconds': 0.0, 'rss_gb': 2.0}
+SATURATED read by act(blocks.1.mixer.wv.weight__0, transpose=False): basis fill fwd/bwd 0.5000/0.5000, regression fill 0.3750/1.0000; c_in=1024 c_out=256
+[     23s] {'source': 'blocks.1.mixer.wo.weight__0', 'direction': 'forward', 'n': 1024, 'm': 256, 'nonzero_cols': 256, 'basis': (256, 512), 'regression': (0, 384), 'regression_n': 1024, 'seconds': 0.1, 'rss_gb': 2.08}
+SATURATED read by act(blocks.1.mixer.wo.weight__0, transpose=False): basis fill fwd/bwd 0.5000/0.1250, regression fill 0.3750/0.2500; c_in=1024 c_out=1024
+[     23s] {'source': 'blocks.1.mlp.w1.weight__0', 'direction': 'forward', 'n': 1024, 'm': 256, 'nonzero_cols': 256, 'basis': (256, 512), 'regression': (0, 384), 'regression_n': 1024, 'seconds': 0.1, 'rss_gb': 2.17}
+SATURATED read by act(blocks.1.mlp.w1.weight__0, transpose=False): basis fill fwd/bwd 0.5000/0.0455, regression fill 0.3750/0.0909; c_in=1024 c_out=2816
+[     24s] {'source': 'blocks.1.mlp.w3.weight__0', 'direction': 'forward', 'n': 1024, 'm': 256, 'nonzero_cols': 256, 'basis': (256, 512), 'regression': (0, 384), 'regression_n': 1024, 'seconds': 0.1, 'rss_gb': 2.24}
+SATURATED read by act(blocks.1.mlp.w3.weight__0, transpose=False): basis fill fwd/bwd 0.5000/0.0455, regression fill 0.3750/0.0909; c_in=1024 c_out=2816
+[     24s] {'source': 'blocks.1.mlp.w2.weight__0', 'direction': 'forward', 'n': 2816, 'm': 256, 'nonzero_cols': 256, 'basis': (256, 512), 'regression': (0, 384), 'regression_n': 2816, 'seconds': 0.1, 'rss_gb': 2.31}
+SATURATED read by act(blocks.1.mlp.w2.weight__0, transpose=False): basis fill fwd/bwd 0.1818/0.1250, regression fill 0.1364/0.2500; c_in=2816 c_out=1024
+[     24s] {'source': 'blocks.2.mixer.wq.weight__0', 'direction': 'forward', 'n': 1024, 'm': 256, 'nonzero_cols': 256, 'basis': (256, 512), 'regression': (0, 380), 'regression_n': 1024, 'seconds': 0.0, 'rss_gb': 2.35}
+SATURATED read by act(blocks.2.mixer.wq.weight__0, transpose=False): basis fill fwd/bwd 0.5000/0.1211, regression fill 0.3711/0.2500; c_in=1024 c_out=1024
+[     24s] {'source': 'blocks.2.mixer.wk.weight__0', 'direction': 'forward', 'n': 1024, 'm': 256, 'nonzero_cols': 256, 'basis': (256, 512), 'regression': (0, 384), 'regression_n': 1024, 'seconds': 0.0, 'rss_gb': 2.37}
+SATURATED read by act(blocks.2.mixer.wk.weight__0, transpose=False): basis fill fwd/bwd 0.5000/0.5000, regression fill 0.3750/1.0000; c_in=1024 c_out=256
+[     24s] {'source': 'blocks.2.mixer.wv.weight__0', 'direction': 'forward', 'n': 1024, 'm': 256, 'nonzero_cols': 256, 'basis': (256, 512), 'regression': (0, 384), 'regression_n': 1024, 'seconds': 0.0, 'rss_gb': 2.38}
+SATURATED read by act(blocks.2.mixer.wv.weight__0, transpose=False): basis fill fwd/bwd 0.5000/0.5000, regression fill 0.3750/1.0000; c_in=1024 c_out=256
+[     24s] {'source': 'blocks.2.mixer.wo.weight__0', 'direction': 'forward', 'n': 1024, 'm': 256, 'nonzero_cols': 256, 'basis': (256, 512), 'regression': (0, 384), 'regression_n': 1024, 'seconds': 0.0, 'rss_gb': 2.46}
+SATURATED read by act(blocks.2.mixer.wo.weight__0, transpose=False): basis fill fwd/bwd 0.5000/0.1250, regression fill 0.3750/0.2500; c_in=1024 c_out=1024
+[     24s] {'source': 'blocks.2.mlp.w1.weight__0', 'direction': 'forward', 'n': 1024, 'm': 256, 'nonzero_cols': 256, 'basis': (256, 512), 'regression': (0, 384), 'regression_n': 1024, 'seconds': 0.1, 'rss_gb': 2.55}
+SATURATED read by act(blocks.2.mlp.w1.weight__0, transpose=False): basis fill fwd/bwd 0.5000/0.0455, regression fill 0.3750/0.0909; c_in=1024 c_out=2816
+[     24s] {'source': 'blocks.2.mlp.w3.weight__0', 'direction': 'forward', 'n': 1024, 'm': 256, 'nonzero_cols': 256, 'basis': (256, 512), 'regression': (0, 384), 'regression_n': 1024, 'seconds': 0.1, 'rss_gb': 2.63}
+SATURATED read by act(blocks.2.mlp.w3.weight__0, transpose=False): basis fill fwd/bwd 0.5000/0.0455, regression fill 0.3750/0.0909; c_in=1024 c_out=2816
+[     24s] {'source': 'blocks.2.mlp.w2.weight__0', 'direction': 'forward', 'n': 2816, 'm': 256, 'nonzero_cols': 256, 'basis': (256, 512), 'regression': (0, 384), 'regression_n': 2816, 'seconds': 0.1, 'rss_gb': 2.7}
+SATURATED read by act(blocks.2.mlp.w2.weight__0, transpose=False): basis fill fwd/bwd 0.1818/0.1250, regression fill 0.1364/0.2500; c_in=2816 c_out=1024
+[     24s] {'source': 'blocks.3.mixer.wq.weight__0', 'direction': 'forward', 'n': 1024, 'm': 256, 'nonzero_cols': 256, 'basis': (256, 512), 'regression': (0, 380), 'regression_n': 1024, 'seconds': 0.0, 'rss_gb': 2.74}
+SATURATED read by act(blocks.3.mixer.wq.weight__0, transpose=False): basis fill fwd/bwd 0.5000/0.1211, regression fill 0.3711/0.2500; c_in=1024 c_out=1024
+[     24s] {'source': 'blocks.3.mixer.wk.weight__0', 'direction': 'forward', 'n': 1024, 'm': 256, 'nonzero_cols': 256, 'basis': (256, 512), 'regression': (0, 384), 'regression_n': 1024, 'seconds': 0.0, 'rss_gb': 2.76}
+SATURATED read by act(blocks.3.mixer.wk.weight__0, transpose=False): basis fill fwd/bwd 0.5000/0.5000, regression fill 0.3750/1.0000; c_in=1024 c_out=256
+[     24s] {'source': 'blocks.3.mixer.wv.weight__0', 'direction': 'forward', 'n': 1024, 'm': 256, 'nonzero_cols': 256, 'basis': (256, 512), 'regression': (0, 384), 'regression_n': 1024, 'seconds': 0.0, 'rss_gb': 2.77}
+SATURATED read by act(blocks.3.mixer.wv.weight__0, transpose=False): basis fill fwd/bwd 0.5000/0.5000, regression fill 0.3750/1.0000; c_in=1024 c_out=256
+[     25s] {'source': 'blocks.3.mixer.wo.weight__0', 'direction': 'forward', 'n': 1024, 'm': 256, 'nonzero_cols': 256, 'basis': (256, 512), 'regression': (0, 384), 'regression_n': 1024, 'seconds': 0.0, 'rss_gb': 2.85}
+SATURATED read by act(blocks.3.mixer.wo.weight__0, transpose=False): basis fill fwd/bwd 0.5000/0.1250, regression fill 0.3750/0.2500; c_in=1024 c_out=1024
+[     25s] {'source': 'blocks.3.mlp.w1.weight__0', 'direction': 'forward', 'n': 1024, 'm': 256, 'nonzero_cols': 256, 'basis': (256, 512), 'regression': (0, 384), 'regression_n': 1024, 'seconds': 0.1, 'rss_gb': 2.94}
+SATURATED read by act(blocks.3.mlp.w1.weight__0, transpose=False): basis fill fwd/bwd 0.5000/0.0455, regression fill 0.3750/0.0909; c_in=1024 c_out=2816
+[     25s] {'source': 'blocks.3.mlp.w3.weight__0', 'direction': 'forward', 'n': 1024, 'm': 256, 'nonzero_cols': 256, 'basis': (256, 512), 'regression': (0, 384), 'regression_n': 1024, 'seconds': 0.1, 'rss_gb': 3.02}
+SATURATED read by act(blocks.3.mlp.w3.weight__0, transpose=False): basis fill fwd/bwd 0.5000/0.0455, regression fill 0.3750/0.0909; c_in=1024 c_out=2816
+[     25s] {'source': 'blocks.3.mlp.w2.weight__0', 'direction': 'forward', 'n': 2816, 'm': 256, 'nonzero_cols': 256, 'basis': (256, 512), 'regression': (0, 384), 'regression_n': 2816, 'seconds': 0.1, 'rss_gb': 3.09}
+SATURATED read by act(blocks.3.mlp.w2.weight__0, transpose=False): basis fill fwd/bwd 0.1818/0.1250, regression fill 0.1364/0.2500; c_in=2816 c_out=1024
+LimitRefusal: the logits out.weight read what the limit refuses: blocks.0.mixer.wk.weight__0: a Gaussian basis spans all of a side's particles: its Z-dot regressions fit any input in-sample, so their coefficients are Monte Carlo noise (`GaussianMatrix.fill`); the limit needs more particles; blocks.0.mixer.wv.weight__0: a Gaussian basis spans all of a side's particles: its Z-dot regressions fit any input in-sample, so their coefficients are Monte Carlo noise (`GaussianMatrix.fill`); the limit needs more particles; blocks.1.mixer.wk.weight__0: a Gaussian basis spans all of a side's particles: its Z-dot regressions fit any input in-sample, so their coefficients are Monte Carlo noise (`GaussianMatrix.fill`); the limit needs more particles; blocks.1.mixer.wv.weight__0: a Gaussian basis spans all of a side's particles: its Z-dot regressions fit any input in-sample, so their coefficients are Monte Carlo noise (`GaussianMatrix.fill`); the limit needs more particles; blocks.2.mixer.wk.weight__0: a Gaussian basis spans all of a side's particles: its Z-dot regressions fit any input in-sample, so their coefficients are Monte Carlo noise (`GaussianMatrix.fill`); the limit needs more particles; blocks.2.mixer.wv.weight__0: a Gaussian basis spans all of a side's particles: its Z-dot regressions fit any input in-sample, so their coefficients are Monte Carlo noise (`GaussianMatrix.fill`); the limit needs more particles; blocks.3.mixer.wk.weight__0: a Gaussian basis spans all of a side's particles: its Z-dot regressions fit any input in-sample, so their coefficients are Monte Carlo noise (`GaussianMatrix.fill`); the limit needs more particles; blocks.3.mixer.wv.weight__0: a Gaussian basis spans all of a side's particles: its Z-dot regressions fit any input in-sample, so their coefficients are Monte Carlo noise (`GaussianMatrix.fill`); the limit needs more particles
+per (matrix, side): n, final basis, applications, basis/(columns per application)
+('blocks.0.mixer.wk.weight__0', 'forward') 1024 384 2 1.5
+('blocks.0.mixer.wk.weight__0', 'transpose') 256 128 1 0.5
+('blocks.0.mixer.wo.weight__0', 'forward') 1024 384 2 1.5
+('blocks.0.mixer.wo.weight__0', 'transpose') 1024 128 1 0.5
+('blocks.0.mixer.wq.weight__0', 'forward') 1024 384 2 1.5
+('blocks.0.mixer.wq.weight__0', 'transpose') 1024 124 1 0.48
+('blocks.0.mixer.wv.weight__0', 'forward') 1024 384 2 1.5
+('blocks.0.mixer.wv.weight__0', 'transpose') 256 128 1 0.5
+('blocks.0.mlp.w1.weight__0', 'forward') 1024 512 2 2.0
+('blocks.0.mlp.w1.weight__0', 'transpose') 2816 128 1 0.5
+('blocks.0.mlp.w2.weight__0', 'forward') 2816 512 2 2.0
+('blocks.0.mlp.w2.weight__0', 'transpose') 1024 128 1 0.5
+('blocks.0.mlp.w3.weight__0', 'forward') 1024 512 2 2.0
+('blocks.0.mlp.w3.weight__0', 'transpose') 2816 128 1 0.5
+('blocks.1.mixer.wk.weight__0', 'forward') 1024 512 2 2.0
+('blocks.1.mixer.wk.weight__0', 'transpose') 256 128 1 0.5
+('blocks.1.mixer.wo.weight__0', 'forward') 1024 512 2 2.0
+('blocks.1.mixer.wo.weight__0', 'transpose') 1024 128 1 0.5
+('blocks.1.mixer.wq.weight__0', 'forward') 1024 512 2 2.0
+('blocks.1.mixer.wq.weight__0', 'transpose') 1024 124 1 0.48
+('blocks.1.mixer.wv.weight__0', 'forward') 1024 512 2 2.0
+('blocks.1.mixer.wv.weight__0', 'transpose') 256 128 1 0.5
+('blocks.1.mlp.w1.weight__0', 'forward') 1024 512 2 2.0
+('blocks.1.mlp.w1.weight__0', 'transpose') 2816 128 1 0.5
+('blocks.1.mlp.w2.weight__0', 'forward') 2816 512 2 2.0
+('blocks.1.mlp.w2.weight__0', 'transpose') 1024 128 1 0.5
+('blocks.1.mlp.w3.weight__0', 'forward') 1024 512 2 2.0
+('blocks.1.mlp.w3.weight__0', 'transpose') 2816 128 1 0.5
+('blocks.2.mixer.wk.weight__0', 'forward') 1024 512 2 2.0
+('blocks.2.mixer.wk.weight__0', 'transpose') 256 128 1 0.5
+('blocks.2.mixer.wo.weight__0', 'forward') 1024 512 2 2.0
+('blocks.2.mixer.wo.weight__0', 'transpose') 1024 128 1 0.5
+('blocks.2.mixer.wq.weight__0', 'forward') 1024 512 2 2.0
+('blocks.2.mixer.wq.weight__0', 'transpose') 1024 124 1 0.48
+('blocks.2.mixer.wv.weight__0', 'forward') 1024 512 2 2.0
+('blocks.2.mixer.wv.weight__0', 'transpose') 256 128 1 0.5
+('blocks.2.mlp.w1.weight__0', 'forward') 1024 512 2 2.0
+('blocks.2.mlp.w1.weight__0', 'transpose') 2816 128 1 0.5
+('blocks.2.mlp.w2.weight__0', 'forward') 2816 512 2 2.0
+('blocks.2.mlp.w2.weight__0', 'transpose') 1024 128 1 0.5
+('blocks.2.mlp.w3.weight__0', 'forward') 1024 512 2 2.0
+('blocks.2.mlp.w3.weight__0', 'transpose') 2816 128 1 0.5
+('blocks.3.mixer.wk.weight__0', 'forward') 1024 512 2 2.0
+('blocks.3.mixer.wk.weight__0', 'transpose') 256 128 1 0.5
+('blocks.3.mixer.wo.weight__0', 'forward') 1024 512 2 2.0
+('blocks.3.mixer.wo.weight__0', 'transpose') 1024 128 1 0.5
+('blocks.3.mixer.wq.weight__0', 'forward') 1024 512 2 2.0
+('blocks.3.mixer.wq.weight__0', 'transpose') 1024 124 1 0.48
+('blocks.3.mixer.wv.weight__0', 'forward') 1024 512 2 2.0
+('blocks.3.mixer.wv.weight__0', 'transpose') 256 128 1 0.5
+('blocks.3.mlp.w1.weight__0', 'forward') 1024 512 2 2.0
+('blocks.3.mlp.w1.weight__0', 'transpose') 2816 128 1 0.5
+('blocks.3.mlp.w2.weight__0', 'forward') 2816 512 2 2.0
+('blocks.3.mlp.w2.weight__0', 'transpose') 1024 128 1 0.5
+('blocks.3.mlp.w3.weight__0', 'forward') 1024 512 2 2.0
+('blocks.3.mlp.w3.weight__0', 'transpose') 2816 128 1 0.5

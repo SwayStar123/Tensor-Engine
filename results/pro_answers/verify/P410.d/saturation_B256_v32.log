@@ -1,0 +1,10 @@
+dense proxy: batch_seqs=256 seq=32; run batch=256 seq=32 virtual=32; group=tok.weight; stepped groups=39
+tokens (512, 32), distinct ids 13939
+first product blocks.0.mixer.wq.weight__0: n=8192 m=16384; cutoff 1e-09; n x n Gram eigenvalues min 0.1029 max 7.85; above cutoff 8192 of n=8192 (32s)
+[    743s] {'source': 'blocks.0.mixer.wq.weight__0', 'direction': 'forward', 'n': 8192, 'm': 16384, 'nonzero_cols': 16384, 'basis': (0, 8192), 'regression': (0, 0), 'regression_n': None, 'seconds': 620.2, 'rss_gb': 4.65}
+basis of blocks.0.mixer.wq.weight__0 (transpose=False) spans its side after this act; replaying the act
+[   1133s] {'source': 'blocks.0.mixer.wq.weight__0', 'direction': 'forward', 'n': 8192, 'm': 16384, 'nonzero_cols': 16384, 'basis': (8192, 8192), 'regression': (0, 0), 'regression_n': None, 'seconds': 382.8, 'rss_gb': 3.27}
+replay read: ["blocks.0.mixer.wq.weight__0: a Gaussian basis spans all of a side's particles: its Z-dot regressions fit any input in-sample, so their coefficients are Monte Carlo noise (`GaussianMatrix.fill`); the limit needs more particles"]
+stopped after the replay
+per (matrix, side): n, final basis, applications, basis/(columns per application)
+('blocks.0.mixer.wq.weight__0', 'forward') 8192 8192 2 0.5
