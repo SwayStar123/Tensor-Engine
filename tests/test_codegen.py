@@ -2,6 +2,7 @@
 and `Traced.param_groups` exactly, without importing the engine."""
 import subprocess
 import sys
+import functools
 import itertools
 import json
 from dataclasses import replace
@@ -744,7 +745,8 @@ class _Grams(nn.Module):
 
 
 def test_an_envelope_factor_round_trips_through_export_load_and_codegen():
-    """A factor need not be a monomial: min(a, b) is exported, loaded and rendered at its value."""
+    """A factor need not be a monomial: min(a, b) is exported, loaded and rendered at its value, transferred only from
+    the trace reference (`Traced.check_tuned_at`)."""
     traced = trace(_Grams, lambda m: (torch.randn(2, 4, m.a), torch.randn(2, 4, m.b), torch.randn(2, 4, 8)), None,
                    {"xa": "BTF", "xb": "BTF", "x": "BTF"}, axes={"a": (16, 32), "b": (16, 32)})
     d = derive_for(traced.graph, ADAM)
@@ -752,8 +754,12 @@ def test_an_envelope_factor_round_trips_through_export_load_and_codegen():
     rules = parameterize(d, ADAM)
     loaded = load_rules(json.loads(json.dumps(export_rules(d, rules, optimizer=ADAM, base_sizes=traced.bases))))
     assert loaded.factors == d.factors and loaded.rules == rules and loaded.premises == coefficient_premises(d)
-    code = generate(traced, _Grams(64, 32), loaded.rules, {"a": 64, "b": 32}, 1e-3, 1e-8, factors=loaded.factors,
-                    premises=loaded.premises, numeric_scales=d.numeric_scales, base_betas=(0.9, 0.99))
+    render = functools.partial(generate, traced, _Grams(64, 32), loaded.rules, {"a": 64, "b": 32}, 1e-3, 1e-8,
+                               factors=loaded.factors, premises=loaded.premises, numeric_scales=d.numeric_scales,
+                               base_betas=(0.9, 0.99))
+    with pytest.raises(FrontendError, match="pass tuned_at="):
+        render()
+    code = render(tuned_at=traced.bases)
     assert code.multipliers == code.load()["MULTIPLIERS"] == {"mix": min(64 / 16, 32 / 16)}
 
 

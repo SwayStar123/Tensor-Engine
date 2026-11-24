@@ -719,10 +719,34 @@ class Traced:
             raise ValueError(f"scaling axis {unavailable[0]!r} has no base value recorded by the trace")
         return {axis: value / self.bases[axis] for axis, value in scale.items()}
 
+    def check_tuned_at(self, coefficients: Mapping[str, object], scale: Mapping[str, float],
+                       tuned_at: Mapping[str, float] | None) -> None:
+        """Refuse a min/max envelope coefficient (label -> scale) transferred from a build other than the trace
+        reference: its branches' relative constants are not derived, so its factor normalises them there. ``tuned_at``
+        (where the base constants were tuned) is required where one is applied off the reference."""
+        envelopes = {label: value for label, value in coefficients.items() if isinstance(value, Envelope)}
+        moved = [label for label, value in envelopes.items() if any(scale[a] != self.bases[a] for a in value.axes)]
+        if tuned_at is None:
+            if moved:
+                raise FrontendError(f"{moved[0]} is the envelope {envelopes[moved[0]]}, whose factor holds only for "
+                                    f"base constants tuned at the trace reference {self.bases}: pass tuned_at=")
+            return
+        for label, value in envelopes.items():
+            if off := sorted(a for a, ratio in self.ratios(tuned_at, value.axes).items()
+                             if a in value.axes and ratio != 1):
+                raise FrontendError(f"{label} is the envelope {value}: its factor from tuned_at {dict(tuned_at)} "
+                                    f"would depend on the build traced ({self.bases}, off along {off}); trace at your "
+                                    "tuning proxy")
+
+    @staticmethod
+    def _coefficients(rules: Mapping[str, Rule], attributes: tuple[str, ...]) -> dict[str, object]:
+        return {f"{name} {attribute}": getattr(rule, attribute) for name, rule in rules.items()
+                for attribute in attributes}
+
     @staticmethod
     def _axes(rules: Mapping[str, Rule], attributes: tuple[str, ...]) -> set[str]:
-        return {axis for rule in rules.values() for attribute in attributes
-                if hasattr((value := getattr(rule, attribute)), "axes") for axis in value.axes}
+        return {axis for value in Traced._coefficients(rules, attributes).values() if hasattr(value, "axes")
+                for axis in value.axes}
 
     @staticmethod
     def _numel(dims, sizes: Mapping[str, int]) -> int:
@@ -830,14 +854,15 @@ class Traced:
 
     def param_groups(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float], base_lr: float,
                      base_eps: float | None = None, optimizer=None, base_weight_decay: float | None = None,
-                     *, base_betas: tuple[float, float]) -> list[dict]:
+                     *, base_betas: tuple[float, float], tuned_at: Mapping[str, float] | None = None) -> list[dict]:
         """`torch_bridge.param_groups` for the traced module: one group per torch parameter, with its
         engine-scaled lr, betas (``base_betas``, required), eps (``base_eps``, required where the rule scales it) and
         weight decay (0 unless ``base_weight_decay``); with an engine ``optimizer`` descriptor (e.g. a `Sphere`), also
-        how it is updated, for `torch_optim.EngineOptimizer`. ``scale`` must be the one the model is built at."""
-        built, ratios = self._check_built_at(
-            model, scale, frozenset(self._axes(rules, ("lr", "eps", "weight_decay", "one_minus_beta1",
-                                                       "one_minus_beta2"))))
+        how it is updated, for `torch_optim.EngineOptimizer`. ``scale`` must be the one the model is built at;
+        ``tuned_at``: as `check_tuned_at`'s."""
+        coefficients = ("lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2")
+        built, ratios = self._check_built_at(model, scale, frozenset(self._axes(rules, coefficients)))
+        self.check_tuned_at(self._coefficients(rules, coefficients), scale, tuned_at)
         member_shapes = {name: tuple(built[name][dim.name] for dim in dims)
                          for name, dims in self.storage_member_dims.items()}
         params = dict(model.named_parameters())
@@ -859,13 +884,17 @@ class Traced:
                 if (kind == "const" and value != 0) or kind == "rescaled"}
 
     def engine_model(self, scale: Mapping[str, float], rules: Mapping[str, Rule], derivation=None,
-                     init_law: InitLaw | str = InitLaw.GAUSSIAN, seq_len: int | None = None):
+                     init_law: InitLaw | str = InitLaw.GAUSSIAN, seq_len: int | None = None, *,
+                     tuned_at: Mapping[str, float] | None = None):
         """The engine-init `GraphModel` (float64) of the graph at ``scale`` with ``rules`` (and ``derivation``, for
         derived factors); one base block, the scale's depth sets the layers. At the base init std the trace recorded,
-        or, for a unit gauge's rules (`unit_rules`), unit scaling with its op constants at ``seq_len``."""
+        or, for a unit gauge's rules (`unit_rules`), unit scaling with its op constants at ``seq_len``. ``tuned_at``:
+        as `check_tuned_at`'s."""
         if unit_rules(rules) and seq_len is None:
             raise ValueError("a unit gauge's rules execute as unit scaling: pass the seq_len its op constants are "
                              "computed at")
+        factors = {} if derivation is None else derivation.factors
+        self.check_tuned_at(self._coefficients(rules, ("init_std", "multiplier")) | factors, scale, tuned_at)
         return self._graph_model(self.ratios(scale), rules, derivation, init_law, seq_len).double()
 
     def _graph_model(self, ratios: Mapping[str, float], rules: Mapping[str, Rule], derivation, init_law,
@@ -881,7 +910,8 @@ class Traced:
 
     @torch.no_grad()
     def init_(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float],
-              init_law: InitLaw | str = InitLaw.GAUSSIAN) -> tuple[Stated, ...]:
+              init_law: InitLaw | str = InitLaw.GAUSSIAN, *,
+              tuned_at: Mapping[str, float] | None = None) -> tuple[Stated, ...]:
         """Re-initialise fresh parameters with the scaled base-model init, zero-mean random ones drawn from
         ``init_law``, the others' own tensors rescaled; returns what the law's limits, the derived constants, the plan
         and the rules' coefficients assume (`init_law.stated`, `init_law.plan_stated`, `qualified_stated`: the
@@ -891,7 +921,7 @@ class Traced:
         unreached ones (`UNREACHED_PARAMETER`). Fresh frozen parameters are still initialised.
         """
         params = {original_parameter_name(name): p for name, p in model.named_parameters()}
-        plan = self.init_plan(model, rules, scale, init_law)
+        plan = self.init_plan(model, rules, scale, init_law, tuned_at=tuned_at)
         own = {name: rms(params[name]) for name, kind, _ in plan if kind == "rescaled"}
         zero = [name for name, value in own.items() if value == 0]
         if zero:        # checked before any change, so a refusal leaves the model as it was
@@ -914,15 +944,17 @@ class Traced:
                 + unit_stated(rules))
 
     def init_plan(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float],
-                  init_law: InitLaw | str = InitLaw.GAUSSIAN) -> list[tuple[str, str, float | tuple[float, int, int]]]:
+                  init_law: InitLaw | str = InitLaw.GAUSSIAN, *, tuned_at: Mapping[str, float] | None = None
+                  ) -> list[tuple[str, str, float | tuple[float, int, int]]]:
         """Concrete ``(name, kind, value)`` initialization operations, shared with code generation: ``orthogonal``
         ones carry (std, members, rows) (`init_law.orthogonal_`), ``uniform`` ones the std (`init_law.uniform_`),
         ``rescaled`` ones the RMS the module's own tensor is scaled to. Under a unit gauge's rules (`unit_rules`) every
         non-zero base init is unit, not the module's (unit scaling; `parameter_multipliers` carries the base gains).
-        ``scale`` must be the one the model is built at."""
+        ``scale`` must be the one the model is built at; ``tuned_at``: as `check_tuned_at`'s."""
         law = InitLaw(init_law)
         unit = unit_rules(rules)
         built, ratios = self._check_built_at(model, scale, frozenset(self._axes(rules, ("init_std",))))
+        self.check_tuned_at(self._coefficients(rules, ("init_std",)), scale, tuned_at)
         growing = {op.param.name for op in self.graph.ops if op.param is not None and contracted(op).axes}
 
         plan = []
@@ -972,7 +1004,8 @@ class Traced:
     def parameter_multipliers(self, model: nn.Module, rules: Mapping[str, Rule], ratios: Mapping[str, float],
                               derivation=None, seq_len: int | None = None,
                               init_law: InitLaw | str = InitLaw.GAUSSIAN) -> dict[str, float]:
-        """Each parameter's non-unit multiplier at ``ratios``, by its original name (`check_multiplier`-checked); under
+        """Each parameter's non-unit multiplier at ``ratios`` (from the trace reference, unchecked: `apply_multipliers`
+        runs `check_tuned_at`), by its original name (`check_multiplier`-checked); under
         a unit gauge's rules times its unit factor (`unit_factors`, from ``derivation`` at ``seq_len`` and the init
         law of `init_`)."""
         unit = self.unit_factors(model, rules, ratios, derivation, seq_len, init_law) if unit_rules(rules) else {}
@@ -1046,10 +1079,12 @@ class Traced:
     def apply_multipliers(self, model: nn.Module, rules: Mapping[str, Rule],
                           scale: Mapping[str, float],
                           factors: Mapping[str, Mono | Envelope] | None = None, *, derivation=None,
-                          seq_len: int | None = None, init_law: InitLaw | str = InitLaw.GAUSSIAN) -> list:
+                          seq_len: int | None = None, init_law: InitLaw | str = InitLaw.GAUSSIAN,
+                          tuned_at: Mapping[str, float] | None = None) -> list:
         """Apply gauge multipliers to every parameter use and derived ``free`` module factors (``scale``: the one the
-        model is built at); a unit gauge's rules need the ``derivation``, the ``seq_len`` its op constants are
-        computed at and the ``init_law`` given to `init_` (not checked: another law's own-row constants differ).
+        model is built at; ``tuned_at``: as `check_tuned_at`'s); a unit gauge's rules need the ``derivation``, the
+        ``seq_len`` its op constants are computed at and the ``init_law`` given to `init_` (not checked: another law's
+        own-row constants differ).
 
         Parameterizations retain the unscaled parameter as the optimizer's leaf, so autograd includes the
         multiplier in both the forward pass and its gradient. Registering each named use also handles tied weights.
@@ -1062,6 +1097,7 @@ class Traced:
         required = self._axes(rules, ("multiplier",))
         required.update(axis for factor in factors.values() for axis in factor.axes)
         _, ratios = self._check_built_at(model, scale, frozenset(required))
+        self.check_tuned_at(self._coefficients(rules, ("multiplier",)) | factors, scale, tuned_at)
 
         registrations = []
         for original, value in self.parameter_multipliers(model, rules, ratios, derivation, seq_len,
@@ -1090,8 +1126,10 @@ class Traced:
             lambda module, args, output, value=factors[name].value(ratios): output * value)
                 for name in free_names]
 
-    def set_multipliers(self, factors: Mapping[str, Mono | Envelope], scale: Mapping[str, float]) -> None:
-        """Set derived multipliers (from `multiplier(x, name)` markers) at an absolute target scale."""
+    def set_multipliers(self, factors: Mapping[str, Mono | Envelope], scale: Mapping[str, float], *,
+                        tuned_at: Mapping[str, float] | None = None) -> None:
+        """Set derived multipliers (from `multiplier(x, name)` markers) at an absolute target scale (``tuned_at``: as
+        `check_tuned_at`'s)."""
         reached = self.reached.tensors
         missing = [name for name in self.multiplier_names if name in reached and name not in factors]
         if missing:
@@ -1099,6 +1137,7 @@ class Traced:
         names = [name for name in self.multiplier_names if name in factors]
         required = {axis for name in names for axis in factors[name].axes}
         ratios = self.ratios(scale, required)
+        self.check_tuned_at({name: factors[name] for name in names}, scale, tuned_at)
         set_multiplier_values({name: factors[name].value(ratios) for name in names})
 
 

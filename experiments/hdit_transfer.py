@@ -327,10 +327,12 @@ def engine_groups(p: Protocol, setup: Setup, net: nn.Module, cond: tuple, lr: fl
     untraced = [axis for axis, v, base in zip(AXES, cond, p.proxy) if axis not in traced.bases and v != base]
     if untraced:
         raise ValueError(f"the engine did not trace {untraced}, which differ from the proxy in {cond}")
-    traced.init_(net, rules, scale)
-    traced.apply_multipliers(net, rules, scale, factors=factors)
+    tuned_at = {axis: v for axis, v in zip(AXES, p.proxy) if axis in traced.bases}
+    traced.init_(net, rules, scale, tuned_at=tuned_at)
+    traced.apply_multipliers(net, rules, scale, factors=factors, tuned_at=tuned_at)
     net.to(p.device)
-    groups = traced.param_groups(net, rules, scale, lr, base_eps=EPS, base_weight_decay=WEIGHT_DECAY, base_betas=BETAS)
+    groups = traced.param_groups(net, rules, scale, lr, base_eps=EPS, base_weight_decay=WEIGHT_DECAY, base_betas=BETAS,
+                                 tuned_at=tuned_at)
     for group in groups:
         if group["params"][0].ndim < 2:
             group["weight_decay"] = 0.0

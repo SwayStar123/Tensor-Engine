@@ -114,7 +114,10 @@ for _ in range(3):
 ```
 
 The base constants (`base_lr`, `base_eps`, ...) are the O(1) numbers the theory leaves open: tune them on a small
-model and reuse them at scale (section 3).
+model and reuse them at scale (section 3). Trace at your tuning proxy: a min/max envelope coefficient (fans growing on
+independent axes) normalises its branches, whose relative constants theory does not give, at the trace reference, so
+setup applying one off the reference needs `tuned_at=` (where the constants were tuned) and refuses any other build.
+Monomial factors compose (T(A, C) = T(A, B) T(B, C)) from any build.
 
 ### 1. Export the coefficients
 
@@ -131,7 +134,8 @@ Every coefficient is an exact rational monomial or min/max envelope, zero initia
 provenance enabled, entries record observed single-toggle sensitivities; failed alternatives are reported separately;
 untoggleable primitive statements remain global. It intentionally omits O(1) constants
 such as the base learning rate: theory does not determine them. Record the optimizer and gauge beside the document.
-`load_rules` reconstructs the rules and their reference sizes. Every rule carries its graph-derived data exposure
+`load_rules` reconstructs the rules and their reference sizes (an envelope's factor holds only from them: trace at your
+tuning proxy). Every rule carries its graph-derived data exposure
 (`Rule.exposure`, exported under `exposure`); a Muon rule also carries its input-capture certificate (`Rule.capture`,
 exported under `capture`). The derivation's issues and unmet desiderata are exported under `diagnostics`.
 
@@ -268,9 +272,9 @@ def fit(width, base_lr):
         objective = (candidate(train_x) - train_y).square().mean()
     return float(objective), candidate
 
-# Tune only O(1) constants on the proxy.
+# Tune only O(1) constants on the proxy: the trace reference (traced.bases).
 base_lrs = (1e-3, 3e-3)
-selected_base_lr = min(base_lrs, key=lambda lr: fit(8, lr)[0])
+selected_base_lr = min(base_lrs, key=lambda lr: fit(4, lr)[0])
 # Reuse that constant; the engine changes every width-dependent coefficient.
 target_loss, target = fit(16, selected_base_lr)
 assert target_loss >= 0

@@ -211,14 +211,15 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
              factors: Mapping[str, Mono | Envelope] | None = None, base_weight_decay: float | None = None,
              *, base_betas: tuple[float, float], numeric_scales: Mapping[tuple[str, str], tuple[Mono, str]],
              init_law: InitLaw | str = InitLaw.GAUSSIAN,
-             premises: Mapping[str, tuple[Stated, ...]], derivation=None, seq_len: int | None = None) -> Generated:
+             premises: Mapping[str, tuple[Stated, ...]], derivation=None, seq_len: int | None = None,
+             tuned_at: Mapping[str, float] | None = None) -> Generated:
     """Render a traced model's initialization, multipliers, numeric constants, and optimizer groups at one shape.
 
     ``numeric_scales`` must be the corresponding derivation's complete mapping; unsupported transforms are rejected.
     ``base_betas``: as `Traced.param_groups`'s; ``init_law``: as `Traced.init_`'s. ``premises``: the derivation's
     `parameterization.coefficient_premises` (or `rules_data.LoadedRules.premises`), read for every coefficient rendered.
     ``derivation``, ``seq_len``: for a unit gauge's rules, what its op constants are computed from
-    (`Traced.parameter_multipliers`).
+    (`Traced.parameter_multipliers`). ``tuned_at``: as `Traced.check_tuned_at`'s.
     """
     undetermined = [(name, coefficient, value.reason) for name, rule in rules.items()
                     for coefficient in ("lr", "eps", "weight_decay")
@@ -233,7 +234,7 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
                                           "EngineOptimizer")
     ratios = traced.ratios(scale, traced._axes(rules, ("init_std", "lr", "eps", "weight_decay",
                                                        "one_minus_beta1", "one_minus_beta2", "multiplier")))
-    init = traced.init_plan(model, rules, scale, init_law)
+    init = traced.init_plan(model, rules, scale, init_law, tuned_at=tuned_at)
 
     factors = dict(factors or {})
     reached = traced.reached
@@ -245,6 +246,7 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
     if missing:
         raise ValueError(f"the model has free modules {missing}: pass the derivation's factors")
     marker_ratios = traced.ratios(scale, {axis for factor in factors.values() for axis in factor.axes})
+    traced.check_tuned_at(traced._coefficients(rules, ("multiplier",)) | factors, scale, tuned_at)
     multipliers = {name: factors[name].value(marker_ratios) for name in markers}
     modules = dict(model.named_modules())
     free = {}
@@ -258,7 +260,8 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
 
     groups = [{k: v for k, v in group.items() if k != "params"}
               for group in traced.param_groups(model, rules, scale, base_lr, base_eps,
-                                               base_weight_decay=base_weight_decay, base_betas=base_betas)]
+                                               base_weight_decay=base_weight_decay, base_betas=base_betas,
+                                               tuned_at=tuned_at)]
 
     note = f"scale {dict(scale)}"
     owners, trainable = {}, {}      # coefficient owner by torch parameter, marker or free module name
