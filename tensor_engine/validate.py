@@ -42,7 +42,7 @@ from .assumptions import (BOUNDED_RADIAL_SHARE, CHECKS, DENSE_GRADIENT_SUPPORT, 
                           SPREAD_ATTENTION, UNIFORM_IDS, USE_SUM_NONCANCELLATION, GradientScale, Stated)
 from .bounds import LOWER, UPPER, Bound, bounds, rank_one_lifts
 from .calculus import Optimizer
-from .errors import UnsupportedMeasurementError
+from .errors import REFUSALS, UnsupportedMeasurementError
 from .exponents import ONE, Mono, is_mono, mono_max
 from .init_law import InitLaw
 from .lipschitz import layout_of
@@ -57,7 +57,7 @@ from .rules import reselects
 from .primitives.keymask import objective
 from .provenance import backward_regimes_at, scoped, zero_set
 from .sde import Undetermined
-from .solve import Derivation, derive_for, evaluate_resolved, profiled_reads
+from .solve import Derivation, derive_for, evaluate, evaluate_resolved, profiled_reads
 from .torch_model import AxisRatios, GraphModel, Shape, _Params, param_groups
 from .torch_ops import selection_chooser
 from .torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
@@ -1139,12 +1139,13 @@ OWN_SUPPRESSION = 8
 
 
 def reading(d: Derivation, scales: Mapping) -> Derivation | None:
-    """``d``'s change rows with ``scales`` in place of its own, read as `held_reading` reads them (its propagation and
-    zero set, top-k selections held); None where that reading does not settle."""
-    assumptions = replace(d.assumptions, held_selection=True) if any(map(reselects, d.graph.ops)) else d.assumptions
+    """``d``'s rows with ``scales`` in place of its own, its propagation and grown starts re-derived at them, read in its
+    zero set with top-k selections held (as `held_reading`); None where that evaluation does not settle."""
+    assumptions = replace(d.assumptions, propagation=None, grown_starts=None,
+                          held_selection=d.assumptions.held_selection or any(map(reselects, d.graph.ops)))
     try:
         with scoped(zero_set(d)):
-            return evaluate_resolved(d.graph, scales, assumptions, d.evaluated_factors)
+            return evaluate(d.graph, scales, assumptions, d.evaluated_factors)
     except REFUSALS:
         return None
 
@@ -1580,7 +1581,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
         _MULTIPLIERS.clear()
         _MULTIPLIERS.update(previous_multipliers)
     first = optimizer if steps == 1 and len(rows) == 1 else None
-    # residue at some size: the smallest over the sizes
+    # residue at some size: the smallest over the sizes (`module_conformance` measures at least three)
     signal = {name: tuple(map(min, *(by_name[name] for by_name in signal.values())))
               for name in set().union(*signal.values())}
     return out, Executed(tuple(np.log(np.array(ratios, dtype=float))), first), unchecked, signal
@@ -1882,17 +1883,16 @@ def verify_traced(build: Callable, example: Callable, traced, derivation: Deriva
                   ratios: Sequence[float] | Mapping[str, Sequence[float]] | None = None, pilot_seeds: int = 4,
                   max_seeds: int = 64, **options) -> Verified:
     """Every coefficient of ``rules`` verified on the user's module (`confirmed`, then `coverage.coverage`), unobservable
-    quantities listed; a refusal (a model not built at its scale among them) is recorded on every cell, not raised.
+    quantities listed; a refusal (`errors.REFUSALS`) is recorded on every cell, not raised.
     ``ratios``: default `DEFAULT_RATIOS`, a stack's axis `STACK_RATIOS`. ``options`` go to `module_conformance`."""
     from .coverage import coverage
-    from .errors import REFUSALS
     from .verification import conformed
     ratios = {axis: STACK_RATIOS for axis in traced.stacks.values()} if ratios is None else ratios
     result, seeds, refused = None, pilot_seeds, ""
     try:
         result, seeds = confirmed(build, example, traced, derivation, rules, optimizer, ratios,
                                   pilot_seeds=pilot_seeds, max_seeds=max_seeds, **{"allow_unobservable": True, **options})
-    except (*REFUSALS, ValueError) as error:
+    except REFUSALS as error:
         refused = f"{type(error).__name__}: {error}"
     cells = coverage(derivation, rules, result, traced.build_axes, refused)
     return Verified(traced, derivation, conformed(rules, cells), cells, result, pilot_seeds, seeds, refused)
