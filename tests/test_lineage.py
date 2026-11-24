@@ -28,6 +28,9 @@ from tests.cached import cache
 from tests.known_misses import listed
 from tests.slope_null import expected_miss
 
+# the checked statement and its remainder, stated beside it
+COORDINATES = [UNCORRELATED_COORDINATES.name, UNCORRELATED_COORDINATES.remainder.name]
+
 
 VOCAB = 4096
 # the executed growths a lineage reading misses, by graph (tests/known_misses.py)
@@ -1001,11 +1004,11 @@ def test_model_zoo_reads_correlated_operands_where_its_structure_has_them():
     assert found == {name: expected.get(name, set()) for name in found}
     stated = {name: [s.name for s in correlated_operands(build())[1]] for name, build in MODEL_ZOO.items()
               if name not in expected}
-    assert stated == {name: [UNCORRELATED_COORDINATES.name] * (name == "deep_transformer_modern") for name in stated}
+    assert stated == {name: COORDINATES * (name == "deep_transformer_modern") for name in stated}
     for name in ("cnn", "gpt", "mlp"):
         assert correlated_operands(_frontend_graph(name)) == ([], ())
     found, stated = correlated_operands(_frontend_graph("llama"))
-    assert found == [] and [s.name for s in stated] == [UNCORRELATED_COORDINATES.name]
+    assert found == [] and [s.name for s in stated] == COORDINATES
 
 
 def test_one_derivation_sweeps_the_graph_once(monkeypatch):
@@ -2371,7 +2374,7 @@ def test_copies_along_a_fixed_contracted_dim_are_stated():
     scores = g.contract(q, k, over=(half, two), name="scores")
     g.loss(g.linear(g.attend(g.softmax(scores, "probs"), g.linear(x, d, "W_v"), "attn"), vocab, "head"))
     found, stated = correlated_operands(g)
-    assert found == [] and [s.name for s in stated] == [UNCORRELATED_COORDINATES.name]
+    assert found == [] and [s.name for s in stated] == COORDINATES
     assert stated[0].statement.startswith("scores (q along two: 'W_q'), scores (k along two: 'W_k'): ")
     derivation = derive_for(g, ADAM)
     assert stated[0] in derivation.stated
@@ -2393,7 +2396,7 @@ def test_copies_along_a_fixed_contracted_dim_held_free_too_are_stated():
     scores = g.contract(q, k, over=(two,), name="scores")
     g.loss(g.linear(g.attend(g.softmax(scores, "probs"), g.linear(x, (two, d), "W_v"), "attn"), vocab, "head"))
     found, stated = correlated_operands(g)
-    assert found == [] and [s.name for s in stated] == [UNCORRELATED_COORDINATES.name]
+    assert found == [] and [s.name for s in stated] == COORDINATES
     assert stated[0].statement.startswith("scores (q along two: 'W_q'), scores (k along two: 'W_k'): ")
 
 

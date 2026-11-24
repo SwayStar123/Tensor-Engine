@@ -11,6 +11,7 @@ from tensor_engine.primitives import of
 from tensor_engine.validate import (ShippedModel, bounded_radial_share, dense_gradient_support, norm_eps_dominance,
                                     spread_attention, uniform_ids, use_sum_noncancellation)
 from tests import test_gradient_checks as grad
+from tests import test_init_uncorrelated_check as uncorrelated
 from tests import test_norm_eps_dominance as eps
 from tests import test_use_sum_noncancellation as use_sum
 from tests.derivation_grid import BASE
@@ -50,11 +51,18 @@ def _odd_activation_cancels(monkeypatch):
     return use_sum_noncancellation(use_sum._shipped("tanh")), {"W_in", "W_out"}
 
 
+def _copied_coordinates(monkeypatch):
+    return uncorrelated.copied_coordinates()
+
+
 # check -> (monkeypatch -> (its reading of the planted model, the planted sites)), and whether it can refute
 PLANTED = {"norm_eps_dominance": (_eps_above_the_moment, True), "dense_gradient_support": (_structural_zero, True),
            "bounded_radial_share": (_magnitude_only_consumer, True), "uniform_ids": (_zipf_tokens, True),
            "spread_attention": (_query_init_scaled_up, True),
-           "use_sum_noncancellation": (_odd_activation_cancels, False)}     # shows alignment; cancelling is partial
+           "use_sum_noncancellation": (_odd_activation_cancels, False),     # shows alignment; cancelling is partial
+           "uncorrelated_coordinates": (_copied_coordinates, True),
+           "uncorrelated_writes": (uncorrelated.aligned_writes, True),
+           "uncorrelated_copy_gradients": (uncorrelated.tied_copies, True)}
 
 
 def test_every_check_has_a_planted_violation():

@@ -37,21 +37,23 @@ import torch
 import torch.nn.functional as F
 from scipy import stats
 
-from . import roles
+from . import provenance, roles
 from .assumptions import (BOUNDED_RADIAL_SHARE, CHECKS, DENSE_GRADIENT_SUPPORT, EXACT_CANCELLATION, NORM_EPS_DOMINANCE,
-                          SPREAD_ATTENTION, UNIFORM_IDS, USE_SUM_NONCANCELLATION, GradientScale, Stated)
+                          SPREAD_ATTENTION, UNCORRELATED_COPY_GRADIENTS, UNIFORM_IDS, USE_SUM_NONCANCELLATION,
+                          GradientScale, Stated)
 from .bounds import LOWER, UPPER, Bound, bounds, rank_one_lifts
 from .calculus import Optimizer
 from .errors import UnsupportedMeasurementError
 from .exponents import ONE, Mono, is_mono
 from .init_law import InitLaw
-from .lipschitz import layout_of
+from .lipschitz import feature_axes, features_last, layout_of
 from .liveness import Liveness, Unexecuted, executed, liveness
 from .onset import gradient_tracked, onset
 from .param_geometry import LOOKUP_ENCODINGS, ParamGeometry, is_lookup_input
 from .parameterization import Gauge, MultiplierFree, parameterize
 from .primitives import of
-from .primitives.base import weights_logits
+from .primitives.base import Sums, UndeclaredSums, weights_logits
+from .primitives.residual import UNCORRELATED_WRITES
 from .primitives.softmax import plain_rows
 from .rules import reselects
 from .primitives.keymask import objective
@@ -2666,6 +2668,257 @@ def use_sum_noncancellation(model: ShippedModel | UserModule, *, seeds: int = 3,
 
 
 use_sum_noncancellation.checks = CHECKS[use_sum_noncancellation.__name__]
+
+
+def _sign_flip_margins(tests: Mapping, sides: int) -> tuple[dict, dict]:
+    """(per key of ``tests`` (key -> (its p-value at a number of Monte-Carlo draws, its sign degrees of freedom)),
+    its margin p / level, `ERROR_RATE` split over the tests; where even the most extreme sample (p at least ``sides``
+    / 2^dof) cannot reach the level, why not)."""
+    level = ERROR_RATE / max(len(tests), 1)
+    draws = max(NULL_DRAWS, math.ceil(20 / level))     # its smallest p well below the level
+    margins, unreachable = {}, {}
+    for key, (p_value, dof) in tests.items():
+        if (least := sides * 2.0 ** -dof) >= level:
+            unreachable[key] = (f"the sample cannot reject: {dof} sign flips give p at least {least:.3g}, not below "
+                                f"the level {level:.3g}")
+        else:
+            margins[key] = p_value(draws) / level
+    return margins, unreachable
+
+
+def _coordinate_correlations(x: torch.Tensor, t, axis: int) -> np.ndarray:
+    """Per entry of executed ``t``'s other feature axes, the correlation matrix over the sampled rows of its
+    coordinates along its ``axis``, its diagonal zeroed (an all-zero coordinate correlates with nothing)."""
+    axes = [x.dim() + a for a in feature_axes(t)]
+    others = [a for a in axes if a != axes[axis]]
+    rows = [a for a in range(x.dim()) if a not in axes]
+    x = x.double().permute(*others, *rows, axes[axis]).reshape(math.prod(x.shape[a] for a in others), -1,
+                                                                x.shape[axes[axis]])
+    gram = x.transpose(1, 2) @ x
+    scale = gram.diagonal(dim1=1, dim2=2).sqrt()
+    outer = scale[:, :, None] * scale[:, None, :]
+    found = torch.where(outer > 0, gram / outer.clamp(min=torch.finfo(gram.dtype).tiny), 0.0)
+    found.diagonal(dim1=1, dim2=2).zero_()
+    return found.cpu().numpy()
+
+
+def coordinate_p_value(correlations, draws: int = NULL_DRAWS) -> float:
+    """The one-sided p-value of sum_b ||sum_s C_sb||_F^2 over off-diagonal correlation matrices C_sb (seed s, block
+    b: an execution's entry of the other feature axes) under independent sign flips of each seed's coordinates in each
+    block, the randomisation null of independent sign-symmetric coordinates (`_p_value`). Its cross-seed products
+    have mean ||E C_b||_F^2: a correlation of either sign raises it, so one side tests both."""
+    c = np.asarray(correlations, dtype=np.float64)
+
+    def draw(rng, n):
+        signs = rng.choice((-1.0, 1.0), (n, *c.shape[:-1]))
+        return (np.einsum("nsbi,nsbj,sbij->nbij", signs, signs, c) ** 2).sum((1, 2, 3))
+    return _p_value((c.sum(0) ** 2).sum(), draw, c.size, draws)
+
+
+def uncorrelated_coordinates(model: ShippedModel | UserModule, *, seeds: int = 3,
+                             first_seed: int = 0) -> CheckReading:
+    """`provenance.UNCORRELATED_COORDINATES` checked at init: per op stating it, per operand it reads so
+    (`provenance.rotated_reads`), its coordinates' correlation matrices along the read axis over the sampled rows, per
+    seed and per execution and entry of its other feature axes (`_coordinate_correlations`), against independent
+    sign-symmetric coordinates (`coordinate_p_value`; a copy correlates two coordinates fully in every seed); margin
+    p / level, `ERROR_RATE` split over the operands read, an op's the least of its operands'. Seeds are the
+    independent draws: within one, rows share the init, so its correlations are compared only across seeds. Read
+    where the inputs are evidence about the user's data (`model.undeclared`)."""
+    if seeds < 2:
+        raise ValueError(f"uncorrelated_coordinates compares correlations across seeds: at least 2, not {seeds}")
+    d, graph = model.derivation, model.derivation.graph
+    with scoped(zero_set(d)):
+        reads = provenance.rotated_reads(graph, zero_set(d))
+    ops = {r.op: graph.tensors[r.op].producer for r in reads}
+    unmeasured = {name: why for name, op in ops.items() if (why := model.undeclared(op)) is not None}
+    reads = [r for r in reads if r.op not in unmeasured]
+    blocks: dict = {(r.op, r.operand): [] for r in reads}
+    for seed in range(first_seed, first_seed + seeds) if reads else ():
+        try:
+            executed = model.executions([ops[r.op] for r in reads], seed)
+        except UnsupportedMeasurementError as error:
+            executed = {ops[r.op]: str(error) for r in reads}
+        for r in reads:
+            runs, t = executed[ops[r.op]], ops[r.op].inputs[r.operand]
+            if isinstance(runs, str) or not runs:
+                unmeasured.setdefault(r.op, runs or "not executed")
+            else:
+                blocks[r.op, r.operand].append(np.concatenate([_coordinate_correlations(xs[r.operand], t, r.axis)
+                                                               for xs, _, _ in runs]))
+    tests = {}
+    for (name, i), found in blocks.items():
+        if name in unmeasured:
+            continue
+        if len({c.shape for c in found}) > 1:
+            unmeasured[name] = f"its seeds execute different shapes {sorted({c.shape for c in found})}"
+            continue
+        c = np.stack(found)
+        tests[name, i] = (partial(coordinate_p_value, c), c.shape[0] * c.shape[1] * (c.shape[-1] - 1))
+    margins, unreachable = _sign_flip_margins(tests, 1)
+    unmeasured |= {name: why for (name, _), why in unreachable.items()}
+    return CheckReading({name: (min(m for (n, _), m in margins.items() if n == name),)
+                         for name in dict.fromkeys(n for n, _ in margins) if name not in unmeasured}, unmeasured)
+
+
+uncorrelated_coordinates.checks = CHECKS[uncorrelated_coordinates.__name__]
+
+
+def sign_flip_p_value(values, draws: int = NULL_DRAWS) -> float:
+    """The two-sided p-value of |sum values| under independent sign flips of each value (`_p_value`)."""
+    v = np.asarray(values, dtype=np.float64)
+    return _p_value(abs(v.sum()), lambda rng, n: np.abs(rng.choice((-1.0, 1.0), (n, v.size)) @ v), v.size, draws)
+
+
+def _write_cosines(op, executions) -> list[float]:
+    """Per execution of the normalised residual ``op``, the mean over its sampled rows with a nonzero write and stream
+    of the cosine of its write (input 1) with its stream (input 0)."""
+    out = []
+    for xs, _, _ in executions:
+        x, b = (features_last(v.double(), t).flatten(v.dim() - len(t.dims)) for v, t in zip(xs, op.inputs))
+        norms = x.norm(dim=-1) * b.norm(dim=-1)
+        if (read := norms > 0).any():
+            out.append(((x * b).sum(-1)[read] / norms[read]).mean().item())
+    return out
+
+
+def _sums_stating(d: Derivation, assumption: Stated) -> list:
+    """The ops one of whose declared sums (`Primitive.accumulations`) rests on ``assumption``; an op whose sums are
+    not declared at this derivation states none."""
+    found = []
+    for op in d.graph.ops:
+        try:
+            if of(op).sums is Sums.DECLARED and any(assumption in s.assumes for s in of(op).accumulations(op, d)):
+                found.append(op)
+        except UndeclaredSums:
+            continue
+    return found
+
+
+def uncorrelated_writes(model: ShippedModel | UserModule, *, seeds: int = 5, first_seed: int = 0) -> CheckReading:
+    """`residual.UNCORRELATED_WRITES` checked at init: per op whose sums state it, each seed's and execution's mean
+    cosine of its write with its stream over the sampled rows (`_write_cosines`), against independent sign-symmetric
+    means (`sign_flip_p_value`, two-sided: a write aligned or anti-aligned with the stream refutes); margin p / level,
+    `ERROR_RATE` split over the ops read. Within one execution rows share the init, so the units are executions.
+    Read where the inputs are evidence about the user's data (`model.undeclared`)."""
+    if seeds < 1:
+        raise ValueError(f"uncorrelated_writes reads the writes of at least 1 seed, not {seeds}")
+    ops = _sums_stating(model.derivation, UNCORRELATED_WRITES)
+    unmeasured = {op.output.name: why for op in ops if (why := model.undeclared(op)) is not None}
+    ops = [op for op in ops if op.output.name not in unmeasured]
+    cosines: dict[str, list[float]] = {op.output.name: [] for op in ops}
+    for seed in range(first_seed, first_seed + seeds) if ops else ():
+        try:
+            executed = model.executions(ops, seed)
+        except UnsupportedMeasurementError as error:
+            executed = {op: str(error) for op in ops}
+        for op in ops:
+            runs = executed[op]
+            if isinstance(runs, str) or not runs:
+                unmeasured.setdefault(op.output.name, runs or "not executed")
+            else:
+                cosines[op.output.name] += _write_cosines(op, runs)
+    tests = {name: (partial(sign_flip_p_value, found), len(found)) for name, found in cosines.items()
+             if name not in unmeasured}
+    margins, unreachable = _sign_flip_margins(tests, 2)
+    return CheckReading({name: (m,) for name, m in margins.items()}, unmeasured | unreachable)
+
+
+uncorrelated_writes.checks = CHECKS[uncorrelated_writes.__name__]
+
+
+def copy_p_value(grams: Sequence, draws: int = NULL_DRAWS) -> float:
+    """The two-sided p-value of sum_b (1' G_b 1 / tr G_b - 1), the copies' excess ||sum_k g_k||^2 / sum_k ||g_k||^2
+    - 1 summed over per-execution Gram matrices ``grams`` of their gradients, under independent sign flips of every
+    copy, the randomisation null of independent sign-symmetric copies' gradients (`_p_value`)."""
+    grams = [np.asarray(g, dtype=np.float64) / np.trace(g) for g in grams]
+
+    def draw(rng, n):
+        return np.abs(sum(((signs := rng.choice((-1.0, 1.0), (n, len(g)))) @ g * signs).sum(-1) - 1 for g in grams))
+    return _p_value(abs(sum(g.sum() - 1 for g in grams)), draw, sum(map(len, grams)), draws)
+
+
+def _summed_contribution(found: GradientPass, op, use: Use, cotangent: torch.Tensor) -> torch.Tensor:
+    """What ``cotangent`` at ``op``'s output adds to the gradient its copy sum forms (flattened): its parameter's
+    (`GradientPass.contribution`), else its input's."""
+    if op.param is not None:
+        return torch.cat([g.flatten() for g in found.contribution(op.param.name, use, cotangent)]).double()
+    with torch.enable_grad():
+        xs = [x.detach().requires_grad_(i == 0) for i, x in enumerate(use.inputs)]
+        return torch.autograd.grad(use.run(xs), xs[0], cotangent)[0].flatten().double()
+
+
+def _copy_grams(found: GradientPass, op, axes: tuple[int, ...]) -> list[np.ndarray] | str:
+    """Per execution of ``op`` carrying a loss gradient, the Gram matrix of its copies' contributions to the gradient
+    its copy sum forms (`_summed_contribution`; a copy: one entry of its output ``axes``), those with a nonzero one;
+    or why none is read."""
+    uses = found.uses[op]
+    if isinstance(uses, str):
+        return uses
+    if op.param is not None and isinstance(found.stored[op.param.name], str):
+        return found.stored[op.param.name]
+    grams = []
+    for use in (use for use in uses if use.grad is not None):
+        at = [use.grad.dim() + feature_axes(op.output)[k] for k in axes]
+        units = []
+        for index in itertools.product(*(range(use.grad.shape[a]) for a in at)):
+            entry = [slice(None)] * use.grad.dim()
+            for a, i in zip(at, index):
+                entry[a] = i
+            cotangent = torch.zeros_like(use.grad)
+            cotangent[tuple(entry)] = use.grad[tuple(entry)]
+            if (g := _summed_contribution(found, op, use, cotangent)).any():
+                units.append(g)
+        if units:
+            grams.append(((v := torch.stack(units)) @ v.T).cpu().numpy())
+    return grams or "its copies' gradients are zero at every execution read"
+
+
+def _copy_sites(d: Derivation) -> dict:
+    """Per sum over copies read as a CLT sum at init (`provenance.copy_sums`: neither identical nor a bound, over a
+    growing count, not read coherent at the training scale) that a parameter stating `UNCORRELATED_COPY_GRADIENTS`
+    reads (`provenance.copy_sum_readers`), its summing op -> the sum's output axes."""
+    stating = {name for name, items in d.param_stated.items() if UNCORRELATED_COPY_GRADIENTS in items}
+    training = d.assumptions.gradient_scale == GradientScale.TRAINING
+    with scoped(zero_set(d)):
+        sums = provenance.copy_sums(d.graph)
+    return {d.graph.tensors[c.site].producer: c.axes for c in sums
+            if not c.identical and c.bound is None and c.count.powers and not (training and c.common)
+            and provenance.copy_sum_readers(d.graph, c.site) & stating}
+
+
+def uncorrelated_copy_gradients(model: ShippedModel | UserModule, *, seeds: int = 5,
+                                first_seed: int = 0) -> CheckReading:
+    """`assumptions.UNCORRELATED_COPY_GRADIENTS` checked at init: per sum over copies its stating parameters read
+    (`_copy_sites`), each seed's and execution's Gram matrix of the copies' contributions to the summed gradient
+    (`_copy_grams`), against independent sign-symmetric copies (`copy_p_value`, two-sided: a common part raises
+    ||sum_k g_k||^2 / sum_k ||g_k||^2 above 1, opposed copies lower it); margin p / level, `ERROR_RATE` split over the
+    sums read. The copies' law is the data's and the loss's: read only where inputs and targets are declared data and
+    the loss is the user's (`model.surrogate`)."""
+    if seeds < 1:
+        raise ValueError(f"uncorrelated_copy_gradients reads the gradients of at least 1 seed, not {seeds}")
+    sites = _copy_sites(model.derivation)
+    why = "inputs and targets are not declared data" if not model.inputs_are_data else model.surrogate()
+    unmeasured = {} if why is None else {op.output.name: why for op in sites}
+    ops = [op for op in sites if op.output.name not in unmeasured]
+    grams: dict[str, list[np.ndarray]] = {op.output.name: [] for op in ops}
+    params = sorted({op.param.name for op in ops if op.param is not None})
+    for seed in range(first_seed, first_seed + seeds) if ops else ():
+        found = model.gradients(ops, params, seed)
+        for op in ops:
+            if op.output.name in unmeasured:
+                continue
+            reading = _copy_grams(found, op, sites[op])
+            if isinstance(reading, str):
+                unmeasured[op.output.name] = reading
+            else:
+                grams[op.output.name] += reading
+    tests = {name: (partial(copy_p_value, found), sum(len(g) - 1 for g in found)) for name, found in grams.items()
+             if name not in unmeasured}
+    margins, unreachable = _sign_flip_margins(tests, 2)
+    return CheckReading({name: (m,) for name, m in margins.items()}, unmeasured | unreachable)
+
+
+uncorrelated_copy_gradients.checks = CHECKS[uncorrelated_copy_gradients.__name__]
 
 
 # ----- first-step response: the measured counterpart of `step_constants` ---------------------------------------------

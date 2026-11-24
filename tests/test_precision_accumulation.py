@@ -692,7 +692,7 @@ N = Mono.of(experts=1, granularity=1)
 # `test_declared_sums_by_hand`. W: width, L: depth (blocks, stack sources), G: granularity (k), B: batch, T: seq,
 # N: the experts (experts x granularity).
 TR, STRUCTURAL = (TRAINED_GAIN_READING,), ()
-NORMALISED = (UNCORRELATED_WRITES, NORMALIZED_STREAM_TRANSPORT)
+NORMALISED = (UNCORRELATED_WRITES, UNCORRELATED_WRITES.remainder, NORMALIZED_STREAM_TRANSPORT)
 HAND = {
     "mix": ("mix", mixed, "mix", "training", [
         ("forward", W, W, (ORTHOGONAL_TERMS,) + TR), ("weights gradient", ONE, ONE, TR),

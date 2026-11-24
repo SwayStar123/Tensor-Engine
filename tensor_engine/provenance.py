@@ -50,10 +50,11 @@ from collections.abc import Iterable, Mapping
 from fractions import Fraction
 from functools import reduce
 from itertools import product
+from typing import NamedTuple
 
 from . import exponents, fixpoint, lineage, rule_memo
 from .assumptions import (NESTED_SHARE, BroadcastMean, Checked, GradientScale, Propagation, Stated, Structure, Verdict,
-                          Unverifiable, Unverifiable)
+                          Unverifiable, beside)
 from .claims.core import regimes_active
 from .errors import DerivationError, ScaleTooComplex, SearchExhausted
 from .exponents import ONE, Envelope, Mono, Scale, _groups, is_mono, message, mono_max
@@ -854,12 +855,42 @@ GRAM_ACROSS_POSITIONS = Stated(
     "independent of the values' Gram (`softmax.SCORE_ROWS`); repeated ids repeat their scores, which that law drops, "
     "and it omits the score-value covariance", unverifiable=Unverifiable.LIMIT)
 
+UNCORRELATED_COORDINATES_BEYOND_SAMPLE = Stated(
+    "operand coordinates uncorrelated beyond the sample",
+    "the rows and inputs the init check does not sample keep an operand's coordinates along a fixed dim "
+    "uncorrelated at init where its lineage reads one source entry at several of them",
+    unverifiable=Unverifiable.UNSAMPLED)
 UNCORRELATED_COORDINATES = Stated(
     "operand coordinates uncorrelated",
     "ops reading an operand's coordinates along a fixed dim as uncorrelated where its lineage reads one source entry "
     "at several of them (`Dependence.uncorrelated`): a rotation of each pair keeps them uncorrelated, a copy does not "
-    "(k copies multiply a contraction's second moment by k); lineage cannot tell them apart, so it is not derived",
-                                  unverifiable=Unverifiable.UNSAMPLED)
+    "(k copies multiply a contraction's second moment by k); lineage cannot tell them apart, so it is not derived. "
+    "Checked at init at the base build on the sampled rows: their correlations across independent seeds do not align "
+    "beyond independent sign-symmetric coordinates (`validate.uncorrelated_coordinates`)",
+    check="uncorrelated_coordinates", remainder=UNCORRELATED_COORDINATES_BEYOND_SAMPLE)
+
+
+class Rotated(NamedTuple):
+    """A read `UNCORRELATED_COORDINATES` covers: op ``op``'s input ``operand`` along its axis ``axis``, whose lineage
+    reads ``sources`` at several coordinates."""
+    op: str
+    operand: int
+    axis: int
+    sources: tuple[str, ...]
+
+
+def rotated_reads(graph: Graph, init: dict | None = None) -> tuple[Rotated, ...]:
+    """The reads of operands' coordinates along a fixed axis as uncorrelated (`Dependence.uncorrelated`) whose lineage
+    repeats a source along it (``init``: as for `init_provenance`)."""
+    return _cached("rotated", graph, init, lambda given: _rotated_reads(graph, given))
+
+
+def _rotated_reads(graph: Graph, init: dict) -> tuple[Rotated, ...]:
+    from .primitives import of
+    lineages = init_provenance(graph, init).lineage
+    return tuple(Rotated(op.output.name, i, axis, tuple(repeated)) for op in graph.canonical_ops()
+                 for i, axis in of(op).dependence(op).uncorrelated
+                 if (repeated := lineage.repeated_along(lineages[(t := op.inputs[i]).name], axis, t.dims[axis].extent)))
 
 
 def noncancelling(found: list[Correlated]) -> Stated:
@@ -934,7 +965,7 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
     prov = init_provenance(graph, init)
     lineages, pretrained, inputs = prov.lineage, prov.pretrained, prov.inputs
 
-    found, stated, given, rotated, gram = [], [], [], [], []
+    found, stated, given, gram = [], [], [], []
     for op in graph.canonical_ops():
         dependence = of(op).dependence(op)
         coherent = {i for c in prov.contractions if c.coherent and not c.clt and c.op == op.output.name
@@ -1034,12 +1065,6 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
                        f"{_names(mean[1]) or 'a source'} makes them odd: they may share a nonzero mean", mean[1], along=(i, dim.name))
             elif inputs & lineages[t.name].keys():
                 stated.append(INDEPENDENT_DATA)
-        for i, axis in dependence.uncorrelated:
-            t = op.inputs[i]
-            dim = t.dims[axis]
-            repeated = lineage.repeated_along(lineages[t.name], axis, dim.extent)
-            if repeated:
-                rotated.append(f"{op.output.name} ({t.name} along {dim.name}: {_names(repeated)})")
         for i in dependence.layers:
             t = op.inputs[i]
             repeated = sorted(prov.writes.get(graph.stream_of(t).name, {}).keys() | prov.undetermined)
@@ -1055,9 +1080,11 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
         stated += [noncancelling(found)] + [GAUSSIAN_SOURCE] * bool(scalar_maps(graph, prov, {c.op for c in found}))
     from .own_rows import OWN_ROW, own_rows                         # cycle: own_rows reads provenance
     stated += [OWN_ROW] * any(row.missing is None for row in own_rows(graph, prov).values())
+    rotated = [f"{r.op} ({(t := graph.tensors[r.op].producer.inputs[r.operand]).name} along {t.dims[r.axis].name}: "
+               f"{_names(r.sources)})" for r in rotated_reads(graph, init)]
     stated += [stated_for(s, labels) for s, labels in ((GIVEN_INPUT, given), (UNCORRELATED_COORDINATES, rotated),
                                                        (GRAM_ACROSS_POSITIONS, gram)) if labels]
-    return found, tuple(dict.fromkeys(stated))
+    return found, beside(tuple(dict.fromkeys(stated)))
 
 
 def score_readers(graph: Graph) -> tuple[str, ...]:
@@ -1914,6 +1941,7 @@ class CopySum:
     site: str                   # the summing op's output (an expand, a broadcast parameter use)
     count: Mono                 # the summed count
     over: tuple[Dim, ...]       # the summed axes' dims (`Assumptions.init_coherent` names them)
+    axes: tuple[int, ...]       # their axes in the summing op's output
     identical: bool             # nothing on the copies' paths separates them: their gradients are identical
     common: bool = False        # training builds a common part (`Assumptions.copy_common`)
     mean: bool = False          # a broadcast use's copies, apart in the forward, of no derived zero mean at init
@@ -1958,7 +1986,7 @@ def copy_sums(graph: Graph) -> list[CopySum]:
             if not verdicts:
                 continue                # no live path: an identically zero sum
             if verdicts == {False} and not apart:
-                out.append(CopySum(op.output.name, count, over, True))
+                out.append(CopySum(op.output.name, count, over, axes, True))
                 continue
             common = op.param is None and _trained_after(graph, op)
             separators = apart.union(*(s for _, s in paths)) - inputs
@@ -1966,7 +1994,7 @@ def copy_sums(graph: Graph) -> list[CopySum]:
             unread = [y for y in reach & {t.name for t in graph.loss_inputs}
                       if not read_out(graph, graph.tensors[y], reach, separators)]
             if apart:                   # its mean is read, an upper bound (`broadcast_parameter_means`)
-                out.append(CopySum(op.output.name, count, over, False, mean=bool(count.powers and unread)))
+                out.append(CopySum(op.output.name, count, over, axes, False, mean=bool(count.powers and unread)))
                 continue
             bound = None
             if count.powers and (False in verdicts or unread):
@@ -1974,7 +2002,7 @@ def copy_sums(graph: Graph) -> list[CopySum]:
                          "(every path separated and every loss input they reach read out by a contraction into fixed "
                          f"outputs; not {', '.join(sorted(unread)) or 'a path reading no random source'}): their common "
                          "part's size is not derived")
-            out.append(CopySum(op.output.name, count, over, False, common, bound=bound))
+            out.append(CopySum(op.output.name, count, over, axes, False, common, bound=bound))
         return out
     return cached(("copy sums",), graph, compute)      # its verdicts read the zero set (`init_provenance`)
 

@@ -178,7 +178,10 @@ class Unverifiable(Choice):
 # `validate` function name -> the assumptions it checks (its ``checks``), held here so a rung reads without torch
 CHECKS = {"norm_eps_dominance": ("norm eps dominance",), "dense_gradient_support": ("dense gradient support",),
           "bounded_radial_share": ("bounded radial share",), "uniform_ids": ("uniform ids",),
-          "spread_attention": ("spread attention",), "use_sum_noncancellation": ("use-sum noncancellation",)}
+          "spread_attention": ("spread attention",), "use_sum_noncancellation": ("use-sum noncancellation",),
+          "uncorrelated_coordinates": ("operand coordinates uncorrelated",),
+          "uncorrelated_writes": ("normalised-stream writes uncorrelated",),
+          "uncorrelated_copy_gradients": ("uncorrelated copy gradients",)}
 
 _SUPPLIED = object()    # `Irreducible`'s builder's token (`supplied`): no other code builds one
 
@@ -794,14 +797,20 @@ GAUSSIAN_BACKWARD_LAW = Stated(
     unverifiable=Unverifiable.IDEALISED
 )
 
+UNCORRELATED_COPY_GRADIENTS_BEYOND_SAMPLE = Stated(
+    "uncorrelated copy gradients beyond the sample",
+    "The copies' gradients stay pairwise uncorrelated at init on the inputs, targets and rows the init check does not "
+    "sample.", unverifiable=Unverifiable.UNSAMPLED)
 UNCORRELATED_COPY_GRADIENTS = Stated(
     "uncorrelated copy gradients",
     "Copies' gradients that a random weight or data separates, and a readout reads (their mean zero at init, "
     "`provenance.copy_sums`), are read pairwise uncorrelated, so their sum is K s^2. Identical copies are derived "
     "coherent, K^2 s^2 (the Cauchy-Schwarz bound, attained), and do not rest on it; separated ones no readout reads "
-    "are read coherent, a stated upper bound (an expand's), or with their mean (a broadcast parameter's).",
+    "are read coherent, a stated upper bound (an expand's), or with their mean (a broadcast parameter's). Checked at "
+    "init at the base build on the declared data and loss: ||sum_k g_k||^2 / sum_k ||g_k||^2 is within its sign-flip "
+    "null on either side.",
     consequence=("broadcast_backward_sum", "gain_param_gradient", "convex_mean_plus_noise"),
-    unverifiable=Unverifiable.UNSAMPLED
+    check="uncorrelated_copy_gradients", remainder=UNCORRELATED_COPY_GRADIENTS_BEYOND_SAMPLE
 )
 
 BACKWARD_ALIGNMENT = Stated(
