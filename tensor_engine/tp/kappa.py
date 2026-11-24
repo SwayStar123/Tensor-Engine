@@ -739,12 +739,27 @@ def _bounded(y: torch.Tensor, column: int, z: float, reach: float) -> tuple[floa
     return value, _se(psi), z * _se(psi) + particle + _step_bound(abs(step) + z * _se(psi_step), reach)
 
 
+def _alone(model, group: str) -> dict:
+    """``model``'s rules with every group but ``group`` frozen (lr None): the group steps alone."""
+    return {name: rule if name == group else replace(rule, lr=None) for name, rule in model.rules.items()}
+
+
+def _unrun(model) -> str | None:
+    """Why the limit does not run ``model`` (no derivation, unit scaling, a non-Gaussian init law, base stds), or
+    None."""
+    unrun = ["the model carries no derivation"] if model.derivation is None else []
+    unrun += [f"the model's {name} is not what the limit runs" for name, differs in (
+        ("unit scaling", model.unit), ("init law", model.init_law is not InitLaw.GAUSSIAN),
+        ("base std", bool(model.base_std))) if differs]
+    return f"the limit does not run this model: {'; '.join(unrun)}" if unrun else None
+
+
 def _group(model, h: str, optimizer, betas, batch, seq_len, data, replicas, virtual, seed) -> FirstStep | Unbounded:
     if _averaged(model, h, optimizer):
         raise LimitRefusal("a step not linear in the gradient on a parameter of no growing dim: its gradient entries are "
                        "particle averages, whose nonlinear map (a sign's V^-1/2 term) is not the power series in 1/V "
                        "the particle bias reads (`KAPPA_PARTICLE_BIAS`)")
-    rules = {name: rule if name == h else replace(rule, lr=None) for name, rule in model.rules.items()}
+    rules = _alone(model, h)
     seeds = tuple(range(seed, seed + replicas))
     blocks, controls, stated, reach, step = [], [], [], 0.0, None
     for v in (virtual // 2, virtual, 2 * virtual):    # the same replicas at each: the particle bias's se is paired
@@ -862,18 +877,17 @@ def ratio(source: FirstStep | Unbounded, target: FirstStep | Unbounded) -> Ratio
 @dataclass(frozen=True)
 class Estimate:
     """kappa_g(source) / kappa_h(target) at the finite virtual width 2V (`estimate`): ``value``, its Monte Carlo
-    standard error ``se`` over independent replicas, ``replicas`` and ``pilot`` their counts, ``stated`` what the runs
-    rest on. No bound: not certified."""
+    standard error ``se`` over independent replicas, ``controls`` the control columns the pilot fitted (0: none
+    applied), ``stated`` what it rests on. No bound: not certified."""
     value: float
     se: float
-    replicas: int
-    pilot: int
+    controls: int
     stated: tuple[Stated, ...]
 
 
 def _seed_row(model, group: str, optimizer, betas, batch, seq_len, data, virtual, seed, step):
     """One replica of ``group`` stepping alone at ``seed``: (its `_Replica`, its `_controls`)."""
-    rules = {name: rule if name == group else replace(rule, lr=None) for name, rule in model.rules.items()}
+    rules = _alone(model, group)
     gen = torch.Generator().manual_seed(seed)
     batches = [probe(model.graph, model.shape.base, batch, seq_len, data, gen) for _ in range(2)]
     return (_run(model, group, rules, optimizer, betas, virtual, seed, data, batches, step),
@@ -901,7 +915,7 @@ def _coefficients(x: torch.Tensor, controls: torch.Tensor) -> tuple[list[int], t
     """(the live, distinct control columns, ``x``'s regression coefficients on them) fitted on these rows (a pilot's):
     none fitted where they give fewer than 4 rows per control (as `_adjusted`)."""
     none = [], torch.zeros(0, x.shape[1], dtype=x.dtype)
-    if len(x) < 4:
+    if len(x) < 4:      # no fit for any control (and no std of a single row)
         return none
     kept = []
     for j in range(controls.shape[1]):
@@ -921,14 +935,21 @@ def estimate(source, target, g: str, h: str, optimizer, *, betas: tuple[float, f
     width 2V only (`_run`), both on the same probe batches per seed (common random numbers, `LimitModel.stream`). An
     independent pilot (seeds ``seed`` onwards, ``pilot`` of them) fixes each side's stencil step (its first replica's
     `_pilot`) and the control-variate coefficients (`_coefficients`); the ``replicas`` production rows (the seeds after
-    it) are then independent, so their adjusted ratio's delta-method se is a plain sd / sqrt(R). The value is the ratio
+    it) are then independent, so their adjusted ratio's delta-method se is a plain sd / sqrt(R), its screen read as
+    normal (`KAPPA_SAMPLING_NORMAL`). The value is the ratio
     of the step-Richardson-extrapolated means at 2V. Neither the width limit's particle bias nor the step term is
     bounded or included, and no particle-expansion or step-remainder premise is used. Undetermined where the limit
     refuses a run, a production stencil mean or the estimate is not positive, or a side's kappa is not bounded away from
-    0 by its t-quantile Monte Carlo term."""
+    0 by its t-quantile Monte Carlo term, or the limit does not run a model (`_unrun`)."""
     if replicas < 2 or pilot < 1:
         raise ValueError("the standard error needs at least two replicas and the step a pilot")
+    if virtual < 1:
+        raise ValueError(f"virtual {virtual}: the estimate runs at 2V, so V of at least 1")
     sides, settings = ((source, g), (target, h)), (betas, batch, seq_len, data)
+    for model in (source, target):
+        probe(model.graph, model.shape.base, batch, seq_len, data, torch.Generator())   # its laws fit
+        if unrun := _unrun(model):
+            return Undetermined(unrun)
     try:
         x, c, steps, stated = _rows(sides, optimizer, settings, 2 * virtual, range(seed, seed + pilot), (None, None))
         kept, beta = _coefficients(x, c)
@@ -948,7 +969,8 @@ def estimate(source, target, g: str, h: str, optimizer, *, betas: tuple[float, f
         return Undetermined(f"the limit refuses: {e}")
     if value <= 0:
         return Undetermined(f"the ratio estimate {value:.4g} is not positive")
-    return Estimate(value, _se(psi), replicas, pilot, tuple(dict.fromkeys((*stated, *more, KAPPA_LIMIT_READOUT))))
+    return Estimate(value, _se(psi), len(kept),
+                    tuple(dict.fromkeys((*stated, *more, KAPPA_LIMIT_READOUT, KAPPA_SAMPLING_NORMAL))))
 
 
 def first_steps(model, optimizer, *, betas: tuple[float, float], batch: int, seq_len: int, data: DataLaw,
@@ -967,12 +989,8 @@ def first_steps(model, optimizer, *, betas: tuple[float, float], batch: int, seq
     probe(model.graph, model.shape.base, batch, seq_len, data, torch.Generator())   # its laws fit
     groups = [name for name, rule in model.rules.items()
               if rule.status is Status.STEPPED and (groups is None or name in groups)]
-    unrun = ["the model carries no derivation"] if model.derivation is None else []
-    unrun += [f"the model's {name} is not what the limit runs" for name, differs in (
-        ("unit scaling", model.unit), ("init law", model.init_law is not InitLaw.GAUSSIAN),
-        ("base std", bool(model.base_std))) if differs]
-    if unrun:
-        return {h: Undetermined(f"the limit does not run this model: {'; '.join(unrun)}") for h in groups}
+    if unrun := _unrun(model):
+        return {h: Undetermined(unrun) for h in groups}
     found = {}
     for h in groups:
         try:

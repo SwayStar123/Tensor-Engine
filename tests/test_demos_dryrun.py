@@ -1099,7 +1099,7 @@ def test_arm_d_radius_is_the_largest_log_box_inside_the_regret_budget():
 
 
 def test_arm_d_tolerance_passes_inside_tau_and_blocks_outside_naming_the_replica_count():
-    """A converted ratio passes iff its estimated band's log half-width is within τ: just inside passes, just outside
+    """A converted ratio passes iff its estimated band's farthest endpoint from r is within τ: just inside passes, just outside
     blocks with `arm_d.replicas`' count; a smaller τ blocks what the export's upper limit passes; a blocked tolerance
     is reported beside a refused α̂."""
     inside = _export(scale=2.0, relative_se=_relative_se(arm_d.RADIUS * (1 - 1e-9)))

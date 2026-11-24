@@ -217,8 +217,8 @@ Ranges over the laws:
 
 The release's arm (d) (`experiments/release/PROTOCOL.md`; `docs/research/cross_arch_conversion.md` §6, Theorem S's
 second form) on each `plan.PAIRS` pair, A → B, Engine arm, at the proxy, with κ at init as a finite-2V estimate in the
-engine's limit (d-init) in place of a measured κ. Registered, not run: a pair runs only once its preconditions hold (below,
-generated). The committed export predates the estimate path and cannot be regenerated on a cloud VM ("κ is an
+engine's limit (d-init) in place of a measured κ. Registered, not run: a pair runs only once its preconditions hold
+(below, generated). The committed export predates the estimate path and cannot be regenerated on a cloud VM ("κ is an
 estimate"); its regeneration is unverified (`test_arm_d_inputs_are_current` xfails before comparing), so today neither
 pair fires.
 
@@ -255,9 +255,11 @@ certified κ is out of reach for the release).
     widths V/2, V, 2V cannot certify it (P410 §4, P411). Certification is future work (`docs/todo.md`).
   - The 1-sequence estimand above, and that κ at init stands for Theorem S's κ.
 - **Cost:** 2 × 24 runs per match at 2V only, for the 3 matches per pair. The hybrids' limit ops dominate, not the
-  conditioning; the referee's rough lower bound is about 8 h per hybrid replica at V/2, more at 2V. Peak memory is about
-  16 GB at 2V only once each stencil forward's retained values are freed (not done), and about 4.5× that without. The export therefore does not regenerate on a cloud VM (`tests/known_misses.py`,
-  "arm d inputs").
+  conditioning; the referee's rough lower bound is about 8 h per hybrid replica at V/2 (unmeasured at 2V, where it is
+  larger). Peak memory is about 16 GB at 2V only once each stencil forward's retained values are freed (not done), and
+  about 4.5× that without. The export therefore does not regenerate on a cloud VM (`tests/known_misses.py`, "arm d
+  inputs"). On tiny dense → GDN configs the export ran end to end (every ratio undetermined there: tiny widths
+  saturate).
 
 **Why per-group optima.** The rule S = D rests on a and on A's constants being per-group optima. With the demo's one
 global base lr on both sides, additive (Q) gives D − S = Σ_h [q_h(c*_A κ_g/κ_h) − q_h(c_a)] over the matched non-gated h
@@ -293,9 +295,10 @@ would read "fail". The arm therefore tunes each group on both variants first, as
   carry is τ = (h/2)√(κ_lcb/κ_ucb) octaves (`arm_d.radius`; the two one-sided bounds hold jointly at 0.90 under
   `verdicts.curvature_bound`'s seed model: per-seed second differences i.i.d. normal). A converted group passes iff
   every match's estimated band r ± 2 SE has its farthest endpoint from the applied r, −log₂(1 − 2 SE / r), within τ.
-  Where not, the block names the replica count that would fit (plug-in, SE ∝ 1/√R). From the export alone τ = h/2 (an upper limit); phase D rechecks at B's Engine curvature bounds
-  (`plan.arm_d_blockers`), and the analysis reports each group whose log₂(c_B,h / c*_B,h) exceeds τ. The band is an
-  estimate, so passing it does not guarantee the regret stays within Δ.
+  Where not, the block names the replica count that would fit (plug-in, SE ∝ 1/√R). From the export alone τ = h/2 (an
+  upper limit); phase D rechecks at B's Engine curvature bounds (`plan.arm_d_blockers`), and the analysis reports each
+  group whose log₂(c_B,h / c*_B,h) exceeds τ. The band is an estimate, so passing it does not guarantee the regret stays
+  within Δ.
 - **Runs on B** (phase D, `plan.arm_d_plan`; seeds `plan.ARM_D_SEEDS` = 2–4): a = B at c*_B,h; b = B zero-shot at A's
   proxy optimum, a matched group at c*_A,g of its one match (several matches: refused), an unmatched one at c*_A;
   d0 = the conversion, U at its b value; d1 = d0 times one global scalar re-tuned on B (a `plan.ARM_D_GRID`-point

@@ -428,8 +428,8 @@ def architecture_part(source, target, optimizer, *, betas: tuple[float, float], 
     graph with its derivation and rules at a shape) rendered for ``optimizer``. ``betas``, ``batch``, ``seq_len``,
     ``data``, ``replicas``, ``virtual``: the first steps' (`tp.kappa.first_steps`; the two models on the same replicas,
     paired in their ratios). A group the limit refuses gets its kappa undetermined with why; ``kappa`` False runs no
-    first steps (each undetermined, which matching treats as it does a Monte Carlo kappa: never shown equal). Matching, exposures and shares are
-    reported regardless (units interchangeable by structure: `_paired`). Loaded rules have no recorded optimizer and
+    first steps (each undetermined, which matching treats as it does a Monte Carlo kappa: never shown equal).
+    Matching, exposures and shares are reported regardless (units interchangeable by structure: `_paired`). Loaded rules have no recorded optimizer and
     are refused, as is an optimizer differing from the rules' recorded update. The optimizer must be the same object or
     have value-equal resolved descriptors."""
     source_axes, target_axes = source.graph.scaling_axes, target.graph.scaling_axes
