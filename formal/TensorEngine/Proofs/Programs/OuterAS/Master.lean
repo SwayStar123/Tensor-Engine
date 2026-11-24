@@ -166,7 +166,7 @@ theorem encoded_ae (K : ℕ) (hW : ∀ n, MeasurePreserving (W n) ν (matsLaw M 
 end GivenSpace
 
 /-- P73 Thm 1.1(ii) on the original Setup 2.6.3 space, including empty primitive families. -/
-theorem nexort_ae {M V d : ℕ} (P : PrimitiveProgram M V d) (K : ℕ)
+theorem nexort_ae_readout {M V d : ℕ} (P : PrimitiveProgram M V d) (K : ℕ)
     {S : Type*} [MeasurableSpace S] {ν : Measure S}
     {X : ∀ n, S → PrimitiveDraw M V n} (hX : ∀ n, MeasurePreserving (X n) ν (primitiveLaw M V n))
     {θ : ℕ → S → Fin d → ℝ} {c₀ : Fin d → ℝ}
@@ -202,7 +202,7 @@ theorem nexort_ae_every_coupling {M V d : ℕ} (P : PrimitiveProgram M V d) (K :
       Tendsto (fun n => P.avg f (θ n (U n ω)) (X n (U n ω))) atTop (𝓝 (P.encoded.ketAvg f c₀)) := by
   have ha (a : Fin d) := ProgramsAS.ae_tendsto_of_summable (hθ a) ν U
     (fun n => (hU n).measurable) (fun n => (hU n).map_eq)
-  apply nexort_ae P K (X := fun n ω => X n (U n ω)) (fun n => (hX n).comp (hU n))
+  apply nexort_ae_readout P K (X := fun n ω => X n (U n ω)) (fun n => (hX n).comp (hU n))
     (θ := fun n ω => θ n (U n ω))
   filter_upwards [ae_all_iff.2 ha] with ω hω
   exact tendsto_pi_nhds.2 hω
