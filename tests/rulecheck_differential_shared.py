@@ -110,7 +110,7 @@ def depth_stack_graph() -> Graph:
     g = Graph()
     d = g.dim("hidden", width=1)
     x = g.linear(g.input("x", d), d, "W")
-    g.loss(g.depth_stack(x, "stack", depth=Mono.of(depth=1)))
+    g.loss(g.depth_stack(x, "stack", depth=Mono.of(depth=1)), "sum")
     return g
 
 
@@ -250,7 +250,7 @@ def partial_depth_read_graph() -> Graph:
     d = g.dim("hidden", width=1)
     stack = g.depth_stack(g.input("stack_input", d), "stack", depth=Mono.of(depth=1))
     g.loss(g.depth_read(stack, "read", partial=g.input("partial", d), zero_init=False,
-                        positions=Mono.of(positions=Fraction(2, 3))))
+                        positions=Mono.of(positions=Fraction(2, 3))), "sum")
     return g
 
 
@@ -391,7 +391,7 @@ def routed_linear_graph(*, transpose: bool = False) -> Graph:
     else:
         op = g.linear(g.input("x", inp, encoding="dense"), (block, out), "W").producer
     op.attrs.update(support_over=block, support=Mono())
-    g.loss(op.output)
+    g.loss(op.output, "sum")
     return g
 
 
@@ -415,7 +415,7 @@ def delta_rule_variant(*, decay: str = "channel", erase: bool = True, same_qk: b
     # memory n next to a decay (its decay -> 1 regime); an erasing scan's growing memory is refused: its default
     out = g.delta_rule(q, k, v, gate, beta, "scan", memory=None if unbounded or erase else Mono.of(width=1),
                       erase=erase)
-    g.loss(out)
+    g.loss(out, "sum")
     return g
 
 

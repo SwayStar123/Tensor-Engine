@@ -256,7 +256,7 @@ def test_a_dropped_loss_invariant_parameter_exports_a_zero_init_not_an_unreached
     copies, features, channel = graph.dim("copies", width=1), graph.dim("features"), graph.dim("channel")
     vectors = graph.input("vectors", (copies, features, channel), encoding="dense")
     scores = graph.contract(vectors, vectors, over=channel, name="scores")
-    graph.loss(graph.softmax(graph.bias(scores, "score_shift", dims=(features,), param_name="shift"), "p"))
+    graph.loss(graph.softmax(graph.bias(scores, "score_shift", dims=(features,), param_name="shift"), "p"), "sum")
     derivation = derive_for(graph, ADAM)
     assert "shift" in derivation.unstepped and "shift" not in derivation.unreached | derivation.graph.params.keys()
     rules = parameterize(derivation, ADAM)
@@ -277,7 +277,7 @@ def test_derive_for_prunes_the_graph_once(monkeypatch):
     copies, features, channel = graph.dim("copies", width=1), graph.dim("features"), graph.dim("channel")
     vectors = graph.input("vectors", (copies, features, channel), encoding="dense")
     scores = graph.contract(vectors, vectors, over=channel, name="scores")
-    graph.loss(graph.softmax(graph.bias(scores, "score_shift", dims=(features,), param_name="shift"), "p"))
+    graph.loss(graph.softmax(graph.bias(scores, "score_shift", dims=(features,), param_name="shift"), "p"), "sum")
     assert "shift" in derive_for(graph, ADAM).unstepped
     assert [args[0] is graph for args in calls] == [True]
 
@@ -753,7 +753,7 @@ def test_depth_read_structure_override_provenance():
     graph = Graph()
     width = graph.dim("hidden", width=1)
     stack = graph.depth_stack(graph.input("x", width), "stack", depth=Mono.of(depth=1))
-    graph.loss(graph.depth_read(stack, "read"))
+    graph.loss(graph.depth_read(stack, "read"), "sum")
     assumptions = Assumptions(update_alignment=Structure.INDEPENDENT,
                               structures=(("read", Structure.ALIGNED),))
     derivation = derive(graph, assumptions, init_independent_of=("depth",))
@@ -839,7 +839,7 @@ def test_depth_tie_does_not_ablate_the_derived_grown_map_coherence(monkeypatch):
     width = graph.dim("hidden", width=1)
     hidden = graph.stream(graph.input("x", width), "stream", depth=Mono.of(depth=1))
     branch = graph.linear(hidden, width, "block")
-    graph.loss(graph.residual(hidden, branch, "res", scale=None))
+    graph.loss(graph.residual(hidden, branch, "res", scale=None), "sum")
     assumptions = Assumptions(depth_tied=("res",))
     derivation = derive(graph, assumptions, init_independent_of=("depth",))
     data = export_rules(derivation, parameterize(derivation, ADAM), optimizer=ADAM,
@@ -939,7 +939,7 @@ def test_depth_coherence_is_a_stated_item_of_the_export():
     graph = Graph()
     width = graph.dim("hidden", width=1)
     stream = graph.stream(graph.input("x", width), "stream", depth=Mono.of(depth=1))
-    graph.loss(graph.residual(stream, graph.linear(stream, width, "block"), "res", scale=None))
+    graph.loss(graph.residual(stream, graph.linear(stream, width, "block"), "res", scale=None), "sum")
     derivation = derive(graph, init_independent_of=("depth",))
     rules = parameterize(derivation, ADAM)
     assert rules["block"].eps == Mono.of(depth=-1)
@@ -951,7 +951,7 @@ def test_fixed_depth_graph_does_not_state_depth_coherence():
     graph = Graph()
     width = graph.dim("hidden", width=1)
     stream = graph.stream(graph.input("x", width), "stream", depth=Mono())
-    graph.loss(graph.residual(stream, graph.linear(stream, width, "block"), "res", scale=Mono()))
+    graph.loss(graph.residual(stream, graph.linear(stream, width, "block"), "res", scale=Mono()), "sum")
     derivation = derive(graph)
     assert DEPTH_COHERENCE not in derivation.stated
 

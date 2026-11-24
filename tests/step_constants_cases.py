@@ -2260,7 +2260,7 @@ def test_norm_prediction_includes_epsilon_and_layer_centring(kind):
     graph = Graph()
     d = graph.dim("d", width=1)
     output = graph.norm(graph.input("x", d), "norm", gain=False, kind=kind, eps=4.0)
-    graph.loss(output)
+    graph.loss(output, "sum")
     model = GraphModel(graph, None, {}, Shape({"d": 8}, {"width": 1.0}, {}))
     x = torch.randn(2000, 1, 8, generator=torch.Generator().manual_seed(42))
     if kind != "layer":
@@ -2274,7 +2274,7 @@ def test_parameterless_default_epsilon_uses_model_dtype_for_prediction_and_execu
     graph = Graph()
     d = graph.dim("d", width=1)
     output = graph.norm(graph.input("x", d), "norm", gain=False, default_eps=True)
-    graph.loss(output)
+    graph.loss(output, "sum")
     model = GraphModel(graph, None, {}, Shape({"d": 4}, {"width": 1.0}, {})).double()
     x = torch.full((1, 1, 4), 1e-5, dtype=torch.float64)
     executed = model(None, inputs={"x": x})[0][0].square().mean().sqrt()
@@ -2290,7 +2290,7 @@ def test_l2_prediction_matches_torch_across_dimensions_and_epsilon(dimensions, e
     graph = Graph()
     dims = tuple(graph.dim(f"d{i}", width=1) for i in range(len(dimensions)))
     output = graph.norm(graph.input("x", dims), "norm", gain=False, kind="l2", eps=eps)
-    graph.loss(output)
+    graph.loss(output, "sum")
     shape = Shape({d.name: size for d, size in zip(dims, dimensions)}, {"width": 1.0}, {})
     model = GraphModel(graph, None, {}, shape).double()
     x = torch.ones((1, 1, *dimensions), dtype=torch.float64)
@@ -2314,7 +2314,7 @@ def test_layer_norm_states_its_centring_assumption(source):
     else:
         x = graph.norm(x, "first", gain=False, kind="layer", eps=0.0)
     output = graph.norm(x, "norm", gain=False, kind="layer", eps=4.0)
-    graph.loss(output)
+    graph.loss(output, "sum")
     stated = PRIMITIVES["norm"].stated(output.producer)
     assumption = next(item for item in stated if item.name == "LayerNorm uncorrelated coordinates")
     assert "sum_{i != j} E[x_i x_j] = 0" in assumption.statement      # what `centred_mean_square` needs

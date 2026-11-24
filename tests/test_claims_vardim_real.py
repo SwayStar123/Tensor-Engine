@@ -131,7 +131,7 @@ def _graph():
     x, one = (g.input(name, scalar, encoding="dense") for name in ("x", "one"))
     z0 = g.linear(g.expand(x, (f,), "x0", new=()), t, "A")
     z1 = g.linear(g.act(g.add(z0, g.expand(one, (t,), "ones", new=()), "z0+1"), "tanh", name="x1"), f, "At", shared="A")
-    g.loss(g.linear(g.act(z1, "tanh", name="x2"), t, "A2", shared="A"))
+    g.loss(g.linear(g.act(z1, "tanh", name="x2"), t, "A2", shared="A"), "sum")
     return g
 
 

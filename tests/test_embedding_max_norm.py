@@ -243,7 +243,7 @@ def test_tracing_does_not_renormalise_the_callers_module(probe):
         return (TOKENS,)
 
     loss = (lambda out: out.square().mean()) if probe else None
-    traced = trace(build, example, (4, 8), {"tokens": "BT"}, probe_loss=loss)
+    traced = trace(build, example, (4, 8), {"tokens": "BT"}, probe_loss=loss, loss_reduction="sum")
     assert all(torch.equal(model.embed.weight.detach(), table) for model, table in zip(built, snapshot))
     assert len(snapshot) == 3          # the base build, its pair and its third (`frontend._third_value`)
     assert any("probed_effective_positions" in op.attrs for op in traced.graph.ops) is probe
@@ -336,10 +336,10 @@ def test_the_callers_table_is_unchanged_after_a_trace_that_renormalises_it(modul
         return built[-1]
 
     if rejected is None:
-        trace(build, lambda _m: inputs, (4, 8), layouts)
+        trace(build, lambda _m: inputs, (4, 8), layouts, loss_reduction="sum")
     else:
         with pytest.raises(FrontendError, match=rejected):
-            trace(build, lambda _m: inputs, (4, 8), layouts)
+            trace(build, lambda _m: inputs, (4, 8), layouts, loss_reduction="sum")
     assert all(torch.equal(next(model.parameters()).detach(), table) for model, table in zip(built, snapshot))
     assert not torch.equal(torch.embedding_renorm_(snapshot[0].clone(), TOKENS.flatten(), 0.5, 2.0), snapshot[0])
 
@@ -617,7 +617,7 @@ def test_evaluating_a_hand_written_parameterization_reports_a_binding_ball():
 def test_a_fixed_width_table_clips_at_most_a_constant_and_leaves_every_coefficient_unchanged():
     def trace_fixed(max_norm):
         return trace(lambda width: Table(width, dim=5, max_norm=max_norm), lambda _m: (TOKENS,), (4, 8),
-                     {"tokens": "BT"})
+                     {"tokens": "BT"}, loss_reduction="sum")
 
     constrained, plain = derive(trace_fixed(3.0).graph), derive(trace_fixed(None).graph)
     assert not _ball_issues(constrained) and constrained.issues == plain.issues
@@ -637,7 +637,7 @@ def test_padding_idx_row_is_renormalised_like_any_looked_up_row():
         built[-1].embed.weight.data[0] = 1.0                 # nn.Embedding zeroes the padding row
         return built[-1]
 
-    traced = trace(build, lambda _m: (TOKENS,), (4, 8), {"tokens": "BT"})
+    traced = trace(build, lambda _m: (TOKENS,), (4, 8), {"tokens": "BT"}, loss_reduction="sum")
     module = built[0]
     before, after = _engine_table_around_forward(traced, module)
     expected = before.clone()
@@ -693,7 +693,7 @@ class ViewedTable(nn.Module):
 def test_f_embedding_of_a_transposed_table_is_a_parameter_view(view):
     """A transposed table is a recorded parameter view (P0.10.1), so the lookup reads the stored parameter through its
     map and passes the default graph check."""
-    traced = trace(lambda width: ViewedTable(width, view), lambda _m: (TOKENS,), (4, 8), {"tokens": "BT"})
+    traced = trace(lambda width: ViewedTable(width, view), lambda _m: (TOKENS,), (4, 8), {"tokens": "BT"}, loss_reduction="sum")
     (lookup,) = [op for op in traced.graph.ops if op.param is not None and op.param.name == "weight"]
     assert lookup.attrs["parameter_map"].source_shape == {"transpose": (4, 7), "square transpose": (7, 7)}[view]
 

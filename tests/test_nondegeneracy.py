@@ -594,7 +594,7 @@ def test_loss_read_is_not_invariant_despite_a_normalising_consumer():
     from tensor_engine.parameterization import parameterize
 
     graph = read_graph(distinct=False)
-    graph.loss(graph.tensors["read"])
+    graph.loss(graph.tensors["read"], "sum")
     assert block_null(graph) == frozenset()
     torch.manual_seed(0)
     d = derive_for(graph, ADAM)

@@ -180,6 +180,7 @@ class Task:
     stacks: dict
     data: str
     loss: Callable = F.cross_entropy
+    loss_reduction: str = "sum"                       # how ``loss`` reduces the output's feature entries (`Graph.loss`)
     classification: bool = True
     batch_size: int = 128
     pretrained: bool = False                          # load a pretrained base (LoRA)
@@ -215,7 +216,7 @@ def trace_task(task_name: str, pretrained=None):
     task = TASKS[task_name]
     torch.manual_seed(0)
     return trace(lambda w: task.build(w, 1), task.example, task.trace_widths, task.layouts, stacks=task.stacks,
-                 pretrained=pretrained, check=task.check)
+                 pretrained=pretrained, check=task.check, loss_reduction=task.loss_reduction)
 
 
 @functools.cache

@@ -128,7 +128,7 @@ def test_entirely_undetermined_derivation_renders_its_report_without_negative_co
     graph = Graph()
     source, hidden, output = graph.dim("source", width=1), graph.dim("hidden", width=1), graph.dim("output", width=1)
     value = graph.linear(graph.input("dense", source, encoding="dense"), hidden, "cedar")
-    graph.loss(graph.linear(value, output, "willow"))
+    graph.loss(graph.linear(value, output, "willow"), "sum")
     spec = CertificateDerivation("Dense", "dense two-layer graph", lambda: derive_for(graph, SGD), SGD, UnitInit())
     _, _, targets, certificate = certify(spec)
     assert {t.target for t in targets} == {"sigma[cedar]", "mu[cedar]", "sigma[willow]", "mu[willow]"}

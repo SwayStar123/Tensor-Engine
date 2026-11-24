@@ -915,7 +915,7 @@ def test_disjoint_recorded_scale_masks_keep_multiplier_bounds_stated(n):
     for tensor, mask in zip((first, second), masks):
         tensor.producer.attrs["table_value"] = mask
         assert torch.tensor(mask, dtype=torch.float64).square().mean().item() == 0.5
-    graph.loss(second)
+    graph.loss(second, "sum")
 
     gen = torch.Generator().manual_seed(210)
     x = torch.randn(4, 1, n, generator=gen, dtype=torch.float64, requires_grad=True)

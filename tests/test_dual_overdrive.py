@@ -31,7 +31,7 @@ def _tied_head(head_scale, vocab_grows: bool = True) -> Graph:
     vocab = g.dim("vocab", width=1) if vocab_grows else g.dim("vocab")
     hidden = g.dim("hidden", width=1)
     h = g.act(g.linear(g.linear(g.input("tokens", vocab), hidden, "embed"), hidden, "W_h"), "relu", name="h")
-    g.loss(g.linear(h, vocab, "readout", shared="embed", scale=head_scale, free_axes=("width",)))
+    g.loss(g.linear(h, vocab, "readout", shared="embed", scale=head_scale, free_axes=("width",)), "sum")
     return g
 
 

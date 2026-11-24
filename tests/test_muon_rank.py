@@ -103,7 +103,7 @@ def test_shared_incomparable_use_counts_resolve_on_the_requested_ray():
     inp, out = graph.dim("in", width=1), graph.dim("out", width=1)
     x = graph.input("x", inp)
     first = graph.linear(x, out, "weight", uses=Mono.of(batch=1))
-    graph.loss(graph.linear(first, inp, "tied", shared="weight", uses=Mono.of(seq=1)))
+    graph.loss(graph.linear(first, inp, "tied", shared="weight", uses=Mono.of(seq=1)), "sum")
     with pytest.raises(DerivationError, match="parameter 'weight'.*hard use counts.*incomparable"):
         param_geometry(graph)
 

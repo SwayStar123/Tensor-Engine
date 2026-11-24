@@ -18,8 +18,8 @@ def _homogeneous_ops() -> dict:
     v = g.gain(r, "vector_gain", dims=(d,))
     m = g.feature_reduce(v, d, one, "mean", "mean", (2,), True)
     e = g.expand(v, (copies, d), "expand", new=(0,))
-    g.loss(g.linear(m, d2, "W_m"))
-    g.loss(g.linear(g.reshape(e, (g.dim("flat", width=1),), "flat"), d2, "W_e"))
+    g.loss(g.linear(m, d2, "W_m"), "sum")
+    g.loss(g.linear(g.reshape(e, (g.dim("flat", width=1),), "flat"), d2, "W_e"), "sum")
     return {op.output.name: op for op in g.ops}
 
 
@@ -99,7 +99,7 @@ def _score_bias(temperature: bool) -> Graph:
     s = g.contract(hidden, hidden, over=head_dim, name="scores")
     if temperature:
         s = g.scale(s, Mono(), "temperature")
-    g.loss(g.softmax(g.bias(s, "score_shift", dims=(heads,)), "probabilities", mask="causal"))
+    g.loss(g.softmax(g.bias(s, "score_shift", dims=(heads,)), "probabilities", mask="causal"), "sum")
     return g
 
 
@@ -235,7 +235,7 @@ def test_weight_gradient_checks_spans_only_where_a_rule_supplies_them():
     so the count is set on the derived op, which only the weight-gradient rule reads."""
     g = Graph()
     g.loss(g.linear(g.input("x", g.dim("d", width=1), encoding="dense"), g.dim("out", width=1), "W",
-                        positions=Mono.of(compression=-1)))
+                        positions=Mono.of(compression=-1)), "sum")
     derivation = derive_for(g, SGD)
     op = next(o for o in g.ops if o.output.name == "W")
     op.attrs["uses"] = Mono.of(compression=-1)

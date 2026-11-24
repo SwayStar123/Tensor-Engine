@@ -100,7 +100,7 @@ def test_generic_bases_keep_a_head_merge_whole():
     g = Graph()
     d, heads, head_dim = g.dim("d", width=1), g.dim("heads", width=1), g.dim("head_dim")
     q = g.linear(g.input("x", g.dim("in")), (heads, head_dim), "W_q")
-    g.loss(g.linear(g.reshape(q, (g.dim("merged", width=1),), "merge"), d, "W_o"))
+    g.loss(g.linear(g.reshape(q, (g.dim("merged", width=1),), "merge"), d, "W_o"), "sum")
     assert generic_bases(g)[0] == {"d": 16, "heads": 16, "head_dim": 8, "in": 8, "merged": 128}
 
 

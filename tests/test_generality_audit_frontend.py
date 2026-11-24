@@ -657,7 +657,7 @@ class _TwiceConv(nn.Module):
 
 def test_a_convolution_module_applied_twice_is_one_parameter():
     """GA2-F-7: a conv weight read by two ops is one engine parameter, as a tied linear weight is."""
-    traced = trace(_TwiceConv, lambda _: (torch.randn(2, 5, 7),), (16, 32), {"x": "BCT"})
+    traced = trace(_TwiceConv, lambda _: (torch.randn(2, 5, 7),), (16, 32), {"x": "BCT"}, loss_reduction="sum")
     reads = [(op.kind, op.param.name) for op in traced.graph.ops if op.param is not None]
     assert reads.count(("linear", "conv.weight")) == 2
     assert [name for kind, name in reads if kind == "grouped"] == ["grouped.weight"] * 2

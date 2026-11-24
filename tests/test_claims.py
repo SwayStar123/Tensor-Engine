@@ -433,7 +433,7 @@ def test_every_reader_of_a_regime_claim_states_the_regime(gradient_scale):
         g = Graph()                                 # the batched use's fan-out grows: its backward sums over it
         d_in, n, group, out = g.dim("in"), g.dim("hidden", width=1), g.dim("experts", experts=1), g.dim("out", width=1)
         h = g.grouped(g.linear(g.input("x", d_in, encoding="dense"), n, "V"), group, n, "W_e")
-        g.loss(g.grouped(h, group, out, "W_b"))
+        g.loss(g.grouped(h, group, out, "W_b"), "sum")
         return g
 
     def routed():                                   # a router on the routed experts dim, a trained V upstream

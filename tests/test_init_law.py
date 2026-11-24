@@ -317,7 +317,7 @@ def _hidden_only():
     g = Graph()
     d = g.dim("d", width=1)
     h = g.norm(g.linear(g.input("x", d), d, "W1"), "ln")
-    g.loss(g.linear(g.act(h, "relu"), d, "W2"))
+    g.loss(g.linear(g.act(h, "relu"), d, "W2"), "sum")
     return g
 
 

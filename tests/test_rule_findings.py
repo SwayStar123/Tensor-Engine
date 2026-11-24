@@ -570,7 +570,7 @@ def _radial_head_graph(radial: bool) -> Graph:
     n = g.dim("hidden", width=1)
     y = g.norm(g.linear(g.input("x", g.dim("in"), encoding="dense"), n, "W_in"), "ln")
     if radial:
-        g.loss(y)
+        g.loss(y, "sum")
     g.loss(g.linear(y, g.dim("out"), "W_out"))
     return g
 
@@ -1318,7 +1318,7 @@ def test_a_loss_on_the_concat_keeps_the_statement():
     """A path from the concat to the loss through no matrix: no consumer builds those slices (the loss sets them), so
     the reading is not decided and stays stated, with no gap reported."""
     g, y, _ = _diluted_concat()
-    g.loss(y)
+    g.loss(y, "sum")
     for optimizer in (SGD, ADAM):
         d = derive_for(g, optimizer)
         assert INPUT_PROPORTIONAL_UPDATE in d.stated

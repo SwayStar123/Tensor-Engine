@@ -186,7 +186,7 @@ class _ActivationOut(nn.Module):
 @pytest.mark.parametrize("build, message", [(_SkipActivation, "ties or pins the slot"),
                                             (_ActivationOut, "returned or loss tensor")])
 def test_an_op_constant_that_does_not_move_exactly_is_refused(build, message):
-    traced = trace(build, lambda m: (torch.randn(4, 16),), (32, 64), {"x": "BF"})
+    traced = trace(build, lambda m: (torch.randn(4, 16),), (32, 64), {"x": "BF"}, loss_reduction="sum")
     d = derive_for(traced.graph, ADAM)
     rules = parameterize(d, ADAM, UnitInit())
     with pytest.raises(DerivationError, match=message):

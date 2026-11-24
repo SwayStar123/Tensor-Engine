@@ -507,7 +507,7 @@ def _with_divisor(make, builder: str, overrides: dict) -> Graph:
     read = {id(t) for op in graph.ops for t in op.inputs} | {id(t) for t in graph.loss_inputs}
     for t in replaced[0]:
         if id(t) not in read:
-            graph.loss(t)
+            graph.loss(t, "sum")
     return graph
 
 

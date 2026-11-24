@@ -732,7 +732,7 @@ def _quarter_stream(width: int, step: int, read):
 def test_a_source_reaching_one_operand_within_the_budget_is_undetermined_for_both():
     """W_e's lineage reaches the last quarter only after the budget, its parity at once: the product of the quarters
     is found (constants reject) whichever its lineage has reached."""
-    graph = _quarter_stream(128, 1, lambda g, quarter: g.loss(g.mul(quarter(1), quarter(4), "prod")))
+    graph = _quarter_stream(128, 1, lambda g, quarter: g.loss(g.mul(quarter(1), quarter(4), "prod"), "sum"))
     with provenance.memoized({}):
         found = {c.op: c for c in correlated_operands(graph)[0]}
         assert set(provenance.init_provenance(graph).lineage["x4"]) == set()     # W_e not reached by lineage
@@ -762,7 +762,7 @@ def test_a_lineage_fed_through_a_transposed_use_is_undetermined_off_the_stream()
     def read(g, quarter):
         hf = g.tensors["ln_f"]
         x = g.linear(g.linear(g.input("other", g.dims["vocab"]), hf.dims[0], "W_o"), hf.dims[0], "Wz")
-        g.loss(g.linear(hf, hf.dims[0], "u", shared="Wz"))
+        g.loss(g.linear(hf, hf.dims[0], "u", shared="Wz"), "sum")
         y = g.linear(x, hf.dims[0], "y", shared="Wz", parameter_transpose=True)
         q = quarter(1).dims[0]
         y1, y4 = (g.slice(y, (q,), f"y{i}", select={0: (Fraction(i - 1, 4), Fraction(i, 4))}) for i in (1, 4))
@@ -778,7 +778,7 @@ def test_an_even_product_of_a_stream_reading_an_unsettled_source_is_undetermined
     reads W_e through the stream (found, constants reject), as it does once W_e reaches both quarters."""
     def read(g, quarter):
         x3, x4 = quarter(3), quarter(4)
-        g.loss(g.mul(g.mul(x3, x3, "x3sq"), g.mul(x4, x4, "x4sq"), "prod"))
+        g.loss(g.mul(g.mul(x3, x3, "x3sq"), g.mul(x4, x4, "x4sq"), "prod"), "sum")
     graph = _quarter_stream(128, 1, read)
     with provenance.memoized({}):
         found = {c.op: c for c in correlated_operands(graph)[0]}
@@ -1048,7 +1048,7 @@ def test_a_sum_over_pretrained_operands_is_coherent_naming_them(kind):
     x = g.linear(g.input("tokens", vocab), d, "embed")
     a, b = g.linear(x, d, "A"), g.linear(x, d, "B")
     if kind == "delta_rule":
-        g.loss(g.delta_rule(a, b, g.linear(x, d, "V"), None, None, "scan"))
+        g.loss(g.delta_rule(a, b, g.linear(x, d, "V"), None, None, "scan"), "sum")
         subject = "q and k"
     else:
         g.loss(g.mix(a, b, d, "sum"))

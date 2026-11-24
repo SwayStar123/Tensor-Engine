@@ -184,7 +184,7 @@ def _pool_op():
     d, block = g.dim("d", width=1), g.dim("block", compression=1)
     x = g.input("x", d, encoding="dense")
     out = g.pool(x, g.input("z", d, encoding="dense"), block, "pooled")
-    g.loss(out)
+    g.loss(out, "sum")
     return out.producer
 
 

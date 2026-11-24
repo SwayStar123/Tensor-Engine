@@ -611,7 +611,7 @@ def test_softmax_shift_is_an_invariance_cut(mask):
     features, heads, head_dim = graph.dim("features"), graph.dim("heads", width=1), graph.dim("head_dim")
     hidden = graph.linear(graph.input("x", features, encoding="dense"), (heads, head_dim), "hidden")
     shifted = graph.bias(graph.contract(hidden, hidden, over=head_dim, name="scores"), "score_shift", dims=(heads,))
-    graph.loss(graph.softmax(shifted, "probabilities", mask=mask))
+    graph.loss(graph.softmax(shifted, "probabilities", mask=mask), "sum")
     assert check(graph).reasons == {"score_shift__0": (Cut("invariant", "softmax 'probabilities'@0"),)}
 
 

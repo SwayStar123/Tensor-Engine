@@ -183,7 +183,7 @@ def test_a_gradient_free_pretrained_parameter_was_never_trained():
     g = Graph()
     d = g.dim("d", width=1)
     h = g.stop_gradient(g.linear(g.input("x", d, encoding="dense"), d, "W_cut"), "h_cut")
-    g.loss(g.linear(g.linear(h, d, "W"), d, "W_out"))
+    g.loss(g.linear(g.linear(h, d, "W"), d, "W_out"), "sum")
     g.freeze("W_cut", pretrained=True)
     # cut by the structure alone, so decided rather than stated: the message names the cut
     message = (r"pretrained W_cut: trainable but unstepped \(its gradient is cut by the graph's structure\): "

@@ -457,7 +457,7 @@ def _uses() -> Graph:
     """x -> u -> v -> w -> loss: the uses the fake steps name."""
     g = Graph()
     n = g.dim("hidden", width=1)
-    g.loss(g.linear(g.linear(g.linear(g.input("x", n), n, "u"), n, "v"), n, "w"))
+    g.loss(g.linear(g.linear(g.linear(g.input("x", n), n, "u"), n, "v"), n, "w"), "sum")
     return g
 
 

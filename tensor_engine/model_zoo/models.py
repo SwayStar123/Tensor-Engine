@@ -217,7 +217,7 @@ def attention_block(output: str = "plain", unit: bool = False, grow: str = "head
     if unit:
         g.require_unit(o)
     h = g.add(h, g.linear(o, d, "W_o"), "res")
-    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"), "sum")
     return g
 
 

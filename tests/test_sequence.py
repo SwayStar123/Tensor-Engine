@@ -771,7 +771,7 @@ def _headed_lookup_attention(normed_over_heads: bool) -> Graph:
                over=(heads, d) if normed_over_heads else (d,))
     q, k, v = (g.linear(h, hd, f"W_{c}", over=(d,)) for c in "qkv")
     o = g.attend(g.softmax(g.contract(q, k, over=hd, name="scores", scale=None), "probs"), v, "attn")
-    g.loss(g.linear(g.reshape(o, (g.dim("merged", width=2),), "merge"), vocab, "unembed"))
+    g.loss(g.linear(g.reshape(o, (g.dim("merged", width=2),), "merge"), vocab, "unembed"), "sum")
     return g
 
 
@@ -807,7 +807,7 @@ def test_a_falling_read_leaves_the_eps_of_norms_downstream_uncertified():
     read, and the upper-bound issue says the norm downstream is not certified where it falls."""
     g = _normed_attention(False, N(1), features=1)
     o = g.tensors["o"]
-    g.loss(g.norm(g.reshape(o, (g.dim("hn", width=1),), "merged"), "o_norm"))
+    g.loss(g.norm(g.reshape(o, (g.dim("hn", width=1),), "merged"), "o_norm"), "sum")
     d = derive_for(g, ADAM)
     (issue,) = d.issues
     assert d.eps_crossovers() == set() and issue.endswith(

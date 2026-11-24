@@ -60,7 +60,7 @@ def test_deepseek_balances_class_rows_and_lookup_columns_at_growing_vocab(tied):
     classes, width = graph.dim("classes", vocab=1), graph.dim("width", width=1)
     x = graph.linear(graph.input("ids", classes), width, "table")
     x = graph.linear(graph.linear(x, classes, "intermediate"), width, "hidden")
-    graph.loss(graph.linear(x, classes, "logits", shared="table" if tied else None))
+    graph.loss(graph.linear(x, classes, "logits", shared="table" if tied else None), "sum")
     geometry = param_geometry(graph)
     assert {name for name, p in graph.params.items() if is_class_readout(p, geometry[name])} == (
         {"table"} if tied else {"logits"})

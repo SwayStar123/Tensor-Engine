@@ -782,7 +782,7 @@ def test_a_parameter_with_two_exposures_raises():
     values = g.grouped(g.act(g.grouped(x, experts, ff, "expert_up"), "relu", "hidden"), experts, d, "expert_down")
     tied = g.linear(x, experts, "router_dense", shared="router")
     g.loss(g.add(g.route(scores, values, experts, g.dim("top", base_size=3), "routed"), g.linear(tied, d, "readout"),
-                 "out"))
+                 "out"), "sum")
     with pytest.raises(DerivationError, match="router: parameter uses have different data exposures"):
         lint(g, sizes=EXPERT_SIZES)
 

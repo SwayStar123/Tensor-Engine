@@ -698,7 +698,7 @@ def test_a_weight_reaching_the_other_operand_through_the_stream_keeps_the_produc
     keys = graph.linear(x, k, "Wk")
     score = graph.contract(graph.linear(graph.norm(h, "ln"), k, "Wq"), keys, k, "score", scale=None)
     out = graph.residual(h, graph.linear(keys, d, "Wwrite"), "res", scale=None)
-    graph.loss(graph.linear(graph.norm(out, "lnf"), d, "head"))
+    graph.loss(graph.linear(graph.norm(out, "lnf"), d, "head"), "sum")
     graph.loss(score)
     if tied:
         graph.tie_depth("Wk", "Wq", "Wwrite", "ln")

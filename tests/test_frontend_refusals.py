@@ -139,7 +139,7 @@ def test_a_fixed_projection_of_a_frozen_value_is_refused_for_its_derived_scale()
 
 
 def test_a_fixed_projection_of_an_input_traces_as_a_new_input():
-    traced = trace(lambda width: _FrozenFourier(width, project=False), TOKENS, (8, 16), {"x": "BTF"}, check=False)
+    traced = trace(lambda width: _FrozenFourier(width, project=False), TOKENS, (8, 16), {"x": "BTF"}, check=False, loss_reduction="sum")
     assert [t.name for t in traced.graph.tensors.values() if t.producer is None] == ["x", "matmul"]
     assert (traced.graph.tensors["matmul"].encoding, traced.graph.tensors["matmul"].origin) == ("dense", "fixed_map")
 
@@ -210,7 +210,7 @@ def test_an_input_layout_letter_must_name_a_role(layout):
 
 @pytest.mark.parametrize("layout", ["BTF", "BSF", "BDF", "BHF", "BWC"])
 def test_every_documented_position_letter_traces_a_position_axis(layout):
-    traced = trace(lambda width: _Block(width, lambda m, q, k: q), TOKENS, (8, 16), {"x": layout})
+    traced = trace(lambda width: _Block(width, lambda m, q, k: q), TOKENS, (8, 16), {"x": layout}, loss_reduction="sum")
     assert traced.graph.tensors["x"].dims[0].base_size == 8
     assert list(traced.graph.position_extents) == [("x", 1)]
 

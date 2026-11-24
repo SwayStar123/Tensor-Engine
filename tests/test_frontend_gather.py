@@ -492,7 +492,7 @@ def test_a_slice_by_a_runtime_extent_executes_at_other_extents():
         def forward(self, x):
             return self.proj(x)[:, :x.shape[1] // 2]
 
-    traced = trace(Halved, TOKENS, (8, 16), {"x": "BTF"})
+    traced = trace(Halved, TOKENS, (8, 16), {"x": "BTF"}, loss_reduction="sum")
     for positions in (6, 7):
         _check_at(Halved(8), (torch.randn(2, positions, 3),), traced)
 

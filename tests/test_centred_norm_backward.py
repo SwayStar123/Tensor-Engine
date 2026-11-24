@@ -301,7 +301,7 @@ def test_single_entry_centred_norm_is_a_structural_zero(kind, gain, groups):
 def test_backward_attainment_of_a_growing_statistic_needs_no_count(kind):
     g = Graph()
     x = g.input("x", g.dim("d", width=1))
-    g.loss(g.norm(x, "norm", gain=False, kind=kind))
+    g.loss(g.norm(x, "norm", gain=False, kind=kind), "sum")
     assert classification(g)[0] == "conditional"
     assert x not in unattained_gradients(g, rules.Assumptions(), set())[1]
 

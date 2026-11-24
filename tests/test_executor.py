@@ -331,7 +331,7 @@ def test_sliced_bias_rejects_invalid_concrete_shape_before_execution(stored, exp
     x = g.input("x", feature, encoding="dense")
     y = g.bias(x, "selected", param_name="packed_bias", param_dims=(packed,),
                param_slice=(Fraction(0), Fraction(1, 3)))
-    g.loss(y)
+    g.loss(y, "sum")
     shape = Shape({"feature": expected, "packed": stored}, {"width": 1.0}, {})
     with pytest.raises(ValueError, match=rf"bias selected: parameter 'packed_bias'.*{message}"):
         _model(g, shape)
@@ -395,7 +395,7 @@ def test_a_feature_concat_joins_its_linked_axis_where_the_output_repeats_its_dim
     one, n, h = g.dim("one", base_size=1), g.dim("n", width=1), g.dim("h", width=1)
     x = g.input("x", one, encoding="dense")
     parts = [g.linear(x, (n, h), f"W{i}") for i in range(2)]
-    g.loss(g.concat(parts, (n, n), "joined"))
+    g.loss(g.concat(parts, (n, n), "joined"), "sum")
     d = derive_for(g, SGD)
     model = GraphModel(g, d, parameterize(d, SGD), Shape({"one": 1, "n": 8, "h": 4}, {"width": 2.0}, {})).double()
     _, recorded = model(None, record=True, inputs={"x": torch.ones(1, 1, 1, dtype=torch.float64)})
@@ -453,7 +453,7 @@ def test_a_tied_head_over_a_vocabulary_growing_with_width_adds_its_own_rows():
     vocab, d = g.dim("vocab", width=1), g.dim("d", width=1)
     s = g.stream(g.linear(g.input("tokens", vocab), d, "embed"), "s", depth=Mono.of(depth=1))
     h = g.residual(s, g.linear(g.act(g.linear(g.norm(s, "ln"), d, "W_up"), "relu", name="act"), d, "W_down"), "res")
-    g.loss(g.linear(g.norm(h, "ln_f", gain=False), vocab, "head", shared="embed", scale=None, free_axes=("width",)))
+    g.loss(g.linear(g.norm(h, "ln_f", gain=False), vocab, "head", shared="embed", scale=None, free_axes=("width",)), "sum")
     deriv = derive_for(g, ADAM)
     shape = Shape({"vocab": 64, "d": 64}, {"width": 1.0, "depth": 1.0}, {"s": 2})
     ms, model = _tied_logits_ms(g, deriv, parameterize(deriv, ADAM), shape, unit=False)
@@ -846,7 +846,7 @@ def test_a_frontend_traced_graph_runs_in_graph_model_and_the_finite_trace():
 
 def _embed_graph() -> Graph:
     g = Graph()
-    g.loss(g.linear(g.input("tokens", g.dim("vocab")), g.dim("d", width=1), "embed"))
+    g.loss(g.linear(g.input("tokens", g.dim("vocab")), g.dim("d", width=1), "embed"), "sum")
     return g
 
 

@@ -641,7 +641,7 @@ def test_dividing_by_an_upper_only_forward_term_is_stated(monkeypatch):
     fixed, width = g.dim("fixed"), g.dim("width", width=1)
     h = g.stream(g.linear(g.input("x", fixed), width, "W_in"), "stream", depth=L)
     h = g.residual(h, g.linear(h, width, "W_branch"), "res", normalized="step")
-    g.loss(g.norm(h, "read_divisor", gain=False))
+    g.loss(g.norm(h, "read_divisor", gain=False), "sum")
 
     (stated,) = [s for s in derive_for(g, ADAM).stated if s.name == "attained divisors"]
     assert "res" in stated.statement
@@ -659,7 +659,7 @@ def test_dividing_by_a_normalized_residual_without_its_side_conditions_is_stated
     h = g.stream(g.norm(g.linear(g.input("x", fixed), width, "W_in"), "n0", gain=False), "stream", depth=L)
     branch = g.norm(g.act(g.linear(h, width, "W_branch"), "relu", name="branch"), "bn", gain=False)
     h = g.residual(h, branch, "res", normalized="step")
-    g.loss(g.norm(h, "read_divisor", gain=False))
+    g.loss(g.norm(h, "read_divisor", gain=False), "sum")
     (stated,) = [s for s in derive_for(g, ADAM).stated if s.name == "attained divisors"]
     assert "res" in stated.statement
 
@@ -674,7 +674,7 @@ def test_dividing_by_an_upper_only_passthrough_term_is_stated(monkeypatch, trans
     fixed, width = g.dim("fixed"), g.dim("width", width=1)
     x = g.linear(g.input("x", fixed), width, "W")
     transformed = g.spatial_transform(x, "z", transform)
-    g.loss(g.norm(transformed, "read_divisor", gain=False))
+    g.loss(g.norm(transformed, "read_divisor", gain=False), "sum")
 
     (stated,) = [s for s in derive_for(g, ADAM).stated if s.name == "attained divisors"]
     assert "z" in stated.statement
