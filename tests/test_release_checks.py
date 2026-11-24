@@ -118,8 +118,8 @@ def _key(key: str) -> tuple:
 
 
 def _mean_squares(r, rules, uses: dict, ratio, seed, measured) -> dict:
-    """{parameter: the law's mean square (`sign_law.mean_square`)} of the ``uses`` on the init kernels of the pass
-    ``measured`` (`measure_first_step` at ``seed`` with ``rules``) records: tied to it by bit-equal gradient norms
+    """{parameter: (the law's mean square (`sign_law.mean_square`), off)} of the ``uses`` on the init kernels of the
+    pass ``measured`` (`measure_first_step` at ``seed`` with ``rules``) records: tied to it by bit-equal gradient norms
     (float64, one thread order) and the group's executed direction u (its transform, tied by the step's norm), with
     the log of u's output RMS over U's. The law's U is sign(G) on the rows whose gradient exceeds the group's eps
     somewhere; u differs by damped entries and by the rest's roundoff over eps."""
@@ -223,6 +223,8 @@ def _missed(checks: dict, underpowered: bool = True) -> dict:
     out = {}
     for key, c in checks.items():
         allowance = c.allowance if isinstance(c, LawCheck) else SMALL_SIZES
+        if isinstance(c, LawCheck) and c.undetermined is None and allowance >= SMALL_SIZES:
+            c = replace(c, undetermined=f"off sign: its executed step's bias bound {allowance:.2f} reaches SMALL_SIZES")
         if c.undetermined is not None:
             out[key] = f"undetermined ({c.undetermined.split(':')[0]})", str(c)
         elif (why := c.failure(allowance, level)) is not None:
@@ -346,7 +348,7 @@ def test_the_law_estimate_is_unbiased_under_its_premises():
 @pytest.mark.parametrize("law", ("collisions", "rank one"))
 def test_the_finite_law_statistic_passes_its_own_model_and_rejects_the_limit(law, tokens):
     """The law's own premises (Gaussian input columns, `_inputs`; Gaussian cotangents independent of them; one sign
-    step) at the first-step checks' fans and seeds, read by `law_check` at the LAW rows' allowance (0) in REPLICATIONS
+    step) at the first-step checks' fans and seeds, read by `law_check` at zero off sign (allowance 0) in REPLICATIONS
     independent runs: the law fails at most at the binomial bound of its level (this test's own false-alarm rate
     NULL_ALARM); on collisions the engine's limit reading (each step coherent from the base: the mean square grows like
     the fan squared) fails in every run (rank one makes every step coherent: there the limit differs from the law by

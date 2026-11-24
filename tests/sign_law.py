@@ -7,7 +7,7 @@ cotangents D independent of them, output i's mean-square move over the rows has 
 `mean_square` estimates mean_i A_i² from one draw, unbiased under these premises, with no free constant (fan-in at
 least MIN_FAN, else it raises); `law_check` compares it with the measured mean square."""
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 import torch
@@ -47,7 +47,7 @@ def mean_square(X: torch.Tensor, D: torch.Tensor, moved: torch.Tensor) -> float:
 
 @dataclass(frozen=True)
 class LawCheck(Check):
-    allowance: float = 0.0      # the slope's bias bound from the executed step's moves off U (`law_check`)
+    allowance: float = field(kw_only=True)     # the slope's bias bound from the executed step's moves off U
 
 
 def law_check(name: str, x, measured, law, off) -> LawCheck:
