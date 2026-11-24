@@ -5,7 +5,7 @@
   "experiments/verdicts.py": "2d629296a44b64d039bf17e5f8442c638551e8ee7313bc7b6c83e0e1d0dcf60c",
   "experiments/quantiles.py": "614c61c2647a144583fccc002522ff0a782b3736fb39eb63839f02cd75d2d091",
   "experiments/coupled_optimum.py": "bf06f2a3eab1d134aa9b3c2cfd601f4c39a47e4274dd74cfc1aa99744358d3b2",
-  "experiments/demos/plan.py": "f4e70bd66e7e8f49e071312b2d7c282b3541757c14a33b81c86be76d73cfb7e8",
+  "experiments/demos/plan.py": "5bef7b24bac63889dd5b557211401e63a103713d7f32871850c39d2a5b2c824b",
   "experiments/demos/power.py": "1df6e758157fa5b61a3d7dd758ff410c3b4e64e0be2e4ccd5e39e339f8d5e783",
   "experiments/demos/seed_design.py": "bfa1a5930e5a8fab20c4f3a703b7070806d3225ad5de7007cbb781a7397e217b",
   "experiments/release/sweep.py": "ba2334438e8df3134d0dc0f2af47bfe3963b96aec34776ed9bdb8a74b9d66611",
