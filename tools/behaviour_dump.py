@@ -530,10 +530,10 @@ def optimizer_section() -> list[str]:
 
     # every kind with default and non-default transform settings on free groups (the matrices the transform, the
     # vector its vector rule). The numbers are those the removed ChainOptimizer produced for the same runs.
-    default_settings = dict(momentum=0.95, e_left=0.25, e_right=0.25, every=10)
+    default_settings = dict(momentum=0.95, e_left="1/4", e_right="1/4", every=10)
     for kind in ("sgd", "adam", "lion", "muon", "shampoo", "soap"):
         for settings, betas in (({}, (0.9, 0.99)),
-                                ({"momentum": 0.5, "e_left": 0.5, "e_right": 0.25, "every": 2},
+                                ({"momentum": 0.5, "e_left": "1/2", "e_right": "1/4", "every": 2},
                                  (0.8, 0.95))):
             torch.manual_seed(0)
             w, w3, b = _params()
