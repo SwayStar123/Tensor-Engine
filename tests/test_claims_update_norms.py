@@ -21,6 +21,7 @@ from tensor_engine.claims import update_norms as area
 from tensor_engine.claims.core import claims_computed
 from tensor_engine.claims.update_norms import (BALANCED_RANK_ONE_SIGN, BALANCED_UNIT_ROWS, ORTHOGONAL_FULL_RANK_RMS,
                                                QK_CLIP, UNIT_RMS_RESCALE)
+from tensor_engine.errors import FirstStepRefused
 from tensor_engine.step_constants import Column, GradientLaw, Stat
 
 from tensor_engine.update_norms import Balanced, UnitRMS, clip_factor
@@ -75,6 +76,15 @@ def test_full_rank_rms_refuses_invalid_dimensions_before_reading_the_claim(rows,
         with pytest.raises(ValueError, match="positive integer rows and cols"):
             orthogonal.full_rank_rms(rows, cols)
         with pytest.raises(ValueError, match="positive integer rows and cols"):
+            transform.first_step(law, (0.9, 0.95))
+    assert computed == set()
+
+
+def test_refused_unit_rms_vector_first_step_skips_full_rank_rms():
+    transform = UnitRMS(Orthogonal(), by="shape")
+    law = GradientLaw(8, (Column(1, 1.0, 1.0),), 1.0, Stat(rms=1.0), 1.0, matrix=False)
+    with claims_computed() as computed:
+        with pytest.raises(FirstStepRefused, match="on a vector"):
             transform.first_step(law, (0.9, 0.95))
     assert computed == set()
 

@@ -101,7 +101,7 @@ theorem sde_fixed_matching_scaling_holds : sde_fixed_matching_scaling := by
   ring
 
 theorem sde_horizon_response_identity_holds : sde_horizon_response_identity := by
-  constructor
+  refine ⟨?_, ?_, ?_, ?_⟩
   · intro lr K m dl
     constructor <;> intro h <;> linarith only [h]
   · intro lr K m Gamma dl
@@ -110,10 +110,14 @@ theorem sde_horizon_response_identity_holds : sde_horizon_response_identity := b
       constructor <;> linarith only [h1, h2]
     · rintro ⟨h1, h2⟩
       constructor <;> linarith only [h1, h2]
+  · intros
+    ring
+  · intros
+    ring
 
 theorem sde_horizon_response_scaling_holds : sde_horizon_response_scaling := by
-  intro N h r dl hN
-  rw [← Real.rpow_add hN, ← Real.rpow_sub hN]
+  intro N h r dl s hN
+  rw [← Real.rpow_add hN, ← Real.rpow_sub hN, ← Real.rpow_add hN]
   congr 1
   ring
 

@@ -19,6 +19,13 @@ def integer_count(value, *, minimum: int) -> int:
     return count
 
 
+def full_rank_rms_width(rows, cols) -> float:
+    try:
+        return float(max(integer_count(rows, minimum=1), integer_count(cols, minimum=1)))
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("full-rank RMS requires positive integer rows and cols within float range") from exc
+
+
 def finite_real(value) -> Real:
     if not isinstance(value, Real) or _temporal(value):
         raise TypeError("expected a real scalar")

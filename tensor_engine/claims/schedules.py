@@ -131,12 +131,13 @@ SDE_FIXED_MATCHING = Claim(
 
 SDE_HORIZON_RESPONSE = Claim(
     name="sde_horizon_response",
-    used_by=("sde.schedule baseline lr exponent (drift-only m = u, otherwise 2 m - Gamma = h). "
-             "A derived joint match can replace the tokens power or return Undetermined"),
-    statement=("For step-count exponent K = -h, drift matching gives baseline lr = h - m + Delta. The drift-only "
-               "branch uses m = u. Joint matching also requires 2 m - Gamma = h, including for declared responses."),
+    used_by="sde.schedule (emitted lr exponent, including an asserted duration on a derived joint match)",
+    statement=("For step-count exponent K = -h, drift matching gives lr = h - m + Delta, with m = u for drift "
+               "alone. Joint matching also requires 2 m - Gamma = h. A derived joint match adds (gamma_D - matched) "
+               "times the parameter's tokens scale, with gamma_D asserted and matched the tokens power of "
+               "h - m + gain. On a unit tokens coordinate the emitted power is gamma_D - gain + Delta."),
     bounds=Bounds.EXACT,
-    terms=((("horizon", F(1)), ("response", F(-1)), ("displacement", F(1))),),
+    terms=((("horizon", F(1)), ("response", F(-1)), ("displacement", F(1)), ("duration_shift", F(1))),),
     lean_identity="""
 (∀ (lr K m dl : ℝ),
   lr + K + m = dl ↔
@@ -144,13 +145,20 @@ SDE_HORIZON_RESPONSE = Claim(
 (∀ (lr K m Gamma dl : ℝ),
   (lr + K + m = dl ∧ 2 * lr + K + Gamma = 2 * dl) ↔
     (lr = {c0_horizon} * (-K) + {c0_response} * m + {c0_displacement} * dl ∧
-      2 * m - Gamma = -K))
+      2 * m - Gamma = -K)) ∧
+(∀ (K m dl Kd md gainD gammaD tokens : ℝ),
+  {c0_horizon} * (-K) + {c0_response} * m + {c0_displacement} * dl +
+    {c0_duration_shift} * (tokens * (gammaD - (-Kd - md + gainD))) =
+    -K - m + dl + tokens * (gammaD - (-Kd - md + gainD))) ∧
+(∀ (K m dl gainD gammaD : ℝ),
+  {c0_horizon} * (-K) + {c0_response} * m + {c0_displacement} * dl +
+    {c0_duration_shift} * (gammaD - (-K - m + gainD)) = gammaD - gainD + dl)
 """,
     lean_scaling="""
-∀ (N h r dl : ℝ), 0 < N →
-  N ^ h * N ^ dl / N ^ r = N ^ ({c0_horizon} * h + {c0_response} * r + {c0_displacement} * dl)
+∀ (N h r dl s : ℝ), 0 < N →
+  N ^ h * N ^ dl / N ^ r * N ^ s =
+    N ^ ({c0_horizon} * h + {c0_response} * r + {c0_displacement} * dl + {c0_duration_shift} * s)
 """,
-    facts={},
 )
 
 SDE_DECAY_DISPLACEMENT = Claim(

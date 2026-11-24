@@ -57,9 +57,8 @@ LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Distributions.Gaussian.Rea
                                  "TensorEngine.Proofs.AdamPositions.General")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
-# Muon's executed quintic (`torch_optim.orthogonalise`), the coefficients of claims.NEWTON_SCHULZ_SPECTRAL (the Lean text
-# of `step_first_order_gain` spells them as the decimals 3.4445, -4.7750, 2.0315; a test ties both to the executed constants)
-# the iterate p^5(1) lies in this enclosure (proved in `step_first_order_gain`; the value is 0.69643640946975...)
+_NS_COEFFICIENTS = (("ns_a", Fraction(34445, 10000)), ("ns_b", Fraction(-47750, 10000)), ("ns_c", Fraction(20315, 10000)))
+# The enclosure of p^5(1) proved in `step_first_order_gain`.
 NS_FIVE_STEPS_ENCLOSURE = (Fraction(69643, 100000), Fraction(69644, 100000))
 
 
@@ -153,8 +152,7 @@ STEP_FIRST_ORDER_GAIN = ConstClaim(
 (({k_ns_lo} : ℝ) ≤ (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[5] 1 ∧
   (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[5] 1 ≤ {k_ns_hi})
 """,
-    constants=(("ns_a", Fraction(34445, 10000)), ("ns_b", Fraction(-47750, 10000)), ("ns_c", Fraction(20315, 10000)),
-               ("ns_lo", NS_FIVE_STEPS_ENCLOSURE[0]), ("ns_hi", NS_FIVE_STEPS_ENCLOSURE[1])),
+    constants=(*_NS_COEFFICIENTS, ("ns_lo", NS_FIVE_STEPS_ENCLOSURE[0]), ("ns_hi", NS_FIVE_STEPS_ENCLOSURE[1])),
 )
 
 STEP_GAIN_GAUSSIAN = ConstClaim(
@@ -491,12 +489,12 @@ QUINTIC_DIVIDED_DIFFERENCE = ConstClaim(
                "+-t "
                "the quotients; for s = t != 0 D = (P(s) + s P'(s)) / (2 s), C = (s P'(s) - P(s)) / (2 s); at 0, D = "
                "P'(0) = a^k, "
-               "C = 0. The last conjunct identifies Muon's executed polynomial as such a p (`Updates.nsPoly`, a = "
-               "3.4445, "
-               "b = -4.7750, c = 2.0315, the one `step_first_order_gain` and the Newton--Schulz identity iterate). "
+               "C = 0. The last conjunct identifies `Updates.nsPoly` with the coefficients read by "
+               "`step_first_order_gain`. "
                "The matrix derivative (Daleckii--Krein) and Stein bridge remain open (stated as `first-step "
                "coherence ratios`)."),
     terms=(),
+    constants=_NS_COEFFICIENTS,
     evaluator=quintic_divided_difference,
     bounds=Bounds.EXACT,
     lean_identity=f"""
@@ -510,7 +508,7 @@ QUINTIC_DIVIDED_DIFFERENCE = ConstClaim(
     (∀ s, s ≠ 0 → D k s s = (p^[k] s + s * deriv (p^[k]) s) / (2 * s) ∧
       C k s s = (s * deriv (p^[k]) s - p^[k] s) / (2 * s)) ∧
     (D k 0 0 = a ^ k ∧ C k 0 0 = 0 ∧ deriv (p^[k]) 0 = a ^ k)) ∧
-(∀ x : ℝ, Updates.nsPoly x = 3.4445 * x + -4.7750 * x ^ 3 + 2.0315 * x ^ 5)
+(∀ x : ℝ, Updates.nsPoly x = {{k_ns_a}} * x + {{k_ns_b}} * x ^ 3 + {{k_ns_c}} * x ^ 5)
 """,
 )
 
