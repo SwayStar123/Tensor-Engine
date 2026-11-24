@@ -54,6 +54,8 @@ _ROPE = ("undiagnosed (lead c412647d): along width the q / k gradients through r
          "exponents, at the projections and every rope intermediate")
 _VITMOE = ("undiagnosed (lead c412647d): along depth these classes' own steps move the logits like L^0.7 .. L^0.9, above the "
            "whole step's change")
+_BERT = ("undiagnosed: along width the attention scores' gradients (and so q's and k's) fall about n^-1/2 below their "
+         "derived exponents, at two fixed heads with q / k biases zero at init")
 _POST_NORM = ("undiagnosed: the post-add norm gain after a block's last add keeps lr L^0 and moves the output like L; "
               "the first branch's gradient (and so the eps sized at it) falls below its derived exponent")
 
@@ -646,7 +648,7 @@ MISSES: tuple[Miss, ...] = (
                             (("own", "blocks.0.n2.weight"), "+0.85 ± 0.006 over L = 2 .. 8 (engine 0)"),
                             (("eps", "blocks.0.f1.0.weight"), "-2.21 ± 0.079 (engine -1)"),
                             (("eps", "blocks.0.f1.2.weight"), "-1.27 ± 0.102 (engine 0)"))),
-    # tests/test_coverage_misses.py: the coverage map's (findings 2026-11-23) on the zoo Llama and P420's vitmoe
+    # tests/test_coverage_misses.py: the coverage map's (findings 2026-11-23) on the zoo Llama and P420's bert, vitmoe
     *(Miss("zoo llama rope width", (quantity, name), measured, _ROPE, "todo P0.10.2 'Coverage'")
       for quantity, name, measured in (
           ("delta", "scaled_dot_product_attention_scores", "-0.50 ± 0.036 (engine 0)"),
@@ -669,6 +671,19 @@ MISSES: tuple[Miss, ...] = (
           ("grad", "view_1", "-1.08 ± 0.078 (engine 0)"),
           ("param", "blocks.0.wk.weight", "-1.11 ± 0.076 (engine 0)"),
           ("param", "blocks.0.wq.weight", "-2.11 ± 0.055 (engine -1)"),
+      )),
+    *(Miss("bert attention width", (quantity, name), measured, _BERT, "todo P0.10.2 'Coverage'")
+      for quantity, name, measured in (
+          ("grad", "blocks.0.attn.q.bias", "-1.33 ± 0.049 (engine -0.75)"),
+          ("grad", "blocks.0.attn.q.weight", "-1.33 ± 0.049 (engine -0.75)"),
+          ("grad", "blocks.0.attn.k.weight", "-1.22 ± 0.036 (engine -0.75)"),
+          ("grad", "view", "-1.33 ± 0.049 (engine -0.75)"),
+          ("grad", "view_1", "-1.22 ± 0.036 (engine -0.75)"),
+          ("grad", "matmul", "-0.51 ± 0.036 (engine 0)"),
+          ("grad", "softmax", "-0.51 ± 0.040 (engine 0)"),
+          ("param", "blocks.0.attn.q.weight", "-1.34 ± 0.060 (engine -0.75)"),
+          ("param", "blocks.0.attn.q.bias", "-1.35 ± 0.065 (engine -0.75)"),
+          ("param", "blocks.0.attn.k.weight", "-1.29 ± 0.054 (engine -0.75)"),
       )),
     *(Miss("vitmoe depth steps", (quantity, name), measured, _VITMOE, "todo P0.10.2 'Coverage'")
       for quantity, name, measured in (
