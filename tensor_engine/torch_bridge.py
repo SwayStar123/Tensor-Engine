@@ -106,9 +106,9 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
             group["eps"] = base_eps * rule.eps.value(ratios)
         no_decay = base_weight_decay is None or rule.weight_decay is None
         group["weight_decay"] = 0.0 if no_decay else base_weight_decay * rule.weight_decay.value(ratios)
-        if not rule.gradient_coupled_l2 and group["lr"] * group["weight_decay"] >= 1:
+        if chosen and group["lr"] * group["weight_decay"] >= 1:     # the reading reads ln(1 - lr wd)
             raise DerivationError(f"{name}: lr * weight_decay = {group['lr'] * group['weight_decay']:.3g} >= 1 at these "
-                                  "sizes: decoupled decay needs 0 <= lr wd < 1 (`decay step stationarity`)")
+                                  f"sizes, outside its decay reading's run ({chosen[0].reason})")
         if base_weight_decay is not None:
             group["gradient_coupled_l2"] = rule.gradient_coupled_l2
         if optimizer is not None:
