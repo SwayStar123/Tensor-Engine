@@ -47,9 +47,22 @@ def size_read(node) -> bool:
     return key in SHAPE_READS or key == "getattr" and node.args[1] in METADATA_ATTRIBUTES
 
 
+def returns_input(module) -> bool:
+    """Whether ``module`` returns its input unchanged: nn.Identity, or a dropout that drops nothing."""
+    idle = isinstance(module, torch.nn.Dropout) and (module.p == 0 or not module.training)
+    return type(module) is torch.nn.Identity or idle
+
+
 def identity_root(node):
-    """The node an identity-method chain (dtype casts, contiguous) reads."""
-    while isinstance(node, fx.Node) and node.op == "call_method" and node.target in IDENTITY_METHODS:
+    """The node whose value ``node`` passes on unchanged: through identity methods (dtype casts, contiguous) and
+    modules returning their input (`returns_input`)."""
+    while isinstance(node, fx.Node) and node.args:
+        if node.op == "call_module" and node.graph.owning_module is not None:
+            passes = returns_input(node.graph.owning_module.get_submodule(node.target))
+        else:
+            passes = node.op == "call_method" and node.target in IDENTITY_METHODS
+        if not passes:
+            break
         node = node.args[0]
     return node
 

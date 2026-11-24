@@ -1321,7 +1321,7 @@ def test_shape_assert_uses_export_fallback_and_matches_fx_graph():
 
 def test_repeated_blocks_accepts_structurally_indexed_module_names():
     from collections import OrderedDict
-    from tensor_engine.frontend import repeated_blocks
+    from tensor_engine.frontend import _symbolic_trace, repeated_blocks
 
     class Block(nn.Module):
         def __init__(self):
@@ -1337,7 +1337,13 @@ def test_repeated_blocks_accepts_structurally_indexed_module_names():
             self.layers = nn.Sequential(OrderedDict(
                 (f"encoder_layer_{i}", Block()) for i in range(depth)))
 
-    assert repeated_blocks(Stack(1), Stack(2)) == {"layers": frozenset()}
+        def forward(self, x):
+            return self.layers(x)
+
+    def concrete(model):
+        return _symbolic_trace(model, (torch.randn(2, 4),))
+
+    assert repeated_blocks(Stack(1), Stack(2), concrete) == {"layers": frozenset()}
 
 
 class FunctionalNorms(nn.Module):
