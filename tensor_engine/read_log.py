@@ -114,6 +114,30 @@ class _Logged:
 
     __str__ = __repr__
 
+    def __lt__(self, other):
+        self._read()
+        return self._items() < other
+
+    def __le__(self, other):
+        self._read()
+        return self._items() <= other
+
+    def __gt__(self, other):
+        self._read()
+        return self._items() > other
+
+    def __ge__(self, other):
+        self._read()
+        return self._items() >= other
+
+    def __reversed__(self):
+        self._read()
+        return reversed(self._items())
+
+    def __reduce__(self):        # a copy or pickle is the plain container
+        self._read()
+        return type(self._items()), (self._items(),)
+
 
 class _Args(_Logged, tuple):
     def __new__(cls, items, note):
@@ -126,6 +150,8 @@ class _Args(_Logged, tuple):
 
 
 class _List(_Logged, list):
+    __hash__ = None
+
     def __init__(self, items, note):
         list.__init__(self, items)
         self.note = note
@@ -163,6 +189,10 @@ class _Kwargs(dict):
     popitem = property(lambda self: self._whole("popitem"))
     setdefault = property(lambda self: self._whole("setdefault"))
     copy = property(lambda self: self._whole("copy"))
+
+    def __reduce__(self):
+        self.note(list(self.keys()))
+        return dict, (dict(dict.items(self)),)
     __repr__ = __str__ = property(lambda self: self._whole("__repr__"))
 
     def items(self):
@@ -179,6 +209,21 @@ class _Kwargs(dict):
 
     def __ne__(self, other):
         return not self == other
+
+
+def _read_all(value):
+    """``value`` after logging every literal of the logging containers it holds."""
+    if isinstance(value, _Logged):
+        value._read()
+    elif isinstance(value, _Kwargs):
+        value.note(list(value.keys()))
+    if isinstance(value, (tuple, list)):
+        for item in (value._items() if isinstance(value, _Logged) else value):
+            _read_all(item)
+    elif isinstance(value, dict):
+        for item in dict.values(value):
+            _read_all(item)
+    return value
 
 
 @dataclass
@@ -221,13 +266,20 @@ class Reads:
 
     @contextlib.contextmanager
     def capturing(self, gms):
-        """Every build's nodes logging their arguments inside; the views stop logging after."""
+        """Every build's nodes logging their arguments inside (fx's C walks, `map_arg` and `map_aggregate`, logging
+        every literal of what they walk); the views stop logging after."""
         for build, gm in enumerate(gms):
             for node in gm.graph.nodes:
                 self.wrap(node, build)
+        walks = [(module, name, getattr(module, name)) for module in (fx, fx.node)
+                 for name in ("map_arg", "map_aggregate") if hasattr(module, name)]
+        for module, name, walk in walks:
+            setattr(module, name, lambda a, fn, walk=walk: walk(_read_all(a), fn))
         try:
             yield self
         finally:
+            for module, name, walk in walks:
+                setattr(module, name, walk)
             for build, gm in enumerate(gms):
                 for node in gm.graph.nodes:
                     node._args, node._kwargs = self.raw[build, node.name]

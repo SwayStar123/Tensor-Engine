@@ -2,11 +2,13 @@
 containers, so `Traced.check_forward` replays every value it consumes (the rule moves into `tools/code_check.py` with
 it)."""
 import ast
+import copy
 from pathlib import Path
 
 import pytest
+import torch.fx as fx
 
-from tensor_engine.read_log import _Args, _Kwargs, _List
+from tensor_engine.read_log import Reads, _Args, _Kwargs, _List
 
 ROOT = Path(__file__).resolve().parents[1] / "tensor_engine"
 # (file, function) -> why it may reach around the read log
@@ -75,11 +77,20 @@ SEQUENCE_READS = {"index": lambda a, plain: a.index(2.5), "count": lambda a, pla
                   "str": lambda a, plain: str(a), "list": lambda a, plain: list(a), "tuple": lambda a, plain: tuple(a),
                   "equal": lambda a, plain: a == plain((1, 2.5)), "in": lambda a, plain: 1 in a,
                   "star": lambda a, plain: (lambda *x: x)(*a), "slice": lambda a, plain: a[1:],
-                  "unpack": lambda a, plain: [first for first, _ in [a]]}
+                  "unpack": lambda a, plain: [first for first, _ in [a]], "less": lambda a, plain: a < plain((5,)),
+                  "reversed": lambda a, plain: list(reversed(a)), "copy": lambda a, plain: copy.copy(a),
+                  "map_arg": lambda a, plain: _walked(a)}
 MAPPING_READS = {"get": lambda k: k.get("a"), "item": lambda k: k["a"], "items": lambda k: list(k.items()),
                  "values": lambda k: list(k.values()), "star": lambda k: (lambda **x: x)(**k), "dict": dict,
                  "pop": lambda k: k.pop("a"), "setdefault": lambda k: k.setdefault("a", 0),
-                 "popitem": lambda k: k.popitem(), "copy": lambda k: k.copy(), "repr": repr, "equal": lambda k: k == {}}
+                 "popitem": lambda k: k.popitem(), "copy": lambda k: k.copy(), "repr": repr, "equal": lambda k: k == {},
+                 "deepcopy": copy.deepcopy, "map_arg": lambda k: _walked(k)}
+
+
+def _walked(value):
+    """fx's C walk over ``value`` inside a capture (`Reads.capturing` logs what it walks)."""
+    with Reads().capturing([]):
+        return fx.map_arg(value, lambda node: node)
 
 
 @pytest.mark.parametrize("kind, plain, read", [(kind, plain, read) for kind, plain in ((_Args, tuple), (_List, list))

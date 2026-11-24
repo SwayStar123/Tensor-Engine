@@ -2156,16 +2156,26 @@ def _deep_copy(value, memo: dict):
     return copied
 
 
-def _closures_copied(value, memo: dict):
-    """``value`` with every function it holds (in a list, tuple, dict or partial too) copied with its closure."""
+def _closures_copied(value, memo: dict, path: frozenset = frozenset()):
+    """``value`` (a deep copy's own) with every function it holds, in its lists, dicts, tuples and partials too, copied
+    once with its closure: lists and dicts updated in place, so their aliasing stays the copy's."""
+    if id(value) in path:
+        return value
+    path = path | {id(value)}
     if inspect.isfunction(value) and value.__closure__:
-        return _closure_copied(value, memo)
+        key = ("closure", id(value))
+        if key not in memo:
+            memo[key] = _closure_copied(value, memo)
+        return memo[key]
     if isinstance(value, functools.partial):
-        return functools.partial(_closures_copied(value.func, memo), *value.args, **value.keywords)
-    if type(value) in (list, tuple):
-        return type(value)(_closures_copied(item, memo) for item in value)
-    if type(value) is dict:
-        return {key: _closures_copied(item, memo) for key, item in value.items()}
+        function = _closures_copied(value.func, memo, path)
+        return value if function is value.func else functools.partial(function, *value.args, **value.keywords)
+    if type(value) in (list, dict):
+        for key, item in list(value.items() if isinstance(value, dict) else enumerate(value)):
+            value[key] = _closures_copied(item, memo, path)
+    elif type(value) is tuple:
+        items = tuple(_closures_copied(item, memo, path) for item in value)
+        return value if all(new is old for new, old in zip(items, value)) else items
     return value
 
 
