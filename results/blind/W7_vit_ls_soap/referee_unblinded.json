@@ -1,0 +1,70 @@
+{
+ "cells": [
+  {
+   "id": "patch_embed.weight:eps_init:depth",
+   "verdict": "A",
+   "correct": "-1/2",
+   "confidence": "high",
+   "measured": "-0.459 +- 0.023 (n=32), -0.513 +- 0.015 (n=128)",
+   "why": "Only the class token reaches the head, so patch_embed's gradient flows solely through L attention branches each scaled by gamma ~ 1/L, which sum incoherently at init to L^-1/2. B's 0 is the aligned (trained) value, not the first-steps value.",
+   "engine": "0",
+   "blind": "-1/2",
+   "winner": "blind"
+  },
+  {
+   "id": "patch_embed.bias:eps_init:depth",
+   "verdict": "A",
+   "correct": "-1/2",
+   "confidence": "high",
+   "measured": "-0.465 +- 0.043 (n=32), -0.510 +- 0.025 (n=128)",
+   "why": "Same backward signal as the weight: an incoherent sum of L branch paths of size 1/L gives L^-1/2 at init. The measured bias-gradient rms follows -1/2 at both widths.",
+   "engine": "0",
+   "blind": "-1/2",
+   "winner": "blind"
+  },
+  {
+   "id": "blocks.*.attn.qkv.weight:eps_init:width",
+   "verdict": "A",
+   "correct": "1/4",
+   "confidence": "high",
+   "measured": "+0.242 +- 0.027 (query-row block alone: -0.279 +- 0.054)",
+   "why": "The fused 3n x n matrix shares one L and R, so its typical singular value is set by the dominant value rows: n^-1/4 * n^1/2 = n^1/4. B's -1/4 is the query sub-block's scale, which is n^-1/2 below and does not set the spectrum.",
+   "engine": "-1/4",
+   "blind": "1/4",
+   "winner": "blind"
+  },
+  {
+   "id": "blocks.*.attn.qkv.weight:eps_trained:width",
+   "verdict": "A",
+   "correct": "1/4",
+   "confidence": "high",
+   "measured": "+0.309 +- 0.023, +0.247 +- 0.019, +0.239 +- 0.034 (three training configs)",
+   "why": "After training the value rows stay at n^1/4 and the query rows rise toward them, so the typical singular value remains n^1/4. The whole-matrix slope stays near +1/4 in every stable trained run.",
+   "engine": "-1/4",
+   "blind": "1/4",
+   "winner": "blind"
+  },
+  {
+   "id": "blocks.*.attn.qkv.bias:eps_init:width",
+   "verdict": "CONVENTION",
+   "correct": "-3/4 (value rows; -5/4 if sized on query rows)",
+   "confidence": "medium",
+   "measured": "value rows -0.761 +- 0.035; query rows -1.279 +- 0.054; all rows rms -0.761 +- 0.035",
+   "why": "At init the entrywise Adam gradient has two populations, value rows n^-3/4 and query rows n^-5/4 (key rows exactly zero), so A's open declaration is right and each claim matches one population. The -3/4 reading fits the rms scale and the trained value better, at the cost of damping query-bias steps by n^-1/2 initially.",
+   "engine": "-5/4",
+   "blind": "-3/4",
+   "winner": "convention"
+  },
+  {
+   "id": "blocks.*.attn.qkv.bias:eps_trained:width",
+   "verdict": "A",
+   "correct": "-3/4",
+   "confidence": "medium",
+   "measured": "all rows -0.660 +- 0.034, -0.688 +- 0.030, -0.689 +- 0.062; query rows -0.98 to -1.18 (pre-asymptotic)",
+   "why": "With values aligned to the backward signal and queries to keys, both row populations have gradient n^-3/4, matching the measured rms and value rows. The query rows moved from -1.28 toward -3/4 but had not converged because attention logits were still small in the runs.",
+   "engine": "-5/4",
+   "blind": "-3/4",
+   "winner": "blind"
+  }
+ ]
+}

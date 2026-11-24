@@ -1,0 +1,37 @@
+{
+ "cells": [
+  {
+   "id": "conv1.weight:init_std:width",
+   "verdict": "EQUIVALENT",
+   "correct": "family: a free (A: a=0, B: a=-1/2); init_std=a",
+   "confidence": "high",
+   "measured": "pre-BN std slope A +0.006 +- 0.002, B -0.494 +- 0.002; post-BN stem rms slope 0.000 +- 0.000 for both",
+   "why": "The bias-free stem conv feeds a training-mode BatchNorm, so its weight scale cancels exactly up to BN eps and any init exponent gives Theta(1) hidden coordinates. A and B are two members of the family (a, 1+2a, -(1+2a)); with stem BN eps set to 1e-12 their full training trajectories agree to 1e-11, and only the fixed eps=1e-5 (ratio growing like n under B) distinguishes them.",
+   "engine": "0",
+   "blind": "-1/2",
+   "winner": "equivalent"
+  },
+  {
+   "id": "conv1.weight:lr:width",
+   "verdict": "EQUIVALENT",
+   "correct": "1+2a (A: 1 with a=0; B: 0 with a=-1/2)",
+   "confidence": "high",
+   "measured": "one-step stem-output change slope: A +0.001 +- 0.016 (init), +0.034 +- 0.021 (trained); B +0.001 +- 0.016, +0.029 +- 0.017; mixed controls at init -0.998 +- 0.016 and +0.948 +- 0.016",
+   "why": "Gradient on a scale-invariant weight goes as 1/(n*c), so the relative output change per step is lr/(n*c^2) and maximal update needs lr ~ n^(1+2a); each side's lr matches its own init. Mixed pairings give slopes -1 and +1 at init, confirming the test discriminates and that both consistent pairs are right.",
+   "engine": "1",
+   "blind": "0",
+   "winner": "equivalent"
+  },
+  {
+   "id": "conv1.weight:wd:width",
+   "verdict": "EQUIVALENT",
+   "correct": "-(1+2a) (A: -1 with a=0; B: 0 with a=-1/2)",
+   "confidence": "high",
+   "measured": "trained decay/update ratio slope: A -0.034 +- 0.021, B -0.029 +- 0.017; mixed controls +0.693 +- 0.020 and +0.238 +- 0.021",
+   "why": "Decay's relative effect is lr*wd and the update's is lr/(n*c^2)=Theta(1), so wd ~ n^-(1+2a), which keeps lr*wd width-independent on both sides. The map (W, lr, wd) -> (cW, c^2 lr, wd/c^2) is an exact symmetry of heavy-ball SGD with decoupled decay through BatchNorm, so A's lack of a declared family is an omission but its cells are a valid member.",
+   "engine": "-1",
+   "blind": "0",
+   "winner": "equivalent"
+  }
+ ]
+}

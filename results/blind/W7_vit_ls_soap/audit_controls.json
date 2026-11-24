@@ -1,0 +1,19 @@
+{
+ "controls": [
+  {
+   "id": "blocks.*.ls1.gamma:init_std:depth",
+   "true": "-1",
+   "planted": "-3/2"
+  },
+  {
+   "id": "norm.bias:lr:depth",
+   "true": "0",
+   "planted": "-1/2"
+  },
+  {
+   "id": "blocks.*.norm1.weight:eps_init:width",
+   "true": "-1",
+   "planted": "-3/2"
+  }
+ ]
+}

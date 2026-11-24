@@ -1,0 +1,17 @@
+[
+ {
+  "id": "t_embedder.mlp.0.weight:init_std:heads",
+  "true": "0",
+  "planted": "-1/2"
+ },
+ {
+  "id": "blocks.*.adaLN_modulation.1.weight:lr:head_dim",
+  "true": "-1",
+  "planted": "-1/2"
+ },
+ {
+  "id": "blocks.*.attn.mha.in_proj_bias:wd:heads",
+  "true": "0",
+  "planted": "-1/2"
+ }
+]
