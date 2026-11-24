@@ -14,6 +14,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 from enum import Enum
 
+from .checks import Passed
 from .claims.credit import BRIDGES
 
 CREDITED = ("rule", "executor")
@@ -83,7 +84,7 @@ def failed(rules: Mapping, misses: Iterable[str]) -> dict:
         for c, v in rule.verification.items()}) for name, rule in rules.items()}
 
 
-def follows(given: Mapping[str, Verification] | None, rendered: Mapping[str, Verification]) -> bool:
+def follows(given: Mapping[str, Verification] | None, rendered: Mapping[str, Verification]) -> Passed:
     """Whether ``given`` is ``rendered``, or it with executed misses applied (`failed`): never a stronger level."""
     def one(g, r):
         added = g.misses[len(r.misses):]

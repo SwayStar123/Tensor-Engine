@@ -17,6 +17,7 @@ from scipy import integrate, special, stats
 from experiments import quantiles
 from experiments.looks import look_level, look_schedule
 from tensor_engine.assumptions import GAUSSIAN_DRIFT_SEEDS
+from tensor_engine.checks import Passed
 from tensor_engine.claims import DRIFT_LEVEL
 from tensor_engine.validate import t_isf
 
@@ -171,8 +172,13 @@ def drift_interval(axis, vertices, offsets, level=LEVEL):
 def drift_tost(axis, vertices, offsets, tolerance, level=LEVEL):
     """`drift_interval` and whether it shows the slope within ±``tolerance`` (TOST, each side at ``level``)."""
     record = drift_interval(axis, vertices, offsets, level)
-    low, high = record["bounds"]
-    return {**record, "fixed": -tolerance < low and high < tolerance}
+    return {**record, "fixed": within(record["bounds"], tolerance)}
+
+
+def within(bounds, tolerance) -> Passed:
+    """TOST: the (low, high) ``bounds`` lie inside ±``tolerance``."""
+    low, high = bounds
+    return bool(-tolerance < low and high < tolerance)
 
 
 @cache
@@ -419,8 +425,7 @@ def drift_verdicts(bounds, tolerance):
     """{"fixed": ``bounds`` within ±``tolerance`` (TOST), "falls": the upper bound below 0}; both False for None."""
     if bounds is None:
         return {"fixed": False, "falls": False}
-    low, high = bounds
-    return {"fixed": -tolerance < low and high < tolerance, "falls": high < 0}
+    return {"fixed": within(bounds, tolerance), "falls": bounds[1] < 0}
 
 
 JOINT_RESOLUTION = 2.0**-15    # `joint_reach`'s bound errs outward by at most this, in θ's units (octave per doubling)
@@ -591,7 +596,7 @@ def interval(d, level=LEVEL):
     return float(mean - half), float(mean + half)
 
 
-def non_inferior(losses, reference, delta):
+def non_inferior(losses, reference, delta) -> Passed:
     """``losses`` is shown not worse than ``reference`` by Δ: the paired one-sided t-test rejects mean ≥ Δ at LEVEL. A
     diverged ``losses`` seed fails; a seed where only ``reference`` diverged is dropped (`dropped`), and fewer than 2
     pairs left fail (no test)."""
@@ -607,7 +612,7 @@ def dropped(losses, reference):
     return [seed for seed in sorted(losses) if math.isfinite(losses[seed]) and not math.isfinite(reference[seed])]
 
 
-def equivalent(losses, reference, delta):
+def equivalent(losses, reference, delta) -> Passed:
     """``losses`` matches ``reference`` within Δ: two one-sided paired t-tests (TOST) reject mean ≤ −Δ and mean ≥ Δ, each
     at LEVEL. Any diverged seed fails."""
     d = differences(losses, reference)

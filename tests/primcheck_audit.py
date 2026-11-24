@@ -1,4 +1,6 @@
 """Audit checked primcheck replays and inline controls."""
+from __future__ import annotations
+
 import importlib
 import pickle
 import subprocess
@@ -67,7 +69,7 @@ def checked_witnesses(dump):
     return local_ops, covered, declarations
 
 
-def _certificate_refusal(theorem, covered):
+def certificate_refusal(theorem, covered) -> str | None:
     equation = theorem["statement"]["equation"]
     if equation["refusal"]:
         return equation["refusal"]
@@ -102,11 +104,27 @@ def _coverage(dumps):
                 if not equation or equation["lhs"] not in ops - covered:
                     continue
                 # Preserve all RHS dependencies; unknown operations must block certification.
-                if _certificate_refusal(theorem, covered) is None:
+                if certificate_refusal(theorem, covered) is None:
                     additions.add(equation["lhs"])
         if not additions:
             return ops, covered
         covered.update(additions)
+
+
+def coverage_failure(dumps) -> str | None:
+    """The coverage gate's failure: the executable ops of ``dumps`` without an observable witness or a certified
+    composition (`_coverage`), with the replay and certificate refusals of each; None when every op is covered."""
+    ops, covered = _coverage(dumps)
+    missing = sorted(ops - covered)
+    if not missing:
+        return None
+    refusals = {f"{d['name']}: {certificate_refusal(d, covered)}" for dump in dumps for d in dump["declarations"]
+                if (statement := d.get("statement")) and statement["equation"]
+                and statement["equation"]["lhs"] in missing}
+    runtime = [str(refusal) for dump in dumps for refusal in dump["observations"]["refusals"]
+               if refusal["op"] in missing]
+    return ("Executable ops without an observable primcheck witness or parametric composition:\n" + "\n".join(missing)
+            + "\nReplay refusals:\n" + "\n".join(runtime) + "\nCertificate refusals:\n" + "\n".join(sorted(refusals)))
 
 
 def _ops_modules(formal=FORMAL):

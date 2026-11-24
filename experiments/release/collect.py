@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, n
 from . import analyze
 from experiments import verdicts
 from tensor_engine.assumptions import GAUSSIAN_DRIFT_SEEDS
+from tensor_engine.checks import Passed
 from . import sweep
 from .arms import TUNED_ROLES
 from .coord import ARCHS, ARMS, LOOKS, QUANTITIES, UNSOUND_REPORTED, WIDTHS, look_schedule, on_gpu
@@ -492,7 +493,7 @@ def _tiny_runs(runs, root):
 STAGE_VARIANTS = {"2": "small", "3": "medium"}
 
 
-def _coord_passed(result):
+def coord_passed(result) -> Passed:
     """A coord JSON passes only with a passing row (or one an `UNSOUND_REPORTED` arm reports) for every arm, quantity
     and gated tensor: an incomplete file is a failed run (coord does not rerun over an existing output), not a missing
     one."""
@@ -543,7 +544,7 @@ def gate_rows(stage, root, runs, output):
             "MISSING"
             if any(row is None for row in coords)
             else (
-                "PASS" if all(_coord_passed(row) for row in coords) else "FAIL"
+                "PASS" if all(coord_passed(row) for row in coords) else "FAIL"
             )
         )
         tiny, planned = _tiny_runs(runs, root)

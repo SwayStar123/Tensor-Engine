@@ -1,6 +1,6 @@
 """`validate.use_sum_noncancellation` checks `assumptions.USE_SUM_NONCANCELLATION` on declared data and loss: its
-sign-flip null fires at the level on independent symmetric contributions and not beyond, a shared part confirms and
-cancelling uses (alternating, or odd zero-mean contributions) are not shown aligned (partial, never refuted), on the
+sign-flip null fires at the level on independent symmetric contributions in either tail and not beyond, a shared part
+confirms, odd zero-mean contributions are not shown aligned (partial) and cancelling (alternating) uses refute, on the
 shipped model and on a user's module, in its recorded layout; repeated data is pooled once; undeclared data and a
 surrogate loss are unmeasured, and the remainder is stated beside it."""
 import math
@@ -49,11 +49,12 @@ def test_the_assumption_is_checked_and_its_remainder_stated_beside_it():
     assert {USE_SUM_NONCANCELLATION, USE_SUM_NONCANCELLATION_BEYOND_SAMPLE} <= set(d.stated)
 
 
-def test_the_sign_flip_null_fires_at_the_level_on_independent_symmetric_units():
-    """The false confirmation rate under the null of the failure is within three binomial sds of the level (or below
-    it: a randomisation test is exact or conservative)."""
+@pytest.mark.parametrize("cancelling", [False, True], ids=["aligned", "cancelling"])
+def test_the_sign_flip_null_fires_at_the_level_on_independent_symmetric_units(cancelling):
+    """The false confirmation (upper tail) and false refutation (lower tail) rates under the null are each within three
+    binomial sds of the level (or below it: a randomisation test is exact or conservative)."""
     rng = np.random.default_rng(1)
-    fired = sum(coherence_p_value(_grams(rng), draws=999) <= ERROR_RATE for _ in range(TRIALS))
+    fired = sum(coherence_p_value(_grams(rng), draws=999, cancelling=cancelling) <= ERROR_RATE for _ in range(TRIALS))
     sd = math.sqrt(ERROR_RATE * (1 - ERROR_RATE) / TRIALS)
     assert ERROR_RATE / 2 <= fired / TRIALS <= ERROR_RATE + 3 * sd
 
@@ -141,9 +142,11 @@ def test_a_module_confirms_repeated_positions_in_its_layout(layout):
     assert _unit_axes(ops[0], use.grad)[0] == layout.index("B")
 
 
-def test_alternating_positions_are_not_shown_aligned():
+def test_alternating_positions_refute():
+    """Each position's contribution cancels its neighbour's: the coherence sits far in the null's lower tail."""
     found = use_sum_noncancellation(_module("alternating"))
-    assert not found.refuted and not found.unmeasured and set(found.partial) == PARAMS
+    assert set(found.refuted) == PARAMS and not found.unmeasured and not found.partial
+    assert all(why.startswith("the uses cancel on 24 examples of 3 seeds") for why in found.failures.values())
 
 
 def test_a_module_returning_its_outputs_reads_a_surrogate_loss():

@@ -1,4 +1,5 @@
 """Gate 1a.1: measured width slopes of every arm against the exponents derived for that arm, on random token batches."""
+from __future__ import annotations
 
 import argparse
 from collections import Counter
@@ -23,6 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, n
 from tensor_engine import ADAM, Mono, crossover
 from tensor_engine.assumptions import GAUSSIAN_GATE_SEEDS
 from tensor_engine.bounds import LOWER, UPPER, Bound
+from tensor_engine.checks import Fired, Passed
 from tensor_engine.claims import SPENT_LEVEL
 from tensor_engine.errors import ScaleTooComplex, UnsupportedMeasurementError
 from tensor_engine.frontend import _symbolic_trace
@@ -1049,7 +1051,7 @@ def decay_contrast(direction, power, e, ratios, seeds, side, end):
             "se": float(x.std(ddof=1) / math.sqrt(len(x))), "df": len(x) - 1}
 
 
-def decay_bound_rejects(bound, level):
+def decay_bound_rejects(bound, level) -> Passed:
     """Whether a row's decay bound (`decay_contrast`; None: no) rejects H_slow at ``level``: mean / se reaches the
     one-sided Student-t quantile (outward certified, `quantiles.t_isf`, rounded up); recorded on ``bound``."""
     if bound is None:
@@ -1219,12 +1221,12 @@ def lack_of_fit_threshold(level, p, seeds):
     return p * (seeds - 1) / (seeds - p) * float(stats.f.isf(level, p, seeds - p))
 
 
-def lack_of_fit_fails(found):
+def lack_of_fit_fails(found) -> Fired:
     """Whether a `lack_of_fit` result fails its fit's pass (`fit_passes`): a certified rejection or undetermined."""
     return found["D2_rejects"] or found["D2_undetermined"]
 
 
-def fit_passes(fit, fail_level, pass_level):
+def fit_passes(fit, fail_level, pass_level) -> Passed:
     """Whether a low-side fit's law holds: a / se reaches the one-sided Student-t quantile at ``pass_level`` (outward
     certified, `quantiles.t_isf`, rounded up to a float) and the lack-of-fit test at ``fail_level`` neither rejects nor
     is undetermined (`lack_of_fit`; each recorded on ``fit``)."""

@@ -39,6 +39,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, n
 
 from tensor_engine import validate
 from tensor_engine.bounds import LOWER, UPPER
+from tensor_engine.checks import Fired
 from tensor_engine.primitives import conformance_cases
 from tensor_engine.torch_model import Shape
 
@@ -153,7 +154,7 @@ def confirmation_kind(screened: Finding, found: Finding | None) -> str | None:
     return "diverged" if found.verdict == screened.verdict == "diverged" else None
 
 
-def confirms(screened: Finding, found: Finding | None) -> bool:
+def confirms(screened: Finding, found: Finding | None) -> Fired:
     return confirmation_kind(screened, found) is not None
 
 

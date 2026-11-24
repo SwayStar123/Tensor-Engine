@@ -391,8 +391,6 @@ class ConformanceCase:
         graph = self.graph()
         checks = conformance(graph, optimizer, axis, **dict(self.kwargs))
         got, expected = measured(checks), expected_quantities(graph)
-        if not expected:
-            raise ValueError("a conformance case must have at least one expected quantity")
         if got != expected:
             raise ValueError(f"missing {expected - got}, unexpected {got - expected}")
         return expect(checks, self.deviations(), axis)
@@ -2606,15 +2604,17 @@ def _use_grams(found: GradientPass, name: str, ops) -> list[np.ndarray] | str:
     return grams or "its gradient is zero at every unit read"
 
 
-def coherence_p_value(grams: Sequence, draws: int = NULL_DRAWS) -> float:
+def coherence_p_value(grams: Sequence, draws: int = NULL_DRAWS, cancelling: bool = False) -> float:
     """The one-sided p-value of the pooled coherence sum_b 1' G_b 1 / sum_b tr G_b of per-example Gram matrices
-    ``grams`` (positively aligned units raise it) under independent sign flips of every unit, the randomisation null
-    of independent sign-symmetric contributions (the trace is invariant; `_p_value`)."""
+    ``grams`` (positively aligned units raise it; with ``cancelling``, of its lower tail: cancelling units lower it)
+    under independent sign flips of every unit, the randomisation null of independent sign-symmetric contributions (the
+    trace is invariant; `_p_value`)."""
     grams = [np.asarray(g, dtype=np.float64) for g in grams]
+    sign = -1.0 if cancelling else 1.0
 
     def draw(rng, n):
-        return sum(((signs := rng.choice((-1.0, 1.0), (n, len(g)))) @ g * signs).sum(-1) for g in grams)
-    return _p_value(sum(g.sum() for g in grams), draw, sum(len(g) for g in grams), draws)
+        return sign * sum(((signs := rng.choice((-1.0, 1.0), (n, len(g)))) @ g * signs).sum(-1) for g in grams)
+    return _p_value(sign * sum(g.sum() for g in grams), draw, sum(len(g) for g in grams), draws)
 
 
 def use_sum_noncancellation(model: ShippedModel | UserModule, *, seeds: int = 3,
@@ -2622,10 +2622,11 @@ def use_sum_noncancellation(model: ShippedModel | UserModule, *, seeds: int = 3,
     """`assumptions.USE_SUM_NONCANCELLATION` checked at init: per parameter stating it, its gradient split per example
     into its units' contributions (`_use_grams`), pooled over the examples of the seeds whose data differ, against
     independent sign-symmetric units (`coherence_p_value`); margin level / p, `ERROR_RATE` split over the parameters
-    read. Where that null is not rejected the alignment is not shown at these seeds (partial), not refuted: a
-    coherent part below the test's power reads the same. The contributions' law is the data's and the loss's (random
-    targets cancel): read only where inputs and targets are declared data and the loss is the user's
-    (`model.surrogate`). A parameter with one unit per example sums nothing at the base build: unmeasured."""
+    read. Units cancelling beyond that null (its lower tail below the level) refute, margin p / level; where neither
+    tail rejects it the alignment is not shown at these seeds (partial): a coherent part below the test's power reads
+    the same. The contributions' law is the data's and the loss's (random targets cancel): read only where inputs and
+    targets are declared data and the loss is the user's (`model.surrogate`). A parameter with one unit per example
+    sums nothing at the base build: unmeasured."""
     if seeds < 1:
         raise ValueError(f"use_sum_noncancellation reads the gradients of at least 1 seed, not {seeds}")
     d = model.derivation
@@ -2655,14 +2656,18 @@ def use_sum_noncancellation(model: ShippedModel | UserModule, *, seeds: int = 3,
     read = [name for name in params if name not in unmeasured]
     level = ERROR_RATE / max(len(read), 1)
     draws = max(NULL_DRAWS, math.ceil(20 / level))      # its smallest p well below the level
-    margins, partial = {}, {}
+    margins, partial, failures = {}, {}, {}
     for name in read:
+        sample = f"{len(grams[name])} examples of {len(pooled)} seeds with distinct data"
+        if (low := coherence_p_value(grams[name], draws, cancelling=True)) < level:
+            margins[name] = (low / level,)
+            failures[name] = f"the uses cancel on {sample}: p = {low:.3g} below the level {level:.3g}"
+            continue
         p = coherence_p_value(grams[name], draws)
         margins[name] = (max(level / p, 1.0),)
         if p > level:
-            partial[name] = (f"alignment not shown on {len(grams[name])} examples of {len(pooled)} seeds with "
-                             f"distinct data: p = {p:.3g} above the level {level:.3g}")
-    return CheckReading(margins, unmeasured, partial)
+            partial[name] = f"alignment not shown on {sample}: p = {p:.3g} above the level {level:.3g}"
+    return CheckReading(margins, unmeasured, partial, failures)
 
 
 use_sum_noncancellation.checks = CHECKS[use_sum_noncancellation.__name__]

@@ -41,6 +41,7 @@ from scipy.stats import t as student
 
 from tensor_engine import validate
 from tensor_engine.bounds import UPPER
+from tensor_engine.checks import Fired
 from tensor_engine.primitives import conformance_cases
 from tensor_engine.solve import derive_for
 
@@ -404,7 +405,7 @@ def admitted(runs: int, alpha: float = ALPHA, level: float = 0.9) -> int:
     return int(binom.ppf(level, runs, alpha))
 
 
-def fires(gate: Gate, stats: Iterable[SlopeStat]) -> bool:
+def fires(gate: Gate, stats: Iterable[SlopeStat]) -> Fired:
     return any(v.verdict in FIRES for v in gate.judge(stats))
 
 

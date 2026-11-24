@@ -1192,7 +1192,7 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     stack_members: dict[str, tuple[str, ...]] = {}
     for a in axes:
         repeated = repeated_blocks(built[None], built[a])
-        order = _validate_stack_connections(built[None], built[a], repeated) if repeated else {}
+        order = _check_stack_connections(built[None], built[a], repeated) if repeated else {}
         for prefix in repeated:
             if axes[a][0] != 1:
                 raise FrontendError(f"depth axis {a!r}: trace one block per stack (base value 1, not {axes[a][0]})")
@@ -2775,7 +2775,7 @@ def repeated_blocks(base: nn.Module, deeper: nn.Module) -> dict[str, frozenset[s
     return found
 
 
-def _validate_stack_connections(base, deeper, outside):
+def _check_stack_connections(base, deeper, outside):
     """Collapse sequential block calls and compare the surrounding connections and returns; each stack's blocks in the
     deeper build's execution order."""
     signatures, order = [], {}
@@ -2979,7 +2979,7 @@ class _Builder:
     # ----- helpers ------------------------------------------------------------------------------
     def exponents(self, values) -> dict[str, Fraction]:
         """Exponent along each axis from a quantity's value in each build (base first): read from the axis's pair and
-        checked at its third build (integers up to one rounding, `_rounds_power_law`; scalars exactly, or as an exact power of a `rounded_extents` integer)."""
+        checked at its third build (`_check_third_build`)."""
         base, out = values[0], {}
         for k, (axis, values_along) in enumerate(self.axes.items()):
             pair, third = values[1 + k], values[self.third_builds[axis]]
@@ -2988,25 +2988,32 @@ class _Builder:
             if any(v == 0 or (v < 0) != (base < 0) for v in (base, pair, third)):
                 raise FrontendError(f"{self.current_node}: cannot scale quantities that vanish or change sign: "
                                     f"{values}")
-            ratio, third_ratio = values_along[1] / values_along[0], values_along[2] / values_along[0]
+            ratio = values_along[1] / values_along[0]
             exponent = _exponent_reading(pair / base, ratio)
             if not math.isclose(ratio ** float(exponent), pair / base, rel_tol=1e-6):
                 raise FrontendError(f"{self.current_node}: {values} is not a power law along {axis} (e.g. a logarithm "
                                     "of a size)")
-            triple = (base, pair, third)
-            if all(isinstance(v, numbers.Integral) for v in triple):
-                fits = _rounds_power_law(triple, values_along, exponent)
-            else:                          # or c * v**p of a rounded extent v, p read from the two pairs
-                fits = math.isclose(third_ratio ** float(exponent), third / base, rel_tol=1e-6) or any(
-                    math.isclose((v[2] / v[0]) ** (math.log(pair / base) / math.log(v[1] / v[0])), third / base,
-                                 rel_tol=1e-6) for v in self.rounded_extents[axis])
-            if not fits:                   # the pair reads a power law the third build is off
-                raise FrontendError(f"{self.current_node}: values {triple} at {axis} = {values_along} are not one "
-                                    f"power law: the pair reads {axis}^{exponent}, which the third build does not "
-                                    "continue (e.g. a clamped size)")
+            self._check_third_build(axis, (base, pair, third), exponent)
             if pair != base:
                 out[axis] = exponent
         return out
+
+    def _check_third_build(self, axis: str, triple: tuple, exponent: Fraction) -> None:
+        """Raise unless ``axis``'s third build continues the power law ``exponent`` its pair reads from ``triple``
+        (values at base, pair, third): integers up to one rounding, scalars exactly or as an exact power of a
+        `rounded_extents` integer."""
+        (base, pair, third), values_along = triple, self.axes[axis]
+        if all(isinstance(v, numbers.Integral) for v in triple):
+            fits = _rounds_power_law(triple, values_along, exponent)
+        else:                          # or c * v**p of a rounded extent v, p read from the two pairs
+            third_ratio = values_along[2] / values_along[0]
+            fits = math.isclose(third_ratio ** float(exponent), third / base, rel_tol=1e-6) or any(
+                math.isclose((v[2] / v[0]) ** (math.log(pair / base) / math.log(v[1] / v[0])), third / base,
+                             rel_tol=1e-6) for v in self.rounded_extents[axis])
+        if not fits:
+            raise FrontendError(f"{self.current_node}: values {triple} at {axis} = {values_along} are not one "
+                                f"power law: the pair reads {axis}^{exponent}, which the third build does not "
+                                "continue (e.g. a clamped size)")
 
     @functools.cached_property
     def rounded_extents(self) -> dict[str, set[tuple[int, int, int]]]:

@@ -21,6 +21,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
 
 from tensor_engine import lineage, provenance
+from tensor_engine.checks import Fired
 from tensor_engine.primitives import bias, feature_reduce, norm
 from tensor_engine.primitives.base import Primitive
 
@@ -398,7 +399,7 @@ def predictions(recipe: Recipe, optimizer) -> dict | str:
         return type(e).__name__
 
 
-def changed(name: str, recipe: Recipe, optimizer) -> bool:
+def changed(name: str, recipe: Recipe, optimizer) -> Fired:
     """Whether the plant of control ``name`` changes the recipe's derivation (a refusal on one side counts)."""
     from . import understate
     before = predictions(recipe, optimizer)

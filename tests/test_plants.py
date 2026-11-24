@@ -37,7 +37,16 @@ VERDICT = re.compile(r"\b(Fired|Passed|CheckReading|Check|ModuleConformance|Reco
 NAMED = re.compile(r"^_?check")
 
 # found by the rules above but deciding nothing: why
-NOT_CHECKS: dict[str, str] = {}
+NOT_CHECKS: dict[str, str] = {
+    "tensor_engine.frontend:stack_block": "the stack block a path belongs to, or None",
+    "tensor_engine.frontend:_Builder.stack_of": "the stack a node belongs to, or None",
+    "tensor_engine.frontend:_Builder.shared_source": "the layout tensor whose gradient several consumers sum, or None",
+    "tensor_engine.frontend:_Builder.added_table": "the fixed table added on the way to a tensor, or None",
+    "tensor_engine.parameterization:Gauge.multiplier": "abstract: its only raise is NotImplementedError",
+    "tensor_engine.validate:n_tests": "counts a gate's tests",
+    "tensor_engine.validate:measured": "the measured (quantity, name) pairs; `ConformanceCase.measure` decides",
+    "tensor_engine.validate:ShippedModel.surrogate": "None by construction: a shipped model's loss is the user's",
+}
 
 PLANTS: dict[str, Plant] = merged(*(importlib.import_module(f"tests.plants.{info.name}").PLANTS
                                     for info in pkgutil.iter_modules(tests.plants.__path__)))
@@ -117,6 +126,23 @@ def entered(code):
         mon.free_tool_id(tool)
 
 
+def raise_sites(check) -> dict[int, int]:
+    """Every source line of a `raise` in ``check``'s own body: the line its raise starts on."""
+    lines, first = inspect.getsourcelines(check)
+    return {line: node.lineno + first - 1 for node in ast.walk(ast.parse(textwrap.dedent("".join(lines))))
+            if isinstance(node, ast.Raise) for line in range(node.lineno + first - 1, node.end_lineno + first)}
+
+
+def _site(check, error: BaseException) -> int | None:
+    """The raise of ``check``'s own that ``error`` left it from (None: from a callee)."""
+    tb, line = error.__traceback__, None
+    while tb is not None:
+        if tb.tb_frame.f_code is check.__code__:
+            line = tb.tb_lineno
+        tb = tb.tb_next
+    return raise_sites(check).get(line)
+
+
 def _run(check, case) -> tuple[object, BaseException | None]:
     with entered(check.__code__) as calls:
         try:
@@ -128,9 +154,10 @@ def _run(check, case) -> tuple[object, BaseException | None]:
     return verdict, error
 
 
-def problems(check, plant: Plant) -> list[str]:
-    """What is wrong with ``plant`` as ``check``'s plant: empty when its fault fires and its clean case is silent."""
-    found = []
+def problems(check, plant: Plant) -> tuple[list[str], int | None]:
+    """What is wrong with ``plant`` as ``check``'s plant (empty when its fault fires and its clean case is silent), and
+    the raise of ``check``'s own its fault left from."""
+    found, site = [], None
     for case, fire in ((plant.fault, True), (plant.clean, False)):
         try:
             verdict, error = _run(check, case)
@@ -140,6 +167,8 @@ def problems(check, plant: Plant) -> list[str]:
         if plant.raises is not None:
             if fire and not isinstance(error, plant.raises):
                 found.append(f"fault did not raise {plant.raises.__name__} (raised {error!r})")
+            elif fire:
+                site = _site(check, error)
             if not fire and error is not None:
                 found.append(f"clean case raised {error!r}")
             continue
@@ -153,6 +182,22 @@ def problems(check, plant: Plant) -> list[str]:
             found.append(f"{'fault stayed silent' if fire else 'clean case fired'}: {verdict!r}"[:500])
         elif not fire and isinstance(verdict, CheckReading) and not verdict.confirmed:
             found.append(f"clean reading not confirmed: {verdict!r}"[:500])
+    return found, site
+
+
+def plants_of(key: str) -> tuple[Plant, ...]:
+    return PLANTS[key] if isinstance(PLANTS[key], tuple) else (PLANTS[key],)
+
+
+def check_problems(check, plants: tuple[Plant, ...]) -> list[str]:
+    """Every plant's problems; a guard's faults (``raises``) must also reach every raise of its own body."""
+    found, reached = [], set()
+    for plant in plants:
+        wrong, site = problems(check, plant)
+        found += wrong
+        reached.add(site)
+    if any(plant.raises for plant in plants) and (unplanted := sorted(set(raise_sites(check).values()) - reached)):
+        found.append(f"raises at lines {unplanted} of {inspect.getsourcefile(check)} have no planted fault")
     return found
 
 
@@ -170,23 +215,36 @@ def test_every_check_module_has_a_check():
     assert {key.partition(":")[0] for key in discovered()} == set(CHECK_MODULES)
 
 
-@pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * plant.slow)
-                                 for key, plant in sorted(PLANTS.items())])
-def test_the_plant_fires_and_the_clean_case_is_silent(key):
-    assert not (found := problems(discovered()[key], PLANTS[key])), found
+@pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants_of(key)))
+                                 for key in sorted(PLANTS)])
+def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+    assert not (found := check_problems(discovered()[key], plants_of(key))), found
 
 
 def _sign(x: float) -> str | None:
     return "negative" if not x >= 0 else None
 
 
+def _guard(x: float) -> None:
+    if x < 0:
+        raise ValueError("negative")
+    if x > 1:
+        raise ValueError("above one")
+
+
 def test_the_harness_fails_a_plant_that_never_reaches_its_check_or_never_fires():
-    """Negative controls of `problems`: each broken plant of `_sign` is reported, a working one is not."""
-    assert problems(_sign, Plant(lambda: _sign(-1.0), lambda: _sign(1.0))) == []
-    assert problems(_sign, Plant(lambda: _sign(float("nan")), lambda: _sign(0.0))) == []
+    """Negative controls of `check_problems`: each broken plant is reported, a working one is not."""
+    assert check_problems(_sign, (Plant(lambda: _sign(-1.0), lambda: _sign(1.0)),)) == []
+    assert check_problems(_sign, (Plant(lambda: _sign(float("nan")), lambda: _sign(0.0)),)) == []
     for broken in (Plant(lambda: "negative", lambda: _sign(1.0)),        # never reaches the check
                    Plant(lambda: _sign(1.0), lambda: _sign(1.0)),         # fault silent
                    Plant(lambda: _sign(-1.0), lambda: _sign(-1.0)),       # clean case fires
                    Plant(lambda: _sign(-1.0), lambda: _sign(1.0), fired=lambda v: float("nan")),
                    Plant(lambda: _sign(-1.0), lambda: _sign(1.0), raises=ValueError)):
-        assert problems(_sign, broken), broken
+        assert check_problems(_sign, (broken,)), broken
+
+
+def test_the_harness_fails_a_guard_whose_faults_miss_one_of_its_raises():
+    below, above = (Plant(lambda x=x: _guard(x), lambda: _guard(0.5), raises=ValueError) for x in (-1.0, 2.0))
+    assert check_problems(_guard, (below, above)) == []
+    assert "have no planted fault" in check_problems(_guard, (below,))[0]

@@ -350,8 +350,12 @@ class BranchRecorder:
         """A function's name without its ``<locals>`` markers (the AST owner and `co_qualname` agree on the rest)."""
         return name.replace(".<locals>", "")
 
-    def missing(self) -> list[Arm]:
-        return [arm for arm, taken in self.arms() if not taken]
+
+def unreviewed(arms: list[tuple[Arm, bool]], reviewed) -> str | None:
+    """The coverage gate's failure: each arm of ``arms`` (`BranchRecorder.arms`) not taken and whose key is not in
+    ``reviewed``, with its key; None when every arm ran or is reviewed."""
+    missing = sorted((arm for arm, taken in arms if not taken and arm.key not in reviewed), key=lambda arm: arm.key)
+    return "\n".join(f"  {arm}\n    key = {arm.key}" for arm in missing) or None
 
 
 _current: BranchRecorder | None = None
