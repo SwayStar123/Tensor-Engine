@@ -25,7 +25,7 @@ from __future__ import annotations
 import itertools
 import math
 from copy import deepcopy
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field, fields, is_dataclass, replace
 from fractions import Fraction
 from contextlib import contextmanager
 from functools import cache, cached_property, partial
@@ -43,12 +43,14 @@ from .assumptions import (BOUNDED_RADIAL_SHARE, CHECKS, DENSE_GRADIENT_SUPPORT, 
                           FIXED_NORM_GROUP_ENTRIES, NORM_EPS_DOMINANCE, SPREAD_ATTENTION, UNCORRELATED_COPY_GRADIENTS,
                           UNIFORM_IDS, UNREACHED_PARAMETER, USE_SUM_NONCANCELLATION, GradientScale, Stated)
 from .bounds import LOWER, UPPER, Bound, bounds, rank_one_lifts
-from .calculus import Optimizer
+from .calculus import (BLOCK_SECOND_MOMENT, CAPPED_RANK_GRADIENT, FULL_RANK_GRADIENT, RANK_ONE_GRADIENT, Optimizer,
+                       Transform)
 from .errors import UnsupportedMeasurementError
 from .exponents import ONE, Mono, is_mono
 from .init_law import InitLaw
 from .lipschitz import feature_axes, features_last, layout_of
 from .liveness import Liveness, Unexecuted, executed, liveness
+from .newton_schulz import NEWTON_SCHULZ_LINEAR_GAIN, ORTHOGONAL_LINEAR_BRANCH, ROW_BLOCK_SATURATION
 from .onset import gradient_tracked, onset
 from .param_geometry import LOOKUP_ENCODINGS, ParamGeometry, is_lookup_input
 from .parameterization import Gauge, MultiplierFree, parameterize
@@ -63,6 +65,7 @@ from .solve import Derivation, _buffered_updates, derive_for, evaluate_resolved,
 from .torch_model import AxisRatios, GraphModel, Shape, _Params, param_groups
 from .torch_ops import selection_chooser
 from .torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
+from .update_norms import DENSE_RANK_ONE_FACTOR
 from .frontend import (_MULTIPLIERS, _symbolic_trace, child_path, original_parameter_name, set_multiplier_values,
                        stack_member, stack_stream, stream_inputs)
 from .fused_reference import REFERENCES
@@ -1682,6 +1685,7 @@ class ShippedModel:
     init_law: InitLaw | str = InitLaw.GAUSSIAN
     inputs_are_data: bool = False
     inputs_read = "drawn inputs (standard normal dense entries, ids i.i.d. from the data law)"     # named by a refutation
+    transposed = frozenset()    # engine parameters stored as (fan-in, fan-out): none, its layout is the engine's
 
     def _base_build(self) -> tuple[dict, Mapping] | str:
         """(each dim's base size, each block's base depth), or why there is no base build."""
@@ -1800,6 +1804,11 @@ class ShippedModel:
         from ``data``)."""
         return None
 
+    def transform(self, name: str):
+        """The transform parameter ``name``'s updates run (`Optimizer.transform_for`)."""
+        r = self.derivation.params[name]
+        return self.optimizer.transform_for(r.param, r.geometry)
+
     def predicted_rms(self, seq: int, batch: int) -> dict:
         """`GraphModel.predicted_rms` at the base build (read after `executions` found one)."""
         base, base_depth = self._base_build()
@@ -1826,6 +1835,14 @@ class UserModule:
     inputs_read = "the module's example inputs"
 
     undeclared = ShippedModel.undeclared
+
+    @property
+    def transposed(self) -> set[str]:
+        return self.traced.transposed
+
+    def transform(self, name: str):
+        """The transform parameter ``name``'s updates run, as its rule records (`Rule.update`)."""
+        return self.rules[name].update[0]
 
     def surrogate(self) -> str | None:
         """Why the loss a `GradientPass` backpropagates (`_ModuleRecorder.loss`: the returned values' mean) is not the
@@ -2265,10 +2282,26 @@ def _deciding(required: int, missing: int, rate: float, level: float, read: int)
 
 
 def dense_gradient_support(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
-    """`assumptions.DENSE_GRADIENT_SUPPORT` checked at init: per parameter stating it, the coordinates of its stored
+    """`assumptions.DENSE_GRADIENT_SUPPORT` checked at init (`_dense_support`)."""
+    return _dense_support(model, DENSE_GRADIENT_SUPPORT, seeds, first_seed)
+
+
+dense_gradient_support.checks = CHECKS[dense_gradient_support.__name__]
+
+
+def block_second_moment(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
+    """`calculus.BLOCK_SECOND_MOMENT` checked at init: each Adam-mini block's coordinates, as `_dense_support`."""
+    return _dense_support(model, BLOCK_SECOND_MOMENT, seeds, first_seed)
+
+
+block_second_moment.checks = CHECKS[block_second_moment.__name__]
+
+
+def _dense_support(model: ShippedModel | UserModule, stated: Stated, seeds: int, first_seed: int) -> CheckReading:
+    """``stated`` read as a dense gradient support at init: per parameter stating it, the coordinates of its stored
     copies witnessed nonzero at some seed (`_support`) must cover the required ones. Law-free: a witness stands against
     a structural zero under every input law; a seed whose dense inputs hold exact zeros (`_zero_inputs`) is read only
-    where they are declared data, a zero there being possibly the data's (`DENSE_GRADIENT_SUPPORT_BEYOND_SAMPLE`). A
+    where they are declared data, a zero there being possibly the data's (``stated``'s remainder). A
     refutation needs a proof: liveness (`Liveness.proved`: the derived demand, or an exact invariance) shows
     coordinates dead on the same build (`model.live`), which refutes whatever the seeds showed, its margin the share
     not proved dead. Coordinates zero at every seed with no proof are partial: within chance under the null that every
@@ -2279,7 +2312,7 @@ def dense_gradient_support(model: ShippedModel | UserModule, *, seeds: int = 3, 
     zero-initialised read on its way to the loss, `onset`) is unmeasured."""
     from .torch_ops import ENCODINGS
     d = model.derivation
-    stating = sorted(name for name, items in d.param_stated.items() if DENSE_GRADIENT_SUPPORT in items)
+    stating = sorted(name for name, items in d.param_stated.items() if stated in items)
     first = onset(d.graph, strict=False).update
     unmeasured = {name: f"its gradient is structurally zero at init (`onset`: first update at step {first.get(name)})"
                   for name in stating if first.get(name) != 1}
@@ -2378,9 +2411,6 @@ def _proof(live: Liveness | str | None, name: str) -> tuple[int, int, str] | Non
     return sum(dead.values()), total, (f"liveness proves {sum(dead.values())} of {total} coordinates dead ({key}: "
                                        + "; ".join(str(cut) for cut in live.reasons.get(key, ())) + ")"
                                        + (f"; assumes: {EXACT_CANCELLATION.name}" if cancelled else ""))
-
-
-dense_gradient_support.checks = CHECKS[dense_gradient_support.__name__]
 
 
 def radial_floor(entries: int, dtype: torch.dtype) -> float:
@@ -3148,6 +3178,324 @@ def regular_parameter_map(model: ShippedModel | UserModule, *, seed: int = 0) ->
 
 
 regular_parameter_map.checks = CHECKS[regular_parameter_map.__name__]
+
+
+def loss_reads_all(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
+    """`liveness.LOSS_READS_ALL` checked at init: per loss input and returned tensor (by its producer), the finite
+    entries of its returned instance (the producer's last execution) witnessed with a nonzero loss gradient at some
+    seed: nonzero in float64 and within its own size of the float32 pass's (`_support`'s witness); margin the share
+    witnessed. The loss is the declared one, so a gradient at its rounding is an entry it does not read; on a module's
+    surrogate loss (`model.surrogate`) unmeasured."""
+    graph = model.derivation.graph
+    ops = list(dict.fromkeys(t.producer for t in (*graph.loss_inputs, *graph.return_inputs) if t.producer is not None))
+    why = model.surrogate()
+    unmeasured = {} if why is None else {op.output.name: why for op in ops}
+    ops = [op for op in ops if op.output.name not in unmeasured]
+    read: dict = {}         # op -> (its finite entries, those witnessed) at some seed
+    for seed in range(first_seed, first_seed + seeds) if ops else ():
+        passes = [model.gradients(ops, (), seed, dtype) for dtype in (torch.float64, torch.float32)]
+        for op in ops:
+            name = op.output.name
+            if name in unmeasured:
+                continue
+            if why := next((p.uses[op] or "it is not executed" for p in passes
+                            if isinstance(p.uses[op], str) or not p.uses[op]), None):
+                unmeasured[name] = why
+                continue
+            high, low = (p.uses[op][-1] for p in passes)
+            if high.grad is None or low.grad is None:
+                unmeasured[name] = "no loss gradient reaches its returned instance"
+                continue
+            with torch.no_grad():
+                finite = torch.isfinite(high.run(list(high.inputs)))
+            seen = finite & ((low.grad.to(high.grad.dtype) - high.grad).abs() < high.grad.abs())
+            before = read.get(op, (torch.zeros_like(finite), torch.zeros_like(finite)))
+            read[op] = (before[0] | finite, before[1] | seen)
+    margins, failures = {}, {}
+    for op, (finite, seen) in read.items():
+        if op.output.name in unmeasured:
+            continue
+        total, missing = int(finite.sum()), int((finite & ~seen).sum())
+        margins[op.output.name] = ((total - missing) / total,) if total else ()
+        if missing:
+            at = tuple((finite & ~seen).nonzero()[0].tolist())
+            failures[op.output.name] = (f"{missing} of {total} finite entries carry no loss gradient above their "
+                                        f"rounding at any seed (first: {at})")
+    return CheckReading(margins, unmeasured, failures=failures)
+
+
+loss_reads_all.checks = CHECKS[loss_reads_all.__name__]
+
+
+# ----- the gradient's rank and spectrum at init (`calculus.FULL_RANK_GRADIENT` and its kin) --------------------------
+
+def _matrix(model: ShippedModel | UserModule, name: str, label: str, stored: torch.Tensor) -> torch.Tensor | str:
+    """Stored copy ``label`` of matrix parameter ``name``'s gradient ``stored`` as its (fan-out, fan-in) matrix, or why
+    it is not read as one."""
+    param = model.derivation.graph.params[name]
+    if param.group_dims:
+        return "a stack of member matrices: each member's outer-product terms are not counted"
+    if name in model.transposed:
+        return stored.T if stored.dim() == 2 else f"{label}: stored transposed in {stored.dim()} axes"
+    if stored.dim() != len(param.shape):
+        return f"{label}: its {stored.dim()} stored axes are not the parameter's {len(param.shape)}"
+    return stored.reshape(math.prod(stored.shape[:len(param.out_dims)]), -1)
+
+
+def _gradient_matrices(model, name: str, passes: Sequence[GradientPass]) -> list[tuple] | str:
+    """Per stored copy of parameter ``name``: (its label, its gradient matrix (`_matrix`, float64) in each of
+    ``passes``), or why none is read."""
+    copies = [found.stored[name] for found in passes]
+    if why := next((c for c in copies if isinstance(c, str)), None):
+        return why
+    out = []
+    for found in zip(*copies):
+        label = found[0][0]
+        if any(leaf.grad is None for _, leaf in found):
+            return f"no gradient reached {label}"
+        matrices = [_matrix(model, name, label, leaf.grad.detach().double()) for _, leaf in found]
+        if why := next((m for m in matrices if isinstance(m, str)), None):
+            return why
+        out.append((label, *matrices))
+    return out
+
+
+def _input_rows(op, x: torch.Tensor) -> torch.Tensor:
+    """One use's executed input ``x`` as the inputs of its outer-product terms, one per row: an id per entry, else
+    its features' entries per lead position."""
+    if not x.is_floating_point():
+        return x.reshape(-1, 1)
+    return x.reshape(-1, math.prod(x.shape[x.dim() - len(op.inputs[0].dims):]))
+
+
+def _distinct_terms(found: GradientPass, name: str, ops) -> dict[str, int] | str:
+    """Per stored copy of parameter ``name``: the distinct inputs of the outer-product terms its gradient sums over its
+    uses by ``ops`` (`_input_rows` of each use reaching the copy; terms of one input sum to one), or why they are not
+    counted (a use whose terms are not one per input row: `input_set.further_uses`)."""
+    from .input_set import further_uses
+    rows: dict[str, dict] = {label: {} for label, _ in found.stored[name]}     # label -> row width -> input rows
+    for op in ops:
+        if not of(op).applies_matrix or len(op.inputs) != 1 or further_uses(op) != []:
+            return f"{op.output.name}: its use's outer-product terms are not one per input row"
+        if isinstance(uses := found.uses[op], str):
+            return uses
+        for use in uses:
+            if use.grad is None:
+                continue
+            x = _input_rows(op, use.inputs[0])
+            for label, grad in zip(rows, found.contribution(name, use)):
+                if grad.any():
+                    rows[label].setdefault(x.shape[1], []).append(x)
+    return {label: sum(len(torch.unique(torch.cat(xs), dim=0)) for xs in widths.values())
+            for label, widths in rows.items()}
+
+
+def _rounding_ratios(high: torch.Tensor, low: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    """(``high``'s singular values (the float64 pass's), each one's distance to ``low``'s (the float32 pass's) over
+    itself, inf at an exact zero): below 1 it is witnessed nonzero; an analytically zero one holds only its pass's
+    rounding, ~2^29 times larger in float32 (`_support`'s witness, on singular values)."""
+    s = torch.linalg.svdvals(high)
+    return s, torch.where(s > 0, (torch.linalg.svdvals(low) - s).abs() / s, math.inf)
+
+
+def _spectrum_unread(model: ShippedModel | UserModule, stating: Sequence[str]) -> dict[str, str]:
+    """Per parameter of ``stating`` whose gradient's spectrum is not the loss's at init, why (`_spectrum_check`)."""
+    if (why := model.surrogate()) is not None:
+        return dict.fromkeys(stating, why)
+    first = onset(model.derivation.graph, strict=False).update
+    return {name: f"its gradient is structurally zero at init (`onset`: first update at step {first.get(name)})"
+            for name in stating if first.get(name) != 1}
+
+
+def _spectrum_check(model: ShippedModel | UserModule, stated: Stated, seeds: int, first_seed: int, read: Callable,
+                    terms: bool = False) -> CheckReading:
+    """``stated`` checked at init per parameter stating it: each seed's gradient matrices of its stored copies in
+    float64 and float32 (`_gradient_matrices`) read by ``read(name, copies, counted)`` to a (margin, failure) or why
+    it is unmeasured; ``counted``: with ``terms``, each copy's distinct input rows (`_distinct_terms`), else None. The
+    spectrum is the loss's backward's: on a module's surrogate loss (`model.surrogate`) unmeasured, as is a parameter
+    whose gradient the graph zeroes at init (`onset`)."""
+    d = model.derivation
+    stating = sorted(name for name, items in d.param_stated.items() if stated in items)
+    unmeasured = _spectrum_unread(model, stating)
+    params = [name for name in stating if name not in unmeasured]
+    ops = {name: param_uses(d.graph, name) for name in params} if terms else {}
+    margins: dict[str, list[float]] = {name: [] for name in params}
+    failures = {}
+    for seed in range(first_seed, first_seed + seeds) if params else ():
+        passes = [model.gradients([op for found in ops.values() for op in found], params, seed, torch.float64),
+                  model.gradients([], params, seed, torch.float32)]
+        for name in params:
+            if name in unmeasured:
+                continue
+            copies = _gradient_matrices(model, name, passes)
+            counted = _distinct_terms(passes[0], name, ops[name]) if terms and not isinstance(copies, str) else None
+            reading = next((r for r in (copies, counted) if isinstance(r, str)), None) or read(name, copies, counted)
+            if isinstance(reading, str):
+                unmeasured[name] = reading
+                continue
+            margin, why = reading
+            margins[name].append(margin)
+            if not margin >= 1:
+                failures.setdefault(name, why)
+    return CheckReading({name: tuple(found) for name, found in margins.items() if name not in unmeasured},
+                        unmeasured, failures=failures)
+
+
+def _rank_reach(full: bool) -> Callable:
+    """The reading of a gradient reaching its counted rank: min(fan_in, fan_out) (``full``; unmeasured where its
+    distinct input rows T fall below the fans, the premise's R >= fans not instantiated), else min(T, fans); margin
+    the singular values witnessed (`_rounding_ratios`) over it."""
+    def read(name, copies, counted):
+        worst = (math.inf, "")
+        for label, high, low in copies:
+            fans, t = min(high.shape), counted[label]
+            if full and t < fans:
+                return (f"{label}: {t} distinct input rows per step at the base build, below its fans' {fans}: "
+                        "the full rank is out of reach there")
+            need = fans if full else min(t, fans)
+            if not need:
+                return f"{label}: no outer-product term reaches it"
+            seen = int((_rounding_ratios(high, low)[1] < 1).sum())
+            worst = min(worst, (seen / need, f"{label}: {seen} of its counted rank {need} singular values above "
+                                             "their rounding"), key=lambda m: m[0])
+        return worst
+    return read
+
+
+def full_rank_gradient(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
+    """`calculus.FULL_RANK_GRADIENT` checked at init (`_rank_reach`)."""
+    return _spectrum_check(model, FULL_RANK_GRADIENT, seeds, first_seed, _rank_reach(True), terms=True)
+
+
+full_rank_gradient.checks = CHECKS[full_rank_gradient.__name__]
+
+
+def capped_rank_gradient(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
+    """`calculus.CAPPED_RANK_GRADIENT` checked at init (`_rank_reach`): a cap's base value is unspecified, so the
+    reading is the largest counted rank the executed counts allow."""
+    return _spectrum_check(model, CAPPED_RANK_GRADIENT, seeds, first_seed, _rank_reach(False), terms=True)
+
+
+capped_rank_gradient.checks = CHECKS[capped_rank_gradient.__name__]
+
+
+def _second_at_floor(name, copies, counted):
+    """Margin: the second singular value's rounding ratio (`_rounding_ratios`), at least 1 at its floor."""
+    ratios = [(ratio[1].item() if len(ratio) > 1 else math.inf, label)
+              for label, high, low in copies for ratio in [_rounding_ratios(high, low)[1]]]
+    margin, label = min(ratios)
+    return margin, f"{label}: its second singular value is {1 / margin:.3g} x its distance to the float32 pass's"
+
+
+def rank_one_gradient(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
+    """`calculus.RANK_ONE_GRADIENT` checked at init (`_second_at_floor`)."""
+    return _spectrum_check(model, RANK_ONE_GRADIENT, seeds, first_seed, _second_at_floor)
+
+
+rank_one_gradient.checks = CHECKS[rank_one_gradient.__name__]
+
+
+def _stating(transform, stated: Stated):
+    """The innermost transform ``transform`` holds (itself included) whose assumptions include ``stated``."""
+    for f in fields(transform) if is_dataclass(transform) else ():
+        inner = getattr(transform, f.name)
+        if isinstance(inner, Transform) and stated in inner.assumes:
+            return _stating(inner, stated)
+    return transform
+
+
+def _factor_margins(copies, tau: float, side: str) -> tuple[float, str] | str:
+    """The smaller of `DENSE_RANK_ONE_FACTOR`'s two margins over ``copies`` of a rank-one gradient a b^T (the leading
+    singular pair, the float32 pass's aligned to it): the share of the last-normalised factor's entries witnessed
+    nonzero (`_support`'s witness), and the other factor's smallest entry over tau x its mean magnitude; or why the
+    gradient has no such factors (its second singular value witnessed, `_rounding_ratios`)."""
+    found = []
+    for label, high, low in copies:
+        (u, s, vh), (ul, sl, vhl) = torch.linalg.svd(high), torch.linalg.svd(low)
+        if len(s) > 1 and (sl[1] - s[1]).abs() < s[1]:
+            return f"{label}: not rank one at the base build ({RANK_ONE_GRADIENT.name}): no factors a b^T to read"
+        sign = torch.sign(u[:, 0] @ ul[:, 0])
+        a, b, a_low, b_low = u[:, 0] * s[0], vh[0], ul[:, 0] * sl[0] * sign, vhl[0] * sign
+        (last, last_low), other = ((b, b_low), a) if side == "in" else ((a, a_low), b)
+        kept = int(((last_low - last).abs() < last.abs()).sum())
+        smallest = (other.abs().min() / (tau * other.abs().mean())).item()
+        found += [(kept / len(last), f"{label}: {len(last) - kept} of {len(last)} entries of its last-normalised "
+                                     "factor at their rounding"),
+                  (smallest, f"{label}: its other factor's smallest entry is {smallest:.3g} x tau x its mean")]
+    return min(found, key=lambda m: m[0])
+
+
+def dense_rank_one_factor(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
+    """`update_norms.DENSE_RANK_ONE_FACTOR` checked at init (`_factor_margins`), at the tau and side of the transform
+    stating it."""
+    def read(name, copies, counted):
+        owner = _stating(model.transform(name), DENSE_RANK_ONE_FACTOR)
+        return _factor_margins(copies, owner.tau, owner.side)
+    return _spectrum_check(model, DENSE_RANK_ONE_FACTOR, seeds, first_seed, read)
+
+
+dense_rank_one_factor.checks = CHECKS[dense_rank_one_factor.__name__]
+
+
+def _linear_margin(name, copies, counted):
+    """Margin: a^-K over the largest Frobenius-normalised singular value s_1 / ||G||_F (at least 1 / sqrt(r))."""
+    found = [((torch.linalg.matrix_norm(high) / torch.linalg.matrix_norm(high, 2)).item() / NEWTON_SCHULZ_LINEAR_GAIN,
+              label) for label, high, _ in copies]
+    margin, label = min(found)
+    return margin, (f"{label}: s_1 / ||G||_F = {1 / (margin * NEWTON_SCHULZ_LINEAR_GAIN):.3g}, above a^-K = "
+                    f"{1 / NEWTON_SCHULZ_LINEAR_GAIN:.3g}")
+
+
+def orthogonal_linear_branch(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
+    """`newton_schulz.ORTHOGONAL_LINEAR_BRANCH` checked at init (`_linear_margin`): it holds only where the counted
+    rank exceeds a^(2K), so on a base build below that it refutes by arithmetic, which is the reading."""
+    return _spectrum_check(model, ORTHOGONAL_LINEAR_BRANCH, seeds, first_seed, _linear_margin)
+
+
+orthogonal_linear_branch.checks = CHECKS[orthogonal_linear_branch.__name__]
+
+
+def _slice_rows(graph, name: str, rows: int) -> dict[str, range] | str:
+    """Per row slice of parameter ``name`` (by its reader, `parts.slices_of`), its rows of the ``rows`` of a stored
+    copy's matrix: the reader's selected range of the coordinates its path carries from the parameter's one out dim
+    (as `parts.split` reads them), or why they are not located."""
+    from .parts import slices_of
+    param, found = graph.params[name], {}
+    for part in (p for p in slices_of(graph).parts.values() if p.param == name):
+        reader = graph.tensors[part.reader].producer
+        if len(param.out_dims) != 1 or tuple(reader.inputs[0].dims) != param.out_dims:
+            return f"slice {part.reader}: it selects no range of {name}'s one out dim"
+        lo, hi = (bound * rows for bound in reader.attrs.get("select", {}).get(0, (0, 1)))
+        if lo.denominator != 1 or hi.denominator != 1:
+            return f"slice {part.reader}: its range is not whole rows of {rows}"
+        found[part.reader] = range(int(lo), int(hi))
+    return found or "no row slice is located"
+
+
+def row_block_saturation(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
+    """`newton_schulz.ROW_BLOCK_SATURATION` checked at init: per parameter stating it, per stored copy and row slice
+    (`_slice_rows`), the slice gradient's k-th singular value (k its rows; zero past its columns: full row rank) over
+    the fused gradient's ||G||_F, over delta; eps, a tuned base constant, is the remainder's. Unread as
+    `_spectrum_check`'s."""
+    from .claims.updates import NEWTON_SCHULZ_BAND
+    delta = float(NEWTON_SCHULZ_BAND.value("delta"))
+
+    def read(name, copies, counted):
+        worst = (math.inf, "")
+        for label, g, _ in copies:
+            slices = _slice_rows(model.derivation.graph, name, g.shape[0])
+            if isinstance(slices, str):
+                return slices
+            for reader, rows in slices.items():
+                s = torch.linalg.svdvals(g[rows.start:rows.stop])
+                t = (s[len(rows) - 1].item() if len(rows) <= len(s) else 0.0) / torch.linalg.matrix_norm(g).item()
+                worst = min(worst, (t / delta, f"{label}: slice {reader}'s {len(rows)}-th singular value over ||G||_F "
+                                               f"is {t:.3g}, below delta = {delta}"), key=lambda m: m[0])
+        return worst
+    return _spectrum_check(model, ROW_BLOCK_SATURATION, seeds, first_seed, read)
+
+
+row_block_saturation.checks = CHECKS[row_block_saturation.__name__]
 
 
 # ----- first-step response: the measured counterpart of `step_constants` ---------------------------------------------

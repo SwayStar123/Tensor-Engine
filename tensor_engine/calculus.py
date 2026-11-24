@@ -1067,12 +1067,17 @@ FACTORED_SECOND_MOMENT = Stated(
     "Adafactor's V = R C^T / sum R is G o G for a rank-one gradient (the step: Adam's sign outer product); for several "
     "uses the step D_r G D_c has O(1) entries unless a row or column holds a vanishing share of g^2 (a heuristic), and "
     "the uses dilute its action as a sign step's.", unverifiable=Unverifiable.LIMIT)
+BLOCK_SECOND_MOMENT_BEYOND_SAMPLE = Stated(
+    "second-moment blocks are dense beyond the sample",
+    "Adam-mini's step m / sqrt(mean over the block of g^2) has O(1) entries when the gradient is dense on each block, "
+    "as the derived partition makes a rank-one gradient's (rows; columns where a use reads its input by lookup), at "
+    "every step. The paper's per-head query and key blocks are not derived (the geometry has no score contraction "
+    "axis): constants only, for comparable signals within a head.", unverifiable=Unverifiable.TRAINING)
 BLOCK_SECOND_MOMENT = Stated(
     "second-moment blocks are dense",
-    "Adam-mini's step m / sqrt(mean over the block of g^2) has O(1) entries when the gradient is dense on each block, "
-    "as the derived partition makes a rank-one gradient's (rows; columns where a use reads its input by lookup). The "
-    "paper's per-head query and key blocks are not derived (the geometry has no score contraction axis): constants "
-    "only, for comparable signals within a head.", unverifiable=Unverifiable.TRAINING)
+    "at init on the base build, every coordinate of each Adam-mini block's gradient (of the columns a lookup's ids "
+    "reach) is nonzero beyond its rounding at some seed.",
+    check="block_second_moment", remainder=BLOCK_SECOND_MOMENT_BEYOND_SAMPLE)
 
 
 class SecondMoment(Choice):
@@ -1575,21 +1580,35 @@ SPECTRUM_SIZED_EPS = Stated(
     "Frobenius norm spreads evenly over its r singular values (claims.FLAT_SINGULAR_VALUE): a decaying spectrum moves "
     "which singular values it damps (tests/test_soap_premises.py).",
     consequence=("flat_singular_value",), unverifiable=Unverifiable.LIMIT)
+FULL_RANK_GRADIENT_BEYOND_SAMPLE = Stated(
+    "full_rank_gradient beyond the sample",
+    "Each step's gradient has rank R >= every fan at every size: uses per step keep pace with both fans, inputs and "
+    "backward signals spanning them (a fixed-size input set such as vocab < width caps R). Declared uses per step and "
+    "distinct inputs set the rank instead (`declared_rank`, `full_rank_reading`); with neither it is stated.",
+    unverifiable=Unverifiable.LIMIT)
 FULL_RANK_GRADIENT = Stated(
     "full_rank_gradient",
-    "Each step's gradient has rank R >= every fan: uses per step at least both fans, inputs and backward signals "
-    "spanning them (a fixed-size input set such as vocab < width caps R). Declared uses per step and distinct inputs "
-    "set the rank instead (`declared_rank`, `full_rank_reading`); with neither it is stated.", gradient_rank=True,
-    counted_rank=True, unverifiable=Unverifiable.LIMIT)
+    "at init on the base build, wherever a gradient's distinct input rows per step reach both fans, its singular "
+    "values above their rounding number min(fan_in, fan_out).", gradient_rank=True, counted_rank=True,
+    check="full_rank_gradient", remainder=FULL_RANK_GRADIENT_BEYOND_SAMPLE)
+CAPPED_RANK_GRADIENT_BEYOND_SAMPLE = Stated(
+    "capped_rank_gradient beyond the sample",
+    "Each step's gradient reaches its counted rank min(R, b_in, b_out) (a declared `ExactRank`: r) at every size and "
+    "step: a cap bounds it above only. Declared counts below the cap set the rank instead (`declared_rank`); otherwise "
+    "it is stated.", unverifiable=Unverifiable.LIMIT)
 CAPPED_RANK_GRADIENT = Stated(
     "capped_rank_gradient",
-    "Each step's gradient reaches its counted rank min(R, b_in, b_out) (a declared `ExactRank`: r): a cap bounds it "
-    "above only. Declared counts below the cap set the rank instead (`declared_rank`); otherwise it is stated.",
-    gradient_rank=True, counted_rank=True, unverifiable=Unverifiable.LIMIT)
+    "at init on the base build, each gradient's singular values above their rounding number min(T, fan_in, fan_out), "
+    "T its distinct input rows per step: it reaches every counted rank the executed counts allow.",
+    gradient_rank=True, counted_rank=True, check="capped_rank_gradient", remainder=CAPPED_RANK_GRADIENT_BEYOND_SAMPLE)
+RANK_ONE_GRADIENT_BEYOND_SAMPLE = Stated(
+    "rank_one_gradient beyond the sample",
+    "Every step's gradient has rank one, as for a single outer-product term or terms sharing a one-dimensional span.",
+    unverifiable=Unverifiable.TRAINING)
 RANK_ONE_GRADIENT = Stated(
     "rank_one_gradient",
-    "Each step's gradient has rank one, as for a single outer-product term or terms sharing a one-dimensional span.",
-    gradient_rank=True, counted_rank=True, unverifiable=Unverifiable.TRAINING)
+    "at init on the base build, each gradient's second singular value is at its rounding floor.",
+    gradient_rank=True, counted_rank=True, check="rank_one_gradient", remainder=RANK_ONE_GRADIENT_BEYOND_SAMPLE)
 
 
 def flat_rank_premise(cap) -> Stated | None:

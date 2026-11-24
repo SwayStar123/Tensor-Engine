@@ -176,25 +176,35 @@ def orthogonal_saturated_branch() -> Stated:
         gradient_rank=True, unverifiable=Unverifiable.LIMIT)
 
 
-ROW_BLOCK_SATURATION = Stated(
-    "row-block Newton-Schulz saturation",
-    "Every row slice's normalised singular values stay in the Newton-Schulz band: the fused gradient has full row "
-    f"rank with s / (||G||_F + eps) at least delta = {NEWTON_SCHULZ_BAND.value('delta')} (`newton_schulz_band`). "
+ROW_BLOCK_SATURATION_BEYOND_SAMPLE = Stated(
+    "row-block Newton-Schulz saturation beyond the sample",
+    "Every row slice's normalised singular values stay in the Newton-Schulz band at every size and step, its eps "
+    f"included: s / (||G||_F + eps) at least delta = {NEWTON_SCHULZ_BAND.value('delta')} (`newton_schulz_band`). "
     "This is a finite-size reading like the polar branch for a growing rank, valid over a bounded range of slice gradient "
     "gaps: a slice whose gradient is a factor C N^-a below the largest's leaves the band near N^a ~ a^K / (lo C) "
     f"(a^K / lo = {NEWTON_SCHULZ_LINEAR_GAIN / float(NEWTON_SCHULZ_BAND.value('lo')):.3g}; a gap L^-1 at C ~ 1: "
     "L ~ 700). "
     "Past it the slice moves less than the rule, by its gradient ratio (the linear branch's reading): its update is "
     "no longer maximal.", unverifiable=Unverifiable.LIMIT)
+ROW_BLOCK_SATURATION = Stated(
+    "row-block Newton-Schulz saturation",
+    "at init on the base build, each row slice of the fused gradient G has full row rank with every singular value s / "
+    f"||G||_F at least delta = {NEWTON_SCHULZ_BAND.value('delta')} (eps, a tuned base constant, aside).",
+    check="row_block_saturation", remainder=ROW_BLOCK_SATURATION_BEYOND_SAMPLE)
 
 
+ORTHOGONAL_LINEAR_BRANCH_BEYOND_SAMPLE = Stated(
+    "orthogonal linear Newton-Schulz branch beyond the sample",
+    f"At every size and step every counted Frobenius-normalised singular value lies below a^-K (a flat rank-r "
+    f"spectrum, r >> a^(2K) = {NEWTON_SCHULZ_LINEAR_GAIN ** 2:.3g}), where fixed-K Newton-Schulz is linear: the update "
+    "is a^K G / ||G||_F, singular values a^K r^-1/2, entries independent of r. It needs a derived diffuse input law: a "
+    "frame caps the gradient's rank, and a shared mean gives a direction with a Theta(1) share of ||G||_F^2, which the "
+    "quintic lifts.", unverifiable=Unverifiable.LIMIT)
 ORTHOGONAL_LINEAR_BRANCH = Stated(
     "orthogonal linear Newton-Schulz branch",
-    f"Every counted Frobenius-normalised singular value lies below a^-K, a^K = {NEWTON_SCHULZ_LINEAR_GAIN:.4g} (a "
-    f"flat rank-r spectrum, r >> a^(2K) = {NEWTON_SCHULZ_LINEAR_GAIN ** 2:.3g}), where fixed-K Newton-Schulz is "
-    "linear: the update is a^K G / ||G||_F, singular values a^K r^-1/2, entries independent of r. "
-    "It needs a derived diffuse input law: a frame caps the gradient's rank, and a shared mean gives a direction "
-    "with a Theta(1) share of ||G||_F^2, which the quintic lifts.", gradient_rank=True, unverifiable=Unverifiable.LIMIT)
+    f"at init on the base build, every counted Frobenius-normalised singular value of the gradient lies below a^-K, "
+    f"a^K = {NEWTON_SCHULZ_LINEAR_GAIN:.4g} (so its counted rank exceeds a^(2K)).", gradient_rank=True,
+    check="orthogonal_linear_branch", remainder=ORTHOGONAL_LINEAR_BRANCH_BEYOND_SAMPLE)
 EXACT_POLAR_SPECTRUM = Stated(
     "exact polar unit spectrum",
     "The exact polar factor (`newton_schulz.polar`) has unit singular values on every direction of its input above "

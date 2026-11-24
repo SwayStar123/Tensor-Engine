@@ -184,7 +184,12 @@ CHECKS = {"norm_eps_dominance": ("norm eps dominance",), "dense_gradient_support
           "uncorrelated_copy_gradients": ("uncorrelated copy gradients",),
           "fixed_norm_group_entries": ("fixed norm group entries",),
           "buffers_coincide": ("per-layer buffers coincide",), "unreached_parameter": ("unreached parameter",),
-          "regular_parameter_map": ("regular map of a constant parameter",)}
+          "regular_parameter_map": ("regular map of a constant parameter",),
+          "block_second_moment": ("second-moment blocks are dense",), "loss_reads_all": ("loss reads every output entry",),
+          "full_rank_gradient": ("full_rank_gradient",), "capped_rank_gradient": ("capped_rank_gradient",),
+          "rank_one_gradient": ("rank_one_gradient",), "dense_rank_one_factor": ("dense rank-one factor",),
+          "row_block_saturation": ("row-block Newton-Schulz saturation",),
+          "orthogonal_linear_branch": ("orthogonal linear Newton-Schulz branch",)}
 
 _SUPPLIED = object()    # `Irreducible`'s builder's token (`supplied`): no other code builds one
 

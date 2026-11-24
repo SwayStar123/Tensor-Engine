@@ -182,8 +182,10 @@ def test_auto_equals_the_regime_it_reads(base_uses, explicit):
     for name in readings.keys() - lookups - exact:
         assert {RANK_READING, LAG_LIFT} <= set(a.param_stated[name])
         own = [x for x in a.param_stated[name] if x not in (RANK_READING, LAG_LIFT)]
-        # a declared rank's premise (rank one, or a capped rank) is the reading's RANK_READING / LAG_LIFT here
-        declared = [x for x in b.param_stated[name] if x not in (RANK_ONE_GRADIENT, CAPPED_RANK_GRADIENT)]
+        # a declared rank's premise (rank one, or a capped rank, and its remainder) is the reading's RANK_READING /
+        # LAG_LIFT here
+        premises = (RANK_ONE_GRADIENT, CAPPED_RANK_GRADIENT)
+        declared = [x for x in b.param_stated[name] if x not in (*premises, *(p.remainder for p in premises))]
         assert own == declared and RANK_ONE_GRADIENT not in own, name
         assert (FLAT_SPECTRUM in own) == (explicit.transform.structure is Structure.FLAT), name
         assert a.params[name].structure is explicit.transform.structure
