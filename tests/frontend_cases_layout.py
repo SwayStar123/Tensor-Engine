@@ -193,7 +193,7 @@ class MaskedAttention(nn.Module):
             if self.form == "where":
                 scores = torch.where(self.visible, scores, float("-inf"))
             else:
-                scores = scores.masked_fill(~self.visible, torch.finfo(scores.dtype).min if self.form == "lowest"
+                scores = scores.masked_fill(~self.visible, torch.finfo(torch.float32).min if self.form == "lowest"
                                             else float("-inf"))
             out = scores.softmax(-1) @ v
         return self.o(out.transpose(1, 2).reshape(batch, length, width))
