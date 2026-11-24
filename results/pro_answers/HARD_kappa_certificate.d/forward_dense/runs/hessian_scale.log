@@ -1,0 +1,2 @@
+f = 2.3065e-03; |grad|_F = 4.0173e-03; |Hessian|_op (Frobenius unit directions) = 3.1020e-04
+directional derivatives d^j f / dt^j at 0 along the top Hessian direction, j = 1..6: 2.319e-03 3.073e-04 9.177e-05 4.181e-05 2.512e-05 1.860e-05

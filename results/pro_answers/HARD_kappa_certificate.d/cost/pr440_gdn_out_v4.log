@@ -1,0 +1,14 @@
+[  356.6s] {'phase': 'build_graph_model', 'seconds': 352.06, 'cpu_s': 203.81, 'rss_gb': 1.87, 'peak_gb': 5.8, 'load1': 7.46}
+gdn: batch_seqs=256 cfg.seq=32; run B=1 P=32 virtual=4 group=out.weight; graph ops 137, downstream of the group 1
+[  842.7s] {'phase': 'forward(step=0)', 'seconds': 445.95, 'cpu_s': 283.89, 'rss_gb': 2.35, 'peak_gb': 5.8, 'load1': 6.97, 'down_s': 12.01, 'trunk_s': 433.93}
+[ 1241.7s] {'phase': 'backward', 'seconds': 398.96, 'cpu_s': 501.26, 'rss_gb': 2.35, 'peak_gb': 5.8, 'load1': 4.18}
+[ 1241.7s] {'phase': 'step', 'seconds': 0.0, 'cpu_s': 0.01, 'rss_gb': 2.35, 'peak_gb': 5.8, 'load1': 4.18}
+  stepped forward at c = 1
+[ 1291.8s] {'phase': 'forward(step=1)', 'seconds': 50.03, 'cpu_s': 56.65, 'rss_gb': 2.37, 'peak_gb': 5.8, 'load1': 2.94, 'down_s': 6.92, 'trunk_s': 43.1}
+  stepped forward at c = 0.000901164
+[ 1343.9s] {'phase': 'forward(step=1)', 'seconds': 40.93, 'cpu_s': 47.1, 'rss_gb': 2.39, 'peak_gb': 5.8, 'load1': 2.41, 'down_s': 7.43, 'trunk_s': 33.48}
+  stepped forward at c = 0
+[ 1399.6s] {'phase': 'forward(step=1)', 'seconds': 43.7, 'cpu_s': 49.74, 'rss_gb': 2.4, 'peak_gb': 5.8, 'load1': 2.28, 'down_s': 7.04, 'trunk_s': 36.64}
+  stepped forward at c = 0.000901164
+[ 1456.4s] {'phase': 'forward(step=1)', 'seconds': 41.75, 'cpu_s': 48.45, 'rss_gb': 2.4, 'peak_gb': 5.8, 'load1': 2.21, 'down_s': 7.13, 'trunk_s': 34.6}
+  stepped forward at c = -0.000901164

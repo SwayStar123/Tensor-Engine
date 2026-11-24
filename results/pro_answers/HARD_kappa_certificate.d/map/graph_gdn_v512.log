@@ -1,0 +1,212 @@
+maxrss GB after trace 2.80340576171875
+shape.base {'f512': 512, 'n256': 256, 'n4': 4, 'f64': 64, 'f4': 4, 'n704': 704, 'n64': 64, 'n1': 1}
+shape.ratios {'width': 1.0, 'batch': 1.0, 'tokens': 1.0} base_depth {}
+unit False init_law gaussian base_std {}
+== dims
+  f512: base 512 size 1
+  n256: base 256 size n
+  n4: base 4 size n
+  f64: base 64 size 1
+  f4: base 4 size 1
+  n704: base 704 size n
+  n64: base 64 size n
+  n1: base 1 size n
+== ops
+  linear         tok.weight                               in=['tok_ids'] out_dims=['n256'] param=tok.weight attrs={'transpose': False, 'factor': 1}
+  norm           blocks.0.attn_norm.weight                in=['tok.weight'] out_dims=['n256'] param=blocks.0.attn_norm.weight attrs={'eps': 1.1920928955078125e-07}
+  linear         blocks.0.mixer.wq.weight                 in=['blocks.0.attn_norm.weight'] out_dims=['n256'] param=blocks.0.mixer.wq.weight attrs={'transpose': False, 'factor': 1}
+  reshape        view                                     in=['blocks.0.mixer.wq.weight'] out_dims=['n4', 'f64'] param=None attrs={}
+  shortconv      blocks.0.mixer.q_conv                    in=['view'] out_dims=['n4', 'f64'] param=blocks.0.mixer.q_conv attrs={}
+  act            silu                                     in=['blocks.0.mixer.q_conv'] out_dims=['n4', 'f64'] param=None attrs={'fn': 'silu'}
+  norm           normalize                                in=['silu'] out_dims=['n4', 'f64'] param=None attrs={'eps': 1e-12}
+  linear         blocks.0.mixer.wk.weight                 in=['blocks.0.attn_norm.weight'] out_dims=['n256'] param=blocks.0.mixer.wk.weight attrs={'transpose': False, 'factor': 1}
+  reshape        view_1                                   in=['blocks.0.mixer.wk.weight'] out_dims=['n4', 'f64'] param=None attrs={}
+  shortconv      blocks.0.mixer.k_conv                    in=['view_1'] out_dims=['n4', 'f64'] param=blocks.0.mixer.k_conv attrs={}
+  act            silu_1                                   in=['blocks.0.mixer.k_conv'] out_dims=['n4', 'f64'] param=None attrs={'fn': 'silu'}
+  norm           normalize_1                              in=['silu_1'] out_dims=['n4', 'f64'] param=None attrs={'eps': 1e-12}
+  linear         blocks.0.mixer.wv.weight                 in=['blocks.0.attn_norm.weight'] out_dims=['n256'] param=blocks.0.mixer.wv.weight attrs={'transpose': False, 'factor': 1}
+  reshape        view_2                                   in=['blocks.0.mixer.wv.weight'] out_dims=['n4', 'f64'] param=None attrs={}
+  shortconv      blocks.0.mixer.v_conv                    in=['view_2'] out_dims=['n4', 'f64'] param=blocks.0.mixer.v_conv attrs={}
+  act            silu_2                                   in=['blocks.0.mixer.v_conv'] out_dims=['n4', 'f64'] param=None attrs={'fn': 'silu'}
+  linear         blocks.0.mixer.b_proj.weight             in=['blocks.0.attn_norm.weight'] out_dims=['n4'] param=blocks.0.mixer.b_proj.weight attrs={'transpose': False, 'factor': 1}
+  act            sigmoid                                  in=['blocks.0.mixer.b_proj.weight'] out_dims=['n4'] param=None attrs={'fn': 'sigmoid'}
+  linear         blocks.0.mixer.a_proj.weight             in=['blocks.0.attn_norm.weight'] out_dims=['n4'] param=blocks.0.mixer.a_proj.weight attrs={'transpose': False, 'factor': 1}
+  bias           blocks.0.mixer.decay_bias                in=['blocks.0.mixer.a_proj.weight'] out_dims=['n4'] param=blocks.0.mixer.decay_bias attrs={}
+  act            bounded_decay                            in=['blocks.0.mixer.decay_bias'] out_dims=['n4'] param=None attrs={'fn': 'bounded_decay'}
+  delta_rule     delta_rule                               in=['normalize', 'normalize_1', 'silu_2', 'sigmoid', 'bounded_decay'] out_dims=['n4', 'f64'] param=None attrs={}
+  norm           rms_norm                                 in=['delta_rule'] out_dims=['n4', 'f64'] param=None attrs={'eps': 1e-06}
+  linear         blocks.0.mixer.g_proj.weight             in=['blocks.0.attn_norm.weight'] out_dims=['n256'] param=blocks.0.mixer.g_proj.weight attrs={'transpose': False, 'factor': 1}
+  act            sigmoid_1                                in=['blocks.0.mixer.g_proj.weight'] out_dims=['n256'] param=None attrs={'fn': 'sigmoid'}
+  reshape        view_3                                   in=['sigmoid_1'] out_dims=['n4', 'f64'] param=None attrs={}
+  mul            mul                                      in=['view_3', 'rms_norm'] out_dims=['n4', 'f64'] param=None attrs={}
+  reshape        reshape                                  in=['mul'] out_dims=['n256'] param=None attrs={}
+  linear         blocks.0.mixer.wo.weight                 in=['reshape'] out_dims=['n256'] param=blocks.0.mixer.wo.weight attrs={'transpose': False, 'factor': 1}
+  add            add_1                                    in=['tok.weight', 'blocks.0.mixer.wo.weight'] out_dims=['n256'] param=None attrs={}
+  norm           blocks.0.mlp_norm.weight                 in=['add_1'] out_dims=['n256'] param=blocks.0.mlp_norm.weight attrs={'eps': 1.1920928955078125e-07}
+  linear         blocks.0.mlp.w1.weight                   in=['blocks.0.mlp_norm.weight'] out_dims=['n704'] param=blocks.0.mlp.w1.weight attrs={'transpose': False, 'factor': 1}
+  act            silu_3                                   in=['blocks.0.mlp.w1.weight'] out_dims=['n704'] param=None attrs={'fn': 'silu'}
+  linear         blocks.0.mlp.w3.weight                   in=['blocks.0.mlp_norm.weight'] out_dims=['n704'] param=blocks.0.mlp.w3.weight attrs={'transpose': False, 'factor': 1}
+  mul            mul_1                                    in=['silu_3', 'blocks.0.mlp.w3.weight'] out_dims=['n704'] param=None attrs={}
+  linear         blocks.0.mlp.w2.weight                   in=['mul_1'] out_dims=['n256'] param=blocks.0.mlp.w2.weight attrs={'transpose': False, 'factor': 1}
+  add            add_2                                    in=['add_1', 'blocks.0.mlp.w2.weight'] out_dims=['n256'] param=None attrs={}
+  norm           blocks.1.attn_norm.weight                in=['add_2'] out_dims=['n256'] param=blocks.1.attn_norm.weight attrs={'eps': 1.1920928955078125e-07}
+  linear         blocks.1.mixer.wq.weight                 in=['blocks.1.attn_norm.weight'] out_dims=['n256'] param=blocks.1.mixer.wq.weight attrs={'transpose': False, 'factor': 1}
+  reshape        view_4                                   in=['blocks.1.mixer.wq.weight'] out_dims=['n4', 'f64'] param=None attrs={}
+  shortconv      blocks.1.mixer.q_conv                    in=['view_4'] out_dims=['n4', 'f64'] param=blocks.1.mixer.q_conv attrs={}
+  act            silu_4                                   in=['blocks.1.mixer.q_conv'] out_dims=['n4', 'f64'] param=None attrs={'fn': 'silu'}
+  norm           normalize_2                              in=['silu_4'] out_dims=['n4', 'f64'] param=None attrs={'eps': 1e-12}
+  linear         blocks.1.mixer.wk.weight                 in=['blocks.1.attn_norm.weight'] out_dims=['n256'] param=blocks.1.mixer.wk.weight attrs={'transpose': False, 'factor': 1}
+  reshape        view_5                                   in=['blocks.1.mixer.wk.weight'] out_dims=['n4', 'f64'] param=None attrs={}
+  shortconv      blocks.1.mixer.k_conv                    in=['view_5'] out_dims=['n4', 'f64'] param=blocks.1.mixer.k_conv attrs={}
+  act            silu_5                                   in=['blocks.1.mixer.k_conv'] out_dims=['n4', 'f64'] param=None attrs={'fn': 'silu'}
+  norm           normalize_3                              in=['silu_5'] out_dims=['n4', 'f64'] param=None attrs={'eps': 1e-12}
+  linear         blocks.1.mixer.wv.weight                 in=['blocks.1.attn_norm.weight'] out_dims=['n256'] param=blocks.1.mixer.wv.weight attrs={'transpose': False, 'factor': 1}
+  reshape        view_6                                   in=['blocks.1.mixer.wv.weight'] out_dims=['n4', 'f64'] param=None attrs={}
+  shortconv      blocks.1.mixer.v_conv                    in=['view_6'] out_dims=['n4', 'f64'] param=blocks.1.mixer.v_conv attrs={}
+  act            silu_6                                   in=['blocks.1.mixer.v_conv'] out_dims=['n4', 'f64'] param=None attrs={'fn': 'silu'}
+  linear         blocks.1.mixer.b_proj.weight             in=['blocks.1.attn_norm.weight'] out_dims=['n4'] param=blocks.1.mixer.b_proj.weight attrs={'transpose': False, 'factor': 1}
+  act            sigmoid_2                                in=['blocks.1.mixer.b_proj.weight'] out_dims=['n4'] param=None attrs={'fn': 'sigmoid'}
+  linear         blocks.1.mixer.a_proj.weight             in=['blocks.1.attn_norm.weight'] out_dims=['n4'] param=blocks.1.mixer.a_proj.weight attrs={'transpose': False, 'factor': 1}
+  bias           blocks.1.mixer.decay_bias                in=['blocks.1.mixer.a_proj.weight'] out_dims=['n4'] param=blocks.1.mixer.decay_bias attrs={}
+  act            bounded_decay_1                          in=['blocks.1.mixer.decay_bias'] out_dims=['n4'] param=None attrs={'fn': 'bounded_decay'}
+  delta_rule     delta_rule_1                             in=['normalize_2', 'normalize_3', 'silu_6', 'sigmoid_2', 'bounded_decay_1'] out_dims=['n4', 'f64'] param=None attrs={}
+  norm           rms_norm_1                               in=['delta_rule_1'] out_dims=['n4', 'f64'] param=None attrs={'eps': 1e-06}
+  linear         blocks.1.mixer.g_proj.weight             in=['blocks.1.attn_norm.weight'] out_dims=['n256'] param=blocks.1.mixer.g_proj.weight attrs={'transpose': False, 'factor': 1}
+  act            sigmoid_3                                in=['blocks.1.mixer.g_proj.weight'] out_dims=['n256'] param=None attrs={'fn': 'sigmoid'}
+  reshape        view_7                                   in=['sigmoid_3'] out_dims=['n4', 'f64'] param=None attrs={}
+  mul            mul_2                                    in=['view_7', 'rms_norm_1'] out_dims=['n4', 'f64'] param=None attrs={}
+  reshape        reshape_1                                in=['mul_2'] out_dims=['n256'] param=None attrs={}
+  linear         blocks.1.mixer.wo.weight                 in=['reshape_1'] out_dims=['n256'] param=blocks.1.mixer.wo.weight attrs={'transpose': False, 'factor': 1}
+  add            add_4                                    in=['add_2', 'blocks.1.mixer.wo.weight'] out_dims=['n256'] param=None attrs={}
+  norm           blocks.1.mlp_norm.weight                 in=['add_4'] out_dims=['n256'] param=blocks.1.mlp_norm.weight attrs={'eps': 1.1920928955078125e-07}
+  linear         blocks.1.mlp.w1.weight                   in=['blocks.1.mlp_norm.weight'] out_dims=['n704'] param=blocks.1.mlp.w1.weight attrs={'transpose': False, 'factor': 1}
+  act            silu_7                                   in=['blocks.1.mlp.w1.weight'] out_dims=['n704'] param=None attrs={'fn': 'silu'}
+  linear         blocks.1.mlp.w3.weight                   in=['blocks.1.mlp_norm.weight'] out_dims=['n704'] param=blocks.1.mlp.w3.weight attrs={'transpose': False, 'factor': 1}
+  mul            mul_3                                    in=['silu_7', 'blocks.1.mlp.w3.weight'] out_dims=['n704'] param=None attrs={}
+  linear         blocks.1.mlp.w2.weight                   in=['mul_3'] out_dims=['n256'] param=blocks.1.mlp.w2.weight attrs={'transpose': False, 'factor': 1}
+  add            add_5                                    in=['add_4', 'blocks.1.mlp.w2.weight'] out_dims=['n256'] param=None attrs={}
+  norm           blocks.2.attn_norm.weight                in=['add_5'] out_dims=['n256'] param=blocks.2.attn_norm.weight attrs={'eps': 1.1920928955078125e-07}
+  linear         blocks.2.mixer.wq.weight                 in=['blocks.2.attn_norm.weight'] out_dims=['n256'] param=blocks.2.mixer.wq.weight attrs={'transpose': False, 'factor': 1}
+  reshape        view_8                                   in=['blocks.2.mixer.wq.weight'] out_dims=['n4', 'f64'] param=None attrs={}
+  shortconv      blocks.2.mixer.q_conv                    in=['view_8'] out_dims=['n4', 'f64'] param=blocks.2.mixer.q_conv attrs={}
+  act            silu_8                                   in=['blocks.2.mixer.q_conv'] out_dims=['n4', 'f64'] param=None attrs={'fn': 'silu'}
+  norm           normalize_4                              in=['silu_8'] out_dims=['n4', 'f64'] param=None attrs={'eps': 1e-12}
+  linear         blocks.2.mixer.wk.weight                 in=['blocks.2.attn_norm.weight'] out_dims=['n256'] param=blocks.2.mixer.wk.weight attrs={'transpose': False, 'factor': 1}
+  reshape        view_9                                   in=['blocks.2.mixer.wk.weight'] out_dims=['n4', 'f64'] param=None attrs={}
+  shortconv      blocks.2.mixer.k_conv                    in=['view_9'] out_dims=['n4', 'f64'] param=blocks.2.mixer.k_conv attrs={}
+  act            silu_9                                   in=['blocks.2.mixer.k_conv'] out_dims=['n4', 'f64'] param=None attrs={'fn': 'silu'}
+  norm           normalize_5                              in=['silu_9'] out_dims=['n4', 'f64'] param=None attrs={'eps': 1e-12}
+  linear         blocks.2.mixer.wv.weight                 in=['blocks.2.attn_norm.weight'] out_dims=['n256'] param=blocks.2.mixer.wv.weight attrs={'transpose': False, 'factor': 1}
+  reshape        view_10                                  in=['blocks.2.mixer.wv.weight'] out_dims=['n4', 'f64'] param=None attrs={}
+  shortconv      blocks.2.mixer.v_conv                    in=['view_10'] out_dims=['n4', 'f64'] param=blocks.2.mixer.v_conv attrs={}
+  act            silu_10                                  in=['blocks.2.mixer.v_conv'] out_dims=['n4', 'f64'] param=None attrs={'fn': 'silu'}
+  linear         blocks.2.mixer.b_proj.weight             in=['blocks.2.attn_norm.weight'] out_dims=['n4'] param=blocks.2.mixer.b_proj.weight attrs={'transpose': False, 'factor': 1}
+  act            sigmoid_4                                in=['blocks.2.mixer.b_proj.weight'] out_dims=['n4'] param=None attrs={'fn': 'sigmoid'}
+  linear         blocks.2.mixer.a_proj.weight             in=['blocks.2.attn_norm.weight'] out_dims=['n4'] param=blocks.2.mixer.a_proj.weight attrs={'transpose': False, 'factor': 1}
+  bias           blocks.2.mixer.decay_bias                in=['blocks.2.mixer.a_proj.weight'] out_dims=['n4'] param=blocks.2.mixer.decay_bias attrs={}
+  act            bounded_decay_2                          in=['blocks.2.mixer.decay_bias'] out_dims=['n4'] param=None attrs={'fn': 'bounded_decay'}
+  delta_rule     delta_rule_2                             in=['normalize_4', 'normalize_5', 'silu_10', 'sigmoid_4', 'bounded_decay_2'] out_dims=['n4', 'f64'] param=None attrs={}
+  norm           rms_norm_2                               in=['delta_rule_2'] out_dims=['n4', 'f64'] param=None attrs={'eps': 1e-06}
+  linear         blocks.2.mixer.g_proj.weight             in=['blocks.2.attn_norm.weight'] out_dims=['n256'] param=blocks.2.mixer.g_proj.weight attrs={'transpose': False, 'factor': 1}
+  act            sigmoid_5                                in=['blocks.2.mixer.g_proj.weight'] out_dims=['n256'] param=None attrs={'fn': 'sigmoid'}
+  reshape        view_11                                  in=['sigmoid_5'] out_dims=['n4', 'f64'] param=None attrs={}
+  mul            mul_4                                    in=['view_11', 'rms_norm_2'] out_dims=['n4', 'f64'] param=None attrs={}
+  reshape        reshape_2                                in=['mul_4'] out_dims=['n256'] param=None attrs={}
+  linear         blocks.2.mixer.wo.weight                 in=['reshape_2'] out_dims=['n256'] param=blocks.2.mixer.wo.weight attrs={'transpose': False, 'factor': 1}
+  add            add_7                                    in=['add_5', 'blocks.2.mixer.wo.weight'] out_dims=['n256'] param=None attrs={}
+  norm           blocks.2.mlp_norm.weight                 in=['add_7'] out_dims=['n256'] param=blocks.2.mlp_norm.weight attrs={'eps': 1.1920928955078125e-07}
+  linear         blocks.2.mlp.w1.weight                   in=['blocks.2.mlp_norm.weight'] out_dims=['n704'] param=blocks.2.mlp.w1.weight attrs={'transpose': False, 'factor': 1}
+  act            silu_11                                  in=['blocks.2.mlp.w1.weight'] out_dims=['n704'] param=None attrs={'fn': 'silu'}
+  linear         blocks.2.mlp.w3.weight                   in=['blocks.2.mlp_norm.weight'] out_dims=['n704'] param=blocks.2.mlp.w3.weight attrs={'transpose': False, 'factor': 1}
+  mul            mul_5                                    in=['silu_11', 'blocks.2.mlp.w3.weight'] out_dims=['n704'] param=None attrs={}
+  linear         blocks.2.mlp.w2.weight                   in=['mul_5'] out_dims=['n256'] param=blocks.2.mlp.w2.weight attrs={'transpose': False, 'factor': 1}
+  add            add_8                                    in=['add_7', 'blocks.2.mlp.w2.weight'] out_dims=['n256'] param=None attrs={}
+  norm           blocks.3.attn_norm.weight                in=['add_8'] out_dims=['n256'] param=blocks.3.attn_norm.weight attrs={'eps': 1.1920928955078125e-07}
+  linear         blocks.3.mixer.wq.weight                 in=['blocks.3.attn_norm.weight'] out_dims=['n256'] param=blocks.3.mixer.wq.weight attrs={'transpose': False, 'factor': 1}
+  reshape        view_12                                  in=['blocks.3.mixer.wq.weight'] out_dims=['n4', 'f64'] param=None attrs={}
+  linear         blocks.3.mixer.wk.weight                 in=['blocks.3.attn_norm.weight'] out_dims=['n64'] param=blocks.3.mixer.wk.weight attrs={'transpose': False, 'factor': 1}
+  reshape        view_13                                  in=['blocks.3.mixer.wk.weight'] out_dims=['n1', 'f64'] param=None attrs={}
+  linear         blocks.3.mixer.wv.weight                 in=['blocks.3.attn_norm.weight'] out_dims=['n64'] param=blocks.3.mixer.wv.weight attrs={'transpose': False, 'factor': 1}
+  reshape        view_14                                  in=['blocks.3.mixer.wv.weight'] out_dims=['n1', 'f64'] param=None attrs={}
+  norm           rms_norm_3                               in=['view_12'] out_dims=['n4', 'f64'] param=None attrs={'eps': 1.1920928955078125e-07}
+  norm           rms_norm_4                               in=['view_13'] out_dims=['n1', 'f64'] param=None attrs={'eps': 1.1920928955078125e-07}
+  rope           rotary                                   in=['rms_norm_3'] out_dims=['n4', 'f64'] param=None attrs={}
+  rope           rotary_1                                 in=['rms_norm_4'] out_dims=['n1', 'f64'] param=None attrs={}
+  expand         scaled_dot_product_attention_key_shared  in=['rotary_1'] out_dims=['n4', 'f64'] param=None attrs={}
+  expand         scaled_dot_product_attention_value_shared in=['view_14'] out_dims=['n4', 'f64'] param=None attrs={}
+  contract       scaled_dot_product_attention_scores      in=['rotary', 'scaled_dot_product_attention_key_shared'] out_dims=['n4'] param=None attrs={'factor': 1, 'base_factor': 0.125}
+  softmax        scaled_dot_product_attention_probs       in=['scaled_dot_product_attention_scores'] out_dims=['n4'] param=None attrs={}
+  attend         scaled_dot_product_attention             in=['scaled_dot_product_attention_probs', 'scaled_dot_product_attention_value_shared'] out_dims=['n4', 'f64'] param=None attrs={}
+  reshape        reshape_3                                in=['scaled_dot_product_attention'] out_dims=['n256'] param=None attrs={}
+  linear         blocks.3.mixer.wo.weight                 in=['reshape_3'] out_dims=['n256'] param=blocks.3.mixer.wo.weight attrs={'transpose': False, 'factor': 1}
+  add            add_9                                    in=['add_8', 'blocks.3.mixer.wo.weight'] out_dims=['n256'] param=None attrs={}
+  norm           blocks.3.mlp_norm.weight                 in=['add_9'] out_dims=['n256'] param=blocks.3.mlp_norm.weight attrs={'eps': 1.1920928955078125e-07}
+  linear         blocks.3.mlp.w1.weight                   in=['blocks.3.mlp_norm.weight'] out_dims=['n704'] param=blocks.3.mlp.w1.weight attrs={'transpose': False, 'factor': 1}
+  act            silu_12                                  in=['blocks.3.mlp.w1.weight'] out_dims=['n704'] param=None attrs={'fn': 'silu'}
+  linear         blocks.3.mlp.w3.weight                   in=['blocks.3.mlp_norm.weight'] out_dims=['n704'] param=blocks.3.mlp.w3.weight attrs={'transpose': False, 'factor': 1}
+  mul            mul_6                                    in=['silu_12', 'blocks.3.mlp.w3.weight'] out_dims=['n704'] param=None attrs={}
+  linear         blocks.3.mlp.w2.weight                   in=['mul_6'] out_dims=['n256'] param=blocks.3.mlp.w2.weight attrs={'transpose': False, 'factor': 1}
+  add            add_10                                   in=['add_9', 'blocks.3.mlp.w2.weight'] out_dims=['n256'] param=None attrs={}
+  norm           norm.weight                              in=['add_10'] out_dims=['n256'] param=norm.weight attrs={'eps': 1.1920928955078125e-07}
+  linear         out.weight                               in=['norm.weight'] out_dims=['f512'] param=out.weight attrs={'transpose': False, 'factor': 1}
+== rules
+  tok.weight: status=Status.STEPPED init_std=1 mult=1 lr=B^(1/2) D^(-1/2) eps=B^(-1/2) n^-1
+  blocks.0.attn_norm.weight: status=Status.STEPPED init_std=1 mult=1 lr=B^(1/2) D^(-1/2) eps=B^(-1/2) n^-1
+  blocks.0.mixer.wq.weight: status=Status.STEPPED init_std=n^(-1/2) mult=1 lr=B^(1/2) D^(-1/2) n^-1 eps=B^(-1/2) n^-1
+  blocks.0.mixer.q_conv: status=Status.STEPPED init_std=1 mult=1 lr=B^(1/2) D^(-1/2) eps=B^(-1/2) n^-1
+  blocks.0.mixer.wk.weight: status=Status.STEPPED init_std=n^(-1/2) mult=1 lr=B^(1/2) D^(-1/2) n^-1 eps=B^(-1/2) n^-1
+  blocks.0.mixer.k_conv: status=Status.STEPPED init_std=1 mult=1 lr=B^(1/2) D^(-1/2) eps=B^(-1/2) n^-1
+  blocks.0.mixer.wv.weight: status=Status.STEPPED init_std=n^(-1/2) mult=1 lr=B^(1/2) D^(-1/2) n^-1 eps=B^(-1/2) n^-1
+  blocks.0.mixer.v_conv: status=Status.STEPPED init_std=1 mult=1 lr=B^(1/2) D^(-1/2) eps=B^(-1/2) n^-1
+  blocks.0.mixer.b_proj.weight: status=Status.STEPPED init_std=n^(-1/2) mult=1 lr=B^(1/2) D^(-1/2) n^-1 eps=B^(-1/2) n^-1
+  blocks.0.mixer.a_proj.weight: status=Status.STEPPED init_std=n^(-1/2) mult=1 lr=B^(1/2) D^(-1/2) n^-1 eps=B^(-1/2) n^-1
+  blocks.0.mixer.decay_bias: status=Status.STEPPED init_std=1 mult=1 lr=B^(1/2) D^(-1/2) eps=B^(-1/2) n^-1
+  blocks.0.mixer.g_proj.weight: status=Status.STEPPED init_std=n^(-1/2) mult=1 lr=B^(1/2) D^(-1/2) n^-1 eps=B^(-1/2) n^-1
+  blocks.0.mixer.wo.weight: status=Status.STEPPED init_std=n^(-1/2) mult=1 lr=B^(1/2) D^(-1/2) n^-1 eps=B^(-1/2) n^-1
+  blocks.0.mlp_norm.weight: status=Status.STEPPED init_std=1 mult=1 lr=B^(1/2) D^(-1/2) eps=B^(-1/2) n^-1
+  blocks.0.mlp.w1.weight: status=Status.STEPPED init_std=n^(-1/2) mult=1 lr=B^(1/2) D^(-1/2) n^-1 eps=B^(-1/2) n^-1
+  blocks.0.mlp.w3.weight: status=Status.STEPPED init_std=n^(-1/2) mult=1 lr=B^(1/2) D^(-1/2) n^-1 eps=B^(-1/2) n^-1
+  blocks.0.mlp.w2.weight: status=Status.STEPPED init_std=n^(-1/2) mult=1 lr=B^(1/2) D^(-1/2) n^-1 eps=B^(-1/2) n^-1
+  blocks.1.attn_norm.weight: status=Status.STEPPED init_std=1 mult=1 lr=B^(1/2) D^(-1/2) eps=B^(-1/2) n^-1
+  blocks.1.mixer.wq.weight: status=Status.STEPPED init_std=n^(-1/2) mult=1 lr=B^(1/2) D^(-1/2) n^-1 eps=B^(-1/2) n^-1
+  blocks.1.mixer.q_conv: status=Status.STEPPED init_std=1 mult=1 lr=B^(1/2) D^(-1/2) eps=B^(-1/2) n^-1
+  blocks.1.mixer.wk.weight: status=Status.STEPPED init_std=n^(-1/2) mult=1 lr=B^(1/2) D^(-1/2) n^-1 eps=B^(-1/2) n^-1
+  blocks.1.mixer.k_conv: status=Status.STEPPED init_std=1 mult=1 lr=B^(1/2) D^(-1/2) eps=B^(-1/2) n^-1
+  blocks.1.mixer.wv.weight: status=Status.STEPPED init_std=n^(-1/2) mult=1 lr=B^(1/2) D^(-1/2) n^-1 eps=B^(-1/2) n^-1
+  blocks.1.mixer.v_conv: status=Status.STEPPED init_std=1 mult=1 lr=B^(1/2) D^(-1/2) eps=B^(-1/2) n^-1
+  blocks.1.mixer.b_proj.weight: status=Status.STEPPED init_std=n^(-1/2) mult=1 lr=B^(1/2) D^(-1/2) n^-1 eps=B^(-1/2) n^-1
+  blocks.1.mixer.a_proj.weight: status=Status.STEPPED init_std=n^(-1/2) mult=1 lr=B^(1/2) D^(-1/2) n^-1 eps=B^(-1/2) n^-1
+  blocks.1.mixer.decay_bias: status=Status.STEPPED init_std=1 mult=1 lr=B^(1/2) D^(-1/2) eps=B^(-1/2) n^-1
+  blocks.1.mixer.g_proj.weight: status=Status.STEPPED init_std=n^(-1/2) mult=1 lr=B^(1/2) D^(-1/2) n^-1 eps=B^(-1/2) n^-1
+  blocks.1.mixer.wo.weight: status=Status.STEPPED init_std=n^(-1/2) mult=1 lr=B^(1/2) D^(-1/2) n^-1 eps=B^(-1/2) n^-1
+  blocks.1.mlp_norm.weight: status=Status.STEPPED init_std=1 mult=1 lr=B^(1/2) D^(-1/2) eps=B^(-1/2) n^-1
+  blocks.1.mlp.w1.weight: status=Status.STEPPED init_std=n^(-1/2) mult=1 lr=B^(1/2) D^(-1/2) n^-1 eps=B^(-1/2) n^-1
+  blocks.1.mlp.w3.weight: status=Status.STEPPED init_std=n^(-1/2) mult=1 lr=B^(1/2) D^(-1/2) n^-1 eps=B^(-1/2) n^-1
+  blocks.1.mlp.w2.weight: status=Status.STEPPED init_std=n^(-1/2) mult=1 lr=B^(1/2) D^(-1/2) n^-1 eps=B^(-1/2) n^-1
+  blocks.2.attn_norm.weight: status=Status.STEPPED init_std=1 mult=1 lr=B^(1/2) D^(-1/2) eps=B^(-1/2) n^-1
+  blocks.2.mixer.wq.weight: status=Status.STEPPED init_std=n^(-1/2) mult=1 lr=B^(1/2) D^(-1/2) n^-1 eps=B^(-1/2) n^-1
+  blocks.2.mixer.q_conv: status=Status.STEPPED init_std=1 mult=1 lr=B^(1/2) D^(-1/2) eps=B^(-1/2) n^-1
+  blocks.2.mixer.wk.weight: status=Status.STEPPED init_std=n^(-1/2) mult=1 lr=B^(1/2) D^(-1/2) n^-1 eps=B^(-1/2) n^-1
+  blocks.2.mixer.k_conv: status=Status.STEPPED init_std=1 mult=1 lr=B^(1/2) D^(-1/2) eps=B^(-1/2) n^-1
+  blocks.2.mixer.wv.weight: status=Status.STEPPED init_std=n^(-1/2) mult=1 lr=B^(1/2) D^(-1/2) n^-1 eps=B^(-1/2) n^-1
+  blocks.2.mixer.v_conv: status=Status.STEPPED init_std=1 mult=1 lr=B^(1/2) D^(-1/2) eps=B^(-1/2) n^-1
+  blocks.2.mixer.b_proj.weight: status=Status.STEPPED init_std=n^(-1/2) mult=1 lr=B^(1/2) D^(-1/2) n^-1 eps=B^(-1/2) n^-1
+  blocks.2.mixer.a_proj.weight: status=Status.STEPPED init_std=n^(-1/2) mult=1 lr=B^(1/2) D^(-1/2) n^-1 eps=B^(-1/2) n^-1
+  blocks.2.mixer.decay_bias: status=Status.STEPPED init_std=1 mult=1 lr=B^(1/2) D^(-1/2) eps=B^(-1/2) n^-1
+  blocks.2.mixer.g_proj.weight: status=Status.STEPPED init_std=n^(-1/2) mult=1 lr=B^(1/2) D^(-1/2) n^-1 eps=B^(-1/2) n^-1
+  blocks.2.mixer.wo.weight: status=Status.STEPPED init_std=n^(-1/2) mult=1 lr=B^(1/2) D^(-1/2) n^-1 eps=B^(-1/2) n^-1
+  blocks.2.mlp_norm.weight: status=Status.STEPPED init_std=1 mult=1 lr=B^(1/2) D^(-1/2) eps=B^(-1/2) n^-1
+  blocks.2.mlp.w1.weight: status=Status.STEPPED init_std=n^(-1/2) mult=1 lr=B^(1/2) D^(-1/2) n^-1 eps=B^(-1/2) n^-1
+  blocks.2.mlp.w3.weight: status=Status.STEPPED init_std=n^(-1/2) mult=1 lr=B^(1/2) D^(-1/2) n^-1 eps=B^(-1/2) n^-1
+  blocks.2.mlp.w2.weight: status=Status.STEPPED init_std=n^(-1/2) mult=1 lr=B^(1/2) D^(-1/2) n^-1 eps=B^(-1/2) n^-1
+  blocks.3.attn_norm.weight: status=Status.STEPPED init_std=1 mult=1 lr=B^(1/2) D^(-1/2) eps=B^(-1/2) n^-1
+  blocks.3.mixer.wq.weight: status=Status.STEPPED init_std=n^(-1/2) mult=1 lr=B^(1/2) D^(-1/2) n^-1 eps=B^(-1/2) n^-1
+  blocks.3.mixer.wk.weight: status=Status.STEPPED init_std=n^(-1/2) mult=1 lr=B^(1/2) D^(-1/2) n^-1 eps=B^(-1/2) n^-1
+  blocks.3.mixer.wv.weight: status=Status.STEPPED init_std=n^(-1/2) mult=1 lr=B^(1/2) D^(-1/2) n^-1 eps=B^(-1/2) n^-1
+  blocks.3.mixer.wo.weight: status=Status.STEPPED init_std=n^(-1/2) mult=1 lr=B^(1/2) D^(-1/2) n^-1 eps=B^(-1/2) n^-1
+  blocks.3.mlp_norm.weight: status=Status.STEPPED init_std=1 mult=1 lr=B^(1/2) D^(-1/2) eps=B^(-1/2) n^-1
+  blocks.3.mlp.w1.weight: status=Status.STEPPED init_std=n^(-1/2) mult=1 lr=B^(1/2) D^(-1/2) n^-1 eps=B^(-1/2) n^-1
+  blocks.3.mlp.w3.weight: status=Status.STEPPED init_std=n^(-1/2) mult=1 lr=B^(1/2) D^(-1/2) n^-1 eps=B^(-1/2) n^-1
+  blocks.3.mlp.w2.weight: status=Status.STEPPED init_std=n^(-1/2) mult=1 lr=B^(1/2) D^(-1/2) n^-1 eps=B^(-1/2) n^-1
+  norm.weight: status=Status.STEPPED init_std=1 mult=1 lr=B^(1/2) D^(-1/2) eps=B^(-1/2) n^-1
+  out.weight: status=Status.STEPPED init_std=n^-1 mult=1 lr=B^(1/2) D^(-1/2) n^-1 eps=B^(-1/2)

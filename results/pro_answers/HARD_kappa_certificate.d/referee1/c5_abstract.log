@@ -1,0 +1,17 @@
+A5 pole w=24.25: x=0.378906 exact T-F(0)=0.4461781392 formula=0.4461781392 prod=0.4461781392 equal=True
+A5 pole w=16.0: x=0.250000 exact T-F(0)=0.0476190476 formula=0.0476190476 prod=0.0476190476 equal=True
+A5 pole w=40.0: x=0.625000 exact T-F(0)=-3.7878787879 formula=-3.7878787879 prod=-3.7878787879 equal=True
+A5 pole w=100.0: x=1.562500 exact T-F(0)=14.5891690009 formula=14.5891690009 prod=14.5891690009 equal=True
+A5 random class members (|c_m| <= R^-m, m>=3, 2000 draws): max |T - F(0)| / bound = 0.614262 (must be <= 1)
+A6 disc R=1/20: |B(0)| = 0.0305175781, prod tau/R = 0.0305175781
+B2 cubic Lambda0=1.0: |T-L|/|D0| = 0.003536693192 multiplier = 0.003536693192 equal=True
+B2 cubic Lambda0=10.0: |T-L|/|D0| = 0.042462845011 multiplier = 0.042462845011 equal=True
+B2 cubic Lambda0=40.0: |T-L|/|D0| = 0.512820512821 multiplier = 0.512820512821 equal=True
+B2 cubic Lambda0=54.0: |T-L|/|D0| = 12.000000000000 multiplier = 12.000000000000 equal=True
+B2 near-extremal (F''' = -2L(1 - 0.01 cos(V s))), Lambda0 <= 10.1: ratio 0.04213412 vs multiplier at Lambda0=10.1: 0.04298330 (<=: True)
+B2 same-sign cubic Lambda0=10: ratio 0.02936858 (bound 0.04246285)
+B2 near-extremal (F''' = -2L(1 - 0.01 cos(V s))), Lambda0 <= 40.4: ratio 0.49961273 vs multiplier at Lambda0=40.4: 0.53227931 (<=: True)
+B2 same-sign cubic Lambda0=40: ratio 0.08032129 (bound 0.51282051)
+crossover M3/M2=95: Q1 bound 6.104e-05 T bound 6.040e-05 -> Q1 better: False, tie: False
+crossover M3/M2=96: Q1 bound 6.104e-05 T bound 6.104e-05 -> Q1 better: False, tie: True
+crossover M3/M2=97: Q1 bound 6.104e-05 T bound 6.167e-05 -> Q1 better: True, tie: False

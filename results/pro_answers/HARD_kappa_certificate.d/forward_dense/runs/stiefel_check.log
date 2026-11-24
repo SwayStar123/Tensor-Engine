@@ -1,0 +1,2 @@
+one row: MC 1.15869 +- 0.00186; c_n formula 1.15999; Gaussian value 1.13610
+two rows: MC E[phi phi'] 0.81418 +- 0.00536; via the conditional formula 0.82169 +- 0.00173; product of one-row means 1.15338

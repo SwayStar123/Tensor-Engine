@@ -1,0 +1,16 @@
+K = 50304, R = 12, pool 24000: mean #pairs 0.02054 (exact 0.02036); overlap control = #pairs/1024 - 1/K exactly: max dev 3.43e-17
+noise sd 0.0 (units of J): truth 0.02036; raw 0.02054 +- 0.00046 (sd 0.0411); adjusted 0.02036 +- 0.00045 (sd 0.0404); sets 8000
+   0 coincident replicas: frac 0.7806; raw +0.00000 (sd 0.0000), adjusted +0.00000 (sd 0.0000)
+   1 coincident replicas: frac 0.1944; raw +0.08355 (sd 0.0042), adjusted +0.10215 (sd 0.0046)
+   2 coincident replicas: frac 0.0234; raw +0.16667 (sd 0.0000), adjusted +0.02036 (sd 0.0000)
+   3 coincident replicas: frac 0.0016; raw +0.25000 (sd 0.0000), adjusted +0.02036 (sd 0.0000)
+noise sd 0.25 (units of J): truth 0.02036; raw 0.02019 +- 0.00093 (sd 0.0832); adjusted 0.01974 +- 0.00098 (sd 0.0873); sets 8000
+   0 coincident replicas: frac 0.7821; raw -0.00049 (sd 0.0720), adjusted -0.00033 (sd 0.0768)
+   1 coincident replicas: frac 0.1918; raw +0.08405 (sd 0.0729), adjusted +0.10205 (sd 0.0790)
+   2 coincident replicas: frac 0.0241; raw +0.16423 (sd 0.0707), adjusted +0.01779 (sd 0.0865)
+   3 coincident replicas: frac 0.0020; raw +0.24881 (sd 0.0906), adjusted +0.00075 (sd 0.1115)
+noise sd 4.0 (units of J): truth 0.02036; raw 0.01051 +- 0.01297 (sd 1.1598); adjusted 0.00506 +- 0.01405 (sd 1.2568); sets 8000
+   0 coincident replicas: frac 0.7779; raw -0.00400 (sd 1.1622), adjusted -0.01114 (sd 1.2536)
+   1 coincident replicas: frac 0.2005; raw +0.05403 (sd 1.1418), adjusted +0.07214 (sd 1.2505)
+   2 coincident replicas: frac 0.0195; raw +0.16042 (sd 1.1881), adjusted -0.01100 (sd 1.3914)
+   3 coincident replicas: frac 0.0020; raw -0.30934 (sd 1.4590), adjusted -0.38532 (sd 1.5478)

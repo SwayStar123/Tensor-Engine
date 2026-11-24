@@ -1,0 +1,5 @@
+[  196.3s] {'phase': 'build_graph_model', 'seconds': 193.94, 'cpu_s': 367.72, 'rss_gb': 2.05, 'peak_gb': 5.48, 'load1': 4.7}
+kda: batch_seqs=256 cfg.seq=32; run B=1 P=32 virtual=8 group=out.weight; graph ops 143, downstream of the group 1
+/usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+[ 1448.2s] {'phase': 'forward(step=0)', 'seconds': 1227.6, 'cpu_s': 1660.26, 'rss_gb': 4.81, 'peak_gb': 5.48, 'load1': 2.08, 'down_s': 48.72, 'trunk_s': 1178.88}

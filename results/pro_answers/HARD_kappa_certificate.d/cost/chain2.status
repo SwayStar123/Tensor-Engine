@@ -1,0 +1,4 @@
+pr440_dense_out_v32_full exit 137
+pr440_dense_norm_v32_mf1 exit 0
+pr440_dense_tok_v32_mf1 exit 3
+pr440_gdn_out_v32_mf1 exit 124

@@ -1,0 +1,1 @@
+variant=gdn group=tok.weight virtual=16 B=1 P=32 vocab=512 betas=[0.9, 0.95]

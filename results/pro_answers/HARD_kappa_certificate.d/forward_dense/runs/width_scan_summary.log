@@ -1,0 +1,54 @@
+w = 1  n = 256  replicas = 4000
+   per-replica sd (one init, no antithetic twin): a_out 1.681e-02, b_out * K 2.845e-01, a_norm 2.531e-02, b0_norm * K 2.390e-01
+   a_out (particles)                mean +1.3893e-03 +- 1.4e-04   n*mean +0.3557 +- 0.0351
+   b_out * K                        mean +1.9121e-01 +- 3.7e-03   n*mean +48.9500 +- 0.9509
+   a_out (kernel, exact given K~)   mean +1.4149e-03 +- 1.3e-04   n*mean +0.3622 +- 0.0334
+   a_norm                           mean +2.0853e-03 +- 2.1e-04   n*mean +0.5338 +- 0.0535
+   b0_norm * K                      mean +2.3479e-01 +- 3.1e-03   n*mean +60.1067 +- 0.8058
+   mean K~_HS                       mean +2.6657e-03 +- 2.4e-04   n*mean +0.6824 +- 0.0623
+   mean K~_HS^2                     mean +5.4239e-03 +- 2.0e-05   n*mean +1.3885 +- 0.0050
+w = 2  n = 512  replicas = 3000
+   per-replica sd (one init, no antithetic twin): a_out 1.178e-02, b_out * K 1.360e-01, a_norm 1.740e-02, b0_norm * K 1.110e-01
+   a_out (particles)                mean +6.4037e-04 +- 1.1e-04   n*mean +0.3279 +- 0.0588
+   b_out * K                        mean +9.6255e-02 +- 2.0e-03   n*mean +49.2828 +- 1.0336
+   a_out (kernel, exact given K~)   mean +6.7555e-04 +- 1.1e-04   n*mean +0.3459 +- 0.0560
+   a_norm                           mean +9.5811e-04 +- 1.7e-04   n*mean +0.4906 +- 0.0886
+   b0_norm * K                      mean +1.1557e-01 +- 1.7e-03   n*mean +59.1712 +- 0.8490
+   mean K~_HS                       mean +1.2386e-03 +- 2.0e-04   n*mean +0.6342 +- 0.1025
+   mean K~_HS^2                     mean +2.7015e-03 +- 1.0e-05   n*mean +1.3832 +- 0.0053
+w = 4  n = 1024  replicas = 1500
+   per-replica sd (one init, no antithetic twin): a_out 8.616e-03, b_out * K 7.051e-02, a_norm 1.292e-02, b0_norm * K 5.850e-02
+   a_out (particles)                mean +4.1637e-04 +- 1.1e-04   n*mean +0.4264 +- 0.1146
+   b_out * K                        mean +5.0520e-02 +- 1.6e-03   n*mean +51.7325 +- 1.5891
+   a_out (kernel, exact given K~)   mean +4.0025e-04 +- 1.1e-04   n*mean +0.4099 +- 0.1096
+   a_norm                           mean +4.1713e-04 +- 1.7e-04   n*mean +0.4271 +- 0.1718
+   b0_norm * K                      mean +6.0312e-02 +- 1.3e-03   n*mean +61.7590 +- 1.3178
+   mean K~_HS                       mean +7.9606e-04 +- 2.0e-04   n*mean +0.8152 +- 0.2012
+   mean K~_HS^2                     mean +1.3627e-03 +- 7.9e-06   n*mean +1.3954 +- 0.0081
+w = 8  n = 2048  replicas = 700
+   per-replica sd (one init, no antithetic twin): a_out 5.917e-03, b_out * K 3.657e-02, a_norm 8.893e-03, b0_norm * K 3.016e-02
+   a_out (particles)                mean +2.4899e-04 +- 1.1e-04   n*mean +0.5099 +- 0.2333
+   b_out * K                        mean +2.4742e-02 +- 1.2e-03   n*mean +50.6715 +- 2.3572
+   a_out (kernel, exact given K~)   mean +2.2305e-04 +- 1.1e-04   n*mean +0.4568 +- 0.2263
+   a_norm                           mean +3.0561e-04 +- 1.9e-04   n*mean +0.6259 +- 0.3803
+   b0_norm * K                      mean +2.9444e-02 +- 9.8e-04   n*mean +60.3014 +- 1.9971
+   mean K~_HS                       mean +4.4298e-04 +- 2.1e-04   n*mean +0.9072 +- 0.4246
+   mean K~_HS^2                     mean +6.7771e-04 +- 6.0e-06   n*mean +1.3880 +- 0.0124
+w = 16  n = 4096  replicas = 300
+   per-replica sd (one init, no antithetic twin): a_out 4.093e-03, b_out * K 1.506e-02, a_norm 6.039e-03, b0_norm * K 1.276e-02
+   a_out (particles)                mean -1.1847e-04 +- 1.3e-04   n*mean -0.4852 +- 0.5186
+   b_out * K                        mean +1.1467e-02 +- 7.1e-04   n*mean +46.9680 +- 2.8937
+   a_out (kernel, exact given K~)   mean -1.1993e-04 +- 1.2e-04   n*mean -0.4912 +- 0.4980
+   a_norm                           mean -2.8544e-04 +- 1.9e-04   n*mean -1.1691 +- 0.7899
+   b0_norm * K                      mean +1.4172e-02 +- 6.0e-04   n*mean +58.0483 +- 2.4688
+   mean K~_HS                       mean -1.4776e-04 +- 2.3e-04   n*mean -0.6052 +- 0.9332
+   mean K~_HS^2                     mean +3.3379e-04 +- 3.7e-06   n*mean +1.3672 +- 0.0151
+w = 32  n = 8192  replicas = 120
+   per-replica sd (one init, no antithetic twin): a_out 2.909e-03, b_out * K 9.271e-03, a_norm 3.894e-03, b0_norm * K 5.692e-03
+   a_out (particles)                mean -3.2208e-05 +- 1.2e-04   n*mean -0.2638 +- 1.0109
+   b_out * K                        mean +5.9598e-03 +- 7.3e-04   n*mean +48.8231 +- 5.9412
+   a_out (kernel, exact given K~)   mean -3.3766e-05 +- 1.1e-04   n*mean -0.2766 +- 0.9087
+   a_norm                           mean -1.7154e-04 +- 1.8e-04   n*mean -1.4053 +- 1.4406
+   b0_norm * K                      mean +6.8021e-03 +- 4.7e-04   n*mean +55.7229 +- 3.8395
+   mean K~_HS                       mean +2.1153e-05 +- 2.1e-04   n*mean +0.1733 +- 1.6932
+   mean K~_HS^2                     mean +1.6705e-04 +- 3.0e-06   n*mean +1.3685 +- 0.0242

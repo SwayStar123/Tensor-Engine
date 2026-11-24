@@ -1,0 +1,7 @@
+[   25.6s] {'phase': 'build_graph_model', 'seconds': 14.99, 'cpu_s': 21.4, 'rss_gb': 1.22, 'peak_gb': 6.4, 'load1': 0.93}
+dense: batch_seqs=256 cfg.seq=32; run B=1 P=32 virtual=32 group=out.weight; graph ops 107, downstream of the group 1
+[  120.9s] {'phase': 'forward(step=0)', 'seconds': 69.6, 'cpu_s': 93.2, 'rss_gb': 5.71, 'peak_gb': 6.4, 'load1': 3.0, 'down_s': 6.36, 'trunk_s': 63.24}
+[  221.7s] {'phase': 'backward', 'seconds': 100.8, 'cpu_s': 150.8, 'rss_gb': 6.5, 'peak_gb': 6.58, 'load1': 4.09}
+[  221.9s] {'phase': 'step', 'seconds': 0.21, 'cpu_s': 0.42, 'rss_gb': 6.5, 'peak_gb': 6.58, 'load1': 4.09}
+  stepped forward at c = 1
+KILLED by the kernel OOM killer (exit 137) at the first stepped forward; machine-wide memory pressure from other workers (RSS of this run 6.5 GB)

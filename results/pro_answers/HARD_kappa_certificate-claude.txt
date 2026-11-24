@@ -1,0 +1,689 @@
+Claude (orchestrated swarm; reports in results/pro_answers/HARD_kappa_certificate.d/reports/)
+
+# HARD_kappa_certificate: a certified kappa for arm (d), the width-limit remainder
+
+Code: master `36fae2e`. Probe: B = 1, P = 32, V = 64 (virtual widths 32, 64, 128), K = 50304, uniform ids, Zipf
+targets. Labels: **proved**, **heuristic**, **numerical**; "code reading" / "run" where that is the evidence.
+Pointers `[reports/<file> §x]` are to results/pro_answers/HARD_kappa_certificate.d/reports/. Nine pieces: map, cost,
+abstract, forward_dense, forward_hybrid, tok, limit_direct, engine_change, referee1 (an independent executed referee
+of map, abstract, forward_dense and forward_hybrid, and of tok's exact-zero claim; cost, tok's other results,
+limit_direct and engine_change are unrefereed; where it disagrees with a piece, its result is used and the conflict
+is stated).
+Units: forward_dense's Lambda = 1 for `out.weight`, eta = 1 for `norm.weight`; an engine value of a is 256 x a in
+Lambda units and of b is 256^2 x b in Lambda^2 units (`out.weight`); `norm.weight` engine units = eta units (code
+reading, [reports/referee1.md Units]). Section 2's engine values (9.54, -0.89, 0.25) are engine units at vocabulary
+512; section 3's centres are Lambda units at K = 50304.
+
+## 0. Verdict
+
+- **Certified today (proved):** (i) E[b] of final `norm.weight` = 0.999419 eta^2 +- 0.33% at every width and for
+  every trunk whose final stream diagonal is bounded below (section 2, F3), so B_g / B_h = 1 +- 0.65% for
+  dense -> GDN / KDA with no width analysis; (ii) `tok.weight`: a = b = 0
+  exactly at every width, on every model, off the event that the held-out row shares a token id with the step row
+  (P_c = 0.020150641); (iii) on dense, the width limits of a and b for `out.weight`, and of a and b0 for
+  `norm.weight`, are exactly 0 off the same event; (iv) the stratification identity E[X](w) = P_c E[X(w) | event] for
+  `tok.weight` and
+  X_inf = P_c E[X_inf | event] for the dense forward roles. Nothing else is certified.
+- **Target 1 (M_X / F_X''').** No M_X or F''' bound was obtained for any mean on any model. Sol's route was carried
+  through the real program (exact reduction, composition theorem, localisation, block inventory, moments). The
+  norm-based bound exceeds the 2270 x centre allowance on the dense forward roles by 1 to 2 orders at point values
+  (unconditional; within the allowance conditionally on a coincidence) and 3 to 6 orders with provable suprema
+  (heuristic with numerical inputs), by 3 to 6.5 orders on the hybrids, and at least as much for `tok.weight`.
+  Dominating op overall: the
+  delta mixers' output RMSNorm (eps 1e-6) at early positions on the hybrid side; on dense the residual addition's
+  cross term X^T O / n, then the attention KV groups (m = 1). The true third-order coefficient is small
+  (heuristic), so the gap is proof technique. More important: at B = 1 a perfect M_X would still not make the
+  three-width Monte Carlo usable on dense (leak 0.56 to 8.5 times the limit at 2V, per-replica sd 12 to 76 times
+  the centre, about 5e7 replicas).
+- **Target 2 (strongest certifiable statement).** (a) Sharp identified sets and one-constant bounds for each
+  premise type considered (table in 4a), with the negative result that no free premise identifies the limit. (b) An
+  exact
+  reduction of the two forward-only roles on dense to a Markov chain of 64 x 64 Grams (Theorem R) and of their limits
+  to a
+  deterministic kernel recursion on id patterns; a proved enclosure theorem for that recursion (limit-direct, no
+  width, no M_X, no moment premise). One conditional mean closes numerically at 2.6% to 7.1% radius; it is not
+  theorem-grade (three listed gaps). The closed-form Lipschitz constants fail by about 1e4 in radius.
+- **Target 3 (cheapest design).** Stratify exactly on id coincidences; evaluate limits directly for the forward
+  roles; `norm.weight` b needs nothing; `tok.weight` a by one backward, b by one JVP. Three-width Monte Carlo at
+  B = 1 is not a design: `tok.weight` needs R >= 257 for P(no on-event replica) < 0.0054, and dense a_out needs
+  about 5e7 replicas for 4.33%. Measured cost
+  of the particle tape: dense about 7.5 min per replica at w = 32; GDN about 90 min; KDA not affordable; V = 64 does
+  not fit a 15 GB box. The timings are 8 to 20 times slower than the published ones; that gap is unresolved.
+- **Target 4 (engine change).** `KAPPA_PARTICLE_BIAS` is replaced by a derived per-mean width certificate
+  (`tp/width.py` prototype, diff against master, 48 tests pass). No certificate => refusal. The cubic control fails
+  the shipped `_particle` (bound < 1e-10 against a gap 0.2) and is refused by the prototype. Under it today only
+  `norm.weight` E[b] has a certificate; every other mean is honestly undetermined.
+
+## 1. Corrections to the problem statement's premises   [reports/map.md §0, §2, §7; reports/cost.md §0]
+
+1. **None of PRs #435, #437, #440 is in master** (all open against `36fae2e`; #440 stacked on #437). P410's referee
+   ran on PR #430's head `035cf3515`, not an ancestor of master; its `kappa.py` differs (weight decay on the line,
+   trained base stds, Fieller `ratio`). (code reading)
+2. **Master reports the 2V value**, not the (1/3, -2, 8/3) extrapolation: `_bounded` / `_group` return `at(m, 2)`
+   (kappa.py:736, 768-770); the three-point combination enters only the error term (`_particle`, kappa.py:674-676).
+   (code reading)
+3. **Three init laws are in play** (code reading; referee1 C3):
+   - master's limit: hidden matrices N(0, 1/fan_in); `decay_bias` ~ N(0, 1) i.i.d. (per GDN head, per KDA channel);
+     Adam eps 1e-12 x the rule's monomial, no weight decay.
+   - certify branch (`fc013ceb1`, `3946253d5`; PR #430 lineage): hidden variance 1/(3 fan_in), `decay_bias` = -4,
+     base eps 1e-8.
+   - the trained proxy: as the certify branch, plus weight decay 0.1.
+   Dense numbers below are for master's law. forward_hybrid's numbers used master's hidden variance with
+   `decay_bias` = -4, a law no branch runs (see section 2 and section 8).
+4. **The frozen export is stale and at B = 256**, not B = 1 (`arm_d_inputs.json`; its refusal strings no longer
+   exist in `tensor_engine/`). B = 1 is #435's `KAPPA_BATCH`. (code reading)
+5. **"Virtual width w" is particles per unit of base size**: n = m w with m the dim's base size (run + code):
+
+   | population | m | n at w = 32 / 64 / 128 |
+   |---|---|---|
+   | stream channels; wq out; GDN / KDA k, v, g_proj (gate) inner | 256 | 8192 / 16384 / 32768 |
+   | MLP hidden | 704 | 22528 / 45056 / 90112 |
+   | dense attention wk / wv outputs (kv inner) | 64 | 2048 / 4096 / 8192 |
+   | q heads; GDN / KDA heads; b_proj / a_proj outputs (beta, decay) | 4 | 128 / 256 / 512 |
+   | attention KV heads (the i.i.d. attention particle is the KV group) | 1 | 32 / 64 / 128 |
+   | head dim, conv taps, reduced classes | fixed | 64, 4, D + 1 |
+
+6. **Rank counts in the givens are `tok.weight`'s.** For `out.weight` and `norm.weight` no hidden matrix is reused,
+   so neither the gate count nor the K/V count binds them for 2BP < 256 w. (run at virtual 2, map item 4, F8)
+7. **KDA's f_down / f_up path vanishes at r^0 in the limit** (f_down init n^-1); the "random rank-d Gram" clause of
+   `KAPPA_PARTICLE_BIAS` concerns f_down's own group, not the three matched groups. (run) The same path gives
+   decay-logit variance 1 at the proxy's own width (forward_hybrid R3, proved law): a limit-to-execution gap with
+   no small parameter; its effect on kappa is open. Likewise limit-direct (4c) certifies X_inf, the limit the
+   engine's kappa is defined as, not the finite proxy: the `KAPPA_AT_INIT` gap is unchanged.
+8. **Adam at step one** is "held" for all three groups: psi = G / (|G| + 1e-12), numerically sign(G). (run)
+
+## 2. Structure theorems   [reports/forward_dense.md §1-3; reports/tok.md §1; reports/forward_hybrid.md §1]
+
+**Exact estimands (Props. E1, E2; proved, code reading for the identification).** For `out.weight` and final
+`norm.weight` stepped alone, a and each half's fdot are particle averages of a single-particle function of the final
+normed stream's 64 token columns (plus, for `norm.weight`, that particle's readout-limit field); b is a two-particle
+functional (product of independent halves). The step is exactly linear in c (`out.weight`) or the logits are affine
+in c (`norm.weight`), so the central differences are exact (run: a_h = a_(h/2), b_h = b_(h/2) exactly; b for norm to
+1e-11). The population enters only through the final normalised Gram K~ (64 x 64) and n.
+
+**Lemma S (Stiefel rows; proved).** For U Haar on V_r(R^n), z_j = sqrt(n) M^T u_j, K~ = M^T M, F positively
+homogeneous of degree 1: E F(z_1) = c_n E F(zeta), zeta ~ N(0, K~), c_n = sqrt(n/2) Gamma(n/2) / Gamma((n+1)/2)
+= 1 + 1/(4n) + ..; and E[F(z_2) | z_1] = c_(n-1) sqrt(n/(n-1)) E F(zeta'), zeta' ~ N(0, K~ - z_1 z_1^T / n).
+
+**Theorem R (exact reduction; proved; identification with the engine by code reading and the map's virtual-2 runs;
+real network vs chain numerical).** Fix w and the ids. Network `Llama(256 w, 4, vocab)`, tok i.i.d. N(0, 1), every
+linear weight i.i.d. N(0, 1/fan_in), gains 1, exact arithmetic. X_k the stream after sublayer k = 0..8,
+K_k = X_k^T X_k / n. Then
+(a) (K_0, .., K_8) is a Markov chain: K_0 = J^T W J / n with W ~ Wishart_d(n, I) (d distinct ids, J the indicator);
+    each residual addition K+ = K + n^-1/2 (K^(1/2)T Gamma Sigma^(1/2) + transpose) + n^-1 Sigma^(1/2)T
+    (Gamma^T Gamma + W) Sigma^(1/2), Gamma (r x T) i.i.d. N(0, 1), W ~ Wishart_T(n - r, I); attention branch
+    Sigma = (1/w) sum over w i.i.d. KV-group particles (k, v and four queries with rows N(0, K^), QK-norm and RoPE
+    inside the particle, causal softmax of scores / 8); MLP branch Sigma = mean over 704 w i.i.d. particles of
+    h h^T, h = silu(u1) u3, with E[Sigma | K^] = K^ o kappa(K^), kappa(c) = sum_k a_k^2 c^k (a_0^2 = 0.042692,
+    a_1^2 = 0.25, a_2^2 = 0.061546, sum = E silu^2 = 0.355776).
+(b) X_8 = U R with U Haar on the Stiefel manifold independent of the chain.
+(c) E[a] = c_n E[A(K~_8)] exactly and E[b] = E[Psi_(b,n)(K~_8)], with A, Psi the closed forms of Props. O, N.
+The state is the stream Gram alone. The attention population is the KV group (m = 1), not the head. The engine's
+replica is not forward-only in execution (the backward transposes every trunk matrix), but its law is the
+forward-only one: the transposed products are discarded and the stencil forwards are verbatim replays.
+Referee: 33 further statistics (variances, fourth moments of Gram entries after sublayers 1, 4, 8) at 1200 inits,
+max |z| = 2.05; verdict CORRECT (numerical).
+
+**Adam's kink (F7; proved).** psi acts on one particle's own O(1) Gaussian gradient entry, not on a particle
+average; it integrates in closed form (E sign(u.zeta)(v.zeta) = sqrt(2/pi) v^T K~ u / sqrt(u^T K~ u)). P411's
+w^-3/2 example does not arise for these roles. The eps -> 0 error is at most eps |beta| +
+E|z_perp| sqrt(2/pi)(eps/s)(1 + ln(1 + s/eps)) (z_a = beta g + z_perp): 2e-9 (class rows), 2e-6 (rest row) relative
+on master; about 9e-3 on the rest row under the certify branch's
+eps 1e-8 (heuristic, F7's own formula; referee1 C3).
+
+**Closed forms (Props. O, N; proved).** `out.weight`: E[x_ac | K~] = c_n sqrt(2/pi)(-rho_a(s_c) + rho_a(1_S)),
+rho_a(l) = (K~ l)_a / sqrt(l^T K~_SS l); E[a | K~] is exactly linear in the held x step block K~_HS.
+`norm.weight`: E[x_ac | particle] = 16 eta sqrt(2/pi) z_a m_c / den; b = eta^2 ((K - 1 - D)/K) mean_a K~_aa + b0,
+|b0| <= eta^2 (512/pi)(1 + D/K) / ((1 - D/K) K) <= 3.25e-3 eta^2.
+
+**Corollary F3 (`norm.weight` E[b] certified; proved, Adam eps -> 0, eps term bounded).** E[b] lies in
+eta^2 [E(K - 1 - D)/K -+ 3.25e-3], E D = 28.213917 (Zipf), centre 0.99941925 eta^2, relative half-width 0.33%, at
+every w and in the limit. The proof uses the trunk only through K~_aa = 1 - O(1e-7), i.e. the final stream's
+diagonal bounded below; Lemma G(a)'s argument (proved on dense) applies to any trunk whose branches end in a fresh
+Gaussian output matrix, which holds for the hybrids (code reading plus that argument). So B_g / B_h = 1 +- 0.65%, and
+for `norm.weight` kappa_g / kappa_h reduces to A_h / A_g. Units: E[b] including b_perp, eta^2 = engine units.
+Referee: CORRECT; one engine replica at K = 50304 gives b - (K - 1 - D)/K = +8.7e-7; the map's GDN value 0.948 is
+the K = 512 value ((K - 1 - D)/K = 0.947 at D = 26), not a contradiction.
+
+**Theorem L, Theorem Z (dense limit; proved).** As w -> infinity with ids fixed, K_k -> K_k^inf with
+K_0^inf = [id_a = id_b], attention K <- K + E[(1/4) sum_h A_h K^ A_h^T] (one KV-group particle, values integrated),
+MLP K <- K + K^ o kappa(K^). If the step row and the held-out row share no token id, the held x step block of every
+K_k^inf is exactly 0 (attention acts within a row; E[silu(u1) u3] = 0), hence a_inf = b_inf = 0 for `out.weight` and
+a_inf = b0_inf = 0 for `norm.weight`.
+
+**Rare-coincidence law at B = 1 (proved, exact rationals).** P_c = 0.020150641; X_inf = P_c E[X_inf | coincidence]
+for X in {a_out, b_out, a_norm, b0_norm}; in kappa_out P_c cancels. Dependence on B (referee1 C6; proved counts):
+
+| B | E[# cross-row id pairs] | P_c | P(a held token's id is a step id) |
+|---|---|---|---|
+| 1 | 0.0204 | 0.0202 | 6.4e-4 |
+| 2 | 0.0814 | 0.0782 | 1.3e-3 |
+| 4 | 0.326 | 0.278 | 2.5e-3 |
+| 16 | 5.21 | 0.9945 | 0.010 |
+| 256 | 1334 | 1 | 0.150 |
+
+Referee: Theorem Z's dichotomy CORRECT (numerical): on the engine one shared id adds a w-flat Delta a = 0.25 +- 0.06
+(engine units) to `out.weight` while the id-disjoint mean b falls like 1/w; an independent real torch network
+reproduces the leak coefficients and w-flat coincidence effects.
+
+**Dense leak off the event (F5; numerical; reproduced by the referee on an independent network).** n E -> alpha_1 =
+0.360 +- 0.028 (a_out), 49.5 +- 0.6 (K b_out), 0.512 +- 0.044 (a_norm), 59.9 +- 0.5 (K b0_norm), flat over
+w = 1..32. Mechanism: the SwiGLU kernel's even part (a_1^2 = 1/4) turns the zero-mean O(n^-1/2) noise of the cross
+block into an O(1/n) mean (identity proved, size heuristic).
+
+**`tok.weight` (reports/tok.md T1-T7).**
+- **Exact zero (proved for the network; engine: code reading + run to round-off).** With `tok.weight` stepped
+  alone and no decay on the line, off the event the held-out logits do not depend on c: a = b = 0 at every width
+  on dense, GDN and KDA; E[X](w) = P_c E[X(w) | event] exactly. False with weight decay on the line (PR #430's
+  branch). Referee: NARROWED — true of the network, but the shipped engine refuses instead of returning 0 (6.1).
+- **First-order estimands (proved).** a and b read only fdot = d(held-out logits)/dc at c = 0, a forward tangent
+  along -psi(G) placed on the coincident held positions. A JVP removes the pilot, the stencil, Richardson, the R3
+  reach refusal and every replay at c != 0; what remains is the init forward, one backward and one tangent pass
+  over at most 32 held columns.
+- **Readout and kink integrated exactly (proved).** Given the trunk, E[fdot | trunk] = -sqrt(2/pi) sum_i C_i /
+  sqrt(V_i) at eps -> 0 (C_i, V_i diagonal entries of Jacobian Grams), exact at every width. So a needs the init
+  forward and one backward only: no matrix re-applied to a new input, no Z-dot regression with a nonzero right-hand
+  side on dense / GDN. b needs the tangent. Check (numerical): ratios of means 1.0010 +- 0.0024, 0.9950 +- 0.0031,
+  1.0045 +- 0.0036 at widths 256, 512, 1024; JVP equals the backward pairing to 1e-14.
+- **No uniform stencil bound (proved structure, run radii).** The line c -> logits is analytic, with a random
+  radius of infimum 0 (about 0.17 on dense; 2.5e-5 observed on GDN's output norm).
+
+**Hybrid mixers (reports/forward_hybrid.md R1, R4-R6, R14; corrected by referee1 C3).**
+- **Block structure (proved; identification by code reading).** One delta mixer enters the stream only through
+  G^ = (1/n) sum_h Psi_h, n = 4w heads (m = 4), Psi_h i.i.d. given the input Gram Sigma, a function of a head's
+  258 x 64 Gaussian rows and 768 taps. No hidden matrix is reused; the engine's GDN refusals (`smooth_reach`,
+  `degenerate_at_init`, `_tail_guard`, the clamp premise) concern the step line and the backward, not the forward
+  value the two forward-only roles read (code reading; cost run: GDN `out.weight` at virtual 4 passed both
+  admissibility checks).
+- **Common mode (nonzero proved; values numerical).** For independent, id-disjoint sequences the delta mixer's
+  cross-sequence kernel is positive (SiLU's positive mean in v, q, k); dense blocks give exactly 0. Values at
+  Sigma = I (referee's own implementation; it reproduces forward_hybrid's under its law):
+
+  | law | GDN cross / diagonal | KDA cross / diagonal |
+  |---|---|---|
+  | master (hidden 1/fan_in, decay_bias ~ N(0,1)) | +0.0160 / 0.286 (0.056) | +0.0159 / 0.288 (0.055) |
+  | certify (1/(3 fan_in), decay_bias = -4) | +0.0087 / 0.265 (0.033) | +0.0089 / 0.265 (0.034) |
+  | forward_hybrid's mixed law (no branch runs it) | +0.0411 / 0.291 (0.141) | +0.0426 / 0.291 (0.146) |
+
+  Engine (master, GDN `out.weight`, id-disjoint, vocab 512): a = 9.54 +- 0.94 (virtual 1), 9.33 +- 1.3 (virtual 2),
+  flat in w; dense under the same settings -0.89 +- 1.2. So the hybrid's a is O(1) with no coincidence. (run)
+- **KDA at init.** forward_hybrid's R2 ("decay is the constant 0.913994, KDA = GDN with zero decay-logit variance")
+  is **false on master**: the r^0 decay is bounded_decay(b_c), b_c ~ N(0, 1) per channel, mean 0.135 (referee1,
+  code reading + map run). It holds only for a constant `decay_bias` (certify branch). What survives on every law:
+  f_down's contribution vanishes at r^0, so the "deterministic limit" clause is vacuous for the forward roles.
+
+## 3. Target 1: M_X by sol's route
+
+**Theorem C (composition; proved)** [reports/forward_dense.md §4.1]. Blocks k = 1..B, block k averaging n_k = m_k w
+conditionally independent centred vectors; V_k the limit continuation; rho1, rho2, rho3 the first-, second- and
+third-order brackets of sol's lemma (rho3 = L_4 (m_4 + 3 m_2^2)/24 + L_5 (m_5 + 10 m_3 m_2)/120 +
+L_6 (m_6 + 15 m_4 m_2 + 10 m_3^2 + 15 m_2^3)/720). Then F(w) = F_inf + c_1/w + c_2/w^2 + r(w) with
+c_1 = sum_k P_(<k) A_k V_k / m_k and
+
+    w^3 |r(w)| <= M = sum_k rho3_k[V_k] / m_k^3 + sum_(j<k) rho2_j[P_(j,k) A_k V_k] / (m_j^2 m_k)
+                    + sum_(j<k) rho1_j[P_(j,k) B_k V_k] / (m_j m_k^2)
+                    + sum_(i<j<k) rho1_i[P_(i,j) A_j P_(j,k) A_k V_k] / (m_i m_j m_k).
+
+The cross-block sums need the continuation to six derivatives and each block's covariance to four, in the state.
+Dense chain: 29 blocks. Existence of a finite M for the two forward roles on dense is proved in outline; no
+constant is evaluated.
+
+**Mixed-order lemma (proved)** [reports/forward_hybrid.md Lemma 2.1]. A block of multiplicity m closed at order k
+contributes Lambda_k B_k / (m V)^k, Lambda = (4, 4, 5). At V = 64: m = 1: 6.25e-2, 9.77e-4, 1.91e-5; m = 4:
+1.56e-2, 6.10e-5, 2.98e-7; m = 256: 2.44e-4, 1.49e-8, 1.14e-12 (k = 1, 2, 3). Stream averages can be closed at
+k = 1 or 2; six derivatives are needed only along KV-group and head averages.
+
+**Lemma G (localisation; proved)** [reports/forward_dense.md §4.2]. Off an event of probability <= 1.8e-34 at
+n = 8192, every stream normaliser reads K_tt >= 0.531; lambda_min(K_8) >= 0.21 off 18 e^-50. The modification
+changes w^3 r(w) by < 1e-28 and makes the dtype eps irrelevant. It is one-sided: it inflates |d^6 x^-1/2| to 9.9e3
+(against 0.2 at the limit's diagonal 2.8) and lambda_min(K~_8) to 0.01 (limit 0.511). A two-sided localisation
+needs the Lipschitz constants of the limit chain; not done.
+
+**Block inventory (dense forward roles)** [reports/forward_dense.md §4.3]; Frobenius norms, limit point:
+
+| block | m | m_2 / m (per w) | third-order bracket per unit L_6 | label |
+|---|---|---|---|---|
+| embedding Wishart | 256 | 16 | about 240 | proved |
+| residual cross term X^T O / n | 256 | 6.5 to 36 over sublayers | 1.8e3 (attention 3), 2.7e3 (MLP 3) | closed form proved, values numerical |
+| residual Wishart | 256 | about 2 | below 1 | proved |
+| attention KV group | 1 | 2.49, 4.10, 6.50, 9.15 | 0.92, 4.3, 18.2, 52.8 | numerical |
+| SwiGLU particle | 704 | about 1 | 0.20 to 0.81 | numerical |
+| final functional | 256 | exact (Lemma S) | analytic in 1/n | proved |
+
+**Hybrid head average (Theorem 2; proved)** [reports/forward_hybrid.md §2]. Psi_h is PSD with diagonal < 1, so
+m_j <= 2^j in the max-entry norm (m_2 <= 4096 in Frobenius): sol's bound applies to the head average with no
+regularity of the mixer; kinks, clamps and the eps do not enter this step. M_X contribution of one delta block:
+0.0417 L_4 + 0.0458 L_5 + 0.0569 L_6 (proved moments, l1-type dual norm); (1/64)(35.6 L_4 + 75.3 L_5 + 179 L_6) with
+the numerical Frobenius moments m_2, m_4, m_6 = 14.6, 219, 3425 (the proved Frobenius m_2 is 281 times looser).
+Clamp (1e-12) and decay cap: probabilities <= 1e-339 and 2.4e-46 per row, removed by localisation (proved, crude) —
+a derived replacement for #440's `CLAMP_BRANCH_PARTICLES` on this model.
+
+**Hybrid composition through the output RMSNorm** [reports/forward_hybrid.md §3-5]. At position 0 the normalised
+read is a smoothed sign of q.k of width 0.052; 7.5% of heads are below eps there and eps removes 10.4% of that
+position's output energy (formula proved, numbers numerical; position 0 has no decay, so this is master's law,
+referee1 C3). E[(ms_t + eps)^-p] is eps-uniform only for
+p < (t + 1)/2 (t = 0 proved; t >= 1 heuristic, the engine's `DELTA_RULE_ROWS`): the 64 channels do not regularise
+this norm. The pathwise bound's inflation Lambda_(t,j) is 41, 8.8e3, 2.6e6 at t = 0 for j = 2, 4, 6, still 1.3e3
+at t = 15, j = 6 (a chi^2_64 normaliser gives 1.2) (numerical). The true Gram derivatives of the kernel are 0.05 to
+0.2 and do not move between eps = 1e-6 and 1e-30 (numerical).
+
+**`tok.weight` conditioning** [reports/tok.md §2, §4].
+- Exact two-sided conditional law; in the engine the Z-dot regression Gram is exactly Wishart_q(n - p_c) given R
+  (proved). Regressions with a nonzero right-hand side sit on the 256 w / 704 w sides: p/n <= 1.2% (JVP) or 5.5%
+  (stencil) at w = 32; toy rule error <= 2.3e-5.
+- Gate side on GDN: p/n = 0.5, 0.25, 0.125, but the right-hand side is parity-zero, so it is a SATURATED count,
+  not a factor of the estimand (code reading + map runs). KDA: three series orders give 192 leaves against
+  4w = 128 at w = 32: saturated at V = 64 by count (not executed at w = 32).
+- Toy factor F(w) = n / (n - p - 1), n = 4w (proved for the toy; heuristic as a model). Any valid M >=
+  a^3 / (1 - 2a/V), a = (p + 1)/4:
+
+  | case | rule error at V = 64 | minimal M | V needed (exact rule / via M) |
+  |---|---|---|---|
+  | gate, p = 64 | 5.11% (budget 4.33%) | 8718 (allowance 2270) | 68 / 92 |
+  | gate, p = 64, squared | 28% | — | — |
+  | gate, p = 32 | 0.35% | 757 | 34 / 48 |
+  | KDA, p = 192 | pole at w = 48.25, inside the rungs | infinite | 198 / 272 |
+
+- The stencil's h^4 = 1.3e-9 sits on `PINV_RTOL` = 1e-9: rank-cutoff crossings are decided replica by replica
+  (scaling proved, consequence heuristic). A JVP avoids it.
+- Sol's blocks: forward chain (29) + backward chain (adjoint Grams over KV groups, m = 1, in every attention layer)
+  + a tangent chain for b. On the hybrids the adjoint through the delta output RMSNorm adds E chi'^2 proportional
+  to eps^-1/2 (closed forms proved) and a normalised sixth moment of about 4e7 at position 0 (heuristic).
+
+**Result.** No certified M_X or F''' bound for any of the means.
+
+| side, role | gap of the norm-based bound to 2270 x centre | dominating op | label |
+|---|---|---|---|
+| dense, `out.weight` / `norm.weight` | 1 to 2 orders at point values (unconditional estimand); 3 to 6 orders with provable suprema | residual cross term X^T O / n (about 25x the KV-group term), then KV groups | heuristic, numerical inputs |
+| GDN / KDA, forward roles | 3 to 6.5 orders at third order | delta output RMSNorm (eps 1e-6), first four positions, via "head average of block l -> law of block l + 1" | heuristic |
+| any model, `tok.weight` | at least the forward roles'; hybrids up to about 6 more orders | the same, plus the backward through the output norm | heuristic |
+
+Point-value evidence on dense (numerical, one pattern): with derivatives at the limit point (not suprema), one
+sublayer gives M about 0.40 against an allowance of 2.2 conditional on a coincidence and 0.045 unconditional; the
+provable one-sided localisation costs 10^2 to 10^4 more on L_6. The true coefficient is small (heuristic):
+M_true / centre <~ 0.3 (a) and 4 (b_out). The looseness is structural: sol's bound pays |D^j f|_op m_2^(j/2), the
+true coefficients are traces over 4096 coordinates. **Single dominating op overall: the delta mixers' output
+RMSNorm with eps = 1e-6** (it sets the hybrid side, which every arm (d) ratio contains). On dense,
+forward_dense's ranking (residual cross term first) is for a uniform third-order closure; with the mixed-order
+lemma the stream averages close at k = 1 or 2 and the KV groups (m = 1) dominate (tok.md §4).
+
+**Even a perfect M_X does not rescue the B = 1 three-width Monte Carlo on dense** (numerical; arithmetic
+heuristic) [reports/forward_dense.md §3]:
+
+| mean | centre X_inf | leak c_1 / centre (per w) | bias / centre at w = 32, 64, 128 | per-replica sd / centre at 2V |
+|---|---|---|---|---|
+| a_out | 1.98e-5 | about 71 | 2.2, 1.1, 0.56 | 74 |
+| K b_out | 1.78e-4 | 1085 | 34, 17, 8.5 | 12 |
+| a_norm | 2.75e-5 | about 73 | 2.3, 1.1, 0.57 | 76 |
+| b_norm | 0.999419 | 5e-6 | negligible | (D only) |
+
+(Ratios recomputed from alpha_1 / 256 and the centres; approximate, the inputs carry 8 to 10% errors.) The engine's
+2V kappa is off by about x6.1 (`out.weight`) and x0.64 (`norm.weight`); x5.2 and x0.69 with the referee's larger
+centres. The three-point rule amplifies sampling error by 9.5 (a) and 73 (b_out): about 5e7
+(a_out) and 2e6 (b_out) replicas for 4.33%. Raising V: the plain 2V value needs w >= 1.7e3 (a), 2.5e4 (b_out).
+A fix that needs no proof: a per-dim particle multiplier c on GDN / KDA heads, or on dense KV heads, leaves X_inf
+unchanged and scales that head path's M_X by c^-3 (c = 16 buys 3.6 orders; forward_hybrid 5.4, proved scaling,
+cost not measured); it relaxes the gate count but does not reduce the stream leak c_1.
+
+## 4. Target 2: the strongest certifiable statements
+
+### 4a. From widths plus one derived input   [reports/abstract.md; referee1 C5 CORRECT in exact arithmetic]
+
+Notation: h = 1/V, x_j = X(2^j V), d0 = x_(-1) - x_0, d1 = x_0 - x_1, D0 = d0 - 2 d1, Q1 = 2 x_1 - x_0,
+T = x_(-1)/3 - 2 x_0 + 8 x_1/3 = Q1 + D0/3. e = tanh(ln 2 / 16) = 0.043295 per mean; c = centre. All **proved**
+unless marked; "max constant" is the largest value meeting the budget with all of it on width at V = 64 (with a
+sampling share e_s multiply by (e - e_s)/e).
+
+| certificate | derived input | interval for L | sharp | max constant at V = 64 |
+|---|---|---|---|---|
+| M_X remainder (P411) | abs r(w) <= M_X / w^3 at the three widths | T +- 5 M_X / V^3 | for the nodewise premise | M_X / c <= 2270 |
+| A1, order 3 | l <= F''' <= u on [0, 2/V] | [T - u/(6V^3), T - l/(6V^3)] | exact identified set | M_3 / c <= 6.81e4 (5.45e5 on V, 2V, 4V) |
+| A4, order 2 | abs F'' <= M_2 on [0, 1/V] | Q1 +- M_2 / (4V^2); refuted if abs D0 > 3 M_2 h^2 / 4 | exact | M_2 / c <= 709 |
+| order 1 | abs F' <= M_1 | x_1 +- M_1 / (2V) | exact | M_1 / c <= 5.54 |
+| order 4 (4 widths) | abs F'''' <= M_4 | T_4 +- M_4/(6V^4) (+V/4), /(96V^4) (+4V) | exact | 4.36e6; 6.97e7 |
+| A5 Cauchy majorant | abs c_m <= C R^-m, R > 2/V | T +- C x^3 / ((1-2x)(1-x)(1-x/2)), x = 1/(VR) | sharp, extremal 1/(1 - t/R) | C = c: R >= 4.09/V; C = 10c: 7.34/V |
+| A7 signs | F''F''' >= 0, or F'F''' <= 0, or F'F'' >= 0 | between Q1 and T; T and x_1; Q1 and x_1 | first two exact | none; observed width <= 2 e c |
+| B1 | F'' one sign, sup/inf <= kappa_2 | abs(T - L) <= (kappa_2 - 1) abs D0 / 3, sharp [l, u] closed form | sharp | kappa_2 <= 1 + 3 e c / abs D0 |
+| B2 | Lambda_0 = sup abs F''' / abs F''(0) | abs(T - L) <= (2 Lambda_0 / 9V) / (1 - 7 Lambda_0 / 6V) abs D0 | sharp (cubics) | threshold Lambda_0 < 6V/7 |
+| B3 (4 widths) | F''' one sign, sup/inf <= kappa_3 | abs(T_4 - L) <= max(u_3 - 1, 1 - l_3) abs(T - T_4) | sharp (values numerical) | kappa_3 = 2, +4V: 0.079 abs(T - T_4) |
+| C1 randomised antithetic MLMC | coupling rate + bounds on v_l, mu4_l for all l | sampling interval of Z | unbiased | cost exponent gamma < 2 (variance), < 4/3 (4th moment) |
+| C3 limit-direct plug-in | structure + L_2^(l), s_l^2 | sampling +- sum_l L_2^(l) s_l^2 / (2 N_l) | exact bound | sum L_2 s^2 / c <= 2 N e |
+
+Further proved facts:
+- A bound of order above the node count identifies nothing; the Lagrange rule on the j finest nodes is within 3% of
+  minimax on dyadic grids (numerical, LP). Crossover: order j + 1 beats order j iff M_(j+1) / M_j < (j + 1) /
+  (the (j+1)-th finest node); a derived M_2 with Q1 beats M_3 iff M_3 / M_2 > 3V/2 = 96.
+- **`_particle`'s reported bias is the F'F''' <= 0 bracket**: "|x_1 - L| <= |bias|" is a theorem under those two
+  sign premises and no finite multiple of it is a theorem without them. Convex (concave) continuations of sample
+  means give one free one-sided bound L <= x_1 (>=); no higher sign is free (x^4 counterexample).
+- B1 dominates sol's geometric-tail interval at every kappa and has no threshold; B2 is 8x tighter than astra's
+  eta-interval fed by the same derivative bound (threshold 6V/7 against 3V/10).
+- B0: any bound |T - L| <= theta |D0| is itself a premise on unobserved widths. A 4th width does not lower the
+  order of an absolute constant; it makes the third-order constant relative (T - T_4 = h^3 Delta_3 is observed) and
+  refutes false constants (6 |Delta_3| <= M_3). kappa_2, kappa_3, Lambda_0 each need a lower bound on a
+  derivative, so deriving them is not easier than deriving M_3.
+- C1: the single-term randomised estimator is unbiased iff sum E|Delta_l| < infinity; a finite-variance,
+  finite-cost level law exists iff sum sqrt(v_l c_l) < infinity; plain coupling (L2 rate w^-1/2) is never
+  admissible for gamma >= 1; antithetic (w^-1) iff gamma < 2, with a kurtosis premise iff gamma < 4/3. C2: the
+  kurtosis premise is itself a remainder premise. That the antithetic rate holds for the actual tape is heuristic.
+- C3 (limit-direct, fresh draws per layer): the plug-in bias is bounded exactly by continuation Hessians and
+  variances, no Lipschitz constant, no further remainder. C4: nested antithetic MLMC is unbiased under Lipschitz
+  continuity alone (one layer proved; multi-layer in outline, impractical beyond depth 2 to 3).
+- Noisy node values: one corner rule over the simultaneous sampling box of the contrasts covers every row (A.7).
+
+### 4b. Certificate status per group
+
+| role | side | a | b |
+|---|---|---|---|
+| `norm.weight` | dense | limit = P_c x conditional limit (proved); conditional limit open (a_norm not run limit-direct) | **certified**: 0.999419 eta^2 +- 0.33% (proved) |
+| `norm.weight` | GDN, KDA | open (O(1) common mode; no limit-direct number) | **certified**: same interval (proved) |
+| `out.weight` | dense | limit = P_c x conditional limit (proved); one pattern closed numerically, not theorem-grade | same structure; not run |
+| `out.weight` | GDN, KDA | open | open |
+| `tok.weight` | dense | exact 0 off the event at every w, stratification exact (proved); conditional mean open (numerical: no visible width dependence) | same |
+| `tok.weight` | GDN | same exact zero; conditional mean open | same |
+| `tok.weight` | KDA | same exact zero; tape saturated at V = 64 by count | same |
+
+So the only fully certified ratio factor is B_g / B_h = 1 +- 0.65% for `norm.weight`. No kappa ratio is certified.
+
+### 4c. The limit-direct certificate   [reports/limit_direct.md]
+
+Limit recursion on correlation matrices (T = 64; step row S, held row H): N(K)_ab = K_ab / sqrt(K_aa K_bb);
+Att(C) = E[(1/4) sum_h A_h C A_h^T] over one KV group with rows N(0, C); G(C)_ab = g(C_ab), g(c) = c kappa(c);
+K_(2l+1) = K_2l + Att(N(K_2l)), K_(2l+2) = K_(2l+1) + G(N(K_(2l+1))), K~ = N(K_8); X_inf(pattern) =
+E_targets Psi_X(K~, targets); E[X]_inf = sum_patterns P(pattern) X_inf(pattern).
+
+**Lemma A0 (invariants; proved).** K_k^inf >= 0 entrywise; the within-row blocks follow one universal 32 x 32
+sequence for rows without repeats; for a clean single coincidence (held p = step q) the cross block is supported
+on [p, 31] x [q, 31]; an attention summand entry lies in [0, causal max of C]; the explicit part E[A delta A^T] of
+the attention kernel is max-norm nonexpansive.
+
+**Theorem 1 (enclosure; proved).** Run the recursion with entrywise radii E_k (2080 per Gram): interval evaluation
+of the normaliser (needs positive lower diagonals, H1); the SwiGLU series with slope majorant gamma(x) =
+sum (k+1) a_k^2 x^k and tail t_M; an empirical-Bernstein (Maurer–Pontil) radius of the bounded attention summands;
+and any valid bound z of the attention increment on the tube. On an event of probability >= 1 - 4 x 2080 delta',
+|K^_k - K_k^inf| <= E_k for all k and X_inf(pattern) lies in the interval evaluation of Psi_X. Pattern, stratum,
+truncation and Adam-eps errors add. No width, no extrapolation, no M_X, no moment premise; layer 0 needs no
+Lipschitz constant.
+
+**Constants.**
+- Normaliser: mixed-monotone, exact at corners; diagonals only grow (K_aa >= 1 + 0.3558 l); measured contraction
+  0.49, 0.33, 0.26. SwiGLU: gamma(1) = 0.735258; g increasing on [-0.08826, 1]. Final functionals: closed forms, no
+  constant above 2.5. (proved; values by Gauss–Hermite)
+- **Lemma A1 (Price form of D Att; proved; finite-difference check numerical):** explicit part plus q-row and
+  k-row law terms.
+- **Lemma A2 (global closed-form constants; proved):** max -> max Lipschitz constant <= 15.55 within a row block
+  (8.79 on the nonnegative cone), <= 1 + 4.41 M_max for the cross block; c_32 = 1.6896.
+- **Why A2 fails:** at N = 4e5 groups per layer the A2 radius of E[a_out | pattern (15, 0)] is 0.61 against a
+  centre 2.25e-3 (274x the centre; about 1e4 times the sampled-constant radius). 1% needs N = 3e14 per layer
+  (4.33%: 1.6e13). The dominating map is the attention kernel's within-row law part (k rows); the true law part
+  is 7 to 15% of the explicit part, an effective constant 1.08 to 1.15. (numerical run, proved constants)
+- **Lemma A3 (sampled a-posteriori bound; proved):** the increment is <= E[Z(e)], Z an explicit nonnegative
+  functional of one KV-group block, linear in the input radii; valid on the tube with a chi-square law-coverage
+  factor theta, theta^2 = exp(160 alpha^2 / (1 - alpha^2)) - 1, alpha = |e|_F / lambda_min(C^) < 1.
+- **Coupling bounds (proved):** total-variation / chi-square, eps-free; max -> max constants 405/lambda_min
+  (dense), 727/lambda_min (delta mixer): unusable at first order (N >= 1e13), the right tool for A3's coverage.
+- **No monotone bracket.** Att is not entrywise monotone: d Att_(2,30) / d C_(3,7) = -2.41e-5 +- 0.25e-5 where the
+  explicit Jacobian vanishes identically (numerical counterexample; structure proved). No order was found in which
+  Att is monotone, so there is no constant-free bracket recursion.
+
+**The one run (numerical inputs in a proved framework).** E[a_out | pattern (15, 0)], targets integrated,
+N = 4e5 KV groups per layer: 2.2487e-3, propagated radius 5.8e-5 (2.6%), target integration 5.0e-5 (2.2%).
+Independent rerun with A3's law coverage (theta = 0.41, 0.94, 3.43): 2.2523e-3 +- 1.61e-4 (7.1%; 4.9% with exact
+targets). The centres differ by 0.16%. Not theorem-grade, three gaps: (1) Z's concentration uses mean + 3 se over
+100 groups (a Bernstein radius needs about 3e4); (2) the chi-square tube coverage is exponential in |e|_F^2 (needs
+N about 4e7 for the universal block, or a second-order Price bound, not derived); (3) no outward rounding or
+interval quadrature, float32 draws, norm eps dropped.
+
+**Strata (Prop. S; proved, exact rationals).** P_c = 0.020150641. The 1024 clean single coincidences (probability
+1.912183e-5 each) are 97.172% of it; tail shares beyond 1, 2, 3, 4 excess coincidences: 2.83e-2, 4.02e-4, 3.77e-6,
+2.6e-8 of P_c. A-priori bounds |E a_out| <= 0.3085, K b_out <= 71.85 against conditional centres 9.8e-4, 8.85e-3:
+truncating after single coincidences costs 8.9x (a) and 230x (b) the centre, so **single coincidences alone
+certify nothing**; a needs strata j <= 3 (0.12%), b needs j <= 4. **Targets (Prop. T; proved):** integrate exactly
+into subset-size weights omega_m; no target sampling is needed for a_out.
+
+**Hybrids.** A limit-direct recursion is feasible in structure: bounded Psi_h, 1e5 to 1e6 heads per block for
+absolute 1e-3, the first block certified by sampling alone. At first order the output-RMSNorm inflation is only
+logarithmic in eps (4.3 at position 0, master's law; <= 18 elsewhere, numerical under the mixed law, t >= 1
+heuristic), so the
+"missing 1-D density estimate" is not needed at first order. The constant itself was not built. Not certified.
+
+## 5. Target 3: the cheapest certifiable design
+
+**Recommended design.**
+1. **Stratify exactly on id-coincidence strata** (the id law is declared; probabilities are exact rationals).
+   Off the event return the exact zero: for `tok.weight` at every width on every model, for the dense forward
+   roles in the limit. Sample id patterns conditionally on the event with weight P_c. This alone removes the
+   78% chance of no on-event replica at R = 12 and saves about 50x in replicas (proved, closed form).
+2. **`norm.weight` b:** nothing to run (F3).
+3. **Dense `out.weight`, `norm.weight` a (and b_out):** limit-direct kernel recursion per pattern (Theorem 1); no
+   width, no rank gate, any B. The universal within-row block is computed once; 1024 small cross blocks; strata to
+   j = 3 (a) / 4 (b); exact target weights.
+4. **`tok.weight`:** a by the one-backward closed form, b by one JVP; then either a derived first-order bias bound
+   on the event (it suffices if its constant is <= 5.5 x centre at 2V; measured c_1 about 0.1 x centre per w;
+   heuristic, c_1 not derived) or a forward–backward kernel recursion (exists for dense: forward kernel K plus a
+   4-index Jacobian cross kernel; formula given, not implemented; existence rests on the Tensor Programs master
+   theorem, hypotheses not re-verified).
+5. **Hybrids:** limit-direct recursion over head blocks; needs the first-order constant through the output
+   RMSNorm (not built) and a decision on which init law the limit runs.
+
+**Three-width Monte Carlo at B = 1 (the present design) — replica statements (proved, closed form).** For
+`tok.weight` (off-event replicas exactly 0): replica law (1 - P_c) delta_0 + P_c L: kurtosis about 48 (P410's premise
+allowed 9). P(no on-event replica): 0.78 (R = 12),
+0.33 (R = 55), 0.068 (R = 132); below 0.0054 needs **R >= 257** (P410's 55 was for p = 0.0918). The shipped overlap
+control variate is exactly the coincidence count but removes essentially no variance (sd 0.0404 against 0.0411) and
+over-weights a lone coincident replica (0.102 against 0.0204) (numerical, referee1 C6). For dense a_out about 5e7
+replicas (heuristic arithmetic). On master `tok.weight` at B = 1 is refused in practice (6.1).
+
+**Measured cost of the particle tape (numerical; shared 4-core 15 GB VM under load 2 to 8; #440 head = master +
+#437 + #440 unless said)** [reports/cost.md]:
+
+| | init forward | backward | one stepped forward (x7) | replica RSS |
+|---|---|---|---|---|
+| dense, w = 8 / 16 / 32 | 43 / 45 / 51 s | 35 to 41 s | about 41 s + 9.5 s readout | 2.6 / 3.8 / 6.5 GB |
+| GDN `out.weight`, w = 8 | 48 s | 82 s | 48 s | 3.1 GB |
+| GDN `out.weight`, w = 32 | 606 s | 561 s | not reached (25-min cap) | 8.0 GB |
+| KDA `out.weight`, w = 8 | 1228 s | not reached | — | 4.8 GB |
+
+- Dense replica at w = 32 about 455 s (assembled from phases; the one complete run, master w = 4, took 416 s and
+  gave (a, b) = (5.611, 0.3346) identically at h and h/2). Dense time is nearly flat in width, memory linear.
+  GDN time grows like width^1.8; KDA is about 25x GDN at w = 8.
+- Memory: dense w = 64 exceeded 10 GB in the init forward; dense `tok.weight` at w = 32 exceeded 10 GB in the
+  backward; extrapolated 20 GB (dense) and 27 GB (GDN) at w = 128. **A 15 GB box cannot run V = 64 at all.**
+- No `LimitRefusal` in any run reached (dense `out.weight` w = 4 complete; GDN `out.weight` w = 4 through both
+  admissibility checks).
+- **Unresolved:** these timings are 8 to 20 times slower than the published ones (referee's 14 s per dense replica;
+  #437 / #440's 26 to 75 s GDN init forward at V/2). Contention explains at most x2; master vs `10bb50f` is not the
+  cause. Resolve before pricing a production run.
+
+Full run, 3 groups x widths (32, 64, 128) x R, single stream (extrapolated):
+
+| R | dense | GDN | KDA |
+|---|---|---|---|
+| 132 | 188 h | 9,900 h | 242,000 h |
+| 160 | 228 h | 12,000 h | 293,000 h |
+| 256 | 365 h | 19,200 h | 469,000 h |
+
+Forward-only replica for `out.weight` + `norm.weight` (a design; extrapolated): the trunk replay is 87 to 96% of a
+stepped forward and the backward is unused; one init forward plus readout evaluations: dense about 75 s at w = 32
+(against 455 s), GDN about 640 s (against 5,400 s). Both roles at R = 160 sharing one init forward: dense about
+12 h, GDN about 475 h, KDA about 11,000 h: 13 to 25 times cheaper. On a 64-core node (512 GB assumed): dense in
+hours, GDN in weeks, KDA in years on the full path.
+
+Limit-direct cost (heuristic extrapolation of the run): 1% per pattern needs N about 2e6 to 4e6 groups per layer;
+all 1024 patterns about 1.5e3 core-hours as written, one to two orders less with the universal block computed once
+and a GPU. That prices the j = 1 stratum only: strata to j = 3 add about 1.4e3 sampled patterns for a, about 2e4
+for b (limit_direct §3). a_norm needs a sub-Gaussian, not bounded, inner sample, so Theorem 1 must be extended
+before the `norm.weight` a row of the table below holds. That is 4 to 6 orders below the three-width particle
+estimator, and its error is bounded.
+
+**Which groups are certifiable under each design.**
+
+| design | certifiable | not |
+|---|---|---|
+| three-width MC + M_X (present) | none (no M_X; MC infeasible at B = 1) | all |
+| stratification + structure only | `norm.weight` b (all models); exact zeros | every a; b_out; `tok.weight` on the event |
+| + limit-direct, gaps of 4c closed | dense `out.weight` a, b; dense `norm.weight` a | hybrids until their first-order constant is built |
+| + tok kernel recursion or first-order bound | dense `tok.weight` | hybrid `tok.weight` (KDA also saturated at V = 64) |
+
+**B dependence.** Everything about rare coincidences is specific to B = 1; at B >= 16 the coincidence term is a
+law-of-large-numbers quantity. On the particle tape B = 256 cannot run at V = 64 even for the forward roles (16384
+columns against 8192 stream particles at V/2); limit-direct has no rank gate. How the leak-to-centre ratio scales with
+B is not computed.
+
+**A modelling question for the owner (heuristic, flagged, not a conclusion).** At B = 1 with uniform ids, dense
+kappa for all three roles is an id-coincidence quantity (limit exactly 0 off the event), while the hybrids carry an
+O(1) common mode with no coincidence. The paired ratio then compares two different mechanisms, and the dense side's
+value depends on the stand-in input law (uniform ids) rather than on the architecture alone. Whether that is the
+estimand Theorem S wants is the owner's decision; the limit init law (item 3 of section 1) must also be fixed.
+
+## 6. Target 4: the engine change   [reports/engine_change.md; files in HARD_kappa_certificate.d/engine_change/]
+
+**The Stated replacement.** `KAPPA_PARTICLE_BIAS` is deleted; one `Stated` per supplied certificate:
+
+    def width_certificate(claim: str, source: str) -> Stated:
+        """The premise of a mean's width certificate (`tp.width`): ``claim`` about its width function, from ``source``."""
+        return Stated("width certificate", f"`tp.width`: a mean's width limit lies in the identified set of its "
+                      f"certificate, {claim} ({source}); the widths only refute it. The set is exact for exact means and "
+                      "widened to the sampling box of the contrasts it reads (`KAPPA_SAMPLING_NORMAL`). Supplied, not "
+                      "inferred from the widths.")
+
+Derived: the identified sets, the refutation ranges, the box projection (section 4a). Still assumed: the
+certificate's claim (its source's derivation) and sampling normality (`KAPPA_SAMPLING_NORMAL`, reworded to the
+paired contrasts). `KAPPA_STEP_EXPANSION` is reworded per mean and per width.
+
+**Certificate kinds** (one small rule each, nothing architecture-specific): `Remainder(M)`,
+`Derivative(k, lower, upper)`, `Majorant(C, width)`, `Signs`, `CurvatureVariation(sign, kappa)`, `Exact`,
+`Limit(lower, upper)` (a limit derived directly, e.g. F3 or a limit-direct enclosure). `None` refuses.
+
+**Inputs of `bounded(rows, widths, certificate, tail, slack)`**: the paired replica matrix of one mean
+(step-extrapolated), the widths, the certificate, the per-side miss, an optional per-width step slack. Each
+contrast's se is computed on the per-replica contrast rows (paired), with a Bonferroni split over contrasts and
+checks; the interval is the min/max of the identified set over the corners of the contrast box. Reported value: the
+centre of the identified set (T for symmetric certificates). kappa and the cross-model ratio are the box projection
+[L L / (U U), U U / (L L)] of per-mean intervals, with the union bound; no delta method. Per mean, because every
+available derivation bounds a mean, not a ratio.
+
+**Refusals.**
+
+| condition | message |
+|---|---|
+| no certificate | `no derived width certificate: three widths do not identify the limit (P411)` |
+| certificate does not cover the rule's widths | `its certificate covers widths [...]; its rule reads 3 (...)` |
+| a check's box misses its forced range | `its certificate is contradicted by the widths: the order-3 divided difference over widths (...) is <x> +- <r>, outside [<lo>, <hi>] (...)` |
+| sign bounds cross | `its certificate is contradicted by the widths: its bounds cross (...)` |
+| one-sided sign bound | `its certificate bounds the limit on one side only (...)` |
+| nonpositive mean in a ratio | `a mean's interval [<lo>, <hi>] does not exclude 0: the ratio's projection needs positive means` |
+| interval wider than a tolerance | not a refusal; reported (the quarter-octave gate is arm (d)'s) |
+
+**Test.** `results/pro_answers/HARD_kappa_certificate.d/engine_change/test_width_certificate.py`, run alone:
+**`48 passed in 5.91s`**. Negative controls (numerical):
+- Cubic F = 1 + eps (x-2)(x-1)(x-1/2), eps = 0.2: the shipped `_particle` returns a bound < 1e-10 against a true
+  gap 0.2 (the old path fails the control); the prototype refuses without a certificate. With the cubic's own F'''
+  the interval collapses to L = 1 - eps; with |F'''| <= M_3 the limit sits on an endpoint (sharp); with the true M_X
+  the interval contains it. A tenth of the true M_3 is undetectable at three widths and refuted once a 4th width
+  (V/4 or 4V) is read. False signs and a false curvature-variation premise are refuted at 4V.
+- Majorant on sol's 1/(1 - 24.25 t): limit at the endpoint, half-width as A5; a radius not exceeding the coarsest
+  width is refused.
+- P411's family F_s under a fixed `Derivative` certificate: at three widths the same interval [0.9, 1.1] for every
+  s; with a 4th width every member is covered and every non-member refused (including s = 0.89, 1.11).
+- Noisy coverage: 103 misses in 4000 sets against a nominal cap of 200; with the sampling radius dropped 203 of 400.
+- Four-mean ratio: the projection contains the true ratio.
+The diff (`engine_change.diff`; `git apply --check` passes against `36fae2e`) touches `assumptions.py`,
+`tp/kappa.py`, `cross_arch.py` and adds `tp/width.py`; smoke run on a scratch copy (small MLP, SGD): refusal without
+a certificate, an interval with `Remainder`, refusal when a mean's interval reaches 0.
+
+**Trade-offs and limits.** The cross-model common-random-number pairing of master's `ratio` is given up (a paired
+contrast for the ratio would need a certificate for the ratio, which nobody derives). `Remainder` / `Majorant`
+refutation is not tight: with four dyadic widths the remainder's consistency range is 45/7 M against the
+interval's 5 M; in that band a false certificate cannot be refused by any procedure (`Derivative`'s check is
+tight). Only the finest k covered widths feed the interval. The step slack's sampling miss is outside the
+Bonferroni budget (as on master). The prototype does not cover the recommended design: it has no stratification
+kind, and limit-direct enters only as an externally supplied `Limit` interval. At three widths it returns the
+zero-width bracket {1} on the cubic under false signs (D0 = 0); a real PR must refuse zero-width brackets unless
+the signs are derived (abstract §E).
+
+**What a real PR must still touch.** `FirstStep` fields become intervals; `Unbounded`, `Ratio`, `_particle`,
+`_step` go; `experiments/demos/architecture_part.py`, `kappa_check.py`, `kappa_ratios.py`, the arm (d) export, a
+per-group table of supplied certificates; `tests/test_tp_kappa.py`, its helpers, `tests/test_demos_dryrun.py:1132`;
+docs (`cross_arch_conversion.md`, `todo.md`, a findings entry, the regenerated PROTOCOL block).
+
+### 6.1 Engine defects found on the way
+
+1. **`_pilot`'s zero test is vacuous** (kappa.py:518, `_rms(moved) <= ZERO_TOL * _rms(moved)`: true only at exactly
+   0). Off the coincidence event `tok.weight`'s held-out logits move by round-off (about 1e-25), the step becomes
+   about 5e23 and the replica is refused ("no admissible step ..."); one refused replica refuses the group. At
+   B = 1, K = 50304 master's `tok.weight` kappa is refused unless all 12 replicas hit the 2% event. (run: 6 of 6
+   id-disjoint replicas, two independent workers; code reading)
+2. **The overlap control variate** removes no variance at B = 1 and over-weights sets with exactly one coincident
+   replica (19.4% of sets: 0.1022 J against a truth 0.0204 J); with noise it inflates sd by 5 to 8%. Unbiased
+   overall. (numerical, shipped `_controls` / `_adjusted`)
+3. **`DataLaw.zipf`** (assumptions.py:1968) recomputes `math.fsum` inside its generator: O(K^2), about 20 s per
+   model build at K = 50304; no effect on any result. (run)
+4. **The kernel branch's Adam refusal is unnecessary** (`cl-kappa-exact-a2`, `tp/limits.py` ~299-307, "over a
+   non-Gaussian law"). Replacing rule (from Theorem R(b)): a gradient factor whose particle axis is the residual
+   stream's (every summand the output of a Gaussian matrix applied once, or a Gaussian embedding row; entrywise
+   nonlinearities act only on other axes) is Gaussian across its token columns with covariance the recursion's
+   Gram, and stays so through a normaliser over that axis: classify it `gaussian` with covariance K~. Then
+   `out.weight` is the one-Gaussian case and `norm.weight` the two-Gaussian case. (proved for the forward law;
+   code reading for the branch)
+
+## 7. Counterexamples and negative results
+
+1. **Cubic control** F_eps: node values (1, 1, 1), L = 1 - eps, r(w) = eps V^3 / w^3 exactly (proved). `_particle`:
+   wrong by eps. M_X: needs M >= |eps| V^3, a smaller M is not detectable at 3 widths. A1: L at the endpoint. A7:
+   every sign premise is false, and D0 = 0 would give a zero-width bracket. B1: no finite kappa_2 exists. B2:
+   exactly at the threshold Lambda_0 = 6V/7. Sol's q: D0 = 0 but D_1 = -21 eps / 32. Four widths: Delta_3 = eps V^3,
+   B3 with kappa_3 = 1 returns 1 - eps exactly.
+2. **No free premise identifies the limit** (proved, explicit families): smoothness; real-analyticity with
+   boundedness on the reals; boundedness on a half-plane Re w > w* (Blaschke product in w); positivity; observed
+   geometric decay; bounded variance or kurtosis of replicas. Monotonicity alone gives (-inf, x_1]; convexity alone
+   [Q1, inf). The minimum for a two-sided set is two derived signs or one derived constant.
+3. **P410's replica floors do not apply to `tok.weight` at B = 1**: its kurtosis is about 48, not <= 9; the event
+   floor is 257.
+4. Stated where they arise: no first-order certificate unstratified on dense (56% / 850% bias at 2V, section 3);
+   single strata certify nothing, closed-form Lipschitz constants fail, the attention kernel is not entrywise
+   monotone (4c); the 64 channels do not regularise the delta output norm, the toy inverse-Wishart lower bounds,
+   no uniform stencil radius (section 3); forward_hybrid R2 false on master (section 2).
+
+## 8. Open items and what failed
+
+- No M_X, F''' bound, or any L_j beyond finiteness, for any mean. The leak coefficients alpha_1 are measured, not
+  derived (they are the computable traces c_1 of Theorem C).
+- Limit-direct is not theorem-grade (three gaps, 4c). Not run: b_out, a_norm, the pattern average, strata j >= 2,
+  the exact target sum, any hybrid number. The Nevanlinna–Pick identified set for nonzero data is not written out.
+- Hybrids: no first-order constant through the output RMSNorm; no proved Frobenius moment near the numerical one;
+  the small-ball law for t >= 1 is the engine's Stated `DELTA_RULE_ROWS`, checked numerically only.
+- **Numbers to redo under a fixed init law.** forward_hybrid's Lambda_(t,j) for t >= 1 and its moment tables
+  (mixed law); all hybrid numbers under the certify law; every dense constant, leak coefficient and centre under the
+  certify law (hidden variance 1/3); F7's rest-row
+  eps error under eps 1e-8 (about 9e-3, heuristic).
+- **Referee tensions (about 2 sigma, numerical).** The real network's single-coincidence effects sit above
+  forward_dense's conditional centres: Delta a_out 1.23e-3 +- 0.07e-3 against 9.80e-4 +- 1.0e-4; Delta a_norm
+  1.65e-3 +- 0.10e-3 against 1.367e-3 +- 0.14e-3; Delta b_out 2.3e-7 +- 0.3e-7 against 1.76e-7. The centres of
+  section 3's table may be 20 to 25% low. In the chain check the position-0 diagonal after the last block shows a
+  correlated cluster at z = -1.7 to -2.05 (one effect among 33 tests; worth a dedicated check).
+- `tok.weight`: the engine's zero backward Z-dot is read from the map's runs, not proved from the parity code;
+  whether KDA's lower-order gate regressions reach r^0 is open; the kernel recursion is specified, not
+  implemented; hybrid on-event statistics were not measured. The map's promised addendum on KDA refusals is missing.
+- Engine equality with Theorem R rests on code reading plus runs at virtual 1, 2, 4, not at the rungs 32, 64, 128.
+- Not run: any complete replica above w = 4; any w = 128; GDN / KDA `norm.weight` and `tok.weight`; KDA at w = 32;
+  KDA on the engine by the referee; the engine's `norm.weight` coincidence term (below its noise); more than one
+  engine replica at K = 50304 (451 s, 6.2 GB each at virtual 1).
+- The 8 to 20x timing gap to the published numbers is unexplained.
+- No independent review: limit_direct's Theorem 1 and Lemmas A1-A3, tok's T3-T14, the engine_change prototype.
+- The B = 256 leak-to-centre ratio, and whether B = 1 with uniform ids is the estimand arm (d) wants.
+
+## 9. File index (results/pro_answers/HARD_kappa_certificate.d/)
+
+- `reports/`: map.md, cost.md, abstract.md, forward_dense.md, forward_hybrid.md, tok.md, limit_direct.md,
+  engine_change.md, referee1.md (the full statements and proofs).
+- `map/`: instrumented runs of the shipped path at virtual 2 (`instrument.py`, per-model logs, graph dump).
+- `cost/`: `replica_cost.py`, per-run logs and JSON, a py-spy profile.
+- `abstract/`: `check_algebra.py`, `check_numerics.py` and logs.
+- `forward_dense/`: `chain.py`, `limit.py`, `width_scan.py`, `real_vs_chain.py`, `stiefel_check.py`,
+  `block_moments.py`, derivative-scale scripts, `runs/`.
+- `forward_hybrid/`: `mixer.py`, `e1`–`e4` scripts and logs.
+- `tok/`: `exact_zero.py`, `wishart.py`, `tangent.py` and logs.
+- `limit_direct/`: `ld.py`, `run_pattern.py`, `check_price.py`, `mono_check.py`, `constants.py`, `strata.py`, `runs/`.
+- `engine_change/`: `width_certificate.py`, `test_width_certificate.py`, `engine_change.diff`, `pytest.log`.
+- `referee1/`: engine drivers, the independent real-network and mixer checks, raw JSONL rows and logs.

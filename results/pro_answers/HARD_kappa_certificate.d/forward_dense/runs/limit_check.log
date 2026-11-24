@@ -1,0 +1,2 @@
+w = 4: max |mean K~ - K~_inf| on the held x step block 0.0085 (limit's largest entry 0.3424; entry sd / sqrt(replicas) ~ 0.0021), on the step block 0.0072; E[a_out | K~] 3.330e-03 +- 4.1e-04 vs limit 2.307e-03
+w = 16: max |mean K~ - K~_inf| on the held x step block 0.0062 (limit's largest entry 0.3424; entry sd / sqrt(replicas) ~ 0.0021), on the step block 0.0062; E[a_out | K~] 1.638e-03 +- 4.0e-04 vs limit 2.307e-03

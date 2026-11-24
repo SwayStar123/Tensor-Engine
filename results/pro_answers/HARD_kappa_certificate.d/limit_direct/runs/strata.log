@@ -1,0 +1,31 @@
+P_c = P(rows share an id) = 0.020150641
+P(all 64 distinct) = 0.960699888
+excess j | P(j excess) | P(j excess, cross-row coincidence) | share of P_c | cumulative tail share beyond j
+  0 | 9.606999e-01 | 0.000000e+00 | 0.000000e+00 | 1.000e+00
+  1 | 3.854961e-02 | 1.958075e-02 | 9.717187e-01 | 2.828e-02
+  2 | 7.413190e-04 | 5.617941e-04 | 2.787971e-02 | 4.016e-04
+  3 | 9.101423e-06 | 8.016502e-06 | 3.978286e-04 | 3.772e-06
+  4 | 8.018584e-08 | 7.548018e-08 | 3.745796e-06 | 2.618e-08
+  5 | 5.402513e-10 | 5.246410e-10 | 2.603595e-08 | 1.423e-10
+  6 | 2.896761e-12 | 2.855544e-12 | 1.417099e-10 | 6.282e-13
+  7 | 1.270121e-14 | 1.261221e-14 | 6.258962e-13 | 2.304e-15
+  8 | 4.643993e-17 | 4.627965e-17 | 2.296684e-15 | 7.137e-18
+clean single cross coincidence (1024 patterns (p, q), all other ids distinct): 0.019580754 = 0.971719 of P_c; each pattern 1.912183e-05
+  check: equals the j = 1 cross stratum: True
+H_K = 11.403065; E D = 28.2139; E sum_(c in C) pi_c = 0.192758; of which classes hit once: 0.089155
+a-priori |E_targets a_out| <= sqrt(2/pi) 2 E sum_C |pi_c - 1/K| <= 0.30849 Lambda
+a-priori K b_out <= (2/pi) 4 E D = 71.846
+a-priori K b_out <= (2/pi) 4 E D = 71.846
+m | omega_m C(32, m) (mass of classes hit m times, weighted by pi_c - 1/K)
+  1 | 8.863934e-02 | cumulative 0.088639
+  2 | 4.554002e-02 | cumulative 0.134179
+  3 | 2.829769e-02 | cumulative 0.162477
+  4 | 1.643657e-02 | cumulative 0.178914
+  5 | 8.184408e-03 | cumulative 0.187098
+  6 | 3.420844e-03 | cumulative 0.190519
+  7 | 1.202604e-03 | cumulative 0.191721
+  8 | 3.586923e-04 | cumulative 0.192080
+  9 | 9.164155e-05 | cumulative 0.192172
+  10 | 2.022948e-05 | cumulative 0.192192
+  11 | 3.886291e-06 | cumulative 0.192196
+  12 | 6.535238e-07 | cumulative 0.192197

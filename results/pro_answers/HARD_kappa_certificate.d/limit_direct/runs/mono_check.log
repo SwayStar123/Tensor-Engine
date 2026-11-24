@@ -1,0 +1,5 @@
+input (3, 7), C_ab = 0.0788: sum of D Att entries 6.5030 (explicit 6.4842, q 0.0713, k -0.0525); sum |.| = 6.5044; entries below -4 se: 34; most negative: (2, 30) = -2.414e-05 +- 2.5e-06 (explicit part there 0.000e+00)
+input (10, 11), C_ab = 0.0573: sum of D Att entries 2.6551 (explicit 2.4141, q 0.1033, k 0.1377); sum |.| = 2.6551; entries below -4 se: 0; most negative: (0, 0) = 0.000e+00 +- 0.0e+00 (explicit part there 0.000e+00)
+input (52, 5), C_ab = 0.0053: sum of D Att entries 1.6495 (explicit 1.6465, q 0.0030, k 0.0000); sum |.| = 1.6495; entries below -4 se: 0; most negative: (0, 0) = 0.000e+00 +- 0.0e+00 (explicit part there 0.000e+00)
+input (47, 0), C_ab = 0.6624: sum of D Att entries 6.2260 (explicit 6.2204, q 0.0000, k 0.0056); sum |.| = 6.2260; entries below -4 se: 0; most negative: (0, 0) = 0.000e+00 +- 0.0e+00 (explicit part there 0.000e+00)
+done

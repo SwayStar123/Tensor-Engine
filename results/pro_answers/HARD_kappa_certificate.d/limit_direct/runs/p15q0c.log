@@ -1,0 +1,46 @@
+layer 0 attention: N = 400000, 226 s; lambda_min(C) = 0.0000; diag K min/mean = 1.0000/1.0000
+  SS: max |Att| = 1.0000e+00, mean sd = 1.471e-02, MC radius max/mean = 1.328e-03/2.397e-04
+  HH: max |Att| = 1.0000e+00, mean sd = 1.471e-02, MC radius max/mean = 1.328e-03/2.397e-04
+  HS: max |Att| = 6.2460e-02, mean sd = 2.263e-03, MC radius max/mean = 4.081e-04/7.542e-05
+  after MLP 0: radii post: SS max/mean 1.484e-03/2.539e-04, HS max/mean 5.986e-04/7.858e-05; K_HS max = 1.2393
+  after MLP 0: radii crude: SS max/mean 1.484e-03/2.539e-04, HS max/mean 5.986e-04/7.858e-05; K_HS max = 1.2393
+layer 1 attention: N = 400000, 229 s; lambda_min(C) = 0.2793; diag K min/mean = 1.4272/1.5570
+  SS: max |Att| = 1.0000e+00, mean sd = 1.500e-02, MC radius max/mean = 9.475e-04/2.425e-04
+  HH: max |Att| = 1.0000e+00, mean sd = 1.500e-02, MC radius max/mean = 9.475e-04/2.425e-04
+  HS: max |Att| = 4.2090e-02, mean sd = 1.556e-03, MC radius max/mean = 2.713e-04/5.047e-05
+  a-posteriori bound: N_J = 100, 76 s; |e_C|_max = 7.343e-04, |e_C|_F = 8.726e-03; tube law coverage: chi2 <= 1.692e-01 (theta = sqrt = 0.411)
+  SS: |e_C| max/mean = 7.337e-04/1.609e-04; Z max/mean = 5.314e-04/2.768e-04; parts (explicit, q, k) mean = 2.568e-04, 3.430e-06, 1.658e-05
+  HH: |e_C| max/mean = 7.343e-04/1.609e-04; Z max/mean = 5.348e-04/2.758e-04; parts (explicit, q, k) mean = 2.561e-04, 3.413e-06, 1.634e-05
+  HS: |e_C| max/mean = 4.051e-04/5.216e-05; Z max/mean = 1.087e-04/2.494e-05; parts (explicit, q, k) mean = 2.335e-05, 6.923e-08, 1.522e-06
+  Z relative se (max over entries with Z > 0): 0.049; sqrt(E Z^2) / E Z mean: 1.008
+  crude: e_C within/cross = 7.343e-04/4.051e-04; z within/cross = 1.142e-02/4.878e-03
+  after MLP 1: radii post: SS max/mean 3.315e-03/9.431e-04, HS max/mean 1.138e-03/1.704e-04; K_HS max = 1.3876
+  after MLP 1: radii crude: SS max/mean 1.549e-02/1.261e-02, HS max/mean 7.734e-03/5.141e-03; K_HS max = 1.3876
+layer 2 attention: N = 400000, 226 s; lambda_min(C) = 0.3560; diag K min/mean = 1.8872/2.1671
+  SS: max |Att| = 1.0000e+00, mean sd = 1.521e-02, MC radius max/mean = 7.837e-04/2.444e-04
+  HH: max |Att| = 1.0000e+00, mean sd = 1.521e-02, MC radius max/mean = 7.836e-04/2.444e-04
+  HS: max |Att| = 3.3199e-02, mean sd = 1.233e-03, MC radius max/mean = 2.058e-04/3.898e-05
+  a-posteriori bound: N_J = 100, 79 s; |e_C|_max = 1.100e-03, |e_C|_F = 2.230e-02; tube law coverage: chi2 <= 8.784e-01 (theta = sqrt = 0.937)
+  SS: |e_C| max/mean = 1.099e-03/4.540e-04; Z max/mean = 9.282e-04/6.586e-04; parts (explicit, q, k) mean = 6.103e-04, 8.494e-06, 3.979e-05
+  HH: |e_C| max/mean = 1.100e-03/4.532e-04; Z max/mean = 9.358e-04/6.606e-04; parts (explicit, q, k) mean = 6.119e-04, 8.531e-06, 4.017e-05
+  HS: |e_C| max/mean = 5.504e-04/8.361e-05; Z max/mean = 1.600e-04/3.900e-05; parts (explicit, q, k) mean = 3.487e-05, 1.033e-07, 4.033e-06
+  Z relative se (max over entries with Z > 0): 0.048; sqrt(E Z^2) / E Z mean: 1.006
+  crude: e_C within/cross = 6.936e-03/5.138e-03; z within/cross = 1.078e-01/4.068e-02
+  after MLP 2: radii post: SS max/mean 5.715e-03/2.610e-03, HS max/mean 1.671e-03/2.935e-04; K_HS max = 1.4910
+  after MLP 2: radii crude: SS max/mean 1.385e-01/1.298e-01, HS max/mean 5.919e-02/4.700e-02; K_HS max = 1.4910
+layer 3 attention: N = 400000, 236 s; lambda_min(C) = 0.3820; diag K min/mean = 2.3891/2.8278
+  SS: max |Att| = 1.0000e+00, mean sd = 1.507e-02, MC radius max/mean = 6.879e-04/2.431e-04
+  HH: max |Att| = 1.0000e+00, mean sd = 1.507e-02, MC radius max/mean = 6.865e-04/2.431e-04
+  HS: max |Att| = 2.9606e-02, mean sd = 1.029e-03, MC radius max/mean = 1.635e-04/3.182e-05
+  a-posteriori bound: N_J = 100, 77 s; |e_C|_max = 1.696e-03, |e_C|_F = 4.780e-02; tube law coverage: chi2 <= 1.175e+01 (theta = sqrt = 3.428)
+  SS: |e_C| max/mean = 1.695e-03/1.012e-03; Z max/mean = 1.505e-03/1.267e-03; parts (explicit, q, k) mean = 1.171e-03, 1.729e-05, 7.847e-05
+  HH: |e_C| max/mean = 1.696e-03/1.013e-03; Z max/mean = 1.508e-03/1.271e-03; parts (explicit, q, k) mean = 1.175e-03, 1.733e-05, 7.874e-05
+  HS: |e_C| max/mean = 6.677e-04/1.131e-04; Z max/mean = 2.092e-04/5.485e-05; parts (explicit, q, k) mean = 4.536e-05, 1.599e-07, 9.326e-06
+  Z relative se (max over entries with Z > 0): 0.043; sqrt(E Z^2) / E Z mean: 1.005
+  crude: e_C within/cross = 6.212e-02/3.158e-02; z within/cross = 9.659e-01/2.780e-01
+  after MLP 3: radii post: SS max/mean 1.239e-02/8.944e-03, HS max/mean 2.519e-03/5.827e-04; K_HS max = 1.5684
+  after MLP 3: radii crude: SS max/mean 1.707e+00/1.502e+00, HS max/mean 4.446e-01/3.485e-01; K_HS max = 1.5684
+final: lambda_min(K~) = 0.3882, lambda_min(K~_SS) = 0.5128, max K~_HS = 0.3425, canonical correlation mean/max = 0.0293/0.3921
+a_out | pattern (15, 0), targets integrated (20000 draws), radii post: centre 2.252268e-03; propagated radius 1.107e-04 (+ its MC 7.4e-07); target-integration radius 4.955e-05; total 1.609e-04 = 7.1% of the centre; sd over targets 4.897e-04
+a_out | pattern (15, 0), targets integrated (20000 draws), radii crude: centre 2.252545e-03; propagated radius 6.133e-01 (+ its MC 4.2e-03); target-integration radius 4.964e-05; total 6.175e-01 = 27415.6% of the centre; sd over targets 4.928e-04
+done

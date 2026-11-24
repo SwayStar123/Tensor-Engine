@@ -1,0 +1,12 @@
+weights [1/3, -2, 8/3] sum|lam| = 5
+order-3 Peano kernel >= 0, mass h^3/6: ok
+T = Q1 + D0/3, D0 = (3/4) h^2 F''(7h/6) for cubics: ok
+Lambda_0 bound attained by the cubic: ok
+analytic majorant extremal 1/(1-t/R): T - F(0) = x^3/((1-2x)(1-x)(1-x/2)): ok
+cubic: F(4h) = 21*eps + 1  F(h/4) = 1 - 21*eps/64
+cubic: Delta3 = eps V^3 on either 4-width design; T - h^3 Delta3 = 1 - eps exactly
+nodes/h [4, 2, 1, 1/2] weights [-1/21, 2/3, -8/3, 64/21] sum|w| 45/7 prod t/k! /h^k 1/6
+nodes/h [2, 1, 1/2, 1/4] weights [-1/21, 2/3, -8/3, 64/21] sum|w| 45/7 prod t/k! /h^k 1/96
+nodes/h [4, 2, 1, 1/2, 1/4] weights [1/315, -2/21, 8/9, -64/21, 1024/315] sum|w| 51/7 prod t/k! /h^k 1/120
+Blaschke half-plane counterexample: ok
+astra-from-M3 multiplier: -16*L*h/(30*L*h - 9)  ours: -4*L*h/(21*L*h - 18)

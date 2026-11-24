@@ -1,0 +1,845 @@
+--- a/tensor_engine/assumptions.py
++++ b/tensor_engine/assumptions.py
+@@ -664,7 +664,8 @@
+     "A group's kappa is E[b] / E[a] of the loss's quadratic model L0 - c a + c^2 b / 2 on held-out data along its "
+     "first optimizer step at init per unit base constant, the group stepping alone, b the full second derivative "
+     "(docs/research/cross_arch_conversion.md section 2). Exact in the width limit at fixed batch, positions, depth and "
+-    "vocabulary (`tp.kappa`), by Monte Carlo with a bound (`FirstStep.error`, the particle bias read as O(1/V)). "
++    "vocabulary (`tp.kappa`), by Monte Carlo with an interval (`FirstStep.kappa`, under E[a]'s and E[b]'s width "
++    "certificates, `width_certificate`). "
+     "The limit holds for Adam's |g| / eps, sign's null {G = 0}, kinks (ReLU, clamps, bounded_decay) null under a "
+     "nondegenerate law and the polar factor's full-rank Gram by uniform integrability, not proved; the readout's GP "
+     "fluctuation moves E a, E b by O(1/r); the limit stands for the finite width, plus the readout's finite-vocabulary "
+@@ -675,11 +676,10 @@
+ 
+ KAPPA_STEP_EXPANSION = Stated(
+     "kappa step expansion",
+-    "`tp.kappa`'s step bound: kappa at step h is kappa + sum_j k_j h^(2j) with |k_j h^(2j)| <= rho^(2j-2) |k_1 h^2|, "
+-    "rho the stencil's largest distance ratio to a recorded singularity in c (a normaliser row's complex zero, a kink "
+-    "or top-k crossing); no other singularity (e.g. tanh's poles) is nearer. Likewise for a paired ratio of two models' "
+-    "kappa_h (`tp.kappa.ratio`), rho the larger of the two, the denominator's kappa_h having no zero nearer (checked "
+-    "only as each side's kappa bounded away from 0 by its Monte Carlo and step terms). Not derived.",
++    "`tp.kappa`'s step bound: at each width, E[a] and E[b] at step h are their step-0 values + sum_j k_j h^(2j) with "
++    "|k_j h^(2j)| <= rho^(2j-2) |k_1 h^2|, rho the stencil's largest distance ratio to a recorded singularity in c (a "
++    "normaliser row's complex zero, a kink or top-k crossing); no other singularity (e.g. tanh's poles) is nearer. "
++    "Not derived.",
+ )
+ 
+ 
+@@ -688,17 +688,13 @@
+     return Stated("joint buffer law", f"assumed joint buffer law: {law}")
+ 
+ 
+-KAPPA_PARTICLE_BIAS = Stated(
+-    "kappa particle bias",
+-    "`tp.kappa`'s particle bias: E[a], E[b] and kappa (and a paired ratio of two models' kappas) at virtual width V are "
+-    "the limit's plus c1 / V + c2 / V^2 + r(V), the remainder at 2V at most the c2 term, |r(2V)| <= |c2| / (4 V^2): "
+-    "solved and bounded from V/2, V, 2V. The bias is the hidden law's population statistics' (normalisers, attention, "
+-    "conditioning); the readout is in its limit (`KAPPA_LIMIT_READOUT`), so the coefficients do not grow with the "
+-    "classes K. No certificate exists at this scale (P112: local analyticity cannot certify the remainder, a global "
+-    "bound only from V of order 10^7). A sign-like step on particle averages, whose bias is not such a series, is "
+-    "refused. The series assumes a deterministic limit: a fixed-size map shared across particles (KDA's f_down, shared "
+-    "across heads) after its own step has a random rank-d Gram the heads do not average, so kappa there is the "
+-    "init-averaged E[b] / E[a] over replicas, whose spread does not shrink with V. Not derived.")
++def width_certificate(claim: str, source: str) -> Stated:
++    """The premise of a mean's width certificate (`tp.width`): ``claim`` about its width function, from ``source``."""
++    return Stated("width certificate", f"`tp.width`: a mean's width limit lies in the identified set of its "
++                  f"certificate, {claim} ({source}); the widths only refute it. The set is exact for exact means and "
++                  "widened to the sampling box of the contrasts it reads (`KAPPA_SAMPLING_NORMAL`). Supplied, not "
++                  "inferred from the widths.")
++
+ 
+ KAPPA_LIMIT_READOUT = Stated(
+     "kappa limit readout",
+@@ -717,8 +713,9 @@
+ 
+ KAPPA_SAMPLING_NORMAL = Stated(
+     "kappa sampling normal",
+-    "`tp.kappa`'s sampling error: the replica means of a and b are within a Student-t quantile (two-sided 0.27%) times "
+-    "their standard error of their expectations, as if the replicas were normal. Not a finite-sample guarantee: the "
++    "`tp.kappa`'s sampling error: each paired contrast of the replica means of a and b over the widths that a width "
++    "certificate reads (`tp.width`) is within a Student-t quantile (two-sided 0.27% split over the contrasts) times its "
++    "standard error of its expectation, as if the replicas were normal. Not a finite-sample guarantee: the "
+     "replicas are skewed (P115 §10.2), and the certified empirical-Bernstein range is vacuous at R = 32 (§10.3).")
+ 
+ RANDOM_BACKWARD_INDEPENDENCE = Stated(
+--- a/tensor_engine/tp/kappa.py
++++ b/tensor_engine/tp/kappa.py
+@@ -15,22 +15,21 @@
+ targets are integrated too (two reduced rows); otherwise they are sampled (one row per class of the step's targets and
+ one for the rest). b reads fdot's square as the product of two independent particle halves of the readout's fan-in
+ (`_Line._halves`): no readout Wishart self-term, so no K / V bias. What stays particle-biased is the hidden law's
+-population statistics (normalisers, attention, conditioning): its 1/V series, with K-free coefficients, is read from
+-virtual widths V/2, V and 2V (`_particle`, `KAPPA_PARTICLE_BIAS`, Stated). That series assumes a deterministic limit:
+-after its own step a fixed-size map shared across heads (KDA's f_down) has a random rank-d Gram, and kappa is then the
+-init-averaged E[b] / E[a] over replicas.
++population statistics (normalisers, attention, conditioning): E[a]'s and E[b]'s width limits, which virtual widths V/2,
++V and 2V do not identify (P411), are bounded only under the width certificate each mean's derivation supplies
++(`tp.width`; `first_steps`' ``certificates``), else undetermined. After its own step a fixed-size map shared across heads
++(KDA's f_down) has a random rank-d Gram, and kappa is then the init-averaged E[b] / E[a] over replicas.
+ 
+ Every limit update is linear in its lr, so a run steps once at c = 1 and evaluates theta0 + c u (`_Line`) on one
+ conditioned sample path. Central differences of the reduced logits at h (`MOVE`) and h/2 give per replica a, b at each
+ step; the replicas are adjusted by control variates of known mean 0 (`_controls`, leave-one-out coefficients:
+-`_adjusted`); E[a] and E[b] are Richardson-extrapolated in the step and each bounded (`_bounded`: t-quantile se under
+-`KAPPA_SAMPLING_NORMAL`, particle bias, removed h^2 term widened by its remainder under `KAPPA_STEP_EXPANSION`), and
+-kappa = E[b] / E[a] by P115 (92): |kappa-bar - kappa| <= (e_b + |kappa-bar| e_a) / (E[a] - e_a), refused (`Unbounded`)
+-unless E[a] > e_a and the bound is below kappa. A stencil reaching a rule's nearest singularity in c
++`_adjusted`); E[a] and E[b] are Richardson-extrapolated in the step at each width and bounded in the width limit
++(`_limit`: the certificate's identified set over the paired t-quantile box of the contrasts it reads under
++`KAPPA_SAMPLING_NORMAL`, each width's removed h^2 term widened by its remainder under `KAPPA_STEP_EXPANSION`), and
++kappa = E[b] / E[a] is their intervals' projection (`width.ratio`), refused unless both are positive. A stencil reaching a rule's nearest singularity in c
+ (`LimitModel.smooth_reach`, rho = |c| / R at 1) or moving the statistic of one degenerate at init
+ (`LimitModel.degenerate_at_init`) refuses. Under `FIXED_EPS_PARTICLES`, `_doubling` screens the paired replicas for
+-particle variance halving per doubling of V. Two models' kappas run on the same seeds draw every source they share
+-alike (`LimitModel.stream`), so `ratio` bounds kappa_g / kappa_h on the paired replicas and refuses a fired side.
++particle variance halving per doubling of V. `ratio` projects two models' four means onto kappa_g / kappa_h.
+ """
+ from __future__ import annotations
+ 
+@@ -38,14 +37,12 @@
+ import functools
+ import gc
+ import math
+-from itertools import product
+ from dataclasses import dataclass, field, replace
+ 
+ import torch
+ from scipy import optimize, stats
+ 
+-from ..assumptions import (FIXED_EPS_PARTICLES, KAPPA_LIMIT_READOUT, KAPPA_PARTICLE_BIAS, KAPPA_SAMPLING_NORMAL,
+-                           KAPPA_STEP_EXPANSION, DataLaw, Stated)
++from ..assumptions import FIXED_EPS_PARTICLES, KAPPA_LIMIT_READOUT, KAPPA_STEP_EXPANSION, DataLaw, Stated
+ from ..errors import LimitRefusal, UnsupportedMeasurementError
+ from ..graph import Dim, Op
+ from ..init_law import InitLaw
+@@ -64,11 +61,13 @@
+ from .series import Saturated
+ from .tape import Layout, Node
+ from .updates import take_unreached
++from . import width
++from .width import Bounded
+ 
+ REPLICAS = 12       # replicas per virtual width: the controls' leave-one-out fit needs 4 per control (`_adjusted`)
+-VIRTUAL = LimitModel.VIRTUAL    # V (even); the estimate is read at 2V, its particle bias from V/2, V, 2V
++VIRTUAL = LimitModel.VIRTUAL    # V (even); each mean is read at V/2, V and 2V
+ SAMPLE = LimitModel.SAMPLE // LimitModel.VIRTUAL    # Adam's coordinate sample per unit of V: its O(1/sample) bias
+-TAIL = 0.00135      # each Student-t term bounds |deviation| at two-sided 0.27% (3 sigma's); the ratio's is approximate
++TAIL = 0.00135      # a mean's Student-t box misses at two-sided 0.27% (3 sigma's), split over its contrasts
+ MOVE = 1e-2         # the step h moves the logits by this RMS (to first order, from a pilot); h / 2 beside it
+ _NO_MOVE = "its first step does not move the logits at leading order (a -> 0 in the limit)"
+ REFUSES = "read what the limit refuses: "      # `_logits`' refusal, before the refusals the logits read
+@@ -93,25 +92,15 @@
+ 
+ @dataclass(frozen=True)
+ class FirstStep:
+-    """A group's first-step quadratic model at virtual width 2V (module docstring): ``a``, ``b`` the replica means
+-    Richardson-extrapolated in the step, with standard errors ``a_se``, ``b_se`` and error bounds ``a_error``,
+-    ``b_error`` (`_bounded`); ``kappa`` = b / a with its delta-method standard error ``se``, its particle bias ``bias``
+-    (`_particle`) and ``step_error`` (kappa_(h/2) - kappa_h) / 3; ``error`` P115 (92)'s bound on kappa; ``stated`` what
+-    the limit's value rests on; ``reach`` the stencil's largest rho (`_step_bound`); ``seeds`` the replica seeds and
+-    ``virtual`` V, ``replicas`` per replica (rows, in seed order) a and b at h and h / 2 at V/2, V and 2V, ``controls``
+-    its control variates (`_controls`): what `ratio` pairs across models; ``doubling`` the detector's reading under
++    """A group's first-step quadratic model in the width limit (module docstring): ``a``, ``b`` the limits of E[a] and
++    E[b] under their width certificates (`_limit`), ``kappa`` = b / a their intervals' projection (`width.ratio`);
++    ``stated`` what they rest on; ``reach`` the stencil's largest rho (`_step_bound`); ``seeds`` the replica seeds and
++    ``virtual`` V, ``replicas`` per replica (rows, in seed order) a and b at h and h / 2 at V/2, V and 2V,
++    ``controls`` its control variates (`_controls`); ``doubling`` the detector's reading under
+     `FIXED_EPS_PARTICLES`."""
+-    kappa: float
+-    se: float
+-    a: float
+-    a_se: float
+-    a_error: float
+-    b: float
+-    b_se: float
+-    b_error: float
+-    bias: float
+-    step_error: float
+-    error: float
++    kappa: Bounded
++    a: Bounded
++    b: Bounded
+     stated: tuple[Stated, ...]
+     reach: float
+     seeds: tuple[int, ...]
+@@ -584,11 +573,6 @@
+     return (4 * m[3] / m[2] - m[1] / m[0]) / 3
+ 
+ 
+-def _step(m: torch.Tensor) -> torch.Tensor:
+-    """(kappa_(h/2) - kappa_h) / 3: the h^2 term `_richardson` removes."""
+-    return (m[3] / m[2] - m[1] / m[0]) / 3
+-
+-
+ def _quadratic(x: torch.Tensor) -> None:
+     """Refused unless every stencil's mean a and b (columns a, b, a, b, ...) are positive: a quadratic optimum."""
+     mean = x.mean(0)
+@@ -664,18 +648,6 @@
+     return float(stats.t.ppf(1 - TAIL, replicas - 1))
+ 
+ 
+-def _particle(y: torch.Tensor, at, z: float) -> tuple[float, float]:
+-    """(the 2V value's particle bias, the bound on it) of an estimate ``at(m, i)`` at virtual widths V/2, V, 2V
+-    (i = 0, 1, 2) under `KAPPA_PARTICLE_BIAS`: with d0, d1 the V/2-to-V and V-to-2V changes, c1 / V and c2 / V^2
+-    solved from them give the bias d1 - (d0 - 2 d1) / 3; the next order at 2V is at most the c2 term, |d0 - 2 d1| / 6;
+-    each with its paired t-quantile se (the bias's own c2 part counted again in the remainder: conservative)."""
+-    def d(m, i):
+-        return at(m, i) - at(m, i + 1)
+-    bias, psi_bias, _ = _delta(lambda m: d(m, 1) - (d(m, 0) - 2 * d(m, 1)) / 3, y)
+-    curve, psi_curve, _ = _delta(lambda m: (d(m, 0) - 2 * d(m, 1)) / 6, y)
+-    return bias, abs(bias) + z * _se(psi_bias) + abs(curve) + z * _se(psi_curve)
+-
+-
+ @functools.lru_cache
+ def _sech_tail(replicas: int) -> float:
+     """The a with exp(-R sup_theta (theta a + log cos(pi theta))) = `TAIL`: the Chernoff bound on the mean of R terms
+@@ -691,7 +663,7 @@
+     b, the replicas' mean of log(d0^2 / d1^2), d0 and d1 a replica's V/2-to-V and V-to-2V changes. Under the premise
+     (a particle error ~ V^-1/2, Gaussian given the replica's data, its draws shared alike at each doubling) each term
+     is log 2 + 2 log|C| for nested draws (C standard Cauchy, whatever the replica's scale), less dispersed for
+-    correlated ones, its mean moved toward log 4 by the `KAPPA_PARTICLE_BIAS` series' c1 / V. Returns the larger
++    correlated ones, its mean moved toward log 4 by a particle bias c1 / V. Returns the larger
+     distance outside [log 2, log 4] in units of `_sech_tail` at its term count (each side at most `TAIL`): above 1 it
+     fires. A screen, not a certificate: it fires on about a third of the replica sets of an eps-free order-1 tail at
+     R = 12."""
+@@ -710,7 +682,7 @@
+ def _averaged(model, group: str, optimizer) -> bool:
+     """Whether ``group``'s step is not linear in its gradient while none of its dims grows but a tensor on its way to
+     the loss has one: its gradient entries are then particle averages (contractions over that dim), and a nonlinear
+-    map of them (a sign's V^-1/2 term) is not the power series in 1/V the particle bias reads."""
++    map of them (a sign's V^-1/2 term) is not smooth in 1/V, as every width certificate in t = 1/V presumes."""
+     graph, param = model.graph, model.graph.params[group]
+     if any(Layout.grows(d) for d in param.shape):
+         return False
+@@ -727,27 +699,27 @@
+     return False
+ 
+ 
+-def _bounded(y: torch.Tensor, column: int, z: float, reach: float) -> tuple[float, float, float]:
+-    """(the 2V value of a mean, Richardson-extrapolated in the step, of columns ``column`` (h) and ``column`` + 2
+-    (h/2) per width; its se; e, the bound on its error: t se, its particle bias over V/2, V, 2V (`_particle`) and its
+-    removed h^2 term with its remainder (`_step_bound`))."""
+-    def at(m, i):
+-        return (4 * m[4 * i + column + 2] - m[4 * i + column]) / 3
+-    value, psi, _ = _delta(lambda m: at(m, 2), y)
+-    _, particle = _particle(y, at, z)
+-    step, psi_step, _ = _delta(lambda m: (m[10 + column] - m[8 + column]) / 3, y)
+-    return value, _se(psi), z * _se(psi) + particle + _step_bound(abs(step) + z * _se(psi_step), reach)
++def _limit(y: torch.Tensor, column: int, widths: tuple, reach: float, certificate) -> Bounded | Undetermined:
++    """The width limit of the mean in ``column`` (a: 0, b: 1) under its ``certificate`` (`width.bounded`), read on its
++    Richardson-extrapolated means at ``widths``, each width's removed h^2 term (paired t-quantile se included) with
++    its remainder (`_step_bound`) a deterministic slack."""
++    z = _quantile(len(y))
++    h, half = (torch.stack([y[:, 4 * i + column + j] for i in range(len(widths))], 1) for j in (0, 2))
++    slack = [_step_bound(abs(s.mean().item()) + z * _se(s - s.mean()), reach) for s in ((half - h) / 3).T]
++    return width.bounded((4 * half - h) / 3, widths, certificate, TAIL, slack)
+ 
+ 
+-def _group(model, h: str, optimizer, betas, batch, seq_len, data, replicas, virtual, seed) -> FirstStep | Unbounded:
++def _group(model, h: str, optimizer, betas, batch, seq_len, data, replicas, virtual, seed,
++           certificates) -> FirstStep | Undetermined:
+     if _averaged(model, h, optimizer):
+         raise LimitRefusal("a step not linear in the gradient on a parameter of no growing dim: its gradient entries are "
+-                       "particle averages, whose nonlinear map (a sign's V^-1/2 term) is not the power series in 1/V "
+-                       "the particle bias reads (`KAPPA_PARTICLE_BIAS`)")
++                       "particle averages, whose nonlinear map (a sign's V^-1/2 term) is not smooth in 1/V, as every "
++                       "width certificate presumes (`tp.width`)")
+     rules = {name: rule if name == h else replace(rule, lr=None) for name, rule in model.rules.items()}
+     seeds = tuple(range(seed, seed + replicas))
+     blocks, controls, stated, reach, step = [], [], [], 0.0, None
+-    for v in (virtual // 2, virtual, 2 * virtual):    # the same replicas at each: the particle bias's se is paired
++    widths = (virtual // 2, virtual, 2 * virtual)
++    for v in widths:    # the same replicas at each: the width contrasts' se is paired
+         runs = []
+         for r in seeds:
+             gen = torch.Generator().manual_seed(r)
+@@ -762,108 +734,38 @@
+     x, c = torch.cat(blocks, 1), torch.stack(controls)
+     y = _adjusted(x, c)
+     _quadratic(y)
+-    z = _quantile(replicas)
+-    a, a_se, e_a = _bounded(y, 0, z, reach)
+-    b, b_se, e_b = _bounded(y, 1, z, reach)
+-    def at(m, i):       # E[b] / E[a] at width i, each Richardson-extrapolated in the step
+-        return (4 * m[4 * i + 3] - m[4 * i + 1]) / (4 * m[4 * i + 2] - m[4 * i])
+-    kappa, psi, _ = _delta(lambda m: at(m, 2), y)
+-    bias, _ = _particle(y, at, z)
+-    step_error = _delta(lambda m: _step(m[8:]), y)[0]
+-    stated = tuple(dict.fromkeys((*stated, KAPPA_LIMIT_READOUT, KAPPA_STEP_EXPANSION, KAPPA_PARTICLE_BIAS,
+-                                  KAPPA_SAMPLING_NORMAL)))
+-    error = (e_b + abs(kappa) * e_a) / (a - e_a) if a > e_a else math.inf      # P115 (92)
++    a, b = (_limit(y, column, widths, reach, certificates.get(mean)) for column, mean in ((0, "a"), (1, "b")))
++    for mean, found in (("E[a]", a), ("E[b]", b)):
++        if isinstance(found, Undetermined):
++            return Undetermined(f"{mean}: {found.reason}")
+     doubling = _doubling(x) if FIXED_EPS_PARTICLES in stated else None
+-    found = FirstStep(kappa, _se(psi), a, a_se, e_a, b, b_se, e_b, bias, step_error, error, stated, reach, seeds,
+-                      virtual, x, c, doubling)
+     if doubling is not None and doubling > 1:
+-        return Unbounded(f"its particle error does not halve per doubling of V (`FIXED_EPS_PARTICLES`): the paired "
+-                         f"replicas' mean log variance ratio leaves [log 2, log 4] by {doubling:.3g} times its "
+-                         "Chernoff bound", found)
+-    if error < found.kappa:
+-        return found
+-    return Unbounded(f"kappa {found.kappa:.6g} is within its error bound {error:.3g} of 0 (E[a] {a:.4g} with error "
+-                     f"bound {e_a:.3g}, E[b] {b:.4g} with {e_b:.3g}; kappa's particle bias {bias:.3g}, step term "
+-                     f"{step_error:.3g})", found)
+-
+-
+-@dataclass(frozen=True)
+-class Unbounded(Undetermined):
+-    """kappa undetermined by its own bound; ``estimate`` its `FirstStep` (``error`` >= ``kappa``), whose replicas a
+-    paired `ratio` may still bound."""
+-    estimate: FirstStep
+-
+-
+-@dataclass(frozen=True)
+-class Ratio:
+-    """kappa_source / kappa_target from replicas paired across the two models (`ratio`): ``value``, its standard
+-    error ``se`` and the interval ``bounds``."""
+-    value: float
+-    se: float
+-    bounds: tuple[float, float]
+-
+-
+-def ratio(source: FirstStep | Unbounded, target: FirstStep | Unbounded) -> Ratio | Undetermined:
+-    """kappa_source / kappa_target on the replicas the two first steps share (the same seeds and V: common random
+-    numbers wherever the models' draws coincide, `LimitModel.stream`, and the same probe batches where their inputs
+-    do; the pairing is valid regardless, only its gain depends on the overlap), adjusted by both sides' controls
+-    (`_adjusted`). The bound is the ratio's own, as kappa's (`_group`): its t-quantile se, its particle bias over
+-    V/2, V, 2V (`_particle`, `KAPPA_PARTICLE_BIAS` for R), its O(1/R) delta-method bias, and the h^2 term the
+-    extrapolation of R_h = kappa_source,h / kappa_target,h removed with its paired se, widened by its remainder
+-    (`_step_bound` at the larger reach, `KAPPA_STEP_EXPANSION` for R_h). A side whose own kappa is `Unbounded` still
+-    pairs if its kappa at each width is bounded away from 0 by its Monte Carlo, second-order and step terms alone
+-    (only the particle bias, which the pairing bounds on R, excused): R's delta method then holds and R_h has no pole
+-    from a vanishing kappa_target,h nearer than the stencil's. Undetermined where a paired stencil mean is not
+-    positive, a side is not so bounded, or the bound reaches the ratio."""
+-    source, target = (s.estimate if isinstance(s, Unbounded) else s for s in (source, target))
+-    if any(s.doubling is not None and s.doubling > 1 for s in (source, target)):
+-        return Undetermined("a side's particle error does not halve per doubling of V (`FIXED_EPS_PARTICLES`): "
+-                            "the paired particle bias does not bound it")
+-    if (source.seeds, source.virtual) != (target.seeds, target.virtual):
+-        raise ValueError(f"a paired ratio needs the same replica seeds and virtual width on both sides "
+-                         f"({source.seeds}, {source.virtual} vs {target.seeds}, {target.virtual})")
+-    y = _adjusted(torch.cat((source.replicas, target.replicas), 1), torch.cat((source.controls, target.controls), 1))
+-    try:
+-        _quadratic(y)
+-    except LimitRefusal as e:
+-        return Undetermined(f"paired: {e}")
+-    width = source.replicas.shape[1]    # each side: a, b at h and h / 2 per virtual width
+-
+-    def at(m, i):       # R at width i
+-        return _richardson(m[4 * i:4 * i + 4]) / _richardson(m[width + 4 * i:width + 4 * i + 4])
+-
+-    def step(m):        # R's (R_(h/2) - R_h) / 3 at 2V
+-        source_at, target_at = m[width - 4:width], m[2 * width - 4:]
+-        return (source_at[3] / source_at[2] / (target_at[3] / target_at[2])
+-                - source_at[1] / source_at[0] / (target_at[1] / target_at[0])) / 3
+-    z, reach, last = _quantile(len(y)), max(source.reach, target.reach), width // 4 - 1
+-    try:
+-        for (side, at_side), i in product((("source", 0), ("target", width)), range(width // 4)):    # no pole
+-            columns = slice(at_side + 4 * i, at_side + 4 * i + 4)
+-            kappa, psi, second = _delta(lambda m: _richardson(m[columns]), y)
+-            step_error, psi_step, _ = _delta(lambda m: _step(m[columns]), y)
+-            if z * _se(psi) + abs(second) + _step_bound(abs(step_error) + z * _se(psi_step), reach) >= kappa:
+-                return Undetermined(f"paired: the {side}'s kappa {kappa:.4g} at width {i} is not bounded away from 0 "
+-                                    "by its Monte Carlo and step terms alone")
+-        value, psi, second = _delta(lambda m: at(m, last), y)
+-        bias, particle = _particle(y, at, z)
+-        step_error, psi_step, _ = _delta(step, y)
+-        steps = _step_bound(abs(step_error) + z * _se(psi_step), reach)
+-    except LimitRefusal as e:
+-        return Undetermined(f"paired: {e}")
+-    error = z * _se(psi) + particle + abs(second) + steps
+-    if error >= value:
+-        return Undetermined(f"paired: the ratio {value:.4g} is within its error bound {error:.3g} of 0 (se "
+-                            f"{_se(psi):.2g}, particle bias {bias:.3g} bounded by {particle:.3g}, second-order bias "
+-                            f"{second:.2g}, step term {steps:.2g})")
+-    return Ratio(value, _se(psi), (value - error, value + error))
++        return Undetermined(f"its particle error does not halve per doubling of V (`FIXED_EPS_PARTICLES`): the paired "
++                            f"replicas' mean log variance ratio leaves [log 2, log 4] by {doubling:.3g} times its "
++                            "Chernoff bound")
++    kappa = width.ratio((b,), (a,))
++    if isinstance(kappa, Undetermined):
++        return kappa
++    stated = tuple(dict.fromkeys((*stated, KAPPA_LIMIT_READOUT, KAPPA_STEP_EXPANSION, *kappa.stated)))
++    return FirstStep(kappa, a, b, stated, reach, seeds, virtual, x, c, doubling)
++
++
++def ratio(source: FirstStep | Undetermined, target: FirstStep | Undetermined) -> Bounded | Undetermined:
++    """kappa_source / kappa_target = B_s A_t / (A_s B_t): the four means' width-limit intervals projected
++    (`width.ratio`), each certified on its own model's replicas (per mean: a certificate bounds a mean, not a ratio)."""
++    for side, x in (("source", source), ("target", target)):
++        if isinstance(x, Undetermined):
++            return Undetermined(f"{side}: {x.reason}")
++    return width.ratio((source.b, target.a), (source.a, target.b))
+ 
+ 
+ def first_steps(model, optimizer, *, betas: tuple[float, float], batch: int, seq_len: int, data: DataLaw,
+-                replicas: int = REPLICAS, virtual: int = VIRTUAL, seed: int = 0,
+-                groups=None) -> dict[str, FirstStep | Undetermined]:
++                replicas: int = REPLICAS, virtual: int = VIRTUAL, seed: int = 0, groups=None,
++                certificates=None) -> dict[str, FirstStep | Undetermined]:
+     """Every stepped group's (of ``groups``, default all) `FirstStep` (module docstring) of a `torch_model.GraphModel`
+-    rendered for ``optimizer``, or why it is undetermined (`Unbounded`: by its own bound, its estimate kept). Adam's eps
++    rendered for ``optimizer``, or why it is undetermined. ``certificates``: per group, the width certificates
++    (`tp.width`) of E[a] and E[b] its derivation supplies ({"a": ..., "b": ...}); a mean without one is undetermined
++    (`width.NO_CERTIFICATE`). Adam's eps
+     is what `EngineOptimizer` runs, `DEFAULT_EPS` times the rule's (in the limit: vanishing, held or dominating by its
+     width exponent against the gradient's). ``batch`` x ``seq_len``: the probe batch, drawn from ``data`` per replica;
+     uniform targets with class-constant init logits refuse a group (`_NO_GRADIENT`); replica seeds ``seed`` onwards
+@@ -884,7 +786,8 @@
+     found = {}
+     for h in groups:
+         try:
+-            found[h] = _group(model, h, optimizer, betas, batch, seq_len, data, replicas, virtual, seed)
++            found[h] = _group(model, h, optimizer, betas, batch, seq_len, data, replicas, virtual, seed,
++                              (certificates or {}).get(h, {}))
+         except LimitRefusal as e:
+             found[h] = Undetermined(str(e))
+         except LogitsGrow as e:
+--- a/tensor_engine/cross_arch.py
++++ b/tensor_engine/cross_arch.py
+@@ -5,8 +5,8 @@
+ Writes align by feeding structure (`_align`); paths into them rank candidates (`AGREEMENTS`, `_embedded`). Lone pairs
+ match; units interchangeable by structure pair in graph order only where the units on each side are equivalent in
+ everything compared, first steps included, which a Monte Carlo kappa never shows (`_paired`): stepped groups alike by
+-structure stay ambiguous, so deep models do not match layer by layer. kappa is the width limit's (`tp.kappa`, Monte
+-Carlo with its standard error), and kappa_g / kappa_h is given for every match whose two kappas are determined. Factor
++structure stay ambiguous, so deep models do not match layer by layer. kappa is the width limit's (`tp.kappa`, an
++interval under its means' width certificates), and kappa_g / kappa_h is given for every match whose two kappas are determined. Factor
+ chains match through their composite under `FACTORISED_RATE_SPLIT`. Step exponents and member counts are differences.
+ Axes match by name; a symmetric product cannot distinguish value from gate (reported). See
+ `docs/research/cross_arch_conversion.md` for Theorem S.
+@@ -25,7 +25,7 @@
+ from .parameterization import Status
+ from .roles import Write, chain_side, factor_chains, product_labels, role_writes, shares, split_path
+ from .sde import Exposure, Undetermined
+-from .tp.kappa import REPLICAS, VIRTUAL, FirstStep, Unbounded, first_steps, ratio
++from .tp.kappa import REPLICAS, VIRTUAL, FirstStep, first_steps, ratio
+ 
+ MATCHED_FIELDS = ("position", "side", "fan_in", "fan_out", "vector")
+ FORWARD_COEFFICIENTS = ("init_std", "multiplier")
+@@ -36,14 +36,12 @@
+ @dataclass(frozen=True)
+ class SourceMatch:
+     """One matched source group: its first step (`GroupPart`), the exposure ratio e_h / e_g of the target group to it,
+-    ``ratio`` kappa_g / kappa_h (`_kappa_ratio`) with ``ratio_se`` its standard error and ``ratio_bounds`` its paired
+-    interval (`tp.kappa.ratio`; None where undetermined), for the width limit only (`FirstStep.error` has no
+-    finite-width term)."""
++    ``ratio`` kappa_g / kappa_h (`_kappa_ratio`) with ``ratio_bounds`` its interval (`tp.kappa.ratio`; None where
++    undetermined), for the width limit only (no finite-width term)."""
+     name: str
+     first_step: FirstStep | Undetermined
+     exposure: Exposure
+     ratio: float | Undetermined
+-    ratio_se: float | None
+     ratio_bounds: tuple[float, float] | None
+ 
+ 
+@@ -374,24 +372,21 @@
+         return "no candidate"
+ 
+ 
+-def _first_steps(model, optimizer, betas, batch, seq_len, data, replicas, virtual) -> dict:
++def _first_steps(model, optimizer, betas, batch, seq_len, data, replicas, virtual, certificates) -> dict:
+     """Each group's `FirstStep` (`tp.kappa.first_steps`), or why it is undetermined."""
+     found = first_steps(model, optimizer, betas=betas, batch=batch, seq_len=seq_len, data=data, replicas=replicas,
+-                        virtual=virtual)
++                        virtual=virtual, certificates=certificates)
+     absent = Undetermined("no first step at init (not stepped)")
+     return {name: found.get(name, absent) for name in model.graph.params}
+ 
+ 
+ def _kappa_ratio(source: FirstStep | Undetermined, target: FirstStep | Undetermined) -> tuple:
+-    """(kappa_g / kappa_h, its standard error, its interval), paired over the replicas the two models share
+-    (`tp.kappa.ratio`, which pairs a kappa `Unbounded` by its own bound too), or why undetermined."""
+-    for side, x in (("source", source), ("target", target)):
+-        if isinstance(x, Undetermined) and not isinstance(x, Unbounded):
+-            return Undetermined(f"{side} kappa: {x.reason}"), None, None
+-    paired = ratio(source, target)
+-    if isinstance(paired, Undetermined):
+-        return paired, None, None
+-    return paired.value, paired.se, paired.bounds
++    """(kappa_g / kappa_h, its interval) from the four means' width-limit intervals (`tp.kappa.ratio`), or why
++    undetermined."""
++    found = ratio(source, target)
++    if isinstance(found, Undetermined):
++        return found, None
++    return found.value, found.bounds
+ 
+ 
+ def _inserted_products(a: _Unit, b: _Unit, products: frozenset[str]) -> list[str]:
+@@ -422,12 +417,11 @@
+ 
+ 
+ def architecture_part(source, target, optimizer, *, betas: tuple[float, float], batch: int, seq_len: int,
+-                      data: DataLaw, replicas: int = REPLICAS,
+-                      virtual: int = VIRTUAL) -> ArchitecturePart:
++                      data: DataLaw, replicas: int = REPLICAS, virtual: int = VIRTUAL,
++                      certificates=(None, None)) -> ArchitecturePart:
+     """Theorem S's architecture part from ``source`` (A) to ``target`` (B), two `torch_model.GraphModel`s (a traced
+     graph with its derivation and rules at a shape) rendered for ``optimizer``. ``betas``, ``batch``, ``seq_len``,
+-    ``data``, ``replicas``, ``virtual``: the first steps' (`tp.kappa.first_steps`; the two models on the same replicas,
+-    paired in their ratios). A group the limit refuses gets its kappa undetermined with why. Matching, exposures and shares are
++    ``data``, ``replicas``, ``virtual``, ``certificates`` (source's, target's): the first steps' (`tp.kappa.first_steps`). A group the limit refuses gets its kappa undetermined with why. Matching, exposures and shares are
+     reported regardless (units interchangeable by structure: `_paired`). Loaded rules have no recorded optimizer and
+     are refused, as is an optimizer differing from the rules' recorded update. The optimizer must be the same object or
+     have value-equal resolved descriptors."""
+@@ -436,8 +430,8 @@
+     (roles_a, reached_a), (roles_b, reached_b) = role_writes(source.graph), role_writes(target.graph)
+     ids_a, ids_b, writes = _align(*({w for paths in reached.values() for ws in paths.values() for w in ws}
+                                     for reached in (reached_a, reached_b)))
+-    steps_a, steps_b = (_first_steps(m, optimizer, betas, batch, seq_len, data, replicas, virtual)
+-                        for m in (source, target))
++    steps_a, steps_b = (_first_steps(m, optimizer, betas, batch, seq_len, data, replicas, virtual, c)
++                        for m, c in zip((source, target), certificates))
+     a = _Model(source, optimizer, common, roles_a, reached_a, ids_a, steps_a)
+     b = _Model(target, optimizer, common, roles_b, reached_b, ids_b, steps_b)
+     matcher = _Matcher(a, b)
+--- /dev/null
++++ b/tensor_engine/tp/width.py
+@@ -0,0 +1,342 @@
++"""Width certificates: the derived inputs that bound a mean's width limit L = F(0+), F(t) = X(1/t), from its values at
++finitely many virtual widths (P411: the widths alone do not identify it). Each certificate is one rule: the identified
++set of L from exact node values (results/pro_answers/HARD_kappa_certificate, abstract A1-A7, B1), the observable consequences that refute
++it, and its premise (`width_certificate`). `bounded` widens the set to the simultaneous sampling box of the contrasts
++it reads (A.7); `ratio` projects positive means' intervals onto a ratio of products."""
++from __future__ import annotations
++
++import math
++from dataclasses import dataclass
++from itertools import permutations, product
++
++import torch
++from scipy import optimize, stats
++
++from ..assumptions import KAPPA_SAMPLING_NORMAL, Stated, width_certificate
++from ..sde import Undetermined
++
++NO_CERTIFICATE = "no derived width certificate: three widths do not identify the limit (P411)"
++
++
++def lagrange(t) -> list[float]:
++    """Weights a with sum a_i F(t_i) = p(0), p the interpolant at the nodes ``t``."""
++    return [math.prod(u / (u - s) for j, u in enumerate(t) if j != i) for i, s in enumerate(t)]
++
++
++def divided(t) -> list[float]:
++    """Weights of the divided difference [t_0, ..., t_k]F."""
++    return [1 / math.prod(s - u for j, u in enumerate(t) if j != i) for i, s in enumerate(t)]
++
++
++def _windows(t, size):
++    """(nodes, placement onto all of ``t``) of each run of ``size`` consecutive nodes."""
++    return [(t[i:i + size], lambda w, i=i: [0.0] * i + list(w) + [0.0] * (len(t) - i - size))
++            for i in range(len(t) - size + 1)]
++
++
++def _label(kind, t):
++    return f"{kind} over widths {tuple(round(1 / s, 6) for s in t)}"
++
++
++@dataclass(frozen=True)
++class Remainder:
++    """|r(w)| <= M / w^3 at every width >= ``min_width``, X = L + c1 / w + c2 / w^2 + r (P411): T +- M sum |a_i| t_i^3."""
++    M: float
++    min_width: float
++    source: str
++    nodes = 3
++
++    def covers(self, w):
++        return w >= self.min_width
++
++    def contrasts(self, t):
++        return [lagrange(t)]
++
++    def bounds(self, t, c):
++        r = self.M * sum(abs(a) * s ** 3 for a, s in zip(lagrange(t), t))
++        return c[0] - r, c[0] + r
++
++    def checks(self, t):     # the third divided difference sees only r
++        return [(_label("order-3 divided difference", u), on(divided(u)),
++                 *(s * self.M * sum(abs(d) * x ** 3 for d, x in zip(divided(u), u)) for s in (-1, 1)))
++                for u, on in _windows(t, 4)]
++
++    def premise(self):
++        return width_certificate(f"|r(w)| <= {self.M:.6g} / w^3 for w >= {self.min_width:g}", self.source)
++
++
++@dataclass(frozen=True)
++class Derivative:
++    """``lower`` <= F^(k) <= ``upper`` on t <= 1 / ``min_width`` (A1): T_k - L = (-1)^(k+1) F^(k)(xi) prod t_i / k!."""
++    order: int
++    lower: float
++    upper: float
++    min_width: float
++    source: str
++
++    def __post_init__(self):
++        if self.order < 1 or self.lower > self.upper:
++            raise ValueError(f"order {self.order} >= 1 and lower {self.lower} <= upper {self.upper}")
++
++    @property
++    def nodes(self):
++        return self.order
++
++    def covers(self, w):
++        return w >= self.min_width
++
++    def contrasts(self, t):
++        return [lagrange(t)]
++
++    def bounds(self, t, c):
++        scale, sign = math.prod(t) / math.factorial(self.order), (-1) ** (self.order + 1)
++        ends = (c[0] - sign * self.lower * scale, c[0] - sign * self.upper * scale)
++        return min(ends), max(ends)
++
++    def checks(self, t):     # [t_0..t_k]F = F^(k)(zeta) / k!
++        k = math.factorial(self.order)
++        return [(_label(f"order-{self.order} divided difference", u), on(divided(u)), self.lower / k,
++                 self.upper / k) for u, on in _windows(t, self.order + 1)]
++
++    def premise(self):
++        return width_certificate(f"{self.lower:.6g} <= F^({self.order})(t) <= {self.upper:.6g}, t = 1/w, for "
++                                 f"w >= {self.min_width:g}", self.source)
++
++
++@dataclass(frozen=True)
++class Majorant:
++    """F(t) = sum c_m t^m on |t| < 1 / ``width`` with |c_m| <= C ``width``^m for m >= 3 (A5, sharp at C / (1 - t w)):
++    T +- C prod t_i / (R - t_i), R = 1 / ``width``; covers widths beyond ``width`` only."""
++    C: float
++    width: float
++    source: str
++    nodes = 3
++
++    def covers(self, w):
++        return w > self.width
++
++    def contrasts(self, t):
++        return [lagrange(t)]
++
++    def bounds(self, t, c):
++        r = self.C * math.prod(s / (1 / self.width - s) for s in t)
++        return c[0] - r, c[0] + r
++
++    def checks(self, t):     # [t_0..t_3]F = sum_(m>=3) c_m h_(m-3)(t), at most C's majorant's
++        R = 1 / self.width
++        return [(_label("order-3 divided difference", u), on(divided(u)),
++                 *(s * self.C * R / math.prod(R - x for x in u) for s in (-1, 1))) for u, on in _windows(t, 4)]
++
++    def premise(self):
++        return width_certificate(f"the 1/w series converges for |w| > {self.width:g} with |c_m| <= {self.C:.6g} "
++                                 f"{self.width:g}^m (m >= 3)", self.source)
++
++
++@dataclass(frozen=True)
++class Signs:
++    """sign(F^(j)) = s_j on t <= 1 / ``min_width`` for each (j, s_j) in ``signs`` (A7): T_j - L has the sign
++    (-1)^(j+1) s_j, T_j the rule on the j finest nodes; the bracket needs one bound on each side."""
++    signs: tuple[tuple[int, int], ...]
++    min_width: float
++    source: str
++
++    @property
++    def nodes(self):
++        return max(j for j, _ in self.signs)
++
++    def covers(self, w):
++        return w >= self.min_width
++
++    def contrasts(self, t):
++        return [[0.0] * (len(t) - j) + lagrange(t[len(t) - j:]) for j, _ in self.signs]
++
++    def bounds(self, t, c):
++        above = [x for x, (j, s) in zip(c, self.signs) if (-1) ** (j + 1) * s > 0]     # T_j >= L
++        below = [x for x, (j, s) in zip(c, self.signs) if (-1) ** (j + 1) * s < 0]
++        return max(below, default=-math.inf), min(above, default=math.inf)
++
++    def checks(self, t):     # [t_0..t_j]F = F^(j)(zeta) / j!
++        return [(_label(f"order-{j} divided difference", u), on(divided(u)),
++                 *((0.0, math.inf) if s > 0 else (-math.inf, 0.0))) for j, s in self.signs for u, on in _windows(t, j + 1)]
++
++    def premise(self):
++        return width_certificate(", ".join(f"F^({j}) {'>=' if s > 0 else '<='} 0" for j, s in self.signs)
++                                 + f" for w >= {self.min_width:g}", self.source)
++
++
++def _variation_range(kappa: float) -> tuple[float, float]:
++    """B1's sharp [l, u]: (L - Q1) / (D0 / 3) over F'' of one sign varying by at most ``kappa`` on [0, 2h]."""
++    def u(a):
++        return (1 + (kappa - 1) * (1 - 2 * (1 - a) ** 2)) / (1 + (kappa - 1) * 4 / 3 * (a - 0.5) ** 2)
++
++    def l(a):
++        return (1 + (kappa - 1) * 2 * (1 - a) ** 2) / (1 + (kappa - 1) * (1 - 4 / 3 * (a - 0.5) ** 2))
++    def extreme(f, s):
++        inner = optimize.minimize_scalar(lambda a: s * f(a), bounds=(0.5, 1), method="bounded",
++                                         options={"xatol": 1e-12}).x
++        return float(s * min(s * f(a) for a in (0.5, 1.0, inner)))
++    return extreme(l, 1), extreme(u, -1)
++
++
++@dataclass(frozen=True)
++class CurvatureVariation:
++    """F'' of sign ``sign`` with sup |F''| <= ``kappa`` inf |F''| on t <= 1 / ``min_width`` (B1, dyadic nodes):
++    L - Q1 in (D0 / 3) [l(kappa), u(kappa)]."""
++    sign: int
++    kappa: float
++    min_width: float
++    source: str
++    nodes = 3
++
++    def __post_init__(self):
++        if self.kappa < 1 or self.sign not in (-1, 1):
++            raise ValueError(f"kappa {self.kappa} >= 1 and sign +-1")
++
++    def covers(self, w):
++        return w >= self.min_width
++
++    def contrasts(self, t):
++        if not math.isclose(t[0], 2 * t[1]) or not math.isclose(t[1], 2 * t[2]):
++            raise ValueError(f"B1's kernels are for dyadic nodes, not {t}")
++        return [[0.0, -1.0, 2.0], [1.0, -3.0, 2.0]]       # Q1, D0
++
++    def bounds(self, t, c):
++        lo, hi = _variation_range(self.kappa)
++        ends = (c[0] + lo * c[1] / 3, c[0] + hi * c[1] / 3)
++        return min(ends), max(ends)
++
++    def checks(self, t):     # second divided differences: F''(zeta) / 2, one sign, ratios within kappa
++        dd = [(_label("order-2 divided difference", u), on(divided(u))) for u, on in _windows(t, 3)]
++        one = [(n, [self.sign * x for x in d], 0.0, math.inf) for n, d in dd]
++        pairs = [(f"{n} against {m} (ratio within kappa)", [self.sign * (self.kappa * x - y) for x, y in zip(d, e)],
++                  0.0, math.inf) for (n, d), (m, e) in permutations(dd, 2)]
++        return one + pairs
++
++    def premise(self):
++        return width_certificate(f"F'' {'>=' if self.sign > 0 else '<='} 0 varying by at most {self.kappa:g} "
++                                 f"for w >= {self.min_width:g}", self.source)
++
++
++@dataclass(frozen=True)
++class Exact:
++    """The mean does not depend on the width at widths >= ``min_width``: L is the finest node's value."""
++    min_width: float
++    source: str
++    nodes = 1
++
++    def covers(self, w):
++        return w >= self.min_width
++
++    def contrasts(self, t):
++        return [[1.0]]
++
++    def bounds(self, t, c):
++        return c[0], c[0]
++
++    def checks(self, t):
++        return [(_label("change", u), on([1.0, -1.0]), 0.0, 0.0) for u, on in _windows(t, 2)]
++
++    def premise(self):
++        return width_certificate(f"width-independent for w >= {self.min_width:g}", self.source)
++
++
++@dataclass(frozen=True)
++class Limit:
++    """L in [``lower``, ``upper``], derived from the limit directly (no width read)."""
++    lower: float
++    upper: float
++    source: str
++    nodes = 0
++
++    def covers(self, w):
++        return False
++
++    def contrasts(self, t):
++        return []
++
++    def bounds(self, t, c):
++        return self.lower, self.upper
++
++    def checks(self, t):
++        return []
++
++    def premise(self):
++        return width_certificate(f"limit in [{self.lower:.6g}, {self.upper:.6g}]", self.source)
++
++
++@dataclass(frozen=True)
++class Bounded:
++    """A width limit's ``value`` (the identified set's centre at the observed means) and ``bounds``, each mean's
++    coverage at least 1 - ``miss``; ``stated`` what they rest on."""
++    value: float
++    bounds: tuple[float, float]
++    miss: float
++    stated: tuple[Stated, ...]
++
++
++def bounded(rows: torch.Tensor, widths, certificate, tail: float, slack=None) -> Bounded | Undetermined:
++    """The width limit of the mean whose replicas ``rows`` (replicas x widths, paired: one row per replica) were
++    measured at ``widths``, under ``certificate``: its identified set over the box of the contrasts it reads, each
++    within its paired t-quantile se (`KAPPA_SAMPLING_NORMAL`; the two-sided miss 2 ``tail`` split over the
++    contrasts and checks) plus sum |w_i| ``slack``_i (per-width deterministic error bounds). Undetermined without a
++    certificate, when it does not cover its rule's widths, when a check refutes it beyond that box, or when it bounds
++    the limit on one side only."""
++    if certificate is None:
++        return Undetermined(NO_CERTIFICATE)
++    order = sorted(range(len(widths)), key=lambda i: widths[i])        # coarsest first: t descending
++    covered = [i for i in order if certificate.covers(widths[i])]
++    if len(covered) < certificate.nodes:
++        return Undetermined(f"its certificate covers widths {[widths[i] for i in covered]}; its rule reads "
++                            f"{certificate.nodes} ({certificate.premise().statement})")
++    t = [1 / widths[i] for i in covered]
++    window, window_t = covered[len(covered) - certificate.nodes:], t[len(t) - certificate.nodes:]
++
++    def full(weights, at):
++        out = [0.0] * len(widths)
++        for i, w in zip(at, weights):
++            out[i] = w
++        return torch.tensor(out, dtype=rows.dtype)
++    contrasts = [full(w, window) for w in certificate.contrasts(window_t)]
++    checks = [(name, full(w, covered), lo, hi) for name, w, lo, hi in certificate.checks(t)]
++    count = len(contrasts) + len(checks)
++    z = float(stats.t.ppf(1 - tail / max(count, 1), len(rows) - 1))
++    slack = torch.zeros(len(widths), dtype=rows.dtype) if slack is None else torch.as_tensor(slack, dtype=rows.dtype)
++
++    def box(w):
++        c = rows @ w
++        return c.mean().item(), z * c.std().item() / math.sqrt(len(c)) + (w.abs() @ slack).item()
++    for name, w, lo, hi in checks:
++        mean, radius = box(w)
++        if mean - radius > hi or mean + radius < lo:
++            return Undetermined(f"its certificate is contradicted by the widths: the {name} is {mean:.6g} +- "
++                                f"{radius:.3g}, outside [{lo:.6g}, {hi:.6g}] ({certificate.premise().statement})")
++    sides = [box(w) for w in contrasts]
++    corners = [certificate.bounds(window_t, c) for c in product(*((m - r, m + r) for m, r in sides))]
++    lo, hi = min(c[0] for c in corners), max(c[1] for c in corners)
++    if not (math.isfinite(lo) and math.isfinite(hi)):
++        return Undetermined(f"its certificate bounds the limit on one side only ({certificate.premise().statement})")
++    if lo > hi:
++        return Undetermined(f"its certificate is contradicted by the widths: its bounds cross ({lo:.6g} > {hi:.6g}; "
++                            f"{certificate.premise().statement})")
++    centre = certificate.bounds(window_t, [m for m, _ in sides])
++    return Bounded((centre[0] + centre[1]) / 2, (lo, hi), 2 * tail, (certificate.premise(), KAPPA_SAMPLING_NORMAL))
++
++
++def ratio(numerators, denominators) -> Bounded | Undetermined:
++    """prod numerators / prod denominators from the means' `Bounded` intervals: their box's projection
++    [prod L_n / prod U_d, prod U_n / prod L_d], exact for positive means; coverage by the union bound."""
++    sides = (*numerators, *denominators)
++    for x in sides:
++        if isinstance(x, Undetermined):
++            return x
++    for x in sides:
++        if x.bounds[0] <= 0:
++            return Undetermined(f"a mean's interval [{x.bounds[0]:.6g}, {x.bounds[1]:.6g}] does not exclude 0: the "
++                                "ratio's projection needs positive means")
++
++    def quotient(pick_n, pick_d):
++        return math.prod(pick_n(x) for x in numerators) / math.prod(pick_d(x) for x in denominators)
++    return Bounded(quotient(lambda x: x.value, lambda x: x.value),
++                   (quotient(lambda x: x.bounds[0], lambda x: x.bounds[1]),
++                    quotient(lambda x: x.bounds[1], lambda x: x.bounds[0])),
++                   sum(x.miss for x in sides), tuple(dict.fromkeys(s for x in sides for s in x.stated)))

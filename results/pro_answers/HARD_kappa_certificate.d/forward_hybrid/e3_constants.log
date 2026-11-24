@@ -1,0 +1,17 @@
+sup |silu^(j)|, j = 1..12: 1.1 0.5 0.3082 0.5 0.658 1.5 2.909 8.5 21.76 77.5 246.7 1036
+sup |sigmoid^(j)|, j = 1..12: 0.25 0.09623 0.125 0.1277 0.25 0.4083 1.062 2.39 7.75 22.25 86.38 302
+sup |bounded_decay^(j)|, j = 1..12: 0.302 0.1661 0.2276 0.3506 0.6883 1.717 4.374 14.98 47.66 203.3 818.8 3948
+sup |bounded_decay(x-4)^(j)|, j = 1..12: 0.302 0.1661 0.2276 0.3506 0.6883 1.717 4.374 14.98 47.66 203.3 818.8 3948
+decay cap kink at logit -18.2450; with bias -4 and a unit-variance logit: mass 2.409e-46 (log10 -45.62)
+alpha0 = exp(-5 sigmoid(-4)) = 0.913994; 1/(1-alpha0^2) = 6.075
+h^(1): sup 1  L1 2
+h^(2): sup 0.8587  L1 2
+h^(3): sup 3  L1 3.435
+h^(4): sup 8.062  L1 9.385
+h^(5): sup 45  L1 35.84
+h^(6): sup 206.6  L1 174.2
+score route, R = 16512: j = 1: j! sqrt(g_j) = 128.5
+score route, R = 16512: j = 2: j! sqrt(g_j) = 2.335e+04
+score route, R = 16512: j = 3: j! sqrt(g_j) = 5.198e+06
+score route, R = 16512: j = 4: j! sqrt(g_j) = 1.336e+09
+score route, R = 16512: j = 6: j! sqrt(g_j) = 1.209e+14

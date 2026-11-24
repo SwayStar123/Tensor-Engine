@@ -1,0 +1,431 @@
+variant=dense group=tok.weight virtual=2 B=1 P=32 vocab=512 betas=[0.9, 0.95]
+--- phase forward step=0 #1 (t=0s, maxrss 1.79 GB)
+--- phase backward (t=0s, maxrss 1.79 GB)
+--- phase step 1 (t=1s, maxrss 1.79 GB)
+--- phase line c=+1 (t=1s, maxrss 1.79 GB)
+--- phase line c=+0.01175 (t=1s, maxrss 1.79 GB)
+--- phase line c=+0 (t=2s, maxrss 1.79 GB)
+--- phase line c=+0.005951 (t=2s, maxrss 1.79 GB)
+--- phase line c=-0.005951 (t=3s, maxrss 1.79 GB)
+--- phase line c=+0.002975 (t=3s, maxrss 1.79 GB)
+--- phase line c=-0.002975 (t=4s, maxrss 1.79 GB)
+replica row [a_h, b_h, a_h/2, b_h/2]: [0.12537160193810495, 0.005057650027266551, 0.12538523028811083, 0.005061309040461211] h = 0.005950674215502474 reach 0.03416603245417003
+stated: ['joint buffer law', 'fixed-eps particles']
+elapsed 5s, maxrss 1.79 GB
+== layout: growing dims' particles at this virtual
+  f512: base 512 grows=False vsize=512
+  n256: base 256 grows=True vsize=512
+  n4: base 4 grows=True vsize=8
+  f64: base 64 grows=False vsize=64
+  n64: base 64 grows=True vsize=128
+  n1: base 1 grows=True vsize=2
+  n704: base 704 grows=True vsize=1408
+  f512~classes: base 26 grows=False vsize=26
+  n256'2: base 256 grows=True vsize=512
+  n256'3: base 256 grows=True vsize=512
+  n256'4: base 256 grows=True vsize=512
+  n256'5: base 256 grows=True vsize=512
+  n256'6: base 256 grows=True vsize=512
+  n256'7: base 256 grows=True vsize=512
+  n256'8: base 256 grows=True vsize=512
+  n256'9: base 256 grows=True vsize=512
+  n4'2: base 4 grows=True vsize=8
+  n4'3: base 4 grows=True vsize=8
+  n4'4: base 4 grows=True vsize=8
+  n64'2: base 64 grows=True vsize=128
+  n64'3: base 64 grows=True vsize=128
+  n64'4: base 64 grows=True vsize=128
+  n64'5: base 64 grows=True vsize=128
+  n64'6: base 64 grows=True vsize=128
+  n64'7: base 64 grows=True vsize=128
+  n64'8: base 64 grows=True vsize=128
+  n1'2: base 1 grows=True vsize=2
+  n1'3: base 1 grows=True vsize=2
+  n1'4: base 1 grows=True vsize=2
+  n1'5: base 1 grows=True vsize=2
+  n1'6: base 1 grows=True vsize=2
+  n1'7: base 1 grows=True vsize=2
+  n1'8: base 1 grows=True vsize=2
+  n704'2: base 704 grows=True vsize=1408
+  n704'3: base 704 grows=True vsize=1408
+  n704'4: base 704 grows=True vsize=1408
+== parameters (kind, init scale coef*r^exp incl. multiplier, lr, eps, mult)
+  tok.weight__0: explicit (512, 512) axes=['f512', 'n256']; init Scalar(coef=1.0, exp=Fraction(0, 1)); lr Scalar(coef=1.0, exp=Fraction(0, 1)); eps Scalar(coef=1e-12, exp=Fraction(-1, 1)); mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=True
+  blocks.0.attn_norm.weight__0: explicit (512,) axes=['n256']; init Scalar(coef=1.0, exp=Fraction(0, 1)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.0.mixer.wq.weight__0: GrownMatrix; init Scalar(coef=1.0, exp=Fraction(-1, 2)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.0.mixer.wk.weight__0: GrownMatrix; init Scalar(coef=1.0, exp=Fraction(-1, 2)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.0.mixer.wv.weight__0: GrownMatrix; init Scalar(coef=1.0, exp=Fraction(-1, 2)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.0.mixer.wo.weight__0: GrownMatrix; init Scalar(coef=1.0, exp=Fraction(-1, 2)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.0.mlp_norm.weight__0: explicit (512,) axes=['n256']; init Scalar(coef=1.0, exp=Fraction(0, 1)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.0.mlp.w1.weight__0: GrownMatrix; init Scalar(coef=1.0, exp=Fraction(-1, 2)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.0.mlp.w3.weight__0: GrownMatrix; init Scalar(coef=1.0, exp=Fraction(-1, 2)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.0.mlp.w2.weight__0: GrownMatrix; init Scalar(coef=1.0, exp=Fraction(-1, 2)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.1.attn_norm.weight__0: explicit (512,) axes=['n256']; init Scalar(coef=1.0, exp=Fraction(0, 1)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.1.mixer.wq.weight__0: GrownMatrix; init Scalar(coef=1.0, exp=Fraction(-1, 2)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.1.mixer.wk.weight__0: GrownMatrix; init Scalar(coef=1.0, exp=Fraction(-1, 2)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.1.mixer.wv.weight__0: GrownMatrix; init Scalar(coef=1.0, exp=Fraction(-1, 2)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.1.mixer.wo.weight__0: GrownMatrix; init Scalar(coef=1.0, exp=Fraction(-1, 2)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.1.mlp_norm.weight__0: explicit (512,) axes=['n256']; init Scalar(coef=1.0, exp=Fraction(0, 1)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.1.mlp.w1.weight__0: GrownMatrix; init Scalar(coef=1.0, exp=Fraction(-1, 2)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.1.mlp.w3.weight__0: GrownMatrix; init Scalar(coef=1.0, exp=Fraction(-1, 2)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.1.mlp.w2.weight__0: GrownMatrix; init Scalar(coef=1.0, exp=Fraction(-1, 2)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.2.attn_norm.weight__0: explicit (512,) axes=['n256']; init Scalar(coef=1.0, exp=Fraction(0, 1)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.2.mixer.wq.weight__0: GrownMatrix; init Scalar(coef=1.0, exp=Fraction(-1, 2)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.2.mixer.wk.weight__0: GrownMatrix; init Scalar(coef=1.0, exp=Fraction(-1, 2)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.2.mixer.wv.weight__0: GrownMatrix; init Scalar(coef=1.0, exp=Fraction(-1, 2)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.2.mixer.wo.weight__0: GrownMatrix; init Scalar(coef=1.0, exp=Fraction(-1, 2)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.2.mlp_norm.weight__0: explicit (512,) axes=['n256']; init Scalar(coef=1.0, exp=Fraction(0, 1)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.2.mlp.w1.weight__0: GrownMatrix; init Scalar(coef=1.0, exp=Fraction(-1, 2)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.2.mlp.w3.weight__0: GrownMatrix; init Scalar(coef=1.0, exp=Fraction(-1, 2)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.2.mlp.w2.weight__0: GrownMatrix; init Scalar(coef=1.0, exp=Fraction(-1, 2)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.3.attn_norm.weight__0: explicit (512,) axes=['n256']; init Scalar(coef=1.0, exp=Fraction(0, 1)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.3.mixer.wq.weight__0: GrownMatrix; init Scalar(coef=1.0, exp=Fraction(-1, 2)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.3.mixer.wk.weight__0: GrownMatrix; init Scalar(coef=1.0, exp=Fraction(-1, 2)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.3.mixer.wv.weight__0: GrownMatrix; init Scalar(coef=1.0, exp=Fraction(-1, 2)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.3.mixer.wo.weight__0: GrownMatrix; init Scalar(coef=1.0, exp=Fraction(-1, 2)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.3.mlp_norm.weight__0: explicit (512,) axes=['n256']; init Scalar(coef=1.0, exp=Fraction(0, 1)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.3.mlp.w1.weight__0: GrownMatrix; init Scalar(coef=1.0, exp=Fraction(-1, 2)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.3.mlp.w3.weight__0: GrownMatrix; init Scalar(coef=1.0, exp=Fraction(-1, 2)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.3.mlp.w2.weight__0: GrownMatrix; init Scalar(coef=1.0, exp=Fraction(-1, 2)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  norm.weight__0: explicit (512,) axes=['n256']; init Scalar(coef=1.0, exp=Fraction(0, 1)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  out.weight__0: explicit (26, 512) axes=['f512~classes', 'n256']; init Scalar(coef=1.0, exp=Fraction(-1, 1)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+== explicit/grown Adam first pushes (phase, grad shape, grad exponent e, eps (coef, exp), step orders)
+   ('step 1', (512, 512), Fraction(-1, 1), (1e-12, Fraction(-1, 1)), [Fraction(0, 1)])
+== Gaussian products in order
+   {'phase': 'forward step=0 #1', 'source': 'blocks.0.mixer.wq.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 512, 'm': 64, 'basis': (0, 60), 'repeated': False, 'other': False, 'zdot': None, 'reg': None, 'controls': 60}
+   {'phase': 'forward step=0 #1', 'source': 'blocks.0.mixer.wk.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 128, 'm': 64, 'basis': (0, 60), 'repeated': False, 'other': False, 'zdot': None, 'reg': None, 'controls': 60}
+   {'phase': 'forward step=0 #1', 'source': 'blocks.0.mixer.wv.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 128, 'm': 64, 'basis': (0, 60), 'repeated': False, 'other': False, 'zdot': None, 'reg': None, 'controls': 60}
+   {'phase': 'forward step=0 #1', 'source': 'blocks.0.mixer.wo.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 512, 'm': 64, 'basis': (0, 64), 'repeated': False, 'other': False, 'zdot': None, 'reg': None, 'controls': 64}
+   {'phase': 'forward step=0 #1', 'source': 'blocks.0.mlp.w1.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 1408, 'm': 64, 'basis': (0, 64), 'repeated': False, 'other': False, 'zdot': None, 'reg': None, 'controls': 64}
+   {'phase': 'forward step=0 #1', 'source': 'blocks.0.mlp.w3.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 1408, 'm': 64, 'basis': (0, 64), 'repeated': False, 'other': False, 'zdot': None, 'reg': None, 'controls': 64}
+   {'phase': 'forward step=0 #1', 'source': 'blocks.0.mlp.w2.weight__0', 'side': 'W', 'n_in': 1408, 'n_out': 512, 'm': 64, 'basis': (0, 64), 'repeated': False, 'other': False, 'zdot': None, 'reg': None, 'controls': 64}
+   {'phase': 'forward step=0 #1', 'source': 'blocks.1.mixer.wq.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 512, 'm': 64, 'basis': (0, 64), 'repeated': False, 'other': False, 'zdot': None, 'reg': None, 'controls': 64}
+   {'phase': 'forward step=0 #1', 'source': 'blocks.1.mixer.wk.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 128, 'm': 64, 'basis': (0, 64), 'repeated': False, 'other': False, 'zdot': None, 'reg': None, 'controls': 64}
+   {'phase': 'forward step=0 #1', 'source': 'blocks.1.mixer.wv.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 128, 'm': 64, 'basis': (0, 64), 'repeated': False, 'other': False, 'zdot': None, 'reg': None, 'controls': 64}
+   {'phase': 'forward step=0 #1', 'source': 'blocks.1.mixer.wo.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 512, 'm': 64, 'basis': (0, 64), 'repeated': False, 'other': False, 'zdot': None, 'reg': None, 'controls': 64}
+   {'phase': 'forward step=0 #1', 'source': 'blocks.1.mlp.w1.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 1408, 'm': 64, 'basis': (0, 64), 'repeated': False, 'other': False, 'zdot': None, 'reg': None, 'controls': 64}
+   {'phase': 'forward step=0 #1', 'source': 'blocks.1.mlp.w3.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 1408, 'm': 64, 'basis': (0, 64), 'repeated': False, 'other': False, 'zdot': None, 'reg': None, 'controls': 64}
+   {'phase': 'forward step=0 #1', 'source': 'blocks.1.mlp.w2.weight__0', 'side': 'W', 'n_in': 1408, 'n_out': 512, 'm': 64, 'basis': (0, 64), 'repeated': False, 'other': False, 'zdot': None, 'reg': None, 'controls': 64}
+   {'phase': 'forward step=0 #1', 'source': 'blocks.2.mixer.wq.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 512, 'm': 64, 'basis': (0, 64), 'repeated': False, 'other': False, 'zdot': None, 'reg': None, 'controls': 64}
+   {'phase': 'forward step=0 #1', 'source': 'blocks.2.mixer.wk.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 128, 'm': 64, 'basis': (0, 64), 'repeated': False, 'other': False, 'zdot': None, 'reg': None, 'controls': 64}
+   {'phase': 'forward step=0 #1', 'source': 'blocks.2.mixer.wv.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 128, 'm': 64, 'basis': (0, 64), 'repeated': False, 'other': False, 'zdot': None, 'reg': None, 'controls': 64}
+   {'phase': 'forward step=0 #1', 'source': 'blocks.2.mixer.wo.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 512, 'm': 64, 'basis': (0, 64), 'repeated': False, 'other': False, 'zdot': None, 'reg': None, 'controls': 64}
+   {'phase': 'forward step=0 #1', 'source': 'blocks.2.mlp.w1.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 1408, 'm': 64, 'basis': (0, 64), 'repeated': False, 'other': False, 'zdot': None, 'reg': None, 'controls': 64}
+   {'phase': 'forward step=0 #1', 'source': 'blocks.2.mlp.w3.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 1408, 'm': 64, 'basis': (0, 64), 'repeated': False, 'other': False, 'zdot': None, 'reg': None, 'controls': 64}
+   {'phase': 'forward step=0 #1', 'source': 'blocks.2.mlp.w2.weight__0', 'side': 'W', 'n_in': 1408, 'n_out': 512, 'm': 64, 'basis': (0, 64), 'repeated': False, 'other': False, 'zdot': None, 'reg': None, 'controls': 64}
+   {'phase': 'forward step=0 #1', 'source': 'blocks.3.mixer.wq.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 512, 'm': 64, 'basis': (0, 64), 'repeated': False, 'other': False, 'zdot': None, 'reg': None, 'controls': 64}
+   {'phase': 'forward step=0 #1', 'source': 'blocks.3.mixer.wk.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 128, 'm': 64, 'basis': (0, 64), 'repeated': False, 'other': False, 'zdot': None, 'reg': None, 'controls': 64}
+   {'phase': 'forward step=0 #1', 'source': 'blocks.3.mixer.wv.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 128, 'm': 64, 'basis': (0, 64), 'repeated': False, 'other': False, 'zdot': None, 'reg': None, 'controls': 64}
+   {'phase': 'forward step=0 #1', 'source': 'blocks.3.mixer.wo.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 512, 'm': 64, 'basis': (0, 64), 'repeated': False, 'other': False, 'zdot': None, 'reg': None, 'controls': 64}
+   {'phase': 'forward step=0 #1', 'source': 'blocks.3.mlp.w1.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 1408, 'm': 64, 'basis': (0, 64), 'repeated': False, 'other': False, 'zdot': None, 'reg': None, 'controls': 64}
+   {'phase': 'forward step=0 #1', 'source': 'blocks.3.mlp.w3.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 1408, 'm': 64, 'basis': (0, 64), 'repeated': False, 'other': False, 'zdot': None, 'reg': None, 'controls': 64}
+   {'phase': 'forward step=0 #1', 'source': 'blocks.3.mlp.w2.weight__0', 'side': 'W', 'n_in': 1408, 'n_out': 512, 'm': 64, 'basis': (0, 64), 'repeated': False, 'other': False, 'zdot': None, 'reg': None, 'controls': 64}
+   {'phase': 'backward', 'source': 'blocks.3.mlp.w2.weight__0', 'side': 'W^T', 'n_in': 512, 'n_out': 1408, 'm': 64, 'basis': (0, 32), 'repeated': False, 'other': True, 'zdot': False, 'reg': 64, 'controls': 0}
+   {'phase': 'backward', 'source': 'blocks.3.mlp.w3.weight__0', 'side': 'W^T', 'n_in': 1408, 'n_out': 512, 'm': 64, 'basis': (0, 32), 'repeated': False, 'other': True, 'zdot': False, 'reg': 64, 'controls': 0}
+   {'phase': 'backward', 'source': 'blocks.3.mlp.w1.weight__0', 'side': 'W^T', 'n_in': 1408, 'n_out': 512, 'm': 64, 'basis': (0, 32), 'repeated': False, 'other': True, 'zdot': False, 'reg': 64, 'controls': 0}
+   {'phase': 'backward', 'source': 'blocks.3.mixer.wo.weight__0', 'side': 'W^T', 'n_in': 512, 'n_out': 512, 'm': 64, 'basis': (0, 32), 'repeated': False, 'other': True, 'zdot': False, 'reg': 64, 'controls': 0}
+   {'phase': 'backward', 'source': 'blocks.3.mixer.wv.weight__0', 'side': 'W^T', 'n_in': 128, 'n_out': 512, 'm': 64, 'basis': (0, 32), 'repeated': False, 'other': True, 'zdot': False, 'reg': 64, 'controls': 0}
+   {'phase': 'backward', 'source': 'blocks.3.mixer.wk.weight__0', 'side': 'W^T', 'n_in': 128, 'n_out': 512, 'm': 64, 'basis': (0, 32), 'repeated': False, 'other': True, 'zdot': False, 'reg': 64, 'controls': 0}
+   {'phase': 'backward', 'source': 'blocks.3.mixer.wq.weight__0', 'side': 'W^T', 'n_in': 512, 'n_out': 512, 'm': 64, 'basis': (0, 31), 'repeated': False, 'other': True, 'zdot': False, 'reg': 64, 'controls': 0}
+   {'phase': 'backward', 'source': 'blocks.2.mlp.w2.weight__0', 'side': 'W^T', 'n_in': 512, 'n_out': 1408, 'm': 64, 'basis': (0, 32), 'repeated': False, 'other': True, 'zdot': False, 'reg': 64, 'controls': 0}
+   {'phase': 'backward', 'source': 'blocks.2.mlp.w3.weight__0', 'side': 'W^T', 'n_in': 1408, 'n_out': 512, 'm': 64, 'basis': (0, 32), 'repeated': False, 'other': True, 'zdot': False, 'reg': 64, 'controls': 0}
+   {'phase': 'backward', 'source': 'blocks.2.mlp.w1.weight__0', 'side': 'W^T', 'n_in': 1408, 'n_out': 512, 'm': 64, 'basis': (0, 32), 'repeated': False, 'other': True, 'zdot': False, 'reg': 64, 'controls': 0}
+   {'phase': 'backward', 'source': 'blocks.2.mixer.wo.weight__0', 'side': 'W^T', 'n_in': 512, 'n_out': 512, 'm': 64, 'basis': (0, 32), 'repeated': False, 'other': True, 'zdot': False, 'reg': 64, 'controls': 0}
+   {'phase': 'backward', 'source': 'blocks.2.mixer.wv.weight__0', 'side': 'W^T', 'n_in': 128, 'n_out': 512, 'm': 64, 'basis': (0, 32), 'repeated': False, 'other': True, 'zdot': False, 'reg': 64, 'controls': 0}
+   {'phase': 'backward', 'source': 'blocks.2.mixer.wk.weight__0', 'side': 'W^T', 'n_in': 128, 'n_out': 512, 'm': 64, 'basis': (0, 32), 'repeated': False, 'other': True, 'zdot': False, 'reg': 64, 'controls': 0}
+   {'phase': 'backward', 'source': 'blocks.2.mixer.wq.weight__0', 'side': 'W^T', 'n_in': 512, 'n_out': 512, 'm': 64, 'basis': (0, 31), 'repeated': False, 'other': True, 'zdot': False, 'reg': 64, 'controls': 0}
+   {'phase': 'backward', 'source': 'blocks.1.mlp.w2.weight__0', 'side': 'W^T', 'n_in': 512, 'n_out': 1408, 'm': 64, 'basis': (0, 32), 'repeated': False, 'other': True, 'zdot': False, 'reg': 64, 'controls': 0}
+   {'phase': 'backward', 'source': 'blocks.1.mlp.w3.weight__0', 'side': 'W^T', 'n_in': 1408, 'n_out': 512, 'm': 64, 'basis': (0, 32), 'repeated': False, 'other': True, 'zdot': False, 'reg': 64, 'controls': 0}
+   {'phase': 'backward', 'source': 'blocks.1.mlp.w1.weight__0', 'side': 'W^T', 'n_in': 1408, 'n_out': 512, 'm': 64, 'basis': (0, 32), 'repeated': False, 'other': True, 'zdot': False, 'reg': 64, 'controls': 0}
+   {'phase': 'backward', 'source': 'blocks.1.mixer.wo.weight__0', 'side': 'W^T', 'n_in': 512, 'n_out': 512, 'm': 64, 'basis': (0, 32), 'repeated': False, 'other': True, 'zdot': False, 'reg': 64, 'controls': 0}
+   {'phase': 'backward', 'source': 'blocks.1.mixer.wv.weight__0', 'side': 'W^T', 'n_in': 128, 'n_out': 512, 'm': 64, 'basis': (0, 32), 'repeated': False, 'other': True, 'zdot': False, 'reg': 64, 'controls': 0}
+   {'phase': 'backward', 'source': 'blocks.1.mixer.wk.weight__0', 'side': 'W^T', 'n_in': 128, 'n_out': 512, 'm': 64, 'basis': (0, 32), 'repeated': False, 'other': True, 'zdot': False, 'reg': 64, 'controls': 0}
+   {'phase': 'backward', 'source': 'blocks.1.mixer.wq.weight__0', 'side': 'W^T', 'n_in': 512, 'n_out': 512, 'm': 64, 'basis': (0, 31), 'repeated': False, 'other': True, 'zdot': False, 'reg': 64, 'controls': 0}
+   {'phase': 'backward', 'source': 'blocks.0.mlp.w2.weight__0', 'side': 'W^T', 'n_in': 512, 'n_out': 1408, 'm': 64, 'basis': (0, 32), 'repeated': False, 'other': True, 'zdot': False, 'reg': 64, 'controls': 0}
+   {'phase': 'backward', 'source': 'blocks.0.mlp.w3.weight__0', 'side': 'W^T', 'n_in': 1408, 'n_out': 512, 'm': 64, 'basis': (0, 32), 'repeated': False, 'other': True, 'zdot': False, 'reg': 64, 'controls': 0}
+   {'phase': 'backward', 'source': 'blocks.0.mlp.w1.weight__0', 'side': 'W^T', 'n_in': 1408, 'n_out': 512, 'm': 64, 'basis': (0, 32), 'repeated': False, 'other': True, 'zdot': False, 'reg': 64, 'controls': 0}
+   {'phase': 'backward', 'source': 'blocks.0.mixer.wo.weight__0', 'side': 'W^T', 'n_in': 512, 'n_out': 512, 'm': 64, 'basis': (0, 32), 'repeated': False, 'other': True, 'zdot': False, 'reg': 64, 'controls': 0}
+   {'phase': 'backward', 'source': 'blocks.0.mixer.wv.weight__0', 'side': 'W^T', 'n_in': 128, 'n_out': 512, 'm': 64, 'basis': (0, 32), 'repeated': False, 'other': True, 'zdot': False, 'reg': 60, 'controls': 0}
+   {'phase': 'backward', 'source': 'blocks.0.mixer.wk.weight__0', 'side': 'W^T', 'n_in': 128, 'n_out': 512, 'm': 64, 'basis': (0, 32), 'repeated': False, 'other': True, 'zdot': False, 'reg': 60, 'controls': 0}
+   {'phase': 'backward', 'source': 'blocks.0.mixer.wq.weight__0', 'side': 'W^T', 'n_in': 512, 'n_out': 512, 'm': 64, 'basis': (0, 31), 'repeated': False, 'other': True, 'zdot': False, 'reg': 60, 'controls': 0}
+   {'phase': 'line c=+1', 'source': 'blocks.0.mixer.wq.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 512, 'm': 64, 'basis': (60, 90), 'repeated': False, 'other': True, 'zdot': True, 'reg': 91, 'controls': 60}
+   {'phase': 'line c=+1', 'source': 'blocks.0.mixer.wk.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 128, 'm': 64, 'basis': (60, 90), 'repeated': False, 'other': True, 'zdot': True, 'reg': 92, 'controls': 60}
+   {'phase': 'line c=+1', 'source': 'blocks.0.mixer.wv.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 128, 'm': 64, 'basis': (60, 90), 'repeated': False, 'other': True, 'zdot': True, 'reg': 92, 'controls': 60}
+   {'phase': 'line c=+1', 'source': 'blocks.0.mixer.wo.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 512, 'm': 64, 'basis': (64, 125), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+1', 'source': 'blocks.0.mlp.w1.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 1408, 'm': 64, 'basis': (64, 125), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+1', 'source': 'blocks.0.mlp.w3.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 1408, 'm': 64, 'basis': (64, 125), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+1', 'source': 'blocks.0.mlp.w2.weight__0', 'side': 'W', 'n_in': 1408, 'n_out': 512, 'm': 64, 'basis': (64, 125), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+1', 'source': 'blocks.1.mixer.wq.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 512, 'm': 64, 'basis': (64, 125), 'repeated': False, 'other': True, 'zdot': True, 'reg': 95, 'controls': 64}
+   {'phase': 'line c=+1', 'source': 'blocks.1.mixer.wk.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 128, 'm': 64, 'basis': (64, 125), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+1', 'source': 'blocks.1.mixer.wv.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 128, 'm': 64, 'basis': (64, 125), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+1', 'source': 'blocks.1.mixer.wo.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 512, 'm': 64, 'basis': (64, 125), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+1', 'source': 'blocks.1.mlp.w1.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 1408, 'm': 64, 'basis': (64, 125), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+1', 'source': 'blocks.1.mlp.w3.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 1408, 'm': 64, 'basis': (64, 125), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+1', 'source': 'blocks.1.mlp.w2.weight__0', 'side': 'W', 'n_in': 1408, 'n_out': 512, 'm': 64, 'basis': (64, 125), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+1', 'source': 'blocks.2.mixer.wq.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 512, 'm': 64, 'basis': (64, 125), 'repeated': False, 'other': True, 'zdot': True, 'reg': 95, 'controls': 64}
+   {'phase': 'line c=+1', 'source': 'blocks.2.mixer.wk.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 128, 'm': 64, 'basis': (64, 125), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+1', 'source': 'blocks.2.mixer.wv.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 128, 'm': 64, 'basis': (64, 125), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+1', 'source': 'blocks.2.mixer.wo.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 512, 'm': 64, 'basis': (64, 125), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+1', 'source': 'blocks.2.mlp.w1.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 1408, 'm': 64, 'basis': (64, 125), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+1', 'source': 'blocks.2.mlp.w3.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 1408, 'm': 64, 'basis': (64, 125), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+1', 'source': 'blocks.2.mlp.w2.weight__0', 'side': 'W', 'n_in': 1408, 'n_out': 512, 'm': 64, 'basis': (64, 125), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+1', 'source': 'blocks.3.mixer.wq.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 512, 'm': 64, 'basis': (64, 125), 'repeated': False, 'other': True, 'zdot': True, 'reg': 95, 'controls': 64}
+   {'phase': 'line c=+1', 'source': 'blocks.3.mixer.wk.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 128, 'm': 64, 'basis': (64, 125), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+1', 'source': 'blocks.3.mixer.wv.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 128, 'm': 64, 'basis': (64, 125), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+1', 'source': 'blocks.3.mixer.wo.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 512, 'm': 64, 'basis': (64, 125), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+1', 'source': 'blocks.3.mlp.w1.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 1408, 'm': 64, 'basis': (64, 125), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+1', 'source': 'blocks.3.mlp.w3.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 1408, 'm': 64, 'basis': (64, 125), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+1', 'source': 'blocks.3.mlp.w2.weight__0', 'side': 'W', 'n_in': 1408, 'n_out': 512, 'm': 64, 'basis': (64, 125), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+0.01175', 'source': 'blocks.0.mixer.wq.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 512, 'm': 64, 'basis': (90, 90), 'repeated': False, 'other': True, 'zdot': True, 'reg': 91, 'controls': 60}
+   {'phase': 'line c=+0.01175', 'source': 'blocks.0.mixer.wk.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 128, 'm': 64, 'basis': (90, 90), 'repeated': False, 'other': True, 'zdot': True, 'reg': 92, 'controls': 60}
+   {'phase': 'line c=+0.01175', 'source': 'blocks.0.mixer.wv.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 128, 'm': 64, 'basis': (90, 90), 'repeated': False, 'other': True, 'zdot': True, 'reg': 92, 'controls': 60}
+   {'phase': 'line c=+0.01175', 'source': 'blocks.0.mixer.wo.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 512, 'm': 64, 'basis': (125, 185), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+0.01175', 'source': 'blocks.0.mlp.w1.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 1408, 'm': 64, 'basis': (125, 186), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+0.01175', 'source': 'blocks.0.mlp.w3.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 1408, 'm': 64, 'basis': (125, 186), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+0.01175', 'source': 'blocks.0.mlp.w2.weight__0', 'side': 'W', 'n_in': 1408, 'n_out': 512, 'm': 64, 'basis': (125, 186), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+0.01175', 'source': 'blocks.1.mixer.wq.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 512, 'm': 64, 'basis': (125, 186), 'repeated': False, 'other': True, 'zdot': True, 'reg': 95, 'controls': 64}
+   {'phase': 'line c=+0.01175', 'source': 'blocks.1.mixer.wk.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 128, 'm': 64, 'basis': (125, 186), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+0.01175', 'source': 'blocks.1.mixer.wv.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 128, 'm': 64, 'basis': (125, 186), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+0.01175', 'source': 'blocks.1.mixer.wo.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 512, 'm': 64, 'basis': (125, 186), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+0.01175', 'source': 'blocks.1.mlp.w1.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 1408, 'm': 64, 'basis': (125, 186), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+0.01175', 'source': 'blocks.1.mlp.w3.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 1408, 'm': 64, 'basis': (125, 186), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+0.01175', 'source': 'blocks.1.mlp.w2.weight__0', 'side': 'W', 'n_in': 1408, 'n_out': 512, 'm': 64, 'basis': (125, 186), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+0.01175', 'source': 'blocks.2.mixer.wq.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 512, 'm': 64, 'basis': (125, 186), 'repeated': False, 'other': True, 'zdot': True, 'reg': 95, 'controls': 64}
+   {'phase': 'line c=+0.01175', 'source': 'blocks.2.mixer.wk.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 128, 'm': 64, 'basis': (125, 186), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+0.01175', 'source': 'blocks.2.mixer.wv.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 128, 'm': 64, 'basis': (125, 186), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+0.01175', 'source': 'blocks.2.mixer.wo.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 512, 'm': 64, 'basis': (125, 186), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+0.01175', 'source': 'blocks.2.mlp.w1.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 1408, 'm': 64, 'basis': (125, 186), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+0.01175', 'source': 'blocks.2.mlp.w3.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 1408, 'm': 64, 'basis': (125, 186), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+0.01175', 'source': 'blocks.2.mlp.w2.weight__0', 'side': 'W', 'n_in': 1408, 'n_out': 512, 'm': 64, 'basis': (125, 186), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+0.01175', 'source': 'blocks.3.mixer.wq.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 512, 'm': 64, 'basis': (125, 186), 'repeated': False, 'other': True, 'zdot': True, 'reg': 95, 'controls': 64}
+   {'phase': 'line c=+0.01175', 'source': 'blocks.3.mixer.wk.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 128, 'm': 64, 'basis': (125, 186), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+0.01175', 'source': 'blocks.3.mixer.wv.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 128, 'm': 64, 'basis': (125, 186), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+0.01175', 'source': 'blocks.3.mixer.wo.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 512, 'm': 64, 'basis': (125, 186), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+0.01175', 'source': 'blocks.3.mlp.w1.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 1408, 'm': 64, 'basis': (125, 186), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+0.01175', 'source': 'blocks.3.mlp.w3.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 1408, 'm': 64, 'basis': (125, 186), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+0.01175', 'source': 'blocks.3.mlp.w2.weight__0', 'side': 'W', 'n_in': 1408, 'n_out': 512, 'm': 64, 'basis': (125, 186), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+0', 'source': 'blocks.0.mixer.wq.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 512, 'm': 64, 'basis': (90, 90), 'repeated': True, 'other': True, 'zdot': None, 'reg': None, 'controls': 60}
+   {'phase': 'line c=+0', 'source': 'blocks.0.mixer.wk.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 128, 'm': 64, 'basis': (90, 90), 'repeated': True, 'other': True, 'zdot': None, 'reg': None, 'controls': 60}
+   {'phase': 'line c=+0', 'source': 'blocks.0.mixer.wv.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 128, 'm': 64, 'basis': (90, 90), 'repeated': True, 'other': True, 'zdot': None, 'reg': None, 'controls': 60}
+   {'phase': 'line c=+0', 'source': 'blocks.0.mixer.wo.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 512, 'm': 64, 'basis': (185, 185), 'repeated': True, 'other': True, 'zdot': None, 'reg': None, 'controls': 64}
+   {'phase': 'line c=+0', 'source': 'blocks.0.mlp.w1.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 1408, 'm': 64, 'basis': (186, 186), 'repeated': True, 'other': True, 'zdot': None, 'reg': None, 'controls': 64}
+   {'phase': 'line c=+0', 'source': 'blocks.0.mlp.w3.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 1408, 'm': 64, 'basis': (186, 186), 'repeated': True, 'other': True, 'zdot': None, 'reg': None, 'controls': 64}
+   {'phase': 'line c=+0', 'source': 'blocks.0.mlp.w2.weight__0', 'side': 'W', 'n_in': 1408, 'n_out': 512, 'm': 64, 'basis': (186, 186), 'repeated': True, 'other': True, 'zdot': None, 'reg': None, 'controls': 64}
+   {'phase': 'line c=+0', 'source': 'blocks.1.mixer.wq.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 512, 'm': 64, 'basis': (186, 186), 'repeated': True, 'other': True, 'zdot': None, 'reg': None, 'controls': 64}
+   {'phase': 'line c=+0', 'source': 'blocks.1.mixer.wk.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 128, 'm': 64, 'basis': (186, 186), 'repeated': True, 'other': True, 'zdot': None, 'reg': None, 'controls': 64}
+   {'phase': 'line c=+0', 'source': 'blocks.1.mixer.wv.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 128, 'm': 64, 'basis': (186, 186), 'repeated': True, 'other': True, 'zdot': None, 'reg': None, 'controls': 64}
+   {'phase': 'line c=+0', 'source': 'blocks.1.mixer.wo.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 512, 'm': 64, 'basis': (186, 186), 'repeated': True, 'other': True, 'zdot': None, 'reg': None, 'controls': 64}
+   {'phase': 'line c=+0', 'source': 'blocks.1.mlp.w1.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 1408, 'm': 64, 'basis': (186, 186), 'repeated': True, 'other': True, 'zdot': None, 'reg': None, 'controls': 64}
+   {'phase': 'line c=+0', 'source': 'blocks.1.mlp.w3.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 1408, 'm': 64, 'basis': (186, 186), 'repeated': True, 'other': True, 'zdot': None, 'reg': None, 'controls': 64}
+   {'phase': 'line c=+0', 'source': 'blocks.1.mlp.w2.weight__0', 'side': 'W', 'n_in': 1408, 'n_out': 512, 'm': 64, 'basis': (186, 186), 'repeated': True, 'other': True, 'zdot': None, 'reg': None, 'controls': 64}
+   {'phase': 'line c=+0', 'source': 'blocks.2.mixer.wq.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 512, 'm': 64, 'basis': (186, 186), 'repeated': True, 'other': True, 'zdot': None, 'reg': None, 'controls': 64}
+   {'phase': 'line c=+0', 'source': 'blocks.2.mixer.wk.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 128, 'm': 64, 'basis': (186, 186), 'repeated': True, 'other': True, 'zdot': None, 'reg': None, 'controls': 64}
+   {'phase': 'line c=+0', 'source': 'blocks.2.mixer.wv.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 128, 'm': 64, 'basis': (186, 186), 'repeated': True, 'other': True, 'zdot': None, 'reg': None, 'controls': 64}
+   {'phase': 'line c=+0', 'source': 'blocks.2.mixer.wo.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 512, 'm': 64, 'basis': (186, 186), 'repeated': True, 'other': True, 'zdot': None, 'reg': None, 'controls': 64}
+   {'phase': 'line c=+0', 'source': 'blocks.2.mlp.w1.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 1408, 'm': 64, 'basis': (186, 186), 'repeated': True, 'other': True, 'zdot': None, 'reg': None, 'controls': 64}
+   {'phase': 'line c=+0', 'source': 'blocks.2.mlp.w3.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 1408, 'm': 64, 'basis': (186, 186), 'repeated': True, 'other': True, 'zdot': None, 'reg': None, 'controls': 64}
+   {'phase': 'line c=+0', 'source': 'blocks.2.mlp.w2.weight__0', 'side': 'W', 'n_in': 1408, 'n_out': 512, 'm': 64, 'basis': (186, 186), 'repeated': True, 'other': True, 'zdot': None, 'reg': None, 'controls': 64}
+   {'phase': 'line c=+0', 'source': 'blocks.3.mixer.wq.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 512, 'm': 64, 'basis': (186, 186), 'repeated': True, 'other': True, 'zdot': None, 'reg': None, 'controls': 64}
+   {'phase': 'line c=+0', 'source': 'blocks.3.mixer.wk.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 128, 'm': 64, 'basis': (186, 186), 'repeated': True, 'other': True, 'zdot': None, 'reg': None, 'controls': 64}
+   {'phase': 'line c=+0', 'source': 'blocks.3.mixer.wv.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 128, 'm': 64, 'basis': (186, 186), 'repeated': True, 'other': True, 'zdot': None, 'reg': None, 'controls': 64}
+   {'phase': 'line c=+0', 'source': 'blocks.3.mixer.wo.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 512, 'm': 64, 'basis': (186, 186), 'repeated': True, 'other': True, 'zdot': None, 'reg': None, 'controls': 64}
+   {'phase': 'line c=+0', 'source': 'blocks.3.mlp.w1.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 1408, 'm': 64, 'basis': (186, 186), 'repeated': True, 'other': True, 'zdot': None, 'reg': None, 'controls': 64}
+   {'phase': 'line c=+0', 'source': 'blocks.3.mlp.w3.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 1408, 'm': 64, 'basis': (186, 186), 'repeated': True, 'other': True, 'zdot': None, 'reg': None, 'controls': 64}
+   {'phase': 'line c=+0', 'source': 'blocks.3.mlp.w2.weight__0', 'side': 'W', 'n_in': 1408, 'n_out': 512, 'm': 64, 'basis': (186, 186), 'repeated': True, 'other': True, 'zdot': None, 'reg': None, 'controls': 64}
+   {'phase': 'line c=+0.005951', 'source': 'blocks.0.mixer.wq.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 512, 'm': 64, 'basis': (90, 90), 'repeated': False, 'other': True, 'zdot': True, 'reg': 91, 'controls': 60}
+   {'phase': 'line c=+0.005951', 'source': 'blocks.0.mixer.wk.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 128, 'm': 64, 'basis': (90, 90), 'repeated': False, 'other': True, 'zdot': True, 'reg': 92, 'controls': 60}
+   {'phase': 'line c=+0.005951', 'source': 'blocks.0.mixer.wv.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 128, 'm': 64, 'basis': (90, 90), 'repeated': False, 'other': True, 'zdot': True, 'reg': 92, 'controls': 60}
+   {'phase': 'line c=+0.005951', 'source': 'blocks.0.mixer.wo.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 512, 'm': 64, 'basis': (185, 211), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+0.005951', 'source': 'blocks.0.mlp.w1.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 1408, 'm': 64, 'basis': (186, 194), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+0.005951', 'source': 'blocks.0.mlp.w3.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 1408, 'm': 64, 'basis': (186, 194), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+0.005951', 'source': 'blocks.0.mlp.w2.weight__0', 'side': 'W', 'n_in': 1408, 'n_out': 512, 'm': 64, 'basis': (186, 218), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+0.005951', 'source': 'blocks.1.mixer.wq.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 512, 'm': 64, 'basis': (186, 214), 'repeated': False, 'other': True, 'zdot': True, 'reg': 95, 'controls': 64}
+   {'phase': 'line c=+0.005951', 'source': 'blocks.1.mixer.wk.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 128, 'm': 64, 'basis': (186, 214), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+0.005951', 'source': 'blocks.1.mixer.wv.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 128, 'm': 64, 'basis': (186, 214), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+0.005951', 'source': 'blocks.1.mixer.wo.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 512, 'm': 64, 'basis': (186, 217), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+0.005951', 'source': 'blocks.1.mlp.w1.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 1408, 'm': 64, 'basis': (186, 218), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+0.005951', 'source': 'blocks.1.mlp.w3.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 1408, 'm': 64, 'basis': (186, 218), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+0.005951', 'source': 'blocks.1.mlp.w2.weight__0', 'side': 'W', 'n_in': 1408, 'n_out': 512, 'm': 64, 'basis': (186, 220), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+0.005951', 'source': 'blocks.2.mixer.wq.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 512, 'm': 64, 'basis': (186, 218), 'repeated': False, 'other': True, 'zdot': True, 'reg': 95, 'controls': 64}
+   {'phase': 'line c=+0.005951', 'source': 'blocks.2.mixer.wk.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 128, 'm': 64, 'basis': (186, 218), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+0.005951', 'source': 'blocks.2.mixer.wv.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 128, 'm': 64, 'basis': (186, 218), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+0.005951', 'source': 'blocks.2.mixer.wo.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 512, 'm': 64, 'basis': (186, 218), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+0.005951', 'source': 'blocks.2.mlp.w1.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 1408, 'm': 64, 'basis': (186, 218), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+0.005951', 'source': 'blocks.2.mlp.w3.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 1408, 'm': 64, 'basis': (186, 218), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+0.005951', 'source': 'blocks.2.mlp.w2.weight__0', 'side': 'W', 'n_in': 1408, 'n_out': 512, 'm': 64, 'basis': (186, 220), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+0.005951', 'source': 'blocks.3.mixer.wq.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 512, 'm': 64, 'basis': (186, 220), 'repeated': False, 'other': True, 'zdot': True, 'reg': 95, 'controls': 64}
+   {'phase': 'line c=+0.005951', 'source': 'blocks.3.mixer.wk.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 128, 'm': 64, 'basis': (186, 220), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+0.005951', 'source': 'blocks.3.mixer.wv.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 128, 'm': 64, 'basis': (186, 220), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+0.005951', 'source': 'blocks.3.mixer.wo.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 512, 'm': 64, 'basis': (186, 219), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+0.005951', 'source': 'blocks.3.mlp.w1.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 1408, 'm': 64, 'basis': (186, 220), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+0.005951', 'source': 'blocks.3.mlp.w3.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 1408, 'm': 64, 'basis': (186, 220), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+0.005951', 'source': 'blocks.3.mlp.w2.weight__0', 'side': 'W', 'n_in': 1408, 'n_out': 512, 'm': 64, 'basis': (186, 220), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=-0.005951', 'source': 'blocks.0.mixer.wq.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 512, 'm': 64, 'basis': (90, 90), 'repeated': False, 'other': True, 'zdot': True, 'reg': 91, 'controls': 60}
+   {'phase': 'line c=-0.005951', 'source': 'blocks.0.mixer.wk.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 128, 'm': 64, 'basis': (90, 90), 'repeated': False, 'other': True, 'zdot': True, 'reg': 92, 'controls': 60}
+   {'phase': 'line c=-0.005951', 'source': 'blocks.0.mixer.wv.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 128, 'm': 64, 'basis': (90, 90), 'repeated': False, 'other': True, 'zdot': True, 'reg': 92, 'controls': 60}
+   {'phase': 'line c=-0.005951', 'source': 'blocks.0.mixer.wo.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 512, 'm': 64, 'basis': (211, 216), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=-0.005951', 'source': 'blocks.0.mlp.w1.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 1408, 'm': 64, 'basis': (194, 216), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=-0.005951', 'source': 'blocks.0.mlp.w3.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 1408, 'm': 64, 'basis': (194, 216), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=-0.005951', 'source': 'blocks.0.mlp.w2.weight__0', 'side': 'W', 'n_in': 1408, 'n_out': 512, 'm': 64, 'basis': (218, 250), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=-0.005951', 'source': 'blocks.1.mixer.wq.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 512, 'm': 64, 'basis': (214, 228), 'repeated': False, 'other': True, 'zdot': True, 'reg': 95, 'controls': 64}
+   {'phase': 'line c=-0.005951', 'source': 'blocks.1.mixer.wk.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 128, 'm': 64, 'basis': (214, 228), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=-0.005951', 'source': 'blocks.1.mixer.wv.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 128, 'm': 64, 'basis': (214, 228), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=-0.005951', 'source': 'blocks.1.mixer.wo.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 512, 'm': 64, 'basis': (217, 243), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=-0.005951', 'source': 'blocks.1.mlp.w1.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 1408, 'm': 64, 'basis': (218, 233), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=-0.005951', 'source': 'blocks.1.mlp.w3.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 1408, 'm': 64, 'basis': (218, 233), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=-0.005951', 'source': 'blocks.1.mlp.w2.weight__0', 'side': 'W', 'n_in': 1408, 'n_out': 512, 'm': 64, 'basis': (220, 264), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=-0.005951', 'source': 'blocks.2.mixer.wq.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 512, 'm': 64, 'basis': (218, 239), 'repeated': False, 'other': True, 'zdot': True, 'reg': 95, 'controls': 64}
+   {'phase': 'line c=-0.005951', 'source': 'blocks.2.mixer.wk.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 128, 'm': 64, 'basis': (218, 239), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=-0.005951', 'source': 'blocks.2.mixer.wv.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 128, 'm': 64, 'basis': (218, 239), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=-0.005951', 'source': 'blocks.2.mixer.wo.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 512, 'm': 64, 'basis': (218, 257), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=-0.005951', 'source': 'blocks.2.mlp.w1.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 1408, 'm': 64, 'basis': (218, 247), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=-0.005951', 'source': 'blocks.2.mlp.w3.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 1408, 'm': 64, 'basis': (218, 247), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=-0.005951', 'source': 'blocks.2.mlp.w2.weight__0', 'side': 'W', 'n_in': 1408, 'n_out': 512, 'm': 64, 'basis': (220, 271), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=-0.005951', 'source': 'blocks.3.mixer.wq.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 512, 'm': 64, 'basis': (220, 257), 'repeated': False, 'other': True, 'zdot': True, 'reg': 95, 'controls': 64}
+   {'phase': 'line c=-0.005951', 'source': 'blocks.3.mixer.wk.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 128, 'm': 64, 'basis': (220, 257), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=-0.005951', 'source': 'blocks.3.mixer.wv.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 128, 'm': 64, 'basis': (220, 257), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=-0.005951', 'source': 'blocks.3.mixer.wo.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 512, 'm': 64, 'basis': (219, 265), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=-0.005951', 'source': 'blocks.3.mlp.w1.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 1408, 'm': 64, 'basis': (220, 261), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=-0.005951', 'source': 'blocks.3.mlp.w3.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 1408, 'm': 64, 'basis': (220, 261), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=-0.005951', 'source': 'blocks.3.mlp.w2.weight__0', 'side': 'W', 'n_in': 1408, 'n_out': 512, 'm': 64, 'basis': (220, 276), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+0.002975', 'source': 'blocks.0.mixer.wq.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 512, 'm': 64, 'basis': (90, 90), 'repeated': False, 'other': True, 'zdot': True, 'reg': 91, 'controls': 60}
+   {'phase': 'line c=+0.002975', 'source': 'blocks.0.mixer.wk.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 128, 'm': 64, 'basis': (90, 90), 'repeated': False, 'other': True, 'zdot': True, 'reg': 92, 'controls': 60}
+   {'phase': 'line c=+0.002975', 'source': 'blocks.0.mixer.wv.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 128, 'm': 64, 'basis': (90, 90), 'repeated': False, 'other': True, 'zdot': True, 'reg': 92, 'controls': 60}
+   {'phase': 'line c=+0.002975', 'source': 'blocks.0.mixer.wo.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 512, 'm': 64, 'basis': (216, 216), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+0.002975', 'source': 'blocks.0.mlp.w1.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 1408, 'm': 64, 'basis': (216, 216), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+0.002975', 'source': 'blocks.0.mlp.w3.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 1408, 'm': 64, 'basis': (216, 216), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+0.002975', 'source': 'blocks.0.mlp.w2.weight__0', 'side': 'W', 'n_in': 1408, 'n_out': 512, 'm': 64, 'basis': (250, 250), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+0.002975', 'source': 'blocks.1.mixer.wq.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 512, 'm': 64, 'basis': (228, 228), 'repeated': False, 'other': True, 'zdot': True, 'reg': 95, 'controls': 64}
+   {'phase': 'line c=+0.002975', 'source': 'blocks.1.mixer.wk.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 128, 'm': 64, 'basis': (228, 228), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+0.002975', 'source': 'blocks.1.mixer.wv.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 128, 'm': 64, 'basis': (228, 228), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+0.002975', 'source': 'blocks.1.mixer.wo.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 512, 'm': 64, 'basis': (243, 243), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+0.002975', 'source': 'blocks.1.mlp.w1.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 1408, 'm': 64, 'basis': (233, 233), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+0.002975', 'source': 'blocks.1.mlp.w3.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 1408, 'm': 64, 'basis': (233, 233), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+0.002975', 'source': 'blocks.1.mlp.w2.weight__0', 'side': 'W', 'n_in': 1408, 'n_out': 512, 'm': 64, 'basis': (264, 264), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+0.002975', 'source': 'blocks.2.mixer.wq.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 512, 'm': 64, 'basis': (239, 239), 'repeated': False, 'other': True, 'zdot': True, 'reg': 95, 'controls': 64}
+   {'phase': 'line c=+0.002975', 'source': 'blocks.2.mixer.wk.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 128, 'm': 64, 'basis': (239, 239), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+0.002975', 'source': 'blocks.2.mixer.wv.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 128, 'm': 64, 'basis': (239, 239), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+0.002975', 'source': 'blocks.2.mixer.wo.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 512, 'm': 64, 'basis': (257, 257), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+0.002975', 'source': 'blocks.2.mlp.w1.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 1408, 'm': 64, 'basis': (247, 247), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+0.002975', 'source': 'blocks.2.mlp.w3.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 1408, 'm': 64, 'basis': (247, 247), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+0.002975', 'source': 'blocks.2.mlp.w2.weight__0', 'side': 'W', 'n_in': 1408, 'n_out': 512, 'm': 64, 'basis': (271, 271), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+0.002975', 'source': 'blocks.3.mixer.wq.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 512, 'm': 64, 'basis': (257, 257), 'repeated': False, 'other': True, 'zdot': True, 'reg': 95, 'controls': 64}
+   {'phase': 'line c=+0.002975', 'source': 'blocks.3.mixer.wk.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 128, 'm': 64, 'basis': (257, 257), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+0.002975', 'source': 'blocks.3.mixer.wv.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 128, 'm': 64, 'basis': (257, 257), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+0.002975', 'source': 'blocks.3.mixer.wo.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 512, 'm': 64, 'basis': (265, 265), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+0.002975', 'source': 'blocks.3.mlp.w1.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 1408, 'm': 64, 'basis': (261, 261), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+0.002975', 'source': 'blocks.3.mlp.w3.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 1408, 'm': 64, 'basis': (261, 261), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=+0.002975', 'source': 'blocks.3.mlp.w2.weight__0', 'side': 'W', 'n_in': 1408, 'n_out': 512, 'm': 64, 'basis': (276, 276), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=-0.002975', 'source': 'blocks.0.mixer.wq.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 512, 'm': 64, 'basis': (90, 90), 'repeated': False, 'other': True, 'zdot': True, 'reg': 91, 'controls': 60}
+   {'phase': 'line c=-0.002975', 'source': 'blocks.0.mixer.wk.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 128, 'm': 64, 'basis': (90, 90), 'repeated': False, 'other': True, 'zdot': True, 'reg': 92, 'controls': 60}
+   {'phase': 'line c=-0.002975', 'source': 'blocks.0.mixer.wv.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 128, 'm': 64, 'basis': (90, 90), 'repeated': False, 'other': True, 'zdot': True, 'reg': 92, 'controls': 60}
+   {'phase': 'line c=-0.002975', 'source': 'blocks.0.mixer.wo.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 512, 'm': 64, 'basis': (216, 216), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=-0.002975', 'source': 'blocks.0.mlp.w1.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 1408, 'm': 64, 'basis': (216, 216), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=-0.002975', 'source': 'blocks.0.mlp.w3.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 1408, 'm': 64, 'basis': (216, 216), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=-0.002975', 'source': 'blocks.0.mlp.w2.weight__0', 'side': 'W', 'n_in': 1408, 'n_out': 512, 'm': 64, 'basis': (250, 250), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=-0.002975', 'source': 'blocks.1.mixer.wq.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 512, 'm': 64, 'basis': (228, 228), 'repeated': False, 'other': True, 'zdot': True, 'reg': 95, 'controls': 64}
+   {'phase': 'line c=-0.002975', 'source': 'blocks.1.mixer.wk.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 128, 'm': 64, 'basis': (228, 228), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=-0.002975', 'source': 'blocks.1.mixer.wv.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 128, 'm': 64, 'basis': (228, 228), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=-0.002975', 'source': 'blocks.1.mixer.wo.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 512, 'm': 64, 'basis': (243, 243), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=-0.002975', 'source': 'blocks.1.mlp.w1.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 1408, 'm': 64, 'basis': (233, 233), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=-0.002975', 'source': 'blocks.1.mlp.w3.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 1408, 'm': 64, 'basis': (233, 233), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=-0.002975', 'source': 'blocks.1.mlp.w2.weight__0', 'side': 'W', 'n_in': 1408, 'n_out': 512, 'm': 64, 'basis': (264, 264), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=-0.002975', 'source': 'blocks.2.mixer.wq.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 512, 'm': 64, 'basis': (239, 239), 'repeated': False, 'other': True, 'zdot': True, 'reg': 95, 'controls': 64}
+   {'phase': 'line c=-0.002975', 'source': 'blocks.2.mixer.wk.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 128, 'm': 64, 'basis': (239, 239), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=-0.002975', 'source': 'blocks.2.mixer.wv.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 128, 'm': 64, 'basis': (239, 239), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=-0.002975', 'source': 'blocks.2.mixer.wo.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 512, 'm': 64, 'basis': (257, 257), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=-0.002975', 'source': 'blocks.2.mlp.w1.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 1408, 'm': 64, 'basis': (247, 247), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=-0.002975', 'source': 'blocks.2.mlp.w3.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 1408, 'm': 64, 'basis': (247, 247), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=-0.002975', 'source': 'blocks.2.mlp.w2.weight__0', 'side': 'W', 'n_in': 1408, 'n_out': 512, 'm': 64, 'basis': (271, 271), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=-0.002975', 'source': 'blocks.3.mixer.wq.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 512, 'm': 64, 'basis': (257, 257), 'repeated': False, 'other': True, 'zdot': True, 'reg': 95, 'controls': 64}
+   {'phase': 'line c=-0.002975', 'source': 'blocks.3.mixer.wk.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 128, 'm': 64, 'basis': (257, 257), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=-0.002975', 'source': 'blocks.3.mixer.wv.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 128, 'm': 64, 'basis': (257, 257), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=-0.002975', 'source': 'blocks.3.mixer.wo.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 512, 'm': 64, 'basis': (265, 265), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=-0.002975', 'source': 'blocks.3.mlp.w1.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 1408, 'm': 64, 'basis': (261, 261), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=-0.002975', 'source': 'blocks.3.mlp.w3.weight__0', 'side': 'W', 'n_in': 512, 'n_out': 1408, 'm': 64, 'basis': (261, 261), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+   {'phase': 'line c=-0.002975', 'source': 'blocks.3.mlp.w2.weight__0', 'side': 'W', 'n_in': 1408, 'n_out': 512, 'm': 64, 'basis': (276, 276), 'repeated': False, 'other': True, 'zdot': True, 'reg': 96, 'controls': 64}
+== summary per (phase class, matrix, side): count, columns per product, basis before->after, repeats, zdot
+   ('forward step=0', 'blocks.0.mixer.wq.weight__0', 'W') {'count': 1, 'm': {64}, 'n': (512, 512), 'basis0': 0, 'basis1': 60, 'repeated': 0, 'zdot_nonzero': 0, 'other': 0}
+   ('forward step=0', 'blocks.0.mixer.wk.weight__0', 'W') {'count': 1, 'm': {64}, 'n': (512, 128), 'basis0': 0, 'basis1': 60, 'repeated': 0, 'zdot_nonzero': 0, 'other': 0}
+   ('forward step=0', 'blocks.0.mixer.wv.weight__0', 'W') {'count': 1, 'm': {64}, 'n': (512, 128), 'basis0': 0, 'basis1': 60, 'repeated': 0, 'zdot_nonzero': 0, 'other': 0}
+   ('forward step=0', 'blocks.0.mixer.wo.weight__0', 'W') {'count': 1, 'm': {64}, 'n': (512, 512), 'basis0': 0, 'basis1': 64, 'repeated': 0, 'zdot_nonzero': 0, 'other': 0}
+   ('forward step=0', 'blocks.0.mlp.w1.weight__0', 'W') {'count': 1, 'm': {64}, 'n': (512, 1408), 'basis0': 0, 'basis1': 64, 'repeated': 0, 'zdot_nonzero': 0, 'other': 0}
+   ('forward step=0', 'blocks.0.mlp.w3.weight__0', 'W') {'count': 1, 'm': {64}, 'n': (512, 1408), 'basis0': 0, 'basis1': 64, 'repeated': 0, 'zdot_nonzero': 0, 'other': 0}
+   ('forward step=0', 'blocks.0.mlp.w2.weight__0', 'W') {'count': 1, 'm': {64}, 'n': (1408, 512), 'basis0': 0, 'basis1': 64, 'repeated': 0, 'zdot_nonzero': 0, 'other': 0}
+   ('forward step=0', 'blocks.1.mixer.wq.weight__0', 'W') {'count': 1, 'm': {64}, 'n': (512, 512), 'basis0': 0, 'basis1': 64, 'repeated': 0, 'zdot_nonzero': 0, 'other': 0}
+   ('forward step=0', 'blocks.1.mixer.wk.weight__0', 'W') {'count': 1, 'm': {64}, 'n': (512, 128), 'basis0': 0, 'basis1': 64, 'repeated': 0, 'zdot_nonzero': 0, 'other': 0}
+   ('forward step=0', 'blocks.1.mixer.wv.weight__0', 'W') {'count': 1, 'm': {64}, 'n': (512, 128), 'basis0': 0, 'basis1': 64, 'repeated': 0, 'zdot_nonzero': 0, 'other': 0}
+   ('forward step=0', 'blocks.1.mixer.wo.weight__0', 'W') {'count': 1, 'm': {64}, 'n': (512, 512), 'basis0': 0, 'basis1': 64, 'repeated': 0, 'zdot_nonzero': 0, 'other': 0}
+   ('forward step=0', 'blocks.1.mlp.w1.weight__0', 'W') {'count': 1, 'm': {64}, 'n': (512, 1408), 'basis0': 0, 'basis1': 64, 'repeated': 0, 'zdot_nonzero': 0, 'other': 0}
+   ('forward step=0', 'blocks.1.mlp.w3.weight__0', 'W') {'count': 1, 'm': {64}, 'n': (512, 1408), 'basis0': 0, 'basis1': 64, 'repeated': 0, 'zdot_nonzero': 0, 'other': 0}
+   ('forward step=0', 'blocks.1.mlp.w2.weight__0', 'W') {'count': 1, 'm': {64}, 'n': (1408, 512), 'basis0': 0, 'basis1': 64, 'repeated': 0, 'zdot_nonzero': 0, 'other': 0}
+   ('forward step=0', 'blocks.2.mixer.wq.weight__0', 'W') {'count': 1, 'm': {64}, 'n': (512, 512), 'basis0': 0, 'basis1': 64, 'repeated': 0, 'zdot_nonzero': 0, 'other': 0}
+   ('forward step=0', 'blocks.2.mixer.wk.weight__0', 'W') {'count': 1, 'm': {64}, 'n': (512, 128), 'basis0': 0, 'basis1': 64, 'repeated': 0, 'zdot_nonzero': 0, 'other': 0}
+   ('forward step=0', 'blocks.2.mixer.wv.weight__0', 'W') {'count': 1, 'm': {64}, 'n': (512, 128), 'basis0': 0, 'basis1': 64, 'repeated': 0, 'zdot_nonzero': 0, 'other': 0}
+   ('forward step=0', 'blocks.2.mixer.wo.weight__0', 'W') {'count': 1, 'm': {64}, 'n': (512, 512), 'basis0': 0, 'basis1': 64, 'repeated': 0, 'zdot_nonzero': 0, 'other': 0}
+   ('forward step=0', 'blocks.2.mlp.w1.weight__0', 'W') {'count': 1, 'm': {64}, 'n': (512, 1408), 'basis0': 0, 'basis1': 64, 'repeated': 0, 'zdot_nonzero': 0, 'other': 0}
+   ('forward step=0', 'blocks.2.mlp.w3.weight__0', 'W') {'count': 1, 'm': {64}, 'n': (512, 1408), 'basis0': 0, 'basis1': 64, 'repeated': 0, 'zdot_nonzero': 0, 'other': 0}
+   ('forward step=0', 'blocks.2.mlp.w2.weight__0', 'W') {'count': 1, 'm': {64}, 'n': (1408, 512), 'basis0': 0, 'basis1': 64, 'repeated': 0, 'zdot_nonzero': 0, 'other': 0}
+   ('forward step=0', 'blocks.3.mixer.wq.weight__0', 'W') {'count': 1, 'm': {64}, 'n': (512, 512), 'basis0': 0, 'basis1': 64, 'repeated': 0, 'zdot_nonzero': 0, 'other': 0}
+   ('forward step=0', 'blocks.3.mixer.wk.weight__0', 'W') {'count': 1, 'm': {64}, 'n': (512, 128), 'basis0': 0, 'basis1': 64, 'repeated': 0, 'zdot_nonzero': 0, 'other': 0}
+   ('forward step=0', 'blocks.3.mixer.wv.weight__0', 'W') {'count': 1, 'm': {64}, 'n': (512, 128), 'basis0': 0, 'basis1': 64, 'repeated': 0, 'zdot_nonzero': 0, 'other': 0}
+   ('forward step=0', 'blocks.3.mixer.wo.weight__0', 'W') {'count': 1, 'm': {64}, 'n': (512, 512), 'basis0': 0, 'basis1': 64, 'repeated': 0, 'zdot_nonzero': 0, 'other': 0}
+   ('forward step=0', 'blocks.3.mlp.w1.weight__0', 'W') {'count': 1, 'm': {64}, 'n': (512, 1408), 'basis0': 0, 'basis1': 64, 'repeated': 0, 'zdot_nonzero': 0, 'other': 0}
+   ('forward step=0', 'blocks.3.mlp.w3.weight__0', 'W') {'count': 1, 'm': {64}, 'n': (512, 1408), 'basis0': 0, 'basis1': 64, 'repeated': 0, 'zdot_nonzero': 0, 'other': 0}
+   ('forward step=0', 'blocks.3.mlp.w2.weight__0', 'W') {'count': 1, 'm': {64}, 'n': (1408, 512), 'basis0': 0, 'basis1': 64, 'repeated': 0, 'zdot_nonzero': 0, 'other': 0}
+   ('backward', 'blocks.3.mlp.w2.weight__0', 'W^T') {'count': 1, 'm': {64}, 'n': (512, 1408), 'basis0': 0, 'basis1': 32, 'repeated': 0, 'zdot_nonzero': 0, 'other': 1}
+   ('backward', 'blocks.3.mlp.w3.weight__0', 'W^T') {'count': 1, 'm': {64}, 'n': (1408, 512), 'basis0': 0, 'basis1': 32, 'repeated': 0, 'zdot_nonzero': 0, 'other': 1}
+   ('backward', 'blocks.3.mlp.w1.weight__0', 'W^T') {'count': 1, 'm': {64}, 'n': (1408, 512), 'basis0': 0, 'basis1': 32, 'repeated': 0, 'zdot_nonzero': 0, 'other': 1}
+   ('backward', 'blocks.3.mixer.wo.weight__0', 'W^T') {'count': 1, 'm': {64}, 'n': (512, 512), 'basis0': 0, 'basis1': 32, 'repeated': 0, 'zdot_nonzero': 0, 'other': 1}
+   ('backward', 'blocks.3.mixer.wv.weight__0', 'W^T') {'count': 1, 'm': {64}, 'n': (128, 512), 'basis0': 0, 'basis1': 32, 'repeated': 0, 'zdot_nonzero': 0, 'other': 1}
+   ('backward', 'blocks.3.mixer.wk.weight__0', 'W^T') {'count': 1, 'm': {64}, 'n': (128, 512), 'basis0': 0, 'basis1': 32, 'repeated': 0, 'zdot_nonzero': 0, 'other': 1}
+   ('backward', 'blocks.3.mixer.wq.weight__0', 'W^T') {'count': 1, 'm': {64}, 'n': (512, 512), 'basis0': 0, 'basis1': 31, 'repeated': 0, 'zdot_nonzero': 0, 'other': 1}
+   ('backward', 'blocks.2.mlp.w2.weight__0', 'W^T') {'count': 1, 'm': {64}, 'n': (512, 1408), 'basis0': 0, 'basis1': 32, 'repeated': 0, 'zdot_nonzero': 0, 'other': 1}
+   ('backward', 'blocks.2.mlp.w3.weight__0', 'W^T') {'count': 1, 'm': {64}, 'n': (1408, 512), 'basis0': 0, 'basis1': 32, 'repeated': 0, 'zdot_nonzero': 0, 'other': 1}
+   ('backward', 'blocks.2.mlp.w1.weight__0', 'W^T') {'count': 1, 'm': {64}, 'n': (1408, 512), 'basis0': 0, 'basis1': 32, 'repeated': 0, 'zdot_nonzero': 0, 'other': 1}
+   ('backward', 'blocks.2.mixer.wo.weight__0', 'W^T') {'count': 1, 'm': {64}, 'n': (512, 512), 'basis0': 0, 'basis1': 32, 'repeated': 0, 'zdot_nonzero': 0, 'other': 1}
+   ('backward', 'blocks.2.mixer.wv.weight__0', 'W^T') {'count': 1, 'm': {64}, 'n': (128, 512), 'basis0': 0, 'basis1': 32, 'repeated': 0, 'zdot_nonzero': 0, 'other': 1}
+   ('backward', 'blocks.2.mixer.wk.weight__0', 'W^T') {'count': 1, 'm': {64}, 'n': (128, 512), 'basis0': 0, 'basis1': 32, 'repeated': 0, 'zdot_nonzero': 0, 'other': 1}
+   ('backward', 'blocks.2.mixer.wq.weight__0', 'W^T') {'count': 1, 'm': {64}, 'n': (512, 512), 'basis0': 0, 'basis1': 31, 'repeated': 0, 'zdot_nonzero': 0, 'other': 1}
+   ('backward', 'blocks.1.mlp.w2.weight__0', 'W^T') {'count': 1, 'm': {64}, 'n': (512, 1408), 'basis0': 0, 'basis1': 32, 'repeated': 0, 'zdot_nonzero': 0, 'other': 1}
+   ('backward', 'blocks.1.mlp.w3.weight__0', 'W^T') {'count': 1, 'm': {64}, 'n': (1408, 512), 'basis0': 0, 'basis1': 32, 'repeated': 0, 'zdot_nonzero': 0, 'other': 1}
+   ('backward', 'blocks.1.mlp.w1.weight__0', 'W^T') {'count': 1, 'm': {64}, 'n': (1408, 512), 'basis0': 0, 'basis1': 32, 'repeated': 0, 'zdot_nonzero': 0, 'other': 1}
+   ('backward', 'blocks.1.mixer.wo.weight__0', 'W^T') {'count': 1, 'm': {64}, 'n': (512, 512), 'basis0': 0, 'basis1': 32, 'repeated': 0, 'zdot_nonzero': 0, 'other': 1}
+   ('backward', 'blocks.1.mixer.wv.weight__0', 'W^T') {'count': 1, 'm': {64}, 'n': (128, 512), 'basis0': 0, 'basis1': 32, 'repeated': 0, 'zdot_nonzero': 0, 'other': 1}
+   ('backward', 'blocks.1.mixer.wk.weight__0', 'W^T') {'count': 1, 'm': {64}, 'n': (128, 512), 'basis0': 0, 'basis1': 32, 'repeated': 0, 'zdot_nonzero': 0, 'other': 1}
+   ('backward', 'blocks.1.mixer.wq.weight__0', 'W^T') {'count': 1, 'm': {64}, 'n': (512, 512), 'basis0': 0, 'basis1': 31, 'repeated': 0, 'zdot_nonzero': 0, 'other': 1}
+   ('backward', 'blocks.0.mlp.w2.weight__0', 'W^T') {'count': 1, 'm': {64}, 'n': (512, 1408), 'basis0': 0, 'basis1': 32, 'repeated': 0, 'zdot_nonzero': 0, 'other': 1}
+   ('backward', 'blocks.0.mlp.w3.weight__0', 'W^T') {'count': 1, 'm': {64}, 'n': (1408, 512), 'basis0': 0, 'basis1': 32, 'repeated': 0, 'zdot_nonzero': 0, 'other': 1}
+   ('backward', 'blocks.0.mlp.w1.weight__0', 'W^T') {'count': 1, 'm': {64}, 'n': (1408, 512), 'basis0': 0, 'basis1': 32, 'repeated': 0, 'zdot_nonzero': 0, 'other': 1}
+   ('backward', 'blocks.0.mixer.wo.weight__0', 'W^T') {'count': 1, 'm': {64}, 'n': (512, 512), 'basis0': 0, 'basis1': 32, 'repeated': 0, 'zdot_nonzero': 0, 'other': 1}
+   ('backward', 'blocks.0.mixer.wv.weight__0', 'W^T') {'count': 1, 'm': {64}, 'n': (128, 512), 'basis0': 0, 'basis1': 32, 'repeated': 0, 'zdot_nonzero': 0, 'other': 1}
+   ('backward', 'blocks.0.mixer.wk.weight__0', 'W^T') {'count': 1, 'm': {64}, 'n': (128, 512), 'basis0': 0, 'basis1': 32, 'repeated': 0, 'zdot_nonzero': 0, 'other': 1}
+   ('backward', 'blocks.0.mixer.wq.weight__0', 'W^T') {'count': 1, 'm': {64}, 'n': (512, 512), 'basis0': 0, 'basis1': 31, 'repeated': 0, 'zdot_nonzero': 0, 'other': 1}
+   ('line', 'blocks.0.mixer.wq.weight__0', 'W') {'count': 7, 'm': {64}, 'n': (512, 512), 'basis0': 60, 'basis1': 90, 'repeated': 1, 'zdot_nonzero': 6, 'other': 7}
+   ('line', 'blocks.0.mixer.wk.weight__0', 'W') {'count': 7, 'm': {64}, 'n': (512, 128), 'basis0': 60, 'basis1': 90, 'repeated': 1, 'zdot_nonzero': 6, 'other': 7}
+   ('line', 'blocks.0.mixer.wv.weight__0', 'W') {'count': 7, 'm': {64}, 'n': (512, 128), 'basis0': 60, 'basis1': 90, 'repeated': 1, 'zdot_nonzero': 6, 'other': 7}
+   ('line', 'blocks.0.mixer.wo.weight__0', 'W') {'count': 7, 'm': {64}, 'n': (512, 512), 'basis0': 64, 'basis1': 216, 'repeated': 1, 'zdot_nonzero': 6, 'other': 7}
+   ('line', 'blocks.0.mlp.w1.weight__0', 'W') {'count': 7, 'm': {64}, 'n': (512, 1408), 'basis0': 64, 'basis1': 216, 'repeated': 1, 'zdot_nonzero': 6, 'other': 7}
+   ('line', 'blocks.0.mlp.w3.weight__0', 'W') {'count': 7, 'm': {64}, 'n': (512, 1408), 'basis0': 64, 'basis1': 216, 'repeated': 1, 'zdot_nonzero': 6, 'other': 7}
+   ('line', 'blocks.0.mlp.w2.weight__0', 'W') {'count': 7, 'm': {64}, 'n': (1408, 512), 'basis0': 64, 'basis1': 250, 'repeated': 1, 'zdot_nonzero': 6, 'other': 7}
+   ('line', 'blocks.1.mixer.wq.weight__0', 'W') {'count': 7, 'm': {64}, 'n': (512, 512), 'basis0': 64, 'basis1': 228, 'repeated': 1, 'zdot_nonzero': 6, 'other': 7}
+   ('line', 'blocks.1.mixer.wk.weight__0', 'W') {'count': 7, 'm': {64}, 'n': (512, 128), 'basis0': 64, 'basis1': 228, 'repeated': 1, 'zdot_nonzero': 6, 'other': 7}
+   ('line', 'blocks.1.mixer.wv.weight__0', 'W') {'count': 7, 'm': {64}, 'n': (512, 128), 'basis0': 64, 'basis1': 228, 'repeated': 1, 'zdot_nonzero': 6, 'other': 7}
+   ('line', 'blocks.1.mixer.wo.weight__0', 'W') {'count': 7, 'm': {64}, 'n': (512, 512), 'basis0': 64, 'basis1': 243, 'repeated': 1, 'zdot_nonzero': 6, 'other': 7}
+   ('line', 'blocks.1.mlp.w1.weight__0', 'W') {'count': 7, 'm': {64}, 'n': (512, 1408), 'basis0': 64, 'basis1': 233, 'repeated': 1, 'zdot_nonzero': 6, 'other': 7}
+   ('line', 'blocks.1.mlp.w3.weight__0', 'W') {'count': 7, 'm': {64}, 'n': (512, 1408), 'basis0': 64, 'basis1': 233, 'repeated': 1, 'zdot_nonzero': 6, 'other': 7}
+   ('line', 'blocks.1.mlp.w2.weight__0', 'W') {'count': 7, 'm': {64}, 'n': (1408, 512), 'basis0': 64, 'basis1': 264, 'repeated': 1, 'zdot_nonzero': 6, 'other': 7}
+   ('line', 'blocks.2.mixer.wq.weight__0', 'W') {'count': 7, 'm': {64}, 'n': (512, 512), 'basis0': 64, 'basis1': 239, 'repeated': 1, 'zdot_nonzero': 6, 'other': 7}
+   ('line', 'blocks.2.mixer.wk.weight__0', 'W') {'count': 7, 'm': {64}, 'n': (512, 128), 'basis0': 64, 'basis1': 239, 'repeated': 1, 'zdot_nonzero': 6, 'other': 7}
+   ('line', 'blocks.2.mixer.wv.weight__0', 'W') {'count': 7, 'm': {64}, 'n': (512, 128), 'basis0': 64, 'basis1': 239, 'repeated': 1, 'zdot_nonzero': 6, 'other': 7}
+   ('line', 'blocks.2.mixer.wo.weight__0', 'W') {'count': 7, 'm': {64}, 'n': (512, 512), 'basis0': 64, 'basis1': 257, 'repeated': 1, 'zdot_nonzero': 6, 'other': 7}
+   ('line', 'blocks.2.mlp.w1.weight__0', 'W') {'count': 7, 'm': {64}, 'n': (512, 1408), 'basis0': 64, 'basis1': 247, 'repeated': 1, 'zdot_nonzero': 6, 'other': 7}
+   ('line', 'blocks.2.mlp.w3.weight__0', 'W') {'count': 7, 'm': {64}, 'n': (512, 1408), 'basis0': 64, 'basis1': 247, 'repeated': 1, 'zdot_nonzero': 6, 'other': 7}
+   ('line', 'blocks.2.mlp.w2.weight__0', 'W') {'count': 7, 'm': {64}, 'n': (1408, 512), 'basis0': 64, 'basis1': 271, 'repeated': 1, 'zdot_nonzero': 6, 'other': 7}
+   ('line', 'blocks.3.mixer.wq.weight__0', 'W') {'count': 7, 'm': {64}, 'n': (512, 512), 'basis0': 64, 'basis1': 257, 'repeated': 1, 'zdot_nonzero': 6, 'other': 7}
+   ('line', 'blocks.3.mixer.wk.weight__0', 'W') {'count': 7, 'm': {64}, 'n': (512, 128), 'basis0': 64, 'basis1': 257, 'repeated': 1, 'zdot_nonzero': 6, 'other': 7}
+   ('line', 'blocks.3.mixer.wv.weight__0', 'W') {'count': 7, 'm': {64}, 'n': (512, 128), 'basis0': 64, 'basis1': 257, 'repeated': 1, 'zdot_nonzero': 6, 'other': 7}
+   ('line', 'blocks.3.mixer.wo.weight__0', 'W') {'count': 7, 'm': {64}, 'n': (512, 512), 'basis0': 64, 'basis1': 265, 'repeated': 1, 'zdot_nonzero': 6, 'other': 7}
+   ('line', 'blocks.3.mlp.w1.weight__0', 'W') {'count': 7, 'm': {64}, 'n': (512, 1408), 'basis0': 64, 'basis1': 261, 'repeated': 1, 'zdot_nonzero': 6, 'other': 7}
+   ('line', 'blocks.3.mlp.w3.weight__0', 'W') {'count': 7, 'm': {64}, 'n': (512, 1408), 'basis0': 64, 'basis1': 261, 'repeated': 1, 'zdot_nonzero': 6, 'other': 7}
+   ('line', 'blocks.3.mlp.w2.weight__0', 'W') {'count': 7, 'm': {64}, 'n': (1408, 512), 'basis0': 64, 'basis1': 276, 'repeated': 1, 'zdot_nonzero': 6, 'other': 7}

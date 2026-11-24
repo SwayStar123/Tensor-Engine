@@ -1,0 +1,215 @@
+variant=gdn group=norm.weight virtual=2 B=1 P=32 vocab=512 betas=[0.9, 0.95]
+replica row [a_h, b_h, a_h/2, b_h/2]: [0.058298118505575786, 0.9482208349281381, 0.058298118505575786, 0.9482208349010347] h = 0.0027886329810843857 reach 0.0
+stated: ['fixed-eps particles', 'joint buffer law']
+elapsed 107s, maxrss 2.80 GB
+== layout: growing dims' particles at this virtual
+  f512: base 512 grows=False vsize=512
+  n256: base 256 grows=True vsize=512
+  n4: base 4 grows=True vsize=8
+  f64: base 64 grows=False vsize=64
+  f4: base 4 grows=False vsize=4
+  n704: base 704 grows=True vsize=1408
+  n64: base 64 grows=True vsize=128
+  n1: base 1 grows=True vsize=2
+  f512~classes: base 26 grows=False vsize=26
+  n256'2: base 256 grows=True vsize=512
+  n256'3: base 256 grows=True vsize=512
+  n256'4: base 256 grows=True vsize=512
+  n256'5: base 256 grows=True vsize=512
+  n256'6: base 256 grows=True vsize=512
+  n256'7: base 256 grows=True vsize=512
+  n256'8: base 256 grows=True vsize=512
+  n256'9: base 256 grows=True vsize=512
+  n256'10: base 256 grows=True vsize=512
+  n256'11: base 256 grows=True vsize=512
+  n256'12: base 256 grows=True vsize=512
+  n256'13: base 256 grows=True vsize=512
+  n256'14: base 256 grows=True vsize=512
+  n256'15: base 256 grows=True vsize=512
+  n256'16: base 256 grows=True vsize=512
+  n256'17: base 256 grows=True vsize=512
+  n256'18: base 256 grows=True vsize=512
+  n4'2: base 4 grows=True vsize=8
+  n4'3: base 4 grows=True vsize=8
+  n4'4: base 4 grows=True vsize=8
+  n704'2: base 704 grows=True vsize=1408
+  n704'3: base 704 grows=True vsize=1408
+  n704'4: base 704 grows=True vsize=1408
+  n64'2: base 64 grows=True vsize=128
+  n1'2: base 1 grows=True vsize=2
+== parameters (kind, init scale coef*r^exp incl. multiplier, lr, eps, mult)
+  tok.weight__0: explicit (512, 512) axes=['f512', 'n256']; init Scalar(coef=1.0, exp=Fraction(0, 1)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.0.attn_norm.weight__0: explicit (512,) axes=['n256']; init Scalar(coef=1.0, exp=Fraction(0, 1)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.0.mixer.wq.weight__0: GrownMatrix; init Scalar(coef=1.0, exp=Fraction(-1, 2)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.0.mixer.q_conv__0: explicit (8, 64, 4) axes=['n4', 'f64', 'f4']; init Scalar(coef=1.0, exp=Fraction(0, 1)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.0.mixer.wk.weight__0: GrownMatrix; init Scalar(coef=1.0, exp=Fraction(-1, 2)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.0.mixer.k_conv__0: explicit (8, 64, 4) axes=['n4', 'f64', 'f4']; init Scalar(coef=1.0, exp=Fraction(0, 1)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.0.mixer.wv.weight__0: GrownMatrix; init Scalar(coef=1.0, exp=Fraction(-1, 2)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.0.mixer.v_conv__0: explicit (8, 64, 4) axes=['n4', 'f64', 'f4']; init Scalar(coef=1.0, exp=Fraction(0, 1)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.0.mixer.b_proj.weight__0: GrownMatrix; init Scalar(coef=1.0, exp=Fraction(-1, 2)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.0.mixer.a_proj.weight__0: GrownMatrix; init Scalar(coef=1.0, exp=Fraction(-1, 2)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.0.mixer.decay_bias__0: explicit (8,) axes=['n4']; init Scalar(coef=1.0, exp=Fraction(0, 1)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.0.mixer.g_proj.weight__0: GrownMatrix; init Scalar(coef=1.0, exp=Fraction(-1, 2)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.0.mixer.wo.weight__0: GrownMatrix; init Scalar(coef=1.0, exp=Fraction(-1, 2)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.0.mlp_norm.weight__0: explicit (512,) axes=['n256']; init Scalar(coef=1.0, exp=Fraction(0, 1)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.0.mlp.w1.weight__0: GrownMatrix; init Scalar(coef=1.0, exp=Fraction(-1, 2)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.0.mlp.w3.weight__0: GrownMatrix; init Scalar(coef=1.0, exp=Fraction(-1, 2)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.0.mlp.w2.weight__0: GrownMatrix; init Scalar(coef=1.0, exp=Fraction(-1, 2)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.1.attn_norm.weight__0: explicit (512,) axes=['n256']; init Scalar(coef=1.0, exp=Fraction(0, 1)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.1.mixer.wq.weight__0: GrownMatrix; init Scalar(coef=1.0, exp=Fraction(-1, 2)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.1.mixer.q_conv__0: explicit (8, 64, 4) axes=["n4'2", 'f64', 'f4']; init Scalar(coef=1.0, exp=Fraction(0, 1)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.1.mixer.wk.weight__0: GrownMatrix; init Scalar(coef=1.0, exp=Fraction(-1, 2)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.1.mixer.k_conv__0: explicit (8, 64, 4) axes=["n4'2", 'f64', 'f4']; init Scalar(coef=1.0, exp=Fraction(0, 1)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.1.mixer.wv.weight__0: GrownMatrix; init Scalar(coef=1.0, exp=Fraction(-1, 2)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.1.mixer.v_conv__0: explicit (8, 64, 4) axes=["n4'2", 'f64', 'f4']; init Scalar(coef=1.0, exp=Fraction(0, 1)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.1.mixer.b_proj.weight__0: GrownMatrix; init Scalar(coef=1.0, exp=Fraction(-1, 2)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.1.mixer.a_proj.weight__0: GrownMatrix; init Scalar(coef=1.0, exp=Fraction(-1, 2)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.1.mixer.decay_bias__0: explicit (8,) axes=["n4'2"]; init Scalar(coef=1.0, exp=Fraction(0, 1)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.1.mixer.g_proj.weight__0: GrownMatrix; init Scalar(coef=1.0, exp=Fraction(-1, 2)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.1.mixer.wo.weight__0: GrownMatrix; init Scalar(coef=1.0, exp=Fraction(-1, 2)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.1.mlp_norm.weight__0: explicit (512,) axes=['n256']; init Scalar(coef=1.0, exp=Fraction(0, 1)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.1.mlp.w1.weight__0: GrownMatrix; init Scalar(coef=1.0, exp=Fraction(-1, 2)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.1.mlp.w3.weight__0: GrownMatrix; init Scalar(coef=1.0, exp=Fraction(-1, 2)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.1.mlp.w2.weight__0: GrownMatrix; init Scalar(coef=1.0, exp=Fraction(-1, 2)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.2.attn_norm.weight__0: explicit (512,) axes=['n256']; init Scalar(coef=1.0, exp=Fraction(0, 1)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.2.mixer.wq.weight__0: GrownMatrix; init Scalar(coef=1.0, exp=Fraction(-1, 2)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.2.mixer.q_conv__0: explicit (8, 64, 4) axes=["n4'3", 'f64', 'f4']; init Scalar(coef=1.0, exp=Fraction(0, 1)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.2.mixer.wk.weight__0: GrownMatrix; init Scalar(coef=1.0, exp=Fraction(-1, 2)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.2.mixer.k_conv__0: explicit (8, 64, 4) axes=["n4'3", 'f64', 'f4']; init Scalar(coef=1.0, exp=Fraction(0, 1)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.2.mixer.wv.weight__0: GrownMatrix; init Scalar(coef=1.0, exp=Fraction(-1, 2)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.2.mixer.v_conv__0: explicit (8, 64, 4) axes=["n4'3", 'f64', 'f4']; init Scalar(coef=1.0, exp=Fraction(0, 1)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.2.mixer.b_proj.weight__0: GrownMatrix; init Scalar(coef=1.0, exp=Fraction(-1, 2)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.2.mixer.a_proj.weight__0: GrownMatrix; init Scalar(coef=1.0, exp=Fraction(-1, 2)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.2.mixer.decay_bias__0: explicit (8,) axes=["n4'3"]; init Scalar(coef=1.0, exp=Fraction(0, 1)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.2.mixer.g_proj.weight__0: GrownMatrix; init Scalar(coef=1.0, exp=Fraction(-1, 2)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.2.mixer.wo.weight__0: GrownMatrix; init Scalar(coef=1.0, exp=Fraction(-1, 2)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.2.mlp_norm.weight__0: explicit (512,) axes=['n256']; init Scalar(coef=1.0, exp=Fraction(0, 1)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.2.mlp.w1.weight__0: GrownMatrix; init Scalar(coef=1.0, exp=Fraction(-1, 2)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.2.mlp.w3.weight__0: GrownMatrix; init Scalar(coef=1.0, exp=Fraction(-1, 2)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.2.mlp.w2.weight__0: GrownMatrix; init Scalar(coef=1.0, exp=Fraction(-1, 2)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.3.attn_norm.weight__0: explicit (512,) axes=['n256']; init Scalar(coef=1.0, exp=Fraction(0, 1)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.3.mixer.wq.weight__0: GrownMatrix; init Scalar(coef=1.0, exp=Fraction(-1, 2)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.3.mixer.wk.weight__0: GrownMatrix; init Scalar(coef=1.0, exp=Fraction(-1, 2)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.3.mixer.wv.weight__0: GrownMatrix; init Scalar(coef=1.0, exp=Fraction(-1, 2)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.3.mixer.wo.weight__0: GrownMatrix; init Scalar(coef=1.0, exp=Fraction(-1, 2)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.3.mlp_norm.weight__0: explicit (512,) axes=['n256']; init Scalar(coef=1.0, exp=Fraction(0, 1)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.3.mlp.w1.weight__0: GrownMatrix; init Scalar(coef=1.0, exp=Fraction(-1, 2)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.3.mlp.w3.weight__0: GrownMatrix; init Scalar(coef=1.0, exp=Fraction(-1, 2)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  blocks.3.mlp.w2.weight__0: GrownMatrix; init Scalar(coef=1.0, exp=Fraction(-1, 2)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+  norm.weight__0: explicit (512,) axes=['n256']; init Scalar(coef=1.0, exp=Fraction(0, 1)); lr Scalar(coef=1.0, exp=Fraction(0, 1)); eps Scalar(coef=1e-12, exp=Fraction(-1, 1)); mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=True
+  out.weight__0: explicit (26, 512) axes=['f512~classes', 'n256']; init Scalar(coef=1.0, exp=Fraction(-1, 1)); lr None; eps None; mult Scalar(coef=1.0, exp=Fraction(0, 1)); stepped=False
+== explicit/grown Adam first pushes (phase, grad shape, grad exponent e, eps (coef, exp), step orders)
+   ('step 1', (512,), Fraction(-1, 1), (1e-12, Fraction(-1, 1)), [Fraction(0, 1)])
+== Gaussian products in order
+== summary per (phase class, matrix, side): count, columns per product, basis before->after, repeats, zdot
+   ('forward step=0', 'blocks.0.mixer.wq.weight__0', 'W') {'count': 1, 'm': {64}, 'n': (512, 512), 'basis0': 0, 'basis1': 60, 'repeated': 0, 'zdot_nonzero': 0, 'other': 0}
+   ('forward step=0', 'blocks.0.mixer.wk.weight__0', 'W') {'count': 1, 'm': {64}, 'n': (512, 512), 'basis0': 0, 'basis1': 60, 'repeated': 0, 'zdot_nonzero': 0, 'other': 0}
+   ('forward step=0', 'blocks.0.mixer.wv.weight__0', 'W') {'count': 1, 'm': {64}, 'n': (512, 512), 'basis0': 0, 'basis1': 60, 'repeated': 0, 'zdot_nonzero': 0, 'other': 0}
+   ('forward step=0', 'blocks.0.mixer.b_proj.weight__0', 'W') {'count': 1, 'm': {64}, 'n': (512, 8), 'basis0': 0, 'basis1': 60, 'repeated': 0, 'zdot_nonzero': 0, 'other': 0}
+   ('forward step=0', 'blocks.0.mixer.a_proj.weight__0', 'W') {'count': 1, 'm': {64}, 'n': (512, 8), 'basis0': 0, 'basis1': 60, 'repeated': 0, 'zdot_nonzero': 0, 'other': 0}
+   ('forward step=0', 'blocks.0.mixer.g_proj.weight__0', 'W') {'count': 1, 'm': {64}, 'n': (512, 512), 'basis0': 0, 'basis1': 60, 'repeated': 0, 'zdot_nonzero': 0, 'other': 0}
+   ('forward step=0', 'blocks.0.mixer.wo.weight__0', 'W') {'count': 1, 'm': {64}, 'n': (512, 512), 'basis0': 0, 'basis1': 64, 'repeated': 0, 'zdot_nonzero': 0, 'other': 0}
+   ('forward step=0', 'blocks.0.mlp.w1.weight__0', 'W') {'count': 1, 'm': {64}, 'n': (512, 1408), 'basis0': 0, 'basis1': 64, 'repeated': 0, 'zdot_nonzero': 0, 'other': 0}
+   ('forward step=0', 'blocks.0.mlp.w3.weight__0', 'W') {'count': 1, 'm': {64}, 'n': (512, 1408), 'basis0': 0, 'basis1': 64, 'repeated': 0, 'zdot_nonzero': 0, 'other': 0}
+   ('forward step=0', 'blocks.0.mlp.w2.weight__0', 'W') {'count': 1, 'm': {64}, 'n': (1408, 512), 'basis0': 0, 'basis1': 64, 'repeated': 0, 'zdot_nonzero': 0, 'other': 0}
+   ('forward step=0', 'blocks.1.mixer.wq.weight__0', 'W') {'count': 1, 'm': {64}, 'n': (512, 512), 'basis0': 0, 'basis1': 64, 'repeated': 0, 'zdot_nonzero': 0, 'other': 0}
+   ('forward step=0', 'blocks.1.mixer.wk.weight__0', 'W') {'count': 1, 'm': {64}, 'n': (512, 512), 'basis0': 0, 'basis1': 64, 'repeated': 0, 'zdot_nonzero': 0, 'other': 0}
+   ('forward step=0', 'blocks.1.mixer.wv.weight__0', 'W') {'count': 1, 'm': {64}, 'n': (512, 512), 'basis0': 0, 'basis1': 64, 'repeated': 0, 'zdot_nonzero': 0, 'other': 0}
+   ('forward step=0', 'blocks.1.mixer.b_proj.weight__0', 'W') {'count': 1, 'm': {64}, 'n': (512, 8), 'basis0': 0, 'basis1': 64, 'repeated': 0, 'zdot_nonzero': 0, 'other': 0}
+   ('forward step=0', 'blocks.1.mixer.a_proj.weight__0', 'W') {'count': 1, 'm': {64}, 'n': (512, 8), 'basis0': 0, 'basis1': 64, 'repeated': 0, 'zdot_nonzero': 0, 'other': 0}
+   ('forward step=0', 'blocks.1.mixer.g_proj.weight__0', 'W') {'count': 1, 'm': {64}, 'n': (512, 512), 'basis0': 0, 'basis1': 64, 'repeated': 0, 'zdot_nonzero': 0, 'other': 0}
+   ('forward step=0', 'blocks.1.mixer.wo.weight__0', 'W') {'count': 1, 'm': {64}, 'n': (512, 512), 'basis0': 0, 'basis1': 64, 'repeated': 0, 'zdot_nonzero': 0, 'other': 0}
+   ('forward step=0', 'blocks.1.mlp.w1.weight__0', 'W') {'count': 1, 'm': {64}, 'n': (512, 1408), 'basis0': 0, 'basis1': 64, 'repeated': 0, 'zdot_nonzero': 0, 'other': 0}
+   ('forward step=0', 'blocks.1.mlp.w3.weight__0', 'W') {'count': 1, 'm': {64}, 'n': (512, 1408), 'basis0': 0, 'basis1': 64, 'repeated': 0, 'zdot_nonzero': 0, 'other': 0}
+   ('forward step=0', 'blocks.1.mlp.w2.weight__0', 'W') {'count': 1, 'm': {64}, 'n': (1408, 512), 'basis0': 0, 'basis1': 64, 'repeated': 0, 'zdot_nonzero': 0, 'other': 0}
+   ('forward step=0', 'blocks.2.mixer.wq.weight__0', 'W') {'count': 1, 'm': {64}, 'n': (512, 512), 'basis0': 0, 'basis1': 64, 'repeated': 0, 'zdot_nonzero': 0, 'other': 0}
+   ('forward step=0', 'blocks.2.mixer.wk.weight__0', 'W') {'count': 1, 'm': {64}, 'n': (512, 512), 'basis0': 0, 'basis1': 64, 'repeated': 0, 'zdot_nonzero': 0, 'other': 0}
+   ('forward step=0', 'blocks.2.mixer.wv.weight__0', 'W') {'count': 1, 'm': {64}, 'n': (512, 512), 'basis0': 0, 'basis1': 64, 'repeated': 0, 'zdot_nonzero': 0, 'other': 0}
+   ('forward step=0', 'blocks.2.mixer.b_proj.weight__0', 'W') {'count': 1, 'm': {64}, 'n': (512, 8), 'basis0': 0, 'basis1': 64, 'repeated': 0, 'zdot_nonzero': 0, 'other': 0}
+   ('forward step=0', 'blocks.2.mixer.a_proj.weight__0', 'W') {'count': 1, 'm': {64}, 'n': (512, 8), 'basis0': 0, 'basis1': 64, 'repeated': 0, 'zdot_nonzero': 0, 'other': 0}
+   ('forward step=0', 'blocks.2.mixer.g_proj.weight__0', 'W') {'count': 1, 'm': {64}, 'n': (512, 512), 'basis0': 0, 'basis1': 64, 'repeated': 0, 'zdot_nonzero': 0, 'other': 0}
+   ('forward step=0', 'blocks.2.mixer.wo.weight__0', 'W') {'count': 1, 'm': {64}, 'n': (512, 512), 'basis0': 0, 'basis1': 64, 'repeated': 0, 'zdot_nonzero': 0, 'other': 0}
+   ('forward step=0', 'blocks.2.mlp.w1.weight__0', 'W') {'count': 1, 'm': {64}, 'n': (512, 1408), 'basis0': 0, 'basis1': 64, 'repeated': 0, 'zdot_nonzero': 0, 'other': 0}
+   ('forward step=0', 'blocks.2.mlp.w3.weight__0', 'W') {'count': 1, 'm': {64}, 'n': (512, 1408), 'basis0': 0, 'basis1': 64, 'repeated': 0, 'zdot_nonzero': 0, 'other': 0}
+   ('forward step=0', 'blocks.2.mlp.w2.weight__0', 'W') {'count': 1, 'm': {64}, 'n': (1408, 512), 'basis0': 0, 'basis1': 64, 'repeated': 0, 'zdot_nonzero': 0, 'other': 0}
+   ('forward step=0', 'blocks.3.mixer.wq.weight__0', 'W') {'count': 1, 'm': {64}, 'n': (512, 512), 'basis0': 0, 'basis1': 64, 'repeated': 0, 'zdot_nonzero': 0, 'other': 0}
+   ('forward step=0', 'blocks.3.mixer.wk.weight__0', 'W') {'count': 1, 'm': {64}, 'n': (512, 128), 'basis0': 0, 'basis1': 64, 'repeated': 0, 'zdot_nonzero': 0, 'other': 0}
+   ('forward step=0', 'blocks.3.mixer.wv.weight__0', 'W') {'count': 1, 'm': {64}, 'n': (512, 128), 'basis0': 0, 'basis1': 64, 'repeated': 0, 'zdot_nonzero': 0, 'other': 0}
+   ('forward step=0', 'blocks.3.mixer.wo.weight__0', 'W') {'count': 1, 'm': {64}, 'n': (512, 512), 'basis0': 0, 'basis1': 64, 'repeated': 0, 'zdot_nonzero': 0, 'other': 0}
+   ('forward step=0', 'blocks.3.mlp.w1.weight__0', 'W') {'count': 1, 'm': {64}, 'n': (512, 1408), 'basis0': 0, 'basis1': 64, 'repeated': 0, 'zdot_nonzero': 0, 'other': 0}
+   ('forward step=0', 'blocks.3.mlp.w3.weight__0', 'W') {'count': 1, 'm': {64}, 'n': (512, 1408), 'basis0': 0, 'basis1': 64, 'repeated': 0, 'zdot_nonzero': 0, 'other': 0}
+   ('forward step=0', 'blocks.3.mlp.w2.weight__0', 'W') {'count': 1, 'm': {64}, 'n': (1408, 512), 'basis0': 0, 'basis1': 64, 'repeated': 0, 'zdot_nonzero': 0, 'other': 0}
+   ('backward', 'blocks.3.mlp.w2.weight__0', 'W^T') {'count': 1, 'm': {64}, 'n': (512, 1408), 'basis0': 0, 'basis1': 32, 'repeated': 0, 'zdot_nonzero': 0, 'other': 1}
+   ('backward', 'blocks.3.mlp.w3.weight__0', 'W^T') {'count': 1, 'm': {64}, 'n': (1408, 512), 'basis0': 0, 'basis1': 32, 'repeated': 0, 'zdot_nonzero': 0, 'other': 1}
+   ('backward', 'blocks.3.mlp.w1.weight__0', 'W^T') {'count': 1, 'm': {64}, 'n': (1408, 512), 'basis0': 0, 'basis1': 32, 'repeated': 0, 'zdot_nonzero': 0, 'other': 1}
+   ('backward', 'blocks.3.mixer.wo.weight__0', 'W^T') {'count': 1, 'm': {64}, 'n': (512, 512), 'basis0': 0, 'basis1': 32, 'repeated': 0, 'zdot_nonzero': 0, 'other': 1}
+   ('backward', 'blocks.3.mixer.wv.weight__0', 'W^T') {'count': 1, 'm': {64}, 'n': (128, 512), 'basis0': 0, 'basis1': 32, 'repeated': 0, 'zdot_nonzero': 0, 'other': 1}
+   ('backward', 'blocks.3.mixer.wk.weight__0', 'W^T') {'count': 1, 'm': {64}, 'n': (128, 512), 'basis0': 0, 'basis1': 32, 'repeated': 0, 'zdot_nonzero': 0, 'other': 1}
+   ('backward', 'blocks.3.mixer.wq.weight__0', 'W^T') {'count': 1, 'm': {64}, 'n': (512, 512), 'basis0': 0, 'basis1': 31, 'repeated': 0, 'zdot_nonzero': 0, 'other': 1}
+   ('backward', 'blocks.2.mlp.w2.weight__0', 'W^T') {'count': 1, 'm': {64}, 'n': (512, 1408), 'basis0': 0, 'basis1': 32, 'repeated': 0, 'zdot_nonzero': 0, 'other': 1}
+   ('backward', 'blocks.2.mlp.w3.weight__0', 'W^T') {'count': 1, 'm': {64}, 'n': (1408, 512), 'basis0': 0, 'basis1': 32, 'repeated': 0, 'zdot_nonzero': 0, 'other': 1}
+   ('backward', 'blocks.2.mlp.w1.weight__0', 'W^T') {'count': 1, 'm': {64}, 'n': (1408, 512), 'basis0': 0, 'basis1': 32, 'repeated': 0, 'zdot_nonzero': 0, 'other': 1}
+   ('backward', 'blocks.2.mixer.wo.weight__0', 'W^T') {'count': 1, 'm': {64}, 'n': (512, 512), 'basis0': 0, 'basis1': 32, 'repeated': 0, 'zdot_nonzero': 0, 'other': 1}
+   ('backward', 'blocks.2.mixer.g_proj.weight__0', 'W^T') {'count': 1, 'm': {64}, 'n': (512, 512), 'basis0': 0, 'basis1': 32, 'repeated': 0, 'zdot_nonzero': 0, 'other': 1}
+   ('backward', 'blocks.2.mixer.a_proj.weight__0', 'W^T') {'count': 1, 'm': {64}, 'n': (8, 512), 'basis0': 0, 'basis1': 8, 'repeated': 0, 'zdot_nonzero': 0, 'other': 1}
+   ('backward', 'blocks.2.mixer.b_proj.weight__0', 'W^T') {'count': 1, 'm': {64}, 'n': (8, 512), 'basis0': 0, 'basis1': 8, 'repeated': 0, 'zdot_nonzero': 0, 'other': 1}
+   ('backward', 'blocks.2.mixer.wv.weight__0', 'W^T') {'count': 1, 'm': {64}, 'n': (512, 512), 'basis0': 0, 'basis1': 32, 'repeated': 0, 'zdot_nonzero': 0, 'other': 1}
+   ('backward', 'blocks.2.mixer.wk.weight__0', 'W^T') {'count': 1, 'm': {64}, 'n': (512, 512), 'basis0': 0, 'basis1': 32, 'repeated': 0, 'zdot_nonzero': 0, 'other': 1}
+   ('backward', 'blocks.2.mixer.wq.weight__0', 'W^T') {'count': 1, 'm': {64}, 'n': (512, 512), 'basis0': 0, 'basis1': 32, 'repeated': 0, 'zdot_nonzero': 0, 'other': 1}
+   ('backward', 'blocks.1.mlp.w2.weight__0', 'W^T') {'count': 1, 'm': {64}, 'n': (512, 1408), 'basis0': 0, 'basis1': 32, 'repeated': 0, 'zdot_nonzero': 0, 'other': 1}
+   ('backward', 'blocks.1.mlp.w3.weight__0', 'W^T') {'count': 1, 'm': {64}, 'n': (1408, 512), 'basis0': 0, 'basis1': 32, 'repeated': 0, 'zdot_nonzero': 0, 'other': 1}
+   ('backward', 'blocks.1.mlp.w1.weight__0', 'W^T') {'count': 1, 'm': {64}, 'n': (1408, 512), 'basis0': 0, 'basis1': 32, 'repeated': 0, 'zdot_nonzero': 0, 'other': 1}
+   ('backward', 'blocks.1.mixer.wo.weight__0', 'W^T') {'count': 1, 'm': {64}, 'n': (512, 512), 'basis0': 0, 'basis1': 32, 'repeated': 0, 'zdot_nonzero': 0, 'other': 1}
+   ('backward', 'blocks.1.mixer.g_proj.weight__0', 'W^T') {'count': 1, 'm': {64}, 'n': (512, 512), 'basis0': 0, 'basis1': 32, 'repeated': 0, 'zdot_nonzero': 0, 'other': 1}
+   ('backward', 'blocks.1.mixer.a_proj.weight__0', 'W^T') {'count': 1, 'm': {64}, 'n': (8, 512), 'basis0': 0, 'basis1': 8, 'repeated': 0, 'zdot_nonzero': 0, 'other': 1}
+   ('backward', 'blocks.1.mixer.b_proj.weight__0', 'W^T') {'count': 1, 'm': {64}, 'n': (8, 512), 'basis0': 0, 'basis1': 8, 'repeated': 0, 'zdot_nonzero': 0, 'other': 1}
+   ('backward', 'blocks.1.mixer.wv.weight__0', 'W^T') {'count': 1, 'm': {64}, 'n': (512, 512), 'basis0': 0, 'basis1': 32, 'repeated': 0, 'zdot_nonzero': 0, 'other': 1}
+   ('backward', 'blocks.1.mixer.wk.weight__0', 'W^T') {'count': 1, 'm': {64}, 'n': (512, 512), 'basis0': 0, 'basis1': 32, 'repeated': 0, 'zdot_nonzero': 0, 'other': 1}
+   ('backward', 'blocks.1.mixer.wq.weight__0', 'W^T') {'count': 1, 'm': {64}, 'n': (512, 512), 'basis0': 0, 'basis1': 32, 'repeated': 0, 'zdot_nonzero': 0, 'other': 1}
+   ('backward', 'blocks.0.mlp.w2.weight__0', 'W^T') {'count': 1, 'm': {64}, 'n': (512, 1408), 'basis0': 0, 'basis1': 32, 'repeated': 0, 'zdot_nonzero': 0, 'other': 1}
+   ('backward', 'blocks.0.mlp.w3.weight__0', 'W^T') {'count': 1, 'm': {64}, 'n': (1408, 512), 'basis0': 0, 'basis1': 32, 'repeated': 0, 'zdot_nonzero': 0, 'other': 1}
+   ('backward', 'blocks.0.mlp.w1.weight__0', 'W^T') {'count': 1, 'm': {64}, 'n': (1408, 512), 'basis0': 0, 'basis1': 32, 'repeated': 0, 'zdot_nonzero': 0, 'other': 1}
+   ('backward', 'blocks.0.mixer.wo.weight__0', 'W^T') {'count': 1, 'm': {64}, 'n': (512, 512), 'basis0': 0, 'basis1': 32, 'repeated': 0, 'zdot_nonzero': 0, 'other': 1}
+   ('backward', 'blocks.0.mixer.g_proj.weight__0', 'W^T') {'count': 1, 'm': {64}, 'n': (512, 512), 'basis0': 0, 'basis1': 32, 'repeated': 0, 'zdot_nonzero': 0, 'other': 1}
+   ('backward', 'blocks.0.mixer.a_proj.weight__0', 'W^T') {'count': 1, 'm': {64}, 'n': (8, 512), 'basis0': 0, 'basis1': 8, 'repeated': 0, 'zdot_nonzero': 0, 'other': 1}
+   ('backward', 'blocks.0.mixer.b_proj.weight__0', 'W^T') {'count': 1, 'm': {64}, 'n': (8, 512), 'basis0': 0, 'basis1': 8, 'repeated': 0, 'zdot_nonzero': 0, 'other': 1}
+   ('backward', 'blocks.0.mixer.wv.weight__0', 'W^T') {'count': 1, 'm': {64}, 'n': (512, 512), 'basis0': 0, 'basis1': 32, 'repeated': 0, 'zdot_nonzero': 0, 'other': 1}
+   ('backward', 'blocks.0.mixer.wk.weight__0', 'W^T') {'count': 1, 'm': {64}, 'n': (512, 512), 'basis0': 0, 'basis1': 32, 'repeated': 0, 'zdot_nonzero': 0, 'other': 1}
+   ('backward', 'blocks.0.mixer.wq.weight__0', 'W^T') {'count': 1, 'm': {64}, 'n': (512, 512), 'basis0': 0, 'basis1': 32, 'repeated': 0, 'zdot_nonzero': 0, 'other': 1}
+   ('line', 'blocks.0.mixer.wq.weight__0', 'W') {'count': 7, 'm': {64}, 'n': (512, 512), 'basis0': 60, 'basis1': 60, 'repeated': 7, 'zdot_nonzero': 0, 'other': 7}
+   ('line', 'blocks.0.mixer.wk.weight__0', 'W') {'count': 7, 'm': {64}, 'n': (512, 512), 'basis0': 60, 'basis1': 60, 'repeated': 7, 'zdot_nonzero': 0, 'other': 7}
+   ('line', 'blocks.0.mixer.wv.weight__0', 'W') {'count': 7, 'm': {64}, 'n': (512, 512), 'basis0': 60, 'basis1': 60, 'repeated': 7, 'zdot_nonzero': 0, 'other': 7}
+   ('line', 'blocks.0.mixer.b_proj.weight__0', 'W') {'count': 7, 'm': {64}, 'n': (512, 8), 'basis0': 60, 'basis1': 60, 'repeated': 7, 'zdot_nonzero': 0, 'other': 7}
+   ('line', 'blocks.0.mixer.a_proj.weight__0', 'W') {'count': 7, 'm': {64}, 'n': (512, 8), 'basis0': 60, 'basis1': 60, 'repeated': 7, 'zdot_nonzero': 0, 'other': 7}
+   ('line', 'blocks.0.mixer.g_proj.weight__0', 'W') {'count': 7, 'm': {64}, 'n': (512, 512), 'basis0': 60, 'basis1': 60, 'repeated': 7, 'zdot_nonzero': 0, 'other': 7}
+   ('line', 'blocks.0.mixer.wo.weight__0', 'W') {'count': 7, 'm': {64}, 'n': (512, 512), 'basis0': 64, 'basis1': 64, 'repeated': 7, 'zdot_nonzero': 0, 'other': 7}
+   ('line', 'blocks.0.mlp.w1.weight__0', 'W') {'count': 7, 'm': {64}, 'n': (512, 1408), 'basis0': 64, 'basis1': 64, 'repeated': 7, 'zdot_nonzero': 0, 'other': 7}
+   ('line', 'blocks.0.mlp.w3.weight__0', 'W') {'count': 7, 'm': {64}, 'n': (512, 1408), 'basis0': 64, 'basis1': 64, 'repeated': 7, 'zdot_nonzero': 0, 'other': 7}
+   ('line', 'blocks.0.mlp.w2.weight__0', 'W') {'count': 7, 'm': {64}, 'n': (1408, 512), 'basis0': 64, 'basis1': 64, 'repeated': 7, 'zdot_nonzero': 0, 'other': 7}
+   ('line', 'blocks.1.mixer.wq.weight__0', 'W') {'count': 7, 'm': {64}, 'n': (512, 512), 'basis0': 64, 'basis1': 64, 'repeated': 7, 'zdot_nonzero': 0, 'other': 7}
+   ('line', 'blocks.1.mixer.wk.weight__0', 'W') {'count': 7, 'm': {64}, 'n': (512, 512), 'basis0': 64, 'basis1': 64, 'repeated': 7, 'zdot_nonzero': 0, 'other': 7}
+   ('line', 'blocks.1.mixer.wv.weight__0', 'W') {'count': 7, 'm': {64}, 'n': (512, 512), 'basis0': 64, 'basis1': 64, 'repeated': 7, 'zdot_nonzero': 0, 'other': 7}
+   ('line', 'blocks.1.mixer.b_proj.weight__0', 'W') {'count': 7, 'm': {64}, 'n': (512, 8), 'basis0': 64, 'basis1': 64, 'repeated': 7, 'zdot_nonzero': 0, 'other': 7}
+   ('line', 'blocks.1.mixer.a_proj.weight__0', 'W') {'count': 7, 'm': {64}, 'n': (512, 8), 'basis0': 64, 'basis1': 64, 'repeated': 7, 'zdot_nonzero': 0, 'other': 7}
+   ('line', 'blocks.1.mixer.g_proj.weight__0', 'W') {'count': 7, 'm': {64}, 'n': (512, 512), 'basis0': 64, 'basis1': 64, 'repeated': 7, 'zdot_nonzero': 0, 'other': 7}
+   ('line', 'blocks.1.mixer.wo.weight__0', 'W') {'count': 7, 'm': {64}, 'n': (512, 512), 'basis0': 64, 'basis1': 64, 'repeated': 7, 'zdot_nonzero': 0, 'other': 7}
+   ('line', 'blocks.1.mlp.w1.weight__0', 'W') {'count': 7, 'm': {64}, 'n': (512, 1408), 'basis0': 64, 'basis1': 64, 'repeated': 7, 'zdot_nonzero': 0, 'other': 7}
+   ('line', 'blocks.1.mlp.w3.weight__0', 'W') {'count': 7, 'm': {64}, 'n': (512, 1408), 'basis0': 64, 'basis1': 64, 'repeated': 7, 'zdot_nonzero': 0, 'other': 7}
+   ('line', 'blocks.1.mlp.w2.weight__0', 'W') {'count': 7, 'm': {64}, 'n': (1408, 512), 'basis0': 64, 'basis1': 64, 'repeated': 7, 'zdot_nonzero': 0, 'other': 7}
+   ('line', 'blocks.2.mixer.wq.weight__0', 'W') {'count': 7, 'm': {64}, 'n': (512, 512), 'basis0': 64, 'basis1': 64, 'repeated': 7, 'zdot_nonzero': 0, 'other': 7}
+   ('line', 'blocks.2.mixer.wk.weight__0', 'W') {'count': 7, 'm': {64}, 'n': (512, 512), 'basis0': 64, 'basis1': 64, 'repeated': 7, 'zdot_nonzero': 0, 'other': 7}
+   ('line', 'blocks.2.mixer.wv.weight__0', 'W') {'count': 7, 'm': {64}, 'n': (512, 512), 'basis0': 64, 'basis1': 64, 'repeated': 7, 'zdot_nonzero': 0, 'other': 7}
+   ('line', 'blocks.2.mixer.b_proj.weight__0', 'W') {'count': 7, 'm': {64}, 'n': (512, 8), 'basis0': 64, 'basis1': 64, 'repeated': 7, 'zdot_nonzero': 0, 'other': 7}
+   ('line', 'blocks.2.mixer.a_proj.weight__0', 'W') {'count': 7, 'm': {64}, 'n': (512, 8), 'basis0': 64, 'basis1': 64, 'repeated': 7, 'zdot_nonzero': 0, 'other': 7}
+   ('line', 'blocks.2.mixer.g_proj.weight__0', 'W') {'count': 7, 'm': {64}, 'n': (512, 512), 'basis0': 64, 'basis1': 64, 'repeated': 7, 'zdot_nonzero': 0, 'other': 7}
+   ('line', 'blocks.2.mixer.wo.weight__0', 'W') {'count': 7, 'm': {64}, 'n': (512, 512), 'basis0': 64, 'basis1': 64, 'repeated': 7, 'zdot_nonzero': 0, 'other': 7}
+   ('line', 'blocks.2.mlp.w1.weight__0', 'W') {'count': 7, 'm': {64}, 'n': (512, 1408), 'basis0': 64, 'basis1': 64, 'repeated': 7, 'zdot_nonzero': 0, 'other': 7}
+   ('line', 'blocks.2.mlp.w3.weight__0', 'W') {'count': 7, 'm': {64}, 'n': (512, 1408), 'basis0': 64, 'basis1': 64, 'repeated': 7, 'zdot_nonzero': 0, 'other': 7}
+   ('line', 'blocks.2.mlp.w2.weight__0', 'W') {'count': 7, 'm': {64}, 'n': (1408, 512), 'basis0': 64, 'basis1': 64, 'repeated': 7, 'zdot_nonzero': 0, 'other': 7}
+   ('line', 'blocks.3.mixer.wq.weight__0', 'W') {'count': 7, 'm': {64}, 'n': (512, 512), 'basis0': 64, 'basis1': 64, 'repeated': 7, 'zdot_nonzero': 0, 'other': 7}
+   ('line', 'blocks.3.mixer.wk.weight__0', 'W') {'count': 7, 'm': {64}, 'n': (512, 128), 'basis0': 64, 'basis1': 64, 'repeated': 7, 'zdot_nonzero': 0, 'other': 7}
+   ('line', 'blocks.3.mixer.wv.weight__0', 'W') {'count': 7, 'm': {64}, 'n': (512, 128), 'basis0': 64, 'basis1': 64, 'repeated': 7, 'zdot_nonzero': 0, 'other': 7}
+   ('line', 'blocks.3.mixer.wo.weight__0', 'W') {'count': 7, 'm': {64}, 'n': (512, 512), 'basis0': 64, 'basis1': 64, 'repeated': 7, 'zdot_nonzero': 0, 'other': 7}
+   ('line', 'blocks.3.mlp.w1.weight__0', 'W') {'count': 7, 'm': {64}, 'n': (512, 1408), 'basis0': 64, 'basis1': 64, 'repeated': 7, 'zdot_nonzero': 0, 'other': 7}
+   ('line', 'blocks.3.mlp.w3.weight__0', 'W') {'count': 7, 'm': {64}, 'n': (512, 1408), 'basis0': 64, 'basis1': 64, 'repeated': 7, 'zdot_nonzero': 0, 'other': 7}
+   ('line', 'blocks.3.mlp.w2.weight__0', 'W') {'count': 7, 'm': {64}, 'n': (1408, 512), 'basis0': 64, 'basis1': 64, 'repeated': 7, 'zdot_nonzero': 0, 'other': 7}

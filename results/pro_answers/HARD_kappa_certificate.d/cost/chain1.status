@@ -1,0 +1,5 @@
+gdn_out_v4 exit 124
+dense_out_v8_mf2 exit 0
+dense_out_v16_mf1 exit 0
+gdn_out_v8_mf1 exit 0
+dense_out_v32_mf1 exit 0

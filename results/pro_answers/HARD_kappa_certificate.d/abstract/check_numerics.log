@@ -1,0 +1,97 @@
+budget e = 0.043295
+
+minimax radius r_j = sup{F(0): F(nodes)=0, |F^(j)|<=1} / h^j ; compare prod(t)/j! of the j finest nodes
+  nodes [0.5, 1, 2] j=1: radius 0.500000   finest-j rule 0.500000
+  nodes [0.5, 1, 2] j=2: radius 0.250000   finest-j rule 0.250000
+  nodes [0.5, 1, 2] j=3: radius 0.166667   finest-j rule 0.166667
+  nodes [0.5, 1, 2, 4] j=1: radius 0.500000   finest-j rule 0.500000
+  nodes [0.5, 1, 2, 4] j=2: radius 0.250000   finest-j rule 0.250000
+  nodes [0.5, 1, 2, 4] j=3: radius 0.165865   finest-j rule 0.166667
+  nodes [0.5, 1, 2, 4] j=4: radius 0.166667   finest-j rule 0.166667
+  nodes [0.25, 0.5, 1, 2] j=1: radius 0.250000   finest-j rule 0.250000
+  nodes [0.25, 0.5, 1, 2] j=2: radius 0.062500   finest-j rule 0.062500
+  nodes [0.25, 0.5, 1, 2] j=3: radius 0.020733   finest-j rule 0.020833
+  nodes [0.25, 0.5, 1, 2] j=4: radius 0.010417   finest-j rule 0.010417
+  nodes [0.25, 0.5, 1, 2, 4] j=1: radius 0.250000   finest-j rule 0.250000
+  nodes [0.25, 0.5, 1, 2, 4] j=2: radius 0.062500   finest-j rule 0.062500
+  nodes [0.25, 0.5, 1, 2, 4] j=3: radius 0.020730   finest-j rule 0.020833
+  nodes [0.25, 0.5, 1, 2, 4] j=4: radius 0.010121   finest-j rule 0.010417
+  nodes [0.25, 0.5, 1, 2, 4] j=5: radius 0.008333   finest-j rule 0.008333
+
+j=2, nodes (1/2,1,2): LP upper end minus Q1 vs closed form 1/8 + psi(delta)
+  delta -0.74: LP hi-Q1 0.06571 closed 0.06571 | LP Q1-lo 0.25000 closed 0.25000
+  delta -0.60: LP hi-Q1 0.19886 closed 0.19886 | LP Q1-lo 0.25000 closed 0.25000
+  delta -0.40: LP hi-Q1 0.24333 closed 0.24333 | LP Q1-lo 0.25000 closed 0.25000
+  delta -0.25: LP hi-Q1 0.25000 closed 0.25000 | LP Q1-lo 0.25000 closed 0.25000
+  delta +0.00: LP hi-Q1 0.25000 closed 0.25000 | LP Q1-lo 0.25000 closed 0.25000
+  delta +0.50: LP hi-Q1 0.25000 closed 0.25000 | LP Q1-lo 0.22855 closed 0.22855
+  delta +0.74: LP hi-Q1 0.25000 closed 0.25000 | LP Q1-lo 0.06571 closed 0.06571
+
+B1 (3 widths, sup F''/inf F'' <= kappa): L - Q1 in (D0/3)[l,u];  T - L in (D0/3)[1-u, 1-l]
+  kappa  1.10: sharp [l,u] = [0.9264, 1.0791] (closed-form u 1.0791); crude [1/k,k] = [0.9091, 1.1000]; |T-L|/|D0|: sol-tail 4(k-1)/(3(4-k)) = 0.0460, ours sharp 0.0264, ours crude 0.0333
+  kappa  1.25: sharp [l,u] = [0.8358, 1.1946] (closed-form u 1.1946); crude [1/k,k] = [0.8000, 1.2500]; |T-L|/|D0|: sol-tail 4(k-1)/(3(4-k)) = 0.1212, ours sharp 0.0649, ours crude 0.0833
+  kappa  1.50: sharp [l,u] = [0.7208, 1.3802] (closed-form u 1.3802); crude [1/k,k] = [0.6667, 1.5000]; |T-L|/|D0|: sol-tail 4(k-1)/(3(4-k)) = 0.2667, ours sharp 0.1267, ours crude 0.1667
+  kappa  2.00: sharp [l,u] = [0.5687, 1.7321] (closed-form u 1.7321); crude [1/k,k] = [0.5000, 2.0000]; |T-L|/|D0|: sol-tail 4(k-1)/(3(4-k)) = 0.6667, ours sharp 0.2440, ours crude 0.3333
+  kappa  3.00: sharp [l,u] = [0.4041, 2.3860] (closed-form u 2.3860); crude [1/k,k] = [0.3333, 3.0000]; |T-L|/|D0|: sol-tail 4(k-1)/(3(4-k)) = 2.6667, ours sharp 0.4620, ours crude 0.6667
+  kappa  5.00: sharp [l,u] = [0.2589, 3.5895] (closed-form u 3.5895); crude [1/k,k] = [0.2000, 5.0000]; |T-L|/|D0|: sol-tail 4(k-1)/(3(4-k)) = inf, ours sharp 0.8632, ours crude 1.3333
+  kappa 10.00: sharp [l,u] = [0.1379, 6.3589] (closed-form u 6.3589); crude [1/k,k] = [0.1000, 10.0000]; |T-L|/|D0|: sol-tail 4(k-1)/(3(4-k)) = inf, ours sharp 1.7863, ours crude 3.0000
+B3 (4th = V/4, sup F'''/inf F''' <= kappa): (T - L)/(h^3 Delta3) in [l,u]
+  kappa  1.25: sharp [0.8531, 1.1709]  crude [0.8000, 1.2500]
+  kappa  1.50: sharp [0.7484, 1.3312]  crude [0.6667, 1.5000]
+  kappa  2.00: sharp [0.6074, 1.6286]  crude [0.5000, 2.0000]
+  kappa  3.00: sharp [0.4499, 2.1615]  crude [0.3333, 3.0000]
+  kappa  5.00: sharp [0.3048, 3.0843]  crude [0.2000, 5.0000]
+B3 (4th = 4V, sup F'''/inf F''' <= kappa): (T - L)/(h^3 Delta3) in [l,u]
+  kappa  1.25: sharp [0.9816, 1.0214]  crude [0.8000, 1.2500]
+  kappa  1.50: sharp [0.9685, 1.0414]  crude [0.6667, 1.5000]
+  kappa  2.00: sharp [0.9509, 1.0786]  crude [0.5000, 2.0000]
+  kappa  3.00: sharp [0.9312, 1.1452]  crude [0.3333, 3.0000]
+  kappa  5.00: sharp [0.9131, 1.2605]  crude [0.2000, 5.0000]
+
+A(iv): smallest R (majorant |c_k| <= C R^-k) meeting e; x = h/R; R*V; complex widths |w| > V x
+  3 nodes V/2,V,2V   C/centre    1: x = 0.2447, R = 4.087/V = 0.06385, |w| > 15.66; H-inf minimax version K prod(t/R): x = 0.3511
+  3 nodes V/2,V,2V   C/centre    2: x = 0.2078, R = 4.811/V = 0.07518, |w| > 13.30; H-inf minimax version K prod(t/R): x = 0.2787
+  3 nodes V/2,V,2V   C/centre   10: x = 0.1363, R = 7.335/V = 0.11461, |w| > 8.73; H-inf minimax version K prod(t/R): x = 0.1630
+  3 nodes V/2,V,2V   C/centre  100: x = 0.0694, R = 14.400/V = 0.22500, |w| > 4.44; H-inf minimax version K prod(t/R): x = 0.0757
+  4 nodes +V/4       C/centre    1: x = 0.1877, R = 5.328/V = 0.08325, |w| > 12.01; H-inf minimax version K prod(t/R): x = 0.3225
+  4 nodes +V/4       C/centre    2: x = 0.1709, R = 5.850/V = 0.09140, |w| > 10.94; H-inf minimax version K prod(t/R): x = 0.2712
+  4 nodes +V/4       C/centre   10: x = 0.1321, R = 7.570/V = 0.11829, |w| > 8.45; H-inf minimax version K prod(t/R): x = 0.1814
+  4 nodes +V/4       C/centre  100: x = 0.0849, R = 11.777/V = 0.18401, |w| > 5.43; H-inf minimax version K prod(t/R): x = 0.1020
+  4 nodes +4V        C/centre    1: x = 0.3754, R = 2.664/V = 0.04163, |w| > 24.02; H-inf minimax version K prod(t/R): x = 0.6451
+  4 nodes +4V        C/centre    2: x = 0.3419, R = 2.925/V = 0.04570, |w| > 21.88; H-inf minimax version K prod(t/R): x = 0.5425
+  4 nodes +4V        C/centre   10: x = 0.2642, R = 3.785/V = 0.05914, |w| > 16.91; H-inf minimax version K prod(t/R): x = 0.3628
+  4 nodes +4V        C/centre  100: x = 0.1698, R = 5.888/V = 0.09200, |w| > 10.87; H-inf minimax version K prod(t/R): x = 0.2040
+  5 nodes V/4..4V    C/centre    1: x = 0.2370, R = 4.219/V = 0.06592, |w| > 15.17; H-inf minimax version K prod(t/R): x = 0.5337
+  5 nodes V/4..4V    C/centre    2: x = 0.2291, R = 4.365/V = 0.06820, |w| > 14.66; H-inf minimax version K prod(t/R): x = 0.4646
+  5 nodes V/4..4V    C/centre   10: x = 0.2021, R = 4.949/V = 0.07733, |w| > 12.93; H-inf minimax version K prod(t/R): x = 0.3367
+  5 nodes V/4..4V    C/centre  100: x = 0.1539, R = 6.496/V = 0.10150, |w| > 9.85; H-inf minimax version K prod(t/R): x = 0.2125
+  sol's inverse-Gram toy 1/(1 - 24.25 t): x = 0.3789, exact T - F(0) = 0.44618
+
+D: largest constant / centre meeting e at V=64 (all budget on width)
+  M_X (remainder, 5/V^3): 2269.9
+  M_1, node 2V      : bias <= 7.8125e-03 * M  ->  M/centre <= 5.5417e+00
+  M_2, nodes V,2V   : bias <= 6.1035e-05 * M  ->  M/centre <= 7.0934e+02
+  M_3, V/2,V,2V     : bias <= 6.3578e-07 * M  ->  M/centre <= 6.8097e+04
+  M_4, +V/4         : bias <= 9.9341e-09 * M  ->  M/centre <= 4.3582e+06
+  M_3, V,2V,4V      : bias <= 7.9473e-08 * M  ->  M/centre <= 5.4477e+05
+  M_4, +4V          : bias <= 6.2088e-10 * M  ->  M/centre <= 6.9731e+07
+  M_5, V/4..4V      : bias <= 7.7610e-12 * M  ->  M/centre <= 5.5785e+09
+  crossovers: M_3 route beats M_2 route iff M_3/M_2 < 3V/2 = 96.0 ; M_2 beats M_1 iff M_2/M_1 < 2V = 128 ; M_4(+V/4) beats M_3 iff M_4/M_3 < V = 64 ; M_4(+4V) beats M_3(V/2..2V) iff M_4/M_3 < 16V = 1024
+
+optimised grids: figure of merit J = (prod(t_i/t_min)^(gamma/2) N^k)^(1/(k+gamma/2)); error* ∝ J * C^(-k/(2k+gamma))
+  k=2 gamma=1.0: J(ratio 2) = 2.5481; best geometric ratio 6.854 J = 1.7411; best free ratios [6.854] J = 1.7411; rate exponent 0.4000
+  k=2 gamma=1.5: J(ratio 2) = 2.4168; best geometric ratio 4.742 J = 1.9021; best free ratios [4.742] J = 1.9021; rate exponent 0.3636
+  k=2 gamma=2.0: J(ratio 2) = 2.3208; best geometric ratio 3.732 J = 2.0000; best free ratios [3.732] J = 2.0000; rate exponent 0.3333
+  k=3 gamma=1.0: J(ratio 2) = 4.6496; best geometric ratio 5.003 J = 2.7309; best free ratios [7.851 2.088] J = 2.5643; rate exponent 0.4286
+  k=3 gamma=1.5: J(ratio 2) = 4.5706; best geometric ratio 3.735 J = 3.3085; best free ratios [5.429 1.898] J = 3.1139; rate exponent 0.4000
+  k=3 gamma=2.0: J(ratio 2) = 4.5321; best geometric ratio 3.091 J = 3.7511; best free ratios [4.262 1.765] J = 3.5418; rate exponent 0.3750
+  k=4 gamma=1.0: J(ratio 2) = 6.9707; best geometric ratio 4.102 J = 4.0143; best free ratios [8.291 2.347 1.505] J = 3.4290; rate exponent 0.4444
+  k=4 gamma=1.5: J(ratio 2) = 7.3254; best geometric ratio 3.197 J = 5.3540; best free ratios [5.749 3.063 0.692] J = 4.5826; rate exponent 0.4211
+  k=4 gamma=2.0: J(ratio 2) = 7.7253; best geometric ratio 2.722 J = 6.5473; best free ratios [4.52  1.963 1.397] J = 5.6343; rate exponent 0.4000
+
+C: single-term estimator E Z^4 / (E Z^2)^2 / k_Delta  (levels l >= 0, geometric law rate r), beta = 2
+  r = 1.05: 1.011   (cost finite iff gamma < r; variance iff r < 2; 4th moment iff r < 4/3)
+  r = 1.1: 1.050   (cost finite iff gamma < r; variance iff r < 2; 4th moment iff r < 4/3)
+  r = 1.2: 1.325   (cost finite iff gamma < r; variance iff r < 2; 4th moment iff r < 4/3)
+  r = 1.3: 3.716   (cost finite iff gamma < r; variance iff r < 2; 4th moment iff r < 4/3)
+  r = 1.33: 33.175   (cost finite iff gamma < r; variance iff r < 2; 4th moment iff r < 4/3)

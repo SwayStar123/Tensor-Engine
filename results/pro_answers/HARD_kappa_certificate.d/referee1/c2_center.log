@@ -1,0 +1,11 @@
+K=50304: H_K=11.40306548 E D=28.213917 centre E(K-1-D)/K=0.99941925 b0 bound (512/pi)(1+D/K)/((1-D/K)K) at D=E D: 0.0032434
+K=512: H_K=6.816516535 E D=23.610686 centre E(K-1-D)/K=0.95193225 b0 bound (512/pi)(1+D/K)/((1-D/K)K) at D=E D: 0.34909
+B=   1: E[#cross pairs]=0.0203562  P_c=P(>=1 shared id)=0.0201506  P(a held token's id is a step id)=0.000635936  E distinct ids in 2BP columns=63.9599
+B=   2: E[#cross pairs]=0.0814249  P_c=P(>=1 shared id)=0.0781988  P(a held token's id is a step id)=0.00127147  E distinct ids in 2BP columns=127.839
+B=   4: E[#cross pairs]=0.3257  P_c=P(>=1 shared id)=0.27798  P(a held token's id is a step id)=0.00254132  E distinct ids in 2BP columns=255.352
+B=  16: E[#cross pairs]=5.2112  P_c=P(>=1 shared id)=0.994544  P(a held token's id is a step id)=0.0101266  E distinct ids in 2BP columns=1013.66
+B=  64: E[#cross pairs]=83.3791  P_c=P(>=1 shared id)=1.0  P(a held token's id is a step id)=0.0398952  E distinct ids in 2BP columns=3933.71
+
+[killed]
+B=128: E[#cross pairs]=333.5  P(a held token id is a step id)=1-(1-1/K)^N=0.0782  E distinct ids in 2BP cols=7559.8
+B=256: E[#cross pairs]=1334.1  P(a held token id is a step id)=1-(1-1/K)^N=0.1503  E distinct ids in 2BP cols=13983.5

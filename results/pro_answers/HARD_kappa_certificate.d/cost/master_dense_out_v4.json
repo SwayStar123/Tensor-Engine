@@ -1,0 +1,121 @@
+{
+ "variant": "dense",
+ "group": "out.weight",
+ "virtual": 4,
+ "batch": 1,
+ "seq": 32,
+ "graph_ops": 107,
+ "downstream_ops": 1,
+ "peak_rss_gb": 6.74,
+ "maxrss_gb": 6.78,
+ "phase_peak_gb": {
+  "import": 0.39,
+  "build": 6.42,
+  "replica": 2.36,
+  "forward(step=0)": 2.18,
+  "backward": 6.74,
+  "step": 2.79,
+  "forward(step=1)": 2.36
+ },
+ "timings": [
+  {
+   "phase": "build_graph_model",
+   "seconds": 19.73,
+   "rss_gb": 0.69
+  },
+  {
+   "phase": "forward(step=0)",
+   "seconds": 41.86,
+   "rss_gb": 2.17,
+   "down_s": 6.08,
+   "trunk_s": 35.78
+  },
+  {
+   "phase": "backward",
+   "seconds": 43.54,
+   "rss_gb": 4.86
+  },
+  {
+   "phase": "step",
+   "seconds": 0.11,
+   "rss_gb": 2.17
+  },
+  {
+   "phase": "forward(step=1)",
+   "seconds": 37.7,
+   "rss_gb": 2.35,
+   "down_s": 5.49,
+   "trunk_s": 32.21
+  },
+  {
+   "phase": "forward(step=1)",
+   "seconds": 33.3,
+   "rss_gb": 2.35,
+   "down_s": 5.26,
+   "trunk_s": 28.03
+  },
+  {
+   "phase": "forward(step=1)",
+   "seconds": 35.51,
+   "rss_gb": 2.35,
+   "down_s": 5.67,
+   "trunk_s": 29.83
+  },
+  {
+   "phase": "forward(step=1)",
+   "seconds": 37.43,
+   "rss_gb": 2.35,
+   "down_s": 5.97,
+   "trunk_s": 31.45
+  },
+  {
+   "phase": "forward(step=1)",
+   "seconds": 36.36,
+   "rss_gb": 2.36,
+   "down_s": 5.66,
+   "trunk_s": 30.69
+  },
+  {
+   "phase": "forward(step=1)",
+   "seconds": 38.33,
+   "rss_gb": 2.36,
+   "down_s": 6.22,
+   "trunk_s": 32.1
+  },
+  {
+   "phase": "forward(step=1)",
+   "seconds": 36.36,
+   "rss_gb": 2.36,
+   "down_s": 5.91,
+   "trunk_s": 30.44
+  },
+  {
+   "phase": "perp",
+   "seconds": 0.0,
+   "rss_gb": 2.36
+  },
+  {
+   "phase": "replica_total",
+   "seconds": 416.29,
+   "rss_gb": 2.36
+  }
+ ],
+ "wall_s": 461.1,
+ "status": "ran",
+ "row": [
+  5.610966608163717,
+  0.3346258811432375,
+  5.610966608163717,
+  0.3346258811432375
+ ],
+ "step": 0.0008725555463612166,
+ "reach": 0.0,
+ "radial": [
+  0.0,
+  0.0
+ ],
+ "stated": [
+  "joint buffer law",
+  "fixed-eps particles"
+ ]
+}

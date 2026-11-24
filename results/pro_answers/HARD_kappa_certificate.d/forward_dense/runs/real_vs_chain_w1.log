@@ -1,0 +1,7 @@
+mean within-row offdiag  real +1.775685e-01 (sd 3.36e-02)  chain +1.780467e-01 (sd 3.36e-02)  z = -0.20
+K~[0,1]                  real +4.662594e-01 (sd 9.65e-02)  chain +4.742904e-01 (sd 9.71e-02)  z = -1.17
+K~[30,31]                real +1.388374e-01 (sd 7.57e-02)  chain +1.344861e-01 (sd 6.83e-02)  z = +0.85
+mean cross^2             real +5.360428e-03 (sd 1.37e-03)  chain +5.350909e-03 (sd 1.38e-03)  z = +0.10
+A_out(K~)                real +1.751736e-03 (sd 1.50e-02)  chain +1.733618e-03 (sd 1.52e-02)  z = +0.02
+B_out(K~)                real +7.568107e-06 (sd 4.68e-06)  chain +7.625871e-06 (sd 4.61e-06)  z = -0.18
+lambda_min               real +1.849961e-01 (sd 1.48e-02)  chain +1.859454e-01 (sd 1.53e-02)  z = -0.89

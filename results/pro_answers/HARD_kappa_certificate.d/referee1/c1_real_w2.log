@@ -1,0 +1,5 @@
+real dense, w=2 (n=512), replicas 1200; units Lambda = eta = 1; columns: n E (a), n K E (b)
+  a_out    disjoint +0.4883 +- 0.1730   one coincidence +1.1090 +- 0.1770   paired diff +0.6207 +- 0.0610   raw paired diff +1.2123e-03 +- 1.2e-04   per-replica sd (dis) 1.170e-02
+  b_out    disjoint +48.1952 +- 1.9650   one coincidence +55.3421 +- 2.3278   paired diff +7.1468 +- 1.4198   raw paired diff +2.7749e-07 +- 5.5e-08   per-replica sd (dis) 2.643e-06
+  a_norm   disjoint +0.8721 +- 0.2639   one coincidence +1.6919 +- 0.2680   paired diff +0.8198 +- 0.0857   raw paired diff +1.6011e-03 +- 1.7e-04   per-replica sd (dis) 1.786e-02
+  b0_norm  disjoint +59.5419 +- 1.6608   one coincidence +85.1022 +- 2.2594   paired diff +25.5604 +- 1.6639   raw paired diff +9.9242e-07 +- 6.5e-08   per-replica sd (dis) 2.234e-06

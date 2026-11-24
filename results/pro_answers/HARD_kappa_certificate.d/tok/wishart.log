@@ -1,0 +1,53 @@
+P_c = P(step row and held-out row share an id) = 0.020151  (first order P^2/K = 0.020356)
+E[distinct step ids] = 31.9901; P(step row has a repeated id) = 0.00981
+P(two or more coincident pairs | event) ~ 0.0101
+R =   12: P(no replica on the event) = 0.7833, expected on-event replicas 0.24
+R =   55: P(no replica on the event) = 0.3264, expected on-event replicas 1.11
+R =  132: P(no replica on the event) = 0.0681, expected on-event replicas 2.66
+R =  284: P(no replica on the event) = 0.0031, expected on-event replicas 5.72
+smallest R with P(no event) < 0.05: 148
+smallest R with P(no event) < 0.0054: 257
+kurtosis of the event indicator: 47.65; a replica law (1 - P_c) delta_0 + P_c L has kurtosis >= (1 - P_c)/P_c - 2 = ... about 1/P_c = 49.6 for a tight L
+relative se 0.02 on a mean: plain R >= (1 - P_c + cv_e^2) / (P_c cv^2) = 1.22e+05 + 1.24e+05 cv_e^2; stratified R_e >= cv_e^2 / cv^2 = 2.5e+03 cv_e^2
+relative se 0.05 on a mean: plain R >= (1 - P_c + cv_e^2) / (P_c cv^2) = 1.95e+04 + 1.99e+04 cv_e^2; stratified R_e >= cv_e^2 / cv^2 = 400 cv_e^2
+
+side | p | p/n at w = 32, 64, 128 | E-inverse factor n/(n-p-1) at the rungs | rule error on it | min M (w^-3 units, centre 1) | 5 M / V^3
+gate / q-head side 4w: Z-dot regression basis of W^T (64 forward leaves)
+    p = 64: p/n = 0.5000, 0.2500, 0.1250; n/(n-p-1) = 2.03175, 1.34031, 1.14541; rule error +5.106e-02; pole at w = 16.250; M >= 8718; 5M/V^3 = 1.663e-01
+gate / q-head side 4w: transposed conditioning basis (32 live seeds)
+    p = 32: p/n = 0.2500, 0.1250, 0.0625; n/(n-p-1) = 1.34737, 1.14798, 1.06889; rule error +3.541e-03; pole at w = 8.250; M >= 756.6; 5M/V^3 = 1.443e-02
+KDA gate side 4w (b_proj, blocks 1-2): 3 series orders x 64 forward leaves
+    p = 192: p/n = 1.5000, 0.7500, 0.3750; n/(n-p-1) = -1.96923, 4.06349, 1.60502; rule error -5.503e+00; pole at w = 48.250; M >= inf; 5M/V^3 = inf
+attention kv inner 64w (wk, wv out): 64 forward leaves
+    p = 64: p/n = 0.0312, 0.0156, 0.0078; n/(n-p-1) = 1.03278, 1.01613, 1.00800; rule error +4.227e-06; pole at w = 1.016; M >= 1.082; 5M/V^3 = 2.064e-05
+stream / q inner 256w: forward basis at init (64)
+    p = 64: p/n = 0.0078, 0.0039, 0.0020; n/(n-p-1) = 1.00800, 1.00398, 1.00199; rule error +6.332e-08; pole at w = 0.254; M >= 0.0165; 5M/V^3 = 3.147e-07
+stream 256w: tangent (JVP) Z-dot regression, 64 controls + 32 transposed leaves
+    p = 96: p/n = 0.0117, 0.0059, 0.0029; n/(n-p-1) = 1.01198, 1.00596, 1.00297; rule error +2.119e-07; pole at w = 0.379; M >= 0.05505; 5M/V^3 = 1.050e-06
+stream 256w: forward basis, JVP design (64 + 64 tangent columns)
+    p = 128: p/n = 0.0156, 0.0078, 0.0039; n/(n-p-1) = 1.01600, 1.00794, 1.00395; rule error +5.018e-07; pole at w = 0.504; M >= 0.13; 5M/V^3 = 2.480e-06
+stream 256w: forward basis, stencil design, non-pilot (64 + 4 x 64)
+    p = 320: p/n = 0.0391, 0.0195, 0.0098; n/(n-p-1) = 1.04078, 1.01998, 1.00989; rule error +8.063e-06; pole at w = 1.254; M >= 2.052; 5M/V^3 = 3.914e-05
+stream 256w: forward basis, stencil design, pilot replica (64 + 6 x 64)
+    p = 448: p/n = 0.0547, 0.0273, 0.0137; n/(n-p-1) = 1.05799, 1.02818, 1.01389; rule error +2.270e-05; pole at w = 1.754; M >= 5.708; 5M/V^3 = 1.089e-04
+MLP hidden 704w (w2 in; w1, w3 out): 64 + 4 x 64
+    p = 320: p/n = 0.0142, 0.0071, 0.0036; n/(n-p-1) = 1.01445, 1.00718, 1.00357; rule error +3.708e-07; pole at w = 0.456; M >= 0.09617; 5M/V^3 = 1.834e-06
+KDA series orders: stream 256w, 3 x 64 at init + 4 x 3 x 64
+    p = 960: p/n = 0.1172, 0.0586, 0.0293; n/(n-p-1) = 1.13290, 1.06231, 1.03021; rule error +2.502e-04; pole at w = 3.754; M >= 59.93; 5M/V^3 = 1.143e-03
+
+gate side, squared factor (n/(n-p-1))^2 (a second moment of a regression coefficient): rule error +0.2817
+gate side, exact E tr-inverse second-order factor n^2/((n-p)(n-p-3)) (variance of an inverse-Wishart entry scale): +0.2934
+gate / q-head side 4w: Z-dot regression basis of W^T (64 forward leaves): smallest even V with exact rule error <= 4.33%: 68; with a^3/(1-2a/V) <= 0.0433 V^3/5: 92
+gate / q-head side 4w: transposed conditioning basis (32 live seeds): smallest even V with exact rule error <= 4.33%: 34; with a^3/(1-2a/V) <= 0.0433 V^3/5: 48
+KDA gate side 4w (b_proj, blocks 1-2): 3 series orders x 64 forward leaves: smallest even V with exact rule error <= 4.33%: 198; with a^3/(1-2a/V) <= 0.0433 V^3/5: 272
+P411-sol toy q = 96, n = 4w: rule error +0.44618 (sol: 0.44618)
+MC n = 128, p = 64: mean diag of inverse Gram 2.0318 vs n/(n-p-1) = 2.0317
+MC n = 256, p = 64: mean diag of inverse Gram 1.3402 vs n/(n-p-1) = 1.3403
+MC n = 128, p = 32: mean diag of inverse Gram 1.3472 vs n/(n-p-1) = 1.3474
+
+single-particle kink, population average m ~ N(0, 1/n) inside psi's argument: n (E H - H_inf): 64: -0.15872, 128: -0.15921, 256: -0.15941, 512: -0.15950, 1024: -0.15954 (constant: a 1/n series)
+psi of a particle average (P411): w^1.5 (1/(eps^2 w) - E psi^2): 16384: 3.1227, 65536: 3.1567, 262144: 3.1740 (limit 2 E|Z|^3 = 3.1915)
+int (chi_eps')^1 dx = 2 (closed form 2)
+int (chi_eps')^2 dx = 1178.1 (closed form 1178.1)
+int (chi_eps')^4 dx = 7.73126e+08 (closed form 7.73126e+08)
+Gaussian model of x (sd 0.0192): E chi' = 41.5, E chi'^2 = 2.44e+04, E chi'^4 = 1.6e+10; per-head CV^2 of chi' = 13.2, of chi'^2 = 25.9; relative sd of the 4w-head mean of chi'^2 at w = 32, 64, 128: 0.45, 0.32, 0.22

@@ -1,0 +1,11 @@
+[   19.2s] {'phase': 'build_graph_model', 'seconds': 15.68, 'rss_gb': 1.01}
+dense: batch_seqs=256 cfg.seq=32; run B=1 P=32 virtual=4 group=out.weight; graph ops 107, downstream of the group 1
+[  127.5s] {'phase': 'forward(step=0)', 'seconds': 82.25, 'rss_gb': 2.16, 'down_s': 7.01, 'trunk_s': 75.24}
+[  224.9s] {'phase': 'backward', 'seconds': 97.4, 'rss_gb': 2.16}
+[  224.9s] {'phase': 'step', 'seconds': 0.01, 'rss_gb': 2.16}
+  stepped forward at c = 1
+[  287.9s] {'phase': 'forward(step=1)', 'seconds': 62.96, 'rss_gb': 2.16, 'down_s': 8.74, 'trunk_s': 54.19}
+  stepped forward at c = 0.000872556
+[  364.1s] {'phase': 'forward(step=1)', 'seconds': 61.25, 'rss_gb': 2.17, 'down_s': 6.31, 'trunk_s': 54.92}
+  stepped forward at c = 0
+KILLED by driver after 2 stepped forwards (machine contended, load ~4.7)

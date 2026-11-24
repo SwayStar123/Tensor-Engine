@@ -1,0 +1,11 @@
+[   14.6s] {'phase': 'build_graph_model', 'seconds': 12.53, 'cpu_s': 22.4, 'rss_gb': 1.23, 'peak_gb': 6.37, 'load1': 2.45}
+dense: batch_seqs=256 cfg.seq=32; run B=1 P=32 virtual=8 group=out.weight; graph ops 107, downstream of the group 1
+[   82.4s] {'phase': 'forward(step=0)', 'seconds': 43.28, 'cpu_s': 42.84, 'rss_gb': 2.56, 'peak_gb': 6.37, 'load1': 2.14, 'down_s': 5.9, 'trunk_s': 37.38}
+[  117.4s] {'phase': 'backward', 'seconds': 34.95, 'cpu_s': 36.72, 'rss_gb': 2.56, 'peak_gb': 6.37, 'load1': 2.38}
+[  117.4s] {'phase': 'step', 'seconds': 0.0, 'cpu_s': 0.01, 'rss_gb': 2.56, 'peak_gb': 6.37, 'load1': 2.38}
+  stepped forward at c = 1
+[  157.1s] {'phase': 'forward(step=1)', 'seconds': 39.76, 'cpu_s': 39.11, 'rss_gb': 2.56, 'peak_gb': 6.37, 'load1': 2.2, 'down_s': 5.84, 'trunk_s': 33.9}
+  stepped forward at c = 0.00121999
+[  203.4s] {'phase': 'forward(step=1)', 'seconds': 37.03, 'cpu_s': 36.98, 'rss_gb': 2.57, 'peak_gb': 6.37, 'load1': 2.32, 'down_s': 6.41, 'trunk_s': 30.6}
+[  212.6s] {'phase': 'replica_total', 'seconds': 177.05, 'cpu_s': 178.05, 'rss_gb': 2.57, 'peak_gb': 6.37, 'load1': 2.27}
+RESULT {"variant": "dense", "group": "out.weight", "virtual": 8, "batch": 1, "seq": 32, "graph_ops": 107, "downstream_ops": 1, "peak_rss_gb": 6.37, "maxrss_gb": 6.46, "phase_peak_gb": {"import": 0.37, "build": 6.37, "replica": 2.57, "forward(step=0)": 2.58, "backward": 2.56, "forward(step=1)": 2.91}, "timings": [{"phase": "build_graph_model", "seconds": 12.53, "cpu_s": 22.4, "rss_gb": 1.23, "peak_gb": 6.37, "load1": 2.45}, {"phase": "forward(step=0)", "seconds": 43.28, "cpu_s": 42.84, "rss_gb": 2.56, "peak_gb": 6.37, "load1": 2.14, "down_s": 5.9, "trunk_s": 37.38}, {"phase": "backward", "seconds": 34.95, "cpu_s": 36.72, "rss_gb": 2.56, "peak_gb": 6.37, "load1": 2.38}, {"phase": "step", "seconds": 0.0, "cpu_s": 0.01, "rss_gb": 2.56, "peak_gb": 6.37, "load1": 2.38}, {"phase": "forward(step=1)", "seconds": 39.76, "cpu_s": 39.11, "rss_gb": 2.56, "peak_gb": 6.37, "load1": 2.2, "down_s": 5.84, "trunk_s": 33.9}, {"phase": "forward(step=1)", "seconds": 37.03, "cpu_s": 36.98, "rss_gb": 2.57, "peak_gb": 6.37, "load1": 2.32, "down_s": 6.41, "trunk_s": 30.6}, {"phase": "replica_total", "seconds": 177.05, "cpu_s": 178.05, "rss_gb": 2.57, "peak_gb": 6.37, "load1": 2.27}], "wall_s": 212.6, "status": "cut after 2 stepped forwards (timing only)"}

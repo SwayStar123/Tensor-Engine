@@ -1,0 +1,12 @@
+w=1 replicas=400 (real seeds 10000+, chain seeds 20000+)
+K1[0,1]      mean real +4.99460e-01 chain +4.96232e-01 z +0.20 | var real 5.1775e-02 chain 4.9252e-02 z +0.46 | m4 real 8.5662e-03 chain 8.3909e-03 z +0.07
+K1[5,5]      mean real +1.28935e+00 chain +1.28925e+00 z +0.01 | var real 1.7002e-02 chain 1.3551e-02 z +2.23 | m4 real 8.6352e-04 chain 5.6185e-04 z +1.85
+K1[35,7]     mean real +5.29881e-03 chain -1.00435e-03 z +0.96 | var real 9.1353e-03 chain 8.0895e-03 z +1.22 | m4 real 2.3768e-04 chain 2.0419e-04 z +0.78
+K4[10,11]    mean real +2.52398e-01 chain +2.57702e-01 z -0.47 | var real 2.7798e-02 chain 2.4040e-02 z +1.50 | m4 real 2.2102e-03 chain 1.6372e-03 z +1.37
+K4[35,7]     mean real +5.23531e-03 chain +5.65131e-03 z -0.03 | var real 3.1560e-02 chain 2.9260e-02 z +0.74 | m4 real 3.1178e-03 chain 2.5892e-03 z +0.80
+K4[20,20]    mean real +1.96489e+00 chain +1.97914e+00 z -1.01 | var real 4.0377e-02 chain 3.8967e-02 z +0.35 | m4 real 4.9782e-03 chain 4.5364e-03 z +0.39
+K8[10,11]    mean real +8.25409e-01 chain +8.53298e-01 z -1.28 | var real 9.0879e-02 chain 9.7481e-02 z -0.71 | m4 real 2.2794e-02 chain 2.9813e-02 z -1.18
+K8[35,7]     mean real +9.48009e-03 chain +1.13533e-02 z -0.08 | var real 1.1232e-01 chain 1.0258e-01 z +0.93 | m4 real 3.5902e-02 chain 3.0778e-02 z +0.77
+K8[0,0]      mean real +6.47356e+00 chain +6.47131e+00 z +0.04 | var real 4.6621e-01 chain 5.3479e-01 z -1.36 | m4 real 6.9272e-01 chain 8.2357e-01 z -0.74
+K~8[P+3,7]   mean real +2.23763e-03 chain +2.58055e-03 z -0.06 | var real 6.7324e-03 chain 6.0687e-03 z +1.08 | m4 real 1.2626e-04 chain 1.0788e-04 z +0.77
+K~8[10,11]   mean real +2.35114e-01 chain +2.42580e-01 z -1.34 | var real 6.0927e-03 chain 6.3434e-03 z -0.42 | m4 real 1.0562e-04 chain 1.1229e-04 z -0.28

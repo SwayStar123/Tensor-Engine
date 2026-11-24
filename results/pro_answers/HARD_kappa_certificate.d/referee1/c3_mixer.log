@@ -1,0 +1,6 @@
+gdn fh       heads 20000: cross +4.1120e-02 +- 8.5e-05  ctrl(other head) +3.0968e-02 +- 6.7e-05  diag 0.2909 +- 9.3e-05  cross/diag 0.1413  mean decay 0.8780  mean Phi +0.1758
+gdn master   heads 20000: cross +1.5964e-02 +- 6.0e-05  ctrl(other head) +1.1974e-02 +- 4.4e-05  diag 0.2858 +- 1.0e-04  cross/diag 0.0559  mean decay 0.1734  mean Phi +0.1094
+gdn certify  heads 20000: cross +8.7255e-03 +- 4.8e-05  ctrl(other head) +6.3184e-03 +- 3.7e-05  diag 0.2646 +- 5.8e-05  cross/diag 0.0330  mean decay 0.9019  mean Phi +0.0791
+kda fh       heads 20000: cross +4.2566e-02 +- 8.7e-05  ctrl(other head) +3.1939e-02 +- 6.8e-05  diag 0.2911 +- 9.2e-05  cross/diag 0.1462  mean decay 0.9140  mean Phi +0.1788
+kda master   heads 20000: cross +1.5900e-02 +- 5.4e-05  ctrl(other head) +1.2070e-02 +- 4.2e-05  diag 0.2882 +- 1.0e-04  cross/diag 0.0552  mean decay 0.1354  mean Phi +0.1099
+kda certify  heads 20000: cross +8.9375e-03 +- 4.9e-05  ctrl(other head) +6.4059e-03 +- 3.7e-05  diag 0.2647 +- 5.8e-05  cross/diag 0.0338  mean decay 0.9140  mean Phi +0.0801

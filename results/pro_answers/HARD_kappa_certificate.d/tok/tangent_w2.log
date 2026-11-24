@@ -1,0 +1,5 @@
+width 512 (w = 2) reps 500 dtype torch.float64 [322s]
+  off the event: max |fdot| over 3 id-disjoint pairs = 0.000e+00
+  on the event: a = 0.00766 +- 0.00068 (sd 0.0151);  K b = 1.81190 +- 0.05526 (sd 1.2357);  kappa-like K b / a = 236.6541
+  sum_i d_i sign(G_i) = 7.06909 +- 0.11622;  Gaussian formula = 7.10443 +- 0.11293;  mean of (emp - formula) = -0.03533 +- 0.02231; ratio of means 0.9950
+  JVP against the backward pairing: max |difference| = 1.07e-14;  min_i |G_i| / mean_i |G_i| (smallest over reps) = 1.37e-05
