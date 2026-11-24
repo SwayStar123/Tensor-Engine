@@ -4645,7 +4645,8 @@ def test_gather_with_index_tensors_rejects_precisely():
     example = lambda _m: (torch.randint(0, 10, (2, 5)), torch.tensor([4, 2]))  # noqa: E731
     with pytest.raises(FrontendError) as error:
         trace(LastToken, example, (8, 16), {"tokens": "BT", "lengths": "B"})
-    assert str(error.value) == "getitem_1: a gather is modelled at one fixed index table"
+    assert str(error.value).startswith("getitem_1: getitem at an integer input's values is a data-dependent gather "
+                                       "or scatter")
 
 
 CAUSAL_ROWS = "causal attention needs queries <= keys under one shared scaling law"
