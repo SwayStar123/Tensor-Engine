@@ -102,8 +102,9 @@ class Law:
         if all(isinstance(v, numbers.Integral) for v in self.values):
             if not float(actual).is_integer():
                 return False
-            if all(v == self.values[0] * scale for v, scale in zip(self.values, scales)):   # exact over the probes
-                return actual in (math.floor(self.values[0] * scales[-1]), math.ceil(self.values[0] * scales[-1]))
+            if all(math.isclose(v, self.values[0] * scale, rel_tol=1e-12) for v, scale in zip(self.values, scales)):
+                exact = self.values[0] * scales[-1]       # exact over the probes: continued exactly
+                return math.floor(exact + 1e-9) <= actual <= math.ceil(exact - 1e-9)
             return rounds_power_law((*self.values, actual), scales)
         exact = self.values[0] * math.prod((target[axis] / points[0][axis]) ** float(e)
                                            for axis, e in self.exponents.items() if axis not in self.rounded)
@@ -241,7 +242,8 @@ def check(base: tuple[Entry, ...], target: list[Entry], streams: Mapping[tuple[s
     position = {k: i for indices in members.values() for i, k in enumerate(indices)}     # index in its block
     order, counts = {}, {}         # a block's index among its stack's blocks
     for block in members:
-        order[block] = counts[block[0]] = counts.get(block[0], -1) + 1
+        counts[block[0]] = counts.get(block[0], -1) + 1
+        order[block] = counts[block[0]]
 
     def block_ref(block, ref: Ref) -> Ref:
         read = target[ref.index].block

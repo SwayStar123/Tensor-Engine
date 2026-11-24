@@ -51,6 +51,7 @@ from fractions import Fraction
 from types import CodeType, SimpleNamespace
 from typing import Any, Callable, Mapping, Sequence
 
+import numpy as np
 import torch
 import torch.fx as fx
 import torch.nn as nn
@@ -841,7 +842,7 @@ class Traced:
         operations and wiring, every registered block run once (`forward_check.check`), and every value the trace's
         builder consumes continuing the probes' power laws on the target folded to one block per stack
         (`_check_folds`). Traced on a copy (`_isolated`); repeated when the model's own state (`_forward_state`) or
-        the scale changes, not when only a global its forward reads does."""
+        the scale changes, not when only a global its forward reads does. ``scale`` names every traced axis."""
         if self.forward is None:
             raise FrontendError("this Traced records no traced forward to check a target against: trace the model")
         self.ratios(scale, set(self.forward.probes.axes) | set(self.stacks.values()))
@@ -900,7 +901,8 @@ class Traced:
                 for name, parameter in folded.named_parameters():
                     engine = self.engine_name(name)
                     kind, value = self.base_init.get(engine, (None, None))
-                    if kind == "const" and not self.graph.params[engine].pretrained:
+                    graph_param = self.graph.params.get(engine)        # None: a frozen zero the graph omits
+                    if kind == "const" and not (graph_param is not None and graph_param.pretrained):
                         parameter.fill_(value)
             _rewrite(folded, folded)
             record, exact = _records(folded, inputs)
@@ -2107,7 +2109,7 @@ def _isolated(model: nn.Module) -> nn.Module:
                 if isinstance(value, torch.Tensor) and not value.is_leaf)      # deepcopy refuses a non-leaf
     try:
         isolated = copy.deepcopy(model, memo)
-    except (TypeError, RuntimeError, copy.Error) as error:
+    except (TypeError, ValueError, AttributeError, NotImplementedError, RuntimeError, copy.Error) as error:
         raise FrontendError(f"the target cannot be copied to trace it without changing it: {error}") from error
     for path, module in list(isolated.named_modules()):
         if parametrize.is_parametrized(module):
@@ -2163,10 +2165,11 @@ def _forward_state(model: nn.Module) -> bytes:
 
 def _tensor_bytes(tensor: torch.Tensor) -> str:
     """A digest of a strided tensor's entries; another's identity (reads as changed when it is replaced)."""
-    if tensor.layout != torch.strided or tensor.device.type == "meta":
+    try:
+        entries = tensor.detach().cpu().contiguous().reshape(-1).view(torch.uint8).numpy()
+    except (RuntimeError, TypeError, NotImplementedError):      # meta, sparse, quantized, a subclass
         return f"unread {id(tensor)}"
-    entries = tensor.detach().cpu().contiguous().reshape(-1).view(torch.uint8)
-    return hashlib.sha256(entries.numpy().tobytes()).hexdigest()
+    return hashlib.sha256(entries.tobytes()).hexdigest()
 
 
 def _encoded(value, seen: frozenset = frozenset()):
@@ -2179,6 +2182,8 @@ def _encoded(value, seen: frozenset = frozenset()):
     seen = seen | {id(value)}
     if isinstance(value, torch.Tensor):
         return "tensor", value.dtype, tuple(value.shape), _tensor_bytes(value)
+    if isinstance(value, np.ndarray):
+        return "array", value.dtype.str, value.shape, hashlib.sha256(np.ascontiguousarray(value).tobytes()).hexdigest()
     if isinstance(value, nn.Module):
         return "module", qualified(type(value))
     if isinstance(value, (tuple, list)):
@@ -4543,8 +4548,9 @@ class _Builder:
         return value
 
     def check_configuration(self, path: str) -> None:
-        """Each target build's module at ``path`` set as the probes' power law gives (a number no power law over the
-        probes is read, if at all, by its rule per build), else as the base build's; its mode as its rule reads it."""
+        """Each target build's module at ``path`` set as the probes' power law gives, other settings as the base
+        build's. A number no power law over the probes, and the mode, are read only where its rule reads them per
+        build."""
         settings = [vars(modules[path]) for modules in self.modules]
         for key, base in settings[0].items():
             values = [setting.get(key) for setting in settings]
@@ -4561,7 +4567,7 @@ class _Builder:
                     self.law(slot)
                     continue
                 for (label, _), value in zip(self.targets, slot[self.probe_count:]):
-                    if value != slot[0]:
+                    if _encoded(value) != _encoded(slot[0]):
                         raise FrontendError(f"{path}: {label} sets {key} = {value!r}, the trace {slot[0]!r}")
 
     def embedding_module(self, n, x: Value, mod, path: str) -> Value:
