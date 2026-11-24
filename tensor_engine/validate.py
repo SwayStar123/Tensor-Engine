@@ -341,13 +341,15 @@ def fired(checks: Sequence[Check], allowance: float) -> list[str]:
 
 def expect(checks: Sequence[Check], deviations: Sequence[Deviation], axis: str) -> list[Check]:
     """New checks: ``checks`` with each `Deviation` that applies along ``axis`` (and to the check's derivation:
-    `Deviation.rests_on`) attached; one naming no check raises (a misspelt expectation), as does one on a derived
-    bound's side (the derivation already allows it)."""
+    `Deviation.rests_on`) attached; one naming no check raises (a misspelt expectation; a damped one of a parameter
+    measured without eps does not apply), as does one on a derived bound's side (the derivation already allows it)."""
     by_key = {(c.quantity, c.name): c for c in checks}
     for dev in deviations:
         if dev.axis not in (None, axis):
             continue
         check = by_key.get((dev.quantity, dev.name))
+        if check is None and dev.quantity == "damped" and ("param", dev.name) in by_key:
+            continue        # the parameter's step has no eps under this run's optimizer
         if check is None:
             raise ValueError(f"deviation {dev.quantity} {dev.name}: no such check along {axis}")
         if dev.rests_on is not None and dev.rests_on not in check.stated:

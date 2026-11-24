@@ -241,10 +241,12 @@ class FeatureSoftmax(Primitive):
         from ..validate import SMALL_SIZES, ConformanceCase, Deviation, powered_seeds
         from .depth_read import final_gain_mean
         from .route import MEMBER_CHANGE, MEMBER_CHANGE_CAP, MOE_BASE, ROUTER_RANK, ROUTER_RANK_CAP, moe_block
+        # a parameter's damped statistic reads its gradient: its row deviates as its param row does
         predicted = (("forward", "routed"), ("grad", "gate"), ("grad", "glu"), ("grad", "W_router"),
-                     *((q, name) for q in ("grad", "param") for name in ("W_gate", "W_up", "W_down")))
+                     *((q, name) for q in ("grad", "param", "damped") for name in ("W_gate", "W_up", "W_down")))
         along = (("delta", "routed", ROUTED_CHANGE), ("delta", "scores", WEIGHTS_CHANGE),
-                 ("param", "W_router", ROUTER_SUM), *((q, name, SELECTED_WEIGHTS) for q, name in predicted))
+                 *((q, "W_router", ROUTER_SUM) for q in ("param", "damped")),
+                 *((q, name, SELECTED_WEIGHTS) for q, name in predicted))
         kwargs = (("ratios", (1, 2, 4)), ("base", MOE_BASE), ("batch", 2), ("seq", 16), ("seeds", powered_seeds(13)),
                   ("gradient_scale", "init"))   # 13 seeds needed: ln_f's parameter gradient along experts
 
