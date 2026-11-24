@@ -1,0 +1,110 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+testpaths: tests
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [3681 items]
+
+........................................................................ [  1%]
+........................................................................ [  3%]
+........................................................................ [  5%]
+........................................................................ [  7%]
+........................................................................ [  9%]
+........................................................................ [ 11%]
+........................................................................ [ 13%]
+......................................................s................. [ 15%]
+........................................................................ [ 17%]
+........................................................................ [ 19%]
+........................................................................ [ 21%]
+...........................ss..ss..ss..ss............................... [ 23%]
+........................................................................ [ 25%]
+........................................................................ [ 27%]
+........................................................................ [ 29%]
+........................................................................ [ 31%]
+........................................................................ [ 33%]
+........................................................................ [ 35%]
+........................................................................ [ 37%]
+........................................................................ [ 39%]
+........................................................................ [ 41%]
+........................................................................ [ 43%]
+........................................................................ [ 44%]
+........................................................................ [ 46%]
+........................................................................ [ 48%]
+........................................................................ [ 50%]
+........................................................................ [ 52%]
+........................................................................ [ 54%]
+........................................................................ [ 56%]
+........................................................................ [ 58%]
+........................................................................ [ 60%]
+........................................................................ [ 62%]
+........................................................................ [ 64%]
+........................................................................ [ 66%]
+........................................................................ [ 68%]
+........................................................................ [ 70%]
+........................................................................ [ 72%]
+........................................................................ [ 74%]
+........................................................................ [ 76%]
+........................................................................ [ 78%]
+........................................................................ [ 80%]
+........................................................F............... [ 82%]
+........................................................................ [ 84%]
+........................................................................ [ 86%]
+........................................................................ [ 88%]
+........................................................................ [ 89%]
+........................................................................ [ 91%]
+........................................................................ [ 93%]
+........................................................................ [ 95%]
+........................................................................ [ 97%]
+........................................................................ [ 99%]
+.........                                                                [100%]--write-file-times: unexpected failures ['tests/test_demos_seeds.py::test_seed_designs_block_is_current'], timing and memory tables not written
+
+=================================== FAILURES ===================================
+______________________ test_seed_designs_block_is_current ______________________
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+    def test_seed_designs_block_is_current():
+        """seed_designs.json was computed from the current code and predictions (`seed_design.inputs`), and PROTOCOL.md's
+        seed-design block renders it."""
+        if not seed_design.RESULTS.exists():
+            raise FileNotFoundError(f"{seed_design.RESULTS} is missing: python -m experiments.demos.seed_design run")
+        data = json.loads(seed_design.RESULTS.read_text(encoding="utf-8"))
+>       assert data.get("inputs") == seed_design.inputs(), "stale inputs: python -m experiments.demos.seed_design run"
+E       AssertionError: stale inputs: python -m experiments.demos.seed_design run
+E       assert {'experiments...3cfb7e8', ...} == {'experiments...3cfb7e8', ...}
+E         
+E         Omitting 10 identical items, use -vv to show
+E         Differing items:
+E         {'tensor_engine/validate.py': '0e62492088e834068055f5713555bbe284d1c6af7af38338c7e2abf08df1ba8d'} != {'tensor_engine/validate.py': '912d7c37d193ba18330ad3772d555444bec7abe19c8468899ef0971403e34c22'}
+E         Use -v to get more diff
+
+tests/test_demos_seeds.py:217: AssertionError
+=============================== warnings summary ===============================
+tests/test_typed_refusals.py::test_fast_executor_and_limit_stages_refuse_with_a_reason[mlp-adam]
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+tests/test_frontend.py::test_an_nn_softmax_module_without_a_dim_is_refused
+tests/test_frontend.py::test_an_nn_softmax_module_without_a_dim_is_refused
+tests/test_frontend.py::test_an_nn_softmax_module_without_a_dim_is_refused
+  /home/user/Tensor-Engine/tensor_engine/frontend.py:523: UserWarning: Implicit dimension choice for softmax has been deprecated. Change the call to include dim=X as an argument.
+    out = super().run_node(n)
+
+tests/test_frontend.py::test_an_nn_softmax_module_without_a_dim_is_refused
+tests/test_frontend.py::test_an_nn_softmax_module_without_a_dim_is_refused
+tests/test_frontend.py::test_an_nn_softmax_module_without_a_dim_is_refused
+  /usr/local/lib/python3.13/site-packages/torch/nn/functional.py:2207: UserWarning: Implicit dimension choice for softmax has been deprecated. Change the call to include dim=X as an argument.
+    return handle_torch_function(
+
+tests/test_claims_act_lower.py::test_pair_lower_on_symmetric_laws[silu-claim0-30.0]
+  /home/user/Tensor-Engine/tensor_engine/activations.py:443: RuntimeWarning: overflow encountered in exp
+    "silu": Activation("bounded_input", "torch.nn.functional.silu", lambda x: x / (1.0 + np.exp(-x)),
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 0
+=========================== short test summary info ============================
+FAILED tests/test_demos_seeds.py::test_seed_designs_block_is_current - Assert...
+====== 1 failed, 3671 passed, 9 skipped, 8 warnings in 2416.25s (0:40:16) ======
