@@ -1,0 +1,13 @@
+dense proxy: batch_seqs=256 seq=32; run batch=4 seq=32 virtual=32; group=tok.weight; stepped groups=60
+tokens (8, 32), distinct ids 256
+[     27s] {'source': 'blocks.0.mixer.wq.weight__0', 'direction': 'forward', 'n': 8192, 'm': 256, 'nonzero_cols': 256, 'basis': (0, 256), 'regression': (0, 0), 'regression_n': None, 'seconds': 6.5, 'rss_gb': 2.16}
+[   1259s] {'source': 'blocks.0.mixer.wk.weight__0', 'direction': 'forward', 'n': 8192, 'm': 256, 'nonzero_cols': 256, 'basis': (0, 256), 'regression': (0, 0), 'regression_n': None, 'seconds': 0.1, 'rss_gb': 5.41}
+[   1299s] {'source': 'blocks.0.mixer.wv.weight__0', 'direction': 'forward', 'n': 8192, 'm': 256, 'nonzero_cols': 256, 'basis': (0, 256), 'regression': (0, 0), 'regression_n': None, 'seconds': 0.1, 'rss_gb': 5.8}
+[   1341s] {'source': 'blocks.0.mixer.b_proj.weight__0', 'direction': 'forward', 'n': 8192, 'm': 256, 'nonzero_cols': 256, 'basis': (0, 256), 'regression': (0, 0), 'regression_n': None, 'seconds': 0.0, 'rss_gb': 6.19}
+[   1341s] {'source': 'blocks.0.mixer.a_proj.weight__0', 'direction': 'forward', 'n': 8192, 'm': 256, 'nonzero_cols': 256, 'basis': (0, 256), 'regression': (0, 0), 'regression_n': None, 'seconds': 0.0, 'rss_gb': 6.19}
+[   1342s] {'source': 'blocks.0.mixer.g_proj.weight__0', 'direction': 'forward', 'n': 8192, 'm': 256, 'nonzero_cols': 256, 'basis': (0, 256), 'regression': (0, 0), 'regression_n': None, 'seconds': 0.1, 'rss_gb': 6.19}
+[   1343s] {'source': 'blocks.0.mixer.wo.weight__0', 'direction': 'forward', 'n': 8192, 'm': 256, 'nonzero_cols': 256, 'basis': (0, 256), 'regression': (0, 0), 'regression_n': None, 'seconds': 0.1, 'rss_gb': 6.19}
+[   1343s] {'source': 'blocks.0.mlp.w1.weight__0', 'direction': 'forward', 'n': 8192, 'm': 256, 'nonzero_cols': 256, 'basis': (0, 256), 'regression': (0, 0), 'regression_n': None, 'seconds': 0.2, 'rss_gb': 6.19}
+[   1343s] {'source': 'blocks.0.mlp.w3.weight__0', 'direction': 'forward', 'n': 8192, 'm': 256, 'nonzero_cols': 256, 'basis': (0, 256), 'regression': (0, 0), 'regression_n': None, 'seconds': 0.2, 'rss_gb': 6.19}
+[   1344s] {'source': 'blocks.0.mlp.w2.weight__0', 'direction': 'forward', 'n': 22528, 'm': 256, 'nonzero_cols': 256, 'basis': (0, 256), 'regression': (0, 0), 'regression_n': None, 'seconds': 0.2, 'rss_gb': 6.23}
+[   1344s] {'source': 'blocks.1.mixer.wq.weight__0', 'direction': 'forward', 'n': 8192, 'm': 256, 'nonzero_cols': 256, 'basis': (0, 256), 'regression': (0, 0), 'regression_n': None, 'seconds': 0.1, 'rss_gb': 6.28}
