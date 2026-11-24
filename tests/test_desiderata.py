@@ -97,19 +97,20 @@ def _listed(d, name: str) -> tuple[set[str], set[str]]:
 
 
 # graph -> (non-lazy only through an unattained bound, through an attained part not shown uncancelled, open reads; None:
-# none, so every member is named open): in the readout stack every tensor fed by the stream, whose start is a readout of
-# the outer level, rests on one
-LEFT_OPEN = {"deep_transformer": (None, set(), None),
-             "readout_stack": ({"mid.up", "gelu(mid.up)"}, {"mid.down", "split", "tanh(split)", "W_out"},
-                               {"split (read by tanh(split))"})}
+# none, so every member is named open). Every change but the embedding lookup's own passes an upper-only term
+# (`attainment.Unattained`: an activation's Lipschitz bound, W's init on a change, a product's ties, attention's
+# backward mean terms); in the readout stack the stream's start is a readout of the outer level
+LEFT_OPEN = {"deep_transformer": ({"W_down", "W_k", "W_o", "W_q", "W_up", "W_v", "act", "attn", "k_norm", "ln_attn",
+                                   "ln_f", "ln_mlp", "merge", "probs", "q_norm", "scores", "unembed"}, set(), None),
+             "readout_stack": ({"W_a", "W_out", "gelu(mid.up)", "merge", "mid.norm", "mid.up", "split", "tanh(W_a)",
+                                "tanh(W_in)", "tanh(split)"}, {"mid.down"}, {"split (read by tanh(split))"})}
 
 
 @pytest.mark.parametrize("graph", [deep_transformer, readout_into_stack], ids=list(LEFT_OPEN))
 def test_the_desiderata_are_stated_only_where_the_derived_point_leaves_them_open(graph, request):
     """A tensor non-lazy only through an unattained part of its change is named "non-lazy tensors" where its attained
-    part stays below its natural scale, else "attained change not cancelled" (never both). Each named read lacks an
-    attained alternative of scale Theta(1) (`regimes` "unknown"), and an enforced read with one is not named; both
-    graphs have such a read. Where no member is open every member is named all the same (`solve._decide_desiderata`:
+    part stays below its natural scale, else "attained change not cancelled" (never both). Each named open read lacks
+    an attained alternative of scale Theta(1) (`regimes` "unknown"), and an enforced read with one is not named. Where no member is open every member is named all the same (`solve._decide_desiderata`:
     an attained reading rests on `absorption`). Nothing fails on either."""
     d = derive_for(graph(), ADAM)
     expected_tensors, expected_uncancelled, expected_reads = LEFT_OPEN[request.node.callspec.id]
@@ -123,10 +124,10 @@ def test_the_desiderata_are_stated_only_where_the_derived_point_leaves_them_open
     assert tensors == (covered if expected_tensors is None else expected_tensors)
     assert reads == (named if expected_reads is None else expected_reads) and uncancelled == expected_uncancelled
     assert failed_tensors == failed_reads == set() and d.lazy() == {} and d.degenerate() == {}
-    if expected_tensors is None:
-        return
-    for name in tensors | uncancelled:
+    for name in tensors | uncancelled if expected_tensors is not None else ():
         assert d.unattained_delta.get(name) is not None
+    if expected_reads is None:
+        return
     regimes = d.regimes()
     attained = [r for r in d.reads if r.enforced and r.attained_scale(d) is not None and ONE.le(r.attained_scale(d))]
     assert attained and not {f"{r.tensor} (read by {r.op})" for r in attained} & reads

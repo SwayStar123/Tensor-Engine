@@ -908,7 +908,7 @@ def _record(args, queries: dict, variants: int = VARIANTS, memoise: bool = True,
     def once(key, keep, compute) -> None:
         """Record a call's queries once per key (rules are pure functions of their arguments and the graph is fixed
         while it evaluates); a repeat replays the claim reads and rule branches the first run logged
-        (`solve._propagate`'s `claims_used` feeds `_unattained_inputs`)."""
+        (`solve._propagate`'s `claims_used` feeds `Unattained.inputs`)."""
         if not memoise:
             compute()
         elif key in done:

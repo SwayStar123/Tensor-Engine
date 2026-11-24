@@ -2,7 +2,7 @@
 
 A derived exponent is a two-sided prediction unless the rule that produced it took a bound the derivation does not
 claim attained. Three such places, all read from the derivation's structure:
-  * an unattained claim (`Claim.unattained`): a change resting on it above its attained part
+  * an unattained claim reading (`attainment.Unattained`): a change resting on it above its attained part
     (`Derivation.attained_delta`) and a gradient no attained backward path reaches at its order
     (`Derivation.unattained_grads`) are upper bounds;
   * a coherent depth sum: along an axis its block count grows on, a residual stream's change whose grown channel (the
@@ -64,7 +64,7 @@ def _merged(key, a: Bound, b: Bound) -> Bound:
 def _gradients(d) -> dict[tuple[str, str], Bound]:
     weak, tensors = d.unattained_grads      # one set for every axis: unattained along one, upper along all (todo.md)
     why = ("no attained backward path reaches its order (`solve._attained_by_order`): each path of it rests on an "
-           "unattained claim (`Claim.unattained`), a sum over copies read coherent as a bound "
+           "unattained claim reading (`attainment.Unattained`), a sum over copies read coherent as a bound "
            "(`provenance.coherent_copy_sums`) or passes a weight that is exactly zero at init, or the attained part's "
            "envelope is incomparable with it (read unattained)")
     return ({("grad", name): Bound(UPPER, why) for name in tensors}

@@ -1,6 +1,7 @@
 """Read and match the per-primitive positivity classifications."""
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from fractions import Fraction
@@ -12,7 +13,7 @@ from ..errors import DerivationError
 from ..graph import Graph, Op
 from ..primitives.base import sign_symmetric_draw
 from ..rules import CHANGE_CHANNELS, NOISE_CHANNELS
-from .core import attributing, unlogged
+from .core import Bounds, attributing, unlogged
 from .positivity import READINGS, STRUCTURAL, SYMMETRIC_READS
 
 # the variables naming an op input's scale (x) or change (dx); a noise channel's (`solve`: ``"N" + channel``, per tensor
@@ -158,6 +159,77 @@ def gated(key: tuple, value: tuple[str, str], holds: Callable[[], frozenset[str]
     if missing:
         return "upper_only", f"{value[1]} needs {', '.join(missing)}, not derived from the graph for this op"
     return value
+
+
+_SYMBOL = re.compile(r"(?:\d+(?:/\d+)?\*)?(?:dx|x|dev)(.+)")     # a role's input symbol, its name (`Symbolic._role`)
+
+
+def _names_operands(op: Op, role: str) -> bool:
+    """Whether every input a role (its prefix stripped) names is one of op's operands: a row of another configuration
+    (an absent slot) names one op lacks."""
+    names = operand_names(op)
+    slot, sep, body = role.partition(": ")
+    if not sep:
+        slot, body = "", role
+    if slot.startswith("in") and slot[2:] not in names:
+        return False
+    return all(m is None or m[1] in names for m in map(_SYMBOL.fullmatch, re.split(r"[+-]", body)))
+
+
+class Unattained:
+    """Where a graph's claim readings are not attained: a claim with `Claim.unattained` where the op says so
+    (`Primitive.unattained_inputs`), an UPPER one (`Claim.bounds`) at each term whose ATTAINS entries at the op (its
+    role prefix, the reading's direction), `gated` on ``structure()``, include one neither exact nor lower, or that has
+    none while another term has (an equal-valued alternative of a listed term, or not returned: no lower bound). A claim
+    with no entry there reaches no returned term (a branch, a requirement: the table lists every returned term's
+    sources, `tests/test_claims_positivity.py`)."""
+
+    def __init__(self, graph: Graph, structure: Callable[[], InitStructure]):
+        self.graph, self.structure = graph, structure
+        self.rows: dict[tuple, list[tuple[Key, tuple[str, str]]]] = {}     # by (op kind, direction, source, index)
+        for key, value in attains_table().items():
+            self.rows.setdefault(key[:4], []).append((Key(*key), value))
+
+    def upper(self, claim, op: Op, direction: str) -> frozenset[Key]:
+        """The unattained keys of an UPPER claim's reading at op, an unlisted term's with role None (none for a claim
+        with `Claim.unattained`)."""
+        if claim.bounds is not Bounds.UPPER or claim.unattained:
+            return frozenset()
+        prefix = role_prefix(op)
+        rows = {i: [(key, value) for key, value in self.rows.get((op.kind, direction, claim.name, i), ())
+                    if key.role.startswith(prefix) and _names_operands(op, key.role[len(prefix):])]
+                for i in claim.term_indices or range(len(claim.terms))}
+        if not any(rows.values()):
+            return frozenset()
+        out = set()
+        for i, listed in rows.items():
+            if not listed:
+                out.add(Key(op.kind, direction, claim.name, i, None))
+            out |= {key for key, value in listed
+                    if gated(key, value, lambda: self.structure().met(op))[0] not in ("exact", "lower")}
+        return frozenset(out)
+
+    def inputs(self, op: Op, used, direction: str) -> frozenset[int]:
+        """The inputs of op whose results rest on an unattained reading among ``used``: those its claims' backward
+        keys flow to (``in<name>: ``; every one for an unlisted term), every one for another direction."""
+        found: set[int] = set()
+        every = frozenset(range(max(1, len(op.inputs))))
+        names = input_names(op)
+        for claim in dict.fromkeys(used):        # (a claim's hash reads all its terms)
+            if claim.unattained:
+                found |= primitives.of(op).unattained_inputs(op, claim, self.graph)
+            for key in self.upper(claim, op, direction):
+                if direction != "backward" or key.role is None:
+                    found |= every
+                else:
+                    found.add(names.index(key.role[len(role_prefix(op)):].split(": ", 1)[0].removeprefix("in")))
+        return frozenset(found)
+
+    def terms(self, claim, op: Op, direction: str) -> frozenset[int]:
+        """The unattained term indices of a reading of ``claim`` at op."""
+        if claim.unattained and primitives.of(op).unattained_inputs(op, claim, self.graph):
+            return frozenset(claim.term_indices or range(len(claim.terms)))
+        return frozenset(key.index for key in self.upper(claim, op, direction))
 
 
 class InitStructure:

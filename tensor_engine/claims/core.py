@@ -22,10 +22,11 @@ PROBABILITY = """∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volum
 _PLACEHOLDER = re.compile(r"\{((?:c\d+|k|n)_[A-Za-z0-9_]+|t\d+)\}")
 
 
-_USED: ContextVar[list | None] = ContextVar("claims_used", default=None)
+# (log, sink): ``sink`` is where an effect's readings go past the holds (`held_readings`), as for `_REGIMES`
+_USED: ContextVar[tuple[list, list] | None] = ContextVar("claims_used", default=None)
 _COMPUTED: ContextVar[set | None] = ContextVar("claims_computed", default=None)
 _READS: ContextVar[list | None] = ContextVar("claim_reads", default=None)
-# (log, inputs, sink): ``sink`` is where an effect's readings go past the holds (`held_regimes`, `effect_regimes`)
+# (log, inputs, sink): ``sink`` is where an effect's readings go past the holds (`held_readings`, `effect_regimes`)
 _REGIMES: ContextVar[tuple[list, int | None, list] | None] = ContextVar("regimes_read", default=None)
 _SHIFT: ContextVar[Callable | None] = ContextVar("claim_shift", default=None)
 
@@ -76,7 +77,7 @@ def claims_used():
     """The claims whose exponent reading (`Claim.exponent`) is evaluated inside the block, in order: what a rule
     used (`solve.build` reads their `unattained`)."""
     log: list = []
-    token = _USED.set(log)
+    token = _USED.set((log, log))
     try:
         yield log
     finally:
@@ -142,7 +143,8 @@ def reads_active() -> bool:
 def log_claim_reads(used, inputs) -> None:
     """Log claim reads made elsewhere (a recorded rule call's, `rule_memo`) in the enclosing `claims_used` and
     `claim_reads` blocks."""
-    for log, reads in ((_USED.get(), used), (_READS.get(), inputs or ())):
+    state = _USED.get()
+    for log, reads in ((state and state[0], used), (_READS.get(), inputs or ())):
         if log is not None:
             log.extend(reads)
     for claim in used:
@@ -187,15 +189,22 @@ def _regimes_into(log: list, sink: list | None = None):
 
 
 @contextmanager
-def held_regimes():
-    """The regimes read inside, held back from the open `regimes_read` (None if none is open): the caller logs them
-    (`log_regimes`) only where the reading is used. An effect's readings inside pass it (`effect_regimes`)."""
-    state = _REGIMES.get()
-    if state is None:
-        yield None
-        return
-    with _regimes_into([], state[2]) as held:
-        yield held
+def held_readings():
+    """The regimes and claims read inside, held back from the open `regimes_read` and `claims_used` (None where none is
+    open): the caller logs them (`log_held`) only where the reading is used. An effect's readings inside pass it
+    (`effect_regimes`)."""
+    regimes, used = _REGIMES.get(), _USED.get()
+    held_used = None if used is None else []
+    token = None if used is None else _USED.set((held_used, used[1]))
+    try:
+        if regimes is None:
+            yield None, held_used
+        else:
+            with _regimes_into([], regimes[2]) as held:
+                yield held, held_used
+    finally:
+        if token is not None:
+            _USED.reset(token)
 
 
 @contextmanager
@@ -212,20 +221,33 @@ def captured_regimes():
 @contextmanager
 def effect_regimes():
     """The readings inside are an effect's (an emitted term, a requirement): they run whatever the enclosing terms
-    become, so their regimes pass every hold (`held_regimes`)."""
-    state = _REGIMES.get()
-    if state is None:
-        yield
-        return
-    with _regimes_into(state[2]):
-        yield
+    become, so their regimes and claims pass every hold (`held_readings`)."""
+    state, used = _REGIMES.get(), _USED.get()
+    token = None if used is None else _USED.set((used[1], used[1]))
+    try:
+        if state is None:
+            yield
+        else:
+            with _regimes_into(state[2]):
+                yield
+    finally:
+        if token is not None:
+            _USED.reset(token)
 
 
 def log_regimes(held) -> None:
-    """Log (index, regime) pairs held back (`held_regimes`) in the open `regimes_read`, if any."""
+    """Log (index, regime) pairs (`captured_regimes`) in the open `regimes_read`, if any."""
     state = _REGIMES.get()
     if state is not None and held:
         state[0].extend(held)
+
+
+def log_held(held) -> None:
+    """Log readings held back (`held_readings`) in the open `regimes_read` and `claims_used`, if any."""
+    regimes, used = held
+    log_regimes(regimes)
+    if (state := _USED.get()) is not None and used:
+        state[0].extend(used)
 
 
 @contextmanager
@@ -310,7 +332,8 @@ class Claim:
     ``unattained``: why the exponent reading, an upper bound, is not attained in the configurations the engine builds
     (empty: attained, as far as a conformance check measured). The solver's desiderata are lower bounds, so a rule that
     reads an unattained claim supports none (`solve.build`) and its attained change leaves the claim's terms out
-    (`solve._attained_terms`); its readings the ATTAINS table does not list read upper_only (`attainment.Table`).
+    (`solve._attained_terms`); its readings the ATTAINS table does not list read upper_only (`attainment.Table`). An
+    UPPER claim without it is unattained where its ATTAINS entries say so (`attainment.Unattained`).
     ``regime``: the condition under which the exponent reading describes the executed op; a
     `Stated` assumption shared with the rule, written into the scaling doc comment and logged on every read
     (`regimes_read`). ``over``: the exponent argument counting the terms of the sum the regime's premise is about; a
@@ -404,9 +427,8 @@ class Claim:
 
     def exponent(self, **inputs: Mono) -> list[Mono]:
         """The output exponent's terms (their max is the exponent) for the given input exponents."""
-        log = _USED.get()
-        if log is not None:
-            log.append(self)
+        if (state := _USED.get()) is not None:
+            state[0].append(self)
         _computed(self)
         self._read_regime(inputs)
         read_log = _READS.get()

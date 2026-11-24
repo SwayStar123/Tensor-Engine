@@ -61,7 +61,7 @@ from typing import NamedTuple
 import copy
 import itertools
 import math
-from functools import cached_property, reduce, wraps
+from functools import cache, cached_property, reduce, wraps
 from math import gcd
 from typing import TYPE_CHECKING
 
@@ -77,8 +77,8 @@ from .primitives.route import refresh_routed_support, selection_crossovers, supp
 from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, SearchRows, enforce as _enforce,
                          violates as _violates)
 from .claims.core import claim_reads, claims_computed, claims_used, regimes_read, shifted, unlogged
-from .claims.attainment import (SYM, InitStructure, Symbolic, attains_table, concrete, forward_attained, operand_names,
-                                sym)
+from .claims.attainment import (SYM, InitStructure, Symbolic, Unattained, attains_table, concrete, forward_attained,
+                                operand_names, sym)
 from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE, BUILT_READ_COHERENCE,
                           CROSSED_FAN_INITS, DECAYED_UPDATE_OPERATOR, DEPTH_COHERENCE, DESIDERATA,
                           EPS_BELOW_TRAINED_GRADIENT, EPS_DAMPED_ONSET, EXACT_CANCELLATION, GRADIENT_CUT_PARAMETER,
@@ -1121,12 +1121,9 @@ def _imposed_ancestors(graph: Graph) -> set[Tensor]:
     return needed
 
 
-def _unattained_inputs(graph: Graph, op, used) -> frozenset[int]:
-    """The inputs of ``op`` resting on an unattained claim among ``used``, where it fails (`Primitive.unattained_inputs`)."""
-    found: set[int] = set()
-    for claim in dict.fromkeys(claim for claim in used if claim.unattained):    # (a claim's hash reads all its terms)
-        found |= primitives.of(op).unattained_inputs(op, claim, graph)
-    return frozenset(found)
+def _unattained(graph: Graph, zero: set[str], structure: InitStructure | None = None) -> Unattained:
+    """`attainment.Unattained` on ``structure``, else the init structure at ``zero``, built where a gate reads it."""
+    return Unattained(graph, cache(lambda: structure or _init_structure(graph, zero)))
 
 
 def unattained_gradients(graph: Graph, a: Assumptions, zero: set[str]) -> tuple[set[str], set[Tensor]]:
@@ -1141,13 +1138,13 @@ def unattained_gradients(graph: Graph, a: Assumptions, zero: set[str]) -> tuple[
 def unattained_paths(graph: Graph, a: Assumptions, zero: set[str]) -> tuple:
     """(parameters and tensors no attained path reaches, the unattained edges (id(op), input index), the unattained
     uses by output name). An edge (consumer, input) is unattained where the consumer's backward result for that input
-    reads an unattained claim where it fails (`Primitive.unattained_inputs`) or a sum over copies read coherent as a
-    bound (`provenance.coherent_copy_sums`: an expand's input); a use where its `param_activation` reads either (a
+    reads an unattained claim (`attainment.Unattained.inputs`) or a sum over copies read coherent as a bound
+    (`provenance.coherent_copy_sums`: an expand's input); a use where its `param_activation` reads either (a
     broadcast parameter's own gradient). A gradient is reached by an attained path if some path from the loss to it
     passes no unattained edge. Which claims a rule reads does not depend on the scale values, so they are evaluated at
-    O(1). The claims a backward call reads are not attributed to its results: a primitive that reads an unattained
-    claim for one input only says so in `unattained_inputs`. Once per graph, assumptions (`rule_memo.token`), zero set
-    and enclosing `provenance.memoized` zero set (the copy sums' verdicts read it) within a `rule_memo` scope."""
+    O(1). An UPPER claim's unattained terms cut the inputs their roles name; a primitive that reads a `Claim.unattained`
+    claim for one input only says so in `Primitive.unattained_inputs`. Once per graph, assumptions (`rule_memo.token`),
+    zero set and enclosing `provenance.memoized` zero set (the copy sums' verdicts read it) within a `rule_memo` scope."""
     from .provenance import memoized_state, zero_params     # the copy sums' verdicts read the enclosing zero set
     same, state = rule_memo.token(a), memoized_state()
     held = zero_params(graph, {} if state is None else state["init"])
@@ -1161,6 +1158,7 @@ def _unattained_paths_of(graph: Graph, a: Assumptions, zero: set[str]) -> tuple:
     edges: set[tuple[int, int]] = set()
     uses: set[str] = set()
     bounded = {c.site for c in coherent_copy_sums(graph, a)}    # a coherent sum over copies not identical: a bound
+    unattained = _unattained(graph, zero)
     for op in reversed(graph.ops):
         ones = [ONE] * len(op.inputs)
         p = None
@@ -1169,7 +1167,7 @@ def _unattained_paths_of(graph: Graph, a: Assumptions, zero: set[str]) -> tuple:
         with claims_used() as used:
             gxs = rules.backward(op, ones, ONE, p, ONE if op.has_factor else None, a)
         summed = op.output.name in bounded          # an expand's input, a broadcast parameter's own gradient
-        cut = _unattained_inputs(graph, op, used) | (frozenset(range(len(op.inputs))) if summed and p is None
+        cut = unattained.inputs(op, used, "backward") | (frozenset(range(len(op.inputs))) if summed and p is None
                                                       else frozenset())
         edges |= {(id(op), i) for i in cut}
         attained.update(t for i, (t, gx) in enumerate(zip(op.inputs, gxs))
@@ -1177,7 +1175,7 @@ def _unattained_paths_of(graph: Graph, a: Assumptions, zero: set[str]) -> tuple:
         if p is not None:
             with claims_used() as used:
                 rules.param_activation(op, ones, a, ONE)
-            if summed or _unattained_inputs(graph, op, used):
+            if summed or unattained.inputs(op, used, "param_activation"):
                 uses.add(op.output.name)
             elif op.output in attained:
                 strong.add(op.param.name)
@@ -1228,34 +1226,47 @@ def _tags(term) -> frozenset[str]:
     return axes_carried(term.const if isinstance(term, Affine) else term, UNATTAINED_MARK)
 
 
-def _split_terms(graph: Graph, op: Op, run: Callable[[], dict]) -> tuple[dict, dict] | None:
-    """The terms per channel of ``run()`` (a delta rule call) that rest on no claim unattained for ``op``
-    (`_unattained_inputs`), and those that do: re-run with every term of such a claim's readings tagged by a fresh axis.
+def _split_terms(unattained: Unattained, op: Op, run: Callable[[], dict]) -> tuple[dict, dict] | None:
+    """The terms per channel of ``run()`` (a delta rule call) that rest on no claim term unattained for ``op``
+    (`attainment.Unattained.terms`), and those that do: re-run with each such term of a reading tagged by a fresh axis.
     A tag survives sums, scalings and the maxes and minimums a rule takes while they keep its member; None where the
-    tags moved the rule's result (a branch read a tagged term) or a tag was lost (a minimum against a cap, a tagged
-    divisor under a maximum: the untagged result may rest on it), so no part is read attained."""
+    tags moved the rule's result (a branch read a tagged term) or a tag was lost where the result may rest on it (a
+    minimum against a cap, a tagged divisor under a maximum: the lowered term, tagged by the axis's inverse, reaches
+    the result), so no part is read attained. A term lost at both signs reaches no result (e.g. a gain on no change)."""
     plain = run()
-    issued = []
 
-    def tag(claim, inputs, out):
-        if not (claim.unattained and primitives.of(op).unattained_inputs(op, claim, graph)):
-            return out
-        axes = [f"{UNATTAINED_MARK}{len(issued) + i}" for i in range(len(out))]      # one fresh axis per term
-        issued.extend(axes)
-        return [t + Mono.of(**{axis: 1}) for t, axis in zip(out, axes)]
-    with shifted(tag):
-        tagged = run()
-    if {c: [_unmarked(t) for t in tagged[c]] for c in CHANNELS} != plain:
+    def tagged(power: int) -> tuple[dict, list, set] | None:
+        issued = []
+
+        def tag(claim, inputs, out):
+            cut = unattained.terms(claim, op, "delta")
+            marked = []
+            for index, t in zip(claim.term_indices or range(len(out)), out):
+                if index in cut:            # one fresh axis per term
+                    issued.append(f"{UNATTAINED_MARK}{len(issued)}")
+                    t = t + Mono.of(**{issued[-1]: power})
+                marked.append(t)
+            return marked
+        with shifted(tag):
+            out = run()
+        if {c: [_unmarked(t) for t in out[c]] for c in CHANNELS} != plain:
+            return None
+        return out, issued, set(issued) - {axis for c in CHANNELS for t in out[c] for axis in _tags(t)}
+    raised = tagged(1)
+    if raised is None or not raised[1]:
         return None
-    if not issued or set(issued) - {axis for c in CHANNELS for t in tagged[c] for axis in _tags(t)}:
-        return None
-    return ({c: [t for t in tagged[c] if not _marked(t)] for c in CHANNELS},
-            {c: [_unmarked(t) for t in tagged[c] if _marked(t)] for c in CHANNELS})
+    terms, issued, lost = raised
+    if lost:
+        lowered = tagged(-1)
+        if lowered is None or lowered[1] != issued or lost - lowered[2]:
+            return None
+    return ({c: [t for t in terms[c] if not _marked(t)] for c in CHANNELS},
+            {c: [_unmarked(t) for t in terms[c] if _marked(t)] for c in CHANNELS})
 
 
-def _attained_terms(graph: Graph, op: Op, run: Callable[[], dict]) -> dict | None:
+def _attained_terms(unattained: Unattained, op: Op, run: Callable[[], dict]) -> dict | None:
     """`_split_terms`' attained terms."""
-    split = _split_terms(graph, op, run)
+    split = _split_terms(unattained, op, run)
     return None if split is None else split[0]
 
 
@@ -1350,8 +1361,8 @@ def _strictly_below(low, high) -> bool:
     return any(all(any(all(m.strictly_below(h) for h in floor) for m in group) for group in lows) for floor in highs)
 
 
-def _attained_change(graph, op, xs, change, live, frozen, partial, carried, update_ok, claims_ok, a, known, ctx,
-                     exact) -> dict:
+def _attained_change(unattained: Unattained, op, xs, change, live, frozen, partial, carried, update_ok, claims_ok, a,
+                     known, ctx, exact) -> dict:
     """The change terms per channel of ``op`` that rest on attained claims and updates only: its delta rule re-run with
     each input whose change is not wholly attained at its attained part (``partial``: tensor -> per channel its
     attained-change variable, `build`, or None; absent unless ``carried``, `_carries_attained`), if its update is not
@@ -1379,7 +1390,7 @@ def _attained_change(graph, op, xs, change, live, frozen, partial, carried, upda
         runs.append(scratch)
         return _delta_terms(op, xs, inputs, live.get(name) if update_ok else frozen.get(name), frozen.get(name),
                             scratch)
-    terms = run() if claims_ok else _attained_terms(graph, op, run)
+    terms = run() if claims_ok else _attained_terms(unattained, op, run)
     if terms is None:
         return {}
     first = runs[0]
@@ -1442,6 +1453,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
     # (bounded and split at its terms as a change variable is: `_term_splits`), None where nothing is attained
     partial: dict[Tensor, dict] = {}
     weak_params, unattained = unattained_gradients(graph, a, zero)
+    readings = _unattained(graph, zero, structure)
     weak_updates = {Var("mu", name) for name in weak_params}     # updates whose gradient is only an upper bound
     live, mapped = {}, graph.fixed_inits
     for name, p in graph.params.items():
@@ -1495,7 +1507,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             claims_attained = not any(claim.unattained for claim in used)
             affine_terms = [term if isinstance(term, Affine) else Affine(term) for term in raw_forward_terms]
             forward_metadata[out] = (op, affine_terms, claims_attained)
-            if (_unattained_inputs(graph, op, used) or any(t.name in ctx.bounded for t in op.inputs)):
+            if readings.inputs(op, used, "forward") or any(t.name in ctx.bounded for t in op.inputs):
                 ctx.bounded.add(out.name)
             init_zero[out] = primitives.of(op).forward_zero(
                 op, [init_zero[t] for t in op.inputs], name in zero if name is not None else None)
@@ -1554,12 +1566,12 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             operand_xs = [fwd[t] for t in rules.operands(op)]
             terms = _delta_terms(op, operand_xs, change, live.get(name), frozen.get(name), ctx)
             ctx.frozen = ctx.used_known
-        # The desiderata are lower bounds: none rests on a claim whose bound is not attained (`Claim.unattained`). A part
-        # an op may absorb (`_blurred`) leaves its verdicts open (`evaluate`), not its rows.
-        attained = not _unattained_inputs(graph, op, used)
+        # The desiderata are lower bounds: none rests on a claim reading that is not attained (`attainment.Unattained`).
+        # A part an op may absorb (`_blurred`) leaves its verdicts open (`evaluate`), not its rows.
+        claims_ok = not readings.inputs(op, used[delta_before:], "delta")
+        attained = claims_ok and not readings.inputs(op, used[:delta_before], "forward")
         if not attained:
             exempt.append(out.name)
-        claims_ok = not _unattained_inputs(graph, op, used[delta_before:])
         whole = claims_ok and name not in weak_params and not any(t in partial for t in rules.operands(op))
         if not whole:
             partial[out] = dict(NO_CHANGE)
@@ -1644,7 +1656,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             own_terms = terms if at_exact is None else at_exact
             change_terms_of[out] = [term for c in CHANNELS for term in own_terms[c]]
             attained_terms_of[out] = own_terms if whole else _attained_change(
-                graph, op, operand_xs, change, live, frozen, partial, _carries_attained(op, unattained),
+                readings, op, operand_xs, change, live, frozen, partial, _carries_attained(op, unattained),
                 claims_ok and name not in weak_params, claims_ok, a, known, ctx,
                 exact if with_desiderata and None not in exact_inputs else None)
             change[out] = {c: _bound_var(ctx, terms[c], Var("D" + c, out.name), f"{out.name} changes by O(1) per step")
@@ -1688,7 +1700,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                                              len(forward_metadata[out][1]), own_of.get(out), means_of.get(out))
             relevant.update(var.owner for term in role_terms_of[out] for var, coefficient in term.coeffs
                             if var.kind == "F" and coefficient)
-    positivity, structure = attains_table(), structure or _init_structure(graph, zero)
+    positivity, structure = attains_table(), readings.structure()
     forward_attainment = {}
     for out, roles in role_terms_of.items():
         op, terms, claims_attained = forward_metadata[out]
@@ -7936,6 +7948,7 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
     fwd: dict[Tensor, Mono] = {}
     change: dict[Tensor, dict] = {}
     partial: dict[Tensor, dict] = {}    # tensors with an unattained change term -> their attained change per channel
+    unattained = _unattained(graph, {name for name, s in scales.items() if _zero_init(s)})
     for t in graph.tensors.values():
         if t.producer is None:
             fwd[t], change[t] = ONE, NO_CHANGE
@@ -7963,7 +7976,7 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
             operand_xs = [fwd[t] for t in rules.operands(op)]
             terms = rule_memo.delta_terms(_delta_terms, op, operand_xs, change, scales.get(name), frozen.get(name),
                                           ctx)
-        claims_ok = not _unattained_inputs(graph, op, used)
+        claims_ok = not unattained.inputs(op, used, "delta")
         update_ok = name not in ctx.weak_params
         blurred = _blurred(op)
         whole = claims_ok and update_ok and not blurred and not any(t in partial for t in rules.operands(op))
@@ -7995,7 +8008,7 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
                     return rule_memo.delta_terms(_delta_terms, op, operand_xs, inputs,
                                                  scales.get(name) if update_ok else frozen.get(name), frozen.get(name),
                                                  scratch)
-                split = (run(), None) if claims_ok else _split_terms(graph, op, run)
+                split = (run(), None) if claims_ok else _split_terms(unattained, op, run)
                 attained = NO_CHANGE if split is None else {c: mono_max(split[0][c]) for c in CHANNELS}
                 if split is not None and split[1] is not None and update_ok and not any(t in partial for t in inputs):
                     # only its unattained claims' terms are unattained: they bound that part (else the whole change)
