@@ -53,11 +53,13 @@ def time_limit(seconds: int):
         signal.signal(signal.SIGALRM, previous)
 
 
-def _template(message: str) -> str:
-    """A message with its names and numbers blanked: one template per cause."""
-    message = re.sub(r"'[^']*'|\"[^\"]*\"|`[^`]*`", "<name>", message.splitlines()[0] if message else "")
-    message = re.sub(r"\b[\w.]*\d[\w.]*\b|\b\w+(?:\.\w+)+\b", "<n>", message)
-    return message[:160]
+def template(message: str) -> str:
+    """A message's first line up to its first bracketed payload, names and numbers blanked: one template per cause."""
+    line = message.splitlines()[0] if message else ""
+    line = re.sub(r"'[\w.:\[\]-]+'|\"[^\"]*\"|`[^`]*`", "<name>", line)
+    line = re.sub(r"\b[\w.]*\d[\w.]*\b|\b\w+(?:\.\w+)+\b", "<n>", line)
+    payload = re.search(r"[\[{(]", line[20:])
+    return (line[:20 + payload.start()] if payload else line)[:160].rstrip(" :;,")
 
 
 def error_signature(stage: str, error: BaseException) -> tuple[str, str]:
@@ -66,10 +68,10 @@ def error_signature(stage: str, error: BaseException) -> tuple[str, str]:
     if isinstance(error, Timeout):
         return "timeout", f"timeout:{stage}"
     if isinstance(error, REFUSALS):
-        return "refusal", f"refusal:{stage}:{type(error).__name__}:{_template(str(error))}"
+        return "refusal", f"refusal:{stage}:{type(error).__name__}:{template(str(error))}"
     frames = [f for f in traceback.extract_tb(error.__traceback__) if ENGINE in Path(f.filename).parents]
     where = f"{Path(frames[-1].filename).name}:{frames[-1].name}" if frames else "outside the engine"
-    return "crash", f"crash:{stage}:{type(error).__name__}:{where}:{_template(str(error))}"
+    return "crash", f"crash:{stage}:{type(error).__name__}:{where}:{template(str(error))}"
 
 
 def _root(findings, order: dict[str, int]):

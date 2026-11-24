@@ -26,6 +26,8 @@ PILOT = 4
 CONFIRM = 12
 SCALE_UP = 2
 BAND_STEP = 0.01    # a calibrated band is an excess rounded up to this step
+# Gradients are measured at init, where their sums are incoherent (CLT): compared with the engine's init-scale ones.
+GRADIENT_SCALE = "init"
 # `null.calibrate` on the calibration half of `null.CASES` (see `python -m experiments.archfuzz.null`)
 BAND = 0.25
 # torch's AdamW is ADAM's descriptor: decoupled decay is a rule field, and no weight decay runs in the measured step
@@ -77,7 +79,8 @@ def measure(case, traced, derivation, rules, optimizer, *, seeds: int, first_see
     """Every check of one `module_conformance` run at ``case.ratios`` times ``scale``."""
     ratios = {axis: tuple(scale * r for r in rs) for axis, rs in case.ratios.items()}
     result = module_conformance(case.build, case.example, traced, derivation, rules, optimizer, ratios=ratios,
-                                seeds=seeds, first_seed=first_seed, allow_unobservable=True)
+                                seeds=seeds, first_seed=first_seed, allow_unobservable=True,
+                                gradient_scale=GRADIENT_SCALE)
     return {(axis, c.quantity, c.name): c for axis, checks in result.items() for c in checks}
 
 

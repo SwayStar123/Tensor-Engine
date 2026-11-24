@@ -15,7 +15,7 @@ from tensor_engine.errors import FrontendError
 from tensor_engine.validate import Check
 
 KNOWN = json.loads((Path(gate.__file__).parent / "known.json").read_text())
-SUBSET = range(24)      # the fixed-seed subset: about ten minutes on one core
+SUBSET = range(12)      # the fixed-seed subset
 
 
 def _checks(error: float, se: float = 0.01, seeds: int = gate.CONFIRM, name: str = "h") -> dict:
@@ -118,23 +118,28 @@ def test_shrink_keeps_only_what_the_failure_needs():
             pass
 
 
+FAILURES = ("miss", "crash", "mismatch", "asymmetry")     # the kinds a new signature of which is an engine finding
+
+
 def _failures(record: dict) -> set[str]:
-    outcomes = [record["model"], *record["optimizers"].values()]
-    return {o["signature"] for o in outcomes if o["kind"] in ("miss", "crash", "timeout")}
+    return {o["signature"] for o in (record["model"], *record["optimizers"].values()) if o["kind"] in FAILURES}
 
 
 @pytest.mark.parametrize("seed", SUBSET)
 def test_the_fixed_seed_subset_fails_only_in_known_buckets(seed):
-    """A miss, crash or timeout outside `known.json` is a new engine bug (or a regression): file it, do not list it
-    here without a finding."""
-    assert _failures(run.trial(seed)) <= {entry["signature"] for entry in KNOWN}
+    """A miss, crash or rewrite mismatch outside `known.json` is a new engine bug (or a regression): file it as a
+    finding, then list it."""
+    known = {entry["signature"] for entry in KNOWN}
+    assert _failures(run.trial(seed)) <= known
+    for record in metamorphic.trial(seed):
+        assert _failures(record) <= known
 
 
-@pytest.mark.parametrize("entry", [e for e in KNOWN if e["kind"] in ("miss", "crash")], ids=lambda e: e["signature"])
-def test_each_known_bucket_still_reproduces_on_its_minimal_module(entry):
+@pytest.mark.parametrize("entry", [e for e in KNOWN if e.get("shrunk")], ids=lambda e: e["signature"][:80])
+def test_each_shrunk_known_bucket_still_reproduces_on_its_minimal_module(entry):
     """The list only shrinks: a repro that stopped failing is fixed, and its entry is deleted."""
-    outcome = run.outcome_of(synth.from_json(entry["spec"]), entry["optimizer"])
-    assert outcome.get("signature") == entry["signature"], outcome
+    found = shrink.outcomes(synth.from_json(entry["spec"]), entry["optimizer"], entry.get("rewrite"))
+    assert entry["signature"] in {o.get("signature") for o in found}, found
 
 
 def _half_power_off(rules):

@@ -105,9 +105,11 @@ def compare(original: tuple, rewrite, plant: Callable | None = None) -> dict:
             continue
         mismatches, splits = differences(a["rules"], b["rules"] if plant is None else plant(dict(b["rules"])), mapping)
         kind = "mismatch" if mismatches else "split" if splits else "pass"
-        record["optimizers"][name] = {"kind": kind, "findings": mismatches + splits}
-        if kind != "pass":
-            record["optimizers"][name]["signature"] = f"{kind}:{rewrite.name}:{_fields(mismatches or splits)}"
+        record["optimizers"][name] = {"kind": kind, "findings": mismatches or splits}
+    for kind in ("mismatch", "split"):      # one signature per record and kind: the coefficients differing anywhere
+        found = [o for o in record["optimizers"].values() if o["kind"] == kind]
+        for outcome in found:
+            outcome["signature"] = f"{kind}:{rewrite.name}:{_fields([line for o in found for line in o['findings']])}"
     return record
 
 
