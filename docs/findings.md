@@ -554,11 +554,15 @@ before they are relied on.
     agree qualitatively (coarse grids). Along the experts axis the lr does not move (2026-10-06).
 - **LR transfer** (3 seeds):
   - HF Llama and timm ViT on CPU, public API, 400 steps, far below TP5's minimum scale (2026-10-31): the optimum
-    was called transferring along width and depth (four gates pass, three noise-limited, close to the limits) and the
-    engine within tolerance of tuned SP at width 512 on Llama (worse in 3/3 seeds), trailing it on ViT as μP does,
-    both by the withdrawn range rule (task 84); the calibrated tests have not been run on these runs (not in the repo).
+    was called transferring along width and depth (four gates pass, three noise-limited, close to the limits; withdrawn
+    range rule, task 84, not re-judged: the runs are not in the repo). Engine − tuned SP at width 512, paired: Llama
+    +0.016 (1.3% of tuned SP's loss), one-sided 95% bound +0.034 to +0.038 (2.8-3.1%; from the logged rounded per-seed
+    min / mean / max); ViT +0.089 (5.5%), 3/3 seeds, bound not recorded. Δ (curvature-derived) is not computable, so
+    neither are units of Δ nor a verdict: the earlier "within tolerance" (+0.016 < 0.022) used the removed range rule
+    (2026-11-24).
   - That ViT gap is per-role base constants carried by the engine's exponents (task 42, 2026-11-01; post hoc, not
-    fully), no calibrated exponent; SP's single lr is no ceiling either (Llama, 3/3 seeds). Lead: Llama's norm-gain lr.
+    fully), no calibrated exponent; SP's single lr is no ceiling either: Llama C_P − tuned SP −0.074 (−6.1%), bound
+    −0.052 (−4.3%; post hoc constants). Lead: Llama's norm-gain lr.
   - μP and HyperP transfer along width on ViT (μP drift +0.01 octaves per doubling);
   - along depth, HyperP drifts least (≤ 0.04 regret, blocks 2-16);
   - SP drifts as theory predicts.
@@ -677,6 +681,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [HF Llama / ViT engine vs tuned SP restated as paired differences; the "within tolerance" verdict used the removed range rule](findings_log.md#2026-11-24--hf-llama--vit-engine-vs-tuned-sp-restated-as-paired-differences-the-within-tolerance-verdict-used-the-removed-range-rule)
 - [The fuzzer's two-sided band re-pinned to the calibrated 0.18; on train v43 both bands re-select far wider](findings_log.md#2026-11-22--the-fuzzers-two-sided-band-re-pinned-to-the-calibrated-018-on-train-v43-both-bands-re-select-far-wider)
 - [At a fixed eps a normaliser's sub-eps heads are draws of the eps-regularised law](findings_log.md#2026-11-20--at-a-fixed-eps-a-normalisers-sub-eps-heads-are-draws-of-the-eps-regularised-law)
 - [HORTH holds at Gaussian init for the pre-norm ReLU MLP](findings_log.md#2026-11-21--horth-holds-at-gaussian-init-for-the-pre-norm-relu-mlp)

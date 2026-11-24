@@ -3,6 +3,29 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-24 — HF Llama / ViT engine vs tuned SP restated as paired differences; the "within tolerance" verdict used the removed range rule
+
+Correction to 2026-10-31 (HF Llama and timm ViT) and 2026-11-01 (per-role lr), under `experiments/verdicts.py`'s paired
+rule (one-sided 95% t bound on the mean paired difference; Δ = `tolerance(κ)`, κ's lower bound from the Engine's proxy
+anchor). The run JSONs and proxy anchor tables are not in the repo, so Δ is not computable and no non-inferiority
+verdict is given, nor d in units of Δ; the bounds come from the logged values. d = Engine − tuned SP test loss (the
+loss's own units; in brackets as a fraction of tuned SP's loss, 1.214 Llama, 1.632 ViT), d 512, matched, 3 seeds.
+
+| | mean d | one-sided 95% bound | d / Δ | verdict |
+|---|---|---|---|---|
+| Llama | +0.016 (1.3%) | +0.034 to +0.038 (2.8-3.1%) | n/a | non-inferior iff Δ above the bound; Δ undetermined |
+| ViT | +0.089 (5.5%) | not recorded (3/3 seeds > 0) | n/a | non-inferior only if Δ > +0.089; Δ undetermined |
+| Llama C_P (2026-11-01) | −0.074 (−6.1%) | −0.052 (−4.3%) | n/a | below 0: non-inferior at any Δ ≥ 0 (post hoc constants) |
+
+- Llama's bound spans every per-seed triple consistent with the logged rounded min / mean / max (+0.002, +0.016,
+  +0.023); its lower bound is −0.005 to −0.003, so it is not shown worse either. C_P from its logged per-seed −0.0869,
+  −0.0618, −0.0725.
+- "Within the registered tolerance (+0.016 < 0.022)" compared the gap with tuned SP's seed range, the removed rule: a
+  seed offset shared by both arms widens the range without changing d (`paired_power.flip_example`; test
+  `test_shared_seed_offset_leaves_paired_verdict_and_flips_range_rule`). The same applies to 2026-10-31's "within
+  tolerance" against μP-transfer (per-seed d pooled over models, not computable), tuned engine vs tuned μP, the
+  diagnostic's "matching the engine (+0.002)" and 2026-11-01's "on ViT it ties": withdrawn, no paired statistic.
+
 ## 2026-11-22 — The fuzzer's two-sided band re-pinned to the calibrated 0.18; on train v43 both bands re-select far wider
 
 On master 3e44c256d `gate.calibrate` selects the two-sided band 0.18 (stored 0.23) and `understate.reselect` the over band

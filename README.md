@@ -283,9 +283,12 @@ should be checked for the target workload.
 Public evidence on CPU (`experiments/hf_transfer.py`, pre-registered): on `transformers`' `LlamaForCausalLM` and `timm`'s
 `VisionTransformer`, driven only through this API, the engine's optimal base lr stays within 0.75 octaves from width 64
 to 512 (Llama 0.19; ViT 0.74, noise-limited) while SP's falls 0.5-0.8 octaves per width doubling; along depth (2 to 8)
-it stays within the thresholds, noise-limited. With no clipping and no 1-D decay in any arm, the transferred engine is
-within the registered tolerance of tuned SP at width 512 on Llama (worse in all three paired seeds) and trails it by 5%
-on ViT, as μP does. 400 steps, far below TP5's minimum scale. Numbers, confounds and run commands (about 4.3 h plus
+it stays within the thresholds, noise-limited. With no clipping and no 1-D decay in any arm, the transferred engine's
+paired test-loss excess over tuned SP at width 512 is +0.016 (1.3% of tuned SP's loss) on Llama, one-sided 95% bound
++0.034 to +0.038 (2.8-3.1%; worse in 3/3 seeds), and +0.089 (5.5%) on ViT (3/3 seeds, bound not recorded), as μP
+trails it. The curvature-derived margin Δ, and with it the difference in units of Δ and a non-inferiority verdict, is
+not computable from the stored data: apply your own budget to the bound. 400 steps, far below TP5's minimum scale.
+Numbers, confounds and run commands (about 4.3 h plus
 2.8 h for the matched follow-up on 4 CPU cores): `docs/findings_log.md` (2026-10-31) and the module's docstring. A
 per-role lr diagnostic (`experiments/hf_pergroup.py`) puts ViT's gap in per-role base constants (findings 2026-11-01).
 
