@@ -2719,6 +2719,12 @@ class Rotated(Transform):
         return self.left and self.right and self.block is None
 
     @property
+    def row_blocks(self):
+        # two-sided, unblocked: U f(S) V^T = G h(G^T G) while G is diagonal in its statistics' eigenbases
+        # (`EIGENBASIS_DIAGONAL_GRADIENT`); blocked or one-sided: not derived
+        return RowBlocks.SPANNED if self.spectral else None
+
+    @property
     def one_use_direction(self):
         # two-sided: one rotated coordinate, made +-1 and rotated back, G / ||G||_F (`DAMPING_ABOVE_ROUNDOFF`); one side
         # or blocks: neither
