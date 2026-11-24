@@ -24,13 +24,14 @@ from experiments.xarch_common import (
     dataset,
     load,
     run,
+    trace_base,
     trace_task,
 )
 from tensor_engine.newton_schulz import orthogonalise
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.probes import muon_effective_rank
 
-DEFAULT_LR = {"hyperp": -6.0, "hyperp_spectral": -6.0, "mup": -8.0, "sp": -9.0}
+DEFAULT_LR = {"hyperp": -6.0, "hyperp_spectral": -6.0, "mup": -8.0, "sp": -9.0}    # base lrs at the trace base
 
 
 def matrix_view(parameter: torch.Tensor, group: dict) -> torch.Tensor:
@@ -235,9 +236,8 @@ def measure(task_name, method, axis, value, width, depth, seed, steps, lr, log_s
         holder["measurement"](phase, step, arm, inputs)
 
     try:
-        result = run(task_name, method, width, depth, seed, steps, lr=lr, data=data_obj,
-                     batch_size=effective_batch_size,
-                     allow_random_base=True, step_callback=callback)
+        result = run(task_name, method, width, depth, seed, steps, lr=lr, reference=trace_base(task),
+                     data=data_obj, batch_size=effective_batch_size, allow_random_base=True, step_callback=callback)
     finally:
         measurement = holder.get("measurement")
         if measurement is not None:

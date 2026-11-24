@@ -330,8 +330,9 @@ def engine_groups(p: Protocol, setup: Setup, net: nn.Module, cond: tuple, lr: fl
     traced.init_(net, rules, scale)
     traced.apply_multipliers(net, rules, scale, factors=factors)
     net.to(p.device)
+    proxy = {axis: v for axis, v in zip(AXES, p.proxy) if axis in traced.bases}     # where the base lr is tuned
     groups = traced.param_groups(net, rules, scale, lr, base_eps=EPS, base_weight_decay=WEIGHT_DECAY, base_betas=BETAS,
-                                 reference=traced.bases)
+                                 reference=proxy)
     for group in groups:
         if group["params"][0].ndim < 2:
             group["weight_decay"] = 0.0

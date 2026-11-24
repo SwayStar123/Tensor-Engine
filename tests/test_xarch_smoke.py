@@ -53,15 +53,15 @@ def test_traces_and_groups_cover_trainable_parameters(task, preset):
 @pytest.mark.parametrize("task", sorted(SIZES))
 def test_every_arm_trains(task, method, data):
     width, depth = SIZES[task]
-    r = X.run(task, method, width, depth, seed=0, steps=3, lr=1e-3, batch_size=4, data=data,
-              allow_random_base=True)
+    r = X.run(task, method, width, depth, seed=0, steps=3, lr=1e-3, reference=(width, depth), batch_size=4,
+              data=data, allow_random_base=True)
     assert r["diverged"] is None
     assert math.isfinite(r["val_loss"]) and math.isfinite(r["test_loss"])
 
 
 def test_lora_keeps_the_base_frozen_and_puts_only_adapters_in_the_groups(text):
     X.engine("lora", "hyperp")    # Warm the trace before make_arm seeds model initialization.
-    arm = X.make_arm(X.TASKS["lora"], "hyperp", 64, 2, seed=0, lr=1e-3, allow_random_base=True)
+    arm = X.make_arm(X.TASKS["lora"], "hyperp", 64, 2, seed=0, lr=1e-3, reference=(64, 2), allow_random_base=True)
     names = {n for n, p in arm.model.named_parameters() if p.requires_grad}
     assert names and all(".A." in n or ".B." in n for n in names)
     grouped = {id(p) for g in arm.opt.param_groups for p in g["params"]}
@@ -93,8 +93,25 @@ def test_lora_base_loads_from_a_plain_gpt_state():
 
 
 def test_hyperp_arm_is_the_shipped_optimizer():
-    arm = X.make_arm(X.TASKS["vit"], "hyperp", 64, 1, seed=0, lr=1e-3)
+    arm = X.make_arm(X.TASKS["vit"], "hyperp", 64, 1, seed=0, lr=1e-3, reference=(64, 1))
     assert type(arm.opt) is EngineOptimizer
+
+
+def test_engine_arm_lrs_are_the_base_lr_at_their_reference_and_move_from_there():
+    """``reference`` is the build ``lr`` is tuned at: every group gets it there, its rule's factor from there elsewhere."""
+    task, (width, depth) = X.TASKS["vit"], SIZES["vit"]
+    traced, rules, _ = X.engine("vit", "mup")
+    at_reference = X.make_arm(task, "mup", width, depth, seed=0, lr=1e-3, reference=(width, depth))
+    assert all(g["lr"] == pytest.approx(1e-3, rel=1e-12) for g in at_reference.opt.param_groups)
+    wide = X.make_arm(task, "mup", 2 * width, depth, seed=0, lr=1e-3, reference=(width, depth))
+    names = {id(p): n for n, p in wide.model.named_parameters()}
+    to_wide, to_reference = (traced.ratios(X.scale_of(task, w, depth)) for w in (2 * width, width))
+    factors = []
+    for g in wide.opt.param_groups:
+        lr = rules[traced.engine_name(names[id(g["params"][0])])].lr
+        factors.append(lr.value(to_wide) / lr.value(to_reference))
+        assert g["lr"] == pytest.approx(1e-3 * factors[-1], rel=1e-12)
+    assert any(factor != pytest.approx(1) for factor in factors)
 
 
 def test_cosine_schedule_warms_up_and_reaches_zero():
@@ -107,13 +124,14 @@ def test_cosine_schedule_warms_up_and_reaches_zero():
 @pytest.mark.parametrize("spacing", [0.0, -1.0, float("inf"), float("nan")])
 def test_transfer_sweep_rejects_nonpositive_or_nonfinite_spacing(spacing, tmp_path):
     with pytest.raises(ValueError, match="spacing must be positive and finite"):
-        xarch_transfer.sweep(tmp_path / "unused.jsonl", "vit", "sp", 2, 1, 1, [], -4.0, spacing, max_extend=0)
+        xarch_transfer.sweep(tmp_path / "unused.jsonl", "vit", "sp", 2, 1, 1, [], -4.0, (2, 1), spacing,
+                             max_extend=0)
 
 
 @pytest.mark.parametrize("centre", [float("inf"), float("nan")])
 def test_transfer_sweep_rejects_nonfinite_centre(centre, tmp_path):
     with pytest.raises(ValueError, match="centre must be finite"):
-        xarch_transfer.sweep(tmp_path / "unused.jsonl", "vit", "sp", 2, 1, 1, [], centre, max_extend=0)
+        xarch_transfer.sweep(tmp_path / "unused.jsonl", "vit", "sp", 2, 1, 1, [], centre, (2, 1), max_extend=0)
 
 
 def test_transfer_fine_grid_remains_distinct_and_extends_by_spacing(monkeypatch, tmp_path):
@@ -124,10 +142,10 @@ def test_transfer_fine_grid_remains_distinct_and_extends_by_spacing(monkeypatch,
         return {**kwargs, "val_loss": loss, "test_loss": 1.0}
 
     monkeypatch.setattr(xarch_transfer, "cached_run", fake_cached_run)
-    identity = dict(task="vit", method="sp", width=2, depth=1, seed=0, steps=1, wd=0.0)
+    identity = dict(task="vit", method="sp", width=2, depth=1, seed=0, steps=1, reference=(2, 1), wd=0.0)
     assert X.key({**identity, "lr": 2.0 ** -4.0}) != X.key({**identity, "lr": 2.0 ** -3.9999})
     records = xarch_transfer.sweep(
-        tmp_path / "unused.jsonl", "vit", "sp", 2, 1, 1, [0, 1], -4.0, spacing=0.0001, max_extend=1
+        tmp_path / "unused.jsonl", "vit", "sp", 2, 1, 1, [0, 1], -4.0, (2, 1), spacing=0.0001, max_extend=1
     )
     for seed in (0, 1):
         seed_records = [record for record in records if record["seed"] == seed]
@@ -140,6 +158,6 @@ def test_transfer_fine_grid_remains_distinct_and_extends_by_spacing(monkeypatch,
         assert xarch_transfer.fit_optimum(points, losses) == pytest.approx(-3.99981, abs=0.00001)
 
     wider = xarch_transfer.sweep(
-        tmp_path / "unused.jsonl", "vit", "sp", 4, 1, 1, [0, 1], -4.0, spacing=0.0001, max_extend=1
+        tmp_path / "unused.jsonl", "vit", "sp", 4, 1, 1, [0, 1], -4.0, (2, 1), spacing=0.0001, max_extend=1
     )
     assert xarch_transfer.per_seed_drifts(records + wider, "width") == pytest.approx({0: 0.00002, 1: 0.00002})

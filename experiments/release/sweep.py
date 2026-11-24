@@ -289,11 +289,13 @@ def base_config(variant, stage, arch, arm, width, depth, lr, seed, *, nodes=None
         arch, width, depth, params, tokens, batch, 1024, 50304,
         8 if arch == "deepseek" else 0, nodes,
     )
-    reference = {"batch_seqs": batch, "tokens": tokens}
+    # the base constants hold at the proxy's shape (P tunes them there) and the stage's batch and duration, but T and
+    # XT's at the proxy's: they transfer in batch and duration too (`arms.tuned_scale`)
     proxy_w, proxy_d = PROTOCOL["proxy"][arch]
-    if stage in ("T", "XT"):    # constants tuned at the proxy transfer in batch and duration
-        pp = _estimate_params(arch, proxy_w, proxy_d)
-        reference = {"batch_seqs": 128, "tokens": 20 * pp}
+    reference = {"width": proxy_w, "depth": proxy_d, **({"experts": 8} if arch == "deepseek" else {}),
+                 "batch_seqs": batch, "tokens": tokens}
+    if stage in ("T", "XT"):
+        reference.update(batch_seqs=128, tokens=20 * _estimate_params(arch, proxy_w, proxy_d))
     dims = dict(DEEPSEEK_DIMS) if arch == "deepseek" else {}
     steps = max(1, tokens // (batch * 1024))
     return {
@@ -344,6 +346,11 @@ def base_config(variant, stage, arch, arm, width, depth, lr, seed, *, nodes=None
         "duration_factor": 1.0,
         "nodes": nodes,
     }
+
+
+def trace_base(config):
+    """The trace's base build of ``config``'s traced axes: where smoke runs' constants (no build stated) hold."""
+    return {axis: values[0] for axis, values in config["trace_axes"].items()}
 
 
 def run_name(c):
@@ -544,7 +551,7 @@ def parity_config(variant):
         batch_seqs=512,
         tokens=10_000_000_000,
         warmup_frac=715 / (10_000_000_000 / (512 * 1024)),
-        reference={"batch_seqs": 512, "tokens": 10_000_000_000},
+        reference={**c["reference"], "batch_seqs": 512, "tokens": 10_000_000_000},
     )
     return c
 
@@ -635,7 +642,6 @@ def generate(variant, stage, phase, results):
                             tokens=2000 * 64 * 1024,
                             compile=False,
                             nodes=1,
-                            reference={"batch_seqs": 64, "tokens": 2000 * 64 * 1024},
                             head_dim=32,
                             micro_seqs=4,
                             trace_axes={
@@ -644,6 +650,7 @@ def generate(variant, stage, phase, results):
                                 **({"experts": [4, 8]} if arch == "deepseek" else {}),
                             },
                         )
+                        config["reference"] = {**trace_base(config), "batch_seqs": 64, "tokens": 2000 * 64 * 1024}
                         if arch == "deepseek":
                             config["dims"].update(
                                 head_dim=32,
@@ -823,8 +830,8 @@ def generate(variant, stage, phase, results):
                                 "depth": [1, 2],
                                 **({"experts": [4, 8]} if arch == "deepseek" else {}),
                             },
-                            reference={"batch_seqs": 8, "tokens": 60 * 8 * 128},
                         )
+                        c["reference"] = {**trace_base(c), "batch_seqs": 8, "tokens": 60 * 8 * 128}
                         if arch == "deepseek":
                             c["experts"] = 4
                             c["dims"] = {

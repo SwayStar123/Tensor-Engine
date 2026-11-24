@@ -75,8 +75,9 @@ def _step(traced, rules, torch_optimizer, base_lr, width, seed, init, dtype):
     for p, source in zip(master.parameters(), model.parameters()):
         p.grad = source.grad.double()
     before = {name: p.detach().clone() for name, p in master.named_parameters()}
-    torch_optimizer(traced.param_groups(master, rules, scale, base_lr=base_lr, base_eps=1e-8,
-                                        base_betas=(0.9, 0.999), reference=traced.bases), foreach=False).step()
+    # RUNS' base lrs are at the base width, which places the hidden crossing inside WIDTHS
+    torch_optimizer(traced.param_groups(master, rules, scale, base_lr=base_lr, base_eps=1e-8, base_betas=(0.9, 0.999),
+                                        reference={"width": WIDTHS[0]}), foreach=False).step()
     result = {}
     for name, p in master.named_parameters():
         step = p.detach() - before[name]

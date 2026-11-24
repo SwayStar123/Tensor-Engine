@@ -13,8 +13,8 @@ reported. CIFAR-10: val = the last 5000 training images, test = the test set.
 
 Arms (`make_arm`). Every arm takes ``lr`` and runs 5% linear warmup then cosine to 0:
   sp       PyTorch default init, AdamW, one lr (standard parameterization);
-  mup      engine rules for Adam (preset "mup"): init, per-group lr / eps (base values at the trace's
-           base width and depth 1); AdamW;
+  mup      engine rules for Adam (preset "mup"): init, per-group lr / eps (base values at the arm's ``reference``
+           build); AdamW;
   hyperp   engine rules for HyperP (MuonH hidden, AdamH head, free input layers),
            `torch_optim.EngineOptimizer`; ``lr`` is the base relative step.
 """
@@ -232,6 +232,16 @@ def engine(task_name: str, preset: str):
     return traced, parameterize(d, geometry.optimizer, geometry.gauge), geometry
 
 
+def scale_of(task: Task, width: int, depth: int) -> dict:
+    """The engine scale of ``task``'s model at ``width`` and ``depth`` (every stack ``depth`` blocks)."""
+    return {"width": width, **{axis: depth for axis in set(task.stacks.values())}}
+
+
+def trace_base(task: Task) -> tuple[int, int]:
+    """The traced (width, depth): the reference of an lr whose tuning build nothing states."""
+    return task.trace_widths[0], 1
+
+
 def base_path(width: int, depth: int) -> Path:
     return BASES / f"gpt_w{width}_d{depth}.pt"
 
@@ -294,17 +304,18 @@ def scaled_schedule(opt, factor_fn):
     return schedule
 
 
-def make_arm(task: Task, method: str, width: int, depth: int, seed: int, lr: float,
+def make_arm(task: Task, method: str, width: int, depth: int, seed: int, lr: float, reference: tuple[int, int],
              wd: float = 0.0, allow_random_base: bool = False, model_hook=None, groups_hook=None) -> Arm:
+    """``lr`` (and the engine arms' eps) are base values at ``reference``, the (width, depth) they are tuned at."""
     if method not in TUNED:
         raise ValueError(f"unknown method {method!r}: arms are {TUNED}")
     torch.manual_seed(seed)
     model = task.build(width, depth)
-    depths = {a: depth for a in set(task.stacks.values())}
+    scale, tuned = scale_of(task, width, depth), scale_of(task, *reference)
     preset = {"mup": "mup", "sp": None}.get(method, "hyperp")
     if preset is not None:
         traced, rules, geometry = engine(task.name, preset)
-        traced.init_(model, rules, {"width": width, **depths})
+        traced.init_(model, rules, scale)
     if task.pretrained:
         load_pretrained(model, width, depth, allow_random_base)   # after init_: the base is the pretrained one
     if model_hook is not None:
@@ -316,16 +327,14 @@ def make_arm(task: Task, method: str, width: int, depth: int, seed: int, lr: flo
         opt = torch.optim.AdamW(params, lr=lr, betas=(0.9, 0.99), eps=ADAM_EPS, weight_decay=wd)
         return Arm(model, opt, scaled_schedule(opt, cosine))
     if method == "mup":
-        scale = {"width": width, **depths}
         groups = trainable(traced.param_groups(model, rules, scale, lr, ADAM_EPS, base_weight_decay=wd,
-                                               base_betas=(0.9, 0.99), reference=traced.bases))
+                                               base_betas=(0.9, 0.99), reference=tuned))
         opt = torch.optim.AdamW(groups, betas=(0.9, 0.99))
         return Arm(model, opt, scaled_schedule(opt, cosine))
 
     # engine sphere arms (HyperP geometry)
-    groups = trainable(traced.param_groups(model, rules, {"width": width, **depths}, lr, SPHERE_EPS,
-                                           optimizer=geometry.optimizer, base_betas=(0.9, 0.99),
-                                           reference=traced.bases))
+    groups = trainable(traced.param_groups(model, rules, scale, lr, SPHERE_EPS, optimizer=geometry.optimizer,
+                                           base_betas=(0.9, 0.99), reference=tuned))
     if groups_hook is not None:
         groups_hook(groups, model)
     opt = (SpectralSphereOptimizer if method == "hyperp_spectral" else EngineOptimizer)(groups)
@@ -353,19 +362,19 @@ def evaluate(task: Task, model, data, split: str) -> dict:
 
 
 def run(task_name: str, method: str, width: int, depth: int, seed: int, steps: int, lr: float,
-        wd: float = 0.0, batch_size: int | None = None, allow_random_base: bool = False, data=None,
-        keep: list | None = None, step_callback=None) -> dict:
+        reference: tuple[int, int], wd: float = 0.0, batch_size: int | None = None, allow_random_base: bool = False,
+        data=None, keep: list | None = None, step_callback=None) -> dict:
     """Train one arm and evaluate it on val and test. Returns a JSON-able record (``keep``: a list the
     trained model is appended to). ``step_callback`` receives start, before-step, and after-step events."""
     task = TASKS[task_name]
     data = data or dataset(task.data)
     t_start = time.time()
-    arm = make_arm(task, method, width, depth, seed, lr, wd, allow_random_base)
+    arm = make_arm(task, method, width, depth, seed, lr, reference, wd, allow_random_base)
     model, opt = arm.model, arm.opt
     gen = torch.Generator().manual_seed(1000 + seed)
     bs = batch_size or task.batch_size
-    record = dict(task=task_name, method=method, width=width, depth=depth, seed=seed, steps=steps, lr=lr, wd=wd,
-                  batch_size=bs, device=DEVICE)
+    record = dict(task=task_name, method=method, width=width, depth=depth, seed=seed, steps=steps, lr=lr,
+                  reference=list(reference), wd=wd, batch_size=bs, device=DEVICE)
     model.train()
     if step_callback is not None:
         step_callback("start", 0, arm, None)
@@ -400,7 +409,7 @@ def run(task_name: str, method: str, width: int, depth: int, seed: int, steps: i
 
 def key(r: dict) -> tuple:
     return (r["task"], r["method"], r["width"], r["depth"], r["seed"], r["steps"],
-            r.get("lr"), r.get("wd", 0.0))
+            r.get("lr"), tuple(r["reference"]), r.get("wd", 0.0))
 
 
 def load(paths) -> list[dict]:

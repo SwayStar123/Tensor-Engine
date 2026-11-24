@@ -46,7 +46,8 @@ def scale_of(sizes: dict, traced) -> dict:
     return {a: sizes[a] for a in traced.bases}
 
 
-def build(model: str, arm: str, sizes: dict, seed: int, lr: float, traced, rules):
+def build(model: str, arm: str, sizes: dict, seed: int, lr: float, traced, rules, reference: dict):
+    """``lr`` is the base lr at ``reference``, the build it is selected at."""
     from experiments.models.frontier import REPLICAS
     rep = REPLICAS[model]
     torch.manual_seed(seed)
@@ -56,7 +57,7 @@ def build(model: str, arm: str, sizes: dict, seed: int, lr: float, traced, rules
         traced.init_(net, rules, scale)
     net = net.to(DEVICE)
     groups = traced.param_groups(net, rules, scale, lr, EPS, optimizer=MOONLIGHT, base_betas=(0.9, 0.99),
-                                 reference=traced.bases)
+                                 reference=reference)
     if arm == "published":
         for g in groups:
             g["lr"], g["eps"] = lr, EPS
@@ -108,13 +109,13 @@ def fit(net, opt, base, seed: int, steps: int, batch: int, data) -> float:
     return loss.item()
 
 
-def train(model, arm, sizes, lr, seed, steps, batch, data, traced, rules):
-    net, opt, base = build(model, arm, sizes, seed, lr, traced, rules)
+def train(model, arm, sizes, lr, seed, steps, batch, data, traced, rules, reference):
+    net, opt, base = build(model, arm, sizes, seed, lr, traced, rules, reference)
     return net, fit(net, opt, base, seed, steps, batch, data)
 
 
-def run_one(model, arm, sizes, lr, seed, steps, batch, data, traced, rules, axis="width") -> dict:
-    net, opt, base = build(model, arm, sizes, seed, lr, traced, rules)
+def run_one(model, arm, sizes, lr, seed, steps, batch, data, traced, rules, reference, axis="width") -> dict:
+    net, opt, base = build(model, arm, sizes, seed, lr, traced, rules, reference)
     outputs = {}
     hooks = [module.register_forward_hook(
         lambda _module, _inputs, output, name=name: outputs.__setitem__(name, output.detach())
@@ -273,7 +274,7 @@ def smoke(model: str, arm: str) -> dict:
         raise RuntimeError(f"{model} smoke derivation issues {derivation.unresolved}")
     rules = parameterize(derivation, MOONLIGHT, PRESETS["mup"].gauge)
     _DERIVATIONS[id(traced)] = derivation
-    result = run_one(model, arm, sizes, 2.0 ** -8, 0, 1, 1, SmokeText(8), traced, rules)
+    result = run_one(model, arm, sizes, 2.0 ** -8, 0, 1, 1, SmokeText(8), traced, rules, scale_of(sizes, traced))
     if not all(math.isfinite(result[key]) for key in ("train", "val", "test", "parameter_update")):
         raise RuntimeError(f"{model} {arm} smoke produced a non-finite result")
     if result["parameter_update"] == 0:
@@ -405,6 +406,8 @@ def main():
     base_sizes = {**rep.defaults, **{a: getattr(args, a) for a in SIZE_AXES if getattr(args, a) is not None}}
     data = text(rep.seq)
     traced, rules = engine(args.model)
+    # the report transfers the lr selected at values[0] (`transfer_report`): every base lr is its value there
+    reference = scale_of({**base_sizes, args.axis: values[0]}, traced)
     done = done_cells(args.out)
     for value in values:
         sizes = {a: base_sizes[a] for a in SIZE_AXES}
@@ -424,7 +427,7 @@ def main():
                     continue
                 t0 = time.time()
                 res = run_one(args.model, args.arm, sizes, 2.0 ** e, seed, args.steps, cell_batch, data, traced, rules,
-                              args.axis)
+                              reference, args.axis)
                 seconds = time.time() - t0
                 rec.update(res, seconds=round(seconds, 1))
                 print(f"{args.model} {args.arm} {args.axis}={value} lr 2^{e:g} seed {seed}: val {res['val']:.4f} "

@@ -95,9 +95,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   as tests, and the release checklist. Owner actions: licence, PyPI, the public push. → `cloud_leads/135.md`
 - **R5 The review queue.** Open: #189 → #201 → #208 (fixing), #238 (merging master), #233 + exact κ (final merge),
   #241 (after #233), share-bound / #226, #161, #166, #180, #182, #198, #199, #202, #203, #204, #209, #232, #235.
-- **R6 Experiments' tuning build.** `reference=` is the trace base in `release/arms.py` (proxy 512 × 8), `xarch_common`
-  / `lora_gap` / `frontier_transfer` (lr transferred from `values[0]`), which tune elsewhere: plumb their proxy as
-  `reference` (an envelope coupled along a moved axis is then refused: retrace there).
 - **Opportunities (owner, 2026-11-15): refusals, caps and stated limits are research targets, not endpoints.**
   Re-scan with the `find-opportunities` skill. Each item is owned by a lead; drop it only when done.
   - **O0 Arm (d) κ precision.** (a) exact a_h by a deterministic kernel recursion (`cl-kappa-exact-a`); (b) shared

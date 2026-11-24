@@ -1,10 +1,10 @@
 """Learning-rate transfer across width or depth on architectures beyond the GPT (validation target 2).
 
 For each arm (sp: standard parameterization, one AdamW lr; mup / hyperp: the engine's rules for the
-traced model, base lr at the trace's base width and depth 1) and each width (or depth), sweep the lr
-over an octave grid with several seeds, cosine to 0 with 5% warmup. The grid is extended by an octave
-at an edge while the best lr (mean val loss over seeds) sits there. Results are JSON lines (one per
-run; reruns skip runs already recorded, so a killed job resumes).
+traced model, base lr at the first of --values, whose selected lr the regret transfers) and each width
+(or depth), sweep the lr over an octave grid with several seeds, cosine to 0 with 5% warmup. The grid is
+extended by an octave at an edge while the best lr (mean val loss over seeds) sits there. Results are JSON
+lines (one per run; reruns skip runs already recorded, so a killed job resumes).
 
 With correct rules the best lr (selected on val) stays put across the axis; under sp it drifts.
 Reported per arm: mean val loss per lr, the best lr, the test loss there (mean +- sd over seeds),
@@ -80,8 +80,9 @@ def per_seed_drifts(records, axis):
     return out
 
 
-def sweep(path, task, method, width, depth, steps, seeds, centre, spacing=1.0, max_extend=3):
-    """Grid of ``spacing`` octaves around ``centre``, extended at an edge while the best mean val loss is there."""
+def sweep(path, task, method, width, depth, steps, seeds, centre, reference, spacing=1.0, max_extend=3):
+    """Grid of ``spacing`` octaves around ``centre`` (base lrs at the (width, depth) ``reference``), extended at an edge
+    while the best mean val loss is there."""
     _validate_grid_coordinate("spacing", spacing, positive=True)
     _validate_grid_coordinate("centre", centre)
     grid = [centre + o * spacing for o in OFFSETS]
@@ -90,7 +91,7 @@ def sweep(path, task, method, width, depth, steps, seeds, centre, spacing=1.0, m
     def run_point(e):
         for s in seeds:
             records.append(cached_run(path, task_name=task, method=method, width=width, depth=depth, seed=s,
-                                      steps=steps, lr=2.0 ** e))
+                                      steps=steps, lr=2.0 ** e, reference=reference))
 
     for e in grid:
         run_point(e)
@@ -184,11 +185,13 @@ def main():
     out = args.out or f"results/xarch_transfer_{args.task}_{args.axis}.jsonl"
     task = TASKS[args.task]
     seeds = [int(s) for s in args.seeds.split(",")]
+    values = [int(x) for x in args.values.split(",")]
+    reference = (values[0], args.depth) if args.axis == "width" else (args.width, values[0])
     for method in args.methods.split(","):
-        for v in (int(x) for x in args.values.split(",")):
+        for v in values:
             width, depth = (v, args.depth) if args.axis == "width" else (args.width, v)
             centre = task.centre["hyperp" if method == "hyperp_spectral" else method] if args.centre is None else args.centre
-            recs = sweep(out, args.task, method, width, depth, args.steps, seeds, centre, args.spacing)
+            recs = sweep(out, args.task, method, width, depth, args.steps, seeds, centre, reference, args.spacing)
             best = min({math.log2(r["lr"]) for r in recs}, key=lambda e: mean_val(recs, e))
             print(f"{method} {args.axis} {v}: best log2 lr {best:g}, val {mean_val(recs, best):.4f}"
                   f" ({sum(r['seconds'] for r in recs):.0f}s)", flush=True)

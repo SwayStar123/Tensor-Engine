@@ -95,7 +95,7 @@ def test_evaluation_chunks_live_on_the_device_and_training_batches_are_moved_eac
 
 
 @pytest.mark.slow
-def test_the_real_jupiter_protocol_derives_and_its_engine_proxy_carries_the_depth_ratio(monkeypatch):
+def test_the_real_jupiter_protocol_derives_and_its_engine_lr_is_the_base_lr_at_the_proxy(monkeypatch):
     hdit_engine = ht.hdit_engine
     traced = None
 
@@ -111,10 +111,10 @@ def test_the_real_jupiter_protocol_derives_and_its_engine_proxy_carries_the_dept
     cpu = dataclasses.replace(JUPITER, device="cpu", matmul="highest")
     setup = ht.Setup(traced, derived.factors, derived.rules)
     net, at_proxy = ht.make_arm(cpu, "engine", JUPITER.proxy, -10.0, 1, setup)
-    assert min(g["lr"] for g in at_proxy.param_groups) < 2.0 ** -10             # depth ratio 4 is not the identity
+    assert all(g["lr"] == pytest.approx(2.0 ** -10, rel=1e-12) for g in at_proxy.param_groups)    # tuned there
     del net, at_proxy
     _, at_base = ht.make_arm(cpu, "engine", (256, 512, 1, 1), -10.0, 1, setup)
-    assert {g["lr"] for g in at_base.param_groups} == {2.0 ** -10}                # depth ratio 1: the base values
+    assert max(g["lr"] for g in at_base.param_groups) > 2.0 ** -10    # the trace's depth 1 is not the proxy's
 
 
 # ---------------------------------------------------------------- the single-run entry point

@@ -489,19 +489,28 @@ def test_engine_arm_passes_the_derivations_factors_to_apply_multipliers(model, m
     assert factors is derivation.factors and passed_rules is rules and scale == {"width": 64, "depth": 2}
 
 
+def proxy_factor(traced, scale):
+    """coefficient -> its factor from TOY's proxy (where the base constants are tuned; the trace is at depth 1) to
+    ``scale``."""
+    to_scale, to_proxy = traced.ratios(scale), traced.ratios(dict(zip(("width", "depth"), TOY.proxy)))
+    return lambda coefficient: coefficient.value(to_scale) / coefficient.value(to_proxy)
+
+
 @pytest.mark.corpus
-def test_engine_groups_hold_the_rules_scaled_values(model):
+def test_engine_groups_hold_the_rules_values_moved_from_the_proxy(model):
     traced, _, rules = h.engine(model, TOY)
-    ratios = traced.ratios({"width": 64, "depth": 2})
-    net, optimizer = h.make_arm(TOY, model, "engine", 64, 2, -9.0, 1)
     base_lr = 2.0 ** -9
+    _, at_proxy = h.make_arm(TOY, model, "engine", *TOY.proxy, -9.0, 1)
+    assert all(group["lr"] == pytest.approx(base_lr) for group in at_proxy.param_groups)
+    moved = proxy_factor(traced, {"width": 64, "depth": 2})
+    net, optimizer = h.make_arm(TOY, model, "engine", 64, 2, -9.0, 1)
     assert len(optimizer.param_groups) == len(list(net.parameters()))
     for group in optimizer.param_groups:
         rule = rules[traced.engine_name(group["name"])]
-        assert group["lr"] == pytest.approx(base_lr * rule.lr.value(ratios)), group["name"]
-        assert group["eps"] == pytest.approx(h.EPS * rule.eps.value(ratios)), group["name"]
-        assert group["weight_decay"] == pytest.approx(h.WEIGHT_DECAY * rule.weight_decay.value(ratios))
-        assert group["betas"] == pytest.approx([1 - (1 - b) * f.value(ratios) for b, f in zip(
+        assert group["lr"] == pytest.approx(base_lr * moved(rule.lr)), group["name"]
+        assert group["eps"] == pytest.approx(h.EPS * moved(rule.eps)), group["name"]
+        assert group["weight_decay"] == pytest.approx(h.WEIGHT_DECAY * moved(rule.weight_decay))
+        assert group["betas"] == pytest.approx([1 - (1 - b) * moved(f) for b, f in zip(
             h.BETAS, (rule.one_minus_beta1, rule.one_minus_beta2))])
     assert any(group["lr"] != pytest.approx(base_lr) for group in optimizer.param_groups)     # width 64 is scaled
 
@@ -509,7 +518,7 @@ def test_engine_groups_hold_the_rules_scaled_values(model):
 @pytest.mark.corpus
 def test_matched_policies_zero_every_1d_decay_and_change_nothing_else(model, toy_engine):
     traced, _, rules = h.engine(model, TOY)
-    ratios = traced.ratios({"width": 64, "depth": 2})
+    moved = proxy_factor(traced, {"width": 64, "depth": 2})
     arms = ("sp", "mup", "engine")
     built = {(arm, matched): h.make_arm(dataclasses.replace(TOY, matched_policies=matched), model, arm, 64, 2, -9.0, 1)
              for arm in arms for matched in (False, True)}
@@ -517,7 +526,7 @@ def test_matched_policies_zero_every_1d_decay_and_change_nothing_else(model, toy
     def rule_decay(arm, group):
         if arm != "engine":
             return h.WEIGHT_DECAY
-        return h.WEIGHT_DECAY * rules[traced.engine_name(group["name"])].weight_decay.value(ratios)
+        return h.WEIGHT_DECAY * moved(rules[traced.engine_name(group["name"])].weight_decay)
 
     for (arm, matched), (_, optimizer) in built.items():
         for group in optimizer.param_groups:

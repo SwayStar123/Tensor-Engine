@@ -22,6 +22,7 @@ import tensor_engine
 from experiments import hf_transfer as hf
 from experiments import verdicts
 from tensor_engine import Mono, Undetermined
+from tensor_engine.errors import OpenBranchConstants
 from tensor_engine.assumptions import Checked, Verdict
 from tests.cached import deepcopy
 from tests.experiment_helpers import (PROXY, SYNTHETIC, TOY, InlinePool, P, anchor_noise, bowl,  # noqa: F401
@@ -425,7 +426,9 @@ def test_a_worker_retraces_the_same_engine_init_as_the_driver(toy):
 def test_engine_groups_hold_the_rules_scaled_values_and_equal_the_base_values_at_the_proxy(toy):
     setup = toy_setup(toy)
     base_lr = 2.0 ** -9
-    for cond in ((64, 128, 1, 1), (16, 64, 1, 1), PROXY):
+    with pytest.raises(OpenBranchConstants, match=r"merge\.proj\.weight\.init_std"):    # one width alone
+        ht.make_arm(TOY, "engine", (16, 64, 1, 1), -9.0, 1, setup)
+    for cond in ((64, 128, 1, 1), (16, 32, 1, 1), PROXY):
         scale = dict(zip(ht.AXES[:2], cond[:2]))
         ratios = setup.traced.ratios(scale)
         net, optimizer = ht.make_arm(TOY, "engine", cond, -9.0, 1, setup)
@@ -1005,8 +1008,8 @@ def test_a_non_finite_test_loss_does_not_void_a_finite_val_loss(toy, monkeypatch
 
 
 def test_toy_run_resumes_analyzes_and_plots(toy, tmp_path, monkeypatch):
-    monkeypatch.setattr(ht, "SWEEPS", {"wo": ht.Sweep(("width_outer",), (0, 1), True)})
-    p = dataclasses.replace(TOY, sweeps=("wo",))
+    monkeypatch.setattr(ht, "SWEEPS", {"w": ht.Sweep(("width_outer", "width_mid"), (0, 1), True)})
+    p = dataclasses.replace(TOY, sweeps=("w",))
     root = synthetic_cifar(tmp_path)
     out = tmp_path / "out"
     calls = []
@@ -1034,17 +1037,17 @@ def test_toy_run_resumes_analyzes_and_plots(toy, tmp_path, monkeypatch):
         f: s for f, s in stamps.items() if f != victim}
     summary = ht.analyze(out)
     assert json.loads((out / "summary.json").read_text()) == summary
-    wo = summary["sweeps"]["wo"]
-    assert wo["complete"] and set(wo["arms"]) == set(ARMS3) and wo["target"] == [64, 64, 1, 1]
+    wo = summary["sweeps"]["w"]
+    assert wo["complete"] and set(wo["arms"]) == set(ARMS3) and wo["target"] == [64, 128, 1, 1]
     assert wo["engine"]["pass"] is False and set(wo["claims"]) == set(ht.CLAIMS)          # two conditions: no slope
     budget = ht.read_budget(out)
-    fits = ht.sweep_fits(ht.load_runs(out, p), p, budget, "wo")
+    fits = ht.sweep_fits(ht.load_runs(out, p), p, budget, "w")
     for arm in ARMS3:                                                    # a transfer point iff a proxy optimum
         row = wo["transfer"][arm]
         assert (row is None) == (fits[arm][0].optimum is None)
         assert row is None or row["seeds"] == len(ht.transfer_seeds(budget, arm))
     assert wo["tuned"]["sp"]["seeds"] == 2 and wo["tuned"]["engine"]["seeds"] == 2
-    assert "### wo sweep" in ht.format_summary(summary)
+    assert "### w sweep" in ht.format_summary(summary)
     assert [path.name for path in ht.plot(out) if path.stat().st_size > 0] == ["hdit_loss.png", "hdit_optimum.png"]
 
 
@@ -1099,7 +1102,7 @@ def test_the_real_derivation_passes_the_refusals_and_is_pinned_by_its_report(rea
 def test_the_real_engine_groups_equal_the_base_values_at_the_proxy_and_the_rules_elsewhere(real):
     setup = ht.Setup(ht.trace_engine(P), real.factors, real.rules)
     base_lr = 2.0 ** -9
-    for cond in (PROXY, (64, 128, 2, 2), (32, 256, 1, 4), (128, 64, 1, 4)):
+    for cond in (PROXY, (64, 128, 2, 2), (16, 32, 1, 4), (128, 256, 4, 1)):     # widths jointly (merge's init)
         scale = dict(zip(ht.AXES, cond))
         ratios = setup.traced.ratios(scale)
         net, optimizer = ht.make_arm(P, "engine", cond, -9.0, 1, setup)
