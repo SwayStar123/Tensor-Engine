@@ -1,6 +1,4 @@
-"""Planted faults: every check registers a fault it must fire on and a clean case it must stay silent on.
-`tests/test_plants.py` finds the checks by introspection and runs both; one module per area, keyed by the check's
-``"module:qualname"``."""
+"""Planted faults (`tests/test_plants.py`): one module per area, each a `PLANTS` dict keyed ``"module:qualname"``."""
 from __future__ import annotations
 
 from collections.abc import Callable

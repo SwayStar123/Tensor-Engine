@@ -29,6 +29,11 @@ def _stat(offset: float, sd: float, seed: int = 2) -> gate.SlopeStat:
     return synthetic(np.random.default_rng(seed), slope(offset), sd)
 
 
+def _quantities(offset: float) -> list[gate.SlopeStat]:
+    """An agreeing quantity and one whose executed slope is ``offset`` (sd 0.1)."""
+    return [_stat(0.0, 0.1, 3), _stat(offset, 0.1)]
+
+
 def _fires(found: list) -> bool:
     return any(v.verdict in gate.FIRES for v in found)
 
@@ -111,12 +116,10 @@ def _coord_result(drop: bool) -> dict:
 
 
 PLANTS = {
-    "experiments.fuzz.gate:Gate.judge": Plant(
-        lambda: gate.CALIBRATED.judge([_stat(0.0, 0.1, 3), _stat(0.5, 0.1)]),
-        lambda: gate.CALIBRATED.judge([_stat(0.0, 0.1, 3), _stat(0.0, 0.1)]), fired=_fires),
-    "experiments.fuzz.gate:fires": Plant(
-        lambda: gate.fires(gate.CALIBRATED, [_stat(0.0, 0.1, 3), _stat(0.5, 0.1)]),
-        lambda: gate.fires(gate.CALIBRATED, [_stat(0.0, 0.1, 3), _stat(0.0, 0.1)])),
+    "experiments.fuzz.gate:Gate.judge": Plant(lambda: gate.CALIBRATED.judge(_quantities(0.5)),
+                                              lambda: gate.CALIBRATED.judge(_quantities(0.0)), fired=_fires),
+    "experiments.fuzz.gate:fires": Plant(lambda: gate.fires(gate.CALIBRATED, _quantities(0.5)),
+                                         lambda: gate.fires(gate.CALIBRATED, _quantities(0.0))),
     "experiments.fuzz.mutants:recover": Plant(lambda: _recover(mutants.HALF), lambda: _recover(Fraction(0)),
                                                slow=True),
     "experiments.fuzz.controls:changed": Plant(

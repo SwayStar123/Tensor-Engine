@@ -657,12 +657,12 @@ def load_rules(data: Mapping) -> LoadedRules:
             provenance[name][coefficient] = tuple(entry["depends_on"])
         exposure_data = parameter["exposure"]
         constant_data = exposure_data["constant"]
-        parts = ([constant_data.get(part) for part in ("numerator", "denominator")]
-                 if isinstance(constant_data, Mapping) else [])
-        if len(parts) != 2 or any(type(part) is not int for part in parts) or parts[1] == 0:
+        integers = isinstance(constant_data, Mapping) and all(
+            type(constant_data.get(part)) is int for part in ("numerator", "denominator"))
+        if not integers or constant_data["denominator"] == 0:
             raise ValueError(f"{name}.exposure.constant: malformed rational {constant_data!r}: expected integer "
                              "numerator and nonzero denominator")
-        constant = Fraction(*parts)
+        constant = Fraction(constant_data["numerator"], constant_data["denominator"])
         if constant <= 0:
             raise ValueError(f"{name}.exposure.constant: expected a positive rational")
         exposure = Exposure(_decode_monomial_expression(exposure_data["scale"], f"{name}.exposure.scale"), constant)

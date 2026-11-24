@@ -1,15 +1,18 @@
 """Every check has a planted fault it fires on and a clean case it stays silent on (`tests/plants`).
 
-A check is a function or method of `CHECK_MODULES` that returns a verdict (`VERDICT`; a bool verdict names its
-polarity, `tensor_engine.checks`), takes `validate.Check`s to judge, or is named ``check...``; in `RENDERERS` also every
-public function that raises (a rendering guard). Both runs
-must enter the check's own code (`sys.monitoring`), so a plant that never reaches it fails, and a fired reading must be
-a real bool (a NaN or a None is no fire)."""
+A check is a function, method or property of `CHECK_MODULES` that returns a verdict (`VERDICT`; a bool verdict names
+its polarity, `tensor_engine.checks`), takes `validate.Check`s to judge, or is named ``check...``; in `RENDERERS` also
+every public function that raises (a rendering guard). Both runs must enter the check's own code (`sys.monitoring`), so
+a plant that never reaches it fails; a fired reading must be a real bool (a NaN or a None is no fire); and the faults
+of a check together leave it from every `raise` and `assert` of its own body. A module of `tensor_engine` or
+`experiments` outside `CHECK_MODULES` defining a check must say why (`UNSCANNED`)."""
 from __future__ import annotations
 
+import __future__
 import ast
 import importlib
 import inspect
+import pathlib
 import pkgutil
 import re
 import sys
@@ -35,6 +38,32 @@ RENDERERS = ("tensor_engine.codegen", "tensor_engine.torch_bridge", "tensor_engi
 VERDICT = re.compile(r"\b(Fired|Passed|CheckReading|Check|ModuleConformance|Recovery|Finding|Verdict|Verification)\b"
                      r"|^(str|Exception) \| None$")
 NAMED = re.compile(r"^_?check")
+GUARDS = (ast.Raise, ast.Assert)
+# modules defining checks this registry does not reach: why
+DERIVATION_GUARD = "the engine refusing its own derivation, tested where it derives; not registered yet (todo)"
+ADVICE = "lint findings: advice to the user, not a check"
+NAME = "its str | None is a name, not a failure"
+SCRIPT = "an experiment script's own preflight or report; not yet registered (todo)"
+UNSCANNED: dict[str, str] = {
+    **dict.fromkeys(("tensor_engine.along", "tensor_engine.backward_scale", "tensor_engine.calculus",
+                     "tensor_engine.claim_readers", "tensor_engine.compounding", "tensor_engine.fixpoint",
+                     "tensor_engine.onset", "tensor_engine.parametric_verify", "tensor_engine.parts",
+                     "tensor_engine.primitives.__init__", "tensor_engine.primitives.base",
+                     "tensor_engine.primitives.position_reduce", "tensor_engine.provenance", "tensor_engine.roles",
+                     "tensor_engine.solve", "tensor_engine.structural", "tensor_engine.tangent",
+                     "tensor_engine.tp.compare", "tensor_engine.tp.program", "tensor_engine.tp.tape"),
+                    DERIVATION_GUARD),
+    **dict.fromkeys(("tensor_engine.linting", "tensor_engine.precision.lint"), ADVICE),
+    **dict.fromkeys(("tensor_engine.fused_reference", "tensor_engine.fx_ops"), NAME),
+    **dict.fromkeys(("experiments.coord_check_axes", "experiments.coupled_optimum", "experiments.coupled_widths",
+                     "experiments.demos.kappa_check", "experiments.frontier_check", "experiments.frontier_mhc_depth",
+                     "experiments.fuzz.graphs", "experiments.fuzz.optimum", "experiments.fuzz.run",
+                     "experiments.hdit_jupiter.pin", "experiments.hdit_jupiter.stage", "experiments.hdit_transfer",
+                     "experiments.hf_pergroup", "experiments.hf_transfer", "experiments.p37_checks",
+                     "experiments.precision_lint", "experiments.precision_rounding",
+                     "experiments.precision_stagnation", "experiments.tp_engine_check",
+                     "experiments.xarch_coord_check"), SCRIPT),
+}
 
 # found by the rules above but deciding nothing: why
 NOT_CHECKS: dict[str, str] = {
@@ -45,6 +74,7 @@ NOT_CHECKS: dict[str, str] = {
     "tensor_engine.parameterization:Gauge.multiplier": "abstract: its only raise is NotImplementedError",
     "tensor_engine.validate:n_tests": "counts a gate's tests",
     "tensor_engine.validate:measured": "the measured (quantity, name) pairs; `ConformanceCase.measure` decides",
+    "tensor_engine.validate:Check.side": "the side a gate is open on, a label of the check",
     "tensor_engine.validate:ShippedModel.surrogate": "None by construction: a shipped model's loss is the user's",
 }
 
@@ -59,7 +89,7 @@ def _annotation(f, name: str | None = None) -> str:
 
 
 def _raises(f) -> bool:
-    return any(isinstance(node, ast.Raise) for node in ast.walk(ast.parse(textwrap.dedent(inspect.getsource(f)))))
+    return any(isinstance(node, GUARDS) for node in ast.walk(ast.parse(textwrap.dedent(inspect.getsource(f)))))
 
 
 def _is_check(module: str, qualname: str, f) -> bool:
@@ -79,8 +109,9 @@ def _members(module: str):
         if getattr(obj, "__module__", None) != module:
             continue
         if inspect.isclass(obj):
-            yield from ((f"{name}.{attr}", inspect.unwrap(f)) for attr, f in vars(obj).items()
-                        if inspect.isfunction(inspect.unwrap(f)))
+            yield from ((f"{name}.{attr}", f) for attr, member in vars(obj).items()
+                        if inspect.isfunction(f := inspect.unwrap(getattr(member, "fget", None)
+                                                                  or getattr(member, "__func__", member))))
         elif inspect.isfunction(inspect.unwrap(obj)):
             yield name, inspect.unwrap(obj)
 
@@ -103,7 +134,9 @@ def reading(verdict, annotation: str) -> bool:
             return verdict.outcome == "recovered"
         case None:
             return False
-        case str() | BaseException():
+        case str() if verdict:
+            return True
+        case BaseException():
             return True
         case list() | tuple() if all(isinstance(item, str) for item in verdict):
             return bool(verdict)
@@ -127,10 +160,10 @@ def entered(code):
 
 
 def raise_sites(check) -> dict[int, int]:
-    """Every source line of a `raise` in ``check``'s own body: the line its raise starts on."""
+    """Every source line of a `raise` or `assert` in ``check``'s own body: the line it starts on."""
     lines, first = inspect.getsourcelines(check)
     return {line: node.lineno + first - 1 for node in ast.walk(ast.parse(textwrap.dedent("".join(lines))))
-            if isinstance(node, ast.Raise) for line in range(node.lineno + first - 1, node.end_lineno + first)}
+            if isinstance(node, GUARDS) for line in range(node.lineno + first - 1, node.end_lineno + first)}
 
 
 def _site(check, error: BaseException) -> int | None:
@@ -190,14 +223,14 @@ def plants_of(key: str) -> tuple[Plant, ...]:
 
 
 def check_problems(check, plants: tuple[Plant, ...]) -> list[str]:
-    """Every plant's problems; a guard's faults (``raises``) must also reach every raise of its own body."""
+    """Every plant's problems, and the raises and asserts of ``check``'s own body no fault leaves it from."""
     found, reached = [], set()
     for plant in plants:
         wrong, site = problems(check, plant)
         found += wrong
         reached.add(site)
-    if any(plant.raises for plant in plants) and (unplanted := sorted(set(raise_sites(check).values()) - reached)):
-        found.append(f"raises at lines {unplanted} of {inspect.getsourcefile(check)} have no planted fault")
+    if unplanted := sorted(set(raise_sites(check).values()) - reached):
+        found.append(f"raises and asserts at lines {unplanted} of {inspect.getsourcefile(check)} have no planted fault")
     return found
 
 
@@ -211,8 +244,26 @@ def test_every_exclusion_is_a_found_check_without_a_plant():
     assert NOT_CHECKS.keys() <= discovered().keys() and not NOT_CHECKS.keys() & PLANTS.keys()
 
 
-def test_every_check_module_has_a_check():
+def test_every_check_module_has_a_check_and_reads_annotations_as_written():
+    """A module without postponed annotations reads `Fired` as bool, and its bool verdicts would escape."""
     assert {key.partition(":")[0] for key in discovered()} == set(CHECK_MODULES)
+    assert all(importlib.import_module(module).annotations is __future__.annotations for module in CHECK_MODULES)
+
+
+def _defines_a_check(path) -> bool:
+    """Whether the source at ``path`` defines a function the rules would find (by name or return annotation)."""
+    return any(isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+               and (NAMED.match(node.name) or not node.name.startswith("_") and node.returns is not None
+                    and VERDICT.search(ast.unparse(node.returns)))
+               for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))))
+
+
+def test_every_module_defining_a_check_is_scanned_or_says_why():
+    root = pathlib.Path(__file__).resolve().parents[1]
+    found = {".".join(path.relative_to(root).with_suffix("").parts) for package in ("tensor_engine", "experiments")
+             for path in (root / package).rglob("*.py") if _defines_a_check(path)}
+    assert not (unlisted := sorted(found - set(CHECK_MODULES) - UNSCANNED.keys())), unlisted
+    assert UNSCANNED.keys() <= found - set(CHECK_MODULES)
 
 
 @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants_of(key)))

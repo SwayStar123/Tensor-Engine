@@ -17,7 +17,7 @@ from tensor_engine.exponents import Mono
 from tensor_engine.frontend import trace
 from tensor_engine.graph import Graph
 from tensor_engine.validate import (ERROR_RATE, ShippedModel, UserModule, _unit_axes, _unit_cotangents,
-                                    coherence_p_value, use_sum_noncancellation)
+                                    coherence_p_values, use_sum_noncancellation)
 
 TRIALS = 1000
 EXAMPLES, UNITS, ENTRIES = 12, 16, 32       # the operating point: batch 4 x 3 seeds, 16 positions
@@ -49,18 +49,17 @@ def test_the_assumption_is_checked_and_its_remainder_stated_beside_it():
     assert {USE_SUM_NONCANCELLATION, USE_SUM_NONCANCELLATION_BEYOND_SAMPLE} <= set(d.stated)
 
 
-@pytest.mark.parametrize("cancelling", [False, True], ids=["aligned", "cancelling"])
-def test_the_sign_flip_null_fires_at_the_level_on_independent_symmetric_units(cancelling):
-    """The false confirmation (upper tail) and false refutation (lower tail) rates under the null are each within three
-    binomial sds of the level (or below it: a randomisation test is exact or conservative)."""
+def test_the_sign_flip_null_fires_at_the_level_on_independent_symmetric_units():
+    """The false confirmation (aligned tail) and false refutation (cancelling tail) rates under the null are each within
+    three binomial sds of the level (or below it: a randomisation test is exact or conservative)."""
     rng = np.random.default_rng(1)
-    fired = sum(coherence_p_value(_grams(rng), draws=999, cancelling=cancelling) <= ERROR_RATE for _ in range(TRIALS))
+    fired = np.sum([np.array(coherence_p_values(_grams(rng), draws=999)) <= ERROR_RATE for _ in range(TRIALS)], axis=0)
     sd = math.sqrt(ERROR_RATE * (1 - ERROR_RATE) / TRIALS)
-    assert ERROR_RATE / 2 <= fired / TRIALS <= ERROR_RATE + 3 * sd
+    assert all(ERROR_RATE / 2 <= rate <= ERROR_RATE + 3 * sd for rate in fired / TRIALS), fired
 
 
 def test_a_shared_part_a_fraction_of_one_units_is_detected():
-    assert coherence_p_value(_grams(np.random.default_rng(2), shared=0.5)) < ERROR_RATE / 100
+    assert coherence_p_values(_grams(np.random.default_rng(2), shared=0.5))[0] < ERROR_RATE / 100
 
 
 def _dense_mlp(act: str) -> Graph:

@@ -389,9 +389,10 @@ class ConformanceCase:
     def measure(self, axis: str, optimizer) -> list[Check]:
         """One run's checks, the deviations along ``axis`` attached."""
         graph = self.graph()
+        if not (expected := expected_quantities(graph)):
+            raise ValueError("a conformance case must have at least one expected quantity")
         checks = conformance(graph, optimizer, axis, **dict(self.kwargs))
-        got, expected = measured(checks), expected_quantities(graph)
-        if got != expected:
+        if (got := measured(checks)) != expected:
             raise ValueError(f"missing {expected - got}, unexpected {got - expected}")
         return expect(checks, self.deviations(), axis)
 
@@ -1442,6 +1443,8 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
     axes = list(traced.build_axes)
     if not axes:
         raise ValueError("the trace has no scaling axes")
+    if not expected_quantities(derivation.graph):
+        raise ValueError("module conformance: the derivation has no quantity to measure")
     if isinstance(ratios, Mapping) and set(ratios) - set(axes):
         raise ValueError(f"ratios for unknown axes {sorted(set(ratios) - set(axes))}; the trace's axes: {axes}")
     executed_sizes = {}
@@ -1484,8 +1487,6 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
             Unobservable(axis, quantity, name, derivation.graph.tensors[name].producer.kind,
                          traced.unobservable[quantity, name])
             for quantity, name in sorted(hidden)]
-        if not result[axis]:
-            raise ValueError(f"{axis}: module conformance produced no checks")
     return result
 
 
@@ -2351,22 +2352,24 @@ def _collisions(ids: np.ndarray) -> np.ndarray:
     return (index - np.maximum.accumulate(np.where(starts, index, 0), axis=-1)).sum(-1)
 
 
-def _p_value(observed: float, draw: Callable, units: int, draws: int) -> float:
-    """The one-sided p-value of ``observed`` among ``draws`` null statistics, ``draw(rng, n)`` giving n of them over
-    ``units`` entries each: fixed-seed Monte Carlo, drawn in chunks."""
-    rng, beyond = np.random.default_rng(0), 0
+def _p_values(observed: float, draw: Callable, units: int, draws: int) -> tuple[float, float]:
+    """The upper and lower one-sided p-values of ``observed`` among ``draws`` null statistics, ``draw(rng, n)`` giving
+    n of them over ``units`` entries each: fixed-seed Monte Carlo, drawn in chunks."""
+    rng, above, below = np.random.default_rng(0), 0, 0
     chunk = max(1, 2 ** 22 // max(units, 1))
     for start in range(0, draws, chunk):
-        beyond += int((draw(rng, min(chunk, draws - start)) >= observed).sum())
-    return (1 + beyond) / (1 + draws)
+        found = draw(rng, min(chunk, draws - start))
+        above += int((found >= observed).sum())
+        below += int((found <= observed).sum())
+    return (1 + above) / (1 + draws), (1 + below) / (1 + draws)
 
 
 def collision_p_value(ids, size: int, draws: int = NULL_DRAWS) -> float:
     """The one-sided p-value of the collision count of ``ids`` (a skewed law raises it) under as many ids i.i.d.
-    uniform over ``size`` (`_p_value`)."""
+    uniform over ``size`` (`_p_values`' upper)."""
     ids = np.asarray(ids).ravel()
-    return _p_value(_collisions(ids), lambda rng, n: _collisions(rng.integers(0, size, (n, ids.size))), ids.size,
-                    draws)
+    return _p_values(_collisions(ids), lambda rng, n: _collisions(rng.integers(0, size, (n, ids.size))), ids.size,
+                     draws)[0]
 
 
 def _lookup_reads(d) -> dict:
@@ -2604,24 +2607,23 @@ def _use_grams(found: GradientPass, name: str, ops) -> list[np.ndarray] | str:
     return grams or "its gradient is zero at every unit read"
 
 
-def coherence_p_value(grams: Sequence, draws: int = NULL_DRAWS, cancelling: bool = False) -> float:
-    """The one-sided p-value of the pooled coherence sum_b 1' G_b 1 / sum_b tr G_b of per-example Gram matrices
-    ``grams`` (positively aligned units raise it; with ``cancelling``, of its lower tail: cancelling units lower it)
-    under independent sign flips of every unit, the randomisation null of independent sign-symmetric contributions (the
-    trace is invariant; `_p_value`)."""
+def coherence_p_values(grams: Sequence, draws: int = NULL_DRAWS) -> tuple[float, float]:
+    """The (aligned, cancelling) one-sided p-values (`_p_values`) of the pooled coherence sum_b 1' G_b 1 / sum_b tr G_b
+    of per-example Gram matrices ``grams`` under independent sign flips of every unit, the randomisation null of
+    independent sign-symmetric contributions (the trace is invariant): aligned units raise it, cancelling ones lower
+    it."""
     grams = [np.asarray(g, dtype=np.float64) for g in grams]
-    sign = -1.0 if cancelling else 1.0
 
     def draw(rng, n):
-        return sign * sum(((signs := rng.choice((-1.0, 1.0), (n, len(g)))) @ g * signs).sum(-1) for g in grams)
-    return _p_value(sign * sum(g.sum() for g in grams), draw, sum(len(g) for g in grams), draws)
+        return sum(((signs := rng.choice((-1.0, 1.0), (n, len(g)))) @ g * signs).sum(-1) for g in grams)
+    return _p_values(sum(g.sum() for g in grams), draw, sum(len(g) for g in grams), draws)
 
 
 def use_sum_noncancellation(model: ShippedModel | UserModule, *, seeds: int = 3,
                             first_seed: int = 0) -> CheckReading:
     """`assumptions.USE_SUM_NONCANCELLATION` checked at init: per parameter stating it, its gradient split per example
     into its units' contributions (`_use_grams`), pooled over the examples of the seeds whose data differ, against
-    independent sign-symmetric units (`coherence_p_value`); margin level / p, `ERROR_RATE` split over the parameters
+    independent sign-symmetric units (`coherence_p_values`); margin level / p, `ERROR_RATE` split over the parameters
     read. Units cancelling beyond that null (its lower tail below the level) refute, margin p / level; where neither
     tail rejects it the alignment is not shown at these seeds (partial): a coherent part below the test's power reads
     the same. The contributions' law is the data's and the loss's (random targets cancel): read only where inputs and
@@ -2659,11 +2661,11 @@ def use_sum_noncancellation(model: ShippedModel | UserModule, *, seeds: int = 3,
     margins, partial, failures = {}, {}, {}
     for name in read:
         sample = f"{len(grams[name])} examples of {len(pooled)} seeds with distinct data"
-        if (low := coherence_p_value(grams[name], draws, cancelling=True)) < level:
+        p, low = coherence_p_values(grams[name], draws)
+        if low < level:
             margins[name] = (low / level,)
             failures[name] = f"the uses cancel on {sample}: p = {low:.3g} below the level {level:.3g}"
             continue
-        p = coherence_p_value(grams[name], draws)
         margins[name] = (max(level / p, 1.0),)
         if p > level:
             partial[name] = f"alignment not shown on {sample}: p = {p:.3g} above the level {level:.3g}"
