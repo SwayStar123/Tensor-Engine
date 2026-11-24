@@ -48,7 +48,7 @@ import weakref
 from collections import Counter
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
-from types import SimpleNamespace
+from types import CodeType, SimpleNamespace
 from typing import Any, Callable, Mapping, Sequence
 
 import torch
@@ -77,7 +77,7 @@ from .activations import ACTIVATIONS, member, traced_modules, traced_shifted
 from .assumptions import IN_BATCH_SCORES, LOADED_COMPARISON_SDS, Stated, structural_depth, traced_power_law
 from .buffers import BufferFamily
 from .errors import DerivationError, FrontendError, UnsupportedMeasurementError
-from .forward_check import REMEDY, Fold, Law, Rounded, TracedForward, check, entries, rounds_power_law
+from .forward_check import REMEDY, Fold, Law, Rounded, TracedForward, check, entries, qualified, rounds_power_law
 from .exponents import ONE, Envelope, Mono
 from .fused_reference import op_roles, operand_role, usable_roles
 from .fx_ops import (ACTIVATION_FUNCTIONS, ACTIVATION_METHODS, ARITHMETIC, IDENTITY_METHODS, SUBTRACTIONS, VALUE_FREE,
@@ -840,20 +840,20 @@ class Traced:
         """Raise unless ``model``'s forward is the traced graph at ``scale``, before setup changes it: the same FX
         operations and wiring, every registered block run once (`forward_check.check`), and every value the trace's
         builder consumes continuing the probes' power laws on the target folded to one block per stack
-        (`_check_folds`). Traced on a copy (`_isolated`); repeated only when the target's operations, literals, buffers
-        or scale change."""
+        (`_check_folds`). Traced on a copy (`_isolated`); repeated when the model's own state (`_forward_state`) or
+        the scale changes, not when only a global its forward reads does."""
         if self.forward is None:
             raise FrontendError("this Traced records no traced forward to check a target against: trace the model")
         self.ratios(scale, set(self.stacks.values()))
+        key = (tuple(sorted(scale.items())), _forward_state(model))
+        if self.checked.get(model) == key:
+            return
         isolated = _isolated(model)
         with _fixed_rng(0), torch.inference_mode(False), torch.enable_grad():   # grad mode as the probes traced
             inputs = self.forward.example(isolated)
             gm = _symbolic_trace(isolated, inputs, use_export=self.forward.use_export)
         block_of = functools.partial(node_block, self.stack_outside)
         target = entries(gm, block_of, self._unstacked_name)
-        key = (tuple(sorted(scale.items())), tuple(target), _state_digest(isolated))
-        if self.checked.get(model) == key:
-            return
 
         def refuse(problem: str):
             raise FrontendError(f"at {dict(scale)}, the target's forward is not the traced graph: {problem}; {REMEDY}")
@@ -923,6 +923,11 @@ class Traced:
 
         graph, env, root = fx.Graph(), {}, {}
         index = {node: k for k, node in enumerate(nodes)}
+
+        def read(node):
+            k = index[node]
+            return env[entering.get(k, alias.get(k, k))]
+
         for position, base in enumerate(self.forward.entries):
             node = nodes[realized[position]]
             if node.op in ("call_module", "get_attr"):
@@ -930,11 +935,12 @@ class Traced:
                 name = base.target
             else:
                 name = node.target
-            read = lambda m: env[entering.get(index[m], alias.get(index[m], index[m]))]  # noqa: E731
             new = graph.create_node(node.op, name, fx.map_arg(node.args, read), fx.map_arg(node.kwargs, read),
                                     name=base.name, type_expr=node.type)
-            new.meta = {**node.meta, "nn_module_stack": {key: (rename(path), kind) for key, (path, kind)
-                                                         in node.meta.get("nn_module_stack", {}).items()}}
+            new.meta = dict(node.meta)
+            if "nn_module_stack" in node.meta:
+                new.meta["nn_module_stack"] = {key: (rename(path), kind)
+                                               for key, (path, kind) in node.meta["nn_module_stack"].items()}
             env[realized[position]] = new
         return fx.GraphModule(copy.deepcopy(root, memo), graph)
 
@@ -2113,9 +2119,69 @@ def _state_digest(model: nn.Module) -> bytes:
         digest.update(repr((name, buffer.dtype, tuple(buffer.shape))).encode())
         if buffer.device.type != "meta":
             digest.update(buffer.detach().cpu().contiguous().reshape(-1).view(torch.uint8).numpy().tobytes())
-    for name, parameter in model.named_parameters(remove_duplicate=False):
-        digest.update(repr((name, parameter.dtype, tuple(parameter.shape), parameter.requires_grad)).encode())
+    parameters = {original_parameter_name(name): (parameter.dtype, tuple(parameter.shape), parameter.requires_grad)
+                  for name, parameter in model.named_parameters(remove_duplicate=False)}
+    digest.update(repr(sorted(parameters.items())).encode())
     return digest.digest()
+
+
+_MODULE_REGISTRIES = frozenset(vars(nn.Module())) - {"training", "_forward_hooks", "_forward_pre_hooks"}
+
+
+def _forward_state(model: nn.Module) -> bytes:
+    """Bytes equal when ``model``'s forward-relevant state is: each module's class and attributes (functions by code,
+    constants and closure), hooks, buffer values and parameter dtypes, shapes and grad flags, without setup's own
+    multipliers (`_isolated`). A state this cannot encode stably reads as changed."""
+    digest = hashlib.sha256()
+    for path, module in model.named_modules(remove_duplicate=False):
+        if "parametrizations" in path.split("."):
+            continue
+        state = {key: value for key, value in vars(module).items() if key not in _MODULE_REGISTRIES}
+        for hooks in ("_forward_hooks", "_forward_pre_hooks"):
+            state[hooks] = [hook for hook in state[hooks].values() if not isinstance(hook, _FactorHook)]
+        if parametrize.is_parametrized(module):
+            state["parametrizations"] = {name: [_encoded(step) if not isinstance(step, _Scale) else "scale"
+                                                for step in steps] for name, steps in module.parametrizations.items()}
+        digest.update(repr((path, qualified(parametrize.type_before_parametrizations(module)),
+                            _encoded(state))).encode())
+    digest.update(_state_digest(model))
+    return digest.digest()
+
+
+def _encoded(value, seen: frozenset = frozenset()):
+    """``value`` as nested builtins equal for equal states (`_forward_state`)."""
+    if value is None or isinstance(value, (bool, int, float, complex, str, bytes, enum.Enum, torch.dtype,
+                                           torch.device)):
+        return type(value).__qualname__, repr(value)
+    if id(value) in seen:
+        return "cycle"
+    seen = seen | {id(value)}
+    if isinstance(value, torch.Tensor):
+        return "tensor", value.dtype, tuple(value.shape), hashlib.sha256(
+            value.detach().cpu().contiguous().reshape(-1).view(torch.uint8).numpy().tobytes()).hexdigest()
+    if isinstance(value, nn.Module):
+        return "module", qualified(type(value))
+    if isinstance(value, (tuple, list)):
+        return type(value).__qualname__, tuple(_encoded(item, seen) for item in value)
+    if isinstance(value, (set, frozenset)):
+        return type(value).__qualname__, tuple(sorted(repr(_encoded(item, seen)) for item in value))
+    if isinstance(value, dict):
+        return "dict", tuple((repr(key), _encoded(item, seen)) for key, item in value.items())
+    if inspect.ismethod(value):
+        return "method", _encoded(value.__func__, seen), qualified(type(value.__self__))
+    if isinstance(value, CodeType):
+        return "code", value.co_code, _encoded(value.co_consts, seen)
+    if inspect.isfunction(value):
+        return ("function", qualified(value), _encoded(value.__code__, seen), _encoded(value.__defaults__, seen),
+                _encoded(value.__kwdefaults__, seen),
+                _encoded([cell.cell_contents for cell in value.__closure__ or ()], seen))
+    if isinstance(value, type) or callable(value) and not hasattr(value, "__dict__"):
+        return "callable", qualified(value)
+    if isinstance(value, functools.partial):
+        return "partial", _encoded((value.func, value.args, value.keywords), seen)
+    if hasattr(value, "__dict__"):
+        return qualified(type(value)), _encoded(vars(value), seen)
+    return qualified(type(value)), repr(value)
 
 
 def _fetch(root, target: str):

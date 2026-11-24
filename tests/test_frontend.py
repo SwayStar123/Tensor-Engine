@@ -1698,6 +1698,7 @@ def test_scalar_lerp_executes_with_outputs_gradients_and_generated_group(stored_
 
     d = derive(traced.graph)
     rules = parameterize(d, ADAM)
+    model = Blend(4)        # the example's dtype: setup runs the target's forward on it
     runtime = generate(traced, model, rules, {"width": 4}, 1e-3, 1e-8,
                        premises=coefficient_premises(d), numeric_scales={}, base_betas=(0.9, 0.99)).load()
     group = next(group for group in runtime["param_groups"](model) if group["name"] == "weight")

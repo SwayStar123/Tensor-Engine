@@ -127,7 +127,7 @@ class Fold:
     streams: Mapping[tuple[str, str], int]
 
 
-def _qualified(value) -> str:
+def qualified(value) -> str:
     if isinstance(value, (torch.dtype, torch.device, torch.layout, torch.memory_format)) or value is Ellipsis:
         return repr(value)
     name = getattr(value, "__qualname__", None)
@@ -139,7 +139,7 @@ def _configuration(gm: fx.GraphModule, node) -> Any:
     buffer its value."""
     if node.op == "call_module":
         module = gm.get_submodule(node.target)
-        return (_qualified(parametrize.type_before_parametrizations(module)),
+        return (qualified(parametrize.type_before_parametrizations(module)),
                 tuple(sorted((key, value) for key, value in vars(module).items()
                              if not key.startswith("_") and key != "training")))
     if node.op == "get_attr":
@@ -171,7 +171,7 @@ def entries(gm: fx.GraphModule, block_of: Callable, rename: Callable[[str], str]
                 return "dict", tuple((key, form(item)) for key, item in value.items())
             if isinstance(value, slice):
                 return "slice", form(value.start), form(value.stop), form(value.step)
-            return value if value is None or isinstance(value, (bool, str)) else _qualified(value)
+            return value if value is None or isinstance(value, (bool, str)) else qualified(value)
 
         target = node.target if isinstance(node.target, str) else _get_qualified_name(node.target)
         if node.op in ("call_module", "get_attr"):
