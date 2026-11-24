@@ -8357,7 +8357,8 @@ def _depth_sums(graph: Graph, a: Assumptions, found: list[tuple[Block, Iterable[
         grown = Coherence.ALIGNED if Coherence.ALIGNED in hows else hows.pop()
         depth = primitives.of(start).stream_depth(start)
         for key in keys:
-            out[key] = rules.sum_gains(depth, Coherence.INDEPENDENT if built is not None and key not in built else grown)
+            how = Coherence.INDEPENDENT if built is not None and key not in built else grown
+            out[key] = rules.sum_gains(depth, how)
     return out
 
 
