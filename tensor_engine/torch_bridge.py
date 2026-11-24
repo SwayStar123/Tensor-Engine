@@ -6,10 +6,13 @@ with ratios such as ``{"width": width / base_width}``.
 """
 from __future__ import annotations
 
+from fractions import Fraction
 from typing import Callable, Collection, Mapping
 
 import torch
 
+from . import certified
+from .exponents import Envelope, Mono
 from .graph import Graph, Param
 from .parameterization import Rule, rule_for
 from .assumptions import MOVING_BETA_STEP_BOUND
@@ -68,20 +71,22 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
         if clock and not on_run_clock and clock != [clock_bound_record(tuple(base_betas), base_eps)]:
             raise ValueError(f"{name}: its rule's moving-beta step bound was decided at other betas or eps "
                              f"({clock[0].reason}) than the groups' base_betas {base_betas} and base_eps {base_eps}")
-        group = {"params": [p], "name": key, "lr": base_lr * rule.lr.value(ratios)}
+        group = {"params": [p], "name": key, "lr": rule.lr.value(ratios, base_lr)}
         beta_factors = (rule.one_minus_beta1, rule.one_minus_beta2)
         if any(factor is None for factor in beta_factors):
             raise DerivationError(f"{name}: trainable parameter has no beta clock rule")
-        betas = tuple(1 - (1 - beta) * factor.value(ratios)
-                      for beta, factor in zip(base_betas, beta_factors))
-        invalid = [(index, beta) for index, beta in enumerate(betas, 1) if beta < 0 or beta >= 1]
+        steps = [None if beta >= 1 else _Step(factor, ratios, 1 - Fraction(beta))
+                 for beta, factor in zip(base_betas, beta_factors)]
+        betas = tuple(beta if step is None else step.beta() for beta, step in zip(base_betas, steps))
+        invalid = [(index, beta) for index, (beta, step) in enumerate(zip(betas, steps), 1)
+                   if step is None or step.exceeds(1) or beta >= 1]     # exactly < 0, or rendered as 1
         if invalid:
             index, beta = invalid[0]
             raise DerivationError(f"{name}: rendered beta{index}={beta} is outside [0, 1)")
         if on_run_clock and not rule.one_minus_beta1 == rule.one_minus_beta2 == H:     # c_i fixed only on B/D
             raise DerivationError(f"{name}: its rule's moving-beta step bound ({clock[0].reason}) needs both beta "
                                   f"clocks on the run's step clock {H}, got {beta_factors}")
-        if on_run_clock and min(betas) < 0.5:      # `adam_horizon_bound` needs c_i h <= 1/2 at this size
+        if on_run_clock and any(step.exceeds(Fraction(1, 2)) for step in steps):      # `adam_horizon_bound` needs c_i h <= 1/2 at this size
             raise DerivationError(f"{name}: its rule's moving-beta step bound ({clock[0].reason}) needs rendered betas "
                                   f">= 1/2, got {betas}")
         group["betas"] = betas
@@ -89,9 +94,9 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
             group["verification"] = {c: v.level.value for c, v in rule.verification.items()
                                      if c not in ("multiplier", "init_std")}
         if rule.eps is not None:
-            group["eps"] = base_eps * rule.eps.value(ratios)
+            group["eps"] = rule.eps.value(ratios, base_eps)
         no_decay = base_weight_decay is None or rule.weight_decay is None
-        group["weight_decay"] = 0.0 if no_decay else base_weight_decay * rule.weight_decay.value(ratios)
+        group["weight_decay"] = 0.0 if no_decay else rule.weight_decay.value(ratios, base_weight_decay)
         if base_weight_decay is not None:
             group["gradient_coupled_l2"] = rule.gradient_coupled_l2
         if optimizer is not None:
@@ -110,6 +115,23 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
                 group["member_shape"] = member_shapes[name]
         groups.append(group)
     return groups
+
+
+class _Step:
+    """A beta clock's step 1 - beta = (1 - base beta) times its factor at the ratios, an envelope as a max of mins."""
+
+    def __init__(self, factor: Mono | Envelope, ratios: Mapping[str, float], scale: Fraction):
+        groups = factor.groups if isinstance(factor, Envelope) else ((factor,),)
+        self.groups = [[m.terms(ratios, scale) for m in group] for group in groups]
+
+    def beta(self) -> float:
+        """1 - step rounded once (rounding is monotone, so the extremes of the rounded pieces are exact)."""
+        return min(max(certified.one_minus(terms) for terms in group) for group in self.groups)
+
+    def exceeds(self, level: Fraction) -> bool:
+        """step > ``level``, decided exactly."""
+        return any(all(certified.sign_of_log([*terms, (1 / Fraction(level), Fraction(1))]) > 0 for terms in group)
+                   for group in self.groups)
 
 
 def _stored_update_config(optimizer, param: Param, geometry: ParamGeometry, side: str, transposed: bool) -> dict:

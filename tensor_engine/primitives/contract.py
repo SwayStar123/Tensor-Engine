@@ -3,10 +3,11 @@ attention scores); the ``factor`` is fused, as in attention kernels."""
 from __future__ import annotations
 
 import math
+from fractions import Fraction
 
 import numpy as np
 
-from .. import measurable, provenance, rulelang, rules
+from .. import certified, measurable, provenance, rulelang, rules
 from ..assumptions import (CONTRACT_FORWARD_MOMENTS, CONTRACT_FORWARD_PRODUCT_LAW, PRODUCT_CHANGE_MOMENTS,
                            TRAINED_GAIN_READING, Coherence, Stated)
 from ..claims import KEY_POSITION_NULL
@@ -288,7 +289,7 @@ class Contract(Primitive):
 
     def base_factor(self, op, value, ctx):
         """Unit scaling's base value: 1/sqrt(size summed over), so a product of unit entries stays unit (CLT)."""
-        return value / math.sqrt(math.prod(ctx.base_size(d) for d in op.attrs["over"]))
+        return certified.times(value, [(Fraction(math.prod(ctx.base_size(d) for d in op.attrs["over"])), Fraction(-1, 2))])
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
