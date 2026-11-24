@@ -11,7 +11,7 @@ import:
 
     from tensor_engine.codegen import generate
     code = generate(traced, model, rules, scale={"width": 1024}, base_lr=3e-3, base_eps=1e-8, base_betas=(0.9, 0.99),
-                    factors=derivation.factors, premises=coefficient_premises(derivation),
+                    reference=traced.bases, factors=derivation.factors, premises=coefficient_premises(derivation),
                     numeric_scales=derivation.numeric_scales)
     code.write("mup_rules.py")
 
@@ -19,7 +19,7 @@ import:
     import mup_rules
     mup_rules.init_(model)                      # = traced.init_(model, rules, {"width": 1024})
     groups = mup_rules.param_groups(model)       # = traced.param_groups(model, rules, {"width": 1024}, 3e-3, 1e-8,
-                                                 #                       base_betas=(0.9, 0.99))
+                                                 #       base_betas=(0.9, 0.99), reference=traced.bases)
     mup_rules.apply_multipliers(model)           # gauge multipliers and free-module factors
     opt = torch.optim.AdamW(groups)
 
@@ -39,7 +39,7 @@ import torch.nn as nn
 
 from .assumptions import MAXIMALITY_UNCHECKED, Stated
 from .errors import DerivationError, UnsupportedMeasurementError
-from .exponents import Envelope, Mono
+from .exponents import Envelope, Mono, moved
 from .frontend import original_parameter_name
 from .init_law import InitLaw, plan_stated, stated
 from .parameterization import Rule, rule_for, unit_stated, unreached_stated
@@ -232,10 +232,11 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
         raise UnsupportedMeasurementError("codegen supports only plain per-group lr/eps/weight_decay optimizers, but "
                                           f"{unsupported} are updated by an engine transform or sphere: use "
                                           "EngineOptimizer")
+    ratios = traced.ratios(scale, traced._axes(rules, ("init_std", "lr", "eps", "weight_decay",
+                                                       "one_minus_beta1", "one_minus_beta2", "multiplier")))
+    init = traced.init_plan(model, rules, scale, init_law)
+
     factors = dict(factors or {})
-    multiplied = traced.coefficients(rules, ("multiplier",)) | factors
-    traced.check_reference(reference, multiplied)
-    ratios = traced.ratios(scale, {axis for c in multiplied.values() for axis in c.axes})
     reached = traced.reached
     markers = [name for name in traced.multiplier_names if name in reached.tensors]
     missing = [name for name in markers if name not in factors]
@@ -244,8 +245,8 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
     missing = [name for name in traced.free_modules if name in reached.tensors and name not in factors]
     if missing:
         raise ValueError(f"the model has free modules {missing}: pass the derivation's factors")
-    init = traced.init_plan(model, rules, scale, init_law, reference=reference)
-    multipliers = {name: factors[name].value(ratios) for name in markers}
+    marker_ratios = traced.ratios(scale, {axis for factor in factors.values() for axis in factor.axes})
+    multipliers = {name: moved(factors[name], marker_ratios, name) for name in markers}
     modules = dict(model.named_modules())
     free = {}
     for name, factor in factors.items():
@@ -254,7 +255,7 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
         if name not in modules:
             raise ValueError(f"derived factor {name!r} names no module of the model: "
                              "codegen applies factors to modules")
-        free[name] = factor.value(ratios)
+        free[name] = moved(factor, ratios, name)
 
     groups = [{k: v for k, v in group.items() if k != "params"}
               for group in traced.param_groups(model, rules, scale, base_lr, base_eps,
@@ -289,7 +290,7 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
     numeric_constants = {}
     for (output, attribute), (scale, reason) in numeric_scales.items():
         numeric_constants[f"{output}.{attribute}"] = {
-            "value": ops[output].attrs[attribute] * scale.value(ratios),
+            "value": ops[output].attrs[attribute] * moved(scale, ratios, f"{output}.{attribute}"),
             "scale": str(scale),
             "reason": reason,
         }

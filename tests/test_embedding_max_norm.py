@@ -125,8 +125,7 @@ def test_a_gauge_multiplier_on_a_balled_table_rejects_on_the_users_module(genera
                      numeric_scales={}, base_betas=(0.9, 0.99), derivation=derivation, seq_len=TOKENS.shape[1],
                      reference=traced.bases)
         else:
-            traced.apply_multipliers(model, rules, {"width": 64}, derivation=derivation, seq_len=TOKENS.shape[1],
-                                     reference=traced.bases)
+            traced.apply_multipliers(model, rules, {"width": 64}, derivation=derivation, seq_len=TOKENS.shape[1])
     assert not parametrize.is_parametrized(model.embed) and not parametrize.is_parametrized(model.head)
 
 

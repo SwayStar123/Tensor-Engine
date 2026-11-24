@@ -55,8 +55,7 @@ def init_draws(cfg):
     model = arms.construct(cfg, fast=False, indexer_loss=cfg.arch == "deepseek")
     info = arms.initialize(cfg, model)
     if cfg.arm == "engine":
-        plan = {name: (kind, value) for name, kind, value in traced.init_plan(model, rules, arms.target_scale(cfg),
-                                                                              reference=traced.bases)}
+        plan = {name: (kind, value) for name, kind, value in traced.init_plan(model, rules, arms.target_scale(cfg))}
     draws = []
     for stored, parameter in model.named_parameters():
         name = original_parameter_name(stored)

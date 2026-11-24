@@ -110,10 +110,10 @@ def step_over_margin(forward, delta, axis: str) -> float:
 def built(traced, derivation, rules, scale: dict, seed: int, base_lr: float, top: int = TOP):
     torch.manual_seed(seed)
     model = MoE(scale["width"], top)
-    traced.init_(model, rules, scale, reference=traced.bases)
+    traced.init_(model, rules, scale)
     groups = traced.param_groups(model, rules, scale, base_lr=base_lr, base_eps=1e-8, base_betas=BETAS,
                                  optimizer=ADAM, reference=traced.bases)
-    traced.apply_multipliers(model, rules, scale, factors=derivation.factors, reference=traced.bases)
+    traced.apply_multipliers(model, rules, scale, factors=derivation.factors)
     return model, EngineOptimizer(groups)
 
 

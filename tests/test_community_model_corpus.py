@@ -522,7 +522,7 @@ def test_tied_head_resolves_through_every_setup_entry(name):
     head_name = "model.lm_head.weight"
     assert aliases[head_name] is embedding
     assert traced.engine_name(head_name) == traced.engine_name(embedding_name) == embedding_name
-    traced.init_(model, rules, scale, reference=traced.bases)
+    traced.init_(model, rules, scale)
     groups = traced.param_groups(model, rules, scale, 1e-3, 1e-8, base_betas=(0.9, 0.99), reference=traced.bases)
     assert [group["name"] for group in groups] == list(parameters)
     for group in groups:
@@ -532,7 +532,7 @@ def test_tied_head_resolves_through_every_setup_entry(name):
                                  premises=coefficient_premises(derivation), numeric_scales=derivation.numeric_scales,
                                  reference=traced.bases)
     assert [group["name"] for group in generated.groups] == list(parameters)
-    traced.apply_multipliers(model, rules, scale, reference=traced.bases)
+    traced.apply_multipliers(model, rules, scale)
 
 
 @pytest.mark.slow

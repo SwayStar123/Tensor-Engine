@@ -55,8 +55,7 @@ def _check(traced, build, rules, width, base_lr, base_eps, depths=None, factors=
 
     # init: the same tensors, bit for bit (same RNG calls in the same order)
     told = []
-    engine = _states_after(lambda m: told.extend(traced.init_(m, rules, {"width": width, **depths}, init_law,
-                                                              reference=traced.bases)),
+    engine = _states_after(lambda m: told.extend(traced.init_(m, rules, {"width": width, **depths}, init_law)),
                            model, 0)
     factored = tuple(s for s in dict.fromkeys(s for name in (*code.multipliers, *code.factors) for s in premises[name])
                      if s not in told)
@@ -87,7 +86,7 @@ def _check(traced, build, rules, width, base_lr, base_eps, depths=None, factors=
     # multipliers: the values Traced.set_multipliers would set
     if traced.multiplier_names:
         _MULTIPLIERS.clear()
-        traced.set_multipliers(factors, {"width": width, **depths}, reference=traced.bases)
+        traced.set_multipliers(factors, {"width": width, **depths})
         engine_values = dict(_MULTIPLIERS)
         _MULTIPLIERS.clear()
         generated["set_multipliers"]()
@@ -116,8 +115,7 @@ def test_readme_mlp():
     code = _check(traced, lambda: MLP(1024), rules, 1024, base_lr=3e-3, base_eps=1e-8,
                   premises=coefficient_premises(d), numeric_scales=d.numeric_scales)
     assert code.load()["QUALIFIED_BY"] == {}       # jointly checked: no premise
-    kinds = {s.name for s in traced.init_(MLP(1024), rules, {"width": 1024},
-                                          reference=traced.bases)} | {s.name for s in code.stated}
+    kinds = {s.name for s in traced.init_(MLP(1024), rules, {"width": 1024})} | {s.name for s in code.stated}
     assert not kinds & set(QUALIFYING_KINDS)
 
 
@@ -144,8 +142,7 @@ def test_unchecked_joint_optimality_qualifies_the_generated_coefficients(monkeyp
                for premises in kept.values())
     assert f"premises qualifying its coefficients above\n# ({MAXIMALITY_UNCHECKED})" in code.source()
     # and what a user calling init_ (or reading Generated.stated) is told the coefficients rest on
-    premises = [s for s in traced.init_(MLP(1024), rules, {"width": 1024},
-                                        reference=traced.bases) if s.name in QUALIFYING_KINDS]
+    premises = [s for s in traced.init_(MLP(1024), rules, {"width": 1024}) if s.name in QUALIFYING_KINDS]
     assert len(premises) == len(set(premises)) == len(rules)      # one per parameter, each once
     assert set(premises) == {s for r in rules.values() for s in r.qualified_by}
     assert all("injected" in s.statement for s in premises)
@@ -220,13 +217,13 @@ def test_generated_setup_sliding_attention_changed_extent_values_and_gradients(f
     eager = build(**target)
     generated = build(**target)
     torch.manual_seed(123)
-    traced.init_(eager, rules, target, reference=traced.bases)
+    traced.init_(eager, rules, target)
     torch.manual_seed(123)
     runtime = generate(traced, generated, rules, target, 1e-3, 1e-8,
                        premises=coefficient_premises(d), numeric_scales={}, base_betas=(0.9, 0.99),
                        reference=traced.bases).load()
     runtime["init_"](generated)
-    traced.apply_multipliers(eager, rules, target, reference=traced.bases)
+    traced.apply_multipliers(eager, rules, target)
     runtime["apply_multipliers"](generated)
 
     eager_inputs = tuple(value.requires_grad_() for value in example(16, 24, 32))
@@ -277,10 +274,10 @@ def test_gauges_have_the_same_forward_and_first_update_in_frontend_and_codegen(b
             groups = runtime["param_groups"](model)
             runtime["apply_multipliers"](model)
         else:
-            traced.init_(model, rules, {"width": width}, reference=traced.bases)
+            traced.init_(model, rules, {"width": width})
             groups = traced.param_groups(model, rules, {"width": width}, 2e-3, 1e-8, base_betas=(0.9, 0.99),
                                          reference=traced.bases)
-            traced.apply_multipliers(model, rules, {"width": width}, **unit, reference=traced.bases)
+            traced.apply_multipliers(model, rules, {"width": width}, **unit)
         return model, torch.optim.Adam(groups)
 
     models = [prepared(False), prepared(True)]
@@ -386,11 +383,11 @@ def test_setup_operations_work_in_every_order_and_apply_only_once(generated):
         operations = ({"init": lambda: runtime["init_"](model),
                        "groups": lambda: runtime["param_groups"](model),
                        "apply": lambda: runtime["apply_multipliers"](model)} if generated else
-                      {"init": lambda: traced.init_(model, rules, {"width": 128}, reference=traced.bases),
+                      {"init": lambda: traced.init_(model, rules, {"width": 128}),
                        "groups": lambda: traced.param_groups(model, rules, {"width": 128}, 1e-3, 1e-8,
                                                              base_betas=(0.9, 0.99), reference=traced.bases),
                        "apply": lambda: traced.apply_multipliers(model, rules, {"width": 128}, derivation=d,
-                                                                 seq_len=1, reference=traced.bases)})
+                                                                 seq_len=1)})
         for operation in order:
             operations[operation]()
         with pytest.raises(ValueError, match="apply multipliers only once"):
@@ -422,7 +419,7 @@ def test_pretrained_checkpoint_rejects_a_nonunit_multiplier(generated):
                      premises=coefficient_premises(d), numeric_scales={}, base_betas=(0.9, 0.99), derivation=d,
                      seq_len=1, reference=traced.bases)
         else:
-            traced.apply_multipliers(model, rules, {"width": 64}, derivation=d, seq_len=1, reference=traced.bases)
+            traced.apply_multipliers(model, rules, {"width": 64}, derivation=d, seq_len=1)
 
 
 class FrozenZeroBias(torch.nn.Module):
@@ -467,7 +464,7 @@ def test_tied_parameter_uses_share_one_original_and_one_multiplier_each():
     rules = parameterize(d, ADAM, gauge=UnitInit())
     model = TiedHidden(128)
     expected = traced.parameter_multipliers(model, rules, traced.ratios({"width": 128}), d, 1)
-    traced.apply_multipliers(model, rules, {"width": 128}, derivation=d, seq_len=1, reference=traced.bases)
+    traced.apply_multipliers(model, rules, {"width": 128}, derivation=d, seq_len=1)
     embedding = model.a.parametrizations.weight
     head = model.b.parametrizations.weight
     assert len(embedding) == len(head) == 1
@@ -482,7 +479,7 @@ def test_codegen_accepts_an_already_parametrized_model_and_uses_original_names()
     d = derive(traced.graph)
     rules = parameterize(d, ADAM, gauge=UnitInit())
     model = MLP(128)
-    traced.apply_multipliers(model, rules, {"width": 128}, derivation=d, seq_len=1, reference=traced.bases)
+    traced.apply_multipliers(model, rules, {"width": 128}, derivation=d, seq_len=1)
     generated = generate(traced, model, rules, {"width": 128}, 1e-3, 1e-8,
                          premises=coefficient_premises(d), numeric_scales={}, base_betas=(0.9, 0.99), derivation=d,
                          seq_len=1, reference=traced.bases)
@@ -554,7 +551,7 @@ def test_bad_late_parameter_leaves_setup_atomic(generated, bad_kind):
                    for m in model.modules() if m is not model.gain)
     else:
         with pytest.raises(FrontendError, match="unit multiplier"):
-            traced.apply_multipliers(model, rules, {"width": 64}, reference=traced.bases)
+            traced.apply_multipliers(model, rules, {"width": 64})
         assert all(not torch.nn.utils.parametrize.is_parametrized(m) for m in model.modules())
 
 
@@ -571,8 +568,7 @@ def test_unknown_factor_leaves_setup_atomic(generated):
         runtime["FACTORS"]["missing"] = 2.0
         apply = lambda: runtime["apply_multipliers"](model)
     else:
-        apply = lambda: traced.apply_multipliers(model, rules, {"width": 64}, factors={"missing": Mono()},
-                                                 reference=traced.bases)
+        apply = lambda: traced.apply_multipliers(model, rules, {"width": 64}, factors={"missing": Mono()})
     with pytest.raises((ValueError, KeyError), match="missing"):
         apply()
     assert all(not torch.nn.utils.parametrize.is_parametrized(m) for m in model.modules())
@@ -584,7 +580,7 @@ def test_constant_map_assumption_and_initialization_survive_randomized_model():
     model = MappedGain(64)
     with torch.no_grad():
         model.g.normal_()
-    assert ("g", "const", 1.0) in traced.init_plan(model, rules, {"width": 64}, reference=traced.bases)
+    assert ("g", "const", 1.0) in traced.init_plan(model, rules, {"width": 64})
     code = generate(traced, model, rules, {"width": 64}, 1e-3, 1e-8, premises=coefficient_premises(derivation),
                     numeric_scales={}, base_betas=(0.9, 0.99), reference=traced.bases)
     assert ("g", "const", 1.0) in code.init
@@ -693,7 +689,7 @@ def test_every_premise_reaches_every_coefficient_s_consumers(monkeypatch, origin
     assert {s for s in code.stated if "injected" in s.statement} == noted
     assert all(premise in rules[owner].assumes for owner in owners if owner in rules for premise in injected[owner])
     # init_ renders the parameters' coefficients only (a factor is applied by `apply_multipliers`)
-    told = traced.init_(_Kinds(64), rules, {"width": 64}, reference=traced.bases)
+    told = traced.init_(_Kinds(64), rules, {"width": 64})
     assert {s for s in told if "injected" in s.statement} == {injected[owner][0] for owner in owners if owner in rules}
     with pytest.raises(ValueError, match=r"have no premises"):
         generate(traced, _Kinds(64), rules, {"width": 64}, 1e-3, 1e-8, factors=d.factors,
@@ -778,5 +774,5 @@ def test_a_multiplier_marker_in_a_dead_branch_needs_no_factor():
                     numeric_scales=d.numeric_scales,
                     base_betas=(0.9, 0.99), reference=traced.bases)
     assert set(code.multipliers) == {"live_marker"}
-    traced.set_multipliers(d.factors, scale, reference=traced.bases)
-    traced.apply_multipliers(model, rules, scale, d.factors, reference=traced.bases)
+    traced.set_multipliers(d.factors, scale)
+    traced.apply_multipliers(model, rules, scale, d.factors)

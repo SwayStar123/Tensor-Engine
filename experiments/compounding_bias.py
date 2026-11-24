@@ -177,7 +177,7 @@ def update_run(seed: int, width: int, arm: str, steps: int, short: int, lr: floa
     sum(realised sign(dW)) / sum |dW|; the held-out loss after ``steps``."""
     torch.manual_seed(seed)
     master = mlp(width)
-    traced.init_(master, rules, {"width": width}, reference=traced.bases)
+    traced.init_(master, rules, {"width": width})
     model = copy.deepcopy(master).bfloat16()
     with torch.no_grad():
         for pm, pb in zip(master.parameters(), model.parameters()):
@@ -230,7 +230,7 @@ def update():
     store, lr, short, steps = FORMAT_OF[torch.bfloat16], 1e-3, 20, 200
     torch.manual_seed(0)
     probe = mlp(64)
-    traced.init_(probe, rules, {"width": 64}, reference=traced.bases)
+    traced.init_(probe, rules, {"width": 64})
     x, y = teacher(0)(torch.Generator().manual_seed(0), 256)
     ((probe(x) - y) ** 2).mean().backward()
     w, g = probe.fc2.weight.detach(), probe.fc2.weight.grad
@@ -273,7 +273,7 @@ def flush():
             for seed in SEEDS:
                 torch.manual_seed(seed)
                 model = mlp(width)
-                traced.init_(model, rules, {"width": width}, reference=traced.bases)
+                traced.init_(model, rules, {"width": width})
                 model = model.half()
                 groups = traced.param_groups(model, rules, {"width": width}, 1e-3, base_eps=base_eps,
                                              base_betas=BETAS, reference=traced.bases)
@@ -320,7 +320,7 @@ def accumulate():
             for seed in SEEDS:
                 torch.manual_seed(seed)
                 model = mlp(256)
-                traced.init_(model, rules, {"width": 256}, reference=traced.bases)
+                traced.init_(model, rules, {"width": 256})
                 model = model.bfloat16()
                 gen, draw = torch.Generator().manual_seed(seed), teacher(seed)
                 batches = [draw(gen, 8)] * k if repeat else [draw(gen, 8) for _ in range(k)]
@@ -384,7 +384,7 @@ def train_run(seed: int, arm: str, width: int, steps: int, traced, rules):
     dtype, path, base_eps, bf16_states = ARMS[arm]
     torch.manual_seed(seed)
     model = mlp(width)
-    traced.init_(model, rules, {"width": width}, reference=traced.bases)
+    traced.init_(model, rules, {"width": width})
     model = model.to(dtype)
     groups = traced.param_groups(model, rules, {"width": width}, 3e-3, base_eps=base_eps, base_betas=BETAS,
                                  optimizer=ADAM if path == "engine" else None, reference=traced.bases)

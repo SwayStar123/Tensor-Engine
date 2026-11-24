@@ -417,11 +417,9 @@ def test_a_worker_retraces_the_same_engine_init_as_the_driver(toy):
     assert driver.base_init == worker.base_init
     model = ht.build_hdit(64, 128, 1, 1)
     scale = {"width_outer": 64, "width_mid": 128}
-    assert driver.init_plan(model, toy.rules, scale,
-                            reference=driver.bases) == worker.init_plan(model, toy.rules, scale, reference=worker.bases)
+    assert driver.init_plan(model, toy.rules, scale) == worker.init_plan(model, toy.rules, scale)
     rules, factors = pickle.loads(pickle.dumps((toy.rules, toy.factors)))               # what a worker receives
-    assert driver.init_plan(model, rules, scale,
-                            reference=driver.bases) == worker.init_plan(model, rules, scale, reference=worker.bases)
+    assert driver.init_plan(model, rules, scale) == worker.init_plan(model, rules, scale)
 
 
 def test_engine_groups_hold_the_rules_scaled_values_and_equal_the_base_values_at_the_proxy(toy):
@@ -454,15 +452,14 @@ def test_engine_arm_passes_the_derivations_factors_to_apply_multipliers(toy, mon
     seen = []
     original = type(setup.traced).apply_multipliers
 
-    def spy(self, net, rules, scale, factors=None, *, reference):
-        seen.append((rules, scale, factors, reference))
-        return original(self, net, rules, scale, factors=factors, reference=reference)
+    def spy(self, net, rules, scale, factors=None):
+        seen.append((rules, scale, factors))
+        return original(self, net, rules, scale, factors=factors)
 
     monkeypatch.setattr(type(setup.traced), "apply_multipliers", spy)
     ht.make_arm(TOY, "engine", (64, 128, 1, 1), -9.0, 1, setup)
-    [(rules, scale, factors, reference)] = seen
+    [(rules, scale, factors)] = seen
     assert factors is setup.factors and rules is setup.rules and scale == {"width_outer": 64, "width_mid": 128}
-    assert reference == {axis: v for axis, v in zip(ht.AXES, TOY.proxy) if axis in setup.traced.bases}
 
 
 def test_the_engine_arm_refuses_a_condition_that_moves_an_axis_it_did_not_trace(toy):

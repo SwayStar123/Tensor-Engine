@@ -304,7 +304,7 @@ def make_arm(task: Task, method: str, width: int, depth: int, seed: int, lr: flo
     preset = {"mup": "mup", "sp": None}.get(method, "hyperp")
     if preset is not None:
         traced, rules, geometry = engine(task.name, preset)
-        traced.init_(model, rules, {"width": width, **depths}, reference=traced.bases)
+        traced.init_(model, rules, {"width": width, **depths})
     if task.pretrained:
         load_pretrained(model, width, depth, allow_random_base)   # after init_: the base is the pretrained one
     if model_hook is not None:

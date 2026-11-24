@@ -45,7 +45,7 @@ def test_traced_module_trains_with_engine_optimizer_on_the_sphere(optimizer):
     t, rules = traced_gpt(optimizer)
     torch.manual_seed(0)
     model = GPT(64, n_layer=2)
-    t.init_(model, rules, {"width": 64, "depth": 2}, reference=t.bases)
+    t.init_(model, rules, {"width": 64, "depth": 2})
     groups = t.param_groups(model, rules, {"width": 64, "depth": 2}, 1e-2, 1e-8, optimizer=optimizer,
                             base_betas=(0.9, 0.99), reference=t.bases)
     assert {g["name"] for g in groups} == {name for name, _ in model.named_parameters()}
@@ -157,7 +157,7 @@ def test_per_row_sphere_keeps_each_stream_vector_norm(stacks):
     torch.manual_seed(0)
     model = GPT(64, n_layer=2, block_size=32)
     depths = {"depth": 2} if stacks else {}
-    t.init_(model, rules, {"width": 64, **depths}, reference=t.bases)
+    t.init_(model, rules, {"width": 64, **depths})
     groups = t.param_groups(model, rules, {"width": 64, **depths}, 1e-2, 1e-8, optimizer=ROW_SPHERE,
                             base_betas=(0.9, 0.99), reference=t.bases)
     params = dict(model.named_parameters())

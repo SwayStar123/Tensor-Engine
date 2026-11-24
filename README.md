@@ -94,7 +94,7 @@ class MLP(nn.Module):
         return self.head(torch.tanh(self.fc2(torch.tanh(self.fc1(x)))))
 
 example = lambda model: (torch.randn(2, 8),)
-traced = trace(MLP, example, widths=(4, 8), layouts={"x": "BF"})     # base width 4: the tuning proxy
+traced = trace(MLP, example, widths=(4, 8), layouts={"x": "BF"})
 derivation = derive_for(traced.graph, ADAM)
 rules = parameterize(derivation, ADAM)
 print(format_table(rules))                      # init std, multiplier, lr, eps, wd, betas per parameter
@@ -102,11 +102,10 @@ for assumption in derivation.stated:            # what the coefficients rest on
     print(f"{assumption.name}: {assumption.statement}")
 
 model, scale = MLP(64), {"width": 64}           # the target, built at its scale
-proxy = traced.bases                            # the build the base constants were tuned at
-traced.init_(model, rules, scale, reference=proxy)
-traced.apply_multipliers(model, rules, scale, factors=derivation.factors, reference=proxy)
+traced.init_(model, rules, scale)
+traced.apply_multipliers(model, rules, scale, factors=derivation.factors)
 optimizer = EngineOptimizer(traced.param_groups(model, rules, scale, base_lr=3e-3, base_eps=1e-8,
-                                                base_betas=(0.9, 0.99), optimizer=ADAM, reference=proxy))
+                                                base_betas=(0.9, 0.99), optimizer=ADAM, reference={"width": 8}))
 x, y = torch.randn(32, 8), torch.randn(32, 2)
 for _ in range(3):
     optimizer.zero_grad()
@@ -115,9 +114,14 @@ for _ in range(3):
 ```
 
 The base constants (`base_lr`, `base_eps`, ...) are the O(1) numbers the theory leaves open: tune them on a small
-model and reuse them at scale (section 3). **Trace at your tuning proxy.** A base constant is its value at the traced
-build; every setup call takes the build you tuned at as `reference`. A min/max envelope's branches have open relative
-constants, so setup refuses one that scales differently along an axis where `reference` is not the traced build.
+model and reuse them at scale (section 3). Each value has one anchor:
+- optimizer values (lr, eps, weight decay, betas) are the base constants at `reference`, the build they were tuned at:
+  `param_groups` returns base × F(scale) / F(reference);
+- init stds are the traced build's (each parameter's recorded init), gauge multipliers, derived factors and op
+  constants are 1 there: they move by F(scale) / F(traced build).
+
+An envelope (a min or max of power laws) moves by one factor only where every branch does; elsewhere its factor
+rests on the branches' relative constants, which the theory leaves open, and setup refuses it.
 
 ### 1. Export the coefficients
 
@@ -134,8 +138,7 @@ Every coefficient is an exact rational monomial or min/max envelope, zero initia
 provenance enabled, entries record observed single-toggle sensitivities; failed alternatives are reported separately;
 untoggleable primitive statements remain global. It intentionally omits O(1) constants
 such as the base learning rate: theory does not determine them. Record the optimizer and gauge beside the document.
-`load_rules` reconstructs the rules and their reference sizes (the traced build: tune there).
-Every rule carries its graph-derived data exposure
+`load_rules` reconstructs the rules and their reference sizes. Every rule carries its graph-derived data exposure
 (`Rule.exposure`, exported under `exposure`); a Muon rule also carries its input-capture certificate (`Rule.capture`,
 exported under `capture`). The derivation's issues and unmet desiderata are exported under `diagnostics`.
 
@@ -182,10 +185,10 @@ from tensor_engine import validate
 
 model = MLP(16)
 scale = {"width": 16}
-traced.init_(model, rules, scale, reference=proxy)
+traced.init_(model, rules, scale)
 groups = traced.param_groups(model, rules, scale, base_lr=3e-3, base_eps=1e-8, base_betas=(0.9, 0.99),
-                             base_weight_decay=0.01, reference=proxy)
-traced.apply_multipliers(model, rules, scale, factors=derivation.factors, reference=proxy)
+                             base_weight_decay=0.01, reference={"width": 8})
+traced.apply_multipliers(model, rules, scale, factors=derivation.factors)
 optimizer = torch.optim.AdamW(groups)
 checks = validate.module_conformance(
     MLP, example, traced, derivation, rules, ADAM,
@@ -256,13 +259,15 @@ assert reference.applicable and not reference.real
 train_x, train_y = torch.randn(8, 8), torch.randn(8, 2)
 base_weight_decay = 0.01
 
+proxy = {"width": 8}
+
 def fit(width, base_lr):
     torch.manual_seed(0)  # every candidate starts from the same initialization
     candidate = MLP(width)
-    traced.init_(candidate, rules, {"width": width}, reference=proxy)
+    traced.init_(candidate, rules, {"width": width})
     groups = traced.param_groups(candidate, rules, {"width": width}, base_lr=base_lr, base_eps=1e-8,
                                  base_betas=(0.9, 0.99), base_weight_decay=base_weight_decay, reference=proxy)
-    traced.apply_multipliers(candidate, rules, {"width": width}, factors=derivation.factors, reference=proxy)
+    traced.apply_multipliers(candidate, rules, {"width": width}, factors=derivation.factors)
     candidate_optimizer = torch.optim.AdamW(groups)
     for _ in range(3):
         candidate_optimizer.zero_grad()
@@ -273,7 +278,7 @@ def fit(width, base_lr):
         objective = (candidate(train_x) - train_y).square().mean()
     return float(objective), candidate
 
-# Tune only O(1) constants on the proxy, the traced build.
+# Tune only O(1) constants on the proxy.
 base_lrs = (1e-3, 3e-3)
 selected_base_lr = min(base_lrs, key=lambda lr: fit(proxy["width"], lr)[0])
 # Reuse that constant; the engine changes every width-dependent coefficient.
@@ -371,7 +376,7 @@ from tensor_engine import PRESETS, EngineOptimizer, derive_for
 geometry = PRESETS["hyperp"]
 rules = parameterize(derive_for(traced.graph, geometry.optimizer), geometry.optimizer, geometry.gauge)
 groups = traced.param_groups(model, rules, scale, base_lr=1.0, base_eps=1e-8, base_betas=(0.9, 0.99),
-                             optimizer=geometry.optimizer, reference=proxy)
+                             optimizer=geometry.optimizer, reference={"width": 8})
 opt = EngineOptimizer(groups)
 ```
 

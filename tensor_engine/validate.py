@@ -1299,8 +1299,8 @@ def _initialised(model, example: Callable, traced, d: Derivation, rules, scale: 
     """The user's ``model`` at ``scale`` initialised by ``rules`` with its multipliers set, and its example inputs."""
     set_multiplier_values({name: d.factors[name].value(traced.ratios(scale))
                            for name in traced.multiplier_names if name in d.graph.tensors})
-    traced.init_(model, rules, scale, init_law=init_law, reference=traced.bases)
-    traced.apply_multipliers(model, rules, scale, d.factors, reference=traced.bases)
+    traced.init_(model, rules, scale, init_law=init_law)
+    traced.apply_multipliers(model, rules, scale, d.factors)
     return model, tuple(x.to(device) if isinstance(x, torch.Tensor) else x for x in example(model))
 
 

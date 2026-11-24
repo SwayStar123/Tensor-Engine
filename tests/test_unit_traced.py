@@ -70,8 +70,8 @@ def _module(traced, d, rules, case):
     build, example, _, _, scale, seq_len = CASES[case]
     model = build(scale)
     torch.manual_seed(0)
-    stated = traced.init_(model, rules, scale, reference=traced.bases)
-    traced.apply_multipliers(model, rules, scale, d.factors, derivation=d, seq_len=seq_len, reference=traced.bases)
+    stated = traced.init_(model, rules, scale)
+    traced.apply_multipliers(model, rules, scale, d.factors, derivation=d, seq_len=seq_len)
     model.double()
     groups = traced.param_groups(model, rules, scale, LR, EPS, base_betas=BETAS, base_weight_decay=DECAY,
                                  reference=traced.bases)
@@ -112,8 +112,7 @@ def _compare(case, unit_execution=True):
     engine, engine_step, gm, recorded = _engine(traced, d, unit, model, inputs, case)
     scale = CASES[case][4]
     stds = [(value, stored_std(engine.first_use[traced.engine_name(name)], engine.ctx))
-            for name, kind, value in traced.init_plan(CASES[case][0](scale), rules, scale,
-                                                      reference=traced.bases) if kind != "zero"]
+            for name, kind, value in traced.init_plan(CASES[case][0](scale), rules, scale) if kind != "zero"]
     gap, module_out, engine_out = _gap(traced, model, engine, inputs, gm, recorded)
     torch.manual_seed(1)
     weights = [torch.randn_like(out) for out in module_out]
@@ -151,14 +150,13 @@ def test_unit_execution_refuses_what_graph_model_cannot_predict():
     d = derive_for(traced.graph, ADAM)
     rules = parameterize(d, ADAM, UnitInit())
     with pytest.raises(FirstStepRefused, match="fixed table statistics"):
-        traced.apply_multipliers(Llama(64), rules, {"width": 64}, d.factors, derivation=d, seq_len=32,
-                                 reference=traced.bases)
+        traced.apply_multipliers(Llama(64), rules, {"width": 64}, d.factors, derivation=d, seq_len=32)
 
 
 def test_unit_execution_needs_the_derivation_and_sequence_length():
     traced, d, rules = _traced("mlp")
     with pytest.raises(ValueError, match="pass the derivation and seq_len"):
-        traced.apply_multipliers(MLP(64), rules, {"width": 64}, d.factors, reference=traced.bases)
+        traced.apply_multipliers(MLP(64), rules, {"width": 64}, d.factors)
 
 
 class _SkipActivation(nn.Module):
@@ -193,5 +191,4 @@ def test_an_op_constant_that_does_not_move_exactly_is_refused(build, message):
     d = derive_for(traced.graph, ADAM)
     rules = parameterize(d, ADAM, UnitInit())
     with pytest.raises(DerivationError, match=message):
-        traced.apply_multipliers(build(64), rules, {"width": 64}, d.factors, derivation=d, seq_len=1,
-                                 reference=traced.bases)
+        traced.apply_multipliers(build(64), rules, {"width": 64}, d.factors, derivation=d, seq_len=1)

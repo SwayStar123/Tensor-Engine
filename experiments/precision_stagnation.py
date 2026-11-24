@@ -69,14 +69,14 @@ def _step(traced, rules, torch_optimizer, base_lr, width, seed, init, dtype):
     torch.manual_seed(init)
     model = MLP(width)
     scale = {"width": width}
-    traced.init_(model, rules, scale, reference={"width": WIDTHS[0]})
+    traced.init_(model, rules, scale)
     (model(x) - y).square().mean().backward()
     master = copy.deepcopy(model).double()
     for p, source in zip(master.parameters(), model.parameters()):
         p.grad = source.grad.double()
     before = {name: p.detach().clone() for name, p in master.named_parameters()}
     torch_optimizer(traced.param_groups(master, rules, scale, base_lr=base_lr, base_eps=1e-8,
-                                        base_betas=(0.9, 0.999), reference={"width": WIDTHS[0]}), foreach=False).step()
+                                        base_betas=(0.9, 0.999), reference=traced.bases), foreach=False).step()
     result = {}
     for name, p in master.named_parameters():
         step = p.detach() - before[name]

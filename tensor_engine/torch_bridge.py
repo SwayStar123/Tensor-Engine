@@ -17,13 +17,15 @@ from .sde import H, Undetermined, clock_bound_record, horizon_bound_record
 from .param_geometry import ParamGeometry, param_geometry
 from .roles import stream_sides
 from .errors import DerivationError
+from .exponents import Scale, moved
 
 
 def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], ratios: Mapping[str, float],
                  base_lr: float, base_eps: float | None = None, *, base_betas: tuple[float, float], optimizer=None,
                  graph: Graph | None = None, engine_name: Callable[[str], str] | None = None,
                  transposed: Collection[str] = (), base_weight_decay: float | None = None,
-                 member_shapes: Mapping[str, tuple[int, int]] | None = None) -> list[dict]:
+                 member_shapes: Mapping[str, tuple[int, int]] | None = None,
+                 evaluate: Callable[[Scale, Mapping[str, float], str], float] = moved) -> list[dict]:
     """One optimizer param group per trainable parameter (frozen ones, requires_grad=False or a frozen engine
     parameter, `Param.trainable`, get none), with its engine-scaled lr (and eps, for Adam-like optimizers:
     ``base_eps`` is required where the rule scales eps). With an engine ``optimizer`` descriptor, also how the
@@ -40,7 +42,8 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
     sphere), and 0 for every group if None (never the optimizer's own default): decay as torch.optim.AdamW and
     `EngineOptimizer` apply it, theta <- theta (1 - lr wd), as `codegen` renders.
     ``base_betas`` (required: every trainable group has beta clock rules) are rendered by scaling each complement,
-    ``1 - beta``, by its rule.
+    ``1 - beta``, by its rule. ``ratios``: each axis's size over the one the base values hold at; each coefficient the
+    groups read is taken by ``evaluate`` (`exponents.moved`: refused where an envelope's branches move apart).
     """
     if optimizer is not None and graph is None:
         raise ValueError("an optimizer descriptor needs the engine graph (parameter dims, stream sides); pass graph=...")
@@ -68,12 +71,12 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
         if clock and not on_run_clock and clock != [clock_bound_record(tuple(base_betas), base_eps)]:
             raise ValueError(f"{name}: its rule's moving-beta step bound was decided at other betas or eps "
                              f"({clock[0].reason}) than the groups' base_betas {base_betas} and base_eps {base_eps}")
-        group = {"params": [p], "name": key, "lr": base_lr * rule.lr.value(ratios)}
+        group = {"params": [p], "name": key, "lr": base_lr * evaluate(rule.lr, ratios, f"{name}.lr")}
         beta_factors = (rule.one_minus_beta1, rule.one_minus_beta2)
         if any(factor is None for factor in beta_factors):
             raise DerivationError(f"{name}: trainable parameter has no beta clock rule")
-        betas = tuple(1 - (1 - beta) * factor.value(ratios)
-                      for beta, factor in zip(base_betas, beta_factors))
+        betas = tuple(1 - (1 - beta) * evaluate(factor, ratios, f"{name}.one_minus_beta{index}")
+                      for index, (beta, factor) in enumerate(zip(base_betas, beta_factors), 1))
         invalid = [(index, beta) for index, beta in enumerate(betas, 1) if beta < 0 or beta >= 1]
         if invalid:
             index, beta = invalid[0]
@@ -89,9 +92,10 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
             group["verification"] = {c: v.level.value for c, v in rule.verification.items()
                                      if c not in ("multiplier", "init_std")}
         if rule.eps is not None:
-            group["eps"] = base_eps * rule.eps.value(ratios)
+            group["eps"] = base_eps * evaluate(rule.eps, ratios, f"{name}.eps")
         no_decay = base_weight_decay is None or rule.weight_decay is None
-        group["weight_decay"] = 0.0 if no_decay else base_weight_decay * rule.weight_decay.value(ratios)
+        group["weight_decay"] = (0.0 if no_decay else
+                                 base_weight_decay * evaluate(rule.weight_decay, ratios, f"{name}.weight_decay"))
         if base_weight_decay is not None:
             group["gradient_coupled_l2"] = rule.gradient_coupled_l2
         if optimizer is not None:

@@ -76,7 +76,7 @@ def initialize(cfg, model):
     with torch.random.fork_rng(devices=[]):    # tracing draws random inputs: the init must not depend on the cache state
         traced, derivation, rules = engine(cfg)
     scale = target_scale(cfg)
-    traced.init_(model, rules, scale, reference=traced.bases)
+    traced.init_(model, rules, scale)
     info = {
         "traced": traced,
         "derivation": derivation,
@@ -85,8 +85,7 @@ def initialize(cfg, model):
     }
     if cfg.nested_init:
         nest_(cfg, model, info)
-    traced.apply_multipliers(model, rules, scale, factors=derivation.factors, derivation=derivation, seq_len=cfg.seq,
-                             reference=traced.bases)
+    traced.apply_multipliers(model, rules, scale, factors=derivation.factors, derivation=derivation, seq_len=cfg.seq)
     return info
 
 

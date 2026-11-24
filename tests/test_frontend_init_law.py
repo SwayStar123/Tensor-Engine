@@ -57,7 +57,7 @@ def test_tables_and_nonzero_means_are_kept_draws_redrawn(setup):
 def test_init_keeps_the_module_tensor_at_base_scale(setup):
     traced, derivation, rules = setup
     model, base = base_model(), base_model()
-    stated = traced.init_(model, rules, {"width": 16}, reference=traced.bases)
+    stated = traced.init_(model, rules, {"width": 16})
     for name in KEPT:
         assert torch.equal(getattr(model, name), getattr(base, name)), name
     assert float(model.shift.mean()) == pytest.approx(0.5, abs=0.1)
@@ -72,7 +72,7 @@ def test_init_rescales_the_module_tensor_to_the_rules_rms(setup):
     traced, derivation, rules = setup
     model = Tables(64)
     built = {name: getattr(model, name).detach().clone() for name in KEPT}
-    traced.init_(model, rules, {"width": 64}, reference=traced.bases)
+    traced.init_(model, rules, {"width": 64})
     ratios = traced.ratios({"width": 64})
     for name in KEPT:
         p = getattr(model, name)
@@ -87,11 +87,11 @@ def test_codegen_runtime_matches_init(setup):
     code = generate(traced, model, rules, {"width": 64}, 1e-3, 1e-8, premises=coefficient_premises(derivation),
                     numeric_scales=derivation.numeric_scales, base_betas=(0.9, 0.99), reference=traced.bases)
     assert {name for name, kind, _ in code.init if kind == "rescaled"} == set(KEPT)
-    assert code.stated == traced.init_(Tables(64), rules, {"width": 64}, reference=traced.bases)
+    assert code.stated == traced.init_(Tables(64), rules, {"width": 64})
     engine, generated = Tables(64), Tables(64)
     generated.load_state_dict(engine.state_dict())
     torch.manual_seed(1)
-    traced.init_(engine, rules, {"width": 64}, reference=traced.bases)
+    traced.init_(engine, rules, {"width": 64})
     torch.manual_seed(1)
     code.load()["init_"](generated)
     for key, value in engine.state_dict().items():
@@ -106,8 +106,7 @@ def test_kept_init_of_a_zero_tensor_is_refused(setup):
     before = {key: value.clone() for key, value in model.state_dict().items()}
     code = generate(traced, Tables(32), rules, {"width": 32}, 1e-3, 1e-8, premises=coefficient_premises(derivation),
                     numeric_scales=derivation.numeric_scales, base_betas=(0.9, 0.99), reference=traced.bases)
-    for init in (lambda: traced.init_(model, rules, {"width": 32},
-                                      reference=traced.bases), lambda: code.load()["init_"](model)):
+    for init in (lambda: traced.init_(model, rules, {"width": 32}), lambda: code.load()["init_"](model)):
         with pytest.raises(ValueError, match="slopes"):
             init()
         assert all(torch.equal(value, before[key]) for key, value in model.state_dict().items())
@@ -131,7 +130,7 @@ def test_kept_init_of_a_growing_fan_in_is_refused():
     rules = parameterize(derivation, ADAM)
     assert traced.base_init["lin.weight"][0] == "rescaled"
     with pytest.raises(FrontendError, match="lin.weight: a use sums over a growing fan-in"):
-        traced.init_(Shifted(32), rules, {"width": 32}, reference=traced.bases)
+        traced.init_(Shifted(32), rules, {"width": 32})
     with pytest.raises(FrontendError, match="lin.weight: a use sums over a growing fan-in"):
         generate(traced, Shifted(32), rules, {"width": 32}, 1e-3, 1e-8, premises=coefficient_premises(derivation),
                  numeric_scales=derivation.numeric_scales, base_betas=(0.9, 0.99), reference=traced.bases)

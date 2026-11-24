@@ -463,9 +463,8 @@ def test_the_engine_arm_features_use_the_plan_stds_and_a_tensor_without_a_known_
     draws = coupled_widths.init_draws(cfg)
     model = arms.construct(cfg, fast=False)
     info = arms.initialize(cfg, model)
-    traced = info["traced"]
-    plan = {name: (kind, value) for name, kind, value in traced.init_plan(model, info["rules"], arms.target_scale(cfg),
-                                                                          reference=traced.bases)}
+    plan = {name: (kind, value) for name, kind, value in info["traced"].init_plan(model, info["rules"],
+                                                                                    arms.target_scale(cfg))}
     assert {d["name"]: d["std"] for d in draws} == {name: value for name, (kind, value) in plan.items()
                                                     if kind in ("normal", "uniform")}
     sp = feature_config("sp", "coupled", 2)

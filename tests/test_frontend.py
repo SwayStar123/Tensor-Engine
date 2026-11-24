@@ -2032,10 +2032,10 @@ def test_traced_module_with_an_unused_head_keeps_the_head_out_of_the_optimizer_a
     before = {name: p.detach().clone() for name, p in model.named_parameters() if name.split(".")[0] in ("aux", "norm")}
     groups = traced.param_groups(model, rules, scale, 1e-3, 1e-8, base_betas=(0.9, 0.99), reference=traced.bases)
     assert {g["name"] for g in groups} == {"fc.weight", "out.weight"}
-    kept = traced.init_(model, rules, scale, reference=traced.bases)
+    kept = traced.init_(model, rules, scale)
     assert UNREACHED_PARAMETER in kept
     assert all(torch.equal(p, before[name]) for name, p in model.named_parameters() if name in before)
-    traced.apply_multipliers(model, rules, scale, reference=traced.bases)
+    traced.apply_multipliers(model, rules, scale)
     assert not any(parametrize.is_parametrized(m) for m in (model.aux, model.norm))
     assert all(torch.equal(p, before[name]) for name, p in model.named_parameters() if name in before)
 
@@ -2146,7 +2146,7 @@ def test_parameter_operations_are_classified_structurally(operation):
         rules = parameterize(derive(traced.graph), ADAM)
         rules["weight"] = replace(rules["weight"], multiplier=Mono.of(width=-1))
         with pytest.raises(FrontendError, match="value-changing map.*unit multiplier"):
-            traced.apply_multipliers(ParameterOperation(64, operation), rules, {"width": 64}, reference=traced.bases)
+            traced.apply_multipliers(ParameterOperation(64, operation), rules, {"width": 64})
     else:
         assert not traced.graph.fixed_inits
 
@@ -2463,10 +2463,8 @@ def test_linear_through_a_layout_view_traces_as_the_stored_transposed_weight(vie
                                        base_betas=(0.9, 0.99), reference=direct.bases)[0]
     assert group["lr"] == direct_group["lr"]
     assert (group["side"], direct_group["side"]) == ("out", "in")
-    plan = {name: value for name, _, value in traced.init_plan(LayoutViewNet(16, view), rules, scale,
-                                                               reference=traced.bases)}
-    direct_plan = {name: value for name, _, value in direct.init_plan(LayoutViewNet(16), direct_rules, scale,
-                                                                      reference=direct.bases)}
+    plan = {name: value for name, _, value in traced.init_plan(LayoutViewNet(16, view), rules, scale)}
+    direct_plan = {name: value for name, _, value in direct.init_plan(LayoutViewNet(16), direct_rules, scale)}
     assert plan["weight"] / traced.base_init["weight"][1] == pytest.approx(
         direct_plan["weight"] / direct.base_init["weight"][1], rel=1e-12)
 
@@ -3635,7 +3633,7 @@ def test_sqrt_d_attention_with_growing_head_dim_shrinks_q_and_k():
 def test_param_groups_and_init_apply_to_a_real_model():
     t, d, r = gpt_rules()
     model = GPT(128)
-    t.init_(model, r, {"width": 128}, reference=t.bases)
+    t.init_(model, r, {"width": 128})
     groups = {g["name"]: g for g in t.param_groups(model, r, {"width": 128}, base_lr=1e-2, base_eps=1e-8,
                                                    base_betas=(0.9, 0.99), reference=t.bases)}
     assert abs(groups["h.0.c_fc.weight"]["lr"] - 1e-2 / 4) < 1e-12     # width 128 = 4x base 32
@@ -3656,7 +3654,7 @@ def test_init_is_reproducible_across_independent_traces():
         r = parameterize(d, ADAM)
         model = MLP(256)
         torch.manual_seed(0)
-        t.init_(model, r, {"width": 256}, reference=t.bases)
+        t.init_(model, r, {"width": 256})
         inits.append(model.state_dict())
         plans.append(generate(t, model, r, {"width": 256}, 1e-3, 1e-8,
                               premises=coefficient_premises(d), numeric_scales=d.numeric_scales,
@@ -3866,10 +3864,10 @@ class MaybeUnused(nn.Module):
 
 
 SETUPS = {
-    "init_": lambda t, model, rules, scale: t.init_(model, rules, scale, reference=t.bases),
+    "init_": lambda t, model, rules, scale: t.init_(model, rules, scale),
     "param_groups": lambda t, model, rules, scale: t.param_groups(model, rules, scale, 1e-2, 1e-8,
                                                                   base_betas=(0.9, 0.99), reference=t.bases),
-    "apply_multipliers": lambda t, model, rules, scale: t.apply_multipliers(model, rules, scale, reference=t.bases),
+    "apply_multipliers": lambda t, model, rules, scale: t.apply_multipliers(model, rules, scale),
 }
 
 
@@ -4024,7 +4022,7 @@ def test_setup_checks_convolution_storage_per_dim(setup):
 def test_orthogonal_init_follows_the_convolution_size_the_model_was_built_with(width):
     t, rules = _conv_trace()
     model = ConvHidden(width)
-    t.init_(model, rules, {"width": width}, init_law="orthogonal", reference=t.bases)
+    t.init_(model, rules, {"width": width}, init_law="orthogonal")
     w = model.conv.weight.flatten(1)
     assert w.shape[0] == int(8 * width / 3)
     gram = w.T @ w            # tall: the orthogonal draw has orthogonal columns of one common norm
@@ -4107,8 +4105,7 @@ def test_orthogonal_init_follows_the_size_the_model_was_built_with(width):
     generated = generate(t, FloorHidden(width), rules, {"width": width}, 1e-3, 1e-8,
                          premises=coefficient_premises(d), numeric_scales=d.numeric_scales,
                          init_law="orthogonal", base_betas=(0.9, 0.99), reference=t.bases).load()
-    for init in (lambda m: t.init_(m, rules, {"width": width}, init_law="orthogonal",
-                                   reference=t.bases), generated["init_"]):
+    for init in (lambda m: t.init_(m, rules, {"width": width}, init_law="orthogonal"), generated["init_"]):
         model = FloorHidden(width)
         init(model)
         for weight in (model.up.weight, model.down.weight):

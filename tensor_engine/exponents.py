@@ -15,7 +15,7 @@ from itertools import product
 from operator import attrgetter
 from typing import Iterable, Mapping, Union
 
-from .errors import DerivationError, ScaleTooComplex, SearchExhausted
+from .errors import DerivationError, OpenBranchConstants, ScaleTooComplex, SearchExhausted
 
 Number = Union[int, Fraction, str]
 
@@ -650,10 +650,18 @@ def without_axes(x: Scale, prefix: str) -> Scale:
                         for g in _groups(x)))
 
 
-def coupled_axes(x: Scale) -> frozenset[str]:
-    """The axes along which ``x`` is no monomial factor: those whose exponent differs between its monomials."""
-    monomials = [m for g in _groups(x) for m in g]
-    return frozenset(a for a in x.axes if len({m.get(a) for m in monomials}) > 1)
+def moved(x: Scale, ratios: Mapping[str, float], what: str) -> float:
+    """The factor ``x`` moves by between two builds (``ratios``: each axis's end / start size) whatever its branches'
+    O(1) constants: the one every monomial of its normal form moves by (a common factor pulls through every min and
+    max; a branch the normal form dropped is dominated on every ray). Refused (`OpenBranchConstants`) where they
+    differ."""
+    factors = [m.value(ratios) for g in _groups(x) for m in g]
+    if max(factors) > min(factors) * (1 + 1e-9):
+        raise OpenBranchConstants(f"{what} = {x}: its branches move by different factors ({min(factors):.6g} to "
+                                  f"{max(factors):.6g}) at size ratios {dict(ratios)}, so its factor rests on their "
+                                  "relative constants, which the theory leaves open; move along builds where every "
+                                  "branch scales alike")
+    return factors[0]
 
 
 def axes_carried(x: Scale, prefix: str) -> frozenset[str]:

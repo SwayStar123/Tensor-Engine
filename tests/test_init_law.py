@@ -70,9 +70,8 @@ def test_traced_init_draws_each_stored_layout_orthogonal(dtype, convolutions):
     head and the biases (one column each), at any storage precision."""
     traced, rules = convolutions
     model = Convolutions(32, dtype)
-    traced.init_(model, rules, {"width": 32}, init_law="orthogonal", reference=traced.bases)
-    plan = {name: value for name, kind, value in traced.init_plan(model, rules, {"width": 32}, "orthogonal",
-                                                                  reference=traced.bases)}
+    traced.init_(model, rules, {"width": 32}, init_law="orthogonal")
+    plan = {name: value for name, kind, value in traced.init_plan(model, rules, {"width": 32}, "orthogonal")}
     for name, p in model.named_parameters():
         std, members, rows = plan[name]
         assert (members, rows) == ((4, 8) if name == "c2.weight" else (1, p.shape[0])), name
@@ -84,7 +83,7 @@ def test_traced_init_refuses_a_model_built_at_another_scale(convolutions):
     traced, rules = convolutions
     for law in ("gaussian", "orthogonal"):
         with pytest.raises(ValueError, match="is not its shape at scale"):
-            traced.init_(Convolutions(32), rules, {"width": 64}, init_law=law, reference=traced.bases)
+            traced.init_(Convolutions(32), rules, {"width": 64}, init_law=law)
 
 
 def test_traced_init_draws_a_transposed_embedding_orthogonal():
@@ -92,9 +91,8 @@ def test_traced_init_draws_a_transposed_embedding_orthogonal():
     traced = trace(lambda w: GPT(w, tied=True), lambda m: (torch.randint(0, 64, (2, 16)),), (32, 64), {"idx": "BT"})
     rules = parameterize(derive(traced.graph), ADAM)
     model = GPT(64, tied=True)
-    traced.init_(model, rules, {"width": 64}, init_law="orthogonal", reference=traced.bases)
-    plan = {name: value for name, kind, value in traced.init_plan(model, rules, {"width": 64}, "orthogonal",
-                                                                  reference=traced.bases)}
+    traced.init_(model, rules, {"width": 64}, init_law="orthogonal")
+    plan = {name: value for name, kind, value in traced.init_plan(model, rules, {"width": 64}, "orthogonal")}
     for name, p in model.named_parameters():
         if p.dim() == 2:
             _assert_orthogonal(p, 1, p.shape[0], plan[name][0])
@@ -272,11 +270,9 @@ def test_traced_init_draws_uniform_on_every_random_parameter(convolutions):
     model = Convolutions(32)
     scale = {"width": 32}
     torch.manual_seed(0)
-    traced.init_(model, rules, scale, init_law="uniform", reference=traced.bases)
-    plan = {name: (kind, value) for name, kind, value in traced.init_plan(model, rules, scale, "uniform",
-                                                                          reference=traced.bases)}
-    gaussian = {name: (kind, value) for name, kind, value in traced.init_plan(model, rules, scale, "gaussian",
-                                                                              reference=traced.bases)}
+    traced.init_(model, rules, scale, init_law="uniform")
+    plan = {name: (kind, value) for name, kind, value in traced.init_plan(model, rules, scale, "uniform")}
+    gaussian = {name: (kind, value) for name, kind, value in traced.init_plan(model, rules, scale, "gaussian")}
     assert {name for name, (kind, _) in plan.items() if kind == "uniform"} == {
         name for name, (kind, _) in gaussian.items() if kind == "normal"} != set()
     for name, p in model.named_parameters():
@@ -293,8 +289,8 @@ def test_traced_init_draws_uniform_on_every_random_parameter(convolutions):
 def test_traced_init_returns_the_stated_assumptions(law, convolutions):
     traced, rules = convolutions
     model = Convolutions(32)
-    plan = traced.init_plan(model, rules, {"width": 32}, law, reference=traced.bases)
-    got = traced.init_(model, rules, {"width": 32}, init_law=law, reference=traced.bases)
+    plan = traced.init_plan(model, rules, {"width": 32}, law)
+    got = traced.init_(model, rules, {"width": 32}, init_law=law)
     assert got == stated(law, traced.graph) + plan_stated(plan)
     assert (stated(law, traced.graph) != ()) == (law != "gaussian")
     assert [s.name for s in plan_stated(plan)] == ["module init redrawn"]

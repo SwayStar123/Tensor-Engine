@@ -487,7 +487,7 @@ def _module_attenuation(traced, d, example) -> float:
     """The user's float32 module at its engine init: the smallest row ratio of the norm's output mean square to the
     same torch norm's at eps = 0."""
     model = _ScaledDefaultEps(traced.bases["width"])
-    traced.init_(model, parameterize(d, ADAM), dict(traced.bases), reference=traced.bases)
+    traced.init_(model, parameterize(d, ADAM), dict(traced.bases))
     with torch.no_grad():
         x = model.up(example(model)[0]) * 1e-4
         out = model.norm(x)
@@ -618,7 +618,7 @@ def test_a_module_traced_on_a_synthetic_example_is_not_confirmed_by_default():
     traced = trace(build, example, (16, 32), {"x": "BF"})
     d = derive(traced.graph)
     model = build(traced.bases["width"])
-    traced.init_(model, parameterize(d, ADAM), dict(traced.bases), reference=traced.bases)
+    traced.init_(model, parameterize(d, ADAM), dict(traced.bases))
     with torch.no_grad():
         x = model.up(torch.randn(8, 16) * 1e-3)             # the user's data, RMS 1e-3
         ratio = model.norm(x).pow(2).mean(-1) / torch.nn.functional.rms_norm(x, (x.shape[-1],), model.norm.weight,
