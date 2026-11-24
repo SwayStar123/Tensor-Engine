@@ -92,11 +92,13 @@ def table(variant: str, dense: dict, hybrid: dict) -> dict:
             if all(isinstance(x, (FirstStep, Unbounded)) for x in (dense[name], found)):
                 paired = ratio(dense[name], found)
                 row["ratio"] = ({"why": paired.reason} if isinstance(paired, Undetermined) else
-                                {"value": paired.value, "se": paired.se, "bounds": list(paired.bounds)})
+                                {"value": paired.value, "bounds": paired.bounds and list(paired.bounds)})
         rows[name] = row
         shown = row.get("ratio", {})
         why = "; ".join(f"{side}: {r['why'][:90]}" for side, r in row.items() if "why" in r)
-        print(f"{variant} {name:32s} " + (f"{shown['value']:.3g} [{shown['bounds'][0]:.3g}, {shown['bounds'][1]:.3g}]"
+        bounds = shown.get("bounds")
+        print(f"{variant} {name:32s} " + (f"{shown['value']:.3g} " + (f"[{bounds[0]:.3g}, {bounds[1]:.3g}]" if bounds
+                                                                       else "(uncertified)")
                                           if "value" in shown else why or
                                           f"κ {row[variant]['kappa']:.3g} ± {row[variant]['error']:.2g}"), flush=True)
     return rows

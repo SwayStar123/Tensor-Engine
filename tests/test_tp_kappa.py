@@ -244,7 +244,8 @@ def test_a_jacobian_only_rescale_scales_kappa_by_its_power(optimizer):
     """A fixed factor s on a tensor zero at init changes no value at init and scales Z's Jacobian by s: Z's step moves
     the logits s^(1+d) times as far per unit constant (d its update's gradient degree), so kappa_Z scales by s^(1+d)
     and every other group's by 1. Paired on shared draws (`tp.kappa.ratio`), the models differ only by s: each ratio
-    is its power to rounding, inside its interval."""
+    is its power to rounding, and its kernels are proportional, so the certified interval at a large replica count
+    is that point (no particle or step term)."""
     base, s = {"in": 8, "hidden": 16, "out": 8}, 2.0
     target = _zero_branch(s)
     d = optimizer.noise_powers(target.params["Z"], param_geometry(target)["Z"])[0]
@@ -253,19 +254,20 @@ def test_a_jacobian_only_rescale_scales_kappa_by_its_power(optimizer):
     for name, scale in (("Z", s), ("W", 1.0), ("W_in", 1.0), ("R", 1.0)):
         (match,) = part.groups[name].matches
         expected = scale ** -(1 + d)
-        assert math.isclose(match.ratio, expected, rel_tol=1e-9), name
-        assert match.ratio_bounds[0] <= expected <= match.ratio_bounds[1], name
+        assert math.isclose(match.ratio.value, expected, rel_tol=1e-9), name
+        assert kappa.interval(match.ratio.moments, match.ratio.rest, 10 ** 6) == pytest.approx((expected,) * 2,
+                                                                                                rel=1e-9), name
 
 
 def test_identical_models_give_ratio_one_for_every_group():
-    """Two copies of one model on shared replicas (`LimitModel.stream`): every ratio is exactly 1, with no Monte Carlo
-    spread and no step term (to rounding)."""
+    """Two copies of one model on shared replicas (`LimitModel.stream`): every ratio is exactly 1, its kernels equal
+    (the certified interval at a large replica count is the point) and no particle or step term (to rounding)."""
     part = architecture_part(_model(mlp(), ADAM, MLP_BASE), _model(mlp(), ADAM, MLP_BASE), ADAM, **PROBE,
                              replicas=REPLICAS)
     for name, group in part.groups.items():
         (match,) = group.matches
-        assert match.ratio == pytest.approx(1, abs=1e-12) and match.ratio_se == pytest.approx(0, abs=1e-12), name
-        assert match.ratio_bounds == pytest.approx((1, 1), abs=1e-12), name
+        assert match.ratio.value == pytest.approx(1, abs=1e-12) and match.ratio.rest == pytest.approx(0, abs=1e-12)
+        assert kappa.interval(match.ratio.moments, match.ratio.rest, 10 ** 6) == pytest.approx((1, 1), abs=1e-9), name
 
 
 def _estimate(replicas: torch.Tensor) -> FirstStep:
@@ -280,16 +282,17 @@ def test_a_ratio_pairs_kappas_unbounded_by_their_own_bounds():
     """Each side's b at V/2, V, 2V is 5/2, 3/2, 1 times a common value (a 1/V particle bias, b = b_inf (1 + 16 / V))
     on draws shared across the sides (a common factor per replica, sd 0.3) plus each side's own noise (sd 0.02, the
     same at h and h / 2: one sample path, no step term): the
-    paired ratio of a target scaled by 2 is 1/2, its interval under 0.15 wide. Negative controls: the target without the
-    shared particle bias (the ratio's own is then 3/2 to 1 of R: its interval over 5 times as wide), and a target whose
-    kappa the Monte Carlo alone does not bound away from 0 (a's mean 0.6 against its sd 1): undetermined."""
+    paired ratio of a target scaled by 2 is 1/2, its certified interval at 600 replicas under 0.15 wide (none at 32).
+    Negative controls: the target without the shared particle bias (the ratio's own is then 3/2 to 1 of R: its interval
+    over 5 times as wide), and a target whose kappa the Monte Carlo alone does not bound away from 0 (a's mean 0.6
+    against its sd 6): undetermined."""
     gen = torch.Generator().manual_seed(0)
-    shared = 1 + 0.3 * torch.randn(32, 1, generator=gen, dtype=torch.float64)
+    shared = 1 + 0.3 * torch.randn(600, 1, generator=gen, dtype=torch.float64)
 
     def side(scale_b: float, widths=(2.5, 1.5, 1.0), noise_a: float = 0.02, mean_a: float = 1.0) -> torch.Tensor:
         blocks = []
         for factor in widths:
-            noise = [torch.randn(32, 2, generator=gen, dtype=torch.float64)[:, 0] for _ in range(2)]
+            noise = [torch.randn(600, 2, generator=gen, dtype=torch.float64)[:, 0] for _ in range(2)]
             a, b = mean_a + noise_a * noise[0], shared[:, 0] * scale_b * factor * (1 + 0.02 * noise[1])
             blocks.append(torch.stack((a, b, a, b), 1) * shared)
         return torch.cat(blocks, 1)
@@ -297,13 +300,43 @@ def test_a_ratio_pairs_kappas_unbounded_by_their_own_bounds():
     paired = kappa.ratio(source, kappa.Unbounded("own bound", _estimate(side(2.0))))
     assert paired.value == pytest.approx(0.5, abs=0.02), paired
     assert paired.bounds[0] <= 0.5 <= paired.bounds[1] and paired.bounds[1] - paired.bounds[0] < 0.15, paired
+    assert kappa.interval(paired.moments, paired.rest, 32) is None
     unshared = kappa.ratio(source, _estimate(side(2.0, widths=(1.0, 1.0, 1.0))))
     assert unshared.bounds[1] - unshared.bounds[0] > 5 * (paired.bounds[1] - paired.bounds[0]), unshared
-    vanishing = _estimate(side(2.0, noise_a=1.0, mean_a=0.6))
+    vanishing = _estimate(side(2.0, noise_a=6.0, mean_a=0.6))
     assert "not bounded away from 0" in kappa.ratio(source, vanishing).reason
     tailed = replace(source.estimate, doubling=2.0)    # its detector fired (`FIXED_EPS_PARTICLES`)
     assert "does not halve per doubling" in kappa.ratio(tailed, _estimate(side(2.0))).reason
     assert "does not halve per doubling" in kappa.ratio(source, kappa.Unbounded("detector", tailed)).reason
+
+
+def _gaussian_kernels(replicas: int, ratio: float, sd: float, gen: torch.Generator) -> tuple:
+    """`tp.kappa._kernels`' moments of replicas whose step-extrapolated a, b are 1 + sd N(0, 1) on the source and a,
+    b / ratio on the target, shared draws times an own factor 1 + sd/3 N(0, 1): products of independent Gaussians,
+    kernel kurtosis at most 9 (`KAPPA_SAMPLING_KURTOSIS`), true kappa ratio ``ratio``."""
+    def draws():
+        return 1 + sd * torch.randn(replicas, 1, generator=gen, dtype=torch.float64)
+    a, b = draws(), draws()
+    source = torch.cat((a, b, a, b), 1).repeat(1, 3)
+    own = 1 + sd / 3 * torch.randn(replicas, 1, generator=gen, dtype=torch.float64)
+    target = torch.cat((a * own, b * own / ratio, a * own, b * own / ratio), 1).repeat(1, 3)
+    return kappa._kernels(source, target)
+
+
+@pytest.mark.parametrize("sd", [0.1, 0.4])
+def test_fieller_covers_the_true_ratio_at_its_level_and_excludes_a_wrong_one(sd):
+    """Calibrated against its null: at 400 replicas on Gaussian-product kernels (within the kurtosis premise) the
+    certified interval misses the true ratio in at most `MISS`'s share of 2000 draws (it is conservative: Maurer and
+    Markov), so no draw at all is the expected count; and it can fire: it excludes a ratio 25% off in more than 90% of
+    them (sd 0.1) and is undetermined below the variance bound's replica floor (n > (k + 3) ln(1 / MISS))."""
+    gen = torch.Generator().manual_seed(1)
+    found = [kappa.fieller(_gaussian_kernels(400, 2.0, sd, gen), 400) for _ in range(2000)]
+    missed = sum(f is not None and not f[0] <= 2.0 <= f[1] for f in found)
+    assert missed <= 2000 * kappa.MISS, missed
+    if sd == 0.1:
+        assert sum(f is not None and not f[0] <= 2.5 <= f[1] for f in found) > 0.9 * 2000
+    floor = 4 * math.ceil((kappa.KURTOSIS + 3) * math.log(1 / kappa.MISS))
+    assert kappa.fieller(_gaussian_kernels(floor - 4, 2.0, sd, gen), floor - 4) is None
 
 
 def test_a_keyed_stream_draws_a_shared_parameter_alike_whatever_precedes_it():

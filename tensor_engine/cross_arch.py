@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from fractions import Fraction
 from itertools import count
 
-from .assumptions import FACTORISED_RATE_SPLIT, KAPPA_AT_INIT, DataLaw, Stated
+from .assumptions import FACTORISED_RATE_SPLIT, KAPPA_AT_INIT, KAPPA_SAMPLING_KURTOSIS, DataLaw, Stated
 from .calculus import update_descriptor
 from .exponents import Envelope, Mono, is_envelope, normal
 from .param_geometry import param_geometry
@@ -26,7 +26,7 @@ from .parameterization import Status
 from .roles import Write, chain_side, factor_chains, product_labels, role_writes, shares, split_path
 from .sde import Exposure, Undetermined
 from .torch_optim import DEFAULT_EPS
-from .tp.kappa import REPLICAS, VIRTUAL, FirstStep, Unbounded, first_steps, ratio
+from .tp.kappa import REPLICAS, VIRTUAL, FirstStep, Ratio, Unbounded, first_steps, ratio
 
 MATCHED_FIELDS = ("position", "side", "fan_in", "fan_out", "vector")
 FORWARD_COEFFICIENTS = ("init_std", "multiplier")
@@ -37,15 +37,12 @@ AGREEMENTS = {3: "exact key", 2: "shared path", 1: "embedded path"}
 @dataclass(frozen=True)
 class SourceMatch:
     """One matched source group: its first step (`GroupPart`), the exposure ratio e_h / e_g of the target group to it,
-    ``ratio`` kappa_g / kappa_h (`_kappa_ratio`) with ``ratio_se`` its standard error and ``ratio_bounds`` its paired
-    interval (`tp.kappa.ratio`; None where undetermined), for the width limit only (`FirstStep.error` has no
-    finite-width term)."""
+    and ``ratio`` kappa_g / kappa_h paired over the shared replicas (`tp.kappa.ratio`, its interval certified or None),
+    or why undetermined; for the width limit only (no finite-width term)."""
     name: str
     first_step: FirstStep | Undetermined
     exposure: Exposure
-    ratio: float | Undetermined
-    ratio_se: float | None
-    ratio_bounds: tuple[float, float] | None
+    ratio: Ratio | Undetermined
 
 
 @dataclass(frozen=True)
@@ -384,16 +381,13 @@ def _first_steps(model, groups: set[str], optimizer, betas, eps, weight_decay, b
             for name in model.graph.params}
 
 
-def _kappa_ratio(source: FirstStep | Undetermined, target: FirstStep | Undetermined) -> tuple:
-    """(kappa_g / kappa_h, its standard error, its interval), paired over the replicas the two models share
-    (`tp.kappa.ratio`, which pairs a kappa `Unbounded` by its own bound too), or why undetermined."""
+def _kappa_ratio(source: FirstStep | Undetermined, target: FirstStep | Undetermined) -> Ratio | Undetermined:
+    """kappa_g / kappa_h paired over the replicas the two models share (`tp.kappa.ratio`, which pairs a kappa
+    `Unbounded` by its own bound too), or why undetermined."""
     for side, x in (("source", source), ("target", target)):
         if isinstance(x, Undetermined) and not isinstance(x, Unbounded):
-            return Undetermined(f"{side} kappa: {x.reason}"), None, None
-    paired = ratio(source, target)
-    if isinstance(paired, Undetermined):
-        return paired, None, None
-    return paired.value, paired.se, paired.bounds
+            return Undetermined(f"{side} kappa: {x.reason}")
+    return ratio(source, target)
 
 
 def _inserted_products(a: _Unit, b: _Unit, products: frozenset[str]) -> list[str]:
@@ -460,7 +454,7 @@ def architecture_part(source, target, optimizer, *, betas: tuple[float, float], 
         mine = b.units[name] if not chain else next(u for u in b.chains if u.names == chain)
         theirs = a.units[sources[0]] if len(sources) == 1 else next(u for u in a.chains if u.names == sources)
         matches = tuple(SourceMatch(s, steps_a[s], _ratio(rule.exposure, source.rules[s].exposure),
-                                    *_kappa_ratio(steps_a[s], steps_b[name]))
+                                    _kappa_ratio(steps_a[s], steps_b[name]))
                         for s in sources)
         groups[name] = GroupPart(
             **common_fields, matches=matches,
@@ -472,5 +466,7 @@ def architecture_part(source, target, optimizer, *, betas: tuple[float, float], 
     axes += [f"scaled by the target only: {sorted(target_axes - source_axes)}"] if target_axes - source_axes else []
     policy = (FACTORISED_RATE_SPLIT,) if any(g.factors or len(g.matches) > 1 for g in groups.values()) else ()
     limit = [s for steps in (steps_a, steps_b) for x in steps.values() if isinstance(x, FirstStep) for s in x.stated]
-    stated = tuple(dict.fromkeys((KAPPA_AT_INIT, *data.statements(), *policy, *limit)))
+    paired = any(isinstance(m.ratio, Ratio) for g in groups.values() for m in g.matches)
+    stated = tuple(dict.fromkeys((KAPPA_AT_INIT, *data.statements(), *policy, *limit,
+                                  *((KAPPA_SAMPLING_KURTOSIS,) if paired else ()))))
     return ArchitecturePart(groups, unmatched_sources, (*axes, *writes), stated)

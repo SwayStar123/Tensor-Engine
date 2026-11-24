@@ -6,9 +6,10 @@ secondary rule. Nothing here reads the live engine.
 A pair's export: ``A``, ``B``; ``replicas`` (the first steps' R); ``engine_arm`` {variant: refusal or None};
 ``stepped`` {variant: stepped groups in graph order}; ``groups`` {B group: {"kappa", "why" (None, or why κ is
 undetermined), "matches": [{"name", "kappa", "why", "exposure" (e_h/e_g), "ratio" (κ_g/κ_h paired over the shared
-replicas, `tp.kappa.ratio`), "ratio_se", "ratio_bounds", "ratio_why" (None, or why the ratio is undetermined)}],
-"share", "gates", "unmatched", ...}}. Per-side κ is context only: the conversion applies the paired ratio, the point its
-interval is about. Log2 lrs are absolute: a group's base lr times its multiplier.
+replicas, `tp.kappa.ratio`: its plug-in value, context), "ratio_bounds" (its certified interval, None where the replicas
+do not certify one), "ratio_moments", "ratio_rest" (`tp.kappa.interval`'s inputs), "ratio_why" (None, or why the ratio is
+undetermined)}], "share", "gates", "unmatched", ...}}. Per-side κ is context only: the conversion applies `applied`.
+Log2 lrs are absolute: a group's base lr times its multiplier.
 """
 from __future__ import annotations
 
@@ -22,14 +23,13 @@ import numpy as np
 from scipy import stats
 
 from experiments import verdicts
-from tensor_engine.tp.kappa import TAIL
+from tensor_engine.tp.kappa import RATIO_MISS, interval
 
 INPUTS = Path(__file__).with_name("arm_d_inputs.json")
 # r = σ/(κh²) at which `power` is read: the least noise the release's power table considers (release PROTOCOL "Seed
 # counts and budget"), so a pair this rejects is vacuous at any noise the release plans for
 FAVOURABLE_R = 0.05
 SES = 2    # the release rule's band: 2 standard errors
-RATIO_TERMS = 4    # the Student-t terms of `tp.kappa.ratio`'s bound (its se, the particle bias's two, the step's)
 STATED = ("residual share ρ_h = 1: Theorem S's factor ρ_h^(1/(α+1)) is a data statistic (a ratio of residual-weighted "
           "spectral masses) neither the export nor the runs measure",)
 TOLERANCE_STATED = (
@@ -44,8 +44,10 @@ TOLERANCE_STATED = (
     "exact centres: A's fitted optima and Theorem S land on B's optima (a centre displaced by d adds k|d|τ, linear in "
     "the budget)",
     "each k_h an upper curvature within `verdicts.STEP` octaves of the optimum (the span κ is read on)",
-    "the ratio's interval is `tp.kappa.ratio`'s: stated, not a finite-sample guarantee (`KAPPA_SAMPLING_NORMAL`, "
-    "`KAPPA_PARTICLE_BIAS`, `KAPPA_STEP_EXPANSION`), for the width limit only (no finite-width term)",
+    "the ratio's interval is `tp.kappa.ratio`'s: its Monte Carlo term certified in finite samples under "
+    "`KAPPA_SAMPLING_KURTOSIS`, widened by particle and step bounds that hold under `KAPPA_PARTICLE_BIAS` and "
+    "`KAPPA_STEP_EXPANSION` (their sampling parts under `KAPPA_SAMPLING_NORMAL`), for the width limit only (no "
+    "finite-width term)",
 )
 
 
@@ -58,15 +60,7 @@ def radius(budget, curvature):
     return math.sqrt(2 * budget / curvature)
 
 
-def tolerance(budget, curvature):
-    """δ_max = 1 − 2^(−τ) (`radius`): the largest relative ratio error ±δ whose log excursion stays within τ on both
-    sides; the binding case is the true ratio below the applied one, v − δv, the longer log excursion (2^τ − 1 would
-    admit log errors beyond τ)."""
-    return 1 - 2.0 ** -radius(budget, curvature)
-
-
 RADIUS = radius(verdicts.tolerance(1.0), 1.0)    # κ_lcb = κ_ucb, the upper limit: κ cancels, τ = h/2
-DELTA_MAX = tolerance(verdicts.tolerance(1.0), 1.0)
 
 
 def inputs():
@@ -76,18 +70,28 @@ def inputs():
 
 def unconverted(pair):
     """U: {B's stepped group: (why the conversion leaves it at its zero-shot value, detail)}: "unmatched", "gated",
-    or "κ ratio undetermined" for a match."""
+    "κ ratio undetermined" for a match, or "κ ratio uncertified" where its replicas certify no interval."""
     out = {}
     for h in pair["stepped"][pair["B"]]:
         group = pair["groups"][h]
-        undetermined = [m["ratio_why"] for m in group["matches"] if m["ratio"] is None]
+        undetermined = [m["ratio_why"] for m in group["matches"] if m["ratio_why"] is not None]
         if group["unmatched"] is not None:
             out[h] = ("unmatched", group["unmatched"])
         elif group["gates"]:
             out[h] = ("gated", ", ".join(group["gates"]))
         elif undetermined:
             out[h] = ("κ ratio undetermined", undetermined[0])
+        elif any(m["ratio_bounds"] is None for m in group["matches"]):
+            out[h] = ("κ ratio uncertified", f"no certified interval at {pair['replicas']} replicas "
+                                             "(`KAPPA_SAMPLING_KURTOSIS`)")
     return out
+
+
+def applied(match):
+    """The ratio the conversion applies: its certified interval's geometric midpoint, the point whose worst log
+    error over the interval (the regret's argument) is least."""
+    lo, hi = match["ratio_bounds"]
+    return math.sqrt(lo * hi)
 
 
 class NeedsAlpha(ValueError):
@@ -105,11 +109,11 @@ def _exposure_power(exposure, alpha):
 
 def conversion(pair, optima, alpha=None):
     """{converted B group h: log2 c_B,h}, c_B,h = s_h Σ_g c*_A,g (κ_g/κ_h)(e_h/e_g)^(1/(α̂+1)) over h's matches g,
-    κ_g/κ_h the paired ratio (``optima``: A's {group: log2 c*_A,g}); ρ_h = 1 (`STATED`); U is left out."""
+    κ_g/κ_h the paired ratio at `applied` (``optima``: A's {group: log2 c*_A,g}); ρ_h = 1 (`STATED`); U is left out."""
     out = {}
     for h in _converted(pair):
         group = pair["groups"][h]
-        total = sum(2.0 ** optima[m["name"]] * m["ratio"] * _exposure_power(m["exposure"], alpha)
+        total = sum(2.0 ** optima[m["name"]] * applied(m) * _exposure_power(m["exposure"], alpha)
                     for m in group["matches"])
         out[h] = math.log2(float(Fraction(group["share"])) * total)
     return out
@@ -144,15 +148,12 @@ def power(pair, seeds, alpha=None, r=FAVOURABLE_R):
     return float(stats.nct.sf(stats.t.isf(verdicts.LEVEL, df), df, gain * math.sqrt(seeds)))
 
 
-def _quantile(replicas):
-    """`tp.kappa`'s Student-t quantile at ``replicas``."""
-    return float(stats.t.ppf(1 - TAIL, replicas - 1))
-
-
 def _half_width(match):
-    """The ratio interval's log₂ half-width about the applied point: the larger of log₂(value/lo), log₂(hi/value)."""
+    """The certified interval's log₂ half-width about `applied` (inf where none is certified)."""
+    if match["ratio_bounds"] is None:
+        return math.inf
     lo, hi = match["ratio_bounds"]
-    return max(math.log2(match["ratio"] / lo), math.log2(hi / match["ratio"]))
+    return math.log2(hi / lo) / 2
 
 
 def _least(fits, start):
@@ -167,40 +168,44 @@ def _least(fits, start):
     return high
 
 
-def _replicas(match, replicas, tau):
-    """(low, high): replicas at which the ratio's half-width E would fit τ (E ≤ value (1 − 2^(−τ)), the lower end
-    binding), heuristic on plug-in se's. low: all of E shrinking as z_R/√R (its deterministic part does not, so more may
-    be needed); high: only z_R se shrinking, the rest held (an overestimate, as the rest holds three t-terms too), None
-    where the held rest alone exceeds the allowance. The export carries no split of E into floor and t-terms."""
-    allowed = match["ratio"] * (1 - 2.0 ** -tau)
-    lo, hi = match["ratio_bounds"]
-    half, z = (hi - lo) / 2, _quantile(replicas)
-    low = _least(lambda n: _quantile(n) / z * math.sqrt(replicas / n) * half <= allowed, replicas)
-    rest = half - z * match["ratio_se"]
-    if rest >= allowed:
-        return low, None
-    return low, _least(lambda n: _quantile(n) * match["ratio_se"] * math.sqrt(replicas / n) + rest <= allowed, replicas)
+def replicas(match, tau):
+    """The least replica count R at which `tp.kappa.interval`, the export's moments and rest held, fits τ; None
+    where none does (as R grows the interval tends to the moments' point ± the rest). A design read from the export's
+    plug-in moments, not a certificate: the run at R certifies or not."""
+    def fits(n):
+        found = interval(match["ratio_moments"], match["ratio_rest"], n)
+        return found is not None and math.log2(found[1] / found[0]) / 2 <= tau
+    u, w = match["ratio_moments"][:2]
+    point, rest = (u / w if w > 0 else 0.0), match["ratio_rest"]
+    if point <= rest or math.log2((point + rest) / (point - rest)) / 2 >= tau:
+        return None
+    return _least(fits, 2)
+
+
+def _paired(pair):
+    """B's stepped groups whose every match carries a paired ratio (certified or not), unless unmatched or gated."""
+    kinds = {h: kind for h, (kind, _) in unconverted(pair).items()}
+    return [h for h in pair["stepped"][pair["B"]]
+            if kinds.get(h) in (None, "κ ratio uncertified") and pair["groups"][h]["matches"]]
 
 
 def certificate(pair, tau=RADIUS):
-    """Per converted group: its worst match's interval half-width (`_half_width`, octaves) and relative (1 − 2^(−t)),
-    within tolerance iff t ≤ ``tau`` (with only Σ_C k_h bounded, the joint test Σ_C k_h t_h²/2 ≤ Δ is this one: the
-    worst case puts the whole sum on the widest), and where not, `_replicas`. A group's several matches add positive
-    terms, so its log error is at most their largest. ``coverage``: the pair's ratios' joint stated level (union bound
-    over each interval's `RATIO_TERMS` two-sided t-terms at `TAIL`). ``tau``: `RADIUS` from the export alone (an upper
-    limit), `plan.arm_d_radius` from the runs."""
+    """Per group with a paired ratio (`_paired`): its worst match's certified half-width (`_half_width`, octaves),
+    within tolerance iff it is ≤ ``tau`` (with only Σ_C k_h bounded, the joint test Σ_C k_h t_h²/2 ≤ Δ is this one:
+    the worst case puts the whole sum on the widest), and where not, the `replicas` that would fit it (None: no count
+    does). A group's several matches add positive terms, so its log error is at most their largest. ``coverage``: the
+    pair's converted ratios' joint level. ``tau``: `RADIUS` from the export alone (an upper limit),
+    `plan.arm_d_radius` from the runs."""
     groups = {}
-    for h in _converted(pair):
+    for h in _paired(pair):
         matches = pair["groups"][h]["matches"]
         width = max(map(_half_width, matches))
-        found = {"half_width": width, "relative": 1 - 2.0 ** -width, "within": width <= tau}
+        found = {"half_width": width, "within": width <= tau}
         if not found["within"]:
-            needed = [_replicas(m, pair["replicas"], tau) for m in matches if _half_width(m) > tau]
-            highs = [high for _, high in needed]
-            found["replicas"] = (max(low for low, _ in needed), None if None in highs else max(highs))
+            needed = [replicas(m, tau) for m in matches if _half_width(m) > tau]
+            found["replicas"] = None if None in needed else max(needed)
         groups[h] = found
-    return {"radius": tau, "delta_max": 1 - 2.0 ** -tau, "groups": groups, "coverage": coverage([pair]),
-            "stated": (*TOLERANCE_STATED, *STATED)}
+    return {"radius": tau, "groups": groups, "coverage": coverage([pair]), "stated": (*TOLERANCE_STATED, *STATED)}
 
 
 def _converted(pair):
@@ -209,10 +214,11 @@ def _converted(pair):
 
 
 def coverage(pairs):
-    """The stated joint level of every converted ratio's interval over ``pairs`` (Bonferroni: shared replicas need no
-    independence), given `TOLERANCE_STATED`'s last item."""
+    """The joint level of every converted ratio's interval over ``pairs`` (Bonferroni over `tp.kappa.RATIO_MISS`
+    each: shared replicas need no independence; 0 where the union bound says nothing), given `TOLERANCE_STATED`'s
+    last item."""
     count = sum(len(pair["groups"][h]["matches"]) for pair in pairs for h in _converted(pair))
-    return 1 - count * RATIO_TERMS * 2 * TAIL
+    return max(0.0, 1 - count * RATIO_MISS)
 
 
 def detectable(pair, seeds, r=FAVOURABLE_R):
@@ -224,27 +230,24 @@ def detectable(pair, seeds, r=FAVOURABLE_R):
 
 
 def blockers(pair, seeds, alpha=None, tau=None):
-    """Why the pair cannot fire (empty: it can): an engine arm refuses, no group is converted, a converted ratio's
-    interval exceeds ``tau`` (`certificate`; None: the export's upper limit `RADIUS`), the conversion needs α̂, or it
-    is vacuous (`power` below `verdicts.POWER` at ``seeds`` seeds)."""
+    """Why the pair cannot fire (empty: it can): an engine arm refuses, no group is converted, a paired ratio's
+    certified interval is missing or exceeds ``tau`` (`certificate`; None: the export's upper limit `RADIUS`), the
+    conversion needs α̂, or it is vacuous (`power` below `verdicts.POWER` at ``seeds`` seeds)."""
     found = [f"{variant}'s engine arm refuses: {why}" for variant, why in pair["engine_arm"].items() if why]
     skipped = unconverted(pair).values()
     if len(skipped) == len(pair["stepped"][pair["B"]]):
         counts = sorted(Counter(kind for kind, _ in skipped).items())
-        reasons = sorted({detail for kind, detail in skipped if kind == "κ ratio undetermined"})
+        reasons = sorted({detail for kind, detail in skipped if kind.startswith("κ ratio")})
         found.append(f"no group is converted ({', '.join(f'{kind} {count}' for kind, count in counts) or 'none stepped'}"
                      + "".join(f"; {reason}" for reason in reasons) + ")")
-    if found:
+    stopped = bool(found)
+    found += _uncertified(pair, tau)
+    if stopped:
         return found
-    found = _uncertified(pair, tau)
     try:
         return found + _vacuous(pair, seeds, alpha)
     except NeedsAlpha as needs:
         return [*found, str(needs)]
-
-
-def _needed(low, high):
-    return f"≥ ~{low} replicas" if high is None else f"~{low}–{high} replicas"
 
 
 def _uncertified(pair, tau):
@@ -253,9 +256,11 @@ def _uncertified(pair, tau):
     wide = {h: found for h, found in certificate(pair, tau)["groups"].items() if not found["within"]}
     if not wide:
         return []
-    return [f"κ ratio not certified at the loss budget: δ_max = {1 - 2.0 ** -tau:.3g} (τ = {tau:.3g} octave{limit}, "
-            "`arm_d.TOLERANCE_STATED`); " + "; ".join(
-                f"{h} ±{found['relative']:.3g}, {_needed(*found['replicas'])} would fit it (heuristic)"
+    return [f"κ ratio not certified at the loss budget: τ = {tau:.3g} octave{limit} (`arm_d.TOLERANCE_STATED`) at "
+            f"{pair['replicas']} replicas; " + "; ".join(
+                f"{h} ±{found['half_width']:.3g} octave, "
+                + ("no replica count fits it (its particle and step terms alone exceed τ)" if found["replicas"] is None
+                   else f"~{found['replicas']} replicas would (a design from the export's moments)")
                 for h, found in wide.items())]
 
 

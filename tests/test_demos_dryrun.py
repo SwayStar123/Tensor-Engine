@@ -27,7 +27,7 @@ from tensor_engine.exponents import ONE
 from tensor_engine.primitives.base import stored_std
 from tensor_engine.rules_data import COEFFICIENTS
 from tensor_engine.sde import Exposure, Undetermined
-from tensor_engine.tp.kappa import FirstStep
+from tensor_engine.tp.kappa import FirstStep, interval
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 FIRST = plan.COMPARED[:plan.LOOKS[0]]    # the first look's compared seeds
@@ -955,7 +955,7 @@ def test_architecture_part_renders_one_line_per_pair_naming_its_blockers():
                      f"{sum(costs['refused']['runs'].values())}, {costs['refused']['gpu_hours']:.1f} GPU-h before "
                      "extensions.",
                      "", f"The firing pairs' κ-ratio intervals hold jointly at {arm_d.coverage([pairs['fires']]):.3f} "
-                     "(stated).", "", architecture_part.END]
+                     "(`arm_d.TOLERANCE_STATED`).", "", architecture_part.END]
 
 
 @pytest.mark.slow
@@ -1000,26 +1000,29 @@ def test_graph_model_holds_every_block_of_an_untraced_depth():
     assert sorted(p.numel() for p in model.parameters()) == sorted(p.numel() for p in arms.construct(cfg).parameters())
 
 
-def _match(name, ratio, exposure=1.0, relative=0.01, se=None):
-    """A match whose paired κ_g/κ_h is ``ratio`` ± ``relative`` (None: undetermined); per-side κ unread context."""
+def _match(name, ratio, exposure=1.0, width=0.01, sd=0.3, rest=0.0):
+    """A match whose paired κ_g/κ_h is ``ratio`` (None: undetermined) with the certified interval ratio · 2^(±width)
+    (its `arm_d.applied` point is ``ratio``) and Fieller moments of independent kernels U, W of relative sd ``sd``
+    about ``ratio`` and 1, ``rest`` widening them; per-side κ unread context."""
     if ratio is None:
-        return {"name": name, "kappa": 1.0, "why": None, "exposure": exposure, "ratio": None, "ratio_se": None,
-                "ratio_bounds": None, "ratio_why": "target kappa: first-step constants refused: an L2 norm"}
+        return {"name": name, "kappa": 1.0, "why": None, "exposure": exposure, "ratio": None, "ratio_bounds": None,
+                "ratio_moments": None, "ratio_rest": None,
+                "ratio_why": "target kappa: first-step constants refused: an L2 norm"}
     return {"name": name, "kappa": None, "why": "context only", "exposure": exposure, "ratio": ratio,
-            "ratio_se": ratio * relative / 5 if se is None else se,
-            "ratio_bounds": [ratio * (1 - relative), ratio * (1 + relative)], "ratio_why": None}
+            "ratio_bounds": [ratio * 2.0 ** -width, ratio * 2.0 ** width],
+            "ratio_moments": [ratio, 1.0, (ratio * sd) ** 2, 0.0, sd ** 2], "ratio_rest": rest, "ratio_why": None}
 
 
-def _export(exposure=1.0, scale=1.0, relative=0.01, **engine_arm):
+def _export(exposure=1.0, scale=1.0, width=0.01, **engine_arm):
     """A synthetic arm (d) export (`arm_d`'s module doc) of the pair dense → gdn: a matched group, the two factors of a
     composed map matched to one A group, a gated, an unmatched and an undetermined one; κ ratios scaled by ``scale``,
-    each ± ``relative``."""
+    each certified within ``width`` octaves."""
     def group(kappa, matches, share="1", gates=(), unmatched=None, why=None):
         return {"kappa": kappa, "why": why, "matches": matches, "share": share, "gates": list(gates),
                 "unmatched": unmatched}
-    groups = {"w1": group(2.0, [_match("w1", scale, exposure, relative)]),
-              "f_down": group(1.0, [_match("a", 2.0 * scale, relative=relative)], share="1/2"),
-              "f_up": group(1.0 / scale, [_match("a", 2.0 * scale**2, relative=relative)], share="1/2"),
+    groups = {"w1": group(2.0, [_match("w1", scale, exposure, width)]),
+              "f_down": group(1.0, [_match("a", 2.0 * scale, width=width)], share="1/2"),
+              "f_up": group(1.0 / scale, [_match("a", 2.0 * scale**2, width=width)], share="1/2"),
               "gate": group(1.0, [_match("gate", 2.0)], gates=["w1"]),
               "new": group(1.0, [], unmatched="no candidate"),
               "odd": group(None, [_match("odd", None)], why="first-step constants refused: an L2 norm")}
@@ -1064,7 +1067,7 @@ def _anchor(variant, centre, noise=0.02):
 def test_arm_d_blockers_from_the_runs_shrink_tau_by_the_curvatures_bounds(monkeypatch):
     """τ = (h/2)√(κ_lcb/κ_ucb) from B's fixed seeds (the t interval of their second differences, recomputed here); a
     pair the export's upper limit passes is blocked at it; no positive κ_lcb blocks with no budget."""
-    pair = _export(scale=2.0, relative=arm_d.DELTA_MAX * 0.97)
+    pair = _export(scale=2.0, width=arm_d.RADIUS * 0.97)
     rows = [{**plan.config(variant, "engine", plan.PROXY, lr, 1), plan.LOSS: (lr + 9) ** 2}
             for variant in ("dense", "gdn") for lr in plan.registered([], variant, "engine", plan.PROXY)]
     rows += _anchor("gdn", -9.0)
@@ -1077,91 +1080,85 @@ def test_arm_d_blockers_from_the_runs_shrink_tau_by_the_curvatures_bounds(monkey
     assert arm_d.blockers(pair, 3) == []
     blocked, tau = plan.arm_d_blockers(rows, pair)
     assert tau == pytest.approx(verdicts.STEP / 2 * math.sqrt(lcb / ucb)) and tau < arm_d.RADIUS
-    assert len(blocked) == 1 and blocked[0].startswith(f"κ ratio not certified at the loss budget: δ_max = "
-                                                       f"{1 - 2.0 ** -tau:.3g} (τ = {tau:.3g} octave, ")
+    assert len(blocked) == 1 and blocked[0].startswith(f"κ ratio not certified at the loss budget: τ = {tau:.3g} "
+                                                       "octave (`arm_d.TOLERANCE_STATED`) at 12 replicas; ")
     assert plan.arm_d_blockers(rows, _export(scale=2.0)) == ([], tau)
     flat = [{**row, plan.LOSS: 1.0} if row["seed"] != 1 else row for row in rows]
     assert plan.arm_d_blockers(flat, pair) == (
         ["no loss budget: gdn's Engine curvature has no positive lower bound at the proxy"], None)
 
 
-def _worst_regret(d, curvatures, budget):
-    """The largest Σ k_h y_h²/2 − budget over the box Q̂/Q ∈ [1 − d, 1 + d] per ratio (y in log₂: a convex form, so a
-    corner) and over the curvature allocations given (each summing to κ)."""
-    corners = np.array(np.meshgrid(*[[math.log2(1 - d), math.log2(1 + d)]] * curvatures.shape[1])).reshape(
-        curvatures.shape[1], -1)
+def _worst_regret(tau, curvatures, budget):
+    """The largest Σ k_h y_h²/2 − budget over the log box |y_h| ≤ ``tau`` octaves (a convex form, so a corner) and over
+    the curvature allocations given (each summing to κ)."""
+    corners = np.array(np.meshgrid(*[[-tau, tau]] * curvatures.shape[1])).reshape(curvatures.shape[1], -1)
     return float(np.max(curvatures @ corners**2 / 2)) - budget
 
 
-def test_arm_d_tolerance_is_the_largest_relative_box_inside_the_regret_budget():
-    """δ_max against a numerical solve of the quadratic-in-log regret region: Δ = κh²/8 (`verdicts.tolerance`) with the
-    three groups' curvatures any split of κ (the vertices and random splits); a box just wider breaks the budget, as
-    does e^τ − 1 (its underestimate corner reaches past τ); the referee's worked example in nats; the cap."""
+def test_arm_d_radius_is_the_largest_log_box_inside_the_regret_budget():
+    """τ against a numerical solve of the quadratic-in-log regret region: Δ = κh²/8 (`verdicts.tolerance`) with the
+    three groups' curvatures any split of κ (the vertices and random splits), so τ = h/2 whatever κ; a box just wider
+    breaks the budget; the referee's worked example (δ = 0.1950 relative below the applied point) in nats."""
     kappa = 3.7
     budget = verdicts.tolerance(kappa)
     splits = np.vstack([np.eye(3), np.random.default_rng(3).dirichlet(np.ones(3), size=50)]) * kappa
-    solved = optimize.brentq(lambda d: _worst_regret(d, splits, budget), 1e-6, 0.9, xtol=1e-14)
-    assert arm_d.tolerance(budget, kappa) == pytest.approx(solved, rel=1e-9)
-    assert arm_d.DELTA_MAX == pytest.approx(solved, rel=1e-9)    # κ cancels
+    solved = optimize.brentq(lambda t: _worst_regret(t, splits, budget), 1e-6, 2.0, xtol=1e-14)
+    assert arm_d.radius(budget, kappa) == pytest.approx(solved, rel=1e-9)
+    assert arm_d.RADIUS == pytest.approx(solved, rel=1e-9) == verdicts.STEP / 2    # κ cancels
     assert _worst_regret(solved * (1 + 1e-6), splits, budget) > 0
-    assert _worst_regret(2.0 ** arm_d.RADIUS - 1, splits, budget) > 0
-    assert arm_d.tolerance(0.004, 0.17 * math.log(2) ** 2) == pytest.approx(0.1950, abs=5e-5)    # nats per (ln c)²
+    assert 1 - 2.0 ** -arm_d.radius(0.004, 0.17 * math.log(2) ** 2) == pytest.approx(0.1950, abs=5e-5)
     with pytest.raises(ValueError, match="no radius"):
-        arm_d.tolerance(0.0, 1.0)
+        arm_d.radius(0.0, 1.0)
+
+
+def _fits(match, replicas, tau):
+    found = interval(match["ratio_moments"], match["ratio_rest"], replicas)
+    return found is not None and math.log2(found[1] / found[0]) / 2 <= tau
 
 
 def test_arm_d_certificate_passes_inside_the_tolerance_and_blocks_a_pair_outside_it():
-    """A converted ratio passes iff both log ends of its interval lie within τ of the applied point: just inside the
-    binding (lower) side passes, just outside blocks with the replicas `_replicas` names (each the least R its model
-    fits at); a wide upper end alone blocks; a smaller τ blocks what the export's upper limit passes; a held rest
-    beyond δ_max names only the lower count."""
-    inside = _export(scale=2.0, relative=arm_d.DELTA_MAX * (1 - 1e-9))
+    """A converted ratio passes iff its certified interval's log half-width about the applied midpoint is within τ:
+    just inside passes, just outside blocks with the least replica count at which `tp.kappa.interval` on its moments
+    fits (`arm_d.replicas`); a smaller τ blocks what the export's upper limit passes; a rest beyond τ alone has no
+    count; an uncertified ratio is left in U and named with its count."""
+    inside = _export(scale=2.0, width=arm_d.RADIUS * (1 - 1e-9))
     assert all(found["within"] for found in arm_d.certificate(inside)["groups"].values())
     assert arm_d.blockers(inside, 3) == []
     tau = arm_d.RADIUS * 0.9
     assert arm_d.blockers(inside, 3, tau=tau)[0].startswith(
-        f"κ ratio not certified at the loss budget: δ_max = {1 - 2.0 ** -tau:.3g} (τ = {tau:.3g} octave, ")
-    outside = _export(scale=2.0, relative=arm_d.DELTA_MAX * (1 + 1e-6))
+        f"κ ratio not certified at the loss budget: τ = {tau:.3g} octave (`arm_d.TOLERANCE_STATED`) at 12 replicas; ")
+    outside = _export(scale=2.0, width=arm_d.RADIUS * (1 + 1e-6))
     found = arm_d.certificate(outside)["groups"]
     assert sorted(found) == ["f_down", "f_up", "w1"] and not any(g["within"] for g in found.values())
     (blocked,) = arm_d.blockers(outside, 3)
-    assert blocked.startswith(f"κ ratio not certified at the loss budget: δ_max = {arm_d.DELTA_MAX:.3g} "
-                              f"(τ = {arm_d.RADIUS:.3g} octave (the export's upper limit), ")
-    match = outside["groups"]["w1"]["matches"][0]
-    low, high = found["w1"]["replicas"]
-    lo, hi = match["ratio_bounds"]
-    z, allowed = arm_d._quantile(12), match["ratio"] * arm_d.DELTA_MAX
-    rest = (hi - lo) / 2 - z * match["ratio_se"]
-
-    def held(n):
-        return arm_d._quantile(n) * match["ratio_se"] * math.sqrt(12 / n) + rest
-
-    def scaled(n):
-        return arm_d._quantile(n) / z * math.sqrt(12 / n) * (hi - lo) / 2
-    assert held(high) <= allowed < held(high - 1) and scaled(low) <= allowed < scaled(low - 1) and low <= high
-    assert f"w1 ±{found['w1']['relative']:.3g}, ~{low}–{high} replicas would fit it (heuristic)" in blocked
-    upper = _export(scale=2.0)
-    v = upper["groups"]["w1"]["matches"][0]["ratio"]
-    upper["groups"]["w1"]["matches"][0]["ratio_bounds"] = [v * 0.99, v * 2.0 ** arm_d.RADIUS * 1.001]
-    assert [h for h, g in arm_d.certificate(upper)["groups"].items() if not g["within"]] == ["w1"]
-    floor = _export(scale=2.0, relative=0.3)
-    floor["groups"]["w1"]["matches"][0]["ratio_se"] = 1e-6
-    low, high = arm_d.certificate(floor)["groups"]["w1"]["replicas"]
-    relative = arm_d.certificate(floor)["groups"]["w1"]["relative"]
-    assert high is None and f"w1 ±{relative:.3g}, ≥ ~{low} replicas would fit it" in arm_d.blockers(floor, 3)[0]
+    assert blocked.startswith(f"κ ratio not certified at the loss budget: τ = {arm_d.RADIUS:.3g} octave (the export's "
+                              "upper limit) (`arm_d.TOLERANCE_STATED`) at 12 replicas; ")
+    match, needed = outside["groups"]["w1"]["matches"][0], found["w1"]["replicas"]
+    assert _fits(match, needed, arm_d.RADIUS) and not _fits(match, needed - 1, arm_d.RADIUS)
+    assert f"w1 ±{found['w1']['half_width']:.3g} octave, ~{needed} replicas would" in blocked
+    floor = _export(scale=2.0, width=0.3)
+    floor["groups"]["w1"]["matches"][0]["ratio_rest"] = 0.4    # (2 + 0.4) / (2 - 0.4) > 4^τ: past τ at any R
+    assert arm_d.certificate(floor)["groups"]["w1"]["replicas"] is None
+    assert "w1 ±0.3 octave, no replica count fits it" in arm_d.blockers(floor, 3)[0]
+    uncertified = _export(scale=2.0)
+    uncertified["groups"]["w1"]["matches"][0]["ratio_bounds"] = None
+    assert arm_d.unconverted(uncertified)["w1"][0] == "κ ratio uncertified"
+    assert arm_d.certificate(uncertified)["groups"]["w1"]["half_width"] == math.inf
+    assert "w1 ±inf octave, ~" in arm_d.blockers(uncertified, 3)[0]
 
 
 def test_arm_d_blockers_keep_the_tolerances_reason_beside_a_refused_alpha():
-    routed = _export(exposure=0.25, scale=2.0, relative=0.3)
+    routed = _export(exposure=0.25, scale=2.0, width=0.3)
     found = arm_d.blockers(routed, 3)
     assert len(found) == 2 and found[0].startswith("κ ratio not certified") and "needs α̂" in found[1]
 
 
-def test_arm_d_coverage_is_the_union_bound_over_every_converted_ratios_t_terms():
-    """Three converted ratios per synthetic pair; two pairs are the referee's six ratios at ≈ 93.5% (24 two-sided
-    t-terms at `tp.kappa.TAIL`)."""
+def test_arm_d_coverage_is_the_union_bound_over_every_converted_ratios_events():
+    """Three converted ratios per synthetic pair, each missing at most `tp.kappa.RATIO_MISS` (five events at 0.27%):
+    two pairs' six ratios hold jointly at ≥ 91.9%; past the union bound's reach the level is 0, not negative."""
     pair = _export(scale=2.0)
-    assert arm_d.coverage([pair, pair]) == pytest.approx(0.935, abs=5e-4)
+    assert arm_d.coverage([pair, pair]) == pytest.approx(0.919, abs=5e-4)
+    assert arm_d.coverage([pair] * 30) == 0.0
 
 
 def test_arm_d_detectable_is_where_a_conversion_errors_regret_reaches_the_verdicts_band():

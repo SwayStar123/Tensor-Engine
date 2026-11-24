@@ -22,7 +22,8 @@ P115 (92), refused (`Unbounded`) unless E[a] > e_a and the bound is below kappa.
 way to a rule's nearest singularity in c (`LimitModel.smooth_reach`) runs at a smaller h (`_replica`); one on a
 singularity at init or on a rule degenerate at init (`LimitModel.degenerate_at_init`) refuses. Under
 `FIXED_EPS_PARTICLES`, `_doubling` screens the paired replicas for particle variance halving per doubling of V. Two
-models' kappas on the same seeds share their common draws, so `ratio` bounds kappa_g / kappa_h on the paired replicas.
+models' kappas on the same seeds share their common draws, so `ratio` bounds kappa_g / kappa_h on the paired replicas,
+its Monte Carlo term certified (`fieller`, `KAPPA_SAMPLING_KURTOSIS`).
 """
 from __future__ import annotations
 
@@ -36,8 +37,8 @@ from dataclasses import dataclass, field, replace
 import torch
 from scipy import optimize, stats
 
-from ..assumptions import (FIXED_EPS_PARTICLES, KAPPA_LIMIT_READOUT, KAPPA_PARTICLE_BIAS, KAPPA_SAMPLING_NORMAL,
-                           KAPPA_STEP_EXPANSION, DataLaw, Stated)
+from ..assumptions import (FIXED_EPS_PARTICLES, KAPPA_LIMIT_READOUT, KAPPA_PARTICLE_BIAS, KAPPA_SAMPLING_KURTOSIS,
+                           KAPPA_SAMPLING_NORMAL, KAPPA_STEP_EXPANSION, DataLaw, Stated)
 from ..errors import LimitRefusal, UnsupportedMeasurementError
 from ..graph import Dim, Op
 from ..init_law import InitLaw
@@ -61,6 +62,9 @@ REPLICAS = 12       # replicas per virtual width: the controls' leave-one-out fi
 VIRTUAL = LimitModel.VIRTUAL    # V (even); the estimate is read at 2V, its particle bias from V/2, V, 2V
 SAMPLE = LimitModel.SAMPLE // LimitModel.VIRTUAL    # Adam's coordinate sample per unit of V: its O(1/sample) bias
 TAIL = 0.00135      # each Student-t term bounds |deviation| at two-sided 0.27% (3 sigma's); the ratio's is approximate
+MISS = 2 * TAIL     # each event of a ratio's bound misses at most this: Fieller's mean and variance, the t-terms
+RATIO_MISS = 5 * MISS   # a ratio interval's: Fieller's two events, the particle bias's two t-terms and the step's
+KURTOSIS = 9        # `KAPPA_SAMPLING_KURTOSIS`'s bound on a paired kernel's kurtosis
 MOVE = 1e-2         # the step h moves the logits by this RMS (to first order, from a pilot); h / 2 beside it
 REACH = math.sqrt(3 / 11)   # a stencil's largest rho: up to it the extrapolation's remainder is at most the h^2 term it
                             # removed (q <= 3/8 in `_step_bound`); a stencil reaching further runs at a smaller h
@@ -858,25 +862,78 @@ class Unbounded(Undetermined):
 
 @dataclass(frozen=True)
 class Ratio:
-    """kappa_source / kappa_target from replicas paired across the two models (`ratio`): ``value``, its standard
-    error ``se`` and the interval ``bounds``."""
+    """kappa_source / kappa_target paired across two models (`ratio`): ``value`` the plug-in estimate at 2V (context),
+    ``moments`` its Fieller kernels' (`fieller`) over ``replicas``, ``rest`` the particle and step bounds that widen
+    them, ``bounds`` the interval (`interval`; None where it is not certified at ``replicas``)."""
     value: float
-    se: float
-    bounds: tuple[float, float]
+    moments: tuple[float, float, float, float, float]
+    rest: float
+    replicas: int
+    bounds: tuple[float, float] | None
+
+
+def _kernels(source: torch.Tensor, target: torch.Tensor) -> tuple[float, float, float, float, float]:
+    """`fieller`'s moments of the replicas' (rows) step-extrapolated a, b at 2V: kernels U = B_g,r A_h,s and
+    W = B_h,r A_g,s over disjoint replica pairs (r, s), so E[U] / E[W] = kappa_g / kappa_h with the draws shared
+    across the models paired; then the means of U, W and the half mean squares and product of the differences of
+    disjoint kernel pairs."""
+    def extrapolated(x, column):
+        return (4 * x[:, column + 2] - x[:, column]) / 3
+    last = source.shape[1] - 4
+    a_g, b_g, a_h, b_h = (extrapolated(x, last + j) for x in (source, target) for j in (0, 1))
+    pairs = len(source) // 2 * 2
+    u = b_g[:pairs:2] * a_h[1:pairs:2]
+    w = b_h[:pairs:2] * a_g[1:pairs:2]
+    half = len(u) // 2 * 2
+    du, dw = u[:half:2] - u[1:half:2], w[:half:2] - w[1:half:2]
+    return (u.mean().item(), w.mean().item(), (du * du).mean().item() / 2, (du * dw).mean().item() / 2,
+            (dw * dw).mean().item() / 2)
+
+
+def fieller(moments, replicas: int) -> tuple[float, float] | None:
+    """The interval of E[U] / E[W] from ``moments`` (`_kernels`) of m = ``replicas`` // 2 i.i.d. kernels, or None
+    where it is unbounded or not positive: {rho : (U-bar - rho W-bar)^2 <= K S(rho)}, S(rho) = suu - 2 rho suw +
+    rho^2 sww. At the true rho, under `KAPPA_SAMPLING_KURTOSIS` (mu4 <= k sigma^4), each with chance >= 1 - `MISS`:
+    sigma^2 <= S / (1 - c), c = sqrt((k + 3) ln(1 / MISS) / n) over the n = m // 2 differences (Maurer's lower tail
+    of the nonnegative D^2 / 2, E (D^2 / 2)^2 = (mu4 + 3 sigma^4) / 2), and Q-bar^2 <= sigma^2 sqrt((k + 3 (m - 1)) /
+    (m^3 MISS)) (Markov on E Q-bar^4 = (mu4 + 3 (m - 1) sigma^4) / m^3)."""
+    u, w, suu, suw, sww = moments
+    m = replicas // 2
+    n = m // 2
+    if not n:
+        return None
+    c = math.sqrt((KURTOSIS + 3) * math.log(1 / MISS) / n)
+    if c >= 1:
+        return None
+    k = math.sqrt((KURTOSIS + 3 * (m - 1)) / (m ** 3 * MISS)) / (1 - c)
+    square, linear, constant = w * w - k * sww, u * w - k * suw, u * u - k * suu
+    if square <= 0:
+        return None
+    root = math.sqrt(max(linear * linear - square * constant, 0.0))     # >= 0: rho = U-bar / W-bar is inside
+    low, high = (linear - root) / square, (linear + root) / square
+    return (low, high) if low > 0 else None
+
+
+def interval(moments, rest: float, replicas: int) -> tuple[float, float] | None:
+    """`fieller`'s interval at ``replicas`` widened by ``rest`` on each side, or None where it is not certified or
+    reaches 0."""
+    found = fieller(moments, replicas)
+    if found is None or found[0] <= rest:
+        return None
+    return found[0] - rest, found[1] + rest
 
 
 def ratio(source: FirstStep | Unbounded, target: FirstStep | Unbounded) -> Ratio | Undetermined:
     """kappa_source / kappa_target on the replicas the two first steps share (the same seeds and V: common random
     numbers wherever the models' draws coincide, `LimitModel.stream`, and the same probe batches where their inputs
-    do; the pairing is valid regardless, only its gain depends on the overlap), adjusted by both sides' controls
-    (`_adjusted`). The bound is the ratio's own, as kappa's (`_group`): its t-quantile se, its particle bias over
-    V/2, V, 2V (`_particle`, `KAPPA_PARTICLE_BIAS` for R), its O(1/R) delta-method bias, and its step term: the
-    replicas' removed h^2 terms of R, linearised in the four means and paired (`_removed`, `_step_term` at the larger
-    reach). A side whose own kappa is `Unbounded` still pairs if its kappa at each width is bounded away from 0 by
-    its Monte Carlo, second-order and step terms alone (only the particle bias, which the pairing bounds on R,
-    excused): R's delta method then holds and R_h has no pole from a vanishing kappa_target,h nearer than the
-    stencil's. Undetermined where a paired stencil mean is not positive, a side is not so bounded, or the bound
-    reaches the ratio."""
+    do; the pairing is valid regardless, only its gain depends on the overlap). Its Monte Carlo term at 2V is certified
+    by `fieller` on the unadjusted replicas (controls fitted on them would make them dependent); its particle bias over
+    V/2, V, 2V (`_particle`, `KAPPA_PARTICLE_BIAS`) and its step term (the replicas' removed h^2 terms of the ratio,
+    linearised in the four means and paired: `_removed`, `_step_term` at the larger reach) widen it, read on the
+    control-adjusted replicas (`_adjusted`) with t-quantile sampling parts. A side whose own kappa is `Unbounded` still
+    pairs if its kappa at each width is bounded away from 0 by its Monte Carlo, second-order and step terms alone (a
+    screen: then the ratio has no pole nearer than the stencil's). Undetermined where a paired stencil mean is not
+    positive or a side is not so bounded."""
     source, target = (s.estimate if isinstance(s, Unbounded) else s for s in (source, target))
     if any(s.doubling is not None and s.doubling > 1 for s in (source, target)):
         return Undetermined("a side's particle error does not halve per doubling of V (`FIXED_EPS_PARTICLES`): "
@@ -902,15 +959,10 @@ def ratio(source: FirstStep | Unbounded, target: FirstStep | Unbounded) -> Ratio
         if z * _se(psi) + abs(second) + steps >= kappa:
             return Undetermined(f"paired: the {side}'s kappa {kappa:.4g} at width {i} is not bounded away from 0 "
                                 "by its Monte Carlo and step terms alone")
-    value, psi, second = _delta(lambda m: at(m, last), y)
-    bias, particle = _particle(y, at, z)
-    steps = _step_term(_removed(lambda m: at(m, last), y), z, reach)
-    error = z * _se(psi) + particle + abs(second) + steps
-    if error >= value:
-        return Undetermined(f"paired: the ratio {value:.4g} is within its error bound {error:.3g} of 0 (se "
-                            f"{_se(psi):.2g}, particle bias {bias:.3g} bounded by {particle:.3g}, second-order bias "
-                            f"{second:.2g}, step term {steps:.2g})")
-    return Ratio(value, _se(psi), (value - error, value + error))
+    value = _delta(lambda m: at(m, last), y)[0]
+    rest = _particle(y, at, z)[1] + _step_term(_removed(lambda m: at(m, last), y), z, reach)
+    moments = _kernels(source.replicas, target.replicas)
+    return Ratio(value, moments, rest, len(y), interval(moments, rest, len(y)))
 
 
 def _unstarted(model) -> list[str]:

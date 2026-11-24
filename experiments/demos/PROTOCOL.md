@@ -238,8 +238,9 @@ would read "fail". The arm therefore tunes each group on both variants first, as
   the pair's sum only. The pass is not run jointly.
 - **Inputs** (frozen, `arm_d_inputs.json` and the block below, `python -m experiments.demos.architecture_part --write`;
   `--check` and `test_arm_d_inputs_are_current` find it stale): per pair the match, κ_g and κ_h (6 significant
-  digits, context only), the ratio κ_g/κ_h paired over the replicas both sides share with its se and interval
-  (`tp.kappa.ratio`, bounds rounded outward) or why it is undetermined, the replica count, e_h/e_g at the proxy,
+  digits, context only), the ratio κ_g/κ_h paired over the replicas both sides share with its certified interval
+  (`tp.kappa.ratio`, bounds rounded outward; none where the replicas certify none) and `tp.kappa.interval`'s inputs, or
+  why it is undetermined, the replica count, e_h/e_g at the proxy,
   shares, gates, each variant's stepped groups and engine-arm refusal
   (`cross_arch.architecture_part` on both variants' engine-arm traces at the proxy config, first step at B's batch,
   betas and the trace's sequence `predictions.TRACE_SEQ`). The analysis and the plan read only
@@ -249,7 +250,7 @@ would read "fail". The arm therefore tunes each group on both variants first, as
   A's per-group optima at a second horizon (c*_T ∝ T^(−α/(α+1))), which the plan does not run.
 - **Conversion** (`arm_d.conversion`). A matched group h of B gets c_B,h = s_h Σ_g c*_A,g (κ_g/κ_h)(e_h/e_g)^(1/(α̂+1))
   over its matches g (s_h = 1/m for one of m factors of a composed map, `FACTORISED_RATE_SPLIT`; else 1), κ_g/κ_h
-  the paired ratio, the point its interval is about (dividing the two unpaired κ would apply a different estimator).
+  the paired ratio at its certified interval's geometric midpoint (`arm_d.applied`: the least worst-case log error).
   Stated (`arm_d.STATED`): Theorem S's residual-share factor ρ_h^(1/(α+1)) is taken as 1; ρ_h is a data statistic (a
   ratio of residual-weighted spectral masses) that neither the export nor the runs measure.
 - **U** (`arm_d.unconverted`), each stepped B group once: the unmatched, the gated (non-empty gates), and the matched
@@ -268,32 +269,30 @@ would read "fail". The arm therefore tunes each group on both variants first, as
   log₂(c_B,h / c*_B,h) (the release's spectral-shape signature) with the groups whose |signature| exceeds τ (below):
   a ratio error beyond its interval, a displaced centre, a scan's vertex error or a non-additive loss. Prediction:
   pass, under the additive premise and the premise that κ at init stands for Theorem S's κ (`KAPPA_AT_INIT`).
-- **Tolerance** (`arm_d.tolerance`, `arm_d.certificate`, `plan.arm_d_blockers`; referee P306). A converted group h
+- **Tolerance** (`arm_d.radius`, `arm_d.certificate`, `plan.arm_d_blockers`; referee P306). A converted group h
   whose applied ratio is off by y_h octaves costs k_h y_h²/2 (quadratic in log₂ lr, k_h an upper curvature). The budget
   is the release's registered margin Δ = κ_lcb h²/8 (`verdicts.tolerance`, σ- and |U|-free) and the sum is bounded by
   Σ_C k_h ≤ κ_ucb, both from B's global-lr curvature at the proxy anchor (`plan.curvature_interval`, each bound
   one-sided at 0.05). Then Σ_C k_h y_h²/2 ≤ Δ for every |y_h| ≤ τ = (h/2)√(κ_lcb/κ_ucb), and with only the sum bounded
-  that is also the joint test's worst case. A ratio interval [lo, hi] about the applied point v passes iff log₂(v/lo)
-  and log₂(hi/v) are both ≤ τ; as a symmetric relative error, δ_max = 1 − 2^(−τ) (binding case: the true ratio below
-  v; 2^τ − 1 would admit log errors past τ). From the export alone (`arm_d.blockers`, the generated block) τ = h/2 =
-  0.25 octave, δ_max = 15.9%: an upper limit, anti-conservative by √(κ_lcb/κ_ucb); phase D and the analysis recheck at
-  the runs' τ. Hypotheses (`arm_d.TOLERANCE_STATED`): the global-lr curvature at B's per-group optimum is the one read
-  at the global-lr anchor with every group at its gauge default (a different point); Σ_C k_h is bounded by it only with
-  no cross-term between any two groups (converted or in U) and every group convex (otherwise Σ_C k_h becomes
-  max_s sᵀHs, and U's zero-shot offsets add a term linear in y); exact centres (a centre displaced by d adds k|d|τ,
-  linear in Δ); curvature bounds within h of the optimum; and the interval is `tp.kappa.ratio`'s, stated
-  (`KAPPA_SAMPLING_NORMAL`, `KAPPA_PARTICLE_BIAS`, `KAPPA_STEP_EXPANSION`), width limit only. Coverage: each interval
-  is a union of 4 two-sided t-terms at 0.27%, so n converted ratios hold jointly at ≥ 1 − 0.0108 n (stated; six ratios,
-  three roles × two pairs: 93.5%), and κ_ucb spends another 0.05; the generated block reports the ratios' part.
-  "Certified" below means this: a stated interval inside a registered tolerance, not a finite-sample guarantee.
+  that is also the joint test's worst case. A ratio passes iff its certified interval [lo, hi] has log₂(hi/lo)/2 ≤ τ
+  about the applied midpoint. From the export alone τ = h/2 = 0.25 octave, an upper limit (anti-conservative by
+  √(κ_lcb/κ_ucb)); phase D and the analysis recheck at the runs' τ. Hypotheses: `arm_d.TOLERANCE_STATED`.
+- **κ's certificate** (`tp.kappa.ratio`, `fieller`, `interval`). The ratio's Monte Carlo term at 2V is a finite-sample
+  interval (Fieller on kernels of disjoint replica pairs, which keep the models' shared draws paired; Maurer's lower tail
+  for the variance, Markov on the mean's fourth moment) under one stated premise, kernel kurtosis ≤ 9
+  (`KAPPA_SAMPLING_KURTOSIS`); without some moment bound no interval can be certified (Bahadur–Savage). It needs
+  R ≥ 288 replicas to be finite at all. Its particle and step terms widen it as bounds under `KAPPA_PARTICLE_BIAS` and
+  `KAPPA_STEP_EXPANSION` (stated, not derived; their sampling parts plug-in); the width limit's gap to the executed
+  model is in no bound. Sample size (`arm_d.replicas`): the least R at which `interval` on the export's moments, rest
+  held, fits τ; none where the rest alone exceeds τ. A design from plug-in moments: the run at that R certifies or
+  not. Coverage: each interval misses at most 1.35% (five events at 0.27%), so n converted ratios hold jointly at
+  ≥ 1 − 0.0135 n (Bonferroni; six ratios: 91.9%), and κ_ucb spends another 0.05.
 - **Deviations from the release arm.** Groups, not roles; per-group scans on both sides, not role scans on the source
   only; κ at init from the engine, not measured; U at its zero-shot value, not the gauge default; unmatched groups'
   zero-shot value A's global optimum.
 - **Preconditions** per pair (`arm_d.blockers` from the export, `plan.arm_d_blockers` once B's curvature runs are in):
   both variants' engine arms run; some stepped B group is converted; every converted ratio's interval within the
-  tolerance (else "κ ratio not certified at the loss budget", with a heuristic replica range: the whole half-width
-  shrinking as z_R/√R gives the low end, only its se term shrinking the high end, none where the held rest alone
-  exceeds δ_max; reported, not acted on); B's curvature has a positive lower bound; no converted group needs α̂; and the
+  tolerance (else "κ ratio not certified at the loss budget", with `arm_d.replicas`' count; reported, not acted on); B's curvature has a positive lower bound; no converted group needs α̂; and the
   conversion is not vacuous: a one-sided paired t test (level 0.05, 2 df) sees d0 below b with power ≥ 0.95 when the
   conversion is right (`arm_d.power`). The power reads the quadratic model in log₂ lr under the tolerance's
   Σ_C k_h ≤ κ, whose largest gain is κ max_h m_h²/2 over the conversion's moves m_h = log₂(c_B,h / b_h) (the whole sum
@@ -427,3 +426,7 @@ contingency, $1,283 at $2 and $962 at $1.5 per GPU-h; at 16 (the cubic law's exp
   1 − 2^(−τ); h/2 from the export alone, an upper limit) at the budget Δ = κ_lcb h²/8, else blocked; `arm_d.power`'s
   gain κ max_h m_h²/2 under Σ_C k_h ≤ κ (was κ Σ_h m_h²/2); the signature reports groups beyond τ; ρ_h = 1 stated; the
   verdict's blind spot and the intervals' joint coverage reported; dense's shared scan counted once in the cost table.
+- 2026-11-24, before any run: the κ ratio's interval is certified (Monte Carlo term in finite samples under
+  `KAPPA_SAMPLING_KURTOSIS`; particle and step terms stated bounds); arm (d) applies its geometric midpoint and passes a
+  ratio at log half-width ≤ τ (was δ_max about the plug-in point); the replica count a ratio needs is `arm_d.replicas`'
+  (was a heuristic range); joint coverage ≥ 1 − 0.0135 n.

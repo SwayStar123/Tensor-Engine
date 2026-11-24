@@ -1,6 +1,6 @@
 """Arm (d)'s frozen inputs (PROTOCOL.md, "Arm (d)"): the engine's architecture part
 (`tensor_engine.cross_arch.architecture_part`) on each pair of the plan at the proxy config, per B group its A match, κ
-on both sides (context) and the paired ratio κ_g/κ_h with its interval, or why undetermined, the exposure ratio, shares,
+on both sides (context) and the paired ratio κ_g/κ_h with its certified interval, or why undetermined, the exposure ratio, shares,
 gates, factorised splits and what stays unmatched; per variant its engine arm's refusal and its stepped groups. The
 engine's output only: the conversion and its tolerance are `arm_d`'s.
 
@@ -98,12 +98,16 @@ def _outward(x, rounding):
 
 
 def _paired(match):
-    """A match's paired κ_g/κ_h (`cross_arch.SourceMatch`) with its se and interval, or why it is undetermined."""
+    """A match's paired κ_g/κ_h (`tp.kappa.Ratio`): its plug-in value, certified interval (or None), and
+    `tp.kappa.interval`'s inputs, or why it is undetermined."""
     if isinstance(match.ratio, Undetermined):
-        return {"ratio": None, "ratio_se": None, "ratio_bounds": None, "ratio_why": match.ratio.reason}
-    lo, hi = match.ratio_bounds
-    return {"ratio": float(f"{match.ratio:.{DIGITS}g}"), "ratio_se": float(f"{match.ratio_se:.2g}"),
-            "ratio_bounds": [_outward(lo, ROUND_FLOOR), _outward(hi, ROUND_CEILING)], "ratio_why": None}
+        return {"ratio": None, "ratio_bounds": None, "ratio_moments": None, "ratio_rest": None,
+                "ratio_why": match.ratio.reason}
+    found = match.ratio
+    bounds = None if found.bounds is None else [_outward(found.bounds[0], ROUND_FLOOR),
+                                                _outward(found.bounds[1], ROUND_CEILING)]
+    return {"ratio": float(f"{found.value:.{DIGITS}g}"), "ratio_bounds": bounds,
+            "ratio_moments": list(found.moments), "ratio_rest": _outward(found.rest, ROUND_CEILING), "ratio_why": None}
 
 
 def _exposure(model, group):
@@ -162,7 +166,8 @@ def render(data):
         lines.append(f"- **{pair['A']} → {pair['B']}**: {state}. Runs {sum(cost['runs'].values())}, "
                      f"{cost['gpu_hours']:.1f} GPU-h before extensions.")
     if firing:
-        lines += ["", f"The firing pairs' κ-ratio intervals hold jointly at {arm_d.coverage(firing):.3f} (stated)."]
+        lines += ["", f"The firing pairs' κ-ratio intervals hold jointly at {arm_d.coverage(firing):.3f} "
+                  "(`arm_d.TOLERANCE_STATED`)."]
     return "\n".join([*lines, "", END])
 
 

@@ -736,7 +736,17 @@ KAPPA_SAMPLING_NORMAL = Stated(
     "kappa sampling normal",
     "`tp.kappa`'s sampling error: the replica means of a and b are within a Student-t quantile (two-sided 0.27%) times "
     "their standard error of their expectations, as if the replicas were normal. Not a finite-sample guarantee: the "
-    "replicas are skewed (P115 §10.2), and the certified empirical-Bernstein range is vacuous at R = 32 (§10.3).")
+    "replicas are skewed (P115 §10.2), and the certified empirical-Bernstein range is vacuous at R = 32 (§10.3). "
+    "A paired ratio's Monte Carlo term is certified instead (`KAPPA_SAMPLING_KURTOSIS`); its particle and step terms' "
+    "sampling parts still read this.")
+
+KAPPA_SAMPLING_KURTOSIS = Stated(
+    "kappa sampling kurtosis",
+    "`tp.kappa.fieller`'s certificate: at the true ratio, the paired kernel Q = B_g,r A_h,s - rho B_h,r A_g,s of two "
+    "independent replicas r, s (A, B: a replica's step-extrapolated a, b at 2V) has kurtosis at most "
+    "`tp.kappa.KURTOSIS` = 9, that of a product of two independent centred Gaussians. Under it the interval holds in "
+    "finite samples (Maurer's lower tail for the variance, Markov on the mean's fourth moment); without some such "
+    "moment bound none can (Bahadur-Savage). Not derived, not screened.")
 
 RANDOM_BACKWARD_INDEPENDENCE = Stated(
     "random backward independence",

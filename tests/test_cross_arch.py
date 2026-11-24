@@ -9,7 +9,7 @@ import torch
 from experiments.demos.architecture_part import data_law
 from tensor_engine import ADAM, SGD, Graph, Mono, architecture_part, derive_for, parameterize
 from tensor_engine.calculus import Chain, Sphere
-from tensor_engine.assumptions import FACTORISED_RATE_SPLIT, KAPPA_AT_INIT, KAPPA_LIMIT_READOUT
+from tensor_engine.assumptions import FACTORISED_RATE_SPLIT, KAPPA_AT_INIT, KAPPA_LIMIT_READOUT, KAPPA_SAMPLING_KURTOSIS
 from tensor_engine.graph import POSITION_INDEX
 from tensor_engine.parameterization import Status
 from tensor_engine.model_zoo.models import (gated_residual, gpt, multi_stream, prenorm_attention_block,
@@ -573,28 +573,28 @@ def test_loaded_rules_compare_equal_but_are_refused_without_a_recorded_optimizer
 
 def test_a_refused_first_step_only_marks_its_group_undetermined(monkeypatch):
     """The refused group's first step and ratio are undetermined with the refusal; its neighbour's ratio is the paired
-    one of its two first steps (`tp.kappa.ratio`), value, se and interval passed through."""
+    one of its two first steps (`tp.kappa.ratio`) passed through, certified at 400 replicas, and the part states the
+    certificate's premise."""
     model = _model(_readout(), {"in": 8, "hidden": 32, "out": 8})
     refused = Undetermined("refused for the test")
     gen = torch.Generator().manual_seed(0)
-    replicas = 1 + 0.05 * torch.randn(16, 12, generator=gen, dtype=torch.float64)
-    sides = [FirstStep(2.0, 0.1, 1.0, 0.05, 0.1, 2.0, 0.1, 0.1, 0.01, 0.0, 0.5, (), 0.0, tuple(range(16)), 8, x,
-                       torch.zeros(16, 3, dtype=torch.float64))
-             for x in (replicas, replicas * (1 + 0.05 * torch.randn(16, 12, generator=gen, dtype=torch.float64)))]
+    replicas = 1 + 0.05 * torch.randn(400, 12, generator=gen, dtype=torch.float64)
+    sides = [FirstStep(2.0, 0.1, 1.0, 0.05, 0.1, 2.0, 0.1, 0.1, 0.01, 0.0, 0.5, (), 0.0, tuple(range(400)), 8, x,
+                       torch.zeros(400, 3, dtype=torch.float64))
+             for x in (replicas, replicas * (1 + 0.05 * torch.randn(400, 12, generator=gen, dtype=torch.float64)))]
     calls = iter(sides)
     monkeypatch.setattr("tensor_engine.cross_arch.first_steps",
                         lambda *args, **kwargs: {"W_in": refused, "W": next(calls)})
     part = architecture_part(model, model, ADAM, betas=DEFAULT_BETAS, batch=2, seq_len=1, **_kappa(model))
     assert part.groups["W_in"].first_step == refused
     (match,) = part.groups["W_in"].matches
-    assert (match.ratio, match.ratio_se, match.ratio_bounds) == (Undetermined(f"source kappa: {refused.reason}"),
-                                                                 None, None)
+    assert match.ratio == Undetermined(f"source kappa: {refused.reason}")
     (match,) = part.groups["W"].matches
     paired = ratio(*sides)
     assert match.first_step == sides[0] and part.groups["W"].first_step == sides[1]
-    assert (match.ratio, match.ratio_se, match.ratio_bounds) == (paired.value, paired.se, paired.bounds)
-    assert paired.se > 0 and paired.bounds[0] < paired.value < paired.bounds[1]
-    assert KAPPA_AT_INIT in part.stated
+    assert match.ratio == paired
+    assert paired.bounds[0] < paired.value < paired.bounds[1]
+    assert {KAPPA_AT_INIT, KAPPA_SAMPLING_KURTOSIS} <= set(part.stated)
 
 
 def test_a_topk_keymask_reports_matching_and_exposure_with_kappa_refused():
@@ -650,8 +650,7 @@ def test_a_model_the_limit_does_not_run_reports_every_kappa_undetermined_and_eve
         assert match.first_step == source[name]
         refused = isinstance(source[name], Undetermined) and not isinstance(source[name], Unbounded)
         side, why = ("source", source[name]) if refused else ("target", expected)
-        assert (match.ratio, match.ratio_se, match.ratio_bounds) == (Undetermined(f"{side} kappa: {why.reason}"),
-                                                                     None, None)
+        assert match.ratio == Undetermined(f"{side} kappa: {why.reason}")
 
 
 def test_a_zero_initialised_group_read_through_tanh_reports_every_group():
