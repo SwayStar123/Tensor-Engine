@@ -1,0 +1,35 @@
+built in 9s; 29 linears; steps 512, accum 32
+t=0 loss 10.9914 full 215s
+t=1 loss 10.9135 full 208s
+t=2 loss 10.7490 full 209s
+t=3 loss 10.4722 84s
+t=4 loss 9.9356 full 206s
+t=5 loss 9.4249 85s
+t=6 loss 8.9623 89s
+t=7 loss 8.5025 92s
+t=8 loss 8.1012 full 227s
+t=9 loss 7.8521 88s
+t=10 loss 7.8181 89s
+t=11 loss 7.7626 93s
+t=12 loss 7.7971 95s
+t=13 loss 7.7831 88s
+t=14 loss 7.7721 86s
+t=15 loss 7.8057 83s
+t=16 loss 7.7924 full 207s
+t=17 loss 7.6243 84s
+t=18 loss 7.5576 83s
+t=19 loss 7.5469 83s
+t=20 loss 7.4897 85s
+t=21 loss 7.4415 89s
+t=22 loss 7.4759 88s
+t=23 loss 7.4308 89s
+t=24 loss 7.4599 92s
+t=25 loss 7.4042 99s
+t=26 loss 7.4019 98s
+t=27 loss 7.3789 96s
+t=28 loss 7.3291 97s
+t=29 loss 7.3390 95s
+t=30 loss 7.3027 94s
+t=31 loss 7.3435 96s
+t=32 loss 7.2673 full 210s
+done 3832s
