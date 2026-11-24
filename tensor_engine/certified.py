@@ -14,6 +14,7 @@ interval amplification (|g| times the operands' log magnitudes) takes at most ab
 them, so a value is resolved once its relative distance to the boundary exceeds about 2^-16900. That no value off a
 boundary comes nearer is an assumption, not a proof (published separation bounds are far weaker than the cap).
 SPAN_BITS keeps the logs far inside Decimal's range. Outside the domain a query may be refused as undecided."""
+import functools
 import math
 from collections.abc import Callable
 from decimal import MAX_EMAX, MIN_EMIN, ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_EVEN, Context, Decimal
@@ -145,10 +146,15 @@ class Arithmetic:
         return v if x > 0 else (v[1].copy_negate(), v[0].copy_negate())
 
 
+@functools.cache
+def _arithmetic(digits: int) -> Arithmetic:
+    return Arithmetic(digits)
+
+
 def _precisions():
     digits = START
     while digits <= CAP:
-        yield Arithmetic(digits)
+        yield _arithmetic(digits)
         digits *= 2
     raise ValueError(f"undecided at precision {digits // 2} digits")
 
@@ -157,22 +163,32 @@ def _same(below: float, above: float) -> bool:
     return below == above and math.isfinite(below) and math.copysign(1, below) == math.copysign(1, above)
 
 
+BEYOND = Fraction(2) ** 1024       # where inf's rounding interval starts: the overflow threshold is its midpoint
+
+
 def rounded(log: Callable[[Arithmetic], Interval],
             is_exactly: Callable[[Fraction], bool | None] | None = None) -> float:
-    """The float e^log rounds to: once both ends of its interval round to one float, or to adjacent floats (inf above
-    the largest) whose midpoint ``is_exactly`` decides is the value (then half-even); ValueError where it rounds past
-    the float range or stays undecided at CAP digits."""
+    """The float e^log rounds to (`nearest`)."""
+    return nearest(lambda a: a.exp(log(a)), is_exactly)
+
+
+def nearest(value: Callable[[Arithmetic], Interval],
+            is_exactly: Callable[[Fraction], bool | None] | None = None) -> float:
+    """The float ``value`` rounds to: once both ends of its interval round to one float, or to adjacent floats (+-inf
+    past the largest) whose midpoint ``is_exactly`` decides is the value (then half-even); ValueError where it rounds
+    past the float range or stays undecided at CAP digits."""
     for a in _precisions():
-        low, high = a.exp(log(a))
+        low, high = value(a)
         below, above = float(low), float(high)
-        if below == math.inf:
+        if below == math.inf or above == -math.inf:
             raise ValueError("the value exceeds the float range")
         if _same(below, above):
             return below
         if is_exactly is not None and math.nextafter(below, math.inf) == above:
-            middle = (Fraction(below) + (Fraction(above) if above < math.inf else Fraction(2) ** 1024)) / 2
+            middle = ((Fraction(below) if below > -math.inf else -BEYOND)
+                      + (Fraction(above) if above < math.inf else BEYOND)) / 2
             if low <= middle <= high and is_exactly(middle):
-                if above == math.inf:       # the overflow threshold rounds half-even to inf
+                if abs(middle) == BEYOND - Fraction(2) ** 970:     # the overflow threshold rounds half-even to inf
                     raise ValueError("the value exceeds the float range")
                 return float(middle)
 
@@ -211,6 +227,23 @@ def product(terms: list[Term]) -> float:
         except OverflowError:
             raise ValueError("the value exceeds the float range") from None
     return rounded(_product_log(terms), lambda m: product_is_one([*terms, (m, Fraction(-1))]))
+
+
+def times(x: float | Fraction, terms: list[Term]) -> float:
+    """x prod x_i^g_i (x of either sign) rounded once (`product`)."""
+    if x == 0:
+        return 0.0
+    value = product([(Fraction(abs(x)), Fraction(1)), *terms])
+    return value if x > 0 else -value
+
+
+def one_minus(terms: list[Term]) -> float:
+    """1 - prod x^g rounded once (`nearest`; domain: `product`), a midpoint tie decided by `product_is_one`."""
+    if (exact := _exact_product(terms)) is not None:
+        return float(1 - exact)
+    log = _product_log(terms)
+    return nearest(lambda a: a.sub(a.value(Fraction(1)), a.exp(log(a))),
+                   lambda m: m < 1 and product_is_one([*terms, (1 - m, Fraction(-1))]))
 
 
 def sign_of_log(terms: list[Term]) -> int:

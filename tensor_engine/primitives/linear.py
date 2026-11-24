@@ -3,11 +3,12 @@ from __future__ import annotations
 
 import math
 from dataclasses import replace
+from fractions import Fraction
 from functools import reduce
 
 import numpy as np
 
-from .. import lineage, measurable, provenance, rulelang, rules
+from .. import certified, lineage, measurable, provenance, rulelang, rules
 from ..assumptions import (ALIGNED_MEMBERS, BACKWARD_ALIGNMENT, BACKWARD_CLT_CONSTANT, PER_BLOCK_ACTION,
                            POLAR_ROUTER_ROWS, RANDOM_FORWARD_INDEPENDENCE, TRAINED_GAIN_READING, UNDRAWN_INIT_READING,
                            VANISHING_Z_DOT)
@@ -640,7 +641,7 @@ class Linear(Primitive):
         select one column)."""
         if _selects(op):
             return 1.0
-        return 1 / math.sqrt(math.prod(ctx.base_size(d) for d in summed_side(op)))
+        return certified.product([(Fraction(math.prod(ctx.base_size(d) for d in summed_side(op))), Fraction(-1, 2))])
 
     # ----- the infinite-width limit --------------------------------------------------------------------------------
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------

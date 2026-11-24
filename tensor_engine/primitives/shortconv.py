@@ -17,8 +17,9 @@ output gradients. The taps' gradient sums g_t x_{t-j} over positions; per positi
 from __future__ import annotations
 
 import math
+from fractions import Fraction
 
-from .. import provenance, rulelang
+from .. import certified, provenance, rulelang
 from ..assumptions import ACTIVATION_ALIGNMENT, BACKWARD_ALIGNMENT, Stated
 from ..capture import averaged
 from ..crossover import BaseCount
@@ -226,7 +227,7 @@ class ShortConv(Primitive):
 
     def base_gain(self, op, ctx):
         """1/sqrt(base K): a window sum of unit inputs stays unit (CLT over the taps)."""
-        return 1 / math.sqrt(ctx.base_size(op.attrs["kernel"]))
+        return certified.product([(Fraction(ctx.base_size(op.attrs["kernel"])), Fraction(-1, 2))])
 
     # ----- the torch frontend --------------------------------------------------------------------------------------
     def traced(self):
