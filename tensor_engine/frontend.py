@@ -75,7 +75,7 @@ from .activations import ACTIVATIONS, member, traced_modules, traced_shifted
 from .assumptions import IN_BATCH_SCORES, LOADED_COMPARISON_SDS, Stated, structural_depth, traced_power_law
 from .buffers import BufferFamily
 from .errors import DerivationError, FrontendError, UnsupportedMeasurementError
-from .exponents import ONE, Envelope, Mono
+from .exponents import ONE, Envelope, Mono, is_envelope
 from .fused_reference import op_roles, operand_role, usable_roles
 from .fx_ops import (ACTIVATION_FUNCTIONS, ACTIVATION_METHODS, ARITHMETIC, IDENTITY_METHODS, SUBTRACTIONS, VALUE_FREE,
                      Written, identity_root, node_argument, op_key, overwritten, size_read, storages)
@@ -724,7 +724,7 @@ class Traced:
         """Refuse a min/max envelope coefficient (label -> scale) transferred from a build other than the trace
         reference: its branches' relative constants are not derived, so its factor normalises them there. ``tuned_at``
         (where the base constants were tuned) is required where one is applied off the reference."""
-        envelopes = {label: value for label, value in coefficients.items() if isinstance(value, Envelope)}
+        envelopes = {label: value for label, value in coefficients.items() if is_envelope(value)}
         moved = [label for label, value in envelopes.items() if any(scale[a] != self.bases[a] for a in value.axes)]
         if tuned_at is None:
             if moved:

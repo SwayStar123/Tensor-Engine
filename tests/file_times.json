@@ -1729,6 +1729,9 @@
  "tests/test_transpose_bounds.py": {
   "fast": 4.9
  },
+ "tests/test_tuned_at.py": {
+  "fast": 3.4
+ },
  "tests/test_two_moment_protocol.py": {
   "fast": 1.7,
   "slow": 2.1
