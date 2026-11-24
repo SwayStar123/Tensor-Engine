@@ -11,7 +11,7 @@ change: passed 301 -> 1110, bounded 141 -> 39, consistent 0 -> 669, underpowered
 undetermined 0 -> 58, unchecked 1014 -> 993, refused 1607 -> 0. A cell passes or is bounded only through a check whose
 derived exponent moves with the coefficient (`coverage.identified`); init / eps / decay / step checks read
 consistency at best. Not in the count: `llama_soap` (its derivation refuses the declared spread), nGPT (no traced
-module), the DeepSeek-V4.1 replica (PR summary).
+module), the DeepSeek-V4.1 replica (its 32-seed map did not finish in 100 min).
 
 - P420 B1 fails BERT's attn_norm / ffn_norm / fc1 / fc2 lr and decay along depth (own step L^0.82 .. 0.85 vs L^0).
 - P157 (a bias before BatchNorm given coefficients): a class's float64 gradient over its float32 rounding is ~1e6
