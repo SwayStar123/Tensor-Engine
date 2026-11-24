@@ -79,7 +79,7 @@ from .exponents import ONE, Envelope, Mono
 from .fused_reference import op_roles, operand_role, usable_roles
 from .fx_ops import (ACTIVATION_FUNCTIONS, ACTIVATION_METHODS, ARITHMETIC, IDENTITY_METHODS, SUBTRACTIONS, VALUE_FREE,
                      Written, identity_root, node_argument, op_key, overwritten, size_read, storages)
-from .fx_rewrites import (AugmentedProxy, canonical_activations, canonical_addmm, einsums_as_matmul,
+from .fx_rewrites import (AugmentedProxy, canonical_activations, canonical_addmm, canonical_maps, einsums_as_matmul,
                           out_of_place_augmented, parameter_matmuls_as_linear, stacks_as_cat)
 from .graph import DENSE, ONE_HOT, POSITION_INDEX, Count, Dim, Graph, Op, Param, Reduction, Tensor, count_value
 from .init_law import InitLaw, base_law, matrices, orthogonal_, plan_stated, rms, stated, uniform_
@@ -1921,6 +1921,7 @@ def _canonical_trace(model: nn.Module, inputs: tuple, use_export: bool) -> tuple
     canonical_addmm(gm)
     parameter_matmuls_as_linear(gm)
     canonical_activations(gm)
+    canonical_maps(gm)
     for node in gm.graph.nodes:
         if node.op == "call_function" and _is_pad_target(node.target):
             pad = node.args[1]
@@ -2545,8 +2546,11 @@ def _parameter_operation(node, record, source_node, source, output, modules, par
         raise FrontendError(f"{node.name}: operation {target_name} "
                             f"on parameter {parameter!r} has non-finite initial values")
     if not (flat.numel() and torch.all(flat == flat[0])):
-        raise FrontendError(f"{node.name}: value-changing map {target_name} "
-                            f"of parameter {parameter!r} requires a fixed O(1) initial constant")
+        raise FrontendError(f"{node.name}: value-changing map {target_name} of parameter {parameter!r} requires a "
+                            f"fixed O(1) initial constant; its entries spread over [{float(flat.min()):.4g}, "
+                            f"{float(flat.max()):.4g}] at init, and a map's rules read one value and one slope there "
+                            "(`ParameterMap`), not bounds over a spread, whether or not the spread grows with a "
+                            "scaling axis")
     if not torch.isfinite(output).all():
         raise FrontendError(f"{node.name}: operation {target_name} "
                             f"on parameter {parameter!r} has non-finite output at its real dtype")
@@ -5083,7 +5087,9 @@ class _Builder:
             return replace(args[0], tensor=output)
         if t is torch.log or t == "log":
             raise FrontendError(f"{n1.name}: log has no scale rule (unbounded near 0, undefined below it: not an "
-                                "O(1)-preserving map of an O(1) input); not supported")
+                                "O(1)-preserving map of an O(1) input; on a positively floored input it would be, "
+                                "but log has no floored claims, as sqrt has); log(sigmoid(x)) traces as "
+                                "F.logsigmoid(x)")
         if t in (torch.pow, operator.pow, torch.square) or t in ("pow", "square"):
             return self.power(n1, args)
         if t is torch.rsqrt or t == "rsqrt":
@@ -5270,6 +5276,11 @@ class _Builder:
             if all(all(size == 1 for size in self.sizes(n1.args[0], k)) for k in positions):
                 return self.regroup(n1, x, axes)
             return replace(x, axes=axes)
+        if n1.op == "call_method" and t == "expand_as" and args[0].kind == "float":
+            if self.implicit_broadcast(n1):
+                return args[0]
+            raise FrontendError(f"{n1.name}: expand_as is traced as the broadcast it is where every use is an "
+                                "elementwise op with an operand of its shape; elsewhere write expand with its sizes")
         if n1.op == "call_method" and t in ("expand", "repeat") and args[0].kind == "float":
             return self.copies(n1, args[0])
         if n1.op == "call_method" and t in ("expand", "repeat") and args[0].kind == "ids":
@@ -6329,7 +6340,9 @@ class _Builder:
             raise FrontendError(f"{n.name}: a power of a value of kind {x.kind!r} (not a computed activation) has no "
                                 "traced rule: integer powers trace as products of computed activations only")
         if isinstance(exponent, Value):
-            raise FrontendError(f"{n.name}: a power with a tensor exponent has no scale rule")
+            raise FrontendError(f"{n.name}: a power x ** y with a tensor exponent has no scale rule: it is "
+                                "exp(y log x), and log of a computed tensor has none; write exp(y * l) with l a map "
+                                "the engine reads, e.g. F.logsigmoid(s) = log(sigmoid(s))")
         ks = (2,) * len(self.records) if op_key(n) == "square" else self.literal(n, 1, "exponent")
         if len(set(ks)) != 1:
             raise FrontendError(f"{n.name}: the exponent of pow varies with a scaling axis (read from a shape or the "
@@ -7191,6 +7204,8 @@ class _Builder:
         counts = n.args[1] if len(n.args) == 2 and isinstance(n.args[1], (tuple, list)) else n.args[1:]
         if len(counts) != len(x.axes):
             raise FrontendError(f"{n.name}: the sizes of {op_key(n)} are read passed positionally, one per axis")
+        if any(self.depends_on_runtime_extent(count) for count in counts) and self.implicit_broadcast(n):
+            return x            # copied to runtime extents only to be broadcast against them
         for k, a in enumerate(x.axes):
             if self.sizes(n.args[0], k) != self.sizes(n, k):
                 if a.role == "feat" and any(size != 1 for size in self.sizes(n.args[0], k)):
@@ -7235,6 +7250,21 @@ class _Builder:
                 x = self.canonical_operand(n, kept_value, suffix + "_copies_canonical",
                                            positions=remaining.count("pos"))
         return Value(self.g.expand(x.tensor, self.feat_dims(axes), name, new=new), axes)
+
+    def implicit_broadcast(self, n) -> bool:
+        """Whether ``n`` (an expand of a value) only grows size-1 axes, and every use is an elementwise arithmetic op
+        with another operand of that op's shape in every build: there the unexpanded value broadcasts to the same
+        result."""
+        def tensor(a):
+            return isinstance(a, fx.Node) and isinstance(self.records[0].get(a.name), torch.Tensor)
+
+        def full(user):
+            return (op_key(user) in ARITHMETIC and not user.kwargs and list(user.args).count(n) == 1
+                    and any(tensor(a) and a is not n and self.shapes(a) == self.shapes(user) for a in user.args))
+
+        grown = all(len(source) == len(out) and all(s in (1, o) for s, o in zip(source, out))
+                    for source, out in zip(self.shapes(n.args[0]), self.shapes(n)))
+        return grown and bool(n.users) and all(map(full, n.users))
 
     def copy_axis(self, n, x: Value, k: int, count) -> Axis:
         """The feature axis that a size-1 axis ``k`` of ``x`` copied to more entries (``count``: the size or repeat
