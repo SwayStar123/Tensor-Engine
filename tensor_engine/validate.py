@@ -2131,7 +2131,7 @@ def floor_branch(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed
     its base moment is read on (`primitives.base.floor_bound`), comparing the mean row moment E m with eps as the rule
     does: E m over eps on the eps-free side, eps over E m on the floor-bound one. Where the base value is not derived
     the op is read eps-free (stated "not derived"), and this check is the only evidence for that side. It places the
-    base window's crossover; it sets no coefficient."""
+    recorded crossover; it sets no coefficient."""
     d = model.derivation
     stating = {op: floor_bound(op) for op in d.graph.ops if branch_stated(op, d) in d.stated}
     return _row_margins(model, stating, seeds, first_seed, branch=True)

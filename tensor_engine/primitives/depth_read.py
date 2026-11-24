@@ -44,8 +44,8 @@ from ..rulelang import (DX, G, NOTHING, ONE_, UPDATE, X, Absent, Acting, Cat, Do
                         Under, Var, broadcast_pick, claim, param_part, present, present_)
 from ..rulelang import semantics
 from . import linear
-from .base import (POSITION_WISE, UNIT, Accumulation, Dependence, Primitive, Sums, backward_sum,
-                   floor_read, gradient_formed, product_sum, weight_gradient, same_axes)
+from .base import (POSITION_WISE, UNIT, Accumulation, Dependence, Primitive, Sums, backward_sum, floor_read,
+                   gradient_formed, product_sum, weight_gradient, same_axes)
 from .depth_stack import EARLY_READS, DepthStack, _count_key, stack_depth, stack_start
 
 RANDOM_QUERY = Stated(

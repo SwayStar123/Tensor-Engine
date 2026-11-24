@@ -20,8 +20,8 @@ from ..rulelang import (COPIES, G, K, ONE_, UPDATE, And, Attr, Cat, Change, Do, 
                         Require, Str, Sub, Sum, SumGains, Term, Var, broadcast_pick, claim, present_, str_eq)
 from .base import (BUFFERS_DIFFER, CARRIES, IDENTICAL_PART, POSITION, POSITION_WISE, UNIT, Accumulation, Dependence,
                    DepthShare, OwnGains, Primitive, Sums, backward_sum, buffers_differ, constant_start, derived_factor,
-                   equal, floor_read, identical_share, mix, param_axes, passes, per_entry_support,
-                   rescaled, same_axes, stream_depth_sums, suffix_axes, undeclared, unknown_value, weight_gradient)
+                   equal, floor_read, identical_share, mix, param_axes, passes, per_entry_support, rescaled,
+                   same_axes, stream_depth_sums, suffix_axes, undeclared, unknown_value, weight_gradient)
 
 
 def _floored_end(branch):

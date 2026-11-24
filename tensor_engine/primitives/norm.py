@@ -457,8 +457,8 @@ class Norm(Primitive):
         moment = ins[0] * 2 + (op.attrs["over"].size if kind == "l2" else ONE)      # an L2 norm sums it over its dims
         # a centred statistic is at most the input's; a sum over undeclared sizes at least one entry's
         base = bases[0]
-        if base is None:
-            return moment, floor_ratio(_against(op, _eps(op)) / (entries or 1), Base(1.0, UNIT)), UNIT
+        if base is None:            # read at the unit base constant
+            return moment, _against(op, _eps(op)) / (entries or 1), UNIT
         side = bounding(base.side, AT_MOST if kind == "layer" else AT_LEAST if entries is None else EXACT)
         return moment, floor_ratio(_against(op, _eps(op)) / (entries or 1), base), side
 
@@ -474,7 +474,7 @@ class Norm(Primitive):
         gain = abs(op.attrs.get("constant_gain", 1.0)) / math.sqrt(entries)
         if not self.floored(op):
             return Base(gain, EXACT)
-        if not provenance.count_grows(op.attrs["over"].size) or bases[0] is None or bases[0].side == AT_LEAST:
+        if not provenance.count_grows(op.attrs["over"].size) or bases[0] is None or bases[0].side not in (EXACT, AT_MOST):
             return None
         ratio = floor_ratio(_against(op, _eps(op)) / entries, bases[0])
         passed = min(1.0, 1 / ratio) if op.attrs.get("clamp") else 1 / (1 + ratio)

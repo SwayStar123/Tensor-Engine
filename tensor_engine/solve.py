@@ -2098,8 +2098,8 @@ def _order_choices(graph: Graph, segments: list[tuple[Op, list[Var]]], order: li
             found.symmetric_groups.append((params(group), spread))
             return
         ranking, point = next((r, point) for r, point in zip(ranked, points) if not _is_exchange(graph, point, values))
-        moved = _rescaled(point, values)
-        rests = rescalings(graph).rests_on(moved) if moved is not None and rescalings(graph).spanned(moved) else ()
+        moved, laws = _rescaled(point, values), rescalings(graph)
+        rests = laws.rests_on(moved) if moved is not None and laws.spanned(moved) else ()
         only = f" (one exact only under {', '.join(s.name for s in rests)} does)" if rests else ""
         found.state(Stated(ORDER_SELECTION, f"{named(group)}: the {how} orders them; maximised in the order "
                            f"{', '.join(named([op]) for op in ranking)} they give a point no exact rescaling of the "

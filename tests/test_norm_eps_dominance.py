@@ -18,7 +18,7 @@ from tensor_engine.model_zoo.models import deep_transformer
 from tensor_engine.primitives import PRIMITIVES, depth_read, of
 from tensor_engine.primitives.base import Primitive
 from tensor_engine.primitives.depth_read import ATTNRES_BASE, attnres_graph
-from tensor_engine.primitives.base import AT_MOST, EXACT, UNIT, declared_base, floor_bound
+from tensor_engine.primitives.base import AT_LEAST, AT_MOST, EXACT, UNIT, declared_base, floor_bound
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.validate import ShippedModel, UserModule, CheckReading, _ModuleRecorder, norm_eps_dominance
 
@@ -821,6 +821,8 @@ def test_p402_negative_control_a_double_prime_a_growing_moment_below_a_clamp_rea
     (onset,) = [c for c in d.crossovers[("forward", "norm")] if c.claim == FLOORED_DIVISOR and c.tensor == "norm"]
     assert (onset.axis, onset.holds, onset.leading, onset.dropped) == ("width", "below", 0, 1)
     assert onset.crossover == pytest.approx(31250)
+    (past,) = parameterize(d, ADAM)["W_out"].past_crossover
+    assert past.limit == 0 and "eps-free branch of norm" in str(past)
     assert all(_diagnostic(d, ratio).refuted == ("norm",) for ratio in WIDTHS)
     failures = _slope_failures(op, _passes(d, op, batch=4, seq=4), _derived(d, op))
     assert not failures, failures
@@ -1062,7 +1064,7 @@ def test_a_graph_inputs_base_value_is_its_encodings(direct):
     assert base == (pytest.approx(1.0 if direct else 1024 ** -0.5), EXACT) and floor_bound(op) is not direct
     passes = _passes(d, op, batch=4, seq=4)
     assert all(_rms(x) == pytest.approx(base.value, rel=0.05) for x, *_ in passes[0])
-    if not direct:      # the lookup's base window ends inside WIDTHS
+    if not direct:      # the lookup's eps-free branch ends inside WIDTHS
         assert not _slope_failures(op, passes, _derived(d, op))
     assert (declared_base(_ids_through(direct, vocab=None).tensors["s"]) is None) is not direct
 
@@ -1224,7 +1226,7 @@ def test_a_floored_norms_base_value_bounds_a_row_moment_that_does_not_concentrat
 
 def test_every_coefficient_resting_on_a_crossover_reports_it_with_the_limit_as_a_diagnostic():
     """B above its floor at the base (crossover 100x): each rule resting on the norm names the fields undetermined past
-    it, the axis, the ratio and the limit exponent 1/2 min(-2, 0) = -1, which no solve reads (the rules are the
+    it, the axis, the ratio and the limit attenuation exponent 1/2 min(-2, 0) = -1, which no solve reads (the rules are the
     base branch's: W_out's init as with eps 0); a rule resting on none names none, and the JSON keeps it."""
     import json
 
@@ -1243,3 +1245,13 @@ def test_every_coefficient_resting_on_a_crossover_reports_it_with_the_limit_as_a
     assert not any(rule.past_crossover for rule in free.values()) and free["W_out"].init_std == rules["W_out"].init_std
     data = json.loads(json.dumps(export_rules(d, rules, optimizer=ADAM, base_sizes={"width": 32})))
     assert load_rules(data).rules["W_out"].past_crossover == rules["W_out"].past_crossover
+
+
+@pytest.mark.parametrize("side, bounded", [(EXACT, True), (AT_MOST, True), (AT_LEAST, False), (UNIT, False)])
+def test_a_floored_norms_base_value_is_an_upper_bound_only_from_an_input_bounded_above(side, bounded):
+    """Its output's moment rises with its input's: an input value exact or an upper bound gives an upper bound; one
+    bounded from below only, or on no side, gives none."""
+    from tensor_engine.primitives.base import Base
+    op = _norm(derive_for(_scaled_mlp(ONE, 1.0), ADAM), "norm")
+    found = of(op).base_value(op, [Base(1.0, side)])
+    assert (found is not None and found.side == AT_MOST) is bounded and (found is None) is not bounded

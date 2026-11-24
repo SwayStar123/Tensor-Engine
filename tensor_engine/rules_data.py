@@ -489,7 +489,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             },
             "capture": None if rule.capture is None else _capture(rule.capture),
             "past_crossover": [{"fields": list(c.fields), "tensor": c.tensor, "axis": c.axis, "at": c.at,
-                                "limit": str(c.limit), "text": str(c)} for c in rule.past_crossover],
+                                "branch": c.branch, "limit": str(c.limit), "text": str(c)} for c in rule.past_crossover],
             "verification": _links(rule.verification),
             "entries": entries,
         }
@@ -709,7 +709,7 @@ def load_rules(data: Mapping) -> LoadedRules:
                             gradient_coupled_l2=parameter["gradient_coupled_l2"],
                             capture=_load_capture(parameter["capture"], name),
                             past_crossover=tuple(PastCrossover(tuple(c["fields"]), c["tensor"], c["axis"], c["at"],
-                                                               Fraction(c["limit"]))
+                                                               c["branch"], Fraction(c["limit"]))
                                                  for c in parameter["past_crossover"]),
                             exposure=exposure,
                             role=role,

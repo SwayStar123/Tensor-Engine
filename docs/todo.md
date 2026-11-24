@@ -199,14 +199,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     y = s (Σ_i w_i) x, E y² = s² E[(Σ w)²] E x² (w reads x through a fresh map), but the reads after a
     `hyper_residual` see x 1 + post ⊗ F and the indexer's head sums relu of a shared key: a copy rule alone unblocks
     nothing. Route: carry `along.Along` through `predict`, as `mix.mixed_stream` does for first steps.
-  - **O21 Floored divisors past their crossover (CTO, 2026-11-24).** Each floored divisor's rule reads the branch its
-    base moment selects; past the crossover its coefficients are undetermined (`Rule.past_crossover`, the limit
-    exponent 1/2 min(a, 0) a diagnostic). Reading the limit in the LP (D^2 ~ max(m, eps)) made the branch move with
-    the solve: the LP rescaled upstream weights to undo the attenuation, which moved the moment it was chosen from
-    (`readout_into_stack` diverged, 157 fast-tier failures). Next: self-consistent piecewise branch selection (solve
-    per branch with its condition as a constraint, keep the consistent solution), then the eps-dominated Lean
-    theorems (about 25: forward, change, backward and gain gradient in Forward2, Backward, Backward2, Param, PerOp7,
-    LowerRule, Bridge3Rule, ChannelBridgeRule and their bridges, the AbsInt precondition).
+  - **O21 Floored divisors past their crossover (CTO, 2026-11-24).** The rule reads the branch its base moment
+    selects; past its crossover coefficients are undetermined (`Rule.past_crossover`, the limit a diagnostic). The
+    limit row in the LP moved the moment its branch was chosen from (`readout_into_stack` diverged). Next:
+    self-consistent piecewise selection (solve per branch with its condition as a constraint, keep the consistent
+    solution), then the eps-dominated Lean theorems for the norm's forward, change, backward and gain gradient.
   - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset
     ("attainment step undetermined", 125 lists, 33 on a rule's own reading; next, the built fraction and a derived
     attainment step for SGD, P59) and the delta-rule rank hypothesis into O5; an exact moment recursion
