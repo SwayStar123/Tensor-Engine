@@ -115,7 +115,7 @@ def config(variant, arm, width, log2_lr, seed):
     shape = VARIANTS[variant]
     c.update(shape, mup_base_width=PROXY, ema_halflife=EMA_HALFLIFE,
              name=f"{variant}-{arm}-d{width}-lr{log2_lr:g}-s{seed}")
-    c["trace_axes"] = {"width": c["trace_axes"]["width"]}    # depth fixed at DEPTH, untraced (PROTOCOL "Model")
+    c["trace_axes"] = {"width": [PROXY, 2 * PROXY]}    # traced at the proxy; depth fixed at DEPTH (PROTOCOL "Model")
     if set(shape["mixers"]) != {"attention"}:
         c["micro_seqs"] = max(1, c["micro_seqs"] // 2)
     return c

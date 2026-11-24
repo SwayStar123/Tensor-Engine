@@ -163,8 +163,9 @@ def measure(width: int, seed: int, optimizer, backward_steps: int = 8, batch: in
     torch.manual_seed(seed)
     model = RoutedBlock(width, width)
     shape = {"width": width, "experts": width}
-    traced.init_(model, rules, shape)
-    groups = traced.param_groups(model, rules, shape, 2e-2, 1e-8, optimizer=optimizer, base_betas=(0.9, 0.99))
+    traced.init_(model, rules, shape, tuned_at=traced.bases)    # untuned: the constants are the trace reference's
+    groups = traced.param_groups(model, rules, shape, 2e-2, 1e-8, optimizer=optimizer, base_betas=(0.9, 0.99),
+                                 tuned_at=traced.bases)
     engine = EngineOptimizer(groups, momentum=0.0)
     router_before = model.router.weight.detach().clone()
     generator = torch.Generator().manual_seed(10_000 + seed)

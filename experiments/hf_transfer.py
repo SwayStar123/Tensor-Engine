@@ -604,10 +604,11 @@ def _scale_role_lr(traced, groups: list[dict], role_lr: dict) -> None:
 def _engine_groups(p: Protocol, arm: str, net: nn.Module, setup: tuple, scale: dict, lr: float,
                    role_lr: dict | None) -> list[dict]:
     traced, derivation, rules = setup
-    traced.init_(net, rules, scale)
-    traced.apply_multipliers(net, rules, scale, factors=derivation.factors)
+    tuned_at = {axis: v for axis, v in zip(("width", "depth"), p.proxy) if axis in traced.bases}
+    traced.init_(net, rules, scale, tuned_at=tuned_at)
+    traced.apply_multipliers(net, rules, scale, factors=derivation.factors, tuned_at=tuned_at)
     groups = traced.param_groups(net, rules, scale, lr, base_eps=EPS, base_weight_decay=WEIGHT_DECAY,
-                                 base_betas=BETAS)
+                                 base_betas=BETAS, tuned_at=tuned_at)
     for group in groups:
         vector = group["params"][0].ndim < 2
         if arm == DIAGNOSTIC:                  # SP's eps and decay in every group; init, lr and betas stay the engine's

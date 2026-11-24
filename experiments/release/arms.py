@@ -76,7 +76,7 @@ def initialize(cfg, model):
     with torch.random.fork_rng(devices=[]):    # tracing draws random inputs: the init must not depend on the cache state
         traced, derivation, rules = engine(cfg)
     scale = target_scale(cfg)
-    traced.init_(model, rules, scale)
+    traced.init_(model, rules, scale, tuned_at=tuned_at(traced))
     info = {
         "traced": traced,
         "derivation": derivation,
@@ -85,7 +85,8 @@ def initialize(cfg, model):
     }
     if cfg.nested_init:
         nest_(cfg, model, info)
-    traced.apply_multipliers(model, rules, scale, factors=derivation.factors, derivation=derivation, seq_len=cfg.seq)
+    traced.apply_multipliers(model, rules, scale, factors=derivation.factors, derivation=derivation, seq_len=cfg.seq,
+                             tuned_at=tuned_at(traced))
     return info
 
 
@@ -102,6 +103,7 @@ def make_groups(cfg, model, info):
         cfg.eps,
         base_weight_decay=cfg.weight_decay,
         base_betas=tuple(cfg.betas),
+        tuned_at=tuned_at(traced),
     )
     _require_adamw_executes_rules(rules, model, groups)
     roles = engine_roles(traced)
@@ -228,6 +230,12 @@ def target_scale(cfg):
     bases the config's reference). An untraced axis is held at the config's value (`_builders`)."""
     return {axis: getattr(cfg, field) for axis, field in SCALE_FIELDS.items()
             if axis in REFERENCE_AXES or axis in cfg.trace_axes}
+
+
+def tuned_at(traced):
+    """Where the engine arm's base constants are tuned: the trace reference, which `sweep.base_config` puts at the
+    protocol's proxy, but not along depth (traced at one block, tuned at the proxy's depth): a depth envelope refuses."""
+    return {axis: base for axis, base in traced.bases.items() if axis != "depth"}
 
 
 def _engine_key(cfg):

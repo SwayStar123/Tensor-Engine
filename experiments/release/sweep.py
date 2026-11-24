@@ -295,6 +295,7 @@ def base_config(variant, stage, arch, arm, width, depth, lr, seed, *, nodes=None
         pp = _estimate_params(arch, proxy_w, proxy_d)
         reference = {"batch_seqs": 128, "tokens": 20 * pp}
     dims = dict(DEEPSEEK_DIMS) if arch == "deepseek" else {}
+    experts = 8 if arch == "deepseek" else 0
     steps = max(1, tokens // (batch * 1024))
     return {
         "name": "",
@@ -303,7 +304,7 @@ def base_config(variant, stage, arch, arm, width, depth, lr, seed, *, nodes=None
         "arm": arm,
         "width": width,
         "depth": depth,
-        "experts": 8 if arch == "deepseek" else 0,
+        "experts": experts,
         "dims": dims,
         "vocab": 50304,
         "seq": 1024,
@@ -323,10 +324,10 @@ def base_config(variant, stage, arch, arm, width, depth, lr, seed, *, nodes=None
         "clip": None if arm == "engine" else 1.0,
         "sp_init_std": 0.02 if arch == "llama" else 0.006,
         "mup_base_width": min(PROTOCOL["widths"]) if stage == "W" else proxy_w,
-        "trace_axes": {
-            "width": [256, 512],
+        "trace_axes": {    # the trace reference is the proxy (the engine arm's `tuned_at`); depth traces one block
+            "width": [proxy_w, 2 * proxy_w],
             "depth": [1, 2],
-            **({"experts": [4, 8]} if arch == "deepseek" else {}),
+            **({"experts": [experts, 2 * experts]} if arch == "deepseek" else {}),
         },
         "reference": reference,
         "eval_every": steps // 10,

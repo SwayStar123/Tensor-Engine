@@ -14,6 +14,7 @@ from scipy import stats
 import torch
 
 from experiments import verdicts
+from experiments.demos import plan
 from experiments.models.deepseek import DeepSeekV41, Dims
 from experiments.models.llama import Llama
 from experiments.release import (
@@ -1980,3 +1981,16 @@ def test_missing_p_runs_print_pending_not_undetermined(tmp_path, planted):
     shutil.rmtree(_run_dir(tmp_path, stage="P", arch="llama", arm="engine", seed=1, log2_lr=sweep.PROTOCOL["centres"]["llama"]["engine"] - 1.0))
     analyze.main(["--root", str(tmp_path), "--variant", "small"])
     assert "- llama: pending: llama has no tolerance yet" in (tmp_path / "analysis" / "small" / "gates.md").read_text()
+
+
+def test_the_engine_traces_at_the_registered_proxy():
+    """`arms.tuned_at` is the trace reference: every stage traces width (and DeepSeek's experts) at the protocol's proxy,
+    the demos at theirs."""
+    for stage in ("W", "L", "D", "P", "T", "X", "XT"):
+        for arch, (proxy_width, _) in sweep.PROTOCOL["proxy"].items():
+            c = sweep.base_config("small", stage, arch, "engine", 1024, 4, -8.0, 1)
+            assert c["trace_axes"]["width"][0] == proxy_width
+            assert arch == "llama" or c["trace_axes"]["experts"][0] == c["experts"]
+    for variant in plan.VARIANTS:
+        traced_widths = plan.config(variant, "engine", plan.WIDTHS[-1], -8.0, 1)["trace_axes"]
+        assert traced_widths == {"width": [plan.PROXY, 2 * plan.PROXY]}
