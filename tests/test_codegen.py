@@ -18,7 +18,7 @@ from tensor_engine.exponents import Var
 from tensor_engine.geometry import HYPERP
 from tensor_engine.parameterization import MultiplierFree, UnitInit, coefficient_premises
 from tensor_engine.codegen import generate
-from tensor_engine.errors import FrontendError, UnsupportedMeasurementError
+from tensor_engine.errors import FrontendError, OpenBranchConstants, UnsupportedMeasurementError
 from tensor_engine.init_law import plan_stated, stated
 from tensor_engine.frontend import _MULTIPLIERS, multiplier, original_parameter_name, trace
 from tensor_engine.solve import QUALIFYING_KINDS
@@ -750,7 +750,8 @@ class _Grams(nn.Module):
 
 
 def test_an_envelope_factor_round_trips_through_export_load_and_codegen():
-    """A factor need not be a monomial: min(a, b) is exported, loaded and rendered at its value."""
+    """A factor need not be a monomial: min(a, b) is exported, loaded and rendered where both branches move alike,
+    refused where they move apart (`exponents.moved`)."""
     traced = trace(_Grams, lambda m: (torch.randn(2, 4, m.a), torch.randn(2, 4, m.b), torch.randn(2, 4, 8)), None,
                    {"xa": "BTF", "xb": "BTF", "x": "BTF"}, axes={"a": (16, 32), "b": (16, 32)})
     d = derive_for(traced.graph, ADAM)
@@ -758,10 +759,12 @@ def test_an_envelope_factor_round_trips_through_export_load_and_codegen():
     rules = parameterize(d, ADAM)
     loaded = load_rules(json.loads(json.dumps(export_rules(d, rules, optimizer=ADAM, base_sizes=traced.bases))))
     assert loaded.factors == d.factors and loaded.rules == rules and loaded.premises == coefficient_premises(d)
-    code = generate(traced, _Grams(64, 32), loaded.rules, {"a": 64, "b": 32}, 1e-3, 1e-8, factors=loaded.factors,
-                    premises=loaded.premises, numeric_scales=d.numeric_scales, base_betas=(0.9, 0.99),
-                    reference=traced.bases)
-    assert code.multipliers == code.load()["MULTIPLIERS"] == {"mix": min(64 / 16, 32 / 16)}
+    common = dict(factors=loaded.factors, premises=loaded.premises, numeric_scales=d.numeric_scales,
+                  base_betas=(0.9, 0.99), reference=traced.bases)
+    code = generate(traced, _Grams(64, 64), loaded.rules, {"a": 64, "b": 64}, 1e-3, 1e-8, **common)
+    assert code.multipliers == code.load()["MULTIPLIERS"] == {"mix": 64 / 16}
+    with pytest.raises(OpenBranchConstants, match=r"mix = min\(a, b\)"):
+        generate(traced, _Grams(64, 32), loaded.rules, {"a": 64, "b": 32}, 1e-3, 1e-8, **common)
 
 
 def test_a_multiplier_marker_in_a_dead_branch_needs_no_factor():
