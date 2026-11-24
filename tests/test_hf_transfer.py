@@ -479,14 +479,15 @@ def test_engine_arm_passes_the_derivations_factors_to_apply_multipliers(model, m
     seen = []
     original = type(traced).apply_multipliers
 
-    def spy(self, net, passed_rules, scale, factors=None):
-        seen.append((passed_rules, scale, factors))
-        return original(self, net, passed_rules, scale, factors=factors)
+    def spy(self, net, passed_rules, scale, factors=None, *, reference):
+        seen.append((passed_rules, scale, factors, reference))
+        return original(self, net, passed_rules, scale, factors=factors, reference=reference)
 
     monkeypatch.setattr(type(traced), "apply_multipliers", spy)
     h.make_arm(TOY, model, "engine", 64, 2, -9.0, 1)
-    [(passed_rules, scale, factors)] = seen
+    [(passed_rules, scale, factors, reference)] = seen
     assert factors is derivation.factors and passed_rules is rules and scale == {"width": 64, "depth": 2}
+    assert reference == dict(zip(("width", "depth"), TOY.proxy))
 
 
 @pytest.mark.corpus

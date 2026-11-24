@@ -454,14 +454,15 @@ def test_engine_arm_passes_the_derivations_factors_to_apply_multipliers(toy, mon
     seen = []
     original = type(setup.traced).apply_multipliers
 
-    def spy(self, net, rules, scale, factors=None):
-        seen.append((rules, scale, factors))
-        return original(self, net, rules, scale, factors=factors)
+    def spy(self, net, rules, scale, factors=None, *, reference):
+        seen.append((rules, scale, factors, reference))
+        return original(self, net, rules, scale, factors=factors, reference=reference)
 
     monkeypatch.setattr(type(setup.traced), "apply_multipliers", spy)
     ht.make_arm(TOY, "engine", (64, 128, 1, 1), -9.0, 1, setup)
-    [(rules, scale, factors)] = seen
+    [(rules, scale, factors, reference)] = seen
     assert factors is setup.factors and rules is setup.rules and scale == {"width_outer": 64, "width_mid": 128}
+    assert reference == {axis: v for axis, v in zip(ht.AXES, TOY.proxy) if axis in setup.traced.bases}
 
 
 def test_the_engine_arm_refuses_a_condition_that_moves_an_axis_it_did_not_trace(toy):
