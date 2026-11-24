@@ -4,7 +4,7 @@
 follow (`TracedForward`). At setup the target is FX-traced once more (no forward pass), folded to one block per stack,
 and must run the same operations, read every number on its traced law at the target's scale (a number that is no power
 law over the builds, e.g. inside a timestep feature map, is read by no derivation step and not compared), and repeat
-its stacks' first block in every later one. A module call reads its configuration and a one-entry buffer its value as
+its stacks' first block in every later one. A module call reads its configuration and a scalar buffer its value as
 arguments.
 """
 from __future__ import annotations
@@ -126,7 +126,7 @@ def _qualified(value) -> str:
 
 
 def _configuration(gm: fx.GraphModule, node) -> Any:
-    """What a node reads besides its arguments: a module call its module's class and plain attributes, a one-entry
+    """What a node reads besides its arguments: a module call its module's class and plain attributes, a scalar (0-d)
     buffer its value."""
     if node.op == "call_module":
         module = gm.get_submodule(node.target)
@@ -137,7 +137,7 @@ def _configuration(gm: fx.GraphModule, node) -> Any:
         value = gm
         for atom in node.target.split("."):
             value = getattr(value, atom)
-        if isinstance(value, torch.Tensor) and not isinstance(value, nn.Parameter) and value.numel() == 1:
+        if isinstance(value, torch.Tensor) and not isinstance(value, nn.Parameter) and value.dim() == 0:
             return value.item()
     return None
 

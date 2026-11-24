@@ -118,7 +118,7 @@ model and reuse them at scale (section 3).
 
 `init_`, `apply_multipliers` and `param_groups` first check, without running it, that the target's forward is the traced
 graph at its scale (`Traced.check_forward`): the same FX operations, every literal argument, module configuration and
-one-entry buffer on the power law its builds read (a number that is none over the builds, which the derivation never
+scalar buffer on the power law its builds read (a number that is none over the builds, which the derivation never
 reads, is not compared), each stack block repeating the traced one. A target that is not (e.g. a
 gain capped past the traced widths) is refused before anything changes, naming the operation and both values.
 

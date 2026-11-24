@@ -170,7 +170,7 @@ def test_a_later_block_reads_the_shared_input_where_the_traced_block_does(swap):
 
 class Policy(nn.Module):
     """A convolution stack whose forward changes past width 64 in one way: an operation, a module's configuration or a
-    one-entry buffer."""
+    scalar buffer."""
 
     def __init__(self, width, change):
         super().__init__()

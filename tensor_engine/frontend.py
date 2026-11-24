@@ -849,7 +849,8 @@ class Traced:
         if path is not None:
             raise FrontendError(f"{path or 'model'}: torch parametrizations are not traced; check and set up a freshly "
                                 "built target (apply_multipliers registers its own after the check)")
-        with _fixed_rng(0):         # the example's draws leave the caller's RNG as it was
+        # grad mode as the trace's builds ran (init_ runs under no_grad, which Dynamo records); the caller's RNG kept
+        with _fixed_rng(0), torch.enable_grad():
             gm = _symbolic_trace(_unshared(model), self.forward.example(model), use_export=self.forward.use_export)
         block_of = functools.partial(node_block, self.stack_outside)
         index = {node: k for k, node in enumerate(gm.graph.nodes)}
@@ -1241,7 +1242,8 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
         redraw = call(base)
     _check_parameter_sharing(probes | thirds | {"the base build's init redraw": redraw}, outside)
     examples = [example(m) for m in models]
-    gms = [_symbolic_trace(m, inputs, use_export=use_export) for m, inputs in zip(models, examples)]
+    with torch.enable_grad():       # Dynamo records grad mode changes: trace as `Traced.check_forward` binds a target
+        gms = [_symbolic_trace(m, inputs, use_export=use_export) for m, inputs in zip(models, examples)]
     forwards = [entries(gm, functools.partial(node_block, outside)) for gm in gms]     # before any rewrite
     for gm, model in zip(gms, models):
         _refold_convolutions(gm, model)
