@@ -79,8 +79,9 @@ def test_a_parameter_no_gradient_reaches_has_no_gradient_effect():
 
 def test_a_gain_whose_case_split_runs_out_of_budget_is_reported_as_not_computed(monkeypatch):
     """The partner's maximum over the union of the desiderata's alternatives is a budgeted search (`solve._enforce`):
-    out of budget, the choice is reported with the witness's rise as what is known, not raised."""
-    d, report = reported("film")
+    out of budget, the choice is reported with the witness's rise as what is known, not raised. A partner unbounded
+    on the witness's own piece is unbounded without the search."""
+    _, report = reported("separate_qkv")
     why = "the case split over the desiderata's alternatives is too large"
 
     def out_of_budget(*args):
@@ -89,11 +90,13 @@ def test_a_gain_whose_case_split_runs_out_of_budget_is_reported_as_not_computed(
     calls = [s.call for s in report.solves]
     monkeypatch.setattr(solve, "_enforce", out_of_budget)
     found = [t for call in calls for t in uniqueness.analyse(call).tradeoffs]
-    assert [(t.objective, t.partner, t.alternative) for t in found] == [
-        (t.objective, t.partner, t.alternative) for t in report.undetermined()]
-    for t in found:
-        assert t.gain is None and t.gain_unchecked == why
-        assert f"rises (to {t.alternative[t.partner]} at least; maximum not computed: {why})" in str(t)
+    searched = report.undetermined()
+    assert {t.gain is None for t in searched} == {True, False}
+    for t, known in zip(found, searched, strict=True):
+        assert (t.objective, t.partner, t.alternative) == (known.objective, known.partner, known.alternative)
+        assert t.gain is None and t.gain_unchecked == ("" if known.gain is None else why)
+        if known.gain is not None:
+            assert f"rises (to {t.alternative[t.partner]} at least; maximum not computed: {why})" in str(t)
 
 
 @pytest.mark.slow

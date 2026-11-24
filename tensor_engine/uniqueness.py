@@ -335,17 +335,20 @@ def _direction(space: Space, pivots: list[int], p: int, reads: list[int]) -> lis
 
 # ----- the analysis ------------------------------------------------------------------------------------
 
-def _witness(space: Space, unproved: Unproved, fixed_extra) -> list[Fraction] | None:
-    """An exact point of S (the rows and one alternative of each disjunction) agreeing with x* on the pins and
-    ``fixed_extra``, close to the float point: on the first alternative of each disjunction that holds there (the least
-    violated if rounding left none). None if rationalising it breaks a row."""
-    cert = space.cert
-    free = set(cert.order) - set(fixed_extra)
+def _held(space: Space, point: list[float]) -> list[Row]:
+    """The piece of S a float point of it lies on: the first alternative of each disjunction that holds there (the
+    least violated if rounding left none)."""
+    return [min(alternatives, key=lambda row: max(_violation(row, point), HELD))
+            for alternatives in space.cert.disjunctions]
+
+
+def _witness(space: Space, unproved: Unproved, fixed_extra, piece: list[Row]) -> list[Fraction] | None:
+    """An exact point of ``piece`` (`_held` of the float point) agreeing with x* on the pins and ``fixed_extra``, close
+    to the float point; None if rationalising it breaks a row."""
+    free = set(space.cert.order) - set(fixed_extra)
     fixed = {**space.fixed(fixed_extra), **{i: rational(unproved.point[i]) for i in free}}
-    chosen = [min(alternatives, key=lambda row: max(_violation(row, unproved.point), HELD))
-              for alternatives in cert.disjunctions]
     try:
-        return sc._complete_point(space.rows + chosen, space.n, fixed)
+        return sc._complete_point(space.rows + piece, space.n, fixed)
     except ValueError:
         return None
 
@@ -427,7 +430,8 @@ def _tradeoff(space: Space, call: sc.LexSolve, pivots: list[int], p: int,
             break
     else:
         raise ValueError(f"{names[p]} is a choice but nothing rises when it is lowered")
-    point = _witness(space, outcome, others)
+    piece = _held(space, outcome.point)
+    point = _witness(space, outcome, others, piece)
     if point is None or not point[p] < x[p] or not point[v] > x[v]:
         raise ValueError(f"no exact witness for the choice at {names[p]}")
     change = {names[t]: point[t] - x[t] for t in cert.order}
@@ -435,12 +439,14 @@ def _tradeoff(space: Space, call: sc.LexSolve, pivots: list[int], p: int,
                     for d, level in zip(call.desiderata, cert.levels))
     fixed = {names[i]: value for i, value in space.fixed(others).items()}
     gain, unchecked = None, ""
-    try:
-        gain = solve._enforce(call.rows, names, [names[v]], call.axis, fixed, pending)[names[v]]
-    except solve.Unbounded:
-        pass
-    except CaseSplitLimitError as error:
-        unchecked = str(error)
+    # unbounded on the witness's piece is unbounded over S: only a bounded piece needs the search over the union
+    if space.poly.maximize({v: 1.0}, space.fixed(others), piece).status != "unbounded":
+        try:
+            gain = solve._enforce(call.rows, names, [names[v]], call.axis, fixed, pending)[names[v]]
+        except solve.Unbounded:
+            pass
+        except CaseSplitLimitError as error:
+            unchecked = str(error)
     report = Tradeoff(call.axis, names[p], names[v], x[p], gain, {names[t]: point[t] for t in cert.order},
                       {u: c for u, c in change.items() if c < 0},
                       {u: c for u, c in change.items() if c > 0 and u != names[p]}, gain_unchecked=unchecked)
