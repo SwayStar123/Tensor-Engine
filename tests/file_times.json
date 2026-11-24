@@ -500,6 +500,9 @@
  "tests/test_crossovers.py": {
   "fast": 42.9
  },
+ "tests/test_damped.py": {
+  "fast": 122.0
+ },
  "tests/test_damping.py": {
   "fast": 56.2
  },

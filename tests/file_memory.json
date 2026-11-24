@@ -152,6 +152,7 @@
  "tests/test_cross_arch_toys.py": 1.1,
  "tests/test_crossover.py": 1.7,
  "tests/test_crossovers.py": 1.2,
+ "tests/test_damped.py": 0.7,
  "tests/test_damping.py": 1.2,
  "tests/test_damping_observation.py": 1.2,
  "tests/test_damping_regime.py": 0.8,

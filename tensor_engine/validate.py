@@ -876,7 +876,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     x = np.log(np.array(ratios, dtype=float))
     if positions.get(axis) != 0:   # the executed (rounded) positions, in units of the axis
         x = np.log(np.array([executed[r] for r in ratios], dtype=float)) / float(positions.get(axis))
-    return d, rules, out, Executed(tuple(x), first, frozenset(keyed))
+    return d, rules, out, Executed(tuple(x), first, frozenset(keyed), optimizer)
 
 
 def damped_readers(d: Derivation) -> dict[str, list[str]]:
@@ -1000,6 +1000,7 @@ class Executed:
     x: tuple[float, ...]
     first_step: Optimizer | None
     row_keyed: frozenset[str] = frozenset()     # the parameters whose damped quantity is per entry as executed
+    optimizer: Optimizer | None = None      # the optimizer executed (its eps is what the damped rows check)
 
 
 def conformance(graph, optimizer, axis: str, ratios=DEFAULT_RATIOS, base: dict | None = None,
@@ -1033,7 +1034,7 @@ def conformance(graph, optimizer, axis: str, ratios=DEFAULT_RATIOS, base: dict |
     literally, whereas onset models a typical layer including earlier residual updates: freezing the stream input
     can raise unexpected zero RMS for its delta (see ``expected_quantities``)."""
     d, rules, data, executed = measure(graph, optimizer, axis, ratios, base, base_depth or {}, step=step, **kwargs)
-    return _checks(d.graph, d, rules, axis, ratios, data, gradient_scale, executed, step=step, optimizer=optimizer)
+    return _checks(d.graph, d, rules, axis, ratios, data, gradient_scale, executed, step=step)
 
 
 # A parameter gradient's seeds hold mean squares (its point is the RMS of their mean); every other quantity's an RMS.
@@ -1138,8 +1139,7 @@ def _damped_bound(eps, executed, first: list, axis, ratios) -> tuple[Bound | Non
     return Bound(LOWER, why), None if None in readings else max(readings)
 
 
-def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Executed, *, step: int,
-            optimizer=None) -> list[Check]:
+def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Executed, *, step: int) -> list[Check]:
     """Fit measurements (``data``: {ratio: {key: per-seed values}}) and compare them with a derivation (shared by both
     torch executors); each check carries the side on which the derivation's exponent is only a bound (`bounds`).
     ``step``: the last optimizer step the measured change covers (`Derivation.crossed_along`). The measured passes hold
@@ -1167,7 +1167,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                for k, v in source.unsound_along(ray).items() if k[0] in kinds}
     crossed = d.crossed_along(axis, ratios, step=step, tolerance=SMALL_SIZES)
     one_sided = bounds(d, grads, axis, executed.first_step)
-    damped = [name for quantity, name in keys if quantity == "damped"]
+    damped, optimizer = [name for quantity, name in keys if quantity == "damped"], executed.optimizer
     if damped and optimizer is None:
         raise ValueError(f"damped statistics {sorted(damped)} need the optimizer whose eps they check")
     if optimizer is not None and set(damped) != set(eps_params(d, optimizer)):
@@ -1589,7 +1589,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
         _MULTIPLIERS.clear()
         _MULTIPLIERS.update(previous_multipliers)
     first = optimizer if steps == 1 and len(rows) == 1 else None
-    return out, Executed(tuple(np.log(np.array(ratios, dtype=float))), first, frozenset(keyed))
+    return out, Executed(tuple(np.log(np.array(ratios, dtype=float))), first, frozenset(keyed), optimizer)
 
 
 def module_conformance(build: Callable, example: Callable, traced, derivation: Derivation, rules: Mapping,
@@ -1655,7 +1655,7 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
                                          first_seed=first_seed, steps=steps, device=device, stack_sizes=stack_sizes,
                                          init_law=init_law)
         result[axis] = _checks(derivation.graph, derivation, rules, axis, executed_ratios, data, gradient_scale,
-                               executed, step=steps, optimizer=optimizer)
+                               executed, step=steps)
         got, expected = measured(result[axis]), expected_quantities(derivation.graph)
         missing = expected - got
         hidden = missing & set(traced.unobservable)
@@ -1708,9 +1708,9 @@ def compare(graph, derivation: Derivation, axis: str, ratios, data, rules=None, 
     params = sorted(name for ratio in ratios for quantity, name in data[ratio] if quantity == "param")
     if params and rules is None:
         raise ValueError(f"compare: parameter rows {params} need the rules' multipliers; pass the rendered rules")
-    executed = Executed(tuple(np.log(np.array(ratios, dtype=float))), first_step, row_keyed)
+    executed = Executed(tuple(np.log(np.array(ratios, dtype=float))), first_step, row_keyed, optimizer)
     return _checks(graph, derivation, rules, axis, ratios, data, derivation.assumptions.gradient_scale, executed,
-                   step=step, optimizer=optimizer)
+                   step=step)
 
 
 def _structural_zeros(graph):
