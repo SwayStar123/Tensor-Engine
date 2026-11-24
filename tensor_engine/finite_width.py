@@ -126,8 +126,7 @@ class SignAction:
 
     @property
     def stated(self) -> tuple[Stated, ...]:
-        law = FIRST_STEP_SIGN_LAW
-        return self.positions.stated + (Stated(law.name, f"{law.statement} Declared u = {self.damping:g}."),)
+        return self.positions.stated + (FIRST_STEP_SIGN_LAW, Stated("declared damping", f"u = {self.damping:g}"))
 
     def misses(self, graph, op, init: dict) -> str | None:
         """Why the law is not derived for the read ``op`` at init ``init`` (`EffectivePositions.misses`), or None."""

@@ -859,14 +859,21 @@ ASSUMPTION_DISPOSITIONS = {
                   "are not derivable from the graph"),
     "token-collision read": ("conditional modelling assumption — applied only where its scope holds by structure "
                              "(`effective_positions._lookup`, `effective_positions.IdScope`, Gaussian input by "
-                             "`Primitive.law`); the cotangents' independent equal-variance Gaussian law is stated; "
-                             "other reads undetermined"),
+                             "`Primitive.law`); the cotangents' law (white, a shared target mean, a successor "
+                             "closure, or any law independent of the table for the ceiling) is stated; other reads "
+                             "undetermined"),
+    "declared damping": ("user declaration — the first-step damping u = eps / sqrt(Var G) a sign read's law is read "
+                         "at"),
     "undetermined finite-width reads": ("record, not an assumption — the reads a declared input's law does not cover "
                                         "(`finite_width.declare`), each with why; their step-one crossover is "
                                         "undetermined"),
     "collision P_eff method": ("numerical method, stated — the collision P_eff's Laplace quadrature with an error "
                                "estimate, or past `effective_positions.EXACT_BUDGET` the midpoint of a bracket proved "
-                               "in the docstring (trace-ratio upper, Jensen lower), not in Lean"),
+                               "in the docstring (trace-ratio upper, Jensen lower), or an uncertified estimate "
+                               "(Poissonized counts, the successor closure) deciding nothing; not in Lean"),
+    "collision P_eff ceiling": ("numerical bound, stated — a lookup read's cotangent-free bracket [1/T, E c_max / T] "
+                                "at init (`effective_positions.ceiling`), E c_max by a union bound on exact binomial "
+                                "tails, proved in the docstring, not in Lean"),
     "declared fixed-memory response exponents": "user declaration — the stationary mean response and integrated covariance exponents are inputs",
     "dense input law": "input law of the first-step constants — independent zero-mean Gaussian coordinates with the stated moments, not derived",
     "drawn first step": ("approximation, no error bound — the executed step on one fixed-seed draw of the gradient's "
