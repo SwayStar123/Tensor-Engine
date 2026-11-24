@@ -752,13 +752,13 @@ def test_a_shared_slices_unchecked_step_is_in_its_rule():
 
 @pytest.mark.parametrize("optimizer, why", [
     (Chain(Orthogonal(orthogonaliser=Orthogonaliser.EXACT_POLAR)), "moves by its rule times n^-1 to 1, as far as"),
-    (SHAMPOO, "moves by its rule times n^-1 to 1, as far as"),
-    (SOAP, "declares no share"), (Chain(Balanced(side="out")), "declares no share"),
+    (SHAMPOO, "moves by its rule times n^-1 to 1, as far as"), (SOAP, "moves by its rule times n^-1 to 1, as far as"),
+    (Chain(Balanced(side="out")), "declares no share"),
     (Assignment([(is_vector, ADAM, None), (is_matrix, ADAM, SPHERE)], "sphere"), "manifold's retraction")],
     ids=["exact-polar", "shampoo", "soap", "balanced-out", "sphere"])
 def test_unbalanced_slices_under_a_coupled_step_are_reported(optimizer, why):
-    """Exact polar / Shampoo: the hidden slice moves between its gradient ratio and its own step, set by the pooled
-    slice's gradient spectrum: reported with the bracket. Column balancing and SOAP report an undeclared share, and the
+    """Exact polar / Shampoo / SOAP: the hidden slice moves between its gradient ratio and its own step, set by the
+    pooled slice's gradient spectrum: reported with the bracket. Column balancing reports an undeclared share, and the
     whole-matrix sphere its coupled retraction."""
     _, d, (a, _) = pooled(optimizer)
     (issue,) = row_issues(d)
@@ -1066,5 +1066,6 @@ def test_soap_sizes_a_fused_matrixs_eps_on_its_whole_gradient():
             F.cross_entropy(model(x), torch.randint(10, (batch,))).backward()
             singular = torch.linalg.svdvals(model.qkv.weight.grad)[:batch * tokens]     # rank: one per token use
             points.append((width, singular.square().mean().sqrt().item()))
-    measured = np.polyfit(np.log([w for w, _ in points]), np.log([s for _, s in points]), 1)[0]
+    (measured, _), cov = np.polyfit(np.log([w for w, _ in points]), np.log([s for _, s in points]), 1, cov=True)
+    assert cov[0, 0] ** 0.5 < 0.05      # the band (the blind repro's) is five standard errors
     assert abs(measured - float(rules["qkv.weight"].eps.get("width"))) <= 0.25, (rules["qkv.weight"].eps, measured)

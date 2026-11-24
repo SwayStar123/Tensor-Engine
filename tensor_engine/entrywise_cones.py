@@ -1,15 +1,9 @@
-"""A tensor's gradient through the entrywise ops reading it: the sum of its paths, where they cancel at a vanishing value.
+"""A tensor's gradient through the entrywise ops reading it: the sum of its paths, which can cancel where it vanishes.
 
-The ops after a tensor u that are fixed scalar functions of their inputs' entries (`Primitive.scalar_function`), with
-no parameter, stream role or growing factor, form u's cone where they read only u or cone tensors, or are affine
-(`Primitive.affine`: a partial derivative in each input that reads no input) and read some. A cone tensor some op
-outside it reads (or the loss) is an exit e, whose partial derivative in u through the cone is phi_e'(u) entrywise, so
-the cone sends u sum_e phi_e'(u) g_e exactly, where a backward sweep's max over its paths is an upper bound: two paths
-can cancel (the KL's d/du (1 + u - e^u) = 1 - e^u). Where u vanishes, phi_e'(u) ~ u^k at the first k with
-phi_e^(k+1)(0) != 0. The derivatives are evaluated at u = 0 (the affine ops' other inputs at 0) in float64 on the ops'
-executors (autograd, as `activations.at_zero`), where an exact identity evaluates to 0.0 exactly; a cancellation
-rounding misses reads as none (the max). A kink at 0, or no nonzero derivative up to `MAX_ORDER`, leaves the cone
-unread.
+u's cone: the fixed scalar functions (`Primitive.scalar_function`; no parameter, stream role or growing factor) after
+u reading only u or cone tensors, or affine ones (`Primitive.affine`) reading some. Each exit e (read outside the cone)
+is phi_e(u) up to u-free terms, so the cone sends u sum_e phi_e'(u) g_e exactly, not its paths' max (the KL's
+d/du (1 + u - e^u) = 1 - e^u). Where u vanishes, phi_e'(u) ~ u^k at the first k with phi_e^(k+1)(0) != 0.
 """
 from __future__ import annotations
 
@@ -21,7 +15,7 @@ from .exponents import ONE
 from .graph import Graph, Op, Tensor
 from .primitives import of
 
-MAX_ORDER = 4       # derivatives of phi_e' at 0 read before a cone is left to the max
+MAX_ORDER = 4       # derivatives of phi_e' at 0 read before a cone is left to its paths' max (an upper bound)
 
 
 @dataclass(frozen=True)
@@ -90,15 +84,18 @@ def _cone_ops(u: Tensor, readers: dict, index: dict) -> list[Op]:
 
 
 def _orders(u: Tensor, ops: list[Op], exits: list[Tensor]) -> dict[Tensor, int] | None:
-    """Each exit's k, or None where an op is kinked at u = 0 or some exit has no nonzero derivative read."""
+    """Each exit's k, or None where an op is kinked at u = 0 or some exit has no nonzero derivative read: autograd at
+    u = 0 in float64 on the ops' executors (as `activations.at_zero`), where an exact identity is exactly 0.0 and a zero
+    rounding misses only raises k's reading back toward the max."""
     import torch            # only for a graph with such a cone
     x = torch.zeros((), dtype=torch.float64, requires_grad=True)
-    ctx = SimpleNamespace(factor=lambda op: op.attrs.get("base_factor", 1.0))      # fixed factors of scale ONE
+    # a scalar-function op's executor reads at most its factor, fixed and of scale ONE here: its base value
+    ctx = SimpleNamespace(factor=lambda op: op.attrs.get("base_factor", 1.0))
     zero = torch.zeros((), dtype=torch.float64)
     values = {u: x}
     for op in ops:
         xs = [values.get(t, zero) for t in op.inputs]      # an affine op's other inputs: its partial reads none
-        if any(xs[0].item() == kink for kink in of(op).scalar_function(op)):
+        if any(xs[0].item() == kink for kink in of(op).scalar_function(op)):     # kinks: one-input ops only
             return None
         values[op.output] = of(op).run(op, xs, None, ctx)
     orders = {}
