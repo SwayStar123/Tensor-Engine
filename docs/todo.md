@@ -208,6 +208,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Now: the library path and the release
 
+- **Release gate 2.1's step-conformance executor.** Record each read's update change at updates 1/8/16/32 of the W
+  configuration (`validate.module_conformance` on the release models, real batches), its sweep phase and collect's
+  reading (PROTOCOL "Gate 2.1, step conformance"); until then collect decides 2.1 on the regret alone. Blocks Stage 2.
 - **Totality classifier, latent holes (#243 review; no shipped claim hits them).** An alias in an equation's codomain
   is not unfolded; `indexBinder` runs before the proof-carrying tests (a function into `Fin m` skips them); library
   classes such as `[Unique (Fin n)]` read as domains; an unused compound binder (`Fin n × ℝ`) is not an index.

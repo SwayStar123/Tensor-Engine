@@ -917,7 +917,7 @@ def test_regret_look_reads_only_a_registered_look():
 def test_regret_size_and_power_against_monte_carlo(look, shared):
     """Two rivals, Gaussian differences of sd 1 at Δ = 1, a look's seeds and level, the rivals' noise ``shared`` or
     independent: at the null's edge (a rival's gap exactly Δ, the other's −Δ) the pass rate is at most the level; at
-    gaps (0, −Δ) and (½Δ, −4Δ) it lies between `regret_power`'s bound and the nearest rival's own power (the test
+    gaps (0, −Δ) and (½Δ, −4Δ) it lies between `bounds_power`'s bound and the nearest rival's own power (the test
     passes only if that rival's does)."""
     seeds, level = verdicts.DRIFT_LOOKS[look], look_level(LEVEL, look)
     rng = np.random.default_rng(seeds)
@@ -932,14 +932,14 @@ def test_regret_size_and_power_against_monte_carlo(look, shared):
     assert rate((1.0, -1.0)) <= binomial_interval(level, DRAWS)[1]
     for gaps in ((0.0, -1.0), (0.5, -4.0)):
         measured = rate(gaps)
-        assert binomial_interval(verdicts.regret_power(gaps, 1.0, 1.0, seeds, level), DRAWS)[0] <= measured
-        assert measured <= binomial_interval(verdicts.regret_power(gaps[:1], 1.0, 1.0, seeds, level), DRAWS)[1]
+        assert binomial_interval(verdicts.bounds_power(gaps, 1.0, 1.0, seeds, level), DRAWS)[0] <= measured
+        assert measured <= binomial_interval(verdicts.bounds_power(gaps[:1], 1.0, 1.0, seeds, level), DRAWS)[1]
 
 
 def test_slope_difference_cancels_a_shared_finite_size_drift():
     """Both arms' optima falling 0.3 octave per doubling (a finite-size drift several τ, as below the vocabulary's loaded
-    token count): SP's absolute test reads it falling, the difference does not; SP falling a further 0.25 is shown
-    below the Engine."""
+    token count): SP's absolute slope reads it falling, the difference does not; SP falling a further 0.25 is shown
+    below the Engine (reported lines)."""
     rng = np.random.default_rng(5)
     seeds = verdicts.drift_seeds(0)
 
@@ -952,7 +952,27 @@ def test_slope_difference_cancels_a_shared_finite_size_drift():
     assert verdicts.drift_look(shared, AXIS, TAU, 0)["falls"]
     same = verdicts.drift_difference(shared, engine, AXIS, 0)
     assert not same["falls"] and same["bounds"][0] < 0 < same["bounds"][1]
-    apart = verdicts.drift_difference(falling, engine, AXIS, 0)
-    assert apart["falls"] and apart["bounds"][0] < -0.25 < apart["bounds"][1]
+    assert verdicts.drift_difference(falling, engine, AXIS, 0)["falls"]
     with pytest.raises(ValueError, match="reads only its registered looks"):
         verdicts.drift_difference(falling, engine, AXIS, 1)
+
+
+def read(error, se=0.01, seeds=32, undetermined=None):
+    from tensor_engine.validate import Check
+    return Check("delta", f"r{error}", 0.0, error, se, seeds, undetermined=undetermined)
+
+
+def test_step_conformance_is_a_tost_per_read_and_every_read_must_pass():
+    """With se 0.01 at 32 seeds the TOST half-width is 0.017: errors 0 and ±0.1 are shown within ±⅛, 0.11 is not; a read
+    across a crossover is reported, not tested; no tested read shows nothing."""
+    assert verdicts.step_conformance([read(0.0), read(0.1), read(-0.1)])["shown"]
+    found = verdicts.step_conformance([read(0.0), read(0.11), read(0.3, undetermined="crossed")])
+    assert not found["shown"] and found["failing"] == ["r0.11"] and found["undetermined"] == ["r0.3"]
+    assert not verdicts.step_conformance([read(0.0, undetermined="crossed")])["shown"]
+
+
+@pytest.mark.parametrize("planted", [0.25, -0.25])
+def test_step_control_fires_beyond_the_margin_on_the_planted_side(planted):
+    assert verdicts.step_control(read(planted), planted)
+    assert not verdicts.step_control(read(-planted), planted)    # the wrong side
+    assert not verdicts.step_control(read(math.copysign(0.14, planted)), planted)    # 0.14 − 0.017 < ⅛

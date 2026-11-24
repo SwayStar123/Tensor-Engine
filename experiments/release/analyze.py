@@ -284,25 +284,12 @@ def drift_walk(rows, arch, arm):
     return DriftWalk("FAIL", look, reason, found, curves)
 
 
-def difference_walk(rows, arch):
-    """Gate 2.1's SP test: walk the registered looks of `verdicts.drift_difference` (SP's slope minus the Engine's, on
-    the same seeds); PASS at the first look showing it below 0, FAIL on an invalid curve or the last look, MISSING while
-    the due look's runs of either arm are absent."""
+def slope_lines(rows, arch):
+    """Gate 2.1's reported slope lines at look 0 (SP runs no later look): SP's θ (`verdicts.drift_look`, its "falls")
+    and SP's θ minus the Engine's (`verdicts.drift_difference`); `Pending` / ValueError as `_w_curves`."""
+    sp, engine = (_w_curves(_w_blocks(rows, arch, arm), arch, arm, verdicts.drift_seeds(0))[0] for arm in ("sp", "engine"))
     axis = [math.log2(width) for width in sweep.PROTOCOL["widths"]]
-    prepares = [_w_blocks(rows, arch, arm) for arm in ("sp", "engine")]
-    for look in range(len(verdicts.DRIFT_LOOKS)):
-        try:
-            sp, engine = (_w_curves(prepare, arch, arm, verdicts.drift_seeds(look))[0]
-                          for prepare, arm in zip(prepares, ("sp", "engine")))
-            found = verdicts.drift_difference(sp, engine, axis, look)
-        except Pending as error:
-            return DriftWalk("MISSING", look, str(error), None, None)
-        except ValueError as error:
-            return DriftWalk("FAIL", look, str(error), None, None)
-        if found["falls"]:
-            return DriftWalk("PASS", look, None, found, sp)
-    reason = f"not shown below 0 by the last look ({verdicts.DRIFT_LOOKS[-1]} seeds)"
-    return DriftWalk("FAIL", look, reason, found, sp)
+    return verdicts.drift_look(sp, axis, drift_tolerance(arch), 0), verdicts.drift_difference(sp, engine, axis, 0)
 
 
 def drift_report(rows, arch, arm, look):

@@ -1692,9 +1692,9 @@ def test_stage2_analysis_dry_run_and_planted_drift(tmp_path):
     ([0.0] * 4, [0.0, -0.5, -1.0, -1.5], "PASS"),
     # the engine wanders and returns: its slope is 0, but the proxy's lr costs κ/2 octave² at 2048
     ([0.0, 1.0, 1.0, 0.0], [0.0, -0.5, -1.0, -1.5], "FAIL"),
-    ([0.0] * 4, [0.0] * 4, "FAIL"),                       # SP flat in width is not shown falling
+    ([0.0] * 4, [0.0] * 4, "PASS"),                       # SP flat in width: reported, not gated
 ])
-def test_gate_21_gates_the_engine_on_its_regret_and_sp_on_its_slope(tmp_path, monkeypatch, engine, sp, status):
+def test_gate_21_gates_the_engine_on_its_regret_alone(tmp_path, monkeypatch, engine, sp, status):
     def optimum(config, engine_drift=0.0):
         return -8 + (sp if config["arm"] == "sp" else engine)[int(math.log2(config["width"] / 256))]
 
@@ -1793,25 +1793,25 @@ def test_gate_21_runs_the_carried_lr_where_seed_1_diverged_at_a_target_width(tmp
     assert (walk.status, walk.look, walk.reason) == ("FAIL", 0, "the carried lr diverged at a target width")
 
 
-def test_gate_21_tests_sp_against_the_engines_slope(tmp_path, monkeypatch):
-    """Llama's SP compared seeds rising 0.1 per doubling against a flat Engine: not shown below it at the one look,
-    FAIL; an Engine run missing leaves SP's test, which reads both arms, waiting (MISSING)."""
-    monkeypatch.setattr(verdicts, "DRIFT_LOOKS", verdicts.DRIFT_LOOKS[:1])    # one look: SP not shown there has failed
+def test_gate_21_reports_sps_slope_and_its_difference_from_the_engines(tmp_path, monkeypatch):
+    """Llama's SP compared seeds rising 0.1 per doubling against a flat Engine: neither SP's slope nor its difference is
+    shown below 0, reported; the gate, the Engine's regret, passes."""
+    monkeypatch.setattr(verdicts, "DRIFT_LOOKS", verdicts.DRIFT_LOOKS[:1])
     _stage2_fixture(tmp_path)
     _set_loss(tmp_path, lambda row: row["stage"] == "W" and row["arch"] == "llama" and row["arm"] == "sp" and row["seed"] > 1,
               lambda row: 1 + release_fixtures.CURVATURE / 2 * (
                   row["log2_lr"] + 10 - 0.1 * math.log2(row["width"] / 256)) ** 2)
-    assert _gate_status("2", tmp_path, "2.1") == "FAIL"
-    assert "llama sp − engine slope: look 0 of 1" in (collect.collect("2", tmp_path) / "summary.md").read_text()
-    (_run_dir(tmp_path, stage="W", arch="llama", arm="engine", width=256, seed=2, log2_lr=-8.0) / "final.json").unlink()
-    assert _gate_status("2", tmp_path, "2.1") == "MISSING"
+    assert _gate_status("2", tmp_path, "2.1") == "PASS"
+    summary = (collect.collect("2", tmp_path) / "summary.md").read_text()
+    for line in ("llama sp slope (reported): +0.1", "llama sp − engine slope (reported): +0.1"):
+        assert line in summary and summary.split(line)[1].split(";")[0].endswith("below 0 not shown")
 
 
 @pytest.mark.parametrize("seed", [1, 2, 3])
-def test_gate_21_an_engine_curve_without_interior_minimum_fails_only_the_slope_difference(tmp_path, seed):
+def test_gate_21_reports_an_engine_curve_without_interior_minimum(tmp_path, seed):
     """At the proxy width, seed 1 diverging next to its best (its block ends there) or the compared seeds' val loss
-    monotone leaves the Engine's θ undetermined: SP's difference fails, the slope diagnostic says why, and the
-    regret, read at the target widths, still passes."""
+    monotone leaves the Engine's θ undetermined: the reported lines say why, and the regret, read at the target
+    widths, passes."""
     _stage2_fixture(tmp_path)
     if seed == 1:
         _set_loss(tmp_path, lambda row: row["stage"] == "W" and row["arch"] == "llama" and row["arm"] == "engine"
@@ -1819,11 +1819,11 @@ def test_gate_21_an_engine_curve_without_interior_minimum_fails_only_the_slope_d
     else:
         _set_loss(tmp_path, lambda row: row["stage"] == "W" and row["arch"] == "llama" and row["arm"] == "engine"
                   and row["width"] == 512 and row["seed"] > 1, lambda row: 1 - row["log2_lr"] / 100)
-    assert _gate_status("2", tmp_path, "2.1") == "FAIL"
-    assert collect._regret21(analyze.load_runs(tmp_path), "llama")[0] == "PASS"
+    assert _gate_status("2", tmp_path, "2.1") == "PASS"
     summary = (collect.collect("2", tmp_path) / "summary.md").read_text()
-    assert "slope diagnostic: llama engine W d512: the seed-mean curve's interpolant has no interior minimum" in summary
-    assert "llama sp − engine slope: llama engine W d512: the seed-mean curve's" in summary
+    assert ("transfer tolerance (reported): llama engine W d512: the seed-mean curve's interpolant has no interior "
+            "minimum") in summary
+    assert "llama slopes (reported): llama engine W d512: the seed-mean curve's" in summary
 
 
 def test_gate_21_reads_a_compared_seeds_divergence_at_a_rival_as_an_infinite_expected_loss(tmp_path):

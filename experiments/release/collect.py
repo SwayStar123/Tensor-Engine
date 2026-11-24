@@ -322,8 +322,8 @@ def _arm21(runs, arch, arm):
 
 
 def _regret21(runs, arch):
-    """The Engine's gate-2.1 decision as (status, note): `analyze.regret_walk`, its slope (`analyze.drift_report` at the
-    deciding look) a diagnostic."""
+    """The Engine's gate-2.1 decision as (status, note): `analyze.regret_walk`; its transfer tolerance (the slope against
+    ±τ, `analyze.drift_report` at the deciding look) reported, its width drift undetermined, not tested."""
     walk = analyze.regret_walk(runs, arch)
     looks = f"look {walk.look} of {len(verdicts.DRIFT_LOOKS)} ({verdicts.DRIFT_LOOKS[walk.look]} seeds)"
     if walk.found is None:
@@ -334,34 +334,32 @@ def _regret21(runs, arch):
     note += f"; {walk.reason}" if walk.reason else ""
     try:
         drift = analyze.drift_report(runs, arch, "engine", walk.look)
-    except ValueError as error:    # Pending among them: the diagnostic only reports
-        return walk.status, f"{note}; slope diagnostic: {error}"
+    except ValueError as error:    # Pending among them: a report only
+        return walk.status, f"{note}; transfer tolerance (reported): {error}"
     slope = "undetermined" if drift["slope"] is None else f"{drift['slope']:+.3g}"
     low, high = drift["bounds"]
-    return walk.status, f"{note}; slope diagnostic {slope} in [{low:+.3g}, {high:+.3g}], τ {analyze.drift_tolerance(arch):.3g}"
+    return walk.status, (f"{note}; transfer tolerance (reported): {slope} in [{low:+.3g}, {high:+.3g}], within "
+                         f"±τ {analyze.drift_tolerance(arch):.3g} {'shown' if drift['fixed'] else 'not shown'}")
 
 
-def _difference21(runs, arch):
-    """SP's gate-2.1 decision as (status, note): `analyze.difference_walk`, SP's slope against the Engine's."""
-    walk = analyze.difference_walk(runs, arch)
-    looks = f"look {walk.look} of {len(verdicts.DRIFT_LOOKS)} ({verdicts.DRIFT_LOOKS[walk.look]} seeds)"
-    if walk.found is None:
-        return walk.status, f"{arch} sp − engine slope: {walk.reason} ({looks})"
-    low, high = walk.found["bounds"]
-    slope = "undetermined" if walk.found["slope"] is None else f"{walk.found['slope']:+.3g}"
-    note = f"{arch} sp − engine slope: {looks}, {slope} in [{low:+.3g}, {high:+.3g}]"
-    return walk.status, note + (f"; {walk.reason}" if walk.reason else "")
+def _slopes21(runs, arch):
+    """Gate 2.1's reported slope lines (no verdict): SP's θ against 0 and SP's minus the Engine's, at look 0."""
+    try:
+        sp, difference = analyze.slope_lines(runs, arch)
+    except ValueError as error:    # Pending among them: a report only
+        return f"{arch} slopes (reported): {error}"
+    lines = [f"{arch} {name} (reported): {'undetermined' if record['slope'] is None else format(record['slope'], '+.3g')} "
+             f"in [{record['bounds'][0]:+.3g}, {record['bounds'][1]:+.3g}], below 0 {'shown' if record['falls'] else 'not shown'}"
+             for name, record in (("sp slope", sp), ("sp − engine slope", difference))]
+    return "; ".join(lines)
 
 
 def _gate21(runs):
-    """Gate 2.1 as (status, detail): `_regret21` for the Engine, `_difference21` for SP, per architecture; an arm that
-    fails fails the architecture even while the other's runs are missing (MISSING)."""
-    decided = {}
-    for arch in ("llama", "deepseek"):
-        decided[arch, "engine"] = _regret21(runs, arch)
-        decided[arch, "sp"] = _difference21(runs, arch)
-    statuses = [_combine([decided[arch, arm][0] for arm in ("engine", "sp")], "FAIL") for arch in ("llama", "deepseek")]
-    return _combine(statuses, "FAIL"), "".join(f"; {note}" for _, note in decided.values())
+    """Gate 2.1 as (status, detail): the Engine's `_regret21` per architecture (FAIL beats MISSING), the slope lines
+    reported."""
+    decided = {arch: _regret21(runs, arch) for arch in ("llama", "deepseek")}
+    notes = [note for arch, (_, note) in decided.items()] + [_slopes21(runs, arch) for arch in decided]
+    return _combine([status for status, _ in decided.values()], "FAIL"), "".join(f"; {note}" for note in notes)
 
 
 def _stage2(runs, root):
@@ -500,9 +498,8 @@ def _stage2(runs, root):
         (
             "2.1 width transfer",
             "Engine's regret of carrying the proxy width's seed-1 lr below Δ at every wider W width (paired t against "
-            "each rival on seed 1's grid, intersection-union, one-sided 0.05), SP's optimum slope below the Engine's "
-            f"(one-sided 0.05); seeds 2..n + 1 at the registered looks n = {verdicts.DRIFT_LOOKS} (look k spends 2^-(k+1) of each "
-            "share); the Engine's slope a diagnostic (PROTOCOL 2.1)" + gate21_detail,
+            f"each rival on seed 1's grid, intersection-union, one-sided 0.05); seeds 2..n + 1 at the registered looks n = {verdicts.DRIFT_LOOKS} (look k spends 2^-(k+1) of each "
+            "share); the slopes reported, not tested (PROTOCOL 2.1)" + gate21_detail,
             gate21,
         ),
         ("2.2 parity", "parity test loss below GPT-2 reference" + parity_detail, parity),

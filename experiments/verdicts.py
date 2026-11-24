@@ -574,8 +574,37 @@ def drift_look(curves, axis, tolerance, look, optima=None):
     return optimum_drift(curves, axis, tolerance, drift_levels(look), optima=optima)
 
 
+STEP_MARGIN = Fraction(1, 8)    # half the planted exponent error: a read within it is nearer no error than a ¼ one
+PLANTED = Fraction(1, 4)        # the control's lr exponent error, octaves per width doubling
+
+
+def step_conformance(checks, level=LEVEL, margin=STEP_MARGIN):
+    """Gate 2.1's step test on `validate.Check`s of the reads' own-output changes along width: per read with a derived
+    exponent, the TOST of its slope's error within ±``margin`` (t on the seeds' slopes, `Check.se`, n − 1 df, each side
+    at ``level``); "shown": every read's (intersection-union: no split); "undetermined": the reads measured across a
+    crossover of their derived exponent (`Check.undetermined`), reported only."""
+    tested = [c for c in checks if c.undetermined is None]
+    shown = {c.name: within(c.error, c.se, c.seeds, float(margin), level) for c in tested}
+    return {"errors": {c.name: c.error for c in tested}, "shown": bool(shown) and all(shown.values()),
+            "failing": sorted(name for name, ok in shown.items() if not ok),
+            "undetermined": sorted(c.name for c in checks if c.undetermined is not None)}
+
+
+def within(error, se, seeds, margin, level):
+    """The TOST: ``error`` (a mean with standard error ``se`` over ``seeds``) shown inside ±``margin``."""
+    half = t_isf(level, seeds - 1) * se
+    return -margin < error - half and error + half < margin
+
+
+def step_control(check, planted, level=LEVEL, margin=STEP_MARGIN):
+    """Whether the planted control fires: the read whose lr exponent was moved by ``planted`` octaves per doubling
+    shows its slope's error beyond ``margin`` on that side (one-sided t at ``level``)."""
+    side = math.copysign(1, planted)
+    return side * check.error - t_isf(level, check.seeds - 1) * check.se > float(margin)
+
+
 def drift_difference(reference, engine, axis, look):
-    """Gate 2.1's slope difference at registered look ``look``: bounds on θ_ref − θ_E from each arm's `optimum_drift`
+    """Gate 2.1's reported slope difference at registered look ``look``: bounds on θ_ref − θ_E from each arm's `optimum_drift`
     (``reference``, ``engine``: their curves on the same seeds) at half the look's shares, so the difference keeps
     them (union bound), resolved fully; "falls": the upper bound below 0. A width-shared finite-size drift (several τ
     at widths below the vocabulary's loaded token count) cancels in it, an absolute slope does not."""
@@ -616,9 +645,10 @@ def regret_look(targets, tolerance, look):
     return {"bounds": bounds, "shown": all(bound < tolerance for bound in bounds)}
 
 
-def regret_power(gaps, tolerance, spread, seeds, level):
-    """A lower bound on P(`regret_bound` < ``tolerance``) at true paired gaps E L(c) − E L(g) ``gaps`` (one per rival),
-    per-seed differences Gaussian with sd ``spread``: 1 − Σ_g P(g's bound ≥ tolerance), each a noncentral t."""
+def bounds_power(gaps, tolerance, spread, seeds, level):
+    """A lower bound on P(every one-sided t upper bound on the means ``gaps`` is below ``tolerance``), per-seed values
+    Gaussian with sd ``spread``: 1 − Σ P(a bound ≥ tolerance), each a noncentral t. `regret_bound`'s power (one gap
+    per rival); `step_conformance`'s (each read's deviation and its negative)."""
     quantile = t_isf(level, seeds - 1)
     miss = sum(stats.nct.cdf(quantile, seeds - 1, (tolerance - gap) * math.sqrt(seeds) / spread) for gap in gaps)
     return max(0.0, 1 - float(miss))
