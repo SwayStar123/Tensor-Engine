@@ -402,7 +402,7 @@ class Mono:
         axes = mine.keys() | theirs.keys()
         return bool(axes) and all(mine.get(a, ZERO) < theirs.get(a, ZERO) for a in axes)
 
-    def value(self, ratios: Mapping[str, float]) -> float:
+    def value(self, ratios: Mapping[str, float]) -> float:  # boundary: float — concrete sizes
         """Numerical factor for concrete axis ratios, e.g. ``{"width": 4096 / 256}``."""
         if _SWEPT.get():
             _read(None, self)

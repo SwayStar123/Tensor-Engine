@@ -208,7 +208,7 @@ def _feasible(rows, x) -> bool:
     return all(sum(c * x[i] for i, c in form.items()) <= bound for form, bound in rows)
 
 
-def _complete_point(rows, n, fixed: dict[int, Fraction]) -> list[Fraction]:
+def _complete_point(rows, n, fixed: dict[int, Fraction]) -> list[Fraction]:  # boundary: float — HiGHS point, made exact
     """x* with the fixed values, the other (auxiliary) variables from a feasibility solve; exact."""
     # the auxiliary variables are upper bounds: take them as small as allowed (a vertex, simple rationals); where some
     # has no row bounding it below there is no smallest point, and any feasible one serves
@@ -236,8 +236,8 @@ def _complete_point(rows, n, fixed: dict[int, Fraction]) -> list[Fraction]:
     return x
 
 
-def exact_dual(poly: Polyhedron, fixed: dict[int, Fraction], form: dict[int, Fraction],
-               extra: list[Row] = ()) -> dict[int, Fraction] | None:
+def exact_dual(poly: Polyhedron, fixed: dict[int, Fraction],  # boundary: float — HiGHS dual, made exact
+               form: dict[int, Fraction], extra: list[Row] = ()) -> dict[int, Fraction] | None:
     """Multipliers y >= 0 (by row, ``extra`` rows after the polyhedron's) bounding ``form`` over the rows with the fixed
     variables fixed: HiGHS's, made exact by `lp.exact_dual`. None: the form is unbounded above (or the rows
     infeasible)."""

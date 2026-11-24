@@ -2524,7 +2524,7 @@ def _row_entries(rows, index: dict[Var, int], weights) -> list[tuple[tuple, Row]
     ``weights``; shared read-only within a `derive` call (`_solve_memo`) per expression, ``index`` and ``weights`` (a row
     is a function of the expression's value: an `Envelope` constant is read at ``weights``, where equal envelopes agree),
     so the certificates of a case split's solves hold each exact row once."""
-    def entry(expr) -> tuple[tuple, Row]:
+    def entry(expr) -> tuple[tuple, Row]:  # boundary: float — HiGHS float form
         bound = -expr.const.at(weights)
         exact = {index[v]: Fraction(c) for v, c in expr.coeffs}
         return (exact, bound, {index[v]: float(c) for v, c in expr.coeffs}, float(bound)), (exact, bound)
@@ -2703,7 +2703,7 @@ def _refute(elements, subset: list[int], n: int, pins: dict[int, Fraction], core
     (`infeasibility_witness`), not steered toward early elements."""
     nodes = 0
 
-    def witness(rows: list, chosen: list[tuple[int, int]]) -> list[int] | None:
+    def witness(rows: list, chosen: list[tuple[int, int]]) -> list[int] | None:  # boundary: float — HiGHS steering
         if not exact:
             return farkas_support(rows, n, pins, [float(e + 1) for e, _ in chosen])
         try:
@@ -2711,7 +2711,7 @@ def _refute(elements, subset: list[int], n: int, pins: dict[int, Fraction], core
         except FeasibleRows:
             return None
 
-    def refute(chosen: list[tuple[int, int]], pending: list[int]):
+    def refute(chosen: list[tuple[int, int]], pending: list[int]):  # boundary: float — HiGHS-steered, re-certified
         nonlocal nodes
         nodes += 1
         if nodes > MAX_CASES:
@@ -2821,8 +2821,8 @@ def _fresh_certificate(certificate: SolveCertificate) -> SolveCertificate:
                                    if isinstance(value := getattr(certificate, f.name), (list, dict))})
 
 
-def _lexicographic_solve(rows, variables: list[Var], order: list[Var], axis: str | dict[str, Fraction],
-                         pinned: dict[Var, Fraction], point: list | None = None,
+def _lexicographic_solve(rows, variables: list[Var], order: list[Var],  # boundary: float — HiGHS, made exact
+                         axis: str | dict[str, Fraction], pinned: dict[Var, Fraction], point: list | None = None,
                          constraint_set: str = "stability constraints") -> dict[Var, Fraction]:
     """The LPs of `_solve_axis`: one persistent HiGHS model (`highspy`) per call, one LP per ordered variable with only
     the objective and the solved variable's bounds changing between solves. ``point`` receives the last solve's values
@@ -2934,7 +2934,7 @@ def _lexicographic_solve(rows, variables: list[Var], order: list[Var], axis: str
     return solution
 
 
-def _ray(model: highspy.Highs, variables: list[Var]) -> frozenset:
+def _ray(model: highspy.Highs, variables: list[Var]) -> frozenset:  # boundary: float — HiGHS ray
     """The variables moved by a direction along which the objective is unbounded (solved again without presolve, which
     HiGHS needs to return a ray)."""
     model.setOptionValue("presolve", "off")
@@ -7265,7 +7265,8 @@ def _grown_response_unchecked(updates: list[str]) -> Stated:
                   "action a relative to the incoming change as L^(a - 1): bounded only for a <= 1)")
 
 
-def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono]) -> dict[tuple[str, str], tuple[Crossover, ...]]:
+def _eps_crossovers(graph: Graph,  # boundary: float — numeric crossover ratio
+                    fwd: dict[Tensor, Mono]) -> dict[tuple[str, str], tuple[Crossover, ...]]:
     """At the forward row of each op whose fixed eps outgrows, along an axis, the init scale of the moment it is added to
     (`Primitive.eps_moment`): the stated `norm eps dominance`, and the rules with it, hold only below the ratio where
     the moment (its base value read at 1) falls to eps; past it eps sets the scale. Read at init, the smallest moment

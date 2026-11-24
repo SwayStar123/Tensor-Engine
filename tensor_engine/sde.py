@@ -491,7 +491,7 @@ class ScheduleExponents:
         return frozenset({"batch", "tokens"} | self.exposure.scale.axes)
 
 
-def momentum_filter_tau(transform: Transform | TransformRuleData, betas) -> float:
+def momentum_filter_tau(transform: Transform | TransformRuleData, betas) -> float:  # boundary: float — float filter
     """S3/S2^(3/2), S_p = sum_k |h_k|^p, for the filter returned by a transform."""
     filt = transform.momentum_filter(betas)
     return filt.power_sum(3) / filt.power_sum(2) ** 1.5
@@ -597,8 +597,8 @@ def _gaussian_response_assumption(data: TransformRuleData, scope: ResponseScope,
                   f"({checked}): {scope.window_why}. {scope.gaps}{joint}")
 
 
-def _fixed_offset_assumption(data: TransformRuleData, scale: TrainingScale, betas,
-                             exposure: Exposure) -> tuple[Stated, CertificateStatus]:
+def _fixed_offset_assumption(data: TransformRuleData, scale: TrainingScale,  # boundary: float — stated floats' check
+                             betas, exposure: Exposure) -> tuple[Stated, CertificateStatus]:
     if scale.innovations is not None and data.centring_claims:
         return (Stated("independent sign-symmetric innovations",
                        "The gradient innovations are independent across steps and across the entries the step's second "

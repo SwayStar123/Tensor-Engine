@@ -1,6 +1,7 @@
 """Executable reading of `cdc_master_real_ratios`: the real-ratio Z_VarDim recursion of `VardimReal.Spec.stage` /
 `Stage.step` / `Spec.realLimit` (RealRecursion.lean) for a small program, Gaussian expectations by Gauss–Hermite
 quadrature (correlated hats through an eigen-factor of their covariance)."""
+# boundary: float — numeric evaluator of a claim's limit
 from __future__ import annotations
 
 from dataclasses import dataclass

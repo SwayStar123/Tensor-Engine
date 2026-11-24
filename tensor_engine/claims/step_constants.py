@@ -248,7 +248,7 @@ STEP_NORM_MEAN = ConstClaim(
 """,
 )
 
-def softmax_backward_energies(p):
+def softmax_backward_energies(p):  # boundary: float — numeric step constants
     """E dS_k^2 / sigma^2 = p_k^2 (1 - 2 p_k + Sum_j p_j^2) per entry k of the last axis: the claim's identity."""
     p = np.asarray(p, dtype=float)
     return p ** 2 * (1.0 - 2.0 * p + (p ** 2).sum(axis=-1, keepdims=True))
@@ -335,7 +335,7 @@ WEIGHTED_SUM_FOURTH_MOMENT = ConstClaim(
 )
 
 
-def shared_energy_factor(shared: float, share: float) -> float:
+def shared_energy_factor(shared: float, share: float) -> float:  # boundary: float — numeric step constant
     """The coherent function-space energy of a step over its aligned energy: 1 + share^2 (R - 1), R = K tr((S M)^2) / tr(S M)^2
     (`use_kernels.Coherence.shared`) and ``share`` the correlation of two uses' Jacobians to the logits (the claim's prose
     derives it from the covariance identity with the row sums independent and gamma^2 / w replaced by its mean)."""
@@ -394,14 +394,15 @@ STEP_FUNCTION_SPACE_COHERENT = ConstClaim(
 """,
 )
 
-def wishart_inv_width(w: float, fan_in: float) -> float:
+def wishart_inv_width(w: float, fan_in: float) -> float:  # boundary: float — numeric step constant
     """The Jacobian anisotropy after one more independent Gaussian map of fan-in n: the claim's identity gives
     V tr(H'^2) / tr(H')^2 = (1 + 1/n) V tr(H^2) / tr(H)^2 + V / n, i.e. with V tr(H^2) / tr(H)^2 = 1 + (V + 1) w,
     w' = w (1 + 1/n) + 1/n (exactly, as a ratio of the expectations)."""
     return w * (1.0 + 1.0 / fan_in) + 1.0 / fan_in
 
 
-def quintic_divided_difference(a: float, b: float, c: float, steps: int, s: float, t: float) -> float:
+def quintic_divided_difference(a: float, b: float, c: float,  # boundary: float — numeric step constant
+                               steps: int, s: float, t: float) -> float:
     """D_steps(s, t) = (t p^steps(t) - s p^steps(s)) / (t^2 - s^2) of ``p(x) = a*x + b*x^3 + c*x^5``, by the recurrence
     of the claim."""
     if s == -t and s != 0:
