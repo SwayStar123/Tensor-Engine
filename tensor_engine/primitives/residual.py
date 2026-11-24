@@ -20,8 +20,8 @@ from ..rulelang import (COPIES, G, K, ONE_, UPDATE, And, Attr, Cat, Change, Do, 
                         Require, Str, Sub, Sum, SumGains, Term, Var, broadcast_pick, claim, present_, str_eq)
 from .base import (BUFFERS_DIFFER, CARRIES, IDENTICAL_PART, POSITION, POSITION_WISE, UNIT, Accumulation, Dependence,
                    DepthShare, OwnGains, Primitive, Sums, backward_sum, buffers_differ, constant_start, derived_factor,
-                   equal, floor_read, identical_share, mix, param_axes, passes, per_entry_support, rescaled,
-                   same_axes, stream_depth_sums, suffix_axes, undeclared, unknown_value, weight_gradient)
+                   eps_free_limit, equal, floor_read, identical_share, mix, param_axes, passes, per_entry_support,
+                   rescaled, same_axes, stream_depth_sums, suffix_axes, undeclared, unknown_value, weight_gradient)
 
 
 def _floored_end(branch):
@@ -261,7 +261,9 @@ class Residual(Primitive):
         return (NORMALIZED_STREAM_TRANSPORT,) if _normalized(op) else ()
 
     def post_solve_premises(self, op, d, readers):
-        return floor_read(op, d, readers) if _normalized(op) else ()
+        if not _normalized(op):
+            return ()
+        return eps_free_limit(op, d) + floor_read(op, d, readers)
 
     def init_rows(self, op, over, rows):
         """The stream plus its write (`measurable.Rows.summed`). Normalised, over every feature, with a known nonzero
@@ -321,10 +323,12 @@ class Residual(Primitive):
         return (0, 1) if _normalized(op) else (1,)
 
     def eps_moment(self, op, ins, bases):
-        """The stream's moment: the interpolated row's where the write does not outgrow the stream. Its base value
-        is not derived (it reads the write, the step and the blocks before): the eps-free branch, its unit RMS."""
+        """The interpolated row h = (1 - c) x + c b's moment, of order at least the smaller input's at every step c:
+        |h|^2 >= ((1 - c)^2 |x|^2 + c^2 |b|^2)(1 - |cos(x, b)|) and min_c (1 - c)^2 X + c^2 B = X B / (X + B) >=
+        min(X, B) / 2 (cos bounded below 1: `UNCORRELATED_WRITES`). Its base value is not derived (it reads the
+        write, the step and the blocks before): read at unit RMS."""
         from ..torch_ops import NORMALIZED_EPS
-        return (ins[0] * 2, NORMALIZED_EPS, UNIT) if _normalized(op) else None
+        return (ins[0].min(ins[1]) * 2, NORMALIZED_EPS, UNIT) if _normalized(op) else None
 
     def eps_statistic(self, op, xs, w, ctx):
         """Reads the step ``w``: unmeasurable on a user's module, which records no used parameter."""

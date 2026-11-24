@@ -59,7 +59,7 @@ from fractions import Fraction
 
 from . import solve
 from .claims import solver_certificates as sc
-from .errors import DerivationError
+from .errors import CaseSplitLimitError, DerivationError
 from .exponents import Mono, Var
 from .lp import Polyhedron, Row, rational, solve_exact
 
@@ -80,6 +80,9 @@ def axis_name(axis: str | dict) -> str:
     return "+".join(a if w == 1 else f"{w}{a}" for a, w in axis.items())
 
 
+GAIN_NOT_COMPUTED = "gain not computed (its case split exceeds the limit)"
+
+
 @dataclass
 class Tradeoff:
     """A choice the priority order makes: lowering the pivot ``objective`` raises ``partner`` above x*, and no
@@ -88,7 +91,9 @@ class Tradeoff:
     objective: Var                         # the pivot that is lowered
     partner: Var                           # an objective that rises when it is
     engine: Fraction                       # the pivot's value in the engine's solution x*
-    gain: Fraction | None                  # the partner's maximum with the earlier pivots fixed (None: unbounded)
+    # the partner's maximum with the earlier pivots fixed (None: unbounded; `GAIN_NOT_COMPUTED`: its case split over
+    # the desiderata exceeds `desiderata.MAX_CASES`)
+    gain: Fraction | str | None
     alternative: dict[Var, Fraction]       # every objective's value at the witness
     competitors: dict[Var, Fraction]       # objectives that drop at the witness, with their change
     comoving: dict[Var, Fraction]          # objectives that rise, with their change
@@ -97,7 +102,8 @@ class Tradeoff:
     symmetry_obstructions: list[str] | None = None    # tensors / non-homogeneous ops preventing this move being a gauge
 
     def __str__(self) -> str:
-        how = "unbounded" if self.gain is None else f"up to {self.gain}"
+        how = ("unbounded" if self.gain is None else self.gain if self.gain == GAIN_NOT_COMPUTED
+               else f"up to {self.gain}")
         text = f"{axis_name(self.axis)}: {self.objective} is a choice: {self.partner} rises ({how}) as it is lowered"
         if self.competitors:
             text += "; competes with " + ", ".join(f"{v} {_signed(c)}" for v, c in self.competitors.items())
@@ -433,6 +439,8 @@ def _tradeoff(space: Space, call: sc.LexSolve, pivots: list[int], p: int,
         gain = maximum[names[v]]
     except solve.Unbounded:
         gain = None
+    except CaseSplitLimitError:
+        gain = GAIN_NOT_COMPUTED
     report = Tradeoff(call.axis, names[p], names[v], x[p], gain, {names[t]: point[t] for t in cert.order},
                       {u: c for u, c in change.items() if c < 0},
                       {u: c for u, c in change.items() if c > 0 and u != names[p]})

@@ -1187,7 +1187,8 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     # claim stops at eps
     **{('norm', direction, 'l2_norm_output', 0, role): 'upper_only: l2_norm_output_lower covers S >= eps only'
        for direction, role in (('forward', 'x0'), ('forward', 'sigma+x0'), ('param_activation', 'x0'))},
-    ('norm', 'forward', 'passthrough', 0, 'grown'): "upper_only: a pretrained norm gain's accumulated update: " + _GROWN,
+    **{('norm', 'forward', 'passthrough', 0, role): "upper_only: a pretrained norm gain's accumulated update: " + _GROWN
+       for role in ('grown', 'grown+x0')},
     **{('norm', 'forward', 'rms_norm_output', 0, role): 'lower: rms_norm_output_lower'
        for role in ('1', 'sigma', 'x0', 'sigma+x0')},
     **{('norm', 'delta', claim, 0, role):

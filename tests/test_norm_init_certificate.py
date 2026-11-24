@@ -142,7 +142,7 @@ def test_a_growing_moment_below_its_floor_is_certified_with_its_onset_named():
     op = _norm(d, "norm")
     assert _level(d, "norm") == EVERY
     assert floor_certificate(op, d, "output").endswith("past the recorded onset (`solve._eps_crossovers`)")
-    assert [c for c in d.crossovers[("forward", "norm")] if c.axis == "width" and c.holds == "below"]
+    assert [c for c in d.crossovers[("forward", "norm")] if c.axis == "width" and c.holds == "above"]
 
 
 def test_a_fresh_map_of_a_dense_data_input_has_no_row_floor():

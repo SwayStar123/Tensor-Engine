@@ -519,16 +519,19 @@ class Primitive:
         count none of them is has an unknown base value."""
         return ()
 
+    floor_limit = False     # its rules read its floored divisor in the limit, D^2 ~ max(m, eps) (`eps_moment`)
+
     def eps_moment(self, op: Op, ins: list[Mono],
-                   bases: list[float | None]) -> tuple[Mono, float | None, str | None] | None:
+                   bases: list[Base | None]) -> tuple[Mono, float | None, str | None] | None:
         """(the scale of the quantity this op adds a fixed epsilon to, from its inputs' scales ``ins``; that epsilon
         over a base value of the quantity from ``bases`` (`declared_base`); how that value bounds the quantity's:
         `EXACT`, `AT_MOST`, `AT_LEAST`, or `UNIT` where it is not derived), None: no epsilon."""
         return None
 
-    def base_value(self, op: Op, bases: list[float | None]) -> float | None:
+    def base_value(self, op: Op, bases: list[Base | None]) -> Base | None:
         """Its output's RMS at the base build per unit of the base constants the rules leave open, before its fused
-        multiplier's base value, from its inputs' (``bases``, `declared_base`); None: its rule does not give it."""
+        multiplier's base value, and how it bounds the executed one, from its inputs' (``bases``, `declared_base`);
+        None: its rule does not give it."""
         return None
 
     def floor_rows(self, op: Op) -> tuple | None:
@@ -1408,17 +1411,31 @@ def product_sum(what: str, length: Mono, term: Scale, op: Op, d: Derivation,
 EXACT, AT_MOST, AT_LEAST, UNIT = "exact", "at most", "at least", "unit"
 
 
+class Base(NamedTuple):
+    """A tensor's RMS at the base build per unit of the open base constants (`declared_base`), and how it bounds the
+    executed one: `EXACT`, `AT_MOST` or `AT_LEAST`."""
+    value: float
+    side: str
+
+
+def bounding(*sides: str) -> str:
+    """How a quantity monotone in values bounded on ``sides`` is bounded: `EXACT` if every one is; one direction if
+    every other is exact; else `UNIT` (no side)."""
+    found = set(sides) - {EXACT}
+    return EXACT if not found else found.pop() if len(found) == 1 and UNIT not in found else UNIT
+
+
 def above_floor(found: tuple) -> bool:
     """Whether an `eps_moment` proves its quantity above its epsilon at the base build."""
     return found[1] < 1 and found[2] in (EXACT, AT_LEAST)
 
 
-def declared_base(t: Tensor) -> float | None:
+def declared_base(t: Tensor) -> Base | None:
     """``t``'s RMS at the base build per unit of the base constants the rules leave open (the data's scale, the init
     constants): a graph input's declared encoding's (`_input_base`), else its producer's `Primitive.base_value` times
     its fused multiplier's base value (``base_factor``); None: not derived."""
     from . import of
-    found: dict[Tensor, float | None] = {}
+    found: dict[Tensor, Base | None] = {}
     pending = [t]
     while pending:
         out = pending[-1]
@@ -1429,17 +1446,18 @@ def declared_base(t: Tensor) -> float | None:
             pending += missing
         else:
             value = of(op).base_value(op, [found[x] for x in op.inputs])
-            found[pending.pop()] = None if value is None else abs(op.attrs.get("base_factor", 1.0)) * value
+            factor = abs(op.attrs.get("base_factor", 1.0))
+            found[pending.pop()] = None if value is None else Base(factor * value.value, value.side)
     return found[t]
 
 
-def _input_base(t: Tensor) -> float | None:
+def _input_base(t: Tensor) -> Base | None:
     """A graph input's RMS: a lookup encoding holds one entry 1 among its size (None: a size not declared); dense
     data's scale is the open base constant 1."""
     if not is_lookup_input(t):
-        return 1.0
+        return Base(1.0, EXACT)
     sizes = [dim.base_size for dim in t.dims]
-    return None if None in sizes else math.prod(sizes) ** -0.5
+    return None if None in sizes else Base(math.prod(sizes) ** -0.5, EXACT)
 
 
 def floor_bound(op: Op) -> bool:
@@ -1448,6 +1466,20 @@ def floor_bound(op: Op) -> bool:
     from . import of
     found = of(op).eps_moment(op, [ONE] * len(op.inputs), [declared_base(t) for t in op.inputs])
     return found is not None and found[1] >= 1 and found[2] in (EXACT, AT_MOST)
+
+
+def eps_free_limit(op: Op, d: Derivation) -> tuple[Stated, ...]:
+    """Where ``op``'s rules read its floored divisor eps-free (no `Primitive.floor_limit`) and its moment's init scale
+    falls along an axis, the limit (eps sets the divisor) is refused there: its rows hold up to the recorded crossover
+    (`solve._eps_crossovers`) and are not derived past it; stated."""
+    from . import of
+    found = of(op).eps_moment(op, [d.forward[t.name] for t in op.inputs], [declared_base(t) for t in op.inputs])
+    if found is None or (falling := sorted(axis for axis in found[0].axes if found[0].get(axis) < 0)) == []:
+        return ()
+    return (Stated("floored divisor limit not derived",
+                   f"{op.output.name}: its rules read its floored divisor eps-free, but its moment {found[0]} falls "
+                   f"along {', '.join(falling)}, where eps sets the divisor in the limit: its rows hold below the "
+                   "recorded crossover and are not derived past it"),)
 
 
 def floor_certificate(op: Op, d: Derivation, side: str) -> str | None:
@@ -1489,9 +1521,9 @@ def reads_scale(op: Op, d: Derivation, readers: Mapping[Tensor, list[Op]]) -> bo
     return False
 
 
-def floor_ratio(eps: float, base: float | None) -> float | None:
+def floor_ratio(eps: float, base: Base | None) -> float | None:
     """``eps`` over a moment of base value ``base`` squared (None: unknown; inf for a zero base)."""
-    return None if base is None else eps / base ** 2 if base else math.inf
+    return None if base is None else eps / base.value ** 2 if base.value else math.inf
 
 
 def branch_stated(op: Op, d: Derivation) -> Stated | None:
@@ -1501,7 +1533,8 @@ def branch_stated(op: Op, d: Derivation) -> Stated | None:
     found = of(op).eps_moment(op, [d.forward[t.name] for t in op.inputs], list(bases.values()))
     if found is None or not found[0].axes:
         return None
-    read = ", ".join(f"{name}: {'not derived' if base is None else f'{base:g}'}" for name, base in bases.items())
+    read = ", ".join(f"{name}: {'not derived' if base is None else f'{base.side} {base.value:g}'}"
+                     for name, base in bases.items())
     eps = default_eps(op) if found[2] != UNIT else None
     default = "" if eps is None else f" against its default epsilon at the traced dtype ({eps:g})"
     return floor_branch(op.output.name, floor_bound(op), f"its inputs' declared base values ({read}){default}")

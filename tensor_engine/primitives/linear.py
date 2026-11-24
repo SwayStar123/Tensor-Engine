@@ -23,10 +23,10 @@ from ..rulelang import semantics
 from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, X, Absent, Acting, And, Attr, Cat, Do, Else, Emit, Expr,
                         Flag, If, Let, MaxOf, OnTestedInput, Or, PropagationGain, Ref, Scale, Str, StrIn, Sub, Sum,
                         Under, UpdateGains, Var, claim, present_, str_eq)
-from .base import (MAPS, PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, Accumulation, Dependence, PositionMap, Primitive,
-                   Sums, Tail, UnsupportedFirstStepError, bounded, derived_factor, gradient_formed, param_along, passes,
-                   per_entry_support, rescaled, sign_symmetric_draw, stored_std, unknown_value, weight_gradient,
-                   weight_std)
+from .base import (EXACT, MAPS, PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, Accumulation, Base, Dependence,
+                   PositionMap, Primitive, Sums, Tail, UnsupportedFirstStepError, bounded, derived_factor,
+                   gradient_formed, param_along, passes, per_entry_support, rescaled, sign_symmetric_draw, stored_std,
+                   unknown_value, weight_gradient, weight_std)
 from .route import support_stated
 from ..errors import DerivationError, FirstStepRefused, UnsupportedMeasurementError
 
@@ -658,7 +658,7 @@ class Linear(Primitive):
         """Its input's, a selected column's 1 (`base_gain`): one use of a fresh zero-mean draw at its base gain, summed
         without a kernel's padded edges."""
         fresh = sign_symmetric_draw(op) and not op.param.tied and op.attrs.get("kernel") is None
-        return (1.0 if _selects(op) else bases[0]) if fresh else None
+        return (Base(1.0, EXACT) if _selects(op) else bases[0]) if fresh else None
 
     def base_gain(self, op, ctx):
         """1/sqrt(base fan-in of this use) for dense inputs (CLT), 1 for one-hot graph inputs (token / position ids

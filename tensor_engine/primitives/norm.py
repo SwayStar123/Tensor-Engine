@@ -24,9 +24,9 @@ from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, UPDATE, Absent, Cat, Flag,
                         Str, Sub, Sum, Term, Var, broadcast_pick, claim, str_eq)
 from ..rulelang import semantics
 from .base import (ANY, AT_LEAST, AT_MOST, EXACT, FEATURES, MAPS, PARAM, POSITION, POSITION_WISE, SCALE, UNIT,
-                   Accumulation, Dependence, OwnGains, PositionMap, GatedStatistic, Primitive, per_entry_support, Sums,
-                   UnsupportedFirstStepError,
-                   backward_sum, constant_start, floor_bound, floor_ratio, floor_read, gradient_formed,
+                   Accumulation, Base, Dependence, OwnGains, PositionMap, GatedStatistic, Primitive, per_entry_support,
+                   Sums, UnsupportedFirstStepError,
+                   backward_sum, bounding, constant_start, floor_bound, floor_ratio, floor_read, gradient_formed,
                    mapped_parameter, passes, refuse_unknown_gain, rescaled, unit_start, unknown_value, weight_gradient,
                    param_axes, same_axes, suffix_axes)
 
@@ -113,7 +113,7 @@ def _centred_single(op, shape=None) -> bool:
     return op.attrs.get("norm_kind") == "layer" and entries == 1
 
 
-HAS_GAIN, ZERO_GAIN, FLOOR_BOUND = Flag("has_param"), Flag("zero_gain"), Flag("floor_bound")
+HAS_GAIN, ZERO_GAIN = Flag("has_param"), Flag("zero_gain")
 L2, CENTRED = str_eq(Str("norm_kind"), "l2"), str_eq(Str("norm_kind"), "layer")
 GAIN = If(HAS_GAIN, Need(Var("sigma"), "the norm gain's sigma"), ONE_)
 # a unit-L2 norm over D entries makes each entry D^-1/2 (unit-RMS: 1) (claims.L2_NORM_OUTPUT)
@@ -128,11 +128,12 @@ ROOT = Sum(Input(0), L2_LENGTH)
 
 def through_floor(nominal):
     """``nominal`` (the eps-free reading of a quantity with one factor 1 / D) through the divisor D^2 = m + eps or
-    max(m, eps): on the floor-bound branch (`floor_bound`: m at most eps at the base build) D is sqrt(eps),
-    so it is ``nominal`` times m^1/2 (y = G z / D, ms(y) = W m / D^2; the backward (u_perp + rho u_par) / D); else
-    ``nominal``. Each is an upper bound at every eps and under every row law; that it is attained is
-    `assumptions.floor_attained`, where its branch ends `solve._eps_crossovers`."""
-    return If(FLOOR_BOUND, Sum(nominal, ROOT), nominal)
+    max(m, eps) in the scaling limit: D^2 ~ max(m, eps), so it is ``nominal`` times min(m^1/2, 1) (P402: y = G z / D,
+    ms(y) = W m / D^2; the backward (u_perp + rho u_par) / D). An upper bound under every row law; that it is
+    attained is `assumptions.floor_attained`. Where the base moment sits on the other side of eps than the limit
+    reads, the base window reads the other branch up to the crossover (`solve._eps_crossovers`). Written
+    min(nominal + root, nominal): each piece is a term of its own (`claims.attainment.Symbolic`)."""
+    return Saturate(Sum(nominal, ROOT), nominal)
 
 
 def _eps(op, ctx=None) -> float:
@@ -155,6 +156,7 @@ class Norm(Primitive):
     equivariant = True
     constant_param = True                   # starts at ones
     assumes = (BOUNDED_RADIAL_SHARE,)
+    floor_limit = True                      # `through_floor`
 
     def vanishing_order(self, op, orders, n):
         """Over its whole statistic at eps 0 the output's norm is its root count: infinite; with eps (|y| ~ |x| /
@@ -177,12 +179,12 @@ class Norm(Primitive):
         # saturated bound (the min of two power laws is one only when they are ordered on every axis; a componentwise
         # min would under-estimate on rays where both axes grow). The linear program, whose change is symbolic, reads
         # the relative change for an input at unit scale, else its exact minimum with the saturated bound.
-        # On the floor-bound branch (`through_floor`) the divisor is sqrt(eps): the change itself, under the same cap;
-        # the gain's own update acts on the normalised entries, there at m^1/2.
+        # Through the floor (`through_floor`) both are read over max(m, eps)^1/2: where eps dominates, the change itself
+        # under the output's own (attenuated) scale; the gain's own update acts on the normalised entries, at m^1/2.
         # a fixed zero gain makes the output the constant 0: it never changes
         delta=If(ZERO_GAIN, NOTHING, Let("gain", OUTPUT, Cat(
-            If(Absent(DX), NOTHING, Saturate(through_floor(Sub(Sum(Ref("gain"), DX), Input(0))), Ref("gain"))),
-            through_floor(UPDATE)))),
+            If(Absent(DX), NOTHING, through_floor(Saturate(Sub(Sum(Ref("gain"), DX), Input(0)), Ref("gain")))),
+            If(Absent(UPDATE), NOTHING, through_floor(UPDATE))))),
         # the gradient times the gain over the divisor (claims.RMS_NORM_BACKWARD / L2_NORM_BACKWARD; a centred norm's
         # LAYER_NORM_BACKWARD, the centred divisor); exact in exponent while the gradient's share in the directions
         # the backward removes (radial, to its eps scale; centred: also the constant, exactly) stays below c < 1 (stated)
@@ -214,9 +216,8 @@ class Norm(Primitive):
                 terms.extend(rules.backward(op, xs, part, p, factor, a))
             dev = sym.devs[0].get(axis)
             if dev is not None:
-                # the Jacobian is G / D times a projection: dJ / J = dD / D = (m / D^2) dx / x, m / D^2 at most
-                # m / eps on the floor-bound branch
-                share = semantics.quantity(ROOT, op, xs) * 2 if floor_bound(op) else ONE
+                # the Jacobian is G / D times a projection: dJ / J = dD / D = (m / D^2) dx / x, m / D^2 ~ min(1, m / eps)
+                share = semantics.quantity(ROOT, op, xs).min(ONE) * 2
                 terms.append(grads[0] + dev - xs[0] + share)
             gain_dev = sym.param_relative.get(axis)
             if gain_dev is not None:
@@ -455,26 +456,28 @@ class Norm(Primitive):
         moment = ins[0] * 2 + (op.attrs["over"].size if kind == "l2" else ONE)      # an L2 norm sums it over its dims
         # a centred statistic is at most the input's; a sum over undeclared sizes at least one entry's
         base = bases[0]
-        side = UNIT if base is None else AT_MOST if kind == "layer" else AT_LEAST if entries is None else EXACT
-        return moment, floor_ratio(_against(op, _eps(op)) / (entries or 1), 1.0 if base is None else base), side
+        if base is None:
+            return moment, floor_ratio(_against(op, _eps(op)) / (entries or 1), Base(1.0, UNIT)), UNIT
+        side = bounding(base.side, AT_MOST if kind == "layer" else AT_LEAST if entries is None else EXACT)
+        return moment, floor_ratio(_against(op, _eps(op)) / (entries or 1), base), side
 
     def base_value(self, op, bases):
         """c (m / D^2)^1/2 at the input's base value, an l2 norm's over its root entry count: c a gain starting at 1
-        (`unit_start`) times the constant one. A centred statistic's value is not derived, nor a floored one's over a
-        fixed entry count: its row moment fluctuates at order 1 and E m / D^2 is below its value at E m (concave)."""
+        (`unit_start`) times the constant one; exact without a floor. Floored, an upper bound: E m / D^2 is at most
+        its value at E m (concave), equal only where the rows' moment concentrates, which no rule derives (a row
+        moment tending to Z^2 gives E Z^2 / (1 + Z^2) ~ 0.34 at E m = eps, not 0.5). Not derived for a centred
+        statistic, a floored one over a fixed entry count, or an input bounded from below only."""
         entries = _summed_entries(op)
         if entries is None or op.attrs.get("norm_kind", "rms") == "layer" or not (op.param is None or unit_start(op)):
             return None
         gain = abs(op.attrs.get("constant_gain", 1.0)) / math.sqrt(entries)
         if not self.floored(op):
-            return gain
-        if not provenance.count_grows(op.attrs["over"].size):
+            return Base(gain, EXACT)
+        if not provenance.count_grows(op.attrs["over"].size) or bases[0] is None or bases[0].side == AT_LEAST:
             return None
         ratio = floor_ratio(_against(op, _eps(op)) / entries, bases[0])
-        if ratio is None:
-            return None
         passed = min(1.0, 1 / ratio) if op.attrs.get("clamp") else 1 / (1 + ratio)
-        return gain * math.sqrt(passed)
+        return Base(gain * math.sqrt(passed), AT_MOST)
 
     def eps_statistic(self, op, xs, w, ctx):
         import torch

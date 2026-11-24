@@ -725,15 +725,15 @@ def _derived(d, op) -> tuple[float, float]:
     return engine_slope(d.forward[op.output.name], "width", WIDTHS), grad[op.inputs[0].name] - grad[op.output.name]
 
 
-def _onset(d, op):
-    """The (forward, gain) slopes the derivation reads for ``op``, with the onset it records along width asserted: one
-    crossover its floor-bound reading holds below, past WIDTHS."""
-    onsets = [c for c in d.crossovers.get(("forward", op.output.name), ())
-              if c.tensor == op.output.name and c.axis == "width" and c.holds == "below"]
-    assert onsets, f"{op.output.name}: no onset recorded along width"
-    (onset,) = onsets
-    assert onset.crossover is not None and onset.crossover > max(WIDTHS), onset
-    return _derived(d, op)
+def _window(d, op) -> tuple[float, float]:
+    """The (forward, gain) slopes the base window reads for ``op`` below its recorded crossovers along width (each one
+    the limit holds above): the derived slopes plus half the moment term's change, leading over dropped, of the
+    divisor 1 / D both carry once."""
+    from tensor_engine.crossover import FLOORED_DIVISOR
+    shift = sum(float(c.leading - c.dropped) / 2 for c in d.crossovers.get(("forward", op.output.name), ())
+                if c.claim == FLOORED_DIVISOR and c.tensor == op.output.name and c.axis == "width")
+    forward, gain = _derived(d, op)
+    return forward + shift, gain + shift
 
 
 def _slope_failures(op, passes, derived: tuple[float, float]) -> list[str]:
@@ -790,26 +790,41 @@ def test_p402_a_width_constant_moment_keeps_its_derived_slopes_with_eps_on_eithe
 
 @pytest.mark.parametrize("kind", ["rms", "layer"])
 def test_p402_negative_control_b_a_moment_falling_below_eps_takes_its_eps_dominated_slopes(kind):
-    """B: a multiplier width^-1 (moment order -2, below eps over WIDTHS): the floor-bound branch, whose output is the
+    """B: a multiplier width^-1 (moment order -2, below eps over WIDTHS): eps sets the divisor, so the output is the
     input over eps^1/2 times the gain. On the shipped graph the gain's multiplier is width^+1, so out RMS slope 0, VJP
-    gain slope +1, derived and measured. Fails on the eps-free rule. A centred statistic is only bounded by the
-    input's: that upper bound below eps reads the same branch."""
+    gain slope +1, derived and measured. Fails on the eps-free rule (it reads only the base API: transplantable)."""
     d = derive_for(_scaled_mlp(Mono.of(width=-1), 1e-4, kind=kind), ADAM)
     op = _norm(d, "norm")
-    _, ratio, side = of(op).eps_moment(op, [d.forward["scaled"]], [declared_base(op.inputs[0])])
-    assert ratio == pytest.approx(100) and side == (EXACT if kind == "rms" else AT_MOST) and floor_bound(op)
-    assert _diagnostic(d, 1).refuted == ("norm",)       # it reads the base build only, where the multiplier is 1e-4
     failures = _slope_failures(op, _passes(d, op, batch=4, seq=4), _derived(d, op))
     assert not failures, failures
 
 
+@pytest.mark.parametrize("kind", ["rms", "layer"])
+def test_b_reads_its_base_moment_below_eps_on_the_limits_side(kind):
+    """B's base moment, 1e-8 over eps 1e-6 (a centred statistic only bounded by the input's), sits on the side the
+    limit reads: no crossover, and the diagnostic refutes at the base build."""
+    d = derive_for(_scaled_mlp(Mono.of(width=-1), 1e-4, kind=kind), ADAM)
+    op = _norm(d, "norm")
+    _, ratio, side = of(op).eps_moment(op, [d.forward["scaled"]], [declared_base(op.inputs[0])])
+    assert ratio == pytest.approx(100) and side == (EXACT if kind == "rms" else AT_MOST) and floor_bound(op)
+    assert not d.crossovers.get(("forward", "norm"))
+    assert _diagnostic(d, 1).refuted == ("norm",)       # it reads the base build only, where the multiplier is 1e-4
+
+
 def test_p402_negative_control_a_double_prime_a_growing_moment_below_a_clamp_reads_its_onset():
     """A″: a clamped L2 norm over the width dim, its norm below eps on all of WIDTHS (moment order +1): the derivation
-    records an onset past WIDTHS and the measured slopes (+½, +½) are its reading before it."""
+    records the onset where the moment, 32 x 1e-18 at the base, meets eps^2 = 1e-12 (31,250x the base width); the
+    limit (eps-free) holds past it, and the measured slopes (+½, +½) are the base window's reading before it."""
+    from tensor_engine.crossover import FLOORED_DIVISOR
     d = derive_for(_scaled_mlp(ONE, 1e-9, kind="l2", clamp=True), ADAM)
     op = _norm(d, "norm")
+    (onset,) = [c for c in d.crossovers[("forward", "norm")] if c.claim == FLOORED_DIVISOR and c.tensor == "norm"]
+    assert (onset.axis, onset.holds, onset.leading, onset.dropped) == ("width", "above", 1, 0)
+    assert onset.crossover == pytest.approx(31250)
     assert all(_diagnostic(d, ratio).refuted == ("norm",) for ratio in WIDTHS)
-    failures = _slope_failures(op, _passes(d, op, batch=4, seq=4), _onset(d, op))
+    window = _window(d, op)
+    assert window == pytest.approx(tuple(x + 0.5 for x in _derived(d, op)))
+    failures = _slope_failures(op, _passes(d, op, batch=4, seq=4), window)
     assert not failures, failures
 
 
@@ -830,15 +845,23 @@ def _release_gdn():
 
 @pytest.mark.slow       # the release model's trace alone takes ~30 s
 def test_p402_c_the_release_gdn_output_norm_refutes_the_diagnostic_and_keeps_its_derived_slopes(monkeypatch):
-    """C: the mixer's output RMS norm (eps `OUTPUT_NORM_EPS`), read on the declared drawn ids: refuted at the base
-    build (a width-free share of position-0 heads below eps), confirmed with eps below its smallest row moment, while
-    over widths 32-256 its output-RMS and VJP-gain slopes are the derived exponents."""
+    """C: the mixer's output RMS norm (eps `OUTPUT_NORM_EPS`), read on the declared drawn ids: at every width a share
+    of position-0 heads sits below eps, the diagnostic refutes at the base build, confirmed with eps below its
+    smallest row moment, while over widths 32-256 its output-RMS and VJP-gain slopes are the derived exponents."""
     from experiments.models.llama import OUTPUT_NORM_EPS
+    from tensor_engine.validate import backward_pass
     d = _release_gdn()
     (op,) = [op for op in d.graph.ops if op.kind == "norm" and op.inputs[0].producer is not None
              and op.inputs[0].producer.kind == "delta_rule"]
     name = op.output.name
     assert op.attrs["eps"] == OUTPUT_NORM_EPS
+    for ratio in WIDTHS:        # (batch, position, head, head_dim): position 0's heads, every seed pooled
+        heads = torch.cat([backward_pass(d.graph, ADAM, _base_sizes(d, 1), {"width": ratio}, batch=GDN_BATCH, seq=8,
+                                         seed=seed, base_depth=d.graph.base_depths, data=None, derivation=d,
+                                         init_independent_of=())[-2][op.inputs[0].name][0][:, 0].detach().flatten(0, 1)
+                           for seed in range(SEEDS)])
+        share = (heads.pow(2).mean(-1) < OUTPUT_NORM_EPS).double().mean().item()
+        assert 0 < share < 0.2, (ratio, share)
     failures = _slope_failures(op, _passes(d, op, batch=GDN_BATCH, seq=8), _derived(d, op))
     assert not failures, failures
 
@@ -917,44 +940,48 @@ def test_a_floor_bound_norms_gain_reads_the_attenuated_entries():
 
 # ----- the rows a branch change reaches, and the base value the branch is read from (`declared_base`) -----
 
+PAST = (1024, 2048, 4096)       # width ratios past B's crossover (100x) where its base term m / eps is below 1e-2
+
+
 def _conformance(graph, widths, seeds: int, optimizer=ADAM):
     from tensor_engine.validate import conformance
     base = {name: dim.base_size for name, dim in graph.dims.items()}
     return {(c.quantity, c.name): c for c in conformance(graph, optimizer, "width", widths, base=base, seeds=seeds)}
 
 
-def test_past_a_floored_divisors_crossover_every_row_resting_on_it_is_not_derived():
-    """B on its eps-free branch (base moment 1e-2 over eps 1e-6: it ends at 100x the base width). Below it every
-    row's measured slope is the derived one; past it the rows resting on the divisor (`solve.rests_on`: forward and
-    change, and the gradient and parameter rows its backward reaches) are reported across the crossover, the measured
-    input gradient off its eps-free exponent, and the other rows still pass."""
+def test_past_a_floored_divisors_crossover_every_row_is_derived_and_below_it_the_rows_resting_on_it_are_not():
+    """B above its floor at the base (moment 1e-2 over eps 1e-6): the limit reads eps (the divisor's term 0 along
+    width), past the crossover at 100x the base width. Past it every row's measured slope is the derived one; below
+    it, the base window, the rows resting on the divisor (`solve.rests_on`: forward and change, and the gradient and
+    parameter rows its backward reaches) are reported across the crossover, the norm's measured slopes the window's
+    eps-free reading, and the other rows still pass."""
     from tensor_engine.crossover import FLOORED_DIVISOR
-    from tensor_engine.validate import SMALL_SIZES, engine_slope, off
+    from tensor_engine.validate import SMALL_SIZES, off
     graph = _scaled_mlp(Mono.of(width=-1), 1e-1)
     d = derive_for(graph, ADAM)
     resting = {key for key, found in d.crossovers.items() if any(c.claim == FLOORED_DIVISOR for c in found)}
-    assert all(c.crossover == pytest.approx(100) and c.holds == "below"
+    assert all(c.crossover == pytest.approx(100) and c.holds == "above" and (c.leading, c.dropped) == (0, -2)
                for key in resting for c in d.crossovers[key] if c.claim == FLOORED_DIVISOR)
     assert resting >= {("forward", "norm"), ("delta", "norm"), ("grad", "scaled"), ("grad", "W_in"),
                        ("param", "W_in"), ("param", "norm")}
     assert not resting & {("forward", "scaled"), ("forward", "W_in"), ("grad", "W_out")}
+    past = _conformance(graph, PAST, 2 * SEEDS)
+    assert all(c.undetermined is None for c in past.values()) and not off(list(past.values()), SMALL_SIZES)
     below = _conformance(graph, WIDTHS, 2 * SEEDS)
-    assert not off(list(below.values()), SMALL_SIZES)
-    past_widths = (256, 512, 1024)
-    past = _conformance(graph, past_widths, SEEDS)
-    assert {key for key, c in past.items() if c.undetermined is not None} == resting & past.keys()
-    assert all(FLOORED_DIVISOR in past[key].undetermined for key in resting & past.keys())
-    assert not off([c for c in past.values() if c.undetermined is None], SMALL_SIZES)
-    eps_free = engine_slope(d.grad["W_in"], "width", past_widths)
-    assert abs(past["grad", "W_in"].measured - eps_free) > 3 * SMALL_SIZES
+    assert {key for key, c in below.items() if c.undetermined is not None} == resting & below.keys()
+    assert all(FLOORED_DIVISOR in below[key].undetermined for key in resting & below.keys())
+    assert not off([c for c in below.values() if c.undetermined is None], SMALL_SIZES)
+    op = _norm(d, "norm")
+    passes = _passes(d, op, batch=4, seq=4)
+    assert not _slope_failures(op, passes, _window(d, op)) and _slope_failures(op, passes, _derived(d, op))
 
 
 @pytest.mark.parametrize("optimizer", [SGD, ADAM, LION], ids=lambda o: o.name)
 def test_a_step_sized_by_its_gradient_carries_the_divisors_crossover_to_its_change_rows(optimizer):
     """The same B: `W_in`'s gradient rests on the divisor, so the change rows its step feeds rest on it exactly where a
     coefficient of the step is read from the gradient's scale (`solve.gradient_coefficients`: SGD's lr, Adam's eps;
-    none of Lion's). Past the crossover the measured change is off its derived exponent where the lr is one, and no
-    row still derived is off; below it every row is derived and passes."""
+    none of Lion's). In the base window the measured change is off its derived exponent where the lr is one, and no
+    row still derived is off; past the crossover every row is derived and passes."""
     from tensor_engine.crossover import FLOORED_DIVISOR
     from tensor_engine.param_geometry import param_geometry
     from tensor_engine.solve import gradient_coefficients
@@ -966,12 +993,12 @@ def test_a_step_sized_by_its_gradient_carries_the_divisors_crossover_to_its_chan
     assert ("param", "W_in") in resting
     assert ({("delta", "W_in"), ("delta", "scaled")} <= resting) is bool(read)
     assert read or not resting & {("delta", "W_in"), ("delta", "scaled")}
-    assert not off(list(_conformance(graph, WIDTHS, 2 * SEEDS, optimizer).values()), SMALL_SIZES)
-    past_widths = (256, 512, 1024)
-    past = _conformance(graph, past_widths, SEEDS, optimizer)
-    assert {key for key, c in past.items() if c.undetermined is not None} == resting & past.keys()
-    assert not off([c for c in past.values() if c.undetermined is None], SMALL_SIZES)
-    moved = abs(past["delta", "W_in"].measured - engine_slope(d.delta["W_in"], "width", past_widths)) > 3 * SMALL_SIZES
+    past = _conformance(graph, PAST, 2 * SEEDS, optimizer)
+    assert all(c.undetermined is None for c in past.values()) and not off(list(past.values()), SMALL_SIZES)
+    below = _conformance(graph, WIDTHS, 2 * SEEDS, optimizer)
+    assert {key for key, c in below.items() if c.undetermined is not None} == resting & below.keys()
+    assert not off([c for c in below.values() if c.undetermined is None], SMALL_SIZES)
+    moved = abs(below["delta", "W_in"].measured - engine_slope(d.delta["W_in"], "width", WIDTHS)) > 3 * SMALL_SIZES
     assert moved is ("lr" in read)
 
 
@@ -1008,13 +1035,15 @@ def test_a_declared_base_value_is_the_executed_rms_or_not_derived(feed):
     build, derived = FEEDS[feed]
     d = derive_for(_through(build, 1e-2), ADAM)
     op = _norm(d, "norm")
-    value = declared_base(op.inputs[0])
-    assert (value is not None) is derived
-    assert (of(op).eps_moment(op, [d.forward["mid"]], [value])[2] != UNIT) is derived
+    base = declared_base(op.inputs[0])
+    assert (base is not None) is derived
+    assert (of(op).eps_moment(op, [d.forward["mid"]], [base])[2] != UNIT) is derived
     if derived:
         *_, rec, _ = backward_pass(d.graph, ADAM, _base_sizes(d, 1), {"width": 1}, batch=4, seq=4, seed=0,
                                    base_depth={}, data=None, derivation=d, init_independent_of=())
-        assert _rms(_rows(rec["mid"]).detach()) == pytest.approx(value, rel=0.05)
+        executed = _rms(_rows(rec["mid"]).detach())
+        assert base.side == (AT_MOST if feed == "floor_bound_norm" else EXACT)     # a floored norm's: Jensen's bound
+        assert executed == pytest.approx(base.value, rel=0.05)
 
 
 def _ids_through(direct: bool, vocab: int | None = 1024) -> Graph:
@@ -1035,11 +1064,11 @@ def test_a_graph_inputs_base_value_is_its_encodings(direct):
     value is not derived."""
     d = derive_for(_ids_through(direct), ADAM)
     op = _norm(d, "norm")
-    value = declared_base(op.inputs[0])
-    assert value == pytest.approx(1.0 if direct else 1024 ** -0.5) and floor_bound(op) is not direct
+    base = declared_base(op.inputs[0])
+    assert base == (pytest.approx(1.0 if direct else 1024 ** -0.5), EXACT) and floor_bound(op) is not direct
     passes = _passes(d, op, batch=4, seq=4)
-    assert all(_rms(x) == pytest.approx(value, rel=0.05) for x, *_ in passes[0])
-    if not direct:      # the lookup's eps-free branch ends inside WIDTHS
+    assert all(_rms(x) == pytest.approx(base.value, rel=0.05) for x, *_ in passes[0])
+    if not direct:      # the lookup's base window ends inside WIDTHS
         assert not _slope_failures(op, passes, _derived(d, op))
     assert (declared_base(_ids_through(direct, vocab=None).tensors["s"]) is None) is not direct
 
@@ -1130,19 +1159,19 @@ def _small_start_stream() -> Graph:
 
 def test_a_streams_base_value_is_not_its_starts():
     """Past block 0 the pre-norm reads the writes (moment ~1, not the start's 1e-8): the stream's base value is not
-    derived, the norm reads its eps-free branch to an end of unit magnitude (stated), and over blocks 1-3 its measured
-    output slope is
-    the derived one. A normalised residual's moment (it reads the write and the step) is not derived either."""
+    derived, the base window is read eps-free up to a crossover of unit magnitude (stated), and over blocks 1-3 its
+    measured output slope is the window's. A normalised residual's moment (it reads the write and the step) is not
+    derived either."""
     import numpy as np
 
     from tensor_engine.crossover import FLOORED_DIVISOR, UNIT_CROSSOVER_CONSTANT
-    from tensor_engine.validate import SMALL_SIZES, Check, backward_pass, engine_slope, fit, off
+    from tensor_engine.validate import SMALL_SIZES, Check, backward_pass, fit, off
     d = derive_for(_small_start_stream(), ADAM, init_independent_of=("depth",))
     op = _norm(d, "pre")
     assert declared_base(op.inputs[0]) is None and not floor_bound(op)
     (end,) = [c for c in d.crossovers["forward", "pre"] if c.tensor == "pre"]
-    assert end.claim == FLOORED_DIVISOR and end.holds == "below" and end.unit == ("the moment's base value",)
-    assert end.crossover == pytest.approx(P402_EPS ** (1 / float(end.leading)))
+    assert end.claim == FLOORED_DIVISOR and end.holds == "above" and end.unit == ("the moment's base value",)
+    assert end.leading == 0 and end.crossover == pytest.approx(P402_EPS ** (1 / float(end.dropped)))
     assert UNIT_CROSSOVER_CONSTANT in end.stated
     (branch,) = _branch(d)
     assert "is above its epsilon" in branch.statement and "s: not derived" in branch.statement
@@ -1151,8 +1180,7 @@ def test_a_streams_base_value_is_not_its_starts():
         derivation=d, init_independent_of=("depth",))[-2]["pre"][1:]).detach()) for seed in range(SEEDS)]
         for ratio in WIDTHS]
     f = fit(np.log(np.array(WIDTHS, dtype=float)), rms, 1)
-    assert not off([Check("forward", "pre", engine_slope(d.forward["pre"], "width", WIDTHS), f.slope, f.se, SEEDS)],
-                   SMALL_SIZES)
+    assert not off([Check("forward", "pre", _window(d, op)[0], f.slope, f.se, SEEDS)], SMALL_SIZES)
     renormalised = next(op for op in deep_transformer(stream="normalized").ops if op.kind == "residual")
-    assert of(renormalised).eps_moment(renormalised, [ONE, ONE], [1e-8, 1.0])[2] == UNIT
+    assert of(renormalised).eps_moment(renormalised, [ONE, ONE], [None, None])[2] == UNIT
     assert not floor_bound(renormalised)

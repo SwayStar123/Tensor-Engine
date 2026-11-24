@@ -687,34 +687,35 @@ def test_let_is_lexical():
 
 
 def test_the_norm_delta_uses_the_solvers_saturation():
-    """The linear-program pass uses its exact piecewise minimum; Mono evaluation stays sound on every ray."""
-    from tensor_engine.primitives.base import floor_bound
+    """The linear-program pass uses its exact piecewise minimum, twice: the saturated relative change, then the
+    divisor's limit (`through_floor`: over max(m, eps)^1/2, min(c + x, c) for the input's root x); Mono evaluation
+    stays sound on every ray."""
     from tensor_engine.primitives.norm import Norm
     from tensor_engine.rulelang.semantics import delta as rule_delta
-    from tensor_engine import solve
-    from tensor_engine.graph import Graph
-    graph = Graph()
-    x = graph.input("x", graph.dim("model", width=1, base_size=32))     # a declared size: the one-hot's RMS
-    real_op = graph.norm(x, "norm", gain=False).producer        # a real op: the rule reads its branch off its graph
+    op = _Op()
+    op.attrs = {"norm_kind": "rms"}
     dx = Affine.var(LPVar("mu", "W"))
 
     rs = Norm().rule_set
-    assert rule_delta(rs, real_op, [W], [L], None, _Ctx()) == [(L - W).min(Mono())]   # unordered: the piecewise minimum
-    assert rule_delta(rs, real_op, [W], [W * -1], None, _Ctx()) == [W * -2]         # ordered relative change
-    # on the floor-bound branch (the base moment at most eps) the divisor is fixed: the change itself
-    small = graph.scale(x, Mono(), "small", base_factor=1e-8)
-    bound = graph.norm(small, "bound", gain=False).producer
-    assert floor_bound(bound) and not floor_bound(real_op)
-    assert rule_delta(rs, bound, [W * -1], [W * -2], None, _Ctx()) == [W * -2]
+    assert rule_delta(rs, op, [W], [L], None, _Ctx()) == [(L - W).min(Mono())]   # unordered: the context's piecewise minimum
+    assert rule_delta(rs, op, [W], [W * -1], None, _Ctx()) == [W * -2]         # ordered relative change
+    assert rule_delta(rs, op, [W * -1], [W * -2], None, _Ctx()) == [W * -2]    # below eps: under the attenuated output
+
+    from tensor_engine import solve
+    from tensor_engine.graph import Graph
+    graph = Graph()
+    x = graph.input("x", graph.dim("model", width=1))
+    real_op = graph.norm(x, "norm", gain=False).producer
     ctx = solve._LPContext(Assumptions(), {x.name: W})
     ctx.channel = rules.Channel.SHARED
     result = rule_delta(rs, real_op, [W], [dx], None, ctx)
     assert len(result) == 1
-    minimum = result[0]
+    saturated, minimum = Affine.var(LPVar("M", "norm:shared")), result[0]
     why = "saturated change of norm"
-    assert ctx.rows == [(minimum - (dx - W), why), (minimum - Mono(), why)]
-    assert ctx.disjunctions == [solve.Desideratum(
-        "stability", (dx - W - minimum, Mono() - minimum), why)]
+    assert ctx.rows == [(saturated - (dx - W), why), (saturated - Mono(), why),
+                        (minimum - (saturated + W), why), (minimum - saturated, why)]
+    assert ctx.disjunctions == [solve.Desideratum("stability", (dx - W - saturated, Mono() - saturated), why),
+                                solve.Desideratum("stability", (saturated + W - minimum, saturated - minimum), why)]
     snapshot = (list(ctx.rows), list(ctx.disjunctions))
     assert rule_delta(rs, real_op, [W], [dx], None, ctx) == [minimum]
     assert (ctx.rows, ctx.disjunctions) == snapshot

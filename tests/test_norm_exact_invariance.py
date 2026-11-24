@@ -60,8 +60,9 @@ def test_only_an_eps_free_divisor_is_exactly_scale_free():
 
 @pytest.mark.parametrize("floor", FLOORS)
 def test_no_exact_consumer_reads_a_floored_norm_as_a_symmetry(floor):
-    """The exact one-parameter gauge, the decay coherence it proves, the exchange's loss rescaling and the exact
-    kinds: all hold at eps 0 and none under a floor."""
+    """The exact one-parameter gauge, the decay coherence it proves, the exchange's loss rescaling (`Rescalings.exact`;
+    under a floor only `spanned`, resting on the statement) and the exact kinds: all hold at eps 0 and none under a
+    floor."""
     for norm, exact in ((dict(eps=0.0), True), (FLOORS[floor], False)):
         graph = _normed(**norm)
         assert scale_invariant(graph, SGD) == ({"W_in"} if exact else set())
@@ -73,7 +74,8 @@ def test_no_exact_consumer_reads_a_floored_norm_as_a_symmetry(floor):
         assert proved is exact and (DECAY_EQUILIBRIUM in rule.assumes) is not exact
         shift = {"W_in": Mono.of(width=1)}
         laws = rescalings(d.graph)
-        assert laws.exact(shift) and laws.rests_on(shift) == (() if exact else (NORM_EPS_NEGLIGIBLE,))
+        assert laws.spanned(shift) and laws.rests_on(shift) == (() if exact else (NORM_EPS_NEGLIGIBLE,))
+        assert laws.exact(shift) is exact
         assert ("scale" in invariances(graph, exact=True).kinds["W_in"]) is exact
         assert "scale" in invariances(graph).kinds["W_in"]
         assert invariances(graph).relies["W_in"] == ({} if exact else {NORM_EPS_NEGLIGIBLE: None})

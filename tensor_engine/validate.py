@@ -2047,12 +2047,14 @@ def law_free(graph, op) -> str | None:
     return None
 
 
-def _smallest_ratio(op, executions, below: bool = False) -> tuple[float, int, int] | str:
+def _smallest_ratio(op, executions, side: bool | None = None) -> tuple[float, int, int] | str:
     """(the smallest ratio of a read row's normalising moment to its epsilon over ``executions`` of ``op``, inf for a
     zero epsilon; the rows sampled; those not read: a moment at most the statistic's rounding floor, exactly zero for
-    an uncentred one), or why there is none (a non-finite epsilon). ``below``: the smallest ratio of the epsilon to a
-    row's moment instead, every row read on that side (a zero row is below its floor). A non-finite moment raises."""
-    ratios, rows, zero = [], 0, 0
+    an uncentred one), or why there is none (a non-finite epsilon). ``side`` (the branch the base moment is read on,
+    `assumptions.floor_branch`): the mean row moment over the epsilon (False: eps-free) or the epsilon over it (True:
+    floor-bound), every row read (a zero row is one of the mean's). A non-finite moment raises."""
+    ratios, rows, zero, total = [], 0, 0, 0.0
+    eps = math.nan
     for xs, w, ctx in executions:
         try:
             found = of(op).eps_statistic(op, xs, w, ctx)
@@ -2067,24 +2069,24 @@ def _smallest_ratio(op, executions, below: bool = False) -> tuple[float, int, in
         if not torch.isfinite(moment).all():
             raise FloatingPointError(f"{op.output.name}: a non-finite row moment at init")
         rows += moment.numel()
-        if below:
-            largest = moment.max().item()
-            ratios.append(eps / largest if largest else math.inf)
-            continue
+        total += moment.sum().item()
         read = moment > floor
         zero += int((~read).sum())
-        if read.any():
+        if side is None and read.any():
             ratios.append(math.inf if eps == 0 else (moment[read].min() / eps).item())
+    if side is not None and rows:
+        mean = total / rows
+        return (eps / mean if mean else math.inf) if side else (mean / eps if eps else math.inf), rows, zero
     if not ratios:
         return "no row with a moment above its rounding floor executed"
     return min(ratios), rows, zero
 
 
 def _row_margins(model, stating: dict, seeds: int, first_seed: int, branch: bool = False) -> CheckReading:
-    """Per op of ``stating`` (op -> whether its rows are read below their epsilon), each seed's `_smallest_ratio`; an
-    op whose sampled rows include zero ones (data-dependent) is partial, one whose inputs as executed are no evidence
-    about the user's data (`model.undeclared`) unmeasured, as with ``branch`` one a run executes at another epsilon
-    than its branch was read against (`other_eps`)."""
+    """Per op of ``stating`` (op -> its side, `_smallest_ratio`), each seed's `_smallest_ratio`; an op whose sampled
+    rows include zero ones (data-dependent) is partial, one whose inputs as executed are no evidence about the user's
+    data (`model.undeclared`) unmeasured, as with ``branch`` one a run executes at another epsilon than its branch
+    was read against (`other_eps`)."""
     unmeasured = {op.output.name: why for op in stating if (why := model.undeclared(op)) is not None}
     ops = [op for op in stating if op.output.name not in unmeasured]
     margins: dict[str, list[float]] = {op.output.name: [] for op in ops}
@@ -2120,16 +2122,16 @@ def norm_eps_dominance(model: ShippedModel | UserModule, *, seeds: int = 3, firs
     normalising moment to its epsilon (at least 1: every sampled row is above its floor, attenuated by at most
     1/2)."""
     d = model.derivation
-    return _row_margins(model, {op: False for op in d.graph.ops if of(op).eps_moment(
+    return _row_margins(model, {op: None for op in d.graph.ops if of(op).eps_moment(
         op, [d.forward[t.name] for t in op.inputs], [None] * len(op.inputs)) is not None}, seeds, first_seed)
 
 
 def floor_branch(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
     """`assumptions.floor_branch` checked at init, at the base build: per op stating it, each seed's margin on the side
-    its rules read (`primitives.base.floor_bound`): the smallest row moment over its epsilon on the eps-free branch,
-    the epsilon over the largest row moment on the floor-bound one. Where the base value is not derived the op reads
-    the eps-free branch (stated "not derived"), and this check is the only evidence for that side. It validates; it
-    sets no coefficient."""
+    its base moment is read on (`primitives.base.floor_bound`), comparing the mean row moment E m with eps as the rule
+    does: E m over eps on the eps-free side, eps over E m on the floor-bound one. Where the base value is not derived
+    the op is read eps-free (stated "not derived"), and this check is the only evidence for that side. It places the
+    base window's crossover; it sets no coefficient."""
     d = model.derivation
     stating = {op: floor_bound(op) for op in d.graph.ops if branch_stated(op, d) in d.stated}
     return _row_margins(model, stating, seeds, first_seed, branch=True)

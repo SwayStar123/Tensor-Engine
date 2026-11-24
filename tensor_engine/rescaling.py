@@ -157,7 +157,11 @@ class Rescalings:
                           assumed)
 
     def exact(self, moved: Mapping[str, Mono]) -> bool:
-        """Whether the move leaves the loss exactly invariant along every axis."""
+        """Whether the move leaves the loss exactly invariant along every axis: `spanned`, resting on nothing."""
+        return self.spanned(moved) and not self.rests_on(moved)
+
+    def spanned(self, moved: Mapping[str, Mono]) -> bool:
+        """Whether the move lies in the rescalings' span along every axis: invariance under what `rests_on` gives."""
         return all(_spanned(self.reduced, [Fraction(0) if p in self.projected_out else moved.get(p, ONE).get(axis)
                                            for p in self.names]) for axis in _axes(moved))
 
