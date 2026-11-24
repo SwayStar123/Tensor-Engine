@@ -346,7 +346,7 @@ def fired(checks: Sequence[Check], allowance: float) -> list[str]:
 def expect(checks: Sequence[Check], deviations: Sequence[Deviation], axis: str) -> list[Check]:
     """New checks: ``checks`` with each `Deviation` that applies along ``axis`` (and to the check's derivation:
     `Deviation.rests_on`) attached; one naming no check raises (a misspelt expectation), as does one on a derived
-    bound's side (the derivation already allows it)."""
+    bound's side (the derivation already allows it) unless `Deviation.derived` (a two-sided prediction refining it)."""
     by_key = {(c.quantity, c.name): c for c in checks}
     for dev in deviations:
         if dev.axis not in (None, axis):
@@ -356,7 +356,7 @@ def expect(checks: Sequence[Check], deviations: Sequence[Deviation], axis: str) 
             raise ValueError(f"deviation {dev.quantity} {dev.name}: no such check along {axis}")
         if dev.rests_on is not None and dev.rests_on not in check.stated:
             continue
-        if check.bound is not None and check.bound.side == dev.side:
+        if check.bound is not None and check.bound.side == dev.side and not dev.derived:
             raise ValueError(f"deviation {dev.quantity} {dev.name}: the derivation marks it ({check.bound.why})")
         by_key[dev.quantity, dev.name] = replace(check, expected=dev)
     return list(by_key.values())
