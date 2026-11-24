@@ -1,5 +1,4 @@
-"""Kimi K3 replica, with AttnRes and with a plain residual stream: the Adam derivations, K3's HyperP derivation and the
-trace structure (see `test_frontier_replicas.py`)."""
+"""Adam derivation and trace structure of the Kimi K3 replica with a plain residual stream."""
 
 import pytest
 

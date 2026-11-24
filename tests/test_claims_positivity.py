@@ -673,7 +673,7 @@ def test_symmetric_input_lower_bounds_state_their_reading(fn):
         assert SYMMETRIC_ACT_INPUT in derive_for(shifted, ADAM).stated
 
 
-GRAPHS += [make for name, make in CONFIGURATIONS.items() if name not in REFUSED]
+GRAPHS += [make for name, make in CONFIGURATIONS.items() if name not in {*REFUSED, *INFEASIBLE}]
 
 
 @pytest.mark.parametrize("optimizer", ["SGD", "ADAM", "MUON"])

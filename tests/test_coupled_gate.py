@@ -49,6 +49,8 @@ def cubic_shape(asymmetry):
 
 
 TAU = analyze.drift_tolerance("llama")
+PARABOLA_TERMS = (0.0, 0.0, 0.0, 0.0)
+CUBIC_TERMS = (0.0, 0.8, -0.8, 0.4)
 
 
 @pytest.mark.parametrize("slope", [TAU, -TAU])
@@ -82,16 +84,13 @@ def test_gate_pipeline_fires_at_drift_0_before_a_drift_of_half_tau():
     assert base["band"][1] < half["band"][0] and falls["n"] >= 2
 
 
-def assert_level_at_few_seeds_and_the_registered_looks(asymmetry):
-    """Loss noise sd 0.3 at the protocol's four widths: a drift of ±τ is declared fixed at most at the level with one
-    look at 2 compared seeds and over the registered looks (`verdicts.DRIFT_LOOKS`, up to its cap), on parabolas and on
-    cubic terms differing across widths (`test_coupled_gate_level_*.py`: one curve per file, so shards split them)."""
+def assert_level_at_few_seeds_and_the_registered_looks(asymmetry, slope):
+    """At this null edge, check both the two-seed look and the registered walk on the same four-width law."""
     widths, reps = tuple(sweep.PROTOCOL["widths"]), 1000
-    for slope in (TAU, -TAU):
-        law = coupled_optimum.curve_law(widths, cubic_shape(asymmetry), slope, iid(widths, 0.3))
-        for looks in ((2,), verdicts.DRIFT_LOOKS):
-            rates = coupled_optimum.gate_rates(law, reps, looks=looks)
-            assert rates["null"] == 1 and rates["null pass"] <= verdicts.LEVEL + rate_bound(verdicts.LEVEL, reps)
+    law = coupled_optimum.curve_law(widths, cubic_shape(asymmetry), slope, iid(widths, 0.3))
+    for looks in ((2,), verdicts.DRIFT_LOOKS):
+        rates = coupled_optimum.gate_rates(law, reps, looks=looks)
+        assert rates["null"] == 1 and rates["null pass"] <= verdicts.LEVEL + rate_bound(verdicts.LEVEL, reps)
 
 
 def test_gate_pipeline_reads_seed_1s_extension_and_cuts_at_divergence():

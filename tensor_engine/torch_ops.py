@@ -83,6 +83,15 @@ def linear(x: torch.Tensor, w: torch.Tensor, n_out: int, n_in: int, factor: floa
     return out * factor
 
 
+def lookup(ids: torch.Tensor, w: torch.Tensor, n_out: int, factor: float = 1.0, transpose: bool = False) -> torch.Tensor:
+    """`linear` of the one-hot of ``ids`` over w's one summed dim, as a row gather: exact up to the sign of a zero, as a
+    one-hot row's product sums one term (the others are exact zeros)."""
+    matrix = w.flatten(n_out).flatten(0, n_out - 1) if n_out > 1 else w.flatten(1)   # (out, in)
+    kept = w.shape[n_out:] if transpose else w.shape[:n_out]
+    y = (matrix if transpose else matrix.T)[ids]
+    return (y.unflatten(-1, kept) if len(kept) > 1 else y) * factor
+
+
 def convolution(x: torch.Tensor, w: torch.Tensor, factor: float, kernel_size: tuple[int, ...],
                 stride: int | tuple[int, ...] = 1, padding: int | tuple[int, ...] | str = 0,
                 dilation: int | tuple[int, ...] = 1, groups: int = 1,

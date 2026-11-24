@@ -1120,3 +1120,22 @@ def test_overlapping_stream_blocks_refuse_a_lift_on_a_joint_width_depth_ray():
     for read in (lambda: rank_one_lifts(d, "t", LIFTED), lambda: bounds(d, d, "t", LIFTED)):
         with pytest.raises(UnsupportedMeasurementError, match="W: overlapping-stream-blocks"):
             read()
+
+
+def test_a_sign_reading_lifts_at_its_declared_positions_and_refuses_them_growing():
+    """Balanced reads a sum over positions ("sign") at more terms and the aligned outer product at one (`Balanced`):
+    at one use its declared P_eff (1) dilutes neither, so the lift is the gains' difference, here none; declared
+    growing along the axis, beyond the one use's terms, it is a misdeclaration and refused."""
+    from tensor_engine.update_norms import Balanced
+    opt = Chain(Balanced(rank="auto"))
+    graph = at_measurement(mlp(2), {"in": 32, "hidden": 32, "out": 32}, {}, batch=1, seq=1)
+    d = derive_for(graph, opt, init_independent_of=("depth",))
+    r = d.params["W_in"]
+    one = opt.with_settings_for(r.param, r.geometry, moving=True, rank="one").first_step_probe()
+    assert {o.structure_for(r.param, r.geometry) for o in (one, opt)} >= {"sign"}
+    assert rank_one_lifts(d, "width", opt) == {}
+    for op in d.graph.ops:
+        if op.param is not None and op.param.name == "W_in":
+            op.attrs["positions"] = Mono.of(width=1)
+    with pytest.raises(UnsupportedMeasurementError, match="W_in: its sign reading's declared P_eff"):
+        rank_one_lifts(d, "width", opt)

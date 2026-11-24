@@ -17,7 +17,7 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, parameterize
-from tensor_engine.assumptions import NORMALISER_TAIL
+from tensor_engine.assumptions import FIXED_EPS_PARTICLES, NORMALISER_TAIL
 from tensor_engine.physical_layout import PhysicalLayout
 from tensor_engine.primitives.rope import rotary
 
@@ -961,7 +961,8 @@ def test_shortconv_limit():
     assert_matches(cmp, 32, at_least=4)
 
 
-def test_hyper_residual_limit():
+@cache
+def _hyper_residual_limit():
     """mHC: copies of the embedding in n streams, a sigmoid read, a sigmoid write and a Sinkhorn mixing per block, the
     streams collapsed by a mix: expand, mix, sinkhorn, hyper_residual and the stream machinery together. With zero static
     biases the streams stay identical copies and the first block's gates have an exactly zero gradient
@@ -969,15 +970,44 @@ def test_hyper_residual_limit():
     noise there into full steps, so both sides run with a damping of 1e-6 (far above rounding, far below the gradients)."""
     from tensor_engine.primitives.hyper_residual import conformance_graph
     tokens, targets, _ = data(positions=6)
-    base = {"vocab": 16, "d": 16, "n": 4, "d_ff": 32}
-    cmp = limit_vs_finite(conformance_graph(), ADAM, base, tokens, targets, 2, base_depth={"stream": 2}, eps=1e-6,
-                          ratios=(32,), other={"depth": 1.0})
+    graph = conformance_graph()
+    return graph, limit_vs_finite(graph, ADAM, {"vocab": 16, "d": 16, "n": 4, "d_ff": 32}, tokens, targets, 2,
+                                  base_depth={"stream": 2}, eps=1e-6, ratios=(32,), other={"depth": 1.0})
+
+
+def _refusals(cmp):
+    """The limit's refusals as (subject, phase) pairs, the subject keeping its layer (`name@layer`, `name__block`)."""
+    pattern = re.compile(r"(.*?)(?: \((gradient|update \d|change \d)\))?: no decided order.*")
+    return {(m[1], m[2] or "value") for m in map(pattern.fullmatch, cmp.refusals)}
+
+
+def test_hyper_residual_limit():
+    """The limit matches the finite mHC where it decides. Its refusals are exactly the ones below, per layer and phase."""
+    from tensor_engine.onset import invariant_layers
+    graph, cmp = _hyper_residual_limit()
     assert_matches(cmp, 32, names={"res", "read", "collapse", "ln_f", "xh", "xf", "B", "head"}, at_least=8,
                    refusals=(UNDETERMINED,))
-    # the mixing gates' gradient (a Sinkhorn projection) cancels in every kept order above its floor: block 0's is zero
-    # (identical copies: `onset.block_null` derives it; the TP limit cannot prove it, copy exchangeability is not a
-    # parity fact), block 1's is not (finite width: r^-1.43 from r = 8 to 128)
-    assert {why.split()[0].split("@")[0].rsplit("__", 1)[0] for why in cmp.refusals} == {"S_res", "W_res"}
+    refused = _refusals(cmp)
+    # `onset.block_null` is "zero in some block"; `invariant_layers` says which: the mixing gates in block 0 only
+    gates = ("S_res", "W_res")
+    assert all(invariant_layers(graph)[g].layers == (True, False) for g in gates)
+
+    def per(names, *suffixes):
+        return {(n + x) for n in names for x in suffixes}
+    # no exact-zero certificate for copy exchangeability (docs/todo.md): block 0's gate gradients are zeros the limit
+    # cannot certify, so the Adam steps they feed are undetermined, and so is block 1's (live, read downstream of it):
+    # the first change is undetermined at B@0 (and B@1), then every tensor reading the gates' steps
+    gradient = per(gates, "@0", "@1", "__0", "__1")
+    assert {n for n, ph in refused if ph == "gradient"} == gradient
+    assert {n for n, ph in refused if ph.startswith("update")} == per(gates, "__0", "__1")
+    assert {n for n, ph in refused if ph == "change 1"} == per(gates, "@0", "@1") | {"B@0", "B@1"}
+    after = {"A@1", "B@0", "B@1", "C@1", "act@1", "collapse@0", "head@0", "head_pre@0", "ln@1", "ln_f@0", "read@1",
+             "res@0", "res@1", "xf@0", "xh@1", "W_down@1", "W_up@1", "W_pre@1", "S_pre@1", "W_post@1", "S_post@1",
+             "W_head_pre@0", "S_head_pre@0"} | per(gates, "@0", "@1")
+    assert {n for n, ph in refused if ph == "change 2"} == after
+    assert {n for n, ph in refused if ph == "value"} == after | per(gates, "__0", "__1") | {
+        "an op on B@0, copies@0", "an op on B@1, res@0", "an op on C@1, W_down@1", "an op on unnamed values"}
+    assert {ph for _, ph in refused} == {"value", "gradient", "update 1", "update 2", "change 1", "change 2"}
 
 
 def test_identical_stream_copies_give_the_first_read_gate_only_the_eps_term():
@@ -1227,12 +1257,14 @@ def test_expand_repeating_a_fixed_kv_dim_sums_the_gradient_over_the_growing_head
     from tensor_engine.model_zoo.models import deep_transformer
     tokens, targets, _ = data(vocab=16, positions=6)
     base = {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32, "kv_heads": 1}
-    cmp = limit_vs_finite(deep_transformer(kv_groups=True), SGD, base, tokens, targets, 1, ratios=(64,), virtual=8,
+    cmp = limit_vs_finite(deep_transformer(kv_groups=True), SGD, base, tokens, targets, 1, ratios=(64, 128), virtual=8,
                           base_depth={"stream": 2}, limit_seeds=3, finite_seeds=4, gradients=True, lr=0.05)
-    errors = cmp.errors(64, {"grad W_k", "grad W_v"})
-    assert {key for key, _, _ in errors} == {(0, ("grad W_k", 0)), (0, ("grad W_k", 1)), (0, ("grad W_v", 1))}
+    errors = cmp.errors(64, {"grad W_k", "grad W_v"}) + cmp.errors(128, {"grad W_v"})
+    assert {(r, key) for r, rows in ((64, cmp.errors(64, {"grad W_k", "grad W_v"})), (128, cmp.errors(128, {"grad W_v"})))
+            for key, _, _ in rows} == {(64, (0, ("grad W_k", 0))), (64, (0, ("grad W_k", 1))), (64, (0, ("grad W_v", 1))),
+                                       (128, (0, ("grad W_v", 0))), (128, (0, ("grad W_v", 1)))}
     assert all(abs(err) <= tol + 0.15 for _, err, tol in errors), errors
-    assert not cmp.rows[(0, ("grad W_v", 0))]["ok"][64]      # compared, but the limit's seeds disagree
+    assert cmp.rows[(0, ("grad W_v", 0))]["lim"][128] > 1e-3     # block 0's value gradient: a converged nonzero limit
     assert not any(r.startswith("q_norm@") for r in cmp.refusals), cmp.refusals
 
 
@@ -1498,7 +1530,6 @@ def test_the_first_positions_query_cotangent_through_a_fixed_eps_norm_is_exact()
     """o_0 = beta (q . k) v from the zero state, y = o / sqrt(s + eps) (s its mean square over dv): dL/dq =
     beta eps (g . v) k / (s + eps)^(3/2) per head, g = dL/dy. At eps 1e-2 (order 0, eps kept by the limit) the tape's q
     cotangent is that, to float64 rounding, under `FIXED_EPS_PARTICLES`; at eps 0 (eps-free, order 1) it is refused."""
-    from tensor_engine.assumptions import FIXED_EPS_PARTICLES
     eps = 1e-2
     limit = _gdn_backward(eps)
     values = {name: limit.values[name, 0] for name in ("q", "k", "v", "beta", "o", "on")}
@@ -1537,10 +1568,11 @@ def test_attnres_limit():
     from tensor_engine.primitives.depth_read import attnres_graph
     tokens, targets, _ = data(positions=6)
     base = {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
-    cmp = limit_vs_finite(attnres_graph(layers=1), ADAM, base, tokens, targets, 2, ratios=(32,),
-                          base_depth={"stack": 2}, other={"depth": 1.0})
+    graph = attnres_graph(layers=1)     # its stack is a residual stream: its entries' init depends on depth (fixed here)
+    cmp = limit_vs_finite(graph, ADAM, base, tokens, targets, 2, ratios=(32,), base_depth={"stack": 2},
+                          other={"depth": 1.0}, derivation=derive_for(graph, ADAM))
     assert_matches(cmp, 32, names={"read_attn0", "read_mlp0", "read_out", "push", "sum_mlp0", "attn0", "ln_f"},
-                   at_least=8, stated=(NORMALISER_TAIL,), refusals=(UNDETERMINED,))      # its per-head qk norms
+                   at_least=8, stated=(NORMALISER_TAIL, FIXED_EPS_PARTICLES), refusals=(UNDETERMINED,))   # qk norms
     # the first read's zero-init query reads a one-entry stack: its gradient is exactly zero (finite width: 0 at
     # r = 8, 32, 128) but cancels above its floor (the TP limit cannot prove it: a one-entry softmax's zero derivative
     # is not a parity fact), and Adam steps it by an unknown O(lr)
@@ -1556,7 +1588,7 @@ def test_gradients_match_finite_width(case):
         from tensor_engine.primitives.depth_read import attnres_graph
         tokens, targets, _ = data(positions=6)
         graph, base = attnres_graph(layers=1), {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
-        extra = {"base_depth": {"stack": 2}, "other": {"depth": 1.0}}
+        extra = {"base_depth": {"stack": 2}, "other": {"depth": 1.0}, "derivation": derive_for(graph, ADAM)}
     elif case == "moe":
         from tensor_engine.primitives.route import moe_block
         tokens, targets, _ = data(positions=8)

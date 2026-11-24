@@ -304,14 +304,25 @@ def test_a_shift_a_per_feature_centring_cancels_gets_no_coefficients(case):
 
 
 def test_a_regroup_onto_positions_stops_a_position_shift():
-    """`Reshape.invariance` passes a shift the same at every position through a feature regroup, not through one
-    laying features out over positions (the shift then varies over them, and a BatchNorm after it keeps it)."""
+    """`Reshape.invariance` passes a shift the same at every position through a feature regroup and an axis order (a
+    head transpose, recorded layout or not), not through a regroup laying features out over positions (a BatchNorm
+    after it keeps the shift) or an order of another length than the recorded layout."""
     g = Graph()
     width = g.dim("width", width=1)
     h = g.linear(g.input("x", g.dim("in"), encoding="dense"), width, "W")
     h.layout = ("batch", width)
     plain, spatial = g.reshape(h, h.dims, "plain"), g.reshape(h, h.dims, "spatial")
     spatial.producer.attrs.update(physical_shape=("batch", width, 2, 2), source_batch_axis=0)
+    transposed = g.reshape(h, h.dims, "transposed", order=(1, 0))
+    missized = g.reshape(h, h.dims, "missized", order=(0,))
+    heads = g.reshape(h, (g.dim("heads", base_size=2), g.dim("head_dim", width=1)), "heads")
+    heads.layout = None                     # an unbind's output, e.g.: canonically (batch, position, heads, head_dim)
+    head_transposed = g.reshape(heads, heads.dims, "head_transposed", order=(0, 2, 1, 3))
+    assert len(of(head_transposed.producer).axis_links(head_transposed.producer)) == 2     # both features kept
+    assert transposed.physical_layout == (width, "batch")
     shift = frozenset({POSITION})
-    assert POSITION in of(plain.producer).invariance(plain.producer, shift, [frozenset()])[0]
-    assert POSITION not in of(spatial.producer).invariance(spatial.producer, shift, [frozenset()])[0]
+
+    def passed(t):
+        return POSITION in of(t.producer).invariance(t.producer, shift, [frozenset()])[0]
+
+    assert [passed(t) for t in (plain, transposed, head_transposed, spatial, missized)] == [True] * 3 + [False] * 2

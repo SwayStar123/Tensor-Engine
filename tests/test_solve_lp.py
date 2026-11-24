@@ -328,43 +328,35 @@ def test_lexicographic_memo_hit_is_a_fresh_solve_and_every_keyed_input_misses():
 
 
 def test_row_forms_are_shared_only_between_equal_index_and_weights():
-    """`_row_forms` in `derive`'s memo equals its computation outside, per (index, weights), and is shared by equal
-    expressions (a row is a function of the expression's value), also where their constants are equal envelopes printed
-    differently (each read at the weights); `_exact_rows` is its exact part."""
-    exprs = [expr for expr, _ in _rows([({A: 1, B: F(1, 3)}, 1), ({C: -2}, 0)])] + [Affine(Mono.of(depth=1), ((A, F(1)),))]
+    """Memoized projections match fresh ones and share forms for equal expressions, including equal envelopes
+    printed differently. Index order and ray weights both distinguish projections."""
+    exprs = [expr for expr, _ in _rows([({A: 1, B: F(1, 3)}, 1), ({C: -2}, 0)])]
+    exprs.append(Affine(Mono.of(depth=1), ((A, F(1)),)))
     cases = [([A, B, C], {"width": F(1)}), ([C, B, A], {"width": F(1)}), ([A, B, C], {"width": F(2)}),
              ([A, B, C], {"width": F(1), "depth": F(1)})]
     indexed = [({v: i for i, v in enumerate(variables)}, weights) for variables, weights in cases]
-    fresh = [solve._row_forms(exprs, index, weights) for index, weights in indexed]
-    assert len({repr(forms) for forms in fresh}) == len(cases)
+    fresh = [solve._row_entries(exprs, index, weights) for index, weights in indexed]
+    assert len({repr([form for form, _ in entries]) for entries in fresh}) == len(cases)
     width = Mono.of(width=-1)
     printed = [Affine(envelope, ((A, F(1)),)) for envelope in (Envelope(((width,),)), Envelope(((width,), (width,))))]
     assert printed[0] == printed[1] and str(printed[0]) != str(printed[1])
+    fresh_printed = [solve._row_entries(printed[1:], index, weights) for index, weights in indexed]
     memo = {}
     token = solve._solve_memo.set(memo)
     try:
         for _ in range(2):
-            assert [solve._row_forms(exprs, index, weights) for index, weights in indexed] == fresh
-        first = solve._row_forms(exprs, *indexed[0])
+            assert [solve._row_entries(exprs, index, weights) for index, weights in indexed] == fresh
+        first = solve._row_entries(exprs, *indexed[0])
         equal = [Affine(e.const, e.coeffs) for e in exprs]       # equal expressions, other objects: the same rows
-        assert all(a is b for a, b in zip(first, solve._row_forms(equal, *indexed[0])))
-        for index, weights in indexed:
-            one, other = solve._row_forms(printed, index, weights)
-            assert one is other
-            assert [one] == solve._row_forms(printed[1:], index, weights) == fresh_rows(printed[1:], index, weights)
-        assert [exact for exact, _ in solve._exact_rows(exprs, *indexed[0])] == [form[0] for form in first]
+        assert all(a is b for (a, _), (b, _) in zip(first, solve._row_entries(equal, *indexed[0]), strict=True))
+        for (index, weights), expected in zip(indexed, fresh_printed, strict=True):
+            one, other = solve._row_entries(printed, index, weights)
+            assert one[0] is other[0]
+            assert [one] == solve._row_entries(printed[1:], index, weights) == expected
+        assert solve._exact_rows(exprs, *indexed[0]) == [form[:2] for form, _ in first]
     finally:
         solve._solve_memo.reset(token)
     assert len([key for key in memo if key[0] == "rows"]) == len(cases)
-
-
-def fresh_rows(exprs, index, weights):
-    """`_row_forms` outside a memo."""
-    token = solve._solve_memo.set(None)
-    try:
-        return solve._row_forms(exprs, index, weights)
-    finally:
-        solve._solve_memo.reset(token)
 
 
 def test_lexicographic_memo_keeps_no_failure_but_the_infeasible_one_names_its_own_rows():
@@ -920,6 +912,30 @@ def test_conflict_does_not_depend_on_the_solver_witness(monkeypatch, cases):
     assert sum(len(supports) > 1 for supports in searches) >= 5
 
 
+@pytest.mark.parametrize("budget", [9, 10])
+def test_exact_conflict_refutation_splits_at_its_own_vertex(monkeypatch, budget):
+    """The first refutation takes 1 + 2 + 6 nodes at x = 2. The exact pass takes 1 + 3 + 6 at x = 0."""
+    empty_solves = 0
+
+    class Vertex(Polyhedron):
+        def maximize(self, objective, fixed=None):
+            nonlocal empty_solves
+            if self.rows:
+                return super().maximize(objective, fixed)
+            empty_solves += 1
+            return lp_module.Result("optimal", 0.0, np.array([2.0 if empty_solves == 1 else 0.0]))
+
+    monkeypatch.setattr(solve, "Polyhedron", Vertex)
+    monkeypatch.setattr(solve, "MAX_CASES", budget)
+    elements = [[({0: F(1)}, F(0))] * 2, [({0: F(-1)}, F(-1))] * 3]
+    if budget == 9:
+        with pytest.raises(solve.CaseSplitLimitError, match="the conflict search is too large"):
+            solve._minimal_conflict(elements, 1, {})
+    else:
+        assert solve._minimal_conflict(elements, 1, {}) == ([0, 1], [])
+    assert empty_solves == 4  # initial refutation, two deletion probes, final exact refutation
+
+
 def test_a_conflict_of_pins_alone_is_minimal():
     """Pinning a = 1 against a <= 0 is infeasible with one row and no free variable, and dropping it is feasible."""
     exact = [({0: F(1)}, F(0)), ({1: F(1)}, F(5))]
@@ -1164,7 +1180,7 @@ def test_adjusted_equals_the_fraction_difference():
 
 
 def test_a_polyhedron_built_from_the_row_forms_floats_is_the_one_built_from_its_rows():
-    """`Polyhedron` given `solve._row_forms`'s floats has the matrix, bounds and optima of the one converting the rows."""
+    """Supplying projected floats gives the same LP matrix, bounds and optima as converting the exact rows."""
     rng = random.Random(3)
     variables = [Var("mu", str(k)) for k in range(6)]
     index = {v: i for i, v in enumerate(variables)}
@@ -1174,9 +1190,10 @@ def test_a_polyhedron_built_from_the_row_forms_floats_is_the_one_built_from_its_
                               for v in rng.sample(variables, rng.randint(0, 4))))
                  for _ in range(rng.randint(0, 12))]
         exprs += [Affine(Mono.of(width=-3), ((v, F(sign)),)) for v in variables for sign in (1, -1)]    # bounded
-        forms = solve._row_forms(exprs, index, {"width": F(1)})
+        forms = [form for form, _ in solve._row_entries(exprs, index, {"width": F(1)})]
         rows = [(exact, bound) for exact, bound, *_ in forms]
-        built, given = Polyhedron(rows, 6), Polyhedron(rows, 6, [(floats, bound) for _, _, floats, bound in forms])
+        floats = [(form, bound) for _, _, form, bound in forms]
+        built, given = Polyhedron(rows, 6), Polyhedron(rows, 6, floats)
         for mine, theirs in zip(built._colwise, given._colwise, strict=True):
             assert np.array_equal(mine, theirs) and mine.dtype == theirs.dtype
         assert np.array_equal(built._upper, given._upper) and built._upper.dtype == given._upper.dtype

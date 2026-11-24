@@ -22,7 +22,7 @@ from fractions import Fraction
 from . import claims, primitives, roles, rulelang
 from .assumptions import GROWN_MAP_ATTAINMENT, Stated, Structure
 from .errors import DerivationError, UnsupportedMeasurementError
-from .exponents import ONE, Mono
+from .exponents import ONE, Mono, mono_max
 from .rules import Channel, gradient_common, update_gains
 from .sde import Undetermined
 from .solve import unattained_below
@@ -154,8 +154,8 @@ def rank_one_lifts(d, axis: str, optimizer) -> dict[str, Fraction]:
     A step's entry per unit lr is read through the optimizer's own lr (stored update - lr: `Chain.lr`'s transform entry,
     or a manifold's, e.g. a normalised sphere's radius, whatever the rank).
     Only the rank varies: a one-use step's P_eff is the declared one under both
-    readings (a run below it is a misdeclaration to catch, not a lift), so it cancels unless the readings differ in a
-    P_eff-diluted (sign) structure, refused; so is a damping-regime change (`_damping_change`). The rank-one
+    readings (a run below it is a misdeclaration to catch, not a lift): a sign reading's dilution reads it, refused
+    where it grows along the axis; so is a damping-regime change (`_damping_change`). The rank-one
     reading moves the settings a transform's rules tie to its rank
     (`Transform.at_rank`: linear-branch Orthogonal is polar at a fixed rank), which a user's own setting would not.
     Coupled L2 refuses a nonzero lift: graph uses count data-gradient terms, not the added weight's directions."""
@@ -168,13 +168,13 @@ def rank_one_lifts(d, axis: str, optimizer) -> dict[str, Fraction]:
             continue        # several outer products: no rank-one first step
         if one is None:
             try:
-                lift = _lift(name, r, optimizer, axis)
+                lift = _lift(d, name, optimizer, axis)
             except UnsupportedMeasurementError as error:
                 raise UnsupportedMeasurementError(f"{unknown} ({error})") from error
             if lift is not None:
                 raise UnsupportedMeasurementError(unknown)
             continue
-        lift = _lift(name, r, optimizer, axis)
+        lift = _lift(d, name, optimizer, axis)
         if lift is None:
             continue
         uses = [op for op in d.graph.ops if op.param is not None and op.param.name == name
@@ -202,15 +202,18 @@ def _one_use_at(d, name: str, axis: str) -> tuple[bool | None, str]:
         "`Graph.base_depths`), so whether its first gradient is rank one is not decided")
 
 
-def _lift(name: str, r, optimizer, axis: str) -> Fraction | None:
+def _lift(d, name: str, optimizer, axis: str) -> Fraction | None:
     """``name``'s first-step lift at rank one (`rank_one_lifts`); None where the readings show none. Refuses a lift
-    they do not derive (a damping-regime change, a sign structure change, coupled L2)."""
+    they do not derive (a damping-regime change, a sign reading whose declared P_eff grows along ``axis``, coupled
+    L2)."""
+    r = d.params[name]
+    positions = mono_max([op.attrs.get("action_positions", op.attrs.get("positions")) or ONE for op in d.graph.ops
+                          if op.param is not None and op.param.name == name and not op.attrs.get("parameter_detached")])
     one_optimizer = optimizer.with_settings_for(r.param, r.geometry, moving=True, rank="one").first_step_probe()
     fi, fo = r.geometry.read_fan_in, r.geometry.fan_out
     readings = [(opt, opt.structure_for(r.param, r.geometry), opt.rank_for(r.param, r.geometry))
                 for opt in (one_optimizer, optimizer)]
     damping = _damping_change(name, r, optimizer, one_optimizer, axis)
-    sign_change = readings[0][1] != readings[1][1] and Structure.SIGN in (readings[0][1], readings[1][1])
     if damping is None and readings[0][1:] == readings[1][1:] and one_optimizer.lr(r, ONE) == optimizer.lr(r, ONE):
         return None         # the same action and entry: the rules already read the first step's rank
     manifold = optimizer.manifold_for(r.param, r.geometry)
@@ -223,15 +226,15 @@ def _lift(name: str, r, optimizer, axis: str) -> Fraction | None:
         lr = opt.lr(r, ONE)     # the gauge's multiplier and a relative step's weight scale cancel in the difference
         if isinstance(lr, Undetermined):
             raise UnsupportedMeasurementError(f"{name}: its lr is not derived ({lr}), so neither is its rank-one lift")
-        return max(g.get(axis) for g in update_gains(fi, fo, how, rank=rank)) - lr.get(axis)
+        if how == Structure.SIGN and positions.get(axis) != 0:
+            raise UnsupportedMeasurementError(f"{name}: its sign reading's declared P_eff {positions} grows along {axis}, "
+                                              "beyond one use's terms per step: a misdeclaration, not a lift")
+        return max(g.get(axis) for g in update_gains(fi, fo, how, positions=positions, rank=rank)) - lr.get(axis)
     lift = gain(*readings[0]) - gain(*readings[1])
-    if lift == 0 and damping is None and not sign_change:
+    if lift == 0 and damping is None:
         return None
     if damping is not None:
         raise UnsupportedMeasurementError(damping)
-    if sign_change:
-        raise UnsupportedMeasurementError(f"{name}: a rank-one step changes its structure to or from sign, whose action reads the "
-                         "use's P_eff; its first-step lift is not derived")
     if optimizer.gradient_coupled_l2_for(r.param, r.geometry):
         raise UnsupportedMeasurementError(f"{name}: coupled-l2-rank: gradient-coupled L2 can add a full-rank weight to the data "
                          "gradient; its first-step rank-one lift is not derived")

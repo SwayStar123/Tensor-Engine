@@ -343,16 +343,17 @@ def test_decided_obligations_are_counted_and_a_failed_one_is_unchecked():
     found = reach.rests_on(d, rules_list)
     plain = reach.assess(d, rules_list, MODEL, {})
     name = reach.inventory()[0]
-    decided = (Decided(name, Decision.DERIVED, "from the graph"), Decided(name, Decision.BOUNDED, "a sound bound"),
-               Decided("anything", Decision.FAILED, "the desideratum failed"))
-    data = reach.assess(replace(d, decided=decided), rules_list, MODEL, {})
+    added = (Decided(name, Decision.DERIVED, "from the graph"), Decided(name, Decision.BOUNDED, "a sound bound"),
+             Decided("anything", Decision.FAILED, "the desideratum failed"))
+    data = reach.assess(replace(d, decided=d.decided + added), rules_list, MODEL, {})     # beside the model's own
     assert data["stated"] == plain["stated"] == reach.describe(found, MODEL, {})
-    assert data["decided"] == [{"name": o.name, "outcome": o.outcome.value, "reason": o.reason} for o in decided]
-    counts = reach.counts(data)
-    assert (counts["derived records"], counts["bounded records"], counts["failed records"]) == (1, 1, 1)
+    assert data["decided"] == [{"name": o.name, "outcome": o.outcome.value, "reason": o.reason}
+                               for o in d.decided + added]
+    counts, before = reach.counts(data), reach.counts(plain)
+    assert all(counts[f"{o} records"] == before[f"{o} records"] + 1 for o in ("derived", "bounded", "failed"))
     assert reach.unchecked(data) == reach.unchecked(plain) + 1
     stated_failure = Decided(d.stated[0].name, Decision.FAILED, "a failure still stated")
-    assert reach.unchecked(reach.assess(replace(d, decided=(stated_failure,)), rules_list, MODEL, {})) == \
+    assert reach.unchecked(reach.assess(replace(d, decided=d.decided + (stated_failure,)), rules_list, MODEL, {})) == \
         reach.unchecked(plain)      # counted once, as the statement
 
 

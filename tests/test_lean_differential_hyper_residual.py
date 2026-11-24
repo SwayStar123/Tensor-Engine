@@ -3,17 +3,12 @@ from itertools import product
 
 from tensor_engine import torch_ops
 
-import pytest
 import torch
 
-from tests.lean_runner import check, floats, randn, requires_lean, runner
+from tests.lean_runner import check, floats, randn, lean, requires_lean
 
 pytestmark = requires_lean
-
-
-@pytest.fixture(scope="module")
-def lean():
-    return runner("primcheck_hyper_residual")
+PRIMCHECK = "primcheck_hyper_residual"
 
 
 def test_hyper_update(lean):

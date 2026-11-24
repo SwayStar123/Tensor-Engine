@@ -58,6 +58,14 @@ above them: χ²_L 1.05-1.38x at 0.001, under the log-sd-1 scale 1.65x at 0.001 
 paired reading under that scale stays at or below its level. Real rows (conformance, module, recurrence,
 mhc, routing files): seed log-sd of the mean square median 0.11, 90% 0.46, 99% 1.6. The second cause, pooled null
 blocks, is the next entry.
+## 2026-11-22 — The fuzzer's two-sided band re-pinned to the calibrated 0.18; on train v43 both bands re-select far wider
+
+On master 3e44c256d `gate.calibrate` selects the two-sided band 0.18 (stored 0.23) and `understate.reselect` the over band
+0.13 (stored 0.19), identically on Linux and the Windows reference machine (#389): not platform numerics. Train v43
+stores 0.18, whose held-out false-positive test passes. At 0.13 the over band's held-out test fails on v43 (3 of 20 runs
+fire, 2 admitted), so it stays 0.19. On v43 (its base 10bb50fd5 too) the re-selections are 0.49 and under 0.17 / over
+0.54: some v42/v43 change moves a calibration run's excess. Open: which run, and whether its derivation or the run
+moved.
 
 ## 2026-11-20 — A plain norm stack's final gain and small vocabularies miss the executed first step
 
@@ -135,6 +143,14 @@ spectral norm like n^0.24-0.41). Fixed:
 - Consequence: where a trace has more tokens per step than its widths (the release models at 1024 or more), every
   rank-reading optimizer's hidden rows take the fixed-rank limit, the full-rank regime only below the reported
   crossover (about tokens / width). AdamW, Muon and Moonlight read no rank: their rules, the demos', are unchanged.
+## 2026-11-21 — A source each term shares with boundedly many others keeps a product sum CLT
+
+Odd mean-zero terms each correlated with boundedly many others sum at the CLT size. `product_coherence` dropped every
+source two terms read one entry of, so rope's paired pieces (0d33e8120) made q·k over a growing head dim coherent and
+the corpus rope models lost their `vanishing` lint finding; shifted overlapping slices were over-stated the same way.
+`lineage.bounded_along` keeps such sources (backstop of 3e44c256d). Same run: #283's eps (the run's smallest gradient)
+damps no zero-init adapter step, reads mHC's init copy defect, and puts the TP limit's unproved block-0 zero inside
+Adam's step window; the tests were restated to the derivation.
 
 ## 2026-11-19 — V4.1's own step on mHC's projection is UnitRMS, which declares no row-block share
 
