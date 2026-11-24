@@ -2068,6 +2068,7 @@ class _Pieces(nn.Module):
     def __init__(self, width, form):
         super().__init__()
         self.width, self.form, self.a, self.b, self.c = width, form, *(nn.Linear(width, width) for _ in range(3))
+        self.a4, self.b4, self.up = nn.Linear(width, 4), nn.Linear(width, 4), nn.Linear(4, width)
 
     def forward(self, x):
         u, v = self.a(x), self.b(x)
@@ -2088,6 +2089,9 @@ class _Pieces(nn.Module):
             u = u + joined[..., :self.width]
         elif self.form == "promoted":             # torch.cat promotes u to v's float64
             u, v = (p.float() for p in torch.cat([u, v.double()], -1).split(self.width, -1))
+        elif self.form == "runtime_split":        # the first operand at the example's 4 positions only
+            u, v = torch.cat([self.a4(x), self.b4(x)], -1).split(x.size(1), -1)
+            u, v = self.up(u), self.up(v)
         elif self.form == "empty":
             u, v = torch.cat([u, torch.zeros(0), v], -1).split(self.width, -1)
         elif self.form == "straddling":
@@ -2120,9 +2124,10 @@ def test_a_concat_split_back_into_its_parts_gets_the_parts_rules(form):
                                            ("base_width_cut", "the slice keeps a different part of its axis"),
                                            ("in_place", "writes in place while another node reads it"),
                                            ("operand_written", "writes in place while another node reads it"),
-                                           ("promoted", "unsupported op double")])
+                                           ("promoted", "unsupported op double"), ("runtime_split", None)])
 def test_a_concat_piece_is_kept_unless_it_is_one_operand_in_every_build(form, refusal):
-    """A piece straddling the operands and a cut of positions (fixed by the example, not the build) keep their concat;
+    """A piece straddling the operands, a cut of positions and a split at a runtime size (both fixed by the example,
+    not the build) keep their concat;
     a piece matching an operand at the base width only, a piece or an operand written in place, and a promoting concat
     are refused, not rewritten."""
     if refusal is None:
@@ -2145,19 +2150,24 @@ def _recorded(gm, *inputs):
     return values
 
 
-@pytest.mark.parametrize("dtype", [torch.float32, torch.uint8])
-def test_a_stack_sum_is_an_addition_only_where_it_promotes_nothing(dtype):
-    """uint8 200 + 100 wraps to 44, while the stack's sum promotes to int64 (300): the additions a stack's sum is
-    written as are refused unless its parts are floating of one dtype."""
-    sum_of_stack = torch.fx.symbolic_trace(lambda a, b: torch.stack([a, b]).sum(0))
-    a, b = torch.tensor([200], dtype=dtype), torch.tensor([100], dtype=dtype)
-    gm = stacks_as_cat(torch.fx.symbolic_trace(lambda a, b: torch.stack([a, b]).sum(0)))
-    if dtype.is_floating_point:
-        summed_stacks_promote_nothing(gm, _recorded(gm, a, b))
-        assert torch.equal(gm(a, b), sum_of_stack(a, b))
+@pytest.mark.parametrize("dtype, parts", [(torch.float32, (200.0, 100.0)), (torch.uint8, (200, 100)),
+                                          (torch.float16, (65504.0, 65504.0, -65504.0))])
+def test_a_stack_sum_is_an_addition_only_where_it_promotes_nothing(dtype, parts):
+    """uint8 200 + 100 wraps to 44 while the stack's sum promotes to int64 (300); fp16 65504 + 65504 - 65504
+    overflows to inf while the sum accumulates in float32 (65504): the additions a stack's sum is written as are
+    refused unless the sum accumulates in its parts' own dtype."""
+    def sum_of_stack(*xs):
+        return torch.stack(list(xs)).sum(0)
+
+    values = [torch.tensor([v], dtype=dtype) for v in parts]
+    gm = stacks_as_cat(torch.fx.symbolic_trace((lambda a, b: torch.stack([a, b]).sum(0)) if len(parts) == 2 else
+                                               (lambda a, b, c: torch.stack([a, b, c]).sum(0))))
+    if dtype == torch.float32:
+        summed_stacks_promote_nothing(gm, _recorded(gm, *values))
+        assert torch.equal(gm(*values), sum_of_stack(*values))
     else:
-        with pytest.raises(FrontendError, match=r"the sum of a stack of \['torch.uint8'\] parts promotes them"):
-            summed_stacks_promote_nothing(gm, _recorded(gm, a, b))
+        with pytest.raises(FrontendError, match=rf"the sum of a stack of \['{dtype}'\] parts promotes or accumulates"):
+            summed_stacks_promote_nothing(gm, _recorded(gm, *values))
 
 
 @pytest.mark.parametrize("start, length, refused", [(1, "traced", False), (-2, "traced", True), ("traced", 2, True)])

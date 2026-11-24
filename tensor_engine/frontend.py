@@ -2227,7 +2227,8 @@ PIECES = "concat pieces"     # a concat read only as its operands (`_Builder.con
 
 def _piece_range(piece, record) -> tuple[fx.Node, int, int] | None:
     """(the concat, start, stop) when ``piece`` selects a contiguous range of a ``torch.cat``'s concatenated axis and
-    the whole of its other axes: a slice of it, or one output of its split / chunk / tensor_split."""
+    the whole of its other axes with build-fixed bounds: a slice of literal bounds, or one output of a split / chunk /
+    tensor_split of literal sizes."""
     if op_key(piece) != "getitem" or len(piece.args) != 2:
         return None
     container, index = piece.args
@@ -2236,8 +2237,11 @@ def _piece_range(piece, record) -> tuple[fx.Node, int, int] | None:
         key = op_key(container)
         source = node_argument(container, "tensor" if key == "split" else "input", 0)
         dim = node_argument(container, "dim", 2, 0)
-        if not (isinstance(source, fx.Node) and op_key(source) == "cat") or not isinstance(dim, int):
-            return None
+        read = []
+        fx.node.map_arg((container.args, container.kwargs), read.append)
+        if not (isinstance(source, fx.Node) and op_key(source) == "cat") or not isinstance(dim, int) \
+                or read != [source]:
+            return None         # sizes or counts read at run time (e.g. x.size(1)) are no build-fixed range
         rank = record[source.name].ndim
         outs = record[container.name]
         if dim % rank != node_argument(source, "dim", 1, 0) % rank:

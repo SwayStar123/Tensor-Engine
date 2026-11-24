@@ -21,7 +21,8 @@ from tensor_engine.errors import FrontendError
 from tensor_engine.model_zoo.torch_models import CNN, GPT, MLP, Llama
 from tensor_engine.parameterization import Status
 from tensor_engine.rescaling import moved_rule
-from tests.metamorphic import REWRITES, Case, _in_every_build, _rewritten_build, compare, rules_of
+from tests.metamorphic import (REWRITES, Case, _in_every_build, _prepared, _rewritten_build, compare, rules_of,
+                               unchecked)
 
 
 class NormMLP(torch.nn.Module):
@@ -85,8 +86,9 @@ KNOWN_FILE = Path(__file__).with_name("metamorphic_known.json")
 
 def _lists(text: str) -> tuple[dict, dict | None]:
     """The file's lists by (case, rewrite). ``known``: the outcome while a finding is open (findings_log.md 2026-11-23
-    "Metamorphic rewrites"), the refusal's message ("{number}" any number) or each mismatch as [param, source, gauge,
-    field, original, rewritten]. ``gauged`` (None in a version before it was listed): the coarse parameters whose fine
+    "Metamorphic rewrites"), the refusal's message ("{number}" any number) and where it goes wrong (``site``: an op of
+    the unchecked trace by kind, output prefix and axis), or each mismatch as [param, source, gauge, field, original,
+    rewritten]. ``gauged`` (None in a version before it was listed): the coarse parameters whose fine
     images' rules differ and the fine parameters an exact rescaling moves, with their shifts (`Comparison`)."""
     data = json.loads(text)
     by_pair = lambda table: {tuple(key.split("|")): entry for key, entry in table.items()}  # noqa: E731
@@ -116,6 +118,10 @@ def _check(case: str, name: str, references: dict) -> None:
         result = compare(CASES[case], name, references[case])
     except FrontendError as error:
         assert "refused" in expected and _refusal(expected["refused"]).fullmatch(str(error)), error
+        if "site" in expected:      # where it goes wrong, read off the trace the check refuses
+            site = expected["site"]
+            assert any(op.kind == site["kind"] and op.output.name.startswith(site["output"])
+                       and op.attrs.get("along") == site["along"] for op in unchecked(CASES[case], name).graph.ops)
         return
     assert result is not None, f"{name} no longer changes {case}"
     assert "refused" not in expected, f"{case}, {name} no longer refused"
@@ -150,14 +156,21 @@ def test_the_tables_name_rewrites_and_cases():
 
 
 def test_the_lists_only_shrink():
-    """Along the file's history, oldest first, and into the working tree, a known pair may disappear or lose
-    mismatches, never appear or otherwise change; a gauged pair (a waiver), once listed, may only disappear."""
-    path = KNOWN_FILE.relative_to(KNOWN_FILE.parents[1]).as_posix()
-    git = lambda *args: subprocess.run(["git", *args], capture_output=True, text=True, check=True,  # noqa: E731
-                                       cwd=KNOWN_FILE.parents[1]).stdout
-    commits = git("log", "--format=%H", "--", path).split()
-    assert commits, "no history of the lists (a shallow clone?)"
-    versions = [*(_lists(git("show", f"{sha}:{path}")) for sha in reversed(commits)), (KNOWN, GAUGED)]
+    """From the merge base with origin/master along every first-parent commit to the working tree, a known pair may
+    disappear or lose mismatches, never appear or otherwise change; a gauged pair (a waiver), once listed, may only
+    disappear. A shallow clone, a missing origin/master or no version to compare against fails."""
+    root = KNOWN_FILE.parents[1]
+    path = KNOWN_FILE.relative_to(root).as_posix()
+
+    def git(*args, check=True):
+        return subprocess.run(["git", *args], capture_output=True, text=True, check=check, cwd=root)
+
+    assert git("rev-parse", "--is-shallow-repository").stdout.strip() == "false", "a shallow clone has no history"
+    base = git("merge-base", "HEAD", "origin/master").stdout.strip()
+    chain = [base, *git("rev-list", "--first-parent", "--reverse", f"{base}..HEAD").stdout.split()]
+    shown = [git("show", f"{sha}:{path}", check=False) for sha in chain]
+    versions = [_lists(s.stdout) for s in shown if s.returncode == 0] + [(KNOWN, GAUGED)]
+    assert len(versions) > 1 or shown[0].returncode == 0, "no committed version of the lists to compare against"
     for (old_known, old_gauged), (known, gauged) in zip(versions, versions[1:]):
         for key, entry in known.items():
             assert key in old_known, f"{key} newly listed"
@@ -191,6 +204,14 @@ def _perturbed(side: int, param: str, gauge: str, change):
      ("h.0.c_attn.parts.0.bias", "mup", "status")),
     # a wrong lr on a slice of the tied bias that a gradient reaches
     (1, "h.0.c_attn.parts.0.bias", "unit", lambda r: {"lr": r.lr + HALF}, ("h.0.c_attn.parts.0.bias", "unit", "lr")),
+    # a trained slice's eps raised while another slice keeps the fused minimum: off its own gradient's
+    (1, "h.0.c_attn.parts.2.weight", "mup", lambda r: {"eps": r.eps + HALF},
+     ("h.0.c_attn.parts.2.weight", "mup", "eps law")),
+    # the original's rule shifted along multiplier-free coordinates (each change cancels there): off the gauge's split
+    (0, "h.0.c_fc.weight", "mup", lambda r: {"multiplier": r.multiplier + HALF, "init_std": r.init_std - HALF,
+                                             "lr": r.lr - HALF, "eps": r.eps + HALF,
+                                             "weight_decay": r.weight_decay + HALF},
+     ("h.0.c_fc.weight", "mup", "split")),
     # the multiplier alone: off the multiplier-free gauge's split; under the unit gauge, off its scale
     (1, "h.0.c_fc.weight", "mup", lambda r: {"multiplier": r.multiplier + HALF}, ("h.0.c_fc.weight", "mup", "split")),
     (1, "h.0.c_fc.weight", "unit", lambda r: {"multiplier": r.multiplier + HALF},
@@ -323,3 +344,21 @@ def test_the_unit_gauge_executes_as_the_multiplier_free_rules(references):
         torch.testing.assert_close(unit.get_parameter(name.rpartition(".")[0] + ".parametrizations."
                                                       + name.rpartition(".")[2] + ".original")
                                    * factor(rules["unit"][traced.engine_name(name)].multiplier), p, rtol=1e-9, atol=0)
+
+
+class _Cuts(nn.Module):
+    """A bounded slice of the positions (the input's size) and one of the features (the build's)."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.width, self.a = width, nn.Linear(16, width)
+
+    def forward(self, x):
+        return self.a(x)[:, :2][..., :self.width // 2]
+
+
+def test_narrowing_keeps_a_bounded_slice_of_an_input_sized_axis():
+    """x[:, :2] on the positions clips a shorter input where torch.narrow would raise: only the feature cut, whose
+    extent the build fixes (it varies across builds), is narrowed."""
+    case = Case(_Cuts, lambda m: (torch.randn(2, 4, 16),), {"x": "BF"}, {"width": (32, 64)}, ADAM)
+    assert _prepared(case, "narrowed").only == {("_Cuts", "getitem_1")}

@@ -43,6 +43,9 @@ def out_of_place_augmented(gm: fx.GraphModule, record: Mapping[str, Any]) -> boo
 
 
 SUMMED_STACK = "summed_stack"     # node meta: an addition `stacks_as_cat` wrote for a stack's sum
+# the dtypes a sum accumulates in (no promotion, no wider accumulator): a reduced-precision sum accumulates in float32,
+# which left-to-right additions do not (fp16 65504 + 65504 - 65504: the sum 65504, the additions inf)
+SUMMED_ALIKE = (torch.float32, torch.float64)
 
 
 def _summed_stack(gm: fx.GraphModule, stack: fx.Node, total: fx.Node) -> bool:
@@ -66,16 +69,16 @@ def _summed_stack(gm: fx.GraphModule, stack: fx.Node, total: fx.Node) -> bool:
 
 
 def summed_stacks_promote_nothing(gm: fx.GraphModule, record: Mapping[str, Any]) -> None:
-    """Refuse a stack's sum written as additions (`_summed_stack`) unless its parts are floating of one dtype: the
-    sum promotes integers to int64, an addition does not."""
+    """Refuse a stack's sum written as additions (`_summed_stack`) unless its parts share a `SUMMED_ALIKE` dtype: the
+    sum promotes integers to int64 and accumulates reduced precision in float32, an addition does neither."""
     for node in gm.graph.nodes:
         if SUMMED_STACK in node.meta:
             values = [record.get(a.name) if isinstance(a, fx.Node) else a for a in node.args]
-            if not all(isinstance(v, torch.Tensor) and v.dtype.is_floating_point for v in values) \
+            if not all(isinstance(v, torch.Tensor) and v.dtype in SUMMED_ALIKE for v in values) \
                     or len({v.dtype for v in values}) != 1:
                 raise FrontendError(f"{node.meta[SUMMED_STACK]}: the sum of a stack of "
                                     f"{sorted({str(getattr(v, 'dtype', type(v).__name__)) for v in values})} parts "
-                                    "promotes them, which their addition would not")
+                                    "promotes or accumulates them wider, which their addition would not")
 
 
 def stacks_as_cat(gm: fx.GraphModule) -> fx.GraphModule:

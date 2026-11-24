@@ -64,7 +64,8 @@
   },
   "gpt_tied|split_interleaved2": {
    "finding": "b",
-   "refused": "graph check output differs (max abs difference {number})"
+   "refused": "graph check output differs (max abs difference {number})",
+  "site": {"kind": "concat", "output": "stack", "along": "positions"}
   },
   "gpt|identity_between_modules": {
    "finding": "a",
@@ -93,7 +94,8 @@
   },
   "gpt|split_interleaved2": {
    "finding": "b",
-   "refused": "graph check output differs (max abs difference {number})"
+   "refused": "graph check output differs (max abs difference {number})",
+  "site": {"kind": "concat", "output": "stack", "along": "positions"}
   },
   "llama|fused_blocked": {
    "finding": "f",
@@ -117,7 +119,8 @@
   },
   "llama|split_interleaved2": {
    "finding": "b",
-   "refused": "graph check output differs (max abs difference {number})"
+   "refused": "graph check output differs (max abs difference {number})",
+  "site": {"kind": "concat", "output": "stack", "along": "positions"}
   },
   "release_deepseek|split_blocked3": {
    "finding": "g",
@@ -166,7 +169,8 @@
   },
   "release_llama|split_interleaved2": {
    "finding": "b",
-   "refused": "graph check output differs (max abs difference {number})"
+   "refused": "graph check output differs (max abs difference {number})",
+  "site": {"kind": "concat", "output": "stack", "along": "positions"}
   }
  },
  "gauged": {

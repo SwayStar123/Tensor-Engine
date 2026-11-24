@@ -9,22 +9,26 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 hand-written norms, row splits and sibling fusions, renames, residual-sum forms, identity ops, reordering, slicing and
 view forms, explicit weight sharing) and compares the rules parameter by parameter, each gauge read in multiplier-free
 coordinates, up to the loss's exact rescalings (`rescaling.Rescalings.exact`, rules moved by `rescaling.moved_rule`).
-A fused rule's eps must be its smallest trained slice's; a slice is gradient-free only if an executed float64 backward
-says so. An accepted move is executed (one AdamW step stays covariant), and perturbed rules are shown to mismatch.
+Each rendered split must be its gauge's, on both sides. A fused rule's eps must be its smallest trained slice's, each
+slice's eps its own gradient's; a slice is compared at init only if the engine finds the loss exactly invariant to it
+(`onset.invariant_params`) and an executed float64 move of it does not disprove that. An accepted move is executed
+(one AdamW step stays covariant), and perturbed rules are shown to mismatch.
 - Sweep: zoo, release Llama / DeepSeek and cl-blind-w6's P420 cases (12 run). Blind: 208 pairs, 141 agree, 66
   refused, 0 mismatch. Release Llama: 19 pairs, 14 agree, 5 refused. DeepSeek: 7 pairs, 5 agree, 1 mismatch (g), 1
   refused. DeepSeek's sublayers unpack a child's tuple, so only its module rewrites apply.
 - Fixed: einsum ellipses and implicit outputs, `torch.narrow`, `unflatten`, a stack-sum residual, the hand-written
   layer norm, a constant-extent concat read as a runtime position, a `free` name that is no module.
-- Fixed: a piece of a feature concat that is exactly one operand in every build (q, k, v split back out) now reads as
-  that operand, unless written in place. Before, the concat gave every part the largest slice's gradient (eps off).
+- Fixed: a piece of a feature concat that is exactly one operand in every build, at literal sizes (q, k, v split back
+  out), now reads as that operand; a split at a runtime size (``x.size(1)``) keeps the concat. Before, the concat gave
+  every part the largest slice's gradient (eps off).
 - Fixed: an untrained parameter the loss ignores (a key bias) was pinned before being projected out, which pinned the
   weight it is tied to and lost q -> c q, k -> k / c from `rescaling.gauges` and the solver's exact moves. No
   derivation golden changes (all 26 shards, slow ones included).
 - Fixed: a concat's layout crashed on an axis beyond its parts' layouts (Mamba, interleaved split). A stack's sum
-  written as additions is refused where the sum would promote its parts (integers, mixed dtypes).
+  written as additions is refused where the sum promotes or accumulates wider (integers, mixed or reduced-precision
+  dtypes: fp16 65504 + 65504 - 65504 sums to 65504, adds to inf).
 
-Open (pinned in `tests/metamorphic_known.json`, which only shrinks):
+Open (pinned in `tests/metamorphic_known.json`, which only shrinks from the merge base with origin/master on):
 - (a) An op on the stream inside a block (`x * 1` first) loses the residual. One between stacked blocks breaks the
   stack.
 - (b) `torch.stack([a, b], -1).flatten(-2)` of features beside positions: the stacked axis enters as a position, and

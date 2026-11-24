@@ -24,7 +24,9 @@ from torch.fx.passes.shape_prop import ShapeProp
 from tensor_engine import MultiplierFree, UnitInit, derive_for, parameterize, trace
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.frontend import FX_TRACE_ERRORS, _leaf_functions
+from tensor_engine.onset import invariant_params
 from tensor_engine.rescaling import Rescalings, moved_rule
+from tensor_engine.solve import eps_sized_for
 
 GAUGES = {gauge.name: gauge for gauge in (MultiplierFree(), UnitInit())}
 SOURCES = "_metamorphic_sources"     # attribute of a created parameter: the original parameters it holds rows of
@@ -141,6 +143,10 @@ class Planned:
     def allowed(self, key) -> bool:
         self.found.add(key)
         return self.only is None or key in self.only
+
+    def chosen(self, builds: list[set]) -> set:
+        """What to rewrite given what each build could (default: what every build could)."""
+        return set.intersection(*builds)
 
 
 class SplitLinears(Planned):
@@ -330,43 +336,67 @@ def reordered(gm, m):
     return True
 
 
-def narrowed(gm, m):
-    """Tensor slices with literal bounds 0 <= start <= stop, and all but the last of an equal-size split's pieces,
-    written as ``torch.narrow`` (none reads the example's extent: a longer input keeps them)."""
-    changed = False
-    for n in list(gm.graph.nodes):
-        if n.op == "call_method" and n.target == "split" and len(n.args) > 1 and _tensor(n.args[0]) \
-                and isinstance(n.args[1], int):
-            dim = n.kwargs.get("dim", n.args[2] if len(n.args) > 2 else 0)
-            size, x = n.args[1], n.args[0]
-            last = -(-x.meta["tensor_meta"].shape[dim] // size) - 1
-            pieces = [u for u in n.users if u.op == "call_function" and u.target is operator.getitem
-                      and isinstance(u.args[1], int) and 0 <= u.args[1] < last]
-            for u in pieces:
-                with gm.graph.inserting_before(u):
-                    piece = gm.graph.call_function(torch.narrow, (x, dim, u.args[1] * size, size))
-                u.replace_all_uses_with(piece)
-                gm.graph.erase_node(u)
-            changed |= bool(pieces)
-        elif n.op == "call_function" and n.target is operator.getitem and _tensor(n.args[0]):
-            index = n.args[1] if isinstance(n.args[1], tuple) else (n.args[1],)
-            rank = len(n.args[0].meta["tensor_meta"].shape)
-            if not (index and index[0] is Ellipsis and len(index) == 2 or all(isinstance(i, slice) for i in index)):
-                continue
-            dims = range(rank - 1, rank) if index[0] is Ellipsis else range(len(index))
-            items = index[1:] if index[0] is Ellipsis else index
-            cuts = [(dim, i.start or 0, i.stop) for dim, i in zip(dims, items) if i != slice(None)]
-            if not cuts or not all(isinstance(i, slice) and i.step in (None, 1) for i in items) or not all(
-                    isinstance(start, int) and isinstance(stop, int) and 0 <= start <= stop for _, start, stop in cuts):
-                continue
-            x = n.args[0]
-            with gm.graph.inserting_before(n):
-                for dim, start, stop in cuts:
-                    x = gm.graph.call_function(torch.narrow, (x, dim, start, stop - start))
-            n.replace_all_uses_with(x)
-            gm.graph.erase_node(n)
-            changed = True
-    return changed
+class Narrowed(Planned):
+    """Tensor slices with literal bounds 0 <= start <= stop, and equal-size splits, written as ``torch.narrow`` where
+    the axis's extent varies across builds: fixed by the build, not the input, so the narrow is the slice for every
+    input (a bounded slice of an input-sized axis, e.g. ``x[:, :4]``, clips where a narrow would raise: kept)."""
+
+    def __init__(self):
+        super().__init__()
+        self.extents = {}
+
+    def __call__(self, model, inputs):
+        return graph_rewrite(self.edit)(model, inputs)
+
+    def chosen(self, builds: list[set]) -> set:
+        return {key for key in set.intersection(*builds) if len(self.extents[key]) > 1}
+
+    def _candidate(self, m, n, extent) -> bool:
+        key = (type(m).__qualname__, n.name)
+        self.extents.setdefault(key, set()).add(extent)
+        return self.allowed(key)
+
+    def edit(self, gm, m):
+        changed = False
+        for n in list(gm.graph.nodes):
+            if n.op == "call_method" and n.target == "split" and len(n.args) > 1 and _tensor(n.args[0]) \
+                    and isinstance(n.args[1], int):
+                dim = n.kwargs.get("dim", n.args[2] if len(n.args) > 2 else 0)
+                size, x = n.args[1], n.args[0]
+                extent = x.meta["tensor_meta"].shape[dim]
+                pieces = [u for u in n.users if u.op == "call_function" and u.target is operator.getitem
+                          and isinstance(u.args[1], int) and u.args[1] >= 0]
+                if not pieces or not self._candidate(m, n, extent):
+                    continue
+                for u in pieces:
+                    start = u.args[1] * size
+                    with gm.graph.inserting_before(u):
+                        piece = gm.graph.call_function(torch.narrow, (x, dim, start, min(size, extent - start)))
+                    piece.meta = dict(u.meta)
+                    u.replace_all_uses_with(piece)
+                    gm.graph.erase_node(u)
+                changed = True
+            elif n.op == "call_function" and n.target is operator.getitem and _tensor(n.args[0]):
+                index = n.args[1] if isinstance(n.args[1], tuple) else (n.args[1],)
+                shape = n.args[0].meta["tensor_meta"].shape
+                if not (index and index[0] is Ellipsis and len(index) == 2 or all(isinstance(i, slice) for i in index)):
+                    continue
+                dims = range(len(shape) - 1, len(shape)) if index[0] is Ellipsis else range(len(index))
+                items = index[1:] if index[0] is Ellipsis else index
+                cuts = [(dim, i.start or 0, i.stop) for dim, i in zip(dims, items) if i != slice(None)]
+                if not cuts or not all(isinstance(i, slice) and i.step in (None, 1) for i in items) or not all(
+                        isinstance(a, int) and isinstance(b, int) and 0 <= a <= b for _, a, b in cuts) \
+                        or not self._candidate(m, n, tuple(shape[dim] for dim, _, _ in cuts)):
+                    continue
+                x = n.args[0]
+                with gm.graph.inserting_before(n):
+                    for dim, start, stop in cuts:
+                        x = gm.graph.call_function(torch.narrow, (x, dim, start, stop - start))
+                x.meta = dict(n.meta)
+                n.replace_all_uses_with(x)
+                gm.graph.erase_node(n)
+                changed = True
+        return changed
 
 
 def _view_forms(gm, m):
@@ -524,7 +554,7 @@ REWRITES: dict[str, Callable] = {
     "identity_reshape": graph_rewrite(_identities("reshape")),
     "identity_between_modules": graph_rewrite(_identities("mul1", at_user_calls=True)),
     "reordered": graph_rewrite(reordered),
-    "narrowed": graph_rewrite(narrowed),
+    "narrowed": Narrowed(),
     "view_forms": graph_rewrite(_view_forms),
     "fused_blocked": FusedSiblings(False),
     "fused_interleaved": FusedSiblings(True),
@@ -622,18 +652,18 @@ def _moved(free: dict | None, paths: dict[str, nn.Module], rewritten: nn.Module)
 def _in_every_build(case: Case, rewrite: Planned) -> set:
     """What ``rewrite`` can rewrite at the base and at each axis's second value."""
     base = {a: v[0] for a, v in case.axes.items()}
-    found = None
+    builds = []
     for config in [base, *({**base, a: v[1]} for a, v in case.axes.items())]:
         model = case.build(**config)
         rewrite.found = set()
         rewrite(model, case.example(model))
-        found = rewrite.found if found is None else found & rewrite.found
-    return found
+        builds.append(rewrite.found)
+    return rewrite.chosen(builds)
 
 
 SCALES = ("multiplier", "init_std", "lr", "eps", "weight_decay")     # what a gauge move changes (`moved_rule`)
 STEP = ("lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2", "status", "plain_step", "memory_class")
-ROUNDING = 1e-10        # an executed float64 gradient this far below the largest is rounding of an exact zero
+MOVED = 1e-9            # a loss change this large (relative, float64) after a parameter's move disproves invariance
 
 
 def _canonical(rule, optimizer, r) -> dict:
@@ -654,27 +684,55 @@ def _split(gauge, rule) -> Mono | None:
     return gauge.multiplier(SimpleNamespace(sigma=scale))
 
 
-def _gradient_free(model: nn.Module, inputs: tuple, traced) -> set[str]:
-    """The parameters (engine names) an executed float64 backward of ``model`` on ``inputs`` gives no gradient."""
+def _gradient_free(derivation, model: nn.Module, inputs: tuple, traced) -> set[str]:
+    """The parameters (engine names) the loss is exactly invariant to by the engine's analysis
+    (`onset.invariant_params`), none of which an executed float64 move of the parameter disproves (the loss of
+    ``model`` on ``inputs`` changes)."""
+    claimed = invariant_params(derivation.graph, finite=True)
     model = copy.deepcopy(model).double()
-    out = model(*(x.double() if x.is_floating_point() else x for x in inputs))
-    outs = out if isinstance(out, (tuple, list)) else (out,)
-    sum(o.double().square().mean() for o in outs if torch.is_tensor(o) and o.is_floating_point()).backward()
-    grads = {name: p.grad for name, p in model.named_parameters() if p.requires_grad}
-    top = max(float(g.abs().max()) for g in grads.values() if g is not None)
-    return {traced.engine_name(name) for name, g in grads.items()
-            if g is None or float(g.abs().max()) <= ROUNDING * top}
+    inputs = tuple(x.double() if x.is_floating_point() else x for x in inputs)
+
+    def loss():
+        out = model(*inputs)
+        return sum(o.square().mean() for o in (out if isinstance(out, (tuple, list)) else (out,))
+                   if torch.is_tensor(o) and o.is_floating_point())
+
+    found = set()
+    with torch.no_grad():
+        before = float(loss())
+        for name, p in model.named_parameters():
+            if traced.engine_name(name) in claimed:
+                kept = p.clone()
+                p.add_(torch.randn_like(p) * (1 + float(p.abs().max())))
+                if abs(float(loss()) - before) <= MOVED * abs(before):
+                    found.add(traced.engine_name(name))
+                p.copy_(kept)
+    return found
 
 
 @dataclass(frozen=True)
 class Comparison:
     """The rules' ``mismatches`` across a rewrite. ``tied``: coarse parameters whose fine images' rules differ (one
-    rule serves their slices: its eps is the smallest trained image's, `parts.row_block_steps`, and an image no
-    executed gradient reaches is compared at init only). ``moved``: (fine parameter, its shift) of an exact rescaling of
-    the loss (`rescaling.Rescalings.exact`)."""
+    rule serves their slices: its eps is the smallest trained image's, `parts.row_block_steps`, each image's own eps
+    its gradient's, and an image the loss is exactly invariant to is compared at init only). ``moved``: (fine
+    parameter, its shift) of an exact rescaling of the loss (`rescaling.Rescalings.exact`)."""
     mismatches: tuple[Mismatch, ...]
     tied: tuple[str, ...] = ()
     moved: tuple[tuple[str, Mono], ...] = ()
+
+
+def _prepared(case: Case, name: str):
+    """The ``name`` rewrite, planned over ``case``'s builds."""
+    rewrite = copy.deepcopy(REWRITES[name])
+    if isinstance(rewrite, Planned):
+        rewrite.only = _in_every_build(case, rewrite)
+    return rewrite
+
+
+def unchecked(case: Case, name: str):
+    """The trace of ``case``'s ``name`` rewrite without the graph check (to read where a refused one goes wrong)."""
+    return trace(_rewritten_build(case, _prepared(case, name)), case.example, None, case.layouts, case.free,
+                 axes=case.axes, check=False)
 
 
 def compare(case: Case, name: str, reference=None, perturb: Callable | None = None) -> Comparison | None:
@@ -683,9 +741,7 @@ def compare(case: Case, name: str, reference=None, perturb: Callable | None = No
     coordinates (`_canonical`), the coarser side's mapped onto the finer side's parameters and moved by their init
     shifts where those are an exact rescaling (`rescaling.moved_rule`); each rendered split must be the gauge's.
     Roles compare between one-to-one parameters."""
-    rewrite = copy.copy(REWRITES[name])
-    if isinstance(rewrite, Planned):
-        rewrite.only = _in_every_build(case, rewrite)
+    rewrite = _prepared(case, name)
     pair = semantics_preserved(case, rewrite)
     if pair is None:
         return None
@@ -722,7 +778,8 @@ def compare(case: Case, name: str, reference=None, perturb: Callable | None = No
     base = {a: v[0] for a, v in case.axes.items()}
     torch.manual_seed(0)
     model = built(**base) if fine_is_new else case.build(**base)
-    no_gradient = _gradient_free(model, case.example(model), new_traced if fine_is_new else traced)
+    no_gradient = _gradient_free(fine_d, model, case.example(model), new_traced if fine_is_new else traced)
+    sized = eps_sized_for(fine_d, case.optimizer)
     images = {c: {f for f, c2 in pairs if c2 == c} for _, c in pairs}
     tied = {c for c, found in images.items()
             if len({tuple(str(getattr(fine[plain][f], k)) for k in COMPARED if k != "eps") for f in found}) > 1}
@@ -753,8 +810,9 @@ def compare(case: Case, name: str, reference=None, perturb: Callable | None = No
                 if not (k == "eps" and c in tied) and not (gradient_free and k in STEP) \
                         and str(expected[k]) != str(ours[f][k]):
                     report(f, c, gauge, k, expected[k], ours[f][k])
-            if str(rule.multiplier) != str(_split(GAUGES[gauge], rule)):
-                report(f, c, gauge, "split", _split(GAUGES[gauge], rule), rule.multiplier)
+            for side in (rule, coarse[gauge][c]):       # each rendered split is the gauge's, on both sides
+                if str(side.multiplier) != str(_split(GAUGES[gauge], side)):
+                    report(f, c, gauge, "split", _split(GAUGES[gauge], side), side.multiplier)
             for k in COMPARED:
                 if k not in SCALES and not (gradient_free and k in STEP) \
                         and str(getattr(coarse[gauge][c], k)) != str(getattr(rule, k)):
@@ -762,11 +820,14 @@ def compare(case: Case, name: str, reference=None, perturb: Callable | None = No
             if len(images[c]) == 1 and coarse[gauge][c].role.role_key != rule.role.role_key:
                 report(f, c, gauge, "role", coarse[gauge][c].role.role_key, rule.role.role_key)
         for c in tied:          # one eps serves the slices: the smallest trained image's, in the fused coordinates
-            trained = [moved_rule(SimpleNamespace(**ours[f]),
-                                  -moves.get(f, ONE), case.optimizer, fine_d.params[f])["eps"]
-                       for f in images[c] if f not in no_gradient]
-            trained = [e for e in trained if isinstance(e, Mono)]
-            smallest = next((e for e in trained if all(e.le(other) for other in trained)), None)
+            trained = [f for f in images[c] if f not in no_gradient]
+            for f in trained:   # each image's own eps first: the optimizer's for its own gradient
+                law = case.optimizer.eps(sized.params[f], ONE)
+                if str(law) != str(ours[f]["eps"]):
+                    report(f, c, gauge, "eps law", law, ours[f]["eps"])
+            eps = [moved_rule(SimpleNamespace(**ours[f]), -moves.get(f, ONE), case.optimizer,
+                              fine_d.params[f])["eps"] for f in trained]
+            smallest = next((e for e in eps if all(isinstance(o, Mono) and e.le(o) for o in eps)), None)
             if str(smallest) != str(theirs[c]["eps"]):
                 report(next(iter(sorted(images[c]))), c, gauge, "fused eps", smallest, theirs[c]["eps"])
     return Comparison(tuple(mismatches), tuple(sorted(tied)), tuple(sorted(moves.items(), key=lambda kv: kv[0])))
