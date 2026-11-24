@@ -2094,3 +2094,4 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `probe_hidden_transition` (exact Gaussian conditioning plus `Programs.Outer.lawConv_fresh`). The printed
   resonant slope step fails, the resonant example still has exactly one regime, and the general resonant case is
   unproved.
+- **Depth query gradient (2026-11-23).** `depth_read`'s query gradient is its read's adjoint: no second count over the sources, and behind a norm the writes' depth sum in place of the state (`Primitive.state_projection`); at init the keys' CLT and mean terms with their crossover on the "param" row (findings 2026-11-23).

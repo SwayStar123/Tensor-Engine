@@ -131,9 +131,24 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     check in `residual` / `hyper_residual` (mHC-gated lead); an executed check isolating the push's summed per-step
     change; AbsInt `depth_read_state`; why the derived gauge degenerates the
     AttnRes norms after the reads (the stream gauge could move the branch's L^-1 onto the start); the early blocks'
-    forward under a read whose scale the loss sees (`EARLY_READS`).
+    forward under a read whose scale the loss sees (`EARLY_READS`); behind a norm `logit_read` (the forward dual of
+    the query's gradient) still reads the state, a bound where the gradient reads the writes' sum; a query's exactly
+    zero first-step gradient under zero-initialised last maps is not in `DepthRead.backward_zero`; the early blocks'
+    queries are read at the representative's writes, up to (L / l)^1/2 over (findings 2026-11-23); the keys' mean
+    term of a read at the state is a bound (state × n^1/2, over where the start dominates: exact needs the writes'
+    sum as the rule's own variable) and its crossover's constant behind a norm (2) is read at 1; the fuzz gate
+    leaves every documented deviation out whole: judge one with a derived offset around engine + offset at the run's
+    ratios (the cases' deviations built for given ratios), which needs the AttnRes attention reads' consumer gradients
+    derived first (an attention branch's backward gain and its positions' dependent gradients: `query_moments` reads
+    the forward gain, up to 3x low at block 0; `read_out` at width 32, 64 -> 128 blocks, sits 0.14 above, the keys'
+    moment exact there); executed and open (findings 2026-11-23): a query of a read the loss sees is measured at the earliest block (flat) but derived at the representative's n; under Muon
+    block 0's read changes drift above L^-1 with depth (-0.55 by 64 blocks); random queries' forward reads
+    measure L^-1/2 for L^-1 across the graph; depth-tied writes' queries are bounded, not exact (the rule cannot
+    see the stream's tying).
     - ρ = 0 end (findings 2026-11-21): referee items 2, 3, 6 of `HARD_rho_dynamics` (state what the ρ = 0 assertion
       contradicts under a scale-invariant step, record it in `tests/references.py`, the `DEPTH_COHERENCE` clause).
+  - **O7c Lookup rows' crossover.** `linear_lookup_rows` (share against the one-use floor) has no base count, so a
+    token table's executed gradient row is undetermined: needs the share's base and the uses per example at the base.
   - **O8 Unowned soundness backlog.** Unattributed failed requirements.
   - **O9 The routed product's correlation.** ρ is derived in three regimes at P = 1 (findings 2026-11-16; no rule
     reads it). Open:

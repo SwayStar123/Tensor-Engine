@@ -239,6 +239,57 @@ the corpus rope models lost their `vanishing` lint finding; shifted overlapping 
 `lineage.bounded_along` keeps such sources (backstop of 3e44c256d). Same run: #283's eps (the run's smallest gradient)
 damps no zero-init adapter step, reads mHC's init copy defect, and puts the TP limit's unproved block-0 zero inside
 Adam's step window; the tests were restated to the derivation.
+## 2026-11-23 — A depth read's query gradient counted its sources twice
+
+`depth_read`'s query gradient sum_s alpha_s (g . (v_s - h)) u_s read each source at the stack's scale and summed the
+n sources again (n^1/2 at init, n in training). The stack's scale is its state, the sources' own depth sum, so that
+count is already in it: the gradient is the adjoint of the op's `logit_read` and carries its gains, weight 1/n × g ×
+the sources' sum × the features' gain. General rule: a sum over a stream's entries of terms linear in them is their
+depth sum, never a second count gain.
+- Behind a scale-invariant consumer (a norm after the read) g ⟂ h, the state's direction, and v_0 = S - B gives
+  P v_0 = -P B: the start enters only through the writes. A trained query of such a read then sees the writes' depth
+  sum B, not the state (`STATE_DIRECTION`, `solve.state_reads`: the push's own `depth_share`, its init sum, in
+  training its change's too). Only the inputs a read declares the projection removes (`Primitive.state_projection`:
+  the stack, and a partial sum that is its start); they read minus what the projection keeps, the writes and the
+  read's other inputs. Where the loss sees the read's scale, the state. A read no source survives the projection of
+  is refused (a one-entry stack without a partial: no gradient).
+- The init gradient is the keys' matrix on its own transpose's product, U U^T g (claims.PROPAGATION_SPLIT,
+  `ORTHOGONAL_KEYS`): per |g|^2 (N - 1) sum r_s^2 + (sum r_s)^2 for unit keys, a CLT part and the keys' mean term
+  ((N + 1) sum r_s^2 + (sum r_s)^2 for Gaussian keys before normalisation). The terms cross at L ~ N (the record's
+  constant is read at 1).
+- AttnRes (`tests/golden/derivation/attnres.txt`): the queries' init gradients are max(L^-1/2 n^-1/2, n^-1)
+  (`read_out`) and max(L^-3/2 n^-1/2, L^-1 n^-1) (in-block): along depth at a fixed width 0 and -1, with the
+  crossover below which -1/2 and -3/2 hold (`Derivation.crossovers`, "param" rows); in training at most 1 and L^-1
+  (attained once the writes grow to the start with a non-cancelling part orthogonal to the read). SGD lr follows the
+  training gradient; Adam / Muon eps is sized at the smallest reading (`eps_readings`), the init one.
+- Finite depth (`depth_read.key_share`, `query_moments`, from the predicted RMS): given the keys the gradient's
+  second moment is (tr M^2 - |M h|^2 / |h|^2), M = sum_s r_s u_s u_s^T, h = sum_s r_s u_s; its mean over independent
+  spherical keys by quadrature (the trace's exact mean its control variate; relative SE 0.002), valid at any n and N
+  (two equal sources: (1 + 1/N) / 2, the orthogonal keys' 1 - Σ r_s^4 / (Σ r_s^2)^2 the n << N limit). A query's
+  blocks pool by their consumers' gradients, a backward recursion over the reads (a branch's backward gain read as
+  its forward one: exact for a linear branch, not derived for an attention or a nonlinearity).
+- A read at block l sees the l writes so far: the representative reading over-states the early queries by up to
+  (L / l)^1/2 at init, L / l in coherent training; without a norm the early queries' gradients are up to L / l
+  larger (`EARLY_READS`).
+- `sum_rule` counted the sources inside the weight gradient's uses; the query gradient's sum over them is its own
+  accumulation, read as the other backward sums (independent at init, aligned in training; no exponent moved).
+
+Executed (`validate.measure` on `attnres_graph`, Adam, gradients at init, 24 seeds; depth slopes of the queries'
+gradients, `read_out` then the in-block range):
+- 2-8 blocks, d_model 32 (the conformance case): +0.15 ± 0.04; -0.32 to -0.80.
+- 2-64 blocks, three held-out seed sets: -0.10; -0.86 to -1.06. #350's +1/2 and -1/2 fail all five rows there.
+- d_model 128, local slope 64 -> 128 blocks: -0.42 ± 0.04; -1.32 to -1.38. The finite-depth predictions
+  (`state_direction_bends` at those depths plus the exponent, nothing fitted) give -0.33; -1.35 to -1.37.
+- d_model 32, local slope 64 -> 128 blocks (n past N, where `key_share` holds): -0.04 ± 0.06; -1.13 to -1.20. The
+  predictions give -0.18; -1.21 to -1.23: the in-block rows agree, `read_out` sits 0.14 above (open, todo O7b: not
+  the keys' moment, exact there).
+- Conformance rows against the finite-depth predictions: `read_mlp0` +0.05, `read_mlp1` +0.03, `read_out` +0.10
+  (three seed sets: +0.10 / -0.02 / +0.04), `read_attn1` +0.19, `read_attn0` +0.31 ± 0.06 (were +0.26, +0.33, +0.11,
+  +0.38, +0.50 with equal block weights; the exact keys' moment moved none by 0.01). The attention reads' consumer
+  gradients are up to 3x the recursion's at block 0 (todo O7b): the case's depth `Miss` stays for `read_attn0` and
+  `read_attn1` and the block rows, and the fuzz band stays calibrated without its two runs. The bends are derived
+  offsets (`Deviation.derived`, premise `STATE_DIRECTION`): valid only where the run states it, not asked to be seen;
+  every other deviation still must be (`validate.stale`).
 
 ## 2026-11-19 — V4.1's own step on mHC's projection is UnitRMS, which declares no row-block share
 

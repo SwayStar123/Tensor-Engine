@@ -151,7 +151,8 @@ class Deviation:
     in runs whose derivation states that assumption (`Check.stated`), the deviation being its failure.
     Gated two-sided: ``offset`` (a known offset: within the allowance of engine + offset) or ``cap`` (the open side
     gated at the exponent -/+ cap). A cap set at a measured size, held-out seeds rounded up, is a regression
-    tripwire, not a bound: nothing derives it."""
+    tripwire, not a bound: nothing derives it. ``derived``: an offset the theory computes, checked by its runs, not by
+    being seen (`stale`); ``premises``: what it is derived under, applied only in runs stating every one (`expect`)."""
     quantity: str
     name: str
     side: str
@@ -161,6 +162,7 @@ class Deviation:
     offset: float | None = None
     cap: float | None = None
     derived: bool = False       # its offset computed from the derivation: a prediction, else a known miss
+    premises: tuple[Stated, ...] = ()   # a derived offset's premises, each stated by every run it applies to
 
     def __post_init__(self):
         if self.side not in (UPPER, LOWER):
@@ -173,6 +175,8 @@ class Deviation:
             raise ValueError(f"deviation {self.quantity} {self.name}: offset {self.offset} not on its {self.side} side")
         if self.cap is not None and self.cap <= 0:
             raise ValueError(f"deviation {self.quantity} {self.name}: cap {self.cap} not positive")
+        if self.premises and not self.derived:
+            raise ValueError(f"deviation {self.quantity} {self.name}: premises, but not derived")
 
     @property
     def bounded(self) -> bool:
@@ -337,7 +341,7 @@ def fired(checks: Sequence[Check], allowance: float) -> list[str]:
 def expect(checks: Sequence[Check], deviations: Sequence[Deviation], axis: str) -> list[Check]:
     """New checks: ``checks`` with each `Deviation` that applies along ``axis`` (and to the check's derivation:
     `Deviation.rests_on`) attached; one naming no check raises (a misspelt expectation), as does one on a derived
-    bound's side (the derivation already allows it)."""
+    bound's side (the derivation already allows it) and a derived offset whose premises the run does not state."""
     by_key = {(c.quantity, c.name): c for c in checks}
     for dev in deviations:
         if dev.axis not in (None, axis):
@@ -349,16 +353,19 @@ def expect(checks: Sequence[Check], deviations: Sequence[Deviation], axis: str) 
             continue
         if check.bound is not None and check.bound.side == dev.side:
             raise ValueError(f"deviation {dev.quantity} {dev.name}: the derivation marks it ({check.bound.why})")
+        if missing := [p.name for p in dev.premises if p not in check.stated]:
+            raise ValueError(f"deviation {dev.quantity} {dev.name}: its offset is derived under {missing}, which "
+                             "this run does not state")
         by_key[dev.quantity, dev.name] = replace(check, expected=dev)
     return list(by_key.values())
 
 
 def stale(runs: Sequence[Sequence[Check]], deviations: Sequence[Deviation], allowance: float) -> list[Deviation]:
     """The deviations seen (`Check.seen`, at each run's `gate` level) in none of ``runs`` (checks with the deviations
-    attached, `expect`)."""
+    attached, `expect`), but a derived offset (`Deviation.derived`)."""
     seen = {c.expected for checks in runs for c in checks
             if c.expected is not None and c.seen(allowance, ERROR_RATE / max(n_tests(checks), 1))}
-    return [dev for dev in deviations if dev not in seen]
+    return [dev for dev in deviations if dev not in seen and not dev.derived]
 
 
 @dataclass(frozen=True)
@@ -1012,7 +1019,9 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
     ray = {axis: Fraction(1)}
     unsound = {k: v for source, kinds in ((d, ("forward", "delta")), (grads, ("grad", "param")))
                for k, v in source.unsound_along(ray).items() if k[0] in kinds}
-    crossed = d.crossed_along(axis, ratios, step=step, tolerance=SMALL_SIZES)
+    crossed = {key: found for source, kinds in ((d, ("forward", "delta")), (grads, ("param",)))
+               for key, found in source.crossed_along(axis, ratios, step=step, tolerance=SMALL_SIZES).items()
+               if key[0] in kinds}
     one_sided = bounds(d, grads, axis, executed.first_step)
     checks = []
     for key in data[ratios[0]]:
