@@ -46,8 +46,8 @@ NAME = "its str | None is a name, not a failure"
 SCRIPT = "an experiment script's own preflight or report; not yet registered (todo)"
 UNSCANNED: dict[str, str] = {
     **dict.fromkeys(("tensor_engine.along", "tensor_engine.backward_scale", "tensor_engine.calculus",
-                     "tensor_engine.claim_readers", "tensor_engine.compounding", "tensor_engine.fixpoint",
-                     "tensor_engine.onset", "tensor_engine.parametric_verify", "tensor_engine.parts",
+                     "tensor_engine.compounding", "tensor_engine.fixpoint", "tensor_engine.onset",
+                     "tensor_engine.parts",
                      "tensor_engine.primitives.__init__", "tensor_engine.primitives.base",
                      "tensor_engine.primitives.position_reduce", "tensor_engine.provenance", "tensor_engine.roles",
                      "tensor_engine.solve", "tensor_engine.structural", "tensor_engine.tangent",
@@ -60,8 +60,7 @@ UNSCANNED: dict[str, str] = {
                      "experiments.fuzz.graphs", "experiments.fuzz.optimum", "experiments.fuzz.run",
                      "experiments.hdit_jupiter.pin", "experiments.hdit_jupiter.stage", "experiments.hdit_transfer",
                      "experiments.hf_pergroup", "experiments.hf_transfer", "experiments.p37_checks",
-                     "experiments.precision_lint", "experiments.precision_rounding",
-                     "experiments.precision_stagnation", "experiments.tp_engine_check",
+                     "experiments.precision_lint", "experiments.precision_stagnation", "experiments.tp_engine_check",
                      "experiments.xarch_coord_check"), SCRIPT),
 }
 
@@ -251,11 +250,16 @@ def test_every_check_module_has_a_check_and_reads_annotations_as_written():
 
 
 def _defines_a_check(path) -> bool:
-    """Whether the source at ``path`` defines a function the rules would find (by name or return annotation)."""
-    return any(isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-               and (NAMED.match(node.name) or not node.name.startswith("_") and node.returns is not None
-                    and VERDICT.search(ast.unparse(node.returns)))
-               for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))))
+    """Whether the module source at ``path`` defines, at module or class level, a function `_is_check` would find."""
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    defs = [node for top in tree.body for node in (top.body if isinstance(top, ast.ClassDef) else [top])
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))]
+
+    def judges(node) -> bool:
+        return any(arg.annotation is not None and re.search(r"\bCheck\b", ast.unparse(arg.annotation))
+                   for arg in node.args.args + node.args.kwonlyargs)
+    return any(NAMED.match(node.name) or not node.name.startswith("_") and (
+        node.returns is not None and VERDICT.search(ast.unparse(node.returns)) or judges(node)) for node in defs)
 
 
 def test_every_module_defining_a_check_is_scanned_or_says_why():
