@@ -208,6 +208,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Now: the library path and the release
 
+- **Float decisions not yet certified (findings 2026-11-24 'Float edge cases decided coefficients, crossovers and LP
+  verdicts on master').** `constants.act_rms` / `act_moment` (shipped unit constants by float quadrature, no error
+  bound: an enclosure); `calculus._lifted_crossings` (a 2^(1/8) grid and float bisection); `precision.rounding.crossings`
+  (a 1e-9 piece filter); `use_kernels._variance` (a 2^-48 band: build S and G exactly upstream); unit-gauge multipliers
+  (a certified multiplier times float unit constants rounds twice); the LP paths' undecided rate on tiny coefficients
+  (an exact simplex).
 - **Totality classifier, latent holes (#243 review; no shipped claim hits them).** An alias in an equation's codomain
   is not unfolded; `indexBinder` runs before the proof-carrying tests (a function into `Fin m` skips them); library
   classes such as `[Unique (Fin n)]` read as domains; an unused compound binder (`Fin n × ℝ`) is not an index.
