@@ -21,6 +21,24 @@ variable (E : Experiment H d B) (p : AbcdParam (H+1))
 open private RowExpr.congr RowExpr.mul RowExpr.activation MuSample.n MuSample.c MuSample.z
   MuEdge.layer MuEdge.output from TensorEngine.Proofs.TP4bLimits.Clip.Maximal
 
+/-- The uniform family passes the exponent tests with hidden radii s and readout radius zero. -/
+private theorem uniform_bounds {s : ℝ} (hs : 0 ≤ s) (hs' : s ≤ 1/2) :
+    let q := AbcdParam.uniform (H+1) s
+    q.InitStable ∧ q.InitFaithful ∧ q.TrainBounds ∧ q.ActiveOutput ∧ q.r = s ∧
+      (∀ i : Fin (H+1), q.radius i.castSucc = s) ∧ q.radius (Fin.last (H+1)) = 0 := by
+  intro q
+  obtain ⟨hi, hg, hhid, hlast, hout⟩ := uniform_self (H := H) s hs hs'
+  have hr : q.r = s := le_antisymm
+    ((Finset.inf'_le (fun i : Fin (H+1) => q.radius i.castSucc) (Finset.mem_univ 0)).trans_eq (hhid 0))
+    ((Finset.le_inf'_iff _ _).2 fun i _ => (hhid i).ge)
+  have hbc : q.b (Fin.last (H+1)) ≤ q.c (Fin.last (H+1)) := by
+    simp only [q, AbcdParam.uniform, ↓reduceIte]
+    linarith
+  refine ⟨hi, hg, ⟨fun i => ?_, by rw [hout, hr]; linarith, hbc⟩, Or.inl hlast, hr, hhid, hlast⟩
+  refine Fin.lastCases ?_ (fun j => ?_) i
+  · exact hlast.ge
+  · exact hs.trans (hhid j).ge
+
 /-- The masked downhill readout response includes the optimizer used by the execution. -/
 private def readoutResponse (x : ℝ) : ℝ := -E.Q (Fin.last (H+1)) 0 (fun _ => -x)
 
@@ -171,7 +189,45 @@ theorem one_step_output_power (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.
   · refine ⟨F, _, hcu, hwidth, ?_⟩
     simpa only [F, o, if_neg hz, zero_mul, add_zero] using hUr
 
-/-- Comparing rates η and 2η identifies the power of a linear response. -/
+/- [TP4b:3196–3198] "Let $e_{l}=s_{\sigma},$ where $\sigma=\sum_{\ell=1}^{l}\ind(r_{\ell}=0)$ is the partial count"
+  [TP4b:3229] "$\ket{x_{1}^{L}}$ scales like $\eta^{e_{L}\delta}$"
+  Here L = 2, δ = 2 and only r₁ = 0, so the printed power of the logit step is δ e_L = 2. -/
+/-- Squared-ReLU-like activations give logit power four with one active matrix below an inactive one. -/
+theorem inactive_layer_power (E : Experiment 1 d B) (hδ : ReluAsymptote E.φ 2)
+    (a : Fin B) (ha : ∃ i, E.data a i ≠ 0) :
+    let q : AbcdParam 2 := ⟨![0, 0, 1], ![0, 1/2, 0], ![0, 2, 1], 1⟩
+    q.InitStable ∧ q.InitFaithful ∧ q.TrainBounds ∧ q.ActiveOutput ∧
+      q.radius 0 = 0 ∧ q.radius 1 = 1 ∧ q.radius 2 = 1 ∧
+      ∃ F : ℝ → ℝ, ∃ c : ℝ, 0 < c ∧
+        (∀ η : ℝ, 0 < η → Vanishes (fun _ z =>
+          E.f q (singleProbe a η) 1 z a - E.f q (singleProbe a η) 0 z a - F η)) ∧
+        Tendsto (fun η => F η / η ^ (4 : ℝ)) atTop (𝓝 c) := by
+  intro q
+  have h0 : q.radius 0 = 0 := by norm_num [q, AbcdParam.radius]
+  have h1 : q.radius 1 = 1 := by norm_num [q, AbcdParam.radius]
+  have h2 : q.radius 2 = 1 := by norm_num [q, AbcdParam.radius]
+  have hout : q.outInit = 1 := by norm_num [q, AbcdParam.outInit, Fin.last]
+  have hr : q.r = 0 := by
+    refine le_antisymm ((Finset.inf'_le _ (Finset.mem_univ (0 : Fin 2))).trans_eq h0)
+      ((Finset.le_inf'_iff _ _).2 fun i _ => ?_)
+    fin_cases i
+    · exact h0.ge
+    · exact h1.ge.trans' zero_le_one
+  have hi : q.InitStable := ⟨fun i => by fin_cases i <;> norm_num [q, Fin.castSucc],
+    by rw [hout]; norm_num⟩
+  have hg : q.InitFaithful := ⟨fun i => by rw [hout]; fin_cases i <;> norm_num [q, Fin.castSucc],
+    by norm_num [q, Fin.last]⟩
+  have hb : q.TrainBounds := ⟨fun i => by fin_cases i <;> norm_num [q, AbcdParam.radius],
+    by rw [hout, hr]; norm_num, by norm_num [q, Fin.last]⟩
+  have hn : q.ActiveOutput := Or.inr (by rw [hout, hr, add_zero])
+  have hpow : featurePower q 2 + (if q.radius (Fin.last (1+1)) = 0 then 1 else 0) = 4 := by
+    rw [show Fin.last (1+1) = 2 from rfl, h2, if_neg one_ne_zero, add_zero]
+    norm_num [q, featurePower, AbcdParam.radius, Fin.sum_univ_succ, Fin.castSucc, Fin.succ]
+  obtain ⟨F, c, hc, hF, hlim⟩ := E.one_step_output_power q hi hg hb hn hr 2 hδ a ha
+  rw [hpow] at hlim
+  exact ⟨hi, hg, hb, hn, h0, h1, h2, F, c, hc, hF, hlim⟩
+
+/-- A response linear in the rate has large-rate power one. -/
 private theorem linear_large_rate_power {F : ℝ → ℝ} {s c k : ℝ} (hc : 0 < c)
     (hlinear : ∀ η : ℝ, 0 < η → F η = η * k)
     (hlim : Tendsto (fun η => F η / η ^ s) atTop (𝓝 c)) : s = 1 := by
@@ -198,40 +254,12 @@ private theorem linear_large_rate_power {F : ℝ → ℝ} {s c k : ℝ} (hc : 0 
 /-- Large-step growth with exponent different from one excludes the operator [TP4b:3236–3258]. -/
 theorem nonresonant_exclusion (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.TrainBounds)
     (hn : p.ActiveOutput) (hr : p.r = 0) (h : ¬ E.Resonant p) : ¬ E.OperatorRegime p := by
-  rintro ⟨K, _, hK⟩
+  intro hop
   obtain ⟨δ, hδ⟩ := E.activation.asymptote
   obtain ⟨a, j, hj⟩ := E.nonzero
   obtain ⟨F, c, hc, hF, hlim⟩ :=
     E.one_step_output_power p hi hg hb hn hr δ hδ a ⟨j, hj⟩
-  let χ : Fin 1 → Rows B := fun _ b => if b = a then -1 else 0
-  let k : ℝ := -(K 0 χ a)
-  have hlinear (η : ℝ) (hη : 0 < η) : F η = η * k := by
-    have hFη := hF η hη
-    have hKη : Vanishes (fun _ z =>
-        ‖E.f p (singleProbe a η) 1 z - E.f p (singleProbe a η) 0 z + η • K 0 χ‖) :=
-      hK (singleProbe a η) 0
-    unfold Vanishes at hFη hKη
-    apply of_ae_widthLaw (H := H) (d := d)
-    filter_upwards [hFη, hKη] with z hzF hzK
-    let D : ℕ → ℝ := fun n =>
-      E.f p (singleProbe a η) 1 (z n) a - E.f p (singleProbe a η) 0 (z n) a
-    have hv : Tendsto (fun n =>
-        E.f p (singleProbe a η) 1 (z n) - E.f p (singleProbe a η) 0 (z n) + η • K 0 χ)
-        atTop (𝓝 0) :=
-      tendsto_zero_iff_norm_tendsto_zero.mpr hzK
-    have hcoord : Tendsto (fun n => D n + η * K 0 χ a) atTop (𝓝 0) :=
-      ((continuous_apply a).tendsto (0 : Rows B)).comp hv
-    have hsum : Tendsto (fun n => (D n - F η) + (F η + η * K 0 χ a)) atTop
-        (𝓝 (0 + (F η + η * K 0 χ a))) :=
-      hzF.add tendsto_const_nhds
-    rw [zero_add] at hsum
-    have hshift : Tendsto (fun n => D n + η * K 0 χ a) atTop
-        (𝓝 (F η + η * K 0 χ a)) :=
-      hsum.congr fun n => by ring
-    have hzero := tendsto_nhds_unique hshift hcoord
-    calc
-      F η = (F η + η * K 0 χ a) - η * K 0 χ a := by ring
-      _ = η * k := by simp only [hzero, zero_sub, k, mul_neg]
+  obtain ⟨k, hlinear⟩ := E.operator_first_step_linear p hop a hF
   have hs := linear_large_rate_power hc hlinear hlim
   by_cases hout : p.radius (Fin.last (H+1)) = 0
   · obtain ⟨i, hi₀⟩ := exists_zero_hidden_radius p hr
@@ -367,7 +395,19 @@ private theorem not_learns_of_fixes {post kernel : Bool} {l : Fin (H+1)}
   filter_upwards [hlow, hvan] with z hzlow hzvan
   exact (not_le_of_gt hc) (ge_of_tendsto hzvan hzlow)
 
-/-- Extracting an attained minimum identifies the executed feature-learning branch [thm:abcdclassification]. -/
+/-- A hidden layer learns iff some hidden radius at or below it is zero [thm:abcdclassification]. -/
+theorem learns_iff_prefix_zero (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.TrainBounds)
+    (post kernel : Bool) (l : Fin (H+1)) :
+    E.Learns p post kernel l ↔ ∃ j ≤ l, p.radius j.castSucc = 0 := by
+  constructor
+  · intro hl
+    by_contra h
+    exact E.not_learns_of_fixes p (E.fixes_before_active p hi hg hb l
+      (fun j hj => lt_of_le_of_ne (hb.1 _) fun h0 => h ⟨j, hj, h0.symm⟩) post kernel) hl
+  · rintro ⟨j, hj, hr⟩
+    exact E.learns_after_active p hi hg hb l j hj hr post kernel
+
+/-- Learning at some or the last hidden layer is r = 0; fixing all or the last is r > 0 [thm:abcdclassification]. -/
 theorem feature_iff_zero (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.TrainBounds)
     (post kernel : Bool) :
     ((∃ l, E.Learns p post kernel l) ↔ p.r = 0) ∧
@@ -406,7 +446,7 @@ def ExclusiveRegimes : Prop :=
   ((∃ l, E.Learns p true false l) ∧ ¬ E.OperatorRegime p) ∨
     (E.OperatorRegime p ∧ ¬ ∃ l, E.Learns p true false l)
 
-/-- The nonresonant classification has no dependence on the disputed slope test [cor:dichotomyMain]. -/
+/-- Off resonance exactly one of feature learning and the operator regime holds [cor:dichotomyMain]. -/
 theorem nonresonant_dichotomy (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.TrainBounds)
     (hn : p.ActiveOutput) (h : ¬ E.Resonant p) : E.ExclusiveRegimes p := by
   have hf := (E.feature_iff_zero p hi hg hb true false).1
@@ -414,24 +454,53 @@ theorem nonresonant_dichotomy (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.
   · exact Or.inl ⟨hf.mpr hz, E.nonresonant_exclusion p hi hg hb hn hz h⟩
   · exact Or.inr ⟨E.positive_operator p hi hg hb hp, fun he => hp.ne' (hf.mp he)⟩
 
-/-- The outstanding implication in the printed corollary is isolated at resonance [TP4b:1709–1711]. -/
-theorem dynamical_dichotomy_iff (h₀ : E.StableInit p) (ht : E.StableTraining p)
+/-- Exclusivity of the two regimes reduces to excluding the operator at resonance [TP4b:1709–1711]. -/
+theorem resonant_exclusion_reduction (h₀ : E.StableInit p) (ht : E.StableTraining p)
     (hQ : ∀ t, E.FaithfulAt p t) (hnon : E.Nontrivial p) :
-    E.ExclusiveRegimes p ↔ (p.r = 0 → E.Resonant p → ¬ E.OperatorRegime p) := by
+    E.ExclusiveRegimes p ↔ (E.Resonant p → ¬ E.OperatorRegime p) := by
   obtain ⟨hi, hg, hb⟩ := (E.stable_faithful p).mp ⟨h₀, ht, hQ⟩
   have hn := (E.nontrivial_iff p hi hg hb).mp hnon
   have hf := (E.feature_iff_zero p hi hg hb true false).1
+  have hzero (hres : E.Resonant p) : p.r = 0 := by
+    refine (p.exponent_dichotomy hb).resolve_right fun hp => ?_
+    obtain ⟨_, δ, _, hδ⟩ := hres
+    have hsum : featurePower p δ = 0 := Finset.sum_eq_zero fun j _ => ite_eq_right
+      (hp.trans_le (Finset.inf'_le (fun i : Fin (H+1) => p.radius i.castSucc) (Finset.mem_univ j))).ne'
+    exact zero_ne_one (hsum.symm.trans hδ)
   constructor
-  · intro h hz _ hop
+  · intro h hres hop
     rcases h with h | h
     · exact h.2 hop
-    · exact h.2 (hf.mpr hz)
+    · exact h.2 (hf.mpr (hzero hres))
   · intro h
     by_cases hres : E.Resonant p
-    · rcases p.exponent_dichotomy hb with hz | hp
-      · exact Or.inl ⟨hf.mpr hz, h hz hres⟩
-      · exact Or.inr ⟨E.positive_operator p hi hg hb hp, fun he => hp.ne' (hf.mp he)⟩
+    · exact Or.inl ⟨hf.mpr (hzero hres), h hres⟩
     · exact E.nonresonant_dichotomy p hi hg hb hn hres
+
+/-- μP passes the exponent tests, is nontrivial, learns at every hidden layer and has no operator. -/
+theorem mup_feature_learning :
+    let q := AbcdParam.mup (H+1)
+    q.InitStable ∧ q.InitFaithful ∧ q.TrainBounds ∧ E.Nontrivial q ∧
+      (∀ post kernel l, E.Learns q post kernel l) ∧ ¬ E.OperatorRegime q := by
+  intro q
+  obtain ⟨hi, hg, hb, hn, hr, hhid, hlast⟩ := uniform_bounds (H := H) (le_refl (0 : ℝ)) (by norm_num)
+  exact ⟨hi, hg, hb, (E.nontrivial_iff q hi hg hb).mpr hn,
+    fun post kernel l => E.learns_after_active q hi hg hb l 0 (Fin.zero_le l) (hhid 0) post kernel,
+    E.nonresonant_exclusion q hi hg hb hn hr fun h => h.1 hlast⟩
+
+/-- NTP passes the exponent tests, is nontrivial, is in the operator regime and fixes every hidden layer. -/
+theorem ntp_operator :
+    let q := AbcdParam.ntp (H+1)
+    q.InitStable ∧ q.InitFaithful ∧ q.TrainBounds ∧ E.Nontrivial q ∧ E.OperatorRegime q ∧
+      ∀ post kernel l, E.Fixes q post kernel l ∧ ¬ E.Learns q post kernel l := by
+  intro q
+  obtain ⟨hi, hg, hb, hn, hr, hhid, _⟩ := uniform_bounds (H := H) (s := 1/2) (by norm_num) le_rfl
+  have hfix (post kernel : Bool) (l : Fin (H+1)) : E.Fixes q post kernel l :=
+    E.fixes_before_active q hi hg hb l
+      (fun j _ => (by norm_num : (0 : ℝ) < 1/2).trans_eq (hhid j).symm) post kernel
+  exact ⟨hi, hg, hb, (E.nontrivial_iff q hi hg hb).mpr hn,
+    E.positive_operator q hi hg hb ((by norm_num : (0 : ℝ) < 1/2).trans_eq hr.symm),
+    fun post kernel l => ⟨hfix post kernel l, E.not_learns_of_fixes q (hfix post kernel l)⟩⟩
 
 end Experiment
 end TensorEngine.TP4bLimits

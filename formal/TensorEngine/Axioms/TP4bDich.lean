@@ -17,10 +17,12 @@ namespace TensorEngine
 #print axioms tp4b_positive_operator_identity_holds
 #print axioms tp4b_nontrivial_iff_identity_holds
 #print axioms tp4b_feature_output_limit_identity_holds
+#print axioms tp4b_learns_iff_prefix_zero_identity_holds
 #print axioms tp4b_feature_iff_zero_identity_holds
-#print axioms tp4b_regime_alternatives_identity_holds
 #print axioms tp4b_nonresonant_dichotomy_identity_holds
-#print axioms tp4b_dynamical_dichotomy_iff_identity_holds
+#print axioms tp4b_inactive_layer_power_identity_holds
+#print axioms tp4b_mup_feature_learning_identity_holds
+#print axioms tp4b_ntp_operator_identity_holds
 #print axioms tp4b_endpoint_readout_radius_identity_holds
 #print axioms tp4b_uniform_unique_identity_holds
 #print axioms tp4b_zero_signal_gradient_identity_holds
@@ -40,5 +42,7 @@ namespace TensorEngine
 #print axioms tp4b_silent_decay_increment_identity_holds
 #print axioms TP4bLimits.Clip.clipped_norm
 #print axioms TP4bLimits.Clip.printed_clip_exceeds_unit
+#print axioms TP4bLimits.Experiment.regime_alternatives
+#print axioms TP4bLimits.Experiment.resonant_exclusion_reduction
 
 end TensorEngine

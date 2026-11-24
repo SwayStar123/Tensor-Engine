@@ -64,22 +64,6 @@ theorem positive_operator (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.Trai
     funext a
     simp [activeOperator, NT.operator, NT.response, NT.timeIndex, hq]
 
-/-- Squared ReLU after an inactive second matrix gives power four with just one active matrix. -/
-theorem inactive_layer_power :
-    let q : AbcdParam 2 := ⟨![0, 0, 1], ![0, 1/2, 0], ![0, 2, 1], 1⟩
-    q.radius 0 = 0 ∧ q.radius 1 = 1 ∧ q.radius 2 = 1 ∧ q.outInit = 1 ∧
-      featurePower (H := 1) q 2 = 4 := by
-  norm_num [featurePower, AbcdParam.radius, AbcdParam.outInit, Fin.sum_univ_succ,
-    Fin.last, Fin.castSucc, Fin.succ]
-
-/-- The product law has a nonempty almost-sure event for any path-independent claim it supports. -/
-theorem of_ae_widthLaw {q : Prop} (hq : ∀ᵐ _ ∂widthLaw H d, q) : q := by
-  letI : IsProbabilityMeasure (widthLaw H d) := by
-    unfold widthLaw
-    infer_instance
-  obtain ⟨_, h⟩ := hq.exists
-  exact h
-
 /-- At unit readout exponent the executed history is μP with width-dependent gains. -/
 theorem history_eq_mu_gains (hi : p.InitStable) (hg : p.InitFaithful)
     (ho : p.outInit = 1) (S : Schedule B) {n : ℕ} (hn : 0 < n) (z : Draw H d n) (t : ℕ) :

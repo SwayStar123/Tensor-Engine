@@ -60,6 +60,11 @@ private instance widthLaw_isProbability (H d : ℕ) : IsProbabilityMeasure (widt
   unfold widthLaw
   infer_instance
 
+/-- The product law has a nonempty almost-sure event for any path-independent claim it supports. -/
+theorem of_ae_widthLaw {q : Prop} (hq : ∀ᵐ _ ∂widthLaw H d, q) : q := by
+  obtain ⟨_, h⟩ := hq.exists
+  exact h
+
 def Vanishes (X : Observable H d) : Prop :=
   ∀ᵐ z ∂widthLaw H d, Tendsto (fun n => X n (z n)) atTop (𝓝 0)
 

@@ -9,7 +9,7 @@ namespace TensorEngine.TP4bLimits
 
 open Programs.OuterAS
 open Programs (CvP)
-open Programs.Outer (LawConv CoordPL Vanish momA)
+open Programs.Outer (LawConv CoordPL Vanish momA add_pow_le_two_pow)
 open Limits (PLn PseudoLipschitz)
 
 section Probability
@@ -200,18 +200,6 @@ private theorem plx_abs_pow {r : ℕ} {f : Rows r → ℝ} (hf : Blocks.PLx f) (
   | zero => simpa only [pow_zero] using Blocks.PLx.const (n := r) 1
   | succ q ih => simpa only [pow_succ] using ih.mul habs
 
-private theorem abs_add_pow_le (x y : ℝ) (q : ℕ) : |x + y| ^ q ≤ 2 ^ q * (|x| ^ q + |y| ^ q) := by
-  have h : |x + y| ≤ 2 * max |x| |y| :=
-    (abs_add_le x y).trans (by linarith [le_max_left |x| |y|, le_max_right |x| |y|])
-  have hx := pow_nonneg (abs_nonneg x) q
-  have hy := pow_nonneg (abs_nonneg y) q
-  calc
-    _ ≤ (2 * max |x| |y|) ^ q := pow_le_pow_left₀ (abs_nonneg _) h q
-    _ = 2 ^ q * max |x| |y| ^ q := mul_pow _ _ _
-    _ ≤ _ := by
-      refine mul_le_mul_of_nonneg_left ?_ (by positivity)
-      rcases max_cases |x| |y| with ⟨h, _⟩ | ⟨h, _⟩ <;> rw [h] <;> linarith
-
 /-- Mean-square vanishing is stable under sums of rows. -/
 private theorem ms_add {e e' : ∀ n, Ω n → Fin n → ℝ}
     (h : CvP μ (fun n ω => (∑ i, e n ω i ^ 2) / n) 0)
@@ -237,7 +225,9 @@ private theorem tight_add {q : ℕ} {e e' : ∀ n, Ω n → Fin n → ℝ}
   have hle : (∑ i, |e n ω i + e' n ω i| ^ q) / n ≤
       2 ^ q * ((∑ i, |e n ω i| ^ q) / n + (∑ i, |e' n ω i| ^ q) / n) := by
     rw [← add_div, ← Finset.sum_add_distrib, mul_div_assoc', Finset.mul_sum]
-    exact div_le_div_of_nonneg_right (Finset.sum_le_sum fun i _ => abs_add_pow_le _ _ q)
+    exact div_le_div_of_nonneg_right (Finset.sum_le_sum fun i _ =>
+      (pow_le_pow_left₀ (abs_nonneg _) (abs_add_le _ _) q).trans
+        (add_pow_le_two_pow (abs_nonneg _) (abs_nonneg _) q))
       (Nat.cast_nonneg n)
   have hlt := mul_lt_mul_of_pos_left (add_lt_add hnot.1 hnot.2) (pow_pos (two_pos : (0 : ℝ) < 2) q)
   have hω' : 2 ^ q * (C + C') ≤ (∑ i, |e n ω i + e' n ω i| ^ q) / n := hω

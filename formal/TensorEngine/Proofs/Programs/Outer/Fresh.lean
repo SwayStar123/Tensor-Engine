@@ -14,7 +14,8 @@ open Limits (PLn PseudoLipschitz)
 
 /-! ### Deterministic bounds -/
 
-private lemma add_pow_le {a b : ℝ} (ha : 0 ≤ a) (hb : 0 ≤ b) (q : ℕ) : (a + b) ^ q ≤ 2 ^ q * (a ^ q + b ^ q) := by
+/-- A power of a nonnegative sum is at most 2^q times the sum of powers. -/
+lemma add_pow_le_two_pow {a b : ℝ} (ha : 0 ≤ a) (hb : 0 ≤ b) (q : ℕ) : (a + b) ^ q ≤ 2 ^ q * (a ^ q + b ^ q) := by
   rcases le_total a b with h | h
   · calc (a + b) ^ q ≤ (2 * b) ^ q := pow_le_pow_left₀ (by positivity) (by linarith) q
       _ = 2 ^ q * b ^ q := mul_pow _ _ _
@@ -33,8 +34,8 @@ private lemma two_pow_le_four_pow (q : ℕ) : (2 : ℝ) ^ q ≤ 4 ^ q := pow_le_
 
 private lemma add3_pow_le {a b c : ℝ} (ha : 0 ≤ a) (hb : 0 ≤ b) (hc : 0 ≤ c) (q : ℕ) :
     (a + (b + c)) ^ q ≤ 4 ^ q * (a ^ q + (b ^ q + c ^ q)) := by
-  have h1 := add_pow_le ha (add_nonneg hb hc) q
-  have h2 := mul_le_mul_of_nonneg_left (add_pow_le hb hc q) (by positivity : (0 : ℝ) ≤ 2 ^ q)
+  have h1 := add_pow_le_two_pow ha (add_nonneg hb hc) q
+  have h2 := mul_le_mul_of_nonneg_left (add_pow_le_two_pow hb hc q) (by positivity : (0 : ℝ) ≤ 2 ^ q)
   rw [← mul_assoc, two_pow_mul_self] at h2
   have h3 := mul_le_mul_of_nonneg_right (two_pow_le_four_pow q) (pow_nonneg ha q)
   linarith
@@ -59,7 +60,7 @@ private lemma weight_sq_le {K : ℕ} (a a' : Fin K → ℝ) (p : ℕ) :
     _ ≤ (1 + ‖a‖ + ‖a'‖) ^ (2 * p + 2) := pow_le_pow_right₀ (by linarith) (by omega)
     _ ≤ (2 * (1 + ‖a'‖) + ‖a - a'‖) ^ (2 * p + 2) := pow_le_pow_left₀ (by positivity) (by linarith) _
     _ ≤ 2 ^ (2 * p + 2) * ((2 * (1 + ‖a'‖)) ^ (2 * p + 2) + ‖a - a'‖ ^ (2 * p + 2)) :=
-        add_pow_le (by positivity) hd _
+        add_pow_le_two_pow (by positivity) hd _
     _ = 4 ^ (2 * p + 2) * (1 + ‖a'‖) ^ (2 * p + 2) + 2 ^ (2 * p + 2) * ‖a - a'‖ ^ (2 * p + 2) := by
         rw [mul_pow, ← two_pow_mul_self]
         ring
