@@ -3,6 +3,23 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-24 — The release refutations: mHC mixes are copies (a constant, no exponent), routes and eps hold
+
+On #456's checks with drawn ids declared data (V4.1 replica: uniform ids and docs/papers bytes, init, 1 and 3 Adam
+steps, seed blocks 0 / 8 / 16):
+- `orthogonal mixed terms` was false on every measured V4.1 / zoo `multi_stream` mix: the streams start as copies with
+  positive gates, executed / orthogonal init RMS 1.92-1.96 (coherent bound 2) on the stream mixes, 0.96-1.09 on the
+  f2 indexer head sums. Every V4.1 mix sums a fixed dim, so the readings differ by a constant: reading all 8 coherent
+  moves 0 of 581 release rows. A fixed-size mix now states `non-negatively correlated mixed terms` (lower side
+  s^2 sum E u_i^2 <= E y^2), checked one-sidedly: margin at its ceiling in every cell, null 0/60, x / -x plant refutes.
+  `Mix.predict`'s sqrt(n) reaches no output there: `GraphModel.unpredicted` already refuses these mixes.
+- `uncorrelated selected members` was never refuted on a route: the reach tool reported a multi-assumption check's
+  verdict for each of its assumptions (fixed: `validate.reading_of`). Routes confirm (margins 7-157) but one init block
+  on bytes (0.3): a type-I error, since per-expert sign flips of `W_down` leave the init law invariant (null 0/60).
+- `norm eps dominance` on GDN / KDA (delta-rule output norms, eps moment exponent 0): #427 removes it from all 420 /
+  441 rows with no coefficient change; the rows rest on #427's unchecked floored-divisor attainment statements, whose
+  low row tail (min m / eps to 0, mean ~2000) is #427's open item.
+
 ## 2026-11-24 — Premise checks refute stated assumptions on release and zoo models
 
 Every `Stated` now has a `validate` check or an `Unverifiable` label (403 sites: 32 checked by 28 checks, 371 labelled;
