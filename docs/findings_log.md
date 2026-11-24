@@ -17,8 +17,8 @@ claim, with runs sharing graphs), mismatch 0 of 20. The 2 over fires (`feature_s
 experts' gradients) are the top-k softmax weights' first-order term in the logit scale n^-1/2: the gate's statistic on
 its grid (mean of per-seed slopes; 32 positions, top 2 of 4, logits N(0, 1/r)) gives -0.1185, measured -0.11 to -0.13;
 every expert gradient carries the selected weight as a factor. Open: Muon's `W_router` and `scores` changes sit ~0.12
-below their derived range (-0.03): Muon has no positions crossover. The same reading closes the 2026-11-07 candidate
-(fuzz seed 30, `W_probe_out` -0.33, inside its range -1.78).
+below their derived range (-0.015): Muon has no positions crossover. The same reading closes the 2026-11-07 candidate
+(fuzz seed 30, `W_probe_out` -0.33, inside its range -0.89).
 ## 2026-11-22 — The fuzzer's two-sided band re-pinned to the calibrated 0.18; on train v43 both bands re-select far wider
 
 On master 3e44c256d `gate.calibrate` selects the two-sided band 0.18 (stored 0.23) and `understate.reselect` the over band

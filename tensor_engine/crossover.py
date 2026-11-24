@@ -255,9 +255,10 @@ def slope_shift(reached: Iterable[Reach], ratios, x) -> tuple[float, float] | No
     law RMS^q = a r^(q e) (1 + Sum_k b_k r^(-q g_k)) (`Reach.law`), exact for one crossover; with several, each
     interval's change is extremised over the box's vertices (it is linear-fractional in b). A path mix (`PATH_MIX`):
     RMS^2 is a nonnegative sum of atoms prod_k (1 + b_k u_k)^(s_k kappa_k / p), s_k in {0, 1, 2}, so each interval's
-    change lies between its atoms' extremes. The slope is a nonnegative combination of the intervals' changes. None
-    where no range is derived: a claim that is not an identity, a coefficient or crossover not derived (or past the
-    float range), unmixed laws of different powers, or over `MAX_TERMS`."""
+    change of log RMS lies between its atoms' extremes, each k adding at most (kappa_k / p) of its own. The slope is a
+    nonnegative combination of the intervals' changes (``x`` ascending). None where no range is derived: a claim that
+    is not an identity, a coefficient or crossover not derived, a term past the float range, unmixed laws of different
+    powers, over `MAX_TERMS`, or ``x`` not ascending."""
     reached = list(reached)
     if not reached:
         return 0.0, 0.0
@@ -265,14 +266,18 @@ def slope_shift(reached: Iterable[Reach], ratios, x) -> tuple[float, float] | No
            or not math.isfinite(r.crossover.crossover) for r in reached) or len(reached) > MAX_TERMS:
         return None
     x, r = (np.asarray(v, dtype=float) for v in (x, ratios))
+    if np.any(np.diff(x) <= 0):
+        return None
     weights = (x - x.mean()) / ((x - x.mean()) ** 2).sum()
     k = np.cumsum(weights[::-1])[::-1][1:]          # slope = Sum_j k_j (y_j+1 - y_j), k_j = Sum_{i > j} w_i >= 0
     rates = np.array([float(c.crossover.power * (c.crossover.leading - c.crossover.dropped)) for c in reached])
     caps = np.array([c.crossover.crossover for c in reached]) ** rates
     u = np.power.outer(r, -rates)                   # ratios x crossovers
+    if not (np.isfinite(caps).all() and np.isfinite(u).all()):
+        return None
     if any(c.mixed for c in reached):
         kappas = np.array([float(c.coefficient / c.crossover.power) for c in reached])
-        steps = 2 * kappas * np.diff(np.log1p(caps * u), axis=0)      # each read twice at its cap
+        steps = kappas * np.diff(np.log1p(caps * u), axis=0)          # each in both amplitudes (s = 2) at its cap
         return float(k @ np.minimum(steps, 0).sum(axis=1)), float(k @ np.maximum(steps, 0).sum(axis=1))
     laws = {c.law()[0] for c in reached}
     if len(laws) > 1:

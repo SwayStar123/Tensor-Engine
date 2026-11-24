@@ -7,11 +7,11 @@ over the ratios (a crossover), is kept with its reason.
 Null: the engine's exponent is the asymptotic slope; errors are seed noise and finite-size bias. The statistic is each
 seed's least-squares log-RMS slope over every ratio (`validate.seed_slopes`, over `validate.Executed`'s abscissa) minus
 the engine's (`estimates`), paired within the seed (one model and batch per seed and ratio), its seed mean judged with a
-Student-t interval (seeds - 1 df). Finite-size bias: the ratios cover at least `SPAN` (`extended`), where a bias decaying
-with size weighs little in the slope; where crossovers reach a row, X is measured from the range their dropped terms can
-move its slope by on the gate's grid (`_shift`; none derived: unresolved on that side); the band absorbs the rest.
-Verdicts (h the half-width; |X| is X's size beyond that range on the side a derived bound closes, `SlopeStat.closed`): mismatch
-(|X| - h > tolerance, or an unpredicted zero RMS), diverged (non-finite or negative RMS; a fire like mismatch), agree
+Student-t interval (seeds - 1 df). Finite-size bias: the ratios cover at least `SPAN` (`extended`), where a bias
+decaying with size weighs little in the slope; where crossovers reach a row, X is measured from the range their dropped
+terms can move its slope by on the gate's grid (`_shift`; none derived: unresolved on that side); the band absorbs the
+rest. Verdicts (h the half-width; |X| is X's size beyond that range on the side a derived bound closes,
+`SlopeStat.closed`): mismatch (|X| - h > tolerance, or an unpredicted zero RMS), diverged (non-finite or negative RMS; a fire like mismatch), agree
 (|X| + h <= tolerance), unresolved (straddles the band's edge), unobservable (no slope).
 
 Sequential seeds: a run is measured in seed blocks up to `LOOKS` (cumulative counts) and stops at the first look at
@@ -151,8 +151,8 @@ def _skipped(graph, key) -> str:
 @dataclass(frozen=True)
 class _Block:
     """One block of seeds measured at one step: {key: per-seed values per ratio (seeds x ratios)}, {key: the engine's
-    slope, its bound's open side and its crossovers' range (`_shift`)}, the log abscissa, the rejected quantities ({key: (verdict, reason)}) and the ones
-    `_checks` left out or has no exponent for ({key: reason})."""
+    slope, its bound's open side and its crossovers' range (`_shift`)}, the log abscissa, the rejected quantities
+    ({key: (verdict, reason)}) and the ones `_checks` left out or has no exponent for ({key: reason})."""
     seeds: int
     values: dict
     engine: dict
