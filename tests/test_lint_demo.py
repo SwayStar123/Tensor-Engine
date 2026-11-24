@@ -32,8 +32,6 @@ VIT_DEAD = ("dead", (K_BIAS,), cancelled("layer 0: all of it, layer 1: all of it
 # the key third of n24 (queries, keys, values of width 8), which the real-model test below perturbs
 TIMM_DEAD = ("dead", (QKV_BIAS,), cancelled("layer 0: n24 [8-15], layer 1: n24 [8-15]",
                                             "scaled_dot_product_attention_probs"))
-GROUP_SCORES = ("group_scores: top-k dispatch from topk: the sum over each token's selected members is not of rows "
-                "weighted by the top-k values")
 SD3 = ("view: reshape changes the features of a tensor whose positions come from a conv or flatten (a recorded physical "
        "layout ['batch', 'pos', 'feat']); splitting its features needs a redistribution rule")
 
@@ -93,6 +91,23 @@ RAW_EXPERTS = [MARGIN, ("fading", (*EXPERTS, ROUTER, MOE_LAYER + "post_attention
 ROUTE_PLACEMENT = ("gauge", (MOE_LAYER + "mlp.experts.down_proj",))
 ROUTED_GAUGES = [*MOE_GAUGES[:2], ROUTE_PLACEMENT, MOE_GAUGES[2]]
 NORMALIZED_EXPERTS = [MARGIN, ("starved", (*EXPERTS, ROUTER)), HELD_ROUTER, *ROUTED_GAUGES, *QK_NORM_GAUGES]
+
+
+def sigmoid_routed_gauges(attention: tuple) -> list:
+    """DeepSeek-V3's and GLM-4-MoE's gauges (sigmoid scores, a shared expert): one group per layer, with the
+    ``attention`` projections (no q / k norms). No margin finding: under a selection bias the route reads its margin
+    at the scores (`route.SELECTION_BIAS`), whose RMS keeps the sigmoid's offset 1/2."""
+    return [MOE_GAUGES[0], ("gauge", tuple(sorted((
+        MOE + "embed_tokens.weight", *EXPERTS, ROUTER, *(MOE_LAYER + p for p in (
+            "input_layernorm.weight", "post_attention_layernorm.weight",
+            *(f"mlp.shared_experts.{p}_proj.weight" for p in ("down", "gate", "up")),
+            *(f"self_attn.{p}.weight" for p in attention))))))), ROUTE_PLACEMENT]
+
+
+GLM_GAUGES = sigmoid_routed_gauges(tuple(f"{p}_proj" for p in "koqv"))
+# sigmoid scores are entrywise: an unselected expert's logit gets no gradient whether the weights are normalised or
+# raw, so the router starves like the experts; raw sigmoid weights stay Theta(1) each, so the routed write does not fade
+SIGMOID_EXPERTS = [("starved", (*EXPERTS, ROUTER)), HELD_ROUTER, *GLM_GAUGES]
 EXPECTED = {
     "hf_llama": LLAMA_GAUGES,
     "hf_vit": [VIT_DEAD, *VIT_GAUGES],
@@ -115,8 +130,11 @@ EXPECTED = {
     "hf_qwen3_moe_normalized_experts": NORMALIZED_EXPERTS,
     "hf_olmoe_experts": [OLMOE_PADDING, *RAW_EXPERTS],
     "hf_olmoe_normalized_experts": [OLMOE_PADDING, *NORMALIZED_EXPERTS],
-    "hf_deepseek_v3": GROUP_SCORES,
-    "hf_glm4_moe": GROUP_SCORES,
+    # MLA: the latent's norm gain against kv_b_proj, the shared rotary key part with kv_b_proj against q_proj
+    "hf_deepseek_v3": sigmoid_routed_gauges(("kv_a_layernorm", "kv_a_proj_with_mqa", "kv_b_proj", "o_proj", "q_proj")),
+    "hf_glm4_moe": GLM_GAUGES,
+    "hf_glm4_moe_experts": SIGMOID_EXPERTS,
+    "hf_glm4_moe_raw_experts": SIGMOID_EXPERTS,
     "sd3_cropped_table": SD3,
     "sd3_sincos_table": SD3,
 }
@@ -203,11 +221,12 @@ def test_llama_gauge_directions_leave_the_real_logits_invariant():
 
 @pytest.mark.slow
 @pytest.mark.parametrize("name", ["hf_qwen3_moe_experts", "hf_qwen3_moe_normalized_experts", "hf_olmoe_experts",
-                                  "hf_olmoe_normalized_experts"])
+                                  "hf_olmoe_normalized_experts", "hf_glm4_moe_experts", "hf_glm4_moe_raw_experts"])
 def test_unselected_router_logits_get_gradient_exactly_where_lint_reads_the_router_dense(name):
     """On the real model (float64, 8 experts): the router's logits of the unselected experts get a gradient at every
     position, relative to the selected ones', exactly where `test_lint_demo` finds the router not starved
-    (unnormalised weights); under normalised weights only the float32 rounding of the model's softmax is left."""
+    (unnormalised softmax weights); under normalised softmax weights only the float32 rounding of the model's softmax is
+    left, and sigmoid scores, normalised or not, give them none."""
     require_pinned("transformers")
     starved = any(finding[0] == "starved" and ROUTER in finding[1] for finding in EXPECTED[name])
     torch.manual_seed(0)
