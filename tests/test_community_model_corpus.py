@@ -357,6 +357,12 @@ WHISPER_PLACED = ({**_moves(("model.model.decoder.layer_norm.bias", "model.model
 # per layer the router and gate_up_proj against post_attention_layernorm; Qwen3-MoE's q / k norms also cancel each
 # projection's scale and trade their gains; no fixed multiplier: no placement
 MIXTRAL_LINT, QWEN3_MOE_LINT = ("vanishing",) * 2 + ("gauge",) * 4, ("vanishing",) * 2 + ("gauge",) * 10
+# SD3's one block is its last (`context_pre_only`). Liveness is unchecked (the position table is a loaded buffer);
+# gauges: the context embedding (read only through a norm), the joint softmax's q against k, v against the output
+# projection; a placement: the growing heads' fixed 1/sqrt(head dim), carried by both streams' q and k, n^(-1/4) each
+MMDIT_LINT = ("unchecked", *("gauge",) * 4)
+MMDIT_PLACED = (_moves(tuple(f"model.transformer_blocks.0.attn.{p}.{s}" for p in (
+    "add_k_proj", "add_q_proj", "to_k", "to_q") for s in ("bias", "weight")), -1, 4),)
 
 # expected: None when the model traces, else the exact rejection
 CASES = (
@@ -406,10 +412,8 @@ CASES = (
                {"features": "BCT", "decoder_tokens": "BT"}, LAYER_DROP),
     CorpusCase("hf_vit", "transformers", _hf_vit, IMAGE_INPUT, {"image": "BCHW"}, None),
     CorpusCase("diffusers_sd3_mmdit", "diffusers", _sd3_mmdit, MMDIT_INPUT,
-               {"latent": "BCHW", "context": "BTF", "pooled": "BF", "timestep": "B"},
-               "view: reshape changes the features of a tensor whose positions come from a conv or flatten (a "
-               "recorded physical layout ['batch', 'pos', 'feat']); splitting its features needs a redistribution "
-               "rule"),
+               {"latent": "BCHW", "context": "BTF", "pooled": "BF", "timestep": "B"}, None,
+               lint=MMDIT_LINT, placed=MMDIT_PLACED),
     CorpusCase("timm_vit", "timm", _timm_vit, IMAGE_INPUT, {"image": "BCHW"}, None),
     CorpusCase("torchvision_resnet", "torchvision", _torchvision_resnet, IMAGE_INPUT, {"x": "BCHW"}, None),
     CorpusCase("diffusers_unet", "diffusers", _diffusers_unet, DIFFUSION_INPUT, {"sample": "BCHW", "timestep": ""},

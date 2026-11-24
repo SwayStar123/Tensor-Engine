@@ -74,7 +74,8 @@ def test_features_regroup_after_a_broadcast_over_positions():
     """The product with a per-sample vector records the executed (batch, position, feature) layout, the canonical
     one: the head split after it is the plain feature reshape of an unmodulated tensor."""
     graph = _ada_norm("offset").graph
-    splits = [op for op in graph.ops if op.kind == "reshape" and len(op.output.dims) == 2 and len(op.inputs[0].dims) == 1]
+    splits = [op for op in graph.ops
+              if op.kind == "reshape" and len(op.output.dims) == 2 and len(op.inputs[0].dims) == 1]
     assert len(splits) == 3 and not any("physical_shape" in op.attrs or "order" in op.attrs for op in splits)
 
 
@@ -220,3 +221,89 @@ def test_stack_inside_a_module_with_its_own_getattr():
     traced = trace(_Wrapped, lambda m: (torch.randn(2, 5, 4),), WIDTHS, {"x": "BTF"}, stacks={"model.blocks": "depth"},
                    use_export=True)
     assert [op.kind for op in traced.graph.ops].count("residual") == 1
+
+
+class _Carrying(nn.Module):
+    """A block reading two values from outside it; ``second`` is how the one that is not its stream is used: "stream"
+    carries it on with its own term added (two residual streams), "first" adds it inside the branch before the stream's
+    own add, "late" adds it inside the branch of a second update."""
+
+    def __init__(self, width, second):
+        super().__init__()
+        self.second = second
+        self.f, self.g = nn.Linear(width, width), nn.Linear(width, width)
+
+    def forward(self, x, c):
+        if self.second == "stream":
+            return x + self.f(torch.relu(x)), c + self.g(torch.relu(c))
+        if self.second == "first":
+            return x + self.f(torch.relu(x) + c), c
+        x = x + self.f(torch.relu(x))
+        return x + self.g(torch.relu(x) + c), c
+
+
+class _Carried(nn.Module):
+    def __init__(self, width, second, depth=1):
+        super().__init__()
+        self.x_in, self.c_in = nn.Linear(4, width), nn.Linear(4, width)
+        self.blocks = nn.ModuleList([_Carrying(width, second) for _ in range(depth)])
+        self.out = nn.Linear(width, 3)
+
+    def forward(self, x, c):
+        x, c = self.x_in(x), self.c_in(c)
+        for block in self.blocks:
+            x, c = block(x, c)
+        return self.out(x * c)
+
+
+PAIR = lambda m: (torch.randn(2, 5, 4), torch.randn(2, 5, 4))  # noqa: E731
+SECOND = ("stack 'blocks': its residual stream is {}, the outside value its block first adds to, but {} adds a block's "
+          "term to another, {}, and {} reads that sum outside the stack: a second carried value (e.g. a multimodal "
+          "block's text and image streams, or the stream itself where an outside value joins the branch first) would "
+          "repeat with no depth scaling; a stack carries one residual stream")
+
+
+@pytest.mark.parametrize("second, nodes", [("stream", ("x_in", "add_1", "c_in", "mul")),
+                                           ("first", ("c_in", "add_1", "x_in", "mul"))])
+def test_stack_block_carrying_a_second_value_rejects(second, nodes):
+    """One value per stack takes the depth scaling: a second residual stream, or the stream where an outside value's
+    add comes first in the block (then read as the stream), would repeat unscaled."""
+    with pytest.raises(FrontendError) as error:
+        trace(lambda width: _Carried(width, second), PAIR, WIDTHS, {"x": "BTF", "c": "BTF"}, stacks={"blocks": "depth"})
+    assert str(error.value) == SECOND.format(*nodes)
+
+
+def test_outside_value_joining_a_later_branch_is_no_second_stream():
+    traced = trace(lambda width: _Carried(width, "late"), PAIR, WIDTHS, {"x": "BTF", "c": "BTF"},
+                   stacks={"blocks": "depth"})
+    assert [op.kind for op in traced.graph.ops].count("residual") == 2
+
+
+class _LastDiffers(nn.Module):
+    """Every block but the last has a second term (diffusers builds SD3's last block ``context_pre_only``)."""
+
+    def __init__(self, width, depth):
+        super().__init__()
+        self.embed = nn.Linear(4, width)
+        self.blocks = nn.ModuleList([nn.ModuleDict({"f": nn.Linear(width, width)}) for _ in range(depth)])
+        for block in self.blocks[:-1]:
+            block["g"] = nn.Linear(width, width)
+        self.out = nn.Linear(width, 3)
+
+    def forward(self, x):
+        x = self.embed(x)
+        for block in self.blocks:
+            x = x + block["f"](torch.relu(x))
+            if "g" in block:
+                x = x + block["g"](torch.relu(x))
+        return self.out(x)
+
+
+def test_depth_axis_whose_deeper_build_changes_a_base_block_rejects():
+    with pytest.raises(FrontendError) as error:
+        trace(_LastDiffers, lambda m: (torch.randn(2, 5, 4),), None, {"x": "BTF"},
+              axes={"width": WIDTHS, "depth": (1, 2)})
+    assert str(error.value) == (
+        "stack 'blocks': the deeper build adds blocks ['1'] and gives 'blocks.0', inside a block the base build has, "
+        "new parameters ['g']: blocks built differently by depth (e.g. a last block of its own) are not one repeated "
+        "block")

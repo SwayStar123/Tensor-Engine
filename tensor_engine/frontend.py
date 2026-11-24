@@ -2722,6 +2722,13 @@ def repeated_blocks(base: nn.Module, deeper: nn.Module) -> dict[str, frozenset[s
         if i == len(parts) - 1:
             raise FrontendError(f"{name}: a deeper build's parameter that is not in a new copy of a base build's block")
         added.setdefault(".".join(parts[:i]), set()).add(parts[i])
+    for prefix in sorted(added):
+        inner = next((other for other in sorted(added) if prefix and other.startswith(prefix + ".")), None)
+        if inner is not None:
+            raise FrontendError(f"stack {prefix!r}: the deeper build adds blocks {sorted(added[prefix])} and gives "
+                                f"{inner!r}, inside a block the base build has, new parameters "
+                                f"{sorted(added[inner])}: blocks built differently by depth (e.g. a last block of "
+                                "its own) are not one repeated block")
     found = {}
     for prefix, children in added.items():
         container = base.get_submodule(prefix)
@@ -3265,6 +3272,37 @@ class _Builder:
         missing = set(self.stacks) - set(self.stream_input)
         if missing:
             raise FrontendError(f"no residual add found in stacks {sorted(missing)}")
+        self.refuse_second_stream(nodes)
+
+    def refuse_second_stream(self, nodes) -> None:
+        """A stack's block passes one value on with its terms added, the stream. A second one (a float tensor from
+        outside the stack, a block's term added, the sum read outside the stack) would repeat with no depth scaling."""
+        def summed(n) -> bool:
+            value = self.records[0][n.name]
+            return (op_key(n) in ("add", "iadd", *SUBTRACTIONS) and isinstance(value, torch.Tensor)
+                    and value.is_floating_point())
+
+        for n in nodes:
+            prefix = self.stack_of(n)
+            if prefix is None or not summed(n):
+                continue
+            outside = [a for a in n.args if isinstance(a, fx.Node) and self.stack_of(a) != prefix]
+            if len(outside) != 1 or outside[0].name == self.stream_input[prefix]:
+                continue
+            sums, seen = [n], {n}
+            while sums:
+                m = sums.pop()
+                reader = next((user for user in m.users if self.stack_of(user) != prefix), None)
+                if reader is not None:
+                    raise FrontendError(
+                        f"stack {prefix!r}: its residual stream is {self.stream_input[prefix]}, the outside value its "
+                        f"block first adds to, but {n.name} adds a block's term to another, {outside[0].name}, and "
+                        f"{reader.name} reads that sum outside the stack: a second carried value (e.g. a multimodal "
+                        "block's text and image streams, or the stream itself where an outside value joins the "
+                        "branch first) would repeat with no depth scaling; a stack carries one residual stream")
+                further = [user for user in m.users if summed(user) and user not in seen]
+                seen.update(further)
+                sums += further
 
     def start_stream(self, prefix: str, node) -> None:
         """Start the stack's stream before its first node, so every op of the block (also one not reading the stream)
