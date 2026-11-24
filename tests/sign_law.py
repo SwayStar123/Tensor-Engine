@@ -55,10 +55,10 @@ def law_check(name: str, x, measured, law, off, shapes: tuple = ()) -> LawCheck:
     """U's measured RMS slope over log sizes ``x`` against the law's, as mean squares: per size the log of the seeds'
     mean square of U's move over their mean law (``measured``: RMS, ``law``: mean squares, sizes x seeds, paired by
     seed), its slope's standard error by the delta method over the seeds; RMS units (halved). ``off``: per size and
-    seed, log of the executed update's output RMS over lr U's on the same kernels, so U's move is the measured one over
-    exp(off) (the statistic the law null calibrates); `correction`: the slope the executed step's departure adds
-    (signed: a uniform damping adds none). A law that is not finite, or whose seeds' mean is not positive at a size,
-    gives no slope: its engine slope is NaN."""
+    seed, log of the executed update's output RMS over lr U's on the same kernels, so U's mean square is the measured
+    one over exp(2 off) (the statistic the law null calibrates); `correction`: the slope the executed step's departure
+    adds (signed: a uniform damping adds none). A law that is not finite, or whose seeds' mean is not positive at a
+    size, gives no slope: its engine slope is NaN."""
     off = np.broadcast_to(np.asarray(off, dtype=float), np.shape(law))
     M, law = np.asarray(measured, dtype=float) ** 2 * np.exp(-2 * off), np.asarray(law, dtype=float)
     w = (x - x.mean()) / ((x - x.mean()) ** 2).sum()

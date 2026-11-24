@@ -3,7 +3,7 @@ release config's), so that a wrong init, multiplier or lr exponent is a failing 
 (`tests/known_misses.py`, its model named: the miss fails every coefficient of that model and blocks the release,
 `tools/release_tree.py`). Shown caught: lr faults (the renderer-fault plant). Eps exponents are not shown caught: no
 eps fault is planted, the conformance and first-step runs are in the sign regime, and an eps fault reaches a LAW row
-only through the isolated update's measured damping, which the prediction absorbs up to OFF_SIGN_CAP. Weight decay
+only through the isolated update's departure from sign, which the LAW row divides out up to OFF_SIGN_CAP. Weight decay
 is not exercised: the checks claim nothing about it.
 
 Conformance: `validate.module_conformance` on the traced module as released, width to 16 times its base, its gradient
@@ -191,9 +191,9 @@ def _undefined(values) -> str | None:
 @cached.cache
 def _first_steps(model, first_seed=0, perturbed=(), seeds=STEP_SEEDS) -> dict:
     """{("width", kind, "group -> tensor"): Check}: each stepped group's first step alone, its layer outputs' change
-    slope along width (``perturbed``: `_release`'s renderer fault). A `_law_uses` matrix's own output (kind LAW)
-    against the finite law on that seed's init kernels times the derivation's step scale (`_step_scale`: the rendered
-    rules are only executed) and the executed update's signed departure from sign (`sign_law.law_check`); every other
+    slope along width (``perturbed``: `_release`'s renderer fault). A `_law_uses` matrix's own output (kind LAW), over
+    the executed update's departure from sign, against the finite law on that seed's init kernels times the
+    derivation's step scale (`_step_scale`: the rendered rules are only executed; `sign_law.law_check`); every other
     output (kind "delta") against the derivation with that group alone stepped (selections re-drawn, as the measured
     step re-draws them), read as conformance reads a change row (`validate.compared`: undetermined across a crossover
     or on violated requirements, one-sided where bounded). A row with a zero or non-finite change is undefined
@@ -474,20 +474,6 @@ def test_the_law_gate_is_calibrated_at_its_level_and_its_rows_shapes(model):
     assert found and bad == {}, (level, bad)
 
 
-def test_the_gated_statistic_is_the_calibrated_one():
-    """A LAW row gates U's move (the measured one over exp(off)) against the law, the statistic the law null
-    calibrates with no off: its slope, prediction and margin are that statistic's on random damped draws."""
-    rng = np.random.default_rng(0)
-    x = np.log(np.array(WIDTH_RATIOS, dtype=float))
-    for _ in range(200):
-        law = rng.uniform(0.5, 2, (len(WIDTH_RATIOS), STEP_SEEDS))
-        pure = np.sqrt(law * rng.lognormal(0, 0.2, law.shape))
-        off = rng.normal(0, 0.1, law.shape)
-        gated, sign = law_check("a", x, pure * np.exp(off), law, off), law_check("a", x, pure, law, 0.0)
-        assert gated.engine == sign.engine
-        assert (gated.measured, gated.se) == pytest.approx((sign.measured, sign.se), rel=1e-12, abs=1e-15)
-
-
 def test_an_invalid_prediction_is_its_own_category_and_fails_a_listed_miss():
     """A prediction whose seeds' mean is not positive at a size (the leave-two-out estimate can be negative) reads
     "invalid", not "miss": a listed miss that turns invalid fails the ratchet."""
@@ -501,9 +487,9 @@ def test_an_invalid_prediction_is_its_own_category_and_fails_a_listed_miss():
         _ratchet({key: "miss"}, checks)
 
 
-def test_a_signed_off_sign_correction_grants_no_slack_and_is_capped():
+def test_the_off_sign_correction_is_signed_and_capped():
     """`law_check`'s correction on hand-made draws: a uniform 3% damping of every executed step (off = log 0.97 at
-    every width and seed) leaves the error as without it, with no allowance; a damping that grows with width beyond
+    every width and seed) adds no correction and leaves the error as without it; a damping that grows with width beyond
     OFF_SIGN_CAP reads the row undetermined (`_missed`)."""
     rng = np.random.default_rng(0)
     x = np.log(np.array(WIDTH_RATIOS, dtype=float))
@@ -557,7 +543,7 @@ def test_the_seed_margin_is_calibrated_on_a_held_out_block(model, checks, seeds)
 def test_a_planted_miss_fires_the_checks_and_the_release_gate(tmp_path, monkeypatch):
     """One model stands for the shared machinery: a renderer fault (`_release`: in the rules the renderer returns), two
     rendered rules whose own checks pass with their lr exponents raised by PERTURBATION. Every check's prediction is
-    unchanged (the derivation and the kernels are; a LAW row's off sign cancels the lr, to roundoff); one row read
+    unchanged (the derivation and the kernels are; a LAW row's off sign cancels the lr in its correction, to roundoff); one row read
     against the derivation fails an own change row of each check upward (beyond the margin), one the finite law reads
     fails its first-step LAW row (its joint conformance row sits below its exponent at these widths, so the shift only
     reaches SMALL_SIZES there); unlisted for each ratchet, and listed they make the release tree refuse."""

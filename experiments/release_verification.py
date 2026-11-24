@@ -51,7 +51,7 @@ def run(model: str, group: str) -> dict:
     part = {"head": head, "plan": PLAN, "level": at, "model": model, "group": group,
             "rows": {repr(key): {"verdict": found[key][0] if key in found else "pass",
                                  "reading": found[key][1] if key in found else str(checks[key])} for key in keys}}
-    DIR.mkdir(exist_ok=True)
+    DIR.mkdir(parents=True, exist_ok=True)
     _path(model, group).write_text(json.dumps(part, indent=1) + "\n", encoding="utf-8")
     return part
 
