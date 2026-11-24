@@ -496,6 +496,31 @@ def test_capture_rejects_a_desideratum_with_an_absent_variable(monkeypatch):
         sc.capture(lambda: solve._solve(*(None,) * 8, couplings=True))
 
 
+def test_capture_reads_the_solve_that_returned_the_derivation(monkeypatch):
+    """Of two coupled solves and an axis solve made after both returned, the captured calls are those made while the
+    one whose derivation the run returns was running, whichever came last."""
+    x, y = Var("mu", "x"), Var("mu", "y")
+    solved = iter([x, y])
+    monkeypatch.setattr(solve, "_solve_axis_unlogged",
+                        lambda rows, variables, order, axis, pinned, desiderata=(): dict.fromkeys(variables, F(0)))
+
+    def fake_solve(*args):
+        variable = next(solved)
+        solve._solve_axis([], [variable], [variable], "width", {})
+        return SimpleNamespace(desiderata=(), pruning=solve.Pruning((), (), ()), graph=SimpleNamespace(loss_inputs=()),
+                               reads=())
+
+    def run():
+        first = solve._solve(*(None,) * 8, couplings=True)
+        solve._solve(*(None,) * 8, couplings=True)
+        solve._solve_axis([], [x, y], [x], "width", {})
+        return first
+
+    monkeypatch.setattr(solve, "_solve_rows", fake_solve)
+    (call,) = sc.capture(run)
+    assert call.variables == [x]
+
+
 def test_selected_piece_is_not_a_union_optimum():
     """x=0 maximises the x<=0 piece, but the union permits x=2."""
     call, x = _one_variable_lp(1, 2)
