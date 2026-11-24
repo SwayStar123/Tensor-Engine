@@ -30,7 +30,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     across the models. Open: the hidden kernel exactly where `cl-kappa-exact-a`'s recursion has it (`tp.kernel.
     row_kernels`, zero particle bias) once it lands; degree-4 U-statistics for two-mean kernels (P115 §6.2, open gap 4);
     attention / delta-rule layer statistics at finite T leave the particle bias uncertified (`KAPPA_PARTICLE_BIAS`, open
-    gap 1) unless a derived width certificate bounds a mean (`tp.width`; F3 derives norm.weight E[b]'s, not yet supplied);
+    gap 1) unless a derived width certificate bounds a mean (`tp.width`, `first_steps(certificates=)`: no caller; lead
+    16385d90's limit-direct derivation from the graph, PR #453, feeds it; no hand-entered intervals);
     `_perp` adds the readout's finite-K term b_⊥ (0 behind the final norm; the final gain's, dominant at the proxy).
     `_slices` returns views since #260, so the export's copies are gone; it stays blocked at Ĉ^L through O(1)-score
     attention and the delta rule. Open: the D in-span directions' finite-n energy (the gain's executed b reads
