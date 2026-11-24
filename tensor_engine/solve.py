@@ -7334,14 +7334,15 @@ def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono]) -> dict[tuple[str, st
     value not derived (`UNIT`, read at 1) or only a bound gives the ratio's magnitude (stated, `Crossover.unit`): the
     eps-free branch's end for a negative order, its onset for a positive one (none where a lower bound is above eps,
     `above_floor`), the floor-bound branch's end. Read at init: an input's change adds to the moment.
-    A moment of exponent 0 has none: both branches share the exponents. Its location is unknown along an axis an
-    upstream divisor crosses on: past that crossover the moment moves at another order than the branch reads.
+    A moment of exponent 0 has none: both branches share the exponents. Along an axis an upstream divisor crosses on,
+    past that crossover the moment moves at another order than the branch reads: its location is at most the
+    upstream one (unknown where that is)
     Past a crossover the branch read ends: the rows resting on it are undetermined there (`Derivation.crossed_along`,
     `parameterization.PastCrossover`)."""
     out = {}
-    crossing: dict[Tensor, frozenset[str]] = {}      # the axes upstream divisors cross on
+    crossing: dict[Tensor, dict[str, float | None]] = {}      # by axis, the earliest upstream crossover
     for op in graph.ops:
-        upstream = frozenset().union(*(crossing.get(t, frozenset()) for t in op.inputs))
+        upstream = _first_crossings([crossing.get(t, {}) for t in op.inputs])
         crossing[op.output] = upstream
         primitive = primitives.of(op)
         found = primitive.eps_moment(op, [fwd[t] for t in op.inputs], [declared_base(t) for t in op.inputs])
@@ -7353,7 +7354,7 @@ def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono]) -> dict[tuple[str, st
         def record(axis, order, leading, dropped, holds):
             kind = "identity" if holds == "below" else "alternatives"
             return Crossover(op.output.name, "forward", axis, crossover.FLOORED_DIVISOR, kind, leading, dropped, (),
-                             None if axis in upstream else _meets(eps, order), 1, None,
+                             _earlier(_meets(eps, order), upstream, axis), 1, None,
                              ("the moment's base constants" if side == EXACT else "the moment's base value",), False,
                              holds=holds)
         records = []
@@ -7367,7 +7368,23 @@ def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono]) -> dict[tuple[str, st
                 records.append(record(axis, order, order, Fraction(0), "above"))
         if records:
             out["forward", op.output.name] = tuple(records)
-            crossing[op.output] = upstream | {c.axis for c in records}
+            crossing[op.output] = _first_crossings([upstream, {c.axis: c.crossover for c in records}])
+    return out
+
+
+def _earlier(at: float | None, upstream: dict[str, float | None], axis: str) -> float | None:
+    """``at``, or the earliest upstream crossover along ``axis`` where that comes first (None: unknown)."""
+    if axis not in upstream:
+        return at
+    return None if at is None or upstream[axis] is None else min(at, upstream[axis])
+
+
+def _first_crossings(found: list[dict[str, float | None]]) -> dict[str, float | None]:
+    """By axis, the earliest of the crossovers ``found`` (None, unknown, wins)."""
+    out: dict[str, float | None] = {}
+    for crossings in found:
+        for axis, at in crossings.items():
+            out[axis] = _earlier(at, out, axis)
     return out
 
 

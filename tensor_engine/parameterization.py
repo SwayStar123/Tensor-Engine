@@ -157,7 +157,7 @@ class Rule:
     unit: bool = field(default=False, kw_only=True)     # rendered by a unit gauge (`Gauge.unit`)
     update: tuple | None = field(default=None, kw_only=True, compare=False)  # rendered optimizer (`calculus.update_descriptor`)
     # the floored divisors' crossovers past which its fields are undetermined (`past_crossovers`)
-    past_crossover: tuple[PastCrossover, ...] = field(default=(), kw_only=True)
+    past_crossover: tuple[PastCrossover, ...] = field(default=(), kw_only=True, compare=False)
     # by coefficient with a value, how it is verified (`verification.statuses`); None: not rendered by `parameterize`
     verification: Mapping[str, Verification] | None = field(default=None, kw_only=True, compare=False)
 

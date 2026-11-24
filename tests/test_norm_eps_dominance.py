@@ -1183,27 +1183,25 @@ def test_a_streams_base_value_is_not_its_starts():
     assert not floor_bound(renormalised)
 
 
-def test_a_divisor_after_one_that_crosses_has_no_derived_crossover_location():
-    """Two floored norms, each after a multiplier width^-1, the first above eps at the base (break-it (a)): past the
-    first one's crossover the second's moment moves at another order than its branch reads, so its location is not
-    derived (None: every width reads as across it); without the first crossing it is the base value's."""
+def test_a_divisor_after_one_that_crosses_is_read_no_later_than_that_crossover():
+    """Two floored norms, each after a multiplier width^-1, the first above eps at the base (break-it (a): the second's
+    own reading put its end at 1e3, the true one ~1e6): past the first one's crossover the second's moment moves at
+    another order than its branch reads, so its end is at most the first's; without the first crossing it is its own."""
     from tensor_engine.crossover import FLOORED_DIVISOR
 
     def stacked(first_eps):
         g = Graph()
         d_in, n, d_out = g.dim("in", base_size=16), g.dim("hidden", base_size=32, width=1), g.dim("out", base_size=8)
         h = g.scale(g.linear(g.input("x", d_in), n, "W_in"), Mono.of(width=-1), "s1")
-        h = g.scale(g.norm(h, "n1", eps=first_eps, gain=False), Mono.of(width=-1), "s2")
+        h = g.scale(g.norm(h, "n1", eps=first_eps, gain=False), Mono.of(width=-1), "s2", base_factor=10.0)
         g.loss(g.linear(g.norm(h, "n2", eps=P402_EPS, gain=False), d_out, "W_out"))
         return derive_for(g, ADAM)
 
     def located(d, name):
         return [c.crossover for c in d.crossovers[("forward", name)] if c.claim == FLOORED_DIVISOR and c.tensor == name]
-    crossing = stacked(P402_EPS)
-    (first,) = located(crossing, "n1")
-    assert first is not None and located(crossing, "n2") == [None]
+    (first,) = located(stacked(P402_EPS), "n1")
     (alone,) = located(stacked(0.0), "n2")
-    assert alone is not None
+    assert alone > first and located(stacked(P402_EPS), "n2") == [pytest.approx(first)]
 
 
 def test_a_floored_norms_base_value_bounds_a_row_moment_that_does_not_concentrate():

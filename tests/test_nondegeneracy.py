@@ -14,7 +14,7 @@ from tensor_engine.assumptions import (GROWN_MAP_ATTAINMENT, LOSS_INVARIANT_PARA
 from tensor_engine.onset import DegenerateInit
 from tensor_engine.claims import solver_certificates as sc
 
-from tensor_engine.primitives.base import EXACT
+from tensor_engine.primitives.base import EXACT, Base
 from tensor_engine.primitives.depth_read import attnres_graph
 from tensor_engine.model_zoo.models import (attention_block, deep_transformer, dropout_attention, dropout_mlp,
                                            dropout_stack, mlp, prenorm_mlp_stack)
@@ -115,9 +115,9 @@ def test_a_norm_adds_eps_to_the_mean_or_the_sum_of_squares(kind, clamp, grows, m
     g = Graph()
     over = g.dim("d", width=int(grows), base_size=8)
     op = g.norm(g.input("x", over, encoding="dense"), "y", gain=False, kind=kind, eps=1e-3, clamp=clamp).producer
-    found, ratio, side = primitives.of(op).eps_moment(op, [Mono.of(width="-1/2")], [1.0])
+    found, ratio, side = primitives.of(op).eps_moment(op, [Mono.of(width="-1/2")], [Base(1.0, EXACT)])
     assert str(found) == moment and ratio == pytest.approx(eps, rel=1e-12) and side == EXACT
-    assert primitives.of(op).eps_moment(op, [Mono.of(width="-1/2")], [1e-2])[1] == pytest.approx(eps * 1e4, rel=1e-12)
+    assert primitives.of(op).eps_moment(op, [Mono.of(width="-1/2")], [Base(1e-2, EXACT)])[1] == pytest.approx(eps * 1e4, rel=1e-12)
     assert primitives.of(op).eps_moment(op, [Mono.of(width="-1/2")], [None])[1:] == (pytest.approx(eps), "unit")
 
 
