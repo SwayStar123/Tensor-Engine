@@ -2,14 +2,14 @@
  "reps": 300,
  "seed": 7,
  "inputs": {
-  "experiments/verdicts.py": "d2c8b30f27da306c1cdbe5d8d032d3736add6c6c6cc766e53f4097e7ff07fd82",
+  "experiments/verdicts.py": "e410c8b5d7575bc6bfe4688d83183a489e5777dbb7e8f25b23a6797c626aac72",
   "experiments/quantiles.py": "614c61c2647a144583fccc002522ff0a782b3736fb39eb63839f02cd75d2d091",
-  "experiments/coupled_optimum.py": "bf06f2a3eab1d134aa9b3c2cfd601f4c39a47e4274dd74cfc1aa99744358d3b2",
+  "experiments/coupled_optimum.py": "2f19bfd507942fddcb1c60420f2c6eb5a1ac697f152fd18b88592a89f581a101",
   "experiments/demos/plan.py": "f4e70bd66e7e8f49e071312b2d7c282b3541757c14a33b81c86be76d73cfb7e8",
   "experiments/demos/power.py": "1df6e758157fa5b61a3d7dd758ff410c3b4e64e0be2e4ccd5e39e339f8d5e783",
   "experiments/demos/seed_design.py": "bfa1a5930e5a8fab20c4f3a703b7070806d3225ad5de7007cbb781a7397e217b",
-  "experiments/release/sweep.py": "6d225690764a5bbfffd13dc9ee080a96cf161c7296105a22156161e1a6118315",
-  "experiments/release/analyze.py": "6a46dcacd3e034ee9922dadfa65092eff3441cb342e1fdda526baa21d0da096a",
+  "experiments/release/sweep.py": "8d1f72dfdf8b9848652db452a9e5e27f56d97894a1c6332fb9e675ac2dd67cfc",
+  "experiments/release/analyze.py": "eaa66e8cd9fd9d0d1e9915e1c0cd93ed10a25e648fca4e8ae27f13829030bdfb",
   "tensor_engine/claims/gate_level.py": "144b66f2d4521dc44fec00cff91f0663d68242ae0c638d6017119d74763643a5",
   "tensor_engine/validate.py": "0e62492088e834068055f5713555bbe284d1c6af7af38338c7e2abf08df1ba8d",
   "experiments/demos/predictions.json": "6b1a0d7da022cab1bc9ebc0a85cbebb1c8dcfa76cf1f37cad3d845b2e4a6102f"

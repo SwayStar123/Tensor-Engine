@@ -734,14 +734,16 @@ stops the ladder until it is diagnosed. The fix and the re-run are logged below.
   comparison, the landscapes), evaluated once into a record. Completeness counts terminal runs only (finished or
   diverged; a crash or OOM is none) at registered points only.
 - **Verdicts.** One pure function per gate maps the record to a verdict (status plus components); a gate with an
-  incomplete input is MISSING whatever its components say, a decided component then shown as a diagnostic.
-  `collect`'s summary and `analyze`'s gates.md render the verdicts alone.
+  incomplete input or component is MISSING whatever its other components say (a FAIL among them included, shown as a
+  diagnostic: the verdict waits for its inputs). `collect`'s summary and `analyze`'s gates.md render the verdicts
+  alone; `collect` also persists them (`collect/<stage>/verdicts.json`), which a later stage's launch reads.
 - **Launch and authorization.** Per variant the gates its stage decides, the earlier gates it needs passed (medium:
   all of Stage 2, 2.4's FLAG once accepted for that row) and its approval (GO_MEDIUM). `advance.sh` launches no stage
   `gates.launch` refuses (`--dry-run` previews past a refusal); `gates.authorize` runs before any side effect of a
   Stage 2 / 3 run (a standalone `sweep` writing its list, `run.sbatch` before its run directory or srun, `train`
-  before its distributed start, on the config it executes) and holds target runs to ACCEPT_SEEDS. A run the variants
-  share (P, D, X) may run once one of them may launch.
+  before its distributed start, on the config it executes, in every rank) and holds the runs that follow the paired
+  seed counts (T, X, XT) to ACCEPT_SEEDS. A run the variants share (P, D, X) may run once one of them may launch. A
+  finished run's checkpoint pruning waits for its authorization too.
 - **Tests.** `tests/test_release_tools.py` walks the table from a passing Stage 2; `tests/test_release_slurm.py`
   runs the launchers as shipped unless a test asks for the pending inputs cleared.
 
