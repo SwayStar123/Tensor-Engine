@@ -277,4 +277,4 @@ def test_an_enclosed_constant_is_read_at_its_conservative_end():
     for j, k in ((0, 1), (1, 0)):
         found = _pair(claim, {"n": Mono()}, {"width": Fraction(1)}, j, k, Fraction(1, 2), (count,))
         exact = (2 / mpmath.pi) ** (1 if j == 0 else -1)      # the leading constant over the dropped one
-        assert found[3] < exact and mp(found[1]) >= mpmath.mpf(7) ** (-2 * (1 if j == 0 else -1)) / exact ** 2
+        assert mp(found[3]) < exact and mp(found[1]) >= mpmath.mpf(7) ** (-2 * (1 if j == 0 else -1)) / exact ** 2

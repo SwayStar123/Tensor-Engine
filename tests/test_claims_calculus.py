@@ -277,7 +277,7 @@ def test_executed_shampoo_root_on_a_rank_one_gradient():
     G = torch.outer(a, b)
     lam = G.pow(2).sum().item()
     for eps in (1e-6, 0.3, 5.0):
-        for e_left, e_right in ((F(1, 4), F(1, 4)), (F(1, 2), F(1, 2)), (F(1, 4), F(1, 2))):
+        for e_left, e_right in ((0.25, 0.25), (0.5, 0.5), (0.25, 0.5)):     # the executed roots' float powers
             Q = Kronecker.inverse_root(G @ G.T, e_left, eps) @ G @ Kronecker.inverse_root(G.T @ G, e_right, eps)
             assert torch.allclose(Q, (lam + eps) ** -(e_left + e_right) * G, rtol=1e-8), (eps, e_left, e_right)
             # damping must track lambda (degree 2): (c G, c^2 eps) gives c^(1 - 2e) Q
