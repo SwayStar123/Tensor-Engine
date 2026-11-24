@@ -1,0 +1,13 @@
+sum_u p_u beta_u 0.06297  sum p beta_c 0.05514 (stats2 b1c 0.05523)  pi2 0.00773
+stage 0 direct (beta-1/V)          rho2    71.01  P_G    35.8 (h     55)  P_N  125.3  P_in    36.1 (h     56)
+token-blind mean (wv, stage 0)     rho2  2163.02  P_G    32.7 (h     50)  P_N  125.3  P_in    32.7 (h     50)
+stage 1 direct (beta_c)            rho2    67.11  P_G    35.1 (h     54)  P_N  125.3  P_in    35.5 (h     55)
+stage 2 front: top 1 fitted (p*=4.0e-02) rho2    63.36  P_G    36.1 (h     56)  P_N  125.3  P_in    36.5 (h     56)
+stage 2 front: top 3 fitted (p*=2.5e-02) rho2    28.35  P_G    68.8 (h    107)  P_N  125.3  P_in    69.8 (h    109)
+stage 2 front: top 10 fitted (p*=9.1e-03) rho2    10.71  P_G   257.9 (h    404)  P_N  125.3  P_in   236.6 (h    371)
+stage 2 front: top 30 fitted (p*=2.8e-03) rho2     3.14  P_G   830.2 (h   1303)  P_N  125.3  P_in   352.0 (h    552)
+stage 2 front: top 100 fitted (p*=8.1e-04) rho2     1.16  P_G  3186.1 (h   5004)  P_N  125.3  P_in   258.5 (h    405)
+stage 2 front: top 300 fitted (p*=2.9e-04) rho2     0.61  P_G  6517.7 (h  10237)  P_N  125.3  P_in   198.9 (h    311)
+stage 2 front: top 1000 fitted (p*=1.1e-04) rho2     0.19  P_G 17900.3 (h  28117)  P_N  125.3  P_in   149.5 (h    234)
+stage 2 front: top 3000 fitted (p*=3.8e-05) rho2     0.06  P_G 49183.5 (h  77256)  P_N  125.3  P_in   133.0 (h    208)
+stage 2 front: top 10000 fitted (p*=1.0e-05) rho2     0.01  P_G 168789.4 (h 265133)  P_N  125.3  P_in   126.9 (h    198)

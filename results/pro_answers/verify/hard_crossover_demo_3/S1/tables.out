@@ -1,0 +1,17 @@
+V 50304 nonzero 49774 p_max 0.04056456998970927 1/p_max 24.65205474269018
+pi2 0.00773172 1/pi2 129.34  pi3 0.0002362  pi2/pi3 32.73  pi3/pi4 28.13
+H nats 7.660834732932031
+gamma 0.00: pi_{1-g}/pi_{2-g} = 129.3  h=202
+gamma 0.25: pi_{1-g}/pi_{2-g} = 448.6  h=704
+gamma 0.50: pi_{1-g}/pi_{2-g} = 2202.8  h=3459
+gamma 0.75: pi_{1-g}/pi_{2-g} = 11651.2  h=18301
+gamma 1.00: pi_{1-g}/pi_{2-g} = 49774.0  h=78184
+P 1024 N_seen 628.757428880175  tokens with c>=sqrt? P*p>=1: 82  P p>=16: 7
+P 8192 N_seen 3445.5780313439036  tokens with c>=sqrt? P*p>=1: 889  P p>=16: 41
+P 262144 N_seen 27060.125115043425  tokens with c>=sqrt? P*p>=1: 20519  P p>=16: 1859
+n_res 256 33
+n_res 512 66
+n_res 1024 138
+n_res 2048 419
+beta: mean_p 0.06296679964511669 sum p^2 beta/pi2 0.032849715539014314
+direct read at init (roe, diagonal K only): rho2 71.0 P_G 35.8 P_N 125.3  P_eff 36.1

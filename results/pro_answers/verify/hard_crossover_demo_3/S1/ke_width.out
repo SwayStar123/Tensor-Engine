@@ -1,0 +1,12 @@
+n   256 white    P_tok    132.9  n(raw-tok) 0.961 +- 0.032  probe-corrected P    136.2  h/n 0.812  sqrt(1+h/n) 1.346
+n   256 mean     P_tok     32.7  n(raw-tok) 0.414 +- 0.275  probe-corrected P     35.5  h/n 0.197  sqrt(1+h/n) 1.094
+n   256 profile  P_tok    753.6  n(raw-tok) 0.990 +- 0.018  probe-corrected P    780.5  h/n 4.620  sqrt(1+h/n) 2.371
+n   512 white    P_tok    132.4  n(raw-tok) 0.969 +- 0.026  probe-corrected P    133.8  h/n 0.404  sqrt(1+h/n) 1.185
+n   512 mean     P_tok     32.8  n(raw-tok) 0.459 +- 0.326  probe-corrected P     34.0  h/n 0.099  sqrt(1+h/n) 1.048
+n   512 profile  P_tok    750.4  n(raw-tok) 0.977 +- 0.014  probe-corrected P    778.3  h/n 2.300  sqrt(1+h/n) 1.817
+n  1024 white    P_tok    135.5  n(raw-tok) 0.973 +- 0.056  probe-corrected P    136.1  h/n 0.207  sqrt(1+h/n) 1.099
+n  1024 mean     P_tok     32.6  n(raw-tok) 2.120 +- 0.488  probe-corrected P     31.5  h/n 0.049  sqrt(1+h/n) 1.024
+n  1024 profile  P_tok    763.7  n(raw-tok) 0.992 +- 0.030  probe-corrected P    769.1  h/n 1.171  sqrt(1+h/n) 1.473
+n  2048 white    P_tok    130.3  n(raw-tok) 1.057 +- 0.090  probe-corrected P    129.9  h/n 0.099  sqrt(1+h/n) 1.049
+n  2048 mean     P_tok     32.5  n(raw-tok) 1.199 +- 0.798  probe-corrected P     32.5  h/n 0.024  sqrt(1+h/n) 1.012
+n  2048 profile  P_tok    737.4  n(raw-tok) 1.005 +- 0.035  probe-corrected P    736.4  h/n 0.565  sqrt(1+h/n) 1.251

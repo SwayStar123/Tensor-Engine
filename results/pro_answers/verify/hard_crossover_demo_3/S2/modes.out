@@ -1,0 +1,133 @@
+=== 1. theorem check: random rate-additive networks (3 groups, 6 modes) ===
+[rand0] s*=-4.7444 c=0.07978 kappa=[44.14 30.18 14.7   6.22  6.81 18.1 ] h/sum=[0.065 0.022 0.005 0.836 0.036 0.036]
+    w theorem  [0.8839 0.0937 0.0224] 
+    w FD       [0.8839 0.0937 0.0224] 
+    w shift    [0.8836 0.0919 0.0224] 
+    w cont-time [0.8188 0.1373 0.0439]
+    group-0 step-1: gain=20.22748 own_curv=50.19868 noise=14.28905 gain_share=0.55528 row_share=0.31923 L0=6.43472
+[rand1] s*=-3.2500 c=0.04087 kappa=[225.43   2.59  54.11  52.08  41.92  44.9 ] h/sum=[0.112 0.625 0.032 0.195 0.02  0.016]
+    w theorem  [0.1479 0.1835 0.6685] 
+    w FD       [0.1479 0.1835 0.6685] 
+    w shift    [0.1432 0.1785 0.6622] 
+    w cont-time [0.1254 0.2165 0.6581]
+    group-0 step-1: gain=16.43413 own_curv=198.55659 noise=39.75163 gain_share=0.48505 row_share=0.72646 L0=4.30797
+[rand2] s*=-1.8625 c=0.18466 kappa=[ 83.23 456.19   1.34  93.99 161.43  56.66] h/sum=[0.044 0.613 0.209 0.002 0.118 0.014]
+    w theorem  [0.2486 0.3844 0.3669] 
+    w FD       [0.2486 0.3844 0.3669] 
+    w shift    [0.2407 0.3734 0.3508] 
+    w cont-time [0.2036 0.3782 0.4183]
+    group-0 step-1: gain=2.37086 own_curv=41.05781 noise=33.01752 gain_share=0.09393 row_share=0.29070 L0=4.09380
+[rand3] s*=-2.8862 c=0.06098 kappa=[36.37  5.77 99.43 31.1  33.07  5.39] h/sum=[0.014 0.047 0.099 0.009 0.061 0.771]
+    w theorem  [0.0435 0.9545 0.0021] 
+    w FD       [0.0435 0.9545 0.0021] 
+    w shift    [0.042  0.9529 0.002 ] 
+    w cont-time [0.0677 0.9305 0.0019]
+    group-0 step-1: gain=6.80482 own_curv=14.39261 noise=2.17178 gain_share=0.57548 row_share=0.27455 L0=3.37132
+[rand4] s*=-1.5382 c=0.15797 kappa=[ 24.07   4.41 153.31 438.73 142.14 112.83] h/sum=[0.001 0.751 0.186 0.047 0.011 0.004]
+    w theorem  [0.0373 0.0121 0.9505] 
+    w FD       [0.0373 0.0121 0.9505] 
+    w shift    [0.0359 0.0117 0.9486] 
+    w cont-time [0.0279 0.0105 0.9616]
+    group-0 step-1: gain=5.54270 own_curv=20.23472 noise=2.81300 gain_share=0.43891 row_share=0.39250 L0=4.48389
+[rand5] s*=-4.2631 c=0.03837 kappa=[  4.75 104.1   10.    56.07   4.42  51.52] h/sum=[0.243 0.155 0.024 0.038 0.538 0.002]
+    w theorem  [0.5746 0.3636 0.0619] 
+    w FD       [0.5746 0.3636 0.0619] 
+    w shift    [0.5883 0.3705 0.0612] 
+    w cont-time [0.5336 0.3928 0.0736]
+    group-0 step-1: gain=8.52520 own_curv=69.20361 noise=14.77157 gain_share=0.50721 row_share=0.27742 L0=1.70232
+max |w_theorem - w_shift(delta=-0.1)| = 0.016184450926056748
+
+=== 2. sign and size: group 0 drives one mode; group 1 the others (modes: g's, main, fast) ===
+[g on an unfit mode (kappa<1), large energy] s*=+1.0000 c=0.67313 kappa=[  1.14  85.44 284.8 ] h/sum=[0.735 0.048 0.217]
+    w theorem  [0.7346 0.2654] 
+    w FD       [0.7346 0.2654] 
+    w shift    [10.798  11.7906] 
+    w cont-time [0.7741 0.2259]
+    group-0 step-1: gain=0.16000 own_curv=0.00070 noise=0.00006 gain_share=0.10959 row_share=0.00013 L0=21.00000
+[g on a marginal mode] s*=-0.6319 c=0.20168 kappa=[ 4.59 27.57 91.9 ] h/sum=[0.785 0.039 0.176]
+    w theorem  [0.7852 0.2148] 
+    w FD       [0.7852 0.2148] 
+    w shift    [0.7827 0.2122] 
+    w cont-time [0.7627 0.2373]
+    group-0 step-1: gain=0.20000 own_curv=0.02000 noise=0.01000 gain_share=0.13333 row_share=0.00366 L0=3.00000
+[g on a marginal mode, large energy] s*=-0.0604 c=0.46341 kappa=[  6.83  40.97 136.56] h/sum=[0.849 0.029 0.122]
+    w theorem  [0.849 0.151] 
+    w FD       [0.849 0.151] 
+    w shift    [0.8477 0.1496] 
+    w cont-time [0.8551 0.1449]
+    group-0 step-1: gain=2.00000 own_curv=0.11000 noise=0.01000 gain_share=0.60606 row_share=0.01978 L0=21.00000
+[g on a depleted mode] s*=-3.4968 c=0.07155 kappa=[37.84  3.78 12.61] h/sum=[0.168 0.796 0.036]
+    w theorem  [0.1678 0.8322] 
+    w FD       [0.1678 0.8322] 
+    w shift    [0.1637 0.8282] 
+    w cont-time [0.2021 0.7979]
+    group-0 step-1: gain=120.00000 own_curv=396.00000 noise=36.00000 gain_share=0.98928 row_share=0.98642 L0=21.00000
+
+=== 3. counterexample pairs: group 0's mode identical; rest matched in sum e, sum lam e, sum lam^2 e, sum lam^2 sig2 ===
+--- largest gap (score 0.7099); rest A: lam [0.1291 1.9235] e [0.1571 1.51  ] | rest B: lam [0.3018 0.6672 1.9953] e [0.0348 0.258  1.3743] sig2 [0.4113 0.4113 0.4113]
+   lam = [[0.3477, 0.0, 0.0], [0.0298, 0.1291, 1.9235]] e0 = [4.2304, 0.1571, 1.51]
+[A] s*=-2.2751 c=0.01304 kappa=[11.11  3.8  56.59] h/sum=[0.125 0.684 0.19 ]
+    w theorem  [0.1154 0.8846] 
+    w FD       [0.1154 0.8846] 
+    w shift    [0.1397 0.9043] 
+    w cont-time [0.175 0.825]
+    group-0 step-1: gain=1.47093 own_curv=0.57190 noise=0.06045 gain_share=0.32530 row_share=0.07645 L0=2.94875
+   lam = [[0.3477, 0.0, 0.0, 0.0], [0.0298, 0.3018, 0.6672, 1.9953]] e0 = [4.2304, 0.0348, 0.258, 1.3743]
+[B] s*=-2.7654 c=0.02110 kappa=[ 7.91  6.32 13.97 41.79] h/sum=[0.896 0.023 0.015 0.066]
+    w theorem  [0.8254 0.1746] 
+    w FD       [0.8254 0.1746] 
+    w shift    [0.824  0.1739] 
+    w cont-time [0.7589 0.2411]
+    group-0 step-1: gain=1.47093 own_curv=0.57190 noise=0.06045 gain_share=0.32530 row_share=0.07645 L0=2.94875
+--- opposite sign (score -1.0000); rest A: lam [0.0467 0.305 ] e [0.1716 0.3577] | rest B: lam [0.0349 0.2522 0.3203] e [0.1508 0.1375 0.2409] sig2 [0.2843 0.2843 0.2843]
+   lam = [[0.181, 0.0, 0.0], [0.2061, 0.0467, 0.305]] e0 = [2.144, 0.1716, 0.3577]
+[A] s*=-0.7083 c=0.01092 kappa=[33.74  4.07 26.58] h/sum=[0.118 0.796 0.086]
+    w theorem  [0.0553 0.9447] 
+    w FD       [0.0553 0.9447] 
+    w shift    [0.0536 0.9428] 
+    w cont-time [0.0752 0.9248]
+    group-0 step-1: gain=0.38805 own_curv=0.08661 noise=0.01638 gain_share=0.40970 row_share=0.38796 L0=1.33664
+   lam = [[0.181, 0.0, 0.0, 0.0], [0.2061, 0.0349, 0.2522, 0.3203]] e0 = [2.144, 0.1508, 0.1375, 0.2409]
+[B] s*=-0.4139 c=0.01182 kappa=[41.38  3.73 26.95 34.24] h/sum=[0.142 0.748 0.046 0.063]
+    w theorem  [0.0666 0.9334] 
+    w FD       [0.0666 0.9334] 
+    w shift    [0.0645 0.9313] 
+    w cont-time [0.0825 0.9175]
+    group-0 step-1: gain=0.38805 own_curv=0.08661 noise=0.01638 gain_share=0.40970 row_share=0.38796 L0=1.33664
+
+=== 4. negative weight: g's mode is the only loaded one and stays unfit; the rest is a noise floor ===
+[e_g=0.02] s*=-10.7462 c=0.00001 kappa=[0.   0.08] h/sum=[-1.075  2.075]
+    w theorem  [-1.0745  2.0745] 
+    w FD       [-1.0745  2.0745] 
+    w shift    [-1.0717  2.0774] 
+    w cont-time [ 2.0541 -1.0541]
+    group-0 step-1: gain=0.00040 own_curv=0.00001 noise=0.00000 gain_share=1.00000 row_share=0.00001 L0=0.01000
+    closed form 1 - 1/kappa_g = -602.1149
+[e_g=0.05] s*=-9.2360 c=0.00005 kappa=[0.   0.24] h/sum=[-1.245  2.245]
+    w theorem  [-1.2448  2.2448] 
+    w FD       [-1.2448  2.2448] 
+    w shift    [-1.2328  2.258 ] 
+    w cont-time [ 2.1677 -1.1677]
+    group-0 step-1: gain=0.00100 own_curv=0.00002 noise=0.00000 gain_share=1.00000 row_share=0.00002 L0=0.02500
+    closed form 1 - 1/kappa_g = -210.7202
+[e_g=0.2] s*=-0.2499 c=0.02689 kappa=[  2.39 119.75] h/sum=[0.55 0.45]
+    w theorem  [0.5497 0.4503] 
+    w FD       [0.5497 0.4503] 
+    w shift    [0.5427 0.4436] 
+    w cont-time [0.5612 0.4388]
+    group-0 step-1: gain=0.00400 own_curv=0.00008 noise=0.00000 gain_share=1.00000 row_share=0.00008 L0=0.10000
+    closed form 1 - 1/kappa_g = +0.5825
+[e_g=1.0] s*=+0.4551 c=0.07699 kappa=[  3.9  195.21] h/sum=[0.714 0.286]
+    w theorem  [0.7138 0.2862] 
+    w FD       [0.7138 0.2862] 
+    w shift    [0.7105 0.2831] 
+    w cont-time [0.7497 0.2503]
+    group-0 step-1: gain=0.02000 own_curv=0.00040 noise=0.00000 gain_share=1.00000 row_share=0.00040 L0=0.50000
+    closed form 1 - 1/kappa_g = +0.7439
+[e_g=5.0] s*=+0.9271 c=0.15918 kappa=[  5.42 270.77] h/sum=[0.786 0.214]
+    w theorem  [0.7861 0.2139] 
+    w FD       [0.7861 0.2139] 
+    w shift    [0.7838 0.2116] 
+    w cont-time [0.8321 0.1679]
+    group-0 step-1: gain=0.10000 own_curv=0.00200 noise=0.00000 gain_share=1.00000 row_share=0.00200 L0=2.50000
+    closed form 1 - 1/kappa_g = +0.8153

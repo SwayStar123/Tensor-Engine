@@ -1,0 +1,12 @@
+== ema_val_loss
+   per-point residual sd about degree-2 fit: 0.0127 nats (11 dof)
+   per-point residual sd about degree-3 fit: 0.0136 nats (8 dof)
+   complete seeds [1, 2, 3] | r per seed {1: 0.0169, 2: 0.0433, 3: 0.1064} | c per seed {1: 0.2453, 2: 0.3, 3: -0.2957}
+   mean r +0.0555 (SE 0.0266); mean c (paired seeds) 0.0832 (SE 0.1901); c all 3 seeds 0.0832 (SE 0.1901)
+   w_Q0 = mean r / mean c = +0.667 (delta-method SE 1.824, n=3); with c from all 3 seeds: +0.667; per-seed ratios [np.float64(0.069), np.float64(0.144), np.float64(-0.36)]
+== raw_val_loss
+   per-point residual sd about degree-2 fit: 0.0125 nats (11 dof)
+   per-point residual sd about degree-3 fit: 0.0133 nats (8 dof)
+   complete seeds [1, 2, 3] | r per seed {1: 0.0117, 2: 0.0464, 3: 0.105} | c per seed {1: 0.2363, 2: 0.2959, 3: -0.2704}
+   mean r +0.0544 (SE 0.0272); mean c (paired seeds) 0.0873 (SE 0.1797); c all 3 seeds 0.0873 (SE 0.1797)
+   w_Q0 = mean r / mean c = +0.623 (delta-method SE 1.567, n=3); with c from all 3 seeds: +0.623; per-seed ratios [np.float64(0.05), np.float64(0.157), np.float64(-0.388)]

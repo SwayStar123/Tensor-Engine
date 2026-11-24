@@ -1,0 +1,22 @@
+read wq : t | measured e(top bin)/e(rare bins) per seed | predicted nu2(rare)/nu2(top) per seed
+  t= 0  1.11 0.95 1.12  (mean 1.06)   |   1.01 0.96 1.00  (mean 0.99)
+  t=16  2.25 0.15 0.78  (mean 1.06)   |   0.56 0.64 0.63  (mean 0.61)
+  t=32  0.48 0.87 1.76  (mean 1.03)   |   0.48 0.51 0.48  (mean 0.49)
+  t=48  0.30 0.81 0.25  (mean 0.45)   |   0.46 0.44 0.43  (mean 0.44)
+  t=64  0.56 0.95 0.27  (mean 0.60)   |   0.45 0.44 0.42  (mean 0.44)
+read wk : t | measured e(top bin)/e(rare bins) per seed | predicted nu2(rare)/nu2(top) per seed
+  t= 0  0.78 0.86 1.00  (mean 0.88)   |   0.93 0.98 0.95  (mean 0.95)
+  t=16  1.11 0.49 1.12  (mean 0.91)   |   0.49 0.61 0.61  (mean 0.57)
+  t=32  0.75 0.42 0.46  (mean 0.54)   |   0.42 0.59 0.43  (mean 0.48)
+  t=48  0.49 0.50 0.31  (mean 0.43)   |   0.38 0.57 0.40  (mean 0.45)
+  t=64  0.44 0.50 0.38  (mean 0.44)   |   0.37 0.54 0.40  (mean 0.44)
+uniform part nu2(rare bins)-1 measured (q, mean over seeds) vs 3 sum lam^2/n (n=128):
+  t=8: measured 0.040 (sd 0.003)  law 0.048
+  t=16: measured 0.208 (sd 0.002)  law 0.231
+  t=32: measured 0.542 (sd 0.046)  law 0.604
+  t=64: measured 0.961 (sd 0.083)  law 1.334
+PN(nu) for wq, wk (table form with sigma_u^2 = 1/nu_u^2), increment over the seed's t=0 value, vs clock N (n=128) increment:
+  t=8: measured +25 (se 3, n=6)   clock N +10
+  t=16: measured +68 (se 6, n=6)   clock N +36
+  t=32: measured +90 (se 10, n=6)   clock N +60
+  t=64: measured +108 (se 10, n=6)   clock N +79

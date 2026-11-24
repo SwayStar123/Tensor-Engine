@@ -1,0 +1,11 @@
+matching (rest modes only): sum e 1.6671 1.6671 | sum lam e 2.92476661 2.92478103 | sum lam^2 e 5.589395253350999 5.589413421759001 | sum lam^2 s2 1.8582595299999998 1.8580317792210002
+[A] s0=-2.2755 c=0.01304 w=[0.1157 0.8843] sum=1.0000
+    direct shift /delta at delta=+0.1: 0.0959, at -0.1: 0.1400, symmetric: 0.1179
+    direct shift /delta at delta=+0.02: 0.1113, at -0.02: 0.1202, symmetric: 0.1158
+    g gain 1.47091 own curv 0.57188 noise 0.06045 gain share 0.32530 row share 0.07645 L0 2.94875
+    at the tuned lr eta*=2^s0: g gain 0.30381, own curv 0.02440
+[B] s0=-2.7653 c=0.02110 w=[0.8254 0.1746] sum=1.0000
+    direct shift /delta at delta=+0.1: 0.8262, at -0.1: 0.8241, symmetric: 0.8251
+    direct shift /delta at delta=+0.02: 0.8256, at -0.02: 0.8252, symmetric: 0.8254
+    g gain 1.47091 own curv 0.57188 noise 0.06045 gain share 0.32530 row share 0.07645 L0 2.94875
+    at the tuned lr eta*=2^s0: g gain 0.21635, own curv 0.01237

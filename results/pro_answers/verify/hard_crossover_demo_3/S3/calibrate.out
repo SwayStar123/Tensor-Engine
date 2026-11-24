@@ -1,0 +1,38 @@
+## CPU-shape noise (C.jsonl: T=128, B=8xS=128, quarter-octave, 7 points, seeds 1-2)
+ema_val_loss w64: kappa(seed-mean) 0.180 nats/oct^2 (per seed 0.097, 0.263); sigma_fit 0.0095; sigma_pair 0.0161; bowl depth 0.065; r=sigma/(kappa*0.25) at h=0.5: 0.21 / 0.36; 7-pt vertex sd/seed = sigma/(kappa*h*sqrt(28)), h=.25: 0.040 oct
+ema_val_loss w256: kappa(seed-mean) 0.129 nats/oct^2 (per seed 0.114, 0.144); sigma_fit 0.0175; sigma_pair 0.0185; bowl depth 0.059; r=sigma/(kappa*0.25) at h=0.5: 0.54 / 0.57; 7-pt vertex sd/seed = sigma/(kappa*h*sqrt(28)), h=.25: 0.103 oct
+raw_val_loss w64: kappa(seed-mean) 0.169 nats/oct^2 (per seed 0.088, 0.250); sigma_fit 0.0092; sigma_pair 0.0157; bowl depth 0.063; r=sigma/(kappa*0.25) at h=0.5: 0.22 / 0.37; 7-pt vertex sd/seed = sigma/(kappa*h*sqrt(28)), h=.25: 0.041 oct
+raw_val_loss w256: kappa(seed-mean) 0.120 nats/oct^2 (per seed 0.104, 0.135); sigma_fit 0.0179; sigma_pair 0.0183; bowl depth 0.060; r=sigma/(kappa*0.25) at h=0.5: 0.60 / 0.61; 7-pt vertex sd/seed = sigma/(kappa*h*sqrt(28)), h=.25: 0.113 oct
+
+## loaded token count from the declared unigram (V = 50,304), B*S = 262,144, T = 2^27
+support (p>0): 49774
+V_step  = #{v: B*S*p_v >= 1} (in the batch every step on average): 20519
+V_half  = #{v: 1-exp(-B*S*p_v) >= 1/2}: 25712
+V_run(1) = #{v: T*p_v >= 1}: 49630
+V_run(16) = #{v: T*p_v >= 16}: 48334
+V_run(256) = #{v: T*p_v >= 256}: 30475
+V_run(512) = #{v: T*p_v >= 512}: 20519
+V_run(4096) = #{v: T*p_v >= 4096}: 3706
+tokens covering 0.5 of the mass: 246
+tokens covering 0.8 of the mass: 4267
+tokens covering 0.9 of the mass: 11030
+tokens covering 0.95 of the mass: 19228
+tokens covering 0.99 of the mass: 35043
+tokens covering 0.999 of the mass: 45098
+n=256: n_res = #{v: p_v > tail_v/n} = 1077; perplexity-count exp(H) = 2124; 1/sum p^2 = 129
+n=512: n_res = #{v: p_v > tail_v/n} = 1664; perplexity-count exp(H) = 2124; 1/sum p^2 = 129
+n=1024: n_res = #{v: p_v > tail_v/n} = 2865; perplexity-count exp(H) = 2124; 1/sum p^2 = 129
+n=2048: n_res = #{v: p_v > tail_v/n} = 5165; perplexity-count exp(H) = 2124; 1/sum p^2 = 129
+n=4096: n_res = #{v: p_v > tail_v/n} = 10087; perplexity-count exp(H) = 2124; 1/sum p^2 = 129
+n=8192: n_res = #{v: p_v > tail_v/n} = 22300; perplexity-count exp(H) = 2124; 1/sum p^2 = 129
+n=16384: n_res = #{v: p_v > tail_v/n} = 50304; perplexity-count exp(H) = 2124; 1/sum p^2 = 129
+n=32768: n_res = #{v: p_v > tail_v/n} = 50304; perplexity-count exp(H) = 2124; 1/sum p^2 = 129
+n=65536: n_res = #{v: p_v > tail_v/n} = 50304; perplexity-count exp(H) = 2124; 1/sum p^2 = 129
+top-K map (K kept + 1 other): K, other mass, V_step of the mapped law
+16 0.720 17
+32 0.661 33
+64 0.605 65
+128 0.550 129
+256 0.496 257
+512 0.433 513
+1024 0.361 1025
