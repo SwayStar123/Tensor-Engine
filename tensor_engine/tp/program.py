@@ -588,6 +588,8 @@ class LimitModel:
         encoding (`torch_ops.ENCODINGS`) from ``tokens`` (batch, positions), or given in ``inputs`` (name ->
         (batch, positions, *dims)), as `GraphModel.forward`. ``keep``: the keys read after the pass; every other value
         is dropped after its last use (a pass nothing differentiates: the tape holds no node)."""
+        if keep is not None and self.tape.recording:
+            raise ValueError("a recorded pass keeps its values for the backward: pass keep only when not recording")
         self.tape.clear()
         self.batch, self.positions = tokens.shape
         values: dict[tuple, Node] = {}
@@ -624,17 +626,15 @@ class LimitModel:
         self._same_batch = None
         if step == 0:
             self.init_batch = self._batch
-        if keep is not None and self.tape.recording:
-            raise ValueError("a recorded pass keeps its values for the backward: pass keep only when not recording")
         self._fluct_step = step
         schedule = self._schedule()
         free = {} if keep is None else self._last_uses(schedule, keep)
         for i, (op, layer, block) in enumerate(schedule):
             self._run(op, values, layer, block)
+            if keep is not None:    # resolved in producer order (its inputs' already are): no closure holds its operands
+                values[(op.output.name, layer)].noise()
             for key in free.get(i, ()):
-                values.pop(key).noise()     # resolved now: its consumers' noise closures stop holding its arrays
-        for key in keep or ():
-            values[key].noise()
+                del values[key]
         return values
 
     def _schedule(self) -> list[tuple]:
