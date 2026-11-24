@@ -198,10 +198,12 @@ print(summary(rules))   # every coefficient conformance did not pass on this mod
 The checks cover each coefficient (`tensor_engine.coverage`): the forward size its init and multiplier set, the change
 its lr sets, and per parameter class its gradient, its own step's change of the loss inputs (`step`), its decay's
 (`decay`), both bounded by the whole step's, and its eps against the measured gradient it tracks (`eps`). A class whose
-gradient is float rounding residue (loss-invariant) fails its lr, eps and decay. Gradients are measured at the first
-step, so they are compared with the derivation's init reading (`gradient_scale`), which an onset eps is sized at.
-`verification.conformed` records each coefficient's `verification.Outcome` per axis with why (e.g. bounded: a reading
-check is one-sided; unchecked: a zero init has no first-step decay); `summary` lists every one not fully passed. Raise
+gradient is below the float rounding the probe resolves fails its lr, eps and decay. Gradients are measured at the
+first step, so they are compared with the derivation's init reading (`gradient_scale`), which an onset eps is sized at.
+Every check observes the init or the first step: an lr, eps or decay cell is at best `onset` (its trained regime is
+unchecked), never passed. `verification.conformed` records each coefficient's `verification.Outcome` per axis with why
+(e.g. bounded: a reading check is one-sided; unchecked: a zero init has no first-step decay); `summary` lists every one
+not fully passed. Raise
 `seeds` until no cell is underpowered: P420's post-norm depth bug fails from 8 seeds, not at the default 3.
 
 `ratios` are ratios of the trace's base size. A stack is measured from 2 blocks (from base depth 1,

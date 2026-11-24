@@ -3,9 +3,12 @@
 A coefficient of parameter P is read by the checks of the quantities it sets (`READS`): on each use's output (the
 forward size its init and multiplier set, the change its lr sets) or on P itself (its gradient, its own step's and its
 decay's effect on the loss inputs, its eps against the measured gradient); a step's coefficients fail where its
-gradient is float rounding residue (`ModuleConformance.signal`). A cell no check reads says why: a refused
-axis, a quantity no node observes, or the reason the measurement recorded (`ModuleConformance.unchecked`); a cell read
-only by one-sided checks is bounded, not passed (`verification.Outcome`).
+gradient is below the float rounding the probe resolves (`ModuleConformance.signal`). A cell no check reads says why: a
+refused axis, a quantity no node observes, or the reason the measurement recorded (`ModuleConformance.unchecked`); a
+cell read only by one-sided checks is bounded, not passed (`verification.Outcome`). Each cell names the regime its
+verdict covers (`Cell.regime`): every check observes the init or the first step, so a step coefficient (lr, eps, decay)
+passes at its onset only, its trained regime (a gradient that grows, a later step) unchecked, and a gradient compared
+with the training reading is still a first-step observation.
 """
 from __future__ import annotations
 
@@ -13,6 +16,7 @@ from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+from .assumptions import GradientScale
 from .parameterization import PRODUCT_COEFFICIENTS
 from .sde import Undetermined
 from .verification import Outcome
@@ -23,6 +27,12 @@ READS = {"init_std": ("forward",), "multiplier": ("forward", "param"), "lr": ("d
          "weight_decay": ("decay",)}
 ON_USES = frozenset({"forward", "delta"})
 STEP_COEFFICIENTS = ("lr", "eps", "weight_decay")     # void where the gradient is rounding residue (`signal`)
+INIT, FIRST_STEP = "init", "first step"     # the regime a coefficient's checks observe (`Cell.regime`)
+TRAINED_UNCHECKED = ("trained regime unchecked: its checks observe the first step (a gradient law that holds there and "
+                     "fails once the gradient grows is not seen)")
+TRAINING_READING = ("its first-step gradient is compared with the training reading, which a first step cannot "
+                    "confirm")
+GRADIENT_CHECKS = frozenset({"param", "eps"})   # the checks comparing the measured gradient with a reading
 
 
 @dataclass(frozen=True)
@@ -30,6 +40,7 @@ class Cell:
     status: Outcome
     reason: str = ""                # why unchecked, refused or undetermined, and what of it no check measures
     checks: tuple[str, ...] = ()    # the checks reading it (`Check.__str__`)
+    regime: str = ""                # what its checks observe: the init, or the first step (trained regime unchecked)
 
 
 def _outcome(check: Check, level: float) -> Outcome:
@@ -55,6 +66,18 @@ def _cell(keys, by_key: Mapping, level: float, why: Mapping) -> Cell:
     reasons = [c.undetermined for c in found if c.undetermined] if worst is Outcome.UNDETERMINED else []
     reasons += [f"unmeasured {', '.join(f'{q} {n}' for q, n in missing)}: {unmeasured}"] if missing else []
     return Cell(worst, "; ".join(reasons), tuple(map(str, found)))
+
+
+def _at_regime(cell: Cell, stepped: bool, training: bool) -> Cell:
+    """``cell`` with the regime its checks observe: a step coefficient's, or a gradient compared with the training
+    reading, never plainly passed (`Outcome.ONSET`), saying what stays unchecked."""
+    if not cell.checks:
+        return cell
+    notes = [cell.reason] if cell.reason else []
+    notes += [TRAINED_UNCHECKED] if stepped else []
+    notes += [TRAINING_READING] if training else []
+    status = Outcome.ONSET if cell.status is Outcome.PASSED and (stepped or training) else cell.status
+    return Cell(status, "; ".join(notes), cell.checks, FIRST_STEP if stepped else INIT)
 
 
 def coverage(derivation, rules: Mapping, result: ModuleConformance | None, axes, refused: str = "") \
@@ -93,9 +116,12 @@ def coverage(derivation, rules: Mapping, result: ModuleConformance | None, axes,
                     cell = _cell(keys, {(c.quantity, c.name): c for c in checks}, level, why)
                     ratio = result.signal.get(axis, {}).get(name)
                     if coefficient in STEP_COEFFICIENTS and ratio is not None and ratio < 1:
-                        cell = Cell(Outcome.FAILED, f"its gradient is float rounding residue ({ratio:.2g} of the "
-                                    "rounding error): the loss does not depend on it", cell.checks)
-                    cells[axis] = cell
+                        cell = Cell(Outcome.FAILED, f"its gradient is below the float rounding the probe resolves "
+                                    f"({ratio:.2g} of the rounding error): no evidence the loss depends on it",
+                                    cell.checks)
+                    training = (result.gradient_scale is GradientScale.TRAINING
+                                and GRADIENT_CHECKS & {q for q, _ in keys})
+                    cells[axis] = _at_regime(cell, coefficient in STEP_COEFFICIENTS, training)
     return out
 
 

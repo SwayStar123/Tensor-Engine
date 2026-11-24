@@ -3,7 +3,7 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-23 — Coverage failures diagnosed: a gradient compared at the wrong reading, two crossovers, one misread block
+## 2026-11-23 — Coverage failures diagnosed: a gradient compared at the wrong reading; the replica's width misses open
 
 The zoo and the DeepSeek-V4.1 replica at 8 seeds (P420's case directory is not in the repo: its cells are not
 re-measured).
@@ -11,17 +11,21 @@ re-measured).
 - **Llama q / k gradients along width (measurement).** Grouped keys and values start at n^-1/2 and train to 1, so the
   training reading of the q / k gradients (n^-1, 1) sits n above the init reading (n^-2, n^-1), which the eps is sized
   at. `module_conformance` measures the first step's gradient and compared it with the training reading. Against the
-  init reading, fresh seeds 100 .. 107: wq -2.05 ± 0.04, wk -1.01 ± 0.04, wv -0.54 ± 0.05, scores -1.52 ± 0.04. It now
-  compares the init reading by default and checks each eps at the compared reading; no coefficient changes. Llama's
-  failed cells 1 -> 0, the replica's 9 -> 8 (`collapse.fn.weight`'s gradient).
-- **mHC's alpha along width (7 lr cells; a derived crossover).** The use is alpha m with m = fn(x) ~ n^-1/2 at init
-  and alpha_0 = 0.01: its change alpha_0 dm + m dalpha has its n^-1/2 term 1 / alpha_0 = 100 times the leading one at
-  the base width, so the slope follows m's (-0.40 .. -0.51). Shipped path, the same gate at alpha_0 = 1: -0.03 ± 0.04
-  and -0.05 ± 0.06 (engine 0; alpha_0 = 0.01: -0.32 ± 0.05, -0.37 ± 0.08; two seed sets of 8). The engine reads
-  crossover constants at 1 (`unit crossover constant`), so the check is not marked undetermined. Coefficients stand.
-- **The replica's decoder router along width (1 lr cell).** -0.43 ± 0.02 against 0. The derived sign-coherence
-  crossover (128 uses per step, 3.1x the base width) gives -0.30 over these widths; the remaining -0.13 is inside the
-  allowance of that reading but not derived. Open.
+  init reading, fresh seeds 100 .. 107: wq -2.05 ± 0.04, wk -1.01 ± 0.04, wv -0.54 ± 0.05, scores -1.52 ± 0.04. The
+  default is now the init reading; an eps check's side is read from the eps law at its sizing gradient along the
+  tested axis. No coefficient changes. Llama's failed cells 1 -> 0. The replica's `collapse.fn.weight` multiplier cell
+  failed on its gradient row alone (forward -0.50 ± 0.01 against -1/2): -0.97 ± 0.07, training reading 0, init reading
+  -1 (no longer failing; underpowered at 8 seeds).
+- **Coverage reports the regime (review).** Every check observes the init or the first step, so an lr, eps or decay
+  cell is at best `onset`, its trained regime unchecked; a wrong trained-gradient law passes every onset check.
+- **mHC's alpha along width (7 lr cells; a hypothesis, open).** The use is alpha m with m = fn(x) ~ n^-1/2 at init
+  and alpha_0 = 0.01; its change is alpha_0 dm + m dalpha + dalpha dm. Hypothesis: the n^-1/2 term m dalpha leads at
+  these widths because alpha_0 is small. Shipped path, the same gate at alpha_0 = 1: -0.03 ± 0.04 and -0.05 ± 0.06
+  (engine 0; alpha_0 = 0.01: -0.32 ± 0.05, -0.37 ± 0.08; two seed sets of 8), so the base constant matters. Not
+  derived: the terms' base amplitudes (so the crossover's place) and the replica's seven slopes (-0.40 .. -0.51). The
+  cells stay failed.
+- **The replica's decoder router along width (1 lr cell, open).** -0.43 ± 0.02 against 0. The derived sign-coherence
+  crossover (128 uses per step, 3.1x the base width) gives -0.30; the remaining -0.13 is not derived (todo O20).
 - **Grouped-query score change along width (no coefficient cell).** -0.45 at widths 32 .. 128, -0.13 at 256 .. 1024,
   the same at 8 .. 512 positions per step (two seed sets each): not an n^-1/2 exponent, and not the positions'
   crossover. A two-term estimate (dq k_0 against q dk) gives -0.28 and -0.07: the direction, not the size. Open.
@@ -36,9 +40,11 @@ The flatten merging a conv's two position axes is a reshape with a physical shap
 `_keeps_positions` reads as moving positions, so `Reshape.invariance` stopped the bias's shift there and the bias kept
 lr, eps and decay. A regroup now passes the shift whenever its executed axis links carry every feature axis whole
 (`_executed_order`, as its lineage does): each output entry then has its input entry's features, so a vector the same at
-every position stays one. A regroup mixing the channel into the positions still stops it. The signal check's fault is
-now a class the data (an input the same in every example), not the graph, makes the loss ignore. The frontend records
-the layout such a regroup reads (a conv output's was unrecorded, so the links could not read it).
+every position stays one. This is exact shift invariance: training-mode BatchNorm subtracts the per-channel constant
+whatever its eps (a scale invariance would not do). A regroup mixing the channel into the positions still stops it.
+The regroup records the layout it read on its own op (`source_shape`; a conv output's is unrecorded). The signal
+check's fault is now a class the data (an input the same in every example) makes the loss ignore; the signal is
+evidence below the probe's resolution, not a proof of invariance.
 
 ## 2026-11-23 — Post-norm stacks along depth: the norm after a block's last add is read once; its gain needs lr L^-1
 

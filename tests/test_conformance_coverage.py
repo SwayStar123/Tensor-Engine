@@ -9,10 +9,14 @@ import torch.nn.functional as F
 from torch import nn
 
 from tensor_engine import ADAM, Mono, derive_for, parameterize
-from tensor_engine.coverage import coverage
+from tensor_engine.bounds import LOWER
+from tensor_engine.coverage import (FIRST_STEP, INIT, STEP_COEFFICIENTS, TRAINED_UNCHECKED, TRAINING_READING,
+                                    coverage)
 from tensor_engine.frontend import trace
 from tensor_engine.parameterization import PRODUCT_COEFFICIENTS
-from tensor_engine.validate import ERROR_RATE, SMALL_SIZES, engine_slope, fired, module_conformance, n_tests
+from tensor_engine.model_zoo import torch_models as zoo
+from tensor_engine.validate import (ERROR_RATE, SMALL_SIZES, Check, _eps_checks, engine_slope, fired,
+                                    module_conformance, n_tests)
 from tensor_engine.verification import Level, Outcome, conformed, summary
 from tests.known_misses import listed
 
@@ -20,6 +24,7 @@ from tests.known_misses import listed
 ALLOWANCE = 0.4
 SEEDS = 6
 DEPTH = {"depth": (2, 4, 8)}
+RATIOS = (1, 2, 4)
 EXAMPLE = lambda model: (torch.randn(16, 8),)  # noqa: E731
 
 
@@ -245,24 +250,90 @@ class GroupedQuery(nn.Module):
         return self.head(x + self.o(y.transpose(1, 2).contiguous().view(B, T, C)))
 
 
-def test_first_step_gradients_are_compared_with_the_init_reading():
-    """Grouped keys and values start below their trained size, so the training reading of the q / k gradients sits a
-    power of the width above the first step's (the zoo Llama's failed cell): the measurement agrees with the init
-    reading, which the check compares, and not with the training one; each eps sized at it is checked two-sided."""
-    example = lambda model: (torch.randint(0, 32, (4, 8)),)  # noqa: E731
-    traced = trace(GroupedQuery, example, (32, 64), {"tokens": "BT"})
+GROUPED_EXAMPLE = lambda model: (torch.randint(0, 32, (4, 8)),)  # noqa: E731
+GROUPED_SEEDS = 24      # powers the q / k gradient and eps checks at the init reading (10 needed at their spread)
+
+
+@cache
+def _grouped():
+    traced = trace(GroupedQuery, GROUPED_EXAMPLE, (32, 64), {"tokens": "BT"})
     derivation = derive_for(traced.graph, ADAM)
-    rules = parameterize(derivation, ADAM)
-    checks = module_conformance(GroupedQuery, example, traced, derivation, rules, ADAM, seeds=8)["width"]
-    by_key = {(c.quantity, c.name): c for c in checks}
-    level = ERROR_RATE / n_tests(checks)
-    init = derive_for(traced.graph, ADAM, replace(derivation.assumptions, gradient_scale="init")).params
+    return traced, derivation, parameterize(derivation, ADAM)
+
+
+@cache
+def _grouped_measured(gradient_scale):
+    traced, derivation, rules = _grouped()
+    return module_conformance(GroupedQuery, GROUPED_EXAMPLE, traced, derivation, rules, ADAM, seeds=GROUPED_SEEDS,
+                              gradient_scale=gradient_scale)
+
+
+def test_first_step_gradients_are_compared_with_the_init_reading():
+    """Grouped keys and values start below their trained size, so the training reading of the q / k gradients sits
+    above the first step's (the zoo Llama's failed cell). At the default (init) reading the powered gradient and eps
+    checks agree, the eps two-sided; the same observations compared through the training reading fail."""
+    _, derivation, rules = _grouped()
+    init = derive_for(derivation.graph, ADAM, replace(derivation.assumptions, gradient_scale="init")).params
+    default, training = (_grouped_measured(scale)["width"] for scale in ("init", "training"))
+    level = ERROR_RATE / n_tests(default)
     for name in ("q.weight", "k.weight"):
         first, trained = (engine_slope(rules[name].multiplier + r[name].grad, "width", (1, 2, 4))
                           for r in (init, derivation.params))
         assert trained > first
+        by_key, trained_by_key = ({(c.quantity, c.name): c for c in checks} for checks in (default, training))
         check, eps = by_key["param", name], by_key["eps", name]
-        assert check.engine == first and check.failure(SMALL_SIZES, level) is None, check
-        assert replace(check, engine=trained).failure(SMALL_SIZES, level) is not None, check
-        assert derivation.params[name].eps_gradient == init[name].grad
-        assert eps.side is None and eps.failure(SMALL_SIZES, level) is None, eps
+        assert check.engine == first and derivation.params[name].eps_gradient == init[name].grad
+        for agreed in (check, eps):
+            assert agreed.side is None and agreed.failure(SMALL_SIZES, level) is None, agreed
+            assert agreed.seeds_needed(SMALL_SIZES, level) is None, agreed
+        missed = trained_by_key["param", name]
+        assert missed.engine == trained and missed.measured == check.measured
+        assert missed.failure(SMALL_SIZES, ERROR_RATE / n_tests(training)) is not None, missed
+
+
+def test_coverage_names_the_regime_and_never_passes_a_step_coefficient_plainly():
+    """Every check observes the init or the first step: an init or multiplier cell covers the init; an lr, eps or
+    decay cell is at best passed at its onset, saying its trained regime is unchecked; a gradient compared with the
+    training reading says that reading is not confirmed, and its multiplier cell is not plainly passed either."""
+    traced, derivation, rules = _grouped()
+    for scale in ("init", "training"):
+        cells = coverage(derivation, rules, _grouped_measured(scale), traced.build_axes)
+        for name, by_coefficient in cells.items():
+            for coefficient, by_axis in by_coefficient.items():
+                cell = by_axis["width"]
+                stepped = coefficient in STEP_COEFFICIENTS
+                assert cell.regime == (FIRST_STEP if stepped else INIT), (name, coefficient, cell)
+                assert (TRAINED_UNCHECKED in cell.reason) == stepped
+                unconfirmed = scale == "training" and coefficient in ("multiplier", "eps")
+                assert (TRAINING_READING in cell.reason) == unconfirmed
+                if stepped or TRAINING_READING in cell.reason:
+                    assert cell.status is not Outcome.PASSED, (name, coefficient, cell)
+    cells = coverage(derivation, rules, _grouped_measured("init"), traced.build_axes)
+    onset = [coefficient for by_coefficient in cells.values() for coefficient, by_axis in by_coefficient.items()
+             if by_axis["width"].status is Outcome.ONSET]
+    assert onset        # a step coefficient whose checks all pass two-sided: shown as onset, not passed
+
+
+def test_an_eps_fault_along_an_axis_its_sizing_gradient_tracks_fires_two_sided():
+    """The zoo Llama's q eps is sized at the init gradient, which differs from the training reading along the width
+    only. Compared with the training reading its eps check is bounded along the width, but along the depth the two
+    gradients scale alike, so the eps is tested two-sided there: an emitted eps off by L^-2 fires (the side is read
+    from the eps law at the sizing gradient, not from the emitted eps, which would open the check on its own fault)."""
+    traced = trace(lambda width, depth: zoo.Llama(width, n_layer=depth, block_size=8),
+                   lambda model: (torch.randint(0, 64, (2, 8)),), None, {"idx": "BT"},
+                   axes={"width": (32, 64), "depth": (1, 2)})
+    derivation = derive_for(traced.graph, ADAM)
+    rules = parameterize(derivation, ADAM)
+    name = "blocks.0.wq.weight"
+    planted = {**rules, name: replace(rules[name], eps=rules[name].eps + Mono.of(depth=-2))}
+    trained = derivation.params
+    sides = {}
+    for axis in ("width", "depth"):
+        slope = engine_slope(rules[name].multiplier + trained[name].grad, axis, RATIOS)
+        gradient = [Check("param", name, slope, slope, 0.01, 8)]     # measured exactly at the compared reading
+        (sound,), _ = _eps_checks(derivation, rules, ADAM, axis, RATIOS, gradient, trained)
+        (fault,), _ = _eps_checks(derivation, planted, ADAM, axis, RATIOS, gradient, trained)
+        sides[axis] = sound.side
+        assert sound.failure(SMALL_SIZES, ERROR_RATE) is None, sound
+        assert (fault.failure(SMALL_SIZES, ERROR_RATE) is not None) == (axis == "depth"), fault
+    assert sides == {"width": LOWER, "depth": None}

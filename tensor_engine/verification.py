@@ -34,6 +34,7 @@ class Outcome(Enum):
     UNDETERMINED = "undetermined"   # its coefficient, or a check reading it, has no exponent over the range
     UNDERPOWERED = "underpowered"   # no failure, but a check's noise would hide a deviation the allowance admits
     BOUNDED = "bounded"             # passed, but only one-sided: a deviation on the open side is not tested
+    ONSET = "onset"                 # passed at the first step only: its trained regime is unchecked (`coverage`)
     PASSED = "passed"
     REFUSED = "refused"             # conformance refused the module along this axis
     UNCHECKED = "unchecked"         # no check reads it on this model

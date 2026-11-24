@@ -678,7 +678,7 @@ before they are relied on.
 3. Update "Current beliefs" if the finding changes what is believed.
 
 - [A bias before BatchNorm behind a position merge is loss-invariant](findings_log.md#2026-11-23--a-bias-before-batchnorm-behind-a-position-merge-is-loss-invariant)
-- [Coverage failures diagnosed: a gradient compared at the wrong reading, two crossovers, one misread block](findings_log.md#2026-11-23--coverage-failures-diagnosed-a-gradient-compared-at-the-wrong-reading-two-crossovers-one-misread-block)
+- [Coverage failures diagnosed: a gradient compared at the wrong reading; the replica's width misses open](findings_log.md#2026-11-23--coverage-failures-diagnosed-a-gradient-compared-at-the-wrong-reading-the-replicas-width-misses-open)
 - [Post-norm stacks along depth: the norm after a block's last add is read once; its gain needs lr L^-1](findings_log.md#2026-11-23--post-norm-stacks-along-depth-the-norm-after-a-blocks-last-add-is-read-once-its-gain-needs-lr-l-1)
 - [Conformance coverage map: 3 seeds miss post-norm depth; a loss-invariant class is caught](findings_log.md#2026-11-23--conformance-coverage-map-3-seeds-miss-post-norm-depth-a-loss-invariant-class-is-caught)
 - [One-step conformance is blind to a misread residual; a class's own step sees it](findings_log.md#2026-11-23--one-step-conformance-is-blind-to-a-misread-residual-a-classs-own-step-sees-it)

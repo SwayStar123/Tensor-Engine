@@ -351,11 +351,12 @@ class Reshape(Gather, Primitive):
     def dependence(self, op):
         return Dependence()     # its input's entries regrouped, selected or rearranged
 
-    def _feature_order(self, op) -> tuple[int, ...] | None:
-        """A complete feature permutation declared by the executed axis links, or no exact map."""
+    def _feature_order(self, op, before: tuple | None = None) -> tuple[int, ...] | None:
+        """A complete feature permutation declared by the executed axis links (on the executed input layout ``before``
+        where given), or no exact map."""
         moved = {}
         try:
-            links = self.axis_links(op)
+            links = self.axis_links(op) if before is None else self._executed_links(op, before)
         except DerivationError:
             return None                     # an executed layout the links cannot read (`axis_links`'s reason)
         for group in links:
@@ -369,10 +370,15 @@ class Reshape(Gather, Primitive):
         return tuple(moved[q] for q in range(rank))
 
     def _executed_order(self, op) -> tuple[int, ...] | None:
-        """`_feature_order` of an axis order or a physical regroup (which needs a recorded layout), else None."""
+        """`_feature_order` of an axis order or a physical regroup (which needs the layout it read: the op's
+        ``source_shape``, else its input's recorded one), else None."""
+        if not {"order", "physical_shape"} & set(op.attrs):
+            return None
+        if "source_shape" in op.attrs:
+            return self._feature_order(op, tuple(op.attrs["source_shape"]))
         if "physical_shape" in op.attrs and op.inputs[0].physical_layout is None:
             return None
-        return self._feature_order(op) if {"order", "physical_shape"} & set(op.attrs) else None
+        return self._feature_order(op)
 
     def lineage(self, op, ins, sweep):
         x, y = op.inputs[0], op.output
@@ -405,7 +411,8 @@ class Reshape(Gather, Primitive):
         return Law.UNKNOWN if "position_index" in op.attrs else laws[0]
 
     def invariance(self, op, out, copies):
-        # a shift the same at every position stays one under a selection of features alone: an unbound feature axis
+        # exact shift invariance (not a scale's): a shift the same at every position stays one under a selection of
+        # features alone: an unbound feature axis
         # (`physical_index`), or `select` ranges regrouped into as many feature axes (the executor's batch and position
         # axes kept); another slice's selection is not recorded: no claim. A regroup passes it where each output entry
         # has its input entry's features: positions kept (`_keeps_positions`), or permuted or merged with every

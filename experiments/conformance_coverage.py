@@ -109,7 +109,7 @@ def run(case: Case, seeds: int) -> dict:
             # the default call (no ``allow_unobservable``) refuses a module with unobservable quantities
             "default_refuses": bool(result and result.unobservable),
             "counts": {s.value: n for s, n in counts(cells).items()},
-            "cells": {p: {c: {a: [cell.status.value, cell.reason] for a, cell in by_axis.items()}
+            "cells": {p: {c: {a: [cell.status.value, cell.reason, cell.regime] for a, cell in by_axis.items()}
                           for c, by_axis in by_coef.items()} for p, by_coef in cells.items()}}
 
 
