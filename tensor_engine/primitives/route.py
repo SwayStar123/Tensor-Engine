@@ -3,7 +3,7 @@
 ``scores`` (dims (over,)) are the router's affinities after its activation (e.g. a sigmoid or sqrt(softplus) of a
 linear map), ``values`` (dims (over, *d)) every member's output (computed densely, e.g. by `Graph.grouped`). Per
 position the k = ``top`` members with the largest biased scores s + b are selected (b: a non-gradient balancing bias,
-which changes the selection only, executed by the torch-level `route` and, from a module ``buffer``, by the graph);
+which changes the selection only, executed by the torch-level `route` and, from its module buffer, by the graph);
 their weights are w_e = s_e / sum_{selected} s (``normalize``; a guard eps added to the sum is read as absent,
 `NORMALIZER_GUARD`) or s_e, times the scale c (``factor``: fixed, or None for the engine to derive, e.g. DeepSeek's
 route_scale).
@@ -330,9 +330,10 @@ SELECTION_BIAS = Stated(
 
 NORMALIZER_GUARD = Stated(
     "route normaliser guard",
-    "normalised weights s_e / (S + eps) are read as s_e / S: the selected scores' sum S dominates the constant eps "
-    "guarding its division (e.g. 1e-20); where S falls to eps the weights fall below 1 / k and the rules over-estimate "
-    "the routed output and the router's gradient",
+    "normalised weights s_e / (S + eps) are read as s_e / S, which has no 0 / 0 case: the selected scores' sum S "
+    "dominates the constant eps guarding its division (e.g. 1e-20). Where S falls to eps the weights fall below 1 / k "
+    "and the rules over-estimate the routed output and the router's gradient; where every selected score underflows "
+    "to 0 the module gives 0 and s_e / S is undefined",
     consequence=("route_normalizer",))
 
 VALUES, TOP = Input(1), Need(Attr("top"), "attrs[top]")
@@ -500,7 +501,7 @@ class Route(Primitive):
     def route(graph: Graph, scores: Tensor, values: Tensor, over: Dim, top: Dim | Mono, name: str,
               normalize: bool = True, scale: Mono | None = ONE, base_scale: float = 1.0,
               free_axes: tuple[str, ...] | None = None, top_base_size: int | None = None,
-              selection_bias: bool = False, buffer: str | None = None, eps: float = 0.0) -> Tensor:
+              selection_bias: bool = False, bias_buffer: str | None = None, eps: float = 0.0) -> Tensor:
         """Top-k routing: c sum over the ``top`` members of ``over`` with the largest scores of w_e values_e.
 
         ``top``: the number k of selected members, a `Dim` (its size at the shape is the executed k) or a
@@ -509,13 +510,14 @@ class Route(Primitive):
         s_e / sum of the selected scores (else s_e). ``scale``: how the route scale c grows (fixed; None: derived by
         the engine, varying only along ``free_axes``); ``base_scale``: its base value (e.g. 1.5 or 2.5).
         ``selection_bias``: the members are selected on scores + b (b a non-gradient bias, executed by the torch-level
-        `route`), so their ranking is formed at the scores (`SELECTION_BIAS`); ``buffer`` names the module buffer
-        holding b, which the executor loads (without it the graph executes b = 0: any b constant over the members
-        selects alike). ``eps``: the constant guarding the normaliser, s_e / (S + eps) (`NORMALIZER_GUARD`)."""
-        if buffer is not None and not selection_bias:
+        `route`), so their ranking is formed at the scores (`SELECTION_BIAS`); ``bias_buffer``: the module buffer
+        holding b, loaded by the executor (None: the graph executes no bias). ``eps``: the normaliser's guard,
+        s_e / (S + eps) (`NORMALIZER_GUARD`)."""
+        if bias_buffer is not None and not selection_bias:
             raise ValueError(f"route {name}: a bias buffer needs selection_bias")
-        if eps < 0 or eps and not normalize:
-            raise ValueError(f"route {name}: eps {eps} must be non-negative, and guards normalised weights only")
+        if not (math.isfinite(eps) and eps >= 0) or eps and not normalize:
+            raise ValueError(f"route {name}: eps {eps} must be finite and non-negative, and guards normalised "
+                             "weights only")
         if scores.dims != (over,):
             raise ValueError(f"route {name}: scores must have dims ({over},), not {scores.dims}")
         if len(values.dims) < 2 or values.dims[0] != over:
@@ -541,7 +543,8 @@ class Route(Primitive):
         out = graph._op(Route.kind, (scores, values), values.dims[1:], name, top=k, top_dim=top_dim,
                         normalize=normalize, factor=scale, base_scale=base_scale, free_axes=free_axes,
                         selection_bias=selection_bias, **_exposure(name, k, over, support_base),
-                        **({} if buffer is None else {"buffer": buffer}), **({"normalizer_eps": eps} if eps else {}))
+                        **({} if bias_buffer is None else {"bias_buffer": bias_buffer}),
+                        **({"normalizer_eps": eps} if eps else {}))
         refresh_routed_support(graph)
         return out
 
@@ -622,9 +625,13 @@ class Route(Primitive):
     # ----- execution -----------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):
         from .. import torch_ops
-        bias = ctx.buffer(op.attrs["buffer"]) if "buffer" in op.attrs else None
+        bias = ctx.buffer(op.attrs["bias_buffer"]) if "bias_buffer" in op.attrs else None
         return torch_ops.route(xs[0], xs[1], executed_k(op, ctx), op.attrs["normalize"], executed_scale(op, ctx),
                                bias=bias, eps=op.attrs.get("normalizer_eps", 0.0))
+
+    def selection_buffers(self, op):
+        # the bias is added to detached scores that only the top-k reads
+        return {op.attrs["bias_buffer"]: op.inputs[0].dims} if "bias_buffer" in op.attrs else {}
 
     def predict(self, op, xs, ctx):
         (s, _), (v, rho) = xs
@@ -641,10 +648,15 @@ class Route(Primitive):
         within the pass and has no gradient; the selected scores (linear), their weights (s / sum: homogeneous of
         degree 0, or the scores themselves), the weighted sum over the members (bilinear, a fixed dim), times the
         route scale."""
+        from ..buffers import ConstantBias
         from ..tp.select import TIED, refuse_untracked, topk_mask
         from ..tp.series import Scalar
         scores, values = xs
         tape = model.tape
+        if "bias_buffer" in op.attrs and not isinstance(op.attrs.get("buffer_family"), ConstantBias):
+            raise LimitRefusal(f"route {op.output.name}: the selection bias loaded from the module buffer "
+                               f"{op.attrs['bias_buffer']!r} has no limit rule (a declared `ConstantBias` selects as "
+                               "none)")
         if op.attrs["top_dim"] is None and op.attrs["top"].get("width") != 0:
             raise LimitRefusal(f"route {op.output.name}: a width-varying Mono top count needs a "
                                "growing-member limit rule")
@@ -692,18 +704,15 @@ class Route(Primitive):
         if bias is not None and not module_buffer(builder.models[0], bias):
             raise FrontendError(f"{node.name}: route's selection bias must be a module buffer, which the graph loads "
                                 "at each scale")
-        # a bias constant over the members (a balancing bias's zeros at init) selects as none does: nothing to load
-        copies = [] if bias is None else [
-            buffer for model in builder.models for name, buffer in model.named_buffers(remove_duplicate=False)
-            if builder.result.engine_name(name) == bias.target]
-        loaded = any((buffer != buffer.reshape(-1)[0]).any() for buffer in copies)
         eps = builder.literal(node, 9, "eps", 0.0)
         if len(set(eps)) != 1:
             raise FrontendError(f"{node.name}: eps differs between builds")
         y = builder.g.route(scores.tensor, values.tensor, over, top, node.name, normalize=bool(normalize[0]),
                             scale=builder.factor(*(float(c) for c in scales)), base_scale=float(scales[0]),
-                            selection_bias=bias is not None, buffer=bias.target if loaded else None,
+                            selection_bias=bias is not None, bias_buffer=getattr(bias, "target", None),
                             eps=float(eps[0]))
+        if bias is not None:
+            builder.attach_family(y.producer, scores, node_argument(node, "scores", 0), bias.target)
         return Value(y, values.axes[:-2] + values.axes[-1:])
 
     # ----- validation ----------------------------------------------------------------------------------------------

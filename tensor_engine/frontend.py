@@ -1279,9 +1279,15 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     return builder.result
 
 
+def declared_families(model: nn.Module) -> dict:
+    """The buffer families ``model``'s modules declare (``tensor_engine_buffer_families``), by qualified buffer name."""
+    return {f"{path}.{key}" if path else key: family for path, module in model.named_modules()
+            for key, family in getattr(module, "tensor_engine_buffer_families", {}).items()}
+
+
 def _check_families_consumed(models: list[nn.Module], attached: set[str]) -> None:
     """Every declared buffer family names a module buffer an op reads (a mistyped or unread key is an error)."""
-    declared = {key for model in models for key in getattr(model, "tensor_engine_buffer_families", {})}
+    declared = {key for model in models for key in declared_families(model)}
     buffers = {name for model in models for name, _ in model.named_buffers()}
     if declared - buffers or declared - attached:
         raise FrontendError(f"tensor_engine_buffer_families keys {sorted(declared - buffers)} are not module buffers "
@@ -3531,7 +3537,7 @@ class _Builder:
 
     def declared_family(self, target: str):
         """The `BufferFamily` the modules declare for buffer ``target`` (None: none), identical in every build."""
-        families = [getattr(model, "tensor_engine_buffer_families", {}).get(target) for model in self.models]
+        families = [declared_families(model).get(target) for model in self.models]
         if all(family is None for family in families):
             return None
         if not isinstance(families[0], BufferFamily) or any(family != families[0] for family in families):

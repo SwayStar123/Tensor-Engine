@@ -494,6 +494,11 @@ class Primitive:
     def validate_shape(self, op, ctx) -> None:
         """Reject an op whose concrete feature dimensions violate its execution contract."""
 
+    def selection_buffers(self, op) -> dict:
+        """The module buffers only the op's selection reads (name -> their dims): no value or gradient passes through
+        one, so the op's dependence structure is the same at any values (`liveness.executed`). Default: none."""
+        return {}
+
     def stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
         """The assumptions this op's rules make (reported by `Derivation.stated`): `own_stated`, each with its
         remainder beside it (`assumptions.beside`)."""
