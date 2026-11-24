@@ -428,6 +428,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
+- **Decay readings (2026-11-24, `decay_reading`).** Owner decision: without a declared run, step-share < 1 groups keep
+  the horizon reading with `DECAY_BOX` stated; whether an undeclared run should instead be undetermined waits on the
+  coherent-run validation (the fixed-point arm's loss optimum on a coherent task, c = 40 at enough steps). Derive the
+  learned part's coherence (K_a over 1/(lr wd) steps) to replace `DecayRun.coherent`. Rerun the post-norm radius rows
+  with a loss floor. MSSP, Bordelon, AdamW-wd, HyperP and Kosson decay records need anchored excerpts in their
+  `docs/papers` notes first. CLAUDE.md recipe step 6 still says "keeps decay the size of the update" (owner's file).
 - **Vehicles lost with the broadcast-stack over-read (2026-11-19).** Read on the stacked rows, MoE expert inputs are
   no contractions, and no graph tried (fixed or growing top-k, experts narrowing as granularity^-1 or ^-2, 1-3 blocks,
   shared experts, sliced inputs) gives two solver paths a case: `solve.under_read`'s BOUNDED pin (with its negative
