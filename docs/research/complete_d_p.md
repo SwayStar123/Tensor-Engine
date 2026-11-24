@@ -170,8 +170,8 @@ new depth by linear interpolation in ℓ/L (justified as discretization of a con
 - **vs "How to Set the LR for Large-Scale Pre-training"**: that paper applies this exact table to Qwen3-MoE at 12B/500B
   tokens and finds the fitted (non-transfer) LR beats μTransfer, and that per-module LR tuning gives no gain at scale
   (opposite of this paper's per-module finding). Possible confounders: WSD vs cosine, MoE, QK-norm balancing modules.
-- **vs preconditioned-optimizer paper**: that paper finds independent WD (per-step shrink η·λ) should scale as
-  1/width under compute-optimal training. Here, per-step shrink for hidden matrices is η·λ ∝ (m_N^{-1}·√(m_B/m_D))·
+- **vs preconditioned-optimizer paper**: that paper finds independent WD should scale as
+  1/width under compute-optimal training (empirical; it never writes the update equation, so a per-step shrink is our gloss). Here, per-step shrink for hidden matrices is η·λ ∝ (m_N^{-1}·√(m_B/m_D))·
   (m_N·√(m_B/m_D)) = m_B/m_D, i.e. total shrink over training (steps ∝ m_D/m_B) is constant = constant τ_EMA.
   The two agree when tokens ∝ width at fixed batch (the regime of their experiments); they diverge when width and
   tokens are decoupled (Complete(d)P says width alone should not change η·λ; the 1/width rule says it should).

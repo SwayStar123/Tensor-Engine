@@ -178,9 +178,11 @@ for _quantity in ("init_std", "multiplier", "lr", "eps"):
 
 for _name in _COMPLETEP_HIDDEN:
     KNOWN_DISAGREEMENTS[("COMPLETEP_ALPHA_HALF", _name, "weight_decay")] = (
-        "CompleteP explicitly gives AdamW lambda no depth correction, so lr*lambda scales as L^-1/2. "
-        "The engine's update-radius decay rule keeps lr*weight_decay constant and therefore gives "
-        "weight_decay L^1/2*n. This is a differing decay desideratum, not an engine bug."
+        "CompleteP explicitly gives AdamW lambda no depth correction, so lr*lambda scales as L^-1/2. It matches decay "
+        "and update on 'the same scale' (`docs/papers/completep.md:154`); the per-copy match is our reading of that "
+        "sentence, which names no block. The engine's update-radius decay rule keeps lr*weight_decay constant and "
+        "therefore gives weight_decay L^1/2*n; its default holds the horizon. A differing decay desideratum, not an "
+        "engine bug."
     )
 
 _COMPLETEP_LITERAL_SCORE = (
@@ -212,7 +214,18 @@ COMPLETE_D_P_TRANSFORMER = {
     ("q_norm0", "adam_eps"): ONE,
     ("ln_f", "adam_lr"): ONE, ("ln_f", "adam_eps"): ONE,
     ("unembed", "adam_lr"): n(-1), ("unembed", "adam_eps"): ONE, ("unembed", "init_std"): n(-1),
+    ("ln_attn0", "weight_decay"): ONE, ("unembed", "weight_decay"): n(1),
 }
+
+# Complete(d)P's "Rest" weight-decay row (`docs/papers/complete_d_p.md`, [tab:55]) has no depth factor while the hidden
+# norm's lr carries m_L^(alpha-1): the engine's lr * weight_decay constant agrees at alpha = 1 and not at alpha = 1/2.
+# The note marks the row SUSPECTED, inherited without a derivation (`complete_d_p.md:189`): a table entry.
+COMPLETE_D_P_REST_WD_ALPHA_HALF = {("ln_attn", "weight_decay"): ONE}
+COMPLETE_D_P_REST_WD_ALPHA_ONE = {("ln_attn", "weight_decay"): ONE}
+KNOWN_DISAGREEMENTS[("COMPLETE_D_P_REST_WD_ALPHA_HALF", "ln_attn", "weight_decay")] = (
+    "Complete(d)P's 'Rest' row gives the hidden norm gain no depth factor of weight decay, next to an lr of "
+    "m_L^(alpha-1), so at alpha = 1/2 lr*lambda shrinks with depth. The engine keeps lr*weight_decay constant "
+    "(weight_decay L^1/2). The row is an underived table entry (SUSPECTED in the note): a differing decay desideratum.")
 
 KNOWN_DISAGREEMENTS[("COMPLETE_D_P_TRANSFORMER", "ln_f", "adam_eps")] = (
     "Complete(d)P lists 'output weights/biases/norms' with width-independent epsilon. The final "
@@ -694,7 +707,8 @@ PAPER_CLAIM_RECORDS = {
     name: globals()[name] for name in (
         "TP5_TABLE3", "COMPLETE_D_P_EPS", "COMPLETEP_ALPHA_HALF", "COMPLETEP_ALPHA_ONE",
         "COMPLETEP_BRANCH_SCALE", "U_MUP", "MUON_SPECTRAL", "COMPLETE_D_P_TRANSFORMER",
-        "COMPLETE_D_P_VECTOR_EPS_ALPHA_HALF", "COMPLETE_D_P_VECTOR_EPS_ALPHA_ONE", "COMPLETE_D_P_SCHEDULE", "SCG_BATCH",
+        "COMPLETE_D_P_VECTOR_EPS_ALPHA_HALF", "COMPLETE_D_P_VECTOR_EPS_ALPHA_ONE", "COMPLETE_D_P_REST_WD_ALPHA_HALF",
+        "COMPLETE_D_P_REST_WD_ALPHA_ONE", "COMPLETE_D_P_SCHEDULE", "SCG_BATCH",
         "POWER_LINES_ADAMW", "MUP_MOE_ROUTER_FIXED",
         "COMPLETE_MUE_ROUTER", "MSSP_ROUTER_REGIME_I", "MSSP_ROUTER_REGIME_III",
         "DEPTH_COHERENCE_CLAIMS", "ATTENTION_LOGIT_SCALE", "ATTENTION_LOGIT_SCALE_HEADS",
@@ -769,6 +783,7 @@ _CP_ROWS = {
 _CDP_ROWS = {
     "emb_init": 33, "hidden_init": 34, "unemb_init": 37, "emb_lr": 40, "hidden_lr": 41, "norm_lr": 42,
     "unemb_ln_lr": 43, "unemb_lr": 44, "hidden_eps": 47, "qk_eps": 48, "emb_eps": 49, "out_eps": 50, "wd": 53,
+    "wd_unemb": 54, "wd_rest": 55,
     "beta1": 58, "beta2": 59, "steps": 61,
 }
 # TP5 Table 3 rows and the column of each role in them.
@@ -827,6 +842,7 @@ def _complete_d_p_transformer_sources():
         ("ln_f", "adam_lr"): _cdp("unemb_ln_lr", 2), ("ln_f", "adam_eps"): _cdp("out_eps", 2),
         ("unembed", "adam_lr"): _cdp("unemb_lr", 2), ("unembed", "adam_eps"): _cdp("out_eps", 2),
         ("unembed", "init_std"): _cdp("unemb_init", 2, True),
+        ("ln_attn0", "weight_decay"): _cdp("wd_rest", 2), ("unembed", "weight_decay"): _cdp("wd_unemb", 2),
     }
     for name in ("W_q0", "W_o0", "W_down0"):
         sources[(name, "adam_lr")] = _cdp("hidden_lr", 2)
@@ -967,6 +983,9 @@ PAPER_CLAIM_EVIDENCE = {
     },
     "COMPLETE_D_P_VECTOR_EPS_ALPHA_HALF": _complete_d_p_vector_eps_sources(Fraction(1, 2)),
     "COMPLETE_D_P_VECTOR_EPS_ALPHA_ONE": _complete_d_p_vector_eps_sources(Fraction(1)),
+    **{f"COMPLETE_D_P_REST_WD_ALPHA_{label}": {
+        ("ln_attn", "weight_decay"): Source(_CDP, f"tab:{_CDP_ROWS['wd_rest']}", 3, bind=((r"\alpha", alpha),))}
+       for label, alpha in (("HALF", Fraction(1, 2)), ("ONE", Fraction(1)))},
     "COMPLETE_D_P_SCHEDULE": {
         "lr": _cdp("emb_lr", 4),
         "weight_decay": _cdp("wd", 4),
