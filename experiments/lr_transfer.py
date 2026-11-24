@@ -119,9 +119,9 @@ def train(task, traced, rules, width, lr, seed, param, device="cuda", scaled=fro
     torch.manual_seed(seed)
     model = task.build(width).to(device)
     if param == "engine":
-        traced.init_(model, rules, {"width": width})
+        traced.init_(model, rules, {"width": width}, reference=traced.bases)
         groups = traced.param_groups(model, rules, {"width": width}, lr, base_eps=1e-12,
-                                       base_betas=(0.9, 0.99))
+                                       base_betas=(0.9, 0.99), reference=traced.bases)
         for group in groups:
             if traced.engine_name(group["name"]) in scaled:
                 group["lr"] *= scale

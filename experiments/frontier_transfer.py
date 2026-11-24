@@ -53,9 +53,10 @@ def build(model: str, arm: str, sizes: dict, seed: int, lr: float, traced, rules
     net = rep.build(**sizes)
     scale = scale_of(sizes, traced)
     if arm == "engine":
-        traced.init_(net, rules, scale)
+        traced.init_(net, rules, scale, reference=traced.bases)
     net = net.to(DEVICE)
-    groups = traced.param_groups(net, rules, scale, lr, EPS, optimizer=MOONLIGHT, base_betas=(0.9, 0.99))
+    groups = traced.param_groups(net, rules, scale, lr, EPS, optimizer=MOONLIGHT, base_betas=(0.9, 0.99),
+                                 reference=traced.bases)
     if arm == "published":
         for g in groups:
             g["lr"], g["eps"] = lr, EPS

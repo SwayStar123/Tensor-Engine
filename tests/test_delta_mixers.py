@@ -210,7 +210,7 @@ def coord_rows(case_, widths, seeds, monkeypatch):
             model, _ = _initialised(build(width), example, traced, derivation, rules, {"width": width}, "cpu",
                                     "gaussian")
             groups = traced.param_groups(model, rules, {"width": width}, 1e-3, BASE_EPS / SEQ,
-                                         base_betas=(0.9, 0.95))
+                                         base_betas=(0.9, 0.95), reference=traced.bases)
             tokens = torch.randint(0, VOCAB, (2, SEQ + 1))
             samples.append(measure(model, groups, tokens, STEPS, traced.stacks, positions))
         rms[width] = {key: [sample[key] for sample in samples] for key in samples[0]}

@@ -2065,3 +2065,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **V4.1 replica causality (2026-11-20).** The decoder indexer's top-k could select future positions (blind test P156); masked at every ratio, every frontier replica and release executor checked causal.
 - **Rank reading in the limit (2026-11-20, P157 bug class 1):** `rank="auto"` reads min(R, b_in, b_out) as its limit's
   term, the finite-size side reported as an "above" crossover; Llama wk / wv Shampoo eps L^-2 (was n^-1 L^-2).
+- **The tuning build is a checked input (2026-11-24).** Every numerical setup call (`init_`, `init_plan`, `param_groups`,
+  `apply_multipliers`, `set_multipliers`, `codegen.generate`) takes `reference`, the build the base constants were
+  tuned at. Monomial factors compose from any reference; an envelope whose branches scale differently along an axis
+  where `reference` is not the traced build is refused (its branches' relative constants are open). Hourglass
+  regression: merge's init was 1/4 traced at A vs 1 × 1/16 via proxy B (`tests/test_trace_reference.py`).

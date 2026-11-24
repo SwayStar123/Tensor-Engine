@@ -209,14 +209,15 @@ class Generated:
 def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float], base_lr: float,
              base_eps: float | None = None,
              factors: Mapping[str, Mono | Envelope] | None = None, base_weight_decay: float | None = None,
-             *, base_betas: tuple[float, float], numeric_scales: Mapping[tuple[str, str], tuple[Mono, str]],
+             *, reference: Mapping[str, float], base_betas: tuple[float, float],
+             numeric_scales: Mapping[tuple[str, str], tuple[Mono, str]],
              init_law: InitLaw | str = InitLaw.GAUSSIAN,
              premises: Mapping[str, tuple[Stated, ...]], derivation=None, seq_len: int | None = None) -> Generated:
     """Render a traced model's initialization, multipliers, numeric constants, and optimizer groups at one shape.
 
     ``numeric_scales`` must be the corresponding derivation's complete mapping; unsupported transforms are rejected.
-    ``base_betas``: as `Traced.param_groups`'s; ``init_law``: as `Traced.init_`'s. ``premises``: the derivation's
-    `parameterization.coefficient_premises` (or `rules_data.LoadedRules.premises`), read for every coefficient rendered.
+    ``reference``, ``base_betas``: as `Traced.param_groups`'s; ``init_law``: as `Traced.init_`'s. ``premises``: the
+    derivation's `parameterization.coefficient_premises` (or `rules_data.LoadedRules.premises`), read for every coefficient rendered.
     ``derivation``, ``seq_len``: for a unit gauge's rules, what its op constants are computed from
     (`Traced.parameter_multipliers`).
     """
@@ -231,11 +232,11 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
         raise UnsupportedMeasurementError("codegen supports only plain per-group lr/eps/weight_decay optimizers, but "
                                           f"{unsupported} are updated by an engine transform or sphere: use "
                                           "EngineOptimizer")
-    ratios = traced.ratios(scale, traced._axes(rules, ("init_std", "lr", "eps", "weight_decay",
-                                                       "one_minus_beta1", "one_minus_beta2", "multiplier")))
-    init = traced.init_plan(model, rules, scale, init_law)
-
+    init = traced.init_plan(model, rules, scale, init_law, reference=reference)
     factors = dict(factors or {})
+    multiplied = traced.coefficients(rules, ("multiplier",)) | factors
+    traced.check_reference(reference, multiplied)
+    ratios = traced.ratios(scale, {axis for c in multiplied.values() for axis in c.axes})
     reached = traced.reached
     markers = [name for name in traced.multiplier_names if name in reached.tensors]
     missing = [name for name in markers if name not in factors]
@@ -244,8 +245,7 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
     missing = [name for name in traced.free_modules if name in reached.tensors and name not in factors]
     if missing:
         raise ValueError(f"the model has free modules {missing}: pass the derivation's factors")
-    marker_ratios = traced.ratios(scale, {axis for factor in factors.values() for axis in factor.axes})
-    multipliers = {name: factors[name].value(marker_ratios) for name in markers}
+    multipliers = {name: factors[name].value(ratios) for name in markers}
     modules = dict(model.named_modules())
     free = {}
     for name, factor in factors.items():
@@ -258,7 +258,8 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
 
     groups = [{k: v for k, v in group.items() if k != "params"}
               for group in traced.param_groups(model, rules, scale, base_lr, base_eps,
-                                               base_weight_decay=base_weight_decay, base_betas=base_betas)]
+                                               base_weight_decay=base_weight_decay, reference=reference,
+                                               base_betas=base_betas)]
 
     note = f"scale {dict(scale)}"
     owners, trainable = {}, {}      # coefficient owner by torch parameter, marker or free module name

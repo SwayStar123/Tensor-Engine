@@ -125,10 +125,11 @@ def test_frontend_reads_requires_grad():
     assert trainable == {"fc1.weight": False, "fc1.bias": False, "fc2.weight": True}
     rules = parameterize(derive_for(t.graph, ADAM), ADAM)
     model = Frozen(32)
-    t.init_(model, rules, {"width": 32})                                       # the dropped zero bias stays zero
+    t.init_(model, rules, {"width": 32},
+            reference=t.bases)                                       # the dropped zero bias stays zero
     assert torch.all(model.fc2.bias == 0)
     assert [g["name"] for g in t.param_groups(model, rules, {"width": 32}, 1e-3, 1e-8,
-                                              base_betas=(0.9, 0.99))] == ["fc2.weight"]
+                                              base_betas=(0.9, 0.99), reference=t.bases)] == ["fc2.weight"]
 
 
 def test_frozen_zero_init_is_an_error():
@@ -276,9 +277,9 @@ def test_frontend_init_preserves_pretrained_but_initialises_fresh_frozen_paramet
     before = {name: value.detach().clone() for name, value in model.named_parameters()}
     generated = generate(pretrained, model, rules, {"width": 32}, base_lr=1e-3, base_eps=1e-8,
                          premises=coefficient_premises(derivation), numeric_scales=derivation.numeric_scales,
-                         base_betas=(0.9, 0.99))
+                         base_betas=(0.9, 0.99), reference=pretrained.bases)
     assert not ({"fc1.weight", "fc1.bias", "fc2.bias"} & {name for name, _, _ in generated.init})
-    pretrained.init_(model, rules, {"width": 32})
+    pretrained.init_(model, rules, {"width": 32}, reference=pretrained.bases)
     assert torch.equal(model.fc1.weight, before["fc1.weight"])
     assert torch.equal(model.fc1.bias, before["fc1.bias"])
     assert torch.equal(model.fc2.bias, before["fc2.bias"])
@@ -288,5 +289,5 @@ def test_frontend_init_preserves_pretrained_but_initialises_fresh_frozen_paramet
     fresh_rules = parameterize(derive_for(fresh.graph, ADAM), ADAM)
     fresh_model = Frozen(32)
     old = fresh_model.fc1.weight.detach().clone()
-    fresh.init_(fresh_model, fresh_rules, {"width": 32})
+    fresh.init_(fresh_model, fresh_rules, {"width": 32}, reference=fresh.bases)
     assert not torch.equal(fresh_model.fc1.weight, old)

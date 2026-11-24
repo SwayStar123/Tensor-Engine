@@ -650,6 +650,12 @@ def without_axes(x: Scale, prefix: str) -> Scale:
                         for g in _groups(x)))
 
 
+def coupled_axes(x: Scale) -> frozenset[str]:
+    """The axes along which ``x`` is no monomial factor: those whose exponent differs between its monomials."""
+    monomials = [m for g in _groups(x) for m in g]
+    return frozenset(a for a in x.axes if len({m.get(a) for m in monomials}) > 1)
+
+
 def axes_carried(x: Scale, prefix: str) -> frozenset[str]:
     """The axes named with ``prefix`` that a monomial of ``x`` carries: while axes are swept, refused (`NotUniform`)
     where its monomials carry different such axes (a slice can drop some)."""

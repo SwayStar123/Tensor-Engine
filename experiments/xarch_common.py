@@ -304,7 +304,7 @@ def make_arm(task: Task, method: str, width: int, depth: int, seed: int, lr: flo
     preset = {"mup": "mup", "sp": None}.get(method, "hyperp")
     if preset is not None:
         traced, rules, geometry = engine(task.name, preset)
-        traced.init_(model, rules, {"width": width, **depths})
+        traced.init_(model, rules, {"width": width, **depths}, reference=traced.bases)
     if task.pretrained:
         load_pretrained(model, width, depth, allow_random_base)   # after init_: the base is the pretrained one
     if model_hook is not None:
@@ -318,13 +318,14 @@ def make_arm(task: Task, method: str, width: int, depth: int, seed: int, lr: flo
     if method == "mup":
         scale = {"width": width, **depths}
         groups = trainable(traced.param_groups(model, rules, scale, lr, ADAM_EPS, base_weight_decay=wd,
-                                               base_betas=(0.9, 0.99)))
+                                               base_betas=(0.9, 0.99), reference=traced.bases))
         opt = torch.optim.AdamW(groups, betas=(0.9, 0.99))
         return Arm(model, opt, scaled_schedule(opt, cosine))
 
     # engine sphere arms (HyperP geometry)
     groups = trainable(traced.param_groups(model, rules, {"width": width, **depths}, lr, SPHERE_EPS,
-                                           optimizer=geometry.optimizer, base_betas=(0.9, 0.99)))
+                                           optimizer=geometry.optimizer, base_betas=(0.9, 0.99),
+                                           reference=traced.bases))
     if groups_hook is not None:
         groups_hook(groups, model)
     opt = (SpectralSphereOptimizer if method == "hyperp_spectral" else EngineOptimizer)(groups)

@@ -875,7 +875,7 @@ def test_set_multipliers_ignores_axes_used_only_by_free_module_factors():
     _MULTIPLIERS.clear()
     traced.set_multipliers(
         {"mark": Mono.of(width=1), "unrelated_free": Mono.of(batch=1)},
-        {"width": 8},
+        {"width": 8}, reference=traced.bases,
     )
     assert _MULTIPLIERS["mark"] == 2.0
     _MULTIPLIERS.clear()
@@ -1057,7 +1057,7 @@ def test_a_marker_in_a_depth_stack_derives_and_executes_its_depth_exponent():
     assert (factor + proj.init_std, factor + proj.lr) == (plain["blocks.0.proj.weight"].init_std,
                                                           plain["blocks.0.proj.weight"].lr)
     with pytest.raises(ValueError, match="missing scaling axis 'depth'"):
-        traced.set_multipliers(derivation.factors, {"width": 8})
+        traced.set_multipliers(derivation.factors, {"width": 8}, reference=traced.bases)
     checks = module_conformance(marked, example, traced, derivation, rules, ADAM, ratios=(4, 8, 16),
                                 seeds=MODULE_SEEDS)
     assert expected_quantities(traced.graph) <= measured(checks["depth"])
@@ -1070,15 +1070,15 @@ def test_engine_optimizer_matches_torch_adam_on_frontend_groups(mlp_case):
     traced, derivation, rules = mlp_case
     models = [BiaslessMLP(32), BiaslessMLP(32)]
     torch.manual_seed(0)
-    traced.init_(models[0], rules, {"width": 32})
+    traced.init_(models[0], rules, {"width": 32}, reference=traced.bases)
     models[1].load_state_dict(models[0].state_dict())
     for model in models:
-        traced.apply_multipliers(model, rules, {"width": 32}, factors=derivation.factors)
+        traced.apply_multipliers(model, rules, {"width": 32}, factors=derivation.factors, reference=traced.bases)
     x = torch.randn(8, 16)
     for model in models:
         model(x).sum().backward()
     groups = [traced.param_groups(model, rules, {"width": 32}, 1e-3, 1e-4, optimizer=ADAM,
-                                  base_betas=(0.9, 0.99)) for model in models]
+                                  base_betas=(0.9, 0.99), reference=traced.bases) for model in models]
     EngineOptimizer(groups[0]).step()
     torch.optim.Adam(groups[1]).step()
     for left, right in zip(models[0].parameters(), models[1].parameters()):

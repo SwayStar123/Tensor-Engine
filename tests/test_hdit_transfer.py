@@ -417,9 +417,11 @@ def test_a_worker_retraces_the_same_engine_init_as_the_driver(toy):
     assert driver.base_init == worker.base_init
     model = ht.build_hdit(64, 128, 1, 1)
     scale = {"width_outer": 64, "width_mid": 128}
-    assert driver.init_plan(model, toy.rules, scale) == worker.init_plan(model, toy.rules, scale)
+    assert driver.init_plan(model, toy.rules, scale,
+                            reference=driver.bases) == worker.init_plan(model, toy.rules, scale, reference=worker.bases)
     rules, factors = pickle.loads(pickle.dumps((toy.rules, toy.factors)))               # what a worker receives
-    assert driver.init_plan(model, rules, scale) == worker.init_plan(model, rules, scale)
+    assert driver.init_plan(model, rules, scale,
+                            reference=driver.bases) == worker.init_plan(model, rules, scale, reference=worker.bases)
 
 
 def test_engine_groups_hold_the_rules_scaled_values_and_equal_the_base_values_at_the_proxy(toy):

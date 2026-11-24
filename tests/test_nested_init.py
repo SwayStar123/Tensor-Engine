@@ -32,8 +32,8 @@ def _init(setup, width, law="gaussian", nested=SEED, manual_seed=0):
     model = Convolutions(width)
     torch.manual_seed(manual_seed)
     scale = {"width": width}
-    traced.init_(model, rules, scale, init_law=law)
-    entries = traced.init_plan(model, rules, scale, law)
+    traced.init_(model, rules, scale, init_law=law, reference=traced.bases)
+    entries = traced.init_plan(model, rules, scale, law, reference=traced.bases)
     if nested is not None:
         redraw_(model, engine_draws(entries), nested)
     plan = {name: (kind, value) for name, kind, value in entries}
@@ -146,10 +146,10 @@ def test_the_marginal_test_fires_when_the_std_is_off_by_ten_percent(setup):
 def test_orthogonal_with_nested_is_refused_before_any_change(setup):
     traced, rules = setup
     model = Convolutions(32)
-    traced.init_(model, rules, {"width": 32}, init_law="orthogonal")
+    traced.init_(model, rules, {"width": 32}, init_law="orthogonal", reference=traced.bases)
     before = {name: p.detach().clone() for name, p in model.named_parameters()}
     with pytest.raises(ValueError, match="no orthogonal draw"):
-        engine_draws(traced.init_plan(model, rules, {"width": 32}, "orthogonal"))
+        engine_draws(traced.init_plan(model, rules, {"width": 32}, "orthogonal", reference=traced.bases))
     assert all(torch.equal(before[name], p) for name, p in model.named_parameters())
 
 

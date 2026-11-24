@@ -1471,7 +1471,8 @@ def test_unit_gauge_trains_the_mup_gauge_at_its_own_base_constants(tmp_path, mon
     alphas = traced.parameter_multipliers(unit_model, unit_rules, ratios, derivation, cfg.seq)
     assert alphas and not traced.parameter_multipliers(mup_model, rules, ratios)
     mup, unit = _effective(mup_model), _effective(unit_model)
-    drawn = {name: std for name, kind, std in traced.init_plan(mup_model, rules, scale) if kind == "normal"}
+    drawn = {name: std for name, kind, std in traced.init_plan(mup_model, rules, scale,
+                                                               reference=traced.bases) if kind == "normal"}
     assert drawn
     for name, std in drawn.items():         # one draw: the unit gauge stores μP's entries at unit RMS
         torch.testing.assert_close(unit[name][0], mup[name][1] / std, rtol=1e-6, atol=0)

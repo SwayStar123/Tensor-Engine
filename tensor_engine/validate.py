@@ -1299,8 +1299,8 @@ def _initialised(model, example: Callable, traced, d: Derivation, rules, scale: 
     """The user's ``model`` at ``scale`` initialised by ``rules`` with its multipliers set, and its example inputs."""
     set_multiplier_values({name: d.factors[name].value(traced.ratios(scale))
                            for name in traced.multiplier_names if name in d.graph.tensors})
-    traced.init_(model, rules, scale, init_law=init_law)
-    traced.apply_multipliers(model, rules, scale, d.factors)
+    traced.init_(model, rules, scale, init_law=init_law, reference=traced.bases)
+    traced.apply_multipliers(model, rules, scale, d.factors, reference=traced.bases)
     return model, tuple(x.to(device) if isinstance(x, torch.Tensor) else x for x in example(model))
 
 
@@ -1358,7 +1358,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                             acc.setdefault(("grad", name), []).append(batch * T * _rms([x.grad for x in xs], xs))
                     before = {name: [x.detach().clone() for x in xs] for name, xs in recorded.items()}
                     groups = traced.param_groups(model, rules, scale, base_lr, eps, optimizer=optimizer,
-                                                 base_betas=base_betas)
+                                                 base_betas=base_betas, reference=traced.bases)
                     opt = EngineOptimizer(groups)
                     held_fixed = {name: p.detach().clone() for name, p in model.named_parameters()
                                   if traced.engine_name(name) in d.unstepped}

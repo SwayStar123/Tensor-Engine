@@ -88,8 +88,9 @@ def run(builder, rules_of, scale, seed, steps, record):
     traced, rules = rules_of
     torch.manual_seed(seed)
     model = builder(**scale)
-    traced.init_(model, rules, scale)
-    opt = torch.optim.Adam(traced.param_groups(model, rules, scale, LR, base_eps=EPS, base_betas=BETAS), betas=BETAS)
+    traced.init_(model, rules, scale, reference=traced.bases)
+    opt = torch.optim.Adam(traced.param_groups(model, rules, scale, LR, base_eps=EPS, base_betas=BETAS,
+                                               reference=traced.bases), betas=BETAS)
     probe_batch, _ = batch(torch.Generator().manual_seed(1000), 16)
     data = torch.Generator().manual_seed(seed)
     probe = Probe(model)

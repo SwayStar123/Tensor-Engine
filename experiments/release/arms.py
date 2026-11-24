@@ -76,7 +76,7 @@ def initialize(cfg, model):
     with torch.random.fork_rng(devices=[]):    # tracing draws random inputs: the init must not depend on the cache state
         traced, derivation, rules = engine(cfg)
     scale = target_scale(cfg)
-    traced.init_(model, rules, scale)
+    traced.init_(model, rules, scale, reference=traced.bases)
     info = {
         "traced": traced,
         "derivation": derivation,
@@ -85,7 +85,8 @@ def initialize(cfg, model):
     }
     if cfg.nested_init:
         nest_(cfg, model, info)
-    traced.apply_multipliers(model, rules, scale, factors=derivation.factors, derivation=derivation, seq_len=cfg.seq)
+    traced.apply_multipliers(model, rules, scale, factors=derivation.factors, derivation=derivation, seq_len=cfg.seq,
+                             reference=traced.bases)
     return info
 
 
@@ -101,7 +102,7 @@ def make_groups(cfg, model, info):
         base_lr,
         cfg.eps,
         base_weight_decay=cfg.weight_decay,
-        base_betas=tuple(cfg.betas),
+        base_betas=tuple(cfg.betas), reference=traced.bases,
     )
     _require_adamw_executes_rules(rules, model, groups)
     roles = engine_roles(traced)

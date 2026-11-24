@@ -417,7 +417,9 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
                  training: TrainingScale | Mapping[str, TrainingScale] | None = None,
                  decay_radius: DecayRadius | str = DecayRadius.UPDATE,
                  include_provenance: bool = False, base_dims: Mapping[str, int] | None = None) -> dict:
-    """Rules must match the rendering options. Provenance re-derives each alternative; O(1) constants are omitted, but
+    """Rules must match the rendering options. ``base_sizes``: the traced build, where every coefficient is normalised
+    and the base constants are to be tuned (`Traced.check_reference`). Provenance re-derives each alternative; O(1)
+    constants are omitted, but
     a unit gauge's base gains (`base_gains`, at the base build's dim sizes ``base_dims``, which it requires) are kept;
     its op constants, which read a sequence length, are not (`Traced.unit_factors` computes them)."""
     used = {axis for rule in rules.values() for coefficient in COEFFICIENTS

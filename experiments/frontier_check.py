@@ -90,15 +90,16 @@ def make(model: str, arm: str, sizes: dict, seed: int, lr: float):
     net = rep.build(**sizes)
     widths = {a: sizes[a] for a in traced.bases}
     depths = {a: sizes[a] for a in rep.trace_axes if a not in traced.bases}
-    traced.init_(net, rules, {**widths, **depths})
+    traced.init_(net, rules, {**widths, **depths}, reference=traced.bases)
     net = net.to(DEVICE)
     if arm == "adam":
-        groups = traced.param_groups(net, rules, {**widths, **depths}, lr, ADAM_EPS, base_betas=(0.9, 0.99))
+        groups = traced.param_groups(net, rules, {**widths, **depths}, lr, ADAM_EPS, base_betas=(0.9, 0.99),
+                                     reference=traced.bases)
         opt = torch.optim.AdamW([g for g in groups if g["params"][0].requires_grad], betas=(0.9, 0.99),
                                 weight_decay=0.0)
     else:
         groups = traced.param_groups(net, rules, {**widths, **depths}, lr, ENGINE_EPS, optimizer=_optimizer(arm),
-                                     base_betas=(0.9, 0.99))
+                                     base_betas=(0.9, 0.99), reference=traced.bases)
         opt = EngineOptimizer([g for g in groups if g["params"][0].requires_grad])
     return net, opt
 

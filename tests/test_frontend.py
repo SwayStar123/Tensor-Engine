@@ -1659,7 +1659,8 @@ def test_learned_scalar_skip_uses_gain_and_preserves_parameter_storage(stored_sh
     assert tuple(gradient.shape) == stored_shape
 
     rules = parameterize(derive(traced.graph), ADAM)
-    group = next(group for group in traced.param_groups(model, rules, {"width": 4}, 1e-3, 1e-8, base_betas=(0.9, 0.99))
+    group = next(group for group in traced.param_groups(model, rules, {"width": 4}, 1e-3, 1e-8, base_betas=(0.9, 0.99),
+                                                        reference=traced.bases)
                  if group["name"] == "alpha")
     assert group["params"][0] is model.alpha
     assert tuple(group["params"][0].shape) == stored_shape
@@ -1699,7 +1700,8 @@ def test_scalar_lerp_executes_with_outputs_gradients_and_generated_group(stored_
     d = derive(traced.graph)
     rules = parameterize(d, ADAM)
     runtime = generate(traced, model, rules, {"width": 4}, 1e-3, 1e-8,
-                       premises=coefficient_premises(d), numeric_scales={}, base_betas=(0.9, 0.99)).load()
+                       premises=coefficient_premises(d), numeric_scales={}, base_betas=(0.9, 0.99),
+                       reference=traced.bases).load()
     group = next(group for group in runtime["param_groups"](model) if group["name"] == "weight")
     assert group["params"][0] is model.weight
     assert tuple(group["params"][0].shape) == stored_shape
@@ -2028,12 +2030,12 @@ def test_traced_module_with_an_unused_head_keeps_the_head_out_of_the_optimizer_a
     assert all(rules[name].status is Status.UNREACHED and UNREACHED_PARAMETER in rules[name].assumes
                and rules[name].lr is None for name in dead)
     before = {name: p.detach().clone() for name, p in model.named_parameters() if name.split(".")[0] in ("aux", "norm")}
-    groups = traced.param_groups(model, rules, scale, 1e-3, 1e-8, base_betas=(0.9, 0.99))
+    groups = traced.param_groups(model, rules, scale, 1e-3, 1e-8, base_betas=(0.9, 0.99), reference=traced.bases)
     assert {g["name"] for g in groups} == {"fc.weight", "out.weight"}
-    kept = traced.init_(model, rules, scale)
+    kept = traced.init_(model, rules, scale, reference=traced.bases)
     assert UNREACHED_PARAMETER in kept
     assert all(torch.equal(p, before[name]) for name, p in model.named_parameters() if name in before)
-    traced.apply_multipliers(model, rules, scale)
+    traced.apply_multipliers(model, rules, scale, reference=traced.bases)
     assert not any(parametrize.is_parametrized(m) for m in (model.aux, model.norm))
     assert all(torch.equal(p, before[name]) for name, p in model.named_parameters() if name in before)
 
@@ -2144,7 +2146,7 @@ def test_parameter_operations_are_classified_structurally(operation):
         rules = parameterize(derive(traced.graph), ADAM)
         rules["weight"] = replace(rules["weight"], multiplier=Mono.of(width=-1))
         with pytest.raises(FrontendError, match="value-changing map.*unit multiplier"):
-            traced.apply_multipliers(ParameterOperation(64, operation), rules, {"width": 64})
+            traced.apply_multipliers(ParameterOperation(64, operation), rules, {"width": 64}, reference=traced.bases)
     else:
         assert not traced.graph.fixed_inits
 
@@ -2350,7 +2352,7 @@ def test_rectangular_transposed_parameter_view_preserves_semantic_fans_and_optim
     rules = parameterize(derive(traced.graph), optimizer)
     model = Shared(8, 18)
     group = traced.param_groups(model, rules, {"a": 8, "b": 18}, 0.1, 1e-8, optimizer=optimizer,
-                                base_betas=(0.9, 0.99))[0]
+                                base_betas=(0.9, 0.99), reference=traced.bases)[0]
     if view_first:
         assert traced.transposed == {"weight"}
         assert group["side"] == "out"
@@ -2456,13 +2458,15 @@ def test_linear_through_a_layout_view_traces_as_the_stored_transposed_weight(vie
     assert rules["weight"] == direct_rules["weight"]
     scale = {"width": 16}
     group = traced.param_groups(LayoutViewNet(16, view), rules, scale, 0.1, 1e-8, optimizer=ADAM,
-                                base_betas=(0.9, 0.99))[0]
+                                base_betas=(0.9, 0.99), reference=traced.bases)[0]
     direct_group = direct.param_groups(LayoutViewNet(16), direct_rules, scale, 0.1, 1e-8, optimizer=ADAM,
-                                       base_betas=(0.9, 0.99))[0]
+                                       base_betas=(0.9, 0.99), reference=direct.bases)[0]
     assert group["lr"] == direct_group["lr"]
     assert (group["side"], direct_group["side"]) == ("out", "in")
-    plan = {name: value for name, _, value in traced.init_plan(LayoutViewNet(16, view), rules, scale)}
-    direct_plan = {name: value for name, _, value in direct.init_plan(LayoutViewNet(16), direct_rules, scale)}
+    plan = {name: value for name, _, value in traced.init_plan(LayoutViewNet(16, view), rules, scale,
+                                                               reference=traced.bases)}
+    direct_plan = {name: value for name, _, value in direct.init_plan(LayoutViewNet(16), direct_rules, scale,
+                                                                      reference=direct.bases)}
     assert plan["weight"] / traced.base_init["weight"][1] == pytest.approx(
         direct_plan["weight"] / direct.base_init["weight"][1], rel=1e-12)
 
@@ -2520,7 +2524,8 @@ def test_a_transposed_stack_loads_and_groups_every_block_through_its_engine_name
 
     def sides(traced, model):
         rules = parameterize(derive(traced.graph), ADAM)
-        groups = traced.param_groups(model, rules, scale, 0.1, 1e-8, optimizer=ADAM, base_betas=(0.9, 0.99))
+        groups = traced.param_groups(model, rules, scale, 0.1, 1e-8, optimizer=ADAM, base_betas=(0.9, 0.99),
+                                     reference=traced.bases)
         return {group["name"]: group["side"] for group in groups if group["name"].endswith((".up", ".down"))}
 
     swapped = {"in": "out", "out": "in"}
@@ -2705,7 +2710,7 @@ def test_shared_embedding_and_linear_preserve_owner_storage_orientation(embeddin
     optimizer = Chain(Kronecker(0.125, 0.375), "asymmetric")      # its rank is read off the trace's counts
     rules = parameterize(derive(traced.graph), optimizer)
     group = traced.param_groups(model, rules, {"a": 12, "b": 24}, 0.1, 1e-8, optimizer=optimizer,
-                                base_betas=(0.9, 0.99))[0]
+                                base_betas=(0.9, 0.99), reference=traced.bases)[0]
     assert group["out_ndim"] == 1
     if embedding_first:
         assert traced.transposed == {"weight"}
@@ -3289,7 +3294,8 @@ def test_grouped_convolution_dimensions_fans_and_adam_rules(groups, multiplier, 
     assert tuple(dim.size for dim in param.group_dims) == (group_scale,)
     assert tuple(traced.base_sizes[dim.name] for dim in param.shape) == dimensions
     assert (rules["conv.weight"].init_std, rules["conv.weight"].lr) == exponents
-    group = traced.param_groups(build(8), rules, {"width": 8}, 0.01, 1e-8, optimizer=ADAM, base_betas=(0.9, 0.99))[0]
+    group = traced.param_groups(build(8), rules, {"width": 8}, 0.01, 1e-8, optimizer=ADAM, base_betas=(0.9, 0.99),
+                                reference=traced.bases)[0]
     assert group["member_shape"] == member_shape
 
 
@@ -3308,7 +3314,8 @@ def test_grouped_convolution_optimizer_matches_independent_member_updates(groups
     traced = trace(build, images, (8, 16), {"x": "BCHW"})
     rules = parameterize(derive(traced.graph), descriptor)
     model = build(8)
-    group = traced.param_groups(model, rules, {"width": 8}, 0.1, 1e-7, optimizer=descriptor, base_betas=(0.9, 0.99))[0]
+    group = traced.param_groups(model, rules, {"width": 8}, 0.1, 1e-7, optimizer=descriptor, base_betas=(0.9, 0.99),
+                                reference=traced.bases)[0]
     assert group["member_shape"] == member_shape[:2]
     expected = torch.linspace(-0.4, 0.7, model.conv.weight.numel()).reshape(member_shape)
     with torch.no_grad():
@@ -3628,9 +3635,9 @@ def test_sqrt_d_attention_with_growing_head_dim_shrinks_q_and_k():
 def test_param_groups_and_init_apply_to_a_real_model():
     t, d, r = gpt_rules()
     model = GPT(128)
-    t.init_(model, r, {"width": 128})
+    t.init_(model, r, {"width": 128}, reference=t.bases)
     groups = {g["name"]: g for g in t.param_groups(model, r, {"width": 128}, base_lr=1e-2, base_eps=1e-8,
-                                                   base_betas=(0.9, 0.99))}
+                                                   base_betas=(0.9, 0.99), reference=t.bases)}
     assert abs(groups["h.0.c_fc.weight"]["lr"] - 1e-2 / 4) < 1e-12     # width 128 = 4x base 32
     assert groups["wte.weight"]["lr"] == 1e-2
     base_std = t.base_init["h.0.c_fc.weight"][1]
@@ -3649,11 +3656,11 @@ def test_init_is_reproducible_across_independent_traces():
         r = parameterize(d, ADAM)
         model = MLP(256)
         torch.manual_seed(0)
-        t.init_(model, r, {"width": 256})
+        t.init_(model, r, {"width": 256}, reference=t.bases)
         inits.append(model.state_dict())
         plans.append(generate(t, model, r, {"width": 256}, 1e-3, 1e-8,
                               premises=coefficient_premises(d), numeric_scales=d.numeric_scales,
-                              base_betas=(0.9, 0.99)).init)
+                              base_betas=(0.9, 0.99), reference=t.bases).init)
     assert inits[0].keys() == inits[1].keys()
     for name in inits[0]:
         assert torch.equal(inits[0][name], inits[1][name]), name
@@ -3841,7 +3848,7 @@ def test_param_groups_cover_every_block_of_a_deeper_model():
     t, _, r = gpt_stacks()
     model = GPT(32, n_layer=4)
     groups = {g["name"]: g for g in t.param_groups(model, r, {"width": 32, "depth": 4}, base_lr=1e-2, base_eps=1e-8,
-                                                   base_betas=(0.9, 0.99))}
+                                                   base_betas=(0.9, 0.99), reference=t.bases)}
     assert abs(groups["h.3.c_proj.weight"]["lr"] - 1e-2 / 4) < 1e-12
     assert groups["h.3.c_fc.weight"]["lr"] == 1e-2
 
@@ -3859,10 +3866,10 @@ class MaybeUnused(nn.Module):
 
 
 SETUPS = {
-    "init_": lambda t, model, rules, scale: t.init_(model, rules, scale),
+    "init_": lambda t, model, rules, scale: t.init_(model, rules, scale, reference=t.bases),
     "param_groups": lambda t, model, rules, scale: t.param_groups(model, rules, scale, 1e-2, 1e-8,
-                                                                  base_betas=(0.9, 0.99)),
-    "apply_multipliers": lambda t, model, rules, scale: t.apply_multipliers(model, rules, scale),
+                                                                  base_betas=(0.9, 0.99), reference=t.bases),
+    "apply_multipliers": lambda t, model, rules, scale: t.apply_multipliers(model, rules, scale, reference=t.bases),
 }
 
 
@@ -4017,7 +4024,7 @@ def test_setup_checks_convolution_storage_per_dim(setup):
 def test_orthogonal_init_follows_the_convolution_size_the_model_was_built_with(width):
     t, rules = _conv_trace()
     model = ConvHidden(width)
-    t.init_(model, rules, {"width": width}, init_law="orthogonal")
+    t.init_(model, rules, {"width": width}, init_law="orthogonal", reference=t.bases)
     w = model.conv.weight.flatten(1)
     assert w.shape[0] == int(8 * width / 3)
     gram = w.T @ w            # tall: the orthogonal draw has orthogonal columns of one common norm
@@ -4081,11 +4088,11 @@ def test_codegen_accepts_a_hidden_width_the_builder_floors():
     rules = parameterize(d, ADAM)
     assert generate(t, FloorHidden(100), rules, {"width": 100}, 1e-3, 1e-8,
                     premises=coefficient_premises(d), numeric_scales=d.numeric_scales,
-                    base_betas=(0.9, 0.99)).groups
+                    base_betas=(0.9, 0.99), reference=t.bases).groups
     with pytest.raises(ValueError, match="is not its shape at scale"):
         generate(t, FloorHidden(104), rules, {"width": 100}, 1e-3, 1e-8,
                  premises=coefficient_premises(d), numeric_scales=d.numeric_scales,
-                 base_betas=(0.9, 0.99))
+                 base_betas=(0.9, 0.99), reference=t.bases)
 
 
 @pytest.mark.parametrize("width", [64, 100, 130])
@@ -4099,8 +4106,9 @@ def test_orthogonal_init_follows_the_size_the_model_was_built_with(width):
     rules = parameterize(d, ADAM)
     generated = generate(t, FloorHidden(width), rules, {"width": width}, 1e-3, 1e-8,
                          premises=coefficient_premises(d), numeric_scales=d.numeric_scales,
-                         init_law="orthogonal", base_betas=(0.9, 0.99)).load()
-    for init in (lambda m: t.init_(m, rules, {"width": width}, init_law="orthogonal"), generated["init_"]):
+                         init_law="orthogonal", base_betas=(0.9, 0.99), reference=t.bases).load()
+    for init in (lambda m: t.init_(m, rules, {"width": width}, init_law="orthogonal",
+                                   reference=t.bases), generated["init_"]):
         model = FloorHidden(width)
         init(model)
         for weight in (model.up.weight, model.down.weight):
