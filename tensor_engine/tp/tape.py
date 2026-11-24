@@ -29,7 +29,7 @@ from .series import (UNDETERMINED, Families, Floor, Origin, Saturated, Scalar, S
                      bilinear as series_bilinear, derivation_origin, merged, moment_floor, par_mul, product_floor,
                      linear_floor, product_origin, smooth as series_smooth, sum_origin)
 from .nulltest import Resolution
-from .slices import Slices, SliceView
+from .slices import Slices, SliceView, dense
 from .updates import REACH, UNREACHED, crossover
 from .claim_bridge import sum_power
 from ..errors import LimitRefusal
@@ -417,12 +417,13 @@ class Node:
         self._noise_of, self._noise = fn, None
 
     def noise(self) -> Exact | Unknown:
-        """Exact or an unproved sampled coefficient, cached once per node."""
+        """Exact or an unproved sampled coefficient, cached once per node; its producer's closure (which holds the
+        operand nodes) is then dropped."""
         if self._noise is None:
             result = self._noise_of()
             if not isinstance(result, (Exact, Unknown)):
                 raise TypeError("noise_state_unsupported: expected Exact or Unknown")
-            self._noise = result
+            self._noise, self._noise_of = result, None
         return self._noise
 
     def clear(self) -> None:
@@ -922,7 +923,9 @@ class Tape:
             squares = any(self.layout.grows(d) for d in _broadcast_dims(node.axes, inp.axes))   # else `_add_sum` ignores them
 
             def through(c):
-                """cg -> the VJP of cg through fn at the other operand's part ``c``."""
+                """cg -> the VJP of cg through fn at the other operand's part ``c`` (a view densified: fn's pointwise
+                ops would meet the traced operand, `slices._pointwise`)."""
+                c = dense(c)
                 return _linear_vjp(lambda u: fn(u, c) if i == 0 else fn(c, u), inp.zeros(self.dtype))
 
             def sliced(co, cg, square):
