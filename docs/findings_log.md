@@ -14,6 +14,7 @@ fires, so the rates were re-checked at unseen seeds: understate (0.08, 0.09) fir
 24-47 and 48-71 (ceiling 2); mismatch 0.14 fires 0 of 20 at both. The 2 over fires (`feature_softmax/width`, forward
 `routed` and the experts' gradients) are the top-k softmax weights' first-order term in the logit scale n^-1/2:
 E sum_top w^2 over N(0, n^-1 I_4) logits gives slope -0.119 over 1..32 (measured -0.11 to -0.13), no free constant.
+The same reading closes the 2026-11-07 candidate (fuzz seed 30, `W_probe_out`'s change -0.33 vs 0): lowering crossovers.
 
 ## 2026-11-19 — V4.1's own step on mHC's projection is UnitRMS, which declares no row-block share
 

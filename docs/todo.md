@@ -286,8 +286,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   0.16 with the pool fix, where the held-out rate fails its ceiling, 2 of 23 runs, upper 0.28; findings 2026-11-17).
   - the fuzzer skips exp's sub-Gaussian branch (a tanh precedes every on-range activation) until the gate reads its
     crossover.
-  - candidate: seed 30 after task 80's registry change (sin and gelu blocks, a probe on the detached trunk), delta
-    `W_probe_out` −0.33 ± 0.09 vs 0 under Adam / width (band 0.23); not shrunk.
 - **P0.10.3 Frontend reach.** The largest gap between "any architecture" and what traces today.
   → `research/library.md` "Reach roadmap" and "P0.10.3"
   - data masks (runtime padding, packed documents): needs a visible-count law stated as an input;

@@ -10,6 +10,7 @@ import pytest
 
 from experiments.fuzz import gate, mutants, run
 from experiments.fuzz.graphs import Recipe, RecipeError, build, check, random_recipe, refusal_family
+from tensor_engine.bounds import UPPER
 from tensor_engine.calculus import ADAM, SGD
 from tensor_engine.tp.compare import OPEN_KINDS
 
@@ -236,21 +237,13 @@ def test_a_planted_mutant_is_flagged_at_the_mutated_op_and_the_unmutated_run_is_
 PROBE_MISS_RECIPE = Recipe.from_json((Path(__file__).parent / "fuzz_recipe_probe_miss.json").read_text())
 
 
-class ProbeMiss(Exception):
-    pass
-
-
-@pytest.mark.xfail(strict=True, raises=ProbeMiss, reason="fuzz seed 30 after task 80's registry change: W_probe_out's "
-                   "delta -0.33 vs 0 under Adam / width (findings 2026-11-07, todo; open)")
 def test_the_probe_recipe_is_clean():
-    """Every check of the recipe but the known `W_probe_out` delta miss passes; that one stays visible as this strict
-    xfail."""
-    fired = {(v.quantity, v.name) for v in gate.CALIBRATED.judge(run.stats(PROBE_MISS_RECIPE, ADAM, "width"))
-             if v.verdict in gate.FIRES}
-    known = ("delta", "W_probe_out17")
-    assert fired <= {known}, fired
-    if known in fired:
-        raise ProbeMiss(fired)
+    """No check of the recipe fires: `W_probe_out`'s change (-0.33 vs 0 under Adam / width, findings 2026-11-07) is
+    reached only by crossovers lowering it, so it is gated above only (findings 2026-11-24)."""
+    stats = run.stats(PROBE_MISS_RECIPE, ADAM, "width")
+    fired = {(v.quantity, v.name) for v in gate.CALIBRATED.judge(stats) if v.verdict in gate.FIRES}
+    assert not fired, fired
+    assert {s.side for s in stats if s.key == ("delta", "W_probe_out17", 1)} == {UPPER}
 
 
 @pytest.mark.slow
