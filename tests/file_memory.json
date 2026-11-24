@@ -319,6 +319,7 @@
  "tests/test_lookup_growth.py": 1.2,
  "tests/test_lora_coord_check.py": 1.5,
  "tests/test_lora_onset_experiment.py": 1.2,
+ "tests/test_loss_denominator.py": 0.8,
  "tests/test_lr_optimum.py": 0.8,
  "tests/test_marker_placement.py": 1.1,
  "tests/test_markers.py": 0.8,
