@@ -1248,6 +1248,7 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     builder.result.build_axes = tuple(base)
     builder.result.stack_blocks = {prefix: next(name for name, _ in models[0].get_submodule(prefix).named_children()
                                                 if name not in outside[prefix]) for prefix in stacks}
+    builder.witnessed = set(found) if check else set()
     builder.run()
     _check_families_consumed(models, builder.attached)
     builder.g.stated.extend(traced_power_law(a, v) for a, v in axes.items() if v[2] != v[1])
@@ -3012,6 +3013,7 @@ class _Builder:
         self.streams: dict[str, Value] = {}        # stack container -> its stream value
         self._ancestors: dict = {}                 # `ancestors`
         self.handed_on: list[tuple] = []           # `note_feedback`
+        self.witnessed: set[str] = set()           # stacks whose deeper build is executed (`hand_on`)
         self.carried: dict[str, set[str]] = {}     # stack container -> its block's carried chain (`carried_chains`)
         self.current_stack: str | None = None
         self.g = Graph()
@@ -3359,8 +3361,11 @@ class _Builder:
 
     def hand_on(self, reader: str | None, m) -> None:
         """Record node ``m`` of a stack if it has the stack's stream's features, read outside the stack by ``reader``
-        or by nothing (None): what the block may hand on (`refuse_other_feedback`, once its last update is known)."""
+        or by nothing (None; unless the stack's deeper build executes the feedback edge, so an unread value is dead):
+        what the block may hand on (`refuse_other_feedback`, once its last update is known)."""
         prefix = self.stack_of(m)
+        if reader is None and prefix in self.witnessed:
+            return
         x = self.values.get(m.name)
         if prefix in self.streams and isinstance(x, Value) and x.tensor is not None and x.kind == "float" \
                 and x.tensor.dims == self.streams[prefix].tensor.dims:

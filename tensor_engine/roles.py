@@ -530,7 +530,7 @@ def copied_axes(graph: Graph, t: Tensor) -> frozenset[int]:
         for op in graph.ops:
             ins = [found.get(id(x), frozenset()) for x in op.inputs]
             out = set(of(op).copy_axes(op))
-            for group in of(op).axis_links(op):
+            for group in of(op).axis_links(op) if any(ins) else ():
                 if any(slot[0] == "in" and slot[2] in ins[slot[1]] for slot in group):
                     out.update(slot[1] for slot in group if slot[0] == "out")
             if out:
