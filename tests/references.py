@@ -181,8 +181,9 @@ for _name in _COMPLETEP_HIDDEN:
         "CompleteP explicitly gives AdamW lambda no depth correction, so lr*lambda scales as L^-1/2. It matches decay "
         "and update on 'the same scale' (`docs/papers/completep.md:154`); the per-copy match is our reading of that "
         "sentence, which names no block. The engine's update-radius decay rule keeps lr*weight_decay constant and "
-        "therefore gives weight_decay L^1/2*n; its default holds the horizon. A differing decay desideratum, not an "
-        "engine bug."
+        "therefore gives weight_decay L^1/2*n; its default holds the horizon. Its fixed-point reading, which a declared "
+        "run's c above the reading's onset chooses (`decay_reading`), is the paper's n. A differing decay desideratum, "
+        "not an engine bug."
     )
 
 _COMPLETEP_LITERAL_SCORE = (
@@ -225,7 +226,8 @@ COMPLETE_D_P_REST_WD_ALPHA_ONE = {("ln_attn", "weight_decay"): ONE}
 KNOWN_DISAGREEMENTS[("COMPLETE_D_P_REST_WD_ALPHA_HALF", "ln_attn", "weight_decay")] = (
     "Complete(d)P's 'Rest' row gives the hidden norm gain no depth factor of weight decay, next to an lr of "
     "m_L^(alpha-1), so at alpha = 1/2 lr*lambda shrinks with depth. The engine keeps lr*weight_decay constant "
-    "(weight_decay L^1/2). The row is an underived table entry (SUSPECTED in the note): a differing decay desideratum.")
+    "(weight_decay L^1/2) by default; its fixed-point reading, chosen by a declared run's large c, is the row's 1. The "
+    "row is an underived table entry (SUSPECTED in the note): a differing decay desideratum.")
 
 KNOWN_DISAGREEMENTS[("COMPLETE_D_P_TRANSFORMER", "ln_f", "adam_eps")] = (
     "Complete(d)P lists 'output weights/biases/norms' with width-independent epsilon. The final "

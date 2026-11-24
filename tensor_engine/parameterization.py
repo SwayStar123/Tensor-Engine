@@ -214,8 +214,8 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
 
     Weight decay (PyTorch-coupled) holds each weight's equilibrium norm at a scale (claim
     `weight_decay_equilibrium`, `Optimizer.weight_decay`): ``decay_radius`` "update" (default) puts it at the
-    step scale, so ratio = 1 and weight decay times lr is the update scale; only "init"
-    carries the equilibrium-radius principle's content. A zero-init weight under "init" falls back to "update".
+    step scale, so ratio = 1 and lr wd is one horizon for every group; "init" holds the random-walk radius. A
+    zero-init weight under "init" falls back to "update".
     Under "update", a group whose step is a share below 1 of what it stores (`Rule.step_share`) has two readings
     (`decay_reading`): without ``run`` it keeps the horizon one and states its box (`DECAY_BOX`); with it, the run's
     c chooses one or leaves the coefficient undetermined in c (`decay_reading.readings`). A weight-relative step

@@ -7,7 +7,8 @@ from functools import cache
 import pytest
 import torch
 
-from tensor_engine import ADAM, SGD, DerivationError, Mono, derive_for, export_rules, load_rules, parameterize
+from tensor_engine import (ADAM, SGD, DerivationError, Mono, derive, derive_for, export_rules, load_rules,
+                           parameterize)
 from tensor_engine.decay_reading import (DECAY_BOX, DECAY_FIXED_POINT, DecayReading, DecayRun, readings,
                                          step_shares)
 from tensor_engine.exponents import ONE
@@ -15,6 +16,7 @@ from tensor_engine.model_zoo.models import deep_transformer
 from tensor_engine.sde import Undetermined
 from tensor_engine.torch_bridge import param_groups
 from tensor_engine.validate import _ratios
+from tests import references as ref
 from tests.derivation_grid import GRAPHS
 
 HALF = Mono.of(depth="-1/2")
@@ -164,3 +166,19 @@ def test_band_edges_follow_the_box_bound():
     below, above = (DecayRun(edge / (wd * steps) * f, wd, steps) for f in (0.999, 1.001))
     assert readings("g", ONE, HALF, below, False)[1] is DecayReading.HORIZON
     assert readings("g", ONE, HALF, above, False)[1] is not DecayReading.HORIZON
+
+
+def test_fixed_point_reading_is_completeps_alpha_half_decay():
+    """The papers' alpha = 1/2 decay cells the default reading disagrees with (CompleteP's hidden lr*lambda ~ L^-1/2,
+    Complete(d)P's 'Rest' gain row) are the fixed-point reading's, which a large-c run chooses."""
+    d = derive(deep_transformer(branch_scale=HALF, biases=True), init_independent_of=("depth",), optimizer=ADAM)
+    rules = parameterize(d, ADAM, run=RUNS[2])
+    records = {**{("COMPLETEP_ALPHA_HALF", name): claimed for (name, quantity), claimed
+                  in ref.COMPLETEP_ALPHA_HALF.items() if quantity == "weight_decay"},
+               **{("COMPLETE_D_P_REST_WD_ALPHA_HALF", name): claimed for (name, _), claimed
+                  in ref.COMPLETE_D_P_REST_WD_ALPHA_HALF.items()}}
+    disputed = [key for key in records if (*key, "weight_decay") in ref.KNOWN_DISAGREEMENTS]
+    assert disputed
+    for record, name in records:
+        assert rules[name].weight_decay == records[record, name], (record, name)
+    assert {rules[name].decay_reading for _, name in disputed} == {DecayReading.FIXED_POINT}
