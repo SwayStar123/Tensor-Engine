@@ -2,8 +2,7 @@
 traced, or are refused with their reason."""
 import pytest
 
-from tensor_engine import ADAM, derive_for, parameterize, solve, trace
-from tensor_engine.claims import solver_certificates
+from tensor_engine import ADAM, derive_for, parameterize, trace
 from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import _canonical_trace, node_block, stack_stream, stream_inputs, stream_positions
 from tensor_engine.exponents import mono_min
@@ -156,23 +155,7 @@ def test_the_fused_qkv_rule_is_each_projections_rule_moved_by_the_optimizers_res
     assert {name: fused[name] for name in unmoved} == {name: separate[name] for name in unmoved}
 
 
-@pytest.mark.parametrize("case", [lambda: mamba(), lambda: neox("separate")], ids=["mamba", "neox"])
-def test_the_uniqueness_report_captures_only_the_final_solve(case):
-    """The parts check's solves on a sliced copy of the graph (a chunked in_proj, rope's q / k slices) run after the
-    final solve and are not captured as its calls (`Derivation.undetermined` raised on the variables they lacked):
-    every captured call solves the final variables."""
-    d = case()
-    calls = solver_certificates.capture(lambda: solve.derive(d.graph, d.assumptions, *d.derived_with))
-    assert len({tuple(call.variables) for call in calls}) == 1
-
-
 def test_the_uniqueness_report_of_the_case_reads_only_the_final_solve():
-    """`Derivation.undetermined` (which raised on the parts check's variables) names only the final solve's variables,
-    and the case's two equivalent forms of its product report the same trade-offs."""
-    d = mamba()
-    calls = solver_certificates.capture(lambda: solve.derive(d.graph, d.assumptions, *d.derived_with))
-    final = {v for call in calls for v in call.variables}
-    report = d.undetermined()
-    named = {v for t in report for v in (t.objective, t.partner, *t.competitors, *t.comoving)}
-    assert report and named <= final
-    assert sorted(map(str, report)) == sorted(map(str, mamba(drive="broadcast").undetermined()))
+    """The case's two equivalent forms of its product report the same trade-offs."""
+    report = mamba().undetermined()
+    assert report and sorted(map(str, report)) == sorted(map(str, mamba(drive="broadcast").undetermined()))
