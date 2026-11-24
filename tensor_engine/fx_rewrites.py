@@ -41,6 +41,68 @@ def out_of_place_augmented(gm: fx.GraphModule, record: Mapping[str, Any]) -> boo
     return bool(augmented)
 
 
+FRESH = {"empty", "empty_like", "new_empty", "zeros", "zeros_like", "new_zeros"}
+
+
+def _sliced_axis(index, rank: int) -> tuple[int, slice] | None:
+    """The one axis ``x[index]`` slices (the rest kept whole, an Ellipsis leading) and its slice, or None."""
+    items = list(index) if isinstance(index, tuple) else [index]
+    if items[:1] == [Ellipsis]:
+        items = [slice(None)] * (rank - len(items) + 1) + items[1:]
+    cut = [(axis, item) for axis, item in enumerate(items) if item != slice(None)]
+    if len(items) > rank or Ellipsis in items or len(cut) != 1 or not isinstance(cut[0][1], slice):
+        return None
+    bounds = cut[0][1]
+    if bounds.step not in (None, 1) or isinstance(bounds.start, fx.Node) or isinstance(bounds.stop, fx.Node):
+        return None
+    return cut[0]
+
+
+def slice_writes_as_cat(gm: fx.GraphModule, record: Mapping[str, Any]) -> bool:
+    """Rewrite a fresh tensor filled by ``copy_`` of same-shaped sources into slices tiling one axis, read only after
+    its last write, to ``torch.cat`` of the sources (e.g. keys written as an unrotated and a rotated part). Returns
+    whether it rewrote."""
+    position = {node: k for k, node in enumerate(gm.graph.nodes)}
+    rewritten = False
+    for fresh in [node for node in gm.graph.nodes if op_key(node) in FRESH]:
+        shape = tuple(record[fresh.name].shape)
+        writes, reads = [], []
+        for user in fresh.users:
+            (write,) = user.users if op_key(user) == "getitem" and len(user.users) == 1 else (None,)
+            cut = _sliced_axis(user.args[1], len(shape)) if write is not None else None
+            if cut is not None and op_key(write) == "copy_" and write.args[0] is user and len(write.args) == 2 \
+                    and not write.kwargs and not write.users \
+                    and tuple(record[write.args[1].name].shape) == tuple(record[user.name].shape):
+                writes.append((cut, write))
+            else:
+                reads.append(user)
+        axes = {axis for (axis, _), _ in writes}
+        if not writes or len(axes) != 1 or any(position[read] < max(position[w] for _, w in writes) for read in reads):
+            continue
+        (axis,) = axes
+        spans = sorted((cut.indices(shape[axis])[:2], write) for (_, cut), write in writes)
+        if [start for (start, _), _ in spans] != [0, *(stop for (_, stop), _ in spans[:-1])] \
+                or spans[-1][0][1] != shape[axis]:
+            continue
+        last = max((write for _, write in writes), key=position.get)
+        with gm.graph.inserting_after(last):
+            joined = gm.graph.call_function(torch.cat, ([write.args[1] for _, write in spans], axis - len(shape)))
+        joined.meta = dict(fresh.meta)
+        for read in reads:
+            read.replace_input_with(fresh, joined)
+        for _, write in writes:
+            view = write.args[0]
+            gm.graph.erase_node(write)
+            gm.graph.erase_node(view)
+        name = fresh.name
+        gm.graph.erase_node(fresh)
+        joined._rename(name)
+        rewritten = True
+    if rewritten:
+        gm.recompile()
+    return rewritten
+
+
 def stacks_as_cat(gm: fx.GraphModule) -> fx.GraphModule:
     """Rewrite ``torch.stack(xs, dim)`` to its definition ``torch.cat([x.unsqueeze(dim) for x in xs], dim)``, keeping
     the stack's name and module path (every trace of a module rewrites it alike, so structural positions agree)."""
