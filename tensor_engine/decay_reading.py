@@ -121,10 +121,10 @@ def step_shares(d) -> dict:
         missing = [use for use, share in found.items() if isinstance(share, str)]
         distinct = set(found.values())
         if missing:
-            shares[name] = Undetermined(f"{name}'s step share is not derived at {missing[0]}: {found[missing[0]]}")
+            shares[name] = Undetermined(f"the step share is not derived at one of its uses: {found[missing[0]]}")
         elif len(distinct) != 1:
-            shares[name] = Undetermined(f"{name}'s uses read unequal step shares "
-                                        f"({', '.join(f'{u}: {s}' for u, s in found.items())}) under one decay")
+            shares[name] = Undetermined(f"its uses read unequal step shares ({', '.join(sorted(map(str, distinct)))}) "
+                                        "under one decay")
         else:
             shares[name] = distinct.pop()
     return shares
