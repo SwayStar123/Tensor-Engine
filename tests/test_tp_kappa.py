@@ -328,7 +328,7 @@ def test_the_ratio_estimate_refuses_what_it_reads_and_nothing_it_does_not(monkey
     assert kappa.estimate(_TINY, _TINY, "g", "h", ADAM, **settings).reason == "the init forward saturates a bounded map: x"
     monkeypatch.setattr(kappa, "_seed_row", _synthetic_rows([], shift=-3.0))
     assert "no quadratic optimum" in kappa.estimate(_TINY, _TINY, "g", "h", ADAM, **settings).reason
-    with pytest.raises(LimitRefusal, match="rho"):
+    with pytest.raises(LimitRefusal, match=r"at rho\^2 >= 3/7"):
         kappa._step_bound(1.0, 0.7)
     def far(*args):
         replica, c = _synthetic_rows([])(*args)
@@ -493,8 +493,41 @@ def test_a_stencil_inside_the_smooth_region_widens_the_step_error_by_its_remaind
     for term, reach, bound in seen:
         q = reach ** 2 / (1 - reach ** 2)
         assert reach == found.reach and 0 < reach < math.sqrt(3 / 7), found
-        assert math.isclose(bound, 3 * term / (3 - 4 * q)) and bound > term
+        assert math.isclose(bound, 3 * term / (3 - 4 * q))
     assert found.a_error >= seen[0][2] and found.b_error >= seen[1][2]
+
+
+def test_a_replica_reaching_past_rho2_3_7_leaves_first_steps_undetermined(monkeypatch):
+    """The control with h scaled by 1e-3, every replica's stencil read as reaching rho 0.7 (the shared step on a later
+    replica or width): inside the smooth region but past rho^2 = 3/7, where the removed h^2 term no longer bounds the
+    remainder (`_step_bound`)."""
+    run = kappa._run
+
+    def far(*args):
+        replica = run(*args)
+        replica.reach = 0.7
+        return replica
+    monkeypatch.setattr(kappa, "_run", far)
+    found = first_steps(_model(_constant_layer_norm(1e-3), ADAM, CONSTANT_BASE), ADAM, **CONSTANT_PROBE, replicas=8,
+                        groups={"Z"})["Z"]
+    assert isinstance(found, Undetermined), found
+    assert "at rho^2 >= 3/7 the removed h^2 term no longer bounds the step's remainder" in found.reason, found
+
+
+def test_a_stencil_whose_rho_does_not_shrink_with_the_step_is_refused(monkeypatch):
+    """`_within` rescales `PASSES` times toward rho = RHO / 2; a rho that stays put (or is undefined) refuses."""
+    for rho in (1.0, math.nan):
+        steps = []
+
+        def stuck(line, c, rho=rho):
+            steps.append(c)
+            return rho
+        monkeypatch.setattr(kappa, "_stencil_rho", stuck)
+        with pytest.raises(LimitRefusal, match="its stencil's rho does not shrink with the step"):
+            kappa._within(None, 1.0)
+        assert len(steps) == (kappa.PASSES if rho == 1.0 else 1), steps
+    monkeypatch.setattr(kappa, "_stencil_rho", lambda line, c: math.inf)
+    assert kappa._within(None, 1.0) == 1.0      # left to `_admissible`
 
 
 def _not_crossing(found) -> bool:
@@ -691,7 +724,7 @@ def test_the_pilot_shrinks_a_step_leaving_a_normalisers_smooth_region_and_a_step
     rho <= `RHO` (rho linear in c: one rescaling to RHO / 2, at most one more); that step taken 4 / rho times larger leaves the
     region: no admissible step."""
     model = _model(_constant_layer_norm(1e-4), ADAM, CONSTANT_BASE)
-    piloted, passes, pilot, reach = [], [], kappa._pilot, kappa._reach
+    piloted, passes, pilot, reach = [], [], kappa._pilot, kappa._stencil_rho
 
     def spy_pilot(change):
         piloted.append(pilot(change))
@@ -701,7 +734,7 @@ def test_the_pilot_shrinks_a_step_leaving_a_normalisers_smooth_region_and_a_step
         passes.append(reach(line, c))
         return passes[-1]
     monkeypatch.setattr(kappa, "_pilot", spy_pilot)
-    monkeypatch.setattr(kappa, "_reach", spy_reach)
+    monkeypatch.setattr(kappa, "_stencil_rho", spy_reach)
     probe = (ADAM, *(CONSTANT_PROBE[k] for k in ("betas", "batch", "seq_len", "data")), kappa.VIRTUAL // 2, 0)
     replica, _ = kappa._seed_row(model, "Z", *probe, None)
     assert passes[0] > 1 and len(passes) <= 3 and passes[-1] <= kappa.RHO, passes

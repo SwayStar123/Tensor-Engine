@@ -70,8 +70,9 @@ REPLICAS = 12       # replicas per virtual width: the controls' leave-one-out fi
 VIRTUAL = LimitModel.VIRTUAL    # V (even); the estimate is read at 2V, its particle bias from V/2, V, 2V
 SAMPLE = LimitModel.SAMPLE // LimitModel.VIRTUAL    # Adam's coordinate sample per unit of V: its O(1/sample) bias
 TAIL = 0.00135      # each Student-t term bounds |deviation| at two-sided 0.27% (3 sigma's); the ratio's is approximate
-MOVE = 1e-2         # the step h moves the logits by this RMS (to first order, from a pilot); h / 2 beside it
-RHO = 0.25          # ... or less: its stencil's largest rho on the pilot (`_within`); `_step_bound`'s factor 1.1 there
+MOVE = 1e-2         # the step h moves the logits by at most this RMS (to first order, from a pilot); h / 2 beside it
+RHO = 0.25          # and reaches at most this rho on the pilot (`_within`): `_step_bound` inflates its h^2 term by 1.1
+PASSES = 8          # `_within`'s rescalings of the step (one suffices where rho is linear in c)
 _NO_MOVE = "its first step does not move the logits at leading order (a -> 0 in the limit)"
 REFUSES = "read what the limit refuses: "      # `_logits`' refusal, before the refusals the logits read
 REDUCED = "~classes"   # marks the reduced class dim (`_reclassed`) and its readout's evaluations
@@ -526,25 +527,27 @@ def _pilot(change) -> float:
     return step * MOVE / _rms(change(step))
 
 
-def _reach(line: _Line, c: float) -> float:
+def _stencil_rho(line: _Line, c: float) -> float:
     """The stencil's largest rho at +-c (`LimitModel.smooth_reach`)."""
     reach = 0.0
     for s in (c, -c):
         line.forward(s)
-        reach = max(reach, *line.limit.smooth_reach.values(), 0.0)
+        reach = max([reach, *line.limit.smooth_reach.values()])
     return reach
 
 
-def _within(line: _Line, step: float, passes: int = 8) -> float:
+def _within(line: _Line, step: float) -> float:
     """``step`` shrunk until its stencil's largest rho is at most `RHO`: rho is linear in c to first order, so each pass
-    rescales it to RHO / 2. An infinite rho (no step is admissible) is left to `_admissible`; refused where ``passes``
-    rescalings do not reach RHO."""
-    for _ in range(passes):
-        reach = _reach(line, step)
+    rescales it to RHO / 2. An infinite rho (no step is admissible) is left to `_admissible`; refused where `PASSES`
+    rescalings do not reach RHO (or rho is undefined)."""
+    for _ in range(PASSES):
+        reach = _stencil_rho(line, step)
         if reach <= RHO or math.isinf(reach):
             return step
+        if math.isnan(reach):
+            break
         step *= RHO / (2 * reach)
-    raise LimitRefusal(f"its stencil's rho does not shrink with the step: still {reach:.3g} after {passes} rescalings")
+    raise LimitRefusal(f"its stencil's rho does not shrink with the step: {reach:.3g} after its rescalings")
 
 
 def _admissible(line: _Line, c: float) -> tuple[torch.Tensor, float]:
