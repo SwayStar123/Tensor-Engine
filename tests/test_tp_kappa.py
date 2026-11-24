@@ -321,7 +321,8 @@ def test_held_out_rows_reading_no_moved_embedding_row_are_the_exact_zero_stratum
     """The embedding stepped alone at one sequence of 2 tokens over 512: a seed whose held-out ids miss the step's
     gives the exact zero row (a = b = 0 at every width, no step read, `_unread`), one sharing an id pilots and moves;
     W (read densely) always moves. Behind a zero readout the step moves no row: not that stratum but a non-move, which
-    the pilot refuses at either seed."""
+    the pilot refuses at either seed. `first_steps` from the unread seed: its first replica is the zero row at every
+    width and a later one pilots the shared step."""
     base = {"vocab": 512, "d_model": 4, "classes": 8}
     settings = (DEFAULT_BETAS, 1, 2, PROBE["data"], 8)
 
@@ -329,7 +330,8 @@ def test_held_out_rows_reading_no_moved_embedding_row_are_the_exact_zero_stratum
         gen = torch.Generator().manual_seed(seed)
         step, held = (kappa.probe(_embedding(False), base, 1, 2, PROBE["data"], gen)[0] for _ in range(2))
         return bool(set(step.flatten().tolist()) & set(held.flatten().tolist()))
-    disjoint, shared = next(s for s in range(100) if not shares(s)), next(s for s in range(1000) if shares(s))
+    disjoint = next(s for s in range(1000) if not shares(s) and shares(s + 1))
+    shared = disjoint + 1
     model = _model(_embedding(False), ADAM, base)
     zero, _ = kappa._seed_row(model, "embed", ADAM, *settings, disjoint, None)
     assert zero.row == [0.0] * 4 and zero.rounding == [0.0] * 4 and zero.step is None, zero
@@ -341,6 +343,11 @@ def test_held_out_rows_reading_no_moved_embedding_row_are_the_exact_zero_stratum
     for seed in (disjoint, shared):
         with pytest.raises(LimitRefusal, match="does not move the logits at leading order"):
             kappa._seed_row(still, "embed", ADAM, *settings, seed, None)
+    found = first_steps(model, ADAM, betas=DEFAULT_BETAS, batch=1, seq_len=2, data=PROBE["data"], replicas=2,
+                        virtual=8, seed=disjoint, groups={"embed"})["embed"]      # replica 0 unread: replica 1 pilots
+    first = found.estimate if isinstance(found, kappa.Unbounded) else found
+    assert isinstance(found, (FirstStep, kappa.Unbounded)) and first.replicas[0].abs().sum() == 0, found
+    assert first.replicas[1:].abs().sum() > 0, found
 
 
 def test_an_unusable_step_is_refused():
@@ -1173,7 +1180,8 @@ def test_a_group_bounds_kappa_by_its_extrapolated_means_from_the_same_seeds_at_e
     monkeypatch.setattr(kappa, "_run", run)
     monkeypatch.setattr(kappa, "_controls", lambda *args: torch.zeros(3, dtype=torch.float64))
     monkeypatch.setattr(kappa, "_doubling", screen)
-    found = kappa._group(_model(mlp(), SGD, MLP_BASE), "W_h", SGD, DEFAULT_BETAS, BATCH, SEQ, PROBE["data"], 6, 8, 3)
+    found = kappa._group(_model(mlp(), SGD, MLP_BASE), "W_h", SGD, DEFAULT_BETAS, BATCH, SEQ, PROBE["data"], 6, 8, 3,
+                         {})
     assert seen == [(v, s) for v in (4, 8, 16) for s in range(3, 9)]
     if doubling_score == 2.0:
         assert isinstance(found, kappa.Unbounded) and "does not halve per doubling" in found.reason, found

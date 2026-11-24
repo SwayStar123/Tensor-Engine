@@ -59,6 +59,7 @@ from ..param_geometry import param_geometry
 from ..primitives import of
 from ..primitives.base import PARAM
 from ..primitives.linear import executes_plain_linear, summed_side
+from ..primitives.norm import couples_slots
 from ..solve import upstream_params
 from ..validate import expected_loss, mean_loss
 from .compare import ZERO_TOL
@@ -66,7 +67,7 @@ from .program import GroupedMatrix, GrownMatrix, LimitModel, LogitsGrow, keyed, 
 from .series import ROUNDING, Saturated
 from .tape import Layout, Node
 from .updates import take_unreached
-from .width import NO_CERTIFICATE, Bounded, bounded, ratio as width_ratio
+from .width import NO_CERTIFICATE, ratio as width_ratio
 
 REPLICAS = 12       # replicas per virtual width: the controls' leave-one-out fit needs 4 per control (`_adjusted`)
 VIRTUAL = LimitModel.VIRTUAL    # V (even); kappa is read at 2V, a width certificate's means at V/2, V, 2V
@@ -106,8 +107,8 @@ class FirstStep:
     the limit's value rests on; ``reach`` the stencil's largest rho (`_step_bound`); ``seeds`` the replica seeds and
     ``virtual`` V, ``replicas`` per replica (rows, in seed order) a and b at h and h / 2 at V/2, V and 2V, ``controls``
     its control variates (`_controls`) and ``rounding`` its rounding bounds (`_Replica.rounding`): what `ratio` pairs
-    across models; ``limits`` the width limits of "a", "b" and "kappa" under the means' certificates (`_limit`,
-    `width.Bounded`, or why undetermined); ``doubling`` the detector's reading under `FIXED_EPS_PARTICLES`."""
+    across models; ``limits`` the width limits of "a", "b" and "kappa" under the means' derived certificates
+    (`width.Bounded`, or why undetermined); ``doubling`` the detector's reading under `FIXED_EPS_PARTICLES`."""
     kappa: float
     se: float
     a: float
@@ -560,18 +561,21 @@ def _stepped(model, group: str, rules: dict, optimizer, betas, virtual: int, see
 def _unread(limit: LimitModel, explicit: list, ids: torch.Tensor, given: dict) -> bool:
     """Whether the step moved entries and the held-out rows (their token ``ids``) read none of them: every stepped
     parameter is read only by row lookups of the token ids (`Primitive.reads_rows`, `LimitModel._gathered`, not a
-    ``given`` input), no order of its move is pruned below its floor, and no held id names a row its move changed. Every
-    op acts within one batch element, so the held-out logits are then exactly those at init: a = b = 0 at every width
-    (the off-event stratum of the step's ids)."""
-    if any(m.updates for m in _matrices(limit)):      # a grown matrix moved: every row reads it
-        return False
+    ``given`` input), carries no refusal, has no order of its move pruned below its floor, and no held id names a row
+    its move changed; and no statistic couples batch rows (`couples_slots`). Every op the limit runs then acts within one
+    batch element, so the held-out logits are exactly those at init: a = b = 0 at every width (the off-event stratum of
+    the step's ids)."""
+    if any(m.updates for m in _matrices(limit)) or any("over" in op.attrs and couples_slots(op)
+                                                       for op in limit.graph.ops):
+        return False        # a grown matrix moved (every row reads it), or a statistic couples batch rows
     moved_any = False
     for key in explicit:
         name, node, moves = key.rsplit("__", 1)[0], limit.params[key], limit.moves[key]
         readers = [op for op in limit.graph.ops if op.param is not None and op.param.name == name]
-        if moves.floor is not None or not all(of(op).reads_rows(op) and limit._gathered(op.inputs[0])
-                                               and op.inputs[0].name not in given for op in readers):
-            return False
+        if (moves.floor is not None or node.refused or key in limit.update_refused
+                or not all(of(op).reads_rows(op) and limit._gathered(op.inputs[0]) and op.inputs[0].name not in given
+                           for op in readers)):
+            return False        # the pilot path then refuses or reads it
         for op in readers:
             (dim,) = summed_side(op)
             axis = next(i for i, d in enumerate(node.axes) if isinstance(d, Dim) and d.name == dim.name)
@@ -896,22 +900,6 @@ def _unrun(model) -> str | None:
     return f"the limit does not run this model: {'; '.join(unrun)}" if unrun else None
 
 
-def _limit(y: torch.Tensor, column: int, z: float, reach: float, rounding: torch.Tensor, virtual: int,
-           certificate) -> Bounded | Undetermined:
-    """E[a]'s (``column`` 0) or E[b]'s (1) width limit under ``certificate`` (`width.bounded`): per replica its step
-    Richardson value at V/2, V and 2V, each width's slack its removed h^2 term with its remainder (`_step_bound`) and its
-    rounding."""
-    if certificate is None:
-        return Undetermined(NO_CERTIFICATE)
-    rows = torch.stack([(4 * y[:, 4 * i + column + 2] - y[:, 4 * i + column]) / 3 for i in range(3)], 1)
-    slack = []
-    for i in range(3):
-        step, psi_step, _ = _delta(lambda m, i=i: (m[4 * i + column + 2] - m[4 * i + column]) / 3, y)
-        slack.append(_step_bound(abs(step) + z * _se(psi_step), reach)
-                     + (4 * rounding[4 * i + column + 2] + rounding[4 * i + column]).item() / 3)
-    return bounded(rows, (virtual // 2, virtual, 2 * virtual), certificate, TAIL, slack)
-
-
 def _group(model, h: str, optimizer, betas, batch, seq_len, data, replicas, virtual, seed,
            certificates: dict) -> FirstStep | Unbounded:
     if _averaged(model, h, optimizer):
@@ -921,7 +909,7 @@ def _group(model, h: str, optimizer, betas, batch, seq_len, data, replicas, virt
     rules = _alone(model, h)
     seeds = tuple(range(seed, seed + replicas))
     blocks, roundings, controls, stated, reach, step = [], [], [], [], 0.0, None
-    for v in (virtual // 2, virtual, 2 * virtual):    # the same replicas at each: the particle bias's se is paired
+    for v in (virtual // 2, virtual, 2 * virtual):    # the same replicas at each: `_doubling` pairs them
         runs = []
         for r in seeds:
             gen = torch.Generator().manual_seed(r)
@@ -949,8 +937,8 @@ def _group(model, h: str, optimizer, betas, batch, seq_len, data, replicas, virt
                                   KAPPA_SAMPLING_NORMAL, KAPPA_FORWARD_ROUNDING)))
     error = (e_b + abs(kappa) * e_a) / (a - e_a) if a > e_a else math.inf      # P115 (92)
     doubling = _doubling(x) if FIXED_EPS_PARTICLES in stated else None
-    limits = {name: _limit(y, column, z, reach, rounding.mean(0), virtual, certificates.get(name))
-              for name, column in (("a", 0), ("b", 1))}
+    limits = {name: certificates[name].bounds() if name in certificates else Undetermined(NO_CERTIFICATE)
+              for name in ("a", "b")}
     limits["kappa"] = width_ratio((limits["b"],), (limits["a"],))
     found = FirstStep(kappa, _se(psi), a, a_se, e_a, b, b_se, e_b, bias, step_error, error, stated, reach, seeds,
                       virtual, x, c, rounding, limits, doubling)
@@ -1105,7 +1093,8 @@ def estimate(source, target, g: str, h: str, optimizer, *, betas: tuple[float, f
     """kappa_g(source) / kappa_h(target) as a finite-2V estimate: each group stepping alone in the limit at virtual
     width 2V only (`_run`), both on the same probe batches per seed (common random numbers, `LimitModel.stream`). An
     independent pilot (seeds ``seed`` onwards, ``pilot`` of them) fixes each side's stencil step (its first replica's
-    `_pilot`) and the control-variate coefficients (`_coefficients`); the ``replicas`` production rows (the seeds after
+    `_pilot`; where every pilot replica is the zero stratum, `_unread`, the first moving production replica's) and the
+    control-variate coefficients (`_coefficients`); the ``replicas`` production rows (the seeds after
     it) are then independent, so their adjusted ratio's delta-method se is a plain sd / sqrt(R), its screen read as
     normal (`KAPPA_SAMPLING_NORMAL`). The value is the ratio
     of the step-Richardson-extrapolated means at 2V, with its shift under the stencils' rounding (`_rounding`). Neither

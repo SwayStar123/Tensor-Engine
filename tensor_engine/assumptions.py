@@ -737,7 +737,9 @@ KAPPA_SAMPLING_NORMAL = Stated(
     "kappa sampling normal",
     "`tp.kappa`'s sampling error: the replica means of a and b are within a Student-t quantile (two-sided 0.27%) times "
     "their standard error of their expectations, as if the replicas were normal. Not a finite-sample guarantee: the "
-    "replicas are skewed (P115 §10.2), and the certified empirical-Bernstein range is vacuous at R = 32 (§10.3).")
+    "replicas are skewed (P115 §10.2), a stratum of exact zeros (held-out rows reading no moved row, `kappa._unread`: "
+    "98% of an embedding's replicas at one sequence) makes them far from normal, and the certified empirical-Bernstein "
+    "range is vacuous at R = 32 (§10.3).")
 
 RANDOM_BACKWARD_INDEPENDENCE = Stated(
     "random backward independence",
