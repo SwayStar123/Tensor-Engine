@@ -66,6 +66,10 @@ _WRONG_EXPONENT = ("no explanation or candidate cause (the init reading equals t
 _V41_CHANGES = ("undiagnosed: joint change rows offset about -1/2 (mHC and compressed-attention projections, their "
                 "products, the logits: not the head's own step, a passing 'finite law' row); most likely the sign "
                 "step's crossover and init-vanishing parts, as in KDA's gate; not measured (diagnosis section 7)")
+_LAW_UNDERPOWERED = ("unresolved: its margin at 16 first-step seeds exceeds LAW_POWER (half the 0.01 resolution), so a "
+                     "0.01 gap from the finite law is not excluded (the needed count in its measured line)")
+_UNDEFINED = ("undefined: a seed's change is zero at some width (the step leaves the output unchanged), so the row has no "
+              "per-seed log; its per-width mean RMS in its measured line")
 _UNDERPOWERED = "unresolved: underpowered at 48 seeds (the needed count in its measured line), so not shown to pass"
 _FROZEN_ZERO = ("the derivation cannot evaluate a group's step alone: the other mHC bias parameters stay exactly "
                 "zero, which the bias rule's scale cannot express (`Need(grown)`)")
@@ -119,6 +123,86 @@ _RELEASE = (
     }),
     ("llama kda", "release conformance", _JOINT_LOGITS, _JOINT_TODO, "miss", {
         ("width", "delta", "out.weight"): "slope -0.43 se 0.006 against +0.00",
+    }),
+    ("llama dense", "release first step", _LAW_UNDERPOWERED, _RELEASE_TODO, "underpowered", {
+        ('width', 'finite law', 'blocks.0.mixer.wk.weight -> blocks.0.mixer.wk.weight'):
+            "slope -0.26 se 0.002 against the law's -0.26: needs ~26 seeds",
+        ('width', 'finite law', 'blocks.1.mixer.wk.weight -> blocks.1.mixer.wk.weight'):
+            "slope -0.28 se 0.002 against the law's -0.28: needs ~47 seeds",
+        ('width', 'finite law', 'blocks.2.mixer.wk.weight -> blocks.2.mixer.wk.weight'):
+            "slope -0.28 se 0.001 against the law's -0.28: needs ~18 seeds",
+        ('width', 'finite law', 'blocks.2.mixer.wo.weight -> blocks.2.mixer.wo.weight'):
+            "slope -0.18 se 0.003 against the law's -0.17: needs ~62 seeds",
+        ('width', 'finite law', 'blocks.2.mixer.wv.weight -> blocks.2.mixer.wv.weight'):
+            "slope -0.24 se 0.002 against the law's -0.23: needs ~31 seeds",
+        ('width', 'finite law', 'blocks.2.mlp.w2.weight -> blocks.2.mlp.w2.weight'):
+            "slope -0.21 se 0.002 against the law's -0.21: needs ~28 seeds",
+        ('width', 'finite law', 'blocks.3.mixer.wk.weight -> blocks.3.mixer.wk.weight'):
+            "slope -0.28 se 0.002 against the law's -0.28: needs ~30 seeds",
+        ('width', 'finite law', 'blocks.3.mixer.wo.weight -> blocks.3.mixer.wo.weight'):
+            "slope -0.17 se 0.003 against the law's -0.16: needs ~71 seeds",
+        ('width', 'finite law', 'blocks.3.mixer.wq.weight -> blocks.3.mixer.wq.weight'):
+            "slope -0.24 se 0.002 against the law's -0.24: needs ~23 seeds",
+        ('width', 'finite law', 'blocks.3.mixer.wv.weight -> blocks.3.mixer.wv.weight'):
+            "slope -0.20 se 0.002 against the law's -0.20: needs ~38 seeds",
+        ('width', 'finite law', 'blocks.3.mlp.w2.weight -> blocks.3.mlp.w2.weight'):
+            "slope -0.20 se 0.002 against the law's -0.20: needs ~41 seeds",
+        ('width', 'finite law', 'out.weight -> out.weight'):
+            "slope -0.16 se 0.002 against the law's -0.16: needs ~21 seeds",
+    }),
+    ("llama gdn", "release first step", _LAW_UNDERPOWERED, _RELEASE_TODO, "underpowered", {
+        ('width', 'finite law', 'blocks.0.mixer.a_proj.weight -> blocks.0.mixer.a_proj.weight'):
+            "slope -0.25 se 0.002 against the law's -0.25: needs ~33 seeds",
+        ('width', 'finite law', 'blocks.0.mixer.b_proj.weight -> blocks.0.mixer.b_proj.weight'):
+            "slope -0.25 se 0.003 against the law's -0.25: needs ~57 seeds",
+        ('width', 'finite law', 'blocks.0.mlp.w2.weight -> blocks.0.mlp.w2.weight'):
+            "slope -0.19 se 0.004 against the law's -0.18: needs ~97 seeds",
+        ('width', 'finite law', 'blocks.1.mixer.a_proj.weight -> blocks.1.mixer.a_proj.weight'):
+            "slope -0.27 se 0.004 against the law's -0.28: needs ~110 seeds",
+        ('width', 'finite law', 'blocks.1.mixer.b_proj.weight -> blocks.1.mixer.b_proj.weight'):
+            "slope -0.28 se 0.003 against the law's -0.28: needs ~62 seeds",
+        ('width', 'finite law', 'blocks.1.mlp.w2.weight -> blocks.1.mlp.w2.weight'):
+            "slope -0.20 se 0.002 against the law's -0.20: needs ~35 seeds",
+        ('width', 'finite law', 'blocks.2.mixer.a_proj.weight -> blocks.2.mixer.a_proj.weight'):
+            "slope -0.29 se 0.003 against the law's -0.28: needs ~54 seeds",
+        ('width', 'finite law', 'blocks.2.mixer.b_proj.weight -> blocks.2.mixer.b_proj.weight'):
+            "slope -0.29 se 0.003 against the law's -0.29: needs ~51 seeds",
+        ('width', 'finite law', 'blocks.2.mlp.w2.weight -> blocks.2.mlp.w2.weight'):
+            "slope -0.20 se 0.001 against the law's -0.20: needs ~18 seeds",
+        ('width', 'finite law', 'blocks.3.mixer.wk.weight -> blocks.3.mixer.wk.weight'):
+            "slope -0.30 se 0.002 against the law's -0.29: needs ~27 seeds",
+        ('width', 'finite law', 'blocks.3.mixer.wo.weight -> blocks.3.mixer.wo.weight'):
+            "slope -0.26 se 0.003 against the law's -0.25: needs ~65 seeds",
+    }),
+    ("llama kda", "release first step", _LAW_UNDERPOWERED, _RELEASE_TODO, "underpowered", {
+        ('width', 'finite law', 'blocks.0.mixer.b_proj.weight -> blocks.0.mixer.b_proj.weight'):
+            "slope -0.25 se 0.002 against the law's -0.25: needs ~34 seeds",
+        ('width', 'finite law', 'blocks.0.mixer.f_down.weight -> blocks.0.mixer.f_down.weight'):
+            "slope -0.25 se 0.002 against the law's -0.25: needs ~43 seeds",
+        ('width', 'finite law', 'blocks.0.mixer.f_up.weight -> blocks.0.mixer.f_up.weight'):
+            "slope -0.52 se 0.003 against the law's -0.51: needs ~53 seeds",
+        ('width', 'finite law', 'blocks.0.mlp.w2.weight -> blocks.0.mlp.w2.weight'):
+            "slope -0.19 se 0.003 against the law's -0.18: needs ~54 seeds",
+        ('width', 'finite law', 'blocks.1.mixer.b_proj.weight -> blocks.1.mixer.b_proj.weight'):
+            "slope -0.28 se 0.002 against the law's -0.28: needs ~37 seeds",
+        ('width', 'finite law', 'blocks.1.mixer.f_down.weight -> blocks.1.mixer.f_down.weight'):
+            "slope -0.28 se 0.002 against the law's -0.28: needs ~37 seeds",
+        ('width', 'finite law', 'blocks.1.mixer.f_up.weight -> blocks.1.mixer.f_up.weight'):
+            "slope -0.53 se 0.003 against the law's -0.53: needs ~55 seeds",
+        ('width', 'finite law', 'blocks.1.mlp.w2.weight -> blocks.1.mlp.w2.weight'):
+            "slope -0.21 se 0.003 against the law's -0.21: needs ~70 seeds",
+        ('width', 'finite law', 'blocks.2.mixer.b_proj.weight -> blocks.2.mixer.b_proj.weight'):
+            "slope -0.29 se 0.002 against the law's -0.29: needs ~35 seeds",
+        ('width', 'finite law', 'blocks.2.mixer.f_down.weight -> blocks.2.mixer.f_down.weight'):
+            "slope -0.29 se 0.001 against the law's -0.29: needs ~20 seeds",
+        ('width', 'finite law', 'blocks.2.mixer.f_up.weight -> blocks.2.mixer.f_up.weight'):
+            "slope -0.53 se 0.002 against the law's -0.52: needs ~23 seeds",
+        ('width', 'finite law', 'blocks.3.mixer.wk.weight -> blocks.3.mixer.wk.weight'):
+            "slope -0.30 se 0.001 against the law's -0.30: needs ~20 seeds",
+        ('width', 'finite law', 'blocks.3.mixer.wo.weight -> blocks.3.mixer.wo.weight'):
+            "slope -0.25 se 0.002 against the law's -0.24: needs ~52 seeds",
+        ('width', 'finite law', 'blocks.3.mixer.wv.weight -> blocks.3.mixer.wv.weight'):
+            "slope -0.29 se 0.002 against the law's -0.29: needs ~28 seeds",
     }),
     ("deepseek_v41", "release conformance", _WRONG_EXPONENT, _RELEASE_TODO, "miss", {
         ('depth', 'grad', 'sinkhorn_2'): 'slope -0.45 se 0.023 against +0.00',
