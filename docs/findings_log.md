@@ -3,26 +3,29 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-24 — At c = 10 the horizon reading transfers the loss-optimal decay; the per-copy reading does not
+## 2026-11-24 — At c = 10 the horizon reading's loss-optimal decay is flat over depth, the per-copy one's drifts (descriptive)
 
-`experiments/decay_regime.py`: alpha = 1/2 pre-norm transformer, shipped path (`GraphModel`, `param_groups`,
-`EngineOptimizer`), every group decayed, arms differing only on the step-share-L^-1/2 groups; a sparse Markov chain with
-half the training labels resampled each step (training loss 1.56-1.85 at every depth, those groups' realised step RMS
-0.10-0.20 with no depth trend); 3 seeds, wd grid 0.1..1.6 a factor 2 apart; wd* from a quadratic fit in log wd.
+`experiments/decay_regime.py`: alpha = 1/2 pre-norm transformer on the shipped path, every group decayed, arms built
+through the engine: horizon = no declared run (the default, `decay horizon` stated), fixed point = a run declared
+coherent at each grid point (`DecayRun(..., coherent=True)`, chosen for all six step-share-L^-1/2 groups at every
+cell; with coherent=False every cell is undetermined in c and `param_groups` refuses). A sparse Markov chain with half
+the training labels resampled each step keeps a loss floor (training loss 1.56-1.85 at every depth); that does not
+establish incoherence over the decay window. 3 seeds, wd grid 0.1..1.6 a factor 2 apart, wd* from a quadratic fit in
+log wd; CIs are seed bootstraps (10 distinct resamples, paired across arms; 0 of 2000 lost an interior optimum or a
+depth). Slopes are descriptive: no calibrated null for the contrast.
 
-| c (steps) | arm | wd* at depth ratio 1, 2, 4, 8 | slope [95% seed bootstrap] |
+| (c, steps) | arm | wd* at depth ratio 1, 2, 4, 8 | slope [95%] |
 |---|---|---|---|
-| 2 (500) | horizon | 0.306, 0.327, 0.360, 0.371 | 0.096 [0.091, 0.101] |
-| 2 (500) | fixed point | 0.306, 0.342, 0.399, 0.399 | 0.137 [0.114, 0.167] |
-| 10 (2500) | horizon | 0.457, 0.472, 0.459 (to 4) | 0.003 [-0.020, 0.026] |
-| 10 (2500) | fixed point | 0.457, 0.526, 0.577 (to 4) | 0.167 [0.117, 0.250] |
+| (2, 500) | horizon | 0.306, 0.327, 0.360, 0.371 | 0.096 [0.091, 0.101] |
+| (2, 500) | fixed point | 0.306, 0.342, 0.399, 0.399 | 0.137 [0.114, 0.167] |
+| (10, 2500) | horizon | 0.457, 0.472, 0.459 (to 4) | 0.003 [-0.020, 0.026] |
+| (10, 2500) | fixed point | 0.457, 0.526, 0.577 (to 4) | 0.167 [0.117, 0.250] |
 
-The detector (an extra L^1/2 on those groups) moves the slope by -0.16 at c = 10 (not -1/2: 7 of 13 groups are share 1
-and hold the optimum), so the test has low power, but the arms' difference at c = 10 is resolved. The CIs exclude grid
-and fit error. c = 40 had no interior optimum within affordable steps. Theory: the fixed-point reading holds the box only
-for a coherent learned part; label noise makes it incoherent, which the engine cannot derive. So `readings` chose it
-from c alone on an unproved premise; it now needs `DecayRun.coherent`, and without it a run past the horizon edge is
-undetermined in c. Not yet validated: a coherent run's loss optimum under the fixed-point reading; c = 40.
+Paired contrast (fixed point minus horizon): +0.040 [0.023, 0.069] at (2, 500), +0.165 [0.092, 0.245] at (10, 2500).
+Detector (an extra L^1/2 on those groups' wd, horizon arm): -0.155 against an expected -0.152 from the measured
+per-set curvatures at (2, 500); -0.117 against -0.199 at (10, 2500), an under-response. c = 40 had no interior optimum
+within affordable steps. Reading: the per-copy arm's optimum is not depth-free here, consistent with its coherence
+premise failing on this task; it does not show the horizon reading is loss-optimal in general.
 ## 2026-11-24 — A decayed group's radius fell twice as fast as its box; a learnable teacher is the plausible cause
 
 HARD_decay_objective 6.2 measured the alpha = 1/2 pre-norm gains' radius under the horizon rule at L^-1.19 (box

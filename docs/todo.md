@@ -432,7 +432,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   stated (owner decision). Open: the fixed-point arm's loss optimum on a coherent task and c = 40 at enough steps; a
   decay run beside batch / duration schedules (refused: the schedules hold lr wd steps, not (1 - lr wd)^steps); step
   shares for unled forwards (nGPT's lerp steps) and unequal tied uses (refused); the post-norm radius rows with a loss
-  floor. MSSP, Bordelon, AdamW-wd, HyperP and Kosson decay records need anchored excerpts in their paper notes first.
+  floor; MoE W_down's step share along granularity (measured slope -0.10 against derived -1/2: a listed known miss).
+  MSSP, Bordelon, AdamW-wd, HyperP and Kosson decay records need anchored excerpts in their paper notes first.
 - **Vehicles lost with the broadcast-stack over-read (2026-11-19).** Read on the stacked rows, MoE expert inputs are
   no contractions, and no graph tried (fixed or growing top-k, experts narrowing as granularity^-1 or ^-2, 1-3 blocks,
   shared experts, sliced inputs) gives two solver paths a case: `solve.under_read`'s BOUNDED pin (with its negative

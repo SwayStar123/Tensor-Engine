@@ -2069,3 +2069,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   for share < 1 a declared `DecayRun` (lr, wd, steps, coherent) picks the horizon or fixed-point reading, each with
   its size crossovers, or leaves wd undetermined in c; `param_groups` checks the run (`base_steps`) and the range.
   Share-1 groups unchanged on the whole grid. Radius anomaly diagnosed; loss-optimum validation; claim `decay_box`.
+- **Decay readings, review round (2026-11-24).** Each reading carries its own premises (the fixed point drops
+  `decay equilibrium`); `DecayRun.coherent` a bool, asserted for every group at every size; the step share read
+  against the parameter's own init (unled forwards, unequal tied uses undetermined); the range checked at render on the
+  actual share and recurrence; runs refused beside batch / duration schedules; the share measured on the shipped path
+  (MoE W_down a known miss); validation rerun through the engine's decision, reported descriptively.
