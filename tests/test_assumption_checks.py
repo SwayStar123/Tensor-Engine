@@ -268,6 +268,60 @@ PLANTED = {
 }
 
 
+# ----- sweep A: the checks split from labelled premises --------------------------------------------------------------
+from dataclasses import replace  # noqa: E402
+
+from tensor_engine.assumptions import (DECAY_STEP_STATIONARITY, MULTIPLIER_SCALE_BOUNDS,  # noqa: E402
+                                       RESONANT_BASE_CONSTANTS)
+from tensor_engine.graph import Graph  # noqa: E402
+
+
+def _routed_decay(**stepping):
+    """The MoE block at ``stepping``; its sites: every decayed parameter (`DECAY_STEP_STATIONARITY`) and the router
+    (`RESONANT_BASE_CONSTANTS`)."""
+    def read(monkeypatch):
+        model = replace(terms._shipped("route"), stepping=Stepping(**stepping))
+        decayed = {name for name, rule in model.rules.items() if DECAY_STEP_STATIONARITY in rule.assumes}
+        return premise_checks.decay_product(model), decayed | {"routed"}
+    return read
+
+
+def gained_mlp() -> Graph:
+    """Dense x -> W_in -> a learned per-feature gain -> tanh -> W_out."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    h = g.linear(g.input("x", d_in, encoding="dense"), n, "W_in")
+    g.loss(g.linear(g.act(g.gain(h, "gain", dims=(n,)), "tanh", name="h"), d_out, "W_out"))
+    return g
+
+
+def _zero_first_gain(model):
+    for key, p in model.params.items():
+        if key.rsplit("__", 1)[0] == "gain":
+            p.view(-1)[0] = 0.0
+
+
+def _gain(edit):
+    return lambda monkeypatch: (premise_checks.nonzero_multipliers(shipped(gained_mlp(), MLP, edit=edit)), {"gain"})
+
+
+PLANTED.update({
+    # lr wd = 1 exactly at the base build (ratios 1): no stationary decay, and the router's resonance
+    premise_checks.decay_product: (_routed_decay(base_lr=0.5, base_weight_decay=2.0),
+                                   _routed_decay(base_weight_decay=0.1), True),
+    premise_checks.nonzero_multipliers: (_gain(_zero_first_gain), _gain(None), True),
+})
+
+
+def test_decay_product_reads_stationarity_and_resonance_apart():
+    """lr wd > 1 breaks stationarity but is no resonance; no decay given leaves stationarity unmeasured, no resonance."""
+    model = terms._shipped("route")
+    large = premise_checks.decay_product(replace(model, stepping=Stepping(base_weight_decay=1e5))).outcomes
+    assert large.pop("routed") is Outcome.HELD and set(large.values()) == {Outcome.REFUTED}
+    none = premise_checks.decay_product(model).outcomes
+    assert none.pop("routed") is Outcome.HELD and set(none.values()) == {Outcome.UNMEASURED}
+
+
 # the checks no build feasible at test size can pass, and why (their clean control is None in `PLANTED`)
 FEASIBLE_RANK = 2 ** 14         # a 2^14 x 2^14 float64 gradient is 2 GiB
 NO_CLEAN_CASE = {
@@ -445,6 +499,24 @@ BINDINGS = {
 }
 
 
+# ----- sweep A: bindings of the checks split from labelled premises ------------------------------------------------
+
+def _stated_in_rules(model, name):
+    return {p for p, rule in model.rules.items() if any(s.name == name for s in rule.assumes)}
+
+
+def _routed_decayed():
+    return replace(terms._shipped("route"), stepping=Stepping(base_weight_decay=0.1))
+
+
+BINDINGS.update({
+    DECAY_STEP_STATIONARITY: (premise_checks.decay_product, _routed_decayed, _stated_in_rules),
+    RESONANT_BASE_CONSTANTS: (premise_checks.decay_product, _routed_decayed, _stated_by_rules),
+    MULTIPLIER_SCALE_BOUNDS: (premise_checks.nonzero_multipliers, lambda: shipped(gained_mlp(), MLP),
+                              _stated_by_rules),
+})
+
+
 def _name(premise) -> str:
     return premise if isinstance(premise, str) else premise.name
 
@@ -463,7 +535,7 @@ def _checked_statements() -> set[str]:
 
 
 def test_every_checked_statement_has_a_binding():
-    assert {_name(p) for p in BINDINGS} == _checked_statements() and len(BINDINGS) == 33
+    assert {_name(p) for p in BINDINGS} == _checked_statements() and len(BINDINGS) == 36
 
 
 @pytest.mark.parametrize("premise", BINDINGS, ids=_name)

@@ -344,8 +344,10 @@ ASSUMPTION_DISPOSITIONS = {
     "decay equilibrium on a scale-invariant weight": "decided, never stated (`Rule.decided`) — derived where the graph "
     "decides it: an exact one-parameter gauge "
     "and a one-pole linear step at fixed beta (`claims.DECAY_TANGENT_MOMENTUM`)",
-    "decay step stationarity": "conditional modelling assumption, not proved — a decayed weight's update size stays at "
-    "its derived scale through training, and 0 < lr wd < 1",
+    "decay step stationarity": "checked on the rendered param groups at the base constants "
+    "(`premise_checks.decay_product`) — 0 < lr wd < 1",
+    "decay step stationarity in training": "conditional modelling assumption, not proved — a decayed weight's update "
+    "size stays at its derived scale through training",
     "first-step coherence ratios": "conditional modelling assumption, not proved: ratio-of-expectations closures and "
     "the matrix Daleckii-Krein step of the first-step diagnostics",
     "write/erasure path noncancellation": "conditional modelling assumption — the two gradient paths are bounded "
@@ -744,8 +746,10 @@ ASSUMPTION_DISPOSITIONS = {
                            "bias after raw scores with an auxiliary loss on them, raw scores with that loss)"),
     "two-scale selection": ("conditional modelling assumption, not proved — p34 Theorem 8 (unverified) and its "
                             "hypotheses where never-selected rows stay at init; stated beside boundary avoidance"),
-    "resonant base constants": ("stated exclusion, not checked — the base constants avoid p25's codimension-one "
-                                "resonances (lr * lambda = 1, a resonant zero contrast, the stream collapse)"),
+    "resonant base constants": ("checked on the rendered param groups at the base constants "
+                                "(`premise_checks.decay_product`) — lr * lambda != 1 upstream of the ranked scores"),
+    "resonant trained constants": ("stated exclusion, not checked — the base constants avoid p25's codimension-one "
+                                   "trained resonances (a resonant zero contrast, the stream collapse)"),
     "router's own descent": ("conditional modelling assumption — the weights' change takes its exponents from the "
                              "router's per-position descent step; claims.ROUTE_WEIGHTS_SPLIT proves its consequence "
                              "for i.i.d. Gaussian values only"),
@@ -812,9 +816,12 @@ ASSUMPTION_DISPOSITIONS = {
     "unsplit routed update": ("conditional modelling approximation — an update without a derived coherent / own split "
                               "is summed aligned across the members, an upper bound with no derived approach rate"),
     "random forward independence": "conditional modelling assumption — parity does not prove weight-input independence or factorisation of joint second products",
-    "multiplier scale bounds": ("conditional modelling assumption — positive lower and finite upper bounds on "
-                                 "squared multipliers at their declared scale, uniform over entries and sizes; "
-                                 "a multiplier's RMS alone gives no attained product scale"),
+    "multiplier scale bounds": ("checked at init on the base build (`premise_checks.nonzero_multipliers`) — every "
+                                "multiplier entry nonzero and finite"),
+    "multiplier scale bounds along the axes": ("conditional modelling assumption — positive lower and finite upper "
+                                               "bounds on squared multipliers at their declared scale, uniform over "
+                                               "entries, sizes and steps; a multiplier's RMS alone gives no attained "
+                                               "product scale"),
     "contraction forward product law": ("conditional modelling assumption — contraction rows have independent "
                                         "sources given their common input; derived where the operands' own weights "
                                         "are random draws independent of their inputs and of the other operand"),

@@ -45,7 +45,8 @@ def _check_rests_on(loaded, derivation, rules):
     """The export lists exactly the Adam-sized derivation's statements then the decay's (Adam derives every decay)."""
     assert all(rule.weight_decay is not None for rule in rules.values())
     sized = eps_sized_for(derivation, ADAM).stated
-    assert loaded.derivation_rests_on == (*sized, DECAY_STEP_STATIONARITY, DECAY_EQUILIBRIUM)
+    assert loaded.derivation_rests_on == (*sized, DECAY_STEP_STATIONARITY, DECAY_STEP_STATIONARITY.remainder,
+                                          DECAY_EQUILIBRIUM)
 
 
 @pytest.mark.parametrize("graph", [_hand_graph(), _hand_graph(False)])

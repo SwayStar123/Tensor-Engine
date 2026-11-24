@@ -2069,3 +2069,83 @@ def exact_zero_products(model: ShippedModel | UserModule, *, seeds: int = 3, fir
     return _stepped_reading(model, ZERO_PRODUCTS.check, _param_premises(model.derivation, ZERO_PRODUCTS.check),
                             lambda _, copies: _zero_product_margin(copies), seeds=seeds, first_seed=first_seed,
                             dtype=dtype)
+
+
+# ----- sweep A: finite parts split from labelled premises -----------------------------------------------------------
+from .assumptions import DECAY_PRODUCT, DECAY_STEP_STATIONARITY, MULTIPLIER_SCALE_BOUNDS  # noqa: E402
+from .rules import ranked  # noqa: E402
+
+
+def _decay_failure(stated: Stated, group: dict) -> str | None:
+    """Why one copy's rendered ``group`` breaks ``stated`` on its executed keep = 1 - lr wd (None: it holds):
+    stationarity needs 0 < lr wd < 1 under decoupled decay, a resonance is keep exactly 0 there."""
+    product = group["lr"] * group["weight_decay"]
+    decoupled = bool(group["weight_decay"]) and not group["gradient_coupled_l2"]
+    if stated == DECAY_STEP_STATIONARITY:
+        return None if decoupled and 0 < product < 1 else f"lr wd = {product:g}, decoupled: {decoupled}"
+    return "lr wd = 1: keep 1 - lr wd is 0" if decoupled and 1 - product == 0 else None
+
+
+@checks(DECAY_PRODUCT)
+def decay_product(model: ShippedModel | UserModule, *, seed: int = 0) -> CheckReading:
+    """`DECAY_STEP_STATIONARITY` (per parameter whose rule states it) and `RESONANT_BASE_CONSTANTS` (per ranking op
+    stating it, on the parameters its ranked scores are computed from) read exactly on the param groups `model.step`
+    renders at ``model.stepping`` (`_decay_failure`). No base weight decay given leaves stationarity unmeasured and
+    a resonance absent. Exact: the rendered constants are what every step executes."""
+    d = model.derivation
+    by_rule = {name: found for name, rule in sorted(model.rules.items()) if (found := _of(rule.assumes, DECAY_PRODUCT))}
+    by_op = _op_premises(d, DECAY_PRODUCT)
+    reads = {**{name: [name] for name in by_rule},
+             **{op.output.name: sorted(upstream_params([ranked(op)]) & d.params.keys()) for op in by_op}}
+    premises = {**by_rule, **_named(by_op)}
+    stepped = model.step(sorted({name for names in reads.values() for name in names}), seed) if premises else {}
+    margins, unmeasured, failures = {}, {}, {}
+    for site, items in premises.items():
+        if DECAY_STEP_STATIONARITY in items and model.stepping.base_weight_decay is None:
+            unmeasured[site] = "no base weight decay given: the rendered groups apply none"
+            continue
+        copies = [found for name in reads[site] for found in ([stepped[name]] if isinstance(stepped[name], str)
+                                                              else stepped[name] or [NO_COPY])]
+        if not copies:
+            unmeasured[site] = "no trainable parameter computes its ranked scores"
+        elif why := next((c for c in copies if isinstance(c, str)), None):
+            unmeasured[site] = why
+        elif unstepped := next((c.label for c in copies if c.group is None), None):
+            unmeasured[site] = f"{unstepped}: in no param group"
+        else:
+            broken = [f"{c.label}: {why}" for c in copies for s in items if (why := _decay_failure(s, c.group))]
+            margins[site] = _exact(not broken)
+            if broken:
+                failures[site] = broken[0]
+    return CheckReading(DECAY_PRODUCT, premises, margins, unmeasured, failures=failures)
+
+
+def _vanishing_entry(multiplier: torch.Tensor) -> str | None:
+    """Why an executed multiplier breaks `MULTIPLIER_SCALE_BOUNDS` (None: every entry nonzero and finite)."""
+    if not multiplier.isfinite().all():
+        return f"{int((~multiplier.isfinite()).sum())} non-finite entries"
+    return f"{int((multiplier == 0).sum())} zero entries" if (multiplier == 0).any() else None
+
+
+@checks(MULTIPLIER_SCALE_BOUNDS.check)
+def nonzero_multipliers(model: ShippedModel | UserModule, *, seed: int = 0) -> CheckReading:
+    """`MULTIPLIER_SCALE_BOUNDS` read exactly at init on the base build: per op stating it, each execution's
+    entrywise multiplier (the op run on an all-ones input with its used parameter and context) nonzero and finite
+    (`_vanishing_entry`). A module's executions carry no used parameter or context: unmeasured. Other sizes and
+    steps are its remainder's."""
+    premises = _op_premises(model.derivation, MULTIPLIER_SCALE_BOUNDS.check)
+    executed = _executions(model, list(premises), seed) if premises else {}
+    margins, unmeasured, failures = {}, {}, {}
+    for op in premises:
+        name, runs = op.output.name, executed[op]
+        if isinstance(runs, str) or not runs:
+            unmeasured[name] = runs or "not executed"
+        elif any(ctx is None for _, _, ctx in runs):
+            unmeasured[name] = "its executions carry no used parameter or context: no multiplier is formed"
+        else:
+            broken = [why for xs, w, ctx in runs
+                      if (why := _vanishing_entry(of(op).run(op, [torch.ones_like(xs[0])], w, ctx)))]
+            margins[name] = _exact(not broken)
+            if broken:
+                failures[name] = broken[0]
+    return CheckReading(MULTIPLIER_SCALE_BOUNDS.check, _named(premises), margins, unmeasured, failures=failures)
