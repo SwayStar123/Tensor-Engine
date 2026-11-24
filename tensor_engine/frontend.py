@@ -849,11 +849,12 @@ class Traced:
         structure, contents = _forward_state(model)
         key = (tuple(sorted(scale.items())), structure)
         checked = self.checked.get(model)
-        if checked is not None and checked[0] == key and contents in (None, checked[1]):    # meta: no entries to change
-            return
-        if contents is None:
-            raise FrontendError("the target is on the meta device, where its forward cannot run: set it up (or run "
-                                "a setup step once) on a device that holds its tensors")
+        if checked is not None and checked[0] == key and all(None in pair or pair[0] == pair[1]
+                                                              for pair in zip(checked[1], contents)):
+            return       # a tensor moved to the meta device holds no entries to change
+        if None in contents or any(p.device.type == "meta" for p in model.parameters()):
+            raise FrontendError("the target has tensors on the meta device, where its forward cannot run: set it up "
+                                "(or run a setup step once) where it holds its tensors")
         isolated = _isolated(model)
         with _fixed_rng(0), torch.inference_mode(False), torch.enable_grad():   # grad mode as the probes traced
             inputs = self.forward.example(isolated)
@@ -871,7 +872,8 @@ class Traced:
         fold = check(self.forward.entries, target, streams, registered, refuse)
         try:       # the folds draw their own selections, outside any caller's chooser (e.g. `validate.HeldSelection`)
             with _fixed_rng(0), torch.inference_mode(False), torch.enable_grad(), ops.selection_chooser(None):
-                self._check_folds(isolated, gm, _placed(inputs, isolated), target, fold, scale)
+                self._check_folds(isolated, gm, _placed(inputs, isolated, self.forward.probes.dtype), target, fold,
+                                  scale)
         except FrontendError as error:
             refuse(str(error))
         self.checked[model] = (key, contents)
@@ -2081,6 +2083,12 @@ class Probes:
     pretrained: object
 
     @functools.cached_property
+    def dtype(self) -> torch.dtype | None:
+        """The base build's floating parameter dtype (None: none, or several)."""
+        dtypes = {p.dtype for p in self.models[0].parameters() if p.is_floating_point()}
+        return next(iter(dtypes)) if len(dtypes) == 1 else None
+
+    @functools.cached_property
     def stack_blocks(self) -> dict[str, str]:
         """Each stack's traced block."""
         return {prefix: next(name for name, _ in self.models[0].get_submodule(prefix).named_children()
@@ -2105,16 +2113,18 @@ class _FactorHook:
         return output * self.value
 
 
-def _placed(inputs: tuple, model: nn.Module) -> tuple:
-    """The example ``inputs`` on ``model``'s device, floating ones in its parameters' dtype (one each, if it has)."""
-    devices = {p.device for p in model.parameters()}
+def _placed(inputs: tuple, model: nn.Module, traced: torch.dtype | None) -> tuple:
+    """The example ``inputs`` on ``model``'s device, those in the probes' parameter dtype ``traced`` in its own (one
+    each, if it has)."""
+    tensors = list(itertools.chain(model.parameters(), model.buffers()))
+    devices = {t.device for t in tensors}
     dtypes = {p.dtype for p in model.parameters() if p.is_floating_point()}
     device, dtype = (next(iter(found)) if len(found) == 1 else None for found in (devices, dtypes))
 
     def place(value):
         if not isinstance(value, torch.Tensor):
             return value
-        return value.to(device=device or value.device, dtype=dtype if value.is_floating_point() and dtype else None)
+        return value.to(device=device or value.device, dtype=dtype if value.dtype == traced and dtype else None)
 
     return tuple(torch.utils._pytree.tree_map(place, list(inputs)))
 
@@ -2146,11 +2156,11 @@ def _isolated(model: nn.Module) -> nn.Module:
     return isolated
 
 
-def _state_digest(model: nn.Module, contents: bool = True) -> bytes:
+def _state_digest(model: nn.Module, contents: list | None = None) -> bytes:
     """Bytes equal for equal buffers and parameter dtypes, shapes and grad flags (parameter values aside)."""
     digest = hashlib.sha256()
     for name, buffer in model.named_buffers(remove_duplicate=False):
-        digest.update(repr((name, buffer.dtype, tuple(buffer.shape), contents and _tensor_bytes(buffer))).encode())
+        digest.update(repr((name, buffer.dtype, tuple(buffer.shape), _entries(buffer, contents))).encode())
     parameters = {original_parameter_name(name): (parameter.dtype, tuple(parameter.shape), parameter.requires_grad)
                   for name, parameter in model.named_parameters(remove_duplicate=False)}
     digest.update(repr(sorted(parameters.items())).encode())
@@ -2160,16 +2170,17 @@ def _state_digest(model: nn.Module, contents: bool = True) -> bytes:
 _MODULE_REGISTRIES = frozenset(vars(nn.Module())) - {"training", "_forward_hooks", "_forward_pre_hooks"}
 
 
-def _forward_state(model: nn.Module) -> tuple[bytes, bytes | None]:
+def _forward_state(model: nn.Module) -> tuple[bytes, tuple]:
     """``model``'s forward-relevant state: each module's class (its methods by code, constants and closure, and class
     attributes), attributes, hooks, buffers and parameter dtypes, shapes and grad flags, without setup's own
-    multipliers (`_isolated`); as its structure and its tensors' entries (None on the meta device, which holds none).
-    A state this cannot encode stably reads as changed."""
-    on_meta = any(t.device.type == "meta" for t in itertools.chain(model.parameters(), model.buffers()))
-    return _state(model, contents=False), None if on_meta else _state(model, contents=True)
+    multipliers (`_isolated`); as its structure and each tensor's entries (None for one on the meta device, which
+    holds none). A state this cannot encode stably reads as changed."""
+    entries = []
+    _state(model, entries)
+    return _state(model, None), tuple(entries)
 
 
-def _state(model: nn.Module, contents: bool) -> bytes:
+def _state(model: nn.Module, contents: list | None) -> bytes:
     digest = hashlib.sha256()
     for path, module in model.named_modules(remove_duplicate=False):
         if "parametrizations" in path.split("."):
@@ -2190,18 +2201,24 @@ def _state(model: nn.Module, contents: bool) -> bytes:
     return digest.digest()
 
 
-def _tensor_bytes(tensor: torch.Tensor) -> str:
-    """A digest of a strided tensor's entries; another's identity (reads as changed when it is replaced)."""
+def _entries(tensor: torch.Tensor, contents: list | None) -> None:
+    """Append ``tensor``'s entries' digest to ``contents`` (None on the meta device; an unreadable one's identity)."""
+    if contents is None:
+        return
+    if tensor.device.type == "meta":
+        contents.append(None)
+        return
     try:
         entries = tensor.detach().cpu().contiguous().reshape(-1).view(torch.uint8).numpy()
-    except (RuntimeError, TypeError, NotImplementedError):      # meta, sparse, quantized, a subclass
-        return f"unread {id(tensor)}"
-    return hashlib.sha256(entries.tobytes()).hexdigest()
+    except (RuntimeError, TypeError, NotImplementedError):      # sparse, quantized, a subclass
+        contents.append(f"unread {id(tensor)}")
+        return
+    contents.append(hashlib.sha256(entries.tobytes()).hexdigest())
 
 
-def _encoded(value, seen: frozenset = frozenset(), contents: bool = True):
-    """``value`` as nested builtins equal for equal states (`_forward_state`; tensors and arrays by their entries with
-    ``contents``, else by dtype and shape only)."""
+def _encoded(value, seen: frozenset = frozenset(), contents: list | None = None):
+    """``value`` as nested builtins equal for equal states (`_forward_state`; tensors and arrays by dtype and shape,
+    their entries' digests appended to ``contents``)."""
     if value is None or isinstance(value, (bool, int, float, complex, str, bytes, enum.Enum, torch.dtype,
                                            torch.device)):
         return type(value).__qualname__, repr(value)
@@ -2209,10 +2226,9 @@ def _encoded(value, seen: frozenset = frozenset(), contents: bool = True):
         return "cycle"
     seen = seen | {id(value)}
     if isinstance(value, torch.Tensor):
-        return "tensor", value.dtype, tuple(value.shape), _tensor_bytes(value) if contents else None
+        return "tensor", value.dtype, tuple(value.shape), _entries(value, contents)
     if isinstance(value, np.ndarray):
-        return "array", value.dtype.str, value.shape, (hashlib.sha256(np.ascontiguousarray(value).tobytes()).hexdigest()
-                                                       if contents else None)
+        return "array", value.dtype.str, value.shape, _entries(torch.from_numpy(np.ascontiguousarray(value)), contents)
     if isinstance(value, nn.Module):
         return "module", qualified(type(value))
     if isinstance(value, (tuple, list)):

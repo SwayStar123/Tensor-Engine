@@ -218,8 +218,12 @@ class Policy(nn.Module):
     ("module", r"norm: group_norm groups or eps differ between builds: \(4, 4, 4, 4\), \(1e-05, 1e-05, 1e-05, 1e-06\)"),
     ("buffer", r"mul: the target reads 0\.5, where the trace predicts 1 ")])
 def test_a_forward_changed_past_the_traced_widths_is_refused(change, match):
-    traced = trace(lambda width: Policy(width, change), lambda _: (torch.randn(2, 3, 8, 8),), (8, 16), {"x": "BCHW"})
-    _refused_unchanged(traced, *_rules(traced), Policy(128, change), {"width": 128}, match)
+    _refused_unchanged(*_rules_of(Policy, change), Policy(128, change), {"width": 128}, match)
+
+
+def _rules_of(kind, change):
+    traced = trace(lambda width: kind(width, change), lambda _: (torch.randn(2, 3, 8, 8),), (8, 16), {"x": "BCHW"})
+    return traced, *_rules(traced)
 
 
 class RoundedScale(nn.Module):
@@ -490,8 +494,18 @@ def test_a_class_attribute_changed_after_a_passing_setup_step_is_refused_by_the_
         Classy.GAIN = 1.0
 
 
-def test_a_target_first_set_up_on_the_meta_device_is_refused():
-    """Its forward cannot run there; once checked elsewhere, moving it to meta keeps the check (`test_hdit_jupiter`)."""
-    traced, derivation, rules = _denoiser(capped=False)
-    with pytest.raises(FrontendError, match="the target is on the meta device"):
-        _setup(traced, derivation, rules, Denoiser(256, capped=False).to("meta"), {"width": 256}, "param_groups")
+def test_a_target_on_the_meta_device_keeps_a_passing_check_and_is_refused_a_new_one():
+    """Its forward cannot run there: a target first set up there is refused; one checked elsewhere and moved there keeps
+    the check, unless a tensor it still holds changes."""
+    traced, derivation, rules = _rules_of(Policy, "none")
+    scale = {"width": 128}
+    with pytest.raises(FrontendError, match="the target has tensors on the meta device"):
+        _setup(traced, derivation, rules, Policy(128, "none").to("meta"), scale, "param_groups")
+    moved, partly = Policy(128, "none"), Policy(128, "none")
+    for model in (moved, partly):
+        traced.init_(model, rules, scale)
+    _setup(traced, derivation, rules, moved.to("meta"), scale, "param_groups")
+    partly.inp.to("meta")
+    partly.gain.fill_(0.5)
+    with pytest.raises(FrontendError, match="the target has tensors on the meta device"):
+        _setup(traced, derivation, rules, partly, scale, "param_groups")
