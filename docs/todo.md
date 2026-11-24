@@ -345,7 +345,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   part and P_eff) and gate every case by it.
 - **Theory-fuzzer follow-ups.** → `research/theory_fuzzer.md` "Open after task 77"; then validator V2 (V3, V5 fixed
   and V4 open in task 81). Fuzzer calibration: at 36fae2e the bands re-select as stored on the gate's own code
-  (0.16; the 0.49 / 0.54 of findings 2026-11-22 do not reproduce); with crossover ranges and null runs, (0.08, 0.09)
+  (0.16; the 0.49 / 0.54 of findings 2026-11-22 do not reproduce); with crossover ranges and null runs, (0.09, 0.09)
   and 0.14 (findings 2026-11-24).
   - the fuzzer skips exp's sub-Gaussian branch (a tanh precedes every on-range activation) until the gate reads its
     crossover.

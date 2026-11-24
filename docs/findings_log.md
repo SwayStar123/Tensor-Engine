@@ -3,6 +3,13 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-24 — On train v44 the understate band re-selects 0.09, not #432's 0.08
+
+`understate.reselect(CONFIRM_SPAN)` selects (0.09, 0.09) on the train (at 823cfae36 and 1ebb08ed7, two cloud runs);
+#432 selected 0.08 on its own branch, without the train's other changes to `validate`'s measurements (#434's pooled
+null rows among them; which one moves it is not bisected). `CONFIRMATION` is re-pinned to the selection; the over band
+is unchanged.
+
 ## 2026-11-24 — Metamorphic gap (d) is closed on master: a conv bias before BatchNorm stays unstepped through a double transpose
 
 On train v44 (master 36fae2e31 + #420) `cnn` / `identity_transpose2` finds no mismatch: the rewritten conv biases read
@@ -110,7 +117,7 @@ below their derived range (-0.015): Muon has no positions crossover. The same re
 ## 2026-11-24 — Paper-error audit corrections: several recorded "paper errors" were ours
 
 The source-quote audit (`results/paper_audit/AUDIT.md` on `cl-paper-audit`: 605 claims, 72 papers, arXiv TeX) is
-applied to `docs/papers/*` §9a, `tests/references.py`, `docs/research/complete_d_p.md` and `docs/findings.md`. Earlier
+applied to the paper references' §9a, `tests/references.py`, `docs/research/complete_d_p.md` and `docs/findings.md`. Earlier
 entries stay as written; read them through these corrections:
 - 2026-10-29 (Complete(d)P's ε ∝ √(D/B) "a paper error"): underived and in tension with the paper's own
   ε-matches-gradient principle, from holding every hyperparameter fixed as B and D grow together (cdp-ref-schedule_eps).

@@ -697,6 +697,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [On train v44 the understate band re-selects 0.09, not #432's 0.08](findings_log.md#2026-11-24--on-train-v44-the-understate-band-re-selects-009-not-432s-008)
 - [A shared target mean sets the collision P_eff at real batch sizes](findings_log.md#2026-11-24--a-shared-target-mean-sets-the-collision-p_eff-at-real-batch-sizes)
 - [A clamp's branch on untracked particle noise is stated, not refused; GDN arm (d) at B = 1 now reaches R3](findings_log.md#2026-11-24--a-clamps-branch-on-untracked-particle-noise-is-stated-not-refused-gdn-arm-d-at-b--1-now-reaches-r3)
 - [Paper-error audit corrections: several recorded "paper errors" were ours](findings_log.md#2026-11-24--paper-error-audit-corrections-several-recorded-paper-errors-were-ours)

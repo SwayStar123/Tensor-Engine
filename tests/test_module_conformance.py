@@ -21,7 +21,7 @@ from tensor_engine.graph import Graph
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.validate import (BASE_EPS, HeldSelection, ModuleConformance, _change, _corresponds,
                                     _ModuleRecorder, _module_measure, _node_layout, _node_positions, _rms,
-                                    expected_quantities, fired, measured, module_conformance, off)
+                                    expected_quantities, fired, measured, module_conformance, off, powered_seeds)
 from tensor_engine.model_zoo.torch_models import GPT
 from tensor_engine.primitives.keymask import keymask, objective
 
@@ -1397,7 +1397,7 @@ def _prenorm_case():
 def test_module_conformance_measures_a_pre_norm_stack_along_depth_from_two_blocks():
     traced, derivation, rules = _prenorm_case()
     checks = module_conformance(PreNormStack, PRENORM_EXAMPLE, traced, derivation, rules, ADAM,
-                                ratios={"depth": (2, 4, 8)}, seeds=8)
+                                ratios={"depth": (2, 4, 8)}, seeds=powered_seeds(9))    # the norm gain's pooled rows
     assert expected_quantities(traced.graph) <= measured(checks["depth"])
     assert off(checks["depth"], MODULE_SIZES) == []
 

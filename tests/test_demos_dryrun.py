@@ -942,7 +942,8 @@ def test_pair_at_depth_eight_matches_every_attention_block_by_role():
     """dense and gdn traced at depth 8 (two gdn patterns): dense's eight attention blocks and gdn's two (blocks 3 and
     7) share one role per projection, nothing of dense is a role only it has, and gdn's delta-rule projections are
     roles only gdn has."""
-    groups = {variant: predictions._variant(tiny(variant, depth=8))[1] for variant in ("dense", "gdn")}
+    cfgs = {variant: tiny(variant, depth=8) for variant in ("dense", "gdn")}
+    groups = {variant: predictions._variant(cfg, cfg)[1] for variant, cfg in cfgs.items()}     # its own run
     found = predictions._pair("dense", "gdn", groups)
     assert found["only_A"] == []
     wq = [role for role in found["shared"] if "blocks.0.mixer.wq.weight" in role["A"]]
