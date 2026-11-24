@@ -15,7 +15,8 @@ from tensor_engine.model_zoo import models as M
 from tensor_engine.torch_model import AxisRatios, GraphModel, Shape, loss_fn, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.validate import _inputs
-from tests.derivation_grid import BASE
+from tests.derivation_grid import BASE, BASE_BUILDS, GRAPHS
+from tests.known_misses import listed
 
 SEEDS = 8
 BLOCKS = (8, 16, 32, 64, 128)
@@ -93,9 +94,9 @@ def test_unmeasurable_parameters_are_the_listed_ones(deep):
     assert zero_init == set()
 
 
-def band(sl, rules):
+def band(sl, rules, axes=("depth",)):
     """The calibrated band (`BAND_SIGMAS`) from the share-1 groups' slope spread over seeds."""
-    spread = max(sl[n].std(ddof=1) for n, r in rules.items() if n in sl and derived_exponent(r) == 0)
+    spread = max(sl[n].std(ddof=1) for n, r in rules.items() if n in sl and derived_exponent(r, axes) == 0)
     assert spread > 0
     return BAND_SIGMAS * spread / np.sqrt(SEEDS)
 
@@ -122,3 +123,25 @@ def test_the_band_separates_the_derived_exponents(deep):
     for n, r in rules.items():
         if n in sl and derived_exponent(r) == 0:
             assert abs(sl[n].mean() + 0.5) > b, (n, sl[n].mean(), b)
+
+
+GRANULARITY = (1, 2, 4)
+STEP_SHARE_MISSES = listed("step share")
+
+
+def test_moe_expert_down_share_along_granularity():
+    """The MoE block's W_down share along granularity (derived min(1, granularity^-1/2 n^1/2): -1/2), band calibrated on
+    its share-1 groups' slope spread as above. A slope outside the band is a failure unless listed
+    (`tests/known_misses.py`), and a listed miss that is now inside the band fails."""
+    base, base_depth = BASE_BUILDS["moe"]
+    _, rules, measured = shares(GRAPHS["moe"](), base, base_depth, ("granularity",), GRANULARITY)
+    sl = slopes(measured, GRANULARITY)
+    b = band(sl, rules, ("granularity",))
+    derived = derived_exponent(rules["W_down"], ("granularity",))
+    assert derived == -0.5
+    missed = abs(sl["W_down"].mean() - derived) > b
+    key = ("moe", "W_down", "granularity")
+    assert missed == (key in STEP_SHARE_MISSES), (sl["W_down"].mean(), derived, b, key in STEP_SHARE_MISSES)
+    others = {n: sl[n].mean() for n, r in rules.items() if n in sl and n != "W_down"
+              and abs(sl[n].mean() - derived_exponent(r, ("granularity",))) > b}
+    assert not others, (b, others)

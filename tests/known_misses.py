@@ -51,6 +51,9 @@ _TIED_CAUSE = ("undiagnosed: not Adam's eps, the CLT reading or the graph's posi
                "each position's input like T^-1/2 down to an input-dim floor, a crossover the engine does not model")
 
 MISSES: tuple[Miss, ...] = (
+    Miss("step share", ("moe", "W_down", "granularity"), "slope -0.104 against derived -1/2 (band ±0.085, 8 seeds, granularity 1 .. 4)",
+         "undiagnosed (a one-step sign step may not test the routed member's steady-state share)",
+         "todo 'Decay readings (2026-11-24, `decay_reading`)'"),
     Miss("hyper depth tied offsets", "sum", "-0.00034 ± 0.000033 (held-out seed sets SETS .. 2 SETS - 1)",
          "the tied sum's last slope (L = 16 .. 32): " + SUBLEADING, SLOPES, Mean(-0.00034, 0.000033, 7)),
     Miss("muon rank k offsets", "K", "-0.050 ± 0.0070 (held-out seeds SETS .. 2 SETS - 1)",
