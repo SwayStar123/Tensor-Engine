@@ -27,6 +27,7 @@ from tests import test_gradient_checks as grad
 from tests import test_gradient_spectrum_check as spectrum
 from tests import test_init_uncorrelated_check as uncorrelated
 from tests import test_input_maps_check as maps
+from tests import test_nonnegative_terms_check as nonnegative
 from tests import test_norm_eps_dominance as eps
 from tests import test_structural_premise_checks as premises
 from tests import test_uncorrelated_terms_check as terms
@@ -203,6 +204,7 @@ PLANTED = {
     "uncorrelated_writes": (uncorrelated.aligned_writes, _random_writes, True),
     "uncorrelated_copy_gradients": (uncorrelated.tied_copies, _separated_copies, True),
     "uncorrelated_terms": (terms.tied_members, _routed, True),
+    "nonnegative_terms": (nonnegative.opposed_streams, nonnegative.copied_streams, True),
     "fixed_norm_group_entries": (_group(1), _group(2), True),
     "buffers_coincide": (_buffers(True), _buffers(False), True),
     "unreached_parameter": (_side(True), _side(False), True),

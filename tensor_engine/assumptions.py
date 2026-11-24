@@ -186,6 +186,7 @@ CHECKS = {"norm_eps_dominance": ("norm eps dominance",), "dense_gradient_support
           "uncorrelated_copy_gradients": ("uncorrelated copy gradients",),
           "uncorrelated_terms": ("uncorrelated depth sources", "uncorrelated selected members", "tap independence",
                                  "orthogonal mixed terms", "position-reduction initialization independence"),
+          "nonnegative_terms": ("non-negatively correlated mixed terms",),
           "use_positions": ("use positions",), "exact_zero_products": ("exact zero products",),
           "loss_invariant_parameter": ("loss-invariant parameter",),
           "fixed_norm_group_entries": ("fixed norm group entries",),
