@@ -8143,7 +8143,10 @@ def _backward(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScal
                                              _depth_sums(graph, ctx.assumptions, _branch_reads(graph)))
     stream_of = {op: graph.stream_of(op.output).name for op in graph.ops if _in_stream(op)}
     ignored = loss_ignored(graph)
-    cones = tuple(c for c in summed_cones(graph, ctx.assumptions)[0] if not c.reads & drop and _vanishing(fwd[c.source]))
+    # other seeds read other positions: only the loss's sweep keeps a source read at some positions at the max
+    summed = (summed_cones(graph, ctx.assumptions)[0] if seeds is None else
+              [c for c in entrywise_cones.cones(graph)[0].values() if not any(read in repeated for read in c.reads)])
+    cones = tuple(c for c in summed if not c.reads & drop and _vanishing(fwd[c.source]))
 
     def sweep(state, checking=True):
         target = ctx
@@ -8315,6 +8318,8 @@ def summed_cones(graph: Graph, a: Assumptions) -> tuple[tuple, tuple[Tensor, ...
     """The `entrywise_cones` the backward sweep reads summed, and the sources of those it keeps at the max: no order
     derived, or reads it sums otherwise (a block's repeated read, a tensor the loss reads at some positions only)."""
     found, undetermined = entrywise_cones.cones(graph)
+    if not found:
+        return (), undetermined
     repeated, positions = _repeated_reads(graph, a), position_reads(graph)
     kept = [c for c in found.values() if not any(read in repeated for read in c.reads) and positions[c.source] is None]
     return tuple(kept), (*undetermined, *(c.source for c in found.values() if c not in kept))

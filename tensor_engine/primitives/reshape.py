@@ -118,9 +118,11 @@ def _positions_from_positions(op) -> bool:
 
 def _position_extent(t: Tensor):
     """``t``'s position count (axis 1) as a count expression: a graph input's, a positions concat's recorded sum,
-    through position-wise ops; None where not recorded."""
+    through position-wise ops of one input or a stream's update (its stream input's count); None where not recorded
+    (another op's inputs may broadcast, its first not carrying the count)."""
     from . import of
-    while t.producer is not None and of(t.producer).position_map(t.producer).rows is not None:
+    while t.producer is not None and of(t.producer).position_map(t.producer).rows is not None and (
+            len(t.producer.inputs) == 1 or of(t.producer).stream_role is not None):
         t = t.producer.inputs[0]
     if t.producer is None:
         return ("input", t.name, 1)
@@ -201,10 +203,11 @@ class Reshape(Gather, Primitive):
             return super().read_positions(op, read)
         if not isinstance(index, slice):
             return [frozenset(picked) if read is None or read else frozenset()]
-        if read is None:        # every kept position: those past the extent clamped away, listed only where bounded
+        if read is None:        # every kept position: clamped to an exact extent, else listed only within the least
             extent = _position_extent(op.inputs[0])
             exact = None if extent is None else exact_count(extent)
             if exact is not None:
+                # the first `exact` from the start, or the last from the end (picked[-0:] would keep them all)
                 kept = picked[:exact] if picked.start >= 0 else picked[-exact:] if exact else range(0)
                 return [frozenset(p for p in kept if -exact <= p < exact)]
             least = 0 if extent is None else least_count(extent)

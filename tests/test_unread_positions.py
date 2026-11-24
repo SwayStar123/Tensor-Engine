@@ -115,3 +115,4 @@ def test_a_slice_the_extent_can_move_is_not_placed_and_none_is_listed(read, sele
                   None, {"x": "BTF"}, axes={"width": (32, 64), "depth": (1, 2)}).graph
     (op,) = [op for op in graph.ops if op.attrs.get("position_index") == (1, selector)]
     assert primitives.of(op).read_positions(op, reads) == placed
+

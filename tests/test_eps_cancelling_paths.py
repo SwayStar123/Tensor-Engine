@@ -104,5 +104,5 @@ def test_a_cone_the_sweep_does_not_sum_keeps_a_stated_upper_bound():
                         p *= (width / BASE) ** float(init[p_name])
                 model(torch.randn(BATCH, 5, 16, dtype=torch.float64)).mean().backward()
                 points.append((width, model.get_parameter(name).grad.pow(2).mean().sqrt().item()))
-        measured = slope(points)
+        measured = slope(points)        # a strict upper bound: above the measured gradient by more than the band
         assert measured < float(rules[name].eps.get("width")) - TOLERANCE, (name, rules[name].eps, measured)
