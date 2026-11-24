@@ -116,11 +116,14 @@ for _ in range(3):
 The base constants (`base_lr`, `base_eps`, ...) are the O(1) numbers the theory leaves open: tune them on a small
 model and reuse them at scale (section 3).
 
-`init_`, `apply_multipliers` and `param_groups` first check, without running it, that the target's forward is the traced
-graph at its scale (`Traced.check_forward`): the same FX operations, every literal argument, module configuration and
-scalar buffer on the power law its builds read (a number that is none over the builds, which the derivation never
-reads, is not compared), each stack block repeating the traced one. A target that is not (e.g. a
-gain capped past the traced widths) is refused before anything changes, naming the operation and both values.
+`init_`, `apply_multipliers` and `param_groups` first check that the target's forward is the traced graph at its
+scale (`Traced.check_forward`). The FX trace of a copy must run the same operations, wired the same way, and run every
+registered stack block exactly once. The target, folded to one block per stack (one fold per distinct block, each
+running that block on copies of its tensors), is then built with the probe builds, and every value the builder
+consumes (a scalar computed from shapes, a buffer's value, a dropout's rate as the primitive reads it, a module's
+mode) must continue the probes' power law. A target that is not (e.g. a gain capped past the traced widths) is refused
+before anything changes, naming the operation and both values. One example input is checked: a branch the forward
+takes only for other input shapes is not.
 
 ### 1. Export the coefficients
 

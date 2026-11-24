@@ -1,4 +1,6 @@
 """Setup on the target refuses a forward that is not the traced graph at the target's scale (`Traced.check_forward`)."""
+import copy
+
 import pytest
 import torch
 from torch import nn
@@ -24,19 +26,23 @@ def _setup(traced, derivation, rules, model, scale, step):
 
 
 def _refused_unchanged(traced, derivation, rules, model, scale, match):
-    """Every setup step refuses ``model`` and leaves its parameters, buffers, attributes, parametrizations and hooks,
-    and the caller's RNG, as they were."""
+    """Every setup step refuses ``model`` and leaves its parameters, buffers, attributes (names and plain values),
+    parametrizations and hooks, and the caller's RNG, as they were."""
     state = {name: value.clone() for name, value in model.state_dict().items()}
-    attributes = {name: set(vars(module)) for name, module in model.named_modules()}
+    attributes = {name: _plain(module) for name, module in model.named_modules()}
     rng = torch.get_rng_state()
     for step in SETUP:
         with pytest.raises(FrontendError, match=match):
             _setup(traced, derivation, rules, model, scale, step)
     assert torch.equal(torch.get_rng_state(), rng)
-    assert {name: set(vars(module)) for name, module in model.named_modules()} == attributes
+    assert {name: _plain(module) for name, module in model.named_modules()} == attributes
     assert model.state_dict().keys() == state.keys()
     assert all(torch.equal(model.state_dict()[name], value) for name, value in state.items())
     assert not any(module._forward_hooks or hasattr(module, "parametrizations") for module in model.modules())
+
+
+def _plain(module):
+    return {key: type(value) if key.startswith("_") else copy.deepcopy(value) for key, value in vars(module).items()}
 
 
 def _trains(traced, derivation, rules, model, scale):
@@ -80,7 +86,8 @@ def test_a_capped_gain_denoiser_is_refused_at_256_before_any_change():
     """Widths 16, 32 and 64 all read gain 1; at 256 the cap halves it."""
     traced, derivation, rules = _denoiser(capped=True)
     _refused_unchanged(traced, derivation, rules, Denoiser(256, capped=True), {"width": 256},
-                       r"mul \(_operator\.mul of head\) reads 0\.5 .*the trace predicts 1 from width = 16, 32, 64")
+                       r"mul: the target reads 0\.5, where the trace predicts 1 \(1\.0, 1\.0, 1\.0 at width = 16, 32, "
+                       r"64\)")
 
 
 class Block(nn.Module):
@@ -88,23 +95,30 @@ class Block(nn.Module):
         super().__init__()
         self.conv = nn.Conv2d(width, width, 3, padding=1)
         self.gain = gain
+        self.calls = 0
 
     def forward(self, h):
+        self.calls += 1
         return h + torch.relu(self.conv(h)) * self.gain
 
 
 class ResidualCNN(nn.Module):
-    """A residual vision stack whose blocks may scale their branch by the depth or by their layer."""
+    """A residual vision stack whose blocks may scale their branch by the depth or by their layer, or which may run its
+    first two blocks only ("short")."""
 
     def __init__(self, width, depth, policy):
         super().__init__()
-        gains = {"constant": [1.0] * depth, "depth": [min(1.0, 2 / depth)] * depth,
+        self.policy = policy
+        gains = {"constant": [1.0] * depth, "short": [1.0] * depth, "depth": [min(1.0, 2 / depth)] * depth,
                  "layer": [1.0 if layer < 2 else 0.5 for layer in range(depth)]}[policy]
         self.stem, self.head = nn.Conv2d(3, width, 3, padding=1), nn.Conv2d(width, 3, 3, padding=1)
         self.blocks = nn.Sequential(*(Block(width, gain) for gain in gains))
 
     def forward(self, x):
-        return self.head(self.blocks(self.stem(x)))
+        h = self.stem(x)
+        for block in self.blocks[:2] if self.policy == "short" else self.blocks:
+            h = block(h)
+        return self.head(h)
 
 
 def _residual(policy):
@@ -118,14 +132,16 @@ def test_a_residual_cnn_reaches_optimizer_setup_at_depth_4():
     _trains(traced, derivation, rules, ResidualCNN(64, 4, "constant"), {"width": 64, "depth": 4})
 
 
-@pytest.mark.parametrize("policy, block", [("depth", 0), ("layer", 2)])
-def test_a_residual_cnn_whose_blocks_scale_unlike_the_traced_block_is_refused(policy, block):
-    """Depths 1 and 2 build blocks with gain 1: past them a depth-capped branch halves in every block, a layer-capped
-    one from the third block on."""
+@pytest.mark.parametrize("policy, match", [
+    ("depth", r"mul: the target reads 0\.5, where the trace predicts 1 "),
+    ("layer", r"mul: the target \(with block '2' of stack 'blocks'\) reads 0\.5, where the trace predicts 1 "),
+    ("short", r"stack 'blocks' registers blocks \['2', '3'\] its forward never runs")])
+def test_a_residual_cnn_whose_blocks_run_unlike_the_traced_block_is_refused(policy, match):
+    """Depths 1 and 2 build and run blocks with gain 1: past them a depth-capped branch halves in every block, a
+    layer-capped one from the third block on, and a short forward skips the blocks past the second. A refusal leaves
+    the blocks' call counts as they were."""
     traced, derivation, rules = _residual(policy)
-    suffix = f"_{block}" if block else ""
-    _refused_unchanged(traced, derivation, rules, ResidualCNN(64, 4, policy), {"width": 64, "depth": 4},
-                       rf"mul{suffix} \(_operator\.mul of relu{suffix}\) reads 0\.5 .*the trace predicts 1 ")
+    _refused_unchanged(traced, derivation, rules, ResidualCNN(64, 4, policy), {"width": 64, "depth": 4}, match)
 
 
 class Shared(nn.Module):
@@ -195,8 +211,8 @@ class Policy(nn.Module):
 
 @pytest.mark.parametrize("change, match", [
     ("operation", r"tanh \(torch\.tanh of norm\) runs where the trace has relu \(torch\.relu of norm\)"),
-    ("module", r"norm \(norm of inp\) reads 1e-06 .*the trace predicts 1e-05"),
-    ("buffer", r"gain \(gain\) reads 0\.5 .*the trace predicts 1 ")])
+    ("module", r"norm: group_norm groups or eps differ between builds: \(4, 4, 4, 4\), \(1e-05, 1e-05, 1e-05, 1e-06\)"),
+    ("buffer", r"mul: the target reads 0\.5, where the trace predicts 1 ")])
 def test_a_forward_changed_past_the_traced_widths_is_refused(change, match):
     traced = trace(lambda width: Policy(width, change), lambda _: (torch.randn(2, 3, 8, 8),), (8, 16), {"x": "BCHW"})
     _refused_unchanged(traced, *_rules(traced), Policy(128, change), {"width": 128}, match)
@@ -231,7 +247,7 @@ def test_a_rounded_extent_does_not_excuse_a_changed_power_of_it():
     """A target clamping the hidden extent in its scale (unclamped where traced) reads 100^-1/2, not 106^-1/2."""
     traced, derivation, rules = _rounded()
     _refused_unchanged(traced, derivation, rules, RoundedScale(40, clamp=100), {"width": 40},
-                       r"mul \(_operator\.mul of relu_1\) reads 0\.1 .* the trace predicts 0\.0970")
+                       r"mul: the target reads 0\.1, where the trace predicts 0\.0970143 ")
 
 
 class EncoderDecoder(nn.Module):
@@ -268,3 +284,102 @@ def test_a_later_block_reads_another_stack_at_its_last_block(skip):
                            r"\(_operator\.add of decoder_stem, add\)")
     else:
         _trains(traced, derivation, rules, model, scale)
+
+
+def test_a_forward_changed_after_a_passing_setup_step_is_refused_by_the_next():
+    """A check that passed is not reused once the target's forward reads another gain."""
+    traced, derivation, rules = _denoiser(capped=False)
+    model, scale = Denoiser(256, capped=False), {"width": 256}
+    traced.init_(model, rules, scale)
+    model.output_gain = 0.5
+    for step in SETUP[1:]:
+        with pytest.raises(FrontendError, match=r"mul: the target reads 0\.5, where the trace predicts 1 "):
+            _setup(traced, derivation, rules, model, scale, step)
+
+
+class Consumed(nn.Module):
+    """An MLP whose output gain is read from a hidden extent or a one-entry buffer, or whose hidden dropout rate is set
+    by a policy: each the same law at the traced widths, a policy may change it past them."""
+
+    def __init__(self, width, reading, policy):
+        super().__init__()
+        self.inp, self.head = nn.Linear(8, width), nn.Linear(width, 8)
+        late = policy == "capped" and width > 64
+        self.register_buffer("gain", torch.tensor([0.5 if reading == "buffer" and late else 1.0]))
+        self.drop = nn.Dropout(0.5 if late else 1 / (width + 1))
+        self.reading = reading
+
+    def forward(self, x):
+        h = torch.relu(self.inp(x))
+        if self.reading == "extent":
+            return self.head(h) * (1 + h.shape[-1] // 128)
+        if self.reading == "buffer":
+            return self.head(h) * self.gain
+        return self.head(self.drop(h))
+
+
+@pytest.mark.parametrize("reading, policy, match", [
+    ("extent", "capped", r"mul: the target reads 3\.0, where the trace predicts 1 "),
+    ("buffer", "capped", r"mul: the target reads 0\.5, where the trace predicts 1 "),
+    ("dropout", "capped", r"drop: the target reads 1\.0, where the trace predicts 0\.0625 "),
+    ("dropout", "law", None)])
+def test_a_value_the_builder_consumes_is_checked_at_the_target(reading, policy, match):
+    """A gain computed from a shape (1 + width // 128), read from a one-entry buffer, and a training dropout's rate,
+    read as sqrt(p / (1 - p)), width^-1/2 when p = 1 / (width + 1): each is checked as the builder reads it."""
+    traced = trace(lambda width: Consumed(width, reading, policy), lambda _: (torch.randn(4, 8),), (16, 32),
+                   {"x": "BF"})
+    derivation, rules = _rules(traced)
+    model, scale = Consumed(256, reading, policy), {"width": 256}
+    if match is None:
+        for step in SETUP:
+            _setup(traced, derivation, rules, model, scale, step)
+    else:
+        _refused_unchanged(traced, derivation, rules, model, scale, match)
+
+
+class Normed(nn.Module):
+    """A convolution stack with a batch norm and per-block dropouts at ``rates``: the first two blocks' and the later
+    ones'."""
+
+    def __init__(self, width, depth, rates):
+        super().__init__()
+        self.inp, self.head = nn.Conv2d(3, width, 3, padding=1), nn.Conv2d(width, 3, 3, padding=1)
+        self.norm = nn.BatchNorm2d(width)
+        self.drops = nn.ModuleList(Dropped(width, rates[layer >= 2]) for layer in range(depth))
+
+    def forward(self, x):
+        h = self.norm(self.inp(x))
+        for block in self.drops:
+            h = block(h)
+        return self.head(h)
+
+
+class Dropped(nn.Module):
+    def __init__(self, width, rate):
+        super().__init__()
+        self.conv, self.drop = nn.Conv2d(width, width, 3, padding=1), nn.Dropout(rate)
+
+    def forward(self, h):
+        return h + self.drop(torch.relu(self.conv(h)))
+
+
+def _normed(mode, rates):
+    traced = trace(lambda width, depth: Normed(width, depth, rates).train(mode == "train"),
+                   lambda _: (torch.randn(2, 3, 8, 8),), None, {"x": "BCHW"},
+                   axes={"width": (8, 16), "depth": (1, 2)})
+    return traced, *_rules(traced)
+
+
+def test_a_batch_norm_target_in_another_mode_than_traced_is_refused():
+    """The trace's builds use batch statistics; the target in eval mode uses running ones."""
+    traced, derivation, rules = _normed("train", (0.0, 0.0))
+    _refused_unchanged(traced, derivation, rules, Normed(32, 4, (0.0, 0.0)).eval(), {"width": 32, "depth": 4},
+                       r"norm: BatchNorm2d uses batch statistics in some builds only")
+
+
+def test_eval_mode_dropout_rates_are_not_read():
+    """In eval mode every dropout is the identity: the later blocks' other rates are consumed by no reading."""
+    traced, derivation, rules = _normed("eval", (0.1, 0.3))
+    model = Normed(32, 4, (0.1, 0.3)).eval()
+    for step in SETUP:
+        _setup(traced, derivation, rules, model, {"width": 32, "depth": 4}, step)

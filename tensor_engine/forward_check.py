@@ -1,11 +1,10 @@
 """The target module's forward checked against the traced graph at the target's scale, before setup changes it.
 
-`trace` records each build's FX operations (`entries`) and, per literal number they read, the exponents its builds
-follow (`TracedForward`). At setup the target is FX-traced once more (no forward pass), folded to one block per stack,
-and must run the same operations, read every number on its traced law at the target's scale (a number that is no power
-law over the builds, e.g. inside a timestep feature map, is read by no derivation step and not compared), and repeat
-its stacks' first block in every later one. A module call reads its configuration and a scalar buffer its value as
-arguments.
+`trace` records the base build's FX operations (`entries`). At setup the target is FX-traced once more: it must run
+the same operations, wired the same way, run every block it registers exactly once and repeat its stacks' first
+block in every later one (`check`). The values the trace's builder consumes are then compared on the target folded
+to one block per stack (`Fold`; `Traced.check_forward` appends each distinct fold to the builder as a build whose
+readings must continue the probes' power laws, `Law`).
 """
 from __future__ import annotations
 
@@ -81,7 +80,7 @@ class Rounded:
 
 @dataclass(frozen=True)
 class Law:
-    """A literal number's value in each build (base first), the exponent per axis the trace read from them, and the
+    """A quantity's value in each probe build (base first), the exponent per axis the builder read from them, and the
     axes along which it is a power of a rounded extent."""
     values: tuple
     exponents: Mapping[str, Fraction]
@@ -90,9 +89,14 @@ class Law:
     def scale(self, point: Mapping[str, float], base: Mapping[str, float]) -> float:
         return math.prod((point[axis] / base[axis]) ** float(e) for axis, e in self.exponents.items())
 
+    def predicted(self, points: list[Mapping[str, float]], target: Mapping[str, float]) -> float:
+        return self.values[0] * self.scale(target, points[0])
+
     def holds(self, actual, points: list[Mapping[str, float]], target: Mapping[str, float]) -> bool:
         """Whether ``actual`` continues the law at ``target`` (integers within one rounding, else to 1e-6, the trace's
         reading tolerance, up to a rounded extent's rounding)."""
+        if isinstance(actual, bool) or not isinstance(actual, numbers.Real):
+            return False
         scales = [self.scale(point, points[0]) for point in (*points, target)]
         if all(isinstance(v, numbers.Integral) for v in self.values):
             return float(actual).is_integer() and rounds_power_law((*self.values, actual), scales)
@@ -104,18 +108,23 @@ class Law:
 
 @dataclass(frozen=True)
 class TracedForward:
-    """The base build's operations, each number's `Law`, the builds' axis values (base first), and how to bind a
-    target: its ``example`` inputs and the trace's ``use_export``."""
+    """The base build's operations, the builder's inputs from the probe builds (`Probes`, kept unconsumed), and how to
+    bind a target: its ``example`` inputs and the trace's ``use_export``."""
     entries: tuple[Entry, ...]
-    laws: tuple[tuple[Law | None, ...], ...]      # None: no power law over the builds, not compared
-    points: tuple[Mapping[str, float], ...]
+    probes: Any
     example: Callable[[nn.Module], tuple]
     use_export: bool
 
-    @property
-    def axes(self) -> set[str]:
-        """The axes some number's law reads."""
-        return {axis for laws in self.laws for law in laws if law is not None for axis in law.exponents}
+
+@dataclass(frozen=True)
+class Fold:
+    """The target's operations on the traced graph: ``position`` maps each to its base-build entry; ``blocks`` lists
+    each stack's executed blocks in order, ``members`` each block's operations and ``streams`` each block's stream
+    input (indices into the target's operations)."""
+    position: Mapping[int, int]
+    blocks: Mapping[str, tuple[str, ...]]
+    members: Mapping[tuple[str, str], tuple[int, ...]]
+    streams: Mapping[tuple[str, str], int]
 
 
 def _qualified(value) -> str:
@@ -173,19 +182,6 @@ def entries(gm: fx.GraphModule, block_of: Callable, rename: Callable[[str], str]
     return out
 
 
-def traced_forward(builds: list[list[Entry]], points: list[Mapping[str, float]],
-                   read: Callable[[str, tuple], Law | None], example, use_export: bool) -> TracedForward:
-    """The base build's operations with each number's law (``read``: from its node's name and value in each build)."""
-    base = builds[0]
-    for build in builds[1:]:
-        differ = next((b for b, e in zip(base, build) if (b.op, b.target, b.form) != (e.op, e.target, e.form)), None)
-        if differ is not None or len(build) != len(base):
-            raise FrontendError(f"the builds trace to different operations at {(differ or base[-1]).described()}")
-    laws = tuple(tuple(read(entry.name, values) for values in zip(*(build[k].numbers for build in builds)))
-                 for k, entry in enumerate(base))
-    return TracedForward(tuple(base), laws, tuple(points), example, use_export)
-
-
 def _relative(form, encode: Callable[[Ref], Ref]):
     if isinstance(form, Ref):
         return encode(form)
@@ -210,30 +206,32 @@ def _same_block(first, other, stream: tuple[Ref, Ref]) -> bool:
     return first == other
 
 
-def check(forward: TracedForward, target: list[Entry], streams: Mapping[tuple[str, str], int],
-          scale: Mapping[str, float]) -> None:
-    """Raise unless ``target`` (`entries` of the target module; ``streams``: each block's stream input, by index) is
-    the traced forward at ``scale``."""
-    def refuse(problem: str):
-        raise FrontendError(f"at {dict(scale)}, the target's forward is not the traced graph: {problem}; {REMEDY}")
-
+def check(base: tuple[Entry, ...], target: list[Entry], streams: Mapping[tuple[str, str], int],
+          registered: Mapping[str, tuple[str, ...]], refuse: Callable[[str], None]) -> Fold:
+    """``target`` (`entries` of the target module; ``streams``: each block's stream input, by index; ``registered``:
+    each stack's blocks) folded onto the base build's operations ``base``; ``refuse`` where it is not the traced
+    graph."""
     members: dict[tuple[str, str], list[int]] = {}
     for k, entry in enumerate(target):
         if entry.block is not None:
             members.setdefault(entry.block, []).append(k)
+    for stack, blocks in registered.items():
+        idle = sorted(set(blocks) - {block for s, block in members if s == stack})
+        if idle:
+            refuse(f"stack {stack!r} registers blocks {idle} its forward never runs")
     first_block: dict[str, list[int]] = {}
     counterpart: dict[int, int] = {}             # a later block's operation -> its stack's first block's
     for (stack, block), indices in members.items():
         first = first_block.setdefault(stack, indices)
         if len(indices) != len(first):
             refuse(f"block {block!r} of stack {stack!r} runs {len(indices)} operations, its first block "
-                   f"{len(first)}")
+                   f"{len(first)}: each block runs once and repeats the first")
         counterpart.update((k, f) for k, f in zip(indices, first) if k != f)
     kept = [k for k in range(len(target)) if k not in counterpart]
     folded = {k: position for position, k in enumerate(kept)}
     folded.update((k, folded[f]) for k, f in counterpart.items())
-    if len(kept) != len(forward.entries):
-        refuse(f"it runs {len(kept)} operations outside its stacks' later blocks, the trace {len(forward.entries)}")
+    if len(kept) != len(base):
+        refuse(f"it runs {len(kept)} operations outside its stacks' later blocks, the trace {len(base)}")
 
     position = {k: i for indices in members.values() for i, k in enumerate(indices)}     # index in its block
     order = {block: sum(b[0] == block[0] for b in list(members)[:i]) for i, block in enumerate(members)}
@@ -247,7 +245,6 @@ def check(forward: TracedForward, target: list[Entry], streams: Mapping[tuple[st
         return Ref("out", folded[ref.index])
 
     last = {block[0]: block for block in members}     # each stack's last block
-    points = list(forward.points)
     entered: dict[str, Ref] = {}       # per stack, where a later block's stream comes from
 
     def wired(stack, stream: tuple[Ref | None, Ref | None]) -> bool:
@@ -258,7 +255,7 @@ def check(forward: TracedForward, target: list[Entry], streams: Mapping[tuple[st
             and entered.setdefault(stack, stream[1]) == stream[1]
 
     for k, entry in enumerate(target):
-        base = forward.entries[folded[k]]
+        expected = base[folded[k]]
         stack = entry.block and entry.block[0]
         if k in counterpart:
             first = target[counterpart[k]]
@@ -268,16 +265,15 @@ def check(forward: TracedForward, target: list[Entry], streams: Mapping[tuple[st
                                                         _relative(entry.form, lambda ref: block_ref(entry.block, ref)),
                                                         stream)
         else:
-            same = _relative(entry.form, lambda ref: Ref("node", folded[ref.index])) == base.form
+            same = _relative(entry.form, lambda ref: Ref("node", folded[ref.index])) == expected.form
         # a read of another stack must be of its last block
         same = same and all((read := target[r].block) is None or read[0] == stack or read == last[read[0]]
                             for r in _reads(entry.form))
-        if not same or (entry.op, entry.target, stack) != (base.op, base.target, base.block and base.block[0]):
-            refuse(f"{entry.described()} runs where the trace has {base.described()}")
-        for slot, (actual, law) in enumerate(zip(entry.numbers, forward.laws[folded[k]])):
-            if law is not None and not law.holds(actual, points, scale):
-                traced = "; ".join(f"{axis} = {', '.join(f'{v:g}' for v in sorted({p[axis] for p in forward.points}))}"
-                                   for axis in forward.points[0])
-                predicted = law.values[0] * law.scale(scale, forward.points[0])
-                refuse(f"{entry.described()} reads {actual!r} (number {slot + 1} of its arguments and configuration), "
-                       f"where the trace predicts {predicted:.6g} from {traced}")
+        if not same or (entry.op, entry.target, stack) != (expected.op, expected.target,
+                                                           expected.block and expected.block[0]):
+            refuse(f"{entry.described()} runs where the trace has {expected.described()}")
+    blocks: dict[str, list[str]] = {}
+    for stack, block in members:
+        blocks.setdefault(stack, []).append(block)
+    return Fold(folded, {stack: tuple(names) for stack, names in blocks.items()},
+                {block: tuple(indices) for block, indices in members.items()}, dict(streams))
