@@ -175,19 +175,36 @@ GATES = {
     "logsigmoid": lambda g: F.logsigmoid(g),
     "neg_softplus": lambda g: -F.softplus(-g),
     "clamp_tensor": lambda g: torch.clamp(g, min=torch.zeros_like(g)),
+    "clamp_unit": lambda g: torch.clamp(g, -1.0, 1.0),          # hardtanh's default bounds
+    "hardtanh_default": lambda g: F.hardtanh(g),
+    "clamp_low": lambda g: torch.clamp(g, -2.0, 1.0),
+    "hardtanh_min": lambda g: F.hardtanh(g, -2.0),
+    "clamp_high": lambda g: torch.clamp(g, -1.0, 3.0),
+    "hardtanh_max": lambda g: F.hardtanh(g, max_val=3.0),
+    "hardtanh_inplace": lambda g: F.hardtanh(g, -1.0, 1.0, True),
+    "hardtanh_inplace_keyword": lambda g: F.hardtanh(g, inplace=True),
+    "hardtanh_": lambda g: F.hardtanh_(g),
+    "hardtanh_module": nn.Hardtanh(inplace=True),
+    "clamp_": lambda g: g.clamp_(-1.0, 1.0),
+    "torch_clamp_": lambda g: torch.clamp_(g, -1.0, 1.0),
+    "clip_": lambda g: g.clip_(min=-2.0, max=3.0),
+    "clamp_min_": lambda g: g.clamp_min_(0.5),
+    "clamp_max_": lambda g: g.clamp_max_(0.5),
+    "clamp_read": lambda g: g.clamp_(-1.0, 1.0) + g,           # the write seen by another reader of g
+    "hardtanh_read": lambda g: F.hardtanh(g, -1.0, 1.0, True) + g,
 }
 
 
 class Gated(nn.Module):
     def __init__(self, width, form):
         super().__init__()
-        self.form = form
+        self.map = GATES[form]
         self.inp = nn.Linear(FEATURES, width, bias=False)
         self.gate = nn.Linear(FEATURES, width, bias=False)
         self.out = nn.Linear(width, 2, bias=False)
 
     def forward(self, x):
-        return self.out(self.inp(x) * GATES[self.form](self.gate(x)))
+        return self.out(self.inp(x) * self.map(self.gate(x)))
 
 
 # ----- a clamp of token ids: a fixed relabel of ids, the identity on ids inside the vocabulary ----------------------

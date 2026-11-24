@@ -15,13 +15,24 @@ def tokens_example(_model):
 # ----- GNN: a Linear on [h, relu(h)] written blockwise, its weight split along its input features --------------------
 
 def _halves(weight, h, spelling):
+    n = h.shape[-1]
     if spelling == "split":
-        return weight.split(h.shape[-1], dim=1)
+        return weight.split(n, dim=1)
     if spelling == "torch.split":
-        return torch.split(weight, [h.shape[-1], h.shape[-1]], 1)
+        return torch.split(weight, [n, n], 1)
     if spelling == "chunk":
         return weight.chunk(2, dim=-1)
-    return weight.tensor_split(2, dim=1)
+    if spelling == "empty_start":          # unread empty pieces at the start, middle and end
+        _, a, b = weight.tensor_split([0, n], dim=1)
+    elif spelling == "empty_middle":
+        a, _, b = weight.tensor_split([n, n], dim=1)
+    elif spelling == "empty_end":
+        a, b, _ = weight.tensor_split([n, 2 * n], dim=1)
+    elif spelling == "empty_split_size":
+        a, _, b = weight.split([n, 0, n], dim=1)
+    else:
+        return weight.tensor_split(2, dim=1)
+    return a, b
 
 
 class Pair(nn.Module):
@@ -38,6 +49,14 @@ class Pair(nn.Module):
         h = self.enc(u)
         if self.spelling == "cat":
             return self.head(self.pair(torch.cat([h, torch.relu(h)], -1)))
+        if self.spelling == "empty_read":     # the empty piece of columns [0, 0) read against no features of h
+            empty, w_a, w_b = self.pair.weight.tensor_split([0, h.shape[-1]], dim=1)
+            return self.head(F.linear(h, w_a, self.pair.bias) + F.linear(torch.relu(h), w_b)
+                             + F.linear(h[..., :0], empty))
+        if self.spelling == "uneven":         # three chunks of 2n columns: their extents are no power law of n
+            ws = self.pair.weight.chunk(3, dim=1)
+            xs = torch.cat([h, torch.relu(h)], -1).chunk(3, -1)
+            return self.head(sum(F.linear(x, w) for x, w in zip(xs, ws)) + self.pair.bias)
         w_a, w_b = _halves(self.pair.weight, h, self.spelling)
         return self.head(F.linear(h, w_a, self.pair.bias) + F.linear(torch.relu(h), w_b))
 

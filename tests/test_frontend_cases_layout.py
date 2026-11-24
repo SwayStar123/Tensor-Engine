@@ -1,5 +1,7 @@
 """Constructs on a recorded physical layout, or with a shape read as an argument, trace to the rules of the equivalent
 form the frontend already traced (`tests/frontend_cases_layout.py`), or are refused with their reason."""
+import re
+
 import pytest
 
 from tensor_engine import ADAM, derive_for, trace
@@ -68,9 +70,26 @@ def test_a_norm_shape_read_from_the_input_is_the_norm_module(kind):
 
 
 @pytest.mark.parametrize("kind", ["causal", "window"])
-@pytest.mark.parametrize("form", ["masked_fill", "where", "lowest"])
+@pytest.mark.parametrize("form", ["masked_fill", "where", "lowest", "lowest_where"])
 def test_a_fixed_mask_filled_into_the_scores_is_sdpas_mask(form, kind):
+    """The dtype's lowest value fills as -inf does wherever a row keeps a visible key (exp underflows to 0)."""
     assert rendered(derived("masked", form, kind)) == rendered(derived("masked", "sdpa", kind))
+
+
+@pytest.mark.parametrize("form", ["masked_fill", "where", "lowest", "lowest_where", "sdpa"])
+def test_a_mask_leaving_a_query_no_key_is_refused_whatever_its_fill(form):
+    """A row filled entirely with -inf softmaxes to NaN, one filled with the lowest value to uniform weights: the
+    refusal keeps the finite fill exact."""
+    with pytest.raises(FrontendError, match="attention mask leaves query row 0 with no visible source key"):
+        derived("masked", form, "first_row_masked")
+
+
+@pytest.mark.parametrize("form, reason", [
+    ("large_negative", re.escape("read only by softmaxes over their last (key) axis (fills [-1000000000.0]")),
+    ("masked_fill_", "unsupported op masked_fill_")])
+def test_a_finite_or_in_place_score_fill_is_refused(form, reason):
+    with pytest.raises(FrontendError, match=reason):
+        derived("masked", form, "causal")
 
 
 def test_a_minus_infinity_fill_read_by_exp_is_refused_by_its_reason():

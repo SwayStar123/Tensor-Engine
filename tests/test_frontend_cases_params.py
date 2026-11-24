@@ -24,11 +24,22 @@ def derived(cls, option=None, value=None):
     return derive_for(traced(cls, **({} if option is None else {option: value})).graph, ADAM)
 
 
-@pytest.mark.parametrize("spelling", ["split", "torch.split", "chunk", "tensor_split"])
+@pytest.mark.parametrize("spelling", ["split", "torch.split", "chunk", "tensor_split", "empty_start", "empty_middle",
+                                      "empty_end", "empty_split_size"])
 def test_a_weight_split_along_its_inputs_is_the_linear_on_the_concatenation(spelling):
     """Each piece of ``pair.weight.split(...)`` is the indexing view of its columns: the blockwise sum derives the rules
-    of the Linear on [h, relu(h)]."""
+    of the Linear on [h, relu(h)], with an unread empty piece anywhere among them."""
     assert rendered(derived(Pair, "spelling", spelling)) == rendered(derived(Pair))
+
+
+@pytest.mark.parametrize("spelling, reason", [
+    ("empty_read", re.escape("piece 0 of a parameter's tensor_split is empty along dim 1; an empty parameter view has "
+                             "no rule")),
+    ("uneven", "parameter view of 'pair.weight' has scaling-axis-dependent selector")])
+def test_a_weight_piece_without_a_power_law_extent_is_refused(spelling, reason):
+    """An empty piece (once read as all of the weight), and uneven chunks (22, 22, 20 columns of 64; 43, 43, 42 of 128)."""
+    with pytest.raises(FrontendError, match=reason):
+        traced(Pair, spelling=spelling)
 
 
 def test_a_per_head_parameter_repeated_over_its_channels_is_its_broadcast_over_the_heads():
