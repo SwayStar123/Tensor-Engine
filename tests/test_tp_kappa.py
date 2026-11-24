@@ -70,6 +70,41 @@ def test_a_ratio_pairs_kappas_unbounded_by_their_own_bounds():
     assert "does not halve per doubling" in kappa.ratio(source, kappa.Unbounded("detector", tailed)).reason
 
 
+def test_the_ratio_estimate_is_the_paired_2v_value_and_its_monte_carlo_se_without_the_bound():
+    """`estimate` on replicas whose 2V ratio is 1/2 (b scaled by 2, shared draws): its value and se are `ratio`'s where
+    the bound holds, the delta method's se recomputed here from per-replica Richardson ratios (exact for a ratio of
+    linear combinations of means, to first order); a target the bound refuses (a not bounded away from 0) still gets an
+    estimate; a non-positive paired stencil mean is undetermined."""
+    gen = torch.Generator().manual_seed(1)
+    shared = 1 + 0.3 * torch.randn(24, 1, generator=gen, dtype=torch.float64)
+
+    def side(scale_b: float, noise_a: float = 0.02, mean_a: float = 1.0) -> torch.Tensor:
+        blocks = []
+        for factor in (2.5, 1.5, 1.0):
+            a = mean_a + noise_a * torch.randn(24, 2, generator=gen, dtype=torch.float64)
+            b = scale_b * factor * (1 + 0.02 * torch.randn(24, 2, generator=gen, dtype=torch.float64))
+            blocks.append(torch.stack((a[:, 0], b[:, 0], a[:, 1], b[:, 1]), 1) * shared)
+        return torch.cat(blocks, 1)
+    source, target = _estimate(side(1.0)), _estimate(side(2.0))
+    found, bounded = kappa.estimate(source, target), kappa.ratio(source, target)
+    assert (found.value, found.se) == pytest.approx((bounded.value, bounded.se), rel=1e-12)
+    m = torch.cat((source.replicas, target.replicas), 1)
+    mean = m.mean(0)
+
+    def richardson(x, at):
+        return (4 * x[at + 3] / x[at + 2] - x[at + 1] / x[at]) / 3
+    value = richardson(mean, 8) / richardson(mean, 20)
+    grad = torch.autograd.functional.jacobian(lambda x: richardson(x, 8) / richardson(x, 20), mean)
+    assert found.value == pytest.approx(value.item(), rel=1e-12) and found.value == pytest.approx(0.5, abs=0.02)
+    assert found.se == pytest.approx(((m - mean) @ grad).std().item() / math.sqrt(24), rel=1e-12)
+    vanishing = _estimate(side(2.0, noise_a=1.0, mean_a=0.6))
+    assert "not bounded away from 0" in kappa.ratio(source, vanishing).reason
+    loose = kappa.estimate(source, kappa.Unbounded("own bound", vanishing))
+    assert isinstance(loose, kappa.Estimate) and loose.se > found.se
+    negative = _estimate(side(2.0, mean_a=-1.0))
+    assert "no quadratic optimum" in kappa.estimate(source, negative).reason
+
+
 def test_a_keyed_stream_draws_a_shared_parameter_alike_whatever_precedes_it():
     """Common random numbers: a parameter's init is drawn from its own stream at the run's seed, so a model with an
     extra parameter traced before it draws it identically; another seed does not."""

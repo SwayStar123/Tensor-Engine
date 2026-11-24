@@ -13,7 +13,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from scipy import stats
+from scipy import optimize, stats
 import torch
 import torch.nn.functional as F
 
@@ -572,7 +572,7 @@ def test_arm_d_reads_a_finished_run_without_its_loss_as_an_error_and_a_diverged_
     pair = _export(scale=2.0)
     monkeypatch.setattr(arm_d, "inputs", lambda: {"gdn": pair})
     rows = [{**plan.config(variant, "engine", plan.PROXY, lr, 1), plan.LOSS: (lr + 9) ** 2} for variant in ("dense", "gdn")
-            for lr in plan.registered([], variant, "engine", plan.PROXY)]
+            for lr in plan.registered([], variant, "engine", plan.PROXY)] + _anchor("gdn", -9.0)
     first = plan.arm_d_config("dense", -9.0, {pair["stepped"]["dense"][0]: plan.ARM_D_SCAN[0]}, 1)
     lost = rows + [{**first, "finished": True}]
     for call in (lambda: plan.arm_d_plan(lost, pair), lambda: analyze.arm_d_verdicts(lost)):
@@ -978,33 +978,42 @@ def test_graph_model_holds_every_block_of_an_untraced_depth():
     assert sorted(p.numel() for p in model.parameters()) == sorted(p.numel() for p in arms.construct(cfg).parameters())
 
 
-def _match(name, kappa, exposure=1.0):
-    return {"name": name, "kappa": kappa, "why": None, "exposure": exposure}
+def _match(name, ratio, exposure=1.0, relative_se=1e-3):
+    """A match whose paired κ_g/κ_h estimate is ``ratio`` (None: undetermined) with standard error
+    ``relative_se`` · ratio; per-side κ unread context."""
+    if ratio is None:
+        return {"name": name, "kappa": None, "se": None, "why": "first-step constants refused: an L2 norm",
+                "exposure": exposure, "ratio": None, "ratio_se": None,
+                "ratio_why": "target kappa: first-step constants refused: an L2 norm"}
+    return {"name": name, "kappa": 1.0, "se": 0.1, "why": None, "exposure": exposure, "ratio": ratio,
+            "ratio_se": relative_se * ratio, "ratio_why": None}
 
 
-def _export(exposure=1.0, scale=1.0, **engine_arm):
+def _export(exposure=1.0, scale=1.0, relative_se=1e-3, **engine_arm):
     """A synthetic arm (d) export (`arm_d`'s module doc) of the pair dense → gdn: a matched group, the two factors of a
-    composed map matched to one A group, a gated, an unmatched and an undetermined one; κ ratios scaled by ``scale``."""
+    composed map matched to one A group, a gated, an unmatched and an undetermined one; κ ratios scaled by ``scale``,
+    each with standard error ``relative_se`` · ratio."""
     def group(kappa, matches, share="1", gates=(), unmatched=None, why=None):
-        return {"kappa": kappa, "why": why, "matches": matches, "share": share, "gates": list(gates),
+        return {"kappa": kappa, "se": None, "why": why, "matches": matches, "share": share, "gates": list(gates),
                 "unmatched": unmatched}
-    groups = {"w1": group(2.0, [_match("w1", 2.0 * scale, exposure)]),
-              "f_down": group(1.0, [_match("a", 2.0 * scale)], share="1/2"),
-              "f_up": group(1.0 / scale, [_match("a", 2.0 * scale)], share="1/2"),
+    groups = {"w1": group(2.0, [_match("w1", scale, exposure, relative_se)]),
+              "f_down": group(1.0, [_match("a", 2.0 * scale, relative_se=relative_se)], share="1/2"),
+              "f_up": group(1.0 / scale, [_match("a", 2.0 * scale**2, relative_se=relative_se)], share="1/2"),
               "gate": group(1.0, [_match("gate", 2.0)], gates=["w1"]),
               "new": group(1.0, [], unmatched="no candidate"),
-              "odd": group(None, [_match("odd", 1.0)], why="first-step constants refused: an L2 norm")}
-    return {"A": "dense", "B": "gdn", "engine_arm": {"dense": None, "gdn": None, **engine_arm},
+              "odd": group(None, [_match("odd", None)], why="first-step constants refused: an L2 norm")}
+    return {"A": "dense", "B": "gdn", "replicas": 12, "engine_arm": {"dense": None, "gdn": None, **engine_arm},
             "stepped": {"dense": ["w1", "a", "gate", "odd"], "gdn": list(groups)}, "groups": groups}
 
 
 def test_arm_d_conversion_follows_the_export():
-    """c_B,h = s_h Σ_g c*_A,g (κ_g/κ_h)(e_h/e_g)^(1/(α̂+1)) on the converted groups; U = gated, unmatched and κ
-    undetermined; b at the match's optimum, an unmatched group at A's; e_h/e_g ≠ 1 refused without α̂."""
+    """c_B,h = s_h Σ_g c*_A,g (κ_g/κ_h)(e_h/e_g)^(1/(α̂+1)) on the converted groups, κ_g/κ_h the paired estimate; U =
+    gated, unmatched and κ ratio undetermined; b at the match's optimum, an unmatched group at A's; e_h/e_g ≠ 1 refused
+    without α̂."""
     pair = _export(scale=2.0)
     optima = {"w1": -8.0, "a": -9.0, "gate": -10.0, "odd": -7.0}
     assert {h: kind for h, (kind, _) in arm_d.unconverted(pair).items()} == {
-        "gate": "gated", "new": "unmatched", "odd": "κ undetermined"}
+        "gate": "gated", "new": "unmatched", "odd": "κ ratio undetermined"}
     expected = {"w1": -8.0 + 1.0, "f_down": math.log2(0.5 * 2.0**-9 * 4.0), "f_up": math.log2(0.5 * 2.0**-9 * 4.0 * 2.0)}
     assert arm_d.conversion(pair, optima) == pytest.approx(expected)
     zero = {"w1": -8.0, "f_down": -9.0, "f_up": -9.0, "gate": -10.0, "new": -8.5, "odd": -7.0}
@@ -1017,13 +1026,117 @@ def test_arm_d_conversion_follows_the_export():
     assert any("needs α̂" in why for why in arm_d.blockers(routed, 3))
 
 
+def test_arm_d_conversion_applies_the_paired_ratio_not_the_per_side_kappas_quotient():
+    pair = _export(scale=2.0)
+    pair["groups"]["w1"] = {**pair["groups"]["w1"], "kappa": 2.0,
+                            "matches": [{**_match("w1", 1.25), "kappa": 3.0}]}    # κ_g/κ_h 1.5
+    assert arm_d.conversion(pair, {"w1": -8.0, "a": -9.0})["w1"] == pytest.approx(-8.0 + math.log2(1.25))
+
+
+def _anchor(variant, centre, noise=0.02):
+    """``variant``'s Engine fixed seeds on the proxy's registered grid, LOSS (lr − centre)² plus per-run noise: the
+    curvature `plan.curvature_interval` reads."""
+    return [{**plan.config(variant, "engine", plan.PROXY, lr, seed),
+             plan.LOSS: (lr - centre) ** 2 + random.Random(f"{lr} {seed}").gauss(0, noise)}
+            for lr in plan.registered([], variant, "engine", plan.PROXY) for seed in plan.fixed_seeds("engine")]
+
+
+def _relative_se(half_width):
+    """The relative se whose `arm_d.half_width` (2 SE band, octaves) is ``half_width``: tanh(w ln 2) / SES."""
+    return math.tanh(half_width * math.log(2)) / arm_d.SES
+
+
+def test_arm_d_half_width_is_the_estimated_bands_and_replicas_scale_its_se_as_one_over_root_r():
+    """The band r ± 2 SE in log₂ about r; the plug-in count R at which the se scaled by √(12/R) fits τ, R − 1 not; a
+    band reaching 0 is infinitely wide."""
+    match = _match("w1", 3.0, relative_se=0.05)
+    assert arm_d.half_width(match) == pytest.approx(math.log2(1.1 / 0.9) / 2)
+    tau = 0.05
+    needed = arm_d.replicas(match, 12, tau)
+    def width(n):
+        return arm_d.half_width({**match, "ratio_se": match["ratio_se"] * math.sqrt(12 / n)})
+    assert width(needed) <= tau < width(needed - 1)
+    assert arm_d.half_width(_match("w1", 3.0, relative_se=0.5)) == math.inf
+
+
+def test_arm_d_blockers_from_the_runs_shrink_tau_by_the_curvatures_bounds():
+    """τ = (h/2)√(κ_lcb/κ_ucb) from B's fixed seeds (the t interval of their second differences, recomputed here); a
+    pair the export's upper limit passes is blocked at it, named as an estimate; no positive κ_lcb blocks with no
+    budget."""
+    pair = _export(scale=2.0, relative_se=_relative_se(arm_d.RADIUS * 0.97))
+    rows = [{**plan.config(variant, "engine", plan.PROXY, lr, 1), plan.LOSS: (lr + 9) ** 2}
+            for variant in ("dense", "gdn") for lr in plan.registered([], variant, "engine", plan.PROXY)]
+    rows += _anchor("gdn", -9.0)
+    found = plan.losses(rows, "gdn", "engine", plan.PROXY)
+    draws = [(found[-9.5, s] - 2 * found[-9.0, s] + found[-8.5, s]) / verdicts.STEP**2
+             for s in plan.fixed_seeds("engine")]
+    spread = stats.t.isf(verdicts.LEVEL, len(draws) - 1) * np.std(draws, ddof=1) / math.sqrt(len(draws))
+    lcb, ucb = np.mean(draws) - spread, np.mean(draws) + spread
+    assert plan.curvature_interval(rows, "gdn") == pytest.approx((lcb, ucb))
+    assert arm_d.blockers(pair, 3) == []
+    blocked, tau = plan.arm_d_blockers(rows, pair)
+    assert tau == pytest.approx(verdicts.STEP / 2 * math.sqrt(lcb / ucb)) and tau < arm_d.RADIUS
+    assert len(blocked) == 1 and blocked[0].startswith(
+        f"κ ratio estimate wider than the loss budget: τ = {tau:.3g} octave at 12 replicas (estimated, not certified: ")
+    assert plan.arm_d_blockers(rows, _export(scale=2.0)) == ([], tau)
+    flat = [{**row, plan.LOSS: 1.0} if row["seed"] != 1 else row for row in rows]
+    assert plan.arm_d_blockers(flat, pair) == (
+        ["no loss budget: gdn's Engine curvature has no positive lower bound at the proxy"], None)
+
+
+def _worst_regret(tau, curvatures, budget):
+    """The largest Σ k_h y_h²/2 − budget over the log box |y_h| ≤ ``tau`` octaves (a convex form, so a corner) and over
+    the curvature allocations given (each summing to κ)."""
+    corners = np.array(np.meshgrid(*[[-tau, tau]] * curvatures.shape[1])).reshape(curvatures.shape[1], -1)
+    return float(np.max(curvatures @ corners**2 / 2)) - budget
+
+
+def test_arm_d_radius_is_the_largest_log_box_inside_the_regret_budget():
+    """τ against a numerical solve of the quadratic-in-log regret region: Δ = κh²/8 (`verdicts.tolerance`) with the
+    three groups' curvatures any split of κ (the vertices and random splits), so τ = h/2 whatever κ; a box just wider
+    breaks the budget."""
+    kappa = 3.7
+    budget = verdicts.tolerance(kappa)
+    splits = np.vstack([np.eye(3), np.random.default_rng(3).dirichlet(np.ones(3), size=50)]) * kappa
+    solved = optimize.brentq(lambda t: _worst_regret(t, splits, budget), 1e-6, 2.0, xtol=1e-14)
+    assert arm_d.radius(budget, kappa) == pytest.approx(solved, rel=1e-9)
+    assert arm_d.RADIUS == pytest.approx(solved, rel=1e-9) == verdicts.STEP / 2    # κ cancels
+    assert _worst_regret(solved * (1 + 1e-6), splits, budget) > 0
+    with pytest.raises(ValueError, match="no radius"):
+        arm_d.radius(0.0, 1.0)
+
+
+def test_arm_d_tolerance_passes_inside_tau_and_blocks_outside_naming_the_replica_count():
+    """A converted ratio passes iff its estimated band's log half-width is within τ: just inside passes, just outside
+    blocks with `arm_d.replicas`' count; a smaller τ blocks what the export's upper limit passes; a blocked tolerance
+    is reported beside a refused α̂."""
+    inside = _export(scale=2.0, relative_se=_relative_se(arm_d.RADIUS * (1 - 1e-9)))
+    assert all(found["within"] for found in arm_d.tolerance(inside).values())
+    assert arm_d.blockers(inside, 3) == []
+    tau = arm_d.RADIUS * 0.9
+    assert arm_d.blockers(inside, 3, tau=tau)[0].startswith(f"κ ratio estimate wider than the loss budget: τ = {tau:.3g}")
+    outside = _export(scale=2.0, relative_se=_relative_se(arm_d.RADIUS * (1 + 1e-6)))
+    found = arm_d.tolerance(outside)
+    assert sorted(found) == ["f_down", "f_up", "w1"] and not any(g["within"] for g in found.values())
+    (blocked,) = arm_d.blockers(outside, 3)
+    assert blocked.startswith(f"κ ratio estimate wider than the loss budget: τ = {arm_d.RADIUS:.3g} octave (the "
+                              "export's upper limit) at 12 replicas (estimated, not certified: ")
+    needed = arm_d.replicas(outside["groups"]["w1"]["matches"][0], 12, arm_d.RADIUS)
+    assert found["w1"]["replicas"] == needed == 13
+    assert f"w1 ±{found['w1']['half_width']:.3g} octave, ~{needed} replicas would fit it (plug-in)" in blocked
+    routed = _export(exposure=0.25, scale=2.0, relative_se=0.3)
+    reasons = arm_d.blockers(routed, 3)
+    assert len(reasons) == 2 and reasons[0].startswith("κ ratio estimate wider") and "needs α̂" in reasons[1]
+
+
 def test_arm_d_power_is_the_paired_t_tests_rejection_rate():
-    """`arm_d.power` against the stated model drawn: per seed d0 − b ~ N(−κ Σ m²/2, 2σ²), σ = r κ h², the one-sided t
-    test at `verdicts.LEVEL` with seeds − 1 df; within 4 Monte Carlo SEs."""
+    """`arm_d.power` against the stated model drawn: per seed d0 − b ~ N(−κ max m²/2, 2σ²) (Σ_C k_h ≤ κ, all on the
+    farthest moved group), σ = r κ h², the one-sided t test at `verdicts.LEVEL` with seeds − 1 df; within 4 Monte Carlo
+    SEs."""
     pair, seeds, r, draws = _export(scale=2.0), 3, 5.0, 20000
     expected = arm_d.power(pair, seeds, r=r)
     assert 0.2 < expected < 0.8
-    gain = sum(m * m for m in arm_d.moves(pair).values()) / 2
+    gain = max(m * m for m in arm_d.moves(pair).values()) / 2
     sigma = r * verdicts.STEP**2
     d = np.random.default_rng(5).normal(-gain, math.sqrt(2) * sigma, size=(draws, seeds))
     t = d.mean(axis=1) / (d.std(axis=1, ddof=1) / math.sqrt(seeds))
@@ -1092,6 +1205,7 @@ def test_arm_d_phase_scans_each_group_in_turn_then_runs_b_and_reads_the_rule(mon
 
     rows = [{**plan.config(variant, "engine", plan.PROXY, lr, 1), plan.LOSS: (lr - centre) ** 2} for variant in truth
             for lr in plan.registered([], variant, "engine", plan.PROXY)]    # phase P's seed 1: the proxy optima
+    rows += _anchor("gdn", centre)    # B's curvature bounds: the tolerance's τ
     rounds = 0
     while configs := plan.phase_configs("D", rows)[0]:
         rows += [{**c, plan.LOSS: loss(c)} for c in configs]
@@ -1124,13 +1238,14 @@ def test_arm_d_cost_counts_the_runs_and_waits_for_each_scan_step(monkeypatch):
 @pytest.mark.parametrize("name", list(plan.PAIRS))
 def test_every_hybrid_pair_is_held_back_by_kappas_readout_refusal(name):
     """The export holds arm (d) back on each dense → hybrid pair: both engine arms run, but the TP limit's kappa refuses
-    every group for its shared readout's particle bias (`tp.kappa`), so no group converts and phase D notes the pair with
-    no runs."""
+    every group for its shared readout's particle bias (`tp.kappa`), so no paired ratio is estimated, no group converts
+    and phase D notes the pair with no runs."""
     pair = arm_d.inputs()[name]
     assert (pair["A"], pair["B"]) == plan.PAIRS[name] and pair["engine_arm"] == dict.fromkeys(plan.PAIRS[name])
     (route,) = {group["why"] for group in pair["groups"].values()}
     assert "`KAPPA_PARTICLE_BIAS`" in route
-    assert {detail for kind, detail in arm_d.unconverted(pair).values() if kind == "κ undetermined"} == {route}
+    assert {detail for kind, detail in arm_d.unconverted(pair).values() if kind == "κ ratio undetermined"} == {
+        f"source kappa: {route}"}
     assert arm_d.conversion(pair, dict.fromkeys(pair["stepped"][pair["A"]], -9.0)) == {}
     blocked = arm_d.blockers(pair, len(plan.ARM_D_SEEDS))
     assert len(blocked) == 1 and blocked[0].startswith("no group is converted") and route in blocked[0]

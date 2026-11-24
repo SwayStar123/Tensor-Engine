@@ -3,10 +3,12 @@
 zero-shot values, the detectability precondition, the per-group vertex fit, and the pass / fail / void verdict with its
 secondary rule. Nothing here reads the live engine.
 
-A pair's export: ``A``, ``B``; ``engine_arm`` {variant: refusal or None}; ``stepped`` {variant: stepped groups in graph
-order}; ``groups`` {B group: {"kappa", "why" (None, or why κ is undetermined), "matches": [{"name", "kappa", "why",
-"exposure" (e_h/e_g)}], "share", "gates", "unmatched", ...}}. Log2 lrs are absolute: a group's base lr times its
-multiplier.
+A pair's export: ``A``, ``B``; ``replicas`` (the first steps' R); ``engine_arm`` {variant: refusal or None};
+``stepped`` {variant: stepped groups in graph order}; ``groups`` {B group: {"kappa", "se", "why" (None, or why κ is
+undetermined), "matches": [{"name", "kappa", "se", "why", "exposure" (e_h/e_g), "ratio", "ratio_se" (κ_g/κ_h paired
+over the shared replicas and its Monte Carlo standard error, `tp.kappa.estimate`: an estimate, not certified),
+"ratio_why" (None, or why the ratio is undetermined)}], "share", "gates", "unmatched", ...}}. Per-side κ is context
+only: the conversion applies the paired ratio. Log2 lrs are absolute: a group's base lr times its multiplier.
 """
 from __future__ import annotations
 
@@ -26,6 +28,28 @@ INPUTS = Path(__file__).with_name("arm_d_inputs.json")
 # counts and budget"), so a pair this rejects is vacuous at any noise the release plans for
 FAVOURABLE_R = 0.05
 SES = 2    # the release rule's band: 2 standard errors
+TOLERANCE_STATED = (
+    "κ estimated, not certified: each ratio's band is its 2V value ± SES Monte Carlo standard errors (approximate, "
+    "normal); the width limit's particle bias, the step term and the delta method's second-order bias are neither "
+    "bounded nor included, so the band can miss the width-limit ratio by more than its width",
+    "budget Δ = κ_lcb h²/8 (`verdicts.tolerance`) and Σ_C k_h ≤ κ_ucb, B's global-lr curvature bounds "
+    "(`plan.curvature_interval`, each one-sided at `verdicts.LEVEL`): τ = (h/2)√(κ_lcb/κ_ucb); from the export alone "
+    "τ = h/2, an upper limit",
+    "Σ_C k_h ≤ the global-lr curvature: no cross-term between groups in log constants and every group convex",
+    "exact centres: A's fitted optima and Theorem S land on B's optima",
+)
+
+
+def radius(budget, curvature):
+    """τ in octaves: the largest common log₂ error of the converted groups' constants whose regret Σ_C k_h y_h²/2 stays
+    within ``budget`` (nats) given Σ_C k_h ≤ ``curvature`` (nats per octave²); (h/2)√(κ_lcb/κ_ucb) for the budget
+    `verdicts.tolerance`(κ_lcb) and curvature κ_ucb (P306)."""
+    if not (budget > 0 and curvature > 0):
+        raise ValueError(f"no radius: budget {budget} and curvature {curvature} must be positive")
+    return math.sqrt(2 * budget / curvature)
+
+
+RADIUS = radius(verdicts.tolerance(1.0), 1.0)    # κ_lcb = κ_ucb, the upper limit: κ cancels, τ = h/2
 
 
 def inputs():
@@ -35,18 +59,23 @@ def inputs():
 
 def unconverted(pair):
     """U: {B's stepped group: (why the conversion leaves it at its zero-shot value, detail)}: "unmatched", "gated",
-    or "κ undetermined" on either side."""
+    or "κ ratio undetermined" for a match."""
     out = {}
     for h in pair["stepped"][pair["B"]]:
         group = pair["groups"][h]
-        undetermined = [entry["why"] for entry in (group, *group["matches"]) if entry["why"] is not None]
+        undetermined = [m["ratio_why"] for m in group["matches"] if m["ratio_why"] is not None]
         if group["unmatched"] is not None:
             out[h] = ("unmatched", group["unmatched"])
         elif group["gates"]:
             out[h] = ("gated", ", ".join(group["gates"]))
         elif undetermined:
-            out[h] = ("κ undetermined", undetermined[0])
+            out[h] = ("κ ratio undetermined", undetermined[0])
     return out
+
+
+def _converted(pair):
+    skipped = unconverted(pair)
+    return [h for h in pair["stepped"][pair["B"]] if h not in skipped]
 
 
 def _exposure_power(exposure, alpha):
@@ -59,15 +88,12 @@ def _exposure_power(exposure, alpha):
 
 
 def conversion(pair, optima, alpha=None):
-    """{converted B group h: log2 c_B,h}, c_B,h = s_h Σ_g c*_A,g (κ_g/κ_h)(e_h/e_g)^(1/(α̂+1)) over h's matches g
-    (``optima``: A's {group: log2 c*_A,g}); U is left out."""
-    skipped = unconverted(pair)
+    """{converted B group h: log2 c_B,h}, c_B,h = s_h Σ_g c*_A,g (κ_g/κ_h)(e_h/e_g)^(1/(α̂+1)) over h's matches g,
+    κ_g/κ_h the paired ratio's estimate (``optima``: A's {group: log2 c*_A,g}); U is left out."""
     out = {}
-    for h in pair["stepped"][pair["B"]]:
-        if h in skipped:
-            continue
+    for h in _converted(pair):
         group = pair["groups"][h]
-        total = sum(2.0 ** optima[m["name"]] * m["kappa"] / group["kappa"] * _exposure_power(m["exposure"], alpha)
+        total = sum(2.0 ** optima[m["name"]] * m["ratio"] * _exposure_power(m["exposure"], alpha)
                     for m in group["matches"])
         out[h] = math.log2(float(Fraction(group["share"])) * total)
     return out
@@ -94,30 +120,73 @@ def moves(pair, alpha=None):
 
 def power(pair, seeds, alpha=None, r=FAVOURABLE_R):
     """The power of a one-sided paired t test (`verdicts.LEVEL`, ``seeds`` − 1 df) to see d0 below b when the
-    conversion is right, at noise ratio r = σ/(κh²) (h = `verdicts.STEP`): quadratic loss in log2 lr with every converted
-    group's curvature the global κ (stated: read as an upper bound on each), so the gain is κ Σ m_h²/2 over the
-    `moves` m_h, against a paired sd √2σ (seed pairing cancels the common shift)."""
-    gain = sum(m * m for m in moves(pair, alpha).values()) / (2 * math.sqrt(2) * r * verdicts.STEP**2)
+    conversion is right, at noise ratio r = σ/(κh²) (h = `verdicts.STEP`): quadratic loss in log2 lr with Σ_C k_h ≤ κ
+    (`TOLERANCE_STATED`), whose largest gain over the `moves` m_h is κ max_h m_h²/2 (the whole sum on the farthest
+    moved): a pair this rejects is vacuous whatever the split. Against a paired sd √2σ (seed pairing cancels the common
+    shift)."""
+    gain = max(m * m for m in moves(pair, alpha).values()) / (2 * math.sqrt(2) * r * verdicts.STEP**2)
     df = seeds - 1
     return float(stats.nct.sf(stats.t.isf(verdicts.LEVEL, df), df, gain * math.sqrt(seeds)))
 
 
-def blockers(pair, seeds, alpha=None):
-    """Why the pair cannot fire (empty: it can): an engine arm refuses, no group is converted, the conversion needs α̂,
-    or it is vacuous (`power` below `verdicts.POWER` at ``seeds`` seeds)."""
+def half_width(match):
+    """The estimated band's log₂ half-width, log₂((r + SES se)/(r − SES se))/2 about the ratio r (inf where the band
+    reaches 0)."""
+    low, high = match["ratio"] - SES * match["ratio_se"], match["ratio"] + SES * match["ratio_se"]
+    return math.log2(high / low) / 2 if low > 0 else math.inf
+
+
+def replicas(match, runs, tau):
+    """The replica count at which `half_width` fits τ, the se scaled as 1/√R from its ``runs`` replicas: R ≥
+    runs (SES se / (r tanh(τ ln 2)))². A plug-in design from the export, not a guarantee."""
+    return math.ceil(runs * (SES * match["ratio_se"] / (match["ratio"] * math.tanh(tau * math.log(2)))) ** 2)
+
+
+def tolerance(pair, tau=RADIUS):
+    """Per converted group: its widest match's `half_width` (octaves), within iff ≤ ``tau`` (with only Σ_C k_h bounded,
+    the worst case puts the whole regret on the widest), and where not, the `replicas` that would fit it. ``tau``:
+    `RADIUS` from the export alone (an upper limit), `plan.arm_d_blockers` from the runs. On estimated κ
+    (`TOLERANCE_STATED`)."""
+    groups = {}
+    for h in _converted(pair):
+        widest = max(pair["groups"][h]["matches"], key=half_width)
+        width = half_width(widest)
+        groups[h] = {"half_width": width, "within": width <= tau}
+        if width > tau:
+            groups[h]["replicas"] = replicas(widest, pair["replicas"], tau)
+    return groups
+
+
+def _wide(pair, tau):
+    limit = " (the export's upper limit)" if tau is None else ""
+    tau = RADIUS if tau is None else tau
+    wide = {h: found for h, found in tolerance(pair, tau).items() if not found["within"]}
+    if not wide:
+        return []
+    return [f"κ ratio estimate wider than the loss budget: τ = {tau:.3g} octave{limit} at {pair['replicas']} replicas "
+            "(estimated, not certified: `arm_d.TOLERANCE_STATED`); " + "; ".join(
+                f"{h} ±{found['half_width']:.3g} octave, ~{found['replicas']} replicas would fit it (plug-in)"
+                for h, found in wide.items())]
+
+
+def blockers(pair, seeds, alpha=None, tau=None):
+    """Why the pair cannot fire (empty: it can): an engine arm refuses, no group is converted, a converted ratio's
+    estimated band exceeds ``tau`` (`tolerance`; None: the export's upper limit `RADIUS`), the conversion needs α̂, or
+    it is vacuous (`power` below `verdicts.POWER` at ``seeds`` seeds)."""
     found = [f"{variant}'s engine arm refuses: {why}" for variant, why in pair["engine_arm"].items() if why]
     skipped = unconverted(pair).values()
     if len(skipped) == len(pair["stepped"][pair["B"]]):
         counts = sorted(Counter(kind for kind, _ in skipped).items())
-        reasons = sorted({detail for kind, detail in skipped if kind == "κ undetermined"})
+        reasons = sorted({detail for kind, detail in skipped if kind == "κ ratio undetermined"})
         found.append(f"no group is converted ({', '.join(f'{kind} {count}' for kind, count in counts) or 'none stepped'}"
                      + "".join(f"; {reason}" for reason in reasons) + ")")
     if found:
         return found
+    found = _wide(pair, tau)
     try:
-        return _vacuous(pair, seeds, alpha)
+        return found + _vacuous(pair, seeds, alpha)
     except ValueError as needs:
-        return [str(needs)]
+        return [*found, str(needs)]
 
 
 def _vacuous(pair, seeds, alpha):

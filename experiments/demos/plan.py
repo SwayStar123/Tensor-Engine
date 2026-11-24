@@ -470,15 +470,49 @@ def arm_d_plan(rows, pair):
     return {"runs": runs, "missing": missing, "conversion": conversion, "optima": optima[b]}
 
 
+def curvature_interval(rows, variant):
+    """(κ_lcb, κ_ucb): one-sided (1 − `verdicts.LEVEL`) bounds on ``variant``'s Engine curvature from its
+    `fixed_seeds` at the proxy, at seed 1's best ± 1 (`verdicts.curvature_bound`, a symmetric t interval); None where
+    the compared seeds' block lacks a neighbour of the best or a seed diverged there."""
+    lrs, values = curve(rows, variant, "engine", PROXY)
+    i = best(values, f"{variant} engine proxy seed 1")
+    anchor = lrs[i - 1:i + 2]
+    if not set(anchor) <= set(block(rows, variant, "engine", PROXY)):
+        return None
+    found = losses(rows, variant, "engine", PROXY)
+    seeds = fixed_seeds("engine")
+    if missing := [(lr, seed) for seed in seeds for lr in anchor if (lr, seed) not in found]:
+        raise verdicts.Pending(f"{variant}: κ lacks runs (lr, seed) {missing}", missing)
+    table = [[found[lr, seed] for lr in anchor] for seed in seeds]
+    if not all(math.isfinite(x) for row in table for x in row):
+        return None
+    estimate, low = verdicts.curvature_bound(table, verdicts.LEVEL)
+    return low, 2 * estimate - low
+
+
+def arm_d_blockers(rows, pair):
+    """(`arm_d.blockers` at the runs' τ, τ): the export's blockers at its upper limit first; then at
+    τ = (h/2)√(κ_lcb/κ_ucb) from B's `curvature_interval` (`arm_d.radius`) the estimated tolerance's; τ None where
+    blocked before it or without a positive κ_lcb."""
+    if found := arm_d.blockers(pair, len(ARM_D_SEEDS)):
+        return found, None
+    interval = curvature_interval(rows, pair["B"])
+    if interval is None or interval[0] <= 0:
+        return [f"no loss budget: {pair['B']}'s Engine curvature has no positive lower bound at the proxy"], None
+    tau = arm_d.radius(verdicts.tolerance(interval[0]), interval[1])
+    return arm_d.blockers(pair, len(ARM_D_SEEDS), tau=tau), tau
+
+
 def arm_d_phase(rows):
-    """(arm (d)'s next runs on every exported pair that can fire, notes): a pair that cannot (`arm_d.blockers`) or
-    whose scan the data leave undetermined gets a note and no runs; `verdicts.Pending` while a proxy optimum waits."""
+    """(arm (d)'s next runs on every exported pair that can fire, notes): a pair that cannot (`arm_d_blockers`) or
+    whose scan the data leave undetermined gets a note and no runs; `verdicts.Pending` while a proxy optimum or B's
+    curvature waits."""
     configs, notes, pending = {}, [], []
     for name, pair in arm_d.inputs().items():
-        if why := arm_d.blockers(pair, len(ARM_D_SEEDS)):
-            notes.append(f"arm (d) {name}: cannot fire, no runs ({'; '.join(why)})")
-            continue
         try:
+            if why := arm_d_blockers(rows, pair)[0]:
+                notes.append(f"arm (d) {name}: cannot fire, no runs ({'; '.join(why)})")
+                continue
             configs.update((c["name"], c) for c in arm_d_plan(rows, pair)["missing"])
         except verdicts.Pending as wait:
             pending.append(wait)

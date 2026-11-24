@@ -803,6 +803,49 @@ class Ratio:
     bounds: tuple[float, float]
 
 
+@dataclass(frozen=True)
+class Estimate:
+    """kappa_source / kappa_target at 2V on the paired replicas (`estimate`): ``value`` and its Monte Carlo standard
+    error ``se`` only."""
+    value: float
+    se: float
+
+
+def _paired(source: FirstStep | Unbounded, target: FirstStep | Unbounded) -> torch.Tensor | Undetermined:
+    """The two first steps' replicas side by side, adjusted by both sides' controls (`_adjusted`), or why they do not
+    pair."""
+    source, target = (s.estimate if isinstance(s, Unbounded) else s for s in (source, target))
+    if (source.seeds, source.virtual) != (target.seeds, target.virtual):
+        raise ValueError(f"a paired ratio needs the same replica seeds and virtual width on both sides "
+                         f"({source.seeds}, {source.virtual} vs {target.seeds}, {target.virtual})")
+    y = _adjusted(torch.cat((source.replicas, target.replicas), 1), torch.cat((source.controls, target.controls), 1))
+    try:
+        _quadratic(y)
+    except LimitRefusal as e:
+        return Undetermined(f"paired: {e}")
+    return y
+
+
+def _ratio_at(m: torch.Tensor, width: int, i: int) -> torch.Tensor:
+    """R at virtual width i of paired means ``m`` (each side ``width`` columns: a, b at h and h / 2 per width)."""
+    return _richardson(m[4 * i:4 * i + 4]) / _richardson(m[width + 4 * i:width + 4 * i + 4])
+
+
+def estimate(source: FirstStep | Unbounded, target: FirstStep | Unbounded) -> Estimate | Undetermined:
+    """`ratio`'s paired value at 2V with its delta-method standard error, without its bound: no particle bias, step
+    term, second-order bias, pole check or `FIXED_EPS_PARTICLES` screen, so not certified (`Estimate`); a side
+    `Unbounded` by its own bound pairs. Undetermined only where a paired stencil mean or the estimate is not
+    positive."""
+    y = _paired(source, target)
+    if isinstance(y, Undetermined):
+        return y
+    width = y.shape[1] // 2
+    value, psi, _ = _delta(lambda m: _ratio_at(m, width, width // 4 - 1), y)
+    if value <= 0:
+        return Undetermined(f"paired: the ratio estimate {value:.4g} is not positive")
+    return Estimate(value, _se(psi))
+
+
 def ratio(source: FirstStep | Unbounded, target: FirstStep | Unbounded) -> Ratio | Undetermined:
     """kappa_source / kappa_target on the replicas the two first steps share (the same seeds and V: common random
     numbers wherever the models' draws coincide, `LimitModel.stream`, and the same probe batches where their inputs
@@ -819,18 +862,13 @@ def ratio(source: FirstStep | Unbounded, target: FirstStep | Unbounded) -> Ratio
     if any(s.doubling is not None and s.doubling > 1 for s in (source, target)):
         return Undetermined("a side's particle error does not halve per doubling of V (`FIXED_EPS_PARTICLES`): "
                             "the paired particle bias does not bound it")
-    if (source.seeds, source.virtual) != (target.seeds, target.virtual):
-        raise ValueError(f"a paired ratio needs the same replica seeds and virtual width on both sides "
-                         f"({source.seeds}, {source.virtual} vs {target.seeds}, {target.virtual})")
-    y = _adjusted(torch.cat((source.replicas, target.replicas), 1), torch.cat((source.controls, target.controls), 1))
-    try:
-        _quadratic(y)
-    except LimitRefusal as e:
-        return Undetermined(f"paired: {e}")
+    y = _paired(source, target)
+    if isinstance(y, Undetermined):
+        return y
     width = source.replicas.shape[1]    # each side: a, b at h and h / 2 per virtual width
 
     def at(m, i):       # R at width i
-        return _richardson(m[4 * i:4 * i + 4]) / _richardson(m[width + 4 * i:width + 4 * i + 4])
+        return _ratio_at(m, width, i)
 
     def step(m):        # R's (R_(h/2) - R_h) / 3 at 2V
         source_at, target_at = m[width - 4:width], m[2 * width - 4:]

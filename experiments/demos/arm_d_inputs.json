@@ -5,6 +5,7 @@
    "B": "gdn",
    "seq": 32,
    "batch": 256,
+   "replicas": 12,
    "betas": [
     0.9,
     0.95
@@ -121,15 +122,18 @@
    "groups": {
     "tok.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [
       {
        "name": "tok.weight",
        "kappa": null,
-       "error": null,
+       "se": null,
        "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
-       "exposure": 1.0
+       "exposure": 1.0,
+       "ratio": null,
+       "ratio_se": null,
+       "ratio_why": "source kappa: its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)"
       }
      ],
      "share": "1",
@@ -151,7 +155,7 @@
     },
     "blocks.0.attn_norm.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -171,7 +175,7 @@
     },
     "blocks.0.mixer.wq.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -186,7 +190,7 @@
     },
     "blocks.0.mixer.q_conv": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -201,7 +205,7 @@
     },
     "blocks.0.mixer.wk.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -216,7 +220,7 @@
     },
     "blocks.0.mixer.k_conv": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -231,7 +235,7 @@
     },
     "blocks.0.mixer.wv.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -246,7 +250,7 @@
     },
     "blocks.0.mixer.v_conv": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -261,7 +265,7 @@
     },
     "blocks.0.mixer.b_proj.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -276,7 +280,7 @@
     },
     "blocks.0.mixer.a_proj.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -293,7 +297,7 @@
     },
     "blocks.0.mixer.decay_bias": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -310,7 +314,7 @@
     },
     "blocks.0.mixer.g_proj.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -329,7 +333,7 @@
     },
     "blocks.0.mixer.wo.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -351,7 +355,7 @@
     },
     "blocks.0.mlp_norm.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -367,7 +371,7 @@
     },
     "blocks.0.mlp.w1.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -382,7 +386,7 @@
     },
     "blocks.0.mlp.w3.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -397,7 +401,7 @@
     },
     "blocks.0.mlp.w2.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -419,7 +423,7 @@
     },
     "blocks.1.attn_norm.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -439,7 +443,7 @@
     },
     "blocks.1.mixer.wq.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -454,7 +458,7 @@
     },
     "blocks.1.mixer.q_conv": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -469,7 +473,7 @@
     },
     "blocks.1.mixer.wk.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -484,7 +488,7 @@
     },
     "blocks.1.mixer.k_conv": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -499,7 +503,7 @@
     },
     "blocks.1.mixer.wv.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -514,7 +518,7 @@
     },
     "blocks.1.mixer.v_conv": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -529,7 +533,7 @@
     },
     "blocks.1.mixer.b_proj.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -544,7 +548,7 @@
     },
     "blocks.1.mixer.a_proj.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -561,7 +565,7 @@
     },
     "blocks.1.mixer.decay_bias": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -578,7 +582,7 @@
     },
     "blocks.1.mixer.g_proj.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -597,7 +601,7 @@
     },
     "blocks.1.mixer.wo.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -619,7 +623,7 @@
     },
     "blocks.1.mlp_norm.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -635,7 +639,7 @@
     },
     "blocks.1.mlp.w1.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -650,7 +654,7 @@
     },
     "blocks.1.mlp.w3.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -665,7 +669,7 @@
     },
     "blocks.1.mlp.w2.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -687,7 +691,7 @@
     },
     "blocks.2.attn_norm.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -707,7 +711,7 @@
     },
     "blocks.2.mixer.wq.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -722,7 +726,7 @@
     },
     "blocks.2.mixer.q_conv": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -737,7 +741,7 @@
     },
     "blocks.2.mixer.wk.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -752,7 +756,7 @@
     },
     "blocks.2.mixer.k_conv": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -767,7 +771,7 @@
     },
     "blocks.2.mixer.wv.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -782,7 +786,7 @@
     },
     "blocks.2.mixer.v_conv": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -797,7 +801,7 @@
     },
     "blocks.2.mixer.b_proj.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -812,7 +816,7 @@
     },
     "blocks.2.mixer.a_proj.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -829,7 +833,7 @@
     },
     "blocks.2.mixer.decay_bias": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -846,7 +850,7 @@
     },
     "blocks.2.mixer.g_proj.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -865,7 +869,7 @@
     },
     "blocks.2.mixer.wo.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -887,7 +891,7 @@
     },
     "blocks.2.mlp_norm.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -903,7 +907,7 @@
     },
     "blocks.2.mlp.w1.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -918,7 +922,7 @@
     },
     "blocks.2.mlp.w3.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -933,7 +937,7 @@
     },
     "blocks.2.mlp.w2.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -955,7 +959,7 @@
     },
     "blocks.3.attn_norm.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -971,7 +975,7 @@
     },
     "blocks.3.mixer.wq.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -984,7 +988,7 @@
     },
     "blocks.3.mixer.wk.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -997,7 +1001,7 @@
     },
     "blocks.3.mixer.wv.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -1013,7 +1017,7 @@
     },
     "blocks.3.mixer.wo.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -1035,7 +1039,7 @@
     },
     "blocks.3.mlp_norm.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -1051,7 +1055,7 @@
     },
     "blocks.3.mlp.w1.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -1066,7 +1070,7 @@
     },
     "blocks.3.mlp.w3.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -1081,7 +1085,7 @@
     },
     "blocks.3.mlp.w2.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -1103,15 +1107,18 @@
     },
     "norm.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [
       {
        "name": "norm.weight",
        "kappa": null,
-       "error": null,
+       "se": null,
        "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
-       "exposure": 1.0
+       "exposure": 1.0,
+       "ratio": null,
+       "ratio_se": null,
+       "ratio_why": "source kappa: its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)"
       }
      ],
      "share": "1",
@@ -1124,15 +1131,18 @@
     },
     "out.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [
       {
        "name": "out.weight",
        "kappa": null,
-       "error": null,
+       "se": null,
        "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
-       "exposure": 1.0
+       "exposure": 1.0,
+       "ratio": null,
+       "ratio_se": null,
+       "ratio_why": "source kappa: its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)"
       }
      ],
      "share": "1",
@@ -1197,6 +1207,7 @@
    "B": "kda",
    "seq": 32,
    "batch": 256,
+   "replicas": 12,
    "betas": [
     0.9,
     0.95
@@ -1316,15 +1327,18 @@
    "groups": {
     "tok.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [
       {
        "name": "tok.weight",
        "kappa": null,
-       "error": null,
+       "se": null,
        "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
-       "exposure": 1.0
+       "exposure": 1.0,
+       "ratio": null,
+       "ratio_se": null,
+       "ratio_why": "source kappa: its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)"
       }
      ],
      "share": "1",
@@ -1346,7 +1360,7 @@
     },
     "blocks.0.attn_norm.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -1366,7 +1380,7 @@
     },
     "blocks.0.mixer.wq.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -1381,7 +1395,7 @@
     },
     "blocks.0.mixer.q_conv": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -1396,7 +1410,7 @@
     },
     "blocks.0.mixer.wk.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -1411,7 +1425,7 @@
     },
     "blocks.0.mixer.k_conv": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -1426,7 +1440,7 @@
     },
     "blocks.0.mixer.wv.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -1441,7 +1455,7 @@
     },
     "blocks.0.mixer.v_conv": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -1456,7 +1470,7 @@
     },
     "blocks.0.mixer.b_proj.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -1471,7 +1485,7 @@
     },
     "blocks.0.mixer.f_down.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -1486,7 +1500,7 @@
     },
     "blocks.0.mixer.f_up.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -1503,7 +1517,7 @@
     },
     "blocks.0.mixer.decay_bias": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -1520,7 +1534,7 @@
     },
     "blocks.0.mixer.g_proj.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -1539,7 +1553,7 @@
     },
     "blocks.0.mixer.wo.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -1561,7 +1575,7 @@
     },
     "blocks.0.mlp_norm.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -1577,7 +1591,7 @@
     },
     "blocks.0.mlp.w1.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -1592,7 +1606,7 @@
     },
     "blocks.0.mlp.w3.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -1607,7 +1621,7 @@
     },
     "blocks.0.mlp.w2.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -1629,7 +1643,7 @@
     },
     "blocks.1.attn_norm.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -1649,7 +1663,7 @@
     },
     "blocks.1.mixer.wq.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -1664,7 +1678,7 @@
     },
     "blocks.1.mixer.q_conv": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -1679,7 +1693,7 @@
     },
     "blocks.1.mixer.wk.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -1694,7 +1708,7 @@
     },
     "blocks.1.mixer.k_conv": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -1709,7 +1723,7 @@
     },
     "blocks.1.mixer.wv.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -1724,7 +1738,7 @@
     },
     "blocks.1.mixer.v_conv": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -1739,7 +1753,7 @@
     },
     "blocks.1.mixer.b_proj.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -1754,7 +1768,7 @@
     },
     "blocks.1.mixer.f_down.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -1769,7 +1783,7 @@
     },
     "blocks.1.mixer.f_up.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -1786,7 +1800,7 @@
     },
     "blocks.1.mixer.decay_bias": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -1803,7 +1817,7 @@
     },
     "blocks.1.mixer.g_proj.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -1822,7 +1836,7 @@
     },
     "blocks.1.mixer.wo.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -1844,7 +1858,7 @@
     },
     "blocks.1.mlp_norm.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -1860,7 +1874,7 @@
     },
     "blocks.1.mlp.w1.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -1875,7 +1889,7 @@
     },
     "blocks.1.mlp.w3.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -1890,7 +1904,7 @@
     },
     "blocks.1.mlp.w2.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -1912,7 +1926,7 @@
     },
     "blocks.2.attn_norm.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -1932,7 +1946,7 @@
     },
     "blocks.2.mixer.wq.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -1947,7 +1961,7 @@
     },
     "blocks.2.mixer.q_conv": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -1962,7 +1976,7 @@
     },
     "blocks.2.mixer.wk.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -1977,7 +1991,7 @@
     },
     "blocks.2.mixer.k_conv": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -1992,7 +2006,7 @@
     },
     "blocks.2.mixer.wv.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -2007,7 +2021,7 @@
     },
     "blocks.2.mixer.v_conv": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -2022,7 +2036,7 @@
     },
     "blocks.2.mixer.b_proj.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -2037,7 +2051,7 @@
     },
     "blocks.2.mixer.f_down.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -2052,7 +2066,7 @@
     },
     "blocks.2.mixer.f_up.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -2069,7 +2083,7 @@
     },
     "blocks.2.mixer.decay_bias": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -2086,7 +2100,7 @@
     },
     "blocks.2.mixer.g_proj.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -2105,7 +2119,7 @@
     },
     "blocks.2.mixer.wo.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -2127,7 +2141,7 @@
     },
     "blocks.2.mlp_norm.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -2143,7 +2157,7 @@
     },
     "blocks.2.mlp.w1.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -2158,7 +2172,7 @@
     },
     "blocks.2.mlp.w3.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -2173,7 +2187,7 @@
     },
     "blocks.2.mlp.w2.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -2195,7 +2209,7 @@
     },
     "blocks.3.attn_norm.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -2211,7 +2225,7 @@
     },
     "blocks.3.mixer.wq.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -2224,7 +2238,7 @@
     },
     "blocks.3.mixer.wk.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -2237,7 +2251,7 @@
     },
     "blocks.3.mixer.wv.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -2253,7 +2267,7 @@
     },
     "blocks.3.mixer.wo.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -2275,7 +2289,7 @@
     },
     "blocks.3.mlp_norm.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -2291,7 +2305,7 @@
     },
     "blocks.3.mlp.w1.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -2306,7 +2320,7 @@
     },
     "blocks.3.mlp.w3.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -2321,7 +2335,7 @@
     },
     "blocks.3.mlp.w2.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [],
      "share": "None",
@@ -2343,15 +2357,18 @@
     },
     "norm.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [
       {
        "name": "norm.weight",
        "kappa": null,
-       "error": null,
+       "se": null,
        "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
-       "exposure": 1.0
+       "exposure": 1.0,
+       "ratio": null,
+       "ratio_se": null,
+       "ratio_why": "source kappa: its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)"
       }
      ],
      "share": "1",
@@ -2364,15 +2381,18 @@
     },
     "out.weight": {
      "kappa": null,
-     "error": null,
+     "se": null,
      "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
      "matches": [
       {
        "name": "out.weight",
        "kappa": null,
-       "error": null,
+       "se": null,
        "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
-       "exposure": 1.0
+       "exposure": 1.0,
+       "ratio": null,
+       "ratio_se": null,
+       "ratio_why": "source kappa: its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)"
       }
      ],
      "share": "1",
