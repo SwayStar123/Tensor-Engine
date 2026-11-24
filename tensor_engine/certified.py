@@ -229,6 +229,38 @@ def product(terms: list[Term]) -> float:
     return rounded(_product_log(terms), lambda m: product_is_one([*terms, (m, Fraction(-1))]))
 
 
+def bound(terms: list[Term], up: bool) -> float:
+    """prod x^g rounded toward +inf (``up``) or toward 0, exact where the value is a float; inf past the float range
+    (domain: `product`). Comparisons of a float with it are then exact: no float lies between the value and it."""
+    def directed(f: float, value) -> float:     # f nearest-ish to ``value``, moved to its side of it
+        if f == math.inf:
+            return f
+        if up and f < value:
+            return math.nextafter(f, math.inf)
+        return math.nextafter(f, 0) if not up and f > value else f
+
+    if (exact := _exact_product(terms)) is not None:
+        return directed(_float(exact), exact)
+    log = _product_log(terms)
+    for a in _precisions():
+        low, high = a.exp(log(a))
+        ends = directed(_float(low), low), directed(_float(high), high)
+        if ends[0] == ends[1]:
+            return ends[0]
+        candidate = ends[0] if up else ends[1]      # the only float that can be the value itself
+        if (ends[1] == math.nextafter(ends[0], math.inf) and low <= candidate <= high
+                and product_is_one([*terms, (Fraction(candidate), Fraction(-1))])):
+            return candidate
+
+
+def _float(x) -> float:
+    """x rounded to nearest, inf past the largest float."""
+    try:
+        return float(x)
+    except OverflowError:
+        return math.inf
+
+
 def times(x: float | Fraction, terms: list[Term]) -> float:
     """x prod x_i^g_i (x of either sign) rounded once (`product`)."""
     if x == 0:

@@ -289,7 +289,8 @@ class Contract(Primitive):
 
     def base_factor(self, op, value, ctx):
         """Unit scaling's base value: 1/sqrt(size summed over), so a product of unit entries stays unit (CLT)."""
-        return certified.times(value, [(Fraction(math.prod(ctx.base_size(d) for d in op.attrs["over"])), Fraction(-1, 2))])
+        size = math.prod(ctx.base_size(d) for d in op.attrs["over"])
+        return certified.times(value, [(Fraction(size), Fraction(-1, 2))])
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):

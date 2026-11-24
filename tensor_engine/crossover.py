@@ -12,6 +12,7 @@ from decimal import Decimal
 from fractions import Fraction
 from functools import cache
 
+from . import certified
 from .assumptions import Stated
 from .errors import DerivationError
 from .exponents import Mono
@@ -95,18 +96,22 @@ class Crossover:
             raise ValueError(f"crossover: optimizer step {step} (steps count from 1)")
         return self.regime == "any" or (self.regime == "step one") == (step == 1)
 
-    def _scaled(self, base: float, exponent: float) -> float | None:
-        """``crossover * base ** exponent``; None where a saturated (inf) crossover meets a factor below 1 (an
-        underflowed one included): its magnitude is lost, so the product may be finite."""
-        factor = base ** exponent
-        return None if self.crossover == math.inf and factor < 1 else self.crossover * factor
+    def _scaled(self, base: Fraction, exponent: Fraction) -> float | None:
+        """``crossover * base ** exponent`` rounded outward (`certified.bound`: up for an "above" crossover, down for
+        a "below" one, so the ratio stays on the conservative side of the exact one); None where a saturated (inf)
+        crossover meets a factor below 1: its magnitude is lost, so the product may be finite."""
+        if self.crossover == math.inf:
+            return None if certified.sign_of_log([(base, exponent)]) < 0 else math.inf
+        if self.crossover == 0:
+            return 0.0
+        return certified.bound([(Fraction(self.crossover), Fraction(1)), (base, exponent)], self.holds == "above")
 
     def min_ratio(self, tolerance: float) -> float | None:
         """The ratio along the axis above which this crossover alone moves the local slope by at most ``tolerance``
         (None: the crossover is unknown): 0 for a "below" one (it bounds the ratio from above, `max_ratio`) or a gap
         within ``tolerance``; the crossover itself for alternatives (a max or min: past it the leading term is all of
         it)."""
-        gap = float(self.leading - self.dropped)
+        gap, tolerance = self.leading - self.dropped, Fraction(tolerance)
         if self.holds == "below" or abs(gap) <= tolerance:
             return 0.0
         if self.kind == "alternatives" or self.crossover is None:
@@ -129,7 +134,7 @@ class Crossover:
             return coverage_max_ratio(self, tolerance)
         if self.constant is None or self.unit:      # a sum's slope needs its constants: unit ones give no slope
             return self.crossover
-        gap = float(self.leading - self.dropped)
+        gap, tolerance = self.leading - self.dropped, Fraction(tolerance)
         if gap > -tolerance:        # the leading term never falls far enough below the dropped one
             return math.inf
         return self._scaled(-gap / tolerance - 1, 1 / (self.power * gap))
@@ -514,9 +519,9 @@ def _pair(claim, inputs, ray, j: int, k: int, gap: Fraction, counts: tuple[BaseC
     constant = None if claim.term_constants is None else claim.term_constants[j] / claim.term_constants[k]
     unit = tuple(name for name in diff if name not in claim.counts)
     crossover = None
-    if all(c.base is not None for c in read.values()):
-        log_gap = sum(float(diff[name]) * math.log(c.base) for name, c in read.items())
-        crossover = _ratio(-(log_gap + math.log(constant or 1.0) / claim.power) / float(gap))
+    if all(c.base is not None for c in read.values()):      # prod base^-diff/gap constant^-1/(power gap), rounded up
+        terms = [(Fraction(c.base), -Fraction(diff[name]) / gap) for name, c in read.items()]
+        crossover = certified.bound([*terms, (Fraction(constant or 1), -1 / (claim.power * gap))], True)
     conservative = (claim.terms_kind == "identity" and constant is not None and not unit
                     and all(diff[name] < 0 for name, c in read.items() if c.bound))
     return fixed, crossover, claim.power, constant, unit, conservative

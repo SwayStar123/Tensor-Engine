@@ -68,8 +68,8 @@ from typing import TYPE_CHECKING
 import highspy
 import numpy as np
 
-from . import (absorption, backward_scale, coordinates, copies, crossover, fixpoint, measurable, parts, primitives,
-               rule_memo, rules)
+from . import (absorption, backward_scale, certified, coordinates, copies, crossover, fixpoint, measurable, parts,
+               primitives, rule_memo, rules)
 from .crossover import Crossover, Rise
 from .primitives.base import loss_key_count, pairwise_contractions, unknown_value
 from .primitives.concat import contracts_joined_axis
@@ -7278,10 +7278,18 @@ def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono]) -> dict[tuple[str, st
         moment, eps = found
         out["forward", op.output.name] = tuple(
             Crossover(op.output.name, "forward", axis, NORM_EPS_DOMINANCE.name, "identity", moment.get(axis),
-                      Fraction(0), (), None if eps is None else eps ** (1 / float(moment.get(axis))), 1, None,
+                      Fraction(0), (), _eps_crossing(eps, moment.get(axis)), 1, None,
                       ("the moment's base value",), False, holds="below")
             for axis in sorted(moment.axes) if moment.get(axis) < 0)
     return {key: found for key, found in out.items() if found}
+
+
+def _eps_crossing(eps: float | None, exponent: Fraction) -> float | None:
+    """The ratio eps^(1/exponent) where a moment of that (negative) exponent and unit base value falls to eps, rounded
+    down (`certified.bound`); inf for no eps, None for an unknown one."""
+    if eps is None:
+        return None
+    return math.inf if eps == 0 else certified.bound([(Fraction(eps), 1 / exponent)], False)
 
 
 def _own_row_notes(graph: Graph, fractions: dict[str, OwnFraction]) -> list[str]:

@@ -1,0 +1,198 @@
+"""Differential tests of the floats that decide coefficients and crossovers (`certified`, `Mono.value`, the torch
+groups' betas, `crossover`, `solve._eps_crossing`, `precision.quantity`, `tp.compare`) against mpmath at 300 digits or
+exact rationals, over draws built to sit on and next to exact ties and float midpoints."""
+import math
+import random
+from fractions import Fraction
+
+import mpmath
+import pytest
+
+from tensor_engine import certified
+from tensor_engine.crossover import BaseCount, Crossover, _pair
+from tensor_engine.exponents import Envelope, Mono
+from tensor_engine.precision.quantity import Quantity
+from tensor_engine.solve import _eps_crossing
+
+mpmath.mp.dps = 300
+TINY = mpmath.mpf(10) ** -280       # an mpmath value this close (relatively) to a float is that float (exact cases)
+
+
+def mp(x) -> mpmath.mpf:
+    x = Fraction(x)
+    return mpmath.mpf(x.numerator) / x.denominator
+
+
+def value(terms) -> mpmath.mpf:
+    """prod x^g at 300 digits."""
+    return mpmath.fprod(mpmath.power(mp(x), mp(g)) for x, g in terms)
+
+
+def rational(terms) -> Fraction | None:
+    """prod x^g where every factor is rational (an integer root candidate from mpmath, checked exactly), else None."""
+    out = Fraction(1)
+    for x, g in terms:
+        roots = [int(mpmath.nint(mpmath.root(n, g.denominator))) for n in (x.numerator, x.denominator)]
+        if any(r ** g.denominator != n for r, n in zip(roots, (x.numerator, x.denominator))):
+            return None
+        out *= Fraction(*roots) ** g.numerator
+    return out
+
+
+def rounded(terms, up: bool | None) -> float:
+    """prod x^g rounded like `reference`, exactly where it is a product of rational factors."""
+    exact = rational(terms)
+    return reference(value(terms), up) if exact is None else exact_reference(exact, up)
+
+
+def reference(v: mpmath.mpf, up: bool | None) -> float:
+    """``v`` rounded to nearest (half-even, None), up or down; inf past the float range."""
+    f = float(v) if abs(v) < 2 ** 1024 else math.copysign(math.inf, v)
+    if up is None or abs(v - mpmath.mpf(f)) <= TINY * abs(v) or math.isinf(f):
+        return f
+    if up and mpmath.mpf(f) < v:
+        return math.nextafter(f, math.inf)
+    return math.nextafter(f, 0) if not up and mpmath.mpf(f) > v else f
+
+
+def exact_reference(x: Fraction, up: bool | None) -> float:
+    """A rational rounded like `reference`, decided exactly."""
+    try:
+        f = float(x)
+    except OverflowError:
+        return math.inf
+    if up is not None and Fraction(f) != x and (Fraction(f) < x) == up:
+        return math.nextafter(f, math.inf if up else 0)
+    return f
+
+
+def draws(seed: int, count: int):
+    """(terms, the exact product where the draw builds a rational one, else None): width-like ratios, exact powers
+    (x = b^q under g = p / q), cancelling pairs (b^g b^-g times s^(2 / 2)) and float midpoints (or 1e-60 off them)
+    times an exact unit."""
+    rng = random.Random(seed)
+    sizes = [32 * k for k in range(1, 129)] + [3, 7, 96, 384, 768, 1769, 2397, 4093]
+    for _ in range(count):
+        kind = rng.randrange(4)
+        g = Fraction(rng.randint(-12, 12), rng.randint(1, 6)) or Fraction(1, 2)
+        if kind == 0:
+            yield [(Fraction(rng.choice(sizes), rng.choice(sizes)), Fraction(rng.choice((-1, 1)) * rng.randint(1, 6),
+                                                                             rng.randint(1, 6)))
+                   for _ in range(rng.randint(1, 3))], None
+        elif kind == 1:
+            b = Fraction(rng.randint(2, 40), rng.randint(1, 40))
+            yield [(b ** g.denominator, g)], b ** g.numerator
+        elif kind == 2:
+            b, size = Fraction(rng.choice(sizes), rng.choice(sizes)), Fraction(rng.choice(sizes))
+            yield [(b, g), (b, -g), (size ** 2, Fraction(1, 2))], size
+        else:
+            f = rng.uniform(0.5, 4) * 2.0 ** rng.randint(-60, 60)
+            x = (Fraction(f) + Fraction(math.nextafter(f, math.inf))) / 2
+            x *= rng.choice((1, 1 + Fraction(1, 10 ** 60), 1 - Fraction(1, 10 ** 60)))
+            b = Fraction(rng.choice(sizes))
+            yield [(x, Fraction(1)), (b, Fraction(1, 3)), (b, Fraction(-1, 3))], x
+
+
+@pytest.mark.parametrize("seed", range(3))
+def test_products_round_as_the_reference(seed):
+    """`product` (nearest), `bound` (up / down) and `sign_of_log` against exact rationals where the draw is one, else
+    mpmath, on every draw."""
+    for terms, exact in draws(seed, 150):
+        v = value(terms)
+        expected = [exact_reference(exact, up) if exact is not None else reference(v, up) for up in (None, True, False)]
+        assert [certified.product(terms), *(certified.bound(terms, up) for up in (True, False))] == expected, terms
+        sign = (exact > 1) - (exact < 1) if exact is not None else 0 if abs(v - 1) <= TINY else 1 if v > 1 else -1
+        assert certified.sign_of_log(terms) == sign, terms
+
+
+def test_one_minus_rounds_once():
+    """1 - c prod x^g against mpmath, c near 1 - beta for betas near 1."""
+    rng = random.Random(7)
+    for _ in range(200):
+        c = Fraction(1) - Fraction(rng.choice((0.9, 0.99, 0.999, 0.95, 0.5)))
+        ratio = Fraction(rng.randint(1, 4096), rng.randint(1, 4096))
+        terms = [(c, Fraction(1)), (ratio, Fraction(rng.randint(-4, 4), 2))]
+        assert certified.one_minus(terms) == reference(1 - value(terms), None), terms
+
+
+@pytest.mark.parametrize("seed", range(2))
+def test_a_mono_value_is_the_correctly_rounded_coefficient(seed):
+    """`Mono.value` at exact ratios and a base scale: one rounding of scale prod r^p (master: (1/3) power of 64 gave
+    3.9999999999999996, a (3/3)^(-1/2 + 1/2) multiplier 0.9999999999999999)."""
+    rng = random.Random(seed)
+    sizes = [96, 128, 256, 384, 704, 768, 1000, 1024, 4096, 3, 6, 64]
+    for _ in range(300):
+        powers = {axis: Fraction(rng.randint(-4, 4), rng.randint(1, 3)) for axis in ("width", "depth")}
+        ratios = {axis: Fraction(rng.choice(sizes), rng.choice(sizes)) for axis in powers}
+        scale = rng.choice((1, 3e-3, 0.02, 1e-8))
+        terms = [(Fraction(scale), Fraction(1))] + [(ratios[a], p) for a, p in powers.items() if p]
+        assert Mono.of(**powers).value(ratios, scale) == rounded(terms, None), (powers, ratios, scale)
+    assert Mono.of(width=Fraction(1, 3)).value({"width": 64.0}) == 4.0
+    assert Mono.of(width=Fraction(-1, 2), depth=Fraction(1, 2)).value({"width": 3, "depth": 3}) == 1.0
+
+
+def test_an_envelope_value_is_the_extreme_of_its_rounded_pieces():
+    """max of mins of correctly rounded pieces is the correctly rounded max of mins (rounding is monotone), either sign
+    of scale."""
+    e = Envelope(((Mono.of(width=Fraction(1, 2)), Mono.of(width=Fraction(1, 3))), (Mono.of(width=Fraction(-1, 2)),)))
+    for r in (Fraction(1, 7), Fraction(64), Fraction(5, 3)):
+        exact = max(min(value([(r, Fraction(1, 2))]), value([(r, Fraction(1, 3))])), value([(r, Fraction(-1, 2))]))
+        assert e.value({"width": r}, 0.02) == reference(exact * mp(0.02), None)
+        assert e.value({"width": r}, -1) == -e.value({"width": r})
+
+
+def test_a_pair_crossover_is_rounded_up_and_compares_exactly():
+    """`_pair`'s crossover prod base^-diff/gap (master: base 2, diff 3, gap 1/2 gave 0.015625000000000003, above the
+    exact 1/64, so a float at 1/64 read as below it) against mpmath, rounded up."""
+    rng = random.Random(3)
+    for _ in range(200):
+        base, gap = rng.randint(2, 64), Fraction(rng.randint(1, 6), rng.randint(1, 4))
+        diff = Fraction(rng.choice((-1, 1)) * rng.randint(1, 6), rng.randint(1, 3))
+        claim = _Claim(diff)
+        count = BaseCount("n", "a count", Mono(), base)
+        found = _pair(claim, {"n": Mono()}, {"width": Fraction(1)}, 0, 1, gap, (count,))
+        assert found[1] == rounded([(Fraction(base), -diff / gap)], True), (base, diff, gap)
+
+
+class _Claim:
+    """A claim stub with two terms differing by ``diff`` in one count ``n``."""
+    counts = ("n",)
+    term_constants = None
+    terms_kind = "alternatives"
+    power = 1
+    name = "stub"
+
+    def __init__(self, diff):
+        self.terms = ((("n", diff),), ())
+
+
+def test_a_scaled_crossover_is_conservative_and_exact_on_ties():
+    """`min_ratio` and `max_ratio` round the scaled crossover outward; a gap equal to a float tolerance is within it
+    (master compared float(3/10) with 0.3 and read the exact 3/10 > 0.3 as within)."""
+    above = Crossover("t", "delta", "width", "c", "identity", Fraction(1), Fraction(0), (), 64.0, 2, None, (), False)
+    for tolerance in (0.1, 0.25, 0.3):
+        assert above.min_ratio(tolerance) == rounded([(Fraction(64), Fraction(1)),
+                                                      (1 / Fraction(tolerance) - 1, Fraction(1, 2))], True)
+    gap = Crossover("t", "delta", "width", "c", "identity", Fraction(3, 10), Fraction(0), (), 64.0, 1, None, (), False)
+    assert gap.min_ratio(0.3) != 0.0          # 3/10 exceeds the float 0.3
+    below = Crossover("t", "delta", "width", "c", "identity", Fraction(-1), Fraction(0), (), 64.0, 2, 1.0, (), False,
+                      holds="below")
+    assert below.max_ratio(0.1) == rounded([(Fraction(64), Fraction(1)), (1 / Fraction(0.1) - 1, Fraction(-1, 2))], False)
+
+
+def test_an_eps_crossing_is_rounded_down():
+    """eps^(1/e) (master: eps 1e-6, e -3/2 gave 9999.999999999995 off the reference's float; 1e-200 overflowed)."""
+    for eps in (1e-6, 1e-12, 1e-3, 1e-5, 1e-8, 3e-7):
+        for e in (Fraction(-1, 2), Fraction(-3, 2), Fraction(-1), Fraction(-2, 3)):
+            assert _eps_crossing(eps, e) == rounded([(Fraction(eps), 1 / e)], False), (eps, e)
+    assert _eps_crossing(1e-200, Fraction(-1, 2)) == math.inf
+
+
+def test_a_precision_crossing_is_rounded_down():
+    """`Quantity.crossing`: base_size (threshold / base)^(1/p) rounded down, so ``size < base_size`` is exact."""
+    rng = random.Random(4)
+    for _ in range(200):
+        p = Fraction(rng.choice((-2, -1, 1, 2, 3)), rng.choice((1, 2, 3)))
+        base, threshold = rng.choice((1.0, 0.5, 3.0, 1e-3)), rng.choice((65504.0, 6.1e-5, 2.0 ** -24, 3.0))
+        size = Quantity(Mono.of(width=p), base).crossing(threshold, "width", 256.0)
+        assert size == rounded([(Fraction(256), Fraction(1)), (Fraction(threshold) / Fraction(base), 1 / p)], False)
