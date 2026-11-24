@@ -3,6 +3,13 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-24 — A cotangent-free ceiling for lookup reads at init
+
+For a read of a fresh table's rows, 1/P_eff = E[Σ_u c_u a_u² / (T Σ_u a_u²)] lies in [1/T, E c_max / T] for every
+cotangent independent of the table (round-3 referee: exact and attained by a cotangent on the top id). `ceiling` emits
+it as a certified bracket at init only (E c_max by a union bound on the binomial tails); nothing is emitted past init.
+Demo-specific and measured numbers were removed from the collision laws' Stated texts.
+
 ## 2026-11-24 — Targets depending on the id: the successor closure
 
 With successors q(y|u), given the pair counts N the ids' summed cotangents are exactly D = N H g ~ N(0, N H N'); over

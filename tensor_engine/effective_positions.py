@@ -17,6 +17,7 @@ import numpy as np
 from numpy.lib.stride_tricks import sliding_window_view
 from scipy import sparse
 from scipy.special import erfcx, gammaln, xlog1py, xlogy
+from scipy.stats import binom
 
 from .assumptions import INDEPENDENT_TOKENS, Stated
 from .graph import ONE_HOT, Graph
@@ -343,8 +344,8 @@ def collisions(batch: int, seq_len: int, tokens: Sequence[float] | None = None, 
             cotangents = (f"cotangents white plus a mean shared through the targets' law over {q.size} classes: "
                           f"D_v = c_v M + sigma sqrt(c_v) Z_v, M ~ N(0, {beta:.6g}), sigma^2 = {white:.6g} (a "
                           "cross-entropy readout at init: uniform softmax, Gaussian readout row); the residuals white "
-                          "(targets independent of the ids; uses sharing a target beyond the mean are not modelled: on real "
-                          "text that remainder moved a 256 x 1024 count by about 5%, more below 16 sequences)")
+                          "(targets independent of the ids; uses sharing a target beyond the mean are not modelled, "
+                          "their effect not estimated)")
         else:
             white = 1.0     # without a mean the ratio does not read the cotangents' scale
     collision = float(counts @ probs ** 2)
@@ -381,6 +382,54 @@ def collisions(batch: int, seq_len: int, tokens: Sequence[float] | None = None, 
     stated = (read, Stated("token law", law), INDEPENDENT_TOKENS, SIGN_LAW, Stated("collision P_eff method", method))
     return EffectivePositions(float(inverse), stated, float(error), (lower, upper) if bracketed else None,
                               total == 1 or cost <= EXACT_BUDGET, IdScope(vocab or p.size, total), bounded=True)
+
+
+def ceiling(batch: int, seq_len: int, tokens: Sequence[float] | None = None, *, vocab: int | None = None
+            ) -> EffectivePositions:
+    """The cotangent-free bracket of a lookup read's 1/P_eff at init (same scope as `collisions`): for any cotangent
+    law independent of the fresh table, 1/P_eff = E[sum_u c_u a_u^2 / (T sum_u a_u^2)], a_u id u's summed cotangent,
+    lies in [1/T, E c_max / T]. E c_max is bounded above by sum_k min(1, sum_v P(c_v >= k)) over the multinomial
+    counts (a union bound, exact binomial tails); the value is the bracket, deciding no side inside it."""
+    if not all(isinstance(x, int) and x >= 1 for x in (batch, seq_len)):
+        raise ValueError(f"batch {batch!r} and seq_len {seq_len!r} must be positive ints")
+    if (tokens is None) == (vocab is None):
+        raise ValueError("give exactly one of tokens (a unigram law) and vocab (uniform ids)")
+    if tokens is None:
+        if not isinstance(vocab, int) or vocab < 1:
+            raise ValueError(f"vocab = {vocab!r} must be a positive int")
+        probs, counts, ids = np.array([1 / vocab]), np.array([vocab]), vocab
+    else:
+        p = _law(tokens, "tokens")
+        probs, counts = np.unique(p[p > 0], return_counts=True)
+        ids = p.size
+    total = batch * seq_len
+    tail = lambda k: float(counts @ binom.sf(k - 1, total, probs))     # sum_v P(c_v >= k), decreasing in k
+    low, high = 1, total + 1                                             # tail(low) >= 1 > tail(high) (or high = T + 1)
+    while high - low > 1:
+        mid = (low + high) // 2
+        low, high = (mid, high) if tail(mid) >= 1 else (low, mid)
+    most, k = float(low), high
+    while k <= total:                       # past the last chunk the decreasing tail sums to at most (T - k + 1) tail(k)
+        chunk = np.arange(k, min(k + CHUNK, total + 1))
+        terms = counts @ binom.sf(chunk[None, :] - 1, total, probs[:, None])
+        most += math.fsum(terms)
+        k = int(chunk[-1]) + 1
+        if k <= total and (rest := (total - k + 1) * float(terms[-1])) <= TAIL * most:
+            most += rest
+            break
+    law = (f"token ids uniform over {vocab}" if tokens is None else f"token ids of a given unigram law over {ids} ids")
+    read = Stated("token-collision read",
+                  "applied only where its scope holds by structure (`effective_positions._lookup`, `IdScope`, "
+                  "Gaussian input by `Primitive.law`), at init; any cotangent law independent of the table")
+    method = Stated("collision P_eff ceiling",
+                    f"certified bracket [1/T, E c_max / T] = [{1 / total:.8g}, {most / total:.8g}] on 1/P_eff "
+                    "(sum_u c_u a_u^2 <= c_max sum_u a_u^2 and >= sum_u a_u^2 for every cotangent; E c_max by the "
+                    "union bound on the binomial tails); the value is its midpoint, deciding no side")
+    bracket = (1 / total, min(most / total, 1.0))
+    return EffectivePositions(sum(bracket) / 2, (read, Stated("token law", f"{law}, T = {batch} x {seq_len} = "
+                                                               f"{total} uses"), INDEPENDENT_TOKENS, SIGN_LAW, method),
+                              (bracket[1] - bracket[0]) / 2, bracket, certified=False, scope=IdScope(ids, total),
+                              bounded=True)
 
 
 def _successor_closure(batch: int, seq_len: int, p: np.ndarray, targets, successors, law: str) -> EffectivePositions:
@@ -453,8 +502,7 @@ def _successor_closure(batch: int, seq_len: int, p: np.ndarray, targets, success
                     "closure (approximation): given the id counts c, the ids' summed cotangents taken Gaussian with "
                     "covariance C(K - 1/V)C + C(1 - beta) (exact covariance; the law given c is a Gaussian mixture "
                     "over which successors the uses drew, D ~ N(0, N H N') given the pair counts N, and its departure "
-                    "from one Gaussian is not estimated: it read P_eff 0.3% high on a Zipf-64 law with one shared "
-                    f"successor law at T = 65,536, nil on its rotation); E over c by {DRAWS} seeded count draws, "
+                    f"from one Gaussian is not estimated); E over c by {DRAWS} seeded count draws, "
                     f"each by the Laplace integral; estimated error {error:.2g} on 1/P_eff ({SIGMAS} standard errors "
                     "of the draws plus the largest quadrature estimate) against the closure; an uncertified "
                     "estimate, advisory: it decides no side")

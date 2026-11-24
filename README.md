@@ -422,7 +422,8 @@ numerical steps are in `MinWidth.approximations`. Factor 2, delta 0.25:
 
 A sign or first-step Adam step's action has two terms whose energies are equal at the fan-in h (πP_eff/2 − 1 in the
 sign limit, where the action's slope is 3/4), P_eff the effective position count it reads (`effective_positions`:
-token collisions, a declared value, init kernels, a Gaussian law). Step one's action follows the derived lr exponent
+token collisions, a declared value, init kernels, a Gaussian law; for a lookup read at init, `ceiling`'s
+cotangent-free bracket [1/T, E c_max / T], which holds for every cotangent law independent of the table). Step one's action follows the derived lr exponent
 within a tolerance from that tolerance's onset (P300 (14), `SignAction.onsets`). P_eff and h do not determine the width
 drift of the loss-optimal lr (a referee's two-group toy on its plateau has a drifting optimum). Predictions cover lookup
 reads (the collision count, only where the read's input is an odd position-wise map of one token lookup, at the id

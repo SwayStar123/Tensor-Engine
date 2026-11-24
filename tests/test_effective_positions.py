@@ -456,3 +456,23 @@ def test_from_kernels_counts_still_rows():
     moving = ep.from_kernels(s, np.array([[1.0], [0.3]]))
     both = ep.from_kernels(s, np.array([[1.0, 1.0], [0.3, -1.0]]))
     assert (moving.moving, both.moving) == (1.0, 0.5) and both.inverse == moving.inverse == pytest.approx(1.0)
+
+
+def test_the_ceiling_brackets_every_cotangent_law_at_init():
+    """`ceiling`: [1/T, E c_max / T] for any cotangent law independent of the table. E c_max is its union bound, equal
+    to the exact expectation where at most one id can pass half the uses (T = 8 over 2 ids: 4 + E|c - 4| = 5.09375);
+    the white and shared-mean collision laws lie inside, and a cotangent on the most likely id alone reads p_max, at
+    most the ceiling; the bracket decides no side inside it (not certified, its span the bracket)."""
+    r = ep.ceiling(1, 8, vocab=2)
+    assert r.bracket == (0.125, pytest.approx(5.09375 / 8, rel=1e-12))
+    assert not r.certified and r.span == r.bracket and r.scope == ep.IdScope(2, 8) and r.bounded
+    p = 1 / np.arange(1, 65) ** 1.1
+    p /= p.sum()
+    for batch, seq in ((1, 16), (4, 64)):
+        top = ep.ceiling(batch, seq, list(p))
+        for law in (ep.collisions(batch, seq, list(p)), ep.collisions(batch, seq, list(p), targets=list(p))):
+            low, high = law.span if law.span is not None else (law.inverse - law.error, law.inverse + law.error)
+            assert top.bracket[0] <= low and high <= top.bracket[1], (batch, seq)
+        assert p.max() <= top.bracket[1]
+    with pytest.raises(ValueError, match="exactly one"):
+        ep.ceiling(1, 4)
