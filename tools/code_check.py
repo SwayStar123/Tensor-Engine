@@ -8,7 +8,7 @@ rule, or every site.
 The one exemption is a comment `# boundary: float — <three words or more>`: on a statement it exempts that statement
 from float-in-exact; on a `def` header it exempts the declaration, which mixed-boundary checks is numeric throughout.
 Limits: values are followed through names, aliases, element-wise unpacking and class attributes, not through
-containers, calls or data flow; reflection beyond `getattr` / `__import__` / `importlib` is unseen; a receiver with no
+containers, calls or data flow; reflection beyond `getattr` / `__import__` / `importlib` / eval / exec is unseen; a receiver with no
 resolvable binding (a parameter, a call's result) is judged by the rule's structural fallback, or not at all.
 """
 from __future__ import annotations
@@ -111,7 +111,8 @@ RULES = {r.name: r for r in (
     Rule("numeric-in-derivation", "theory-only engine: derivation may not execute numerics (#442 N1 used autograd)"),
     Rule("derivation-imports-execution", "the derivation layer must import without torch or the executors"),
     Rule("star-import", "a star import binds names the resolver cannot see, so every rule reading them goes blind"),
-    Rule("dynamic-import", "`__import__`, `importlib` and getattr on a library module hide what the code reads"),
+    Rule("dynamic-import", "`__import__`, `importlib`, eval / exec and getattr on a library module hide what the code "
+                           "reads"),
     Rule("role-from-name", "CLAUDE.md: roles are derived from graph structure, never from names"),
     Rule("frontend-direct-read", f"frontend builders read user modules and fx nodes only through {ACCESSOR} (#443)"),
     Rule("constant-hook", "a Primitive hook with a constant default is a per-family special case (CLAUDE.md)"),
@@ -1031,13 +1032,14 @@ def derivation_closure(sources) -> set[str]:
 
 
 def hidden_reads(project: Project, src: Source):
-    """Star imports, and dynamic imports or getattr on a library module."""
+    """Star imports; dynamic imports, eval / exec, or getattr on a library module."""
     for node in src.nodes:
         if isinstance(node, ast.ImportFrom) and any(a.name == "*" for a in node.names):
             yield src.at("star-import", node, f"from {src.stem(node)} import *")
         elif isinstance(node, ast.Call):
             called = project.candidates(src, node.func)
-            if called & {"builtins.__import__", "importlib.import_module", "importlib.__import__"} or (
+            if called & {"builtins.__import__", "importlib.import_module", "importlib.__import__", "builtins.eval",
+                          "builtins.exec"} or (
                     "builtins.getattr" in called and node.args and {q.split(".")[0] for q in project.candidates(
                         src, node.args[0])} & DYNAMIC_TARGETS):
                 yield src.at("dynamic-import", node, normalised(node))

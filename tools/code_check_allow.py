@@ -21,7 +21,7 @@ class Site:
         return self.rule, self.path, self.scope, self.anchor
 
 
-BUG_TEST = '#458: the computed `entries` is never checked'
+BUG_TEST = '#460: the computed `entries` is never checked'
 CLASS_EDGE = 'reached only through the class-name edge: the rule builds the object, a test runs it'
 COUNT_PROPERTY = 'the count is the property (a single refusal; executes under the graph check)'
 COUNT_REAL = '#452: `len(detached) == 1` cannot tell which parameter was detached'
@@ -32,6 +32,7 @@ DET_TOL = 'todo: calibrated tolerance bands; a band on a deterministic computati
 DUMMY = 'todo: unused local (a dummy name no longer opts out of F841)'
 DUP = 'todo: deduplicate (no owner yet; `--rule duplicate-function --list`)'
 DUP452 = '#452: duplicated across the group (`--rule duplicate-function --list`)'
+CODEGEN = 'codegen runs the source it generated itself (`Generated.source`), never user text'
 DYNAMIC = 'a library member named by data (a dtype, convNd by rank, an aten op, the lazy public loader)'
 EXACT_GUARD = 'an exact zero or a user-configured value: the literal is the exact case tested'
 EXECUTED_SCALAR = 'an executed scalar tested for an exact zero'
@@ -65,17 +66,19 @@ RULE_KEY = 'a rule-table key (a primitive kind), not a parameter name'
 SAME_TEXT = 'same text, but `_conformance_graph` is a different module-level graph in each file'
 STAR = 'todo: explicit re-exports (a star import blinds the resolver)'
 STEERING = 'steers which rows the exact solve takes; the point is re-verified exactly, a miss raises'
-SYMBOLIC_RUN = '#458: catches ValueError too, so a bug reads as an empty attribution'
+SYMBOLIC_RUN = '#460: catches ValueError too, so a bug reads as an empty attribution'
 TERM_CONSTANTS = '#451: `Claim.term_constants` typed float (Lean reads Fraction(c)); should be Fraction'
 TEST_DUP = 'todo: deduplicate test helpers (`--rule duplicate-function --list`)'
 UNUSED = '#452: unused import or local'
 UNUSED_TEST_IMPORT = 'todo: unused test import (surfaced when the tests F401 ignore was dropped)'
 VARDIM_PIN = "#452: pins the derived init_std width exponent the test's subject already checks"
-WRONG_FALLBACK = "#458: an op without `positions` gets Mono(), not the graph's positions"
+WRONG_FALLBACK = "#460: an op without `positions` gets Mono(), not the graph's positions"
 ZOO = "model-zoo user models: each file is a self-contained copy of the user's code"
 
 
 BENIGN: tuple[Site, ...] = (
+    Site('dynamic-import', 'tensor_engine/codegen.py', 'Generated.load',
+         "exec(compile(self.source(), '<codegen>', 'exec'), namespace)", 1, CODEGEN),
     Site('attrs-default', 'tensor_engine/claims/attainment.py', 'input_names', "op.attrs.get('slots', ())", 1,
          OPTIONAL_ATTR),
     Site('attrs-default', 'tensor_engine/graph.py', 'Op.has_copies', "self.attrs.get('bias_dims', self.param.out_dims)",
