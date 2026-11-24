@@ -1928,7 +1928,7 @@ def _canonical_trace(model: nn.Module, inputs: tuple, use_export: bool) -> tuple
             if any(type(amount) is bool for amount in amounts):
                 raise FrontendError(f"{node.name}: F.pad requires integer padding")
     record = _record(gm, inputs)
-    for canonical in (out_of_place_augmented, canonical_routes, _canonical_rms_norms):
+    for canonical in (out_of_place_augmented, canonical_routes, _canonical_rms_norms, _explicit_broadcast_ranks):
         if canonical(gm, record):
             record = _record(gm, inputs)
     return gm, record
@@ -2199,6 +2199,33 @@ def _canonical_rms_norms(gm: fx.GraphModule, record: Mapping[str, Any]) -> bool:
                     gm.graph.erase_node(dead)
             rewritten = True
             break
+    if rewritten:
+        gm.recompile()
+    return rewritten
+
+
+def _explicit_broadcast_ranks(gm: fx.GraphModule, record: Mapping[str, Any]) -> bool:
+    """Rewrite an elementwise sum or product of a tensor computed from the inputs with a higher-rank one (e.g. a
+    per-sample vector times tokens-first activations) to the identical form with the leading size-1 axes torch
+    broadcasts it along written as ``unsqueeze(0)``s. Returns whether it rewrote."""
+    rewritten = False
+    for node in list(gm.graph.nodes):
+        if op_key(node) not in ("add", "sub", "rsub", "mul", "truediv", "div") or len(node.args) < 2:
+            continue
+        a, b = node.args[:2]
+        if not (isinstance(a, fx.Node) and isinstance(b, fx.Node)
+                and all(isinstance(record.get(x.name), torch.Tensor) for x in (a, b))):
+            continue
+        shorter, longer = sorted((a, b), key=lambda x: record[x.name].ndim)
+        missing = record[longer.name].ndim - record[shorter.name].ndim
+        if not missing or all(x.op != "placeholder" for x in _ancestors([shorter], inputs=_value_inputs)):
+            continue
+        operand = shorter
+        with gm.graph.inserting_before(node):
+            for _ in range(missing):
+                operand = gm.graph.call_method("unsqueeze", (operand, 0))
+        node.args = tuple(operand if x is shorter else x for x in node.args[:2]) + node.args[2:]
+        rewritten = True
     if rewritten:
         gm.recompile()
     return rewritten
@@ -5638,9 +5665,12 @@ class _Builder:
             for skip, branch in ((a, b), (b, a)):
                 if self.is_stream(skip, prefix) and not self.is_stream(branch, prefix):
                     return replace(skip, tensor=self.g.residual(skip.tensor, branch.tensor, n.name, scale=ONE))
+        a, b = self.materialize_virtual_broadcast(n, a, b)
+        if self.feat_dims(a.axes) != self.feat_dims(b.axes):     # size-1 axes broadcast as copies (an outer sum)
+            a, b = (self.broadcast(n, a, n.args[0], "_operand0", against=b),
+                    self.broadcast(n, b, n.args[1], "_operand1", against=a))
         if self.feat_dims(a.axes) != self.feat_dims(b.axes):
             raise FrontendError(f"{n.name}: adding tensors with different features")
-        a, b = self.materialize_virtual_broadcast(n, a, b)
         axes = a.axes if len(a.axes) >= len(b.axes) else b.axes
         return replace(a, tensor=self.g.add(a.tensor, b.tensor, n.name), axes=axes)
 
@@ -5998,8 +6028,10 @@ class _Builder:
             raise FrontendError(f"{n.name}: physical layout requires one batch and {positions} position axes")
         return [k for role in ("batch", "pos", "feat") for k, axis in enumerate(x.axes) if axis.role == role]
 
-    def broadcast(self, n, x: Value, source, suffix: str = "") -> Value:
-        """Materialise feature-axis broadcasting as an expand op in the engine graph, named ``n.name + suffix``."""
+    def broadcast(self, n, x: Value, source, suffix: str = "", against: Value | None = None) -> Value:
+        """Materialise feature-axis broadcasting as an expand op in the engine graph, named ``n.name + suffix``. A size-1
+        axis broadcast against an axis of the other operand ``against`` takes that axis's role: copies of features
+        against a feature axis, a position broadcast (implicit) against a position axis."""
         source_shapes = self.shapes(source)
         output_shapes = self.shapes(n)
         if source_shapes == output_shapes:
@@ -6014,7 +6046,16 @@ class _Builder:
                 continue
             if any(a != 1 for a in before):
                 raise FrontendError(f"{n.name}: broadcast expansion from {source_shapes} to {output_shapes} is invalid")
-            if axis.role != "feat" and not trailing_copies(x.axes, k):
+            if axis.role != "feat" and against is not None:
+                j = k - len(x.axes) + len(against.axes)
+                consumer = against.axes[j].role if j >= 0 else None
+                if consumer == "pos":
+                    continue
+                if consumer != "feat" or not (axis.inserted or trailing_copies(x.axes, k)):
+                    raise FrontendError(f"{n.name}: broadcast of size-1 {axis.role} axis {k} against "
+                                        f"{'a ' + consumer if consumer else 'no'} axis of the other operand is not "
+                                        "modelled: only an inserted axis (None, unsqueeze) broadcasts as feature copies")
+            elif axis.role != "feat" and not trailing_copies(x.axes, k):
                 raise FrontendError(f"{n.name}: broadcast expansion along {axis.role} axis {k} is not modelled")
             axes[k] = Axis("feat", self.dim(*after))
         if any(a.role != b.role for a, b in zip(x.axes, axes)):     # e.g. a score per position copied over features
@@ -6275,7 +6316,8 @@ class _Builder:
             a, b = self.materialize_virtual_broadcast(n, a, b)
             if self.feat_dims(a.axes) != self.feat_dims(b.axes):
                 # a size-1 feature axis broadcasts as copies (e.g. a per-token gate); the backward sums over them
-                a, b = self.broadcast(n, a, n.args[0], "_operand0"), self.broadcast(n, b, n.args[1], "_operand1")
+                a, b = (self.broadcast(n, a, n.args[0], "_operand0", against=b),
+                        self.broadcast(n, b, n.args[1], "_operand1", against=a))
             return replace(a, tensor=self.g.mul(a.tensor, b.tensor, n.name))
         k = 1 if isinstance(a, Value) else 0           # the constant's argument position
         x, c = (a, b) if k == 1 else (b, a)
@@ -6384,6 +6426,15 @@ class _Builder:
         return replace(x, tensor=tensor, physical_axes=None,
                        storage_axes=tuple(x.axes[k].role for k in order))
 
+    def without_singletons(self, n, x: Value, source, singletons: list[int], suffix: str) -> Value:
+        """``x`` executed without its size-1 axes ``singletons`` (sizes read at ``source``), named ``n.name + suffix``."""
+        kept = [k for k in range(len(x.axes)) if k not in singletons]
+        tensor = self.g.reshape(x.tensor, self.feat_dims([x.axes[k] for k in kept]), n.name + suffix)
+        tensor.producer.attrs["physical_shape"] = tuple(self.physical_shape(source, x.axes, kept))
+        if "batch" in x.storage_axes:
+            tensor.producer.attrs["source_batch_axis"] = x.storage_axes.index("batch")
+        return Value(tensor, [x.axes[k] for k in kept], physical_axes=[x.axes[k].role for k in kept])
+
     def attention_operand(self, n, x: Value, source, suffix: str, *, positions: int,
                           singleton_indices=(), target_features: list[Axis] | None = None,
                           grouped: bool = False, shared_role: str | None = None) -> Value:
@@ -6393,13 +6444,7 @@ class _Builder:
         if singletons:
             if any(size != 1 for k in singletons for size in self.sizes(source, k)):
                 raise FrontendError(f"{n.name}: attention shared feature axes must be physical singletons")
-            kept = [k for k in range(len(x.axes)) if k not in singletons]
-            tensor = self.g.reshape(x.tensor, self.feat_dims([x.axes[k] for k in kept]),
-                                    n.name + suffix + "_singletons")
-            tensor.producer.attrs["physical_shape"] = tuple(self.physical_shape(source, x.axes, kept))
-            if "batch" in x.storage_axes:
-                tensor.producer.attrs["source_batch_axis"] = x.storage_axes.index("batch")
-            x = Value(tensor, [x.axes[k] for k in kept], physical_axes=[x.axes[k].role for k in kept])
+            x = self.without_singletons(n, x, source, singletons, suffix + "_singletons")
         if grouped and not any(axis.role == "batch" for axis in x.axes):
             tensor = self.g.reshape(x.tensor, self.feat_dims(x.axes), n.name + suffix + "_batch")
             tensor.producer.attrs["physical_shape"] = (1,) + tuple(self.physical_shape(source, x.axes))
@@ -6532,7 +6577,12 @@ class _Builder:
         if len(set(enable_gqa)) != 1 or not all(type(value) is bool for value in enable_gqa):
             raise FrontendError(f"{n.name}: scaled_dot_product_attention enable_gqa must be one fixed boolean")
 
-        q = self.canonical_operand(n, args[0], "_operand0_canonical")
+        # an axis every operand gained as an inserted size 1 ahead of its (position, feature) pair is one head: the
+        # attention runs without it, as attention with no head axis
+        single = [j for j in range(-len(args[0].axes), -2)
+                  if all(len(x.axes) >= -j and x.axes[j].role == "pos" and x.axes[j].inserted for x in args[:3])]
+        q = self.attention_operand(n, args[0], n.args[0], "_operand0", positions=1,
+                                   singleton_indices=[len(args[0].axes) + j for j in single])
         if enable_gqa[0]:
             q_heads = self.sizes(n.args[0], -3)
             k_heads = self.sizes(n.args[1], -3)
@@ -6541,18 +6591,19 @@ class _Builder:
                 _validate_gqa_heads(n.name, *heads)
         key_singleton_heads = ((len(args[1].axes) - 3,) if enable_gqa[0] else self.broadcast_heads(n, args, 1))
         value_singleton_heads = ((len(args[2].axes) - 3,) if enable_gqa[0] else self.broadcast_heads(n, args, 2))
+        key_singles, value_singles = ([len(args[i].axes) + j for j in single] for i in (1, 2))
         query_features = [axis for axis in q.axes if axis.role == "feat"]
         k_features = [axis for axis in args[1].axes if axis.role == "feat"]
         v_features = [axis for axis in args[2].axes if axis.role == "feat"]
         rates = self.literal(n, 4, "dropout_p", 0.0)         # SDPA always applies dropout when nonzero
         roles, obstacle = usable_roles(n, dropout_p=rates)
         k = self.attention_operand(n, args[1], n.args[1], "_key", positions=1,
-                                   singleton_indices=key_singleton_heads,
+                                   singleton_indices=(*key_singleton_heads, *key_singles),
                                    target_features=query_features[:-1] + k_features[-1:]
                                    if enable_gqa[0] or key_singleton_heads else None,
                                    grouped=enable_gqa[0], shared_role=operand_role(n, 1, roles))
         v = self.attention_operand(n, args[2], n.args[2], "_value", positions=1,
-                                   singleton_indices=value_singleton_heads,
+                                   singleton_indices=(*value_singleton_heads, *value_singles),
                                    target_features=query_features[:-1] + v_features[-1:]
                                    if enable_gqa[0] or value_singleton_heads else None,
                                    grouped=enable_gqa[0], shared_role=operand_role(n, 2, roles))
@@ -6588,7 +6639,22 @@ class _Builder:
                                      attention_layout=False, query_axis=position_axis(n, q),
                                      key_axis=position_axis(n, k), query_sizes=query_sizes, key_sizes=key_sizes,
                                      bias=bias, roles=op_roles(n, roles), obstacle=obstacle)
-        return attended
+        return self.reinserted(n, attended, [len(args[0].axes) + j for j in single], args[0].axes)
+
+    def reinserted(self, n, x: Value, ks: list[int], like: list[Axis]) -> Value:
+        """``x`` with the inserted size-1 axes ``ks`` of ``like`` put back, as executed at ``n``."""
+        if not ks:
+            return x
+        axes = list(x.axes)
+        for k in ks:
+            axes.insert(k, like[k])
+        stored = x.physical_axes if x.physical_axes is not None else list(x.storage_axes)
+        if stored != [axis.role for axis in x.axes]:
+            raise FrontendError(f"{n.name}: an output stored as {stored} cannot take back its inserted size-1 axes")
+        output = self.g.reshape(x.tensor, x.tensor.dims, n.name + "_inserted")
+        output.producer.attrs["source_batch_axis"] = stored.index("batch")
+        output.producer.attrs["physical_shape"] = tuple(self.physical_shape(n, axes))
+        return Value(output, axes, physical_axes=[axis.role for axis in axes])
 
     def reshape(self, n, x: Value) -> Value:
         """Regroup axes. Input and output axes are matched into groups with equal size products
@@ -7158,15 +7224,36 @@ class _Builder:
         parts = [v for _, v in pairs]
         if any(v.kind != "float" for v in parts):
             raise FrontendError(f"{n.name}: concatenating a parameter or table along features is not supported")
+        x = max(parts, key=lambda v: sum(axis.role == "pos" and not axis.inserted for axis in v.axes))
+        roles = [axis.role for axis in x.axes]
+        parts = [self.position_copies(n, node, v, roles, f"_part{k}") for k, (node, v) in enumerate(pairs)]
+        if any([axis.role for axis in v.axes] != roles for v in parts):
+            raise FrontendError(f"{n.name}: concatenating features of tensors whose axes differ in role "
+                                f"({[[axis.role for axis in v.axes] for v in parts]})")
         physical = any(v.physical_axes is not None for v in parts)
         if physical:      # the executor joins features in token order
-            positions = sum(axis.role == "pos" for axis in x.axes)
+            positions = roles.count("pos")
             parts = [self.canonical_operand(n, v, f"_part{k}_canonical", positions=positions)
                      for k, v in enumerate(parts)]
         axes = list(x.axes)
         axes[dim] = Axis("feat", self.dim(*self.sizes(n, dim)))
         joined = Value(self.g.concat([p.tensor for p in parts], self.feat_dims(axes), n.name), axes)
         return self.materialize_layout(n, joined, n, force=True) if physical else joined
+
+    def position_copies(self, n, node, v: Value, roles: list[str], suffix: str) -> Value:
+        """A part ``v`` of a feature concatenation, as broadcast along the positions ``roles`` puts it on: an expand /
+        repeat of inserted size-1 axes where the other parts have positions copies it along those positions (e.g. a
+        node's features onto a pairwise grid), so it is its source executed with them as size-1 positions."""
+        if op_key(node) not in ("expand", "repeat"):
+            return v
+        source = node.args[0]
+        u = self.val(source)
+        copied = [k for k in range(len(roles)) if self.sizes(source, k) != self.sizes(node, k)]
+        if not (copied and isinstance(u, Value) and len(u.axes) == len(roles) and all(
+                u.axes[k].inserted and u.axes[k].role == roles[k] == "pos" if k in copied else u.axes[k] == v.axes[k]
+                for k in range(len(roles)))):
+            return v
+        return u if u.physical_axes is not None else self.materialize_layout(n, u, source, force=True, suffix=suffix)
 
     def repeat(self, n, x: Value) -> Value:
         """repeat_interleave: repeated features keep their axis (a larger feature dim, e.g. grouped-query attention's
@@ -7246,6 +7333,8 @@ class _Builder:
         if any(s != 1 for s in self.sizes(n.args[0], k)):
             raise FrontendError(f"{n.name}: only size-1 axes can be copied into new axes")
         if self.depends_on_runtime_extent(count):
+            if x.axes[k].inserted and n.users and all(op_key(user) == "cat" for user in n.users):
+                return x.axes[k]        # copied along positions where the concatenation reads it (`position_copies`)
             raise FrontendError(f"{n.name}: copies along axis {k} are ambiguous (positions or features?): their count "
                                 "reads a runtime position extent; broadcast over positions implicitly")
         if trailing_copies(x.axes, k):
@@ -7356,6 +7445,13 @@ class _Builder:
                         axes.append(Axis("pos", runtime_position=len(it)))
                 i += 1
         axes += x.axes[i:]
+        # size-1 axes inserted after the selected position: selected without them, then put back
+        singletons = [k for k, axis in enumerate(x.axes) if axis.inserted and axis.role == "pos"]
+        kept = [x.axes[k].role for k in range(len(x.axes)) if k not in singletons]
+        inserted = (position_index is not None and bool(singletons) and min(singletons) > position_index[0]
+                    and (x.physical_axes or list(x.storage_axes)) in (kept, [axis.role for axis in x.axes]))
+        if inserted:
+            x = self.without_singletons(n, x, n.args[0], singletons, "_uninserted")
         if position_index is not None and (not self.standard_layout(x)
                                            or x.storage_axes != tuple(axis.role for axis in x.axes)):
             raise FrontendError(f"{n.name}: position selection requires a canonical token layout")
@@ -7364,7 +7460,7 @@ class _Builder:
         for k, a in enumerate(axes):
             if a.role == "feat" and self.dims.get(self.sizes(n, k)) is not a.dim:
                 axes[k] = Axis("feat", self.dim(*self.sizes(n, k)))
-        inserted_axes = any(item is None for item in items)
+        inserted_axes = inserted or any(item is None for item in items)
         users = list(n.users)
         metadata_only_insert = (len(users) == 1
                                 and getattr(users[0].target, "__name__", str(users[0].target)) in {"reshape", "view"})
@@ -7376,6 +7472,8 @@ class _Builder:
             storage_axes = list(x.storage_axes)
             if position_index is not None and isinstance(position_index[1], int):
                 storage_axes.pop(position_index[0])
+            if output.layout is None and storage_axes == ["batch"] + ["feat"] * len(output.dims):
+                output.layout = ("batch", *output.dims)         # one position selected from tokens
             if inserted_axes:
                 output = self.g.reshape(output, self.feat_dims(axes), n.name + "_insert_axes")
                 output.producer.attrs["source_batch_axis"] = storage_axes.index("batch")
