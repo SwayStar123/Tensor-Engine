@@ -21,8 +21,8 @@ from tests import references as ref
 from tests.derivation_grid import GRAPHS
 
 HALF = Mono.of(depth="-1/2")
-# runs on either side of every band of `readings` at base lr 1e-2 (c = 0.04, 1, 40)
-RUNS = (DecayRun(1e-2, 0.1, 40), DecayRun(1e-2, 0.25, 400), DecayRun(1e-2, 10, 400))
+# runs on either side of the horizon reading's edge at base lr 1e-2 (c = 0.04, 1, 40), the last declared coherent
+RUNS = (DecayRun(1e-2, 0.1, 40), DecayRun(1e-2, 0.25, 400), DecayRun(1e-2, 10, 400, coherent=True))
 
 
 @cache
@@ -71,8 +71,8 @@ def _lazy(run):
 
 
 def test_the_runs_c_chooses_the_reading():
-    """Small c keeps the horizon reading's lr wd ~ X^0; c inside the band is undetermined in c, never a default; large
-    c takes lr wd ~ step share, whose rule is the horizon one times the share."""
+    """Below the horizon reading's edge it is chosen; past it a run not declared coherent is undetermined in c, never a
+    default, and a coherent one takes lr wd ~ step share, the horizon rule times the share."""
     plain = parameterize(_derived("deep_alpha_half"), ADAM)
     small, band, large = (_lazy(run) for run in RUNS)
     for name, rule in small.items():
@@ -114,18 +114,25 @@ def test_horizon_crossover_is_where_the_attained_box_meets_the_remnant(run):
     assert learned == pytest.approx(remnant, rel=1e-9)
 
 
-def test_fixed_point_crossover_is_where_its_remnant_meets_the_incoherent_level():
-    """At the recorded crossover the fixed-point reading's (lr, lr wd ~ X^-rho) remnant is level / (1 + level), the
-    base's incoherent level (K_a = 1); below it the remnant is under the coherent box it holds, far past it above."""
+def test_fixed_point_crossover_is_where_its_remnant_meets_its_coherent_box():
+    """A constant step (a coherent learned part) under the fixed-point reading (lr, lr wd ~ X^-rho): the executed
+    recursion's learned part equals the remnant at the recorded crossover, exceeds it below, falls short above."""
     run = RUNS[2]
     cross, rho = _reading(next(iter(_lazy(run).values())), DecayReading.FIXED_POINT)
     d = run.lr * run.weight_decay
-    level = run.lr / math.sqrt(d * (2 - d))
-    remnant, _ = _decay(run.lr, d * cross.crossover ** -rho, int(run.steps), 1.0)
-    assert remnant == pytest.approx(level / (1 + level), rel=1e-9)
-    for ratio, below in ((1.0, True), (cross.crossover, True), (1e3 * cross.crossover, False)):
+    remnant, learned = _decay(run.lr * cross.crossover ** -rho, d * cross.crossover ** -rho, int(run.steps), 1.0)
+    assert learned == pytest.approx(remnant, rel=1e-9)
+    for ratio, below in ((1.0, True), (cross.crossover / 2, True), (2 * cross.crossover, False)):
         remnant, learned = _decay(run.lr * ratio ** -rho, d * ratio ** -rho, int(run.steps), 1.0)
         assert (remnant < learned) is below, ratio
+
+
+def test_the_horizon_and_fixed_point_edges_coincide():
+    """A coherent run takes exactly one reading at the base on either side of (1 - q) / q = wd."""
+    wd, steps = 0.5, 1000
+    edge = -math.expm1(-math.log1p(wd) / steps) / wd
+    chosen = [readings("g", ONE, HALF, DecayRun(edge * f, wd, steps, coherent=True), False)[1] for f in (0.999, 1.001)]
+    assert chosen == [DecayReading.HORIZON, DecayReading.FIXED_POINT]
 
 
 def test_param_groups_render_a_chosen_reading_only_within_its_range():
@@ -156,7 +163,7 @@ def test_a_reading_on_two_axes_holds_on_their_joint_ray():
 
 
 def test_a_long_horizon_saturates_instead_of_overflowing():
-    wd, reading, both, _ = readings("g", ONE, HALF, DecayRun(1e-3, 0.1, 1e7), False)
+    wd, reading, both, _ = readings("g", ONE, HALF, DecayRun(1e-3, 0.1, 1e7, coherent=True), False)
     assert reading is DecayReading.FIXED_POINT and both[0].holds[0].crossover == math.inf
 
 
@@ -178,19 +185,19 @@ def test_run_is_refused_beside_the_init_radius():
         parameterize(_derived("deep_alpha_half"), ADAM, decay_radius="init", run=RUNS[0])
 
 
-def test_band_edges_follow_the_box_bound():
+def test_the_horizon_edge_follows_the_box_bound():
     """The horizon reading holds from the base exactly while (1 - q) / q <= wd, q = (1 - lr wd)^steps (`decay_box`:
     its box U / (wd s) (1 - q) at most the remnant q)."""
     wd, steps = 0.5, 1000
     edge = -math.expm1(-math.log1p(wd) / steps) / wd
     below, above = (DecayRun(edge * f, wd, steps) for f in (0.999, 1.001))
     assert readings("g", ONE, HALF, below, False)[1] is DecayReading.HORIZON
-    assert readings("g", ONE, HALF, above, False)[1] is not DecayReading.HORIZON
+    assert isinstance(readings("g", ONE, HALF, above, False)[0], Undetermined)      # not declared coherent
 
 
 def test_fixed_point_reading_is_completeps_alpha_half_decay():
     """The papers' alpha = 1/2 decay cells the default reading disagrees with (CompleteP's hidden lr*lambda ~ L^-1/2,
-    Complete(d)P's 'Rest' gain row) are the fixed-point reading's, which a large-c run chooses."""
+    Complete(d)P's 'Rest' gain row) are the fixed-point reading's, which a large-c coherent run chooses."""
     d = derive(deep_transformer(branch_scale=HALF, biases=True), init_independent_of=("depth",), optimizer=ADAM)
     rules = parameterize(d, ADAM, run=RUNS[2])
     records = {**{("COMPLETEP_ALPHA_HALF", name): claimed for (name, quantity), claimed

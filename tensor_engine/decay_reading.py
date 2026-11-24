@@ -29,9 +29,9 @@ DECAY_BOX = Stated(
 DECAY_FIXED_POINT = Stated(
     "decay fixed point",
     "The fixed-point reading (lr wd ~ step share) holds the box lr U / (lr wd) at every size: the learned part is a "
-    "coherent mean step of size U over the decay's memory 1 / (lr wd). An incoherent learned part's level "
-    "lr U / sqrt(lr wd) falls as step_share^(1/2) under it; an exactly scale-invariant weight has no fixed point (its "
-    "gradient is tangent) and never takes this reading.",
+    "coherent mean step of size U over the decay's memory 1 / (lr wd), declared by the run (`DecayRun.coherent`). An "
+    "incoherent learned part's level lr U / sqrt(lr wd) falls as step_share^(1/2) under it; an exactly scale-invariant "
+    "weight has no fixed point (its gradient is tangent) and never takes this reading.",
     consequence=("decay_box",),
 )
 
@@ -48,10 +48,13 @@ class DecayReading(Choice):
 @dataclass(frozen=True)
 class DecayRun:
     """The declared base run: lr, weight decay and optimizer steps at the base build. Its horizon c = lr wd steps is
-    what the batch / duration rules hold fixed, so the base run's c is every transferred run's."""
+    what the batch / duration rules hold fixed, so the base run's c is every transferred run's. ``coherent``: the user
+    declares the learned part a coherent mean step over the decay's memory (`DECAY_FIXED_POINT`); the engine does not
+    derive it, and without it no run past the horizon reading's edge has a reading."""
     lr: float
     weight_decay: float
     steps: float
+    coherent: bool = False
 
     def __post_init__(self):
         if self.lr <= 0 or self.steps <= 0 or not 0 <= self.lr * self.weight_decay < 1:
@@ -119,12 +122,13 @@ def _share(op, d, ctx) -> Mono | Envelope | None:
 def readings(name: str, horizon_wd: Mono | Envelope, share: Mono | Envelope, run: DecayRun, invariant: bool):
     """(weight decay or `Undetermined`, chosen reading or None, both `Reading`s, stated) of a group whose step share
     is below 1 for the declared ``run``, rho read along each axis alone (a share falling only on joint rays keeps the
-    horizon reading, its box stated). U, the stored init and K_a are read at 1 in base units
-    (`UNIT_CROSSOVER_CONSTANT`); q = (1 - lr wd)^steps is the init's retention.
-    Horizon: holds where q >= box (1 - q), box = U / (wd s) X^-rho (`decay_box`), rigorous since it bounds the learned
-    part; from the base iff (1 - q) / q <= wd. Fixed point: holds where its retention is below level / (1 + level)
-    (the learned part, grown as 1 - q, above the remnant), level = lr / sqrt(lr wd (2 - lr wd)) the incoherent one
-    (K_a = 1), the least a coherent box can be; chosen iff that holds at the base. Between: undetermined in c."""
+    horizon reading, its box stated). U and the stored init are read at 1 in base units (`UNIT_CROSSOVER_CONSTANT`);
+    q = (1 - lr wd)^steps is the init's retention and 1 / wd the box over the init (`decay_box`).
+    Horizon: holds where q >= box (1 - q) X^-rho, rigorous since the box bounds the learned part; from the base iff
+    (1 - q) / q <= wd. Fixed point: holds the box at every size where its learned part is coherent, so where its own
+    retention (lr wd ~ X^-rho) is below 1 / (1 + wd): from the base iff (1 - q) / q >= wd, the same edge. Past the
+    edge it is chosen only for a run declared coherent; otherwise the learned part's level, between the incoherent
+    lr / sqrt(lr wd) and the box, decides, and the coefficient is undetermined in c."""
     from .sde import Undetermined
     rates = {axis: -share.at({axis: ONE_RATE}) for axis in sorted(share.axes) if share.at({axis: ONE_RATE}) < 0}
     if not rates:
@@ -133,28 +137,27 @@ def readings(name: str, horizon_wd: Mono | Envelope, share: Mono | Envelope, run
     if d == 0:          # nothing decays: every reading is the same run
         return horizon_wd, DecayReading.HORIZON, (), ()
     decayed = -run.steps * math.log1p(-d)                    # -ln q
-    horizon_at = decayed + math.log(-math.expm1(-decayed)) - math.log(run.weight_decay)     # ln(box (1 - q) / q)
-    onset = math.log1p(math.sqrt(d * (2 - d)) / run.lr)      # ln(1 + 1 / level)
-    fixed_at = math.log(d) - math.log(-math.expm1(-onset / run.steps))      # ln of the lr wd ratio where it fails
+    edge = decayed + math.log(-math.expm1(-decayed)) - math.log(run.weight_decay)     # ln((1 - q) / (q wd))
+    fixed_at = math.log(d) - math.log(-math.expm1(-math.log1p(run.weight_decay) / run.steps))
     horizon = Reading(DecayReading.HORIZON, horizon_wd, tuple(
-        _crossover(name, axis, ZERO, -rho, horizon_at / rho, "above", True) for axis, rho in rates.items()))
+        _crossover(name, axis, ZERO, -rho, edge / rho, "above", True) for axis, rho in rates.items()))
     fixed = Reading(DecayReading.FIXED_POINT, horizon_wd + share, tuple(
         _crossover(name, axis, -rho, ZERO, fixed_at / rho, "below", False) for axis, rho in rates.items()))
-    both = (horizon, fixed)
-    if horizon_at <= 0:
-        return horizon_wd, DecayReading.HORIZON, both, (DECAY_BOX, UNIT_CROSSOVER_CONSTANT)
-    if fixed_at <= 0:
+    both, stated = (horizon, fixed), (DECAY_BOX, UNIT_CROSSOVER_CONSTANT)
+    if edge <= 0:
+        return horizon_wd, DecayReading.HORIZON, both, stated
+    if not run.coherent:
         return Undetermined(
             f"undetermined in c: {name}'s step share is {share}; at c = {run.horizon:.3g} the horizon reading's box "
-            "exceeds the init's retention at the base and the fixed-point reading's retention is above even the "
-            "incoherent learned part's: which transfers turns on the learned part's coherence over 1 / (lr wd) steps "
-            "(claim `decay_box`)"), None, both, (DECAY_BOX, UNIT_CROSSOVER_CONSTANT)
+            "exceeds the init's retention at the base, and the fixed-point reading holds only a coherent learned part, "
+            "which the run does not declare (`DecayRun.coherent`; an incoherent one's radius is the init reading's, "
+            "decay_radius='init')"), None, both, stated
     if invariant:
         return Undetermined(
             f"undetermined in c: {name}'s step share is {share} and at c = {run.horizon:.3g} the horizon reading's "
             "weight is capped by its box, but the loss is exactly invariant under scaling it, so the fixed-point "
-            "reading has no fixed point to hold"), None, both, (DECAY_BOX, UNIT_CROSSOVER_CONSTANT)
-    return horizon_wd + share, DecayReading.FIXED_POINT, both, (DECAY_BOX, DECAY_FIXED_POINT, UNIT_CROSSOVER_CONSTANT)
+            "reading has no fixed point to hold"), None, both, stated
+    return horizon_wd + share, DecayReading.FIXED_POINT, both, (*stated, DECAY_FIXED_POINT)
 
 
 def _crossover(name, axis, leading, dropped, log_ratio, holds, upper) -> Crossover:
