@@ -2205,3 +2205,16 @@ def test_the_target_landscapes_registered_grid_is_the_generated_one(tmp_path, pl
         generated = {row["log2_lr"] for row in runs if row["stage"] == "T" and row["arch"] == arch
                      and row["arm"] == "sp" and row["seed"] == 1 and not row["transfer_source"]}
         assert generated == set(gates._registered("T", runs, arch, "sp", "small"))
+
+
+def test_a_rival_finishing_with_c_on_fewer_than_two_seeds_blocks_the_regret(tmp_path, monkeypatch):
+    """Two compared seeds; a d1024 rival diverging on one of them leaves one jointly finished pair: the width's bound is
+    infinite and the walk fails naming the width (a pass needs every rival read on at least 2 seeds)."""
+    monkeypatch.setattr(verdicts, "DRIFT_LOOKS", (2,))
+    _stage2_fixture(tmp_path)
+    assert analyze.regret_walk(analyze.load_runs(tmp_path), "llama").status == "PASS"
+    _set_loss(tmp_path, lambda row: (row["stage"] == "W" and row["arch"] == "llama" and row["arm"] == "engine"
+                                     and row["width"] == 1024 and row["log2_lr"] == -9.5 and row["seed"] == 2),
+              lambda row: None, "test_loss")
+    walk = analyze.regret_walk(analyze.load_runs(tmp_path), "llama")
+    assert walk.status == "FAIL" and walk.reason.endswith("at d[1024] a rival finished with c on fewer than 2 seeds")
