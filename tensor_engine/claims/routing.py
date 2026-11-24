@@ -19,6 +19,7 @@ from __future__ import annotations
 
 from ..assumptions import ALIGNED_MEMBERS, ROUTER_OWN_DESCENT, SOFTPLUS_RARE_STRADDLE
 from .core import Bounds, F, Claim, PROBABILITY, claim_exports
+from .positivity import TIES_CONDITIONAL
 
 AREA = "Routing"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Distributions.Gaussian.Real", "TensorEngine.OpsReal.Gates")
@@ -475,7 +476,7 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
     # the summands: the product's change (mul_delta: the weights' change on the values, the weights on the values'
     # change, both changes), the weights' change itself an upper bound (route_weight_change: the deviation v - u is at
     # most the values' scale)
-    **{("route", "delta", "mul_delta", term, role): _TIES for term, roles in (
+    **{("route", "delta", "mul_delta", term, role): TIES_CONDITIONAL for term, roles in (
         (0, ("dx0+factor+gain-x0+x1", "dx0+factor+gain+x1")), (1, ("dx1+factor+gain", "dx1+factor+gain+x0")),
         (2, ("dx0+dx1+factor+gain-x0", "dx0+dx1+factor+gain"))) for role in roles},
     **{("route", "delta", "route_weight_change", 0, role):
@@ -488,7 +489,7 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
         ("delta", "dx1+factor"), ("delta", "dx1+factor+gain"))},
     ("route", "backward", "route_weight_change", 0, "in0: factor+g+gain-x0+x1"):
         "upper_only: the score gradient c <g, v_e - u> / S: |v_e - u| is at most the values' scale, not below",
-    **{("route", "delta", "mul_delta", 0, role): _TIES for role in ("dx0+factor+x1", "dx0+factor-x0+x1")},
+    **{("route", "delta", "mul_delta", 0, role): TIES_CONDITIONAL for role in ("dx0+factor+x1", "dx0+factor-x0+x1")},
     ("route", "delta", "route_weight_change", 0, "dx0+factor-x0+x1"):
         "upper_only: the weights' change times the members' deviation from the mean, at most the values' scale",
     # unnormalised weights (the score itself): the same terms without the normaliser's -x0

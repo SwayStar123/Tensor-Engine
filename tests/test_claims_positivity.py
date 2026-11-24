@@ -659,12 +659,14 @@ def test_an_aliased_input_keeps_its_slots_symbol():
 
 @pytest.mark.parametrize("fn", sorted(ACTIVATIONS))
 def test_symmetric_input_lower_bounds_state_their_reading(fn):
-    """The activations whose attained forward row pairs phi(z) with phi(-z) (`positivity.READINGS`) state the symmetric
-    input reading on a shifted input (an offset breaks every sign flip); on a fresh random map's output, odd under its
-    flip, only relu6's (it also reads a Gaussian's fourth moment) stays stated (`positivity.SYMMETRIC_READS`)."""
+    """The activations whose attained forward or backward row pairs phi(z) with phi(-z) (`positivity.READINGS`) state
+    the symmetric input reading on a shifted input (an offset breaks every sign flip); on a fresh random map's output,
+    odd under its flip, only relu6's (it also reads a Gaussian's fourth moment) stays stated (`positivity.SYMMETRIC_READS`)."""
     from tensor_engine.assumptions import SYMMETRIC_ACT_INPUT
-    paired = {key[4].split(":")[0] for key, reading in positivity.READINGS.items() if reading is SYMMETRIC_ACT_INPUT}
-    assert paired == {"gelu", "gelu_tanh", "silu", "relu6", "hardswish", "hardsigmoid"}
+    readings = {key: reading for key, reading in positivity.READINGS.items() if reading is SYMMETRIC_ACT_INPUT}
+    paired = {key[4].split(":")[0] for key in readings}
+    assert paired == {"gelu", "gelu_tanh", "silu", "relu6", "hardswish", "hardsigmoid", "relu"}
+    assert {key[4].split(":")[0] for key in readings if key[1] == "backward"} == {"relu", "silu", "gelu"}
     assert {key[4].split(":")[0] for key in positivity.SYMMETRIC_READS} == paired - {"relu6"}
     assert all((SYMMETRIC_ACT_INPUT in _activation_statements(_act_name(fn, before))) == (fn == "relu6")
                for before in _act_inputs(fn))
@@ -811,7 +813,7 @@ def test_attains_entry_is_well_formed(key, stated_by_kind):
     if key in STREAMMIX_ATTAINS:
         value = STREAMMIX_ATTAINS[key]
         assert ATTAINS[key] == value
-        assert value.partition(":")[0] in ("exact", "lower", "upper_only")
+        assert value.partition(":")[0] in ATTAIN_KINDS
     if source == "passthrough":
         assert term == 0
     else:
@@ -829,7 +831,8 @@ def test_attains_entry_is_well_formed(key, stated_by_kind):
     elif how in ("lower", "conditional"):   # conditional: "<claim> given <premises the entry's primitive states>"
         detail, _, given = detail.partition(" given ")
         assert (how == "conditional") == bool(given), detail
-        assert set(filter(None, given.split("; "))) <= stated_by_kind.get(kind, set()), given
+        premises = stated_by_kind.get(kind, set()) | ({positivity.READINGS[key].name} if key in positivity.READINGS else set())
+        assert set(filter(None, given.split("; "))) <= premises, given
         assert detail in CLAIMS, f"lower bound by unknown claim {detail}"
         lower = CLAIMS[detail]
         # the lower-bound claim reads exactly this term: either it is a positivity claim sharing the term, or the
@@ -850,13 +853,15 @@ def test_attains_counts_match_the_named_statuses():
 
 def test_known_cancellation_cases_are_upper_only():
     """The cancellation / degenerate cases of the plan are recorded honestly."""
-    for key in [("add", "delta", "add_bound", 0, "dx0"), ("lerp", "forward", "lerp_forward", 2, "sigma+x0"),
+    for key in [("lerp", "forward", "lerp_forward", 2, "sigma+x0"),
                 ("lerp", "delta", "lerp_delta", 0, "dx0"), ("lerp", "delta", "lerp_delta", 1, "dx1+sigma"),
                 ("lerp", "backward", "lerp_backward", 0, "in0: g+sigma"),
                 ("lerp", "backward", "lerp_backward", 0, "in1: g+sigma"), ("lerp", "backward", "passthrough", 0, "in0: g"),
                 ("softmax", "backward", "softmax_derivative", 0, "in0: g"),
                 ("residual", "delta", "equicorrelated_sum", 0, "dx1+factor+gain")]:
         assert attains(*key)[0] == "upper_only", key
+    tie = ("add", "delta", "add_bound", 0, "dx0")      # a tie cancels only anticorrelated terms: stated where read
+    assert attains(*tie) == ("conditional", f"noncancel_sum given {positivity.READINGS[tie].name}")
     assert attains("act", "forward", "act_bounded_forward", 0, "tanh: x0") == ("lower", "act_tanh_lower")
     assert attains("act", "forward", "act_bounded_forward", 0, "silu: x0") == ("lower", "act_silu_lower")
     for fn in ("relu", "tanh", "sigmoid", "silu"):

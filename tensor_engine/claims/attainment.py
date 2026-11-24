@@ -179,7 +179,8 @@ def _names_operands(op: Op, role: str) -> bool:
 class Unattained:
     """Where a graph's claim readings are not attained: a claim with `Claim.unattained` where the op says so
     (`Primitive.unattained_inputs`), an UPPER one (`Claim.bounds`) at each term whose ATTAINS entries at the op (its
-    role prefix, the reading's direction), `gated` on ``structure()``, include one neither exact nor lower, or that has
+    role prefix, the reading's direction), `gated` on ``structure()``, include an upper_only one (a conditional one is
+    attained, its premise stated: `positivity.READINGS`), or that has
     none while another term has (an equal-valued alternative of a listed term, or not returned: no lower bound). A claim
     with no entry there reaches no returned term (a branch, a requirement: the table lists every returned term's
     sources, `tests/test_claims_positivity.py`)."""
@@ -206,7 +207,7 @@ class Unattained:
             if not listed:
                 out.add(Key(op.kind, direction, claim.name, i, None))
             out |= {key for key, value in listed
-                    if gated(key, value, lambda: self.structure().met(op))[0] not in ("exact", "lower")}
+                    if gated(key, value, lambda: self.structure().met(op))[0] == "upper_only"}
         return frozenset(out)
 
     def inputs(self, op: Op, used, direction: str) -> frozenset[int]:

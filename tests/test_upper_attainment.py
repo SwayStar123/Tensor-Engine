@@ -39,3 +39,34 @@ def test_attained_change_excludes_the_unattained_act_term(act):
         assert d.attained_delta["h0"] == d.delta["h0"]
     else:
         assert d.attained_delta.get("h0") is None and d.unattained_delta["h0"] == d.delta["h0"]
+
+
+def test_an_independence_reading_needs_every_other_cut_of_its_reader_counted(monkeypatch):
+    """The mixing B's gradient reads `COEFFICIENT_GRADIENT` (counted, discounted at init along width: two-sided there,
+    `bounds._independence_reading`). Another unattained source on the same reader edge (here an upper-only term of
+    an UPPER claim read for B) makes that reading an upper bound too."""
+    from dataclasses import replace
+
+    from tensor_engine.bounds import UPPER, bounds
+    from tensor_engine.claims import attainment
+    from tensor_engine.primitives.hyper_residual import conformance_graph
+    from tensor_engine.assumptions import GradientScale
+    from tensor_engine.solve import evaluate_resolved
+
+    def init_width(g):
+        d = derive_for(g, ADAM, init_independent_of=())
+        init = evaluate_resolved(g, d.scales, replace(d.assumptions, gradient_scale=GradientScale.INIT),
+                                 d.evaluated_factors)
+        return bounds(d, init, "width", None)
+    g = conformance_graph()
+    assert ("grad", "B") not in init_width(g)
+    (op,) = (op for op in g.ops if op.kind == "hyper_residual")
+    upper = attainment.Unattained.upper
+
+    def extra(self, claim, at, direction):         # an uncounted cut of the same edge (op, B)
+        found = upper(self, claim, at, direction)
+        if at is op and direction == "backward" and claim.name == "weighted_sum_orthogonal":
+            found |= {attainment.Key(op.kind, direction, claim.name, 0, "in1: g+x0")}
+        return found
+    monkeypatch.setattr(attainment.Unattained, "upper", extra)
+    assert init_width(g)[("grad", "B")].side == UPPER

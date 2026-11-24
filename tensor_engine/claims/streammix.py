@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from .core import Bounds, F, Claim, PROBABILITY, claim_exports
-from .positivity import COMMON_PART
+from .positivity import COMMON_PART, TIES_CONDITIONAL
 
 AREA = "StreamMix"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Analysis.Calculus.Deriv.Basic", "Mathlib.Probability.Moments.Basic",
@@ -482,7 +482,7 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
        for role in ("dx_values+dx_weights+factor+gain", "dx_weights+factor+gain+x_values",
                     "dx_values+factor+gain+x_weights")},
     # the summand: the product's change (mul_delta) under the sum's gain
-    **{("mix", "delta", "mul_delta", term, role): "upper_only: " + ("second-order term; " if term == 2 else "") + _TIES
+    **{("mix", "delta", "mul_delta", term, role): TIES_CONDITIONAL
        for term, role in ((0, "dx_weights+factor+gain+x_values"), (1, "dx_values+factor+gain+x_weights"),
                           (2, "dx_values+dx_weights+factor+gain"))},
     # the common part's size (`rulelang.common_part`), a factor of the coefficient gradient's mean term
@@ -517,9 +517,9 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
     **{("hyper_residual", "delta", "equicorrelated_sum", term, "emit prop_grown: " + role):
        (_DEPTH_COHERENT if term == 0 else _DEPTH_CLT)
        for term in (0, 1) for role in ("dx1+gain+gain+x0", "dx0+dx1+gain+gain")},
-    **{("hyper_residual", "delta", "mul_delta", term, role): "upper_only: " + _HYPER_DELTA[role] + _TIES
+    **{("hyper_residual", "delta", "mul_delta", term, role): TIES_CONDITIONAL
        for term, role in ((0, "dx2+factor+gain+x3"), (1, "dx3+factor+gain+x2"), (2, "dx2+dx3+factor+gain"))},
-    **{("hyper_residual", "delta", "mul_delta", term, role): "upper_only: " + _HYPER_DEVIATION[role] + _TIES
+    **{("hyper_residual", "delta", "mul_delta", term, role): TIES_CONDITIONAL
        for term, role in ((0, "dx2+factor+x3"), (1, "dx3+factor+x2"), (2, "dx2+dx3+factor"))},
     **{("hyper_residual", "delta", "fixed_sum_annihilation", 0, prefix + role):
        "upper_only: " + _HYPER_DEVIATION[role] + _TIES

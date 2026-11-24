@@ -20,8 +20,9 @@ Lean: statements generated into `formal/TensorEngine/Generated/Positivity.lean`;
 from __future__ import annotations
 
 from .attention import ATTEND_MEAN_PLUS_NOISE, CONTRACT_SELF_DIAGONAL, SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT
-from ..assumptions import INIT_STREAM_BRANCH_ORTHOGONALITY, SYMMETRIC_ACT_INPUT
-from .act_lower import ACT_GELU_LOWER, ACT_GELU_TANH_LOWER, ACT_HARDSWISH_LOWER, ACT_RELU6_LOWER, ACT_SILU_LOWER
+from ..assumptions import INIT_STREAM_BRANCH_ORTHOGONALITY, NONCANCELLING_CHANGE_TERMS, SYMMETRIC_ACT_INPUT
+from .act_lower import (ACT_BACKWARD_LOWER, ACT_GELU_BACKWARD_LOWER, ACT_GELU_LOWER, ACT_GELU_TANH_LOWER,
+                        ACT_HARDSWISH_LOWER, ACT_RELU6_LOWER, ACT_SILU_LOWER)
 from .core import Bounds, Claim, F, GRADIENT_INDEPENDENCE, PROBABILITY, claim_exports
 from .elementwise import ACT_HARDSIGMOID_FORWARD, ADD_FORWARD, LERP_FORWARD, MUL_FORWARD
 from .norm import (L2_NORM_BACKWARD, L2_NORM_OUTPUT, LAYER_NORM_BACKWARD, NORMALIZED_RESIDUAL_FORWARD, RMS_NORM_BACKWARD,
@@ -725,6 +726,8 @@ VALUE_CHANGE_READING = ("the aligned gain is the average's upper bound (activati
                         "(value_independence) is a typical reading, not a bound (VALUE_CHANGE_COHERENCE)")
 _TIES = ("ties with possibly negative correlation can cancel (changes are correlated by construction); a strictly "
          "dominant term is attained by noncancel_strict_dominance")
+# a sum's or product's change terms, attained unless anticorrelated terms tie (`NONCANCELLING_CHANGE_TERMS`)
+TIES_CONDITIONAL = f"conditional: noncancel_sum given {NONCANCELLING_CHANGE_TERMS.name}"
 # the update terms: the Pairing area proves the first step descends, but not a constant uniform in N for its action
 _PAIRING = ("the Pairing area proves the first step pairs with its gradient (first_step_descent and the optimizers' "
             "*_pairing claims: nonzero whenever G != 0) but gives no constant uniform in N for the update's action on "
@@ -812,8 +815,8 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     # ----- add -----
     ('add', 'forward', 'add_forward', 0, 'x0'): 'exact',
     ('add', 'forward', 'add_forward', 1, 'x1'): 'exact',
-    ('add', 'delta', 'add_bound', 0, 'dx0'): 'upper_only: ' + _TIES,
-    ('add', 'delta', 'add_bound', 1, 'dx1'): 'upper_only: ' + _TIES,
+    ('add', 'delta', 'add_bound', 0, 'dx0'): TIES_CONDITIONAL,
+    ('add', 'delta', 'add_bound', 1, 'dx1'): TIES_CONDITIONAL,
     ('add', 'backward', 'add_backward', 0, 'in0: g'): 'exact',
     ('add', 'backward', 'add_backward', 0, 'in1: g'): 'exact',
     # ----- attend -----
@@ -845,7 +848,7 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('attend', 'delta', 'mul_delta', 1, 'dx1+gain+x0'):
         ('upper_only: aligned attention changes (activation_alignment); '
          + _TIES),
-    ('attend', 'delta', 'mul_delta', 2, 'dx0+dx1+gain'): 'upper_only: second-order term; ' + _TIES,
+    ('attend', 'delta', 'mul_delta', 2, 'dx0+dx1+gain'): TIES_CONDITIONAL,
     ('attend', 'backward', 'attend_backward_probs', 0, 'in0: g+x1'):
         'upper_only: the mean term needs g aligned with v (training alignment)',
     ('attend', 'backward', 'attend_backward_probs', 1, 'in0: g+x1'): 'exact',
@@ -857,7 +860,7 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('bias', 'forward', 'add_forward', 1, 'grown'): 'upper_only: a zero-init bias is exactly 0 at init; ' + _GROWN,
     ('bias', 'forward', 'add_forward', 1, 'sigma'): 'exact',
     ('bias', 'forward', 'add_bound', 1, 'grown'): "upper_only: a pretrained bias's accumulated update: " + _GROWN,
-    ('bias', 'delta', 'add_bound', 0, 'dx0'): 'upper_only: ' + _TIES,
+    ('bias', 'delta', 'add_bound', 0, 'dx0'): TIES_CONDITIONAL,
     ('bias', 'delta', 'add_bound', 1, 'mu'):
         ("upper_only: the parameter's own update can tie with the input's change and cancel; the update "
          'itself: '
@@ -909,9 +912,9 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('contract', 'delta', 'equicorrelated_sum', 1, 'dx0+factor+gain+x1'): 'exact',
     ('contract', 'delta', 'equicorrelated_sum', 1, 'dx1+factor+gain+x0'): 'exact',
     # the summand: the product's change (mul_delta) under the sum's gain
-    ('contract', 'delta', 'mul_delta', 0, 'dx0+factor+gain+x1'): 'upper_only: ' + _TIES,
-    ('contract', 'delta', 'mul_delta', 1, 'dx1+factor+gain+x0'): 'upper_only: ' + _TIES,
-    ('contract', 'delta', 'mul_delta', 2, 'dx0+dx1+factor+gain'): 'upper_only: second-order term; ' + _TIES,
+    ('contract', 'delta', 'mul_delta', 0, 'dx0+factor+gain+x1'): TIES_CONDITIONAL,
+    ('contract', 'delta', 'mul_delta', 1, 'dx1+factor+gain+x0'): TIES_CONDITIONAL,
+    ('contract', 'delta', 'mul_delta', 2, 'dx0+dx1+factor+gain'): TIES_CONDITIONAL,
     ('contract', 'backward', 'contract_backward_keys', 0, 'in0: factor+g+x1'):
         ('upper_only: the mean term needs dS aligned with the keys (training alignment / '
          'value_independence)'),
@@ -976,13 +979,13 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('gain', 'forward', 'gain_forward', 0, 'sigma+x0'): 'lower: gain_forward',
     ('gain', 'forward', 'gain_delta', 1, 'grown+x0'):
         "upper_only: a pretrained gain's accumulated update acting on the input: " + _GROWN,
-    ('gain', 'delta', 'gain_delta', 0, 'dx0+sigma'): 'upper_only: ' + _TIES,
+    ('gain', 'delta', 'gain_delta', 0, 'dx0+sigma'): TIES_CONDITIONAL,
     ('gain', 'delta', 'gain_delta', 1, 'mu+x0'):
         ("upper_only: the parameter's own update can tie with the input's change and cancel; the update "
          'itself: '
          + _OWN),
-    ('gain', 'delta', 'gain_delta', 2, 'dx0+grown'): 'upper_only: ' + _TIES,
-    ('gain', 'delta', 'gain_delta', 2, 'emit prop_grown: dx0+grown'): 'upper_only: ' + _TIES,
+    ('gain', 'delta', 'gain_delta', 2, 'dx0+grown'): TIES_CONDITIONAL,
+    ('gain', 'delta', 'gain_delta', 2, 'emit prop_grown: dx0+grown'): TIES_CONDITIONAL,
     ('gain', 'backward', 'gain_backward', 0, 'in0: g+sigma'): 'lower: gain_backward',
     ('gain', 'param_activation', 'gain_param_gradient', 0, 'x0'):
         'upper_only: coherent term needs sum_c x_c not to cancel (assumption)',
@@ -1171,9 +1174,9 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('linear', 'param_activation', 'linear_lookup_rows', 1, 'factor+x0'): 'exact',
     # ----- mul -----
     ('mul', 'forward', 'mul_forward', 0, 'x0+x1'): 'lower: mul_lower_glu',
-    ('mul', 'delta', 'mul_delta', 0, 'dx0+x1'): 'upper_only: ' + _TIES,
-    ('mul', 'delta', 'mul_delta', 1, 'dx1+x0'): 'upper_only: ' + _TIES,
-    ('mul', 'delta', 'mul_delta', 2, 'dx0+dx1'): 'upper_only: second-order term; ' + _TIES,
+    ('mul', 'delta', 'mul_delta', 0, 'dx0+x1'): TIES_CONDITIONAL,
+    ('mul', 'delta', 'mul_delta', 1, 'dx1+x0'): TIES_CONDITIONAL,
+    ('mul', 'delta', 'mul_delta', 2, 'dx0+dx1'): TIES_CONDITIONAL,
     ('mul', 'backward', 'mul_backward', 0, 'in0: g+x1'): 'exact',
     ('mul', 'backward', 'mul_backward', 0, 'in1: g+x0'): 'exact',
     # ----- norm -----
@@ -1370,16 +1373,25 @@ GROUPED_EMITTED = {**LINEAR_EMITTED, "emit local: dx0+factor+gain+grown": (("sig
 ATTAINS.update({("linear", "delta", c, i, role): ATTAINS[("linear", "delta", c, i, role.split(": ", 1)[1])]
                 for role, terms in LINEAR_EMITTED.items() for c, i in terms})
 
-# the lower bounds that pair phi(z) with phi(-z) (relu6: relu's half, on a Gaussian), so rest on a symmetric input
+# the lower bounds that pair phi(z) with phi(-z) (relu6: relu's half, on a Gaussian), so rest on a symmetric input;
+# act_backward_lower pairs them for relu (P(z > 0) = 1/2) and silu only, its tanh / sigmoid clause holds for any law
 _PAIRED = {claim.name for claim in (ACT_GELU_LOWER, ACT_GELU_TANH_LOWER, ACT_SILU_LOWER, ACT_RELU6_LOWER,
-                                    ACT_HARDSWISH_LOWER, ACT_HARDSIGMOID_FORWARD)}
+                                    ACT_HARDSWISH_LOWER, ACT_HARDSIGMOID_FORWARD, ACT_GELU_BACKWARD_LOWER)}
+_PAIRED_FUNCTIONS = {ACT_BACKWARD_LOWER.name: ("relu", "silu")}
+
+
+def _paired(key, how: str) -> bool:
+    lower = how.removeprefix('lower: ')
+    return (key[0] == 'act' and how.startswith('lower: ')
+            and (lower in _PAIRED or key[4].split(':')[0] in _PAIRED_FUNCTIONS.get(lower, ())))
+
+
 READINGS = {('residual', 'forward', 'normalized_residual_forward', 0, '1'): INIT_STREAM_BRANCH_ORTHOGONALITY,
-            **{key: SYMMETRIC_ACT_INPUT for key, how in ATTAINS.items()
-               if key[0] == 'act' and how.startswith('lower: ') and how.removeprefix('lower: ') in _PAIRED}}
+            **{key: SYMMETRIC_ACT_INPUT for key, how in ATTAINS.items() if _paired(key, how)}}
 # the pairings proved for every symmetric law (relu6's reads E z^4 = 3 v^2, a Gaussian's): their reading is discharged
 # at a use whose input is odd under a certified flip (`attainment.InitStructure.readings`, `measurable.symmetric_input`)
 SYMMETRIC_READS = frozenset(key for key, reading in READINGS.items() if reading is SYMMETRIC_ACT_INPUT
-                            and ATTAINS[key].removeprefix('lower: ') in _PAIRED - {ACT_RELU6_LOWER.name})
+                            and ATTAINS[key] != f'lower: {ACT_RELU6_LOWER.name}')
 
 # conditional: "<lower-bound claim> given <stated premises, joined by '; '>", attained only under that premise (unchecked)
 ATTAIN_KINDS = ("exact", "lower", "conditional", "upper_only")

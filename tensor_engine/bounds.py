@@ -25,7 +25,7 @@ from .errors import DerivationError, UnsupportedMeasurementError
 from .exponents import ONE, Mono, mono_max
 from .rules import Channel, gradient_common, update_gains
 from .sde import Undetermined
-from .solve import unattained_below
+from .solve import unattained_below, unattained_paths
 
 UPPER, LOWER = "upper", "lower"     # the measured slope may fall below / rise above the exponent
 
@@ -75,11 +75,15 @@ def _gradients(d, axis: str) -> dict[tuple[str, str], Bound]:
 def _independence_reading(d, name: str, axis: str) -> bool:
     """Whether the unattained gradient of ``name`` is no bound along ``axis``: each reader's own gradient is attained
     and reads it by unattained claims over counts (`_unattained_counts`) whose sums the gradient scale discounts along
-    the axis (`rules.gradient_common`: sqrt(count) at init). That is the rule's stated independence reading, below
-    the claim's bound (the full count), so two-sided; where no count is discounted the reading is the bound."""
+    the axis (`rules.gradient_common`: sqrt(count) at init), and by no other unattained source (`solve.unattained_paths`:
+    an upper-only term, a coherent copy sum, a weight zero at init). That is the rule's stated independence reading,
+    below the claim's bound (the full count), so two-sided; where no count is discounted the reading is the bound."""
     readers = [(op, i) for op in d.graph.ops for i, t in enumerate(op.inputs) if t.name == name]
+    zero = {n for n, p in d.graph.params.items() if p.zero_init}
+    uncounted = unattained_paths(d.graph, d.assumptions, zero)[4]
     return bool(readers) and all(
-        op.output.name not in d.unattained_grads[1] and (counts := _unattained_counts(d.graph, op, i))
+        op.output.name not in d.unattained_grads[1] and (id(op), i) not in uncounted
+        and (counts := _unattained_counts(d.graph, op, i))
         and all(gradient_common(count, d.assumptions).get(axis) != 0 for count in counts) for op, i in readers)
 
 
