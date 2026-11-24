@@ -73,7 +73,7 @@ def test_a_ratio_pairs_kappas_unbounded_by_their_own_bounds():
 def test_an_unrecorded_pass_keeping_its_logits_frees_every_other_value_and_changes_none(monkeypatch):
     """A pass with ``keep`` (as `kappa._Line`'s): kept logits equal to the bit, every other value's arrays freed (its
     noise resolved, so no consumer's closure holds it), a gradient refusal of a released value recorded as a message;
-    a recorded pass refuses ``keep``."""
+    a recorded pass refuses ``keep`` before it clears anything."""
     import gc
     import weakref
     g = Graph()
@@ -85,10 +85,13 @@ def test_an_unrecorded_pass_keeping_its_logits_frees_every_other_value_and_chang
     tokens = torch.tensor([[3, 7], [7, 20]])
     limits = [LimitModel(g, d, rules, ADAM, {"vocab": 32, "classes": 8, "d_model": 8}, virtual=16) for _ in range(2)]
     keep = {("unembed", 0)}
-    with pytest.raises(ValueError, match="recorded pass"):
-        limits[0].forward(tokens, keep=keep)
     for limit in limits:
         limit.forward(tokens)       # the init pass, whose values a stepped pass reads (`LimitModel.init_values`)
+    values, entries = limits[0].values, list(limits[0].tape.entries)
+    with pytest.raises(ValueError, match="recorded pass"):
+        limits[0].forward(tokens, step=1, keep=keep)
+    assert limits[0].values is values and limits[0].tape.entries == entries     # refused before it clears the pass
+    for limit in limits:
         limit.tape.recording = False
     full = limits[0].forward(tokens, step=1)
     arrays, run = [], LimitModel._run
@@ -108,6 +111,55 @@ def test_an_unrecorded_pass_keeping_its_logits_frees_every_other_value_and_chang
     h_reader = next(op for op in g.ops if op.inputs and op.inputs[0].name == "h")      # h is released: the message only
     limits[1].refuse_gradient_of(h_reader.inputs[0], h_reader, 0, "a normaliser's eps-dominated gradient")
     assert "a normaliser's eps-dominated gradient" in limits[1].tape.refusals
+
+
+def test_a_pass_keeping_its_logits_resolves_a_deep_chain_without_recursion():
+    """600 maps in a chain, each read again by a skip add in reverse order (so each stays live to the end): a pass with
+    ``keep`` resolves each value's noise as it is produced, never walking the chain (it raised `RecursionError`)."""
+    g = Graph()
+    xs = [g.linear(g.input("tokens", g.dim("vocab")), g.dim("d_model", width=1), "embed")]
+    for i in range(600):
+        xs.append(g.act(xs[-1], "identity", name=f"s{i}"))
+    y = xs[-1]
+    for i, x in enumerate(reversed(xs[:-1])):
+        y = g.add(y, x, name=f"skip{i}")
+    g.loss(g.linear(y, g.dim("classes"), "unembed"))
+    d = derive_for(g, ADAM)
+    limit = LimitModel(g, d, parameterize(d, ADAM), ADAM, {"vocab": 8, "classes": 4, "d_model": 4}, virtual=4)
+    tokens = torch.tensor([[1, 2]])
+    limit.forward(tokens)
+    limit.tape.recording = False
+    assert limit.forward(tokens, step=1, keep={("unembed", 0)}).keys() == {("unembed", 0)}
+
+
+def test_a_replica_row_is_the_same_bytes_with_its_stencil_passes_pruned(monkeypatch):
+    """`kappa._run` on a short convolution under a norm, at one seed: the replica's rows, radial differences, step and
+    reach equal to the bit with each stencil forward keeping every value."""
+    g = Graph()
+    d_model = g.dim("d_model", width=1)
+    h = g.shortconv(g.linear(g.input("tokens", g.dim("vocab")), d_model, "W_in"), g.dim("kernel"), "conv")
+    g.loss(g.linear(g.norm(g.act(h, "silu"), "norm", eps=0.0), g.dim("classes"), "out"))      # on a fixed sphere
+    m = _model(g, ADAM, {"vocab": 8, "d_model": 4, "kernel": 3, "classes": 8})
+    group = "W_in"
+    rules = {name: r if name == group else replace(r, lr=None) for name, r in m.rules.items()}
+    data = PROBE["data"]
+
+    def replica():
+        gen = torch.Generator().manual_seed(0)
+        batches = [kappa.probe(m.graph, m.shape.base, 2, SEQ, data, gen) for _ in range(2)]
+        r = kappa._run(m, group, rules, ADAM, DEFAULT_BETAS, 8, 0, data, batches, None)
+        return [*r.row, *r.radial, r.step, r.reach]
+    forward, kept = LimitModel.forward, []
+
+    def counted(self, tokens, step=0, inputs=None, keep=None):
+        kept.append(keep is not None)
+        return forward(self, tokens, step=step, inputs=inputs, keep=keep)
+    monkeypatch.setattr(LimitModel, "forward", counted)
+    pruned = replica()
+    assert kept.count(True) >= 4         # the pilot's and the stencil's forwards pruned
+    monkeypatch.setattr(LimitModel, "forward", lambda self, tokens, step=0, inputs=None, keep=None:
+                        forward(self, tokens, step=step, inputs=inputs))
+    assert replica() == pruned
 
 
 def test_a_keyed_stream_draws_a_shared_parameter_alike_whatever_precedes_it():

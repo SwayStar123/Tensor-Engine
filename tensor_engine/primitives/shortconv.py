@@ -275,10 +275,24 @@ def conformance_graph() -> Graph:
 def short_conv(x, weight):
     """y_t[c] = sum_{j<K} weight[c, j] x_{t-j}[c] with zero padding before the first position: x (B, T, *C), weight
     (*C, K) (tap j multiplies the input j positions back). Returns (B, T, *C)."""
+    import torch
     import torch.nn.functional as F
+    if torch.is_autocast_enabled(x.device.type) or x.dtype != weight.dtype:
+        return _depthwise_conv1d(x, weight)     # autocast's conv1d dtype rule, and its dtype check
     # K shifted products in tap order: a depthwise conv1d runs one tiny convolution per channel (slow on CPU float64)
     T, taps = x.shape[1], weight.unbind(-1)
     y = x * taps[0]
     for j in range(1, min(len(taps), T)):
         y = y + F.pad(x[:, :T - j] * taps[j], (0, 0) * (x.dim() - 2) + (j, 0))
     return y
+
+
+def _depthwise_conv1d(x, weight):
+    """`short_conv` as a grouped conv1d (a cross-correlation over the left-padded input: its tap i reads
+    x_{t - (K - 1 - i)})."""
+    import torch.nn.functional as F
+    B, T = x.shape[:2]
+    channels, K = tuple(weight.shape[:-1]), weight.shape[-1]
+    C = math.prod(channels)
+    y = F.conv1d(F.pad(x.reshape(B, T, C).transpose(1, 2), (K - 1, 0)), weight.reshape(C, 1, K).flip(-1), groups=C)
+    return y.transpose(1, 2).reshape(B, T, *channels)
