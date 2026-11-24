@@ -1,0 +1,23 @@
+[budget] E sum_C |pi_c - 1/K| = 0.1923664371   E D = 28.21391668
+[budget] B_a_out = 2 sqrt(2/pi) Pi1 = 0.30697242
+[budget] K B_b_out = (8/pi) E D = 71.846149
+[budget] B_a_norm / eta = 16 (2/pi) Pi1 / sqrt(1 - 32/K) = 1.960052
+[c32] min at p = 12.5629  c_32 = 1.6896062   p=13: 1.690267
+[EZ2] p=2: ||Z||_4 <= 11.3009 rho + 23.5607 rho^2; factor P(Gc)^(1-1/p) = 0.0002063
+[EZ2] p=7: ||Z||_14 <= 11.7786 rho + 24.0384 rho^2; factor P(Gc)^(1-1/p) = 4.807e-7
+[eps] t=1e-06: r=1.2533003e-6  bound t sqrt(pi/2)=1.2533141e-6
+[eps] t=0.001: r=0.0012463472  bound t sqrt(pi/2)=0.0012533141
+[eps] t=0.1: r=0.1006194  bound t sqrt(pi/2)=0.12533141
+[eps] t=1.0: r=0.4826882  bound t sqrt(pi/2)=1.2533141
+[eps] MC identity: E[psi z] = 0.40566, (1 - r) E[sign z] = 0.40572 (MC se ~5.0e-04)
+[eps] 1 + E1(1/2)/2 = 1.2798868
+[eps] max over grid of E min(1,u/|m|) / bound = 0.989914 (<= 1)
+[eps] eps_base=1e-08: r_c <= 4.013e-7, r_R <= 0.003566 (any pattern); norm: u = 6.419e-6, |Delta a_norm| <= 0.0001486 * mean_a kappa_a * eta
+[eps] eps_base=1e-12: r_c <= 4.013e-11, r_R <= 3.566e-7 (any pattern); norm: u = 6.419e-10, |Delta a_norm| <= 2.411e-8 * mean_a kappa_a * eta
+[p15q0] 1^T K~_SS 1 = 207.9701, lambda_min(K~_SS) = 0.5135, min K~ = 0.00e+00, mean_a rho_a(1_S) = 9.3861e-03, mean_a kappa_a = 2.9212e-02
+[PropF] a_out corrected l_c = 1_S/K - 1_I: 2.2532e-03 +- 1.3e-05
+[PropF] a_out written   l_c = 1_I       : 6.2749e-04 +- 8.8e-06
+[p15q0] eps_base=1e-08: r_R = 1.399e-03; |Delta a_out| <= 2.077e-06
+[p15q0] eps_base=1e-12: r_R = 1.399e-07; |Delta a_out| <= 2.077e-10
+[eps] norm main term, eps_base=1e-08: u' = 5.122e-6, relative drop of b <= 4 E[(1+M^2)min] = 0.001338
+[eps] norm main term, eps_base=1e-12: u' = 5.122e-10, relative drop of b <= 4 E[(1+M^2)min] = 3.609e-7

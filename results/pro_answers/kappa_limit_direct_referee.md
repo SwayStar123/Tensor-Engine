@@ -62,10 +62,12 @@ Labels: P proved, N numerical, C code reading, H heuristic.
 | 1. confidence bound for E Z (`results/pro_prompts/kappa_enclosure_gap_1.md`) | **PROVED, refereed**: B(rho) = 26 rho + 56 rho^2 (C^ PSD), sqrt(M2) = 11.229 rho + 23.489 rho^2, P(G^c) <= 4.254e-8, N_J >= 21240 + 45745 rho | no (closed) |
 | 2. linear-in-e tube coverage (`..._gap_2.md`) | OPEN, CTO | no: the chi-square coverage (A3(b)) is valid; gap 2 only cuts the sample count (~4e7 groups for the universal block) |
 | 3. rigorous arithmetic (`..._gap_3.md`) | **PROVED, refereed**; G3c narrowed: the sampler law is a stated assumption (Box-Muller from exact uniforms is unrealisable; real 53-bit uniforms add ~1.5e-8 per normal) | no (closed), one Stated |
-| Theorem 1 fixes (i)-(v), Prop F sign | restatement | yes, easy |
-| Adam eps != 0 (psi is not sign; limit-direct referee gap 8) | to be bounded and budgeted (swarm's unrefereed F7 bound) | yes, easy |
-| base init constants (the limit runs master's law, not the proxy's) | the init-law fix (one source) | **yes** |
-| a_norm, b_out (skipped by the claims; the swarm's own open items: strata j <= 3 / 4, an unbounded-summand Theorem 1 for a_norm) | not run | **yes** |
+| Theorem 1 fixes (i)-(v), Prop F sign | **closed**: `kappa_enclosure_theorem1.md` §1-3 | no (closed) |
+| Adam eps != 0 (limit-direct referee gap 8) | **closed** (P): exact factor 1 - r(eps/s) in the Gaussian limit, no density bound; at base eps 1e-8: a_out <= 0.09%, a_norm ~0.3%, norm b drop <= 0.134% (theorem1 §4) | no (closed) |
+| limit-direct referee's other gaps 6, 7, 10 | closed (gap 1; c_32 = 1.68961 needs no independence; non-monotonicity restated with its C) (theorem1 §6) | no |
+| base init constants (referee gap 9) | `results/pro_prompts/kappa_enclosure_gap_4.md` + the init-law fix (one source) | **yes** |
+| a_norm final functional | `results/pro_prompts/kappa_enclosure_gap_5.md`; not run | **yes** |
+| b_out | theory closed (theorem1 §2-3: functional, targets, strata to excess 4); not run | **yes** (run) |
 | hybrids: no limit-direct recursion (swarm's open item: the first-order constant through the delta output RMSNorm) | not built | **yes** |
 | `tok.weight` on the event: the TP tape has no JVP; the kernel recursion is the swarm's unverified proposal | not implemented | **yes** |
-| F3 in the limit (n/K concern) | open | **yes** for the B_g/B_h claim |
+| F3 in the limit (n/K concern) | **closed for X_inf** (P given E2): 0 <= b0 <= 3.25e-3 eta^2 by Jensen (theorem1 §5); finite width open, not needed | no |
