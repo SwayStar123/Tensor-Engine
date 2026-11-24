@@ -752,6 +752,8 @@ ASSUMPTION_DISPOSITIONS = {
                                            "share upstream sources"),
     "selection bias": ("conditional modelling approximation — a biased selection's margin is read at the scores' "
                        "scale; a bias updated between steps re-selects outside the graph"),
+    "route normaliser guard": ("conditional numerical regime — weights s / (S + eps) are read as s / S; holds while "
+                               "the selected scores' sum dominates the guard"),
     "slow-memory OU limit": "conditional transfer regime — slow momentum is an augmented OU state whose relaxation must scale with the horizon",
     "sgd sized by its largest gradient": "conditional modelling assumption — stated where the run's peak (`onset.peak_gradients`) exceeds the training-scale gradient: the trained step is then below the update the derivation reads as attained (the gap itself is an `assumptions.NotMaximal` issue); and where the readings rest on a premise",
     "eps below the trained gradient": "conditional numerical regime — an eps sized below the trained gradient (`solve.size_eps`) falls relative to it along width: a premise reading eps against the gradient (roundoff, cancellation) holds only up to a width ratio",
