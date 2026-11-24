@@ -1662,7 +1662,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             change_terms_of[out] = [term for c in CHANNELS for term in own_terms[c]]
             attained_terms_of[out] = own_terms if whole else _attained_change(
                 readings, op, operand_xs, change, live, frozen, partial, _carries_attained(op, unattained),
-                claims_ok and name not in weak_params, claims_ok, a, known, ctx,
+                name not in weak_params, claims_ok, a, known, ctx,
                 exact if with_desiderata and None not in exact_inputs else None)
             change[out] = {c: _bound_var(ctx, terms[c], Var("D" + c, out.name), f"{out.name} changes by O(1) per step")
                            for c in CHANNELS}
