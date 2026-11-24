@@ -1,0 +1,12 @@
+demo betas: betas (0.9, 0.95)  limit 1.1650  sup_t c_A(t) 1.1650 at t=730  c_A(1..8) [1.0, 1.0004, 1.001, 1.0018, 1.0029, 1.0042, 1.0057, 1.0074]  monotone True
+    t=2: Cauchy-Schwarz 1.00036  direct maximisation 1.00036
+    t=4: Cauchy-Schwarz 1.00181  direct maximisation 1.00181
+    t=8: Cauchy-Schwarz 1.00742  direct maximisation 1.00742
+control: torch defaults: betas (0.9, 0.999)  limit 7.2703  sup_t c_A(t) 7.2035 at t=4000  c_A(1..8) [1.0, 1.0014, 1.0036, 1.0068, 1.0108, 1.0156, 1.0213, 1.0278]  monotone True
+    t=2: Cauchy-Schwarz 1.00136  direct maximisation 1.00136
+    t=4: Cauchy-Schwarz 1.00676  direct maximisation 1.00676
+    t=8: Cauchy-Schwarz 1.02783  direct maximisation 1.02783
+control: README: betas (0.9, 0.99)  limit 2.3452  sup_t c_A(t) 2.3452 at t=3565  c_A(1..8) [1.0, 1.0011, 1.003, 1.0056, 1.009, 1.013, 1.0178, 1.0232]  monotone True
+    t=2: Cauchy-Schwarz 1.00113  direct maximisation 1.00113
+    t=4: Cauchy-Schwarz 1.00563  direct maximisation 1.00563
+    t=8: Cauchy-Schwarz 1.02318  direct maximisation 1.02318

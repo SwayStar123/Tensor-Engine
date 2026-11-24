@@ -1,0 +1,17 @@
+(i) step-1 count with a shared direction of share s (T = 1024 uses, real unigram counts)
+  s     MC white   closed T2.6 (P_0 = in-batch collision count)   ceiling T2.7   h ceiling   control: centred cotangents
+  0.10    59.17      58.35  (P_0 114.8)                           115.97      181.2         135.0
+  0.31    12.75      12.85  (P_0 117.6)                            14.17       21.3         175.3
+  0.50     5.62       5.62  (P_0 118.9)                             5.81        8.1         241.8
+  0.64     3.54       3.53  (P_0 111.8)                             3.59        4.6         335.2
+  0.80     2.21       2.21  (P_0 113.3)                             2.22        2.5         590.2
+  0.97     1.28       1.28  (P_0 115.8)                             1.28        1.0        4136.0
+(ii) T2.3 recursion, pi_2 = 0.007796
+  demo 256 x 1024: kappa 0.987  Lambda*(s) 0.071: 0.33 0.169: 0.46 0.403: 0.64 0.5: 0.70 0.8: 0.95
+      k* (first t with Lambda_t >= Lambda*(s), s = 0.403 / 0.5 / 0.8), warmup 10: 2^-7: 3/3/3  2^-8: 4/4/4  2^-9: 5/5/6  2^-10: 7/7/9
+  CPU 8 x 128: kappa 0.651  Lambda*(s) 0.071: 0.49 0.169: 0.70 0.403: 0.97 0.5: 1.06 0.8: 1.43
+      k* (first t with Lambda_t >= Lambda*(s), s = 0.403 / 0.5 / 0.8), warmup 10: 2^-7: 3/3/4  2^-8: 4/5/5  2^-9: 6/7/8  2^-10: 9/9/11
+  CPU 32 x 128: kappa 0.788  Lambda*(s) 0.071: 0.41 0.169: 0.58 0.403: 0.80 0.5: 0.88 0.8: 1.18
+      k* (first t with Lambda_t >= Lambda*(s), s = 0.403 / 0.5 / 0.8), warmup 10: 2^-7: 3/3/3  2^-8: 4/4/5  2^-9: 6/6/7  2^-10: 8/8/10
+  CPU 2 x 128: kappa 0.505  Lambda*(s) 0.071: 0.64 0.169: 0.90 0.403: 1.25 0.5: 1.37 0.8: 1.85
+      k* (first t with Lambda_t >= Lambda*(s), s = 0.403 / 0.5 / 0.8), warmup 10: 2^-7: 4/4/4  2^-8: 5/5/6  2^-9: 7/7/9  2^-10: 10/10/12

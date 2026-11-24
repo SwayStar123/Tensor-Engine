@@ -1,0 +1,4 @@
+shared   beta_v in [0.093178, 0.093178]  mean off-diagonal K 0.09318  P_eff, seeds 0/1/2: 5.314 / 5.322 / 5.314
+rotated  beta_v in [0.093178, 0.093178]  mean off-diagonal K 0.01439  P_eff, seeds 0/1/2: 6.282 / 6.292 / 6.310
+PR #418 collisions(64, 1024, tokens, targets = marginal of 'shared'): P_eff 5.333
+PR #418 collisions(64, 1024, tokens, targets = marginal of 'rotated'): P_eff 5.638

@@ -1,0 +1,4 @@
+kurtosis of x = 3 E s^4 / (E s^2)^2 = 18.35   (E|s|)^2 / E s^2 = 0.5317
+  seed 0: direct sign step on one use, 1/P_eff = 0.5308  (a Gaussian coordinate gives 1)
+  seed 1: direct sign step on one use, 1/P_eff = 0.5308  (a Gaussian coordinate gives 1)
+  seed 2: direct sign step on one use, 1/P_eff = 0.5325  (a Gaussian coordinate gives 1)

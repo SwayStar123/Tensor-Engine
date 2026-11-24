@@ -1,0 +1,4 @@
+uses per step 8: hard-uses meeting h 11.6, slope onset at tau = 1/12: 58; widths [128, 256, 512, 1024] (the embedding is a lookup: no sign read)
+  log2 base lr* -3.343 -3.496 -3.539 -3.594 | drift per doubling -0.153(0.050) -0.043(0.046) -0.055(0.022) | tau 0.083
+uses per step 64: hard-uses meeting h 99.5, slope onset at tau = 1/12: 498; widths [512, 1024, 2048] (the embedding is a lookup: no sign read)
+  log2 base lr* -4.271 -4.312 -4.340 | drift per doubling -0.040(0.010) -0.028(0.006) | tau 0.083

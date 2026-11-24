@@ -1,0 +1,4 @@
+  frozen B n=128: log2 base lr* -2.334
+  frozen B n=256: log2 base lr* -2.634
+  frozen B n=512: log2 base lr* -2.913
+== frozen B adam (EngineOptimizer) seeds=8 optima -2.334 -2.634 -2.913 drift -0.300(0.017) -0.279(0.009)

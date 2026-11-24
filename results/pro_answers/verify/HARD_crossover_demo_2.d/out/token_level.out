@@ -1,0 +1,7 @@
+windows      P_eff  39.43 +- 0.52 (8 batches)  h 60.9
+pairs        P_eff  38.55 +- 0.14 (8 batches)  h 59.6
+independent  P_eff  40.33 +- 0.18 (8 batches)  h 62.3
+uniform      P_eff 134.49 +- 0.80 (8 batches)  h 210.3
+unigram: pi_2 0.007796  1/pi_2 128.3  p_max 0.04116
+PR #418 collisions, targets = unigram: P_eff 40.36  (error 4.4e-06 on 1/P_eff, bracket None)
+PR #418 collisions, no targets: P_eff 131.71  (error 0.00021 on 1/P_eff, bracket (0.007385858413315097, 0.007799328636796615))

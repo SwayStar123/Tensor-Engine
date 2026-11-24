@@ -1,0 +1,6 @@
+base width 512, uses per step 64: hard-uses meeting h 99.5, slope onset at tau = 1/12: 498; widths [512, 1024, 2048] (the embedding is a lookup: no sign read)
+  PR #418 predictions.plateau at the base build: {'off': [], 'of': 1, 'fans': [512, 512], 'onsets': [497.6548245743669, 497.6548245743669]}
+  log2 base lr* -8.096 -8.363 -8.531 | drift per doubling -0.266(0.037) -0.169(0.022) | tau 0.083
+base width 256, uses per step 8: hard-uses meeting h 11.6, slope onset at tau = 1/12: 58; widths [128, 256, 512, 1024] (the embedding is a lookup: no sign read)
+  PR #418 predictions.plateau at the base build: {'off': [], 'of': 1, 'fans': [256, 256], 'onsets': [57.83185307179586, 57.83185307179586]}
+  log2 base lr* -6.786 -7.047 -7.306 -7.468 | drift per doubling -0.262(0.105) -0.259(0.066) -0.162(0.045) | tau 0.083

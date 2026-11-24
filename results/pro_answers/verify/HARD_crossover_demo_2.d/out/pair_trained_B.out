@@ -1,0 +1,4 @@
+  trained B n=128: log2 base lr* -3.895
+  trained B n=256: log2 base lr* -4.165
+  trained B n=512: log2 base lr* -4.318
+== trained B adam (EngineOptimizer) seeds=8 optima -3.895 -4.165 -4.318 drift -0.270(0.006) -0.153(0.007)
