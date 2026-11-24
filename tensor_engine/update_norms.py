@@ -40,9 +40,10 @@ from dataclasses import dataclass
 from .assumptions import ATTAINED_STEP_MAGNITUDE, NOMINAL_SHAPE_RMS, ExactRank, Stated, Structure
 from .calculus import (FULL_RANK_GRADIENT, MOMENTUM, RANK_ONE_GRADIENT, SHARED_DAMPING, Chain, Elementwise,
                        MemoryClass, Momentum, OneUseDirection, Orthogonal, RowBlocks, SecondMoment, Transform, Wrapper,
-                       _checked_rank, _entails_attainment, _inner, _linear_map, read_rank, scaled_l2)
+                       _checked_rank, _entails_attainment, _crossings, _inner, _limit, _linear_map, read_rank, scaled_l2)
 from .claims import BALANCED_DIAGONAL, BALANCED_RANK_ONE_SIGN, BALANCED_UNIT_ROWS, QK_CLIP, UNIT_RMS_RESCALE
-from .damped import record
+from .crossover import BaseCount, Crossover
+from .damped import consumed
 from .errors import DerivationError, FirstStepRefused, LimitRefusal
 from .exponents import ONE, Mono, mono_max, mono_min
 from .grades import Expression, Formed, Norm
@@ -544,6 +545,29 @@ class SignOrthogonal(Orthogonal):
     def eps(self, g, fi, fo):
         return Orthogonal.eps(self, ONE, fi, fo)     # ||Sign(M)||_F: a unit-entry block (RANK_ONE_FROBENIUS, any rank)
 
+    def entry_crossovers(self, tensor, geometry):
+        """A read fixed term count's entry (the rank-one reading's) holds only past the width j*_K(k) where Newton-Schulz's
+        lifted modes stop filling the step (`SIGN_TERM_COUNT`: undetermined); below it, the full-rank entry. At step
+        one of a single use Sign(G) is the sign outer product: there it holds (regime "past step one"). The full-rank
+        entry's min(fans) holds only past where they meet (`calculus._crossings`)."""
+        fi, fo = geometry.read_fan_in, geometry.fan_out
+        fans = (BaseCount("fan_in", "read fan-in", fi, geometry.base_read_fan_in),
+                BaseCount("fan_out", "fan-out", fo, geometry.base_fan_out))
+        crossings = ([] if None in (fan.base for fan in fans) else
+                     [c for axis in sorted(fi.axes | fo.axes) for c in _crossings(axis, _limit(fans, axis), fans)])
+        full_rank = tuple(Crossover(tensor, "damped", c.axis, FULL_RANK_GRADIENT.name, "alternatives", c.derived,
+                                    c.other, c.counts, c.ratio, 1, 1.0, (), True, (FULL_RANK_GRADIENT,), c.holds)
+                          for c in crossings)
+        if not isinstance(self.rank, ExactRank):
+            return full_rank if self.rank == "full" else ()
+        lifted, full = self.entry(ONE, fi, fo), self.full_rank().entry(ONE, fi, fo)
+        modes = BaseCount("sign_modes", "Newton-Schulz-lifted modes of Sign(M)", ONE, None)
+        regime = "past step one" if geometry.base_uses == 1 else "any"
+        return full_rank + tuple(
+            Crossover(tensor, "damped", axis, SIGN_TERM_COUNT.name, "alternatives", lifted.get(axis), full.get(axis),
+                      (modes,), None, 1, None, (), True, (SIGN_TERM_COUNT,), regime=regime)
+            for axis in sorted(lifted.axes | full.axes) if lifted.get(axis) != full.get(axis))
+
     def below_damping_degree(self):
         return None
 
@@ -730,6 +754,10 @@ class PostSecondMoment(Wrapper):
         inner = self.inner.eps(g, fi, fo)
         return own if inner is None else mono_min((own, inner))
 
+    def eps_crossovers(self, tensor, geometry):
+        # its own reading is the inner step's entry, so where that entry holds; and the inner's own eps's
+        return self.inner.entry_crossovers(tensor, geometry) + self.inner.eps_crossovers(tensor, geometry)
+
     def below_damping_degree(self):
         # as the gradient falls, the inner's damping (or its own degree) shrinks its output and sqrt(V) follows it;
         # an inner output of degree 0 never falls below eps (None)
@@ -822,8 +850,7 @@ class PostSecondMoment(Wrapper):
             state["v"] = torch.zeros_like(square)
         state["v"].mul_(beta).add_(square, alpha=1 - beta)
         root = state["v"].sqrt()
-        record(self._root, lambda: root, rows=True)
-        return u / (root + eps)
+        return u / (root + consumed(eps, self._root, root, rows=True))
 
 
 # NorMuon (normuon main.tex:271-289): EMA momentum, NS5, per-neuron second moment (beta2 = 0.95, main.tex:385), 0.2

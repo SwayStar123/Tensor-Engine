@@ -235,14 +235,6 @@ MISSES: tuple[Miss, ...] = (
          "the weights' change: Adam's order statistic, not derived; Muon has no law", _SELECTED_TODO),
     Miss("primitive deviations", ("feature_softmax", "experts", "param", "W_router"),
          "0.13 above its law", "the logit gradient's law summed over positions: not derived", _SELECTED_TODO),
-    *(Miss("primitive deviations", ("feature_softmax", "experts", "damped", name), measured,
-           "undiagnosed: its eps sits at its gradient's exponent, the step-1 statistic of the experts' gradients rises "
-           "far above it (its param row reads 0.13 above for the router, the order statistic for the experts)",
-           _SELECTED_TODO)
-      for name, measured in (("W_router", "Adam -0.64 for -1.5, Muon -0.25 for -1 (se 0.05)"),
-                             ("W_gate", "Adam -0.68, Muon -0.83 for -1.5 (se 0.03)"),
-                             ("W_up", "Adam -0.76, Muon -0.87 for -1.5 (se 0.03)"),
-                             ("W_down", "Adam -0.74, Muon -0.86 for -1.5 (se 0.03)"))),
     Miss("primitive deviations", ("feature_softmax", "experts", "forward", "routed"),
          "-0.52 for the engine's -1 (sigma 1.0, N = 4..16, 256 positions, 3 seeds)", _SELECTED, _SELECTED_TODO),
     *(Miss("primitive deviations", ("feature_softmax", "experts", quantity, name),
@@ -668,31 +660,3 @@ def release_blockers() -> list[Miss]:
 def model_misses(model: str) -> list[str]:
     """The release model's misses, each failing every coefficient of it (`verification.failed`)."""
     return [f"{m.group} {m.key}: {m.measured}" for m in MISSES if m.model == model]
-
-
-_WAVE7 = "todo 'Wave 7 eps classes'; results/blind/W7_summary.md (cl-blind-w7)"
-_SIGN_RANK = ("`SignOrthogonal.entry` reads Sign(M) of a fixed term count as rank Theta(1) (entries n^-1), but "
-              "Newton-Schulz lifts its bulk to unit singular values: NS(Sign M) of a rank-4 M has entries n^-0.50 "
-              "(n = 32-1024); UnitRMS hides it from the change rows")
-
-
-MISSES += (
-    # test_damped: wave 7's eps losses, the damped statistic's width / depth slope against the rendered eps exponent
-    Miss("wave 7 eps", ("N1 exp(u) - u", "width", "trunk.weight"), "eps n^-1, damped statistic n^-1.58 ± 0.05",
-         "N1: the trunk's gradient reaches the loss through exp(u) and -u, which cancel at u = 0; each path reads "
-         "Theta(1), so `solve.eps_readings`' smallest reading is the trained one", _WAVE7),
-    Miss("wave 7 eps", ("N1 exp(u) - u", "width", "head.weight"), "eps n^0, damped statistic n^-0.58 ± 0.05",
-         "N1, the head itself", _WAVE7),
-    Miss("wave 7 eps", ("N2 soap", "width", "qkv.weight"), "eps n^-1/4, damped statistic n^+0.40 ± 0.07",
-         "N2: `calculus.Rotated` declares no `row_blocks`, so its eps is sized on the query rows' slice, while the "
-         "rotated sqrt(v) pools every row", _WAVE7),
-    # test_conformance's transformer along width (batch 1 x 4 positions): AdaMuon's eps on sqrt(V) of its step
-    *(Miss("transformer width eps", ("adamuon", name), f"eps n^{engine}, damped statistic n^{measured}", _SIGN_RANK,
-           "todo 'Wave 7 eps classes' (AdaMuon's Sign rank)")
-      for name, engine, measured in (("W_q", -1, -0.37), ("W_k", -1, -0.43), ("W_v", -1, -0.42), ("W_o", -1, -0.42),
-                                     ("W_gate", -1, -0.44), ("W_up", -1, -0.44), ("W_down", -1, -0.44),
-                                     ("unembed", -0.5, 0.05))),
-    Miss("wave 7 eps", ("N3 class token", "depth", "emb.weight"), "eps L^0, damped statistic L^-0.54 ± 0.05",
-         "N3: read only through the L blocks' 1/L branches, incoherent at init (L^-1/2); one gradient scale per tensor "
-         "for every position", _WAVE7),
-)

@@ -3060,17 +3060,24 @@ def _unequal_concat_upstream(d: Derivation, other: Derivation, op) -> bool:
     return False
 
 
-def eps_readings(d: Derivation, optimizer, names: list[str], other: Derivation | DerivationError,
-                 scale: GradientScale, rows: Collection[str] | None = None
-                 ) -> tuple[dict[str, Mono | Envelope | None], ReadRegimes] | None:
-    """Each of ``names``' eps size: the smallest gradient of every reading of its run, so it damps no step (both
-    gradient scales, ``other`` read at ``scale``; where eps is per entry, not `WHOLE_MATRIX_EPS`, each row slice's at
-    both scales and at each step of the split graph's recurrence, `parts.slice_steps`; each step of the undamped onset
-    recurrence, `onset.orders`, aligned and not); a falling step's, its sizing gradient. None for one that may still
-    damp a step: a reading exactly zero, a falling step's below its size, column blocks of a concat not read. With the
-    backward regimes those readings rest on, by parameter: ``other``'s, and a per-entry eps's split evaluations' at
-    both scales (the split recurrence reads those two). None where a reading is refused or not settled. ``rows``: the
-    parameters whose eps is per entry, in place of their transforms' `row_blocks` (as executed: `validate.executed_eps`)."""
+class EpsReading(NamedTuple):
+    """One gradient reading eps is sized on (`labelled_eps_readings`): a gradient ``scale``'s state (``step`` None), or
+    onset step ``step`` of the undamped recurrence's ``bracket`` ("aligned" or "lower", `onset.Orders.lower`); of the
+    whole parameter (``slice`` None) or of its row slice ``slice``."""
+    gradient: Mono | Envelope | None
+    scale: str | None = None
+    step: int | None = None
+    bracket: str | None = None
+    slice: str | None = None
+
+
+def labelled_eps_readings(d: Derivation, optimizer, names: list[str], other: Derivation | DerivationError,
+                          scale: GradientScale, rows: Collection[str] | None = None):
+    """Each of ``names``' readings (`EpsReading`): both gradient scales' (``other`` read at ``scale``); where eps is per
+    entry (not `WHOLE_MATRIX_EPS`, or ``rows``: the parameters per entry as executed) each row slice's at both scales
+    and at each step of the split graph's recurrence (`parts.slice_steps`); each step of the undamped onset recurrence
+    (`onset.orders`), both brackets. With the parameters read per slice, those per entry and the split evaluations'
+    regimes; None where a reading is refused or not settled."""
     if isinstance(other, DerivationError) or other.unsettled:
         return None
     from .onset import orders     # cycle: onset imports solve
@@ -3082,21 +3089,50 @@ def eps_readings(d: Derivation, optimizer, names: list[str], other: Derivation |
         return None
     if not run.bracketed:      # a bracket refused or cut: its readings are not all read
         return None
-    sizes, by_slice = {}, []
+    slices = parts.slices_of(d.graph)
+    found, by_slice, per_entry_names = {}, [], set()
+    scales = (d.assumptions.gradient_scale.value, scale.value)
     for name in names:
         r = d.params[name]
         # the other gradient scale's reading too: a state at no one time (an extra reading only lowers eps)
-        readings = [r.grad, other.params[name].grad if name in other.params else None]
+        readings = [EpsReading(r.grad, scales[0]),
+                    EpsReading(other.params[name].grad if name in other.params else None, scales[1])]
         per_entry = (optimizer.transform_for(r.param, r.geometry).row_blocks not in WHOLE_MATRIX_EPS if rows is None
                      else name in rows)
+        if per_entry:
+            per_entry_names.add(name)
         # a gradient-free slice (None) and a step before its onset have no gradient and take no step (no eps to size);
         # an exactly zero gradient at a gradient scale is not skipped
         if per_entry and name in sliced[0]:
             by_slice.append(name)
-            readings += [g for at in sliced for g in at.get(name, ()) if g is not None] + stepped.get(name, [])
-        readings += [step[name] for step in (*run.grad, *run.lower.grad) if step[name] is not None]
+            readers = [part.reader for part in slices.parts.values() if part.param == name]
+            readings += [EpsReading(g, at_scale, slice=reader) for at, at_scale in zip(sliced, scales)
+                         for reader, g in zip(readers, at[name]) if g is not None] + stepped.get(name, [])
+        readings += [EpsReading(step[name], step=k, bracket=bracket)
+                     for bracket, steps in (("aligned", run.grad), ("lower", run.lower.grad))
+                     for k, step in enumerate(steps, 1) if step[name] is not None]
+        found[name] = readings
+    return found, by_slice, per_entry_names, sliced_regimes
+
+
+def eps_readings(d: Derivation, optimizer, names: list[str], other: Derivation | DerivationError,
+                 scale: GradientScale, rows: Collection[str] | None = None
+                 ) -> tuple[dict[str, Mono | Envelope | None], ReadRegimes] | None:
+    """Each of ``names``' eps size: the smallest gradient of every reading of its run (`labelled_eps_readings`), so it
+    damps no step; a falling step's, its sizing gradient. None for one that may still damp a step: a reading exactly
+    zero, a falling step's below its size, column blocks of a concat not read. With the backward regimes those readings
+    rest on, by parameter: ``other``'s, and a per-entry eps's split evaluations' at both scales (the split recurrence
+    reads those two). None where a reading is refused or not settled."""
+    read = labelled_eps_readings(d, optimizer, names, other, scale, rows)
+    if read is None:
+        return None
+    found, by_slice, per_entry, sliced_regimes = read
+    sizes = {}
+    for name in names:
+        r = d.params[name]
+        readings = [reading.gradient for reading in found[name]]
         size = r.eps_gradient or r.grad
-        if any(g is None for g in readings) or (per_entry and _column_blocks_unread(d, other, name)):
+        if any(g is None for g in readings) or (name in per_entry and _column_blocks_unread(d, other, name)):
             sizes[name] = None          # exactly zero at a gradient scale, or column blocks unread: no size derived
         elif optimizer.noise_powers(r.param, r.geometry)[0] < 0:   # eps caps a falling step at its sizing gradient
             sizes[name] = size if all(size.le(g) for g in readings) else None
@@ -3108,12 +3144,13 @@ def eps_readings(d: Derivation, optimizer, names: list[str], other: Derivation |
     return sizes, ReadRegimes(regimes)
 
 
-def eps_sizes(d: Derivation, optimizer, names: list[str], rows: Collection[str] | None = None
-              ) -> dict[str, Mono | Envelope | None] | None:
-    """`eps_readings`' sizes of ``names`` (per entry: ``rows``'), the other reading at ``d``'s other gradient scale, as
-    `size_eps` reads them; None where refused."""
-    read = eps_readings(d, optimizer, names, _at_other_scale(d), _other_scale(d), rows)
-    return None if read is None else read[0]
+def executed_eps_readings(d: Derivation, optimizer, names: list[str], rows: Collection[str]):
+    """``names``' `EpsReading`s and eps sizes, as `size_eps` reads them but per entry exactly where ``rows`` (as
+    executed: `validate`'s damped rows); None where refused."""
+    other, scale = _at_other_scale(d), _other_scale(d)
+    labelled, sized = (labelled_eps_readings(d, optimizer, names, other, scale, rows),
+                       eps_readings(d, optimizer, names, other, scale, rows))
+    return None if labelled is None or sized is None else (labelled[0], sized[0])
 
 
 def _other_scale(d: Derivation) -> GradientScale:

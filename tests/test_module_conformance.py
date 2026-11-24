@@ -18,7 +18,7 @@ from tensor_engine.graph import Graph
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.validate import (BASE_EPS, HeldSelection, ModuleConformance, _change,
                                     _ModuleRecorder, _module_measure, _node_positions, _rms, expected_quantities, fired,
-                                    measured, module_conformance, off)
+                                    measured, module_conformance, off, powered_seeds)
 from tensor_engine.model_zoo.torch_models import GPT
 from tensor_engine.primitives.keymask import keymask, objective
 
@@ -970,8 +970,8 @@ def test_user_module_conformance_covers_grouped_convolution(groups):
     traced = trace(GroupedConv, example, (8, 16), {"x": "BCHW"})
     derivation = derive(traced.graph)
     checks = module_conformance(GroupedConv, example, traced, derivation,
-                                parameterize(derivation, ADAM), ADAM, seeds=MODULE_SEEDS)
-    assert expected_quantities(traced.graph) <= measured(checks["width"])
+                                parameterize(derivation, ADAM), ADAM, seeds=powered_seeds(17))   # 17 needed at 12
+    assert expected_quantities(traced.graph) <= measured(checks["width"])     # (the depthwise kernel's damped row)
     assert off(checks["width"], MODULE_SIZES) == []
 
 

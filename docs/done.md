@@ -2065,7 +2065,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **V4.1 replica causality (2026-11-20).** The decoder indexer's top-k could select future positions (blind test P156); masked at every ratio, every frontier replica and release executor checked causal.
 - **Rank reading in the limit (2026-11-20, P157 bug class 1):** `rank="auto"` reads min(R, b_in, b_out) as its limit's
   term, the finite-size side reported as an "above" crossover; Llama wk / wv Shampoo eps L^-2 (was n^-1 L^-2).
-- **eps is checkable (2026-11-24).** Every transform records what its eps is added to (`damped`); `EngineOptimizer`
-  checks the record against its declared damped quantities, and conformance gates each eps exponent against the measured
-  slope of that statistic (passed or failed, no longer only consistent); wave 7's eps classes are caught (findings
-  2026-11-24).
+- **eps is checkable (2026-11-24).** Each eps use goes through `damped.consumed`, which records its operand;
+  `EngineOptimizer` holds the uses to the declared quantities, and conformance gates each eps exponent against the
+  limiting unit's statistic (findings 2026-11-24).

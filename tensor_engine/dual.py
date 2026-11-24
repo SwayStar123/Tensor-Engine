@@ -26,7 +26,7 @@ from .calculus import (LINE_MONOTONICITY, MOMENTUM, SIGN_MONOTONICITY, Chain, El
                        Transform, _frobenius, _linear_map,
                        _spectral_entry, counted_rank)
 from .claims import DUAL_STEP, ORTHOGONAL_DAMPING
-from .damped import record
+from .damped import consumed
 from .errors import DerivationError
 from .exponents import ONE, Mono
 from .grades import Formed, Norm
@@ -98,7 +98,9 @@ class Dual(Transform):
     @property
     def damped_quantities(self):
         # the orthogonaliser's (Newton-Schulz's ||M||_F + eps), or each line's norm + eps in the state's dtype (`lmo`);
-        # the sign is undamped
+        # the sign is undamped; in a max of uses' norms, the governing uses' own steps' (`max_norm.step`)
+        if self.uses:
+            return tuple(q for use in self.uses if use.governs for q in self._of(use).damped_quantities or ()) or None
         if self.kind == "sign":
             return None
         return self._orthogonal.damped_quantities if self._matrix else ((self._lines, Formed.STATE),)
@@ -182,18 +184,24 @@ class Dual(Transform):
         return dataclasses.replace(self, flipped=not self.flipped,
                                    uses=tuple(dataclasses.replace(use, flipped=not use.flipped) for use in self.uses))
 
+    @functools.cached_property
+    def _children(self) -> tuple[Dual, ...]:
+        """The step in each use's norm alone, one object per use (its damped quantities are this step's)."""
+        return tuple(dataclasses.replace(self, kind=use.kind, flipped=use.flipped, uses=()) for use in self.uses)
+
     def _of(self, use) -> Dual:
         """The step in one use's norm alone."""
-        return dataclasses.replace(self, kind=use.kind, flipped=use.flipped, uses=())
+        return self._children[self.uses.index(use)]
 
-    def _own_formed(self, use) -> Formed | None:
-        """Where the step in ``use``'s norm alone forms its one damped quantity (`grades.Formed`); None: undamped."""
+    def _own_damping(self, use) -> tuple | None:
+        """The one damped quantity of the step in ``use``'s norm alone, with where it is formed (`grades.Formed`);
+        None: undamped."""
         quantities = self._of(use).damped_quantities
         if quantities is None:
             return None
         if len(quantities) != 1:
             raise ValueError(f"dual: {use.kind}'s own step damps {len(quantities)} quantities, not one")
-        return quantities[0][1]
+        return quantities[0]
 
     def _block(self, fi: Mono, fo: Mono) -> tuple[Mono, Mono]:
         """One block's fans: the norm's, or (unresolved) the fans the rule is given."""
@@ -253,13 +261,13 @@ class Dual(Transform):
         solve where C > 1."""
         if self.uses:
             return max_norm.step(self.uses, u, lambda use, g: self._of(use).direction(g, eps), eps, self.solve,
-                                 self.gap, self._own_formed)
+                                 self.gap, self._own_damping)
         ball = UnitBall.of(self.kind, self.flipped)
         if self.kind == "spectral":
             return self._orthogonal.orthogonalise(u, eps) * ball.r(*u.shape)
-        if self.kind != "sign":
-            record(self._lines, lambda: ball.lines(u), rows=True)
-        return ball.lmo(u, eps)
+        if self.kind == "sign":
+            return ball.lmo(u, eps)
+        return ball.lmo(u, consumed(eps, self._lines, lambda: ball.lines(u), rows=True))
 
     def momentum_filter(self, betas):
         return self._orthogonal.momentum_filter(betas)

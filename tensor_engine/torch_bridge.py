@@ -116,9 +116,10 @@ def _stored_update_config(optimizer, param: Param, geometry: ParamGeometry, side
     """`torch_optim.update_config` for a parameter as stored: its ``group_ndim`` leading dims stack independent
     members (`Param.group_dims`; each member is its own matrix), the next ``out_ndim`` are the rows the optimizer sees.
     Stored transposed, the rows are its fan-in, so a per-row sphere's side swaps and so does a sided transform
-    (`calculus.Transform.transposed`, e.g. Shampoo's left / right exponents)."""
+    (`calculus.Transform.transposed`, e.g. Shampoo's left / right exponents); ``transposed`` is kept in the config."""
     from .torch_optim import update_config     # (imports the claims package; only needed here)
-    config = {**update_config(optimizer, param, geometry, side), "group_ndim": len(param.group_dims)}
+    config = {**update_config(optimizer, param, geometry, side), "group_ndim": len(param.group_dims),
+              "transposed": transposed}
     rows = config["transform"].stored_rows(param, transposed)
     if not transposed:
         return {**config, "out_ndim": rows}

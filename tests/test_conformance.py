@@ -66,7 +66,9 @@ GRAPH_SIZES = 0.15          # widths 32-128, 6 nodes, MLP_SIZES' value; calibrat
 # below the allowance (seeds 0's 0.154 is noise about it); `Check.failure` passes up to the allowance plus k se (0.06)
 # seeds giving every check of a run k se within its allowance (`validate.off`'s power rule)
 MLP_SEEDS = powered_seeds(29)       # 29 needed at 14 seeds (a relative Adafactor's damped W_in, of degree 2)
-TRANSFORMER_SEEDS, DEPTH_SEEDS, CONVOLUTION_SEEDS, L2_SEEDS, ATTENTION_SEEDS = 16, 12, 16, 3, 8
+TRANSFORMER_SEEDS = powered_seeds(18)    # 18 needed at 16 seeds (the damped q / k norm gains under the uniform law)
+DEPTH_SEEDS = powered_seeds(13)     # 13 needed at 12 seeds (the damped q norm gain)
+CONVOLUTION_SEEDS, L2_SEEDS, ATTENTION_SEEDS = 16, 3, 8
 GRAPH_SEEDS = powered_seeds(50)     # 47 needed at 24 seeds (the weakest node-map check), rounded up to 50
 GATE_SEEDS, GRAPH_ATTENTION_SEEDS = 24, validate.powered_seeds(490)     # 487 needed at 163 (GAT's `att`), rounded up
 # the transformer width run's known misses (tests/known_misses.py), open below their exponent
@@ -743,26 +745,26 @@ def _transformer_width(opt, init_law):
                          base=TRANSFORMER, base_depth={"stream": 2}, batch=1, seq=4, seeds=TRANSFORMER_SEEDS,
                          gradient_scale="init", init_law=init_law)
     assert measured(checks) == expected_quantities(deep_transformer(modern=True))
-    return tuple(expect(checks, HEAD + _eps_misses(opt), "width"))
-
-
-def _eps_misses(opt) -> tuple:
-    """The listed damped rows measured above their eps under ``opt`` (`tests/known_misses.py`)."""
-    return tuple(Deviation("damped", name, LOWER, "a listed eps miss") for o, name in listed("transformer width eps")
-                 if o == opt)
+    return tuple(expect(checks, HEAD, "width"))
 
 
 @pytest.mark.parametrize("init_law", SLOW_LAWS)
 @pytest.mark.parametrize("opt", list(WIDTH_OPTIMIZERS))
 def test_transformer_width(opt, init_law):
-    assert off(_transformer_width(opt, init_law), TRANSFORMER_SIZES) == []
+    """Every row passes but those the derivation leaves undetermined over these widths: AdaMuon's eps, sized on its
+    step's entry, which a read fixed term count fixes only past an undetermined width (`SIGN_TERM_COUNT`, at 4 uses),
+    and the full-rank entry of the unembedding only past width = vocab (`FULL_RANK_GRADIENT`'s fans meeting)."""
+    checks = _transformer_width(opt, init_law)
+    undetermined = [c for c in checks if c.undetermined is not None]
+    assert all(c.quantity == "damped" and ("sign_term_count" in c.undetermined or "full_rank_gradient"
+                                           in c.undetermined) for c in undetermined)
+    assert bool(undetermined) == (opt == "adamuon")
+    assert off([c for c in checks if c.undetermined is None], TRANSFORMER_SIZES) == []
 
 
 def test_transformer_width_head_change_is_seen():
-    """The head's change below its exponent (`HEAD`) and each listed eps miss are seen in some run under the Gaussian
-    law."""
-    deviations = HEAD + tuple(dev for opt in WIDTH_OPTIMIZERS for dev in _eps_misses(opt))
-    assert stale([_transformer_width(opt, "gaussian") for opt in WIDTH_OPTIMIZERS], deviations, TRANSFORMER_SIZES) == []
+    """The head's change below its exponent (`HEAD`) is seen in some run under the Gaussian law."""
+    assert stale([_transformer_width(opt, "gaussian") for opt in WIDTH_OPTIMIZERS], HEAD, TRANSFORMER_SIZES) == []
 
 
 @pytest.mark.parametrize("batch", [4, 16])
@@ -1798,7 +1800,7 @@ def test_primitive_case_misses_are_listed():
 
 
 # seeds of the fast routed run: the power rule's need on route experts / Muon
-ROUTED_FAST_SEEDS = powered_seeds(16)
+ROUTED_FAST_SEEDS = powered_seeds(56)
 
 
 def test_routed_experts_run_in_the_fast_tier():

@@ -752,14 +752,14 @@ def test_a_shared_slices_unchecked_step_is_in_its_rule():
 
 @pytest.mark.parametrize("optimizer, why", [
     (Chain(Orthogonal(orthogonaliser=Orthogonaliser.EXACT_POLAR)), "moves by its rule times n^-1 to 1, as far as"),
-    (SHAMPOO, "moves by its rule times n^-1 to 1, as far as"),
-    (SOAP, "declares no share"), (Chain(Balanced(side="out")), "declares no share"),
+    (SHAMPOO, "moves by its rule times n^-1 to 1, as far as"), (SOAP, "moves by its rule times n^-1 to 1, as far as"),
+    (Chain(Balanced(side="out")), "declares no share"),
     (Assignment([(is_vector, ADAM, None), (is_matrix, ADAM, SPHERE)], "sphere"), "manifold's retraction")],
     ids=["exact-polar", "shampoo", "soap", "balanced-out", "sphere"])
 def test_unbalanced_slices_under_a_coupled_step_are_reported(optimizer, why):
-    """Exact polar / Shampoo: the hidden slice moves between its gradient ratio and its own step, set by the pooled
-    slice's gradient spectrum: reported with the bracket. Column balancing and SOAP report an undeclared share, and the
-    whole-matrix sphere its coupled retraction."""
+    """Exact polar / Shampoo / SOAP (its left rotation spans every row, `Rotated.row_blocks`): the hidden slice moves
+    between its gradient ratio and its own step, set by the pooled slice's gradient spectrum: reported with the
+    bracket. Column balancing reports an undeclared share, and the whole-matrix sphere its coupled retraction."""
     _, d, (a, _) = pooled(optimizer)
     (issue,) = row_issues(d)
     assert why in issue and a in issue
@@ -980,11 +980,12 @@ def test_a_per_entry_eps_reads_each_slices_steps(monkeypatch):
     gradient at every step of the split graph's recurrence (`parts.slice_steps`). It sits at or below each, and a slice
     step planted below every other reading lowers it there (read, not merely bounded)."""
     d = _bottlenecked_derivation(ADAM)
-    steps = parts.slice_steps(d, ADAM)["W_ab"]
+    steps = [reading.gradient for reading in parts.slice_steps(d, ADAM)["W_ab"]]
     assert steps and all(d.params["W_ab"].eps_gradient.le(g) for g in steps)
     low = d.params["W_ab"].eps_gradient - Mono.of(width=1)
     real = parts.slice_steps
-    monkeypatch.setattr(parts, "slice_steps", lambda *args: {n: [*g, low] for n, g in real(*args).items()})
+    monkeypatch.setattr(parts, "slice_steps",
+                        lambda *args: {n: [*g, solve.EpsReading(low)] for n, g in real(*args).items()})
     planted = derive_for(bottlenecked_halves(), ADAM)
     assert planted.params["W_ab"].eps_gradient == low and EPS_DAMPED_ONSET not in planted.param_stated["W_ab"]
 

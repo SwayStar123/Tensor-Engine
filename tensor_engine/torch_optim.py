@@ -30,7 +30,7 @@ import math
 import torch
 
 from .calculus import Manifold, ManifoldPer, ManifoldStep, Optimizer, group_transform, no_unit_ball, with_settings
-from .damped import Sizes, recording
+from .damped import REUSED, Recording, recording
 from .errors import UnsupportedMeasurementError
 from .max_norm import within_uses
 from .newton_schulz import orthogonalise  # noqa: F401  (re-exported)
@@ -88,9 +88,8 @@ class EngineOptimizer(torch.optim.Optimizer):
     ``score_clip``: a `score_clip.ScoreClip` (QK-Clip) applied after every step, from the score maxima the step's
     training forward recorded.
 
-    ``record_damping``: keep in ``damped`` (parameter -> one `damped.Sizes` per quantity of its transform's ``damping``)
-    the sizes of what each damped step adds eps to, as last recorded (a statistic refreshed every k steps: at its
-    refresh). A damped step that records other quantities than its transform declares raises.
+    ``record_damping``: keep in ``damped`` (parameter -> per quantity of its transform's ``damping``, the `damped.Sizes`
+    of each use of eps on it: `_keep_damped`).
     """
 
     def __init__(self, groups, momentum=None, score_clip=None, record_damping=False):
@@ -273,29 +272,37 @@ class EngineOptimizer(torch.optim.Optimizer):
         for matrix, grad, state in zip(views, grads, states):
             self._step_matrix(group, matrix, grad, state)
 
-    def _keep_damped(self, group, p, found: list) -> None:
-        """Store the step's records (`damped.recording`) of ``p`` by its transform's declared damped quantities; one not
-        recorded this step keeps its last record (a statistic refreshed every k steps), a never-recorded one raises."""
-        name = group.get("name", "<unnamed>")
-        declared = group["transform"].damping or ()
-        if len({id(q) for q in declared}) != len(declared):
-            raise UnsupportedMeasurementError(f"parameter group {name!r}: its transform {group['transform']} declares "
-                                              "one damped quantity twice, so its records cannot be told apart")
+    def _keep_damped(self, group, p, found: Recording) -> None:
+        """Store this step's uses of eps on ``p`` (`damped.recording`) by its transform's declared damped quantities:
+        each one's `Sizes`, one per use (a stack's members, a max of uses' groups), or its last ones where the step
+        declares their reuse (`damped.reused`). A use of an undeclared quantity, a declared quantity neither used nor
+        declared reused, a reuse before any use, and any use by an undamped step raise."""
+        name, transform = group.get("name", "<unnamed>"), group["transform"]
+        declared = transform.damping or ()
+        shifted = transform.shifted_quantities
+        if len({id(q) for q in (*declared, *shifted)}) != len(declared) + len(shifted):
+            raise UnsupportedMeasurementError(f"parameter group {name!r}: {transform} declares one quantity twice, so "
+                                              "its uses cannot be told apart")
         undamped = group.get("eps") is None or self._undamped_step(group)
-        stray = [str(q) for q, _ in found if undamped or not any(q is d for d in declared)]
+        stray = [str(q) for q, _ in found.events if undamped or not any(q is d for d in (*declared, *shifted))]
         if stray:
-            raise UnsupportedMeasurementError(f"parameter group {name!r}: its step damped {stray}, which its transform "
-                                              f"{group['transform']} does not declare")
+            raise UnsupportedMeasurementError(f"parameter group {name!r}: its step used eps on {stray}, which {transform} "
+                                              "does not declare")
         if undamped:
             return
-        kept = self.damped.get(p, (None,) * len(declared))
-        now = tuple(Sizes.joined(parts) if (parts := [s for q, s in found if q is d]) else last
-                    for d, last in zip(declared, kept))
-        if None in now:
-            missing = [str(d) for d, s in zip(declared, now) if s is None]
-            raise UnsupportedMeasurementError(f"parameter group {name!r}: its transform {group['transform']} declares "
-                                              f"damped {missing}, which its step never recorded")
-        self.damped[p] = now
+        kept, now = self.damped.get(p), []
+        for i, quantity in enumerate((*declared, *shifted)):
+            events = [event for q, event in found.events if q is quantity]
+            fresh = [event for event in events if event is not REUSED]
+            if not events or (fresh and len(fresh) != len(events)):
+                raise UnsupportedMeasurementError(f"parameter group {name!r}: {transform}'s step neither used eps on "
+                                                  f"{quantity} nor declared its reuse" if not events else
+                                                  f"parameter group {name!r}: {quantity} both used and reused")
+            if not fresh and kept is None:
+                raise UnsupportedMeasurementError(f"parameter group {name!r}: {quantity} reused before any use")
+            if i < len(declared):
+                now.append(tuple(fresh) if fresh else kept[i])
+        self.damped[p] = tuple(now)
 
     def _step_matrix(self, group, matrix: torch.Tensor, grad: torch.Tensor, state: dict) -> None:
         """One step of one matrix (a (rows, cols) view of the parameter or of one member of a stack)."""

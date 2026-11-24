@@ -717,10 +717,10 @@ def test_the_tied_heads_aligned_logits_have_the_engines_exponent():
 
 def test_an_undamped_polar_lead_leaves_the_solve_undamped():
     """`Dual(orthogonaliser="exact_polar", solve=True)` on the tied embedding (C > 1 at 2 x 5): the governing use's own
-    step is undamped (`Dual._own_formed` None), so the solved step does not move with eps; a zero gradient steps
+    step is undamped (`Dual._own_damping` None), so the solved step does not move with eps; a zero gradient steps
     zero and a NaN one NaN."""
     t = Dual(solve=True, orthogonaliser="exact_polar").resolved(param_geometry(M.deep_transformer(tied=True))["embed"])
-    assert all(t._own_formed(use) is None for use in t.uses if use.governs)
+    assert all(t._own_damping(use) is None for use in t.uses if use.governs)
     g = torch.randn(2, 5, generator=torch.Generator().manual_seed(3), dtype=torch.double) * 1e-3
     assert torch.equal(t.direction(g, eps=10.0), t.direction(g, eps=0.0))
     assert torch.equal(t.direction(torch.zeros_like(g), eps=10.0), torch.zeros_like(g))
@@ -741,11 +741,11 @@ def test_the_solve_damps_where_the_own_step_forms_its_damping():
     from tensor_engine.grades import Formed
     from tensor_engine.max_norm import _damping
     t = _tied(solve=True)
-    assert {t._own_formed(use) for use in t.uses if use.governs} == {Formed.FLOAT32}
+    assert {t._own_damping(use)[1] for use in t.uses if use.governs} == {Formed.FLOAT32}
     g = (torch.randn(2, 5, generator=torch.Generator().manual_seed(5)) * 1e-2).to(torch.float16)
     assert torch.equal(t.direction(g, eps=1e-3), t.direction(g.float(), eps=1e-3).to(torch.float16))
     lines = UnitBall.of("rows", False)
-    factor = _damping(lines, g, 1e-3, Formed.STATE)
+    factor = _damping(lines, g, 1e-3, (None, Formed.STATE))
     m = g.norm(dim=lines.axis).max()
     assert factor.dtype == torch.float16 and torch.equal(factor, m / (m + 1e-3))
-    assert not torch.equal(factor.float(), _damping(lines, g, 1e-3, Formed.FLOAT32))       # the check can fire
+    assert not torch.equal(factor.float(), _damping(lines, g, 1e-3, (None, Formed.FLOAT32)))      # the check can fire
