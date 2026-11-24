@@ -27,3 +27,9 @@ for c in checks:
     if "sinkhorn" in c.name or ".hc." in c.name:
         print(c.quantity, c.name, f"engine {c.engine:+.2f} measured {c.measured:+.3f} se {c.se:.3f}",
               "bound", c.bound, "floor", c.floor, "undet", c.undetermined, "uncal", c.uncalibrated)
+from tensor_engine.validate import ERROR_RATE, SMALL_SIZES, n_tests
+
+level = ERROR_RATE / (3 * n_tests(checks))      # the release check splits over its three axes' rows
+for c in checks:
+    if c.quantity != "delta" and ("sinkhorn" in c.name or "_pre" in c.name):
+        print("GATE", c.quantity, c.name, c.failure(SMALL_SIZES, level), "| needs", c.seeds_needed(SMALL_SIZES, level))
