@@ -1,22 +1,26 @@
 """Executed checks on every release model (`experiments.release_models`, at its CPU sizes, whose rules are its traced
-release config's), so that a wrong init, multiplier, lr or eps exponent is a failing test or a listed miss
+release config's), so that a wrong init, multiplier or lr exponent is a failing test or a listed miss
 (`tests/known_misses.py`, its model named: the miss fails every coefficient of that model and blocks the release,
-`tools/release_tree.py`). Weight decay is not exercised: the checks claim nothing about it.
+`tools/release_tree.py`). Shown caught: lr faults (the renderer-fault plant). Eps exponents are not shown caught: no
+eps fault is planted, the conformance and first-step runs are in the sign regime, and an eps fault reaches a LAW row
+only through the isolated update's measured damping, which the prediction absorbs up to OFF_SIGN_CAP. Weight decay
+is not exercised: the checks claim nothing about it.
 
 Conformance: `validate.module_conformance` on the traced module as released, width to 16 times its base, its gradient
 and parameter rows (measured at init) read at the derivation's init gradients. Its change rows are every group's joint
 step: the logits' row is not a check of the head's own rule. First step: each group the derivation steps, stepped alone
 on the shipped executor (`validate.measure_first_step`, the released rules). A matrix's own output (`_law_uses`) is
 compared with the sign step's finite-width law on its init kernels times the derivation's step scale and the isolated
-update's signed departure from sign (`tests/sign_law.py`: exact under its premises, so no allowance; the departure
-capped at OFF_SIGN_CAP, below which an eps error goes untested); every other layer output with the derivation with
-that group alone stepped (`slope_null.alone`, allowance `validate.SMALL_SIZES`). A check misses where it fails its
-allowance plus its seed margin, Bonferroni over the model's checks; is underpowered where that margin does not resolve
-its power target (a LAW row: LAW_POWER, so a RESOLUTION gap fails); is undefined where its slope is not finite; and a
-listed miss must keep its category. The LAW gate is calibrated at its level on the law's own model, the margin's
-spread on a held-out seed block; a renderer fault fires both checks and the release gate, its predictions unchanged.
-Executed: conformance runs the traced module with `Traced.param_groups`, which the release arm's groups
-(`arms.make_groups`) are tied to; the first steps run `GraphModel` with `torch_model.param_groups`, the same rules.
+update's signed departure from sign (`tests/sign_law.py`: exact under its premises; its allowance is the departure's
+seed spread, which bounds the gated error's distance from the calibrated pure-sign one); every other layer output with
+the derivation with that group alone stepped (`slope_null.alone`, allowance `validate.SMALL_SIZES`). A check misses
+where it fails its allowance plus its seed margin, Bonferroni over the model's checks; is underpowered where that does
+not resolve its power target (a LAW row: LAW_POWER); is undefined where its measured slope is not finite and invalid
+where its prediction is not; and a listed miss must keep its category. The pure-sign LAW gate is calibrated at each
+model's level and LAW row shapes on the law's own model, the margin's spread on a held-out seed block; a renderer
+fault fires both checks and the release gate, its predictions unchanged. Executed: conformance runs the traced module
+with `Traced.param_groups`, which the release arm's groups (`arms.make_groups`) are tied to; the first steps run
+`GraphModel` with `torch_model.param_groups`, the same rules.
 Slow: minutes per Llama, more for DeepSeek-V4.1 (every check of a release model, seeds to power, widths to 16x)."""
 import math
 from dataclasses import replace
@@ -44,12 +48,12 @@ from tests.sign_law import LawCheck, law_check, mean_square
 WIDTH_RATIOS = (1, 4, 16)
 OTHER_RATIOS = (1, 2, 4)        # an axis neither width nor a stack's (experts)
 SEEDS = 48                      # the hybrids' conformance checks powered (the power rule at 16 seeds: <= 37)
-POOL = 1000                     # the law null's per-seed draws per width in each pool, which its resamples bootstrap
-EXPECTED_ALARMS = 20            # the law null's resamples: this many over the gate's level (its tail's expected count)
-NULL_ALARM = 1e-3               # the law null test's own false-alarm rate (the tail of its binomial bounds)
-NULL_OUTPUTS = 64               # the law null's outputs: enough that k se is within LAW_POWER at the gate's level
+POOL = 200                      # the law null's draws per width in each pool, which its resamples bootstrap
+POOLS = 4                       # independent pools per row shape: their spread is the pool's own uncertainty
+EXPECTED_ALARMS = 20            # the law null's resamples per pool: this many over the gate's level
+CALIBRATION = 2                 # the declared size tolerance: the gate's false-alarm rate within twice its level
 RESOLUTION = 0.01               # the LAW rows' declared slope resolution: the scale of the observed law gaps
-LAW_POWER = RESOLUTION / 2      # a LAW row is powered when k se is within it: a RESOLUTION gap fails w.p. >= 1 - level
+LAW_POWER = RESOLUTION / 2      # powered: margin plus spread within it, so a missed RESOLUTION gap is a null alarm
 OFF_SIGN_CAP = RESOLUTION / 2   # the most the executed step's departure from sign may add (by design LAW_POWER)
 ACTION_TIE = 1e-6               # change over action, equal across seeds within it (above a difference's roundoff)
 STEP_SEEDS = 16                 # first-step checks: 8 under-read a few-output law row's spread (held-out calibration)
@@ -135,11 +139,12 @@ def _key(key: str) -> tuple:
 
 
 def _mean_squares(r, uses: dict, ratio, seed, measured) -> dict:
-    """{parameter: (the law's mean square (`sign_law.mean_square`), off, action)} of the ``uses`` on the init kernels
-    of the pass ``measured`` (`measure_first_step` at ``seed``) records, tied to it by bit-equal gradient norms
-    (float64, one thread order). U = sign(G), independent of the rendered eps; its zeros are structural only (an
-    output with no cotangent, an input column that is zero: any other zero entry raises). ``action``: the norm of the
-    isolated update's output X ΔWᵀ (`StepMeasure.updates`, per unit lr); ``off``: its log over lr U's."""
+    """{parameter: (the law's mean square (`sign_law.mean_square`), off, action, (fan-in, outputs))} of the ``uses``
+    on the init kernels of the pass ``measured`` (`measure_first_step` at ``seed``) records, tied to it by bit-equal
+    gradient norms (float64, one thread order). U = sign(G), independent of the rendered eps; its zeros are
+    structural only (an output with no cotangent, an input column that is zero: any other zero entry raises).
+    ``action``: the norm of the isolated update's output X ΔWᵀ (`StepMeasure.updates`, per unit lr); ``off``: its log
+    over lr U's."""
     graph = r.traced.graph
     batch, seq = r.example(None)[0].shape
     model, _, _, rec, _ = backward_pass(graph, ADAM, r.traced.base_sizes, {"width": ratio}, batch=batch, seq=seq,
@@ -166,9 +171,9 @@ def _mean_squares(r, uses: dict, ratio, seed, measured) -> dict:
         sign = groups[key]["lr"] * float((Xc @ U.T).norm())
         assert sign > 0 or action == 0, f"{name}: its update moves its output, U does not"
         if action == 0:     # no move: its measured change is zero, so the row is `_undefined`
-            out[name] = 0.0, math.nan, action
+            out[name] = 0.0, math.nan, action, (Xc.shape[1], len(G))
             continue
-        out[name] = mean_square(Xc, D, rows), math.log(action / sign), action
+        out[name] = mean_square(Xc, D, rows), math.log(action / sign), action, (Xc.shape[1], len(G))
     return out
 
 
@@ -230,7 +235,8 @@ def _first_steps(model, first_seed=0, perturbed=(), seeds=STEP_SEEDS) -> dict:
             law = [[a[g][0] * scale.value(AxisRatios(width=ratio)) ** 2 for a in squares[ratio]]
                    for ratio in WIDTH_RATIOS]
             off = [[a[g][1] for a in squares[ratio]] for ratio in WIDTH_RATIOS]
-            checks["width", LAW, f"{g} -> {t}"] = law_check(f"{g} -> {t}", x, measured.pop(t), law, off)
+            shapes = tuple(squares[ratio][0][g][3] for ratio in WIDTH_RATIOS)
+            checks["width", LAW, f"{g} -> {t}"] = law_check(f"{g} -> {t}", x, measured.pop(t), law, off, shapes)
         if not measured:
             continue
         slopes = {t: fit(x, values, 1) for t, values in measured.items()}
@@ -257,25 +263,31 @@ def _first_steps(model, first_seed=0, perturbed=(), seeds=STEP_SEEDS) -> dict:
 
 
 def _missed(checks: dict, underpowered: bool = True, level: float | None = None) -> dict:
-    """{key: (category, why)} of the checks undetermined (with why; a slope that is not finite is "undefined"), failing
-    their allowance plus their margin ("miss") or (``underpowered``) not resolving their power target, Bonferroni over
-    all of them (`_level`) unless ``level`` is given. A LAW row's allowance is 0 (the law is exact under its premises) and its power target
-    LAW_POWER; an executed step whose departure from sign adds OFF_SIGN_CAP or more to its prediction leaves it
-    undetermined. An exponent row's allowance and target are SMALL_SIZES."""
+    """{key: (category, why)} of the checks undetermined (with why), undefined (a measured slope that is not finite:
+    undetermined), "invalid" (a finite measured slope against a prediction or spread that is not: no comparison),
+    failing their allowance plus their margin ("miss") or (``underpowered``) not resolving their power target,
+    Bonferroni over all of them (`_level`) unless ``level`` is given. A LAW row's allowance is its `spread` (the law
+    is exact under its premises; the gated error sits within it of the calibrated pure-sign one) and it is powered
+    where its margin plus that spread is within LAW_POWER; a departure from sign that adds OFF_SIGN_CAP or more to its
+    prediction, or a spread of LAW_POWER or more, leaves it undetermined. An exponent row's allowance and target are
+    SMALL_SIZES."""
     level = _level(checks) if level is None else level
     out = {}
     for key, c in checks.items():
         law = isinstance(c, LawCheck)
         if c.undetermined is None and not math.isfinite(c.measured):
             c = replace(c, undetermined=f"undefined: measured slope {c.measured}")
-        if law and c.undetermined is None and abs(c.correction) >= OFF_SIGN_CAP:
+        if c.undetermined is None and not (math.isfinite(c.engine) and math.isfinite(c.se)):
+            out[key] = "invalid", f"{c}: a prediction or spread that is not finite (se {c.se})"
+            continue
+        if law and c.undetermined is None and (abs(c.correction) >= OFF_SIGN_CAP or c.spread >= LAW_POWER):
             c = replace(c, undetermined=f"off sign: the executed step's departure from sign adds {c.correction:+.4f} "
-                                        "to the predicted slope")
+                                        f"to the predicted slope, its seeds' spread bounds {c.spread:.4f}")
         if c.undetermined is not None:
             out[key] = f"undetermined ({c.undetermined.split(':')[0]})", str(c)
-        elif (why := c.failure(0.0 if law else SMALL_SIZES, level)) is not None:
+        elif (why := c.failure(c.spread if law else SMALL_SIZES, level)) is not None:
             out[key] = "miss", why
-        elif underpowered and (n := c.seeds_needed(LAW_POWER if law else SMALL_SIZES, level)) is not None:
+        elif underpowered and (n := c.seeds_needed(LAW_POWER - c.spread if law else SMALL_SIZES, level)) is not None:
             out[key] = "underpowered", f"{c}: underpowered, needs ~{n} seeds"
     return out
 
@@ -393,57 +405,110 @@ def test_the_law_estimate_is_unbiased_under_its_premises():
 
 
 @cached.cache
-def _pool(tokens: int, seed: int) -> list:
-    """POOL draws per width ratio of the law's own model (`_inputs`; NULL_OUTPUTS Gaussian cotangents independent of
-    them; one sign step): (the step's output RMS, the law's mean square `mean_square`)."""
+def _pool(tokens: int, shapes: tuple, seed: int) -> list:
+    """POOL draws per size of the law's own model at one row's shapes ((fan-in, outputs) per width ratio): `_inputs`,
+    Gaussian cotangents independent of them, one sign step; (the step's output RMS, `mean_square`). Each size draws
+    on its own, as the release fit's seeds do (each width's batch is drawn after its init)."""
     gen = torch.Generator().manual_seed(seed)
     out = []
-    for ratio in WIDTH_RATIOS:
-        n, drawn = CPU["width"] * ratio, []
+    for n, m in shapes:
+        drawn = []
         for _ in range(POOL):
             inputs = _inputs(tokens, n, gen)
-            cotangents = torch.randn(tokens, NULL_OUTPUTS, generator=gen, dtype=torch.float64)
+            cotangents = torch.randn(tokens, m, generator=gen, dtype=torch.float64)
             change = float((torch.sign(cotangents.T @ inputs) @ inputs.T).pow(2).mean().sqrt())
-            drawn.append((change, mean_square(inputs, cotangents, torch.ones(NULL_OUTPUTS, dtype=torch.bool))))
+            drawn.append((change, mean_square(inputs, cotangents, torch.ones(m, dtype=torch.bool))))
         out.append(np.array(drawn))
     return out
 
 
-@pytest.mark.slow       # minutes: POOL sign steps to width 512 per width, then the resamples, per model
+def _upper(rates) -> float:
+    """The one-sided 95% upper bound of the mean of independent pools' rates (Student t over the pools)."""
+    rates = np.asarray(rates, dtype=float)
+    return float(rates.mean() + stats.t.ppf(0.95, len(rates) - 1) * rates.std(ddof=1) / math.sqrt(len(rates)))
+
+
+@pytest.mark.slow       # an hour or more: POOLS x POOL sign steps per width at each LAW row shape, then resamples
 @pytest.mark.parametrize("model", RELEASE_MODELS)
-def test_the_law_gate_is_calibrated_at_its_level_and_resolves_a_resolution_gap(model):
-    """The LAW rows' gate (`law_check` with no off sign; `Check.failure` at allowance 0) at the model's own level
-    (`_level` of its first steps) and batch, on the law's own model at the checks' data law (token collisions):
-    STEP_SEEDS draws per width resampled from a `_pool`, EXPECTED_ALARMS over the level resamples (the bootstrap reaches
-    the gate's Bonferroni tail; it is conditional on its pool, so two independent pools must each pass). The law fails
-    at most at the binomial bound of the level (NULL_ALARM); a RESOLUTION slope planted in the measured change fails
-    every resample powered at LAW_POWER, up to the same bound, and at least 99% are powered (NULL_OUTPUTS); the
-    engine's limit reading (each step coherent from the base: the mean square grows like the fan squared) fails in
-    every resample. Not calibrated: a rank-one Gram (one input row repeated, P_eff = 1), where the per-seed squares'
-    skew makes the gate over-reject (about twice its level) and resolve nothing at STEP_SEEDS."""
-    level = _level(_first_steps(model))
+def test_the_law_gate_is_calibrated_at_its_level_and_its_rows_shapes(model):
+    """The LAW rows' gate at the model's own level (`_level` of its first steps), batch and every LAW row shape
+    (`LawCheck.shapes`), on the law's own model at the checks' data law (token collisions): STEP_SEEDS draws per size
+    resampled from a `_pool`, EXPECTED_ALARMS over the level resamples, POOLS independent pools. The statistic is the
+    pure-sign one (no off sign): a release row's gated error sits within its `spread` of it (`law_check`, checked by
+    `test_the_gated_error_sits_within_its_spread_of_the_pure_sign_one`), which `_missed` adds to its allowance. Over
+    the pools (`_upper`, the pool's own uncertainty): the false-alarm rate is within CALIBRATION times the level; a
+    RESOLUTION slope planted in the measured change is powered (margin within LAW_POWER) and missed jointly at most at
+    the same rate, the guarantee LAW_POWER gives (a missed powered gap is a null error beyond the margin), and at
+    least 99% of resamples are powered; where the fan grows, the engine's limit reading (each step coherent from the
+    base: the mean square grows like the fan squared) fails in every resample. Not calibrated: a rank-one Gram (one
+    input row repeated, P_eff = 1), where the per-seed squares' skew makes the gate over-reject (about twice its
+    level at 64 outputs) and resolve nothing at STEP_SEEDS."""
+    checks = _first_steps(model)
+    level = _level(checks)
     batch, seq = _release(model).example(None)[0].shape
     x = np.log(np.array(WIDTH_RATIOS, dtype=float))
     planted = np.exp(RESOLUTION * x)[:, None]
-    limit = [[(CPU["width"] * ratio) ** 2] * STEP_SEEDS for ratio in WIDTH_RATIOS]
     resamples = math.ceil(EXPECTED_ALARMS / level)
-    bound = stats.binom.ppf(1 - NULL_ALARM, resamples, level)
-    for seed in range(2):
-        pool = _pool(batch * seq, seed)
-        rng = np.random.default_rng(seed)
-        alarms, unpowered, missed, limit_passed = 0, 0, 0, 0
-        for _ in range(resamples):
-            drawn = np.stack([p[rng.integers(0, POOL, STEP_SEEDS)] for p in pool])
-            measured, predicted = drawn[..., 0], drawn[..., 1]
-            alarms += law_check("law", x, measured, predicted, 0.0).failure(0.0, level) is not None
-            shifted = law_check("planted", x, measured * planted, predicted, 0.0)
-            powered = shifted.seeds_needed(LAW_POWER, level) is None
-            unpowered += not powered
-            missed += powered and shifted.failure(0.0, level) is None
-            limit_passed += law_check("limit", x, measured, limit, 0.0).failure(0.0, level) is None
-        found = {"pool": seed, "alarms": alarms, "unpowered": unpowered, "missed": missed, "bound": bound,
-                 "resamples": resamples, "limit passed": limit_passed}
-        assert alarms <= bound and unpowered <= resamples / 100 and missed <= bound and limit_passed == 0, found
+    found = {}
+    for shapes in sorted({c.shapes for c in checks.values() if isinstance(c, LawCheck) and c.shapes}):
+        limit = [[float(n) ** 2] * STEP_SEEDS for n, _ in shapes]
+        rates = {"alarms": [], "missed": [], "unpowered": [], "limit passed": []}
+        for seed in range(POOLS):
+            pool = _pool(batch * seq, shapes, seed)
+            rng = np.random.default_rng(seed)
+            counts = dict.fromkeys(rates, 0)
+            for _ in range(resamples):
+                drawn = np.stack([p[rng.integers(0, POOL, STEP_SEEDS)] for p in pool])
+                measured, predicted = drawn[..., 0], drawn[..., 1]
+                counts["alarms"] += law_check("law", x, measured, predicted, 0.0).failure(0.0, level) is not None
+                shifted = law_check("planted", x, measured * planted, predicted, 0.0)
+                powered = shifted.seeds_needed(LAW_POWER, level) is None
+                counts["unpowered"] += not powered
+                counts["missed"] += powered and shifted.failure(0.0, level) is None
+                counts["limit passed"] += law_check("limit", x, measured, limit, 0.0).failure(0.0, level) is None
+            for name, count in counts.items():
+                rates[name].append(count / resamples)
+        found[shapes] = {name: _upper(r) for name, r in rates.items()} | {"limit passed": max(rates["limit passed"])}
+    grows = lambda shapes: shapes[-1][0] > shapes[0][0]   # noqa: E731
+    bad = {shapes: f for shapes, f in found.items()
+           if f["alarms"] > CALIBRATION * level or f["missed"] > CALIBRATION * level or f["unpowered"] > 0.01
+           or grows(shapes) and f["limit passed"] > 0}
+    assert found and bad == {}, (level, bad)
+
+
+def test_the_gated_error_sits_within_its_spread_of_the_pure_sign_one():
+    """`law_check`'s spread bounds the damping-weighted (gated) error's distance from the pure-sign one (the measured
+    squares divided by W = exp(2 off), against the undamped law) on random draws with damping varying over seeds and
+    sizes; and it is nearly attained where one seed carries a size's measured square and all its damping (so it is
+    not loose by construction)."""
+    rng = np.random.default_rng(0)
+    x = np.log(np.array(WIDTH_RATIOS, dtype=float))
+    for _ in range(2000):
+        law = rng.uniform(0.5, 2, (len(WIDTH_RATIOS), STEP_SEEDS))
+        pure = law * rng.lognormal(0, 0.2, law.shape)
+        off = rng.normal(0, rng.uniform(0.001, 0.1), law.shape) + rng.normal(0, 0.1, (len(WIDTH_RATIOS), 1))
+        gated = law_check("a", x, np.sqrt(pure * np.exp(2 * off)), law, off)
+        sign = law_check("a", x, np.sqrt(pure), law, 0.0)
+        assert abs((gated.measured - gated.engine) - (sign.measured - sign.engine)) <= gated.spread * (1 + 1e-12)
+    law = np.ones((len(WIDTH_RATIOS), STEP_SEEDS))
+    pure, off = law.copy(), np.zeros_like(law)
+    pure[0, 0], off[0, 0] = 1e6, 0.1
+    gated = law_check("a", x, np.sqrt(pure * np.exp(2 * off)), law, off)
+    sign = law_check("a", x, np.sqrt(pure), law, 0.0)
+    assert abs((gated.measured - gated.engine) - (sign.measured - sign.engine)) > 0.9 * gated.spread
+
+
+def test_an_invalid_prediction_is_its_own_category_and_fails_a_listed_miss():
+    """A prediction whose seeds' mean is not positive at a size (the leave-two-out estimate can be negative) reads
+    "invalid", not "miss": a listed miss that turns invalid fails the ratchet."""
+    x = np.log(np.array(WIDTH_RATIOS, dtype=float))
+    law = np.ones((len(WIDTH_RATIOS), STEP_SEEDS))
+    law[1] = -1.0
+    key = ("width", LAW, "a")
+    checks = {key: law_check("a", x, np.ones_like(law), law, 0.0)}
+    assert _missed(checks)[key][0] == "invalid"
+    with pytest.raises(AssertionError, match="another category"):
+        _ratchet({key: "miss"}, checks)
 
 
 def test_a_signed_off_sign_correction_grants_no_slack_and_is_capped():

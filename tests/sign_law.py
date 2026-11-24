@@ -48,18 +48,28 @@ def mean_square(X: torch.Tensor, D: torch.Tensor, moved: torch.Tensor) -> float:
 @dataclass(frozen=True)
 class LawCheck(Check):
     correction: float = field(kw_only=True)     # the slope the executed step's departure from U adds (`law_check`)
+    spread: float = field(kw_only=True)         # the most the gated error can sit from the pure-sign one (`law_check`)
+    shapes: tuple = field(kw_only=True)         # (fan-in, outputs) per size
 
 
-def law_check(name: str, x, measured, law, off) -> LawCheck:
+def law_check(name: str, x, measured, law, off, shapes: tuple = ()) -> LawCheck:
     """The measured RMS's slope over log sizes ``x`` against the law's, as mean squares: per size the log of the
     seeds' mean measured square over their mean predicted one (``measured``: RMS, ``law``: mean squares, sizes x
     seeds, paired by seed), its slope's standard error by the delta method over the seeds; RMS units (halved).
-    ``off``: per size and seed, log of the executed update's output RMS over lr U's on the same kernels: the
-    prediction is the law times exp(2 off) (signed: a uniform damping adds no slope), its added slope `correction`."""
+    ``off``: per size and seed, log of the executed update's output RMS over lr U's on the same kernels, so the
+    measured square is U's times W = exp(2 off): the prediction is the law times W (signed: a uniform damping adds no
+    slope), its added slope `correction`. Per size, W moves both logs within twice its seeds' range of off, so the
+    gated error sits within `spread` = sum |w| range(off) of U's (the law null's statistic). A prediction that is not
+    finite, or whose seeds' mean is not positive at a size, gives no slope: its engine slope is NaN."""
     M, law = np.asarray(measured, dtype=float) ** 2, np.asarray(law, dtype=float)
-    P = law * np.exp(2 * np.broadcast_to(np.asarray(off, dtype=float), law.shape))
+    off = np.broadcast_to(np.asarray(off, dtype=float), law.shape)
     w = (x - x.mean()) / ((x - x.mean()) ** 2).sum()
-    influence = (w[:, None] * (M / M.mean(1, keepdims=True) - P / P.mean(1, keepdims=True))).sum(0)
     slope = lambda v: float((w * np.log(v.mean(1))).sum()) / 2   # noqa: E731
+    spread = float((np.abs(w) * (off.max(1) - off.min(1))).sum())
+    if not (np.isfinite(law).all() and np.isfinite(off).all() and (law.mean(1) > 0).all()):
+        return LawCheck("delta", name, math.nan, slope(M), math.nan, M.shape[1], correction=math.nan, spread=spread,
+                        shapes=shapes)
+    P = law * np.exp(2 * off)
+    influence = (w[:, None] * (M / M.mean(1, keepdims=True) - P / P.mean(1, keepdims=True))).sum(0)
     return LawCheck("delta", name, slope(P), slope(M), float(influence.std(ddof=1) / math.sqrt(M.shape[1])) / 2,
-                    M.shape[1], correction=slope(P) - slope(law))
+                    M.shape[1], correction=slope(P) - slope(law), spread=spread, shapes=shapes)
