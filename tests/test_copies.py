@@ -310,8 +310,9 @@ def test_sinkhorn_copy_rule_matches_the_executed_projection(given, eps):
 
 def test_sinkhorn_first_step_annihilates_a_row_constant_cotangent_exactly():
     """Exact column sums (eps = 0) annihilate a cotangent constant along the rows: the first-step backward returns an
-    exactly zero gradient, decided from the cotangent's copies, where the float projection leaves ~1e-18 at n = 3; a
-    cotangent not constant along the rows passes."""
+    exactly zero gradient where the float projection leaves its rounding (~1e-18 at n = 3), for exact copies and for
+    the same covariance rebuilt through a matmul of its eigendecomposition (not constant along the rows bitwise); a
+    cotangent with a part off the copies, even a small one, passes."""
     n = 3
     g = Graph()
     rows, cols = g.dim("rows"), g.dim("cols")
@@ -321,10 +322,16 @@ def test_sinkhorn_first_step_annihilates_a_row_constant_cotangent_exactly():
                                  StepContext(ctx, batch=1, seq_len=1, tracked=frozenset()))
     root = np.random.default_rng(0).normal(size=(n, n))
     cols_cov = root @ root.T / np.mean(np.diag(root @ root.T))
-    (annihilated,) = rule.backward(Stat(1.0, along=Along(0.0, np.kron(np.ones((n, n)), cols_cov))))
-    assert annihilated.rms == 0.0 and not annihilated.projected
-    (passed,) = rule.backward(Stat(1.0, along=Along(0.0, np.eye(n * n))))
-    assert math.isfinite(passed.rms) and passed.rms > 0
+    copied = np.kron(np.ones((n, n)), cols_cov)
+    values, vectors = np.linalg.eigh(copied)
+    rebuilt = (vectors * values) @ vectors.T
+    assert not np.array_equal(rebuilt, copied)
+    for cov in (copied, rebuilt):
+        (annihilated,) = rule.backward(Stat(1.0, along=Along(0.0, cov)))
+        assert annihilated.rms == 0.0 and not annihilated.projected
+    for cov in (np.eye(n * n), (copied + 1e-6 * np.eye(n * n)) / (1 + 1e-6)):
+        (passed,) = rule.backward(Stat(1.0, along=Along(0.0, cov)))
+        assert math.isfinite(passed.rms) and passed.rms > 0
 
 
 @pytest.mark.parametrize("distinct_axes", [True, False])

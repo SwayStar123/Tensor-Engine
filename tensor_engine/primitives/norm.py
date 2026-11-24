@@ -604,7 +604,7 @@ class Norm(Primitive):
             # part; one statistic per fixed-axis group makes it orthogonal per group, which one share does not
             # represent; a zero input (r = 0) removes nothing
             radial = None if g.radial is None or not whole else (1 - r) ** 2 * g.radial
-            return (replace(out, radial=radial, projected=g.projected or r > 0),)
+            return (replace(out, radial=radial, projected=g.projected or r > 0 or radial is None),)
 
         # a normalised row has a fixed statistic over each group; normalised Gaussian rows' entries have kurtosis
         # 3 dof / (dof + 2) (the coordinates of a uniform direction)

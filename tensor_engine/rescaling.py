@@ -99,9 +99,10 @@ def absorbed(graph: Graph, constants: Mapping[tuple[Op, int], float]) -> dict[tu
     """Constants on op outputs, (op, layer) -> c, moved exactly into parameter uses' multipliers by the ops' rules
     (`Primitive.rescaling`): an op of degree one in its own free parameter takes c there; otherwise each reader's free
     slot of degree k passes c^k on, into the reader's parameter where it takes it, else onto its output. Carried as
-    the constants' exact rationals, so a product is 1 only where it is exactly. The loss as a function of the stored
-    parameters is unchanged, so are its gradients and every step. Refused where no exact move exists: a tied or pinned
-    slot, one resting on a premise, a returned or loss tensor, a reader in another block."""
+    exact rationals (`Fraction(c)`: the float's binary value), so a product is 1 only where it is exactly. The loss as a
+    function of the stored parameters is unchanged, so are its gradients and every step. Refused where no exact move
+    exists: a tied or pinned slot, a non-integer degree, one resting on a premise, a returned or loss tensor, a reader
+    in another block."""
     in_block = {op: stream for stream, block in blocks(graph).items() for op in block.ops}
     observed = set(graph.loss_inputs) | set(graph.return_inputs)
     out: dict[tuple[Op, int], Fraction] = {}
@@ -133,6 +134,9 @@ def absorbed(graph: Graph, constants: Mapping[tuple[Op, int], float]) -> dict[tu
                 if rule.stated.get(slot):
                     raise DerivationError(f"{op.output.name}: moving {t.name}'s constant through it rests on "
                                           f"{rule.stated[slot][0].name}")
+                if rule.degrees[slot].denominator != 1:
+                    raise DerivationError(f"{op.output.name}: the slot reading {t.name} has degree "
+                                          f"{rule.degrees[slot]}, whose power of a constant is not rational")
                 c *= carried[t, layer] ** rule.degrees[slot]
             if c != 1:
                 place(op, layer, c)

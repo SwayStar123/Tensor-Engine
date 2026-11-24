@@ -181,7 +181,7 @@ class Expand(Gather, Primitive):
             # K^2 s^2 (the derivation's `Assumptions.init_coherent`: identical copies, or an upper bound, `sc.bounded`),
             # else independent ones add in mean square, those along fixed axes as their covariance says, read Gaussian.
             # Its radial share follows from g_in . c = g . x: g's times K s^2 / out.rms^2, exactly g's (``kept``) where
-            # the copies' gradients add in mean square (independent, or unrepeated entries of a unit-mean-diagonal law)
+            # the copies' gradients add in mean square, out.rms^2 = K s^2 (independent copies, or unrepeated entries)
             if copies == 1:
                 return (g,)
             if g.along is None and repeats and not coherent:
@@ -205,7 +205,9 @@ class Expand(Gather, Primitive):
                     summed += gathered.T @ g.along.second(len(entries)) @ gathered
                 per = float(np.mean(np.diag(summed)))
                 growing = copies * size / entries.size      # the copies along growing axes, independent
-                out = replace(g, rms=g.rms * math.sqrt(growing * per), along=Along(0.0, summed / per))
+                # unrepeated entries: growing per = copies tr(S) / len(entries), S of unit mean diagonal (`Along`)
+                ms = copies if kept else growing * per
+                out = replace(g, rms=g.rms * math.sqrt(ms), along=Along(0.0, summed / per))
             if out.rms <= 0:
                 out = replace(out, **UNPROJECTED)
             elif not kept:

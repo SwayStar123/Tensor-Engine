@@ -282,7 +282,7 @@ class Sinkhorn(Primitive):
         """The executed map's moments over the logits' Gaussian law (`SINKHORN_QUADRATURE`): the output's mean, mean
         square, fourth moment and covariance over its (rows, cols) entries, its use correlation from the logits'; the
         logits' gradient J^T g from the cotangent's covariance over the entries, Gaussian given the logits."""
-        from ..along import INDEPENDENT, Along, fixed_dims, fluctuation
+        from ..along import INDEPENDENT, Along, cancelled, fixed_dims, fluctuation
         from ..step_constants import UNPROJECTED, StepRule, sign_mean
         from ..use_kernels import Uses, mean_offdiagonal
         from .base import UnsupportedFirstStepError
@@ -316,12 +316,14 @@ class Sinkhorn(Primitive):
                                                 "is not derived")
             cotangent = Along(0.0, g.along.cov).second(law.size)
             if self.fixed_sums(op):     # exact column sums: J^T annihilates a cotangent constant along the rows
-                rows = cotangent.reshape(n, n, n, n)    # (rows, cols) on each side
-                if np.array_equal(rows, np.broadcast_to(rows[:1, :, :1], rows.shape)):     # copies: annihilated
-                    return (replace(g, rms=0.0, abs_mean=0.0, along=INDEPENDENT, score_rows=None, **UNPROJECTED),)
-                cotangent = exact @ cotangent @ exact
+                # what is left of such a part is the projection's rounding, set to exactly 0 (`along.cancelled`): two
+                # products over law.size terms of the cotangent (read exact) and the rounded 1/n, 1 - 1/n factors
+                cotangent = cancelled(exact @ cotangent @ exact, np.abs(exact) @ np.abs(cotangent) @ np.abs(exact),
+                                      2 * law.size + 2)
             covariance, root, square = law.backward(cotangent)
             ms = float(np.mean(np.diag(covariance)))
+            if ms <= 0:                         # annihilated
+                return (replace(g, rms=0.0, abs_mean=0.0, along=INDEPENDENT, score_rows=None, **UNPROJECTED),)
             def transmission(c):
                 return _by_value(lambda value: law.transmission(cotangent, value), c)
             unit = float(transmission(1.0))
