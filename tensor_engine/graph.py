@@ -361,6 +361,7 @@ class Graph:
         self.tensors: dict[str, Tensor] = {}
         self.ops: list[Op] = []
         self.loss_inputs: list[Tensor] = []
+        self.loss_denominators: dict[str, Mono] = {}   # loss input -> its declared reduction denominator (`loss`)
         self.return_inputs: list[Tensor] = []
         self.unit_tensors: list[Tensor] = []
         self.depth_tied: set[str] = set()      # parameters shared by every layer of their stream's block (`tie_depth`)
@@ -473,10 +474,15 @@ class Graph:
             raise ValueError(f"parameter {op.param.name!r} already has the norm ball {op.param.ball}, not {ball}")
         op.param.ball = ball
 
-    def loss(self, logits: Tensor) -> None:
-        """Mark a tensor as feeding a loss (e.g. cross-entropy) with O(1) sensitivity."""
+    def loss(self, logits: Tensor, denominator: Mono | None = None) -> None:
+        """Mark a tensor as feeding a loss (e.g. cross-entropy), averaged over its positions (`solve.mean_shares`).
+        ``denominator``: how the count the loss further divides each position's sum by scales, relative to the base
+        (``Mono.of(width=1)`` for a mean over a width-sized dim, ONE for a sum or a fixed count). The backward seed
+        is its inverse per entry; undeclared, it is ONE and stated where the input grows (`UNIT_LOSS_GRADIENT`)."""
         from .primitives.base import read_pairs
         self.loss_inputs.append(logits)
+        if denominator is not None:
+            self.loss_denominators[logits.name] = denominator
         read_pairs(logits)
 
     # ----- internals ----------------------------------------------------------------

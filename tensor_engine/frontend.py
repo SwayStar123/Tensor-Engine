@@ -1123,7 +1123,7 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
           stacks: Mapping[str, str] | None = None, *, axes: Mapping[str, tuple[float, float]] | None = None,
           scale_bases: Mapping[str, float] | None = None,
           pretrained: object = None, check: bool = True, use_export: bool = False,
-          probe_loss: Callable[[Any], torch.Tensor] | None = None) -> Traced:
+          probe_loss: Callable[[Any], torch.Tensor] | None = None, loss_denominator: Mono | None = None) -> Traced:
     """Trace ``build(width)`` at three widths per axis into an engine graph.
 
     Several independent width-like axes: pass ``axes={"width_outer": (32, 64), "width_mid": (64, 128)}``
@@ -1154,6 +1154,10 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     must hold exactly one block in each stack.
 
     ``probe_loss`` enables finite-size P_eff diagnostics for the supplied examples and loss.
+
+    The first returned tensor feeds the loss, averaged over its positions; ``loss_denominator`` declares how the count
+    the trainer further divides it by scales (`Graph.loss`), e.g. ``Mono.of(width=1)`` for a mean over a width-sized
+    output dim.
 
     The trace runs under `_fixed_rng`: each parameter's base init std (the user's base constant) is the sample std of
     one seed-0 draw (relative error about 1/sqrt(2 numel)), the same in every process. The base build is redrawn under
@@ -1238,7 +1242,7 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
         exact_records.append(_exact_record(gm, inputs))
     builder = _Builder(dict(axes), models, gms, records, exact_records, layouts, free or {}, stacks, outside,
                        _rotary_candidates(gms, models, exact_records),
-                       dict(redraw.named_parameters(remove_duplicate=False)), pretrained)
+                       dict(redraw.named_parameters(remove_duplicate=False)), pretrained, loss_denominator)
     builder.result.build_axes = tuple(base)
     builder.result.stack_blocks = {prefix: next(name for name, _ in models[0].get_submodule(prefix).named_children()
                                                 if name not in outside[prefix]) for prefix in stacks}
@@ -2935,8 +2939,9 @@ def _permutation_order(node: fx.Node, rank: int) -> list[int]:
 
 class _Builder:
     def __init__(self, axes, models, gms, records, exact_records, layouts, free, stacks, outside, rotary, redraw,
-                 pretrained=None):
+                 pretrained=None, loss_denominator=None):
         self.axes, self.models, self.gms, self.records = axes, models, gms, records
+        self.loss_denominator = loss_denominator     # `trace`'s
         self.rotary = rotary                 # add -> its rope reading (`_rotary_candidates`)
         # node -> the candidates reading it, for the nodes only candidates read (a rotation two of them share too)
         inner = _read_only_by(gms[0], {name for add, match in self.rotary.items() for name in match["read"] - {add}},
@@ -3673,7 +3678,7 @@ class _Builder:
                     values[k] = self.materialize_layout(
                         n1, value, item, force=True, suffix=f"_{k}" if len(values) > 1 else "")
             self.g.return_inputs.extend(value.tensor for value in values)
-            self.g.loss(values[0].tensor)
+            self.g.loss(values[0].tensor, self.loss_denominator)
             return None
         if op == "get_attr":
             if n1.target in self.params[0]:
