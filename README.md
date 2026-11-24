@@ -351,8 +351,9 @@ user's code stores weights in. Crossing sizes need base values, in the analyses'
   router are `starved` and nothing fades, raw or renormalised (a sigmoid weight is Θ(1) whatever N); no margin finding
   (a biased selection's margin is read at the scores, `route.SELECTION_BIAS`; open: `docs/findings_log.md`,
   2026-11-24). Group-limited routing (`topk_group < n_group`: DeepSeek-V3's default keeps 4 of 8 groups) is refused:
-  only a group mask keeping every group, which masks nothing, is removed. DeepSeek-V3 (its attention; its default
-  config also by the group limit) is rejected by the frontend with its exact reason.
+  only a group mask keeping every group, which masks nothing, is removed. DeepSeek-V3 (that MLP under multi-head
+  latent attention, a fixed-rank key / value latent; traced with every group kept): gauges only, the key and value
+  rescaling together against `o_proj` and `q_proj`.
 - **SD3 MMDiT** (diffusers; a joint block and the last, text-read-only one; width only): gauges, each exact at c = 2 on
   the real model. The text stream's writers rescale together (only norms read it; not the image stream's, which adds a
   fixed position table); under the joint softmax each block's four q / k projections are one direction and no key bias

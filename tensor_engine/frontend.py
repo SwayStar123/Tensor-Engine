@@ -80,7 +80,8 @@ from .fused_reference import op_roles, operand_role, usable_roles
 from .fx_ops import (ACTIVATION_FUNCTIONS, ACTIVATION_METHODS, ARITHMETIC, IDENTITY_METHODS, SUBTRACTIONS, VALUE_FREE,
                      Written, identity_root, node_argument, op_key, overwritten, size_read, storages)
 from .fx_rewrites import (AugmentedProxy, canonical_activations, canonical_addmm, einsums_as_matmul,
-                          out_of_place_augmented, parameter_matmuls_as_linear, stacks_as_cat, type_casts_as_to)
+                          filled_buffers_as_cat, out_of_place_augmented, parameter_matmuls_as_linear, stacks_as_cat,
+                          type_casts_as_to)
 from .graph import DENSE, ONE_HOT, POSITION_INDEX, Count, Dim, Graph, Op, Param, Reduction, Tensor, count_value
 from .init_law import InitLaw, base_law, matrices, orthogonal_, plan_stated, rms, stated, uniform_
 from .norm_ball import NormBall
@@ -1229,6 +1230,8 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     records, exact_records = [], []
     for gm, inputs in zip(gms, examples):
         record = _record(gm, inputs)
+        if filled_buffers_as_cat(gm, record):
+            record = _record(gm, inputs)
         if out_of_place_augmented(gm, record):
             record = _record(gm, inputs)
         if canonical_routes(gm, record):
@@ -3556,12 +3559,12 @@ class _Builder:
             raise FrontendError(f"{n1.name}: {exc}") from exc
 
     def rotary_position(self, add: str) -> bool:
-        """Whether rotary candidate ``add`` varies its tables along the one position axis of its x (then it is rope;
-        otherwise its tables stay fixed tables)."""
+        """Whether rotary candidate ``add`` varies its tables along the one position axis of its x besides inserted
+        size-1 axes, which hold one position (then it is rope; otherwise its tables stay fixed tables)."""
         match = self.rotary[add]
         x = self.val(match["x"])
         return isinstance(x, Value) and x.kind == "float" and x.axes[-1].role == "feat" \
-            and [axis.role for axis in x.axes].count("pos") == 1 and x.axes[match["axis"]].role == "pos"
+            and [k for k, axis in enumerate(x.axes) if axis.role == "pos" and not axis.inserted] == [match["axis"]]
 
     def frequency_options(self, node, frequencies, sizes) -> dict:
         """The rope options of a module buffer of frequencies read by ``node``: recorded when every build holds the
@@ -7173,10 +7176,7 @@ class _Builder:
             remaining = [x.axes[k].role for k in kept]
             tensor = self.g.reshape(x.tensor, self.feat_dims(x.axes), n.name + "_copies_source")
             tensor.producer.attrs["source_batch_axis"] = 0
-            tensor.producer.attrs["physical_shape"] = tuple(
-                "batch" if axis.role == "batch" else axis.dim if axis.role == "feat"
-                else self.sizes(source, k)[0]
-                for k, axis in enumerate(x.axes) if k not in copied)
+            tensor.producer.attrs["physical_shape"] = tuple(self.physical_shape(source, x.axes, kept))
             x = replace(x, tensor=tensor)
             if remaining != sorted(remaining, key=("batch", "pos", "feat").index):
                 if remaining.count("batch") != 1 or remaining[0] != "batch":
@@ -7651,7 +7651,7 @@ class _Builder:
             output = self.g.slice(src.tensor, self.feat_dims(axes), n.name, select)
             if select is None:            # positions split over axes: kept per feature axis, not executable
                 output.producer.attrs["feature_select"] = kept
-            return replace(src, tensor=output, axes=axes, storage_axes=tuple(axis.role for axis in axes))
+            return replace(src, tensor=output, axes=axes)
         if isinstance(container, Value):
             items = _index_items(index, len(container.axes))
             if container.kind == "float" and items and isinstance(items[-1], int) \
