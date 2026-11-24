@@ -475,12 +475,9 @@ class Graph:
         op.param.ball = ball
 
     def loss(self, logits: Tensor, reduction: str | None = None) -> None:
-        """Mark ``logits`` as the loss boundary, averaged over its positions (`solve.mean_shares`). A tensor without
-        feature dims is a traced objective: the reductions computing it are its own ops. Otherwise ``reduction``
-        declares how the external objective (cross-entropy, MSE, ...) reduces each position's feature entries: "sum"
-        (also a fixed count, e.g. cross-entropy's logsumexp) or "mean" (their count, `loss_denominator`); the
-        per-entry derivative is stated Theta(1) (`UNIT_LOSS_GRADIENT`). Undeclared over a growing dim, or declared
-        where nothing is left to reduce, raises; a weighted or sparse reduction is not declarable."""
+        """Mark ``logits`` as the loss boundary, averaged over its positions (`solve.mean_shares`): a traced objective
+        (no feature dims) or an external one's input, whose ``reduction`` of each position's entries is "sum" (or a
+        fixed count) or "mean" (`loss_denominator`). Undeclared over a growing dim, or with nothing to reduce, raises."""
         from .primitives.base import read_pairs
         if reduction not in (None, "sum", "mean"):
             raise ValueError(f"{logits.name}: loss reduction {reduction!r} is not 'sum' or 'mean'")

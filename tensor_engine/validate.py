@@ -14,7 +14,8 @@ theory (an experiment), never an input to a derivation.
 Conventions matching the engine's: the step is the mean loss's (over the batch and the loss's positions,
 `torch_model.loss_fn`; on a user's module, `_ModuleRecorder.loss`), the mean over a parameter's uses the rules assume
 (`rules.param_activation`) wherever a parameter is used once per loss position; tensor gradients are reported on the
-loss summed over the batch and positions (`Derivation.grad`, O(1) per output entry); base_eps is relative to the
+loss summed over the batch and positions (`Derivation.grad`, per output entry the inverse of the boundary's reduction
+count, `Graph.loss_denominator`); base_eps is relative to the
 position-summed loss's gradient at the run's base seq (`BASE_EPS`, held as positions grow), so the step runs
 base_eps / seq; block tensors are averaged over layers.
 A slope and its standard error come from the seeds (`fit`); finite sizes bias slopes from the exponent, which the gate
@@ -1810,7 +1811,7 @@ class UserModule:
     undeclared = ShippedModel.undeclared
 
     def surrogate(self) -> str | None:
-        """Why the loss a `GradientPass` backpropagates (`_ModuleRecorder.loss`: the returned values' mean) is not the
+        """Why the loss a `GradientPass` backpropagates (`_ModuleRecorder.loss`: the boundary's, the first returned value) is not the
         user's: a returned value with feature axes (logits, not a loss) or none located; None: it is."""
         if found := [node for node, roles in self.traced.loss_roles.items() if "feat" in roles]:
             return f"the module returns {found[0]} with feature axes: the backward reads a surrogate, not its loss"

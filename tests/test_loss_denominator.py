@@ -19,6 +19,7 @@ BASE_SIZES = {"in": 8, "hidden": 8}
 
 class _Regressor(nn.Module):
     """Returns ``width`` features per example, the input of an external objective."""
+    layouts = {"x": "BF"}
 
     def __init__(self, width):
         super().__init__()
@@ -28,19 +29,25 @@ class _Regressor(nn.Module):
     def forward(self, x):
         return self.fc2(torch.tanh(self.fc1(x)))
 
+    @staticmethod
+    def example(model):
+        return (torch.randn(2, 8),)
+
 
 class _MeanSquaredError(_Regressor):
     """The regressor's squared error, its mean over the features traced."""
+    layouts = {"x": "BF", "y": "BF"}
 
     def forward(self, x, y):
         return (super().forward(x) - y).square().mean(-1)
 
+    @staticmethod
+    def example(model):
+        return torch.randn(2, 8), torch.randn(2, model.fc2.out_features)
+
 
 def _derived(module, reduction=None):
-    def example(model):
-        return (torch.randn(2, 8), torch.randn(2, model.fc2.out_features))[:2 if module is _MeanSquaredError else 1]
-    layouts = {"x": "BF", "y": "BF"} if module is _MeanSquaredError else {"x": "BF"}
-    traced = trace(module, example, widths=(BASE, 2 * BASE), layouts=layouts, loss_reduction=reduction)
+    traced = trace(module, module.example, widths=(BASE, 2 * BASE), layouts=module.layouts, loss_reduction=reduction)
     derivation = derive_for(traced.graph, SGD)
     return traced, derivation, parameterize(derivation, SGD)
 
@@ -52,9 +59,9 @@ def _stepped(module, traced, derivation, rules, state, loss, x, y):
     traced.apply_multipliers(model, rules, scale, factors=derivation.factors)
     groups = traced.param_groups(model, rules, scale, base_lr=0.1, base_eps=1e-8, base_betas=(0.9, 0.99),
                                  optimizer=SGD)
-    EngineOptimizer(groups)
+    optimizer = EngineOptimizer(groups)
     loss(model, x, y).backward()
-    EngineOptimizer(groups).step()
+    optimizer.step()
     return {name: p.detach().clone() for name, p in model.named_parameters()}, [group["lr"] for group in groups]
 
 
@@ -211,7 +218,7 @@ def test_module_conformance_measures_the_declared_reduction():
     """`validate`'s module loss divides the boundary by its count at each build: the derived gradients' n^-1 is
     measured, not the sum's n^0."""
     traced, derivation, rules = _derived(_Regressor, "mean")
-    checks = validate.module_conformance(_Regressor, lambda model: (torch.randn(2, 8),), traced, derivation, rules,
+    checks = validate.module_conformance(_Regressor, _Regressor.example, traced, derivation, rules,
                                          SGD, ratios=(1, 4, 16), seeds=16, gradient_scale="init")["width"]
     grads = {c.name: c.engine for c in checks if c.quantity == "grad"}
     assert grads == pytest.approx({"fc1.weight": -1, "tanh": -1, "fc2.weight": -1}), grads
