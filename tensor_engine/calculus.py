@@ -1746,9 +1746,20 @@ _SETTLED = 2.0 ** 40        # the R past which a lag lift is taken settled at it
 _ONE_TERM = BaseCount("one", "one outer-product term per step", ONE, 1)     # where a shrinking R's reading ends
 
 
-def _meeting(a: BaseCount, b: BaseCount, axis: str) -> float:
-    """The ratio along ``axis`` where ``a`` meets ``b`` (their exponents differ)."""
-    return certified.product([(Fraction(b.base) / Fraction(a.base), 1 / (a.size.get(axis) - b.size.get(axis)))])
+def _meets(a: BaseCount, b: BaseCount, axis: str) -> list[certified.Term]:
+    """The ratio along ``axis`` where ``a`` meets ``b`` (their exponents differ), as `certified` factors."""
+    return [(Fraction(b.base) / Fraction(a.base), 1 / (a.size.get(axis) - b.size.get(axis)))]
+
+
+def _compare(p: list[certified.Term], q: list[certified.Term]) -> int:
+    """The sign of P - Q for the products ``p`` and ``q``, decided exactly (`certified.sign_of_log`)."""
+    return certified.sign_of_log([*p, *((x, -g) for x, g in q)])
+
+
+def _meeting(a: BaseCount, b: BaseCount, axis: str, up: bool | None = None) -> float:
+    """`_meets` rounded to nearest, or outward (``up``: an "above" crossing's, else a "below" one's)."""
+    terms = _meets(a, b, axis)
+    return certified.product(terms) if up is None else certified.bound(terms, up)
 
 
 class _MissingLagResponse(Exception):
@@ -2041,14 +2052,18 @@ def _crossings(axis: str, last: BaseCount, terms) -> list[RankCrossing]:
     share) falls below one term per step (`_ONE_TERM`), and a "below" one at the base if that comes first (the derived
     regime is nowhere)."""
     derived = last.size.get(axis)
-    meets = [(_meeting(c, last, axis), c) for c in terms if c.size.get(axis) > derived and c.base < last.base]
-    out = []
-    if meets:       # of terms meeting it together, the one of larger exponent is the smaller just before
-        ratio, before = max(meets, key=lambda m: (m[0], m[1].size.get(axis)))
-        out.append(RankCrossing(axis, "above", derived, before.size.get(axis), ratio, (before, last)))
+    meets = [c for c in terms if c.size.get(axis) > derived and c.base < last.base]
+    out, before = [], None
+    if meets:       # of terms meeting it together (exactly), the one of larger exponent is the smaller just before
+        def order(c, d) -> int:
+            return (_compare(_meets(c, last, axis), _meets(d, last, axis))
+                    or (c.size.get(axis) > d.size.get(axis)) - (c.size.get(axis) < d.size.get(axis)))
+        before = max(meets, key=functools.cmp_to_key(order))
+        out.append(RankCrossing(axis, "above", derived, before.size.get(axis), _meeting(before, last, axis, True),
+                                (before, last)))
     if derived < 0:
-        end = _meeting(last, _ONE_TERM, axis)
-        if out and end <= out[0].ratio:
+        end = _meeting(last, _ONE_TERM, axis, False)
+        if before is not None and _compare(_meets(last, _ONE_TERM, axis), _meets(before, last, axis)) <= 0:
             first = min(terms, key=lambda c: (c.base, c.size.get(axis)))       # r's term at the base
             return [RankCrossing(axis, "below", derived, first.size.get(axis), 1.0, (first, last))]
         out.append(RankCrossing(axis, "below", derived, Fraction(0), end, (last, _ONE_TERM)))

@@ -114,6 +114,10 @@ class Arithmetic:
     def exp(self, v: Interval) -> Interval:
         return max(self.near.next_minus(self.near.exp(v[0])), ZERO), self.near.next_plus(self.near.exp(v[1]))
 
+    def log1p(self, v: Interval) -> Interval:
+        """ln(1 + v) (v > -1)."""
+        return self._ln((self.down.add(Decimal(1), v[0]), self.up.add(Decimal(1), v[1])))
+
     def sqrt(self, v: Interval) -> Interval:
         return self.near.next_minus(self.near.sqrt(max(v[0], ZERO))), self.near.next_plus(self.near.sqrt(v[1]))
 
@@ -196,18 +200,32 @@ def nearest(value: Callable[[Arithmetic], Interval],
                 return float(middle)
 
 
-def _ceiling(x: Decimal) -> float:
-    f = float(x)
-    return math.nextafter(f, math.inf) if Fraction(f) < Fraction(x) else f
+def _toward(x, up: bool) -> float:
+    """The float nearest ``x`` (a Decimal or Fraction) on its side: up or toward 0; inf past the largest float."""
+    try:
+        f = float(x)
+    except OverflowError:
+        return math.inf
+    if f == math.inf or Fraction(f) == x:
+        return f
+    if up:
+        return math.nextafter(f, math.inf) if Fraction(f) < x else f
+    return math.nextafter(f, 0) if Fraction(f) > x else f
 
 
-def ceiling(value: Callable[[Arithmetic], Interval]) -> float:
-    """The smallest float at least the value, once both ends of its interval agree on it; ValueError where undecided
-    at CAP digits (the value must not itself be a float, else it never is)."""
+def directed(value: Callable[[Arithmetic], Interval], up: bool,
+             is_value: Callable[[Fraction], bool | None] | None = None) -> float:
+    """``value`` (positive) rounded up or toward 0: once both ends of its interval round to one float, or to adjacent
+    ones the nearer of which ``is_value`` decides is the value itself; ValueError where undecided at CAP digits."""
     for a in _precisions():
         low, high = value(a)
-        if (above := _ceiling(high)) == _ceiling(low):
-            return above
+        ends = _toward(low, up), _toward(high, up)
+        if ends[0] == ends[1]:
+            return ends[0]
+        candidate = ends[0] if up else ends[1]      # the only float that can be the value itself
+        if (is_value is not None and ends[1] == math.nextafter(ends[0], math.inf) and low <= candidate <= high
+                and is_value(Fraction(candidate))):
+            return candidate
 
 
 Term = tuple[Fraction, Fraction]      # (x, g): the factor x^g, x > 0
@@ -247,35 +265,12 @@ def product(terms: list[Term]) -> float:
 
 
 def bound(terms: list[Term], up: bool) -> float:
-    """prod x^g rounded toward +inf (``up``) or toward 0, exact where the value is a float; inf past the float range
+    """prod x^g rounded up or toward 0 (`directed`), exact where the value is a float; inf past the float range
     (domain: `product`). Comparisons of a float with it are then exact: no float lies between the value and it."""
-    def directed(f: float, value) -> float:     # f nearest-ish to ``value``, moved to its side of it
-        if f == math.inf:
-            return f
-        if up and f < value:
-            return math.nextafter(f, math.inf)
-        return math.nextafter(f, 0) if not up and f > value else f
-
     if (exact := _exact_product(terms)) is not None:
-        return directed(_float(exact), exact)
+        return _toward(exact, up)
     log = _product_log(terms)
-    for a in _precisions():
-        low, high = a.exp(log(a))
-        ends = directed(_float(low), low), directed(_float(high), high)
-        if ends[0] == ends[1]:
-            return ends[0]
-        candidate = ends[0] if up else ends[1]      # the only float that can be the value itself
-        if (ends[1] == math.nextafter(ends[0], math.inf) and low <= candidate <= high
-                and product_is_one([*terms, (Fraction(candidate), Fraction(-1))])):
-            return candidate
-
-
-def _float(x) -> float:
-    """x rounded to nearest, inf past the largest float."""
-    try:
-        return float(x)
-    except OverflowError:
-        return math.inf
+    return directed(lambda a: a.exp(log(a)), up, lambda f: product_is_one([*terms, (f, Fraction(-1))]))
 
 
 def times(x: float | Fraction, terms: list[Term]) -> float:

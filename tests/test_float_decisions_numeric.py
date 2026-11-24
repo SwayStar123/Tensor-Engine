@@ -176,7 +176,7 @@ def test_momentum_log_growth_sign_and_value():
             expected = mp.log1p((y + mp.sqrt(y * y + 4 * d)) / 2)
         got = momentum_log_growth(growth, beta, decay)
         assert (got > 0) == (expected > 0) and (got == 0) == (expected == 0), (growth, beta, decay)
-        assert abs(got - float(expected)) <= 4e-16 * abs(float(expected)), (growth, beta, decay)
+        assert got == float(expected), (growth, beta, decay)
 
 
 def test_gamma_ratio_is_accurate_at_large_and_small_shape():
@@ -200,10 +200,11 @@ def test_an_unreachable_stall_level_is_refused():
     1e-30."""
     rng = random.Random(8)
     for _ in range(10):
-        weight = 10.0 ** rng.uniform(0, 5)
+        weight = 10.0 ** rng.uniform(4.5, 5)       # an overflow mass keeps the largest stalled fraction below 1
         most = unchanged_fraction(FP16, weight, lambda x: 1.0)
+        assert most < 0.99
         with pytest.raises(ValueError, match="not reached"):
-            stall_ratio(FP16, weight, StepLaw.GAUSSIAN, min(most + 0.02 * (1 - most) + 1e-9, 0.9999))
+            stall_ratio(FP16, weight, StepLaw.GAUSSIAN, most + (1 - most) / 2)
         level = most * rng.uniform(0.3, 0.9)
         r = stall_ratio(FP16, weight, StepLaw.GAUSSIAN, level)
         assert unchanged_fraction(FP16, weight, lambda x: StepLaw.GAUSSIAN.cdf(x / (r * weight))) >= level

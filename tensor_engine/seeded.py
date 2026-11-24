@@ -13,6 +13,7 @@ import math
 from fractions import Fraction
 from typing import Mapping
 
+from . import certified
 from .assumptions import PAIR_SADDLE, PATH_CURVATURE, ROUNDING_POSITION, GradientScale, Stated
 from .copies import computed, exact_axes
 from .errors import DerivationError, LimitRefusal
@@ -48,7 +49,7 @@ def momentum_log_growth(log_growth: float, beta: float, decay: float = 0.0) -> f
     times 1 - ``decay`` per step, decay = lr wd): the log of the larger root of z^2 - (1 + beta + x - decay) z +
     beta (1 - decay) = 0, i.e. z - 1 = (y + sqrt(y^2 + 4 (x - e decay))) / 2 with e = 1 - beta, y = x - e - decay. It
     grows iff x > e decay, and where x - e decay = Theta(x) (x, e, decay <= 1) z - 1 = Theta(x / max(sqrt x, e, decay))
-    (`EscapeScaling.growth`). Complex roots: the log of their modulus."""
+    (`EscapeScaling.growth`). Complex roots: the log of their modulus. Rounded once (`certified.nearest`)."""
     if not 0 <= beta < 1:
         raise ValueError("heavy-ball momentum needs 0 <= beta < 1")
     if not 0 <= decay < 1:
@@ -56,10 +57,13 @@ def momentum_log_growth(log_growth: float, beta: float, decay: float = 0.0) -> f
     x, e = Fraction(math.expm1(log_growth)), 1 - Fraction(beta)
     y, d = x - e - Fraction(decay), x - e * Fraction(decay)
     discriminant = y * y + 4 * d        # exact: its sign separates the complex roots
-    if discriminant < 0:
-        return 0.5 * math.log(beta * (1 - decay))
-    root = math.sqrt(discriminant)
-    return math.log1p((float(y) + root) / 2 if y >= 0 else float(2 * d) / (root - float(y)))     # no cancellation
+    if discriminant < 0:                # beta > 0 here (beta = 0 gives (x - decay + 1)^2)
+        modulus = Fraction(beta) * (1 - Fraction(decay))
+        return certified.nearest(lambda a: a.mul(a.value(Fraction(1, 2)), a.ln(modulus)))
+    if d == 0:                          # z - 1 = max(y, 0), rational
+        return certified.nearest(lambda a: a.log1p(a.value(max(y, Fraction(0)))))
+    return certified.nearest(lambda a: a.log1p(a.mul(a.value(Fraction(1, 2)), a.add(a.value(y), a.sqrt(
+        a.value(discriminant))))))
 
 
 def reordered_sum_seed(u: float, terms: int, coherent: bool) -> float:

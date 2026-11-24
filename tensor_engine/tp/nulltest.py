@@ -55,7 +55,7 @@ def threshold(tests: int, alpha: float) -> float:
     q = 2 * Fraction(max(tests, 1)) / Fraction(alpha)
     if q <= 1:
         raise ValueError(f"alpha = {alpha} must be below 2 tests: the union bound is vacuous")
-    return certified.ceiling(lambda a: a.sqrt(a.mul((Decimal(2),) * 2, a.ln(q))))
+    return certified.directed(lambda a: a.sqrt(a.mul((Decimal(2),) * 2, a.ln(q))), True)
 
 
 def particle_t(full: list[float], fewer: list[float], lam: float) -> float:
