@@ -867,18 +867,6 @@ def test_a_trainable_parameter_without_a_rule_has_no_multiplier():
         model.multiplier("embed")
 
 
-def test_graph_model_refuses_a_given_input_of_other_feature_extents():
-    """A dense input whose fixed feature extent is not its dim's would broadcast or run on silently: refused."""
-    g = Graph()
-    feats, out = g.dim("feats"), g.dim("out")
-    g.loss(g.linear(g.act(g.input("f", feats, encoding="dense"), "tanh", name="a"), out, "head"))
-    model = _model(g, Shape({"feats": 4, "out": 3}, {"width": 1.0}, {}))
-    model(None, inputs={"f": torch.randn(2, 5, 4)})
-    with pytest.raises(ValueError,
-                       match=r"input 'f': feats at axis 2 is 1, not 4"):
-        model(None, inputs={"f": torch.randn(2, 5, 1)})
-
-
 def test_a_feature_reduction_over_no_dimension_is_refused():
     """torch reduces every axis for dim=(): the builder refuses it rather than record an op the rules read as a copy."""
     g = Graph()

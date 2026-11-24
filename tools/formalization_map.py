@@ -426,6 +426,9 @@ ASSUMPTION_DISPOSITIONS = {
                               "mean square as exactly k^2 sigma^2 fan-out ms(g) (`Linear.first_step`); measured, "
                               "not proved: the ordered tanh head exceeds it and the identity head's width limit is "
                               "1 + rho (tests/test_backward_chronology.py)"),
+    "repeated selection": ("conditional modelling assumption — a position table repeating a position accumulates "
+                           "its copies' gradients: the injective scatter's exponent is an upper bound (Cauchy-Schwarz "
+                           "over the table's fixed multiplicity), read as attained (the copies do not cancel)"),
     "uncorrelated copy gradients": ("conditional modelling assumption — a copy sum read CLT needs pairwise "
                                     "uncorrelated copies; read where a random weight or data separates them and "
                                     "a readout reads them (`provenance.copy_sums`); identical copies are derived "
