@@ -78,6 +78,7 @@ from .activations import ACTIVATIONS, member, traced_modules, traced_shifted
 from .assumptions import IN_BATCH_SCORES, LOADED_COMPARISON_SDS, Stated, structural_depth, traced_power_law
 from .buffers import BufferFamily
 from .errors import DerivationError, FrontendError, UnsupportedMeasurementError
+from .read_log import Reads, kind_of
 from .forward_check import REMEDY, Fold, Law, Rounded, TracedForward, check, entries, qualified, rounds_power_law
 from .exponents import ONE, Envelope, Mono
 from .fused_reference import op_roles, operand_role, usable_roles
@@ -919,7 +920,7 @@ class Traced:
             gms.append(folded)
             records.append(record)
             exact_records.append(exact)
-        probes.builder(models, gms, records, exact_records, [(label, point) for label, _ in folds]).run()
+        probes.built(models, gms, records, exact_records, [(label, point) for label, _ in folds])
 
     def _fold(self, nodes: list, fold: Fold, chosen: Mapping[str, str], gm: fx.GraphModule,
               memo: dict) -> fx.GraphModule:
@@ -1360,9 +1361,8 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     records, exact_records = map(list, zip(*(_records(gm, inputs) for gm, inputs in zip(gms, examples))))
     probes = Probes(dict(axes), models, gms, records, exact_records, dict(layouts), dict(free or {}), dict(stacks),
                     outside, dict(redraw.named_parameters(remove_duplicate=False)), pretrained, traced_targets)
-    builder = probes.builder(models, gms, records, exact_records)
+    builder = probes.built(models, gms, records, exact_records)
     builder.result.build_axes = tuple(base)
-    builder.run()
     builder.result.reads = tuple(builder.reads)
     _check_families_consumed(models, builder.attached)
     builder.result.forward = TracedForward(tuple(forward), probes, example, use_export)
@@ -2105,12 +2105,17 @@ class Probes:
         return {prefix: next(name for name, _ in self.models[0].get_submodule(prefix).named_children()
                              if name not in self.outside[prefix]) for prefix in self.stacks}
 
-    def builder(self, models: list, gms: list, records: list, exact_records: list, targets=()) -> "_Builder":
-        """A builder over these builds (the probes', then ``targets``' folds)."""
-        builder = _Builder(self.axes, models, gms, records, exact_records, self.layouts, self.free, self.stacks,
-                           self.outside, _rotary_candidates(gms, models, exact_records), self.redraw, self.pretrained,
-                           targets)
-        builder.result.stack_blocks = self.stack_blocks
+    def built(self, models: list, gms: list, records: list, exact_records: list, targets=()) -> "_Builder":
+        """A builder run over these builds (the probes', then ``targets``' folds), its readings held to every build
+        (`_Builder.check_reads`)."""
+        reads = Reads()
+        with reads.capturing(gms):
+            builder = _Builder(self.axes, models, gms, records, exact_records, self.layouts, self.free, self.stacks,
+                               self.outside, _rotary_candidates(gms, models, exact_records), self.redraw,
+                               self.pretrained, targets, reads)
+            builder.result.stack_blocks = self.stack_blocks
+            builder.run()
+            builder.check_reads()
         return builder
 
 
@@ -3308,7 +3313,10 @@ def _permutation_order(node: fx.Node, rank: int) -> list[int]:
 
 class _Builder:
     def __init__(self, axes, models, gms, records, exact_records, layouts, free, stacks, outside, rotary, redraw,
-                 pretrained=None, targets=()):
+                 pretrained=None, targets=(), read_log: Reads | None = None):
+        self.read_log = Reads() if read_log is None else read_log       # what it reads off the builds' modules
+        self.raw_modules = [dict(m.named_modules()) for m in models]
+        models = [self.read_log.view(model, k, "") for k, model in enumerate(models)]
         self.axes, self.models, self.gms, self.records = axes, models, gms, records
         # builds after the probes: (label, axis values) of a target fold, whose readings must continue the probes' laws
         self.targets = list(targets)
@@ -3346,7 +3354,8 @@ class _Builder:
         self.param_orientation: dict[str, tuple[int, ...]] = {}
         self.traced = Traced(self.g, {a: v[0] for a, v in axes.items()}, stacks=dict(stacks),
                              stack_outside=dict(outside))
-        self.modules = [dict(m.named_modules()) for m in models]
+        self.modules = [{path: self.read_log.view(module, k, path) for path, module in raw.items()}
+                        for k, raw in enumerate(self.raw_modules)]
         self.params = [dict(m.named_parameters(remove_duplicate=False)) for m in models]
 
     @property
@@ -4620,37 +4629,37 @@ class _Builder:
                 reason = EMBEDDED_FEATURE_MAP if isinstance(mod, nn.Embedding) else FEATURE_MAP_USE
                 raise FrontendError(f"{path}: {reason}")
             x = self.feature_input(n.args[0])
-        view = _reading(mod)
-        try:
-            value = rule(self, n, x, view, path)
-        finally:
-            read = _VIEW_READS.pop(id(view))
-        self.check_reads(path, read)
-        return value
+        return rule(self, n, x, mod, path)
 
-    def check_reads(self, path: str, names) -> None:
-        """The settings ``names`` a module rule read off the base build's module at ``path``, read in every build and
-        logged (`reads`): a number on the probes' power law (`law`), anything else as the base build's."""
-        settings = [vars(modules[path]) for modules in self.modules]
-        node = self.current_node
-        for name in sorted(names):
-            if any(name not in setting for setting in settings):
-                raise FrontendError(f"{path}: {name} is set in some builds only")
-            values = [setting[name] for setting in settings]
-            base = values[0]
-            sequence = isinstance(base, (tuple, list)) and all(
-                isinstance(value, type(base)) and len(value) == len(base) for value in values)
-            for slot in zip(*values) if sequence else [values]:
-                self.current_node = f"{path}.{name}"
-                if all(isinstance(v, numbers.Real) and not isinstance(v, bool) for v in slot):
-                    self.law(slot)
-                    continue
-                labels = ["a probe build"] * (self.probe_count - 1) + [label for label, _ in self.targets]
-                for label, value in zip(labels, slot[1:], strict=True):
-                    if _state_of(value) != _state_of(slot[0]):
-                        raise FrontendError(f"{path}: {label} sets {name} = {value!r}, the base build {slot[0]!r}")
-                self.reads.append((self.current_node, tuple(slot[:self.probe_count]), None))
-        self.current_node = node
+    def check_reads(self) -> None:
+        """Each value read off the base build alone (`read_log`) held to every build: a number to the probes' power
+        law (`law`), a sequence entry by entry, anything else to the base build's value (logged in `reads`). A reading
+        made in every build is its rule's to compare."""
+        builds = len(self.models)
+        found: dict[tuple, set] = {}
+        for kind, where, slot, build in self.read_log.seen:
+            found.setdefault((kind, where, slot), set()).add(build)
+        for (kind, where, slot), read in sorted(found.items(), key=repr):
+            if 0 in read and len(read) < builds:
+                name = f"{where}.{slot}" if kind == "setting" else f"{where} {'.'.join(map(str, slot))}"
+                self.compare(name, [self.read_log.value(kind, where, slot, k, self.raw_modules) for k in range(builds)])
+
+    def compare(self, name: str, values: list) -> None:
+        if all(isinstance(value, fx.Node) for value in values):
+            return
+        self.current_node = name
+        if all(isinstance(v, numbers.Real) and not isinstance(v, bool) for v in values):
+            self.law(values)
+            return
+        if all(isinstance(v, (tuple, list)) and len(v) == len(values[0]) for v in values):
+            for slot in zip(*values):
+                self.compare(name, list(slot))
+            return
+        labels = ["a probe build"] * (self.probe_count - 1) + [label for label, _ in self.targets]
+        for label, value in zip(labels, values[1:], strict=True):
+            if _state_of(value) != _state_of(values[0]):
+                raise FrontendError(f"{name}: {label} reads {value!r}, the base build {values[0]!r}")
+        self.reads.append((name, tuple(values[:self.probe_count]), None))
 
     def embedding_module(self, n, x: Value, mod, path: str) -> Value:
         """`nn.Embedding`: a lookup of runtime ids, or a fixed-index gather."""
@@ -4863,7 +4872,7 @@ class _Builder:
 
     def activation_module(self, n, x: Value, mod, path: str) -> Value:
         """An activation module at its non-default options."""
-        kind = _kind(mod)
+        kind = kind_of(mod)
         default = vars(kind())
         options = tuple(sorted((key, getattr(mod, key)) for key in vars(mod) if not key.startswith("_")
                                and key not in ("training", "inplace") and getattr(mod, key) != default[key]))
@@ -8073,34 +8082,9 @@ _MODULE_RULES = (
 )
 
 
-_VIEW_READS: dict[int, set] = {}      # a module view (`_reading`) -> the settings read off it
-_VIEW_CLASSES: dict[type, type] = {}
-
-
-def _reading(module: nn.Module) -> nn.Module:
-    """``module`` as a view sharing its state that logs each plain setting read off it (`_Builder.check_reads`)."""
-    kind = type(module)
-    if kind not in _VIEW_CLASSES:
-        def __getattribute__(self, name):
-            reads = _VIEW_READS.get(id(self))          # None: its rule has returned
-            if reads is not None and not name.startswith("_") and name in object.__getattribute__(self, "__dict__"):
-                reads.add(name)
-            return object.__getattribute__(self, name)
-        _VIEW_CLASSES[kind] = type(kind.__name__, (kind,), {"__getattribute__": __getattribute__, "_viewed": kind})
-    view = object.__new__(_VIEW_CLASSES[kind])
-    object.__setattr__(view, "__dict__", module.__dict__)
-    _VIEW_READS[id(view)] = set()
-    return view
-
-
-def _kind(module: nn.Module) -> type:
-    """``module``'s class, through a `_reading` view."""
-    return getattr(type(module), "_viewed", type(module))
-
-
 def _module_rule(module: nn.Module) -> Callable | None:
     """The `_Builder` rule tracing ``module`` as one op (None: the trace goes through its forward). An activation
     matches its exact class: a subclass (nn.ReLU6 of nn.Hardtanh) is its own function."""
-    if _kind(module) in ACTIVATION_MODULES:
+    if kind_of(module) in ACTIVATION_MODULES:
         return _Builder.activation_module
     return next((rule for kinds, rule in _MODULE_RULES if isinstance(module, kinds)), None)

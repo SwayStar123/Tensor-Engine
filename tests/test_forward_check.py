@@ -546,5 +546,5 @@ def test_a_module_setting_the_rule_reads_with_no_power_law_over_the_probes_is_re
 
 def test_a_module_setting_the_rule_reads_differing_between_probes_is_refused():
     """The probes' forms are not compared with each other: the GELU rule's read of ``approximate`` is."""
-    with pytest.raises(FrontendError, match=r"act: a probe build sets approximate = 'tanh', the base build 'none'"):
+    with pytest.raises(FrontendError, match=r"act\.approximate: a probe build reads 'tanh', the base build 'none'"):
         _activated("probes")
