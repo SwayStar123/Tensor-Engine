@@ -342,6 +342,8 @@
  "tests/test_nondegeneracy.py": 1.1,
  "tests/test_nonfinite_readings.py": 1.2,
  "tests/test_norm_eps_dominance.py": 1.2,
+ "tests/test_norm_exact_invariance.py": 0.9,
+ "tests/test_norm_init_certificate.py": 0.9,
  "tests/test_norm_zero_gain.py": 1.0,
  "tests/test_normalized_stream_attention.py": 1.6,
  "tests/test_normalized_stream_depth.py": 2.3,

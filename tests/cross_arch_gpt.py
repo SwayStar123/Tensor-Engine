@@ -37,8 +37,9 @@ def build_gpt_setup(latent: bool) -> bytes:
     graph = _gpt(1, latent=latent)
     derivation = derive_for(graph, ADAM)
     rules = parameterize(derivation, ADAM)
-    # Materialize the local builder's result and discard the process-local identity cache.
-    derivation = replace(derivation, desiderata_built=derivation.desiderata, desiderata_builder=None, orders_memo={})
+    # Materialize the local builder's result and discard the process-local identity cache and row memo.
+    derivation = replace(derivation, desiderata_built=derivation.desiderata, desiderata_builder=None, orders_memo={},
+                         row_floors=None)
     return pickle.dumps((graph, derivation, rules))
 
 
