@@ -535,6 +535,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     against 0.71); over a fixed count none is given even far above eps (readers fall to the unit reading). Default
     eps: `ShippedModel` runs float64, so `floor_branch` leaves a traced default-eps branch unmeasured there (run it
     in the traced dtype); `validate.compare` trusts its caller's ``dtype``.
+    Lean: the norm rule's theorems cover the eps-free branch only (`op.floorBound = false`); the floor-bound branch
+    (forward, change, backward, gain gradient, the AbsInt precondition) has no soundness theorem.
   P42/P43/P49 (114c, 114f): open are the positions axis of `head-averaged scores`, the optimal k_t, the sharp
   T >= 2 score-convergence thresholds (P49 at beta = 2/3: gamma < 3/(4 zeta_T) vs failure from 3/(4T)), spread
   at the engine's derived keys rate past t = 2, and any `spread attention` discharge (data and loss facts).
