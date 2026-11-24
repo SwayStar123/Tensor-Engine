@@ -63,6 +63,8 @@ class Rope(Primitive):
         if x.physical_layout is not None:
             positions = [index for index, axis in enumerate(x.physical_layout)
                          if axis != "batch" and not isinstance(axis, Dim)]
+            if len(positions) > 1:          # a size-1 axis holds one position: the rotation varies along none
+                positions = [index for index in positions if x.physical_layout[index] != 1]
             if len(positions) != 1:
                 raise DerivationError(f"{name}: rope requires exactly one verified position axis, got {positions}")
             attrs["position_axis"] = positions[0]
