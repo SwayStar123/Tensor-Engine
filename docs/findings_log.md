@@ -3,20 +3,24 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-23 — Conformance coverage map: 3 seeds miss post-norm depth; a loss-invariant class is caught
+## 2026-11-23 — Conformance coverage map: identifying checks catch post-norm depth; a loss-invariant class is caught
 
-`experiments/conformance_coverage.py`, 8 seeds, the zoo, the DeepSeek-V4.1 replica and P420's measurable cases
-(3777 coefficient x axis cells), cl-train-v43 -> this change: refused 1135 -> 0, unchecked 1234 -> 169, failed
-13 -> 31. Not in the count: `llama_soap` (its derivation refuses the declared spread) and nGPT (no traced module).
+`experiments/conformance_coverage.py` (`validate.verify`: a pilot sizes a fresh confirmation for power 0.8 at a 1/4
+exponent departure), the zoo and P420's measurable cases (3089 coefficient x axis cells), cl-train-v43 -> this
+change: passed 301 -> 1110, bounded 141 -> 39, consistent 0 -> 669, underpowered 4 -> 128, failed 22 -> 92,
+undetermined 0 -> 58, unchecked 1014 -> 993, refused 1607 -> 0. A cell passes or is bounded only through a check whose
+derived exponent moves with the coefficient (`coverage.identified`); init / eps / decay / step checks read
+consistency at best. Not in the count: `llama_soap` (its derivation refuses the declared spread), nGPT (no traced
+module), the DeepSeek-V4.1 replica (PR summary).
 
-- P420 B1 fails 11 BERT cells from 8 seeds; at the default 3 all are underpowered.
-- P157 (a bias before BatchNorm given coefficients), fix reverted: no cell failed even at 8 seeds. A class's float64
-  gradient over its float32 rounding is ~1e6 for real classes, ~1e-9 for these; below 1 now fails its step
-  coefficients, and fires on the current engine (a bias, a position-merging flatten, BatchNorm).
-- Not caught: B2 (a first-step check agrees by construction), B3 (underpowered); NeoX's fused qkv rule is an exact
-  gauge of the split one (only v's eps differs), so nothing fails, correctly.
-- Undiagnosed: the Llama q / k gradients through rope along width (n^-1.94 vs n^-1, on v43 too); vitmoe's k and
-  expert lr along depth.
+- P420 B1 fails BERT's attn_norm / ffn_norm / fc1 / fc2 lr and decay along depth (own step L^0.82 .. 0.85 vs L^0).
+- P157 (a bias before BatchNorm given coefficients): a class's float64 gradient over its float32 rounding is ~1e6
+  for real classes, ~1e-9 for these; below sqrt(eps64 / eps32) fails its step coefficients.
+- Not caught: B2 (eps is consistency at best: its statistic is not measured), B3 (underpowered); NeoX's fused qkv rule
+  is an exact gauge of the split one, so nothing fails, correctly.
+- Undiagnosed: the Llama q / k gradients through rope along width (n^-1.94 vs n^-1, on v43 too) and vitmoe's k and
+  expert steps along depth (listed misses, `tests/test_coverage_misses.py`); BERT's q / k param along width (n^-1.29
+  vs n^-0.75, map only).
 
 ## 2026-11-23 — One-step conformance is blind to a misread residual; a class's own step sees it
 
@@ -26,8 +30,8 @@ at L = 2 .. 8 the misread classes are a small share of the whole step (+0.19). S
 "step", bounded by the whole step's change of the loss inputs) moves BERT's logits like L for the attn_norm and
 ffn_norm gains (+0.93 ± 0.03, 4 seeds). `tests/test_conformance_coverage.py`'s post-norm stack, 6 seeds: post-add gain
 +1.10 ± 0.045, the first branch's gradient (so its eps) -2.21 ± 0.08 and -1.27 ± 0.10 against -1 and 0 (listed
-misses); its pre-norm twin fires nothing. The class checks bound from above only: a sub-maximal class or a too-small
-decay is not detected. Coverage before / after: `experiments/conformance_coverage.py` on cl-train-v43 and on this
+misses); its pre-norm twin fires nothing. A class's own step (`own`) reads its lr on both sides; its decay is
+bounded from above only. Coverage before / after: `experiments/conformance_coverage.py` on cl-train-v43 and on this
 change (README section 2).
 
 ## 2026-11-20 — A plain norm stack's final gain and small vocabularies miss the executed first step
