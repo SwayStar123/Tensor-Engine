@@ -543,10 +543,10 @@ def test_the_seed_margin_is_calibrated_on_a_held_out_block(model, checks, seeds)
 def test_a_planted_miss_fires_the_checks_and_the_release_gate(tmp_path, monkeypatch):
     """One model stands for the shared machinery: a renderer fault (`_release`: in the rules the renderer returns), two
     rendered rules whose own checks pass with their lr exponents raised by PERTURBATION. Every check's prediction is
-    unchanged (the derivation and the kernels are; a LAW row's off sign cancels the lr in its correction, to roundoff); one row read
-    against the derivation fails an own change row of each check upward (beyond the margin), one the finite law reads
-    fails its first-step LAW row (its joint conformance row sits below its exponent at these widths, so the shift only
-    reaches SMALL_SIZES there); unlisted for each ratchet, and listed they make the release tree refuse."""
+    unchanged (the derivation and the kernels are; a LAW row's off sign cancels the lr in its correction, to roundoff);
+    one row read against the derivation fails an own change row of each check upward (beyond the margin), one the finite
+    law reads fails its first-step LAW row (its joint conformance row sits below its exponent at these widths, so the
+    shift only reaches SMALL_SIZES there); unlisted for each ratchet, and listed they make the release tree refuse."""
     from tests.test_release_tree import Rules
     from tools import release_tree
     model = RELEASE_MODELS[0]
