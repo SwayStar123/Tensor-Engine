@@ -234,8 +234,8 @@ def _synthetic_rows(calls, shift=0.0, live=True, rounding=0.0):
     """A `kappa._seed_row` stand-in: per seed three controls of mean 0, the same on both sides (so the target's copies
     are deduplicated): the first scales the source's b (sd 0.3), the second the target's, the third pure noise;
     all reported 0 unless ``live``. Each side's a and b at h and h/2 with means 1 and ``scale``, independent noise sd
-    0.05 and estimated rounding ``rounding``; ``calls`` records (group, seed, step); a pilot replica's step depends on its
-    seed."""
+    0.05 and estimated rounding ``rounding``; ``calls`` records (group, seed, step); a pilot replica's step depends on
+    its seed."""
     def seed_row(model, group, optimizer, betas, batch, seq_len, data, virtual, seed, step):
         scale = {"g": 1.0, "h": 2.0}[group]
         rng = np.random.default_rng([seed, int(scale)])

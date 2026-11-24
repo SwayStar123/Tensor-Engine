@@ -821,7 +821,8 @@ class _Box:
 
 def _enclosed(f, m: torch.Tensor, r: torch.Tensor) -> float:
     """The largest |f(m + d) - f(m)| over |d| <= ``r`` entrywise that an outward-rounded interval evaluation of the
-    rational function ``f`` of replica means encloses (0 for no box); refused where the box reaches a zero denominator."""
+    rational function ``f`` of replica means encloses (0 for no box); refused where the box reaches a zero
+    denominator."""
     if not bool(r.any()):
         return 0.0
     value = float(f(m))
