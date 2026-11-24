@@ -8328,7 +8328,7 @@ def state_reads(graph: Graph, d) -> dict[tuple[int, int], tuple[Op, Mono | None,
     (`Primitive.state_projection`) where the loss ignores the read's scale (not `profiled_reads`): what is left of
     them is the updates' writes summed over the depth, as their own `Primitive.depth_share` sums them at ``d``'s
     scales (a derivation's, or `DepthScales`): the init sum, at the training scale the changes' too. None where an
-    update's sum is not derived: the state is kept, not a derived reading. A stream no block writes to is refused:
+    update's sum is not derived: the state is kept, not a derived reading. A stream no update op writes to is refused:
     the projection removes its one entry."""
     from .roles import blocks
     profiled, found = profiled_reads(graph), blocks(graph)
@@ -8342,9 +8342,9 @@ def state_reads(graph: Graph, d) -> dict[tuple[int, int], tuple[Op, Mono | None,
         block = found.get(start.output.name)
         if block is None:
             raise DerivationError(
-                f"{op.output.name}: no block writes to the stream {start.output.name} it reads, whose one entry is "
-                f"the read's direction, so the gradient of its parameter {op.param.name}, orthogonal to it, sees no "
-                "source: freeze the parameter or write to the stream")
+                f"{op.output.name}: no update op writes to the stream {start.output.name} it reads: with one entry, "
+                f"the read's direction, the gradient of its parameter {op.param.name}, orthogonal to it, sees no "
+                "source, and other writes are not modelled: freeze the parameter or write through an update")
         if start not in writes:
             shares = [primitives.of(update).depth_share(update, d) for update in block.updates]
             sums = [None if s.init is None else mono_max([s.init] + ([s.change] if training and s.change is not None

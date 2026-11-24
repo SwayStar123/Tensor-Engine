@@ -652,7 +652,7 @@ def _one_entry_read(frozen: bool) -> Graph:
 def test_a_trained_read_of_a_stack_no_block_writes_to_is_refused():
     """The read of a one-entry stack is that entry's direction: its query's gradient, orthogonal to it, sees no
     source (`solve.state_reads` refuses, not a silent state reading). A frozen query is derived."""
-    with pytest.raises(DerivationError, match="no block writes to the stream stack"):
+    with pytest.raises(DerivationError, match="no update op writes to the stream stack"):
         derive_for(_one_entry_read(frozen=False), ADAM)
     assert "read" in derive_for(_one_entry_read(frozen=True), ADAM).params
 

@@ -550,7 +550,7 @@ def key_share(rms, features: int, cosines: bool = True) -> float:
     keys independent and spherical. Given
     the keys' cosines c it is N sum_st (V^T P V)_st c_st exactly; its mean to second order in them (E c^2 = 1 / N; the
     remainder is third order, of relative size (n / N)^2 over comparable sources) is the orthogonal keys'
-    1 - sum r^4 / A^2 plus, with ``cosines``, the 1 / N term: two equal sources' is (1 + 1 / N) / 2."""
+    1 - sum r^4 / A^2 plus, with ``cosines``, the 1 / N term: two equal sources' is (1 + 1 / N) / 2. Valid for n << N."""
     squares = [x * x for x in rms]
     total, fourth = sum(squares), sum(x * x for x in squares)
     share = total - fourth / total
