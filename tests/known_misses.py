@@ -55,8 +55,8 @@ _JOINT_LOGITS = ("the logits' JOINT change under every group's first step, not t
                  "passing 'finite law' row): upstream sign steps not yet coherent, read through the init readout")
 _JOINT_TODO = ("results/pro_answers/verify/release_misses_diagnosis.md (branch cl-diagnose-misses) sections 3 and 6.4: "
                "the logits' joint first-step change, a theorem to ask for")
-_MIXER_INPUT = ("not diagnosed; candidate: the law's Gaussian-coordinate premise, as the matrix reads its mixer's output "
-                "(attention or delta rule); its first step's slope sits 0.006-0.013 below the law's")
+_MIXER_INPUT = ("not diagnosed; candidate: the law's Gaussian-coordinate premise, as the matrix reads its mixer's "
+                "output (attention or delta rule); its first step's slope sits 0.006-0.013 below the law's")
 _MHC_INPUT = ("not diagnosed; candidate: the law's Gaussian-coordinate premise, as the matrix reads the mHC streams' "
               "mix; its first step's slope sits 0.01-0.03 below the law's")
 _KDA_GATE = ("the decay gate's JOINT change: f_down's own step passes its 'finite law' row; f_up's own step and the "
@@ -68,8 +68,8 @@ _V41_CHANGES = ("undiagnosed: joint change rows offset about -1/2 (mHC and compr
                 "step's crossover and init-vanishing parts, as in KDA's gate; not measured (diagnosis section 7)")
 _LAW_UNDERPOWERED = ("unresolved: its margin at 16 first-step seeds exceeds LAW_POWER (half the 0.01 resolution), so a "
                      "0.01 gap from the finite law is not excluded (the needed count in its measured line)")
-_UNDEFINED = ("undefined: a seed's change is zero at some width (the step leaves the output unchanged), so the row has no "
-              "per-seed log; its per-width mean RMS in its measured line")
+_UNDEFINED = ("undefined: a seed's change is zero at some width (the step leaves the output unchanged), so the row has "
+              "no per-seed log; its per-width mean RMS in its measured line")
 _UNDERPOWERED = "unresolved: underpowered at 48 seeds (the needed count in its measured line), so not shown to pass"
 _FROZEN_ZERO = ("the derivation cannot evaluate a group's step alone: the other mHC bias parameters stay exactly "
                 "zero, which the bias rule's scale cannot express (`Need(grown)`)")
@@ -366,14 +366,58 @@ _RELEASE = (
         ("width", "finite law", "dec.0.moe.hc.fn.weight -> dec.0.moe.hc.fn.weight"):
             "slope -0.33 se 0.001 against the law's -0.32",
     }),
+    ("deepseek_v41", "release first step", _UNDEFINED, _RELEASE_TODO, "undetermined (undefined)", {
+        ('width', 'delta', 'enc.0.attn.hc.alpha_res -> mul_3'):
+            'per-width mean RMS 0.0239, 3.43e-07, 0 at ratios (1, 4, 16); a zero or non-finite change at [4, 16]',
+        ('width', 'delta', 'enc.0.attn.hc.base_res -> enc.0.attn.hc.base_res'):
+            'per-width mean RMS 0.00198, 3.45e-08, 2.21e-16 at ratios (1, 4, 16); a zero or non-finite change at [16]',
+    }),
+    ("deepseek_v41", "release first step", _LAW_UNDERPOWERED, _RELEASE_TODO, "underpowered", {
+        ('width', 'finite law', 'collapse.fn.weight -> collapse.fn.weight'):
+            "slope -0.33 se 0.003 against the law's -0.33: needs ~93 seeds",
+        ('width', 'finite law', 'dec.0.attn.body.indexer.weights.weight -> dec.0.attn.body.indexer.weights.weight'):
+            "slope -0.35 se 0.003 against the law's -0.36: needs ~56 seeds",
+        ('width', 'finite law', 'dec.0.attn.body.indexer.wk.weight -> dec.0.attn.body.indexer.wk.weight'):
+            "slope -0.02 se 0.003 against the law's -0.02: needs ~90 seeds",
+        ('width', 'finite law', 'dec.0.attn.body.indexer.wq.weight -> dec.0.attn.body.indexer.wq.weight'):
+            "slope -0.42 se 0.002 against the law's -0.41: needs ~47 seeds",
+        ('width', 'finite law', 'dec.0.attn.body.out.wo_b.weight -> dec.0.attn.body.out.wo_b.weight'):
+            "slope -0.29 se 0.002 against the law's -0.29: needs ~41 seeds",
+        ('width', 'finite law', 'dec.0.attn.body.wkv.weight -> dec.0.attn.body.wkv.weight'):
+            "slope -0.35 se 0.001 against the law's -0.35: needs ~20 seeds",
+        ('width', 'finite law', 'dec.0.attn.body.wq_b.weight -> dec.0.attn.body.wq_b.weight'):
+            "slope -0.41 se 0.001 against the law's -0.41: needs ~18 seeds",
+        ('width', 'finite law', 'dec.0.moe.body.router.weight -> dec.0.moe.body.router.weight'):
+            "slope -0.35 se 0.003 against the law's -0.36: needs ~71 seeds",
+        ('width', 'finite law', 'dec.0.moe.body.shared_up.weight -> dec.0.moe.body.shared_up.weight'):
+            "slope -0.35 se 0.001 against the law's -0.36: needs ~19 seeds",
+        ('width', 'finite law', 'enc.0.attn.body.indexer.weights.weight -> enc.0.attn.body.indexer.weights.weight'):
+            "slope -0.32 se 0.003 against the law's -0.32: needs ~62 seeds",
+        ('width', 'finite law', 'enc.0.attn.body.indexer.wk.weight -> enc.0.attn.body.indexer.wk.weight'):
+            "slope -0.01 se 0.003 against the law's -0.01: needs ~67 seeds",
+        ('width', 'finite law', 'enc.0.attn.body.indexer.wq.weight -> enc.0.attn.body.indexer.wq.weight'):
+            "slope -0.40 se 0.002 against the law's -0.40: needs ~30 seeds",
+        ('width', 'finite law', 'enc.0.attn.body.out.wo_b.weight -> enc.0.attn.body.out.wo_b.weight'):
+            "slope -0.28 se 0.003 against the law's -0.28: needs ~56 seeds",
+        ('width', 'finite law', 'enc.0.attn.body.wkv.weight -> enc.0.attn.body.wkv.weight'):
+            "slope -0.33 se 0.001 against the law's -0.33: needs ~22 seeds",
+        ('width', 'finite law', 'enc.0.attn.body.wkv_c.weight -> enc.0.attn.body.wkv_c.weight'):
+            "slope -0.33 se 0.001 against the law's -0.33: needs ~21 seeds",
+        ('width', 'finite law', 'enc.0.moe.body.router.weight -> enc.0.moe.body.router.weight'):
+            "slope -0.34 se 0.003 against the law's -0.34: needs ~63 seeds",
+        ('width', 'finite law', 'enc.0.moe.body.shared_up.weight -> enc.0.moe.body.shared_up.weight'):
+            "slope -0.34 se 0.001 against the law's -0.34: needs ~21 seeds",
+        ('width', 'finite law', 'enc_collapse.fn.weight -> enc_collapse.fn.weight'):
+            "slope -0.31 se 0.002 against the law's -0.31: needs ~47 seeds",
+        ('width', 'finite law', 'wkv_global.weight -> wkv_global.weight'):
+            "slope -0.35 se 0.002 against the law's -0.36: needs ~29 seeds",
+    }),
     ("deepseek_v41", "release first step", _FROZEN_ZERO, _RELEASE_TODO, "undetermined (frozen zero)", {
         ('width', 'delta', 'embed.weight -> embed.weight'): 'slope +0.00, no derived exponent',
         ('width', 'delta', 'enc.0.attn.hc.alpha_pre -> mul'): 'slope -0.06, no derived exponent',
         ('width', 'delta', 'enc.0.attn.hc.base_pre -> enc.0.attn.hc.base_pre'): 'slope +0.74, no derived exponent',
         ('width', 'delta', 'enc.0.attn.hc.alpha_post -> mul_1'): 'slope -0.51, no derived exponent',
         ('width', 'delta', 'enc.0.attn.hc.base_post -> enc.0.attn.hc.base_post'): 'slope -0.00, no derived exponent',
-        ('width', 'delta', 'enc.0.attn.hc.alpha_res -> mul_3'): 'slope +nan, no derived exponent',
-        ('width', 'delta', 'enc.0.attn.hc.base_res -> enc.0.attn.hc.base_res'): 'slope -inf, no derived exponent',
         ('width', 'delta', 'enc.0.attn.norm.weight -> enc.0.attn.norm.weight'): 'slope -0.00, no derived exponent',
         ('width', 'delta', 'enc.0.attn.body.q_norm.weight -> enc.0.attn.body.q_norm.weight'):
             'slope -0.00, no derived exponent',
