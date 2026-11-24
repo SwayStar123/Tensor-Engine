@@ -47,18 +47,19 @@ def mean_square(X: torch.Tensor, D: torch.Tensor, moved: torch.Tensor) -> float:
 
 @dataclass(frozen=True)
 class LawCheck(Check):
-    allowance: float = field(kw_only=True)     # the slope's bias bound from the executed step's moves off U
+    correction: float = field(kw_only=True)     # the slope the executed step's departure from U adds (`law_check`)
 
 
 def law_check(name: str, x, measured, law, off) -> LawCheck:
     """The measured RMS's slope over log sizes ``x`` against the law's, as mean squares: per size the log of the
     seeds' mean measured square over their mean predicted one (``measured``: RMS, ``law``: mean squares, sizes x
     seeds, paired by seed), its slope's standard error by the delta method over the seeds; RMS units (halved).
-    ``off``: per size and seed, log of the executed step's output RMS over U's on the same kernels; each size's log
-    mean square then moves by at most 2 max|off|, so the slope by sum|w| max|off|, its allowance."""
-    M, P = np.asarray(measured, dtype=float) ** 2, np.asarray(law, dtype=float)
+    ``off``: per size and seed, log of the executed update's output RMS over lr U's on the same kernels: the
+    prediction is the law times exp(2 off) (signed: a uniform damping adds no slope), its added slope `correction`."""
+    M, law = np.asarray(measured, dtype=float) ** 2, np.asarray(law, dtype=float)
+    P = law * np.exp(2 * np.broadcast_to(np.asarray(off, dtype=float), law.shape))
     w = (x - x.mean()) / ((x - x.mean()) ** 2).sum()
     influence = (w[:, None] * (M / M.mean(1, keepdims=True) - P / P.mean(1, keepdims=True))).sum(0)
     slope = lambda v: float((w * np.log(v.mean(1))).sum()) / 2   # noqa: E731
     return LawCheck("delta", name, slope(P), slope(M), float(influence.std(ddof=1) / math.sqrt(M.shape[1])) / 2,
-                    M.shape[1], allowance=float(np.abs(w).sum() * np.abs(off).max()))
+                    M.shape[1], correction=slope(P) - slope(law))
