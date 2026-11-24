@@ -2,8 +2,8 @@
 has one rule, lr wd ~ X^0; one whose step is a share X^-rho < 1 of it has two (`results/pro_answers/
 HARD_decay_objective.md`): the horizon reading (lr wd ~ X^0, holding c = lr wd steps, the weight capped by a box
 falling as X^-rho) and the fixed-point reading (lr wd ~ X^-rho, holding the box, its horizon falling as X^-rho). The
-declared run's c chooses between them where the claim `decay_box` decides it; elsewhere the coefficient is
-undetermined in c."""
+declared run's c chooses the horizon reading below its edge (claim `decay_box`); past it a run declared coherent takes
+the fixed-point reading, any other is undetermined in c."""
 from __future__ import annotations
 
 import math
@@ -74,21 +74,21 @@ def run_record(run: DecayRun) -> Decided:
 
 @dataclass(frozen=True)
 class Reading:
-    """One reading of a group's decay: its weight decay and the crossovers in size where it holds (each one's
-    ``leading`` is its lr wd exponent along the crossover's axis)."""
+    """One reading of a group's decay: its weight decay, the crossovers in size where it holds (each one's ``leading``
+    is its lr wd exponent along the crossover's axis) and ``edge``, the shared threshold of sum_i rho_i ln(ratio_i)
+    they are read off."""
     reading: DecayReading
     weight_decay: Mono
     holds: tuple[Crossover, ...]
+    edge: float
 
     def outside(self, ratios) -> Crossover | None:
-        """A crossover the size ``ratios`` pass, read on their joint ray: sum_i rho_i ln(ratio_i) against the
-        threshold rho_i ln(crossover_i) every axis shares (None: it holds there)."""
+        """The first crossover, if the size ``ratios`` are past ``edge`` on their joint ray (None: it holds there)."""
         if not self.holds:
             return None
         reach = sum(float(abs(c.leading - c.dropped)) * math.log(ratios.get(c.axis, 1.0)) for c in self.holds)
         first = self.holds[0]
-        threshold = float(abs(first.leading - first.dropped)) * math.log(first.crossover)
-        return first if (reach > threshold if first.holds == "below" else reach < threshold) else None
+        return first if (reach > self.edge if first.holds == "below" else reach < self.edge) else None
 
 
 def step_shares(d) -> dict[str, Mono | Envelope]:
@@ -140,23 +140,23 @@ def readings(name: str, horizon_wd: Mono | Envelope, share: Mono | Envelope, run
     edge = decayed + math.log(-math.expm1(-decayed)) - math.log(run.weight_decay)     # ln((1 - q) / (q wd))
     fixed_at = math.log(d) - math.log(-math.expm1(-math.log1p(run.weight_decay) / run.steps))
     horizon = Reading(DecayReading.HORIZON, horizon_wd, tuple(
-        _crossover(name, axis, ZERO, -rho, edge / rho, "above", True) for axis, rho in rates.items()))
+        _crossover(name, axis, ZERO, -rho, edge / rho, "above", True) for axis, rho in rates.items()), edge)
     fixed = Reading(DecayReading.FIXED_POINT, horizon_wd + share, tuple(
-        _crossover(name, axis, -rho, ZERO, fixed_at / rho, "below", False) for axis, rho in rates.items()))
+        _crossover(name, axis, -rho, ZERO, fixed_at / rho, "below", False) for axis, rho in rates.items()), fixed_at)
     both, stated = (horizon, fixed), (DECAY_BOX, UNIT_CROSSOVER_CONSTANT)
     if edge <= 0:
         return horizon_wd, DecayReading.HORIZON, both, stated
+    if invariant:
+        return Undetermined(
+            f"undetermined in c: {name}'s step share is {share} and at c = {run.horizon:.3g} the horizon reading's "
+            "weight is capped by its box, but the loss is exactly invariant under scaling it, so the fixed-point "
+            "reading has no fixed point to hold"), None, both, stated
     if not run.coherent:
         return Undetermined(
             f"undetermined in c: {name}'s step share is {share}; at c = {run.horizon:.3g} the horizon reading's box "
             "exceeds the init's retention at the base, and the fixed-point reading holds only a coherent learned part, "
             "which the run does not declare (`DecayRun.coherent`; an incoherent one's radius is the init reading's, "
             "decay_radius='init')"), None, both, stated
-    if invariant:
-        return Undetermined(
-            f"undetermined in c: {name}'s step share is {share} and at c = {run.horizon:.3g} the horizon reading's "
-            "weight is capped by its box, but the loss is exactly invariant under scaling it, so the fixed-point "
-            "reading has no fixed point to hold"), None, both, stated
     return horizon_wd + share, DecayReading.FIXED_POINT, both, (*stated, DECAY_FIXED_POINT)
 
 

@@ -209,3 +209,39 @@ def test_fixed_point_reading_is_completeps_alpha_half_decay():
     for record, name in records:
         assert rules[name].weight_decay == records[record, name], (record, name)
     assert {rules[name].decay_reading for _, name in disputed} == {DecayReading.FIXED_POINT}
+
+
+def test_unequal_rates_hold_on_the_joint_ray_even_where_one_axis_saturates():
+    """A slow axis's crossover past the float range must not hide the fast axis's finite one."""
+    run = DecayRun(1e-3, 0.1, 2e5, coherent=True)
+    _, reading, both, _ = readings("g", ONE, Mono.of(depth=-1, heads="-1/200"), run, False)
+    fixed = next(r for r in both if r.reading is reading)
+    crossings = {c.axis: c.crossover for c in fixed.holds}
+    assert crossings["heads"] == math.inf and math.isfinite(crossings["depth"])
+    assert fixed.outside({"depth": 2 * crossings["depth"]}) is not None
+    assert fixed.outside({"depth": crossings["depth"] / 2}) is None
+
+
+def test_the_horizon_reading_fails_below_its_edge_on_a_smaller_model():
+    """Under the horizon reading a smaller model's larger step share lifts the box above the remnant: a run just
+    inside the edge at the base is outside it at half the depth."""
+    wd, steps = 0.5, 1000
+    edge = -math.expm1(-math.log1p(wd) / steps) / wd
+    wd_rule, reading, both, _ = readings("g", ONE, HALF, DecayRun(edge * 0.999, wd, steps), False)
+    horizon = next(r for r in both if r.reading is reading)
+    assert reading is DecayReading.HORIZON and horizon.outside({"depth": 1.0}) is None
+    assert horizon.outside({"depth": 0.5}) is not None
+
+
+def test_coherence_alone_decides_past_the_edge():
+    plain, coherent = (readings("g", ONE, HALF, DecayRun(1e-2, 10, 400, coherent=flag), False)[1] for flag in
+                       (False, True))
+    assert (plain, coherent) == (None, DecayReading.FIXED_POINT)
+
+
+def test_param_groups_refuse_an_infeasible_decay_step():
+    run = RUNS[2]
+    name, rule = next(iter(_lazy(run).items()))
+    with pytest.raises(DerivationError, match="lr \\* weight_decay"):
+        param_groups({name: torch.zeros(2, requires_grad=True)}, {name: rule}, _ratios("depth", 1e-3), run.lr, 1e-8,
+                     base_betas=(0.9, 0.99), base_weight_decay=run.weight_decay, base_steps=run.steps)

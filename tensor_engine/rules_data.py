@@ -353,14 +353,15 @@ def _load_crossover(c) -> Crossover:
 
 def _reading(item: Reading) -> dict:
     wd = item.weight_decay
-    return {"reading": item.reading.value, "holds": [_crossover(c) for c in item.holds],
+    return {"reading": item.reading.value, "holds": [_crossover(c) for c in item.holds], "edge": item.edge,
             "weight_decay": {"undetermined": wd.reason} if isinstance(wd, Undetermined) else _expression(wd)}
 
 
 def _load_reading(data, where: str) -> Reading:
     wd = data["weight_decay"]
     return Reading(DecayReading(data["reading"]), Undetermined(wd["undetermined"]) if "undetermined" in wd
-                   else _decode_expression(wd, f"{where}.weight_decay"), tuple(_load_crossover(c) for c in data["holds"]))
+                   else _decode_expression(wd, f"{where}.weight_decay"), tuple(_load_crossover(c) for c in data["holds"]),
+                   data["edge"])
 
 
 def _load_crossovers(data) -> dict[tuple[str, str], tuple[Crossover, ...]]:

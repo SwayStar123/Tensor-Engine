@@ -93,7 +93,8 @@ def decay_adam_tangent_orbit_identity : Prop :=
       ux = -1 / (1 + ε * H) ∧ H * ux + σ * b * uy = -H / (1 + ε * H) + κ * b / (1 + ε * b))
 
 /-- (a) Coupled decay W_{t+1} = a W_t - eta u_t (0 <= a < 1, eta >= 0) with |u_t| <= U stays in the box |W_t - a^t W_0| <= eta U (1 - a^t) / (1 - a), d = 1 - a = lr wd; (b) attained at every t by the scalar history W_0 = 0, u_t = U, for every such a, eta, U >= 0. (c) With Pi > 0 and a retention q in (0, 1) (the engine's a^K), the init remnant q is at least the box term Pi (1 - q) iff q >= Pi / (1 + Pi). (d) With Pi = Pi0 r^-rho (Pi0, rho, r > 0) that holds iff r >= (Pi0 (1 - q) / q)^(1/rho). (e) The fixed-point horizon c r^-rho is at least ell > 0 iff r <= (c / ell)^(1/rho) (c, rho, r > 0).
-    Used by: decay_reading.readings (the horizon and fixed-point readings' crossovers) and assumptions-style DECAY_BOX / DECAY_FIXED_POINT in decay_reading. -/
+    Used by: decay_reading.readings (the horizon and fixed-point readings' crossovers) and assumptions-style DECAY_BOX / DECAY_FIXED_POINT in decay_reading.
+    Mentioned, not read, by (generated): parameterization._rendered, torch_bridge.param_groups. -/
 def decay_box_identity : Prop :=
   (∀ {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E] (a η U : ℝ) (W u : ℕ → E), 0 ≤ a → a < 1 → 0 ≤ η →
     (∀ t, ‖u t‖ ≤ U) → (∀ t, W (t + 1) = a • W t - η • u t) →

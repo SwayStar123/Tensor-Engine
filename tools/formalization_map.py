@@ -332,6 +332,11 @@ ASSUMPTION_DISPOSITIONS = {
     "decay equilibrium on a scale-invariant weight": "decided, never stated (`Rule.decided`) — derived where the graph "
     "decides it: an exact one-parameter gauge "
     "and a one-pole linear step at fixed beta (`claims.DECAY_TANGENT_MOMENTUM`)",
+    "decay box": "proved bound, stated reading — the box itself is `claims.DECAY_BOX`; stated is what it caps (a "
+    "step share below 1 under the horizon reading) and that past the remnant the radius carries lr's exponent only for "
+    "a stationary gradient above eps",
+    "decay fixed point": "user-declared premise (`DecayRun.coherent`), not proved — the learned part is a coherent "
+    "mean step over the decay's memory, so the fixed-point reading holds its box",
     "decay step stationarity": "conditional modelling assumption, not proved — a decayed weight's update size stays at "
     "its derived scale through training, and 0 < lr wd < 1",
     "first-step coherence ratios": "conditional modelling assumption, not proved: ratio-of-expectations closures and "
