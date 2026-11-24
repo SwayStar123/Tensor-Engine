@@ -245,60 +245,95 @@ def test_stack_inside_a_module_with_its_own_getattr():
     assert [op.kind for op in traced.graph.ops].count("residual") == 1
 
 
-class _Carrying(nn.Module):
-    """A block reading two values from outside it; ``second`` is how the one that is not its stream is used: "stream"
-    carries it on with its own term added (two residual streams), "first" adds it inside the branch before the stream's
-    own add, "late" adds it inside the branch of a second update."""
+def _term(m, x):
+    return m.f(torch.relu(x))
 
-    def __init__(self, width, second):
+
+def _second_term(m, y, c):
+    return y + m.g(torch.relu(y) + c)
+
+
+# what a block returns for (x, c), two values from outside it: x with its term added, and c or a value made from it
+SECOND = {      # c carried on with a term added, then read outside the block through each op
+    "sum": lambda m, x, c: (x + _term(m, x), c + m.g(torch.relu(c))),
+    "norm": lambda m, x, c: (x + _term(m, x), m.norm(c + m.g(torch.relu(c)))),
+    "linear": lambda m, x, c: (x + _term(m, x), m.h(c + m.g(torch.relu(c)))),
+    "cat": lambda m, x, c: (x + _term(m, x), torch.cat([c + m.g(torch.relu(c)), c], -1)),
+    "accumulated": lambda m, x, c: (x + _term(m, x), c + m.g(torch.relu(x))),     # terms of x summed into c
+}
+ONE = {         # c joins x's stream or its term: one carried value
+    "plain": lambda m, x, c: (x + _term(m, x), c),
+    "before_the_term": lambda m, x, c: (x + m.f(torch.relu(x) + c), c),           # the block's first add reads c
+    "in_the_term": lambda m, x, c: (x + (_term(m, x) + c), c),
+    "written": lambda m, x, c: ((x + _term(m, x)) + c, c),                        # x + term + c, as in_the_term
+    "local": lambda m, x, c: (x + m.f(torch.relu(x) + (c + m.g(torch.relu(c)))), c),      # c's update feeds x's term
+    "later": lambda m, x, c: (_second_term(m, x + _term(m, x), c), c),
+}
+
+
+class _Carrying(nn.Module):
+    def __init__(self, width, body):
         super().__init__()
-        self.second = second
-        self.f, self.g = nn.Linear(width, width), nn.Linear(width, width)
+        self.body = body
+        self.f, self.g, self.h = (nn.Linear(width, width) for _ in range(3))
+        self.norm = nn.LayerNorm(width)
 
     def forward(self, x, c):
-        if self.second == "stream":
-            return x + self.f(torch.relu(x)), c + self.g(torch.relu(c))
-        if self.second == "first":
-            return x + self.f(torch.relu(x) + c), c
-        x = x + self.f(torch.relu(x))
-        return x + self.g(torch.relu(x) + c), c
+        return {**SECOND, **ONE}[self.body](self, x, c)
 
 
 class _Carried(nn.Module):
-    def __init__(self, width, second, depth=1):
+    def __init__(self, width, body):
         super().__init__()
         self.x_in, self.c_in = nn.Linear(4, width), nn.Linear(4, width)
-        self.blocks = nn.ModuleList([_Carrying(width, second) for _ in range(depth)])
-        self.out = nn.Linear(width, 3)
+        self.blocks = nn.ModuleList([_Carrying(width, body)])
+        self.out, self.side = nn.Linear(width, 3), nn.Linear(width * (2 if body == "cat" else 1), 3)
 
     def forward(self, x, c):
         x, c = self.x_in(x), self.c_in(c)
         for block in self.blocks:
             x, c = block(x, c)
-        return self.out(x * c)
+        return self.out(x) + self.side(c)
 
 
 PAIR = lambda m: (torch.randn(2, 5, 4), torch.randn(2, 5, 4))  # noqa: E731
-SECOND = ("stack 'blocks': its residual stream is {}, the outside value its block first adds to, but {} adds a block's "
-          "term to another, {}, and {} reads that sum outside the stack: a second carried value (e.g. a multimodal "
-          "block's text and image streams, or the stream itself where an outside value joins the branch first) would "
-          "repeat with no depth scaling; a stack carries one residual stream")
 
 
-@pytest.mark.parametrize("second, nodes", [("stream", ("x_in", "add_1", "c_in", "mul")),
-                                           ("first", ("c_in", "add_1", "x_in", "mul"))])
-def test_stack_block_carrying_a_second_value_rejects(second, nodes):
-    """One value per stack takes the depth scaling: a second residual stream, or the stream where an outside value's
-    add comes first in the block (then read as the stream), would repeat unscaled."""
+def _carried(body):
+    return trace(lambda width: _Carried(width, body), PAIR, WIDTHS, {"x": "BTF", "c": "BTF"},
+                 stacks={"blocks": "depth"})
+
+
+@pytest.mark.parametrize("body", SECOND)
+def test_stack_block_carrying_a_second_value_rejects(body):
+    """One value per stack takes the depth scaling: a second one with a block's term added, read outside the block
+    through any op, would repeat unscaled."""
     with pytest.raises(FrontendError) as error:
-        trace(lambda width: _Carried(width, second), PAIR, WIDTHS, {"x": "BTF", "c": "BTF"}, stacks={"blocks": "depth"})
-    assert str(error.value) == SECOND.format(*nodes)
+        _carried(body)
+    assert str(error.value) == (
+        "stack 'blocks': add_1 adds a block's term to c_in, a value from outside the stack that is not its stream "
+        "(x_in), and side reads the sum outside the block: a second value carried block to block gets no depth "
+        "scaling")
 
 
-def test_outside_value_joining_a_later_branch_is_no_second_stream():
-    traced = trace(lambda width: _Carried(width, "late"), PAIR, WIDTHS, {"x": "BTF", "c": "BTF"},
-                   stacks={"blocks": "depth"})
-    assert [op.kind for op in traced.graph.ops].count("residual") == 2
+def _streams(traced):
+    """(each stream start's source tensor, the residual updates) of a traced graph."""
+    ops = traced.graph.ops
+    return [op.inputs[0].name for op in ops if op.kind == "stream"], [op for op in ops if op.kind == "residual"]
+
+
+@pytest.mark.parametrize("body, updates", [("plain", 1), ("before_the_term", 1), ("in_the_term", 1), ("written", 2),
+                                           ("local", 1), ("later", 2)])
+def test_stack_stream_is_the_value_whose_term_reads_it(body, updates):
+    """The stream is the outside value of an update whose term reads it, wherever the block adds another one (to the
+    term's input, to the term, to the stream)."""
+    starts, residuals = _streams(_carried(body))
+    assert starts == ["x_in.bias"] and len(residuals) == updates
+
+
+def test_outside_value_written_to_the_stream_is_a_branch_in_either_spelling():
+    """x + (term + c) and (x + term) + c write c to the stream once per block: one derivation."""
+    assert _rules(_carried("in_the_term").graph) == _rules(_carried("written").graph)
 
 
 class _LastDiffers(nn.Module):

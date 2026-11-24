@@ -2662,23 +2662,66 @@ def stack_member(outside: Mapping[str, frozenset[str]], path: str) -> tuple[str,
                  if (block := stack_block(prefix, names, path)) is not None), None)
 
 
-def stream_inputs(nodes, block_of: Callable) -> dict:
-    """Per stack block (``block_of``: a node's block key, None outside every stack), the node whose value enters it as
-    the residual stream: the operand of the block's first stream update computed outside the block (a residual add, or
-    a call of a traced function whose primitive updates a stream, its stream being its first argument)."""
-    leaves, found = _leaf_functions(), {}
+@dataclass(frozen=True)
+class BlockStream:
+    """A stack block's residual stream as its FX nodes show it (`block_streams`)."""
+    input: Any                  # the node whose value enters the block as the stream
+    beside: tuple = ()          # (add, its outside operand, a reader outside the block): sums carried on beside it
+
+
+def block_streams(nodes, block_of: Callable) -> dict:
+    """Per stack block (``block_of``: a node's block key, None outside every stack), its residual stream: the one
+    operand u from outside the block of an update u + F whose F reads u (an add, or a traced function whose primitive
+    updates a stream, its first argument), the update reaching a reader outside the block past no update of another
+    value (one that only feeds another's F is local); where no F reads its u, the first add of one outside value.
+    ``beside``: adds of another outside value, off the stream's chain of adds, whose sum a reader outside the block
+    reads past none of that chain: a second value carried block to block."""
+    leaves, blocks = _leaf_functions(), {}
     for n in nodes:
-        key = block_of(n)
-        if key is None or key in found:
+        if (key := block_of(n)) is not None:
+            blocks.setdefault(key, []).append(n)
+    found = {}
+    for key, block in blocks.items():
+        inside = set(block)
+
+        def reached(sources, stop=frozenset()):
+            """(the block's nodes reading ``sources`` past no node of ``stop``, the first reader outside the block)."""
+            seen, todo, reader = set(), list(sources), None
+            while todo:
+                for user in todo.pop().users:
+                    if user not in inside:
+                        reader = reader or user
+                    elif user not in seen and user not in stop:
+                        seen.add(user)
+                        todo.append(user)
+            return seen, reader
+
+        def is_add(n):
+            return op_key(n) in ("add", "iadd", *SUBTRACTIONS)
+
+        updates = []            # (node, the one operand from outside the block, whether its other operand reads it)
+        for n in block:
+            operands = [a for a in n.args if isinstance(a, fx.Node)]
+            outside = [a for a in operands if a not in inside]
+            if is_add(n) and len(outside) == 1:
+                updates.append((n, outside[0], any(a in reached(outside)[0] for a in operands)))
+            elif (n.op == "call_function" and getattr(leaves.get(n.target), "stream_role", None) == "update"
+                  and outside[:1] == operands[:1]):
+                updates.append((n, outside[0], True))
+        reading = [(n, u) for n, u, reads in updates if reads]
+        free = [u for _, u in reading
+                if reached([n for n, v in reading if v is u], {n for n, v in reading if v is not u})[1] is not None]
+        stream = next(iter(free or [u for _, u in reading] or [u for _, u, _ in updates]), None)
+        if stream is None:
             continue
-        if op_key(n) in ("add", "iadd", *SUBTRACTIONS):
-            outside = [a for a in n.args if isinstance(a, fx.Node) and block_of(a) != key]
-            if len(outside) == 1:
-                found[key] = outside[0]
-        elif n.op == "call_function" and getattr(leaves.get(n.target), "stream_role", None) == "update":
-            stream = n.args[0] if n.args else None
-            if isinstance(stream, fx.Node) and block_of(stream) != key:
-                found[key] = stream
+        chain = set()
+        for n in block:
+            if is_add(n) and any(a is stream or a in chain for a in n.args):
+                chain.add(n)
+        beside = [(n, outside, reader) for n in block if is_add(n) and n not in chain
+                  for outside in [a for a in n.args if isinstance(a, fx.Node) and a not in inside][:1]
+                  if (reader := reached([n], chain)[1]) is not None]
+        found[key] = BlockStream(stream, tuple(beside))
     return found
 
 
@@ -2724,13 +2767,13 @@ def repeated_blocks(base: nn.Module, deeper: nn.Module) -> dict[str, frozenset[s
         if i == len(parts) - 1:
             raise FrontendError(f"{name}: a deeper build's parameter that is not in a new copy of a base build's block")
         added.setdefault(".".join(parts[:i]), set()).add(parts[i])
-    for prefix in sorted(added):
-        inner = next((other for other in sorted(added) if prefix and other.startswith(prefix + ".")), None)
-        if inner is not None:
-            raise FrontendError(f"stack {prefix!r}: the deeper build adds blocks {sorted(added[prefix])} and gives "
-                                f"{inner!r}, inside a block the base build has, new parameters "
-                                f"{sorted(added[inner])}: blocks built differently by depth (e.g. a last block of "
-                                "its own) are not one repeated block")
+    changed = sorted((prefix, inner) for prefix in added for inner in added if prefix and inner.startswith(prefix + "."))
+    if changed:
+        prefix, inner = changed[0]
+        raise FrontendError(f"stack {prefix!r}: the deeper build adds blocks {sorted(added[prefix])} and gives "
+                            f"{inner!r}, inside a block the base build has, new parameters {sorted(added[inner])}: "
+                            "blocks built differently by depth (e.g. a last block of its own) are not one repeated "
+                            "block")
     found = {}
     for prefix, children in added.items():
         container = base.get_submodule(prefix)
@@ -3269,42 +3312,21 @@ class _Builder:
                      if (member := stack_member(self.traced.stack_outside, path)) is not None), None)
 
     def find_stream_inputs(self, nodes) -> None:
-        """For each stack, the name of the node whose value enters it as the residual stream (`stream_inputs`)."""
-        self.stream_input = {prefix: n.name for prefix, n in stream_inputs(nodes, self.stack_of).items()}
+        """For each stack, the name of the node whose value enters it as the residual stream (`block_streams`); a block
+        carrying a second float tensor on beside it is refused."""
+        streams = block_streams(nodes, self.stack_of)
+        self.stream_input = {prefix: stream.input.name for prefix, stream in streams.items()}
         missing = set(self.stacks) - set(self.stream_input)
         if missing:
             raise FrontendError(f"no residual add found in stacks {sorted(missing)}")
-        self.refuse_second_stream(nodes)
-
-    def refuse_second_stream(self, nodes) -> None:
-        """A stack's block passes one value on with its terms added, the stream. A second one (a float tensor from
-        outside the stack, a block's term added, the sum read outside the stack) would repeat with no depth scaling."""
-        def summed(n) -> bool:
-            value = self.records[0][n.name]
-            return (op_key(n) in ("add", "iadd", *SUBTRACTIONS) and isinstance(value, torch.Tensor)
-                    and value.is_floating_point())
-
-        for n in nodes:
-            prefix = self.stack_of(n)
-            if prefix is None or not summed(n):
-                continue
-            outside = [a for a in n.args if isinstance(a, fx.Node) and self.stack_of(a) != prefix]
-            if len(outside) != 1 or outside[0].name == self.stream_input[prefix]:
-                continue
-            sums, seen = [n], {n}
-            while sums:
-                m = sums.pop()
-                reader = next((user for user in m.users if self.stack_of(user) != prefix), None)
-                if reader is not None:
+        for prefix, stream in streams.items():
+            for add, outside, reader in stream.beside:
+                value = self.records[0][add.name]
+                if isinstance(value, torch.Tensor) and value.is_floating_point():
                     raise FrontendError(
-                        f"stack {prefix!r}: its residual stream is {self.stream_input[prefix]}, the outside value its "
-                        f"block first adds to, but {n.name} adds a block's term to another, {outside[0].name}, and "
-                        f"{reader.name} reads that sum outside the stack: a second carried value (e.g. a multimodal "
-                        "block's text and image streams, or the stream itself where an outside value joins the "
-                        "branch first) would repeat with no depth scaling; a stack carries one residual stream")
-                further = [user for user in m.users if summed(user) and user not in seen]
-                seen.update(further)
-                sums += further
+                        f"stack {prefix!r}: {add.name} adds a block's term to {outside.name}, a value from outside "
+                        f"the stack that is not its stream ({stream.input.name}), and {reader.name} reads the sum "
+                        "outside the block: a second value carried block to block gets no depth scaling")
 
     def start_stream(self, prefix: str, node) -> None:
         """Start the stack's stream before its first node, so every op of the block (also one not reading the stream)

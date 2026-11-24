@@ -61,7 +61,7 @@ from .torch_model import AxisRatios, GraphModel, Shape, _Params, param_groups
 from .torch_ops import selection_chooser
 from .torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
 from .frontend import (_MULTIPLIERS, _symbolic_trace, child_path, set_multiplier_values, stack_member, stack_stream,
-                       stream_inputs)
+                       block_streams)
 from .fused_reference import REFERENCES
 
 
@@ -1093,7 +1093,8 @@ class _ModuleRecorder(torch.fx.Interpreter):
         for node in self.module.graph.nodes:
             if (found := _block_of(node, stacks)) is not None and found[1] not in self.blocks[found[0]]:
                 self.blocks[found[0]].append(found[1])
-        self.stream_inputs = stream_inputs(self.module.graph.nodes, lambda n: _block_of(n, stacks))
+        self.stream_inputs = {key: stream.input for key, stream in block_streams(
+            self.module.graph.nodes, lambda n: _block_of(n, stacks)).items()}
 
     def rows(self, roles_at) -> tuple[int, int]:
         """(batch, positions) of the loss values (``roles_at``: a structural position's `Traced.loss_roles`); a
