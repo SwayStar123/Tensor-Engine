@@ -1,0 +1,470 @@
+"""A post-norm block (``x = LN(x + f(x))`` twice) traces as one residual stream whose norms map it."""
+import pytest
+import torch
+import torch.nn.functional as F
+from torch import nn
+
+from tensor_engine import ADAM, derive_for, parameterize
+from tensor_engine.errors import FrontendError
+from tensor_engine.frontend import _check_graph, _exact_record, _symbolic_trace, trace
+from tensor_engine.primitives.stream_map import TRANSPORT
+from tensor_engine.roles import blocks
+from tensor_engine.validate import module_conformance, off, powered_seeds
+from tests.test_module_conformance import MODULE_SIZES
+
+DEPTH_SEEDS = powered_seeds(24)     # the power rule's need at these sizes (`Check.seeds_needed`, measured at 18 seeds)
+
+
+class Branch(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.up = nn.Linear(width, 2 * width)
+        self.down = nn.Linear(2 * width, width)
+
+    def forward(self, x):
+        return self.down(torch.relu(self.up(x)))
+
+
+class PostNormBlock(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.first, self.second = Branch(width), Branch(width)
+        self.first_norm, self.second_norm = nn.LayerNorm(width), nn.LayerNorm(width)
+
+    def forward(self, x):
+        x = self.first_norm(x + self.first(x))
+        return self.second_norm(x + self.second(x))
+
+
+class PreNormBlock(PostNormBlock):
+    def forward(self, x):
+        x = x + self.first(self.first_norm(x))
+        return x + self.second(self.second_norm(x))
+
+
+class BranchFirstBlock(PostNormBlock):
+    """The branch as the add's first operand, behind a dropout; `torch.add` for the second."""
+    def __init__(self, width):
+        super().__init__(width)
+        self.drop = nn.Dropout(0.1)
+
+    def forward(self, x):
+        x = self.first_norm(self.drop(self.first(x)) + x)
+        return self.second_norm(torch.add(x, self.second(x)))
+
+
+class PostActivationBlock(PostNormBlock):
+    def forward(self, x):
+        x = torch.relu(x + self.first(x))
+        return torch.relu(x + self.second(x))
+
+
+class MapFirstBlock(PostNormBlock):
+    """The norm on the carried state at the block's start (``z = LN(x); z + f(z)``); a shape read of the stream."""
+    def forward(self, x):
+        z = self.first_norm(x)
+        x = z + self.first(z)
+        z = self.second_norm(x).reshape(x.size(0), -1)
+        return z + self.second(z)
+
+
+class PostNorm(nn.Module):
+    block = PostNormBlock
+
+    def __init__(self, width=16, depth=1):
+        super().__init__()
+        self.embed = nn.Linear(8, width)
+        self.embed_norm = nn.LayerNorm(width)
+        self.blocks = nn.ModuleList(self.block(width) for _ in range(depth))
+        self.head = nn.Linear(width, 4)
+
+    def forward(self, x):
+        x = self.embed_norm(self.embed(x))
+        for block in self.blocks:
+            x = block(x)
+        return self.head(x)
+
+
+def example(model):
+    return (torch.randn(32, 8),)
+
+
+def stack(block):
+    return type("Stack", (PostNorm,), {"block": block})
+
+
+def traced_with(block):
+    """`PostNorm` with ``block``s, its graph checked against the module at depths 1 and 2 (`trace`)."""
+    return trace(stack(block), example, None, {"x": "BF"}, axes={"width": (16, 32), "depth": (1, 2)})
+
+
+@pytest.fixture(scope="module")
+def traced():
+    return traced_with(PostNormBlock)
+
+
+def updates(traced) -> list[str]:
+    (block,) = blocks(traced.graph).values()
+    return [op.kind for op in block.updates]
+
+
+class AffineTailBlock(PostNormBlock):
+    """The norm written as ``F.layer_norm`` with the module's gain and bias."""
+    def forward(self, x):
+        x = self.first_norm(x + self.first(x))
+        norm = self.second_norm
+        return F.layer_norm(x + self.second(x), norm.normalized_shape, norm.weight, norm.bias)
+
+
+@pytest.mark.parametrize("block", [BranchFirstBlock, AffineTailBlock])
+def test_other_ways_to_write_a_mapped_stream_trace_alike(block):
+    assert updates(traced_with(block)) == ["residual", "stream_map", "residual", "stream_map"]
+
+
+class NegativeGainBlock(PostNormBlock):
+    def __init__(self, width):
+        super().__init__(width)
+        with torch.no_grad():
+            self.second_norm.weight.fill_(-1.0)
+
+
+@pytest.mark.parametrize("block", [PostActivationBlock, NegativeGainBlock])
+def test_a_map_outside_the_proved_class_is_refused(block):
+    """A rectifier pins no scale and composes with a norm to an expanding map; a negative gain flips the stream in
+    every block (its sign read from the traced init, `Graph.init_constants`)."""
+    with pytest.raises(FrontendError, match="no map of it `roles.maps_stream` admits"):
+        traced_with(block)
+
+
+def test_a_block_mapping_its_stream_first_traces_as_one_stream():
+    traced = traced_with(MapFirstBlock)
+    assert updates(traced) == ["stream_map", "residual", "stream_map", "residual"]
+    stated = derive_for(traced.graph, ADAM).param_stated
+    # the second branch writes after the last map: its writes reach the next block's first through the feedback edge
+    assert all(TRANSPORT in stated[f"blocks.0.second.{part}"] for part in ("up.weight", "down.weight"))
+
+
+class RetractedBlock(nn.Module):
+    """nGPT's update written out: an interpolation toward the normalised branch, then the retraction."""
+    def __init__(self, width):
+        super().__init__()
+        self.up, self.down = nn.Linear(width, 2 * width, bias=False), nn.Linear(2 * width, width, bias=False)
+        self.step = nn.Parameter(torch.full((width,), 0.05))
+
+    def forward(self, x):
+        h = F.normalize(self.down(torch.relu(self.up(x))), dim=-1)
+        return F.normalize(x + self.step * (h - x), dim=-1)
+
+
+class Retracted(nn.Module):
+    def __init__(self, width=16, depth=1):
+        super().__init__()
+        self.embed = nn.Linear(8, width, bias=False)
+        self.blocks = nn.ModuleList(RetractedBlock(width) for _ in range(depth))
+        self.head = nn.Linear(width, 4, bias=False)
+
+    def forward(self, x):
+        x = F.normalize(self.embed(x), dim=-1)
+        for block in self.blocks:
+            x = block(x)
+        return self.head(x)
+
+
+def test_a_trailing_retraction_traces_as_a_residual_and_a_map():
+    """The topology only: the interpolation is an ordinary residual with a learned factor in its branch, not the
+    normalised residual's rule (`residual.sum_rule`: its depth memory min(L, c^-2) is not claimed here)."""
+    traced = trace(Retracted, example, None, {"x": "BF"}, axes={"width": (16, 32), "depth": (1, 2)})
+    assert updates(traced) == ["residual", "stream_map"]
+    assert not any(op.attrs.get("normalized") for op in traced.graph.ops if op.kind == "residual")
+
+
+class Conditioned(nn.Module):
+    """``z = LN(x); z + f(z + cond)``: the add inside the branch reads the stream and an outside value."""
+    def __init__(self, width=16, depth=1):
+        super().__init__()
+        self.embed, self.cond = nn.Linear(8, width), nn.Linear(8, width)
+        self.blocks = nn.ModuleList(ConditionedBlock(width) for _ in range(depth))
+        self.head = nn.Linear(width, 4)
+
+    def forward(self, x):
+        cond, h = self.cond(x), self.embed(x)
+        for block in self.blocks:
+            h = block(h, cond)
+        return self.head(h)
+
+
+class ConditionedBlock(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.norm, self.f = nn.LayerNorm(width), Branch(width)
+
+    def forward(self, x, cond):
+        z = self.norm(x)
+        return z + self.f(z + cond)
+
+
+def test_the_stream_is_what_the_blocks_output_is_carried_from():
+    """Not the conditioning vector the branch adds to it, which is no update of the stream either: it is read once per
+    block like any branch input, so its rules are the embedding's."""
+    traced = trace(Conditioned, example, None, {"x": "BF"}, axes={"width": (16, 32), "depth": (1, 2)})
+    (block,) = blocks(traced.graph).values()
+    assert block.stream.producer.inputs[0].name == "embed.bias"
+    assert updates(traced) == ["stream_map", "residual"]
+    rules = parameterize(derive_for(traced.graph, ADAM), ADAM)
+    for part in ("weight", "bias"):
+        assert (rules[f"cond.{part}"].init_std, rules[f"cond.{part}"].lr) == (
+            rules[f"embed.{part}"].init_std, rules[f"embed.{part}"].lr)
+
+
+def test_a_pre_norm_block_has_no_map():
+    assert updates(traced_with(PreNormBlock)) == ["residual", "residual"]
+
+
+def test_the_branches_get_their_pre_norm_rules(traced):
+    """A branch at c = L^-1 moves the post-add norm's divisor by a factor 1 + O(c) (O(c n^-1/2) at init, O(c) once
+    aligned with the stream), no exponent: its rules are the pre-norm block's (HyperP's `thm:depth_scaling_fnorm` part
+    3, `docs/papers/hyperp.md`, an upper bound with gains and biases left out)."""
+    post = parameterize(derive_for(traced.graph, ADAM), ADAM)
+    pre_graph = traced_with(PreNormBlock).graph
+    pre = parameterize(derive_for(pre_graph, ADAM), ADAM)
+    branches = [name for name in pre_graph.params if ".first." in name or ".second." in name]
+    assert len(branches) == 8
+    for name in branches:
+        assert (post[name].init_std, post[name].lr, post[name].eps, post[name].weight_decay) == (
+            pre[name].init_std, pre[name].lr, pre[name].eps, pre[name].weight_decay), name
+
+
+def test_both_adds_update_one_stream_and_the_norms_map_it(traced):
+    graph = traced.graph
+    (block,) = blocks(graph).values()
+    assert updates(traced) == ["residual", "stream_map", "residual", "stream_map"]
+    for update in block.updates[1:]:        # each reads the stream where the update before it left it
+        assert update.inputs[0] is block.updates[block.updates.index(update) - 1].output
+    in_block = {op.param.name for op in block.ops if op.param is not None}
+    assert in_block == {name for name in graph.params if name.startswith("blocks.0.")}
+
+
+@pytest.mark.parametrize("depth", [2, 3])
+def test_the_graph_executes_the_module_at_depth(traced, depth):
+    """`frontend._check_graph` at ``depth`` blocks: the graph's repeated block is the module's."""
+    torch.manual_seed(0)
+    model = PostNorm(16, depth)
+    with torch.no_grad():
+        for p in model.parameters():        # off the init's symmetric point: gains not one, biases not zero
+            p.add_(0.3 * torch.randn_like(p))
+    inputs = example(model)
+    gm = _symbolic_trace(model, inputs)
+    _check_graph(traced, model, inputs, gm, _exact_record(gm, inputs), traced.ratios({"width": 16, "depth": depth}))
+
+
+def test_the_two_branches_and_the_two_maps_get_the_same_rules(traced):
+    rules = parameterize(derive_for(traced.graph, ADAM), ADAM)
+
+    def coefficients(name):
+        r = rules[name]
+        return r.init_std, r.lr, r.eps, r.weight_decay
+
+    for part in ("up.weight", "up.bias", "down.weight", "down.bias"):
+        assert coefficients(f"blocks.0.first.{part}") == coefficients(f"blocks.0.second.{part}")
+    for part in ("weight", "bias"):
+        assert coefficients(f"blocks.0.first_norm.{part}") == coefficients(f"blocks.0.second_norm.{part}")
+    # a norm outside the stack writes once, one in it at every block: their lrs differ by the stream's depth
+    (depth,) = {op.attrs["depth"] for op in traced.graph.ops if op.kind == "stream_map"}
+    assert rules["blocks.0.first_norm.weight"].lr + depth == rules["embed_norm.weight"].lr
+
+
+def test_module_conformance_along_depth(traced):
+    """The shipped path on the module itself over 2-8 blocks, every quantity observed (a norm's value before its bias
+    too, `Traced.internal_nodes`)."""
+    derivation = derive_for(traced.graph, ADAM)
+    rules = parameterize(derivation, ADAM)
+    result = module_conformance(PostNorm, example, traced, derivation, rules, ADAM, ratios={"depth": (2, 4, 8)},
+                                seeds=DEPTH_SEEDS)
+    assert not result.unobservable
+    assert off(result["depth"], MODULE_SIZES) == []
+
+
+class MixedStream(PostNormBlock):
+    """A block ending in its own linear map of the stream: a new coordinate space each block, not a residual stream."""
+    def __init__(self, width):
+        super().__init__(width)
+        self.mix = nn.Linear(width, width)
+
+    def forward(self, x):
+        return self.mix(super().forward(x))
+
+
+DECLARED = [dict(axes={"width": (16, 32)}, stacks={"blocks": "depth"}),       # no deeper build
+            dict(axes={"width": (16, 32), "depth": (1, 2)}, check=False)]        # nothing executed
+
+
+def test_a_block_handing_on_a_linear_map_of_its_stream_is_refused():
+    with pytest.raises(FrontendError, match="no map of it `roles.maps_stream` admits"):
+        trace(stack(MixedStream), example, None, {"x": "BF"}, axes={"width": (16, 32), "depth": (1, 2)})
+
+
+@pytest.mark.parametrize("kwargs", DECLARED)
+def test_it_is_refused_from_the_traced_block_alone(kwargs):
+    with pytest.raises(FrontendError, match="no map of it `roles.maps_stream` admits"):
+        trace(stack(MixedStream), example, None, {"x": "BF"}, **kwargs)
+
+
+class BesideBlock(PostNormBlock):
+    """Returns a value computed beside the stream, then the stream: the module may feed back either."""
+    def forward(self, x, cond):
+        return cond.relu(), super().forward(x)
+
+
+class Beside(PostNorm):
+    block = BesideBlock
+
+    def __init__(self, width=16, depth=1):
+        super().__init__(width, depth)
+        self.cond = nn.Linear(8, width)
+
+    def forward(self, x):
+        cond, h = self.cond(x), self.embed_norm(self.embed(x))
+        for block in self.blocks:
+            h, out = block(h, cond)         # the beside value is fed back, the stream goes to the head
+        return self.head(out)
+
+
+def test_a_value_beside_the_stream_with_its_features_is_refused_from_the_traced_block_alone():
+    """Unread in a one-block trace, not computed from the stream: the feedback edge cannot be told from it."""
+    with pytest.raises(FrontendError, match="nothing in this trace reads .*where the block's last stream update is"):
+        trace(Beside, example, None, {"x": "BF"}, **DECLARED[0])
+
+
+class EarlyBlock(PostNormBlock):
+    """Hands on the stream before its last update, which it returns beside it."""
+    def forward(self, x):
+        x = self.first_norm(x + self.first(x))
+        return x, self.second_norm(x + self.second(x))
+
+
+class Early(PostNorm):
+    block = EarlyBlock
+
+    def forward(self, x):
+        x = self.embed_norm(self.embed(x))
+        for block in self.blocks:
+            x, later = block(x)
+        return self.head(x) + self.head(later)
+
+
+def test_a_block_handing_on_an_earlier_state_of_its_stream_is_refused():
+    """The graph's repeated block feeds back its last update (`roles.Block.output`), the module another value; with
+    no deeper build to wire the blocks by, the traced block alone shows it."""
+    with pytest.raises(FrontendError, match="reads .*first_norm.*where the block's last stream update is "
+                                            r"\S*second_norm"):
+        trace(Early, example, None, {"x": "BF"}, **DECLARED[0])
+
+
+class PlainBlock(nn.Module):
+    """No residual: nothing is carried through the block."""
+    def __init__(self, width):
+        super().__init__()
+        self.fc = nn.Linear(width, width)
+
+    def forward(self, x):
+        return torch.relu(self.fc(x))
+
+
+def test_a_block_without_a_residual_has_no_stream():
+    with pytest.raises(FrontendError, match="no residual add found in stacks"):
+        trace(stack(PlainBlock), example, None, {"x": "BF"}, **DECLARED[0])
+
+
+def test_the_depth_premise_names_its_witness(traced):
+    declared = trace(PostNorm, example, None, {"x": "BF"}, axes={"width": (16, 32)}, stacks={"blocks": "depth"})
+
+    def premise(t):
+        (found,) = [s for s in t.graph.stated if s.name == "structural depth depth"]
+        return found.statement
+
+    assert "executes the depth=2 build" in premise(traced)
+    assert "No deeper build was executed" in premise(declared)
+
+
+class ParallelBlock(PostNormBlock):
+    """Both branches read the block's input: ``x + f(x) + g(x)``."""
+    def forward(self, x):
+        return x + self.first(self.first_norm(x)) + self.second(self.second_norm(x))
+
+
+def test_parallel_branches_update_one_stream():
+    graph = traced_with(ParallelBlock).graph
+    assert [op.kind for op in graph.ops if op.kind in ("residual", "stream_map")] == ["residual", "residual"]
+
+
+class ScaledBlock(PostNormBlock):
+    scale = 1.0
+
+    def forward(self, x):
+        x = self.first_norm(x + self.first(x))
+        return self.second_norm(x + self.scale * self.second(x))
+
+
+class Growing(PostNorm):
+    """Each block scales its second branch by its index, which one traced block does not show."""
+    block = ScaledBlock
+
+    def __init__(self, width=16, depth=1):
+        super().__init__(width, depth)
+        for index, block in enumerate(self.blocks):
+            block.scale = index + 1.0
+
+
+def test_a_stack_that_is_not_its_block_repeated_is_refused_at_the_deeper_build():
+    with pytest.raises(FrontendError, match="added blocks do not execute the same operations as the base block"):
+        trace(Growing, example, None, {"x": "BF"}, axes={"width": (16, 32), "depth": (1, 2)})
+
+
+class BranchOutBlock(PostNormBlock):
+    """Returns its branch's write beside the stream; the write is also read inside the block."""
+    def forward(self, x):
+        write = self.first(x)
+        return write, self.first_norm(x + write)
+
+
+class BranchOut(PostNorm):
+    block = BranchOutBlock
+
+    def forward(self, x):
+        h = self.embed_norm(self.embed(x))
+        for block in self.blocks:
+            h, out = block(h)               # the write is fed back, the stream goes to the head
+        return self.head(out)
+
+
+class TupleBlock(nn.Module):
+    """Reads a tuple's first element and returns (z.relu(), z): the next block gets the tuple whole."""
+    def __init__(self, width):
+        super().__init__()
+        self.norm = nn.RMSNorm(width)
+
+    def forward(self, pair):
+        x = pair[0]
+        z = self.norm(x + torch.relu(x))
+        return z.relu(), z
+
+
+class TupleStack(PostNorm):
+    block = TupleBlock
+
+    def forward(self, x):
+        pair = (self.embed_norm(self.embed(x)), None)
+        for block in self.blocks:
+            pair = block(pair)
+        return self.head(pair[1])
+
+
+def test_a_value_beside_the_stream_read_inside_the_block_is_refused():
+    with pytest.raises(FrontendError, match="block 0 returns 2 tensors of the stream's shape"):
+        trace(BranchOut, example, None, {"x": "BF"}, **DECLARED[0])
+
+
+def test_a_returned_structure_fed_back_whole_is_refused():
+    """The graph would feed back z, the module z.relu(): equal on a positive probe, not on the stream."""
+    with pytest.raises(FrontendError, match="block 0 returns 2 tensors of the stream's shape"):
+        trace(TupleStack, example, None, {"x": "BF"}, axes={"width": (16, 32), "depth": (1, 2)})
