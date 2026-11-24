@@ -8,7 +8,7 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 The source-quote audit (`results/paper_audit/AUDIT.md` on `cl-paper-audit`: 605 claims, 72 papers, arXiv TeX) is
 applied to `docs/papers/*` §9a, `tests/references.py`, `docs/research/complete_d_p.md` and `docs/findings.md`. Earlier
 entries stay as written; read them through these corrections:
-- 2026-10-29 (Complete(d)P's ε ∝ √(D/B) "a paper error"): underived and inconsistent with the paper's own
+- 2026-10-29 (Complete(d)P's ε ∝ √(D/B) "a paper error"): underived and in tension with the paper's own
   ε-matches-gradient principle, from holding every hyperparameter fixed as B and D grow together (cdp-ref-schedule_eps).
 - 2026-09-30 (final-norm ε): an inconsistency with the paper's own ε rule, reading "norms" in its output row as the final
   norm; CompleteP's reference code was never checked (cdp-ref-ln_f_eps).

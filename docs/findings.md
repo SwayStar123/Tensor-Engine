@@ -568,7 +568,7 @@ before they are relied on.
   - Complete(d)P's final-norm Adam ε should be ∝ 1/n, by the paper's own ε rule (reading "norms" in its output row
     as the final norm).
   - Complete(d)P's batch/token ε √(D/B) is underived: it holds all hyperparameters fixed when B and D grow together,
-    against its own ε-matches-gradient principle; √v ∝ B^-½ with no D factor (2026-10-29; a differing assumption,
+    in tension with its own ε-matches-gradient principle; √v ∝ B^-½ with no D factor (2026-10-29; a differing assumption,
     not a paper error, 2026-11-24).
   - Normalised top-k routing shrinks the MoE output by k^-½ at init. DeepSeek's route_scale and K3's norm compensate
     for it.
@@ -806,7 +806,7 @@ before they are relied on.
 - [Slow and hybrid limits read the second moment over its bias correction](findings_log.md#2026-11-10--slow-and-hybrid-limits-read-the-second-moment-over-its-bias-correction)
 - [Step RMS, step diffusion and the beta clock are readings, not identities](findings_log.md#2026-11-10--step-rms-step-diffusion-and-the-beta-clock-are-readings-not-identities)
 - [Decay equilibrium's K_a = Theta(1) holds for tangent linear momentum, not for unbiased noise or sign steps](findings_log.md#2026-11-10--decay-equilibriums-k_a--theta1-holds-for-tangent-linear-momentum-not-for-unbiased-noise-or-sign-steps)
-- [Adam's worst-case step is clock-uniform only on stable beta pairs; AdEMAMix's defaults are unbounded (at ε = 0, worst-case gradients)](findings_log.md#2026-11-10--adams-worst-case-step-is-clock-uniform-only-on-stable-beta-pairs-ademamixs-defaults-are-unbounded)
+- [Adam's worst-case step is clock-uniform only on stable beta pairs; AdEMAMix's defaults are unbounded](findings_log.md#2026-11-10--adams-worst-case-step-is-clock-uniform-only-on-stable-beta-pairs-ademamixs-defaults-are-unbounded)
 - [A fixed offset or scalar scale on the scores kept the key bias live](findings_log.md#2026-11-10--a-fixed-offset-or-scalar-scale-on-the-scores-kept-the-key-bias-live)
 - [The series window is per coordinate: a coordinate zero at the top order keeps its own leading terms](findings_log.md#2026-11-10--the-series-window-is-per-coordinate-a-coordinate-zero-at-the-top-order-keeps-its-own-leading-terms)
 - [Trained attention at the critical keys rate concentrates after three updates; score convergence for every fixed T](findings_log.md#2026-11-10--trained-attention-at-the-critical-keys-rate-concentrates-after-three-updates-score-convergence-for-every-fixed-t)

@@ -1132,7 +1132,8 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
   P(dev ≥ ε) ≤ C (min_c n_c)^-s uniformly over all profiles; a.s. under Σ_m N(m)^-s < ∞ (P72 Thm 1(3), BC I =
   `ProgramsAS.ae_tendsto_of_summable` once the rate holds) or the shared-innovation coupling (Prop 20); balanced
   boxes with transposes (Prop 11 + R1).
-  TP1 [L:3811]'s a.s. remark fails under the product coupling, which TP1 leaves unstated for variable dimensions (CE 18, tp1 9a#13); unbalanced transposes fail in probability (CE 21). Lean open:
+  TP1 [L:3811]'s a.s. remark fails under the product coupling, which TP1 leaves unstated for variable dimensions
+  (CE 18, tp1 9a#13); unbalanced transposes fail in probability (CE 21). Lean open:
   `vardim_forward_rate` (needs rectangular exact resampling, Lemmas 5–7, uniform over profiles; the rate machinery is
   square, one width), hence `vardim_as_of_summable`; CE 18 / CE 21.
   Math still open: rank-free a.s. feedback at real ratios.
