@@ -1,0 +1,1984 @@
+{
+ "cells": [
+  {
+   "id": "patch_embed.weight|init_std|width",
+   "param_or_knob": "patch_embed.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "patch_embed.weight|init_std|depth",
+   "param_or_knob": "patch_embed.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "patch_embed.weight|lr|width",
+   "param_or_knob": "patch_embed.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "patch_embed.weight|lr|depth",
+   "param_or_knob": "patch_embed.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "patch_embed.weight|eps_init|width",
+   "param_or_knob": "patch_embed.weight",
+   "coefficient": "eps_init",
+   "axis": "width",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "patch_embed.weight|eps_init|depth",
+   "param_or_knob": "patch_embed.weight",
+   "coefficient": "eps_init",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "-1/2",
+   "status": "DIFF"
+  },
+  {
+   "id": "patch_embed.weight|eps_trained|width",
+   "param_or_knob": "patch_embed.weight",
+   "coefficient": "eps_trained",
+   "axis": "width",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "patch_embed.weight|eps_trained|depth",
+   "param_or_knob": "patch_embed.weight",
+   "coefficient": "eps_trained",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "patch_embed.weight|wd|width",
+   "param_or_knob": "patch_embed.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "patch_embed.weight|wd|depth",
+   "param_or_knob": "patch_embed.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "patch_embed.bias|init_std|width",
+   "param_or_knob": "patch_embed.bias",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "patch_embed.bias|init_std|depth",
+   "param_or_knob": "patch_embed.bias",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "patch_embed.bias|lr|width",
+   "param_or_knob": "patch_embed.bias",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "patch_embed.bias|lr|depth",
+   "param_or_knob": "patch_embed.bias",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "patch_embed.bias|eps_init|width",
+   "param_or_knob": "patch_embed.bias",
+   "coefficient": "eps_init",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "patch_embed.bias|eps_init|depth",
+   "param_or_knob": "patch_embed.bias",
+   "coefficient": "eps_init",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "-1/2",
+   "status": "DIFF"
+  },
+  {
+   "id": "patch_embed.bias|eps_trained|width",
+   "param_or_knob": "patch_embed.bias",
+   "coefficient": "eps_trained",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "patch_embed.bias|eps_trained|depth",
+   "param_or_knob": "patch_embed.bias",
+   "coefficient": "eps_trained",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "patch_embed.bias|wd|width",
+   "param_or_knob": "patch_embed.bias",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "patch_embed.bias|wd|depth",
+   "param_or_knob": "patch_embed.bias",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "cls_token|init_std|width",
+   "param_or_knob": "cls_token",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "cls_token|init_std|depth",
+   "param_or_knob": "cls_token",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "cls_token|lr|width",
+   "param_or_knob": "cls_token",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "cls_token|lr|depth",
+   "param_or_knob": "cls_token",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "cls_token|eps_init|width",
+   "param_or_knob": "cls_token",
+   "coefficient": "eps_init",
+   "axis": "width",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "cls_token|eps_init|depth",
+   "param_or_knob": "cls_token",
+   "coefficient": "eps_init",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "cls_token|eps_trained|width",
+   "param_or_knob": "cls_token",
+   "coefficient": "eps_trained",
+   "axis": "width",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "cls_token|eps_trained|depth",
+   "param_or_knob": "cls_token",
+   "coefficient": "eps_trained",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "cls_token|wd|width",
+   "param_or_knob": "cls_token",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "cls_token|wd|depth",
+   "param_or_knob": "cls_token",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "pos_embed|init_std|width",
+   "param_or_knob": "pos_embed",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "pos_embed|init_std|depth",
+   "param_or_knob": "pos_embed",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "pos_embed|lr|width",
+   "param_or_knob": "pos_embed",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "pos_embed|lr|depth",
+   "param_or_knob": "pos_embed",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "pos_embed|eps_init|width",
+   "param_or_knob": "pos_embed",
+   "coefficient": "eps_init",
+   "axis": "width",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "pos_embed|eps_init|depth",
+   "param_or_knob": "pos_embed",
+   "coefficient": "eps_init",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "pos_embed|eps_trained|width",
+   "param_or_knob": "pos_embed",
+   "coefficient": "eps_trained",
+   "axis": "width",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "pos_embed|eps_trained|depth",
+   "param_or_knob": "pos_embed",
+   "coefficient": "eps_trained",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "pos_embed|wd|width",
+   "param_or_knob": "pos_embed",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "pos_embed|wd|depth",
+   "param_or_knob": "pos_embed",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.norm1.weight|init_std|width",
+   "param_or_knob": "blocks.*.norm1.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "const",
+   "blind": "const",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.norm1.weight|init_std|depth",
+   "param_or_knob": "blocks.*.norm1.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "const",
+   "blind": "const",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.norm1.weight|lr|width",
+   "param_or_knob": "blocks.*.norm1.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.norm1.weight|lr|depth",
+   "param_or_knob": "blocks.*.norm1.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.norm1.weight|eps_init|width",
+   "param_or_knob": "blocks.*.norm1.weight",
+   "coefficient": "eps_init",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.norm1.weight|eps_init|depth",
+   "param_or_knob": "blocks.*.norm1.weight",
+   "coefficient": "eps_init",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.norm1.weight|eps_trained|width",
+   "param_or_knob": "blocks.*.norm1.weight",
+   "coefficient": "eps_trained",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1/2",
+   "status": "EPS_TRAINED_KNOWN"
+  },
+  {
+   "id": "blocks.*.norm1.weight|eps_trained|depth",
+   "param_or_knob": "blocks.*.norm1.weight",
+   "coefficient": "eps_trained",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.norm1.weight|wd|width",
+   "param_or_knob": "blocks.*.norm1.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.norm1.weight|wd|depth",
+   "param_or_knob": "blocks.*.norm1.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.norm1.bias|init_std|width",
+   "param_or_knob": "blocks.*.norm1.bias",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.norm1.bias|init_std|depth",
+   "param_or_knob": "blocks.*.norm1.bias",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.norm1.bias|lr|width",
+   "param_or_knob": "blocks.*.norm1.bias",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.norm1.bias|lr|depth",
+   "param_or_knob": "blocks.*.norm1.bias",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.norm1.bias|eps_init|width",
+   "param_or_knob": "blocks.*.norm1.bias",
+   "coefficient": "eps_init",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.norm1.bias|eps_init|depth",
+   "param_or_knob": "blocks.*.norm1.bias",
+   "coefficient": "eps_init",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.norm1.bias|eps_trained|width",
+   "param_or_knob": "blocks.*.norm1.bias",
+   "coefficient": "eps_trained",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1/2",
+   "status": "EPS_TRAINED_KNOWN"
+  },
+  {
+   "id": "blocks.*.norm1.bias|eps_trained|depth",
+   "param_or_knob": "blocks.*.norm1.bias",
+   "coefficient": "eps_trained",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.norm1.bias|wd|width",
+   "param_or_knob": "blocks.*.norm1.bias",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.norm1.bias|wd|depth",
+   "param_or_knob": "blocks.*.norm1.bias",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.qkv.weight|init_std|width",
+   "param_or_knob": "blocks.*.attn.qkv.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "-3/4",
+   "blind": "-1/2",
+   "status": "DIFF"
+  },
+  {
+   "id": "blocks.*.attn.qkv.weight|init_std|depth",
+   "param_or_knob": "blocks.*.attn.qkv.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.qkv.weight|lr|width",
+   "param_or_knob": "blocks.*.attn.qkv.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "-1/4",
+   "blind": "-1/2",
+   "status": "DIFF"
+  },
+  {
+   "id": "blocks.*.attn.qkv.weight|lr|depth",
+   "param_or_knob": "blocks.*.attn.qkv.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.qkv.weight|eps_init|width",
+   "param_or_knob": "blocks.*.attn.qkv.weight",
+   "coefficient": "eps_init",
+   "axis": "width",
+   "engine": "1/4",
+   "blind": "0",
+   "status": "DIFF"
+  },
+  {
+   "id": "blocks.*.attn.qkv.weight|eps_init|depth",
+   "param_or_knob": "blocks.*.attn.qkv.weight",
+   "coefficient": "eps_init",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.qkv.weight|eps_trained|width",
+   "param_or_knob": "blocks.*.attn.qkv.weight",
+   "coefficient": "eps_trained",
+   "axis": "width",
+   "engine": "1/4",
+   "blind": "1/2",
+   "status": "DIFF"
+  },
+  {
+   "id": "blocks.*.attn.qkv.weight|eps_trained|depth",
+   "param_or_knob": "blocks.*.attn.qkv.weight",
+   "coefficient": "eps_trained",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.qkv.weight|wd|width",
+   "param_or_knob": "blocks.*.attn.qkv.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "1/4",
+   "blind": "0",
+   "status": "DIFF"
+  },
+  {
+   "id": "blocks.*.attn.qkv.weight|wd|depth",
+   "param_or_knob": "blocks.*.attn.qkv.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.qkv.bias|init_std|width",
+   "param_or_knob": "blocks.*.attn.qkv.bias",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.qkv.bias|init_std|depth",
+   "param_or_knob": "blocks.*.attn.qkv.bias",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.qkv.bias|lr|width",
+   "param_or_knob": "blocks.*.attn.qkv.bias",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "-1/4",
+   "blind": "-1/2",
+   "status": "DIFF"
+  },
+  {
+   "id": "blocks.*.attn.qkv.bias|lr|depth",
+   "param_or_knob": "blocks.*.attn.qkv.bias",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.qkv.bias|eps_init|width",
+   "param_or_knob": "blocks.*.attn.qkv.bias",
+   "coefficient": "eps_init",
+   "axis": "width",
+   "engine": "-5/4",
+   "blind": "-1",
+   "status": "DIFF"
+  },
+  {
+   "id": "blocks.*.attn.qkv.bias|eps_init|depth",
+   "param_or_knob": "blocks.*.attn.qkv.bias",
+   "coefficient": "eps_init",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.qkv.bias|eps_trained|width",
+   "param_or_knob": "blocks.*.attn.qkv.bias",
+   "coefficient": "eps_trained",
+   "axis": "width",
+   "engine": "-5/4",
+   "blind": "-1/2",
+   "status": "DIFF"
+  },
+  {
+   "id": "blocks.*.attn.qkv.bias|eps_trained|depth",
+   "param_or_knob": "blocks.*.attn.qkv.bias",
+   "coefficient": "eps_trained",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.qkv.bias|wd|width",
+   "param_or_knob": "blocks.*.attn.qkv.bias",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "1/4",
+   "blind": "1/2",
+   "status": "DIFF"
+  },
+  {
+   "id": "blocks.*.attn.qkv.bias|wd|depth",
+   "param_or_knob": "blocks.*.attn.qkv.bias",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.proj.weight|init_std|width",
+   "param_or_knob": "blocks.*.attn.proj.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "-1/4",
+   "blind": "-1/2",
+   "status": "DIFF"
+  },
+  {
+   "id": "blocks.*.attn.proj.weight|init_std|depth",
+   "param_or_knob": "blocks.*.attn.proj.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.proj.weight|lr|width",
+   "param_or_knob": "blocks.*.attn.proj.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "1/4",
+   "blind": "0",
+   "status": "DIFF"
+  },
+  {
+   "id": "blocks.*.attn.proj.weight|lr|depth",
+   "param_or_knob": "blocks.*.attn.proj.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.proj.weight|eps_init|width",
+   "param_or_knob": "blocks.*.attn.proj.weight",
+   "coefficient": "eps_init",
+   "axis": "width",
+   "engine": "-1/4",
+   "blind": "0",
+   "status": "DIFF"
+  },
+  {
+   "id": "blocks.*.attn.proj.weight|eps_init|depth",
+   "param_or_knob": "blocks.*.attn.proj.weight",
+   "coefficient": "eps_init",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.proj.weight|eps_trained|width",
+   "param_or_knob": "blocks.*.attn.proj.weight",
+   "coefficient": "eps_trained",
+   "axis": "width",
+   "engine": "-1/4",
+   "blind": "0",
+   "status": "DIFF"
+  },
+  {
+   "id": "blocks.*.attn.proj.weight|eps_trained|depth",
+   "param_or_knob": "blocks.*.attn.proj.weight",
+   "coefficient": "eps_trained",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.proj.weight|wd|width",
+   "param_or_knob": "blocks.*.attn.proj.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "-1/4",
+   "blind": "0",
+   "status": "DIFF"
+  },
+  {
+   "id": "blocks.*.attn.proj.weight|wd|depth",
+   "param_or_knob": "blocks.*.attn.proj.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.proj.bias|init_std|width",
+   "param_or_knob": "blocks.*.attn.proj.bias",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.proj.bias|init_std|depth",
+   "param_or_knob": "blocks.*.attn.proj.bias",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.proj.bias|lr|width",
+   "param_or_knob": "blocks.*.attn.proj.bias",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.proj.bias|lr|depth",
+   "param_or_knob": "blocks.*.attn.proj.bias",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.proj.bias|eps_init|width",
+   "param_or_knob": "blocks.*.attn.proj.bias",
+   "coefficient": "eps_init",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.proj.bias|eps_init|depth",
+   "param_or_knob": "blocks.*.attn.proj.bias",
+   "coefficient": "eps_init",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.proj.bias|eps_trained|width",
+   "param_or_knob": "blocks.*.attn.proj.bias",
+   "coefficient": "eps_trained",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.proj.bias|eps_trained|depth",
+   "param_or_knob": "blocks.*.attn.proj.bias",
+   "coefficient": "eps_trained",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.proj.bias|wd|width",
+   "param_or_knob": "blocks.*.attn.proj.bias",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.proj.bias|wd|depth",
+   "param_or_knob": "blocks.*.attn.proj.bias",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.ls1.gamma|init_std|width",
+   "param_or_knob": "blocks.*.ls1.gamma",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.ls1.gamma|init_std|depth",
+   "param_or_knob": "blocks.*.ls1.gamma",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.ls1.gamma|lr|width",
+   "param_or_knob": "blocks.*.ls1.gamma",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.ls1.gamma|lr|depth",
+   "param_or_knob": "blocks.*.ls1.gamma",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.ls1.gamma|eps_init|width",
+   "param_or_knob": "blocks.*.ls1.gamma",
+   "coefficient": "eps_init",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.ls1.gamma|eps_init|depth",
+   "param_or_knob": "blocks.*.ls1.gamma",
+   "coefficient": "eps_init",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.ls1.gamma|eps_trained|width",
+   "param_or_knob": "blocks.*.ls1.gamma",
+   "coefficient": "eps_trained",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.ls1.gamma|eps_trained|depth",
+   "param_or_knob": "blocks.*.ls1.gamma",
+   "coefficient": "eps_trained",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.ls1.gamma|wd|width",
+   "param_or_knob": "blocks.*.ls1.gamma",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.ls1.gamma|wd|depth",
+   "param_or_knob": "blocks.*.ls1.gamma",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.norm2.weight|init_std|width",
+   "param_or_knob": "blocks.*.norm2.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "const",
+   "blind": "const",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.norm2.weight|init_std|depth",
+   "param_or_knob": "blocks.*.norm2.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "const",
+   "blind": "const",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.norm2.weight|lr|width",
+   "param_or_knob": "blocks.*.norm2.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.norm2.weight|lr|depth",
+   "param_or_knob": "blocks.*.norm2.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.norm2.weight|eps_init|width",
+   "param_or_knob": "blocks.*.norm2.weight",
+   "coefficient": "eps_init",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.norm2.weight|eps_init|depth",
+   "param_or_knob": "blocks.*.norm2.weight",
+   "coefficient": "eps_init",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.norm2.weight|eps_trained|width",
+   "param_or_knob": "blocks.*.norm2.weight",
+   "coefficient": "eps_trained",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.norm2.weight|eps_trained|depth",
+   "param_or_knob": "blocks.*.norm2.weight",
+   "coefficient": "eps_trained",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.norm2.weight|wd|width",
+   "param_or_knob": "blocks.*.norm2.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.norm2.weight|wd|depth",
+   "param_or_knob": "blocks.*.norm2.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.norm2.bias|init_std|width",
+   "param_or_knob": "blocks.*.norm2.bias",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.norm2.bias|init_std|depth",
+   "param_or_knob": "blocks.*.norm2.bias",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.norm2.bias|lr|width",
+   "param_or_knob": "blocks.*.norm2.bias",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.norm2.bias|lr|depth",
+   "param_or_knob": "blocks.*.norm2.bias",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.norm2.bias|eps_init|width",
+   "param_or_knob": "blocks.*.norm2.bias",
+   "coefficient": "eps_init",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.norm2.bias|eps_init|depth",
+   "param_or_knob": "blocks.*.norm2.bias",
+   "coefficient": "eps_init",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.norm2.bias|eps_trained|width",
+   "param_or_knob": "blocks.*.norm2.bias",
+   "coefficient": "eps_trained",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.norm2.bias|eps_trained|depth",
+   "param_or_knob": "blocks.*.norm2.bias",
+   "coefficient": "eps_trained",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.norm2.bias|wd|width",
+   "param_or_knob": "blocks.*.norm2.bias",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.norm2.bias|wd|depth",
+   "param_or_knob": "blocks.*.norm2.bias",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.weight|init_std|width",
+   "param_or_knob": "blocks.*.mlp.fc1.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.weight|init_std|depth",
+   "param_or_knob": "blocks.*.mlp.fc1.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.weight|lr|width",
+   "param_or_knob": "blocks.*.mlp.fc1.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.weight|lr|depth",
+   "param_or_knob": "blocks.*.mlp.fc1.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.weight|eps_init|width",
+   "param_or_knob": "blocks.*.mlp.fc1.weight",
+   "coefficient": "eps_init",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.weight|eps_init|depth",
+   "param_or_knob": "blocks.*.mlp.fc1.weight",
+   "coefficient": "eps_init",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.weight|eps_trained|width",
+   "param_or_knob": "blocks.*.mlp.fc1.weight",
+   "coefficient": "eps_trained",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.weight|eps_trained|depth",
+   "param_or_knob": "blocks.*.mlp.fc1.weight",
+   "coefficient": "eps_trained",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.weight|wd|width",
+   "param_or_knob": "blocks.*.mlp.fc1.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.weight|wd|depth",
+   "param_or_knob": "blocks.*.mlp.fc1.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.bias|init_std|width",
+   "param_or_knob": "blocks.*.mlp.fc1.bias",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.bias|init_std|depth",
+   "param_or_knob": "blocks.*.mlp.fc1.bias",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.bias|lr|width",
+   "param_or_knob": "blocks.*.mlp.fc1.bias",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.bias|lr|depth",
+   "param_or_knob": "blocks.*.mlp.fc1.bias",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.bias|eps_init|width",
+   "param_or_knob": "blocks.*.mlp.fc1.bias",
+   "coefficient": "eps_init",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.bias|eps_init|depth",
+   "param_or_knob": "blocks.*.mlp.fc1.bias",
+   "coefficient": "eps_init",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.bias|eps_trained|width",
+   "param_or_knob": "blocks.*.mlp.fc1.bias",
+   "coefficient": "eps_trained",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.bias|eps_trained|depth",
+   "param_or_knob": "blocks.*.mlp.fc1.bias",
+   "coefficient": "eps_trained",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.bias|wd|width",
+   "param_or_knob": "blocks.*.mlp.fc1.bias",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.bias|wd|depth",
+   "param_or_knob": "blocks.*.mlp.fc1.bias",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.weight|init_std|width",
+   "param_or_knob": "blocks.*.mlp.fc2.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.weight|init_std|depth",
+   "param_or_knob": "blocks.*.mlp.fc2.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.weight|lr|width",
+   "param_or_knob": "blocks.*.mlp.fc2.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.weight|lr|depth",
+   "param_or_knob": "blocks.*.mlp.fc2.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.weight|eps_init|width",
+   "param_or_knob": "blocks.*.mlp.fc2.weight",
+   "coefficient": "eps_init",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.weight|eps_init|depth",
+   "param_or_knob": "blocks.*.mlp.fc2.weight",
+   "coefficient": "eps_init",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.weight|eps_trained|width",
+   "param_or_knob": "blocks.*.mlp.fc2.weight",
+   "coefficient": "eps_trained",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.weight|eps_trained|depth",
+   "param_or_knob": "blocks.*.mlp.fc2.weight",
+   "coefficient": "eps_trained",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.weight|wd|width",
+   "param_or_knob": "blocks.*.mlp.fc2.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.weight|wd|depth",
+   "param_or_knob": "blocks.*.mlp.fc2.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.bias|init_std|width",
+   "param_or_knob": "blocks.*.mlp.fc2.bias",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.bias|init_std|depth",
+   "param_or_knob": "blocks.*.mlp.fc2.bias",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.bias|lr|width",
+   "param_or_knob": "blocks.*.mlp.fc2.bias",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.bias|lr|depth",
+   "param_or_knob": "blocks.*.mlp.fc2.bias",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.bias|eps_init|width",
+   "param_or_knob": "blocks.*.mlp.fc2.bias",
+   "coefficient": "eps_init",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.bias|eps_init|depth",
+   "param_or_knob": "blocks.*.mlp.fc2.bias",
+   "coefficient": "eps_init",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.bias|eps_trained|width",
+   "param_or_knob": "blocks.*.mlp.fc2.bias",
+   "coefficient": "eps_trained",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.bias|eps_trained|depth",
+   "param_or_knob": "blocks.*.mlp.fc2.bias",
+   "coefficient": "eps_trained",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.bias|wd|width",
+   "param_or_knob": "blocks.*.mlp.fc2.bias",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.bias|wd|depth",
+   "param_or_knob": "blocks.*.mlp.fc2.bias",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.ls2.gamma|init_std|width",
+   "param_or_knob": "blocks.*.ls2.gamma",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.ls2.gamma|init_std|depth",
+   "param_or_knob": "blocks.*.ls2.gamma",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.ls2.gamma|lr|width",
+   "param_or_knob": "blocks.*.ls2.gamma",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.ls2.gamma|lr|depth",
+   "param_or_knob": "blocks.*.ls2.gamma",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.ls2.gamma|eps_init|width",
+   "param_or_knob": "blocks.*.ls2.gamma",
+   "coefficient": "eps_init",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.ls2.gamma|eps_init|depth",
+   "param_or_knob": "blocks.*.ls2.gamma",
+   "coefficient": "eps_init",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.ls2.gamma|eps_trained|width",
+   "param_or_knob": "blocks.*.ls2.gamma",
+   "coefficient": "eps_trained",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.ls2.gamma|eps_trained|depth",
+   "param_or_knob": "blocks.*.ls2.gamma",
+   "coefficient": "eps_trained",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.ls2.gamma|wd|width",
+   "param_or_knob": "blocks.*.ls2.gamma",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.ls2.gamma|wd|depth",
+   "param_or_knob": "blocks.*.ls2.gamma",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "norm.weight|init_std|width",
+   "param_or_knob": "norm.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "const",
+   "blind": "const",
+   "status": "AGREE"
+  },
+  {
+   "id": "norm.weight|init_std|depth",
+   "param_or_knob": "norm.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "const",
+   "blind": "const",
+   "status": "AGREE"
+  },
+  {
+   "id": "norm.weight|lr|width",
+   "param_or_knob": "norm.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "norm.weight|lr|depth",
+   "param_or_knob": "norm.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "norm.weight|eps_init|width",
+   "param_or_knob": "norm.weight",
+   "coefficient": "eps_init",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "norm.weight|eps_init|depth",
+   "param_or_knob": "norm.weight",
+   "coefficient": "eps_init",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "norm.weight|eps_trained|width",
+   "param_or_knob": "norm.weight",
+   "coefficient": "eps_trained",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "norm.weight|eps_trained|depth",
+   "param_or_knob": "norm.weight",
+   "coefficient": "eps_trained",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "norm.weight|wd|width",
+   "param_or_knob": "norm.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "norm.weight|wd|depth",
+   "param_or_knob": "norm.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "norm.bias|init_std|width",
+   "param_or_knob": "norm.bias",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "norm.bias|init_std|depth",
+   "param_or_knob": "norm.bias",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "norm.bias|lr|width",
+   "param_or_knob": "norm.bias",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "norm.bias|lr|depth",
+   "param_or_knob": "norm.bias",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "norm.bias|eps_init|width",
+   "param_or_knob": "norm.bias",
+   "coefficient": "eps_init",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "norm.bias|eps_init|depth",
+   "param_or_knob": "norm.bias",
+   "coefficient": "eps_init",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "norm.bias|eps_trained|width",
+   "param_or_knob": "norm.bias",
+   "coefficient": "eps_trained",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "norm.bias|eps_trained|depth",
+   "param_or_knob": "norm.bias",
+   "coefficient": "eps_trained",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "norm.bias|wd|width",
+   "param_or_knob": "norm.bias",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "norm.bias|wd|depth",
+   "param_or_knob": "norm.bias",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "head.weight|init_std|width",
+   "param_or_knob": "head.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "head.weight|init_std|depth",
+   "param_or_knob": "head.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "head.weight|lr|width",
+   "param_or_knob": "head.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "head.weight|lr|depth",
+   "param_or_knob": "head.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "head.weight|eps_init|width",
+   "param_or_knob": "head.weight",
+   "coefficient": "eps_init",
+   "axis": "width",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "head.weight|eps_init|depth",
+   "param_or_knob": "head.weight",
+   "coefficient": "eps_init",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "head.weight|eps_trained|width",
+   "param_or_knob": "head.weight",
+   "coefficient": "eps_trained",
+   "axis": "width",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "head.weight|eps_trained|depth",
+   "param_or_knob": "head.weight",
+   "coefficient": "eps_trained",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "head.weight|wd|width",
+   "param_or_knob": "head.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "head.weight|wd|depth",
+   "param_or_knob": "head.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "head.bias|init_std|width",
+   "param_or_knob": "head.bias",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "head.bias|init_std|depth",
+   "param_or_knob": "head.bias",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "head.bias|lr|width",
+   "param_or_knob": "head.bias",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "head.bias|lr|depth",
+   "param_or_knob": "head.bias",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "head.bias|eps_init|width",
+   "param_or_knob": "head.bias",
+   "coefficient": "eps_init",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "head.bias|eps_init|depth",
+   "param_or_knob": "head.bias",
+   "coefficient": "eps_init",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "head.bias|eps_trained|width",
+   "param_or_knob": "head.bias",
+   "coefficient": "eps_trained",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "head.bias|eps_trained|depth",
+   "param_or_knob": "head.bias",
+   "coefficient": "eps_trained",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "head.bias|wd|width",
+   "param_or_knob": "head.bias",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "head.bias|wd|depth",
+   "param_or_knob": "head.bias",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  }
+ ]
+}

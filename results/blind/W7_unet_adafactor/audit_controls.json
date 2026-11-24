@@ -1,0 +1,19 @@
+{
+ "controls": [
+  {
+   "id": "up.0.blocks.*.attn.q.weight:init_std:width",
+   "true": "-3/4",
+   "planted": "-5/4"
+  },
+  {
+   "id": "down.1.blocks.*.res.norm1.weight:lr:depth",
+   "true": "0",
+   "planted": "1/2"
+  },
+  {
+   "id": "out_norm.weight:eps_init:depth",
+   "true": "0",
+   "planted": "-1/2"
+  }
+ ]
+}

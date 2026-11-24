@@ -1,0 +1,19 @@
+{
+ "controls": [
+  {
+   "id": "blocks.*.mlp.fc1.weight:init_std:depth",
+   "true": "0",
+   "planted": "1/2"
+  },
+  {
+   "id": "blocks.*.attn.qkv.bias:lr:depth",
+   "true": "0",
+   "planted": "1/2"
+  },
+  {
+   "id": "norm.weight:eps_trained:width",
+   "true": "-1",
+   "planted": "-1/2"
+  }
+ ]
+}
