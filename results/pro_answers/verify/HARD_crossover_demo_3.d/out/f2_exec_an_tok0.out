@@ -1,0 +1,25 @@
+96 seeds, embedding lr offset +0 octaves, planted delta +-0.5, shared optimum -3.475
+  s0                                            -3.4755 (0.0128)
+  c                                             +0.1224 (0.0022)
+  c by the 3-point stencil at 0.25              +0.0713 (0.0130)
+  w 0.25 tok.weight                             +0.2995 (0.0259)
+  w 0.25 hid.weight                             +0.2355 (0.0254)
+  w 0.25 out.weight                             +0.3190 (0.0257)
+  sum w 0.25                                    +0.8540 (0.0497)
+  c by the 3-point stencil at 0.5               +0.0996 (0.0048)
+  w 0.5 tok.weight                              +0.3282 (0.0086)
+  w 0.5 hid.weight                              +0.2718 (0.0089)
+  w 0.5 out.weight                              +0.3279 (0.0090)
+  sum w 0.5                                     +0.9279 (0.0181)
+  direct tok.weight                             +0.3614 (0.0097)
+  gap tok.weight                                +0.0619 (0.0277)   z +2.2
+  gap at 1/2 tok.weight                         +0.0332 (0.0111)   z +3.0
+  direct hid.weight                             +0.2474 (0.0236)
+  gap hid.weight                                +0.0118 (0.0280)   z +0.4
+  gap at 1/2 hid.weight                         -0.0244 (0.0247)   z -1.0
+  direct out.weight                             +0.3284 (0.0193)
+  gap out.weight                                +0.0094 (0.0291)   z +0.3
+  gap at 1/2 out.weight                         +0.0005 (0.0206)   z +0.0
+  control: direct tok.weight - w 0.5 of hid.weight +0.0896 (0.0126)   z +7.1
+  control: direct hid.weight - w 0.5 of out.weight -0.0805 (0.0263)   z -3.1
+  control: direct out.weight - w 0.5 of tok.weight +0.0002 (0.0236)   z +0.0

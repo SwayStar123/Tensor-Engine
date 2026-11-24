@@ -1,0 +1,6 @@
+r 0.1 drift +0.0000: pass 1.000 (300/300), mean seeds 13.0, passes per look [114, 186, 0, 0], shown beyond tau at 40 seeds 0.000
+r 0.1 drift +0.0400: pass 1.000 (300/300), mean seeds 17.0, passes per look [8, 248, 43, 1], shown beyond tau at 40 seeds 0.000
+r 0.1 drift +0.0625: pass 0.860 (258/300), mean seeds 32.8, passes per look [0, 18, 108, 132], shown beyond tau at 40 seeds 0.000
+r 0.1 drift +0.0833: pass 0.003 (1/300), mean seeds 39.9, passes per look [0, 0, 1, 0], shown beyond tau at 40 seeds 0.000
+r 0.1 drift +0.1000: pass 0.000 (0/300), mean seeds 40.0, passes per look [0, 0, 0, 0], shown beyond tau at 40 seeds 0.007
+r 0.1 drift +0.2500: pass 0.000 (0/300), mean seeds 40.0, passes per look [0, 0, 0, 0], shown beyond tau at 40 seeds 1.000

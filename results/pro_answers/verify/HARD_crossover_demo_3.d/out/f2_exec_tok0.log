@@ -1,0 +1,9 @@
+param       shape     multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+----------  --------  ----------  --------  ----  ----  --  -------  -------
+tok.weight  n8 x f64  1           1         1     n^-1  1   1        1
+hid.weight  n8 x n8   1           n^(-1/2)  n^-1  n^-1  n   1        1
+out.weight  f8 x n8   1           n^-1      n^-1  1     n   1        1
+shared optimum -3.475; seed-mean curve [0.543, 0.4429, 0.359, 0.2909, 0.2397, 0.2028, 0.1795, 0.1676, 0.1642, 0.1657, 0.1734, 0.1888, 0.2107]
+tok.weight done
+hid.weight done
+out.weight done

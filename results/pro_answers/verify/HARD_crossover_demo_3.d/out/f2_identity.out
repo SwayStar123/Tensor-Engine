@@ -1,0 +1,16 @@
+A  identity on random non-quadratic F (4 groups): max over 6 draws and 5 directions of |shift + w.delta| / eps^2
+   eps 0.2: 0.058, eps 0.1: 0.061, eps 0.05: 0.063, eps 0.025: 0.063  (flat in eps: second order)
+   relative miss at eps 0.025, median over the 30: diagonal share 0.0582, gradient share 0.1333, identity 0.0002
+   T2.3: H = [[1, -2], [-2, 5]], eigenvalues [0.172 5.828], w = [-0.5  1.5]
+B  the pair: group 0's step-1 statistics at a common lr, then weights at each network's own optimum
+   A: gain 1.47091, own curvature 0.57188, own noise 0.06045, gain share 0.3253, row share 0.0764, L0 2.9487
+      s* -2.2559, c 0.01305, (H1)_0 0.00149, w_0 0.1143; direct shift per unit delta: 0.1121 (delta +0.01), 0.1385 (delta -0.1), 0.0947 (delta +0.1), 0.0559 (delta +0.5)
+   B: gain 1.47091, own curvature 0.57188, own noise 0.06045, gain share 0.3253, row share 0.0765, L0 2.9487
+      s* -2.7450, c 0.02094, (H1)_0 0.01726, w_0 0.8243; direct shift per unit delta: 0.8244 (delta +0.01), 0.8230 (delta -0.1), 0.8252 (delta +0.1), 0.8212 (delta +0.5)
+   where the gap is: group 0's own mode curvature (its share of the mode's rate times the mode's curvature, a function of the shared lr alone, identical in A and B) at s*_A 0.00149 = (H1)_0 of A, at s*_B 0.01726 = (H1)_0 of B; control at one common lr: 0.00556 / 0.00556
+C  four-run estimator (H1)_g = [L++ - L+- - L-+ + L--]/(4ab), w = (H1)_g / c
+   stencil bias on the pair (no noise): w_0 at a = b = 1/8, 1/4, 1/2, 1, with c exact [c by the same step's 3-point stencil]
+      A: 0.132 [0.132], 0.192 [0.188], 0.493 [0.456], 1.998 [1.397]
+      B: 0.875 [0.862], 1.024 [0.964], 1.564 [1.255], 2.941 [1.535]
+   quadratic, w = 0.17, r = 0.1, a = b = 0.5: mean 0.1701, per-seed sd 0.0500 (r/(8ab) = 0.0500); seeds for 2 se <= 0.17: 1, for se <= 0.05: 1
+   quadratic, w = 0.17, r = 0.3, a = b = 0.5: mean 0.1699, per-seed sd 0.1498 (r/(8ab) = 0.1500); seeds for 2 se <= 0.17: 4, for se <= 0.05: 9
