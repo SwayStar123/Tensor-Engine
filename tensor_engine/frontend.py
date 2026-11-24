@@ -864,8 +864,8 @@ class Traced:
         registered = {prefix: tuple(name for name, _ in isolated.get_submodule(prefix).named_children()
                                     if name not in self.stack_outside[prefix]) for prefix in self.stacks}
         fold = check(self.forward.entries, target, streams, registered, refuse)
-        try:
-            with _fixed_rng(0), torch.inference_mode(False), torch.enable_grad():
+        try:       # the folds draw their own selections, outside any caller's chooser (e.g. `validate.HeldSelection`)
+            with _fixed_rng(0), torch.inference_mode(False), torch.enable_grad(), ops.selection_chooser(None):
                 self._check_folds(isolated, gm, inputs, target, fold, scale)
         except FrontendError as error:
             refuse(str(error))
@@ -3377,14 +3377,6 @@ class _Builder:
         self.traced.base_sizes[name] = sizes[0]
         return d
 
-    def default_eps(self, node) -> float:
-        """torch's default epsilon for ``node``'s dtype, the same in every build."""
-        values = {torch.finfo(record[node.name].dtype).eps for record in self.records}
-        if len(values) != 1:
-            raise FrontendError(f"{self.current_node}: the default epsilon differs between builds ({sorted(values)}): "
-                                f"{node.name} has another dtype")
-        return values.pop()
-
     def factor(self, *values: float) -> Mono:
         return Mono.from_dict(self.exponents(values))
 
@@ -4760,7 +4752,7 @@ class _Builder:
         eps = mod.eps
         default_eps = eps is None
         if default_eps:
-            eps = self.default_eps(n)
+            eps = torch.finfo(self.records[0][n.name].dtype).eps
         if batch_norm and not uses_batch_statistics:
             y = self.g.gain(x.tensor, n.name + "_gain", gain_dims, param_name=name) if affine else x.tensor
         else:
@@ -5386,7 +5378,7 @@ class _Builder:
             eps = eps_values[0]
             default_eps = eps is None
             input_node = n1.args[0]
-            eps = self.default_eps(input_node) if default_eps else float(eps)
+            eps = torch.finfo(self.records[0][input_node.name].dtype).eps if default_eps else float(eps)
             constant_gain = 1.0
             if isinstance(weight, Value) and weight.kind == "const":
                 gains = [record[weight_node.name] for record in self.records]
