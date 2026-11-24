@@ -1,0 +1,97 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+testpaths: tests
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [2831 items]
+
+........................................................................ [  2%]
+........................................................................ [  5%]
+........................................................................ [  7%]
+........................................................................ [ 10%]
+........................................................................ [ 12%]
+........................................................................ [ 15%]
+........................................................................ [ 17%]
+........................................................................ [ 20%]
+.....................x.................................................. [ 22%]
+........................................................................ [ 25%]
+...................................................x.................... [ 27%]
+........................................................................ [ 30%]
+........................................................................ [ 33%]
+........................................................................ [ 35%]
+........................................................................ [ 38%]
+........................................................................ [ 40%]
+........................................................................ [ 43%]
+........................................................................ [ 45%]
+........................................................................ [ 48%]
+........................................................................ [ 50%]
+........................................................................ [ 53%]
+........................................................................ [ 55%]
+F....................................................................... [ 58%]
+........................................................................ [ 61%]
+........................................................................ [ 63%]
+........................................................................ [ 66%]
+........................................................................ [ 68%]
+........................................................................ [ 71%]
+........................................................................ [ 73%]
+........................................................................ [ 76%]
+........................................................................ [ 78%]
+........................................................................ [ 81%]
+........................................................................ [ 83%]
+........................................................................ [ 86%]
+........................................................................ [ 89%]
+........................................................................ [ 91%]
+........................................................................ [ 94%]
+........................................................................ [ 96%]
+........................................................................ [ 99%]
+.......................                                                  [100%]--write-file-times: unexpected failures ['tests/test_tp_review_regressions.py::test_limit_parameter_map_runs_forward_backward_and_update'], timing and memory tables not written
+
+=================================== FAILURES ===================================
+__________ test_limit_parameter_map_runs_forward_backward_and_update ___________
+[gw2] linux -- Python 3.13.18 /usr/local/bin/python
+
+    def test_limit_parameter_map_runs_forward_backward_and_update():
+        graph = Graph()
+        d = graph.dim("d")
+        output = graph.gain(graph.input("x", d, encoding="dense"), "gain", (d,))
+        op = output.producer
+        op.attrs["parameter_map"] = ParameterMap(1.0, 2.0, lambda value: value.square())
+        graph.loss(output)
+        derivation = derive_for(graph, SGD)
+        model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD,
+                           {"d": 3}, base_lr=0.1, virtual=8, sample=16)
+        parameter = model.params["gain__0"]
+        parameter.value = model.param_init["gain__0"] = Series.of(torch.full((3,), 4.0, dtype=torch.float64))
+        x = torch.tensor([[[1.0, 2.0, 3.0]]], dtype=torch.float64)
+        values = model.forward(torch.zeros(1, 1, dtype=torch.long), inputs={"x": x})
+        torch.testing.assert_close(values[("gain", 0)].value.coef(0), 16 * x)
+        model.backward(torch.zeros(1, 1, dtype=torch.long))
+        upstream = torch.softmax(16 * x, -1)
+        upstream[..., 0] -= 1
+        expected_gradient = (upstream * x * 8).reshape(-1)
+>       torch.testing.assert_close(parameter.grad.coef(0), expected_gradient)
+                                   ^^^^^^^^^^^^^^^^^^^
+E       AttributeError: 'NoneType' object has no attribute 'coef'
+
+tests/test_tp_review_regressions.py:66: AttributeError
+=============================== warnings summary ===============================
+tests/test_tp_primitives.py::test_group_softmax_joint_series_values_and_vjp[False-0]
+tests/test_delta_mixers_gate.py::test_the_cuts_reading_of_the_bottleneck_input_saturates_the_limit
+tests/test_tp_review_regressions.py::test_radial_normalizer_backward_keeps_the_later_matrix_dependency
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+tests/test_tp_primitives.py::test_group_softmax_joint_series_values_and_vjp[False-0]
+  /home/user/Tensor-Engine/tests/test_tp_primitives.py:207: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+  Consider using tensor.detach() first. (Triggered internally at /__w/pytorch/pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:820.)
+    errors.append(max(float((series_at(out.value, ratio) - expected).abs().max()),
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 0
+=========================== short test summary info ============================
+FAILED tests/test_tp_review_regressions.py::test_limit_parameter_map_runs_forward_backward_and_update
+====== 1 failed, 2828 passed, 2 xfailed, 4 warnings in 1223.97s (0:20:23) ======
