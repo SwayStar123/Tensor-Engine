@@ -1,4 +1,7 @@
 # Done
+- **Fuzz gates judge crossover rows beyond their derived range (2026-11-24).** A row crossovers reach is tested past the
+  range their dropped terms add to its slope on the gate's grid (`crossover.slope_shift`); known-miss runs leave both
+  halves (`gate.null`); held-out seeds from 48. Understate (0.08, 0.09), mismatch 0.14 (findings 2026-11-24).
 - **Polar router rows (V4.1 router lead, 2026-11-19).** A flat update on a route's router use is read on the selected
   members at sqrt(N / k) times its all-row gain (`SELECTED_RMS`, Lean), so Muon / Dual / V4.1's own optimizer no longer
   refuse a router whose use carries the selection, nor flat parameters upstream of it; a flat use whose logits have
