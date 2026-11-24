@@ -2065,4 +2065,4 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **V4.1 replica causality (2026-11-20).** The decoder indexer's top-k could select future positions (blind test P156); masked at every ratio, every frontier replica and release executor checked causal.
 - **Rank reading in the limit (2026-11-20, P157 bug class 1):** `rank="auto"` reads min(R, b_in, b_out) as its limit's
   term, the finite-size side reported as an "above" crossover; Llama wk / wv Shampoo eps L^-2 (was n^-1 L^-2).
-- **Blind wave 7 eps classes (2026-11-24).** Eps at init now reads cancelling backward paths' sum (`entrywise_cones`: VAE KL), SOAP's fused-matrix share (`Rotated.row_blocks`) and the unread positions' depth sum (`solve.position_reads`: ViT class-token read); 21 cells, each repro a regression test.
+- **Blind wave 7 eps classes (2026-11-24).** Eps at init now reads cancelling backward paths' sum (`entrywise_cones`: VAE KL), SOAP's fused-matrix share (`Rotated.row_blocks`) and the unread positions' depth sum (`solve.position_reads`: ViT class-token read); 20 of 21 cells, each repro a regression test.

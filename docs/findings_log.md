@@ -5,8 +5,8 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-11-24 — Blind wave 7's eps classes: cancelling paths, SOAP's fused share, pre-stack depth
 
-All 21 new engine losses of wave 7 (`cl-blind-w7`, `results/blind/W7_findings/`) were eps cells; each class is fixed
-and its repro is a regression test.
+All 21 new engine losses of wave 7 (`cl-blind-w7`, `results/blind/W7_findings/`) were eps cells; 20 move to the
+measured value, each class's repro is a regression test, and no other coefficient of the 13 frozen cases moves.
 - **N1 (vae, 12 cells).** A tensor's gradient was the max over its consumers' contributions, so a small-init head whose
   two loss paths cancel at u = 0 (the KL's 1 + u − e^u) read Θ(1) at init where the sum is ~u: eps n^-1 on the encoder
   body, measured n^-3/2. The entrywise ops after a vanishing tensor (`entrywise_cones`) now send it Σ_e φ_e'(u) g_e,
@@ -16,12 +16,14 @@ and its repro is a regression test.
 - **N2 (vit_ls_soap, 2 cells).** `Rotated` declared no row-block share, so `solve.eps_readings` sized SOAP's fused qkv
   eps on its query rows (n^-1/4); two-sided unblocked SOAP's step is G h(GᵀG) under `EIGENBASIS_DIAGONAL_GRADIENT`
   (`RowBlocks.SPANNED`), its eps the whole matrix's: n^1/4 (measured +0.29).
-- **N3 (three ViT cases, 7 cells).** Every position of a tensor carried one gradient scale, so with a class-token
+- **N3 (three ViT cases, 6 of 7 cells).** Every position of a tensor carried one gradient scale, so with a class-token
   read the patch embedding inherited the stream's identity-path L^0, though only the L branch reads (1/L each,
   independent at init) reach the positions the loss does not read: L^-1/2. The sweep now tracks the positions the loss
   reads through no branch (`Primitive.read_positions`, `solve.position_reads`) and sweeps the gradient at the others
   (branch reads summed over the blocks at `_depth_sums`' coherence). `patch_embed.*` eps L^-1/2 (Shampoo's matrix
-  L^-1, measured −1.02); the trained reading, a mean read and `cls_token` stay L^0.
+  L^-1, measured −1.02); the trained reading, a mean read and `cls_token` stay L^0. Open: Shampoo's `pos_embed`
+  (L^0, measured L^-1 below its top Gram eigenvalue): its read row 0 sets the top, the unread rows the rest, a
+  spectrum `FLAT_GRADIENT_SPECTRUM` does not cover; Muon's and SOAP's same cell agreed at L^0.
 No derivation golden shard, generator or execution golden moves: the grid has none of these structures.
 
 ## 2026-11-22 — The fuzzer's two-sided band re-pinned to the calibrated 0.18; on train v43 both bands re-select far wider
