@@ -63,6 +63,7 @@ from ..parameterization import rule_for
 from ..physical_layout import expanded
 from ..primitives import of
 from ..primitives.base import weight_std
+from ..primitives.linear import executes_plain_linear
 from ..provenance import source
 from ..sde import Undetermined
 from ..torch_model import AxisRatios, Shape
@@ -114,6 +115,38 @@ def transform_of(optimizer, param, geometry, momentum: float | None = None) -> T
     transform = with_settings(optimizer.transform_for(param, geometry), momentum=momentum)
     transform.limit_rule()
     return transform
+
+
+def lookup_dims(graph: Graph, optimizer) -> frozenset[str]:
+    """The id dims a run holds at the ids its batches present exactly in law (`LimitModel`'s ``present_ids``): the
+    dim of a one-dim id-encoded input that no other tensor carries, read only by plain linear lookups of parameters
+    that no other op uses, each contracting it (stored as it is read, or under a map that only permutes axes), drawn
+    i.i.d. along it (the executor's Gaussian draw of an untraced or
+    "normal" base, or a constant) and stepped entrywise (`Transform.entrywise`, not weight-relative). An id no batch
+    holds then reads a column that never enters the loss, and its zero gradient steps it by zero."""
+    geometry = param_geometry(graph)
+    found = set()
+    for t in graph.tensors.values():
+        if t.producer is not None or not ops.ENCODINGS[t.encoding].from_ids or len(t.dims) != 1:
+            continue
+        (d,) = t.dims
+        params = [p for p in graph.params.values() if d in p.shape]
+        users = [op for op in graph.ops if op.param in params or any(d in x.dims for x in (*op.inputs, op.output))]
+        if any(x is not t and d in x.dims for x in graph.tensors.values()) or not params:
+            continue
+        if all(op.param is not None and executes_plain_linear(op) and op.inputs == (t,) and d in op.param.in_dims
+               and d not in op.param.out_dims and _permutes(op.attrs.get("parameter_map")) for op in users) and all(
+                not p.group_dims and p.init_law in (None, "normal", "const")
+                and (transform := optimizer.transform_for(p, geometry[p.name])).entrywise
+                and not transform.weight_relative for p in params):
+            found.add(d.name)
+    return frozenset(found)
+
+
+def _permutes(parameter_map) -> bool:
+    """Whether a `frontend.ParameterMap` (None: none) keeps values and only permutes the stored axes."""
+    return parameter_map is None or not parameter_map.value_changing and sorted(parameter_map.axes) == list(
+        range(len(parameter_map.storage_shape)))
 
 
 def _takes(transform: Transform | None, setting: str) -> bool:
@@ -371,7 +404,10 @@ class LimitModel:
     fixed arrays may only vary along fixed axes. Families share the features' ordered virtual coordinates.
     ``base_std``: per-parameter base init stds (`GraphModel`'s). ``base_weight_decay``: the base of each rule's
     decoupled decay, run as `EngineOptimizer` runs it (theta <- theta (1 - lr wd), then the update; `Hyper.decay`) on
-    the first update (`LATER_DECAY`); a rule coupling it into the gradient refuses (`COUPLED_DECAY`)."""
+    the first update (`LATER_DECAY`); a rule coupling it into the gradient refuses (`COUPLED_DECAY`). ``present_ids``:
+    the sorted ids every batch the run reads draws from; the id dims `lookup_dims` admits are held at them alone, each
+    id's column drawn from its own stream (`_draw_ids`: two runs at one seed draw an id alike), and `forward` maps its
+    tokens to them."""
 
     VIRTUAL, SAMPLE = 64, 1024      # the defaults of ``virtual`` and ``sample``
 
@@ -380,13 +416,17 @@ class LimitModel:
                  betas=(0.9, 0.99), momentum: float | None = None, virtual: int = VIRTUAL, sample: int = SAMPLE,
                  seed: int = 0, dtype=torch.float64, fluctuations: bool = True, training: bool = True,
                  test_updates: bool = False, buffers: dict | None = None, window: Fraction = WINDOW,
-                 base_std: dict | None = None, base_weight_decay: float = 0.0):
+                 base_std: dict | None = None, base_weight_decay: float = 0.0, present_ids: torch.Tensor | None = None):
         if any(p.ball is not None for p in graph.params.values()):
             raise LimitRefusal("a parameter with a norm ball: the limit does not execute the forward-time "
                                "renormalisation")
         graph, base = split(graph, base)        # one dim per index space: the layout reads dims by name
         self.graph, self.rules, self.optimizer = graph, rules, optimizer
-        self.layout = Layout(graph, base, virtual)
+        self.present_ids = present_ids
+        self.compacted = frozenset() if present_ids is None else lookup_dims(graph, optimizer)
+        if present_ids is not None and not bool((present_ids[1:] > present_ids[:-1]).all()):
+            raise ValueError("present_ids must be sorted and distinct")
+        self.layout = Layout(graph, base, virtual, {d: len(present_ids) for d in self.compacted})
         self.resolution = Resolution()          # the run's null tests, of the tape's sums and the update rules' (`nulltest`)
         self.update_resolution = self.resolution if test_updates else None
         self.ratios = {k: float(v) for k, v in (ratios or {}).items() if k != "width"}
@@ -522,8 +562,8 @@ class LimitModel:
         if init is None:
             return Node.leaf(Series(), axes, shape, key)
         seed = int(torch.randint(0, 2 ** 62, (1,), generator=self.stream(f"param {key}")))
-        value = self._draw(op, shape, init.coef, seed)
-        random = not torch.equal(value, self._draw(op, shape, init.coef, seed + 1))    # in the executor's dtype
+        value = self._draw_ids(op, shape, axes, init.coef, seed)
+        random = not torch.equal(value, self._draw_ids(op, shape, axes, init.coef, seed + 1))   # the executor's dtype
         value = value.to(self.dtype)
         if not bool(torch.any(value != 0)):
             return Node.leaf(Series(), axes, shape, key)
@@ -552,6 +592,16 @@ class LimitModel:
         for k in fixed:
             index = index * shape[k] + torch.arange(shape[k]).reshape([shape[k] if j == k else 1 for j in range(len(shape))])
         return Slices(value, index, count, tuple(axes[k] for k in fixed))
+
+    def _draw_ids(self, op: Op, shape: tuple, axes: tuple, scale: float, seed: int) -> torch.Tensor:
+        """`_draw`, or along a compacted id dim (`lookup_dims`) one column per present id, each at its own seed."""
+        k = next((k for k, a in enumerate(axes) if isinstance(a, Dim) and a.name in self.compacted), None)
+        if k is None:
+            return self._draw(op, shape, scale, seed)
+        column = (*shape[:k], 1, *shape[k + 1:])
+        return torch.cat([self._draw(op, column, scale, int(torch.randint(0, 2 ** 62, (1,),
+                                                                           generator=keyed(seed, f"id {int(i)}"))))
+                          for i in self.present_ids], k)
 
     def _draw(self, op: Op, shape: tuple, scale: float, seed: int) -> torch.Tensor:
         """The parameter's init as the executor draws it (`Primitive.init`), at the virtual shape."""
@@ -605,7 +655,8 @@ class LimitModel:
                 build = ops.ENCODINGS[t.encoding].build
                 if build is None:
                     raise ValueError(f"input {t.name!r} is {t.encoding}: pass it as inputs={{{t.name!r}: tensor}}")
-                x = build(tokens, self.layout.base[t.dims[0].name])
+                x = build(self._present(tokens) if t.dims[0].name in self.compacted else tokens,
+                          self.layout.vsize(t.dims[0]))
             x = x.to(self.dtype)
             self._runtime_shapes[t.name] = tuple(x.shape)
             axes = self.act_axes(t)
@@ -630,6 +681,13 @@ class LimitModel:
             else:
                 self._run(op, values, 0, None)
         return values
+
+    def _present(self, tokens: torch.Tensor) -> torch.Tensor:
+        """``tokens`` as positions in ``present_ids``; refused for an id outside them."""
+        index = torch.searchsorted(self.present_ids, tokens).clamp(max=len(self.present_ids) - 1)
+        if not bool((self.present_ids[index] == tokens).all()):
+            raise ValueError("a token outside present_ids")
+        return index
 
     def _on_init_batch(self) -> bool:
         """Whether this pass reads the init pass's batch: only there is an output its init value plus a change."""
@@ -732,7 +790,7 @@ class LimitModel:
             raise LimitRefusal(f"parameter_map_coordinate_provenance: {op.param.name!r} drops growing storage "
                                "axes without a certificate distinguishing selection from summation")
         fn = parameter_map.apply
-        degree, odd = symmetry(fn, value.shape, self.dtype)
+        degree, odd = (1, True) if _permutes(parameter_map) else symmetry(fn, value.shape, self.dtype)    # linear
         return self.tape.smooth(fn, [value], [degree], axes, odd=odd,
                                 name=f"{key}.map")     # `compare._floor` reads the parameter off the key
 

@@ -47,6 +47,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - d-init as registered does not run on Llama → DeepSeek; deep models lose per-layer matching; PROTOCOL arm (d) /
     d-init edit confirmed for now (re-registers once exact κ lands).
   - The demo arm (d) needs a per-group lr field in the runner.
+  - Arm (d)'s export at the proxy (known miss, #430): the id table now runs at the batches' ids (`lookup_dims`), but
+    `GaussianMatrix._apply_unit` eigendecomposes an m x m residual per grown-matrix product, m = 16384 probe rows
+    (2.1 GB; 43 s at m = 8192 on 4 cores, cubic): ~5 h per forward/backward of one run at any V. Open: a conditioning
+    that is not cubic in the rows, or an owner decision on the operating point.
   - Read at the mean, stated: a stream sum's row law (the final norm gain's κ 0.41 of measured)
     (`NORM_STATISTIC_AT_MEAN`); `grouped_block` rms over-read.
   - Closed form only: sigmoid -> LayerNorm (eps 3 or .3) -> readout predicts the readout 2.7x (Adam) / 7x (SGD)

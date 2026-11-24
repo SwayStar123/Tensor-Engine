@@ -115,10 +115,11 @@ def _segments(before, after, base: dict) -> list[tuple[list[Dim], list[Dim]]]:
 class Layout:
     """Base and virtual sizes of a graph's dims. ``virtual``: particles per unit of base size of a
     width-growing dim (a virtual width ratio). A growing dim's base size is any positive real (its size is base * r, so
-    two growing dims may have an irrational ratio); a fixed dim's is its integer size."""
+    two growing dims may have an irrational ratio); a fixed dim's is its integer size, held physically at
+    ``physical``'s size where given (an id dim at its batches' ids, `program.lookup_dims`)."""
 
-    def __init__(self, graph: Graph, base: dict, virtual: int):
-        self.graph, self.base, self.virtual = graph, dict(base), virtual
+    def __init__(self, graph: Graph, base: dict, virtual: int, physical: dict | None = None):
+        self.graph, self.base, self.virtual, self.physical = graph, dict(base), virtual, dict(physical or {})
         self.sources: dict[str, frozenset[str]] = {}    # parity source -> the growing dims its random entries vary along
         self.derived: dict[str, tuple[str, frozenset[str]]] = {}    # derived key (`collapsed`) -> (its source, dims)
         self.views: dict[str, tuple[str, frozenset[str]]] = {}      # view key (`regrouped`) -> (its source, dims)
@@ -325,7 +326,9 @@ class Layout:
                                "correlation of a CLT fluctuation with its own summands is not represented")
 
     def vsize(self, d: Dim) -> int:
-        return round(self.base[d.name] * self.virtual) if self.grows(d) else self.base[d.name]
+        if self.grows(d):
+            return round(self.base[d.name] * self.virtual)
+        return self.physical.get(d.name, self.base[d.name])
 
     def shape(self, axes, batch: int, positions: int) -> tuple:
         sizes = {"B": batch, "P": positions, "K": positions}
