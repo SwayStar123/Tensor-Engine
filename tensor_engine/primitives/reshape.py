@@ -17,8 +17,8 @@ from ..lipschitz import UNIT_BOUND, Bound, OpBound, const, extent, feature_axes,
 from ..overlap import Carry, Role
 from ..physical_layout import PhysicalLayout, expanded, factors
 from ..rulelang import DX, G, X, Fail, If, Le, Var, claim, present
-from .base import (KEPT, MAPS, MOVES_COORDINATES, POSITION, POSITION_WISE, Dependence, PositionMap, Primitive, Sums,
-                   Tail, UnsupportedFirstStepError, own_first, passes, rescaled)
+from .base import (KEPT, MAPS, MOVES_COORDINATES, POSITION, POSITION_WISE, UNKNOWN_POSITIONS, Dependence, PositionMap,
+                   Primitive, Sums, Tail, UnsupportedFirstStepError, own_first, passes, rescaled)
 from .dependence import Gather
 
 OUTPUT_SIZE, INPUT_SIZE = Var("output_size"), Var("input_size")
@@ -118,11 +118,11 @@ def _positions_from_positions(op) -> bool:
 
 def _position_extent(t: Tensor):
     """``t``'s position count (axis 1) as a count expression: a graph input's, a positions concat's recorded sum,
-    through position-wise ops of one input or a stream's update (its stream input's count); None where not recorded
-    (another op's inputs may broadcast, its first not carrying the count)."""
+    through position-wise ops of one input; None where not recorded (an op of several may broadcast one against
+    another, a residual's stream against its branch)."""
     from . import of
-    while t.producer is not None and of(t.producer).position_map(t.producer).rows is not None and (
-            len(t.producer.inputs) == 1 or of(t.producer).stream_role is not None):
+    while t.producer is not None and of(t.producer).position_map(t.producer).rows is not None and len(
+            t.producer.inputs) == 1:
         t = t.producer.inputs[0]
     if t.producer is None:
         return ("input", t.name, 1)
@@ -195,12 +195,16 @@ class Reshape(Gather, Primitive):
 
     def read_positions(self, op, read):
         # a selection on the position axis (1): an integer removes the axis (its output is read wherever it is read), a
-        # slice keeps the positions it picks
+        # slice keeps the positions it picks; one not placed exactly is undetermined
         selected = op.attrs.get("position_index")      # (axis, index), or a slice of every axis
         axis, index = selected if isinstance(selected, tuple) and len(selected) == 2 else (None, None)
-        picked = selected_positions(index) if axis == 1 else None
-        if picked is None:
+        if axis != 1:
             return super().read_positions(op, read)
+        picked = selected_positions(index)
+        if index == slice(None) or index == slice(0, None):        # the whole axis, unmoved
+            return [read]
+        if picked is None or read is UNKNOWN_POSITIONS:
+            return [UNKNOWN_POSITIONS]
         if not isinstance(index, slice):
             return [frozenset(picked) if read is None or read else frozenset()]
         if read is None:        # every kept position: clamped to an exact extent, else listed only within the least
@@ -213,9 +217,9 @@ class Reshape(Gather, Primitive):
             least = 0 if extent is None else least_count(extent)
             if not picked or -least <= picked[0] and picked[-1] < least:
                 return [frozenset(picked)]
-            return super().read_positions(op, read)
+            return [UNKNOWN_POSITIONS]
         if any(k < 0 for k in read) or (picked and picked[0] < 0):    # a slice clamped to the extent shifts these
-            return super().read_positions(op, read)
+            return [UNKNOWN_POSITIONS]
         return [frozenset(picked[k] for k in read if k < len(picked))]
 
     def position_map(self, op):

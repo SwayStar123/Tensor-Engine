@@ -411,6 +411,10 @@ def per_entry_support(op: Op, declared: frozenset[str] = frozenset()) -> str | N
     return "full" if set(op.attrs) <= known and not op.param.group_dims else None
 
 
+# a read set not determined (`Primitive.read_positions`): any subset of the positions, possibly none
+UNKNOWN_POSITIONS = type("UnknownPositions", (), {"__repr__": lambda self: "UNKNOWN_POSITIONS"})()
+
+
 class Primitive:
     kind: str = ""                          # the `Op.kind` it handles
     claims: tuple[str, ...] = ()            # names of the claims its module holds or its rules name (`CLAIMS_USED`)
@@ -448,11 +452,14 @@ class Primitive:
         count of a tensor with no recorded layout its changes: `validate._lead_entries`). Default: none known."""
         return PositionMap()
 
-    def read_positions(self, op: Op, read: frozenset[int] | None) -> list[frozenset[int] | None]:
-        """Per input, the positions (indices on the position axis, a negative one from the end; None: every one, or not
-        determined) whose values reach the output's positions ``read`` (`solve.position_reads`). Default: the same ones
-        where the op is position-wise (`PositionMap.rows`), else every one."""
-        return [read if self.position_map(op).rows is not None else None] * len(op.inputs)
+    def read_positions(self, op: Op, read):
+        """Per input, the positions whose values reach the output's positions ``read`` (`solve.position_reads`): a
+        frozenset (indices on the position axis, a negative one from the end), None (every one) or `UNKNOWN_POSITIONS`.
+        Default: the same ones where the op is position-wise (`PositionMap.rows`), else every one (an undetermined
+        subset of none where those are undetermined)."""
+        if self.position_map(op).rows is not None:
+            return [read] * len(op.inputs)
+        return [UNKNOWN_POSITIONS if read is UNKNOWN_POSITIONS else None] * len(op.inputs)
 
     def position_count(self, op: Op, counts: list):
         """The output's position count per example from the inputs' (`counts.position_counts`). Default: theirs

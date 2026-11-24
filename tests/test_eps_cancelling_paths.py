@@ -69,12 +69,34 @@ def test_eps_sits_at_the_executed_init_gradient(loss):
         assert abs(measured - float(r.eps.get("width"))) <= TOLERANCE, (name, r.eps, measured)
 
 
-class PositionRead(nn.Module):
-    """u - tanh(u) on every position of a small-init head, the loss reading position 0 only: the sweep reads u's
-    unread positions apart, so its cone keeps the paths' max, an upper bound it states."""
+def engine_and_measured(build, shape, layout, names):
+    """The derivation of ``build(width)`` and, per parameter of ``names``, its derived eps width exponent and its
+    executed init gradient's width slope (at the derived inits)."""
+    traced = trace(build, lambda model: (torch.randn(8, *shape[1:]),), None, {"x": layout},
+                   axes={"width": (BASE, 2 * BASE)})
+    d = derive_for(traced.graph, ADAM)
+    rules = parameterize(d, ADAM)
+    init = {name: 0 if r.init_std is None else r.init_std.get("width") for name, r in rules.items()}
+    points = {name: [] for name in names}
+    for width in WIDTHS:
+        for seed in range(SEEDS):
+            torch.manual_seed(seed)
+            model = build(width).double()
+            with torch.no_grad():
+                for name, p in model.named_parameters():
+                    p *= (width / BASE) ** float(init[name])
+            model(torch.randn(BATCH, *shape[1:], dtype=torch.float64)).mean().backward()
+            for name in names:
+                points[name].append((width, model.get_parameter(name).grad.pow(2).mean().sqrt().item()))
+    return d, {name: (float(rules[name].eps.get("width")), slope(points[name])) for name in names}
 
-    def __init__(self, width):
+
+class PositionRead(nn.Module):
+    """A small-init head's u through ``f`` at every position, the loss reading position 0 only."""
+
+    def __init__(self, width, f):
         super().__init__()
+        self.f = f
         self.trunk = nn.Linear(16, width)
         self.head = nn.Linear(width, 4)
         for layer in (self.trunk, self.head):
@@ -83,26 +105,65 @@ class PositionRead(nn.Module):
 
     def forward(self, x):
         u = self.head(torch.relu(self.trunk(x)))
-        return (u - torch.tanh(u))[:, 0].sum(-1)
+        return self.f(u)[:, 0].sum(-1)
 
 
-def test_a_cone_the_sweep_does_not_sum_keeps_a_stated_upper_bound():
-    traced = trace(PositionRead, lambda model: (torch.randn(8, 5, 16),), None, {"x": "BTF"},
-                   axes={"width": (BASE, 2 * BASE)})
-    d = derive_for(traced.graph, ADAM)
+def test_a_cone_the_sweep_does_not_sum_keeps_exactly_the_stated_path_max():
+    """The sweep reads u's unread positions apart, so u - tanh(u)'s cone keeps its paths' max: the eps of the matched
+    uncancelled u + tanh(u), which the executed gradient attains, an upper bound on the cancelled one."""
+    names = ("trunk.weight", "head.weight")
+    d, cancelled = engine_and_measured(lambda width: PositionRead(width, lambda u: u - torch.tanh(u)), (8, 5, 16),
+                                       "BTF", names)
+    _, control = engine_and_measured(lambda width: PositionRead(width, lambda u: u + torch.tanh(u)), (8, 5, 16),
+                                     "BTF", names)
     assert any(s.name == "uncancelled entrywise paths" and "head.bias" in s.statement for s in d.stated)
-    rules = parameterize(d, ADAM)
-    init = {name: 0 if r.init_std is None else r.init_std.get("width") for name, r in rules.items()}
-    for name in ("trunk.weight", "head.weight"):
-        points = []
-        for width in WIDTHS:
-            for seed in range(SEEDS):
-                torch.manual_seed(seed)
-                model = PositionRead(width).double()
-                with torch.no_grad():
-                    for p_name, p in model.named_parameters():
-                        p *= (width / BASE) ** float(init[p_name])
-                model(torch.randn(BATCH, 5, 16, dtype=torch.float64)).mean().backward()
-                points.append((width, model.get_parameter(name).grad.pow(2).mean().sqrt().item()))
-        measured = slope(points)        # a strict upper bound: above the measured gradient by more than the band
-        assert measured < float(rules[name].eps.get("width")) - TOLERANCE, (name, rules[name].eps, measured)
+    for name in names:
+        (eps, measured), (control_eps, control_measured) = cancelled[name], control[name]
+        assert eps == control_eps and abs(control_measured - control_eps) <= TOLERANCE, (name, control[name])
+        assert measured < eps - TOLERANCE, (name, cancelled[name])
+
+
+class Scaled(nn.Module):
+    """u = n^-1/2 v of a head v, then ``f(u)``: a growing scale bounds v's cone."""
+
+    def __init__(self, width, f):
+        super().__init__()
+        self.width, self.f = width, f
+        self.head = nn.Linear(16, width)
+
+    def forward(self, x):
+        return self.f(self.width ** -0.5 * self.head(x)).sum(-1)
+
+
+def test_a_scaled_tensors_cancelling_paths_take_their_order_downstream_of_the_scale():
+    """u - tanh(u) with u = n^-1/2 v: its pullback tanh(u)^2 ~ u^2 = n^-1 below tanh(u)'s, executed and derived."""
+    names = ("head.weight", "head.bias")
+    _, cancelled = engine_and_measured(lambda width: Scaled(width, lambda u: u - torch.tanh(u)), (8, 16), "BF",
+                                       names)
+    _, control = engine_and_measured(lambda width: Scaled(width, torch.tanh), (8, 16), "BF", names)
+    for name in names:
+        assert cancelled[name][0] == control[name][0] - 1, (name, cancelled[name], control[name])
+        for eps, measured in (cancelled[name], control[name]):
+            assert abs(measured - eps) <= TOLERANCE, (name, eps, measured)
+
+
+class ExitFed(nn.Module):
+    """z = tanh(u) for u = n^-1/2 v, the loss (u - z) + n^-1 z: z is read inside u's cone and outside it."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.width = width
+        self.head = nn.Linear(16, width)
+
+    def forward(self, x):
+        u = self.width ** -0.5 * self.head(x)
+        z = torch.tanh(u)
+        return (u - z).sum(-1) + self.width ** -1.0 * z.sum(-1)
+
+
+def test_a_cone_whose_exit_feeds_it_keeps_a_stated_upper_bound():
+    names = ("head.weight",)
+    d, read = engine_and_measured(ExitFed, (8, 16), "BF", names)
+    assert any(s.name == "uncancelled entrywise paths" for s in d.stated)
+    eps, measured = read["head.weight"]
+    assert measured < eps + TOLERANCE, read

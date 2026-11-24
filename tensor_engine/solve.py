@@ -71,7 +71,7 @@ import numpy as np
 from . import (absorption, backward_scale, coordinates, copies, crossover, entrywise_cones, fixpoint, measurable, parts,
                primitives, rule_memo, rules)
 from .crossover import Crossover, Rise
-from .primitives.base import loss_key_count, pairwise_contractions, unknown_value
+from .primitives.base import UNKNOWN_POSITIONS, loss_key_count, pairwise_contractions, unknown_value
 from .primitives.concat import contracts_joined_axis
 from .primitives.route import refresh_routed_support, selection_crossovers, support_stated
 from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, SearchRows, enforce as _enforce,
@@ -8289,12 +8289,13 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
             cx_of = cxs[i]
             if positions.get(t) is not None:      # read at some positions only
                 summed = (id(op), i) in branch
-                ux = gx if summed and reads_of[i] is None else uxs[i]
+                ux = gx if summed and reads_of[i] in (None, UNKNOWN_POSITIONS) else uxs[i]   # a branch's read of it
                 if ux is not None:
                     elsewhere[t].extend([ux + gain for gain in branch[(id(op), i)]] if summed else [ux])
-                # read at no position: only the unread gradient reaches it (none reaching it: liveness's, kept a bound)
-                if not positions[t] and not summed and ux is not None:
-                    gx = ux     # its centered parts at most it
+                # read at no position: only the unread gradient reaches it (none reaching it: liveness's, kept a
+                # bound); at undetermined ones, the smaller of the two (an eps sized there damps neither)
+                if positions[t] in (frozenset(), UNKNOWN_POSITIONS) and not summed and ux is not None:
+                    gx = ux if gx is None or not positions[t] else mono_min([gx, ux])     # centered parts at most it
                     cx_of = {a: None if cx is None else mono_min([cx, gx]) for a, cx in cxs[i].items()}
             if gx is None or (id(op), i) in cut:   # none reaches it (e.g. a stopped one), or its cone's exits send it
                 continue
@@ -8408,10 +8409,17 @@ def _branch_reads(graph: Graph) -> list[tuple[Block, list[tuple[int, int]]]]:
             for block in blocks(graph).values()]
 
 
-def position_reads(graph: Graph) -> dict[Tensor, frozenset[int] | None]:
+def _joined_reads(a, b):
+    """Two read sets of one tensor joined: every position if either reads it, undetermined if either is."""
+    if a is None or b is None:
+        return None
+    return UNKNOWN_POSITIONS if UNKNOWN_POSITIONS in (a, b) else a | b
+
+
+def position_reads(graph: Graph) -> dict:
     """Per tensor, the positions the loss reads it at through no stream's branch read (`_branch_reads`;
-    `Primitive.read_positions`; None: every one, empty: none). At the others its gradient is what the branches send,
-    summed over the blocks (`_backward_sweep`)."""
+    `Primitive.read_positions`; None: every one, empty: none, `UNKNOWN_POSITIONS`: not determined). At the others its
+    gradient is what the branches send, summed over the blocks (`_backward_sweep`)."""
     from .provenance import cached     # cycle: provenance imports solve
 
     def compute():
@@ -8422,7 +8430,7 @@ def position_reads(graph: Graph) -> dict[Tensor, frozenset[int] | None]:
                 continue
             for i, (t, read) in enumerate(zip(op.inputs, primitives.of(op).read_positions(op, reads[op.output]))):
                 if (id(op), i) not in branch:
-                    reads[t] = None if read is None or reads[t] is None else reads[t] | read
+                    reads[t] = _joined_reads(reads[t], read)
         return reads
     return cached(("position reads",), graph, compute)
 

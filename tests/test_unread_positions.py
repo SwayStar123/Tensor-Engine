@@ -11,6 +11,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from tensor_engine import ADAM, derive_for, parameterize, primitives, trace
+from tensor_engine.primitives.base import UNKNOWN_POSITIONS
 
 WIDTH, DEPTHS, SEEDS, TOKENS, FEATURES, CLASSES, HEADS, STD, LAYERSCALE = 32, (1, 4, 16), 4, 4, 8, 10, 2, 0.02, 0.1
 TOLERANCE = 0.2
@@ -48,13 +49,14 @@ class Model(nn.Module):
 
     def forward(self, x):
         cls, tokens = self.cls.expand(x.shape[0], -1, -1), self.emb(x)
-        h = torch.cat([tokens, cls] if self.read == "last" else [cls, tokens], dim=1)
+        h = torch.cat([tokens, cls] if self.read in ("last", "but_last") else [cls, tokens], dim=1)
         if self.read == "middle":       # a prefix token before the class token (the engine's concat joins two parts)
             h = torch.cat([self.prefix.expand(x.shape[0], -1, -1), h], dim=1)
         for block in self.blocks:
             h = block(h)
         h = self.norm(h)
         return self.head({"cls": h[:, 0], "last": h[:, -1], "middle": h[:, 1], "slice": h[:, :1].mean(1),
+                          "but_last": h[:, -16:-1].mean(1),     # every patch, not the class token appended last
                           "clamped": h[:, :16][:, -1], "strided": h[:, -7::2].mean(1),
                           "huge": h[:, :10 ** 12][:, 0], "mean": h.mean(1)}[self.read])
 
@@ -81,7 +83,11 @@ def slope(points: list[tuple[int, float]]) -> float:
     return sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / sum((x - mx) ** 2 for x in xs)
 
 
-@pytest.mark.parametrize("read", ["cls", "last", "middle", "slice", "mean"])
+# reads not placed exactly (`UNKNOWN_POSITIONS`): their eps the smaller of the direct and branch readings, a bound
+BOUNDED = {"slice": ("cls",), "but_last": ("emb.weight", "emb.bias")}
+
+
+@pytest.mark.parametrize("read", ["cls", "last", "middle", "slice", "but_last", "mean"])
 def test_a_position_read_only_through_the_branches_sizes_its_eps_on_their_depth_sum(read):
     traced = trace(lambda width, depth: Model(width, depth, read), lambda m: (torch.randn(4, TOKENS, FEATURES),), None,
                    {"x": "BTF"}, axes={"width": (32, 64), "depth": (1, 2)})
@@ -92,24 +98,29 @@ def test_a_position_read_only_through_the_branches_sizes_its_eps_on_their_depth_
     runs = [(depth, gradients(depth, read, gamma, seed)) for depth in DEPTHS for seed in range(SEEDS)]
     for name, exponent in eps.items():
         measured = slope([(depth, run[name]) for depth, run in runs])
-        assert abs(measured - float(exponent)) < TOLERANCE, (name, exponent, measured)
+        if name in BOUNDED.get(read, ()):     # an eps at or below the gradient damps no step
+            assert float(exponent) < measured + TOLERANCE, (name, exponent, measured)
+        else:
+            assert abs(measured - float(exponent)) < TOLERANCE, (name, exponent, measured)
 
 
 def test_a_slice_that_may_clamp_places_only_reads_it_cannot_shift():
     """h[:, :16] keeps 1 + TOKENS < 16 positions: its last one is not position 15, so a read from the end (or through a
-    slice from the end) is not placed (every position); a read from the start is."""
+    slice from the end) is not placed (undetermined); a read from the start is."""
     graph = trace(lambda width, depth: Model(width, depth, "clamped"), lambda m: (torch.randn(4, TOKENS, FEATURES),),
                   None, {"x": "BTF"}, axes={"width": (32, 64), "depth": (1, 2)}).graph
     (op,) = [op for op in graph.ops if op.attrs.get("position_index") == (1, slice(None, 16))]
     rule = primitives.of(op)
-    assert rule.read_positions(op, frozenset({-1})) == [None]
+    assert rule.read_positions(op, frozenset({-1})) == [UNKNOWN_POSITIONS]
     assert rule.read_positions(op, frozenset({0, 2})) == [frozenset({0, 2})]
 
 
 @pytest.mark.parametrize("read, selector, reads, placed", [
-    ("strided", slice(-7, None, 2), None, [None]),      # 1 + TOKENS = 5 < 7 positions: the stride shifts, not placed
+    ("strided", slice(-7, None, 2), None, [UNKNOWN_POSITIONS]),     # 1 + TOKENS = 5 < 7: the stride shifts
     ("huge", slice(None, 10 ** 12), frozenset({0}), [frozenset({0})]),     # mapped by index, never listed
-    ("huge", slice(None, 10 ** 12), None, [None])])     # more positions than certainly exist: not placed
+    ("huge", slice(None, 10 ** 12), None, [UNKNOWN_POSITIONS]),     # more positions than certainly exist
+    # the stream's count is its residual's, which may broadcast it against its branch: :1 is not placed through it
+    ("slice", slice(None, 1), None, [UNKNOWN_POSITIONS])])
 def test_a_slice_the_extent_can_move_is_not_placed_and_none_is_listed(read, selector, reads, placed):
     graph = trace(lambda width, depth: Model(width, depth, read), lambda m: (torch.randn(4, TOKENS, FEATURES),),
                   None, {"x": "BTF"}, axes={"width": (32, 64), "depth": (1, 2)}).graph

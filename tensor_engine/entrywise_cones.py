@@ -35,8 +35,8 @@ class Cone:
 
 
 def cones(graph: Graph) -> tuple[dict[Tensor, Cone], tuple[Tensor, ...]]:
-    """The cones with two paths to an exit, every exit read outside the cone only (a chain's ops read their own
-    forward scales): those whose orders are derived, and the sources of those whose are not."""
+    """The cones where two paths meet (a chain's ops read their own forward scales): those whose orders are derived,
+    every exit read outside the cone only, and the sources of the others."""
     return rule_memo.once(("entrywise cones", graph), graph, lambda: _cones(graph))
 
 
@@ -71,9 +71,10 @@ def _cones(graph: Graph) -> tuple[dict[Tensor, Cone], tuple[Tensor, ...]]:
         paths = {u: 1}
         for op in ops:
             paths[op.output] = sum(paths.get(t, 0) for t in op.inputs)
-        if any(r in inside for e in exits for r in readers.get(e, ())) or not any(paths[e] > 1 for e in exits):
+        if not any(count > 1 for count in paths.values()):
             continue
-        orders = _orders(u, ops, exits)
+        # an exit the cone also reads sends its gradient through the cone too: not summed here (the max, stated)
+        orders = None if any(r in inside for e in exits for r in readers.get(e, ())) else _orders(u, ops, exits)
         if orders is None:
             undetermined.append(u)
         else:
