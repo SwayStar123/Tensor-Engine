@@ -554,10 +554,11 @@ class GraphModel(torch.nn.Module):
         for inp in (t for t in self.graph.tensors.values() if t.producer is None):
             if inp.name in given:
                 value, layout = given[inp.name], inp.physical_layout
-                lead = value.dim() - len(inp.dims)      # the features trail unless a recorded layout places them
-                axes = ([(k, d) for k, d in enumerate(layout) if isinstance(d, Dim)]
-                        if layout is not None and len(layout) == value.dim() else list(enumerate(inp.dims, lead)))
-                if any(value.shape[k] != self.ctx.size(d) for k, d in axes):
+                placed = [(k, d) for k, d in enumerate(layout or ()) if isinstance(d, Dim)]
+                # the features trail unless a recorded layout of the value's rank places each of them
+                axes = (placed if len(layout or ()) == value.dim() and [d for _, d in placed] == list(inp.dims)
+                        else list(enumerate(inp.dims, value.dim() - len(inp.dims))))
+                if value.dim() < len(inp.dims) or any(value.shape[k] != self.ctx.size(d) for k, d in axes):
                     raise ValueError(f"input {inp.name!r}: extents {tuple(value.shape)} do not hold its features "
                                      + ", ".join(f"{d.name} = {self.ctx.size(d)} at axis {k}" for k, d in axes))
                 values[inp] = value
