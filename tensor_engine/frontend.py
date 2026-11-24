@@ -80,7 +80,7 @@ from .fused_reference import op_roles, operand_role, usable_roles
 from .fx_ops import (ACTIVATION_FUNCTIONS, ACTIVATION_METHODS, ARITHMETIC, IDENTITY_METHODS, SUBTRACTIONS, VALUE_FREE,
                      Written, identity_root, node_argument, op_key, overwritten, size_read, storages)
 from .fx_rewrites import (AugmentedProxy, canonical_activations, canonical_addmm, einsums_as_matmul,
-                          out_of_place_augmented, parameter_matmuls_as_linear, stacks_as_cat)
+                          out_of_place_augmented, parameter_matmuls_as_linear, positional_shapes, stacks_as_cat)
 from .graph import DENSE, ONE_HOT, POSITION_INDEX, Count, Dim, Graph, Op, Param, Reduction, Tensor, count_value
 from .init_law import InitLaw, base_law, matrices, orthogonal_, plan_stated, rms, stated, uniform_
 from .norm_ball import NormBall
@@ -1216,6 +1216,7 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     for gm, model in zip(gms, models):
         _refold_convolutions(gm, model)
         canonical_addmm(gm)
+        positional_shapes(gm)
         parameter_matmuls_as_linear(gm)
         canonical_activations(gm)
     for gm in gms:
@@ -6684,6 +6685,17 @@ class _Builder:
         if same_features:
             return replace(x, axes=axes)
         if x.physical_axes is not None:
+            lead = len(x.axes) - len(x.tensor.dims)
+            roles = [axis.role for axis in axes]
+            if (select is None and x.physical_axes == [axis.role for axis in x.axes] and "feat" not in roles[:lead]
+                    and roles[:lead] == x.physical_axes[:lead] and set(roles[lead:]) == {"feat"}
+                    and [shape[:lead] for shape in self.shapes(n)]
+                    == [shape[:lead] for shape in self.shapes(n.args[0])]):
+                # executed in torch's order with the features last: their regrouping is the plain feature reshape
+                result = Value(self.g.reshape(x.tensor, new, n.name), axes)
+                if not self.standard_layout(result):
+                    result.physical_axes = roles
+                return result
             raise FrontendError(f"{n.name}: reshape changes the features of a tensor whose positions come from a "
                                 f"conv or flatten (a recorded physical layout {x.physical_axes}); splitting its "
                                 "features needs a redistribution rule")
@@ -6721,8 +6733,6 @@ class _Builder:
             if new == self.feat_dims(x.axes):
                 return replace(x, axes=axes)
             return Value(self.g.reshape(x.tensor, new, n.name), axes)
-        if new != self.feat_dims(x.axes):
-            raise FrontendError(f"{n.name}: permutation changes features in non-token physical layout")
         if order == list(range(len(order))):
             return x
         physical_axes = [x.physical_axes[k] for k in order]

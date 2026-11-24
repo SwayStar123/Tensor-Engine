@@ -440,3 +440,107 @@ def test_a_parameter_read_at_a_fixed_table_is_a_row_lookup_only_at_integer_rows_
     bool mask is no index table."""
     with pytest.raises(FrontendError, match=message):
         trace(lambda width: ParameterRows(width, read), lambda m: (torch.randn(2, 4, 3),), (8, 16), {"x": "BTF"})
+
+
+class Modulated(nn.Module):
+    """adaLN (a parameter-free norm scaled and shifted by maps of a conditioning vector) before multi-head attention;
+    ``per_token``: the conditioning given at each position instead of broadcast over them."""
+
+    def __init__(self, width, per_token=False):
+        super().__init__()
+        self.per_token = per_token
+        self.embed = nn.Linear(3, width, bias=False)
+        self.cond = nn.Linear(6, 2 * width)
+        self.q, self.k, self.v, self.o = (nn.Linear(width, width, bias=False) for _ in range(4))
+        self.head = nn.Linear(width, 4, bias=False)
+
+    def forward(self, x, cond):
+        h = self.embed(x)
+        b, count, width = h.shape
+        scale, shift = self.cond(cond).chunk(2, dim=-1)
+        if not self.per_token:
+            scale, shift = scale[:, None], shift[:, None]
+        y = F.layer_norm(h, (width,)) * (1 + scale) + shift
+        q, k, v = (m(y).view(b, count, 2, width // 2).transpose(1, 2) for m in (self.q, self.k, self.v))
+        a = F.scaled_dot_product_attention(q, k, v).transpose(1, 2).reshape(b, count, width)
+        return self.head(h + self.o(a))
+
+
+def test_heads_split_after_a_modulation_broadcast_over_positions_derive_the_per_token_rules():
+    """The broadcast records the executed (batch, positions, features) layout, whose features the head split regroups
+    in place: the rules of the same modulation fed per position (no broadcast, no recorded layout)."""
+    layouts = {"x": "BTF", "cond": "BF"}
+    assert _rules(Modulated, lambda m: (torch.randn(2, 4, 3), torch.randn(2, 6)), layouts) == \
+        _rules(lambda w: Modulated(w, True), lambda m: (torch.randn(2, 4, 3), torch.randn(2, 4, 6)),
+               layouts | {"cond": "BTF"})
+
+
+class Joint(nn.Module):
+    """MMDiT's last joint attention: two modulated streams with their own q / k / v attended as one sequence, the image
+    tokens read out; the heads split per stream before the concatenation (``heads_first``) or once after it."""
+
+    def __init__(self, width, heads_first):
+        super().__init__()
+        self.heads_first = heads_first
+        self.embed = nn.ModuleList(nn.Linear(features, width, bias=False) for features in (3, 5))
+        self.cond = nn.Linear(6, 4 * width)
+        self.q, self.k, self.v = (nn.ModuleList(nn.Linear(width, width, bias=False) for _ in range(2))
+                                  for _ in range(3))
+        self.o = nn.Linear(width, width, bias=False)
+        self.head = nn.Linear(width, 4, bias=False)
+
+    def forward(self, image, text, cond):
+        streams = [embed(x) for embed, x in zip(self.embed, (image, text))]
+        b, count, width = streams[0].shape
+        modulation = self.cond(cond).chunk(4, dim=1)
+        ys = [F.layer_norm(x, (width,)) * (1 + modulation[2 * i][:, None]) + modulation[2 * i + 1][:, None]
+              for i, x in enumerate(streams)]
+        split = lambda t: t.view(b, -1, 2, width // 2).transpose(1, 2)  # noqa: E731
+        if self.heads_first:
+            q, k, v = (torch.cat([split(m(y)) for m, y in zip(maps, ys)], dim=2) for maps in (self.q, self.k, self.v))
+        else:
+            q, k, v = (split(torch.cat([m(y) for m, y in zip(maps, ys)], dim=1)) for maps in (self.q, self.k, self.v))
+        a = F.scaled_dot_product_attention(q, k, v).transpose(1, 2).reshape(b, -1, width)
+        return self.head(streams[0] + self.o(a[:, :count]))
+
+
+@pytest.mark.slow
+def test_joint_attention_over_streams_concatenated_per_head_derives_the_one_sequence_rules():
+    example = lambda m: (torch.randn(2, 4, 3), torch.randn(2, 3, 5), torch.randn(2, 6))  # noqa: E731
+    layouts = {"image": "BTF", "text": "BTF", "cond": "BF"}
+    assert _rules(lambda w: Joint(w, True), example, layouts) == _rules(lambda w: Joint(w, False), example, layouts)
+
+
+class Unpatchify(nn.Module):
+    """A DiT's output: each token's features unfolded into its 2 x 2 patch of 3 channels (``spelling``: how the shape
+    is passed), or (``tokens``) left as the token features."""
+
+    def __init__(self, width, spelling):
+        super().__init__()
+        self.spelling = spelling
+        self.patch = nn.Conv2d(3, width, 2, stride=2, bias=False)
+        self.fc = nn.Linear(width, width, bias=False)
+        self.out = nn.Linear(width, 12, bias=False)
+
+    def forward(self, x):
+        b, _, height, width = x.shape
+        tokens = self.patch(x).flatten(2).transpose(1, 2)
+        y = self.out(tokens + self.fc(F.gelu(tokens)))
+        if self.spelling == "tokens":
+            return y
+        shape = (b, height // 2, width // 2, 2, 2, 3)
+        if self.spelling == "keyword":
+            return y.view(size=shape).permute(0, 5, 1, 3, 2, 4).reshape(shape=(b, 3, height, width))
+        return y.reshape(*shape).permute(0, 5, 1, 3, 2, 4).reshape(b, 3, height, width)
+
+
+@pytest.mark.parametrize("spelling", ["keyword", "positional"])
+def test_features_unfolded_into_positions_derive_the_token_output_rules(spelling):
+    """The permutation moves the channels in front of the patch axes (a new feature order) and the reshape merges each
+    patch axis into its grid axis: the same entries, at the runtime grid of other image sizes too."""
+    from tests.test_frontend_reach import _check_at
+    traced = trace(lambda w: Unpatchify(w, spelling), IMAGES, (8, 16), {"x": "BCHW"})
+    assert _rules(lambda w: Unpatchify(w, spelling), IMAGES, {"x": "BCHW"}) == \
+        _rules(lambda w: Unpatchify(w, "tokens"), IMAGES, {"x": "BCHW"})
+    for size in (10, 12):
+        _check_at(Unpatchify(8, spelling), (torch.randn(2, 3, size, size),), traced)

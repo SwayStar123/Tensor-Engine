@@ -1,6 +1,7 @@
 """Rewrites of a traced fx graph into the calls the frontend's builder reads, each computing what it replaces:
 augmented assignment out of place where no other node sees the write, ``torch.stack`` as ``torch.cat``, einsums as
-batched matmuls, a parameter matmul or ``addmm`` as ``F.linear``, a hand-written activation formula as its call."""
+batched matmuls, a parameter matmul or ``addmm`` as ``F.linear``, a keyword shape as a positional one, a hand-written
+activation formula as its call."""
 from __future__ import annotations
 
 import functools
@@ -206,6 +207,20 @@ def canonical_addmm(gm: fx.GraphModule) -> None:
         node.replace_all_uses_with(linear)
         gm.graph.erase_node(node)
         rewritten = True
+    if rewritten:
+        gm.recompile()
+
+
+def positional_shapes(gm: fx.GraphModule) -> None:
+    """Rewrite ``x.reshape(shape=s)`` and ``x.view(size=s)`` to the identical positional ``x.reshape(s)``."""
+    keywords = {"reshape": "shape", "view": "size"}
+    rewritten = False
+    for node in gm.graph.nodes:
+        keyword = keywords.get(op_key(node))
+        if keyword in node.kwargs and len(node.args) == 1:
+            node.args = (*node.args, node.kwargs[keyword])
+            node.kwargs = {key: value for key, value in node.kwargs.items() if key != keyword}
+            rewritten = True
     if rewritten:
         gm.recompile()
 
