@@ -58,7 +58,7 @@ from ..torch_optim import DEFAULT_EPS
 from ..param_geometry import param_geometry
 from ..primitives import of
 from ..primitives.base import PARAM
-from ..primitives.linear import executes_plain_linear
+from ..primitives.linear import executes_plain_linear, summed_side
 from ..solve import upstream_params
 from ..validate import expected_loss, mean_loss
 from .compare import ZERO_TOL
@@ -405,12 +405,12 @@ class _Scaled:
 class _Line:
     """theta0 + c u on a run stepped once at base constant 1 (``explicit``: its explicit parameters, each rebuilt from
     its init and its moves, `with_init`): `forward` sets c and returns the held-out rows' reduced logits (r^0) per
-    particle half. A step moving the input of a rule degenerate at init (`LimitModel.degenerate_at_init`: a
+    particle half; ``unread`` whether the step moved entries those rows do not read (`_unread`). A step moving the input of a rule degenerate at init (`LimitModel.degenerate_at_init`: a
     normaliser's statistic zero or eps-dominated) is refused through the logits it reaches (`_logits`), with each
     degeneracy's consequence (`cross_arch_conversion.md` §2, R1 / R2)."""
 
-    def __init__(self, limit: LimitModel, explicit: list, joint, held: int, readout: _ReadoutRun):
-        self.limit, self.joint, self.held, self.readout = limit, joint, held, readout
+    def __init__(self, limit: LimitModel, explicit: list, joint, held: int, readout: _ReadoutRun, unread: bool):
+        self.limit, self.joint, self.held, self.readout, self.unread = limit, joint, held, readout, unread
         limit.tape.clear()
         limit.tape.recording = False        # only forwards from here: nothing is differentiated
         self.explicit = explicit
@@ -548,7 +548,35 @@ def _stepped(model, group: str, rules: dict, optimizer, betas, virtual: int, see
     explicit = [key for key, p in limit.params.items()
                 if isinstance(p, Node) and limit.hyper[key.rsplit("__", 1)[0]].transform is not None]
     limit.step(1)
-    return _Line(limit, explicit, (tokens, targets, inputs), held, _ReadoutRun(op, layer, key, _masks(node, op), classes))
+    return _Line(limit, explicit, (tokens, targets, inputs), held, _ReadoutRun(op, layer, key, _masks(node, op), classes),
+                 _unread(limit, explicit, tokens[held:], inputs))
+
+
+def _unread(limit: LimitModel, explicit: list, ids: torch.Tensor, given: dict) -> bool:
+    """Whether the step moved entries and the held-out rows (their token ``ids``) read none of them: every stepped
+    parameter is read only by row lookups of the token ids (`Primitive.reads_rows`, `LimitModel._gathered`, not a
+    ``given`` input), no order of its move is pruned below its floor, and no held id names a row its move changed. Every
+    op acts within one batch element, so the held-out logits are then exactly those at init: a = b = 0 at every width
+    (the off-event stratum of the step's ids)."""
+    if any(m.updates for m in _matrices(limit)):      # a grown matrix moved: every row reads it
+        return False
+    moved_any = False
+    for key in explicit:
+        name, node, moves = key.rsplit("__", 1)[0], limit.params[key], limit.moves[key]
+        readers = [op for op in limit.graph.ops if op.param is not None and op.param.name == name]
+        if moves.floor is not None or not all(of(op).reads_rows(op) and limit._gathered(op.inputs[0])
+                                               and op.inputs[0].name not in given for op in readers):
+            return False
+        for op in readers:
+            (dim,) = summed_side(op)
+            axis = next(i for i, d in enumerate(node.axes) if isinstance(d, Dim) and d.name == dim.name)
+            moved = torch.zeros(node.shape[axis], dtype=torch.bool)
+            for term in moves.terms.values():
+                moved |= (term.coef.expand(node.shape) != 0).movedim(axis, 0).flatten(1).any(1)
+            if bool(moved[ids.flatten()].any()):
+                return False
+            moved_any |= bool(moved.any())
+    return moved_any
 
 
 def _pilot(change) -> float:
@@ -613,7 +641,7 @@ class _Replica:
     row: list
     rounding: list
     stated: tuple[Stated, ...]
-    step: float
+    step: float | None
     reach: float
     radial: tuple
     radial_rounding: tuple
@@ -654,8 +682,12 @@ def _replica(line: _Line, step: float) -> _Replica:
 
 def _run(model, group: str, rules: dict, optimizer, betas, virtual: int, seed: int, data: DataLaw, batches,
          step: float | None) -> _Replica:
-    """One replica (the step ``step``, or the pilot's): its run is released on return, so no two are alive at once."""
+    """One replica (the step ``step``, or the pilot's; None for a replica whose held-out rows read nothing the step moved,
+    `_unread`, without a step given): its run is released on return, so no two are alive at once."""
     line = _stepped(model, group, rules, optimizer, betas, virtual, seed, data, *batches)
+    if line.unread:     # exact zeros, no step read: a later replica pilots
+        return _Replica([0.0] * 4, [0.0] * 4, tuple(dict.fromkeys(s for _, s in line.limit.stated)), step, 0.0,
+                        (0.0, 0.0), (0.0, 0.0))
     forward, readout = line.forward, line.readout
     replica = _replica(line, _within(line, _pilot(lambda c: forward(c).mean(0))) if step is None else step)
     del line
@@ -886,7 +918,7 @@ def _group(model, h: str, optimizer, betas, batch, seq_len, data, replicas, virt
             gen = torch.Generator().manual_seed(r)
             batches = [probe(model.graph, model.shape.base, batch, seq_len, data, gen) for _ in range(2)]
             runs.append(_run(model, h, rules, optimizer, betas, v, r, data, batches, step))
-            step = runs[0].step
+            step = runs[-1].step
             if v == virtual:
                 controls.append(_controls(model.graph, model.shape.base, data, batches))
         blocks.append(torch.tensor([run.row for run in runs], dtype=torch.float64))

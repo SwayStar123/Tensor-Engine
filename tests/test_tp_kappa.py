@@ -278,6 +278,22 @@ def test_the_ratio_estimate_fixes_step_and_controls_on_an_independent_pilot(monk
     assert {KAPPA_LIMIT_READOUT, KAPPA_SAMPLING_NORMAL, KAPPA_FORWARD_ROUNDING} <= set(found.stated)
 
 
+def test_zero_stratum_replicas_leave_the_step_to_the_first_moving_one(monkeypatch):
+    """Seeds 0 and 1 the exact zero stratum (`_unread`: a zero row, no step read) on both sides: seed 2's replica pilots
+    (its step 0.01 · (1 + 2)) and every later run uses that step."""
+    calls, rows = [], _synthetic_rows([])
+
+    def seed_row(*args):
+        calls.append(args[9])
+        if args[8] < 2:
+            return SimpleNamespace(row=[0.0] * 4, rounding=[0.0] * 4, step=args[9], stated=()), torch.zeros(3)
+        return rows(*args)
+    monkeypatch.setattr(kappa, "_seed_row", seed_row)
+    found = kappa.estimate(_TINY, _TINY, "g", "h", ADAM, betas=DEFAULT_BETAS, batch=1, seq_len=4, data=DataLaw(),
+                           replicas=12, pilot=12, virtual=8)
+    assert calls == [None] * 6 + [0.03] * 42 and isinstance(found, kappa.Estimate), (calls, found)
+
+
 def test_the_ratio_estimate_carries_its_stencils_rounding_and_refuses_where_it_reaches_a_kappa(monkeypatch):
     """Every replica column's rounding bound r: the estimate reports the ratio's shift under it, |grad R| r to first
     order (doubling r doubles it); r of the source's kappa's size leaves it undetermined, naming the rounding."""
@@ -288,6 +304,42 @@ def test_the_ratio_estimate_carries_its_stencils_rounding_and_refuses_where_it_r
                                     data=DataLaw(), replicas=12, pilot=12, virtual=8))
     assert 0 < found[0].rounding and found[1].rounding == pytest.approx(2 * found[0].rounding, rel=1e-5), found
     assert isinstance(found[2], Undetermined) and "Monte Carlo and rounding terms" in found[2].reason, found[2]
+
+
+def _embedding(zero_readout: bool) -> Graph:
+    """Token embedding (a row lookup) -> tanh -> a spherical readout (``zero_readout``: zero-initialised, so the
+    embedding's gradient and step are 0)."""
+    g = Graph()
+    d_model = g.dim("d_model", width=1)
+    h = g.act(g.linear(g.input("tokens", g.dim("vocab")), d_model, "embed"), "tanh", name="h")
+    g.loss(g.linear(g.norm(h, "sphere", gain=False, eps=0.0), g.dim("classes"), "W", zero_init=zero_readout))
+    return g
+
+
+def test_held_out_rows_reading_no_moved_embedding_row_are_the_exact_zero_stratum():
+    """The embedding stepped alone at one sequence of 2 tokens over 512: a seed whose held-out ids miss the step's
+    gives the exact zero row (a = b = 0 at every width, no step read, `_unread`), one sharing an id pilots and moves;
+    W (read densely) always moves. Behind a zero readout the step moves no row: not that stratum but a non-move, which
+    the pilot refuses at either seed."""
+    base = {"vocab": 512, "d_model": 4, "classes": 8}
+    settings = (DEFAULT_BETAS, 1, 2, PROBE["data"], 8)
+
+    def shares(seed):
+        gen = torch.Generator().manual_seed(seed)
+        step, held = (kappa.probe(_embedding(False), base, 1, 2, PROBE["data"], gen)[0] for _ in range(2))
+        return bool(set(step.flatten().tolist()) & set(held.flatten().tolist()))
+    disjoint, shared = next(s for s in range(100) if not shares(s)), next(s for s in range(1000) if shares(s))
+    model = _model(_embedding(False), ADAM, base)
+    zero, _ = kappa._seed_row(model, "embed", ADAM, *settings, disjoint, None)
+    assert zero.row == [0.0] * 4 and zero.rounding == [0.0] * 4 and zero.step is None, zero
+    moving, _ = kappa._seed_row(model, "embed", ADAM, *settings, shared, None)
+    assert moving.step is not None and moving.row[0] != 0, moving
+    dense, _ = kappa._seed_row(model, "W", ADAM, *settings, disjoint, None)
+    assert dense.step is not None, dense
+    still = _model(_embedding(True), ADAM, base)
+    for seed in (disjoint, shared):
+        with pytest.raises(LimitRefusal, match="does not move the logits at leading order"):
+            kappa._seed_row(still, "embed", ADAM, *settings, seed, None)
 
 
 def test_an_unusable_step_is_refused():
