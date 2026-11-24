@@ -70,6 +70,121 @@ def test_a_ratio_pairs_kappas_unbounded_by_their_own_bounds():
     assert "does not halve per doubling" in kappa.ratio(source, kappa.Unbounded("detector", tailed)).reason
 
 
+_TINY = _model(mlp(), ADAM, MLP_BASE)    # the synthetic tests' models: only the guards read them
+
+
+def _synthetic_rows(calls, shift=0.0, live=True):
+    """A `kappa._seed_row` stand-in: per seed three controls of mean 0, the same on both sides (so the target's copies
+    are deduplicated): the first scales the source's b (sd 0.3), the second the target's, the third pure noise;
+    all reported 0 unless ``live``. Each side's a
+    and b at h and h/2 with means 1 and ``scale`` and independent noise sd 0.05; ``calls`` records (group, seed,
+    step); a pilot replica's step depends on its seed."""
+    def seed_row(model, group, optimizer, betas, batch, seq_len, data, virtual, seed, step):
+        scale = {"g": 1.0, "h": 2.0}[group]
+        rng = np.random.default_rng([seed, int(scale)])
+        c = np.random.default_rng(seed).normal(size=3)
+        common = 1 + 0.3 * c[0 if group == "g" else 1]
+        row = [m + 0.05 * rng.normal() + shift for m in (1.0, scale * common, 1.0, scale * common)]
+        calls.append((group, seed, step))
+        picked = 0.01 * (1 + seed % 7) if step is None else step
+        return SimpleNamespace(row=row, step=picked, stated=()), torch.tensor(c * live)
+    return seed_row
+
+
+def test_the_ratio_estimate_fixes_step_and_controls_on_an_independent_pilot(monkeypatch):
+    """`estimate` at R = 12 with active controls: the pilot's seeds (0..11) precede the production seeds (12..23), each
+    side's first pilot replica picks the step every later run uses, and the production rows are adjusted by
+    coefficients fitted on the pilot only (recomputed here); the value is the 2V ratio of Richardson means."""
+    calls = []
+    shifted = []
+    monkeypatch.setattr(kappa, "_seed_row", _synthetic_rows(shifted))
+    kappa.estimate(_TINY, _TINY, "g", "h", ADAM, betas=DEFAULT_BETAS, batch=1, seq_len=4, data=DataLaw(), replicas=12,
+                   pilot=12, virtual=8, seed=3)
+    assert [step for _, _, step in shifted] == [None, None] + [0.04] * 46    # seed 3's pilot step, 0.01 · (1 + 3)
+    monkeypatch.setattr(kappa, "_seed_row", _synthetic_rows(calls))
+    found = kappa.estimate(_TINY, _TINY, "g", "h", ADAM, betas=DEFAULT_BETAS, batch=1, seq_len=4, data=DataLaw(),
+                           replicas=12, pilot=12, virtual=8)
+    assert [seed for _, seed, _ in calls] == [s for s in range(24) for _ in "gh"]
+    assert [step for _, _, step in calls] == [None, None] + [0.01] * 46    # seed 0's step, 0.01 · (1 + 0)
+    rows, controls = [], []
+    for seed in range(24):
+        a, ca = _synthetic_rows([])(None, "g", None, None, None, None, None, None, seed, 0.01)
+        b, cb = _synthetic_rows([])(None, "h", None, None, None, None, None, None, seed, 0.01)
+        rows.append(a.row + b.row)
+        controls.append(torch.cat((ca, cb)))
+    x, c = torch.tensor(rows, dtype=torch.float64), torch.stack(controls)
+    kept, beta = kappa._coefficients(x[:12], c[:12])
+    assert kept == [0, 1, 2]    # the target's copies of the source's controls are dropped
+    y = (x[12:] - c[12:, kept] @ beta).mean(0)
+    expected = ((4 * y[3] / y[2] - y[1] / y[0]) / 3) / ((4 * y[7] / y[6] - y[5] / y[4]) / 3)
+    assert found.value == pytest.approx(expected.item(), rel=1e-12)
+    assert found.controls == 3 and {KAPPA_LIMIT_READOUT, KAPPA_SAMPLING_NORMAL} <= set(found.stated)
+
+
+def test_the_ratio_estimates_se_is_calibrated_with_active_controls_at_r_12(monkeypatch):
+    """Over 1000 independent pilot + production draws at R = 12 with controls explaining most of the variance, the mean
+    reported se^2 equals the values' variance within 4 of its Monte Carlo SEs (sqrt(2 / (n - 1)) relative), and the
+    values centre on the true ratio 1/2; the controls shrink the se below an unadjusted run's (controls all 0). Negative
+    control: production rows that reuse the pilot's draws (an in-sample fit) understate the se, and the same check
+    fires."""
+    def run(offset, live=True, reuse=False):
+        rows = _synthetic_rows([], live=live)
+        def seed_row(*args):
+            return rows(*args[:8], offset + (args[8] - offset) % 12 if reuse else args[8], args[9])
+        monkeypatch.setattr(kappa, "_seed_row", seed_row)
+        return kappa.estimate(_TINY, _TINY, "g", "h", ADAM, betas=DEFAULT_BETAS, batch=1, seq_len=4, data=DataLaw(),
+                              replicas=12, pilot=12, virtual=8, seed=offset)
+    draws = 1000
+
+    def calibration(reuse):
+        found = [run(24 * i, reuse=reuse) for i in range(draws)]
+        values = np.array([f.value for f in found])
+        return values, np.mean([f.se ** 2 for f in found]) / values.var(ddof=1)
+    values, ratio = calibration(False)
+    band = 4 * math.sqrt(2 / (draws - 1))
+    assert abs(ratio - 1) < band, ratio
+    assert calibration(True)[1] < 1 - band
+    se2 = ratio * values.var(ddof=1)
+    assert abs(values.mean() - 0.5) < 4 * values.std(ddof=1) / math.sqrt(draws)
+    assert np.mean([run(24 * i, live=False).se for i in range(50)]) > 2 * np.sqrt(se2)
+
+
+def test_the_ratio_estimate_runs_the_limit_and_pairs_a_model_with_itself_to_one():
+    """The real path (`_run` at 2V): a group against itself on the same seeds is the ratio 1 with se 0 (every row
+    paired exactly); against another group it is a positive ratio with a positive se and the readout's statement."""
+    model = _model(mlp(), ADAM, MLP_BASE)
+    settings = {**PROBE, "replicas": 8, "pilot": 8, "virtual": 8}
+    same = kappa.estimate(model, model, "W_h", "W_h", ADAM, **settings)
+    assert same.value == pytest.approx(1.0, abs=1e-12) and same.se == pytest.approx(0.0, abs=1e-12)
+    other = kappa.estimate(model, model, "W_in", "W_h", ADAM, **settings)
+    assert other.value > 0 and other.se > 0 and KAPPA_LIMIT_READOUT in other.stated
+
+
+def test_the_ratio_estimate_refuses_what_it_reads_and_nothing_it_does_not(monkeypatch):
+    """A model the limit does not run (no derivation) is refused before any run; a refusal raised by a run is the
+    estimate's reason; non-positive stencil means are undetermined; the estimate does not apply the step-remainder
+    refusal (a run whose stencil reach is 0.7, which `_step_bound` refuses, still estimates)."""
+    def refusing(*args):
+        raise LimitRefusal("the init forward saturates a bounded map: x")
+    monkeypatch.setattr(kappa, "_seed_row", refusing)
+    underived = _model(mlp(), ADAM, MLP_BASE)
+    underived.derivation = None
+    settings = dict(betas=DEFAULT_BETAS, batch=1, seq_len=4, data=DataLaw(), replicas=12, pilot=12, virtual=8)
+    assert kappa.estimate(underived, _TINY, "g", "h", ADAM, **settings).reason == (
+        "the limit does not run this model: the model carries no derivation")
+    assert kappa.estimate(_TINY, _TINY, "g", "h", ADAM, **settings).reason == "the init forward saturates a bounded map: x"
+    monkeypatch.setattr(kappa, "_seed_row", _synthetic_rows([], shift=-3.0))
+    assert "no quadratic optimum" in kappa.estimate(_TINY, _TINY, "g", "h", ADAM, **settings).reason
+    with pytest.raises(LimitRefusal, match="rho"):
+        kappa._step_bound(1.0, 0.7)
+    def far(*args):
+        replica, c = _synthetic_rows([])(*args)
+        replica.reach = 0.7
+        return replica, c
+    monkeypatch.setattr(kappa, "_seed_row", far)
+    assert isinstance(kappa.estimate(_TINY, _TINY, "g", "h", ADAM, **settings), kappa.Estimate)
+
+
 def test_a_keyed_stream_draws_a_shared_parameter_alike_whatever_precedes_it():
     """Common random numbers: a parameter's init is drawn from its own stream at the run's seed, so a model with an
     extra parameter traced before it draws it identically; another seed does not."""
