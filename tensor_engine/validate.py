@@ -972,16 +972,23 @@ def smallest_damped(steps: list[dict[str, list[tuple]]], blocks: Mapping) -> dic
 
 
 def limiting_unit(per_seed: list[tuple[float, ...]]) -> list[float]:
-    """A parameter's damped statistic per seed: its limiting unit's, the smallest on the seeds' mean (a per-seed min
-    would be an order statistic of the units' noise, moving with their count); 0 where no unit damped anything."""
+    """A parameter's damped statistic per seed: its limiting unit's, the smallest on the other seeds' mean (held out
+    from the value it selects; a per-seed min would be an order statistic of the units' noise, moving with their
+    count); 0 where no unit damped anything."""
     if len({len(units) for units in per_seed}) != 1:
         raise UnsupportedMeasurementError(f"a different number of damped units per seed: {per_seed}")
-    means = np.mean(np.array(per_seed), axis=0)
-    unit = int(np.argmin(means))
-    return [0.0 if means[unit] == math.inf else units[unit] for units in per_seed]
+    values = np.array(per_seed)
+    found = []
+    for seed, units in enumerate(per_seed):
+        others = np.delete(values, seed, axis=0) if len(per_seed) > 1 else values
+        means = others.mean(axis=0)
+        unit = int(np.argmin(means))
+        found.append(0.0 if means[unit] == math.inf else units[unit])
+    return found
 
 
 def _limiting_units(acc: dict) -> dict:
+    """``acc`` with each damped entry's units reduced to the limiting unit's (`limiting_unit`)."""
     return {key: limiting_unit(v) if key[0] == "damped" else v for key, v in acc.items()}
 
 

@@ -23,6 +23,7 @@ from tensor_engine.model_zoo.models import mlp, readout_into_stack
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.update_norms import ADAFACTOR, NORMUON, PostSecondMoment
+from tensor_engine.solve import eps_params
 from tensor_engine.validate import ERROR_RATE, conformance, engine_slope, n_tests
 
 # every executed transform, the duals and a graft composed of two, and the refreshed statistics reused between refreshes
@@ -176,15 +177,16 @@ def test_the_records_hold_each_use_to_the_declaration():
 
 def test_the_limiting_unit_is_kept():
     """The damped statistic is the limiting unit's, not a pool: each independently executed unit keeps its own reading
-    (a unit with nothing damped, a zero gradient or one at roundoff, reads None), and the unit kept is the smallest on the seeds' mean,
-    the same unit in every seed (a per-seed min would mix units, an order statistic of their noise)."""
+    (a unit with nothing damped, a zero gradient or one at roundoff, reads None), and the unit kept is the smallest,
+    each seed's chosen on the other seeds' mean (held out from the value it reports; a per-seed min would be an order
+    statistic of the units' noise)."""
     def layer(value):
         return (True, ((Sizes(torch.tensor([value ** 2]), torch.tensor([value]), False, 2.0 ** -23),),))
     # a unit at roundoff (below sqrt of the dtype's unit roundoff of the largest: an exact cancellation) is left out too
     assert validate.damped_units([layer(1.0), layer(1e-3), layer(0.0), layer(1e-5)], None) == pytest.approx(
         [1.0, 1e-3, None, None])
     assert validate.limiting_unit([(1.0, 1e-3, math.inf), (0.9, 2e-3, math.inf)]) == [1e-3, 2e-3]
-    assert validate.limiting_unit([(1.0, 0.5), (0.4, 0.6)]) == [0.5, 0.6]
+    assert validate.limiting_unit([(1.0, 0.5), (0.4, 0.6)]) == [1.0, 0.6]
 
 
 def test_measuring_the_damped_statistic_leaves_every_other_measurement_alone(monkeypatch):
@@ -229,27 +231,33 @@ def _gated(checks) -> tuple[set[str], set[str], set[str]]:
             {c.name for c in _damped(checks) if c.undetermined is not None})
 
 
-def _soap_past_step_one(optimizer, step):
-    """SOAP's matrices past step one: their eps reads the gradient diagonal in an eigenbasis formed from it alone."""
-    return {"W_in", "W_h1", "W_out"} if optimizer is SOAP and step > 1 else set()
+def _crossed(optimizer, step):
+    """The MLP's eps parameters whose eps crossovers (`Optimizer.eps_crossovers`) bound step ``step`` along width."""
+    d = derive_for(validate.at_measurement(mlp(), MLP["base"], {}, batch=MLP["batch"], seq=MLP["seq"]), optimizer)
+    return {name for name in eps_params(d, optimizer) for c in optimizer.eps_crossovers(d.params[name].param,
+                                                                                          d.params[name].geometry)
+            if c.axis == "width" and c.applies(step)}
 
 
 @pytest.mark.parametrize("step", [1, 3])
 def test_the_damped_rows_hold_their_error_rate_under_the_null(step):
     """The null at the operating point: the shipped engine on an MLP, SEED_SETS seed sets of each damped family held out
     from the planted runs', measured at steps 1 and 3. The production gate (ERROR_RATE over the run's every test, plus
-    the finite-size allowance) rejects at most the binomial 99.9% quantile of the runs at that rate (underpowered rows
-    are no rejection: the planted test holds their power at the fault's size); SOAP's matrices past step one are
-    undetermined, naming their premise."""
+    the finite-size allowance) rejects a damped row in at most the binomial 99.9% quantile of the runs at the damped
+    rows' share of that rate (underpowered rows are no rejection: the planted test holds their power at the fault's
+    size); the rows across an eps crossover (SOAP's matrices past step one) are undetermined, naming their premise."""
     families = list(FAMILIES.values())
     runs = [(optimizer, conformance(mlp(), optimizer, "width", **MLP, step=step,
                                     seed_offset=MLP["seeds"] * (SEED_SETS * i + k + 1)))
             for i, (optimizer, _) in enumerate(families) for k in range(SEED_SETS)]
     for optimizer, checks in runs:
-        assert _gated(checks)[2] == _soap_past_step_one(optimizer, step)
+        assert _gated(checks)[2] == _crossed(optimizer, step)
         assert all(EIGENBASIS_DIAGONAL_GRADIENT.name in c.undetermined for c in _damped(checks) if c.undetermined)
+    assert _crossed(SOAP, 3) and not _crossed(SOAP, 1)
+    share = max(ERROR_RATE * n_tests([c for c in _damped(checks) if c.undetermined is None]) / n_tests(checks)
+                for _, checks in runs)
     rejections = sum(bool(_gated(checks)[0]) for _, checks in runs)
-    assert rejections <= scipy.stats.binom.ppf(0.999, len(runs), ERROR_RATE)
+    assert rejections <= scipy.stats.binom.ppf(0.999, len(runs), share)
 
 
 def _planted(monkeypatch, family_class, shift):
@@ -274,13 +282,13 @@ def test_a_planted_eps_fault_fires_on_exactly_the_parameters_it_moves(monkeypatc
     optimizer, family_class = FAMILIES[family]
     graph = mlp()
     clean = parameterize(derive_for(graph, optimizer), optimizer)
+    crossed = _crossed(optimizer, step)      # a planted eps may meet the reading past the crossover there
     _planted(monkeypatch, family_class, SHIFT * sign)
     planted = parameterize(derive_for(graph, optimizer), optimizer)
     moved = {name for name, rule in planted.items() if rule.eps != clean[name].eps}
     assert moved
     checks = conformance(graph, optimizer, "width", **MLP, step=step)
     assert all(c.bound is None for c in _damped(checks))
-    crossed = _soap_past_step_one(optimizer, step)       # a planted eps may meet the reading past step one there
     assert _gated(checks)[2] <= crossed and _gated(checks)[0] == moved - crossed
     level = ERROR_RATE / n_tests(checks)
     shift = {name: abs(engine_slope(planted[name].eps, "width", MLP["ratios"])
@@ -295,12 +303,12 @@ STACK = dict(ratios=(2, 4, 8), base={"a": 32, "b": 32, "f": 32, "in": 32, "out":
 
 def test_a_sizing_reading_the_steps_do_not_observe_leaves_the_row_one_sided_and_incomplete(monkeypatch):
     """The control: where eps's sizing reading is not one the measured steps make, its damped row is a lower bound
-    reporting incomplete coverage, so an eps planted too small (its open side) fires nothing the clean run does not."""
-    clean = _gated(conformance(readout_into_stack(), ADAM, "depth", **STACK))[0]
+    reporting incomplete coverage, so an eps planted too small (its open side) fires nothing."""
+    assert not _gated(conformance(readout_into_stack(), ADAM, "depth", **STACK))[0]
     _planted(monkeypatch, Elementwise, -Mono.of(depth=Fraction(1, 2)))
     checks = conformance(readout_into_stack(), ADAM, "depth", **STACK)
     assert all(c.bound is not None and c.bound.side == "lower" and c.incomplete for c in _damped(checks))
-    assert _gated(checks)[0] <= clean
+    assert not _gated(checks)[0]
 
 
 def test_an_undamped_optimizer_has_no_damped_rows():
