@@ -250,7 +250,7 @@ class Reshape(Gather, Primitive):
     claims = rule_set.claims()
 
     def own_stated(self, op, assumptions=None):
-        return (REPEATED_SELECTION,) if repeats_positions(op) else ()
+        return super().own_stated(op, assumptions) + ((REPEATED_SELECTION,) if repeats_positions(op) else ())
 
     def local_along(self, op, dim, index):
         x = op.inputs[0]
@@ -717,8 +717,8 @@ def _touched(op, n_in: Bound, n_out: Bound) -> Bound | None:
 
 
 def repeats_positions(op) -> bool:
-    """Whether a position selection's fixed table may name a position twice (a repeat, or negative and nonnegative
-    indices, which may coincide)."""
+    """Whether a position selection's fixed table may name a position twice: a repeat, or negative and nonnegative
+    indices (which may coincide; the extent is not read)."""
     index = op.attrs.get("position_index")
     index = index[1] if isinstance(index, tuple) else index
     if index is None or isinstance(index, (Integral, slice)):

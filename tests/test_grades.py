@@ -306,6 +306,16 @@ def test_a_clip_anywhere_is_not_covariant(wrap):
 
 
 @pytest.mark.parametrize("power", [1, 2])
+@pytest.mark.parametrize("wrap", [lambda inner: inner, *WRAPPED.values(), AdEMAMix],
+                         ids=["bare", *WRAPPED, "ademamix"])
+def test_a_factored_second_moment_is_covariant_under_every_wrapper(wrap, power):
+    """With no absolute floor on sum R the factored estimator is covariant wherever its unfactored one is."""
+    factored, plain = (wrap(Elementwise(moment=m, power=power, memory_class=FIXED)) for m in ("factored", "entry"))
+    assert factored.covariant == plain.covariant
+    assert factored.homogeneity == plain.homogeneity
+
+
+@pytest.mark.parametrize("power", [1, 2])
 def test_factored_second_moment_below_tiny_is_covariant_when_executed(power):
     """Regression: sum R was floored at dtype.tiny, so below it g -> 2 g with eps -> 2^power eps halved the step instead
     of keeping it (degree 0, eps on a degree-``power`` quantity, as its records declare)."""

@@ -304,8 +304,7 @@ def placed_sources(n_in: int, n_out: int, new: tuple[int, ...]) -> list:
 
 
 def check_repeat(where: str, source: Dim, out: Dim, have: int | None, want: int | None) -> None:
-    """Refuse an output dim that is not a whole number of repeats of its source: by exponents, and by extents where
-    both are known (``have``, ``want``), before any rule reads the copies (``output_size - input_size``)."""
+    """Refuse an output dim that is not whole repeats of its source, by exponents and by known extents."""
     if not source.size.le(out.size):
         raise ValueError(f"{where}: {out} ({out.size}) grows slower than its source {source} ({source.size})")
     if None not in (have, want) and want % have:
