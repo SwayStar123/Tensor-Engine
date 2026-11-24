@@ -37,8 +37,7 @@ import math
 import numpy as np
 from dataclasses import dataclass
 
-from .assumptions import (ATTAINED_STEP_MAGNITUDE, NOMINAL_SHAPE_RMS, ExactRank, Stated, Structure,
-                          Unverifiable)
+from .assumptions import ATTAINED_STEP_MAGNITUDE, NOMINAL_SHAPE_RMS, ExactRank, Stated, Structure, Unverifiable
 from .calculus import (FULL_RANK_GRADIENT, MOMENTUM, RANK_ONE_GRADIENT, SHARED_DAMPING, Chain, Elementwise,
                        MemoryClass, Momentum, OneUseDirection, Orthogonal, RowBlocks, SecondMoment, Transform, Wrapper,
                        _checked_rank, _entails_attainment, _inner, _linear_map, read_rank, scaled_l2)

@@ -331,7 +331,7 @@ def test_derived_groups_execute_the_papers_step(chain, betas, model):
         group = by_param[id(p)]
         inner, b1 = group["transform"].inner, group["betas"][0]
         inners.add(inner.name)
-        members, rows = opt._members(group, p)
+        members, rows = opt.members(group, p)
         moved = []
         for member in range(members):
             grads = [g.reshape(members, rows, -1)[member] for g in seen[k]]

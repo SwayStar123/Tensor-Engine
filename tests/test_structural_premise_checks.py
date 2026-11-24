@@ -3,8 +3,9 @@ base build (one executed step for the zero products): each confirms where it hol
 violation, and leaves unmeasured what it cannot read."""
 import torch
 
-from tensor_engine import ADAM, Graph, derive_for
+from tensor_engine import ADAM, Graph, derive_for, validate
 from tensor_engine.assumptions import LOSS_INVARIANT_PARAMETER, USE_POSITIONS, ZERO_PRODUCTS, Rung
+from tensor_engine.model_zoo.models import mlp
 from tensor_engine.validate import (ShippedModel, Stepping, exact_zero_products, loss_invariant_parameter,
                                     use_positions)
 from tests.test_exact_arithmetic import _coupled_readout
@@ -90,3 +91,23 @@ def test_an_invariance_resting_on_eps_dominance_or_dropped_at_zero_is_unmeasured
     from tests.test_tp_compare_conventions import key_bias
     dropped = loss_invariant_parameter(ShippedModel(derive_for(key_bias(), ADAM), ADAM, ATTENTION, {}))
     assert not dropped.margins and "holds no copy" in dropped.unmeasured["b_k"]
+
+
+def test_a_model_stating_no_use_positions_reads_nothing():
+    found = use_positions(ShippedModel(derive_for(mlp(), ADAM), ADAM, READOUT, {}))
+    assert not found.margins and not found.unmeasured and not found.confirmed
+
+
+def test_a_copy_no_gradient_reaches_is_not_read_as_a_zero_product(monkeypatch):
+    stepped = ShippedModel.step
+    monkeypatch.setattr(ShippedModel, "step", lambda self, params, seed, dtype=None: {
+        name: [c._replace(grad=None) for c in copies] for name, copies in stepped(self, params, seed, dtype).items()})
+    found, sites = zero_product_step(None)
+    assert not found.margins and set(found.unmeasured) == sites
+    assert found.unmeasured["first"].endswith("no loss gradient reaches it")
+
+
+def test_an_invariant_parameter_with_no_executed_use_is_unmeasured(monkeypatch):
+    monkeypatch.setattr(validate, "param_uses", lambda graph, name: [])
+    found, sites = gain_before_norm(None, monkeypatch)
+    assert not found.margins and found.unmeasured["s"] == "no executed use carries a loss gradient to it"

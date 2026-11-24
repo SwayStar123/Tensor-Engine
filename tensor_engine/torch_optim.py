@@ -161,7 +161,7 @@ class EngineOptimizer(torch.optim.Optimizer):
     def _project_stiefel(self, group):
         """Put every member matrix on its manifold: the init is a Gaussian, not on it."""
         for p in group["params"]:
-            members, rows = self._members(group, p)
+            members, rows = self.members(group, p)
             for m in p.view(members, rows, -1):
                 if not m.norm() > 0:
                     raise UnsupportedMeasurementError(f"param group {group.get('name', '')!r}: stiefel needs a nonzero "
@@ -210,7 +210,7 @@ class EngineOptimizer(torch.optim.Optimizer):
             m.copy_(_onto(m, state["radius"], self._norms(m, group["per"], group["side"])))
 
     @staticmethod
-    def _members(group, p) -> tuple[int, int]:
+    def members(group, p) -> tuple[int, int]:
         """(members, rows) of a parameter as the optimizer sees it: its ``group_ndim`` leading dims stack independent
         members (each its own matrix: orthogonalised, normalised and kept on its sphere on its own; 1 for a single
         matrix), the next ``out_ndim`` are a member's rows (`calculus.Transform.stored_rows`; a 1-d parameter is one
@@ -244,7 +244,7 @@ class EngineOptimizer(torch.optim.Optimizer):
                             raise ValueError(f"param group {group.get('name', '')!r}: lr * weight_decay >= 1 erases "
                                              "the init, whose spectral norm is the ball's radius")
                         p.mul_(keep)
-                members, rows = self._members(group, p)
+                members, rows = self.members(group, p)
                 if group.get("group_ndim", 0) == 0 and "member_shape" not in group:
                     self._step_matrix(group, p.view(rows, -1), grad, self.state[p])
                     continue

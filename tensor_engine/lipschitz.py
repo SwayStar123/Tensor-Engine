@@ -727,7 +727,7 @@ def projected_norms(certificate: Certificate, model, optimizer) -> dict[str, flo
             continue
         norm, stack = use_norm(op), len(op.param.group_dims)
         blocks, block_rows, block_cols = block_shape(norm, stack, p.shape)
-        members, rows = optimizer._members(group, p)
+        members, rows = optimizer.members(group, p)
         cols = p.numel() // (members * rows)
         if (members, {rows, cols}) != (blocks, {block_rows, block_cols}):
             continue                # the constrained matrices are not the norm's blocks: stays measured

@@ -145,6 +145,8 @@ class PositionReduce(Primitive):
         return op.inputs
 
     def summed_terms(self, op):
+        if op.attrs["operation"] == "table":    # a fixed axis: no growing count (INDEPENDENT_POSITIONS)
+            return None
         n = len(op.inputs[0].physical_layout)
         return 0, tuple(sorted(axis % n - n for axis in op.attrs["reduce_axes"]))
 

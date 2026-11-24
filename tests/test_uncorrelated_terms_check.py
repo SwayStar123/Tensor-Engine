@@ -15,9 +15,10 @@ from tensor_engine.primitives.mix import ORTHOGONAL_TERMS
 from tensor_engine.primitives.position_reduce import INDEPENDENT_POSITIONS
 from tensor_engine.primitives.route import MOE_BASE, UNCORRELATED_MEMBERS, moe_block
 from tensor_engine.primitives.shortconv import TAP_INDEPENDENCE, conformance_graph as shortconv_graph
-from tensor_engine.validate import ERROR_RATE, ShippedModel, _term_sites, term_p_value, uncorrelated_terms
+from tensor_engine.validate import ERROR_RATE, NO_COPY, ShippedModel, _term_sites, term_p_value, uncorrelated_terms
 
 TRIALS = 200
+CALIBRATION_TRIALS = 60
 SHORTCONV = {"in": 8, "d": 16, "kernel": 4, "out": 8}
 POOLED = {"feature": 8, "out": 4}
 
@@ -77,6 +78,16 @@ def test_the_default_models_confirm_on_declared_data(kind):
     assert found.confirmed and set(found.margins) == {op.output.name for op in _term_sites(model.derivation)}
 
 
+@pytest.mark.parametrize("kind", sorted(DEFAULTS))
+def test_the_default_models_refute_at_most_at_the_level(kind):
+    """The false-refutation rate at the operating point, where a depth stack's terms read earlier ones and the null is
+    approximate: 60 trials over disjoint seeds refute at most at the level, three binomial sds over it."""
+    model, seeds = _shipped(kind), uncorrelated_terms.__kwdefaults__["seeds"]
+    trials = CALIBRATION_TRIALS
+    refuted = sum(bool(uncorrelated_terms(model, first_seed=seeds * t).refuted) for t in range(trials))
+    assert refuted / trials <= ERROR_RATE + 3 * math.sqrt(ERROR_RATE * (1 - ERROR_RATE) / trials)
+
+
 def tied_members(monkeypatch) -> tuple:
     """(the check's reading of the MoE block with every expert drawn as the first: the selected members' outputs
     equal given the input, the planted sites)."""
@@ -104,3 +115,19 @@ def test_undeclared_inputs_and_too_few_seeds_are_unmeasured():
         uncorrelated_terms(_shipped("route"), seeds=1)
     two = uncorrelated_terms(_shipped("route"), seeds=2)
     assert not two.margins and all("cannot reject" in why for why in two.unmeasured.values())
+
+
+def test_a_parameter_slot_with_no_stored_copy_is_unmeasured(monkeypatch):
+    monkeypatch.setattr(ShippedModel, "_stored", staticmethod(lambda model, params: dict.fromkeys(params, [])))
+    found = uncorrelated_terms(_shipped("shortconv"))
+    assert not found.margins and found.unmeasured == {"conv": NO_COPY}
+
+
+def test_a_table_reduction_locates_no_terms():
+    """A table's fixed weights over a fixed axis are no growing count's positions (`INDEPENDENT_POSITIONS`); a mean's
+    positions are its terms."""
+    from tests.test_frontend_gather import _table_op
+    table = _table_op([[0.0, 2.0, 0.0], [0.5, 0.0, 1.0]])
+    assert of(table).summed_terms(table) is None
+    (mean,) = (op for op in _shipped("position_reduce").derivation.graph.ops if op.output.name == "mean")
+    assert of(mean).summed_terms(mean) == (0, (-2,))
