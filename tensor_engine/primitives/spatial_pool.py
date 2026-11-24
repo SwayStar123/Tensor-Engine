@@ -131,6 +131,9 @@ class SpatialPool(Primitive):
     def local_along(self, op, dim, index):
         return dim in op.inputs[0].dims     # a channel's entries pool into that channel, over a fixed window
 
+    def linear_inputs(self, op):
+        return () if "max" in op.attrs["spatial_pool"]["kind"] else (0,)      # an average is linear, a max is not
+
     def rescaling(self, op):
         return rescaled(op, {0: 1})        # an average or a max: positively homogeneous of degree one
 
