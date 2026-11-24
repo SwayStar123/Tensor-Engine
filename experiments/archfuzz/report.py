@@ -78,7 +78,8 @@ def bucket_table(records: list[dict]) -> str:
 
 
 def report(records: list[dict]) -> str:
-    return "\n\n".join([f"{len(records)} records, {len({r['seed'] for r in records})} modules.", "## Per construct", construct_table(records), "## Per optimizer",
+    counts = f"{len(records)} records, {len({r['seed'] for r in records})} modules."
+    return "\n\n".join([counts, "## Per construct", construct_table(records), "## Per optimizer",
                         optimizer_table(records), "## Buckets", bucket_table(records)])
 
 

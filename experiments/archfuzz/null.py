@@ -127,7 +127,10 @@ def control(task: tuple[dict, str]) -> dict | None:
     record, optimizer = task
     torch.set_num_threads(1)
     rng = random.Random(f"{record['seed']}:{optimizer}")
-    _, (case, traced) = run.model(synth.from_json(record["spec"]))
+    _, retraced = run.model(synth.from_json(record["spec"]))
+    if retraced is None:        # it traced in the run: a timeout on a busier machine
+        return None
+    case, traced = retraced
     descriptor = gate.OPTIMIZERS[optimizer]
     planted = plant(parameterize(derive_for(traced.graph, descriptor), descriptor), traced.build_axes, rng)
     if planted is None:

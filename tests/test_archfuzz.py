@@ -2,7 +2,7 @@
 (slow)."""
 import json
 import random
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from fractions import Fraction
 from types import SimpleNamespace
 
@@ -169,25 +169,49 @@ def test_power_counts_judged_controls_only():
     assert null.power(rows)["init_std +-1"]["n"] == 0
 
 
-def test_a_planted_control_moves_one_exponent_of_one_stepped_rule():
-    rule = SimpleNamespace(lr=Mono.of(width=-1), init_std=Mono.of(width=Fraction(-1, 2)))
-    frozen = SimpleNamespace(lr=None, init_std=Mono.of(width=-1))
-    what, edit = null.plant({"w": rule, "frozen": frozen}, ("width",), random.Random(3))
+@dataclass(frozen=True)
+class _Rule:
+    lr: Mono | None
+    init_std: Mono | None
 
-    def as_rule(r):     # `plant` replaces dataclass fields; the stand-ins here are namespaces
-        return SimpleNamespace(**vars(r))
-    monkey = {"w": as_rule(rule), "frozen": as_rule(frozen)}
-    import dataclasses
-    original = dataclasses.replace
-    try:
-        dataclasses.replace = lambda r, **changes: SimpleNamespace(**(vars(r) | changes))
-        null.replace = dataclasses.replace
-        edited = edit(dict(monkey))
-    finally:
-        dataclasses.replace = null.replace = original
-    assert what["param"] == "w" and edited["frozen"] is monkey["frozen"]
-    moved = getattr(edited["w"], what["field"])
-    assert moved == getattr(rule, what["field"]) + Mono.of(width=Fraction(what["shift"]))
+
+@pytest.mark.parametrize("draw", range(12))
+def test_a_planted_control_moves_one_exponent_of_one_stepped_rule(draw):
+    """Over the draws every field and shift is planted; a rule without an lr (frozen) is never the one moved."""
+    rules = {"w": _Rule(Mono.of(width=-1), Mono.of(width=Fraction(-1, 2))), "frozen": _Rule(None, Mono.of(width=-1))}
+    what, edit = null.plant(rules, ("width",), random.Random(draw))
+    edited = edit(dict(rules))
+    other = next(f for f in null.FIELDS if f != what["field"])
+    assert what["param"] == "w" and edited["frozen"] is rules["frozen"]
+    assert getattr(edited["w"], other) == getattr(rules["w"], other)
+    assert getattr(edited["w"], what["field"]) == getattr(rules["w"], what["field"]) + Mono.of(
+        width=Fraction(what["shift"]))
+
+
+def test_the_draws_plant_every_field_and_shift():
+    rules = {"w": _Rule(Mono.of(width=-1), Mono.of(width=Fraction(-1, 2)))}
+    planted = {(what["field"], what["shift"])
+               for what, _ in (null.plant(rules, ("width",), random.Random(draw)) for draw in range(100))}
+    assert planted == {(field, str(shift)) for field in null.FIELDS for shift in null.SHIFTS}
+
+
+def test_a_timeout_of_one_writing_is_a_timeout_and_the_originals_ends_the_modules_rewrites(monkeypatch):
+    slow = {"kind": "timeout", "stage": "derive", "signature": "timeout:derive"}
+    assert metamorphic._one_sided("derive", {"kind": "ok"}, slow, "r") == slow
+    monkeypatch.setattr(metamorphic, "writing", lambda spec, optimizers: ({"kind": "ok"}, (None, None),
+                                                                         {"adam": {"kind": "ok", "rules": {}},
+                                                                          "muon": slow}))
+    seed = next(s for s in range(50) if list(synth.rewrites(synth.sample(s))))
+    (record,) = metamorphic.trial(seed, optimizers=("adam", "muon"))
+    assert record["optimizers"] == {"adam": slow, "muon": slow} and json.dumps(record)
+
+
+def test_a_generator_error_is_a_crash_record_not_an_aborted_run(monkeypatch):
+    def broken(spec):
+        raise KeyError("site")
+    monkeypatch.setattr(synth, "rewrites", broken)
+    (record,) = metamorphic.trial(0)
+    assert record["model"]["kind"] == "crash" and record["optimizers"] == {}
 
 
 def test_buckets_group_modules_by_signature_and_count_each_optimizer():

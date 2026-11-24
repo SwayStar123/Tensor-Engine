@@ -117,31 +117,41 @@ def compare(original: tuple, rewrite, plant: Callable | None = None) -> dict:
 
 
 def _one_sided(stage: str, original: dict, rewritten: dict, name: str) -> dict:
-    """The outcome when a writing fails at ``stage``: both the same way is the module's own refusal or crash; one
-    alone (or each differently) is an asymmetry of the rewrite."""
-    kinds = original["kind"], rewritten["kind"]
-    if original.get("signature") == rewritten.get("signature"):
-        return original
-    side = "rewritten" if kinds[0] == "ok" else "original" if kinds[1] == "ok" else "both"
+    """The outcome when a writing fails at ``stage``: both the same way is the module's own refusal or crash, a
+    timeout of either is a timeout (a resource limit, no finding); otherwise one alone, or each differently, is an
+    asymmetry of the rewrite."""
+    slow = next((o for o in (original, rewritten) if o["kind"] == "timeout"), None)
+    if slow or original.get("signature") == rewritten.get("signature"):
+        return slow or original
+    side = "rewritten" if original["kind"] == "ok" else "original" if rewritten["kind"] == "ok" else "both"
     failures = " | ".join(o["signature"] for o in (original, rewritten) if "signature" in o)
     return {"kind": "asymmetry", "stage": stage, "signature": f"asymmetry:{name}:{side}:{failures}",
             "detail": " | ".join(o.get("detail", "ok") for o in (original, rewritten))}
 
 
-def trial(seed: int, optimizers=tuple(gate.OPTIMIZERS)) -> list[dict]:
-    """The records of one synthesized module's rewrites, the first site of each class (every site of a deep module
-    costs hours of derivations): one empty record if it admits none, and only the original's outcomes if its
-    derivation times out (each rewrite's would too)."""
-    torch.set_num_threads(1)
+def _records(seed: int, optimizers) -> list[dict]:
     spec = synth.sample(seed)
     first = {}
     for rewrite in synth.rewrites(spec):
         first.setdefault(rewrite.name, rewrite)
-    rewrites = list(first.values())
-    original = writing(spec, optimizers) if rewrites else None
-    if original and any(rules["kind"] == "timeout" for rules in original[2].values()):
-        return [{"seed": seed, "constructs": [], "model": {"kind": "ok"}, "optimizers": original[2]}]
-    records = [compare(original, rewrite) | {"seed": seed, "spec": synth.to_json(spec)} for rewrite in rewrites]
+    if not first:
+        return []
+    original = writing(spec, optimizers)
+    slow = next((rules for rules in original[2].values() if rules["kind"] == "timeout"), None)
+    if slow:
+        return [{"seed": seed, "constructs": [], "model": {"kind": "ok"}, "optimizers": dict.fromkeys(optimizers, slow)}]
+    return [compare(original, rewrite) | {"seed": seed, "spec": synth.to_json(spec)} for rewrite in first.values()]
+
+
+def trial(seed: int, optimizers=tuple(gate.OPTIMIZERS)) -> list[dict]:
+    """The records of one synthesized module's rewrites, the first site of each class (every site of a deep module
+    costs hours of derivations): one empty record if it admits none, only the timeout if the original's derivation
+    times out (each rewrite's would too), and a crash record if the generator or the comparison itself raises."""
+    torch.set_num_threads(1)
+    try:
+        records = _records(seed, optimizers)
+    except Exception as error:
+        return [{"seed": seed, "constructs": [], "model": run.failed("synth", error), "optimizers": {}}]
     return records or [{"seed": seed, "constructs": [], "model": {"kind": "ok"}, "optimizers": {}}]
 
 

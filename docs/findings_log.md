@@ -12,7 +12,7 @@ seeds 0–711, Adam / Muon / SOAP / Shampoo / Lion / Adafactor / SGD. Nothing is
 
 Referee (`gate.py`): a 4-seed pilot picks suspects, 12 held-out seeds test them at 5% over the suspects, and a miss
 must fail again at doubled sizes without shrinking. Init-measured gradients are compared at the init gradient scale.
-- Null (11 zoo modules × optimizers, split by module): band 0.25, the stated floor (calibration quantile 0.14 of 30
+- Null (11 zoo modules × optimizers, split by module): band 0.25, the stated floor (calibration quantile 0.13 of 30
   runs); held-out 0 of 25 fire (rate ≤ 14% at 95%). SOAP and Shampoo are refused on every zoo module (below).
 - Planted rule exponents on passing modules: init ±½ fires 18 / 19, ±1 15 / 15; lr ±½ only 4 / 20, ±1 8 / 18. One
   parameter's lr is rarely the leading term of a measured change: lr errors of that size mostly go unseen.
@@ -31,7 +31,8 @@ Largest buckets (modules; shrunk repro; rows measured − derived, both sizes):
 - **GLU with a fixed hidden width** (15 + 9 + 6): `x + down(silu(gate x) * up x)`, hidden held while width grows: the
   product's and `down`'s update −0.7 to −1.0, the gate's and `up`'s −0.5 (Muon, Adam).
 - **ReLU MLP on an un-normed residual** (12): forward of the ReLU −0.54 / −0.47 along width.
-- **Normalised-stream (sphere) layers** (8 + 4): gradients +0.5 to +1.0 above the derived along width.
+- **Normalised-stream (sphere) layers** (8 + 4): gradients off the derived along width, +0.5 to +1.0 in a stack,
+  −0.44 unrepeated.
 - **nn.MultiheadAttention in a stack** (7): `KeyError: 'blocks.stream'` in `frontend.multihead_attention`.
 - **Pass-through branch pieces** (4): eval-mode `nn.Dropout` (and `nn.Identity`) return their input, so the
   measured gradient of that tensor includes the skip path: +0.99 along depth. A reading artefact of the measurement.

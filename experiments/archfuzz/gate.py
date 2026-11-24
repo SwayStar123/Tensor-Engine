@@ -114,7 +114,7 @@ def _verdict(c: Check | None, s: Check | None, band: float, level: float) -> str
         return "underpowered"
     if s.failure(band, level) is None:
         return "finite_size" if _powered(s, band, level) else "underpowered"
-    if math.isnan(c.error) or math.isnan(s.error):
+    if any(math.isnan(x) for x in (c.error, s.error, c.se, s.se)):
         return "miss"
     if (c.error > 0) != (s.error > 0):
         return "finite_size"
