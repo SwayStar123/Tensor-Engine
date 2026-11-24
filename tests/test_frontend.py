@@ -2350,7 +2350,7 @@ def test_rectangular_transposed_parameter_view_preserves_semantic_fans_and_optim
     rules = parameterize(derive(traced.graph), optimizer)
     model = Shared(8, 18)
     group = traced.param_groups(model, rules, {"a": 8, "b": 18}, 0.1, 1e-8, optimizer=optimizer,
-                                base_betas=(0.9, 0.99))[0]
+                                base_betas=(0.9, 0.99), tuned_at=traced.bases)[0]
     if view_first:
         assert traced.transposed == {"weight"}
         assert group["side"] == "out"
