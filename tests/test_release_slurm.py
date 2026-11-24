@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 from experiments.p06_jupiter import staged_inputs
-from experiments.release import advance, check_env, collect, sweep
+from experiments.release import advance, check_env, gates, sweep
 from experiments.release.pack import commands, outcome
 from tests.release_fixtures import write_planted
 from tests.test_release_train import _records, _tiny_config, _write_data
@@ -469,8 +469,12 @@ def _with_venv(cluster, tmp_path):
     (venv / "bin").mkdir(parents=True)
     # Windows python writes CRLF, which the scripts' readarray would keep: strip it as a Linux interpreter never adds it
     python = Path(sys.executable).as_posix()
-    _script(venv / "bin" / "python", "#!/bin/bash\n[[ $* == *'--step-pending'* && -z ${STEP_PENDING_REAL:-} ]] && exit 0    "
-            "# the launch block, stubbed past; real in test_advance_refuses_to_launch_while_the_step_test_is_pending\n"
+    # the gate table's launch check runs real, with its not-yet-built inputs cleared (real in
+    # test_advance_refuses_to_launch_while_a_gate_input_is_pending)
+    clear = ("import dataclasses, sys; from experiments.release import gates; gates.GATES = {k: dataclasses.replace(g, "
+             "pending=None) for k, g in gates.GATES.items()}; gates.main(sys.argv[1:])")
+    _script(venv / "bin" / "python", "#!/bin/bash\n"
+            f"if [[ \"$1 $2\" == '-m experiments.release.gates' && -z ${{PENDING_REAL:-}} ]]; then shift 2; set -- -c '{clear}' \"$@\"; fi\n"
             f"\"{python}\" \"$@\" > >(sed 's/\\r$//')\nstatus=$?\nwait\nexit $status\n")
     quiet = tmp_path / "quiet.sh"
     quiet.write_text("module() { :; }\n")
@@ -722,7 +726,7 @@ def test_a_failure_outside_a_job_writes_nothing(cluster_with_venv, tmp_path):
     assert not list((tmp_path / "root" / "advance").glob("follow-up*.err"))
 
 
-STAGE2 = "| 2.1 | a | **PASS** |\n| 2.4 | beta control | **FLAG** (beats Engine by 0.02) |\n"
+STAGE2 = "".join(f"| 2.{i} | a | **PASS** |\n" for i in (1, 2, 3, 5)) + "| 2.4 | beta control | **FLAG** (beats Engine by 0.02) |\n"
 
 
 @pytest.mark.parametrize(("accepted", "passes"), [(None, False), ("current", True), ("stale", False)])
@@ -828,17 +832,17 @@ def test_stage_scripts_fail_before_submitting_with_the_fix(cluster_with_venv, sc
 
 
 @pytest.mark.parametrize("variant", ["small", "medium"])
-def test_advance_refuses_to_launch_while_the_step_test_is_pending(cluster_with_venv, tmp_path, variant):
-    """The real `collect --step-pending`: while gate 2.1's step part cannot be read, neither stage launches."""
+def test_advance_refuses_to_launch_while_a_gate_input_is_pending(cluster_with_venv, tmp_path, variant):
+    """The real gate table: while gate 2.1's step part is not built, neither stage launches."""
     _calibrate(tmp_path / "root")
     if variant == "medium":    # past Stage 3's own checks: every Stage 2 gate passed and approved
         summary = tmp_path / "root" / "collect" / "2" / "summary.md"
         summary.parent.mkdir(parents=True)
         summary.write_text("".join(f"| 2.{i} x | **PASS** |\n" for i in range(1, 6)))
         (tmp_path / "root" / "GO_MEDIUM").touch()
-    cluster_with_venv["env"]["STEP_PENDING_REAL"] = "1"
+    cluster_with_venv["env"]["PENDING_REAL"] = "1"
     result, submitted = _login(cluster_with_venv, ["advance.sh", "--variant", variant])
-    assert result.returncode != 0 and f"no launch: {collect.STEP_PENDING}" in result.stderr
+    assert result.returncode != 0 and f"no launch: gate 2.1: {gates.STEP_PENDING}" in result.stderr
     assert submitted == [] and not (tmp_path / "root" / "configs").exists()
 
 

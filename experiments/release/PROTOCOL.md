@@ -301,8 +301,9 @@ run's across-seed sd is √2σ and a paired difference's, without pairing correl
     test losses (same seed: same init and data order, so each seed's shift cancels). The width's bound is the largest;
     a look passes iff every target width's bound is below Δ and c never diverged.
   - **Level.** Conditional on seed 1's choice of c and the blocks (independent of the compared seeds), a false pass at
-    a look rejects at least one true component null (a rival's regret, or c's divergence rate): intersection-union, no
-    split over rivals, widths or the two parts. The looks spend 0.0484375 of 0.05 (`looks.look_level`), even with their
+    a look rejects at least one true component null (a rival's regret, or c's divergence rate: P(no divergence in n_k
+    seeds) ≤ α_k whenever the rate is at least the bound): intersection-union, no split over rivals, widths or the two
+    parts, and the look spending covers both. The looks spend 0.0484375 of 0.05 (`looks.look_level`), even with their
     overlapping seeds; with Δ's own 0.05 bound, ≤ 0.0984375 unconditionally. Gaussian paired differences are assumed.
   - **Calibration** (`test_regret_look_against_the_divergence_null`, the shipped `regret_look`): c diverging at 1024
     with p at the certified bound and beating its rival by Δ when finite passes at most at the look's level; at the
@@ -370,7 +371,7 @@ run's across-seed sd is √2σ and a paired difference's, without pairing correl
   - **Executor pending.** The release recorder of the reads at these updates (`validate.module_conformance` on the
     release models with real batches), its sweep phase, the finite-size prediction and collect's reading are not built
     (todo): until they are, gate 2.1 reads MISSING whatever the regret shows, and `advance.sh` refuses to launch
-    (`collect --step-pending`).
+    (`gates.launch`).
 - **Gate 2.1, size and power** (`verdicts.optimum_drift`: since 2026-11-24 the reported slope lines; `collect._arm21` walks it for `coupled_optimum`'s power; this bullet is the method's
   one explanation, change log 2026-11-07 "drift test" says why it replaced the residual-SE test).
   - **Estimand.** Per width k, m*_k is the argmin over the grid's span of the local interpolant through the expected
@@ -705,11 +706,20 @@ stops the ladder until it is diagnosed. The fix and the re-run are logged below.
 | 1b.3 requeue | a 2-node run with `--time=00:20:00` and `--signal=B:USR1@300` checkpoints on the signal, requeues and resumes. The loss continues from the checkpointed step, and the step / token counters match. | fix the sbatch / trainer |
 | 1b.4 data order | across 2 nodes, every rank's batch indices equal the single-process global batch slice (the trainer's logged hashes) | fix data.py |
 
+### The gate table
+
+`experiments/release/gates.py` declares each Stage 2 / 3 gate's inputs (run sets complete before its verdict is
+written: Δ, the W regret look, the parity run, P's design, the whole tuned target grids, the compared target seeds,
+the landscapes), any input not yet built, and per variant the gates it decides and the earlier gates it requires
+passed (medium: all of Stage 2, 2.4's FLAG once accepted for that row, and GO_MEDIUM). `collect` writes MISSING with
+the reason for a gate whose input is incomplete, whatever its decider says; `advance.sh` launches nothing `gates.launch`
+refuses (`--dry-run` previews past a refusal). `tests/test_release_tools.py` walks the table.
+
 ### Stage 2: pilot (the SMALL variant end to end, plus μP in W and the parity run)
 
 | gate | criterion | reference / null | on failure |
 |---|---|---|---|
-| 2.1 width transfer | Per architecture (Llama and DeepSeek), over W widths 256 to 2048, one verdict from two parts, both required (never a pass on one alone). **Transfer regret** ("Gate 2.1, transfer regret"; `analyze.regret_walk`): the carried lr c, seed 1's best val-loss point at the proxy width 512, costs less than Δ ("Paired verdicts") in held-out finite test loss against c and every lr of each wider width's seed-1 block, and never diverges there (certifying its divergence rate below 0.142 at look 0), on the compared seeds 2..n_k + 1 at the registered looks n_k = 24 / 34 / 48 / 68 / 96 (`verdicts.DRIFT_LOOKS`; look k spends 2^-(k+1) of 0.05; the Engine stops at its first passing look, `sweep` phase `w-seeds`, ladder keys `w-1`..`w-4` after P's κ looks; c's seeds run where c is outside a block). **Step conformance** ("Gate 2.1, step conformance"): every read's update slope along width within ±⅛ of its predicted exponent, with both planted ±¼ controls firing. Until its executor and finite-size prediction exist (`collect.STEP_PENDING`), gate 2.1 reads MISSING and `advance.sh` launches neither Stage 2 nor 3. **Reported, not gated:** the transfer tolerance (the Engine's optimum slope θ against ±τ, `verdicts.optimum_drift`, τ = h/(2D) with D = log₂(MEDIUM's target width / the proxy width)); SP's θ against 0 and SP's minus the Engine's (`verdicts.drift_difference`), at look 0 (SP runs no later look). The Engine's and μP's width drift: undetermined, not tested ("Gate 2.1 below the vocabulary's loaded token count"). Why: change log 2026-11-24. | Δ ("Paired verdicts"); the step margin ⅛, half the planted ¼ | stop; diagnose the coefficients (coord check at the failing width, `module_conformance`); report as an engine finding; no MEDIUM |
+| 2.1 width transfer | Per architecture (Llama and DeepSeek), over W widths 256 to 2048, one verdict from two parts, both required (never a pass on one alone). **Transfer regret** ("Gate 2.1, transfer regret"; `analyze.regret_walk`): the carried lr c, seed 1's best val-loss point at the proxy width 512, costs less than Δ ("Paired verdicts") in held-out finite test loss against c and every lr of each wider width's seed-1 block, and never diverges there (certifying its divergence rate below 0.142 at look 0), on the compared seeds 2..n_k + 1 at the registered looks n_k = 24 / 34 / 48 / 68 / 96 (`verdicts.DRIFT_LOOKS`; look k spends 2^-(k+1) of 0.05; the Engine stops at its first passing look, `sweep` phase `w-seeds`, ladder keys `w-1`..`w-4` after P's κ looks; c's seeds run where c is outside a block). **Step conformance** ("Gate 2.1, step conformance"): every read's update slope along width within ±⅛ of its predicted exponent, with both planted ±¼ controls firing. Until its executor and finite-size prediction exist (gate 2.1's pending input in `gates.GATES`), gate 2.1 reads MISSING and `advance.sh` launches neither Stage 2 nor 3. **Reported, not gated:** the transfer tolerance (the Engine's optimum slope θ against ±τ, `verdicts.optimum_drift`, τ = h/(2D) with D = log₂(MEDIUM's target width / the proxy width)); SP's θ against 0 and SP's minus the Engine's (`verdicts.drift_difference`), at look 0 (SP runs no later look). The Engine's and μP's width drift: undetermined, not tested ("Gate 2.1 below the vocabulary's loaded token count"). Why: change log 2026-11-24. | Δ ("Paired verdicts"); the step margin ⅛, half the planted ¼ | stop; diagnose the coefficients (coord check at the failing width, `module_conformance`); report as an engine finding; no MEDIUM |
 | 2.2 parity | SP Llama with d 768, L 12, B 512, lr 6e-4, warmup 715 steps, 10B tokens (build-nanogpt's GPT-2-124M settings) reaches a test loss below the OpenAI GPT-2 124M checkpoint's loss on our test split. build-nanogpt's 124M run passes that checkpoint within 10B FineWeb-Edu tokens; the margin is unpublished, so only the inequality is used. | `gpt2` checkpoint evaluated by `gpt2_reference.py` | stop; audit data / loss / loop |
 | 2.3 transfer | per architecture, Engine's test loss at the pilot target non-inferior within Δ to tuned SP's and to the retuned Engine's (what a retune of the user's own model buys), seeds 2..n + 1 ("Paired verdicts"; both must pass, an intersection-union test: unconditional level ≤ 0.10); the retuned comparison passes trivially (differences 0) where seed 1's best is P's lr, and otherwise reuses 2.3's n (power unmodelled: its difference's sd is not measured before T); FAIL without Δ or n, or if tuned SP or the retuned Engine diverged at every seed-1 target grid point (no baseline) | tuned SP | stop and diagnose before MEDIUM |
 | 2.4 β control | report the paired Engine − control gap. FLAG to the user before MEDIUM unless the Engine is non-inferior to the control within Δ, seeds 2..n + 1. The headline arm stays as pre-registered. | Engine headline runs | decision for the user |
@@ -1577,7 +1587,8 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   pending; ≈ 5.6 GPU-h per variant plus start-up, outside the totals above). SP runs no later look (its lines read
   look 0), which the totals, counting W's first look only, never included. P's κ looks now precede W's later looks (the regret needs Δ). Gate 2.3 adds the retuned Engine at the
   target, in small and medium only (owner), each tuned comparator chosen only once its 5 seed-1 points are all in.
-  Codex review of #445 (CTO): gate 2.1 is one verdict needing both parts (MISSING, and no launch, while the step
+  Codex review of #445 (CTO): prerequisites and completeness are data, one gate table read by the launcher and the
+  collector ("The gate table"); gate 2.1 is one verdict needing both parts (MISSING, and no launch, while the step
   executor is pending); the regret's rival set, divergence claim (finite-loss regret plus a certified divergence-rate
   bound) and its calibration are stated in "Gate 2.1, transfer regret". Compute: T 174 / 2170 / 8568 → 265 / 3339 /
   8568 GPU-h, totals 3754 / 9573 / 24154 → 3858 / 10917 / 24154 (small / medium / large; the retuned Engine's seeds

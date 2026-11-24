@@ -211,7 +211,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **Release gate 2.1's step-conformance executor.** Record each read's change across updates 1/8/16/32 themselves
   (not cumulative from init) of the W configuration on both release models with real batches, its sweep phase,
   collect's reading, and #418's finite-size prediction validated there at ±⅛ with both controls (PROTOCOL "Gate 2.1,
-  step conformance"). Until then `collect.STEP_PENDING` holds 2.1 at MISSING and `advance.sh` launches nothing.
+  step conformance"). Until then gate 2.1's pending input (`gates.GATES`) holds it at MISSING and `advance.sh` launches nothing.
 - **Totality classifier, latent holes (#243 review; no shipped claim hits them).** An alias in an equation's codomain
   is not unfolded; `indexBinder` runs before the proof-carrying tests (a function into `Fin m` skips them); library
   classes such as `[Unique (Fin n)]` read as domains; an unused compound binder (`Fin n × ℝ`) is not an index.

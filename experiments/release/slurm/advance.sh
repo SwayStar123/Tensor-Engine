@@ -29,22 +29,14 @@ if [[ -n ${SLURM_JOB_ID:-} ]]; then    # inside the follow-up nobody watches the
     }
     trap on_exit EXIT
 fi
-if [[ $variant == medium ]]; then
-    summary=$RELEASE_ROOT/collect/2/summary.md
-    [[ -f $summary ]] || { echo "Stage 3 requires $summary" >&2; exit 1; }
-    row=$(grep '^| 2\.4 ' "$summary" || true)
-    accept="grep '^| 2\\.4 ' \"$summary\" > \"$RELEASE_ROOT/ACCEPT_2.4\""
-    accepted=0
-    [[ -f $RELEASE_ROOT/ACCEPT_2.4 && $(<"$RELEASE_ROOT/ACCEPT_2.4") == "$row" ]] && accepted=1    # the user reviewed this very 2.4 row
-    if awk -v accepted=$accepted '/^\| 2\./ { seen=1; if ($0 !~ /\*\*PASS\*\*/ && !(accepted && $0 ~ /^\| 2\.4 / && $0 ~ /\*\*FLAG\*\*/)) bad=1 } END { exit (seen && !bad) ? 1 : 0 }' "$summary"; then
-        echo "Stage 3 requires every Stage 2 gate to PASS (a 2.4 FLAG: review it, then accept this summary's row with: $accept)" >&2
-        exit 1
-    fi
-    [[ -f $RELEASE_ROOT/GO_MEDIUM ]] || { echo "Stage 3 requires explicit approval: touch $RELEASE_ROOT/GO_MEDIUM" >&2; exit 1; }
-fi
 source "$repo/experiments/release/slurm/env.sh"
 source "$repo/experiments/release/slurm/preflight.sh"
-"${release_python[@]}" -m experiments.release.collect --step-pending || exit 1    # gate 2.1 cannot be read yet: no launch
+# the gate table (experiments/release/gates.py): the gates this stage needs passed, its approval, no input still unbuilt
+if ! refusal=$("${release_python[@]}" -m experiments.release.gates --launch "$variant" --root "$RELEASE_ROOT" 2>&1); then
+    echo "$refusal" >&2
+    $dry || exit 1
+    echo "dry run: the plan below would not launch" >&2
+fi
 [[ -f $RELEASE_ROOT/calibration/micro.json ]] || { echo "no $RELEASE_ROOT/calibration/micro.json: run bash experiments/release/slurm/stage1b.sh, then collect --stage 1b" >&2; exit 1; }
 log=$RELEASE_ROOT/advance/log.jsonl
 mkdir -p "$RELEASE_ROOT/advance"

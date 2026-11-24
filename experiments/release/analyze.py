@@ -325,13 +325,13 @@ def carried_lr(rows, arch):
 
 def _regret_targets(prepare, arch, compared):
     """(carried lr, per target width (carried, rivals) of `verdicts.regret_bound` at the ``compared`` seeds, per target
-    width the seed-1 lrs outside its block): the carried lr's test losses against seed 1's finite block's there (a
+    width the seed-1-finite lrs outside its block): the carried lr's test losses against seed 1's finite block's there (a
     stable lr past a seed-1 divergence is not a rival); `Pending` while a run is absent."""
     carried = _carried(prepare, arch)
     targets, excluded, pending = [], [], []
     for width in target_widths(arch):
         block, _, vals, losses = prepare(width)
-        excluded.append(sorted({x for x, seed in vals if seed == 1} - set(block)))
+        excluded.append(sorted({x for (x, seed), loss in vals.items() if seed == 1 and math.isfinite(loss)} - set(block)))
         if missing := [(x, seed) for x in sorted({*block, carried}) for seed in compared if (x, seed) not in losses]:
             pending.append(Pending(f"{arch} engine W d{width} lacks runs (lr, seed) {missing}", missing))
             continue
@@ -563,7 +563,8 @@ def main(argv=None):
         delta, count = design["delta"], design["seeds"]
         target_lines.append(f"- {design_line(arch, design, a.variant)}.")
         engine = compared_seeds(arms["engine"], count)
-        for name, label in (("tuned SP", "tuned sp"), ("retuned Engine", "retuned engine"), ("β control", "beta control")):
+        retuned = [("retuned Engine", "retuned engine")] * (a.variant in sweep.RETUNED_VARIANTS)
+        for name, label in [("tuned SP", "tuned sp"), *retuned, ("β control", "beta control")]:
             reference = compared_seeds(arms[label], count)
             report = paired_report(engine, reference, delta) if engine and reference else "missing"
             target_lines.append(f"- {arch} Engine vs {name}, seeds 2..{count + 1}: {report}.")

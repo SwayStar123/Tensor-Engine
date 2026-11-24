@@ -1,5 +1,6 @@
 import collections
 import csv
+import dataclasses
 import json
 import math
 import random
@@ -23,6 +24,7 @@ from experiments.release import (
     check_env,
     collect,
     coord,
+    gates,
     gpt2_reference,
     pack,
     preprocess,
@@ -627,7 +629,8 @@ def _gate_status(stage, root, number):
 
 
 def _regret_status(root):
-    """Gate 2.1's regret part (`collect._regret_gate`): the gate itself is MISSING while its step part is pending."""
+    """Gate 2.1's regret part (`collect._regret_gate`): the gate itself is MISSING while its step input is pending
+    (`gates.GATES`)."""
     return collect._regret_gate(analyze.load_runs(root))[0]
 
 
@@ -1303,7 +1306,7 @@ def test_stage2_gates_pass_fail_missing_duplicate_and_divergence(tmp_path, plant
         "MISSING", "PASS", "PASS", "PASS", "MISSING"
     ]    # 2.1: its regret passes, its step part is pending (never a pass on the regret alone)
     assert _regret_status(tmp_path) == "PASS"
-    assert f"step conformance: {collect.STEP_PENDING}" in (collect.collect("2", tmp_path) / "summary.md").read_text()
+    assert f"waiting: {gates.STEP_PENDING}" in (collect.collect("2", tmp_path) / "summary.md").read_text()
     shape = {"stage": "W", "arch": "llama", "arm": "engine", "width": 1024, "seed": 1}    # a regret target width
     victim = _run_dir(tmp_path, **shape, log2_lr=-8.0) / "final.json"
     saved = victim.read_text()
@@ -1314,7 +1317,7 @@ def test_stage2_gates_pass_fail_missing_duplicate_and_divergence(tmp_path, plant
     row = json.loads(victim.read_text())
     row["name"] = "duplicate"
     _write_run(tmp_path, row)
-    assert _gate_status("2", tmp_path, "2.1") == "FAIL"
+    assert _regret_status(tmp_path) == "FAIL"
     assert _gate_status("2", tmp_path, "2.5") == "MISSING"
 
     duplicate = tmp_path / "runs" / "duplicate"
@@ -1721,9 +1724,9 @@ def test_stage2_analysis_dry_run_and_planted_drift(tmp_path):
     ([0.0] * 4, [0.0, -0.5, -1.0, -1.5], "PASS"),
     # the engine wanders and returns: its slope is 0, but the proxy's lr costs κ/2 octave² at 2048
     ([0.0, 1.0, 1.0, 0.0], [0.0, -0.5, -1.0, -1.5], "FAIL"),
-    ([0.0] * 4, [0.0] * 4, "PASS"),                       # SP flat in width: reported, not gated
+    ([0.0] * 4, [0.0] * 4, "PASS"),                       # SP flat in width: reported, not in the verdict
 ])
-def test_gate_21_gates_the_engine_on_its_regret_alone(tmp_path, monkeypatch, engine, sp, status):
+def test_gate_21s_regret_part_reads_the_engine_alone(tmp_path, monkeypatch, engine, sp, status):
     def optimum(config, engine_drift=0.0):
         return -8 + (sp if config["arm"] == "sp" else engine)[int(math.log2(config["width"] / 256))]
 
@@ -1759,10 +1762,10 @@ def test_gate_21_decides_on_the_compared_seeds_paired_regret(tmp_path, monkeypat
     _engine_seed_drift(tmp_path, lambda seed: 0.5 * tau)
     assert _regret_status(tmp_path) == "PASS"
     _engine_seed_drift(tmp_path, lambda seed: 1.5 * tau)
-    assert _gate_status("2", tmp_path, "2.1") == "FAIL"
+    assert _regret_status(tmp_path) == "FAIL"
     _engine_seed_drift(tmp_path, lambda seed: 0.0)
     _carried_noise(tmp_path, 2 * _delta(tmp_path))
-    assert _gate_status("2", tmp_path, "2.1") == "FAIL"
+    assert _regret_status(tmp_path) == "FAIL"
 
 
 def test_gate_21_runs_its_next_registered_look_where_a_look_does_not_decide(tmp_path, monkeypatch):
@@ -1789,7 +1792,7 @@ def test_gate_21_runs_its_next_registered_look_where_a_look_does_not_decide(tmp_
     assert _regret_status(tmp_path) == "PASS"
     assert not sweep.generate("small", "W", "w-seeds", tmp_path / "runs")
     _carried_noise(tmp_path, 10 * delta)
-    assert _gate_status("2", tmp_path, "2.1") == "FAIL"
+    assert _regret_status(tmp_path) == "FAIL"
     assert "a regret not shown below Δ by the last look (6 seeds)" in (
         collect.collect("2", tmp_path) / "summary.md").read_text()
 
@@ -2056,3 +2059,56 @@ def test_missing_p_runs_print_pending_not_undetermined(tmp_path, planted):
     shutil.rmtree(_run_dir(tmp_path, stage="P", arch="llama", arm="engine", seed=1, log2_lr=sweep.PROTOCOL["centres"]["llama"]["engine"] - 1.0))
     analyze.main(["--root", str(tmp_path), "--variant", "small"])
     assert "- llama: pending: llama has no tolerance yet" in (tmp_path / "analysis" / "small" / "gates.md").read_text()
+
+
+def test_the_gate_table_is_closed():
+    """Every gate's inputs are declared run sets, every stage decides and requires declared gates, and the collector
+    titles exactly the table's gates."""
+    assert all(name in gates.RUN_SETS for gate in gates.GATES.values() for name in gate.inputs)
+    assert all(set(stage.decides) | set(stage.requires) <= set(gates.GATES) for stage in gates.STAGES.values())
+    assert set(collect.CRITERIA) == set(gates.GATES)
+    assert collect.STAGE_VARIANTS == {"2": "small", "3": "medium"}
+
+
+def test_collect_writes_no_verdict_whose_inputs_are_incomplete(tmp_path, planted, monkeypatch):
+    """Walk the table on a complete Stage 2 fixture (its pending input cleared): withholding each run set in turn turns
+    exactly the gates reading it MISSING, naming it; the others keep their verdicts. With the pending input back, 2.1
+    reads MISSING whatever its regret says."""
+    planted(tmp_path, _stage2_fixture)
+    cleared = {number: dataclasses.replace(gate, pending=None) for number, gate in gates.GATES.items()}
+    monkeypatch.setattr(gates, "GATES", cleared)
+    statuses = lambda: {number: _gate_status("2", tmp_path, number) for number in gates.GATES}
+    baseline = statuses()
+    assert baseline["2.1"] == "PASS" and baseline["2.5"] == "MISSING"    # the fixture has no L, D or X runs
+    for name, complete in gates.RUN_SETS.items():
+        monkeypatch.setitem(gates.RUN_SETS, name, lambda runs, root, variant, name=name: f"withheld {name}")
+        summary = (collect.collect("2", tmp_path) / "summary.md").read_text()
+        for number, gate in gates.GATES.items():
+            reads = name in gate.inputs
+            assert statuses()[number] == ("MISSING" if reads else baseline[number]), (name, number)
+            assert (f"waiting: withheld {name}" in summary.split(f"| {number} ")[1].split("\n")[0]) is reads
+        monkeypatch.setitem(gates.RUN_SETS, name, complete)
+    monkeypatch.setattr(gates, "GATES", {**cleared, "2.1": dataclasses.replace(cleared["2.1"], pending="not built")})
+    assert _gate_status("2", tmp_path, "2.1") == "MISSING" and _regret_status(tmp_path) == "PASS"
+
+
+def test_launch_follows_the_gate_table(tmp_path, monkeypatch):
+    """A stage deciding a gate with a pending input does not launch; medium needs every Stage 2 gate passed (2.4's
+    FLAG only once accepted for that very row) and its approval."""
+    assert gates.launch("small", tmp_path) == f"no launch: gate 2.1: {gates.STEP_PENDING}"
+    monkeypatch.setattr(gates, "GATES", {number: dataclasses.replace(gate, pending=None)
+                                         for number, gate in gates.GATES.items()})
+    assert gates.launch("small", tmp_path) is None
+    summary = tmp_path / "collect" / "2" / "summary.md"
+    assert gates.launch("medium", tmp_path) == f"Stage 3 requires {summary}"
+    summary.parent.mkdir(parents=True)
+    rows = {number: f"| {number} x | y | **PASS** |" for number in gates.STAGE_GATES}
+    rows["2.4"] = "| 2.4 x | y | **FLAG** |"
+    summary.write_text("\n".join(rows.values()) + "\n")
+    assert "not ['2.4']" in gates.launch("medium", tmp_path)
+    (tmp_path / "ACCEPT_2.4").write_text(rows["2.4"] + "\n")
+    assert gates.launch("medium", tmp_path) == f"Stage 3 requires explicit approval: touch {tmp_path / 'GO_MEDIUM'}"
+    (tmp_path / "GO_MEDIUM").touch()
+    assert gates.launch("medium", tmp_path) is None
+    summary.write_text("\n".join(row for number, row in rows.items() if number != "2.3") + "\n")
+    assert "not ['2.3']" in gates.launch("medium", tmp_path)

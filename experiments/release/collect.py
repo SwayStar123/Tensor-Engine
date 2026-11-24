@@ -12,7 +12,7 @@ import sys
 import tarfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
-from . import analyze
+from . import analyze, gates
 from experiments import verdicts
 from tensor_engine.assumptions import GAUSSIAN_DRIFT_SEEDS
 from . import sweep
@@ -242,24 +242,18 @@ def _combine(statuses, bad):
     return "PASS"
 
 
-def _target_gates(runs):
+def _target_gates(runs, variant):
     """Gates 2.3 and 2.4 as ((status, detail), (status, detail)): the paired tests at each architecture's Δ and seed
-    count n, on seeds 2..n + 1; 2.3 needs the Engine not worse than both tuned SP and the retuned Engine. An architecture
+    count n, on seeds 2..n + 1; 2.3 needs the Engine not worse than tuned SP and, in `sweep.RETUNED_VARIANTS`, the
+    retuned Engine. An architecture
     whose P data leave Δ or n undetermined, or a target arm with two runs of one seed, fails both; one still missing P
     runs for them, or a compared arm's seeds, is missing."""
     try:
         targets = {arch: analyze.target_losses(runs, arch) for arch in ("llama", "deepseek")}
     except ValueError as error:
         return ("FAIL", f"; {error}"), ("FAIL", f"; {error}")
-    no_baseline = any(    # every seed-1 point of a target grid reported, all diverged: no baseline (FAIL, not a vacuous pass)
-        not targets[arch][label]
-        and len({
-            row["log2_lr"] for row in runs
-            if row.get("stage") == "T" and row["arch"] == arch and row["seed"] == 1
-            and analyze.target_arm(row) == arm and row.get("diverged") is not None
-        }) == sweep.TARGET_GRID_POINTS
-        for arch in targets for label, arm in analyze.TARGET_GRIDS.items()
-    )
+    references = [("tuned SP", "tuned sp")] + [("retuned Engine", "retuned engine")] * (variant in sweep.RETUNED_VARIANTS)
+    no_baseline = any(gates.no_baseline(runs, arch, label) for arch in targets for _, label in references)    # FAIL
     transfer, beta = [], []
     details = {"transfer": [], "beta": []}
     for arch, arms in targets.items():
@@ -278,12 +272,10 @@ def _target_gates(runs):
             for notes in details.values():
                 notes.append(str(error))
             continue
-        engine, sp, retuned, control = (analyze.compared_seeds(arms[label], count)
-                                        for label in ("engine", "tuned sp", "retuned engine", "beta control"))
-        for gate, statuses, reference, name, failure in (
-            ("transfer", transfer, sp, "tuned SP", "FAIL"), ("transfer", transfer, retuned, "retuned Engine", "FAIL"),
-            ("beta", beta, control, "β control", "FLAG")
-        ):
+        engine = analyze.compared_seeds(arms["engine"], count)
+        compared = [("transfer", transfer, label, name, "FAIL") for name, label in references]
+        for gate, statuses, label, name, failure in compared + [("beta", beta, "beta control", "β control", "FLAG")]:
+            reference = analyze.compared_seeds(arms[label], count)
             if engine is None or reference is None:
                 statuses.append("MISSING")
                 details[gate].append(f"{arch} Engine vs {name}, seeds 2..{count + 1}: missing")
@@ -356,11 +348,6 @@ def _slopes21(runs, arch):
     return "; ".join(lines)
 
 
-STEP_PENDING = ("gate 2.1's step-conformance executor (the change across updates 1, 8, 16, 32 on both release models) "
-                "and its finite-size prediction (PR #418) are not built: PROTOCOL \"Gate 2.1, step conformance\", todo")
-"""Why gate 2.1's step part cannot be read: it reads MISSING, and `advance.sh` launches no stage while this is set."""
-
-
 def _regret_gate(runs):
     """Gate 2.1's regret part as (status, notes): `_regret21` per architecture, FAIL beating MISSING."""
     decided = [_regret21(runs, arch) for arch in ("llama", "deepseek")]
@@ -368,169 +355,58 @@ def _regret_gate(runs):
 
 
 def _gate21(runs):
-    """Gate 2.1 as (status, detail): the regret part and the step part (MISSING while `STEP_PENDING`), never a pass on
-    one alone; the slope lines reported."""
+    """Gate 2.1's decider as (status, detail): its regret part, the slope lines reported; its step part is the table's
+    pending input (`gates.GATES`), so the gate reads MISSING whatever this returns."""
     regret, notes = _regret_gate(runs)
-    notes += [_slopes21(runs, arch) for arch in ("llama", "deepseek")] + [f"step conformance: {STEP_PENDING}"]
-    return _combine([regret, "MISSING"], "FAIL"), "".join(f"; {note}" for note in notes)
+    notes += [_slopes21(runs, arch) for arch in ("llama", "deepseek")]
+    return regret, "".join(f"; {note}" for note in notes)
 
 
-def _stage2(runs, root):
-    duplicate = len(runs) != len(
-        {
-            (
-                analyze.ExperimentIdentity.from_row(row),
-                row.get("seed"),
-                row.get("log2_lr"),
-            )
-            for row in runs
-            if all(
-                key in row
-                for key in (
-                    "stage",
-                    "arch",
-                    "arm",
-                    "width",
-                    "depth",
-                    "tokens",
-                    "batch_seqs",
-                )
-            )
-        }
-    )
-    curves = {}
-    for row in runs:
-        if row.get("stage") not in ("W", "L", "D", "P", "T", "X"):
-            continue
-        scan_role = row.get("scan_role", "")
-        role_lr = tuple(sorted(
-            (role, value) for role, value in row.get("role_lr", {}).items()
-            if role != scan_role
-        ))
-        key = (
-            row["stage"], row["arch"], row["arm"], row["width"], row["depth"],
-            row["tokens"], row["batch_seqs"], scan_role, role_lr, row.get("transfer_source", ""),
-            row.get("duration_factor", 1.0),
-        )
-        curves.setdefault(key, []).append(row)
-    try:
-        compared = range(2, analyze.arch_seed_count(runs, "deepseek") + 2)
-    except ValueError:    # no seed count yet (Pending or undetermined): DeepSeek's one-lr curves cannot be complete
-        compared = ()
-    stable = True
-    complete = True
-    checked_curves = 0
-    for key, values in curves.items():
-
-        def coordinate(row):
-            return math.log2(row["role_lr"][key[7]]) if key[7] else row["log2_lr"]
-
-        by_lr = {}
-        for row in values:
-            by_lr.setdefault(coordinate(row), []).append(analyze.measured_loss(row))
-        xs = sorted(by_lr)
-        stage, source = key[0], key[9]
-        seeds = defaultdict(set)
-        for row in values:
-            seeds[row["seed"]].add(coordinate(row))
-        if stage == "X" and source in ("own", "llama-zero"):    # one lr, at Llama's three seeds or DeepSeek's compared seeds
-            needed = sweep.PROTOCOL["seeds"] if key[1] == "llama" else compared
-            complete &= bool(needed) and all(seeds[seed] == set(xs) for seed in needed)
-            continue
-        if len(xs) < 3:
-            continue
-        checked_curves += 1
-        ys = [float(sum(losses) / len(losses)) for losses in map(by_lr.get, xs)]
-        try:
-            anchor = analyze.best_lr(values, coordinate)
-        except ValueError:    # every seed-1 run diverged: no finite minimum
-            stable = False
-            continue
-        if anchor is None:    # no seed-1 run yet
-            complete = False
-            continue
-        best = xs.index(anchor)    # checked around the best seed-1 point, where the generator ran seeds 2 and 3
-        neighbour_lrs = set(xs[max(0, best - 1) : min(len(xs), best + 2)])
-        if stage in ("W", "L", "D", "P"):
-            curve_complete = all(seeds[seed] >= neighbour_lrs for seed in (1, 2, 3))
-        elif stage == "T" or source == "llama-retuned":    # seeds 2 and 3 at the best point: tuned SP, retuned transfer
-            curve_complete = seeds[1] >= set(xs) and all(xs[best] in seeds[seed] for seed in (2, 3))
-        else:
-            curve_complete = seeds[1] >= set(xs)
-        complete &= curve_complete
-        stable &= best not in (0, len(ys) - 1)
-        stable &= all(
-            math.isfinite(ys[index])
-            for index in range(max(0, best - 1), min(len(ys), best + 2))
-        )
-        stable &= analyze.interior_minimum(ys) is not None    # also required of the seed-averaged curve
-    gate21, gate21_detail = _gate21(runs)
-    (transfer, transfer_detail), (beta, beta_detail) = _target_gates(runs)
-    parity_rows = [row for row in runs if row.get("stage") == "parity"]
-    reference = root / "gpt2_reference.json"
-    parity, parity_detail = "MISSING", ""
-    if parity_rows and reference.exists():
-        parity, parity_detail = _parity(parity_rows, json.loads(reference.read_text()))
-    landscape_keys = set(curves)
-    required = []
-    for arch in ("llama", "deepseek"):
-        for arm in ("sp", "mup", "engine"):
-            required.extend(
-                ("W", arch, arm, width) for width in sweep.PROTOCOL["widths"]
-            )
-            required.extend(
-                ("L", arch, arm, depth) for depth in sweep.PROTOCOL["depths"][arch]
-            )
-            required.append(("P", arch, arm, None))
-        for arm in ("sp", "engine"):
-            required.extend(("D", arch, arm, factor) for factor in (0.25, 1.0, 4.0))
-        required.append(("T", arch, "sp", None))
-        required.extend(("X-role", arch, None, role) for role in TUNED_ROLES)
-    required.append(("X-retuned", "deepseek", None, None))
-
-    def present(item):
-        kind, arch, value, detail = item
-        if kind in ("W", "L"):
-            index = 3 if kind == "W" else 4
-            return any(key[0] == kind and key[1] == arch and key[2] == value and key[index] == detail for key in landscape_keys)
-        if kind in ("P", "T"):
-            return any(key[0] == kind and key[1] == arch and key[2] == value for key in landscape_keys)
-        if kind == "D":
-            return any(key[0] == "D" and key[1] == arch and key[2] == value and key[10] == detail for key in landscape_keys)
-        if kind == "X-role":
-            return any(key[0] == "X" and key[1] == arch and key[7] == detail for key in landscape_keys)
-        return any(key[0] == "X" and key[1] == arch and key[9] == "llama-retuned" for key in landscape_keys)
-
-    coverage = all(present(item) for item in required)
-    stability = (
-        "MISSING"
-        if not checked_curves or not complete or not coverage
-        else "PASS" if stable and not duplicate else "FAIL"
-    )
-    return [
-        (
-            "2.1 width transfer",
+CRITERIA = {    # each Stage 2 gate's title and criterion; its inputs and prerequisites are `gates.GATES`
+    "2.1": ("width transfer",
             "both parts: the Engine's finite-loss regret of carrying the proxy width's seed-1 lr below Δ at every wider "
             "W width with no carried divergence (paired t against each rival of seed 1's block, intersection-union, "
             f"one-sided 0.05; seeds 2..n + 1 at the registered looks n = {verdicts.DRIFT_LOOKS}, look k spending "
-            "2^-(k+1)), and step conformance; the slopes reported, not tested (PROTOCOL 2.1)" + gate21_detail,
-            gate21,
-        ),
-        ("2.2 parity", "parity test loss below GPT-2 reference" + parity_detail, parity),
-        (
-            "2.3 transfer",
-            "Engine not worse than tuned SP nor the retuned Engine by Δ (paired one-sided t, seeds 2..n + 1; level 0.05 given Δ, ≤ 0.10 with Δ's bound); Δ and n per architecture from P"
-            + transfer_detail,
-            transfer,
-        ),
-        (
-            "2.4 beta control",
-            "the β control better than the Engine (Engine not non-inferior to it by Δ) is flagged to the user before MEDIUM"
-            + beta_detail,
-            beta,
-        ),
-        ("2.5 stability", "finite neighbour seeds and interior minima", stability),
-    ]
+            "2^-(k+1)), and step conformance; the slopes reported, not tested (PROTOCOL 2.1)"),
+    "2.2": ("parity", "parity test loss below GPT-2 reference"),
+    "2.3": ("transfer", "Engine not worse than tuned SP nor, in small and medium, the retuned Engine by Δ (paired "
+            "one-sided t, seeds 2..n + 1; level 0.05 given Δ, ≤ 0.10 with Δ's bound); Δ and n per architecture from P"),
+    "2.4": ("beta control", "the β control better than the Engine (Engine not non-inferior to it by Δ) is flagged to "
+            "the user before MEDIUM"),
+    "2.5": ("stability", "finite neighbour seeds and interior minima"),
+}
+
+
+def _stage2(runs, root, variant):
+    """Stage 2's (or 3's) gate rows from the gate table (`gates.GATES`): a gate with an incomplete input reads MISSING
+    whatever its decider says, the decider's notes kept."""
+    duplicate = len(runs) != len(
+        {
+            (analyze.ExperimentIdentity.from_row(row), row.get("seed"), row.get("log2_lr"))
+            for row in runs
+            if all(key in row for key in ("stage", "arch", "arm", "width", "depth", "tokens", "batch_seqs"))
+        }
+    )
+    reference = root / "gpt2_reference.json"
+    parity_rows = [row for row in runs if row.get("stage") == "parity"]
+    targets = _target_gates(runs, variant)
+    deciders = {
+        "2.1": lambda: _gate21(runs),
+        "2.2": lambda: _parity(parity_rows, json.loads(reference.read_text())),
+        "2.3": lambda: targets[0],
+        "2.4": lambda: targets[1],
+        "2.5": lambda: ("PASS" if gates.landscapes(runs)[1] and not duplicate else "FAIL", ""),
+    }
+    rows = []
+    for number, gate in gates.GATES.items():
+        title, criterion = CRITERIA[number]
+        if reasons := gates.missing(gate, runs, root, variant):
+            detail = (deciders[number]()[1] if number != "2.2" else "") + "".join(f"; waiting: {r}" for r in reasons)
+            rows.append((f"{number} {title}", criterion + detail, "MISSING"))
+        else:
+            status, detail = deciders[number]()
+            rows.append((f"{number} {title}", criterion + detail, status))
+    return rows
 
 
 def _tiny_runs(runs, root):
@@ -539,7 +415,7 @@ def _tiny_runs(runs, root):
     return [row for row in runs if row.get("name") in planned], planned
 
 
-STAGE_VARIANTS = {"2": "small", "3": "medium"}
+STAGE_VARIANTS = {stage.collect: variant for variant, stage in gates.STAGES.items()}
 
 
 def _coord_passed(result):
@@ -666,7 +542,7 @@ def gate_rows(stage, root, runs, output):
             ),
         ], failed
     if stage in ("2", "3"):
-        return _stage2(runs, root), failed
+        return _stage2(runs, root, STAGE_VARIANTS[stage]), failed
     raise ValueError(f"unknown stage {stage}")
 
 
@@ -742,15 +618,9 @@ def collect(stage, root):
 
 def main(argv=None):
     parser = argparse.ArgumentParser()
-    parser.add_argument("--stage", choices=("1a", "1b", "2", "3"))
+    parser.add_argument("--stage", choices=("1a", "1b", "2", "3"), required=True)
     parser.add_argument("--root", default=None)
-    parser.add_argument("--step-pending", action="store_true", help="exit 1 with the reason while gate 2.1's step "
-                        "part cannot be read (`advance.sh` refuses to launch then)")
     args = parser.parse_args(argv)
-    if args.step_pending:
-        sys.exit(f"no launch: {STEP_PENDING}")
-    if args.stage is None:
-        parser.error("--stage is required")
     root = args.root or Path(__file__).parents[2] / "results" / "release"
     print(collect(args.stage, root))
 
