@@ -136,8 +136,7 @@ def row_block_steps(d, optimizer, slices: Slices | None = None) -> RowBlockSteps
             "parameter's rule, which holds when their gradients have one scale: an exponent along the scaling axes, "
             "which no finite build fixes (and its slices are not located to be read).", unverifiable=Unverifiable.LIMIT)
         _state(steps, statement, [s.param for s in unchecked])
-    free = [slices.parts[name].param for name, grad in _gradients_by_slice(d, slices, None).items() if grad is None]
-    if free := [name for name in free if name in steps_of]:
+    if free := [name for name in gradient_free_slices(d, slices) if name in steps_of]:
         _state(steps, GRADIENT_FREE_SLICE, free)
     shared = [s.param for s in trained if steps_of[s.param].row_blocks is RowBlocks.EQUAL] + [
         s.param for s in coupled if steps_of[s.param].row_blocks not in (RowBlocks.OWN, RowBlocks.POOLED)]
@@ -235,6 +234,17 @@ def _state(steps: RowBlockSteps, statement: Stated, params: list[str]) -> None:
     steps.stated = tuple(dict.fromkeys(steps.stated + (statement,)))
     for name in dict.fromkeys(params):
         steps.param_stated[name] = tuple(dict.fromkeys(steps.param_stated.get(name, ()) + (statement,)))
+
+
+def gradient_free_slices(d, slices: Slices | None = None) -> dict[str, list[str]]:
+    """Per sliced parameter, its row slices (by reader) no gradient reaches on the split graph (`GRADIENT_FREE_SLICE`'s
+    slices)."""
+    slices = slices or slices_of(d.graph)
+    found: dict[str, list[str]] = {}
+    for name, grad in _gradients_by_slice(d, slices, None).items():
+        if grad is None:
+            found.setdefault(slices.parts[name].param, []).append(slices.parts[name].reader)
+    return found
 
 
 def _gradients_by_slice(d, slices: Slices, gradient_scale: GradientScale | None) -> dict[str, Mono | None]:

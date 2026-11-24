@@ -19,7 +19,7 @@ from tensor_engine.primitives.base import Primitive
 from tensor_engine.primitives.depth_read import ATTNRES_BASE, attnres_graph
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.premise_checks import norm_eps_dominance
-from tensor_engine.validate import ShippedModel, UserModule, CheckReading, _ModuleRecorder
+from tensor_engine.validate import ShippedModel, UserModule, CheckReading, Outcome, _ModuleRecorder
 from tests.premise_fixtures import shipped
 
 SEEDS = 3
@@ -162,9 +162,11 @@ def test_an_op_with_no_nonzero_row_is_unmeasured_not_confirmed():
 
 
 def test_an_empty_verdict_confirms_nothing():
-    assert not CheckReading({}, {}).confirmed
-    empty = CheckReading({"op": ()}, {})
+    check, stated = NORM_EPS_DOMINANCE.check, (NORM_EPS_DOMINANCE,)
+    assert not CheckReading(check, {}).confirmed and not CheckReading(check, {}).consistent
+    empty = CheckReading(check, {"op": stated}, {"op": ()})
     assert not empty.confirmed and empty.unmeasured == {"op": "no observation"} and empty.observations == 0
+    assert empty.outcomes == {"op": Outcome.UNMEASURED}
 
 
 def test_an_op_the_model_returns_nothing_for_raises():
@@ -324,7 +326,8 @@ def test_a_non_finite_epsilon_is_unmeasured_not_confirmed(eps):
 
 
 def test_a_nan_margin_is_refuted():
-    assert CheckReading({"norm": (2.0, float("nan"))}, {}).refuted == ("norm",)
+    found = CheckReading(NORM_EPS_DOMINANCE.check, {"norm": (NORM_EPS_DOMINANCE,)}, {"norm": (2.0, float("nan"))})
+    assert found.refuted == ("norm",) and found.outcomes == {"norm": Outcome.REFUTED}
 
 
 def test_an_infinite_moment_raises():

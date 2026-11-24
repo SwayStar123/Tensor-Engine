@@ -7,7 +7,7 @@ import torch
 
 from tensor_engine import ADAM, derive_for
 from tensor_engine.graph import Graph
-from tensor_engine.validate import ShippedModel
+from tensor_engine.validate import CheckReading, Outcome, ShippedModel
 from tests.test_liveness import FUSED
 
 MLP = {"in": 16, "hidden": 32, "out": 8}
@@ -45,3 +45,11 @@ def dense_mlp(act: str = "tanh", radial: bool = False) -> Graph:
     h = g.mul(y := g.norm(h, "norm"), y, "square") if radial else g.act(h, act, name="h")
     g.loss(g.linear(h, d_out, "W_out"))
     return g
+
+
+def trial_refuted(reading: CheckReading, sites) -> bool:
+    """Whether a statistical check's calibration trial ``reading`` refuted; it must read exactly ``sites``, each to its
+    test's outcome: a trial that reads nothing fails here, never counting as a non-rejection."""
+    assert set(reading.premises) == set(sites) and sites
+    assert set(reading.outcomes.values()) <= {Outcome.NOT_REJECTED, Outcome.REFUTED}, dict(reading.unmeasured)
+    return bool(reading.refuted)

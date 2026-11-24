@@ -30,7 +30,7 @@ from .liveness import LOSS_READS_ALL, Liveness
 from .newton_schulz import NEWTON_SCHULZ_LINEAR_GAIN, ORTHOGONAL_LINEAR_BRANCH, ROW_BLOCK_SATURATION
 from .onset import onset
 from .param_geometry import LOOKUP_ENCODINGS, is_lookup_input
-from .parts import GRADIENT_FREE_SLICE, slices_of
+from .parts import GRADIENT_FREE_SLICE, gradient_free_slices, slices_of
 from .precision.rounding import NORMAL_RANGE, rounding_noise
 from .primitives import of
 from .primitives.base import OUTPUT, PARAM, Sums, UndeclaredSums, weights_logits
@@ -39,7 +39,7 @@ from .primitives.softmax import plain_rows
 from .provenance import UNCORRELATED_COORDINATES, scoped, zero_set
 from .rules import coherent_dims, summed_dims
 from .sde import TrainingScale
-from .solve import BUFFERS_COINCIDE, Derivation, _buffered_updates
+from .solve import BUFFERS_COINCIDE, Derivation, _buffered_updates, upstream_params
 from .torch_optim import EngineOptimizer
 from .update_norms import DENSE_RANK_ONE_FACTOR
 from .validate import (ERROR_RATE, NO_COPY, CheckReading, GradientPass, ShippedModel, Stepped, Use, UserModule,
@@ -94,7 +94,8 @@ def norm_eps_dominance(model: ShippedModel | UserModule, *, seeds: int = 3, firs
     sampled rows include zero ones (data-dependent: not the claim's) is partial; one whose inputs as executed are no
     evidence about the user's data (`model.undeclared`) is unmeasured. It validates; it sets no coefficient."""
     d = model.derivation
-    stating = [op for op in d.graph.ops if NORM_EPS_DOMINANCE in of(op).stated(op, d.assumptions)]
+    premises = _op_premises(d, NORM_EPS_DOMINANCE.check)
+    stating = list(premises)
     unmeasured = {op.output.name: why for op in stating if (why := model.undeclared(op)) is not None}
     ops = [op for op in stating if op.output.name not in unmeasured]
     margins: dict[str, list[float]] = {op.output.name: [] for op in ops}
@@ -115,7 +116,7 @@ def norm_eps_dominance(model: ShippedModel | UserModule, *, seeds: int = 3, firs
                 zero_rows[op.output.name][1] += rows
     partial = {name: f"{zero} of {rows} sampled rows have a zero moment (at most its rounding floor)"
                for name, (zero, rows) in zero_rows.items() if zero}
-    return CheckReading({name: tuple(found) for name, found in margins.items() if found}, unmeasured, partial)
+    return CheckReading(NORM_EPS_DOMINANCE.check, _named(premises), margins, unmeasured, partial)
 
 
 
@@ -127,8 +128,40 @@ def _executions(model: ShippedModel | UserModule, ops, seed: int) -> dict:
         return {op: str(error) for op in ops}
 
 
-def _params_stating(d: Derivation, stated: Stated) -> list[str]:
-    return sorted(name for name, items in d.param_stated.items() if stated in items)
+def _of(items, check: Check) -> tuple[Stated, ...]:
+    """The statements of ``items`` ``check`` checks, each once."""
+    return tuple(dict.fromkeys(s for s in items if s.check == check))
+
+
+def _op_premises(d: Derivation, check: Check) -> dict:
+    """Per op whose rule states a premise ``check`` checks (`Primitive.stated`), those premises."""
+    return {op: found for op in d.graph.ops if (found := _of(of(op).stated(op, d.assumptions), check))}
+
+
+def _sum_premises(d: Derivation, check: Check) -> dict:
+    """Per op one of whose declared sums (`Primitive.accumulations`) rests on a premise ``check`` checks, those
+    premises; an op whose sums are not declared at this derivation states none."""
+    found = {}
+    for op in d.graph.ops:
+        try:
+            sums = of(op).accumulations(op, d) if of(op).sums is Sums.DECLARED else ()
+        except UndeclaredSums:
+            continue
+        if items := _of((s for acc in sums for s in acc.assumes), check):
+            found[op] = items
+    return found
+
+
+def _param_premises(d: Derivation, check: Check, stated: Mapping | None = None) -> dict[str, tuple[Stated, ...]]:
+    """Per parameter of ``stated`` (default `Derivation.param_stated`) stating a premise ``check`` checks, by name,
+    those premises."""
+    return {name: found for name, items in sorted((d.param_stated if stated is None else stated).items())
+            if (found := _of(items, check))}
+
+
+def _named(premises: Mapping) -> dict[str, tuple[Stated, ...]]:
+    """``premises`` keyed by op (its output's name) or parameter name, as a `CheckReading` binds its sites."""
+    return {site if isinstance(site, str) else site.output.name: items for site, items in premises.items()}
 
 
 def _zero_at_init(d: Derivation, names) -> dict[str, str]:
@@ -253,9 +286,9 @@ def _dense_support(model: ShippedModel | UserModule, stated: Stated, seeds: int,
     zero-initialised read on its way to the loss, `onset`) is unmeasured."""
     from .torch_ops import ENCODINGS
     d = model.derivation
-    stating = _params_stating(d, stated)
-    unmeasured = _zero_at_init(d, stating)
-    params = [name for name in stating if name not in unmeasured]
+    premises = _param_premises(d, stated.check)
+    unmeasured = _zero_at_init(d, premises)
+    params = [name for name in premises if name not in unmeasured]
     lookups = {name: param_uses(d.graph, name) for name in params
                if d.params[name].geometry.gradient_support == "columns"}
     reading = {op: found for op in d.graph.ops if (found := [i for i, t in enumerate(op.inputs) if t.producer is None
@@ -287,8 +320,14 @@ def _dense_support(model: ShippedModel | UserModule, stated: Stated, seeds: int,
     pooled = _zero_rate(*(torch.cat([f[k] for f in flat.values()]) for k in (0, 1))) if flat else None
     level = ERROR_RATE / max(len(flat), 1)
     margins, partial, failures = {}, {}, {}
-    # a proof of a coordinate the seeds witnessed would contradict them: only zeros at every seed need one
-    live = model.live() if any(((r > 0) & (z == r)).any() for r, z in flat.values()) else None
+    # a proof of a coordinate the seeds witnessed would contradict them: only zeros at every seed, or a parameter
+    # some seed left unread, need one
+    unread = [name for name in params if name in unmeasured]
+    live = model.live() if unread or any(((r > 0) & (z == r)).any() for r, z in flat.values()) else None
+    for name in unread:             # a proof refutes whatever the seeds read
+        if (proof := _proof(live, name)) is not None:
+            margins[name] = (1 - proof[0] / proof[1],)
+            failures[name] = proof[2]
     for name, (reads, zeros) in flat.items():
         required, missing = int((reads > 0).sum()), int(((reads > 0) & (zeros == reads)).sum())
         rate = _zero_rate(reads, zeros)
@@ -320,7 +359,7 @@ def _dense_support(model: ShippedModel | UserModule, stated: Stated, seeds: int,
             partial[name] = f"{seen}; not proved dead ({live if isinstance(live, str) else 'liveness'})"
         else:
             margins[name] = (1.0,)
-    return CheckReading(margins, unmeasured, partial, failures)
+    return CheckReading(stated.check, premises, margins, unmeasured, partial, failures)
 
 
 def _contradicted(live: Liveness, counts: Mapping, dead: int, missing: int, lookup: bool) -> bool:
@@ -384,8 +423,8 @@ def bounded_radial_share(model: ShippedModel | UserModule, *, seeds: int = 3, fi
     (a consumer reading only the output's magnitude) sits at the floor and refutes. Law-free: a tangential part above
     the floor is a witness that what follows reads the output's direction under every input law. A statistic with a
     zero output gradient holds exactly (its backward is zero, as the rule reads it)."""
-    d = model.derivation
-    ops = [op for op in d.graph.ops if BOUNDED_RADIAL_SHARE in of(op).stated(op, d.assumptions)]
+    premises = _op_premises(model.derivation, BOUNDED_RADIAL_SHARE.check)
+    ops = list(premises)
     margins: dict[str, list[float]] = {op.output.name: [] for op in ops}
     unmeasured = {}
     for seed in range(first_seed, first_seed + seeds) if ops else ():
@@ -397,7 +436,7 @@ def bounded_radial_share(model: ShippedModel | UserModule, *, seeds: int = 3, fi
                 unmeasured.setdefault(op.output.name, reading)
             else:
                 margins[op.output.name].append(reading)
-    return CheckReading({name: tuple(found) for name, found in margins.items() if found}, unmeasured)
+    return CheckReading(BOUNDED_RADIAL_SHARE.check, _named(premises), margins, unmeasured)
 
 NULL_DRAWS = 20000          # fixed-seed draws of a Monte-Carlo null
 KEY_AXIS = 2                # of executed scores and weights, (batch, queries, keys, *dims) (`softmax.softmax`)
@@ -430,11 +469,11 @@ def collision_p_value(ids, size: int, draws: int = NULL_DRAWS) -> float:
                     draws)
 
 
-def _lookup_reads(d) -> dict:
-    """Per op stating `UNIFORM_IDS`, the indices of the id inputs it reads under it (`param_geometry.LOOKUP_ENCODINGS`)."""
+def _lookup_reads(premises: Mapping) -> dict:
+    """Per op of ``premises``, the indices of the id inputs it reads under `UNIFORM_IDS`
+    (`param_geometry.LOOKUP_ENCODINGS`)."""
     return {op: [i for i, t in enumerate(op.inputs)
-                 if is_lookup_input(t) and UNIFORM_IDS in LOOKUP_ENCODINGS[t.encoding].stated]
-            for op in d.graph.ops if UNIFORM_IDS in of(op).stated(op, d.assumptions)}
+                 if is_lookup_input(t) and UNIFORM_IDS in LOOKUP_ENCODINGS[t.encoding].stated] for op in premises}
 
 
 @checks(UNIFORM_IDS.check)
@@ -449,7 +488,8 @@ def uniform_ids(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed:
     from .torch_ops import ENCODINGS
     if seeds < 1:
         raise ValueError(f"uniform_ids reads the ids of at least 1 seed, not {seeds}")
-    reads = _lookup_reads(model.derivation)
+    premises = _op_premises(model.derivation, UNIFORM_IDS.check)
+    reads = _lookup_reads(premises)
     unmeasured = {op.output.name: "it reads no id input" for op, found in reads.items() if not found}
     if not model.inputs_are_data:
         unmeasured |= {op.output.name: "ids are not declared data" for op in reads}
@@ -460,35 +500,38 @@ def uniform_ids(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed:
         read = set()
         for op in ops:
             runs = executed[op]
-            for i in reads[op] if op.output.name not in unmeasured else ():
+            for i in reads[op]:     # every seed is read: one unread at a seed keeps what the others refute
                 t = op.inputs[i]
                 if isinstance(runs, str) or not runs:
-                    unmeasured[op.output.name] = runs or "not executed"
+                    unmeasured.setdefault(op.output.name, runs or "not executed")
                 elif t.name not in read:        # once per forward: a graph input
                     x = runs[0][0][i]
                     try:
                         ids = ENCODINGS[t.encoding].ids(x).cpu().numpy()
                     except UnsupportedMeasurementError as error:
-                        unmeasured[op.output.name] = str(error)
+                        unmeasured.setdefault(op.output.name, str(error))
                         continue
                     read.add(t.name)
                     size = math.prod(x.shape[x.dim() - len(t.dims):])      # its dims trail the batch and positions
                     batches = pooled.setdefault(t.name, (size, []))[1]
                     if not _repeats(ids, batches):
                         batches.append(ids)
-    tested = {op.output.name: {op.inputs[i].name for i in reads[op]} for op in ops if op.output.name not in unmeasured}
-    inputs = set().union(*tested.values())
-    level = ERROR_RATE / max(len(inputs), 1)
-    p, unreachable = {}, {}
-    for t in inputs:
-        ids, size = np.concatenate(pooled[t][1]), pooled[t][0]
-        p[t] = collision_p_value(ids, size)
+    # every input read at some seed is tested: a site unread at another seed keeps what its read inputs refute
+    tested = {op.output.name: found for op in ops if (found := {op.inputs[i].name for i in reads[op]} & pooled.keys())}
+    level = ERROR_RATE / max(len(pooled), 1)
+    p = {}
+    for t, (size, batches) in pooled.items():
+        ids = np.concatenate(batches)
         if (least := collision_p_value(np.zeros_like(ids), size)) >= level:
-            unreachable[t] = (f"the sample cannot reject: {len(ids)} ids all one id would have p {least:.3g}, not "
-                              f"below the level {level:.3g}")
-    unmeasured |= {name: unreachable[t] for name, found in tested.items() for t in sorted(found) if t in unreachable}
-    return CheckReading({name: (min(p[t] for t in found) / level,) for name, found in tested.items()
-                         if name not in unmeasured}, unmeasured)
+            for name, found in tested.items():
+                if t in found:
+                    unmeasured.setdefault(name, f"the sample cannot reject: {len(ids)} ids all one id would have p "
+                                                f"{least:.3g}, not below the level {level:.3g}")
+        else:
+            p[t] = collision_p_value(ids, size)
+    return CheckReading(UNIFORM_IDS.check, _named(premises),
+                        {name: (min(p[t] for t in found if t in p) / level,) for name, found in tested.items()
+                         if found & p.keys()}, unmeasured, tested=True)
 
 
 
@@ -552,8 +595,8 @@ def spread_attention(model: ShippedModel | UserModule, *, seeds: int = 5, first_
     layer of the shipped transformer is refuted 10 of 10 times at 5 seeds, 4 of 10 at 3."""
     if seeds < 2:
         raise ValueError(f"spread_attention compares the seeds' spread: at least 2 seeds, not {seeds}")
-    d = model.derivation
-    stating = [op for op in d.graph.ops if SPREAD_ATTENTION in of(op).stated(op, d.assumptions)]
+    premises = _op_premises(model.derivation, SPREAD_ATTENTION.check)
+    stating = list(premises)
     normalising = {op: _normaliser(op) for op in stating}
     unmeasured = {op.output.name: ("it reads no weights normalised from logits" if found is None else
                                    model.undeclared(found[0])) for op, found in normalising.items()}
@@ -576,12 +619,19 @@ def spread_attention(model: ShippedModel | UserModule, *, seeds: int = 5, first_
                 means[op, i].append(float(rows.mean()))
                 nonfinite[op, i] += int(np.isnan(rows).sum())
     level = ERROR_RATE / max(len(ops), 1)
-    margins = {found: why.get(found) or _log_mean_margin(np.array(read), level) for found, read in means.items()}
-    unmeasured |= {site.output.name: found for site in sites if isinstance(found := margins[normalising[site]], str)}
+    # the seeds read bound a normaliser some seed left unread too: what they refute stands
+    margins = {found: _log_mean_margin(np.array(read), level) if len(read) > 1 or nonfinite[found] else
+               f"{len(read)} of {seeds} seeds read: no spread to compare" for found, read in means.items()}
+    for site in sites:
+        for why_not in (why.get(normalising[site]), margins[normalising[site]]):
+            if isinstance(why_not, str):
+                unmeasured.setdefault(site.output.name, why_not)
     failures = {site.output.name: f"{nonfinite[normalising[site]]} sampled rows hold a non-finite unmasked score"
                 for site in sites if nonfinite[normalising[site]]}
-    return CheckReading({site.output.name: (margins[normalising[site]],) for site in sites
-                         if site.output.name not in unmeasured}, unmeasured, failures=failures)
+    return CheckReading(SPREAD_ATTENTION.check, _named(premises),
+                        {site.output.name: (margin,) for site in sites
+                         if not isinstance(margin := margins[normalising[site]], str)}, unmeasured, failures=failures,
+                        tested=True)
 
 
 def _log_mean_margin(ratios: np.ndarray, level: float) -> float | str:
@@ -674,14 +724,16 @@ def use_sum_noncancellation(model: ShippedModel | UserModule, *, seeds: int = 3,
     """`assumptions.USE_SUM_NONCANCELLATION` checked at init: per parameter stating it, its gradient split per example
     into its units' contributions (`_use_grams`), pooled over the examples of the seeds whose data differ, against
     independent sign-symmetric units (`coherence_p_value`); margin level / p, `ERROR_RATE` split over the parameters
-    read. Where that null is not rejected the alignment is not shown at these seeds (partial), not refuted: a
-    coherent part below the test's power reads the same. The contributions' law is the data's and the loss's (random
+    read. Its null is the premise's failure, so a rejection shows the alignment on these samples (held, at the
+    level); where the null is not rejected the alignment is not shown (partial), not refuted: a coherent part below
+    the test's power reads the same. The contributions' law is the data's and the loss's (random
     targets cancel): read only where inputs and targets are declared data and the loss is the user's
     (`model.surrogate`). A parameter with one unit per example sums nothing at the base build: unmeasured."""
     if seeds < 1:
         raise ValueError(f"use_sum_noncancellation reads the gradients of at least 1 seed, not {seeds}")
     d = model.derivation
-    stating = _params_stating(d, USE_SUM_NONCANCELLATION)
+    premises = _param_premises(d, USE_SUM_NONCANCELLATION.check)
+    stating = list(premises)
     why = "inputs and targets are not declared data" if not model.inputs_are_data else model.surrogate()
     unmeasured = {} if why is None else {name: why for name in stating}
     params = [name for name in stating if name not in unmeasured]
@@ -714,7 +766,7 @@ def use_sum_noncancellation(model: ShippedModel | UserModule, *, seeds: int = 3,
         if p > level:
             partial[name] = (f"alignment not shown on {len(grams[name])} examples of {len(pooled)} seeds with "
                              f"distinct data: p = {p:.3g} above the level {level:.3g}")
-    return CheckReading(margins, unmeasured, partial)
+    return CheckReading(USE_SUM_NONCANCELLATION.check, premises, margins, unmeasured, partial)
 
 
 
@@ -734,9 +786,9 @@ def _sign_flip_margins(tests: Mapping, sides: int) -> tuple[dict, dict]:
     return margins, unreachable
 
 
-def _coordinate_correlations(x: torch.Tensor, t, axis: int) -> np.ndarray:
-    """Per entry of executed ``t``'s other feature axes, the correlation matrix over the sampled rows of its
-    coordinates along its ``axis``, its diagonal zeroed (an all-zero coordinate correlates with nothing)."""
+def _coordinate_correlations(x: torch.Tensor, t, axis: int) -> tuple[np.ndarray, np.ndarray]:
+    """`_correlations` of executed ``t``'s coordinates along its ``axis`` over the sampled rows, one block per entry
+    of its other feature axes."""
     axes = [x.dim() + a for a in feature_axes(t)]
     others = [a for a in axes if a != axes[axis]]
     rows = [a for a in range(x.dim()) if a not in axes]
@@ -744,15 +796,27 @@ def _coordinate_correlations(x: torch.Tensor, t, axis: int) -> np.ndarray:
         math.prod(x.shape[a] for a in others), -1, x.shape[axes[axis]]))
 
 
-def _correlations(x: torch.Tensor) -> np.ndarray:
-    """Per block of ``x`` (blocks, rows, K), the correlation matrix over its rows of its K coordinates, its diagonal
-    zeroed (an all-zero coordinate correlates with nothing)."""
+def _correlations(x: torch.Tensor) -> tuple[np.ndarray, np.ndarray]:
+    """(per block of ``x`` (blocks, rows, K), the correlation matrix over its rows of its K coordinates, its diagonal
+    zeroed; per block, which coordinates are nonzero over its rows). A zero coordinate has no correlation to read: its
+    entries are 0 and `_unread_pairs` reports it."""
     gram = x.transpose(1, 2) @ x
     scale = gram.diagonal(dim1=1, dim2=2).sqrt()
     outer = scale[:, :, None] * scale[:, None, :]
     found = torch.where(outer > 0, gram / outer.clamp(min=torch.finfo(gram.dtype).tiny), 0.0)
     found.diagonal(dim1=1, dim2=2).zero_()
-    return found.cpu().numpy()
+    return found.cpu().numpy(), (scale > 0).cpu().numpy()
+
+
+def _unread_pairs(live: np.ndarray) -> tuple[str, bool] | None:
+    """Why some correlations ``live`` (per execution and block, which coordinates are nonzero over the sampled rows)
+    marks are not read, and whether none is (no block holds two nonzero coordinates); None: all are."""
+    if live.all():
+        return None
+    if not (live.sum(-1) >= 2).any():
+        return "no block holds two coordinates nonzero over the sampled rows: no correlation is read", True
+    return (f"{int((~live).sum())} of {live.size} coordinates are zero over a block's sampled rows: their "
+            "correlations are not read"), False
 
 
 def coordinate_p_value(correlations, draws: int = NULL_DRAWS) -> float:
@@ -781,8 +845,9 @@ def uncorrelated_coordinates(model: ShippedModel | UserModule, *, seeds: int = 3
     if seeds < 2:
         raise ValueError(f"uncorrelated_coordinates compares correlations across seeds: at least 2, not {seeds}")
     d, graph = model.derivation, model.derivation.graph
+    stated = _of(d.stated, UNCORRELATED_COORDINATES.check)
     with scoped(zero_set(d)):
-        reads = provenance.rotated_reads(graph, zero_set(d))
+        reads = provenance.rotated_reads(graph, zero_set(d)) if stated else []
     ops = {r.op: graph.tensors[r.op].producer for r in reads}
     unmeasured = {name: why for name, op in ops.items() if (why := model.undeclared(op)) is not None}
     reads = [r for r in reads if r.op not in unmeasured]
@@ -794,21 +859,46 @@ def uncorrelated_coordinates(model: ShippedModel | UserModule, *, seeds: int = 3
             if isinstance(runs, str) or not runs:
                 unmeasured.setdefault(r.op, runs or "not executed")
             else:
-                blocks[r.op, r.operand].append(np.concatenate([_coordinate_correlations(xs[r.operand], t, r.axis)
-                                                               for xs, _, _ in runs]))
-    tests = {}
-    for (name, i), found in blocks.items():
-        if name in unmeasured:
-            continue
-        if len({c.shape for c in found}) > 1:
-            unmeasured[name] = f"its seeds execute different shapes {sorted({c.shape for c in found})}"
-            continue
-        c = np.stack(found)
-        tests[name, i] = (partial(coordinate_p_value, c), c.shape[0] * c.shape[1] * (c.shape[-1] - 1))
+                read = [_coordinate_correlations(xs[r.operand], t, r.axis) for xs, _, _ in runs]
+                blocks[r.op, r.operand].append(tuple(np.concatenate(found) for found in zip(*read)))
+    tests, partial_reads = _correlation_tests(blocks, unmeasured, lambda c: c.shape[0] * c.shape[1] * (c.shape[-1] - 1),
+                                              coordinate_p_value)
     margins, unreachable = _sign_flip_margins(tests, 1)
-    unmeasured |= {name: why for (name, _), why in unreachable.items()}
-    return CheckReading({name: (min(m for (n, _), m in margins.items() if n == name),)
-                         for name in dict.fromkeys(n for n, _ in margins) if name not in unmeasured}, unmeasured)
+    for (name, _), why in unreachable.items():
+        unmeasured.setdefault(name, why)
+    return CheckReading(UNCORRELATED_COORDINATES.check, dict.fromkeys(ops, stated), _least(margins), unmeasured,
+                        partial_reads, tested=True)
+
+
+def _correlation_tests(blocks: Mapping, unmeasured: dict, dof: Callable, p_value: Callable) -> tuple[dict, dict]:
+    """(per (site, key) of ``blocks`` (its seeds' (correlations, nonzero coordinates), `_correlations`), its test for
+    `_sign_flip_margins` over the seeds read: ``p_value`` of their stack and its sign degrees of freedom ``dof``; per
+    site some of whose correlations are not read (`_unread_pairs`), why). A site some seed left unread is tested on
+    the others (what they refute stands); one with no correlation read, or seeds of different shapes, is not:
+    ``unmeasured`` gets why."""
+    tests, partial_reads = {}, {}
+    for (name, key), found in blocks.items():
+        if not found:
+            continue
+        if len({c.shape for c, _ in found}) > 1:
+            unmeasured.setdefault(name, f"its seeds execute different shapes {sorted({c.shape for c, _ in found})}")
+            continue
+        c, live = (np.stack(part) for part in zip(*found))
+        if (unread := _unread_pairs(live)) is not None and unread[1]:
+            unmeasured.setdefault(name, unread[0])
+            continue
+        if unread is not None:
+            partial_reads.setdefault(name, unread[0])
+        tests[name, key] = (partial(p_value, c), dof(c))
+    return tests, partial_reads
+
+
+def _least(margins: Mapping) -> dict[str, tuple[float]]:
+    """Per site of ``margins`` (by (site, key)), the least of its keys' margins."""
+    out: dict[str, float] = {}
+    for (name, _), margin in margins.items():
+        out[name] = min(out.get(name, math.inf), margin)
+    return {name: (margin,) for name, margin in out.items()}
 
 
 
@@ -818,29 +908,19 @@ def sign_flip_p_value(values, draws: int = NULL_DRAWS) -> float:
     return _p_value(abs(v.sum()), lambda rng, n: np.abs(rng.choice((-1.0, 1.0), (n, v.size)) @ v), v.size, draws)
 
 
-def _write_cosines(op, executions) -> list[float]:
-    """Per execution of the normalised residual ``op``, the mean over its sampled rows with a nonzero write and stream
-    of the cosine of its write (input 1) with its stream (input 0)."""
-    out = []
+def _write_cosines(op, executions) -> tuple[list[float], int, int]:
+    """(per execution of the normalised residual ``op``, the mean over its sampled rows with a nonzero write and stream
+    of the cosine of its write (input 1) with its stream (input 0); the sampled rows, those with a zero write or
+    stream: not read)."""
+    out, rows, zero = [], 0, 0
     for xs, _, _ in executions:
         x, b = (features_last(v.double(), t).flatten(v.dim() - len(t.dims)) for v, t in zip(xs, op.inputs))
         norms = x.norm(dim=-1) * b.norm(dim=-1)
-        if (read := norms > 0).any():
+        read = norms > 0
+        rows, zero = rows + read.numel(), zero + int((~read).sum())
+        if read.any():
             out.append(((x * b).sum(-1)[read] / norms[read]).mean().item())
-    return out
-
-
-def _sums_stating(d: Derivation, assumption: Stated) -> list:
-    """The ops one of whose declared sums (`Primitive.accumulations`) rests on ``assumption``; an op whose sums are
-    not declared at this derivation states none."""
-    found = []
-    for op in d.graph.ops:
-        try:
-            if of(op).sums is Sums.DECLARED and any(assumption in s.assumes for s in of(op).accumulations(op, d)):
-                found.append(op)
-        except UndeclaredSums:
-            continue
-    return found
+    return out, rows, zero
 
 
 @checks(UNCORRELATED_WRITES.check)
@@ -852,10 +932,12 @@ def uncorrelated_writes(model: ShippedModel | UserModule, *, seeds: int = 5, fir
     Read where the inputs are evidence about the user's data (`model.undeclared`)."""
     if seeds < 1:
         raise ValueError(f"uncorrelated_writes reads the writes of at least 1 seed, not {seeds}")
-    ops = _sums_stating(model.derivation, UNCORRELATED_WRITES)
+    premises = _sum_premises(model.derivation, UNCORRELATED_WRITES.check)
+    ops = list(premises)
     unmeasured = {op.output.name: why for op in ops if (why := model.undeclared(op)) is not None}
     ops = [op for op in ops if op.output.name not in unmeasured]
     cosines: dict[str, list[float]] = {op.output.name: [] for op in ops}
+    zero_rows = {op.output.name: [0, 0] for op in ops}
     for seed in range(first_seed, first_seed + seeds) if ops else ():
         executed = _executions(model, ops, seed)
         for op in ops:
@@ -863,11 +945,18 @@ def uncorrelated_writes(model: ShippedModel | UserModule, *, seeds: int = 5, fir
             if isinstance(runs, str) or not runs:
                 unmeasured.setdefault(op.output.name, runs or "not executed")
             else:
-                cosines[op.output.name] += _write_cosines(op, runs)
-    tests = {name: (partial(sign_flip_p_value, found), len(found)) for name, found in cosines.items()
-             if name not in unmeasured}
+                found, rows, zero = _write_cosines(op, runs)
+                cosines[op.output.name] += found
+                zero_rows[op.output.name] = [zero_rows[op.output.name][0] + zero, zero_rows[op.output.name][1] + rows]
+    partial_rows = {name: f"{zero} of {rows} sampled rows have a zero write or stream: not read"
+                    for name, (zero, rows) in zero_rows.items() if zero}
+    # a site some seed left unread is tested on the others: what they refute stands
+    tests = {name: (partial(sign_flip_p_value, found), len(found)) for name, found in cosines.items() if found}
     margins, unreachable = _sign_flip_margins(tests, 2)
-    return CheckReading({name: (m,) for name, m in margins.items()}, unmeasured | unreachable)
+    for name, why in unreachable.items():
+        unmeasured.setdefault(name, why)
+    return CheckReading(UNCORRELATED_WRITES.check, _named(premises), {name: (m,) for name, m in margins.items()},
+                        unmeasured, partial_rows, tested=True)
 
 
 
@@ -921,48 +1010,58 @@ def _copy_grams(found: GradientPass, op, axes: tuple[int, ...]) -> list[np.ndarr
 def _copy_sites(d: Derivation) -> dict:
     """Per sum over copies read as a CLT sum at init (`provenance.copy_sums`: neither identical nor a bound, over a
     growing count, not read coherent at the training scale) that a parameter stating `UNCORRELATED_COPY_GRADIENTS`
-    reads (`provenance.copy_sum_readers`), its summing op -> the sum's output axes."""
-    stating = set(_params_stating(d, UNCORRELATED_COPY_GRADIENTS))
+    reads (`provenance.copy_sum_readers`), its summing op -> (the sum's output axes, those parameters)."""
+    stating = _param_premises(d, UNCORRELATED_COPY_GRADIENTS.check)
     training = d.assumptions.gradient_scale == GradientScale.TRAINING
     with scoped(zero_set(d)):
         sums = provenance.copy_sums(d.graph)
-    return {d.graph.tensors[c.site].producer: c.axes for c in sums
-            if not c.identical and c.bound is None and c.count.powers and not (training and c.common)
-            and provenance.copy_sum_readers(d.graph, c.site) & stating}
+    return {d.graph.tensors[c.site].producer: (c.axes, readers)
+            for c in sums if not c.identical and c.bound is None and c.count.powers and not (training and c.common)
+            and (readers := provenance.copy_sum_readers(d.graph, c.site) & stating.keys())}
 
 
 @checks(UNCORRELATED_COPY_GRADIENTS.check)
 def uncorrelated_copy_gradients(model: ShippedModel | UserModule, *, seeds: int = 5,
                                 first_seed: int = 0) -> CheckReading:
-    """`assumptions.UNCORRELATED_COPY_GRADIENTS` checked at init: per sum over copies its stating parameters read
-    (`_copy_sites`), each seed's and execution's Gram matrix of the copies' contributions to the summed gradient
+    """`assumptions.UNCORRELATED_COPY_GRADIENTS` checked at init: per parameter stating it, per sum over copies it
+    reads (`_copy_sites`), each seed's and execution's Gram matrix of the copies' contributions to the summed gradient
     (`_copy_grams`), against independent sign-symmetric copies (`copy_p_value`, two-sided: a common part raises
     ||sum_k g_k||^2 / sum_k ||g_k||^2 above 1, opposed copies lower it); margin p / level, `ERROR_RATE` split over the
-    sums read. The copies' law is the data's and the loss's: read only where inputs and targets are declared data and
-    the loss is the user's (`model.surrogate`)."""
+    sums read, a parameter's the least of its sums'. A parameter reading no such sum is unmeasured. The copies' law
+    is the data's and the loss's: read only where inputs and targets are declared data and the loss is the user's
+    (`model.surrogate`)."""
     if seeds < 1:
         raise ValueError(f"uncorrelated_copy_gradients reads the gradients of at least 1 seed, not {seeds}")
-    sites = _copy_sites(model.derivation)
+    d = model.derivation
+    premises, sites = _param_premises(d, UNCORRELATED_COPY_GRADIENTS.check), _copy_sites(d)
+    sums = {name: [op for op, (_, readers) in sites.items() if name in readers] for name in premises}
     why = "inputs and targets are not declared data" if not model.inputs_are_data else model.surrogate()
-    unmeasured = {} if why is None else {op.output.name: why for op in sites}
-    ops = [op for op in sites if op.output.name not in unmeasured]
-    grams: dict[str, list[np.ndarray]] = {op.output.name: [] for op in ops}
+    unmeasured = {name: why or "it reads no sum over copies read as a CLT sum at init"
+                  for name, found in sums.items() if why is not None or not found}
+    ops = [op for op in sites if why is None]
+    grams: dict = {op: [] for op in ops}
+    unread: dict = {}       # summing op -> why some seed did not read it
     params = sorted({op.param.name for op in ops if op.param is not None})
     for seed in range(first_seed, first_seed + seeds) if ops else ():
         found = model.gradients(ops, params, seed)
         for op in ops:
-            if op.output.name in unmeasured:
+            if op in unread:
                 continue
-            reading = _copy_grams(found, op, sites[op])
+            reading = _copy_grams(found, op, sites[op][0])
             if isinstance(reading, str):
-                unmeasured[op.output.name] = reading
+                unread[op] = reading
             else:
-                grams[op.output.name] += reading
-    tests = {name: (partial(copy_p_value, found), sum(len(g) - 1 for g in found)) for name, found in grams.items()
-             if name not in unmeasured}
+                grams[op] += reading
+    # a sum some seed left unread is tested on the others: what they refute stands
+    tests = {op: (partial(copy_p_value, found), sum(len(g) - 1 for g in found)) for op, found in grams.items() if found}
     margins, unreachable = _sign_flip_margins(tests, 2)
-    return CheckReading({name: (m,) for name, m in margins.items()}, unmeasured | unreachable)
-
+    for name, found in sums.items():
+        for op in found:
+            if (why_not := unread.get(op) or unreachable.get(op)) is not None:
+                unmeasured.setdefault(name, f"{op.output.name}: {why_not}")
+    return CheckReading(UNCORRELATED_COPY_GRADIENTS.check, premises,
+                        {name: (min(margins[op] for op in found if op in margins),) for name, found in sums.items()
+                         if any(op in margins for op in found)}, unmeasured, tested=True)
 
 
 def term_p_value(correlations, draws: int = NULL_DRAWS) -> float:
@@ -980,18 +1079,12 @@ def term_p_value(correlations, draws: int = NULL_DRAWS) -> float:
     return _p_value(cross.sum(), draw, c.shape[0] * c.shape[-1] ** 2, draws)
 
 
-def _term_sites(d: Derivation) -> list:
-    """The ops whose rules, or one of whose declared sums (`Primitive.accumulations`), state one of
-    `uncorrelated_terms`' assumptions."""
-    def states(op) -> bool:
-        if any(s.check == UNCORRELATED_TERMS for s in of(op).stated(op, d.assumptions)):
-            return True
-        try:
-            return of(op).sums is Sums.DECLARED and any(s.check == UNCORRELATED_TERMS
-                                                        for found in of(op).accumulations(op, d) for s in found.assumes)
-        except UndeclaredSums:
-            return False
-    return [op for op in d.graph.ops if states(op)]
+def _term_sites(d: Derivation) -> dict:
+    """Per op whose rules, or one of whose declared sums (`Primitive.accumulations`), state one of
+    `uncorrelated_terms`' premises, those premises."""
+    rules, sums = _op_premises(d, UNCORRELATED_TERMS), _sum_premises(d, UNCORRELATED_TERMS)
+    return {op: _of((*rules.get(op, ()), *sums.get(op, ())), UNCORRELATED_TERMS) for op in d.graph.ops
+            if op in rules or op in sums}
 
 
 def _executed_terms(found: GradientPass, op, use: Use, slot, axes: tuple[int, ...]) -> torch.Tensor:
@@ -1026,9 +1119,9 @@ def _executed_terms(found: GradientPass, op, use: Use, slot, axes: tuple[int, ..
         return torch.stack(terms)
 
 
-def _term_correlations(terms: torch.Tensor, t) -> np.ndarray:
-    """Per entry of executed ``t``'s features, the correlation matrix of ``terms`` ((K, *t's executed shape)) over the
-    sampled rows (`_correlations`)."""
+def _term_correlations(terms: torch.Tensor, t) -> tuple[np.ndarray, np.ndarray]:
+    """`_correlations` of ``terms`` ((K, *t's executed shape)) over the sampled rows, one block per entry of executed
+    ``t``'s features."""
     axes = [terms.dim() + a for a in feature_axes(t)]
     rows = [a for a in range(1, terms.dim()) if a not in axes]
     return _correlations(terms.double().permute(*axes, *rows, 0).reshape(
@@ -1044,18 +1137,19 @@ def uncorrelated_terms(model: ShippedModel | UserModule, *, seeds: int = 8, firs
     `ERROR_RATE` split over the sums read, an op's the least of its sums' (one per term count). Exact where each
     term's sign is its own random source's (a member's or a tap's weight, an odd entry of sign-symmetric data); an
     approximation where later terms read earlier ones (a depth stack's entries). An op read coherent at init along
-    every summed dim (`rules.coherent_dims`) takes nothing orthogonal and is not read; along some, its orthogonal
-    part is not separated: unmeasured. Read where the inputs are evidence about the user's data (`model.undeclared`)."""
+    every summed dim (`rules.coherent_dims`) takes nothing orthogonal, and along some its orthogonal part is not
+    separated: either is unmeasured. Read where the inputs are evidence about the user's data (`model.undeclared`)."""
     if seeds < 2:
         raise ValueError(f"uncorrelated_terms compares correlations across seeds: at least 2, not {seeds}")
     d = model.derivation
+    premises = _term_sites(d)
     sites, unmeasured = {}, {}
-    for op in _term_sites(d):
+    for op in premises:
         coherent = set(coherent_dims(op, d.assumptions)) - {AVERAGED}
-        if coherent and coherent >= {dim.name for dim in summed_dims(op)}:
-            continue
         located = of(op).summed_terms(op)
-        if (why := model.undeclared(op)) is None and coherent:
+        if coherent and coherent >= {dim.name for dim in summed_dims(op)}:
+            why = "read coherent at init along every summed dim: it takes nothing orthogonal to read"
+        elif (why := model.undeclared(op)) is None and coherent:
             why = f"read coherent along {', '.join(sorted(coherent))}: its orthogonal part is not separated"
         if why is None and located is None:
             why = "its primitive locates no terms (`Primitive.summed_terms`)"
@@ -1081,21 +1175,15 @@ def uncorrelated_terms(model: ShippedModel | UserModule, *, seeds: int = 8, firs
                 continue
             for use in uses:
                 c = _term_correlations(_executed_terms(found, op, use, slot, axes), op.output)
-                drawn.setdefault((op.output.name, c.shape[-1]), []).append(c)
+                drawn.setdefault((op.output.name, c[0].shape[-1]), []).append(c)
         for key, found_blocks in drawn.items():
-            blocks.setdefault(key, []).append(np.concatenate(found_blocks))
-    tests = {}
-    for (name, k), found in blocks.items():
-        if name in unmeasured:
-            continue
-        if len(found) != seeds or len({c.shape for c in found}) > 1:
-            unmeasured[name] = f"its seeds execute different shapes {sorted({c.shape for c in found})}"
-            continue
-        tests[name, k] = (partial(term_p_value, np.stack(found)), (seeds - 1) * (k - 1))
+            blocks.setdefault(key, []).append(tuple(np.concatenate(part) for part in zip(*found_blocks)))
+    tests, partial_reads = _correlation_tests(blocks, unmeasured, lambda c: (c.shape[0] - 1) * (c.shape[-1] - 1),
+                                              term_p_value)
     margins, unreachable = _sign_flip_margins(tests, 1)
-    unmeasured |= {name: why for (name, _), why in unreachable.items()}
-    return CheckReading({name: (min(m for (n, _), m in margins.items() if n == name),)
-                         for name in dict.fromkeys(n for n, _ in margins) if name not in unmeasured}, unmeasured)
+    for (name, _), why in unreachable.items():
+        unmeasured.setdefault(name, why)
+    return CheckReading(UNCORRELATED_TERMS, _named(premises), _least(margins), unmeasured, partial_reads, tested=True)
 
 
 
@@ -1107,19 +1195,24 @@ def _exact(held: bool) -> tuple[float, ...]:
 
 @checks(FIXED_NORM_GROUP_ENTRIES.check)
 def fixed_norm_group_entries(model: ShippedModel | UserModule, *, seed: int = 0) -> CheckReading:
-    """`assumptions.FIXED_NORM_GROUP_ENTRIES` read exactly: per op stating it (`Primitive.group_entries`), per
-    execution, the entries one statistic sums over in its executed input over the fewest its backward reads as present
-    (holds at 1). The group's extent is fixed, so the base build's count is every build's."""
+    """`assumptions.FIXED_NORM_GROUP_ENTRIES` read exactly: per op stating it on the trainable parameters upstream of
+    it (`Primitive.upstream_stated`, at its `Primitive.group_entries`), per execution, the entries one statistic sums
+    over in its executed input over the fewest its backward reads as present (holds at 1). The group's extent is
+    fixed, so the base build's count is every build's."""
     d = model.derivation
-    groups = {op: found for op in d.graph.ops if (found := of(op).group_entries(op, d.graph)) is not None}
-    executed = _executions(model, list(groups), seed) if groups else {}
+    check = FIXED_NORM_GROUP_ENTRIES.check
+    groups = {op: found for op in d.graph.ops if (found := of(op).group_entries(op, d.graph)) is not None
+              and upstream_params(list(op.inputs)) & d.params.keys()}
+    premises = {op: found for op in groups if (found := _of(of(op).upstream_stated(op, d, model.optimizer), check))}
+    executed = _executions(model, list(premises), seed) if premises else {}
     margins, unmeasured = {}, {}
-    for op, (reduction, needed) in groups.items():
+    for op in premises:
+        reduction, needed = groups[op]
         if isinstance(runs := executed[op], str):
             unmeasured[op.output.name] = runs
         else:
             margins[op.output.name] = tuple(reduction.entries(tuple(xs[0].shape)) / needed for xs, _, _ in runs)
-    return CheckReading(margins, unmeasured)
+    return CheckReading(check, _named(premises), margins, unmeasured)
 
 
 
@@ -1142,7 +1235,8 @@ def buffers_coincide(model: ShippedModel | UserModule, *, seed: int = 0) -> Chec
     writes' per-layer buffers (`model.buffers`), each layer's against the first's to one rounding (`_coincidence`,
     holds at 1). Fixed buffers: no step moves them. Deeper builds are its remainder's."""
     d = model.derivation
-    updates = _buffered_updates(d.graph, d.assumptions) if any(s.check == BUFFERS_COINCIDE for s in d.stated) else []
+    stated = _of(d.stated, BUFFERS_COINCIDE)
+    updates = _buffered_updates(d.graph, d.assumptions) if stated else []
     feeding = {u: [o for o in d.graph.ops if "buffer" in o.attrs
                    and any(roles.depends_on(w, o.output) for w in u.inputs[1:])] for u in updates}
     read = model.buffers(list(dict.fromkeys(o for ops in feeding.values() for o in ops)), seed) if updates else {}
@@ -1151,9 +1245,8 @@ def buffers_coincide(model: ShippedModel | UserModule, *, seed: int = 0) -> Chec
         found = [read[o] if isinstance(read[o], str) else _coincidence(read[o]) for o in ops]
         if why := next((f for f in found if isinstance(f, str)), None):
             unmeasured[update.output.name] = why
-        else:
-            margins[update.output.name] = tuple(found)
-    return CheckReading(margins, unmeasured)
+        margins[update.output.name] = tuple(f for f in found if not isinstance(f, str))
+    return CheckReading(BUFFERS_COINCIDE, dict.fromkeys((u.output.name for u in updates), stated), margins, unmeasured)
 
 
 
@@ -1165,10 +1258,11 @@ def unreached_parameter(model: ShippedModel | UserModule, *, seed: int = 0) -> C
     tensors' sum reaches none of them (None or zero). Moving it changing a returned tensor refutes; with no returned
     tensor or none of its parameters requiring grad the gradient half is vacuous, so a parameter the move leaves
     unchanged is unmeasured. The shipped model builds the graph without it: unmeasured."""
-    names = sorted(n for n, stated in model.derivation.unstepped.items() if UNREACHED_PARAMETER in stated)
+    premises = _param_premises(model.derivation, UNREACHED_PARAMETER.check, model.derivation.unstepped)
+    names = list(premises)
     base = model.run(seed) if names else None
     if isinstance(base, str):
-        return CheckReading({}, dict.fromkeys(names, base))
+        return CheckReading(UNREACHED_PARAMETER.check, premises, unmeasured=dict.fromkeys(names, base))
     margins, unmeasured, failures = {}, {}, {}
     module, returned = base or (None, ())
     floating = [t for t in returned if t.is_floating_point() and t.requires_grad]
@@ -1199,7 +1293,7 @@ def unreached_parameter(model: ShippedModel | UserModule, *, seed: int = 0) -> C
         if not (unchanged and unread):
             failures[name] = ("moving it changes a returned tensor" if not unchanged
                               else "the returned tensors' gradient reaches it")
-    return CheckReading(margins, unmeasured, failures=failures)
+    return CheckReading(UNREACHED_PARAMETER.check, premises, margins, unmeasured, failures=failures)
 
 
 
@@ -1233,7 +1327,8 @@ def loss_invariant_parameter(model: ShippedModel | UserModule, *, seeds: int = 3
     a module's surrogate loss (`model.surrogate`) or where the model holds no copy of it (one zero at init, its op
     dropped)."""
     d = model.derivation
-    names = sorted(n for n, stated in d.unstepped.items() if LOSS_INVARIANT_PARAMETER in stated)
+    premises = _param_premises(d, LOSS_INVARIANT_PARAMETER.check, d.unstepped)
+    names = list(premises)
     own = (LOSS_INVARIANT_PARAMETER, LOSS_INVARIANT_PARAMETER.remainder)
     relied = {name: [s.name for s in d.unstepped[name] if s not in own] for name in names}
     why = model.surrogate()
@@ -1252,11 +1347,12 @@ def loss_invariant_parameter(model: ShippedModel | UserModule, *, seeds: int = 3
                 unmeasured.setdefault(name, unread)
                 continue
             seen = sum(int(((g32.to(g64.dtype) - g64).abs() < g64.abs()).sum()) for g64, g32 in zip(*grads))
-            margins[name].append(_exact(not seen)[0])
-            if seen:
-                failures.setdefault(name, f"seed {seed}: {seen} entries of its loss gradient witnessed nonzero")
-    return CheckReading({name: tuple(found) for name, found in margins.items() if name not in unmeasured},
-                        unmeasured, failures=failures)
+            nonfinite = sum(int((~torch.isfinite(g)).sum()) for g in grads[0])
+            margins[name].append(_exact(not seen and not nonfinite)[0])
+            if seen or nonfinite:
+                failures.setdefault(name, f"seed {seed}: {seen} entries of its loss gradient witnessed nonzero, "
+                                          f"{nonfinite} non-finite")
+    return CheckReading(LOSS_INVARIANT_PARAMETER.check, premises, margins, unmeasured, failures=failures)
 
 
 
@@ -1281,19 +1377,20 @@ def regular_parameter_map(model: ShippedModel | UserModule, *, seed: int = 0) ->
     through a value-changing map (`Op.value_mapped`), every layer's stored copy holds one constant, its executed
     multiplier is one and the map's f and f' are finite and nonzero there (`_regular`). Steps: its remainder's."""
     d = model.derivation
-    stated = any(s.check == REGULAR_PARAMETER_MAP for s in d.stated)
+    stated = _of(d.stated, REGULAR_PARAMETER_MAP)
     ops = [op for op in d.graph.ops if op.value_mapped] if stated else []
     read = model.parameters(ops, seed) if ops else {}
     margins, unmeasured, failures = {}, {}, {}
     for op in ops:
-        if isinstance(layers := read[op], str):
-            unmeasured[op.output.name] = layers
+        if isinstance(layers := read[op], str) or not layers:
+            unmeasured[op.output.name] = layers or "no layer's stored copy is read"
             continue
         broken = [why for stored, factor in layers if (why := _regular(stored, factor, op.attrs["parameter_map"]))]
         margins[op.output.name] = _exact(not broken)
         if broken:
             failures[op.output.name] = broken[0]
-    return CheckReading(margins, unmeasured, failures=failures)
+    return CheckReading(REGULAR_PARAMETER_MAP, dict.fromkeys((op.output.name for op in ops), stated), margins,
+                        unmeasured, failures=failures)
 
 
 
@@ -1305,11 +1402,12 @@ def loss_reads_all(model: ShippedModel | UserModule, *, seeds: int = 3, first_se
     witnessed. The loss is the declared one, so a gradient at its rounding is an entry it does not read; on a module's
     surrogate loss (`model.surrogate`) unmeasured."""
     graph = model.derivation.graph
-    ops = list(dict.fromkeys(t.producer for t in (*graph.loss_inputs, *graph.return_inputs) if t.producer is not None))
+    sites = list(dict.fromkeys(t.producer for t in (*graph.loss_inputs, *graph.return_inputs)
+                               if t.producer is not None))
     why = model.surrogate()
-    unmeasured = {} if why is None else {op.output.name: why for op in ops}
-    ops = [op for op in ops if op.output.name not in unmeasured]
-    read: dict = {}         # op -> (its finite entries, those witnessed) at some seed
+    unmeasured = {} if why is None else {op.output.name: why for op in sites}
+    ops = [op for op in sites if op.output.name not in unmeasured]
+    read: dict = {}         # op -> (its finite entries, those witnessed at some seed, non-finite entries, entries)
     for seed in range(first_seed, first_seed + seeds) if ops else ():
         passes = [model.gradients(ops, (), seed, dtype) for dtype in (torch.float64, torch.float32)]
         for op in ops:
@@ -1327,19 +1425,22 @@ def loss_reads_all(model: ShippedModel | UserModule, *, seeds: int = 3, first_se
             with torch.no_grad():
                 finite = torch.isfinite(high.run(list(high.inputs)))
             seen = finite & ((low.grad.to(high.grad.dtype) - high.grad).abs() < high.grad.abs())
-            before = read.get(op, (torch.zeros_like(finite), torch.zeros_like(finite)))
-            read[op] = (before[0] | finite, before[1] | seen)
-    margins, failures = {}, {}
-    for op, (finite, seen) in read.items():
-        if op.output.name in unmeasured:
-            continue
+            before = read.get(op, (torch.zeros_like(finite), torch.zeros_like(finite), 0, 0))
+            read[op] = (before[0] | finite, before[1] | seen, before[2] + int((~finite).sum()),
+                        before[3] + finite.numel())
+    # the seeds read decide a site some seed left unread too: what they refute stands
+    margins, partial_entries, failures = {}, {}, {}
+    for op, (finite, seen, nonfinite, entries) in read.items():
         total, missing = int(finite.sum()), int((finite & ~seen).sum())
         margins[op.output.name] = ((total - missing) / total,) if total else ()
+        if nonfinite:
+            partial_entries[op.output.name] = f"{nonfinite} of {entries} returned entries non-finite: not read"
         if missing:
             at = tuple((finite & ~seen).nonzero()[0].tolist())
             failures[op.output.name] = (f"{missing} of {total} finite entries carry no loss gradient above their "
                                         f"rounding at any seed (first: {at})")
-    return CheckReading(margins, unmeasured, failures=failures)
+    return CheckReading(LOSS_READS_ALL.check, dict.fromkeys((op.output.name for op in sites), (LOSS_READS_ALL,)),
+                        margins, unmeasured, partial_entries, failures)
 
 
 
@@ -1356,9 +1457,10 @@ def use_positions(model: ShippedModel | UserModule, *, seed: int = 0) -> CheckRe
     returned instance of each loss input it reaches averages over (`_loss_positions`); holds at 1. Other sizes are its
     remainder's. A mean loss the shipped executor refuses (loss inputs of different counts) is unmeasured."""
     d = model.derivation
-    graph, stating = d.graph, _params_stating(d, USE_POSITIONS)
+    premises = _param_premises(d, USE_POSITIONS.check)
+    graph, stating = d.graph, list(premises)
     if not stating:
-        return CheckReading({}, {})
+        return CheckReading(USE_POSITIONS.check, {})
     uses = {name: param_uses(graph, name) for name in stating}
     # a loss input no op produces (a graph input) is reached by no use
     upstream = {t: {o.output for o in Graph.upstream_ops((t,))} for t in graph.loss_inputs if t.producer is not None}
@@ -1386,13 +1488,13 @@ def use_positions(model: ShippedModel | UserModule, *, seed: int = 0) -> CheckRe
                         f"{losses[t][-1]}" for n in used if n != losses[t][-1]]
             if name in unmeasured:
                 break
-        if name not in unmeasured and not compared:
-            unmeasured[name] = "none of its uses reaches a loss input: no positions compared"
-        elif name not in unmeasured:
+        if not compared:
+            unmeasured.setdefault(name, "none of its uses reaches a loss input: no positions compared")
+        else:       # what was compared stands where a later use is not read
             margins[name] = _exact(not off)
             if off:
                 failures[name] = off[0]
-    return CheckReading(margins, unmeasured, failures=failures)
+    return CheckReading(USE_POSITIONS.check, premises, margins, unmeasured, failures=failures)
 
 
 
@@ -1491,7 +1593,8 @@ def _spectrum_check(model: ShippedModel | UserModule, stated: Stated, seeds: int
     spectrum is the loss's backward's: on a module's surrogate loss (`model.surrogate`) unmeasured, as is a parameter
     whose gradient the graph zeroes at init (`onset`) or that executes a zero gradient."""
     d = model.derivation
-    stating = _params_stating(d, stated)
+    premises = _param_premises(d, stated.check)
+    stating = list(premises)
     unmeasured = _spectrum_unread(model, stating)
     params = [name for name in stating if name not in unmeasured]
     ops = {name: param_uses(d.graph, name) for name in params} if terms else {}
@@ -1500,23 +1603,23 @@ def _spectrum_check(model: ShippedModel | UserModule, stated: Stated, seeds: int
     for seed in range(first_seed, first_seed + seeds) if params else ():
         passes = [model.gradients([op for found in ops.values() for op in found], params, seed, torch.float64),
                   model.gradients([], params, seed, torch.float32)]
-        for name in params:
-            if name in unmeasured:
-                continue
+        for name in params:     # every seed is read: one unread at a seed keeps what the others refute
             copies = _gradient_matrices(model, name, passes)
             if not isinstance(copies, str) and (zero := next((c[0] for c in copies if not c[1].any()), None)):
                 copies = f"{zero}: its gradient is zero: no spectrum to read"
+            if not isinstance(copies, str) and (bad := next((c[0] for c in copies
+                                                             if not all(m.isfinite().all() for m in c[1:])), None)):
+                copies = f"{bad}: its gradient is not finite: no spectrum to read"
             counted = _distinct_terms(passes[0], name, ops[name]) if terms and not isinstance(copies, str) else None
             reading = next((r for r in (copies, counted) if isinstance(r, str)), None) or read(name, copies, counted)
             if isinstance(reading, str):
-                unmeasured[name] = reading
+                unmeasured.setdefault(name, reading)
                 continue
             margin, why = reading
             margins[name].append(margin)
             if not margin >= 1:
                 failures.setdefault(name, why)
-    return CheckReading({name: tuple(found) for name, found in margins.items() if name not in unmeasured},
-                        unmeasured, failures=failures)
+    return CheckReading(stated.check, premises, margins, unmeasured, failures=failures)
 
 
 def _rank_reach(full: bool) -> Callable:
@@ -1674,23 +1777,27 @@ def row_block_saturation(model: ShippedModel | UserModule, *, seeds: int = 3, fi
 
 
 
-def _stepped_reading(model: ShippedModel | UserModule, sites, measure: Callable, *, seeds: int, first_seed: int,
-                     dtype: torch.dtype | None = None) -> CheckReading:
-    """Per site (a parameter), each seed's ``measure(site, copies)`` of its copies over one executed step
-    (`ShippedModel.step`): a margin, or why none is read. The step is the loss's: on a module's surrogate loss
-    (`model.surrogate`) unmeasured, as is a site with no stored copy."""
+def _stepped_reading(model: ShippedModel | UserModule, check: Check, premises: Mapping, measure: Callable, *,
+                     seeds: int, first_seed: int, dtype: torch.dtype | None = None) -> CheckReading:
+    """Per parameter of ``premises``, each seed's ``measure(name, copies)`` of its copies over one executed step
+    (`ShippedModel.step`): (a margin, why it fails where below 1, else why some of it is not read; None: all is), or
+    why none is read. The step is the loss's: on a module's surrogate loss (`model.surrogate`) unmeasured, as is a
+    parameter with no stored copy."""
     if (why := model.surrogate()) is not None:
-        return CheckReading({}, dict.fromkeys(sites, why))
-    margins: dict[str, list[float]] = {name: [] for name in sites}
-    unmeasured = {}
-    for seed in range(first_seed, first_seed + seeds) if sites else ():
-        for name, copies in model.step(sites, seed, dtype).items():
+        return CheckReading(check, premises, unmeasured=dict.fromkeys(premises, why))
+    margins: dict[str, list[float]] = {name: [] for name in premises}
+    unmeasured, partial_reads, failures = {}, {}, {}
+    for seed in range(first_seed, first_seed + seeds) if premises else ():
+        for name, copies in model.step(list(premises), seed, dtype).items():
             reading = copies if isinstance(copies, str) else measure(name, copies) if copies else NO_COPY
             if isinstance(reading, str):
                 unmeasured.setdefault(name, reading)
-            else:
-                margins[name].append(reading)
-    return CheckReading({name: tuple(found) for name, found in margins.items() if found}, unmeasured)
+                continue
+            margin, note = reading
+            margins[name].append(margin)
+            if note is not None:
+                (failures if not margin >= 1 else partial_reads).setdefault(name, f"seed {seed}: {note}")
+    return CheckReading(check, premises, margins, unmeasured, partial_reads, failures)
 
 
 def _eigenbasis_states(state: dict):
@@ -1703,25 +1810,51 @@ def _eigenbasis_states(state: dict):
                 yield from _eigenbasis_states(inner)
 
 
-def _roundoff_margin(copies: list[Stepped]) -> float | str:
-    """The smallest eps over the largest off-diagonal rotated gradient entry, |Q_L^T G Q_R| = sqrt(v / (1 - beta2)) at
-    the first step: what the step adds eps to. Its diagonal pairs L's and R's k-th largest eigenvectors, k <= the
-    smaller fan (eigh's ascending columns); every other entry is roundoff, null spaces included. Assumes distinct
-    singular values: a repeated one's eigenspace has no unique basis, so its block off the diagonal is not roundoff
-    and refutes."""
-    smallest = math.inf
+def _clusters(statistic: torch.Tensor, k: int, eps: float, roundoff: float) -> torch.Tensor:
+    """Per pair of the ``k`` largest eigenvalues of the symmetric ``statistic`` (ascending, as eigh orders its
+    eigenvectors), whether both lie in one cluster the eigensolver does not resolve: a chain of gaps within its
+    eigenvalues' backward error, n ``roundoff`` ||statistic + eps I||_2 (Weyl), above that error from zero (a cluster
+    at zero is a null space, whose entries are roundoff whatever its basis)."""
+    values = torch.linalg.eigvalsh(statistic.double())[-k:]
+    floor = len(statistic) * roundoff * (float(values.abs().max()) + eps)
+    cluster = torch.cat([torch.ones(1, dtype=torch.bool), values.diff() > floor]).cumsum(0)
+    resolved = values > floor
+    return (cluster[:, None] == cluster[None, :]) & resolved[:, None] & resolved[None, :]
+
+
+def _roundoff_margin(copies: list[Stepped]) -> str | tuple[float, str | None]:
+    """(the smallest eps over the largest off-diagonal rotated gradient entry read, |Q_L^T G Q_R| = sqrt(v / (1 -
+    beta2)) at the first step: what the step adds eps to; why some entries are not read). Its diagonal pairs L's and
+    R's k-th largest eigenvectors, k <= the smaller fan (eigh's ascending columns); every other entry is roundoff,
+    null spaces included, but within a cluster of singular values the eigensolver does not resolve (`_clusters`, on L
+    and on R) the eigenspace has no unique basis: its block off the diagonal is rotation freedom, not read. A zero
+    rotated diagonal is a zero gradient, nothing to read; a non-finite entry refutes."""
+    smallest, free, entries = math.inf, 0, 0
     for copy in copies:
         states = list(_eigenbasis_states(copy.state))
-        if not states or copy.group is None:
-            return "its executed step keeps no eigenbasis"
+        if not states or copy.group is None or not all("L" in state and "R" in state for state in states):
+            return "its executed step keeps no eigenbasis with its statistics"
         for state in states:
-            off = (state["v"] / (1 - state["v_beta_product"])).sqrt()
-            rows, cols = off.shape
+            rotated = (state["v"] / (1 - state["v_beta_product"])).sqrt()
+            if not rotated.isfinite().all():
+                return 0.0, f"{copy.label}: its rotated second moment is not finite"
+            rows, cols = rotated.shape
             k = min(rows, cols)
-            off[torch.arange(rows - k, rows), torch.arange(cols - k, cols)] = 0
-            peak = off.max().item()
+            diagonal = (torch.arange(rows - k, rows), torch.arange(cols - k, cols))
+            if not rotated[diagonal].any():
+                return f"{copy.label}: its gradient is zero: no rotated entry to read"
+            roundoff = torch.finfo(state["QL"].dtype).eps / 2
+            unresolved = (_clusters(state["L"], k, copy.group["eps"], roundoff)
+                          | _clusters(state["R"], k, copy.group["eps"], roundoff))
+            unresolved.fill_diagonal_(False)
+            read = torch.ones_like(rotated, dtype=torch.bool)
+            read[rows - k:, cols - k:] = ~unresolved
+            read[diagonal] = False
+            free, entries = free + int(unresolved.sum()), entries + rotated.numel() - k
+            peak = float(rotated[read].max()) if read.any() else 0.0
             smallest = min(smallest, math.inf if peak == 0 else copy.group["eps"] / peak)     # no roundoff: exact
-    return smallest
+    return smallest, (f"{free} of {entries} off-diagonal entries lie within unresolved clusters of singular values: "
+                      "rotation freedom, not read" if free else None)
 
 
 @checks(DAMPING_ABOVE_ROUNDOFF.check)
@@ -1730,20 +1863,23 @@ def damping_above_roundoff(model: ShippedModel | UserModule, *, seeds: int = 3, 
     """`DAMPING_ABOVE_ROUNDOFF` checked on one executed step from init (in ``dtype``, the eigenbasis's working dtype
     following it): per parameter stating it, each seed's `_roundoff_margin`. Exact: no statistic, the floor is the
     executed roundoff itself."""
-    return _stepped_reading(model, _params_stating(model.derivation, DAMPING_ABOVE_ROUNDOFF),
+    return _stepped_reading(model, DAMPING_ABOVE_ROUNDOFF.check,
+                            _param_premises(model.derivation, DAMPING_ABOVE_ROUNDOFF.check),
                             lambda _, copies: _roundoff_margin(copies), seeds=seeds, first_seed=first_seed, dtype=dtype)
 
 
-
-def _normal_margin(copies: list[Stepped], fmt) -> float | str:
-    """The smallest of min nonzero |w + Δ| / min_normal and max / max |w + Δ| over the copies, or why none is read."""
+def _normal_margin(copies: list[Stepped], fmt) -> str | tuple[float, str | None]:
+    """The smallest of min nonzero |w + Δ| / min_normal and max / max |w + Δ| over the copies (0 at a non-finite
+    stepped value), or why none is read."""
     smallest = math.inf
     for copy in copies:
+        if not copy.after.isfinite().all():
+            return 0.0, f"{copy.label}: a stepped value is not finite"
         x = copy.after.abs().double()
         if len(nonzero := x[x != 0]):
             smallest = min(smallest, nonzero.min().item() / float(fmt.min_normal),
                            float(fmt.max) / nonzero.max().item())
-    return "every stepped value is zero" if smallest == math.inf else smallest
+    return "every stepped value is zero" if smallest == math.inf else (smallest, None)
 
 
 @checks(NORMAL_RANGE.check)
@@ -1752,47 +1888,80 @@ def normal_range(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed
     the model's storage format (`Stepping.storage`; None: no record), each seed's `_normal_margin` of its parameter's
     stepped values in that format. Exact. Which records state it does not depend on the training scale: the
     identity's is read."""
-    d, fmt = model.derivation, model.stepping.storage
+    d, fmt, check = model.derivation, model.stepping.storage, NORMAL_RANGE.check
     if fmt is not None and model.optimizer is None:
-        return CheckReading({}, {name: "no optimizer given: its rounding records are not derived"
-                                 for name, r in d.params.items() if r.mu is not None})
+        return CheckReading(check, {name: (NORMAL_RANGE,) for name, r in d.params.items() if r.mu is not None},
+                            unmeasured={name: "no optimizer given: its rounding records are not derived"
+                                        for name, r in d.params.items() if r.mu is not None})
     noise = {} if fmt is None else rounding_noise(d, model.optimizer, TrainingScale(), fmt)
-    stating = {name: record.format for name, record in noise.items() if NORMAL_RANGE in record.assumes}
-    return _stepped_reading(model, list(stating), lambda name, copies: _normal_margin(copies, stating[name]),
+    premises = {name: found for name, record in sorted(noise.items()) if (found := _of(record.assumes, check))}
+    return _stepped_reading(model, check, premises, lambda name, copies: _normal_margin(copies, noise[name].format),
                             seeds=seeds, first_seed=first_seed)
 
 
-
-def _free_rows_margin(copies: list[Stepped]) -> float | str:
-    """Exact (`_exact`): every row (`EngineOptimizer.members`', a stacked member's each) the loss gradient leaves
-    exactly zero, the gradient-free slice's among them, unchanged by the step."""
-    free, moved = 0, False
+def _free_slice_margin(graph, name: str, readers: Sequence[str], copies: list[Stepped]
+                       ) -> str | tuple[float, str | None]:
+    """Exact (`_exact`): the rows of parameter ``name``'s declared gradient-free slices ``readers`` (`_slice_rows`;
+    each stacked member's, `EngineOptimizer.members`) unchanged by the step. Gradient-free is the graph's proof
+    (`parts.gradient_free_slices`), so a copy no gradient reaches holds it there; an executed gradient nonzero on
+    those rows contradicts it and refutes."""
+    moved = carrying = 0
     for copy in copies:
+        if copy.group is None:
+            return f"{copy.label}: in no param group: not stepped"
         members, rows = EngineOptimizer.members(copy.group, copy.before)
-        grad = torch.zeros_like(copy.before) if copy.grad is None else copy.grad
-        zero = grad.reshape(members * rows, -1).abs().amax(1) == 0
-        moved |= bool((copy.after - copy.before).reshape(members * rows, -1)[zero].any())
-        free += int(zero.sum())
-    return _exact(not moved)[0] if free else "no row of it has an exactly zero loss gradient"
+        slices = _slice_rows(graph, name, rows)
+        if isinstance(slices, str):
+            return slices
+        free = torch.zeros(rows, dtype=torch.bool)
+        for reader in readers:
+            free[slices[reader].start:slices[reader].stop] = True
+        if copy.grad is not None:
+            carrying += int(copy.grad.reshape(members, rows, -1)[:, free].ne(0).any(-1).sum())
+        moved += int((copy.after - copy.before).reshape(members, rows, -1)[:, free].ne(0).any(-1).sum())
+    if carrying:
+        return 0.0, f"{carrying} rows of its declared gradient-free slices carry an executed gradient"
+    return _exact(not moved)[0], f"{moved} rows of its gradient-free slices moved by the step" if moved else None
 
 
 @checks(GRADIENT_FREE_SLICE.check)
 def gradient_free_slice(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
     """`GRADIENT_FREE_SLICE` checked on one executed step from init without weight decay (the decay rule's, which
-    the statement sets aside): per parameter stating it, each seed's `_free_rows_margin`. Exact: a gradient-free row
-    takes no update at all."""
+    the statement sets aside): per parameter stating it, each seed's `_free_slice_margin` of its declared
+    gradient-free slices. Exact: a gradient-free row takes no update at all."""
+    d = model.derivation
     undecayed = replace(model, stepping=replace(model.stepping, base_weight_decay=None))
-    return _stepped_reading(undecayed, _params_stating(model.derivation, GRADIENT_FREE_SLICE),
-                            lambda _, copies: _free_rows_margin(copies), seeds=seeds, first_seed=first_seed)
+    free = gradient_free_slices(d)
+
+    def measure(name, copies):
+        return _free_slice_margin(d.graph, name, free[name], copies) if name in free else \
+            "no gradient-free slice of it is declared"
+    return _stepped_reading(undecayed, GRADIENT_FREE_SLICE.check, _param_premises(d, GRADIENT_FREE_SLICE.check),
+                            measure, seeds=seeds, first_seed=first_seed)
 
 
+def _state_tensors(state):
+    """The floating tensors of an optimizer state (nested dicts and lists included)."""
+    for value in state.values() if isinstance(state, dict) else state:
+        if isinstance(value, (dict, list, tuple)):
+            yield from _state_tensors(value)
+        elif isinstance(value, torch.Tensor) and value.is_floating_point():
+            yield value
 
-def _zero_product_margin(copies: list[Stepped]) -> float | str:
-    """Exact (`_exact`): every copy's loss gradient exactly zero and every stepped value finite; a copy no gradient
-    reaches is not read."""
+
+def _zero_product_margin(copies: list[Stepped]) -> str | tuple[float, str | None]:
+    """Exact (`_exact`): every copy's loss gradient exactly zero, and its executed optimizer state (every floating
+    tensor) and stepped values finite: the saddle, not NaN. A copy no gradient reaches is not read."""
     if unread := next((c.label for c in copies if c.grad is None), None):
         return f"{unread}: no loss gradient reaches it"
-    return _exact(all(not c.grad.any() and bool(torch.isfinite(c.after).all()) for c in copies))[0]
+    for c in copies:
+        if c.grad.any():
+            return 0.0, f"{c.label}: its loss gradient is not exactly zero"
+        if not all(bool(t.isfinite().all()) for t in _state_tensors(c.state)):
+            return 0.0, f"{c.label}: its optimizer state is not finite"
+        if not c.after.isfinite().all():
+            return 0.0, f"{c.label}: a stepped value is not finite"
+    return math.inf, None
 
 
 @checks(ZERO_PRODUCTS.check)
@@ -1800,6 +1969,6 @@ def exact_zero_products(model: ShippedModel | UserModule, *, seeds: int = 3, fir
                         dtype: torch.dtype | None = None) -> CheckReading:
     """`assumptions.ZERO_PRODUCTS` checked on one executed step from init (in ``dtype``; None: float64): per parameter
     stating it, each seed's `_zero_product_margin`. Exact: the saddle holds or the state is not finite."""
-    return _stepped_reading(model, _params_stating(model.derivation, ZERO_PRODUCTS),
+    return _stepped_reading(model, ZERO_PRODUCTS.check, _param_premises(model.derivation, ZERO_PRODUCTS.check),
                             lambda _, copies: _zero_product_margin(copies), seeds=seeds, first_seed=first_seed,
                             dtype=dtype)

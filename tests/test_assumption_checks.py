@@ -1,17 +1,42 @@
 """Every premise check fires on a planted violation of what it checks, through the shipped path, and passes a
 clean control: the registry covers `premise_checks.CHECKS` exactly; each entry's planted model must be refuted (or,
-for a check that can only show its premise, left unconfirmed) at exactly the planted sites, and its clean model
-confirmed with every clean site read, so a check that always refutes (or never confirms) fails here."""
+for a check that can only show its premise, left unconfirmed) at exactly the planted sites, and its clean model held
+(a statistical test's: not rejected) with every clean site read, so a check that always refutes (or never passes)
+fails here. A check no feasible build can pass says so (`NO_CLEAN_CASE`) in place of a clean control."""
+import math
+import re
+
 import numpy as np
 import pytest
 import torch
 
-from tensor_engine import ADAM, ADAM_MINI, SHAMPOO, Sphere, premise_checks
-from tensor_engine.assumptions import DataLaw
+from tensor_engine import ADAM, ADAM_MINI, SHAMPOO, Sphere, derive_for, premise_checks
+from tensor_engine.assumptions import (BOUNDED_RADIAL_SHARE, DENSE_GRADIENT_SUPPORT, FIXED_NORM_GROUP_ENTRIES,
+                                       LOSS_INVARIANT_PARAMETER, NORM_EPS_DOMINANCE, SPREAD_ATTENTION,
+                                       UNCORRELATED_COPY_GRADIENTS, UNIFORM_IDS, UNREACHED_PARAMETER, USE_POSITIONS,
+                                       USE_SUM_NONCANCELLATION, ZERO_PRODUCTS, DataLaw, Stated)
+from tensor_engine.calculus import (BLOCK_SECOND_MOMENT, CAPPED_RANK_GRADIENT, DAMPING_ABOVE_ROUNDOFF,
+                                    FULL_RANK_GRADIENT, RANK_ONE_GRADIENT)
 from tensor_engine.formats import BF16, E4M3
+from tensor_engine.liveness import LOSS_READS_ALL
 from tensor_engine.model_zoo import models as M
+from tensor_engine.newton_schulz import NEWTON_SCHULZ_LINEAR_GAIN, ORTHOGONAL_LINEAR_BRANCH, ROW_BLOCK_SATURATION
+from tensor_engine.parts import GRADIENT_FREE_SLICE, gradient_free_slices
+from tensor_engine.precision.rounding import NORMAL_RANGE, rounding_noise
 from tensor_engine.primitives import of
+from tensor_engine.primitives.base import Sums, UndeclaredSums
+from tensor_engine.primitives.depth_push import UNCORRELATED
+from tensor_engine.primitives.mix import ORTHOGONAL_TERMS
+from tensor_engine.primitives.position_reduce import INDEPENDENT_POSITIONS
+from tensor_engine.primitives.residual import UNCORRELATED_WRITES
+from tensor_engine.primitives.route import UNCORRELATED_MEMBERS
+from tensor_engine.primitives.shortconv import TAP_INDEPENDENCE
+from tensor_engine.provenance import UNCORRELATED_COORDINATES
+from tensor_engine.sde import TrainingScale
+from tensor_engine.solve import upstream_params
 from tensor_engine.torch_model import GraphModel
+from tensor_engine.update_norms import DENSE_RANK_ONE_FACTOR
+from tensor_engine.validate import Outcome, ShippedModel, Stepped, Stepping
 from tensor_engine.premise_checks import (block_second_moment, bounded_radial_share, buffers_coincide,
                                           capped_rank_gradient, damping_above_roundoff, dense_gradient_support,
                                           dense_rank_one_factor, fixed_norm_group_entries, full_rank_gradient,
@@ -33,6 +58,7 @@ from tests import test_uncorrelated_terms_check as terms
 from tests import test_use_sum_noncancellation as use_sum
 from tests.derivation_grid import BASE, STACK
 from tests.premise_fixtures import FUSED_SIZES, MLP, dense_mlp, shipped
+from tests.test_lineage import _over_two
 from tests.test_liveness import fused_attention_graph
 
 
@@ -152,13 +178,8 @@ def _rank_one_factor(act, base):
                                                               batch=1, seq=1)), {"W_in", "W_out"})
 
 
-def _linear_branch(gain):
-    def read(monkeypatch):
-        if gain is not None:
-            monkeypatch.setattr(premise_checks, "NEWTON_SCHULZ_LINEAR_GAIN", gain)
-        return orthogonal_linear_branch(shipped(fused_attention_graph(), FUSED_SIZES, optimizer=spectrum.LINEAR)), \
-            {"W_qkv"}
-    return read
+def _linear_branch(monkeypatch):
+    return orthogonal_linear_branch(shipped(fused_attention_graph(), FUSED_SIZES, optimizer=spectrum.LINEAR)), {"W_qkv"}
 
 
 def _slice(scale, seeds):
@@ -218,9 +239,7 @@ PLANTED = {
     rank_one_gradient: (_rank_one(2), _rank_one(1), True),
     dense_rank_one_factor: (_rank_one_factor("relu", spectrum.WIDE), _rank_one_factor("tanh", spectrum.NARROW),
                               True),
-    # any base build below a^(2K) ~ 2.4e5 refutes it by arithmetic (s_1 / ||G||_F >= r^-1/2): the clean control
-    # lowers a^K to 1, which every matrix meets (s_1 <= ||G||_F)
-    orthogonal_linear_branch: (_linear_branch(None), _linear_branch(1.0), True),
+    orthogonal_linear_branch: (_linear_branch, None, True),     # `NO_CLEAN_CASE`
     row_block_saturation: (_slice(1e-4, 3), _slice(1.0, 10), True),
     damping_above_roundoff: (_eigenbasis(torch.float32), _eigenbasis(None), True),
     normal_range: (_stored_range(E4M3, base_lr=1e3), _stored_range(BF16), True),
@@ -230,21 +249,288 @@ PLANTED = {
 }
 
 
-def test_every_check_has_a_planted_violation_and_a_clean_control():
+# the checks no build feasible at test size can pass, and why (their clean control is None in `PLANTED`)
+FEASIBLE_RANK = 2 ** 14         # a 2^14 x 2^14 float64 gradient is 2 GiB
+NO_CLEAN_CASE = {
+    # s_1 / ||G||_F >= r^-1/2, so a^-K over it is at least 1 only at counted rank r >= a^(2K)
+    orthogonal_linear_branch: lambda: NEWTON_SCHULZ_LINEAR_GAIN ** 2,
+}
+
+
+def test_every_check_has_a_planted_violation_and_a_clean_control_or_says_why_none():
     assert set(PLANTED) == set(premise_checks.CHECKS.values())
+    assert {check for check, (_, clean, _) in PLANTED.items() if clean is None} == set(NO_CLEAN_CASE)
+
+
+@pytest.mark.parametrize("check", NO_CLEAN_CASE, ids=lambda f: f.__name__)
+def test_a_check_with_no_clean_case_needs_a_rank_beyond_any_feasible_build(check):
+    assert NO_CLEAN_CASE[check]() > FEASIBLE_RANK
 
 
 @pytest.mark.parametrize("check", PLANTED, ids=lambda f: f.__name__)
 def test_each_check_fires_on_its_planted_violation(check, monkeypatch):
     planted, _, refutes = PLANTED[check]
     reading, sites = planted(monkeypatch)
-    assert not reading.confirmed
+    assert not reading.confirmed and all(s.check == check.check for found in reading.premises.values() for s in found)
     assert set(reading.refuted if refutes else reading.partial) == sites
 
 
-@pytest.mark.parametrize("check", PLANTED, ids=lambda f: f.__name__)
-def test_each_check_confirms_its_clean_control(check, monkeypatch):
+@pytest.mark.parametrize("check", [c for c, (_, clean, _) in PLANTED.items() if clean is not None],
+                         ids=lambda f: f.__name__)
+def test_each_check_holds_on_its_clean_control(check, monkeypatch):
+    """Every clean site read and held, or (a statistical test's) not rejected: never confirmed by a test."""
     _, clean, _ = PLANTED[check]
     reading, sites = clean(monkeypatch)
-    assert sites and sites <= set(reading.margins) and not set(reading.refuted) & sites
-    assert reading.confirmed
+    assert sites and sites <= set(reading.margins) and reading.consistent
+    assert set(reading.outcomes.values()) == {Outcome.NOT_REJECTED if reading.tested else Outcome.HELD}
+
+
+# ----- each premise a check runs is bound to exactly the sites its derivation states it on ---------------------------
+
+def _stated_by_rules(model, name):
+    d = model.derivation
+    return {op.output.name for op in d.graph.ops if any(s.name == name for s in of(op).stated(op, d.assumptions))}
+
+
+def _stated_by_sums(model, name):
+    d = model.derivation
+    found = set()
+    for op in d.graph.ops:
+        try:
+            sums = of(op).accumulations(op, d) if of(op).sums is Sums.DECLARED else ()
+        except UndeclaredSums:
+            continue
+        if any(s.name == name for acc in sums for s in acc.assumes):
+            found.add(op.output.name)
+    return found
+
+
+def _stated_by_rules_or_sums(model, name):
+    return _stated_by_rules(model, name) | _stated_by_sums(model, name)
+
+
+def _stated_on_params(model, name, table="param_stated"):
+    return {p for p, items in getattr(model.derivation, table).items() if any(s.name == name for s in items)}
+
+
+def _stated_unstepped(model, name):
+    return _stated_on_params(model, name, "unstepped")
+
+
+def _stated_upstream(model, name):
+    """The norms stating it on the trainable parameters upstream of them (`Primitive.upstream_stated`)."""
+    d = model.derivation
+    return {op.output.name for op in d.graph.ops
+            if upstream_params(list(op.inputs)) & d.params.keys()
+            and any(s.name == name for s in of(op).upstream_stated(op, d, model.optimizer))}
+
+
+def _named_in_statement(model, name):
+    """The tensors the derivation's statement of it names as its sites (its text's prefix, before ": ")."""
+    d = model.derivation
+    (statement,) = {s.statement for s in d.stated if s.name == name}
+    prefix = statement.split(": ")[0]
+    return {t for t in d.graph.tensors if re.search(rf"(^|, ){re.escape(t)}( \(|,|$)", prefix)}
+
+
+def _value_mapped(model, name):
+    d = model.derivation
+    stated = any(s.name == name for s in d.stated)
+    return {op.output.name for op in d.graph.ops if op.value_mapped} if stated else set()
+
+
+def _rounding_records(model, name):
+    noise = rounding_noise(model.derivation, model.optimizer, TrainingScale(), model.stepping.storage)
+    return {p for p, record in noise.items() if any(s.name == name for s in record.assumes)}
+
+
+def _loss_and_returned(model, name):
+    """No derivation states it (liveness's convention, `liveness.LOSS_READS_ALL`): the tensors the loss reads."""
+    graph = model.derivation.graph
+    return {t.producer.output.name for t in (*graph.loss_inputs, *graph.return_inputs) if t.producer is not None}
+
+
+def _readout_zero_products():
+    _, optimizer, d, _ = premises._coupled_readout(False)
+    return ShippedModel(d, optimizer, premises.READOUT, {}, stepping=Stepping(base_weight_decay=0.1))
+
+
+def _invariant_gain():
+    graph = premises._gain_before_norm(premises.GAIN_PLACEMENTS["direct"])(lambda dim: ())
+    return ShippedModel(derive_for(graph, ADAM), ADAM, {"vocab": 8, "d": 16}, {})
+
+
+TRANSFORMER = lambda: shipped(M.transformer(), BASE, {}, inputs_are_data=True)      # noqa: E731
+
+# premise -> (its check, a model whose derivation states it, the sites it states it on there)
+BINDINGS = {
+    NORM_EPS_DOMINANCE: (norm_eps_dominance, lambda: eps._shipped(eps._norm_mlp("rms", 1e-6), eps.NORM_MLP),
+                         _stated_by_rules),
+    BOUNDED_RADIAL_SHARE: (bounded_radial_share, lambda: shipped(dense_mlp(radial=True), MLP), _stated_by_rules),
+    UNIFORM_IDS: (uniform_ids, TRANSFORMER, _stated_by_rules),
+    SPREAD_ATTENTION: (spread_attention, TRANSFORMER, _stated_by_rules),
+    DENSE_GRADIENT_SUPPORT: (dense_gradient_support, lambda: shipped(dense_mlp(), MLP), _stated_on_params),
+    BLOCK_SECOND_MOMENT: (block_second_moment, lambda: shipped(dense_mlp(), MLP, optimizer=ADAM_MINI),
+                          _stated_on_params),
+    USE_SUM_NONCANCELLATION: (use_sum_noncancellation, lambda: use_sum._shipped("relu"), _stated_on_params),
+    UNCORRELATED_COPY_GRADIENTS: (uncorrelated_copy_gradients,
+                                  lambda: shipped(uncorrelated._differing_copies(), inputs_are_data=True),
+                                  _stated_on_params),
+    UNCORRELATED_COORDINATES: (uncorrelated_coordinates,
+                               lambda: shipped(M.deep_transformer(modern=True), BASE, STACK, inputs_are_data=True),
+                               _named_in_statement),
+    UNCORRELATED_WRITES: (uncorrelated_writes, lambda: shipped(M.prenorm_mlp_stack(stream="normalized"),
+                                                               uncorrelated.STACK_BASE, STACK, inputs_are_data=True),
+                          _stated_by_sums),
+    UNCORRELATED: (premise_checks.uncorrelated_terms, lambda: terms._shipped("depth_push"), _stated_by_rules_or_sums),
+    UNCORRELATED_MEMBERS: (premise_checks.uncorrelated_terms, lambda: terms._shipped("route"),
+                           _stated_by_rules_or_sums),
+    TAP_INDEPENDENCE: (premise_checks.uncorrelated_terms, lambda: terms._shipped("shortconv"),
+                       _stated_by_rules_or_sums),
+    INDEPENDENT_POSITIONS: (premise_checks.uncorrelated_terms, lambda: terms._shipped("position_reduce"),
+                            _stated_by_rules_or_sums),
+    ORTHOGONAL_TERMS: (premise_checks.uncorrelated_terms,
+                       lambda: shipped(_over_two("mix", "copy_c"),
+                                       {"vocab": 8, "d": 8, "h": 4, "o": 4, "c": 2, "b": 4, "a": 2}, {},
+                                       inputs_are_data=True),
+                       _stated_by_rules_or_sums),
+    FIXED_NORM_GROUP_ENTRIES: (fixed_norm_group_entries,
+                               lambda: shipped(exact.undeclared_group_graph("rms"), {"d": 2}, {}), _stated_upstream),
+    "per-layer buffers coincide": (buffers_coincide, lambda: exact._shipped_buffers(exact.ONES), _named_in_statement),
+    UNREACHED_PARAMETER: (unreached_parameter, lambda: exact.side_module(reads=False), _stated_unstepped),
+    LOSS_INVARIANT_PARAMETER: (premise_checks.loss_invariant_parameter, _invariant_gain, _stated_unstepped),
+    "regular map of a constant parameter": (regular_parameter_map, lambda: maps.mapped(lambda g: 1 + g, 0.0)[1],
+                                            _value_mapped),
+    USE_POSITIONS: (premise_checks.use_positions, lambda: ShippedModel(
+        derive_for(premises._pairwise_gain(), ADAM), ADAM, premises.ATTENTION, {}, seq=1), _stated_on_params),
+    LOSS_READS_ALL: (loss_reads_all, lambda: shipped(dense_mlp(), MLP), _loss_and_returned),
+    FULL_RANK_GRADIENT: (full_rank_gradient, lambda: shipped(dense_mlp(), spectrum.NARROW, optimizer=SHAMPOO),
+                         _stated_on_params),
+    CAPPED_RANK_GRADIENT: (capped_rank_gradient, lambda: shipped(spectrum._branch(), spectrum.BRANCH, {"stream": 1},
+                                                                 optimizer=spectrum.CAP, batch=1, seq=4),
+                           _stated_on_params),
+    RANK_ONE_GRADIENT: (rank_one_gradient, lambda: shipped(dense_mlp(), spectrum.NARROW, optimizer=spectrum.RANK_ONE,
+                                                           batch=1, seq=1), _stated_on_params),
+    DENSE_RANK_ONE_FACTOR: (dense_rank_one_factor, lambda: shipped(dense_mlp("tanh"), spectrum.NARROW,
+                                                                   optimizer=spectrum.BALANCED_ONE, batch=1, seq=1),
+                            _stated_on_params),
+    ORTHOGONAL_LINEAR_BRANCH: (orthogonal_linear_branch, lambda: shipped(fused_attention_graph(), FUSED_SIZES,
+                                                                         optimizer=spectrum.LINEAR), _stated_on_params),
+    ROW_BLOCK_SATURATION: (row_block_saturation, spectrum.banded, _stated_on_params),
+    DAMPING_ABOVE_ROUNDOFF: (damping_above_roundoff, first_step.soap_mlp, _stated_on_params),
+    NORMAL_RANGE: (normal_range, lambda: first_step.adam_mlp(BF16)[0], _rounding_records),
+    GRADIENT_FREE_SLICE: (gradient_free_slice, lambda: first_step.detached(ADAM, module=False), _stated_on_params),
+    ZERO_PRODUCTS: (premise_checks.exact_zero_products, _readout_zero_products, _stated_on_params),
+}
+
+
+def _name(premise) -> str:
+    return premise if isinstance(premise, str) else premise.name
+
+
+def _checked_statements() -> set[str]:
+    """Every statement a premise check runs: the engine's constants carrying a check, and those built at a use (by
+    their name, `Stated` calls carrying a `Check` constant in place of a `Check(...)` call)."""
+    import importlib
+    import pkgutil
+
+    import tensor_engine
+    constants = {value.name for info in pkgutil.walk_packages(tensor_engine.__path__, "tensor_engine.")
+                 for value in vars(importlib.import_module(info.name)).values()
+                 if isinstance(value, Stated) and value.check is not None}
+    return constants | {"per-layer buffers coincide", "regular map of a constant parameter"}
+
+
+def test_every_checked_statement_has_a_binding():
+    assert {_name(p) for p in BINDINGS} == _checked_statements() and len(BINDINGS) == 32
+
+
+@pytest.mark.parametrize("premise", BINDINGS, ids=_name)
+def test_each_premise_binds_its_check_to_exactly_the_sites_it_is_stated_on(premise):
+    """On a model stating it, the check's reading names this premise at exactly the sites the derivation states it on
+    (its rules, sums, parameters, statement text or records), each read, and at no other."""
+    check, make, stating = BINDINGS[premise]
+    name = _name(premise)
+    model = make()
+    sites = stating(model, name)
+    reading = check(model)
+    bound = reading.of_premise(name)
+    assert sites and set(bound.premises) == sites
+    assert {site for site, items in reading.premises.items() if any(s.name == name for s in items)} == sites
+    assert all(s.name == name and s.check == check.check for items in bound.premises.values() for s in items)
+    assert set(bound.outcomes) == sites
+
+
+# ----- what a check reads nothing at, or reads only in part, is never a pass --------------------------------------
+
+def test_a_refutation_at_one_seed_stands_where_another_seed_is_unread():
+    model = eps._shipped(eps._norm_mlp("rms", 1e-5), eps.NORM_MLP, batch=4, seq=4)
+    small = [([torch.full((4, 4, 32), 1e-4)], None, None)]       # mean square 1e-8, below eps
+    found = norm_eps_dominance(eps.Replayed(model.derivation, lambda ops, seed: {
+        op: small if seed == 0 else "not executed at this seed" for op in ops}))
+    assert found.outcomes == {"norm": Outcome.REFUTED} and found.unmeasured == {"norm": "not executed at this seed"}
+
+
+def test_correlations_of_zero_coordinates_are_not_read():
+    zero = premise_checks._correlations(torch.zeros(2, 5, 3, dtype=torch.float64))
+    one = premise_checks._correlations(torch.cat([torch.randn(2, 5, 2, dtype=torch.float64),
+                                                  torch.zeros(2, 5, 1, dtype=torch.float64)], -1))
+    unmeasured = {}
+    tests, partial = premise_checks._correlation_tests({("zero", 0): [zero, zero], ("one", 0): [one, one]}, unmeasured,
+                                                       lambda c: c.size, premise_checks.coordinate_p_value)
+    assert set(unmeasured) == {"zero"} and "no correlation is read" in unmeasured["zero"]
+    assert set(tests) == {("one", 0)} and partial == {"one": "4 of 12 coordinates are zero over a block's sampled "
+                                                             "rows: their correlations are not read"}
+
+
+def test_a_value_mapped_op_with_no_layer_read_is_unmeasured(monkeypatch):
+    model = maps.mapped(lambda g: 1 + g, 0.0)[1]
+    monkeypatch.setattr(type(model), "parameters", lambda self, ops, seed: {op: [] for op in ops})
+    found = regular_parameter_map(model)
+    assert found.premises and set(found.outcomes.values()) == {Outcome.UNMEASURED} and not found.margins
+
+
+def _copy(after, grad=None, state=None, group=None):
+    return Stepped("w", torch.zeros_like(after), after, grad, state or {}, group)
+
+
+def test_a_non_finite_stepped_value_or_state_refutes():
+    nan = torch.tensor([1.0, float("nan")])
+    assert premise_checks._normal_margin([_copy(nan)], BF16) == (0.0, "w: a stepped value is not finite")
+    zero = torch.zeros(2)
+    assert premise_checks._zero_product_margin([_copy(zero, zero, {"exp_avg_sq": nan})]) == (
+        0.0, "w: its optimizer state is not finite")
+    assert premise_checks._zero_product_margin([_copy(zero, zero, {"exp_avg_sq": zero})]) == (math.inf, None)
+
+
+def _eigenbasis_copy(singular_values):
+    """One rotated step's state on a 3 x 3 gradient U diag(s) V^T: its eigenbases from eigh, as SOAP keeps them."""
+    generator = torch.Generator().manual_seed(0)
+    u, v = (torch.linalg.qr(torch.randn(3, 3, dtype=torch.float64, generator=generator))[0] for _ in range(2))
+    g = u @ torch.diag(torch.tensor(singular_values, dtype=torch.float64)) @ v.T
+    left, right = g @ g.T, g.T @ g
+    ql, qr = torch.linalg.eigh(left)[1], torch.linalg.eigh(right)[1]
+    beta2 = 0.999
+    state = {"QL": ql, "QR": qr, "L": left, "R": right, "v": (ql.T @ g @ qr) ** 2 * (1 - beta2),
+             "v_beta_product": beta2}
+    return Stepped("w", g, g, g, state, {"eps": 1e-8})
+
+
+def test_rotation_freedom_within_repeated_singular_values_is_not_read():
+    """Distinct singular values: every off-diagonal rotated entry is roundoff, read and held. A repeated pair: its
+    eigenspace has no unique basis, so its off-diagonal block is not read (partial), never refuted."""
+    distinct, note = premise_checks._roundoff_margin([_eigenbasis_copy([3.0, 2.0, 1.0])])
+    assert distinct > 1e3 and note is None
+    repeated, note = premise_checks._roundoff_margin([_eigenbasis_copy([3.0, 1.0, 1.0])])
+    assert repeated > 1e3 and note.startswith("2 of 6 off-diagonal entries lie within unresolved clusters")
+
+
+def test_the_gradient_free_slice_is_read_on_its_declared_rows():
+    model = first_step.detached(ADAM, module=False)
+    d = model.derivation
+    (name, readers), = gradient_free_slices(d).items()
+    copies = model.step([name], 0, None)[name]
+    assert premise_checks._free_slice_margin(d.graph, name, readers, copies) == (math.inf, None)
+    carried = [c._replace(grad=torch.ones_like(c.before)) for c in copies]
+    margin, why = premise_checks._free_slice_margin(d.graph, name, readers, carried)
+    assert margin == 0 and why.endswith("rows of its declared gradient-free slices carry an executed gradient")

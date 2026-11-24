@@ -17,7 +17,7 @@ from tensor_engine.primitives.route import MOE_BASE, UNCORRELATED_MEMBERS, moe_b
 from tensor_engine.primitives.shortconv import TAP_INDEPENDENCE, conformance_graph as shortconv_graph
 from tensor_engine.premise_checks import CHECKS, _term_sites, term_p_value, uncorrelated_terms
 from tensor_engine.validate import ERROR_RATE, NO_COPY, ShippedModel
-from tests.premise_fixtures import shipped
+from tests.premise_fixtures import shipped, trial_refuted
 
 TRIALS = 200
 CALIBRATION_TRIALS = 60
@@ -75,7 +75,7 @@ def test_the_null_fires_at_most_at_the_level():
 def test_the_default_models_confirm_on_declared_data(kind):
     model = _shipped(kind)
     found = uncorrelated_terms(model)
-    assert found.confirmed and set(found.margins) == {op.output.name for op in _term_sites(model.derivation)}
+    assert found.consistent and set(found.margins) == {op.output.name for op in _term_sites(model.derivation)}
 
 
 @pytest.mark.parametrize("kind", sorted(DEFAULTS))
@@ -84,7 +84,8 @@ def test_the_default_models_refute_at_most_at_the_level(kind):
     approximate: 60 trials over disjoint seeds refute at most at the level, three binomial sds over it."""
     model, seeds = _shipped(kind), uncorrelated_terms.__kwdefaults__["seeds"]
     trials = CALIBRATION_TRIALS
-    refuted = sum(bool(uncorrelated_terms(model, first_seed=seeds * t).refuted) for t in range(trials))
+    sites = {op.output.name for op in _term_sites(model.derivation)}
+    refuted = sum(trial_refuted(uncorrelated_terms(model, first_seed=seeds * t), sites) for t in range(trials))
     assert refuted / trials <= ERROR_RATE + 3 * math.sqrt(ERROR_RATE * (1 - ERROR_RATE) / trials)
 
 

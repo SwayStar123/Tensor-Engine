@@ -18,10 +18,10 @@ from tensor_engine.primitives.residual import UNCORRELATED_WRITES
 from tensor_engine.provenance import UNCORRELATED_COORDINATES, zero_set
 from tensor_engine.formats import BF16
 from tensor_engine.precision.accumulation import op_errors
-from tensor_engine.premise_checks import (_copy_sites, _sums_stating, copy_p_value, uncorrelated_coordinates,
+from tensor_engine.premise_checks import (_copy_sites, _param_premises, _sum_premises, copy_p_value, uncorrelated_coordinates,
                                           uncorrelated_copy_gradients, uncorrelated_writes)
-from tensor_engine.validate import ERROR_RATE, ShippedModel
-from tests.premise_fixtures import shipped
+from tensor_engine.validate import ERROR_RATE, Outcome, ShippedModel
+from tests.premise_fixtures import shipped, trial_refuted
 from tests.derivation_grid import BASE, STACK
 
 TRIALS = 200
@@ -38,8 +38,15 @@ def _sites(d, check) -> set[str]:
     if check is uncorrelated_coordinates:
         return {r.op for r in provenance.rotated_reads(d.graph, zero_set(d))}
     if check is uncorrelated_writes:
-        return {op.output.name for op in _sums_stating(d, UNCORRELATED_WRITES)}
-    return {op.output.name for op in _copy_sites(d)}
+        return {op.output.name for op in _sum_premises(d, UNCORRELATED_WRITES.check)}
+    return set(_param_premises(d, UNCORRELATED_COPY_GRADIENTS.check))
+
+
+def _read_sites(d, check) -> set[str]:
+    """Of ``_sites``, those ``check`` has something to read at: a copy check's parameters reading a CLT copy sum."""
+    if check is uncorrelated_copy_gradients:
+        return set().union(*(readers for _, readers in _copy_sites(d).values()))
+    return _sites(d, check)
 
 
 @pytest.fixture(scope="module")
@@ -61,7 +68,8 @@ def test_each_base_build_part_is_checked_and_its_remainder_stated_beside_it(mode
     names = [s.name for s in modern.stated]
     assert names.index(UNCORRELATED_COORDINATES.remainder.name) == names.index(UNCORRELATED_COORDINATES.name) + 1
     assert {UNCORRELATED_COPY_GRADIENTS, UNCORRELATED_COPY_GRADIENTS.remainder} <= set(modern.param_stated["q_norm"])
-    reported = [e.stated for op in _sums_stating(normalized, UNCORRELATED_WRITES)     # by the sums' precision records
+    # by the sums' precision records
+    reported = [e.stated for op in _sum_premises(normalized, UNCORRELATED_WRITES.check)
                 for e in op_errors(normalized, op, BF16, "nearest") if UNCORRELATED_WRITES in e.stated]
     assert reported and all(s[s.index(UNCORRELATED_WRITES) + 1] == UNCORRELATED_WRITES.remainder for s in reported)
 
@@ -107,7 +115,7 @@ def test_the_null_fires_at_most_at_the_level(check, derivation, shape, edit, req
     coordinates, or a write aligned with its stream, refute every trial."""
     d = request.getfixturevalue(derivation)
     seeds = check.__kwdefaults__["seeds"]
-    refuted = [bool(check(Replayed(d, shape), first_seed=seeds * t).refuted) for t in range(TRIALS)]
+    refuted = [trial_refuted(check(Replayed(d, shape), first_seed=seeds * t), _sites(d, check)) for t in range(TRIALS)]
     assert _within_level(sum(refuted))
     planted = [check(Replayed(d, shape, edit=edit), first_seed=seeds * t) for t in range(20)]
     assert all(set(r.refuted) == _sites(d, check) for r in planted)
@@ -140,9 +148,11 @@ def test_the_default_models_confirm_on_declared_data(graph, base, checks):
     model = shipped(graph(), base, STACK, inputs_are_data=True)
     for check in CHECKS:
         found = check(model)
-        sites = _sites(model.derivation, check)
-        assert bool(sites) is (check in checks)
-        assert found.confirmed is (check in checks) and set(found.margins) == sites
+        sites, read = _sites(model.derivation, check), _read_sites(model.derivation, check)
+        assert bool(read) is (check in checks) and set(found.premises) == sites
+        assert set(found.margins) == read and found.outcomes == {
+            site: Outcome.NOT_REJECTED if site in read else Outcome.UNMEASURED for site in sites}
+        assert set(found.unmeasured.values()) <= {"it reads no sum over copies read as a CLT sum at init"}
 
 
 def _copied_along_two() -> Graph:
@@ -192,7 +202,7 @@ def aligned_writes(monkeypatch) -> tuple:
 
 def test_a_write_aligned_with_its_stream_refutes_and_the_random_one_confirms(monkeypatch):
     assert uncorrelated_writes(shipped(M.prenorm_mlp_stack(stream="normalized"), STACK_BASE, STACK,
-                                       inputs_are_data=True)).confirmed
+                                       inputs_are_data=True)).consistent
     found, sites = aligned_writes(monkeypatch)
     assert set(found.refuted) == sites and not found.unmeasured
 
@@ -228,7 +238,7 @@ def tied_copies(monkeypatch) -> tuple:
 
 def test_copies_with_a_common_gradient_refute_and_separated_ones_confirm(monkeypatch):
     assert uncorrelated_copy_gradients(ShippedModel(derive_for(_differing_copies(), ADAM), ADAM,
-                                                    inputs_are_data=True)).confirmed
+                                                    inputs_are_data=True)).consistent
     found, sites = tied_copies(monkeypatch)
     assert set(found.refuted) == sites and not found.unmeasured
 

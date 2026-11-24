@@ -26,6 +26,7 @@ import itertools
 import math
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
+from enum import StrEnum
 from fractions import Fraction
 from contextlib import contextmanager
 from functools import cache, cached_property, partial
@@ -39,7 +40,7 @@ from torch.nn.utils import parametrize
 from scipy import stats
 
 from . import roles
-from .assumptions import GradientScale, Stated
+from .assumptions import Check as PremiseCheck, GradientScale, Stated
 from .bounds import LOWER, UPPER, Bound, bounds, rank_one_lifts
 from .calculus import Optimizer
 from .errors import UnsupportedMeasurementError
@@ -1586,41 +1587,87 @@ def measure_noise(model: GraphModel, inputs: dict, names=None, pairs: int = 2,
 
 # ----- the executed models a premise check (`premise_checks`) reads, and its `CheckReading` ----------------------
 
+class Outcome(StrEnum):
+    """What a premise check read at one site (`CheckReading.outcomes`)."""
+    HELD = "held"                   # an exact or deterministic read held on every sampled row, or on the base build
+    NOT_REJECTED = "not rejected"   # a statistical test did not reject: consistent with the premise, not a confirmation
+    REFUTED = "refuted"             # a margin below 1 at some read seed, whatever the other seeds read
+    PARTIAL = "partial"             # read, but not on every sampled row
+    UNMEASURED = "unmeasured"       # not read (at some seed), and nothing read refutes it
+
+
 @dataclass(frozen=True)
 class CheckReading:
-    """A check's reading of one assumption on one model: per site it covers (an op by its output, or a parameter by
-    name), its margins, each seed's or one over the seeds (the assumption holds on the site where every margin is at
-    least 1); ``unmeasured``: the sites it could not read (at some seed), and why; ``partial``: measured sites some of
-    whose sampled rows it could not read, and why; ``failures``: where a refuted site fails, when the check says. Every
-    site the check covers is in ``margins`` or ``unmeasured``; one given no margin is unmeasured. Read-only once
-    built."""
-    margins: Mapping[str, tuple[float, ...]]
-    unmeasured: Mapping[str, str]
+    """A premise check's reading on one model. ``check``: the `Check` it runs; ``premises``: per site it covers (an op
+    by its output, or a parameter by name), the statements of ``check`` the derivation makes there, which it read;
+    ``margins``: per site, each seed's or one over the seeds (a premise holds where every margin is at least 1);
+    ``unmeasured``: the sites it could not read (at some seed), and why; ``partial``: measured sites some of whose
+    sampled rows it could not read, and why; ``failures``: where a refuted site fails, when the check says;
+    ``tested``: its margins are a statistical test's, so one at least 1 is a non-rejection, not a read that held. A
+    site given no margin is unmeasured. Read-only once built."""
+    check: PremiseCheck
+    premises: Mapping[str, tuple[Stated, ...]]
+    margins: Mapping[str, tuple[float, ...]] = field(default_factory=dict)
+    unmeasured: Mapping[str, str] = field(default_factory=dict)
     partial: Mapping[str, str] = field(default_factory=dict)
     failures: Mapping[str, str] = field(default_factory=dict)
+    tested: bool = False
 
     def __post_init__(self):
-        empty = {name: "no observation" for name, found in self.margins.items() if not found}
-        frozen = {"margins": {name: tuple(found) for name, found in self.margins.items() if found},
-                  "unmeasured": {**self.unmeasured, **empty}, "partial": dict(self.partial),
-                  "failures": dict(self.failures)}
+        if not isinstance(self.check, PremiseCheck):
+            raise TypeError(f"a reading's check is a `Check`, not {self.check!r}")
+        premises = {site: tuple(items) for site, items in self.premises.items()}
+        if wrong := [site for site, items in premises.items()
+                     if not items or any(s.check != self.check for s in items)]:
+            raise ValueError(f"{self.check}: sites {wrong} name no premise of this check")
+        if stray := sorted({*self.margins, *self.unmeasured, *self.partial, *self.failures} - premises.keys()):
+            raise ValueError(f"{self.check}: sites {stray} are read but bound to no premise")
+        margins = {site: tuple(found) for site, found in self.margins.items() if found}
+        unread = {site: "no observation" for site in premises if site not in margins and site not in self.unmeasured}
+        frozen = {"premises": premises, "margins": margins, "unmeasured": {**self.unmeasured, **unread},
+                  "partial": dict(self.partial), "failures": dict(self.failures)}
         for name, value in frozen.items():
             object.__setattr__(self, name, MappingProxyType(value))
+        if unrefuted := sorted(self.failures.keys() - set(self.refuted)):
+            raise ValueError(f"{self.check}: failures at {unrefuted}, which no margin refutes")
 
     @property
     def observations(self) -> int:
-        """The margins read, over ops and seeds."""
+        """The margins read, over sites and seeds."""
         return sum(map(len, self.margins.values()))
 
     @property
     def refuted(self) -> tuple[str, ...]:
-        return tuple(name for name, found in self.margins.items()
+        return tuple(site for site, found in self.margins.items()
                      if any(not margin >= 1 for margin in found))       # a NaN margin refutes
 
     @property
+    def outcomes(self) -> dict[str, Outcome]:
+        """Per site: refuted at any read seed, else unmeasured, partial, then held or (``tested``) not rejected."""
+        refuted = set(self.refuted)
+        return {site: Outcome.REFUTED if site in refuted else Outcome.UNMEASURED if site in self.unmeasured
+                else Outcome.PARTIAL if site in self.partial else Outcome.NOT_REJECTED if self.tested else Outcome.HELD
+                for site in self.premises}
+
+    @property
+    def consistent(self) -> bool:
+        """Some site, each read on every sampled row and none refuted: held or not rejected everywhere."""
+        return bool(self.premises) and set(self.outcomes.values()) <= {Outcome.HELD, Outcome.NOT_REJECTED}
+
+    @property
     def confirmed(self) -> bool:
-        """Some op measured, every op on every sampled row, none refuted: the assumption holds on this model."""
-        return bool(self.margins) and not self.refuted and not self.unmeasured and not self.partial
+        """Some site, every site held: the premise holds on this model's sampled rows (a non-rejection does not)."""
+        return bool(self.premises) and set(self.outcomes.values()) == {Outcome.HELD}
+
+    def of_premise(self, name: str) -> CheckReading:
+        """This reading at the sites a premise named ``name`` is stated on, bound to it alone."""
+        premises = {site: found for site, items in self.premises.items()
+                    if (found := tuple(s for s in items if s.name == name))}
+
+        def at(mapping):
+            return {site: value for site, value in mapping.items() if site in premises}
+        return CheckReading(self.check, premises, at(self.margins), at(self.unmeasured), at(self.partial),
+                            at(self.failures), self.tested)
 
 
 NO_COPY = "the model holds no copy of it (zero at init, its op dropped)"     # an empty stored copy list's reason

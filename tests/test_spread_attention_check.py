@@ -19,7 +19,7 @@ from tensor_engine.primitives import of
 from tensor_engine.primitives.sink_softmax import conformance_graph
 from tensor_engine.premise_checks import CHECKS, _log_mean_margin, spread_attention
 from tensor_engine.validate import ERROR_RATE, UserModule
-from tests.premise_fixtures import shipped
+from tests.premise_fixtures import shipped, trial_refuted
 from tests.derivation_grid import BASE
 
 TRIALS = 400
@@ -84,7 +84,9 @@ def test_the_null_fires_at_most_at_the_level(one_layer, spread):
         return [spread_attention(Replayed(one_layer, 0.7, spread, factor), first_seed=SEEDS * t).refuted
                 for t in range(TRIALS)]
     level = ERROR_RATE
-    assert sum(map(bool, refuted(1.0))) / TRIALS <= level + 3 * math.sqrt(level * (1 - level) / TRIALS)
+    null = [trial_refuted(spread_attention(Replayed(one_layer, 0.7, spread), first_seed=SEEDS * t), {"probs0", "attn0"})
+            for t in range(TRIALS)]
+    assert sum(null) / TRIALS <= level + 3 * math.sqrt(level * (1 - level) / TRIALS)
     sharp = refuted(3.0)
     assert set(sharp) <= {(), ("probs0", "attn0")}
     assert sharp.count(("probs0", "attn0")) / TRIALS > (0.5 if spread else 1 - 1 / TRIALS)
@@ -99,7 +101,7 @@ def test_the_null_fires_at_most_at_the_level(one_layer, spread):
 def test_default_attention_confirms_on_declared_data(graph, base, depth):
     model = shipped(graph(), base, depth or {}, inputs_are_data=True)
     found = spread_attention(model)
-    assert found.confirmed and set(found.margins) == _stating(model.derivation)
+    assert found.consistent and set(found.margins) == _stating(model.derivation)
 
 
 def test_scores_after_a_position_mix_of_undeclared_ids_are_unmeasured():
@@ -124,7 +126,7 @@ def test_a_query_init_scaled_up_refutes_exactly_its_softmax_and_attend(monkeypat
 def test_each_normaliser_is_read_against_its_own_predicted_rms():
     """Two layers predicted at different score RMS (one execution shape): each confirms at its own, refutes at 3x."""
     d = derive_for(M.transformer(), ADAM)
-    assert spread_attention(Replayed(d, 0.7, rising=True)).confirmed
+    assert spread_attention(Replayed(d, 0.7, rising=True)).consistent
     assert set(spread_attention(Replayed(d, 0.7, factor=3.0, rising=True)).refuted) == _stating(d)
 
 
@@ -141,7 +143,7 @@ def test_a_non_finite_unmasked_score_refutes_and_a_hidden_one_is_masked(one_laye
         found = spread_attention(Replayed(one_layer, 0.7, edit=_at((0, 5, 2, 0), value)))
         assert set(found.refuted) == _stating(one_layer) and found.margins["probs0"] == (0.0,)
         assert found.failures["probs0"] == f"{SEEDS} sampled rows hold a non-finite unmasked score"
-    assert spread_attention(Replayed(one_layer, 0.7, edit=_at((0, 5, 9, 0), math.inf))).confirmed
+    assert spread_attention(Replayed(one_layer, 0.7, edit=_at((0, 5, 9, 0), math.inf))).consistent
 
 
 def test_one_seeds_constant_scores_do_not_pass_the_rest():
@@ -153,7 +155,7 @@ def test_one_seeds_constant_scores_do_not_pass_the_rest():
 def test_constant_scores_hold_and_a_sink_without_its_logit_is_unmeasured():
     d = derive_for(M.transformer(n_layers=1), ADAM)
     zero = spread_attention(Replayed(d, 0.0))
-    assert zero.confirmed and all(m == (math.inf,) for m in zero.margins.values())
+    assert zero.consistent and all(m == (math.inf,) for m in zero.margins.values())
     model = shipped(conformance_graph(), SINK_BASE, {}, inputs_are_data=True)
 
     @dataclass(frozen=True)
@@ -202,7 +204,7 @@ def test_the_module_check_confirms_and_fires_on_a_scaled_query(monkeypatch):
     d = derive(traced.graph)
     module = UserModule(Attention, _example, traced, d, parameterize(d, ADAM), inputs_are_data=True)
     sites = _stating(d)
-    assert spread_attention(module).margins.keys() == sites and spread_attention(module).confirmed
+    assert spread_attention(module).margins.keys() == sites and spread_attention(module).consistent
     init = traced.init_
 
     def scaled(model, *args, **kwargs):

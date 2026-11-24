@@ -168,8 +168,18 @@ def test_a_declared_proof_reference_does_not_leave_unchecked(monkeypatch):
     assert reach.unchecked(after) == reach.unchecked(before)
 
 
-CONFIRMED = validate.CheckReading({"op": (2.0, 2.0)}, {})
 STUB = Check("stub_check")
+
+
+def _stubbed(target: Stated) -> Stated:
+    return replace(target, check=STUB, unverifiable=None)
+
+
+def _reading(target: Stated, margins=None, unmeasured=None, partial=None, failures=None, tested=False,
+             sites=("op",)) -> validate.CheckReading:
+    """A `STUB` reading binding ``sites`` to ``target`` (as moved to `STUB`)."""
+    return validate.CheckReading(STUB, dict.fromkeys(sites, (_stubbed(target),)), margins or {}, unmeasured or {},
+                                 partial or {}, failures or {}, tested)
 
 
 def _stub_check(monkeypatch, result):
@@ -181,33 +191,58 @@ def _stub_check(monkeypatch, result):
     return stub_check
 
 
-def test_a_checkable_assumption_counts_checked_only_where_its_check_ran_and_confirmed(monkeypatch):
+def _run(stub, target, model=MODEL):
+    return reach.run_check(stub, model, None, [target.name])[target.name]
+
+
+def test_a_checkable_assumption_counts_checked_only_where_its_check_held(monkeypatch):
     d, rules_list = derived("attn_plain", "adam")
     before = reach.assess(d, rules_list, MODEL, {})
     target = _first_stated(d)
-    moved, moved_rules = _move(d, rules_list, target, lambda s: replace(s, check=STUB, unverifiable=None))
-    for result, status, removed in ((validate.CheckReading({"op": (0.5,)}, {}), "refuted", 0),
-                                    (validate.CheckReading({}, {"op": "not executed"}), "unmeasured", 0),
-                                    (validate.CheckReading({"op": ()}, {}), "unmeasured", 0),
-                                    (validate.CheckReading({"op": (2.0,)}, {}, {"op": "1 of 2 rows zero"}), "partial", 0),
-                                    (validate.CheckReading({}, {}), "unmeasured", 0), (CONFIRMED, "checked", 1)):
+    moved, moved_rules = _move(d, rules_list, target, _stubbed)
+    other = replace(_stubbed(target), name="another premise")
+    for result, status, removed in (
+            (_reading(target, {"op": (0.5,)}), "refuted", 0),
+            (_reading(target, {"op": (0.5,)}, {"op": "unread at seed 2"}), "refuted", 0),
+            (_reading(target, unmeasured={"op": "not executed"}), "unmeasured", 0),
+            (_reading(target, {"op": ()}), "unmeasured", 0),
+            (_reading(target, {"op": (2.0,)}, partial={"op": "1 of 2 rows zero"}), "partial", 0),
+            (_reading(target, {"op": (2.0,)}, tested=True), "not rejected", 0),
+            (_reading(target, sites=()), "unmeasured", 0),
+            (validate.CheckReading(STUB, {"op": (other,)}, {"op": (2.0,)}), "unmeasured", 0),
+            (_reading(target, {"op": (2.0, 2.0)}), "checked", 1)):
         stub = _stub_check(monkeypatch, result)
-        after = reach.assess(moved, moved_rules, MODEL, {target.name: reach.run_check(stub, MODEL, None)})
+        after = reach.assess(moved, moved_rules, MODEL, {target.name: _run(stub, target)})
         assert after["stated"][target.name]["rung"] == Rung.CHECKABLE
         assert after["stated"][target.name]["status"] == status
         assert reach.unchecked(after) == reach.unchecked(before) - removed
     assert reach.assess(moved, moved_rules, MODEL, {})["stated"][target.name]["status"] == "unmeasured"
-    stub = _stub_check(monkeypatch, validate.CheckReading({"op": (0.5,)}, {}, failures={"op": "row 3 non-finite"}))
-    failed = reach.assess(moved, moved_rules, MODEL, {target.name: reach.run_check(stub, MODEL, None)})
+    stub = _stub_check(monkeypatch, _reading(target, {"op": (0.5,)}, failures={"op": "row 3 non-finite"}))
+    failed = reach.assess(moved, moved_rules, MODEL, {target.name: _run(stub, target)})
     assert failed["stated"][target.name]["failures"] == {"op": "row 3 non-finite"}
     assert f"| {target.name} | refuted | op (row 3 non-finite) | 1 |" in reach.report({MODEL: failed}, golden_only=True)
-    run = reach.run_check(stub, MODEL, None)
-    for runs in ({target.name: reach.run_check(stub, "grid:another model", None)},
-                 {target.name: replace(run, check=Check("conformance"))}):
+    stub = _stub_check(monkeypatch, _reading(target, {"op": (2.0,)}, tested=True))
+    tested = reach.assess(moved, moved_rules, MODEL, {target.name: _run(stub, target)})
+    assert f"| {target.name} | not rejected | op | 1 |" in reach.report({MODEL: tested}, golden_only=True)
+    run = _run(stub, target)
+    for runs in ({target.name: _run(stub, target, "grid:another model")},
+                 {target.name: replace(run, check=Check("conformance"))},
+                 {target.name: replace(run, premise="another premise")}):
         with pytest.raises(ValueError, match="not a run of its check|not built by"):
             reach.assess(moved, moved_rules, MODEL, runs)
     with pytest.raises(ValueError, match="not a run of its check"):
         reach.assess(d, rules_list, MODEL, {target.name: run})       # no check declared there
+
+
+def test_a_reading_binds_each_site_to_a_premise_of_its_check():
+    d, _ = derived("attn_plain", "adam")
+    target = _first_stated(d)
+    with pytest.raises(ValueError, match="bound to no premise"):
+        validate.CheckReading(STUB, {}, {"op": (2.0,)})
+    with pytest.raises(ValueError, match="name no premise of this check"):
+        validate.CheckReading(STUB, {"op": (target,)}, {"op": (2.0,)})       # its check is not `STUB`
+    with pytest.raises(ValueError, match="which no margin refutes"):
+        _reading(target, {"op": (2.0,)}, failures={"op": "says it fails"})
 
 
 @pytest.mark.parametrize("result", [(3, True), True, None, {"op": (2.0,)}])
@@ -215,16 +250,24 @@ def test_a_check_run_takes_a_verdict(monkeypatch, result):
     d, _ = derived("attn_plain", "adam")
     stub = _stub_check(monkeypatch, result)
     with pytest.raises(ValueError, match="not a `validate.CheckReading`"):
-        reach.run_check(stub, MODEL, None)
+        _run(stub, _first_stated(d))
+
+
+def test_a_check_run_takes_its_own_checks_reading(monkeypatch):
+    d, _ = derived("attn_plain", "adam")
+    stub = _stub_check(monkeypatch, validate.CheckReading(Check("another_check"), {}))
+    with pytest.raises(ValueError, match="returned a reading of"):
+        _run(stub, _first_stated(d))
 
 
 def test_a_check_run_is_built_only_by_running_the_check(monkeypatch):
     d, rules_list = derived("attn_plain", "adam")
     target = _first_stated(d)
-    stub = _stub_check(monkeypatch, validate.CheckReading({"op": (0.5,)}, {}))
-    moved, moved_rules = _move(d, rules_list, target, lambda s: replace(s, check=STUB, unverifiable=None))
-    for forged in (reach.CheckRun(STUB, MODEL, CONFIRMED),
-                   replace(reach.run_check(stub, MODEL, None), verdict=CONFIRMED)):
+    confirmed = _reading(target, {"op": (2.0, 2.0)})
+    stub = _stub_check(monkeypatch, _reading(target, {"op": (0.5,)}))
+    moved, moved_rules = _move(d, rules_list, target, _stubbed)
+    for forged in (reach.CheckRun(STUB, MODEL, target.name, confirmed),
+                   replace(_run(stub, target), verdict=confirmed)):
         with pytest.raises(ValueError, match="not built by"):
             reach.assess(moved, moved_rules, MODEL, {target.name: forged})
 
@@ -232,14 +275,15 @@ def test_a_check_run_is_built_only_by_running_the_check(monkeypatch):
 def test_a_check_run_subclass_carrying_the_token_is_refused(monkeypatch):
     d, rules_list = derived("attn_plain", "adam")
     target = _first_stated(d)
-    _stub_check(monkeypatch, CONFIRMED)
-    moved, moved_rules = _move(d, rules_list, target, lambda s: replace(s, check=STUB, unverifiable=None))
+    confirmed = _reading(target, {"op": (2.0, 2.0)})
+    _stub_check(monkeypatch, confirmed)
+    moved, moved_rules = _move(d, rules_list, target, _stubbed)
 
     class Sub(reach.CheckRun):
         token = reach._RAN
 
     with pytest.raises(ValueError, match="not built by"):
-        reach.assess(moved, moved_rules, MODEL, {target.name: Sub(STUB, MODEL, CONFIRMED)})
+        reach.assess(moved, moved_rules, MODEL, {target.name: Sub(STUB, MODEL, target.name, confirmed)})
 
 
 def test_a_rule_level_decision_is_counted_once():

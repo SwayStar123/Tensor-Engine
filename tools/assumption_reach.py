@@ -2,7 +2,8 @@
 on it, its ladder rung and its status, and the obligations the engine decided itself (`Derivation.decided`). The
 headline is the count still unchecked: every status but checked or irreducible, plus each failed decision (a derived
 or bounded one is counted beside it and never lowers it); computed, never hand-kept. A check counts only where it ran
-on the model and confirmed (`run_check`): grid and rank models on the shipped model, corpus models on their module.
+on the model and held at every site it binds to the assumption (`run_check`; a statistical test's non-rejection is
+"not rejected", unchecked): grid and rank models on the shipped model, corpus models on their module.
 A coefficient whose capture obligation is undetermined does not rest on that obligation's premises (`Capture.stated`,
 as `derivation_rests_on` exports); it is reported undetermined instead.
 
@@ -25,11 +26,13 @@ sys.path.insert(0, str(REPO))  # this checkout, not the editable install
 
 from tensor_engine import ADAM, MultiplierFree, derive_for, parameterize, premise_checks, validate  # noqa: E402
 from tensor_engine.assumptions import Check, Decision, Rung, Stated  # noqa: E402
+from tensor_engine.validate import Outcome  # noqa: E402
 from tests.derivation_grid import RULE_SETTINGS, derivation_cases, rank_cases  # noqa: E402
 from tools.formalization_map import PREFIX_MARK, decided_only, stated_sites  # noqa: E402
 
 RUNGS = tuple(Rung)
-STATUSES = ("stated", "referenced", "unmeasured", "partial", "refuted", "checked", "irreducible")     # `describe`
+STATUSES = ("stated", "referenced", "unmeasured", "partial", "not rejected", "refuted", "checked",
+            "irreducible")     # `describe`
 DISCHARGED = ("checked", "irreducible")     # the statuses not counted unchecked
 RECORDS = tuple(f"{d.value} records" for d in Decision)    # `Decided` records by outcome: records, not assumptions
 COLUMNS = ("assumptions", *STATUSES, *RECORDS, "unchecked")     # `counts`, per model and in total
@@ -94,39 +97,48 @@ _RAN = object()     # `CheckRun`'s builder's token (`run_check`)
 
 @dataclass(frozen=True)
 class CheckRun:
-    """A check's run on one model (`run_check`): the `Check` run, the model and its `validate.CheckReading`."""
+    """A check's run on one model, read for one premise (`run_check`): the `Check` run, the model, the premise's name
+    and the `validate.CheckReading` at the sites it binds to that premise."""
     check: Check
     model: str
+    premise: str
     verdict: validate.CheckReading
     token: object = field(default=None, init=False, compare=False, repr=False)    # `run_check`'s; `replace` drops it
 
     @property
     def status(self) -> str:
-        """checked where it read an observation and confirmed; else refuted, partial or unmeasured."""
-        v = self.verdict
-        return ("unmeasured" if v.observations < 1 else "checked" if v.confirmed else "refuted" if v.refuted
-                else "partial" if v.partial and not v.unmeasured else "unmeasured")
+        """refuted at any site; else unmeasured (no site, or one unread), partial, not rejected (a test's
+        non-rejection somewhere) or checked (held at every site)."""
+        outcomes = set(self.verdict.outcomes.values())
+        return ("refuted" if Outcome.REFUTED in outcomes else
+                "unmeasured" if not outcomes or Outcome.UNMEASURED in outcomes else
+                "partial" if Outcome.PARTIAL in outcomes else
+                "not rejected" if Outcome.NOT_REJECTED in outcomes else "checked")
 
 
-def run_check(function, model: str, executed) -> CheckRun:
+def run_check(function, model: str, executed, premises) -> dict[str, CheckRun]:
     """Run the premise check ``function`` (`premise_checks.checks` bound it) on ``executed`` (``model``'s executable
-    form); it returns a `validate.CheckReading`."""
+    form) once, and read its `validate.CheckReading` for each of ``premises`` (names of statements it checks)."""
     verdict = function(executed)
     if not isinstance(verdict, validate.CheckReading):
         raise ValueError(f"{function.check}: returned {verdict!r}, not a `validate.CheckReading`")
-    run = CheckRun(function.check, model, verdict)
-    object.__setattr__(run, "token", _RAN)
-    return run
+    if verdict.check != function.check:
+        raise ValueError(f"{function.check}: returned a reading of {verdict.check}")
+    runs = {}
+    for name in premises:
+        run = runs[name] = CheckRun(function.check, model, name, verdict.of_premise(name))
+        object.__setattr__(run, "token", _RAN)
+    return runs
 
 
 def describe(found: dict[str, tuple[Stated, list[str]]], model: str, runs: dict[str, CheckRun]) -> dict[str, dict]:
     """Per assumption: its rung, status, family and parameters. ``runs``: name -> its check's run on ``model``; a
     checkable assumption's status is that run's (`CheckRun.status`; unmeasured without one), with the run's refuted
-    ops and where they fail, and its unmeasured and partial ops' reasons."""
+    sites and where they fail, and its unmeasured and partial sites' reasons."""
     for name, run in runs.items():
         if type(run) is not CheckRun or run.token is not _RAN:
             raise ValueError(f"{name}: {run} was not built by `run_check`")
-        if name not in found or run.check != found[name][0].check or run.model != model:
+        if name not in found or run.check != found[name][0].check or run.model != model or run.premise != name:
             raise ValueError(f"{name}: {run} is not a run of its check on {model}")
 
     out = {}
@@ -139,7 +151,8 @@ def describe(found: dict[str, tuple[Stated, list[str]]], model: str, runs: dict[
             if run is not None:
                 v = run.verdict
                 entry.update(refuted=list(v.refuted), unmeasured=dict(v.unmeasured), partial=dict(v.partial),
-                             failures=dict(v.failures))
+                             failures=dict(v.failures), not_rejected=[site for site, outcome in v.outcomes.items()
+                                                                      if outcome is Outcome.NOT_REJECTED])
     return out
 
 
@@ -187,12 +200,16 @@ def _derive(model: str):
 
 
 def runs_on(derivation, rules_list, model: str, executed) -> dict[str, CheckRun]:
-    """Each checkable assumption's check run on ``executed``, ``model``'s executable form; ValueError where no premise
-    check runs its `Check`."""
+    """Each checkable assumption's check run on ``executed``, ``model``'s executable form (each check once), read at the
+    sites it binds to that assumption; ValueError where no premise check runs its `Check`."""
     found = {name: item for name, (item, _) in rests_on(derivation, rules_list).items() if item.check}
     if unbound := sorted(name for name, item in found.items() if item.check not in premise_checks.CHECKS):
         raise ValueError(f"no premise check runs the check of {', '.join(unbound)}")
-    return {name: run_check(premise_checks.CHECKS[item.check], model, executed) for name, item in found.items()}
+    by_check: dict[Check, list[str]] = defaultdict(list)
+    for name, item in found.items():
+        by_check[item.check].append(name)
+    return {name: run for check, names in by_check.items()
+            for name, run in run_check(premise_checks.CHECKS[check], model, executed, names).items()}
 
 
 def analyse(model: str) -> tuple[str, dict]:
@@ -284,10 +301,12 @@ def report(dump: dict[str, dict], golden_only: bool) -> str:
             for status in ("unmeasured", "partial"):
                 for op, reason in a.get(status, {}).items():
                     unconfirmed[name, status, f"{op}: {reason}"] += 1
+            if a.get("not_rejected"):
+                unconfirmed[name, "not rejected", ", ".join(a["not_rejected"])] += 1
     out += ["", "## Checks not confirmed", "",
-            "each refuted op set (with where each fails, where its check says) and unmeasured or partial reason, "
-            "and the models it holds on.", ""]
-    out += _table(["assumption", "status", "ops / reason", "models"],
+            "each refuted site set (with where each fails, where its check says), unmeasured or partial reason and "
+            "site set a statistical test did not reject (no confirmation), and the models it holds on.", ""]
+    out += _table(["assumption", "status", "sites / reason", "models"],
                   [[*key, n] for key, n in sorted(unconfirmed.items())])
     out += ["", "## Models", ""]
     out += _table(["model", *COLUMNS], [[m, *(counts(d)[c] for c in COLUMNS)] for m, d in sorted(dump.items())])

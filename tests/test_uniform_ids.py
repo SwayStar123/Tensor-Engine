@@ -49,14 +49,14 @@ def _shipped(data=None, declared=True):
 
 def test_declared_uniform_tokens_confirm_and_a_zipf_law_refutes_the_lookup():
     found = uniform_ids(_shipped())
-    assert found.confirmed and list(found.margins) == ["embed"] and len(found.margins["embed"]) == 1
+    assert found.consistent and list(found.margins) == ["embed"] and len(found.margins["embed"]) == 1
     zipf = uniform_ids(_shipped(DataLaw(tokens=tuple(map(float, _zipf_law(BASE["vocab"]))))))
     assert zipf.refuted == ("embed",) and not zipf.unmeasured
 
 
 def test_ids_not_declared_data_are_unmeasured():
     found = uniform_ids(_shipped(declared=False))
-    assert found.unmeasured == {"embed": "ids are not declared data"} and not found.margins and not found.confirmed
+    assert found.unmeasured == {"embed": "ids are not declared data"} and not found.margins and not found.consistent
 
 
 def test_an_input_that_is_not_one_hot_is_unmeasured():
@@ -69,7 +69,7 @@ def test_an_input_that_is_not_one_hot_is_unmeasured():
         def executions(ops, seed):
             return {op: [([torch.full((2, 4, 32), 0.5)], None, None)] for op in ops}
     found = uniform_ids(Replayed(), seeds=1)
-    assert found.unmeasured == {"embed": "the executed one-hot input is not one-hot"} and not found.confirmed
+    assert found.unmeasured == {"embed": "the executed one-hot input is not one-hot"} and not found.consistent
 
 
 class Lookup(nn.Module):
@@ -98,7 +98,7 @@ def _zipf(model):
 
 def test_the_module_check_reads_the_ids_its_embedding_executes():
     """The ids are read at the integer FX node the lookup's one-hot input encodes (`Traced.integer_inputs`)."""
-    assert uniform_ids(_module(_uniform)).confirmed
+    assert uniform_ids(_module(_uniform)).consistent
     skewed = uniform_ids(_module(_zipf))
     assert skewed.refuted == ("embed.weight",) and not skewed.unmeasured
     assert uniform_ids(_module(_uniform, declared=False)).unmeasured == {"embed.weight": "ids are not declared data"}
@@ -109,7 +109,7 @@ FIXED = torch.randint(0, VOCAB, (4, 16), generator=torch.Generator().manual_seed
 
 def test_a_batch_repeated_over_seeds_is_one_draw():
     """A fixed example batch (uniform ids drawn once) is read at every seed: tested once, it confirms."""
-    assert uniform_ids(_module(lambda model: (FIXED.clone(),))).confirmed
+    assert uniform_ids(_module(lambda model: (FIXED.clone(),))).consistent
 
 
 def test_a_sample_that_cannot_reject_is_unmeasured():
