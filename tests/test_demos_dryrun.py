@@ -946,7 +946,7 @@ def test_architecture_part_renders_one_line_per_pair_naming_its_blockers():
     costs = plan.arm_d_cost(pairs)
     lines = architecture_part.render({"pairs": pairs}).split("\n")
     assert lines == [architecture_part.BEGIN, "",
-                     f"- **dense → gdn**: fires. Runs {sum(costs['fires']['runs'].values())}, "
+                     f"- **dense → gdn**: {architecture_part.FIRES}. Runs {sum(costs['fires']['runs'].values())}, "
                      f"{costs['fires']['gpu_hours']:.1f} GPU-h before extensions.",
                      f"- **dense → gdn**: cannot fire: dense's engine arm refuses: engine derivation issues. Runs "
                      f"{sum(costs['refused']['runs'].values())}, {costs['refused']['gpu_hours']:.1f} GPU-h before "
@@ -1027,6 +1027,7 @@ def test_arm_d_conversion_follows_the_export():
 
 
 def test_arm_d_conversion_applies_the_paired_ratio_not_the_per_side_kappas_quotient():
+    """Per-side κ 3 / 2 is context: the conversion reads the paired estimate 1.25."""
     pair = _export(scale=2.0)
     pair["groups"]["w1"] = {**pair["groups"]["w1"], "kappa": 2.0,
                             "matches": [{**_match("w1", 1.25), "kappa": 3.0}]}    # κ_g/κ_h 1.5

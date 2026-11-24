@@ -73,8 +73,9 @@ def test_a_ratio_pairs_kappas_unbounded_by_their_own_bounds():
 def test_the_ratio_estimate_is_the_paired_2v_value_and_its_monte_carlo_se_without_the_bound():
     """`estimate` on replicas whose 2V ratio is 1/2 (b scaled by 2, shared draws): its value and se are `ratio`'s where
     the bound holds, the delta method's se recomputed here from per-replica Richardson ratios (exact for a ratio of
-    linear combinations of means, to first order); a target the bound refuses (a not bounded away from 0) still gets an
-    estimate; a non-positive paired stencil mean is undetermined."""
+    linear combinations of means, to first order); a side `Unbounded` by its own bound pairs alike; a target whose 2V κ
+    its Monte Carlo term does not bound away from 0 (a's mean 0.6 against sd 1) is undetermined, as `ratio` is; a
+    non-positive paired stencil mean is undetermined."""
     gen = torch.Generator().manual_seed(1)
     shared = 1 + 0.3 * torch.randn(24, 1, generator=gen, dtype=torch.float64)
 
@@ -99,8 +100,8 @@ def test_the_ratio_estimate_is_the_paired_2v_value_and_its_monte_carlo_se_withou
     assert found.se == pytest.approx(((m - mean) @ grad).std().item() / math.sqrt(24), rel=1e-12)
     vanishing = _estimate(side(2.0, noise_a=1.0, mean_a=0.6))
     assert "not bounded away from 0" in kappa.ratio(source, vanishing).reason
-    loose = kappa.estimate(source, kappa.Unbounded("own bound", vanishing))
-    assert isinstance(loose, kappa.Estimate) and loose.se > found.se
+    assert kappa.estimate(source, kappa.Unbounded("own bound", target)) == found
+    assert "not bounded away from 0 by its Monte Carlo term" in kappa.estimate(source, vanishing).reason
     negative = _estimate(side(2.0, mean_a=-1.0))
     assert "no quadratic optimum" in kappa.estimate(source, negative).reason
 

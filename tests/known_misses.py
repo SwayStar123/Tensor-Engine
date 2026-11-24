@@ -636,9 +636,8 @@ MISSES += (
     Miss("arm d inputs", "regeneration",
          "not run: the estimate path (`tp.kappa.estimate` at KAPPA_BATCH = 1, V = 64, R = 12) does not fit a cloud VM; "
          "arm_d_inputs.json predates it (its fields renamed by hand, every kappa undetermined by a removed refusal)",
-         "the hybrids' limit ops: about 8 h per replica at V/2 (`ShortConv.limit`, P410 referee, a rough lower bound) "
-         "times 3 widths, 12 replicas and every stepped group; about 16 GB at 2V once each stencil forward's retained "
-         "values are freed (not done), about 4.5x that without",
+         "the hybrids' limit ops' run time and the retained stencil values' memory "
+         "(experiments/demos/PROTOCOL.md 'Cost')",
          "experiments/demos/PROTOCOL.md 'κ is an estimate'; todo 'Certified κ for arm (d)'"),
     # test_unit_gauge_trains_the_mup_gauge_at_its_own_base_constants: unit scaling's op constants need every init moment
     Miss("unit gauge refusals", "deepseek", "refused: no init moment for the mHC reads (`TorchModel.unpredicted`)",

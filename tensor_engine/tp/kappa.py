@@ -833,13 +833,18 @@ def _ratio_at(m: torch.Tensor, width: int, i: int) -> torch.Tensor:
 
 def estimate(source: FirstStep | Unbounded, target: FirstStep | Unbounded) -> Estimate | Undetermined:
     """`ratio`'s paired value at 2V with its delta-method standard error, without its bound: no particle bias, step
-    term, second-order bias, pole check or `FIXED_EPS_PARTICLES` screen, so not certified (`Estimate`); a side
-    `Unbounded` by its own bound pairs. Undetermined only where a paired stencil mean or the estimate is not
-    positive."""
+    term, second-order bias or `FIXED_EPS_PARTICLES` screen, so not certified (`Estimate`); a side `Unbounded` by its
+    own bound pairs. Undetermined where a paired stencil mean or the estimate is not positive, or a side's κ at 2V is
+    not bounded away from 0 by its t-quantile Monte Carlo term (`_quantile`; no step or particle term)."""
     y = _paired(source, target)
     if isinstance(y, Undetermined):
         return y
     width = y.shape[1] // 2
+    for side, at in (("source", width - 4), ("target", 2 * width - 4)):
+        kappa, psi, _ = _delta(lambda m: _richardson(m[at:at + 4]), y)
+        if _quantile(len(y)) * _se(psi) >= kappa:
+            return Undetermined(f"paired: the {side}'s kappa {kappa:.4g} at 2V is not bounded away from 0 by its "
+                                "Monte Carlo term")
     value, psi, _ = _delta(lambda m: _ratio_at(m, width, width // 4 - 1), y)
     if value <= 0:
         return Undetermined(f"paired: the ratio estimate {value:.4g} is not positive")

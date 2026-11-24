@@ -36,6 +36,7 @@ DIGITS = 6    # κ's significant digits in the export
 # κ's probe batch (sequences): the GDN / KDA per-head gates' transpose has 4·(V/2) = 128 particles at V = 64 and its
 # regression can use all 2·KAPPA_BATCH·TRACE_SEQ joint forward columns (P411), so only 1 clears it by count
 KAPPA_BATCH = 1
+FIRES = "fires at τ = h/2 (phase D rechecks at B's curvature bounds)"    # `arm_d.blockers`' upper limit only
 TARGET_LAW = ("a stated stand-in on which every kappa depends: targets Zipf (p_i proportional to 1 / i) over the loss "
               "classes, not the proxy corpus's measured law (its counts are not in this checkout)")
 
@@ -152,8 +153,9 @@ def render(data):
     for name, pair in data["pairs"].items():
         blocked = arm_d.blockers(pair, len(plan.ARM_D_SEEDS))
         cost = costs[name]
-        lines.append(f"- **{pair['A']} → {pair['B']}**: {'cannot fire: ' + '; '.join(blocked) if blocked else 'fires'}. "
-                     f"Runs {sum(cost['runs'].values())}, {cost['gpu_hours']:.1f} GPU-h before extensions.")
+        state = "cannot fire: " + "; ".join(blocked) if blocked else FIRES
+        lines.append(f"- **{pair['A']} → {pair['B']}**: {state}. Runs {sum(cost['runs'].values())}, "
+                     f"{cost['gpu_hours']:.1f} GPU-h before extensions.")
     return "\n".join([*lines, "", END])
 
 

@@ -233,7 +233,7 @@ certified κ is out of reach for the release).
   - The binding side at V = 64 is the GDN / KDA per-head gates. Their transpose has 4·(V/2) = 128 particles, and its
     regression can use all 2BP joint forward columns (step and held-out, P411). So only B = 1 (64 columns) clears both
     gate checks by count. At B = 2 or 3 the regression can fill (P410 logged full rank at B = 2 on a hybrid). Dense's
-    K / V side, 2 × 32 = 64 < 64·(V/2), clears too.
+    K / V side (64·(V/2) = 2048 particles, P410) clears its 64 columns too.
   - Clearing the counts is not a verified run: no end-to-end hybrid replica at B = 1, V = 64 has been executed (cost,
     below). A refusal on another path would leave the group's ratio undetermined in the export.
   - So this measures the first-step κ of a 1-sequence Adam step at init. Adam's map is nonlinear in the mean gradient, so
@@ -241,6 +241,8 @@ certified κ is out of reach for the release).
     `KAPPA_AT_INIT` premise here.
 - **Not guaranteed:**
   - The band (ratio ± 2 SE, normal) is approximate. At R = 12 it may undercover, and no moment premise is checked.
+    Each side's κ is screened only by its own Monte Carlo term (not its step or particle terms) before the ratio is
+    formed, so a denominator near 0 can still leave a misleadingly tight band.
   - The width limit's particle bias (V/2, V, 2V are read as replicas, not as a bound), the step term and the delta
     method's second-order bias are neither bounded nor included in the band.
   - κ is uncertified at any R. The width limit's remainder bound is not derived, and even exact means at the three
@@ -282,7 +284,7 @@ would read "fail". The arm therefore tunes each group on both variants first, as
   ones whose paired ratio is undetermined. No taring.
 - **Tolerance (P306), on estimated κ** (`arm_d.tolerance`, `arm_d.TOLERANCE_STATED`). The loss budget is
   Δ = κ_lcb h²/8 and the regret Σ_C k_h y_h²/2 with Σ_C k_h ≤ κ_ucb, so the common log error the converted groups may
-  carry is τ = (h/2)√(κ_lcb/κ_ucb) octaves (`arm_d.radius`). A converted group passes iff its widest match's estimated
+  carry is τ = (h/2)√(κ_lcb/κ_ucb) octaves (`arm_d.radius`; the two one-sided bounds hold jointly at 0.90). A converted group passes iff its widest match's estimated
   band, log₂((r + 2 SE)/(r − 2 SE))/2, is ≤ τ. Where not, the block names the replica count that would fit (plug-in,
   SE ∝ 1/√R). From the export alone τ = h/2 (an upper limit); phase D rechecks at B's Engine curvature bounds
   (`plan.arm_d_blockers`), and the analysis reports each group whose log₂(c_B,h / c*_B,h) exceeds τ. The band is an
@@ -301,8 +303,8 @@ would read "fail". The arm therefore tunes each group on both variants first, as
   log₂(c_B,h / c*_B,h) (the release's spectral-shape signature). Prediction: pass, under the additive premise and the
   premise that κ at init stands for Theorem S's κ (`KAPPA_AT_INIT`), with κ estimated, not certified.
 - **Deviations from the release arm.** Groups, not roles; per-group scans on both sides, not role scans on the source
-  only; κ at init estimated in the engine's limit at 1 sequence, not measured; U at its zero-shot value, not the gauge default; unmatched groups'
-  zero-shot value A's global optimum.
+  only; κ at init estimated in the engine's limit at 1 sequence, not measured; U at its zero-shot value, not the gauge
+  default; unmatched groups' zero-shot value A's global optimum.
 - **Preconditions** per pair (`arm_d.blockers`, evaluated from the export): both variants' engine arms run; some
   stepped B group is converted; every converted ratio's estimated band is within τ; no converted group needs α̂; and the
   conversion is not vacuous: a one-sided paired t test (level 0.05, 2 df) sees d0 below b with power ≥ 0.95 when the
