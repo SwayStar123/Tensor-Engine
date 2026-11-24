@@ -340,6 +340,57 @@ declared spread), nGPT (no traced module), the DeepSeek-V4.1 replica (its 32-see
 - Undiagnosed (listed misses, `tests/test_coverage_misses.py`): the Llama q / k gradients through rope along width
   (n^-1.94 vs n^-1, on v43 too); BERT's attention-score gradients along width (q / k params n^-1.3 vs n^-0.75, at
   seeds 4 .. 35; at 0 .. 15 within the band); vitmoe's k and expert steps along depth.
+## 2026-11-23 — Coverage failures diagnosed: a gradient compared at the wrong reading; the replica's width misses open
+
+The zoo and the DeepSeek-V4.1 replica at 8 seeds (P420's case directory is not in the repo: its cells are not
+re-measured).
+
+- **Llama q / k gradients along width (measurement).** Grouped keys and values start at n^-1/2 and train to 1, so the
+  training reading of the q / k gradients (n^-1, 1) sits n above the init reading (n^-2, n^-1), which the eps is sized
+  at. `module_conformance` measures the first step's gradient and compared it with the training reading. Against the
+  init reading, fresh seeds 100 .. 107: wq -2.05 ± 0.04, wk -1.01 ± 0.04, wv -0.54 ± 0.05, scores -1.52 ± 0.04. The
+  default is now the init reading; an eps check's side is read from the eps law at its sizing gradient along the
+  tested axis. No coefficient changes. Llama's failed cells 1 -> 0. The replica's `collapse.fn.weight` multiplier cell
+  failed on its gradient row alone (forward -0.50 ± 0.01 against -1/2): -0.97 ± 0.07, training reading 0, init reading
+  -1 (no longer failing; underpowered at 8 seeds).
+- **Coverage reports the regime (review).** Every check observes the init or the first step, so an lr, eps or decay
+  cell is at best `onset`, its trained regime unchecked; a wrong trained-gradient law passes every onset check.
+- **mHC's alpha along width (7 lr cells; a hypothesis, open).** The use is alpha m with m = fn(x) ~ n^-1/2 at init
+  and alpha_0 = 0.01; its change is alpha_0 dm + m dalpha + dalpha dm. Hypothesis: the n^-1/2 term m dalpha leads at
+  these widths because alpha_0 is small. Shipped path, the same gate at alpha_0 = 1: -0.03 ± 0.04 and -0.05 ± 0.06
+  (engine 0; alpha_0 = 0.01: -0.32 ± 0.05, -0.37 ± 0.08; two seed sets of 8), so the base constant matters. Not
+  derived: the terms' base amplitudes (so the crossover's place) and the replica's seven slopes (-0.40 .. -0.51). The
+  cells stay failed.
+- **The replica's decoder router along width (1 lr cell, open).** -0.43 ± 0.02 against 0. The derived sign-coherence
+  crossover (128 uses per step, 3.1x the base width) gives -0.30; the remaining -0.13 is not derived (todo O21).
+- **Grouped-query score change along width (no coefficient cell).** -0.45 at widths 32 .. 128, -0.13 at 256 .. 1024,
+  the same at 8 .. 512 positions per step (two seed sets each): not an n^-1/2 exponent, and not the positions'
+  crossover. A two-term estimate (dq k_0 against q dk) gives -0.28 and -0.07: the direction, not the size. Open.
+- **A bias before BatchNorm behind a position merge:** the entry below (engine bug, fixed).
+- **Post-norm depth (P420 B1, 11 cells):** the entry below (engine bug; #421 derives the rules).
+- **vitmoe's k / expert lr along depth:** a reconstruction (pre-norm ViT, separate q / k / v, top-2 of 4 routed
+  experts) conforms on every key and expert row at 8 seeds. Not reproduced without the case.
+
+## 2026-11-23 — A bias before BatchNorm behind a position merge is loss-invariant
+
+The flatten merging a conv's two position axes is a reshape with a physical shape over the channel-first layout, which
+`_keeps_positions` reads as moving positions, so `Reshape.invariance` stopped the bias's shift there and the bias kept
+lr, eps and decay. A regroup now passes the shift whenever its executed axis links carry every feature axis whole
+(`_executed_order`, as its lineage does): each output entry then has its input entry's features, so a vector the same at
+every position stays one. This is exact shift invariance: training-mode BatchNorm subtracts the per-channel constant
+whatever its eps (a scale invariance would not do). A regroup mixing the channel into the positions still stops it.
+The regroup records the layout it read on its own op (`source_shape`; a conv output's is unrecorded). The signal
+check's fault is now a class the data (an input the same in every example) makes the loss ignore; the signal is
+evidence below the probe's resolution, not a proof of invariance.
+
+## 2026-11-23 — Post-norm stacks along depth: the norm after a block's last add is read once; its gain needs lr L^-1
+
+P420 B1's cause on cl-train-v43: `roles.blocks` ends the repeated block at its last residual add, so in
+`x = N2(y + f2(y)), y = N1(x + f1(x))` the norm N2 (applied in every block) is read once, after the stack, and its
+gain keeps Adam lr L^0 (both adds are read as residual writes). Validation of #421's in-stream gain lr L^-1, plain
+torch (`experiments/post_norm_depth.py`), L = 2 .. 16, 5 seeds: a sign step of every block's gains at lr L^0 moves the
+logits with slope +1.02 ± 0.03, at lr L^-1 +0.02 ± 0.03. Not fixed here (#421 derives the rules); the stack's class
+checks stay listed misses.
 
 ## 2026-11-23 — One-step conformance is blind to a misread residual; a class's own step sees it
 

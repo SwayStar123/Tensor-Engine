@@ -2,7 +2,9 @@
 
 The checks of the quantities a coefficient sets read it (`READS`); one credits it only on the sides it identifies
 (`identified`: the coefficient's exponent off by `ALTERNATIVE` moves the check's derived exponent beyond what its gate
-fails at `POWER`).
+fails at `POWER`). Each cell names the regime its verdict covers (`Cell.regime`): every check observes the init or the
+first step, so a step coefficient (lr, eps, decay) passes at its onset only, its trained regime (a gradient that grows,
+a later step) unchecked, and a gradient compared with the training reading is still a first-step observation.
 """
 from __future__ import annotations
 
@@ -10,6 +12,7 @@ from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 
+from .assumptions import GradientScale
 from .bounds import LOWER, UPPER
 from .exponents import Mono
 from .parameterization import COEFFICIENTS
@@ -38,6 +41,13 @@ SIDES = ("larger", "smaller")
 ALTERNATIVE = 0.5
 UNREAD = {"one_minus_beta1": "no check reads the moment clocks (a measured run's first steps are bias-corrected)",
           "one_minus_beta2": "no check reads the moment clocks (a measured run's first steps are bias-corrected)"}
+STEP_COEFFICIENTS = ("lr", "eps", "weight_decay")     # observed at the first step only (`Cell.regime`)
+INIT, FIRST_STEP = "init", "first step"     # the regime a coefficient's checks observe (`Cell.regime`)
+TRAINED_UNCHECKED = ("trained regime unchecked: its checks observe the first step (a gradient law that holds there and "
+                     "fails once the gradient grows is not seen)")
+TRAINING_READING = ("its first-step gradient is compared with the training reading, which a first step cannot "
+                    "confirm")
+GRADIENT_CHECKS = frozenset({"param", "eps"})   # the checks comparing the measured gradient with a reading
 
 
 @dataclass(frozen=True)
@@ -45,6 +55,7 @@ class Cell:
     status: Outcome
     reason: str = ""                # what was measured or not, and why
     checks: tuple[str, ...] = ()    # the checks reading it (`Check.__str__`)
+    regime: str = ""                # what its checks observe: the init, or the first step (trained regime unchecked)
 
 
 def _outcome(check, level: float) -> Outcome:
@@ -162,6 +173,18 @@ def _cell(param: str, coefficient: str, keys, by_key: Mapping, level: float, why
     return Cell(Outcome.UNCHECKED, "; ".join(filter(None, ("no check identifies it", notes))), checks)
 
 
+def _at_regime(cell: Cell, stepped: bool, training: bool) -> Cell:
+    """``cell`` with the regime its checks observe: a step coefficient's, or a gradient compared with the training
+    reading, never plainly passed (`Outcome.ONSET`), saying what stays unchecked."""
+    if not cell.checks:
+        return cell
+    notes = [cell.reason] if cell.reason else []
+    notes += [TRAINED_UNCHECKED] if stepped else []
+    notes += [TRAINING_READING] if training else []
+    status = Outcome.ONSET if cell.status is Outcome.PASSED and (stepped or training) else cell.status
+    return Cell(status, "; ".join(notes), cell.checks, FIRST_STEP if stepped else INIT)
+
+
 def coverage(derivation, rules: Mapping, result: ModuleConformance | None, axes, refused: str = "") \
         -> dict[str, dict[str, dict[str, Cell]]]:
     """By parameter, coefficient with a value (`COEFFICIENTS`) and axis, its `Cell`. ``result``: None when conformance
@@ -197,8 +220,11 @@ def coverage(derivation, rules: Mapping, result: ModuleConformance | None, axes,
                     level = result.level
                     hidden = {(u.quantity, u.name): u.reason for u in result.unobservable if u.axis == axis}
                     why = {**structural, **hidden, **result.unchecked.get(axis, {})}
-                    cells[axis] = _cell(name, coefficient, keys, {(c.quantity, c.name): c for c in checks}, level,
-                                        why, shifts[axis])
+                    cell = _cell(name, coefficient, keys, {(c.quantity, c.name): c for c in checks}, level, why,
+                                 shifts[axis])
+                    training = (result.gradient_scale is GradientScale.TRAINING
+                                and GRADIENT_CHECKS & {q for q, _ in keys})
+                    cells[axis] = _at_regime(cell, coefficient in STEP_COEFFICIENTS, training)
     return out
 
 

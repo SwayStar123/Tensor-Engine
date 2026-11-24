@@ -129,6 +129,7 @@ class ModuleConformance(dict):
         # each test's level: `ERROR_RATE` split over the call's tests on every axis, frozen by a pilot (`confirmed`)
         self.level: float | None = None
         self.unstepped: dict = {}       # the derivation's unstepped parameters (`Derivation.unstepped`): held fixed
+        self.gradient_scale = GradientScale.INIT    # the reading the first-step gradients were compared with
 
 
 # Finite-size allowance (`off`): how far a slope at a case's small sizes may sit from its exponent (subleading terms).
@@ -1206,6 +1207,18 @@ def held_reading(d: Derivation) -> Derivation:
                    + tuple(s for s in held.stated if s not in d.stated), reach={})
 
 
+def gradient_reading(d: Derivation, gradient_scale) -> tuple:
+    """``d``'s gradient and parameter rows read at ``gradient_scale`` (``d`` itself at its own), and the backward
+    regimes that reading states; the other reading keeps the derivation's `assumptions.propagation` fixed point (as
+    solve.py, step_damping.py)."""
+    if gradient_scale == d.assumptions.gradient_scale:
+        return d, ()
+    with scoped(zero_set(d)):
+        other = replace(d.assumptions, gradient_scale=GradientScale(gradient_scale))
+        return (evaluate_resolved(d.graph, d.scales, other, d.evaluated_factors),
+                backward_regimes_at(d.graph, d.assumptions, d.scales, other.gradient_scale, d.params).flat)
+
+
 def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Executed, *, step: int) -> list[Check]:
     """Fit measurements (``data``: {ratio: {key: per-seed values}}) and compare them with a derivation (shared by both
     torch executors); each check carries the side on which the derivation's exponent is only a bound (`bounds`).
@@ -1218,14 +1231,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
         if set(data[ratio]) != keys:
             raise ValueError(f"quantities not measured at every ratio {tuple(ratios)} along {axis}: "
                              f"ratio {ratio}, missing {keys - set(data[ratio])}, extra {set(data[ratio]) - keys}")
-    grads = d
-    gradient_regimes = ()
-    # the other reading keeps the derivation's `assumptions.propagation` fixed point (as solve.py, step_damping.py)
-    if gradient_scale != d.assumptions.gradient_scale:
-        with scoped(zero_set(d)):
-            other = replace(d.assumptions, gradient_scale=GradientScale(gradient_scale))
-            grads = evaluate_resolved(graph, d.scales, other, d.evaluated_factors)
-            gradient_regimes = backward_regimes_at(graph, d.assumptions, d.scales, other.gradient_scale, d.params).flat
+    grads, gradient_regimes = gradient_reading(d, gradient_scale)
     derived, d = d, held_reading(d)
     x = np.array(executed.x)
     structural_zero = _structural_zeros(graph)
@@ -1999,11 +2005,11 @@ def _effective_parameters(model, traced) -> dict[str, list]:
     return out
 
 
-def _eps_checks(d: Derivation, rules, optimizer, axis: str, ratios, checks, gradient_scale) -> tuple[list, dict]:
+def _eps_checks(d: Derivation, rules, optimizer, axis: str, ratios, checks, compared: Mapping) -> tuple[list, dict]:
     """Each stepped parameter's emitted eps against ``optimizer``'s eps law (`calculus.Optimizer.eps`) read at the
-    gradient this pass measured (its "param" check): a wrong emitted eps or gradient fires it, the law itself is not
-    executed. An eps sized below the first step's gradient (`ParamResult.eps_gradient`) is only bounded by it. Then
-    the eps left unchecked, with why."""
+    gradient this pass measured (its "param" check, compared with ``compared``'s reading: `gradient_reading`): a wrong
+    emitted eps or gradient fires it, the law itself is not executed. An eps sized at a gradient scaling otherwise
+    along the axis (`ParamResult.eps_gradient`) is only bounded by it. Then the eps left unchecked, with why."""
     out, skipped = [], {}
     for c in checks:
         rule = rules.get(c.name)
@@ -2012,29 +2018,29 @@ def _eps_checks(d: Derivation, rules, optimizer, axis: str, ratios, checks, grad
         if c.undetermined is not None:
             skipped["eps", c.name] = f"its gradient has no exponent over the range: {c.undetermined}"
             continue
-        if gradient_scale != d.assumptions.gradient_scale:
-            skipped["eps", c.name] = "the gradient is measured at another gradient scale than its eps is sized at"
-            continue
-        r = d.params[c.name]
+        r, first = d.params[c.name], compared[c.name].grad
 
-        def at(shift):      # eps's slope at the training gradient shifted by ``shift`` along the axis
-            shifted = replace(r, eps_gradient=r.grad + Mono.from_dict({axis: shift}))
-            return engine_slope(optimizer.eps(shifted, rule.multiplier), axis, ratios)
-        tracking, rate = at(0), at(1) - at(0)
+        def law(gradient):      # the eps law's slope along the axis at a gradient
+            return engine_slope(optimizer.eps(replace(r, eps_gradient=gradient), rule.multiplier), axis, ratios)
+        tracking = law(first)
+        rate = law(first + Mono.from_dict({axis: 1})) - tracking
         if abs(rate) < SLOPE_ROUNDING:
             skipped["eps", c.name] = "its eps does not track the gradient"
             continue
-        engine = engine_slope(rule.eps, axis, ratios)
-        bound = (Bound(LOWER, f"eps sized at {r.eps_gradient}, below the first step's gradient {r.grad}")
-                 if r.eps_gradient not in (None, r.grad) and engine < tracking - SLOPE_ROUNDING else None)
+        # the side comes from the law at the gradient the derivation sizes eps at, not from the emitted eps: where
+        # that gradient scales as the compared one along this axis, the emitted eps is tested two-sided
+        sized = law(r.eps_gradient or r.grad)
+        bound = None if abs(sized - tracking) < SLOPE_ROUNDING else Bound(
+            LOWER if sized < tracking else UPPER,
+            f"eps sized at {r.eps_gradient or r.grad}, not the compared gradient {first}")
         if c.side is not None:      # a one-sided gradient leaves its eps open on the side ``rate`` maps it to
             side = c.side if rate > 0 else {LOWER: UPPER, UPPER: LOWER}[c.side]
             if bound is not None and bound.side != side:
                 skipped["eps", c.name] = f"open on both sides: {bound.why}; its gradient's check is {c.side}-sided"
                 continue
             bound = bound or Bound(side, f"its gradient's check is one-sided ({c.side})")
-        out.append(Check("eps", c.name, engine, tracking + rate * c.error, abs(rate) * c.se, c.seeds, bound,
-                         stated=c.stated))
+        out.append(Check("eps", c.name, engine_slope(rule.eps, axis, ratios), tracking + rate * c.error,
+                         abs(rate) * c.se, c.seeds, bound, stated=c.stated, share=c.share, pooled=c.pooled))
     return out, skipped
 
 
@@ -2042,9 +2048,10 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
                        optimizer, ratios: Sequence[float] | Mapping[str, Sequence[float]] = DEFAULT_RATIOS, *,
                        base_lr: float = 1e-3, base_eps: float = BASE_EPS, base_betas: tuple[float, float] = DEFAULT_BETAS,
                        seeds: int = 3, first_seed: int = 0, steps: int = 1, device="cpu",
-                       gradient_scale: GradientScale | str = GradientScale.TRAINING,
+                       gradient_scale: GradientScale | str = GradientScale.INIT,
                        allow_unobservable: bool = False,
-                       init_law: InitLaw | str = InitLaw.GAUSSIAN, seq_len: int | None = None) -> ModuleConformance:
+                       init_law: InitLaw | str = InitLaw.GAUSSIAN, seq_len: int | None = None,
+                       axes: Sequence[str] | None = None) -> ModuleConformance:
     """Measure forward, gradient, and update slopes across traced axes.
 
     ``ratios``: ratios of the trace's base size for every axis, or a mapping of the axes that differ (the rest use
@@ -2061,15 +2068,21 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
     nn.MultiheadAttention's scores) fail explicitly, or with ``allow_unobservable`` are listed in the result's
     ``unobservable``; any other missing quantity always fails. ``init_law``: how `Traced.init_` draws the random
     parameters. ``base_betas``: the executed steps' (`Traced.param_groups`). Seeds run from ``first_seed``. ``seq_len``:
-    a unit gauge's (`Traced.apply_multipliers`).
+    a unit gauge's (`Traced.apply_multipliers`). ``gradient_scale``: the derivation's reading the gradients are
+    compared with. They are measured at the first step, so the default is its init reading (CLT sums, activations at
+    their init sizes), which `ParamResult.eps_gradient` sizes an onset eps at; the training reading (grown
+    activations, sums training correlates) is one a first step cannot confirm. ``axes``: the traced axes measured
+    (default: all).
     """
     if steps < 1:
         raise ValueError("module conformance requires at least one optimizer step")
     if isinstance(seeds, bool) or not isinstance(seeds, int) or seeds < 1:
         raise ValueError("module conformance requires a positive integer seed count")
-    axes = list(traced.build_axes)
+    measured_axes, axes = axes, list(traced.build_axes)
     if not axes:
         raise ValueError("the trace has no scaling axes")
+    if measured_axes is not None and (not measured_axes or set(measured_axes) - set(axes)):
+        raise ValueError(f"axes {list(measured_axes)}: not a non-empty selection of the trace's axes {axes}")
     if isinstance(ratios, Mapping) and set(ratios) - set(axes):
         raise ValueError(f"ratios for unknown axes {sorted(set(ratios) - set(axes))}; the trace's axes: {axes}")
     executed_sizes = {}
@@ -2094,7 +2107,9 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
     stack_sizes = {axis: min(executed_sizes[axis]) for axis in set(traced.stacks.values()) & set(axes)}
     result = ModuleConformance()
     result.unstepped = dict(derivation.unstepped)
-    for axis in axes:
+    result.gradient_scale = GradientScale(gradient_scale)
+    compared = gradient_reading(derivation, gradient_scale)[0].params       # the eps checks' reading
+    for axis in axes if measured_axes is None else measured_axes:
         base_size = traced.bases[axis]
         executed_ratios = tuple(size / base_size for size in executed_sizes[axis])
         data, executed, unchecked, result.signal[axis] = _module_measure(
@@ -2115,9 +2130,9 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
         result[axis] = _checks(derivation.graph, derivation, rules, axis, executed_ratios, data, gradient_scale,
                                executed, step=steps)
         eps, unchecked_eps = _eps_checks(derivation, rules, optimizer, axis, executed_ratios, result[axis],
-                                         gradient_scale)
+                                         compared)
         result[axis] += eps + [Finding("signal", name, f"float64 / float32 gradient RMS {outputs:.2g}", (
-            f"below {SIGNAL_FLOOR:.2g}: rounding residue, the module's outputs do not depend on it"
+            f"below {SIGNAL_FLOOR:.2g}: rounding residue, no evidence the module's outputs depend on it"
             if name in residue else None)) for name, (outputs, _) in result.signal[axis].items()]
         result.unchecked[axis] = {**_unstepped_reasons(derivation, rules), **unchecked, **unchecked_eps,
                                   **{("eps", name): unchecked[("param", name)] for name in residue | cancelled}}

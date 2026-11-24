@@ -70,6 +70,15 @@ class Biased(nn.Module):
         return self.fc(F.relu(self.bn(x if self.between is None else self.between(x))).mean((2, 3)))
 
 
+class Flattened(Biased):
+    """`Biased` with its positions merged (``flatten``) before a BatchNorm1d."""
+    def __init__(self, width):
+        super().__init__(width, nn.BatchNorm1d)
+
+    def forward(self, x):
+        return self.fc(F.relu(self.bn(self.conv1(x).flatten(2))).mean(-1))
+
+
 def _rows(batch):
     return lambda model: (torch.randn(batch, 16, generator=torch.Generator().manual_seed(0)),)
 
@@ -277,6 +286,7 @@ CENTRED = {
     "reflect_padded_conv_between": (
         lambda w: Biased(w, between=nn.Conv2d(w, w, 3, padding=1, padding_mode="reflect", bias=False)), (3, 8, 8),
         "BCHW", ("conv1",), True),
+    "merged_positions": (Flattened, (3, 8, 8), "BCHW", ("conv1",), True),
     "padded_conv_between": (lambda w: Biased(w, between=nn.Conv2d(w, w, 3, padding=1, bias=False)), (3, 8, 8),
                             "BCHW", ("conv1",), False),
     "group_norm": (lambda w: Biased(w, norm=lambda c: nn.GroupNorm(2, c)), (3, 8, 8), "BCHW", ("conv1",), False)}
@@ -285,10 +295,10 @@ CENTRED = {
 @pytest.mark.parametrize("case", CENTRED)
 def test_a_shift_a_per_feature_centring_cancels_gets_no_coefficients(case):
     """Blind test P157 (cnn): a conv bias into training-mode BatchNorm, directly or through a map keeping a shift the
-    same at every position (an unpadded or reflect-padded conv), is removed by the norm's one mean per channel: its
-    gradient is structurally zero, its executed fp64 gradient is rounding residue, and the engine gives it no lr, eps or decay, stating
-    why (not the norm's eps premise: centring is exact). The controls keep their coefficients: a zero-padded conv
-    drops taps at the border, a GroupNorm mean spans several channels."""
+    same at every position (an unpadded or reflect-padded conv, a flatten merging the positions), is removed by the
+    norm's one mean per channel: its gradient is structurally zero, its executed fp64 gradient is rounding residue, and
+    the engine gives it no lr, eps or decay, stating why (not the norm's eps premise: centring is exact). The controls
+    keep their coefficients: a zero-padded conv drops taps at the border, a GroupNorm mean spans several channels."""
     build, shape, layout, biases, cancelled = CENTRED[case]
     traced = trace(build, lambda m: (torch.randn(2, *shape),), (32, 64), {"x": layout})
     rules = parameterize(derive_for(traced.graph, ADAM), ADAM)
@@ -307,26 +317,37 @@ def test_a_shift_a_per_feature_centring_cancels_gets_no_coefficients(case):
 
 
 
-def test_a_regroup_onto_positions_stops_a_position_shift():
-    """`Reshape.invariance` passes a shift the same at every position through a feature regroup and an axis order (a
-    head transpose, recorded layout or not), not through a regroup laying features out over positions (a BatchNorm
-    after it keeps the shift) or an order of another length than the recorded layout."""
+def test_a_regroup_passes_a_position_shift_only_carrying_every_feature_axis_whole():
+    """`Reshape.invariance` passes a shift the same at every position through a feature regroup, an axis order (a head
+    transpose, recorded layout or not) and a merge of the positions (each entry keeps its channel), not through a
+    regroup mixing the channel into the positions, by a split or by a row-major regroup to channel-last (the shift then
+    varies over them, and a BatchNorm after it keeps it), or an order of another length than the recorded layout."""
     g = Graph()
-    width = g.dim("width", width=1)
-    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), width, "W")
+    width, x = g.dim("width", width=1), g.input("x", g.dim("in"), encoding="dense")
+
+    def regroup(name, layout, shape=None, **attrs):
+        h = g.linear(x, width, f"W_{name}")
+        h.layout = layout
+        y = g.reshape(h, h.dims, name, **attrs)
+        if shape is not None:
+            y.producer.attrs.update(physical_shape=shape, source_batch_axis=0)
+        return y.producer
+
+    h = g.linear(x, width, "W_heads")
     h.layout = ("batch", width)
-    plain, spatial = g.reshape(h, h.dims, "plain"), g.reshape(h, h.dims, "spatial")
-    spatial.producer.attrs.update(physical_shape=("batch", width, 2, 2), source_batch_axis=0)
-    transposed = g.reshape(h, h.dims, "transposed", order=(1, 0))
-    missized = g.reshape(h, h.dims, "missized", order=(0,))
     heads = g.reshape(h, (g.dim("heads", base_size=2), g.dim("head_dim", width=1)), "heads")
     heads.layout = None                     # an unbind's output, e.g.: canonically (batch, position, heads, head_dim)
-    head_transposed = g.reshape(heads, heads.dims, "head_transposed", order=(0, 2, 1, 3))
-    assert len(of(head_transposed.producer).axis_links(head_transposed.producer)) == 2     # both features kept
-    assert transposed.physical_layout == (width, "batch")
+    head_transposed = g.reshape(heads, heads.dims, "head_transposed", order=(0, 2, 1, 3)).producer
+    assert len(of(head_transposed).axis_links(head_transposed)) == 2     # both features kept
+    ops = {"plain": regroup("plain", ("batch", width)),
+           "transposed": regroup("transposed", ("batch", width), order=(1, 0)),
+           "head_transposed": head_transposed,
+           "merged": regroup("merged", ("batch", width, 2, 2), ("batch", width, 4)),
+           "mixed": regroup("mixed", ("batch", 2, width, 2), ("batch", width, 4)),
+           "channel_last": regroup("channel_last", ("batch", width, 4), ("batch", 4, width)),
+           "missized": regroup("missized", ("batch", width), order=(0,))}
+    assert ops["transposed"].output.physical_layout == (width, "batch")
     shift = frozenset({POSITION})
-
-    def passed(t):
-        return POSITION in of(t.producer).invariance(t.producer, shift, [frozenset()])[0]
-
-    assert [passed(t) for t in (plain, transposed, head_transposed, spatial, missized)] == [True] * 3 + [False] * 2
+    assert {name: POSITION in of(op).invariance(op, shift, [frozenset()])[0] for name, op in ops.items()} == {
+        "plain": True, "transposed": True, "head_transposed": True, "merged": True,
+        "mixed": False, "channel_last": False, "missized": False}

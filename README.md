@@ -197,7 +197,11 @@ check's derived exponent by the allowance plus 1/4), consistent where only its e
 masked init, eps against its optimizer's law, decay within the whole step), underpowered, failed, refused or
 unchecked, each with why. The checks: the forward size and change of its uses, its gradient, its executed init, its
 own step's change of its uses (`own`) and of the loss inputs (`step`), its decay's, its eps, and whether its gradient
-is more than float rounding (a loss-invariant class fails its lr, eps and decay).
+is above the float rounding the probe resolves (a loss-invariant class fails its lr, eps and decay). Gradients are
+measured at the first step, so they are compared with the derivation's init reading (`gradient_scale`), which an onset
+eps is sized at. Every check observes the init or the first step: an lr, eps or decay cell is at best `onset` (its
+trained regime is unchecked), never passed.
+
 `ratios` are ratios of the trace's base size. A stack is measured from 2 blocks (from base depth 1,
 `ratios={"depth": (2, 4, 8)}`; other axes then run at its smallest size); fused SDPA internals are measured on a
 reference path checked equal to the op, and top-k selections are held over the step.

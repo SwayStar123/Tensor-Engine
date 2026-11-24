@@ -5,18 +5,21 @@ from functools import cache
 
 import pytest
 import torch
+import torch.nn.functional as F
 from torch import nn
 
 from tensor_engine import ADAM, Mono, derive_for, parameterize
 from tensor_engine import calculus
-from tensor_engine.bounds import UPPER, Bound
+from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.calculus import SOAP
-from tensor_engine.coverage import ALTERNATIVE, coverage, identified
+from tensor_engine.coverage import (ALTERNATIVE, FIRST_STEP, INIT, STEP_COEFFICIENTS, TRAINED_UNCHECKED,
+                                    TRAINING_READING, coverage, identified)
 from tensor_engine.frontend import canonical_graph, trace
+from tensor_engine.model_zoo import torch_models as zoo
 from tensor_engine.parameterization import COEFFICIENTS
 from tensor_engine.validate import (DEPARTURE, ERROR_RATE, SIGNAL_FLOOR, SMALL_SIZES, Check, HeldSelection,
-                                    _gradient_signal, _node_positions, engine_slope, fired, module_conformance,
-                                    n_tests, own_bounded, own_change, param_uses)
+                                    _eps_checks, _gradient_signal, _node_positions, engine_slope, fired,
+                                    module_conformance, n_tests, own_bounded, own_change, param_uses)
 from tensor_engine.validate import measured as quantities
 from tensor_engine.verification import Level, Outcome, conformed, summary
 from tests.known_misses import listed
@@ -25,6 +28,7 @@ from tests.known_misses import listed
 ALLOWANCE = 0.4
 SEEDS = 6
 DEPTH = {"depth": (2, 4, 8)}
+RATIOS = (1, 2, 4)
 EXAMPLE = lambda model: (torch.randn(16, 8),)  # noqa: E731
 
 
@@ -170,41 +174,44 @@ def test_every_stepped_class_has_a_real_gradient(post, measured):
     assert all(abs(ratio - 1) < 1e-3 for ratios in signal.values() for ratio in ratios), signal
 
 
-class MergedBatchNorm(nn.Module):
-    """A conv bias, positions merged by ``flatten``, then BatchNorm: the norm centres the bias away exactly, but the
-    derivation stops the invariance at the merge (findings 2026-11-21) and keeps the bias's step coefficients."""
+class SharedInput(nn.Module):
+    """``side`` reads ``z`` before a BatchNorm centring over the batch. The data, not the graph, make every example's
+    ``z`` the same, so the norm removes ``side``'s output exactly: a class the derivation rightly steps (from structure)
+    whose gradient is rounding residue."""
 
     def __init__(self, width):
         super().__init__()
-        self.conv, self.bn, self.fc = nn.Conv2d(3, width, 3, padding=1), nn.BatchNorm1d(width), nn.Linear(width, 10)
+        self.inp, self.side = nn.Linear(8, width, bias=False), nn.Linear(5, width, bias=False)
+        self.bn, self.fc = nn.BatchNorm1d(width), nn.Linear(width, 10)
 
-    def forward(self, x):
-        return self.fc(torch.relu(self.bn(self.conv(x).flatten(2))).mean(-1))
+    def forward(self, x, z):
+        return self.fc(torch.relu(self.bn(self.inp(x) + self.side(z))))
 
 
-def test_a_loss_invariant_class_fails_its_step_coefficients_through_the_gate():
-    """P157's bug class (a bias before a centring norm given coefficients): its gradient is rounding residue (about
-    eps64 / eps32, far below `SIGNAL_FLOOR`), so its finding fails the gate and its lr, eps and decay cells; its
-    gradient's slopes are not fitted; every other class's ratio is about 1."""
-    example = lambda model: (torch.randn(4, 3, 6, 6),)  # noqa: E731
-    traced = trace(MergedBatchNorm, example, (16, 32), {"x": "BCHW"})
+def test_a_class_the_loss_ignores_fails_its_step_coefficients_through_the_gate():
+    """The gradient-signal check's fault: a stepped class the loss does not depend on has a gradient that is rounding
+    residue (about eps64 / eps32, far below `SIGNAL_FLOOR`), so its finding fails the gate and its lr, eps and decay
+    cells; its gradient's slopes are not fitted; every other class's ratio is about 1."""
+    example = lambda model: (torch.randn(16, 8), torch.randn(1, 5).repeat(16, 1))  # noqa: E731
+    traced = trace(SharedInput, example, (16, 32), {"x": "BF", "z": "BF"})
     derivation = derive_for(traced.graph, ADAM)
     rules = parameterize(derivation, ADAM)
-    assert rules["conv.bias"].lr is not None
-    result = module_conformance(MergedBatchNorm, example, traced, derivation, rules, ADAM, seeds=3)
+    assert rules["side.weight"].lr is not None
+    result = module_conformance(SharedInput, example, traced, derivation, rules, ADAM, seeds=3)
     signal = dict(result.signal["width"])
-    assert max(signal.pop("conv.bias")) < SIGNAL_FLOOR / 1e3, result.signal
+    assert max(signal.pop("side.weight")) < SIGNAL_FLOOR / 1e3, result.signal
     assert all(abs(r - 1) < 1e-3 for ratios in signal.values() for r in ratios), signal
-    assert [line.split()[:2] for line in fired(result["width"], SMALL_SIZES)] == [["signal", "conv.bias"]]
-    assert not {("param", "conv.bias"), ("step", "conv.bias"), ("own", "conv.bias")} & quantities(result["width"])
+    assert [line.split()[:2] for line in fired(result["width"], SMALL_SIZES)] == [["signal", "side.weight"]]
+    assert not {("param", "side.weight"), ("step", "side.weight"), ("own", "side.weight")} & \
+        quantities(result["width"])
     cells = coverage(derivation, rules, result, traced.build_axes)
     assert {(name, c) for name, by_coef in cells.items() for c, by_axis in by_coef.items()
-            if by_axis["width"].status is Outcome.FAILED} == {("conv.bias", c) for c in ("lr", "eps", "weight_decay")}
+            if by_axis["width"].status is Outcome.FAILED} == {("side.weight", c) for c in ("lr", "eps", "weight_decay")}
 
 
 class _Stub:
     """The traced attributes `_gradient_signal` reads, for a plain module (no stacks, names as the module's)."""
-    stack_outside = {}
+    stack_outside = stream_carried = {}
 
     @staticmethod
     def hold_modes(model):
@@ -476,3 +483,134 @@ def test_verify_refuses_a_pilot_outside_two_to_the_seed_cap(pilot, cap):
     with pytest.raises(ValueError, match="pilot seeds"):
         validate.verify(BiasedMLP, MLP_EXAMPLE, {"x": "BF"}, ADAM, {"width": (16, 32)}, pilot_seeds=pilot,
                         max_seeds=cap)
+
+
+class GroupedQuery(nn.Module):
+    """Grouped-query attention (Llama's): query heads grow with the width; the fixed key / value heads are copied."""
+
+    def __init__(self, width, head_dim=8, kv_heads=2):
+        super().__init__()
+        self.heads, self.kv_heads, self.head_dim = width // head_dim, kv_heads, head_dim
+        self.embed, self.norm = nn.Embedding(32, width), nn.RMSNorm(width)
+        self.q = nn.Linear(width, width, bias=False)
+        self.k, self.v = (nn.Linear(width, kv_heads * head_dim, bias=False) for _ in range(2))
+        self.o, self.head = nn.Linear(width, width, bias=False), nn.Linear(width, 32, bias=False)
+
+    def forward(self, tokens):
+        x = self.embed(tokens)
+        B, T, C = x.shape
+        h = self.norm(x)
+        q = self.q(h).view(B, T, self.heads, self.head_dim).transpose(1, 2)
+        k, v = (m(h).view(B, T, self.kv_heads, self.head_dim).transpose(1, 2)
+                .repeat_interleave(self.heads // self.kv_heads, dim=1) for m in (self.k, self.v))
+        y = F.scaled_dot_product_attention(q, k, v, is_causal=True)
+        return self.head(x + self.o(y.transpose(1, 2).contiguous().view(B, T, C)))
+
+
+GROUPED_EXAMPLE = lambda model: (torch.randint(0, 32, (4, 8)),)  # noqa: E731
+GROUPED_SEEDS = 24      # powers the q / k gradient and eps checks at the init reading (10 needed at their spread)
+
+
+@cache
+def _grouped():
+    traced = trace(GroupedQuery, GROUPED_EXAMPLE, (32, 64), {"tokens": "BT"})
+    derivation = derive_for(traced.graph, ADAM)
+    return traced, derivation, parameterize(derivation, ADAM)
+
+
+@cache
+def _grouped_measured(gradient_scale):
+    traced, derivation, rules = _grouped()
+    return module_conformance(GroupedQuery, GROUPED_EXAMPLE, traced, derivation, rules, ADAM, seeds=GROUPED_SEEDS,
+                              gradient_scale=gradient_scale)
+
+
+def test_first_step_gradients_are_compared_with_the_init_reading():
+    """Grouped keys and values start below their trained size, so the training reading of the q / k gradients sits
+    above the first step's (the zoo Llama's failed cell). At the default (init) reading the powered gradient and eps
+    checks agree, the eps two-sided; the same observations compared through the training reading fail."""
+    _, derivation, rules = _grouped()
+    init = derive_for(derivation.graph, ADAM, replace(derivation.assumptions, gradient_scale="init")).params
+    default, training = (_grouped_measured(scale)["width"] for scale in ("init", "training"))
+    level = ERROR_RATE / n_tests(default)
+    for name in ("q.weight", "k.weight"):
+        first, trained = (engine_slope(rules[name].multiplier + r[name].grad, "width", (1, 2, 4))
+                          for r in (init, derivation.params))
+        assert trained > first
+        by_key, trained_by_key = ({(c.quantity, c.name): c for c in checks} for checks in (default, training))
+        check, eps = by_key["param", name], by_key["eps", name]
+        assert check.engine == first and derivation.params[name].eps_gradient == init[name].grad
+        for agreed in (check, eps):
+            assert agreed.side is None and agreed.failure(SMALL_SIZES, level) is None, agreed
+            assert agreed.seeds_needed(SMALL_SIZES, level) is None, agreed
+        missed = trained_by_key["param", name]
+        assert missed.engine == trained and missed.measured == check.measured
+        assert missed.failure(SMALL_SIZES, ERROR_RATE / n_tests(training)) is not None, missed
+
+
+def test_coverage_names_the_regime_and_never_passes_a_step_coefficient_plainly():
+    """Every check observes the init or the first step: an init or multiplier cell covers the init; an lr, eps or
+    decay cell is at best passed at its onset, saying its trained regime is unchecked; a gradient compared with the
+    training reading says that reading is not confirmed, and its multiplier cell is not plainly passed either."""
+    traced, derivation, rules = _grouped()
+    for scale in ("init", "training"):
+        cells = coverage(derivation, rules, _grouped_measured(scale), traced.build_axes)
+        for name, by_coefficient in cells.items():
+            for coefficient, by_axis in by_coefficient.items():
+                cell = by_axis["width"]
+                if not cell.checks:     # no check reads it (e.g. a moment clock): no regime
+                    continue
+                stepped = coefficient in STEP_COEFFICIENTS
+                assert cell.regime == (FIRST_STEP if stepped else INIT), (name, coefficient, cell)
+                assert (TRAINED_UNCHECKED in cell.reason) == stepped
+                unconfirmed = scale == "training" and coefficient in ("multiplier", "eps")
+                assert (TRAINING_READING in cell.reason) == unconfirmed
+                if stepped or TRAINING_READING in cell.reason:
+                    assert cell.status is not Outcome.PASSED, (name, coefficient, cell)
+    cells = coverage(derivation, rules, _grouped_measured("init"), traced.build_axes)
+    onset = [coefficient for by_coefficient in cells.values() for coefficient, by_axis in by_coefficient.items()
+             if by_axis["width"].status is Outcome.ONSET]
+    assert onset        # a step coefficient whose checks all pass two-sided: shown as onset, not passed
+
+
+def test_an_eps_fault_along_an_axis_its_sizing_gradient_tracks_fires_two_sided():
+    """The zoo Llama's q eps is sized at the init gradient, which differs from the training reading along the width
+    only. Compared with the training reading its eps check is bounded along the width, but along the depth the two
+    gradients scale alike, so the eps is tested two-sided there: an emitted eps off by L^-2 fires (the side is read
+    from the eps law at the sizing gradient, not from the emitted eps, which would open the check on its own fault)."""
+    traced = trace(lambda width, depth: zoo.Llama(width, n_layer=depth, block_size=8),
+                   lambda model: (torch.randint(0, 64, (2, 8)),), None, {"idx": "BT"},
+                   axes={"width": (32, 64), "depth": (1, 2)})
+    derivation = derive_for(traced.graph, ADAM)
+    rules = parameterize(derivation, ADAM)
+    name = "blocks.0.wq.weight"
+    planted = {**rules, name: replace(rules[name], eps=rules[name].eps + Mono.of(depth=-2))}
+    trained = derivation.params
+    sides = {}
+    for axis in ("width", "depth"):
+        slope = engine_slope(rules[name].multiplier + trained[name].grad, axis, RATIOS)
+        gradient = [Check("param", name, slope, slope, 0.01, 8)]     # measured exactly at the compared reading
+        (sound,), _ = _eps_checks(derivation, rules, ADAM, axis, RATIOS, gradient, trained)
+        (fault,), _ = _eps_checks(derivation, planted, ADAM, axis, RATIOS, gradient, trained)
+        sides[axis] = sound.side
+        assert sound.failure(SMALL_SIZES, ERROR_RATE) is None, sound
+        assert (fault.failure(SMALL_SIZES, ERROR_RATE) is not None) == (axis == "depth"), fault
+    assert sides == {"width": LOWER, "depth": None}
+
+
+def test_the_replica_fails_along_width_only_its_listed_cells():
+    """The DeepSeek-V4.1 replica's coverage along width at 8 seeds: the failed cells are the listed misses (the seven
+    mHC alpha lrs and the decoder router's), no other."""
+    from experiments.models.frontier import REPLICAS
+    replica = REPLICAS["deepseek_v41"]
+    example = lambda model: (torch.randint(0, 256, (2, replica.seq)),)  # noqa: E731
+    traced = trace(replica.build, example, None, {"idx": "BT"}, axes=replica.trace_axes)
+    derivation = derive_for(traced.graph, ADAM)
+    rules = parameterize(derivation, ADAM)
+    result = module_conformance(replica.build, example, traced, derivation, rules, ADAM, ratios=DEPTH, seeds=8,
+                                allow_unobservable=True, axes=("width",))
+    cells = coverage(derivation, rules, result, ("width",))
+    assert {(name, coefficient) for name, by_coefficient in cells.items() for coefficient, by_axis in
+            by_coefficient.items() if by_axis["width"].status is Outcome.FAILED} == \
+        set(listed("deepseek_v41 replica width coverage"))
+

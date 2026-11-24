@@ -6903,6 +6903,8 @@ class _Builder:
             x = self.position_layout(n, x, n.args[0])
             self.fixed_count(n, [k for k, axis in enumerate(axes) if axis.role == "pos"], n.name)
             output = self.g.reshape(x.tensor, new, n.name)
+            if x.physical_axes is not None:     # the executed layout this regroup reads (a conv output's is unrecorded)
+                output.producer.attrs["source_shape"] = tuple(self.physical_shape(n.args[0], x.axes))
             output.producer.attrs["source_batch_axis"] = (x.physical_axes.index("batch")
                 if x.physical_axes is not None else 0)
             shape = self.physical_shape(n, axes)
