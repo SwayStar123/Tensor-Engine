@@ -288,9 +288,10 @@ def invariances(graph: Graph, copies: dict[str, frozenset[int]] | None = None,
              for o in (out, frozenset())])
         stated = of(op).rescaling(op).stated
         slots = [*range(len(op.inputs)), *([PARAM] if op.param is not None else [])]
-        # a slot inherits the output's reliance where the output's invariance changed what the op derived for it
+        # a slot inherits the output's reliance where the output's invariance changed what the op derived for it, and
+        # the rescaling's premises where it derived a rescaling kind (a norm's centring is exact at any eps)
         reads = [{**(relies[op.output.name] if kinds != base else {}),
-                  **dict.fromkeys(stated.get(slot, ()) if kinds - passes(out) else ())}
+                  **dict.fromkeys(stated.get(slot, ()) if (kinds - passes(out)) & {SCALE, ANY} else ())}
                  for slot, kinds, base in zip(slots, operands, own)]
         for t, kinds, read in zip(op.inputs, operands, reads):
             uses[t.name].append(kinds)

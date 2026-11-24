@@ -30,7 +30,7 @@ from __future__ import annotations
 import hashlib
 import inspect
 import math
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import cache
 from itertools import pairwise
@@ -471,14 +471,22 @@ def extended(ratios: Sequence[float], span: float = SPAN) -> tuple[float, ...]:
     return ratios
 
 
+def case_run_groups(
+    cases: Mapping[str, validate.ConformanceCase], kinds: Iterable[str],
+) -> Iterator[tuple[validate.ConformanceCase, list[tuple[str, str, str]]]]:
+    """Conformance cases and run identities in the given kind order."""
+    for kind in kinds:
+        case = cases[kind]
+        yield case, [(kind, axis, opt) for axis in case.axes for opt in case.optimizers]
+
+
 def case_runs(kinds: Iterable[str] | None = None, seed_offset: int = 0) -> list[Run]:
     """Every (axis, optimizer) run of the primitives' conformance cases (of ``kinds``), at the case's measurement
     settings with seeds from ``seed_offset``, its ratios `extended`, its `validate.Deviation`s documented (each left
     out whole, whatever its offset, cap or `rests_on`)."""
     cases = conformance_cases()
     runs = []
-    for kind in sorted(cases if kinds is None else kinds):
-        case = cases[kind]
+    for case, identities in case_run_groups(cases, sorted(cases if kinds is None else kinds)):
         kwargs = {k: v for k, v in case.kwargs if k != "seeds"}
         ratios = extended(kwargs.pop("ratios", (1, 2, 4)))
         expected = frozenset((dev.quantity, dev.name) if dev.axis is None else (dev.axis, dev.quantity, dev.name)
@@ -486,7 +494,7 @@ def case_runs(kinds: Iterable[str] | None = None, seed_offset: int = 0) -> list[
         misses = {m.axis: m.why for m in case.misses}
         runs += [Run(kind, axis, opt, case.graph, {**kwargs, "ratios": ratios, "seed_offset": seed_offset}, expected,
                      misses.get(axis))
-                 for axis in case.axes for opt in case.optimizers]
+                 for kind, axis, opt in identities]
     return runs
 
 

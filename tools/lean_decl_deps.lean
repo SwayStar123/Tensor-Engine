@@ -90,7 +90,7 @@ abbrev UseTable := Std.HashMap Name (Array Name)
 def useTable (env : Environment) (moduleOf : ModuleOf) (project : Array (Name × Name)) : UseTable :=
   project.foldl (fun table (n, _) => table.insert n (projectUses env moduleOf n)) {}
 
-/-- The project declarations the roots use, transitively (the roots included). -/
+/-- The names reachable through the table's edges, including the roots. -/
 def depClosure (table : UseTable) (roots : Array Name) : NameSet := Id.run do
   let mut seen : NameSet := {}
   let mut todo : Array Name := roots
@@ -561,7 +561,7 @@ def dumpDeps : MetaM Unit := do
           todo := todo.push c
   IO.FS.writeFile outFile ("\n".intercalate out.toList ++ "\n")
 
-/-- JSON constants retain Lean's resolved names; pretty-printed types are diagnostic only. -/
+/-- The expression's resolved constant names in a sorted JSON array. -/
 def constantNames (e : Expr) : Json :=
   toJson (e.getUsedConstants.toList.map toString |>.mergeSort (· < ·))
 
@@ -705,16 +705,13 @@ partial def replayClone (affected : NameSet) (target : Name) (mutant : Expr) (n 
   renamed.modify (·.insert n name)
   return name
 
-def affectedDefinitions (runtime : UseTable) (target : Name) : NameSet := Id.run do
-  let mut affected : NameSet := ({} : NameSet).insert target
-  let mut changed := true
-  while changed do
-    changed := false
-    for (name, dependencies) in runtime.toList do
-      if !affected.contains name && dependencies.any affected.contains then
-        affected := affected.insert name
-        changed := true
-  return affected
+/-- Reverse the runtime edges so a closure from an op finds the definitions that depend on it. -/
+def dependentDefinitions (runtime : UseTable) : UseTable := Id.run do
+  let mut dependents : UseTable := {}
+  for (name, dependencies) in runtime.toList do
+    for dependency in dependencies do
+      dependents := dependents.insert dependency ((dependents.getD dependency #[]).push name)
+  return dependents
 
 def validAnswer (answer : String) : Bool :=
   !answer.isEmpty && (answer.splitOn " ").all (fun word => word.toNat?.isSome)
@@ -731,6 +728,8 @@ unsafe def observableOps (runtime : UseTable) (ops : Array Name) (reached : Name
   if queries.isEmpty then throwError "missing_primcheck_queries"
   let evaluate ← replayEvaluator `run
   let baselines := queries.map fun query => (query, evaluate query)
+  let validBaselines := baselines.filter fun (_, answer) => validAnswer answer
+  let dependents := dependentDefinitions runtime
   let mut observations := #[]
   let mut refusals := #[]
   for op in ops do
@@ -745,17 +744,16 @@ unsafe def observableOps (runtime : UseTable) (ops : Array Name) (reached : Name
     let mut witness := Json.null
     let mut checked := false
     let mut errors : Array String := #[]
-    let affected := affectedDefinitions runtime op
+    let affected := depClosure dependents #[op]
     for mutant in ← operationMutants info do
       try
         let found ← withoutModifyingEnv do
           let renamed ← IO.mkRef ({} : Std.HashMap Name Name)
           let cloned ← replayClone affected op mutant `run renamed
           let mutated ← replayEvaluator cloned
-          for (query, baseline) in baselines do
-            if !validAnswer baseline then continue
+          for (query, baseline) in validBaselines do
             let answer := mutated query
-            if validAnswer answer && answer != baseline then
+            if answer != baseline && validAnswer answer then
               return Json.mkObj [("op", toJson op.toString), ("query", toJson query),
                 ("baseline", toJson baseline), ("mutated", toJson answer)]
           return Json.null
@@ -783,11 +781,14 @@ unsafe def dumpPrimcheck (outFile : String) : MetaM Unit := do
   let mut opsModules : Array String := #[]
   let mut entries : Array (Name × Name) := #[]
   let mut runtime : UseTable := {}
-  for h : i in [0:env.header.moduleNames.size] do
-    let mod := env.header.moduleNames[i]
+  let moduleNames := env.header.moduleNames
+  let moduleData := env.header.moduleData
+  for h : i in [0:moduleNames.size] do
+    let mod := moduleNames[i]
     if (`TensorEngine.Ops).isPrefixOf mod then opsModules := opsModules.push mod.toString
-    for n in env.header.moduleData[i]!.constNames do
-      if isProjectModule mod then entries := entries.push (n, mod)
+    if isProjectModule mod then
+      for n in moduleData[i]!.constNames do
+        entries := entries.push (n, mod)
   -- Include inline regression declarations too: they are elaborated in this probe, not imported.
   for (n, _) in env.constants.map₂.toList do
     entries := entries.push (n, env.mainModule)
@@ -819,11 +820,11 @@ unsafe def dumpPrimcheck (outFile : String) : MetaM Unit := do
         withOptions (fun opts => opts.setBool `pp.fullNames true) do
           pure (toJson (← ppExpr info.type).pretty)
       else pure Json.null
-    let body ← valueConstants value
+    let body := (← valueConstants value).eraseDups
     runtime := runtime.insert n body.toArray
     declarations := declarations.push <| Json.mkObj [
       ("name", toJson n.toString), ("module", toJson mod.toString), ("kind", toJson kind),
-      ("body", toJson (body.eraseDups.map toString)),
+      ("body", toJson (body.map toString)),
       ("proofBody", constantNames value),
       ("typeConstants", constantNames info.type),
       ("type", type), ("statement", statement), ("axioms", axioms)]

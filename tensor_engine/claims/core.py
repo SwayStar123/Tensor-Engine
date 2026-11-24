@@ -85,19 +85,26 @@ def claims_used():
 
 @contextmanager
 def claims_computed():
-    """The claims any computing reading (`exponent`, `coef`, `value`, `evaluate`) of is evaluated inside the block,
-    nested `unlogged` analyses included: the runtime record `claim_readers` must cover (`tests/test_claims.py`)."""
+    """The names of the claims any computing reading (`exponent`, `coef`, `value`, `evaluate`) of is evaluated inside
+    the block, nested `unlogged` analyses included, also logged in an enclosing block: the runtime record
+    `claim_readers` must cover (`tests/test_claims.py`), and what a derivation's coefficients read (`verification`)."""
     log: set = set()
     token = _COMPUTED.set(log)
     try:
         yield log
     finally:
         _COMPUTED.reset(token)
+        log_computed(log)
 
 
 def _computed(claim) -> None:
+    log_computed((claim.name,))
+
+
+def log_computed(names) -> None:
+    """Log computing reads made elsewhere (a recorded computation's, `rule_memo`) in the enclosing `claims_computed`."""
     if (log := _COMPUTED.get()) is not None:
-        log.add(claim.name)
+        log.update(names)
 
 
 @contextmanager
@@ -277,6 +284,7 @@ class History(Enum):
     """The training history of a claim's non-vacuity witness (`Claim.witness`)."""
     ZERO = "zero"                           # no step: every change identically zero
     DRAW_INDEPENDENT = "draw-independent"   # nonzero, fixed in advance (a frozen or constant gradient)
+    DRAW_DEPENDENT = "draw-dependent"       # nonzero, a fixed function of the init draw (not backpropagated)
     GRADIENT = "gradient"                   # backpropagated: it depends on the init draw
 
 

@@ -1,6 +1,7 @@
 """The public release tree: the files of HEAD on an allowlist, for the squashed release commit, with each reference to
 a cited file (a paper's source) rewritten into its citation. `python tools/release_tree.py <empty dir>` writes it. It
-refuses while a shipped file holds a secret-shaped string, a local path, a mention of a dropped file or a private term.
+refuses while a shipped file holds a secret-shaped string, a local path, a mention of a dropped file or a private term,
+and while a release model has a known conformance miss (`tests/known_misses.py`).
 The excluded paths, citations and private terms live beside this file, in its `.private.py` sibling."""
 from __future__ import annotations
 
@@ -16,6 +17,7 @@ import tarfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))  # this checkout, not the editable install
 ROOT_FILES = {"LICENSE", "NOTICE", "README.md", "pyproject.toml", "MANIFEST.in", ".gitignore", ".gitattributes"}
 DIRS = ("tensor_engine/", "tests/", "tools/", "formal/", "experiments/", "docs/")
 PRIVATE = Path(__file__).with_suffix(".private.py")  # never exported
@@ -166,9 +168,11 @@ def main(out: Path) -> int:
         sys.exit(f"{PRIVATE.name} is missing: the release is exported from the private repository")
     if out.exists() and any(out.iterdir()):
         sys.exit(f"{out} is not empty")
+    from tests.known_misses import release_blockers
     head = head_files()
     files = export(head, rules)
-    found = blockers(head, files, rules)
+    found = blockers(head, files, rules) + [f"{m.model} {m.group} {m.key!r}: known conformance miss"
+                                            for m in release_blockers()]
     if found:
         print("\n".join(found))
         counts = sorted(collections.Counter(line.split(": ")[1] for line in found).items())

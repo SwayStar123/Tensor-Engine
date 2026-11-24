@@ -6,14 +6,10 @@ import torch
 
 from tensor_engine import torch_ops
 from tensor_engine.primitives.shortconv import short_conv
-from tests.lean_runner import check, floats, randn, requires_lean, runner
+from tests.lean_runner import check, floats, randn, lean, requires_lean
 
 pytestmark = requires_lean
-
-
-@pytest.fixture(scope="module")
-def lean():
-    return runner("primcheck_recurrence")
+PRIMCHECK = "primcheck_recurrence"
 
 
 @pytest.mark.parametrize("decay_mode", [0, 1, 2])

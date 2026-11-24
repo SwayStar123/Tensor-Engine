@@ -5,6 +5,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, fields, replace
 from fractions import Fraction
 import math
+from types import SimpleNamespace
 import typing
 
 from .assumptions import DESIDERATA, INPUT_TYPES, Assumptions, Beta, Decided, Propagation, Stated, supplied
@@ -13,16 +14,18 @@ from .exponents import Envelope, Mono, is_mono, mono_max, mono_min
 from .graph import AVERAGED, Tensor
 from .calculus import DecayRadius
 from .parameterization import (PRODUCT_COEFFICIENTS, Gauge, MultiplierFree, Rule, Status, coefficient_premises,
-                               parameterize)
+                               parameterize, unit_rules)
 from .roles import ParamRole
 from .sde import CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined
 from .errors import BoundedCopySum, CertificateValidationError, DerivationError
 from .provenance import across_overlaps, averages, coherent_at_init, memoized
 from .crossover import BaseCount, Crossover
 from .param_geometry import param_geometry
+from .primitives import of
 from .solve import QUALIFYING_KINDS, Derivation, Violation, derive, gradient_coefficients, resolve_assumptions
+from .verification import Level, Verification, charged, follows, verified
 
-SCHEMA_VERSION = 21
+SCHEMA_VERSION = 22
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
                 "one_minus_beta1", "one_minus_beta2")
 
@@ -45,6 +48,8 @@ class LoadedRules:
     numeric_scales: dict[tuple[str, str], tuple[Mono, str]]
     factors: dict[str, Mono | Envelope]     # `Derivation.factors`
     premises: dict[str, tuple[Stated, ...]]     # by parameter and factor (`coefficient_premises`)
+    factor_verification: dict[str, Verification]    # `verification.verified`, by factor
+    base_gains: dict[str, float]            # a unit gauge's: each parameter use's base gain, by op (`base_gains`)
 
 
 def _mono_data(value: Mono) -> dict:
@@ -398,12 +403,23 @@ def _provenance(derivation: Derivation, rules: Mapping[str, Rule], optimizer, ga
     return dependencies, requires
 
 
+def base_gains(graph, base_dims: Mapping[str, int]) -> dict[str, float]:
+    """Each parameter use's base gain (`Primitive.base_gain`, unit scaling's forward multiplier at the base) at the base
+    build's dim sizes ``base_dims``, by op output."""
+    if missing := sorted({d.name for d in graph.dims.values()} - set(base_dims)):
+        raise ValueError(f"base_dims has no size for dims {missing}")
+    ctx = SimpleNamespace(base_size=lambda d: base_dims[d.name])       # a base gain reads the base sizes only
+    return {op.output.name: of(op).base_gain(op, ctx) for op in graph.ops if op.param is not None}
+
+
 def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer,
                  base_sizes: Mapping[str, int | float], gauge: Gauge = MultiplierFree(),
                  training: TrainingScale | Mapping[str, TrainingScale] | None = None,
                  decay_radius: DecayRadius | str = DecayRadius.UPDATE,
-                 include_provenance: bool = False) -> dict:
-    """Rules must match the rendering options. Provenance re-derives each alternative; O(1) constants are omitted."""
+                 include_provenance: bool = False, base_dims: Mapping[str, int] | None = None) -> dict:
+    """Rules must match the rendering options. Provenance re-derives each alternative; O(1) constants are omitted, but
+    a unit gauge's base gains (`base_gains`, at the base build's dim sizes ``base_dims``, which it requires) are kept;
+    its op constants, which read a sequence length, are not (`Traced.unit_factors` computes them)."""
     used = {axis for rule in rules.values() for coefficient in COEFFICIENTS
             for axis in _axes(getattr(rule, coefficient))}
     used |= {axis for rule in rules.values() for axis in rule.exposure.scale.axes}
@@ -416,6 +432,12 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
         different = sorted(set(rules) | set(rendered))
         different = [name for name in different if rules.get(name) != rendered.get(name)]
         raise ValueError(f"rules do not match the derivation and rendering options: {different}")
+    if unverified := sorted(name for name, rule in rules.items()
+                            if not follows(rule.verification, rendered[name].verification)):
+        raise ValueError(f"rules {unverified}: their verification is not the rendered one (`verification.failed`)")
+    if gauge.unit and base_dims is None:
+        raise ValueError("a unit gauge's base gains need base_dims, the base build's dim sizes")
+    gains = base_gains(derivation.source, base_dims) if gauge.unit else {}
     provenance = {name: {coefficient: () for coefficient in COEFFICIENTS} for name in rules}
     requires = {}
     if include_provenance:
@@ -440,11 +462,14 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             else:
                 entries[coefficient] = {"status": "exponent", "expression": _expression(value),
                                         "depends_on": list(provenance[name][coefficient])}
+            if value is not None:
+                entries[coefficient]["level"] = rule.verification[coefficient].level.value
         # Shape is display-only; plain_step permits a stock Torch optimizer (`Transform.plain_step`).
         parameters[name] = {
             "shape": rule.shape,
             "status": rule.status.value,
             "plain_step": rule.plain_step,
+            "unit": rule.unit,
             "gradient_coupled_l2": rule.gradient_coupled_l2,
             "exposure": {"scale": _mono_data(rule.exposure.scale),
                          "constant": {"numerator": rule.exposure.constant.numerator,
@@ -463,13 +488,18 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
                 "response_source": rule.response_source,
             },
             "capture": None if rule.capture is None else _capture(rule.capture),
+            "verification": _links(rule.verification),
             "entries": entries,
         }
-    stated = tuple(dict.fromkeys((*derivation.stated,
-                                 *(item for rule in rules.values() for item in rule.assumes))))
-    rests_on = [_stated(item) for item in stated]
+    rests_on = [_stated(item) for item in charged(derivation, rules)]
     numeric_scales = [{"op": op, "attribute": attribute, "expression": _mono_data(scale), "reason": reason}
                       for (op, attribute), (scale, reason) in sorted(derivation.numeric_scales.items())]
+    # a factor rests on what every rule does (`statuses`, `failed`); without rules, on what the derivation read
+    shared = {rule.verification["multiplier"] for rule in (rules or rendered).values()} or {
+        verified(derivation, charged(derivation, {}))}
+    if len(shared) != 1:
+        raise ValueError(f"the rules carry {len(shared)} verifications, not one to give the factors")
+    factors = dict.fromkeys(derivation.factors, shared.pop())
     return {"schema_version": SCHEMA_VERSION, "base_sizes": sizes,
             "provenance": {"computed": include_provenance, "method": "single-toggle ablation",
                            "stated_items": "global (not toggleable)",
@@ -478,10 +508,43 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             "derivation_assumed": list(derivation.assumed),
             "diagnostics": _diagnostics(derivation), "unsound": _unsound(derivation),
             "crossovers": _crossovers(derivation),
-            "numeric_scales": numeric_scales, "parameters": parameters,
+            "numeric_scales": numeric_scales, "parameters": parameters, "base_gains": gains,
             "factors": {name: {"expression": _expression(factor),
-                               "premises": [_stated(item) for item in qualified_by[name]]}
+                               "premises": [_stated(item) for item in qualified_by[name]],
+                               "level": factors[name].level.value, "verification": _links({name: factors[name]})}
                         for name, factor in sorted(derivation.factors.items())}}
+
+
+LINKS = ("uncredited", "stated", "issues", "misses")     # an owner's `Verification`s share these, not their levels
+
+
+def _links(found: Mapping[str, Verification]) -> dict:
+    """The links ``found``'s coefficients share (`verification.statuses` charges every one alike)."""
+    links = {tuple(getattr(v, k) for k in LINKS) for v in found.values()}
+    if len(links) != 1:
+        raise ValueError(f"coefficients {sorted(found)} do not share their verification links")
+    return dict(zip(LINKS, map(list, links.pop())))
+
+
+def _load_verification(level, links, where: str, *, undetermined: bool = False) -> Verification:
+    if not isinstance(links, Mapping) or set(links) != set(LINKS) or not all(
+            isinstance(found, list) and all(isinstance(item, str) for item in found) for found in links.values()):
+        raise ValueError(f"{where}.verification: expected lists of strings {', '.join(LINKS)}")
+    try:
+        level = Level(level)
+    except ValueError:
+        raise ValueError(f"{where}.verification: unknown level {level!r}") from None
+    if undetermined:
+        expected = Level.UNDETERMINED
+    elif links["misses"]:
+        expected = Level.CONFORMANCE_FAILED
+    elif links["stated"] or links["issues"]:
+        expected = Level.STATED
+    else:
+        expected = Level.DERIVED if links["uncredited"] else Level.PROVED
+    if level is not expected:
+        raise ValueError(f"{where}.verification: expected level {expected.value!r}, got {level.value!r}")
+    return Verification(level, **{k: tuple(links[k]) for k in LINKS})
 
 
 def _capture(c: Capture) -> dict:
@@ -543,6 +606,9 @@ def load_rules(data: Mapping) -> LoadedRules:
     result = {}
     provenance = {}
     for name, parameter in data["parameters"].items():
+        unit = parameter.get("unit")
+        if type(unit) is not bool:
+            raise ValueError(f"{name}.unit: expected a bool")
         entries = parameter["entries"]
         missing = set(COEFFICIENTS) - entries.keys()
         if missing:
@@ -556,7 +622,7 @@ def load_rules(data: Mapping) -> LoadedRules:
             rule_status = Status(parameter["status"])
         except ValueError:
             raise ValueError(f"{name}.status: unknown value {parameter['status']!r}") from None
-        values = {}
+        values, verification = {}, {}
         provenance[name] = {}
         for coefficient in COEFFICIENTS:
             entry = entries[coefficient]
@@ -582,6 +648,12 @@ def load_rules(data: Mapping) -> LoadedRules:
                 values[coefficient] = Undetermined(reason)
             else:
                 raise ValueError(f"{name}.{coefficient}: invalid status {status!r}")
+            if (values[coefficient] is None) != ("level" not in entry):
+                raise ValueError(f"{name}.{coefficient}: a verification level goes with a value, and only with one")
+            if values[coefficient] is not None:
+                verification[coefficient] = _load_verification(
+                    entry["level"], parameter.get("verification"), f"{name}.{coefficient}",
+                    undetermined=isinstance(values[coefficient], Undetermined))
             provenance[name][coefficient] = tuple(entry["depends_on"])
         exposure_data = parameter["exposure"]
         constant_data = exposure_data["constant"]
@@ -638,7 +710,8 @@ def load_rules(data: Mapping) -> LoadedRules:
                             role=role,
                             plain_step=parameter["plain_step"],
                             qualified_by=kept,
-                            status=rule_status)
+                            status=rule_status, unit=unit,
+                            verification=verification)
     numeric_scales = {}
     for i, entry in enumerate(data["numeric_scales"]):
         field = f"numeric_scales[{i}]"
@@ -675,9 +748,16 @@ def load_rules(data: Mapping) -> LoadedRules:
                         if premises[name] != result[name].qualified_by):
         raise ValueError(f"factors {differ} are named as parameters with other premises (`coefficient_premises`)")
     premises |= {name: rule.qualified_by for name, rule in result.items()}
+    factor_verification = {name: _load_verification(entry.get("level"), entry.get("verification"), f"factors.{name}")
+                           for name, entry in data["factors"].items()}
+    gains = data.get("base_gains")
+    if (not isinstance(gains, Mapping) or bool(gains) != unit_rules(result)
+            or any(not isinstance(op, str) or not op or type(value) is not float or not 0 < value < math.inf
+                   for op, value in gains.items())):
+        raise ValueError("base_gains: expected positive floats by op, present exactly for a unit gauge's rules")
     return LoadedRules(result, sizes, assumptions, decided, notes["derivation_assumed"], notes["diagnostics"],
                        _load_unsound(data["unsound"]), _load_crossovers(data["crossovers"]), provenance,
-                       metadata["computed"], requires, numeric_scales, factors, premises)
+                       metadata["computed"], requires, numeric_scales, factors, premises, factor_verification, dict(gains))
 
 
 def _load_premises(data: Mapping, where: str) -> tuple[Stated, ...]:

@@ -1,5 +1,6 @@
 """Whole-file sharding, measurement tables and xdist scheduling."""
 import json
+import math
 import os
 import subprocess
 import sys
@@ -13,8 +14,9 @@ from xdist.remote import Producer
 from xdist.scheduler import LoadFileScheduling
 
 import tests.conftest
-from tests.conftest import (CLASSES, HEAVY_SCOPE, PEAK_RSS, ROOT, FileTimes, assign_shards, file_weights, merged_times,
-                            pytest_xdist_make_scheduler, reader_units, select_shard, shard_units, suite_files)
+from tests.conftest import (CLASSES, FILE_TIMES, HEAVY_SCOPE, PEAK_RSS, ROOT, FileTimes, assign_shards, file_weights,
+                            merged_times, pytest_xdist_make_scheduler, reader_units, select_shard, shard_units,
+                            suite_files)
 from tests.prebuild import READERS, readers
 from tests.test_prebuild import DECLARES
 
@@ -115,6 +117,24 @@ def test_balancing_is_longest_processing_time_with_path_tie_break():
     assert assign_shards({"x": 2, "y": 2, "z": 2}, 2) == {"x": 0, "y": 1, "z": 0}
 
 
+def test_unit_weights_and_shards_do_not_depend_on_the_order_of_the_files():
+    """Each process (machine, xdist worker) orders the suite's file set by its own hash seed."""
+    weights = {"r1": 0.1, "r2": 0.2, "r3": 0.3, "a": 0.6, "b": 0.6}
+    unit_of = dict.fromkeys(("r1", "r2", "r3"), "shared build x")
+    orders = [shard_units(dict(order), unit_of) for order in (weights.items(), reversed(weights.items()))]
+    assert orders[0] == orders[1] == {"shared build x": 0.6, "a": 0.6, "b": 0.6}
+    assert assign_shards(orders[0], 2) == assign_shards(orders[1], 2)
+    # a file's classes are summed exactly too (`sum` rounds differently before and after Python 3.12)
+    assert file_weights({"z": {"fast": .1, "slow": .2, "lean": .3}}, ["z"]) == {"z": 0.6}
+
+
+def test_every_test_file_has_a_positive_recorded_weight():
+    """Else `--shard` and `--dist loadfile` balance it at a guess: record its times (`--write-file-times`)."""
+    times = json.loads(FILE_TIMES.read_text())
+    unweighed = sorted(file for file in suite_files() if not math.fsum(times.get(file, {}).values()) > 0)
+    assert unweighed == [], f"no recorded weight: {unweighed}"
+
+
 def test_a_missing_file_weighs_the_median_and_a_stale_entry_is_ignored():
     times = {"a": {"fast": 10}, "b": {"fast": 2}, "gone": {"fast": 1000}}
     assert file_weights(times, ["a", "b", "c"]) == {"a": 10, "b": 2, "c": 6}
@@ -141,6 +161,8 @@ def test_the_file_times_table_keeps_the_files_and_classes_that_did_not_run():
     assert merged_times(table, seconds, ran) == {
         "tests/test_a.py": {"fast": 1.3, "slow": 50.0}, "tests/test_b.py": {"fast": 2.0},
         "tests/test_c.py": {"fast": 3.0}}
+    assert merged_times({}, {"tests/test_d.py": {"fast": 0.04}}, {("tests/test_d.py", "fast")}) == {
+        "tests/test_d.py": {"fast": 0.1}}     # a class that ran never weighs 0
     dropped = {"tests/test_a.py": {"fast": 1.0, "slow": 0.0}}     # no lean class now; slow collected, all skipped
     assert merged_times(table | {"tests/test_a.py": {"fast": 10.0, "slow": 50.0, "lean": 7.0}}, dropped,
                         {("tests/test_a.py", "fast")}) == {"tests/test_a.py": {"fast": 1.0, "slow": 50.0},
@@ -553,6 +575,20 @@ def test_no_report_for_a_collected_test_refuses_the_write():
     assert plugin.refusal(pytest.ExitCode.OK) == "reports for tests that were not collected ['b.py::test_3']"
 
 
+@pytest.mark.parametrize("sharded, expected, refused", [
+    (True, "tests/test_markers.py::test_x", False),     # another shard's file: that machine's expected failure
+    (False, "tests/test_markers.py::test_x", True),
+    (True, "tests/no_such_file.py::test_x", True),
+    (True, "tests/test_shard.py::test_missing", True),     # this shard's file: it must fail here
+], ids=["other-shard", "unsharded", "not-a-suite-file", "own-file"])
+def test_a_shard_skips_the_expected_failures_of_the_other_shards_files(sharded, expected, refused):
+    plugin = FileTimes([expected], sharded)
+    plugin.pytest_xdist_node_collection_finished(None, ["tests/test_shard.py::test_1"])
+    plugin.pytest_runtest_logreport(report("tests/test_shard.py::test_1"))
+    assert plugin.refusal(pytest.ExitCode.OK) == (f"expected failures that did not fail ['{expected}']" if refused
+                                                  else "")
+
+
 FIXTURE_TESTS = "def test_ok():\n    pass\n\ndef test_bad():\n    assert False\n\ndef test_worse():\n    assert False\n"
 
 
@@ -702,18 +738,24 @@ ORDERED = "import os\n\ndef test_a({}):\n    open(os.environ['ORDER'], 'a').writ
 
 
 def test_a_reader_in_any_file_goes_out_last_under_xdist(xdist_run, tmp_path, monkeypatch):
-    """The workers declare their readers (one through a helper fixture) to the controller before it hands out work:
-    the longest file reads the build, so it goes last, after the non-readers longest first."""
+    """Background readers go last, including indirect readers. On-demand readers follow duration order."""
     order = tmp_path / "order"
     monkeypatch.setenv("ORDER", str(order))
-    files = {"conftest.py": DECLARES, "test_reader.py": ORDERED.format("probe_entry"),
+    declarations = DECLARES + """
+@shared_build("os:getpid", ("on_demand_probe",), on_demand=True)
+def on_demand_probe():
+    pass
+"""
+    files = {"conftest.py": declarations, "test_reader.py": ORDERED.format("probe_entry"),
+             "test_on_demand.py": ORDERED.format("on_demand_probe"),
              "test_helped.py": ORDERED.format("helper"), "test_long.py": ORDERED.format("tmp_path"),
              "test_short.py": ORDERED.format("")}
     times = {f"t/test_{name}.py": {"fast": seconds}
-             for name, seconds in {"reader": 90.0, "helped": 50.0, "long": 30.0, "short": 10.0}.items()}
+             for name, seconds in {"reader": 90.0, "helped": 50.0, "on_demand": 40.0,
+                                   "long": 30.0, "short": 10.0}.items()}
     code, _, _, out = xdist_run(files, "-n", "1", times=times)
     assert code == pytest.ExitCode.OK, out
-    assert order.read_text().split() == ["test_long", "test_short", "test_reader", "test_helped"]
+    assert order.read_text().split() == ["test_on_demand", "test_long", "test_short", "test_reader", "test_helped"]
 
 
 SHARD_DRIVER = TABLE_DRIVER + """

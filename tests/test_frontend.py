@@ -16,7 +16,7 @@ from torch import nn
 import torch.nn.utils.parametrize as parametrize
 
 from tensor_engine.parameterization import coefficient_premises
-from tensor_engine import ADAM, MUON, SGD, format_table, Mono, Sphere, UnitInit, derive, derive_for, lint, parameterize
+from tensor_engine import ADAM, MUON, SGD, format_table, Mono, Sphere, derive, derive_for, lint, parameterize
 from tensor_engine import rule_memo
 from tensor_engine.exponents import ONE, mono_min
 from tensor_engine import init_law
@@ -550,10 +550,14 @@ def test_probe_reports_effective_positions_without_fitting_an_exponent():
     assert before.lr == Mono.of(width=-1)
 
 
-# rank "auto" reads the traced base counts (`calculus.read_rank`): batch x seq = 2 x 3 at the base below a base width
-# of 8 reads the use count (exactly), above one of 4 reads "full"
-@pytest.mark.parametrize(("widths", "rank"), [((8, 16), ExactRank(Mono.of(batch=1, seq=1))), ((4, 8), "full")])
-def test_frontend_sets_hard_parameter_uses_from_batch_and_positions(widths, rank):
+# rank "auto" (`calculus.read_rank`) of a traced parameter whose uses grow along batch and seq and its fans along
+# width: min(B T, n) on every ray, the fixed use count along width alone, the fans along batch or seq alone
+TRACED_RANK = ExactRank(mono_min((Mono.of(batch=1, seq=1), Mono.of(width=1))))
+
+
+# batch x seq = 2 x 3 uses at the base, at a base width above (8) or below (4) them: the same limit
+@pytest.mark.parametrize("widths", [(8, 16), (4, 8)])
+def test_frontend_sets_hard_parameter_uses_from_batch_and_positions(widths):
     class Projection(nn.Module):
         def __init__(self, width, batch, seq):
             super().__init__()
@@ -570,7 +574,7 @@ def test_frontend_sets_hard_parameter_uses_from_batch_and_positions(widths, rank
     assert op.attrs["uses"] == Mono.of(batch=1, seq=1)
     assert op.attrs["positions"] == Mono()
     geometry = param_geometry(traced.graph)["proj.weight"]
-    assert geometry.base_uses == 2 * 3 and Orthogonal(rank="auto").resolved(geometry).rank == rank
+    assert geometry.base_uses == 2 * 3 and Orthogonal(rank="auto").resolved(geometry).rank == TRACED_RANK
 
 
 def test_partial_feature_parameters_count_each_broadcast_feature_axis():
@@ -597,10 +601,10 @@ def test_partial_feature_parameters_count_each_broadcast_feature_axis():
         assert param_geometry(traced.graph)[name].uses == expected
 
 
-# 2 x 3 uses at the base: above a base width 4 reads "full", below one of 8 the use count
-@pytest.mark.parametrize(("widths", "rank"), [((4, 8), "full"), ((8, 16), ExactRank(Mono.of(batch=1, seq=1)))])
+# 2 x 3 uses at the base, at a base width below (4) or above (8) them: the same limit (`TRACED_RANK`)
+@pytest.mark.parametrize("widths", [(4, 8), (8, 16)])
 @pytest.mark.parametrize("batched", [False, True])
-def test_grouped_linear_hard_uses_follow_batch_and_positions(batched, widths, rank):
+def test_grouped_linear_hard_uses_follow_batch_and_positions(batched, widths):
     class Projection(nn.Module):
         def __init__(self, width, groups, batch, seq):
             super().__init__()
@@ -624,7 +628,7 @@ def test_grouped_linear_hard_uses_follow_batch_and_positions(batched, widths, ra
     assert op.attrs["uses"] == expected
     geometry = param_geometry(traced.graph)["weight"]
     assert geometry.uses == expected
-    assert geometry.base_uses == 2 * 3 and Orthogonal(rank="auto").resolved(geometry).rank == rank
+    assert geometry.base_uses == 2 * 3 and Orthogonal(rank="auto").resolved(geometry).rank == TRACED_RANK
 
 
 def test_traced_elementwise_parameter_owners_record_hard_uses():
@@ -1017,11 +1021,11 @@ def test_functional_layer_norm_and_position_selection_execute_exactly(selection)
     assert not derive(traced.graph).unresolved
 
 
-# the packed q, k, v projection's three uses of 2 x 3 at the base: above a base width 8 reads "full", below one of
-# 32 the use count; the output projection's one use count is below both
-@pytest.mark.parametrize(("widths", "packed"), [((8, 16), "full"), ((32, 64), ExactRank(Mono.of(batch=1, seq=1)))])
+# the packed q, k, v projection's three uses of 2 x 3 at the base and the output projection's one, at a base width
+# below (8) or above (32) the packed count: the same limit (`TRACED_RANK`)
+@pytest.mark.parametrize("widths", [(8, 16), (32, 64)])
 @pytest.mark.parametrize("batch_first", [False, True])
-def test_multihead_attention_need_weights_false(batch_first, widths, packed):
+def test_multihead_attention_need_weights_false(batch_first, widths):
     class Attention(nn.Module):
         def __init__(self, width, batch, seq):
             super().__init__()
@@ -1047,13 +1051,12 @@ def test_multihead_attention_need_weights_false(batch_first, widths, packed):
     attention_ops = [op for op in traced.graph.ops if op.kind in ("contract", "softmax", "attend")]
     assert [op.kind for op in attention_ops] == ["contract", "softmax", "attend"]
     assert all("position_count" not in op.attrs for op in attention_ops)
-    for name, uses, rank in (("attn.in_proj_weight", 3 * 2 * 3, packed),
-                             ("attn.out_proj.weight", 2 * 3, ExactRank(Mono.of(batch=1, seq=1)))):
+    for name, uses in (("attn.in_proj_weight", 3 * 2 * 3), ("attn.out_proj.weight", 2 * 3)):
         op = next(op for op in traced.graph.ops if op.param is not None and op.param.name == name)
         assert op.attrs["uses"] == Mono.of(batch=1, seq=1)
         assert op.attrs["positions"] == Mono()
         geometry = param_geometry(traced.graph)[name]
-        assert geometry.base_uses == uses and Orthogonal(rank="auto").resolved(geometry).rank == rank
+        assert geometry.base_uses == uses and Orthogonal(rank="auto").resolved(geometry).rank == TRACED_RANK
 
 
 @pytest.mark.parametrize("batch_first", [False, True])
@@ -2138,7 +2141,7 @@ def test_parameter_operations_are_classified_structurally(operation):
         assert traced.graph.fixed_inits == {"weight"}
         scales = derive_for(traced.graph, ADAM).params["weight"]
         assert scales.sigma == Mono() and scales.mu.le(Mono())      # init pinned, step capped
-        rules = parameterize(derive(traced.graph), ADAM, gauge=UnitInit())
+        rules = parameterize(derive(traced.graph), ADAM)
         rules["weight"] = replace(rules["weight"], multiplier=Mono.of(width=-1))
         with pytest.raises(FrontendError, match="value-changing map.*unit multiplier"):
             traced.apply_multipliers(ParameterOperation(64, operation), rules, {"width": 64})
@@ -3912,7 +3915,7 @@ SCENARIOS = {
 @pytest.mark.parametrize("setup", SETUPS)
 def test_setup_refuses_a_model_not_built_at_its_scale(setup, scenario):
     t = trace(MaybeUnused, lambda m: (torch.randn(4, 16),), (32, 64), {"x": "BF"})
-    rules = parameterize(derive(t.graph), ADAM, UnitInit())
+    rules = parameterize(derive(t.graph), ADAM)
     build, message, error = SCENARIOS[scenario]
     with pytest.raises(error, match=message):
         SETUPS[setup](t, build(), rules, {"width": 128})
@@ -3944,7 +3947,7 @@ class FrozenZeroBias(nn.Module):
 def test_setup_accepts_the_frozen_zero_the_trace_leaves_out(setup):
     t = trace(FrozenZeroBias, lambda m: (torch.randn(4, 16),), (32, 64), {"x": "BF"})
     assert "fc.bias" not in t.graph.params
-    rules = parameterize(derive(t.graph), ADAM, UnitInit())
+    rules = parameterize(derive(t.graph), ADAM)
     SETUPS[setup](t, FrozenZeroBias(128), rules, {"width": 128})
 
 
@@ -3952,7 +3955,7 @@ def test_setup_accepts_the_frozen_zero_the_trace_leaves_out(setup):
 def test_setup_compares_each_dim_not_the_entries(setup):
     """Linear(64, 64) holds as many entries as the traced (128, 32) weight needs at width 128, in other dims."""
     t = trace(TwoDims, lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
-    rules = parameterize(derive(t.graph), ADAM, UnitInit())
+    rules = parameterize(derive(t.graph), ADAM)
     SETUPS[setup](t, TwoDims(128), rules, {"width": 128})
     with pytest.raises(ValueError, match=re.escape("fc.weight: (64, 64) is not its shape at scale {'width': 128}")):
         SETUPS[setup](t, TwoDims(64, fan=64), rules, {"width": 128})
@@ -3963,7 +3966,7 @@ def test_setup_refuses_a_weight_stored_the_other_way_round(setup):
     """Orientation drives the optimizer's side and rows and the init's matrix view: the same dims swapped are another
     model."""
     t = trace(TwoDims, lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
-    rules = parameterize(derive(t.graph), ADAM, UnitInit())
+    rules = parameterize(derive(t.graph), ADAM)
     with pytest.raises(ValueError, match=re.escape("fc.weight: (32, 128) is not its shape at scale {'width': 128}")):
         SETUPS[setup](t, SwappedLinear(128), rules, {"width": 128})
 
@@ -3973,7 +3976,7 @@ def test_setup_accepts_a_hidden_width_the_builder_floors(setup):
     """int(8 * width / 3) is 266 at width 100 where round(800 / 3) is 267: either rounding of the exact size is the
     model, a size further away is not."""
     t = trace(FloorHidden, lambda m: (torch.randn(4, 16),), (48, 96), {"x": "BF"})
-    rules = parameterize(derive(t.graph), ADAM, UnitInit())
+    rules = parameterize(derive(t.graph), ADAM)
     for width in (64, 100, 130):
         SETUPS[setup](t, FloorHidden(width), rules, {"width": width})
     with pytest.raises(ValueError, match="is not its shape at scale"):
@@ -3994,7 +3997,7 @@ class ConvHidden(nn.Module):
 
 def _conv_trace():
     t = trace(ConvHidden, lambda m: (torch.randn(2, 3, 6, 6),), (48, 96), {"x": "BCHW"})
-    return t, parameterize(derive(t.graph), ADAM, UnitInit())
+    return t, parameterize(derive(t.graph), ADAM)
 
 
 @pytest.mark.parametrize("setup", SETUPS)
@@ -4037,7 +4040,7 @@ def test_setup_checks_grouped_convolution_channels_through_the_merged_storage(se
     that splits it is the scaling one. Storage of the right entry count split differently across the dims, (64, 2)
     where (128, 1) is built, is refused (a total-entry comparison accepted it)."""
     t = trace(GroupedConv, lambda m: (torch.randn(2, m.conv.in_channels, 6, 6),), (16, 32), {"x": "BCHW"})
-    rules = parameterize(derive(t.graph), ADAM, UnitInit())
+    rules = parameterize(derive(t.graph), ADAM)
     SETUPS[setup](t, GroupedConv(64), rules, {"width": 64})
     with pytest.raises(ValueError, match=re.escape("conv.weight: (128, 2, 3, 3) is not its shape at scale")):
         SETUPS[setup](t, GroupedConv(64, groups=32), rules, {"width": 64})
@@ -4064,7 +4067,7 @@ def test_setup_checks_a_scaling_dim_whose_base_size_is_one(setup):
     """The readout's stored (4, 1) at base: the 1 is the scaling block count, so (4, 4) at width 64 is its shape and
     (4, 8) is not."""
     t = trace(PerBlockReadout, lambda m: (torch.randn(2, 8),), (16, 32), {"x": "BF"})
-    rules = parameterize(derive(t.graph), ADAM, UnitInit())
+    rules = parameterize(derive(t.graph), ADAM)
     SETUPS[setup](t, PerBlockReadout(64), rules, {"width": 64})
     with pytest.raises(ValueError, match=re.escape("out.weight: (4, 8) is not its shape at scale")):
         SETUPS[setup](t, PerBlockReadout(64, blocks=8), rules, {"width": 64})
@@ -4075,7 +4078,7 @@ def test_codegen_accepts_a_hidden_width_the_builder_floors():
 
     t = trace(FloorHidden, lambda m: (torch.randn(4, 16),), (48, 96), {"x": "BF"})
     d = derive(t.graph)
-    rules = parameterize(d, ADAM, UnitInit())
+    rules = parameterize(d, ADAM)
     assert generate(t, FloorHidden(100), rules, {"width": 100}, 1e-3, 1e-8,
                     premises=coefficient_premises(d), numeric_scales=d.numeric_scales,
                     base_betas=(0.9, 0.99)).groups
@@ -4108,7 +4111,7 @@ def test_orthogonal_init_follows_the_size_the_model_was_built_with(width):
 @pytest.mark.parametrize("setup", SETUPS)
 def test_setup_refuses_a_stack_depth_other_than_its_scale(setup):
     t = trace(lambda w: GPT(w, n_layer=1), TOKENS, (32, 64), {"idx": "BT"}, stacks={"h": "depth"})
-    rules = parameterize(derive(t.graph), ADAM, UnitInit())
+    rules = parameterize(derive(t.graph), ADAM)
     with pytest.raises(ValueError, match="stack 'h' has 4 blocks, not depth = 2"):
         SETUPS[setup](t, GPT(32, n_layer=4), rules, {"width": 32, "depth": 2})
 
@@ -6357,11 +6360,11 @@ def test_frozen_zero_functional_linear_bias_does_not_detach_weight():
     trace(Linear, lambda _m: (torch.randn(2, 3, 4),), (4, 8), {"x": "BTF"})
 
 
-# 2 x 3 + 2 x 3 uses at the base: above a vocab 7 and base width 4 reads "full", below a vocab 32 and base width 16
-# the use count
-@pytest.mark.parametrize(("vocab", "widths", "rank"), [(7, (4, 8), "full"), (32, (16, 32), ExactRank(Mono.of(t=1)))])
+# 2 x 3 + 2 x 3 uses at the base growing along the ray, which fixes the fans (the vocab, the base width): the smaller
+# fixed fan is the limit's rank ("full"), at a vocab 7 below the base uses and a vocab 32 above them
+@pytest.mark.parametrize(("vocab", "widths"), [(7, (4, 8)), (32, (16, 32))])
 @pytest.mark.parametrize("embedding_first", [False, True])
-def test_functional_linear_and_embedding_tied_weight_execute_in_both_orders(embedding_first, vocab, widths, rank):
+def test_functional_linear_and_embedding_tied_weight_execute_in_both_orders(embedding_first, vocab, widths):
     class Tied(nn.Module):
         def __init__(self, width, seq, tokens):
             super().__init__()
@@ -6390,7 +6393,7 @@ def test_functional_linear_and_embedding_tied_weight_execute_in_both_orders(embe
     assert linear.attrs["positions"] == embedding.attrs["positions"] == Mono()
     projected = param_geometry(traced.graph.along({"seq": 1, "tokens": 1}))["weight"]
     assert projected.uses == Mono.of(t=1)
-    assert projected.base_uses == 12 and Orthogonal(rank="auto").resolved(projected).rank == rank
+    assert projected.base_uses == 12 and Orthogonal(rank="auto").resolved(projected).rank == "full"
 
 
 @pytest.mark.parametrize("groups", [1, 2])
@@ -6492,12 +6495,12 @@ def test_tensor_unfold_rejects_feature_axis_without_scaling_rule():
         trace(Windows, lambda _model: (torch.randn(2, 7, 3),), (4, 8), {"x": "BTF"}, check=True)
 
 
-# 2 x 2 x 3 output positions at the base: above a base width 4 the growing fan-out (below the fixed read fan-in
-# (4 / groups) x 3 x 3) is the rank exactly, below one of 32 and the read fan-in the use count
-@pytest.mark.parametrize(("widths", "rank"), [((4, 8), ExactRank(Mono.of(width=1))),
-                                              ((32, 64), ExactRank(Mono.of(batch=1, spatial_a=1, spatial_b=1)))])
+# 2 x 2 x 3 output positions at the base, growing along batch and space, the fan-out along width, below the fixed
+# read fan-in (4 / groups) x 3 x 3: r is fixed on every ray, the uses along width alone (not "full"), at a base width
+# below (4) or above (32) them
+@pytest.mark.parametrize("widths", [(4, 8), (32, 64)])
 @pytest.mark.parametrize("groups", [1, 2])
-def test_conv2d_hard_uses_follow_strided_output_positions(groups, widths, rank):
+def test_conv2d_hard_uses_follow_strided_output_positions(groups, widths):
     class Convolution(nn.Module):
         def __init__(self, width, batch, spatial_a, spatial_b):
             super().__init__()
@@ -6517,7 +6520,7 @@ def test_conv2d_hard_uses_follow_strided_output_positions(groups, widths, rank):
     assert op.attrs["uses"] == Mono.of(batch=1, spatial_a=1, spatial_b=1)
     assert op.attrs["positions"] == Mono()
     geometry = param_geometry(traced.graph)["conv.weight"]
-    assert geometry.base_uses == 12 and Orthogonal(rank="auto").resolved(geometry).rank == rank
+    assert geometry.base_uses == 12 and Orthogonal(rank="auto").resolved(geometry).rank == ExactRank(ONE)
 
 
 @pytest.mark.parametrize("padding_mode", ["reflect", "replicate", "circular"])
@@ -9939,9 +9942,11 @@ class _Hidden(nn.Module):
         return self.out(torch.relu(self.hidden(torch.relu(self.inp(x)))))
 
 
-@pytest.mark.parametrize(("batch", "seq", "rank"), [(1, 1, ExactRank(ONE)), (2, 8, ExactRank(ONE)), (8, 16, "full")])
-def test_traced_example_shape_sets_hyperp_hidden_lr_through_the_declared_uses(batch, seq, rank):
-    """With default momentum, HyperP reads a fixed or full rank from the trace and matches that regime's hidden lr."""
+@pytest.mark.parametrize(("batch", "seq"), [(1, 1), (2, 8), (8, 16)])
+def test_traced_example_shape_sets_hyperp_hidden_lr_through_the_declared_uses(batch, seq):
+    """With default momentum, HyperP reads the fixed traced use count as the limit's rank, below or above (8 x 16) the
+    base width, and matches that regime's hidden lr."""
+    rank = ExactRank(ONE)
     import copy
     from tensor_engine.assumptions import Structure
     from tensor_engine.calculus import CAPPED_RANK_GRADIENT, LAG_LIFT, RANK_ONE_GRADIENT, RANK_READING, Assignment

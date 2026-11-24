@@ -55,6 +55,58 @@ Levels, after a sidechat's estimate; the first three level-2 claims took an agen
   training (gradients reuse W^T); that is where the engine's alignment assumptions live.
 - **L4:** the Tensor Programs Master Theorem (limits). Partial (round 3): see the L4 sections.
 
+## Credit order (O6)
+
+The uncredited claims the emitted coefficients read most (`Rule.verification`; `python -m
+tools.formalization_map --credit-order --update`): a claim's share of a model's coefficients that read it, averaged
+over the derivation-grid graphs (their goldens) and over the release models, the release models weighted 3:1. Every
+coefficient is charged with every claim its derivation reads (no narrowing is proved), so a share is the fraction of
+the models whose derivation reads the claim. Credit them in this order, each tied to the shipped rule.
+
+<!-- BEGIN CREDIT ORDER (python -m tools.formalization_map --credit-order --update) -->
+
+| # | claim | bridge | release share | grid share |
+|---:|---|---|---:|---:|
+| 1 | `linear_backward_random` | undeclared | 1.00 | 1.00 |
+| 2 | `linear_init_forward` | conditional | 1.00 | 1.00 |
+| 3 | `weight_decay_equilibrium` | undeclared | 1.00 | 0.97 |
+| 4 | `linear_lookup` | undeclared | 1.00 | 0.96 |
+| 5 | `linear_lookup_rows` | undeclared | 1.00 | 0.96 |
+| 6 | `propagation_split` | conditional | 1.00 | 0.93 |
+| 7 | `act_backward` | one-sided | 1.00 | 0.87 |
+| 8 | `act_lipschitz` | one-sided | 1.00 | 0.87 |
+| 9 | `equicorrelated_sum` | undeclared | 1.00 | 0.78 |
+| 10 | `rms_norm_backward` | undeclared | 1.00 | 0.78 |
+| 11 | `rms_norm_output` | undeclared | 1.00 | 0.78 |
+| 12 | `adam_damping` | undeclared | 1.00 | 0.75 |
+| 13 | `adam_step_bound` | conditional | 1.00 | 0.75 |
+| 14 | `act_bounded_forward` | one-sided | 1.00 | 0.74 |
+| 15 | `gain_param_gradient` | conditional | 1.00 | 0.70 |
+| 16 | `mul_delta` | conditional | 1.00 | 0.70 |
+| 17 | `attend_backward_probs` | conditional | 1.00 | 0.61 |
+| 18 | `attend_backward_values` | conditional | 1.00 | 0.61 |
+| 19 | `attend_mean_plus_noise` | undeclared | 1.00 | 0.61 |
+| 20 | `contract_backward_keys` | conditional | 1.00 | 0.61 |
+| 21 | `contract_backward_queries` | conditional | 1.00 | 0.61 |
+| 22 | `contract_init_forward` | conditional | 1.00 | 0.61 |
+| 23 | `reshape_backward_scatter` | undeclared | 1.00 | 0.61 |
+| 24 | `reshape_forward` | undeclared | 1.00 | 0.61 |
+| 25 | `sign_update_coherence` | undeclared | 1.00 | 0.60 |
+| 26 | `add_forward` | undeclared | 1.00 | 0.57 |
+| 27 | `mul_backward` | undeclared | 1.00 | 0.22 |
+| 28 | `mul_forward` | undeclared | 1.00 | 0.22 |
+| 29 | `broadcast_backward_sum` | undeclared | 1.00 | 0.17 |
+| 30 | `expand_forward` | undeclared | 1.00 | 0.00 |
+
+Release models, coefficients per level (Adam; conformance-failed from the listed misses only):
+
+- **llama dense**: 0 proved, 0 derived, 273 stated, 0 conformance-failed, 0 undetermined
+- **llama gdn**: 0 proved, 0 derived, 420 stated, 0 conformance-failed, 0 undetermined
+- **llama kda**: 0 proved, 0 derived, 441 stated, 0 conformance-failed, 0 undetermined
+- **deepseek_v41**: 0 proved, 0 derived, 565 stated, 0 conformance-failed, 0 undetermined
+
+<!-- END CREDIT ORDER -->
+
 ## Infrastructure
 - [x] Single-source claims, generated statements, freshness / sorry test (`test_claims.py`)
 - [x] Negative control: changing a coefficient breaks the proof
@@ -1740,6 +1792,17 @@ T1 (pre-norm relu-MLP stack, `tests/models.py: prenorm_mlp_stack`):
   - `prenorm_adam_trained_alpha_half_sym`: the α = ½ trained theorem with HDEPTH / HORTH replaced by `PNMeas` and `BSym`;
   - `prenorm_trained_nonvacuous_history_half`: a nonzero deterministic Adam history (frozen gradient 1); the only nonzero witness of the `*_half_sym`
     theorems;
+  - HDEPTH is additive (`PNHDepth`, P137 §5): k² E[1_E ms Σ_(l<j) db_l,P] ≤ κ k² Σ E[1_E ms db_l,P] + R, R ≥ 0, R = O(1); ratio witnesses
+    via `PNHDepth.of_ratio`. `hdepth_of_flow` (`Proofs/TrainedDeep/{Sewing,Flow}.lean`, P137 (5), (8)) gives it with κ = 0 for ANY history
+    with the α = ½ gains (`Gs`), reduced to the init maps' dyadic Hölder bound (7) (`InitHolder`) with a constant K of bounded twelfth
+    moment (`PNInitHolder`); `prenorm_trained_half_flow` is the α = ½ trained theorem under it;
+  - `prenorm_adam_trained_alpha_half_gauss` (`Proofs/TrainedDeep/{GaussShift,BallHolder,InitLaw,InitStep,InitHolderGauss,HorthGauss}.lean`):
+    `PNInitHolder` from the blocks' joint iid Gaussian law (`pnInitHolder_of_blockLaw`, ε > 0, k² L, m/n, n (kf sd)² = O(1))
+    and HORTH from the flip of each block's last init matrix on the joint init law (`horth_of_gauss`), so the α = ½
+    trained theorem and HDEPTH (`PNHDepth`, κ = 0) hold for ANY Adam history, assuming only `PNBase0`, the joint
+    Gaussian init law independent of the input (`PNJointInitLaw`) and measurability; exponents only (constant: see the claim).
+    `prenorm_trained_nonvacuous_history_half_gauss` (`Witness7.lean`): a draw-dependent frozen-gradient history with no
+    block's sign symmetry (`drawNet_not_bsym`);
 - [x] New area `TrainedStack` (22 claims; `Proofs/TrainedStack/{Muon,CoreC,Witness,Gain,GainThm,WitnessGain,SubStack,SubWitness,PairStack,AttnOps,AttnSub,AttnQK,MlpSub,AttnNet,TfNet,TfGauss,TfWitness,HalfStack,HalfSym,HalfTf,HalfWitness}.lean`):
   - Muon: `muon_step_opbound`, `prenorm_muon_trained_alpha_one` (any matrices d), `prenorm_muon_trained_alpha_half_sym`,
     `prenorm_muon_trained_nonvacuous` (a nonzero frozen-gradient Muon history, `Witness.lean` `Hist.muon`); `gs_of_muon` supplies `Gs` from a Muon history;

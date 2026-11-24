@@ -25,19 +25,15 @@ import torch
 
 from tensor_engine import torch_ops
 from tensor_engine.activations import ACTIVATIONS, key
-from tests.lean_runner import TOL, executed_activations, floats, requires_lean, runner
+from tests.lean_runner import TOL, executed_activations, floats, lean, requires_lean
 from tests.lean_runner import check as _check
 from tests.lean_runner import randn as _randn
 
 pytestmark = requires_lean
+PRIMCHECK = "primcheck_elementwise"
 
 EPS = 1e-12      # torch_ops.normalized_residual's default
 FNS = ["relu", "tanh", "sigmoid", "silu", "gelu"]
-
-
-@pytest.fixture(scope="module")
-def lean():
-    return runner("primcheck_elementwise")
 
 
 def _inputs(gen):

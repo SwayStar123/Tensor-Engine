@@ -1,6 +1,7 @@
 """The Tensor Programs limit calculator (`tensor_engine.tp`): its machinery against explicit finite
 computations, its limit against finite-width training, and its verdicts on the engine's exponents."""
 import copy
+from collections import Counter
 import functools
 import inspect
 import math
@@ -25,9 +26,10 @@ from tensor_engine.tp.limits import ORTHOGONAL
 from tensor_engine.tp.nulltest import Resolution
 from tensor_engine.tp.finite import finite_trace, rms
 from tensor_engine.tp.gaussian import GaussianMatrix
-from tensor_engine.tp.program import LimitModel, LogitsGrow
+from tensor_engine.tp.program import LimitModel, LogitsGrow, LookupInput
 from tensor_engine.tp.series import Scalar, Series
 from tensor_engine.tp.series import WINDOW
+from tensor_engine.tp.tape import Node
 from tensor_engine.tp.updates import (REACH, adam_direction, muon_core, newton_schulz_core, polar_core, sum_power,
                                       take_unreached)
 
@@ -40,6 +42,104 @@ from .tp_models import (attention_graph, attention_growing_heads_and_dim, dense_
 MLP_BASE = {"in": 8, "hidden": 16, "out": 8}
 TOKENS, TARGETS = torch.tensor([[0], [3], [5], [6]]), torch.tensor([[1], [2], [4], [7]])
 TF_BASE = {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
+
+
+def _init_draws(monkeypatch, patches=()):
+    """The (parameter name, sign symmetric by its declared law) of every init draw of a `deep_transformer` limit, and
+    the model; ``patches`` are (primitive class, replacement init) pairs."""
+    from tensor_engine.primitives import of
+    from tensor_engine.primitives.base import sign_symmetric_draw
+    g = deep_transformer()
+    d = derive_for(g, ADAM, init_independent_of=("depth",))
+    calls = []
+    draw = LimitModel._draw
+
+    def recorded(self, op, shape, scale, seed):
+        calls.append((op.param.name, sign_symmetric_draw(op), type(of(op))))
+        return draw(self, op, shape, scale, seed)
+    monkeypatch.setattr(LimitModel, "_draw", recorded)
+    for cls, init in patches:
+        monkeypatch.setattr(cls, "init", init)
+    model = LimitModel(g, d, parameterize(d, ADAM), ADAM, TF_BASE, {"stream": 1}, virtual=8)
+    return calls, model
+
+
+def test_each_init_is_drawn_once_and_is_a_parity_source_exactly_where_its_declared_law_is_random(monkeypatch):
+    """`LimitModel._init` draws each parameter once (a vocabulary-sized table is not held twice); it is a parity source
+    exactly where its declared law is a sign symmetric draw (`sign_symmetric_draw`), else deterministic."""
+    calls, model = _init_draws(monkeypatch)
+    counts = Counter(name for name, _, _ in calls)
+    assert sorted(counts) == sorted(k.rsplit("__", 1)[0] for k, p in model.params.items() if isinstance(p, Node))
+    assert set(counts.values()) == {1}
+    assert {random for _, random, _ in calls} == {True, False}
+    assert all((f"{name}__0" in model.layout.sources) == random for name, random, _ in calls), calls
+
+
+def test_an_init_that_consumes_rng_but_declares_a_constant_start_is_not_a_parity_source(monkeypatch):
+    """A constant-param primitive whose initializer consumes the seeded stream and returns ones stays deterministic: the
+    start is decided by the declared law, not by RNG consumption."""
+    from tensor_engine.primitives import of
+    cls = next(type(of(op)) for op in deep_transformer().ops if op.param is not None and of(op).constant_param)
+    calls, model = _init_draws(monkeypatch, [(cls, lambda self, op, shape, scale, ctx: (torch.randn(shape), torch.ones(shape))[1] * scale)])
+    constant = {name for name, _, c in calls if c is cls}
+    assert constant and all(not random for name, random, _ in calls if name in constant)
+    assert Counter(name for name, _, _ in calls)[next(iter(constant))] == 1
+    assert not any(f"{name}__0" in model.layout.sources for name in constant)
+
+
+def test_an_init_on_another_generator_is_drawn_once_and_is_random_by_its_declared_law(monkeypatch):
+    """A random initializer that draws from its own generator (leaving the seeded stream alone) is a parity source,
+    drawn once."""
+    from tensor_engine.primitives import of
+    cls = next(type(of(op)) for op in deep_transformer().ops if op.param is not None and not of(op).constant_param)
+    other = torch.Generator().manual_seed(7)
+    calls, model = _init_draws(monkeypatch, [(cls, lambda self, op, shape, scale, ctx: torch.randn(shape, generator=other) * scale)])
+    own = [name for name, _, c in calls if c is cls]
+    counts = Counter(name for name, _, _ in calls)
+    assert own and all(counts[name] == 1 for name in own)
+    assert all(f"{name}__0" in model.layout.sources for name in own)
+
+
+@pytest.mark.parametrize("transpose", [False, True])
+def test_a_lookup_gathers_the_one_hot_products_rows(transpose):
+    """`torch_ops.lookup` is `torch_ops.linear` of the one-hot ids, bit for bit (each row sums one product); its weight
+    gradient equals the one-hot product's up to summation order."""
+    ids = torch.randint(0, 7, (3, 5), generator=torch.Generator().manual_seed(0))
+    w = torch.randn((7, 2, 3) if transpose else (2, 3, 7), dtype=torch.float64, requires_grad=True)
+    one_hot = torch.nn.functional.one_hot(ids, 7).double()
+    dense = torch_ops.linear(one_hot, w, 1 if transpose else 2, 2 if transpose else 1, 0.5, transpose=transpose)
+    gathered = torch_ops.lookup(ids, w, 1 if transpose else 2, 0.5, transpose=transpose)
+    assert torch.equal(gathered, dense)
+    g = torch.randn(dense.shape, dtype=torch.float64)
+    torch.testing.assert_close(torch.autograd.grad(gathered, w, g)[0], torch.autograd.grad(dense, w, g)[0],
+                               rtol=1e-14, atol=0)
+
+
+def test_the_limit_holds_a_lookup_input_as_ids_and_runs_as_on_its_one_hot(monkeypatch):
+    """A one-hot input read only by linear lookups is held as its ids (`LookupInput`, no vocabulary-wide array): every
+    value and tensor gradient equals the run on its dense one-hot bit for bit, each update to summation order. The
+    dense run alone records the input's own gradient (data: never compared)."""
+    g = deep_transformer()
+    d = derive_for(g, ADAM, init_independent_of=("depth",))
+    tokens, targets = (torch.randint(0, 16, (2, 6), generator=torch.Generator().manual_seed(s)) for s in (0, 1))
+
+    def run():
+        model = LimitModel(g, d, parameterize(d, ADAM), ADAM, TF_BASE, {"stream": 1}, virtual=8)
+        return model, model.train(tokens, targets, 2)
+    gathered_model, gathered = run()
+    assert isinstance(gathered_model.values[("tokens", 0)], LookupInput)
+    monkeypatch.setattr(LimitModel, "_gathered", lambda self, t: False)
+    dense_model, dense = run()
+    assert not isinstance(dense_model.values[("tokens", 0)], LookupInput)
+    for a, b, dense_only in [*((a, b, set()) for a, b in zip(gathered.values, dense.values)),
+                             *((a, b, {("tokens", 0)}) for a, b in zip(gathered.grads, dense.grads))]:
+        assert a.keys() == b.keys() - dense_only
+        for key, series in a.items():
+            assert series.terms.keys() == b[key].terms.keys(), key
+            assert all(torch.equal(t.coef, b[key].terms[e].coef) for e, t in series.terms.items()), key
+    for a, b in zip(gathered.updates, dense.updates):
+        assert a.keys() == b.keys()
+        assert all(a[k][0] == b[k][0] and a[k][1] == pytest.approx(b[k][1], rel=1e-12) for k in a)
 
 
 def test_fast_zero_tangents_keeps_values_shapes_and_the_reference_kernel():
@@ -1065,7 +1165,7 @@ def test_grouped_radial_sum_counts_the_particles_of_one_group():
     from tensor_engine.primitives import of
     from tensor_engine.primitives.norm import radial_share
     from tensor_engine.tp.nulltest import Resolution
-    from tensor_engine.tp.tape import Layout, Node, Tape
+    from tensor_engine.tp.tape import Layout, Tape
 
     graph = Graph()
     width = graph.dim("width", width=1)
@@ -1282,17 +1382,13 @@ def test_executed_and_clamped_norm_training_matches_finite_width(variant, opt):
     cmp = limit_vs_finite(graph, opt, {"in": 4, "width": 8, "out": 3}, tokens, targets, 1, inputs=inputs,
                           ratios=(16, 64), virtual=32, limit_seeds=12, finite_seeds=16, gradients=True)
     names = {"norm", "W_in", "grad norm", "grad W_in"}
-    # a statistic over batch and position slots has no vanishing order derived (`norm._tail_guard`): here its rows
-    # span the 4 input features, order 4, so E ||x||^-4 (the gradient's particle estimate's variance) diverges and the
-    # gradient through it is refused, its forward value kept
-    refused = variant == "batch_positions"
-    tail = [r for r in cmp.refusals if "the gradient through it" in r]
-    assert [r.startswith("norm@0: its input W_in: no vanishing order is derived") for r in tail] == [True] * refused
+    # a statistic over batch and position slots has no vanishing order derived, but the limit keeps its eps, which
+    # bounds every derivative (`norm._tail_guard`, `FIXED_EPS_PARTICLES`): the gradient through it is never refused
+    assert not [r for r in cmp.refusals if "the gradient through it" in r], cmp.refusals
     for ratio in cmp.ratios:
         errors = cmp.errors(ratio, names, floor=0)
         checked = {(step, key[0]) for (step, key), *_ in errors}
-        assert {(0, "norm")} | (set() if refused else {(0, "grad W_in"), (1, "W_in")}) <= checked
-        assert not refused or not checked & {(0, "grad W_in"), (1, "W_in")}
+        assert {(0, "norm"), (0, "grad W_in"), (1, "W_in")} <= checked
         # every other row the comparison holds is one the limit left unresolved: its leading term is nonzero but a
         # lower order is not yet small at this ratio (Adam and Muon steps leave the clamped readout below its leading
         # order within the window), not a row missing or exactly zero

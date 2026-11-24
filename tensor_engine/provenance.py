@@ -264,14 +264,15 @@ def product_coherence(operands, lineages, parities, axes, out) -> tuple[tuple[bo
                                                                        frozenset, tuple[bool, ...]]:
     """Per summed axis of a sum of the ``operands``' products (``axes``: (dim, axis) pairs in the one layout of their
     ``lineages``, `attr_axes`), whether it is read coherent: CLT only where the product (``parities``: the operands'
-    `summed_parity`, the second's sources `apart` from the first renamed, `apart_read`) stays odd under a source no two
-    terms differing along the axis read one entry of. Dropped along an axis: the sources read one entry of at two such
-    terms (`lineage.repeated_along`), but not through reads diluted over at least all the terms (`lineage.diluted`: they
-    add at most the CLT size; the oddness is then read with those diluted factors held fixed); those no lineage reads (a
-    Gaussian product reads its input only through its Gram); every key of an operand whose lineage reads such a shared
-    source its own parity omits (its oddness may rest on a joint flip with it, `Bias.init_parity`). Returns per axis
-    whether it is coherent, the sources shared along it and whether it is read CLT only through a dilution
-    (`DILUTED_READS`), and the unread sources."""
+    `summed_parity`, the second's sources `apart` from the first renamed, `apart_read`) stays odd under a source each
+    term shares entries with boundedly many others of. Dropped along an axis: the sources read one entry of at two such
+    terms (`lineage.repeated_along`), but not those read at boundedly many (`lineage.bounded_along`: a term's flip block
+    meets a bounded number of others, so the sum stays CLT) or through reads diluted over at least all the terms
+    (`lineage.diluted`: they add at most the CLT size; the oddness is then read with those diluted factors held fixed);
+    those no lineage reads (a Gaussian product reads its input only through its Gram); every key of an operand whose
+    lineage reads such a shared source its own parity omits (its oddness may rest on a joint flip with it,
+    `Bias.init_parity`). Returns per axis whether it is coherent, the sources shared along it and whether it is read CLT
+    only through a dilution (`DILUTED_READS`), and the unread sources."""
     read = lineage.merged(lineages)
 
     def name(key):          # an `apart` key the lineage does not rename reads the source's entries
@@ -286,7 +287,7 @@ def product_coherence(operands, lineages, parities, axes, out) -> tuple[tuple[bo
 
     def shared_along(terms, factors, d, axis):
         """The sources ``terms`` shares along ``d``, and whether the product of ``factors`` is coherent along it."""
-        shared = frozenset(lineage.repeated_along(terms, axis, d.extent, free))
+        shared = frozenset(lineage.repeated_along(terms, axis, d.extent, free)) - lineage.bounded_along(terms, axis)
         dropped = shared | unread
         kept = [par_generic(p) if quiet & shared else {k: v for k, v in p.items() if name(k) not in dropped}
                 for p, quiet in zip(factors, silent)]
@@ -2113,15 +2114,19 @@ def _trained_after(graph: Graph, site) -> bool:
 
 def read_out(graph: Graph, t: Tensor, reach: set[str], separators: set[str]) -> bool:
     """Whether ``t`` reads the copies (the tensors ``reach``) only through readouts, and the copies' separating weights
-    (``separators``) only through the copies: it is of fixed size, and the output of a weight matrix summing over a
-    growing input dim (any weight, its input coherent with it or not, a separator too: their Stein term through it
-    carries the weight's variance), or of an op (a position-wise map, a norm over the
-    fixed outputs) whose inputs the copies reach are all such and whose other inputs read no separator."""
+    (``separators``) only through the copies: it is of fixed size, and the output of a weight matrix with an init part
+    summing over a growing input dim (its input coherent with it or not, a separator too: their Stein term through it
+    carries the weight's variance, a pretrained one's read as a random one's; a zero or constant init has none, a zero
+    one being the updates built from the copies; the zero set is the enclosing scope's, `zero_at_init`), or of an op
+    (a position-wise map, a norm over the fixed outputs) whose inputs the copies reach are all such and whose other
+    inputs read no separator."""
+    from .primitives import differs_at_init
     producer, out = t.producer, init_provenance(graph)
     if producer is None or any(d.size.powers for d in t.dims):
         return False                    # a growing dim (features, or batch / sequence) is no fixed output
     if producer.param is not None and producer.param.is_matrix:
-        return any(d.size.powers for d in producer.inputs[0].dims if d not in t.dims)
+        return (differs_at_init(producer) and not zero_at_init(producer.param)
+                and any(d.size.powers for d in producer.inputs[0].dims if d not in t.dims))
     ins = [x for x in producer.inputs if x.name in reach]
     return bool(ins) and all(read_out(graph, x, reach, separators) for x in ins) and not any(
         separators & {k.removesuffix(OWN) for k in (*out.parity[x.name], *out.lineage[x.name])}

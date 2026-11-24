@@ -82,12 +82,13 @@ class Propagation:
 class ExactRank:
     """The exponent of a flat update's counted rank r, after any minima with the fans. A zero exponent leaves its
     base value unspecified. ``read`` marks a graph reading (`calculus.read_rank`), which may shrink until its crossing
-    at one term per step. The flag is excluded from equality."""
-    r: Mono
+    at one term per step and is an envelope where different terms are the smallest along different axes. The flag is
+    excluded from equality."""
+    r: Mono | Envelope
     read: bool = field(default=False, init=False, compare=False)
 
     @classmethod
-    def reading(cls, r: Mono) -> "ExactRank":
+    def reading(cls, r: Mono | Envelope) -> "ExactRank":
         rank = cls(r)
         object.__setattr__(rank, "read", True)
         return rank
@@ -906,8 +907,17 @@ DEPTH_COHERENCE = Stated(
     "depth coherence policy",
     "Untied PROP is read independently over depth: assumes a depth-uniform init-map prefix bound (HDEPTH) and each "
     "block's branch orthogonal to its incoming stream at init (HORTH); a sign-flip symmetric init map given history "
-    "gives both. The changes the blocks' updates build are summed as `trained depth coherence` states.",
-    special_cases=("prenorm_hdepth_from_symmetry", "prenorm_transformer_alpha_half_sym_prefix"),
+    "gives both. For the gain-free pre-norm ReLU MLP, HDEPTH also follows for any history with the alpha = 1/2 "
+    "gains and a bounded input from an init-only dyadic Hoelder bound of the blocks' init maps with a constant of "
+    "bounded twelfth moment (`hdepth_of_flow`); that init-only bound holds at jointly iid Gaussian block init with "
+    "eps > 0, k^2 L, m/n and n (kf sd)^2 = O(1), and HORTH holds at jointly iid Gaussian init independent of the "
+    "input (`prenorm_adam_trained_alpha_half_gauss`, which derives both): there only the `PNBase0` premises (an input "
+    "bounded at every draw, a fixed number of Adam steps), the joint Gaussian init law and measurability remain; the "
+    "event holds with probability -> 1 only where L (9 e^-8)^(n + m) -> 0; upper bounds, exponents only (constant "
+    "e^(O(1/eps)), growing with the step count). The changes the blocks' updates build are summed as `trained "
+    "depth coherence` states.",
+    special_cases=("prenorm_hdepth_from_symmetry", "prenorm_transformer_alpha_half_sym_prefix",
+                   "prenorm_adam_trained_alpha_half_gauss"),
 )
 
 TRAINED_DEPTH_COHERENCE = Stated(
@@ -925,6 +935,21 @@ ASSERTED_DEPTH_COHERENCE = Stated(
     "The user asserts the blocks' update-built changes add over depth as `Assumptions.depth_coherence` reads them "
     "(independent, or a Gram ratio ~ L^-beta: L of them add as L^(1 - beta/2)) in place of `trained depth "
     "coherence`; the coherent sum's proven upper bound no longer covers the reading.")
+
+BUILT_READ_COHERENCE = Stated(
+    "built read coherence",
+    "a tensor every block reads into a per-block gate zero at init (through no random parameter) gets from each block "
+    "the gate's grown part acting on its gradient, a self-product of what the gate's updates read with coefficient "
+    "<phi(g_t), g> > 0 (backward alignment): it adds over depth as the trained reads do (L under aligned depth "
+    "coherence, not sqrt L), at the init scale too",
+)
+
+RANDOM_READER_CLT = Stated(
+    "random reader before a zero gate",
+    "a tensor every block reads into a zero gate past a random parameter keeps the CLT depth reading at init (sqrt L), "
+    "not derived: the self-product's common part (e.g. W^T W c ~ c) may make it coherent as L grows, and eps sized at "
+    "it then reads up to L^-1/2 low (it damps no step, but does not transfer)",
+)
 
 GROWN_MAP_ATTAINMENT = Stated(
     "grown-map attainment",
@@ -1027,10 +1052,11 @@ CROSS_ENTROPY_SHIFT = Stated(
 LOSS_INVARIANT_PARAMETER = Stated(
     "loss-invariant parameter",
     "The gradient is identically zero wherever defined (`onset.invariant_params`: a key bias before a softmax, a "
-    "one-entry gain before a normaliser, a router before normalised top-1 weights: there only locally, a finite move "
-    "re-selects), up to rounding, so the parameter is not stepped (no lr, eps, decay or beta "
-    "clocks; one zero at init stays zero, its op dropped): decay would shrink it, and a scale-invariant step would "
-    "make the rounding residue full-size (`exact cancellation`).")
+    "shift the same at every position reaching a per-feature centring over batch / positions (BatchNorm), a one-entry "
+    "gain before a normaliser, a router before normalised top-1 weights: there only locally, a finite move "
+    "re-selects), up to rounding, so the parameter is not stepped (no lr, eps, decay or beta clocks; one zero at init "
+    "stays zero, its op dropped): decay would shrink it, and a scale-invariant step would make the rounding residue "
+    "full-size (`exact cancellation`).")
 
 GAUSSIAN_GATE_SEEDS = Stated(
     "Gaussian gate seeds",
@@ -1062,6 +1088,14 @@ UNREACHED_PARAMETER = Stated(
     "unreached parameter",
     "No loss or returned tensor is computed from this parameter: no gradient, no rule. It is left out of the "
     "optimizer, gets no multiplier and keeps the module's own init.")
+
+UNIT_BASE_RATIOS = Stated(
+    "unit base ratios",
+    "Executed as unit scaling (`UnitInit`): stored entries start at unit scale (the module's own init std is not "
+    "read), each use's forward multiplier carries its base gain a (`Primitive.base_gain`) and unit scaling's op "
+    "constants (computed at one sequence length and init law, and fixed there), and one base lr, eps and weight "
+    "decay serve every group. Against the muP rendering this fixes the k - 1 per-group base ratios (a group's lr in "
+    "effective-weight units proportional to a, its eps to 1 / a): a choice of O(1) constants, not derived.")
 
 EXACT_COPIES = Stated(
     "bitwise copies",
@@ -1725,19 +1759,31 @@ NORM_EPS_DOMINANCE = Stated(
 # The TP limit's reading of a normaliser over a fixed statistic (`norm._tail_guard`): d > 4 is checked, this is the rest
 NORMALISER_TAIL = Stated(
     "normaliser input tail",
-    "in the width limit a normaliser over a fixed statistic of d free entries (eps negligible) reads its input law near "
-    "0: a bounded density there is assumed, not checked from the particles, so its leading gradient's mean square "
+    "a normaliser over a fixed statistic of d free entries with no eps in the width limit (eps is zero or the "
+    "statistic outgrows it) reads its input law near 0: a bounded density there is assumed, not checked from the "
+    "particles, so its leading gradient's mean square "
     "(E ||x||^-2) and that mean square's particle estimate (variance E ||x||^-4) are finite at the checked d > 4 (d > 8 "
     "under a step linear in the gradient, whose b reads that gradient twice); a lower order's order-k derivative term "
     "needs d > 2k for its mean square and d > 4k for its estimate, unchecked.")
+# `norm._tail_guard` where the limit keeps eps (a statistic of width order 0) and the input's order is at most the threshold
+FIXED_EPS_PARTICLES = Stated(
+    "fixed-eps particles",
+    "a normaliser over a fixed statistic whose rows are particles, at width order 0, keeps its executed eps in the "
+    "limit: eps bounds its derivatives (||DF|| <= eps^-1/2), so the pulled-back gradient's moments "
+    "are finite; where its input's vanishing order is at most 4 (8 under a step linear in the gradient) or underived "
+    "they are bounded only by eps^-p E A^p / (E Z)^p (Z the particle statistic, A its producer tangents' envelope). Its "
+    "particle error is read as the replicas' t-interval plus the `kappa particle bias` bound, uncertified at the run's "
+    "N, screened (not certified) by `kappa._doubling`: the paired replicas' particle variance must halve per doubling "
+    "of V. Not derived.")
 
 # `DeltaRule.radial_inputs`: which delta-rule positions may be degenerate, and why some inputs stay readable there
 DELTA_RULE_ROWS = Stated(
     "delta-rule output rows",
     "the delta rule's output at position t, o_t = V_t w with w_s = beta_s q_t . P(t, s) k_s, vanishes with order at "
     "least min(t + 1, dk, dv) (bounded densities of the query, key and value rows near the zero set), the value matrix "
-    "V_t of t + 1 <= dv rows is injective almost surely and the decay is bounded away from 0: so on the positions of "
-    "order at most the normaliser's threshold a change of v or of a per-head decay moves o_t by O(|o_t|).")
+    "V_t of t + 1 <= dv rows is injective almost surely with finite conditioning moments (E sigma_min(V_t)^-p), the "
+    "decay is bounded away from 0 and beta has finite inverse moments: so on the positions of order at most the "
+    "normaliser's threshold a change of v, of a per-head decay or of beta (with erasure too) moves o_t by O(|o_t|).")
 
 FIXED_NORM_GROUP_ENTRIES = Stated(
     "fixed norm group entries",

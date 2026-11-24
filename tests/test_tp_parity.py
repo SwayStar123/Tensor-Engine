@@ -1166,9 +1166,10 @@ def test_slice_parts_share_the_init_and_merge_as_their_masked_copies():
     assert all(isinstance(c, SliceView) and c.slices.value is value for c, _ in views)
     assert all(torch.equal(v + 0, c) for (v, _), (c, _) in zip(views, copies))
     weak = (torch.full((9, 5), 1e-3, dtype=torch.float64), Parity(), Families())
-    for parts in ([(c, p, Families()) for c, p in views], [(c, p, Families()) for c, p in copies]):
-        leaf = Term.of(parts, bound=len(parts))
-        assert torch.equal(leaf.coef, value) and leaf.coef.data_ptr() != value.data_ptr()    # a copy, not the init
+    leaves = [Term.of(parts, bound=len(parts)) for parts in ([(c, p, Families()) for c, p in views],
+                                                             [(c, p, Families()) for c, p in copies])]
+    assert all(torch.equal(leaf.coef, value) for leaf in leaves)
+    assert leaves[0].coef is value      # the views' total is the init itself (coefficients are never written in place)
     made = [Term.of([(c, p, Families()) for c, p in parts] + [weak]) for parts in (views, copies)]
     _same_term(*made)
     assert len(made[0].parts()) == MAX_PARTS and any(isinstance(c, SliceView) for c, _, _ in made[0].parts())
@@ -1192,7 +1193,7 @@ def test_views_of_one_slices_under_one_key_merge_as_their_masked_copies():
     _same_term(*made)
     only = [Term.of([(c, key, Families()) for c, _ in items], bound=20) for items in (views, copies)]
     _same_term(*only)
-    assert torch.equal(only[1].coef, value) and only[0].coef.data_ptr() != value.data_ptr()
+    assert torch.equal(only[1].coef, value) and only[0].coef is value
     from tensor_engine.tp.slices import SliceView
     union = SliceView(views[0][0].slices, tuple(range(9)))
     assert union.dense() is value
@@ -1386,11 +1387,15 @@ def _same_series(a: Series, b: Series) -> None:
         _same_term(a.terms[e], b.terms[e])
 
 
+@pytest.mark.parametrize("gathered", [True, False], ids=["gathered", "one-hot"])
 @pytest.mark.parametrize("trace", [_tied_transformer_trace, _moe_trace], ids=["tied transformer", "moe"])
-def test_a_trace_is_identical_with_and_without_the_sliced_products(trace, monkeypatch):
-    """A tied transformer and a MoE trained in the limit: with `Tape._split` and `Tape._sliced` disabled (every product
-    evaluated per slice) every value, gradient, update, fluctuation, issue and refusal equals the shared-weight run's
-    exactly, which certified and skipped some product."""
+def test_a_trace_is_identical_with_and_without_the_sliced_products(trace, gathered, monkeypatch):
+    """A tied transformer and a MoE trained in the limit, their lookups gathers or (one-hot) products: with `Tape._split`
+    and `Tape._sliced` disabled (every product evaluated per slice) every value, gradient, update, fluctuation, issue and
+    refusal equals the shared-weight run's exactly, which certified (and, for one-hot lookups, skipped) some product."""
+    from tensor_engine.tp.program import LimitModel
+    if not gathered:
+        monkeypatch.setattr(LimitModel, "_gathered", lambda self, t: False)
     certified, skipped, split, unread = [], [], Tape._split, Tape._unread
 
     def spy(*args):
@@ -1406,7 +1411,7 @@ def test_a_trace_is_identical_with_and_without_the_sliced_products(trace, monkey
         patch.setattr(Tape, "_split", spy)
         patch.setattr(Tape, "_unread", spy_unread)
         shared = trace()
-    assert any(certified) and any(skipped)
+    assert any(certified) and any(skipped) != gathered
     monkeypatch.setattr(Tape, "_split", lambda *args: None)
     monkeypatch.setattr(Tape, "_sliced", lambda *args: None)
     per_slice = trace()
@@ -1436,6 +1441,35 @@ def test_a_zero_preserving_pointwise_map_of_slice_views_stays_a_view():
     for scalar in (2, 2.0, True):       # equal scalars, different results: separate cache entries
         out, want = (v > 0) * scalar, (c > 0) * scalar
         assert out.dtype == want.dtype and torch.equal(out.dense(), want)
+
+
+def test_a_per_class_scale_of_slice_views_stays_a_view_mapped_once():
+    """A tensor broadcasting into the slices' value (a per-row scale, `tp.kappa`'s reduced classes) maps the whole value
+    once, keyed by its entries: every row's product is a view of it, equal to the op on the masked copy. One that is not
+    zero at zero (+ t) or widens the value's shape runs on the masked copies."""
+    from tensor_engine.tp.slices import SliceView
+    _, views, copies = _views(5, 3)
+    scale = torch.arange(1.0, 6.0, dtype=torch.float64).reshape(5, 1)
+    outs = [v * scale.clone() for v, _ in views]
+    assert all(isinstance(out, SliceView) and torch.equal(out.dense(), c * scale) for out, (c, _) in zip(outs, copies))
+    assert len({id(out.slices) for out in outs}) == 1
+    v, c = views[2][0], copies[2][0]
+    for out, want in ((v + scale, c + scale), (v * scale.reshape(5, 1, 1), c * scale.reshape(5, 1, 1))):
+        assert not isinstance(out, SliceView) and torch.equal(out, want)
+
+
+def test_a_slice_view_under_jvp_has_the_dense_tangent_and_a_tangent_operand_is_not_densified_silently():
+    """The tangent of a jvp over a view with a per-class scale equals the dense computation's; a pointwise map of a view
+    and a tensor carrying a tangent or grad raises instead of making a masked copy per slice."""
+    _, views, copies = _views(5, 3)
+    v, c = views[2][0], copies[2][0]
+    scale = torch.arange(1.0, 6.0, dtype=torch.float64).reshape(5, 1)
+    tangent = torch.randn(5, 3, generator=torch.Generator().manual_seed(1), dtype=torch.float64)
+    out, tan = torch.func.jvp(lambda x: x * scale, (v,), (tangent,))
+    want, want_tan = torch.func.jvp(lambda x: x * scale, (c,), (tangent,))
+    assert torch.equal(out, want) and torch.equal(tan, want_tan)
+    with pytest.raises(TypeError, match="densify the view first"):
+        torch.mul(v, scale.clone().requires_grad_())
 
 
 def test_parities_of_many_slices_hash_apart():

@@ -42,7 +42,7 @@ from .errors import DerivationError, UnsupportedMeasurementError
 from .exponents import Envelope, Mono
 from .frontend import original_parameter_name
 from .init_law import InitLaw, plan_stated, stated
-from .parameterization import Rule, rule_for, unreached_stated
+from .parameterization import Rule, rule_for, unit_stated, unreached_stated
 from .sde import Undetermined
 
 _HEADER = '''"""{title}.
@@ -211,12 +211,14 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
              factors: Mapping[str, Mono | Envelope] | None = None, base_weight_decay: float | None = None,
              *, base_betas: tuple[float, float], numeric_scales: Mapping[tuple[str, str], tuple[Mono, str]],
              init_law: InitLaw | str = InitLaw.GAUSSIAN,
-             premises: Mapping[str, tuple[Stated, ...]]) -> Generated:
+             premises: Mapping[str, tuple[Stated, ...]], derivation=None, seq_len: int | None = None) -> Generated:
     """Render a traced model's initialization, multipliers, numeric constants, and optimizer groups at one shape.
 
     ``numeric_scales`` must be the corresponding derivation's complete mapping; unsupported transforms are rejected.
     ``base_betas``: as `Traced.param_groups`'s; ``init_law``: as `Traced.init_`'s. ``premises``: the derivation's
     `parameterization.coefficient_premises` (or `rules_data.LoadedRules.premises`), read for every coefficient rendered.
+    ``derivation``, ``seq_len``: for a unit gauge's rules, what its op constants are computed from
+    (`Traced.parameter_multipliers`).
     """
     undetermined = [(name, coefficient, value.reason) for name, rule in rules.items()
                     for coefficient in ("lr", "eps", "weight_decay")
@@ -276,7 +278,7 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
                          "`coefficient_premises` of the derivation they render")
     qualified_by = {name: tuple(f"{item.name}: {item.statement}" for item in premises[owner])
                     for name, owner in owners.items() if premises[owner]}
-    parameter_multipliers = traced.parameter_multipliers(model, rules, ratios)
+    parameter_multipliers = traced.parameter_multipliers(model, rules, ratios, derivation, seq_len, init_law)
     from .primitives import of
     expected_scales = {(op.output.name, attribute): value for op in reached.ops
                        for attribute, value in of(op).numeric_scales(op, reached).items()}
@@ -294,4 +296,5 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
                      parameter_multipliers=parameter_multipliers, numeric_constants=numeric_constants,
                      groups=tuple(groups), qualified_by=qualified_by, note=note,
                      stated=stated(init_law, traced.graph) + plan_stated(init) + unreached_stated(rules)
+                     + unit_stated(rules)
                      + tuple(dict.fromkeys(s for owner in owners.values() for s in premises[owner])))

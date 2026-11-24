@@ -47,6 +47,7 @@ from tensor_engine.rules import Assumptions
 from tensor_engine.solve import derive_for
 from tests.cached import cache, copied
 from tests.conftest import is_slow
+from tests.known_misses import listed
 from tests.slope_null import LEVEL, POWER, SETS, Mean, expected_miss, log_slope, misses, planned
 
 TRANSFORMER = {"vocab": 512, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 86}
@@ -67,7 +68,8 @@ GRAPH_SIZES = 0.15          # widths 32-128, 6 nodes, MLP_SIZES' value; calibrat
 MLP_SEEDS, TRANSFORMER_SEEDS, DEPTH_SEEDS, CONVOLUTION_SEEDS, L2_SEEDS, ATTENTION_SEEDS = 14, 16, 12, 16, 3, 8
 GRAPH_SEEDS = powered_seeds(50)     # 47 needed at 24 seeds (the weakest node-map check), rounded up to 50
 GATE_SEEDS, GRAPH_ATTENTION_SEEDS = 24, validate.powered_seeds(490)     # 487 needed at 163 (GAT's `att`), rounded up
-HEAD = (Deviation("delta", "unembed", UPPER, HEAD_CHANGE),)
+# the transformer width run's known misses (tests/known_misses.py), open below their exponent
+HEAD = tuple(Deviation(quantity, name, UPPER, HEAD_CHANGE) for quantity, name in listed("transformer width head"))
 
 
 class _FixedFactor:
@@ -346,9 +348,10 @@ def test_a_constant_init_weight_has_no_derived_clt_reading():
 
 
 def test_a_row_measured_past_its_rank_crossover_is_undetermined():
-    """A rank "auto" is read at the measurement's own counts (`validate.at_measurement`): batch x positions above the
-    hidden fan at the base reads it full, which holds only up to where the fan meets them (`Derivation.crossed_along`);
-    a row measured past that has no derived exponent over the range and is reported undetermined, not compared."""
+    """A rank "auto" is read at the measurement's own counts (`validate.at_measurement`): fixed batch x positions above
+    the hidden fan at the base are the rank in the limit, which holds only from where the fan meets them
+    (`Derivation.crossed_along`); a row measured across that has no derived exponent over the range and is reported
+    undetermined, not compared."""
     g = Graph()
     hidden = g.dim("hidden", width=1)
     h = g.act(g.linear(g.input("x", g.dim("in"), encoding="dense"), hidden, "W_in"), "relu", "h0")
@@ -363,9 +366,9 @@ def test_a_row_measured_past_its_rank_crossover_is_undetermined():
 
 
 def test_a_row_measured_past_a_fixed_fan_out_crossover_is_undetermined():
-    """A fixed fan-out above the growing fan-in at the base: the read rank is the fan-in exactly (the base regime)
-    until it meets the fan-out at 128 / 32 = 4x, past which it is fixed ("below"); a measurement reaching past it is
-    reported undetermined, not compared."""
+    """A fixed fan-out above the growing fan-in at the base: the read rank is the fixed fan-out (the limit's), holding
+    from where the fan-in meets it at 128 / 32 = 4x ("above"); a measurement across it is reported undetermined, not
+    compared."""
     g = Graph()
     hidden = g.dim("hidden", width=1)
     h = g.act(g.linear(g.input("x", g.dim("in"), encoding="dense"), hidden, "W_in"), "relu", "h0")
@@ -374,7 +377,8 @@ def test_a_row_measured_past_a_fixed_fan_out_crossover_is_undetermined():
     muon = _reading(MUON)
     crossed = derive_for(validate.at_measurement(g, base, {}, batch=256, seq=1), muon).crossed_along("width", ratios,
                                                                                                      step=1)
-    assert any(c.holds == "below" and c.crossover < max(ratios) for found in crossed.values() for c in found)
+    assert any(c.holds == "above" and min(ratios) < c.crossover < max(ratios) for found in crossed.values()
+               for c in found)
     _assert_crossed_undetermined(conformance(g, muon, "width", ratios=ratios, base=base, batch=256, seq=1, seeds=1),
                                  crossed, g)
 
@@ -1187,13 +1191,14 @@ def test_a_position_rows_share_holds_at_both_gradient_scales(scale):
 
 def test_muon_rank_reading_crosses_where_the_width_meets_the_rows_read():
     """A token table read by B T = 128 uses per step at vocab 128 spans up to 128 rows: under Muon's rank reading its
-    step has rank min(d, rows), so its exponent holds below the width where d (32 at the base) meets them, 4x (the
-    engine read one column per step, rank one, and recorded no crossover)."""
+    step has rank min(d, rows), the fixed rows in the limit, holding above the width where d (32 at the base) meets
+    them, 4x (the engine read one column per step, rank one, and recorded no crossover)."""
     from tensor_engine.primitives.grouped import GROUPED_BASE, grouped_block
     g = validate.at_measurement(grouped_block(), {**GROUPED_BASE, "vocab": 128}, {}, batch=2, seq=64)
     d = derive_for(g, _reading(MUON))
     rows = [c for c in d.crossovers[("delta", "embed")] if c.tensor == "embed" and c.axis == "width"]
-    assert rows and all(c.crossover == pytest.approx(128 / GROUPED_BASE["d_model"]) for c in rows)
+    assert rows and all(c.crossover == pytest.approx(128 / GROUPED_BASE["d_model"]) and c.holds == "above"
+                        for c in rows)
 
 
 def test_muon_moves_a_position_table_by_its_steps_rank():
@@ -1769,6 +1774,17 @@ def test_primitive_case_deviations_are_seen(kind):
     assert stale([_case_checks(kind, axis, opt) for axis, opt in _runs(case)], case.deviations(), case.allowance) == []
 
 
+def test_primitive_case_misses_are_listed():
+    """A case's deviations but the derived ones (`Deviation.derived`) are known misses: exactly tests/known_misses.py's,
+    at its caps."""
+    misses = {(kind, d.axis, d.quantity, d.name): d.cap for kind, case in _cases().items() for d in case.deviations()
+              if not d.derived}
+    known = listed("primitive deviations")
+    assert sorted(misses.keys() - known.keys(), key=str) == [], "unlisted: add them to tests/known_misses.py"
+    assert sorted(known.keys() - misses.keys(), key=str) == [], "closed: remove them from tests/known_misses.py"
+    assert {key: cap for key, cap in misses.items() if known[key] != cap} == {}, "caps differ from the list's"
+
+
 # seeds of the fast routed run: the power rule's need on route experts / Muon
 ROUTED_FAST_SEEDS = powered_seeds(16)
 
@@ -2012,24 +2028,9 @@ def _assert_mutation_seen(kind, rule, sign, verdicts):
             break
         if reason:
             reasons.append(reason)
-    unseen = UNSEEN_MUTATIONS.get((kind, rule, sign))
-    if unseen:
-        expected_miss(reasons, unseen)
+    if (kind, rule, sign) in listed("primitive mutation misses"):
+        expected_miss(reasons, f"{kind} {rule} {sign:+d}/2 (tests/known_misses.py)")
     assert not reasons, "; ".join(reasons)
-
-
-# Mutations left silent and unexplained, each a finding (docs/findings.md): strict, so a case that gains the power
-# fails here until its entry is removed.
-UNSEEN_MUTATIONS = {
-    ("feature_reduce", "backward", -1): "the shifted gradient exponent stays within the allowance and margin: the "
-                                        "case needs of the order of 400 seeds (10 now) to tell n^1/2 on it",
-    ("score_bias", "delta", -1): "the derivation changes but no checked exponent moves",
-    ("depth_read", "delta", -1): "the derivation changes (its own-change exponents) but no checked exponent moves",
-    ("sink_softmax", "param_activation", -1): "the shifted parameter-gradient exponent stays within the allowance "
-                                              "and margin: the case needs about 55 seeds (44 now) to tell n^1/2",
-    ("sinkhorn", "delta", 1): "the raised change rule re-derives a self-consistent init: the case cannot tell the "
-                              "shipped rule from n^1/2 larger",
-}
 
 
 def _mutation_id(kind, rule, sign):
@@ -2064,7 +2065,11 @@ def _case_mutations(kind, rule, sign):
             yield _measure_case_mutation(case, kind, rule, sign, axis, opt)
 
 
-@pytest.mark.parametrize("kind,rule,sign", _mutation_ids())
+MUTATION_IDS = _mutation_ids()
+DEPTH_STACK_DELTA_UP = next(case for case in MUTATION_IDS if case.id == "depth_stack-delta-up")
+
+
+@pytest.mark.parametrize("kind,rule,sign", [case for case in MUTATION_IDS if case is not DEPTH_STACK_DELTA_UP])
 def test_primitive_case_fires_on_a_mutated_own_rule(kind, rule, sign):
     """Negative control of `test_primitive_case`: see `_assert_mutation_seen`."""
     _assert_mutation_seen(kind, rule, sign, _case_mutations(kind, rule, sign))

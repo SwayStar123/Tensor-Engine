@@ -194,7 +194,7 @@ theorem wnet_horth (κ : ℝ → ℝ) (hs : Hist) (N : ℝ) (l : ℕ) (hl : l < 
 /-! ### alpha = 1/2 -/
 
 theorem netH_half0 : PNHalf0 netH Lb (PNEvent Lb Ze Za Zb Zo) :=
-  ⟨(wnet_measM _ _).toAE, fun N l hl => wnet_horth _ Hist.zero N l hl, wnet_hdepth _⟩
+  ⟨(wnet_measM _ _).toAE, fun N l hl => wnet_horth _ Hist.zero N l hl, PNHDepth.of_ratio (wnet_hdepth _)⟩
 
 /-- **`prenorm_trained_half_natural` has instances**: its conclusion for the alpha = 1/2 witness. -/
 theorem witness_half :

@@ -16,6 +16,8 @@ namespace TensorEngine
 #print axioms prenorm_hdepth_from_symmetry_identity_holds
 #print axioms prenorm_adam_trained_alpha_half_sym_identity_holds
 #print axioms prenorm_trained_nonvacuous_history_half_identity_holds
+#print axioms prenorm_adam_trained_alpha_half_gauss_identity_holds
+#print axioms prenorm_trained_nonvacuous_history_half_gauss_identity_holds
 #print axioms Rules.PreNorm.evaluate_half_ne
 #print axioms Rules.TrainedDeep.prenorm_trained_one
 #print axioms Rules.TrainedDeep.prenorm_trained_half
@@ -66,5 +68,22 @@ namespace TensorEngine
 #print axioms Rules.TrainedDeep.Witness.witness_half_hist
 #print axioms Rules.TrainedDeep.PNNet.db_two
 #print axioms Rules.TrainedDeep.Witness.histNetH_half0
+#print axioms Rules.TrainedDeep.PNHDepth.of_ratio
+#print axioms Rules.TrainedDeep.Sewing.sewing
+#print axioms Rules.TrainedDeep.PNNet.kres_sum_db_two
+#print axioms Rules.TrainedDeep.PNNet.es_eq
+#print axioms Rules.TrainedDeep.PNNet.ms_es_le
+#print axioms Rules.TrainedDeep.PNNet.prefix_pt
+#print axioms Rules.TrainedDeep.hdepth_of_flow
+#print axioms Rules.TrainedDeep.prenorm_trained_half_flow
+#print axioms Rules.TrainedDeep.gauss_shift_even
+#print axioms Rules.TrainedDeep.ball_holder
+#print axioms Rules.TrainedDeep.dyadicHolder_of_moments
+#print axioms Rules.TrainedDeep.pnInitHolder_of_blockLaw
+#print axioms Rules.TrainedDeep.prenorm_trained_half_gauss
+#print axioms Rules.TrainedDeep.init_forward_factors
+#print axioms Rules.TrainedDeep.horth_of_flipLaw
+#print axioms Rules.TrainedDeep.horth_of_gauss
+#print axioms Rules.TrainedDeep.PNHDepthAdd.toHDepth
 
 end TensorEngine

@@ -126,19 +126,15 @@ BALANCED_UNIT_ROWS = Claim(
 
 BALANCED_DIAGONAL = Claim(
     name="balanced_diagonal",
-    used_by=("update_norms.Balanced.structure / cap (the balanced step of a rank-R gradient has rank <= R: its "
-             "action on an input is that of a 'flat' update of rank min(R, fan_in, fan_out), not Adam's diluted "
-             "entrywise sign)"),
+    used_by=("update_norms.Balanced.structure / cap (a rank-one gradient's balanced step has rank one; on more "
+             "terms the step D_r G D_c is read as a normalised sum over positions, "
+             "`update_norms.BALANCED_POSITION_SUM`)"),
     statement=("The balanced step before its sqrt(n) factor, U^(K) = (rowN o colN)^k (rowN (D_keep G)) with K = 2k + 1 "
                "normalisations (rowN / colN: l2 normalisation of every row / column, a zero one staying zero) and "
                "D_keep the diagonal zero-row mask, is a diagonal rescaling D_r G D_c of the gradient G for some "
-               "vectors d_r, d_c (exact, any G, any mask, any k), hence rank U^(K) <= rank G. So, unlike an "
-               "entrywise sign (Adam's step of a sum over P positions: a dense +-1 matrix whose coherent part is "
-               "diluted by sqrt(P) over an incoherent floor), the balanced step of a gradient summed over P "
-               "positions keeps rank <= P (times the momentum's horizon): its action on a past input is that of a "
-               "rank-min(R, fan_in, fan_out) update ('flat' with cap R, `rules.update_gains`), with no incoherent "
-               "floor. That its R singular values are comparable (flat) is a stated assumption "
-               "(`update_norms.BALANCED_FLAT_SPECTRUM`), exact for R = 1 (`balanced_rank_one_sign`). About the "
+               "vectors d_r, d_c (exact, any G, any mask, any k), hence rank U^(K) <= rank G: a rank-one gradient's "
+               "step is rank one (`balanced_rank_one_sign`: the sign outer product). On more terms the engine "
+               "reads it as Adafactor's factored D_r G D_c (`update_norms.BALANCED_POSITION_SUM`). About the "
                "mathematical normalisations (Mathlib `Matrix.rank`)."),
     terms=(),
     facts={"step_rank_at_most_gradient_rank": "∀ (m n : ℕ)," + _NORMALISATIONS + """

@@ -19,6 +19,9 @@ from tensor_engine.validate import Check
 
 from tensor_engine.model_zoo.models import attention_block
 
+from tests.known_misses import listed
+from tests.slope_null import expected_miss
+
 from .slope_checks import ratio_check, ratio_seeds, slope_check
 from .lean_runner import requires_lean
 
@@ -415,16 +418,16 @@ def test_attention_sequence_exponents_exclude_the_clt_reading_on_the_shipped_pat
     assert fits["d attn / attn"] > -0.3
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "open (findings 2026-11-08 'Attention over one input's maps reads its values' scale'): tokens over seq^1/2 ids "
-    "(beta = 1/2 data) at d = 64 are below the crossover, seq^-beta > var(scores) / width, so the read keeps "
-    "seq^-1/4 (measured -0.21) where the engine reads its asymptote along seq, Theta(1) over the graph's fixed "
-    "vocabulary (P >= 1 / vocab): flat; P36"))
 def test_attention_over_beta_half_tokens_follows_the_derived_read():
-    """The read attn / W_v and the attention output follow the derivation along seq (slack 0.1)."""
+    """The read attn / W_v and the attention output follow the derivation along seq (slack 0.1), but for their known
+    misses (tests/known_misses.py), which xfail while all miss."""
     fits, d = _beta_half_fit()
-    assert fits["attn / W_v out"] == pytest.approx(float((d.forward["attn"] - d.forward["W_v"]).get("seq")), abs=0.1)
-    assert fits["rms attn"] == pytest.approx(float(d.forward["attn"].get("seq")), abs=0.1)
+    derived = {"attn / W_v out": d.forward["attn"] - d.forward["W_v"], "rms attn": d.forward["attn"]}
+    missed = {key for key, m in derived.items() if fits[key] != pytest.approx(float(m.get("seq")), abs=0.1)}
+    known = set(listed("sequence beta half read"))
+    assert missed <= known, f"unlisted: {missed - known}"
+    assert not missed or missed == known, f"closed: remove {known - missed} from tests/known_misses.py"
+    expected_miss(sorted(missed), "the beta = 1/2 read's known misses (tests/known_misses.py)")
 
 
 def _normed_attention(own_values: bool, seq: Mono, normed: bool = True, features: int = 0,

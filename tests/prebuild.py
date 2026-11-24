@@ -1,6 +1,7 @@
 """The run's shared disk-cache builds (`tests.disk_cache`), each declared by a fixture (`shared_build`): in a test run,
 only a test requesting it (directly or through its fixtures) reads its entries. The run starts selected builds in the
-background unless they build on demand. Conftest hands their files out last and keeps them in one `--shard` unit."""
+background unless they build on demand. Conftest hands background readers out last and groups all readers by build
+for `--shard`."""
 import contextlib
 import json
 import os
@@ -24,6 +25,7 @@ def file_of(nodeid):
 BUILDS: dict[str, str] = {}     # fixture name -> "module:function" that builds (or reads) every entry of the build
 ON_DEMAND: set[str] = set()
 READERS = pytest.StashKey[dict]()   # the xdist controller's readers ({build: node ids}), from its workers
+RUN_NONCE = pytest.StashKey[str]()  # controller-generated, even when xdist's run UID is supplied by the user
 
 
 def shared_build(builder: str, entries: tuple[str, ...], *, on_demand=False):
@@ -43,7 +45,8 @@ def shared_build(builder: str, entries: tuple[str, ...], *, on_demand=False):
 
 @shared_build("tests.derivation_grid:build_default_case", ("derivation-grid-default",), on_demand=True)
 def default_derivation_case():
-    """Read a live default grid case shared by the golden, claims and rule-findings tests."""
+    """The reader of the default grid cases (`derivation_grid.default_case`) the golden, claims, rule-findings and
+    grid tests share."""
     from tests.derivation_grid import default_case
     return default_case
 

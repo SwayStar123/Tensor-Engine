@@ -1469,3 +1469,10 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   shift now comes from K⁺'s certified slopes (`coord.family_slopes`: c·f / f_W = a w₀ + w₁ g is affine in the slope g,
   so one data-free search serves every draw) instead of a per-draw `polar_support` search. Same level argument; a
   certificate missing its threshold is undetermined where the slope search it uses ran out.
+- 2026-11-20, before any release stage ran: `DeepSeekV41`'s decoder (CSA2 ratio 1) gave its indexer's scores no
+  causal mask, so its top-k over the global KV could select future positions, whose encoder state holds the next
+  tokens. Fixed (masked at every ratio; `test_every_replica_is_causal`, `test_the_trained_executors_are_causal`).
+  Every DeepSeek number registered above from CPU pilots (2026-11-04 to 11-10: seed counts, μP keymask_1 / mix_5
+  t-values, pilot sizes, "binding Engine mix_5") was measured on the non-causal decoder, and the trace now holds one
+  more keymask op in each decoder block, so the rows named by trace order after it are renamed: the DeepSeek planner
+  and selector pilot must be re-run, and their rows re-read, before gate 1a.1. Llama is unaffected.

@@ -82,7 +82,7 @@ class Geometry:
 
     @property
     def unit(self) -> bool:
-        return isinstance(self.gauge, UnitInit)
+        return self.gauge.unit
 
 
 PRESETS = {

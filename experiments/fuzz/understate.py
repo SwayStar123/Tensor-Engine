@@ -39,6 +39,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, n
 
 from tensor_engine import validate
 from tensor_engine.bounds import LOWER, UPPER
+from tensor_engine.primitives import conformance_cases
 from tensor_engine.torch_model import Shape
 
 from . import controls, gate, ops, run
@@ -164,19 +165,22 @@ def window_runs(kinds: Sequence[str], span: float, seed_offset: int = 0) -> list
                                "gradient_scale": run.GRADIENT_SCALE}) for r in gate.case_runs(kinds, seed_offset)]
 
 
-def _window_task(args) -> dict[str, list[SlopeStat]]:
-    kind, span, seed_offset, judge = args
-    return {r.name: r.trusted_slopes(judge) for r in gate.null(window_runs([kind], span, seed_offset))}
+def _window_task(args) -> tuple[int, str, list[SlopeStat]]:
+    index, (kind, axis, optimizer), span, seed_offset, judge = args
+    case_run = next(r for r in window_runs([kind], span, seed_offset) if (r.axis, r.optimizer) == (axis, optimizer))
+    return index, case_run.name, case_run.trusted_slopes(judge)
 
 
 def window_stats(kinds: Sequence[str], span: float, seed_offset: int = 0, judge: gate.Gate | None = None,
                  workers: int = 2) -> dict[str, list[SlopeStat]]:
     """{run name: its stats (documented deviations removed)} of the null runs (`gate.null`) of ``kinds`` at the window;
     sequential with a ``judge``."""
-    stats: dict[str, list[SlopeStat]] = {}
-    for part in run._map(_window_task, [(k, span, seed_offset, judge) for k in kinds], workers):
-        stats |= part
-    return stats
+    null = {r.name for r in gate.null(gate.case_runs(kinds))}
+    # Dispatch only run identities so case preparation also uses the workers' Torch settings.
+    runs = (identity for _, identities in gate.case_run_groups(conformance_cases(), kinds) for identity in identities
+            if "/".join(identity) in null)
+    tasks = [(index, identity, span, seed_offset, judge) for index, identity in enumerate(runs)]
+    return {name: stats for _, name, stats in sorted(run._map(_window_task, tasks, workers))}
 
 
 def _provenance(span: float, left_out: dict[str, str]) -> str:
@@ -217,7 +221,7 @@ def held_out_rates(judge: OneSided, span: float, seed_offset: int = gate.LOOKS[-
             for side in ("under", "over")} | {"left_out": left_out, "stats": stats}
 
 
-# `reselect(CONFIRM_SPAN)`, checked by tests/test_fuzz_understate.py.
+# `reselect(CONFIRM_SPAN)`, checked by tests/test_fuzz_understate_calibration.py.
 _POOL_ZERO = "delta W_in: unexpected zero RMS"
 CONFIRMATION = OneSided(0.08, gate.ALPHA, _provenance(CONFIRM_SPAN, {"pool/compression/adam": _POOL_ZERO,
                                                                     "pool/compression/muon": _POOL_ZERO}),

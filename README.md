@@ -135,6 +135,13 @@ such as the base learning rate: theory does not determine them. Record the optim
 (`Rule.exposure`, exported under `exposure`); a Muon rule also carries its input-capture certificate (`Rule.capture`,
 exported under `capture`). The derivation's issues and unmet desiderata are exported under `diagnostics`.
 
+Every coefficient says how it is verified (`Rule.verification`; exported as each entry's `level` beside its parameter's
+`verification` links), its weakest link: `proved` (every claim it reads is Lean-credited, nothing stated), `derived`
+(some claim it reads has no Lean credit), `stated` (it rests on named assumptions or the derivation's unresolved
+issues), `conformance-failed` (an executed check misses: `validate.misses` of a conformance run, applied by
+`verification.failed` or `lint(..., conformance=...)`) or `undetermined`. `verification.summary(rules)` prints the
+counts per level and the parameters at each.
+
 For a hand-built IR, the same path starts with a `Graph`:
 
 <!-- package-check: no-torch hand-built-ir -->
@@ -204,6 +211,10 @@ Gaussian (`InitLaw`; a vector as one column, so a random direction at its exact 
 the same std. The derived rules are the same for every law (`tests/test_init_law.py`). `init_` returns the
 assumptions the law's limits rest on (`init_law.stated`). Pass the same `init_law` to `validate.module_conformance` and
 `codegen.generate`.
+Under a unit gauge's rules (`PRESETS["unit"].gauge`) these execute unit scaling, as `GraphModel(unit=True)` does:
+unit stored entries, and multipliers carrying each use's base gain and the op constants, which need
+`apply_multipliers(..., derivation=derivation, seq_len=T)` (refused where a constant cannot move exactly into a
+multiplier). The per-group base ratios this fixes are stated (`UNIT_BASE_RATIOS`), not derived.
 `init_`, `param_groups`, and `apply_multipliers` may be called in any order, but multipliers may be applied only
 once. PyTorch parametrization changes state-dict keys (for example, `fc.weight` becomes
 `fc.parametrizations.weight.original`), so save and load checkpoints in the same parametrization state. A pretrained
@@ -557,6 +568,21 @@ python -m pytest -n 4 --dist loadfile --write-file-times \
     --expect-failure tests/test_behaviour_dump_execution.py::test_execution_behaviour_matches_golden
 ```
 
+An integration train runs the full suite once, on its frozen merged head, as twelve machines (I = 1, ..., 12), each
+after `python tools/lean_cache.py build` (warm cache):
+
+```bash
+PYTHONHASHSEED=0 TE_REQUIRE_LEAN=1 python -m pytest --shard I/12 -n 4 --dist loadfile --basetemp=<dir> \
+    --write-file-times --expect-failure tests/test_behaviour_dump_execution.py::test_execution_behaviour_matches_golden
+PYTHONHASHSEED=0 python -m pytest --collect-only -q --shard I/12 > shard_I.txt
+```
+
+A shard expects only the failures in its own files. Each machine reports its raw summary line, its elapsed time and
+its `file_times.json` / `file_memory.json` rows; the train commits the merged rows and checks that the twelve
+`shard_I.txt` lists together are `--collect-only -q`'s, each test once. Twelve shards spread the measured load
+(`file_times.json`) at about 23 min per machine over four workers; a machine still takes at least its longest file or
+shared-build unit.
+
 The suite is CPU-bound; the rulecheck attribute corpus is built once per run in a process pool (half the cores while
 other files run, all of them otherwise) and shared by the workers through `tests/disk_cache.py`. A test that reads such
 a shared build requests its fixture (`rulecheck_corpus`; `tests/prebuild.py`): the run builds it in the background from
@@ -579,7 +605,9 @@ configuration and skip under `reduced`. `--changed-since REF` (`tools/test_selec
 import closure holds a file changed since REF, every file for a non-Python change: a dev-loop convenience, never a
 substitute for the fast tier or suite (it cannot see state one test file leaves for another). It helps for edits to
 tests, tools and experiments; an engine edit selects nearly every file (imports inside functions tie the engine's
-modules together, and conftest reaches the corpus builder).
+modules together, and conftest reaches the corpus builder). `tools/test_select.py --train BASE` is a merge train's
+preflight before committing an incoming squash (the working tree's changes): of the test files the incoming change
+reaches, those it or the train since BASE touched (a doc or golden edit reaches every test, so then every touched one).
 
 The Lean proofs need Lean 4.34.1 and Mathlib v4.34.1. Build them with `cd formal && lake build`. The Lean tests run
 when `lake` is on PATH and are skipped otherwise, and the summary prints `lean skips: N`. `TE_REQUIRE_LEAN=1` aborts

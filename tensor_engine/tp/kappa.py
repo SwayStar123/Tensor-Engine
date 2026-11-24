@@ -28,22 +28,24 @@ step; the replicas are adjusted by control variates of known mean 0 (`_controls`
 kappa = E[b] / E[a] by P115 (92): |kappa-bar - kappa| <= (e_b + |kappa-bar| e_a) / (E[a] - e_a), refused (`Unbounded`)
 unless E[a] > e_a and the bound is below kappa. A stencil reaching a rule's nearest singularity in c
 (`LimitModel.smooth_reach`, rho = |c| / R at 1) or moving the statistic of one degenerate at init
-(`LimitModel.degenerate_at_init`) refuses. Two models' kappas run on the same seeds draw every source they share alike
-(`LimitModel.stream`), so `ratio` bounds kappa_g / kappa_h on the paired replicas.
+(`LimitModel.degenerate_at_init`) refuses. Under `FIXED_EPS_PARTICLES`, `_doubling` screens the paired replicas for
+particle variance halving per doubling of V. Two models' kappas run on the same seeds draw every source they share
+alike (`LimitModel.stream`), so `ratio` bounds kappa_g / kappa_h on the paired replicas and refuses a fired side.
 """
 from __future__ import annotations
 
 import copy
+import functools
 import gc
 import math
 from itertools import product
 from dataclasses import dataclass, field, replace
 
 import torch
-from scipy import stats
+from scipy import optimize, stats
 
-from ..assumptions import (KAPPA_LIMIT_READOUT, KAPPA_PARTICLE_BIAS, KAPPA_SAMPLING_NORMAL, KAPPA_STEP_EXPANSION,
-                           DataLaw, Stated)
+from ..assumptions import (FIXED_EPS_PARTICLES, KAPPA_LIMIT_READOUT, KAPPA_PARTICLE_BIAS, KAPPA_SAMPLING_NORMAL,
+                           KAPPA_STEP_EXPANSION, DataLaw, Stated)
 from ..errors import LimitRefusal, UnsupportedMeasurementError
 from ..graph import Dim, Op
 from ..init_law import InitLaw
@@ -97,7 +99,8 @@ class FirstStep:
     (`_particle`) and ``step_error`` (kappa_(h/2) - kappa_h) / 3; ``error`` P115 (92)'s bound on kappa; ``stated`` what
     the limit's value rests on; ``reach`` the stencil's largest rho (`_step_bound`); ``seeds`` the replica seeds and
     ``virtual`` V, ``replicas`` per replica (rows, in seed order) a and b at h and h / 2 at V/2, V and 2V, ``controls``
-    its control variates (`_controls`): what `ratio` pairs across models."""
+    its control variates (`_controls`): what `ratio` pairs across models; ``doubling`` the detector's reading under
+    `FIXED_EPS_PARTICLES`."""
     kappa: float
     se: float
     a: float
@@ -115,6 +118,7 @@ class FirstStep:
     virtual: int
     replicas: torch.Tensor = field(compare=False)     # their summaries above compare
     controls: torch.Tensor = field(compare=False)
+    doubling: float | None = None
 
 
 def _sizes(graph, base: dict) -> tuple[int, int]:
@@ -672,6 +676,37 @@ def _particle(y: torch.Tensor, at, z: float) -> tuple[float, float]:
     return bias, abs(bias) + z * _se(psi_bias) + abs(curve) + z * _se(psi_curve)
 
 
+@functools.lru_cache
+def _sech_tail(replicas: int) -> float:
+    """The a with exp(-R sup_theta (theta a + log cos(pi theta))) = `TAIL`: the Chernoff bound on the mean of R terms
+    2 log|C|, C standard Cauchy (E e^(theta X) = sec(pi theta), |theta| < 1/2), exceeding its mean by a."""
+    def rate(a):
+        return -optimize.minimize_scalar(lambda t: -(t * a + math.log(math.cos(math.pi * t))), bounds=(0, 0.5 - 1e-12),
+                                         method="bounded").fun
+    return optimize.brentq(lambda a: replicas * rate(a) - math.log(1 / TAIL), 1e-9, 1e3)
+
+
+def _doubling(x: torch.Tensor) -> float:
+    """`FIXED_EPS_PARTICLES`' detector on the replicas ``x`` (`FirstStep.replicas`): per Richardson-extrapolated a and
+    b, the replicas' mean of log(d0^2 / d1^2), d0 and d1 a replica's V/2-to-V and V-to-2V changes. Under the premise
+    (a particle error ~ V^-1/2, Gaussian given the replica's data, its draws shared alike at each doubling) each term
+    is log 2 + 2 log|C| for nested draws (C standard Cauchy, whatever the replica's scale), less dispersed for
+    correlated ones, its mean moved toward log 4 by the `KAPPA_PARTICLE_BIAS` series' c1 / V. Returns the larger
+    distance outside [log 2, log 4] in units of `_sech_tail` at its term count (each side at most `TAIL`): above 1 it
+    fires. A screen, not a certificate: it fires on about a third of the replica sets of an eps-free order-1 tail at
+    R = 12."""
+    worst = 0.0
+    for j in (0, 1):
+        at = [(4 * x[:, 4 * i + 2 + j] - x[:, 4 * i + j]) / 3 for i in range(3)]
+        early, late = (at[0] - at[1]).square(), (at[1] - at[2]).square()
+        moved = (early > 0) | (late > 0)        # both 0: no particle error on that replica
+        if moved.any():
+            t = (early[moved].log() - late[moved].log()).mean().item()     # nan: +inf and -inf, a change 0
+            off = math.inf if math.isnan(t) else max(math.log(2) - t, t - math.log(4))
+            worst = max(worst, off / _sech_tail(int(moved.sum())))     # its mean's own term count
+    return worst
+
+
 def _averaged(model, group: str, optimizer) -> bool:
     """Whether ``group``'s step is not linear in its gradient while none of its dims grows but a tensor on its way to
     the loss has one: its gradient entries are then particle averages (contractions over that dim), and a nonlinear
@@ -738,8 +773,13 @@ def _group(model, h: str, optimizer, betas, batch, seq_len, data, replicas, virt
     stated = tuple(dict.fromkeys((*stated, KAPPA_LIMIT_READOUT, KAPPA_STEP_EXPANSION, KAPPA_PARTICLE_BIAS,
                                   KAPPA_SAMPLING_NORMAL)))
     error = (e_b + abs(kappa) * e_a) / (a - e_a) if a > e_a else math.inf      # P115 (92)
+    doubling = _doubling(x) if FIXED_EPS_PARTICLES in stated else None
     found = FirstStep(kappa, _se(psi), a, a_se, e_a, b, b_se, e_b, bias, step_error, error, stated, reach, seeds,
-                      virtual, x, c)
+                      virtual, x, c, doubling)
+    if doubling is not None and doubling > 1:
+        return Unbounded(f"its particle error does not halve per doubling of V (`FIXED_EPS_PARTICLES`): the paired "
+                         f"replicas' mean log variance ratio leaves [log 2, log 4] by {doubling:.3g} times its "
+                         "Chernoff bound", found)
     if error < found.kappa:
         return found
     return Unbounded(f"kappa {found.kappa:.6g} is within its error bound {error:.3g} of 0 (E[a] {a:.4g} with error "
@@ -776,6 +816,9 @@ def ratio(source: FirstStep | Unbounded, target: FirstStep | Unbounded) -> Ratio
     from a vanishing kappa_target,h nearer than the stencil's. Undetermined where a paired stencil mean is not
     positive, a side is not so bounded, or the bound reaches the ratio."""
     source, target = (s.estimate if isinstance(s, Unbounded) else s for s in (source, target))
+    if any(s.doubling is not None and s.doubling > 1 for s in (source, target)):
+        return Undetermined("a side's particle error does not halve per doubling of V (`FIXED_EPS_PARTICLES`): "
+                            "the paired particle bias does not bound it")
     if (source.seeds, source.virtual) != (target.seeds, target.virtual):
         raise ValueError(f"a paired ratio needs the same replica seeds and virtual width on both sides "
                          f"({source.seeds}, {source.virtual} vs {target.seeds}, {target.virtual})")

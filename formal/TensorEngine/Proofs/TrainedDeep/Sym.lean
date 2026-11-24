@@ -13,8 +13,8 @@
 
    The symmetry holds for every history that is invariant under the sign flip of each block's last init matrix, in
    particular every history independent of the init matrices (deterministic, e.g. frozen-gradient Adam). It does NOT hold
-   for the histories of real training (gradients depend on W_B,l through the backward pass), where HDEPTH remains a
-   hypothesis. -/
+   for the histories of real training (gradients depend on W_B,l through the backward pass); at jointly iid Gaussian
+   init the pre-norm ReLU MLP has HDEPTH and HORTH without it (`hdepth_of_initHolder`, `horth_of_gauss`). -/
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
@@ -125,19 +125,19 @@ theorem crossN_neg_gen {n' : ℕ} (u w : Fin n' → ℝ) : crossN u (fun i => -w
 
 /-- **An odd function integrates to zero over a symmetric event**: tau a measure-preserving equivalence fixing the event
     E, F(tau w) = -F(w) on E: the integral of the indicator of E times F is 0. -/
-theorem integral_ind_odd {α : Type*} [MeasureSpace α] (E : Set α) (τ : α ≃ᵐ α)
-    (hτ : MeasurePreserving τ volume volume) (hE : ∀ ω, τ ω ∈ E ↔ ω ∈ E) (F : α → ℝ)
-    (hF : ∀ ω ∈ E, F (τ ω) = -F ω) : ∫ ω, E.indicator F ω = 0 := by
+theorem integral_ind_odd {α : Type*} [MeasurableSpace α] {ν : Measure α} (E : Set α) (τ : α ≃ᵐ α)
+    (hτ : MeasurePreserving τ ν ν) (hE : ∀ ω, τ ω ∈ E ↔ ω ∈ E) (F : α → ℝ)
+    (hF : ∀ ω ∈ E, F (τ ω) = -F ω) : ∫ ω, E.indicator F ω ∂ν = 0 := by
   have hG : ∀ ω, E.indicator F (τ ω) = -E.indicator F ω := fun ω => by
     by_cases hω : ω ∈ E
     · rw [Set.indicator_of_mem hω, Set.indicator_of_mem ((hE ω).2 hω), hF ω hω]
     · have : τ ω ∉ E := fun h => hω ((hE ω).1 h)
       rw [Set.indicator_of_notMem hω, Set.indicator_of_notMem this, neg_zero]
   have h := hτ.integral_comp' (E.indicator F)
-  have h2 : ∫ ω, E.indicator F (τ ω) = -∫ ω, E.indicator F ω := by
+  have h2 : ∫ ω, E.indicator F (τ ω) ∂ν = -∫ ω, E.indicator F ω ∂ν := by
     rw [← integral_neg]
     exact integral_congr_ae (Filter.Eventually.of_forall hG)
-  have h3 : ∫ ω, E.indicator F ω = -∫ ω, E.indicator F ω := h.symm.trans h2
+  have h3 : ∫ ω, E.indicator F ω ∂ν = -∫ ω, E.indicator F ω ∂ν := h.symm.trans h2
   linarith
 
 namespace PNNet

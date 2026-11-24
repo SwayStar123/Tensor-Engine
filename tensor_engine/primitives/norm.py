@@ -8,8 +8,9 @@ from fractions import Fraction
 from typing import Literal, get_args
 
 from .. import lineage, provenance, rulelang, rules
-from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, DELTA_RULE_ROWS, FIXED_NORM_GROUP_ENTRIES,
-                           LAYER_NORM_UNCORRELATED, NORM_EPS_DOMINANCE, NORMALISER_TAIL, SHARED_BATCH_MEAN,
+from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, DELTA_RULE_ROWS, FIXED_EPS_PARTICLES,
+                           FIXED_NORM_GROUP_ENTRIES, LAYER_NORM_UNCORRELATED, NORM_EPS_DOMINANCE, NORMALISER_TAIL,
+                           SHARED_BATCH_MEAN,
                            UNCORRELATED_COPY_GRADIENTS, Coherence, Stated)
 from ..capture import Law
 from ..claims import CENTRED_MEAN_SQUARE
@@ -22,10 +23,10 @@ from ..overlap import Carry, Role
 from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, UPDATE, Absent, Cat, Flag, If, Input, Let, Need, Ref, Saturate,
                         Str, Sub, Sum, Term, Var, broadcast_pick, claim, str_eq)
 from ..rulelang import semantics
-from .base import (ANY, FEATURES, MAPS, PARAM, POSITION_WISE, SCALE, Accumulation, Dependence, OwnGains, PositionMap,
-                   GatedStatistic, Primitive, per_entry_support, Sums, UnsupportedFirstStepError, backward_sum,
-                   constant_start, gradient_formed, mapped_parameter, passes, refuse_unknown_gain, rescaled,
-                   unknown_value, weight_gradient, param_axes, same_axes, suffix_axes)
+from .base import (ANY, FEATURES, MAPS, PARAM, POSITION, POSITION_WISE, SCALE, Accumulation, Dependence, OwnGains,
+                   PositionMap, GatedStatistic, Primitive, per_entry_support, Sums, UnsupportedFirstStepError,
+                   backward_sum, constant_start, gradient_formed, mapped_parameter, passes, refuse_unknown_gain,
+                   rescaled, unknown_value, weight_gradient, param_axes, same_axes, suffix_axes)
 
 NORM_PROFILE_FLOOR = Stated(
     "normalisation's profile floor",
@@ -143,9 +144,10 @@ class Norm(Primitive):
     assumes = (NORM_EPS_DOMINANCE, BOUNDED_RADIAL_SHARE)
 
     def vanishing_order(self, op, orders, n):
-        """Over its whole statistic the output's norm is near its root count except at the eps scale: infinite (eps
-        stated); over fewer entries, scaled by a bounded factor: the input's order there."""
-        return math.inf if n >= reduction_count(op, orders.ctx) else orders.of(op.inputs[0], n)
+        """Over its whole statistic at eps 0 the output's norm is its root count: infinite; with eps (|y| ~ |x| /
+        sqrt(eps) near 0) or over fewer entries, scaled by a bounded factor: the input's order there."""
+        whole = n >= reduction_count(op, orders.ctx) and _against(op, _eps(op, orders.ctx)) == 0
+        return math.inf if whole else orders.of(op.inputs[0], n)
 
     def axis_links(self, op):
         links = same_axes(op, [0])
@@ -257,9 +259,17 @@ class Norm(Primitive):
     def invariance(self, op, out, copies):
         # x / rms(x): degree 0 in x (the gain scales the output, not the input's scale); a statistic over batch or
         # positions (BatchNorm, GroupNorm) sees a different factor per position
-        # centring over features alone removes a shift the same at every feature
+        # centring over features alone removes a shift the same at every feature; over batch / position entries alone
+        # (one statistic per feature: BatchNorm), a shift the same at every position (a bias before it)
         position_wise = not couples_slots(op)
-        centred = {FEATURES} if op.attrs.get("norm_kind", "rms") == "layer" and position_wise else set()
+        if op.attrs.get("norm_kind", "rms") != "layer":
+            centred = set()
+        elif position_wise:
+            centred = {FEATURES}
+        elif not any(isinstance(extent, Dim) for extent in op.attrs["over"].extents):
+            centred = {POSITION}
+        else:
+            centred = set()
         scale = {SCALE} if position_wise else set()
         # centring one entry leaves 0 whatever it is
         single = _centred_single(op)
@@ -704,8 +714,8 @@ class Norm(Primitive):
         else:
             out = model.smooth(normalise, op, xs[0], axes, name,
                                radial=(_share(op, eps), dims, reduction.split(len(axes))), all_orders=True)
-        if sampled:     # eps negligible
-            _tail_guard(op, model, name, out, layer)
+        if sampled:
+            _tail_guard(op, model, name, out, layer, _floor(op, xs[0].value, power, eps) > 0)
         if op.param is not None:
             from .. import torch_ops
             def gain(a, w):
@@ -763,11 +773,12 @@ def _degenerate(op, x, shape, coef, power, eps, held, particles=()) -> tuple[str
     shape (r = 1, its smallest value for an order at least 0) at most eps (`_against`; a clamp's clamped rows). Both
     kinds are marked. Eps-dominated of order above r^0 the limit drops eps that the base shape's value is set by: refused
     outright (`Norm.limit`); the rest only where a step moves them. A clamp is linear (x / eps) below its threshold, so
-    its zero rows are clamped, not singular. An undetermined input is refused already (`Tape.record`). A normaliser's
-    rows that are ``particles`` (axes) of a law (`_tail_guard`'s, its density near 0 stated: mass p = O(eps^(k/2))
-    below eps at the input's order k) are tail draws where at most one of the N particles of their slice is below eps
-    (two or more have probability at most (N p)^2 / 2 under the law, so they read a sub-population at eps, refused;
-    over many slices a tail can trip this, which only over-refuses)."""
+    its zero rows are clamped, not singular. An undetermined input is refused already (`Tape.record`). Rows that are
+    ``particles`` (axes) of a law are draws of it, averaged by the limit: at order 0 none is marked (eps is in the
+    limit, a sub-eps draw's radius sqrt((s0 + eps) / s(u)) is positive and `_reach` reads it), unlike a fixed row,
+    which eps dominates at every width; above order 0 (mass p = O(eps^(k/2)) below eps at the input's order k,
+    `_tail_guard`) a slice of N is a tail draw where at most one is below eps (two or more: probability at most
+    (N p)^2 / 2, a sub-population at eps, refused)."""
     import torch
     clamp = op.attrs.get("clamp")
     what = "norm" if clamp else STATISTICS[op.attrs.get("norm_kind", "rms")]
@@ -783,7 +794,7 @@ def _degenerate(op, x, shape, coef, power, eps, held, particles=()) -> tuple[str
         statistic <= CANCELLED * _per_statistic(op, a.pow(2), lambda t, ds: t.mean(ds, keepdim=True))
     order, at_eps = _order(op, x, power), (statistic <= _against(op, eps)) & ~cancelled
     if particles and not clamp:
-        at_eps = at_eps & (at_eps.sum(particles, keepdim=True) > 1)
+        at_eps = at_eps & (at_eps.sum(particles, keepdim=True) > 1) if order > 0 else torch.zeros_like(at_eps)
     dominates = held is None and (order < 0 or bool(at_eps.any()))
     found = [f"its {what} is zero at init (a cancellation, at most {CANCELLED:g} of its input's mean square): "
              f"{SINGULAR}"] if cancelled.any() else []
@@ -838,17 +849,15 @@ def _reach(op, x, init, shape, coef, power, eps):
     return torch.where(ds > 0, ds.sqrt() / room, torch.zeros_like(ds))
 
 
-def _tail_guard(op, model, name, out, layer: int) -> None:
-    """A normaliser over a fixed statistic of d free entries (d - 1 centred), its rows particles of a law: its k-th
-    derivative is of size ||x||^-k, and the limit reads the leading gradient J(x)^T g by its RMS, E ||x||^-2, whose
-    particle estimate has variance E ||x||^-4: finite iff the input's vanishing order exceeds 4 (else eps-dominated,
-    the tail cut at ||x|| ~ sqrt(eps), and not sampled); 8 under a step linear in the gradient (SGD), whose b reads
-    the gradient twice (`NORMALISER_TAIL`). The order is derived along the producers (`Orders`), at most d; at most the
-    threshold or underived, the gradient pulled back through ``out`` is refused (`Tape.refuse_gradient`; its forward
-    value stands) except along the producer's inputs radial on the degenerate positions (`Primitive.radial_inputs`:
-    their change is O(|x|), so J(x) times it is bounded; the others' gradients are refused), else the density near 0
-    is stated. The orders are over feature entries (`Primitive.vanishing_order`): a statistic over batch or position
-    entries has none derived."""
+def _tail_guard(op, model, name, out, layer: int, fixed: bool) -> None:
+    """A normaliser over a fixed statistic of d free entries (d - 1 centred), its rows particles of a law: its leading
+    gradient's RMS, E ||x||^-2, has a particle estimate of variance E ||x||^-4. Where eps vanishes in the limit (not
+    ``fixed``) that is finite iff the input's vanishing order (`Orders`, at most d) exceeds 4, 8 under a step linear in
+    the gradient (SGD), whose b reads it twice (`NORMALISER_TAIL`); at most that or underived, the gradient pulled back
+    through ``out`` is refused (`Tape.refuse_gradient`; its forward value stands) except along the producer's inputs
+    radial there (`Primitive.radial_inputs`: a change O(|x|), so J(x) times it is bounded; none under centring). Where
+    the limit keeps eps (``fixed``: order 0, `_floor`) eps bounds every derivative, so every moment is finite: such an
+    order is read under `FIXED_EPS_PARTICLES`. The orders are over feature entries (`Primitive.vanishing_order`)."""
     from . import of
     centred = op.attrs.get("norm_kind", "rms") == "layer"
     orders = Orders(model.ctx)
@@ -856,11 +865,15 @@ def _tail_guard(op, model, name, out, layer: int) -> None:
     linear = any(h.transform is not None and h.transform.linear for h in model.hyper.values())
     threshold = 8 if linear else 4
     if order is not None and order > threshold:
-        model.rests_on(op.output.name, NORMALISER_TAIL)
+        if not fixed:
+            model.rests_on(op.output.name, NORMALISER_TAIL)
+        return
+    if fixed:
+        model.rests_on(op.output.name, FIXED_EPS_PARTICLES)
         return
     why = "no vanishing order is derived for it" if order is None else f"it vanishes with order {order}"
-    producer = op.inputs[0].producer
-    radial = () if producer is None else of(producer).radial_inputs(producer, orders, threshold)
+    producer = op.inputs[0].producer      # centring can cancel a radial change's O(|x|) bound: none is radial
+    radial = () if producer is None or centred else of(producer).radial_inputs(producer, orders, threshold)
     if not radial:
         model.tape.refuse_gradient(out, f"{name}: its input {op.inputs[0].name}: {why}: the gradient through it "
                                    "reads E ||x||^-2 and its particle estimate E ||x||^-4, eps-dominated at order "

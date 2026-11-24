@@ -1837,11 +1837,12 @@ def test_lean_rule_model_equals_rules_py():
     assert any(q.startswith("forward ") and " kind=feature_reduce " in q and " ic=_ " not in q and " ic=- " not in q
                for q in lines)
     assert any(" ur=" in q and " ur=- " not in q for q in lines)
-    # coherent averages: read by the op whose averaged count is named, and by none (each kind both ways)
+    # coherent averages: each mixing kind read by no op coherent, and an averaging one also with its count named
     averaged = _name(AVERAGED)
-    for kind in ("attend", "pool", "delta_rule", "route"):
+    for graph, kind, _ in _mixing_cases():
         forwards = [q for q in lines if q.startswith("forward ") and f" kind={kind} " in q]
-        assert any(averaged in q for q in forwards), kind
+        if _averaged_count(next(op for op in graph.ops if op.kind == kind)):
+            assert any(averaged in q for q in forwards), kind
         assert any(" ic=- " in q for q in forwards), kind
     # the whole propagation: every derivation's sweep, residual streams iterated to their fixed point
     sweeps = [queries[q][1] for q in lines if q.startswith("sweep ")]
@@ -2148,17 +2149,29 @@ def _direct_query(graph, kind, fn, xs, *, dxs=None, p=None, assumptions=None, ch
     return {q: expected}
 
 
+def _mixing_cases() -> tuple:
+    """(graph, kind, parameter scales) of each mixing primitive `_coherent_average_queries` reads."""
+    return ((GRAPHS["attn_plain"](), "attend", None),
+            (random_bias_pool_graph(), "pool", rules.ParamScales(Mono(), None, None)),
+            (delta_rule_variant(decay="absent", erase=False), "delta_rule", None),
+            (route_graph(), "route", None),
+            (attnres_graph(), "depth_read", rules.ParamScales(None, None, None)))
+
+
+def _averaged_count(op) -> tuple:
+    """``op``'s averaged count as an `Assumptions.init_coherent` entry may name it (`rules.coherence_dims`), if any."""
+    return tuple(d.name for d in rules.coherence_dims(op) if d.name == AVERAGED)
+
+
 def _coherent_average_queries() -> dict:
-    """Each averaging primitive's forward with its average read coherent (`Assumptions.init_coherent` naming its
-    averaged count), and with no op read coherent (its independent read)."""
+    """Each mixing primitive's forward with no op read coherent (its independent read) and, where it averages over a
+    count (`rules.coherence_dims`), with its average read coherent (`Assumptions.init_coherent` naming that count)."""
     queries = {}
-    for graph, kind, p in ((GRAPHS["attn_plain"](), "attend", None),
-                           (random_bias_pool_graph(), "pool", rules.ParamScales(Mono(), None, None)),
-                           (delta_rule_variant(decay="absent", erase=False), "delta_rule", None),
-                           (route_graph(), "route", None)):
+    for graph, kind, p in _mixing_cases():
         op = next(op for op in graph.ops if op.kind == kind)
         xs = [Mono.of(width=Fraction(-1, 2 + i)) for i in range(len(op.inputs))]
-        for entries in (((op.output, (AVERAGED,)),), ()):
+        averaged = _averaged_count(op)
+        for entries in (((op.output, averaged),), ()) if averaged else ((),):
             queries.update(_direct_query(graph, kind, "forward", xs, p=p,
                                          assumptions=Assumptions(init_coherent=entries)))
     return queries
