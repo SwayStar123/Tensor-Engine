@@ -806,7 +806,8 @@ def test_frontend_convolution_padding_mode_conformance(padding_mode, rank):
         return (torch.randn(2, model.conv.in_channels, *[6] * rank),)
 
     axes = {"fan_in": (8, 16), "fan_out": (8, 16)}
-    traced = trace(Convolution, example, None, {"x": ("BCT", "BCHW")[rank - 1]}, axes=axes, check=True, loss_reduction="sum")
+    traced = trace(Convolution, example, None, {"x": ("BCT", "BCHW")[rank - 1]}, axes=axes, check=True,
+                   loss_reduction="sum")
     derivation = derive(traced.graph)
     checks = validate.module_conformance(
         Convolution, example, traced, derivation, parameterize(derivation, ADAM), ADAM,

@@ -363,7 +363,8 @@ def test_a_sum_no_trained_gradient_reads_is_no_sum():
     stopped = Graph()
     n, copies = stopped.dim("n", base_size=16), stopped.dim("copies", width=1, base_size=2)
     e = stopped.linear(stopped.input("tok", stopped.dim("vocab", base_size=8)), n, "E")
-    stopped.loss(stopped.act(stopped.stop_gradient(stopped.expand(e, (copies, n), "x_c", new=(0,)), "sg"), "tanh"), "sum")
+    stopped.loss(stopped.act(stopped.stop_gradient(stopped.expand(e, (copies, n), "x_c", new=(0,)), "sg"), "tanh"),
+                 "sum")
     stopped.loss(stopped.linear(e, stopped.dim("out", base_size=8), "W_out"))
     for graph in (g, stopped):
         assert provenance.copy_sums(graph) == []

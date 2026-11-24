@@ -693,7 +693,8 @@ class ViewedTable(nn.Module):
 def test_f_embedding_of_a_transposed_table_is_a_parameter_view(view):
     """A transposed table is a recorded parameter view (P0.10.1), so the lookup reads the stored parameter through its
     map and passes the default graph check."""
-    traced = trace(lambda width: ViewedTable(width, view), lambda _m: (TOKENS,), (4, 8), {"tokens": "BT"}, loss_reduction="sum")
+    traced = trace(lambda width: ViewedTable(width, view), lambda _m: (TOKENS,), (4, 8), {"tokens": "BT"},
+                   loss_reduction="sum")
     (lookup,) = [op for op in traced.graph.ops if op.param is not None and op.param.name == "weight"]
     assert lookup.attrs["parameter_map"].source_shape == {"transpose": (4, 7), "square transpose": (7, 7)}[view]
 

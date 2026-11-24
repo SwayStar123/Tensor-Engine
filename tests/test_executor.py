@@ -453,7 +453,8 @@ def test_a_tied_head_over_a_vocabulary_growing_with_width_adds_its_own_rows():
     vocab, d = g.dim("vocab", width=1), g.dim("d", width=1)
     s = g.stream(g.linear(g.input("tokens", vocab), d, "embed"), "s", depth=Mono.of(depth=1))
     h = g.residual(s, g.linear(g.act(g.linear(g.norm(s, "ln"), d, "W_up"), "relu", name="act"), d, "W_down"), "res")
-    g.loss(g.linear(g.norm(h, "ln_f", gain=False), vocab, "head", shared="embed", scale=None, free_axes=("width",)), "sum")
+    g.loss(g.linear(g.norm(h, "ln_f", gain=False), vocab, "head", shared="embed", scale=None, free_axes=("width",)),
+           "sum")
     deriv = derive_for(g, ADAM)
     shape = Shape({"vocab": 64, "d": 64}, {"width": 1.0, "depth": 1.0}, {"s": 2})
     ms, model = _tied_logits_ms(g, deriv, parameterize(deriv, ADAM), shape, unit=False)
