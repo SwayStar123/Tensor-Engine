@@ -20,7 +20,7 @@ BLOCK = 2 ** 22     # entries per block of the outputs' n x n pair sums (32 MiB 
 
 def mean_square(X: torch.Tensor, D: torch.Tensor, moved: torch.Tensor) -> float:
     """An unbiased estimate of mean_i A_i² from inputs ``X`` (T x n), output cotangents ``D`` (T x m) and the outputs
-    the executed step moves (``moved``, m; the rest's gradient rows are below its damping, e.g. roundoff of a zero):
+    U moves (``moved``, m: those with a cotangent; an output with none is a structural zero of U):
     tr Σ by the columns' squared norms; ‖Σd‖² / dΣd by the pairs j ≠ k, a_j a_k x_jᵀx_k (a = Xᵀd) over the other
     n − 2 columns' mean of a², times (n − 4)/(n − 2). The pair and the rest are independent and the rest's mean is
     dΣd χ²_(n−2)/(n − 2), whose inverse has mean (n − 2)/((n − 4) dΣd), so each term is unbiased."""

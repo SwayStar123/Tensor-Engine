@@ -9,7 +9,7 @@ step: the logits' row is not a check of the head's own rule. First step: each gr
 on the shipped executor (`validate.measure_first_step`, the released rules). A matrix's own output (`_law_uses`) is
 compared with the sign step's finite-width law on its init kernels times the derivation's step scale and the isolated
 update's signed departure from sign (`tests/sign_law.py`: exact under its premises, so no allowance; the departure
-capped at OFF_SIGN_CAP, so the first steps test no eps exponent); every other layer output with the derivation with
+capped at OFF_SIGN_CAP, below which an eps error goes untested); every other layer output with the derivation with
 that group alone stepped (`slope_null.alone`, allowance `validate.SMALL_SIZES`). A check misses where it fails its
 allowance plus its seed margin, Bonferroni over the model's checks; is underpowered where that margin does not resolve
 its power target (a LAW row: LAW_POWER, so a RESOLUTION gap fails); is undefined where its slope is not finite; and a
@@ -44,14 +44,14 @@ from tests.sign_law import LawCheck, law_check, mean_square
 WIDTH_RATIOS = (1, 4, 16)
 OTHER_RATIOS = (1, 2, 4)        # an axis neither width nor a stack's (experts)
 SEEDS = 48                      # the hybrids' conformance checks powered (the power rule at 16 seeds: <= 37)
-POOL = 1000                     # the law null's per-seed draws per width, which its resamples bootstrap
+POOL = 1000                     # the law null's per-seed draws per width, which its resamples bootstrap (two pools)
 EXPECTED_ALARMS = 20            # the law null's resamples: this many over the gate's level (its tail's expected count)
-NULL_ALARM = 1e-3               # the law null test's own false-alarm rate (its binomial bounds' tail)
-NULL_OUTPUTS = 64               # the law null's outputs: k se within LAW_POWER at the gate's level (16: about 0.007)
+NULL_ALARM = 1e-3               # the law null test's own false-alarm rate (the tail of its binomial bounds)
+NULL_OUTPUTS = 64               # the law null's outputs: enough that k se is within LAW_POWER at the gate's level
 RESOLUTION = 0.01               # the LAW rows' declared slope resolution: the scale of the observed law gaps
 LAW_POWER = RESOLUTION / 2      # a LAW row is powered when k se is within it: a RESOLUTION gap fails w.p. >= 1 - level
-OFF_SIGN_CAP = RESOLUTION / 2   # the most the executed step's departure from sign may add to a LAW row's slope
-ACTION_TIE = 1e-6               # a LAW row's measured change over its update's action: equal across seeds within it
+OFF_SIGN_CAP = RESOLUTION / 2   # the most the executed step's departure from sign may add (by design LAW_POWER)
+ACTION_TIE = 1e-6               # measured change over update action, across seeds (a 1e-6 step's difference roundoff)
 STEP_SEEDS = 16                 # first-step checks: 8 under-read a few-output law row's spread (held-out calibration)
 PERTURBATION = Mono.of(width=Fraction(1, 2))    # the negative control's shift of an lr exponent
 NULL_TOKENS = (128, 512)    # the first steps' batches (the Llamas' 8 x 16, V4.1's 8 x 64): the law null's
@@ -163,15 +163,18 @@ def _mean_squares(r, uses: dict, ratio, seed, measured) -> dict:
             "structural zero explains"
         U, Xc = torch.sign(G[:, cols]), X[:, cols]
         action = float((X @ measured.updates[_key(key)].reshape(-1, n).T).norm())
-        off = math.log(action / (groups[key]["lr"] * float((Xc @ U.T).norm())))
-        out[name] = mean_square(Xc, D, rows), off, action
+        sign = groups[key]["lr"] * float((Xc @ U.T).norm())
+        if action == 0 or sign == 0:     # no move: its measured change is zero, so the row is `_undefined`
+            out[name] = 0.0, math.nan, action
+            continue
+        out[name] = mean_square(Xc, D, rows), math.log(action / sign), action
     return out
 
 
 def _undefined(values) -> str | None:
-    """Why a row's measured slope is undefined (``values``: RMS changes, sizes x seeds): its per-width mean RMS and the
-    widths where a seed's change is zero (the step leaves it unchanged) or not finite; None if every value is
-    positive and finite."""
+    """Why a row's measurement is undefined (``values``: RMS changes, sizes x seeds): its per-width mean RMS and the
+    widths where a seed's change is zero (the step leaves it unchanged) or not finite, which leave no per-seed log
+    (a LAW row's paired se, an exponent row's slope); None if every value is positive and finite."""
     bad = [ratio for ratio, v in zip(WIDTH_RATIOS, values) if not all(math.isfinite(a) and a > 0 for a in v)]
     if not bad:
         return None
@@ -187,7 +190,7 @@ def _first_steps(model, first_seed=0, perturbed=()) -> dict:
     rules are only executed) and the executed update's signed departure from sign (`sign_law.law_check`); every other
     output (kind "delta") against the derivation with that group alone stepped (selections re-drawn, as the measured
     step re-draws them), read as conformance reads a change row (`validate.compared`: undetermined across a crossover
-    or on violated requirements, one-sided where bounded). A row whose measured values give no slope is undefined
+    or on violated requirements, one-sided where bounded). A row with a zero or non-finite change is undefined
     (`_undefined`)."""
     from tests.slope_null import alone, evaluated
     r = _release(model, perturbed)
@@ -219,7 +222,7 @@ def _first_steps(model, first_seed=0, perturbed=()) -> dict:
                                                              STEP_SEEDS, undetermined=why)
                 del measured[t]
         if g in uses and (t := uses[g].output.name) in measured:
-            for ratio, values in zip(WIDTH_RATIOS, measured[t]):
+            for ratio, values in zip(WIDTH_RATIOS, measured[t]):     # the change is linear in the update, one factor
                 tie = [v / a[g][2] for v, a in zip(values, squares[ratio])]
                 assert max(tie) / min(tie) - 1 < ACTION_TIE, f"{g}: its measured change is not its update's action"
             scale = _step_scale(d, uses[g])
@@ -388,9 +391,11 @@ def test_the_law_estimate_is_unbiased_under_its_premises():
     assert abs(mean - (diagonal + coherent * (n - 2) / (n - 4))) > band
 
 
-def _pool(tokens: int, gen) -> list:
+@cached.cache
+def _pool(tokens: int, seed: int) -> list:
     """POOL draws per width ratio of the law's own model (`_inputs`; NULL_OUTPUTS Gaussian cotangents independent of
     them; one sign step): (the step's output RMS, the law's mean square `mean_square`)."""
+    gen = torch.Generator().manual_seed(seed)
     out = []
     for ratio in WIDTH_RATIOS:
         n, drawn = CPU["width"] * ratio, []
@@ -405,39 +410,39 @@ def _pool(tokens: int, gen) -> list:
 
 @pytest.mark.slow       # minutes: POOL sign steps to width 512 per width, then the resamples, per model
 @pytest.mark.parametrize("model", RELEASE_MODELS)
-def test_the_law_gate_is_calibrated_at_its_level_and_resolves_its_resolution(model):
+def test_the_law_gate_is_calibrated_at_its_level_and_resolves_a_resolution_gap(model):
     """The LAW rows' gate (`law_check` with no off sign; `Check.failure` at allowance 0) at the model's own level
     (`_level` of its first steps) and batch, on the law's own model at the checks' data law (token collisions):
-    STEP_SEEDS draws per width resampled from `_pool`, EXPECTED_ALARMS over the level resamples (the bootstrap reaches
-    the gate's Bonferroni tail). The law fails at most at the binomial bound of the level (NULL_ALARM); a RESOLUTION
-    slope planted in the measured change fails every resample powered at LAW_POWER, up to the same bound, and at least
-    99% are powered (NULL_OUTPUTS); the engine's limit reading (each step coherent from the base: the mean square grows
-    like the fan squared) fails in every resample. Not calibrated: a rank-one Gram (one input row repeated, P_eff = 1),
-    where the per-seed squares' skew makes the gate over-reject (about twice its level) and resolve nothing at
-    STEP_SEEDS."""
+    STEP_SEEDS draws per width resampled from a `_pool`, EXPECTED_ALARMS over the level resamples (the bootstrap reaches
+    the gate's Bonferroni tail; it is conditional on its pool, so two independent pools must each pass). The law fails
+    at most at the binomial bound of the level (NULL_ALARM); a RESOLUTION slope planted in the measured change fails
+    every resample powered at LAW_POWER, up to the same bound, and at least 99% are powered (NULL_OUTPUTS); the
+    engine's limit reading (each step coherent from the base: the mean square grows like the fan squared) fails in
+    every resample. Not calibrated: a rank-one Gram (one input row repeated, P_eff = 1), where the per-seed squares'
+    skew makes the gate over-reject (about twice its level) and resolve nothing at STEP_SEEDS."""
     level = _level(_first_steps(model))
     batch, seq = _release(model).example(None)[0].shape
-    gen = torch.Generator().manual_seed(batch * seq)
-    pool = _pool(batch * seq, gen)
     x = np.log(np.array(WIDTH_RATIOS, dtype=float))
     planted = np.exp(RESOLUTION * x)[:, None]
     limit = [[(CPU["width"] * ratio) ** 2] * STEP_SEEDS for ratio in WIDTH_RATIOS]
     resamples = math.ceil(EXPECTED_ALARMS / level)
-    rng = np.random.default_rng(batch * seq)
-    alarms, unpowered, missed, limit_passed = 0, 0, 0, 0
-    for _ in range(resamples):
-        drawn = np.stack([p[rng.integers(0, POOL, STEP_SEEDS)] for p in pool])
-        measured, predicted = drawn[..., 0], drawn[..., 1]
-        alarms += law_check("law", x, measured, predicted, 0.0).failure(0.0, level) is not None
-        shifted = law_check("planted", x, measured * planted, predicted, 0.0)
-        powered = shifted.seeds_needed(LAW_POWER, level) is None
-        unpowered += not powered
-        missed += powered and shifted.failure(0.0, level) is None
-        limit_passed += law_check("limit", x, measured, limit, 0.0).failure(0.0, level) is None
     bound = stats.binom.ppf(1 - NULL_ALARM, resamples, level)
-    assert alarms <= bound and unpowered <= resamples / 100 and missed <= bound, (alarms, unpowered, missed, bound,
-                                                                                    resamples)
-    assert limit_passed == 0, limit_passed
+    for seed in range(2):
+        pool = _pool(batch * seq, seed)
+        rng = np.random.default_rng(seed)
+        alarms, unpowered, missed, limit_passed = 0, 0, 0, 0
+        for _ in range(resamples):
+            drawn = np.stack([p[rng.integers(0, POOL, STEP_SEEDS)] for p in pool])
+            measured, predicted = drawn[..., 0], drawn[..., 1]
+            alarms += law_check("law", x, measured, predicted, 0.0).failure(0.0, level) is not None
+            shifted = law_check("planted", x, measured * planted, predicted, 0.0)
+            powered = shifted.seeds_needed(LAW_POWER, level) is None
+            unpowered += not powered
+            missed += powered and shifted.failure(0.0, level) is None
+            limit_passed += law_check("limit", x, measured, limit, 0.0).failure(0.0, level) is None
+        found = {"pool": seed, "alarms": alarms, "unpowered": unpowered, "missed": missed, "bound": bound,
+                 "resamples": resamples, "limit passed": limit_passed}
+        assert alarms <= bound and unpowered <= resamples / 100 and missed <= bound and limit_passed == 0, found
 
 
 def test_a_signed_off_sign_correction_grants_no_slack_and_is_capped():
