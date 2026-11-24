@@ -551,8 +551,9 @@ def traced_power_law(axis: str, values: tuple) -> Stated:
                   "third build integers within one rounding, scalars exact or an exact power of such a traced "
                   "integer extent, else refused even if rounded; loaded tables within their sampling noise): a clamp "
                   "outside these builds is not seen by the derivation. Setup on a target refuses one in its parameter "
-                  "shapes, FX operations, literal arguments, module configurations or one-entry buffers "
-                  "(`Traced.check_forward`), not in a buffer of more than one entry.")
+                  "shapes, FX operations, or power-law literal arguments, module configurations or one-entry buffers "
+                  "(`Traced.check_forward`); not one in a buffer of more than one entry or in a number that is no "
+                  "power law over the builds (no reading of the derivation takes it).")
 
 
 def structural_depth(axis: str) -> Stated:
@@ -560,9 +561,9 @@ def structural_depth(axis: str) -> Stated:
     return Stated(f"structural depth {axis}",
                   f"{axis} is read from the stack structure (one block per stack, repeated with identical operations), "
                   "not as a power law over builds: a dependence on it is not seen by the derivation. Setup on a "
-                  "target refuses one that changes a block's FX operations, literal arguments, module configurations "
-                  "or one-entry buffers from the traced block's (`Traced.check_forward`), not one in a buffer of "
-                  "more than one entry.")
+                  "target refuses one that changes a block's FX operations, or power-law literal arguments, module "
+                  "configurations or one-entry buffers, from the traced block's (`Traced.check_forward`); not one in "
+                  "a buffer of more than one entry or in a number that is no power law over the width builds.")
 
 
 def declared_positions(positions: Mono) -> Stated:

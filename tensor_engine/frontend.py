@@ -3063,10 +3063,14 @@ class _Builder:
                 return extent, power
         return None
 
-    def literal_law(self, node: str, values) -> Law:
-        """The `Law` of a literal number ``node`` reads, from its value in each build (base first; `exponents`)."""
+    def literal_law(self, node: str, values) -> Law | None:
+        """The `Law` of a literal number ``node`` reads, from its value in each build (base first; `exponents`); None
+        for one that is no power law, which no reading of the derivation takes (they refuse it)."""
         self.current_node = node
-        exponents, rounded = self.exponents(values), {}
+        try:
+            exponents, rounded = self.exponents(values), {}
+        except FrontendError:
+            return None
         for k, (axis, along) in enumerate(self.axes.items()):
             triple = (values[0], values[1 + k], values[self.third_builds[axis]])
             if axis in exponents and not all(isinstance(v, numbers.Integral) for v in triple) and not math.isclose(

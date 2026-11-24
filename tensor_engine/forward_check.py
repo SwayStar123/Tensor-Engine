@@ -2,8 +2,10 @@
 
 `trace` records each build's FX operations (`entries`) and, per literal number they read, the exponents its builds
 follow (`TracedForward`). At setup the target is FX-traced once more (no forward pass), folded to one block per stack,
-and must run the same operations, read every number on its traced law at the target's scale, and repeat its stacks'
-first block in every later one. A module call reads its configuration and a one-entry buffer its value as arguments.
+and must run the same operations, read every number on its traced law at the target's scale (a number that is no power
+law over the builds, e.g. inside a timestep feature map, is read by no derivation step and not compared), and repeat
+its stacks' first block in every later one. A module call reads its configuration and a one-entry buffer its value as
+arguments.
 """
 from __future__ import annotations
 
@@ -105,7 +107,7 @@ class TracedForward:
     """The base build's operations, each number's `Law`, the builds' axis values (base first), and how to bind a
     target: its ``example`` inputs and the trace's ``use_export``."""
     entries: tuple[Entry, ...]
-    laws: tuple[tuple[Law, ...], ...]
+    laws: tuple[tuple[Law | None, ...], ...]      # None: no power law over the builds, not compared
     points: tuple[Mapping[str, float], ...]
     example: Callable[[nn.Module], tuple]
     use_export: bool
@@ -167,9 +169,8 @@ def entries(gm: fx.GraphModule, block_of: Callable, rename: Callable[[str], str]
 
 
 def traced_forward(builds: list[list[Entry]], points: list[Mapping[str, float]],
-                   read: Callable[[str, tuple], Law], example, use_export: bool) -> TracedForward:
-    """The base build's operations with each number's law (``read``: from its node's name and value in each build; it
-    refuses a number that is not one power law)."""
+                   read: Callable[[str, tuple], Law | None], example, use_export: bool) -> TracedForward:
+    """The base build's operations with each number's law (``read``: from its node's name and value in each build)."""
     base = builds[0]
     for build in builds[1:]:
         differ = next((b for b, e in zip(base, build) if (b.op, b.target, b.form) != (e.op, e.target, e.form)), None)
@@ -247,7 +248,7 @@ def check(forward: TracedForward, target: list[Entry], scale: Mapping[str, float
         if not same or (entry.op, entry.target, stack) != (base.op, base.target, base.block and base.block[0]):
             refuse(f"{entry.described()} runs where the trace has {base.described()}")
         for slot, (actual, law) in enumerate(zip(entry.numbers, forward.laws[folded[k]])):
-            if not law.holds(actual, list(forward.points), scale):
+            if law is not None and not law.holds(actual, list(forward.points), scale):
                 traced = "; ".join(f"{axis} = {', '.join(f'{v:g}' for v in sorted({p[axis] for p in forward.points}))}"
                                    for axis in forward.points[0])
                 refuse(f"{entry.described()} reads {actual!r} (number {slot + 1} of its arguments), where the trace "
