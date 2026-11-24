@@ -3653,13 +3653,13 @@ def _rank_floor_crossovers(d: Derivation, optimizer, geometry, op: Op) -> tuple[
     """Per premise of op's parameter's flat step with a rank floor (`Stated.rank_floor`: eps / ||G|| >~ C u r), the
     derived step holding only below the ratio along each axis where the counted rank r grows, undetermined (C is
     numerical, the eps base a tuned constant). eps / ||G|| has exponent 0: its eps tracks the gradient's singular
-    value (`Transform.eps`). A rank-one step's r is fixed."""
-    from .primitives.linear import read_fans
+    value (`Transform.eps`). A rank-one step's r is fixed. r is the whole gradient's, over the parameter's read fans: a
+    lookup use reads one column (fan-in 0) of a gradient of rank min(rows read, fan-out)."""
     if rules.param_structure(op, d.assumptions) != Structure.FLAT:
         return ()
-    p = op.param
-    floors = [s for s in optimizer.transform_for(p, geometry[p.name]).assumes if s.rank_floor]
-    r = counted_rank(rules.update_rank(op, d.assumptions), *read_fans(op))
+    p, g = op.param, geometry[op.param.name]
+    floors = [s for s in optimizer.transform_for(p, g).assumes if s.rank_floor]
+    r = counted_rank(dict(d.assumptions.update_ranks).get(p.name), g.read_fan_in, g.fan_out)
     return tuple(Crossover(op.output.name, "delta", axis, floor.name, "identity", Fraction(0), r.get(axis), (), None,
                            1, None, (), False, (floor,), holds="below")
                  for floor in floors for axis in sorted(r.axes) if r.get(axis) > 0)
