@@ -86,9 +86,9 @@ KNOWN_FILE = Path(__file__).with_name("metamorphic_known.json")
 
 def _lists(text: str) -> tuple[dict, dict | None]:
     """The file's lists by (case, rewrite). ``known``: the outcome while a finding is open (findings_log.md 2026-11-23
-    "Metamorphic rewrites"), the refusal's message ("{number}" any number) and where it goes wrong (``site``: an op of
-    the unchecked trace by kind, output prefix and axis), or each mismatch as [param, source, gauge, field, original,
-    rewritten]. ``gauged`` (None in a version before it was listed): the coarse parameters whose fine
+    "Metamorphic rewrites"), the refusal's message ("{number}" any number) and the op its diagnosis names (``site``:
+    present in the unchecked trace, by kind, output prefix and axis), or each mismatch as [param, source, gauge,
+    field, original, rewritten]. ``gauged`` (None in a version before it was listed): the coarse parameters whose fine
     images' rules differ and the fine parameters an exact rescaling moves, with their shifts (`Comparison`)."""
     data = json.loads(text)
     by_pair = lambda table: {tuple(key.split("|")): entry for key, entry in table.items()}  # noqa: E731
@@ -118,7 +118,7 @@ def _check(case: str, name: str, references: dict) -> None:
         result = compare(CASES[case], name, references[case])
     except FrontendError as error:
         assert "refused" in expected and _refusal(expected["refused"]).fullmatch(str(error)), error
-        if "site" in expected:      # where it goes wrong, read off the trace the check refuses
+        if "site" in expected:      # the op the diagnosis names, in the trace the check refuses
             site = expected["site"]
             assert any(op.kind == site["kind"] and op.output.name.startswith(site["output"])
                        and op.attrs.get("along") == site["along"] for op in unchecked(CASES[case], name).graph.ops)
@@ -169,6 +169,8 @@ def test_the_lists_only_shrink():
     base = git("merge-base", "HEAD", "origin/master").stdout.strip()
     chain = [base, *git("rev-list", "--first-parent", "--reverse", f"{base}..HEAD").stdout.split()]
     shown = [git("show", f"{sha}:{path}", check=False) for sha in chain]
+    present = [s.returncode == 0 for s in shown]
+    assert all(present[present.index(True):]) if any(present) else True, "the lists removed in a commit"
     versions = [_lists(s.stdout) for s in shown if s.returncode == 0] + [(KNOWN, GAUGED)]
     assert len(versions) > 1 or shown[0].returncode == 0, "no committed version of the lists to compare against"
     for (old_known, old_gauged), (known, gauged) in zip(versions, versions[1:]):

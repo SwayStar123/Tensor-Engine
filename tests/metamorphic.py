@@ -338,8 +338,9 @@ def reordered(gm, m):
 
 class Narrowed(Planned):
     """Tensor slices with literal bounds 0 <= start <= stop, and equal-size splits, written as ``torch.narrow`` where
-    the axis's extent varies across builds: fixed by the build, not the input, so the narrow is the slice for every
-    input (a bounded slice of an input-sized axis, e.g. ``x[:, :4]``, clips where a narrow would raise: kept)."""
+    the axis's extent varies across builds and holds the slice in each: fixed by the build, not the input, so the
+    narrow is the slice for every input (a bounded slice of an input-sized axis, e.g. ``x[:, :4]``, clips where a
+    narrow would raise: kept)."""
 
     def __init__(self):
         super().__init__()
@@ -385,7 +386,7 @@ class Narrowed(Planned):
                 items = index[1:] if index[0] is Ellipsis else index
                 cuts = [(dim, i.start or 0, i.stop) for dim, i in zip(dims, items) if i != slice(None)]
                 if not cuts or not all(isinstance(i, slice) and i.step in (None, 1) for i in items) or not all(
-                        isinstance(a, int) and isinstance(b, int) and 0 <= a <= b for _, a, b in cuts) \
+                        isinstance(a, int) and isinstance(b, int) and 0 <= a <= b <= shape[dim] for dim, a, b in cuts) \
                         or not self._candidate(m, n, tuple(shape[dim] for dim, _, _ in cuts)):
                     continue
                 x = n.args[0]
@@ -700,6 +701,13 @@ def _gradient_free(derivation, model: nn.Module, inputs: tuple, traced) -> set[s
     found = set()
     with torch.no_grad():
         before = float(loss())
+        moved = copy.deepcopy(model)
+        for p in moved.parameters():
+            p.add_(torch.randn_like(p) * (1 + float(p.abs().max())))
+        reading = moved(*inputs)
+        changed = sum(o.square().mean() for o in (reading if isinstance(reading, (tuple, list)) else (reading,))
+                      if torch.is_tensor(o) and o.is_floating_point())
+        assert abs(float(changed) - before) > MOVED * abs(before) > 0, "the loss reads no parameter: nothing disproves"
         for name, p in model.named_parameters():
             if traced.engine_name(name) in claimed:
                 kept = p.clone()

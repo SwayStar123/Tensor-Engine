@@ -2150,8 +2150,9 @@ def _recorded(gm, *inputs):
     return values
 
 
-@pytest.mark.parametrize("dtype, parts", [(torch.float32, (200.0, 100.0)), (torch.uint8, (200, 100)),
-                                          (torch.float16, (65504.0, 65504.0, -65504.0))])
+@pytest.mark.parametrize("dtype, parts", [(torch.float32, (200.0, 100.0)), (torch.float64, (200.0, 100.0)),
+                                          (torch.uint8, (200, 100)), (torch.float16, (65504.0, 65504.0, -65504.0)),
+                                          (torch.bfloat16, (1.0, 2.0 ** -8, 2.0 ** -8))])
 def test_a_stack_sum_is_an_addition_only_where_it_promotes_nothing(dtype, parts):
     """uint8 200 + 100 wraps to 44 while the stack's sum promotes to int64 (300); fp16 65504 + 65504 - 65504
     overflows to inf while the sum accumulates in float32 (65504): the additions a stack's sum is written as are
@@ -2162,7 +2163,7 @@ def test_a_stack_sum_is_an_addition_only_where_it_promotes_nothing(dtype, parts)
     values = [torch.tensor([v], dtype=dtype) for v in parts]
     gm = stacks_as_cat(torch.fx.symbolic_trace((lambda a, b: torch.stack([a, b]).sum(0)) if len(parts) == 2 else
                                                (lambda a, b, c: torch.stack([a, b, c]).sum(0))))
-    if dtype == torch.float32:
+    if dtype in (torch.float32, torch.float64):
         summed_stacks_promote_nothing(gm, _recorded(gm, *values))
         assert torch.equal(gm(*values), sum_of_stack(*values))
     else:
