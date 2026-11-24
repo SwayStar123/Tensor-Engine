@@ -183,17 +183,18 @@ def test_a_checkable_assumption_counts_checked_only_where_its_check_ran_and_conf
                                     (validate.CheckReading({"op": (2.0,)}, {}, {"op": "1 of 2 rows zero"}), "partial", 0),
                                     (validate.CheckReading({}, {}), "unmeasured", 0), (CONFIRMED, "checked", 1)):
         _stub_check(monkeypatch, target, result)
-        after = reach.assess(moved, moved_rules, MODEL, {target.name: reach.run_check("stub_check", MODEL, None)})
+        after = reach.assess(moved, moved_rules, MODEL, {target.name: reach.run_check("stub_check", target.name, MODEL, None)})
         assert after["stated"][target.name]["rung"] == Rung.CHECKABLE
         assert after["stated"][target.name]["status"] == status
         assert reach.unchecked(after) == reach.unchecked(before) - removed
     assert reach.assess(moved, moved_rules, MODEL, {})["stated"][target.name]["status"] == "unmeasured"
     _stub_check(monkeypatch, target, validate.CheckReading({"op": (0.5,)}, {}, failures={"op": "row 3 non-finite"}))
-    failed = reach.assess(moved, moved_rules, MODEL, {target.name: reach.run_check("stub_check", MODEL, None)})
+    failed = reach.assess(moved, moved_rules, MODEL, {target.name: reach.run_check("stub_check", target.name, MODEL, None)})
     assert failed["stated"][target.name]["failures"] == {"op": "row 3 non-finite"}
     assert f"| {target.name} | refuted | op (row 3 non-finite) | 1 |" in reach.report({MODEL: failed}, golden_only=True)
-    run = reach.run_check("stub_check", MODEL, None)
-    for runs in ({target.name: reach.run_check("stub_check", "grid:another model", None)},
+    run = reach.run_check("stub_check", target.name, MODEL, None)
+    for runs in ({target.name: reach.run_check("stub_check", target.name, "grid:another model", None)},
+                 {target.name: reach.run_check("stub_check", "another assumption", MODEL, None)},
                  {target.name: replace(run, check="conformance")}):
         with pytest.raises(ValueError, match="not a run of its check|not built by"):
             reach.assess(moved, moved_rules, MODEL, runs)
@@ -204,9 +205,10 @@ def test_a_checkable_assumption_counts_checked_only_where_its_check_ran_and_conf
 @pytest.mark.parametrize("result", [(3, True), True, None, {"op": (2.0,)}])
 def test_a_check_run_takes_a_verdict(monkeypatch, result):
     d, _ = derived("attn_plain", "adam")
-    _stub_check(monkeypatch, _first_stated(d), result)
+    target = _first_stated(d)
+    _stub_check(monkeypatch, target, result)
     with pytest.raises(ValueError, match="not a `validate.CheckReading`"):
-        reach.run_check("stub_check", MODEL, None)
+        reach.run_check("stub_check", target.name, MODEL, None)
 
 
 def test_a_check_run_is_built_only_by_running_the_check(monkeypatch):
@@ -214,8 +216,8 @@ def test_a_check_run_is_built_only_by_running_the_check(monkeypatch):
     target = _first_stated(d)
     _stub_check(monkeypatch, target, validate.CheckReading({"op": (0.5,)}, {}))
     moved, moved_rules = _move(d, rules_list, target, lambda s: replace(s, check="stub_check", unverifiable=None))
-    for forged in (reach.CheckRun("stub_check", MODEL, CONFIRMED),
-                   replace(reach.run_check("stub_check", MODEL, None), verdict=CONFIRMED)):
+    for forged in (reach.CheckRun("stub_check", target.name, MODEL, CONFIRMED),
+                   replace(reach.run_check("stub_check", target.name, MODEL, None), verdict=CONFIRMED)):
         with pytest.raises(ValueError, match="not built by"):
             reach.assess(moved, moved_rules, MODEL, {target.name: forged})
 
@@ -230,7 +232,7 @@ def test_a_check_run_subclass_carrying_the_token_is_refused(monkeypatch):
         token = reach._RAN
 
     with pytest.raises(ValueError, match="not built by"):
-        reach.assess(moved, moved_rules, MODEL, {target.name: Sub("stub_check", MODEL, CONFIRMED)})
+        reach.assess(moved, moved_rules, MODEL, {target.name: Sub("stub_check", target.name, MODEL, CONFIRMED)})
 
 
 def test_a_rule_level_decision_is_counted_once():

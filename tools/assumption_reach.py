@@ -94,8 +94,10 @@ _RAN = object()     # `CheckRun`'s builder's token (`run_check`)
 
 @dataclass(frozen=True)
 class CheckRun:
-    """A check's run on one model (`run_check`): the `validate` function, the model and its `validate.CheckReading`."""
+    """A check's run for one assumption on one model (`run_check`): the `validate` function, the assumption, the model
+    and its `validate.CheckReading` of that assumption."""
     check: str
+    assumption: str
     model: str
     verdict: validate.CheckReading
     token: object = field(default=None, init=False, compare=False, repr=False)    # `run_check`'s; `replace` drops it
@@ -108,13 +110,13 @@ class CheckRun:
                 else "partial" if v.partial and not v.unmeasured else "unmeasured")
 
 
-def run_check(check: str, model: str, executed) -> CheckRun:
-    """Run the `validate` function ``check`` on ``executed`` (``model``'s executable form); it returns a
-    `validate.CheckReading`."""
-    verdict = getattr(validate, check)(executed)
+def run_check(check: str, assumption: str, model: str, executed) -> CheckRun:
+    """Run the `validate` function ``check`` for ``assumption`` on ``executed`` (``model``'s executable form,
+    `validate.reading_of`); it returns a `validate.CheckReading`."""
+    verdict = validate.reading_of(getattr(validate, check), executed, assumption)
     if not isinstance(verdict, validate.CheckReading):
         raise ValueError(f"{check}: returned {verdict!r}, not a `validate.CheckReading`")
-    run = CheckRun(check, model, verdict)
+    run = CheckRun(check, assumption, model, verdict)
     object.__setattr__(run, "token", _RAN)
     return run
 
@@ -126,7 +128,8 @@ def describe(found: dict[str, tuple[Stated, list[str]]], model: str, runs: dict[
     for name, run in runs.items():
         if type(run) is not CheckRun or run.token is not _RAN:
             raise ValueError(f"{name}: {run} was not built by `run_check`")
-        if name not in found or run.check != found[name][0].check or not run.check or run.model != model:
+        if (name not in found or run.check != found[name][0].check or not run.check or run.assumption != name
+                or run.model != model):
             raise ValueError(f"{name}: {run} is not a run of its check on {model}")
 
     out = {}
@@ -188,8 +191,8 @@ def _derive(model: str):
 
 def runs_on(derivation, rules_list, model: str, executed) -> dict[str, CheckRun]:
     """Each checkable assumption's check run on ``executed``, ``model``'s executable form."""
-    return {name: run_check(item.check, model, executed) for name, (item, _) in rests_on(derivation, rules_list).items()
-            if item.check}
+    found = rests_on(derivation, rules_list).items()
+    return {name: run_check(item.check, name, model, executed) for name, (item, _) in found if item.check}
 
 
 def analyse(model: str) -> tuple[str, dict]:

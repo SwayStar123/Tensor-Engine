@@ -15,7 +15,8 @@ from tensor_engine.primitives.mix import ORTHOGONAL_TERMS
 from tensor_engine.primitives.position_reduce import INDEPENDENT_POSITIONS
 from tensor_engine.primitives.route import MOE_BASE, UNCORRELATED_MEMBERS, moe_block
 from tensor_engine.primitives.shortconv import TAP_INDEPENDENCE, conformance_graph as shortconv_graph
-from tensor_engine.validate import ERROR_RATE, NO_COPY, ShippedModel, _term_sites, term_p_value, uncorrelated_terms
+from tensor_engine.validate import (ERROR_RATE, NO_COPY, ShippedModel, reading_of, stating, term_p_value,
+                                    uncorrelated_terms)
 
 TRIALS = 200
 CALIBRATION_TRIALS = 60
@@ -75,7 +76,7 @@ def test_the_null_fires_at_most_at_the_level():
 def test_the_default_models_confirm_on_declared_data(kind):
     model = _shipped(kind)
     found = uncorrelated_terms(model)
-    assert found.confirmed and set(found.margins) == {op.output.name for op in _term_sites(model.derivation)}
+    assert found.confirmed and set(found.margins) == {op.output.name for op in stating(model.derivation, CHECKS["uncorrelated_terms"])}
 
 
 @pytest.mark.parametrize("kind", sorted(DEFAULTS))
@@ -106,6 +107,17 @@ def tied_members(monkeypatch) -> tuple:
 def test_members_drawn_alike_refute_exactly_their_route(monkeypatch):
     found, sites = tied_members(monkeypatch)
     assert set(found.refuted) == sites and not found.unmeasured
+
+
+def test_each_assumption_reads_only_the_ops_stating_it(monkeypatch):
+    """The planted route refutes `uncorrelated selected members` alone: the check's other assumptions read only their
+    own ops (`reading_of`), so none inherits the route's verdict."""
+    _, sites = tied_members(monkeypatch)
+    model = _shipped("route")
+    assert set(reading_of(uncorrelated_terms, model, UNCORRELATED_MEMBERS.name).refuted) == sites
+    for name in set(CHECKS["uncorrelated_terms"]) - {UNCORRELATED_MEMBERS.name}:
+        found = reading_of(uncorrelated_terms, model, name)
+        assert not set(found.margins) & sites and not found.refuted and not found.unmeasured.keys() & sites
 
 
 def test_undeclared_inputs_and_too_few_seeds_are_unmeasured():

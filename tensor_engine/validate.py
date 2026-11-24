@@ -3145,10 +3145,9 @@ def term_p_value(correlations, draws: int = NULL_DRAWS) -> float:
     return _p_value(cross.sum(), draw, c.shape[0] * c.shape[-1] ** 2, draws)
 
 
-def _term_sites(d: Derivation) -> list:
-    """The ops whose rules, or one of whose declared sums (`Primitive.accumulations`), state one of
-    `uncorrelated_terms`' assumptions."""
-    names = set(CHECKS["uncorrelated_terms"])
+def stating(d: Derivation, names) -> list:
+    """The ops whose rules, or one of whose declared sums (`Primitive.accumulations`), state one of ``names``."""
+    names = set(names)
 
     def states(op) -> bool:
         if any(s.name in names for s in of(op).stated(op, d.assumptions)):
@@ -3159,6 +3158,17 @@ def _term_sites(d: Derivation) -> list:
         except UndeclaredSums:
             return False
     return [op for op in d.graph.ops if states(op)]
+
+
+def reading_of(check: Callable, model: ShippedModel | UserModule, name: str) -> CheckReading:
+    """``check``'s reading of the assumption ``name`` on ``model``: a check of several assumptions read only at the
+    ops stating ``name`` (`stating`), so one assumption's refuted site is no other's."""
+    found = check(model)
+    if len(CHECKS[check.__name__]) == 1:
+        return found
+    sites = {op.output.name for op in stating(model.derivation, (name,))}
+    return CheckReading(*({k: v for k, v in part.items() if k in sites}
+                          for part in (found.margins, found.unmeasured, found.partial, found.failures)))
 
 
 def _executed_terms(found: GradientPass, op, use: Use, slot, axes: tuple[int, ...]) -> torch.Tensor:
@@ -3203,7 +3213,7 @@ def _term_correlations(terms: torch.Tensor, t) -> np.ndarray:
 
 
 def uncorrelated_terms(model: ShippedModel | UserModule, *, seeds: int = 8, first_seed: int = 0) -> CheckReading:
-    """The init orthogonality of a sum's terms checked at init (`_term_sites`): per op stating it, the terms its
+    """The init orthogonality of a sum's terms checked at init (`stating`): per op stating it, the terms its
     primitive locates (`Primitive.summed_terms`) executed through the shipped op (`_executed_terms`), their correlation
     matrices over the sampled rows per seed, execution and output entry (`_term_correlations`), against independent
     sign-symmetric terms across the seeds (`term_p_value`; within one seed rows share the init); margin p / level,
@@ -3216,7 +3226,7 @@ def uncorrelated_terms(model: ShippedModel | UserModule, *, seeds: int = 8, firs
         raise ValueError(f"uncorrelated_terms compares correlations across seeds: at least 2, not {seeds}")
     d = model.derivation
     sites, unmeasured = {}, {}
-    for op in _term_sites(d):
+    for op in stating(d, uncorrelated_terms.checks):
         coherent = set(coherent_dims(op, d.assumptions)) - {AVERAGED}
         if coherent and coherent >= {dim.name for dim in summed_dims(op)}:
             continue
