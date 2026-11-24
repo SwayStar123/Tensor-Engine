@@ -1122,6 +1122,9 @@
  "tests/test_nonfinite_readings.py": {
   "fast": 1.4
  },
+ "tests/test_nonnegative_terms_check.py": {
+  "fast": 7.4
+ },
  "tests/test_norm_eps_dominance.py": {
   "fast": 19.8
  },
