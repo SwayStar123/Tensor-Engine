@@ -3,6 +3,65 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-24 — A multi-stream mixing's own gradient is a bound on every stream, not only from exact copies
+
+DeepSeek-V4.1's decoder rows `grad sinkhorn_2`, `grad sinkhorn_3` (depth, init reading) were asserted L^0 two-sided.
+Measured on the shipped release path, 16 seeds, depths 4..32: pooled −0.50 ± 0.02, middle block −0.44 .. −0.47 ± 0.02,
+last decoder block −0.98 (`results/pro_answers/verify/v41_rows/sinkhorn_depth.md`, branch `inv-sinkhorn`).
+- Cause: `COEFFICIENT_GRADIENT` reads dM_jk = <X_j, g'_k> as independent factors. Exactly, <M, dM> = <X', g'> − c · dc
+  (X' = MᵀX + c b), and every other later reader being degree 0 in the stream, <M_l, dM_l> = −Σ_{l' ≥ l} c_l' · dc_l'.
+  With streams and cotangents in consensus dM is one constant, that sum over n: orthogonal at init (Θ(L^-1) terms:
+  L^-1/2 in the bulk, L^-1 in the last blocks before the stream's end).
+- `HyperResidual.unattained_inputs` cut the edge only where the stream starts as an exact broadcast, so a stack
+  continuing another's streams was asserted. It now cuts it for every multi-stream residual: on a graph input per
+  stream the bound is not attained either. `hyper_residual.conformance_graph(copied=False)` through
+  `validate.measure`, 16 seeds, depths 4..64, d 32, base depth 2: −0.50 ± 0.01 (d 64: −0.52 ± 0.01; on copies
+  −0.50 ± 0.02), the doublings −0.43 .. −0.57 ± 0.1 without a trend.
+- The slope is finite-size in the write's base constant (the depth the rules' constants sit at): a linear-branch
+  variant reads −0.49 ± 0.02 at base depth 1, −0.44 ± 0.02 at 2, −0.30 ± 0.02 at 4 (doublings −0.11 .. −0.44); the
+  write's own gradient (engine L^-1, two-sided) reads −0.98, −0.92, −0.77 there, the same bend. No reading is at L^0.
+  Script and raw data: `results/pro_answers/verify/v41_rows/streams_apart.py`, `data/streams_*`.
+- The telescoping needs degree-0 readers, which a norm at a finite eps supplies only approximately.
+- The mark is per reading (`bounds._independence_reading`): `upper` where the exponent is the full count's
+  Cauchy-Schwarz bound (depth; every axis in the training reading); along the feature count's axes the init reading is
+  sqrt(count) under `COEFFICIENT_GRADIENT_INDEPENDENCE`, no bound (aligned features sum linearly), and stays two-sided.
+  There the identity agrees with it: the mixing's and the write's init gradients have the same width exponent.
+- Moved: bound marks only (`unattained_grads`, `grad` of the mixing); no rule, gradient or change exponent.
+- Open (todo, "Frontier primitives"): the exponent itself; the coherent training reading (L^0) is unmeasured.
+
+## 2026-11-24 — Pooled parameter rows averaged blocks the derivation calls null
+
+The second cause of V4.1's `alpha_pre` depth row (previous entry): its pooled mean square averaged block 0, whose
+pre-gate gradient cancels (the block reads exact copies: `onset.block_null`), adding about +0.2 over depths 2 to 8
+(the law's own model with block 0 zero read −1.80 through the new `fit`, −1.40 through the old). Both executors now
+pool a parameter's row over the blocks the derivation leaves live at the measured pass (`onset.null_blocks`: per
+block of `_blocks`, the last standing for every later one; at later steps `invariant_layers`), and check each one left
+out: re-measured in float64, its RMS over the live blocks' must be at most √eps64 (measured 2e-12 to 1.2e-11 on the
+mHC graph and the traced mHC module), else measurement raises. The float64 re-measure covers the first seed only
+(`NullCheck.seeds`); the other seeds' left-out blocks are checked finite only (their float32 residues reach 2.5e-3 of
+the live blocks', above √eps32, so no float32 check holds). Extending the same per-block reading to tensor
+gradients failed that check: at mHC's first block the mixing B's gradient is live (1.3 to 1.6 of the live blocks'),
+the copy invariance only zeroing its projection onto the Sinkhorn tangent, so tensor rows stay pooled.
+
+## 2026-11-24 — The conformance slope moved with the entries a seed averages over
+
+V4.1's `('depth', 'param', 'enc.0.attn.hc.alpha_pre')` row read −1.05 against the engine's −2, which holds per block
+(−1.92 to −2.12 at depths 8 → 32; `results/pro_answers/verify/v41_rows/`). One cause: `validate.fit` averaged per-seed
+log-slopes. A seed holding the mean square of one Gaussian scalar per block over L blocks is χ²_L / L, and E log of it
+moves with L: the law's own model (L^-2, 48 seeds, depths 2, 4, 8) read −1.84 and failed the gate at no allowance in
+59% of runs at a nominal 5%. The log of the seeds' mean square is centred there (−2.00, 5.1%), but a seed scale shared
+across ratios weighs it, and its jackknife-t ran to 0.08-0.10 at log-sd 1 (review). No estimator does both: one that
+cancels a seed's scale reads ratios within a seed, whose expectation moves with the seed's law along the axis
+(normalising by a seed's own geometric mean kept 70% of the bias). So `fit` reads by structure: the paired log-slope
+(exact under a shared scale: 0.043-0.054) unless the row pools a copy count that varies along the axis
+(`Executed.varying`: block rows along depth), which takes the jackknifed mean square on Kish's effective df (χ²_L
+0.046-0.051; under a log-sd-1 shared scale 0.039-0.062, at n = 5-48). At the gate's split levels (60000 runs) it runs
+above them: χ²_L 1.05-1.38x at 0.001, under the log-sd-1 scale 1.65x at 0.001 and 1.9x at 1.25e-4 (n = 48); the
+paired reading under that scale stays at or below its level (200000 runs, pooled: 1.6x at 0.001, 1.7x at 1.25e-4), so
+a pooled row's verdict is marked tails-uncalibrated (`Check.pooled`, `validate.POOLED_TAILS`; the fuzz gate's
+`calibrated=False`, outside its family-wise bound). Real rows (conformance, module, recurrence,
+mhc, routing files): seed log-sd of the mean square median 0.11, 90% 0.46, 99% 1.6. The second cause, pooled null
+blocks, is the next entry.
 ## 2026-11-22 — The fuzzer's two-sided band re-pinned to the calibrated 0.18; on train v43 both bands re-select far wider
 
 On master 3e44c256d `gate.calibrate` selects the two-sided band 0.18 (stored 0.23) and `understate.reselect` the over band

@@ -1,0 +1,15 @@
+## pooled row (the checker's param row: per seed, the mean square over the blocks), engine -2.00; gate: allowance 0.25 + t margin at 1.3e-04; 'planted': each depth's gradients times L^(1/2)
+| row | checker (all blocks) | log seed-mean (all blocks) | log seed-mean (null blocks out) | planted |
+|---|---|---|---|---|
+| enc.attn alpha_pre | -1.33 se 0.066 FAIL | -1.58 se 0.047 pass | -1.73 se 0.047 pass | -1.23 se 0.047 FAIL |
+| enc.attn base_pre | -1.68 se 0.041 pass | -1.80 se 0.036 pass | -1.95 se 0.036 pass | -1.45 se 0.036 FAIL |
+| enc.attn fn_pre | -1.69 se 0.022 pass | -1.72 se 0.025 pass | -1.87 se 0.025 pass | -1.37 se 0.025 FAIL |
+| enc.moe alpha_pre | -1.83 se 0.044 pass | -1.98 se 0.059 pass | -1.98 se 0.059 pass | -1.48 se 0.059 FAIL |
+| enc.moe base_pre | -1.92 se 0.027 pass | -1.95 se 0.024 pass | -1.95 se 0.024 pass | -1.45 se 0.024 FAIL |
+| enc.moe fn_pre | -1.98 se 0.017 pass | -1.99 se 0.017 pass | -1.99 se 0.017 pass | -1.49 se 0.017 FAIL |
+| dec.attn alpha_pre | -1.68 se 0.051 pass | -1.83 se 0.047 pass | -1.83 se 0.047 pass | -1.33 se 0.047 FAIL |
+| dec.attn base_pre | -1.80 se 0.025 pass | -1.85 se 0.028 pass | -1.85 se 0.028 pass | -1.35 se 0.028 FAIL |
+| dec.attn fn_pre | -1.83 se 0.019 pass | -1.85 se 0.018 pass | -1.85 se 0.018 pass | -1.35 se 0.018 FAIL |
+| dec.moe alpha_pre | -1.70 se 0.050 pass | -1.85 se 0.043 pass | -1.85 se 0.043 pass | -1.35 se 0.043 FAIL |
+| dec.moe base_pre | -1.82 se 0.027 pass | -1.86 se 0.026 pass | -1.86 se 0.026 pass | -1.36 se 0.026 FAIL |
+| dec.moe fn_pre | -1.85 se 0.017 pass | -1.86 se 0.017 pass | -1.86 se 0.017 pass | -1.36 se 0.017 FAIL |
