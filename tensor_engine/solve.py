@@ -71,8 +71,8 @@ import numpy as np
 from . import (absorption, backward_scale, coordinates, copies, crossover, fixpoint, measurable, parts, primitives,
                rule_memo, rules)
 from .crossover import Crossover, Rise
-from .primitives.base import (EXACT, UNIT, above_floor, declared_base, floor_bound, loss_key_count, pairwise_contractions,
-                              unknown_value)
+from .primitives.base import (EXACT, UNIT, above_floor, declared_base, floor_bound, loss_key_count,
+                              pairwise_contractions, unknown_value)
 from .primitives.concat import contracts_joined_axis
 from .primitives.route import refresh_routed_support, selection_crossovers, support_stated
 from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complete as _complete, enforce as _enforce,
@@ -7313,8 +7313,8 @@ def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono]) -> dict[tuple[str, st
     holds below it for a moment of negative order; the floor-bound one (at or below eps) for a positive order. A base
     value not derived is read at 1 (`UNIT`: the ratio's magnitude, stated); where it is only a bound the ratio is
     unknown: the eps-free branch's end for a negative order, its onset for a positive one (none where a lower bound
-    is above eps, `above_floor`), the floor-bound branch's end. Read at init: an input's change adds to the moment. A moment of exponent 0 has none: both branches
-    share the exponents."""
+    is above eps, `above_floor`), the floor-bound branch's end. Read at init: an input's change adds to the moment.
+    A moment of exponent 0 has none: both branches share the exponents."""
     out = {}
     for op in graph.ops:
         primitive = primitives.of(op)

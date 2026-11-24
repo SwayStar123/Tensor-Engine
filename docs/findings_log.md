@@ -13,7 +13,7 @@ norm (eps 1e-6, groups of 8) sit below eps at every width while its slopes stay 
   map linear); the other branch is a crossover; both are upper bounds at every eps.
 - The spec's `1/2 min(a, 0)` LP row was replaced by that branch read: at release eps the min's branch holds only past
   ~1e12x. The branch statement (`floor_branch`, checked by `validate.floor_branch`) is the guard; where the base value
-  is not derived the eps-free branch is read with an unknown end.
+  is not derived the eps-free branch is read, its end at the unit constants' magnitude (`unit crossover constant`).
 - Base values (`primitives.base.declared_base`) come only from rules that give them: a lookup's row (1), one-hot ids
   (size^-1/2), dense data (the open constant 1), fixed multipliers, fresh weights, unit gains, unfloored norms, floored
   norms over a growing entry count (over a fixed count the row moment fluctuates: not derived). An upper bound at or
@@ -25,9 +25,9 @@ norm (eps 1e-6, groups of 8) sit below eps at every width while its slopes stay 
 - A floored norm is never an exact scale symmetry (rho = eps / (m + eps)); consumers that still read one as a symmetry
   rest on the unchecked stated `norm eps negligible` (init and training in one statement). A floor-bound norm pins its
   input (no `SCALE`).
-- The crossover sits on every row resting on the divisor, gradient and parameter rows included. DepthRead's keys and
-  the normalised residual lost their previously printed crossover positions (base not derived); a normalised residual
-  has no floor-bound branch (one such block multiplies the stream by eps^-1/2).
+- The crossover sits on every row resting on the divisor: gradient and parameter rows, and the change rows of a step
+  sized by its gradient (`solve.gradient_coefficients`: SGD's lr, Adam's eps; Lion's none). A normalised residual has
+  no floor-bound branch (one such block multiplies the stream by eps^-1/2).
 - No release field became premise-free: the fixed-group Q/K and delta-rule output norms, the gradient side and
   training stay stated.
 

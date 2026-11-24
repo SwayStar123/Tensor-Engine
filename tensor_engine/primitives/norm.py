@@ -23,8 +23,8 @@ from ..overlap import Carry, Role
 from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, UPDATE, Absent, Cat, Flag, If, Input, Let, Need, Ref, Saturate,
                         Str, Sub, Sum, Term, Var, broadcast_pick, claim, str_eq)
 from ..rulelang import semantics
-from .base import (ANY, AT_LEAST, AT_MOST, EXACT, FEATURES, UNIT, MAPS, PARAM, POSITION, POSITION_WISE, SCALE, Accumulation,
-                   Dependence, OwnGains, PositionMap, GatedStatistic, Primitive, per_entry_support, Sums,
+from .base import (ANY, AT_LEAST, AT_MOST, EXACT, FEATURES, MAPS, PARAM, POSITION, POSITION_WISE, SCALE, UNIT,
+                   Accumulation, Dependence, OwnGains, PositionMap, GatedStatistic, Primitive, per_entry_support, Sums,
                    UnsupportedFirstStepError,
                    backward_sum, constant_start, floor_bound, floor_ratio, floor_read, gradient_formed,
                    mapped_parameter, passes, refuse_unknown_gain, rescaled, unit_start, unknown_value, weight_gradient,
