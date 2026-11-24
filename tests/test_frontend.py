@@ -1321,7 +1321,7 @@ def test_shape_assert_uses_export_fallback_and_matches_fx_graph():
 
 def test_repeated_blocks_accepts_structurally_indexed_module_names():
     from collections import OrderedDict
-    from tensor_engine.frontend import repeated_blocks
+    from tensor_engine.frontend import _symbolic_trace, repeated_blocks
 
     class Block(nn.Module):
         def __init__(self):
@@ -1337,7 +1337,13 @@ def test_repeated_blocks_accepts_structurally_indexed_module_names():
             self.layers = nn.Sequential(OrderedDict(
                 (f"encoder_layer_{i}", Block()) for i in range(depth)))
 
-    assert repeated_blocks(Stack(1), Stack(2)) == {"layers": frozenset()}
+        def forward(self, x):
+            return self.layers(x)
+
+    def concrete(model):
+        return _symbolic_trace(model, (torch.randn(2, 4),))
+
+    assert repeated_blocks(Stack(1), Stack(2), concrete) == {"layers": frozenset()}
 
 
 class FunctionalNorms(nn.Module):
@@ -4639,7 +4645,8 @@ def test_gather_with_index_tensors_rejects_precisely():
     example = lambda _m: (torch.randint(0, 10, (2, 5)), torch.tensor([4, 2]))  # noqa: E731
     with pytest.raises(FrontendError) as error:
         trace(LastToken, example, (8, 16), {"tokens": "BT", "lengths": "B"})
-    assert str(error.value) == "getitem_1: a gather is modelled at one fixed index table"
+    assert str(error.value) == ("getitem_1: getitem at an integer input's values is a data-dependent gather or scatter "
+                                "(e.g. message passing over an edge-list input), which no primitive models")
 
 
 CAUSAL_ROWS = "causal attention needs queries <= keys under one shared scaling law"
@@ -6037,7 +6044,8 @@ def test_parameter_map_callable_must_not_depend_on_a_scaling_axis_after_update()
         def forward(self, x):
             return x * self.gain.clamp(max=100 * self.width)
 
-    with pytest.raises(FrontendError, match="parameter map clamp.*scaling-axis-dependent structure"):
+    # the clamp traces as hi - relu(hi - x) (`fx_rewrites.canonical_maps`): the bound sits in its add
+    with pytest.raises(FrontendError, match="parameter map add of parameter 'gain' has scaling-axis-dependent structure"):
         trace(Net, lambda m: (torch.ones(2, m.gain.numel()),), (4, 8), {"x": "BF"})
 
 
@@ -6848,28 +6856,33 @@ def test_torchvision_vision_transformer_width_depth_corpus():
                      {"width": width / 8, "depth": float(depth)})
 
 
-@pytest.mark.parametrize("check", [False, True])
 @pytest.mark.parametrize("operation", ["dropout", "add"])
-def test_non_token_layout_operations_reject_before_return(check, operation):
+def test_entrywise_operations_on_a_non_token_layout_have_the_rules_of_the_token_layout_form(operation):
+    from tests.test_frontend_cases import rendered
+
     class Model(nn.Module):
-        def __init__(self, width):
+        def __init__(self, width, tokens_first):
             super().__init__()
+            self.tokens_first = tokens_first
             self.conv = nn.Conv2d(3, width, 1)
+            self.out = nn.Linear(width, 2)
+
+        def entrywise(self, x):
+            return torch.nn.functional.dropout(x, p=0.2) if operation == "dropout" else x + 1
 
         def forward(self, x):
             x = self.conv(x)
-            if operation == "dropout":
-                x = torch.nn.functional.dropout(x, p=0.2)
-            elif operation == "add":
-                x = x + 1
-            x = x.flatten(2)
-            return x.transpose(1, 2)
+            if not self.tokens_first:
+                x = self.entrywise(x)
+            x = x.flatten(2).transpose(1, 2)
+            return self.out(self.entrywise(x) if self.tokens_first else x)
 
-    if operation == "dropout":
-        trace(Model, lambda _: (torch.randn(2, 3, 4, 4),), (4, 8), {"x": "BCHW"}, check=check)
-    else:
-        with pytest.raises(FrontendError, match="non-token physical layout"):
-            trace(Model, lambda _: (torch.randn(2, 3, 4, 4),), (4, 8), {"x": "BCHW"}, check=check)
+    def derived(tokens_first):
+        traced = trace(lambda width: Model(width, tokens_first), lambda _: (torch.randn(2, 3, 4, 4),), (4, 8),
+                       {"x": "BCHW"})
+        return rendered(derive_for(traced.graph, ADAM))
+
+    assert derived(False) == derived(True)
 
 
 def test_non_token_layout_scalar_multiplication_executes_exactly():
@@ -8284,10 +8297,6 @@ def test_frontend_constructs_scalar_buffer_unsqueeze_layout_selection_compositio
             return y.reshape(2, -1, 2)
 
     inputs = (torch.randn(2, 5, 3),)
-    if unsqueeze and order == "after" and construct == "position_list":     # a slice off a token layout is a crop
-        with pytest.raises(FrontendError, match="getitem: position selection requires a canonical token layout"):
-            trace(Model, lambda _: inputs, (4, 8), {"x": "BTF"}, check=check)
-        return
     traced = trace(Model, lambda _: inputs, (4, 8), {"x": "BTF"}, check=check)
     model = Model(4)
     gm = _symbolic_trace(model, inputs)
@@ -8488,7 +8497,8 @@ def test_empty_mean_dimensions_reject_all_axis_reduction(check, dim):
         def forward(self, x):
             return x.mean(dim=dim)
 
-    with pytest.raises(FrontendError, match="mean.*batch axis"):
+    # every axis: the returned batch mean is the loss reduction, its position-and-feature part has no rule
+    with pytest.raises(FrontendError, match="mixed position and feature mean"):
         trace(Model, lambda _: (torch.randn(2, 3, 4),), (4, 8), {"x": "BTF"}, check=check)
 
 
@@ -8539,7 +8549,7 @@ def test_unequal_rank_virtual_broadcast_rejects(check, operation):
             return result.flatten(1, 2)
 
     inputs = (torch.randn(2, 3, 4), torch.randn(2, 3, 4))
-    with pytest.raises(FrontendError, match="(add|mul).*unequal-rank"):
+    with pytest.raises(FrontendError, match="(add|mul): the operands' batch axes do not align"):
         trace(Model, lambda _: inputs, (4, 8), {"x": "BTF", "y": "BTF"}, check=check)
 
 
@@ -8728,7 +8738,7 @@ def test_handlers_materialize_metadata_layout_or_reject(operation):
             return y.flatten(2).transpose(1, 2)
 
     inputs = (torch.randn(2, 4, 3),)
-    rejected = {"offset", "detach", "repeat", "softmax", "softmax_position", "normalize",
+    rejected = {"repeat", "softmax", "softmax_position", "normalize",
                 "linear", "matmul", "feature_slice"}     # a position slice off a token layout is a crop
     if operation == "repeat":
         native = Model(4)(*inputs)

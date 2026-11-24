@@ -7,6 +7,7 @@ import torch
 from tensor_engine import ADAM, MUON, Graph, Mono, Sphere, derive_for, parameterize
 from tensor_engine.calculus import Assignment, Manifold
 from tensor_engine.compounding import exponents
+from tensor_engine.errors import DerivationError
 from tensor_engine.geometry import DEEPSEEK_V41, HYPERP, NGPT, SYNTHESIS
 from tensor_engine.param_geometry import (ParamGeometry, both_fans_grow, is_class_readout, is_matrix, param_geometry,
                                          reads_ids)
@@ -258,11 +259,17 @@ def test_dense_growing_input_and_image_stems():
 
 
 def test_assignment_without_a_matching_rule_raises():
+    """Both lookups (the update, and a setting for one parameter) refuse a parameter no rule applies to."""
     graph = M.mlp(2)
     geo = param_geometry(graph)
     partial = Assignment([(both_fans_grow, MUON, Manifold())], "partial")
-    with pytest.raises(ValueError, match="no rule"):
+    message = f"assignment 'partial' has no rule for W_in ({geo['W_in']}): add a rule that applies to it"
+    with pytest.raises(DerivationError) as error:
         partial.transform_for(graph.params["W_in"], geo["W_in"])
+    assert str(error.value) == message
+    with pytest.raises(DerivationError) as error:
+        partial.with_settings_for(graph.params["W_in"], geo["W_in"], rank="auto")
+    assert str(error.value) == message
     assert is_matrix(None, ParamGeometry(n, n)) and not is_matrix(None, ParamGeometry(ONE, n, vector=True))
 
 

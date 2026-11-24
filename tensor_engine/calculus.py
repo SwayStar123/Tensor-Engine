@@ -1953,8 +1953,14 @@ def check_rank_one(transform: Transform, geometry: ParamGeometry, first_step: bo
     if base > 1 or not (reading is None or (reading.size.le(ONE) and all(term.base == 1 for term in ends))):
         where = "" if reading is None else " and, in the limit, " + ", ".join(
             f"its {term.what} (base {term.base}, exponents {term.size})" for term in sorted(ends, key=str))
-        raise ValueError(f"rank 'one' ({RANK_ONE_GRADIENT.name}): the declared counts read a gradient of rank {base} "
-                         f"at the base{where}; give rank='auto' (read off the graph) or the rank")
+        try:
+            with_settings(transform, rank="auto").resolved(geometry)
+            advice = "give rank='auto' (read off the graph) or the rank"
+        except (ValueError, DerivationError) as error:
+            advice = (f"rank='auto' is refused too ({error}), so no rank of this transform fits these counts: drop "
+                      "the setting that needs rank one, or train where each step's gradient is one outer product")
+        raise DerivationError(f"rank 'one' ({RANK_ONE_GRADIENT.name}): the declared counts read a gradient of rank "
+                              f"{base} at the base{where}; {advice}")
 
 
 def full_rank_premise(assumes: tuple, geometry: ParamGeometry) -> RankReading | None:
@@ -3507,7 +3513,8 @@ class Assignment(Optimizer):
                     if transform.unit_ball() is None:
                         raise DerivationError(f"{param.name}: {no_unit_ball(transform)}")
                 return optimizer, manifold
-        raise ValueError(f"assignment {self.name!r} has no rule for {param.name} ({geometry})")
+        raise DerivationError(f"assignment {self.name!r} has no rule for {param.name} ({geometry}): add a rule "
+                              "that applies to it")
 
     def with_settings(self, moving: bool = False, **settings) -> Assignment:
         out = copy.copy(self)
@@ -3527,7 +3534,8 @@ class Assignment(Optimizer):
                 out.rules = list(self.rules)
                 out.rules[i] = (applies, optimizer.with_settings_for(param, geometry, moving, **settings), manifold)
                 return out
-        raise ValueError(f"assignment {self.name!r} has no rule for {param.name} ({geometry})")
+        raise DerivationError(f"assignment {self.name!r} has no rule for {param.name} ({geometry}): add a rule "
+                              "that applies to it")
 
     def transform_for(self, param, geometry):
         return self._update(param, geometry)[0].transform_for(param, geometry)

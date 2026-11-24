@@ -21,6 +21,7 @@ from dataclasses import dataclass, replace
 
 import torch
 import torch.fx as fx
+import torch.nn as nn
 import torch.nn.functional as F
 
 from .errors import FrontendError
@@ -35,6 +36,9 @@ ZEROS = {"zeros", "zeros_like", "new_zeros"}
 RESHAPES = {"reshape", "view", "flatten"}
 SHAPES = RESHAPES | {"unsqueeze"}
 ROW_ARITHMETIC = ARITHMETIC | {"iadd", "sub", "isub", "imul", "itruediv"}
+EXPERT_CHOICE = ("expert-choice routing (a top-k over the token axis per expert: each expert selects its tokens) "
+                 "needs a routing rule the engine does not have; its dispatch rule (`route`) covers token choice only "
+                 "(a top-k over each token's experts, the router's output axis)")
 
 
 @dataclass(frozen=True)
@@ -108,6 +112,28 @@ def _single(index):
     return index[0] if isinstance(index, (tuple, list)) and len(index) == 1 else index
 
 
+def router_axis(node: fx.Node, dim: int, rank: int) -> bool | None:
+    """Whether axis ``dim`` of ``node`` (of ``rank`` axes) is a router's output axis (its members), followed back
+    through axis permutations and ops that keep every axis (softmax, activations, casts) to a linear map; None where
+    they reach none."""
+    while isinstance(node, fx.Node):
+        key = op_key(node)
+        if key == "linear" or node.op == "call_module" and isinstance(
+                node.graph.owning_module.get_submodule(node.target), nn.Linear):
+            return dim == rank - 1
+        if key in ("t", "transpose", "swapaxes"):
+            a, b = (0, 1) if key == "t" else (node_argument(node, f"dim{k}", k + 1) % rank for k in (0, 1))
+            dim = b if dim == a else a if dim == b else dim
+        elif key == "permute":
+            order = node_argument(node, "dims", 1)
+            dim = (order if isinstance(order, (tuple, list)) else node.args[1:])[dim] % rank
+        elif not (key in ("softmax", "log_softmax") or node.target in ACTIVATION_FUNCTIONS
+                  or node.op == "call_method" and (key in ACTIVATION_METHODS or key in IDENTITY_METHODS)):
+            return None
+        node = tensor_input(node)
+    return None
+
+
 class _Region:
     """The slot tensors a top-k node's selection reaches (`Slots` per node), its weighted slot sums (``sinks``) and
     the nodes the rewrite replaces."""
@@ -119,6 +145,8 @@ class _Region:
         rank = len(shape)
         self.position = {node: i for i, node in enumerate(gm.graph.nodes)}
         self.k = self.number(topk, 1, "k")
+        if router_axis(scores, self.number(topk, 2, "dim", -1) % rank, rank) is False:
+            raise FrontendError(f"{topk.name}: {EXPERT_CHOICE}")
         if self.number(topk, 2, "dim", -1) % rank != rank - 1 or not self.number(topk, 3, "largest", True):
             raise FrontendError(f"{topk.name}: a dispatch selects the largest scores over their last axis (the "
                                 "members)")

@@ -16,12 +16,13 @@ from types import SimpleNamespace
 
 import pytest
 
-from tensor_engine import Mono
+from tensor_engine import Mono, derive
 from tensor_engine import frozen_reads, solve
 from tensor_engine.claims import FORMAL, solver
 from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.exponents import Affine, Envelope, Var
 from tensor_engine.lp import combination
+from tensor_engine.model_zoo.models import mlp
 from tests.cached import cache
 from tests.lean_runner import failure, lake, lean_file as check_lean_file, requires_lean
 from tools import solver_certificates as generator
@@ -494,6 +495,51 @@ def test_capture_rejects_a_desideratum_with_an_absent_variable(monkeypatch):
     monkeypatch.setattr(solve, "_solve_rows", fake_solve)
     with pytest.raises(ValueError, match=r"variables absent.*mu\[absent\]"):
         sc.capture(lambda: solve._solve(*(None,) * 8, couplings=True))
+
+
+def test_capture_reads_the_solve_that_returned_the_derivation(monkeypatch):
+    """Of two coupled solves and an axis solve made after both returned, the captured calls are those made while the
+    one whose derivation the run returns was running, whichever came last."""
+    x, y = Var("mu", "x"), Var("mu", "y")
+    solved = iter([x, y])
+    monkeypatch.setattr(solve, "_solve_axis_unlogged",
+                        lambda rows, variables, order, axis, pinned, desiderata=(): dict.fromkeys(variables, F(0)))
+
+    def fake_solve(*args):
+        variable = next(solved)
+        solve._solve_axis([], [variable], [variable], "width", {})
+        return SimpleNamespace(desiderata=(), pruning=solve.Pruning((), (), ()), graph=SimpleNamespace(loss_inputs=()),
+                               reads=())
+
+    def run():
+        first = solve._solve(*(None,) * 8, couplings=True)
+        solve._solve(*(None,) * 8, couplings=True)
+        solve._solve_axis([], [x, y], [x], "width", {})
+        return first
+
+    monkeypatch.setattr(solve, "_solve_rows", fake_solve)
+    (call,) = sc.capture(run)
+    assert call.variables == [x]
+
+
+def test_a_logged_solve_is_found_from_the_engine_s_copies_and_never_from_a_missing_pruning_trace():
+    """`SolveLog.of` finds the solve that returned a derivation from the engine's copies of it (`solve._own_copy`,
+    `dataclasses.replace`), which share its pruning trace; a derivation without one is refused, not matched."""
+    with solve.solve_log() as log:
+        d = derive(mlp(2))
+    made = log.of(d)
+    assert made is not None and made.derivation.pruning is d.pruning
+    assert log.of(solve._own_copy(d)) is made and log.of(dataclasses.replace(d, stated=())) is made
+    with pytest.raises(ValueError, match="no pruning trace, so no logged solve is identified as its own"):
+        log.of(dataclasses.replace(d, pruning=None))
+
+
+def test_maxima_alone_refuses_to_run_inside_a_logged_solve():
+    """Its axis solves would be logged as the running solve's (`solve.maxima_alone`)."""
+    with solve.solve_log() as log:
+        log.running = solve.LoggedSolve()
+        with pytest.raises(solve.DerivationError, match="maxima_alone ran inside a logged coupled solve"):
+            solve.maxima_alone(None, None, None, None, set())
 
 
 def test_selected_piece_is_not_a_union_optimum():

@@ -92,11 +92,11 @@ def test_hand_written_rms_norm_is_an_rms_norm(spelling):
 
 
 def test_mean_square_without_keepdim_is_not_an_rms_norm():
-    """A mean square without keepdim is not the RMS norm's statistic, so the norm rewrite leaves it, and the per-token
-    statistic it leaves (off the feature layout) is refused at its first op."""
+    """A mean square without keepdim is not the RMS norm's statistic, so the norm rewrite leaves it, and the rsqrt of
+    the per-token statistic it leaves is refused."""
     def body(self, y):
         return y * torch.rsqrt(y.pow(2).mean(-1) + 1e-6)[..., None]
-    with pytest.raises(FrontendError, match="add: operation add does not handle non-token physical layout"):
+    with pytest.raises(FrontendError, match="rsqrt: rsqrt of a computed tensor has no scale rule"):
         _trace(body)
 
 
@@ -1702,7 +1702,7 @@ def test_position_ids_replicated_over_the_batch_index_a_table(extent, replicate,
     """The replicated axis's extent reads the batch (directly, through ``b, t = x.shape[:2]`` or arithmetic), so it is
     the batch axis (fails as a position axis), and a mean over it is rejected as a batch reduction."""
     _trace_positions(replicate, extent, use_export)
-    with pytest.raises(FrontendError, match="mean over the batch axis is not supported"):
+    with pytest.raises(FrontendError, match="mean over the batch axis inside the network"):
         _trace_positions(replicate, extent, use_export, reduce=True)
 
 
@@ -1710,7 +1710,7 @@ def test_position_ids_replicated_over_the_batch_index_a_table(extent, replicate,
 @pytest.mark.parametrize("extent", ["shape_slice", "size_slice", "torch_size"])
 def test_position_ids_expanded_to_a_shape_slice_index_a_table(extent, use_export):
     _trace_positions("expand", extent, use_export)
-    with pytest.raises(FrontendError, match="mean over the batch axis is not supported"):
+    with pytest.raises(FrontendError, match="mean over the batch axis inside the network"):
         _trace_positions("expand", extent, use_export, reduce=True)
 
 
@@ -1746,7 +1746,7 @@ def test_a_batch_of_one_keeps_its_role_under_fx_and_rejects_under_export(replica
                      lambda m: (torch.randint(0, 16, (1, 4)),), (8, 16), {"tokens": "BT"}, use_export=use_export)
 
     build(False)
-    with pytest.raises(FrontendError, match="mean over the batch axis is not supported"):
+    with pytest.raises(FrontendError, match="mean over the batch axis inside the network"):
         build(False, reduce=True)
     with pytest.raises(FrontendError, match="a literal size-1 extent may be the batch"):
         build(True)

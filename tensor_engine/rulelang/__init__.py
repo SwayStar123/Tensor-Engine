@@ -455,8 +455,8 @@ def trained_common(size: Expr, init) -> Expr:
 
 
 def aligned_gain(size: Expr, how) -> Expr:
-    """The one term of the gain of a sum of ``size`` terms read with coherence ``how`` (`rules.aligned_gain`)."""
-    return Term(SumGains(size, how), 0, 1)
+    """The gain of a sum of ``size`` terms read with coherence ``how`` (`rules.aligned_gain`)."""
+    return MaxOf(SumGains(size, how))
 
 
 def activation_gains(size: Expr) -> Expr:
@@ -466,8 +466,8 @@ def activation_gains(size: Expr) -> Expr:
 
 
 def activation_gain(size: Expr) -> Expr:
-    """The one term of `activation_gains`."""
-    return Term(activation_gains(size), 0, 1)
+    """The max of `activation_gains`."""
+    return MaxOf(activation_gains(size))
 
 
 def value_change_gains(size: Expr) -> Expr:
@@ -513,6 +513,14 @@ class RuleSet:
     def __post_init__(self):
         if isinstance(self.backward, Each) and self.backward.first:
             raise ValueError(f"{self.name}: a backward Each reads every input, not from {self.backward.first}")
+
+    @property
+    def exchangeable(self) -> bool:
+        """Whether its inputs are exchangeable: each rule is an `Each` body at every input, none read by position. A
+        syntactic criterion on the rule set: it does not see per-input data such as part sizes."""
+        roots = (self.forward, self.delta, self.backward)
+        return all(isinstance(r, Each) and not r.first for r in roots) and not any(
+            isinstance(n, (Input, Change)) or isinstance(n, Item) and n.slot for r in roots for n in walk(r))
 
     def roots(self) -> list[tuple[str, tuple]]:
         backward = (self.backward,) if isinstance(self.backward, Each) else self.backward

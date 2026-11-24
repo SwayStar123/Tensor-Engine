@@ -1,11 +1,14 @@
 """Rewrites of a traced fx graph into the calls the frontend's builder reads, each computing what it replaces:
 augmented assignment out of place where no other node sees the write, ``torch.stack`` as ``torch.cat``, einsums as
 batched matmuls, a parameter matmul or ``addmm`` as ``F.linear``, a keyword shape as a positional one, a hand-written
-activation formula as its call."""
+activation formula as its call, a pixel shuffle or non-overlapping fold as the reshape, permute and reshape it
+computes, slice writes tiling a fresh tensor as ``torch.cat``, and elementwise maps as compositions of registered
+ones."""
 from __future__ import annotations
 
 import functools
 import operator
+from fractions import Fraction
 from typing import Any, Callable, Mapping
 
 import torch
@@ -15,7 +18,7 @@ import torch.nn.functional as F
 
 from .activations import ACTIVATIONS, resolve, traced_formulas
 from .errors import FrontendError
-from .fx_ops import IN_PLACE_OPERATORS, node_argument, op_key, overwritten
+from .fx_ops import ARITHMETIC, IN_PLACE_OPERATORS, node_argument, op_key, overwritten
 
 
 class AugmentedProxy(fx.Proxy):
@@ -104,6 +107,55 @@ def slice_writes_as_cat(gm: fx.GraphModule, record: Mapping[str, Any]) -> bool:
     return rewritten
 
 
+def _pair(value) -> tuple:
+    return tuple(value) if isinstance(value, (tuple, list)) else (value, value)
+
+
+def canonical_depth_to_space(gm: fx.GraphModule, record: Mapping[str, Any]) -> bool:
+    """Rewrite ``F.pixel_shuffle`` of a (B, C r r, H, W) tensor, and ``F.fold`` of a (B, C k0 k1, L) one into
+    non-overlapping blocks (stride the kernel, no padding or dilation), to the identical reshape into (B, C, k0, k1,
+    grid rows, grid columns), permute and reshape: each position's block of features moved to a block of positions.
+    Returns whether it rewrote."""
+    rewritten = False
+    for node in list(gm.graph.nodes):
+        if node.op != "call_function" or node.target not in (torch.pixel_shuffle, F.fold):
+            continue
+        x = node.args[0]
+        if node.target is torch.pixel_shuffle:
+            if record[x.name].dim() != 4:
+                continue
+            kernel, output = (node_argument(node, "upscale_factor", 1),) * 2, None
+        else:
+            options = [node_argument(node, name, k, default) for k, (name, default) in enumerate(
+                (("output_size", None), ("kernel_size", None), ("dilation", 1), ("padding", 0), ("stride", 1)), 1)]
+            output, kernel, dilation, padding, stride = map(_pair, options)
+        if not all(type(k) is int for k in kernel):
+            raise FrontendError(f"{node.name}: {node.target.__name__} with a computed factor or kernel size (not a "
+                                "literal integer) is not traced")
+        if node.target is F.fold and (record[x.name].dim() != 3 or stride != kernel or dilation != (1, 1)
+                                      or padding != (0, 0)):
+            continue
+        graph = gm.graph
+        with graph.inserting_before(node):
+            features = graph.call_method("size", (x, 1))
+            channels = graph.call_function(operator.floordiv, (features, kernel[0] * kernel[1]))
+            if output is None:
+                grid = tuple(graph.call_method("size", (x, k)) for k in (2, 3))
+                output = tuple(graph.call_function(operator.mul, (side, k)) for side, k in zip(grid, kernel))
+            else:
+                grid = tuple(graph.call_function(operator.floordiv, (side, k)) for side, k in zip(output, kernel))
+            batch = graph.call_method("size", (x, 0))
+            blocks = graph.call_method("reshape", (x, batch, channels, *kernel, *grid))
+            moved = graph.call_method("permute", (blocks, 0, 1, 4, 2, 5, 3))
+            image = graph.call_method("reshape", (moved, batch, channels, *output))
+        node.replace_all_uses_with(image)
+        graph.erase_node(node)
+        rewritten = True
+    if rewritten:
+        gm.recompile()
+    return rewritten
+
+
 def stacks_as_cat(gm: fx.GraphModule) -> fx.GraphModule:
     """Rewrite ``torch.stack(xs, dim)`` to its definition ``torch.cat([x.unsqueeze(dim) for x in xs], dim)``, keeping
     the stack's name and module path (every trace of a module rewrites it alike, so structural positions agree)."""
@@ -127,10 +179,116 @@ def stacks_as_cat(gm: fx.GraphModule) -> fx.GraphModule:
     return gm
 
 
+SPLITS = {"split": 2, "chunk": 2, "tensor_split": 2, "unbind": 1}      # the position of each one's dim argument
+
+
+def parameter_splits_as_indexing(gm: fx.GraphModule, record: Mapping[str, Any]) -> bool:
+    """Rewrite each piece ``w.split(...)[k]`` (``chunk``, ``tensor_split``, ``unbind``) of a parameter value
+    (`_parameter_value`) to the identical indexing view ``w[:, ..., start:stop]`` (``w[:, ..., k]``) along the split's
+    dim, its bounds the traced fractions of ``w``'s extent there: the builder reads a parameter view by indexing. A split read other than by
+    its pieces is left for the builder to refuse. Returns whether it rewrote."""
+    rewritten = False
+    for node in list(gm.graph.nodes):
+        if op_key(node) not in SPLITS or any(op_key(user) != "getitem" or not isinstance(user.args[1], int)
+                                             for user in node.users):
+            continue
+        source = node.args[0] if node.args else None
+        if not _parameter_value(gm, source):
+            continue
+        rank = record[source.name].ndim
+        dim = node_argument(node, "dim", SPLITS[op_key(node)], 0) % rank
+        extent = record[source.name].shape[dim]
+        pieces = record[node.name]
+        for user in list(node.users):
+            k = user.args[1] % len(pieces)
+            with gm.graph.inserting_before(user):
+                if op_key(node) == "unbind":
+                    selector = k
+                else:
+                    start = sum(piece.shape[dim] for piece in pieces[:k])
+                    selector = slice(*(_fraction_of(gm, source, dim, Fraction(at, extent))
+                                       for at in (start, start + pieces[k].shape[dim])))
+            user.args = (source, (*(slice(None),) * dim, selector))
+        gm.graph.erase_node(node)
+        rewritten = True
+    if rewritten:
+        gm.recompile()
+    return rewritten
+
+
+def parameter_repeats_as_broadcast(gm: fx.GraphModule, record: Mapping[str, Any]) -> bool:
+    """Rewrite ``x <op> w.repeat_interleave(k, dim)`` for an elementwise ``op`` and a parameter value ``w``
+    (`_parameter_value`: each entry tied over k coordinates) to the identical broadcast over groups
+    ``(x.reshape(..., -1, k, ...) <op> w.unsqueeze(dim + 1)).reshape(x.shape)``. Any other read of it is refused.
+    Returns whether it rewrote."""
+    rewritten = False
+    for node in list(gm.graph.nodes):
+        if op_key(node) != "repeat_interleave" or not node.args or not _parameter_value(gm, node.args[0]):
+            continue
+        source, repeats = node.args[0], node_argument(node, "repeats", 1)
+        rank = record[source.name].ndim
+        dim = node_argument(node, "dim", 2)
+        if not isinstance(repeats, int) or node.kwargs.keys() - {"repeats", "dim"} or dim is None and rank != 1:
+            raise FrontendError(f"{node.name}: repeat_interleave of a parameter is lowered for an integer count along "
+                                "one named dim (or of a vector)")
+        dim = (dim or 0) % rank
+        for user in list(node.users):
+            others = [arg for arg in user.args if arg is not node]
+            if op_key(user) not in ARITHMETIC or user.kwargs or len(user.args) != 2 or len(others) != 1 \
+                    or not isinstance(others[0], fx.Node):
+                raise FrontendError(f"{node.name}: repeat_interleave of a parameter (each entry tied over {repeats} "
+                                    f"coordinates) is lowered only as an operand of elementwise arithmetic with a "
+                                    f"tensor, not read by {user.name}")
+            x = others[0]
+            shape = record[x.name].shape
+            axis = len(shape) - rank + dim
+            if record[user.name].shape != shape or axis < 0 or shape[axis] != record[node.name].shape[dim]:
+                raise FrontendError(f"{user.name}: repeat_interleave of a parameter is lowered only against a tensor "
+                                    "of the result's shape")
+            with gm.graph.inserting_before(user):
+                extents = gm.graph.call_function(getattr, (x, "shape"))
+                sizes = [gm.graph.call_function(operator.getitem, (extents, k)) for k in range(len(shape))]
+                grouped = gm.graph.call_method("reshape", (x, *sizes[:axis], -1, repeats, *sizes[axis + 1:]))
+                tied = gm.graph.call_method("unsqueeze", (source, dim + 1))
+                joined = gm.graph.create_node(user.op, user.target, tuple(
+                    grouped if arg is x else tied for arg in user.args))
+                flat = gm.graph.call_method("reshape", (joined, *sizes))
+            _computed_by(user, flat)
+        gm.graph.erase_node(node)
+        rewritten = True
+    if rewritten:
+        gm.recompile()
+    return rewritten
+
+
+def _parameter_value(gm: fx.GraphModule, node) -> bool:
+    """Whether ``node`` is computed from parameters and no input of the module (a parameter or a view of one)."""
+    parameters = dict(gm.named_parameters(remove_duplicate=False))
+    pending, seen = [node], set()
+    while pending:
+        current = pending.pop()
+        if not isinstance(current, fx.Node) or current in seen:
+            continue
+        if current.op == "placeholder":
+            return False
+        seen.add(current)
+        pending += current.all_input_nodes
+    return any(n.op == "get_attr" and n.target in parameters for n in seen)
+
+
+def _fraction_of(gm: fx.GraphModule, source: fx.Node, dim: int, fraction: Fraction) -> fx.Node | None:
+    """``fraction`` of ``source``'s extent along ``dim`` as nodes (None: an open end, none or all of it)."""
+    if fraction in (0, 1):
+        return None
+    length = gm.graph.call_function(operator.getitem, (gm.graph.call_function(getattr, (source, "shape")), dim))
+    scaled = length if fraction.numerator == 1 else gm.graph.call_function(operator.mul, (length, fraction.numerator))
+    return gm.graph.call_function(operator.floordiv, (scaled, fraction.denominator))
+
+
 def einsum_plan(name: str, equation: str, count: int) -> tuple | None:
-    """How ``torch.einsum(equation)`` of ``count`` operands is a batched matmul: each operand's permutation (batch
-    labels, then its free labels, the one contracted label inner) and the output's; None for two operands with no
-    contracted label (an outer product, read by `frontend._product_factors`)."""
+    """How ``torch.einsum(equation)`` of ``count`` operands is a batched matmul: the operands in matmul order, each
+    one's permutation (batch labels, then its free labels, the one contracted label inner) and the output's; None for
+    two operands with no contracted label (an outer product, read by `frontend._product_factors`)."""
     equation = equation.replace(" ", "")
     if "->" not in equation or "." in equation:
         raise FrontendError(f"{name}: einsum {equation!r} needs an explicit output and no ellipsis")
@@ -147,21 +305,22 @@ def einsum_plan(name: str, equation: str, count: int) -> tuple | None:
         raise FrontendError(f"{name}: einsum {equation!r} sums label {alone[0]!r} of one operand alone (a reduction, "
                             "not a contraction); write the sum")
     if count == 1:
-        return ((tuple(terms[0].index(label) for label in output),), None)
-    a, b = terms
-    contracted = [label for label in a if label in b and label not in output]
-    if not contracted:
+        return (0,), ((tuple(terms[0].index(label) for label in output),), None)
+    if not [label for label in terms[0] if label in terms[1] and label not in output]:
         return None
-    batch = [label for label in a if label in b and label in output]
-    left, right = [label for label in a if label not in b], [label for label in b if label not in a]
-    if len(contracted) > 1 or len(right) != 1 or not left or len(left) > 1 and batch:
-        raise FrontendError(f"{name}: einsum {equation!r} is lowered to one matmul: one contracted label, one free "
-                            "label of the second operand and free labels of the first (several only without batch "
-                            "labels); merge or add labels with a reshape first")
-    result = batch + left + right
-    return ((tuple(a.index(label) for label in batch + left + contracted),
-             tuple(b.index(label) for label in batch + contracted + right)),
-            tuple(result.index(label) for label in output))
+    for first in (0, 1):            # either operand's free labels, then one free label of the other
+        a, b = terms[first], terms[1 - first]
+        contracted = [label for label in a if label in b and label not in output]
+        batch = [label for label in a if label in b and label in output]
+        left, right = [label for label in a if label not in b], [label for label in b if label not in a]
+        if len(contracted) == 1 and len(right) == 1 and left and (len(left) == 1 or not batch):
+            result = batch + left + right
+            return (first, 1 - first), ((tuple(a.index(label) for label in batch + left + contracted),
+                                         tuple(b.index(label) for label in batch + contracted + right)),
+                                        tuple(result.index(label) for label in output))
+    raise FrontendError(f"{name}: einsum {equation!r} is lowered to one matmul: one contracted label, one free label "
+                        "of one operand and free labels of the other (several only without batch labels); merge or "
+                        "add labels with a reshape first")
 
 
 def einsums_as_matmul(gm: fx.GraphModule, inputs: tuple = ()) -> fx.GraphModule:
@@ -193,13 +352,17 @@ def einsums_as_matmul(gm: fx.GraphModule, inputs: tuple = ()) -> fx.GraphModule:
         operands = node.args[1:]
         return list(operands[0]) if len(operands) == 1 and isinstance(operands[0], (tuple, list)) else list(operands)
 
-    plans = {}
-    for node in gm.graph.nodes:
+    plans, steps = {}, {}
+    for node in list(gm.graph.nodes):
         if node.op != "call_function" or node.target is not torch.einsum:
             continue
         if node.kwargs or not isinstance(node.args[0], str):
             raise FrontendError(f"{node.name}: einsum needs a literal equation and no keyword arguments")
-        plan = einsum_plan(node.name, node.args[0], len(operands_of(node)))
+        steps |= _pairwise_einsums(gm, node, operands_of(node))
+    for node in list(gm.graph.nodes):
+        if node.op != "call_function" or node.target is not torch.einsum:
+            continue
+        plan = einsum_plan(steps.get(node, node.name), node.args[0], len(operands_of(node)))
         if plan is not None:
             plans[node] = plan
     if not plans:
@@ -207,8 +370,8 @@ def einsums_as_matmul(gm: fx.GraphModule, inputs: tuple = ()) -> fx.GraphModule:
     if inputs and any(shape(operand) is None for node in plans if len(operands_of(node)) == 2
                       for operand in operands_of(node)):
         _fake_shapes(gm, inputs)
-    for node, (orders, output) in plans.items():
-        operands = operands_of(node)
+    for node, (sequence, (orders, output)) in plans.items():
+        operands = [operands_of(node)[k] for k in sequence]
         created = []
         with gm.graph.inserting_before(node):
             parts = [permuted(operand, order, created) for operand, order in zip(operands, orders)]
@@ -232,6 +395,34 @@ def einsums_as_matmul(gm: fx.GraphModule, inputs: tuple = ()) -> fx.GraphModule:
     return gm
 
 
+def _pairwise_einsums(gm: fx.GraphModule, node: fx.Node, operands: list) -> dict[fx.Node, str]:
+    """Rewrite an einsum of more than two operands to its left-to-right chain of two-operand einsums (the same function:
+    each step sums the labels no later operand or the output has), ``node`` the last; each step's name for messages."""
+    equation = node.args[0].replace(" ", "")
+    if len(operands) < 3 or "->" not in equation:
+        return {}
+    inputs, output = equation.split("->")
+    terms = inputs.split(",")
+    if len(terms) != len(operands):
+        return {}
+    names, term, value = {}, terms[0], operands[0]
+    for k in range(1, len(terms)):
+        later = "".join(terms[k + 1:]) + output
+        joined = output if k == len(terms) - 1 else "".join(
+            dict.fromkeys(label for label in term + terms[k] if label in later))
+        step = f"{term},{terms[k]}->{joined}"
+        if k == len(terms) - 1:
+            node.args = (step, value, operands[k])
+            step_node = node
+        else:
+            with gm.graph.inserting_before(node):
+                step_node = gm.graph.call_function(torch.einsum, (step, value, operands[k]))
+            step_node.meta = {key: v for key, v in node.meta.items() if key not in ("val", "example_value")}
+        names[step_node] = f"{node.name} (step {k} of {equation!r})"
+        term, value = joined, step_node
+    return names
+
+
 def _fake_shapes(gm: fx.GraphModule, inputs: tuple) -> None:
     """Every node's ``meta["val"]``, from a run on fake tensors with symbolic sizes (data-dependent ones unbacked): no
     parameter, buffer or random state changes."""
@@ -251,6 +442,19 @@ def _computed_by(node: fx.Node, new: fx.Node) -> None:
     node.op, node.target = new.op, new.target
     node.args, node.kwargs = new.args, new.kwargs
     node.graph.erase_node(new)
+
+
+# torch's spelling of a functional (what torch.export records inside nn.RMSNorm) -> the functional the builder reads
+FUNCTIONAL_SPELLINGS = {torch.rms_norm: F.rms_norm}
+
+
+def canonical_functionals(gm: fx.GraphModule) -> None:
+    """Rewrite a call of a functional's torch spelling (`FUNCTIONAL_SPELLINGS`) to the identical functional."""
+    calls = [node for node in gm.graph.nodes if node.op == "call_function" and node.target in FUNCTIONAL_SPELLINGS]
+    for node in calls:
+        node.target = FUNCTIONAL_SPELLINGS[node.target]
+    if calls:
+        gm.recompile()
 
 
 def canonical_addmm(gm: fx.GraphModule) -> None:
@@ -386,3 +590,82 @@ def _computes(template, node, binding: dict) -> bool:
 def _formula_root(formula: Callable) -> fx.Node:
     """The node a formula's FX trace returns."""
     return next(node for node in fx.symbolic_trace(formula).graph.nodes if node.op == "output").args[0]
+
+
+CLAMPS = {"clamp": ("min", "max"), "clip": ("min", "max"), "clamp_min": ("min", None), "clamp_max": (None, "max"),
+          "hardtanh": ("min_val", "max_val")}
+HARDTANH_BOUNDS = (-1.0, 1.0)
+
+
+def canonical_maps(gm: fx.GraphModule, record: Mapping[str, Any]) -> bool:
+    """Rewrite floating-point elementwise maps to the identical composition of calls the builder reads:
+    ``log_sigmoid(x)`` to ``-softplus(-x)``, ``addcmul(a, b, c, value=v)`` to ``a + b * c * v`` and a clamp with
+    constant bounds (``clamp``, ``clip``, ``clamp_min``, ``clamp_max``, ``hardtanh``) to ``relu(x - lo) + lo``,
+    ``hi - relu(hi - x)`` or, with both, ``relu6((x - lo) k) / k + lo`` at k = 6 / (hi - lo): a bounded 1-Lipschitz
+    map (relu6's class). An integer one (a clamp of token ids: `frontend._Builder.relabel`) is left as is. Returns
+    whether it rewrote."""
+    rewritten = False
+    for node in list(gm.graph.nodes):
+        key = op_key(node)
+        if node.op not in ("call_function", "call_method") or key not in ("log_sigmoid", "addcmul", *CLAMPS) \
+                or not record[node.name].is_floating_point():
+            continue
+        with gm.graph.inserting_before(node):
+            if key == "log_sigmoid":
+                inner = gm.graph.call_function(operator.neg, (node_argument(node, "input", 0),))
+                last = gm.graph.call_function(operator.neg, (gm.graph.call_function(F.softplus, (inner,)),))
+            elif key == "addcmul":
+                last = _addcmul(gm.graph, node)
+            else:
+                last = _clamp(gm.graph, node, key)
+        _computed_by(node, last)
+        rewritten = True
+    if rewritten:
+        gm.recompile()
+    return rewritten
+
+
+def _addcmul(graph: fx.Graph, node: fx.Node) -> fx.Node:
+    if node.kwargs.keys() - {"input", "tensor1", "tensor2", "value"} or len(node.args) > 3:
+        raise FrontendError(f"{node.name}: addcmul takes its input, two tensors and a value (no out=)")
+    a, b, c = (node_argument(node, name, k) for k, name in enumerate(("input", "tensor1", "tensor2")))
+    value = node.kwargs.get("value", 1)
+    if isinstance(value, fx.Node):
+        raise FrontendError(f"{node.name}: addcmul with a computed value is not traced; write a + v * b * c")
+    return graph.call_function(operator.add, (a, _times(graph, graph.call_function(operator.mul, (b, c)), value)))
+
+
+def _clamp(graph: fx.Graph, node: fx.Node, key: str) -> fx.Node:
+    if node.kwargs.get("inplace") or "out" in node.kwargs:
+        raise FrontendError(f"{node.name}: an in-place {key} is not traced")
+    defaults = HARDTANH_BOUNDS if key == "hardtanh" else (None, None)
+    present = [name for name in CLAMPS[key] if name is not None]
+    given = dict(zip(present, (node_argument(node, name, k + 1) for k, name in enumerate(present))))
+    lo, hi = (given.get(name, default) if name is not None else None
+              for name, default in zip(CLAMPS[key], defaults))
+    if any(isinstance(bound, fx.Node) for bound in (lo, hi)):
+        raise FrontendError(f"{node.name}: {key} with a tensor bound has no scale rule (constant bounds trace as a "
+                            "bounded 1-Lipschitz map, relu6 rescaled)")
+    if lo is None and hi is None:
+        raise FrontendError(f"{node.name}: {key} with neither bound")
+    if lo is not None and hi is not None and not lo < hi:
+        raise FrontendError(f"{node.name}: {key} to [{lo}, {hi}] is a constant, which no rule reads as a map")
+    x = node_argument(node, "input", 0)
+    if hi is None:
+        return _plus(graph, graph.call_function(F.relu, (_plus(graph, x, -lo),)), lo)
+    if lo is None:
+        below = graph.call_function(F.relu, (_plus(graph, graph.call_function(operator.neg, (x,)), hi),))
+        return _plus(graph, graph.call_function(operator.neg, (below,)), hi)
+    gain = 6 / (hi - lo)
+    capped = graph.call_function(F.relu6, (_times(graph, _plus(graph, x, -lo), gain),))
+    return _plus(graph, _times(graph, capped, 1 / gain), lo)
+
+
+def _plus(graph: fx.Graph, x: fx.Node, c) -> fx.Node:
+    """``x + c``, or ``x`` itself for c = 0."""
+    return x if c == 0 else graph.call_function(operator.add, (x, c))
+
+
+def _times(graph: fx.Graph, x: fx.Node, c) -> fx.Node:
+    """``x * c``, or ``x`` itself for c = 1."""
+    return x if c == 1 else graph.call_function(operator.mul, (x, c))

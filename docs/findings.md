@@ -100,8 +100,10 @@ log](findings_log.md#2026-11-04--the-theory-fuzzer-finds-two-coefficient-bugs-an
 
 One exponent per fused parameter is maximal for every slice only where an exchange reconciles them (fused qkv with
 an output projection); otherwise a slice below its maximum is reported, and Muon / Shampoo over unequal slices are
-bracketed, not derived. The delta rule's v is a q↔v gauge point; its erasure is derived Θ(1); its memory is
-min(sequence, decay horizon, erasure horizon ~ dk); an erasing scan whose memory grows is refused (its change rules
+bracketed, not derived. A fused parameter's one Adam eps is its smallest slice reading, so a slice the exchange moves
+above it (fused qkv's v, above q / k) is damped less, relative to its gradient, than as its own tensor. The delta
+rule's v is a q↔v gauge point; its erasure is derived Θ(1); its memory is min(sequence, decay horizon, erasure
+horizon ~ dk); an erasing scan whose memory grows is refused (its change rules
 fail conformance). One-step changes along a sequence tied to width fall ~0.4 below the engine even at fixed memory, not
 by Adam's ε (open); at fixed sequence it does not reach the GDN / KDA width demo beyond KDA's decay chain, whose
 fixed-rank gate agrees with the limit once ε sits at its run's smallest gradient (`solve.size_eps`). Fixed-rank keys'
@@ -677,6 +679,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Attention's rules depend on the coordinates of the heads axis](findings_log.md#2026-11-24--attentions-rules-depend-on-the-coordinates-of-the-heads-axis)
 - [The fuzzer's two-sided band re-pinned to the calibrated 0.18; on train v43 both bands re-select far wider](findings_log.md#2026-11-22--the-fuzzers-two-sided-band-re-pinned-to-the-calibrated-018-on-train-v43-both-bands-re-select-far-wider)
 - [At a fixed eps a normaliser's sub-eps heads are draws of the eps-regularised law](findings_log.md#2026-11-20--at-a-fixed-eps-a-normalisers-sub-eps-heads-are-draws-of-the-eps-regularised-law)
 - [HORTH holds at Gaussian init for the pre-norm ReLU MLP](findings_log.md#2026-11-21--horth-holds-at-gaussian-init-for-the-pre-norm-relu-mlp)

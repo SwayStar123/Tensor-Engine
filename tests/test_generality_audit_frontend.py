@@ -8,11 +8,12 @@ import torch.nn.functional as F
 import pytest
 from torch import nn
 
-from tensor_engine import ADAM, Graph, derive, parameterize, trace
+from tensor_engine import ADAM, Graph, derive, derive_for, parameterize, trace
 from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import _symbolic_trace, stack_stream
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.validate import _ModuleRecorder, _node_positions
+from tests.test_frontend_cases import rendered
 
 TOKENS = lambda m: (torch.randn(3, 8, m.a.in_features),)  # noqa: E731
 
@@ -85,7 +86,7 @@ def test_module_conformance_loss_is_not_rank_one_across_rows():
     inputs = (torch.randn(4, 8, 16),)
     positions = _node_positions(_symbolic_trace(model, inputs), traced.stack_outside)
     roles_at = {positions[node]: roles for node, roles in traced.loss_roles.items()}
-    recorder = _ModuleRecorder(model, inputs, traced.stack_outside)
+    recorder = _ModuleRecorder(model, inputs, traced)
     recorder.run(*inputs)
     recorder.loss(roles_at).backward()
     assert torch.linalg.matrix_rank(model.out.weight.grad) > 1
@@ -498,16 +499,21 @@ class _ReducedCopiedBack(nn.Module):
 
     def forward(self, x):
         h = self.a(x)
-        m = h.mean(2, keepdim=True) if self.how == "keepdim" else h.mean(2).unsqueeze(2)
-        return self.out(h * m.expand(-1, -1, h.shape[2], -1))
+        m = h.mean(2).unsqueeze(2) if "unsqueeze" in self.how else h.mean(2, keepdim=True)
+        return self.out(h * (m if "implicit" in self.how else m.expand(-1, -1, h.shape[2], -1)))
 
 
-@pytest.mark.parametrize("how", ["keepdim", "unsqueeze"])
+def _reduced_copied_back(how):
+    traced = trace(lambda width: _ReducedCopiedBack(width, how), lambda m: (torch.randn(2, 3, 4, m.a.in_features),),
+                   (16, 32), {"x": "BTTF"})
+    return rendered(derive_for(traced.graph, ADAM))
+
+
+@pytest.mark.parametrize("how", ["keepdim", "unsqueeze", "unsqueeze_implicit"])
 def test_copies_to_a_runtime_position_extent_are_positions(how):
-    """The runtime-extent count is read before the axis order: copies before the features are still positions."""
-    with pytest.raises(FrontendError, match="ambiguous .*runtime position extent"):
-        trace(lambda width: _ReducedCopiedBack(width, how), lambda m: (torch.randn(2, 3, 4, m.a.in_features),),
-              (16, 32), {"x": "BTTF"})
+    """Copies to a runtime position extent that only an elementwise op with a full operand reads are that op's
+    broadcast over positions, whether the reduced axis was kept or unsqueezed back."""
+    assert _reduced_copied_back(how) == _reduced_copied_back("keepdim_implicit")
 
 
 class _ChannelsFirstConditioned(nn.Module):
@@ -523,17 +529,27 @@ class _ChannelsFirstConditioned(nn.Module):
     def forward(self, x):
         h = self.a(x)
         c = self.c(h.mean((2, 3)))[:, :, None, None]
-        c = c.expand(-1, -1, 8, 8) if self.how == "literal" else c.expand(-1, -1, h.shape[2], h.shape[3])
+        if self.how != "implicit":
+            c = c.expand(-1, -1, 8, 8) if self.how == "literal" else c.expand(-1, -1, h.shape[2], h.shape[3])
         return self.out((h * c).mean((2, 3)))
 
 
-@pytest.mark.parametrize("how, match", [("literal", "has no position axis"),
-                                        ("runtime", "runtime position extent")])
-def test_copies_after_the_channels_of_a_position_free_value_are_ambiguous(how, match):
-    """Copies of a position-free value after its channels could be positions: refused, not read as features."""
-    with pytest.raises(FrontendError, match=f"ambiguous .*{match}"):
-        trace(lambda width: _ChannelsFirstConditioned(width, how), lambda m: (torch.randn(2, 3, 8, 8),), (16, 32),
-              {"x": "BCHW"})
+def _channels_first_conditioned(how):
+    return trace(lambda width: _ChannelsFirstConditioned(width, how), lambda m: (torch.randn(2, 3, 8, 8),), (16, 32),
+                 {"x": "BCHW"})
+
+
+def test_literal_copies_after_the_channels_of_a_position_free_value_are_ambiguous():
+    """A literal count of copies of a position-free value after its channels could be positions: refused, not read as
+    features."""
+    with pytest.raises(FrontendError, match="ambiguous .*has no position axis"):
+        _channels_first_conditioned("literal")
+
+
+def test_runtime_copies_after_the_channels_of_a_position_free_value_are_its_broadcast():
+    """Copied to the image's runtime extents and read only by a product with the image: the implicit broadcast."""
+    rules = [rendered(derive_for(_channels_first_conditioned(how).graph, ADAM)) for how in ("runtime", "implicit")]
+    assert rules[0] == rules[1]
 
 
 def test_expand_sizes_by_keyword_are_a_frontend_error():

@@ -17,7 +17,7 @@ from tensor_engine.assumptions import (DECAY_EQUILIBRIUM, DECAY_STEP_STATIONARIT
                                        GradientScale, NORM_EPS_DOMINANCE, UNIT_BASE_RATIOS, Verdict)
 from tensor_engine.calculus import Chain, Elementwise
 from tensor_engine.param_geometry import is_matrix, is_vector
-from tensor_engine.rules_data import _ablations, _load_stated, _stated
+from tensor_engine.rules_data import COEFFICIENTS, _ablations, _load_stated, _stated
 from tensor_engine.roles import ParamRole, blocks, parameter_roles
 from tensor_engine.parameterization import Status
 from tensor_engine.sde import ISO_HORIZON, TrainingScale
@@ -990,6 +990,45 @@ def test_export_never_serializes_a_rule_without_a_derived_role():
     rules = {**rules, name: replace(rules[name], role=None)}
     with pytest.raises(ValueError, match="do not match the derivation"):
         export_rules(d, rules, optimizer=ADAM, base_sizes={"width": 32})
+
+
+_OPTIONS = "pass the optimizer, gauge, training and decay_radius the rules were rendered with"
+
+
+def _export_refusal(derivation, rules) -> str:
+    with pytest.raises(ValueError) as error:
+        export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32, "batch": 8, "tokens": 1024})
+    return str(error.value)
+
+
+def test_an_export_mismatch_names_the_parameter_and_what_differs():
+    """A differing coefficient, a parameter missing from the rules, one the derivation does not render, and a field
+    other than a coefficient: each is named, with the rendering options to check."""
+    d = derive(_hand_graph())
+    rules = parameterize(d, ADAM)
+    start = "rules do not match the derivation and rendering options:"
+    swapped = {**rules, "in": replace(rules["in"], lr=rules["out"].lr)}
+    assert rules["in"].lr != rules["out"].lr
+    assert _export_refusal(d, swapped) == (f"{start} ['in'] (in: lr {rules['out'].lr} given, {rules['in'].lr} "
+                                           f"rendered); {_OPTIONS}")
+    assert _export_refusal(d, {"out": rules["out"]}) == f"{start} ['in'] (in: missing from the rules); {_OPTIONS}"
+    assert _export_refusal(d, {**rules, "extra": rules["in"]}) == f"{start} ['extra'] (extra: not rendered); {_OPTIONS}"
+    unroled = {**rules, "in": replace(rules["in"], role=None)}
+    assert _export_refusal(d, unroled) == f"{start} ['in'] (in: fields role differ); {_OPTIONS}"
+
+
+def test_rules_rendered_with_a_training_scale_exported_without_it_point_to_training():
+    """Blind wave 7's misuse: rules rendered with a `TrainingScale` read the batch / duration axes; exported without
+    ``training=`` they differ from the rendering, and the refusal says to pass the training scale."""
+    d = derive(_hand_graph())
+    rendered, trained = parameterize(d, ADAM), parameterize(d, ADAM, training=TrainingScale())
+    differing = [c for c in COEFFICIENTS if getattr(trained["in"], c) != getattr(rendered["in"], c)]
+    assert "one_minus_beta1" in differing
+    detail = "; ".join(f"{c} {getattr(trained['in'], c)} given, {getattr(rendered['in'], c)} rendered"
+                       for c in differing)
+    assert _export_refusal(d, trained) == (
+        f"rules do not match the derivation and rendering options: ['in', 'out'] (in: {detail}); the rules read the "
+        "batch / duration axes, which only a training scale renders: pass the training= the rules were rendered with")
 
 
 def test_an_infinite_crossover_survives_strict_json():

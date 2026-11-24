@@ -57,14 +57,15 @@ from __future__ import annotations
 from dataclasses import dataclass
 from fractions import Fraction
 
-from . import solve
+from . import provenance, rule_memo, solve
 from .claims import solver_certificates as sc
-from .errors import DerivationError
+from .errors import CaseSplitLimitError, DerivationError
 from .exponents import Mono, Var
-from .lp import Polyhedron, Row, rational, solve_exact
+from .lp import Polyhedron, Row, rational, rational_point, solve_exact
 
 REPORTED = ("sigma", "mu", "alpha")     # the quantities `derive` reports per parameter / multiplier
 TOL = 1e-9
+HELD = 1e-7                             # the violation up to which a float point holds a row
 MAX_LPS = 50000                         # LPs a proof search may spend before giving up
 
 
@@ -88,16 +89,19 @@ class Tradeoff:
     objective: Var                         # the pivot that is lowered
     partner: Var                           # an objective that rises when it is
     engine: Fraction                       # the pivot's value in the engine's solution x*
-    gain: Fraction | None                  # the partner's maximum with the earlier pivots fixed (None: unbounded)
+    gain: Fraction | None                  # the partner's maximum, other pivots fixed (None: unbounded or unchecked)
     alternative: dict[Var, Fraction]       # every objective's value at the witness
     competitors: dict[Var, Fraction]       # objectives that drop at the witness, with their change
     comoving: dict[Var, Fraction]          # objectives that rise, with their change
     effects: dict[str, Fraction] | None = None        # change on this axis of forward / delta / grad exponents
     exact: bool | None = None              # the witness is stable and meets the desiderata exactly (`exact_at`), not only in S
     symmetry_obstructions: list[str] | None = None    # tensors / non-homogeneous ops preventing this move being a gauge
+    gain_unchecked: str = ""               # why ``gain`` (then None) was not computed: it is at least the witness's
 
     def __str__(self) -> str:
         how = "unbounded" if self.gain is None else f"up to {self.gain}"
+        if self.gain_unchecked:
+            how = f"to {self.alternative[self.partner]} at least; maximum not computed: {self.gain_unchecked}"
         text = f"{axis_name(self.axis)}: {self.objective} is a choice: {self.partner} rises ({how}) as it is lowered"
         if self.competitors:
             text += "; competes with " + ", ".join(f"{v} {_signed(c)}" for v, c in self.competitors.items())
@@ -238,7 +242,7 @@ class Space:
         # split on the violated disjunction whose best alternative is violated most (the cut that moves the point most)
         violated = [(min(_violation(row, point) for row in alternatives), -len(alternatives), k)
                     for k, alternatives in enumerate(self.cert.disjunctions) if k not in done]
-        violated = [v for v in violated if v[0] > 1e-7]
+        violated = [v for v in violated if v[0] > HELD]
         if not violated:
             return Unproved(list(point), unbounded)
         k = max(violated)[2]
@@ -331,15 +335,20 @@ def _direction(space: Space, pivots: list[int], p: int, reads: list[int]) -> lis
 
 # ----- the analysis ------------------------------------------------------------------------------------
 
-def _witness(space: Space, unproved: Unproved, fixed_extra) -> list[Fraction] | None:
-    """An exact point of S (the rows and one alternative of each disjunction) agreeing with x* on the pins and
-    ``fixed_extra``, close to the float point; None if rationalising it breaks a row."""
-    cert = space.cert
-    free = set(cert.order) - set(fixed_extra)
+def _held(space: Space, point: list[float]) -> list[Row]:
+    """The piece of S a float point of it lies on: the first alternative of each disjunction that holds there (the
+    least violated if rounding left none)."""
+    return [min(alternatives, key=lambda row: max(_violation(row, point), HELD))
+            for alternatives in space.cert.disjunctions]
+
+
+def _witness(space: Space, unproved: Unproved, fixed_extra, piece: list[Row]) -> list[Fraction] | None:
+    """An exact point of ``piece`` (`_held` of the float point) agreeing with x* on the pins and ``fixed_extra``, close
+    to the float point; None if rationalising it breaks a row."""
+    free = set(space.cert.order) - set(fixed_extra)
     fixed = {**space.fixed(fixed_extra), **{i: rational(unproved.point[i]) for i in free}}
     try:
-        chosen = sc._carriers(space.rows, space.n, fixed, cert.disjunctions)
-        return sc._complete_point(space.rows + chosen, space.n, fixed)
+        return sc._complete_point(space.rows + piece, space.n, fixed)
     except ValueError:
         return None
 
@@ -421,22 +430,41 @@ def _tradeoff(space: Space, call: sc.LexSolve, pivots: list[int], p: int,
             break
     else:
         raise ValueError(f"{names[p]} is a choice but nothing rises when it is lowered")
-    point = _witness(space, outcome, others)
+    piece = _held(space, outcome.point)
+    point = _witness(space, outcome, others, piece)
     if point is None or not point[p] < x[p] or not point[v] > x[v]:
         raise ValueError(f"no exact witness for the choice at {names[p]}")
     change = {names[t]: point[t] - x[t] for t in cert.order}
     pending = tuple(solve.Desideratum(d.family, tuple(alt + sc._shift(call, level) for alt in d.alternatives), d.why)
                     for d, level in zip(call.desiderata, cert.levels))
     fixed = {names[i]: value for i, value in space.fixed(others).items()}
-    try:
-        maximum = solve._enforce(call.rows, names, [names[v]], call.axis, fixed, pending)
-        gain = maximum[names[v]]
-    except solve.Unbounded:
-        gain = None
+    gain, unchecked = None, ""
+    # unbounded on the witness's piece (an exact ray from the witness) is unbounded over S: else search the union
+    if _ray(space.rows + piece, space.n, space.fixed(others), v) is None:
+        try:
+            gain = solve._enforce(call.rows, names, [names[v]], call.axis, fixed, pending)[names[v]]
+        except solve.Unbounded:
+            pass
+        except CaseSplitLimitError as error:
+            unchecked = str(error)
     report = Tradeoff(call.axis, names[p], names[v], x[p], gain, {names[t]: point[t] for t in cert.order},
                       {u: c for u, c in change.items() if c < 0},
-                      {u: c for u, c in change.items() if c > 0 and u != names[p]})
+                      {u: c for u, c in change.items() if c > 0 and u != names[p]}, gain_unchecked=unchecked)
     return report, sc.TradeoffData(p, v, point)
+
+
+def _ray(rows: list[Row], n: int, fixed: dict[int, Fraction], v: int) -> list[Fraction] | None:
+    """An exact direction of the rows' recession cone, ``fixed`` held, along which ``v`` rises by one (None: the LP
+    finds none, or it does not survive rationalising)."""
+    cone = [(form, Fraction(0)) for form, _ in rows]
+    held = dict.fromkeys(fixed, Fraction(0)) | {v: Fraction(1)}
+    found = Polyhedron(cone, n).maximize({}, held)
+    if not found.optimal:
+        return None
+    try:
+        return rational_point(cone, held, found.x)
+    except ValueError:
+        return None
 
 
 def _face(space: Space, call: sc.LexSolve):
@@ -503,9 +531,10 @@ def effects_at(derivation, call: sc.LexSolve, point: dict[Var, Fraction]) -> dic
         for name in before:
             if before[name] is not None and after[name] is not None:
                 effects[f"{kind}[{name}]"] = after[name].get("t") - before[name].get("t")
-    for name in base.params:
-        if name in alt.params:
-            effects[f"grad[{name}]"] = alt.params[name].grad.get("t") - base.params[name].grad.get("t")
+    for name in base.params:        # a gradient is None where none reaches the parameter (a softmax's key bias)
+        before, after = base.params[name].grad, alt.params[name].grad if name in alt.params else None
+        if before is not None and after is not None:
+            effects[f"grad[{name}]"] = after.get("t") - before.get("t")
     for name in base.grad:
         if base.grad[name] is not None and alt.grad.get(name) is not None:
             effects[f"back[{name}]"] = alt.grad[name].get("t") - base.grad[name].get("t")
@@ -562,13 +591,11 @@ def symmetry_problems(derivation, call: sc.LexSolve, direction: dict[Var, Fracti
             b, a = before.get(name), after.get(name)
             if b is not None and a is not None and a.get("t") != b.get("t"):
                 problems.append(f"{kind}[{name}] moves by {a.get('t') - b.get('t')}")
+    runs = [({t: run.forward[t.name] for t in graph.tensors.values()}, solved,
+             solve._EvalContext(graph, assumptions, factors))
+            for run, solved, factors in ((base, solved_b, factors_b), (alt, solved_a, factors_a))]
     for op in graph.ops:
-        runs = []
-        for run, solved, factors in ((base, solved_b, factors_b), (alt, solved_a, factors_a)):
-            ctx = solve._EvalContext(graph, assumptions, factors)
-            fwd = {t: run.forward[t.name] for t in graph.tensors.values()}
-            runs.append(solve._evaluated_forward(graph, op, fwd, solved, ctx))
-        (before, after) = runs
+        before, after = (solve._evaluated_forward(graph, op, fwd, solved, ctx) for fwd, solved, ctx in runs)
         problem = _forward_term_problem(
             op, before, after, base.forward[op.output.name], alt.forward[op.output.name])
         if problem is not None:
@@ -581,12 +608,14 @@ def report(derivation) -> UniquenessReport:
     the arguments it was called with (`Derivation.derived_with`) and its `_solve_axis` calls captured."""
     calls = sc.capture(lambda: solve.derive(derivation.graph, derivation.assumptions, *derivation.derived_with))
     solves = [analyse(call) for call in calls]
-    for s in solves:
-        for t in s.tradeoffs:
-            t.effects = effects_at(derivation, s.call, t.alternative)
-            t.exact = exact_at(derivation, s.call, t.alternative)
-            direction = {v: value - s.call.solution[v] for v, value in t.alternative.items()}
-            t.symmetry_obstructions = symmetry_problems(derivation, s.call, direction)
+    # the evaluations read the derive's own zero set, and its init provenance once per graph, not once per op
+    with rule_memo.scope(), provenance.scoped(provenance.zero_set(derivation)):
+        for s in solves:
+            for t in s.tradeoffs:
+                t.effects = effects_at(derivation, s.call, t.alternative)
+                t.exact = exact_at(derivation, s.call, t.alternative)
+                direction = {v: value - s.call.solution[v] for v, value in t.alternative.items()}
+                t.symmetry_obstructions = symmetry_problems(derivation, s.call, direction)
     return UniquenessReport(solves)
 
 

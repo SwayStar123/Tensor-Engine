@@ -191,7 +191,7 @@ def gated_positions(cfg, traced):
     with torch.random.fork_rng():
         model = builder(**base) if traced.build_with_keywords else builder(base["width"])
         inputs = example(model)
-    at = _node_positions(_symbolic_trace(model, inputs), traced.stacks)
+    at = _node_positions(_symbolic_trace(model, inputs), traced.stack_outside)
     for prefix in traced.stacks:
         if f"{prefix}.stream" not in traced.graph.tensors:
             raise UnsupportedMeasurementError(f"stack {prefix!r} has no stream tensor in the graph")
@@ -213,11 +213,11 @@ def _without_indexer_kl(model):
             module.compute_indexer_loss = True
 
 
-def _record(model, inputs, stacks, positions):
+def _record(model, inputs, traced, positions):
     """(the values at ``positions`` of one eval-mode pass, the number of `objective` values it executed)."""
     model.eval()
     with torch.no_grad(), _without_indexer_kl(model):
-        recorder = _ModuleRecorder(model, (inputs,), stacks,
+        recorder = _ModuleRecorder(model, (inputs,), traced,
                                    frozenset(at for at, role in positions.values() if role is not None))
         recorder.run(inputs)
     values = {name: [x.detach().clone() for x in _recorded_values(recorder, name, *position)]
@@ -225,7 +225,7 @@ def _record(model, inputs, stacks, positions):
     return values, len(recorder.objectives)
 
 
-def measure(model, groups, tokens, steps, stacks, positions):
+def measure(model, groups, tokens, steps, traced, positions):
     """{(quantity, tensor): RMS}: forward at init, delta after ``steps`` AdamW steps on the arms' training loss
     (`train.training_loss`, next-token targets as train.py's batches), which must train every `objective` the forward
     executes; top-k selections held fixed through every pass (`validate.HeldSelection`, as module_conformance holds
@@ -233,7 +233,7 @@ def measure(model, groups, tokens, steps, stacks, positions):
     optimizer = torch.optim.AdamW(groups)
     inputs, targets = tokens[:, :-1], tokens[:, 1:]
     with HeldSelection() as held:
-        before, objectives = _record(model, inputs, stacks, positions)
+        before, objectives = _record(model, inputs, traced, positions)
         for _ in range(steps):
             held.rewind()
             model.train()
@@ -245,7 +245,7 @@ def measure(model, groups, tokens, steps, stacks, positions):
             (loss + sum(indexer_terms)).backward()
             optimizer.step()
         held.rewind()
-        after, _ = _record(model, inputs, stacks, positions)
+        after, _ = _record(model, inputs, traced, positions)
     values = {}
     for name, xs in before.items():
         if len(after[name]) != len(xs):
@@ -266,7 +266,7 @@ def run_sample(args, cfg, traced, positions):
     # the traced dense MoE (train checks sparse equals it), with the indexer loss train.py builds
     model, groups, _ = build(cfg, fast=False, indexer_loss=cfg.arch == "deepseek")
     model.to(args.device)
-    return measure(model, groups, draw_tokens(cfg, args.device), args.steps, traced.stacks, positions)
+    return measure(model, groups, draw_tokens(cfg, args.device), args.steps, traced, positions)
 
 
 REFUSALS = (Unsettled, ScaleTooComplex)     # an arm's evaluation not settling, or outgrowing the scale cap
