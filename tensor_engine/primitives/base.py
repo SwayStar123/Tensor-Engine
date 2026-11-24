@@ -787,6 +787,13 @@ class Primitive:
         order, entry counts); None: not derived (the normaliser's backward is refused)."""
         return None
 
+    def vanishing_rows(self, op: Op, ctx=None) -> float:
+        """How many leading positions (the executed axis after the batch) of the output have rows whose norm has a
+        density at zero at init (vanishing order 1, `vanishing_order`) at ``ctx``'s sizes, or at every build without
+        one: a normaliser reading them is eps-attenuated on a fixed share of them at every size (`EPS_ATTENUATED_ROWS`);
+        math.inf: every position. Default none."""
+        return 0
+
     def radial_inputs(self, op: Op, orders, threshold: float) -> tuple[int, ...]:
         """Input slots along which a change moves the output by O(|output|) on every position where the output's
         vanishing order (`vanishing_order`) may be at most ``threshold``: a normaliser reading the output stays analytic

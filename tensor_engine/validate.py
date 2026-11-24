@@ -1591,19 +1591,21 @@ class CheckReading:
     """A check's reading of one assumption on one model: per site it covers (an op by its output, or a parameter by
     name), its margins, each seed's or one over the seeds (the assumption holds on the site where every margin is at
     least 1); ``unmeasured``: the sites it could not read (at some seed), and why; ``partial``: measured sites some of
-    whose sampled rows it could not read, and why; ``failures``: where a refuted site fails, when the check says. Every
-    site the check covers is in ``margins`` or ``unmeasured``; one given no margin is unmeasured. Read-only once
+    whose sampled rows it could not read, and why; ``failures``: where a refuted site fails, when the check says;
+    ``excluded``: rows a statement takes out of the premise at a measured site (read under it instead), and how many.
+    Every site the check covers is in ``margins`` or ``unmeasured``; one given no margin is unmeasured. Read-only once
     built."""
     margins: Mapping[str, tuple[float, ...]]
     unmeasured: Mapping[str, str]
     partial: Mapping[str, str] = field(default_factory=dict)
     failures: Mapping[str, str] = field(default_factory=dict)
+    excluded: Mapping[str, str] = field(default_factory=dict)
 
     def __post_init__(self):
         empty = {name: "no observation" for name, found in self.margins.items() if not found}
         frozen = {"margins": {name: tuple(found) for name, found in self.margins.items() if found},
                   "unmeasured": {**self.unmeasured, **empty}, "partial": dict(self.partial),
-                  "failures": dict(self.failures)}
+                  "failures": dict(self.failures), "excluded": dict(self.excluded)}
         for name, value in frozen.items():
             object.__setattr__(self, name, MappingProxyType(value))
 

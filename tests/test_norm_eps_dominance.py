@@ -8,7 +8,7 @@ import torch
 from torch import nn
 
 from tensor_engine import ADAM, derive, derive_for, parameterize, roles, torch_ops
-from tensor_engine.assumptions import NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE, Rung
+from tensor_engine.assumptions import EPS_ATTENUATED_ROWS, NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE, Rung
 from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.frontend import trace
@@ -652,3 +652,53 @@ def test_law_free_does_not_confirm_a_norm_reading_ids_with_their_positions():
     assert _ids_attenuation(shipped, {"a": torch.arange(8).expand(4, 8).contiguous()}) < 0.5
     found = norm_eps_dominance(shipped, seeds=SEEDS)
     assert "ln" in found.unmeasured and "joint law is not declared" in found.unmeasured["ln"] and not found.confirmed
+
+
+DELTA = {"in": 8, "d": 16, "heads": 4, "dk": 4, "dv": 4, "hv": 16, "out": 8}
+DELTA_BATCH = 64        # enough position-0 rows that one holds the smallest moment
+
+
+def _normalised_delta_read(eps: float) -> Graph:
+    """Gated DeltaNet's read (L2-normalised q, k; sigmoid beta; per-head decay) under a head-wise RMS norm over dv."""
+    g = Graph()
+    d_in, d, heads = g.dim("in"), g.dim("d", width=1), g.dim("heads", width=1)
+    dk, dv, hv, out = g.dim("dk"), g.dim("dv"), g.dim("hv", width=1), g.dim("out")
+    h = g.norm(g.linear(g.input("x", d_in, encoding="dense"), d, "W_in"), "h")
+    q = g.norm(g.linear(h, (heads, dk), "W_q"), "q", gain=False, over=(dk,), kind="l2")
+    k = g.norm(g.linear(h, (heads, dk), "W_k"), "k", gain=False, over=(dk,), kind="l2")
+    v = g.linear(h, (heads, dv), "W_v")
+    beta = g.act(g.linear(h, (heads,), "W_beta"), "sigmoid", "beta")
+    decay = g.act(g.linear(h, (heads,), "a_proj"), "bounded_decay", "decay")
+    o = g.norm(g.delta_rule(q, k, v, decay, beta, "o"), "o_norm", gain=False, over=(dv,), eps=eps)
+    g.loss(g.linear(g.reshape(o, (hv,), "merge"), out, "W_out"))
+    return g
+
+
+def _delta_read(eps: float):
+    return norm_eps_dominance(_shipped(_normalised_delta_read(eps), DELTA, batch=DELTA_BATCH, seq=4,
+                                       inputs_are_data=True), seeds=SEEDS)
+
+
+def test_a_normalised_delta_read_leaves_out_its_declared_rows_and_bounds_every_other():
+    """The delta rule declares position 0 vanishing (`DeltaRule.vanishing_rows`): the norm reading it states
+    `EPS_ATTENUATED_ROWS` and the check reports those rows instead of refuting on them, at an eps above their smallest
+    moment; an eps above a later position's moment (planted) still refutes, and the q, k norms keep every row."""
+    model = _shipped(_normalised_delta_read(1.0), DELTA, batch=DELTA_BATCH, seq=4, inputs_are_data=True)
+    op = next(op for op in model.derivation.graph.ops if op.output.name == "o_norm")
+    stating = {o.output.name for o in model.derivation.graph.ops if EPS_ATTENUATED_ROWS in of(o).stated(o)}
+    assert stating == {"o_norm"}
+    first, later = [], []
+    for seed in range(SEEDS):
+        for xs, w, ctx in model.executions([op], seed)[op]:
+            moment = of(op).eps_statistic(op, xs, w, ctx)[0]
+            first.append(moment[:, 0].min().item())
+            later.append(moment[:, 1:].min().item())
+    assert min(first) < min(later)          # a declared row holds the smallest moment: its exclusion decides
+    eps = (min(first) * min(later)) ** 0.5
+    found = _delta_read(eps)
+    assert found.confirmed and "o_norm" not in found.partial
+    assert found.margins["o_norm"] == pytest.approx(tuple(m / eps for m in later))
+    assert found.excluded == {"o_norm": f"{SEEDS * DELTA_BATCH * DELTA['heads']} rows at the leading positions its input's "
+                                        f"producer declares vanishing, read under {EPS_ATTENUATED_ROWS.name!r}"}
+    planted = _delta_read(2 * min(later))
+    assert set(planted.refuted) == {"o_norm"} and planted.excluded.keys() == {"o_norm"}
