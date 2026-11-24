@@ -677,6 +677,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [A stream map's transport is stated, not proved](findings_log.md#2026-11-24--a-stream-maps-transport-is-stated-not-proved)
 - [A stream map's transport is a telescoping product, for one normaliser per sublayer](findings_log.md#2026-11-24--a-stream-maps-transport-is-a-telescoping-product-for-one-normaliser-per-sublayer)
 - [A post-norm block's stream ended at its first norm](findings_log.md#2026-11-23--a-post-norm-blocks-stream-ended-at-its-first-norm)
 - [At a fixed eps a normaliser's sub-eps heads are draws of the eps-regularised law](findings_log.md#2026-11-20--at-a-fixed-eps-a-normalisers-sub-eps-heads-are-draws-of-the-eps-regularised-law)

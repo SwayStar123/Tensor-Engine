@@ -4034,6 +4034,7 @@ def _derive(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[s
     is solved with (`_derived_propagation`, from ``start``)."""
     refresh_routed_support(graph)
     absorption.refresh(graph)
+    _check_admitted(graph)
     _check_broadcast_means(graph, assumptions)
     assumptions = resolve_assumptions(graph, assumptions)
     # the frozen weights' pretraining derivations, which no share changes: derived once, by their own `derive` (which
@@ -4666,6 +4667,13 @@ def _pretraining(graph: Graph, assumptions: Assumptions, init_independent_of, in
             if factors is not None:
                 factors[name] = d.factors[name]
     return result
+
+
+def _check_admitted(graph: Graph) -> None:
+    """Refuse an op its primitive does not admit where it sits (`Primitive.admission`)."""
+    for op in graph.ops:
+        if why := primitives.of(op).admission(op, graph):
+            raise DerivationError(f"{op.output.name}: {why}")
 
 
 def _check_broadcast_means(graph: Graph, assumptions: Assumptions) -> None:

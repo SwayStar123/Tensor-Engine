@@ -461,18 +461,18 @@ IDENTITY, NORMALISER = "identity", "normaliser"      # `maps_stream`: what a str
 
 
 def maps_stream(graph: Graph, value: Tensor, stream: Tensor) -> str | None:
-    """What ``value`` is as a map of ``stream`` in its own coordinates, applied in every block; None: no map whose L
-    applications `stream_map.TRANSPORT` proves bounded.
+    """What ``value`` is as a map of ``stream`` in its own coordinates, applied in every block; None: no map
+    `stream_map.TRANSPORT` is stated for.
 
     A chain of ops each reading only the stream so far and its own parameter (a second input would be written or
     multiplied in at every block, a noise draw added over depth: none summed by the rule), all the identity at init
     (`Primitive.identity_at_init`: a bias at zero, a reshape keeping entries) but at most one, `NORMALISER`: a
-    normaliser of each whole stream vector (`Primitive.floored`; no statistic pooled over batch, positions or feature
-    groups) at an effective init gain g (`init_gain`) uniform, positive and above its radius floor (g^2 > eps, g > eps
-    for a clamp), the floor of the invariant sphere `TRANSPORT`'s telescoping product needs. Not a rectifier: relu
-    after a LayerNorm fixes (1, 1, 0, 0), whose centred RMS is 1/2, and doubles (1, -1, 0, 0) there, 2^L over the
-    blocks at a constant scale. Nor a stream whose axes are copies of one vector (`copied_axes`): the normaliser's
-    statistic then reads the copies' deviations, which the blocks write."""
+    normaliser over exactly the stream's feature dims (`Primitive.floored`; no statistic pooled over batch, positions
+    or feature groups) at an effective init gain g (`init_gain`) one value, positive and above its floor (g^2 > eps,
+    g > eps for a clamp), without which the stream's radius falls to zero. Not a rectifier: relu after a LayerNorm
+    fixes (1, 1, 0, 0), whose centred RMS is 1/2, and doubles (1, -1, 0, 0) there, 2^L over the blocks at a constant
+    scale. Nor a stream whose axes are copies of one vector (`copied_axes`): the normaliser's statistic then reads
+    the copies' deviations, which the blocks write."""
     if copied_axes(graph, value):
         return None
     found, t = IDENTITY, value
@@ -491,14 +491,15 @@ def maps_stream(graph: Graph, value: Tensor, stream: Tensor) -> str | None:
 
 def _normalises_vectors(op: Op, value: Tensor) -> bool:
     over = op.attrs["over"]
-    return not couples_slots(op) and over.groups == 1 and set(over.extents) == set(value.dims)
+    return not couples_slots(op) and over.groups == 1 and over.axes is None and over.extents == value.dims
 
 
 def init_gain(graph: Graph, op: Op) -> float | None:
-    """The normaliser ``op``'s effective gain at init where it is one value for every entry: its constant factor times
-    its parameter's init (a traced constant, `Graph.init_constants`; an untraced gain's ones) through its parameter
-    map; None: drawn, kept, pretrained (`unknown_value`) or a constant law without its value."""
-    from .primitives.base import mapped_parameter
+    """The normaliser ``op``'s effective gain at init where every entry holds exactly one value: its constant factor
+    times its parameter's init (a traced constant, `Graph.init_constants`; an untraced gain's ones) through its
+    parameter map; None: entries differing after the map, a drawn, kept or pretrained init (`unknown_value`), or a
+    constant law without its value."""
+    import torch
     gain = op.attrs.get("constant_gain", 1.0)
     p = op.param
     if p is None:
@@ -509,14 +510,24 @@ def init_gain(graph: Graph, op: Op) -> float | None:
     if value is None:
         return None
     if "parameter_map" in op.attrs:
-        value, _ = mapped_parameter(op.attrs["parameter_map"], value)
+        map_ = op.attrs["parameter_map"]
+        mapped = map_.apply(torch.full(map_.source_shape, float(value), dtype=torch.float64)).flatten()
+        if not torch.all(mapped == mapped[0]):
+            return None
+        value = float(mapped[0])
     return gain * value
 
 
 def _above_floor(graph: Graph, op: Op) -> bool:
+    """`init_gain` above the norm's floor at the eps it executes with: a dtype's machine eps (`default_eps`) at the
+    widest of the floating dtypes it may run in."""
+    import torch
     from .primitives.norm import _eps
+    eps = _eps(op)
+    if op.attrs.get("default_eps"):
+        eps = max(eps, *(torch.finfo(t).eps for t in (torch.float16, torch.bfloat16, torch.float32, torch.float64)))
     g = init_gain(graph, op)
-    return g is not None and g > 0 and (g if op.attrs.get("clamp") else g * g) > _eps(op)
+    return g is not None and g > 0 and (g if op.attrs.get("clamp") else g * g) > eps
 
 
 def copied_axes(graph: Graph, t: Tensor) -> frozenset[int]:
@@ -539,21 +550,19 @@ def copied_axes(graph: Graph, t: Tensor) -> frozenset[int]:
     return cached(("copied axes",), graph, compute).get(id(t), frozenset())
 
 
-def adjacent_maps(graph: Graph, op: Op) -> bool:
-    """Whether the normalising stream map ``op`` meets another with no update between (identity maps aside), in its
-    stream's block as the blocks repeat it (one block's last update before the next one's first): the two compose to
-    one map of two normalisers, outside `maps_stream`, whichever calls wrote them."""
+def unmapped_composition(graph: Graph, op: Op) -> str | None:
+    """Why the stream map ``op`` composes, as the blocks repeat its stream's block, to more than one map
+    (`maps_stream`): another map with no residual update between, either way round the block (one block's last
+    update before the next one's first; one map split over two calls), or no residual update in the block at all.
+    None: it meets residual updates on both sides."""
     updates = blocks(graph)[graph.stream_of(op.output).name].updates
-    for step in (-1, 1):
-        j = updates.index(op)
-        while True:
-            j = (j + step) % len(updates)
-            other = updates[j]
-            if other is op or of(other).kind != of(op).kind:
-                break
-            if other.attrs["map"] == NORMALISER:
-                return True
-    return False
+    k = updates.index(op)
+    if all(of(u).kind == of(op).kind for u in updates):
+        return "its stream's block has no residual update"
+    for other in (updates[k - 1], updates[(k + 1) % len(updates)]):
+        if other is not op and of(other).kind == of(op).kind:
+            return f"it meets the map {other.output.name} with no residual update between"
+    return None
 
 
 def stream_maps(graph: Graph) -> dict[int, Mono]:

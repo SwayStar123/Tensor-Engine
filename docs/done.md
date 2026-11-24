@@ -2081,3 +2081,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   normaliser per map (effective init gain uniform, positive, g² > ε), an update between any two maps; rectifiers and
   split maps refused; the premise reaches writes through the feedback edge; `trace` follows an affine norm's data,
   refuses ambiguous outgoing state, and follows copies by provenance.
+- **Post-norm streams, review 4 (2026-11-24):** `TRANSPORT` stated (only the no-write telescoping proved);
+  admission checks the executed axes, the exact effective gain and its dtype floor, and one map between residual
+  updates on the graph itself; `trace` checks each stack block's handed-on tensor through forward hooks.

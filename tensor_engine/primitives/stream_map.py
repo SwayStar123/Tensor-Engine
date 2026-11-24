@@ -6,15 +6,14 @@ stream: the adds that follow update it and the map's ops lie in its repeated blo
 Read as the residual ``x + (N(x) - x)``, whose branch the exponents cannot form (a difference of equal scales): the
 map keeps the stream's scale (required both ways), a stream change passes through it once, and the changes its own
 parameters' updates build, one write per block, add over depth as a residual's (`rules.depth_coherence`). Both are
-upper bounds given `TRANSPORT`; `roles.maps_stream` says which maps are admitted, `roles.adjacent_maps` that two
-never meet.
+upper bounds given `TRANSPORT`; `roles.maps_stream` says which maps are admitted, `roles.unmapped_composition` that
+two never meet.
 """
 from __future__ import annotations
 
 from .. import rulelang
 from ..assumptions import Stated
 from ..crossover import BaseCount
-from ..errors import DerivationError
 from ..exponents import Mono, mono_max
 from ..graph import DENSE, Graph, Tensor
 from ..lipschitz import OpBound, const
@@ -30,24 +29,17 @@ TRANSPORT = Stated(
     "stream map transport",
     "along a mapped stream x_k+1 = N_k(x_k + c f_k(x_k)) the products over the blocks of J_N (I + c J_f) are "
     "bounded uniformly in the depth, at init and after the updates: what a stream map's change rule reads (a stream "
-    "change passes once; the maps' own writes add to an upper bound). Proved for the admitted maps "
-    "(`roles.maps_stream`: one normaliser at a uniform gain g, identities beside it, an update between any two): "
-    "||J_N(y)|| = |N(y)| / |P y| exactly (P its centring, none for an RMS norm; the radial direction is contracted "
-    "further, by eps / (s + eps)), so with no writes the product over the blocks telescopes to |x_L| / |P x_0|, the "
-    "stream's last radius over its first, whatever the start. Pointwise ||J_N|| <= 1 + O(c) is false off the "
-    "invariant sphere s = g^2 - eps (at g = 1, eps = 1/16, s = 1/4 it is 4 / sqrt 5); the telescoping product "
-    "pays the transient once, not per block. With writes, ||prod|| <= (|x_L| / |P x_0|) prod_k (1 + c ||J_f_k||) "
-    "/ (1 - c |f_k| / |x_k|) (a mean RMS norms carry into the first LayerNorm costs |x| / |P x| there once, then "
-    "O(c |f| / |x|) per block), bounded given c sum_k (||J_f_k|| + |f_k| / |x_k|) = O(1): derived at c = L^-1 "
-    "with Theta(1) branches at init; stated below it (alpha < 1: the bound by norms grows as e^(L^(1 - alpha)), "
-    "independent branch Jacobians would compose as a CLT sum, not proved) and through training. Trained gains "
-    "gamma and biases beta: the shipped decay shrinks a gain uniformly (gamma_t = g (1 - lr wd)^t, lr wd constant "
-    "in depth), which keeps the telescoping exact around the decayed gain; the optimizer's own steps add per block "
-    "a factor (max gamma / min gamma)(1 + |beta| / |x|), beta before N or after it. Stated: the blocks' gain "
-    "spreads and relative biases sum to O(1) over the blocks (with per-entry steps at most K lr, as sign-like "
-    "steps are, O(K t lr L / gamma_t) after t steps, O(1) at an lr falling as 1/L), the gains stay above their "
-    "floor (gamma_t^2 > eps, which keeps the scale); and attainment (a later normaliser erases a write's radial "
-    "part)")
+    "change passes once; the maps' own writes add to an upper bound). Stated. Proved only without writes, per stream "
+    "vector with a tangent direction (at least 2 entries for an RMS norm, 3 for a LayerNorm) and a nonzero start: "
+    "||J_N(y)|| = |N(y)| / |P y| (P the centring, none for an RMS norm), so the product telescopes to the last radius "
+    "over the first, the first LayerNorm's centring charged where RMS norms precede it; a batch's norm is the largest "
+    "vector's. Pointwise ||J_N|| <= 1 + O(c) is false off the invariant sphere (g = 1, eps = 1/16, mean square 1/4: "
+    "4 / sqrt 5). Assumed: the writes cost prod_k (1 + c ||J_f_k||) / (1 - c |P f_k| / |P x_k|), the relative "
+    "writes (a bias before N among them) uniformly below one and the centring losses where a LayerNorm follows an "
+    "RMS norm bounded, so O(1) at c = L^-1 (at L^-alpha, alpha < 1, the bound allows exp(O(L^(1 - alpha)))); a bias "
+    "after N costs 1 + |beta| / |x|; the trained gains' spread around their decayed baseline (1 + w (1 - lr wd)^t for "
+    "a gain map 1 + w, g (1 - lr wd)^t for a gain g) and the relative biases sum to O(1) over the blocks; the gains "
+    "stay above their eps floor; and attainment (a later normaliser erases a write's radial part)")
 
 
 class StreamMap(Primitive):
@@ -85,15 +77,13 @@ class StreamMap(Primitive):
 
     def upstream_stated(self, op, d, optimizer):
         """`TRANSPORT`, carried by the parameters whose changes pass through the map (`premise_reach`); the stream
-        itself needs none. Refused where it meets another map (`roles.adjacent_maps`): the composition is unproved."""
-        from ..roles import NORMALISER, adjacent_maps
-        if op.inputs[1] is op.inputs[0]:
-            return ()
-        if op.attrs["map"] == NORMALISER and adjacent_maps(d.graph, op):
-            raise DerivationError(f"{op.output.name}: stream maps with no update between them (one map split over "
-                                  "two stream_map calls, or the block's last and the next block's first) compose "
-                                  "to a map `stream_map.TRANSPORT` does not bound")
-        return (TRANSPORT,)
+        itself needs none."""
+        return () if op.inputs[1] is op.inputs[0] else (TRANSPORT,)
+
+    def admission(self, op, graph):
+        """One map between residual updates, as the blocks repeat (`roles.unmapped_composition`)."""
+        from ..roles import unmapped_composition
+        return unmapped_composition(graph, op)
 
     def premise_reach(self, op, graph):
         """The stream after its block's last update: every write into the stream reaches the map, those after it

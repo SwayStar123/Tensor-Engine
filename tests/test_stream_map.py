@@ -62,6 +62,9 @@ REFUSED = {
     "a clamped norm at its floor (g <= eps)": lambda g, h, d: g.norm(
         h, "ln", gain=False, kind="l2", clamp=True, constant_gain=0.5, eps=0.5),
     "a gain drawn per entry": lambda g, h, d: traced(g, "ln", "normal", g.norm, h, "ln"),
+    # above the recorded eps, below a half-precision machine eps it may execute with
+    "a gain below a dtype's machine eps (default eps)": lambda g, h, d: g.norm(
+        h, "ln", gain=False, default_eps=True, constant_gain=0.05),
     "a traced negative gain": lambda g, h, d: traced(g, "ln", ("const", -1.0), g.norm, h, "ln"),
 }
 
@@ -199,9 +202,13 @@ def mapped_twice(second, cyclic: bool = False):
 
 
 @pytest.mark.parametrize("cyclic", [False, True])
-def test_two_normalisers_meeting_across_calls_are_refused(cyclic):
+@pytest.mark.parametrize("frozen", [False, True])
+def test_two_normalisers_meeting_across_calls_are_refused(cyclic, frozen):
+    """Whether or not a trainable parameter sits behind them (`StreamMap.admission`)."""
     graph = mapped_twice(lambda g, h: g.norm(h, "ln1"), cyclic)
-    with pytest.raises(DerivationError, match="stream maps with no update between them"):
+    if frozen:
+        graph.freeze(*(name for name in graph.params if name != "W_out"))
+    with pytest.raises(DerivationError, match="map0: it meets the map map1 with no residual update between"):
         derive_for(graph, ADAM)
 
 
@@ -211,7 +218,38 @@ def test_a_rectifier_split_from_its_normaliser_is_refused():
         mapped_twice(lambda g, h: g.act(h, "relu", name="rectified"))
 
 
-def test_a_bias_split_from_its_normaliser_is_one_map():
+def test_a_bias_split_from_its_normaliser_is_refused():
+    """One map between residual updates: the bias belongs in the normaliser's map."""
     graph = mapped_twice(lambda g, h: g.bias(h, "b"))
     assert [op.attrs["map"] for op in graph.ops if op.kind == "stream_map"] == [NORMALISER, IDENTITY]
-    assert derive_for(graph, ADAM).issues == []
+    with pytest.raises(DerivationError, match="map0: it meets the map map1"):
+        derive_for(graph, ADAM)
+
+
+def test_a_block_of_one_map_and_no_residual_is_refused():
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.stream(g.linear(g.input("x", g.dim("in"), encoding=DENSE), d, "W_e"), "stream", depth=Mono.of(depth=1))
+    g.loss(g.linear(g.stream_map(h, g.norm(h, "ln", kind="layer"), "map"), g.dim("out"), "W_out"))
+    with pytest.raises(DerivationError, match="map: its stream's block has no residual update"):
+        derive_for(g, ADAM)
+
+
+def test_a_norm_over_one_of_two_equal_axes_is_refused():
+    """A (d, d) stream normalised over its last axis only: each row has its own radius."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.stream(g.linear(g.input("x", g.dim("in"), encoding=DENSE), (d, d), "W_e"), "stream", depth=Mono.of(depth=1))
+    with pytest.raises(ValueError, match="is not the stream stream mapped"):
+        g.stream_map(h, g.norm(h, "ln", over=(d,)), "map")
+
+
+def test_a_gain_map_differing_across_entries_is_refused():
+    """A retained map w + offset whose entries differ at init (`roles.init_gain` checks every entry exactly)."""
+    import torch
+    from tensor_engine.frontend import ParameterMap
+    g, h, mapped = stack(lambda g, h, d: g.norm(h, "ln", kind="layer"))
+    offset = torch.tensor([0.0, 0.0, 1e-9, 1e-9], dtype=torch.float64)
+    mapped.producer.attrs["parameter_map"] = ParameterMap(1.0, 1.0, lambda w: w + offset, (4,))
+    with pytest.raises(ValueError, match="is not the stream res mapped"):
+        g.stream_map(h, mapped, "map")

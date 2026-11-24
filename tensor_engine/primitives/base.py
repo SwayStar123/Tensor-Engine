@@ -579,6 +579,11 @@ class Primitive:
         parameters upstream of it (`param_stated`), and obligations it decided there (`Derivation.decided`)."""
         return ()
 
+    def admission(self, op: Op, graph) -> str | None:
+        """Why the op is not derived where it sits in ``graph`` (a structure only the whole graph shows), refused before
+        any derivation; None: admitted."""
+        return None
+
     def premise_reach(self, op: Op, graph) -> tuple[Tensor, ...]:
         """The tensors whose upstream trainable parameters carry `upstream_stated`'s premises: the op's inputs, unless
         a change also reaches it another way (a repeated block's feedback)."""

@@ -3,6 +3,18 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-24 — A stream map's transport is stated, not proved
+
+Correction to the entry below (PR #421 review 4): its "proved instead" overreached. The telescoping holds only
+without writes, per vector with a tangent direction (≥ 2 entries for an RMS norm, ≥ 3 for a LayerNorm) and a nonzero
+start (an all-constant LayerNorm start grows as 4^L); its write denominator 1 − c|f|/|x| is wrong at a LayerNorm
+(1 − c|Pf|/|Px|); a bias before N has no factor c; a gain map 1 + w decays on w. `stream_map.TRANSPORT` is now a
+stated premise proving only the no-write case. Admission also tightened: the normaliser covers exactly the stream's
+feature dims, its effective gain is one exact value after its map and above the floor at the widest machine eps it
+may run with, and one map sits between residual updates (a split bias included), checked on the graph before any
+derivation (`Primitive.admission`). `trace` reads the tensor each stack block hands the next from the executed
+module (forward hooks) and refuses a block returning more than one tensor of the stream's shape.
+
 ## 2026-11-24 — A stream map's transport is a telescoping product, for one normaliser per sublayer
 
 Correction to the entry below (PR #421 review 3): its pointwise ‖J_T‖ ≤ 1 + O(c) is false off the invariant sphere

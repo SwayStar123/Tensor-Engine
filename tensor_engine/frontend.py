@@ -1281,10 +1281,13 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
         raise ValueError(f"scaling axis {invalid!r} must have a finite positive base value")
     builder.result.bases.update(recorded_bases)
     builder.result.build_with_keywords = build_with_keywords
+    streams = {prefix: tuple(records[0][builder.stream_input[prefix]].shape) for prefix in stacks}
+    _check_stack_edges(models[0], examples[0], stack_members, streams)
     if check:
         _check_graph(builder.result, models[0], examples[0], gms[0], exact_records[0])
         for a, (model, blocks) in deeper.items():       # the repeated block is the deeper build's
             inputs = example(model)
+            _check_stack_edges(model, inputs, stack_members, streams)
             gm = _symbolic_trace(model, inputs, use_export=use_export)
             try:
                 _check_graph(builder.result, model, inputs, gm, _exact_record(gm, inputs),
@@ -1293,6 +1296,45 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
                 raise FrontendError(f"{error} at the {a}={blocks} build: the graph's one block repeated does not "
                                     "execute it") from error
     return builder.result
+
+
+def _check_stack_edges(model: nn.Module, inputs: tuple, members: Mapping[str, tuple[str, ...]],
+                       streams: Mapping[str, tuple[int, ...]]) -> None:
+    """The tensor each stack block hands the next, read from the executed module (forward hooks on its blocks): every
+    call returns exactly one tensor of the stream's shape (``streams``), and the next block receives that tensor
+    object and, of that shape, only tensors the previous block received too (a conditioning input). The graph feeds
+    back its stream; anything else (a value beside it, returned in a structure the next block unpacks) is refused."""
+    def leaves(value, shape):
+        return [t for t in torch.utils._pytree.tree_leaves(value)
+                if isinstance(t, torch.Tensor) and t.is_floating_point() and tuple(t.shape) == shape]
+
+    modules = dict(model.named_modules())
+    for prefix, blocks in members.items():
+        blocks = [block for block in blocks if child_path(prefix, block) in modules]     # (members: every build's)
+        calls = []
+        hooks = [modules[child_path(prefix, block)].register_forward_hook(
+                    lambda module, args, kwargs, output, block=block: calls.append((block, (args, kwargs), output)),
+                    with_kwargs=True) for block in blocks]
+        try:
+            with torch.no_grad(), _fixed_rng(2):
+                model(*inputs)
+        finally:
+            for hook in hooks:
+                hook.remove()
+        shape = streams[prefix]
+        for k, (block, received, returned) in enumerate(calls):
+            out = leaves(returned, shape)
+            if len(out) != 1:
+                raise FrontendError(f"stack {prefix!r}: block {block} returns {len(out)} tensors of the stream's "
+                                    f"shape {shape}, not one: which the next block reads as the stream is not known")
+            if k + 1 < len(calls):
+                before = leaves(received, shape)
+                fed = [t for t in leaves(calls[k + 1][1], shape) if not any(t is b for b in before)]
+                if len(fed) != 1 or fed[0] is not out[0]:
+                    raise FrontendError(
+                        f"stack {prefix!r}: block {calls[k + 1][0]} does not receive the tensor block {block} "
+                        "returns of the stream's shape as its one new input of that shape: the graph's repeated "
+                        "block feeds back its stream")
 
 
 def _check_families_consumed(models: list[nn.Module], attached: set[str]) -> None:

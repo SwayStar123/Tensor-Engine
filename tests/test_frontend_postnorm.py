@@ -421,3 +421,53 @@ class Growing(PostNorm):
 def test_a_stack_that_is_not_its_block_repeated_is_refused_at_the_deeper_build():
     with pytest.raises(FrontendError, match="added blocks do not execute the same operations as the base block"):
         trace(Growing, example, None, {"x": "BF"}, axes={"width": (16, 32), "depth": (1, 2)})
+
+
+class BranchOutBlock(PostNormBlock):
+    """Returns its branch's write beside the stream; the write is also read inside the block."""
+    def forward(self, x):
+        write = self.first(x)
+        return write, self.first_norm(x + write)
+
+
+class BranchOut(PostNorm):
+    block = BranchOutBlock
+
+    def forward(self, x):
+        h = self.embed_norm(self.embed(x))
+        for block in self.blocks:
+            h, out = block(h)               # the write is fed back, the stream goes to the head
+        return self.head(out)
+
+
+class TupleBlock(nn.Module):
+    """Reads a tuple's first element and returns (z.relu(), z): the next block gets the tuple whole."""
+    def __init__(self, width):
+        super().__init__()
+        self.norm = nn.RMSNorm(width)
+
+    def forward(self, pair):
+        x = pair[0]
+        z = self.norm(x + torch.relu(x))
+        return z.relu(), z
+
+
+class TupleStack(PostNorm):
+    block = TupleBlock
+
+    def forward(self, x):
+        pair = (self.embed_norm(self.embed(x)), None)
+        for block in self.blocks:
+            pair = block(pair)
+        return self.head(pair[1])
+
+
+def test_a_value_beside_the_stream_read_inside_the_block_is_refused():
+    with pytest.raises(FrontendError, match="block 0 returns 2 tensors of the stream's shape"):
+        trace(BranchOut, example, None, {"x": "BF"}, **DECLARED[0])
+
+
+def test_a_returned_structure_fed_back_whole_is_refused_at_the_deeper_build():
+    """The graph would feed back z, the module z.relu(): equal on a positive probe, not on the stream."""
+    with pytest.raises(FrontendError, match="block 0 returns 2 tensors of the stream's shape"):
+        trace(TupleStack, example, None, {"x": "BF"}, axes={"width": (16, 32), "depth": (1, 2)})

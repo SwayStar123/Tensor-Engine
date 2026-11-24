@@ -295,11 +295,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **P0.10.3 Frontend reach.** The largest gap between "any architecture" and what traces today.
   → `research/library.md` "Reach roadmap" and "P0.10.3"
   - in-stream maps (`stream_map`, findings 2026-11-23): a post-norm graph in the derivation grid and the execution
-    golden; a map's own noise, second inputs and copy deviations (refused); attainment of the maps' writes and the
-    stated parts of `stream_map.TRANSPORT`; the decay objective for a gain on a stream (shipped lr·wd constant;
-    the per-step share and the init radius' equilibrium each break or change other rules, findings 2026-11-23);
-    maps refused though the telescoping bound may extend (adjacent normalisers, a rectifier's range), and the
-    bound below α = 1; its two AbsInt obligations (`tools/absint_queue.py`);
+    golden; a map's own noise, second inputs and copy deviations (refused); attainment of the maps' writes;
+    `stream_map.TRANSPORT` beyond the no-write case (the write factor, the gains' spread, α < 1); the decay
+    objective for a gain on a stream (shipped lr·wd constant; the per-step share and the init radius' equilibrium
+    each break or change other rules, findings 2026-11-23); maps refused though bounded (adjacent normalisers, a
+    rectifier's range); its two AbsInt obligations (`tools/absint_queue.py`);
   - data masks (runtime padding, packed documents): needs a visible-count law stated as an input;
   - MoE as libraries write it (grouped_mm, per-expert biases, capacity, stacked expert weights);
   - norms over batch / group axes (BatchNorm / GroupNorm init, first step, TP limit, unit-scaling constants);
