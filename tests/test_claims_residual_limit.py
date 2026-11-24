@@ -88,7 +88,7 @@ class Layout:
 
 def row_val(P, u, m, t, s, memo=None):
     """`Programs.ResNet.val`: slot s of step t from the G-var rows u(i) and the moments m(b)."""
-    L, T, c, eu, eW, ev, lay = P["L"], P["T"], P["c"], P["eu"], P["eW"], P["ev"], P["lay"]
+    L, c, eu, eW, ev, lay = P["L"], P["T"], P["c"], P["eu"], P["eW"], P["ev"], P["lay"]
     act, dact, dl = P["act"], P["dact"], P["dl"]
     memo = {} if memo is None else memo
     key = (t, s)

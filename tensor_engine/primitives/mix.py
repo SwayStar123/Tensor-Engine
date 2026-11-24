@@ -167,7 +167,7 @@ def annihilated(seen):
 def _laid_out(op, step):
     """The weights' and values' nonzero masks laid out as `mix_values` multiplies them, and the summed axes."""
     pairs, order = op.attrs.get("keys") is not None, op.attrs.get("values_order")
-    n_over, n_targets = len(op.attrs["over"]), len(op.attrs.get("targets", ()))
+    n_over, n_targets = len(op.attrs["over"]), len(op.attrs["targets"])
     w = step.nonzero(0).unsqueeze(2) if pairs else step.nonzero(0)
     x = step.nonzero(1) if order is None else step.nonzero(1).permute(order)
     lead = w.dim() - n_targets - n_over
@@ -343,7 +343,7 @@ class Mix(Primitive):
         grads = rules.backward(op, xs, g, p, factor, a)
         cen = copies.centered(self, op, xs, grads, p, factor, a, sym)
         over = {d.name for d in op.attrs["over"]}
-        targets = {d.name for d in op.attrs.get("targets", ())}
+        targets = {d.name for d in op.attrs["targets"]}
         count = semantics.quantity(SUMMED, op)
         common = rules.gradient_common(count, a)       # backward's reading of the same gradient, under its regime
         for axis in sym.axes[0]:
@@ -459,7 +459,7 @@ class Mix(Primitive):
         if "values_order" in op.attrs:
             values = values.permute(op.attrs["values_order"])
         return mix_values(xs[0], values, len(op.attrs["over"]), ctx.factor(op), pairs=op.attrs.get("keys") is not None,
-                          n_targets=len(op.attrs.get("targets", ())))
+                          n_targets=len(op.attrs["targets"]))
 
     def predict(self, op, xs, ctx):
         """Orthogonal terms (CLT): sqrt(n) w x; correlations across positions multiply. Terms that share a source

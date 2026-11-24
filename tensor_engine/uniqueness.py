@@ -349,7 +349,7 @@ def analyse(call: sc.LexSolve, cert: sc.Certificate | None = None) -> SolveUniqu
     certificate)."""
     cert = cert or sc.certify(call, "lp")
     space = Space(cert)
-    x, order = cert.point, cert.order
+    order = cert.order
     names = list(call.variables)
 
     def unit(t: int, sign: int = 1) -> dict[int, Fraction]:

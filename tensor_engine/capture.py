@@ -354,7 +354,7 @@ def _depth_axes(graph: Graph) -> dict[str, Mono]:
     from .roles import blocks
     out = {}
     for stream, block in blocks(graph).items():
-        depth = graph.tensors[stream].producer.attrs.get("depth", ONE)
+        depth = graph.tensors[stream].producer.attrs["depth"]
         if depth.axes:
             out.update({op.param.name: depth for op in block.ops if op.param is not None})
     return out

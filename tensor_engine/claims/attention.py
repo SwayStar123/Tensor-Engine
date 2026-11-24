@@ -8,7 +8,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Attention.lean`; 
 from __future__ import annotations
 
 from ..assumptions import CONTRACT_GRADIENT_INDEPENDENCE
-from .core import Bounds, Claim, F, GRADIENT_INDEPENDENCE, PROBABILITY, claim_exports
+from .core import Bounds, Claim, F, PROBABILITY, claim_exports
 
 AREA = "Attention"
 # Lean modules the generated statements import: the area's executable ops (`Ops/Attention.lean`) and the

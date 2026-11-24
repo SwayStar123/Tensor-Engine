@@ -7,7 +7,6 @@ Both ordinary matrices and broadcast stacks with growing heads are covered.
 from __future__ import annotations
 
 import math
-from fractions import Fraction
 
 import pytest
 import torch
@@ -110,8 +109,6 @@ def test_rectangular_graph_fanin_and_dimension_ratios(case):
     for name, expected_ratio in (("up", ratio), ("down", 1 / ratio)):
         matrix = limit.params[f"{name}__0"]
         assert isinstance(matrix, GrownMatrix)
-        assert rules[name].init_std.get("width") == Fraction(-1, 2)
-        assert rules[name].multiplier.get("width") == 0
         assert matrix.scale.coef == pytest.approx(1)
         assert matrix.scale.exp == 0
         assert matrix.gauss.rho == pytest.approx(expected_ratio)

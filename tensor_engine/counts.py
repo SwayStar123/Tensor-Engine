@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import NamedTuple
 
 from .exponents import ONE, Mono, is_mono
-from .graph import Dim, Graph, count_value
+from .graph import Dim, Graph
 from .lipschitz import layout_of
 
 
