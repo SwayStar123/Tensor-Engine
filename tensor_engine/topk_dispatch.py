@@ -36,8 +36,9 @@ EXPERT_CHOICE = ("expert-choice routing (a top-k over the token axis per expert:
                  "needs a routing rule the engine does not have; its dispatch rule (`route`) covers token choice only "
                  "(a top-k over each token's experts, the router's output axis)")
 NOT_ROUTING = ("a top-k off a linear map's output axis is no token-choice dispatch (the largest scores over a router's "
-               "members) and no expert-choice routing (a selection over a token axis that gates or gathers expert "
-               "computations); no primitive models it (e.g. k-max pooling)")
+               "members) and is not recognised as expert-choice routing (looked for: a selection over a token axis "
+               "whose result, through ops that keep its entries, gates or gathers a parameterised map of the router's "
+               "input); no primitive models it (e.g. k-max pooling, token pruning)")
 
 
 @dataclass(frozen=True)
@@ -140,26 +141,41 @@ def off_members(selection: fx.Node, record) -> tuple[fx.Node, int] | None:
     return (found[0], dim) if found and not found[1] else None
 
 
-# ops through which a selection's result keeps its selected entries aligned (no reduction), and those of them by
-# which it gates or gathers another tensor
-SELECTION_KEEPS = IDENTITY_METHODS | SHAPES | {"getitem", "getattr", "t", "transpose", "permute", "mul", "truediv",
-                                                "div", "ge", "gt", "le", "lt", "eq", "ne", "where", "masked_fill",
-                                                "scatter", "gather", "one_hot"}
+# ops through which a selection's result keeps its selected entries aligned (per-entry maps, axis moves, slices,
+# broadcasts; no reduction), and those by which it gates or gathers another tensor
+SELECTION_KEEPS = IDENTITY_METHODS | SHAPES | ROW_ARITHMETIC | {
+    "getitem", "getattr", "t", "transpose", "permute", "expand", "expand_as", "squeeze", "narrow", "select",
+    "ge", "gt", "le", "lt", "eq", "ne", "where", "masked_fill", "scatter", "gather", "one_hot", "neg", "log",
+    "rsqrt", "pow", "softmax", "log_softmax"}
 GATES = {"mul", "getitem", "gather", "index_select", "index_add", "index_add_", "scatter_add", "scatter_add_",
          "matmul", "bmm", "mm"}
 
 
-def routes_experts(selection: fx.Node, router: fx.Node) -> bool:
-    """Whether ``selection``'s result, through ops that keep its entries (`SELECTION_KEEPS`), gates or gathers
-    (`GATES`) a computation on the router's input that does not read the router (an expert's): routing evidence."""
-    experts, pending = set(), [tensor_input(router)]
+def _forward(starts, stop) -> set:
+    """The nodes reachable from ``starts`` through users, ``stop``'s nodes excluded."""
+    reached, pending = set(), list(starts)
     while pending:
         node = pending.pop()
-        if node in experts or node is router or size_read(node) or op_key(node) in VALUE_FREE:
-            continue
-        experts.add(node)
-        pending += node.users
-    seen, pending = set(), [selection]
+        if node not in reached and not stop(node):
+            reached.add(node)
+            pending += node.users
+    return reached
+
+
+def routes_experts(selection: fx.Node, router: fx.Node) -> bool:
+    """Whether ``selection``'s result, through ops that keep its entries (`SELECTION_KEEPS`), gates or gathers
+    (`GATES`) an expert computation: a parameterised map of the router's input (not the input itself) that does not
+    read the router, or a computation on its result. Routing evidence."""
+    gm = router.graph.owning_module
+    parameters = dict(gm.named_parameters())
+    source = tensor_input(router)
+    data = _forward([source], lambda node: node is router or size_read(node) or op_key(node) in VALUE_FREE)
+    weights = _forward([node for node in gm.graph.nodes if node.op == "get_attr" and node.target in parameters],
+                       lambda node: node in data)
+    experts = _forward([node for node in data - {source} if set(node.all_input_nodes) & weights
+                        or node.op == "call_module" and any(True for _ in gm.get_submodule(node.target).parameters())],
+                       lambda node: node not in data)
+    pending, seen = [selection], set()
     while pending:
         node = pending.pop()
         if node in seen:
@@ -168,7 +184,8 @@ def routes_experts(selection: fx.Node, router: fx.Node) -> bool:
         for user in node.users:
             if op_key(user) in GATES and experts & set(user.all_input_nodes) - {node}:
                 return True
-            if op_key(user) in SELECTION_KEEPS:
+            if op_key(user) in SELECTION_KEEPS or user.target in ACTIVATION_FUNCTIONS or \
+                    user.op == "call_method" and op_key(user) in ACTIVATION_METHODS:
                 pending.append(user)
     return False
 
