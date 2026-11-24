@@ -338,11 +338,11 @@ def farkas_support(rows: Sequence[Row], n: int, fixed: dict[int, Fraction],
 
 
 def _balanced_support(rows: Sequence[Row], n: int, fixed: dict[int, Fraction]) -> list[int] | None:
-    """The support of a y >= 0, sum y = 1, A^T y = 0 minimising b^T y where that minimum is at most 0 in floats: a
-    witness proposal for rows whose bounds round to a feasible system (x <= 1, x >= 1 + 2^-54); None otherwise."""
+    """The support of a y >= 0, sum y = 1, A^T y = 0 minimising b^T y: a witness proposal (the exact repair decides it)
+    for rows whose bounds round to a feasible system (x <= 1, x >= 1 + 2^-54); None where there is no such y."""
     bounds = np.array([_float(Fraction(*_adjusted(row, fixed))) for row in rows])
     model = _farkas_model(rows, n, fixed, bounds, balanced=True)
-    if highs_status(model) != highspy.HighsModelStatus.kOptimal or model.getInfo().objective_function_value > 0:
+    if highs_status(model) != highspy.HighsModelStatus.kOptimal:
         return None
     return [r for r, value in enumerate(model.getSolution().col_value) if value > 0]
 

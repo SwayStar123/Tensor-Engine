@@ -2445,7 +2445,7 @@ class Kronecker(Transform):
     blocks' contributions to an output add coherently (Qiu et al. B.5), so the action stays aligned.
     ``rank``: R as `Orthogonal`'s. Vectors run Adam. Executed unblocked: EMA statistics, inverse roots every
     ``every`` steps."""
-    e_left: Fraction = Fraction(1, 4)       # exact rationals: a float is read as the rational it is (`frac`)
+    e_left: Fraction = Fraction(1, 4)       # exact rationals (a Fraction, int or 'p/q'; a float is refused)
     e_right: Fraction = Fraction(1, 4)
     block: tuple[Mono, Mono] | None = None
     rank: str | Mono = "full"
@@ -2472,7 +2472,9 @@ class Kronecker(Transform):
         object.__setattr__(self, "memory_class", memory)
         object.__setattr__(self, "rank", _checked_rank("Kronecker", self.rank, self.block))
         for side in ("e_left", "e_right"):
-            object.__setattr__(self, side, frac(getattr(self, side)))
+            if isinstance(value := getattr(self, side), float):     # 0.3 + 0.2 is not 1/2: the spelling would decide
+                raise TypeError(f"Kronecker {side} = {value!r}: an exact rational (a Fraction or 'p/q'), not a float")
+            object.__setattr__(self, side, frac(value))
 
     @functools.cached_property
     def _grams(self) -> tuple[Expression, Expression]:

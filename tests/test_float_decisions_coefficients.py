@@ -240,13 +240,16 @@ def test_exact_zeros_and_large_values_are_decided():
 def test_kronecker_exponents_are_one_rational():
     """Master rationalised Kronecker's exponents two ways: `Fraction(str(x))` (eps, row blocks, the step's power sum)
     and `Mono * x` (the entry's eigenvalue power), which disagree at a non-dyadic float (0.1 read as 1/10 and as
-    3602879701896397 / 2^55). Now they are one Fraction, read once (`exponents.frac`), and Shampoo's are exact."""
+    3602879701896397 / 2^55). Now they are exact rationals read once; a float is refused (0.3 + 0.2 is not 1/2 in
+    binary, so its spelling would decide the eps premise), and Shampoo's are exact."""
     from tensor_engine.calculus import SHAMPOO, Kronecker
     from tensor_engine.exponents import frac
     assert Fraction(str(0.1)) != frac(0.1)                  # the two old readings of one float
-    k = Kronecker(0.1, 0.1)
-    assert k.e_left == k.e_right == frac(0.1) and k._powers == 2 * frac(0.1)
-    assert Kronecker(Fraction(1, 10), "1/10")._powers == Fraction(1, 5)
+    for spelled in ((0.1, 0.1), (0.3, 0.2)):
+        with pytest.raises(TypeError, match="not a float"):
+            Kronecker(*spelled)
+    k = Kronecker(Fraction(3, 10), "1/5")
+    assert (k.e_left, k.e_right, k._powers) == (Fraction(3, 10), Fraction(1, 5), Fraction(1, 2))
     assert SHAMPOO.transform.e_left == SHAMPOO.transform.e_right == Fraction(1, 4)
 
 
@@ -260,4 +263,18 @@ def test_claim_term_constants_are_exact_rationals():
     with pytest.raises(TypeError, match="exact rationals"):
         replace(ROUTED_EFFECTIVE_POSITIONS, term_constants=(1.0, 1.0))
     (two_over_pi, _), = [c.term_constants for c in UPDATE_CLAIMS if c.term_constants is not None]
-    assert isinstance(two_over_pi, Fraction) and mp(two_over_pi) < 2 / mpmath.pi < mp(two_over_pi) * (1 + mpmath.mpf(10) ** -16)
+    assert mp(two_over_pi.lo) < 2 / mpmath.pi < mp(two_over_pi.hi) < mp(two_over_pi.lo) * (1 + mpmath.mpf(10) ** -16)
+
+
+def test_an_enclosed_constant_is_read_at_its_conservative_end():
+    """Review: 2/pi led on one axis and was dropped on another, so one rational bound made one crossover early. Each
+    role reads its end (leading low, dropped high): the crossover is never below the exact one."""
+    from tensor_engine.claims.core import Enclosure
+    pi_lo, pi_hi = Fraction(314159265358979323, 10 ** 17), Fraction(314159265358979324, 10 ** 17)
+    claim = _Claim(Fraction(1))
+    claim.term_constants = (Enclosure(2 / pi_hi, 2 / pi_lo), Fraction(1))
+    count = BaseCount("n", "a count", Mono(), 7)
+    for j, k in ((0, 1), (1, 0)):
+        found = _pair(claim, {"n": Mono()}, {"width": Fraction(1)}, j, k, Fraction(1, 2), (count,))
+        exact = (2 / mpmath.pi) ** (1 if j == 0 else -1)      # the leading constant over the dropped one
+        assert found[3] < exact and mp(found[1]) >= mpmath.mpf(7) ** (-2 * (1 if j == 0 else -1)) / exact ** 2

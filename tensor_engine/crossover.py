@@ -504,6 +504,11 @@ def crossovers(tensor: str, quantity: str, reads, counts: tuple[BaseCount, ...])
     return list(dict.fromkeys(out))
 
 
+def _end(c, high: bool) -> Fraction:
+    """A term constant, or the high or low end of its `claims.core.Enclosure`."""
+    return c if isinstance(c, Fraction | int) else c.hi if high else c.lo
+
+
 def _pair(claim, inputs, ray, j: int, k: int, gap: Fraction, counts: tuple[BaseCount, ...]):
     """(base, crossover, power, constant, unit, conservative) of leading term j over dropped term k, or None where no
     count fixed along ``ray`` sets it."""
@@ -516,7 +521,9 @@ def _pair(claim, inputs, ray, j: int, k: int, gap: Fraction, counts: tuple[BaseC
     fixed = tuple(c for name, c in read.items() if inputs[name].at(ray) == 0 and c.base != 1)
     if not fixed:
         return None
-    constant = None if claim.term_constants is None else claim.term_constants[j] / claim.term_constants[k]
+    # the smallest ratio of the terms' constants (an enclosure's low end leading, high end dropped): the latest crossover
+    constant = None if claim.term_constants is None else _end(claim.term_constants[j], False) / _end(
+        claim.term_constants[k], True)
     unit = tuple(name for name in diff if name not in claim.counts)
     crossover = None
     if all(c.base is not None for c in read.values()):      # prod base^-diff/gap constant^-1/(power gap), rounded up

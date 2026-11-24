@@ -1459,9 +1459,9 @@ def test_transform_first_steps_are_spectral_functions_of_one_draw():
     assert frob == pytest.approx(math.sqrt(law.grad_f2()))
     rank = int((s > 1e-12 * s.max()).sum())          # 8 uses: the null directions of G stay zero (no 0^0 = 1)
     assert rank == 8
-    shampoo = Kronecker(0.25, 0.25).first_step(law, DEFAULT_BETAS)
+    shampoo = Kronecker("1/4", "1/4").first_step(law, DEFAULT_BETAS)
     assert shampoo.gain == pytest.approx(s.sum()) and shampoo.fro == pytest.approx(math.sqrt(rank))
-    shampoo = Kronecker(0.125, 0.25).first_step(law, DEFAULT_BETAS)             # power 1/4
+    shampoo = Kronecker("1/8", "1/4").first_step(law, DEFAULT_BETAS)             # power 1/4
     assert shampoo.gain == pytest.approx((s ** 1.25).sum()) and shampoo.fro == pytest.approx(math.sqrt((s ** 0.5).sum()))
     soap = Rotated().first_step(law, DEFAULT_BETAS)
     assert soap.gain == pytest.approx(s.sum()) and soap.fro == pytest.approx(math.sqrt(rank))
@@ -1511,7 +1511,7 @@ def _drawn_cases():
     from tensor_engine.update_norms import Balanced, PostSecondMoment, SignOrthogonal
     return [
         # (transform, method, uses, reads the gradient's draw)
-        (Kronecker(0.25, 0.25), "first_step", 8, True),
+        (Kronecker("1/4", "1/4"), "first_step", 8, True),
         (Rotated(), "first_step", 8, True),
         (Orthogonal(), "first_step", 8, True),
         (Balanced(), "first_step", 8, True),
@@ -1640,7 +1640,7 @@ def _one_use_cases():
     sign = SignOrthogonal(rank="one", momentum=0.0)
     grafts = (Grafted(Identity(memory_class="fixed"), Orthogonal()), Grafted(Orthogonal(), Elementwise(damped=False)))
     return (*(t for t in executed_transforms() if not isinstance(t, Balanced)), Balanced(tau=0.0), Balanced(tau=0.9),
-            sign, Kronecker(0.5, 0.5), *grafts,
+            sign, Kronecker("1/2", "1/2"), *grafts,
             *(PostSecondMoment(inner, block) for inner in (Orthogonal(), sign) for block in ("entry", "rows", "columns")))
 
 
@@ -1650,7 +1650,7 @@ def _unexecuted_cases():
     from tensor_engine.calculus import Elementwise, Kronecker, Rotated
     block = (Mono.of(width=1), Mono.of(width=1))
     return (Rotated(True, False, rank="one"), Rotated(False, True, rank="one"),
-            Rotated(block=block), Kronecker(0.5, 0.5, block=block),
+            Rotated(block=block), Kronecker("1/2", "1/2", block=block),
             Elementwise(moment="block"))
 
 

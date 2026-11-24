@@ -2346,7 +2346,7 @@ def test_rectangular_transposed_parameter_view_preserves_semantic_fans_and_optim
     assert result.sigma == Mono.of(a=-1, b=-1)
     assert result.mu == Mono.min(Mono.of(a=-1), Mono.of(b=-1))
 
-    optimizer = Chain(Kronecker(0.125, 0.375), "asymmetric")      # its rank is read off the trace's counts
+    optimizer = Chain(Kronecker("1/8", "3/8"), "asymmetric")      # its rank is read off the trace's counts
     rules = parameterize(derive(traced.graph), optimizer)
     model = Shared(8, 18)
     group = traced.param_groups(model, rules, {"a": 8, "b": 18}, 0.1, 1e-8, optimizer=optimizer,
@@ -2702,7 +2702,7 @@ def test_shared_embedding_and_linear_preserve_owner_storage_orientation(embeddin
         recorder.run(*inputs)
     _check_graph(traced, model, inputs, gm, recorder.values, traced.ratios({"a": 12, "b": 24}))
 
-    optimizer = Chain(Kronecker(0.125, 0.375), "asymmetric")      # its rank is read off the trace's counts
+    optimizer = Chain(Kronecker("1/8", "3/8"), "asymmetric")      # its rank is read off the trace's counts
     rules = parameterize(derive(traced.graph), optimizer)
     group = traced.param_groups(model, rules, {"a": 12, "b": 24}, 0.1, 1e-8, optimizer=optimizer,
                                 base_betas=(0.9, 0.99))[0]

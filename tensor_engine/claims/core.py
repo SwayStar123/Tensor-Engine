@@ -298,6 +298,18 @@ DEFAULT_LIBRARY = "TensorEngine"
 
 
 @dataclass(frozen=True)
+class Enclosure:
+    """An irrational term constant Python cannot hold (2/pi), as exact rational bounds lo < c < hi: a reader takes the
+    end that keeps its conclusion conservative (`crossover._pair`)."""
+    lo: Fraction
+    hi: Fraction
+
+    def __post_init__(self):
+        if not (isinstance(self.lo, Fraction) and isinstance(self.hi, Fraction) and 0 < self.lo < self.hi):
+            raise ValueError(f"an enclosure needs rational 0 < lo < hi, not {self.lo}, {self.hi}")
+
+
+@dataclass(frozen=True)
 class Claim:
     """One finite-size statement the engine uses, with its exponent reading.
 
@@ -354,7 +366,7 @@ class Claim:
     counts: tuple[str, ...] | None = None
     terms_kind: str | None = None
     power: int = 2
-    term_constants: tuple[Fraction, ...] | None = None      # exact rationals (a float is refused)
+    term_constants: tuple[Fraction | Enclosure, ...] | None = None      # exact (a float is refused)
     identity_under: Stated | None = None
     # (constant, the terms it belongs to): a rule reading the constant reads those terms (`attainment.Symbolic`;
     # undeclared: every term)
@@ -381,8 +393,9 @@ class Claim:
             raise ValueError(f"claim {self.name}: constant_terms names constants it does not have")
         if self.term_constants is not None and len(self.term_constants) != len(self.terms):
             raise ValueError(f"claim {self.name}: one term constant per term")
-        if any(not isinstance(c, (int, Fraction)) for c in self.term_constants or ()):
-            raise TypeError(f"claim {self.name}: term constants are exact rationals, not {self.term_constants}")
+        if any(not isinstance(c, (int, Fraction, Enclosure)) for c in self.term_constants or ()):
+            raise TypeError(f"claim {self.name}: term constants are exact rationals or enclosures, not "
+                            f"{self.term_constants}")
         sided = TERMS_BOUNDS.get(self.terms_kind)
         if sided is not None and self.bounds is not sided:
             raise ValueError(f"claim {self.name}: terms_kind {self.terms_kind!r} declares bounds={sided}")
@@ -469,7 +482,8 @@ class Claim:
     def _fill(self, template: str) -> str:
         values = {f"c{i}_{name}": lean_real(coef) for i, term in enumerate(self.terms) for name, coef in term}
         values.update({f"k_{name}": lean_real(v) for name, v in self.constants})
-        values.update({f"t{i}": lean_real(c) for i, c in enumerate(self.term_constants or ())})
+        values.update({f"t{i}": lean_real(c) for i, c in enumerate(self.term_constants or ())
+                       if not isinstance(c, Enclosure)})      # an enclosure is no Lean value
         naturals = ((name, Fraction(v)) for name, v in self.constants)
         values.update({f"n_{name}": str(v.numerator) for name, v in naturals if v.denominator == 1 and v >= 0})
 
