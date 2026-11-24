@@ -1,0 +1,16 @@
+1. Gram form vs position space: row 0.013703421573 / 0.013703421573, pool 0.0152990369658 / 0.0152990369658
+
+2/3. null (iid Gaussian); truth: P_eff = P_x = 32768 / 16384, rho2 = 0, chi = 0
+   P_eff_in_row 3.535e+04  P_x 1.002e+07  P_x_unweighted 7.954e+06  rho2 0.003468  rho2_se 0.01258  chi -0.0003965  chi_se nan  P_G inf  P_G_lo inf  P_G_hi inf
+   P_eff_in_row 3.253e+04  P_x 9.996e+06  P_x_unweighted 8.28e+06  rho2 -0.0007489  rho2_se 0.009052  chi nan  chi_se nan  P_G inf  P_G_lo inf  P_G_hi inf
+   P_eff_in_row 3.658e+04  P_x 5.267e+07  P_x_unweighted 4.158e+07  rho2 0.01028  rho2_se 0.0115  chi 0.0002278  chi_se 0.001085  P_G 4391  P_G_lo 417.1  P_G_hi inf
+
+2/3. planted K=32; truth: P_x = P_G = 32, P_eff_in ~ 32
+   P_eff_in_row 31.99  P_x 32.04  P_x_unweighted 32.03  rho2 83.27  rho2_se 0.9043  chi 0.03137  chi_se 8.752e-06  P_G 31.88  P_G_lo 31.86  P_G_hi 31.9
+   P_eff_in_row 31.92  P_x 32.11  P_x_unweighted 32.09  rho2 83.94  rho2_se 0.7233  chi 0.03128  chi_se 3.751e-05  P_G 31.97  P_G_lo 31.89  P_G_hi 32.04
+   P_eff_in_row 32.02  P_x 32.02  P_x_unweighted 32.01  rho2 85.29  rho2_se 2.921  chi 0.03133  chi_se 1.764e-05  P_G 31.91  P_G_lo 31.88  P_G_hi 31.95
+
+2/3. planted K=4096; truth: P_x = P_G = 4096, P_eff_in ~ 4096 (P/K = 8)
+   P_eff_in_row 3423  P_x 4058  P_x_unweighted 4056  rho2 0.6645  rho2_se 0.01972  chi 0.0002581  chi_se 2.096e-05  P_G 3875  P_G_lo 3334  P_G_hi 4626
+   P_eff_in_row 3402  P_x 4074  P_x_unweighted 4076  rho2 0.6508  rho2_se 0.01806  chi 0.0002398  chi_se 9.202e-06  P_G 4169  P_G_lo 3872  P_G_hi 4516
+   P_eff_in_row 3442  P_x 4083  P_x_unweighted 4081  rho2 0.6741  rho2_se 0.007502  chi 0.0002619  chi_se 1.383e-05  P_G 3818  P_G_lo 3453  P_G_hi 4269
