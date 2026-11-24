@@ -301,13 +301,17 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   → `research/library.md` "Reach roadmap" and "P0.10.3"
   - data masks (runtime padding, packed documents): needs a visible-count law stated as an input;
   - MoE as libraries write it (grouped_mm, per-expert biases, capacity, stacked expert weights);
-  - group-limited routing (DeepSeek-V3's `topk_group < n_group`; refused by `topk_dispatch.unmasked_selections`): a
-    two-stage selection needs its own route rule (a member's exposure given its group's, the margin and flip term of
-    each stage);
+  - group-limited routing (`topk_group < n_group`: DeepSeek-V3's default 4 of 8) is refused: a two-stage selection
+    needs its own route rule;
+  - a route's loaded selection bias has no TP limit rule without a declared `ConstantBias`;
+  - `roles` does not read a per-layer selection bias as making depth-tied blocks differ (the frontend never produces
+    `depth_tied`);
   - norms over batch / group axes (BatchNorm / GroupNorm init, first step, TP limit, unit-scaling constants);
   - R1 leftovers (`research/library.md` "Reach roadmap" R1); R2 recurrences (scans, LSTM / GRU); R3 fused outputs,
     Perceiver, Mixer, U-ViT, loss inside the module, randomness in forward; width-dependent tables; liveness / lint
     reach; the task 68 rule suspects.
+  - MLA (`tests/test_frontend_mla.py`), refused: interleaved rotary pairs (a strided feature slice); a fused output
+    of a growing rank plus the fixed rotary part (no power law). Open: lint is silent on a fixed-width bottleneck.
   - depth-tied parameters (shared across a stack's blocks; refused today): then restore the module path's step-0
     use-count skip for inputs coinciding at init (`roles.init_coincident`, as `validate.measure`'s).
   - MMDiT (SD3 traces at a fixed depth): depth (refused: two residual streams per block, a last block built

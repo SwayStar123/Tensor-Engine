@@ -18,6 +18,7 @@ its normaliser's guard (``eps``); a ``masked_fill`` of the selected-on scores wh
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, replace
 
 import torch
@@ -43,8 +44,8 @@ NEGATIONS = {"invert", "logical_not", "bitwise_not"}
 
 @dataclass(frozen=True)
 class Weight:
-    """A slot's routing weight: its top-k value (``unbiased``: the score under it, before the selection's bias), over
-    the selected values' sum plus ``eps`` (``normalize``), times ``scale``."""
+    """A slot's routing weight: its top-k value (``unbiased``: the score before the selection's bias), over the
+    selected values' sum plus ``eps`` (``normalize``), times ``scale``."""
     normalize: bool = False
     scale: float = 1.0
     eps: float = 0.0
@@ -133,8 +134,8 @@ def _views(node: fx.Node) -> list[fx.Node]:
 @dataclass(frozen=True)
 class Kept:
     """``target.scatter_(dim, indices, value)`` (``writer``) of a number at the indices of ``selection``, a top-k of
-    ``k`` of the ``size`` entries along ``dim``; ``whole``: k is the size (each index row a permutation of the axis)
-    and the target has those rows, so every entry is written."""
+    ``k`` of the ``size`` entries along ``dim``. ``whole``: every entry is written (k is the size, so each index row
+    is a permutation of the axis, and the target has one row per index row)."""
     writer: fx.Node
     selection: fx.Node
     value: float
@@ -171,7 +172,7 @@ def _kept(chain: list[fx.Node], gm: fx.GraphModule, record) -> Kept | bool:
 def _fill(node: fx.Node, gm: fx.GraphModule, record, position: dict):
     """The value every entry of ``node`` holds by structure (None: not certified): fresh zeros or ones, or the number
     their one in-place write, before any read, scatters at a top-k's indices over its whole axis (k the axis' size: a
-    permutation of it), through shape ops, casts and boolean negations."""
+    permutation of it), as each tensor's dtype stores it, through shape ops, casts and boolean negations."""
     chain = _views(node)
     source = chain[-1]
     if op_key(source) not in FILLS:
@@ -183,23 +184,24 @@ def _fill(node: fx.Node, gm: fx.GraphModule, record, position: dict):
         value = kept.value
     elif not kept:
         return None
-    for view in reversed(chain[:-1]):
+    for view in reversed(chain):            # the source stores the written number in its own dtype
         if op_key(view) in NEGATIONS and record[view.name].dtype != torch.bool:
             return None
-        value = not value if op_key(view) in NEGATIONS else torch.tensor(value).to(record[view.name].dtype).item()
+        value = not value if op_key(view) in NEGATIONS else torch.tensor(
+            value, dtype=torch.float64).to(record[view.name].dtype).item()
     return value
 
 
 def _erase_unread(gm: fx.GraphModule, record, pending: list[fx.Node]) -> None:
-    """Erase the nodes of ``pending`` nothing reads (a fresh tensor with its unread in-place writes), then their
-    inputs likewise."""
+    """Erase the nodes of ``pending`` nothing reads, then their inputs likewise. An in-place write goes only with the
+    fresh tensor it alone writes into, once nothing else reads either."""
     erased = set()
     while pending:
         node = pending.pop()
-        if node in erased or node.op in ("placeholder", "output"):
+        if node in erased or node.op in ("placeholder", "output") or node.meta.get("writes"):
             continue
-        writes = [user for user in node.users if op_key(node) in FILLS and not user.users
-                  and user.meta.get("writes", set()) & storages(record[node.name])]
+        held = storages(record[node.name]) if op_key(node) in FILLS else set()
+        writes = [user for user in node.users if not user.users and set() < user.meta.get("writes", set()) <= held]
         if len(writes) != len(node.users):
             continue
         for dead in (*writes, node):
@@ -565,18 +567,29 @@ class _Region:
         if divides and number:
             return replace(value, quantity=replace(weight, scale=weight.scale / other))
         total = self.values.get(other)
-        if divides and isinstance(total, Other) and (total.kind, total.of) == ("weight_sum", value) \
-                and weight.scale != 0 and not (weight.normalize and (weight.eps != 0 or total.eps != 0)):
-            return replace(value, quantity=replace(weight, normalize=True, scale=1.0, eps=total.eps / weight.scale))
+        if divides and isinstance(total, Other) and (total.kind, total.of) == ("weight_sum", value):
+            return replace(value, quantity=self.normalized(node, weight, total.eps))
         raise self.reject(node, f"{key} of the routing weights: they must be the top-k values, optionally over "
                                 "their sum over the selected members (plus a non-negative constant) and times a "
                                 "constant")
 
+    def normalized(self, node, weight: Weight, eps: float) -> Weight:
+        """``weight`` over its sum over the selected members plus ``eps``: (c w) / (c S + eps) = w / (S + eps / c)."""
+        if not math.isfinite(weight.scale) or weight.scale == 0:
+            raise self.reject(node, f"routing weights scaled by {weight.scale} before their normalisation (0 / 0)")
+        if weight.normalize and (weight.eps or eps):
+            raise self.reject(node, "a second normalisation of routing weights whose normaliser has a guard")
+        if eps and weight.scale < 0:
+            raise self.reject(node, f"routing weights scaled by {weight.scale} before a guarded normalisation: the "
+                                    "guard would subtract from the selected values' sum")
+        return replace(weight, normalize=True, scale=1.0, eps=eps / weight.scale)
+
     def guarded(self, node, source: fx.Node):
-        """A weight sum plus a non-negative number: the normaliser with its guard against a zero sum."""
+        """A weight sum plus a finite non-negative number: the normaliser with its guard against a zero sum."""
         other = node.args[1] if node.args[0] is source else node.args[0]
-        if node.kwargs or len(node.args) != 2 or not _is_number(other) or other < 0:
-            raise self.reject(node, "the routing weights' sum plus something other than a non-negative constant")
+        if node.kwargs or len(node.args) != 2 or not _is_number(other) or not math.isfinite(other) or other < 0:
+            raise self.reject(node, "the routing weights' sum plus something other than a finite non-negative "
+                                    "constant")
         return replace(self.values[source], eps=self.values[source].eps + other)
 
     def weighted(self, node, rows_node: fx.Node, weights_node: fx.Node):

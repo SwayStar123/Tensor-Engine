@@ -32,8 +32,6 @@ VIT_DEAD = ("dead", (K_BIAS,), cancelled("layer 0: all of it, layer 1: all of it
 # the key third of n24 (queries, keys, values of width 8), which the real-model test below perturbs
 TIMM_DEAD = ("dead", (QKV_BIAS,), cancelled("layer 0: n24 [8-15], layer 1: n24 [8-15]",
                                             "scaled_dot_product_attention_probs"))
-DEEPSEEK_ATTENTION = ("unsupported op new_empty at key_states in module L['self'].model.model.layers.0.self_attn "
-                      "(DeepseekV3Attention)")
 
 LLAMA, LLAMA_LAYER = "model.model.", "model.model.layers.0."
 LLAMA_GAUGES = [
@@ -98,6 +96,13 @@ GLM_GAUGES = [MOE_GAUGES[0], ("gauge", (MOE + "embed_tokens.weight", *(MOE_LAYER
     "input_layernorm.weight", "mlp.experts.down_proj", "mlp.experts.gate_up_proj", "mlp.gate.weight",
     *(f"mlp.shared_experts.{p}_proj.weight" for p in ("down", "gate", "up")), "post_attention_layernorm.weight",
     *(f"self_attn.{p}_proj.weight" for p in "koqv"))))), ROUTE_PLACEMENT]
+# DeepSeek-V3: GLM-4-MoE's MLP under latent attention, whose key and value rescale together (the fused read and
+# its expansion against o_proj and q_proj), the latent norm's gain against the expansion
+DEEPSEEK_GAUGES = [MOE_GAUGES[0], ("gauge", (MOE + "embed_tokens.weight", *(MOE_LAYER + p for p in (
+    "input_layernorm.weight", "mlp.experts.down_proj", "mlp.experts.gate_up_proj", "mlp.gate.weight",
+    *(f"mlp.shared_experts.{p}_proj.weight" for p in ("down", "gate", "up")), "post_attention_layernorm.weight",
+    "self_attn.kv_a_layernorm.weight", "self_attn.kv_a_proj_with_mqa.weight", "self_attn.kv_b_proj.weight",
+    "self_attn.o_proj.weight", "self_attn.q_proj.weight")))), ROUTE_PLACEMENT]
 # sigmoid weights are Theta(1) each whatever N, renormalised (~ 1 / k) or raw: the routed write does not fade; their
 # gradient reaches the selected members' logits only, so the router starves with the experts either way
 GLM_EXPERTS = [("starved", (*EXPERTS, ROUTER)), HELD_ROUTER, *GLM_GAUGES]
@@ -150,7 +155,7 @@ EXPECTED = {
     "hf_qwen3_moe_normalized_experts": NORMALIZED_EXPERTS,
     "hf_olmoe_experts": [OLMOE_PADDING, *RAW_EXPERTS],
     "hf_olmoe_normalized_experts": [OLMOE_PADDING, *NORMALIZED_EXPERTS],
-    "hf_deepseek_v3": DEEPSEEK_ATTENTION,
+    "hf_deepseek_v3": DEEPSEEK_GAUGES,
     "hf_glm4_moe": GLM_GAUGES,
     "hf_glm4_moe_experts": GLM_EXPERTS,
     "hf_glm4_moe_raw_experts": GLM_EXPERTS,

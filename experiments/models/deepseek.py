@@ -35,6 +35,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from tensor_engine.activations import sqrt_softplus
+from tensor_engine.buffers import ConstantBias
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.primitives.keymask import keymask, objective
 from tensor_engine.primitives.mix import mix
@@ -115,6 +116,7 @@ class MoE(nn.Module):
         self.w_up = nn.Parameter(torch.randn(experts, routed_ff, d) / d ** 0.5)
         self.w_down = nn.Parameter(torch.randn(experts, d, routed_ff) / routed_ff ** 0.5)
         self.register_buffer("balance", torch.zeros(experts))
+        self.tensor_engine_buffer_families = {"balance": ConstantBias()}    # zeros: no replica updates it
         self.shared_gate = nn.Linear(d, shared_ff, bias=False)
         self.shared_up = nn.Linear(d, shared_ff, bias=False)
         self.shared_down = nn.Linear(shared_ff, d, bias=False)

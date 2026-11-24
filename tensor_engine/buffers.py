@@ -16,8 +16,8 @@ class BufferFamily:
     resampling is invalid, and a sample holds one value per coordinate of the axes it covers. The stated law
     must converge jointly with those features. ``ctx`` provides ``size(dim)`` and, for families over runtime
     positions, ``runtime_size(name, axis)`` (None where there is no run). Modules declare
-    families in ``tensor_engine_buffer_families``, keyed by their qualified buffer names; the frontend checks
-    each against the recorded buffer at every traced size.
+    families in ``tensor_engine_buffer_families``, keyed by the buffer's name from the declaring module; the frontend
+    checks each against the recorded buffer at every traced size.
     """
 
     law: str
@@ -81,3 +81,25 @@ class AlibiSlopes(BufferFamily):
         slopes = 2.0 ** (-self.span * torch.arange(1, heads + 1, dtype=torch.float64) / heads)
         positions = torch.arange(ctx.runtime_size(*self.positions), dtype=torch.float64)
         return (positions[None, :] - positions[:, None])[..., None] * slopes
+
+
+@dataclass(frozen=True)
+class ConstantBias(BufferFamily):
+    """A route's selection bias holding ``value`` for every member (a balancing bias's zeros before any update): the
+    selection is the unbiased one's."""
+
+    law: str = field(init=False, compare=False)
+    sample: Callable = field(init=False, compare=False)
+    value: float = 0.0
+
+    def __post_init__(self):
+        if not math.isfinite(self.value):
+            raise ValueError("a constant selection bias must be finite")
+        object.__setattr__(self, "law", f"selection bias {self.value} for every member")
+        object.__setattr__(self, "sample", self._sample)
+
+    def _sample(self, op, ctx):
+        if op.kind != "route":
+            raise ValueError("ConstantBias requires a route")
+        import torch
+        return torch.full((ctx.size(op.inputs[0].dims[0]),), self.value, dtype=torch.float64)

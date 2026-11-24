@@ -12,6 +12,13 @@ is one q part times one k part, odd under that q part's own weights, so n^(-1/2)
 q / k rules agree with self-attention's here; the `vanishing` head-collapse read (`hf_vit_fixed_heads`) is hidden.
 Reproducer: `tests/test_frontend_mmdit.py` `_Joint` against `_AdaNorm`, `Derivation.regimes()`. Open: a parity per
 position slice, or under a joint flip of the parts' sources.
+## 2026-11-24 — A selection bias hides the router's vanishing init margin
+
+Open, rule unchanged. A route selecting on s + b reads its margin at the scores (`route.SELECTION_BIAS`): Θ(1) for a
+sigmoid, so no `vanishing` finding. At b = 0 (DeepSeek-V3's / GLM-4-MoE's init) the margin is the logits' n^-1/2, as
+without a bias. Reproducer (`tests/test_frontend_deepseek_router.py`'s `_Written` without its shared expert):
+`route(torch.sigmoid(self.gate(x)), values, 2)` lints `vanishing ('gate.weight',)`; with a zeros buffer `bias=`, none.
+The reading holds once b's spread is Θ(1), a fact about values the graph does not hold.
 
 ## 2026-11-22 — The fuzzer's two-sided band re-pinned to the calibrated 0.18; on train v43 both bands re-select far wider
 

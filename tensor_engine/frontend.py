@@ -80,7 +80,8 @@ from .fused_reference import op_roles, operand_role, usable_roles
 from .fx_ops import (ACTIVATION_FUNCTIONS, ACTIVATION_METHODS, ARITHMETIC, IDENTITY_METHODS, SUBTRACTIONS, VALUE_FREE,
                      Written, identity_root, node_argument, op_key, overwritten, size_read, storages)
 from .fx_rewrites import (AugmentedProxy, canonical_activations, canonical_addmm, einsums_as_matmul,
-                          out_of_place_augmented, parameter_matmuls_as_linear, stacks_as_cat, type_casts_as_to)
+                          filled_buffers_as_cat, out_of_place_augmented, parameter_matmuls_as_linear, stacks_as_cat,
+                          type_casts_as_to)
 from .graph import DENSE, ONE_HOT, POSITION_INDEX, Count, Dim, Graph, Op, Param, Reduction, Tensor, count_value
 from .init_law import InitLaw, base_law, matrices, orthogonal_, plan_stated, rms, stated, uniform_
 from .norm_ball import NormBall
@@ -1190,10 +1191,11 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
         raise FrontendError(f"{path or 'model'}: torch parametrizations of {sorted(module.parametrizations)} are not "
                             "traced (the module uses a computed tensor, not its stored parameter)")
     found: dict[str, str] = {}
+    varying: dict[str, str] = {}
     outside: dict[str, frozenset[str]] = {prefix: frozenset() for prefix in stacks or {}}
     stack_members: dict[str, tuple[str, ...]] = {}
     for a in axes:
-        repeated = repeated_blocks(built[None], built[a])
+        repeated = repeated_blocks(built[None], built[a], varying)
         order = _validate_stack_connections(built[None], built[a], repeated) if repeated else {}
         for prefix in repeated:
             if axes[a][0] != 1:
@@ -1231,6 +1233,8 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     records, exact_records = [], []
     for gm, inputs in zip(gms, examples):
         record = _record(gm, inputs)
+        if filled_buffers_as_cat(gm, record):
+            record = _record(gm, inputs)
         if out_of_place_augmented(gm, record):
             record = _record(gm, inputs)
         if canonical_routes(gm, record):
@@ -1246,6 +1250,7 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     builder.result.stack_blocks = {prefix: next(name for name, _ in models[0].get_submodule(prefix).named_children()
                                                 if name not in outside[prefix]) for prefix in stacks}
     builder.run()
+    _check_varying(varying, builder.g, gms[0])
     _check_families_consumed(models, builder.attached)
     builder.g.stated.extend(traced_power_law(a, v) for a, v in axes.items() if v[2] != v[1])
     builder.g.stated.extend(structural_depth(a) for a in sorted(set(stacks.values())))
@@ -1285,9 +1290,38 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     return builder.result
 
 
+def _check_varying(varying: Mapping[str, str], graph: Graph, gm: fx.GraphModule) -> None:
+    """A module buffer holding other values in a stack's added blocks (``varying``: path -> stack) is read by the
+    blocks' selections alone (`Primitive.selection_buffers`: the executor loads each layer's), with no declared law."""
+    readers = {name: op for op in graph.ops for name in of(op).selection_buffers(op)}
+    for name, prefix in varying.items():
+        users = {user.name for node in gm.graph.nodes if node.op == "get_attr" and node.target == name
+                 for user in node.users}
+        if name not in readers or users != {readers[name].output.name}:
+            raise FrontendError(f"stack {prefix!r}: added blocks do not execute the same operations as the base block "
+                                f"(they hold other values of the buffer {name!r}, which the graph reads by value)")
+        if "buffer_family" in readers[name].attrs:
+            raise FrontendError(f"buffer {name!r}: it differs from its declared family in an added block of stack "
+                                f"{prefix!r}")
+
+
+def declared_families(model: nn.Module) -> dict:
+    """The buffer families ``model``'s modules declare (``tensor_engine_buffer_families``), by qualified buffer name;
+    one buffer declared by two modules is an error."""
+    found, declarers = {}, {}
+    for path, module in model.named_modules():
+        for key, family in getattr(module, "tensor_engine_buffer_families", {}).items():
+            name = child_path(path, key)
+            if name in found:
+                raise FrontendError(f"buffer {name!r}: its family is declared twice, by module {declarers[name]!r} "
+                                    f"and by module {path!r} ('' is the root)")
+            found[name], declarers[name] = family, path
+    return found
+
+
 def _check_families_consumed(models: list[nn.Module], attached: set[str]) -> None:
     """Every declared buffer family names a module buffer an op reads (a mistyped or unread key is an error)."""
-    declared = {key for model in models for key in getattr(model, "tensor_engine_buffer_families", {})}
+    declared = {key for model in models for key in declared_families(model)}
     buffers = {name for model in models for name, _ in model.named_buffers()}
     if declared - buffers or declared - attached:
         raise FrontendError(f"tensor_engine_buffer_families keys {sorted(declared - buffers)} are not module buffers "
@@ -2755,12 +2789,13 @@ def _check_stacks(outside: Mapping[str, frozenset[str]], models: list[nn.Module]
                                     f"blocks: {blocks})")
 
 
-def repeated_blocks(base: nn.Module, deeper: nn.Module) -> dict[str, frozenset[str]]:
+def repeated_blocks(base: nn.Module, deeper: nn.Module, varying: dict | None = None) -> dict[str, frozenset[str]]:
     """The stacks a deeper build repeats, as `Traced.stack_outside`: each parameter it adds over ``base`` lies in a new
     child of a module both builds have (the stack's container, "" for the root), paired by structure with the one
     parameter-owning child of the base container that executes the same operations, whatever its attribute names
     (`_block_graph`; a child that does not trace alone pairs with none); the container's other children and own
-    tensors are not blocks. Empty when the builds have the same parameters (a width axis)."""
+    tensors are not blocks. Empty when the builds have the same parameters (a width axis). ``varying`` collects the
+    base block's module buffers that hold other values in an added block (path -> stack), for `_check_varying`."""
     old = {name for name, _ in base.named_parameters(remove_duplicate=False)}
     new = {name for name, _ in deeper.named_parameters(remove_duplicate=False)}
     if old - new:
@@ -2792,8 +2827,8 @@ def repeated_blocks(base: nn.Module, deeper: nn.Module) -> dict[str, frozenset[s
                     untraced.append(child)
         paired = {}
         for child in sorted(children):
-            signature, _ = _block_graph(deeper.get_submodule(child_path(prefix, child)))
-            pairs = [block for block, (graph, _) in blocks.items() if graph == signature]
+            signature = _block_graph(deeper.get_submodule(child_path(prefix, child)))[0]
+            pairs = [block for block, (graph, *_) in blocks.items() if graph == signature]
             if len(pairs) > 1:
                 raise FrontendError(f"stack {prefix!r}: trace one block per stack (added block {child!r} pairs "
                                     f"ambiguously with base blocks {pairs})")
@@ -2810,7 +2845,10 @@ def repeated_blocks(base: nn.Module, deeper: nn.Module) -> dict[str, frozenset[s
         for name, module in deeper.get_submodule(prefix).named_children():
             if name in found[prefix]:
                 continue
-            graph, names = _block_graph(module)
+            graph, names, buffers = _block_graph(module)
+            if varying is not None:
+                varying.update({child_path(child_path(prefix, block), path): prefix
+                                for path, value in blocks[block][2].items() if buffers.get(path, value) != value})
             if graph != blocks[block][0]:
                 raise FrontendError(f"stack {prefix!r}: added blocks do not execute the same operations as the base "
                                     "block")
@@ -2870,10 +2908,11 @@ def _validate_stack_connections(base, deeper, outside):
     return order
 
 
-def _block_graph(module: nn.Module) -> tuple[tuple, tuple]:
-    """(signature, names): the executed operations, retaining constants but excluding parameter values, with each
-    parameter, buffer and submodule bound by its first-use position (shared parameters share one); and the attribute
-    paths at those positions. Equal signatures mean the same computation whatever the attribute names."""
+def _block_graph(module: nn.Module) -> tuple[tuple, tuple, dict]:
+    """(signature, names, buffers): the executed operations, retaining constants but excluding parameter and module
+    buffer values, with each parameter, buffer and submodule bound by its first-use position (shared parameters share
+    one); the attribute paths at those positions; and each read module buffer's values by path (`_varying_buffers`).
+    Equal signatures mean the same computation, up to those values, whatever the attribute names."""
     try:
         gm = _symbolic_trace(module)
     except Exception as exc:
@@ -2897,7 +2936,7 @@ def _block_graph(module: nn.Module) -> tuple[tuple, tuple]:
     paths = {}
     for name, parameter in parameters.items():
         paths.setdefault(parameter_identity(parameter), []).append(name)
-    slots, names = {}, []
+    slots, names, buffers = {}, [], {}
 
     def slot(key, bound) -> int:
         if key not in slots:
@@ -2917,18 +2956,21 @@ def _block_graph(module: nn.Module) -> tuple[tuple, tuple]:
         if node.op == "get_attr":
             # a tensor fx made (a traced constant) is not the user's attribute: compared by value, named by none
             named = target if target in dict(module.named_buffers(remove_duplicate=False)) else None
+            value = None if target in parameters else encode(gm.get_buffer(target))
+            if named is not None:
+                buffers[named] = value
             target = ("parameter", *bind(target)) if target in parameters else (
-                "tensor", slot(("tensor", target), named), encode(gm.get_buffer(target)))
+                "tensor", slot(("tensor", target), named), value[:2] if named is not None else value)
         elif node.op == "call_module":
             child = gm.get_submodule(target)
-            buffers = tuple((name, tuple(value.shape), str(value.dtype))
-                            for name, value in child.named_buffers())
+            held = tuple((name, tuple(value.shape), str(value.dtype))
+                         for name, value in child.named_buffers())
             target = (slot(("module", target), target), type(child),
-                      encode({key: value for key, value in vars(child).items() if not key.startswith("_")}), buffers,
+                      encode({key: value for key, value in vars(child).items() if not key.startswith("_")}), held,
                       tuple((name, *bind(f"{node.target}.{name}"))
                             for name, _ in child.named_parameters(remove_duplicate=False)))
         result.append((node.op, target, encode(node.args), encode(node.kwargs)))
-    return tuple(result), tuple(names)
+    return tuple(result), tuple(names), buffers
 
 
 def _permutation_order(node: fx.Node, rank: int) -> list[int]:
@@ -3578,12 +3620,12 @@ class _Builder:
             raise FrontendError(f"{n1.name}: {exc}") from exc
 
     def rotary_position(self, add: str) -> bool:
-        """Whether rotary candidate ``add`` varies its tables along the one position axis of its x (then it is rope;
-        otherwise its tables stay fixed tables)."""
+        """Whether rotary candidate ``add`` varies its tables along the one position axis of its x besides inserted
+        size-1 axes, which hold one position (then it is rope; otherwise its tables stay fixed tables)."""
         match = self.rotary[add]
         x = self.val(match["x"])
         return isinstance(x, Value) and x.kind == "float" and x.axes[-1].role == "feat" \
-            and [axis.role for axis in x.axes].count("pos") == 1 and x.axes[match["axis"]].role == "pos"
+            and [k for k, axis in enumerate(x.axes) if axis.role == "pos" and not axis.inserted] == [match["axis"]]
 
     def frequency_options(self, node, frequencies, sizes) -> dict:
         """The rope options of a module buffer of frequencies read by ``node``: recorded when every build holds the
@@ -3600,7 +3642,7 @@ class _Builder:
 
     def declared_family(self, target: str):
         """The `BufferFamily` the modules declare for buffer ``target`` (None: none), identical in every build."""
-        families = [getattr(model, "tensor_engine_buffer_families", {}).get(target) for model in self.models]
+        families = [declared_families(model).get(target) for model in self.models]
         if all(family is None for family in families):
             return None
         if not isinstance(families[0], BufferFamily) or any(family != families[0] for family in families):
@@ -7195,10 +7237,7 @@ class _Builder:
             remaining = [x.axes[k].role for k in kept]
             tensor = self.g.reshape(x.tensor, self.feat_dims(x.axes), n.name + "_copies_source")
             tensor.producer.attrs["source_batch_axis"] = 0
-            tensor.producer.attrs["physical_shape"] = tuple(
-                "batch" if axis.role == "batch" else axis.dim if axis.role == "feat"
-                else self.sizes(source, k)[0]
-                for k, axis in enumerate(x.axes) if k not in copied)
+            tensor.producer.attrs["physical_shape"] = tuple(self.physical_shape(source, x.axes, kept))
             x = replace(x, tensor=tensor)
             if remaining != sorted(remaining, key=("batch", "pos", "feat").index):
                 if remaining.count("batch") != 1 or remaining[0] != "batch":
@@ -7673,7 +7712,7 @@ class _Builder:
             output = self.g.slice(src.tensor, self.feat_dims(axes), n.name, select)
             if select is None:            # positions split over axes: kept per feature axis, not executable
                 output.producer.attrs["feature_select"] = kept
-            return replace(src, tensor=output, axes=axes, storage_axes=tuple(axis.role for axis in axes))
+            return replace(src, tensor=output, axes=axes)
         if isinstance(container, Value):
             items = _index_items(index, len(container.axes))
             if container.kind == "float" and items and isinstance(items[-1], int) \

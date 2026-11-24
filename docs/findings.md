@@ -678,6 +678,7 @@ before they are relied on.
 3. Update "Current beliefs" if the finding changes what is believed.
 
 - [A position concat sums its parts' parities: joint-attention scores read coherent at init](findings_log.md#2026-11-24--a-position-concat-sums-its-parts-parities-joint-attention-scores-read-coherent-at-init)
+- [A selection bias hides the router's vanishing init margin](findings_log.md#2026-11-24--a-selection-bias-hides-the-routers-vanishing-init-margin)
 - [The fuzzer's two-sided band re-pinned to the calibrated 0.18; on train v43 both bands re-select far wider](findings_log.md#2026-11-22--the-fuzzers-two-sided-band-re-pinned-to-the-calibrated-018-on-train-v43-both-bands-re-select-far-wider)
 - [At a fixed eps a normaliser's sub-eps heads are draws of the eps-regularised law](findings_log.md#2026-11-20--at-a-fixed-eps-a-normalisers-sub-eps-heads-are-draws-of-the-eps-regularised-law)
 - [HORTH holds at Gaussian init for the pre-norm ReLU MLP](findings_log.md#2026-11-21--horth-holds-at-gaussian-init-for-the-pre-norm-relu-mlp)

@@ -27,6 +27,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from tensor_engine.activations import bounded_decay
+from tensor_engine.buffers import ConstantBias
 from tensor_engine.torch_ops import delta_rule
 from tensor_engine.primitives.depth_push import depth_push
 from tensor_engine.primitives.depth_read import depth_read
@@ -157,6 +158,7 @@ class LatentMoE(nn.Module):
         self.w_in = nn.Parameter(torch.randn(experts, ff, latent) / latent ** 0.5)
         self.w_out = nn.Parameter(torch.randn(experts, latent, ff) / ff ** 0.5)
         self.register_buffer("balance", torch.zeros(experts))
+        self.tensor_engine_buffer_families = {"balance": ConstantBias()}    # zeros: the replica never updates it
         self.norm = nn.RMSNorm(latent)
         self.shared = nn.ModuleList([SiTUGLU(d, d // 2) for _ in range(2)])
         self.k = k

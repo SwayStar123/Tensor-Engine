@@ -112,6 +112,12 @@ class _Params(torch.nn.ParameterDict):
         return [(k.replace(self.DOT, "."), v) for k, v in super().items()]
 
 
+def loaded(op: Op) -> tuple[str, ...]:
+    """The module buffers ``op``'s executor reads: its fixed table (``buffer``) and its selection's
+    (`Primitive.selection_buffers`)."""
+    return (*((op.attrs["buffer"],) if "buffer" in op.attrs else ()), *of(op).selection_buffers(op))
+
+
 class GraphModel(torch.nn.Module):
     def __init__(self, graph: Graph, derivation: Derivation | None, rules: Mapping[str, Rule], shape: Shape,
                  base_std: Mapping[str, float] | None = None, unit: bool = False, seq_len: int | None = None,
@@ -149,16 +155,14 @@ class GraphModel(torch.nn.Module):
         self.blocks = roles.blocks(graph)
         self.in_block = {op: s for s, block in self.blocks.items() for op in block.ops}
         self._fixed_buffer_names: dict[tuple[str, int], str] = {}
-        self._buffer_families = {op.attrs["buffer"]: op for op in graph.ops if "buffer_family" in op.attrs}
+        self._buffer_families = {name: op for op in graph.ops if "buffer_family" in op.attrs for name in loaded(op)}
         for op in graph.ops:
-            if "buffer" not in op.attrs:
-                continue
-            for layer in range(self.copies(op)):
-                key = op.attrs["buffer"], layer
-                if key not in self._fixed_buffer_names:
-                    storage = f"_fixed_buffer_{len(self._fixed_buffer_names)}"
-                    self.register_buffer(storage, torch.empty(0))
-                    self._fixed_buffer_names[key] = storage
+            for name in loaded(op):
+                for layer in range(self.copies(op)):
+                    if (name, layer) not in self._fixed_buffer_names:
+                        storage = f"_fixed_buffer_{len(self._fixed_buffer_names)}"
+                        self.register_buffer(storage, torch.empty(0))
+                        self._fixed_buffer_names[name, layer] = storage
         self.factors = {} if derivation is None else {
             name: m.value(shape.ratios) for name, m in derivation.factors.items()
         }

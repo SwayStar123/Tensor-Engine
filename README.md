@@ -346,10 +346,13 @@ user's code stores weights in. Crossing sizes need base values, in the analyses'
   experts are `starved`; the router too under normalised weights, not under the default raw softmax weights (checked on
   the real models; its routed write, ~k/N of an expert's, is `fading`; `docs/findings_log.md`, 2026-11-02). The router's
   init stays at its per-axis product, below its joint stable bound (`not_maximal`), because the joint-ray derivation's
-  stream sweep does not settle. GLM-4-MoE (DeepSeek-V3's sigmoid router selecting on a balancing buffer, routed plus
-  shared experts): gauges only; with growing experts the experts and the router are `starved` and nothing fades,
-  raw or renormalised (a sigmoid weight is Θ(1) whatever N); no margin finding (a biased selection's is read at the
-  scores). DeepSeek-V3 is rejected by the frontend with its exact reason.
+  stream sweep does not settle. GLM-4-MoE (DeepSeek-V3's sigmoid router selecting on a balancing buffer, plus a
+  shared expert): gauges only; with growing experts the experts and the router are `starved` and nothing fades (a
+  sigmoid weight is Θ(1) whatever N); no margin finding (open: `docs/findings_log.md`, 2026-11-24). Group-limited
+  routing (`topk_group < n_group`: DeepSeek-V3's default 4 of 8) is refused; a mask keeping every group is removed.
+  DeepSeek-V3 (that MLP under multi-head
+  latent attention, a fixed-rank key / value latent; traced with every group kept): gauges only, the key and value
+  rescaling together against `o_proj` and `q_proj`.
 - **SD3 MMDiT** (diffusers, width only): the last block's text queries (`add_q_proj`) are dead, as autograd on the
   real model; gauges exact at c = 2 on it (the text stream's writers, read only through norms; each block's q against
   k of both streams under the joint softmax, where no key bias is dead). Depth is refused (two residual streams).
