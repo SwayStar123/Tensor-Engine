@@ -69,7 +69,8 @@ def shares(graph, base, base_depth, axes, ratios, seeds=SEEDS):
 
 
 def led(d) -> dict[str, bool]:
-    """By use output, whether its parameter's own init contribution is its whole forward (the measured denominator)."""
+    """By use output, whether its parameter's own init contribution is its whole forward (the measured denominator); a
+    zero-init parameter's uses are not keyed (its share is ONE by definition, its stored weight being its steps)."""
     ctx = _EvalContext(d.graph, d.assumptions, d.evaluated_factors)
     return {op.output.name: own_init(op, d, ctx) == d.forward[op.output.name] for op in d.graph.ops
             if op.param is not None and op.param.name in d.params and d.params[op.param.name].sigma is not None}
