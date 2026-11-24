@@ -1063,7 +1063,7 @@ def test_a_graph_inputs_base_value_is_its_encodings(direct):
     d = derive_for(_ids_through(direct), ADAM)
     op = _norm(d, "norm")
     base = declared_base(op.inputs[0])
-    assert base == (pytest.approx(1.0 if direct else 1024 ** -0.5), EXACT) and floor_bound(op) is not direct
+    assert base[:2] == (pytest.approx(1.0 if direct else 1024 ** -0.5), EXACT) and floor_bound(op) is not direct
     passes = _passes(d, op, batch=4, seq=4)
     assert all(_rms(x) == pytest.approx(base.value, rel=0.05) for x, *_ in passes[0])
     if not direct:      # the lookup's eps-free branch ends inside WIDTHS
@@ -1185,11 +1185,12 @@ def test_a_streams_base_value_is_not_its_starts():
     assert not floor_bound(renormalised)
 
 
-def test_a_divisor_after_one_that_crosses_has_no_derived_location():
+def test_a_divisor_after_one_that_crosses_is_placed_no_later_than_it_under_the_upstream_premise():
     """Two floored norms, each after a multiplier width^-1, the first above eps at the base (break-it (a): the second's
-    own reading put its end at 1e3, the true one ~1e6). The first's output base value is an upper bound (Jensen), which
-    places no eps-free end conservatively, and past the first's crossover the second's moment moves at another order:
-    its location is unknown. With the first unfloored (an exact base value, no crossover) it is derived."""
+    own reading put its end at 1e3, the true one ~1e6). The first's output base value is an upper bound (Jensen): it
+    places the second's end only under `upstream floored rows above eps`, and no later than the first's own
+    crossover, past which the second's moment moves at another order. With the first unfloored (an exact base value,
+    no crossover) the second's end is its own, resting on nothing."""
     from tensor_engine.crossover import FLOORED_DIVISOR
 
     def stacked(first_eps):
@@ -1201,10 +1202,12 @@ def test_a_divisor_after_one_that_crosses_has_no_derived_location():
         return derive_for(g, ADAM)
 
     def located(d, name):
-        return [c.crossover for c in d.crossovers[("forward", name)] if c.claim == FLOORED_DIVISOR and c.tensor == name]
-    (first,) = located(stacked(P402_EPS), "n1")
-    (alone,) = located(stacked(0.0), "n2")
-    assert first is not None and alone is not None and located(stacked(P402_EPS), "n2") == [None]
+        return [(c.crossover, [s.name for s in c.under]) for c in d.crossovers[("forward", name)]
+                if c.claim == FLOORED_DIVISOR and c.tensor == name]
+    ((first, _),) = located(stacked(P402_EPS), "n1")
+    ((alone, rests),) = located(stacked(0.0), "n2")
+    assert alone > first and not rests
+    assert located(stacked(P402_EPS), "n2") == [(pytest.approx(first), ["upstream floored rows above eps"])]
 
 
 def test_a_floored_norms_base_value_bounds_a_row_moment_that_does_not_concentrate():
@@ -1305,7 +1308,7 @@ def test_a_relu_of_a_fresh_draw_keeps_its_declared_base_value_and_the_branch_it_
     d = derive_for(_relu_feed(True), ADAM)
     op = _norm(d, "norm")
     base = declared_base(op.inputs[0])
-    assert base == (pytest.approx(1e-4 * 0.5 ** 0.5), EXACT) and floor_bound(op)
+    assert base[:2] == (pytest.approx(1e-4 * 0.5 ** 0.5), EXACT) and floor_bound(op)
     assert parameterize(d, ADAM)["norm"] == parameterize(derive_for(_relu_feed(False), ADAM), ADAM)["norm"]
     passes = _passes(d, op, batch=4, seq=4)
     assert _rms(passes[0][0][0]) == pytest.approx(base.value, rel=0.1)
