@@ -116,7 +116,7 @@ def test_a_gather_at_indices_computed_from_the_input_is_refused():
         def forward(self, x, ids):
             return self.head(F.relu(self.lin(x))[ids])
 
-    with pytest.raises(FrontendError, match="computed from the input's values"):
+    with pytest.raises(FrontendError, match="getitem at an integer input's values is a data-dependent gather"):
         trace(DataGather, lambda _m: (torch.randn(NODES, 4), torch.tensor([0, 2, 2, 5])), (8, 16),
               {"x": "TF", "ids": "T"})
 

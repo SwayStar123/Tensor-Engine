@@ -2978,6 +2978,18 @@ def repeated_blocks(base: nn.Module, deeper: nn.Module, concrete: Callable) -> d
                                 f"{paired}): put each stack in its own container module")
         (block,) = paired
         found[prefix] = (frozenset(name for name, _ in container.named_children()) - {block}) | _own_tensors(container)
+        for model in (base, deeper):
+            named = [(name, parameter_identity(parameter), stack_block(prefix, found[prefix], name))
+                     for name, parameter in model.named_parameters(remove_duplicate=False)]
+            outside = {identity for _, identity, owner in named if owner is None}
+            owners = {}
+            for name, identity, owner in named:
+                if owner is None:
+                    continue
+                if identity in outside:
+                    raise FrontendError(f"stack {prefix!r}: parameter {name!r} is shared outside the repeated stack")
+                if owners.setdefault(identity, owner) != owner:
+                    raise FrontendError(f"stack {prefix!r}: parameter {name!r} is shared between repeated blocks")
         for name, _ in deeper.get_submodule(prefix).named_children():
             if name in found[prefix]:
                 continue
@@ -2989,18 +3001,6 @@ def repeated_blocks(base: nn.Module, deeper: nn.Module, concrete: Callable) -> d
                 raise FrontendError(f"stack {prefix!r}: block {name!r} executes the same operations as base block "
                                     f"{block!r} on differently named attributes ({names} for {blocks[block][1]}); "
                                     "engine names are block-relative paths, so a stack's blocks name them alike")
-        for model in (base, deeper):
-            named = [(name, parameter_identity(parameter), stack_block(prefix, found[prefix], name))
-                     for name, parameter in model.named_parameters(remove_duplicate=False)]
-            outside = {identity for _, identity, block in named if block is None}
-            owners = {}
-            for name, identity, block in named:
-                if block is None:
-                    continue
-                if identity in outside:
-                    raise FrontendError(f"stack {prefix!r}: parameter {name!r} is shared outside the repeated stack")
-                if owners.setdefault(identity, block) != block:
-                    raise FrontendError(f"stack {prefix!r}: parameter {name!r} is shared between repeated blocks")
     return found
 
 
@@ -6037,7 +6037,7 @@ class _Builder:
         native_layouts = [[axis.role for axis in value.axes] for value in values]
         if layouts[0] != layouts[1] or native_layouts[0] != native_layouts[1]:
             for k, value in enumerate(values):
-                if value.physical_axes is None:
+                if value.physical_axes is None or len(layouts[k]) != len(value.axes):   # or an axis not yet stored
                     values[k] = self.materialize_layout(n, value, sources[k], force=True, suffix=f"_operand{k}")
             a, b = values
         if shapes[0] == shapes[1]:
@@ -7699,6 +7699,8 @@ class _Builder:
         if len(counts) != len(x.axes):
             raise FrontendError(f"{n.name}: the sizes of {op_key(n)} are read passed positionally, one per axis")
         if any(self.depends_on_runtime_extent(count) for count in counts) and self.implicit_broadcast(n):
+            if x.physical_axes is not None and len(x.physical_axes) != len(x.axes):     # an inserted axis not yet stored
+                x = self.materialize_layout(n, x, n.args[0], force=True, suffix="_source")
             return x            # copied to runtime extents only to be broadcast against them
         for k, a in enumerate(x.axes):
             if self.sizes(n.args[0], k) != self.sizes(n, k):

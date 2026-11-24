@@ -6044,7 +6044,8 @@ def test_parameter_map_callable_must_not_depend_on_a_scaling_axis_after_update()
         def forward(self, x):
             return x * self.gain.clamp(max=100 * self.width)
 
-    with pytest.raises(FrontendError, match="parameter map clamp.*scaling-axis-dependent structure"):
+    # the clamp traces as hi - relu(hi - x) (`fx_rewrites.canonical_maps`): the bound sits in its add
+    with pytest.raises(FrontendError, match="parameter map add of parameter 'gain' has scaling-axis-dependent structure"):
         trace(Net, lambda m: (torch.ones(2, m.gain.numel()),), (4, 8), {"x": "BF"})
 
 
@@ -8496,7 +8497,8 @@ def test_empty_mean_dimensions_reject_all_axis_reduction(check, dim):
         def forward(self, x):
             return x.mean(dim=dim)
 
-    with pytest.raises(FrontendError, match="mean.*batch axis"):
+    # every axis: the returned batch mean is the loss reduction, its position-and-feature part has no rule
+    with pytest.raises(FrontendError, match="mixed position and feature mean"):
         trace(Model, lambda _: (torch.randn(2, 3, 4),), (4, 8), {"x": "BTF"}, check=check)
 
 

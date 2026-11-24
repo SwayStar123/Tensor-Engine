@@ -13,7 +13,7 @@ from tensor_engine import Graph
 from tensor_engine.activations import ACTIVATIONS
 from tensor_engine.calculus import ADAM
 from tensor_engine.primitives import KINDS, of
-from tensor_engine.primitives.base import BOUNDED, SUBGAUSSIAN, Tail
+from tensor_engine.primitives.base import BOUNDED, NORMALISED, SUBGAUSSIAN, Tail
 
 COVERAGE_SEEDS = range(200)
 DERIVE_SEEDS = range(8)
@@ -57,13 +57,19 @@ def test_sweep_covers_every_kind_and_activation():
 def tails(x) -> list:
     """Tails of ``x`` (`base.Tail`): each law independent along no dim, its first, its last or all, and None."""
     alongs = {frozenset(), frozenset(x.dims[:1]), frozenset(x.dims[-1:]), frozenset(x.dims)}
-    return [Tail(law, along) for law in (BOUNDED, SUBGAUSSIAN) for along in alongs] + [None]
+    normalised = [Tail(NORMALISED, over=over) for over in alongs if over]
+    return [Tail(law, along) for law in (BOUNDED, SUBGAUSSIAN) for along in alongs] + normalised + [None]
 
 
 def lighter_or_equal(a, b) -> bool:
     """The tails' order (`base.Tail`): a lighter law (BOUNDED below SUBGAUSSIAN) independent along a superset of dims;
-    None above all."""
-    return b is None or a is not None and (a.law == BOUNDED or b.law == SUBGAUSSIAN) and a.along >= b.along
+    None above all. NORMALISED is ordered against itself only (finer groups lighter): a tail carries one law, so the
+    mean-square bound a bounded tail implies is not kept beside the sub-Gaussian one (`derived_scale_tail`)."""
+    if b is None or a is None:
+        return b is None
+    if NORMALISED in (a.law, b.law):
+        return a.law == b.law and a.over <= b.over
+    return (a.law == BOUNDED or b.law == SUBGAUSSIAN) and a.along >= b.along
 
 
 def test_a_lighter_input_tail_never_gives_a_heavier_output_tail():
