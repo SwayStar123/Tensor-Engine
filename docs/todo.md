@@ -370,10 +370,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     bound is unattained at isotropic init for P > min(fan_in, N) (no `NotMaximal` raised: record it from the rank
     reading); the grown backward (`per-block grown action`) keeps the spread reading.
   - Coverage (`coverage`, `validate.verify`, findings 2026-11-23), open: post-norm depth rules (P420 B1: #421); a
-    trained-regime check (every cell is an init or first-step observation); known misses: the zoo Llama's rope-path
-    rows (to re-measure at the init reading, which conforms its q / k gradients), vitmoe's own steps along depth (lead
-    c412647d; a reconstruction conforms), BERT's attention-score gradients along width, the replica's width misses
-    (O21); the GQA score change's small-width miss; isolate the quantities left consistent (a masked init's effect on
+    trained-regime check (every cell is an init or first-step observation); known misses: vitmoe's own steps along
+    depth (lead c412647d; a reconstruction conforms), the replica's width misses (O21); the GQA score change's
+    small-width miss (zoo Llama); isolate the quantities left consistent (a masked init's effect on
     its use, eps against the statistic it is added to, decay at its equilibrium radius); a zero-init class's decay (a
     second-step check); `verify` does not run the `UserModule` assumption checks; refused: a declared SOAP spread,
     nGPT's plain-torch trace.

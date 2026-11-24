@@ -3,6 +3,12 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-24 — #426's zoo Llama rope-path and BERT attention-gradient misses were the training reading
+
+At the init reading (#429's `module_conformance` default) they conform at the same seeds (Llama wq -2.11 vs -2, BERT
+q / k -1.22 .. -1.35 vs -1.25); read at the training reading, exactly the listed rows fire. Only the zoo Llama's GQA
+score change stays listed.
+
 ## 2026-11-24 — On train v44 the understate band re-selects 0.09, not #432's 0.08
 
 `understate.reselect(CONFIRM_SPAN)` selects (0.09, 0.09) on the train (at 823cfae36 and 1ebb08ed7, two cloud runs);
