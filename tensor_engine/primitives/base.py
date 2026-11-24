@@ -113,15 +113,15 @@ class PairCounts(NamedTuple):
 
 @dataclass(frozen=True)
 class PositionMap:
-    """How an op's output positions come from its inputs' (`Primitive.position_map`). ``rows``: with the output at one
-    position (one use) a deterministic function of the inputs at that same position, the parameter and that position's
-    row of a fixed table, the table's distinct rows (1: no table); None: it reads another position, an uncounted table
-    or fresh randomness. ``gathers``: the output at each position is a fixed map of one input's value at some
-    position. ``changes``: the output may have another number of positions than the input. ``keeps``: it has its
-    inputs' position count (`Primitive.position_count`), also where it reads other positions."""
+    """How an op's output positions come from its inputs' (`Primitive.position_map`); each field's default is the
+    top (nothing known). ``rows``: with the output at one position (one use) a deterministic function of the inputs at
+    that same position, the parameter and that position's row of a fixed table, the table's distinct rows (1: no
+    table); None: it reads another position, an uncounted table or fresh randomness. ``gathers``: the output at each
+    position is a fixed map of one input's value at some position. ``keeps``: it has its inputs' positions (their count
+    `Primitive.position_count`), also where it reads other positions; not kept, its count is the op's `position_count`
+    or not derived."""
     rows: int | None = None
     gathers: bool = False
-    changes: bool = False
     keeps: bool = False
 
 
@@ -435,17 +435,17 @@ class Primitive:
 
     def layout_map(self, op: Op, layout: tuple) -> tuple | None:
         """The output's physical layout from its first input's, ``layout`` (the default: the same where every input
-        has it and the op does not change the position count, or only by a gather, `PositionMap`); None where the op
-        does not determine it.
+        has it and the op keeps their positions or gathers them, `PositionMap`); None where the op does not determine
+        it.
         `lipschitz.layout_of` applies it down a chain of unrecorded layouts."""
         from ..lipschitz import layout_of
         positions = self.position_map(op)
-        kept = positions.gathers or not positions.changes
+        kept = positions.gathers or positions.keeps
         return layout if kept and all(layout_of(x) == layout for x in op.inputs[1:]) else None
 
     def position_map(self, op: Op) -> PositionMap:
         """How the output's positions come from the inputs' (`input_set` reads its rows and gathers, the executed
-        count of a tensor with no recorded layout its changes: `validate._lead_entries`). Default: none known."""
+        count of a tensor with no recorded layout its count: `validate._lead_entries`). Default: none known (top)."""
         return PositionMap()
 
     def position_count(self, op: Op, counts: list):
@@ -1007,8 +1007,8 @@ class Primitive:
     # axes (`axis_links`) take identical slices to identical slices: `copy_flow`'s default holds for it too
     carries_copies: bool = False
 
-    def fixed_sums(self, op: Op) -> frozenset[str]:
-        """Axes whose sum is exactly input-independent in the executed output."""
+    def fixed_sums(self, op: Op) -> frozenset[int]:
+        """The output's axes (positions in its dims) whose sum is exactly input-independent in the executed output."""
         return frozenset()
 
     def mixing_bound(self, op: Op, source: str, composition_depth: Mono | None = None) -> MixingBound | None:
@@ -1114,8 +1114,9 @@ class Primitive:
         raise NotImplementedError(f"onset: no change rule for op kind {self.kind!r}")
 
     def eps_dominated(self, op: Op, z: list[bool]) -> bool:
-        """Whether a zero input leaves the output set by a normaliser's eps (`onset.Onset.eps_dominated`)."""
-        return False
+        """Whether a zero input may leave the output set by a normaliser's eps (`onset.Onset.eps_dominated`). Default:
+        wherever an input is zero and the op adds an epsilon (`eps_moment`); one adding none has none to be set by."""
+        return any(z) and self.eps_moment(op, [ONE] * len(op.inputs)) is not None
 
     # ----- sign-flip parity at every width (`measurable`) ---------------------------------------------------------
     flip_sum: bool = False      # the output is a sum of one term per slot, each odd in its own slot (copies count)
@@ -1150,8 +1151,20 @@ class Primitive:
         raise TypeError(f"accumulation: op kind {self.kind!r} states no `Sums` (an engine bug)")
 
     def gradient_positions(self, op: Op, graph: Graph) -> Mono:
-        """The P_eff of the op's weight gradient (`weight_gradient`): the graph's positions unless the op's own differ."""
-        return graph.positions
+        """The P_eff of the op's weight gradient (`weight_gradient`). Default: the graph's (`Graph.positions`, at its
+        inputs' positions) times its output's position count over the one input count of the same source
+        (`counts.position_counts`); the graph's where its count is not derived, as `assumptions.USE_POSITIONS` (stated
+        there, `solve.mean_shares`) reads it; refused where no input count is its reference."""
+        from ..counts import POSITION_FREE, absolute, memo_position_counts
+        counts = memo_position_counts(graph)
+        use = absolute(counts.get(op.output.name))
+        if use is None:
+            return graph.positions
+        refs = {ref for t in graph.tensors.values() if t.producer is None and (c := counts[t.name]) != POSITION_FREE
+                and (ref := absolute(c)).source == use.source}
+        if len(refs) != 1:
+            raise DerivationError(f"{op.kind} {op.output.name}: its weight gradient's positions are not derived")
+        return graph.positions + use.scale - refs.pop().scale
 
     def sum_rule(self, op: Op, d: Derivation) -> tuple[Accumulation, ...]:
         """The declared sums (`Sums.DECLARED`)."""
@@ -1199,8 +1212,9 @@ class Primitive:
     limit_masked: bool = False              # its `limit` implements extended-real scores via `tp.tape.Node.mask`
 
     def limit_fluctuation(self, op: Op, model, layer: int, exponent, coef) -> tuple | None:
-        """(exponent, coefficient) of an init fluctuation carried from input 0 to a zero-limit output, or None if the
-        op does not carry one (only ops linear in that input with a deterministic coefficient do)."""
+        """(exponent, coefficient) of an init fluctuation carried from input 0 to a zero-limit output (an op linear in
+        that input with a deterministic coefficient carries it); None: no rule, and the limit refuses that output (a
+        zero limit read off a fluctuating input is not an exact zero)."""
         return None
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------

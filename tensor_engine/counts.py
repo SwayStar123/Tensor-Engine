@@ -245,6 +245,12 @@ def position_counts(graph: Graph) -> dict[str, Positions | None]:
     return counts
 
 
+def memo_position_counts(graph: Graph) -> dict[str, Positions | None]:
+    """`position_counts`, once per derivation (`rule_memo.once`)."""
+    from .rule_memo import once
+    return once(("position counts", graph), graph, lambda: position_counts(graph))
+
+
 def _layout_positions(t, analysis: CountAnalysis) -> Positions | None:
     """The attained position count of ``t``'s recorded layout (`layout_lead`, `positive_count_scale`), its largest
     term; None where it has none or none is certified (an input's own then: a symbol, so inputs of one unresolved count

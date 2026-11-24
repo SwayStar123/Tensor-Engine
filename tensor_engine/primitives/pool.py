@@ -106,7 +106,7 @@ class Pool(Primitive):
     sums = Sums.DECLARED
 
     def position_map(self, op):
-        return PositionMap(changes=True)
+        return PositionMap()
 
     def position_count(self, op, counts):
         # T / r blocks of the values' and logits' T positions

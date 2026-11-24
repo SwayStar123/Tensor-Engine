@@ -121,6 +121,7 @@ class SpatialPool(Reshape):
     first_step_excluded = "spatial pooling requires first-step gradient statistics"
     first_step = Primitive.first_step         # not reshape's rule: the declared exclusion
     tp_layout_transform = True
+    affine = False                          # not Reshape's: a max pool is not affine
     builders = ("spatial_pool",)
 
     def axis_links(self, op):

@@ -353,15 +353,23 @@ class Norm(Primitive):
                                            "its trailing features)")
 
     # ----- structural zeros: eps > 0, so a zero input gives a zero output and a finite Jacobian -------------------
+    # an identically zero input over an unfloored divisor (eps 0) is 0 / 0, NaN when executed: no zero is claimed
+    # there (the top), and the output may change
     def forward_zero(self, op, z, pz):
+        if z[0] and not self.floored(op):
+            return False
         return _centred_single(op) or z[0] or bool(pz) or op.attrs.get("constant_gain", 1.0) == 0
 
     def backward_zero(self, op, z, pz):
         # dx: the gains times a Jacobian nonzero at 0; the gain's gradient: the normalised input times the fixed gain
+        if z[0] and not self.floored(op):
+            return [False], (False if op.param is not None else None)
         fixed_zero = _centred_single(op) or op.attrs.get("constant_gain", 1.0) == 0
         return [bool(pz) or fixed_zero], ((z[0] or fixed_zero) if op.param is not None else None)
 
     def changes(self, op, d, z0, z1, dp, pz0):
+        if (z0[0] or z1[0]) and not self.floored(op):
+            return True
         if _centred_single(op) or op.attrs.get("constant_gain", 1.0) == 0:     # constant 0
             return False
         if op.param is None:                # a fixed map of its input

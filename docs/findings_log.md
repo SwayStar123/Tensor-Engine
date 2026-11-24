@@ -3,6 +3,17 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-24 — A concrete oracle refutes five primitive declarations and three asserting defaults
+
+`tensor_engine.soundness` checks 23 declared facts against each op's own `run` (`tests/test_soundness.py`, with a planted
+negative control per check). On master 36fae2e31 it refuted: attend's and contract's inherited `PositionMap()` (same
+position count: wrong for cross-attention, so `validate._lead_entries` counted batch x seq); SpatialPool's inherited
+`affine` (a max pool is not); zeros claimed by a normalised route of zero scores and an eps-free norm of a zero input,
+both executed 0/0 = NaN (now no zero is claimed); Sinkhorn's `fixed_sums` by dim name, ambiguous for (n, n) (now
+positional). Defaults that asserted silently, now derived or refused: `gradient_positions` (P_eff = T after
+an r-fold pool, not T / r), `eps_dominated` (never, for the normalised residual and depth_read), `limit_fluctuation`
+(a dropped fluctuation read as an exact zero). Derivation goldens unchanged.
+
 ## 2026-11-22 — The fuzzer's two-sided band re-pinned to the calibrated 0.18; on train v43 both bands re-select far wider
 
 On master 3e44c256d `gate.calibrate` selects the two-sided band 0.18 (stored 0.23) and `understate.reselect` the over band

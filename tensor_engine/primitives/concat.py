@@ -105,7 +105,7 @@ class Concat(Gather, Primitive):
 
     def position_map(self, op):
         # a positions concat places each part's positions after the previous part's
-        return POSITION_WISE if op.attrs["along"] == "features" else PositionMap(gathers=True, changes=True)
+        return POSITION_WISE if op.attrs["along"] == "features" else PositionMap(gathers=True)
 
     def position_count(self, op, counts):
         # joined on a position axis: the parts' sum (the largest); on the batch or a pairwise key axis: their count

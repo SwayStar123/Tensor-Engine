@@ -64,7 +64,7 @@ class FeatureSoftmax(Primitive):
     sums = Sums.DECLARED
 
     def position_map(self, op):
-        return PositionMap(changes=True) if "groups" in op.attrs else POSITION_WISE
+        return PositionMap() if "groups" in op.attrs else POSITION_WISE
 
     def own_stated(self, op, assumptions=None):
         # fixed N: its factor is a constant, so only `coupled_examples` remains

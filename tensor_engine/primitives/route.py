@@ -378,6 +378,10 @@ def _flips(op, assumptions) -> bool:
     return not op.attrs["selects_all"] and (assumptions is None or not assumptions.held_selection)
 
 
+def _undefined(op, z) -> bool:
+    return op.attrs["normalize"] and z[0]
+
+
 class Route(Primitive):
     kind = "route"
     carries_copies = True                   # one selection per position for every slice of the values' axes
@@ -571,11 +575,12 @@ class Route(Primitive):
         return Dependence(((0, 1),), averaged=op.attrs["top"], given_input=True)
 
     # ----- structural zeros: c sum w v; positive weights (normalised: never zero) ----------------------------------
+    # normalised weights s / sum(s) of identically zero scores are 0 / 0, NaN when executed: no zero is claimed there
     def forward_zero(self, op, z, pz):
-        return z[1] or (not op.attrs["normalize"] and z[0])
+        return not _undefined(op, z) and (z[1] or (not op.attrs["normalize"] and z[0]))
 
     def backward_zero(self, op, z, pz):
-        return [z[1], not op.attrs["normalize"] and z[0]], None
+        return [not _undefined(op, z) and z[1], not op.attrs["normalize"] and z[0]], None
 
     def changes(self, op, d, z0, z1, dp, pz0):
         return (d[0] and not z1[1]) or d[1]                     # dw v1 + w0 dv

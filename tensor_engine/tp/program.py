@@ -884,15 +884,17 @@ class LimitModel:
             self.drawn.add(key)
 
     def _carry_fluctuation(self, op: Op, out: Node, layer: int) -> None:
-        """An op linear in a tensor whose LLN limit is zero at init carries its fluctuation
-        (`Primitive.limit_fluctuation`)."""
+        """A zero-limit output of an input whose LLN limit is zero at init with a recorded fluctuation: the fluctuation
+        the op carries (`Primitive.limit_fluctuation`), refused where it has no rule."""
         if not out.value.is_zero:
             return
         src = f"{op.inputs[0].name}@{self._key(op.inputs[0], layer, self.in_block.get(op))[1]}"
         if src not in self.fluctuations:
             return
         carried = of(op).limit_fluctuation(op, self, layer, *self.fluctuations[src])
-        if carried is not None:
+        if carried is None:
+            self.refuse(f"{out.name}: {op.kind} carries no rule for its input's init fluctuation")
+        else:
             self.fluctuations[out.name] = carried
 
     def refuse(self, message: str) -> None:
