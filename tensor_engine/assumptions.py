@@ -163,7 +163,7 @@ class Rung(Choice):
     """The evidence a stated assumption carries (`Stated.rung`); only IRREDUCIBLE leaves it unchecked by itself."""
     STATED = "stated"               # taken on trust
     REFERENCED = "referenced"       # claims prove it; their setting is not checked to cover the use
-    CHECKABLE = "checkable"         # a `validate` check exists; only its confirming run on a model discharges it there
+    CHECKABLE = "checkable"         # a premise check exists; only its confirming run on a model discharges it there
     IRREDUCIBLE = "irreducible"     # decided by a user input supplied at this use (`supplied`)
 
 
@@ -177,28 +177,14 @@ class Unverifiable(Choice):
     IDEALISED = "idealised"     # exact arithmetic, a law's form or an engine reading: no execution witnesses it
 
 
-# `validate` function name -> the assumptions it checks (its ``checks``), held here so a rung reads without torch
-CHECKS = {"norm_eps_dominance": ("norm eps dominance",), "dense_gradient_support": ("dense gradient support",),
-          "bounded_radial_share": ("bounded radial share",), "uniform_ids": ("uniform ids",),
-          "spread_attention": ("spread attention",), "use_sum_noncancellation": ("use-sum noncancellation",),
-          "uncorrelated_coordinates": ("operand coordinates uncorrelated",),
-          "uncorrelated_writes": ("normalised-stream writes uncorrelated",),
-          "uncorrelated_copy_gradients": ("uncorrelated copy gradients",),
-          "uncorrelated_terms": ("uncorrelated depth sources", "uncorrelated selected members", "tap independence",
-                                 "orthogonal mixed terms", "position-reduction initialization independence"),
-          "use_positions": ("use positions",), "exact_zero_products": ("exact zero products",),
-          "loss_invariant_parameter": ("loss-invariant parameter",),
-          "fixed_norm_group_entries": ("fixed norm group entries",),
-          "buffers_coincide": ("per-layer buffers coincide",), "unreached_parameter": ("unreached parameter",),
-          "regular_parameter_map": ("regular map of a constant parameter",),
-          "block_second_moment": ("second-moment blocks are dense",),
-          "loss_reads_all": ("loss reads every output entry",),
-          "full_rank_gradient": ("full_rank_gradient",), "capped_rank_gradient": ("capped_rank_gradient",),
-          "rank_one_gradient": ("rank_one_gradient",), "dense_rank_one_factor": ("dense rank-one factor",),
-          "row_block_saturation": ("row-block Newton-Schulz saturation",),
-          "orthogonal_linear_branch": ("orthogonal linear Newton-Schulz branch",),
-          "damping_above_roundoff": ("damping_above_roundoff",), "normal_range": ("normal-range storage",),
-          "gradient_free_slice": ("gradient-free slice",)}
+@dataclass(frozen=True)
+class Check:
+    """A premise check a `Stated` carries (``check``), named by the `premise_checks` function `premise_checks.checks`
+    binds to it there; torch-free, so a rung reads without torch."""
+    name: str
+
+
+UNCORRELATED_TERMS = Check("uncorrelated_terms")    # shared by the primitives stating their sums' terms uncorrelated
 
 _SUPPLIED = object()    # `Irreducible`'s builder's token (`supplied`): no other code builds one
 
@@ -253,13 +239,13 @@ class Stated:
     `solve._descriptor_operators`); not part of its identity. ``counted_rank``: it premises the gradient's counted
     rank itself, so a flat step reading that rank adds no counted-rank premise (`calculus.with_rank_premise`); not
     part of its identity. ``remainder``: what it leaves to another statement (a check's base-build part leaves other
-    sizes, rows and training), stated beside it wherever it is stated (`beside`); not part of its identity.
+    sizes, rows and training), reported beside it wherever it is stated (`beside`); not part of its identity.
     ``rank_floor``: it bounds eps / ||G|| below by a floor growing with a flat step's counted rank, so it holds only below
     an undetermined width (`solve._rank_floor_crossovers`); not part of its identity.
 
     Evidence (`rung` validates it; at most one kind): ``references``: claims listing it in `Claim.discharges`.
-    ``check``: a `validate` function listing it in ``checks``. ``irreducible``: set by `supplied` where the input
-    type declaring it supplies its fields, never on a module constant; never on a claim's premise.
+    ``check``: the `Check` whose `premise_checks` function checks it. ``irreducible``: set by `supplied` where the
+    input type declaring it supplies its fields, never on a module constant; never on a claim's premise.
     ``unverifiable``: why no finite check on the user's model establishes it; every statement has a check or this.
 
     ``trained``: what the same init reading becomes at training gradient scale (`GradientScale.TRAINING`,
@@ -279,15 +265,17 @@ class Stated:
     remainder: Stated | None = field(default=None, compare=False, repr=False)
     rank_floor: bool = field(default=False, compare=False, repr=False)
     references: tuple[str, ...] = ()
-    check: str = ""
+    check: Check | None = None
     irreducible: Irreducible | None = None
     unverifiable: Unverifiable | None = None
 
     def __post_init__(self):
         if self.unverifiable is not None:
             object.__setattr__(self, "unverifiable", _parse(self.unverifiable, Unverifiable, False, "unverifiable"))
-        if bool(self.check) == (self.unverifiable is not None):
+        if (self.check is None) == (self.unverifiable is None):
             raise ValueError(f"{self.name}: a check or an unverifiable label, exactly one")
+        if self.check is not None and not isinstance(self.check, Check):
+            raise TypeError(f"{self.name}: check is a `Check`, not {self.check!r}")
         if self.irreducible is not None:
             if not isinstance(self.irreducible, Irreducible):
                 raise TypeError(f"{self.name}: irreducible is an `Irreducible`, not {self.irreducible!r}")
@@ -305,9 +293,6 @@ class Stated:
                 raise ValueError(f"{self.name}: references names {name!r}, not a registered claim")
             if self.name not in CLAIMS[name].discharges:
                 raise ValueError(f"{self.name}: claim {name!r} does not declare that it discharges this assumption")
-        if self.check and self.name not in CHECKS.get(self.check, ()):
-            raise ValueError(f"{self.name}: check {self.check!r} is not a validate function that checks this "
-                             "assumption")
         if self.irreducible and (readers := sorted(n for n, c in CLAIMS.items() if self.name in c.premises)):
             raise ValueError(f"{self.name}: a premise of the readings of {', '.join(readers)} is not irreducible")
 
@@ -324,8 +309,12 @@ class Stated:
                                        f"{type(error).__name__}: {error}")
 
 
-def beside(items: tuple) -> tuple:
-    """``items`` with each statement's `Stated.remainder` right after it, where not already stated."""
+def beside(items) -> tuple:
+    """``items`` as reported, each once, each statement's `Stated.remainder` right after it where not already stated:
+    the one place remainders are placed, where a report collects its statements (a returned `Derivation`,
+    `solve.reported`; `Rule`; `Finding`; the precision records `RoundingNoise` and `AccumulationError`; a gauge's
+    text in `linting`)."""
+    items = tuple(dict.fromkeys(items))
     out = []
     for item in items:
         out.append(item)
@@ -360,9 +349,9 @@ EXCHANGE_EXECUTION_ARITHMETIC = Stated(
     "Exchange certificates prove identities of real update formulas. Equality of finite-precision trajectories "
     "additionally assumes that both runs' intermediates and states remain representable without losing nonzero "
     "contributions to underflow, and that rounding commutes with the rescaling. Neither premise is checked: "
-    "`validate.normal_range` reads only the stepped stored values' range in a storage format, on one step at the base "
-    "build, not the intermediates, the optimizer states or the rescaled run; finite inputs and outputs alone do not "
-    "establish them, nor does validation at another dtype or scale.",
+    "`premise_checks.normal_range` reads only the stepped stored values' range in a storage format, on one step at "
+    "the base build, not the intermediates, the optimizer states or the rescaled run; finite inputs and outputs alone "
+    "do not establish them, nor does validation at another dtype or scale.",
     unverifiable=Unverifiable.IDEALISED)
 
 
@@ -829,7 +818,7 @@ UNCORRELATED_COPY_GRADIENTS = Stated(
     "init at the base build on the declared data and loss: ||sum_k g_k||^2 / sum_k ||g_k||^2 is within its sign-flip "
     "null on either side.",
     consequence=("broadcast_backward_sum", "gain_param_gradient", "convex_mean_plus_noise"),
-    check="uncorrelated_copy_gradients", remainder=UNCORRELATED_COPY_GRADIENTS_BEYOND_SAMPLE
+    check=Check("uncorrelated_copy_gradients"), remainder=UNCORRELATED_COPY_GRADIENTS_BEYOND_SAMPLE
 )
 
 BACKWARD_ALIGNMENT = Stated(
@@ -1125,7 +1114,7 @@ ZERO_PRODUCTS = Stated(
     "suppress. With L2 coupled into a normalised step, lambda W alone reaches the normaliser: a full step from step 1 "
     "(`Optimizer.steps_at_zero_gradient`, where lambda is declared), finite only while eps or (lambda W)^2 does not "
     "vanish in the state dtype. Checked on one executed step from init at the base build: the gradient is exactly "
-    "zero and every stepped value finite (`validate.exact_zero_products`).", check="exact_zero_products",
+    "zero and every stepped value finite (`premise_checks.exact_zero_products`).", check=Check("exact_zero_products"),
     remainder=ZERO_PRODUCTS_IN_TRAINING)
 
 EXACT_CANCELLATION = Stated(
@@ -1156,8 +1145,8 @@ LOSS_INVARIANT_PARAMETER = Stated(
     "re-selects), up to rounding, so the parameter is not stepped (no lr, eps, decay or beta clocks; one zero at init "
     "stays zero, its op dropped): decay would shrink it, and a scale-invariant step would make the rounding residue "
     "full-size (`exact cancellation`). Checked at init at the base build on the sampled rows: no entry of its loss "
-    "gradient is witnessed above its rounding (`validate.loss_invariant_parameter`).",
-    check="loss_invariant_parameter", remainder=LOSS_INVARIANT_PARAMETER_BEYOND_SAMPLE)
+    "gradient is witnessed above its rounding (`premise_checks.loss_invariant_parameter`).",
+    check=Check("loss_invariant_parameter"), remainder=LOSS_INVARIANT_PARAMETER_BEYOND_SAMPLE)
 
 GAUSSIAN_GATE_SEEDS = Stated(
     "Gaussian gate seeds",
@@ -1190,7 +1179,7 @@ GRADIENT_CUT_PARAMETER = Stated(
 UNREACHED_PARAMETER = Stated(
     "unreached parameter",
     "No loss or returned tensor is computed from this parameter: no gradient, no rule. It is left out of the "
-    "optimizer, gets no multiplier and keeps the module's own init.", check="unreached_parameter")
+    "optimizer, gets no multiplier and keeps the module's own init.", check=Check("unreached_parameter"))
 
 UNIT_BASE_RATIOS = Stated(
     "unit base ratios",
@@ -1253,7 +1242,7 @@ DENSE_GRADIENT_SUPPORT = Stated(
     "at init on the base build, no coordinate of the parameter's gradient (for a column lookup, of the columns its "
     "ids reach) is structurally zero through the graph: on inputs with no exactly zero entry, each is nonzero beyond "
     "its rounding at some seed.",
-    check="dense_gradient_support",
+    check=Check("dense_gradient_support"),
     remainder=DENSE_GRADIENT_SUPPORT_BEYOND_SAMPLE)
 
 # Compounding rounding bias of stored low-precision states (`compounding`).
@@ -1397,8 +1386,8 @@ REPRESENTABLE_SECOND_MOMENT = Stated(
     "representable second moment",
     "The executed second-moment update g² stays representable (no underflow to zero) at the rendered betas, eps "
     "and state dtype: stated, not derived (a base-betas eps floor does not establish it after the clock transfer) and "
-    "not checked: `validate.normal_range` reads the stepped stored values' range on one step, not the second-moment "
-    "state.",
+    "not checked: `premise_checks.normal_range` reads the stepped stored values' range on one step, not the "
+    "second-moment state.",
     unverifiable=Unverifiable.TRAINING
 )
 
@@ -1549,7 +1538,7 @@ USE_SUM_NONCANCELLATION = Stated(
     "within each example (positions, broadcast copies and ops, pooled) are positively aligned beyond independent "
     "sign-symmetric contributions: ||sum_u g_u||^2 / sum_u ||g_u||^2 exceeds its sign-flip null. Short-range "
     "correlated or weakly shared contributions pass it; a fixed coherent fraction is the remainder's.",
-    check="use_sum_noncancellation",
+    check=Check("use_sum_noncancellation"),
     remainder=USE_SUM_NONCANCELLATION_BEYOND_SAMPLE)
 
 USE_POSITIONS_ELSEWHERE = Stated(
@@ -1563,7 +1552,7 @@ USE_POSITIONS = Stated(
     "its share of the loss's positions is not derived (`solve.mean_shares`: a count not derived, losses at different "
     "counts, a pairwise use, a broadcast position-free tensor), so its gradient is read as the mean over its uses "
     "(`rules.param_activation`), off by their ratio where they differ. Checked at the base build: the executed counts "
-    "are equal (`validate.use_positions`).", check="use_positions", remainder=USE_POSITIONS_ELSEWHERE)
+    "are equal (`premise_checks.use_positions`).", check=Check("use_positions"), remainder=USE_POSITIONS_ELSEWHERE)
 
 
 BALANCED_EXPOSURE = Stated(
@@ -1760,7 +1749,7 @@ SPREAD_ATTENTION = Stated(
     "at init on the base build, the scores' variance over each sampled row's unmasked keys, averaged over the rows, "
     "is at most the derivation's predicted score mean square in expectation over the init draw (a one-sided bound "
     "over seeds at the check's level), and every unmasked score is finite.",
-    check="spread_attention",
+    check=Check("spread_attention"),
     remainder=SPREAD_ATTENTION_BEYOND_SAMPLE)
 
 KEY_COUNT_SCORE_RATE = Stated(
@@ -1888,7 +1877,7 @@ NORM_EPS_DOMINANCE = Stated(
     "at init, on the rows sampled at the base build, each row's normalising second moment (what the op adds its "
     "epsilon to) is at least epsilon; otherwise epsilon attenuates the output. Exactly zero rows are handled "
     "structurally.",
-    check="norm_eps_dominance",
+    check=Check("norm_eps_dominance"),
     remainder=NORM_EPS_DOMINANCE_BEYOND_SAMPLE)
 # The TP limit's reading of a normaliser over a fixed statistic (`norm._tail_guard`): d > 4 is checked, this is the rest
 NORMALISER_TAIL = Stated(
@@ -1925,7 +1914,7 @@ FIXED_NORM_GROUP_ENTRIES = Stated(
     "a norm statistic over a fixed group whose extent the graph does not declare has at least two entries per group "
     "(three when centred), so its backward keeps a tangential part and the change through it is attained; a group of one entry "
     "is a declared count, which the engine reads as zero, never this premise. The extent is fixed, so the base "
-    "build's executed count is every build's.", check="fixed_norm_group_entries")
+    "build's executed count is every build's.", check=Check("fixed_norm_group_entries"))
 
 SOFTPLUS_RARE_STRADDLE = Stated(
     "rare threshold straddles",
@@ -2002,7 +1991,7 @@ BOUNDED_RADIAL_SHARE = Stated(
     "at init, on the statistics sampled at the base build, the output gradient times the gain is not radial: its part "
     "orthogonal to the normalised input exceeds the rounding floor (what follows reads the output's direction, not only "
     "its magnitude).",
-    check="bounded_radial_share",
+    check=Check("bounded_radial_share"),
     remainder=BOUNDED_RADIAL_SHARE_BEYOND_SAMPLE)
 
 BOUNDED_CENTRED_SHARE = Stated(
@@ -2066,7 +2055,7 @@ UNIFORM_IDS = Stated(
     "carries a log factor) and its mean-loss gradient is max(1 / size, 1 / uses) of one use's (`vocabulary.read_share`): "
     "its lr, eps and decay rest on it. A skewed law (Zipf) gives its top id more terms and a larger gradient; `breaks` "
     "bounds the safe size from above only for a K that is attained",
-    check="uniform_ids")
+    check=Check("uniform_ids"))
 
 
 INDEPENDENT_TOKENS = Stated(

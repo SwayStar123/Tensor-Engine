@@ -23,8 +23,8 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))  # this checkout, not the editable install
 
-from tensor_engine import ADAM, MultiplierFree, derive_for, parameterize, validate  # noqa: E402
-from tensor_engine.assumptions import Decision, Rung, Stated  # noqa: E402
+from tensor_engine import ADAM, MultiplierFree, derive_for, parameterize, premise_checks, validate  # noqa: E402
+from tensor_engine.assumptions import Check, Decision, Rung, Stated  # noqa: E402
 from tests.derivation_grid import RULE_SETTINGS, derivation_cases, rank_cases  # noqa: E402
 from tools.formalization_map import PREFIX_MARK, decided_only, stated_sites  # noqa: E402
 
@@ -94,8 +94,8 @@ _RAN = object()     # `CheckRun`'s builder's token (`run_check`)
 
 @dataclass(frozen=True)
 class CheckRun:
-    """A check's run on one model (`run_check`): the `validate` function, the model and its `validate.CheckReading`."""
-    check: str
+    """A check's run on one model (`run_check`): the `Check` run, the model and its `validate.CheckReading`."""
+    check: Check
     model: str
     verdict: validate.CheckReading
     token: object = field(default=None, init=False, compare=False, repr=False)    # `run_check`'s; `replace` drops it
@@ -108,13 +108,13 @@ class CheckRun:
                 else "partial" if v.partial and not v.unmeasured else "unmeasured")
 
 
-def run_check(check: str, model: str, executed) -> CheckRun:
-    """Run the `validate` function ``check`` on ``executed`` (``model``'s executable form); it returns a
-    `validate.CheckReading`."""
-    verdict = getattr(validate, check)(executed)
+def run_check(function, model: str, executed) -> CheckRun:
+    """Run the premise check ``function`` (`premise_checks.checks` bound it) on ``executed`` (``model``'s executable
+    form); it returns a `validate.CheckReading`."""
+    verdict = function(executed)
     if not isinstance(verdict, validate.CheckReading):
-        raise ValueError(f"{check}: returned {verdict!r}, not a `validate.CheckReading`")
-    run = CheckRun(check, model, verdict)
+        raise ValueError(f"{function.check}: returned {verdict!r}, not a `validate.CheckReading`")
+    run = CheckRun(function.check, model, verdict)
     object.__setattr__(run, "token", _RAN)
     return run
 
@@ -126,7 +126,7 @@ def describe(found: dict[str, tuple[Stated, list[str]]], model: str, runs: dict[
     for name, run in runs.items():
         if type(run) is not CheckRun or run.token is not _RAN:
             raise ValueError(f"{name}: {run} was not built by `run_check`")
-        if name not in found or run.check != found[name][0].check or not run.check or run.model != model:
+        if name not in found or run.check != found[name][0].check or run.model != model:
             raise ValueError(f"{name}: {run} is not a run of its check on {model}")
 
     out = {}
@@ -187,9 +187,12 @@ def _derive(model: str):
 
 
 def runs_on(derivation, rules_list, model: str, executed) -> dict[str, CheckRun]:
-    """Each checkable assumption's check run on ``executed``, ``model``'s executable form."""
-    return {name: run_check(item.check, model, executed) for name, (item, _) in rests_on(derivation, rules_list).items()
-            if item.check}
+    """Each checkable assumption's check run on ``executed``, ``model``'s executable form; ValueError where no premise
+    check runs its `Check`."""
+    found = {name: item for name, (item, _) in rests_on(derivation, rules_list).items() if item.check}
+    if unbound := sorted(name for name, item in found.items() if item.check not in premise_checks.CHECKS):
+        raise ValueError(f"no premise check runs the check of {', '.join(unbound)}")
+    return {name: run_check(premise_checks.CHECKS[item.check], model, executed) for name, item in found.items()}
 
 
 def analyse(model: str) -> tuple[str, dict]:

@@ -109,10 +109,10 @@ def test_uncentred_norm_states_the_radial_share_in_the_original_order(kind):
     graph = graph_of(kind, "mean")
     op = next(op for op in graph.ops if op.kind == "norm")
     assert Norm.assumes == (NORM_EPS_DOMINANCE, BOUNDED_RADIAL_SHARE)
-    assert Norm().stated(op) == (NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE, BOUNDED_RADIAL_SHARE,
-                                 BOUNDED_RADIAL_SHARE_BEYOND_SAMPLE)
-    stated = derivation_of(graph)[0].stated
-    assert BOUNDED_RADIAL_SHARE in stated and BOUNDED_RADIAL_SHARE_BEYOND_SAMPLE in stated
+    assert Norm().stated(op) == (NORM_EPS_DOMINANCE, BOUNDED_RADIAL_SHARE)
+    stated = derivation_of(graph)[0].stated     # reported with each remainder beside it
+    assert stated[stated.index(NORM_EPS_DOMINANCE) + 1] == NORM_EPS_DOMINANCE_BEYOND_SAMPLE
+    assert stated[stated.index(BOUNDED_RADIAL_SHARE) + 1] == BOUNDED_RADIAL_SHARE_BEYOND_SAMPLE
     assert BOUNDED_CENTRED_SHARE not in stated
 
 

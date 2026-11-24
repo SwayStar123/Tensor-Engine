@@ -1,4 +1,4 @@
-"""`validate.uncorrelated_coordinates`, `uncorrelated_writes` and `uncorrelated_copy_gradients` check their init
+"""`premise_checks.uncorrelated_coordinates`, `uncorrelated_writes` and `uncorrelated_copy_gradients` check their init
 assumptions at the base build: under their nulls (independent sign-symmetric draws at the default models' executed
 shapes) each fires at most at its level, they confirm the default models stating them on declared data, a planted
 violation through the shipped path refutes exactly its sites, and what they cannot read is unmeasured."""
@@ -10,14 +10,18 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine import ADAM, Graph, derive_for, provenance
+from tensor_engine import ADAM, Graph, derive_for, premise_checks, provenance
 from tensor_engine.assumptions import UNCORRELATED_COPY_GRADIENTS, Rung
 from tensor_engine.model_zoo import models as M
 from tensor_engine.primitives import of
 from tensor_engine.primitives.residual import UNCORRELATED_WRITES
 from tensor_engine.provenance import UNCORRELATED_COORDINATES, zero_set
-from tensor_engine.validate import (ERROR_RATE, ShippedModel, _copy_sites, _sums_stating, copy_p_value,
-                                    uncorrelated_coordinates, uncorrelated_copy_gradients, uncorrelated_writes)
+from tensor_engine.formats import BF16
+from tensor_engine.precision.accumulation import op_errors
+from tensor_engine.premise_checks import (_copy_sites, _sums_stating, copy_p_value, uncorrelated_coordinates,
+                                          uncorrelated_copy_gradients, uncorrelated_writes)
+from tensor_engine.validate import ERROR_RATE, ShippedModel
+from tests.premise_fixtures import shipped
 from tests.derivation_grid import BASE, STACK
 
 TRIALS = 200
@@ -38,10 +42,6 @@ def _sites(d, check) -> set[str]:
     return {op.output.name for op in _copy_sites(d)}
 
 
-def _shipped(graph, base=BASE, depth=STACK, declared=True):
-    return ShippedModel(derive_for(graph, ADAM), ADAM, base, depth, inputs_are_data=declared)
-
-
 @pytest.fixture(scope="module")
 def modern():
     return derive_for(M.deep_transformer(modern=True), ADAM)
@@ -57,13 +57,13 @@ def test_each_base_build_part_is_checked_and_its_remainder_stated_beside_it(mode
                           (UNCORRELATED_WRITES, uncorrelated_writes),
                           (UNCORRELATED_COPY_GRADIENTS, uncorrelated_copy_gradients)):
         assert stated.rung is Rung.CHECKABLE and stated.remainder.rung is Rung.STATED
-        assert check.checks == (stated.name,)
+        assert premise_checks.CHECKS[stated.check] is check
     names = [s.name for s in modern.stated]
     assert names.index(UNCORRELATED_COORDINATES.remainder.name) == names.index(UNCORRELATED_COORDINATES.name) + 1
     assert {UNCORRELATED_COPY_GRADIENTS, UNCORRELATED_COPY_GRADIENTS.remainder} <= set(modern.param_stated["q_norm"])
-    for op in _sums_stating(normalized, UNCORRELATED_WRITES):
-        for s in of(op).accumulations(op, normalized):
-            assert (UNCORRELATED_WRITES in s.assumes) is (UNCORRELATED_WRITES.remainder in s.assumes)
+    reported = [e.stated for op in _sums_stating(normalized, UNCORRELATED_WRITES)     # by the sums' precision records
+                for e in op_errors(normalized, op, BF16, "nearest") if UNCORRELATED_WRITES in e.stated]
+    assert reported and all(s[s.index(UNCORRELATED_WRITES) + 1] == UNCORRELATED_WRITES.remainder for s in reported)
 
 
 @dataclass(frozen=True)
@@ -137,7 +137,7 @@ def test_the_copy_null_fires_at_most_at_the_level():
     (lambda: M.deep_transformer(kv_groups=True), BASE | {"kv_heads": 1}, (uncorrelated_copy_gradients,)),
 ], ids=["deep_modern", "deep_normalized", "deep_grouped"])
 def test_the_default_models_confirm_on_declared_data(graph, base, checks):
-    model = _shipped(graph(), base)
+    model = shipped(graph(), base, STACK, inputs_are_data=True)
     for check in CHECKS:
         found = check(model)
         sites = _sites(model.derivation, check)
@@ -159,7 +159,7 @@ def _copied_along_two() -> Graph:
 
 def copied_coordinates() -> tuple:
     """(the coordinates check's reading of copied coordinates, the planted sites)."""
-    model = _shipped(_copied_along_two(), {"vocab": 32, "d": 16, "half": 8, "two": 2}, {})
+    model = shipped(_copied_along_two(), {"vocab": 32, "d": 16, "half": 8, "two": 2}, {}, inputs_are_data=True)
     return uncorrelated_coordinates(model), {"scores"}
 
 
@@ -185,13 +185,14 @@ def _identity_init(monkeypatch, model, names):
 def aligned_writes(monkeypatch) -> tuple:
     """(the writes check's reading of a normalised MLP stack whose branch maps are identities, its write the normalised
     relu of its stream: aligned with it, the planted sites)."""
-    model = _shipped(M.prenorm_mlp_stack(stream="normalized"), STACK_BASE)
+    model = shipped(M.prenorm_mlp_stack(stream="normalized"), STACK_BASE, STACK, inputs_are_data=True)
     _identity_init(monkeypatch, model, ("W_a", "W_b"))
     return uncorrelated_writes(model), {"res"}
 
 
 def test_a_write_aligned_with_its_stream_refutes_and_the_random_one_confirms(monkeypatch):
-    assert uncorrelated_writes(_shipped(M.prenorm_mlp_stack(stream="normalized"), STACK_BASE)).confirmed
+    assert uncorrelated_writes(shipped(M.prenorm_mlp_stack(stream="normalized"), STACK_BASE, STACK,
+                                       inputs_are_data=True)).confirmed
     found, sites = aligned_writes(monkeypatch)
     assert set(found.refuted) == sites and not found.unmeasured
 

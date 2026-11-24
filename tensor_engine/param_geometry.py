@@ -33,7 +33,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 from itertools import groupby
 
-from .assumptions import DENSE_GRADIENT_SUPPORT, UNIFORM_IDS, Stated, beside
+from .assumptions import DENSE_GRADIENT_SUPPORT, UNIFORM_IDS, Stated
 from .errors import DerivationError
 from .exponents import ONE, Mono, is_mono
 from .graph import ONE_HOT, POSITION_INDEX, Graph, Param, total_size
@@ -428,7 +428,7 @@ def summed(what: str, counts) -> tuple[Mono, int | None]:
 def support_premises(geometry: ParamGeometry) -> tuple[Stated, ...]:
     """What a reader of declared gradient support (full, or a lookup's columns) rests on (`DENSE_GRADIENT_SUPPORT`):
     the declaration reads no structural zeros of the inputs or of the downstream reads."""
-    return beside((DENSE_GRADIENT_SUPPORT,)) if geometry.gradient_support in ("full", "columns") else ()
+    return (DENSE_GRADIENT_SUPPORT,) if geometry.gradient_support in ("full", "columns") else ()
 
 
 def _support(declared: list) -> str | None:

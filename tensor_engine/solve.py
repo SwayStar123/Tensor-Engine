@@ -86,7 +86,7 @@ from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE
                           INPUT_PROPORTIONAL_UPDATE, LOSS_INVARIANT_PARAMETER, NESTED_BUILT_SHARE, NORM_EPS_DOMINANCE,
                           PEAK_STEP_ONSET, RANDOM_READER_CLT, RETRACTED_UPDATE_OPERATOR, SGD_PEAK,
                           TRAINED_DEPTH_COHERENCE, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER, USE_POSITIONS,
-                          USE_SUM_NONCANCELLATION, ZERO_PRODUCTS, Beta, Checked, Coherence, Decided, Decision,
+                          USE_SUM_NONCANCELLATION, ZERO_PRODUCTS, Beta, Check, Checked, Coherence, Decided, Decision,
                           ExactRank, GradientScale, NotDerived, NotMaximal, Propagation, Stated, Structure, Verdict,
                           attained_change_uncancelled, attained_divisors, beside, entry_name, held, joint_rule,
                           name_fields, nested_share, non_lazy_tensors, nondegenerate_reads,
@@ -2976,7 +2976,7 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
         if d.exchanges:
             from .exchange import certify     # cycle: exchange re-derives through this module
             certify(d, optimizer, assumptions, init_independent_of, init)
-    _remainders_beside(d)
+    reported(d)
     d.claims_read = frozenset(read)
     return d
 
@@ -3171,6 +3171,7 @@ def eps_sized_for(d: Derivation, optimizer) -> Derivation:
     out.param_stated = {name: tuple(s for s in items if s is not EPS_DAMPED_ONSET)
                         for name, items in d.param_stated.items()}
     _size_all_eps(out, optimizer)
+    reported(out)
     return out
 
 
@@ -3728,7 +3729,7 @@ def _use_sum_stated(graph: Graph, d: Derivation) -> dict[str, tuple[Stated, ...]
             continue
         scales = [leads[t.name] for t in (*op.inputs, op.output)]
         if any(scale_grows(scale) for scale in scales) or any(_grows_per_example(c) for c in _use_counts(op, graph)):
-            result[op.param.name] = beside((USE_SUM_NONCANCELLATION,))
+            result[op.param.name] = (USE_SUM_NONCANCELLATION,)
     return result
 
 
@@ -3831,14 +3832,16 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
         if optimizer is not None:
             _size_all_eps(d, optimizer)
         _decide_product_scales(d)
-    _remainders_beside(d)
+    reported(d)
     d.claims_read = frozenset(read)
     return d
 
 
-def _remainders_beside(d: Derivation) -> None:
-    """Each statement's remainder beside it wherever ``d`` states it (`Stated.remainder`), however it was gathered."""
+def reported(d: Derivation) -> None:
+    """``d``'s statements as reported (`beside`), however they were gathered: each producer of a returned derivation
+    (`derive`, `derive_for`, `eps_sized_for`, `step_damping.damping`) calls it last."""
     d.param_stated = {name: beside(items) for name, items in d.param_stated.items()}
+    d.unstepped = {name: beside(items) for name, items in d.unstepped.items()}
     d.stated = beside(d.stated)
 
 
@@ -4585,7 +4588,7 @@ def unstepped_graph(graph: Graph, init: dict | None
         del g.params[name]
         g.depth_tied.discard(name)
     cut, through = gradient_cut(graph), invariances(graph, dominated=eps_dominated(graph, zero)).reliance
-    return g, unreached, {name: () if name in cut else beside((LOSS_INVARIANT_PARAMETER, *reliance[name]))
+    return g, unreached, {name: () if name in cut else (LOSS_INVARIANT_PARAMETER, *reliance[name])
                           if name in reliance else (GRADIENT_CUT_PARAMETER, *through.get(name, ()))
                           for name in ignored}
 
@@ -5131,8 +5134,7 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
     unattained_divided = _unattained_divisors(derivation, divided, forward_attainment)
     if unattained_divided:
         derivation.stated += (attained_divisors(unattained_divided),)
-    derivation.stated += tuple(s for s in _buffers_attained(derivation, divided) if s not in derivation.stated)
-    derivation.stated += tuple(s for s in structure.readings() if s not in derivation.stated)
+    derivation.stated += _buffers_attained(derivation, divided) + tuple(structure.readings())
     derivation.proof_forms_capped = tuple(sorted(str(v) for v in built.capped))
     _state_bound(graph, derivation, {axis: bound_on(axis) for axis, how in mode.items() if how == "enforced"})
     _state_bound(graph, derivation, {axis: {family: frozenset(moved) for family, moved in found.items()}
@@ -6988,6 +6990,7 @@ def _buffer_issues(graph: Graph, a: Assumptions) -> list[NotMaximal]:
     return out
 
 
+BUFFERS_COINCIDE = Check("buffers_coincide")      # `_buffers_coincide`'s premise check
 BUFFERS_COINCIDE_DEEPER = Stated(
     "per-layer buffers coincide beyond the checked build",
     "the buffered updates' per-layer buffers coincide in every block at the deeper builds too, whose blocks the "
@@ -7004,7 +7007,7 @@ def _buffers_coincide(updates: list[Op]) -> Stated:
                   "depth (L), which a reading may take as attained (a divisor computed from the stream, the "
                   "nondegenerate or non-lazy rows); it is attained only if the buffers' values coincide (a "
                   "sign-symmetric per-block draw gives sqrt L). Checked: each buffer is equal (to one rounding) in "
-                  "every block of the base build (a module's: of its two-block depth pair)", check="buffers_coincide",
+                  "every block of the base build (a module's: of its two-block depth pair)", check=BUFFERS_COINCIDE,
                   remainder=BUFFERS_COINCIDE_DEEPER)
 
 
@@ -7015,7 +7018,7 @@ def _buffers_attained(d: Derivation, divided: frozenset[str]) -> tuple[Stated, .
     updates = _buffered_updates(d.graph, d.assumptions)
     divisors = [name for name in divided for op in updates if depends_on(d.graph.tensors[name], op.output)]
     rows = [f for f in ("nondegenerate", "non_lazy") if f in d.assumptions.desiderata]
-    return beside((_buffers_coincide(updates),)) if updates and (divisors or rows) else ()
+    return (_buffers_coincide(updates),) if updates and (divisors or rows) else ()
 
 
 def _tied_stated(graph: Graph, a: Assumptions) -> tuple:
@@ -7243,7 +7246,7 @@ def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict], 
     # an evaluation does not see which readings take the buffered writes' coherent sum as attained: any may
     if buffered := _buffered_updates(graph, assumptions):
         stated.append(_buffers_coincide(buffered))
-    return beside(tuple(dict.fromkeys(stated)))
+    return tuple(dict.fromkeys(stated))
 
 
 def _growing_updates(graph: Graph) -> list[Op]:

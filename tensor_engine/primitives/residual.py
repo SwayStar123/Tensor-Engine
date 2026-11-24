@@ -8,8 +8,8 @@ stream / block structure would need a stream norm op.
 from __future__ import annotations
 
 from .. import provenance, rulelang, rules
-from ..assumptions import (NORMALIZED_STREAM_TRANSPORT, NORM_EPS_DOMINANCE, UNCORRELATED_COPY_GRADIENTS, Coherence,
-                           Stated, Unverifiable, beside)
+from ..assumptions import (NORMALIZED_STREAM_TRANSPORT, NORM_EPS_DOMINANCE, UNCORRELATED_COPY_GRADIENTS, Check,
+                           Coherence, Stated, Unverifiable)
 from ..capture import factor_scale, join, join_scaled, leading_indices, renormalized
 from ..crossover import BaseCount
 from ..errors import FirstStepRefused, UnsupportedMeasurementError
@@ -48,8 +48,8 @@ UNCORRELATED_WRITES = Stated(
     "a normalised (nGPT) stream's writes b are uncorrelated with the stream x they are interpolated with (independent "
     "random branches at init), so renormalising (1 - c) x + c b restores the -c x shrink to first order and the stream "
     "forgets its past over 1/c^2 blocks (at most the depth). Checked at init at the base build on the sampled rows: "
-    "the writes' mean cosine with the stream is within its sign-flip null (`validate.uncorrelated_writes`)",
-    check="uncorrelated_writes", remainder=UNCORRELATED_WRITES_IN_TRAINING)
+    "the writes' mean cosine with the stream is within its sign-flip null (`premise_checks.uncorrelated_writes`)",
+    check=Check("uncorrelated_writes"), remainder=UNCORRELATED_WRITES_IN_TRAINING)
 
 STREAM, BRANCH, DEPTH, NORMALIZED = Input(0), Input(1), Attr("depth"), Flag("normalized")
 # the multiplier of the branch: the fixed / free factor, times the learned step of a normalised (nGPT) residual
@@ -183,7 +183,7 @@ class Residual(Primitive):
         if memory is None or not (ONE.le(inverse) and (memory / 2).le(gain) and gain.le(memory)):
             undeclared(self.kind, f"a normalised stream with interpolation weight {-inverse} over {depth} blocks, "
                                   f"its writes {gain} times smaller than it: no sum of comparable terms")
-        stated = beside((UNCORRELATED_WRITES, NORMALIZED_STREAM_TRANSPORT))
+        stated = (UNCORRELATED_WRITES, NORMALIZED_STREAM_TRANSPORT)
         sums = (Accumulation("depth", memory, gain, stated),
                 Accumulation("mean square", size, rules.aligned_gain(size, Coherence.ALIGNED)))
         if d.grad.get(op.output.name) is not None:
@@ -264,7 +264,7 @@ class Residual(Primitive):
         start = graph.stream_of(op.output).name       # the blocks the branches are summed over
         return (BaseCount("depth", f"blocks of stream {start}", op.attrs["depth"], graph.base_depths.get(start)),)
 
-    def own_stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
+    def stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
         if not _normalized(op):
             return ()
         return NORM_EPS_DOMINANCE, NORMALIZED_STREAM_TRANSPORT

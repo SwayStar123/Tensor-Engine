@@ -5,7 +5,7 @@ import math
 from typing import Literal, get_args
 
 from .. import provenance
-from ..assumptions import Stated, Unverifiable
+from ..assumptions import UNCORRELATED_TERMS, Stated, Unverifiable
 from ..capture import averaged
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal, UnsupportedMeasurementError
 from ..exponents import ONE, is_mono
@@ -34,8 +34,8 @@ INDEPENDENT_POSITIONS = Stated(
     "zero-mean, and no upstream op mixes positions. Other entries are read coherent: exact for a mean of such data, an "
     "upper bound otherwise. Checked at init at the base build on the sampled rows of a reduction read orthogonal: "
     "its positions' correlations across independent seeds stay within their sign-flip null "
-    "(`validate.uncorrelated_terms`)",
-    consequence=("equicorrelated_sum", "obl_position_reduce_orthogonal"), check="uncorrelated_terms",
+    "(`premise_checks.uncorrelated_terms`)",
+    consequence=("equicorrelated_sum", "obl_position_reduce_orthogonal"), check=UNCORRELATED_TERMS,
     remainder=TRAINED_POSITIONS)
 
 

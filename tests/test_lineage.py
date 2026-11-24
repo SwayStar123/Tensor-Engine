@@ -28,8 +28,8 @@ from tests.cached import cache
 from tests.known_misses import listed
 from tests.slope_null import expected_miss
 
-# the checked statement and its remainder, stated beside it
-COORDINATES = [UNCORRELATED_COORDINATES.name, UNCORRELATED_COORDINATES.remainder.name]
+# the checked statement (its remainder is placed beside it where a derivation reports it, `assumptions.beside`)
+COORDINATES = [UNCORRELATED_COORDINATES.name]
 
 
 VOCAB = 4096

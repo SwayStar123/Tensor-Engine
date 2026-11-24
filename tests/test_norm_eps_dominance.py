@@ -1,6 +1,6 @@
-"""`validate.norm_eps_dominance` checks `assumptions.NORM_EPS_DOMINANCE` at init: it confirms the default epsilons, it
-refutes exactly where an epsilon passes the smallest row moment the null runs measure (the claim's eps <= ms), on every
-kind of op stating it, and it leaves unmeasured what it cannot read."""
+"""`premise_checks.norm_eps_dominance` checks `assumptions.NORM_EPS_DOMINANCE` at init: it confirms the default
+epsilons, it refutes exactly where an epsilon passes the smallest row moment the null runs measure (the claim's
+eps <= ms), on every kind of op stating it, and it leaves unmeasured what it cannot read."""
 from dataclasses import dataclass
 
 import pytest
@@ -18,7 +18,9 @@ from tensor_engine.primitives import PRIMITIVES, depth_read, of
 from tensor_engine.primitives.base import Primitive
 from tensor_engine.primitives.depth_read import ATTNRES_BASE, attnres_graph
 from tensor_engine.torch_model import GraphModel, Shape
-from tensor_engine.validate import ShippedModel, UserModule, CheckReading, _ModuleRecorder, norm_eps_dominance
+from tensor_engine.premise_checks import norm_eps_dominance
+from tensor_engine.validate import ShippedModel, UserModule, CheckReading, _ModuleRecorder
+from tests.premise_fixtures import shipped
 
 SEEDS = 3
 TRANSFORMER = {"vocab": 64, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 86}
@@ -40,7 +42,7 @@ def test_every_primitive_with_an_eps_moment_executes_its_statistic():
 
 def _shipped(graph, base, depth=None, **kwargs):
     """``graph`` derived with inits independent of depth (a depth factor sits in a derived multiplier), executed."""
-    return ShippedModel(derive_for(graph, ADAM, init_independent_of=("depth",)), ADAM, base, depth, **kwargs)
+    return shipped(graph, base, depth, init_independent_of=("depth",), **kwargs)
 
 
 def _stating(d, kind):

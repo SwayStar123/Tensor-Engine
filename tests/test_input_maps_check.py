@@ -1,7 +1,7 @@
 """A parameter read through a value-changing map executes at its traced constant (`Param.constant`): the shipped model
-agrees with the module on its stored value, forward, gradient and first step. `validate.regular_parameter_map` reads
-the maps exactly at init on the base build: it confirms a regular map on the module and the shipped model and refutes a
-graph whose recorded constant is where the map is flat."""
+agrees with the module on its stored value, forward, gradient and first step. `premise_checks.regular_parameter_map`
+reads the maps exactly at init on the base build: it confirms a regular map on the module and the shipped model and
+refutes a graph whose recorded constant is where the map is flat."""
 import math
 
 import pytest
@@ -12,12 +12,13 @@ from tensor_engine import ADAM, derive_for, parameterize
 from tensor_engine.assumptions import Rung, Unverifiable
 from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import trace
+from tensor_engine.frontend import REGULAR_PARAMETER_MAP
+from tensor_engine.premise_checks import regular_parameter_map
 from tensor_engine.primitives.base import init_start, init_value, mapped_parameter
 from tensor_engine.torch_model import param_groups
 from tensor_engine.torch_optim import EngineOptimizer
-from tensor_engine.validate import ShippedModel, UserModule, regular_parameter_map
+from tensor_engine.validate import ShippedModel, UserModule
 
-MAP = regular_parameter_map.checks[0]
 LR, EPS, BETAS = 1e-2, 1e-8, (0.9, 0.999)
 # (f, the module's init): cos(g - 1) at g = 0 has f' = sin 1, but f' = 0 at one, a gain's base constant
 MAPS = {"cos(g - 1)": (lambda g: torch.cos(g - 1), 0.0), "1 + g": (lambda g: 1 + g, 0.0),
@@ -92,7 +93,8 @@ def test_the_shipped_model_agrees_with_the_module(f, init):
 
 def test_the_checked_part_carries_its_check_and_its_remainder():
     module, _ = mapped(lambda g: 1 + g, 0.0)
-    stated = next(s for s in module.derivation.stated if s.name == MAP)
+    assert regular_parameter_map.check == REGULAR_PARAMETER_MAP
+    stated = next(s for s in module.derivation.stated if s.check == REGULAR_PARAMETER_MAP)
     assert stated.rung is Rung.CHECKABLE and stated.remainder.unverifiable is Unverifiable.TRAINING
     assert stated.remainder in module.derivation.stated
 
@@ -118,6 +120,6 @@ def test_a_map_flat_at_its_traced_constant_is_refused():
 
 def test_a_graph_without_a_value_changing_map_reads_nothing():
     module, _ = mapped(lambda g: g, 1.0)
-    assert MAP not in {s.name for s in module.derivation.stated}
+    assert REGULAR_PARAMETER_MAP not in {s.check for s in module.derivation.stated}
     found = regular_parameter_map(module)
     assert not found.margins and not found.unmeasured

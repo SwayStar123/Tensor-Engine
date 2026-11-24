@@ -37,7 +37,8 @@ import math
 import numpy as np
 from dataclasses import dataclass
 
-from .assumptions import ATTAINED_STEP_MAGNITUDE, NOMINAL_SHAPE_RMS, ExactRank, Stated, Structure, Unverifiable
+from .assumptions import (ATTAINED_STEP_MAGNITUDE, NOMINAL_SHAPE_RMS, Check, ExactRank, Stated, Structure,
+                          Unverifiable)
 from .calculus import (FULL_RANK_GRADIENT, MOMENTUM, RANK_ONE_GRADIENT, SHARED_DAMPING, Chain, Elementwise,
                        MemoryClass, Momentum, OneUseDirection, Orthogonal, RowBlocks, SecondMoment, Transform, Wrapper,
                        _checked_rank, _entails_attainment, _inner, _linear_map, read_rank, scaled_l2)
@@ -70,7 +71,7 @@ DENSE_RANK_ONE_FACTOR = Stated(
     "at init on the base build, a rank-one gradient a b^T's factor along the last-normalised side (b for "
     "side=\"in\", a for \"out\") has no entry at its rounding, and no entry of the other factor is at most tau x its "
     "mean magnitude (zeroed rows).",
-    consequence=("balanced_rank_one_sign",), gradient_rank=True, check="dense_rank_one_factor",
+    consequence=("balanced_rank_one_sign",), gradient_rank=True, check=Check("dense_rank_one_factor"),
     remainder=DENSE_RANK_ONE_FACTOR_BEYOND_SAMPLE)
 
 CLIP_AS_MULTIPLIER = Stated(

@@ -35,7 +35,7 @@ from typing import TYPE_CHECKING, Callable
 import numpy as np
 
 from .assumptions import (ATTAINED_STEP_MAGNITUDE, BALANCED_EXPOSURE, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,
-                          ROUTED_SELECTION, Choice, ExactRank, Monotonicity, Stated, Structure, Unverifiable, beside)
+                          ROUTED_SELECTION, Check, Choice, ExactRank, Monotonicity, Stated, Structure, Unverifiable)
 from .capture import Law
 from .crossover import BaseCount, Crossover
 from .claims import (ADAM_DAMPING, ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE,
@@ -259,7 +259,7 @@ class Optimizer:
         reading = self.rank_reading(param, geometry)
         if reading is not None and reading.rank == "one":     # read off the declared counts: stated by the reading
             assumptions = tuple(s for s in assumptions if s != RANK_ONE_GRADIENT)
-        return beside(tuple(dict.fromkeys(assumptions)))
+        return tuple(dict.fromkeys(assumptions))
 
     def lr(self, r: ParamResult, alpha: Mono) -> Mono:
         raise NotImplementedError
@@ -1076,7 +1076,7 @@ BLOCK_SECOND_MOMENT = Stated(
     "second-moment blocks are dense",
     "at init on the base build, every coordinate of each Adam-mini block's gradient (of the columns a lookup's ids "
     "reach) is nonzero beyond its rounding at some seed.",
-    check="block_second_moment", remainder=BLOCK_SECOND_MOMENT_BEYOND_SAMPLE)
+    check=Check("block_second_moment"), remainder=BLOCK_SECOND_MOMENT_BEYOND_SAMPLE)
 
 
 class SecondMoment(Choice):
@@ -1589,7 +1589,7 @@ FULL_RANK_GRADIENT = Stated(
     "full_rank_gradient",
     "at init on the base build, wherever a gradient's distinct input rows per step reach both fans, its singular "
     "values above their rounding number min(fan_in, fan_out).", gradient_rank=True, counted_rank=True,
-    check="full_rank_gradient", remainder=FULL_RANK_GRADIENT_BEYOND_SAMPLE)
+    check=Check("full_rank_gradient"), remainder=FULL_RANK_GRADIENT_BEYOND_SAMPLE)
 CAPPED_RANK_GRADIENT_BEYOND_SAMPLE = Stated(
     "capped_rank_gradient beyond the sample",
     "Each step's gradient reaches its counted rank min(R, b_in, b_out) (a declared `ExactRank`: r) at every size and "
@@ -1599,7 +1599,8 @@ CAPPED_RANK_GRADIENT = Stated(
     "capped_rank_gradient",
     "at init on the base build, each gradient's singular values above their rounding number min(T, fan_in, fan_out), "
     "T its distinct input rows per step: it reaches every counted rank the executed counts allow.",
-    gradient_rank=True, counted_rank=True, check="capped_rank_gradient", remainder=CAPPED_RANK_GRADIENT_BEYOND_SAMPLE)
+    gradient_rank=True, counted_rank=True, check=Check("capped_rank_gradient"),
+    remainder=CAPPED_RANK_GRADIENT_BEYOND_SAMPLE)
 RANK_ONE_GRADIENT_BEYOND_SAMPLE = Stated(
     "rank_one_gradient beyond the sample",
     "Every step's gradient has rank one, as for a single outer-product term or terms sharing a one-dimensional span.",
@@ -1607,7 +1608,7 @@ RANK_ONE_GRADIENT_BEYOND_SAMPLE = Stated(
 RANK_ONE_GRADIENT = Stated(
     "rank_one_gradient",
     "at init on the base build, each gradient's second singular value is at its rounding floor.",
-    gradient_rank=True, counted_rank=True, check="rank_one_gradient", remainder=RANK_ONE_GRADIENT_BEYOND_SAMPLE)
+    gradient_rank=True, counted_rank=True, check=Check("rank_one_gradient"), remainder=RANK_ONE_GRADIENT_BEYOND_SAMPLE)
 
 
 def flat_rank_premise(cap) -> Stated | None:
@@ -2090,7 +2091,8 @@ DAMPING_ABOVE_ROUNDOFF = Stated(
     "A rotated step (SOAP) normalises each rotated coordinate, so roundoff left off the gradient's own diagonal is "
     "made O(1) wherever it exceeds eps: after the first executed step at the base build, every off-diagonal rotated "
     "gradient entry in the executed eigenbases (in their working dtype) is at most eps.",
-    gradient_rank=True, rank_floor=True, check="damping_above_roundoff", remainder=DAMPING_ABOVE_ROUNDOFF_BEYOND_SAMPLE)
+    gradient_rank=True, rank_floor=True, check=Check("damping_above_roundoff"),
+    remainder=DAMPING_ABOVE_ROUNDOFF_BEYOND_SAMPLE)
 
 
 class Momentum(Choice):

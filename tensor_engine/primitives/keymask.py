@@ -118,7 +118,7 @@ class Keymask(Primitive):
 
     assumes = (SELECTION_FIXED, BALANCED_EXPOSURE)
 
-    def own_stated(self, op, assumptions=None):
+    def stated(self, op, assumptions=None):
         return self.assumes if op.attrs["mode"] == "topk" else ()     # both are about the top-k selection
 
     def post_solve_premises(self, op, d, readers):

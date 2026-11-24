@@ -1,5 +1,5 @@
-"""`validate.uncorrelated_terms` checks the init orthogonality of a sum's terms at the base build: its null fires at
-most at its level, the default models stating it confirm on declared data, members drawn alike refute exactly their
+"""`premise_checks.uncorrelated_terms` checks the init orthogonality of a sum's terms at the base build: its null fires
+at most at its level, the default models stating it confirm on declared data, members drawn alike refute exactly their
 route, and what it cannot read is unmeasured."""
 import math
 
@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from tensor_engine import ADAM, Graph, derive_for
-from tensor_engine.assumptions import CHECKS, Rung
+from tensor_engine.assumptions import UNCORRELATED_TERMS, Rung
 from tensor_engine.primitives import of
 from tensor_engine.primitives.depth_push import UNCORRELATED
 from tensor_engine.primitives.depth_read import ATTNRES_BASE, attnres_graph
@@ -15,7 +15,9 @@ from tensor_engine.primitives.mix import ORTHOGONAL_TERMS
 from tensor_engine.primitives.position_reduce import INDEPENDENT_POSITIONS
 from tensor_engine.primitives.route import MOE_BASE, UNCORRELATED_MEMBERS, moe_block
 from tensor_engine.primitives.shortconv import TAP_INDEPENDENCE, conformance_graph as shortconv_graph
-from tensor_engine.validate import ERROR_RATE, NO_COPY, ShippedModel, _term_sites, term_p_value, uncorrelated_terms
+from tensor_engine.premise_checks import CHECKS, _term_sites, term_p_value, uncorrelated_terms
+from tensor_engine.validate import ERROR_RATE, NO_COPY, ShippedModel
+from tests.premise_fixtures import shipped
 
 TRIALS = 200
 CALIBRATION_TRIALS = 60
@@ -38,18 +40,16 @@ DEFAULTS = {"route": (moe_block, dict(MOE_BASE), {}), "shortconv": (shortconv_gr
 
 def _shipped(kind, declared=True):
     build, base, depth = DEFAULTS[kind]
-    return ShippedModel(derive_for(build(), ADAM), ADAM, base, depth, inputs_are_data=declared)
+    return shipped(build(), base, depth, inputs_are_data=declared)
 
 
 def test_each_statement_is_checked_and_its_remainder_stated_beside_it():
     stated = (UNCORRELATED, UNCORRELATED_MEMBERS, TAP_INDEPENDENCE, ORTHOGONAL_TERMS, INDEPENDENT_POSITIONS)
-    assert CHECKS["uncorrelated_terms"] == tuple(s.name for s in stated)
+    assert CHECKS[UNCORRELATED_TERMS] is uncorrelated_terms
     for s in stated:
-        assert s.rung is Rung.CHECKABLE and s.remainder.rung is Rung.STATED
+        assert s.check == UNCORRELATED_TERMS and s.rung is Rung.CHECKABLE and s.remainder.rung is Rung.STATED
     d = derive_for(moe_block(), ADAM)
-    (routed,) = (op for op in d.graph.ops if op.output.name == "routed")
-    names = [s.name for s in of(routed).stated(routed, d.assumptions)]
-    assert names.index(UNCORRELATED_MEMBERS.remainder.name) == names.index(UNCORRELATED_MEMBERS.name) + 1
+    assert d.stated[d.stated.index(UNCORRELATED_MEMBERS) + 1] == UNCORRELATED_MEMBERS.remainder
 
 
 def test_the_null_fires_at_most_at_the_level():

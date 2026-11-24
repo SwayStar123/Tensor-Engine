@@ -43,7 +43,7 @@ from .. import provenance, rulelang, rules
 from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, COEFFICIENT_GRADIENT_INDEPENDENCE, EXPERT_CONTRAST,
                            JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, RESONANT_BASE_CONSTANTS, ROUTE_CROSSING,
                            ROUTE_MARGIN, ROUTED_SELECTION, ROUTER_MAXIMALITY, ROUTER_OWN_DESCENT, SUMMED_ROUTER_UPDATE,
-                           FIXED_COUNT_ROUTER_UPDATE, RESCALED_ROUTED_UPDATE, TWO_SCALE_SELECTION,
+                           FIXED_COUNT_ROUTER_UPDATE, RESCALED_ROUTED_UPDATE, TWO_SCALE_SELECTION, UNCORRELATED_TERMS,
                            UNSPLIT_ROUTED_UPDATE, UNSPLIT_ROUTER_UPDATE, Decided, Decision, GradientScale, JointLaw,
                            NotDerived, Stated, Structure, Unverifiable)
 from ..capture import Law, averaged
@@ -299,8 +299,8 @@ UNCORRELATED_MEMBERS = Stated(
     "selection and the weights depend on the router only), claims.ROUTE_FORWARD's hypothesis; members that share "
     "weights, or outputs correlated with their scores (in training), add more coherently. Checked at init at the base "
     "build on the sampled rows: the routed terms' correlations across independent seeds stay within their sign-flip "
-    "null (`validate.uncorrelated_terms`)",
-    consequence=("route_forward", "route_flip"), check="uncorrelated_terms",
+    "null (`premise_checks.uncorrelated_terms`)",
+    consequence=("route_forward", "route_flip"), check=UNCORRELATED_TERMS,
     remainder=UNCORRELATED_MEMBERS_BEYOND_SAMPLE)
 
 UNCORRELATED_OWN_CHANGES = Stated(
@@ -465,7 +465,7 @@ class Route(Primitive):
             "vanishing margin's ties (p34 Theorem 8, not formalised)"),)
         return (BOUNDARY_AVOIDANCE, TWO_SCALE_SELECTION) + replaced
 
-    def own_stated(self, op, assumptions=None):
+    def stated(self, op, assumptions=None):
         # the weights' change splits on member-private values at the init reading (`WEIGHTS`)
         split = _weights_split(op, assumptions)
         flips = _flips(op, assumptions)         # the flip term (`FLIP`): its upper side rests on these, `decided`

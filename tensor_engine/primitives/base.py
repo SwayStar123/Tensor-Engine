@@ -67,7 +67,7 @@ from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..param_geometry import sequence_uses
 from ..rulelang import semantics
 from ..assumptions import (BATCH_COUPLED_STATISTICS, KEY_COUNT_SCORE_RATE, LOADED_TABLE_ENTRIES, SHIFTED_ZEROS,
-                           TRAINED_GAIN_READING, Assumptions, Coherence, Decided, GradientScale, Stated, beside)
+                           TRAINED_GAIN_READING, Assumptions, Coherence, Decided, GradientScale, Stated)
 from ..capture import Law
 from ..claims.core import PROBABILITY_WEIGHTS, Claim
 from ..exponents import ONE, Mono, Scale, is_mono, mono_max, mono_min
@@ -319,7 +319,7 @@ def rescaled(op: Op, degrees: Mapping, ties: tuple = (), stated: Mapping | None 
     present = slots(op)
     pins = tuple({s: Fraction(1)} for s in present if s not in degrees)
     return Rescaling({s: Fraction(a) for s, a in degrees.items() if s in present}, pins + tuple(ties),
-                     {s: beside(found) for s, found in (stated or {}).items()})
+                     {s: tuple(found) for s, found in (stated or {}).items()})
 
 
 @dataclass(frozen=True)
@@ -497,13 +497,8 @@ class Primitive:
         """Reject an op whose concrete feature dimensions violate its execution contract."""
 
     def stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
-        """The assumptions this op's rules make (reported by `Derivation.stated`): `own_stated`, each with its
-        remainder beside it (`assumptions.beside`)."""
-        return beside(self.own_stated(op, assumptions))
-
-    def own_stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
-        """``assumes`` and `coupled_examples`, or fewer or more when they depend on the op's attributes (a variant of
-        the kind), and `count_rate_stated`."""
+        """The assumptions this op's rules make (reported by `Derivation.stated`): ``assumes`` and `coupled_examples`,
+        or fewer or more when they depend on the op's attributes (a variant of the kind), and `count_rate_stated`."""
         return self.assumes + coupled_examples(op) + count_rate_stated(op)
 
     def decided(self, op: Op, assumptions=None) -> tuple[Decided, ...]:
@@ -526,8 +521,8 @@ class Primitive:
         return None
 
     def eps_statistic(self, op: Op, xs: list, w, ctx) -> tuple | None:
-        """`eps_moment` executed (`validate.norm_eps_dominance`): (per entry of each statistic, the quantity the op adds
-        its fixed epsilon to, in float64 from its executed inputs ``xs`` as recorded and used parameter ``w``; that
+        """`eps_moment` executed (`premise_checks.norm_eps_dominance`): (per entry of each statistic, the quantity the op
+        adds its fixed epsilon to, in float64 from its executed inputs ``xs`` as recorded and used parameter ``w``; that
         epsilon at ``ctx``; the rounding floor at or below which a statistic is a zero one, per entry or 0.0), None
         where `eps_moment` is. On a user's module ``w`` and ``ctx`` are None (the traced epsilon); a statistic that
         needs ``w`` then raises `errors.UnsupportedMeasurementError`."""
@@ -578,7 +573,7 @@ class Primitive:
 
     def group_entries(self, op: Op, graph) -> tuple[Reduction, int] | None:
         """(the reduction whose fixed group of undeclared extent this op's backward reads as holding at least the int
-        entries, `assumptions.FIXED_NORM_GROUP_ENTRIES`; `validate.fixed_norm_group_entries` counts them as
+        entries, `assumptions.FIXED_NORM_GROUP_ENTRIES`; `premise_checks.fixed_norm_group_entries` counts them as
         executed), None: it reads no such group."""
         return None
 
@@ -724,8 +719,8 @@ class Primitive:
 
     def summed_terms(self, op: Op) -> tuple[int | str, tuple[int, ...]] | None:
         """Where the sum its init reading takes as pairwise orthogonal terms executes them
-        (`validate.uncorrelated_terms`): (slot, axes), one term per entry of the executed ``axes`` (from the end) of
-        ``slot``: an input index or `PARAM` the output is linear in (a term: the output from that entry alone), or
+        (`premise_checks.uncorrelated_terms`): (slot, axes), one term per entry of the executed ``axes`` (from the end)
+        of ``slot``: an input index or `PARAM` the output is linear in (a term: the output from that entry alone), or
         `OUTPUT` (the terms side by side). Default: None, no such sum."""
         return None
 

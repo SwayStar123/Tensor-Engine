@@ -1,17 +1,19 @@
-"""`validate.uniform_ids` checks `assumptions.UNIFORM_IDS` on declared data: its collision test fires on uniform ids at
-the level, a Zipf law refutes exactly the lookups reading it, on the shipped model and on a user's module, and ids
-not declared data are unmeasured."""
+"""`premise_checks.uniform_ids` checks `assumptions.UNIFORM_IDS` on declared data: its collision test fires on uniform
+ids at the level, a Zipf law refutes exactly the lookups reading it, on the shipped model and on a user's module, and
+ids not declared data are unmeasured."""
 import math
 
 import numpy as np
 import torch
 from torch import nn
 
-from tensor_engine import ADAM, derive, derive_for, parameterize
+from tensor_engine import ADAM, derive, parameterize
 from tensor_engine.assumptions import UNIFORM_IDS, DataLaw, Rung
 from tensor_engine.frontend import trace
 from tensor_engine.model_zoo import models as M
-from tensor_engine.validate import ERROR_RATE, ShippedModel, UserModule, collision_p_value, uniform_ids
+from tensor_engine.premise_checks import CHECKS, collision_p_value, uniform_ids
+from tensor_engine.validate import ERROR_RATE, UserModule
+from tests.premise_fixtures import shipped
 from tests.derivation_grid import BASE
 
 TRIALS = 1000
@@ -24,7 +26,7 @@ def _zipf_law(size: int) -> np.ndarray:
 
 
 def test_the_assumption_is_checked_by_this_function():
-    assert UNIFORM_IDS.rung is Rung.CHECKABLE and uniform_ids.checks == (UNIFORM_IDS.name,)
+    assert UNIFORM_IDS.rung is Rung.CHECKABLE and CHECKS[UNIFORM_IDS.check] is uniform_ids
 
 
 def test_the_collision_test_fires_on_uniform_ids_at_the_level():
@@ -42,7 +44,7 @@ def test_the_collision_test_fires_on_skewed_ids():
 
 
 def _shipped(data=None, declared=True):
-    return ShippedModel(derive_for(M.transformer(), ADAM), ADAM, BASE, {}, data=data, inputs_are_data=declared)
+    return shipped(M.transformer(), BASE, {}, data=data, inputs_are_data=declared)
 
 
 def test_declared_uniform_tokens_confirm_and_a_zipf_law_refutes_the_lookup():
