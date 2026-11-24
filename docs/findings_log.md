@@ -42,16 +42,18 @@ Executed (`validate.measure` on `attnres_graph`, Adam, gradients at init, 24 see
 gradients, `read_out` then the in-block range):
 - 2-8 blocks, d_model 32 (the conformance case): +0.15 ± 0.04; -0.32 to -0.80.
 - 2-64 blocks, three held-out seed sets: -0.10; -0.86 to -1.06. #350's +1/2 and -1/2 fail all five rows there.
-- d_model 128, local slope 64 -> 128 blocks: -0.42 ± 0.04; -1.32 to -1.38. The two terms (2 N / L + 1, nothing
-  fitted) give -0.37; -1.37.
-- d_model 32, local slope 64 -> 128 blocks: -0.04 ± 0.06; -1.13 to -1.20. The two terms give -0.21; -1.21: the
-  in-block rows agree, `read_out` disagrees, 0.17 above (open, todo O7b).
-- Conformance rows against those finite-depth predictions (three seed sets): `read_mlp0` +0.05, `read_mlp1` +0.03,
-  `read_out` +0.10 / -0.02 / +0.04, `read_attn1` +0.19, `read_attn0` +0.31 ± 0.06 (were +0.26, +0.33, +0.11, +0.38,
-  +0.50 with equal block weights; the 1/N correction alone moved nothing). The attention reads' consumer gradients
-  are up to 3x the recursion's at block 0 (todo O7b): the case's depth `Miss` stays for them and the block rows, and
-  the fuzz band stays calibrated without its two runs. Every bend is declared as its row's offset; `validate.stale`
-  asks only an offset beyond the allowance to be seen.
+- d_model 128, local slope 64 -> 128 blocks: -0.42 ± 0.04; -1.32 to -1.38. The finite-depth predictions
+  (`state_direction_bends` at those depths plus the exponent, nothing fitted) give -0.33; -1.35 to -1.37.
+- d_model 32, local slope 64 -> 128 blocks (n past N, where `key_share` holds): -0.04 ± 0.06; -1.13 to -1.20. The
+  predictions give -0.18; -1.21 to -1.23: the in-block rows agree, `read_out` sits 0.14 above (open, todo O7b: not
+  the keys' moment, exact there).
+- Conformance rows against the finite-depth predictions: `read_mlp0` +0.05, `read_mlp1` +0.03, `read_out` +0.10
+  (three seed sets: +0.10 / -0.02 / +0.04), `read_attn1` +0.19, `read_attn0` +0.31 ± 0.06 (were +0.26, +0.33, +0.11,
+  +0.38, +0.50 with equal block weights; the exact keys' moment moved none by 0.01). The attention reads' consumer
+  gradients are up to 3x the recursion's at block 0 (todo O7b): the case's depth `Miss` stays for `read_attn0` and
+  `read_attn1` and the block rows, and the fuzz band stays calibrated without its two runs. The bends are derived
+  offsets (`Deviation.derived`, premise `STATE_DIRECTION`): valid only where the run states it, not asked to be seen;
+  every other deviation still must be (`validate.stale`).
 
 ## 2026-11-19 — V4.1's own step on mHC's projection is UnitRMS, which declares no row-block share
 

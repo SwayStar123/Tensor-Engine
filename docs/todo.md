@@ -135,8 +135,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     leaves every documented deviation out whole: judge one with a derived offset around engine + offset at the run's
     ratios (the cases' deviations built for given ratios), which needs the AttnRes attention reads' consumer gradients
     derived first (an attention branch's backward gain and its positions' dependent gradients: `query_moments` reads
-    the forward gain, up to 3x low at block 0; `read_out` at width 32, 64 -> 128 blocks, sits 0.17 above); executed and open (findings 2026-11-23): a query of a
-    read the loss sees is measured at the earliest block (flat) but derived at the representative's n; under Muon
+    the forward gain, up to 3x low at block 0; `read_out` at width 32, 64 -> 128 blocks, sits 0.14 above, the keys'
+    moment exact there); executed and open (findings 2026-11-23): a query of a read the loss sees is measured at the earliest block (flat) but derived at the representative's n; under Muon
     block 0's read changes drift above L^-1 with depth (-0.55 by 64 blocks); random queries' forward reads
     measure L^-1/2 for L^-1 across the graph; depth-tied writes' queries are bounded, not exact (the rule cannot
     see the stream's tying).
