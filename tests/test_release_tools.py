@@ -1479,6 +1479,10 @@ def test_gates_2_3_and_2_4_fail_naming_the_reason_when_delta_or_the_seed_count_i
     assert "llama has no tolerance" in summary
     with pytest.raises(ValueError, match="llama has no tolerance"):
         sweep.generate("small", "T", "target", tmp_path / "runs")    # and no target phase
+    for row in analyze.load_runs(tmp_path):    # so no target runs: still no input the verdict waits for
+        if row["stage"] == "T" and row["arch"] == "llama":
+            shutil.rmtree(row["path"])
+    assert [_gate_status("2", tmp_path, f"2.{i}") for i in (3, 4)] == ["FAIL", "FAIL"]
 
 
 def test_gates_2_3_and_2_4_wait_for_the_p_runs_of_delta_and_the_seed_count(tmp_path, planted):
@@ -2071,9 +2075,10 @@ def test_the_gate_table_is_closed():
 
 
 def test_collect_writes_no_verdict_whose_inputs_are_incomplete(tmp_path, planted, monkeypatch):
-    """Walk the table on a complete Stage 2 fixture (its pending input cleared): withholding each run set in turn turns
-    exactly the gates reading it MISSING, naming it; the others keep their verdicts. With the pending input back, 2.1
-    reads MISSING whatever its regret says."""
+    """Walk the table on a complete Stage 2 fixture (its pending input cleared): withholding each declared run set in
+    turn turns exactly the gates declaring it MISSING, naming it; the others keep their verdicts (2.5 is MISSING
+    throughout: the fixture has no L, D or X runs). With the pending input back, 2.1 reads MISSING whatever its regret
+    says. Each run set's own function is tested on real runs beside its gate (e.g. 2.3 / 2.4's seeds and grids)."""
     planted(tmp_path, _stage2_fixture)
     cleared = {number: dataclasses.replace(gate, pending=None) for number, gate in gates.GATES.items()}
     monkeypatch.setattr(gates, "GATES", cleared)

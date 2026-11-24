@@ -222,8 +222,11 @@ def _data_order(runs):
     return "PASS" if valid else "FAIL"
 
 
-def _parity(parity_rows, reference):
-    """Gate 2.2: the parity run's test loss below the GPT-2 reference, on the same number of test tokens."""
+def _parity(parity_rows, path):
+    """Gate 2.2: the parity run's test loss below the GPT-2 reference (``path``), on the same number of test tokens."""
+    if not parity_rows or not path.exists():
+        return "MISSING", ""
+    reference = json.loads(path.read_text())
     if len(parity_rows) != 1:
         return "FAIL", f"; {len(parity_rows)} parity runs"
     tests = [e for e in _log(parity_rows[0]) if e.get("kind") == "eval" and e.get("split") == "test"]
@@ -244,15 +247,14 @@ def _combine(statuses, bad):
 
 def _target_gates(runs, variant):
     """Gates 2.3 and 2.4 as ((status, detail), (status, detail)): the paired tests at each architecture's Δ and seed
-    count n, on seeds 2..n + 1; 2.3 needs the Engine not worse than tuned SP and, in `sweep.RETUNED_VARIANTS`, the
-    retuned Engine. An architecture
-    whose P data leave Δ or n undetermined, or a target arm with two runs of one seed, fails both; one still missing P
-    runs for them, or a compared arm's seeds, is missing."""
+    count n, on seeds 2..n + 1; 2.3 needs the Engine not worse than each of `gates.references`. An architecture whose
+    P data leave Δ or n undetermined, or a target arm with two runs of one seed, fails both; one still missing P runs
+    for them, or a compared arm's seeds, is missing (the notes `_stage2` keeps beside the table's MISSING)."""
     try:
         targets = {arch: analyze.target_losses(runs, arch) for arch in ("llama", "deepseek")}
     except ValueError as error:
         return ("FAIL", f"; {error}"), ("FAIL", f"; {error}")
-    references = [("tuned SP", "tuned sp")] + [("retuned Engine", "retuned engine")] * (variant in sweep.RETUNED_VARIANTS)
+    references = gates.references(variant)
     no_baseline = any(gates.no_baseline(runs, arch, label) for arch in targets for _, label in references)    # FAIL
     transfer, beta = [], []
     details = {"transfer": [], "beta": []}
@@ -392,7 +394,7 @@ def _stage2(runs, root, variant):
     targets = _target_gates(runs, variant)
     deciders = {
         "2.1": lambda: _gate21(runs),
-        "2.2": lambda: _parity(parity_rows, json.loads(reference.read_text())),
+        "2.2": lambda: _parity(parity_rows, reference),
         "2.3": lambda: targets[0],
         "2.4": lambda: targets[1],
         "2.5": lambda: ("PASS" if gates.landscapes(runs)[1] and not duplicate else "FAIL", ""),
@@ -401,7 +403,7 @@ def _stage2(runs, root, variant):
     for number, gate in gates.GATES.items():
         title, criterion = CRITERIA[number]
         if reasons := gates.missing(gate, runs, root, variant):
-            detail = (deciders[number]()[1] if number != "2.2" else "") + "".join(f"; waiting: {r}" for r in reasons)
+            detail = deciders[number]()[1] + "".join(f"; waiting: {r}" for r in reasons)
             rows.append((f"{number} {title}", criterion + detail, "MISSING"))
         else:
             status, detail = deciders[number]()

@@ -33,7 +33,8 @@ class Gate:
 class Stage:
     collect: str                      # `collect --stage` that writes its gates
     decides: tuple[str, ...]          # gates its runs feed
-    requires: tuple[str, ...] = ()    # gates of an earlier stage that must have passed
+    after: str | None = None          # the variant whose stage's summary holds ``requires``
+    requires: tuple[str, ...] = ()    # gates of that stage that must have passed
     approval: str | None = None       # a file under RELEASE_ROOT the user creates to approve the launch
 
 
@@ -43,19 +44,27 @@ STEP_PENDING = ("gate 2.1's step-conformance executor (the change across updates
 GATES = {gate.number: gate for gate in (
     Gate("2.1", ("p-tolerance", "w-regret"), pending=STEP_PENDING),
     Gate("2.2", ("parity",)),
-    Gate("2.3", ("p-design", "t-grids", "t-compared")),
-    Gate("2.4", ("p-design", "t-compared"), accepts_flag=True),
+    Gate("2.3", ("p-design", "t-grids", "t-references")),
+    Gate("2.4", ("p-design", "t-beta"), accepts_flag=True),
     Gate("2.5", ("landscapes",)),
 )}
 STAGE_GATES = tuple(GATES)
 STAGES = {
     "small": Stage("2", STAGE_GATES),
-    "medium": Stage("3", STAGE_GATES, requires=STAGE_GATES, approval="GO_MEDIUM"),
+    "medium": Stage("3", STAGE_GATES, after="small", requires=STAGE_GATES, approval="GO_MEDIUM"),
 }
 
 
+def references(variant):
+    """Gate 2.3's tuned comparators in ``variant`` as (name, `analyze.target_losses` label): tuned SP, and the
+    retuned Engine where it runs (`sweep.RETUNED_VARIANTS`)."""
+    retuned = [("retuned Engine", "retuned engine")] if variant in sweep.RETUNED_VARIANTS else []
+    return [("tuned SP", "tuned sp"), *retuned]
+
+
 def _designs(runs):
-    """(per architecture `analyze.arch_design`, the first reason one is pending)."""
+    """(per architecture `analyze.arch_design` where determined, the first reason one is pending); an undetermined
+    architecture is absent: its target gates fail, so its target runs are no input."""
     designs, waiting = {}, None
     for arch in ARCHS:
         try:
@@ -104,10 +113,12 @@ def _target_rows(runs, arch):
 def _grids(runs, root, variant):
     """Every registered seed-1 point of each tuned target grid reported (`analyze.grid_best`): an unreported point
     could still win."""
-    labels = [label for label in analyze.TARGET_GRIDS if label == "tuned sp" or variant in sweep.RETUNED_VARIANTS]
-    for arch in ARCHS:
+    designs, waiting = _designs(runs)
+    if waiting:
+        return waiting
+    for arch in designs:
         rows = _target_rows(runs, arch)
-        for label in labels:
+        for _, label in references(variant):
             grid = [row for row in rows if row["seed"] == 1 and analyze.target_arm(row) == analyze.TARGET_GRIDS[label]]
             if analyze.grid_best(grid) is None:
                 return f"{arch} target {label} grid: {len({row['log2_lr'] for row in grid})} of " \
@@ -115,16 +126,21 @@ def _grids(runs, root, variant):
     return None
 
 
-def _compared(runs, root, variant):
-    """Seeds 2..n + 1 of every compared target arm."""
+def _compared(labels):
+    """The run set of seeds 2..n + 1 of the Engine and of each target arm ``labels(variant)`` names."""
+    def complete(runs, root, variant):
+        return _seeds(runs, ["engine", *labels(variant)])
+    return complete
+
+
+def _seeds(runs, labels):
     designs, waiting = _designs(runs)
     if waiting:
         return waiting
-    labels = ["engine", "tuned sp", "beta control"] + ["retuned engine"] * (variant in sweep.RETUNED_VARIANTS)
     for arch, design in designs.items():
         try:
             arms = analyze.target_losses(runs, arch)
-        except ValueError as error:    # a duplicate seed: the verdict fails it
+        except ValueError:    # a duplicate seed: the verdict fails it
             return None
         for label in labels:
             if analyze.compared_seeds(arms.get(label, {}), design["seeds"]) is None and not no_baseline(runs, arch, label):
@@ -238,7 +254,8 @@ RUN_SETS = {
     "parity": _parity,
     "p-design": _design,
     "t-grids": _grids,
-    "t-compared": _compared,
+    "t-references": _compared(lambda variant: [label for _, label in references(variant)]),
+    "t-beta": _compared(lambda variant: ["beta control"]),
     "landscapes": lambda runs, root, variant: landscapes(runs)[0],
 }
 """What each input needs, as (runs, root, variant) -> the reason it is incomplete, or None."""
@@ -263,9 +280,7 @@ def launch(variant, root):
     approval file absent, or a gate it decides with an input not built."""
     stage, root = STAGES[variant], Path(root)
     if stage.requires:
-        earlier = {STAGES[other].collect for other, item in STAGES.items() if set(stage.requires) <= set(item.decides)
-                   and other != variant}
-        source = min(earlier)
+        source = STAGES[stage.after].collect
         statuses, path = _summary_statuses(root, source)
         if statuses is None:
             return f"Stage {stage.collect} requires {path}"

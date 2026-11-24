@@ -510,6 +510,7 @@ def main(argv=None):
     p.add_argument("--variant", choices=sweep.PROTOCOL["variants"], required=True)
     p.add_argument("--bench", action="store_true")
     a = p.parse_args(argv)
+    from . import gates    # the gate table imports this module
     rows = [row for row in load_runs(a.root) if sweep.in_variant(a.variant, row)]
     out = Path(a.root) / "analysis" / a.variant
     out.mkdir(parents=True, exist_ok=True)
@@ -563,8 +564,7 @@ def main(argv=None):
         delta, count = design["delta"], design["seeds"]
         target_lines.append(f"- {design_line(arch, design, a.variant)}.")
         engine = compared_seeds(arms["engine"], count)
-        retuned = [("retuned Engine", "retuned engine")] * (a.variant in sweep.RETUNED_VARIANTS)
-        for name, label in [("tuned SP", "tuned sp"), *retuned, ("β control", "beta control")]:
+        for name, label in [*gates.references(a.variant), ("β control", "beta control")]:
             reference = compared_seeds(arms[label], count)
             report = paired_report(engine, reference, delta) if engine and reference else "missing"
             target_lines.append(f"- {arch} Engine vs {name}, seeds 2..{count + 1}: {report}.")
