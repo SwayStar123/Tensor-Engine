@@ -389,7 +389,7 @@ def infeasibility_witness(rows: Sequence[Row], n: int,
     equations.append(({r: adjusted(rows[r], fixed) for r in support}, Fraction(-1)))
     repaired = solve_exact(equations, support)
     if repaired is None or any(value < 0 for value in repaired.values()):
-        if balanced:        # only a proposal on rows HiGHS finds feasible: no witness, as HiGHS said
+        if balanced:        # only a proposal on rows HiGHS finds feasible: no witness found
             raise FeasibleRows("the rows are feasible (in floats; no exact witness on the proposal)")
         raise Inexact("could not repair an infeasibility witness")
     return {r: value for r, value in repaired.items() if value}

@@ -482,8 +482,8 @@ class Claim:
     def _fill(self, template: str) -> str:
         values = {f"c{i}_{name}": lean_real(coef) for i, term in enumerate(self.terms) for name, coef in term}
         values.update({f"k_{name}": lean_real(v) for name, v in self.constants})
-        values.update({f"t{i}": lean_real(c) for i, c in enumerate(self.term_constants or ())
-                       if not isinstance(c, Enclosure)})      # an enclosure is no Lean value
+        values.update({f"t{i}": None if isinstance(c, Enclosure) else lean_real(c)    # an enclosure: no Lean value
+                       for i, c in enumerate(self.term_constants or ())})
         naturals = ((name, Fraction(v)) for name, v in self.constants)
         values.update({f"n_{name}": str(v.numerator) for name, v in naturals if v.denominator == 1 and v >= 0})
 
@@ -491,6 +491,8 @@ class Claim:
             key = match.group(1)
             if key not in values:
                 raise KeyError(f"claim {self.name}: no value for placeholder {{{key}}}")
+            if values[key] is None:
+                raise ValueError(f"claim {self.name}: {{{key}}} is an enclosed irrational, which Lean is not given")
             return values[key]
         return _PLACEHOLDER.sub(sub, template)
 
