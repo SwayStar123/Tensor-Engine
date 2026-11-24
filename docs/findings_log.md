@@ -16,6 +16,10 @@ steps, seed blocks 0 / 8 / 16):
 - `uncorrelated selected members` was never refuted on a route: the reach tool reported a multi-assumption check's
   verdict for each of its assumptions (fixed: `validate.reading_of`). Routes confirm (margins 7-157) but one init block
   on bytes (0.3): a type-I error, since per-expert sign flips of `W_down` leave the init law invariant (null 0/60).
+- `regular map of a constant parameter` (zoo planted case) was an engine bug: `GraphModel`, `LimitModel` and a unit
+  gauge's module init held a value-mapped parameter at its rule's factor (1), not its traced constant c, so f, f' and
+  the constants read through `init_value` sat at f(1); exponents unaffected (CLIP `logit_scale` c = 2.66, hdit
+  `attn.scale` c = 10, (1 + g) gains at 0). Executors now hold c times the factor (`Graph.fixed_inits`: name -> c).
 - `norm eps dominance` on GDN / KDA (delta-rule output norms, eps moment exponent 0): #427 removes it from all 420 /
   441 rows with no coefficient change; the rows rest on #427's unchecked floored-divisor attainment statements, whose
   low row tail (min m / eps to 0, mean ~2000) is #427's open item.

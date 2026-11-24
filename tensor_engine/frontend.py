@@ -281,6 +281,10 @@ class ParameterMap:
     axes: tuple[int | None, ...] = field(default=(), repr=False)
     constant: float | None = field(default=None, repr=False)    # a value-changing map's traced source constant
 
+    def __post_init__(self):
+        if self.value_changing and self.constant is None:
+            raise ValueError("a value-changing parameter map holds its traced source constant")
+
 
 # the remainder of a traced value-changing parameter map's premise (`_Builder`'s parameter maps)
 REGULAR_MAP_ALONG_STEPS = Stated(
