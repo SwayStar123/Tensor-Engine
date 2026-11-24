@@ -32,8 +32,8 @@ VIT_DEAD = ("dead", (K_BIAS,), cancelled("layer 0: all of it, layer 1: all of it
 # the key third of n24 (queries, keys, values of width 8), which the real-model test below perturbs
 TIMM_DEAD = ("dead", (QKV_BIAS,), cancelled("layer 0: n24 [8-15], layer 1: n24 [8-15]",
                                             "scaled_dot_product_attention_probs"))
-GROUP_SCORES = ("group_scores: top-k dispatch from topk: the sum over each token's selected members is not of rows "
-                "weighted by the top-k values")
+DEEPSEEK_ATTENTION = ("unsupported op new_empty at key_states in module L['self'].model.model.layers.0.self_attn "
+                      "(DeepseekV3Attention)")
 SD3 = ("view: reshape changes the features of a tensor whose positions come from a conv or flatten (a recorded physical "
        "layout ['batch', 'pos', 'feat']); splitting its features needs a redistribution rule")
 
@@ -93,6 +93,16 @@ RAW_EXPERTS = [MARGIN, ("fading", (*EXPERTS, ROUTER, MOE_LAYER + "post_attention
 ROUTE_PLACEMENT = ("gauge", (MOE_LAYER + "mlp.experts.down_proj",))
 ROUTED_GAUGES = [*MOE_GAUGES[:2], ROUTE_PLACEMENT, MOE_GAUGES[2]]
 NORMALIZED_EXPERTS = [MARGIN, ("starved", (*EXPERTS, ROUTER)), HELD_ROUTER, *ROUTED_GAUGES, *QK_NORM_GAUGES]
+# GLM-4-MoE (DeepSeek-V3's router): the shared expert's up_proj reads the norm the router reads and its down_proj
+# writes the stream, joining the attention's, the stream's and the routed experts' rescalings into one finding. Its
+# selection on scores + a balancing buffer reads the margin at the scores (`route.SELECTION_BIAS`): no margin finding
+GLM_GAUGES = [MOE_GAUGES[0], ("gauge", (MOE + "embed_tokens.weight", *(MOE_LAYER + p for p in (
+    "input_layernorm.weight", "mlp.experts.down_proj", "mlp.experts.gate_up_proj", "mlp.gate.weight",
+    *(f"mlp.shared_experts.{p}_proj.weight" for p in ("down", "gate", "up")), "post_attention_layernorm.weight",
+    *(f"self_attn.{p}_proj.weight" for p in "koqv"))))), ROUTE_PLACEMENT]
+# sigmoid weights are Theta(1) each whatever N, renormalised (~ 1 / k) or raw: the routed write does not fade; their
+# gradient reaches the selected members' logits only, so the router starves with the experts either way
+GLM_EXPERTS = [("starved", (*EXPERTS, ROUTER)), HELD_ROUTER, *GLM_GAUGES]
 EXPECTED = {
     "hf_llama": LLAMA_GAUGES,
     "hf_vit": [VIT_DEAD, *VIT_GAUGES],
@@ -115,8 +125,10 @@ EXPECTED = {
     "hf_qwen3_moe_normalized_experts": NORMALIZED_EXPERTS,
     "hf_olmoe_experts": [OLMOE_PADDING, *RAW_EXPERTS],
     "hf_olmoe_normalized_experts": [OLMOE_PADDING, *NORMALIZED_EXPERTS],
-    "hf_deepseek_v3": GROUP_SCORES,
-    "hf_glm4_moe": GROUP_SCORES,
+    "hf_deepseek_v3": DEEPSEEK_ATTENTION,
+    "hf_glm4_moe": GLM_GAUGES,
+    "hf_glm4_moe_experts": GLM_EXPERTS,
+    "hf_glm4_moe_raw_experts": GLM_EXPERTS,
     "sd3_cropped_table": SD3,
     "sd3_sincos_table": SD3,
 }
