@@ -1097,7 +1097,12 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
         elif quantity in CLASS_QUANTITIES:
             m = mono_max([d.delta[t.name] for t in graph.loss_inputs if d.delta.get(t.name) is not None])
         elif quantity == "own":
-            m = own_change(derived, name, axis, [op.output.name for op in param_uses(graph, name)])
+            try:
+                m = own_change(derived, name, axis, [op.output.name for op in param_uses(graph, name)])
+            except UNSOLVED as error:
+                checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), undetermined=(
+                    f"its own change's derived exponent does not evaluate: {type(error).__name__}: {error}")))
+                continue
         elif quantity == "init":
             m = d.scales[name].sigma
         else:
@@ -1138,28 +1143,29 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
 OWN_SUPPRESSION = 8
 
 
-def reading(d: Derivation, scales: Mapping) -> Derivation | None:
+def reading(d: Derivation, scales: Mapping) -> Derivation:
     """``d``'s rows with ``scales`` in place of its own, its propagation and grown starts re-derived at them, read in its
-    zero set with top-k selections held (as `held_reading`); None where that evaluation does not settle."""
+    zero set with top-k selections held (as `held_reading`)."""
     assumptions = replace(d.assumptions, propagation=None, grown_starts=None,
                           held_selection=d.assumptions.held_selection or any(map(reselects, d.graph.ops)))
-    try:
-        with scoped(zero_set(d)):
-            return evaluate(d.graph, scales, assumptions, d.evaluated_factors)
-    except REFUSALS:
-        return None
+    with scoped(zero_set(d)):
+        return evaluate(d.graph, scales, assumptions, d.evaluated_factors)
+
+
+# how a reading at other scales fails (`reading`): a refusal, or the LP not solving at those scales
+UNSOLVED = (*REFUSALS, ValueError)
 
 
 def own_change(d: Derivation, name: str, axis: str, uses, scales: Mapping | None = None):
     """The derived change of parameter ``name``'s use outputs ``uses`` from its own step alone (its update times its
     input): every other class's step and grown part put `OWN_SUPPRESSION` powers of ``axis`` below its own (``scales``,
-    default the derivation's), so no change reaches its inputs. None where it has none."""
+    default the derivation's), so no change reaches its inputs. None where it has none; `UNSOLVED` where it fails."""
     scales = d.scales if scales is None else scales
     low = Mono.of(**{axis: -OWN_SUPPRESSION})
     e = reading(d, {other: s if other == name else replace(s, **{
         part: None if getattr(s, part) is None else getattr(s, part) + low for part in ("mu", "grown")})
         for other, s in scales.items()})
-    return None if e is None else mono_max([e.delta[t] for t in uses if e.delta.get(t) is not None])
+    return mono_max([e.delta[t] for t in uses if e.delta.get(t) is not None])
 
 
 def engine_slope(m, axis, ratios) -> float:

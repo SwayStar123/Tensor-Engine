@@ -325,6 +325,18 @@ def test_an_undersized_lr_masked_on_its_use_fails_its_own_change():
     assert cell.status is Outcome.FAILED and "own     fc2.weight" in cell.reason, cell
 
 
+def test_a_shifted_reading_that_does_not_evaluate_credits_nothing_and_says_so(monkeypatch):
+    """Where the derivation does not evaluate with the coefficient moved (`validate.UNSOLVED`), its use-output checks
+    identify nothing: fc1's init is read by its forward and its executed init only, so it is consistent, with why."""
+    import tensor_engine.coverage as coverage_module
+
+    def unsolved(d, scales):
+        raise ValueError("could not reconstruct exact primal point")
+    monkeypatch.setattr(coverage_module, "reading", unsolved)
+    cell = _mlp_cells()["fc1.weight"]["init_std"]["width"]
+    assert cell.status is Outcome.CONSISTENT and "does not evaluate (ValueError" in cell.reason, cell
+
+
 def test_eps_is_never_more_than_consistent_even_with_a_wrong_law(monkeypatch):
     """SOAP's eps law with an exponent planted wrong (n^1) emits a wrong eps that the law-consistency check passes:
     no eps cell may claim more than consistent."""

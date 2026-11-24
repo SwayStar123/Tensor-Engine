@@ -16,7 +16,7 @@ from .parameterization import COEFFICIENTS
 from .sde import Undetermined
 from .verification import Outcome
 from .validate import (DEPARTURE, ERROR_RATE, POWER, SMALL_SIZES, Finding, ModuleConformance, _structural_zeros,
-                       engine_slope, n_tests, own_change, param_uses, reading)
+                       UNSOLVED, engine_slope, n_tests, own_change, param_uses, reading)
 
 # coefficient -> the quantities that read it: on a use's output (`ON_USES`) or on the parameter (the rest)
 READS = {"init_std": ("forward", "init"), "multiplier": ("forward", "init", "own", "param"),
@@ -73,6 +73,7 @@ class _Shifts:
     def __init__(self, derivation, axis: str, ratios):
         self.d, self.axis, self.ratios = derivation, axis, ratios
         self.memo = {}
+        self.unread = {}        # (parameter, coefficient) -> why a reading with it moved does not evaluate
 
     def _scales(self, param: str, coefficient: str | None, direction: int):
         if coefficient is None:
@@ -86,8 +87,12 @@ class _Shifts:
         key = (param, coefficient, direction, quantity if quantity == "own" else None)
         if key not in self.memo:
             scales = self._scales(param, coefficient, direction)
-            self.memo[key] = (own_change(self.d, param, self.axis, [op.output.name for op in param_uses(
-                self.d.graph, param)], scales) if quantity == "own" else reading(self.d, scales))
+            try:
+                self.memo[key] = (own_change(self.d, param, self.axis, [op.output.name for op in param_uses(
+                    self.d.graph, param)], scales) if quantity == "own" else reading(self.d, scales))
+            except UNSOLVED as error:
+                self.memo[key] = None
+                self.unread[param, coefficient] = f"{type(error).__name__}: {error}"
         found = self.memo[key]
         m = found if quantity == "own" else None if found is None else getattr(found, quantity).get(name)
         return None if m is None else engine_slope(m, self.axis, self.ratios)
@@ -126,7 +131,9 @@ def _cell(param: str, coefficient: str, keys, by_key: Mapping, level: float, why
             continue
         sides = identified(c, shifts.moved(param, coefficient, k[0], k[1]))
         if not sides:
-            read.append(f"{k[0]} {k[1]} does not move with it")
+            why = shifts.unread.get((param, coefficient)) or shifts.unread.get((param, None))     # moved or not
+            read.append(f"{k[0]} {k[1]}: " + (f"its reading with it moved does not evaluate ({why})" if why
+                                                else "does not move with it"))
             continue
         identifying.append(outcomes[k])
         if outcomes[k] in (Outcome.PASSED, Outcome.BOUNDED):
