@@ -286,3 +286,35 @@ def test_a_log_bound_is_at_most_one_exactly():
             view = (mp.log(rows), mp.log(cols))
             span = max(bound(ball, balls[0], view, view) for ball in balls)
             assert solves(uses, rows, cols) == (span > mp.mpf(10) ** -40), (kinds, rows, cols)
+
+
+def test_a_sum_of_deterministic_parts_is_deterministic():
+    """Master: deterministic parts of RMS 0.67, 1.32, 1.49, one with an explicit (zero) covariance, summed to mean
+    0.9999999999999999 and a covariance of 2.2e-16, so `fluctuation` read -2.25e15 for a deterministic sum."""
+    from tensor_engine.along import Along, fluctuation, summed
+    rng = random.Random(9)
+    for _ in range(500):
+        size = rng.randint(1, 4)
+        parts = [(Along(rng.choice((1.0, -1.0)), rng.choice((None, np.zeros((size, size))))), rng.uniform(0.01, 3))
+                 for _ in range(rng.randint(2, 5))]
+        exact = sum(Fraction(a.mean) * Fraction(r) for a, r in parts)
+        if exact == 0:
+            continue
+        found = summed(parts, size)
+        assert found.mean == (1.0 if exact > 0 else -1.0) and not np.any(found.fluctuation_cov(size)), parts
+        assert fluctuation(0.5, found.mean) == 1.0
+
+
+def test_a_summand_is_oblique_exactly_where_its_cross_term_is_nonzero():
+    """Master: parts (mean 0.5, RMS 2) and (mean 1e-17, RMS 1) read the first summand as not oblique ((1 + 1e-17) - 1
+    rounds to 0); the cross term m_i r_i sum_{j != i} m_j r_j is decided exactly."""
+    from tensor_engine.along import Along, summand_cosines
+    rng = random.Random(10)
+    for _ in range(1000):
+        parts = [(Along(rng.choice((0.0, 0.5, 1e-17, -0.5, rng.uniform(-1, 1)))), rng.choice((1.0, 2.0, rng.random())))
+                 for _ in range(rng.randint(2, 4))]
+        shares = [Fraction(a.mean) * Fraction(r) for a, r in parts]
+        if sum(s != 0 for s in shares) <= 1:
+            continue
+        found = summand_cosines(parts)
+        assert [oblique for _, oblique in found] == [s * (sum(shares) - s) != 0 for s in shares], parts

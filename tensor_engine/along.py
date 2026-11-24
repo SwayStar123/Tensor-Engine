@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
+from fractions import Fraction
 
 import numpy as np
 
@@ -120,6 +121,8 @@ def summed(parts: list[tuple[Along | None, float]], size: int) -> Along | None:
     if all(a.cov is None for a, _ in parts):
         total = sum_rms(parts)
         return Along(mean / total if total > 0 else 0.0)
+    if mean != 0 and all(abs(m) == 1 and (a.cov is None or not a.cov.any()) for m, (a, _) in zip(means, parts)):
+        return Along(math.copysign(1.0, mean), np.zeros((size, size)))     # deterministic parts: so is the sum
     second = sum(r * r * a.second(size) for a, r in parts) + (mean ** 2 - sum((m * r) ** 2 for m, (_, r) in zip(
         means, parts)))
     return of_second(second, mean)[1]
@@ -143,14 +146,15 @@ def summand_cosines(parts: list[tuple[Along | None, float]]) -> list[tuple[float
         return [(r * r / ms if ms > 0 else 0.0, False) for _, r in parts]
     if None in means:
         return [(None, False)] * len(parts)
-    total = sum(m * r for m, (_, r) in zip(means, parts))
+    shares = [Fraction(m) * Fraction(r) for m, (_, r) in zip(means, parts)]     # exact: a cross term's zero decides
+    total = sum(shares)
     ms = sum_rms(parts) ** 2
     out = []
-    for m, (_, r) in zip(means, parts):
-        cross = m * r * (total - m * r)
+    for share, (_, r) in zip(shares, parts):
+        cross = float(share * (total - share))
         cosine = (r * r + cross) ** 2 / (r * r * ms) if r > 0 and ms > 0 else 0.0
         if cosine > 1.0 + 1e-9:         # Cauchy-Schwarz: a correlation of independent summands with their sum
             raise FirstStepRefused(f"a summand's squared cosine with its sum is {cosine:.6g} > 1: the summands' "
                                    "derived moments are inconsistent")
-        out.append((min(cosine, 1.0), cross != 0.0))
+        out.append((min(cosine, 1.0), share * (total - share) != 0))
     return out
