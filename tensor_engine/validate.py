@@ -2020,6 +2020,8 @@ class UserModule:
             with torch.set_grad_enabled(backward):
                 recorder.run(*inputs)
             if backward:
+                if unlocated := sorted(set(self.traced.loss_roles) - set(self._base_positions)):
+                    return f"no loss located on the module: its loss nodes {unlocated} are not in the executed trace"
                 roles_at = {self._base_positions[node]: roles for node, roles in self.traced.loss_roles.items()}
                 try:
                     loss = recorder.loss(roles_at)
