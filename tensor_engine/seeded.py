@@ -60,8 +60,8 @@ def momentum_log_growth(log_growth: float, beta: float, decay: float = 0.0) -> f
     if discriminant < 0:                # beta > 0 here (beta = 0 gives (x - decay + 1)^2)
         modulus = Fraction(beta) * (1 - Fraction(decay))
         return certified.nearest(lambda a: a.mul(a.value(Fraction(1, 2)), a.ln(modulus)))
-    if d == 0:                          # z - 1 = max(y, 0), rational
-        return certified.nearest(lambda a: a.log1p(a.value(max(y, Fraction(0)))))
+    if d == 0:                          # z - 1 = max(y, 0), rational; 0 exactly where y <= 0
+        return 0.0 if y <= 0 else certified.nearest(lambda a: a.log1p(a.value(y)))
     return certified.nearest(lambda a: a.log1p(a.mul(a.value(Fraction(1, 2)), a.add(a.value(y), a.sqrt(
         a.value(discriminant))))))
 

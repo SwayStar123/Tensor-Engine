@@ -2878,12 +2878,12 @@ def _lexicographic_solve(rows, variables: list[Var], order: list[Var], axis: str
         previous = i
         status = highs_status(model)
         if status == highspy.HighsModelStatus.kUnbounded:
-            try:
-                _, ray = recession(exact_rows, len(variables), fixed_indices, {i: Fraction(1)})
+            try:        # the status exactly; the hint (the moved variables, a split's order only) is HiGHS's ray
+                recession(exact_rows, len(variables), fixed_indices, {i: Fraction(1)})
             except ValueError as error:
                 raise _undecided(axis, v, "unbounded", error) from error
-            raise Unbounded(f"{v} is unbounded: it does not affect any constrained tensor",
-                            frozenset(u for u, d in zip(variables, ray) if d), axis=axis)
+            raise Unbounded(f"{v} is unbounded: it does not affect any constrained tensor", _ray(model, variables),
+                            axis=axis)
         if status != highspy.HighsModelStatus.kOptimal:
             name = model.modelStatusToString(status)
             _certify_infeasible(exact_rows, len(variables), requested_pins, axis, v, name)
@@ -2936,6 +2936,16 @@ def _lexicographic_solve(rows, variables: list[Var], order: list[Var], axis: str
             raise CertificateValidationError(f"[{axis}] invalid solve certificate: {'; '.join(problems)}")
         certificates.append(certificate)
     return solution
+
+
+def _ray(model: highspy.Highs, variables: list[Var]) -> frozenset:
+    """The variables moved by a direction along which the objective is unbounded (solved again without presolve, which
+    HiGHS needs to return a ray): a hint ordering an exhaustive split, decided nothing by."""
+    model.setOptionValue("presolve", "off")
+    model.run()
+    model.setOptionValue("presolve", "choose")
+    _, has_ray, ray = model.getPrimalRay()
+    return frozenset(v for v, x in zip(variables, ray) if abs(x) > 1e-9) if has_ray else frozenset()
 
 
 def _undecided(axis, v, status: str, error: Exception) -> CertificateValidationError:

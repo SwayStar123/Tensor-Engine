@@ -86,7 +86,7 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
         if on_run_clock and not rule.one_minus_beta1 == rule.one_minus_beta2 == H:     # c_i fixed only on B/D
             raise DerivationError(f"{name}: its rule's moving-beta step bound ({clock[0].reason}) needs both beta "
                                   f"clocks on the run's step clock {H}, got {beta_factors}")
-        if on_run_clock and any(step.exceeds(Fraction(1, 2)) for step in steps):     # `adam_horizon_bound`: c_i h <= 1/2
+        if on_run_clock and any(step.exceeds(Fraction(1, 2)) for step in steps):    # `adam_horizon_bound`: c_i h <= 1/2
             raise DerivationError(f"{name}: its rule's moving-beta step bound ({clock[0].reason}) needs rendered betas "
                                   f">= 1/2, got {betas}")
         group["betas"] = betas

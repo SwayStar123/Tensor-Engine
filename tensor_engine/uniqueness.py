@@ -167,8 +167,9 @@ class UniquenessReport:
 
 @dataclass
 class Unproved:
-    """A bound that does not hold: an exact point of S beating it."""
+    """A bound that does not hold: an exact point of S beating it, and HiGHS's (``near``, a witness's proposal)."""
     point: list[Fraction]
+    near: list[float]
 
 
 def _exact_dual(rows: list[Row], fixed, form, multipliers) -> dict[int, Fraction] | None:
@@ -250,7 +251,7 @@ class Space:
                     for k, alternatives in enumerate(self.cert.disjunctions) if k not in done]
         violated = [v for v in violated if v[0] > 0]
         if not violated:
-            return Unproved(point)
+            return Unproved(point, list(map(float, point)) if result.x is None else list(result.x))
         k = max(violated)[2]
         children = []
         for alternative in self.cert.disjunctions[k]:
@@ -365,6 +366,19 @@ def _direction(space: Space, pivots: list[int], p: int, reads: list[int]) -> lis
 
 # ----- the analysis ------------------------------------------------------------------------------------
 
+def _witness(space: Space, unproved: Unproved, fixed_extra) -> list[Fraction]:
+    """An exact point of S (the rows and one alternative of each disjunction) agreeing with x* on the pins and
+    ``fixed_extra``: HiGHS's point with small denominators (`lp.rational`) completed exactly, else the exact one."""
+    cert = space.cert
+    near = {i: rational(unproved.near[i]) for i in set(cert.order) - set(fixed_extra)}
+    try:
+        fixed = {**space.fixed(fixed_extra), **near}
+        chosen = sc._carriers(space.rows, space.n, fixed, cert.disjunctions)
+        return sc._complete_point(space.rows + chosen, space.n, fixed)
+    except ValueError:
+        return unproved.point
+
+
 def analyse(call: sc.LexSolve, cert: sc.Certificate | None = None) -> SolveUniqueness:
     """Order independence up to gauge, choices and face bounds of one lexicographic solve (``cert``: its LP
     certificate)."""
@@ -442,8 +456,8 @@ def _tradeoff(space: Space, call: sc.LexSolve, pivots: list[int], p: int,
             break
     else:
         raise ValueError(f"{names[p]} is a choice but nothing rises when it is lowered")
-    point = outcome.point
-    if not point[p] < x[p]:
+    point = _witness(space, outcome, others)
+    if not point[p] < x[p] or not point[v] > x[v]:
         raise ValueError(f"no exact witness for the choice at {names[p]}")
     change = {names[t]: point[t] - x[t] for t in cert.order}
     pending = tuple(solve.Desideratum(d.family, tuple(alt + sc._shift(call, level) for alt in d.alternatives), d.why)

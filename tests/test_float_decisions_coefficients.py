@@ -216,3 +216,13 @@ def test_a_built_size_rounds_exactly():
         assert certified.floor_ceil([(ratio, Fraction(1, q)), (Fraction(base), Fraction(1))]) == (
             floor, floor if floor == target else floor + 1)
     assert Mono.of(width=Fraction(1, 3)).count({"width": Fraction(343, 8)}, 1) == 4
+
+
+def test_exact_zeros_and_large_values_are_decided():
+    """Review: a value exactly 0 through irrational factors (1 - 2^(1/2) 2^(-1/2)) and integer rounding far past 2^53
+    are decided, not refused or looped through."""
+    assert certified.one_minus([(Fraction(2), Fraction(1, 2)), (Fraction(2), Fraction(-1, 2))]) == 0.0
+    assert certified.nearest_integer([(Fraction(10 ** 30), Fraction(1))]) == 10 ** 30
+    assert certified.floor_ceil([(Fraction(10 ** 40), Fraction(1, 3))]) == (21544346900318, 21544346900319)
+    big = [(Fraction(10 ** 60 + 1), Fraction(1, 2))]
+    assert certified.nearest_integer(big) == 10 ** 30 and certified.floor_ceil(big) == (10 ** 30, 10 ** 30 + 1)

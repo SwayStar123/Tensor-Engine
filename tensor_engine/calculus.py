@@ -1995,9 +1995,9 @@ LAG_WINDOW = 64     # the steps whose amplitudes `memoryless` reads
 
 
 def memoryless(transform: Transform, uses: float) -> bool | None:
-    """Whether sup_t L_t = 1 (`lag_bounds`): L_t is a sum of squares from lag 0 on, so it is 1 at every step iff the
-    amplitudes of steps 1 to `LAG_WINDOW` (exact rationals of the floats) are zero past the first lag and its square
-    is a_0(1)^2; None where the response is not derived or a_0(1) is 0."""
+    """Whether L_t = 1 (`lag_bounds`) at steps 1 to `LAG_WINDOW`, read as sup_t L_t = 1 (a filter's memory shows in its
+    first lags): L_t is a sum of squares from lag 0 on, so it is 1 iff its amplitudes (exact rationals of the floats)
+    are zero past the first lag and its square is a_0(1)^2; None where the response is not derived or a_0(1) is 0."""
     first = transform.lag_response(1, uses)
     if first is None or first[0] == 0:
         return None

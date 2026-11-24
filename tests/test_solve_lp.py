@@ -943,11 +943,22 @@ def test_a_conflict_of_pins_alone_is_minimal():
 
 
 def _broken_witness(monkeypatch):
+    """Rows whose infeasibility is certified (exactly, when it is raised) but whose conflict search fails."""
+    def broken(*args):
+        raise ValueError("could not construct an infeasibility witness")
+
+    monkeypatch.setattr(solve, "_minimal_conflict", broken)
+    return _rows([({A: 1}, -1), ({A: -1}, -1)])
+
+
+def test_an_infeasible_status_without_an_exact_witness_is_undecided(monkeypatch):
+    """HiGHS's Infeasible is acted on only with an exact Farkas witness: without one the status is undecided."""
     def broken(*args):
         raise ValueError("could not construct an infeasibility witness")
 
     monkeypatch.setattr(solve, "infeasibility_witness", broken)
-    return _rows([({A: 1}, -1), ({A: -1}, -1)])
+    with pytest.raises(solve.CertificateValidationError, match="HiGHS reports Infeasible, but no exact certificate"):
+        solve._solve_axis(_rows([({A: 1}, -1), ({A: -1}, -1)]), [A], [A], "width", {})
 
 
 UNCERTIFIED = "conflict is not certified: could not construct"
@@ -1065,8 +1076,10 @@ def test_a_failed_exact_reconstruction_of_a_feasible_lp_is_a_certificate_error(m
         raise ValueError("reconstructed primal point is infeasible")
 
     monkeypatch.setattr(solve, "rational_point", broken)
-    with pytest.raises(solve.CertificateValidationError, match="certificate primal"):
-        _certifying(lambda: solve._solve_axis(rows, [A], [], "width", {}))
+    for solved in (lambda: solve._solve_axis(rows, [A], [], "width", {}),
+                   lambda: _certifying(lambda: solve._solve_axis(rows, [A], [], "width", {}))):
+        with pytest.raises(solve.CertificateValidationError, match="the exact bounds are not attained"):
+            solved()          # attainment is shown exactly in every mode, not only when certifying
 
 
 def test_a_parameterless_growing_sum_has_no_stable_parameterization():

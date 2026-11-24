@@ -231,6 +231,16 @@ def directed(value: Callable[[Arithmetic], Interval], up: bool,
 Term = tuple[Fraction, Fraction]      # (x, g): the factor x^g, x > 0
 
 
+def _memoised(f):
+    """``f`` cached on its terms (as a tuple): coefficients and crossovers repeat across parameters and calls."""
+    cached = functools.lru_cache(maxsize=1 << 16)(f)
+
+    @functools.wraps(f)
+    def call(terms, *args):
+        return cached(tuple(terms), *args)
+    return call
+
+
 def _product_log(terms: list[Term]) -> Callable[[Arithmetic], Interval]:
     def log(a: Arithmetic) -> Interval:
         total = a.value(Fraction(0))
@@ -251,19 +261,25 @@ def _exact_product(terms: list[Term]) -> Fraction | None:
     return out
 
 
+def _nearest_float(x: Fraction) -> float:
+    try:
+        return float(x)
+    except OverflowError:
+        raise ValueError("the value exceeds the float range") from None
+
+
+@_memoised
 def product(terms: list[Term]) -> float:
     """prod x^g (x > 0, rational g) rounded once: exactly (Python's rational-to-float division is correctly rounded)
     where every factor is rational, else `rounded` with a midpoint tie decided by `product_is_one`; ValueError past
     the float range or where undecided. Domain: at most TERMS factors, x of at most OPERAND_BITS bits, g's numerator
     and denominator at most 2^EXPONENT_BITS, |log2 of the product| at most SPAN_BITS."""
     if (exact := _exact_product(terms)) is not None:
-        try:
-            return float(exact)
-        except OverflowError:
-            raise ValueError("the value exceeds the float range") from None
+        return _nearest_float(exact)
     return rounded(_product_log(terms), lambda m: product_is_one([*terms, (m, Fraction(-1))]))
 
 
+@_memoised
 def bound(terms: list[Term], up: bool) -> float:
     """prod x^g rounded up or toward 0 (`directed`), exact where the value is a float; inf past the float range
     (domain: `product`). Comparisons of a float with it are then exact: no float lies between the value and it."""
@@ -281,42 +297,47 @@ def times(x: float | Fraction, terms: list[Term]) -> float:
     return value if x > 0 else -value
 
 
-def nearest_integer(terms: list[Term]) -> int:
-    """prod x^g rounded to the nearest integer (half-even), decided exactly: the float's rounding, moved while the
-    value lies past one of its half-integers (`sign_of_log`; domain: `product`)."""
-    def side(half: Fraction) -> int:        # the sign of value - half
-        return 1 if half <= 0 else sign_of_log([*terms, (half, Fraction(-1))])
-    n = round(product(terms))
-    while True:
-        if (low := side(n - Fraction(1, 2))) < 0 or low == 0 and n % 2:
-            n -= 1
-        elif (high := side(n + Fraction(1, 2))) > 0 or high == 0 and n % 2:
-            n += 1
+def _floor(terms: list[Term]) -> int:
+    """The largest integer at most prod x^g: exact where the factors are rational, else bisected between the ends of
+    the value's first interval by `sign_of_log` (domain: `product`)."""
+    if (exact := _exact_product(terms)) is not None:
+        return math.floor(exact)
+    low, high = _arithmetic(START).exp(_product_log(terms)(_arithmetic(START)))
+    below, above = math.floor(low) - 1, math.floor(high) + 1       # value >= below (or below < 1), value < above
+    while above - below > 1:
+        middle = (below + above) // 2
+        if middle <= 0 or sign_of_log([*terms, (Fraction(middle), Fraction(-1))]) >= 0:
+            below = middle
         else:
-            return n
+            above = middle
+    return below
+
+
+def nearest_integer(terms: list[Term]) -> int:
+    """prod x^g rounded to the nearest integer, half-even, decided exactly (`_floor`, the half by `sign_of_log`)."""
+    n = _floor(terms)
+    side = sign_of_log([*terms, (n + Fraction(1, 2), Fraction(-1))])
+    return n + 1 if side > 0 or side == 0 and n % 2 else n
 
 
 def floor_ceil(terms: list[Term]) -> tuple[int, int]:
-    """The integers just below and above prod x^g (equal where it is one), decided exactly (`sign_of_log`)."""
-    def side(n: int) -> int:        # the sign of value - n
-        return 1 if n <= 0 else sign_of_log([*terms, (Fraction(n), Fraction(-1))])
-    n = math.floor(product(terms))
-    while side(n) < 0:
-        n -= 1
-    while side(n + 1) >= 0:
-        n += 1
-    return n, n if side(n) == 0 else n + 1
+    """The integers just below and above prod x^g (equal where it is one), decided exactly."""
+    n = _floor(terms)
+    return n, n if n > 0 and sign_of_log([*terms, (Fraction(n), Fraction(-1))]) == 0 else n + 1
 
 
 def one_minus(terms: list[Term]) -> float:
     """1 - prod x^g rounded once (`nearest`; domain: `product`), a midpoint tie decided by `product_is_one`."""
     if (exact := _exact_product(terms)) is not None:
-        return float(1 - exact)
+        return _nearest_float(1 - exact)
+    if product_is_one(terms):       # exactly 0, which intervals cannot round (its two signed zeros differ)
+        return 0.0
     log = _product_log(terms)
     return nearest(lambda a: a.sub(a.value(Fraction(1)), a.exp(log(a))),
                    lambda m: m < 1 and product_is_one([*terms, (1 - m, Fraction(-1))]))
 
 
+@_memoised
 def sign_of_log(terms: list[Term]) -> int:
     """The sign of ln prod x^g: 0 by `product_is_one`, else once the log's interval excludes 0 (domain: `product`);
     ValueError where undecided at CAP digits."""

@@ -99,7 +99,7 @@ def test_dominance_is_exact():
 
 def test_second_moment_atoms_are_decided_exactly():
     """Master: gain 0.12945911622973139 and eps = 7.356716261841702e-23 in fp32 gave eps / flush = 1.0 (not > 1)
-    though eps^2 > tiny / (2 gain) exactly; the onsets' values are correctly rounded (master's float pow is not)."""
+    though eps^2 > tiny / (2 gain) exactly; the onsets are rounded outward once (master's float pow is not)."""
     rng = random.Random(3)
     tiny = FP32.min_subnormal
     statistic = MomentStatistic("v", Mono(), Mono(), Mono(), (1, 1), damped=True)
@@ -119,7 +119,12 @@ def test_second_moment_atoms_are_decided_exactly():
         base = Base(update=1e-3, micro_batches=1, one_minus_beta2=gain, gradient_rms=1e-3, eps=eps)
         got = onsets(e, base, {"width": size}, FP32, 0.5)["eps"]["width"]
         flush = mp.sqrt(mp.mpf(tiny.numerator) / tiny.denominator / (2 * mp.mpf(gain)))
-        assert got == float(mp.mpf(size) * (flush / mp.mpf(eps)) ** (1 / mp.mpf(power.numerator) * power.denominator))
+        onset = mp.mpf(size) * (flush / mp.mpf(eps)) ** (mp.mpf(power.denominator) / power.numerator)
+        nearest = float(onset)      # rounded into where the condition fails: up for a falling value, else down
+        up = power < 0
+        if (mp.mpf(nearest) < onset) == up:
+            nearest = math.nextafter(nearest, math.inf if up else 0)
+        assert got == nearest, (gain, power, eps, size)
     assert flush_gradient(0.12945911622973139, tiny) == float(mp.sqrt(mp.mpf(tiny.numerator) / tiny.denominator
                                                                       / (2 * mp.mpf(0.12945911622973139))))
 
@@ -165,7 +170,7 @@ def test_momentum_log_growth_sign_and_value():
     """Master: momentum_log_growth(1e-17, 0.0) returned 0.0 (exact growth 1e-17 > 0), so escape_steps raised."""
     rng = random.Random(6)
     for _ in range(400):
-        growth = 10.0 ** rng.uniform(-17, -1)
+        growth = rng.choice((10.0 ** rng.uniform(-17, -1), 0.0))      # 0: exactly no growth (review: was refused)
         beta = rng.choice([0.0, 10.0 ** rng.uniform(-17, -1), 1 - 10.0 ** rng.uniform(-9, -1), rng.random()])
         decay = rng.choice([0.0, 10.0 ** rng.uniform(-17, -2)])
         x, e, dec = mp.mpf(math.expm1(growth)), 1 - mp.mpf(beta), mp.mpf(decay)
@@ -183,7 +188,7 @@ def test_gamma_ratio_is_accurate_at_large_and_small_shape():
     """Master: gamma_root_var(1e4, 1e-9) = 103.375 (mpmath 99.99999999999875): the log-gamma difference cancels."""
     rng = random.Random(7)
     for _ in range(300):
-        s = 10.0 ** rng.uniform(-12, 18)
+        s = 10.0 ** rng.uniform(-322, 18)
         exact = mp.exp(mp.loggamma(mp.mpf(s) + mp.mpf(1) / 2) - mp.loggamma(mp.mpf(s))) / mp.sqrt(s)
         assert abs(gamma_ratio(s) / float(exact) - 1) <= 1e-14, s
     for _ in range(100):

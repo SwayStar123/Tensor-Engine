@@ -95,16 +95,19 @@ RATIO_SERIES_FROM = 12.0
 
 def gamma_ratio(s):
     """Gamma(s + 1/2) / (Gamma(s) sqrt(s)) for s > 0 (an array too), to a relative error of 1e-14 below
-    ``RATIO_SERIES_FROM`` (the log-gamma difference's ulp) and 2e-16 from it: the series' next term, a_7 s^-13, is
-    below 1.3e-16 there (a_j in `RATIO_SERIES`); the log-gamma difference cancels all digits at large s."""
-    s = np.maximum(np.asarray(s, dtype=float), 1e-300)
+    ``RATIO_SERIES_FROM`` (Gamma(s + 1/2) / Gamma(s + 1), its log-gamma difference O(1) there, times sqrt(s)) and 2e-16
+    from it: the series' next term, a_7 s^-13, is below 1.3e-16 there (a_j in `RATIO_SERIES`); the log-gamma
+    difference cancels all digits at large s."""
+    s = np.asarray(s, dtype=float)
+    if np.any(s <= 0):
+        raise ValueError("Gamma(s + 1/2) / (Gamma(s) sqrt(s)) needs s > 0")
     series = s >= RATIO_SERIES_FROM
     inverse_square = 1.0 / np.where(series, s, 1.0) ** 2
     odd = sum(a * inverse_square ** (j - 1) for j, a in enumerate(RATIO_SERIES, start=1))
     log_series = odd * np.sqrt(inverse_square)
     small = np.where(series, 1.0, s)
-    direct = gammaln(small + 0.5) - gammaln(small) - 0.5 * np.log(small)
-    out = np.exp(np.where(series, log_series, direct))
+    direct = np.exp(gammaln(small + 0.5) - gammaln(small + 1)) * np.sqrt(small)     # Gamma(s) = Gamma(s + 1) / s
+    out = np.where(series, np.exp(log_series), direct)
     return float(out) if out.ndim == 0 else out
 
 
