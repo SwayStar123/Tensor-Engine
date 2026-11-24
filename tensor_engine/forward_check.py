@@ -269,7 +269,7 @@ def check(forward: TracedForward, target: list[Entry], streams: Mapping[tuple[st
                                                         stream)
         else:
             same = _relative(entry.form, lambda ref: Ref("node", folded[ref.index])) == base.form
-        # read from outside its own stack, a stack is its last block
+        # a read of another stack must be of its last block
         same = same and all((read := target[r].block) is None or read[0] == stack or read == last[read[0]]
                             for r in _reads(entry.form))
         if not same or (entry.op, entry.target, stack) != (base.op, base.target, base.block and base.block[0]):
