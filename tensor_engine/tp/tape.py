@@ -496,7 +496,7 @@ class _Entry:
     reads: bool | str = True    # vjp reads the inputs' values (a linear map's does not; "others": a bilinear's, only the
                                 # other operand's for each input)
     closes: frozenset = frozenset()     # the refusals of the data its vjp closes over (a selection's mask)
-    effects: bool = False       # vjp acts beyond its pulls (a Gaussian matrix's: its update factors, its conditioning)
+    pure: bool = False          # vjp only pulls: no null test (`nulltest.Resolution`'s budget), no other effect
 
 
 def _scale(g: Series) -> float:
@@ -567,7 +567,7 @@ class Tape:
         node.grad_refused |= self.refusal(message)
 
     def record(self, out: Node, inputs: list, vjp, exact: bool = False, reads: bool | str = True,
-               closes: frozenset = frozenset(), effects: bool = False) -> Node:
+               closes: frozenset = frozenset(), pure: bool = False) -> Node:
         """Record ``out``, which reads its inputs' refusals and those raised since the last record (its op's own), and is
         refused if undetermined (`Series.undetermined`)."""
         if out.value.undetermined:
@@ -576,7 +576,7 @@ class Tape:
         out.refused = out.refused.union(self.pending, *(x.refused for x in inputs))
         self.pending.clear()
         if self.recording:
-            self.entries.append(_Entry(out, inputs, vjp, exact, reads, closes, effects))
+            self.entries.append(_Entry(out, inputs, vjp, exact, reads, closes, pure))
         return out
 
     def clear(self) -> None:
@@ -591,10 +591,9 @@ class Tape:
         An undetermined cotangent (`Series.undetermined`) is pulled back as its floor: it refuses the node's own gradient,
         once whole (an unnamed node is named by its consumer), not its inputs'. Each entry is dropped once pulled (with
         its operands' arrays); ``release``: and its output's gradient arrays (`Node.release`), so only leaves
-        (parameters, inputs) keep one. ``unread``: ids of nodes whose cotangent nothing reads; an entry with no effects
-        whose inputs are all among them is not pulled: its refusals still pass on, but the sums it would null-test
-        spend none of the run's budget (`nulltest.Resolution`), and an undetermined cotangent it would pull is not
-        refused."""
+        (parameters, inputs) keep one. ``unread``: ids of nodes whose cotangent nothing reads; a pure entry whose inputs
+        are all among them is not pulled (its refusals still pass on; an undetermined cotangent it would pull into them
+        is not refused): every null test runs as unpruned, in the same epochs."""
         self.unread = unread
         for node, g in seeds:
             node.accept(Pull([(g, None)]))
@@ -612,7 +611,7 @@ class Tape:
                 entry = self.entries.pop()
                 g = entry.out.cotangent()
                 self.pending.clear()
-                pulled = g is not None and g.top is not None and (entry.effects or any(
+                pulled = g is not None and g.top is not None and (not entry.pure or any(
                     x is not None and id(x) not in self.unread for x in entry.inputs))
                 pulls = self._pull(entry, g) if pulled else [None] * len(entry.inputs)
                 if pulled or entry.out.grad_refused:
@@ -681,8 +680,7 @@ class Tape:
             for c, x in zip(copies, inputs):
                 x.grad_refused |= c.grad_refused
             return [Pull([] if c.grad is None else [(c.grad, None)], c.cov, c.rad, c.over, c.split) for c in copies]
-        # the inner pass tracks what each reads, and may apply a Gaussian matrix
-        return self.record(out, inputs, vjp, exact=True, reads=False, effects=True)
+        return self.record(out, inputs, vjp, exact=True, reads=False)    # the inner pass tracks what each reads
 
     def _pull(self, entry: _Entry, g: Series) -> list:
         """The `Pull` per input of ``entry``'s VJP of its cotangent ``g``."""
@@ -758,7 +756,7 @@ class Tape:
             if out.cov is None:
                 return [Pull(plain)]
             return [Pull(plain, out.cov.times(s), out.rad, out.over, out.split)]
-        return self.record(node, [x], vjp, exact=True, reads=False)
+        return self.record(node, [x], vjp, exact=True, reads=False, pure=True)
 
     def linear_map(self, x: Node, fn, axes: tuple, name: str = "", sums: tuple = (), segments: tuple = (),
                    data: tuple = (), selection: Series | None = None) -> Node:
@@ -812,7 +810,8 @@ class Tape:
         def vjp(g: Series):
             back = _linear_vjp(fn, x.zeros(self.dtype))
             return [selected(self._summed_map(self._regrouped(g, inverse), lambda c: back(c)[0], sums, x.axes, x.name))]
-        return self.record(node, [x], vjp, reads=False, closes=closes)
+        # no growing dim summed: no null test
+        return self.record(node, [x], vjp, reads=False, closes=closes, pure=not self._grown(sums))
 
     def _regrouped(self, series: Series, segments: tuple) -> Series:
         if not segments:

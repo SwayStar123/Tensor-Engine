@@ -1,4 +1,5 @@
 """Kappa's first-step estimates, refusal paths, and statistical controls."""
+from collections import Counter
 import math
 from dataclasses import replace
 from fractions import Fraction
@@ -164,10 +165,9 @@ def test_a_replica_row_is_the_same_bytes_with_its_stencil_passes_pruned(monkeypa
 
 @pytest.mark.parametrize("release", [False, True])
 def test_a_backward_skips_what_only_frozen_parameters_feed_and_changes_nothing(monkeypatch, release):
-    """A frozen embedding (lr None, as `kappa._stepped`'s other groups): the backward does not pull into its table
-    (`Tape.backward`'s ``unread``; with ``release``, nor through the values computed from it alone up to the Gaussian
-    matrix, whose pull has effects); the update, the stepped forward, the refusals and the statements equal the
-    unpruned run's (one null-test epoch here: `nulltest.Resolution` would spend fewer tests on a large table)."""
+    """A frozen embedding (lr None, as `kappa._stepped`'s other groups): the backward does not pull its lookup into the
+    table (`Tape.backward`'s ``unread``: pure maps of frozen parameters alone); the update, the stepped forward, the
+    refusals, the statements and every null test's accounting (`nulltest.Resolution`) equal the unpruned run's."""
     from tensor_engine.tp.tape import Tape
     g = Graph()
     vocab, classes, d_model = g.dim("vocab"), g.dim("classes"), g.dim("d_model", width=1)
@@ -190,7 +190,8 @@ def test_a_backward_skips_what_only_frozen_parameters_feed_and_changes_nothing(m
         table = limit.params["embed__0"].cotangent()
         update = limit.step(1)
         stepped = {k: v.value for k, v in limit.forward(tokens, step=1).items()}
-        return set(pulled), table, update, stepped, list(limit.refusals), list(limit.stated)
+        tests = {k: v for k, v in vars(limit.resolution).items() if k != "step"}
+        return Counter(pulled), table, update, stepped, list(limit.refusals), list(limit.stated), tests
     monkeypatch.setattr(Tape, "_pull", tracked)
     with monkeypatch.context() as unpruned:
         unpruned.setattr(Tape, "backward", lambda self, seeds, release=False, unread=frozenset():
@@ -198,7 +199,7 @@ def test_a_backward_skips_what_only_frozen_parameters_feed_and_changes_nothing(m
         full = run()
     pruned = run()
     assert full[1] is not None and pruned[1] is None
-    assert full[0] - pruned[0] == ({"embed@0", "h@0"} if release else {"embed@0"})
+    assert full[0] - pruned[0] == Counter({"embed@0": 2})       # the lookup and its multiplier
     assert pruned[2] == full[2] and pruned[4:] == full[4:]
     assert pruned[3].keys() == full[3].keys()
     for key, series in pruned[3].items():

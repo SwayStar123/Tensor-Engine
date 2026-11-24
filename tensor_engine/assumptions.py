@@ -1778,12 +1778,12 @@ FIXED_EPS_PARTICLES = Stated(
 # `norm._clamped_l2` where the clamp's branch reads an input whose particle noise the tape does not track
 CLAMP_BRANCH_PARTICLES = Stated(
     "clamp branch particles",
-    "an L2 clamp x / max(||x||, eps), eps > 0 (at 0 it is discontinuous there), decides each row's branch on an input "
-    "carrying untracked particle error d (`select.UNTRACKED`): both branches give x / eps on the threshold, so its "
-    "leading value moves by O(d) as a smooth map's; its derivative jumps by O(1 / eps), moving lower orders and the "
-    "gradient, on the rows d carries across. Assumed: over rows, ||x0|| has a continuously differentiable density near "
-    "eps, so with d of mean O(1/V) and spread O(V^-1/2) the jumps' mean is O(1/V) (constant O(1 / eps)), in the "
-    "particle bias's power series. Not derived.")
+    "an L2 clamp x / max(||x||, eps), eps > 0, decides each row's branch on an input carrying untracked particle error d "
+    "(`select.UNTRACKED`): its branches agree on the threshold (x / eps), so its leading value moves by O(d) as a smooth "
+    "map's; its Jacobian jumps by -u u^T / eps (u = x / ||x||) on the rows d carries across. Assumed, not derived: the "
+    "signed, cotangent-weighted effect of those jumps on what is read has the particle bias's power series in 1/V. A "
+    "smooth density of ||x0|| and a centred d of RMS O(V^-1/2) do not imply it: d = +-V^-1/2 radially below eps and 0 "
+    "above is centred, yet every crossing is outward and the mean jump is of order V^-1/2 / eps.")
 
 # `DeltaRule.radial_inputs`: which delta-rule positions may be degenerate, and why some inputs stay readable there
 DELTA_RULE_ROWS = Stated(

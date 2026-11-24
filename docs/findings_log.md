@@ -7,13 +7,14 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 The q/k `F.normalize` refusal at B = 1 cannot be lifted exactly: its branch reads Z-dot and Adam LLN estimates whose
 particle error has no closed-form law and, with a density at ||x0|| = eps, flips rows with positive probability. The
-clamp (eps > 0) is continuous across its threshold, only its derivative jumps: `CLAMP_BRANCH_PARTICLES`; eps = 0 and
-top-k still refuse. Checked: GDN's clamped mixer has the added-eps mixer's limit rows at every step; a grown-W_q clamp's
-step has the width-32 law (KS 0.04-0.07, seed null up to 0.09, 25% larger step 0.16-0.27). No in-scope run crosses eps,
-so the jump terms are untested. The init backward then hit 14 GB (without this change too), pulling into the frozen
-50304 x 8192 `tok.weight`; the backward now skips what only frozen parameters feed (fewer null tests: not bit-identical
-in general). One replica (`blocks.0.mixer.wq.weight`, V/2, B = 1, 4 cores): 754 s, peak 11.75 GB, then refused by R3 on
-the GDN output norms (rms_norm@0 reach 1.18 at c = 3e-5).
+clamp (eps > 0) is continuous across its threshold; its Jacobian jumps by -u u^T / eps on crossed rows. That the jumps'
+signed, cotangent-weighted effect follows the particle bias's series in 1/V is a separate assumption
+(`CLAMP_BRANCH_PARTICLES`, with a centred counterexample). eps = 0 and top-k still refuse. Checked: GDN's clamped mixer has the
+added-eps mixer's limit rows at every step; a grown-W_q clamp's step passes a KS sanity check against width 32. No
+in-scope run crosses eps, so the jump terms are untested. The init backward then hit 14 GB (without this change too),
+pulling into the frozen 50304 x 8192 `tok.weight`; pure maps (no null test) of frozen parameters alone are now not
+pulled, so every null test runs in its epoch. One replica (`blocks.0.mixer.wq.weight`, V/2, B = 1, 4 cores): 683 s,
+peak 11.7 GB, then refused by R3 on the GDN output norms (rms_norm@0 reach 1.18 at c = 3e-5).
 
 ## 2026-11-24 — Arm (d)'s GDN κ: ShortConv and kept pass values were the cost; at V/2 GDN refuses at every batch
 

@@ -67,13 +67,13 @@ def test_a_zero_eps_clamp_on_untracked_noise_refuses():
     assert ("q", CLAMP_BRANCH_PARTICLES) not in model.stated
 
 
-def test_a_clamp_on_a_gaussian_products_noise_has_the_finite_width_step_law():
+def test_a_clamp_on_a_gaussian_products_noise_passes_the_finite_width_step_check():
     """The clamp's input through a matrix whose two sides grow: after Adam's step its branch reads the Z-dot regression
     and the update's sampled moments (stated, not refused). Each row's change ||q_1 - q_0|| (q is unit-norm, so its RMS
-    rows are vacuous) has the width-32 network's law: the KS distance of the limit's rows (4 seeds, 128 particles) to the
-    network's (4 seeds disjoint from them, equal seeds share init draws; 128 heads) is within the null, the distances
-    among each side's own seeds at those sizes, and a 25% larger step lies beyond the null (the detector fires). No row
-    crosses eps here (the step grows every row): the premise's jump terms are not exercised."""
+    rows are vacuous) passes a sanity check against the width-32 network: the largest KS distance between the limit's
+    rows (4 seeds, 128 particles) and the network's (4 seeds disjoint from them, equal seeds share init draws; 128 heads)
+    is within the largest among each side's own seeds at those sizes, and a 25% larger step's smallest exceeds it (the
+    detector fires). No row crosses eps here (the step grows every row): the premise's jump terms are not exercised."""
     lr = 0.02
     g = Graph()
     heads, dk, hv = g.dim("heads", width=1), g.dim("dk"), g.dim("hv", width=1)
@@ -104,7 +104,7 @@ def test_a_clamp_on_a_gaussian_products_noise_has_the_finite_width_step_law():
     ours, theirs = [limit_rows(s) for s in range(4)], [network_rows(s) for s in range(10, 14)]
     larger = [limit_rows(s, 1.25) for s in range(4)]
     null = [ks(a, b) for side in (ours, theirs) for a, b in itertools.combinations(side, 2)]
-    assert sum(ks(a, b) for a, b in zip(ours, theirs)) / 4 <= max(null)
+    assert max(ks(a, b) for a, b in itertools.product(ours, theirs)) <= max(null)
     assert min(ks(a, b) for a, b in zip(larger, theirs)) > max(null)
 
 
