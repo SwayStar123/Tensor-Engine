@@ -12,7 +12,7 @@ import pytest
 import torch
 from torch import nn
 
-from tensor_engine import ADAM, MUON, SHAMPOO, derive_for, parameterize
+from tensor_engine import MUON, SHAMPOO, derive_for, parameterize
 from tensor_engine.assumptions import Rung
 from tensor_engine.calculus import (CAPPED_RANK_GRADIENT, FULL_RANK_GRADIENT, RANK_ONE_GRADIENT, Chain, Kronecker,
                                     Orthogonal)
@@ -22,11 +22,12 @@ from tensor_engine.graph import Graph
 from tensor_engine.model_zoo.models import transformer
 from tensor_engine.newton_schulz import NEWTON_SCHULZ_LINEAR_GAIN, ORTHOGONAL_LINEAR_BRANCH, ROW_BLOCK_SATURATION
 from tensor_engine.update_norms import DENSE_RANK_ONE_FACTOR, Balanced
-from tensor_engine.validate import (NO_COPY, ShippedModel, UserModule, _rounding_ratios, _second_at_floor,
-                                    capped_rank_gradient, dense_rank_one_factor, full_rank_gradient,
-                                    orthogonal_linear_branch, rank_one_gradient, row_block_saturation)
+from tensor_engine.premise_checks import (CHECKS, _rounding_ratios, _second_at_floor, capped_rank_gradient,
+                                          dense_rank_one_factor, full_rank_gradient, orthogonal_linear_branch,
+                                          rank_one_gradient, row_block_saturation)
+from tensor_engine.validate import NO_COPY, ShippedModel, UserModule
 from tests.derivation_grid import BASE
-from tests.test_gradient_checks import Edited, _dense_mlp
+from tests.premise_fixtures import Edited, dense_mlp, shipped
 from tests.test_grown_map import _branch
 from tests.test_liveness import FUSED, fused_attention_graph
 
@@ -40,10 +41,6 @@ BALANCED_ONE = Chain(Balanced(rank="one"))
 LINEAR = Chain(Orthogonal(branch="linear"))
 CHECKED = (FULL_RANK_GRADIENT, CAPPED_RANK_GRADIENT, RANK_ONE_GRADIENT, DENSE_RANK_ONE_FACTOR, ROW_BLOCK_SATURATION,
            ORTHOGONAL_LINEAR_BRANCH)
-
-
-def _shipped(graph, optimizer, base, depth=None, **kwargs):
-    return Edited(derive_for(graph, optimizer), optimizer, base, depth, **kwargs)
 
 
 def _confined_hidden(model):
@@ -66,18 +63,19 @@ def test_the_rounding_floor_is_absolute_so_a_small_well_conditioned_tail_is_witn
 
 
 def test_each_base_build_part_is_checked_and_its_remainder_stated_beside_it():
-    from tensor_engine import validate
-    for checked in CHECKED:
+    functions = (full_rank_gradient, capped_rank_gradient, rank_one_gradient, dense_rank_one_factor,
+                 row_block_saturation, orthogonal_linear_branch)
+    for checked, function in zip(CHECKED, functions, strict=True):
         assert checked.rung is Rung.CHECKABLE and checked.remainder.rung is Rung.STATED
-        assert getattr(validate, checked.check).checks == (checked.name,)
-    d = derive_for(_dense_mlp(), SHAMPOO)
+        assert CHECKS[checked.check] is function
+    d = derive_for(dense_mlp(), SHAMPOO)
     assert all(FULL_RANK_GRADIENT.remainder in d.param_stated[name] for name in ("W_in", "W_out"))
 
 
 def test_full_rank_confirms_where_the_fans_are_in_reach_and_a_confined_input_refutes_its_reader():
-    assert full_rank_gradient(_shipped(transformer(), SHAMPOO, BASE)).confirmed
-    assert full_rank_gradient(_shipped(_dense_mlp(), SHAMPOO, NARROW)).confirmed
-    planted = full_rank_gradient(_shipped(_dense_mlp(), SHAMPOO, NARROW, edit=_confined_hidden))
+    assert full_rank_gradient(shipped(transformer(), BASE, optimizer=SHAMPOO)).confirmed
+    assert full_rank_gradient(shipped(dense_mlp(), NARROW, optimizer=SHAMPOO)).confirmed
+    planted = full_rank_gradient(shipped(dense_mlp(), NARROW, optimizer=SHAMPOO, edit=_confined_hidden))
     assert planted.refuted == ("W_out",) and planted.margins["W_out"] == (0.5,) * 3
     assert planted.failures["W_out"] == "W_out__0: 4 of its counted rank 8 singular values above their rounding"
 
@@ -85,7 +83,7 @@ def test_full_rank_confirms_where_the_fans_are_in_reach_and_a_confined_input_ref
 def test_a_cross_entropy_readout_whose_classes_are_its_smaller_fan_misses_one_rank():
     """A finding, not a tolerance: the loss gradient at the logits sums to zero over the classes (softmax minus a
     one-hot), so the readout's gradient has rank at most classes - 1 at every size."""
-    found = full_rank_gradient(_shipped(_dense_mlp(), SHAMPOO, WIDE))
+    found = full_rank_gradient(shipped(dense_mlp(), WIDE, optimizer=SHAMPOO))
     assert found.refuted == ("W_out",) and found.margins["W_out"] == (7 / 8,) * 3
 
 
@@ -94,44 +92,45 @@ def test_a_fixed_input_frame_caps_the_rank_of_the_matrix_reading_it():
     norm rescales each token only) to 8 dims at every width, the frame `FULL_RANK_GRADIENT` warns of."""
     framed = {**BRANCH, "in": 8}
     for check, optimizer in ((full_rank_gradient, SHAMPOO), (capped_rank_gradient, CAP)):
-        assert check(_shipped(_branch(), optimizer, BRANCH, {"stream": 1})).confirmed
-        found = check(_shipped(_branch(), optimizer, framed, {"stream": 1}))
+        assert check(shipped(_branch(), BRANCH, {"stream": 1}, optimizer=optimizer)).confirmed
+        found = check(shipped(_branch(), framed, {"stream": 1}, optimizer=optimizer))
         assert set(found.refuted) == {"W_a"} and found.margins["W_a"] == (0.5,) * 3
 
 
 def test_a_rank_out_of_reach_of_the_base_counts_is_unmeasured_for_full_and_read_at_the_counts_for_capped():
     """Four distinct inputs per step: the full rank is not instantiated (unmeasured); the capped reading asks only
     for the four the counts allow."""
-    full = full_rank_gradient(_shipped(_dense_mlp(), SHAMPOO, NARROW, batch=1, seq=4))
+    full = full_rank_gradient(shipped(dense_mlp(), NARROW, optimizer=SHAMPOO, batch=1, seq=4))
     assert not full.margins and set(full.unmeasured) == {"W_in", "W_out"}
     assert all("4 distinct input rows per step at the base build, below its fans' 8" in why
                for why in full.unmeasured.values())
-    assert capped_rank_gradient(_shipped(_branch(), CAP, BRANCH, {"stream": 1}, batch=1, seq=4)).confirmed
+    assert capped_rank_gradient(shipped(_branch(), BRANCH, {"stream": 1}, optimizer=CAP, batch=1, seq=4)).confirmed
 
 
 def test_rank_one_sits_orders_of_magnitude_on_either_side_of_its_rounding():
-    one = rank_one_gradient(_shipped(_dense_mlp(), RANK_ONE, NARROW, batch=1, seq=1))
+    one = rank_one_gradient(shipped(dense_mlp(), NARROW, optimizer=RANK_ONE, batch=1, seq=1))
     assert one.confirmed and min(m for found in one.margins.values() for m in found) > 1e3
-    two = rank_one_gradient(_shipped(_dense_mlp(), RANK_ONE, NARROW, batch=2, seq=1))
+    two = rank_one_gradient(shipped(dense_mlp(), NARROW, optimizer=RANK_ONE, batch=2, seq=1))
     assert set(two.refuted) == {"W_in", "W_out"} and max(m for found in two.margins.values() for m in found) < 1e-3
 
 
 def test_dense_factors_confirm_and_a_relu_zero_refutes_both_matrices():
     """ReLU zeroes W_out's input entries (its last-normalised factor b) and W_in's backward ones (its other factor a,
     the dead units' rows): both refute; a gradient that is not rank one has no factors (unmeasured)."""
-    assert dense_rank_one_factor(_shipped(_dense_mlp(), BALANCED_ONE, NARROW, batch=1, seq=1)).confirmed
-    relu = dense_rank_one_factor(_shipped(_dense_mlp("relu"), BALANCED_ONE, WIDE, batch=1, seq=1))
+    assert dense_rank_one_factor(shipped(dense_mlp(), NARROW, optimizer=BALANCED_ONE, batch=1, seq=1)).confirmed
+    relu = dense_rank_one_factor(shipped(dense_mlp("relu"), WIDE, optimizer=BALANCED_ONE, batch=1, seq=1))
     assert set(relu.refuted) == {"W_in", "W_out"}
     assert "its other factor's smallest entry is 0 x tau" in relu.failures["W_in"]
     assert "entries of its last-normalised factor at their rounding" in relu.failures["W_out"]
-    many = dense_rank_one_factor(_shipped(_dense_mlp(), BALANCED_ONE, NARROW))
+    many = dense_rank_one_factor(shipped(dense_mlp(), NARROW, optimizer=BALANCED_ONE))
     assert not many.margins and all("not rank one at the base build" in why for why in many.unmeasured.values())
 
 
 def test_the_linear_branch_refutes_by_arithmetic_below_its_rank():
     """A finding: s_1 / ||G||_F >= r^-1/2, so the base part holds only at a counted rank above a^(2K) ~ 2.4e5; every
     margin is at most sqrt(min fans) / a^K."""
-    found = orthogonal_linear_branch(_shipped(fused_attention_graph(), LINEAR, {"in": 8, "d": 4, "out": 4, **FUSED}))
+    found = orthogonal_linear_branch(shipped(fused_attention_graph(), {"in": 8, "d": 4, "out": 4, **FUSED},
+                                             optimizer=LINEAR))
     assert found.refuted == ("W_qkv",)
     assert all(m <= math.sqrt(4) / NEWTON_SCHULZ_LINEAR_GAIN for m in found.margins["W_qkv"])
 
@@ -197,14 +196,14 @@ def test_a_surrogate_loss_leaves_every_spectrum_unmeasured():
 @pytest.mark.parametrize("check", [full_rank_gradient, capped_rank_gradient, rank_one_gradient,
                                    dense_rank_one_factor, orthogonal_linear_branch, row_block_saturation])
 def test_a_model_stating_none_reads_nothing(check):
-    found = check(ShippedModel(derive_for(_dense_mlp(), ADAM), ADAM, NARROW))
+    found = check(shipped(dense_mlp(), NARROW))
     assert not found.margins and not found.unmeasured and not found.confirmed
 
 
 LINEAR_SIZES = {"in": 8, "d": 4, "out": 4, **FUSED}
-STATING = [(full_rank_gradient, _dense_mlp, SHAMPOO, NARROW, {"W_in", "W_out"}),
-           (rank_one_gradient, _dense_mlp, RANK_ONE, NARROW, {"W_in", "W_out"}),
-           (dense_rank_one_factor, _dense_mlp, BALANCED_ONE, NARROW, {"W_in", "W_out"}),
+STATING = [(full_rank_gradient, dense_mlp, SHAMPOO, NARROW, {"W_in", "W_out"}),
+           (rank_one_gradient, dense_mlp, RANK_ONE, NARROW, {"W_in", "W_out"}),
+           (dense_rank_one_factor, dense_mlp, BALANCED_ONE, NARROW, {"W_in", "W_out"}),
            (orthogonal_linear_branch, fused_attention_graph, LINEAR, LINEAR_SIZES, {"W_qkv"})]
 
 
@@ -217,13 +216,13 @@ def _zeroed(model):
 @pytest.mark.parametrize("check, graph, optimizer, base, sites", STATING, ids=lambda c: getattr(c, "__name__", ""))
 def test_no_stored_copy_is_unmeasured_not_confirmed(check, graph, optimizer, base, sites, monkeypatch):
     monkeypatch.setattr(ShippedModel, "_stored", staticmethod(lambda model, params: dict.fromkeys(params, [])))
-    found = check(_shipped(graph(), optimizer, base, batch=1, seq=1))
+    found = check(shipped(graph(), base, optimizer=optimizer, batch=1, seq=1))
     assert not found.margins and set(found.unmeasured) == sites and set(found.unmeasured.values()) == {NO_COPY}
 
 
 @pytest.mark.parametrize("check, graph, optimizer, base, sites", STATING, ids=lambda c: getattr(c, "__name__", ""))
 def test_a_zero_gradient_is_unmeasured_not_read(check, graph, optimizer, base, sites):
-    found = check(_shipped(graph(), optimizer, base, batch=1, seq=1, edit=_zeroed))
+    found = check(shipped(graph(), base, optimizer=optimizer, batch=1, seq=1, edit=_zeroed))
     assert not found.margins and set(found.unmeasured) == sites
     assert all("its gradient is zero" in why for why in found.unmeasured.values())
 

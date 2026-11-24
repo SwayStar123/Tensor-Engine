@@ -53,8 +53,8 @@ from itertools import product
 from typing import NamedTuple
 
 from . import exponents, fixpoint, lineage, rule_memo
-from .assumptions import (NESTED_SHARE, BroadcastMean, Checked, GradientScale, Propagation, Stated, Structure, Verdict,
-                          Unverifiable, beside)
+from .assumptions import (NESTED_SHARE, BroadcastMean, Check, Checked, GradientScale, Propagation, Stated, Structure,
+                          Verdict, Unverifiable)
 from .claims.core import regimes_active
 from .errors import DerivationError, ScaleTooComplex, SearchExhausted
 from .exponents import ONE, Envelope, Mono, Scale, _groups, is_mono, message, mono_max
@@ -866,8 +866,8 @@ UNCORRELATED_COORDINATES = Stated(
     "at several of them (`Dependence.uncorrelated`): a rotation of each pair keeps them uncorrelated, a copy does not "
     "(k copies multiply a contraction's second moment by k); lineage cannot tell them apart, so it is not derived. "
     "Checked at init at the base build on the sampled rows: their correlations across independent seeds do not align "
-    "beyond independent sign-symmetric coordinates (`validate.uncorrelated_coordinates`)",
-    check="uncorrelated_coordinates", remainder=UNCORRELATED_COORDINATES_BEYOND_SAMPLE)
+    "beyond independent sign-symmetric coordinates (`premise_checks.uncorrelated_coordinates`)",
+    check=Check("uncorrelated_coordinates"), remainder=UNCORRELATED_COORDINATES_BEYOND_SAMPLE)
 
 
 class Rotated(NamedTuple):
@@ -1084,7 +1084,7 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
                f"{_names(r.sources)})" for r in rotated_reads(graph, init)]
     stated += [stated_for(s, labels) for s, labels in ((GIVEN_INPUT, given), (UNCORRELATED_COORDINATES, rotated),
                                                        (GRAM_ACROSS_POSITIONS, gram)) if labels]
-    return found, beside(tuple(dict.fromkeys(stated)))
+    return found, tuple(dict.fromkeys(stated))
 
 
 def score_readers(graph: Graph) -> tuple[str, ...]:

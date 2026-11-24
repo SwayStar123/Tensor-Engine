@@ -60,9 +60,9 @@ class FeatureReduce(Primitive):
     # `init_parity` reads a sum coherent (an upper bound) along dims its entries may share a source or a mean along
     rule_set = linear_reduction("feature_reduce", SIZE, coherent=True)
 
-    def own_stated(self, op, assumptions=None):
+    def stated(self, op, assumptions=None):
         coherent = assumptions is None or rules.init_coherent(op, assumptions)
-        return super().own_stated(op, assumptions) + ((INIT_MEAN_READING,) if coherent else ())
+        return super().stated(op, assumptions) + ((INIT_MEAN_READING,) if coherent else ())
 
     def axis_links(self, op):
         x = op.inputs[0]

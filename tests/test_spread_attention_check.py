@@ -1,4 +1,4 @@
-"""`validate.spread_attention` checks `assumptions.SPREAD_ATTENTION` at init: under its null (i.i.d. scores at the
+"""`premise_checks.spread_attention` checks `assumptions.SPREAD_ATTENTION` at init: under its null (i.i.d. scores at the
 predicted RMS, seed scales varying) it fires at most at the level, it confirms the default attention graphs on
 declared data, a query init scaled up refutes exactly the ops reading it (on a graph model and on a user's module),
 and what it cannot read is unmeasured."""
@@ -17,15 +17,13 @@ from tensor_engine.frontend import trace
 from tensor_engine.model_zoo import models as M
 from tensor_engine.primitives import of
 from tensor_engine.primitives.sink_softmax import conformance_graph
-from tensor_engine.validate import ERROR_RATE, ShippedModel, UserModule, _log_mean_margin, spread_attention
+from tensor_engine.premise_checks import CHECKS, _log_mean_margin, spread_attention
+from tensor_engine.validate import ERROR_RATE, UserModule
+from tests.premise_fixtures import shipped
 from tests.derivation_grid import BASE
 
 TRIALS = 400
 SINK_BASE = {"feats": 16, "d": 32, "heads": 4, "head_dim": 8, "classes": 8}
-
-
-def _shipped(graph, base=BASE, depth=None, declared=True):
-    return ShippedModel(derive_for(graph, ADAM), ADAM, base, depth or {}, inputs_are_data=declared)
 
 
 def _stating(d, assumption=SPREAD_ATTENTION):
@@ -34,10 +32,11 @@ def _stating(d, assumption=SPREAD_ATTENTION):
 
 def test_the_base_build_part_is_checked_and_the_remainder_stated_beside_it():
     assert SPREAD_ATTENTION.rung is Rung.CHECKABLE and SPREAD_ATTENTION_BEYOND_SAMPLE.rung is Rung.STATED
-    assert spread_attention.checks == (SPREAD_ATTENTION.name,)
+    assert CHECKS[SPREAD_ATTENTION.check] is spread_attention
     for graph in (M.transformer(), conformance_graph()):
         d = derive_for(graph, ADAM)
-        assert _stating(d) and _stating(d) == _stating(d, SPREAD_ATTENTION_BEYOND_SAMPLE)
+        assert _stating(d)
+        assert d.stated[d.stated.index(SPREAD_ATTENTION) + 1] == SPREAD_ATTENTION_BEYOND_SAMPLE
 
 
 SEEDS = spread_attention.__kwdefaults__["seeds"]
@@ -98,13 +97,13 @@ def test_the_null_fires_at_most_at_the_level(one_layer, spread):
     (conformance_graph, SINK_BASE, None),
 ], ids=["transformer", "deep_modern", "deep_normalized", "sink"])
 def test_default_attention_confirms_on_declared_data(graph, base, depth):
-    model = _shipped(graph(), base, depth)
+    model = shipped(graph(), base, depth or {}, inputs_are_data=True)
     found = spread_attention(model)
     assert found.confirmed and set(found.margins) == _stating(model.derivation)
 
 
 def test_scores_after_a_position_mix_of_undeclared_ids_are_unmeasured():
-    found = spread_attention(_shipped(M.transformer(), declared=False))
+    found = spread_attention(shipped(M.transformer(), BASE, {}, inputs_are_data=False))
     assert not found.margins and found.unmeasured.keys() == _stating(derive_for(M.transformer(), ADAM))
     assert all("joint law is not declared" in why for why in found.unmeasured.values())
 
@@ -112,7 +111,7 @@ def test_scores_after_a_position_mix_of_undeclared_ids_are_unmeasured():
 def test_a_query_init_scaled_up_refutes_exactly_its_softmax_and_attend(monkeypatch):
     """The executed W_q0 drawn 4x its rule's std (the derivation still predicts the rule's scores): layer 0's softmax
     and attend refute, layer 1's confirm."""
-    model = _shipped(M.transformer())
+    model = shipped(M.transformer(), BASE, {}, inputs_are_data=True)
     linear = type(of(next(op for op in model.derivation.graph.ops if op.output.name == "W_q0")))
     init = linear.init
     monkeypatch.setattr(linear, "init", lambda self, op, shape, scale, ctx:
@@ -155,25 +154,25 @@ def test_constant_scores_hold_and_a_sink_without_its_logit_is_unmeasured():
     d = derive_for(M.transformer(n_layers=1), ADAM)
     zero = spread_attention(Replayed(d, 0.0))
     assert zero.confirmed and all(m == (math.inf,) for m in zero.margins.values())
-    shipped = _shipped(conformance_graph(), SINK_BASE)
+    model = shipped(conformance_graph(), SINK_BASE, {}, inputs_are_data=True)
 
     @dataclass(frozen=True)
     class Unrecorded:
-        derivation = shipped.derivation
-        predicted_rms = shipped.predicted_rms
-        undeclared = shipped.undeclared
+        derivation = model.derivation
+        predicted_rms = model.predicted_rms
+        undeclared = model.undeclared
 
         @staticmethod
         def executions(ops, seed):
-            return {op: [(xs, None, None) for xs, _, _ in found] for op, found in shipped.executions(ops, seed).items()}
+            return {op: [(xs, None, None) for xs, _, _ in found] for op, found in model.executions(ops, seed).items()}
     found = spread_attention(Unrecorded())
-    assert found.unmeasured == dict.fromkeys(_stating(shipped.derivation), "probs: its parameter as used is not "
+    assert found.unmeasured == dict.fromkeys(_stating(model.derivation), "probs: its parameter as used is not "
                                              "recorded") and not found.margins
 
 
 def test_one_seed_cannot_be_read():
     with pytest.raises(ValueError, match="at least 2 seeds"):
-        spread_attention(_shipped(M.transformer()), seeds=1)
+        spread_attention(shipped(M.transformer(), BASE, {}, inputs_are_data=True), seeds=1)
 
 
 VOCAB = 64

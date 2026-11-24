@@ -1,16 +1,15 @@
-"""`validate.regular_parameter_map` reads the traced value-changing parameter maps exactly at init on the base build:
-it confirms a map regular at the held constant, on the module and on the shipped model, and refutes exactly the map
-whose f' vanishes at the constant the shipped executor holds (one), which is not the traced one."""
+"""`premise_checks.regular_parameter_map` reads the traced value-changing parameter maps exactly at init on the base
+build: it confirms a map regular at the held constant, on the module and on the shipped model, and refutes exactly the
+map whose f' vanishes at the constant the shipped executor holds (one), which is not the traced one."""
 import torch
 from torch import nn
 
 from tensor_engine import ADAM, derive_for, parameterize
 from tensor_engine.assumptions import Rung, Unverifiable
 from tensor_engine.frontend import trace
-from tensor_engine.validate import ShippedModel, UserModule, regular_parameter_map
-
-MAP = regular_parameter_map.checks[0]
-
+from tensor_engine.frontend import REGULAR_PARAMETER_MAP
+from tensor_engine.premise_checks import regular_parameter_map
+from tensor_engine.validate import ShippedModel, UserModule
 
 class Mapped(nn.Module):
     """A gain read through ``f``, from a fixed init ``init``."""
@@ -39,7 +38,8 @@ def mapped(f, init: float):
 
 def test_the_checked_part_carries_its_check_and_its_remainder():
     module, _ = mapped(lambda g: 1 + g, 0.0)
-    stated = next(s for s in module.derivation.stated if s.name == MAP)
+    assert regular_parameter_map.check == REGULAR_PARAMETER_MAP
+    stated = next(s for s in module.derivation.stated if s.check == REGULAR_PARAMETER_MAP)
     assert stated.rung is Rung.CHECKABLE and stated.remainder.unverifiable is Unverifiable.TRAINING
     assert stated.remainder in module.derivation.stated
 
@@ -61,6 +61,6 @@ def test_a_map_flat_at_the_executed_constant_refutes_there_only():
 
 def test_a_graph_without_a_value_changing_map_reads_nothing():
     module, _ = mapped(lambda g: g, 1.0)
-    assert MAP not in {s.name for s in module.derivation.stated}
+    assert REGULAR_PARAMETER_MAP not in {s.check for s in module.derivation.stated}
     found = regular_parameter_map(module)
     assert not found.margins and not found.unmeasured

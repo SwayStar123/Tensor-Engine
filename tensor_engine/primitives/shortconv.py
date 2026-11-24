@@ -19,7 +19,7 @@ from __future__ import annotations
 import math
 
 from .. import provenance, rulelang
-from ..assumptions import ACTIVATION_ALIGNMENT, BACKWARD_ALIGNMENT, Stated, Unverifiable
+from ..assumptions import ACTIVATION_ALIGNMENT, BACKWARD_ALIGNMENT, UNCORRELATED_TERMS, Stated, Unverifiable
 from ..capture import averaged
 from ..crossover import BaseCount
 from ..graph import DENSE, Dim, Graph, Tensor
@@ -41,8 +41,8 @@ TAP_INDEPENDENCE = Stated(
     "a short convolution's random taps are independent of the windows they sum at init: exact for its input (the "
     "taps are drawn independently of the data and of earlier layers), so the window's terms are pairwise "
     "orthogonal. Checked at init at the base build on the sampled rows: the per-tap terms' correlations across "
-    "independent seeds stay within their sign-flip null (`validate.uncorrelated_terms`)",
-    check="uncorrelated_terms", remainder=TAP_GRADIENT_INDEPENDENCE)
+    "independent seeds stay within their sign-flip null (`premise_checks.uncorrelated_terms`)",
+    check=UNCORRELATED_TERMS, remainder=TAP_GRADIENT_INDEPENDENCE)
 
 SIGMA, GROWN = linear.SIGMA, linear.GROWN
 MU, TAPS, SHARE = Var("mu"), Var("kernel_size"), Var("share")

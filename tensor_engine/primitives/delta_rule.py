@@ -481,7 +481,7 @@ class DeltaRule(Primitive):
 
     sums = Sums.DECLARED
 
-    def own_stated(self, op, assumptions=None):
+    def stated(self, op, assumptions=None):
         from ..channel_law import ISOTROPIC_SOURCE, NORM_LIMIT
         decay = "decay" in op.attrs["slots"]
         laws = gate_laws(op)

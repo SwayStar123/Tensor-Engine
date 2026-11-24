@@ -1,13 +1,13 @@
-"""`validate.use_positions`, `exact_zero_products` and `loss_invariant_parameter` read their premises exactly on the
-base build (one executed step for the zero products): each confirms where it holds, refutes exactly a planted
+"""`premise_checks.use_positions`, `exact_zero_products` and `loss_invariant_parameter` read their premises exactly on
+the base build (one executed step for the zero products): each confirms where it holds, refutes exactly a planted
 violation, and leaves unmeasured what it cannot read."""
 import torch
 
-from tensor_engine import ADAM, Graph, derive_for, validate
+from tensor_engine import ADAM, Graph, derive_for, premise_checks
 from tensor_engine.assumptions import LOSS_INVARIANT_PARAMETER, USE_POSITIONS, ZERO_PRODUCTS, Rung
 from tensor_engine.model_zoo.models import mlp
-from tensor_engine.validate import (NO_COPY, ShippedModel, Stepping, exact_zero_products, loss_invariant_parameter,
-                                    use_positions)
+from tensor_engine.premise_checks import exact_zero_products, loss_invariant_parameter, use_positions
+from tensor_engine.validate import NO_COPY, ShippedModel, Stepping
 from tests.test_exact_arithmetic import _coupled_readout
 from tests.test_nondegeneracy import GAIN_PLACEMENTS, _gain_before_norm
 
@@ -114,6 +114,6 @@ def test_a_copy_no_gradient_reaches_is_not_read_as_a_zero_product(monkeypatch):
 
 
 def test_an_invariant_parameter_with_no_executed_use_is_unmeasured(monkeypatch):
-    monkeypatch.setattr(validate, "param_uses", lambda graph, name: [])
+    monkeypatch.setattr(premise_checks, "param_uses", lambda graph, name: [])
     found, sites = gain_before_norm(None, monkeypatch)
     assert not found.margins and found.unmeasured["s"] == "no executed use carries a loss gradient to it"

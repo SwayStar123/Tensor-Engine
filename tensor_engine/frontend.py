@@ -72,7 +72,7 @@ class ProbedEffectivePositions:
 
 from . import torch_ops as ops
 from .activations import ACTIVATIONS, member, traced_modules, traced_shifted
-from .assumptions import (IN_BATCH_SCORES, LOADED_COMPARISON_SDS, Stated, Unverifiable, beside, structural_depth,
+from .assumptions import (IN_BATCH_SCORES, LOADED_COMPARISON_SDS, Check, Stated, Unverifiable, structural_depth,
                           traced_power_law)
 from .buffers import BufferFamily
 from .errors import DerivationError, FrontendError, UnsupportedMeasurementError
@@ -281,6 +281,7 @@ class ParameterMap:
     axes: tuple[int | None, ...] = field(default=(), repr=False)
 
 
+REGULAR_PARAMETER_MAP = Check("regular_parameter_map")     # a traced value-changing parameter map's premise check
 # the remainder of a traced value-changing parameter map's premise (`_Builder`'s parameter maps)
 REGULAR_MAP_ALONG_STEPS = Stated(
     "regular map of a constant parameter along training",
@@ -3970,8 +3971,9 @@ class _Builder:
                 "initial value is a fixed O(1) constant (`Graph.fixed_inits`: init held at one, steps O(1)), its "
                 "gauge multiplier is one, and f and f' are finite and nonzero there; consequently its forward, "
                 "chain-rule and step exponents are unchanged. Checked at init on the base build as executed",
-                check="regular_parameter_map", remainder=REGULAR_MAP_ALONG_STEPS)
-            self.g.stated += [s for s in beside((assumption,)) if s not in self.g.stated]
+                check=REGULAR_PARAMETER_MAP, remainder=REGULAR_MAP_ALONG_STEPS)
+            if assumption not in self.g.stated:
+                self.g.stated.append(assumption)
             return replace(p, parameter_map=parameter_map)
         return self.call_function(n1)
 

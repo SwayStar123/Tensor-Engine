@@ -10,7 +10,7 @@ from tensor_engine import (Assumptions, Beta, BroadcastMean, Coherence, Gradient
                            Structure, TrainingScale)
 from tensor_engine import rules
 from tensor_engine.assumptions import (GAUSSIAN_SCORE_MOMENT_REGIME, HEAD_AVERAGED_SCORES, SPREAD_ATTENTION_BEYOND_SAMPLE,
-                                       DataLaw, Rung, Stated)
+                                       Check, DataLaw, Rung, Stated)
 from tensor_engine.solve import CHANNELS
 
 STRING_FIELDS = ("update_alignment", "activation_alignment", "gradient_scale", "value_independence",
@@ -166,14 +166,14 @@ def _inventory_stateds():
 
 def _expected_rung(s: Stated) -> Rung:
     """The rung ``s``'s evidence earns, read off its fields: each referenced claim registered and declaring the
-    discharge, a check a `validate` function that lists it."""
+    discharge, a check one `premise_checks` function runs."""
     from tensor_engine.claims import CLAIMS
     if s.references:
         assert all(name in CLAIMS and s.name in CLAIMS[name].discharges for name in s.references), s.name
         return Rung.REFERENCED
     if s.check:
-        from tensor_engine import validate
-        assert s.name in getattr(validate, s.check).checks, s.name
+        from tensor_engine.premise_checks import CHECKS
+        assert s.check in CHECKS, s.name
         return Rung.CHECKABLE
     return Rung.IRREDUCIBLE if s.irreducible else Rung.STATED
 
@@ -199,15 +199,29 @@ def test_every_inventory_assumption_reads_the_rung_its_evidence_earns():
     assert [(o.name, o.outcome) for o in scheduled.decided] == [(MOVING_BETA_STEP_BOUND.name, Decision.DERIVED)]
 
 
-def test_the_check_registry_is_validate_s_checks():
-    """`assumptions.CHECKS`, which `Stated.rung` reads without torch, names exactly the `validate` functions declaring
-    ``checks``, each with its own."""
-    import inspect
+def test_the_check_registry_binds_every_check_to_one_function():
+    """`premise_checks.CHECKS`, built by `premise_checks.checks`, holds exactly the `Check`s the engine's statements
+    and check constants carry, each bound to the one function named for it; binding a check twice, or to a function
+    named for another, raises."""
+    import importlib
+    import pkgutil
 
-    from tensor_engine import validate
-    from tensor_engine.assumptions import CHECKS
-    declared = {name: f.checks for name, f in vars(validate).items() if inspect.isfunction(f) and hasattr(f, "checks")}
-    assert declared == CHECKS
+    import tensor_engine
+    from tensor_engine.assumptions import NORM_EPS_DOMINANCE
+    from tensor_engine.premise_checks import CHECKS, checks
+    held = {value for info in pkgutil.walk_packages(tensor_engine.__path__, "tensor_engine.")
+            for value in vars(importlib.import_module(info.name)).values() if isinstance(value, Check)}
+    carried = {s.check for s in _held_stateds() + _inventory_stateds() if s.check}
+    assert set(CHECKS) == held | carried
+    assert all(f.check == c and f.__name__ == c.name for c, f in CHECKS.items())
+    with pytest.raises(ValueError, match="bound twice"):
+        checks(NORM_EPS_DOMINANCE.check)(lambda model: None)
+
+    def misnamed(model):
+        return None
+    with pytest.raises(ValueError, match="named for another"):
+        checks(Check("unbound_check"))(misnamed)
+    assert Check("unbound_check") not in CHECKS
 
 
 def test_every_stated_rung_reads_without_torch():
@@ -257,7 +271,7 @@ def test_no_held_assumption_carries_an_irreducible_mark():
     assert [s.name for s in held if s.irreducible is not None] == []     # set only at a use (`Stated.supplied`)
 
 
-@pytest.mark.parametrize("evidence", [{"references": ("a",)}, {"check": "conformance", "unverifiable": None}])
+@pytest.mark.parametrize("evidence", [{"references": ("a",)}, {"check": Check("conformance"), "unverifiable": None}])
 def test_an_irreducible_assumption_is_neither_referenced_nor_checked(evidence):
     marked = DataLaw(tokens=(1.0,), targets=(1.0,)).statements()[0]
     with pytest.raises(ValueError, match="one kind of evidence"):
@@ -364,7 +378,9 @@ def test_a_statement_carries_a_check_or_an_unverifiable_label_exactly_one():
     with pytest.raises(ValueError, match="a check or an unverifiable label"):
         Stated("bare", "s")
     with pytest.raises(ValueError, match="a check or an unverifiable label"):
-        Stated("both", "s", check="norm_eps_dominance", unverifiable="limit")
+        Stated("both", "s", check=Check("norm_eps_dominance"), unverifiable="limit")
+    with pytest.raises(TypeError, match="check is a `Check`"):
+        Stated("named", "s", check="norm_eps_dominance")
     with pytest.raises(ValueError, match="unknown unverifiable"):
         Stated("typo", "s", unverifiable="limits")
     assert Stated("label", "s", unverifiable="limit").unverifiable is Unverifiable.LIMIT
@@ -381,15 +397,16 @@ def _stated_calls():
 
 
 def test_every_stated_has_a_checker_or_is_labelled_unverifiable():
-    """The meta-test: every statement the engine builds names a `validate` check listing it, or why no finite check
-    establishes it. Statically over every ``Stated(...)`` call (each passes ``check`` or ``unverifiable``; the rules
-    loader passes both from the record), and on every statement the inventory derivations and rules state."""
+    """The meta-test: every statement the engine builds carries a check a `premise_checks` function runs, or why no
+    finite check establishes it. Statically over every ``Stated(...)`` call (each passes ``check`` or
+    ``unverifiable``; the rules loader passes both from the record), and on every statement the inventory derivations
+    and rules state."""
     import importlib
     import pkgutil
 
     import tensor_engine
-    from tensor_engine import validate
     from tensor_engine.assumptions import Unverifiable
+    from tensor_engine.premise_checks import CHECKS
     calls = dict(_stated_calls())
     source = (Path(__file__).resolve().parents[1] / "tensor_engine" / "assumptions.py").read_text().split("\n")
     known = [f"assumptions.py:{i + 1}" for i, line in enumerate(source)
@@ -400,6 +417,6 @@ def test_every_stated_has_a_checker_or_is_labelled_unverifiable():
             for value in vars(importlib.import_module(info.name)).values() if isinstance(value, Stated)]
     for s in held + _inventory_stateds():
         if s.check:
-            assert s.name in getattr(validate, s.check).checks, s.name
+            assert s.check in CHECKS, s.name
         else:
             assert isinstance(s.unverifiable, Unverifiable), s.name

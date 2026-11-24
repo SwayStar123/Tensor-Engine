@@ -204,9 +204,9 @@ class Norm(Primitive):
             centered[0][axis] = mono_max(terms) if terms else None
         return grads, centered
 
-    def own_stated(self, op, assumptions=None):
+    def stated(self, op, assumptions=None):
         centred = op.attrs.get("norm_kind", "rms") == "layer"     # its backward also annihilates the constant exactly
-        return (tuple(a for a in super().own_stated(op, assumptions) if not centred or a is not BOUNDED_RADIAL_SHARE)
+        return (tuple(a for a in super().stated(op, assumptions) if not centred or a is not BOUNDED_RADIAL_SHARE)
                 + ((LAYER_NORM_UNCORRELATED, BOUNDED_CENTRED_SHARE) if centred else ()))
 
     def group_entries(self, op, graph):
