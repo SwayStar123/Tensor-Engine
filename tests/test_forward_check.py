@@ -2,6 +2,7 @@
 import copy
 from fractions import Fraction
 
+import numpy as np
 import pytest
 import torch
 from torch import nn
@@ -466,21 +467,23 @@ def test_an_integer_exact_over_the_probes_continues_exactly():
 
 
 class Classy(nn.Module):
-    """A convolution pair whose output gain is a class attribute, and which holds a computed (non-leaf) tensor."""
+    """A convolution pair whose output gain is a class attribute, and which holds a computed (non-leaf) tensor and a
+    string array."""
     GAIN = 1.0
 
     def __init__(self, width):
         super().__init__()
         self.inp, self.head = nn.Conv2d(3, width, 3, padding=1), nn.Conv2d(width, 3, 3, padding=1)
         self.scaled = self.inp.weight * 2
+        self.labels = np.array(["inp", "head"])
 
     def forward(self, x):
         return self.head(torch.relu(self.inp(x))) * type(self).GAIN
 
 
 def test_a_class_attribute_changed_after_a_passing_setup_step_is_refused_by_the_next():
-    """The check is copied off a target holding a non-leaf tensor, passes, and is redone once the class's gain
-    changes."""
+    """The check is copied off a target holding a non-leaf tensor and a string array, passes, and is redone once the
+    class's gain changes."""
     traced = trace(Classy, lambda _: (torch.randn(2, 3, 8, 8),), (16, 32), {"x": "BCHW"},
                    check=False)     # the trace's own graph check cannot copy the non-leaf tensor
     derivation, rules = _rules(traced)

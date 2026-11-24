@@ -849,8 +849,8 @@ class Traced:
         structure, contents = _forward_state(model)
         key = (tuple(sorted(scale.items())), structure)
         checked = self.checked.get(model)
-        if checked is not None and checked[0] == key and all(None in pair or pair[0] == pair[1]
-                                                              for pair in zip(checked[1], contents)):
+        if checked is not None and checked[0] == key and len(checked[1]) == len(contents) and all(
+                None in pair or pair[0] == pair[1] for pair in zip(checked[1], contents)):
             return       # a tensor moved to the meta device holds no entries to change
         if None in contents or any(p.device.type == "meta" for p in model.parameters()):
             raise FrontendError("the target has tensors on the meta device, where its forward cannot run: set it up "
@@ -2115,7 +2115,7 @@ class _FactorHook:
 
 def _placed(inputs: tuple, model: nn.Module, traced: torch.dtype | None) -> tuple:
     """The example ``inputs`` on ``model``'s device, those in the probes' parameter dtype ``traced`` in its own (one
-    each, if it has)."""
+    each, if it has; inputs stay as they are where the probes or the target have none or several)."""
     tensors = list(itertools.chain(model.parameters(), model.buffers()))
     devices = {t.device for t in tensors}
     dtypes = {p.dtype for p in model.parameters() if p.is_floating_point()}
@@ -2228,7 +2228,10 @@ def _encoded(value, seen: frozenset = frozenset(), contents: list | None = None)
     if isinstance(value, torch.Tensor):
         return "tensor", value.dtype, tuple(value.shape), _entries(value, contents)
     if isinstance(value, np.ndarray):
-        return "array", value.dtype.str, value.shape, _entries(torch.from_numpy(np.ascontiguousarray(value)), contents)
+        if contents is not None:
+            entries = repr(value.tolist()).encode() if value.dtype.hasobject else np.ascontiguousarray(value).tobytes()
+            contents.append(hashlib.sha256(entries).hexdigest())
+        return "array", value.dtype.str, value.shape
     if isinstance(value, nn.Module):
         return "module", qualified(type(value))
     if isinstance(value, (tuple, list)):
