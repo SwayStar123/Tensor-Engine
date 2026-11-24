@@ -642,7 +642,7 @@ def test_assumptions_follow_the_rank_regime():
     for refused in (one, few, many, growing):
         with pytest.raises(DerivationError, match="one-sided SOAP has only the rank-one model"):
             one_sided.resolved(refused)
-    with pytest.raises(DerivationError, match="only at rank 'one'"):
+    with pytest.raises(DerivationError, match="only in the rank-one regime 'one'"):
         Rotated(spread=Fraction(1, 2))
     with pytest.raises(ValueError, match="cannot shrink"):
         Kronecker(rank=n(-1))

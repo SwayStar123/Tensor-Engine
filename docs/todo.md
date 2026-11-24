@@ -325,8 +325,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     - R4: a draw per block inside a stack, uniform noise as features, random token ids;
     - R17: a batch-sum loss (the batch exponent of lr and eps);
     - R18: a data-dependent gather / scatter primitive (edge-list message passing) with a degree law;
-    - R19: two-sided SOAP's spread / decay at a counted rank > 1; `rank='auto'` reads rank 1 where
-      `check_rank_one` reads 4;
+    - R19: two-sided SOAP's spread / decay at a counted rank > 1: on four uses per step `rank='auto'` reads a fixed
+      count (zero growth exponent, `ExactRank(ONE)`) of base 4, the base `check_rank_one` reads, not the rank-one
+      regime "one" (no `lag_response`: SOAP's "auto" never reads "one"); both refuse;
     - R20: a token-mixing primitive (a learned map over positions);
     - R21: an expert-choice routing primitive (top-k over tokens per expert, capacity T·k/E);
     - C1: attention's rules along heads at fixed head_dim differ between the (width, heads) and (head_dim, heads)

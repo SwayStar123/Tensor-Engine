@@ -952,7 +952,7 @@ def test_a_declared_rank_one_is_refused_where_the_counts_read_more_terms(transfo
         derive_for(_graph(1, Mono.of(batch=1)), optimizer)
     growing = _graph(1, Mono.of(width=Fraction(1, 2)))
     growing.freeze("W_in")
-    with pytest.raises(DerivationError, match=refused.format("W", 1, r"uses per step.*exponents n")):
+    with pytest.raises(DerivationError, match=refused.format("W", 1, r"uses per step.*growth n")):
         derive_for(growing, optimizer)
     geometry = param_geometry(growing)["W"]
     assert optimizer.first_step_probe().transform_for(growing.params["W"], geometry).cap == ONE
