@@ -699,7 +699,7 @@ class Transform:
         reading: itself, if its ``rank`` is "auto"; None: they rest on none."""
         return self if self.unresolved_rank else None
 
-    def lag_response(self, t: int, uses: float):  # boundary: float — numeric lag amplitudes
+    def lag_response(self, t: int, uses: float):
         """Its step's per-lag amplitudes a_0..a_(t-1) at step t on a history of unit fresh lags of ``uses`` orthonormal
         directions each (`LAG_LIFT`), a numpy array; None: not derived."""
         return None
@@ -756,7 +756,7 @@ class Transform:
     # different uses add (`step_constants.ParamStep.coupling`)
     spectral = False
 
-    def first_step(self, law, betas) -> "StepResponse":  # boundary: float — numeric first-step constants
+    def first_step(self, law, betas) -> "StepResponse":
         """Its first step on a gradient with the Gaussian law ``law`` (`step_constants.GradientLaw`), per unit lr: the gain
         E <G, T(G)> (the first-order loss decrease, claim `first_step_descent`) and the step's size E ||T(G)||_F, from
         the claims of area StepConstants; ``betas``: the param group's (an uncorrected EMA's first term reads them,
@@ -776,7 +776,7 @@ class Transform:
         (`capture.MOMENTUM_LEDGER`). None: the two agree."""
         return None
 
-    def correlation_map(self, rows: int, cols: int) -> Callable:  # boundary: float — executed direction's map
+    def correlation_map(self, rows: int, cols: int) -> Callable:
         """f: the executed direction's correlation as a function of its input's (`step_correlation`)."""
         raise UnsupportedMeasurementError(f"no torch execution for transform {self}")
 
@@ -795,7 +795,7 @@ class Transform:
         entry rule is the "nominal" one a shape-based update-RMS normalisation divides by (`UnitRMS`)."""
         return self
 
-    def full_rank_rms(self, rows: int, cols: int) -> float | None:  # boundary: float — executed step's RMS
+    def full_rank_rms(self, rows: int, cols: int) -> float | None:
         """The RMS of the executed direction's entries for a full-rank gradient of this (rows, cols) shape, None where
         the shape does not fix it (Muon's, fixed: 1/sqrt(max(rows, cols))); what `UnitRMS(by="shape")` divides by. None
         at every shape or at none (`UnitRMS` probes one; tests/test_muon_rank.py checks every transform)."""
@@ -1037,12 +1037,12 @@ class Identity(Transform):
         from .tp.limits import LINEAR
         return LINEAR
 
-    def first_step(self, law, betas):
+    def first_step(self, law, betas):  # boundary: float — numeric first-step constants
         from .step_constants import StepResponse
         gain = law.grad_f2()                    # <G, G> = ||G||_F^2 (claims.STEP_FIRST_ORDER_GAIN, STEP_GAIN_GAUSSIAN)
         return StepResponse(gain, math.sqrt(gain))
 
-    def action_ratio(self, law, betas):
+    def action_ratio(self, law, betas):  # boundary: float — numeric action ratio
         """dW = -G: dW x_u = -k Sum_u' delta_u' <x_u', x_u>, so E ||dW x_u||^2 = k^2 m ms_delta [E |x|^4 + (K - 1) E <x_u', x_u>^2]
         with E <x, x'>^2 = n^2 rho^2 S^2 + n S^2 (1 + rho^2) (Gaussian inputs of pair correlation rho): the isotropic
         value times 1 + rho^2 + n (rho^2 + 1/K) (a lookup: 1)."""
@@ -1501,7 +1501,7 @@ class Elementwise(Transform):
         from .tp.limits import ADAM_ENTRYWISE
         return ADAM_ENTRYWISE
 
-    def first_step(self, law, betas):
+    def first_step(self, law, betas):  # boundary: float — numeric first-step constants
         """The sign step's first step (`SecondMoment.sign_first_step`; Lion's always): the gain is ||G||_1 and the step
         has one unit entry per nonzero gradient entry (claims.STEP_FIRST_ORDER_GAIN); the gain's expectation is
         claims.STEP_GAIN_GAUSSIAN's. A damping that is not small against the gradient only lowers it
@@ -1522,7 +1522,7 @@ class Elementwise(Transform):
             return drawn_step(law, self, betas)
         return StepResponse(law.grad_l1(), math.sqrt(law.nonzero()))
 
-    def action_ratio(self, law, betas):
+    def action_ratio(self, law, betas):  # boundary: float — numeric action ratio
         """The sign step on K uses of equicorrelated Gaussian inputs: claim `positions_sign_action` gives E (Sum_j x_uj
         sign G_ij)^2 = n (n - 1) (2/pi) gamma^2 / w + n S with gamma^2 / w = S (rho^2 + (1 - rho^2) / K) on average
         over independent backward signals, so the isotropic value n S times 1 + (n - 1) (2/pi) (rho^2 + (1 - rho^2) /
@@ -1546,7 +1546,7 @@ class Elementwise(Transform):
             return Filter.ema(betas[0])
         return Filter.geometric(1 - betas[0], betas[0] * (1 - betas[1]) / betas[1], betas[1])   # Lion's sign argument
 
-    def correlation_map(self, rows, cols):
+    def correlation_map(self, rows, cols):  # boundary: float — executed direction's map
         if self.damped:          # every estimator: a slowly varying positive rescaling of the filtered gradient
             return _linear_map(rows, cols)
         return lambda rho: 2 / math.pi * np.arcsin(np.clip(rho, -1.0, 1.0))     # sign, exact
@@ -1679,7 +1679,7 @@ class RankReading:
     drifting: bool = False
 
     @functools.cached_property
-    def bounds(self) -> tuple[tuple[RankCrossing, float | None, str], ...]:  # boundary: float — float constants
+    def bounds(self) -> tuple[tuple[RankCrossing, float | None, str], ...]:
         """(crossing, constant, regime) per axis and side: step one's crossings (constant 1); past it the most
         conservative of those, the lifted ones at either end of `lag_bounds` (`_lifted_crossings`) and, for a term
         undetermined there (R without a lag response along that axis, a drifting input set), unknown ones
@@ -1690,7 +1690,7 @@ class RankReading:
         determined = read and self.lifted_by.lag_response(1, self.terms[0].base) is not None
         out = []
         for axis, derived in self.derived:
-            ones = [(c, 1.0) for c in self.crossings if c.axis == axis]
+            ones = [(c, 1.0) for c in self.crossings if c.axis == axis]  # boundary: float — step one's constant
             try:
                 lifted = ([pair for end in (0, 1) for pair in
                            _lifted_crossings(axis, derived, self.terms, self.lifted_by, end)] if determined else None)
@@ -1709,7 +1709,7 @@ class RankReading:
                          if pair is not None])
         return tuple(out)
 
-    def _unknown_lift(self, axis: str, derived: Fraction,  # boundary: float — float constants
+    def _unknown_lift(self, axis: str, derived: Fraction,
                       moved: set[str]) -> list[tuple[RankCrossing, float | None]]:
         """The crossings past step one with the terms ``moved`` scaled by unknown factors: step one's, and an unknown
         "above" where a moved term (any, if r's own moved) of larger exponent may undercut r (none has a smaller one:
@@ -1718,7 +1718,7 @@ class RankReading:
         others = [term for term in self.terms if term != chosen]
         reach = others if chosen.input in moved else [term for term in others if term.input in moved]
         larger = [term for term in reach if term.size.get(axis) > derived]
-        out = [(c, 1.0) for c in self.crossings if c.axis == axis]
+        out = [(c, 1.0) for c in self.crossings if c.axis == axis]  # boundary: float — step one's constant
         if larger:
             term = min(larger, key=lambda t: (t.base, t.size.get(axis)))
             out.append((RankCrossing(axis, "above", derived, term.size.get(axis), None, (term, chosen)), None))
@@ -1744,9 +1744,9 @@ _SETTLED = 2 ** 40          # the R past which a lag lift is taken settled at it
 _ONE_TERM = BaseCount("one", "one outer-product term per step", ONE, 1)     # where a shrinking R's reading ends
 
 
-def _meeting(a: BaseCount, b: BaseCount, axis: str) -> float:  # boundary: float — numeric crossover ratio
+def _meeting(a: BaseCount, b: BaseCount, axis: str) -> float:
     """The ratio along ``axis`` where ``a`` meets ``b`` (their exponents differ)."""
-    return (b.base / a.base) ** (1 / float(a.size.get(axis) - b.size.get(axis)))
+    return (b.base / a.base) ** (1 / float(a.size.get(axis) - b.size.get(axis)))  # boundary: float — numeric crossover ratio
 
 
 class _MissingLagResponse(Exception):
@@ -1754,7 +1754,7 @@ class _MissingLagResponse(Exception):
 
 
 @functools.lru_cache(maxsize=1 << 10)
-def _lifted_crossings(axis: str, derived: Fraction, terms: tuple[BaseCount, ...],  # boundary: float — grid search
+def _lifted_crossings(axis: str, derived: Fraction, terms: tuple[BaseCount, ...],
                       transform: Transform, which: int) -> tuple[tuple[RankCrossing, float], ...]:
     """The crossings along ``axis`` (ratios >= 1) bounding where ``derived`` is the exponent of the min of ``terms``,
     R (the first) lifted to L(R) R, L the ``which`` end (0 low, 1 high) of ``transform``'s `lag_bounds`; each with its
@@ -1815,10 +1815,10 @@ def _lifted_crossings(axis: str, derived: Fraction, terms: tuple[BaseCount, ...]
         before, after = mins[i - 1], mins[i]
         other = Fraction((after if side == "below" else before).size.get(axis))
         c = RankCrossing(axis, side, derived, other, meetings[points[i]], (before, after))
-        return c, lift(points[i]) if uses in c.counts and _ONE_TERM not in c.counts else 1.0     # R = 1: unlifted
+        return c, lift(points[i]) if uses in c.counts and _ONE_TERM not in c.counts else 1.0  # boundary: float — the crossing's lift constant (R = 1: unlifted)
     if not any(holds):          # the lift moved the base's min off the derived term: it holds nowhere
         counts = tuple(dict.fromkeys((mins[0], uses)))
-        return ((RankCrossing(axis, "below", derived, Fraction(mins[0].size.get(axis)), 1.0, counts), lift(0.0)),)
+        return ((RankCrossing(axis, "below", derived, Fraction(mins[0].size.get(axis)), 1.0, counts), lift(0.0)),)  # boundary: float — base crossing's ratio and constant
     out = []
     first = holds.index(True)
     end = next((i for i in range(first, len(holds)) if not holds[i]), None)
@@ -2017,7 +2017,7 @@ def _outer_products(geometry: ParamGeometry) -> tuple[BaseCount, tuple[Stated, .
             (RANK_READING, BALANCED_EXPOSURE))
 
 
-def _crossings(axis: str, last: BaseCount, terms) -> list[RankCrossing]:  # boundary: float — numeric crossover ratios
+def _crossings(axis: str, last: BaseCount, terms) -> list[RankCrossing]:
     """Along ``axis`` alone r = min of ``terms`` is ``last`` (`_limit`) on the min's last stretch, from its last meeting
     with a term of larger exponent smaller at the base: an "above" crossing there (the min's exponents only fall along
     an axis, so the derived one holds on no earlier stretch); a "below" one where a shrinking ``last`` (R, a routed
@@ -2033,7 +2033,7 @@ def _crossings(axis: str, last: BaseCount, terms) -> list[RankCrossing]:  # boun
         end = _meeting(last, _ONE_TERM, axis)
         if out and end <= out[0].ratio:
             first = min(terms, key=lambda c: (c.base, c.size.get(axis)))       # r's term at the base
-            return [RankCrossing(axis, "below", derived, first.size.get(axis), 1.0, (first, last))]
+            return [RankCrossing(axis, "below", derived, first.size.get(axis), 1.0, (first, last))]  # boundary: float — base crossing's ratio
         out.append(RankCrossing(axis, "below", derived, Fraction(0), end, (last, _ONE_TERM)))
     return out
 
@@ -2305,7 +2305,7 @@ class Orthogonal(Transform):
     def filtered(self, g, state, betas):
         return self.form.step(g, state, self._mu(betas))
 
-    def lag_response(self, t, uses):
+    def lag_response(self, t, uses):  # boundary: float — numeric lag amplitudes
         """The orthogonaliser's map of lag k's normalised singular value h_k / (||h|| sqrt(uses)) (eps << ||M||_F);
         None unless the executed filter is fixed (slow memory runs the emitted beta1, not ``momentum``)."""
         if self.memory_class is not MemoryClass.FIXED:
@@ -2326,7 +2326,7 @@ class Orthogonal(Transform):
             raise FirstStepRefused("first-step coefficients of Muon on a vector")
         return self.orthogonaliser.rules.first_step(law)
 
-    def action_ratio(self, law, betas):
+    def action_ratio(self, law, betas):  # boundary: float — numeric action ratio
         """dW = c Sum_j u_j v_j^T over r = min(rows, cols) directions: a component of the input shared by all uses (the share
         rho of its energy) lies in the row space of G and is acted on in full, the rest through the r of n dimensions:
         1 + rho (n - r) / r."""
@@ -2365,8 +2365,8 @@ class Orthogonal(Transform):
             return None
         # claims.ORTHOGONAL_FULL_RANK_RMS: ||U V^T||_F^2 = r = min(rows, cols) (unit singular values), so the RMS is
         # sqrt(r / (rows cols)) = 1 / sqrt(max(rows, cols))
-        per_rank = float(ORTHOGONAL_FULL_RANK_RMS.value("frobenius_per_rank"))
-        return math.sqrt(per_rank * min(rows, cols) / (rows * cols))
+        per_rank = float(ORTHOGONAL_FULL_RANK_RMS.value("frobenius_per_rank"))  # boundary: float — executed step's RMS
+        return math.sqrt(per_rank * min(rows, cols) / (rows * cols))  # boundary: float — executed step's RMS
 
 
 def _frobenius(entry: Mono, fi: Mono, fo: Mono) -> Mono:
@@ -2575,7 +2575,7 @@ class Kronecker(Transform):
         if self.block is not None:
             raise FirstStepRefused("first-step coefficients of blocked Shampoo: each block has its own gradient spectrum")
         from .step_constants import spectral_response
-        return spectral_response(law, 1.0 - 2.0 * (self.e_left + self.e_right))
+        return spectral_response(law, 1.0 - 2.0 * (self.e_left + self.e_right))  # boundary: float — numeric first-step constants
 
     def momentum_filter(self, betas):
         return Filter.ema(betas[0])     # a non-executed variant's is declared (`DECLARED_MOMENTUM_FILTER`)
@@ -2824,7 +2824,7 @@ class Rotated(Transform):
         if not (self.left and self.right) or self.block is not None:
             raise FirstStepRefused("first-step coefficients of one-sided or blocked SOAP (not executed)")
         from .step_constants import spectral_response
-        return spectral_response(law, 0.0)
+        return spectral_response(law, 0.0)  # boundary: float — numeric first-step constants
 
     def momentum_filter(self, betas):
         return Filter.ema(betas[0])     # a non-executed variant's is declared (`DECLARED_MOMENTUM_FILTER`)
@@ -3042,7 +3042,7 @@ class Grafted(Transform):
         spectrum, so the ratio is taken within one realisation, not of independent means)."""
         from .step_constants import StepResponse
         norm, direction = self.norm.first_step(law, betas), self.direction.first_step(law, betas)
-        return StepResponse(norm.fro * direction.gain / direction.fro if direction.fro > 0 else 0.0, norm.fro)
+        return StepResponse(norm.fro * direction.gain / direction.fro if direction.fro > 0 else 0.0, norm.fro)  # boundary: float — numeric first-step constants
 
 
 # ----- executed transform registry -------------------------------------------------------------------------
