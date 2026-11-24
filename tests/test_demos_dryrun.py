@@ -966,6 +966,31 @@ def test_registered_predictions_are_current_and_no_variant_is_refused():
     assert data["pairs"].keys() == plan.PAIRS.keys()
     for name, pair in data["pairs"].items():
         assert (pair["A"], pair["B"]) == plan.PAIRS[name], name
+    for dump in data["variants"].values():     # 256 x 1024 uses: every stepped sign read is off its plateau
+        assert dump["plateau"]["width"]["off"]
+        assert {arm: found["width"]["direction"] for arm, found in dump["drift"].items()} == {
+            "engine": "undetermined", "sp": "falls", "mup": "undetermined"}
+
+
+def test_none_needs_every_sign_read_past_its_hard_uses_crossover_at_the_runs_shape():
+    """`predictions.plateau` reads each stepped sign read's hard-uses crossover (P_eff = T, sign limit) at the run's
+    uses per step: a one-use-per-step MLP records none (P_eff = 1), so its "none" stands; at 2 uses per step the fans
+    (32, 64) are past the slope onset 5 h = 5 (pi - 1) and "none" stands; the same graph run at 100 times the trace's
+    tokens per step (T = 200, onset 5 (100 pi - 1) = 1566) is off its plateau and "none" becomes "undetermined"."""
+    from tensor_engine import ADAM, derive_for
+    from tests.test_finite_width import head
+    none = {"direction": "none", "interval": ["0", "0"], "update": {}, "init": {}, "factors": {}}
+    alone = predictions.plateau(derive_for(head(base_uses=1), ADAM), "width", 1)
+    assert alone == {"off": [], "of": 0, "fans": None, "onsets": None}
+    d = derive_for(head(base_uses=2), ADAM)
+    at_trace, at_run = (predictions.plateau(d, "width", scale) for scale in (1, 100))
+    assert at_trace["of"] == at_run["of"] == 2 and at_trace["fans"] == [32, 64]
+    assert at_trace["onsets"][0] == pytest.approx(5 * (math.pi - 1)) and at_trace["off"] == []
+    assert at_run["onsets"][0] == pytest.approx(5 * (100 * math.pi - 1)) and len(at_run["off"]) == 2
+    assert predictions._undetermined(none, at_trace) == none
+    assert predictions._undetermined(none, at_run)["direction"] == "undetermined"
+    falls = {**none, "direction": "falls"}
+    assert predictions._undetermined(falls, at_run) == falls
 
 
 def test_graph_model_holds_every_block_of_an_untraced_depth():

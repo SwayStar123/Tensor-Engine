@@ -249,8 +249,8 @@ def _mirrored(curves):
 
 def drift_test(curves, axis, tolerance, expected, levels=verdicts.DRIFT_LEVELS):
     """(verdict, slope, bounds) of `verdicts.optimum_drift` at ``levels`` for the predicted ``expected`` drift: "none"
-    (TOST within ±tolerance), "falls" / "rises" (one-sided), "mixed" no test (verdict None). FAIL: not shown
-    (the data show no optimum, `verdicts.NoOptimum`, or the bounds miss)."""
+    (TOST within ±tolerance), "falls" / "rises" (one-sided), "mixed" or "undetermined" no test (verdict None). FAIL:
+    not shown (the data show no optimum, `verdicts.NoOptimum`, or the bounds miss)."""
     key = {"none": "fixed", "falls": "falls", "rises": "falls"}.get(expected)
     if key is None:
         return None, None, None
@@ -268,7 +268,8 @@ CONSISTENT = {"falls": "below", "rises": "above"}    # the side of the extended 
 
 
 def expected_drift(variant, arm):
-    """The cell's predicted width drift (`predictions.drift`, the Engine's against itself: "none")."""
+    """The cell's predicted width drift (`predictions.drift`; the Engine's against itself "none", or "undetermined" off
+    the sign crossover's plateau, `predictions.plateau`)."""
     return registered_predictions()["variants"][variant]["drift"][arm]["width"]["direction"]
 
 
