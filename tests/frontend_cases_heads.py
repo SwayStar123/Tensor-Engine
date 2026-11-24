@@ -1,7 +1,9 @@
-"""Attention whose per-head size is width / heads (the DiT case's block), and a model with no attention."""
+"""Attention whose per-head size is width / heads (the DiT case's block), and per-head maps without attention."""
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
+
+from tensor_engine.primitives.grouped import grouped_linear
 
 FEATURES, CLASSES = 16, 4
 
@@ -42,14 +44,18 @@ class Fused(nn.Module):
         return self.out(h + self.mha(h, h, h, need_weights=False)[0])
 
 
-class Plain(nn.Module):
-    """No attention: ``heads`` changes nothing."""
+class Grouped(nn.Module):
+    """No attention: one width / heads square matrix per head (a block-diagonal map)."""
 
     def __init__(self, width, heads):
         super().__init__()
+        self.heads = heads
         self.inp = nn.Linear(FEATURES, width)
-        self.mid = nn.Linear(width, width)
+        self.block = nn.Parameter(torch.randn(heads, width // heads, width // heads))
         self.out = nn.Linear(width, CLASSES)
 
     def forward(self, x):
-        return self.out(torch.relu(self.mid(torch.relu(self.inp(x)))))
+        h = self.inp(x)
+        b, n, c = h.shape
+        y = grouped_linear(h.view(b, n, self.heads, c // self.heads), self.block, batched=True)
+        return self.out(h + y.reshape(b, n, c))

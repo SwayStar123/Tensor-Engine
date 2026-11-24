@@ -310,7 +310,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (R18); a value-changing map of a spread-init parameter (R6, `A_log`); one-sided exp bounds, log as a floored
     activation, a per-head norm whose `NORMALISED.over` survives the head merge (R5); a batch-sum loss (R17); random
     draws in forward (R4).
-    - C1: attention's heads rules differ between the (width, heads) and (head_dim, heads) traces (strict xfail).
     - R19: two-sided SOAP at a counted rank > 1; `rank='auto'` reads rank 1 where `check_rank_one` reads 4.
     - U: fused qkv's choice at `sigma[inp.weight]` has a witness in S that is not exact (`exact_at`: probs lazy along
       it; strict xfail in `test_frontend_cases_undet.py`): the choice or S is too loose.
