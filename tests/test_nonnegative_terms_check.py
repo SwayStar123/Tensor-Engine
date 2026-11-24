@@ -9,6 +9,7 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, Graph, derive_for, parameterize
+from tensor_engine.assumptions import CHECKS, Rung
 from tensor_engine.errors import DerivationError
 from tensor_engine.model_zoo.models import multi_stream
 from tensor_engine.primitives import of
@@ -19,6 +20,15 @@ from tests.first_step_mhc_cases import BASE as MHC_BASE
 
 TRIALS = 200
 MIX_BASE = {"vocab": 64, "d": 32, "n": 2, "m": 32}
+
+
+def test_the_statement_is_its_checks_only_assumption_and_its_remainder_stated_beside_it():
+    assert CHECKS["nonnegative_terms"] == (NONNEGATIVE_TERMS.name,) == nonnegative_terms.checks
+    assert NONNEGATIVE_TERMS.rung is Rung.CHECKABLE and NONNEGATIVE_TERMS.remainder.rung is Rung.STATED
+    d = derive_for(_conformance_graph(), ADAM)
+    (op,) = (op for op in d.graph.ops if op.kind == "mix")
+    names = [s.name for s in of(op).stated(op, d.assumptions)]
+    assert names.index(NONNEGATIVE_TERMS.remainder.name) == names.index(NONNEGATIVE_TERMS.name) + 1
 
 
 def _correlations(rng, sign=0):
