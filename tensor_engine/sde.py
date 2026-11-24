@@ -1262,14 +1262,6 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
         moment_error = (f"transform {name}: its weight-relative step reads RMS(W) at the init's scale, but the "
                         f"displacement {scale.displacement} may outgrow it (`RELATIVE_WEIGHT_SCALE`)")
     joint_match = not (moment_error or declared_response or drift_only)
-    shift = Mono()
-    unasserted = None       # why the factors reading gamma_D are undetermined; eps, decoupled decay and betas do not
-    if joint_match:
-        effective = horizon - m + gain
-        if scale.duration_exponent is None:
-            unasserted = Undetermined(_unasserted_duration(effective, tokens))
-        else:
-            shift = tokens * (scale.duration_exponent - effective.get("tokens"))
     if moment_error:
         unknown = Undetermined(moment_error)
         lr = decay = unknown
@@ -1277,8 +1269,17 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
         decoupled = unknown
         coupled_l2 = unknown if parameter_scale is not None else None
     else:
-        lr = unasserted or SDE_HORIZON_RESPONSE.exponent(
-            horizon=horizon, response=m, displacement=scale.displacement, duration_shift=shift)[0]
+        lr_inputs = dict(horizon=horizon, response=m, displacement=scale.displacement)
+        shift = Mono()
+        unasserted = None
+        lr = SDE_HORIZON_RESPONSE.exponent(**lr_inputs, duration_shift=shift)[0]
+        if joint_match:
+            effective = lr + gain - scale.displacement
+            if scale.duration_exponent is None:
+                lr = unasserted = Undetermined(_unasserted_duration(effective, tokens))
+            else:
+                shift = tokens * (scale.duration_exponent - effective.get("tokens"))
+                lr = SDE_HORIZON_RESPONSE.exponent(**lr_inputs, duration_shift=shift)[0]
         trained = _trained_scale(scale.displacement, zero_init)
         decoupled = trained if isinstance(trained, Undetermined) else SDE_DECAY_DISPLACEMENT.exponent(
             horizon=horizon, displacement=scale.displacement, trained=trained)[0]

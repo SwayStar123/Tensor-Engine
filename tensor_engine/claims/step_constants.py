@@ -415,14 +415,15 @@ def _quintic_recurrence(a, b, c, u, v, divided, companion):
 _DIVIDED_START, _COMPANION_START = 1, 0
 
 
-def quintic_divided_difference(_constants, *, a: float, b: float, c: float, steps: int, s: float, t: float) -> float:
+def quintic_divided_difference(constants, *, steps: int, s: float, t: float) -> float:
     """Evaluate the claim's recurrence, including the repeated-input limits."""
     try:
         steps = integer_count(steps, minimum=0)
     except (TypeError, ValueError) as exc:
         raise ValueError("quintic_divided_difference requires a nonnegative integer step count") from exc
     try:
-        a, b, c, s, t = map(finite_real, (a, b, c, s, t))
+        a, b, c = (float(finite_real(constants[name])) for name in ("ns_a", "ns_b", "ns_c"))
+        s, t = map(finite_real, (s, t))
         exact_s, exact_t = exact_ratio(s), exact_ratio(t)
     except (AttributeError, TypeError, ValueError, OverflowError) as exc:
         raise ValueError("quintic_divided_difference requires finite real inputs and exact ratios for s and t") from exc
@@ -490,7 +491,7 @@ QUINTIC_DIVIDED_DIFFERENCE = ConstClaim(
                "the quotients; for s = t != 0 D = (P(s) + s P'(s)) / (2 s), C = (s P'(s) - P(s)) / (2 s); at 0, D = "
                "P'(0) = a^k, "
                "C = 0. The last conjunct identifies `Updates.nsPoly` with the coefficients read by "
-               "`step_first_order_gain`. "
+               "the divided difference. "
                "The matrix derivative (Daleckii--Krein) and Stein bridge remain open (stated as `first-step "
                "coherence ratios`)."),
     terms=(),

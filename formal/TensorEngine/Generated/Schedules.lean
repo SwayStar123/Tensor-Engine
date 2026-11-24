@@ -87,7 +87,7 @@ def sde_fixed_matching_identity : Prop :=
 def sde_fixed_matching_scaling : Prop :=
   ∀ (N m g : ℝ), 0 < N → (N ^ m) ^ 2 / N ^ g = N ^ ((2 : ℝ) * m + (-1 : ℝ) * g)
 
-/-- For step-count exponent K = -h, drift matching gives lr = h - m + Delta, with m = u for drift alone. Joint matching also requires 2 m - Gamma = h. A derived joint match adds (gamma_D - matched) times the parameter's tokens scale, with gamma_D asserted and matched the tokens power of h - m + gain. On a unit tokens coordinate the emitted power is gamma_D - gain + Delta.
+/-- For step-count exponent K = -h, drift matching gives lr = h - m + Delta, with m = u for drift alone. Joint matching also requires 2 m - Gamma = h. A derived joint match adds (gamma_D - matched) times the parameter's tokens scale, with gamma_D asserted and matched the tokens power of the baseline lr plus gain minus Delta.
     Used by: sde.schedule (emitted lr exponent, including an asserted duration on a derived joint match).
     Read by (generated): sde.schedule. -/
 def sde_horizon_response_identity : Prop :=
@@ -98,13 +98,9 @@ def sde_horizon_response_identity : Prop :=
     (lr + K + m = dl ∧ 2 * lr + K + Gamma = 2 * dl) ↔
       (lr = (1 : ℝ) * (-K) + (-1 : ℝ) * m + (1 : ℝ) * dl ∧
         2 * m - Gamma = -K)) ∧
-  (∀ (K m dl Kd md gainD gammaD tokens : ℝ),
-    (1 : ℝ) * (-K) + (-1 : ℝ) * m + (1 : ℝ) * dl +
-      (1 : ℝ) * (tokens * (gammaD - (-Kd - md + gainD))) =
-      -K - m + dl + tokens * (gammaD - (-Kd - md + gainD))) ∧
   (∀ (K m dl gainD gammaD : ℝ),
-    (1 : ℝ) * (-K) + (-1 : ℝ) * m + (1 : ℝ) * dl +
-      (1 : ℝ) * (gammaD - (-K - m + gainD)) = gammaD - gainD + dl)
+    let baseline := (1 : ℝ) * (-K) + (-1 : ℝ) * m + (1 : ℝ) * dl
+    baseline + (1 : ℝ) * (gammaD - (baseline + gainD - dl)) = gammaD - gainD + dl)
 
 /-- Exponent reading of `sde_horizon_response_identity` (coefficients generated from the engine). -/
 def sde_horizon_response_scaling : Prop :=

@@ -3,6 +3,7 @@ tensor_engine/claims/schedules.py.
 
 Each claim's reading equals what `sde.schedule` computes; patching a claim in the `tensor_engine.sde` namespace
 changes the rule's output."""
+from dataclasses import replace
 from fractions import Fraction
 from unittest.mock import Mock
 
@@ -119,9 +120,12 @@ def _expected_fixed(claims, source, duration):
     if matching != B - D:
         unknown = sde.Undetermined(sde.NO_ISO_HORIZON_FAMILY if off_family else sde.NO_JOINT_DRIFT_DIFFUSION_SCALING)
         return (unknown, unknown, unknown, unknown, Mono(), Mono(), response_source)
-    shift = D * (duration - (B - D - m + gain).get("tokens")) if source == "derived" else Mono()
-    lr = claims["SDE_HORIZON_RESPONSE"].exponent(
-        horizon=B - D, response=m, displacement=DISPLACEMENT, duration_shift=shift)[0]
+    claim = claims["SDE_HORIZON_RESPONSE"]
+    inputs = dict(horizon=B - D, response=m, displacement=DISPLACEMENT)
+    lr = claim.exponent(**inputs, duration_shift=Mono())[0]
+    if source == "derived":
+        matched = (lr + gain - DISPLACEMENT).get("tokens")
+        lr = claim.exponent(**inputs, duration_shift=D * (duration - matched))[0]
     # a zero init: the weight's trained scale is the displacement
     decoupled = claims["SDE_DECAY_DISPLACEMENT"].exponent(horizon=B - D, displacement=DISPLACEMENT,
                                                           trained=DISPLACEMENT)[0]
@@ -137,16 +141,34 @@ def test_joint_schedule_reads_the_emitted_lr_with_asserted_duration():
     scale = TrainingScale.noise_dominated(duration_exponent=duration)
     with claim_reads() as reads:
         result = schedule(_fixed_data(), scale, zero_init=True)
-    (inputs,) = (dict(inputs) for claim, inputs in reads if claim is SDE_HORIZON_RESPONSE)
-    assert result.lr == SDE_HORIZON_RESPONSE.exponent(**inputs)[0] == B + D * duration
+    baseline, emitted = (dict(inputs) for claim, inputs in reads if claim is SDE_HORIZON_RESPONSE)
+    assert baseline["duration_shift"] == Mono()
+    assert SDE_HORIZON_RESPONSE.exponent(**baseline)[0] == B - D / 2
+    assert result.lr == SDE_HORIZON_RESPONSE.exponent(**emitted)[0] == B + D * duration
 
 
-def test_unasserted_joint_schedule_skips_horizon_response():
+def test_matched_power_reads_the_filter_gain_and_removes_displacement():
+    duration = F(-1, 3)
+    scale = replace(TrainingScale.noise_dominated(duration_exponent=duration), displacement=DISPLACEMENT)
+    with claim_reads() as reads:
+        result = schedule(Identity(), scale, zero_init=True)
+    baseline, emitted = (dict(inputs) for claim, inputs in reads if claim is SDE_HORIZON_RESPONSE)
+    baseline_lr = SDE_HORIZON_RESPONSE.exponent(**baseline)[0]
+    assert result.gain == D - B
+    matched = (baseline_lr + result.gain - DISPLACEMENT).get("tokens")
+    assert emitted["duration_shift"] == D * (duration - matched)
+    assert result.lr == SDE_HORIZON_RESPONSE.exponent(**emitted)[0]
+    assert (result.lr + result.gain - DISPLACEMENT).get("tokens") == duration
+
+
+def test_unasserted_joint_schedule_reads_only_the_baseline_horizon_response():
     scale = TrainingScale.noise_dominated(duration_exponent=None)
     with claim_reads() as reads:
         result = schedule(_fixed_data(), scale, zero_init=True)
     assert sde.matched_horizon(result.lr) == F(-1, 2)
-    assert all(claim is not SDE_HORIZON_RESPONSE for claim, _ in reads)
+    (baseline,) = (dict(inputs) for claim, inputs in reads if claim is SDE_HORIZON_RESPONSE)
+    assert baseline["duration_shift"] == Mono()
+    assert SDE_HORIZON_RESPONSE.exponent(**baseline)[0] == B - D / 2
 
 
 @pytest.mark.parametrize("mean, duration, reason", [

@@ -12,6 +12,7 @@ from tensor_engine.primitives.softmax import causal_softmax
 from tensor_engine.primitives.softmax import build_score_rows, mean_sum_p2
 
 import math
+from dataclasses import replace
 from fractions import Fraction
 
 import numpy as np
@@ -28,7 +29,7 @@ from tensor_engine.claims.core import claims_computed
 from tensor_engine.claims.step_constants import CLAIMS, QUINTIC_DIVIDED_DIFFERENCE, SIGN_MEAN, ConstClaim, Exact
 from tensor_engine.newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, orthogonalise
 from tensor_engine.calculus import Elementwise
-from tests.patching import patch_claim
+from tests.patching import patch_claim, with_constants
 from tensor_engine import ADAM, derive_for, parameterize
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.validate import _ratios_of
@@ -420,7 +421,7 @@ def test_the_partial_divergence_of_the_executed_quintic(shape):
     (-0.7, 0.2, 0.04, 1.3, 1.3),
     (3.4445, -4.7750, 2.0315, 0.0, 0.0),
 ])
-def test_quintic_divided_difference_matches_the_lean_identity_branches(a, b, c, s, t, steps):
+def test_quintic_divided_difference_matches_the_lean_identity_branches(monkeypatch, a, b, c, s, t, steps):
     """The executable recurrence is each branch of the generated Lean identity for the composed quintic."""
     fa, fb, fc, fs, ft = map(Fraction, (a, b, c, s, t))     # the floats' exact values: the closed forms stay exact
 
@@ -442,13 +443,14 @@ def test_quintic_divided_difference_matches_the_lean_identity_branches(a, b, c, 
         expected = (power(fs) + fs * derivative(fs)) / (2 * fs)
     else:
         expected = (ft * power(ft) - fs * power(fs)) / (ft ** 2 - fs ** 2)
-    got = QUINTIC_DIVIDED_DIFFERENCE.evaluate(a=a, b=b, c=c, steps=steps, s=s, t=t)
+    claim = with_constants(QUINTIC_DIVIDED_DIFFERENCE, ns_a=a, ns_b=b, ns_c=c)
+    monkeypatch.setattr(sc, "QUINTIC_DIVIDED_DIFFERENCE", claim)
+    got = sc.ns_divided_difference(steps, s, t)
     assert got == pytest.approx(float(expected), rel=1e-14, abs=1e-14)
 
 
 def _evaluate_quintic(steps, s, t):
-    a, b, c = NEWTON_SCHULZ
-    return QUINTIC_DIVIDED_DIFFERENCE.evaluate(a=a, b=b, c=c, steps=steps, s=s, t=t)
+    return QUINTIC_DIVIDED_DIFFERENCE.evaluate(steps=steps, s=s, t=t)
 
 
 @pytest.fixture(params=[sc.ns_divided_difference, _evaluate_quintic])
@@ -481,13 +483,14 @@ def test_quintic_refuses_invalid_reads_without_recording_them(quintic_read, step
     assert computed == set()
 
 
-@pytest.mark.parametrize("name,value", [("a", float("nan")), ("b", float("inf")), ("c", 1j)])
+@pytest.mark.parametrize("name,value", [("ns_a", float("nan")), ("ns_b", float("inf")), ("ns_c", 1j)])
 def test_quintic_refuses_invalid_coefficients_without_recording_them(name, value):
-    inputs = dict(zip(("a", "b", "c"), NEWTON_SCHULZ))
-    inputs[name] = value
+    constants = dict(QUINTIC_DIVIDED_DIFFERENCE.constants)
+    constants[name] = value
+    claim = replace(QUINTIC_DIVIDED_DIFFERENCE, constants=tuple(constants.items()))
     with claims_computed() as computed:
         with pytest.raises(ValueError, match="finite real inputs"):
-            QUINTIC_DIVIDED_DIFFERENCE.evaluate(steps=0, s=0.0, t=0.0, **inputs)
+            claim.evaluate(steps=0, s=0.0, t=0.0)
     assert computed == set()
 
 

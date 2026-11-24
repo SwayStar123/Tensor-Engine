@@ -22,7 +22,7 @@ from tensor_engine.claims.core import claims_computed
 from tensor_engine.claims.update_norms import (BALANCED_RANK_ONE_SIGN, BALANCED_UNIT_ROWS, ORTHOGONAL_FULL_RANK_RMS,
                                                QK_CLIP, UNIT_RMS_RESCALE)
 from tensor_engine.errors import FirstStepRefused
-from tensor_engine.step_constants import Column, GradientLaw, Stat
+from tensor_engine.step_constants import Column, GradientLaw, Stat, StepResponse
 
 from tensor_engine.update_norms import Balanced, UnitRMS, clip_factor
 
@@ -68,15 +68,23 @@ def test_full_rank_rms_reads_its_constant(monkeypatch):
 @pytest.mark.parametrize("rows,cols", [(4.5, 8), (4, 8.5), (0, 8), (4, -1), (4.0, 8),
                                       (math.inf, 8), (4, math.nan), (True, 8), (10 ** 400, 8),
                                       (np.timedelta64(1, "ns"), 4)])
-def test_full_rank_rms_refuses_invalid_dimensions_before_reading_the_claim(rows, cols):
+def test_full_rank_rms_refuses_invalid_dimensions_before_reading_the_claim(monkeypatch, rows, cols):
     orthogonal = Orthogonal()
     transform = UnitRMS(orthogonal, by="shape")
     law = GradientLaw(rows, (Column(cols, 1.0, 1.0),), 1.0, Stat(rms=1.0), 1.0)
+    inner_steps = []
+
+    def first_step(self, law, betas):
+        inner_steps.append(law)
+        return StepResponse(1.0, 1.0)
+
+    monkeypatch.setattr(Orthogonal, "first_step", first_step)
     with claims_computed() as computed:
         with pytest.raises(ValueError, match="positive integer rows and cols"):
             orthogonal.full_rank_rms(rows, cols)
         with pytest.raises(ValueError, match="positive integer rows and cols"):
             transform.first_step(law, (0.9, 0.95))
+    assert inner_steps == [law]
     assert computed == set()
 
 

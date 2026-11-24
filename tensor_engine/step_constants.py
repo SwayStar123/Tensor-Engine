@@ -930,10 +930,7 @@ def ns_derivative(steps: int, t: float) -> float:
 
 def ns_divided_difference(steps: int, s: float, t: float) -> float:
     """The claim's composed divided difference for Muon's executed quintic."""
-    from .newton_schulz import NEWTON_SCHULZ
-
-    a, b, c = NEWTON_SCHULZ
-    return QUINTIC_DIVIDED_DIFFERENCE.evaluate(a=a, b=b, c=c, steps=steps, s=s, t=t)
+    return QUINTIC_DIVIDED_DIFFERENCE.evaluate(steps=steps, s=s, t=t)
 
 
 def _spectrum(stat: Stat | None, n: int) -> np.ndarray:
