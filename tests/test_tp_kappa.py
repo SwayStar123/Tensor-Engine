@@ -475,9 +475,10 @@ def test_a_step_shifting_a_large_near_constant_equally_is_not_refused_for_moving
 
 
 def test_a_stencil_inside_the_smooth_region_widens_the_step_error_by_its_remainder(monkeypatch):
-    """The control with h scaled by 1e-3: Z's stencil reaches rho ~ 0.5 of the way to the normaliser's singularity, so
-    it is admissible, and the step term in E[a]'s and E[b]'s bounds (`_bounded`, in that order) is each one's removed
-    h^2 term times 3 / (3 - 4 q), q = rho^2 / (1 - rho^2)."""
+    """The control with h scaled by 1e-3: the pilot's step would reach rho ~ 0.5 of the way to the normaliser's
+    singularity; `_within` shrinks it to rho <= `RHO` on the first replica, the other replicas and widths stay inside
+    rho^2 < 3/7, and the step term in E[a]'s and E[b]'s bounds (`_bounded`, in that order) is each one's removed h^2
+    term times 3 / (3 - 4 q), q = rho^2 / (1 - rho^2)."""
     seen = []
 
     def spy(term, reach):
@@ -491,17 +492,9 @@ def test_a_stencil_inside_the_smooth_region_widens_the_step_error_by_its_remaind
     assert len(seen) == 2, seen
     for term, reach, bound in seen:
         q = reach ** 2 / (1 - reach ** 2)
-        assert reach == found.reach and 0.3 < reach < math.sqrt(3 / 7), found
-        assert math.isclose(bound, 3 * term / (3 - 4 * q)) and bound > 1.2 * term
+        assert reach == found.reach and 0 < reach < math.sqrt(3 / 7), found
+        assert math.isclose(bound, 3 * term / (3 - 4 * q)) and bound > term
     assert found.a_error >= seen[0][2] and found.b_error >= seen[1][2]
-
-
-def test_a_stencil_whose_h2_term_no_longer_bounds_its_remainder_is_refused():
-    """The control with h scaled by 6e-4: rho ~ 0.7 is inside the smooth region but past rho^2 = 3/7."""
-    found = first_steps(_model(_constant_layer_norm(6e-4), ADAM, CONSTANT_BASE), ADAM, **CONSTANT_PROBE, replicas=8,
-                        groups={"Z"})["Z"]
-    assert isinstance(found, Undetermined), found
-    assert "at rho^2 >= 3/7 the removed h^2 term no longer bounds the step's remainder" in found.reason, found
 
 
 def _not_crossing(found) -> bool:
@@ -692,13 +685,29 @@ def test_in_a_repeated_block_a_parameter_after_the_refused_norm_is_refused_too()
     assert _not_crossing(found["W_out"]), found["W_out"]
 
 
-def test_a_step_leaving_a_normalisers_smooth_region_is_refused():
-    """The control with h scaled by 1e-4: the statistic is 1e-8, above eps, but Z's stencil moves the input past
-    sqrt((s + eps) / m), where its normalisation stops being analytic in c: no admissible step."""
-    found = first_steps(_model(_constant_layer_norm(1e-4), ADAM, CONSTANT_BASE), ADAM, **CONSTANT_PROBE, replicas=2,
-                        groups={"Z"})
-    assert found["Z"].reason.startswith("no admissible step: at c = "), found["Z"]
-    assert "the smooth region of ln@0 (reach " in found["Z"].reason, found["Z"]
+def test_the_pilot_shrinks_a_step_leaving_a_normalisers_smooth_region_and_a_step_left_there_is_refused(monkeypatch):
+    """The control with h scaled by 1e-4: the statistic is 1e-8, above eps, but the logits' pilot step moves Z's input
+    past sqrt((s + eps) / m), where its normalisation stops being analytic in c. `_within` shrinks it to a stencil of
+    rho <= `RHO` (rho linear in c: one rescaling to RHO / 2, at most one more); that step taken 4 / rho times larger leaves the
+    region: no admissible step."""
+    model = _model(_constant_layer_norm(1e-4), ADAM, CONSTANT_BASE)
+    piloted, passes, pilot, reach = [], [], kappa._pilot, kappa._reach
+
+    def spy_pilot(change):
+        piloted.append(pilot(change))
+        return piloted[-1]
+
+    def spy_reach(line, c):
+        passes.append(reach(line, c))
+        return passes[-1]
+    monkeypatch.setattr(kappa, "_pilot", spy_pilot)
+    monkeypatch.setattr(kappa, "_reach", spy_reach)
+    probe = (ADAM, *(CONSTANT_PROBE[k] for k in ("betas", "batch", "seq_len", "data")), kappa.VIRTUAL // 2, 0)
+    replica, _ = kappa._seed_row(model, "Z", *probe, None)
+    assert passes[0] > 1 and len(passes) <= 3 and passes[-1] <= kappa.RHO, passes
+    assert replica.step < piloted[0] and 0 < replica.reach <= kappa.RHO, (replica.step, piloted, replica.reach)
+    with pytest.raises(LimitRefusal, match=r"no admissible step: at c = .* the smooth region of ln@0 \(reach "):
+        kappa._seed_row(model, "Z", *probe, replica.step * 4 / replica.reach)
 
 
 def test_a_width_coordinate_on_a_kink_at_init_is_refused_and_a_relu_hidden_layer_is_not():

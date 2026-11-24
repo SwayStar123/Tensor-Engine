@@ -21,12 +21,13 @@ after its own step a fixed-size map shared across heads (KDA's f_down) has a ran
 init-averaged E[b] / E[a] over replicas.
 
 Every limit update is linear in its lr, so a run steps once at c = 1 and evaluates theta0 + c u (`_Line`) on one
-conditioned sample path. Central differences of the reduced logits at h (`MOVE`) and h/2 give per replica a, b at each
-step; the replicas are adjusted by control variates of known mean 0 (`_controls`, leave-one-out coefficients:
-`_adjusted`); E[a] and E[b] are Richardson-extrapolated in the step and each bounded (`_bounded`: t-quantile se under
-`KAPPA_SAMPLING_NORMAL`, particle bias, removed h^2 term widened by its remainder under `KAPPA_STEP_EXPANSION`), and
-kappa = E[b] / E[a] by P115 (92): |kappa-bar - kappa| <= (e_b + |kappa-bar| e_a) / (E[a] - e_a), refused (`Unbounded`)
-unless E[a] > e_a and the bound is below kappa. A stencil reaching a rule's nearest singularity in c
+conditioned sample path. Central differences of the reduced logits at h (`MOVE`, shrunk into its rules' smooth regions:
+`_within`) and h/2 give per replica a, b at each step; the replicas are adjusted by control variates of known mean 0
+(`_controls`, leave-one-out coefficients: `_adjusted`); E[a] and E[b] are Richardson-extrapolated in the step and
+each bounded (`_bounded`: t-quantile se under `KAPPA_SAMPLING_NORMAL`, particle bias, removed h^2 term widened by its
+remainder under `KAPPA_STEP_EXPANSION`), and kappa = E[b] / E[a] by P115 (92):
+|kappa-bar - kappa| <= (e_b + |kappa-bar| e_a) / (E[a] - e_a), refused (`Unbounded`) unless E[a] > e_a and the bound
+is below kappa. A stencil reaching a rule's nearest singularity in c
 (`LimitModel.smooth_reach`, rho = |c| / R at 1) or moving the statistic of one degenerate at init
 (`LimitModel.degenerate_at_init`) refuses. Under `FIXED_EPS_PARTICLES`, `_doubling` screens the paired replicas for
 particle variance halving per doubling of V. Two models' kappas run on the same seeds draw every source they share
@@ -70,6 +71,7 @@ VIRTUAL = LimitModel.VIRTUAL    # V (even); the estimate is read at 2V, its part
 SAMPLE = LimitModel.SAMPLE // LimitModel.VIRTUAL    # Adam's coordinate sample per unit of V: its O(1/sample) bias
 TAIL = 0.00135      # each Student-t term bounds |deviation| at two-sided 0.27% (3 sigma's); the ratio's is approximate
 MOVE = 1e-2         # the step h moves the logits by this RMS (to first order, from a pilot); h / 2 beside it
+RHO = 0.25          # ... or less: its stencil's largest rho on the pilot (`_within`); `_step_bound`'s factor 1.1 there
 _NO_MOVE = "its first step does not move the logits at leading order (a -> 0 in the limit)"
 REFUSES = "read what the limit refuses: "      # `_logits`' refusal, before the refusals the logits read
 REDUCED = "~classes"   # marks the reduced class dim (`_reclassed`) and its readout's evaluations
@@ -524,6 +526,27 @@ def _pilot(change) -> float:
     return step * MOVE / _rms(change(step))
 
 
+def _reach(line: _Line, c: float) -> float:
+    """The stencil's largest rho at +-c (`LimitModel.smooth_reach`)."""
+    reach = 0.0
+    for s in (c, -c):
+        line.forward(s)
+        reach = max(reach, *line.limit.smooth_reach.values(), 0.0)
+    return reach
+
+
+def _within(line: _Line, step: float, passes: int = 8) -> float:
+    """``step`` shrunk until its stencil's largest rho is at most `RHO`: rho is linear in c to first order, so each pass
+    rescales it to RHO / 2. An infinite rho (no step is admissible) is left to `_admissible`; refused where ``passes``
+    rescalings do not reach RHO."""
+    for _ in range(passes):
+        reach = _reach(line, step)
+        if reach <= RHO or math.isinf(reach):
+            return step
+        step *= RHO / (2 * reach)
+    raise LimitRefusal(f"its stencil's rho does not shrink with the step: still {reach:.3g} after {passes} rescalings")
+
+
 def _admissible(line: _Line, c: float) -> tuple[torch.Tensor, float]:
     """The forward at c and its largest rho, refused where its change leaves a rule's smooth region
     (`LimitModel.smooth_reach` at 1: its nearest singularity in c, `cross_arch_conversion.md` §2 R3):
@@ -574,7 +597,7 @@ def _run(model, group: str, rules: dict, optimizer, betas, virtual: int, seed: i
     """One replica (the step ``step``, or the pilot's): its run is released on return, so no two are alive at once."""
     line = _stepped(model, group, rules, optimizer, betas, virtual, seed, data, *batches)
     forward, readout = line.forward, line.readout
-    replica = _replica(line, _pilot(lambda c: forward(c).mean(0)) if step is None else step)
+    replica = _replica(line, _within(line, _pilot(lambda c: forward(c).mean(0))) if step is None else step)
     del line
     gc.collect()
     perp = _perp(model, group, model.graph.tensors[readout.op.output.name].producer, readout.classes)
