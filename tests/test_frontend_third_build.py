@@ -205,4 +205,4 @@ def test_width_axes_state_their_three_builds_and_depth_axes_their_structural_rea
     traced = trace(Deep, lambda _: (torch.randn(4, 8),), None, {"x": "BF"},
                    axes={"width": (8, 16), "depth": (1, 2), "fixed": (3, 3)})
     stated = [s for s in traced.graph.stated if s.name.startswith(("traced power laws", "structural depth"))]
-    assert stated == [traced_power_law("width", (8, 16, 32)), structural_depth("depth", 2)]
+    assert stated == [traced_power_law("width", (8, 16, 32)), structural_depth("depth")]

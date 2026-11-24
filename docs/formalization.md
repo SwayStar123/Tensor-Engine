@@ -615,7 +615,7 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   change channels with requirements and emits, backward, param_activation and their helpers, every kind; claims'
   coefficients generated from the Python claims by `tests/gen_rulecheck_claims.py`, one module per claim), evaluated
   by the `rulecheck` exe
-- [x] One source for 44 of 44 kinds in the Lean model (P0.8.2): their rules are rule-language data
+- [x] One source for 43 of 43 kinds in the Lean model (P0.8.2): their rules are rule-language data
   (`tensor_engine/rulelang`, `Primitive.rule_set`) generated into `Rules/Gen.lean` (`python -m tensor_engine.rulelang
   --write`) and run by
   `Rules/Lang.lean`'s `eval`; `Proofs/RuleCheck/GenRules.lean` evaluates their named parts for the per-op proofs.
@@ -2283,7 +2283,7 @@ is stated below the threshold; an expectation only: a lower bound does not imply
   output's lineage is its weight and its input's norm), so it cannot generate the sources; it bounds them from
   below.
 - Obligations (`KindSound`, `StepKindSound`): 50 stated in Lean (generated from `claims/obligations.py`, notation
-  its `CONVENTIONS`), all proved, 46 local (`act_range`, exp under an a.s. input range, is not); 64 open in prose
+  its `CONVENTIONS`), all proved, 46 local (`act_range`, exp under an a.s. input range, is not); 62 open in prose
   (`tools/absint_queue.py`), none local; every one names the fact no certificate carries (`FACTS`); `FACT_PHRASES`
   checks only that the labels agree with the hypotheses' wording, not that a conclusion follows. Task 72 proved the 35
   local queue entries (or corrected them): bias (random / zero init), orthogonal add, offset, lerp (random or
@@ -2461,7 +2461,7 @@ Done parts (rounds 1-6, wave 2 T9) are in `docs/done.md` and the sections above.
   a pretrained derivation on the adapter stack and a case where an override changes a rule (see "Round 6 (T5), pinned
   multipliers / per-parameter structures").
 - **Composition theorem** (tasks 70-72, "Composition theorem: an abstract interpreter", whose "Open (todo P0.2)" list
-  holds the short form of the items below): 64 open obligations in prose (`python tools/absint_queue.py <file>`), none
+  holds the short form of the items below): 62 open obligations in prose (`python tools/absint_queue.py <file>`), none
   local; each needs a fact no certificate carries (`FACTS`). Next: `contract_gaussian_moment` (scores of distinct q, k:
   a joint law); then keymask → softmax, which does not compose yet: the shipped window / blocks masks give ragged
   visible rows (blocks: empty rows, NaN in torch) while `softmaxFixed` needs K per row, and keymask's visible-only exec
@@ -2972,7 +2972,7 @@ numbering starts at 2; item 1 is gone):
 
 ### P0.8 Close the gap between the engine and the formalization (2026-10-03 review)
 
-The Lean rule model is generated from the engine's rule sets for 44 of the 44 kinds (P0.8.2; `docs/done.md` "Task 29").
+The Lean rule model is generated from the engine's rule sets for 43 of the 43 kinds (P0.8.2; `docs/done.md` "Task 29").
 
 ### P0.8.1 Coverage gate
 
@@ -2991,7 +2991,7 @@ collected queries and supplemental contexts) and executable protocol-consumption
 
 ### P0.8.2 One source for the rules
 
-44 of 44 kinds generated (`done.md`; formalization.md "Rule-level verification"). Open:
+43 of 43 kinds generated (`done.md`; formalization.md "Rule-level verification"). Open:
 - the vocabulary is a closed list mirrored by hand in Lean (`Env.var` / `attr` / `str` / `flag`), with one Var per
   attribute size (`block_size`, `kernel_size`, `rows_size`, `copy_axis_size`); generic attribute reads need `OpInfo` to
   carry an attribute map (a protocol change);

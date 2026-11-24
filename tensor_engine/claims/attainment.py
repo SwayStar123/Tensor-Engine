@@ -470,8 +470,6 @@ class Symbolic:
         prefix = role_prefix(op)
         found = []
         for slot, t in out:
-            if t is None:               # an input the op passes no gradient
-                continue
             for factors, instances, term in self._attribute(t):
                 role = prefix + slot + self._role(term, signs)
                 # a passthrough term is its own reading: one instance per slot and role, shared with no other term

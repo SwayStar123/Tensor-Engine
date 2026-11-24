@@ -906,14 +906,13 @@ def _verify_use_counts(graph, expected: Mapping[str, int], values, size, *, firs
 
 def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *, seq: int = SEQ, batch: int = BATCH,
             base_lr: float = 1e-3, base_eps: float = BASE_EPS, base_betas: tuple[float, float] = DEFAULT_BETAS,
-            base_weight_decay: float | None = None, seeds: int = 3, assumptions=None,
+            seeds: int = 3, assumptions=None,
             init_independent_of=("depth",), derivation: Derivation | None = None, positions: Mono = ONE,
             gauge: Gauge = MultiplierFree(), edit_rules: Callable[[dict], dict] | None = None, step: int = 1,
             seed_offset: int = 0, init_law: InitLaw | str = InitLaw.GAUSSIAN, nulls: NullCheck | None = None):
     """Per ratio along ``axis``: every quantity at each seed (an RMS; a parameter gradient's mean square, `_POWER`).
     Returns (derivation, rules, {ratio: {(quantity, name): (value per seed, ...)}}, `Executed`).
 
-    ``base_weight_decay``: the executed steps decay too (each group's base value times its rule's; default none).
     ``gauge``: how the derivation is rendered (`parameterize`). ``edit_rules``: maps the rendered rules to the ones run
     (e.g. one weight's init changed to test a rule against the derived one).
 
@@ -952,7 +951,6 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     out, executed = {}, {}
     earliest = earliest_layer(graph)
     flags, residues, pooled = _null_flags(d, step), {}, {}
-    unfed = unfed_first_layer(graph)
     for ratio in ratios:
         shape = Shape(base, _ratios(axis, ratio), base_depth)
         T = executed[ratio] = _positions(seq, positions, shape.ratios)
@@ -962,7 +960,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
             model = GraphModel(graph, d, rules, shape, init_law=init_law)
             single = len(graph.loss_inputs) == 1 and len(graph.loss_inputs[0].dims) == 1
             opt = EngineOptimizer(param_groups(model, base_lr, base_eps / seq, optimizer=optimizer,
-                                               base_weight_decay=base_weight_decay, base_betas=base_betas))
+                                               base_betas=base_betas))
 
             def batch_and_targets():
                 inputs = _inputs(graph, shape, batch, T)
@@ -995,15 +993,11 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                 for name, xs in rec.items():
                     acc.setdefault(("forward", name), []).append(_rms(xs))
                     pooled.setdefault(("forward", name), set()).add((ratio, len(xs)))
-                    tracked = xs[1:] if name in unfed and xs[0].grad is None else xs
-                    lost = any(x.grad is None for x in tracked)
-                    if lost and any(x.grad is not None for x in xs):
-                        raise UnsupportedMeasurementError(f"grad {name}: formed at some layers and not at others")
-                    if tracked and not lost:
-                        rms = (_first_nonzero([_rms([x.grad], [x]) for x in tracked]) if name in earliest
-                               else _rms([x.grad for x in tracked], tracked))
+                    if all(x.grad is not None for x in xs):
+                        rms = (_first_nonzero([_rms([x.grad], [x]) for x in xs]) if name in earliest
+                               else _rms([x.grad for x in xs], xs))
                         acc.setdefault(("grad", name), []).append(count * rms)
-                        pooled.setdefault(("grad", name), set()).add((ratio, 1 if name in earliest else len(tracked)))
+                        pooled.setdefault(("grad", name), set()).add((ratio, 1 if name in earliest else len(xs)))
                 layers: dict[str, dict[int, float]] = {}    # a block parameter's mean square per layer
                 for key, p in model.params.items():
                     if p.grad is not None:
@@ -1030,9 +1024,8 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     if positions.get(axis) != 0:   # the executed (rounded) positions, in units of the axis
         x = np.log(np.array([executed[r] for r in ratios], dtype=float)) / float(positions.get(axis))
     rerun = partial(measure, graph, optimizer, axis, ratios, base, base_depth, seq=seq, batch=batch, base_lr=base_lr,
-                    base_eps=base_eps, base_betas=base_betas, base_weight_decay=base_weight_decay, seeds=1, derivation=d,
-                    positions=positions, gauge=gauge, edit_rules=edit_rules, step=step, seed_offset=seed_offset,
-                    init_law=init_law)
+                    base_eps=base_eps, base_betas=base_betas, seeds=1, derivation=d, positions=positions, gauge=gauge,
+                    edit_rules=edit_rules, step=step, seed_offset=seed_offset, init_law=init_law)
     checked = _cancellations(residues, tuple(range(seed_offset, seed_offset + seeds)), (axis, tuple(ratios), step),
                              lambda: rerun()[3], nulls)
     return d, rules, out, Executed(tuple(x), first, checked, _varying(pooled))
@@ -1054,15 +1047,6 @@ def earliest_layer(graph) -> frozenset[str]:
 def _varying(pooled: Mapping) -> frozenset:
     """The rows whose pooled copy count (``pooled``: row -> {(ratio, count)}) changes across the ratios."""
     return frozenset(key for key, counts in pooled.items() if len({count for _, count in counts}) > 1)
-
-
-def unfed_first_layer(graph) -> frozenset[str]:
-    """The tensors of a block whose stream no trainable parameter reaches from before the stack: at the first layer
-    they have no gradient unless a parameter of the block itself precedes them there, so theirs is measured over the
-    other layers (the typical layer the engine's sweeps stand for)."""
-    tracks, literal = gradient_tracked(graph), _literal_starts(graph)
-    return frozenset(op.output.name for stream, block in roles.blocks(graph).items() if not tracks[literal[stream]]
-                     for op in block.ops)
 
 
 def _first_nonzero(values: list[float]) -> float:
@@ -1110,7 +1094,9 @@ def conformance(graph, optimizer, axis: str, ratios=DEFAULT_RATIOS, base: dict |
 
     Gradients are measured at init. ``gradient_scale="init"`` compares them with the engine's init-scale
     gradients (sums over independent terms, CLT), read off the shipped scales; the default "training" scale assumes
-    training has correlated those sums, which a measurement at init cannot confirm."""
+    training has correlated those sums, which a measurement at init cannot confirm. Stream starts are recorded
+    literally, whereas onset models a typical layer including earlier residual updates: freezing the stream input
+    can raise unexpected zero RMS for its delta (see ``expected_quantities``)."""
     d, rules, data, executed = measure(graph, optimizer, axis, ratios, base, base_depth or {}, step=step, **kwargs)
     return _checks(d.graph, d, rules, axis, ratios, data, gradient_scale, executed, step=step)
 
@@ -2154,13 +2140,8 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
         got, expected = measured(result[axis]), expected_quantities(derivation.graph)
         missing = expected - got - dropped
         hidden = missing & set(traced.unobservable)
-        if missing - hidden:
-            raise UnsupportedMeasurementError(f"{axis}: module measurement missing {sorted(missing - hidden)}")
-        if hidden and not allow_unobservable:
-            reasons = sorted({traced.unobservable[key] for key in hidden})
-            raise UnsupportedMeasurementError(
-                f"{axis}: module measurement missing {sorted(hidden)}: no FX node observes them ({'; '.join(reasons)}); "
-                "allow_unobservable=True measures the rest and lists these (`ModuleConformance.unobservable`)")
+        if missing - hidden or (hidden and not allow_unobservable):
+            raise UnsupportedMeasurementError(f"{axis}: module measurement missing {sorted(missing)}")
         result.unobservable += [
             Unobservable(axis, quantity, name, derivation.graph.tensors[name].producer.kind,
                          traced.unobservable[quantity, name])
@@ -2252,13 +2233,14 @@ def expected_quantities(graph) -> set[tuple[str, str]]:
     Primitive backward-zero rules with nonzero inputs identify those paths without naming op kinds.
     ``tracks`` is forward requires_grad reachability from trainable parameters, distinct from onset's loss-side
     ``grad``.
+    Stream starts stand for a typical layer in onset, but are recorded literally: a frozen stream input
+    can therefore be expected to change yet have zero measured delta, making conformance fail loudly.
     """
     tracks = gradient_tracked(graph)
-    literal = _literal_starts(graph)
     outputs = [t for t in graph.tensors.values() if t.producer is not None]
     forward = {t.name for t in outputs if t.producer.param is None or not t.producer.param.zero_init}
     candidates = ({("forward", name) for name in forward}
-                  | {("grad", t.name) for t in outputs if tracks[literal.get(t.name, t.name)]}
+                  | {("grad", t.name) for t in outputs if tracks[t.name]}
                   | {("delta", t.name) for t in outputs}
                   | {("param", name) for name, p in graph.params.items() if p.trainable})
     zero = _structural_zeros(graph)
@@ -2286,18 +2268,11 @@ def compare(graph, derivation: Derivation, axis: str, ratios, data, rules=None, 
                    step=step)
 
 
-def _literal_starts(graph) -> dict[str, str]:
-    """Each stream start with its input: it stands for a typical layer in the engine's sweeps but is recorded literally,
-    so its measured change and gradient tracking are its input's."""
-    return {op.output.name: op.inputs[0].name for op in graph.ops if of(op).stream_role == "start"}
-
-
 def _structural_zeros(graph):
-    """Whether onset predicts a measurement identically zero at the first step (`_literal_starts`)."""
+    """Whether onset predicts a measurement identically zero at the first step."""
     o = onset(graph, strict=False)
-    literal = _literal_starts(graph)
     first = {"forward": lambda n: o.nonzero[n] != 0, "grad": lambda n: o.grad[n] != 1,
-             "delta": lambda n: o.change[literal.get(n, n)] != 1, "param": lambda n: o.update[n] != 1}
+             "delta": lambda n: o.change[n] != 1, "param": lambda n: o.update[n] != 1}
     first["step"] = first["own"] = first["param"]      # a class's own step moves nothing where its update is zero
     first["init"] = lambda n: False     # a zero init is not measured (`_module_measure`)
     first["decay"] = lambda n: False    # a nonzero weight decays (a zero one is not measured, `_class_changes`)

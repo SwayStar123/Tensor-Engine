@@ -544,24 +544,18 @@ class Derivation(DesiderataReport):
         by parameter updates (the layer is then asymptotically linear in its parameters,
         CompleteP's "lazy" regime). Entries: the offending change."""
         result = {}
-        for t in self._learning():
+        for t in self.graph.tensors.values():
+            if t.producer is None or _in_stream(t.producer):
+                continue
             natural = self.forward[t.name].min(ONE)
             total, own = self.delta[t.name], self.own[t.name]
             if total is None:
                 continue   # a function of the inputs only: no parameter can change it
             if not natural.le(total):
                 result[t.name] = total
-            elif own is not None and not natural.le(own + self._own_budget(t.name)):
+            elif own is not None and not natural.le(own):
                 result[t.name] = own
         return result
-
-    def _learning(self) -> list[Tensor]:
-        """The tensors the non-lazy desideratum reads: every computed one outside the streams (`_in_stream`)."""
-        return [t for t in self.graph.tensors.values() if t.producer is not None and not _in_stream(t.producer)]
-
-    def _own_budget(self, name: str) -> Mono:
-        from .roles import stream_maps
-        return _own_budget(self.graph.tensors[name].producer, stream_maps(self.graph))
 
     def unattained_non_lazy(self) -> list[str]:
         """The tensors the non-lazy desideratum covers (not `exempt`) that `lazy` finds non-lazy only through a change
@@ -573,9 +567,9 @@ class Derivation(DesiderataReport):
     def exempt_non_lazy(self) -> list[str]:
         """The `exempt` tensors `lazy` does not find lazy: their change reads an unattained claim, so no desideratum is
         enforced on them and their non-laziness rests on that bound alone."""
-        lazy, learning = self.lazy(), {t.name for t in self._learning()}
+        lazy = self.lazy()
         return [name for name in self.exempt if name not in lazy and self.delta[name] is not None
-                and name in learning]
+                and not _in_stream(self.graph.tensors[name].producer)]
 
     def uncancelled_non_lazy(self) -> list[str]:
         """The tensors of `_unattained_non_lazy` whose attained parts (total and own) reach the natural scale: non-lazy
@@ -589,9 +583,9 @@ class Derivation(DesiderataReport):
         an unattained part."""
         self._structure()
         lazy = self.lazy()
-        return [t.name for t in self._learning()
-                if self.delta[t.name] is not None and t.name not in lazy and t.name not in self.exempt
-                and self.unattained_delta.get(t.name) is not None]
+        return [t.name for t in self.graph.tensors.values()
+                if t.producer is not None and not _in_stream(t.producer) and self.delta[t.name] is not None
+                and t.name not in lazy and t.name not in self.exempt and self.unattained_delta.get(t.name) is not None]
 
     def _attained_non_lazy(self, name: str) -> bool:
         """Whether ``name``'s attained change, and its own channels' part where `lazy` reads one, reach its natural
@@ -599,7 +593,7 @@ class Derivation(DesiderataReport):
         natural = self.forward[name].min(ONE)
         attained, own = self.attained_delta.get(name), self.attained_own.get(name)
         return (attained is not None and natural.le(attained)
-                and (self.own[name] is None or own is not None and natural.le(own + self._own_budget(name))))
+                and (self.own[name] is None or own is not None and natural.le(own)))
 
 
 # ----- building the linear program ------------------------------------------------------------
@@ -1303,7 +1297,8 @@ def _decide_desiderata(graph: Graph, d: Derivation) -> None:
     members; record FAILED if any failed. Where every member reads attained the members are named open all the same:
     that reading rests on `absorption` knowing every change an op ignores, which break-it rounds keep refuting (lerp of
     equal operands, attend over values equal at every key; todo), so it is never recorded derived."""
-    covered = [t.name for t in d._learning() if d.delta[t.name] is not None]
+    covered = [t.name for t in graph.tensors.values()
+               if t.producer is not None and not _in_stream(t.producer) and d.delta[t.name] is not None]
     regimes = d.regimes()
     read = [r for r in d.reads if r.enforced]
     named = [f"{r.tensor} (read by {r.op})" for r in read]
@@ -1448,8 +1443,6 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
     # (bounded and split at its terms as a change variable is: `_term_splits`), None where nothing is attained
     partial: dict[Tensor, dict] = {}
     weak_params, unattained = unattained_gradients(graph, a, zero)
-    from .roles import stream_maps
-    maps = stream_maps(graph)
     weak_updates = {Var("mu", name) for name in weak_params}     # updates whose gradient is only an upper bound
     live, mapped = {}, graph.fixed_inits
     for name, p in graph.params.items():
@@ -1629,9 +1622,8 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
         if with_desiderata and "non_lazy" in a.desiderata and not _in_stream(op) and attained:
             own = at_exact[Channel.SHARED] + at_exact[Channel.LOCAL] or at_exact[Channel.PROP]
             init = [exact[out]] if exact[out] is not None else forward_terms
-            budget = _own_budget(op, maps)
             for f in init if own else ():
-                desiderata.append(Desideratum("non_lazy", tuple(Affine(ONE) + f - o - budget for o in own),
+                desiderata.append(Desideratum("non_lazy", tuple(Affine(ONE) + f - o for o in own),
                                               f"{out.name}'s own change is not below its init scale"))
 
         if _in_stream(op):
@@ -3562,7 +3554,7 @@ def _state_upstream_premises(d: Derivation, optimizer) -> None:
     """State each op's `Primitive.upstream_stated` premises, at any gradient scale, on the trainable parameters
     upstream of it, and record its decided obligations."""
     for op in d.graph.ops:
-        names = upstream_params(list(primitives.of(op).premise_reach(op, d.graph))) & d.params.keys()
+        names = upstream_params(list(op.inputs)) & d.params.keys()
         for premise in primitives.of(op).upstream_stated(op, d, optimizer) if names else ():
             if isinstance(premise, Decided):
                 decide(d, premise, premise.outcome, premise.reason)
@@ -4043,7 +4035,6 @@ def _derive(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[s
     is solved with (`_derived_propagation`, from ``start``)."""
     refresh_routed_support(graph)
     absorption.refresh(graph)
-    _check_admitted(graph, frozenset(name for name, value in (init or {}).items() if value == "zero"))
     _check_broadcast_means(graph, assumptions)
     assumptions = resolve_assumptions(graph, assumptions)
     # the frozen weights' pretraining derivations, which no share changes: derived once, by their own `derive` (which
@@ -4676,13 +4667,6 @@ def _pretraining(graph: Graph, assumptions: Assumptions, init_independent_of, in
             if factors is not None:
                 factors[name] = d.factors[name]
     return result
-
-
-def _check_admitted(graph: Graph, zero: frozenset[str]) -> None:
-    """Refuse an op its primitive does not admit where it sits (`Primitive.admission`)."""
-    for op in graph.ops:
-        if why := primitives.of(op).admission(op, graph, zero):
-            raise DerivationError(f"{op.output.name}: {why}")
 
 
 def _check_broadcast_means(graph: Graph, assumptions: Assumptions) -> None:
@@ -7966,13 +7950,6 @@ def _own_fractions(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, Para
         fractions[target.output.name] = OwnFraction(o - x, remainder - coherent + o - x, coherent, remainder,
                                                     own.inexact)
     return fractions, issues
-
-
-def _own_budget(op: Op, maps: dict[int, Mono]) -> Mono:
-    """How far below its natural scale one block's own change of ``op``'s output may be and not be lazy: for an op of
-    a stream's map (``maps``, `roles.stream_maps`) the stream's depth, over which the L blocks' own changes of the
-    stream add (one block's is L^-1 of it by the stream's budget); for any other op nothing."""
-    return maps.get(id(op), ONE)
 
 
 def _in_stream(op: Op) -> bool:

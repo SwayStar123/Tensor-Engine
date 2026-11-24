@@ -801,13 +801,6 @@ def sinkSoftmaxWeight : Expr :=
   backward := .inputs [(.var .grad)]
   paramActivation := none
 
-/-- `stream_map` -/
-@[simp] def stream_map : RuleSet where
-  forward := (.seq (.require (.input 1) (.input 0)) (.seq (.require (.input 0) (.input 1)) (.input 1)))
-  delta := (.cat (.change 0) (.ite (.strIn (.var .channel) ["shared", "local"]) (.sum (.sumGains (.attr .depth) (.var .depthHow)) (.change 1)) (.change 1)))
-  backward := .inputs [.none, (.var .grad)]
-  paramActivation := none
-
 /-- `unfold` -/
 @[simp] def unfold : RuleSet where
   forward := (.input 0)
@@ -832,8 +825,8 @@ def sinkSoftmaxWeight : Expr :=
    ("pool", pool), ("position_reduce", position_reduce), ("reshape", reshape), ("residual", residual), ("rope",
    rope), ("route", route), ("scale", scale), ("scan", scan), ("score_bias", bias), ("shortconv", shortconv),
    ("sink_softmax", sink_softmax), ("sinkhorn", sinkhorn), ("softmax", softmax), ("spatial_pool", spatial_pool),
-   ("spatial_transform", spatial_transform), ("stop_gradient", stop_gradient), ("stream", stream), ("stream_map",
-   stream_map), ("unfold", unfold), ("zero", zero)]
+   ("spatial_transform", spatial_transform), ("stop_gradient", stop_gradient), ("stream", stream), ("unfold",
+   unfold), ("zero", zero)]
 
 @[simp] def forwardRules (kind : String) : Option RuleSet := forwardTable.lookup kind
 
@@ -847,8 +840,8 @@ def sinkSoftmaxWeight : Expr :=
    ("pool", pool), ("position_reduce", position_reduce), ("reshape", reshape), ("residual", residual), ("rope",
    rope), ("route", route), ("scale", scale), ("scan", scan), ("score_bias", bias), ("shortconv", shortconv),
    ("sink_softmax", sink_softmax), ("sinkhorn", sinkhorn), ("softmax", softmax), ("spatial_pool", spatial_pool),
-   ("spatial_transform", spatial_transform), ("stop_gradient", stop_gradient), ("stream", stream), ("stream_map",
-   stream_map), ("unfold", unfold), ("zero", zero)]
+   ("spatial_transform", spatial_transform), ("stop_gradient", stop_gradient), ("stream", stream), ("unfold",
+   unfold), ("zero", zero)]
 
 @[simp] def deltaRules (kind : String) : Option RuleSet := deltaTable.lookup kind
 
@@ -862,8 +855,8 @@ def sinkSoftmaxWeight : Expr :=
    ("pool", pool), ("position_reduce", position_reduce), ("reshape", reshape), ("residual", residual), ("rope",
    rope), ("route", route), ("scale", scale), ("scan", scan), ("score_bias", bias), ("shortconv", shortconv),
    ("sink_softmax", sink_softmax), ("sinkhorn", sinkhorn), ("softmax", softmax), ("spatial_pool", spatial_pool),
-   ("spatial_transform", spatial_transform), ("stop_gradient", stop_gradient), ("stream", stream), ("stream_map",
-   stream_map), ("unfold", unfold), ("zero", zero)]
+   ("spatial_transform", spatial_transform), ("stop_gradient", stop_gradient), ("stream", stream), ("unfold",
+   unfold), ("zero", zero)]
 
 @[simp] def backwardRules (kind : String) : Option RuleSet := backwardTable.lookup kind
 

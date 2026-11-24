@@ -359,9 +359,7 @@ def _value(form: tuple, point: list) -> float:
 def violates(d, reads: tuple[Read, ...], exempt: tuple[str, ...], a, weights: dict[str, Fraction]) -> tuple[str, ...]:
     """The enabled desiderata (`Assumptions.desiderata`) the evaluated derivation ``d`` violates along ``weights``
     (axis -> rate): `Derivation.degenerate` and `lazy` read exactly on those axes' exponents."""
-    from . import roles
-    from .solve import _in_stream, _own_budget
-    maps = roles.stream_maps(d.graph)
+    from .solve import _in_stream
 
     def at(m: Mono) -> Fraction:
         return m.at(weights)
@@ -374,7 +372,7 @@ def violates(d, reads: tuple[Read, ...], exempt: tuple[str, ...], a, weights: di
             if total is None:
                 continue
             natural = min(at(d.forward[t.name]), Fraction(0))
-            if at(total) < natural or (own is not None and at(own + _own_budget(t.producer, maps)) < natural):
+            if at(total) < natural or (own is not None and at(own) < natural):
                 return True
         return False
 

@@ -553,15 +553,12 @@ def traced_power_law(axis: str, values: tuple) -> Stated:
                   "outside these builds is not seen.")
 
 
-def structural_depth(axis: str, witness: float | None = None) -> Stated:
-    """What the frontend reads along a depth axis (`frontend.repeated_blocks`, ``stacks``); ``witness``: the deeper
-    build the graph's repeated block was executed against (None: none, a declared stack or an unchecked trace)."""
-    checked = (f"The block repeated executes the {axis}={witness:g} build; deeper ones are assumed to repeat it alike."
-               if witness is not None else "No deeper build was executed against the block repeated.")
+def structural_depth(axis: str) -> Stated:
+    """What the frontend reads along a depth axis (`frontend.repeated_blocks`, ``stacks``)."""
     return Stated(f"structural depth {axis}",
                   f"{axis} is read from the stack structure (one block per stack, repeated with identical operations), "
                   "not as a power law over builds: a dependence on it that does not change the traced block (e.g. "
-                  f"min({axis}, 8) inside it) is not seen. {checked}")
+                  f"min({axis}, 8) inside it) is not seen.")
 
 
 def declared_positions(positions: Mono) -> Stated:
