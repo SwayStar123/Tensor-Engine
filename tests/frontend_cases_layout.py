@@ -142,6 +142,31 @@ class PixelAttention(nn.Module):
         return self.out(x + a.reshape(b, c, height, width))
 
 
+# ----- Fused qkv heads split on a (B, 3C, T) conv layout ------------------------------------------------------------
+
+class FusedHeads(nn.Module):
+    """A 1x1 Conv1d's fused q / k / v split into 2 heads by ``unflatten`` or by ``reshape``, attended per head."""
+
+    def __init__(self, width, form):
+        super().__init__()
+        self.form = form
+        self.qkv = nn.Conv1d(3, 3 * width, 1)
+        self.out = nn.Conv1d(width, 3, 1)
+
+    def forward(self, x):
+        h = self.qkv(x)
+        b, fused, t = h.shape
+        split = (h.unflatten(1, (3, 2, fused // 6)) if self.form == "unflatten"
+                 else h.reshape(b, 3, 2, fused // 6, t))
+        q, k, v = split.unbind(1)
+        weight = torch.softmax(torch.einsum("bhct,bhcs->bhts", q, k), dim=-1)
+        return self.out(torch.einsum("bhts,bhcs->bhct", weight, v).reshape(b, fused // 3, t))
+
+
+def signal_example(_model):
+    return (torch.randn(2, 3, 5),)
+
+
 # ----- DiT: a functional norm whose normalized_shape is read from the input ---------------------------------------
 
 class ShapeReadNorm(nn.Module):

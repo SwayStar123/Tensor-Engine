@@ -350,7 +350,7 @@ LAYOUT_OPS = {
                    "transpose", "movedim", "size", "sym_size.int", "getattr", "get_attribute", "t", "unfold",
                    "matmul", "expand", "repeat", "repeat_interleave", "roll", "cumsum", "cumprod", *VALUE_FREE,
                    "chunk", "split", "tensor_split", "unbind", "cos", "neg", "clone", "detach", "pow", "square",
-                   "rsqrt", "log", "index_select", "masked_fill", "where"}),
+                   "rsqrt", "log", "index_select", "masked_fill", "where", "unflatten"}),
         (*POOL_FUNCTIONS, F.group_norm, F.scaled_dot_product_attention, torch.cat),
         frozenset({*ARITHMETIC, *SEGMENT_SUMS})),
     Layout.TRAILING_FEAT: LayoutOps(frozenset(), (F.layer_norm, F.rms_norm, F.normalize, F.linear, torch.lerp)),
@@ -5305,7 +5305,7 @@ class _Builder:
             return self.sdpa(n1, args)
         if t in (F.softmax, torch.softmax) or t == "softmax":
             return self.softmax(n1, args[0], node_argument(n1, "dim", 1))
-        if n1.op == "call_method" and t in ("view", "reshape") or t in (torch.reshape,):
+        if n1.op == "call_method" and t in ("view", "reshape", "unflatten") or t in (torch.reshape, torch.unflatten):
             return self.reshape(n1, args[0])
         if n1.op == "call_method" and t in ("transpose", "permute", "t") \
                 or t in (torch.transpose, torch.permute, torch.t) or t is getattr and n1.args[1] in ("T", "mT"):
@@ -6706,7 +6706,13 @@ class _Builder:
               and whole_shape.target == "size" and len(whole_shape.args) == 1):
             whole_source = whole_shape.args[0]
         shaped = self.values.get(whole_source.name) if isinstance(whole_source, fx.Node) else None
-        if isinstance(shaped, Value) and len(shaped.axes) == len(outs):
+        if op_key(n) == "unflatten":            # x.unflatten(dim, sizes): the other axes kept as they are
+            dim = node_argument(n, "dim", 1) % len(ins)
+            sizes = tuple(node_argument(n, "sizes", 2))
+            shape_args = (None,) * dim + sizes + (None,) * (len(ins) - dim - 1)
+            runtime_shape = [axis.runtime_position for axis in x.axes[:dim]] + [
+                runtime_expression(size) for size in sizes] + [axis.runtime_position for axis in x.axes[dim + 1:]]
+        elif isinstance(shaped, Value) and len(shaped.axes) == len(outs):
             shape_args = (None,) * len(outs)
             runtime_shape = [axis.runtime_position for axis in shaped.axes]
         else:

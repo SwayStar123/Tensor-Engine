@@ -5,9 +5,10 @@ import pytest
 from tensor_engine import ADAM, derive_for, trace
 from tensor_engine.errors import FrontendError
 from tests.cached import cache
-from tests.frontend_cases_layout import (AXES, FILM_LAYOUTS, ChannelsFirstNorm, ConvGLU, FiLM, MaskedAttention,
-                                         MessagePassing, PixelAttention, SegmentSum, ShapeReadNorm, attention_example,
-                                         film_example, image_example, nodes_example, sequence_example, tokens_example)
+from tests.frontend_cases_layout import (AXES, FILM_LAYOUTS, ChannelsFirstNorm, ConvGLU, FiLM, FusedHeads,
+                                         MaskedAttention, MessagePassing, PixelAttention, SegmentSum, ShapeReadNorm,
+                                         attention_example, film_example, image_example, nodes_example,
+                                         sequence_example, signal_example, tokens_example)
 from tests.test_frontend_cases import rendered
 
 CASES = {
@@ -17,6 +18,7 @@ CASES = {
     "attention": (PixelAttention, image_example, {"x": "BCHW"}),
     "shape_read": (ShapeReadNorm, tokens_example, {"x": "BTF"}),
     "masked": (MaskedAttention, attention_example, {"x": "BTF"}),
+    "heads": (FusedHeads, signal_example, {"x": "BCT"}),
 }
 
 
@@ -54,6 +56,10 @@ def test_ddpm_conv1d_attention_on_the_channel_layout_is_the_token_attention():
     """1x1 Conv1d projections on (B, C, T), the einsum output read by proj_out in that layout (the graph check once fed
     it (B, T, C)), derive the token form's rules: a (C, C, 1) kernel is a (C, C) matrix."""
     assert rendered(derived("attention", "conv1d")) == rendered(derived("attention", "tokens"))
+
+
+def test_unflatten_of_the_fused_channels_of_a_conv_layout_is_their_reshape():
+    assert rendered(derived("heads", "unflatten")) == rendered(derived("heads", "reshape"))
 
 
 @pytest.mark.parametrize("kind", ["layer", "rms"])
