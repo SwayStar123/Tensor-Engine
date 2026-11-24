@@ -893,9 +893,10 @@ class Traced:
         if unit_rules(rules) and seq_len is None:
             raise ValueError("a unit gauge's rules execute as unit scaling: pass the seq_len its op constants are "
                              "computed at")
+        ratios = self.ratios(scale)
         factors = {} if derivation is None else derivation.factors
         self.check_tuned_at(self._coefficients(rules, ("init_std", "multiplier")) | factors, scale, tuned_at)
-        return self._graph_model(self.ratios(scale), rules, derivation, init_law, seq_len).double()
+        return self._graph_model(ratios, rules, derivation, init_law, seq_len).double()
 
     def _graph_model(self, ratios: Mapping[str, float], rules: Mapping[str, Rule], derivation, init_law,
                      seq_len: int | None):
