@@ -18,9 +18,8 @@ its normaliser's guard (``eps``); a ``masked_fill`` of the selected-on scores wh
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
-
 import math
+from dataclasses import dataclass, replace
 
 import torch
 import torch.fx as fx
@@ -41,7 +40,6 @@ ROW_ARITHMETIC = ARITHMETIC | {"iadd", "sub", "isub", "imul", "itruediv"}
 FILLS = {**dict.fromkeys(ZEROS, 0), **dict.fromkeys(("ones", "ones_like", "new_ones"), 1)}
 ENTRYWISE_VIEWS = SHAPES | IDENTITY_METHODS | {"expand", "bool"}
 NEGATIONS = {"invert", "logical_not", "bitwise_not"}
-MASK_VIEWS = ENTRYWISE_VIEWS | NEGATIONS
 
 
 @dataclass(frozen=True)
@@ -128,15 +126,16 @@ def _is_number(value) -> bool:
 def _views(node: fx.Node) -> list[fx.Node]:
     """``node`` and the tensors it is an entrywise view, cast or negation of, back to their source."""
     chain = [node]
-    while op_key(chain[-1]) in MASK_VIEWS and isinstance(tensor_input(chain[-1]), fx.Node):
+    while op_key(chain[-1]) in ENTRYWISE_VIEWS | NEGATIONS and isinstance(tensor_input(chain[-1]), fx.Node):
         chain.append(tensor_input(chain[-1]))
     return chain
 
 
 @dataclass(frozen=True)
 class Kept:
-    """``writer``: a ``scatter_`` of the number ``value`` at the indices of ``selection``, a top-k of ``k`` of an
-    axis' ``size`` entries; ``whole``: it writes every entry (k is the size, one index row per row)."""
+    """``target.scatter_(dim, indices, value)`` (``writer``) of a number at the indices of ``selection``, a top-k of
+    ``k`` of the ``size`` entries along ``dim``. ``whole``: every entry is written (k is the size, so each index row
+    is a permutation of the axis, and the target has one row per index row)."""
     writer: fx.Node
     selection: fx.Node
     value: float
@@ -188,7 +187,8 @@ def _fill(node: fx.Node, gm: fx.GraphModule, record, position: dict):
     for view in reversed(chain):            # the source stores the written number in its own dtype
         if op_key(view) in NEGATIONS and record[view.name].dtype != torch.bool:
             return None
-        value = not value if op_key(view) in NEGATIONS else torch.tensor(value).to(record[view.name].dtype).item()
+        value = not value if op_key(view) in NEGATIONS else torch.tensor(
+            value, dtype=torch.float64).to(record[view.name].dtype).item()
     return value
 
 
@@ -259,7 +259,6 @@ class _Region:
         self.sinks: list[tuple[fx.Node, fx.Node | None, Dense, Weight, tuple]] = []
 
     def number(self, node: fx.Node, index: int, key: str, default=None):
-        """`_number` in this build's record."""
         return _number(self.record, node, index, key, default)
 
     def biased(self, scores: fx.Node) -> tuple:
