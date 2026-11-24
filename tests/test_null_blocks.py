@@ -42,7 +42,7 @@ def _spied(monkeypatch) -> dict:
 def _assert_pooled_live(d, data, ratios, calls, nulls):
     """Each pooled value equals the mean of the blocks the derivation calls live (`onset.null_blocks`, the last flag
     standing for every later block), read off the recorded per-block values; the left-out blocks are the null check's.
-    The float64 rerun's calls follow the measured ones and are not read."""
+    The calls run ratio by ratio, seed by seed; the float64 rerun's follow and are not read."""
     flags, left, differs = onset.null_blocks(d.graph, onset.zero_init_params(d)), set(), False
     for key, null in flags.items():
         recorded = iter(calls[key])
@@ -52,7 +52,8 @@ def _assert_pooled_live(d, data, ratios, calls, nulls):
                 dead = {b for b in by_block if null[min(b, len(null) - 1)]}
                 live = [v for b, v in by_block.items() if b not in dead]
                 assert value == pytest.approx(sum(live) / len(live), rel=1e-12), (key, ratio, by_block)
-                differs |= bool(dead) and value != pytest.approx(sum(by_block.values()) / len(by_block))
+                if dead and value != pytest.approx(sum(by_block.values()) / len(by_block)):
+                    differs = True
                 left |= {(*key, b) for b in dead}
     assert set(nulls.residues) == left and differs, (set(nulls.residues) ^ left, differs)
 

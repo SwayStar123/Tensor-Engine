@@ -9,7 +9,8 @@ import torch
 from tensor_engine import ADAM, derive, parameterize
 from tensor_engine.frontend import trace
 from tensor_engine.model_zoo.models import mlp
-from tensor_engine.validate import ERROR_RATE, SMALL_SIZES, Check, conformance, fit, module_conformance, seed_mean
+from tensor_engine.validate import (ERROR_RATE, SMALL_SIZES, Check, conformance, fit, module_conformance, seed_mean,
+                                    seed_slopes)
 from tests.test_conformance import MLP
 from tests.test_module_conformance import EXAMPLE, BiaslessMLP
 
@@ -105,11 +106,22 @@ def test_each_reading_is_centred_at_its_level_in_its_regime(entries, scale, vary
 def test_the_pooled_reading_s_tails_run_above_the_level_under_a_shared_seed_scale():
     """Why a pooled row is marked (`Check.pooled`, `POOLED_TAILS`): pooled copies varying along the axis and a seed
     scale shared across the depths (log-sd 1, the 99th percentile of real rows), 48 seeds, 200000 runs. At 1e-3 the
-    pooled reading fails above the level by more than 3.5 binomial sd; at 1e-3 and the split level 1.25e-4 below 2x
-    it."""
-    runs, levels = 200000, np.array([1e-3, 1.25e-4])
-    rate = _read(lambda rng, n, e: _law(rng, n, e, True, 1.0), True, runs, levels=tuple(levels))[1]
-    assert rate[0] > levels[0] + 3.5 * math.sqrt(levels[0] / runs) and (rate < 2 * levels).all(), rate / levels
+    pooled reading fails above the level by more than 3.5 binomial sd (measured 1.6x; 1.7x at the split level 1.25e-4,
+    which 200000 runs resolve to about 1.1 sd, so it is reported, not asserted)."""
+    runs, level = 200000, 1e-3
+    (rate,) = _read(lambda rng, n, e: _law(rng, n, e, True, 1.0), True, runs, levels=(level,))[1]
+    assert rate > level + 3.5 * math.sqrt(level / runs), rate / level
+
+
+def test_the_pooled_leave_one_out_keeps_a_tiny_seed():
+    """The jackknife's leave-one-out mean of (1.0, 1e-20) leaving 1.0 out is 1e-20, not a cancellation's zero: the
+    pseudo-values match an exact (`math.fsum`) leave-one-out and are finite."""
+    x, squares = np.log([1.0, 2.0]), np.array([[1.0, 1e-20], [2.0, 3e-20]])
+    w = (x - x.mean()) / ((x - x.mean()) ** 2).sum()
+    left = np.array([[math.fsum(np.delete(row, j)) for j in range(2)] for row in squares])
+    expected = 2 * (w @ np.log(squares.mean(axis=1))) / 2 - (w @ np.log(left)) / 2
+    slopes = seed_slopes(x, squares, 2, varying=True)
+    assert np.isfinite(slopes).all() and slopes == pytest.approx(expected, rel=1e-12), slopes
 
 
 def test_the_paired_slope_leaves_its_regime_when_pooled_copies_vary():

@@ -194,8 +194,8 @@ class Check:
     undetermined: str | None = None     # why the derivation has no exponent over the range (engine NaN); never passes
     uncalibrated: str | None = None     # finite-window null missing: measurement only, no agreement/separation gate
     share: float = 1.0      # the seeds' effective share (`fit`): the margin's Student t has share n - 1 df at n seeds
-    # its seeds pool a copy count varying along the axis (`seed_slopes`): its tails are not calibrated at the level
-    # (`POOLED_TAILS`), so neither its failure nor its pass is at the nominal level
+    # its seeds pool a copy count varying along the axis (`seed_slopes`): gated at the same level, which its tails
+    # exceed (`POOLED_TAILS`); shown in its message only
     pooled: bool = False
 
     @property
@@ -314,8 +314,8 @@ def gate(checks: Sequence[Check], allowance: float, level: float | None = None) 
     """The checks failing at a finite-size ``allowance`` (`Check.failure`, underpowered or not), and, of the others, the
     underpowered ones (k se above the allowance: their noise would hide a deviation it admits) with the seeds the power
     rule needs; k from ``level`` (default ERROR_RATE split over the tests, `n_tests`, `Check.margin`). An upper bound's
-    floor is a second one-sided test at the same level, so it counts in that split. The split level is shown only for
-    paired rows: a pooled row's (`Check.pooled`) tails run above it."""
+    floor is a second one-sided test at the same level, so it counts in that split. A pooled row (`Check.pooled`) is
+    gated at it too, though its tails exceed it (`POOLED_TAILS`)."""
     level = ERROR_RATE / max(n_tests(checks), 1) if level is None else level
     failing, underpowered = [], []
     for c in checks:
@@ -495,15 +495,17 @@ NULL_RESIDUE = math.sqrt(torch.finfo(torch.float64).eps)
 class NullCheck:
     """The blocks left out of pooled rows as null (`_null_flags`), each checked a cancellation in float64 at ``seeds``
     only (every ratio): per (quantity, name, block), its largest RMS over the live blocks' there, at most
-    `NULL_RESIDUE`. The other seeds' left-out blocks are checked finite only (`_live_blocks`)."""
+    `NULL_RESIDUE`. The other seeds' left-out blocks are checked finite only (`_live_blocks`). ``run``: the
+    measurement's (axis, ratios, step), all a reuse (`_cancellations`) must match."""
     residues: Mapping[tuple[str, str, int], float] = field(default_factory=lambda: MappingProxyType({}))
     seeds: tuple[int, ...] = ()
+    run: tuple = ()
 
 
-def _cancellations(residues: dict, seeds: tuple[int, ...], rerun: Callable[[], "Executed"],
+def _cancellations(residues: dict, seeds: tuple[int, ...], run: tuple, rerun: Callable[[], "Executed"],
                    earlier: NullCheck | None) -> NullCheck:
     """``residues`` (`_live_blocks`, over the ``seeds`` run at every ratio) checked to be cancellations in float64: as
-    run, else ``earlier``'s check of the same blocks, else by ``rerun`` (re-measured there at the first seed alone); a
+    run, else ``earlier``'s check of the same blocks and ``run`` (axis, ratios, step), else by ``rerun`` (re-measured there at the first seed alone); a
     residue above `NULL_RESIDUE` is a block the derivation wrongly calls null, and raises."""
     if not residues:
         return NullCheck()
@@ -512,8 +514,8 @@ def _cancellations(residues: dict, seeds: tuple[int, ...], rerun: Callable[[], "
         if live := {key: value for key, value in residues.items() if not value <= NULL_RESIDUE}:
             raise ValueError(f"blocks the derivation calls null (a cancellation at that block's copies) measure live, "
                              f"RMS over the live blocks' in float64 above {NULL_RESIDUE:.1e}: {live}")
-        return NullCheck(MappingProxyType(dict(residues)), seeds)
-    if earlier is not None and set(earlier.residues) == set(residues):
+        return NullCheck(MappingProxyType(dict(residues)), seeds, run)
+    if earlier is not None and earlier.run == run and set(earlier.residues) == set(residues):
         return earlier
     torch.set_default_dtype(torch.float64)
     try:
@@ -951,7 +953,8 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     x = np.log(np.array(ratios, dtype=float))
     if positions.get(axis) != 0:   # the executed (rounded) positions, in units of the axis
         x = np.log(np.array([executed[r] for r in ratios], dtype=float)) / float(positions.get(axis))
-    checked = _cancellations(residues, tuple(range(seed_offset, seed_offset + seeds)), lambda: measure(
+    checked = _cancellations(residues, tuple(range(seed_offset, seed_offset + seeds)), (axis, tuple(ratios), step),
+                             lambda: measure(
         graph, optimizer, axis, ratios, base, base_depth, seq=seq, batch=batch, base_lr=base_lr, base_eps=base_eps,
         base_betas=base_betas, seeds=1, derivation=d, positions=positions, gauge=gauge, edit_rules=edit_rules,
         step=step, seed_offset=seed_offset, init_law=init_law)[3], nulls)
@@ -1057,7 +1060,7 @@ class Fit(NamedTuple):
 
 # The pooled reading (`seed_slopes`, varying) holds its level at 0.05 under a Gaussian-block null but not in the tails
 # (tests/test_conformance_se.py), so a pooled row's verdict is marked (`Check.pooled`).
-POOLED_TAILS = "tails uncalibrated: up to 2x the level at 1e-3 and below under a shared seed scale"
+POOLED_TAILS = "tails uncalibrated: 1.6x the level at 1e-3, 1.7x at 1.25e-4 under a shared seed scale"
 
 
 def seed_slopes(x, seeds, power: int, *, varying: bool) -> np.ndarray:
@@ -1574,7 +1577,8 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
         _MULTIPLIERS.clear()
         _MULTIPLIERS.update(previous_multipliers)
     first = optimizer if steps == 1 and len(rows) == 1 else None
-    nulls = _cancellations(residues, tuple(range(first_seed, first_seed + seeds)), lambda: _module_measure(
+    nulls = _cancellations(residues, tuple(range(first_seed, first_seed + seeds)), (axis, tuple(ratios), 1),
+                           lambda: _module_measure(
         build, example, traced, d, rules, optimizer, axis, ratios, base_lr=base_lr, base_eps=base_eps,  # init: 1 step
         base_betas=base_betas, seeds=1, steps=1, device=device, stack_sizes=stack_sizes, first_seed=first_seed,
         init_law=init_law)[1], None)

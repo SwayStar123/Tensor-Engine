@@ -19,7 +19,8 @@ which no quantity is unresolved; a quantity's verdict is the one of its first re
 Bonferroni over the run's quantities and over every look of the fixed maximum `LOOKS` (level
 ``alpha / (quantities x looks)`` at each), so seed noise fires a run whose paired quantities' deviations are all inside
 the band with probability at most ``alpha`` whatever the stopping. A pooled quantity's (`SlopeStat.varying`) tails run
-above its level (`validate.POOLED_TAILS`): its verdict is flagged ``calibrated=False`` and the bound does not cover it.
+above its level (`validate.POOLED_TAILS`): its verdict is flagged ``calibrated=False`` and the bound does not cover it;
+the band is selected on run excesses that include pooled quantities.
 The tolerance band is the empirical (1 - alpha) quantile of run excesses (the least band at which the sequential
 procedure does not fire, `excess`) on the calibration half of the conformance cases (`split`, `calibrate`): a heuristic
 never chosen by hand, its false-positive rate reported with a Clopper-Pearson interval (`rates`) and measured on the

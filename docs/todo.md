@@ -655,7 +655,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     count's Cauchy-Schwarz bound (depth; every axis in the training reading), two-sided under
     `COEFFICIENT_GRADIENT_INDEPENDENCE` along the feature count's axes at init (`bounds._independence_reading`: no
     bound covers aligned features there). Still bounded without evidence: the training reading, a fixed-depth stack
-    on streams apart. The solve's weak sets stay per edge.
+    on streams apart. The solve's weak sets stay per edge. `_independence_reading` reads only a reader's counted
+    claims: a reader also unattained otherwise (a zero-at-init weight, a coherent copy sum) would read two-sided;
+    a weak parameter (`unattained_grads[0]`) stays upper on every axis.
   - stream least fixed points (task 98; gradients too since 2026-11-19, `fixpoint` rule and Bekić in Lean): a jump
     (DeepSeek-V4.1's mHC gain (n/L)^(1/2) under a cap) has no scale and no least scale bound; its exact form is a
     value per relatively open cell of the ray cone, which every downstream rule and LP would have to carry (findings
