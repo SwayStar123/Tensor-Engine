@@ -1,0 +1,19 @@
+{
+ "controls": [
+  {
+   "id": "edge_encoder.weight:init_std:depth",
+   "true": "0",
+   "planted": "1/2"
+  },
+  {
+   "id": "layers.*.message_in.receiver.weight:lr:width",
+   "true": "0",
+   "planted": "-1/2"
+  },
+  {
+   "id": "layers.*.message_in.sender.weight:eps_trained:depth",
+   "true": "-2",
+   "planted": "-5/2"
+  }
+ ]
+}

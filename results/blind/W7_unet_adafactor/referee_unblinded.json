@@ -1,0 +1,268 @@
+{
+ "cells": [
+  {
+   "id": "down.1.blocks.*.attn.k.bias:lr:width",
+   "verdict": "EQUIVALENT",
+   "correct": "n/a (undetermined; any exponent, e.g. q.bias's -1/4)",
+   "confidence": "high",
+   "measured": "k.bias grad RMS slope +0.01 +- 0.38 (f32), +0.20 +- 0.38 (f64); rounding floor, ~1e-7 (f32) / ~1e-15 (f64) of q.bias grad",
+   "why": "k.bias adds a per-query constant to the attention logits, which softmax cancels, so its gradient is zero and the function is independent of it. A's copied value and B's n/a give identical function-space behaviour; the measurement confirms the shared premise and cannot separate them.",
+   "engine": "n/a",
+   "blind": "-1/4",
+   "winner": "equivalent"
+  },
+  {
+   "id": "down.1.blocks.*.attn.k.bias:lr:depth",
+   "verdict": "EQUIVALENT",
+   "correct": "n/a (undetermined; any exponent, e.g. 0)",
+   "confidence": "high",
+   "measured": "k.bias grad RMS slope -0.41 +- 0.14 (f32), -0.10 +- 0.11 (f64); rounding floor",
+   "why": "Softmax shift invariance makes k.bias a null direction at every depth. Both claims predict no effect of lr, and the A-step output change per unit lr is ~1e-5 (f32) / ~3e-14 (f64), i.e. rounding.",
+   "engine": "n/a",
+   "blind": "0",
+   "winner": "equivalent"
+  },
+  {
+   "id": "down.1.blocks.*.attn.k.bias:eps_init:width",
+   "verdict": "EQUIVALENT",
+   "correct": "n/a (undetermined; any exponent, e.g. -5/2)",
+   "confidence": "high",
+   "measured": "quantity eps is added to (g^2) is rounding noise: g RMS 3e-12..1.5e-11 (f32), 6e-21..4e-20 (f64), slope +0.01 +- 0.38 / +0.20 +- 0.38",
+   "why": "The squared gradient eps is added to is identically zero in exact arithmetic, so no ratio can be held fixed and eps has no functional effect. A's copy of q.bias and B's n/a are the same behaviour.",
+   "engine": "n/a",
+   "blind": "-5/2",
+   "winner": "equivalent"
+  },
+  {
+   "id": "down.1.blocks.*.attn.k.bias:eps_init:depth",
+   "verdict": "EQUIVALENT",
+   "correct": "n/a (undetermined; any exponent, e.g. -2)",
+   "confidence": "high",
+   "measured": "g RMS slope -0.41 +- 0.14 (f32), -0.10 +- 0.11 (f64); rounding floor",
+   "why": "Zero gradient by softmax shift invariance means eps is added to zero at every depth. Either labelling leaves the function unchanged.",
+   "engine": "n/a",
+   "blind": "-2",
+   "winner": "equivalent"
+  },
+  {
+   "id": "down.1.blocks.*.attn.k.bias:eps_trained:width",
+   "verdict": "EQUIVALENT",
+   "correct": "n/a (undetermined; any exponent, e.g. -3/2)",
+   "confidence": "high",
+   "measured": "after 10 training steps g RMS slope +0.01 +- 0.38 (f32), +0.20 +- 0.38 (f64); rounding floor",
+   "why": "The invariance is exact for any parameter values, so the gradient is still zero after training and the trained reading is as degenerate as the init one. A's value is an arbitrary but harmless member of the free family.",
+   "engine": "n/a",
+   "blind": "-3/2",
+   "winner": "equivalent"
+  },
+  {
+   "id": "down.1.blocks.*.attn.k.bias:eps_trained:depth",
+   "verdict": "EQUIVALENT",
+   "correct": "n/a (undetermined; any exponent, e.g. -2)",
+   "confidence": "high",
+   "measured": "g RMS slope -0.41 +- 0.14 (f32), -0.10 +- 0.11 (f64); rounding floor",
+   "why": "Gradient remains zero after training at all depths, so eps cannot matter. Both sides describe the same function.",
+   "engine": "n/a",
+   "blind": "-2",
+   "winner": "equivalent"
+  },
+  {
+   "id": "down.1.blocks.*.attn.k.bias:wd:width",
+   "verdict": "EQUIVALENT",
+   "correct": "n/a (undetermined; any exponent, e.g. 1/4)",
+   "confidence": "high",
+   "measured": "output change from k.bias + N(0,1): 1.1e-7..1.9e-7 relative (f32), ~3e-16 (f64), slope +0.11 +- 0.10 / +0.04 +- 0.04; q.bias reference ~1e-2",
+   "why": "Decay acts on a zero-initialised tensor whose value never affects the output, so criterion 5 is inapplicable (both the decay effect and the update effect are zero). Any wd, or none, gives the same function.",
+   "engine": "n/a",
+   "blind": "1/4",
+   "winner": "equivalent"
+  },
+  {
+   "id": "down.1.blocks.*.attn.k.bias:wd:depth",
+   "verdict": "EQUIVALENT",
+   "correct": "n/a (undetermined; any exponent, e.g. 0)",
+   "confidence": "high",
+   "measured": "output change from k.bias + N(0,1): slope +0.05 +- 0.03 (f32), +0.08 +- 0.03 (f64), at rounding floor",
+   "why": "The output is invariant to k.bias at every depth, so decay of it has no effect to balance. A and B coincide in function space.",
+   "engine": "n/a",
+   "blind": "0",
+   "winner": "equivalent"
+  },
+  {
+   "id": "mid_attn.k.bias:lr:width",
+   "verdict": "EQUIVALENT",
+   "correct": "n/a (undetermined; any exponent, e.g. -1/4)",
+   "confidence": "high",
+   "measured": "k.bias grad RMS slope -0.25 +- 0.33 (f32), +0.15 +- 0.20 (f64); rounding floor, ~1e-7 / ~1e-15 of q.bias grad",
+   "why": "k.bias only shifts each query's logits by a key-independent constant, which softmax removes, so its gradient is zero. A's copied lr and B's n/a have identical effect, namely none.",
+   "engine": "n/a",
+   "blind": "-1/4",
+   "winner": "equivalent"
+  },
+  {
+   "id": "mid_attn.k.bias:lr:depth",
+   "verdict": "EQUIVALENT",
+   "correct": "n/a (undetermined; any exponent, e.g. 0)",
+   "confidence": "high",
+   "measured": "k.bias grad RMS slope -0.24 +- 0.20 (f32), -0.30 +- 0.13 (f64); rounding floor",
+   "why": "The null direction is independent of depth. The A-step output change per unit lr is at rounding level (~1e-5 f32, ~3e-14 f64), as both claims predict.",
+   "engine": "n/a",
+   "blind": "0",
+   "winner": "equivalent"
+  },
+  {
+   "id": "mid_attn.k.bias:eps_init:width",
+   "verdict": "EQUIVALENT",
+   "correct": "n/a (undetermined; any exponent, e.g. -5/2)",
+   "confidence": "high",
+   "measured": "g RMS 2e-12..9e-12 (f32), 6e-21..1.4e-20 (f64), slope -0.25 +- 0.33 / +0.15 +- 0.20",
+   "why": "eps is added to a squared gradient that is exactly zero in exact arithmetic, so there is no scale to track. Both declarations amount to the same behaviour.",
+   "engine": "n/a",
+   "blind": "-5/2",
+   "winner": "equivalent"
+  },
+  {
+   "id": "mid_attn.k.bias:eps_init:depth",
+   "verdict": "EQUIVALENT",
+   "correct": "n/a (undetermined; any exponent, e.g. 0)",
+   "confidence": "high",
+   "measured": "g RMS slope -0.24 +- 0.20 (f32), -0.30 +- 0.13 (f64); rounding floor",
+   "why": "Zero gradient at every depth leaves eps unconstrained. A's value is a harmless pick from the free family and B's n/a is the literal statement.",
+   "engine": "n/a",
+   "blind": "0",
+   "winner": "equivalent"
+  },
+  {
+   "id": "mid_attn.k.bias:eps_trained:width",
+   "verdict": "EQUIVALENT",
+   "correct": "n/a (undetermined; any exponent, e.g. -3/2)",
+   "confidence": "high",
+   "measured": "after 10 training steps g RMS slope -0.25 +- 0.33 (f32), +0.15 +- 0.20 (f64); rounding floor",
+   "why": "Softmax shift invariance holds for trained weights too, so the gradient stays zero. The trained-regime eps is as undetermined as the init one and both sides agree in function space.",
+   "engine": "n/a",
+   "blind": "-3/2",
+   "winner": "equivalent"
+  },
+  {
+   "id": "mid_attn.k.bias:eps_trained:depth",
+   "verdict": "EQUIVALENT",
+   "correct": "n/a (undetermined; any exponent, e.g. 0)",
+   "confidence": "high",
+   "measured": "g RMS slope -0.24 +- 0.20 (f32), -0.30 +- 0.13 (f64); rounding floor",
+   "why": "The gradient is zero after training at every depth. No eps choice changes the function.",
+   "engine": "n/a",
+   "blind": "0",
+   "winner": "equivalent"
+  },
+  {
+   "id": "mid_attn.k.bias:wd:width",
+   "verdict": "EQUIVALENT",
+   "correct": "n/a (undetermined; any exponent, e.g. 1/4)",
+   "confidence": "high",
+   "measured": "output change from k.bias + N(0,1): 1.1e-7..1.8e-7 (f32), ~3e-16 (f64), slope +0.09 +- 0.10 / +0.02 +- 0.04; q.bias reference ~5e-3",
+   "why": "The output does not depend on k.bias, so decaying it (from zero) does nothing and criterion 5 is inapplicable. A's value and B's n/a are the same behaviour.",
+   "engine": "n/a",
+   "blind": "1/4",
+   "winner": "equivalent"
+  },
+  {
+   "id": "mid_attn.k.bias:wd:depth",
+   "verdict": "EQUIVALENT",
+   "correct": "n/a (undetermined; any exponent, e.g. 0)",
+   "confidence": "high",
+   "measured": "output change from k.bias + N(0,1): slope +0.06 +- 0.02 (f32), +0.13 +- 0.04 (f64), at rounding floor",
+   "why": "Function invariance to k.bias holds at all depths. Decay has no effect under either side's declaration.",
+   "engine": "n/a",
+   "blind": "0",
+   "winner": "equivalent"
+  },
+  {
+   "id": "up.0.blocks.*.attn.k.bias:lr:width",
+   "verdict": "EQUIVALENT",
+   "correct": "n/a (undetermined; any exponent, e.g. -1/4)",
+   "confidence": "high",
+   "measured": "k.bias grad RMS slope -0.41 +- 0.24 (f32), +0.38 +- 0.34 (f64); rounding floor, ~1e-7 / ~1e-15 of q.bias grad",
+   "why": "k.bias contributes a key-independent logit shift that softmax cancels, so its gradient is zero and lr is irrelevant. A and B give the same function.",
+   "engine": "n/a",
+   "blind": "-1/4",
+   "winner": "equivalent"
+  },
+  {
+   "id": "up.0.blocks.*.attn.k.bias:lr:depth",
+   "verdict": "EQUIVALENT",
+   "correct": "n/a (undetermined; any exponent, e.g. 0)",
+   "confidence": "high",
+   "measured": "k.bias grad RMS slope -0.54 +- 0.15 (f32), -0.43 +- 0.11 (f64); rounding floor (tracks the overall gradient scale, magnitude 3e-12 / 5e-21)",
+   "why": "The apparent slope is rounding noise scaling with the overall gradient magnitude, 7 to 15 orders below q.bias depending on dtype. Both claims predict no functional effect and that is what is seen.",
+   "engine": "n/a",
+   "blind": "0",
+   "winner": "equivalent"
+  },
+  {
+   "id": "up.0.blocks.*.attn.k.bias:eps_init:width",
+   "verdict": "EQUIVALENT",
+   "correct": "n/a (undetermined; any exponent, e.g. -5/2)",
+   "confidence": "high",
+   "measured": "g RMS 3e-12..9e-12 (f32), 7e-21..3e-20 (f64), slope -0.41 +- 0.24 / +0.38 +- 0.34",
+   "why": "The quantity eps is added to is identically zero in exact arithmetic. Any eps, including A's copy of q.bias, leaves the function unchanged, the same as B's n/a.",
+   "engine": "n/a",
+   "blind": "-5/2",
+   "winner": "equivalent"
+  },
+  {
+   "id": "up.0.blocks.*.attn.k.bias:eps_init:depth",
+   "verdict": "EQUIVALENT",
+   "correct": "n/a (undetermined; any exponent, e.g. -2)",
+   "confidence": "high",
+   "measured": "g RMS slope -0.54 +- 0.15 (f32), -0.43 +- 0.11 (f64); rounding floor",
+   "why": "Zero gradient by softmax shift invariance at every depth means eps is unconstrained. The two declarations are the same behaviour.",
+   "engine": "n/a",
+   "blind": "-2",
+   "winner": "equivalent"
+  },
+  {
+   "id": "up.0.blocks.*.attn.k.bias:eps_trained:width",
+   "verdict": "EQUIVALENT",
+   "correct": "n/a (undetermined; any exponent, e.g. -3/2)",
+   "confidence": "high",
+   "measured": "after 10 training steps g RMS slope -0.41 +- 0.24 (f32), +0.38 +- 0.34 (f64); rounding floor",
+   "why": "The invariance is exact for trained weights, so the gradient remains zero. The trained eps reading is degenerate and both sides coincide.",
+   "engine": "n/a",
+   "blind": "-3/2",
+   "winner": "equivalent"
+  },
+  {
+   "id": "up.0.blocks.*.attn.k.bias:eps_trained:depth",
+   "verdict": "EQUIVALENT",
+   "correct": "n/a (undetermined; any exponent, e.g. -2)",
+   "confidence": "high",
+   "measured": "g RMS slope -0.54 +- 0.15 (f32), -0.43 +- 0.11 (f64); rounding floor",
+   "why": "The gradient stays zero after training at every depth. No eps exponent has a functional consequence.",
+   "engine": "n/a",
+   "blind": "-2",
+   "winner": "equivalent"
+  },
+  {
+   "id": "up.0.blocks.*.attn.k.bias:wd:width",
+   "verdict": "EQUIVALENT",
+   "correct": "n/a (undetermined; any exponent, e.g. 1/4)",
+   "confidence": "high",
+   "measured": "output change from k.bias + N(0,1): 1.1e-7..1.7e-7 (f32), ~3e-16 (f64), slope +0.03 +- 0.09 / +0.02 +- 0.04; q.bias reference ~1e-2",
+   "why": "The output is invariant to k.bias, so its decay has no effect and criterion 5 is inapplicable. A's value and B's n/a are functionally identical.",
+   "engine": "n/a",
+   "blind": "1/4",
+   "winner": "equivalent"
+  },
+  {
+   "id": "up.0.blocks.*.attn.k.bias:wd:depth",
+   "verdict": "EQUIVALENT",
+   "correct": "n/a (undetermined; any exponent, e.g. 0)",
+   "confidence": "high",
+   "measured": "output change from k.bias + N(0,1): slope +0.06 +- 0.03 (f32), +0.10 +- 0.04 (f64), at rounding floor",
+   "why": "Function invariance to k.bias holds at all depths. Decay is a no-op under either declaration.",
+   "engine": "n/a",
+   "blind": "0",
+   "winner": "equivalent"
+  }
+ ]
+}

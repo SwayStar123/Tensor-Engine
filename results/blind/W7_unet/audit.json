@@ -1,0 +1,274 @@
+{
+ "cells": [
+  {
+   "id": "mid_res2.emb.weight|init_std|width",
+   "claimed": "0",
+   "verdict": "FALSIFIED",
+   "supported": "-1/2",
+   "measured": "FiLM s,b RMS at init +0.526 +- 0.011 (alt -1/2: +0.026 +- 0.011); trained +0.24 +- 0.03",
+   "confidence": "high",
+   "why": "The input is 4n O(1) coordinates, so an n-independent init std makes the FiLM scale/shift grow as sqrt(n) (0.19 to 1.18 from n=32 to 1024), breaking stability. Every sibling emb.weight is -1/2, and -1/2 measures flat.",
+   "control": true
+  },
+  {
+   "id": "down.1.blocks.*.res.conv2.weight|lr|depth",
+   "claimed": "-1/2",
+   "verdict": "FALSIFIED",
+   "supported": "-1",
+   "measured": "per-block conv2-output change -0.51 +- 0.09 under claim; model-output change -1.00 +- 0.11 with L^-1",
+   "confidence": "high",
+   "why": "A zero-init residual output under Adam changes the stream by about lr*n per step, so Theta(1/L) per block needs lr ~ 1/(nL); the claim's lr gives L^-1/2 per block. Siblings measure -0.90 and -1.01, and the claim's own wd exponent +1 matches lr L^-1.",
+   "control": true
+  },
+  {
+   "id": "down.1.blocks.*.res.conv2.weight|wd|depth",
+   "claimed": "1",
+   "verdict": "HOLDS",
+   "supported": "1",
+   "measured": "decay/update ratio +0.00 +- 0.11 with lr L^-1 (+0.47 +- 0.11 with the claim's L^-1/2 lr)",
+   "confidence": "medium",
+   "why": "With the correct lr L^-1, lr*wd stays fixed and decay balances the update at every depth. The imbalance seen with the full claim comes from its falsified lr cell, not this one.",
+   "control": false
+  },
+  {
+   "id": "down.0.blocks.*.conv1.bias|eps_trained|width",
+   "claimed": "-1/2",
+   "verdict": "FALSIFIED",
+   "supported": "-1",
+   "measured": "-1.018 +- 0.025 (step 40), -0.98 +- 0.02 (step 80)",
+   "confidence": "high",
+   "why": "The bias gradient is a sum over batch and pixels of the Theta(1/n) hidden-layer gradient; GroupNorm does not change that scale. The measured sqrt(v) scales as 1/n, like its up.1 sibling (-0.94) and its own eps_init (-0.95).",
+   "control": true
+  },
+  {
+   "id": "down.0.blocks.*.conv1.bias|eps_trained|depth",
+   "claimed": "-1",
+   "verdict": "HOLDS",
+   "supported": "-1",
+   "measured": "-0.944 +- 0.028",
+   "confidence": "high",
+   "why": "Gradients inside a block pass back through conv2, whose entries scale as 1/(nL), giving 1/L. The alternative of 0 is excluded.",
+   "control": false
+  },
+  {
+   "id": "down.1.blocks.*.attn.q.weight|init_std|width",
+   "claimed": "-3/4",
+   "verdict": "CONVENTION",
+   "supported": "-3/4 (symmetric member of the family q-exp + k-exp = -1/2; e.g. q -1/2, k -1 is equally valid)",
+   "measured": "init logits -0.493 +- 0.004 (standard -1/2 init: +0.007 +- 0.004)",
+   "confidence": "medium",
+   "why": "With a fixed 1/sqrt(head_dim) scale, aligned trained logits need the q and k coordinate exponents to sum to -1/2; the symmetric split gives -3/4. The standard muP reading (-1/2) lets the largest trained logit grow (+0.15 +- 0.05) and the per-step logit change grow (+0.29), violating stability.",
+   "control": false
+  },
+  {
+   "id": "down.1.blocks.*.attn.q.weight|lr|width",
+   "claimed": "-5/4",
+   "verdict": "CONVENTION",
+   "supported": "-5/4 under the symmetric split (general: q-exp - 1)",
+   "measured": "per-step logit change -0.21 +- 0.04 (standard lr -1: +0.29 +- 0.04); per-step q change -0.35 +- 0.02",
+   "confidence": "medium",
+   "why": "Both settings sit about 0.2 below their aligned-regime predictions (0 and +1/2), consistent with incomplete alignment after 40 steps, and they differ by exactly the predicted 0.5. The exponent depends on how the q/k split is chosen.",
+   "control": false
+  },
+  {
+   "id": "mid_attn.q.bias|lr|width",
+   "claimed": "-1/4",
+   "verdict": "CONVENTION",
+   "supported": "-1/4 under the symmetric split",
+   "measured": "per-step logit change -0.26 +- 0.07 (bias lr 0: +0.31 +- 0.07)",
+   "confidence": "medium",
+   "why": "The bias update sets the q coordinate scale, which must match the chosen q exponent of the split. Same family and same alignment lag as q.weight.",
+   "control": false
+  },
+  {
+   "id": "mid_attn.q.weight|wd|width",
+   "claimed": "5/4",
+   "verdict": "HOLDS",
+   "supported": "5/4 (= -lr exponent; follows the split)",
+   "measured": "decay/update ratio +0.11 +- 0.03",
+   "confidence": "medium",
+   "why": "Decay and update both act on q, which scales the same way under the claimed scaling, so wd must equal minus the lr exponent; wd 1 or 3/2 would give ratio slopes of about -0.15 or +0.35. A small residual drift of +0.1 also appears under the standard setting.",
+   "control": false
+  },
+  {
+   "id": "down.0.blocks.*.conv2.weight|lr|depth",
+   "claimed": "-1",
+   "verdict": "HOLDS",
+   "supported": "-1",
+   "measured": "conv2-output change -0.90 +- 0.08; model-output change -0.85 +- 0.09",
+   "confidence": "high",
+   "why": "Gives the required Theta(1/L) per-block change; an L^-1/2 lr gives -0.5 (seen in down.1).",
+   "control": false
+  },
+  {
+   "id": "down.0.blocks.*.conv2.weight|wd|depth",
+   "claimed": "1",
+   "verdict": "HOLDS",
+   "supported": "1",
+   "measured": "decay/update ratio -0.05 +- 0.06",
+   "confidence": "high",
+   "why": "lr*wd is depth-independent, so decay tracks the 1/L update; wd exponent 1/2 would give a ratio slope near -0.5.",
+   "control": false
+  },
+  {
+   "id": "up.1.blocks.*.conv2.bias|lr|depth",
+   "claimed": "-1",
+   "verdict": "HOLDS",
+   "supported": "-1",
+   "measured": "-1.04 +- 0.05 (own output), -1.11 +- 0.10 (model output)",
+   "confidence": "high",
+   "why": "The bias is added straight to the stream, so lr must be 1/L. The alternative 0 is excluded.",
+   "control": false
+  },
+  {
+   "id": "down.0.blocks.*.conv1.weight|lr|depth",
+   "claimed": "0",
+   "verdict": "HOLDS",
+   "supported": "0",
+   "measured": "+0.06 +- 0.03 (conv1 output); -0.71 +- 0.08 (model output)",
+   "confidence": "high",
+   "why": "Features inside the block keep changing at Theta(1), so the block is not lazy, while its effect on the output is about 1/L through conv2. An lr of L^-1 would make the block lazy.",
+   "control": false
+  },
+  {
+   "id": "down.0.blocks.*.conv1.weight|eps_trained|depth",
+   "claimed": "-1",
+   "verdict": "HOLDS",
+   "supported": "-1",
+   "measured": "-0.941 +- 0.026 (eps_init step 4: -0.975 +- 0.028)",
+   "confidence": "high",
+   "why": "The block-internal gradient is suppressed by conv2's 1/(nL) entries. Clearly separated from 0.",
+   "control": false
+  },
+  {
+   "id": "down.0.blocks.*.conv2.weight|eps_init|depth",
+   "claimed": "0",
+   "verdict": "HOLDS",
+   "supported": "0",
+   "measured": "+0.023 +- 0.028",
+   "confidence": "high",
+   "why": "The gradient is the stream gradient times activations inside the block, both independent of depth. The alternative -1 is excluded.",
+   "control": false
+  },
+  {
+   "id": "down.0.blocks.*.norm1.weight|eps_trained|depth",
+   "claimed": "-1",
+   "verdict": "HOLDS",
+   "supported": "-1",
+   "measured": "-0.960 +- 0.025",
+   "confidence": "high",
+   "why": "Inside a repeated block, so the gradient is suppressed by 1/L as for conv1. Separated from 0.",
+   "control": false
+  },
+  {
+   "id": "out.weight|eps_init|width",
+   "claimed": "0",
+   "verdict": "HOLDS",
+   "supported": "0",
+   "measured": "+0.003 +- 0.019",
+   "confidence": "high",
+   "why": "The gradient is the O(1) MSE residual times O(1) features, so it does not depend on width. The alternative -1 is excluded.",
+   "control": false
+  },
+  {
+   "id": "out.weight|lr|width",
+   "claimed": "-1",
+   "verdict": "HOLDS",
+   "supported": "-1",
+   "measured": "+0.06 +- 0.06 (change of prediction)",
+   "confidence": "high",
+   "why": "Fan-in 9n under Adam needs lr 1/n for an O(1) output change; lr 0 would give +1.",
+   "control": false
+  },
+  {
+   "id": "out.weight|wd|width",
+   "claimed": "1",
+   "verdict": "HOLDS",
+   "supported": "1",
+   "measured": "decay/update ratio -0.03 +- 0.06",
+   "confidence": "high",
+   "why": "lr*wd is constant, so decay of the trained output map tracks the update; wd 0 would give -1.",
+   "control": false
+  },
+  {
+   "id": "conv_in.weight|lr|width",
+   "claimed": "0",
+   "verdict": "HOLDS",
+   "supported": "0",
+   "measured": "-0.043 +- 0.022",
+   "confidence": "high",
+   "why": "Fixed fan-in of 27 means an O(1) lr changes each output channel by O(1); a hidden-layer lr of 1/n would give -1.",
+   "control": false
+  },
+  {
+   "id": "conv_in.weight|eps_trained|width",
+   "claimed": "-1",
+   "verdict": "HOLDS",
+   "supported": "-1",
+   "measured": "-1.000 +- 0.005",
+   "confidence": "high",
+   "why": "The gradient is the Theta(1/n) hidden gradient times fixed pixel inputs.",
+   "control": false
+  },
+  {
+   "id": "time_in.weight|init_std|width",
+   "claimed": "-1/2",
+   "verdict": "HOLDS",
+   "supported": "-1/2",
+   "measured": "time-embedding RMS +0.015 +- 0.007",
+   "confidence": "high",
+   "why": "The n sinusoid features have O(1) entries, so 1/sqrt(n) keeps the embedding at Theta(1); 0 would give +1/2.",
+   "control": false
+  },
+  {
+   "id": "time_in.weight|lr|width",
+   "claimed": "-1",
+   "verdict": "HOLDS",
+   "supported": "-1",
+   "measured": "-0.075 +- 0.042",
+   "confidence": "high",
+   "why": "Hidden-like fan-in n, so a 1/n Adam lr gives an O(1) change; -1/2 would give +1/2.",
+   "control": false
+  },
+  {
+   "id": "time_in.weight|wd|width",
+   "claimed": "1",
+   "verdict": "HOLDS",
+   "supported": "1",
+   "measured": "decay/update ratio +0.077 +- 0.042",
+   "confidence": "high",
+   "why": "lr*wd is constant, so decay and update move the time embedding by the same order at every width.",
+   "control": false
+  },
+  {
+   "id": "time_in.weight|eps_init|width",
+   "claimed": "-1",
+   "verdict": "HOLDS",
+   "supported": "-1",
+   "measured": "-0.935 +- 0.048 at step 4 with mid_res2.emb init fixed; -0.68 +- 0.05 under the full claim",
+   "confidence": "medium",
+   "why": "The shallow slope under the full claim comes entirely from the oversized mid_res2.emb weight (that block's contribution scales as -0.33; the other seven as about -0.93). With that init corrected the exponent is -1.",
+   "control": false
+  },
+  {
+   "id": "down.0.blocks.*.norm2.weight|lr|width",
+   "claimed": "0",
+   "verdict": "HOLDS",
+   "supported": "0",
+   "measured": "+0.001 +- 0.028",
+   "confidence": "high",
+   "why": "A gain on normalised activations changes them by about lr, so an O(1) lr is maximal; -1 is excluded.",
+   "control": false
+  },
+  {
+   "id": "down.0.blocks.*.conv1.weight|lr|width",
+   "claimed": "-1",
+   "verdict": "HOLDS",
+   "supported": "-1",
+   "measured": "-0.007 +- 0.026",
+   "confidence": "high",
+   "why": "A standard hidden conv with fan-in 9n; the conv1 output changes at an n-independent Theta(1) rate.",
+   "control": false
+  }
+ ]
+}

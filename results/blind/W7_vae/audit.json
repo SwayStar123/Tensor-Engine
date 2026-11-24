@@ -1,0 +1,264 @@
+{
+ "cells": [
+  {
+   "id": "encoder.mu.weight|init_std|depth",
+   "claimed": "1/2",
+   "verdict": "FALSIFIED",
+   "supported": "0",
+   "measured": "mu rms slope +0.512 +- 0.037 under the claim; +0.012 +- 0.037 with exponent 0",
+   "confidence": "high",
+   "why": "The head reads the final LayerNorm output, which is Theta(1) at any depth, so a sqrt(L) init makes mu grow as sqrt(L) and inflates the KL gradient flowing back into the encoder (encoder.inp grad slope +1.0). Exponent 0 keeps mu, and the change in mu after a step on all fc2 weights, flat in L (-0.002 +- 0.026).",
+   "control": true
+  },
+  {
+   "id": "encoder.logvar.bias|lr|depth",
+   "claimed": "1/2",
+   "verdict": "FALSIFIED",
+   "supported": "0",
+   "measured": "delta raw_logvar slope +0.500 +- 0.000 under the claim; 0.000 with exponent 0",
+   "confidence": "high",
+   "why": "An Adam step on an output bias moves the raw log-variance by about lr, and nothing in its path depends on depth. A sqrt(L) lr makes the per-step change grow without bound, breaking size-independence and driving the tanh bound towards saturation.",
+   "control": true
+  },
+  {
+   "id": "decoder.inp.bias|eps_init|batch",
+   "claimed": "-1",
+   "verdict": "FALSIFIED",
+   "supported": "-1/2",
+   "measured": "-0.485 +- 0.015",
+   "confidence": "high",
+   "why": "At the first steps sqrt(v) is the size of the minibatch gradient, which scales as B^-1/2 when noise dominates and B^0 when the mean does; nothing gives B^-1. The measured slope matches -1/2.",
+   "control": true
+  },
+  {
+   "id": "encoder.mu.weight|eps_init|batch",
+   "claimed": "-1/2",
+   "verdict": "CONVENTION",
+   "supported": "-1/2 under the asserted noise-dominated regime; 0 if the init gradient is mean-dominated",
+   "measured": "-0.034 +- 0.018 (init), -0.119 +- 0.044 (trained) on my synthetic data",
+   "confidence": "medium",
+   "why": "The task asserts noise dominance, which gives -1/2. On real data the KL term's deterministic shrinkage of the weights makes the encoder's init gradient mean-dominated, which gives 0.",
+   "control": false
+  },
+  {
+   "id": "encoder.blocks.*.fc1.weight|init_std|width",
+   "claimed": "-1/2",
+   "verdict": "HOLDS",
+   "supported": "-1/2",
+   "measured": "pre-activation slope -0.006 +- 0.005 (alternatives 0 / -1 give +1/2 / -1/2 analytically)",
+   "confidence": "high",
+   "why": "The fc1 pre-activation stays Theta(1) across n=64..1024. Any other exponent shifts it by exactly that power times sqrt(n).",
+   "control": false
+  },
+  {
+   "id": "encoder.blocks.*.fc2.weight|init_std|depth",
+   "claimed": "-1",
+   "verdict": "HOLDS",
+   "supported": "-1",
+   "measured": "per-block increment -0.996 +- 0.004; stream -0.007 +- 0.007",
+   "confidence": "high",
+   "why": "Each block adds Theta(1/L) at init while the stream stays Theta(1), as criterion 3 requires. Exponent -1/2 would give -1/2.",
+   "control": false
+  },
+  {
+   "id": "encoder.blocks.*.fc1.weight|lr|width",
+   "claimed": "-1",
+   "verdict": "HOLDS",
+   "supported": "-1",
+   "measured": "-0.023 +- 0.008 (init), -0.012 +- 0.016 (trained); alternative -1/2 gives +0.477, +0.554",
+   "confidence": "high",
+   "why": "One Adam step on fc1 alone changes its pre-activation by a width-independent amount. The alternative lr grows it as sqrt(n).",
+   "control": false
+  },
+  {
+   "id": "encoder.blocks.*.fc2.weight|lr|depth",
+   "claimed": "-1",
+   "verdict": "HOLDS",
+   "supported": "-1",
+   "measured": "single block -0.992 +- 0.010 (init), -0.999 +- 0.054 (trained); all blocks stream +0.002 +- 0.010",
+   "confidence": "high",
+   "why": "One block's update changes the stream by Theta(1/L), and all blocks together by Theta(1). Exponent 0 would give 0 for one block and +1 in total.",
+   "control": false
+  },
+  {
+   "id": "encoder.blocks.*.fc2.bias|lr|depth",
+   "claimed": "-1",
+   "verdict": "HOLDS",
+   "supported": "-1",
+   "measured": "-1.000 +- 0.000",
+   "confidence": "high",
+   "why": "The bias adds directly to the branch output, so its step size sets the block's contribution. 1/L per block is what criterion 3 demands.",
+   "control": false
+  },
+  {
+   "id": "decoder.out.weight|lr|width",
+   "claimed": "-1",
+   "verdict": "HOLDS",
+   "supported": "-1",
+   "measured": "-0.013 +- 0.017 (init), -0.022 +- 0.026 (trained)",
+   "confidence": "high",
+   "why": "The readout step changes the reconstruction by a width-independent amount. The alternative lr n^-1/2 predicts +1/2.",
+   "control": false
+  },
+  {
+   "id": "encoder.mu.weight|eps_init|width",
+   "claimed": "-1/2",
+   "verdict": "HOLDS",
+   "supported": "-1/2",
+   "measured": "-0.472 +- 0.043",
+   "confidence": "high",
+   "why": "At init dL/dmu is about n^-1/2, from both the decoder backward through the Theta(1) decoder.inp weights and the KL term on mu. The measured slope matches and separates from 0 and -1.",
+   "control": false
+  },
+  {
+   "id": "decoder.blocks.*.fc1.weight|eps_init|width",
+   "claimed": "-1",
+   "verdict": "HOLDS",
+   "supported": "-1",
+   "measured": "-1.002 +- 0.010",
+   "confidence": "high",
+   "why": "The decoder stream gradient is 1/n behind the muP readout, and fc1's gradient inherits it. The measurement is clean.",
+   "control": false
+  },
+  {
+   "id": "decoder.blocks.*.fc1.weight|eps_init|depth",
+   "claimed": "-1",
+   "verdict": "HOLDS",
+   "supported": "-1",
+   "measured": "-0.972 +- 0.015",
+   "confidence": "high",
+   "why": "The backward pass through fc2, whose init is 1/L, gives fc1's gradient a 1/L factor. The alternative 0 is excluded.",
+   "control": false
+  },
+  {
+   "id": "decoder.out.weight|eps_trained|width",
+   "claimed": "0",
+   "verdict": "HOLDS",
+   "supported": "0",
+   "measured": "+0.016 +- 0.031 (1500 steps), -0.012 +- 0.028 (400 steps)",
+   "confidence": "high",
+   "why": "The readout gradient is a Theta(1) residual times a Theta(1) normalised feature. It is flat in width before and after training.",
+   "control": false
+  },
+  {
+   "id": "encoder.inp.weight|eps_trained|width",
+   "claimed": "-1",
+   "verdict": "HOLDS",
+   "supported": "-1",
+   "measured": "-0.746 +- 0.095 (400 steps), -0.934 +- 0.253 (1500 steps); init value -1.475 +- 0.033",
+   "confidence": "medium",
+   "why": "Training moves the encoder hidden gradient from n^-3/2 at init towards n^-1 as the heads align, and the longer run is consistent with -1. The trend is pre-asymptotic and the error bar wide, but -3/2 is excluded.",
+   "control": false
+  },
+  {
+   "id": "encoder.logvar.weight|eps_trained|width",
+   "claimed": "0",
+   "verdict": "HOLDS",
+   "supported": "0",
+   "measured": "+0.096 +- 0.092 (400), +0.025 +- 0.164 (1500); init value -0.494",
+   "confidence": "medium",
+   "why": "Once aligned, dL/dz is Theta(1), so the head's gradient is width-independent, unlike the n^-1/2 at init. The measurement agrees but the error bar is wide.",
+   "control": false
+  },
+  {
+   "id": "encoder.blocks.*.fc1.weight|eps_trained|depth",
+   "claimed": "-1",
+   "verdict": "HOLDS",
+   "supported": "-1",
+   "measured": "-1.207 +- 0.110 with the mu init corrected; -0.288 +- 0.115 with all claims applied",
+   "confidence": "medium",
+   "why": "With the mu head at depth exponent 0 the fc1 gradient carries the 1/L from fc2, as claimed. The as-claimed run is distorted by the falsified mu init, which inflates the encoder backward pass by sqrt(L).",
+   "control": false
+  },
+  {
+   "id": "encoder.blocks.*.fc1.weight|wd|width",
+   "claimed": "1",
+   "verdict": "HOLDS",
+   "supported": "1",
+   "measured": "decay/update output-effect ratio +0.213 +- 0.143",
+   "confidence": "medium",
+   "why": "With wd proportional to n (lr*wd fixed), one step's decay and one step's aligned update move fc1's output by the same order. wd exponent 0 would give slope -1.",
+   "control": false
+  },
+  {
+   "id": "decoder.blocks.*.fc2.weight|wd|depth",
+   "claimed": "1",
+   "verdict": "HOLDS",
+   "supported": "1",
+   "measured": "+0.010 +- 0.093 (encoder fc2: -0.106 +- 0.141)",
+   "confidence": "medium",
+   "why": "lr*wd fixed along depth keeps the decay/update ratio flat. Exponent 0 predicts -1, which is excluded.",
+   "control": false
+  },
+  {
+   "id": "encoder.blocks.*.norm.weight|wd|width",
+   "claimed": "0",
+   "verdict": "HOLDS",
+   "supported": "0",
+   "measured": "+0.174 +- 0.200",
+   "confidence": "medium",
+   "why": "The gain is Theta(1) and its Adam step is Theta(lr), so the ratio is width-free. The measurement is noisy but excludes plus or minus 1.",
+   "control": false
+  },
+  {
+   "id": "decoder.out.weight|lr|batch",
+   "claimed": "1/2",
+   "verdict": "HOLDS",
+   "supported": "1/2",
+   "measured": "simulated drift -0.001 +- 0.000, diffusion -0.004 +- 0.004 (lr linear in B: +0.30 to +0.39)",
+   "confidence": "medium",
+   "why": "In the asserted noise-dominated regime, Adam's normalised update has mean proportional to sqrt(B) per step over D/B steps, so lr proportional to sqrt(B) keeps both drift and diffusion fixed. This was checked in simulation of the asserted regime, not on the VAE, whose gradients cannot be made to follow the asserted scaling.",
+   "control": false
+  },
+  {
+   "id": "encoder.inp.weight|lr|duration",
+   "claimed": "-1/2",
+   "verdict": "HOLDS",
+   "supported": "-1/2",
+   "measured": "simulated drift +0.001 +- 0.000, diffusion +0.004 +- 0.004 (lr D^-1: -0.47)",
+   "confidence": "medium",
+   "why": "With the mean gradient proportional to D^-1/2 asserted, lr proportional to D^-1/2 keeps the normalised-time trajectory fixed. This was checked in simulation of the asserted regime.",
+   "control": false
+  },
+  {
+   "id": "decoder.blocks.*.fc2.weight|wd|duration",
+   "claimed": "-1/2",
+   "verdict": "HOLDS",
+   "supported": "-1/2",
+   "measured": "decay fraction slope 0.000 (wd fixed: +0.30)",
+   "confidence": "medium",
+   "why": "lr*wd*steps must stay fixed, which with the claimed lr gives wd proportional to D^-1/2. The simulation confirms the decay fraction stays flat.",
+   "control": false
+  },
+  {
+   "id": "encoder.norm.weight|one_minus_beta1|duration",
+   "claimed": "-1",
+   "verdict": "HOLDS",
+   "supported": "-1",
+   "measured": "memory fraction of run slope 0.000 (fixed beta: -1.000)",
+   "confidence": "medium",
+   "why": "A memory spanning a fixed fraction of D/B steps needs 1-beta proportional to B/D. The trajectory is insensitive to beta1 here, so only the memory criterion separates the alternatives.",
+   "control": false
+  },
+  {
+   "id": "decoder.out.bias|one_minus_beta2|batch",
+   "claimed": "1",
+   "verdict": "HOLDS",
+   "supported": "1",
+   "measured": "memory fraction of run slope 0.000 (fixed beta: +1.000)",
+   "confidence": "medium",
+   "why": "Same reasoning as beta1 along the batch axis. Trajectory metrics did not discriminate, so the support is the memory criterion.",
+   "control": false
+  },
+  {
+   "id": "decoder.inp.weight|eps_trained|batch",
+   "claimed": "-1/2",
+   "verdict": "HOLDS",
+   "supported": "-1/2",
+   "measured": "real VAE trained -0.485 +- 0.066; simulated eps/sqrt(v) -0.002 (eps B^-1: -0.502)",
+   "confidence": "high",
+   "why": "The decoder's trained gradient is noise-dominated on real data, so sqrt(v) scales as B^-1/2. Scaling eps the same way keeps the eps/sqrt(v) ratio fixed.",
+   "control": false
+  }
+ ]
+}
