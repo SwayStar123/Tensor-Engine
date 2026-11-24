@@ -1438,8 +1438,8 @@ def test_an_attained_change_with_an_unattained_part_is_read_uncancelled_unless_t
     d = derive_for(_stacked_moe(squashed=True), ADAM)
     first, second = ([r for r in d.reads if r.tensor == name] for name in ("routed0", "routed1"))
     assert {"router0", "router1"} <= d.unattained_grads[0]
-    assert not first[0].change_attained and not Mono().le(d.forward["routed0"] + first[0].gain)
-    assert not second[0].change_attained and d.regimes()[second[0]] == "unknown"
+    assert first[0].change is None and not Mono().le(d.forward["routed0"] + first[0].gain)
+    assert second[0].change is None and d.regimes()[second[0]] == "unknown"
     assert d.attained_delta.get("routed0") is d.attained_delta.get("routed1") is None
     uncancelled = solve._uncancelled_reads(d)
     assert {(r.op, r.tensor) for r in uncancelled} == {("hidden0", "view0"), ("hidden1", "view1")}
@@ -1961,7 +1961,7 @@ def test_the_routers_sampled_rule_avoids_the_products_joint_ray_degeneracy(opt):
     router_read = next(read for read in d.reads if read.tensor == "W_router")
     fresh = evaluate(d.graph, d.scales, d.assumptions, d.factors)
     assert attainment.attains_table()[SOFTPLUS_GRADIENT][0] == "upper_only" and "W_router" in d.unattained_grads[0]
-    assert (router_read.forward_attained, router_read.change_attained) == (True, False)
+    assert (router_read.forward is not None, router_read.change is not None) == (True, False)
     assert d.regimes()[router_read] == "unknown"
     assert {read.tensor: v for read, v in fresh.regimes().items() if not read.ratio}["W_router"] == "unknown"
     product = Mono.from_dict({axis: sampled.get(axis) for axis in sampled.axes})

@@ -757,7 +757,7 @@ def test_attention_logits_are_nondegenerate_through_the_aligned_score_gradient(o
     assert {"W_q0", "W_k0", "W_q1", "W_k1"} <= d.unattained_grads[0]
     unmet = d.unmet()
     assert set(unmet) == {"conflict", "nondegenerate"}
-    assert {(read.tensor, read.change_attained, scale) for read, scale in unmet["nondegenerate"].items()} == {
+    assert {(read.tensor, read.change is not None, scale) for read, scale in unmet["nondegenerate"].items()} == {
         (name, False, d.forward[name]) for name in ("scores0", "scores1")}
     assert _same_rules(d, derive_for(transformer(), optimizer, OFF))
 

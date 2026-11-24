@@ -99,3 +99,21 @@ def test_a_lower_bound_row_is_built_only_from_witnessed_terms():
     assert lower([upper], "x read") is None and lower([upper, ONE], "x read").terms == (ONE,)
     witness = lower([ONE], "x read")
     assert Desideratum("non_lazy", (Affine(ONE),), "x read", witness=witness).witness is witness
+    with pytest.raises(DerivationError, match="witnessed terms"):
+        Desideratum("imposed_scale", (Affine(ONE),), "x imposed")
+
+
+def test_a_divisor_is_one_witnessed_term():
+    """A negative read takes a tensor's exact scale only from `bound_types.Divisors`, which holds one witnessed term
+    (`lower`); an upper-only exact form is not stored (the read falls back to a held or previous-solve value)."""
+    from tensor_engine.bound_types import Divisors, lower, typed
+    from tensor_engine.errors import DerivationError
+    from tensor_engine.exponents import ONE, Affine, Mono
+    divisors = Divisors()
+    with pytest.raises(DerivationError, match="one witnessed term"):
+        divisors["x"] = Affine(ONE)
+    with pytest.raises(DerivationError, match="one witnessed term"):
+        divisors["x"] = lower([ONE, Mono.of(width=1)], "divisor x")
+    assert lower(typed([ONE], True), "divisor x") is None
+    divisors["x"] = lower(typed([ONE], False), "divisor x")
+    assert divisors["x"].terms == (ONE,)

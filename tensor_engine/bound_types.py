@@ -24,6 +24,16 @@ def marked(term) -> bool:
     return carries_axis(_scale(term), UPPER_MARK)
 
 
+def upper_only(term):
+    """``term`` typed upper-only (tagged, as `typed_run` tags a claim term): `lower` drops it."""
+    return term + Mono.of(**{UPPER_MARK: 1})
+
+
+def typed(terms: Iterable, upper: bool) -> list:
+    """``terms`` typed upper-only where ``upper``, else as they are."""
+    return [upper_only(t) for t in terms] if upper else list(terms)
+
+
 def unmarked(term):
     if isinstance(term, Affine):
         return Affine(without_axes(term.const, UPPER_MARK), term.coeffs)
@@ -128,6 +138,16 @@ class Lowered:
     def __post_init__(self):
         if self.token is not _BUILT:
             raise DerivationError(f"{self.use}: a lower bound is built only by `bound_types.lower`")
+
+
+class Divisors(dict):
+    """Tensor name -> its exact affine forward scale as one witnessed term (`lower`): what a negative read takes
+    (`solve._LPContext.read_values`); any other value raises."""
+
+    def __setitem__(self, name: str, value: Lowered):
+        if not isinstance(value, Lowered) or len(value.terms) != 1:
+            raise DerivationError(f"divisor {name}: an exact scale is one witnessed term (`bound_types.lower`)")
+        super().__setitem__(name, value)
 
 
 def lower(terms: Iterable, use: str, required: bool = False) -> Lowered | None:

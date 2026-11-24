@@ -14,6 +14,7 @@ from scipy.optimize import linprog
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, solve, validate
 from tensor_engine.exponents import (ONE, Affine, Envelope, Var, _groups, _positive_ray, _violation, free, mono_max,
                                         mono_min, witness)
+from tensor_engine.bound_types import lower
 from tensor_engine.bounds import LOWER, UPPER, bounds
 from tensor_engine.claims import positivity
 from tensor_engine.errors import DerivationError, ScaleTooComplex
@@ -215,12 +216,13 @@ def test_a_saturation_in_the_lp_is_x_where_provable_else_the_exact_minimum():
 def test_a_divisor_with_an_exact_scale_is_read_exactly():
     """A forward scale read negatively takes its exact affine form where every rule on its path is single-term."""
     ctx = _LPContext(Assumptions(), {"x": -N})
-    ctx.divisors["x"] = Affine.var(Var("sigma", "W")) + N * Fraction(1, 2)
+    exact = Affine.var(Var("sigma", "W")) + N * Fraction(1, 2)
+    ctx.divisors["x"] = lower([exact], "divisor x")
     change, x = Affine.var(Var("Dshared", "x")), Affine.var(Var("F", "x"))
-    assert ctx.sound(change - x) == change - ctx.divisors["x"] and not ctx.used_known
+    assert ctx.sound(change - x) == change - exact and not ctx.used_known
     op, gain = SimpleNamespace(output=SimpleNamespace(name="y")), Affine.var(Var("sigma", "g"))
     m = ctx.saturate(op, gain + change - x, gain)             # x <= cap is not provable: the exact minimum
-    relative = gain + change - ctx.divisors["x"]
+    relative = gain + change - exact
     assert {expr for expr, _ in ctx.rows} == {m - relative, m - gain} and not ctx.used_known
     assert not any(isinstance(why, solve.Frozen) for _, why in ctx.rows)
 
@@ -621,8 +623,8 @@ def test_dividing_by_an_unattained_forward_scale_is_stated(monkeypatch):
 
 
 def test_dividing_by_an_exact_unattained_scale_is_stated(monkeypatch):
-    """A divisor read at its exact affine form (one forward term) is stated as attained just like one read at the
-    previous solve's value: the gain's output divides the second norm."""
+    """An exact affine form (one forward term) resting on an upper-only reading is no divisor (`bound_types.Divisors`
+    holds witnessed ones only): the read falls back as one with no exact form does, and is stated attained."""
     from dataclasses import replace
     from tensor_engine import claims
     from tests.patching import patch_everywhere
@@ -642,7 +644,7 @@ def test_dividing_by_an_exact_unattained_scale_is_stated(monkeypatch):
         return real(self, expr, hold)
     monkeypatch.setattr(_LPContext, "_known_reads", spy)
     divided = solve.build(graph(), solve.resolve_assumptions(graph(), Assumptions()), {}, set(), {}).divided
-    assert exact_reads and all(exact_reads) and "n1" in divided
+    assert exact_reads and not any(exact_reads) and "n1" in divided
     (stated,) = [s for s in derive_for(graph(), ADAM).stated if s.name == "attained divisors"]
     assert "n1" in stated.statement
 
