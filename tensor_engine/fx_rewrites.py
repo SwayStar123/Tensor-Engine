@@ -1,6 +1,7 @@
 """Rewrites of a traced fx graph into the calls the frontend's builder reads, each computing what it replaces:
 augmented assignment out of place where no other node sees the write, ``torch.stack`` as ``torch.cat``, einsums as
-batched matmuls, a parameter matmul or ``addmm`` as ``F.linear``, a hand-written activation formula as its call."""
+batched matmuls, a parameter matmul or ``addmm`` as ``F.linear``, a hand-written activation formula as its call, a
+pixel shuffle or non-overlapping fold as the reshape, permute and reshape it computes."""
 from __future__ import annotations
 
 import functools
@@ -39,6 +40,51 @@ def out_of_place_augmented(gm: fx.GraphModule, record: Mapping[str, Any]) -> boo
     if augmented:
         gm.recompile()
     return bool(augmented)
+
+
+def _pair(value) -> tuple:
+    return tuple(value) if isinstance(value, (tuple, list)) else (value, value)
+
+
+def canonical_depth_to_space(gm: fx.GraphModule, record: Mapping[str, Any]) -> bool:
+    """Rewrite ``F.pixel_shuffle`` of a (B, C r r, H, W) tensor, and ``F.fold`` of a (B, C k0 k1, L) one into
+    non-overlapping blocks (stride the kernel, no padding or dilation), to the identical reshape into (B, C, k0, k1,
+    grid rows, grid columns), permute and reshape: each position's block of features moved to a block of positions.
+    Returns whether it rewrote."""
+    rewritten = False
+    for node in list(gm.graph.nodes):
+        if node.op != "call_function" or node.target not in (torch.pixel_shuffle, F.fold):
+            continue
+        x = node.args[0]
+        if node.target is torch.pixel_shuffle:
+            if record[x.name].dim() != 4 or node.kwargs or len(node.args) != 2:
+                continue
+            kernel, output = (node.args[1],) * 2, None
+        else:
+            options = [node_argument(node, name, k, default) for k, (name, default) in enumerate(
+                (("output_size", None), ("kernel_size", None), ("dilation", 1), ("padding", 0), ("stride", 1)), 1)]
+            output, kernel, dilation, padding, stride = map(_pair, options)
+            if record[x.name].dim() != 3 or stride != kernel or dilation != (1, 1) or padding != (0, 0):
+                continue
+        graph = gm.graph
+        with graph.inserting_before(node):
+            features = graph.call_method("size", (x, 1))
+            channels = graph.call_function(operator.floordiv, (features, kernel[0] * kernel[1]))
+            if output is None:
+                grid = tuple(graph.call_method("size", (x, k)) for k in (2, 3))
+                output = tuple(graph.call_function(operator.mul, (side, k)) for side, k in zip(grid, kernel))
+            else:
+                grid = tuple(graph.call_function(operator.floordiv, (side, k)) for side, k in zip(output, kernel))
+            batch = graph.call_method("size", (x, 0))
+            blocks = graph.call_method("reshape", (x, batch, channels, *kernel, *grid))
+            moved = graph.call_method("permute", (blocks, 0, 1, 4, 2, 5, 3))
+            image = graph.call_method("reshape", (moved, batch, channels, *output))
+        node.replace_all_uses_with(image)
+        graph.erase_node(node)
+        rewritten = True
+    if rewritten:
+        gm.recompile()
+    return rewritten
 
 
 def stacks_as_cat(gm: fx.GraphModule) -> fx.GraphModule:
