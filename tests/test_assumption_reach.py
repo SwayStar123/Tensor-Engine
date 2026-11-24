@@ -6,8 +6,8 @@ from functools import cache
 import pytest
 import torch
 
-from tensor_engine import ADAM, Graph, derive_for, parameterize, validate
-from tensor_engine.assumptions import (_SUPPLIED, CHECKS, DECAY_EQUILIBRIUM, NORM_EPS_DOMINANCE, DataLaw, Decided,
+from tensor_engine import ADAM, Graph, derive_for, parameterize, premise_checks, validate
+from tensor_engine.assumptions import (_SUPPLIED, DECAY_EQUILIBRIUM, NORM_EPS_DOMINANCE, Check, DataLaw, Decided,
                                        Decision, Irreducible, NotMaximal, RANDOM_BACKWARD_INDEPENDENCE, Rung, Stated,
                                        TRAINED_RANDOM_BACKWARD_INDEPENDENCE, supplied)
 from tensor_engine.claims import CLAIMS
@@ -60,7 +60,7 @@ def test_tool_output_is_consistent_with_the_derivation(graph, optimizer):
     # every assumption but a declared irreducible fact or one whose check ran here and confirmed is unchecked, and
     # each failure not stated besides
     run = validate.ShippedModel(d, OPTIMIZERS[optimizer], *BASE_BUILDS[graph])
-    confirmed = {s.name for s in stated.values() if s.check and getattr(validate, s.check)(run).confirmed}
+    confirmed = {s.name for s in stated.values() if s.check and premise_checks.CHECKS[s.check](run).confirmed}
     assert reach.unchecked(analysed) == (sum(1 for s in stated.values()
                                              if s.rung is not Rung.IRREDUCIBLE and s.name not in confirmed)
                                          + sum(o.outcome is Decision.FAILED and o.name not in stated
@@ -75,7 +75,7 @@ def test_models_are_the_grid_and_rank_labels():
 def test_rests_on_raises_on_a_conflicting_duplicate_name():
     d, rules_list = derived("attn_plain", "adam")
     first = d.stated[0]
-    clash = replace(d, stated=(*d.stated, replace(first, check="conformance", unverifiable=None)))
+    clash = replace(d, stated=(*d.stated, replace(first, check=Check("conformance"), unverifiable=None)))
     with pytest.raises(ValueError, match="named"):
         reach.rests_on(clash, rules_list)
 
@@ -125,22 +125,29 @@ def _move(d, rules_list, target, change):
 
 
 def _first_stated(d):
-    return next(s for s in d.stated if s.rung is Rung.STATED)
+    """The first stated statement that is no other's remainder (a rule re-places a remainder beside its statement)."""
+    remainders = {s.remainder for s in d.stated}
+    return next(s for s in d.stated if s.rung is Rung.STATED and s not in remainders)
 
 
 LAW = DataLaw(tokens=(0.5, 0.5), targets=(0.25, 0.75))
 MODEL = "grid:attn_plain / adam / default"
 
 
-@pytest.mark.parametrize("evidence", [{"references": ("does_not_exist",)},
-                                      {"check": "does_not_exist", "unverifiable": None},
-                                      {"references": (next(iter(CLAIMS)),)},
-                                      {"check": "conformance", "unverifiable": None}])
+@pytest.mark.parametrize("evidence", [{"references": ("does_not_exist",)}, {"references": (next(iter(CLAIMS)),)}])
 def test_evidence_that_does_not_discharge_the_assumption_raises(evidence):
     d, rules_list = derived("attn_plain", "adam")
     moved, moved_rules = _move(d, rules_list, _first_stated(d), lambda s: replace(s, **evidence))
-    with pytest.raises(ValueError, match="registered claim|does not declare|not a validate function"):
+    with pytest.raises(ValueError, match="registered claim|does not declare"):
         reach.describe(reach.rests_on(moved, moved_rules), MODEL, {})
+
+
+def test_a_check_no_premise_check_runs_raises():
+    d, rules_list = derived("attn_plain", "adam")
+    target = _first_stated(d)
+    moved, moved_rules = _move(d, rules_list, target, lambda s: replace(s, check=STUB, unverifiable=None))
+    with pytest.raises(ValueError, match=f"no premise check runs the check of {target.name}"):
+        reach.runs_on(moved, moved_rules, MODEL, None)
 
 
 def test_a_claim_cannot_discharge_a_premise_of_its_own_reading():
@@ -162,39 +169,41 @@ def test_a_declared_proof_reference_does_not_leave_unchecked(monkeypatch):
 
 
 CONFIRMED = validate.CheckReading({"op": (2.0, 2.0)}, {})
+STUB = Check("stub_check")
 
 
-def _stub_check(monkeypatch, target, result):
-    """A `validate` function checking ``target`` that returns ``result``."""
+def _stub_check(monkeypatch, result):
+    """A premise check bound to `STUB` (as `premise_checks.checks` binds one) that returns ``result``."""
     def stub_check(executed):
         return result
-    monkeypatch.setitem(CHECKS, "stub_check", (target.name,))
-    monkeypatch.setattr(validate, "stub_check", stub_check, raising=False)
+    stub_check.check = STUB
+    monkeypatch.setitem(premise_checks.CHECKS, STUB, stub_check)
+    return stub_check
 
 
 def test_a_checkable_assumption_counts_checked_only_where_its_check_ran_and_confirmed(monkeypatch):
     d, rules_list = derived("attn_plain", "adam")
     before = reach.assess(d, rules_list, MODEL, {})
     target = _first_stated(d)
-    moved, moved_rules = _move(d, rules_list, target, lambda s: replace(s, check="stub_check", unverifiable=None))
+    moved, moved_rules = _move(d, rules_list, target, lambda s: replace(s, check=STUB, unverifiable=None))
     for result, status, removed in ((validate.CheckReading({"op": (0.5,)}, {}), "refuted", 0),
                                     (validate.CheckReading({}, {"op": "not executed"}), "unmeasured", 0),
                                     (validate.CheckReading({"op": ()}, {}), "unmeasured", 0),
                                     (validate.CheckReading({"op": (2.0,)}, {}, {"op": "1 of 2 rows zero"}), "partial", 0),
                                     (validate.CheckReading({}, {}), "unmeasured", 0), (CONFIRMED, "checked", 1)):
-        _stub_check(monkeypatch, target, result)
-        after = reach.assess(moved, moved_rules, MODEL, {target.name: reach.run_check("stub_check", MODEL, None)})
+        stub = _stub_check(monkeypatch, result)
+        after = reach.assess(moved, moved_rules, MODEL, {target.name: reach.run_check(stub, MODEL, None)})
         assert after["stated"][target.name]["rung"] == Rung.CHECKABLE
         assert after["stated"][target.name]["status"] == status
         assert reach.unchecked(after) == reach.unchecked(before) - removed
     assert reach.assess(moved, moved_rules, MODEL, {})["stated"][target.name]["status"] == "unmeasured"
-    _stub_check(monkeypatch, target, validate.CheckReading({"op": (0.5,)}, {}, failures={"op": "row 3 non-finite"}))
-    failed = reach.assess(moved, moved_rules, MODEL, {target.name: reach.run_check("stub_check", MODEL, None)})
+    stub = _stub_check(monkeypatch, validate.CheckReading({"op": (0.5,)}, {}, failures={"op": "row 3 non-finite"}))
+    failed = reach.assess(moved, moved_rules, MODEL, {target.name: reach.run_check(stub, MODEL, None)})
     assert failed["stated"][target.name]["failures"] == {"op": "row 3 non-finite"}
     assert f"| {target.name} | refuted | op (row 3 non-finite) | 1 |" in reach.report({MODEL: failed}, golden_only=True)
-    run = reach.run_check("stub_check", MODEL, None)
-    for runs in ({target.name: reach.run_check("stub_check", "grid:another model", None)},
-                 {target.name: replace(run, check="conformance")}):
+    run = reach.run_check(stub, MODEL, None)
+    for runs in ({target.name: reach.run_check(stub, "grid:another model", None)},
+                 {target.name: replace(run, check=Check("conformance"))}):
         with pytest.raises(ValueError, match="not a run of its check|not built by"):
             reach.assess(moved, moved_rules, MODEL, runs)
     with pytest.raises(ValueError, match="not a run of its check"):
@@ -204,18 +213,18 @@ def test_a_checkable_assumption_counts_checked_only_where_its_check_ran_and_conf
 @pytest.mark.parametrize("result", [(3, True), True, None, {"op": (2.0,)}])
 def test_a_check_run_takes_a_verdict(monkeypatch, result):
     d, _ = derived("attn_plain", "adam")
-    _stub_check(monkeypatch, _first_stated(d), result)
+    stub = _stub_check(monkeypatch, result)
     with pytest.raises(ValueError, match="not a `validate.CheckReading`"):
-        reach.run_check("stub_check", MODEL, None)
+        reach.run_check(stub, MODEL, None)
 
 
 def test_a_check_run_is_built_only_by_running_the_check(monkeypatch):
     d, rules_list = derived("attn_plain", "adam")
     target = _first_stated(d)
-    _stub_check(monkeypatch, target, validate.CheckReading({"op": (0.5,)}, {}))
-    moved, moved_rules = _move(d, rules_list, target, lambda s: replace(s, check="stub_check", unverifiable=None))
-    for forged in (reach.CheckRun("stub_check", MODEL, CONFIRMED),
-                   replace(reach.run_check("stub_check", MODEL, None), verdict=CONFIRMED)):
+    stub = _stub_check(monkeypatch, validate.CheckReading({"op": (0.5,)}, {}))
+    moved, moved_rules = _move(d, rules_list, target, lambda s: replace(s, check=STUB, unverifiable=None))
+    for forged in (reach.CheckRun(STUB, MODEL, CONFIRMED),
+                   replace(reach.run_check(stub, MODEL, None), verdict=CONFIRMED)):
         with pytest.raises(ValueError, match="not built by"):
             reach.assess(moved, moved_rules, MODEL, {target.name: forged})
 
@@ -223,14 +232,14 @@ def test_a_check_run_is_built_only_by_running_the_check(monkeypatch):
 def test_a_check_run_subclass_carrying_the_token_is_refused(monkeypatch):
     d, rules_list = derived("attn_plain", "adam")
     target = _first_stated(d)
-    _stub_check(monkeypatch, target, CONFIRMED)
-    moved, moved_rules = _move(d, rules_list, target, lambda s: replace(s, check="stub_check", unverifiable=None))
+    _stub_check(monkeypatch, CONFIRMED)
+    moved, moved_rules = _move(d, rules_list, target, lambda s: replace(s, check=STUB, unverifiable=None))
 
     class Sub(reach.CheckRun):
         token = reach._RAN
 
     with pytest.raises(ValueError, match="not built by"):
-        reach.assess(moved, moved_rules, MODEL, {target.name: Sub("stub_check", MODEL, CONFIRMED)})
+        reach.assess(moved, moved_rules, MODEL, {target.name: Sub(STUB, MODEL, CONFIRMED)})
 
 
 def test_a_rule_level_decision_is_counted_once():
@@ -249,7 +258,7 @@ def test_a_rule_level_decision_is_counted_once():
 
 def test_one_evidence_kind_per_assumption():
     with pytest.raises(ValueError, match="one kind of evidence"):
-        Stated("s", "statement", references=("a",), check="conformance")
+        Stated("s", "statement", references=("a",), check=Check("conformance"))
 
 
 def test_a_supplied_declared_input_moves_exactly_its_assumption():
@@ -308,7 +317,7 @@ def test_a_premise_of_a_claims_reading_is_not_irreducible_even_if_declared(monke
     monkeypatch.setattr(DataLaw, "declares", {**DataLaw.declares, NORM_EPS_DOMINANCE.name: ("tokens", "targets")})
     with pytest.raises(ValueError, match="premise"):
         # its check swapped for a label: one kind of evidence
-        supplied(LAW, replace(NORM_EPS_DOMINANCE, check="", unverifiable="unsampled")).rung
+        supplied(LAW, replace(NORM_EPS_DOMINANCE, check=None, unverifiable="unsampled")).rung
 
 
 def test_prose_does_not_make_an_assumption_irreducible():
@@ -563,8 +572,8 @@ def test_a_check_counts_as_checked_only_where_it_confirms():
     confirmed = _assessed(1e-12)
     eps = confirmed["stated"][NORM_EPS_DOMINANCE.name]
     assert eps["rung"] == Rung.CHECKABLE.value and eps["status"] == "checked"
-    moment = max(validate.norm_eps_dominance(validate.ShippedModel(derive_for(_norm_mlp(1e-12), ADAM), ADAM)
-                                             ).margins["norm"]) * 1e-12
+    moment = max(premise_checks.norm_eps_dominance(validate.ShippedModel(derive_for(_norm_mlp(1e-12), ADAM), ADAM)
+                                                   ).margins["norm"]) * 1e-12
     refuted = _assessed(2 * moment)
     assert refuted["stated"][NORM_EPS_DOMINANCE.name]["status"] == "refuted"
     assert refuted["stated"][NORM_EPS_DOMINANCE.name]["refuted"] == ["norm"]
@@ -676,8 +685,8 @@ def test_a_runs_verdict_cannot_be_edited_into_a_confirmation():
 def test_a_check_that_raises_is_never_confirmed(monkeypatch):
     def broken(model, **_):
         raise RuntimeError("the check failed to run")
-    broken.checks = validate.norm_eps_dominance.checks
-    monkeypatch.setattr(validate, "norm_eps_dominance", broken)
+    broken.check = NORM_EPS_DOMINANCE.check
+    monkeypatch.setitem(premise_checks.CHECKS, NORM_EPS_DOMINANCE.check, broken)
     with pytest.raises(RuntimeError, match="failed to run"):
         _assessed(1e-12)
 

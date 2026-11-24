@@ -151,9 +151,10 @@ def test_full_gradient_support_states_its_dense_premise(head, zero):
     16 tanh entries only; with a tanh part instead (the dense control) through all 80. A primitive's "full" declaration
     reads neither, so both read full support and state `DENSE_GRADIENT_SUPPORT` alike (on the parameter's statements,
     so its rule's assumptions): the zero part violates the stated premise, which its check on the model
-    (`validate.dense_gradient_support`) refutes, and the control meets it."""
+    (`premise_checks.dense_gradient_support`) refutes, and the control meets it."""
     from tensor_engine.assumptions import DENSE_GRADIENT_SUPPORT
-    from tensor_engine.validate import ShippedModel, dense_gradient_support
+    from tensor_engine.premise_checks import dense_gradient_support
+    from tensor_engine.validate import ShippedModel
     from tensor_engine.liveness import executed
     from tensor_engine.precision.range import Kind, stored_tensors
 

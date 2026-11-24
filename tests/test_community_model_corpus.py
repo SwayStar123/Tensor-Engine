@@ -13,7 +13,7 @@ import torch
 import torch.nn as nn
 
 from tensor_engine.parameterization import coefficient_premises
-from tensor_engine import ADAM, codegen, derive, derive_for, lint, parameterize, validate
+from tensor_engine import ADAM, codegen, derive, derive_for, lint, parameterize, premise_checks, validate
 from tensor_engine.assumptions import NotDerived, NotMaximal
 from tensor_engine.errors import FrontendError
 from tensor_engine.exponents import Mono
@@ -506,9 +506,9 @@ def test_fused_key_bias_slice_is_derived_dead_on_the_module(name, bias):
     assert live.proved(f"{bias}__0").nonzero().flatten().tolist() == list(range(third, 2 * third))
     assert derivation.dead_rows == {bias: ((Fraction(1, 3), Fraction(2, 3)),)}
     assert LOSS_INVARIANT_SLICE in derivation.param_stated[bias]
-    found = validate.dense_gradient_support(module, seeds=3)
+    found = premise_checks.dense_gradient_support(module, seeds=3)
     assert bias in found.margins and bias not in found.refuted and bias not in found.partial
-    assert validate.loss_invariant_slice(module, seeds=3).confirmed
+    assert premise_checks.loss_invariant_slice(module, seeds=3).confirmed
 
 
 @pytest.mark.slow
@@ -544,8 +544,8 @@ def test_tied_head_resolves_through_every_setup_entry(name):
 @pytest.mark.slow
 def test_gemma3_eps_dominated_norms_read_width_constant_moments():
     """Gemma 3's absolute init std (0.02) at the base width 8 puts the norms after o_proj and down_proj below eps at
-    init on its example ids, which the test declares the data (`validate.norm_eps_dominance` refutes there; undeclared,
-    the norms after attention are unmeasured: the ids' joint law decides them); each refuted norm's moment has symbolic
+    init on its example ids, which the test declares the data (`premise_checks.norm_eps_dominance` refutes there;
+    undeclared, the norms after attention are unmeasured: the ids' joint law decides them); each refuted norm's moment has symbolic
     exponent 0 on every axis and no eps crossover, so its eps regime does not change along the family. Whether the
     forward attains its scale without dominance is not checked (no moment control; findings 2026-11-09)."""
     case = next(case for case in CASES if case.name == "hf_gemma3")
@@ -553,10 +553,10 @@ def test_gemma3_eps_dominated_norms_read_width_constant_moments():
     traced = traced_case(case.name)
     d, rules = _adam_rules(case.name)
     module = validate.UserModule(case.build, case.example, traced, d, rules, inputs_are_data=True)
-    found = validate.norm_eps_dominance(module, seeds=1)
+    found = premise_checks.norm_eps_dominance(module, seeds=1)
     ops = {op.output.name: op for op in d.graph.ops}
     assert found.refuted and not found.unmeasured
-    undeclared = validate.norm_eps_dominance(replace(module, inputs_are_data=False), seeds=1)
+    undeclared = premise_checks.norm_eps_dominance(replace(module, inputs_are_data=False), seeds=1)
     assert set(found.refuted) <= set(undeclared.unmeasured) and not undeclared.refuted
     for name in found.refuted:
         moment, _ = of(ops[name]).eps_moment(ops[name], [d.forward[t.name] for t in ops[name].inputs])

@@ -10,7 +10,7 @@ from fractions import Fraction
 from functools import lru_cache
 from typing import Any, Callable, Mapping
 
-from ..assumptions import DEPTH_COHERENCE, Stated, beside
+from ..assumptions import DEPTH_COHERENCE, Stated
 from ..exponents import ONE, ZERO, Envelope, Mono, exact_key, sweeping
 
 F = Fraction
@@ -256,7 +256,7 @@ def read_under(*regimes: Stated, over: Mono | None = None) -> None:
         index = 0
     elif index not in range(inputs):
         raise IndexError(f"`gradient_of({index})` in the backward of an op with {inputs} inputs")
-    log.extend((index, regime) for regime in beside(regimes))     # a checked part's remainder beside it
+    log.extend((index, regime) for regime in regimes)
 
 
 def growing(count: Mono | None) -> bool:

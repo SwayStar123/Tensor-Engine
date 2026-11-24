@@ -523,11 +523,10 @@ def test_statuses_required_sizes_and_version():
         load_rules(data)
 
 
-def test_stated_evidence_and_decided_obligations_round_trip(monkeypatch):
-    from tensor_engine.assumptions import CHECKS
+def test_stated_evidence_and_decided_obligations_round_trip():
+    from tensor_engine.assumptions import Check
 
-    monkeypatch.setitem(CHECKS, "conformance", (DECAY_EQUILIBRIUM.name,))
-    checked = replace(DECAY_EQUILIBRIUM, check="conformance", unverifiable=None)
+    checked = replace(DECAY_EQUILIBRIUM, check=Check("conformance"), unverifiable=None)
     assert checked.rung.value == "checkable"
     decided = DataLaw(tokens=(0.5, 0.5), targets=(0.25, 0.75)).statements()[0]
     assert _stated(decided) == {"name": decided.name, "statement": decided.statement, "consequence": [],

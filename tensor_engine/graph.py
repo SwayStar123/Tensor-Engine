@@ -211,6 +211,8 @@ class Param:
     # a traced module's base init ("const", "normal" or "rescaled": `init_law.base_law`); None: its primitive's `init`
     init_law: str | None = None
     tied: bool = False              # read by more than one op, or at every layer of its block (`Graph.tie_depth`)
+    # a value-mapped parameter's traced constant (`Graph.fixed_inits`): its entries at init, which its map is read at
+    constant: float | None = None
 
     @property
     def is_matrix(self) -> bool:
@@ -657,7 +659,8 @@ class Graph:
 
     @property
     def fixed_inits(self) -> set[str]:
-        """Parameters some use reads through a value-changing map (`Op.value_mapped`): their init is held at one."""
+        """Parameters some use reads through a value-changing map (`Op.value_mapped`): their init is held at their traced
+        constant (`Param.constant`)."""
         return {op.param.name for op in self.ops if op.param is not None and op.value_mapped}
 
     def canonical_ops(self) -> list[Op]:

@@ -13,8 +13,8 @@ from tensor_engine.model_zoo.models import mlp
 from tensor_engine.parts import GRADIENT_FREE_SLICE
 from tensor_engine.precision.rounding import NORMAL_RANGE_BEYOND_SAMPLE, rounding_noise
 from tensor_engine.sde import TrainingScale
-from tensor_engine.validate import (NO_COPY, ShippedModel, Stepping, UserModule, _params_stating,
-                                    damping_above_roundoff, gradient_free_slice, normal_range)
+from tensor_engine.premise_checks import _params_stating, damping_above_roundoff, gradient_free_slice, normal_range
+from tensor_engine.validate import NO_COPY, ShippedModel, Stepping, UserModule
 from tests.test_fused_slices import Attention, DetachedValue, derived, example
 
 MLP = {"in": 16, "hidden": 64, "out": 8}

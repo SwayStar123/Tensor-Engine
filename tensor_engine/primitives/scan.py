@@ -84,7 +84,7 @@ class Scan(Primitive):
             raise DerivationError(f"{name}: cum{fn} along {along}: {why}")
         return graph._op(Scan.kind, (x,), x.dims, name, fn=fn, axis=axis, over=over)
 
-    def own_stated(self, op, assumptions=None):
+    def stated(self, op, assumptions=None):
         return ((PREFIX_PRODUCT_ROWS,) if op.attrs["fn"] == "prod" else ()) + coupled_examples(op)
 
     def variant(self, op):

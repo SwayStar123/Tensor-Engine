@@ -12,14 +12,11 @@ from tensor_engine.calculus import ADAM_MINI, BLOCK_SECOND_MOMENT
 from tensor_engine.frontend import trace
 from tensor_engine.liveness import LOSS_READS_ALL
 from tensor_engine.model_zoo.models import transformer
-from tensor_engine.validate import ShippedModel, UserModule, block_second_moment, loss_reads_all
+from tensor_engine.premise_checks import block_second_moment, loss_reads_all
+from tensor_engine.validate import UserModule
 from tests.derivation_grid import BASE
-from tests.test_gradient_checks import FUSED_SIZES, MLP, _dense_mlp
+from tests.premise_fixtures import FUSED_SIZES, MLP, dense_mlp, shipped
 from tests.test_liveness import fused_attention_graph
-
-
-def _shipped(graph, optimizer=ADAM_MINI, base=MLP):
-    return ShippedModel(derive_for(graph, optimizer), optimizer, base)
 
 
 def last_position_only(monkeypatch):
@@ -37,23 +34,23 @@ def test_both_are_checked_and_their_remainders_are_stated_beside_them():
 
 
 def test_the_default_models_confirm_both():
-    for graph, base in ((_dense_mlp(), MLP), (transformer(), BASE)):
-        assert block_second_moment(_shipped(graph, base=base)).confirmed
-        found = loss_reads_all(_shipped(graph, ADAM, base))
+    for graph, base in ((dense_mlp(), MLP), (transformer(), BASE)):
+        assert block_second_moment(shipped(graph, base, optimizer=ADAM_MINI)).confirmed
+        found = loss_reads_all(shipped(graph, base, optimizer=ADAM))
         assert found.confirmed and set(found.margins) == {t.producer.output.name for t in graph.loss_inputs}
 
 
 def test_a_block_slice_liveness_proves_dead_refutes_that_block():
     """The fused bias's key slice moves every score of a row alike, which softmax removes (as for
     `dense_gradient_support`): its Adam-mini block is a third zero."""
-    found = block_second_moment(_shipped(fused_attention_graph(), base=FUSED_SIZES))
+    found = block_second_moment(shipped(fused_attention_graph(), FUSED_SIZES, optimizer=ADAM_MINI))
     fused = FUSED_SIZES["fused"]
     assert found.refuted == ("b_qkv",) and found.margins["b_qkv"] == (1 - (fused // 3) / fused,)
 
 
 def test_a_loss_reading_only_the_last_position_refutes_its_input(monkeypatch):
     last_position_only(monkeypatch)
-    found = loss_reads_all(_shipped(_dense_mlp(), ADAM))
+    found = loss_reads_all(shipped(dense_mlp(), MLP, optimizer=ADAM))
     positions = validate.SEQ
     assert found.refuted == ("W_out",) and found.margins["W_out"] == (1 / positions,)
     assert found.failures["W_out"].startswith(f"{(positions - 1) * validate.BATCH * MLP['out']} of "

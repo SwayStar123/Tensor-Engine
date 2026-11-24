@@ -15,7 +15,7 @@ from enum import Enum
 
 from .assumptions import (DECAY_EQUILIBRIUM, DECAY_EQUILIBRIUM_TANGENT, DECAY_STEP_STATIONARITY,
                           EXCHANGE_EXECUTION_ARITHMETIC, MAXIMALITY_UNCHECKED, ONSET_EPS_SCHEDULE, PER_TOKEN_POSITIONS,
-                          UNIT_BASE_RATIOS, UNREACHED_PARAMETER, Decided, Decision, Stated)
+                          UNIT_BASE_RATIOS, UNREACHED_PARAMETER, Decided, Decision, Stated, beside)
 from .capture import Capture
 from .claims.core import claims_computed
 from .errors import DerivationError
@@ -114,6 +114,9 @@ class Rule:
     update: tuple | None = field(default=None, kw_only=True, compare=False)  # rendered optimizer (`calculus.update_descriptor`)
     # by coefficient with a value, how it is verified (`verification.statuses`); None: not rendered by `parameterize`
     verification: Mapping[str, Verification] | None = field(default=None, kw_only=True, compare=False)
+
+    def __post_init__(self):
+        self.assumes, self.qualified_by = beside(self.assumes), beside(self.qualified_by)
 
 
 # the coefficients `parameterize` computes from sigma / mu / alpha (the 1 - beta clocks are not)

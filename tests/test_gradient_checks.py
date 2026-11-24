@@ -3,9 +3,7 @@
 default models, refutes exactly the sites a structural zero or a magnitude-only consumer breaks (on the shipped model
 and on a user's module), and stays inside its null: chance zeros are never refuted, an exactly radial gradient sits
 below its rounding floor and a random one far above it."""
-from dataclasses import dataclass
 from fractions import Fraction
-from typing import Callable
 
 import numpy as np
 import pytest
@@ -17,17 +15,16 @@ from tensor_engine import ADAM, derive, derive_for, parameterize
 from tensor_engine.assumptions import (BOUNDED_RADIAL_SHARE, BOUNDED_RADIAL_SHARE_BEYOND_SAMPLE,
                                        DENSE_GRADIENT_SUPPORT, Rung)
 from tensor_engine.frontend import trace
-from tensor_engine.graph import Graph
 from tensor_engine.model_zoo.models import deep_transformer, mlp, readout_into_stack, transformer
 from tensor_engine.primitives import of
-from tensor_engine.validate import (ERROR_RATE, ShippedModel, Use, UserModule, _chance_tail, _deciding,
-                                    bounded_radial_share, dense_gradient_support, radial_floor)
-from tests.test_liveness import FUSED, fused_attention_graph
+from tensor_engine.premise_checks import (_chance_tail, _deciding, bounded_radial_share, dense_gradient_support,
+                                          radial_floor)
+from tensor_engine.validate import ERROR_RATE, Use, UserModule
+from tests.premise_fixtures import FUSED_SIZES, MLP, dense_mlp, shipped
+from tests.test_liveness import fused_attention_graph
 
 SEEDS = 3
 TRANSFORMER = {"vocab": 32, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32, "ctx": 16}
-MLP = {"in": 16, "hidden": 32, "out": 8}
-FUSED_SIZES = {"in": 8, "d": 4, "out": 4, **FUSED}
 DEFAULTS = [(lambda: transformer(qk_norm=True, glu=True), None),
             (lambda: deep_transformer(modern=True, tied=True), {"stream": 2}),
             (lambda: deep_transformer(stream="normalized"), {"stream": 2})]
@@ -44,41 +41,14 @@ def test_both_are_checked_and_their_remainders_are_stated_beside_them():
                if DENSE_GRADIENT_SUPPORT in items)
 
 
-@dataclass(frozen=True)
-class Edited(ShippedModel):
-    """The shipped model with ``edit`` applied to each seed's parameters before its pass."""
-    edit: Callable = lambda model: None
-
-    def _taped(self, seed, run, dtype=None):
-        def edited(model, inputs):
-            with torch.no_grad():
-                self.edit(model)
-            run(model, inputs)
-        return super()._taped(seed, edited, dtype)
-
-
-def _shipped(graph, base, depth=None, **kwargs):
-    return Edited(derive_for(graph, ADAM), ADAM, base, depth, **kwargs)
-
-
 @pytest.mark.parametrize("graph, depth", DEFAULTS, ids=DEFAULT_IDS)
 def test_the_default_models_confirm_both(graph, depth):
     """Law-free: on undeclared inputs a witness still confirms (no site is unmeasured for its law)."""
-    model = _shipped(graph(), TRANSFORMER, depth)
+    model = shipped(graph(), TRANSFORMER, depth)
     support = dense_gradient_support(model, seeds=SEEDS)
     assert support.confirmed and all(margins == (1.0,) for margins in support.margins.values())
     radial = bounded_radial_share(model, seeds=SEEDS)
     assert radial.confirmed and all(len(margins) == SEEDS for margins in radial.margins.values())
-
-
-def _dense_mlp(act: str = "tanh", radial: bool = False) -> Graph:
-    """Dense x -> W_in -> act (or an RMS norm with ``radial``, then its square) -> W_out."""
-    g = Graph()
-    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
-    h = g.linear(g.input("x", d_in, encoding="dense"), n, "W_in")
-    h = g.mul(y := g.norm(h, "norm"), y, "square") if radial else g.act(h, act, name="h")
-    g.loss(g.linear(h, d_out, "W_out"))
-    return g
 
 
 def _hidden_side(model, name: str) -> int:
@@ -96,7 +66,7 @@ def test_rows_the_derivation_derives_dead_are_not_required():
     """A fused qkv bias: its key slice moves every score of a row alike, which softmax removes. The derivation derives
     those rows dead (`Derivation.dead_rows`), exactly the coordinates liveness's invariance pass proves dead, so the
     premise covers the other rows and confirms; with the rows left underived, the same proof refutes it."""
-    model = _shipped(fused_attention_graph(), FUSED_SIZES)
+    model = shipped(fused_attention_graph(), FUSED_SIZES)
     third = FUSED_SIZES["fused"] // 3
     assert model.derivation.dead_rows == {"b_qkv": ((Fraction(1, 3), Fraction(2, 3)),)}
     assert model.live().proved("b_qkv__0").nonzero().flatten().tolist() == list(range(third, 2 * third))
@@ -112,8 +82,8 @@ def test_rows_the_derivation_derives_dead_are_not_required():
 def test_a_structural_zero_refutes_without_assuming_exact_cancellation():
     """A fused bias's unread fourth part (the loss reads the keys too, so no part cancels) is dead by structure alone:
     refuted on a proof that rests on no exact arithmetic."""
-    found = dense_gradient_support(_shipped(fused_attention_graph(key_readout=True, parts=4),
-                                            {**FUSED_SIZES, "fused": 16}), seeds=SEEDS)
+    found = dense_gradient_support(shipped(fused_attention_graph(key_readout=True, parts=4),
+                                           {**FUSED_SIZES, "fused": 16}), seeds=SEEDS)
     assert "b_qkv" in found.refuted and "liveness proves 4 of 16 coordinates dead" in found.failures["b_qkv"]
     assert "invariant" not in found.failures["b_qkv"] and "assumes" not in found.failures["b_qkv"]
 
@@ -128,14 +98,14 @@ def test_a_proof_the_seeds_contradict_raises(monkeypatch):
         return dead
     monkeypatch.setattr(Liveness, "proved", claims_one_dead)
     with pytest.raises(AssertionError, match="W_in: the seeds witness nonzero coordinates liveness proves dead"):
-        dense_gradient_support(_shipped(_dense_mlp(), MLP, edit=_zero_hidden_unit), seeds=SEEDS)
+        dense_gradient_support(shipped(dense_mlp(), MLP, edit=_zero_hidden_unit), seeds=SEEDS)
 
 
 def test_a_zero_the_graph_does_not_make_stays_partial():
     """W_out reads hidden unit 0 with a weight the init sets to 0 at every seed: W_in's row of that unit is zero at
     every seed, but no proof from the graph backs it (the zero is the init's value), so the premise is partial."""
-    clean = dense_gradient_support(_shipped(_dense_mlp(), MLP), seeds=SEEDS)
-    found = dense_gradient_support(_shipped(_dense_mlp(), MLP, edit=_zero_hidden_unit), seeds=SEEDS)
+    clean = dense_gradient_support(shipped(dense_mlp(), MLP), seeds=SEEDS)
+    found = dense_gradient_support(shipped(dense_mlp(), MLP, edit=_zero_hidden_unit), seeds=SEEDS)
     assert clean.confirmed and not found.refuted and found.partial.keys() == {"W_in"} and not found.unmeasured
     assert found.margins["W_in"] == (1.0,)
     assert found.partial["W_in"].startswith(f"{MLP['in']} of {MLP['in'] * MLP['hidden']} required coordinates")
@@ -146,7 +116,7 @@ def test_chance_zeros_stay_partial_until_the_seeds_decide_them():
     """A ReLU after a lookup gates each (unit, id) by its init weight's sign: exact zeros at rate 1/2 per seed, never
     structural. Three seeds leave some coordinates zero within chance (partial, naming more seeds that decide); read
     at the seeds named, none is ever refuted, until every one is witnessed."""
-    model = _shipped(mlp(1), {"in": 16, "hidden": 16, "out": 8})
+    model = shipped(mlp(1), {"in": 16, "hidden": 16, "out": 8})
     found, seeds = dense_gradient_support(model, seeds=SEEDS), SEEDS
     assert found.partial.keys() == {"W_in"}
     while not found.confirmed:
@@ -167,7 +137,7 @@ def test_chance_is_the_tail_of_as_many_zeros_not_their_expected_count():
 
 def test_the_default_transformer_has_no_chance_zeros():
     """The null rate the refutations are calibrated against, at the operating point: no exact zero at any seed."""
-    model = _shipped(transformer(), TRANSFORMER)
+    model = shipped(transformer(), TRANSFORMER)
     dense = [name for name, r in model.derivation.params.items() if r.geometry.gradient_support == "full"]
     assert dense
     for seed in range(SEEDS):
@@ -183,8 +153,8 @@ def _columns_equal(model):
 
 
 def test_a_magnitude_only_consumer_is_refuted_and_a_direction_read_confirms():
-    clean = bounded_radial_share(_shipped(_dense_mlp(radial=True), MLP), seeds=SEEDS)
-    radial = bounded_radial_share(_shipped(_dense_mlp(radial=True), MLP, edit=_columns_equal), seeds=SEEDS)
+    clean = bounded_radial_share(shipped(dense_mlp(radial=True), MLP), seeds=SEEDS)
+    radial = bounded_radial_share(shipped(dense_mlp(radial=True), MLP, edit=_columns_equal), seeds=SEEDS)
     assert clean.confirmed and min(clean.margins["norm"]) > 1e6
     assert radial.refuted == ("norm",) and max(radial.margins["norm"]) < 1
 
@@ -193,7 +163,7 @@ def test_a_magnitude_only_consumer_is_refuted_and_a_direction_read_confirms():
 @pytest.mark.parametrize("entries", [2, 16, 1024])
 def test_an_exactly_radial_gradient_sits_below_its_floor(dtype, entries):
     """The null of the failure: u = c x per row, formed and recorded in ``dtype``, read by the norm's own statistic."""
-    op = next(op for op in _dense_mlp(radial=True).ops if op.kind == "norm")
+    op = next(op for op in dense_mlp(radial=True).ops if op.kind == "norm")
     generator = torch.Generator().manual_seed(0)
     x = torch.randn(256, entries, generator=generator, dtype=dtype)
     scale = torch.rsqrt(x.pow(2).mean(-1, keepdim=True)) * torch.randn(256, 1, generator=generator, dtype=dtype)
@@ -206,7 +176,7 @@ def test_an_exactly_radial_gradient_sits_below_its_floor(dtype, entries):
 def test_a_random_gradient_falls_below_the_floor_with_negligible_chance(graph, depth):
     """For an isotropic u the squared tangential share is Beta((n - 1) / 2, 1 / 2): its chance of a fraction below
     the floor (float32: the larger), summed over a default model's statistics and seeds, stays below the error rate."""
-    model = _shipped(graph(), TRANSFORMER, depth)
+    model = shipped(graph(), TRANSFORMER, depth)
     d = model.derivation
     ops = [op for op in d.graph.ops if BOUNDED_RADIAL_SHARE in of(op).stated(op, d.assumptions)]
     chance = 0.0
@@ -296,7 +266,7 @@ def test_a_module_reading_only_its_norms_magnitude_is_refuted():
 
 def test_a_use_contributes_its_parameters_gradient():
     """`GradientPass.contribution` over a parameter's uses sums to its stored copies' gradients, on both models."""
-    for model in (_shipped(deep_transformer(modern=True, tied=True), TRANSFORMER, {"stream": 2}), _module()):
+    for model in (shipped(deep_transformer(modern=True, tied=True), TRANSFORMER, {"stream": 2}), _module()):
         d = model.derivation
         params = {op.param.name for op in d.graph.ops if op.param is not None and op.param.trainable}
         ops = [op for op in d.graph.ops if op.param is not None and op.param.name in params]
@@ -312,7 +282,7 @@ def test_a_use_contributes_its_parameters_gradient():
 
 def test_a_backward_the_graph_zeroes_at_init_is_unmeasured_not_refuted():
     """A zero-initialised read between a site and the loss: its gradient is zero at init by the graph (`onset`)."""
-    model = _shipped(readout_into_stack(), {"a": 32, "b": 32, "f": 64, "in": 8, "out": 8}, {"mid": 2})
+    model = shipped(readout_into_stack(), {"a": 32, "b": 32, "f": 64, "in": 8, "out": 8}, {"mid": 2})
     support, radial = dense_gradient_support(model, seeds=1), bounded_radial_share(model, seeds=1)
     assert "`onset`" in support.unmeasured["mid.up"] and not support.refuted
     assert radial.unmeasured["mid.norm"] == "no statistic with a nonzero output gradient executed"

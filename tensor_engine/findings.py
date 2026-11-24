@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .assumptions import Stated
+from .assumptions import Stated, beside
 from .primitives import of
 
 KINDS = ("unchecked", "dead", "conflict", "conformance", "vanishing", "fading", "lazy", "seeded", "starved",
@@ -20,6 +20,9 @@ class Finding:
     scaling: str                    # how it behaves along the scaling axes
     fix: str                        # the design change that removes it
     assumes: tuple[Stated, ...] = ()    # what the reason and scaling rest on
+
+    def __post_init__(self):
+        object.__setattr__(self, "assumes", beside(self.assumes))
 
     def __str__(self) -> str:
         assumes = f"; assumes: {', '.join(a.name for a in self.assumes)}" if self.assumes else ""

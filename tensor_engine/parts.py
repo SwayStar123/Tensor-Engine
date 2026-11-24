@@ -10,8 +10,9 @@ from fractions import Fraction
 from functools import partial
 
 from . import lineage, solve
-from .assumptions import (EXACT_CANCELLATION, LOSS_INVARIANT_PARAMETER_BEYOND_SAMPLE, Assumptions, GradientScale,
-                          NotDerived, NotMaximal, Stated, entry_name, held, name_fields, with_held, Unverifiable)
+from .assumptions import (EXACT_CANCELLATION, LOSS_INVARIANT_PARAMETER_BEYOND_SAMPLE, Assumptions, Check,
+                          GradientScale, NotDerived, NotMaximal, Stated, entry_name, held, name_fields, with_held,
+                          Unverifiable)
 from .calculus import ManifoldPer, RowBlocks
 from .exponents import ONE, Envelope, Mono, Scale, is_mono, mono_max
 from .graph import Graph, Op, Tensor
@@ -106,7 +107,7 @@ GRADIENT_FREE_SLICE = Stated(
     "A row slice of a fused parameter whose gradient is identically zero (stop-gradient, unread) takes no update: it "
     "is left out of the row-block comparison and its step moves none of its rows (weight decay, sized by its own rule, "
     "set aside: a whole-matrix retraction moving it violates this); the others' steps read their own slices.",
-    check="gradient_free_slice")
+    check=Check("gradient_free_slice"))
 
 LOSS_INVARIANT_SLICE = Stated(
     "loss-invariant slice",
@@ -115,7 +116,7 @@ LOSS_INVARIANT_SLICE = Stated(
     "its rows are derived dead (`Derivation.dead_rows`), outside the dense-support premise and the row-block "
     "comparison; its step is its rounding residue's, which moves no output (`exact cancellation` under a step not "
     "linear in the gradient). Checked at init: no entry of its rows' loss gradient is witnessed above its rounding.",
-    check="loss_invariant_slice", remainder=LOSS_INVARIANT_PARAMETER_BEYOND_SAMPLE)
+    check=Check("loss_invariant_slice"), remainder=LOSS_INVARIANT_PARAMETER_BEYOND_SAMPLE)
 
 
 @dataclass

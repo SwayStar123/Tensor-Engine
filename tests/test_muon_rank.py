@@ -43,7 +43,8 @@ from tensor_engine.newton_schulz import (NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, ORT
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.sde import TrainingScale
 from tensor_engine.update_norms import RANK_ONE_GRADIENT, UnitRMS
-from tensor_engine.validate import ShippedModel, full_rank_gradient
+from tensor_engine.premise_checks import full_rank_gradient
+from tensor_engine.validate import ShippedModel
 from tensor_engine.model_zoo import models as M
 from .rank_counts import with_base_counts
 from . import slope_null

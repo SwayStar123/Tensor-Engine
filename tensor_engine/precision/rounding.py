@@ -13,7 +13,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from fractions import Fraction
 
-from ..assumptions import GAUSSIAN_ENTRIES, Stated, Unverifiable, beside
+from ..assumptions import GAUSSIAN_ENTRIES, Check, Stated, Unverifiable, beside
 from ..calculus import Optimizer
 from ..claims import STOCHASTIC_ROUNDING_VARIANCE
 from ..errors import DerivationError
@@ -30,7 +30,7 @@ NORMAL_RANGE_BEYOND_SAMPLE = Stated("normal-range storage beyond the sample", "t
 NORMAL_RANGE = Stated("normal-range storage", "For the bound: the stepped values w + Δ are normal numbers of the "
                       "format (no subnormal spacing, no overflow), so the grid spacing is relative: after the first "
                       "executed step at the base build every nonzero one is; Gaussian entries below min_normal "
-                      "violate it, materially for fp16, e5m2 and e4m3.", check="normal_range",
+                      "violate it, materially for fp16, e5m2 and e4m3.", check=Check("normal_range"),
                       remainder=NORMAL_RANGE_BEYOND_SAMPLE)
 RMS_READING = Stated("SR bound at RMS values", "The pointwise bound min(2u|x||Δ|, u^2 x^2) at x = w + Δ is read at "
                      "RMS values with |x| the stored weight RMS: the mean over entries is at most min(2u rms(x) "
@@ -142,6 +142,9 @@ class RoundingNoise:
     memory: Mono     # exponent of (1 - beta1) T, the first-moment filter's memory in units of the run
     assumes: tuple[Stated, ...]
 
+    def __post_init__(self):
+        object.__setattr__(self, "assumes", beside(self.assumes))
+
     def _known(self) -> tuple[Quantity, Quantity, Quantity] | Undetermined:
         for part in (self.weight, self.update, self.diffusion):
             if isinstance(part, Undetermined):
@@ -234,6 +237,6 @@ def rounding_noise(d: Derivation, optimizer: Optimizer, training: TrainingScale 
         parts = (weight if isinstance(weight, Undetermined) else Quantity(weight, values[0]),
                  scheduled(step, s.update, s.axes, values[1]), scheduled(step, s.step_diffusion, s.axes, values[2]))
         result[name] = RoundingNoise(name, fmt, *parts, s.steps, s.one_minus_beta1 + s.steps,
-                                     beside((NORMAL_RANGE, RMS_READING, NOISE_ENTRY_SCALE, GAUSSIAN_ENTRIES,
-                                             INDEPENDENT_STEP, ROUNDING_POSITION, *s.assumes)))
+                                     (NORMAL_RANGE, RMS_READING, NOISE_ENTRY_SCALE, GAUSSIAN_ENTRIES,
+                                      INDEPENDENT_STEP, ROUNDING_POSITION, *s.assumes))
     return result

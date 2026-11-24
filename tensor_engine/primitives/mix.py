@@ -25,8 +25,8 @@ import numpy as np
 from .. import lineage, provenance, rulelang, rules
 from ..along import Along, cancelled, fluctuation, of_second
 from ..errors import DerivationError, FirstStepRefused
-from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, VALUES_GRADIENT_INDEPENDENCE,
-                           Coherence, Stated, Unverifiable)
+from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, UNCORRELATED_TERMS,
+                           VALUES_GRADIENT_INDEPENDENCE, Coherence, Stated, Unverifiable)
 from ..capture import averaged
 from ..claims import COEFFICIENT_GRADIENT
 from ..exponents import ONE, Mono, mono_max
@@ -51,7 +51,7 @@ ORTHOGONAL_TERMS = Stated(
     "as a contraction takes its coordinates; the parity analysis shows only E[w_i x_i] = 0, and terms built from "
     "rows of one random matrix are orthogonal, others need not be. Checked at init at the base build on the sampled "
     "rows: the terms' correlations across independent seeds stay within their sign-flip null "
-    "(`validate.uncorrelated_terms`)", check="uncorrelated_terms", remainder=ORTHOGONAL_TERMS_BEYOND_SAMPLE)
+    "(`premise_checks.uncorrelated_terms`)", check=UNCORRELATED_TERMS, remainder=ORTHOGONAL_TERMS_BEYOND_SAMPLE)
 
 STREAM_MOMENTS = Stated(
     "stream second moments",

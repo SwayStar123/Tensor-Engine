@@ -8,7 +8,7 @@ import math
 from types import SimpleNamespace
 import typing
 
-from .assumptions import DESIDERATA, INPUT_TYPES, Assumptions, Beta, Decided, Propagation, Stated, supplied
+from .assumptions import DESIDERATA, INPUT_TYPES, Assumptions, Beta, Check, Decided, Propagation, Stated, supplied
 from .capture import Capture, Law, Obligation, Outcome
 from .exponents import Envelope, Mono, is_mono, mono_max, mono_min
 from .graph import AVERAGED, Tensor
@@ -72,7 +72,8 @@ def _stated(item: Stated) -> dict:
     irreducible = item.irreducible and {"owner": item.irreducible.owner.__qualname__,
                                         "values": {name: value for name, value in item.irreducible.values}}
     return {"name": item.name, "statement": item.statement, "consequence": list(item.consequence),
-            "special_cases": list(item.special_cases), "references": list(item.references), "check": item.check,
+            "special_cases": list(item.special_cases), "references": list(item.references),
+            "check": item.check.name if item.check else "",
             "unverifiable": item.unverifiable and item.unverifiable.value, "irreducible": irreducible}
 
 
@@ -92,7 +93,8 @@ def _load_stated(item, where: str) -> Stated:
                          "lists consequence, special_cases and references, unverifiable (a label or null) and "
                          "irreducible")
     stated = Stated(item["name"], item["statement"], tuple(item["consequence"]), tuple(item["special_cases"]),
-                    references=tuple(item["references"]), check=item["check"], unverifiable=item["unverifiable"])
+                    references=tuple(item["references"]), check=Check(item["check"]) if item["check"] else None,
+                    unverifiable=item["unverifiable"])
     record = item["irreducible"]
     if record is None:
         return stated

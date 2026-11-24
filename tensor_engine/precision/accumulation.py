@@ -14,7 +14,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from fractions import Fraction
 
-from ..assumptions import BOUNDED_PARTIAL_SUMS, MEAN_INDEPENDENT_ROUNDING, Choice, Stated
+from ..assumptions import BOUNDED_PARTIAL_SUMS, MEAN_INDEPENDENT_ROUNDING, Choice, Stated, beside
 from ..claims import ROUND_NEAREST_STALL
 from ..exponents import Mono, Scale, is_mono
 from ..formats import Format
@@ -41,6 +41,9 @@ class AccumulationError:
     stated: tuple[Stated, ...]
     rho: Fraction | None = None         # round to nearest: the gain is K^rho (`_gain_fraction`)
     why: str | None = None              # round to nearest: why the gain is no power of K
+
+    def __post_init__(self):
+        object.__setattr__(self, "stated", beside(self.stated))
 
     def breaks(self, tolerance: float, axis: str, base_size: float) -> float | None:
         """An UPPER BOUND on the safe size along ``axis`` of a ``format`` accumulator: where ``error`` reaches

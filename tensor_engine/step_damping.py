@@ -13,7 +13,7 @@ from .graph import Graph
 from .nondegeneracy import onset_of
 from .param_geometry import param_geometry
 from .provenance import backward_regimes_at, scoped, zero_set
-from .solve import UNSETTLED_SHARES, Derivation, evaluate_resolved, evaluate_with_shares
+from .solve import UNSETTLED_SHARES, Derivation, evaluate_resolved, evaluate_with_shares, reported
 
 # statuses from the most to the least exact
 _STATUSES = ("exact", "upper_bound")
@@ -270,4 +270,5 @@ def _damping(derivation: Derivation, optimizer, steps: int) -> Damping:
     d = replace(d, stated=tuple(dict.fromkeys(d.stated + tuple(nested))))     # the damped steps' shares below 1
     if bounded_reasons:
         d = replace(d, issues=d.issues + list(dict.fromkeys(bounded_reasons)))
+    reported(d)
     return Damping(d, G0, E, history, changes)

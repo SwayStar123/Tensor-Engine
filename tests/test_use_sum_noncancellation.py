@@ -1,4 +1,4 @@
-"""`validate.use_sum_noncancellation` checks `assumptions.USE_SUM_NONCANCELLATION` on declared data and loss: its
+"""`premise_checks.use_sum_noncancellation` checks `assumptions.USE_SUM_NONCANCELLATION` on declared data and loss: its
 sign-flip null fires at the level on independent symmetric contributions and not beyond, a shared part confirms and
 cancelling uses (alternating, or odd zero-mean contributions) are not shown aligned (partial, never refuted), on the
 shipped model and on a user's module, in its recorded layout; repeated data is pooled once; undeclared data and a
@@ -16,12 +16,13 @@ from tensor_engine.assumptions import (USE_SUM_NONCANCELLATION, USE_SUM_NONCANCE
 from tensor_engine.exponents import Mono
 from tensor_engine.frontend import trace
 from tensor_engine.graph import Graph
-from tensor_engine.validate import (ERROR_RATE, ShippedModel, UserModule, _unit_axes, _unit_cotangents,
-                                    coherence_p_value, use_sum_noncancellation)
+from tensor_engine.premise_checks import (CHECKS, _unit_axes, _unit_cotangents, coherence_p_value,
+                                          use_sum_noncancellation)
+from tensor_engine.validate import ERROR_RATE, ShippedModel, UserModule
+from tests.premise_fixtures import MLP, shipped
 
 TRIALS = 1000
 EXAMPLES, UNITS, ENTRIES = 12, 16, 32       # the operating point: batch 4 x 3 seeds, 16 positions
-MLP = {"in": 16, "hidden": 32, "out": 8}
 
 
 def _grams(rng, shared: float = 0.0) -> list[np.ndarray]:
@@ -39,7 +40,7 @@ def _grams(rng, shared: float = 0.0) -> list[np.ndarray]:
 
 def test_the_assumption_is_checked_and_its_remainder_stated_beside_it():
     assert USE_SUM_NONCANCELLATION.rung is Rung.CHECKABLE
-    assert use_sum_noncancellation.checks == (USE_SUM_NONCANCELLATION.name,)
+    assert CHECKS[USE_SUM_NONCANCELLATION.check] is use_sum_noncancellation
     assert USE_SUM_NONCANCELLATION_BEYOND_SAMPLE.rung is Rung.STATED
     d = derive_for(_dense_mlp("relu"), ADAM)
     assert USE_SUM_NONCANCELLATION.remainder is USE_SUM_NONCANCELLATION_BEYOND_SAMPLE
@@ -73,8 +74,8 @@ def _dense_mlp(act: str) -> Graph:
 def _shipped(act: str, declared=True) -> ShippedModel:
     """Positions of i.i.d. symmetric inputs, every target one class: each position's cross-entropy gradient shares
     the mean part 1/V - e_0."""
-    return ShippedModel(derive_for(_dense_mlp(act), ADAM), ADAM, MLP, inputs_are_data=declared,
-                        data=DataLaw(targets=(1.0,) + (0.0,) * (MLP["out"] - 1)))
+    return shipped(_dense_mlp(act), MLP, inputs_are_data=declared,
+                   data=DataLaw(targets=(1.0,) + (0.0,) * (MLP["out"] - 1)))
 
 
 def test_a_shared_target_aligns_through_relu_and_is_not_shown_through_tanh():

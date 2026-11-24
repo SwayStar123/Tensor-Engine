@@ -72,7 +72,7 @@ class ProbedEffectivePositions:
 
 from . import torch_ops as ops
 from .activations import ACTIVATIONS, member, traced_modules, traced_shifted
-from .assumptions import (IN_BATCH_SCORES, LOADED_COMPARISON_SDS, Stated, Unverifiable, beside, structural_depth,
+from .assumptions import (IN_BATCH_SCORES, LOADED_COMPARISON_SDS, Check, Stated, Unverifiable, structural_depth,
                           traced_power_law)
 from .buffers import BufferFamily
 from .errors import DerivationError, FrontendError, UnsupportedMeasurementError
@@ -281,6 +281,7 @@ class ParameterMap:
     axes: tuple[int | None, ...] = field(default=(), repr=False)
 
 
+REGULAR_PARAMETER_MAP = Check("regular_parameter_map")     # a traced value-changing parameter map's premise check
 # the remainder of a traced value-changing parameter map's premise (`_Builder`'s parameter maps)
 REGULAR_MAP_ALONG_STEPS = Stated(
     "regular map of a constant parameter along training",
@@ -924,7 +925,8 @@ class Traced:
         """Concrete ``(name, kind, value)`` initialization operations, shared with code generation: ``orthogonal``
         ones carry (std, members, rows) (`init_law.orthogonal_`), ``uniform`` ones the std (`init_law.uniform_`),
         ``rescaled`` ones the RMS the module's own tensor is scaled to. Under a unit gauge's rules (`unit_rules`) every
-        non-zero base init is unit, not the module's (unit scaling; `parameter_multipliers` carries the base gains).
+        non-zero base init but a mapped constant (`Param.constant`) is unit, not the module's (unit scaling;
+        `parameter_multipliers` carries the base gains).
         ``scale`` must be the one the model is built at."""
         law = InitLaw(init_law)
         unit = unit_rules(rules)
@@ -947,7 +949,7 @@ class Traced:
             if rule.init_std is None:
                 plan.append((name, "zero", 0.0))
                 continue
-            scaled = (1.0 if unit else value) * rule.init_std.value(ratios)
+            scaled = (1.0 if unit and engine not in self.graph.fixed_inits else value) * rule.init_std.value(ratios)
             if kind == "normal" and law == InitLaw.ORTHOGONAL:
                 numel = functools.partial(self._numel, sizes=built[engine])
                 plan.append((name, "orthogonal", (scaled, *matrices(graph_param, numel, engine in self.transposed))))
@@ -2563,6 +2565,9 @@ def _parameter_operation(node, record, source_node, source, output, modules, par
         delta = (changed - baseline).reshape(-1)
         tolerance = 8 * finfo.eps * torch.maximum(baseline.abs(), changed.abs()).reshape(-1).clamp_min(1)
         affected = delta.abs() > tolerance
+        if not affected.any():
+            raise FrontendError(f"{node.name}: value-changing map {target_name} of parameter {parameter!r} requires "
+                                "a nonzero f' at its initial constant")
         if affected.sum().item() != 1 or not affected[position]:
             raise FrontendError(f"{node.name}: operation {target_name} "
                                 f"on parameter {parameter!r} is not an elementwise map")
@@ -3337,6 +3342,8 @@ class _Builder:
         if value.parameter_map is not None:
             if value.parameter_map.value_changing and op.kind not in ("gain", "norm"):
                 raise FrontendError(f"{op.output.name}: parameter map on {op.param.name!r} is unsupported for {op.kind}")
+            if value.parameter_map.value_changing:
+                op.param.constant = self.traced.base_init[op.param.name][1]      # the map's constant (`_Builder`)
             op.attrs["parameter_map"] = value.parameter_map
             op.attrs["parameter_shape"] = value.parameter_map.storage_shape
             op.attrs["raw_parameter_view"] = True
@@ -3947,7 +3954,7 @@ class _Builder:
                 raise FrontendError(f"{n1.name}: operation {target_name} on parameter {p.param!r} changes structure")
             constants = [x.detach().reshape(-1) for x in sources]
             fixed = all(float(x[0]) == float(constants[0][0]) for x in constants[1:])
-            if not fixed:
+            if not fixed or self.traced.base_init[p.param][0] != "const":
                 raise FrontendError(f"{n1.name}: value-changing map {target_name} of parameter {p.param!r} requires "
                                     "a fixed O(1) initial constant and finite, nonzero f and f' there")
             derivatives = [item[1] for item in classified]
@@ -3967,11 +3974,13 @@ class _Builder:
             assumption = Stated(
                 "regular map of a constant parameter",
                 "a value-changing elementwise map f of one parameter is represented by that parameter when its "
-                "initial value is a fixed O(1) constant (`Graph.fixed_inits`: init held at one, steps O(1)), its "
-                "gauge multiplier is one, and f and f' are finite and nonzero there; consequently its forward, "
-                "chain-rule and step exponents are unchanged. Checked at init on the base build as executed",
-                check="regular_parameter_map", remainder=REGULAR_MAP_ALONG_STEPS)
-            self.g.stated += [s for s in beside((assumption,)) if s not in self.g.stated]
+                "initial value is a fixed O(1) constant (`Graph.fixed_inits`: init held at its traced constant, "
+                "steps O(1)), its gauge multiplier is one, and f and f' are finite and nonzero there; consequently "
+                "its forward, chain-rule and step exponents are unchanged. Checked at init on the base build as "
+                "executed",
+                check=REGULAR_PARAMETER_MAP, remainder=REGULAR_MAP_ALONG_STEPS)
+            if assumption not in self.g.stated:
+                self.g.stated.append(assumption)
             return replace(p, parameter_map=parameter_map)
         return self.call_function(n1)
 

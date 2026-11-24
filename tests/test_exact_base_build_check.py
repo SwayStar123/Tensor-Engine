@@ -1,7 +1,8 @@
-"""Exact reads of the base build at init: `validate.fixed_norm_group_entries` (an undeclared fixed norm group's executed
-entries), `validate.buffers_coincide` (per-layer buffers equal in every block) and `validate.unreached_parameter` (no
-returned tensor reads the parameter). Each confirms on its default models, refutes exactly the planted site and leaves
-unmeasured what it cannot read. No statistic: the reads are exact, so no null."""
+"""Exact reads of the base build at init: `premise_checks.fixed_norm_group_entries` (an undeclared fixed norm group's
+executed entries), `premise_checks.buffers_coincide` (per-layer buffers equal in every block) and
+`premise_checks.unreached_parameter` (no returned tensor reads the parameter). Each confirms on its default models,
+refutes exactly the planted site and leaves unmeasured what it cannot read. No statistic: the reads are exact, so no
+null."""
 import pytest
 import torch
 from torch import nn
@@ -13,16 +14,17 @@ from tensor_engine.frontend import trace
 from tensor_engine.graph import Graph
 from tensor_engine.model_zoo.models import deep_transformer
 from tensor_engine.torch_model import GraphModel
-from tensor_engine.validate import (ShippedModel, UserModule, buffers_coincide, fixed_norm_group_entries,
-                                    unreached_parameter)
+from tensor_engine.premise_checks import buffers_coincide, fixed_norm_group_entries, unreached_parameter
+from tensor_engine.solve import BUFFERS_COINCIDE
+from tensor_engine.validate import ShippedModel, UserModule
 
 TRANSFORMER = {"vocab": 64, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 86}
-COINCIDE = buffers_coincide.checks[0]
 
 
 def test_the_checked_statements_carry_their_checks_and_remainders():
     assert FIXED_NORM_GROUP_ENTRIES.rung is Rung.CHECKABLE and UNREACHED_PARAMETER.rung is Rung.CHECKABLE
-    coincide = next(s for s in derive_for(buffered_graph(), ADAM).stated if s.name == COINCIDE)
+    coincide = next(s for s in derive_for(buffered_graph(), ADAM).stated if s.check == BUFFERS_COINCIDE)
+    assert buffers_coincide.check == BUFFERS_COINCIDE
     assert coincide.rung is Rung.CHECKABLE and coincide.remainder.rung is Rung.STATED
 
 
@@ -150,7 +152,7 @@ def test_a_module_s_block_buffers_are_read_on_its_depth_pair():
     """The module's base build holds one block: the check reads its two-block build, which a per-block draw
     refutes."""
     equal = shifted_module(torch.ones)
-    assert COINCIDE in {s.name for s in equal.derivation.stated}
+    assert BUFFERS_COINCIDE in {s.check for s in equal.derivation.stated}
     found = buffers_coincide(equal)
     assert set(found.margins) == {"add_2"} and found.confirmed
     drawn = buffers_coincide(shifted_module(torch.randn))

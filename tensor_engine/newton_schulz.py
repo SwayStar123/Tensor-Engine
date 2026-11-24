@@ -34,7 +34,7 @@ from typing import Callable
 
 import numpy as np
 
-from .assumptions import Choice, Monotonicity, Stated, Unverifiable
+from .assumptions import Check, Choice, Monotonicity, Stated, Unverifiable
 from .claims.updates import NEWTON_SCHULZ_BAND
 from .grades import Expression, Formed, Polynomial
 from .working_precision import working_dtype
@@ -190,7 +190,7 @@ ROW_BLOCK_SATURATION = Stated(
     "row-block Newton-Schulz saturation",
     "at init on the base build, each row slice of the fused gradient G has full row rank with every singular value s / "
     f"||G||_F at least delta = {NEWTON_SCHULZ_BAND.value('delta')} (eps, a tuned base constant, aside).",
-    check="row_block_saturation", remainder=ROW_BLOCK_SATURATION_BEYOND_SAMPLE)
+    check=Check("row_block_saturation"), remainder=ROW_BLOCK_SATURATION_BEYOND_SAMPLE)
 
 
 ORTHOGONAL_LINEAR_BRANCH_BEYOND_SAMPLE = Stated(
@@ -204,7 +204,7 @@ ORTHOGONAL_LINEAR_BRANCH = Stated(
     "orthogonal linear Newton-Schulz branch",
     f"at init on the base build, every counted Frobenius-normalised singular value of the gradient lies below a^-K, "
     f"a^K = {NEWTON_SCHULZ_LINEAR_GAIN:.4g} (so its counted rank exceeds a^(2K)).", gradient_rank=True,
-    check="orthogonal_linear_branch", remainder=ORTHOGONAL_LINEAR_BRANCH_BEYOND_SAMPLE)
+    check=Check("orthogonal_linear_branch"), remainder=ORTHOGONAL_LINEAR_BRANCH_BEYOND_SAMPLE)
 EXACT_POLAR_SPECTRUM = Stated(
     "exact polar unit spectrum",
     "The exact polar factor (`newton_schulz.polar`) has unit singular values on every direction of its input above "

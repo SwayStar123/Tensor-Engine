@@ -21,7 +21,7 @@ from __future__ import annotations
 from dataclasses import fields, replace
 
 from . import solve
-from .assumptions import EXACT_CANCELLATION, Assumptions, NotDerived, NotMaximal
+from .assumptions import EXACT_CANCELLATION, Assumptions, NotDerived, NotMaximal, beside
 from .calculus import ADAM
 from .errors import DerivationError
 from .exponents import ONE, mono_max, ray_label, witness
@@ -294,7 +294,7 @@ def _invariance(gauge) -> str:
     text = ("the loss is invariant to rescaling " + directions[0] if len(directions) == 1 else
             f"the loss is invariant to {len(directions)} independent rescalings: " +
             "; ".join(f"({i}) {d}" for i, d in enumerate(directions, 1)))
-    return text + (f" (resting on: {', '.join(s.name for s in gauge.stated)})" if gauge.stated else "")
+    return text + (f" (resting on: {', '.join(s.name for s in beside(gauge.stated))})" if gauge.stated else "")
 
 
 def _drift(gauge, optimizer, derivation) -> str:

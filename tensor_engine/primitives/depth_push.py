@@ -15,7 +15,7 @@ single gradient).
 from __future__ import annotations
 
 from .. import provenance, rules, rulelang
-from ..assumptions import Stated, Unverifiable
+from ..assumptions import UNCORRELATED_TERMS, Stated, Unverifiable
 from ..capture import join_scaled, leading_indices
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const
@@ -42,8 +42,8 @@ UNCORRELATED = Stated(
     "zero query, that state over n, is its start's scale over n (a random query's read: `depth_read.RANDOM_QUERY`). "
     "Entries written by no independent random map (a zero-initialised last map, a shared component) are read as the "
     "depth-tied writes of a residual. Checked at init at the base build on the sampled rows: the entries' correlations "
-    "across independent seeds stay within their sign-flip null (`validate.uncorrelated_terms`)",
-    check="uncorrelated_terms", remainder=UNCORRELATED_BEYOND_SAMPLE)
+    "across independent seeds stay within their sign-flip null (`premise_checks.uncorrelated_terms`)",
+    check=UNCORRELATED_TERMS, remainder=UNCORRELATED_BEYOND_SAMPLE)
 
 
 class DepthPush(Gather, Primitive):
@@ -111,10 +111,10 @@ class DepthPush(Gather, Primitive):
     def depth_share(self, op, derivation):
         return summed_share(self, op, derivation)
 
-    def own_stated(self, op, assumptions=None):
+    def stated(self, op, assumptions=None):
         """`UNCORRELATED` behind the entries' CLT sum, unless they are depth-tied (read coherently)."""
         tied = assumptions is not None and rules.stream_depth_tied(op, assumptions)
-        return super().own_stated(op, assumptions) + (() if tied else (UNCORRELATED,))
+        return super().stated(op, assumptions) + (() if tied else (UNCORRELATED,))
 
     def carried(self, op):
         return op.inputs

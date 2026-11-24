@@ -301,7 +301,7 @@ def test_a_claim_resting_on_a_stated_is_conditional():
     visitor.visit(ast.parse('''
 A = Stated("referenced", "s", consequence=("c_referenced",), references=("p",))
 B = Stated("irreducible", "s", consequence=("c_irreducible",), irreducible=supplied(source, x))
-D = Stated("checked", "s", consequence=("c_checked",), check="validate.x")
+D = Stated("checked", "s", consequence=("c_checked",), check=Check("x"))
 '''))
     fakes = [SimpleNamespace(name=n, regime=None, identity_under=None)
              for n in ("c_referenced", "c_irreducible", "c_checked")]

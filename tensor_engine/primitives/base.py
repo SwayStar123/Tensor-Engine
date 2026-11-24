@@ -39,7 +39,8 @@ import contextvars
 
 
 def mapped_parameter(map_, value: float | None) -> tuple[float, float]:
-    """A retained parameter map's value and derivative at the effective engine initialization."""
+    """A retained parameter map's value and derivative at its parameter's entries ``value`` (`init_start`; None:
+    zero)."""
     import torch
     with torch.inference_mode(False), torch.enable_grad():
         source = torch.full(map_.source_shape, 0.0 if value is None else float(value),
@@ -66,7 +67,7 @@ from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..param_geometry import sequence_uses
 from ..rulelang import semantics
 from ..assumptions import (BATCH_COUPLED_STATISTICS, KEY_COUNT_SCORE_RATE, LOADED_TABLE_ENTRIES, SHIFTED_ZEROS,
-                           TRAINED_GAIN_READING, Assumptions, Coherence, Decided, GradientScale, Stated, beside)
+                           TRAINED_GAIN_READING, Assumptions, Coherence, Decided, GradientScale, Stated)
 from ..capture import Law
 from ..claims.core import PROBABILITY_WEIGHTS, Claim
 from ..exponents import ONE, Mono, Scale, is_mono, mono_max, mono_min
@@ -318,7 +319,7 @@ def rescaled(op: Op, degrees: Mapping, ties: tuple = (), stated: Mapping | None 
     present = slots(op)
     pins = tuple({s: Fraction(1)} for s in present if s not in degrees)
     return Rescaling({s: Fraction(a) for s, a in degrees.items() if s in present}, pins + tuple(ties),
-                     {s: beside(found) for s, found in (stated or {}).items()})
+                     {s: tuple(found) for s, found in (stated or {}).items()})
 
 
 @dataclass(frozen=True)
@@ -496,13 +497,8 @@ class Primitive:
         """Reject an op whose concrete feature dimensions violate its execution contract."""
 
     def stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
-        """The assumptions this op's rules make (reported by `Derivation.stated`): `own_stated`, each with its
-        remainder beside it (`assumptions.beside`)."""
-        return beside(self.own_stated(op, assumptions))
-
-    def own_stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
-        """``assumes`` and `coupled_examples`, or fewer or more when they depend on the op's attributes (a variant of
-        the kind), and `count_rate_stated`."""
+        """The assumptions this op's rules make (reported by `Derivation.stated`): ``assumes`` and `coupled_examples`,
+        or fewer or more when they depend on the op's attributes (a variant of the kind), and `count_rate_stated`."""
         return self.assumes + coupled_examples(op) + count_rate_stated(op)
 
     def decided(self, op: Op, assumptions=None) -> tuple[Decided, ...]:
@@ -525,8 +521,8 @@ class Primitive:
         return None
 
     def eps_statistic(self, op: Op, xs: list, w, ctx) -> tuple | None:
-        """`eps_moment` executed (`validate.norm_eps_dominance`): (per entry of each statistic, the quantity the op adds
-        its fixed epsilon to, in float64 from its executed inputs ``xs`` as recorded and used parameter ``w``; that
+        """`eps_moment` executed (`premise_checks.norm_eps_dominance`): (per entry of each statistic, the quantity the op
+        adds its fixed epsilon to, in float64 from its executed inputs ``xs`` as recorded and used parameter ``w``; that
         epsilon at ``ctx``; the rounding floor at or below which a statistic is a zero one, per entry or 0.0), None
         where `eps_moment` is. On a user's module ``w`` and ``ctx`` are None (the traced epsilon); a statistic that
         needs ``w`` then raises `errors.UnsupportedMeasurementError`."""
@@ -577,7 +573,7 @@ class Primitive:
 
     def group_entries(self, op: Op, graph) -> tuple[Reduction, int] | None:
         """(the reduction whose fixed group of undeclared extent this op's backward reads as holding at least the int
-        entries, `assumptions.FIXED_NORM_GROUP_ENTRIES`; `validate.fixed_norm_group_entries` counts them as
+        entries, `assumptions.FIXED_NORM_GROUP_ENTRIES`; `premise_checks.fixed_norm_group_entries` counts them as
         executed), None: it reads no such group."""
         return None
 
@@ -723,8 +719,8 @@ class Primitive:
 
     def summed_terms(self, op: Op) -> tuple[int | str, tuple[int, ...]] | None:
         """Where the sum its init reading takes as pairwise orthogonal terms executes them
-        (`validate.uncorrelated_terms`): (slot, axes), one term per entry of the executed ``axes`` (from the end) of
-        ``slot``: an input index or `PARAM` the output is linear in (a term: the output from that entry alone), or
+        (`premise_checks.uncorrelated_terms`): (slot, axes), one term per entry of the executed ``axes`` (from the end)
+        of ``slot``: an input index or `PARAM` the output is linear in (a term: the output from that entry alone), or
         `OUTPUT` (the terms side by side). Default: None, no such sum."""
         return None
 
@@ -1528,11 +1524,23 @@ def own_sum(inexact: str | None = None) -> OwnGains:
 MOVES_COORDINATES = "its output's coordinates are not its input's, which the own rows' are read at"
 
 
+def init_start(op: Op, ctx) -> float | None:
+    """A constant-init parameter's entries at init as its op reads them, before any map: its base entry (`_constant`)
+    times its init scale and multiplier; None: a zero init."""
+    scale = ctx.init_scale(op)
+    return None if scale is None else _constant(op) * scale * ctx.multiplier(op)
+
+
+def _constant(op: Op) -> float:
+    """A constant-param primitive's base entry: a value-mapped parameter's traced constant (`Param.constant`), else
+    one."""
+    return 1.0 if op.param.constant is None else op.param.constant
+
+
 def init_value(op: Op, ctx) -> float:
-    """The effective value of a constant-init parameter's entries at init (gains start at their scale; 0 at a zero
-    init), through its parameter map."""
-    value = ctx.init_scale(op)
-    value = None if value is None else value * ctx.multiplier(op)
+    """The effective value of a constant-init parameter's entries at init (`init_start`; 0 at a zero init), through
+    its parameter map."""
+    value = init_start(op, ctx)
     if "parameter_map" in op.attrs:
         value, _ = mapped_parameter(op.attrs["parameter_map"], value)
     return 0.0 if value is None else value
@@ -1583,10 +1591,10 @@ def refuse_unknown_gain(op: Op) -> None:
 
 
 def constant_start(op: Op, shape, scale, ctx):
-    """A constant-param primitive's start: ones times ``scale``, or, under a traced "normal" law, `draw`n at that
-    RMS."""
+    """A constant-param primitive's start: its base entry (`_constant`) times ``scale``, or, under a traced "normal"
+    law, `draw`n at that RMS."""
     import torch
-    return draw(op, shape, scale, ctx) if op.param.init_law == "normal" else torch.ones(shape) * scale
+    return draw(op, shape, scale, ctx) if op.param.init_law == "normal" else torch.full(shape, _constant(op) * scale)
 
 
 def base_std(op: Op, ctx) -> float:

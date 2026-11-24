@@ -26,7 +26,7 @@ from typing import Mapping
 import torch
 
 from . import roles, structural
-from .assumptions import Stated, Unverifiable
+from .assumptions import Check, Stated, Unverifiable
 from .errors import DerivationError
 from .exponents import ONE
 from .graph import Dim
@@ -46,7 +46,7 @@ LOSS_READS_ALL = Stated(
     "loss reads every output entry",
     "at init on the base build, on the declared loss, every finite entry of each loss input and returned tensor (its "
     "returned instance) has a loss gradient nonzero beyond its rounding at some seed.",
-    check="loss_reads_all", remainder=LOSS_READS_ALL_BEYOND_SAMPLE)
+    check=Check("loss_reads_all"), remainder=LOSS_READS_ALL_BEYOND_SAMPLE)
 
 
 CUTS = ("blocks", "drops", "unread", "detached", "parameter", "invariant")    # `Cut.kind`
