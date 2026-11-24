@@ -2065,3 +2065,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **V4.1 replica causality (2026-11-20).** The decoder indexer's top-k could select future positions (blind test P156); masked at every ratio, every frontier replica and release executor checked causal.
 - **Rank reading in the limit (2026-11-20, P157 bug class 1):** `rank="auto"` reads min(R, b_in, b_out) as its limit's
   term, the finite-size side reported as an "above" crossover; Llama wk / wv Shampoo eps L^-2 (was n^-1 L^-2).
+- **SD3 MMDiT traces (2026-11-24).** diffusers' `SD3Transformer2DModel` traces, derives and lints at a fixed depth: a
+  token-order recorded layout regroups its features (the head split after an adaLN broadcast), `reshape(shape=...)`, a
+  recorded layout's permutation may reorder features (the unpatchify), stack paths under a `__getattr__` parent.
+  Stacks refuse a second carried value and a deeper build that changes a base block (both derived silently before).

@@ -307,6 +307,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     reach; the task 68 rule suspects.
   - depth-tied parameters (shared across a stack's blocks; refused today): then restore the module path's step-0
     use-count skip for inputs coinciding at init (`roles.init_coincident`, as `validate.measure`'s).
+  - MMDiT (SD3 traces at a fixed depth), open: depth (refused: a block carrying two residual streams, a last block
+    built differently, a stream whose add follows an outside value's); liveness with a loaded buffer or a positionless
+    ("BF") input's broadcast (SD3's dead last-block text queries go unreported); a position concat sums its parts'
+    parities, so joint-attention scores read coherent at init (Θ(1) for n^(-1/2): no head-collapse diagnostic).
 - **P0.10.2 Conformance on the user's module.** DeepSeek's misses fixed at their roots (task 38), not by gate changes.
   → `research/library.md` "P0.10.2"
   - Muon's unsplit-router refusal resolved by the selected-row bound sqrt(N / k) (`SELECTED_RMS`, findings 2026-11-19).
