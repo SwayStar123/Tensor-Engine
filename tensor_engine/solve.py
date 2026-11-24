@@ -71,7 +71,7 @@ import numpy as np
 from . import (absorption, backward_scale, coordinates, copies, crossover, fixpoint, measurable, parts, primitives,
                rule_memo, rules)
 from .crossover import Crossover, Rise
-from .primitives.base import (EXACT, UNIT, above_floor, declared_base, floor_bound, loss_key_count,
+from .primitives.base import (EXACT, above_floor, declared_base, floor_bound, loss_key_count,
                               pairwise_contractions, unknown_value)
 from .primitives.concat import contracts_joined_axis
 from .primitives.route import refresh_routed_support, selection_crossovers, support_stated
@@ -7323,9 +7323,9 @@ def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono]) -> dict[tuple[str, st
     scale moves on: the ratio where the moment, from its declared base value (`primitives.base.declared_base`), meets
     eps and the branch the rules read (`primitives.base.floor_bound`) ends. The eps-free branch (base moment above eps)
     holds below it for a moment of negative order; the floor-bound one (at or below eps) for a positive order. A base
-    value not derived is read at 1 (`UNIT`: the ratio's magnitude, stated); where it is only a bound the ratio is
-    unknown: the eps-free branch's end for a negative order, its onset for a positive one (none where a lower bound
-    is above eps, `above_floor`), the floor-bound branch's end. Read at init: an input's change adds to the moment.
+    value not derived (`UNIT`, read at 1) or only a bound gives the ratio's magnitude (stated, `Crossover.unit`): the
+    eps-free branch's end for a negative order, its onset for a positive one (none where a lower bound is above eps,
+    `above_floor`), the floor-bound branch's end. Read at init: an input's change adds to the moment.
     A moment of exponent 0 has none: both branches share the exponents."""
     out = {}
     for op in graph.ops:
@@ -7334,13 +7334,13 @@ def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono]) -> dict[tuple[str, st
         if found is None:
             continue
         moment, eps, side = found
-        bound, known = floor_bound(op), side in (EXACT, UNIT)
+        bound = floor_bound(op)
 
         def record(axis, order, leading, dropped, holds):
             kind = "identity" if holds == "below" else "alternatives"
             return Crossover(op.output.name, "forward", axis, crossover.FLOORED_DIVISOR, kind, leading, dropped, (),
-                             _meets(eps, order) if known else None, 1, None,
-                             ("the moment's base value" if side == UNIT else "the moment's base constants",), False,
+                             _meets(eps, order), 1, None,
+                             ("the moment's base constants" if side == EXACT else "the moment's base value",), False,
                              holds=holds)
         records = []
         for axis in sorted(moment.axes):
