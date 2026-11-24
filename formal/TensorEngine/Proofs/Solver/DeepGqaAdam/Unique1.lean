@@ -6,6 +6,7 @@ import TensorEngine.Proofs.Solver.DeepGqaAdam.Solve1Gauge3
 import TensorEngine.Proofs.Solver.DeepGqaAdam.Solve1Gauge4
 import TensorEngine.Proofs.Solver.DeepGqaAdam.Solve1Gauge5
 import TensorEngine.Proofs.Solver.DeepGqaAdam.Solve1Gauge6
+import TensorEngine.Proofs.Solver.DeepGqaAdam.Solve1Gauge7
 
 namespace TensorEngine.Solver.DeepGqaAdam
 
@@ -13,8 +14,8 @@ open TensorEngine.Solver
 
 theorem unique1_check : uniqueOk u1 = true := by
   have h : u1.gauge.all (gaugeOk u1) = true := by
-    show [u1_g0, u1_g1, u1_g2, u1_g3, u1_g4, u1_g5, u1_g6].all (gaugeOk u1) = true
-    simp only [List.all_cons, List.all_nil, u1_g0_check, u1_g1_check, u1_g2_check, u1_g3_check, u1_g4_check, u1_g5_check, u1_g6_check, Bool.and_true]
+    show [u1_g0, u1_g1, u1_g2, u1_g3, u1_g4, u1_g5, u1_g6, u1_g7].all (gaugeOk u1) = true
+    simp only [List.all_cons, List.all_nil, u1_g0_check, u1_g1_check, u1_g2_check, u1_g3_check, u1_g4_check, u1_g5_check, u1_g6_check, u1_g7_check, Bool.and_true]
   rw [uniqueOk, h]
   decide +kernel
 

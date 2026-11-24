@@ -241,14 +241,14 @@ def obl_shortconv_random_taps : Prop :=
     with g_j² ∈ [gLo, gHi] N^(2γ) (gLo > 0), γ the rule's gain exponent (the gain parameter's σ, or 0 without
     one); no pretrained part; output nonempty and, l2, D ∈ [cD, CD] N^size (cD > 0) beyond N0_C. The input's lower
     constant lo_x and effective m4 M (its m4, or 3 T⁺ hi_x from its gmix). No hypothesis on eps beyond eps ≥ 0:
-    the constant map checks eps against the input's certificate (the rule's eps-free piece). Conclusion: Exponent
-    γ (RMS_NORM_OUTPUT), γ − size/2 for l2 (L2_NORM_OUTPUT). Upper, deterministic (Σ_j out_j² = Σ_j g_j² x_j²/(T +
-    eps), T the statistic): gHi, l2 gHi/cD. Lower only when the input has lo_x and M and eps ≤ k N^τ beyond a
-    threshold N_e, k = lo_x (rms) or cD lo_x (l2), τ = 2ξ (rms) or 2ξ + size (l2), which bounds eps ≤ c E ms(x) (c
-    = D for l2, else 1): N_e = (eps/k)^(1/τ) for τ > 0, 0 for τ ≤ 0 if eps = 0 or (τ = 0 and eps ≤ k), else no
-    lower constant. Then t/(t + eps) ≥ t/(2A) − t²/(4A²) for eps ≤ A and (Σ_j x_j²)² ≤ D Σ_j x_j⁴ within each
-    position give ms(out) ≥ gLo N^(2γ) (ms(x)/(2A) − c ms4(x)/(4A²)); at A = c M N^(4ξ)/E ms(x), E ms(out) ≥ gLo
-    N^(2γ) (E ms x)²/(4 c M N^(4ξ)): lo = gLo lo_x²/(4M) = gLo/(4 K_x) (K_x = M/lo_x²), l2 over CD; threshold
+    the constant map checks eps against the input's certificate (the eps-free branch of the rule). Conclusion:
+    Exponent γ (RMS_NORM_OUTPUT), γ − size/2 for l2 (L2_NORM_OUTPUT). Upper, deterministic (Σ_j out_j² = Σ_j g_j²
+    x_j²/(T + eps), T the statistic): gHi, l2 gHi/cD. Lower only when the input has lo_x and M and eps ≤ k N^τ
+    beyond a threshold N_e, k = lo_x (rms) or cD lo_x (l2), τ = 2ξ (rms) or 2ξ + size (l2), which bounds eps ≤ c E
+    ms(x) (c = D for l2, else 1): N_e = (eps/k)^(1/τ) for τ > 0, 0 for τ ≤ 0 if eps = 0 or (τ = 0 and eps ≤ k),
+    else no lower constant. Then t/(t + eps) ≥ t/(2A) − t²/(4A²) for eps ≤ A and (Σ_j x_j²)² ≤ D Σ_j x_j⁴ within
+    each position give ms(out) ≥ gLo N^(2γ) (ms(x)/(2A) − c ms4(x)/(4A²)); at A = c M N^(4ξ)/E ms(x), E ms(out) ≥
+    gLo N^(2γ) (E ms x)²/(4 c M N^(4ξ)): lo = gLo lo_x²/(4M) = gLo/(4 K_x) (K_x = M/lo_x²), l2 over CD; threshold
     max(N0_x, N0_C, N_e). No law fact; deps the input's. Local. -/
 def obl_norm_eps_dominated : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω] (C : Pre.NormConsts) (l2 : Bool),

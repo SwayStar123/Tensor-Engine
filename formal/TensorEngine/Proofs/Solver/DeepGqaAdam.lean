@@ -2,22 +2,24 @@
 import TensorEngine.Proofs.Solver.Pruning
 import TensorEngine.Proofs.Solver.DeepGqaAdam.Unique0
 import TensorEngine.Proofs.Solver.DeepGqaAdam.Unique1
+import TensorEngine.Proofs.Solver.DeepGqaAdam.Unique2
 import TensorEngine.Proofs.Solver.DeepGqaAdam.Search0
 import TensorEngine.Proofs.Solver.DeepGqaAdam.Search1
+import TensorEngine.Proofs.Solver.DeepGqaAdam.Search2
 
 namespace TensorEngine.Solver.DeepGqaAdam
 
 open TensorEngine.Solver
 
-def searches : List SearchCertificate := [search0, search1]
+def searches : List SearchCertificate := [search0, search1, search2]
 
 /-- Kernel evaluation of every retained exhaustive union search. -/
 theorem search_checks : searches.all searchCheck = true := by
-  simp [searches, search0_check, search1_check]
+  simp [searches, search0_check, search1_check, search2_check]
 
-def certificates : List Certificate := [lp0, lp1]
+def certificates : List Certificate := [lp0, lp1, lp2]
 
-def prunings : List (List Row × Certificate × PruningTrace) := [(pruningBase0, lp0, pruning0), (pruningBase1, lp1, pruning1)]
+def prunings : List (List Row × Certificate × PruningTrace) := [(pruningBase0, lp0, pruning0), (pruningBase1, lp1, pruning1), (pruningBase2, lp2, pruning2)]
 
 set_option maxRecDepth 1000000 in
 /-- Every dropped alternative/desideratum preserves the feasible union under the authoritative base rows. -/
@@ -25,16 +27,16 @@ theorem pruning_checks : ∀ p ∈ prunings, PruningEquivalent p.1 p.2.2.before 
   intro p hp
   apply pruningCheck_sound p.1 p.2.1 p.2.2
   have h : prunings.all (fun q => pruningCheck q.1 q.2.1 q.2.2) = true := by
-    simp [prunings, pruning0_check, pruning1_check]
+    simp [prunings, pruning0_check, pruning1_check, pruning2_check]
   exact List.all_eq_true.mp h p hp
 
-def uniqueness : List Uniqueness := [u0, u1]
+def uniqueness : List Uniqueness := [u0, u1, u2]
 
 /-- Kernel evaluation of the exact uniqueness checker on every solve. -/
 theorem unique_checks : uniqueness.all uniqueOk = true := by
-  simp [uniqueness, unique0_check, unique1_check]
+  simp [uniqueness, unique0_check, unique1_check, unique2_check]
 
-def uniquenessCertificates : List Certificate := [u0_lp, u1_lp]
+def uniquenessCertificates : List Certificate := [u0_lp, u1_lp, u2_lp]
 
 /-- `uniqueness` holds exactly the union-feasible certificates. -/
 theorem certificates_eq : uniqueness.map (·.lp) = uniquenessCertificates := rfl
