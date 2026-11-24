@@ -205,6 +205,8 @@ def main():
         if len(values) < 2:
             ap.error("one --values entry is a shard: it requires --reference, the sweep's tuning size")
         args.reference = values[0]
+    if len(values) > 1 and args.reference not in values:
+        ap.error(f"--reference {args.reference} is not one of the sweep's --values {values}")
     reference = (args.reference, args.depth) if args.axis == "width" else (args.width, args.reference)
     for method in args.methods.split(","):
         for v in values:

@@ -661,7 +661,7 @@ def moved(x: Scale, ratios: Mapping[str, float | Fraction], what: str) -> float:
     if any(not _same_factor(first, m, exact) for m in others):
         factors = [m.value(ratios) for g in _groups(x) for m in g]
         raise OpenBranchConstants(f"{what} = {x}: its branches move by different factors ({min(factors):.6g} to "
-                                  f"{max(factors):.6g}) at size ratios {dict(ratios)}, so its factor rests on their "
+                                  f"{max(factors):.6g}) at size ratios { {a: str(r) for a, r in ratios.items()} }, so its factor rests on their "
                                   "relative constants, which the theory leaves open; move along builds where every "
                                   "branch scales alike")
     return first.value(ratios)

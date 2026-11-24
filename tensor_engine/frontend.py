@@ -700,7 +700,8 @@ class Traced:
                 self.aliases[self._unstacked_name(name)] = read[parameter_identity(p)]
 
     def ratios(self, scale: Mapping[str, float], required: set[str] | None = None) -> dict[str, Fraction]:
-        """Exact ratios of absolute target ``scale`` values to the trace's recorded axis bases."""
+        """Exact ratios of absolute target ``scale`` values to the trace's recorded axis bases (a float read as its
+        decimal literal: 0.3 / 0.1 is 3)."""
         invalid = next((axis for axis, value in scale.items()
                         if isinstance(value, bool) or not isinstance(value, numbers.Real)
                         or not math.isfinite(value) or value <= 0), None)
@@ -717,7 +718,7 @@ class Traced:
         unavailable = sorted(required - set(self.bases))
         if unavailable:
             raise ValueError(f"scaling axis {unavailable[0]!r} has no base value recorded by the trace")
-        return {axis: Fraction(value) / Fraction(self.bases[axis]) for axis, value in scale.items()}
+        return {axis: Fraction(str(value)) / Fraction(str(self.bases[axis])) for axis, value in scale.items()}
 
     @staticmethod
     def _numel(dims, sizes: Mapping[str, int]) -> int:

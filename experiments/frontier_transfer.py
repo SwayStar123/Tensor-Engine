@@ -304,7 +304,7 @@ def done_cells(path: str) -> set:
 def describe(traced, rules, sizes: dict, axis: str, top: int = 6) -> None:
     """Print parameter multipliers at ``sizes``."""
     ratios = traced.ratios(scale_of(sizes, traced))
-    print("  rules at ratios [" + ", ".join(f"{k}={v:.4g}" for k, v in ratios.items()) + "]", flush=True)
+    print("  rules at ratios [" + ", ".join(f"{k}={float(v):.4g}" for k, v in ratios.items()) + "]", flush=True)
     for what in ("lr", "init_std", "eps"):
         values = [(name, getattr(rule, what).value(ratios)) for name, rule in rules.items()
                   if getattr(rule, what) is not None]
