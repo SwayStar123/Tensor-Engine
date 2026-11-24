@@ -26,9 +26,9 @@ from .calculus import (LINE_MONOTONICITY, MOMENTUM, SIGN_MONOTONICITY, Chain, El
                        Transform, _frobenius, _linear_map,
                        _spectral_entry, counted_rank)
 from .claims import DUAL_STEP, ORTHOGONAL_DAMPING
+from .damped import record
 from .errors import DerivationError
 from .exponents import ONE, Mono
-from .damped import record
 from .grades import Formed, Norm
 from .param_geometry import ParamGeometry, ParamNorm
 from .unit_ball import UnitBall

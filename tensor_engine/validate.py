@@ -190,11 +190,11 @@ class Check:
     se: float = math.nan            # its standard error over the seeds (`fit`; NaN: fewer than two seeds)
     seeds: int = 0
     bound: Bound | None = None      # the side on which the engine's exponent is only a bound (`bounds`)
-    floor: float | None = None      # a bound's far edge: an upper one's attained part (`Bound.floor`), gated from
-                                    # below; a lower one's ceiling (a damped row's largest first-step reading), above
+    floor: float | None = None      # an upper bound's attained part's slope (`Bound.floor`): gated from below
     expected: Deviation | None = None
     stated: tuple[Stated, ...] = ()     # the assumptions of the derivation compared (`Derivation.stated`)
     undetermined: str | None = None     # why the derivation has no exponent over the range (engine NaN); never passes
+    ceiling: float | None = None    # a lower bound's far edge (a damped row's larger first-step reading): gated above
     uncalibrated: str | None = None     # finite-window null missing: measurement only, no agreement/separation gate
 
     @property
@@ -274,10 +274,10 @@ class Check:
         low, high = self.band(allowance)
         if self.error < low - margin or self.error > high + margin:
             return str(self)
-        if self.floor is not None and self.bound.side == UPPER and self.measured < self.floor - allowance - margin:
+        if self.floor is not None and self.measured < self.floor - allowance - margin:
             return f"{self}: below its attained floor {self.floor:+.2f}"
-        if self.floor is not None and self.bound.side == LOWER and self.measured > self.floor + allowance + margin:
-            return f"{self}: above its ceiling {self.floor:+.2f}"
+        if self.ceiling is not None and self.measured > self.ceiling + allowance + margin:
+            return f"{self}: above its ceiling {self.ceiling:+.2f}"
         return None
 
     def seen(self, allowance: float, level: float) -> bool:
@@ -303,8 +303,8 @@ class Check:
 
 
 def n_tests(checks: Sequence[Check]) -> int:
-    """The tests ``checks`` run: one each, two for a floored check (its floor is a second test)."""
-    return sum(1 if c.floor is None else 2 for c in checks)
+    """The tests ``checks`` run: one each, plus one for each far edge (a floor, a ceiling)."""
+    return sum(1 + (c.floor is not None) + (c.ceiling is not None) for c in checks)
 
 
 def gate(checks: Sequence[Check], allowance: float, level: float | None = None) -> tuple[list[str], list[str]]:
@@ -800,7 +800,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                              f"added {sorted(map(str, rules.keys() - rendered))}")
     out, executed = {}, {}
     earliest = earliest_layer(graph)
-    readers, sliced = damped_readers(d), set()
+    readers, keyed = damped_readers(d), set()
     for ratio in ratios:
         shape = Shape(base, _ratios(axis, ratio), base_depth)
         T = executed[ratio] = _positions(seq, positions, shape.ratios)
@@ -860,7 +860,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                 damped.append(damped_sizes(opt, _layer_name))
                 for name, size in smallest_damped(damped, probes).items():
                     acc.setdefault(("damped", name), []).append(size)
-                sliced |= per_slice(damped, probes)
+                keyed |= row_keyed(damped)
                 _set_rng_states(masks)
                 held.rewind()
                 with torch.no_grad():
@@ -874,7 +874,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     x = np.log(np.array(ratios, dtype=float))
     if positions.get(axis) != 0:   # the executed (rounded) positions, in units of the axis
         x = np.log(np.array([executed[r] for r in ratios], dtype=float)) / float(positions.get(axis))
-    return d, rules, out, Executed(tuple(x), first, frozenset(sliced))
+    return d, rules, out, Executed(tuple(x), first, frozenset(keyed))
 
 
 def damped_readers(d: Derivation) -> dict[str, list[str]]:
@@ -907,7 +907,9 @@ def slice_probes(readers: Mapping[str, list[str]], values: Callable, params: Map
             for key, x in zip(mine, xs):
                 probe = (x * torch.randn(x.shape, generator=generator, dtype=x.dtype).to(x.device)).sum()
                 (g,) = torch.autograd.grad(probe, [keys[key]], retain_graph=True, allow_unused=True)
-                found[key].append(torch.zeros_like(keys[key]) if g is None else g.detach().abs())
+                if g is None or not g.any():
+                    raise UnsupportedMeasurementError(f"{key}: its slice {reader} reads none of its rows")
+                found[key].append(g.detach().abs())
     return found
 
 
@@ -924,9 +926,9 @@ def damped_sizes(opt: EngineOptimizer, engine_name: Callable[[str], str]) -> dic
 
 def damped_size(layers: list[tuple], probes: Mapping[str, list[torch.Tensor]]) -> float | None:
     """One parameter's damped statistic at one step: per quantity, its self-weighted mean (`damped.Sizes`) pooled over
-    the layers, the smallest over its row slices where it keeps the parameter's rows and the parameter is split
-    (``probes``: `slice_probes`); the smallest over its quantities (one eps damps them all). None: nothing damped (a
-    zero gradient)."""
+    the layers, the smallest over the row slices a split parameter's row-keyed quantity is read on (``probes``:
+    `slice_probes`); the smallest over its quantities (one eps damps them all). A slice or quantity with nothing damped
+    (a zero gradient) is left out; None: nothing damped at all."""
     sizes = []
     for j in range(len(layers[0][1])):
         quantities = [(key, q[j]) for key, q in layers]
@@ -938,16 +940,18 @@ def damped_size(layers: list[tuple], probes: Mapping[str, list[torch.Tensor]]) -
             magnitudes = sum(float(q.magnitudes.sum() if m is None else q.magnitudes[m].sum())
                              for (_, q), m in zip(quantities, mask))
             if magnitudes == 0:
-                return None
+                continue
+            if not math.isfinite(squares / magnitudes):
+                raise UnsupportedMeasurementError(f"{quantities[0][0]}: non-finite damped size {squares / magnitudes}")
             sizes.append(squares / magnitudes)
-    return min(sizes)
+    return min(sizes, default=None)
 
 
-def per_slice(steps: list[dict[str, list[tuple]]], probes) -> set[str]:
-    """The parameters whose damped statistic `damped_size` reads per row slice: split, with a quantity keeping its
-    rows."""
+def row_keyed(steps: list[dict[str, list[tuple]]]) -> set[str]:
+    """The parameters with a damped quantity kept in their row coordinates (`damped.Sizes.rows`): per entry as
+    executed."""
     return {name for step in steps for name, layers in step.items()
-            if any(q.rows and probes.get(key) for key, quantities in layers for q in quantities)}
+            if any(q.rows for _, quantities in layers for q in quantities)}
 
 
 def smallest_damped(steps: list[dict[str, list[tuple]]], probes) -> dict[str, float]:
@@ -992,7 +996,7 @@ class Executed:
     positions growing along the axis; `bounds.rank_one_lifts` reads each parameter's `ParamGeometry.uses`)."""
     x: tuple[float, ...]
     first_step: Optimizer | None
-    sliced: frozenset[str] = frozenset()    # the parameters whose damped statistic was read per row slice
+    row_keyed: frozenset[str] = frozenset()     # the parameters whose damped quantity is per entry as executed
 
 
 def conformance(graph, optimizer, axis: str, ratios=DEFAULT_RATIOS, base: dict | None = None,
@@ -1089,39 +1093,38 @@ def held_reading(d: Derivation) -> Derivation:
                    + tuple(s for s in held.stated if s not in d.stated), reach={})
 
 
-def first_step_eps(d: Derivation, optimizer, rules, names, sliced: frozenset[str]) -> dict[str, list]:
-    """Each of ``names``' eps rendered at its first step's readings (`Optimizer.eps` at each gradient scale's gradient;
-    for a split parameter whose executed damped quantity keeps its rows (``sliced``: `Executed.sliced`), at the smallest
-    of it and its row slices', as `solve.eps_readings` reads a per-entry eps): what the damped statistic measures at
-    the first step, the scale it sits at left open. None: no reading."""
+def first_step_eps(d: Derivation, optimizer, rules, names, keyed: frozenset[str]) -> dict[str, list]:
+    """Each of ``names``' eps at its first step's reading, one per gradient scale (the step sits between them): its
+    gradient's, and for a ``keyed`` one (`Executed.row_keyed`) its row slices' smallest, as `solve.eps_readings` reads
+    a per-entry eps. None: no reading, or a refused slice reading."""
     found = {name: [] for name in names}
     for scale in GradientScale:
         with scoped(zero_set(d)):
             at = evaluate_resolved(d.graph, d.scales, replace(d.assumptions, gradient_scale=scale), d.evaluated_factors)
-        slices = slice_gradients(d, scale)[0]
+        try:
+            slices = slice_gradients(d, scale)[0]
+        except DerivationError:
+            slices = None
         for name in names:
-            r = d.params[name]
-            readings = [at.params[name].grad] + (slices.get(name, []) if name in sliced else [])
+            sliced = [] if name not in keyed else [None] if slices is None else slices.get(name, [])
+            readings = [at.params[name].grad, *sliced]
             found[name].append(None if None in readings else optimizer.eps(
-                replace(r, eps_gradient=mono_min(readings)), rules[name].multiplier))
+                replace(d.params[name], eps_gradient=mono_min(readings)), rules[name].multiplier))
     return found
 
 
-def executed_eps(d: Derivation, optimizer, rules, names, sliced: frozenset[str]) -> dict[str, Mono | Envelope | None]:
-    """Each of ``names``' eps as the engine sizes it (`solve.eps_sizes`) with the row slices its executed damped
-    quantity keeps (``sliced``) in place of its transform's declaration; None: not sized."""
-    sizes = eps_sizes(d, optimizer, names, rows=sliced) or {}
+def executed_eps(d: Derivation, optimizer, rules, names, keyed: frozenset[str]) -> dict[str, Mono | Envelope | None]:
+    """Each of ``names``' eps as the engine sizes it (`solve.eps_sizes`), per entry exactly where executed (``keyed``);
+    None: not sized."""
+    sizes = eps_sizes(d, optimizer, names, rows=keyed) or {}
     return {name: None if sizes.get(name) is None else optimizer.eps(replace(d.params[name], eps_gradient=sizes[name]),
                                                                       rules[name].multiplier) for name in names}
 
 
 def _damped_bound(eps, executed, first: list, axis, ratios) -> tuple[Bound | None, float | None]:
-    """(bound, ceiling): two-sided where the engine's eps is its first step's reading at every gradient scale (the
-    smallest it sizes on, so the measured smallest over the run's steps, `smallest_damped`, is it), or where it is not
-    the eps its readings give at the executed row slices (``executed``: `executed_eps`; it rests on readings the step
-    does not make); else LOWER, eps on a smaller reading (the other scale's, a later onset step's), ceiled at the largest
-    first-step reading (the measured first step lies between the two scales'). A missing first-step reading leaves it
-    open above."""
+    """(bound, ceiling). Two-sided where eps is the first step's reading at both gradient scales, or differs from
+    ``executed`` (`executed_eps`: it rests on readings the step does not make). Else LOWER (eps sized on a smaller
+    reading elsewhere), ceiled at the larger first-step reading (open if one is missing)."""
     slope = engine_slope(eps, axis, ratios)
     readings = [None if m is None else engine_slope(m, axis, ratios) for m in first]
     if None not in readings and max(readings) <= slope + 1e-9:
@@ -1162,11 +1165,13 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
     crossed = d.crossed_along(axis, ratios, step=step, tolerance=SMALL_SIZES)
     one_sided = bounds(d, grads, axis, executed.first_step)
     damped = [name for quantity, name in keys if quantity == "damped"]
+    if damped and optimizer is None:
+        raise ValueError(f"damped statistics {sorted(damped)} need the optimizer whose eps they check")
     if optimizer is not None and set(damped) != set(eps_params(d, optimizer)):
         raise ValueError(f"damped statistics measured for {sorted(damped)}, but the parameters whose step has an eps "
                          f"are {sorted(eps_params(d, optimizer))}")
-    first_eps = first_step_eps(d, optimizer, rules, damped, executed.sliced) if damped else {}
-    sized = executed_eps(d, optimizer, rules, damped, executed.sliced) if damped else {}
+    first_eps = first_step_eps(d, optimizer, rules, damped, executed.row_keyed) if damped else {}
+    sized = executed_eps(d, optimizer, rules, damped, executed.row_keyed) if damped else {}
     checks = []
     for key in data[ratios[0]]:
         quantity, name = key
@@ -1217,15 +1222,16 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                 f"{'; '.join(map(str, crossed[key]))}")))
             continue
         engine = engine_slope(m, axis, ratios)
-        bound, floor = (_damped_bound(m, sized[name], first_eps[name], axis, ratios) if quantity == "damped"
-                        else (one_sided.get(key), None))
+        bound, floor = one_sided.get(key), None
+        bound, ceiling = (_damped_bound(m, sized[name], first_eps[name], axis, ratios) if quantity == "damped"
+                          else (bound, None))
         if bound is not None and bound.floor is not None:
             floor = engine_slope(bound.floor, axis, ratios)
             if floor >= engine:
                 bound, floor = None, None       # its attained part leads over these ratios: two-sided here
         stated = d.stated + (gradient_regimes if quantity in ("grad", "param") else ())
         checks.append(Check(quantity, name, engine, f.slope, f.se, len(seeds[0]), bound, floor,
-                            stated=tuple(dict.fromkeys(stated))))
+                            stated=tuple(dict.fromkeys(stated)), ceiling=ceiling))
     return checks
 
 
@@ -1485,7 +1491,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
     reference_positions = frozenset(position for position, role in positions.values() if role is not None)
     roles_at = {base_positions[node]: roles for node, roles in traced.loss_roles.items()}
     counted = counted_uses(d, optimizer, rank_one_lifts(d, axis, optimizer) if steps == 1 else {})
-    readers, sliced = damped_readers(d), set()
+    readers, keyed = damped_readers(d), set()
     eps = None                  # base_eps / T at the first ratio's build, then held (as `measure`'s base seq)
     out, rows = {}, set()
     previous_multipliers = dict(_MULTIPLIERS)
@@ -1556,7 +1562,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                         damped.append(damped_sizes(opt, traced.engine_name))
                     for name, size in smallest_damped(damped, probes).items():
                         acc.setdefault(("damped", name), []).append(size)
-                    sliced |= per_slice(damped, probes)
+                    keyed |= row_keyed(damped)
                     changed = [name for name, p in model.named_parameters() if name in held_fixed
                                and not torch.equal(p, held_fixed[name])]
                     if changed:
@@ -1579,7 +1585,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
         _MULTIPLIERS.clear()
         _MULTIPLIERS.update(previous_multipliers)
     first = optimizer if steps == 1 and len(rows) == 1 else None
-    return out, Executed(tuple(np.log(np.array(ratios, dtype=float))), first, frozenset(sliced))
+    return out, Executed(tuple(np.log(np.array(ratios, dtype=float))), first, frozenset(keyed))
 
 
 def module_conformance(build: Callable, example: Callable, traced, derivation: Derivation, rules: Mapping,

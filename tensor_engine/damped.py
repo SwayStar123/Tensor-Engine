@@ -2,12 +2,13 @@
 
 A transform's step calls `record` where it adds eps, with the declared quantity (a node of its `damped_quantities`)
 and a thunk giving the tensor eps is added to (eigenvalues for an eps I added to a Gram). Inside `recording` each call
-keeps the quantity's `Sizes`; outside it costs nothing. `torch_optim.EngineOptimizer` records a step's and checks them
-against its transform's declaration.
+keeps the quantity's `Sizes`; outside it evaluates nothing. `torch_optim.EngineOptimizer` records a step's and checks
+them against its transform's declaration.
 
 A size is the self-weighted mean sum x^2 / sum |x|: degree 1 in x, the common value of the entries that carry the
 quantity's mass, so entries at roundoff (a rotated basis' null directions, a Gram's null space, a dead row) do not
-dilute it.
+dilute it. It reads the bulk: a minority of entries scaling below it (within a row slice, or one layer of a stack,
+`validate.damped_size` pools them) is not seen, though the engine sizes eps on the smallest reading.
 """
 from __future__ import annotations
 

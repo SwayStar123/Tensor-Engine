@@ -307,6 +307,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     reach; the task 68 rule suspects.
   - depth-tied parameters (shared across a stack's blocks; refused today): then restore the module path's step-0
     use-count skip for inputs coinciding at init (`roles.init_coincident`, as `validate.measure`'s).
+- **Wave 7 eps classes.** The damped rows (`validate`, findings 2026-11-24) fail four listed classes
+  (`tests/known_misses.py`): N1 eps at the trained reading where two backward paths cancel at init; N2 SOAP's fused
+  matrix sized per row slice (`Rotated` declares no `row_blocks`); N3 a pre-stack parameter's init gradient L^-1/2;
+  AdaMuon's Sign(M) entries n^-1/2 at rank > 1 (`SignOrthogonal.entry`). Fix each at its root, then run the damped
+  rows on the zoo and the release models.
 - **P0.10.2 Conformance on the user's module.** DeepSeek's misses fixed at their roots (task 38), not by gate changes.
   → `research/library.md` "P0.10.2"
   - Muon's unsplit-router refusal resolved by the selected-row bound sqrt(N / k) (`SELECTED_RMS`, findings 2026-11-19).

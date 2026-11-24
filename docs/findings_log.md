@@ -3,6 +3,18 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-24 — eps is checked against the statistic it is added to; wave 7's eps classes and AdaMuon's Sign rank fail it
+
+Each transform records where it adds eps (sqrt(V), g^2, ||M||_F, the Grams' eigenvalues, the rotated sqrt(v), line
+norms); conformance fits the self-weighted mean of that record (per executed row slice, smallest over the steps)
+against the eps exponent. On the MLP under Adam, Adafactor, AdEMAMix, Muon, Shampoo, SOAP and NorMuon the rows pass at
+the null (six seed sets each) and a planted n^(1/2)-per-degree eps fault fires on exactly the parameters it moves,
+at step 1 and step 3. The wave 7 repros fail where the blind referees did: N1 trunk n^-1.58 / head n^-0.58 (eps n^-1 /
+n^0), N2 SOAP qkv n^+0.40 (eps n^-1/4), N3 the embedding L^-0.54 along depth (eps L^0); the controls pass (Muon,
+Shampoo and per-slice Adam on the fused matrix, a single-path loss, a mean read). New: AdaMuon's matrices in the
+transformer read n^-0.37 .. -0.44 (eps n^-1): NS(Sign M) of a rank-4 M has entries n^-0.50 at n = 32-1024, Newton-Schulz's
+gain a^5 ~ 489 lifting Sign(M)'s bulk, against `SignOrthogonal.entry`'s rank-Theta(1) n^-1; UnitRMS hides it from the
+change rows. The pool and final-gain cases' derived gradient deviations hold for their damped rows too.
 ## 2026-11-22 — The fuzzer's two-sided band re-pinned to the calibrated 0.18; on train v43 both bands re-select far wider
 
 On master 3e44c256d `gate.calibrate` selects the two-sided band 0.18 (stored 0.23) and `understate.reselect` the over band

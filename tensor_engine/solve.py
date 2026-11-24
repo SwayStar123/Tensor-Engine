@@ -3070,8 +3070,7 @@ def eps_readings(d: Derivation, optimizer, names: list[str], other: Derivation |
     damp a step: a reading exactly zero, a falling step's below its size, column blocks of a concat not read. With the
     backward regimes those readings rest on, by parameter: ``other``'s, and a per-entry eps's split evaluations' at
     both scales (the split recurrence reads those two). None where a reading is refused or not settled. ``rows``: the
-    parameters whose eps is per entry, in place of their transforms' `row_blocks` (an executed record's,
-    `validate.first_step_eps`)."""
+    parameters whose eps is per entry, in place of their transforms' `row_blocks` (as executed: `validate.executed_eps`)."""
     if isinstance(other, DerivationError) or other.unsettled:
         return None
     from .onset import orders     # cycle: onset imports solve

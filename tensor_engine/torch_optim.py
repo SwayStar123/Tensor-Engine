@@ -129,14 +129,18 @@ class EngineOptimizer(torch.optim.Optimizer):
         if not group["transform"].executable:
             raise UnsupportedMeasurementError(f"param group {group.get('name', '')!r}: no torch execution for transform "
                              f"{group['transform']}")
-        undamped_step = Manifold(per=group["per"], step=group["step"]).undamped
-        if group["transform"].damping is not None and not undamped_step and group.get("eps") is None:
+        if group["transform"].damping is not None and not self._undamped_step(group) and group.get("eps") is None:
             raise ValueError(f"param group {group.get('name', '')!r}: its transform {group['transform']} is damped "
                              "and the group carries no eps")
         self._validate_decay(group)
         self._validate_tangent(group)
         if group["constraint"] == "stiefel":
             self._project_stiefel(group)
+
+    @staticmethod
+    def _undamped_step(group) -> bool:
+        """Whether the group's executed step drops its transform's damping (`calculus.Manifold.undamped`)."""
+        return Manifold(per=group["per"], step=group["step"]).undamped
 
     @staticmethod
     def _validate_tangent(group):
@@ -270,10 +274,14 @@ class EngineOptimizer(torch.optim.Optimizer):
             self._step_matrix(group, matrix, grad, state)
 
     def _keep_damped(self, group, p, found: list) -> None:
-        """Store the step's records (`damped.recording`) of ``p`` by its transform's declared damped quantities."""
+        """Store the step's records (`damped.recording`) of ``p`` by its transform's declared damped quantities; one not
+        recorded this step keeps its last record (a statistic refreshed every k steps), a never-recorded one raises."""
         name = group.get("name", "<unnamed>")
         declared = group["transform"].damping or ()
-        undamped = group.get("eps") is None or Manifold(per=group["per"], step=group["step"]).undamped
+        if len({id(q) for q in declared}) != len(declared):
+            raise UnsupportedMeasurementError(f"parameter group {name!r}: its transform {group['transform']} declares "
+                                              "one damped quantity twice, so its records cannot be told apart")
+        undamped = group.get("eps") is None or self._undamped_step(group)
         stray = [str(q) for q, _ in found if undamped or not any(q is d for d in declared)]
         if stray:
             raise UnsupportedMeasurementError(f"parameter group {name!r}: its step damped {stray}, which its transform "

@@ -663,11 +663,13 @@ def model_misses(model: str) -> list[str]:
     """The release model's misses, each failing every coefficient of it (`verification.failed`)."""
     return [f"{m.group} {m.key}: {m.measured}" for m in MISSES if m.model == model]
 
+
 _WAVE7 = "todo 'Wave 7 eps classes'; results/blind/W7_summary.md (cl-blind-w7)"
-_SIGN_RANK = ("`SignOrthogonal.entry` reads Sign(M) of a fixed term count as rank Theta(1), entries n^-1; Newton-Schulz's "
-              "linear gain a^5 ~ 489 lifts its n^-1/2 bulk to unit singular values below n ~ 2e5, so the step's entries "
-              "are n^-1/2 (probe: NS(Sign M) of a rank-4 M, RMS slope -0.50 over n = 32-1024); AdaMuon's UnitRMS "
-              "rescale hides it from the change rows, and its sqrt(V) eps reads it")
+_SIGN_RANK = ("`SignOrthogonal.entry` reads Sign(M) of a fixed term count as rank Theta(1) (entries n^-1), but "
+              "Newton-Schulz lifts its bulk to unit singular values: NS(Sign M) of a rank-4 M has entries n^-0.50 "
+              "(n = 32-1024); UnitRMS hides it from the change rows")
+
+
 MISSES += (
     # test_damped: wave 7's eps losses, the damped statistic's width / depth slope against the rendered eps exponent
     Miss("wave 7 eps", ("N1 exp(u) - u", "width", "trunk.weight"), "eps n^-1, damped statistic n^-1.58 ± 0.05",
