@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from contextlib import nullcontext
+from dataclasses import asdict
 from datetime import timedelta
 import hashlib
 import json
@@ -379,6 +380,8 @@ def _final_config(cfg):
 
 def main(path):
     cfg = RunConfig.load(path)
+    if refusal := gates.authorize(asdict(cfg), _root()):    # the config this run executes, before any side effect
+        raise SystemExit(f"no training: {refusal}")
     if cfg.deterministic:
         os.environ["CUBLAS_WORKSPACE_CONFIG"] = ":4096:8"
         torch.use_deterministic_algorithms(True)
@@ -397,9 +400,6 @@ def main(path):
         if rank == 0:
             _prune(run, json.loads((run / "final.json").read_text()))    # a kill between final.json and the pruning
         return 0
-    config = json.loads(Path(path).read_text())
-    if config["stage"] in gates.GATED_STAGES and (refusal := gates.run_refusal(config, root)):
-        raise SystemExit(f"no training: {refusal}")    # the gate table, whatever wrote this config
     run.mkdir(parents=True, exist_ok=True)
     stop = run / "STOP"
     signal_stop = False

@@ -442,7 +442,7 @@ def test_training_oom_is_only_handled_for_bench(
     tmp_path, monkeypatch, stage, handled
 ):
     monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
-    monkeypatch.setattr(gates, "run_refusal", lambda config, root: None)    # a tiny stand-in W run: not gated here
+    monkeypatch.setattr(gates, "authorize", lambda config, root: None)    # a tiny stand-in W run: not gated here
     _write_data(tmp_path)
     cfg, path = _tiny_config(
         tmp_path,

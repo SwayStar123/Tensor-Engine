@@ -47,6 +47,7 @@ main() {
     index=$((${2:-0} + ${SLURM_ARRAY_TASK_ID:-0}))    # OFFSET: this array's first line, a list split within MaxArraySize
     config=$(sed -n "$((index + 1))p" "$list")
     [[ -n $config ]] || { echo "no config for array index $index in $list" >&2; return 1; }
+    "${release_python[@]}" -m experiments.release.gates --authorize "$config" --root "$RELEASE_ROOT" || return 1    # before any side effect
     run=$RELEASE_ROOT/runs/$("${release_python[@]}" -c 'import json,sys; print(json.load(open(sys.argv[1]))["name"])' "$config")
     if [[ -f $run/final.json ]]; then    # a kill while the trainer pruned leaves ckpt/: the trainer alone prunes it and exits before any collective
         "${release_python[@]}" -m experiments.release.train "$config"

@@ -234,7 +234,7 @@ def _w_blocks(runs, arch, arm):
         name = f"{arch} {arm} W d{width}"
         rows = rows_by_width[width]
         losses, tests = {}, {}
-        for row in rows:
+        for row in filter(terminal, rows):    # a crash or OOM is no outcome: its point stays pending
             if (row["log2_lr"], row["seed"]) in losses:
                 raise ValueError(f"{name}: two runs at log2 lr {row['log2_lr']}, seed {row['seed']}: {row['name']}")
             losses[row["log2_lr"], row["seed"]] = measured_loss(row)
@@ -243,7 +243,7 @@ def _w_blocks(runs, arch, arm):
         registered = sweep.half_grid(sweep.PROTOCOL["centres"][arch][arm], sweep.PROTOCOL["grid_points"]["W"])
         if not set(registered) <= set(first):
             raise Pending(f"{name}: seed 1's grid is incomplete")
-        if not set(sweep.extension_lrs("W", arch, arm, [row for row in rows if row["seed"] == 1])) <= set(first):
+        if not set(sweep.extension_lrs("W", arch, arm, [r for r in rows if r["seed"] == 1 and terminal(r)])) <= set(first):
             raise Pending(f"{name}: seed 1's best point is a grid edge and its extension has not run")
         block = sweep.finite_block(first, [losses[x, 1] for x in first])
 
@@ -384,15 +384,15 @@ def regret_walk(rows, arch):
     """Gate 2.1's Engine test: walk the registered looks (`verdicts.DRIFT_LOOKS`) of `verdicts.regret_look` at the
     architecture's Δ on the W target widths; PASS at the first look showing every regret below Δ, FAIL on an invalid
     curve or the last look, MISSING while Δ or the due look's runs are absent."""
+    prepare = _w_blocks(rows, arch, "engine")
+    if diverged := _carried_divergence(rows, prepare, arch):    # final, whatever is missing (Δ included)
+        return RegretWalk("FAIL", 0, f"the carried lr diverged at a target width: {diverged}", None, None)
     try:
         delta = arch_tolerance(rows, arch)
     except Pending as error:
         return RegretWalk("MISSING", 0, str(error), None, None)
     except ValueError as error:
         return RegretWalk("FAIL", 0, str(error), None, None)
-    prepare = _w_blocks(rows, arch, "engine")
-    if diverged := _carried_divergence(rows, prepare, arch):    # a recorded divergence is final, whatever is still missing
-        return RegretWalk("FAIL", 0, f"the carried lr diverged at a target width: {diverged}", None, None)
     for look in range(len(verdicts.DRIFT_LOOKS)):
         try:
             carried, targets, excluded = _regret_targets(prepare, arch, verdicts.drift_seeds(look))
@@ -580,30 +580,15 @@ def main(argv=None):
         )
     (out / "transfer.md").write_text("\n".join(lines) + "\n")
     target_lines = ["# Gates", "", "## Target results", ""]
-    found = gates.inputs(("2.3", "2.4"), rows, a.root, a.variant)    # a line of a gate whose inputs are incomplete
-    waiting = {number: gates.missing(gates.GATES[number], found) for number in ("2.3", "2.4")}    # is a diagnostic
-    for arch in ("llama", "deepseek"):
-        if arch in broken:
-            target_lines.append(f"- {arch}: {broken[arch]}.")
-            continue
-        arms = targets[arch]
-        try:
-            design = arch_design(rows, arch)
-        except Pending as error:
-            target_lines.append(f"- {arch}: pending: {error}.")
-            continue
-        except ValueError as error:
-            target_lines.append(f"- {arch}: undetermined: {error}.")
-            continue
-        delta, count = design["delta"], design["seeds"]
-        target_lines.append(f"- {design_line(arch, design, a.variant)}.")
-        engine = compared_seeds(arms["engine"], count)
-        for number, name, label in [*(("2.3", *pair) for pair in gates.references(a.variant)),
-                                    ("2.4", "β control", "beta control")]:
-            reference = compared_seeds(arms[label], count)
-            report = paired_report(engine, reference, delta) if engine and reference else "missing"
-            label_text = f"diagnostic, gate {number} incomplete ({'; '.join(waiting[number])}): " if waiting[number] else ""
-            target_lines.append(f"- {label_text}{arch} Engine vs {name}, seeds 2..{count + 1}: {report}.")
+    found = gates.record(("2.3", "2.4"), rows, a.root, a.variant)    # the lines render the gates' verdicts alone
+    designs = found["p-design"].value or {}
+    target_lines += [f"- {design_line(arch, design, a.variant)}." if isinstance(design, dict) else
+                     f"- {arch}: undetermined: {design}." for arch, design in designs.items()]
+    for number in ("2.3", "2.4"):
+        verdict = gates.verdict(number, found, a.variant)
+        label = f"diagnostic, gate {number} incomplete: " if verdict.status == "MISSING" else f"gate {number}: "
+        target_lines += [f"- {label}{item.name}: {item.status}: {item.detail}." for item in verdict.components]
+        target_lines += [f"- gate {number} waits for: {reason}." for reason in verdict.waiting]
     target_lines += ["", "Tuning GPU-hours:"]
     target_lines += [
         f"- {arch} {arm}: {hours:.6g}" for (arch, arm), hours in sorted(tuning_gpu_hours(rows).items())

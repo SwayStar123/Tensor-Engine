@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-from collections import defaultdict
 import json
 import math
 from pathlib import Path
@@ -16,18 +15,9 @@ from . import analyze, gates
 from experiments import verdicts
 from tensor_engine.assumptions import GAUSSIAN_DRIFT_SEEDS
 from . import sweep
-from .arms import TUNED_ROLES
 from .coord import ARCHS, ARMS, LOOKS, QUANTITIES, UNSOUND_REPORTED, WIDTHS, look_schedule, on_gpu
 from .data import Order
 from .train import NO_EDITS, digest, next_logged
-
-
-def _log(row):
-    path = row.get("path")
-    log = Path(path) / "log.jsonl" if path else None
-    if not log or not log.exists():
-        return []
-    return [json.loads(line) for line in log.read_text().splitlines() if line.strip()]
 
 
 # The deterministic fields of a record; seconds, tokens_per_s and max_mem_gb depend on the machine, not the run.
@@ -37,7 +27,7 @@ RESUME_KEYS = ("kind", "step", "split", "tokens", "loss", "indexer_loss", "lr_sc
 def _resume_records(run):
     return [
         {key: event[key] for key in RESUME_KEYS if key in event}
-        for event in _log(run)
+        for event in gates.log_events(run)
         if event.get("kind") in ("train", "eval")
     ]
 
@@ -128,7 +118,7 @@ def _requeue(runs):
     if len(rows) != 1 or rows[0].get("finished") is not True:
         return "FAIL"
     row = rows[0]
-    events = _log(row)
+    events = gates.log_events(row)
     stops = [
         index for index, event in enumerate(events)
         if event.get("kind") == "ckpt" and event.get("reason") == "stop"
@@ -206,7 +196,7 @@ def _data_order(runs):
     if len(probes) != 1:
         return "MISSING"
     row = probes[0]
-    events = _log(row)
+    events = gates.log_events(row)
     starts = [event for event in events if event.get("kind") == "start"]
     records = [event for event in events if event.get("kind") == "data"]
     if not starts or {event.get("step") for event in records} != {0, 1, 2}:
@@ -220,75 +210,6 @@ def _data_order(runs):
         valid &= event.get("indices") == indices.tolist()
         valid &= event.get("ranks") == expected
     return "PASS" if valid else "FAIL"
-
-
-def _parity(parity_rows, path):
-    """Gate 2.2: the parity run's test loss below the GPT-2 reference (``path``), on the same number of test tokens."""
-    if not parity_rows or not path.exists():
-        return "MISSING", ""
-    reference = json.loads(path.read_text())
-    if len(parity_rows) != 1:
-        return "FAIL", f"; {len(parity_rows)} parity runs"
-    tests = [e for e in _log(parity_rows[0]) if e.get("kind") == "eval" and e.get("split") == "test"]
-    if not tests:
-        return "FAIL", "; the parity log has no test eval record"
-    if tests[-1]["tokens"] != reference["tokens"]:
-        return "FAIL", f"; parity evaluated {tests[-1]['tokens']} test tokens, the reference {reference['tokens']}"
-    return ("PASS" if analyze.measured_loss(parity_rows[0], "test_loss") < reference["test_loss"] else "FAIL"), ""
-
-
-def _combine(statuses, bad):
-    """One gate from its per-architecture statuses: FAIL beats MISSING beats ``bad`` beats PASS."""
-    for status in ("FAIL", "MISSING", bad):
-        if status in statuses:
-            return status
-    return "PASS"
-
-
-def _target_gates(runs, variant):
-    """Gates 2.3 and 2.4 as ((status, detail), (status, detail)): the paired tests at each architecture's Δ and seed
-    count n, on seeds 2..n + 1; 2.3 needs the Engine not worse than each of `gates.references`. An architecture whose
-    P data leave Δ or n undetermined, or a target arm with two runs of one seed, fails both; one still missing P runs
-    for them, or a compared arm's seeds, is missing (the notes `_stage2` keeps beside the table's MISSING)."""
-    try:
-        targets = {arch: analyze.target_losses(runs, arch, variant) for arch in ("llama", "deepseek")}
-    except ValueError as error:
-        return ("FAIL", f"; {error}"), ("FAIL", f"; {error}")
-    references = gates.references(variant)
-    no_baseline = any(gates.no_baseline(runs, arch, label, variant) for arch in targets for _, label in references)
-    transfer, beta = [], []
-    details = {"transfer": [], "beta": []}
-    for arch, arms in targets.items():
-        try:
-            design = analyze.arch_design(runs, arch)
-            delta, count = design["delta"], design["seeds"]
-        except analyze.Pending as error:
-            transfer.append("MISSING")
-            beta.append("MISSING")
-            for notes in details.values():
-                notes.append(str(error))
-            continue
-        except ValueError as error:
-            transfer.append("FAIL")
-            beta.append("FAIL")
-            for notes in details.values():
-                notes.append(str(error))
-            continue
-        engine = analyze.compared_seeds(arms["engine"], count)
-        compared = [("transfer", transfer, label, name, "FAIL") for name, label in references]
-        for gate, statuses, label, name, failure in compared + [("beta", beta, "beta control", "β control", "FLAG")]:
-            reference = analyze.compared_seeds(arms[label], count)
-            if engine is None or reference is None:
-                statuses.append("MISSING")
-                details[gate].append(f"{arch} Engine vs {name}, seeds 2..{count + 1}: missing")
-                continue
-            statuses.append("PASS" if verdicts.non_inferior(engine, reference, delta) else failure)
-            details[gate].append(f"{arch} Engine vs {name}, seeds 2..{count + 1}: {analyze.paired_report(engine, reference, delta)}")
-    notes = {gate: "".join(f"; {note}" for note in items) for gate, items in details.items()}
-    return (
-        ("FAIL" if no_baseline else _combine(transfer, "FAIL"), notes["transfer"]),
-        (_combine(beta, "FLAG"), notes["beta"]),
-    )
 
 
 def _arm21(runs, arch, arm):
@@ -315,55 +236,6 @@ def _arm21(runs, arch, arm):
     return walk.status, note, walk
 
 
-def _regret21(runs, arch):
-    """The Engine's gate-2.1 decision as (status, note): `analyze.regret_walk`; its transfer tolerance (the slope against
-    ±τ, `analyze.drift_report` at the deciding look) reported, its width drift undetermined, not tested."""
-    walk = analyze.regret_walk(runs, arch)
-    looks = f"look {walk.look} of {len(verdicts.DRIFT_LOOKS)} ({verdicts.DRIFT_LOOKS[walk.look]} seeds)"
-    if walk.found is None:
-        return walk.status, f"{arch} engine regret: {walk.reason} ({looks})"
-    widths = ", ".join(f"d{width} {bound:+.3g}" for width, bound in zip(analyze.target_widths(arch), walk.found["bounds"]))
-    outside = ", ".join(f"d{width} {lrs}" for width, lrs in zip(analyze.target_widths(arch), walk.found["excluded"]) if lrs)
-    note = (f"{arch} engine regret of log2 lr {walk.carried:g}: {looks}, upper bounds {widths} vs Δ "
-            f"{walk.found['delta']:.4g}; carried divergence rate < {walk.found['divergence']:.3g} per width if passed"
-            f"; seed-1 lrs outside the rival block: {outside or 'none'}")
-    note += f"; {walk.reason}" if walk.reason else ""
-    try:
-        drift = analyze.drift_report(runs, arch, "engine", walk.look)
-    except ValueError as error:    # Pending among them: a report only
-        return walk.status, f"{note}; transfer tolerance (reported): {error}"
-    slope = "undetermined" if drift["slope"] is None else f"{drift['slope']:+.3g}"
-    low, high = drift["bounds"]
-    return walk.status, (f"{note}; transfer tolerance (reported): {slope} in [{low:+.3g}, {high:+.3g}], within "
-                         f"±τ {analyze.drift_tolerance(arch):.3g} {'shown' if drift['fixed'] else 'not shown'}")
-
-
-def _slopes21(runs, arch):
-    """Gate 2.1's reported slope lines (no verdict): SP's θ against 0 and SP's minus the Engine's, at look 0."""
-    try:
-        sp, difference = analyze.slope_lines(runs, arch)
-    except ValueError as error:    # Pending among them: a report only
-        return f"{arch} slopes (reported): {error}"
-    lines = [f"{arch} {name} (reported): {'undetermined' if record['slope'] is None else format(record['slope'], '+.3g')} "
-             f"in [{record['bounds'][0]:+.3g}, {record['bounds'][1]:+.3g}], below 0 {'shown' if record['falls'] else 'not shown'}"
-             for name, record in (("sp slope", sp), ("sp − engine slope", difference))]
-    return "; ".join(lines)
-
-
-def _regret_gate(runs):
-    """Gate 2.1's regret part as (status, notes): `_regret21` per architecture, FAIL beating MISSING."""
-    decided = [_regret21(runs, arch) for arch in ("llama", "deepseek")]
-    return _combine([status for status, _ in decided], "FAIL"), [note for _, note in decided]
-
-
-def _gate21(runs):
-    """Gate 2.1's decider as (status, detail): its regret part, the slope lines reported; its step part is the table's
-    pending input (`gates.GATES`), so the gate reads MISSING whatever this returns."""
-    regret, notes = _regret_gate(runs)
-    notes += [_slopes21(runs, arch) for arch in ("llama", "deepseek")]
-    return regret, "".join(f"; {note}" for note in notes)
-
-
 CRITERIA = {    # each Stage 2 gate's title and criterion; its inputs and prerequisites are `gates.GATES`
     "2.1": ("width transfer",
             "both parts: the Engine's finite-loss regret of carrying the proxy width's seed-1 lr below Δ at every wider "
@@ -375,42 +247,15 @@ CRITERIA = {    # each Stage 2 gate's title and criterion; its inputs and prereq
             "one-sided t, seeds 2..n + 1; level 0.05 given Δ, ≤ 0.10 with Δ's bound); Δ and n per architecture from P"),
     "2.4": ("beta control", "the β control better than the Engine (Engine not non-inferior to it by Δ) is flagged to "
             "the user before MEDIUM"),
-    "2.5": ("stability", "finite neighbour seeds and interior minima"),
+    "2.5": ("stability", "every registered curve at its registered points: finite neighbour seeds, interior minima"),
 }
 
 
 def _stage2(runs, root, variant):
-    """The rows of the gates ``variant``'s stage decides (`gates.STAGES`), each input evaluated once (`gates.inputs`): a
-    gate with an incomplete input reads MISSING whatever its decider says, the decider's notes kept."""
-    duplicate = len(runs) != len(
-        {
-            (analyze.ExperimentIdentity.from_row(row), row.get("seed"), row.get("log2_lr"))
-            for row in runs
-            if all(key in row for key in ("stage", "arch", "arm", "width", "depth", "tokens", "batch_seqs"))
-        }
-    )
-    reference = root / "gpt2_reference.json"
-    parity_rows = [row for row in runs if row.get("stage") == "parity"]
-    targets = _target_gates(runs, variant)
-    deciders = {
-        "2.1": lambda: _gate21(runs),
-        "2.2": lambda: _parity(parity_rows, reference),
-        "2.3": lambda: targets[0],
-        "2.4": lambda: targets[1],
-        "2.5": lambda: ("PASS" if gates.landscapes(runs, variant)[1] and not duplicate else "FAIL", ""),
-    }
-    decided = gates.STAGES[variant].decides
-    found = gates.inputs(decided, runs, root, variant)
-    rows = []
-    for number in decided:
-        title, criterion = CRITERIA[number]
-        if reasons := gates.missing(gates.GATES[number], found):
-            detail = deciders[number]()[1] + "".join(f"; waiting: {r}" for r in reasons)
-            rows.append((f"{number} {title}", criterion + detail, "MISSING"))
-        else:
-            status, detail = deciders[number]()
-            rows.append((f"{number} {title}", criterion + detail, status))
-    return rows
+    """The rows of the gates ``variant``'s stage decides, rendered from their `gates.Verdict`s alone."""
+    found = gates.verdicts_of(variant, runs, root)
+    return [(f"{number} {CRITERIA[number][0]}", CRITERIA[number][1] + verdict.text(), verdict.status)
+            for number, verdict in found.items()]
 
 
 def _tiny_runs(runs, root):

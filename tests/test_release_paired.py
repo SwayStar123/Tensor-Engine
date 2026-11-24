@@ -1018,3 +1018,22 @@ def test_regret_look_against_a_diverging_rival_null(look, p):
                  for seed, loss in carried.items()}
         passed += verdicts.regret_look([(carried, {0.5: rival}), (carried, {})], 1.0, look)["shown"]
     assert passed / draws <= binomial_interval(level, draws)[1]
+
+
+@pytest.mark.parametrize("look", [0, len(verdicts.DRIFT_LOOKS) - 1])
+def test_regret_look_against_a_correlated_finish_null(look):
+    """The estimand conditions on c and g both finishing. Here g's finishing is correlated with the paired difference
+    (g diverges, p = 0.2, exactly when the seed's latent z is high, and d = c − g rises with z), centred so that
+    E[d | both finish] is exactly Δ: the null's edge. The pass rate stays at most the look's level."""
+    seeds, level = verdicts.DRIFT_LOOKS[look], look_level(LEVEL, look)
+    rng = np.random.default_rng(look + 7)
+    cut = stats.norm.ppf(0.8)
+    shift = -stats.norm.pdf(cut) / stats.norm.cdf(cut)    # E[z | z ≤ cut]
+    passed, draws = 0, 4000
+    for _ in range(draws):
+        z = rng.standard_normal(seeds)
+        noise = 0.5 * rng.standard_normal(seeds)
+        carried = {seed: 2.0 for seed in range(seeds)}
+        rival = {seed: INF if z[seed] > cut else 2.0 - (1.0 + (z[seed] - shift) + noise[seed]) for seed in range(seeds)}
+        passed += verdicts.regret_look([(carried, {0.5: rival}), (carried, {})], 1.0, look)["shown"]
+    assert passed / draws <= binomial_interval(level, draws)[1]

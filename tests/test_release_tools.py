@@ -4,6 +4,7 @@ import dataclasses
 import json
 import math
 import random
+import re
 import shutil
 import statistics
 import types
@@ -629,9 +630,21 @@ def _gate_status(stage, root, number):
 
 
 def _regret_status(root):
-    """Gate 2.1's regret part (`collect._regret_gate`): the gate itself is MISSING while its step input is pending
-    (`gates.GATES`)."""
-    return collect._regret_gate(analyze.load_runs(root))[0]
+    """Gate 2.1's regret components (both architectures; FAIL, then MISSING, then PASS): the gate itself is MISSING
+    while its step input is pending."""
+    return regret_part(gates.verdicts_of("small", collect_runs(root), root)["2.1"])
+
+
+def collect_runs(root):
+    """The runs `collect --stage 2` reads (the small variant's and the parity run)."""
+    return [row for row in analyze.load_runs(root) if row["stage"] == "parity" or sweep.in_variant("small", row)]
+
+
+def regret_part(verdict, arch=None):
+    """The status of a 2.1 verdict's regret components (``arch``'s, or both): FAIL, then MISSING, then PASS."""
+    statuses = {item.status for item in verdict.components
+                if item.name.endswith("engine regret") and (arch is None or item.name.startswith(arch))}
+    return next(status for status in ("FAIL", "MISSING", "PASS") if status in statuses)
 
 
 def _gate_line(root):
@@ -1364,7 +1377,7 @@ def test_gate_2_3_compares_engine_with_tuned_sps_best_point_seeds_at_the_derived
     assert _gate_status("2", tmp_path, "2.3") == "PASS"
     summary = (collect.collect("2", tmp_path) / "summary.md").read_text()
     for arch, count in _counts(tmp_path).items():
-        assert f"{arch} Engine vs tuned SP, seeds 2..{count + 1}: gap -1" in summary
+        assert re.search(rf"{arch} Engine vs tuned SP, seeds 2\.\.{count + 1}: PASS: gap -1", summary)
 
 
 @pytest.mark.parametrize("case", ["absent", "off the grid", "no outcome"])
@@ -1428,7 +1441,7 @@ def test_gate_2_4_flags_a_control_better_than_the_engine_by_delta(tmp_path, plan
     assert _gate_status("2", tmp_path, "2.4") == "FLAG"
     summary = (collect.collect("2", tmp_path) / "summary.md").read_text()
     llama = _counts(tmp_path)["llama"]
-    assert f"llama Engine vs β control, seeds 2..{llama + 1}: gap +0.0" in summary
+    assert re.search(rf"llama Engine vs β control, seeds 2\.\.{llama + 1}: FLAG: gap \+0\.0", summary)
     _rewrite_arm(tmp_path, "beta control", lambda seed: _sp(seed) + 1.0)    # a worse control is never flagged
     assert _gate_status("2", tmp_path, "2.4") == "PASS"
     _rewrite_target(tmp_path, "engine", 3, **DIVERGED)    # an engine seed that diverged: flagged whatever the control does
@@ -1592,7 +1605,7 @@ def test_gate_2_3_counts_a_diverged_seed_as_infinite(tmp_path, planted):
     summary = (tmp_path / "collect" / "2" / "summary.md").read_text()
     assert "- `T-llama-engine-" in summary.split("## Diverged runs")[1]
     assert "## Failed runs" not in summary
-    assert f"llama Engine vs tuned SP, seeds 2..{count + 1}: a diverged seed" in summary
+    assert f"llama Engine vs tuned SP, seeds 2..{count + 1}: FAIL: a diverged seed" in summary
     _rewrite_target(tmp_path, "tuned sp", 3, **DIVERGED)
     assert _gate_status("2", tmp_path, "2.3") == "FAIL"    # both diverged (different seeds, or the same: nan)
     _rewrite_target(tmp_path, "engine", 3, **DIVERGED)
@@ -1722,8 +1735,10 @@ def test_stage2_analysis_dry_run_and_planted_drift(tmp_path):
     results = (analysis / "gates.md").read_text().split("Tuning GPU-hours:")[0]
     for arch, count in sweep.seed_counts("small", tmp_path / "runs").items():
         for reference in ("tuned SP", "β control"):
-            line = next(line for line in results.splitlines() if line.startswith(f"- {arch} Engine vs {reference}"))
-            assert f"seeds 2..{count + 1}: gap " in line and "90% interval [" in line and line.endswith("not worse by Δ: yes.")
+            number = "2.3" if reference == "tuned SP" else "2.4"
+            line = next(line for line in results.splitlines()
+                        if line.startswith(f"- gate {number}: {arch} Engine vs {reference}"))
+            assert f"seeds 2..{count + 1}: PASS: gap " in line and "90% interval [" in line and line.endswith("not worse by Δ: yes.")
     assert (analysis / "transfer.md").read_text().startswith("# Transfer")
     assert (analysis / "exploratory.md").read_text().startswith("# Exploratory")
     for arch in ("llama", "deepseek"):
@@ -1828,7 +1843,7 @@ def test_gate_21_runs_the_carried_lr_where_seed_1_diverged_at_a_target_width(tmp
             if row["arm"] == "engine" and row["seed"] > 1:
                 shutil.rmtree(row["path"])
     assert analyze.carried_lr(analyze.load_runs(tmp_path), "llama") == -8.0
-    regret = lambda: collect._regret21(analyze.load_runs(tmp_path), "llama")[0]    # SP's difference: no d1024 minimum
+    regret = lambda: regret_part(gates.verdicts_of("small", collect_runs(tmp_path), tmp_path)["2.1"], "llama")
     assert regret() == "MISSING"
     due = [row for row in sweep.generate("small", "W", "seeds", tmp_path / "runs") if row["arm"] == "engine"
            and row["arch"] == "llama" and row["width"] == 1024 and row["log2_lr"] == -8.0]
@@ -1857,8 +1872,9 @@ def test_gate_21_reports_sps_slope_and_its_difference_from_the_engines(tmp_path,
                   row["log2_lr"] + 10 - 0.1 * math.log2(row["width"] / 256)) ** 2)
     assert _regret_status(tmp_path) == "PASS"
     summary = (collect.collect("2", tmp_path) / "summary.md").read_text()
-    for line in ("llama sp slope (reported): +0.1", "llama sp − engine slope (reported): +0.1"):
-        assert line in summary and summary.split(line)[1].split(";")[0].endswith("below 0 not shown")
+    slopes = summary.split("llama slopes (reported): ")[1]
+    for name in ("sp slope +0.1", "sp − engine slope +0.1"):
+        assert name in slopes and slopes.split(name)[1].split(";")[0].endswith("below 0 not shown")
 
 
 @pytest.mark.parametrize("seed", [1, 2, 3])
@@ -1889,7 +1905,8 @@ def test_gate_21_reads_a_compared_seeds_divergence_at_a_rival_as_an_infinite_exp
                                          and row["width"] == 1024 and row["seed"] == 2 and row["log2_lr"] == -6.5),
                   lambda row: None, field)
     assert _regret_status(tmp_path) == "PASS"
-    assert "llama engine regret of log2 lr -8: look 0 of " in (collect.collect("2", tmp_path) / "summary.md").read_text()
+    assert re.search(r"llama engine regret: [^;]*PASS[^;]*: carried log2 lr -8, look 0 of ",
+                     (collect.collect("2", tmp_path) / "summary.md").read_text())
     (_run_dir(tmp_path, stage="W", arch="llama", arm="engine", width=2048, seed=3, log2_lr=-8.0) / "final.json").unlink()
     assert _regret_status(tmp_path) == "MISSING"
 
@@ -1942,7 +1959,7 @@ def test_requeue_run_is_sized_to_two_signal_slices(tmp_path):
 
 def test_tuning_gpu_hours_follow_the_protocol_per_arm(tmp_path, monkeypatch):
     _write_data(tmp_path)
-    monkeypatch.setattr(gates, "run_refusal", lambda config, root: None)    # tiny stand-ins for P/T/W runs: not gated here
+    monkeypatch.setattr(gates, "authorize", lambda config, root: None)    # tiny stand-ins for P/T/W runs: not gated here
     runs = [    # name, stage, arm, transfer_source
         ("p-sp", "P", "sp", ""), ("p-mup", "P", "mup", ""), ("p-engine", "P", "engine", ""),
         ("t-sp-grid", "T", "sp", ""), ("t-sp-seed", "T", "sp", ""), ("t-sp-transfer", "T", "sp", "proxy"),
@@ -2176,7 +2193,8 @@ def test_sweep_and_train_refuse_stage_2_runs_the_gate_table_does_not_allow(tmp_p
 
 
 def test_analyze_labels_the_lines_of_an_incomplete_gate_diagnostic(tmp_path, planted, monkeypatch):
-    """A β-control seed missing leaves 2.4's inputs incomplete: its lines in gates.md are diagnostics, 2.3's are not."""
+    """A β-control seed missing leaves 2.4's inputs incomplete: every 2.4 line in gates.md is a diagnostic (the complete
+    architecture's too: its "matches: yes" is no verdict), 2.3's are verdicts."""
     planted(tmp_path, _stage2_fixture)
     monkeypatch.setattr(analyze, "plot_landscapes", lambda _rows, _output: None)
     count = _counts(tmp_path)["llama"]
@@ -2184,8 +2202,12 @@ def test_analyze_labels_the_lines_of_an_incomplete_gate_diagnostic(tmp_path, pla
      / "final.json").unlink()
     analyze.main(["--root", str(tmp_path), "--variant", "small"])
     lines = (tmp_path / "analysis" / "small" / "gates.md").read_text().splitlines()
-    assert all(line.startswith("- diagnostic, gate 2.4 incomplete (") for line in lines if "Engine vs β control" in line)
-    assert not any(line.startswith("- diagnostic") for line in lines if "Engine vs tuned SP" in line)
+    control = [line for line in lines if "Engine vs β control" in line]
+    tuned = [line for line in lines if "Engine vs tuned SP" in line]
+    assert len(control) == len(tuned) == 2    # one per architecture
+    assert all(line.startswith("- diagnostic, gate 2.4 incomplete: ") for line in control)
+    assert "seeds not all reported" in control[0] and "matches: yes" in control[1]    # llama waits, deepseek's is in
+    assert all(line.startswith("- gate 2.3: ") and line.endswith("not worse by Δ: yes.") for line in tuned)
 
 
 @pytest.mark.parametrize("stage", ["W", "L", "P", "D"])
@@ -2194,8 +2216,8 @@ def test_the_landscapes_registered_grids_are_the_generated_ones(tmp_path, stage)
     generated = collections.defaultdict(set)
     for config in sweep.generate("small", stage, "grid", tmp_path):
         generated[config["arch"], config["arm"]].add(config["log2_lr"])
-    assert generated and all(lrs == set(gates._registered(stage, [], arch, arm, "small"))
-                             for (arch, arm), lrs in generated.items())
+    registered = {identity: set(grid) for _, _, _, grid, kind, identity in gates._required([], "small") if kind == stage}
+    assert generated and generated == registered
 
 
 def test_the_target_landscapes_registered_grid_is_the_generated_one(tmp_path, planted):
@@ -2204,7 +2226,8 @@ def test_the_target_landscapes_registered_grid_is_the_generated_one(tmp_path, pl
     for arch in gates.ARCHS:
         generated = {row["log2_lr"] for row in runs if row["stage"] == "T" and row["arch"] == arch
                      and row["arm"] == "sp" and row["seed"] == 1 and not row["transfer_source"]}
-        assert generated == set(gates._registered("T", runs, arch, "sp", "small"))
+        (grid,) = [grid for label, _, _, grid, _, _ in gates._required(runs, "small") if label == f"T {arch} tuned sp"]
+        assert generated == set(grid)
 
 
 def test_a_rival_finishing_with_c_on_fewer_than_two_seeds_blocks_the_regret(tmp_path, monkeypatch):
@@ -2218,3 +2241,111 @@ def test_a_rival_finishing_with_c_on_fewer_than_two_seeds_blocks_the_regret(tmp_
               lambda row: None, "test_loss")
     walk = analyze.regret_walk(analyze.load_runs(tmp_path), "llama")
     assert walk.status == "FAIL" and walk.reason.endswith("at d[1024] a rival finished with c on fewer than 2 seeds")
+
+
+def _withhold_p_run(root):
+    """Delete one of P's Engine anchor runs: Δ is pending."""
+    rows = analyze.load_runs(root)
+    anchor = analyze.anchor(rows, "llama", "engine")[0]
+    (victim,) = [row for row in rows if row["stage"] == "P" and row["arch"] == "llama" and row["arm"] == "engine"
+                 and row["seed"] == 2 and row["log2_lr"] == anchor[1]]
+    shutil.rmtree(victim["path"])
+
+
+def test_a_carried_divergence_is_decisive_before_delta(tmp_path, monkeypatch):
+    """With Δ pending (a P run withheld), a recorded carried divergence still fails the regret component; gate 2.1
+    stays MISSING (its step input) and shows that FAIL. A W run with no outcome (a crash) leaves its point pending."""
+    monkeypatch.setattr(verdicts, "DRIFT_LOOKS", (2,))
+    _stage2_fixture(tmp_path)
+    _withhold_p_run(tmp_path)
+    assert _regret_status(tmp_path) == "MISSING"
+    carried = {"stage": "W", "arch": "llama", "arm": "engine", "width": 1024, "log2_lr": -8.0, "seed": 2}
+    path = _run_dir(tmp_path, **carried) / "final.json"
+    saved = path.read_text()
+    path.write_text(json.dumps({**json.loads(saved), "finished": False, "diverged": None, "test_loss": None}))
+    assert _regret_status(tmp_path) == "MISSING"    # a crash is no divergence
+    path.write_text(json.dumps({**json.loads(saved), **DIVERGED}))
+    found = gates.verdicts_of("small", collect_runs(tmp_path), tmp_path)["2.1"]
+    assert found.status == "MISSING" and regret_part(found, "llama") == "FAIL"
+    assert "llama engine regret: diagnostic FAIL, gate incomplete: the carried lr diverged" in (
+        collect.collect("2", tmp_path) / "summary.md").read_text()
+
+
+def test_gate_21_fails_on_failed_step_evidence_whatever_the_regret(tmp_path, planted, monkeypatch):
+    """Once step evidence replaces the pending input, a failed read or planted control fails 2.1 although its regret
+    passes; passing evidence passes it."""
+    planted(tmp_path, _stage2_fixture)
+    monkeypatch.setattr(gates, "GATES", {number: dataclasses.replace(gate, pending=None)
+                                         for number, gate in gates.GATES.items()})
+    for status in ("FAIL", "PASS"):
+        evidence = gates.Component("step conformance", status, "the +¼ control did not fire" if status == "FAIL" else "")
+        monkeypatch.setitem(gates.RUN_SETS, "step-conformance", lambda runs, root, variant: gates.Input(None, evidence))
+        found = gates.verdicts_of("small", collect_runs(tmp_path), tmp_path)["2.1"]
+        assert regret_part(found) == "PASS" and found.status == status
+
+
+def test_gate_22_waits_for_a_parity_run_with_an_outcome(tmp_path, planted):
+    planted(tmp_path, _stage2_fixture)
+    assert _gate_status("2", tmp_path, "2.2") == "PASS"
+    (parity,) = [row for row in analyze.load_runs(tmp_path) if row["stage"] == "parity"]
+    path = parity["path"] / "final.json"
+    path.write_text(json.dumps({**json.loads(path.read_text()), "finished": False}))    # a crash: no outcome
+    assert _gate_status("2", tmp_path, "2.2") == "MISSING"
+
+
+def test_a_missing_gates_row_qualifies_its_components(tmp_path, planted):
+    """With 2.4's input incomplete, collect's row marks the other architecture's complete comparison diagnostic, never
+    an unqualified "matches: yes"."""
+    planted(tmp_path, _stage2_fixture)
+    count = _counts(tmp_path)["llama"]
+    (_run_dir(tmp_path, stage="T", arch="llama", arm="engine", seed=count + 1, engine_hold_betas=True)
+     / "final.json").unlink()
+    status, line = _statuses(tmp_path)["2.4"]
+    assert status == "MISSING" and "matches: yes" in line
+    for part in line.split("; deepseek Engine vs β control")[1:]:
+        assert part.split(": ")[1] == "diagnostic PASS, gate incomplete"
+
+
+@pytest.mark.parametrize("case", ["retuned grid gone", "β control poisoned", "an off-grid row"])
+def test_gate_25_reads_the_registered_curves_only(tmp_path, planted, monkeypatch, case):
+    """From a passing Stage 2: the whole retuned Engine target grid removed leaves 2.5 MISSING; the β control's losses
+    at P's lr do not pool into the Engine's curve (2.5 stays PASS); a row off tuned SP's registered grid beyond an edge
+    minimum does not make it interior (2.5 FAILs)."""
+    planted(tmp_path, _passing_small_run)
+    monkeypatch.setattr(gates, "GATES", {number: dataclasses.replace(gate, pending=None)
+                                         for number, gate in gates.GATES.items()})
+    assert _statuses(tmp_path)["2.5"][0] == "PASS"
+    rows = [row for row in analyze.load_runs(tmp_path) if row["stage"] == "T" and row["arch"] == "llama"]
+    if case == "retuned grid gone":
+        for row in rows:
+            if analyze.target_arm(row) == "engine" and row["seed"] == 1:
+                shutil.rmtree(row["path"])
+        expected = "MISSING"
+    elif case == "β control poisoned":
+        _set_loss(tmp_path, lambda row: row["stage"] == "T" and row.get("engine_hold_betas"), lambda row: None)
+        expected = "PASS"
+    else:
+        grid = sorted(row["log2_lr"] for row in rows if analyze.target_arm(row) == "tuned sp" and row["seed"] == 1)
+        _set_loss(tmp_path, lambda row: row["stage"] == "T" and row["arch"] == "llama" and row["arm"] == "sp"
+                  and not row["transfer_source"], lambda row: 1 + (row["log2_lr"] - grid[0]) ** 2)    # edge minimum
+        for seed, lr, loss in ((2, grid[0], 1.0), (3, grid[0], 1.0), (1, grid[0] - 0.5, 2.0)):    # seeds 2, 3 at the edge
+            config = {**rows[0]["config"], "arm": "sp", "transfer_source": "", "seed": seed, "log2_lr": lr}
+            write_run(tmp_path, {**config, "name": sweep.run_name(config)}, finished=True, val_loss=loss, test_loss=loss)
+        expected = "FAIL"
+    assert _statuses(tmp_path)["2.5"][0] == expected
+
+
+def test_authorize_holds_a_target_run_to_the_seed_counts_approval(tmp_path, planted, monkeypatch):
+    """With no input pending, a target config is still refused until ACCEPT_SEEDS holds the derived counts; a W config
+    is not held to it."""
+    planted(tmp_path, _stage2_fixture)
+    monkeypatch.setattr(gates, "GATES", {number: dataclasses.replace(gate, pending=None)
+                                         for number, gate in gates.GATES.items()})
+    (target,) = [row["config"] for row in analyze.load_runs(tmp_path)
+                 if row["stage"] == "T" and row["arch"] == "llama" and row["arm"] == "engine" and row["seed"] == 2
+                 and not row["engine_hold_betas"]]
+    width = sweep.base_config("small", "W", "llama", "engine", 256, 8, -8.0, 2)
+    assert "need your approval" in gates.authorize(target, tmp_path) and gates.authorize(width, tmp_path) is None
+    counts = _counts(tmp_path)
+    (tmp_path / "ACCEPT_SEEDS").write_text("".join(f"{arch} {count}\n" for arch, count in counts.items()))
+    assert gates.authorize(target, tmp_path) is None

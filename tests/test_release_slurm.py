@@ -217,6 +217,21 @@ def test_run_sbatch_requeues_on_the_trainers_marker_not_on_torchruns_exit_code(
     assert not (run / "REQUEUE").exists()
 
 
+def test_run_sbatch_refuses_an_unauthorized_run_before_any_side_effect(cluster, tmp_path):
+    """A W config while gate 2.1's step input is not built: `gates --authorize` refuses it before the run directory or
+    srun (the stub srun would leave a marker)."""
+    config = sweep.base_config("small", "W", "llama", "engine", 256, 8, -8.0, 2)
+    config["name"] = sweep.run_name(config)
+    path = tmp_path / "w.json"
+    path.write_text(json.dumps(config))
+    task_list = tmp_path / "configs.list"
+    task_list.write_text(f"{path.as_posix()}\n")
+    marker = tmp_path / "srun-ran"
+    result = _run_sbatch(cluster, tmp_path, "run.sbatch", [task_list], SRUN_STUB=f"touch {marker.as_posix()}")
+    assert result.returncode == 1 and f"no launch: gate 2.1: {gates.STEP_PENDING}" in result.stderr
+    assert not marker.exists() and not (tmp_path / "root" / "runs" / config["name"]).exists()
+
+
 def test_run_sbatch_reads_its_line_from_the_arrays_offset(cluster, tmp_path):
     task_list, run = _run_list(tmp_path)
     run.mkdir(parents=True)
@@ -463,21 +478,28 @@ def cluster_with_venv(cluster, tmp_path):
     return _with_venv(cluster, tmp_path)
 
 
+@pytest.fixture
+def launchable(cluster_with_venv):
+    """The stub cluster with the gate table's not-yet-built inputs cleared: the stages may launch."""
+    cluster_with_venv["env"]["CLEAR_PENDING"] = "1"
+    return cluster_with_venv
+
+
 def _with_venv(cluster, tmp_path):
     """The stub cluster plus a venv whose python is this interpreter, and a module stub that does nothing."""
     venv = tmp_path / "venv"
     (venv / "bin").mkdir(parents=True)
     # Windows python writes CRLF, which the scripts' readarray would keep: strip it as a Linux interpreter never adds it
     python = Path(sys.executable).as_posix()
-    # every release module runs real, with the gate table's not-yet-built inputs cleared (real in
-    # test_advance_refuses_to_launch_while_a_gate_input_is_pending)
+    # with CLEAR_PENDING set (the `launchable` fixture), every release module runs real with the gate table's
+    # not-yet-built inputs cleared; without it, as shipped
     clear = ("import dataclasses, runpy, sys, warnings; warnings.filterwarnings('ignore', category=RuntimeWarning, "
              "module='runpy'); from experiments.release import gates; gates.GATES = {k: "
              "dataclasses.replace(g, pending=None) for k, g in gates.GATES.items()}; module = sys.argv[1]; "
              "sys.argv = sys.argv[1:]; gates.main(sys.argv[1:]) if module == gates.__name__ else "
              "runpy.run_module(module, run_name='__main__', alter_sys=True)")
     _script(venv / "bin" / "python", "#!/bin/bash\n"
-            f"if [[ $1 == -m && $2 == experiments.release.* && -z ${{PENDING_REAL:-}} ]]; then shift; "
+            f"if [[ $1 == -m && $2 == experiments.release.* && -n ${{CLEAR_PENDING:-}} ]]; then shift; "
             f"set -- -c \"{clear}\" \"$@\"; fi\n"
             f"\"{python}\" \"$@\" > >(sed 's/\\r$//')\nstatus=$?\nwait\nexit $status\n")
     quiet = tmp_path / "quiet.sh"
@@ -495,7 +517,7 @@ def _with_venv(cluster, tmp_path):
     "script",
     [["stage1a.sh"], ["stage1b.sh"], ["advance.sh", "--variant", "small"]],
 )
-def test_stage_scripts_submit_repository_relative_paths_from_any_subdirectory(cluster_with_venv, tmp_path, script):
+def test_stage_scripts_submit_repository_relative_paths_from_any_subdirectory(cluster_with_venv, launchable, tmp_path, script):
     if script[0] == "advance.sh":
         _calibrate(tmp_path / "root")
     result = subprocess.run(
@@ -590,7 +612,7 @@ def test_array_jobs_split_each_list_within_max_array_size_and_share_the_node_cap
     assert sum(int(nodes) * int(throttle.removeprefix("%")) for _, nodes, _, _, throttle in arrays) <= sweep.MAX_NODES
 
 
-def test_advance_merges_a_phase_into_one_array_per_node_count(cluster_with_venv, tmp_path):
+def test_advance_merges_a_phase_into_one_array_per_node_count(cluster_with_venv, launchable, tmp_path):
     _calibrate(tmp_path / "root")
     result, calls = _login(cluster_with_venv, ["advance.sh", "--variant", "small"])
     assert result.returncode == 0, result.stderr[-2000:]
@@ -607,7 +629,7 @@ def test_advance_merges_a_phase_into_one_array_per_node_count(cluster_with_venv,
     assert "--dependency=afterany:" + ":".join(["4242"] * len(arrays)) in calls[-1]    # the follow-up
 
 
-def test_advance_splits_a_phase_beyond_max_array_size_into_arrays_covering_each_run_once(cluster_with_venv, tmp_path):
+def test_advance_splits_a_phase_beyond_max_array_size_into_arrays_covering_each_run_once(cluster_with_venv, launchable, tmp_path):
     root = tmp_path / "root"
     _calibrate(root)
     for key in ("grid", "extend"):    # seed 1's landscapes done: the seeds phase is due
@@ -640,7 +662,7 @@ def _queue(cluster_with_venv, tmp_path, ids, elements=None):
     cluster_with_venv["env"]["USER"] = "me"
 
 
-def test_advance_while_the_phase_runs_arms_one_follow_up(cluster_with_venv, tmp_path):
+def test_advance_while_the_phase_runs_arms_one_follow_up(cluster_with_venv, launchable, tmp_path):
     _calibrate(tmp_path / "root")
     log = tmp_path / "root" / "advance" / "log.jsonl"
     log.parent.mkdir()
@@ -656,7 +678,7 @@ def test_advance_while_the_phase_runs_arms_one_follow_up(cluster_with_venv, tmp_
     assert again == calls
 
 
-def test_advance_retry_clears_stopped_and_resubmits_only_the_missing_runs(cluster_with_venv, tmp_path):
+def test_advance_retry_clears_stopped_and_resubmits_only_the_missing_runs(cluster_with_venv, launchable, tmp_path):
     root = tmp_path / "root"
     _calibrate(root)
     grid = [c for stage in ("W", "L", "D", "P") for c in sweep.generate("small", stage, "grid", Path("/nonexistent"))]
@@ -698,7 +720,7 @@ def _sleeps(cluster):
     return [call for call in _calls(cluster) if call.startswith("sleep")]
 
 
-def test_a_failing_follow_up_leaves_stopped_with_the_error(cluster_with_venv, tmp_path):
+def test_a_failing_follow_up_leaves_stopped_with_the_error(cluster_with_venv, launchable, tmp_path):
     _with_log(tmp_path)
     _flaky_squeue(tmp_path, 99)
     cluster_with_venv["env"].update(USER="me", SLURM_JOB_ID="31", SLURM_SUBMIT_DIR=str(ROOT))
@@ -710,7 +732,7 @@ def test_a_failing_follow_up_leaves_stopped_with_the_error(cluster_with_venv, tm
     assert _sleeps(cluster_with_venv) == ["sleep 30", "sleep 30"]
 
 
-def test_a_transient_squeue_failure_recovers(cluster_with_venv, tmp_path):
+def test_a_transient_squeue_failure_recovers(cluster_with_venv, launchable, tmp_path):
     _with_log(tmp_path)
     _flaky_squeue(tmp_path, 2)
     cluster_with_venv["env"].update(USER="me", SLURM_JOB_ID="31", SLURM_SUBMIT_DIR=str(ROOT))
@@ -720,7 +742,7 @@ def test_a_transient_squeue_failure_recovers(cluster_with_venv, tmp_path):
     assert "follow-up 31 exited" not in (tmp_path / "root" / "advance" / "STOPPED").read_text()    # only the planner's reason
 
 
-def test_a_failure_outside_a_job_writes_nothing(cluster_with_venv, tmp_path):
+def test_a_failure_outside_a_job_writes_nothing(cluster_with_venv, launchable, tmp_path):
     _with_log(tmp_path)
     _flaky_squeue(tmp_path, 99)
     cluster_with_venv["env"]["USER"] = "me"
@@ -734,7 +756,7 @@ STAGE2 = "".join(f"| 2.{i} | a | **PASS** |\n" for i in (1, 2, 3, 5)) + "| 2.4 |
 
 
 @pytest.mark.parametrize(("accepted", "passes"), [(None, False), ("current", True), ("stale", False)])
-def test_stage3_accepts_a_2_4_flag_only_for_the_row_that_was_reviewed(cluster_with_venv, tmp_path, accepted, passes):
+def test_stage3_accepts_a_2_4_flag_only_for_the_row_that_was_reviewed(cluster_with_venv, launchable, tmp_path, accepted, passes):
     root = tmp_path / "root"
     (root / "collect" / "2").mkdir(parents=True)
     summary = root / "collect" / "2" / "summary.md"
@@ -836,7 +858,7 @@ def _login(cluster_with_venv, script, *, drop=(), remove=None):
         (["advance.sh", "--variant", "medium"], {}, "Stage 3 requires"),    # Stage 2 comes first
     ],
 )
-def test_stage_scripts_fail_before_submitting_with_the_fix(cluster_with_venv, script, changes, message):
+def test_stage_scripts_fail_before_submitting_with_the_fix(cluster_with_venv, launchable, script, changes, message):
     result, submitted = _login(cluster_with_venv, script, **changes)
     assert result.returncode != 0
     assert message in result.stderr
@@ -853,7 +875,6 @@ def test_advance_refuses_to_launch_while_a_gate_input_is_pending(cluster_with_ve
         summary.parent.mkdir(parents=True)
         summary.write_text("".join(f"| 2.{i} x | **PASS** |\n" for i in range(1, 6)))
         (tmp_path / "root" / "GO_MEDIUM").touch()
-    cluster_with_venv["env"]["PENDING_REAL"] = "1"
     result, submitted = _login(cluster_with_venv, ["advance.sh", "--variant", variant])
     assert result.returncode != 0 and f"no launch: gate 2.1: {gates.STEP_PENDING}" in result.stderr
     assert submitted == [] and not (tmp_path / "root" / "configs").exists()
@@ -916,7 +937,7 @@ def _logged_phase(root, jobs):
     (root / "advance" / "log.jsonl").write_text(json.dumps({"kind": "phase", "variant": "small", "phase": "grid", "jobs": jobs}) + "\n")
 
 
-def test_advance_matches_the_logged_array_base_id_not_the_running_elements(cluster_with_venv, tmp_path):
+def test_advance_matches_the_logged_array_base_id_not_the_running_elements(cluster_with_venv, launchable, tmp_path):
     root = tmp_path / "root"
     _calibrate(root)
     _logged_phase(root, ["77"])
@@ -926,7 +947,7 @@ def test_advance_matches_the_logged_array_base_id_not_the_running_elements(clust
     assert len(calls) == 1 and "--dependency=afterany:77" in calls[0]
 
 
-def test_advance_records_each_array_as_it_is_submitted(cluster_with_venv, tmp_path):
+def test_advance_records_each_array_as_it_is_submitted(cluster_with_venv, launchable, tmp_path):
     root = tmp_path / "root"
     _calibrate(root)
     _script(
@@ -950,7 +971,7 @@ def test_advance_dry_run_failure_leaves_no_stopped_file(cluster_with_venv, tmp_p
     assert not (root / "advance" / "STOPPED").exists()
 
 
-def test_advance_aborts_when_squeue_fails(cluster_with_venv, tmp_path):
+def test_advance_aborts_when_squeue_fails(cluster_with_venv, launchable, tmp_path):
     root = tmp_path / "root"
     _calibrate(root)
     _logged_phase(root, ["77"])
@@ -961,7 +982,7 @@ def test_advance_aborts_when_squeue_fails(cluster_with_venv, tmp_path):
     assert "squeue failed" in result.stderr and not (root / "advance" / "STOPPED").exists()
 
 
-def test_advance_without_squeue_fails_naming_it_instead_of_stopping_on_a_missing_run(cluster_with_venv, tmp_path):
+def test_advance_without_squeue_fails_naming_it_instead_of_stopping_on_a_missing_run(cluster_with_venv, launchable, tmp_path):
     root = tmp_path / "root"
     _calibrate(root)
     _logged_phase(root, ["77"])
@@ -970,7 +991,7 @@ def test_advance_without_squeue_fails_naming_it_instead_of_stopping_on_a_missing
     assert "squeue is not on PATH" in result.stderr and not (root / "advance" / "STOPPED").exists()
 
 
-def test_advance_follow_up_writes_stopped_with_the_failing_command(cluster_with_venv, tmp_path):
+def test_advance_follow_up_writes_stopped_with_the_failing_command(cluster_with_venv, launchable, tmp_path):
     root = tmp_path / "root"
     _calibrate(root)
     _logged_phase(root, ["77"])

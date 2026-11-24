@@ -4,7 +4,7 @@ import json
 import subprocess
 
 from experiments import verdicts
-from experiments.release import advance, analyze, collect, sweep
+from experiments.release import advance, analyze, collect, gates, sweep
 from experiments.release.arms import TUNED_ROLES
 from tests.release_fixtures import planted_optimum, planted_result, write_run
 
@@ -122,11 +122,13 @@ def test_small_then_medium_ladder_in_one_root_gates_each_variant(tmp_path, monke
 
     summaries = {stage: (collect.collect(stage, tmp_path) / "summary.md").read_text() for stage in ("2", "3")}
     for stage, summary in summaries.items():
-        gates = _gates(summary)
-        assert sorted(gates) == ["2.1", "2.2", "2.3", "2.4", "2.5"]
-        assert gates.pop("2.1") == "MISSING" and "MISSING" not in gates.values(), (stage, gates)    # 2.1: step pending
+        statuses = _gates(summary)
+        assert sorted(statuses) == ["2.1", "2.2", "2.3", "2.4", "2.5"]
+        assert statuses.pop("2.1") == "MISSING" and "MISSING" not in statuses.values(), (stage, statuses)    # step pending
         variant = {"2": "small", "3": "medium"}[stage]
-        assert collect._regret_gate([row for row in rows if sweep.in_variant(variant, row)])[0] != "MISSING"
+        regret = [item.status for item in gates.verdicts_of(variant, [row for row in rows if sweep.in_variant(variant, row)],
+                                                              tmp_path)["2.1"].components if item.name.endswith("regret")]
+        assert regret and "MISSING" not in regret
         assert "## Failed runs" not in summary
     assert f"tok{tokens['small']}" in summaries["2"] and f"tok{tokens['medium']}" not in summaries["2"]    # diverged runs
     assert f"tok{tokens['medium']}" in summaries["3"] and f"tok{tokens['small']}" not in summaries["3"]

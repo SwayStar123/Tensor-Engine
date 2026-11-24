@@ -620,16 +620,16 @@ def drift_difference(reference, engine, axis, look):
 
 def regret_bound(carried, rivals, level):
     """A one-sided (1 − ``level``) upper bound on the regret of the carried lr c (``carried``: {seed: loss}) against the
-    ``rivals`` g ({lr: {seed: loss}}, the same seeds; a diverged run inf): the largest paired t bound on
-    E[L(c) − L(g) | g finished], each over the seeds where g finished (c finished on every seed, else inf). Valid with
-    no split over the rivals: the regret exceeds it only if the bound of the g attaining it does (intersection-union).
-    c is its own rival, so the bound is ≥ 0; a rival with fewer than 2 finished seeds leaves it inf (no pass)."""
+    ``rivals`` g ({lr: {seed: loss}}, the same seeds; a diverged run inf): inf if c diverged on any seed (checked first,
+    with or without rivals); else the largest paired t bound on E[L(c) − L(g) | c and g finish], each over the seeds
+    where both finished. Valid with no split over the rivals: the regret exceeds it only if the bound of the g attaining
+    it does (intersection-union). c is its own rival, so the bound is ≥ 0; a rival finishing with c on fewer than 2
+    seeds leaves it inf (no pass). c's divergence rate is bounded separately (`divergence_bound`)."""
+    if not all(math.isfinite(loss) for loss in carried.values()):    # c diverged, whatever the rivals
+        return math.inf
     bound = 0.0
     for losses in rivals.values():
-        d = differences(carried, losses)
-        if any(x == math.inf or math.isnan(x) for x in d):    # c diverged
-            return math.inf
-        joint = [x for x in d if math.isfinite(x)]    # −inf: only g diverged
+        joint = [x for x in differences(carried, losses) if math.isfinite(x)]    # −inf: g diverged
         if len(joint) < 2:
             return math.inf
         bound = max(bound, interval(joint, level)[1])

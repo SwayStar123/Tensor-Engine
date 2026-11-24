@@ -4,14 +4,13 @@ from __future__ import annotations
 
 import argparse
 import json
-import shlex
 import sys
 from dataclasses import dataclass
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
 from experiments import verdicts
-from . import analyze, sweep
+from . import gates, sweep
 from .arms import TUNED_ROLES
 
 
@@ -40,7 +39,6 @@ TAIL = (
 )
 
 
-STAGE_SCRIPT = {"small": "stage2.sh", "medium": "stage3.sh"}
 
 
 def load_rows(root: Path) -> list[dict]:
@@ -87,23 +85,6 @@ def expected(due: Due, variant: str, root: Path) -> list[dict]:
         look = int(due.key.removeprefix("kappa-"))
         return [config for config in rows if config["seed"] in sweep.kappa_seeds(look)]
     return rows
-
-
-def unaccepted_counts(root: Path, variant: str):
-    """The stop reason while ``root/ACCEPT_SEEDS`` does not hold exactly the derived seed counts, else None: the target
-    phase's runs and budget follow them, and they can be large."""
-    designs = sweep.seed_designs(variant, root / "runs")
-    wanted = "".join(f"{arch} {design['seeds']}\n" for arch, design in designs.items())
-    path = root / "ACCEPT_SEEDS"
-    if path.exists() and path.read_text().split() == wanted.split():
-        return None
-    accept = f"printf '{wanted}' > {shlex.quote(str(path))}".replace("\n", "\\n")
-    designs = "; ".join(analyze.design_line(arch, design, variant)
-                        for arch, design in designs.items())
-    return (
-        f"target: the derived paired seed counts set its runs and the budget and need your approval ({designs}): accept them "
-        f"with: {accept}, then rerun {STAGE_SCRIPT[variant]} --retry"
-    )
 
 
 def phases(variant: str, rows: list[dict]):
@@ -170,7 +151,7 @@ def decide(root: Path, variant: str, active_jobs=(), retry=False) -> tuple[str, 
                     f"{due.key}: missing run {missing[0]} after submitted arrays ended (fix the cause, then advance.sh --retry)",
                     [],
                 )
-        if due.key == "target" and (unaccepted := unaccepted_counts(root, variant)):
+        if due.key == "target" and (unaccepted := gates.seed_acceptance(root, variant)):
             return "failed", due, unaccepted, []
         return "submit", due, f"{due.key}: {len(missing)} runs due", []
     return "complete", None, "all phases complete", []

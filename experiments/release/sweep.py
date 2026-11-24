@@ -1035,8 +1035,7 @@ def main(argv=None):
     calibration_path, calibration = _calibration()
     for stage in a.stage:
         configs = generate(a.variant, stage, a.phase, a.results or root / "runs")
-        if refusal := next(filter(None, (gates.run_refusal(c, root) for c in configs if c["stage"] in gates.GATED_STAGES)),
-                           None):
+        if refusal := next(filter(None, (gates.authorize(c, root) for c in configs)), None):
             sys.exit(f"no {stage} {a.phase} task list: {refusal}")
         for c in configs:
             calibrated = calibration is not None and c["stage"] in CALIBRATED_STAGES
