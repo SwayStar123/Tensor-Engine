@@ -1,0 +1,15 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+testpaths: tests
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [71 items]
+
+......................................................................x  [100%]--write-file-times: written, expected failures: ['tests/test_behaviour_dump_execution.py::test_execution_behaviour_matches_golden']
+
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 0
+================== 70 passed, 1 xfailed in 156.16s (0:02:36) ===================
