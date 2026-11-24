@@ -994,22 +994,27 @@ def test_registered_predictions_are_current_and_no_variant_is_refused():
             assert untested == (not drift["width"]["update"]) and untested == (drift["width"]["interval"] is None)
 
 
-def test_none_needs_every_sign_read_past_its_hard_uses_crossover_at_the_runs_shape():
+def test_a_sign_stepped_arm_has_no_none_and_its_plateau_is_read_at_the_runs_shape():
     """`predictions.plateau` enumerates the stepped sign reads from the graph, not from the trace's crossovers: traced at
     one use per step (no crossover recorded, P_eff = 1) both reads (fans 32, 64) are listed and past the slope onset
-    5 (pi / 2 - 1); run at 200 times the trace's tokens (T = 200, onset 5 (100 pi - 1) = 1566) both are off it and
-    "none" becomes "undetermined" with no slope interval. Uses that are not per traced token are refused."""
-    from tensor_engine import ADAM, derive_for
+    5 (pi / 2 - 1); run at 200 times the trace's tokens (T = 200, onset 5 (100 pi - 1) = 1566) both are off it. A
+    "none" is "undetermined", with no slope interval, for any sign-stepped arm, on its plateau too (P_eff does not fix
+    the optimum's drift); it stands for an arm with no sign read (SGD), and a "falls" is kept. Uses that are not per
+    traced token are refused."""
+    from tensor_engine import ADAM, SGD, derive_for
     from tensor_engine.claims import SIGN_UPDATE_COHERENCE
     from tests.test_finite_width import head
     none = {"direction": "none", "interval": ["0", "0"], "update": {}, "init": {}, "factors": {}}
+    undetermined = {**none, "direction": "undetermined", "interval": None}
     d = derive_for(head(base_uses=1), ADAM)
     assert not [c for cs in d.crossovers.values() for c in cs if c.claim == SIGN_UPDATE_COHERENCE.name]
     at_trace, at_run = (predictions.plateau(d, ADAM, "width", scale, 1) for scale in (1, 200))
     assert at_trace == {"off": [], "of": 2, "fans": [32, 64], "onsets": [pytest.approx(5 * (math.pi / 2 - 1))] * 2}
     assert at_run["off"] == ["W1", "head"] and at_run["onsets"][0] == pytest.approx(5 * (100 * math.pi - 1))
-    assert predictions._undetermined(none, at_trace) == none
-    assert predictions._undetermined(none, at_run) == {**none, "direction": "undetermined", "interval": None}
+    assert predictions._undetermined(none, at_trace) == predictions._undetermined(none, at_run) == undetermined
+    unsigned = predictions.plateau(derive_for(head(base_uses=1), SGD), SGD, "width", 200, 1)
+    assert unsigned == {"off": [], "of": 0, "fans": None, "onsets": None}
+    assert predictions._undetermined(none, unsigned) == none
     falls = {**none, "direction": "falls", "interval": ["-1", "0"]}
     assert predictions._undetermined(falls, at_run) == falls
     with pytest.raises(ValueError, match="not per token"):

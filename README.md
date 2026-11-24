@@ -422,8 +422,9 @@ numerical steps are in `MinWidth.approximations`. Factor 2, delta 0.25:
 
 A sign or first-step Adam step's action has two terms whose energies are equal at the fan-in h (πP_eff/2 − 1 in the
 sign limit, where the action's slope is 3/4), P_eff the effective position count it reads (`effective_positions`:
-token collisions, a declared value, init kernels, a Gaussian law). Its lr exponent holds within a tolerance from that
-tolerance's onset (P300 (14), `SignAction.onsets`). Predictions cover lookup reads (the collision count, only where
+token collisions, a declared value, init kernels, a Gaussian law). Step one's action follows the derived lr exponent
+within a tolerance from that tolerance's onset (P300 (14), `SignAction.onsets`). P_eff and h do not determine the width
+drift of the loss-optimal lr: a frozen-feature pair on its plateau drifts −0.27 / −0.17 octaves per doubling. Predictions cover lookup reads (the collision count, only where
 the read's input is an odd position-wise map of one token lookup, at the id count and T it was computed for) and reads
 given a caller-supplied input law; every other sign read (no law declared or derived for it, mixed inputs, a
 parameter with several uses) and every axis along which P_eff is not fixed has an undetermined step-one crossover.
@@ -431,7 +432,7 @@ parameter with several uses) and every axis along which P_eff is not fixed has a
 prediction (side of h, lr drift, delivered step, onsets; intervals for a bracketed P_eff) or why it is undetermined
 (an uncertified estimate of P_eff, such as one kernel draw or the Poissonized collision count, decides nothing and is
 shown as advisory);
-`finite_width.declare` reads step one's crossovers at that P_eff. Neither changes a rule.
+`finite_width.declare` reads step one's crossovers at that P_eff. Neither changes a rule or predicts an optimum.
 
 ## Ablation-transfer demos (pending)
 

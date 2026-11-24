@@ -11,8 +11,8 @@ shape the runs train at.
 Per architecture, at its proxy config: the engine's `Rule`s (MultiplierFree gauge), and the effective init and update
 entry exponents of the Engine, SP and μP arms along width (`Derivation.params`, `arms.ordinary_scales`). An arm's
 update mismatch δ_p (its exponent minus the engine's, per trained parameter) predicts the drift of its base-lr optimum
-(`drift`; the Engine's against itself: "none"), and "none" only where every stepped sign read is on its plateau past its
-hard-uses crossover at the run's shape (`plateau`), else "undetermined". Per pair (dense → a hybrid): the engine's rule
+(`drift`; the Engine's against itself: "none"); an arm with sign-stepped reads gets "undetermined" in place of "none"
+(no width drift of the optimum is derived for one, on or off its crossover's plateau, `plateau` reported). Per pair (dense → a hybrid): the engine's rule
 diff A → B by structural role, and the rules of the roles one side lacks.
 """
 from __future__ import annotations
@@ -135,7 +135,8 @@ def _variant(cfg, run):
         "rules": {name: {c: None if getattr(rule, c) is None else str(getattr(rule, c)) for c in COEFFICIENTS}
                   for name, rule in sorted(rules.items())},
         "factors": {name: str(factor) for name, factor in sorted(derivation.factors.items())},
-        "drift": {arm: {axis: _undetermined(drift(engine, scales, axis, _factors(derivation, axis)), plateaus[axis]) for axis in axes}
+        "drift": {arm: {axis: _undetermined(drift(engine, scales, axis, _factors(derivation, axis)), plateaus[axis])
+                        for axis in axes}
                   for arm, scales in {"engine": engine, **baselines}.items()},
         "plateau": plateaus,
     }
@@ -148,9 +149,11 @@ def _factors(derivation, axis):
 
 
 def _undetermined(found, plateaus):
-    """``found`` (`drift`) with a "none" direction made "undetermined", and no slope interval, where a stepped sign read
-    is off its plateau (`plateau`): its drift is not derived, so nothing reads as zero or within τ."""
-    if found["direction"] != "none" or not plateaus["off"]:
+    """``found`` (`drift`) with a "none" direction made "undetermined", and no slope interval, where the arm steps a
+    sign read (`plateau`'s "of"), on or off its plateau: P_eff and the meeting fan do not fix the optimum's drift (an
+    engine-rendered toy on its plateau drifts -0.27 / -0.17 per doubling, round 2's referee), so nothing reads as zero
+    or within τ. The plateau stays a reported necessary condition."""
+    if found["direction"] != "none" or not plateaus["of"]:
         return found
     return {**found, "direction": "undetermined", "interval": None}
 
@@ -246,8 +249,8 @@ def render(data):
                 lines.append(f"| {variant} | {stated} | {ARM_NAMES[arm]} | {axis} | {found['direction']} | "
                              f"{_interval(found)} | {', '.join(f'`{p}` {d}' for p, d in found['update'].items())} | "
                              f"{', '.join(f'`{t}` {e}' for t, e in found['factors'].items())} |")
-    lines += ["", "Hard-uses crossovers at the run's shape (`plateau`; \"none\" needs every stepped sign read on its "
-              "plateau):", ""]
+    lines += ["", "Hard-uses crossovers at the run's shape (`plateau`; a necessary condition for any width-drift "
+              "prediction, not a sufficient one: a sign-stepped arm's \"none\" is undetermined):", ""]
     for variant, dump in data["variants"].items():
         for axis, found in dump.get("plateau", {}).items():
             lines.append(f"- {variant}, {axis}: {len(found['off'])} of {found['of']} stepped sign reads off their "
