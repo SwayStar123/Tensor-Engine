@@ -183,6 +183,8 @@ def test_the_ratio_estimate_refuses_what_it_reads_and_nothing_it_does_not(monkey
         return replica, c
     monkeypatch.setattr(kappa, "_seed_row", far)
     assert isinstance(kappa.estimate(_TINY, _TINY, "g", "h", ADAM, **settings), kappa.Estimate)
+
+
 def test_an_unrecorded_pass_keeping_its_logits_frees_every_other_value_and_changes_none(monkeypatch):
     """A pass with ``keep`` (as `kappa._Line`'s): kept logits equal to the bit, every other value's arrays freed (its
     noise resolved, so no consumer's closure holds it), a gradient refusal of a released value recorded as a message;
