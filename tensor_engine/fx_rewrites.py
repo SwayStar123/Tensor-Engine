@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import functools
 import operator
+from fractions import Fraction
 from typing import Any, Callable, Mapping
 
 import torch
@@ -14,7 +15,7 @@ import torch.nn.functional as F
 
 from .activations import ACTIVATIONS, resolve, traced_formulas
 from .errors import FrontendError
-from .fx_ops import IN_PLACE_OPERATORS, node_argument, op_key, overwritten
+from .fx_ops import ARITHMETIC, IN_PLACE_OPERATORS, node_argument, op_key, overwritten
 
 
 class AugmentedProxy(fx.Proxy):
@@ -64,10 +65,116 @@ def stacks_as_cat(gm: fx.GraphModule) -> fx.GraphModule:
     return gm
 
 
+SPLITS = {"split": 2, "chunk": 2, "tensor_split": 2, "unbind": 1}      # the position of each one's dim argument
+
+
+def parameter_splits_as_indexing(gm: fx.GraphModule, record: Mapping[str, Any]) -> bool:
+    """Rewrite each piece ``w.split(...)[k]`` (``chunk``, ``tensor_split``, ``unbind``) of a parameter value
+    (`_parameter_value`) to the identical indexing view ``w[..., start:stop]`` (``w[..., k]``), its bounds
+    the traced fractions of ``w``'s extent: the builder reads a parameter view by indexing. A split read other than by
+    its pieces is left for the builder to refuse. Returns whether it rewrote."""
+    rewritten = False
+    for node in list(gm.graph.nodes):
+        if op_key(node) not in SPLITS or any(op_key(user) != "getitem" or not isinstance(user.args[1], int)
+                                             for user in node.users):
+            continue
+        source = node.args[0] if node.args else None
+        if not _parameter_value(gm, source):
+            continue
+        rank = record[source.name].ndim
+        dim = node_argument(node, "dim", SPLITS[op_key(node)], 0) % rank
+        extent = record[source.name].shape[dim]
+        pieces = record[node.name]
+        for user in list(node.users):
+            k = user.args[1] % len(pieces)
+            with gm.graph.inserting_before(user):
+                if op_key(node) == "unbind":
+                    selector = k
+                else:
+                    start = sum(piece.shape[dim] for piece in pieces[:k])
+                    selector = slice(*(_fraction_of(gm, source, dim, Fraction(at, extent))
+                                       for at in (start, start + pieces[k].shape[dim])))
+            user.args = (source, (*(slice(None),) * dim, selector))
+        gm.graph.erase_node(node)
+        rewritten = True
+    if rewritten:
+        gm.recompile()
+    return rewritten
+
+
+def parameter_repeats_as_broadcast(gm: fx.GraphModule, record: Mapping[str, Any]) -> bool:
+    """Rewrite ``x <op> w.repeat_interleave(k, dim)`` for an elementwise ``op`` and a parameter value ``w``
+    (`_parameter_value`: each entry tied over k coordinates) to the identical broadcast over groups
+    ``(x.reshape(..., -1, k, ...) <op> w.unsqueeze(dim + 1)).reshape(x.shape)``. Any other read of it is refused.
+    Returns whether it rewrote."""
+    rewritten = False
+    for node in list(gm.graph.nodes):
+        if op_key(node) != "repeat_interleave" or not node.args or not _parameter_value(gm, node.args[0]):
+            continue
+        source, repeats = node.args[0], node_argument(node, "repeats", 1)
+        rank = record[source.name].ndim
+        dim = node_argument(node, "dim", 2)
+        if not isinstance(repeats, int) or node.kwargs.keys() - {"repeats", "dim"} or dim is None and rank != 1:
+            raise FrontendError(f"{node.name}: repeat_interleave of a parameter is lowered for an integer count along "
+                                "one named dim (or of a vector)")
+        dim = (dim or 0) % rank
+        for user in list(node.users):
+            others = [arg for arg in user.args if arg is not node]
+            if op_key(user) not in ARITHMETIC or user.kwargs or len(user.args) != 2 or len(others) != 1 \
+                    or not isinstance(others[0], fx.Node):
+                raise FrontendError(f"{node.name}: repeat_interleave of a parameter (each entry tied over {repeats} "
+                                    f"coordinates) is lowered only as an operand of elementwise arithmetic with a "
+                                    f"tensor, not read by {user.name}")
+            x = others[0]
+            shape = record[x.name].shape
+            axis = len(shape) - rank + dim
+            if record[user.name].shape != shape or axis < 0 or shape[axis] != record[node.name].shape[dim]:
+                raise FrontendError(f"{user.name}: repeat_interleave of a parameter is lowered only against a tensor "
+                                    "of the result's shape")
+            with gm.graph.inserting_before(user):
+                extents = gm.graph.call_function(getattr, (x, "shape"))
+                sizes = [gm.graph.call_function(operator.getitem, (extents, k)) for k in range(len(shape))]
+                grouped = gm.graph.call_method("reshape", (x, *sizes[:axis], -1, repeats, *sizes[axis + 1:]))
+                tied = gm.graph.call_method("unsqueeze", (source, dim + 1))
+                joined = gm.graph.create_node(user.op, user.target, tuple(
+                    grouped if arg is x else tied for arg in user.args))
+                flat = gm.graph.call_method("reshape", (joined, *sizes))
+            _computed_by(user, flat)
+        gm.graph.erase_node(node)
+        rewritten = True
+    if rewritten:
+        gm.recompile()
+    return rewritten
+
+
+def _parameter_value(gm: fx.GraphModule, node) -> bool:
+    """Whether ``node`` is computed from parameters and no input of the module (a parameter or a view of one)."""
+    parameters = dict(gm.named_parameters(remove_duplicate=False))
+    pending, seen = [node], set()
+    while pending:
+        current = pending.pop()
+        if not isinstance(current, fx.Node) or current in seen:
+            continue
+        if current.op == "placeholder":
+            return False
+        seen.add(current)
+        pending += current.all_input_nodes
+    return any(n.op == "get_attr" and n.target in parameters for n in seen)
+
+
+def _fraction_of(gm: fx.GraphModule, source: fx.Node, dim: int, fraction: Fraction) -> fx.Node | None:
+    """``fraction`` of ``source``'s extent along ``dim`` as nodes (None: an open end, none or all of it)."""
+    if fraction in (0, 1):
+        return None
+    length = gm.graph.call_function(operator.getitem, (gm.graph.call_function(getattr, (source, "shape")), dim))
+    scaled = length if fraction.numerator == 1 else gm.graph.call_function(operator.mul, (length, fraction.numerator))
+    return gm.graph.call_function(operator.floordiv, (scaled, fraction.denominator))
+
+
 def einsum_plan(name: str, equation: str, count: int) -> tuple | None:
-    """How ``torch.einsum(equation)`` of ``count`` operands is a batched matmul: each operand's permutation (batch
-    labels, then its free labels, the one contracted label inner) and the output's; None for two operands with no
-    contracted label (an outer product, read by `frontend._product_factors`)."""
+    """How ``torch.einsum(equation)`` of ``count`` operands is a batched matmul: the operands in matmul order, each
+    one's permutation (batch labels, then its free labels, the one contracted label inner) and the output's; None for
+    two operands with no contracted label (an outer product, read by `frontend._product_factors`)."""
     equation = equation.replace(" ", "")
     if "->" not in equation or "." in equation:
         raise FrontendError(f"{name}: einsum {equation!r} needs an explicit output and no ellipsis")
@@ -84,21 +191,22 @@ def einsum_plan(name: str, equation: str, count: int) -> tuple | None:
         raise FrontendError(f"{name}: einsum {equation!r} sums label {alone[0]!r} of one operand alone (a reduction, "
                             "not a contraction); write the sum")
     if count == 1:
-        return ((tuple(terms[0].index(label) for label in output),), None)
-    a, b = terms
-    contracted = [label for label in a if label in b and label not in output]
-    if not contracted:
+        return (0,), ((tuple(terms[0].index(label) for label in output),), None)
+    if not [label for label in terms[0] if label in terms[1] and label not in output]:
         return None
-    batch = [label for label in a if label in b and label in output]
-    left, right = [label for label in a if label not in b], [label for label in b if label not in a]
-    if len(contracted) > 1 or len(right) != 1 or not left or len(left) > 1 and batch:
-        raise FrontendError(f"{name}: einsum {equation!r} is lowered to one matmul: one contracted label, one free "
-                            "label of the second operand and free labels of the first (several only without batch "
-                            "labels); merge or add labels with a reshape first")
-    result = batch + left + right
-    return ((tuple(a.index(label) for label in batch + left + contracted),
-             tuple(b.index(label) for label in batch + contracted + right)),
-            tuple(result.index(label) for label in output))
+    for first in (0, 1):            # either operand's free labels, then one free label of the other
+        a, b = terms[first], terms[1 - first]
+        contracted = [label for label in a if label in b and label not in output]
+        batch = [label for label in a if label in b and label in output]
+        left, right = [label for label in a if label not in b], [label for label in b if label not in a]
+        if len(contracted) == 1 and len(right) == 1 and left and (len(left) == 1 or not batch):
+            result = batch + left + right
+            return (first, 1 - first), ((tuple(a.index(label) for label in batch + left + contracted),
+                                         tuple(b.index(label) for label in batch + contracted + right)),
+                                        tuple(result.index(label) for label in output))
+    raise FrontendError(f"{name}: einsum {equation!r} is lowered to one matmul: one contracted label, one free label "
+                        "of one operand and free labels of the other (several only without batch labels); merge or "
+                        "add labels with a reshape first")
 
 
 def einsums_as_matmul(gm: fx.GraphModule, inputs: tuple = ()) -> fx.GraphModule:
@@ -130,13 +238,17 @@ def einsums_as_matmul(gm: fx.GraphModule, inputs: tuple = ()) -> fx.GraphModule:
         operands = node.args[1:]
         return list(operands[0]) if len(operands) == 1 and isinstance(operands[0], (tuple, list)) else list(operands)
 
-    plans = {}
-    for node in gm.graph.nodes:
+    plans, steps = {}, {}
+    for node in list(gm.graph.nodes):
         if node.op != "call_function" or node.target is not torch.einsum:
             continue
         if node.kwargs or not isinstance(node.args[0], str):
             raise FrontendError(f"{node.name}: einsum needs a literal equation and no keyword arguments")
-        plan = einsum_plan(node.name, node.args[0], len(operands_of(node)))
+        steps |= _pairwise_einsums(gm, node, operands_of(node))
+    for node in list(gm.graph.nodes):
+        if node.op != "call_function" or node.target is not torch.einsum:
+            continue
+        plan = einsum_plan(steps.get(node, node.name), node.args[0], len(operands_of(node)))
         if plan is not None:
             plans[node] = plan
     if not plans:
@@ -144,8 +256,8 @@ def einsums_as_matmul(gm: fx.GraphModule, inputs: tuple = ()) -> fx.GraphModule:
     if inputs and any(shape(operand) is None for node in plans if len(operands_of(node)) == 2
                       for operand in operands_of(node)):
         _fake_shapes(gm, inputs)
-    for node, (orders, output) in plans.items():
-        operands = operands_of(node)
+    for node, (sequence, (orders, output)) in plans.items():
+        operands = [operands_of(node)[k] for k in sequence]
         created = []
         with gm.graph.inserting_before(node):
             parts = [permuted(operand, order, created) for operand, order in zip(operands, orders)]
@@ -169,6 +281,34 @@ def einsums_as_matmul(gm: fx.GraphModule, inputs: tuple = ()) -> fx.GraphModule:
     return gm
 
 
+def _pairwise_einsums(gm: fx.GraphModule, node: fx.Node, operands: list) -> dict[fx.Node, str]:
+    """Rewrite an einsum of more than two operands to its left-to-right chain of two-operand einsums (the same function:
+    each step sums the labels no later operand or the output has), ``node`` the last; each step's name for messages."""
+    equation = node.args[0].replace(" ", "")
+    if len(operands) < 3 or "->" not in equation:
+        return {}
+    inputs, output = equation.split("->")
+    terms = inputs.split(",")
+    if len(terms) != len(operands):
+        return {}
+    names, term, value = {}, terms[0], operands[0]
+    for k in range(1, len(terms)):
+        later = "".join(terms[k + 1:]) + output
+        joined = output if k == len(terms) - 1 else "".join(
+            dict.fromkeys(label for label in term + terms[k] if label in later))
+        step = f"{term},{terms[k]}->{joined}"
+        if k == len(terms) - 1:
+            node.args = (step, value, operands[k])
+            step_node = node
+        else:
+            with gm.graph.inserting_before(node):
+                step_node = gm.graph.call_function(torch.einsum, (step, value, operands[k]))
+            step_node.meta = {key: v for key, v in node.meta.items() if key not in ("val", "example_value")}
+        names[step_node] = f"{node.name} (step {k} of {equation!r})"
+        term, value = joined, step_node
+    return names
+
+
 def _fake_shapes(gm: fx.GraphModule, inputs: tuple) -> None:
     """Every node's ``meta["val"]``, from a run on fake tensors with symbolic sizes (data-dependent ones unbacked): no
     parameter, buffer or random state changes."""
@@ -188,6 +328,19 @@ def _computed_by(node: fx.Node, new: fx.Node) -> None:
     node.op, node.target = new.op, new.target
     node.args, node.kwargs = new.args, new.kwargs
     node.graph.erase_node(new)
+
+
+# torch's spelling of a functional (what torch.export records inside nn.RMSNorm) -> the functional the builder reads
+FUNCTIONAL_SPELLINGS = {torch.rms_norm: F.rms_norm}
+
+
+def canonical_functionals(gm: fx.GraphModule) -> None:
+    """Rewrite a call of a functional's torch spelling (`FUNCTIONAL_SPELLINGS`) to the identical functional."""
+    calls = [node for node in gm.graph.nodes if node.op == "call_function" and node.target in FUNCTIONAL_SPELLINGS]
+    for node in calls:
+        node.target = FUNCTIONAL_SPELLINGS[node.target]
+    if calls:
+        gm.recompile()
 
 
 def canonical_addmm(gm: fx.GraphModule) -> None:

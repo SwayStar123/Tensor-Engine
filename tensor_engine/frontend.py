@@ -79,8 +79,9 @@ from .exponents import ONE, Envelope, Mono
 from .fused_reference import op_roles, operand_role, usable_roles
 from .fx_ops import (ACTIVATION_FUNCTIONS, ACTIVATION_METHODS, ARITHMETIC, IDENTITY_METHODS, SUBTRACTIONS, VALUE_FREE,
                      Written, identity_root, node_argument, op_key, overwritten, size_read, storages)
-from .fx_rewrites import (AugmentedProxy, canonical_activations, canonical_addmm, einsums_as_matmul,
-                          out_of_place_augmented, parameter_matmuls_as_linear, stacks_as_cat)
+from .fx_rewrites import (AugmentedProxy, canonical_activations, canonical_addmm, canonical_functionals,
+                          einsums_as_matmul, out_of_place_augmented, parameter_matmuls_as_linear,
+                          parameter_repeats_as_broadcast, parameter_splits_as_indexing, stacks_as_cat)
 from .graph import DENSE, ONE_HOT, POSITION_INDEX, Count, Dim, Graph, Op, Param, Reduction, Tensor, count_value
 from .init_law import InitLaw, base_law, matrices, orthogonal_, plan_stated, rms, stated, uniform_
 from .norm_ball import NormBall
@@ -1918,6 +1919,7 @@ def _canonical_trace(model: nn.Module, inputs: tuple, use_export: bool) -> tuple
     """``model``'s FX graph in the frontend's canonical forms, and its recorded values (`_record`)."""
     gm = _symbolic_trace(model, inputs, use_export=use_export)
     _refold_convolutions(gm, model)
+    canonical_functionals(gm)
     canonical_addmm(gm)
     parameter_matmuls_as_linear(gm)
     canonical_activations(gm)
@@ -1928,7 +1930,8 @@ def _canonical_trace(model: nn.Module, inputs: tuple, use_export: bool) -> tuple
             if any(type(amount) is bool for amount in amounts):
                 raise FrontendError(f"{node.name}: F.pad requires integer padding")
     record = _record(gm, inputs)
-    for canonical in (out_of_place_augmented, canonical_routes, _canonical_rms_norms):
+    for canonical in (out_of_place_augmented, canonical_routes, _canonical_rms_norms, parameter_splits_as_indexing,
+                      parameter_repeats_as_broadcast):
         if canonical(gm, record):
             record = _record(gm, inputs)
     return gm, record
@@ -3135,7 +3138,10 @@ class _Builder:
         """The engine dim for an axis with these sizes in each build (base first)."""
         if sizes in self.dims:
             return self.dims[sizes]
-        exps = self.exponents(sizes)
+        try:
+            exps = self.exponents(sizes)
+        except FrontendError as error:
+            raise FrontendError(f"{error}{self.split_blocks(sizes)}") from error
         stem = f"n{sizes[0]}" if exps else f"f{sizes[0]}"
         name, i = stem, 1
         while name in self.g.dims:
@@ -3145,6 +3151,31 @@ class _Builder:
         self.dims[sizes] = d
         self.traced.base_sizes[name] = sizes[0]
         return d
+
+    def split_blocks(self, sizes: tuple[int, ...]) -> str:
+        """Why an axis of the current node with these ``sizes`` is refused where every read of it splits it into blocks
+        (a fused projection's rows): which block is no power law, else that the blocks need a dim of their sum."""
+        if self.current_node not in self.groups:
+            return ""
+        node = self.groups[self.current_node][0]
+        users = list(node.users)
+        if not users or any(op_key(user) not in {"split", "chunk", "tensor_split"} for user in users):
+            return ""
+        # each build's block sizes along an axis of ``sizes`` its pieces tile
+        blocks = {tuple(tuple(piece.shape[k] for piece in r[user.name]) for r in self.records)
+                  for user in users for k in range(len(self.shapes(node)[0])) if self.sizes(node, k) == sizes}
+        blocks = {b for b in blocks if len(b[0]) > 1 and tuple(map(sum, b)) == sizes}
+        if len(blocks) != 1:
+            return ""
+        blocks = list(zip(*blocks.pop()))
+        for k, block in enumerate(blocks):
+            try:
+                self.exponents(block)
+            except FrontendError:
+                return f"; it is read split into blocks {blocks}, and block {k} is no power law either"
+        return (f"; it is read split into blocks {blocks}, each a power law: rows in blocks of different growth (a "
+                "fused projection) need a dim of their sum, which the engine does not have (one module per block "
+                "traces)")
 
     def factor(self, *values: float) -> Mono:
         return Mono.from_dict(self.exponents(values))
@@ -5184,6 +5215,8 @@ class _Builder:
                 x = self.feature_input(n1.args[0])
             if not isinstance(weight, Value) or weight.kind != "param":
                 raise FrontendError(f"{n1.name}: F.linear weight must be a parameter")
+            if x.axes and x.axes[-1].role == "pos":
+                raise FrontendError(TOKEN_MIXING.format(f"{n1.name}: F.linear over a position axis"))
             if not x.axes or x.axes[-1].role != "feat":
                 raise FrontendError(f"{n1.name}: F.linear requires a trailing feature axis")
             out = self.dim(*self.sizes(n1, -1))
