@@ -8292,9 +8292,10 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
                 ux = gx if summed and reads_of[i] is None else uxs[i]
                 if ux is not None:
                     elsewhere[t].extend([ux + gain for gain in branch[(id(op), i)]] if summed else [ux])
-                if not positions[t] and not summed:     # read at no position: only the unread gradient reaches it
+                # read at no position: only the unread gradient reaches it (none reaching it: liveness's, kept a bound)
+                if not positions[t] and not summed and ux is not None:
                     gx = ux     # its centered parts at most it
-                    cx_of = {a: None if cx is None or gx is None else mono_min([cx, gx]) for a, cx in cxs[i].items()}
+                    cx_of = {a: None if cx is None else mono_min([cx, gx]) for a, cx in cxs[i].items()}
             if gx is None or (id(op), i) in cut:   # none reaches it (e.g. a stopped one), or its cone's exits send it
                 continue
             gains, start = repeated.get((id(op), i), (None, None))

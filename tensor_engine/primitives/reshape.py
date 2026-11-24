@@ -182,7 +182,8 @@ class Reshape(Gather, Primitive):
 
     def read_positions(self, op, read):
         # one integer position on the position axis (1) removes that axis: the output's every read is that position
-        axis, index = op.attrs.get("position_index", (None, None))
+        selected = op.attrs.get("position_index")      # (axis, index), or a slice of every axis
+        axis, index = selected if isinstance(selected, tuple) and len(selected) == 2 else (None, None)
         if axis == 1 and isinstance(index, int) and not isinstance(index, bool):
             return [frozenset({index}) if read is None or read else frozenset()]
         return super().read_positions(op, read)
