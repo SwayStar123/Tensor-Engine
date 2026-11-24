@@ -102,7 +102,8 @@ from .counts import CountAnalysis, absolute, count_scale, layout_lead, position_
 from .graph import AVERAGED, Dim, Graph, Op, Param, Tensor, along_scale, total_size
 from .lp import Certificate as SolveCertificate
 from .lp import Polyhedron, SearchCertificate, SearchNode, highs_status
-from .lp import TOL, FeasibleRows, Row, adjusted, dot, exact_dual, farkas_support, infeasibility_witness, rational_point
+from .lp import (FeasibleRows, Row, adjusted, dot, exact_dual, farkas_support, infeasibility_witness, rational_point,
+                 recession)
 from .lp import verify as verify_certificate
 from .norm_ball import ball_effects, manifold_issues
 from .overdrive import overdrive_issues
@@ -2877,10 +2878,15 @@ def _lexicographic_solve(rows, variables: list[Var], order: list[Var], axis: str
         previous = i
         status = highs_status(model)
         if status == highspy.HighsModelStatus.kUnbounded:
+            try:
+                _, ray = recession(exact_rows, len(variables), fixed_indices, {i: Fraction(1)})
+            except ValueError as error:
+                raise _undecided(axis, v, "unbounded", error) from error
             raise Unbounded(f"{v} is unbounded: it does not affect any constrained tensor",
-                            _ray(model, variables), axis=axis)
+                            frozenset(u for u, d in zip(variables, ray) if d), axis=axis)
         if status != highspy.HighsModelStatus.kOptimal:
             name = model.modelStatusToString(status)
+            _certify_infeasible(exact_rows, len(variables), requested_pins, axis, v, name)
             if memo is not None:
                 memo[infeasible] = name
             raise _infeasible(constraint_set, rows, variables, pinned, axis, name)
@@ -2891,12 +2897,8 @@ def _lexicographic_solve(rows, variables: list[Var], order: list[Var], axis: str
                               np.maximum(-np.array(solved.row_dual), 0.0))
         except ValueError as error:
             raise CertificateValidationError(f"[{axis}] exact dual of stage {v}: {error}") from error
-        # fix the exact upper bound of a feasible dual (HiGHS's maximum within TOL; attained by the certified point
-        # when certifying) rather than a rounding of HiGHS's value, which can exceed the maximum
+        # fix the exact upper bound of a feasible dual, attained by the exact point after the loop
         value = sum(y * adjusted(exact_rows[r], fixed_indices) for r, y in dual.items())
-        if abs(float(value) - values[i]) > TOL * max(1.0, abs(values[i])):
-            raise CertificateValidationError(
-                f"[{axis}] exact dual of stage {v}: bound {value} != HiGHS maximum {values[i]}")
         solution[v] = value
         if certifying:
             steps.append((i, dual))
@@ -2906,13 +2908,15 @@ def _lexicographic_solve(rows, variables: list[Var], order: list[Var], axis: str
         model.changeColBounds(i, float(value), float(value))
     status = highs_status(model) if previous is None else None    # nothing was maximised (or all pinned)
     if status is not None and status != highspy.HighsModelStatus.kOptimal:
-        raise _infeasible(constraint_set, rows, variables, pinned, axis, model.modelStatusToString(status))
+        name = model.modelStatusToString(status)
+        _certify_infeasible(exact_rows, len(variables), requested_pins, axis, None, name)
+        raise _infeasible(constraint_set, rows, variables, pinned, axis, name)
+    try:        # every stage's bound is attained: an exact point of the rows at all of them
+        primal = rational_point(exact_rows, fixed_indices, model.getSolution().col_value)
+    except ValueError as error:
+        raise CertificateValidationError(f"[{axis}] the exact bounds are not attained: {error}") from error
     certificates = _solve_certificates.get()
     if certificates is not None:
-        try:
-            primal = rational_point(exact_rows, fixed_indices, model.getSolution().col_value)
-        except ValueError as error:
-            raise CertificateValidationError(f"[{axis}] certificate primal: {error}") from error
         requested_objectives = [index[v] for v in order if v not in pinned]
         certificate = SolveCertificate(
             label=str(axis),
@@ -2934,14 +2938,19 @@ def _lexicographic_solve(rows, variables: list[Var], order: list[Var], axis: str
     return solution
 
 
-def _ray(model: highspy.Highs, variables: list[Var]) -> frozenset:
-    """The variables moved by a direction along which the objective is unbounded (solved again without presolve, which
-    HiGHS needs to return a ray)."""
-    model.setOptionValue("presolve", "off")
-    model.run()
-    model.setOptionValue("presolve", "choose")
-    _, has_ray, ray = model.getPrimalRay()
-    return frozenset(v for v, x in zip(variables, ray) if abs(x) > 1e-9) if has_ray else frozenset()
+def _undecided(axis, v, status: str, error: Exception) -> CertificateValidationError:
+    """HiGHS's non-optimal status at stage ``v`` (None: the feasibility solve) that no exact certificate shows."""
+    stage = "the feasibility solve" if v is None else f"stage {v}"
+    return CertificateValidationError(f"[{axis}] {stage}: HiGHS reports {status}, but no exact certificate shows it "
+                                      f"({error}): the LP status is undecided")
+
+
+def _certify_infeasible(exact_rows: list[Row], n: int, pins: dict[int, Fraction], axis, v, status: str) -> None:
+    """Raise `_undecided` unless an exact Farkas witness shows the rows infeasible with the pins."""
+    try:
+        infeasibility_witness(exact_rows, n, pins)
+    except ValueError as error:
+        raise _undecided(axis, v, status, error) from error
 
 
 
