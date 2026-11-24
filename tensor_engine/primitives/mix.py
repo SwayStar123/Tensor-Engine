@@ -495,8 +495,8 @@ class Mix(Primitive):
                           n_targets=len(op.attrs.get("targets", ())))
 
     def predict(self, op, xs, ctx):
-        """Orthogonal terms (CLT): sqrt(n) w x; correlations across positions multiply. Terms that share a source
-        (streams that are copies) add coherently, up to sqrt(n) more."""
+        """Orthogonal terms (CLT): sqrt(n) w x; correlations across positions multiply. Operands correlated along the
+        summed dims (streams that are copies, up to sqrt(n) more) never reach it: `GraphModel.unpredicted` refuses."""
         (rw, pw), (rx, px) = xs
         return rw * rx * math.sqrt(ctx.numel(op.attrs["over"])) * ctx.factor(op), pw * px
 
