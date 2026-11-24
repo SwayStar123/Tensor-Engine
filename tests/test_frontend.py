@@ -8290,10 +8290,6 @@ def test_frontend_constructs_scalar_buffer_unsqueeze_layout_selection_compositio
             return y.reshape(2, -1, 2)
 
     inputs = (torch.randn(2, 5, 3),)
-    if unsqueeze and order == "after" and construct == "position_list":     # a slice off a token layout is a crop
-        with pytest.raises(FrontendError, match="getitem: position selection requires a canonical token layout"):
-            trace(Model, lambda _: inputs, (4, 8), {"x": "BTF"}, check=check)
-        return
     traced = trace(Model, lambda _: inputs, (4, 8), {"x": "BTF"}, check=check)
     model = Model(4)
     gm = _symbolic_trace(model, inputs)
@@ -8545,7 +8541,7 @@ def test_unequal_rank_virtual_broadcast_rejects(check, operation):
             return result.flatten(1, 2)
 
     inputs = (torch.randn(2, 3, 4), torch.randn(2, 3, 4))
-    with pytest.raises(FrontendError, match="(add|mul).*unequal-rank"):
+    with pytest.raises(FrontendError, match="(add|mul): the operands' batch axes do not align"):
         trace(Model, lambda _: inputs, (4, 8), {"x": "BTF", "y": "BTF"}, check=check)
 
 
