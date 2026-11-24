@@ -88,7 +88,7 @@ None.
 4. **VERIFIED inconsistency [L:98 vs L:299, L:387].** Intro: LARS trained "Alexnet-BN and Resnet-50 with B=32K without accuracy loss" [L:98]; the abstract says the same for ResNet-50 [L:84]. The paper's own results: AlexNet-BN at B=32K loses "~2.6%" [L:299], ResNet-50 loses 0.7% [L:387] (audit lars-9a-4, arXiv 1708.03888v3).
 5. **VERIFIED inconsistency [L:299 vs L:334, L:338].** "~2.6%" loss at B=32K versus 60.2 minus 57.8 = 2.4 in the table (the commented-out `\iffalse` table had 57.6 [L:553]).
 6. **DIFFERENT SETTINGS [L:96, L:132, L:151, L:322].** Not a clean inconsistency (different batches, LRs, averaging over the last 5 epochs [L:132]). The AlexNet baseline is "57.6% (for B=256)" [L:96], "58%" at B=512 [L:132], 58.8 [L:151], and 58.7 for LARS at B=512 [L:322].
-7. **VERIFIED inconsistency [L:390 vs L:404].** "the accuracy can be recovered completely by just training longer"; the table's longest run (200 epochs) gives 59.9 against the 60.2 baseline [L:404, L:334], with B=32K still ~0.3 lower.
+7. **VERIFIED inconsistency [L:390 vs L:404].** "the accuracy can be recovered completely by just training longer"; the table's longest run (200 epochs) gives 59.9 against the 60.2 baseline [L:404, L:334], with B=32K still ~0.3 lower. (audit lars-9a-7, arXiv 1708.03888v3)
 8. **VERIFIED notation overload [L:104, L:230-236, L:244].** $\lambda$ is the global LR in Section 2 [L:104], the local LR in Section 4 [L:230], and weight decay is $\beta$ here (but $\lambda$ in the LAMB paper); $\eta$ is the trust coefficient here and the LR in the LAMB paper.
 ### 9b. Discrepancies with our files
 
