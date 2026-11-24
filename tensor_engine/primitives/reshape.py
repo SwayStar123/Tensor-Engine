@@ -17,8 +17,8 @@ from ..lipschitz import UNIT_BOUND, Bound, OpBound, const, extent, feature_axes,
 from ..overlap import Carry, Role
 from ..physical_layout import PhysicalLayout, expanded, factors
 from ..rulelang import DX, G, X, Fail, If, Le, Var, claim, present
-from .base import (KEPT, MAPS, MOVES_COORDINATES, POSITION, POSITION_WISE, Dependence, PositionMap, Primitive, Sums,
-                   Tail, UnsupportedFirstStepError, own_first, passes, rescaled)
+from .base import (KEPT, MAPS, MOVES_COORDINATES, NORMALISED, POSITION, POSITION_WISE, Dependence, PositionMap,
+                   Primitive, Sums, Tail, UnsupportedFirstStepError, own_first, passes, rescaled)
 from .dependence import Gather
 
 OUTPUT_SIZE, INPUT_SIZE = Var("output_size"), Var("input_size")
@@ -303,6 +303,8 @@ class Reshape(Gather, Primitive):
         kept = super().entry_tail(op, tails)
         if kept is None:
             return None
+        if kept.law == NORMALISED:          # its groups' mean squares, kept where each group keeps its slices
+            return kept if all(d in op.output.dims and self.local_along(op, d, 0) is True for d in kept.over) else None
         if frozenset(x.dims) <= kept.along and _keeps_positions(op):
             return Tail(kept.law, frozenset(op.output.dims))
         return Tail(kept.law, frozenset(d for d in kept.along

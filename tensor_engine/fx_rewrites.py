@@ -1,7 +1,8 @@
 """Rewrites of a traced fx graph into the calls the frontend's builder reads, each computing what it replaces:
 augmented assignment out of place where no other node sees the write, ``torch.stack`` as ``torch.cat``, einsums as
 batched matmuls, a parameter matmul or ``addmm`` as ``F.linear``, a hand-written activation formula as its call, a
-pixel shuffle or non-overlapping fold as the reshape, permute and reshape it computes."""
+pixel shuffle or non-overlapping fold as the reshape, permute and reshape it computes, and elementwise maps as
+compositions of registered ones."""
 from __future__ import annotations
 
 import functools
@@ -508,3 +509,78 @@ def _computes(template, node, binding: dict) -> bool:
 def _formula_root(formula: Callable) -> fx.Node:
     """The node a formula's FX trace returns."""
     return next(node for node in fx.symbolic_trace(formula).graph.nodes if node.op == "output").args[0]
+
+
+CLAMPS = {"clamp": ("min", "max"), "clip": ("min", "max"), "clamp_min": ("min", None), "clamp_max": (None, "max"),
+          "hardtanh": ("min_val", "max_val")}
+HARDTANH_BOUNDS = (-1.0, 1.0)
+
+
+def canonical_maps(gm: fx.GraphModule) -> None:
+    """Rewrite elementwise maps to the identical composition of calls the builder reads: ``log_sigmoid(x)`` to
+    ``-softplus(-x)``, ``addcmul(a, b, c, value=v)`` to ``a + b * c * v`` and a clamp with constant bounds (``clamp``,
+    ``clip``, ``clamp_min``, ``clamp_max``, ``hardtanh``) to ``relu(x - lo) + lo``, ``hi - relu(hi - x)`` or, with
+    both, ``relu6((x - lo) k) / k + lo`` at k = 6 / (hi - lo): a bounded 1-Lipschitz map (relu6's class)."""
+    rewritten = False
+    for node in list(gm.graph.nodes):
+        key = op_key(node)
+        if node.op not in ("call_function", "call_method") or key not in ("log_sigmoid", "addcmul", *CLAMPS):
+            continue
+        with gm.graph.inserting_before(node):
+            if key == "log_sigmoid":
+                inner = gm.graph.call_function(operator.neg, (node_argument(node, "input", 0),))
+                last = gm.graph.call_function(operator.neg, (gm.graph.call_function(F.softplus, (inner,)),))
+            elif key == "addcmul":
+                last = _addcmul(gm.graph, node)
+            else:
+                last = _clamp(gm.graph, node, key)
+        _computed_by(node, last)
+        rewritten = True
+    if rewritten:
+        gm.recompile()
+
+
+def _addcmul(graph: fx.Graph, node: fx.Node) -> fx.Node:
+    if node.kwargs.keys() - {"input", "tensor1", "tensor2", "value"} or len(node.args) > 3:
+        raise FrontendError(f"{node.name}: addcmul takes its input, two tensors and a value (no out=)")
+    a, b, c = (node_argument(node, name, k) for k, name in enumerate(("input", "tensor1", "tensor2")))
+    value = node.kwargs.get("value", 1)
+    if isinstance(value, fx.Node):
+        raise FrontendError(f"{node.name}: addcmul with a computed value is not traced; write a + v * b * c")
+    return graph.call_function(operator.add, (a, _times(graph, graph.call_function(operator.mul, (b, c)), value)))
+
+
+def _clamp(graph: fx.Graph, node: fx.Node, key: str) -> fx.Node:
+    if node.kwargs.get("inplace") or "out" in node.kwargs:
+        raise FrontendError(f"{node.name}: an in-place {key} is not traced")
+    defaults = HARDTANH_BOUNDS if key == "hardtanh" else (None, None)
+    present = [name for name in CLAMPS[key] if name is not None]
+    given = dict(zip(present, (node_argument(node, name, k + 1) for k, name in enumerate(present))))
+    lo, hi = (given.get(name, default) if name is not None else None
+              for name, default in zip(CLAMPS[key], defaults))
+    if any(isinstance(bound, fx.Node) for bound in (lo, hi)):
+        raise FrontendError(f"{node.name}: {key} with a tensor bound has no scale rule (constant bounds trace as a "
+                            "bounded 1-Lipschitz map, relu6 rescaled)")
+    if lo is None and hi is None:
+        raise FrontendError(f"{node.name}: {key} with neither bound")
+    if lo is not None and hi is not None and not lo < hi:
+        raise FrontendError(f"{node.name}: {key} to [{lo}, {hi}] is a constant, which no rule reads as a map")
+    x = node_argument(node, "input", 0)
+    if hi is None:
+        return _plus(graph, graph.call_function(F.relu, (_plus(graph, x, -lo),)), lo)
+    if lo is None:
+        below = graph.call_function(F.relu, (_plus(graph, graph.call_function(operator.neg, (x,)), hi),))
+        return _plus(graph, graph.call_function(operator.neg, (below,)), hi)
+    gain = 6 / (hi - lo)
+    capped = graph.call_function(F.relu6, (_times(graph, _plus(graph, x, -lo), gain),))
+    return _plus(graph, _times(graph, capped, 1 / gain), lo)
+
+
+def _plus(graph: fx.Graph, x: fx.Node, c) -> fx.Node:
+    """``x + c``, or ``x`` itself for c = 0."""
+    return x if c == 0 else graph.call_function(operator.add, (x, c))
+
+
+def _times(graph: fx.Graph, x: fx.Node, c) -> fx.Node:
+    """``x * c``, or ``x`` itself for c = 1."""
+    return x if c == 1 else graph.call_function(operator.mul, (x, c))
