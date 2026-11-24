@@ -20,10 +20,13 @@ import math
 import multiprocessing as mp
 from fractions import Fraction
 from pathlib import Path
+import sys
 
 import numpy as np
 import torch
 import torch.nn.functional as F
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from tensor_engine import ADAM, Mono, derive_for, parameterize
 from tensor_engine.decay_reading import DecayReading, DecayRun
