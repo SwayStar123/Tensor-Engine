@@ -163,8 +163,9 @@ DECAY_ADAM_TANGENT_ORBIT = Claim(
 
 DECAY_BOX = Claim(
     name="decay_box",
-    used_by=("decay_reading.readings (the crossovers `edge` and `fixed_at`; the `Stated` records DECAY_BOX and "
-             "DECAY_FIXED_POINT)"),
+    used_by=("decay_reading.readings (the crossovers `edge` and `fixed_at`), decay_reading.holds_at (the rendered "
+             "range, at the actual share), the `Stated` records DECAY_BOX and DECAY_FIXED_POINT; a comparison under "
+             "the unit normalization of U and the init, the policy `DECAY_BOX` states"),
     statement=("(a) Coupled decay W_{t+1} = a W_t - eta u_t (0 <= a < 1, eta >= 0) with |u_t| <= U stays in the box "
                "|W_t - a^t W_0| <= eta U (1 - a^t) / (1 - a), d = 1 - a = lr wd; (b) attained at every t by the scalar "
                "history W_0 = 0, u_t = U, for every such a, eta, U >= 0. (c) For a retention q in (0, 1) and wd > 0, "

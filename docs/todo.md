@@ -428,12 +428,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
-- **Decay readings (2026-11-24, `decay_reading`).** Owner decision: without a declared run, step-share < 1 groups keep
-  the horizon reading with `DECAY_BOX` stated; whether an undeclared run should instead be undetermined waits on the
-  coherent-run validation (the fixed-point arm's loss optimum on a coherent task, c = 40 at enough steps). Derive the
-  learned part's coherence (K_a over 1/(lr wd) steps) to replace `DecayRun.coherent`. Rerun the post-norm radius rows
-  with a loss floor. MSSP, Bordelon, AdamW-wd, HyperP and Kosson decay records need anchored excerpts in their
-  paper notes first. The recipe's step 6 ("keeps decay the size of the update") needs the owner's rewording.
+- **Decay readings (2026-11-24, `decay_reading`).** An undeclared run keeps the horizon reading with `decay horizon`
+  stated (owner decision). Open: the fixed-point arm's loss optimum on a coherent task and c = 40 at enough steps; a
+  decay run beside batch / duration schedules (refused: the schedules hold lr wd steps, not (1 - lr wd)^steps); step
+  shares for unled forwards (nGPT's lerp steps) and unequal tied uses (refused); the post-norm radius rows with a loss
+  floor. MSSP, Bordelon, AdamW-wd, HyperP and Kosson decay records need anchored excerpts in their paper notes first.
 - **Vehicles lost with the broadcast-stack over-read (2026-11-19).** Read on the stacked rows, MoE expert inputs are
   no contractions, and no graph tried (fixed or growing top-k, experts narrowing as granularity^-1 or ^-2, 1-3 blocks,
   shared experts, sliced inputs) gives two solver paths a case: `solve.under_read`'s BOUNDED pin (with its negative
@@ -765,6 +764,11 @@ Detail: `formalization.md` "Open work by todo item", one heading per number.
   cloud workers can't validate it; consider tolerance-based comparison for float rows.
 
 ## Open questions (not tasks yet)
+
+Decay coherence (2026-11-24): derive whether a group's learned part is a coherent mean step over 1 / (lr wd) steps
+(K_a, `step_correlation`), to replace the user's `DecayRun.coherent`. `depth_law.RunCoherence` cannot supply it: its
+rho_T is the writes' coherence across blocks at the tuning horizon, asserted (`RUN_DEPTH_COHERENCE`), not a weight's
+coherence over its own decay memory.
 
 Grown-map near identity (findings 2026-11-10): Bai–Yin / sign-operator asymptotics, init factors and the sandwiched
 gate term on one event over depths. Matrix optimizers

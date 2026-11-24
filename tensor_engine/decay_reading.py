@@ -25,8 +25,8 @@ DECAY_BOX = Stated(
     "learned part at all); (3) loss-optimal transfer, which neither establishes. The engine's reading choice is a "
     "conditional policy on (2) with ||W_0|| and U read at 1 in base units: the general base edge is "
     "(1 - q) / q <= wd ||W_0|| / U, q = (1 - lr wd)^steps, with U a uniform step bound (an equilibrium step RMS is "
-    "not one). Past the remnant the radius is lr |E u| / (lr wd), lr's X^-rho only for a stationary gradient above "
-    "eps.",
+    "not one). Past the remnant the weight's mean is the stationary displacement lr E u / (lr wd), carrying lr's "
+    "X^-rho only for a stationary gradient above eps; a zero-mean step adds an RMS fluctuation instead.",
     consequence=("decay_box",),
 )
 

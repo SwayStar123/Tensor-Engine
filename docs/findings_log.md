@@ -23,19 +23,21 @@ and fit error. c = 40 had no interior optimum within affordable steps. Theory: t
 for a coherent learned part; label noise makes it incoherent, which the engine cannot derive. So `readings` chose it
 from c alone on an unproved premise; it now needs `DecayRun.coherent`, and without it a run past the horizon edge is
 undetermined in c. Not yet validated: a coherent run's loss optimum under the fixed-point reading; c = 40.
-## 2026-11-24 — A decayed group's radius fell twice as fast as its box because the teacher was learnable exactly
+## 2026-11-24 — A decayed group's radius fell twice as fast as its box; a learnable teacher is the plausible cause
 
 HARD_decay_objective 6.2 measured the alpha = 1/2 pre-norm gains' radius under the horizon rule at L^-1.19 (box
-L^-1/2; post-norm gains L^-2 for L^-1). Not a bug (lr, wd, eps, init, betas and grouping checked). Past the init
-remnant the radius is lr |E u| / (lr wd); the script's token teacher is learned to loss ~1e-3, so the gains' gradient
-vanishes faster at depth (L^-1.32 at step 399 against L^-0.57 at step 0) while Adam's sqrt(v) remembers older, larger
-gradients (L^-0.71): |E u| ~ L^-0.69, and -1/2 - 0.69 = -1.19, the measured slope. Predicted and met (3 seeds, ratios
-1..8): half the labels random (a loss floor, stationary gradient) -0.40 +- 0.00; beta2 = 0.9 -0.60 +- 0.02; eps x 1e-3
-leaves the radii unchanged at 400 steps; at 2000 steps (loss 0) the step is eps-dominated, predicted -1.63, measured
--1.72. So 6.2's c = 40 rows do not test the box exponent and support the per-copy rule less than stated; the radius
-exponent X^-rho needs a gradient stationary over the step's second-moment memory and above eps (`DECAY_BOX`). The
-post-norm rows were not rerun. Side observation, not split per parameter: under label noise the gains' gradient falls
-as L^-0.98, not the L^-1/2 their eps rule is sized at.
+L^-1/2; post-norm gains L^-2 for L^-1). Not a bug (lr, wd, eps, init, betas and grouping checked). A plausible
+diagnosis, not an independent prediction: the script's token teacher is learned to loss ~1e-3, so the gains' gradient
+vanishes faster at depth (L^-1.32 at step 399 against L^-0.57 at step 0) while Adam's sqrt(v) remembers older,
+larger gradients (L^-0.71). Those instantaneous exponents give -1.32 + 0.71 = -0.61 for the step, against a measured
+time-mean step slope of -0.69 (Adam steps the filtered first moment, and the radius reads the decay-weighted history),
+and -1/2 - 0.69 = -1.19 matches the radius only through that measured step slope. The measured coherent part
+lr |mean u| / (lr wd) (the stationary mean displacement) matches the radius within 10%; a zero-mean step would add an
+RMS fluctuation instead. Interventions predicted to restore -1/2 and met (3 seeds, ratios 1..8): half the labels
+random (a loss floor, stationary gradient) -0.40 +- 0.00; beta2 = 0.9 -0.60 +- 0.02; eps x 1e-3 leaves the radii
+unchanged at 400 steps. So 6.2's c = 40 rows do not test the box exponent and support the per-copy rule less than
+stated. The post-norm rows were not rerun. Side observation, not split per parameter: under label noise the gains'
+gradient falls as L^-0.98, not the L^-1/2 their eps rule is sized at.
 ## 2026-11-20 — A plain norm stack's final gain and small vocabularies miss the executed first step
 
 `tests/test_first_step_mhc.py` `norm_stack` (embed → norm → MLP → norm → head, no streams), 48 hashed seeds: ln_f's

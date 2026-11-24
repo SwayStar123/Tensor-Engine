@@ -681,7 +681,7 @@ before they are relied on.
 3. Update "Current beliefs" if the finding changes what is believed.
 
 - [At c = 10 the horizon reading transfers the loss-optimal decay; the per-copy reading does not](findings_log.md#2026-11-24--at-c--10-the-horizon-reading-transfers-the-loss-optimal-decay-the-per-copy-reading-does-not)
-- [A decayed group's radius fell twice as fast as its box because the teacher was learnable exactly](findings_log.md#2026-11-24--a-decayed-groups-radius-fell-twice-as-fast-as-its-box-because-the-teacher-was-learnable-exactly)
+- [A decayed group's radius fell twice as fast as its box; a learnable teacher is the plausible cause](findings_log.md#2026-11-24--a-decayed-groups-radius-fell-twice-as-fast-as-its-box-a-learnable-teacher-is-the-plausible-cause)
 - [At a fixed eps a normaliser's sub-eps heads are draws of the eps-regularised law](findings_log.md#2026-11-20--at-a-fixed-eps-a-normalisers-sub-eps-heads-are-draws-of-the-eps-regularised-law)
 - [HORTH holds at Gaussian init for the pre-norm ReLU MLP](findings_log.md#2026-11-21--horth-holds-at-gaussian-init-for-the-pre-norm-relu-mlp)
 - [A bias before training-mode BatchNorm got coefficients (blind test P157, cnn)](findings_log.md#2026-11-21--a-bias-before-training-mode-batchnorm-got-coefficients-blind-test-p157-cnn)

@@ -220,14 +220,14 @@ COMPLETE_D_P_TRANSFORMER = {
 
 # Complete(d)P's "Rest" weight-decay row (`docs/papers/complete_d_p.md`, [tab:55]) has no depth factor while the hidden
 # norm's lr carries m_L^(alpha-1): the engine's lr * weight_decay constant agrees at alpha = 1 and not at alpha = 1/2.
-# The note marks the row SUSPECTED, inherited without a derivation (`complete_d_p.md:189`): a table entry.
+# The row is a table entry [tab:55] with no derivation beside it.
 COMPLETE_D_P_REST_WD_ALPHA_HALF = {("ln_attn", "weight_decay"): ONE}
 COMPLETE_D_P_REST_WD_ALPHA_ONE = {("ln_attn", "weight_decay"): ONE}
 KNOWN_DISAGREEMENTS[("COMPLETE_D_P_REST_WD_ALPHA_HALF", "ln_attn", "weight_decay")] = (
     "Complete(d)P's 'Rest' row gives the hidden norm gain no depth factor of weight decay, next to an lr of "
     "m_L^(alpha-1), so at alpha = 1/2 lr*lambda shrinks with depth. The engine keeps lr*weight_decay constant "
     "(weight_decay L^1/2) by default; its fixed-point reading (a coherent run past the horizon edge) is the row's 1. "
-    "The row is an underived table entry (SUSPECTED in the note): a differing decay desideratum.")
+    "The row is a table entry with no derivation beside it [tab:55]: a differing decay desideratum.")
 
 KNOWN_DISAGREEMENTS[("COMPLETE_D_P_TRANSFORMER", "ln_f", "adam_eps")] = (
     "Complete(d)P lists 'output weights/biases/norms' with width-independent epsilon. The final "
