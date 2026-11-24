@@ -99,7 +99,7 @@ BRIDGES = {
     'linear_backward_random': 'undeclared',
     'linear_init_coherent': 'conditional',
     'linear_init_forward': 'conditional',
-    'linear_lookup': 'undeclared',
+    'linear_lookup': 'rule',
     'linear_lookup_rows': 'undeclared',
     'linear_zero_init_grown': 'undeclared',
     'lipschitz_composition': 'one-sided',
