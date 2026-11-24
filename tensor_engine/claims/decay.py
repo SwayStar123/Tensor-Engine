@@ -13,8 +13,8 @@ from .core import Claim, claim_exports
 
 AREA = "Decay"
 LEAN_IMPORTS = ("Mathlib.Analysis.InnerProductSpace.LinearMap",
-                "Mathlib.Analysis.SpecialFunctions.Log.Basic", "Mathlib.Analysis.SpecialFunctions.Sqrt",
-                "Mathlib.Analysis.SpecialFunctions.Pow.Real", "Mathlib.Basic.Real.Sign")
+                "Mathlib.Analysis.SpecialFunctions.Pow.Real", "Mathlib.Analysis.SpecialFunctions.Sqrt",
+                "Mathlib.Basic.Real.Sign")
 LEAN_OPENS = ("Filter", "Topology")
 EXTRA_THEOREMS = ("decay_tangent_momentum_witness",)
 
