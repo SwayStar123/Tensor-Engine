@@ -1,0 +1,101 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+testpaths: tests
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [2100 items]
+
+........................................................................ [  3%]
+........................................................................ [  6%]
+........................................................................ [ 10%]
+........................................................................ [ 13%]
+...................................F.................................... [ 17%]
+........................................................................ [ 20%]
+........................................................................ [ 24%]
+........................................................................ [ 27%]
+...............x........................................................ [ 30%]
+........................................................................ [ 34%]
+...........................................................x............ [ 37%]
+........................................................................ [ 41%]
+........................................................................ [ 44%]
+........................................................................ [ 48%]
+........................................................................ [ 51%]
+........................................................................ [ 54%]
+........................................................................ [ 58%]
+........................................................................ [ 61%]
+........................................................................ [ 65%]
+........................................................................ [ 68%]
+........................................................................ [ 72%]
+.................................................................x...... [ 75%]
+........................................................................ [ 78%]
+........................................................................ [ 82%]
+........................................................................ [ 85%]
+........................................................................ [ 89%]
+........................F............................................... [ 92%]
+........................................................................ [ 96%]
+........................................................................ [ 99%]
+............                                                             [100%]--write-file-times: unexpected failures ['tests/test_demos_seeds.py::test_seed_designs_block_is_current', 'tests/test_tp_primitives.py::test_every_primitive_limit_has_a_value_check'], timing and memory tables not written
+
+=================================== FAILURES ===================================
+_________________ test_every_primitive_limit_has_a_value_check _________________
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+    def test_every_primitive_limit_has_a_value_check():
+        """Register each primitive's finite-width comparison or explicit TP rejection test."""
+        from tensor_engine.primitives import PRIMITIVES
+>       assert sorted(set(PRIMITIVES) - set(VALUE_CHECKED)) == []
+E       AssertionError: assert ['stream_map'] == []
+E         
+E         Left contains one more item: 'stream_map'
+E         Use -v to get more diff
+
+tests/test_tp_primitives.py:2509: AssertionError
+______________________ test_seed_designs_block_is_current ______________________
+[gw2] linux -- Python 3.13.18 /usr/local/bin/python
+
+    def test_seed_designs_block_is_current():
+        """seed_designs.json was computed from the current code and predictions (`seed_design.inputs`), and PROTOCOL.md's
+        seed-design block renders it."""
+        if not seed_design.RESULTS.exists():
+            raise FileNotFoundError(f"{seed_design.RESULTS} is missing: python -m experiments.demos.seed_design run")
+        data = json.loads(seed_design.RESULTS.read_text(encoding="utf-8"))
+>       assert data.get("inputs") == seed_design.inputs(), "stale inputs: python -m experiments.demos.seed_design run"
+E       AssertionError: stale inputs: python -m experiments.demos.seed_design run
+E       assert {'experiments...3cfb7e8', ...} == {'experiments...d43aa33', ...}
+E         
+E         Omitting 7 identical items, use -vv to show
+E         Differing items:
+E         {'tensor_engine/validate.py': '0e62492088e834068055f5713555bbe284d1c6af7af38338c7e2abf08df1ba8d'} != {'tensor_engine/validate.py': 'ee74f68c881e78ff37a63975d5d418ba825315eb4dc480890da6ffd38ef604ab'}
+E         {'experiments/demos/plan.py': 'f4e70bd66e7e8f49e071312b2d7c282b3541757c14a33b81c86be76d73cfb7e8'} != {'experiments/demos/plan.py': 'f91c6ca201f45643a1719993bf452fb51d861de254325e001c2eb87ecd43aa33'}
+E         {'experiments/demos/power.py': '1df6e758157fa5b61a3d7dd758ff410c3b4e64e0be2e4ccd5e39e339f8d5e783'} != {'experiments/demos...
+E         
+E         ...Full output truncated (3 lines hidden), use '-vv' to show
+
+tests/test_demos_seeds.py:217: AssertionError
+=============================== warnings summary ===============================
+tests/test_tp_primitives.py::test_group_softmax_joint_series_values_and_vjp[False-0]
+tests/test_delta_mixers_gate.py::test_the_cuts_reading_of_the_bottleneck_input_saturates_the_limit
+tests/test_claims_sinkhorn_sensitivity.py::test_log_sensitivity_bound[1e-06-1-0.25-2]
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+tests/test_tp_primitives.py::test_group_softmax_joint_series_values_and_vjp[False-0]
+  /home/user/Tensor-Engine/tests/test_tp_primitives.py:207: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+  Consider using tensor.detach() first. (Triggered internally at /__w/pytorch/pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:820.)
+    errors.append(max(float((series_at(out.value, ratio) - expected).abs().max()),
+
+tests/test_position_means.py::test_a_mean_over_positions_through_a_random_bias_keeps_its_shared_shift[B_tanh-attend]
+  /home/user/Tensor-Engine/tests/test_position_means.py:81: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+  Consider using tensor.detach() first. (Triggered internally at /__w/pytorch/pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:820.)
+    row.append(float(model(tokens, inputs=inputs)[0][0].pow(2).mean().sqrt()))
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 2
+=========================== short test summary info ============================
+FAILED tests/test_tp_primitives.py::test_every_primitive_limit_has_a_value_check
+FAILED tests/test_demos_seeds.py::test_seed_designs_block_is_current - Assert...
+====== 2 failed, 2095 passed, 3 xfailed, 5 warnings in 1151.46s (0:19:11) ======
