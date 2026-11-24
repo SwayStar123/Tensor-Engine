@@ -271,7 +271,7 @@ def symmetric_input(facts: Facts, op: Op) -> bool:
     return facts.symmetric(op.inputs[0])
 
 
-# ----- row floors at init (`Primitive.floor_certificate`) -------------------------------------------------------------
+# ----- row floors at init (`primitives.base.floor_certificate`) -------------------------------------------------------
 EVERY, SOME = "every row", "a share of rows"
 
 

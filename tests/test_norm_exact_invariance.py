@@ -16,6 +16,7 @@ from tensor_engine.graph import Graph
 from tensor_engine.liveness import executed, liveness
 from tensor_engine.onset import invariances, invariant_reliance
 from tensor_engine.primitives import of
+from tensor_engine.primitives.base import floor_bound
 from tensor_engine.primitives.norm import Norm
 from tensor_engine.provenance import gradient_premises
 from tensor_engine.rescaling import gauges, scale_invariant
@@ -110,7 +111,7 @@ def test_a_gate_before_a_floored_norm_is_dead_by_a_statement_not_a_proof(floor):
 
 def _floor_bound_gate() -> Graph:
     """`_normed(gate=True)` at declared base sizes, a fixed multiplier of base value 1e-4 before the gate: the norm's
-    moment ~1e-8 sits below its eps 1e-6 at the base build (`Primitive.floor_bound`)."""
+    moment ~1e-8 sits below its eps 1e-6 at the base build (`primitives.base.floor_bound`)."""
     g = Graph()
     h = g.linear(g.input("x", g.dim("in", base_size=MLP["in"])), g.dim("hidden", base_size=MLP["hidden"], width=1),
                  "W_in")
@@ -127,7 +128,7 @@ def test_a_floor_bound_norm_is_no_scale_symmetry_and_a_gate_before_it_is_stepped
     graph = _floor_bound_gate()
     op = _norm_op(graph)
     rule = Norm().rescaling(op)
-    assert Norm().floor_bound(op) and 0 not in rule.degrees and not rule.stated
+    assert floor_bound(op) and 0 not in rule.degrees and not rule.stated
     assert "scale" not in Norm().invariance(op, frozenset(), [frozenset()])[0]
     assert "gate" not in invariant_reliance(graph) and "scale" not in invariances(graph).kinds["gate"]
     d = derive_for(graph, ADAM)

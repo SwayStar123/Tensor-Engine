@@ -1779,8 +1779,8 @@ def floor_attained(side: str, name: str) -> Stated:
 
 
 def floor_branch(name: str, bound: bool, bases: str) -> Stated:
-    """The side of its floor ``name``'s base moment is read on (`Primitive.floor_bound`), stated where the branches'
-    exponents differ (`floor_read`); ``bases``: what it is read from."""
+    """The side of its floor ``name``'s base moment is read on (`primitives.base.floor_bound`), stated where the
+    branches' exponents differ (`floor_read`); ``bases``: what it is read from."""
     side, branch = ("at most", "floor-bound") if bound else ("above", "eps-free")
     return Stated("floored divisor base branch",
                   f"{name}: at the base build every row's normalising second moment is {side} its epsilon: the rules "
