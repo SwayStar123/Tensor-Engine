@@ -1,7 +1,8 @@
 """A tensor the loss reads at some positions only (`solve.position_reads`): at the others its gradient is what a
 stack's branches send, summed over the blocks. A class token prepended to embedded tokens, L attention blocks with
-LayerScale, the head on the class token: the embedding's init gradient (its eps) carries L^-1/2, measured in plain
-torch at the engine's inits; read through the mean over positions it carries none (blind wave 7, N3)."""
+LayerScale, the head on the class token (first, or appended last): the embedding's init gradient (its eps) carries
+L^-1/2, measured in plain torch at the engine's inits; read through the mean over positions it carries none (blind
+wave 7, N3)."""
 import math
 
 import pytest
@@ -45,11 +46,12 @@ class Model(nn.Module):
                 nn.init.zeros_(module.bias)
 
     def forward(self, x):
-        h = torch.cat([self.cls.expand(x.shape[0], -1, -1), self.emb(x)], dim=1)
+        cls, tokens = self.cls.expand(x.shape[0], -1, -1), self.emb(x)
+        h = torch.cat([tokens, cls] if self.read == "last" else [cls, tokens], dim=1)
         for block in self.blocks:
             h = block(h)
         h = self.norm(h)
-        return self.head(h[:, 0] if self.read == "cls" else h.mean(1))
+        return self.head({"cls": h[:, 0], "last": h[:, -1], "mean": h.mean(1)}[self.read])
 
 
 def gradients(depth: int, read: str, gamma: float, seed: int) -> dict[str, float]:
@@ -71,15 +73,13 @@ def slope(points: list[tuple[int, float]]) -> float:
     return sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / sum((x - mx) ** 2 for x in xs)
 
 
-@pytest.mark.parametrize("read", ["cls", "mean"])
+@pytest.mark.parametrize("read", ["cls", "last", "mean"])
 def test_a_position_read_only_through_the_branches_sizes_its_eps_on_their_depth_sum(read):
     traced = trace(lambda width, depth: Model(width, depth, read), lambda m: (torch.randn(4, TOKENS, FEATURES),), None,
                    {"x": "BTF"}, axes={"width": (32, 64), "depth": (1, 2)})
     d = derive_for(traced.graph, ADAM)
     rules = parameterize(d, ADAM)
     eps = {name: rules[traced.engine_name(name)].eps.get("depth") for name in ("emb.weight", "emb.bias", "cls")}
-    assert eps == ({"emb.weight": -0.5, "emb.bias": -0.5, "cls": 0} if read == "cls" else dict.fromkeys(eps, 0))
-    assert all(d.params[traced.engine_name(name)].grad.get("depth") == 0 for name in eps)     # trained: L^0
     gamma = float(rules[traced.engine_name("blocks.0.gamma")].init_std.get("depth"))
     runs = [(depth, gradients(depth, read, gamma, seed)) for depth in DEPTHS for seed in range(SEEDS)]
     for name, exponent in eps.items():

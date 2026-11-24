@@ -104,11 +104,12 @@ class Concat(Gather, Primitive):
     sums = Sums.NONE  # joins operands
 
     def read_positions(self, op, read):
-        # on the position axis (1), position 0 is the first part's, -1 the last part's; another one is not placed
+        # on the position axis (1), position 0 is the first (nonempty) part's, -1 the last's; another one (a slice's
+        # bounds included) is not placed, so every part reads as read
         if op.attrs["along"] != "positions" or op.attrs.get("physical_axis") != 1 or read is None or read - {0, -1}:
             return super().read_positions(op, read)
-        ends = (0, len(op.inputs) - 1)
-        return [frozenset(k for k in read if ends[k] == i) for i in range(len(op.inputs))]
+        last = len(op.inputs) - 1
+        return [frozenset(k for k in read if (k == 0 and i == 0) or (k == -1 and i == last)) for i in range(last + 1)]
 
     def position_map(self, op):
         # a positions concat places each part's positions after the previous part's

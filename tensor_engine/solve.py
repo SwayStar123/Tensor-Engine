@@ -8143,8 +8143,10 @@ def _backward(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScal
                                              _depth_sums(graph, ctx.assumptions, _branch_reads(graph)))
     stream_of = {op: graph.stream_of(op.output).name for op in graph.ops if _in_stream(op)}
     ignored = loss_ignored(graph)
+    # a source read at some positions only keeps its paths' max: its unread gradient is swept apart (``unread``)
     cones = tuple(c for c in entrywise_cones.cones(graph).values()
-                   if not c.reads & drop and not any(read in repeated for read in c.reads) and _vanishing(fwd[c.source]))
+                  if not c.reads & drop and not any(read in repeated for read in c.reads) and _vanishing(fwd[c.source])
+                  and (unread is None or unread[0].get(c.source) is None))
 
     def sweep(state, checking=True):
         target = ctx
@@ -8284,20 +8286,22 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
         for i, (t, gx) in enumerate(zip(op.inputs, gxs)):
             if (id(op), i) in drop:
                 continue
+            cx_of = cxs[i]
             if positions.get(t) is not None:      # read at some positions only
                 summed = (id(op), i) in branch
                 ux = gx if summed and reads_of[i] is None else uxs[i]
                 if ux is not None:
                     elsewhere[t].extend([ux + gain for gain in branch[(id(op), i)]] if summed else [ux])
                 if not positions[t] and not summed:     # read at no position: only the unread gradient reaches it
-                    gx = ux
+                    gx = ux     # its centered parts at most it
+                    cx_of = {a: None if cx is None or gx is None else mono_min([cx, gx]) for a, cx in cxs[i].items()}
             if gx is None or (id(op), i) in cut:   # none reaches it (e.g. a stopped one), or its cone's exits send it
                 continue
             gains, start = repeated.get((id(op), i), (None, None))
             contributions[t].extend([gx] if gains is None else [gx + gain for gain in gains])
             if start is not None:
                 reads.setdefault(start, []).append(gx)
-            for a, cx in cxs[i].items():
+            for a, cx in cx_of.items():
                 if cx is not None:
                     parts.setdefault((t, a), []).extend([cx] if gains is None else [cx + gain for gain in gains])
     for t in graph.tensors.values():
