@@ -45,7 +45,7 @@ rows = {name: [data[r][("grad", name)] for r in ratios] for name in ("B", "C")}
 pickle.dump({"argv": sys.argv[1:], "depths": [base_depth * r for r in ratios], "grad": rows}, open(out, "wb"))
 x = np.log(np.array(ratios, dtype=float))
 for name, values in rows.items():
-    whole = fit(x, values, 1)
-    doublings = [fit(x[i:i + 2], values[i:i + 2], 1) for i in range(len(ratios) - 1)]
+    whole = fit(x, values, 1, varying=False)       # the paired reading, as the committed tables were run
+    doublings = [fit(x[i:i + 2], values[i:i + 2], 1, varying=False) for i in range(len(ratios) - 1)]
     print(f"{branch} {start} d={d} seeds={seeds} base depth {base_depth} grad {name}: 4..64 {whole.slope:+.3f} ± {whole.se:.3f}; doublings "
           + ", ".join(f"{f.slope:+.2f} ± {f.se:.2f}" for f in doublings), flush=True)

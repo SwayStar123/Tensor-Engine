@@ -82,6 +82,6 @@ if __name__ == "__main__":
             planted = [y * d for y, d in zip(live, fit_depths)]
             cells = []
             for kind, y in (("checker", pooled), ("mean", pooled), ("mean", live), ("mean", planted)):
-                s, se = (fit(x, y, 2) if kind == "checker" else log_mean_slope(fit_depths, y))
+                s, se = (fit(x, y, 2, varying=False)[:2] if kind == "checker" else log_mean_slope(fit_depths, y))
                 cells.append(f"{s:+.2f} se {se:.3f} {'FAIL' if gate(s, se, len(y[0])) else 'pass'}")
             print(f"| {'.'.join(sub)} {field} | " + " | ".join(cells) + " |")
