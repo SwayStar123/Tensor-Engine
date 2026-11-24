@@ -5,15 +5,22 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-11-24 — A multi-stream mixing's own gradient is a bound on every stream, not only from exact copies
 
-DeepSeek-V4.1's decoder rows `grad sinkhorn_2`, `grad sinkhorn_3` (depth, init reading) were asserted L^0 two-sided;
-measured on the shipped release path, 16 seeds, depths 4..32: bulk and pooled L^-0.50 ± 0.02, last block L^-0.98.
+DeepSeek-V4.1's decoder rows `grad sinkhorn_2`, `grad sinkhorn_3` (depth, init reading) were asserted L^0 two-sided.
+Measured on the shipped release path, 16 seeds, depths 4..32: pooled −0.50 ± 0.02, middle block −0.44 .. −0.47 ± 0.02,
+last decoder block −0.98 (`results/pro_answers/verify/v41_rows/sinkhorn_depth.md`, branch `inv-sinkhorn`).
 - Cause: `COEFFICIENT_GRADIENT` reads dM_jk = <X_j, g'_k> as independent factors. Exactly, <M, dM> = <X', g'> − c · dc
-  (X' = MᵀX + c b), and every later reader being degree 0 in the stream, <M_l, dM_l> = −Σ_{l' ≥ l} c_l' · dc_l'. In
-  consensus dM is source-constant, that sum over n: orthogonal at init (Θ(L^-1) terms, L^-1/2 bulk, L^-1 last blocks).
+  (X' = MᵀX + c b), and every other later reader being degree 0 in the stream, <M_l, dM_l> = −Σ_{l' ≥ l} c_l' · dc_l'.
+  With streams and cotangents in consensus dM is one constant, that sum over n: orthogonal at init (Θ(L^-1) terms:
+  L^-1/2 in the bulk, L^-1 in the last blocks before the stream's end).
 - `HyperResidual.unattained_inputs` cut the edge only where the stream starts as an exact broadcast, so a stack
-  continuing another's streams was asserted. A start apart is in consensus past the first blocks too
-  (`STREAM_CONSENSUS`): one stack on a graph input per stream, `validate.measure`, 16 seeds, depths 4..64, reads
-  L^-0.50 ± 0.01 (on copies −0.50 ± 0.02). The edge is now cut for every multi-stream residual.
+  continuing another's streams was asserted. It now cuts it for every multi-stream residual: on a graph input per
+  stream the bound is not attained either. `hyper_residual.conformance_graph(copied=False)` through
+  `validate.measure`, 16 seeds, depths 4..64, d 32, base depth 2: −0.50 ± 0.01 (d 64: −0.52 ± 0.01; on copies
+  −0.50 ± 0.02), the doublings −0.43 .. −0.57 ± 0.1 without a trend.
+- The slope is finite-size in the write's base constant (the depth the rules' constants sit at): a linear-branch
+  variant reads −0.49 ± 0.02 at base depth 1, −0.44 ± 0.02 at 2, −0.30 ± 0.02 at 4 (doublings −0.11 .. −0.44); the
+  write's own gradient (engine L^-1, two-sided) reads −0.98, −0.92, −0.77 there, the same bend. No reading is at L^0.
+  Script and raw data: `results/pro_answers/verify/v41_rows/streams_apart.py`, `data/streams_*`.
 - Moved: bound marks only (`grad` of the mixing `upper`, `unattained_grads`); no rule, gradient or change exponent.
 - Open (todo, "Frontier primitives"): the exponent itself; the coherent training reading (L^0) and the width axis are
   unmeasured.

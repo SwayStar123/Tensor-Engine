@@ -210,9 +210,9 @@ class HyperResidual(Primitive):
                             if gradient_formed(op, d, i))
 
     def unattained_inputs(self, op, claim, graph):
-        """claims.COEFFICIENT_GRADIENT is an upper bound for the mixing's gradient (its `unattained`): past the first
-        blocks the streams are in consensus whatever they start as (`STREAM_CONSENSUS`, stated for every mixing the
-        builder accepts), so the edge is cut on no further condition; the write's reads the branch, not a stream."""
+        """claims.COEFFICIENT_GRADIENT's Cauchy-Schwarz bound is shown attained for the mixing's gradient at no stream
+        start (its `unattained`), so the edge is cut: per edge, hence on every axis and reading (docs/todo.md). The
+        write's reads the branch, not a stream."""
         if claim.name != COEFFICIENT_GRADIENT.name:
             return super().unattained_inputs(op, claim, graph)
         return frozenset({1})
@@ -448,13 +448,15 @@ class HyperResidual(Primitive):
 
 
 def conformance_graph(scale: Mono | None = None, random_biases: bool = False, eps: float = 0.0,
-                      streams: int | None = None) -> Graph:
+                      streams: int | None = None, copied: bool = True) -> Graph:
     """The multi-stream residual conformance graph; exact column sums isolate the supported depth rule. ``streams``:
-    n's exact extent (as a trace records it)."""
+    n's exact extent (as a trace records it). ``copied``: the streams start as copies of one embedding, else as a
+    graph input per stream."""
     g = Graph()
     vocab, d, n, d_ff = g.dim("vocab"), g.dim("d", width=1), g.dim("n", base_size=streams), g.dim("d_ff", width=1)
-    x = g.linear(g.input("tokens", vocab), d, "embed")
-    X = g.stream(g.expand(x, (n, d), "copies", new=(0,)), "stream", depth=Mono.of(depth=1))
+    start = (g.expand(g.linear(g.input("tokens", vocab), d, "embed"), (n, d), "copies", new=(0,)) if copied
+             else g.input("streams", (n, d), encoding="dense"))
+    X = g.stream(start, "stream", depth=Mono.of(depth=1))
     xh = g.norm(X, "xh", gain=False)
 
     def gate(dims, name):

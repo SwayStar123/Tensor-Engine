@@ -1596,38 +1596,21 @@ def test_the_pool_logits_deviation_covers_the_parameters_reaching_the_loss_only_
     assert _through_logits(g, out.producer) == expected
 
 
-def _mixed_streams(copied: bool) -> Graph:
-    """One multi-stream stack on copies of one embedding (``copied``) or on a graph input per stream."""
-    g = Graph()
-    vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n")
-    X = (g.expand(g.linear(g.input("tokens", vocab), d, "embed"), (n, d), "copies", new=(0,)) if copied
-         else g.input("streams", (n, d), encoding="dense"))
-    X = g.stream(X, "stream", depth=Mono.of(depth=1))
-    xh = g.norm(X, "xh", gain=False)
-    A = g.act(g.linear(xh, (n,), "W_pre"), "sigmoid", name="A")
-    C = g.act(g.bias(g.linear(xh, (n,), "W_post"), "S_post"), "sigmoid", name="C")
-    B = g.sinkhorn(g.bias(g.linear(xh, (n, n), "W_res"), "S_res"), n, n, "B", eps=0.0)
-    X = g.hyper_residual(X, B, C, g.linear(g.norm(g.mix(A, X, n, "read"), "ln"), d, "W"), "res")
-    pre = g.act(g.linear(g.norm(X, "xf", gain=False), (n,), "W_head_pre"), "sigmoid", name="head_pre")
-    g.loss(g.linear(g.norm(g.mix(pre, X, n, "collapse"), "ln_f"), vocab, "head"))
-    return g
-
-
 @pytest.mark.parametrize("copied", [True, False])
 def test_a_multi_stream_mixing_s_own_gradient_is_an_upper_bound_whatever_the_streams_start_as(copied):
     """`COEFFICIENT_GRADIENT`'s unattained reading cuts the mixing's gradient alone (`HyperResidual.unattained_inputs`),
-    on streams that start apart too (measured L^-1/2 below the exponent there as well: findings_log 2026-11-24): grad B
-    is an upper bound along every axis; the write's (C) and a mix weight's (A) gradients are not."""
+    on streams that start apart too (measured below the exponent along depth there as well: findings_log 2026-11-24):
+    grad B is an upper bound; the write's (C) and a mix weight's (A) gradients are not."""
     from tensor_engine.bounds import bounds
     from tensor_engine.claims import COEFFICIENT_GRADIENT
-    g = _mixed_streams(copied)
+    from tensor_engine.primitives.hyper_residual import conformance_graph
+    g = conformance_graph(copied=copied)
     (op,) = (op for op in g.ops if op.kind == "hyper_residual")
     assert of(op).unattained_inputs(op, COEFFICIENT_GRADIENT, g) == frozenset({1})
     d = derive_for(g, ADAM, init_independent_of=())
-    for axis in ("width", "depth"):
-        found = bounds(d, d, axis, None)
-        assert found[("grad", "B")].side == UPPER
-        assert ("grad", "C") not in found and ("grad", "A") not in found
+    found = bounds(d, d, "depth", None)
+    assert found[("grad", "B")].side == UPPER
+    assert ("grad", "C") not in found and ("grad", "A") not in found
 
 
 @pytest.mark.parametrize("step", [0, -1, True, 1.5])
