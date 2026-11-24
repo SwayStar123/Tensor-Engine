@@ -408,16 +408,18 @@ class Mono:
         the rational it is), rounded once (`certified.product`)."""
         if _SWEPT.get():
             _read(None, self)
-        return certified.times(scale, self.terms(ratios))
+        return certified.times(scale, self.power_terms(ratios))
 
     def count(self, ratios: Mapping[str, float | Fraction], base: int) -> int:
         """``base`` times the factor at ``ratios`` rounded to an integer, exactly (`certified.nearest_integer`)."""
         if _SWEPT.get():
             _read(None, self)
-        return certified.nearest_integer(self.terms(ratios, base)) if base else 0
+        return certified.nearest_integer(self.power_terms(ratios, base)) if base else 0
 
-    def terms(self, ratios: Mapping[str, float | Fraction], scale: float | Fraction = 1) -> list[certified.Term]:
+    def power_terms(self, ratios: Mapping[str, float | Fraction], scale: float | Fraction = 1) -> list[certified.Term]:
         """``scale`` (> 0) times the factor at ``ratios`` as `certified` factors x^g."""
+        if _SWEPT.get():
+            _read(None, self)
         return [(Fraction(scale), Fraction(1))] + [(Fraction(ratios[a]), p) for a, p in self._powers]
 
     def __str__(self) -> str:

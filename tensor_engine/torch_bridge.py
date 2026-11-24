@@ -12,7 +12,7 @@ from typing import Callable, Collection, Mapping
 import torch
 
 from . import certified
-from .exponents import Envelope, Mono
+from .exponents import Envelope, Mono, is_envelope
 from .graph import Graph, Param
 from .parameterization import Rule, rule_for
 from .assumptions import MOVING_BETA_STEP_BOUND
@@ -121,8 +121,8 @@ class _Step:
     """A beta clock's step 1 - beta = (1 - base beta) times its factor at the ratios, an envelope as a max of mins."""
 
     def __init__(self, factor: Mono | Envelope, ratios: Mapping[str, float], scale: Fraction):
-        groups = factor.groups if isinstance(factor, Envelope) else ((factor,),)
-        self.groups = [[m.terms(ratios, scale) for m in group] for group in groups]
+        groups = factor.groups if is_envelope(factor) else ((factor,),)
+        self.groups = [[m.power_terms(ratios, scale) for m in group] for group in groups]
 
     def beta(self) -> float:
         """1 - step rounded once (rounding is monotone, so the extremes of the rounded pieces are exact)."""

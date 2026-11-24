@@ -208,10 +208,13 @@ def test_crossing_and_missing_ranges_are_undetermined():
 
 
 def test_fractional_power_corner_is_a_dominance_boundary():
-    fractional_boundary = TrainingScale(
-        Mono.of(batch="1/3"), axis_ranges=(("batch", 1, 1000),), mean_noise_ratio=0.1
-    )._dominant("x", Mono())
-    assert fractional_boundary == (None, "x: A and noise meet at a boundary of the stated axis ranges")
+    """1/10 1000^(1/3) = 1 exactly: a boundary; the float 0.1 is 1/10 + 5.6e-18, so its corner is past 1 and the
+    regimes cross inside the range (decided exactly, no log tolerance)."""
+    def dominant(ratio):
+        return TrainingScale(Mono.of(batch="1/3"), axis_ranges=(("batch", 1, 1000),),
+                             mean_noise_ratio=ratio)._dominant("x", Mono())
+    assert dominant(Fraction(1, 10)) == (None, "x: A and noise meet at a boundary of the stated axis ranges")
+    assert dominant(0.1) == (None, "x: A and noise cross inside the stated axis ranges")
 
 
 def test_dominance_uses_the_stated_relative_constant():

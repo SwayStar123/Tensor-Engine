@@ -61,6 +61,10 @@ class Log:
     def sign(self) -> int:
         return sign_of_log([(Fraction(n), q) for n, q in self.terms])
 
+    def __float__(self) -> float:
+        """Its value, for reports (decisions read `sign`)."""
+        return math.fsum(float(q) * math.log(n) for n, q in self.terms)
+
     def __lt__(self, other: "Log") -> bool:
         return (self - other).sign() < 0
 

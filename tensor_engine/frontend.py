@@ -735,7 +735,7 @@ class Traced:
         extent as is."""
         if not isinstance(extent, Dim):
             return {max(1, extent)}
-        return {max(1, n) for n in certified.floor_ceil(extent.size.terms(ratios, self.base_sizes[extent.name]))}
+        return {max(1, n) for n in certified.floor_ceil(extent.size.power_terms(ratios, self.base_sizes[extent.name]))}
 
     def _built_sizes(self, param: Param, extents, ratios: Mapping[str, float], shape: tuple[int, ...]):
         """Each dim's size in ``param`` stored as ``shape`` where ``extents`` at ``ratios`` are expected; None if
