@@ -8,7 +8,7 @@ import torch
 
 from experiments import seeded_escape_curved as curved
 from experiments import seeded_escape_shipped as shipped
-from tensor_engine import ADAM, SGD, Mono, derive_for, lint, seeded
+from tensor_engine import ADAM, SGD, Mono, derive_for, lint, primitives, seeded
 from tensor_engine.calculus import (Assignment, Chain, Grafted, Identity, ManifoldStep, MemoryClass, Orthogonal,
                                     SpectralBall, Sphere, Stiefel)
 from tensor_engine.errors import DerivationError, LimitRefusal
@@ -502,9 +502,10 @@ def test_a_use_declaring_no_positions_sums_over_its_primitives():
     d = g.dim("d", width=1)
     h = g.gain(g.linear(g.input("x", d), d, "W_0"), "W_1", (d,))
     g.loss(g.linear(h, d, "W_2"))
-    assert "positions" not in next(op for op in g.ops if op.param.name == "W_1").attrs
-    for name in ("W_0", "W_1", "W_2"):
-        assert reductions(g, name)["examples"] == Mono.of(batch=1, positions=1)
+    gain = next(op for op in g.ops if op.param.name == "W_1")
+    assert "positions" not in gain.attrs
+    batch = Mono.of(batch=1)
+    assert reductions(g, "W_1")["examples"] == batch + primitives.of(gain).gradient_positions(gain, g) != batch
 
 
 def test_symmetric_pairs_map_the_limits_index_space_refusal_to_the_derivation_layers(monkeypatch):

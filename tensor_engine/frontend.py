@@ -4710,7 +4710,7 @@ class _Builder:
                 self.record_param(bias_name, mod.in_proj_bias)
                 if not self.dropped(bias_name):
                     y = self.g.bias(y, f"{n.name}_{label}_in_proj_bias", zero_init=self.is_zero(bias_name),
-                                    param_name=bias_name,
+                                    param_name=bias_name, uses=self.parameter_uses(trace_nodes[i], -1),
                                     param_slice=(Fraction(i, 3), Fraction(i + 1, 3)) if separate else None,
                                     param_dims=(packed,) if separate else None)
             part = (self.g.slice(y, (model_dim,), f"{n.name}_{label}_slice",
@@ -4730,10 +4730,10 @@ class _Builder:
                 parameter_name = self.parameter_owner(f"{n.target}.bias_{label}", parameter)
                 self.record_param(parameter_name, parameter)
                 self.traced.parameter_layouts[parameter_name] = "broadcast"
-                token = self.g.bias(token, self.use_name(parameter_name, f"{n.name}_{label}_bias"), dims=(model_dim,),
-                                    zero_init=self.is_zero(parameter_name), param_name=parameter_name)
                 batch_counts = tuple(shape[0 if mod.batch_first else 1] for shape in self.shapes(n.args[0]))
-                token.producer.attrs["uses"] = self.factor(*batch_counts)
+                token = self.g.bias(token, self.use_name(parameter_name, f"{n.name}_{label}_bias"), dims=(model_dim,),
+                                    zero_init=self.is_zero(parameter_name), param_name=parameter_name,
+                                    uses=self.factor(*batch_counts))
             token = self.g.reshape(token, (heads, head_dim), f"{n.name}_{label}_token_heads")
             extent = axis.runtime_position or self.sizes(n.args[1], 1 if mod.batch_first else 0)[0]
             extent = ("add", extent, 1)
@@ -5672,11 +5672,9 @@ class _Builder:
         self.record_param(p.param, self.params[0][p.param])
         if self.dropped(p.param):
             return x                                    # identically zero: adds nothing
-        output = self.g.bias(x.tensor, self.use_name(p.param, n.name), dims, zero_init=self.is_zero(p.param),
-                             param_name=p.param)
         feature_axes = tuple(i for i, axis in enumerate(x.axes) if axis.role == "feat")
-        output.producer.attrs["uses"] = (output.producer.attrs.get("uses", ONE)
-                                         + self.parameter_uses(n.name, feature_axis=feature_axes))
+        output = self.g.bias(x.tensor, self.use_name(p.param, n.name), dims, zero_init=self.is_zero(p.param),
+                             param_name=p.param, uses=self.parameter_uses(n.name, feature_axis=feature_axes))
         return replace(x, tensor=self.parameter_use(output, p))
 
     def gathered_lookup(self, n, ids_node, name: str, padding_idx, max_norm, scale_grad_by_freq) -> Value:
