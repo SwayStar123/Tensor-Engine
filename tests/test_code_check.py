@@ -62,6 +62,10 @@ CASES = [
      "def f(x):\n    try:\n        return g(x)\n    except KeyError:\n        return None\n",
      "def f(x):\n    try:\n        return g(x)\n    except KeyError:  # absent: no reading\n        return None\n"),
     ("swallow-except", "tensor_engine/a.py",
+     "def f(x):\n    try:\n        return g(x)\n    except (KeyError,\n            ValueError):\n        return None\n",
+     "def f(x):\n    try:\n        return g(x)\n    except (KeyError,  # absent: no reading\n            ValueError):\n"
+     "        return None\n"),
+    ("swallow-except", "tensor_engine/a.py",
      "def f(x):\n    try:\n        r = g(x)\n    except ZeroDivisionError:\n        r = 0\n    return r\n",
      "def f(x):\n    try:\n        r = g(x)\n    except KeyError:\n        r = 0\n    raise ValueError(r)\n"),
     ("getattr-default", "tensor_engine/primitives/a.py",

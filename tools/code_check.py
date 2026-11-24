@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import ast
 import builtins
+import functools
 import importlib.util
 import io
 import json
@@ -147,6 +148,12 @@ class Source:
             stem = node.module
         return [stem] + [f"{stem}.{a.name}" for a in node.names]
 
+    @functools.cached_property
+    def commented(self) -> set[int]:
+        """Lines carrying a comment."""
+        return {t.start[0] for t in tokenize.generate_tokens(io.StringIO(self.text).readline)
+                if t.type == tokenize.COMMENT}
+
     def module_level_imports(self):
         """Imports that run when the module loads (outside functions and ``if TYPE_CHECKING:``)."""
         return [n for n in self.nodes if isinstance(n, (ast.Import, ast.ImportFrom)) and n not in self.outer
@@ -270,8 +277,7 @@ def constant(node) -> bool:
 def handled(src: Source, handler: ast.ExceptHandler, names: set[str]) -> bool:
     """The handler's silence is a decision the code states: a comment on its ``except`` line, a raise right after it
     or in the ``try``'s ``else``, a signal the same function raises itself, or a ``__contains__``."""
-    if any(t.type == tokenize.COMMENT for t in tokenize.generate_tokens(
-            io.StringIO(src.lines[handler.lineno - 1].strip() + "\n").readline)):
+    if handler.lineno in src.commented:
         return True
     trial = src.parent.get(handler)
     if isinstance(trial, ast.Try) and any(isinstance(n, ast.Raise) for s in trial.orelse for n in ast.walk(s)):
@@ -424,7 +430,8 @@ def derivation_closure(sources: dict[str, Source]) -> set[str]:
         if name in seen or name not in modules:
             continue
         seen.add(name)
-        stack += [t for node in modules[name].module_level_imports() for t in modules[name].imports(node)]
+        stack += [".".join(t.split(".")[:k]) for node in modules[name].module_level_imports()
+                  for t in modules[name].imports(node) for k in range(1, t.count(".") + 2)]
     return seen
 
 
