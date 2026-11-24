@@ -1,13 +1,15 @@
-"""The architecture fuzzer's referee, signatures, buckets and shrinker; its fixed-seed subset (slow)."""
+"""The architecture fuzzer's referee, signatures, buckets, shrinker and rewrite comparison; its fixed-seed subset
+(slow)."""
 import json
 import random
 from dataclasses import replace
 from fractions import Fraction
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from experiments.archfuzz import gate, null, report, run, shrink, synth
+from experiments.archfuzz import gate, metamorphic, null, report, run, shrink, synth
 from tensor_engine import Mono, parameterize, trace
 from tensor_engine.errors import FrontendError
 from tensor_engine.validate import Check
@@ -170,3 +172,66 @@ def test_a_later_optimizer_reuses_the_looks_its_init_time_suspects_already_have(
     monkeypatch.setattr(gate, "measure", stepped)
     gate.referee(None, None, None, None, None, earlier=looks)
     assert len(calls) == 4 + 3
+
+
+def _identity(spec):
+    """The rewrite that changes nothing: the same spec, every parameter its own counterpart."""
+    def transfer(original, rewritten):
+        rewritten.load_state_dict(original.state_dict())
+        return {name: (name,) for name, _ in original.named_parameters()}
+    return SimpleNamespace(name="identity", spec=spec, transfer=transfer)
+
+
+@pytest.fixture(scope="module")
+def traced_spec():
+    """The first sampled spec that traces and renders rules under Adam, with that writing."""
+    for seed in range(100):
+        spec = synth.sample(seed)
+        original = metamorphic.writing(spec, ("adam",))
+        if original[1] is not None and all("rules" in rules for rules in original[2].values()):
+            return spec, original
+    raise AssertionError("no sampled spec traces")
+
+
+def test_a_module_compared_with_itself_has_equal_rules(traced_spec):
+    record = metamorphic.compare(traced_spec[1], _identity(traced_spec[0]))
+    assert record["model"] == {"kind": "ok"}
+    assert {o["kind"] for o in record["optimizers"].values()} == {"pass"}
+
+
+@pytest.mark.parametrize("field", ["eps", "lr", "init_std"])
+def test_a_planted_rule_difference_fires_the_rewrite_comparison(traced_spec, field):
+    """Its detector can fire: one coefficient of one rewritten parameter moved by half a power is a mismatch naming
+    that coefficient."""
+    def plant(rules):
+        name = next(n for n in sorted(rules) if isinstance(getattr(rules[n], field), Mono))
+        rules[name] = replace(rules[name], **{field: getattr(rules[name], field) + Mono.of(width=Fraction(1, 2))})
+        return rules
+    record = metamorphic.compare(traced_spec[1], _identity(traced_spec[0]), plant=plant)
+    outcome = record["optimizers"]["adam"]
+    assert outcome["kind"] == "mismatch" and outcome["signature"] == f"mismatch:identity:{field}"
+    assert len(outcome["findings"]) == 1
+
+
+def test_a_rewrite_that_changes_the_function_is_the_generators_bug_not_a_finding(traced_spec):
+    """Parameters left untransferred: the two builds differ, and the record says so before any rule is compared."""
+    broken = _identity(traced_spec[0])
+    broken.transfer = lambda original, rewritten: {name: (name,) for name, _ in original.named_parameters()}
+    record = metamorphic.compare(traced_spec[1], broken)
+    assert record["model"]["signature"] == "not_equivalent:identity" and record["optimizers"] == {}
+
+
+def test_one_rule_split_over_parts_that_disagree_is_a_split_and_matching_none_a_mismatch():
+    rule = lambda eps: SimpleNamespace(**dict.fromkeys(metamorphic.COEFFICIENTS, 1) | {"eps": eps})   # noqa: E731
+    mapping = {"qkv": ("q", "k", "v")}
+    parts = {"q": rule(2), "k": rule(2), "v": rule(3)}
+    assert metamorphic.differences({"qkv": rule(2)}, parts, mapping) == ([], ["eps qkv: 2 != q 2, k 2, v 3"])
+    assert metamorphic.differences({"qkv": rule(5)}, parts, mapping) == (["eps qkv: 5 != q 2, k 2, v 3"], [])
+    assert metamorphic.differences({"qkv": rule(2)}, {name: rule(2) for name in "qkv"}, mapping) == ([], [])
+
+
+def test_a_failure_of_one_writing_alone_is_an_asymmetry():
+    refused = {"kind": "refusal", "signature": "refusal:trace:x", "detail": "x"}
+    assert metamorphic._one_sided("trace", refused, refused, "r") == refused
+    outcome = metamorphic._one_sided("trace", {"kind": "ok"}, refused, "r")
+    assert (outcome["kind"], outcome["signature"]) == ("asymmetry", "asymmetry:r:rewritten:refusal:trace:x")

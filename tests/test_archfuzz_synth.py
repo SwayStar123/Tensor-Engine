@@ -1,8 +1,11 @@
-"""The architecture synthesizer (`experiments.archfuzz.synth`): specs are data, build plain modules, and reduce."""
+"""The architecture synthesizer (`experiments.archfuzz.synth`): specs are data, build plain modules, reduce, and
+rewrite to the same function."""
+import hashlib
+
 import pytest
 import torch
 
-from experiments.archfuzz import synth
+from experiments.archfuzz import metamorphic, synth
 
 SEEDS = range(1, 4)
 
@@ -58,3 +61,40 @@ def test_an_ill_typed_spec_is_refused():
     image = synth.replace(spec, stem=stem, mid=None, block=(synth.Layer("res", None, (attention,)),), head=head)
     with pytest.raises(synth.SpecError, match="'attn' on 'i'"):
         synth.case(image)
+
+
+# sha256 of `to_json(sample(seed))` at commit d18ddeb, whose calibration run the later ones must reproduce
+SAMPLED = {0: "160bf10f7b4d2a47", 7: "836b13004146e4f2", 42: "f2e97b1f773f709e", 199: "a82ff2b321598245",
+           1199: "73d18caa4a310087"}
+REWRITES = {"qkv:fused->separate", "qkv:separate->fused", "attn:mha->handwritten", "attn:handwritten->mha",
+            "linear->conv1d", "conv1d->linear", "conv2d1x1->linear", "linear->matmul",
+            "heads:view+transpose->reshape+permute", "scores:matmul->einsum", "concat+linear->sum",
+            "stack:loop->sequential", "norm:module->functional", "gain:w*x->x*w", "gate:x*g->g*x", "glu:chunk->split"}
+
+
+def test_sampling_is_unchanged():
+    assert {seed: hashlib.sha256(synth.to_json(synth.sample(seed)).encode()).hexdigest()[:16]
+            for seed in SAMPLED} == SAMPLED
+
+
+def test_every_rewrite_class_is_produced():
+    assert {r.name for seed in range(200) for r in synth.rewrites(synth.sample(seed))} == REWRITES
+
+
+COVERING = (16, 46, 41, 0, 64)      # seeds whose rewrites hold every class
+
+
+def test_the_covering_seeds_hold_every_rewrite_class():
+    assert {r.name for seed in COVERING for r in synth.rewrites(synth.sample(seed))} == REWRITES
+
+
+@pytest.mark.parametrize("seed", COVERING)
+def test_a_rewrite_is_the_same_function_of_the_transferred_parameters(seed):
+    spec = synth.sample(seed)
+    case = synth.case(spec)
+    base = case.build(**{axis: values[0] for axis, values in case.axes.items()})
+    for rewrite in synth.rewrites(spec):
+        assert synth.from_json(synth.to_json(rewrite.spec)) == rewrite.spec != spec
+        same, mapping = metamorphic.same_function(case, synth.case(rewrite.spec), rewrite.transfer)
+        assert same, rewrite.name
+        assert set(mapping) == {name for name, _ in base.named_parameters()}

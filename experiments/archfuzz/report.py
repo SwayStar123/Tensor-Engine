@@ -12,8 +12,10 @@ from experiments.fuzz.gate import clopper_pearson
 
 from . import run
 
-# a module's outcome classes, worst first: the model's own, else the worst over its optimizers
-CLASSES = ("crash", "miss", "timeout", "drifting", "refusal", "underpowered", "finite_size", "pass")
+# a record's outcome classes (`run`'s and `metamorphic`'s kinds), worst first: the model's own, else the worst over
+# its optimizers
+CLASSES = ("crash", "miss", "mismatch", "asymmetry", "timeout", "drifting", "refusal", "split", "underpowered",
+           "finite_size", "pass")
 
 
 def module_class(record: dict) -> str:

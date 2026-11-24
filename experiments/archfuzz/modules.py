@@ -1,7 +1,8 @@
 """The plain-PyTorch pieces the synthesizer composes (`synth.case`): written as a user would, without the engine.
 
 Streams: ``tok`` (B, T, F), ``vec`` (B, F), ``img`` (B, C, H, W). A piece maps a stream to one of the same type and
-width; a `Layer` wraps a branch of pieces in its stream style; a `Block` is the layers a stack repeats."""
+width; a `Layer` wraps a branch of pieces in its stream style; a `Block` is the layers a stack repeats.
+``writing``: another spelling of the same function (`synth.rewrites`); None is the first one."""
 import math
 from dataclasses import dataclass
 
@@ -49,11 +50,22 @@ class Identity(nn.Module):
 
 
 class Projection(nn.Module):
-    def __init__(self, dims, bias):
+    """A Linear; written as a kernel-1 Conv1d over (B, T, F) tokens (``conv1d``) or as ``x @ W.T + b`` (``matmul``)."""
+
+    def __init__(self, dims, bias, writing=None):
         super().__init__()
-        self.fc = nn.Linear(dims.d, dims.d, bias=bias)
+        self.writing = writing
+        if writing == "conv1d":
+            self.conv = nn.Conv1d(dims.d, dims.d, 1, bias=bias)
+        else:
+            self.fc = nn.Linear(dims.d, dims.d, bias=bias)
 
     def forward(self, x):
+        if self.writing == "conv1d":
+            return self.conv(x.transpose(1, 2)).transpose(1, 2)
+        if self.writing == "matmul":
+            y = x @ self.fc.weight.T
+            return y if self.fc.bias is None else y + self.fc.bias
         return self.fc(x)
 
 
@@ -73,12 +85,12 @@ class MLP(nn.Module):
 
 
 class GLU(nn.Module):
-    """A gated linear unit: SwiGLU's two projections, or one projection chunked in two."""
+    """A gated linear unit: SwiGLU's two projections, or one projection chunked in two (``split``: by Tensor.split)."""
 
-    def __init__(self, dims, act, ratio, chunked):
+    def __init__(self, dims, act, ratio, chunked, writing=None):
         super().__init__()
         inner = dims.inner(ratio)
-        self.chunked, self.act = chunked, ACTIVATIONS[act]
+        self.chunked, self.act, self.inner, self.writing = chunked, ACTIVATIONS[act], inner, writing
         if chunked:
             self.up = nn.Linear(dims.d, 2 * inner, bias=False)
         else:
@@ -87,23 +99,28 @@ class GLU(nn.Module):
         self.down = nn.Linear(inner, dims.d, bias=False)
 
     def forward(self, x):
-        if self.chunked:
-            gate, up = self.up(x).chunk(2, dim=-1)
-        else:
+        if not self.chunked:
             gate, up = self.gate(x), self.up(x)
+        elif self.writing == "split":
+            gate, up = self.up(x).split(self.inner, dim=-1)
+        else:
+            gate, up = self.up(x).chunk(2, dim=-1)
         return self.down(self.act(gate) * up)
 
 
 class Gate(nn.Module):
-    """x * sigmoid(W x); ``zero``: W starts at zero, so the gate starts at one half."""
+    """x * sigmoid(W x) (``swap``: sigmoid(W x) * x); ``zero``: W starts at zero, so the gate starts at one half."""
 
-    def __init__(self, dims, bias, zero):
+    def __init__(self, dims, bias, zero, writing=None):
         super().__init__()
+        self.writing = writing
         self.fc = nn.Linear(dims.d, dims.d, bias=bias)
         if zero:
             nn.init.zeros_(self.fc.weight)
 
     def forward(self, x):
+        if self.writing == "swap":
+            return torch.sigmoid(self.fc(x)) * x
         return x * torch.sigmoid(self.fc(x))
 
 
@@ -135,15 +152,23 @@ class SplitCat(nn.Module):
 
 
 class Concat(nn.Module):
-    """The stream beside a transformed copy, concatenated over features and projected back."""
+    """The stream beside a transformed copy, concatenated over features and projected back (``sum``: each projected
+    by its own columns of that matrix, and added)."""
 
-    def __init__(self, dims, act):
+    def __init__(self, dims, act, writing=None):
         super().__init__()
+        self.writing = writing
         self.side = nn.Linear(dims.d, dims.d)
-        self.merge = nn.Linear(2 * dims.d, dims.d, bias=False)
+        if writing == "sum":
+            self.merge_x = nn.Linear(dims.d, dims.d, bias=False)
+            self.merge_side = nn.Linear(dims.d, dims.d, bias=False)
+        else:
+            self.merge = nn.Linear(2 * dims.d, dims.d, bias=False)
         self.act = ACTIVATIONS[act]
 
     def forward(self, x):
+        if self.writing == "sum":
+            return self.merge_x(x) + self.merge_side(self.act(self.side(x)))
         return self.merge(torch.cat([x, self.act(self.side(x))], dim=-1))
 
 
@@ -191,10 +216,12 @@ class Attention(nn.Module):
     """Multi-head self-attention. ``form``: F.scaled_dot_product_attention (``masked``: causal by a buffer mask, not
     ``is_causal``), a hand-written softmax (unmasked), or nn.MultiheadAttention; ``kv``: query heads per key/value head
     (GQA); ``fused``: one qkv projection; ``qk_norm``: a parameter-free RMS norm of each head's queries and keys;
-    ``rope``: transformers' rotary tables; ``mup``: scores over head_dim, not its root."""
+    ``rope``: transformers' rotary tables; ``mup``: scores over head_dim, not its root. Written with heads split by
+    reshape + permute (``permute``), or the hand-written scores as an einsum (``einsum``)."""
 
-    def __init__(self, dims, form, causal, kv, fused, qk_norm, rope, bias, mup):
+    def __init__(self, dims, form, causal, kv, fused, qk_norm, rope, bias, mup, writing=None):
         super().__init__()
+        self.writing = writing
         d, self.heads = dims.d, dims.heads
         self.head_dim, self.kv_heads = d // dims.heads, dims.heads // kv
         self.form, self.causal, self.fused, self.qk_norm, self.rope = form, causal, fused, qk_norm, rope
@@ -228,9 +255,14 @@ class Attention(nn.Module):
             q, k, v = self.qkv(x).split(C, dim=2)
         else:
             q, k, v = self.q(x), self.k(x), self.v(x)
-        q = q.view(B, T, self.heads, self.head_dim).transpose(1, 2)
-        k = k.view(B, T, self.kv_heads, self.head_dim).transpose(1, 2)
-        v = v.view(B, T, self.kv_heads, self.head_dim).transpose(1, 2)
+        if self.writing == "permute":
+            q = q.reshape(B, T, self.heads, self.head_dim).permute(0, 2, 1, 3)
+            k = k.reshape(B, T, self.kv_heads, self.head_dim).permute(0, 2, 1, 3)
+            v = v.reshape(B, T, self.kv_heads, self.head_dim).permute(0, 2, 1, 3)
+        else:
+            q = q.view(B, T, self.heads, self.head_dim).transpose(1, 2)
+            k = k.view(B, T, self.kv_heads, self.head_dim).transpose(1, 2)
+            v = v.view(B, T, self.kv_heads, self.head_dim).transpose(1, 2)
         if self.qk_norm:
             q, k = F.rms_norm(q, (self.head_dim,)), F.rms_norm(k, (self.head_dim,))
         if self.rope:
@@ -245,6 +277,8 @@ class Attention(nn.Module):
             y = F.scaled_dot_product_attention(q, k, v, is_causal=self.causal, scale=self.scale)
         elif self.form == "masked":
             y = F.scaled_dot_product_attention(q, k, v, attn_mask=self.mask, scale=self.scale)
+        elif self.writing == "einsum":
+            y = torch.softmax(torch.einsum("bhqd,bhkd->bhqk", q, k) * self.scale, dim=-1) @ v
         else:
             y = torch.softmax(q @ k.transpose(-2, -1) * self.scale, dim=-1) @ v
         return self.out(y.transpose(1, 2).contiguous().view(B, T, C))
@@ -283,12 +317,20 @@ class MoE(nn.Module):
 
 
 class ImageConv(nn.Module):
-    def __init__(self, dims, kernel, bias, depthwise):
+    """A Conv2d; a dense 1 x 1 one written as a Linear over channels-last (``linear``)."""
+
+    def __init__(self, dims, kernel, bias, depthwise, writing=None):
         super().__init__()
-        self.conv = nn.Conv2d(dims.d, dims.d, kernel, padding=kernel // 2, bias=bias,
-                              groups=dims.d if depthwise else 1)
+        self.writing = writing
+        if writing == "linear":
+            self.fc = nn.Linear(dims.d, dims.d, bias=bias)
+        else:
+            self.conv = nn.Conv2d(dims.d, dims.d, kernel, padding=kernel // 2, bias=bias,
+                                  groups=dims.d if depthwise else 1)
 
     def forward(self, x):
+        if self.writing == "linear":
+            return self.fc(x.permute(0, 2, 3, 1)).permute(0, 3, 1, 2)
         return self.conv(x)
 
 
@@ -321,8 +363,27 @@ class HandRMSNorm(nn.Module):
         return x * torch.rsqrt(x.pow(2).mean(-1, keepdim=True) + 1e-6) * self.weight
 
 
-def norm(kind: str, d: int, affine: bool, groups: int) -> nn.Module:
+class FunctionalNorm(nn.Module):
+    """nn.LayerNorm, nn.RMSNorm or nn.GroupNorm written as its functional on the module's own parameters."""
+
+    def __init__(self, kind, d, affine, groups):
+        super().__init__()
+        self.kind, self.d, self.groups = kind, d, groups
+        self.weight = nn.Parameter(torch.ones(d)) if affine else None
+        self.bias = nn.Parameter(torch.zeros(d)) if affine and kind != "rms" else None
+
+    def forward(self, x):
+        if self.kind == "layer":
+            return F.layer_norm(x, (self.d,), self.weight, self.bias)
+        if self.kind == "rms":
+            return F.rms_norm(x, (self.d,), self.weight)
+        return F.group_norm(x, self.groups, self.weight, self.bias)
+
+
+def norm(kind: str, d: int, affine: bool, groups: int, writing=None) -> nn.Module:
     """``groups``: GroupNorm's count."""
+    if writing == "functional":
+        return FunctionalNorm(kind, d, affine, groups)
     if kind == "layer":
         return nn.LayerNorm(d, elementwise_affine=affine)
     if kind == "rms":
@@ -339,11 +400,11 @@ def norm(kind: str, d: int, affine: bool, groups: int) -> nn.Module:
 class Layer(nn.Module):
     """One branch in its stream style: pre-norm, post-norm, a bare residual, ReZero (a zero scalar gain), LayerScale
     (a small per-feature gain), a normalised stream (nGPT's step back onto the sphere), or no residual (plain).
-    ``norm``: None for none."""
+    ``norm``: None for none. ``swap``: the branch times its gain, not the gain times the branch."""
 
-    def __init__(self, style, norm, pieces, d, channels_first):
+    def __init__(self, style, norm, pieces, d, channels_first, writing=None):
         super().__init__()
-        self.style, self.norm, self.branch = style, norm, nn.Sequential(*pieces)
+        self.style, self.norm, self.branch, self.writing = style, norm, nn.Sequential(*pieces), writing
         self.dim = 1 if channels_first else -1
         if style == "rezero":
             self.gain = nn.Parameter(torch.zeros(()))
@@ -362,7 +423,7 @@ class Layer(nn.Module):
         if self.style == "plain":
             return y
         if self.style in ("rezero", "scale"):
-            return x + self.gain * y
+            return x + (y * self.gain if self.writing == "swap" else self.gain * y)
         return x + y
 
 
@@ -444,20 +505,24 @@ class Pool(nn.Module):
 
 class Net(nn.Module):
     """stem, the unrepeated ``pre`` layers, an optional change of stream type (``mid``), the repeated blocks, the
-    ``post`` layers, a final norm, an optional pool, the readout; None for an absent part."""
+    ``post`` layers, a final norm, an optional pool, the readout; None for an absent part. ``sequential``: the blocks
+    as an nn.Sequential, not a loop over an nn.ModuleList."""
 
-    def __init__(self, stem, pre, mid, blocks, post, final_norm, pool, head):
+    def __init__(self, stem, pre, mid, blocks, post, final_norm, pool, head, sequential=False):
         super().__init__()
-        self.stem, self.pre, self.mid = stem, pre, mid
-        self.blocks = nn.ModuleList(blocks)
+        self.stem, self.pre, self.mid, self.sequential = stem, pre, mid, sequential
+        self.blocks = nn.Sequential(*blocks) if sequential else nn.ModuleList(blocks)
         self.post, self.final_norm, self.pool, self.head = post, final_norm, pool, head
 
     def body(self, x):
         x = self.pre(x)
         if self.mid is not None:
             x = self.mid(x)
-        for block in self.blocks:
-            x = block(x)
+        if self.sequential:
+            x = self.blocks(x)
+        else:
+            for block in self.blocks:
+                x = block(x)
         x = self.post(x)
         if self.final_norm is not None:
             x = self.final_norm(x)

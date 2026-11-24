@@ -31,8 +31,8 @@ from . import gate, synth
 
 # What the library raises where it does not reach (`tensor_engine.errors`); any other exception is a crash.
 REFUSALS = (FrontendError, DerivationError, UnsupportedMeasurementError, LimitRefusal)
-MODEL_SECONDS = 300         # synth and trace
-OPTIMIZER_SECONDS = 900     # one optimizer's derivation, rules and referee
+MODEL_SECONDS = 180         # synth and trace
+OPTIMIZER_SECONDS = 300     # one optimizer's derivation, rules and referee
 ENGINE = Path(__file__).resolve().parents[2] / "tensor_engine"
 
 
@@ -99,7 +99,7 @@ def signature(traced, derivation, findings, kind: str = "miss") -> str:
     return f"{kind}:{quantity}:{op}:{along}:{size}"
 
 
-def _failed(stage: str, error: BaseException) -> dict:
+def failed(stage: str, error: BaseException) -> dict:
     kind, sig = error_signature(stage, error)
     return {"kind": kind, "stage": stage, "signature": sig, "detail": f"{type(error).__name__}: {error}"[:2000]}
 
@@ -113,7 +113,7 @@ def model(spec) -> tuple[dict, tuple | None]:
             stage = "trace"
             traced = trace(case.build, case.example, None, case.layouts, axes=case.axes)
     except Exception as error:
-        return _failed(stage, error), None
+        return failed(stage, error), None
     return {"kind": "ok"}, (case, traced)
 
 
@@ -131,7 +131,7 @@ def optimizer_outcome(case, traced, name: str, *, edit: Callable | None = None, 
             stage = "measure"
             verdict = gate.referee(case, traced, derivation, rules, optimizer, **referee)
     except Exception as error:
-        return _failed(stage, error)
+        return failed(stage, error)
     outcome = {"kind": verdict.kind, "stage": "gate", "checks": verdict.checks, "ungated": verdict.ungated,
                "findings": [str(f) for f in verdict.findings]}
     if verdict.kind in ("miss", "drifting"):
@@ -140,18 +140,24 @@ def optimizer_outcome(case, traced, name: str, *, edit: Callable | None = None, 
 
 
 def trial(seed: int, optimizers=tuple(gate.OPTIMIZERS)) -> dict:
-    """The record of one synthesized module."""
+    """The record of one synthesized module. After one optimizer's derivation times out the rest are not run: they
+    are listed as that timeout, skipped."""
     torch.set_num_threads(1)
     start = time.time()
     try:
         spec = synth.sample(seed)
     except Exception as error:
-        return {"seed": seed, "model": _failed("synth", error), "optimizers": {}, "constructs": []}
+        return {"seed": seed, "model": failed("synth", error), "optimizers": {}, "constructs": []}
     record = {"seed": seed, "spec": synth.to_json(spec), "constructs": sorted(synth.constructs(spec))}
     record["model"], traced = model(spec)
-    looks = []      # shared by the module's optimizers (`gate.referee`)
-    record["optimizers"] = {name: optimizer_outcome(*traced, name, earlier=looks)
-                            for name in optimizers} if traced else {}
+    looks, slow = [], None      # the looks the module's optimizers share (`gate.referee`); a derivation's timeout
+    record["optimizers"] = {}
+    for name in optimizers if traced else ():
+        outcome = slow | {"detail": "skipped: an earlier optimizer's derivation timed out"} if slow else \
+            optimizer_outcome(*traced, name, earlier=looks)
+        if (outcome["kind"], outcome["stage"]) == ("timeout", "derive"):
+            slow = outcome
+        record["optimizers"][name] = outcome
     record["seconds"] = round(time.time() - start, 1)
     return record
 
@@ -167,20 +173,22 @@ def read(out: Path) -> list[dict]:
     return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
 
 
-def run(seeds: range, out: Path, jobs: int, each: Callable[[dict], None] = lambda record: None) -> None:
-    """Append the records of ``seeds`` not yet in ``out`` (a rerun resumes)."""
+def run(seeds: range, out: Path, jobs: int, each: Callable[[dict], None] = lambda record: None,
+        trial: Callable[[int], dict | list[dict]] = trial) -> None:
+    """Append ``trial``'s records of the ``seeds`` not yet in ``out`` (a rerun resumes)."""
     out.mkdir(parents=True, exist_ok=True)
     done = {r["seed"] for r in read(out)}
     todo = [s for s in seeds if s not in done]
     with multiprocessing.get_context("forkserver").Pool(jobs, maxtasksperchild=25) as pool, \
             open(out / "records.jsonl", "a") as log:
-        for record in pool.imap_unordered(trial, todo):
-            log.write(json.dumps(record) + "\n")
+        for records in pool.imap_unordered(trial, todo):
+            for record in records if isinstance(records, list) else [records]:
+                log.write(json.dumps(record) + "\n")
+                each(record)
             log.flush()
-            each(record)
 
 
-def _progress(record: dict) -> None:
+def progress(record: dict) -> None:
     kinds = [record["model"]["kind"], *(o["kind"] for o in record["optimizers"].values())]
     print(f"seed {record['seed']}: {' '.join(kinds)} ({record.get('seconds', 0)} s)", flush=True)
 
@@ -192,4 +200,4 @@ if __name__ == "__main__":
     parser.add_argument("--jobs", type=int, default=2)
     args = parser.parse_args()
     first, stop = map(int, args.seeds.split(":"))
-    run(range(first, stop), args.out, args.jobs, _progress)
+    run(range(first, stop), args.out, args.jobs, progress)

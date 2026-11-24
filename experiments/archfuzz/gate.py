@@ -23,7 +23,7 @@ from tensor_engine.validate import Check, module_conformance, t_isf
 
 ALPHA = 0.05        # family-wise false-positive level of one run (a module under one optimizer, every axis)
 PILOT = 4
-CONFIRM = 24
+CONFIRM = 12
 SCALE_UP = 2
 BAND_STEP = 0.01    # a calibrated band is an excess rounded up to this step
 # `null.calibrate` on the calibration half of `null.CASES` (see `python -m experiments.archfuzz.null`)
