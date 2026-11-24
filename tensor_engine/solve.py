@@ -7193,7 +7193,7 @@ def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict], 
     copied = (copies.COPY_DEVIATION,) if copies.flows(graph) else ()
     facts = measurable.analyse(graph)
     stated = [*graph.stated, *copied, *(s for op in graph.ops for s in measurable.stated(op, facts, assumptions)),
-              *correlated_operands(graph)[1],
+              *correlated_operands(graph)[1], *entrywise_cones.stated(graph),
               *((stated_for(COHERENT_AVERAGE, read),) if (read := rules.coherent_average_names(assumptions)) else ()),
               *_diluted_reads(graph, assumptions),
               *(s for op in graph.ops for read in primitives.of(op).regime_reads(op) for s in read.assumes)]
@@ -8144,7 +8144,7 @@ def _backward(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScal
     stream_of = {op: graph.stream_of(op.output).name for op in graph.ops if _in_stream(op)}
     ignored = loss_ignored(graph)
     # a source read at some positions only keeps its paths' max: its unread gradient is swept apart (``unread``)
-    cones = tuple(c for c in entrywise_cones.cones(graph).values()
+    cones = tuple(c for c in entrywise_cones.cones(graph)[0].values()
                   if not c.reads & drop and not any(read in repeated for read in c.reads) and _vanishing(fwd[c.source])
                   and (unread is None or unread[0].get(c.source) is None))
 

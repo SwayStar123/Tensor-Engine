@@ -6,6 +6,7 @@ them by shares the slices' gradient spectra set (`calculus.RowBlocks`). Measured
 import copy
 import math
 from dataclasses import fields, replace
+from fractions import Fraction
 from types import SimpleNamespace
 
 import pytest
@@ -20,7 +21,8 @@ from tests.slope_null import Mean, lowered, slopes
 from tensor_engine import ADAM, DUAL, LION, MUON, SGD, SHAMPOO, SOAP, derive_for, lint, parameterize, trace
 from tensor_engine import parts, solve
 from tensor_engine.assumptions import EPS_DAMPED_ONSET, Assumptions, GradientScale, NotDerived, NotMaximal
-from tensor_engine.calculus import Assignment, Chain, Elementwise, Kronecker, Manifold, Orthogonal, RowBlocks
+from tensor_engine.calculus import (EIGENBASIS_DIAGONAL_GRADIENT, Assignment, Chain, Elementwise, Kronecker, Manifold,
+                                    Orthogonal, Rotated, RowBlocks)
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import ONE, Mono, mono_max, mono_min
 from tensor_engine.filter_transforms import AdEMAMix, Corrected
@@ -648,7 +650,6 @@ def test_balanced_reports_the_slices_zeroed_in_the_limit(mhc_muon):
 def tied_halves():
     """q and k: disjoint row halves of a depth-tied projection of the normalised stream (`test_lineage`'s CLT case):
     the slices' gradients are max(1, L n^-1) and L, an envelope below a monomial on every ray."""
-    from fractions import Fraction
     from tensor_engine.graph import Graph
     g = Graph()
     vocab, d, d2 = g.dim("vocab"), g.dim("d", width=1), g.dim("d2", width=1)
@@ -943,7 +944,6 @@ def bottlenecked_halves():
     """A fused [W_a; W_b] over a fixed-rank code c = f_down h, whose gradient at init is n^-1/2 below its trained
     Theta(1): a's rows reach the loss through a normaliser, b's through a growing layer. b's init-scale gradient is
     n^-1/2 below a's and below the whole matrix's, b's trained one is a's."""
-    from fractions import Fraction
     from tensor_engine.graph import Graph
     g = Graph()
     vocab, d, rank, half, out = g.dim("vocab"), g.dim("d", width=1), g.dim("rank"), g.dim("half"), g.dim("out")
@@ -1069,3 +1069,14 @@ def test_soap_sizes_a_fused_matrixs_eps_on_its_whole_gradient():
     (measured, _), cov = np.polyfit(np.log([w for w, _ in points]), np.log([s for _, s in points]), 1, cov=True)
     assert cov[0, 0] ** 0.5 < 0.05      # the band (the blind repro's) is five standard errors
     assert abs(measured - float(rules["qkv.weight"].eps.get("width"))) <= 0.25, (rules["qkv.weight"].eps, measured)
+
+
+@pytest.mark.parametrize("soap, spanned", [(Rotated(), True), (Rotated(rank="one"), True),
+                                           (Rotated(rank="one", spread=Fraction(1, 2)), False),
+                                           (Rotated(left=False, rank="one"), False)],
+                         ids=["flat", "rank-one", "rank-one-spread", "one-sided"])
+def test_soap_declares_the_spanned_share_only_under_its_diagonal_premise(soap, spanned):
+    """G h(G^T G) needs G diagonal in its statistics' eigenbases: a spread's off-diagonal mass (or one side) can turn
+    a rank-one gradient's left direction, so those read per row slice (`RowBlocks` undeclared)."""
+    assert (soap.row_blocks is RowBlocks.SPANNED) is spanned
+    assert spanned <= (EIGENBASIS_DIAGONAL_GRADIENT in soap.assumes)

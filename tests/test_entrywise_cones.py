@@ -1,90 +1,69 @@
-"""`entrywise_cones`: a vanishing head's paths that cancel at init (the KL's 1 + u - e^u) size eps at the summed
-gradient, checked against the executed init gradient of a trunk behind two small-init heads (blind wave 7, N1)."""
+"""`entrywise_cones`: each cone exit's order composed exactly from the primitives' `jet` rules (blind wave 7, N1), the
+max kept and stated where no rule derives it; `jets` and the activations' stated Taylor coefficients."""
 import math
+from fractions import Fraction
 
 import pytest
 import torch
 from torch import nn
 
-from tensor_engine import ADAM, derive_for, entrywise_cones, parameterize, trace
+from tensor_engine import entrywise_cones, trace
+from tensor_engine.activations import ACTIVATIONS, resolve
+from tensor_engine.jets import DEGREE
+from tests.test_eps_cancelling_paths import traced
 
-BASE, WIDTHS, SEEDS, BATCH, STD, BOUND = 32, (32, 64, 128, 256, 512, 1024), 4, 64, 0.02, 5.0
-TOLERANCE = 0.25        # the repro's band; slopes' standard errors are <= 0.05
-LOSSES = {"exp(u) - u": lambda u, m: torch.exp(u) - u,             # order 1: u's gradient ~ u
-          "u - tanh(u)": lambda u, m: u - torch.tanh(u),           # order 2
-          "1 + u - m ** 2 - exp(u)": lambda u, m: 1 + u - m ** 2 - torch.exp(u),    # through an add reading m
-          "exp(u)": lambda u, m: torch.exp(u),                     # controls: no cancellation
-          "u ** 2": lambda u, m: u ** 2}
+C = 2.0 ** 53       # u + C rounds u away in float64: an exact order must not read the executed floats
 
 
-class Net(nn.Module):
-    def __init__(self, width, loss):
+class Scalar(nn.Module):
+    """One linear head u = W x and a loss sum(f(u)): u's cone is f's ops."""
+
+    def __init__(self, width, f):
         super().__init__()
-        self.loss = loss
-        self.trunk = nn.Linear(16, width)
-        self.mu = nn.Linear(width, 4)
-        self.lv = nn.Linear(width, 4)
-        for layer in (self.trunk, self.mu, self.lv):
-            nn.init.normal_(layer.weight, std=STD)
-            nn.init.zeros_(layer.bias)
+        self.f = f
+        self.head = nn.Linear(16, width)
 
     def forward(self, x):
-        h = torch.relu(self.trunk(x))
-        u = BOUND * torch.tanh(self.lv(h) / BOUND)      # exp needs a bounded input
-        return LOSSES[self.loss](u, self.mu(h)).sum(-1)
+        return self.f(self.head(x)).sum(-1)
 
 
-def traced(loss):
-    return trace(lambda width: Net(width, loss), lambda model: (torch.randn(8, 16),), None, {"x": "BF"},
-                 axes={"width": (BASE, 2 * BASE)})
-
-
-def gradient_rms(loss, width, seed, init):
-    torch.manual_seed(seed)
-    model = Net(width, loss).double()
-    with torch.no_grad():
-        for name, p in model.named_parameters():
-            p *= (width / BASE) ** float(init[name])
-    model(torch.randn(BATCH, 16, dtype=torch.float64)).mean().backward()
-    return {name: p.grad.pow(2).mean().sqrt().item() for name, p in model.named_parameters() if p.grad is not None}
-
-
-def slope(points):
-    xs, ys = zip(*((math.log(n), math.log(g)) for n, g in points))
-    mx, my = sum(xs) / len(xs), sum(ys) / len(ys)
-    return sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / sum((x - mx) ** 2 for x in xs)
-
-
-@pytest.mark.parametrize("loss", LOSSES)
-def test_eps_sits_at_the_executed_init_gradient(loss):
-    rules = parameterize(derive_for(traced(loss).graph, ADAM), ADAM)
-    init = {name: 0 if r.init_std is None else r.init_std.get("width") for name, r in rules.items()}
-    runs = [(n, gradient_rms(loss, n, s, init)) for n in WIDTHS for s in range(SEEDS)]
-    for name, r in rules.items():
-        if name not in runs[0][1]:      # the head a loss does not read
-            assert r.eps is None, (name, r.eps)
-            continue
-        measured = slope([(n, run[name]) for n, run in runs])
-        assert abs(measured - float(r.eps.get("width"))) <= TOLERANCE, (name, r.eps, measured)
+def cones_of(f):
+    graph = trace(lambda width: Scalar(width, f), lambda model: (torch.randn(8, 16),), None, {"x": "BF"},
+                  axes={"width": (32, 64)}).graph
+    return graph, entrywise_cones.cones(graph)
 
 
 @pytest.mark.parametrize("loss, orders", [("exp(u) - u", [1]), ("u - tanh(u)", [2]),
-                                          ("1 + u - m ** 2 - exp(u)", [1, 1]), ("exp(u)", []), ("u ** 2", [1])])
+                                          ("1 + u - m ** 2 - exp(u)", [1, 1]), ("exp(u)", []), ("u ** 2", [1]),
+                                          ("u * u.detach() + u ** 3", [1])])
 def test_a_cone_reads_each_exits_order_where_two_paths_meet(loss, orders):
-    """u ** 2 traces as u * u: two paths, order 1 (as the product's own rule reads); exp(u) is one path, no cone."""
-    found = entrywise_cones.cones(traced(loss).graph)
-    assert sorted(k for c in found.values() for k in c.orders.values()) == orders
+    """u ** 2 traces as u * u: two paths, order 1 (as the product's own rule reads); exp(u) is one path, no cone; a
+    detached factor's path carries no pullback, so u * u.detach() + u^3 reads u + 3 u^2, not 3 u^2."""
+    found, undetermined = entrywise_cones.cones(traced(loss).graph)
+    assert sorted(k for c in found.values() for k in c.orders.values()) == orders and undetermined == ()
 
 
-def test_a_kink_at_zero_leaves_the_cone_unread():
-    class Kinked(nn.Module):
-        def __init__(self, width):
-            super().__init__()
-            self.head = nn.Linear(16, width)
+@pytest.mark.parametrize("f, order", [(lambda u: u * (((u + C) + 1) - C), 0),        # (u + 1) u exactly: 1 + 2u
+                                      (lambda u: u * u.detach() + u * u * u, 1)])
+def test_orders_compose_the_exact_pullback(f, order):
+    _, (found, undetermined) = cones_of(f)
+    assert undetermined == () and [k for c in found.values() for k in c.orders.values()] == [order]
 
-        def forward(self, x):
-            u = self.head(x)
-            return (torch.relu(u) - u).sum(-1)
 
-    graph = trace(Kinked, lambda model: (torch.randn(8, 16),), None, {"x": "BF"}, axes={"width": (BASE, 2 * BASE)}).graph
-    assert entrywise_cones.cones(graph) == {}
+def test_a_cone_no_rule_expands_keeps_the_max_and_is_stated():
+    graph, (found, undetermined) = cones_of(lambda u: torch.relu(u) - u)       # relu states no expansion at 0
+    assert found == {} and [t.name for t in undetermined] == ["head.bias"]
+    (statement,) = entrywise_cones.stated(graph)
+    assert statement.name == entrywise_cones.UNCANCELLED_PATHS.name and "head.bias" in statement.statement
+
+
+@pytest.mark.parametrize("fn", [fn for fn, a in ACTIVATIONS.items() if a.taylor is not None])
+def test_stated_taylor_coefficients_match_the_executed_function(fn):
+    """Each stated coefficient is the executed function's k-th derivative at 0 over k! (float64 autograd)."""
+    coefficients = ACTIVATIONS[fn].taylor
+    assert len(coefficients) >= DEGREE + 2 and all(isinstance(c, Fraction) for c in coefficients)
+    x = torch.zeros((), dtype=torch.float64, requires_grad=True)
+    y = resolve(ACTIVATIONS[fn].torch)(x)
+    for k, c in enumerate(coefficients):
+        assert y.item() / math.factorial(k) == pytest.approx(float(c), abs=1e-9), (fn, k)
+        (y,) = torch.autograd.grad(y, x, create_graph=True) if y.requires_grad else (torch.zeros(()),)

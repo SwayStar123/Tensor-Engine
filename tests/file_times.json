@@ -608,6 +608,9 @@
  "tests/test_entrywise_cones.py": {
   "fast": 9.0
  },
+ "tests/test_eps_cancelling_paths.py": {
+  "fast": 6.0
+ },
  "tests/test_eps_damped_onset.py": {
   "fast": 21.1
  },

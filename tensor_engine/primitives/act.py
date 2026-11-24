@@ -279,6 +279,9 @@ class Act(Primitive):
     def scalar_function(self, op):
         return ACTIVATIONS[op.attrs["fn"]].breakpoints
 
+    def jet(self, op, xs):
+        return xs[0].composed(ACTIVATIONS[op.attrs["fn"]].taylor)
+
     def contraction_certificate(self, op):
         return ACTIVATIONS[op.attrs["fn"]].float32_contraction
 

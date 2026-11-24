@@ -1,49 +1,61 @@
 """A tensor's gradient through the entrywise ops reading it: the sum of its paths, which can cancel where it vanishes.
 
-u's cone: the fixed scalar functions (`Primitive.scalar_function`; no parameter, stream role or growing factor) after
-u reading only u or cone tensors, or affine ones (`Primitive.affine`) reading some. Each exit e (read outside the cone)
-is phi_e(u) up to u-free terms, so the cone sends u sum_e phi_e'(u) g_e exactly, not its paths' max (the KL's
-d/du (1 + u - e^u) = 1 - e^u). Where u vanishes, phi_e'(u) ~ u^k at the first k with phi_e^(k+1)(0) != 0.
+u's cone: the fixed scalar functions (`Primitive.scalar_function`; no parameter or stream role) after u reading only
+u or cone tensors, or affine ones (`Primitive.affine`) reading some. Each exit e (read outside the cone) sends u
+d_e(u) g_e, d_e its executed pullback through the cone, so the cone sends u their sum, not its paths' max (the KL's
+d/du (1 + u - e^u) = 1 - e^u). Where u vanishes, d_e(u) ~ u^k at d_e's first nonzero coefficient at 0, composed
+exactly from the primitives' `jet` rules (`jets`). A cone of two paths whose order no rule derives keeps the max, an
+upper bound (`UNCANCELLED_PATHS`).
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
-from types import SimpleNamespace
+from dataclasses import dataclass, replace
 
 from . import rule_memo
-from .exponents import ONE
+from .assumptions import Stated
 from .graph import Graph, Op, Tensor
+from .jets import Jet
 from .primitives import of
 
-MAX_ORDER = 4       # derivatives of phi_e' at 0 read before a cone is left to its paths' max (an upper bound)
+UNCANCELLED_PATHS = Stated(
+    "uncancelled entrywise paths",
+    "a tensor read by entrywise ops on two or more paths that meet again (`entrywise_cones`), whose cancellation no "
+    "primitive's exact expansion derives: its gradient through them is their max, an upper bound where they cancel")
 
 
 @dataclass(frozen=True)
 class Cone:
-    """``source``'s cone: its direct reads by cone ops, and each exit's order k (phi_e'(u) ~ u^k at u -> 0)."""
+    """``source``'s cone: its direct reads by cone ops, and each exit's order k (d_e(u) ~ u^k at u -> 0)."""
     source: Tensor
     reads: frozenset[tuple[int, int]]     # (id(op), input index)
     orders: dict[Tensor, int]
 
 
-def cones(graph: Graph) -> dict[Tensor, Cone]:
-    """The cones with two paths to an exit (a chain's ops read their own forward scales), every exit read by ops
-    outside the cone only, smooth at u = 0."""
+def cones(graph: Graph) -> tuple[dict[Tensor, Cone], tuple[Tensor, ...]]:
+    """The cones with two paths to an exit, every exit read outside the cone only (a chain's ops read their own
+    forward scales): those whose orders are derived, and the sources of those whose are not."""
     return rule_memo.once(("entrywise cones", graph), graph, lambda: _cones(graph))
 
 
+def stated(graph: Graph) -> tuple[Stated, ...]:
+    undetermined = cones(graph)[1]
+    if not undetermined:
+        return ()
+    names = ", ".join(t.name for t in undetermined)
+    return (replace(UNCANCELLED_PATHS, statement=f"{names}: {UNCANCELLED_PATHS.statement}"),)
+
+
 def _passes(op: Op) -> bool:
-    return (op.param is None and of(op).scalar_function(op) is not None and of(op).stream_role is None
-            and (not op.has_factor or op.factor == ONE))
+    return op.param is None and of(op).scalar_function(op) is not None and of(op).stream_role is None
 
 
-def _cones(graph: Graph) -> dict[Tensor, Cone]:
+def _cones(graph: Graph) -> tuple[dict[Tensor, Cone], tuple[Tensor, ...]]:
     readers: dict[Tensor, list[Op]] = {}
     for op in graph.ops:
         for t in op.inputs:
             readers.setdefault(t, []).append(op)
     index = {op: i for i, op in enumerate(graph.ops)}
-    out = {}
+    found, undetermined = {}, []
     for u in graph.tensors.values():
         if u.producer is not None and _passes(u.producer):
             continue            # a cone tensor of its own source's cone
@@ -57,10 +69,12 @@ def _cones(graph: Graph) -> dict[Tensor, Cone]:
         if any(r in inside for e in exits for r in readers.get(e, ())) or not any(paths[e] > 1 for e in exits):
             continue
         orders = _orders(u, ops, exits)
-        if orders is not None:
+        if orders is None:
+            undetermined.append(u)
+        else:
             reads = frozenset((id(op), i) for op in ops for i, t in enumerate(op.inputs) if t is u)
-            out[u] = Cone(u, reads, orders)
-    return out
+            found[u] = Cone(u, reads, orders)
+    return found, tuple(undetermined)
 
 
 def _cone_ops(u: Tensor, readers: dict, index: dict) -> list[Op]:
@@ -84,30 +98,13 @@ def _cone_ops(u: Tensor, readers: dict, index: dict) -> list[Op]:
 
 
 def _orders(u: Tensor, ops: list[Op], exits: list[Tensor]) -> dict[Tensor, int] | None:
-    """Each exit's k, or None where an op is kinked at u = 0 or some exit has no nonzero derivative read: autograd at
-    u = 0 in float64 on the ops' executors (as `activations.at_zero`), where an exact identity is exactly 0.0 and a zero
-    rounding misses only raises k's reading back toward the max."""
-    import torch            # only for a graph with such a cone
-    x = torch.zeros((), dtype=torch.float64, requires_grad=True)
-    # a scalar-function op's executor reads at most its factor, fixed and of scale ONE here: its base value
-    ctx = SimpleNamespace(factor=lambda op: op.attrs.get("base_factor", 1.0))
-    zero = torch.zeros((), dtype=torch.float64)
-    values = {u: x}
+    """Each exit's k, or None where a primitive states no exact expansion or a pullback vanishes to `jets.DEGREE`."""
+    jets = {u: Jet.source()}
     for op in ops:
-        xs = [values.get(t, zero) for t in op.inputs]      # an affine op's other inputs: its partial reads none
-        if any(xs[0].item() == kink for kink in of(op).scalar_function(op)):     # kinks: one-input ops only
+        # an affine op's other inputs: its partial reads none (their value series is not read past it)
+        jet = of(op).jet(op, [jets.get(t, Jet.constant(0)) for t in op.inputs])
+        if jet is None:
             return None
-        values[op.output] = of(op).run(op, xs, None, ctx)
-    orders = {}
-    for e in exits:
-        y = values[e]
-        for k in range(MAX_ORDER + 1):
-            (y,) = torch.autograd.grad(y, x, create_graph=True, allow_unused=True) if y.requires_grad else (None,)
-            if y is None:
-                return None
-            if y.item() != 0.0:
-                orders[e] = k
-                break
-        else:
-            return None
-    return orders
+        jets[op.output] = jet
+    orders = {e: jets[e].order() for e in exits}
+    return None if None in orders.values() else orders

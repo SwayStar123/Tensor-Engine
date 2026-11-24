@@ -880,6 +880,11 @@ class Primitive:
         """The fixed table (a buffer's name) the op adds to its input, if any (`frontend`)."""
         return None
 
+    def jet(self, op: Op, xs: list):
+        """For a `scalar_function` op, its output's `jets.Jet` from its inputs' (exact series in one tensor at 0, the
+        executed pullback included); None where no exact expansion is stated."""
+        return None
+
     def scalar_function(self, op: Op) -> tuple[float, ...] | None:
         """If the output is one fixed scalar function of the inputs' entries at the same place, the same at every place
         (no parameter, table or randomness), which `run` evaluates on tensors of any shape (`scalar_maps`): the values
