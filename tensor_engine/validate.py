@@ -132,13 +132,13 @@ ERROR_RATE = 0.05
 
 
 @cache
-def t_ppf(q: float, df: int) -> float:
+def t_ppf(q: float, df: float) -> float:
     """Student t's ``q`` quantile at ``df`` degrees of freedom, cached: the gates ask a few of them many times."""
     return float(stats.t.ppf(q, df))
 
 
 @cache
-def t_isf(q: float, df: int) -> float:
+def t_isf(q: float, df: float) -> float:
     """Student t's upper ``q`` quantile, cached as `t_ppf`."""
     return float(stats.t.isf(q, df))
 
@@ -233,8 +233,7 @@ class Check:
         return t_ppf(self._quantile(level), self._df(n)) * self.se * math.sqrt(self.seeds / n)
 
     def _df(self, n):
-        """The degrees of freedom at ``n`` seeds: share n - 1, at least 1."""
-        return np.maximum(self.share * n - 1, 1)
+        return seed_df(self.share, n)
 
     def _quantile(self, level: float) -> float:
         return 1 - level / (1 if self.side else 2)
@@ -1013,18 +1012,26 @@ def seed_mean(quantity: str, values) -> float:
     return math.sqrt(float(np.mean(_squares(values, _POWER.get(quantity, 1)))))
 
 
+def seed_df(share: float, n):
+    """The Student t's degrees of freedom of ``n`` seeds at effective share ``share`` (`effective_share`)."""
+    # share n - 1 floored at 1 (a floor, not a df); the share is the measured count's, though Kish's falls with n under
+    # a shared seed scale, so a projected count's (`Check.seeds_needed`) is optimistic and the power rule under-asks
+    return np.maximum(share * n - 1, 1)
+
+
 class Fit(NamedTuple):
     slope: float        # the mean of the seeds' slopes (`seed_slopes`)
     se: float           # its standard error
     share: float = 1.0  # the seeds' effective share (`effective_share`): Student t on share n - 1 df (`Check.margin`)
 
 
-def seed_slopes(x, seeds, power: int, varying: bool = False) -> np.ndarray:
+def seed_slopes(x, seeds, power: int, *, varying: bool) -> np.ndarray:
     """Per seed (``seeds``: ratios x seeds, paired across ratios as `measure` draws them), its least-squares log-log
     slope over ``x``; for a row whose seed value pools a count of copies that varies along the axis (``varying``), its
     jackknife pseudo-value of the slope of the seeds' RMS (`seed_mean`) instead. One seed: the slope."""
     # premise: a seed's law is fixed along the axis but for its scale (a seed's shared scale cancels exactly), unless
-    # its pooled copies vary there: then the seeds' mean square is unbiased however few entries a seed pools
+    # its pooled copies vary there: then the seeds' mean square is unbiased however few entries a seed pools. Limit: a
+    # row whose own entry count k changes (heads, experts, groups, compression) reads paired, ~1/(2k) off per log-ratio
     squares = _squares(seeds, power)
     w = (x - x.mean()) / ((x - x.mean()) ** 2).sum()
     n = squares.shape[1]
@@ -1037,7 +1044,7 @@ def seed_slopes(x, seeds, power: int, varying: bool = False) -> np.ndarray:
     return n * whole - (n - 1) * (w @ np.log(left_out)) / 2
 
 
-def effective_share(seeds, power: int, varying: bool = False) -> float:
+def effective_share(seeds, power: int, *, varying: bool) -> float:
     """The seeds' effective share of their count: 1 for a paired slope; for a pooled one (``varying``: `seed_slopes`)
     Kish's (sum u)^2 / (n sum u^2) of the seeds' mean masses u over the ratios (the mean square weighs each seed so)."""
     if not varying:
@@ -1047,12 +1054,12 @@ def effective_share(seeds, power: int, varying: bool = False) -> float:
     return float(mass.sum() ** 2 / (len(mass) * (mass ** 2).sum()))
 
 
-def fit(x, seeds, power: int, varying: bool = False) -> Fit:
+def fit(x, seeds, power: int, *, varying: bool) -> Fit:
     """The seeds' slopes' (`seed_slopes`) mean with its standard error and effective share (`effective_share`). One
     seed gives the standard error NaN (`Check.margin` refuses it)."""
-    slopes = seed_slopes(x, seeds, power, varying)
+    slopes = seed_slopes(x, seeds, power, varying=varying)
     se = float(slopes.std(ddof=1) / math.sqrt(len(slopes))) if len(slopes) > 1 else math.nan
-    return Fit(float(slopes.mean()), se, effective_share(seeds, power, varying))
+    return Fit(float(slopes.mean()), se, effective_share(seeds, power, varying=varying))
 
 
 def held_reading(d: Derivation) -> Derivation:
@@ -1134,7 +1141,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
         if varying and len(seeds[0]) > 1 and any(sum(y > 0 for y in v) == 1 for v in seeds):
             raise UnsupportedMeasurementError(f"{quantity} {name}: one seed alone is nonzero at a ratio, so the "
                                               f"jackknife leaving it out has no log-slope: {seeds} along {axis}")
-        f = fit(x, seeds, _POWER.get(quantity, 1), varying)
+        f = fit(x, seeds, _POWER.get(quantity, 1), varying=varying)
         if quantity == "forward":
             producer = graph.tensors[name].producer if name in graph.tensors else None
             if producer is not None and producer.param is not None and producer.param.zero_init:
@@ -1641,7 +1648,7 @@ def measured(checks: list[Check]) -> set[tuple[str, str]]:
 
 
 def compare(graph, derivation: Derivation, axis: str, ratios, data, rules=None, *, step: int,
-            first_step: Optimizer | None, varying: frozenset = frozenset()) -> list[Check]:
+            first_step: Optimizer | None, varying: frozenset) -> list[Check]:
     """`_checks` for another executor's forward / grad / delta RMS ({ratio: {(quantity, name): [value per seed]}}) of
     the change through optimizer step ``step``, and parameter gradients given the rendered ``rules``, against the
     derivation at its own gradient scale; fitted over log ``ratios``. The data must come from passes holding the

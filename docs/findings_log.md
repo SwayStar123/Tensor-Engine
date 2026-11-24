@@ -24,6 +24,7 @@ last decoder block −0.98 (`results/pro_answers/verify/v41_rows/sinkhorn_depth.
 - Moved: bound marks only (`grad` of the mixing `upper`, `unattained_grads`); no rule, gradient or change exponent.
 - Open (todo, "Frontier primitives"): the exponent itself; the coherent training reading (L^0) and the width axis are
   unmeasured.
+
 ## 2026-11-24 — Pooled parameter rows averaged blocks the derivation calls null
 
 The second cause of V4.1's `alpha_pre` depth row (previous entry): its pooled mean square averaged block 0, whose
@@ -48,7 +49,9 @@ cancels a seed's scale reads ratios within a seed, whose expectation moves with 
 (normalising by a seed's own geometric mean kept 70% of the bias). So `fit` reads by structure: the paired log-slope
 (exact under a shared scale: 0.043-0.054) unless the row pools a copy count that varies along the axis
 (`Executed.varying`: block rows along depth), which takes the jackknifed mean square on Kish's effective df (χ²_L
-0.046-0.051; under a log-sd-1 shared scale 0.039-0.062, at n = 5-48). Real rows (conformance, module, recurrence,
+0.046-0.051; under a log-sd-1 shared scale 0.039-0.062, at n = 5-48). At the gate's split levels (60000 runs) it runs
+above them: χ²_L 1.05-1.38x at 0.001, under the log-sd-1 scale 1.65x at 0.001 and 1.9x at 1.25e-4 (n = 48); the
+paired reading under that scale stays at or below its level. Real rows (conformance, module, recurrence,
 mhc, routing files): seed log-sd of the mean square median 0.11, 90% 0.46, 99% 1.6. The second cause, pooled null
 blocks, is the next entry.
 

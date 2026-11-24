@@ -351,7 +351,7 @@ def verdicts(fits, exponents):
     return result
 
 
-def fit_module(by_ratio, varying: bool = False):
+def fit_module(by_ratio, *, varying: bool):
     """``by_ratio``: {ratio: [per-seed value]} of one module; ``varying``: its pooled block count changes across the
     ratios (`varying_copies`)."""
     ratios = sorted(by_ratio)
@@ -363,10 +363,10 @@ def fit_module(by_ratio, varying: bool = False):
     if (values == 0).any():
         return Fit("zero_in_some_runs")
     mean = values.mean(axis=1)
-    seed_slopes = tuple(validate.seed_slopes(np.log(np.array(ratios, dtype=float)), values, 1, varying))
+    seed_slopes = tuple(validate.seed_slopes(np.log(np.array(ratios, dtype=float)), values, 1, varying=varying))
     return Fit("fit", float(np.mean(seed_slopes)), seed_slopes,
                tuple(slope(ratios[i:i + 2], mean[i:i + 2]) for i in range(len(ratios) - 1)),
-               validate.effective_share(values, 1, varying))
+               validate.effective_share(values, 1, varying=varying))
 
 
 def pooled(records, quantity):
@@ -505,13 +505,15 @@ def condition_lines(arm, condition, records, prediction, standard=None):
     lines.append("  diverged runs (non-finite loss): " + (", ".join(diverged) or "none"))
     standard_zero = {}
     for quantity, _ in QUANTITIES:
-        vary = varying_copies(standard, quantity) if standard else frozenset()
-        fits = {n: fit_module(by, n in vary) for n, by in pooled(standard, quantity).items()} if standard else {}
+        fits = {}
+        if standard:
+            vary = varying_copies(standard, quantity)
+            fits = {n: fit_module(by, varying=n in vary) for n, by in pooled(standard, quantity).items()}
         standard_zero[quantity] = {n for n, f in fits.items() if f.status == "structural_zero"}
     judged, failing = 0, {}
     for quantity, label in QUANTITIES:
         vary = varying_copies(records, quantity)
-        fits = {n: fit_module(by, n in vary) for n, by in pooled(records, quantity).items()}
+        fits = {n: fit_module(by, varying=n in vary) for n, by in pooled(records, quantity).items()}
         exponents = prediction.exponent[quantity]
         unknown = sorted(set(fits) - set(exponents))
         if unknown:

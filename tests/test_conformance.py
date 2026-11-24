@@ -1494,8 +1494,8 @@ def test_the_slope_is_the_seeds_mean_log_slope():
     seeds = np.exp(np.outer(x, rng.normal(1.0, 0.1, 12)) + rng.normal(0, 0.05, (3, 12)))
     slopes = np.array([np.polyfit(x, np.log(per_seed), 1)[0] for per_seed in seeds.T])
     whole = (slopes.mean(), slopes.std(ddof=1) / math.sqrt(12))
-    assert validate.fit(x, seeds, 1) == pytest.approx((*whole, 1.0))           # a paired slope: every seed's share
-    assert validate.fit(x, seeds, 2) == pytest.approx((*(v / 2 for v in whole), 1.0))
+    assert validate.fit(x, seeds, 1, varying=False) == pytest.approx((*whole, 1.0))     # paired: every seed's share
+    assert validate.fit(x, seeds, 2, varying=False) == pytest.approx((*(v / 2 for v in whole), 1.0))
 
 
 def _fires(runs, allowance, shift=0.0) -> float:
@@ -1503,7 +1503,7 @@ def _fires(runs, allowance, shift=0.0) -> float:
     ERROR_RATE fails, each shifted by ``shift`` (alternating in sign if a pair)."""
     shifts = np.resize(np.atleast_1d(shift), len(runs))
     def check(slopes):
-        f = validate.fit(np.array([0.0, 1.0]), np.stack([np.ones_like(slopes), np.exp(slopes)]), 1)
+        f = validate.fit(np.array([0.0, 1.0]), np.stack([np.ones_like(slopes), np.exp(slopes)]), 1, varying=False)
         return Check("delta", "x", 0.0, f.slope, f.se, len(slopes))
     return float(np.mean([check(s + d).failure(allowance, validate.ERROR_RATE) is not None
                           for s, d in zip(runs, shifts)]))

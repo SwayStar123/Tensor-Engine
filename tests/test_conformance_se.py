@@ -2,6 +2,7 @@
 import math
 
 import numpy as np
+from scipy import special
 import pytest
 import torch
 
@@ -31,10 +32,10 @@ def test_se_matches_the_monte_carlo_sd_of_the_slope(power):
     for _ in range(REPETITIONS):
         # the power law is arbitrary
         values = np.exp(0.7 * X[:, None] * power + SIGMA * rng.standard_normal((len(X), SEEDS)))
-        read = fit(X, values, power)
+        read = fit(X, values, power, varying=False)
         slopes.append(read.slope)
         variances.append(read.se ** 2)
-        wrong.append(fit(X, values, other).se ** 2)
+        wrong.append(fit(X, values, other, varying=False).se ** 2)
     band = 5 * 0.5 * math.sqrt((2 + 2 / (SEEDS - 1)) / REPETITIONS)
     ratio, off_by = (math.sqrt(np.mean(v)) / np.std(slopes, ddof=1) for v in (variances, wrong))
     assert abs(ratio - 1) < band and abs(off_by - 1) > band, (ratio, off_by)
@@ -64,20 +65,25 @@ def _law(rng, seeds: int, e: float, entries: bool, scale: float):
                                      np.exp(0.3 * rng.standard_normal(seeds))) for L in DEPTHS]
 
 
-def _read(law, varying: bool, runs: int, e: float = -2.0, allowance: float = 0.0) -> tuple[list, float]:
-    """The slopes `fit` reads on ``runs`` draws of ``law`` at 48 seeds and the rate the gate at ``allowance`` fails
-    them against the exponent -2 at ERROR_RATE."""
+def _read(law, varying: bool, runs: int, e: float = -2.0, allowance: float = 0.0, levels=(ERROR_RATE,)):
+    """The slopes `fit` reads on ``runs`` draws of ``law`` at 48 seeds and, per level of ``levels``, the rate the gate at
+    ``allowance`` fails them against the exponent -2."""
     rng, x = np.random.default_rng(0), np.log(np.array(DEPTHS, dtype=float))
-    slopes, fails = [], 0
+    slopes, fails = [], np.zeros(len(levels))
     for _ in range(runs):
-        f = fit(x, law(rng, 48, e), 2, varying)
+        f = fit(x, law(rng, 48, e), 2, varying=varying)
         slopes.append(f.slope)
-        fails += Check("param", "g", -2.0, f.slope, f.se, 48, share=f.share).failure(allowance, ERROR_RATE) is not None
+        check = Check("param", "g", -2.0, f.slope, f.se, 48, share=f.share)
+        fails += [check.failure(allowance, level) is not None for level in levels]
     return slopes, fails / runs
 
 
-DEPTHS, RUNS = (2, 4, 8), 2000
-LEVEL_BAND = 3.5 * math.sqrt(ERROR_RATE * (1 - ERROR_RATE) / RUNS)     # 3.5 binomial sd at RUNS
+DEPTHS, RUNS = (2, 4, 8), 20000
+SPLIT = ERROR_RATE / 50         # the gate's split level at 50 tests, as low as RUNS resolves (20 expected fails)
+
+
+def _band(level: float) -> float:
+    return 3.5 * math.sqrt(level * (1 - level) / RUNS)     # 3.5 binomial sd at RUNS
 
 
 @pytest.mark.parametrize("entries, scale, varying", [(True, 0.0, True), (False, 1.0, False)],
@@ -86,24 +92,27 @@ def test_each_reading_is_centred_at_its_level_in_its_regime(entries, scale, vary
     """`seed_slopes`' rule on its two laws (48 seeds, depths 2-8): a row whose pooled copies vary along the axis (one
     Gaussian scalar per block, a gate's gradient) through the seeds' mean square; a row with a seed scale shared across
     the depths (lognormal, log-sd 1 on the mean square) through the paired per-seed slope, which cancels it. Each is
-    centred on the exponent (within 4 of its Monte-Carlo se) and fails the gate at no allowance at ERROR_RATE; a law one
-    power off fails the gate at SMALL_SIZES in every run."""
-    slopes, rate = _read(lambda rng, n, e: _law(rng, n, e, entries, scale), varying, RUNS)
+    centred on the exponent (within 4 of its Monte-Carlo se) and fails the gate at no allowance at ERROR_RATE and at
+    the split level `SPLIT`; a law one power off fails the gate at SMALL_SIZES in every run."""
+    slopes, rates = _read(lambda rng, n, e: _law(rng, n, e, entries, scale), varying, RUNS, levels=(ERROR_RATE, SPLIT))
     assert abs(np.mean(slopes) + 2.0) < 4 * np.std(slopes) / math.sqrt(RUNS), np.mean(slopes)
-    assert abs(rate - ERROR_RATE) < LEVEL_BAND, rate
-    assert _read(lambda rng, n, e: _law(rng, n, e, entries, scale), varying, 200, -1.0, SMALL_SIZES)[1] == 1
+    assert all(abs(rate - level) < _band(level) for rate, level in zip(rates, (ERROR_RATE, SPLIT))), rates
+    off_by_one = _read(lambda rng, n, e: _law(rng, n, e, entries, scale), varying, 200, -1.0, SMALL_SIZES)[1]
+    assert off_by_one.tolist() == [1.0]
 
 
 def test_the_paired_slope_leaves_its_regime_when_pooled_copies_vary():
-    """Where a row's pooled copies vary along the axis the paired per-seed slope is biased: E log of a mean over k
-    entries moves with k = L, so the few-entry law reads e + 0.16 and fails the gate far above ERROR_RATE (why such
-    rows take the seeds' mean square)."""
-    slopes, rate = _read(lambda rng, n, e: _law(rng, n, e, True, 0.0), False, RUNS)
-    assert abs(np.mean(slopes) + 2.0 - 0.16) < 0.02 and rate > 0.5, (np.mean(slopes), rate)
+    """Where a row's pooled copies vary along the axis the paired per-seed slope is biased by half the slope over log L
+    of E log(chi2_L / L) = psi(L/2) - log(L/2), so it fails the gate far above ERROR_RATE (why such rows take the seeds'
+    mean square)."""
+    x = np.log(np.array(DEPTHS, dtype=float))
+    bias = np.polyfit(x, [special.digamma(L / 2) - math.log(L / 2) for L in DEPTHS], 1)[0] / 2
+    slopes, (rate,) = _read(lambda rng, n, e: _law(rng, n, e, True, 0.0), False, 2000)
+    assert abs(np.mean(slopes) + 2.0 - bias) < 4 * np.std(slopes) / math.sqrt(2000) and rate > 0.5, (bias, rate)
 
 
 def test_se_is_not_estimable_from_one_seed():
-    assert math.isnan(fit(X, [[1.0], [2.0], [4.0]], 1).se)
+    assert math.isnan(fit(X, [[1.0], [2.0], [4.0]], 1, varying=False).se)
     assert "se nan" in str(Check("forward", "w", 0.0, 0.1, math.nan))
     assert "se 0.250" in str(Check("forward", "w", 0.0, 0.1, 0.25))
 

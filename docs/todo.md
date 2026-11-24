@@ -203,11 +203,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Now: the library path and the release
 
-- **Checker follow-ups (findings 2026-11-24).** hyper_residual's depth `param W_pre` / `S_pre` lower deviations are
-  stale once its null block is left out (−1.88 / −1.89 against −2): drop them with their `known_misses` rows. Its
-  `grad` rows (−1.71 to −1.73) still pool block 0, a tensor null no derivation gives. A varying-copy row's mean-square
-  reading runs to 1.25x its level under a shared seed scale of log-sd 1 (0.062 at 48 seeds): measure that spread on
-  the depth rows.
+- **Checker follow-ups (findings 2026-11-24).** hyper_residual's depth `grad` rows (−1.71 to −1.73) still pool block
+  0, a tensor null no derivation gives. A varying-copy row's mean-square reading runs above its level: 1.05-1.4x at
+  0.001 on the few-entry law, 1.65x (1.9x at 1.25e-4) under a shared seed scale of log-sd 1 at 48 seeds; measure that
+  spread on the depth rows. `seeds_needed` holds Kish's share fixed in n, though it falls with n under a seed scale.
 - **Totality classifier, latent holes (#243 review; no shipped claim hits them).** An alias in an equation's codomain
   is not unfolded; `indexBinder` runs before the proof-carrying tests (a function into `Fin m` skips them); library
   classes such as `[Unique (Fin n)]` read as domains; an unused compound binder (`Fin n × ℝ`) is not an index.

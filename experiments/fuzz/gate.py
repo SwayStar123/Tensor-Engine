@@ -7,8 +7,9 @@ over the ratios (a crossover), is kept with its reason.
 Null: the engine's exponent is the asymptotic slope; errors are seed noise and finite-size bias. The statistic is each
 seed's slope over every ratio (`validate.seed_slopes`, over `validate.Executed`'s abscissa, among the seeds of a look)
 minus the engine's (`estimates`), paired within the seed (one model and batch per seed and ratio), its seed mean judged
-with a Student-t interval (share x seeds - 1 df, `validate.effective_share`). Finite-size bias is handled by span,
-not by a model of it: the ratios cover at least `SPAN` (`extended`), where a bias decaying with size weighs little in the slope, and the band absorbs what remains.
+with a Student-t interval (`validate.seed_df`). Finite-size bias is handled by span, not by a model of it: the ratios
+cover at least `SPAN` (`extended`), where a bias decaying with size weighs little in the slope, and the band absorbs
+what remains.
 Verdicts (h the half-width; |X| is X's size on the side a derived bound closes, `SlopeStat.closed`): mismatch
 (|X| - h > tolerance, or an unpredicted zero RMS), diverged (non-finite or negative RMS; a fire like mismatch), agree
 (|X| + h <= tolerance), unresolved (straddles the band's edge), unobservable (no slope).
@@ -97,11 +98,11 @@ class SlopeStat:
     def share(self, seeds: int | None = None) -> float:
         """The first ``seeds``' effective share (`validate.effective_share`)."""
         return validate.effective_share(np.array(self.values[:seeds]).T, validate._POWER.get(self.quantity, 1),
-                                        self.varying)
+                                        varying=self.varying)
 
     def _slopes(self, seeds: int | None = None) -> np.ndarray:
         return validate.seed_slopes(np.array(self.x), np.array(self.values[:seeds]).T,
-                                    validate._POWER.get(self.quantity, 1), self.varying)
+                                    validate._POWER.get(self.quantity, 1), varying=self.varying)
 
     def closed(self, deviation: float) -> float:
         """A mean deviation's size on the side the engine's exponent closes: both for a point prediction, above it for
@@ -269,7 +270,7 @@ class Verdict:
     step: int
     verdict: str
     engine: float | None
-    measured: float | None      # the jackknife slope (`SlopeStat.measured`)
+    measured: float | None      # the seeds' slope (`SlopeStat.measured`)
     deviation: float | None     # mean X at the deciding look
     half_width: float | None    # its Student-t half-width at the per-quantity, per-look level
     tolerance: float
@@ -341,14 +342,14 @@ def _level(alpha: float, tests: int, looks: Sequence[int]) -> float:
 
 
 def half_width(x: np.ndarray, level: float, share: float = 1.0) -> float:
-    """Two-sided Student-t half-width of the mean of ``x`` at ``level``, on share n - 1 df (at least 1)."""
+    """Two-sided Student-t half-width of the mean of ``x`` at ``level``, on `validate.seed_df` df."""
     if len(x) < 2:
         raise ValueError("a seed interval needs at least two seeds")
-    return _quantile(level, max(share * len(x) - 1, 1)) * float(np.std(x, ddof=1)) / math.sqrt(len(x))
+    return _quantile(level, validate.seed_df(share, len(x))) * float(np.std(x, ddof=1)) / math.sqrt(len(x))
 
 
 @cache
-def _quantile(level: float, df: int) -> float:
+def _quantile(level: float, df: float) -> float:
     return float(student.ppf(1 - level / 2, df))
 
 

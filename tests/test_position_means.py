@@ -80,7 +80,9 @@ def _check(kind: str, fn: str, encoding: str = "dense", origin: str = "data", qu
             tokens = torch.randint(VOCAB, (4, positions), generator=gen)
             row.append(float(model(tokens, inputs=inputs)[0][0].pow(2).mean().sqrt()))
         rms.append(row)
-    return slope_check("forward", f"{kind} of {fn}", engine_slope(d.forward["out"], axis, RATIOS), RATIOS, rms)
+    # one output tensor, no copies pooled: the paired reading
+    return slope_check("forward", f"{kind} of {fn}", engine_slope(d.forward["out"], axis, RATIOS), RATIOS, rms,
+                       varying=False)
 
 
 KINDS = ["position_reduce", "attend", "pool", "delta_rule"]
