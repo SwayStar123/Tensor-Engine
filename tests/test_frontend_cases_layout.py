@@ -1,0 +1,74 @@
+"""Constructs on a recorded physical layout, or with a shape read as an argument, trace to the rules of the equivalent
+form the frontend already traced (`tests/frontend_cases_layout.py`), or are refused with their reason."""
+import pytest
+
+from tensor_engine import ADAM, derive_for, trace
+from tensor_engine.errors import FrontendError
+from tests.cached import cache
+from tests.frontend_cases_layout import (AXES, FILM_LAYOUTS, ChannelsFirstNorm, ConvGLU, FiLM, MaskedAttention,
+                                         MessagePassing, PixelAttention, SegmentSum, ShapeReadNorm, attention_example,
+                                         film_example, image_example, nodes_example, sequence_example, tokens_example)
+from tests.test_frontend_cases import rendered
+
+CASES = {
+    "film": (FiLM, film_example, FILM_LAYOUTS),
+    "norm": (ChannelsFirstNorm, image_example, {"x": "BCHW"}),
+    "messages": (MessagePassing, nodes_example, {"x": "TF"}),
+    "attention": (PixelAttention, image_example, {"x": "BCHW"}),
+    "shape_read": (ShapeReadNorm, tokens_example, {"x": "BTF"}),
+    "masked": (MaskedAttention, attention_example, {"x": "BTF"}),
+}
+
+
+@cache
+def derived(case, form, kind=None):
+    module, example, layouts = CASES[case]
+    options = {} if kind is None else {"kind": kind}
+    return derive_for(trace(lambda width: module(width, form, **options), example, None, layouts, axes=AXES).graph,
+                      ADAM)
+
+
+@pytest.mark.parametrize("form", ["chunk_after_unsqueeze", "scalar_add"])
+def test_film_on_an_unsqueezed_embedding_is_the_film_unsqueezed_after(form):
+    """A feature chunk and a scalar add on the (B, 2C, 1, 1) / (B, C, 1, 1) embedding act on its entries wherever its
+    layout puts them."""
+    assert rendered(derived("film", form)) == rendered(derived("film", "conceded"))
+
+
+def test_a_feature_chunk_over_several_position_axes_is_refused_by_its_reason():
+    with pytest.raises(FrontendError, match=r"chunk of the features of a tensor with 2 position axes in a recorded "
+                                            r"physical layout \['batch', 'feat', 'pos', 'pos'\] is not executed"):
+        trace(ConvGLU, image_example, None, {"x": "BCHW"}, axes=AXES)
+
+
+@pytest.mark.parametrize("form,kind", [("mean", "layer"), ("var", "layer"), ("manual", "rms")])
+def test_a_hand_written_channels_first_norm_is_the_norm_of_the_channels_moved_last(form, kind):
+    assert rendered(derived("norm", form, kind)) == rendered(derived("norm", "permute", kind))
+
+
+def test_index_select_at_a_fixed_table_is_indexing_by_it():
+    assert rendered(derived("messages", "index_select")) == rendered(derived("messages", "getitem"))
+
+
+def test_ddpm_conv1d_attention_on_the_channel_layout_is_the_token_attention():
+    """1x1 Conv1d projections on (B, C, T), the einsum output read by proj_out in that layout (the graph check once fed
+    it (B, T, C)), derive the token form's rules: a (C, C, 1) kernel is a (C, C) matrix."""
+    assert rendered(derived("attention", "conv1d")) == rendered(derived("attention", "tokens"))
+
+
+@pytest.mark.parametrize("kind", ["layer", "rms"])
+def test_a_norm_shape_read_from_the_input_is_the_norm_module(kind):
+    assert rendered(derived("shape_read", "shape", kind)) == rendered(derived("shape_read", "module", kind))
+
+
+@pytest.mark.parametrize("kind", ["causal", "window"])
+@pytest.mark.parametrize("form", ["masked_fill", "where", "lowest"])
+def test_a_fixed_mask_filled_into_the_scores_is_sdpas_mask(form, kind):
+    assert rendered(derived("masked", form, kind)) == rendered(derived("masked", "sdpa", kind))
+
+
+def test_a_minus_infinity_fill_read_by_exp_is_refused_by_its_reason():
+    """exp(masked_fill(s, ~tril, -inf)) is a decay kernel, not attention scores: no rule reads it."""
+    with pytest.raises(FrontendError, match=r"masked_fill: .* read only by softmaxes over their last \(key\) axis "
+                                            r"\(fills \[-inf\], other readers \['exp'\]\)"):
+        trace(SegmentSum, sequence_example, None, {"u": "BTF"}, axes=AXES)

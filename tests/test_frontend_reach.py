@@ -92,11 +92,11 @@ def test_hand_written_rms_norm_is_an_rms_norm(spelling):
 
 
 def test_mean_square_without_keepdim_is_not_an_rms_norm():
-    """A mean square without keepdim is not the RMS norm's statistic, so the norm rewrite leaves it, and the per-token
-    statistic it leaves (off the feature layout) is refused at its first op."""
+    """A mean square without keepdim is not the RMS norm's statistic, so the norm rewrite leaves it, and the rsqrt of
+    the per-token statistic it leaves is refused."""
     def body(self, y):
         return y * torch.rsqrt(y.pow(2).mean(-1) + 1e-6)[..., None]
-    with pytest.raises(FrontendError, match="add: operation add does not handle non-token physical layout"):
+    with pytest.raises(FrontendError, match="rsqrt: rsqrt of a computed tensor has no scale rule"):
         _trace(body)
 
 

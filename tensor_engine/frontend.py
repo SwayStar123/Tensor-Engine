@@ -331,7 +331,6 @@ POOL_FUNCTIONS = (F.avg_pool2d, F.max_pool2d, F.adaptive_avg_pool2d, F.adaptive_
 class Layout(enum.Enum):
     """What an op needs of a physical (executor-order) input layout."""
     ANY = enum.auto()
-    TOKEN_ORDER = enum.auto()           # (batch, pos, feat) order
     TRAILING_FEAT = enum.auto()         # feature axis last
 
 
@@ -343,18 +342,18 @@ class LayoutOps:
 
 
 # The ops the frontend lowers on a physical layout, by what they need of it (`_Builder.handles_layout`); also any
-# function a primitive traces (`_leaf_functions`), a pad and an interpolate.
+# function a primitive traces (`_leaf_functions`), a pad and an interpolate. Entrywise ops, arithmetic, feature splits,
+# gathers and score masks act on entries wherever the layout puts them (or refuse for their own reason).
 LAYOUT_OPS = {
     Layout.ANY: LayoutOps(
         frozenset({"reshape", "view", "flatten", "unsqueeze", "mean", "sum", "amax", "getitem", "softmax", "permute",
                    "transpose", "movedim", "size", "sym_size.int", "getattr", "get_attribute", "t", "unfold",
-                   "matmul", "expand", "repeat", "repeat_interleave", "roll", "cumsum", "cumprod", *VALUE_FREE}),
+                   "matmul", "expand", "repeat", "repeat_interleave", "roll", "cumsum", "cumprod", *VALUE_FREE,
+                   "chunk", "split", "tensor_split", "unbind", "cos", "neg", "clone", "detach", "pow", "square",
+                   "rsqrt", "log", "index_select", "masked_fill", "where"}),
         (*POOL_FUNCTIONS, F.group_norm, F.scaled_dot_product_attention, torch.cat),
-        frozenset({"mul", "truediv", "div", *SEGMENT_SUMS})),
-    Layout.TOKEN_ORDER: LayoutOps(frozenset({"cos", "neg", "clone", "detach"})),
-    Layout.TRAILING_FEAT: LayoutOps(
-        frozenset({"chunk", "split", "tensor_split", "unbind"}),
-        (F.layer_norm, F.rms_norm, F.normalize, F.linear, torch.lerp), frozenset(ARITHMETIC)),
+        frozenset({*ARITHMETIC, *SEGMENT_SUMS})),
+    Layout.TRAILING_FEAT: LayoutOps(frozenset(), (F.layer_norm, F.rms_norm, F.normalize, F.linear, torch.lerp)),
 }
 
 # methods whose other arguments give only a dtype, device or shape
@@ -1928,7 +1927,7 @@ def _canonical_trace(model: nn.Module, inputs: tuple, use_export: bool) -> tuple
             if any(type(amount) is bool for amount in amounts):
                 raise FrontendError(f"{node.name}: F.pad requires integer padding")
     record = _record(gm, inputs)
-    for canonical in (out_of_place_augmented, canonical_routes, _canonical_rms_norms):
+    for canonical in (out_of_place_augmented, canonical_routes, _canonical_norms):
         if canonical(gm, record):
             record = _record(gm, inputs)
     return gm, record
@@ -2144,35 +2143,66 @@ def _activation(node, names: Mapping[tuple, str], options: tuple) -> tuple[str, 
         raise FrontendError(f"{node.name}: {e}") from None
 
 
-def _rms_statistic(node, record):
-    """``(x, trailing axis count, eps, nodes read)`` when ``node`` computes ``mean(x ** 2, trailing axes, keepdim=True)
-    + eps``."""
-    if not isinstance(node, fx.Node) or op_key(node) != "add" or len(node.args) != 2 or node.kwargs:
+def _reduced_dims(node, record, op: str, options=("keepdim",)):
+    """``(x, dims)`` when ``node`` is ``op(x, dims, keepdim=True)`` with no keyword but ``dim`` and ``options``
+    (``dims`` sorted, nonnegative)."""
+    if not isinstance(node, fx.Node) or op_key(node) != op or node.kwargs.keys() - {"dim", *options} \
+            or len(node.args) > (3 if op == "mean" else 2):      # var's third positional argument is unbiased
         return None
-    variance, eps = node.args if isinstance(node.args[1], numbers.Real) else node.args[::-1]
-    if not isinstance(eps, numbers.Real) or isinstance(eps, bool) or not isinstance(variance, fx.Node) \
-            or op_key(variance) != "mean" or variance.kwargs.keys() - {"dim", "keepdim"}:
-        return None
-    square, *options = variance.args
-    dims = variance.kwargs.get("dim", options[0] if options else None)
-    keepdim = variance.kwargs.get("keepdim", options[1] if len(options) > 1 else False)
-    if not isinstance(square, fx.Node) or dims is None or keepdim is not True or square.kwargs:
-        return None
-    if op_key(square) == "pow" and square.args[1:] == (2,) or op_key(square) == "square" and len(square.args) == 1 \
-            or op_key(square) == "mul" and len(square.args) == 2 and square.args[0] is square.args[1]:
-        x = square.args[0]
-    else:
+    x, *rest = node.args
+    dims = node.kwargs.get("dim", rest[0] if rest else None)
+    keepdim = node.kwargs.get("keepdim", rest[1] if len(rest) > 1 else False)
+    if not isinstance(x, fx.Node) or dims is None or keepdim is not True:
         return None
     rank = record[x.name].ndim
-    dims = {d % rank for d in (dims if isinstance(dims, (tuple, list)) else (dims,))}
-    if dims != set(range(rank - len(dims), rank)):
+    return x, tuple(sorted({d % rank for d in (dims if isinstance(dims, (tuple, list)) else (dims,))}))
+
+
+def _centered(node, record):
+    """``(x, dims, nodes read)`` when ``node`` computes ``x - mean(x, dims, keepdim=True)`` (x read through identity
+    casts)."""
+    if not isinstance(node, fx.Node) or op_key(node) not in ("sub", "subtract") or len(node.args) != 2 or node.kwargs:
         return None
-    return x, len(dims), float(eps), (node, variance, square)
+    x, mean = node.args
+    found = _reduced_dims(mean, record, "mean")
+    if found is None or identity_root(found[0]) is not identity_root(x):
+        return None
+    return x, found[1], (node, mean)
 
 
-def _canonical_rms_norms(gm: fx.GraphModule, record: Mapping[str, Any]) -> bool:
-    """Rewrite ``x * rsqrt(mean(x ** 2, trailing, keepdim=True) + eps)`` (or ``x / sqrt(...)``), the hand-written
-    RMS norm, to the identical ``F.rms_norm``; x may be read through identity casts. Returns whether it rewrote."""
+def _norm_statistic(node, record):
+    """``(kind, x, dims, eps, nodes read)`` when ``node`` computes ``s + eps`` for the statistic ``s`` of a norm over
+    ``dims``: ``mean(x ** 2, dims, keepdim=True)`` ("rms"), or the biased variance ``mean((x - mean(x, dims,
+    keepdim=True)) ** 2, dims, keepdim=True)`` or ``var(x, dims, keepdim=True, unbiased=False)`` ("layer")."""
+    if not isinstance(node, fx.Node) or op_key(node) != "add" or len(node.args) != 2 or node.kwargs:
+        return None
+    statistic, eps = node.args if isinstance(node.args[1], numbers.Real) else node.args[::-1]
+    if not isinstance(eps, numbers.Real) or isinstance(eps, bool):
+        return None
+    variance = _reduced_dims(statistic, record, "var", ("keepdim", "unbiased", "correction"))
+    if variance is not None and (statistic.kwargs.get("unbiased") is False or statistic.kwargs.get("correction") == 0):
+        return "layer", *variance, float(eps), (node, statistic)
+    mean = _reduced_dims(statistic, record, "mean")
+    if mean is None:
+        return None
+    square, dims = mean
+    if square.kwargs or not (op_key(square) == "pow" and square.args[1:] == (2,)
+                             or op_key(square) == "square" and len(square.args) == 1
+                             or op_key(square) == "mul" and len(square.args) == 2 and square.args[0] is square.args[1]):
+        return None
+    read = (node, statistic, square)
+    centered = _centered(square.args[0], record)
+    if centered is not None and centered[1] == dims:
+        return "layer", centered[0], dims, float(eps), read + centered[2]
+    return "rms", square.args[0], dims, float(eps), read
+
+
+def _canonical_norms(gm: fx.GraphModule, record: Mapping[str, Any]) -> bool:
+    """Rewrite the hand-written RMS norm ``x * rsqrt(mean(x ** 2, dims, keepdim=True) + eps)`` (or ``x / sqrt(...)``)
+    and layer norm (``x - mean(x, dims, keepdim=True)`` over the root of its biased variance plus eps,
+    `_norm_statistic`) to the identical ``F.rms_norm`` / ``F.layer_norm``, over ``dims`` moved last and back when they
+    are not the trailing ones (a channels-first norm); x may be read through identity casts. Returns whether it
+    rewrote."""
     rewritten = False
     for node in list(gm.graph.nodes):
         if node.kwargs:                                 # options (rounding_mode, out) change the computation
@@ -2186,15 +2216,29 @@ def _canonical_rms_norms(gm: fx.GraphModule, record: Mapping[str, Any]) -> bool:
         for value, scale in pairs:
             if not (isinstance(scale, fx.Node) and op_key(scale) == root and len(scale.args) == 1):
                 continue
-            statistic = _rms_statistic(scale.args[0], record)
-            if statistic is None or identity_root(statistic[0]) is not identity_root(value):
+            statistic = _norm_statistic(scale.args[0], record)
+            if statistic is None:
                 continue
-            x, count, eps, read = statistic
+            kind, x, dims, eps, read = statistic
+            if kind == "layer":
+                centered = _centered(value, record)
+                if centered is None or centered[1] != dims or identity_root(centered[0]) is not identity_root(x):
+                    continue
+                read += centered[2]
+            elif identity_root(x) is not identity_root(value):
+                continue
+            rank = record[x.name].ndim
+            last = tuple(range(rank - len(dims), rank))
+            shape = tuple(record[x.name].shape[d] for d in dims)
             with gm.graph.inserting_before(node):
-                norm = gm.graph.call_function(
-                    F.rms_norm, (x, tuple(record[x.name].shape[-count:]), None, eps))
+                moved = x if dims == last else gm.graph.call_method("movedim", (x, dims, last))
+                norm = gm.graph.call_function(*((F.layer_norm, (moved, shape, None, None, eps)) if kind == "layer"
+                                                else (F.rms_norm, (moved, shape, None, eps))))
+                if dims != last:
+                    norm = gm.graph.call_method("movedim", (norm, last, dims))
             node.replace_all_uses_with(norm)
-            for dead in (node, scale, *read):
+            candidates = {node, scale, *read}
+            for dead in reversed([m for m in gm.graph.nodes if m in candidates]):
                 if not dead.users:
                     gm.graph.erase_node(dead)
             rewritten = True
@@ -3061,6 +3105,7 @@ class _Builder:
         self.stream_input: dict[str, str] = {}     # stack container -> name of the node that enters it
         self.streams: dict[str, Value] = {}        # stack container -> its stream value
         self.current_stack: str | None = None
+        self.score_masks: dict[str, tuple] = {}     # mask fill -> (its fixed mask, true_means_visible), softmax applies
         self.g = Graph()
         self.dims: dict[tuple[int, ...], Dim] = {}
         self.values: dict[str, Any] = {}
@@ -3677,25 +3722,19 @@ class _Builder:
             tensor = self.g.scale(tensor, Mono(), name=n.name + "_factor", base_factor=law["factor"])
         return replace(x, tensor=tensor)
 
-    def handles_layout(self, n1, target: str, operands, tensors, physical, token_order: bool) -> bool:
+    def handles_layout(self, n1, target: str, physical) -> bool:
         """Whether node ``n1`` acts on its inputs' physical (executor-order) layouts (`LAYOUT_OPS`)."""
         if n1.op == "output":
             return True
         called = n1.op in ("call_function", "call_method")
         trailing = bool(physical) and all(value.axes[-1].role == "feat" for value in physical)
         for needs, ops_of in LAYOUT_OPS.items():
-            if needs is Layout.TOKEN_ORDER and not token_order or needs is Layout.TRAILING_FEAT and not trailing:
+            if needs is Layout.TRAILING_FEAT and not trailing:
                 continue
             if called and target in ops_of.names or n1.target in ops_of.targets or op_key(n1) in ops_of.keys:
                 return True
-        if n1.op == "call_function" and n1.target in _leaf_functions() or _is_pad_target(n1.target) \
-                or _is_interpolate_target(n1.target):
-            return True
-        if op_key(n1) in ("add", *SUBTRACTIONS) and (len(tensors) == 2 and physical and all(
-                value.axes == physical[0].axes for value in tensors)
-                or any(isinstance(value, Value) and value.kind == "const" for value in operands)):
-            return True      # same layouts, or a fixed table added (`add_table`)
-        return False
+        return n1.op == "call_function" and n1.target in _leaf_functions() or _is_pad_target(n1.target) \
+            or _is_interpolate_target(n1.target)
 
     def visit_materialized(self, n1):
         if n1.target in TRANSPOSED_CONVOLUTION_FUNCTIONS:
@@ -3706,8 +3745,7 @@ class _Builder:
         physical = [value for value in tensors if value.physical_axes is not None]
         target = getattr(n1.target, "__name__", str(n1.target))
         entrywise = (n1.target in ACTIVATION_FUNCTIONS or n1.target in ACTIVATION_METHODS
-                     or n1.target in (operator.neg, torch.neg)
-                     or target in {"neg", "clone"} or n1.op == "call_method" and target in IDENTITY_METHODS)
+                     or n1.op == "call_method" and target in IDENTITY_METHODS)
         if n1.op == "call_module":
             entrywise = type(self.modules[0][n1.target]) in ACTIVATION_MODULES or all(
                 isinstance(modules[n1.target], nn.Dropout) and (modules[n1.target].p == 0
@@ -3719,7 +3757,7 @@ class _Builder:
                 for axis in value.axes if axis.role == role)
             and len(value.axes) > 1 and value.axes[0].role == "batch" and value.axes[1].role == "pos"
             and value.axes[-1].role == "feat" for value in physical)
-        handles_layout = self.handles_layout(n1, target, operands, tensors, physical, token_order)
+        handles_layout = self.handles_layout(n1, target, physical)
         if target == "dropout" and n1.op == "call_function":
             entrywise = entrywise or all(rate == 0 for rate in self.literal(n1, 1, "p", 0.5))
         if physical and not token_order and target == "repeat_interleave":
@@ -4532,6 +4570,22 @@ class _Builder:
         return PRIMITIVES["dropout"].dropped(self, n, x, rates, [m[path].training for m in self.modules],
                                              "coordinate")
 
+    def score_mask(self, n, x: Value, mask, fills: tuple, true_means_visible: bool) -> Value:
+        """``x.masked_fill(mask, -inf)`` or ``torch.where(mask, x, -inf)`` at a fixed ``mask`` (the fill may be the
+        dtype's lowest value, where exp underflows to 0 as at -inf), read only by softmaxes over the last (key) axis:
+        their attention mask (`softmax`), so ``x`` passes through unchanged to them."""
+        lowest = torch.finfo(self.records[0][n.name].dtype).min
+        readers = [user.name for user in n.users if op_key(user) != "softmax"
+                   or not isinstance(dim := node_argument(user, "dim", 1), int) or dim % len(x.axes) != len(x.axes) - 1]
+        fills = {float(fill) for fill in fills}
+        if x.kind != "float" or fills - {float("-inf"), lowest} or readers or self.val(mask).kind != "const" \
+                or not self.fixed_reads(mask):
+            raise FrontendError(f"{n.name}: {op_key(n)} of a computed tensor is modelled only as a fixed attention "
+                                "mask: a fixed table filling scores with -inf, read only by softmaxes over their last "
+                                f"(key) axis (fills {sorted(fills)}, other readers {readers})")
+        self.score_masks[n.name] = mask, true_means_visible
+        return x
+
     def softmax(self, n1, x: Value, dim) -> Value:
         """softmax over axis ``dim`` of ``x`` (`F.softmax`, `Tensor.softmax`): over features, or over the
         keys of a query/key position layout."""
@@ -4545,6 +4599,9 @@ class _Builder:
             raise FrontendError(f"{n1.name}: softmax of scores with a fixed table {table!r} added (an additive "
                                 "mask or position bias) is not modelled")
         if x.axes[dim].role == "feat":
+            if n1.args[0].name in self.score_masks:
+                raise FrontendError(f"{n1.name}: a softmax over features of a masked tensor has no rule; a fixed mask "
+                                    "is modelled on scores, a softmax over their keys")
             return self.feature_softmax(n1, x, dim)
         if x.axes[dim].role != "pos":
             raise FrontendError(f"{n1.name}: softmax over the batch axis is not supported")
@@ -4552,15 +4609,24 @@ class _Builder:
         if (len(positions) != 2 or dim % len(x.axes) != positions[-1]
                 or any(size == 1 for size in self.sizes(n1.args[0], positions[0]))):
             raise FrontendError(f"{n1.name}: softmax requires an executable query/key position layout")
-        # every key the code computes scores for is attended: masking is only expressible by adding a fixed
-        # table (refused above) or masked_fill (unsupported)
+        # masking is expressible by a fixed masked_fill (`score_mask`); an added fixed table is refused above
         query_sizes, key_sizes = self.sizes(n1.args[0], positions[0]), self.sizes(n1.args[0], positions[-1])
         shown = self.traced_pair_counts(visible_counts(x.tensor, MASKED), query_sizes, key_sizes)
         x = self.canonical_operand(n1, x, "_softmax_canonical", positions=2)
         query_axis, key_axis = [axis for axis in x.axes if axis.role == "pos"][-2:]
         count = checked_key_count(n1, query_axis, key_axis, query_sizes, key_sizes)
-        return Value(self.g.softmax(x.tensor, n1.name, mask="none", keys=shown.keys, queries=shown.queries,
-                                    key_count=count), x.axes)
+        masked = self.score_masks.get(n1.args[0].name)
+        mask, mask_count, attending = ("none", None, None) if masked is None else self.attention_mask(
+            n1, masked[0], query_sizes, key_sizes, true_means_visible=masked[1], is_causal=False)
+        if mask == "none":
+            return Value(self.g.softmax(x.tensor, n1.name, mask="none", keys=shown.keys, queries=shown.queries,
+                                        key_count=count), x.axes)
+        scores, keys = x.tensor, self.factor(*key_sizes)
+        if mask == "window":            # as `attention` masks a window
+            scores = self.g.keymask(scores, n1.name + "_mask", "window", count=mask_count, queries=attending,
+                                    keys=mask_count.size if isinstance(mask_count, Dim) else ONE)
+            mask, keys = "none", None
+        return Value(self.g.softmax(scores, n1.name, mask=mask, keys=keys, queries=attending, key_count=count), x.axes)
 
     def group_norm(self, n, x: Value, groups: tuple, weight, bias, epses: tuple) -> Value:
         """GroupNorm: each of a fixed number of channel groups centred and normalised over its channels and the
@@ -5099,8 +5165,7 @@ class _Builder:
         if t in (F.rms_norm, F.layer_norm):
             is_layer_norm = t is F.layer_norm
             x = args[0]
-            counts = [len(node_argument(node, "normalized_shape", 1))
-                      for node in self.groups[n1.name]]
+            counts = [len(shape) for shape in self.literal(n1, 1, "normalized_shape")]    # a shape read is a node
             count = counts[0]
             if any(value != count for value in counts[1:]):
                 raise FrontendError(f"{n1.name}: normalized trailing axis count differs between builds")
@@ -5254,6 +5319,12 @@ class _Builder:
             return self.reduction(n1, args, getattr(t, "__name__", t))
         if t is operator.getitem:
             return self.getitem(n1, args)
+        if op_key(n1) == "index_select":                  # x[:, ..., index] at axis dim
+            dims = {d % len(args[0].axes) for d in self.literal(n1, 1, "dim")}
+            index = node_argument(n1, "index", 2)
+            if len(dims) != 1:
+                raise FrontendError(f"{n1.name}: index_select dimension varies across builds: {sorted(dims)}")
+            return self.gather(n1, args[0], [index], [slice(None)] * dims.pop() + [index])
         if n1.op == "call_method" and t == "unsqueeze" or t is torch.unsqueeze:
             dim = node_argument(n1, "dim", 1)
             axes = list(args[0].axes)
@@ -5323,6 +5394,11 @@ class _Builder:
             raise FrontendError(f"unsupported op {_unsupported(t, n1)}: a hand-written random mask. Dropout traces as "
                                 "nn.Dropout, F.dropout, timm's drop_path / DropPath, torchvision's stochastic_depth / "
                                 "StochasticDepth and tensor_engine.primitives.dropout.drop_path; write the mask with one of them")
+        if op_key(n1) == "masked_fill":
+            return self.score_mask(n1, args[0], node_argument(n1, "mask", 1), self.literal(n1, 2, "value"), False)
+        if t is torch.where and len(n1.args) == 3 and any(isinstance(arg, numbers.Real) for arg in n1.args[1:]):
+            k = 1 if isinstance(n1.args[2], numbers.Real) else 2       # the scores' argument position
+            return self.score_mask(n1, args[k], n1.args[0], self.literal(n1, 3 - k), k == 1)
         if t is torch.einsum:           # the others are matmuls (`einsums_as_matmul`)
             raise FrontendError(f"{n1.name}: an einsum with no contracted label (an outer product) is modelled only as "
                                 "rope's angle table")
@@ -7282,7 +7358,7 @@ class _Builder:
         fx.map_arg(n.args[1], lambda node: tensor_indices.append(node)
                    if isinstance(self.records[0][node.name], torch.Tensor) else None)
         if tensor_indices:
-            return self.gather(n, x, tensor_indices)
+            return self.gather(n, x, tensor_indices, _index_items(n.args[1], rank))
         per_build = [_index_items(resolve(node.args[1], record), rank)
                      for node, record in zip(self.groups[n.name], self.records)]
         raw_items = _index_items(n.args[1], rank)
@@ -7475,10 +7551,9 @@ class _Builder:
                                 "modelled")
         return tables[0]
 
-    def gather(self, n, x: Value, index_nodes) -> Value:
-        """``x[..., idx, ...]`` at a fixed integer table ``idx`` over a position axis: a selection of positions (repeats
-        allowed), as a literal list selects them (`Reshape.slice`)."""
-        items = _index_items(n.args[1], len(x.axes))
+    def gather(self, n, x: Value, index_nodes, items: list) -> Value:
+        """``x[..., idx, ...]`` (index ``items``) at a fixed integer table ``idx`` over a position axis: a selection of
+        positions (repeats allowed), as a literal list selects them (`Reshape.slice`)."""
         if len(index_nodes) != 1 or index_nodes[0] not in items:
             raise FrontendError(f"{n.name}: a gather is modelled at one fixed index table")
         index = self.fixed_index_table(n, index_nodes[0], "the index table")
@@ -7696,6 +7771,10 @@ class _Builder:
             kept = {executor_axis: self.kept_fraction(n, source, dim, starts, stops)}
             if nonsingleton_positions <= 1:
                 select = kept
+            elif src.physical_axes is not None:
+                raise FrontendError(f"{n.name}: {container[0]} of the features of a tensor with {nonsingleton_positions} "
+                                    f"position axes in a recorded physical layout {src.physical_axes} is not executed: "
+                                    "a feature selection is recorded with one position axis")
             if select is not None and src.physical_axes is not None:
                 src = self.canonical_operand(
                     n, src, "_split_canonical", positions=sum(axis.role == "pos" for axis in src.axes))

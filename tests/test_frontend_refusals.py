@@ -9,7 +9,7 @@ from torch import nn
 from torch.nn.utils import parametrize
 
 from tensor_engine.errors import FrontendError
-from tensor_engine.frontend import _canonical_rms_norms, _record, _symbolic_trace, trace
+from tensor_engine.frontend import _canonical_norms, _record, _symbolic_trace, trace
 
 TOKENS = lambda m: (torch.randn(2, 5, m.width),)  # noqa: E731
 
@@ -53,7 +53,7 @@ def test_a_hand_written_rms_norm_divided_with_a_rounding_mode_is_not_canonicalis
 
     inputs = (torch.randn(2, 5, 8),)
     gm = _symbolic_trace(Floored(), inputs)
-    assert not _canonical_rms_norms(gm, _record(gm, inputs))
+    assert not _canonical_norms(gm, _record(gm, inputs))
     assert F.rms_norm not in {node.target for node in gm.graph.nodes}
 
 
