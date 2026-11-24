@@ -208,6 +208,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Now: the library path and the release
 
+- **Premise checks: what they found and what is left (cloud lead 2026-11-24).** Every `Stated` has a `validate` check
+  or an `Unverifiable` label. Open: (a) refutations on default models (findings 2026-11-24) are unfixed; (b) a mapped
+  constant parameter: the shipped `GraphModel` holds it at 1 while the trace reads its constant (`cos(g - 1)` at g = 0
+  traces, f' = 0 where it is held; `regular_parameter_map`'s planted case): `mapped_parameter` may read f at the held
+  value; (c) one remainder mechanism: `solve._remainders_beside` plus about ten local `beside` calls; (d) the checks
+  are about 1500 lines of `validate.py`: their own module; (e) data-dependent checks are unmeasured on the release
+  models until their data law is declared.
 - **Totality classifier, latent holes (#243 review; no shipped claim hits them).** An alias in an equation's codomain
   is not unfolded; `indexBinder` runs before the proof-carrying tests (a function into `Fin m` skips them); library
   classes such as `[Unique (Fin n)]` read as domains; an unused compound binder (`Fin n × ℝ`) is not an index.
