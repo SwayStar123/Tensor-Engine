@@ -6,8 +6,8 @@ git ls-files results/blind | grep -E "__pycache__|W7_pipeline/queue/|runner.*log
 git commit -q -m "W7: ${1:-in-progress case artefacts}
 
 Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
-Claude-Session: https://claude.ai/code/session_01XPxw9bBE6CRagf67MCurz4"
-for target in claude/tensor-engine-blind-w7-96hqg5 cl-blind-w7; do
+Claude-Session: https://claude.ai/code/session_01PBa7UKtehpi9171TJMPz36"
+for target in claude/blind-wave-7-testing-r8cjns cl-blind-w7; do
   git push -q origin "HEAD:refs/heads/$target" 2>&1 | tail -1
 done
 git status --short | head -3
