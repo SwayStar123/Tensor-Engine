@@ -30,7 +30,7 @@ import torch
 import torch.nn.functional as F
 
 from .exponents import Mono
-from .graph import DENSE, Graph, Op, Tensor
+from .graph import DENSE, Dim, Graph, Op, Tensor
 from .init_law import ENTRY_KURTOSIS, InitLaw
 from .norm_ball import applies_ball, renorm
 from .parameterization import Rule, rule_for
@@ -553,10 +553,13 @@ class GraphModel(torch.nn.Module):
         self._runtime_shapes = {name: tuple(value.shape) for name, value in given.items()}
         for inp in (t for t in self.graph.tensors.values() if t.producer is None):
             if inp.name in given:
-                value, want = given[inp.name], tuple(self.ctx.size(d) for d in inp.dims)
-                if tuple(value.shape[value.dim() - len(want):]) != want:
-                    raise ValueError(f"input {inp.name!r}: feature extents {tuple(value.shape)} do not end in "
-                                     f"{want} ({', '.join(d.name for d in inp.dims)})")
+                value, layout = given[inp.name], inp.physical_layout
+                lead = value.dim() - len(inp.dims)      # the features trail unless a recorded layout places them
+                axes = ([(k, d) for k, d in enumerate(layout) if isinstance(d, Dim)]
+                        if layout is not None and len(layout) == value.dim() else list(enumerate(inp.dims, lead)))
+                if any(value.shape[k] != self.ctx.size(d) for k, d in axes):
+                    raise ValueError(f"input {inp.name!r}: extents {tuple(value.shape)} do not hold its features "
+                                     + ", ".join(f"{d.name} = {self.ctx.size(d)} at axis {k}" for k, d in axes))
                 values[inp] = value
                 continue
             build = ops.ENCODINGS[inp.encoding].build

@@ -168,5 +168,6 @@ def test_a_lookups_roundoff_crossover_reads_its_gradients_rank():
     g.loss(g.linear(g.act(g.linear(x, n, "W_h"), "relu", name="h"), g.dim("out"), "W_out"))
     d = derive_for(g, Chain(Rotated()))
     for use in ("embed", "W_h"):
-        (crossing,) = [c for c in d.crossovers.get(("delta", use), ()) if c.claim == DAMPING_ABOVE_ROUNDOFF.name]
+        (crossing,) = [c for c in d.crossovers.get(("delta", use), ())
+                       if c.claim == DAMPING_ABOVE_ROUNDOFF.name and c.tensor == use]     # its own, not upstream's
         assert (crossing.axis, crossing.holds, crossing.crossover) == ("width", "below", None), use

@@ -874,7 +874,8 @@ def test_graph_model_refuses_a_given_input_of_other_feature_extents():
     g.loss(g.linear(g.act(g.input("f", feats, encoding="dense"), "tanh", name="a"), out, "head"))
     model = _model(g, Shape({"feats": 4, "out": 3}, {"width": 1.0}, {}))
     model(None, inputs={"f": torch.randn(2, 5, 4)})
-    with pytest.raises(ValueError, match=r"input 'f': feature extents \(2, 5, 1\) do not end in \(4,\)"):
+    with pytest.raises(ValueError,
+                       match=r"input 'f': extents \(2, 5, 1\) do not hold its features feats = 4 at axis 2"):
         model(None, inputs={"f": torch.randn(2, 5, 1)})
 
 

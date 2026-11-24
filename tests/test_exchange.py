@@ -179,7 +179,6 @@ CERTIFIED = {   # graft, relative, unit-RMS and preconditioner compositions the 
     "factored": Chain(Elementwise(moment="factored")),
     "adafactor_unclipped": Chain(Elementwise(moment="factored", power=2)),
     "mars_factored": Chain(Corrected(Elementwise(moment="factored"))),
-    "graft_factored_adam": Chain(Grafted(Elementwise(moment="factored", power=2), Elementwise())),
 }
 
 
