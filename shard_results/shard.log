@@ -1,0 +1,103 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+testpaths: tests
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [2110 items]
+
+........................................................................ [  3%]
+........................................................................ [  6%]
+........................................................................ [ 10%]
+........................................................................ [ 13%]
+...................................................xxxx................. [ 17%]
+........................................................................ [ 20%]
+........................................................................ [ 23%]
+.............................F.......................................... [ 27%]
+........................................................................ [ 30%]
+........................................................................ [ 34%]
+........................................................................ [ 37%]
+........................................................................ [ 40%]
+........................................................................ [ 44%]
+........................................................................ [ 47%]
+.............................x.......................................... [ 51%]
+........................................................................ [ 54%]
+........................................................................ [ 58%]
+........................................................................ [ 61%]
+........................................................................ [ 64%]
+........................................................................ [ 68%]
+........................................................................ [ 71%]
+........................................................................ [ 75%]
+........................................................................ [ 78%]
+........................................................................ [ 81%]
+........................................................................ [ 85%]
+...............................................................F........ [ 88%]
+........................................................................ [ 92%]
+........................................................................ [ 95%]
+........................................................................ [ 98%]
+......................                                                   [100%]--write-file-times: unexpected failures ['tests/test_markers.py::test_every_slow_entry_names_an_existing_test', 'tests/test_shard.py::test_every_test_file_has_a_positive_recorded_weight'], timing and memory tables not written
+
+=================================== FAILURES ===================================
+_____________ test_every_test_file_has_a_positive_recorded_weight ______________
+[gw3] linux -- Python 3.13.18 /usr/local/bin/python
+
+    def test_every_test_file_has_a_positive_recorded_weight():
+        """Else `--shard` and `--dist loadfile` balance it at a guess: record its times (`--write-file-times`)."""
+        times = json.loads(FILE_TIMES.read_text())
+        unweighed = sorted(file for file in suite_files() if not math.fsum(times.get(file, {}).values()) > 0)
+>       assert unweighed == [], f"no recorded weight: {unweighed}"
+E       AssertionError: no recorded weight: ['tests/test_claims_tp4_class.py', 'tests/test_eps_duration.py', 'tests/test_frontend_cases.py', 'tests/test_metamorphic.py']
+E       assert ['tests/test_...tamorphic.py'] == []
+E         
+E         Left contains 4 more items, first extra item: 'tests/test_claims_tp4_class.py'
+E         Use -v to get more diff
+
+tests/test_shard.py:135: AssertionError
+_________________ test_every_slow_entry_names_an_existing_test _________________
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7fdf7ac50050>
+pytestconfig = <_pytest.config.Config object at 0x7fe06535c830>
+
+    def test_every_slow_entry_names_an_existing_test(monkeypatch, pytestconfig):
+        cased = {entry for entry in SLOW if "[" in entry}
+        collector = pytestconfig.pluginmanager.get_plugin(__name__)
+        nodeids = collector.nodeids if collector is not None else set()
+        unchecked = cased - nodeids
+        if unchecked:
+            # Targeted runs can miss files, so collect the files for the unresolved ids.
+            root = Path(__file__).parent.parent
+            files = sorted({str(root / entry.split("::")[0]) for entry in unchecked})
+            collector = Collector()
+            monkeypatch.delenv("PYTEST_ADDOPTS", raising=False)     # do not start a nested xdist run
+            assert pytest.main(["--collect-only", "-q", "-p", "no:cacheprovider", "-p", "no:xdist", *files],
+                               plugins=[collector]) == 0
+            nodeids = nodeids | collector.nodeids
+        missing = []
+        for entry in sorted(SLOW):
+            path, name = entry.split("::")
+            module = importlib.import_module("tests." + path.removeprefix("tests/").removesuffix(".py"))
+            if not names_a_test(module, name.split("[")[0]) or ("[" in name and entry not in nodeids):
+                missing.append(entry)
+>       assert missing == []
+E       AssertionError: assert ['tests/test_...mixing_gates'] == []
+E         
+E         Left contains one more item: 'tests/test_tp_primitives.py::test_hyper_residual_limit_refuses_only_the_mixing_gates'
+E         Use -v to get more diff
+
+tests/test_markers.py:55: AssertionError
+=============================== warnings summary ===============================
+tests/test_tp_lora.py::test_the_adapters_move_in_the_limit
+tests/test_tp_compare_conventions.py::test_forward_downstream_of_a_zero_init_bias_is_judged_at_init[sgd]
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 0
+=========================== short test summary info ============================
+FAILED tests/test_shard.py::test_every_test_file_has_a_positive_recorded_weight
+FAILED tests/test_markers.py::test_every_slow_entry_names_an_existing_test - ...
+====== 2 failed, 2103 passed, 5 xfailed, 2 warnings in 2208.97s (0:36:48) ======
