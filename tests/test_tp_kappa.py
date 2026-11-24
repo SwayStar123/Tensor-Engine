@@ -70,6 +70,46 @@ def test_a_ratio_pairs_kappas_unbounded_by_their_own_bounds():
     assert "does not halve per doubling" in kappa.ratio(source, kappa.Unbounded("detector", tailed)).reason
 
 
+def test_an_unrecorded_pass_keeping_its_logits_frees_every_other_value_and_changes_none(monkeypatch):
+    """A pass with ``keep`` (as `kappa._Line`'s): kept logits equal to the bit, every other value's arrays freed (its
+    noise resolved, so no consumer's closure holds it), a gradient refusal of a released value recorded as a message;
+    a recorded pass refuses ``keep``."""
+    import gc
+    import weakref
+    g = Graph()
+    vocab, classes, d_model = g.dim("vocab"), g.dim("classes"), g.dim("d_model", width=1)
+    h = g.act(g.linear(g.input("tokens", vocab), d_model, "embed"), "tanh", name="h")
+    g.loss(g.linear(g.linear(h, d_model, "W"), classes, "unembed"))
+    d = derive_for(g, ADAM)
+    rules = parameterize(d, ADAM)
+    tokens = torch.tensor([[3, 7], [7, 20]])
+    limits = [LimitModel(g, d, rules, ADAM, {"vocab": 32, "classes": 8, "d_model": 8}, virtual=16) for _ in range(2)]
+    keep = {("unembed", 0)}
+    with pytest.raises(ValueError, match="recorded pass"):
+        limits[0].forward(tokens, keep=keep)
+    for limit in limits:
+        limit.forward(tokens)       # the init pass, whose values a stepped pass reads (`LimitModel.init_values`)
+        limit.tape.recording = False
+    full = limits[0].forward(tokens, step=1)
+    arrays, run = [], LimitModel._run
+
+    def tracked(self, op, values, layer, block):
+        run(self, op, values, layer, block)
+        arrays.extend(((op.output.name, layer), weakref.ref(t.coef))
+                      for t in values[(op.output.name, layer)].value.terms.values())
+    monkeypatch.setattr(LimitModel, "_run", tracked)
+    kept = limits[1].forward(tokens, step=1, keep=keep)
+    gc.collect()
+    assert kept.keys() == keep
+    a, b = full[("unembed", 0)].value.terms, kept[("unembed", 0)].value.terms
+    assert a.keys() == b.keys() and all(torch.equal(a[e].coef, b[e].coef) for e in a)
+    assert [key for key, ref in arrays if key not in keep and ref() is not None] == []
+    assert {key for key, _ in arrays} == {(op.output.name, 0) for op in g.ops}
+    h_reader = next(op for op in g.ops if op.inputs and op.inputs[0].name == "h")      # h is released: the message only
+    limits[1].refuse_gradient_of(h_reader.inputs[0], h_reader, 0, "a normaliser's eps-dominated gradient")
+    assert "a normaliser's eps-dominated gradient" in limits[1].tape.refusals
+
+
 def test_a_keyed_stream_draws_a_shared_parameter_alike_whatever_precedes_it():
     """Common random numbers: a parameter's init is drawn from its own stream at the run's seed, so a model with an
     extra parameter traced before it draws it identically; another seed does not."""

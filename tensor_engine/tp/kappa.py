@@ -394,6 +394,9 @@ class _Line:
         limit.tape.recording = False        # only forwards from here: nothing is differentiated
         self.explicit = explicit
         self.grown = [(m, list(m.updates)) for m in _matrices(limit) if m.updates]
+        # what a pass is read for (`_logits`, `_input`): its other values are dropped as consumed
+        self.keep = {limit._key(readout.op.inputs[0], readout.layer, None),
+                     *((t.name, limit._final_layer(t)) for t in limit.graph.loss_inputs)}
 
     def forward(self, c: float) -> torch.Tensor:
         for key in self.explicit:
@@ -402,7 +405,7 @@ class _Line:
             m.updates = [_Scaled(u, c) for u in updates] if c else []
         tokens, _, inputs = self.joint
         try:
-            self.limit.forward(tokens, step=1, inputs=inputs)
+            self.limit.forward(tokens, step=1, inputs=inputs, keep=self.keep)
         except Saturated as e:
             raise LimitRefusal(f"its first step saturates a bounded map: {e}") from None
         _logits(self.limit)

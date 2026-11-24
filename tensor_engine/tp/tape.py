@@ -417,12 +417,13 @@ class Node:
         self._noise_of, self._noise = fn, None
 
     def noise(self) -> Exact | Unknown:
-        """Exact or an unproved sampled coefficient, cached once per node."""
+        """Exact or an unproved sampled coefficient, cached once per node; its producer's closure (which holds the
+        operand nodes) is then dropped."""
         if self._noise is None:
             result = self._noise_of()
             if not isinstance(result, (Exact, Unknown)):
                 raise TypeError("noise_state_unsupported: expected Exact or Unknown")
-            self._noise = result
+            self._noise, self._noise_of = result, None
         return self._noise
 
     def clear(self) -> None:

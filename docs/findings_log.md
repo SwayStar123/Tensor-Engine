@@ -3,6 +3,15 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-24 — Arm (d)'s GDN κ: ShortConv and kept pass values were the cost; at V/2 GDN refuses at every batch
+
+On PR #430's head, one GDN replica at V/2 (B = 1, P = 32, 4 cores) spent most of its time in `short_conv`'s depthwise
+`conv1d` (122 ms per float64 call at V/2; K shifted products: 3 ms, equal to 2 ulp) and kept every stencil forward's
+values alive through the logits' lazy noise closures. Now: init forward 295 → 26 s, a stepped forward 579 → 62 s, peak
+9.5 → 6.3 GB at the first stepped forward; dense V/2 B = 2 13.1 → 9.8 GB, its row bit-identical. Rank: the gates'
+4·v-particle side fills at 2·B·P columns (both probe batches), so B = 2 saturates at V/2 (P410 counted B·P); B = 1
+refuses on the q/k L2 normalisers (selection noise not tracked through a Gaussian product). V = 64 runs out of 15 GB.
+
 ## 2026-11-22 — The fuzzer's two-sided band re-pinned to the calibrated 0.18; on train v43 both bands re-select far wider
 
 On master 3e44c256d `gate.calibrate` selects the two-sided band 0.18 (stored 0.23) and `understate.reselect` the over band

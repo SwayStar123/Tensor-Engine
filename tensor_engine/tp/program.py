@@ -583,10 +583,11 @@ class LimitModel:
         return (t.name, 0)
 
     @_kept
-    def forward(self, tokens: torch.Tensor, step: int = 0, inputs: dict | None = None) -> dict:
+    def forward(self, tokens: torch.Tensor, step: int = 0, inputs: dict | None = None, keep: set | None = None) -> dict:
         """One forward pass on the tape; returns {(tensor, layer): Node}. Graph inputs are built by their
         encoding (`torch_ops.ENCODINGS`) from ``tokens`` (batch, positions), or given in ``inputs`` (name ->
-        (batch, positions, *dims)), as `GraphModel.forward`."""
+        (batch, positions, *dims)), as `GraphModel.forward`. ``keep``: the keys read after the pass; every other value
+        is dropped after its last use (a pass nothing differentiates: the tape holds no node)."""
         self.tape.clear()
         self.batch, self.positions = tokens.shape
         values: dict[tuple, Node] = {}
@@ -623,21 +624,46 @@ class LimitModel:
         self._same_batch = None
         if step == 0:
             self.init_batch = self._batch
-        done = set()
+        if keep is not None and self.tape.recording:
+            raise ValueError("a recorded pass keeps its values for the backward: pass keep only when not recording")
         self._fluct_step = step
+        schedule = self._schedule()
+        free = {} if keep is None else self._last_uses(schedule, keep)
+        for i, (op, layer, block) in enumerate(schedule):
+            self._run(op, values, layer, block)
+            for key in free.get(i, ()):
+                values.pop(key).noise()     # resolved now: its consumers' noise closures stop holding its arrays
+        for key in keep or ():
+            values[key].noise()
+        return values
+
+    def _schedule(self) -> list[tuple]:
+        """The pass's (op, layer, block) in run order: each block's ops once per layer."""
+        out, done = [], set()
         for op in self.graph.ops:
             if op in done:
                 continue
             if op in self.in_block:
                 stream = self.in_block[op]
                 block = self.blocks[stream].ops
-                for layer in range(self.blocks_of(stream)):
-                    for bop in block:
-                        self._run(bop, values, layer, stream)
+                out += [(bop, layer, stream) for layer in range(self.blocks_of(stream)) for bop in block]
                 done.update(block)
             else:
-                self._run(op, values, 0, None)
-        return values
+                out.append((op, 0, None))
+        return out
+
+    def _last_uses(self, schedule: list, keep: set) -> dict[int, list]:
+        """Schedule index -> the keys outside ``keep`` produced or read there last."""
+        last = {}
+        for i, (op, layer, block) in enumerate(schedule):
+            last[(op.output.name, layer)] = i
+            for t in op.inputs:
+                last[self._key(t, layer, block)] = i
+        free: dict[int, list] = {}
+        for key, i in last.items():
+            if key not in keep:
+                free.setdefault(i, []).append(key)
+        return free
 
     def _on_init_batch(self) -> bool:
         """Whether this pass reads the init pass's batch: only there is an output its init value plus a change."""
@@ -656,7 +682,10 @@ class LimitModel:
     # ----- what a primitive's `limit` uses ---------------------------------------------------------------
     def refuse_gradient_of(self, t: Tensor, consumer: Op, layer: int, message: str) -> None:
         """Refuse the gradient pulled back through ``t`` as ``consumer`` reads it at ``layer`` in this pass
-        (`Tape.refuse_gradient`)."""
+        (`Tape.refuse_gradient`); an unrecorded pass pulls no gradient, and may have released ``t``: the message only."""
+        if not self.tape.recording:
+            self.tape.refusal(message)
+            return
         self.tape.refuse_gradient(self.values[self._key(t, layer, self.in_block.get(consumer))], message)
 
     def buffer(self, name: str, op: Op | None = None):
