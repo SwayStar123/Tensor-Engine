@@ -18,6 +18,7 @@ LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Ops.NormResidual", "TensorEngine.
 
 RMS_NORM_OUTPUT = Claim(
     name="rms_norm_output",
+    bounds=Bounds.EXACT,
     used_by="rules.forward / rules.delta (norm: output scale, and the saturation bound of its change)",
     statement=("RMSNorm as executed (`Ops.rmsnormGain`: x_i / sqrt(ms + eps) * g, ms = mean_j x_j^2, eps >= 0 "
                "inside the square root; torch_ops uses eps = 1e-12) with a uniform gain g (as at init, where "
@@ -79,6 +80,7 @@ RMS_NORM_OUTPUT_NONUNIFORM = Claim(
 
 RMS_NORM_BACKWARD = Claim(
     name="rms_norm_backward",
+    bounds=Bounds.UPPER,
     unattained="backward attainment needs two entries per statistic (Norm.unattained_inputs)",
     used_by="rules.backward (norm, rms kind: gradient = gain times the output gradient over the input RMS)",
     statement=("The backward map of RMSNorm as executed (`Ops.rmsnormVjp`: dx_i = u_i / r - x_i (sum_j u_j x_j) "
@@ -153,6 +155,7 @@ RMS_NORM_BACKWARD_ADJOINT = Claim(
 
 LAYER_NORM_BACKWARD = Claim(
     name="layer_norm_backward",
+    bounds=Bounds.UPPER,
     unattained="backward attainment needs three centred entries per statistic (Norm.unattained_inputs)",
     used_by="rules.backward (norm, centred (layer) kind: gradient = gain times the output gradient over the centred RMS)",
     statement=("The backward map of a centred norm (LayerNorm; the same formula per BatchNorm / GroupNorm statistic) "
@@ -209,6 +212,7 @@ LAYER_NORM_BACKWARD_ADJOINT = Claim(
 
 L2_NORM_OUTPUT = Claim(
     name="l2_norm_output",
+    bounds=Bounds.EXACT,
     used_by="primitives.norm.L2_SHIFT (norm_kind l2: forward, delta, backward, param_activation)",
     statement=("The unit-L2 norm as executed (`Ops.l2normGain`: x_i / sqrt(S + eps) * g, S = sum_j x_j^2, "
                "eps >= 0 inside the square root; torch_ops.norm(kind='l2'), eps = 1e-12) with a uniform gain "
@@ -235,6 +239,7 @@ L2_NORM_OUTPUT = Claim(
 
 L2_NORM_BACKWARD = Claim(
     name="l2_norm_backward",
+    bounds=Bounds.UPPER,
     unattained="backward attainment needs two entries per statistic (Norm.unattained_inputs)",
     used_by="rules.backward (norm, l2 kind: g + gain + L2_SHIFT - x)",
     statement=("The backward map of the unit-L2 norm as executed (`Ops.l2normVjp`: dx_i = u_i / r - x_i "
@@ -297,6 +302,7 @@ L2_NORM_BACKWARD_ADJOINT = Claim(
 
 NORMALIZED_RESIDUAL_FORWARD = Claim(
     name="normalized_residual_forward",
+    bounds=Bounds.EXACT,
     used_by="rules.forward (residual, normalized: [ONE]: renormalised to unit RMS after every block)",
     statement=("The nGPT residual as executed (`Ops.normResidual` = torch_ops.normalized_residual: "
                "h_i = x_i + factor step_i (branch_i - x_i), then h * rsqrt(mean(h^2) + eps), eps >= 0 inside "

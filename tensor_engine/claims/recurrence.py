@@ -61,6 +61,7 @@ _STEP = "α t i * S t i j - e * β t * k t i * ∑ l, k t l * (α t l * S t l j)
 
 DELTA_RULE_UNROLL = Claim(
     name="delta_rule_unroll",
+    bounds=Bounds.EXACT,
     used_by=("the delta_rule primitive's forward (the read as a contraction over the key channels and a sum over the "
              "memory's positions) and delta (each input's change replaces it in that product)"),
     statement=("The gated delta-rule scan as executed (`torch_ops.delta_rule`): S_0 = 0, S_{t+1}[i, j] = "
@@ -254,6 +255,7 @@ DELTA_RULE_SELF_READ = Claim(
 
 DELTA_RULE_BACKWARD_QUERY = Claim(
     name="delta_rule_backward_query",
+    bounds=Bounds.EXACT,
     used_by="the delta_rule primitive's backward (the query's gradient)",
     statement=("The read o = S^T q as executed has the query gradient dq = S do: the derivative at 0 of "
                "t -> sum_j do_j sum_i (q_i + t u_i) S_ij is sum_i (S do)_i u_i (any S, q, u, do); and with the "
@@ -279,6 +281,7 @@ DELTA_RULE_BACKWARD_QUERY = Claim(
 
 DELTA_RULE_BACKWARD_VALUE = Claim(
     name="delta_rule_backward_value",
+    bounds=Bounds.EXACT,
     used_by="the delta_rule primitive's backward (the value's gradient)",
     statement=("With the read unrolled (`delta_rule_unroll`), o_t[j] = sum_s c_ts v_s[j] with the scores c_ts = "
                "beta_s (q_t . Phi(t, s + 1) k_s) (zero for s >= t), the value gradient is dv_s[j] = sum_t c_ts "

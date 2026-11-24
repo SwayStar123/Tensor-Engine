@@ -805,6 +805,9 @@ ASSUMPTION_DISPOSITIONS = {
                                       "change reads it as a lower bound of the whole, whose unattained part is not "
                                       "shown strictly below it, assuming it does not cancel it "
                                       "(`solve._uncancelled_reads`)"),
+    "change terms not anticorrelated": ("conditional modelling assumption — the terms a sum's or product's change rule "
+                                        "adds are pairwise nonnegatively correlated, so a tie between them is "
+                                        "attained (`positivity.TIES_CONDITIONAL`)"),
     "one-sided gradient coefficients": ("conditional modelling assumption — the coefficients read from a gradient "
                                         "no attained backward path reaches (an unattained claim or a zero-init "
                                         "weight, `solve.unattained_gradients`) are one-sided"),

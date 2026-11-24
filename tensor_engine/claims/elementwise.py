@@ -24,6 +24,7 @@ LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 ACT_RELU_FORWARD = Claim(
     name="act_relu_forward",
+    bounds=Bounds.EXACT,
     used_by="rules.forward (act, relu: output scale = input scale), constants.act_rms (relu)",
     statement=("ReLU as executed (`Ops.relu`: max(x, 0); `torch_ops.act(x, 'relu')`). (1) It is positively "
                "homogeneous, relu(c z) = c relu(z) for c >= 0, so scaling the input by N^x scales the output by "
@@ -178,6 +179,7 @@ ACT_HARDSIGMOID_FORWARD = Claim(
 
 ACT_ABS_FORWARD = Claim(
     name="act_abs_forward",
+    bounds=Bounds.EXACT,
     used_by="rules.forward (act, abs: output scale = input scale), constants.act_rms (abs)",
     statement=("abs as executed (`Ops.absAct` = |x|; `torch_ops.act(x, 'abs')`). (1) It is positively homogeneous, |c "
                "z| = c |z| for c >= 0, so scaling the input by N^x scales the output by exactly the same factor "
@@ -341,6 +343,7 @@ ACT_EXP_SUBGAUSSIAN_CHANGE = Claim(
 
 ACT_EXP_SUBGAUSSIAN_BACKWARD = Claim(
     name="act_exp_subgaussian_backward",
+    bounds=Bounds.EXACT,
     used_by="rules.backward (act, exp on a sub-Gaussian input: the input's gradient has the output gradient's scale)",
     statement=("exp's executed backward `Ops.expVjp` (dy exp x) on a square-integrable output gradient g "
                "independent of the input x, "
@@ -624,6 +627,7 @@ ACT_LIPSCHITZ = Claim(
 
 MUL_FORWARD = Claim(
     name="mul_forward",
+    bounds=Bounds.EXACT,
     used_by="rules.forward (mul: [a + b])",
     statement=("The elementwise product as executed (`Ops.mulElem`: a * b) of two independent random entries "
                "X, Y (both with finite second moment): E[(XY)^2] = E[X^2] E[Y^2]. No mean-zero assumption "
@@ -672,6 +676,7 @@ MUL_BACKWARD_ADJOINT = Claim(
 
 MUL_BACKWARD = Claim(
     name="mul_backward",
+    bounds=Bounds.EXACT,
     conditional_on=(GRADIENT_INDEPENDENCE,),
     used_by="rules.backward (mul: [g + b, g + a])",
     statement=("The gradient w.r.t. one factor of a product as executed (`Ops.mulElem dy other`, see "
@@ -732,6 +737,7 @@ MUL_DELTA = Claim(
 
 ADD_FORWARD = Claim(
     name="add_forward",
+    bounds=Bounds.EXACT,
     used_by="rules.forward (bias: [x, b]; add: [a, b]; offset: [x, 1])",
     statement=("The sum of two tensors as executed (`Ops.biasAdd`: x + b; the `add` op; `Ops.offsetBy` for a "
                "constant): for random entries X, Y with finite second moments that are orthogonal, "
@@ -785,6 +791,7 @@ ADD_BOUND = Claim(
 
 ADD_BACKWARD = Claim(
     name="add_backward",
+    bounds=Bounds.EXACT,
     used_by="rules.backward (bias / add / offset, and the stream input of a residual: [g])",
     statement=("The backward map of a sum as executed (`Ops.biasAdd`) passes the gradient through unchanged to "
                "both summands: the derivative at t = 0 of t -> sum_i dy_i (x_i + t v_i + y_i) is sum_i dy_i v_i, "
@@ -923,6 +930,7 @@ BROADCAST_BACKWARD_ADJOINT = Claim(
 
 BROADCAST_BACKWARD_SUM = Claim(
     name="broadcast_backward_sum",
+    bounds=Bounds.EXACT,
     used_by="rules.param_activation (bias, norm) and rules.backward (expand)",
     statement=("The gradient of a bias broadcast over K rows (`Ops.biasVjpB`) or of a feature repeated K times "
                "(`Ops.expandVjp`) is the sum over the K incoming gradient entries dy_c = m + xi_c (xi_c mean zero, "
@@ -997,6 +1005,7 @@ GAIN_PARAM_GRADIENT = Claim(
 
 RESIDUAL_FORWARD = Claim(
     name="residual_forward",
+    bounds=Bounds.EXACT,
     used_by="rules.forward (residual: branches summed over depth stay within the stream's scale at init)",
     statement=("A stream x0 through L residual blocks as executed (`Ops.residualStack`: L applications of "
                "`Ops.residualAdd`, h <- h + factor * branch_l, = torch_ops.residual L times) whose branches b_l "
@@ -1044,6 +1053,7 @@ RESIDUAL_FORWARD = Claim(
 
 RESIDUAL_BACKWARD = Claim(
     name="residual_backward",
+    bounds=Bounds.EXACT,
     used_by="rules.backward (residual: [g, g + factor]; normalized: factor + step)",
     statement=("The backward map of a residual add as executed (`Ops.residualAdd`: x + factor * branch): "
                "the gradient w.r.t. the stream is dy (exactly the add's backward) and w.r.t. the branch "
@@ -1101,6 +1111,7 @@ LERP_FORWARD = Claim(
 
 LERP_BACKWARD = Claim(
     name="lerp_backward",
+    bounds=Bounds.EXACT,
     used_by="rules.backward (lerp: [g, g + sigma]; the claim's exponent is the second, the gradient to `b`)",
     statement=("The backward maps of `torch.lerp` as executed (`Ops.lerpVjpA dy w` = dy (1 - w) to the start, "
                "`Ops.lerpVjpB dy w` = dy w to the end, `Ops.lerpVjpW dy a b` = dy (b - a) to the weight; torch "
@@ -1176,6 +1187,7 @@ LERP_DELTA = Claim(
 
 RESHAPE_FORWARD = Claim(
     name="reshape_forward",
+    bounds=Bounds.EXACT,
     used_by="rules.forward / rules.delta (reshape and slice: [x] / [dx])",
     statement=("A reshape, permutation or slice of the features as executed (`Ops.reindex sigma x`: entry i is "
                "x[sigma i]; flattened `torch.reshape`, `.transpose(..).reshape(..)` or `x[a:b]`): for an injective "
@@ -1199,6 +1211,7 @@ RESHAPE_FORWARD = Claim(
 
 RESHAPE_BACKWARD_SCATTER = Claim(
     name="reshape_backward_scatter",
+    bounds=Bounds.EXACT,
     used_by="rules.backward (reshape and injective selection: scatter the output gradient into the input)",
     statement=("The backward of an injective selection of m output entries from n input entries scatters each "
                "output gradient into its selected input and is zero elsewhere. Consequently n times the input "
@@ -1219,6 +1232,7 @@ RESHAPE_BACKWARD_SCATTER = Claim(
 
 CONCAT_FORWARD = Claim(
     name="concat_forward",
+    bounds=Bounds.EXACT,
     used_by=("the concat primitive's rule set: forward / delta (per part, scale + (size - total) / 2, the max over the "
              "parts; total = the largest part's size) and the training term of its backward"),
     statement=("The concatenation of two feature vectors as executed (`Ops.concat2` = torch.cat) has mean square "
@@ -1255,6 +1269,7 @@ CONCAT_FORWARD = Claim(
 
 EXPAND_FORWARD = Claim(
     name="expand_forward",
+    bounds=Bounds.EXACT,
     used_by="rules.forward / rules.delta (expand: [x], repeated features keep their scale)",
     statement=("A feature vector repeated K times per feature as executed (`Ops.expandCopies` = "
                "torch.repeat_interleave; the key/value heads shared by several query heads in grouped-query "

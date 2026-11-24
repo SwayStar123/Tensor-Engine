@@ -19,6 +19,7 @@ LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 ROPE_ROTATION = Claim(
     name="rope_rotation",
+    bounds=Bounds.EXACT,
     used_by="rules.forward / rules.delta (rope)",
     statement=("RoPE as executed (`Ops.rope`, rotate-half, angle_i = t base^(-2i/d)) at any position t and base "
                "preserves the sum of squares, sum_j rope(x)_j^2 = sum_j x_j^2, and is linear, so a change dx "
@@ -38,6 +39,7 @@ ROPE_ROTATION = Claim(
 
 ATTEND_MEAN_PLUS_NOISE = Claim(
     name="attend_mean_plus_noise",
+    bounds=Bounds.EXACT,
     conditional_on=("value independence (the engine's beta)",),
     used_by="rules.forward (attend: weights x values summed over the keys)",
     statement=("Attention's weighted sum as executed (`Ops.attend`: sum_k p_k v_k) of values v_k = m + xi_k "
@@ -149,6 +151,7 @@ CONTRACT_INIT_FORWARD = Claim(
 
 CONTRACT_SELF_DIAGONAL = Claim(
     name="contract_self_diagonal",
+    bounds=Bounds.EXACT,
     used_by=("rules.forward (contract of a tensor with itself, or of two operands coherent at init: e.g. shared "
              "query / key projections, `provenance.init_coherence`)"),
     statement=("The diagonal score of a self-contraction as executed (`Ops.contract factor x x`, S_qq = "
@@ -341,6 +344,7 @@ SOFTMAX_UNIFORM_INIT = Claim(
 
 SOFTMAX_DERIVATIVE = Claim(
     name="softmax_derivative",
+    bounds=Bounds.EXACT,
     used_by="rules.backward (softmax) and rules.delta (softmax)",
     statement=("The causal softmax's backward map as executed (`Ops.causalSoftmaxBackRow`: dS_k = P_k (v_k - "
                "sum_j v_j P_j), autograd of `primitives.softmax.causal_softmax`) is the adjoint of the row's "

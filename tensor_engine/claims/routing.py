@@ -27,6 +27,7 @@ LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 ROUTE_NORMALIZER = Claim(
     name="route_normalizer",
+    bounds=Bounds.EXACT,
     used_by=("the route primitive (normalize=True): the normaliser S = sum of the selected scores, whose scale the "
              "rules read as top + score, and the weights w_e = s_e / S, read as score - S = -top"),
     statement=("k selected scores s_j in [a, b] with 0 < a (positive router scores, e.g. a sigmoid or "
@@ -49,6 +50,7 @@ ROUTE_NORMALIZER = Claim(
 
 ROUTE_FORWARD = Claim(
     name="route_forward",
+    bounds=Bounds.EXACT,
     used_by=("the route primitive's forward (the routed sum at init) and its change in the local channel (the members' "
              "own changes; that they meet the hypotheses, conditionally uncorrelated with mean zero, is stated, "
              "`route.UNCORRELATED_MEMBERS`, `route.UNCORRELATED_OWN_CHANGES`, not derived)"),
@@ -77,6 +79,7 @@ ROUTE_FORWARD = Claim(
 
 ROUTE_BACKWARD_VALUES = Claim(
     name="route_backward_values",
+    bounds=Bounds.EXACT,
     used_by=("the route primitive's backward to the members' outputs: the gradient is c w_e g for the k selected "
              "members and exactly 0 for the others, so its RMS over the members carries their exposure k / N"),
     statement=("out_d = c sum_{e in T} w_e v_{e,d} over a selected set T of the n members is linear in the values, "
@@ -103,6 +106,7 @@ ROUTE_BACKWARD_VALUES = Claim(
 
 ROUTE_WEIGHT_CHANGE = Claim(
     name="route_weight_change",
+    bounds=Bounds.EXACT,
     used_by=("the route primitive (normalize=True): the change of the weights' contribution over a step (delta) and "
              "the gradient w.r.t. a selected score (backward)"),
     statement=("Normalised weights over a fixed selected set, w_j = s_j / S (S = sum_j s_j > 0), new scores s' "
@@ -126,6 +130,7 @@ ROUTE_WEIGHT_CHANGE = Claim(
 
 ROUTE_WEIGHTS_SPLIT = Claim(
     name="route_weights_split",
+    bounds=Bounds.EXACT,
     used_by=("the route primitive's change at the init reading on member-private values: the weights' part "
              "sum_e dw_e (v_e - u) split along the output gradient and off it"),
     statement=("k vectors x_e in R^D (a selected member's weights' term dw_e (v_e - u)) and a unit vector g^ (the "
@@ -185,6 +190,7 @@ ROUTE_WEIGHTS_SPLIT = Claim(
 
 SPARSE_RMS = Claim(
     name="sparse_rms",
+    bounds=Bounds.EXACT,
     used_by=("the route primitive's backward to the scores (nonzero for the k selected of the N members) and the "
              "grouped primitive's broadcast backward (the RMS over the active members of a gradient that vanishes on "
              "the others)"),
@@ -225,6 +231,7 @@ SELECTED_RMS = Claim(
 
 SPARSE_ALIGNED_SUM = Claim(
     name="sparse_aligned_sum",
+    bounds=Bounds.UPPER,
     used_by=("the grouped primitive's broadcast backward: dx = sum_g W_g^T dy_g over the members, of which only the "
              "active ones carry a gradient, and the linear map's grown part on a routed output (its row blocks); the "
              "blocks' grown parts act along the shared input's directions, so their contributions are aligned"),
@@ -250,6 +257,7 @@ SPARSE_ALIGNED_SUM = Claim(
 
 ROUTED_EFFECTIVE_POSITIONS = Claim(
     name="routed_effective_positions",
+    bounds=Bounds.EXACT,
     used_by=("the linear and grouped primitives' sign-update gains (`rules.update_gains`, P_eff) for a parameter whose "
              "output gradient a route supports on its selected positions (`route.refresh_routed_support`); a top-k key "
              "mask's queries per selected key (`Graph.keymask`)"),
@@ -327,6 +335,7 @@ ACT_SOFTPLUS_FORWARD = Claim(
 
 ACT_SOFTPLUS_LIPSCHITZ = Claim(
     name="act_softplus_lipschitz",
+    bounds=Bounds.UPPER,
     used_by=("rules.delta (act: softplus, sqrt_softplus: the output's change is bounded by the input's while threshold "
              "straddles are rare, `assumptions.SOFTPLUS_RARE_STRADDLE`)"),
     statement=("softplus and sqrt_softplus as executed (`Ops.softplus`, `Ops.sqrtSoftplus`: torch's threshold 20) are "

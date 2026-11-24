@@ -42,6 +42,7 @@ WEIGHTED_SUM_COHERENT = Claim(
 
 WEIGHTED_SUM_ORTHOGONAL = Claim(
     name="weighted_sum_orthogonal",
+    bounds=Bounds.EXACT,
     used_by=("the mix primitive's forward when the sum is not coherent at init (the products w_i x_i are odd under "
              "some random source, so E[w_i x_i] = 0: `provenance`), and the multi-stream residual's branch gradient "
              "at init (CLT over the streams)"),
@@ -114,6 +115,7 @@ COEFFICIENT_GRADIENT = Claim(
 
 WEIGHTED_SUM_VJP = Claim(
     name="weighted_sum_vjp",
+    bounds=Bounds.EXACT,
     used_by=("the mix primitive's backward (the gradient to the values, s w_i g, and the weight gradient's formula, "
              "s sum_r g_r x_ir, whose moments are `coefficient_gradient`)"),
     statement=("The backward maps of y_r = s sum_i w_i x_ir: the derivative at t = 0 of t -> sum_r g_r y_r(x + t v) "
@@ -282,6 +284,7 @@ SINKHORN_EXECUTED = Claim(
 
 FIXED_SUM_ANNIHILATION = Claim(
     name="fixed_sum_annihilation",
+    bounds=Bounds.EXACT,
     used_by=("the change of a weighted sum (`mix`, the multi-stream residual's mixing) when the values are copies "
              "plus a deviation: the weights' change acts on the deviation, and on the mean only through its sums"),
     statement=("A change D of weights acting on values X splits exactly into its action on the values' deviation "
