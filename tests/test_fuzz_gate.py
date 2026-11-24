@@ -98,7 +98,8 @@ def test_a_change_its_crossovers_lower_is_open_below_and_closed_above():
                            seq=run.kwargs["seq"])
     reached = validate.held_reading(d).crossover_reach("width")["delta", "head"]
     assert (gate._open_side(None, reached), gate._open_side(UPPER, reached), gate._open_side(LOWER, reached)) == (
-        UPPER, UPPER, "both")
+        UPPER, UPPER, gate.BOTH)
+
 
 def test_pure_seed_noise_fires_at_most_at_the_stated_level_over_every_look():
     """No band: nothing agrees, so every quantity is judged at every look; only the Student-t interval (Bonferroni
@@ -310,9 +311,9 @@ def test_the_band_is_the_one_calibration_selects():
 
 @pytest.mark.slow
 def test_held_out_false_positive_rate_is_below_the_ceiling_at_fresh_seeds():
-    """Every null run (`gate.null`) of the held-out kinds (`gate.split`) at seeds never used for calibration, documented deviations
-    removed: at most `gate.admitted` runs fire, every run is on a calibrated axis and optimizer, and the gate resolves
-    at least `RESOLVED_FLOOR` of the observable quantities."""
+    """Every null run (`gate.null`) of the held-out kinds (`gate.split`) at seeds never used for calibration,
+    documented deviations removed: at most `gate.admitted` runs fire, every run is on a calibrated axis and optimizer,
+    and the gate resolves at least `RESOLVED_FLOOR` of the observable quantities."""
     runs = gate.null(gate.case_runs(gate.split()[1], seed_offset=SEEDS))
     verdicts = {run.name: CALIBRATED.judge(run.trusted_slopes(CALIBRATED)) for run in runs}
     rates = gate.rates({name: any(v.verdict in gate.FIRES for v in vs) for name, vs in verdicts.items()})

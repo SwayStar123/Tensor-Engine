@@ -432,8 +432,9 @@ def test_held_out_false_positive_rates_are_below_the_ceiling_and_a_planted_under
     assert not rates["left_out"], rates["left_out"]
     for name, stats in rates["stats"].items():
         verdicts = CONFIRMATION.judge(stats)
-        i = min((i for i, s in enumerate(stats) if s.reason is None and s.side is None),
-                key=lambda i: verdicts[i].half_width)
+        points = [i for i, s in enumerate(stats) if s.reason is None and s.side is None]
+        assert points, name
+        i = min(points, key=lambda i: verdicts[i].half_width)
         planted = [raised(s, 2 * CONFIRMATION.tolerance) if j == i else s for j, s in enumerate(stats)]
         assert CONFIRMATION.judge(planted)[i].verdict == "under", (name, stats[i].key, verdicts[i])
 
@@ -578,7 +579,8 @@ KNOWN_OPS = {
     **known(27, ALONG, ("delta", "W7", 1), ("delta", "W7", 3), ("delta", "reshape11", 1), ("delta", "reshape11", 3),
             ("param", "W7", 1)),
     **known(28, ALONG, ("param", "W7", 1)),
-    **known(32, ALONG, ("delta", "copies17", 1), ("delta", "ln16", 1), ("param", "W11", 1)),
+    **known(32, ALONG, ("delta", "copies17", 1), ("delta", "copies17", 3), ("delta", "ln16", 1), ("delta", "ln16", 3),
+            ("param", "W11", 1)),
 }
 KNOWN_ARCH = {}         # the six smallest `arch` recipes confirm nothing
 

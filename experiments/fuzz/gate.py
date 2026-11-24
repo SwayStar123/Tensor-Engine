@@ -61,10 +61,10 @@ class SlopeStat:
     """One quantity's measurement: per seed, its value at each ratio (``values[s][r]``, `validate.measure`'s: an RMS, a
     parameter gradient's mean square); ``x``: the log abscissa it is fitted over (`validate.Executed`); ``engine``: the
     engine's slope over the ratios (`validate._checks`). ``reason``: why there is no slope (then ``values`` is empty);
-    ``failed``: the verdict that measurement failure is (`FIRES`), None if it is unobservable. ``side``: the side a
-    derived bound leaves open (`validate.Check.side`) or, without one, the side the derivation's crossovers move the
-    slope to (`_open_side`; None: a point prediction); an upper bound's attained floor
-    (`Check.floor`) is not gated here, nor by `validate` on fuzzed graphs: a collapse below it agrees (docs/todo.md)."""
+    ``failed``: the verdict that measurement failure is (`FIRES`), None if it is unobservable. ``side``: the side left
+    open (`_open_side`: a derived bound's, else its crossovers'; None: a point prediction). An upper bound's attained
+    floor (`Check.floor`) is not gated here, nor by `validate` on fuzzed graphs: a collapse below it agrees
+    (docs/todo.md)."""
     quantity: str
     name: str
     step: int
@@ -140,16 +140,20 @@ class _Block:
     skipped: dict
 
 
-# the side a slope may leave its exponent on where a crossover's fading term lowers / raises it
-_CROSSOVER_SIDE = {crossover.LOWERS: UPPER, crossover.RAISES: LOWER}
+# the open side of a slope a crossover's fading term lowers / raises; BOTH: no closed side
+OPEN_BY_DIRECTION = {crossover.LOWERS: UPPER, crossover.RAISES: LOWER}
+BOTH = "both"
 
 
 def _open_side(bound: str | None, reached) -> str | None:
     """The side a quantity's slope may leave its exponent on: its derived bound's, or the side its identity crossovers'
-    fading terms move it to (`crossover.one_side`), a finite-size bias the band need not absorb; "both" if they
-    differ."""
-    moved = _CROSSOVER_SIDE.get(crossover.one_side(reached))
-    return bound if moved in (None, bound) else moved if bound is None else "both"
+    fading terms move it to (`crossover.one_side`), a finite-size bias the band need not absorb; `BOTH` (unjudged) if
+    they differ. A raised row's under side is open, so it cannot be confirmed under. Crossovers reach forward and change
+    rows only: a gradient row keeps its bound's side."""
+    moved = OPEN_BY_DIRECTION.get(crossover.one_side(reached))
+    if moved is None or moved == bound:
+        return bound
+    return moved if bound is None else BOTH
 
 
 def _measure_block(graph, d, reached, optimizer, axis, ratios, seeds: range, step, gradient_scale,
@@ -160,7 +164,7 @@ def _measure_block(graph, d, reached, optimizer, axis, ratios, seeds: range, ste
     checks = {(c.quantity, c.name): c for c in validate._checks(graph, d, rules, axis, ratios, data, gradient_scale,
                                                                  executed, step=step)}
     sides = {key: _open_side(c.side, reached.get(key, ())) for key, c in checks.items() if c.undetermined is None}
-    compared = {key for key, side in sides.items() if side != "both"}
+    compared = {key for key, side in sides.items() if side != BOTH}
     values = {key: tuple(zip(*(data[r][key] for r in ratios))) for key in compared}
     skipped = {key: checks[key].undetermined if key in checks else _skipped(graph, key)
                for key in data[ratios[0]] if key not in sides}

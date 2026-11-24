@@ -245,6 +245,7 @@ def test_one_side_is_the_direction_every_identity_reach_shares():
     assert crossover_module.one_side([lowers, lowers]) == LOWERS and crossover_module.one_side([raises]) == RAISES
     assert {crossover_module.one_side(r) for r in ([], [lowers, raises], [lowers, mixed], [lowers, bound])} == {None}
 
+
 def test_reach_marks_a_tie_where_only_one_small_probe_moves_the_row():
     """Only one small probe moving the row is a tie (`PATH_MIX`): a part not reading the claim ties with one reading
     it, and the coefficient is the moving side's. Equal sides that both move are no tie, and neither is a reach without

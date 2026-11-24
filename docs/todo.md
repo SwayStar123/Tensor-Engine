@@ -97,8 +97,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     delta rule's ε-dominated position-0 rows (`cl-kappa-variance`); (c) b_h's recursion (P77, gpt-6-pro).
   - **O1 Under-statement fuzzer** (built). Open: route findings 2026-11-16 (1)–(5); `contract_of_copies`' and
     `first_matching_axis`' triggers never arose; the shrink predicate is the screen; SGD uncalibrated, depth and more
-    arch seeds not hunted; no null on random graphs; the top-k softmax's n^-1/2 logit term (a derived -0.12 slope bias, findings
-    2026-11-24) has no crossover, so the over band absorbs it: a crossover there would gate it one-sided. Engine defects hit: `validate._checks` crashes on a dead parameter; a
+    arch seeds not hunted; no null on random graphs; the top-k softmax's n^-1/2 logit term (a derived
+    -0.12 slope bias, findings 2026-11-24) has no crossover, so the over band absorbs it: a crossover there would gate
+    it one-sided. Engine defects hit: `validate._checks` crashes on a dead parameter; a
     fixed-position `contract` into a `residual` crashes the executor; a live broadcast bias refuses (ops seed 55).
   - **O2 Derive, don't refuse.** mHC sigmoid-gated norm statistics (quadrature over the gate law); attention gating
     (the TP route); MoE at depth 4 (the share iteration's jump at its envelope limit, bounded on #251; the cap
