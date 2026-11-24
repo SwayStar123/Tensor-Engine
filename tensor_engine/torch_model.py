@@ -551,17 +551,10 @@ class GraphModel(torch.nn.Module):
         recorded: dict[str, list[torch.Tensor]] = {}
         given = dict(inputs or {})
         self._runtime_shapes = {name: tuple(value.shape) for name, value in given.items()}
+        self._check_given(given)
         for inp in (t for t in self.graph.tensors.values() if t.producer is None):
             if inp.name in given:
-                value, layout = given[inp.name], inp.physical_layout
-                placed = [(k, d) for k, d in enumerate(layout or ()) if isinstance(d, Dim)]
-                # the features trail unless a recorded layout of the value's rank places each of them
-                axes = (placed if len(layout or ()) == value.dim() and [d for _, d in placed] == list(inp.dims)
-                        else list(enumerate(inp.dims, value.dim() - len(inp.dims))))
-                if value.dim() < len(inp.dims) or any(value.shape[k] != self.ctx.size(d) for k, d in axes):
-                    raise ValueError(f"input {inp.name!r}: extents {tuple(value.shape)} do not hold its features "
-                                     + ", ".join(f"{d.name} = {self.ctx.size(d)} at axis {k}" for k, d in axes))
-                values[inp] = value
+                values[inp] = given[inp.name]
                 continue
             build = ops.ENCODINGS[inp.encoding].build
             if build is None:
@@ -576,6 +569,23 @@ class GraphModel(torch.nn.Module):
             self._runtime_shapes[inp.name] = tuple(value.shape)
         self._walk(lambda op, layer: self._run(op, values, layer, recorded if record else None), values)
         return [values[t] for t in self.graph.loss_inputs], recorded
+
+    def _check_given(self, given: Mapping[str, torch.Tensor]) -> None:
+        """Refuse given inputs whose feature extents disagree: a fixed dim's with its size, a growing dim's (its traced
+        extent may differ from the rounded `Shape.size`) with the other inputs'."""
+        seen: dict[str, int] = {}
+        for inp in (t for t in self.graph.tensors.values() if t.producer is None and t.name in given):
+            value, layout = given[inp.name], inp.physical_layout
+            placed = [(k, d) for k, d in enumerate(layout or ()) if isinstance(d, Dim)]
+            # the features trail unless a recorded layout of the value's rank places each of them
+            axes = (placed if len(layout or ()) == value.dim() and [d for _, d in placed] == list(inp.dims)
+                    else list(enumerate(inp.dims, value.dim() - len(inp.dims))))
+            if value.dim() < len(inp.dims):
+                raise ValueError(f"input {inp.name!r}: {value.dim()} axes cannot hold its features {inp.dims}")
+            for k, d in axes:
+                want = seen.setdefault(d.name, value.shape[k]) if d.size.powers else self.ctx.size(d)
+                if value.shape[k] != want:
+                    raise ValueError(f"input {inp.name!r}: {d.name} at axis {k} is {value.shape[k]}, not {want}")
 
     def used_parameter(self, op: Op, layer: int):
         """The op's parameter at ``layer`` as the op uses it: multiplier x stored, then any parameter map."""
