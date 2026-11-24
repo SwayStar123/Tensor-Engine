@@ -222,7 +222,7 @@ def _check(spec: Spec) -> None:
         raise SpecError("a stack repeats residual layers")
     kinds = {p.kind for p in _pieces(spec)}
     for axis in spec.axes:
-        if axis == "depth" and not spec.stacked or not kinds & set(NEEDS.get(axis, kinds)) and axis in NEEDS:
+        if (axis == "depth" and not spec.stacked) or (axis in NEEDS and not kinds & set(NEEDS[axis])):
             raise SpecError(f"axis {axis!r} sizes nothing")
     if "width" not in spec.axes or ("depth" in spec.axes) != spec.stacked:
         raise SpecError(f"axes {spec.axes}: width always, depth exactly with a stack")

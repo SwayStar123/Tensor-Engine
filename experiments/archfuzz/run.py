@@ -132,18 +132,18 @@ def optimizer_outcome(case, traced, name: str, *, edit: Callable | None = None, 
                 rules = edit(dict(rules))
             stage = "measure"
             verdict = gate.referee(case, traced, derivation, rules, optimizer, **referee)
+            outcome = {"kind": verdict.kind, "stage": "gate", "checks": verdict.checks, "ungated": verdict.ungated,
+                       "findings": [str(f) for f in verdict.findings]}
+            if verdict.kind in ("miss", "drifting"):
+                outcome["signature"] = signature(traced, derivation, verdict.of(verdict.kind), verdict.kind)
     except Exception as error:
         return failed(stage, error)
-    outcome = {"kind": verdict.kind, "stage": "gate", "checks": verdict.checks, "ungated": verdict.ungated,
-               "findings": [str(f) for f in verdict.findings]}
-    if verdict.kind in ("miss", "drifting"):
-        outcome["signature"] = signature(traced, derivation, verdict.of(verdict.kind), verdict.kind)
     return outcome
 
 
 def trial(seed: int, optimizers=tuple(gate.OPTIMIZERS)) -> dict:
-    """The record of one synthesized module. After one optimizer's derivation times out the rest are not run: they
-    are listed as that timeout, skipped."""
+    """The record of one synthesized module. After one optimizer times out the rest are not run: they are listed as
+    that timeout, skipped."""
     torch.set_num_threads(1)
     start = time.time()
     try:
@@ -152,12 +152,12 @@ def trial(seed: int, optimizers=tuple(gate.OPTIMIZERS)) -> dict:
         return {"seed": seed, "model": failed("synth", error), "optimizers": {}, "constructs": []}
     record = {"seed": seed, "spec": synth.to_json(spec), "constructs": sorted(synth.constructs(spec))}
     record["model"], traced = model(spec)
-    looks, slow = [], None      # the looks the module's optimizers share (`gate.referee`); a derivation's timeout
+    looks, slow = [], None      # the looks the module's optimizers share (`gate.referee`); the first timeout
     record["optimizers"] = {}
     for name in optimizers if traced else ():
-        outcome = slow | {"detail": "skipped: an earlier optimizer's derivation timed out"} if slow else \
+        outcome = slow | {"detail": "skipped: an earlier optimizer timed out"} if slow else \
             optimizer_outcome(*traced, name, earlier=looks)
-        if (outcome["kind"], outcome["stage"]) == ("timeout", "derive"):
+        if outcome["kind"] == "timeout":
             slow = outcome
         record["optimizers"][name] = outcome
     record["seconds"] = round(time.time() - start, 1)
@@ -176,14 +176,15 @@ def read(out: Path) -> list[dict]:
 
 
 def run(seeds: range, out: Path, jobs: int, each: Callable[[dict], None] = lambda record: None,
-        trial: Callable[[int], dict | list[dict]] = trial) -> None:
-    """Append ``trial``'s records of the ``seeds`` not yet in ``out`` (a rerun resumes)."""
+        of_seed: Callable[[int], dict | list[dict]] = trial) -> None:
+    """Append ``of_seed``'s records of the ``seeds`` not yet in ``out`` (a rerun resumes). A worker the system kills
+    (memory) stalls the pool: rerun to resume."""
     out.mkdir(parents=True, exist_ok=True)
     done = {r["seed"] for r in read(out)}
     todo = [s for s in seeds if s not in done]
     with multiprocessing.get_context("forkserver").Pool(jobs, maxtasksperchild=25) as pool, \
             open(out / "records.jsonl", "a") as log:
-        for records in pool.imap_unordered(trial, todo):
+        for records in pool.imap_unordered(of_seed, todo):
             for record in records if isinstance(records, list) else [records]:
                 log.write(json.dumps(record) + "\n")
                 each(record)

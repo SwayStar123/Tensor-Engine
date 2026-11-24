@@ -46,13 +46,14 @@ def _rate(k: int, n: int) -> str:
 
 
 def construct_table(records: list[dict]) -> str:
-    """Per construct tag: its modules and how many end in each class (rate, Clopper-Pearson 95% interval)."""
+    """Per construct tag: its records (one per module, or per rewrite) and how many end in each class (rate,
+    Clopper-Pearson 95% interval)."""
     by_tag = defaultdict(list)
     for record in records:
         for tag in ["all", *record["constructs"]]:
             by_tag[tag].append(module_class(record))
     shown = CLASSES[:-1]
-    lines = ["| construct | modules | " + " | ".join(shown) + " |", "|---|---|" + "---|" * len(shown)]
+    lines = ["| construct | records | " + " | ".join(shown) + " |", "|---|---|" + "---|" * len(shown)]
     for tag, classes in sorted(by_tag.items(), key=lambda item: (item[0] != "all", item[0])):
         counts = Counter(classes)
         lines.append(f"| {tag} | {len(classes)} | " + " | ".join(_rate(counts[c], len(classes)) for c in shown) + " |")
@@ -60,17 +61,16 @@ def construct_table(records: list[dict]) -> str:
 
 
 def optimizer_table(records: list[dict]) -> str:
-    """Per optimizer: the outcome kinds of the modules that derived."""
-    derived = [r for r in records if r["model"]["kind"] == "ok"]
+    """Per optimizer: the outcome kinds of the records it ran on."""
     lines = ["| optimizer | runs | " + " | ".join(CLASSES) + " |", "|---|---|" + "---|" * len(CLASSES)]
-    for name in sorted({name for r in derived for name in r["optimizers"]}):
-        counts = Counter(r["optimizers"][name]["kind"] for r in derived)
-        lines.append(f"| {name} | {len(derived)} | " + " | ".join(str(counts[c]) for c in CLASSES) + " |")
+    for name in sorted({name for r in records for name in r["optimizers"]}):
+        counts = Counter(r["optimizers"][name]["kind"] for r in records if name in r["optimizers"])
+        lines.append(f"| {name} | {sum(counts.values())} | " + " | ".join(str(counts[c]) for c in CLASSES) + " |")
     return "\n".join(lines)
 
 
 def bucket_table(records: list[dict]) -> str:
-    lines = ["| modules | kind | signature | optimizers | seeds |", "|---|---|---|---|---|"]
+    lines = ["| seeds | kind | signature | optimizers | first seeds |", "|---|---|---|---|---|"]
     for signature, bucket in buckets(records).items():
         optimizers = ", ".join(f"{name} {count}" for name, count in sorted(bucket["optimizers"].items())) or "-"
         seeds = ", ".join(map(str, sorted(bucket["seeds"])[:6]))
@@ -79,7 +79,7 @@ def bucket_table(records: list[dict]) -> str:
 
 
 def report(records: list[dict]) -> str:
-    return "\n\n".join([f"{len(records)} modules.", "## Per construct", construct_table(records), "## Per optimizer",
+    return "\n\n".join([f"{len(records)} records, {len({r['seed'] for r in records})} modules.", "## Per construct", construct_table(records), "## Per optimizer",
                         optimizer_table(records), "## Buckets", bucket_table(records)])
 
 

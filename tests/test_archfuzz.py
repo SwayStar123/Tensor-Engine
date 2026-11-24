@@ -76,15 +76,118 @@ def test_the_run_excess_is_the_least_band_without_a_miss():
     assert 0.3 < excess < 0.4       # the confirmation's 0.4 less its margin
 
 
+def test_a_suspect_a_later_look_does_not_gate_is_not_judged():
+    """Absent from the confirmation or the scale-up, or undetermined there: underpowered, never a crash or a miss."""
+    pilot = _checks(0.5, seeds=gate.PILOT)
+    quiet = {k: c for k, c in _checks(0.5).items() if k[2] == "quiet"}
+    ungated = _checks(0.5) | {("width", "forward", "h"): Check("forward", "h", float("nan"), 0.5, 0.01, gate.CONFIRM,
+                                                                 undetermined="crossover")}
+    assert gate.judge(pilot, lambda: quiet, _never, 0.25).kind == "underpowered"
+    assert gate.judge(pilot, lambda: _checks(0.5), lambda: quiet, 0.25).kind == "underpowered"
+    assert gate.judge(pilot, lambda: _checks(0.5), lambda: ungated, 0.25).kind == "underpowered"
+
+
+def test_a_slope_that_is_not_a_number_at_both_sizes_is_a_miss_with_no_finite_excess():
+    nan = float("nan")
+    looks = [_checks(nan, seeds=seeds) for seeds in (gate.PILOT, gate.CONFIRM, gate.CONFIRM)]
+    assert gate.judge(looks[0], lambda: looks[1], lambda: looks[2], 0.25).kind == "miss"
+    assert gate.run_excess(*looks) == float("inf")
+    assert gate.judge(looks[0], lambda: looks[1], lambda: _checks(0.1), 0.25).kind == "finite_size"
+
+
 def test_a_refusal_is_bucketed_by_its_message_template_and_a_crash_by_its_engine_frame():
     first = run.error_signature("trace", FrontendError("blocks.0.fc: operation 'foo' is not traced at width 32"))
     second = run.error_signature("trace", FrontendError("stem.1: operation 'bar' is not traced at width 64"))
     assert first == second and first[0] == "refusal"
-    try:
+    with pytest.raises(Exception) as caught:
         parameterize(None, None)
-    except Exception as error:
-        kind, signature = run.error_signature("rules", error)
+    kind, signature = run.error_signature("rules", caught.value)
     assert kind == "crash" and "parameterization.py" in signature
+    assert run.error_signature("trace", KeyError("x")) == ("crash", "crash:trace:KeyError:outside the engine:<name>")
+
+
+@pytest.mark.parametrize("message, expected", [
+    ("delta getitem_1: unexpected zero RMS [0.0, 1e-5] along width", "delta <n>: unexpected zero RMS"),
+    ("forward scales did not settle between solves; last state: {'a': 1}", "forward scales did not settle between "
+     "solves; last state"),
+    ("the derivation's scale at init is the user's", "the derivation's scale at init is the user's"),
+    ("", "")])
+def test_a_template_stops_at_the_payload_and_blanks_names_and_numbers(message, expected):
+    assert run.template(message) == expected
+
+
+def test_the_root_of_a_miss_is_the_earliest_forward_else_the_gradient_nearest_the_loss():
+    graph = SimpleNamespace(tensors={name: SimpleNamespace(producer=SimpleNamespace(kind=kind))
+                                     for name, kind in (("a", "linear"), ("b", "act"), ("c", "norm"))})
+    derivation, traced = SimpleNamespace(graph=graph), SimpleNamespace(stacks={"blocks": "depth"})
+
+    def finding(axis, quantity, name, error):
+        return gate.Finding((axis, quantity, name), "miss", 0.0, error, 0.01)
+    grads = [finding("width", "grad", "a", -0.6), finding("width", "grad", "c", -0.4)]
+    assert run.signature(traced, derivation, grads) == "miss:grad:norm:width:-0.5"
+    forward = [*grads, finding("depth", "forward", "b", 1.1), finding("depth", "forward", "c", 0.3)]
+    assert run.signature(traced, derivation, forward, "drifting") == "drifting:forward:act:depth:+1.0"
+
+
+def test_after_a_timeout_the_remaining_optimizers_are_listed_skipped(monkeypatch):
+    calls = []
+
+    def outcome(case, traced, name, **options):
+        calls.append(name)
+        return {"kind": "timeout", "stage": "derive", "signature": "timeout:derive"} if name == "muon" else {
+            "kind": "pass", "stage": "gate"}
+    monkeypatch.setattr(run, "model", lambda spec: ({"kind": "ok"}, (None, None)))
+    monkeypatch.setattr(run, "optimizer_outcome", outcome)
+    record = run.trial(0, optimizers=("adam", "muon", "sgd"))
+    assert calls == ["adam", "muon"]
+    assert [o["kind"] for o in record["optimizers"].values()] == ["pass", "timeout", "timeout"]
+    assert record["optimizers"]["sgd"]["detail"].startswith("skipped")
+
+
+def test_a_time_limit_interrupts_and_restores_the_alarm():
+    import signal
+    import time
+    with pytest.raises(run.Timeout):
+        with run.time_limit(1):
+            time.sleep(5)
+    assert signal.alarm(0) == 0 and signal.getsignal(signal.SIGALRM) is signal.SIG_DFL
+
+
+def test_the_band_is_the_calibration_halfs_quantile_and_the_held_out_half_counts_its_excesses():
+    rows = [{"half": "calibration", "excess": e} for e in (0.01, 0.02, 0.31)]
+    rows += [{"half": "held_out", "excess": e} for e in (0.05, 0.4, 0.2)] + [{"half": "held_out", "refusal": "x"}]
+    found = null.calibrate(rows)
+    assert (found["band"], found["false_positives"], found["held_out_runs"]) == (0.31, 1, 3)
+    floor = null.calibrate([{"half": "calibration", "excess": 0.01}, {"half": "held_out", "excess": 0.2}])
+    assert (floor["band"], floor["false_positives"]) == (null.SMALL_SIZES, 0)
+
+
+def test_power_counts_judged_controls_only():
+    rows = [{"field": "lr", "shift": "1/2", "kind": kind} for kind in ("miss", "pass", "refusal", "crash")]
+    cell = null.power(rows)["lr +-1/2"]
+    assert (cell["fired"], cell["n"], cell["unjudged"]) == (1, 2, 2)
+    assert null.power(rows)["init_std +-1"]["n"] == 0
+
+
+def test_a_planted_control_moves_one_exponent_of_one_stepped_rule():
+    rule = SimpleNamespace(lr=Mono.of(width=-1), init_std=Mono.of(width=Fraction(-1, 2)))
+    frozen = SimpleNamespace(lr=None, init_std=Mono.of(width=-1))
+    what, edit = null.plant({"w": rule, "frozen": frozen}, ("width",), random.Random(3))
+
+    def as_rule(r):     # `plant` replaces dataclass fields; the stand-ins here are namespaces
+        return SimpleNamespace(**vars(r))
+    monkey = {"w": as_rule(rule), "frozen": as_rule(frozen)}
+    import dataclasses
+    original = dataclasses.replace
+    try:
+        dataclasses.replace = lambda r, **changes: SimpleNamespace(**(vars(r) | changes))
+        null.replace = dataclasses.replace
+        edited = edit(dict(monkey))
+    finally:
+        dataclasses.replace = null.replace = original
+    assert what["param"] == "w" and edited["frozen"] is monkey["frozen"]
+    moved = getattr(edited["w"], what["field"])
+    assert moved == getattr(rule, what["field"]) + Mono.of(width=Fraction(what["shift"]))
 
 
 def test_buckets_group_modules_by_signature_and_count_each_optimizer():
@@ -101,21 +204,24 @@ def test_buckets_group_modules_by_signature_and_count_each_optimizer():
     assert dict(buckets[miss["signature"]]["optimizers"]) == {"adam": 2, "sgd": 1}
     assert [report.module_class(r) for r in records] == ["miss", "miss", "refusal"]
     assert "| norm:group | 2 | 0 (0%" in report.construct_table(records)
+    assert "| adam | 2 | 0 | 2 |" in report.optimizer_table(records)
+
+
+def _still_fails_without(spec, key, fails) -> bool:
+    try:
+        return fails(synth.restricted(spec, set(synth.removable(spec)) - {key}))
+    except synth.SpecError:     # that part cannot be dropped: the shrinker counts it as needed
+        return False
 
 
 def test_shrink_keeps_only_what_the_failure_needs():
     """A failure that needs one construct shrinks to a spec that still has it and nothing removable left to drop."""
-    rng = random.Random(0)
     spec = next(s for s in map(synth.sample, range(100)) if len(synth.removable(s)) >= 4)
-    tag = rng.choice(sorted(synth.constructs(synth.restricted(spec, set(synth.removable(spec)[:1])))))
+    tag = sorted(synth.constructs(synth.restricted(spec, set(synth.removable(spec)[:1]))))[0]
     fails = lambda candidate: tag in synth.constructs(candidate)      # noqa: E731
     small = shrink.shrink(spec, fails)
-    assert fails(small)
-    for key in synth.removable(small):
-        try:
-            assert not fails(synth.restricted(small, set(synth.removable(small)) - {key}))
-        except synth.SpecError:
-            pass
+    assert fails(small) and len(synth.removable(small)) < len(synth.removable(spec))
+    assert not any(_still_fails_without(small, key, fails) for key in synth.removable(small))
 
 
 FAILURES = ("miss", "crash", "mismatch", "asymmetry")     # the kinds a new signature of which is an engine finding
@@ -214,8 +320,8 @@ def test_a_planted_rule_difference_fires_the_rewrite_comparison(traced_spec, fie
         return rules
     record = metamorphic.compare(traced_spec[1], _identity(traced_spec[0]), plant=plant)
     outcome = record["optimizers"]["adam"]
-    assert outcome["kind"] == "mismatch" and outcome["signature"] == f"mismatch:identity:{field}"
-    assert len(outcome["findings"]) == 1
+    assert outcome["kind"] == "mismatch" and outcome["signature"] == "mismatch:identity"
+    assert len(outcome["findings"]) == 1 and outcome["findings"][0].startswith(field + " ")
 
 
 def test_a_rewrite_that_changes_the_function_is_the_generators_bug_not_a_finding(traced_spec):

@@ -19,13 +19,14 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
 from tensor_engine import ADAFACTOR, ADAM, LION, MUON, SGD, SHAMPOO, SOAP
-from tensor_engine.validate import Check, module_conformance, t_isf
+from tensor_engine.validate import Check, module_conformance, n_tests, t_isf
 
 ALPHA = 0.05        # family-wise false-positive level of one run (a module under one optimizer, every axis)
 PILOT = 4
 CONFIRM = 12
 SCALE_UP = 2
 BAND_STEP = 0.01    # a calibrated band is an excess rounded up to this step
+MAX_BAND = 4.0      # `run_excess` looks no further: no exponent of a supported op is this far off
 # Gradients are measured at init, where their sums are incoherent (CLT): compared with the engine's init-scale ones.
 GRADIENT_SCALE = "init"
 # `null.calibrate` on the calibration half of `null.CASES` (see `python -m experiments.archfuzz.null`)
@@ -84,48 +85,61 @@ def measure(case, traced, derivation, rules, optimizer, *, seeds: int, first_see
     return {(axis, c.quantity, c.name): c for axis, checks in result.items() for c in checks}
 
 
-def excess(check: Check, margin: float) -> float:
-    """How far the error sits beyond its closed sides less ``margin`` (the least band it does not leave); a NaN
-    slope, or one below its attained floor by more, is infinitely far."""
+def excess(check: Check) -> float:
+    """How far the error sits beyond its closed sides (the least band it does not leave); a NaN slope is infinitely
+    far, and a slope below its attained floor as far as it is below."""
     if math.isnan(check.error):
         return math.inf
     low, high = check.band(0.0)
     beyond = max(low - check.error, check.error - high, 0.0)
-    if check.floor is not None:
-        beyond = max(beyond, check.floor - check.measured)
-    return beyond - margin
+    return beyond if check.floor is None else max(beyond, check.floor - check.measured)
 
 
 def suspects(pilot: Mapping[Key, Check], band: float) -> list[Key]:
-    return [k for k, c in gated(pilot).items() if excess(c, 0.0) > band]
+    return [k for k, c in gated(pilot).items() if excess(c) > band]
 
 
-def _side(check: Check) -> int:
-    return 1 if check.error > 0 else -1
+def _powered(check: Check, band: float, level: float) -> bool:
+    return math.isfinite(check.se) and check.seeds_needed(band, level) is None
+
+
+def _verdict(c: Check | None, s: Check | None, band: float, level: float) -> str:
+    """One suspect's verdict from its confirmation and scale-up checks (None: that look does not gate it, so it is
+    not judged). A NaN slope fails (`Check.failure`); one at either size has no side and no shrinkage to read."""
+    if c is None:
+        return "underpowered"
+    if c.failure(band, level) is None:
+        return "pass" if _powered(c, band, level) else "underpowered"
+    if s is None:
+        return "underpowered"
+    if s.failure(band, level) is None:
+        return "finite_size" if _powered(s, band, level) else "underpowered"
+    if math.isnan(c.error) or math.isnan(s.error):
+        return "miss"
+    if (c.error > 0) != (s.error > 0):
+        return "finite_size"
+    shrink = (abs(c.error) - abs(s.error)) / math.hypot(c.se, s.se)
+    return "drifting" if shrink > t_isf(level, min(c.seeds, s.seeds) - 1) else "miss"
 
 
 def judge(pilot: Mapping[Key, Check], confirm: Callable[[], Mapping[Key, Check]],
           scaled: Callable[[], Mapping[Key, Check]], band: float = BAND) -> Verdict:
-    """The sequential procedure on its measurements; ``confirm`` and ``scaled`` are measured only when read."""
+    """The sequential procedure on its measurements; ``confirm`` and ``scaled`` are measured only when read. The level
+    splits over the suspects' tests (`n_tests`: a floored check is two)."""
     live = gated(pilot)
     keys = suspects(pilot, band)
     if not keys:
         return Verdict(len(live), len(pilot) - len(live), ())
-    level = ALPHA / len(keys)
-    confirmed = confirm()
-    failing = [k for k in keys if confirmed[k].failure(band, level) is not None]
-    grown = scaled() if failing else {}
+    level = ALPHA / n_tests([pilot[k] for k in keys])
+    confirmed = gated(confirm())
+    failing = any(k in confirmed and confirmed[k].failure(band, level) is not None for k in keys)
+    grown = gated(scaled()) if failing else {}
     findings = []
     for k in keys:
-        c, s = confirmed[k], grown.get(k)
-        if k not in failing:
-            verdict = "pass" if c.seeds_needed(band, level) is None else "underpowered"
-        elif s.failure(band, level) is not None and _side(s) == _side(c):
-            shrink = (abs(c.error) - abs(s.error)) / math.hypot(c.se, s.se)
-            verdict = "drifting" if shrink > t_isf(level, min(c.seeds, s.seeds) - 1) else "miss"
-        else:
-            verdict = "finite_size" if s.seeds_needed(band, level) is None else "underpowered"
-        findings.append(Finding(k, verdict, c.engine, c.error, c.se, s and s.error, s and s.se))
+        c, s = confirmed.get(k), grown.get(k)
+        shown = c or pilot[k]
+        findings.append(Finding(k, _verdict(c, s, band, level), shown.engine, shown.error, shown.se,
+                                s and s.error, s and s.se))
     return Verdict(len(live), len(pilot) - len(live), tuple(findings))
 
 
@@ -138,8 +152,9 @@ class Looks:
 
 
 def _donor(pilot: Mapping[Key, Check], keys: list[Key], earlier: list[Looks]) -> Looks | None:
-    """The earlier looks that already hold this run's later looks: its suspects are all measured at init (before any
-    step) and their pilot checks equal the earlier run's exactly, so the same seeds repeat the same measurement."""
+    """The earlier looks taken to hold this run's later looks: its suspects are all measured at init (before any
+    step) and their pilot checks equal the earlier run's exactly. Inferred, not verified: equal slopes and standard
+    errors on the same seeds are read as the same init and the same measurement."""
     return next((looks for looks in earlier
                  if all(k[1] != "delta" and looks.pilot.get(k) == pilot[k] for k in keys)), None)
 
@@ -170,8 +185,9 @@ def referee(case, traced, derivation, rules, optimizer, *, band: float = BAND, f
 
 
 def run_excess(pilot: Mapping[Key, Check], confirmed: Mapping[Key, Check], grown: Mapping[Key, Check]) -> float:
-    """The least band (a multiple of `BAND_STEP`) at which `judge` finds no miss in these measurements."""
-    steps = 1
-    while judge(pilot, lambda: confirmed, lambda: grown, steps * BAND_STEP).kind == "miss":
-        steps += 1
-    return steps * BAND_STEP
+    """The least band (a multiple of `BAND_STEP`) at which `judge` finds no miss in these measurements; infinite if
+    none up to `MAX_BAND` does (a NaN slope misses at every band)."""
+    for steps in range(1, round(MAX_BAND / BAND_STEP) + 1):
+        if judge(pilot, lambda: confirmed, lambda: grown, steps * BAND_STEP).kind != "miss":
+            return steps * BAND_STEP
+    return math.inf

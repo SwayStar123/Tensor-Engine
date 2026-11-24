@@ -4,9 +4,10 @@
 
 Null: the model zoo's plain modules (`model_zoo.torch_models`, whose conformance the repository's tests assert), at the
 fuzzer's sizes, under every optimizer. Llama is left out: its RoPE miss along width is a listed known miss
-(`tests/known_misses.py`). Runs alternate between a calibration and a held-out half. The band is the 1 - ALPHA quantile
-of the calibration half's run excesses (`gate.run_excess`), never below the engine's stated finite-size allowance
-(`validate.SMALL_SIZES`); the false-positive rate is the held-out half's misses at that band.
+(`tests/known_misses.py`). Whole cases alternate between a calibration and a held-out half. The band is the 1 - ALPHA
+quantile of the calibration half's run excesses (`gate.run_excess`), never below the engine's stated finite-size
+allowance (`validate.SMALL_SIZES`); the false-positive rate is the held-out half's misses at that band. With a few
+dozen runs a half, the rate's Clopper-Pearson interval is wide: it bounds the rate, it does not establish ALPHA.
 Controls: a rule exponent of a module that passed, moved by half a power or a whole one along one axis (`plant`); the
 referee fires if it reports a miss. A moved exponent the measured tensors do not identify at these sizes (a summand
 that does not lead) does not fire: the rate is the referee's power, reported per field and size.
@@ -47,44 +48,52 @@ def _gpt(depth: bool, **options) -> synth.Case:
                       axes, {"width": WIDTHS} | ({"depth": DEPTHS} if depth else {}))
 
 
+def _cnn(classes: int) -> synth.Case:
+    return synth.Case(lambda width: CNN(width, classes), IMAGES, {"x": "BCHW"}, {"width": (16, 32)}, {"width": WIDTHS})
+
+
 CASES = {
     "mlp": _mlp(32, 10),
     "mlp_narrow_ends": _mlp(8, 4),
+    "mlp_wide_ends": _mlp(64, 16),
     "gpt": _gpt(False),
     "gpt_depth": _gpt(True),
     "gpt_tied": _gpt(False, tied=True),
+    "gpt_tied_depth": _gpt(True, tied=True),
     "gpt_head8": _gpt(False, head_dim=8),
-    "cnn": synth.Case(lambda width: CNN(width), IMAGES, {"x": "BCHW"}, {"width": (16, 32)}, {"width": WIDTHS}),
+    "gpt_head8_depth": _gpt(True, head_dim=8),
+    "cnn": _cnn(10),
+    "cnn_few_classes": _cnn(4),
 }
+HALVES = ("calibration", "held_out")     # whole cases alternate: a case's runs share its module, seeds and init looks
 
 
 def null_runs() -> list[dict]:
     """Every null run's excess (the pilot, confirmation and scale-up measured unconditionally); a run the measurement
-    refuses is listed with its refusal and joins no half."""
-    rows, measured = [], 0
-    for name, case in CASES.items():
+    refuses is listed with its refusal."""
+    rows = []
+    for index, (name, case) in enumerate(CASES.items()):
         traced = trace(case.build, case.example, None, case.layouts, axes=case.axes)
         for optimizer, descriptor in gate.OPTIMIZERS.items():
             derivation = derive_for(traced.graph, descriptor)
             rules = parameterize(derivation, descriptor)
+            row = {"case": name, "optimizer": optimizer, "half": HALVES[index % 2]}
             try:
                 looks = [gate.measure(case, traced, derivation, rules, descriptor, seeds=seeds, first_seed=first,
                                       scale=scale)
                          for seeds, first, scale in ((gate.PILOT, 0, 1), (gate.CONFIRM, gate.PILOT, 1),
                                                      (gate.CONFIRM, gate.PILOT + gate.CONFIRM, gate.SCALE_UP))]
             except run.REFUSALS as refusal:
-                rows.append({"case": name, "optimizer": optimizer, "refusal": run.error_signature("measure", refusal)[1]})
+                rows.append(row | {"refusal": run.error_signature("measure", refusal)[1]})
                 continue
-            rows.append({"case": name, "optimizer": optimizer, "excess": gate.run_excess(*looks),
-                         "half": ("calibration", "held_out")[measured % 2]})
-            measured += 1
+            rows.append(row | {"excess": gate.run_excess(*looks)})
             print(rows[-1], flush=True)
     return rows
 
 
 def calibrate(rows: list[dict]) -> dict:
-    """The band from the calibration half and the held-out half's false-positive rate at it."""
-    excesses = {half: [r["excess"] for r in rows if r.get("half") == half] for half in ("calibration", "held_out")}
+    """The band from the calibration half's measured runs and the held-out half's false-positive rate at it."""
+    excesses = {half: [r["excess"] for r in rows if r["half"] == half and "excess" in r] for half in HALVES}
     quantile = float(np.quantile(excesses["calibration"], 1 - gate.ALPHA, method="higher"))
     band = max(SMALL_SIZES, math.ceil(quantile / gate.BAND_STEP - 1e-9) * gate.BAND_STEP)
     false = sum(e > band for e in excesses["held_out"])
@@ -139,15 +148,20 @@ def controls(records: list[dict], count: int) -> list[dict]:
     return rows
 
 
+JUDGED = ("pass", "miss", "drifting", "finite_size", "underpowered")     # the referee's verdicts
+
+
 def power(rows: list[dict]) -> dict:
-    """The rate at which planted controls are reported as misses, per field and size of the shift."""
+    """The rate at which planted controls the referee judged are reported as misses, per field and size of the shift;
+    a control that ended otherwise (a refusal, a crash) is counted apart."""
     cells = {}
     for field in FIELDS:
         for size in sorted({abs(s) for s in SHIFTS}):
             selected = [r for r in rows if r["field"] == field and abs(Fraction(r["shift"])) == size]
-            fired = sum(r["kind"] == "miss" for r in selected)
-            cells[f"{field} +-{size}"] = {"fired": fired, "n": len(selected),
-                                          "cp": clopper_pearson(fired, len(selected)) if selected else None}
+            judged = [r for r in selected if r["kind"] in JUDGED]
+            fired = sum(r["kind"] == "miss" for r in judged)
+            cells[f"{field} +-{size}"] = {"fired": fired, "n": len(judged), "unjudged": len(selected) - len(judged),
+                                          "cp": clopper_pearson(fired, len(judged)) if judged else None}
     return cells
 
 

@@ -78,10 +78,6 @@ def differences(rules: dict, rewritten: dict, mapping: dict[str, tuple[str, ...]
     return mismatches, splits
 
 
-def _fields(lines: list[str]) -> str:
-    return "+".join(sorted({line.split()[0] for line in lines}))
-
-
 def compare(original: tuple, rewrite, plant: Callable | None = None) -> dict:
     """One rewrite's record against the ``original`` writing (`writing`); ``plant`` mutates the rewritten side's
     rendered rules (a planted control)."""
@@ -92,10 +88,13 @@ def compare(original: tuple, rewrite, plant: Callable | None = None) -> dict:
     if traced is None or rewritten_traced is None:
         record["model"] = _one_sided("trace", outcome, rewritten_outcome, rewrite.name)
         return record
-    same, mapping = same_function(traced[0], rewritten_traced[0], rewrite.transfer)
+    try:
+        same, mapping = same_function(traced[0], rewritten_traced[0], rewrite.transfer)
+    except Exception as error:      # a transfer that does not fit its modules is the generator's bug too
+        same, mapping = False, f"{type(error).__name__}: {error}"
     if not same:
         record["model"] = {"kind": "crash", "stage": "synth", "signature": f"not_equivalent:{rewrite.name}",
-                           "detail": "the rewrite computes a different function: the generator's bug"}
+                           "detail": f"the rewrite computes a different function (the generator's bug): {mapping}"}
         return record
     record["model"] = {"kind": "ok"}
     for name, a in rules.items():
@@ -106,10 +105,8 @@ def compare(original: tuple, rewrite, plant: Callable | None = None) -> dict:
         mismatches, splits = differences(a["rules"], b["rules"] if plant is None else plant(dict(b["rules"])), mapping)
         kind = "mismatch" if mismatches else "split" if splits else "pass"
         record["optimizers"][name] = {"kind": kind, "findings": mismatches or splits}
-    for kind in ("mismatch", "split"):      # one signature per record and kind: the coefficients differing anywhere
-        found = [o for o in record["optimizers"].values() if o["kind"] == kind]
-        for outcome in found:
-            outcome["signature"] = f"{kind}:{rewrite.name}:{_fields([line for o in found for line in o['findings']])}"
+        if kind != "pass":      # the coefficients are in the findings: which differ depends on the optimizer
+            record["optimizers"][name]["signature"] = f"{kind}:{rewrite.name}"
     return record
 
 
