@@ -3,21 +3,20 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-24 — A floored divisor reads its limit; the base side of eps only places a crossover
+## 2026-11-24 — The floored divisor's limit row moved its own branch; coefficients past the crossover are undetermined
 
-Refines 2026-11-23 (Codex review of PR #427, CTO decision). Past its crossover the base-branch rule kept a forward
-exponent 0 and a VJP divisor +1 where the limit gives -1 and 0 (control B at base moment 1e-2, crossover 100x).
-- Rule: `through_floor(n) = min(n + root, n)`, the limit of D^2 ~ max(m, eps), in every norm row. The base build's
-  side of eps is a crossover: the limit holds above it, the window below reads the other branch. Measured past it
-  (B, widths 1024-4096x): every row's slope the derived one; below it the rows resting on it are reported crossed.
-- A downstream divisor's crossover is unknown along an axis an upstream one crosses on (break-it: the location read
-  1e3, the true one ~1e6).
+Refines 2026-11-23 (Codex review of PR #427; CTO decisions). Past its crossover the base-branch rule keeps a forward
+exponent 0 and a VJP divisor +1 where the limit gives -1 and 0 (control B, base moment 1e-2, crossover 100x).
+- Reading the limit D^2 ~ max(m, eps) in the LP made the solve choose the branch it then moved: it rescaled upstream
+  weights to undo the attenuation (`readout_into_stack`: the stream gradients diverged; 157 fast-tier failures). The
+  LP reads the base branch again; every coefficient resting on a crossover names it, undetermined past it, with the
+  limit exponent 1/2 min(a, 0) as a diagnostic (`Rule.past_crossover`). Self-consistent selection is todo O21.
+- A downstream divisor's crossover is unknown along an axis an upstream one crosses on (break-it: read at 1e3, the
+  true one ~1e6).
 - A floored norm's base value is Jensen's upper bound: one looked-up coordinate into a wide row executes E Z^2 / (1 +
   Z^2) ~ 0.34 in mean square against the 0.5 read at E m.
-- `Rescalings.exact` rests on nothing; a trade through a floored norm is no exchange.
-- Below eps a stream's scale and the next norm's gain trade in the limit's exponents: DeepGqa's uniqueness analysis
-  reports four priority-order choices it did not before.
-- Not yet sound or settled: the Lean norm theorems and `readout_into_stack` (todo).
+- `Rescalings.exact` rests on nothing: a trade through a floored norm is a stated order selection naming
+  `norm eps negligible`.
 
 ## 2026-11-23 — `norm eps dominance` was false on release GDN and unnecessary there; a floored divisor reads its base branch
 

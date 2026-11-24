@@ -20,7 +20,7 @@ from ..rulelang import (COPIES, G, K, ONE_, UPDATE, And, Attr, Cat, Change, Do, 
                         Require, Str, Sub, Sum, SumGains, Term, Var, broadcast_pick, claim, present_, str_eq)
 from .base import (BUFFERS_DIFFER, CARRIES, IDENTICAL_PART, POSITION, POSITION_WISE, UNIT, Accumulation, Dependence,
                    DepthShare, OwnGains, Primitive, Sums, backward_sum, buffers_differ, constant_start, derived_factor,
-                   eps_free_limit, equal, floor_read, identical_share, mix, param_axes, passes, per_entry_support,
+                   equal, floor_read, identical_share, mix, param_axes, passes, per_entry_support,
                    rescaled, same_axes, stream_depth_sums, suffix_axes, undeclared, unknown_value, weight_gradient)
 
 
@@ -261,9 +261,7 @@ class Residual(Primitive):
         return (NORMALIZED_STREAM_TRANSPORT,) if _normalized(op) else ()
 
     def post_solve_premises(self, op, d, readers):
-        if not _normalized(op):
-            return ()
-        return eps_free_limit(op, d) + floor_read(op, d, readers)
+        return floor_read(op, d, readers) if _normalized(op) else ()
 
     def init_rows(self, op, over, rows):
         """The stream plus its write (`measurable.Rows.summed`). Normalised, over every feature, with a known nonzero

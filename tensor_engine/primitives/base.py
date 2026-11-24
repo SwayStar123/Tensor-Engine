@@ -519,8 +519,6 @@ class Primitive:
         count none of them is has an unknown base value."""
         return ()
 
-    floor_limit = False     # its rules read its floored divisor in the limit, D^2 ~ max(m, eps) (`eps_moment`)
-
     def eps_moment(self, op: Op, ins: list[Mono],
                    bases: list[Base | None]) -> tuple[Mono, float | None, str | None] | None:
         """(the scale of the quantity this op adds a fixed epsilon to, from its inputs' scales ``ins``; that epsilon
@@ -1461,25 +1459,11 @@ def _input_base(t: Tensor) -> Base | None:
 
 
 def floor_bound(op: Op) -> bool:
-    """Whether ``op``'s `Primitive.eps_moment` is proved at or below its epsilon at the base build: its base window
-    then reads the divisor at the epsilon (the floor-bound branch), else at the quantity (eps-free)."""
+    """Whether ``op``'s `Primitive.eps_moment` is proved at or below its epsilon at the base build: its rules then
+    read the divisor at the epsilon (floor-bound branch), else at the quantity (eps-free)."""
     from . import of
     found = of(op).eps_moment(op, [ONE] * len(op.inputs), [declared_base(t) for t in op.inputs])
     return found is not None and found[1] >= 1 and found[2] in (EXACT, AT_MOST)
-
-
-def eps_free_limit(op: Op, d: Derivation) -> tuple[Stated, ...]:
-    """Where ``op``'s rules read its floored divisor eps-free (no `Primitive.floor_limit`) and its moment's init scale
-    falls along an axis, the limit (eps sets the divisor) is refused there: its rows hold up to the recorded crossover
-    (`solve._eps_crossovers`) and are not derived past it; stated."""
-    from . import of
-    found = of(op).eps_moment(op, [d.forward[t.name] for t in op.inputs], [declared_base(t) for t in op.inputs])
-    if found is None or (falling := sorted(axis for axis in found[0].axes if found[0].get(axis) < 0)) == []:
-        return ()
-    return (Stated("floored divisor limit not derived",
-                   f"{op.output.name}: its rules read its floored divisor eps-free, but its moment {found[0]} falls "
-                   f"along {', '.join(falling)}, where eps sets the divisor in the limit: its rows hold below the "
-                   "recorded crossover and are not derived past it"),)
 
 
 def floor_certificate(op: Op, d: Derivation, side: str) -> str | None:

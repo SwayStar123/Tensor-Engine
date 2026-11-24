@@ -288,7 +288,7 @@ def _eval_EffectiveCount(node, env) -> list:
 def _eval_Saturate(node, env) -> list:
     a = _one(evaluate(node.a, env), "saturate")
     b = _one(evaluate(node.b, env), "saturate")
-    return [a.min(b) if env.ctx is None else env.ctx.saturate(env.op, a, b)]     # no context: exact Mono scales
+    return [env.ctx.saturate(env.op, a, b)]
 
 
 def _eval_Else(node, env) -> list:

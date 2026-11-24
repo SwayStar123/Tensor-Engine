@@ -201,12 +201,12 @@ RMS_NORM_OUTPUT_LOWER = Claim(
                "input with m = E ms(x), M = E ms(x)^2: lo m^2 <= (M + eps m) E ms(out) (the moment form, as "
                "`act_tanh_lower`'s: ms/(ms + eps) >= 2 l ms - l^2 ms (ms + eps) for every l, at l = m / (M + eps m)), "
                "so E ms(out) >= (lo / (2 kappa)) min(1, m / eps) with kappa = M / m^2. Deterministic (the first "
-               "two). Exponent: the rule's limit, gain + min(x, 0) (`primitives.norm.through_floor`), attained "
+               "two). Exponent: the rule's branch, gain or gain + x (`primitives.norm.through_floor`), attained "
                "row by row with constant 1/2; over the rows' law it is attained where E min(1, ms / eps) is of the "
                "order min(1, m / eps) (kappa width-uniform; `assumptions.floor_attained`, stated per op). The "
                "scaling statement records the eps window for a fixed eps and an input of negative exponent x < 0: "
-               "eps <= c N^(2x) holds exactly for N <= (c/eps)^(1/(-2x)), the base window before the limit's "
-               "gain + x (`solve._eps_crossovers` places it)."),
+               "eps <= c N^(2x) holds exactly for N <= (c/eps)^(1/(-2x)), where the eps-free branch ends "
+               "(`solve._eps_crossovers` places it)."),
     terms=RMS_NORM_OUTPUT.terms,
     lean_identity="""
 (∀ (n : ℕ) (eps lo : ℝ) (g x : Fin n → ℝ), 0 ≤ eps → 0 < Ops.meanSquare n x → 0 ≤ lo → (∀ i, lo ≤ g i ^ 2) →
@@ -656,14 +656,14 @@ def _backward_entries(op, init) -> bool:
     return backward_entries(op, init.graph)
 
 
-# a norm's backward roles where eps sets its divisor (`norm.through_floor`'s piece g + gain)
-_FLOOR_LIMIT_BACKWARD = ('in0: g+sigma', 'in0: g')
+# a norm's backward roles on its floor-bound branch (`norm.through_floor`)
+_FLOOR_BOUND_BACKWARD = ('in0: g+sigma', 'in0: g')
 STRUCTURAL = {
     ('contract', 'forward', 'contract_self_diagonal', 0, 'factor+x0+x1'): {
         "self-contraction": lambda op, init: op.inputs[0] is op.inputs[1]},
     **{('norm', 'backward', f'{kind}_norm_backward', 0, role): {condition: _backward_entries}
        for kind, condition in (('layer', 'three centred entries'), ('rms', 'two entries'), ('l2', 'two entries'))
-       for role in ('in0: g+sigma-x0', 'in0: g-x0') + _FLOOR_LIMIT_BACKWARD},
+       for role in ('in0: g+sigma-x0', 'in0: g-x0') + _FLOOR_BOUND_BACKWARD},
     ('residual', 'forward', 'normalized_residual_forward', 0, '1'): {
         "orthogonal inputs": _orthogonal_inputs, "constant step": _constant_step,
         "renormalised inputs": _renormalised_inputs},
@@ -1183,12 +1183,11 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     # ----- norm -----
     ('norm', 'forward', 'l2_norm_output', 0, '1'): 'lower: l2_norm_output_lower',
     ('norm', 'forward', 'l2_norm_output', 0, 'sigma'): 'lower: l2_norm_output_lower',
-    # where eps sets the divisor (`norm.through_floor`): rms_norm_output_lower's min(1, ms / eps) row by row; the l2
+    # the floor-bound branch (`norm.through_floor`): rms_norm_output_lower's min(1, ms / eps) row by row; the l2
     # claim stops at eps
     **{('norm', direction, 'l2_norm_output', 0, role): 'upper_only: l2_norm_output_lower covers S >= eps only'
        for direction, role in (('forward', 'x0'), ('forward', 'sigma+x0'), ('param_activation', 'x0'))},
-    **{('norm', 'forward', 'passthrough', 0, role): "upper_only: a pretrained norm gain's accumulated update: " + _GROWN
-       for role in ('grown', 'grown+x0')},
+    ('norm', 'forward', 'passthrough', 0, 'grown'): "upper_only: a pretrained norm gain's accumulated update: " + _GROWN,
     **{('norm', 'forward', 'rms_norm_output', 0, role): 'lower: rms_norm_output_lower'
        for role in ('1', 'sigma', 'x0', 'sigma+x0')},
     **{('norm', 'delta', claim, 0, role):
@@ -1209,8 +1208,7 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
          'to the input (a rotation by Theta(1))'),
     **{('norm', 'delta', 'passthrough', 0, role): "upper_only: the gain's own update: " + _OWN
        for role in ('mu', 'mu+x0')},
-    # where eps sets the divisor the update dG x / sqrt(eps) has scale mu + x; the rule's nominal mu omits an l2
-    # entry's D^-1/2
+    # the floor-bound update dG x / sqrt(eps) has scale mu + x; the rule's nominal mu omits an l2 entry's D^-1/2
     ('norm', 'delta', 'l2_norm_output', 0, 'mu+x0'):
         'upper_only: over-estimates by size / 2 (the vector length times the nominal mu, not the unit-L2 entries)',
     ('norm', 'delta', 'rms_norm_output', 0, '1'):
@@ -1230,10 +1228,10 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     **{('norm', 'backward', f'{kind}_norm_backward', 0, role): f'conditional: {kind}_norm_backward given {shares}'
        for kind, shares in (('l2', 'bounded radial share'), ('rms', 'bounded radial share'),
                             ('layer', 'bounded centred share'))
-       for role in ('in0: g+sigma-x0', 'in0: g-x0') + _FLOOR_LIMIT_BACKWARD},
-    # an l2 norm's piece where eps sets the divisor reads the vector length size / 2 (`norm.ROOT`)
+       for role in ('in0: g+sigma-x0', 'in0: g-x0') + _FLOOR_BOUND_BACKWARD},
+    # an l2 norm's floor-bound branch reads the vector length size / 2 (`norm.ROOT`)
     **{('norm', 'backward', 'l2_norm_output', 0, role): 'exact' for role in ('in0: g+sigma', 'in0: g')},
-    # x: the normalised entries, x / sqrt(eps) where eps sets the divisor (role x0)
+    # x: the normalised entries, x / sqrt(eps) on the floor-bound branch (role x0)
     **{('norm', 'param_activation', 'gain_param_gradient', 0, role):
        ('upper_only: the coherent term needs sum_c x_c not to cancel (an assumption: random-sign x over-'
         'estimates)') for role in ('1', 'x0')},

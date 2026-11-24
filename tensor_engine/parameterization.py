@@ -10,13 +10,15 @@ Exponents throughout: multiplier alpha, init std (sigma - alpha), learning rate.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum
+from fractions import Fraction
 
 from .assumptions import (DECAY_EQUILIBRIUM, DECAY_EQUILIBRIUM_TANGENT, DECAY_STEP_STATIONARITY,
                           EXCHANGE_EXECUTION_ARITHMETIC, MAXIMALITY_UNCHECKED, ONSET_EPS_SCHEDULE, PER_TOKEN_POSITIONS,
                           UNIT_BASE_RATIOS, UNREACHED_PARAMETER, Decided, Decision, Stated)
 from .capture import Capture
+from .crossover import FLOORED_DIVISOR, Crossover
 from .claims.core import claims_computed
 from .errors import DerivationError
 from .calculus import DecayRadius, Optimizer, update_descriptors
@@ -72,6 +74,42 @@ def _schedule_factor(base, factor):
 
 # ----- rendering -------------------------------------------------------------------------------
 
+@dataclass(frozen=True)
+class PastCrossover:
+    """Past a floored divisor's recorded crossover (`solve._eps_crossovers`, its "below" kind) the branch its rule reads
+    ends: ``fields`` of a rule resting on it are undetermined there (their value holds below it). ``limit``: the
+    divisor's exponent in the scaling limit along ``axis``, 1/2 min(a, 0) for its moment's order a, a non-binding
+    diagnostic (no solve reads it)."""
+    fields: tuple[str, ...]
+    tensor: str
+    axis: str
+    at: float | None        # the crossover's ratio to the base build (None: not derived)
+    limit: Fraction
+
+    def __str__(self) -> str:
+        at = "an underived ratio" if self.at is None else f"~{self.at:.3g}x"
+        return (f"{', '.join(self.fields)} undetermined past crossover at {self.axis} {at}: eps-dominated branch of "
+                f"{self.tensor} (its limit exponent {self.limit}, a diagnostic)")
+
+
+def past_crossovers(d: Derivation, name: str) -> tuple[PastCrossover, ...]:
+    """The floored divisors' crossovers past which parameter ``name``'s coefficients are undetermined: its uses'
+    forward rows' (the multiplier and init the solve reads off them) and its uses' change rows' and its own gradient
+    row's (the step's coefficients), `rests_on`'s closure over the derivation's rows."""
+    outputs = [op.output.name for op in d.graph.ops if op.param is not None and op.param.name == name]
+    rows = {("forward", out): ("multiplier", "init_std") for out in outputs}
+    rows |= {("delta", out): STEP_FIELDS for out in outputs} | {("param", name): STEP_FIELDS}
+    found: dict[Crossover, tuple[str, ...]] = {}
+    for key, fields in rows.items():
+        for c in d.crossovers.get(key, ()):
+            if c.claim == FLOORED_DIVISOR and c.holds == "below":
+                found[c] = tuple(dict.fromkeys(found.get(c, ()) + fields))
+    return tuple(PastCrossover(fields, c.tensor, c.axis, c.crossover, min(c.leading + c.dropped, Fraction(0)) / 2)
+                 for c, fields in found.items())
+
+
+STEP_FIELDS = ("lr", "eps", "weight_decay")
+
 class Status(Enum):
     """Whether a rule's parameter is stepped: frozen by the user, not stepped by the derivation
     (`Derivation.unstepped`: loss-invariant), or reached by no loss (`UNREACHED_PARAMETER`: no init either)."""
@@ -112,6 +150,8 @@ class Rule:
     status: Status = field(kw_only=True)
     unit: bool = field(default=False, kw_only=True)     # rendered by a unit gauge (`Gauge.unit`)
     update: tuple | None = field(default=None, kw_only=True, compare=False)  # rendered optimizer (`calculus.update_descriptor`)
+    # the floored divisors' crossovers past which its fields are undetermined (`past_crossovers`)
+    past_crossover: tuple[PastCrossover, ...] = field(default=(), kw_only=True)
     # by coefficient with a value, how it is verified (`verification.statuses`); None: not rendered by `parameterize`
     verification: Mapping[str, Verification] | None = field(default=None, kw_only=True, compare=False)
 
@@ -253,10 +293,12 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
         init = None if r.sigma is None else r.sigma - alpha
         if r.mu is None:                    # frozen, or not stepped (`Derivation.unstepped`): its init only
             status = Status.UNSTEPPED if name in d.unstepped else Status.FROZEN
+            past = tuple(replace(p, fields=fields) for p in past_crossovers(d, name)
+                         if (fields := tuple(f for f in p.fields if f not in STEP_FIELDS)))
             rules[name] = Rule(name, _shape(r.param), alpha, init, None, None, None, None, None,
                                assumes=tuple(dict.fromkeys(d.unstepped.get(name, ()) + premises[name])),
                                qualified_by=premises[name], role=roles[name], plain_step=False, status=status,
-                               unit=gauge.unit)
+                               unit=gauge.unit, past_crossover=past)
             continue
         extra = schedules.get(name)
         coupled_l2 = name in coupled
@@ -314,7 +356,7 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
                            gradient_coupled_l2=coupled_l2, capture=capture, exposure=exposures[name],
                            qualified_by=premises[name],
                            role=roles[name], plain_step=plain and not coupled_l2, status=Status.STEPPED,
-                           unit=gauge.unit, update=descriptors[name])
+                           unit=gauge.unit, update=descriptors[name], past_crossover=past_crossovers(d, name))
     return {name: rules[name] for name in d.source.params if name in rules}
 
 

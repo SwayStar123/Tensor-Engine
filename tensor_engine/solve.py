@@ -807,27 +807,20 @@ class _LPContext(_Channels):
     @_formal_choice
     def saturate(self, op: Op, x, cap):
         """min(x, cap), which is not linear: x where every feasible point has x <= cap (their difference is a
-        nonnegative sum of upper-bound variables, each <= 1, plus a constant <= 1 on every ray, or one of their terms,
-        `_bounded_term`), else the exact minimum (`minimum`). The negative reads in x take the previous solve's scales where they have no exact affine
+        nonnegative sum of upper-bound variables, each <= 1, plus a constant <= 1 on every ray), else the exact
+        minimum (`minimum`). The negative reads in x take the previous solve's scales where they have no exact affine
         form (`_known_reads` without ``hold``; the rows are `Frozen`): held, each saturation of a stream's norm would
         add a case split per stream tensor."""
         used, frozen, self.used_known = self.used_known, self.frozen, False
         if isinstance(x, Affine):
             x = self._known_reads(x, hold=False)
-        difference = self._known_reads(Affine(ONE) + x - cap, hold=False)
-        if _proof(difference) or self._bounded_term(difference):
+        if _proof(self._known_reads(Affine(ONE) + x - cap, hold=False)):
             result = x
         else:
             self.frozen = frozen or self.used_known
             result = self.minimum(op, x, cap)
         self.frozen, self.used_known = frozen, used or self.used_known
         return result
-
-    def _bounded_term(self, expr: Affine) -> bool:
-        """Whether ``expr`` is a term of an upper-bound variable (`_bound_var`): its term row and bound row give
-        ``expr`` <= the variable <= 1 at every point of the rows."""
-        return any(_bound(v) and any(Affine(t) == expr if is_mono(t) else t == expr for t in terms)
-                   for v, terms in self.terms.items())
 
     @_formal_choice
     def _proved(self, expr: Affine, read: Var, owner: Var | None) -> bool:
@@ -936,9 +929,9 @@ def _readings_of(role: Affine, readings: list) -> list:
 
 
 def _role_terms(op: Op, concrete: ParamScales | None, a: Assumptions, known: dict[str, Mono], count: int,
-                own: Own | None, means: dict | None) -> list[list[Affine]]:
+                own: Own | None, means: dict | None) -> list[Affine]:
     """The op's forward terms over symbolic inputs and parameter scales (``own``, ``means``: `_forward`'s), to name
-    each term's role: per term its pieces (`_minimum_pieces`)."""
+    each term's role."""
     name = op.param.name if op.param else None
     ctx = _LPContext(a, known)
     ctx.operands, ctx.parameter = op.inputs, name
@@ -948,14 +941,12 @@ def _role_terms(op: Op, concrete: ParamScales | None, a: Assumptions, known: dic
     terms = _forward(op, [Affine.var(Var("F", t.name)) for t in rules.operands(op)], param, ctx, own, means)
     if len(terms) != count:
         raise DerivationError(f"{op.output.name}: symbolic forward alternatives do not match the scale rule")
-    return [_minimum_pieces(term if isinstance(term, Affine) else Affine(term), ctx.pieces) for term in terms]
+    return [term if isinstance(term, Affine) else Affine(term) for term in terms]
 
 
-def _unattained_divisors(d: Derivation, divided: frozenset[str], alternatives: dict[Tensor, list],
-                         pieces: dict[Var, tuple]) -> frozenset[str]:
-    """Divisors whose maximal forward envelope has no attained alternative in some region (an exact minimum read at
-    the smaller of its ``pieces``, `_LPContext.minimum`); records the attained envelopes it finds
-    (`Derivation.attained_forward`)."""
+def _unattained_divisors(d: Derivation, divided: frozenset[str], alternatives: dict[Tensor, list]) -> frozenset[str]:
+    """Divisors whose maximal forward envelope has no attained alternative in some region; records the attained
+    envelopes it finds (`Derivation.attained_forward`)."""
     attained = {t.name: d.forward[t.name] for t in d.graph.tensors.values() if t.producer is None}
     trained_streams = _trained_stream_reads(d.graph, d)
 
@@ -972,12 +963,6 @@ def _unattained_divisors(d: Derivation, divided: frozenset[str], alternatives: d
             if scale is None:     # the symbolic pass only names scales the concrete rule read, so a parameter has them
                 raise DerivationError(f"forward alternative reads absent {variable}")
             return scale
-        if variable.kind == "M" and variable in pieces:
-            variable_form = Affine.var(variable)
-            left, right = (substitute(variable_form - piece, {v: value(v, use_attained) for v, _ in
-                                                                (variable_form - piece).coeffs}).const
-                           for piece in pieces[variable])
-            return left.min(right)
         raise DerivationError(f"forward alternative reads unsupported {variable}")
 
     for op in d.graph.ops:
@@ -1711,17 +1696,16 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             op = forward_metadata[out][0]
             role_terms_of[out] = _role_terms(op, live.get(op.param.name if op.param else None), a, known,
                                              len(forward_metadata[out][1]), own_of.get(out), means_of.get(out))
-            relevant.update(var.owner for pieces in role_terms_of[out] for term in pieces
-                            for var, coefficient in term.coeffs if var.kind == "F" and coefficient)
+            relevant.update(var.owner for term in role_terms_of[out] for var, coefficient in term.coeffs
+                            if var.kind == "F" and coefficient)
     positivity, structure = attains_table(), structure or _init_structure(graph, zero)
     forward_attainment = {}
     for out, roles in role_terms_of.items():
         op, terms, claims_attained = forward_metadata[out]
         readings = _symbolic_readings(op, live.get(op.param.name if op.param else None), a, ctx, own_of.get(out),
                                       means_of.get(out))
-        term_attained = [all(any(forward_attained(op, piece, values, found, positivity, structure)
-                                 for values, found in _readings_of(piece, readings)) for piece in pieces)
-                         for pieces in roles]
+        term_attained = [any(forward_attained(op, role, values, found, positivity, structure)
+                             for values, found in _readings_of(role, readings)) for role in roles]
         forward_attainment[out] = list(zip(terms, (value and claims_attained for value in term_attained)))
     pruning = _pruned(desiderata)
     binding = _binding_reads(ctx)
@@ -1747,17 +1731,6 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                  frozen_params=frozenset(v.owner for expr in rule_rows for v, c in expr.coeffs
                                          if c and v.kind in ("sigma", "mu")),
                  capped=frozenset(ctx.capped), known_read=frozenset(known.read))
-
-
-def _minimum_pieces(role: Affine, pieces: dict[Var, tuple]) -> list[Affine]:
-    """``role`` with each exact minimum it reads (`_LPContext.minimum`) replaced by either of its pieces: a minimum
-    is attained where both are."""
-    found = [role]
-    for v, c in role.coeffs:
-        if v in pieces and c:
-            variable = Affine.var(v)
-            found = [f + (variable - piece) * c - variable * c for f in found for piece in pieces[v]]
-    return found
 
 
 def _binding_reads(ctx: _LPContext) -> list[Var]:
@@ -2954,8 +2927,6 @@ def _lexicographic_solve(rows, variables: list[Var], order: list[Var], axis: str
     status = highs_status(model) if previous is None else None    # nothing was maximised (or all pinned)
     if status is not None and status != highspy.HighsModelStatus.kOptimal:
         raise _infeasible(constraint_set, rows, variables, pinned, axis, model.modelStatusToString(status))
-    if status is not None and point is not None:
-        point[:] = model.getSolution().col_value      # the feasibility solve's point
     certificates = _solve_certificates.get()
     if certificates is not None:
         try:
@@ -5205,7 +5176,7 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
     for name, items in choices.by_param.items():
         derivation.param_stated[name] = derivation.param_stated.get(name, ()) + items
     derivation.reads, derivation.exempt = reads, exempt
-    unattained_divided = _unattained_divisors(derivation, divided, forward_attainment, built.pieces)
+    unattained_divided = _unattained_divisors(derivation, divided, forward_attainment)
     if unattained_divided:
         derivation.stated += (attained_divisors(unattained_divided),)
     derivation.stated += _buffers_attained(derivation, divided)
@@ -7357,16 +7328,16 @@ def _grown_response_unchecked(updates: list[str]) -> Stated:
 
 def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono]) -> dict[tuple[str, str], tuple[Crossover, ...]]:
     """At the forward row of each op with a floored divisor (`Primitive.eps_moment`), along each axis its moment's init
-    scale moves on, the ratio where the moment, from its declared base value (`primitives.base.declared_base`), meets
-    eps. Rules reading the limit (`Primitive.floor_limit`, `primitives.norm.through_floor`: D^2 ~ max(m, eps)) hold
-    above it where the base build sits on the other side of eps (the base window reads the other branch): none where
-    the base value proves the limit's side (`floor_bound` for a negative order, `above_floor` for a positive one).
-    Rules reading it eps-free hold below it for a negative order (past it the limit is not derived,
-    `primitives.base.eps_free_limit`) and above it for a positive one unless `above_floor`. A base value not derived
-    (`UNIT`, read at 1) or only a bound gives the ratio's magnitude (stated, `Crossover.unit`). Read at init: an
-    input's change adds to the moment. A moment of exponent 0 has none: both branches share the exponents. Its
-    location is unknown along an axis an upstream divisor crosses on: between the base and that crossover the moment
-    moves at another order than its limit's."""
+    scale moves on: the ratio where the moment, from its declared base value (`primitives.base.declared_base`), meets
+    eps and the branch the rules read (`primitives.base.floor_bound`) ends. The eps-free branch (base moment above eps)
+    holds below it for a moment of negative order; the floor-bound one (at or below eps) for a positive order. A base
+    value not derived (`UNIT`, read at 1) or only a bound gives the ratio's magnitude (stated, `Crossover.unit`): the
+    eps-free branch's end for a negative order, its onset for a positive one (none where a lower bound is above eps,
+    `above_floor`), the floor-bound branch's end. Read at init: an input's change adds to the moment.
+    A moment of exponent 0 has none: both branches share the exponents. Its location is unknown along an axis an
+    upstream divisor crosses on: past that crossover the moment moves at another order than the branch reads.
+    Past a crossover the branch read ends: the rows resting on it are undetermined there (`Derivation.crossed_along`,
+    `parameterization.PastCrossover`)."""
     out = {}
     crossing: dict[Tensor, frozenset[str]] = {}      # the axes upstream divisors cross on
     for op in graph.ops:
@@ -7377,23 +7348,23 @@ def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono]) -> dict[tuple[str, st
         if found is None:
             continue
         moment, eps, side = found
-        under = ("the moment's base constants" if side == EXACT else "the moment's base value",)
+        bound = floor_bound(op)
 
-        def record(order, holds, axis):
-            leading, dropped = ((max(order, Fraction(0)), min(order, Fraction(0))) if holds == "above"
-                                else (order, Fraction(0)))
-            return Crossover(op.output.name, "forward", axis, crossover.FLOORED_DIVISOR,
-                             "alternatives" if holds == "above" else "identity", leading, dropped, (),
-                             None if axis in upstream else _meets(eps, order), 1, None, under, False, holds=holds)
+        def record(axis, order, leading, dropped, holds):
+            kind = "identity" if holds == "below" else "alternatives"
+            return Crossover(op.output.name, "forward", axis, crossover.FLOORED_DIVISOR, kind, leading, dropped, (),
+                             None if axis in upstream else _meets(eps, order), 1, None,
+                             ("the moment's base constants" if side == EXACT else "the moment's base value",), False,
+                             holds=holds)
         records = []
         for axis in sorted(moment.axes):
             order = moment.get(axis)
-            if order > 0 and not above_floor(found):
-                records.append(record(order, "above", axis))
-            elif order < 0 and not primitive.floor_limit:
-                records.append(record(order, "below", axis))
-            elif order < 0 and not floor_bound(op):
-                records.append(record(order, "above", axis))
+            if bound and order > 0:
+                records.append(record(axis, order, Fraction(0), order, "below"))
+            elif not bound and order < 0:
+                records.append(record(axis, order, order, Fraction(0), "below"))
+            elif not bound and order > 0 and not above_floor(found):
+                records.append(record(axis, order, order, Fraction(0), "above"))
         if records:
             out["forward", op.output.name] = tuple(records)
             crossing[op.output] = upstream | {c.axis for c in records}
@@ -7768,7 +7739,7 @@ def _across_issues(graph: Graph, fwd: dict, assumptions: Assumptions) -> list[st
 
 def _eps_uncertified(graph: Graph, fwd: dict, name: str) -> str:
     """The ops downstream of ``name`` with a floored divisor (`Primitive.eps_moment`), whose eps crossovers read its
-    coherent scale: where the read falls below it, their base window ends earlier than recorded."""
+    coherent scale: where the read falls below it, their eps-free branch ends earlier than recorded."""
     reached, eps = {name}, []
     for op in graph.ops:
         if any(t.name in reached for t in op.inputs):
@@ -7776,7 +7747,7 @@ def _eps_uncertified(graph: Graph, fwd: dict, name: str) -> str:
             if primitives.of(op).eps_moment(op, [fwd[t] for t in op.inputs], [None] * len(op.inputs)) is not None:
                 eps.append(op.output.name)
     return (f"; the floored divisors of {', '.join(eps)} downstream read their eps crossovers "
-            f"(`{crossover.FLOORED_DIVISOR}`) at that bound: where the read falls below it their base window "
+            f"(`{crossover.FLOORED_DIVISOR}`) at that bound: where the read falls below it their eps-free branch "
             "ends earlier") if eps else ""
 
 

@@ -199,6 +199,14 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     y = s (Σ_i w_i) x, E y² = s² E[(Σ w)²] E x² (w reads x through a fresh map), but the reads after a
     `hyper_residual` see x 1 + post ⊗ F and the indexer's head sums relu of a shared key: a copy rule alone unblocks
     nothing. Route: carry `along.Along` through `predict`, as `mix.mixed_stream` does for first steps.
+  - **O21 Floored divisors past their crossover (CTO, 2026-11-24).** Each floored divisor's rule reads the branch its
+    base moment selects; past the crossover its coefficients are undetermined (`Rule.past_crossover`, the limit
+    exponent 1/2 min(a, 0) a diagnostic). Reading the limit in the LP (D^2 ~ max(m, eps)) made the branch move with
+    the solve: the LP rescaled upstream weights to undo the attenuation, which moved the moment it was chosen from
+    (`readout_into_stack` diverged, 157 fast-tier failures). Next: self-consistent piecewise branch selection (solve
+    per branch with its condition as a constraint, keep the consistent solution), then the eps-dominated Lean
+    theorems (about 25: forward, change, backward and gain gradient in Forward2, Backward, Backward2, Param, PerOp7,
+    LowerRule, Bridge3Rule, ChannelBridgeRule and their bridges, the AbsInt precondition).
   - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset
     ("attainment step undetermined", 125 lists, 33 on a rule's own reading; next, the built fraction and a derived
     attainment step for SGD, P59) and the delta-rule rank hypothesis into O5; an exact moment recursion
@@ -531,19 +539,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     spread attention, head scores, grown-map norm, EMA step bound, decay equilibrium.
   - `declared P_eff` (119): not derivable at fixed P (P_eff unbounded when the tested coefficient is small); needs
     a data statement or a check.
-  - Floored divisors (`norm eps dominance` deleted; findings 2026-11-23, 2026-11-24). Norm rules read the limit
-    D^2 ~ max(m, eps); the base side of eps only places a crossover. Open, all blocking the PR #427 merge:
-    - Lean: every norm rule theorem (forward, change, backward, gain gradient, `NormLower`, the AbsInt precondition)
-      reads the old single arm; the limit arm (ms(out) <= g^2 ms(x) / eps, the VJP's 1 / sqrt(eps)) is unproved and
-      the build fails (`Proofs/RuleCheck/{Forward2,Backward,Backward2,Param,PerOp7,LowerRule,Bridge3Rule,
-      ChannelBridgeRule}`, ...).
-    - `readout_into_stack` (adam, muon, hyperp, ngpt) no longer settles: the LP grows `mid.up` to undo the stream
-      start's init-only attenuation (outer^-1/2), and the stream gradients then diverge. Decide whether that refusal
-      is the theory's answer; the derivation goldens are not regenerated until then.
-    - DepthRead and the normalised residual read eps-free; their limit is stated not derived past the crossover.
-    - The output side at init is derived where every row keeps m >= c E m; the fixed-group Q/K and delta-rule output
-      norms (GDN's expectation-level certificate, P402), the gradient side and training stay stated.
-    - Per-field dependencies (P402 item 4): `verification.statuses` is an all-fields union.
+  - Floored divisors (`norm eps dominance` deleted, findings 2026-11-23, 2026-11-24; the limit row is O21): the
+    output side at init is derived where every row keeps m >= c E m (`measurable.Rows`). Open: that certificate
+    for the fixed-group Q/K and delta-rule output norms (GDN's expectation-level one, P402), the gradient side and
+    training (stated, `floor_attained`), per-field dependencies (P402 item 4: `verification.statuses` is an
+    all-fields union). Default eps: `ShippedModel` runs float64, so `floor_branch` leaves a traced default-eps
+    branch unmeasured there.
   P42/P43/P49 (114c, 114f): open are the positions axis of `head-averaged scores`, the optimal k_t, the sharp
   T >= 2 score-convergence thresholds (P49 at beta = 2/3: gamma < 3/(4 zeta_T) vs failure from 3/(4T)), spread
   at the engine's derived keys rate past t = 2, and any `spread attention` discharge (data and loss facts).

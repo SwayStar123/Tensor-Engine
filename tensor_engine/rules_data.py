@@ -13,8 +13,8 @@ from .capture import Capture, Law, Obligation, Outcome
 from .exponents import Envelope, Mono, is_mono, mono_max, mono_min
 from .graph import AVERAGED, Tensor
 from .calculus import DecayRadius
-from .parameterization import (PRODUCT_COEFFICIENTS, Gauge, MultiplierFree, Rule, Status, coefficient_premises,
-                               parameterize, unit_rules)
+from .parameterization import (PRODUCT_COEFFICIENTS, Gauge, MultiplierFree, PastCrossover, Rule, Status,
+                               coefficient_premises, parameterize, unit_rules)
 from .roles import ParamRole
 from .sde import CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined
 from .errors import BoundedCopySum, CertificateValidationError, DerivationError
@@ -25,7 +25,7 @@ from .primitives import of
 from .solve import QUALIFYING_KINDS, Derivation, Violation, derive, gradient_coefficients, resolve_assumptions
 from .verification import Level, Verification, charged, follows, verified
 
-SCHEMA_VERSION = 22
+SCHEMA_VERSION = 23
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
                 "one_minus_beta1", "one_minus_beta2")
 
@@ -488,6 +488,8 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
                 "response_source": rule.response_source,
             },
             "capture": None if rule.capture is None else _capture(rule.capture),
+            "past_crossover": [{"fields": list(c.fields), "tensor": c.tensor, "axis": c.axis, "at": c.at,
+                                "limit": str(c.limit), "text": str(c)} for c in rule.past_crossover],
             "verification": _links(rule.verification),
             "entries": entries,
         }
@@ -706,6 +708,9 @@ def load_rules(data: Mapping) -> LoadedRules:
                             response_source=diagnostics["response_source"],
                             gradient_coupled_l2=parameter["gradient_coupled_l2"],
                             capture=_load_capture(parameter["capture"], name),
+                            past_crossover=tuple(PastCrossover(tuple(c["fields"]), c["tensor"], c["axis"], c["at"],
+                                                               Fraction(c["limit"]))
+                                                 for c in parameter["past_crossover"]),
                             exposure=exposure,
                             role=role,
                             plain_step=parameter["plain_step"],

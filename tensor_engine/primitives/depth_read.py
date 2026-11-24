@@ -44,7 +44,7 @@ from ..rulelang import (DX, G, NOTHING, ONE_, UPDATE, X, Absent, Acting, Cat, Do
                         Under, Var, broadcast_pick, claim, param_part, present, present_)
 from ..rulelang import semantics
 from . import linear
-from .base import (POSITION_WISE, UNIT, Accumulation, Dependence, Primitive, Sums, backward_sum, eps_free_limit,
+from .base import (POSITION_WISE, UNIT, Accumulation, Dependence, Primitive, Sums, backward_sum,
                    floor_read, gradient_formed, product_sum, weight_gradient, same_axes)
 from .depth_stack import EARLY_READS, DepthStack, _count_key, stack_depth, stack_start
 
@@ -198,11 +198,11 @@ class DepthRead(Primitive):
 
     def post_solve_premises(self, op, d, readers):
         """The keys' divisor: their attenuation where the query's logits read them, their backward to the sources."""
-        return eps_free_limit(op, d) + floor_read(op, d, readers, output=op.param.trainable or not op.param.zero_init)
+        return floor_read(op, d, readers, output=op.param.trainable or not op.param.zero_init)
 
     def eps_moment(self, op, ins, bases):
         """Each source's keys divide by sqrt(ms + eps). The sources' base values are not derived (the stack holds its
-        stream at every depth): read at unit. The rule reads the keys eps-free (`eps_free_limit`)."""
+        stream at every depth): the rule reads the keys at unit, the eps-free branch."""
         return functools.reduce(Mono.min, ins) * 2, KEY_EPS, UNIT
 
     def eps_statistic(self, op, xs, w, ctx):

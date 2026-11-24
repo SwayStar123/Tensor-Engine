@@ -343,13 +343,7 @@ class _SymbolicContext:
         return sym("factor")
 
     def saturate(self, op, x, cap):
-        """min(x, cap), which returns one of the two: each is attributed (`Symbolic._attribute`), as a max's pieces."""
-        out = x.min(cap)
-        if not any(axis.startswith(SYM) for axis in x.axes | cap.axes):
-            return out
-        out = Mono(out.powers) if is_mono(out) else Envelope(out.groups)    # a fresh object: its identity keys them
-        self.log.maxes.append((x, cap, out))
-        return out
+        return x.min(cap)
 
     def require_le(self, *args):
         pass

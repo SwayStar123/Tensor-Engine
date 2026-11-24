@@ -113,7 +113,7 @@ def _centred_single(op, shape=None) -> bool:
     return op.attrs.get("norm_kind") == "layer" and entries == 1
 
 
-HAS_GAIN, ZERO_GAIN = Flag("has_param"), Flag("zero_gain")
+HAS_GAIN, ZERO_GAIN, FLOOR_BOUND = Flag("has_param"), Flag("zero_gain"), Flag("floor_bound")
 L2, CENTRED = str_eq(Str("norm_kind"), "l2"), str_eq(Str("norm_kind"), "layer")
 GAIN = If(HAS_GAIN, Need(Var("sigma"), "the norm gain's sigma"), ONE_)
 # a unit-L2 norm over D entries makes each entry D^-1/2 (unit-RMS: 1) (claims.L2_NORM_OUTPUT)
@@ -128,12 +128,13 @@ ROOT = Sum(Input(0), L2_LENGTH)
 
 def through_floor(nominal):
     """``nominal`` (the eps-free reading of a quantity with one factor 1 / D) through the divisor D^2 = m + eps or
-    max(m, eps) in the scaling limit: D^2 ~ max(m, eps), so it is ``nominal`` times min(m^1/2, 1) (P402: y = G z / D,
-    ms(y) = W m / D^2; the backward (u_perp + rho u_par) / D). An upper bound under every row law; that it is
-    attained is `assumptions.floor_attained`. Where the base moment sits on the other side of eps than the limit
-    reads, the base window reads the other branch up to the crossover (`solve._eps_crossovers`). Written
-    min(nominal + root, nominal): each piece is a term of its own (`claims.attainment.Symbolic`)."""
-    return Saturate(Sum(nominal, ROOT), nominal)
+    max(m, eps) on the branch the base moment selects: on the floor-bound branch (`floor_bound`: E m at most eps at
+    the base build) D is sqrt(eps), so it is ``nominal`` times m^1/2 (y = G z / D, ms(y) = W m / D^2; the backward
+    (u_perp + rho u_par) / D); else ``nominal``. The forward reading is an upper bound under every row law; that it
+    is attained is `assumptions.floor_attained`. Past the branch's crossover (`solve._eps_crossovers`) the
+    coefficients resting on it are undetermined (`parameterization.PastCrossover`); the limit, D^2 ~ max(m, eps), is
+    not read."""
+    return If(FLOOR_BOUND, Sum(nominal, ROOT), nominal)
 
 
 def _eps(op, ctx=None) -> float:
@@ -156,7 +157,6 @@ class Norm(Primitive):
     equivariant = True
     constant_param = True                   # starts at ones
     assumes = (BOUNDED_RADIAL_SHARE,)
-    floor_limit = True                      # `through_floor`
 
     def vanishing_order(self, op, orders, n):
         """Over its whole statistic at eps 0 the output's norm is its root count: infinite; with eps (|y| ~ |x| /
@@ -179,12 +179,12 @@ class Norm(Primitive):
         # saturated bound (the min of two power laws is one only when they are ordered on every axis; a componentwise
         # min would under-estimate on rays where both axes grow). The linear program, whose change is symbolic, reads
         # the relative change for an input at unit scale, else its exact minimum with the saturated bound.
-        # Through the floor (`through_floor`) both are read over max(m, eps)^1/2: where eps dominates, the change itself
-        # under the output's own (attenuated) scale; the gain's own update acts on the normalised entries, at m^1/2.
+        # On the floor-bound branch (`through_floor`) the divisor is sqrt(eps): the change itself, under the same cap;
+        # the gain's own update acts on the normalised entries, there at m^1/2.
         # a fixed zero gain makes the output the constant 0: it never changes
         delta=If(ZERO_GAIN, NOTHING, Let("gain", OUTPUT, Cat(
-            If(Absent(DX), NOTHING, through_floor(Saturate(Sub(Sum(Ref("gain"), DX), Input(0)), Ref("gain")))),
-            If(Absent(UPDATE), NOTHING, through_floor(UPDATE))))),
+            If(Absent(DX), NOTHING, Saturate(through_floor(Sub(Sum(Ref("gain"), DX), Input(0))), Ref("gain"))),
+            through_floor(UPDATE)))),
         # the gradient times the gain over the divisor (claims.RMS_NORM_BACKWARD / L2_NORM_BACKWARD; a centred norm's
         # LAYER_NORM_BACKWARD, the centred divisor); exact in exponent while the gradient's share in the directions
         # the backward removes (radial, to its eps scale; centred: also the constant, exactly) stays below c < 1 (stated)
@@ -216,9 +216,9 @@ class Norm(Primitive):
                 terms.extend(rules.backward(op, xs, part, p, factor, a))
             dev = sym.devs[0].get(axis)
             if dev is not None:
-                # the Jacobian is G / D times a projection: dJ / J = dD / D = (m / D^2) dx / x, m / D^2 ~
-                # min(1, m / eps)
-                share = semantics.quantity(ROOT, op, xs).min(ONE) * 2
+                # the Jacobian is G / D times a projection: dJ / J = dD / D = (m / D^2) dx / x, m / D^2 at most
+                # m / eps on the floor-bound branch
+                share = semantics.quantity(ROOT, op, xs) * 2 if floor_bound(op) else ONE
                 terms.append(grads[0] + dev - xs[0] + share)
             gain_dev = sym.param_relative.get(axis)
             if gain_dev is not None:
@@ -299,8 +299,8 @@ class Norm(Primitive):
     def invariance(self, op, out, copies):
         # x / rms(x): degree 0 in x (the gain scales the output, not the input's scale), exactly only where
         # `exactly_scale_free`: under a floor `SCALE` is the reading `rescaling` states (`onset.invariances` and
-        # `liveness` carry it; the sweep's ``exact`` drops it), none with the base moment at its floor; a statistic over
-        # batch or positions (BatchNorm, GroupNorm) sees a different factor per position
+        # `liveness` carry it; the sweep's ``exact`` drops it), none on the floor-bound branch; a statistic over batch
+        # or positions (BatchNorm, GroupNorm) sees a different factor per position
         # centring over features alone removes a shift the same at every feature; over batch / position entries alone
         # (one statistic per feature: BatchNorm), a shift the same at every position (a bias before it)
         position_wise = not couples_slots(op)
@@ -331,7 +331,7 @@ class Norm(Primitive):
 
     def rescaling(self, op):
         # its gain scales it; degree 0 in x (`exactly_scale_free`, else while its floor is negligible). On the
-        # base moment at its floor (`floor_bound`) x is pinned: G x / sqrt(eps) is degree 1 only as m / eps -> 0
+        # floor-bound branch x is pinned: G x / sqrt(eps) is degree 1 only as m / eps -> 0, which no rule reads
         if floor_bound(op):
             return rescaled(op, {PARAM: 1})
         return rescaled(op, {0: 0, PARAM: 1},
