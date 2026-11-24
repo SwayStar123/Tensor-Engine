@@ -1,0 +1,105 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+testpaths: tests
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [2025 items]
+
+........................................................................ [  3%]
+........................................................................ [  7%]
+........................................................................ [ 10%]
+........................................................................ [ 14%]
+........................................................................ [ 17%]
+........................................................................ [ 21%]
+........................................................................ [ 24%]
+....................................................x................... [ 28%]
+.........x.............................................................. [ 32%]
+........................................................................ [ 35%]
+........................................................................ [ 39%]
+........................................................................ [ 42%]
+........................................................................ [ 46%]
+........................................................................ [ 49%]
+........................................................................ [ 53%]
+........................................................................ [ 56%]
+........................................................................ [ 60%]
+........................................................................ [ 64%]
+........................................................................ [ 67%]
+........................................................................ [ 71%]
+........................................................................ [ 74%]
+........................................................................ [ 78%]
+........................................................................ [ 81%]
+........................................................................ [ 85%]
+........................................................................ [ 88%]
+........................................................................ [ 92%]
+............F........................................................... [ 96%]
+........................................................................ [ 99%]
+.........                                                                [100%]--write-file-times: unexpected failures ['tests/test_markers.py::test_every_slow_entry_names_an_existing_test'], timing and memory tables not written
+
+=================================== FAILURES ===================================
+_________________ test_every_slow_entry_names_an_existing_test _________________
+[gw3] linux -- Python 3.13.18 /usr/local/bin/python
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7fede2020f30>
+pytestconfig = <_pytest.config.Config object at 0x7feecc8e0830>
+
+    def test_every_slow_entry_names_an_existing_test(monkeypatch, pytestconfig):
+        cased = {entry for entry in SLOW if "[" in entry}
+        collector = pytestconfig.pluginmanager.get_plugin(__name__)
+        nodeids = collector.nodeids if collector is not None else set()
+        unchecked = cased - nodeids
+        if unchecked:
+            # Targeted runs can miss files, so collect the files for the unresolved ids.
+            root = Path(__file__).parent.parent
+            files = sorted({str(root / entry.split("::")[0]) for entry in unchecked})
+            collector = Collector()
+            monkeypatch.delenv("PYTEST_ADDOPTS", raising=False)     # do not start a nested xdist run
+            assert pytest.main(["--collect-only", "-q", "-p", "no:cacheprovider", "-p", "no:xdist", *files],
+                               plugins=[collector]) == 0
+            nodeids = nodeids | collector.nodeids
+        missing = []
+        for entry in sorted(SLOW):
+            path, name = entry.split("::")
+            module = importlib.import_module("tests." + path.removeprefix("tests/").removesuffix(".py"))
+            if not names_a_test(module, name.split("[")[0]) or ("[" in name and entry not in nodeids):
+                missing.append(entry)
+>       assert missing == []
+E       AssertionError: assert ['tests/test_...mixing_gates'] == []
+E         
+E         Left contains one more item: 'tests/test_tp_primitives.py::test_hyper_residual_limit_refuses_only_the_mixing_gates'
+E         Use -v to get more diff
+
+tests/test_markers.py:55: AssertionError
+=============================== warnings summary ===============================
+tests/test_tp_primitives.py::test_group_softmax_joint_series_values_and_vjp[False-0]
+tests/test_delta_mixers_gate.py::test_the_cuts_reading_of_the_bottleneck_input_saturates_the_limit
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+tests/test_tp_primitives.py::test_group_softmax_joint_series_values_and_vjp[False-0]
+  /home/user/Tensor-Engine/tests/test_tp_primitives.py:207: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+  Consider using tensor.detach() first. (Triggered internally at /__w/pytorch/pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:820.)
+    errors.append(max(float((series_at(out.value, ratio) - expected).abs().max()),
+
+tests/test_position_means.py::test_a_mean_over_positions_through_a_random_bias_keeps_its_shared_shift[B_tanh-attend]
+  /home/user/Tensor-Engine/tests/test_position_means.py:81: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+  Consider using tensor.detach() first. (Triggered internally at /__w/pytorch/pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:820.)
+    row.append(float(model(tokens, inputs=inputs)[0][0].pow(2).mean().sqrt()))
+
+tests/test_claims_act_lower.py::test_pair_lower_on_symmetric_laws[silu-claim0-30.0]
+  /home/user/Tensor-Engine/tensor_engine/activations.py:443: RuntimeWarning: overflow encountered in exp
+    "silu": Activation("bounded_input", "torch.nn.functional.silu", lambda x: x / (1.0 + np.exp(-x)),
+
+tests/test_frontend_init_law.py::test_init_keeps_the_module_tensor_at_base_scale
+  /home/user/Tensor-Engine/tests/test_frontend_init_law.py:63: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+  Consider using tensor.detach() first. (Triggered internally at /__w/pytorch/pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:820.)
+    assert float(model.shift.mean()) == pytest.approx(0.5, abs=0.1)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 1
+=========================== short test summary info ============================
+FAILED tests/test_markers.py::test_every_slow_entry_names_an_existing_test - ...
+====== 1 failed, 2022 passed, 2 xfailed, 6 warnings in 1678.72s (0:27:58) ======
