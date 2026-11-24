@@ -10,7 +10,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from tensor_engine import ADAM, derive_for, parameterize, trace
+from tensor_engine import ADAM, derive_for, parameterize, primitives, trace
 
 WIDTH, DEPTHS, SEEDS, TOKENS, FEATURES, CLASSES, HEADS, STD, LAYERSCALE = 32, (1, 4, 16), 4, 4, 8, 10, 2, 0.02, 0.1
 TOLERANCE = 0.2
@@ -55,7 +55,7 @@ class Model(nn.Module):
             h = block(h)
         h = self.norm(h)
         return self.head({"cls": h[:, 0], "last": h[:, -1], "middle": h[:, 1], "slice": h[:, :1].mean(1),
-                          "mean": h.mean(1)}[self.read])
+                          "clamped": h[:, :16][:, -1], "mean": h.mean(1)}[self.read])
 
 
 def names(read: str) -> tuple[str, ...]:
@@ -92,3 +92,14 @@ def test_a_position_read_only_through_the_branches_sizes_its_eps_on_their_depth_
     for name, exponent in eps.items():
         measured = slope([(depth, run[name]) for depth, run in runs])
         assert abs(measured - float(exponent)) < TOLERANCE, (name, exponent, measured)
+
+
+def test_a_slice_that_may_clamp_places_only_reads_it_cannot_shift():
+    """h[:, :16] keeps 1 + TOKENS < 16 positions: its last one is not position 15, so a read from the end (or through a
+    slice from the end) is not placed (every position); a read from the start is."""
+    graph = trace(lambda width, depth: Model(width, depth, "clamped"), lambda m: (torch.randn(4, TOKENS, FEATURES),),
+                  None, {"x": "BTF"}, axes={"width": (32, 64), "depth": (1, 2)}).graph
+    (op,) = [op for op in graph.ops if op.attrs.get("position_index") == (1, slice(None, 16))]
+    rule = primitives.of(op)
+    assert rule.read_positions(op, frozenset({-1})) == [None]
+    assert rule.read_positions(op, frozenset({0, 2})) == [frozenset({0, 2})]

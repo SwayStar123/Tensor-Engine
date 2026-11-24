@@ -2,7 +2,8 @@
 
 A `Jet` holds phi(u) and d(u), the factor the executed backward multiplies an output gradient by, as exact rationals
 up to degree `DEGREE`. d is phi' except where a stop-gradient cuts a path. Primitives build them by their `jet` rules
-(`entrywise_cones`); a function with no exact expansion there has none (None).
+(`entrywise_cones`); a function with no exact expansion there, or a growing factor, has none (None). The executed
+float constants are read as the exact reals they are: the series of the real function, not of its rounded floats.
 """
 from __future__ import annotations
 

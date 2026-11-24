@@ -62,8 +62,8 @@ from __future__ import annotations
 
 import importlib
 import math
-from fractions import Fraction as F
 from dataclasses import dataclass, field
+from fractions import Fraction as F
 from functools import lru_cache
 from typing import Any, Callable
 

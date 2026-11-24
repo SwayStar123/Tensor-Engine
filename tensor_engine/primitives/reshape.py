@@ -190,7 +190,9 @@ class Reshape(Gather, Primitive):
             return super().read_positions(op, read)
         if read is None or not isinstance(index, slice):
             return [frozenset(picked) if read is None or read else frozenset()]
-        return [frozenset(picked[k] for k in read if -len(picked) <= k < len(picked))]
+        if any(k < 0 for k in read) or any(p < 0 for p in picked):    # a slice clamped to the extent shifts these
+            return super().read_positions(op, read)
+        return [frozenset(picked[k] for k in read if k < len(picked))]
 
     def position_map(self, op):
         if _keeps_positions(op):

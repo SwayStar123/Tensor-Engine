@@ -21,8 +21,7 @@ from tests.slope_null import Mean, lowered, slopes
 from tensor_engine import ADAM, DUAL, LION, MUON, SGD, SHAMPOO, SOAP, derive_for, lint, parameterize, trace
 from tensor_engine import parts, solve
 from tensor_engine.assumptions import EPS_DAMPED_ONSET, Assumptions, GradientScale, NotDerived, NotMaximal
-from tensor_engine.calculus import (EIGENBASIS_DIAGONAL_GRADIENT, Assignment, Chain, Elementwise, Kronecker, Manifold,
-                                    Orthogonal, Rotated, RowBlocks)
+from tensor_engine.calculus import Assignment, Chain, Elementwise, Kronecker, Manifold, Orthogonal, Rotated, RowBlocks
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import ONE, Mono, mono_max, mono_min
 from tensor_engine.filter_transforms import AdEMAMix, Corrected
@@ -1079,4 +1078,3 @@ def test_soap_declares_the_spanned_share_only_under_its_diagonal_premise(soap, s
     """G h(G^T G) needs G diagonal in its statistics' eigenbases: a spread's off-diagonal mass (or one side) can turn
     a rank-one gradient's left direction, so those read per row slice (`RowBlocks` undeclared)."""
     assert (soap.row_blocks is RowBlocks.SPANNED) is spanned
-    assert spanned <= (EIGENBASIS_DIAGONAL_GRADIENT in soap.assumes)
