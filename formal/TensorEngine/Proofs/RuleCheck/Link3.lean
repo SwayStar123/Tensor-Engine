@@ -254,13 +254,12 @@ theorem fwdHyp_rope_of_claim {op : OpInfo} (hk : op.kind = "rope") {p : Option P
 
 /-- A normalised residual (nGPT), from claims.NORMALIZED_RESIDUAL_FORWARD: the output's mean square is ≤ 1. -/
 theorem fwdHyp_residualNormalized_of_claim [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {op : OpInfo}
-    (hk : op.kind = "residual") (hfb : op.floorBound = false) (hn : op.normalized = true) {p : Option ParamScales}
-    {ctx : Ctx} {qx : ℝ → ℝ}
+    (hk : op.kind = "residual") (hn : op.normalized = true) {p : Option ParamScales} {ctx : Ctx} {qx : ℝ → ℝ}
     {rest : List (ℝ → ℝ)} (n : ℝ → ℕ) (eps kf : ℝ → ℝ) (heps : ∀ N, 0 ≤ eps N)
     (step X B : ∀ N, Ω N → Fin (n N) → ℝ) :
     FwdHypPrim A r op p ctx (qx :: rest)
       (EQ Ω n fun N ω => Ops.normResidual (eps N) (kf N) (step N ω) (X N ω) (B N ω)) :=
-  FwdHypPrim.residualNormalized hk hfb hn 1 (fun N _ => by
+  FwdHypPrim.residualNormalized hk hn 1 (fun N _ => by
     exact EQ_le_const _ 1 N (fun ω =>
       (normalized_residual_forward_identity_holds (n N) (eps N) (kf N) (step N ω) (X N ω) (B N ω) (heps N)).2.2))
 

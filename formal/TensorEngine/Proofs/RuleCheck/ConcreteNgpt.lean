@@ -111,13 +111,12 @@ theorem nodeHyp_normNoGain {op : OpInfo} {i : Nat} {ctx : Ctx} {xe : Exp} {q : N
 
 theorem nodeHyp_residualNormalized {op : OpInfo} {i j : Nat} {ctx : Ctx} {s : String} {k d σs μ gr : Exp}
     {ods : Fin 4 → List Exp} {q : Nat → ChangeQ} {qz : ChangeQ} (hk : op.kind = "residual")
-    (hfb : op.floorBound = false)
     (hn : op.normalized = true) (hf : ctx.factor = some k) (hd : op.depth = some d)
     (hsg : ∀ c, sumGains d (chHow op ctx.assumptions c) one = pure (ods c))
     (hc : ResidualNormalizedClaims A r (q i) (q j) qz k σs μ ods) :
     NodeHyp A r ⟨op, [i, j], some ⟨some σs, some μ, some gr⟩, ctx, some s⟩ [q i, q j] qz := by
   obtain ⟨qv, kk, qa, qmu, D, Kf, Kv, K, hkk, hqa, hmu, hD, h0, hF, hv, ⟨nv, nzP, nzG⟩, hzero, hP, hG⟩ := hc
-  exact ⟨FwdHyp.prim (FwdHypPrim.residualNormalized hk hfb hn Kf hF) rfl, qv, K,
+  exact ⟨FwdHyp.prim (FwdHypPrim.residualNormalized hk hn Kf hF) rfl, qv, K,
     DeltaHyp.residualNormalized hk hn hf hd hsg hmu hkk hqa hD h0 Kv hv, nv 0, nv 1, nv 2, nv 3, nzP, nzG, hzero, hP,
     hG⟩
 
@@ -346,7 +345,7 @@ theorem ngpt_sphere_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
         (lower_of_linearInitLower hW_o_low hmerge_low (by decide +kernel)) hres_attn_norm
     | 14, _ =>
       exact nodeHyp_residualNormalized (op := (Ngpt.ops[14]'(by decide)).op)
-        (ctx := (Ngpt.ops[14]'(by decide)).ctx) rfl rfl rfl rfl rfl Ngpt.hsg14 hres_attn
+        (ctx := (Ngpt.ops[14]'(by decide)).ctx) rfl rfl rfl rfl Ngpt.hsg14 hres_attn
     | 15, _ =>
       exact nodeHyp_linearInit (op := (Ngpt.ops[15]'(by decide)).op) (ctx := (Ngpt.ops[15]'(by decide)).ctx)
         rfl rfl rfl rfl rfl
@@ -372,7 +371,7 @@ theorem ngpt_sphere_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
         (lower_of_linearInitLower hW_down_low hact_low (by decide +kernel)) hres_mlp_norm
     | 19, _ =>
       exact nodeHyp_residualNormalized (op := (Ngpt.ops[19]'(by decide)).op)
-        (ctx := (Ngpt.ops[19]'(by decide)).ctx) rfl rfl rfl rfl rfl Ngpt.hsg19 hres_mlp
+        (ctx := (Ngpt.ops[19]'(by decide)).ctx) rfl rfl rfl rfl Ngpt.hsg19 hres_mlp
     | 20, _ =>
       exact nodeHyp_linearInit (op := (Ngpt.ops[20]'(by decide)).op) (ctx := (Ngpt.ops[20]'(by decide)).ctx)
         rfl rfl rfl rfl rfl

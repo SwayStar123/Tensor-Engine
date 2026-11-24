@@ -205,14 +205,12 @@ theorem forward_residual_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.ki
 
 /-- `forward` of a normalised (nGPT) residual: claims.NORMALIZED_RESIDUAL_FORWARD (renormalised to unit RMS). Here `hid` is essentially the conclusion (a bounded output): the theorem only checks that the model's term is the
     unit exponent; the content is the claim's own (proved) bound. -/
-theorem forward_residual_normalized_sound (op : OpInfo) (hk : op.kind = "residual") (hfb : op.floorBound = false)
-    (hn : op.normalized = true)
+theorem forward_residual_normalized_sound (op : OpInfo) (hk : op.kind = "residual") (hn : op.normalized = true)
     (xs : List Exp) (hxs : xs ≠ []) (p : Option ParamScales) (ctx : Ctx) (s : Effects) (ts : List Exp) (s' : Effects)
     (h : (forwardPrim op xs p ctx).run s = .ok (ts, s')) (qy : ℝ → ℝ) (K : ℝ) (hid : ∀ N : ℝ, 1 ≤ N → qy N ≤ K) :
     ∃ m, maxList ts = some m ∧ Upper A r qy m := by
   obtain ⟨x, rest, rfl⟩ := List.exists_cons_of_ne_nil hxs
-  simp [forwardPrim, hk, hfb, hn, Gen.residualRenormalised, nth, need, Claim.exponent, Claim.termValue,
-    NORMALIZED_RESIDUAL_FORWARD] at h
+  simp [forwardPrim, hk, hn, nth, need, Claim.exponent, Claim.termValue, NORMALIZED_RESIDUAL_FORWARD] at h
   obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
   exact ⟨_, rfl, K, fun N hN => by simpa [val] using hid N hN⟩
 

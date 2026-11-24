@@ -141,9 +141,9 @@ theorem fwdHypPrim_sound (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {p : Option Param
     obtain ⟨m, hm, hU⟩ := forward_residual_tied_sound hr op hk hn _ _ _ _ _ _ ctx ht hf hd _ hgs ts eff hrun hreq _ _ _ _ _
       hx hy hkk hL h0 K hid
     exact fin m hm hU
-  | residualNormalized hk hfb hn K hid =>
+  | residualNormalized hk hn K hid =>
     cases hes with | cons hx _ =>
-    obtain ⟨m, hm, hU⟩ := forward_residual_normalized_sound op hk hfb hn _ (by simp) _ ctx {} ts eff hrun _ K hid
+    obtain ⟨m, hm, hU⟩ := forward_residual_normalized_sound op hk hn _ (by simp) _ ctx {} ts eff hrun _ K hid
     exact fin m hm hU
   | contractInit hk hsame ho hf hcoh hkk hn h0 hid =>
     cases hes with | cons hx hes => cases hes with | cons hy _ =>
