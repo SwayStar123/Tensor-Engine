@@ -412,7 +412,12 @@ def per_entry_support(op: Op, declared: frozenset[str] = frozenset()) -> str | N
 
 
 # a read set not determined (`Primitive.read_positions`): any subset of the positions, possibly none
-UNKNOWN_POSITIONS = type("UnknownPositions", (), {"__repr__": lambda self: "UNKNOWN_POSITIONS"})()
+class _UnknownPositions:
+    def __repr__(self):
+        return "UNKNOWN_POSITIONS"
+
+
+UNKNOWN_POSITIONS = _UnknownPositions()
 
 
 class Primitive:
@@ -452,7 +457,7 @@ class Primitive:
         count of a tensor with no recorded layout its changes: `validate._lead_entries`). Default: none known."""
         return PositionMap()
 
-    def read_positions(self, op: Op, read):
+    def read_positions(self, op: Op, read: frozenset[int] | _UnknownPositions | None) -> list:
         """Per input, the positions whose values reach the output's positions ``read`` (`solve.position_reads`): a
         frozenset (indices on the position axis, a negative one from the end), None (every one) or `UNKNOWN_POSITIONS`.
         Default: the same ones where the op is position-wise (`PositionMap.rows`), else every one (an undetermined

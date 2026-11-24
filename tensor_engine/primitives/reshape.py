@@ -201,7 +201,7 @@ class Reshape(Gather, Primitive):
         if axis != 1:
             return super().read_positions(op, read)
         picked = selected_positions(index)
-        if index == slice(None) or index == slice(0, None):        # the whole axis, unmoved
+        if isinstance(index, slice) and index in (slice(None), slice(0, None)):     # the whole axis, unmoved
             return [read]
         if picked is None or read is UNKNOWN_POSITIONS:
             return [UNKNOWN_POSITIONS]

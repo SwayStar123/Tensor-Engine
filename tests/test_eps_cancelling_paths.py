@@ -148,22 +148,26 @@ def test_a_scaled_tensors_cancelling_paths_take_their_order_downstream_of_the_sc
 
 
 class ExitFed(nn.Module):
-    """z = tanh(u) for u = n^-1/2 v, the loss (u - z) + n^-1 z: z is read inside u's cone and outside it."""
+    """z = tanh(u) for u = n^-1/2 v, the loss (u + sign z) + n^-1 z: z is read inside u's cone and outside it."""
 
-    def __init__(self, width):
+    def __init__(self, width, sign):
         super().__init__()
-        self.width = width
+        self.width, self.sign = width, sign
         self.head = nn.Linear(16, width)
 
     def forward(self, x):
         u = self.width ** -0.5 * self.head(x)
         z = torch.tanh(u)
-        return (u - z).sum(-1) + self.width ** -1.0 * z.sum(-1)
+        return (u + self.sign * z).sum(-1) + self.width ** -1.0 * z.sum(-1)
 
 
-def test_a_cone_whose_exit_feeds_it_keeps_a_stated_upper_bound():
+def test_a_cone_whose_exit_feeds_it_keeps_exactly_the_stated_path_max():
+    """The cancelling u - z keeps the max over its paths: the matched uncancelled u + z's eps, which its executed
+    gradient attains; the cancelled gradient is below it."""
     names = ("head.weight",)
-    d, read = engine_and_measured(ExitFed, (8, 16), "BF", names)
+    d, cancelled = engine_and_measured(lambda width: ExitFed(width, -1.0), (8, 16), "BF", names)
+    _, control = engine_and_measured(lambda width: ExitFed(width, 1.0), (8, 16), "BF", names)
     assert any(s.name == "uncancelled entrywise paths" for s in d.stated)
-    eps, measured = read["head.weight"]
-    assert measured < eps + TOLERANCE, read
+    (eps, measured), (control_eps, control_measured) = cancelled["head.weight"], control["head.weight"]
+    assert eps == control_eps and abs(control_measured - control_eps) <= TOLERANCE, control
+    assert measured < eps - TOLERANCE, cancelled

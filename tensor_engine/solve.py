@@ -8293,9 +8293,11 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
                 if ux is not None:
                     elsewhere[t].extend([ux + gain for gain in branch[(id(op), i)]] if summed else [ux])
                 # read at no position: only the unread gradient reaches it (none reaching it: liveness's, kept a
-                # bound); at undetermined ones, the smaller of the two (an eps sized there damps neither)
-                if positions[t] in (frozenset(), UNKNOWN_POSITIONS) and not summed and ux is not None:
-                    gx = ux if gx is None or not positions[t] else mono_min([gx, ux])     # centered parts at most it
+                # bound); at undetermined ones (joined over its readers, so at every edge) the smaller of the two, a
+                # direct none kept (an eps sized there damps neither)
+                if not summed and ux is not None and (not positions[t] if positions[t] is not UNKNOWN_POSITIONS
+                                                      else gx is not None):
+                    gx = ux if not positions[t] else mono_min([gx, ux])     # centered parts at most it
                     cx_of = {a: None if cx is None else mono_min([cx, gx]) for a, cx in cxs[i].items()}
             if gx is None or (id(op), i) in cut:   # none reaches it (e.g. a stopped one), or its cone's exits send it
                 continue
@@ -8409,7 +8411,7 @@ def _branch_reads(graph: Graph) -> list[tuple[Block, list[tuple[int, int]]]]:
             for block in blocks(graph).values()]
 
 
-def _joined_reads(a, b):
+def _joined_reads(a: frozenset[int] | object | None, b: frozenset[int] | object | None):
     """Two read sets of one tensor joined: every position if either reads it, undetermined if either is."""
     if a is None or b is None:
         return None
