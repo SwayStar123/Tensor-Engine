@@ -1045,9 +1045,12 @@ def test_multihead_attention_need_weights_false(batch_first, widths):
     layout = "BTF" if batch_first else "TBF"
     traced = trace(Attention, example, widths=None,
                    axes={"width": widths, "batch": (2, 4), "seq": (3, 12)}, layouts={"x": layout})
-    # x's features grow: q, k and v of it meet across the keys through a Gram the data law sets (an upper bound)
-    assert [issue.split(" across ")[0] for issue in derive(traced.graph).issues] == [
-        "attn_attended: attend reads attn_probs and attn_v_heads"]
+    # x's features grow: q, k and v of it meet across the keys through a Gram the data law sets (an upper bound); the
+    # v slice of the packed in_proj, with no exchange past the read-out, sits below its own maximum
+    assert [issue.split(" across ")[0].split(" could ")[0] for issue in derive(traced.graph).issues] == [
+        "attn_attended: attend reads attn_probs and attn_v_heads",
+        "attn.in_proj_weight's one rule binds only some of its row slices: the slice attn_v_slice",
+        "attn.in_proj_bias's one rule binds only some of its row slices: the slice attn_v_slice"]
     attention_ops = [op for op in traced.graph.ops if op.kind in ("contract", "softmax", "attend")]
     assert [op.kind for op in attention_ops] == ["contract", "softmax", "attend"]
     assert all("position_count" not in op.attrs for op in attention_ops)
