@@ -135,11 +135,86 @@ def test_copies_over_a_runtime_extent_stay_ambiguous():
         _trace(body)
 
 
-def test_check_computes_through_explicit_float32_casts():
+@pytest.mark.parametrize("cast", ["to", "type"])
+def test_check_computes_through_explicit_float32_casts(cast):
     """The module computes in float32 inside a float64 check; the graph models casts as identity."""
     def body(self, y):
-        return torch.tanh(y.to(torch.float32) * 0.3).to(y.dtype)
+        return getattr(torch.tanh(getattr(y, cast)(torch.float32) * 0.3), cast)(y.dtype)
     _trace(body)
+
+
+def test_a_parameter_cast_reads_like_to():
+    """transformers' routers read ``weight.type(torch.float32)``: the same use as ``weight.to(torch.float32)``."""
+    def body(cast):
+        return lambda self, y: F.linear(y, getattr(self.proj.weight, cast)(torch.float32))
+    uses = [[(op.kind, sorted(op.attrs)) for op in _trace(body(cast)).graph.ops if op.param is not None]
+            for cast in ("to", "type")]
+    assert uses[0] == uses[1]
+
+
+class _Latent(_Block):
+    """Multi-head latent attention (DeepSeek-V3's MLA): keys and values up-projected from a normed low-rank latent,
+    split per head (``split_first``: before the heads are moved ahead of the positions) into an unrotated key part and
+    the value; a key part shared by every head, joined to the keys by ``join``."""
+
+    def __init__(self, width, join, split_first=False):
+        super().__init__(width, _Latent.attend)
+        self.down = nn.Linear(width, 8 + 4, bias=False)         # the latent and the shared key part
+        self.gain = nn.Parameter(torch.ones(8))                 # the latent's RMS norm, as transformers writes it
+        self.up = nn.Linear(8, width // 8 * 12, bias=False)      # per head: a key part of 4, a value of 8
+        self.join, self.split_first = join, split_first
+
+    @staticmethod
+    def attend(self, y):
+        b, t, _ = y.shape
+        q = y.view(b, t, -1, 8).transpose(1, 2)
+        latent, shared = self.down(y).split([8, 4], dim=-1)
+        latent = self.gain * (latent * torch.rsqrt(latent.pow(2).mean(-1, keepdim=True) + 1e-6))
+        kv = self.up(latent).view(b, t, -1, 12)
+        if self.split_first:
+            key, value = (part.transpose(1, 2) for part in kv.split([4, 8], dim=-1))
+        else:
+            key, value = kv.transpose(1, 2).split([4, 8], dim=-1)
+        keys = self.join(key, shared.view(b, 1, t, 4).expand(-1, key.shape[1], -1, -1))
+        return F.scaled_dot_product_attention(q, keys, value).transpose(1, 2).reshape(b, t, -1)
+
+
+def _written(key, shared):
+    """transformers' DeepSeek-V3 ``expand_kv``: both parts copied into slices of a fresh tensor."""
+    keys = key.new_empty(*key.shape[:-1], 8)
+    keys[..., :4].copy_(key)
+    keys[..., 4:].copy_(shared)
+    return keys
+
+
+def _joined(key, shared):
+    return torch.cat([key, shared], dim=-1)
+
+
+def _latent_rules(join, split_first=False):
+    from tensor_engine import ADAM, parameterize
+    traced = trace(lambda width: _Latent(width, join, split_first), TOKENS, (16, 32), {"x": "BTF"})
+    rules = {name: (r.init_std, r.lr, r.eps) for name, r in parameterize(derive(traced.graph), ADAM).items()}
+    return _kinds(traced), rules
+
+
+def test_keys_written_into_slices_of_a_fresh_tensor_trace_as_their_concatenation():
+    assert _latent_rules(_written) == _latent_rules(_joined)
+
+
+def test_heads_split_after_moving_them_ahead_of_the_positions_keep_their_storage():
+    """The value split off after the transpose is stored as before it: the attention reads it as split first."""
+    assert _latent_rules(_joined)[1] == _latent_rules(_joined, split_first=True)[1]
+
+
+def test_slices_written_with_an_overlap_are_not_a_concatenation():
+    def overlapping(key, shared):
+        keys = key.new_empty(*key.shape[:-1], 8)
+        keys[..., :5].copy_(torch.cat([key, shared[..., :1]], dim=-1))
+        keys[..., 4:].copy_(shared)
+        return keys
+    with pytest.raises(FrontendError, match="new_empty"):
+        _latent_rules(overlapping)
 
 
 def test_one_element_buffer_is_a_scalar_constant():

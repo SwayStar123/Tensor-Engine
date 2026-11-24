@@ -80,7 +80,8 @@ from .fused_reference import op_roles, operand_role, usable_roles
 from .fx_ops import (ACTIVATION_FUNCTIONS, ACTIVATION_METHODS, ARITHMETIC, IDENTITY_METHODS, SUBTRACTIONS, VALUE_FREE,
                      Written, identity_root, node_argument, op_key, overwritten, size_read, storages)
 from .fx_rewrites import (AugmentedProxy, canonical_activations, canonical_addmm, einsums_as_matmul,
-                          out_of_place_augmented, parameter_matmuls_as_linear, positional_shapes, stacks_as_cat)
+                          out_of_place_augmented, parameter_matmuls_as_linear, positional_shapes,
+                          slice_writes_as_cat, stacks_as_cat)
 from .graph import DENSE, ONE_HOT, POSITION_INDEX, Count, Dim, Graph, Op, Param, Reduction, Tensor, count_value
 from .init_law import InitLaw, base_law, matrices, orthogonal_, plan_stated, rms, stated, uniform_
 from .norm_ball import NormBall
@@ -1233,6 +1234,8 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
         record = _record(gm, inputs)
         if out_of_place_augmented(gm, record):
             record = _record(gm, inputs)
+        if slice_writes_as_cat(gm, record):
+            record = _record(gm, inputs)
         if canonical_routes(gm, record):
             record = _record(gm, inputs)
         if _canonical_rms_norms(gm, record):
@@ -1759,7 +1762,8 @@ class _FloatDtype(torch.overrides.TorchFunctionMode):
     """Compute in one floating dtype through explicit floating casts and dtypes (e.g. a norm computed in float32):
     the graph models casts as identity, so a float64 check compares the function, not the module's rounding. Inside a
     leaf function (`_leaf_functions`, executed whole by the graph, e.g. a certified float32 cap) dtypes are kept."""
-    CASTS = {torch.Tensor.to, torch.Tensor.float, torch.Tensor.half, torch.Tensor.bfloat16, torch.Tensor.type_as}
+    CASTS = {torch.Tensor.to, torch.Tensor.float, torch.Tensor.half, torch.Tensor.bfloat16, torch.Tensor.type,
+             torch.Tensor.type_as}
 
     def __init__(self, dtype: torch.dtype = torch.float64):
         super().__init__()
@@ -7621,7 +7625,7 @@ class _Builder:
             output = self.g.slice(src.tensor, self.feat_dims(axes), n.name, select)
             if select is None:            # positions split over axes: kept per feature axis, not executable
                 output.producer.attrs["feature_select"] = kept
-            return replace(src, tensor=output, axes=axes, storage_axes=tuple(axis.role for axis in axes))
+            return replace(src, tensor=output, axes=axes)          # a feature slice keeps the storage order
         if isinstance(container, Value):
             items = _index_items(index, len(container.axes))
             if container.kind == "float" and items and isinstance(items[-1], int) \
