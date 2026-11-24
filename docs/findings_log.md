@@ -3,6 +3,23 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-24 — A shared target mean sets the collision P_eff at real batch sizes
+
+A referee (FineWeb, 256 x 1024 tokens, real unigram table) measured P_eff 41.6 ± 1.1 for a lookup read where
+`collisions` (independent cotangents) gave 134.9. A cross-entropy head at init gives every use's cotangent a mean
+shared through the targets' law: D_v = c_v M + σ√c_v Z_v, M ~ N(0, π2(q) − 1/V), σ² = 1 − π2(q).
+
+- `collisions(..., targets=q)` ships that law (residuals stated white; uniform targets reduce to the old law exactly).
+  Small T: exact extraction with M by a log-m trapezoid; above budget: Poisson counts, the sum over ids by Chebyshev
+  interpolation in log(Tp), de-Poissonized to first order, error estimated (`tests/test_effective_positions.py`:
+  enumeration, raw and count-draw Monte Carlo of the declared law at T = 32 to 262,144, all within 4 SE).
+- A 50,304-id table matched to the referee's π2 = 0.0076041, π3 = 0.0002272 (report only): P_eff 42.12 (declared-law
+  MC 42.10 ± 0.03) against the measured 41.6 ± 1.1; the ratio of expectations reads 35.1. 107 / 68 / 51 / 42 at 1 /
+  16 / 64 / 256 sequences: P_eff falls with B toward the shared-mean limit, not a power of B (`PER_TOKEN_POSITIONS`,
+  `Graph` docstring).
+- Open: the same-target remainder beyond the mean (shuffled targets 41.3 against bigram 41.6: ~5% at 256 sequences,
+  larger below ~16).
+
 ## 2026-11-23 — The sign crossover reads the token-collision P_eff, not the hard use count
 
 The engine placed a sign or first-step Adam read's width crossover at its hard use count T (fan ≈ πT/2, 201 at 128

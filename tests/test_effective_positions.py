@@ -137,6 +137,120 @@ def test_collisions_demo_shape_bracket():
     assert INDEPENDENT_TOKENS in r.stated and ep.SIGN_LAW in r.stated
 
 
+def _zipf(n):
+    w = 1 / np.arange(1, n + 1)
+    return w / w.sum()
+
+
+def _shared(q):
+    q = np.asarray(q)
+    return float(((q - 1 / q.size) ** 2).sum()), 1 - float(q @ q)
+
+
+def _given_counts(c, beta, white):
+    """E[sum (c - 1) D^2 / Q | c] for D ~ N(0, white diag(c) + beta c c'), the shared mean integrated in closed form
+    (rank-one determinant and Sherman-Morrison), its Laplace integral by a fine log-t trapezoid."""
+    vals, mult = np.unique(c[c > 0], return_counts=True)
+    vals = vals.astype(float)
+    t = np.exp(np.arange(-40, 25, 0.05))[:, None] / (white * c.sum() + beta * mult @ vals ** 2)
+    d = 1 + 2 * t * white * vals
+    r = 1 + 2 * t * beta * (mult * vals ** 2 / d).sum(1, keepdims=True)
+    num = (mult * (vals - 1) * (white * vals / d + beta * vals ** 2 / (d ** 2 * r))).sum(1)
+    return 0.05 * float((np.exp(-0.5 * (mult * np.log(d)).sum(1) - 0.5 * np.log(r[:, 0])) * num * t[:, 0]).sum())
+
+
+def _declared_law_mc(total, p, beta, white, draws, seed):
+    """(mean, standard error) of 1/P_eff over multinomial count draws, (M, Z) integrated given the counts."""
+    rng = np.random.default_rng(seed)
+    x = np.array([(1 + _given_counts(rng.multinomial(total, p), beta, white)) / total for _ in range(draws)])
+    return x.mean(), x.std() / math.sqrt(draws)
+
+
+def test_uniform_targets_are_collisions():
+    """Uniform targets have no shared mean: the same law, method, value and bracket as no targets."""
+    for args, kwargs in (((1, 3), {"vocab": 7}), ((1, 5), {"tokens": [0.5, 0.3, 0.2]}),
+                         ((256, 1024), {"vocab": 50304})):
+        plain = ep.collisions(*args, **kwargs)
+        uniform = ep.collisions(*args, **kwargs, targets=[1 / 8] * 8)
+        assert (uniform.inverse, uniform.error, uniform.bracket, uniform.approximate, uniform.stated) == \
+               (plain.inverse, plain.error, plain.bracket, plain.approximate, plain.stated)
+
+
+@pytest.mark.parametrize("total", [1024, 65536])
+def test_poissonized_without_a_mean_in_the_certified_bracket(total):
+    """The above-budget evaluation at beta = 0 against collisions' certified bracket (Zipf over 50,304 ids)."""
+    p = _zipf(50304)
+    probs, counts = np.unique(p, return_counts=True)
+    integral, error = ep._poissonized(total, probs, counts, 0.0, 1.0)
+    lower, upper = ep.collisions(1, total, list(p)).bracket
+    assert lower - error / total <= (1 + integral) / total <= upper + error / total
+
+
+@pytest.mark.parametrize("total,probs,targets", [(4, (0.5, 0.3, 0.2), (0.6, 0.3, 0.1)),
+                                                 (5, (0.7, 0.2, 0.1), (0.5, 0.5, 0.0, 0.0))])
+def test_shared_mean_exact_against_enumeration(total, probs, targets):
+    """Exact path with a shared target mean: every id assignment, each conditional by `_given_counts`."""
+    beta, white = _shared(targets)
+
+    def given(c):       # `_given_counts`' integrand by scipy's adaptive quadrature (few ids: a slow power-law tail)
+        c = c[c > 0].astype(float)
+
+        def integrand(t):
+            d = 1 + 2 * t * white * c
+            r = 1 + 2 * t * beta * (c ** 2 / d).sum()
+            moment = (c - 1) * (white * c / d + beta * c ** 2 / (d ** 2 * r))
+            return float(np.prod(d ** -0.5) / math.sqrt(r) * moment.sum())
+        return sum(quad(integrand, a, b, epsabs=0, epsrel=1e-13, limit=200)[0] for a, b in ((0, 1), (1, np.inf)))
+    expected = (1 + sum(math.prod(probs[i] for i in ids) * given(np.bincount(ids, minlength=len(probs)))
+                        for ids in itertools.product(range(len(probs)), repeat=total))) / total
+    r = ep.collisions(1, total, list(probs), targets=list(targets))
+    assert _method(r).startswith("exact") and r.bracket is None and not r.approximate
+    assert abs(r.inverse - expected) <= min(r.error, 1e-6 * expected)      # the stated error over-estimates it
+
+
+def test_shared_mean_raw_draws():
+    """The Poissonized estimate (T = 32 exceeds the exact budget with a mean) against raw draws of the declared law:
+    multinomial counts, M ~ N(0, beta), Z ~ N(0, 1); 200,000 draws, 4 standard errors plus the stated error."""
+    p, q = _zipf(64), _zipf(8)
+    beta, white = _shared(q)
+    r = ep.collisions(1, 32, list(p), targets=list(q))
+    assert _method(r).startswith("approximation: Poisson") and r.bracket is None and r.span == (r.inverse, r.inverse)
+    rng = np.random.default_rng(1)
+    c = rng.multinomial(32, p, size=200_000).astype(float)
+    d = c * rng.normal(size=(len(c), 1)) * math.sqrt(beta) + np.sqrt(white * c) * rng.normal(size=c.shape)
+    x = (c * d * d).sum(1) / (d * d).sum(1) / 32
+    assert abs(r.inverse - x.mean()) < 4 * x.std() / math.sqrt(len(x)) + r.error
+
+
+@pytest.fixture(scope="module")
+def demo_shape():
+    p = _zipf(50304)
+    return p, ep.collisions(256, 1024, list(p), targets=list(p))
+
+
+@pytest.mark.parametrize("batch,draws", [(1, 2000), (8, 1000), (256, 300)])
+def test_shared_mean_against_the_declared_law(batch, draws, demo_shape):
+    """Zipf(1) tokens over 50,304 ids, targets of the same law, T = batch x 1024: the estimate within 4 standard errors
+    (plus its stated error) of the declared law's mean over multinomial count draws."""
+    p = demo_shape[0]
+    r = demo_shape[1] if batch == 256 else ep.collisions(batch, 1024, list(p), targets=list(p))
+    mean, se = _declared_law_mc(batch * 1024, p, *_shared(p), draws, seed=batch)
+    assert abs(r.inverse - mean) < 4 * se + r.error
+
+
+def test_ratio_of_expectations_misses_the_shared_mean(demo_shape):
+    """Negative control: (beta S3 + sigma^2 S2) / (beta S2 + sigma^2 T) / T, S_k the expected count power sums, is far
+    outside the estimate's error and the declared law's standard error at the demo shape."""
+    p, r = demo_shape
+    beta, white = _shared(p)
+    total = 256 * 1024
+    pi2, pi3 = p @ p, p @ p ** 2
+    s2 = total + total * (total - 1) * pi2
+    s3 = total + 3 * total * (total - 1) * pi2 + total * (total - 1) * (total - 2) * pi3
+    ratio = (beta * s3 + white * s2) / (beta * s2 + white * total) / total
+    assert abs(ratio - r.inverse) > 100 * r.error and abs(ratio - r.inverse) > 0.1 * r.inverse
+
+
 def test_from_kernels_population_matches_quadrature():
     """Population S with N(0, I) cotangent rows: the row mean estimates gaussian(S); seeded draw, 4 standard errors."""
     rng = np.random.default_rng(0)
@@ -198,6 +312,9 @@ def test_declared():
     lambda: ep.collisions(2, 4, [0.6, 0.6]),
     lambda: ep.collisions(2, 4, [1.5, -0.5]),
     lambda: ep.collisions(2, 4, vocab=0),
+    lambda: ep.collisions(2, 4, vocab=8, targets=[1.0]),                    # one class: every cotangent zero
+    lambda: ep.collisions(2, 4, vocab=8, targets=[1.0, 0.0]),
+    lambda: ep.collisions(2, 4, vocab=8, targets=[0.6, 0.6]),
     lambda: ep.from_kernels(np.eye(3), np.ones((4, 2))),
     lambda: ep.from_kernels(np.eye(3), np.zeros((3, 2))),
     lambda: ep.from_kernels(np.eye(3), np.ones((3, 2)), coordinates=1),
@@ -224,6 +341,8 @@ def test_only_the_collision_law_carries_a_scope_and_a_use_bound():
     assert ep.collisions(2, 4, vocab=8).scope == ep.IdScope(8, 8)
     assert ep.collisions(2, 4, [0.5, 0.5, 0.0]).scope == ep.IdScope(3, 8)
     assert ep.collisions(2, 4, vocab=8).bounded and ep.declared(5.0, "law", bounded=True).bounded
+    shared = ep.collisions(2, 4, [0.5, 0.5, 0.0], targets=[0.7, 0.2, 0.1])
+    assert shared.scope == ep.IdScope(3, 8) and shared.bounded and 1 / 8 <= shared.inverse <= 1
     unbounded = (ep.declared(5.0, "law"), ep.gaussian(np.eye(2)), ep.from_kernels(np.eye(2), np.eye(2)))
     assert not any(p.bounded for p in unbounded)
 

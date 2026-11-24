@@ -113,6 +113,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - The Identity / SGD meeting, after P300 items 1-2.
   - The demo registers its drift.
   - A tighter collision bracket for heavily skewed laws at large T.
+  - The collision law's same-target remainder beyond the shared target mean (findings 2026-11-24): ~5% at 256
+    sequences, larger below ~16.
 - **Opportunities (owner, 2026-11-15): refusals, caps and stated limits are research targets, not endpoints.**
   Re-scan with the `find-opportunities` skill. Each item is owned by a lead; drop it only when done.
   - **O0 Arm (d) κ precision.** (a) exact a_h by a deterministic kernel recursion (`cl-kappa-exact-a`); (b) shared
