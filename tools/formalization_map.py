@@ -576,6 +576,9 @@ ASSUMPTION_DISPOSITIONS = {
     "unit loss gradient per coordinate": ("conditional modelling assumption — a loss over a scaled dim need not have a "
                                            "Theta(1) gradient per coordinate (cross-entropy with them as classes: RMS "
                                            "classes^-1/2)"),
+    "unit loss gradient per entry": ("conditional modelling assumption — a loss's per-entry derivative before its "
+                                     "declared reduction need not be Theta(1) (cross-entropy over a scaled class dim: "
+                                     "RMS classes^-1/2)"),
     "grown-map attainment": ("conditional modelling assumption — nothing proves it: `claims.FORCED_RESPONSE_EXACT` "
                              "shows only that some forcing attains a fixed recurrence's Gram bound, not that the "
                              "engine's grown-map depth sum is attained"),
