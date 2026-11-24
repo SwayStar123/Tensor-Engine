@@ -41,7 +41,8 @@ V4 Their weight in the optimum. [proved] A width mis-scaling δ_g of group g shi
    same lr-free step-1 statistics and shares at a common lr has weight 0.116 in one network and 0.825 in another.
    The minimal extra quantity
    is the lr-Hessian row sum (H1)_g, a four-run finite difference per seed at one width. For block 0's token
-   readers w_g is undetermined; at CPU shape only (H1)_g > 0 at 2σ is shown.
+   readers w_g is undetermined; at CPU shape (H1)_g > 0 at 3σ pooled over widths 64 and 256, with w_g ≈ 0.2-0.3
+   as an unresolved point estimate.
 V5 The test. The registered gate reads one linear functional, -w·(δ + finite-size shift) [proved in a quadratic
    model M]: it passes a ¼ exponent error on classes of total weight below ⅓ with probability 0.05-1.0 (0.53-1.0 for
    total weight up to ¼), and fails
@@ -235,11 +236,24 @@ entries (3.5%), and by T2.6 a count is not a weight; QK-norm at head dim 64 give
 and a first-order logit Jacobian (so "q/k gradients are second order at init" is false here); every q/k/v update
 acts through the attention-pooled embedding, whose squared-norm share over positions is 0.015-0.026 at init
 (0.018 with real text's within-context collisions) [heuristic, init only].
-Harness measurement [numerical; width 64, T = 128, 3 seeds, common random numbers; the queue was still running
-when this was written, so other classes and width 256 are missing]: the row sum (H1)_Q0 is +0.056 ± 0.027
-nats/octave^2 at corner step ½ (3 seeds: 0.017, 0.043, 0.106) and +0.032 ± 0.014 at step 1 (2 seeds). The shared
-curvature c from the ±1 stencil is 0.118, 0.138, -0.040 per seed (0.072 ± 0.056): not resolved. So at CPU shape
-(H1)_Q0 > 0 at about 2σ and w_Q0 is undetermined; in particular the data do not show it below 0.17.
+Harness measurement [numerical; T = 128, common random numbers; width 64 with 3 seeds, width 256 with 2 seeds and
+the token-reader class only; classes Q0 = block 0's `wq`/`wk`/`wv`, M0 = block 0's `w1`/`w3`, E = embedding; the
+other classes were not run, so sum_g (H1)_g = c is unchecked]. A run's final loss scatters by 0.007-0.021 nats about
+a smooth lr curve and common random numbers do not remove it, so corner step ½ is noise-dominated
+((H1)_Q0 = +0.056 ± 0.027, 3 seeds 0.017, 0.043, 0.106) and the rows below use step 1 (stencil bias >= 25%, §2.5).
+c is from a quadratic fit of the shared curve over ±1 octave: 0.079 ± 0.038 at width 64, 0.158 ± 0.014 at 256.
+  class  width  (H1)_g nats/oct^2   w_g = mean (H1)_g / mean c   own slope          own curvature
+  Q0     64     +0.022 ± 0.012      +0.28 ± 0.19                 +0.010 ± 0.005     +0.041 ± 0.012
+  Q0     256    +0.030 ± 0.010      +0.19 (per seed 0.21 ± 0.07)  -                  -
+  M0     64     -0.024 ± 0.010      -0.30 ± 0.27                 -0.050 ± 0.003     +0.005 ± 0.053
+  E      64     -0.005 ± 0.003      -0.065 ± 0.016               -0.0035 ± 0.0008   -0.020 ± 0.024
+Readings. (H1)_Q0 is positive at both widths: +0.025 ± 0.008 pooled over the five seed-width cells (3σ). w_Q0 is
+0.2-0.3 as a point estimate and not resolved on its own at width 64; the data put it neither below nor above 0.17,
+and do not resolve a change with width. So w_Q0 stays undetermined at the demo shape, with a CPU-shape estimate
+of the size at which this channel is not negligible. Negative row sums occur in the shipped path ((H1)_M0 at 2.5σ,
+(H1)_E at 2σ), as T2.3 allows. M0 sits below its own optimum at lr 2^-8 (own slope 16σ). The aligned-gain share
+(sum_t -<grad_g, Δθ_g>) is 0.017 for Q0, 0.039 for M0, 0.005 for E at width 64: positive by construction and an
+order of magnitude below |w_g|, so it is not a stand-in for the weight (T2.6 in the shipped path).
 
 2.5 The measurement that decides it
 Four corner runs per seed at one width, L(s_0 ± a, θ_g ± b): (H1)_g = [L_++ - L_+- - L_-+ + L_--]/(4ab); c from a
@@ -490,5 +504,6 @@ O6 A test that separates exponent error from finite size for token-input reads.
   S1/, REF_S1/      token readers: report, rate bound, two-part law checks against the probe; referee
   S2/, REF_S2/      group weight: identity, impossibility pair, toys, demo table; referee
   S3/, S3v2/, REF_S3/, REF_S3v2/   test design: first version, revision, both referee reports, simulations
-  NUM/              harness per-class lr sensitivities
+  NUM/              harness per-class lr sensitivities (`A.jsonl`, `analyzeA.out`) and block-0 input statistics in
+                    training (`C.jsonl`, `C_table.out`); `DETAILS.md` is the write-up
 Each directory's `HANDBACK.md` is that part's report; referee reports override author reports where they differ.

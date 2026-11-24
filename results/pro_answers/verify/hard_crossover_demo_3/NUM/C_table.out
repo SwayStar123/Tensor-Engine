@@ -1,0 +1,12 @@
+64 0 loss 11.471 | wq s 0.0075 Px 135.6 | w1 s 0.0098 Px 137.3 | wq 114/107 wk 104/97 wv 93/83 w1 123/103 | emb mshare 0.0077 offdiag*n 0.9701 rownorm 7.918
+64 8 loss 8.541 | wq s 0.0078 Px 135.0 | w1 s 0.1590 Px 27.6 | wq 44/37 wk 48/40 wv 59/46 w1 20/11 | emb mshare 0.0079 offdiag*n 0.9698 rownorm 7.896
+64 16 loss 8.142 | wq s 0.0079 Px 134.4 | w1 s 0.1658 Px 23.3 | wq 126/134 wk 66/49 wv 62/56 w1 18/13 | emb mshare 0.0079 offdiag*n 0.9701 rownorm 7.873
+64 32 loss 7.963 | wq s 0.0078 Px 134.3 | w1 s 0.0269 Px 71.8 | wq 250/215 wk 111/100 wv 72/75 w1 50/36 | emb mshare 0.0080 offdiag*n 0.9725 rownorm 7.832
+64 64 loss 7.637 | wq s 0.0079 Px 134.0 | w1 s 0.0103 Px 137.5 | wq 211/205 wk 145/134 wv 97/95 w1 124/131 | emb mshare 0.0081 offdiag*n 0.9770 rownorm 7.770
+64 128 loss 7.180 | wq s 0.0079 Px 133.9 | w1 s 0.0108 Px 138.6 | wq 205/185 wk 156/157 wv 85/85 w1 116/118 | emb mshare 0.0081 offdiag*n 0.9783 rownorm 7.722
+256 0 loss 10.968 | wq s 0.0079 Px 133.1 | w1 s 0.0082 Px 135.1 | wq 129/121 wk 105/96 wv 78/70 w1 121/106 | emb mshare 0.0077 offdiag*n 0.9544 rownorm 16.074
+256 8 loss 8.460 | wq s 0.0082 Px 133.0 | w1 s 0.0971 Px 57.4 | wq 95/80 wk 76/64 wv 54/52 w1 31/20 | emb mshare 0.0080 offdiag*n 0.9536 rownorm 16.028
+256 16 loss 8.045 | wq s 0.0083 Px 133.0 | w1 s 0.0966 Px 56.6 | wq 115/110 wk 83/72 wv 71/63 w1 19/11 | emb mshare 0.0081 offdiag*n 0.9547 rownorm 15.980
+256 32 loss 7.815 | wq s 0.0081 Px 133.1 | w1 s 0.0197 Px 118.4 | wq 320/324 wk 116/105 wv 101/89 w1 100/81 | emb mshare 0.0080 offdiag*n 0.9573 rownorm 15.895
+256 64 loss 7.582 | wq s 0.0079 Px 133.4 | w1 s 0.0114 Px 132.2 | wq 432/414 wk 143/128 wv 82/77 w1 263/298 | emb mshare 0.0079 offdiag*n 0.9578 rownorm 15.759
+256 128 loss 7.089 | wq s 0.0079 Px 133.6 | w1 s 0.0086 Px 134.1 | wq 435/430 wk 136/125 wv 89/83 w1 243/270 | emb mshare 0.0079 offdiag*n 0.9579 rownorm 15.657

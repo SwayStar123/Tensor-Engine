@@ -1,0 +1,55 @@
+
+== ema width 64 seeds [1, 2, 3]
+h=0.5 kappa d2L/d(log2 eta)^2: +0.0832 ± 0.1901 (n=3) {1: 0.2453, 2: 0.3, 3: -0.2957}
+h=0.5 dL/dlog2 eta (shared): -0.0284 ± 0.0155 (n=3)
+h=1.0 kappa d2L/d(log2 eta)^2: +0.0717 ± 0.0563 (n=3) {1: 0.1177, 2: 0.1377, 3: -0.0404}
+h=1.0 dL/dlog2 eta (shared): -0.0345 ± 0.0045 (n=3)
+  seed 1: quadratic fit over e in [-1.0, -0.75, -0.5, -0.25, 0.0, 0.25, 0.5, 0.75, 1.0]: kappa +0.0964 slope -0.0288 resid sd 0.0097
+  seed 2: quadratic fit over e in [-1.0, -0.75, -0.5, -0.25, 0.0, 0.25, 0.5, 0.75, 1.0]: kappa +0.1346 slope -0.0190 resid sd 0.0201
+  seed 3: quadratic fit over e in [-1.0, -0.75, -0.5, -0.25, 0.0, 0.25, 0.5, 1.0]: kappa +0.0068 slope -0.0432 resid sd 0.0207
+kappa from quadratic fit: +0.0793 ± 0.0379 (n=3)
+Q0  h=0.5: r_c +0.0555 ± 0.0266 (n=3) | mean r/mean kappa_fit +0.701 | w_c (fit) jackknife s.e. 0.583 | w_c=mean r/mean kappa +0.667 | per-seed r/kappa -0.0489 ± 0.1570 (n=3) | g_c — | d2_c — | raw r per seed [0.0169, 0.0433, 0.1064]
+Q0  h=1.0: r_c +0.0223 ± 0.0124 (n=3) | mean r/mean kappa_fit +0.281 | w_c (fit) jackknife s.e. 0.186 | PSD bound sqrt(d2_c/kappa_fit) 0.720 | w_c=mean r/mean kappa +0.311 | per-seed r/kappa +0.1472 ± 0.1341 (n=3) | g_c +0.0101 ± 0.0050 (n=3) | d2_c +0.0411 ± 0.0124 (n=3) | raw r per seed [0.0455, 0.0183, 0.0031]
+M0  h=1.0: r_c -0.0238 ± 0.0095 (n=3) | mean r/mean kappa_fit -0.301 | w_c (fit) jackknife s.e. 0.272 | PSD bound sqrt(d2_c/kappa_fit) 0.256 | w_c=mean r/mean kappa -0.332 | per-seed r/kappa +0.2658 ± 0.3867 (n=3) | g_c -0.0498 ± 0.0031 (n=3) | d2_c +0.0052 ± 0.0525 (n=3) | raw r per seed [-0.02, -0.0096, -0.0419]
+E   h=1.0: r_c -0.0051 ± 0.0026 (n=3) | mean r/mean kappa_fit -0.065 | w_c (fit) jackknife s.e. 0.016 | PSD bound sqrt(d2_c/kappa_fit) 0.000 | w_c=mean r/mean kappa -0.071 | per-seed r/kappa -0.0274 ± 0.0290 (n=3) | g_c -0.0035 ± 0.0008 (n=3) | d2_c -0.0199 ± 0.0240 (n=3) | raw r per seed [-0.0042, -0.01, -0.0011]
+
+== ema width 256 seeds [1, 2]
+h=0.5 kappa d2L/d(log2 eta)^2: +0.1400 ± 0.0396 (n=2) {1: 0.1796, 2: 0.1004}
+h=0.5 dL/dlog2 eta (shared): +0.0261 ± 0.0257 (n=2)
+h=1.0 kappa d2L/d(log2 eta)^2: +0.1436 ± 0.0003 (n=2) {1: 0.1433, 2: 0.144}
+h=1.0 dL/dlog2 eta (shared): +0.0269 ± 0.0204 (n=2)
+  seed 1: quadratic fit over e in [-1.0, -0.75, -0.5, -0.25, 0.0, 0.25, 0.5, 1.0]: kappa +0.1438 slope -0.0037 resid sd 0.0147
+  seed 2: quadratic fit over e in [-1.0, -0.75, -0.5, -0.25, 0.0, 0.25, 0.5, 1.0]: kappa +0.1723 slope +0.0417 resid sd 0.0177
+kappa from quadratic fit: +0.1580 ± 0.0143 (n=2)
+Q0  h=1.0: r_c +0.0301 ± 0.0104 (n=2) | mean r/mean kappa_fit +0.191 | w_c=mean r/mean kappa +0.210 | per-seed r/kappa +0.2099 ± 0.0732 (n=2) | g_c — | d2_c — | raw r per seed [0.0406, 0.0197]
+
+== raw width 64 seeds [1, 2, 3]
+h=0.5 kappa d2L/d(log2 eta)^2: +0.0873 ± 0.1797 (n=3) {1: 0.2363, 2: 0.2959, 3: -0.2704}
+h=0.5 dL/dlog2 eta (shared): -0.0300 ± 0.0149 (n=3)
+h=1.0 kappa d2L/d(log2 eta)^2: +0.0710 ± 0.0544 (n=3) {1: 0.1159, 2: 0.1345, 3: -0.0373}
+h=1.0 dL/dlog2 eta (shared): -0.0344 ± 0.0037 (n=3)
+  seed 1: quadratic fit over e in [-1.0, -0.75, -0.5, -0.25, 0.0, 0.25, 0.5, 0.75, 1.0]: kappa +0.0946 slope -0.0275 resid sd 0.0093
+  seed 2: quadratic fit over e in [-1.0, -0.75, -0.5, -0.25, 0.0, 0.25, 0.5, 0.75, 1.0]: kappa +0.1289 slope -0.0216 resid sd 0.0196
+  seed 3: quadratic fit over e in [-1.0, -0.75, -0.5, -0.25, 0.0, 0.25, 0.5, 1.0]: kappa +0.0076 slope -0.0422 resid sd 0.0204
+kappa from quadratic fit: +0.0771 ± 0.0361 (n=3)
+Q0  h=0.5: r_c +0.0544 ± 0.0272 (n=3) | mean r/mean kappa_fit +0.706 | w_c (fit) jackknife s.e. 0.577 | w_c=mean r/mean kappa +0.623 | per-seed r/kappa -0.0606 ± 0.1667 (n=3) | g_c — | d2_c — | raw r per seed [0.0117, 0.0464, 0.105]
+Q0  h=1.0: r_c +0.0224 ± 0.0112 (n=3) | mean r/mean kappa_fit +0.291 | w_c (fit) jackknife s.e. 0.171 | PSD bound sqrt(d2_c/kappa_fit) 0.749 | w_c=mean r/mean kappa +0.316 | per-seed r/kappa +0.1302 ± 0.1444 (n=3) | g_c +0.0100 ± 0.0048 (n=3) | d2_c +0.0432 ± 0.0154 (n=3) | raw r per seed [0.0432, 0.0194, 0.0047]
+M0  h=1.0: r_c -0.0223 ± 0.0096 (n=3) | mean r/mean kappa_fit -0.289 | w_c (fit) jackknife s.e. 0.269 | PSD bound sqrt(d2_c/kappa_fit) 0.304 | w_c=mean r/mean kappa -0.314 | per-seed r/kappa +0.2810 ± 0.3951 (n=3) | g_c -0.0500 ± 0.0036 (n=3) | d2_c +0.0071 ± 0.0510 (n=3) | raw r per seed [-0.0201, -0.007, -0.0398]
+E   h=1.0: r_c -0.0051 ± 0.0028 (n=3) | mean r/mean kappa_fit -0.066 | w_c (fit) jackknife s.e. 0.005 | PSD bound sqrt(d2_c/kappa_fit) 0.000 | w_c=mean r/mean kappa -0.072 | per-seed r/kappa -0.0455 ± 0.0173 (n=3) | g_c -0.0033 ± 0.0011 (n=3) | d2_c -0.0187 ± 0.0231 (n=3) | raw r per seed [-0.0067, -0.009, 0.0004]
+
+== raw width 256 seeds [1, 2]
+h=0.5 kappa d2L/d(log2 eta)^2: +0.1178 ± 0.0341 (n=2) {1: 0.1518, 2: 0.0837}
+h=0.5 dL/dlog2 eta (shared): +0.0237 ± 0.0250 (n=2)
+h=1.0 kappa d2L/d(log2 eta)^2: +0.1441 ± 0.0009 (n=2) {1: 0.1432, 2: 0.145}
+h=1.0 dL/dlog2 eta (shared): +0.0289 ± 0.0193 (n=2)
+  seed 1: quadratic fit over e in [-1.0, -0.75, -0.5, -0.25, 0.0, 0.25, 0.5, 1.0]: kappa +0.1473 slope -0.0019 resid sd 0.0154
+  seed 2: quadratic fit over e in [-1.0, -0.75, -0.5, -0.25, 0.0, 0.25, 0.5, 1.0]: kappa +0.1756 slope +0.0416 resid sd 0.0189
+kappa from quadratic fit: +0.1614 ± 0.0142 (n=2)
+Q0  h=1.0: r_c +0.0292 ± 0.0110 (n=2) | mean r/mean kappa_fit +0.181 | w_c=mean r/mean kappa +0.203 | per-seed r/kappa +0.2034 ± 0.0778 (n=2) | g_c — | d2_c — | raw r per seed [0.0403, 0.0182]
+
+== aligned gain shares (centre runs)
+64 1 total 27.717 {'E': 0.0046, 'Q0': 0.0162, 'M0': 0.0363, 'R': 0.2704, 'H': 0.6673, 'G': 0.0052}
+64 2 total 26.960 {'E': 0.005, 'Q0': 0.0156, 'M0': 0.0407, 'R': 0.2632, 'H': 0.6709, 'G': 0.0046}
+64 3 total 29.633 {'E': 0.0044, 'Q0': 0.0198, 'M0': 0.0388, 'R': 0.3102, 'H': 0.6215, 'G': 0.0051}
+256 1 total 29.856 {'E': 0.0061, 'Q0': 0.0332, 'M0': 0.0533, 'R': 0.2962, 'H': 0.6079, 'G': 0.0033}
+256 2 total 33.991 {'E': 0.0057, 'Q0': 0.0769, 'M0': 0.0789, 'R': 0.3083, 'H': 0.5271, 'G': 0.0031}

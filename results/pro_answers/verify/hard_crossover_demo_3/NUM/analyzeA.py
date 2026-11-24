@@ -83,7 +83,19 @@ for k in ("ema", "raw"):
                     rbar = np.mean(rc) if rc else np.nan
                     kbar = np.mean(list(kaps[h].values())) if kaps[h] else np.nan
                     kf = np.mean(list(kfit.values())) if kfit else np.nan
-                    print(f"{c:3s} h={h}: r_c {ms(rc)} | mean r/mean kappa_fit {rbar / kf:+.3f} | w_c=mean r/mean kappa {rbar / kbar:+.3f} | per-seed r/kappa {ms(wc)}"
+                    rs = [s for s in seeds if None not in [get(k, w, s, sg * h, c, sa * h) for sg in (1, -1) for sa in (1, -1)]
+                          and s in kfit]
+                    jk = ""
+                    if len(rs) >= 3:
+                        rv = {s: v for s, v in zip(rs, rc)} if len(rs) == len(rc) else None
+                        if rv:
+                            loo = np.array([np.mean([rv[t] for t in rs if t != u]) / np.mean([kfit[t] for t in rs if t != u])
+                                            for u in rs])
+                            jse = np.sqrt((len(rs) - 1) / len(rs) * ((loo - loo.mean()) ** 2).sum())
+                            jk = f" | w_c (fit) jackknife s.e. {jse:.3f}"
+                    if dc and kfit:
+                        jk += f" | PSD bound sqrt(d2_c/kappa_fit) {np.sqrt(max(np.mean(dc), 0) / kf):.3f}"
+                    print(f"{c:3s} h={h}: r_c {ms(rc)} | mean r/mean kappa_fit {rbar / kf:+.3f}{jk} | w_c=mean r/mean kappa {rbar / kbar:+.3f} | per-seed r/kappa {ms(wc)}"
                           f" | g_c {ms(gc)} | d2_c {ms(dc)} | raw r per seed {[round(x, 4) for x in rc]}")
         full = [s for s in seeds if complete[s] and s in kap]
         if full:
