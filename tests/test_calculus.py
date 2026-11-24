@@ -7,7 +7,7 @@ import pytest
 from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.torch_optim import DEFAULT_EPS
 from tensor_engine import Mono, derive_for, parameterize
-from tensor_engine.assumptions import (ATTAINED_STEP_MAGNITUDE, BACKWARD_ALIGNMENT, ExactRank,
+from tensor_engine.assumptions import (ATTAINED_STEP_MAGNITUDE, BACKWARD_ALIGNMENT, ExactRank, beside,
                                        CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, RANDOM_BACKWARD_INDEPENDENCE,
                                        TRAINED_RANDOM_BACKWARD_INDEPENDENCE,
                                        READOUT_COHERENCE, SUMMED_BACKWARD_NONCANCELLATION, TESTED_USE_NONCANCELLATION,
@@ -449,20 +449,23 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
         return tuple(s for s in d.stated if s not in primitive | capture | crossover and s.name not in desiderata
                      and not s.name.startswith((BROADCAST_MEAN_PREFIX, READOUT_COHERENCE)))
 
-    assert transforms(MUON) == (*orthogonal, POST_FILTER_NORMALISATION_MEMORY, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,
-                                ATTAINED_STEP_MAGNITUDE)
+    # each checked statement is reported with its remainder beside it (`assumptions.beside`)
+    assert transforms(MUON) == beside((*orthogonal, POST_FILTER_NORMALISATION_MEMORY,
+                                       CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ATTAINED_STEP_MAGNITUDE))
     # on the sphere the retraction leaves Muon's row space: its capture is the uncertified one; its normalised step's
     # lr reads the full rank, which the mlp's undeclared counts leave stated
-    assert transforms(Sphere(MUON, edge=ADAM)) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ATTAINED_STEP_MAGNITUDE,
-                                                   POST_FILTER_NORMALISATION_MEMORY, FLAT_SPECTRUM,
-                                                   orthogonal[1], UNCERTIFIED_INPUT_CAPTURE, FULL_RANK_GRADIENT)
-    assert transforms(ADAM) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ATTAINED_STEP_MAGNITUDE)
-    assert transforms(LION) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ATTAINED_STEP_MAGNITUDE,
-                                  POST_FILTER_NORMALISATION_MEMORY)
-    assert transforms(Chain(Kronecker())) == (FULL_RANK_GRADIENT, SPECTRUM_SIZED_EPS, EIGENBASIS_DIAGONAL_GRADIENT,
-                                              ATTAINED_STEP_MAGNITUDE, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE)
-    assert transforms(Chain(Kronecker(rank="one"))) == (RANK_ONE_GRADIENT, EIGENBASIS_DIAGONAL_GRADIENT,
-                                                        ATTAINED_STEP_MAGNITUDE, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE)
+    assert transforms(Sphere(MUON, edge=ADAM)) == beside((
+        CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ATTAINED_STEP_MAGNITUDE, POST_FILTER_NORMALISATION_MEMORY,
+        FLAT_SPECTRUM, orthogonal[1], UNCERTIFIED_INPUT_CAPTURE, FULL_RANK_GRADIENT))
+    assert transforms(ADAM) == beside((CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ATTAINED_STEP_MAGNITUDE))
+    assert transforms(LION) == beside((CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ATTAINED_STEP_MAGNITUDE,
+                                       POST_FILTER_NORMALISATION_MEMORY))
+    assert transforms(Chain(Kronecker())) == beside((FULL_RANK_GRADIENT, SPECTRUM_SIZED_EPS,
+                                                     EIGENBASIS_DIAGONAL_GRADIENT, ATTAINED_STEP_MAGNITUDE,
+                                                     CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE))
+    assert transforms(Chain(Kronecker(rank="one"))) == beside((RANK_ONE_GRADIENT, EIGENBASIS_DIAGONAL_GRADIENT,
+                                                               ATTAINED_STEP_MAGNITUDE,
+                                                               CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE))
     assert FACTORED_SECOND_MOMENT in transforms(ADAFACTOR)
 
 

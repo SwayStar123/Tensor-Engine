@@ -75,7 +75,7 @@ def test_models_are_the_grid_and_rank_labels():
 def test_rests_on_raises_on_a_conflicting_duplicate_name():
     d, rules_list = derived("attn_plain", "adam")
     first = d.stated[0]
-    clash = replace(d, stated=(*d.stated, replace(first, check="conformance")))
+    clash = replace(d, stated=(*d.stated, replace(first, check="conformance", unverifiable=None)))
     with pytest.raises(ValueError, match="named"):
         reach.rests_on(clash, rules_list)
 
@@ -132,8 +132,10 @@ LAW = DataLaw(tokens=(0.5, 0.5), targets=(0.25, 0.75))
 MODEL = "grid:attn_plain / adam / default"
 
 
-@pytest.mark.parametrize("evidence", [{"references": ("does_not_exist",)}, {"check": "does_not_exist"},
-                                      {"references": (next(iter(CLAIMS)),)}, {"check": "conformance"}])
+@pytest.mark.parametrize("evidence", [{"references": ("does_not_exist",)},
+                                      {"check": "does_not_exist", "unverifiable": None},
+                                      {"references": (next(iter(CLAIMS)),)},
+                                      {"check": "conformance", "unverifiable": None}])
 def test_evidence_that_does_not_discharge_the_assumption_raises(evidence):
     d, rules_list = derived("attn_plain", "adam")
     moved, moved_rules = _move(d, rules_list, _first_stated(d), lambda s: replace(s, **evidence))
@@ -174,7 +176,7 @@ def test_a_checkable_assumption_counts_checked_only_where_its_check_ran_and_conf
     d, rules_list = derived("attn_plain", "adam")
     before = reach.assess(d, rules_list, MODEL, {})
     target = _first_stated(d)
-    moved, moved_rules = _move(d, rules_list, target, lambda s: replace(s, check="stub_check"))
+    moved, moved_rules = _move(d, rules_list, target, lambda s: replace(s, check="stub_check", unverifiable=None))
     for result, status, removed in ((validate.CheckReading({"op": (0.5,)}, {}), "refuted", 0),
                                     (validate.CheckReading({}, {"op": "not executed"}), "unmeasured", 0),
                                     (validate.CheckReading({"op": ()}, {}), "unmeasured", 0),
@@ -211,7 +213,7 @@ def test_a_check_run_is_built_only_by_running_the_check(monkeypatch):
     d, rules_list = derived("attn_plain", "adam")
     target = _first_stated(d)
     _stub_check(monkeypatch, target, validate.CheckReading({"op": (0.5,)}, {}))
-    moved, moved_rules = _move(d, rules_list, target, lambda s: replace(s, check="stub_check"))
+    moved, moved_rules = _move(d, rules_list, target, lambda s: replace(s, check="stub_check", unverifiable=None))
     for forged in (reach.CheckRun("stub_check", MODEL, CONFIRMED),
                    replace(reach.run_check("stub_check", MODEL, None), verdict=CONFIRMED)):
         with pytest.raises(ValueError, match="not built by"):
@@ -222,7 +224,7 @@ def test_a_check_run_subclass_carrying_the_token_is_refused(monkeypatch):
     d, rules_list = derived("attn_plain", "adam")
     target = _first_stated(d)
     _stub_check(monkeypatch, target, CONFIRMED)
-    moved, moved_rules = _move(d, rules_list, target, lambda s: replace(s, check="stub_check"))
+    moved, moved_rules = _move(d, rules_list, target, lambda s: replace(s, check="stub_check", unverifiable=None))
 
     class Sub(reach.CheckRun):
         token = reach._RAN
@@ -305,7 +307,8 @@ def test_a_supplied_input_cannot_decide_an_assumption_it_does_not_declare(assump
 def test_a_premise_of_a_claims_reading_is_not_irreducible_even_if_declared(monkeypatch):
     monkeypatch.setattr(DataLaw, "declares", {**DataLaw.declares, NORM_EPS_DOMINANCE.name: ("tokens", "targets")})
     with pytest.raises(ValueError, match="premise"):
-        supplied(LAW, replace(NORM_EPS_DOMINANCE, check="")).rung      # its check aside: one kind of evidence
+        # its check swapped for a label: one kind of evidence
+        supplied(LAW, replace(NORM_EPS_DOMINANCE, check="", unverifiable="unsampled")).rung
 
 
 def test_prose_does_not_make_an_assumption_irreducible():
