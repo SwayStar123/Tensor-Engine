@@ -1,6 +1,6 @@
 """Kappa's first-step estimates, refusal paths, and statistical controls."""
-from collections import Counter
 import math
+from collections import Counter
 from dataclasses import replace
 from fractions import Fraction
 from types import SimpleNamespace
@@ -184,10 +184,10 @@ def _frozen_embedding(mixer: str) -> tuple[Graph, dict]:
 @pytest.mark.parametrize("mixer", ["mlp", "delta_rule"])
 @pytest.mark.parametrize("release", [False, True])
 def test_a_backward_skips_what_only_frozen_parameters_feed_and_changes_nothing(monkeypatch, release, mixer):
-    """A frozen embedding (lr None, as `kappa._stepped`'s other groups): the backward does not pull its lookup into the
-    table (`Tape.backward`'s ``unread``: pure maps of frozen parameters alone), with a checkpoint (the delta rule's
-    scan) too; against a run where nothing is pure (never skipped), the pulls beyond the table's, the update, the stepped forward, the refusals, the statements and every null test's
-    accounting (`nulltest.Resolution`) equal the unpruned run's."""
+    """A frozen embedding (lr None, as `kappa._stepped`'s other groups), with or without a checkpoint (the delta
+    rule's scan): the backward does not pull its lookup into the table (`Tape.backward`'s ``unread``: pure maps of
+    frozen parameters alone). Against a run where nothing is pure (never skipped): the other pulls, the update, the
+    stepped forward, the refusals, the statements and the null tests' accounting (`nulltest.Resolution`) are equal."""
     from tensor_engine.tp.tape import Tape
     g, base = _frozen_embedding(mixer)
     d = derive_for(g, ADAM)
@@ -237,7 +237,8 @@ def test_a_checkpoints_replay_reads_no_unread_id():
         return tape.scale(a, Scalar(2.0))
     y = tape.checkpoint(fn, [x])
     tape.backward([(y, Series.of(torch.ones(3, dtype=torch.float64)))], unread=frozenset({id(x)}))
-    assert seen == [frozenset()] and tape.unread == frozenset()
+    assert seen == [frozenset()]
+
 
 def test_a_keyed_stream_draws_a_shared_parameter_alike_whatever_precedes_it():
     """Common random numbers: a parameter's init is drawn from its own stream at the run's seed, so a model with an

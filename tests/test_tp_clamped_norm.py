@@ -70,10 +70,11 @@ def test_a_zero_eps_clamp_on_untracked_noise_refuses():
 def test_a_clamp_on_a_gaussian_products_noise_passes_the_finite_width_step_check():
     """The clamp's input through a matrix whose two sides grow: after Adam's step its branch reads the Z-dot regression
     and the update's sampled moments (stated, not refused). Each row's change ||q_1 - q_0|| (q is unit-norm, so its RMS
-    rows are vacuous) passes a sanity check against the width-32 network: the largest KS distance between the limit's
-    rows (4 seeds, 128 particles) and the network's (4 seeds disjoint from them, equal seeds share init draws; 128 heads)
-    is within the largest among each side's own seeds at those sizes, and a 25% larger step's smallest exceeds it (the
-    detector fires). No row crosses eps here (the step grows every row): the premise's jump terms are not exercised."""
+    rows are vacuous) passes a sanity check against the width-32 network: the largest KS distance between the
+    limit's rows (4 seeds, 128 particles) and the network's (4 seeds disjoint from them, equal seeds share init draws;
+    128 heads) is within the largest among each side's own seeds at those sizes, and a 25% larger step's smallest
+    exceeds it (the detector fires). No row crosses eps here (the step grows every row): the premise's jump terms are
+    not exercised."""
     lr = 0.02
     g = Graph()
     heads, dk, hv = g.dim("heads", width=1), g.dim("dk"), g.dim("hv", width=1)

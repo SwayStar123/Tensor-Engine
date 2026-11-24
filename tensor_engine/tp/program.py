@@ -1179,7 +1179,7 @@ class LimitModel:
         kept = set() if release else {id(v) for v in self.values.values()}
         unread = {id(p) for key, p in self.params.items() if isinstance(p, Node) and id(p) not in kept
                   and self.hyper[key.rsplit("__", 1)[0]].transform is None}
-        for entry in self.tape.entries:
+        for entry in self.tape.entries:         # recorded in forward order: inputs before their consumers
             if entry.pure and id(entry.out) not in kept and all(x is None or id(x) in unread for x in entry.inputs):
                 unread.add(id(entry.out))
         self.tape.backward(seeds, release, frozenset(unread))

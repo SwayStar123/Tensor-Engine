@@ -496,7 +496,7 @@ class _Entry:
     reads: bool | str = True    # vjp reads the inputs' values (a linear map's does not; "others": a bilinear's, only the
                                 # other operand's for each input)
     closes: frozenset = frozenset()     # the refusals of the data its vjp closes over (a selection's mask)
-    pure: bool = False          # vjp only pulls: no null test (`nulltest.Resolution`'s budget), no other effect
+    pure: bool = False          # vjp only pulls: no null test (`nulltest.Resolution`), no other effect
 
 
 def _scale(g: Series) -> float:
@@ -584,7 +584,8 @@ class Tape:
         self.dropped = set()
         self.pending.clear()
 
-    def backward(self, seeds: list[tuple[Node, Series]], release: bool = False, unread: frozenset = frozenset()) -> None:
+    def backward(self, seeds: list[tuple[Node, Series]], release: bool = False,
+                 unread: frozenset = frozenset()) -> None:
         """Seed each node with its cotangent (it reads the refusals the caller put in its ``grad_refused``) and pull
         back: an input's cotangent reads its consumer's, the data the VJP closes over, the refusals raised while pulling
         and the inputs' values the VJP reads (`_Entry.reads`); an exactly zero cotangent reading a refusal passes it on.

@@ -184,5 +184,7 @@ def test_the_gdn_mixer_with_f_normalize_has_the_unclamped_limit_rows():
     (`CLAMP_BRANCH_PARTICLES`), so nothing is refused."""
     rows = limit(derive_for(mixer(False, clamp=True), ADAM), ADAM)
     assert [r for r in rows if r.kind == "refused"] == []
-    assert [(r.quantity, r.name, r.step, r.kind, r.engine, r.tp) for r in rows if r.quantity != "limit"] == \
-        [(r.quantity, r.name, r.step, r.kind, r.engine, r.tp) for r in engine_rows(False, ADAM) if r.quantity != "limit"]
+    def row(r):
+        return r.quantity, r.name, r.step, r.kind, r.engine, r.tp
+    assert [row(r) for r in rows if r.quantity != "limit"] == \
+        [row(r) for r in engine_rows(False, ADAM) if r.quantity != "limit"]
