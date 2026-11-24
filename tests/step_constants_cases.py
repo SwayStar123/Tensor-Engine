@@ -1408,9 +1408,10 @@ def test_merged_radial_gradients_stay_exactly_radial():
     (1.0, the sentinel `radial == 1.0` branches read) merge to exactly 1.0."""
     from tensor_engine.step_constants import Stat, _total
 
-    parts = [Stat(r) for r in (0.92, 2.29, 1.89)]
+    parts = [Stat(r, oblique=True) for r in (0.92, 2.29, 1.89)]
     assert sum(p.rms ** 2 / sum(q.rms ** 2 for q in parts) for p in parts) != 1.0
-    assert _total(parts).radial == 1.0 and not _total(parts).oblique
+    merged = _total(parts)
+    assert merged.radial == 1.0 and not merged.oblique      # an oblique flag means nothing on a radial gradient
 
 
 def test_merged_gradients_preserve_and_validate_the_position_extent():
