@@ -1,0 +1,194 @@
+{
+ "cells": [
+  {
+   "id": "stages.1.*.dwconv.weight:init_std:width",
+   "claimed": "-1/2",
+   "verdict": "FALSIFIED",
+   "supported": "0",
+   "measured": "relative output change per step +0.494+-0.004 (init), +0.239+-0.012 (trained); with init 0: +0.004+-0.003",
+   "confidence": "high",
+   "why": "The dwconv feeds a LayerNorm, so only lr relative to init matters; shrinking init as n^-1/2 while lr stays at 0 makes its effect on the LN output grow as sqrt(n) (+0.48), and it also inflates the stage-1 pwconv updates downstream. The supported family is (init a, lr a, wd -a) with a = 0, matching stages 0 and 2.",
+   "control": true
+  },
+  {
+   "id": "stages.1.*.pwconv1.bias:lr:width",
+   "claimed": "1/2",
+   "verdict": "FALSIFIED",
+   "supported": "0",
+   "measured": "+0.500+-0.000 (claim) vs 0.000 (lr exponent 0)",
+   "confidence": "high",
+   "why": "A Lion bias step moves every pre-activation by exactly lr, whatever the width. Any positive exponent makes the pre-activation change grow with n, which breaks stability.",
+   "control": true
+  },
+  {
+   "id": "stages.1.*.pwconv2.bias:wd:width",
+   "claimed": "-1/2",
+   "verdict": "FALSIFIED",
+   "supported": "0",
+   "measured": "decay/update ratio -0.497+-0.024 (claim) vs -0.005+-0.024 (wd 0); trained |b| +0.003+-0.024",
+   "confidence": "high",
+   "why": "The trained bias size does not depend on width, so the decay/update ratio is wd*|b| and needs wd exponent 0. With -1/2 the balance between decay and learning shifts as n^-1/2.",
+   "control": true
+  },
+  {
+   "id": "head.weight:init_std:width",
+   "claimed": "-1",
+   "verdict": "HOLDS",
+   "supported": "-1",
+   "measured": "trained logit rms -0.002+-0.012 vs +0.321+-0.013 with init -1/2",
+   "confidence": "high",
+   "why": "Hidden features move by Theta(1) along the head's own init direction, so a 1/sqrt(n) head makes the logits grow as sqrt(n) after training. A 1/n head keeps them flat.",
+   "control": false
+  },
+  {
+   "id": "head.weight:lr:width",
+   "claimed": "-1",
+   "verdict": "HOLDS",
+   "supported": "-1",
+   "measured": "+0.001+-0.039 (trained), -0.001+-0.005 (init)",
+   "confidence": "high",
+   "why": "A sign update of size lr against n aligned Theta(1) inputs moves the logits by lr*n. lr ~ 1/n keeps that flat, while lr 0 would predict slope +1.",
+   "control": false
+  },
+  {
+   "id": "head.weight:wd:width",
+   "claimed": "1",
+   "verdict": "HOLDS",
+   "supported": "1",
+   "measured": "-0.012+-0.026",
+   "confidence": "high",
+   "why": "The decay effect lr*wd*(W x) is Theta(lr*wd) and the update effect is Theta(lr*n). wd ~ n keeps the ratio flat, as measured.",
+   "control": false
+  },
+  {
+   "id": "stages.1.*.pwconv2.weight:lr:width",
+   "claimed": "-1",
+   "verdict": "HOLDS",
+   "supported": "-1",
+   "measured": "-0.097+-0.036 with the stage-1 plants corrected (+0.197+-0.035 as claimed, from the dwconv plant)",
+   "confidence": "medium",
+   "why": "Once the stage-1 dwconv init is corrected, the output change per step is flat and still levelling off, far from the +1/2 or +1 of the alternatives. As written, the slope is inflated by the wrong dwconv init upstream, not by this cell.",
+   "control": false
+  },
+  {
+   "id": "stages.1.*.pwconv2.weight:wd:width",
+   "claimed": "1",
+   "verdict": "HOLDS",
+   "supported": "1",
+   "measured": "+0.012+-0.013 (plants corrected), -0.065+-0.016 (as claimed)",
+   "confidence": "high",
+   "why": "The decay/update ratio on the pwconv2 output is flat, while wd 0 would give slope -1.",
+   "control": false
+  },
+  {
+   "id": "stages.1.*.pwconv1.weight:init_std:width",
+   "claimed": "-1/2",
+   "verdict": "HOLDS",
+   "supported": "-1/2",
+   "measured": "pwconv1 output rms at init -0.005+-0.001",
+   "confidence": "high",
+   "why": "The input is a LayerNorm output with Theta(1) coordinates and fan-in C, so 1/sqrt(n) keeps the pre-activations Theta(1). Init 0 would give +1/2.",
+   "control": false
+  },
+  {
+   "id": "downsample_layers.0.0.weight:lr:width",
+   "claimed": "0",
+   "verdict": "HOLDS",
+   "supported": "0",
+   "measured": "+0.001+-0.001",
+   "confidence": "high",
+   "why": "The stem has a fixed fan-in of 12, so a fixed lr moves its outputs by Theta(1). lr -1 would give slope -1.",
+   "control": false
+  },
+  {
+   "id": "downsample_layers.1.1.weight:init_std:width",
+   "claimed": "-1/2",
+   "verdict": "HOLDS",
+   "supported": "-1/2",
+   "measured": "-0.013+-0.002",
+   "confidence": "high",
+   "why": "The fan-in is 4C with Theta(1) LayerNorm inputs, so the output rms stays flat. Init 0 would give +1/2.",
+   "control": false
+  },
+  {
+   "id": "downsample_layers.1.1.weight:lr:width",
+   "claimed": "-1",
+   "verdict": "HOLDS",
+   "supported": "-1",
+   "measured": "-0.063+-0.008 (flattening, pre-asymptotic)",
+   "confidence": "medium",
+   "why": "The output change per step is nearly flat and levelling off at large n, the batch-rank pre-asymptote. lr -1/2 would give +1/2.",
+   "control": false
+  },
+  {
+   "id": "stages.0.*.dwconv.weight:lr:width",
+   "claimed": "0",
+   "verdict": "HOLDS",
+   "supported": "0",
+   "measured": "-0.014+-0.004 (LN output change)",
+   "confidence": "high",
+   "why": "The depthwise fan-in is a fixed 49 and the init has exponent 0, so the relative output change is width-independent.",
+   "control": false
+  },
+  {
+   "id": "norm.weight:lr:width",
+   "claimed": "0",
+   "verdict": "HOLDS",
+   "supported": "0",
+   "measured": "-0.003+-0.011 (logit change, trained)",
+   "confidence": "high",
+   "why": "A gain step of lr changes the normalized features by Theta(lr), and a 1/n head summing n aligned terms keeps the logit change Theta(1).",
+   "control": false
+  },
+  {
+   "id": "stages.1.*.gamma:lr:depth",
+   "claimed": "-1",
+   "verdict": "HOLDS",
+   "supported": "-1",
+   "measured": "+0.09+-0.06 (all-gamma step -> logits) vs +0.90 (lr 0), +0.55 (lr -1/2)",
+   "confidence": "high",
+   "why": "Each block's gamma step moves the stream by Theta(1/L), so the summed function change stays flat. The alternatives grow with depth.",
+   "control": false
+  },
+  {
+   "id": "stages.1.*.gamma:init_std:depth",
+   "claimed": "-1",
+   "verdict": "HOLDS",
+   "supported": "-1",
+   "measured": "total init stream change -0.499+-0.003 (float64) vs +0.501+-0.003 with init exponent 0",
+   "confidence": "medium",
+   "why": "Each block contributes LAYER_SCALE_INIT/L, so the total init contribution stays bounded, while exponent 0 grows it without bound. With a base of 1e-6 any exponent <= -1 works in practice (a degenerate direction), and -1 is the natural member.",
+   "control": false
+  },
+  {
+   "id": "stages.1.*.gamma:wd:depth",
+   "claimed": "1",
+   "verdict": "HOLDS",
+   "supported": "1",
+   "measured": "-0.001+-0.005 vs -1.001+-0.005 with wd 0 (float64)",
+   "confidence": "high",
+   "why": "The trained gamma scales as 1/L (measured -1.005), so the decay/update ratio wd*|gamma| needs wd ~ L. The float32 result was swamped by rounding and is discarded.",
+   "control": false
+  },
+  {
+   "id": "stages.1.*.pwconv1.weight:lr:depth",
+   "claimed": "0",
+   "verdict": "HOLDS",
+   "supported": "0",
+   "measured": "+0.06+-0.06 (all pwconv1 -> logits); in-block feature change -0.05+-0.03; lr -1 gives -1.37 / -1.11",
+   "confidence": "high",
+   "why": "The 1/L is carried by gamma, so the blocks' weights still change their own features by Theta(1) and the total logit change stays flat. lr ~ 1/L makes the blocks lazy.",
+   "control": false
+  },
+  {
+   "id": "stages.1.*.pwconv2.weight:wd:depth",
+   "claimed": "0",
+   "verdict": "HOLDS",
+   "supported": "0",
+   "measured": "+0.009+-0.021 (float64)",
+   "confidence": "high",
+   "why": "Decay and update both act inside the block before the gamma factor, so their ratio does not depend on L.",
+   "control": false
+  }
+ ]
+}

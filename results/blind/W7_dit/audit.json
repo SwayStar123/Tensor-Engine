@@ -1,0 +1,214 @@
+{
+ "cells": [
+  {
+   "id": "t_embedder.mlp.0.weight:init_std:heads",
+   "claimed": "-1/2",
+   "verdict": "FALSIFIED",
+   "supported": "0",
+   "measured": "t-MLP hidden rms slope -0.450 +- 0.021 (with exponent 0: +0.050 +- 0.021)",
+   "confidence": "high",
+   "why": "Fan-in is the fixed 32 timestep features, so shrinking the init std makes the timestep hidden layer collapse as H^-0.45. The same table says 0 along head_dim, and 0 measures flat on both axes.",
+   "control": true
+  },
+  {
+   "id": "t_embedder.mlp.0.weight:init_std:head_dim",
+   "claimed": "0",
+   "verdict": "HOLDS",
+   "supported": "0",
+   "measured": "+0.050 +- 0.021",
+   "confidence": "high",
+   "why": "The hidden coordinates stay Theta(1), separated from the -1/2 alternative, which gives a slope of -0.45. Input layer with fixed fan-in.",
+   "control": false
+  },
+  {
+   "id": "blocks.*.adaLN_modulation.1.weight:lr:head_dim",
+   "claimed": "-1/2",
+   "verdict": "FALSIFIED",
+   "supported": "-1",
+   "measured": "dgate/step +0.252 +- 0.064 (lr -1: +0.022 +- 0.083); wd decay/update ratio +0.452 +- 0.034 (lr -1: +0.012 +- 0.034)",
+   "confidence": "high",
+   "why": "The input SiLU(c) is Theta(1) with fan-in n = 2h, so Adam needs lr ~ 1/n on either width axis; h^-1/2 makes the per-step gate change grow and breaks the claimed wd balance. Swapping in -1 fixes both and also removes the knock-on drift in the t/y-embedding eps and final-adaLN measurements.",
+   "control": true
+  },
+  {
+   "id": "blocks.*.adaLN_modulation.1.weight:lr:heads",
+   "claimed": "-1",
+   "verdict": "HOLDS",
+   "supported": "-1",
+   "measured": "dgate/step +0.025 +- 0.079",
+   "confidence": "medium",
+   "why": "The per-step gate change is flat in H, while -1/2 would predict a +1/2 slope. Standard hidden-layer muP for Adam.",
+   "control": false
+  },
+  {
+   "id": "blocks.*.adaLN_modulation.1.weight:wd:head_dim",
+   "claimed": "1",
+   "verdict": "HOLDS",
+   "supported": "1 (with lr -1)",
+   "measured": "decay/update ratio +0.012 +- 0.034 with lr -1; +0.452 +- 0.034 with the claimed lr -1/2",
+   "confidence": "medium",
+   "why": "wd = 1 balances decay against the update once the lr is fixed to -1. Paired with the claimed lr -1/2 it fails, but that failure belongs to the lr cell.",
+   "control": false
+  },
+  {
+   "id": "blocks.*.attn.mha.in_proj_bias:wd:heads",
+   "claimed": "-1/2",
+   "verdict": "FALSIFIED",
+   "supported": "0",
+   "measured": "decay/update ratio -0.445 +- 0.038; trained |b| slope +0.058 +- 0.039",
+   "confidence": "high",
+   "why": "The bias trains at lr Theta(1) to a Theta(1) size, so the decay/update ratio is wd*|b| and needs wd exponent 0. With -1/2 the decay vanishes relative to learning as H grows.",
+   "control": true
+  },
+  {
+   "id": "blocks.*.attn.mha.in_proj_bias:lr:heads",
+   "claimed": "0",
+   "verdict": "HOLDS",
+   "supported": "0",
+   "measured": "one-step attention-logit change +0.010 +- 0.042",
+   "confidence": "medium",
+   "why": "The logit change from a bias step is flat in H, while -1 would give a slope of -1. Head size is fixed on this axis, so the bias acts like any hidden bias.",
+   "control": false
+  },
+  {
+   "id": "blocks.*.attn.mha.in_proj_weight:lr:heads",
+   "claimed": "-1",
+   "verdict": "HOLDS",
+   "supported": "-1",
+   "measured": "dlogit +0.016 +- 0.074, dq +0.002 +- 0.042",
+   "confidence": "medium",
+   "why": "The change in q/k/v and in the logits is size-independent in H. Alternatives 0 and -1/2 would give slopes of +1 and +1/2.",
+   "control": false
+  },
+  {
+   "id": "blocks.*.mlp.fc1.weight:lr:depth",
+   "claimed": "0",
+   "verdict": "HOLDS",
+   "supported": "0",
+   "measured": "fc1-output change +0.023 +- 0.019; model-output change -0.814 +- 0.085",
+   "confidence": "high",
+   "why": "fc1 features move Theta(1) per step at every depth (not lazy), while the block's effect on the output falls about as 1/L. The lazy alternative -1 would give a slope of -1 for the fc1 change.",
+   "control": false
+  },
+  {
+   "id": "blocks.*.mlp.fc2.weight:lr:depth",
+   "claimed": "-1",
+   "verdict": "HOLDS",
+   "supported": "-1",
+   "measured": "output change -0.771 +- 0.074 (larger sizes -0.82 +- 0.11); layer change -0.884 +- 0.041",
+   "confidence": "medium",
+   "why": "One block's fc2 step changes the output by about 1/L, ruling out 0 and -1/2. The output slope sits somewhat short of -1 over L = 1..16.",
+   "control": false
+  },
+  {
+   "id": "blocks.*.mlp.fc2.weight:init_std:depth",
+   "claimed": "-1",
+   "verdict": "HOLDS",
+   "supported": "-1",
+   "measured": "per-block stream increment after training -0.754 +- 0.065 (larger sizes -0.923 +- 0.081)",
+   "confidence": "medium",
+   "why": "Once the gates are trained to Theta(1), each block adds about 1/L to the stream, not 1/sqrt(L). The adaLN-Zero gate hides this at step 0, so it is measured after training.",
+   "control": false
+  },
+  {
+   "id": "blocks.*.attn.mha.out_proj.weight:lr:depth",
+   "claimed": "-1",
+   "verdict": "HOLDS",
+   "supported": "-1",
+   "measured": "-0.911 +- 0.088 (larger sizes -1.03 +- 0.13)",
+   "confidence": "medium",
+   "why": "One block's out_proj step changes the output by Theta(1/L). Consistent with depth-muP for 2-layer blocks.",
+   "control": false
+  },
+  {
+   "id": "blocks.*.adaLN_modulation.1.bias:lr:depth",
+   "claimed": "0",
+   "verdict": "HOLDS",
+   "supported": "0",
+   "measured": "dgate slope 0.000; output change -0.842 +- 0.044",
+   "confidence": "high",
+   "why": "The gate moves Theta(1) per step while the branch is O(1/L), so one block's effect is about 1/L. A depth exponent of -1 would make the gates lazy.",
+   "control": false
+  },
+  {
+   "id": "blocks.*.adaLN_modulation.1.weight:eps_init:depth",
+   "claimed": "-1",
+   "verdict": "HOLDS",
+   "supported": "-1",
+   "measured": "-1.022 +- 0.048",
+   "confidence": "high",
+   "why": "Early gradients flow through a branch of size 1/L (out_proj/fc2 inits of 1/L), so sqrt(v) ~ 1/L. The gradient is exactly zero at step 1 because of adaLN-Zero, so this was read at step 5.",
+   "control": false
+  },
+  {
+   "id": "blocks.*.adaLN_modulation.1.weight:eps_trained:depth",
+   "claimed": "-1",
+   "verdict": "HOLDS",
+   "supported": "-1",
+   "measured": "-0.780 +- 0.048 (largest pair 8->16: -0.96)",
+   "confidence": "medium",
+   "why": "Clearly separated from 0 and -1/2, and the slope steepens toward -1 at the larger depths. Some slope is still pre-asymptotic over L <= 16.",
+   "control": false
+  },
+  {
+   "id": "x_embedder.weight:eps_init:head_dim",
+   "claimed": "-1",
+   "verdict": "HOLDS",
+   "supported": "-1",
+   "measured": "-1.012 +- 0.015",
+   "confidence": "high",
+   "why": "The stream gradient comes through a final linear with entries ~ 1/n, so the patch-embedding gradient is ~ 1/n. It is zero at step 1 (adaLN-Zero) and was read at step 5.",
+   "control": false
+  },
+  {
+   "id": "final_layer.linear.weight:eps_trained:heads",
+   "claimed": "0",
+   "verdict": "HOLDS",
+   "supported": "0",
+   "measured": "+0.004 +- 0.011",
+   "confidence": "high",
+   "why": "The gradient is the Theta(1) output error times Theta(1) normalised features, independent of width.",
+   "control": false
+  },
+  {
+   "id": "final_layer.linear.weight:wd:heads",
+   "claimed": "1",
+   "verdict": "HOLDS",
+   "supported": "1",
+   "measured": "decay/update ratio +0.030 +- 0.022",
+   "confidence": "high",
+   "why": "Output-layer lr is 1/n and the trained output is Theta(1), so wd ~ n keeps decay and update balanced.",
+   "control": false
+  },
+  {
+   "id": "final_layer.adaLN_modulation.1.weight:lr:head_dim",
+   "claimed": "-1",
+   "verdict": "HOLDS",
+   "supported": "-1",
+   "measured": "output change -0.020 +- 0.096 with the block adaLN lr fixed (-0.265 +- 0.075 under the full claimed table)",
+   "confidence": "medium",
+   "why": "Size-independent once the block adaLN lr is fixed to -1. The -0.27 drift under the full claimed table is a knock-on of the falsified block cell.",
+   "control": false
+  },
+  {
+   "id": "y_embedder.weight:eps_trained:head_dim",
+   "claimed": "-1",
+   "verdict": "HOLDS",
+   "supported": "-1",
+   "measured": "-1.002 +- 0.024 with the adaLN lr fixed; -0.833 +- 0.027 under the claimed table",
+   "confidence": "medium",
+   "why": "dL/dc ~ 1/n once the modulation lr is correct. Under the claimed table it is skewed by the adaLN-weight lr error.",
+   "control": false
+  },
+  {
+   "id": "x_embedder.bias:wd:head_dim",
+   "claimed": "0",
+   "verdict": "HOLDS",
+   "supported": "0",
+   "measured": "decay/update ratio -0.032 +- 0.030",
+   "confidence": "high",
+   "why": "The bias is Theta(1) with lr Theta(1), so decay and update stay balanced with wd constant.",
+   "control": false
+  }
+ ]
+}

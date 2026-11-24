@@ -1,0 +1,204 @@
+{
+ "cells": [
+  {
+   "id": "y_embedder.weight:init_std:depth",
+   "claimed": "1/2",
+   "verdict": "FALSIFIED",
+   "supported": "0",
+   "measured": "early c rms +0.25+-0.03; one-step dGate +0.19+-0.04 (0 with fix: +0.03, +0.02+-0.04)",
+   "confidence": "high",
+   "why": "c is the class embedding at init and feeds every adaLN linear through SiLU, so sqrt(L) init makes c and all adaLN updates grow as sqrt(L), violating stability and the 1/L-per-block rule. With exponent 0 every depth anomaly I saw disappears, including the eps_init depth slopes of the adaLN weights.",
+   "control": true
+  },
+  {
+   "id": "final_layer.linear.bias:lr:depth",
+   "claimed": "-1/2",
+   "verdict": "FALSIFIED",
+   "supported": "0",
+   "measured": "one-step dOut -0.50+-0.00",
+   "confidence": "high",
+   "why": "One step on the output bias changes the output by exactly its lr and does not involve the blocks, so any depth exponent makes this parameter learn slower or faster than allowed. Every other parameter's one-step output effect is flat in L.",
+   "control": true
+  },
+  {
+   "id": "blocks.*.attn.mha.out_proj.bias:one_minus_beta1:duration",
+   "claimed": "-1/2",
+   "verdict": "FALSIFIED",
+   "supported": "-1",
+   "measured": "toy trajectory sd +0.155+-0.014 (claimed) vs +0.003+-0.002 (-1)",
+   "confidence": "high",
+   "why": "Under the given slow-memory regime the momentum memory in steps must be a fixed fraction of D/B steps, so 1-beta1 goes as B/D like every other parameter in the table. With D^-1/2 the memory fraction shrinks as D^-1/2 and the trajectory over the run changes with D.",
+   "control": true
+  },
+  {
+   "id": "blocks.*.attn.mha.in_proj_weight:lr:width",
+   "claimed": "-5/4",
+   "verdict": "HOLDS",
+   "supported": "-5/4",
+   "measured": "dLogits -0.04+-0.10 (T300), -0.15+-0.05 (T30); alternative -1: +0.37+-0.09",
+   "confidence": "medium",
+   "why": "With the 1/sqrt(head_dim) scale fixed, aligned q.k grows as d unless q and k are scaled down by n^-1/4. The one-step change of the logits is flat under the claim and grows as about n^0.37 under the standard muP alternative.",
+   "control": false
+  },
+  {
+   "id": "blocks.*.attn.mha.in_proj_weight:init_std:width",
+   "claimed": "-3/4",
+   "verdict": "CONVENTION",
+   "supported": "-3/4 (alternative -1/2)",
+   "measured": "q -0.25+-0.01, v -0.25+-0.01 at init; logits under -1/2 alternative grow +0.37",
+   "confidence": "medium",
+   "why": "The fused q/k/v tensor cannot keep both the trained attention logits O(1) and q, k, v Theta(1) at init: -3/4 favours the logits and compensates v through out_proj, -1/2 favours no collapse at init and lets the logits grow as n^1/2. I would pick -3/4.",
+   "control": false
+  },
+  {
+   "id": "blocks.*.attn.mha.out_proj.weight:init_std:width",
+   "claimed": "-1/4",
+   "verdict": "HOLDS",
+   "supported": "-1/4",
+   "measured": "branch output +0.04+-0.03 vs -0.21+-0.03 at -1/2",
+   "confidence": "high",
+   "why": "Because v shrinks as n^-1/4, out_proj must be n^1/4 larger than the usual 1/sqrt(n) to keep the attention branch output Theta(1). The measurement separates the two options clearly.",
+   "control": false
+  },
+  {
+   "id": "blocks.*.attn.mha.in_proj_weight:eps_init:width",
+   "claimed": "-3/4",
+   "verdict": "HOLDS",
+   "supported": "-3/4",
+   "measured": "-0.74+-0.06 (trained -0.73+-0.04)",
+   "confidence": "high",
+   "why": "The gradient reaching in_proj is dL/dx (1/n) back-propagated through the n^1/4-enlarged out_proj. The measured sqrt(v) slope matches at init and after training.",
+   "control": false
+  },
+  {
+   "id": "blocks.*.attn.mha.in_proj_weight:eps_init:depth",
+   "claimed": "-1",
+   "verdict": "HOLDS",
+   "supported": "-1",
+   "measured": "-0.95+-0.06",
+   "confidence": "high",
+   "why": "The gradient reaches in_proj through out_proj, whose init and lr carry 1/L. The measured slope agrees and rules out 0.",
+   "control": false
+  },
+  {
+   "id": "blocks.*.adaLN_modulation.1.weight:eps_init:depth",
+   "claimed": "-1",
+   "verdict": "HOLDS",
+   "supported": "-1",
+   "measured": "-0.51+-0.02 under the full claim; -0.95+-0.02 with y init depth 0",
+   "confidence": "medium",
+   "why": "The adaLN gradient is dL/dmod (1/(nL)) times SiLU(c); under the claimed y init, c carries sqrt(L) early, which lifts the slope to -1/2. The cell is right once the y_embedder error is fixed.",
+   "control": false
+  },
+  {
+   "id": "final_layer.adaLN_modulation.1.weight:eps_init:depth",
+   "claimed": "0",
+   "verdict": "HOLDS",
+   "supported": "0",
+   "measured": "+0.45+-0.03 under the full claim; +0.01+-0.03 with y fix",
+   "confidence": "medium",
+   "why": "Same mechanism: its gradient is proportional to SiLU(c), which the faulty y init inflates as sqrt(L) during the first steps. With the y fix it is depth-independent, as claimed.",
+   "control": false
+  },
+  {
+   "id": "final_layer.linear.weight:eps_init:width",
+   "claimed": "0",
+   "verdict": "HOLDS",
+   "supported": "0",
+   "measured": "+0.01+-0.01",
+   "confidence": "high",
+   "why": "The output-layer gradient is the Theta(1) output error times Theta(1) normalized features. It is flat, unlike hidden tensors at about -1.",
+   "control": false
+  },
+  {
+   "id": "t_embedder.mlp.2.weight:eps_trained:width",
+   "claimed": "-1",
+   "verdict": "HOLDS",
+   "supported": "-1",
+   "measured": "-0.95+-0.04",
+   "confidence": "high",
+   "why": "dL/dc reaches c through adaLN weights of size 1/n and is Theta(1/n) per coordinate. The measured slope matches.",
+   "control": false
+  },
+  {
+   "id": "blocks.*.mlp.fc1.weight:wd:width",
+   "claimed": "1",
+   "verdict": "HOLDS",
+   "supported": "1",
+   "measured": "+0.96+-0.03 (sign) / +1.01+-0.08 (AdEMAMix), widths 64-512",
+   "confidence": "high",
+   "why": "Matching lr*wd*|Wx| to the aligned update effect |Ux|, which is about n*lr, needs wd proportional to n. The measured ratio slope agrees.",
+   "control": false
+  },
+  {
+   "id": "blocks.*.attn.mha.in_proj_weight:wd:width",
+   "claimed": "5/4",
+   "verdict": "HOLDS",
+   "supported": "5/4",
+   "measured": "+1.18+-0.03 (sign) / +1.36+-0.08 (AdEMAMix), widths 64-512",
+   "confidence": "medium",
+   "why": "The update effect is n^-1/4 against an Wx scale of n^-1/4 per unit lr*wd, giving wd proportional to n^5/4. The two estimates straddle 5/4 and rise with width (1.13 at widths 32-256), so the fit is not yet asymptotic.",
+   "control": false
+  },
+  {
+   "id": "blocks.*.attn.mha.out_proj.weight:wd:depth",
+   "claimed": "1",
+   "verdict": "HOLDS",
+   "supported": "1",
+   "measured": "+0.92+-0.03 / +1.07+-0.06",
+   "confidence": "high",
+   "why": "With lr proportional to 1/L and the branch output of order 1/L, balance requires lr*wd to be L-independent, so wd is proportional to L. The measurement agrees and excludes 0.",
+   "control": false
+  },
+  {
+   "id": "blocks.*.mlp.fc2.weight:lr:depth",
+   "claimed": "-1",
+   "verdict": "HOLDS",
+   "supported": "-1",
+   "measured": "one-step dOut (all blocks) +0.06+-0.03 (T5), +0.19+-0.04 (T300)",
+   "confidence": "medium",
+   "why": "Each block's fc2 step moves the stream by 1/L, so stepping all L blocks gives a Theta(1) total. Exponent 0 would give a slope near +1.",
+   "control": false
+  },
+  {
+   "id": "blocks.*.adaLN_modulation.1.weight:lr:width",
+   "claimed": "-1",
+   "verdict": "HOLDS",
+   "supported": "-1",
+   "measured": "dGate +0.00+-0.02 (T5) / +0.00+-0.03 (T300)",
+   "confidence": "high",
+   "why": "The input SiLU(c) is a Theta(1)-coordinate vector of size n, so a sign update of size lr changes the gate by about n*lr. lr proportional to 1/n keeps it flat.",
+   "control": false
+  },
+  {
+   "id": "x_embedder.weight:lr:width",
+   "claimed": "0",
+   "verdict": "HOLDS",
+   "supported": "0",
+   "measured": "dStream -0.00+-0.00 (T5), +0.02+-0.01 (T300)",
+   "confidence": "high",
+   "why": "It is an input layer with fixed fan-in (16), so each embedding coordinate moves by Theta(lr). Flat, as claimed.",
+   "control": false
+  },
+  {
+   "id": "x_embedder.weight:lr:batch",
+   "claimed": "1/2",
+   "verdict": "HOLDS",
+   "supported": "1/2",
+   "measured": "toy trajectory sd +0.027+-0.013, drift 0.000 (linear rule: +0.333+-0.006)",
+   "confidence": "high",
+   "why": "In the noise-dominated regime Adam's normalized step has drift proportional to sqrt(B)*mean and noise of order 1 per step, so lr proportional to sqrt(B) over D/B steps keeps both drift and diffusion fixed. The toy trajectory is B-invariant under the claim and not under the linear rule.",
+   "control": false
+  },
+  {
+   "id": "x_embedder.weight:eps_init:batch",
+   "claimed": "-1/2",
+   "verdict": "HOLDS",
+   "supported": "-1/2",
+   "measured": "eps/sqrt(v) slope -0.005+-0.001 (eps fixed: +0.497+-0.001)",
+   "confidence": "high",
+   "why": "sqrt(v) tracks the step noise, which is proportional to B^-1/2 when noise dominates. eps proportional to B^-1/2 keeps the ratio fixed at init and later.",
+   "control": false
+  }
+ ]
+}

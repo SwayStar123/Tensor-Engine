@@ -1,0 +1,158 @@
+{
+ "cells": [
+  {
+   "id": "blocks.*.attn.mha.in_proj_weight:init_std:head_dim",
+   "verdict": "A",
+   "correct": "-3/4",
+   "confidence": "high",
+   "measured": "init alone inconclusive (attention output slope ~0 under both); trained dq/q per step: A scheme -0.009 +- 0.022, B scheme -0.370 +- 0.027",
+   "why": "With the 1/sqrt(h) score scale fixed, maximal stable q/k updates are h^-1/4 per coordinate, so q/k must sit at h^-1/4, i.e. std n^-1/2 h^-1/4. B's Theta(1) q/k with a reduced lr is stable but its relative feature change vanishes (lazy).",
+   "engine": "-3/4",
+   "blind": "-1/2",
+   "winner": "engine"
+  },
+  {
+   "id": "blocks.*.attn.mha.in_proj_weight:lr:head_dim",
+   "verdict": "A",
+   "correct": "-5/4",
+   "confidence": "high",
+   "measured": "dlogit per unit lr, A scheme trained: +1.207 +- 0.027 (last three sizes +1.248 +- 0.070); B scheme: +1.671 +- 0.036",
+   "why": "The bilinear term h*dq*dk/sqrt(h) caps dq at h^-1/4 = lr*n, giving lr h^-5/4, and A's scheme measured stable with Theta(1) relative updates. B's h^-3/2 leaves dq/q and the value path shrinking at about -0.35 to -0.48.",
+   "engine": "-5/4",
+   "blind": "-3/2",
+   "winner": "engine"
+  },
+  {
+   "id": "blocks.*.attn.mha.in_proj_weight:eps_init:head_dim",
+   "verdict": "A",
+   "correct": "-3/4",
+   "confidence": "medium",
+   "measured": "grad RMS steps 3-6, A scheme: -0.712 +- 0.031 (B scheme: -0.951 +- 0.029)",
+   "why": "Under the correct (A) init the tensor's gradient is dominated by the value rows at h^-3/4. B's -1 holds only under B's own rejected parametrisation; q/k rows alone scale near -1.15, matching neither.",
+   "engine": "-3/4",
+   "blind": "-1",
+   "winner": "engine"
+  },
+  {
+   "id": "blocks.*.attn.mha.in_proj_weight:eps_trained:head_dim",
+   "verdict": "A",
+   "correct": "-3/4",
+   "confidence": "medium",
+   "measured": "grad RMS steps 41-60, A scheme: -0.688 +- 0.025 (B scheme: -0.688 +- 0.031, not B's -1/2)",
+   "why": "Trained gradient scale stays h^-3/4 under A's scheme, value-row dominated. B's -1/2 is not reproduced even under B's own scheme.",
+   "engine": "-3/4",
+   "blind": "-1/2",
+   "winner": "engine"
+  },
+  {
+   "id": "blocks.*.attn.mha.in_proj_weight:wd:head_dim",
+   "verdict": "A",
+   "correct": "5/4",
+   "confidence": "high",
+   "measured": "(dq per unit lr)/q, A scheme trained: about +1.24 (B scheme: about +1.13)",
+   "why": "Decay and update both act on q at scale h^-1/4, so lr*wd = Theta(1) and wd = 1/lr = h^5/4. B's 1 is consistent only with its lazy lr.",
+   "engine": "5/4",
+   "blind": "1",
+   "winner": "engine"
+  },
+  {
+   "id": "blocks.*.attn.mha.in_proj_bias:lr:head_dim",
+   "verdict": "A",
+   "correct": "-1/4",
+   "confidence": "high",
+   "measured": "dlogit per unit lr, A scheme trained: +0.151 +- 0.033 (last three +0.214 +- 0.104, pre-asymptotic toward 1/4); (dq/lr)/q about +0.24; B scheme: +0.521 +- 0.034",
+   "why": "A bias step moves q by lr and must match the h^-1/4 scale of q, so lr is h^-1/4. B's -1/2 matches its Theta(1)-q lazy scheme; the zero-gradient key part is correctly declared but irrelevant.",
+   "engine": "-1/4",
+   "blind": "-1/2",
+   "winner": "engine"
+  },
+  {
+   "id": "blocks.*.attn.mha.in_proj_bias:eps_init:head_dim",
+   "verdict": "A",
+   "correct": "-3/4",
+   "confidence": "medium",
+   "measured": "grad RMS steps 3-6, A scheme: -0.712 +- 0.031 (B scheme: -0.959 +- 0.030)",
+   "why": "dL/dv is (1/n)*sqrt(n)*h^-1/4 = h^-3/4 and dominates the bias gradient under the correct init. B's -1 belongs to its own parametrisation.",
+   "engine": "-3/4",
+   "blind": "-1",
+   "winner": "engine"
+  },
+  {
+   "id": "blocks.*.attn.mha.in_proj_bias:eps_trained:head_dim",
+   "verdict": "A",
+   "correct": "-3/4",
+   "confidence": "medium",
+   "measured": "grad RMS steps 41-60, A scheme: -0.726 +- 0.024 (B scheme: -0.898 +- 0.027, not B's -1/2)",
+   "why": "Trained bias gradient stays h^-3/4 under A's scheme. B's -1/2 is contradicted even under its own scheme, where value rows dominate at about -0.9.",
+   "engine": "-3/4",
+   "blind": "-1/2",
+   "winner": "engine"
+  },
+  {
+   "id": "blocks.*.attn.mha.in_proj_bias:wd:head_dim",
+   "verdict": "A",
+   "correct": "1/4",
+   "confidence": "high",
+   "measured": "(dq per unit lr)/|b|, A scheme trained: about +0.26 (B scheme: about +0.56)",
+   "why": "The bias is the accumulated sum of lr-sized steps, so decay matches the update when lr*wd = Theta(1), giving wd = h^1/4 with A's lr. The cell is slaved to the lr cell.",
+   "engine": "1/4",
+   "blind": "1/2",
+   "winner": "engine"
+  },
+  {
+   "id": "blocks.*.attn.mha.out_proj.weight:init_std:head_dim",
+   "verdict": "A",
+   "correct": "-1/4",
+   "confidence": "high",
+   "measured": "attention output at init, A scheme: -0.007 +- 0.014 with v at -0.25; B scheme: 0.000 +- 0.014 (init alone inconclusive, decided by the linked in_proj cells)",
+   "why": "The fused projection puts v at h^-1/4, so out_proj needs std h^-1/4 for a Theta(1) branch output: the standard init transported by the exact v/out_proj rescaling symmetry. B's -1/2 is right only with Theta(1) v, i.e. with its lazy in_proj.",
+   "engine": "-1/4",
+   "blind": "-1/2",
+   "winner": "engine"
+  },
+  {
+   "id": "blocks.*.attn.mha.out_proj.weight:lr:head_dim",
+   "verdict": "A",
+   "correct": "-3/4",
+   "confidence": "high",
+   "measured": "dout per unit lr, A scheme: +0.769 +- 0.014 early, +0.829 +- 0.037 trained; B scheme: +0.990 +- 0.014 early, +1.208 +- 0.039 trained",
+   "why": "One step changes the output by lr*n*|v| = lr*h^3/4 when v is h^-1/4, so lr is h^-3/4. The measured per-unit-lr slope under A's scheme is 0.77 to 0.83.",
+   "engine": "-3/4",
+   "blind": "-1",
+   "winner": "engine"
+  },
+  {
+   "id": "blocks.*.attn.mha.out_proj.weight:eps_init:head_dim",
+   "verdict": "A",
+   "correct": "-5/4",
+   "confidence": "medium",
+   "measured": "grad RMS steps 3-6, A scheme: -1.199 +- 0.030 (B scheme: -0.971 +- 0.029)",
+   "why": "The gradient is dL/dout (1/n) times v (h^-1/4) = h^-5/4, and the measurement is within two standard errors of that. B's -1 assumes Theta(1) v.",
+   "engine": "-5/4",
+   "blind": "-1",
+   "winner": "engine"
+  },
+  {
+   "id": "blocks.*.attn.mha.out_proj.weight:eps_trained:head_dim",
+   "verdict": "A",
+   "correct": "-5/4",
+   "confidence": "medium",
+   "measured": "grad RMS steps 41-60, A scheme: -1.143 +- 0.029 (last three sizes -1.224 +- 0.102); B scheme: -0.730 +- 0.036",
+   "why": "Same h^-5/4 scale persists after training under A's scheme; the fit is mildly pre-asymptotic but closer to -5/4 than -1. B's -1 is not reproduced under its own scheme.",
+   "engine": "-5/4",
+   "blind": "-1",
+   "winner": "engine"
+  },
+  {
+   "id": "blocks.*.attn.mha.out_proj.weight:wd:head_dim",
+   "verdict": "A",
+   "correct": "3/4",
+   "confidence": "high",
+   "measured": "(dout per unit lr)/out, A scheme: about +0.77 (B scheme: about +1.06)",
+   "why": "Decay and update both act on a Theta(1) branch output, so lr*wd = Theta(1) and wd = h^3/4 with A's lr. B's 1 follows from its own lr and falls with it.",
+   "engine": "3/4",
+   "blind": "1",
+   "winner": "engine"
+  }
+ ]
+}

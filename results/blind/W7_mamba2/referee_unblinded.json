@@ -1,0 +1,224 @@
+{
+ "cells": [
+  {
+   "id": "blocks.*.mixer.B_proj.weight:init_std:width",
+   "verdict": "A",
+   "correct": "-1",
+   "confidence": "medium",
+   "measured": "trained-regime one-step change of B pre-activation: +0.39 +- 0.05 (top-3 widths +0.62) with init -1/2, -0.21 +- 0.05 with init -1",
+   "why": "B_proj is output-like (fixed fan-out 8), so with std n^-1/2 the Adam updates of upstream stream writers align with W_B and move the B pre-activation by sqrt(n) once trained, violating stability. The declared family [-1,-1/2] is therefore not free; -1 is required, at the price of B ~ n^-1/2 at init.",
+   "engine": "-1",
+   "blind": "-1/2",
+   "winner": "engine"
+  },
+  {
+   "id": "blocks.*.mixer.B_proj.weight:eps_init:width",
+   "verdict": "A",
+   "correct": "-1",
+   "confidence": "medium",
+   "measured": "-1.01 +- 0.09 (init -1); -0.49 +- 0.08 (init -1/2)",
+   "why": "Each claim matches the measured gradient scale for its own init member, and B itself states -1 for the -1 member. Since the -1 init is the stable one, -1 is correct.",
+   "engine": "-1",
+   "blind": "-1/2",
+   "winner": "engine"
+  },
+  {
+   "id": "blocks.*.mixer.B_proj.weight:eps_trained:width",
+   "verdict": "B",
+   "correct": "0",
+   "confidence": "medium",
+   "measured": "-0.18 +- 0.09 (top-3 widths +0.06)",
+   "why": "After training B and C are Theta(1) and the sum over 2n channels in dL/dB is aligned, so the gradient is Theta(1) in width. The measured slope is near 0 and far from A's -1.",
+   "engine": "-1",
+   "blind": "0",
+   "winner": "blind"
+  },
+  {
+   "id": "blocks.*.mixer.conv_B.weight:eps_init:width",
+   "verdict": "A",
+   "correct": "-3/2",
+   "confidence": "medium",
+   "measured": "-1.59 +- 0.08 (init -1); -0.55 +- 0.07 (init -1/2)",
+   "why": "At init under the -1 member the gradient at the conv output is n^-1 and the conv input (B_proj output) is n^-1/2, giving n^-3/2. The measurement matches A for the correct init member.",
+   "engine": "-3/2",
+   "blind": "-1/2",
+   "winner": "engine"
+  },
+  {
+   "id": "blocks.*.mixer.conv_B.weight:eps_trained:width",
+   "verdict": "B",
+   "correct": "0",
+   "confidence": "medium",
+   "measured": "-0.21 +- 0.08 (top-3 widths -0.01)",
+   "why": "After training both the conv input and the gradient at its output are Theta(1) in width. The measured slope is near 0, not -3/2.",
+   "engine": "-3/2",
+   "blind": "0",
+   "winner": "blind"
+  },
+  {
+   "id": "blocks.*.mixer.conv_B.bias:eps_init:width",
+   "verdict": "A",
+   "correct": "-1",
+   "confidence": "medium",
+   "measured": "-1.08 +- 0.07 (init -1); -0.55 +- 0.07 (init -1/2)",
+   "why": "The bias gradient is the gradient at the B pre-activation: unaligned sum sqrt(n)*n^-1 times C ~ n^-1/2, i.e. n^-1 under the -1 init. The measurement matches A for the correct init member.",
+   "engine": "-1",
+   "blind": "-1/2",
+   "winner": "engine"
+  },
+  {
+   "id": "blocks.*.mixer.conv_B.bias:eps_trained:width",
+   "verdict": "B",
+   "correct": "0",
+   "confidence": "medium",
+   "measured": "-0.14 +- 0.09 (top-3 widths -0.01)",
+   "why": "After training the channel sum is aligned and C is Theta(1), so the gradient is Theta(1) in width. The measured slope is near 0, not -1.",
+   "engine": "-1",
+   "blind": "0",
+   "winner": "blind"
+  },
+  {
+   "id": "blocks.*.mixer.C_proj.weight:init_std:width",
+   "verdict": "A",
+   "correct": "-1",
+   "confidence": "medium",
+   "measured": "trained-regime one-step change of C pre-activation: +0.48 +- 0.06 (top-3 widths +0.83) with init -1/2, -0.12 +- 0.04 with init -1",
+   "why": "Same mechanism as B_proj: a fixed-fan-out reader of the stream with n^-1/2 init lets aligned stream updates move its output by sqrt(n) after training. Only -1 keeps the C pre-activation O(1).",
+   "engine": "-1",
+   "blind": "-1/2",
+   "winner": "engine"
+  },
+  {
+   "id": "blocks.*.mixer.C_proj.weight:eps_init:width",
+   "verdict": "A",
+   "correct": "-1",
+   "confidence": "medium",
+   "measured": "-1.17 +- 0.09 (init -1); -0.60 +- 0.08 (init -1/2)",
+   "why": "Each claim matches the measurement for its own init member, and the -1 member is the stable one. At init the gradient is sqrt(n)*n^-1*B with B ~ n^-1/2, i.e. n^-1.",
+   "engine": "-1",
+   "blind": "-1/2",
+   "winner": "engine"
+  },
+  {
+   "id": "blocks.*.mixer.C_proj.weight:eps_trained:width",
+   "verdict": "B",
+   "correct": "0",
+   "confidence": "medium",
+   "measured": "-0.06 +- 0.09 (top-3 widths +0.22)",
+   "why": "After training dL/dC is an aligned sum over 2n channels of n^-1 terms times Theta(1) state, so it is Theta(1). The measured slope is consistent with 0 and excludes -1.",
+   "engine": "-1",
+   "blind": "0",
+   "winner": "blind"
+  },
+  {
+   "id": "blocks.*.mixer.conv_C.weight:eps_init:width",
+   "verdict": "A",
+   "correct": "-3/2",
+   "confidence": "medium",
+   "measured": "-1.71 +- 0.09 (init -1); -0.62 +- 0.08 (init -1/2)",
+   "why": "Gradient n^-1 at the conv output times conv input n^-1/2 under the -1 init gives n^-3/2. The measurement matches A for the correct init member, if slightly steeper.",
+   "engine": "-3/2",
+   "blind": "-1/2",
+   "winner": "engine"
+  },
+  {
+   "id": "blocks.*.mixer.conv_C.weight:eps_trained:width",
+   "verdict": "B",
+   "correct": "0",
+   "confidence": "medium",
+   "measured": "-0.15 +- 0.08 (top-3 widths +0.19)",
+   "why": "After training the conv input and the gradient at its output are both Theta(1) in width. The measured slope is near 0, not -3/2.",
+   "engine": "-3/2",
+   "blind": "0",
+   "winner": "blind"
+  },
+  {
+   "id": "blocks.*.mixer.conv_C.bias:eps_init:width",
+   "verdict": "A",
+   "correct": "-1",
+   "confidence": "medium",
+   "measured": "-1.25 +- 0.07 (init -1); -0.69 +- 0.08 (init -1/2)",
+   "why": "The bias gradient equals the gradient at the C pre-activation, n^-1 at init under the -1 member. The measurement supports A for the correct init member, somewhat steeper than -1.",
+   "engine": "-1",
+   "blind": "-1/2",
+   "winner": "engine"
+  },
+  {
+   "id": "blocks.*.mixer.conv_C.bias:eps_trained:width",
+   "verdict": "B",
+   "correct": "0",
+   "confidence": "medium",
+   "measured": "-0.07 +- 0.08 (top-3 widths +0.07)",
+   "why": "Aligned channel sum and Theta(1) state after training make the gradient Theta(1) in width. The measured slope is consistent with 0 and excludes -1.",
+   "engine": "-1",
+   "blind": "0",
+   "winner": "blind"
+  },
+  {
+   "id": "blocks.*.mixer.dt_proj.weight:eps_init:width",
+   "verdict": "A",
+   "correct": "-2",
+   "confidence": "medium",
+   "measured": "-2.13 +- 0.09 (init -1); -1.05 +- 0.09 (init -1/2)",
+   "why": "A head's step touches 16 channels, so its gradient is n^-1 times the SSM term B.C, which is n^-1 at init under the required -1 init of B_proj/C_proj. B's -1 is right only for the unstable -1/2 member.",
+   "engine": "-2",
+   "blind": "-1",
+   "winner": "engine"
+  },
+  {
+   "id": "blocks.*.mixer.dt_proj.weight:eps_trained:width",
+   "verdict": "B",
+   "correct": "-1",
+   "confidence": "high",
+   "measured": "-0.90 +- 0.08 (top-3 widths -0.70)",
+   "why": "After training B.C is Theta(1), so the per-head gradient is n^-1 with no width-growing sum. The measured slope is near -1 and far from -2.",
+   "engine": "-2",
+   "blind": "-1",
+   "winner": "blind"
+  },
+  {
+   "id": "blocks.*.mixer.dt_bias:eps_init:width",
+   "verdict": "A",
+   "correct": "-2",
+   "confidence": "medium",
+   "measured": "-2.07 +- 0.10 (init -1); -1.03 +- 0.10 (init -1/2)",
+   "why": "Same as dt_proj: n^-1 per channel times B.C ~ n^-1 at init under the -1 init. The measurement matches A for the correct init member.",
+   "engine": "-2",
+   "blind": "-1",
+   "winner": "engine"
+  },
+  {
+   "id": "blocks.*.mixer.dt_bias:eps_trained:width",
+   "verdict": "B",
+   "correct": "-1",
+   "confidence": "high",
+   "measured": "-0.89 +- 0.08 (top-3 widths -0.75)",
+   "why": "Once B and C are Theta(1) the gradient is a fixed 16-channel sum of n^-1 terms. The measured slope is near -1, not -2.",
+   "engine": "-2",
+   "blind": "-1",
+   "winner": "blind"
+  },
+  {
+   "id": "blocks.*.mixer.A_log:eps_init:width",
+   "verdict": "A",
+   "correct": "-2",
+   "confidence": "medium",
+   "measured": "-2.15 +- 0.10 (init -1); -1.07 +- 0.10 (init -1/2)",
+   "why": "A_log acts only through the decay of the state, which is proportional to B.C ~ n^-1 at init under the -1 init, times n^-1 per channel. The measurement matches A for the correct init member.",
+   "engine": "-2",
+   "blind": "-1",
+   "winner": "engine"
+  },
+  {
+   "id": "blocks.*.mixer.A_log:eps_trained:width",
+   "verdict": "B",
+   "correct": "-1",
+   "confidence": "high",
+   "measured": "-0.78 +- 0.12 (top-3 widths -0.75)",
+   "why": "After training the state is Theta(1) and the gradient is a fixed 16-channel sum of n^-1 terms. The measured slope is near -1 (slightly shallow, like the agreed D control) and excludes -2.",
+   "engine": "-2",
+   "blind": "-1",
+   "winner": "blind"
+  }
+ ]
+}
