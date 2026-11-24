@@ -14,7 +14,7 @@ from .graph import Graph, Param
 from .parameterization import Rule, rule_for
 from .assumptions import MOVING_BETA_STEP_BOUND
 from .sde import H, Undetermined, clock_bound_record, horizon_bound_record
-from .decay_reading import DECAY_BOX, DecayRun, run_record
+from .decay_reading import DECAY_BOX, DecayRun, holds_at, run_record
 from .param_geometry import ParamGeometry, param_geometry
 from .roles import stream_sides
 from .errors import DerivationError
@@ -70,11 +70,6 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
                        or chosen != [run_record(DecayRun(base_lr, base_weight_decay, base_steps))]):
             raise ValueError(f"{name}: its decay reading was chosen for a run ({chosen[0].reason}) that base_lr "
                              f"{base_lr}, base_weight_decay {base_weight_decay} and base_steps {base_steps} are not")
-        outside = [c for reading in rule.decay_readings if reading.reading == rule.decay_reading
-                   if (c := reading.outside(ratios)) is not None]
-        if outside:
-            raise DerivationError(f"{name}: weight_decay is undetermined in c at these sizes: its {rule.decay_reading} "
-                                  f"reading holds only within {outside[0]} (`decay_reading.readings`)")
         if base_eps is None and rule.eps is not None:
             raise ValueError(f"{name}: its rule scales eps ({rule.eps}); pass base_eps")
         clock = [o for o in rule.decided if o.name == MOVING_BETA_STEP_BOUND.name]
@@ -106,9 +101,11 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
             group["eps"] = base_eps * rule.eps.value(ratios)
         no_decay = base_weight_decay is None or rule.weight_decay is None
         group["weight_decay"] = 0.0 if no_decay else base_weight_decay * rule.weight_decay.value(ratios)
-        if chosen and group["lr"] * group["weight_decay"] >= 1:     # the reading reads ln(1 - lr wd)
-            raise DerivationError(f"{name}: lr * weight_decay = {group['lr'] * group['weight_decay']:.3g} >= 1 at these "
-                                  f"sizes, outside its decay reading's run ({chosen[0].reason})")
+        if chosen:
+            outside = _decay_range(rule, ratios, group["lr"], base_lr, group["weight_decay"], base_steps)
+            if outside:
+                raise DerivationError(f"{name}: weight_decay is undetermined in c at these sizes: {outside} "
+                                      f"(`decay_reading.holds_at`, run {chosen[0].reason})")
         if base_weight_decay is not None:
             group["gradient_coupled_l2"] = rule.gradient_coupled_l2
         if optimizer is not None:
@@ -144,3 +141,17 @@ def _stored_update_config(optimizer, param: Param, geometry: ParamGeometry, side
     side = {"in": "out", "out": "in"}[config["side"]]
     transform = config["transform"].transposed()
     return {**config, "transform": transform, "direction": transform.name, "side": side, "out_ndim": rows}
+
+
+def _decay_range(rule: Rule, ratios, lr: float, base_lr: float, weight_decay: float, steps: float) -> str | None:
+    """Why a rendered group is outside its chosen decay reading's range (None: inside), read off its actual recurrence
+    and step share at ``ratios``."""
+    if lr * weight_decay >= 1:      # the recurrence's retention reads ln(1 - lr wd)
+        return f"lr * weight_decay = {lr * weight_decay:.3g} >= 1"
+    if isinstance(rule.step_share, Undetermined):       # the horizon reading's box falls only above the base
+        below = sorted(axis for axis, ratio in ratios.items() if ratio < 1)
+        return f"its step share is not derived and {below} are below the base" if below else None
+    share = rule.step_share.value(ratios)
+    if holds_at(rule.decay_reading, share, lr, base_lr, weight_decay, steps):
+        return None
+    return f"its {rule.decay_reading} reading does not hold at step share {share:.3g}"

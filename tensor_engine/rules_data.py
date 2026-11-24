@@ -353,15 +353,26 @@ def _load_crossover(c) -> Crossover:
 
 def _reading(item: Reading) -> dict:
     wd = item.weight_decay
-    return {"reading": item.reading.value, "holds": [_crossover(c) for c in item.holds], "edge": item.edge,
+    return {"reading": item.reading.value, "holds": [_crossover(c) for c in item.holds],
             "weight_decay": {"undetermined": wd.reason} if isinstance(wd, Undetermined) else _expression(wd)}
+
+
+def _share_data(share) -> dict | None:
+    if share is None:
+        return None
+    return {"undetermined": share.reason} if isinstance(share, Undetermined) else _expression(share)
+
+
+def _load_share(data, where: str):
+    if data is None:
+        return None
+    return Undetermined(data["undetermined"]) if "undetermined" in data else _decode_expression(data, where)
 
 
 def _load_reading(data, where: str) -> Reading:
     wd = data["weight_decay"]
     return Reading(DecayReading(data["reading"]), Undetermined(wd["undetermined"]) if "undetermined" in wd
-                   else _decode_expression(wd, f"{where}.weight_decay"), tuple(_load_crossover(c) for c in data["holds"]),
-                   data["edge"])
+                   else _decode_expression(wd, f"{where}.weight_decay"), tuple(_load_crossover(c) for c in data["holds"]))
 
 
 def _load_crossovers(data) -> dict[tuple[str, str], tuple[Crossover, ...]]:
@@ -503,7 +514,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
                 "response_source": rule.response_source,
             },
             "capture": None if rule.capture is None else _capture(rule.capture),
-            "step_share": None if rule.step_share is None else _expression(rule.step_share),
+            "step_share": _share_data(rule.step_share),
             "decay_reading": None if rule.decay_reading is None else rule.decay_reading.value,
             "decay_readings": [_reading(item) for item in rule.decay_readings],
             "verification": _links(rule.verification),
@@ -730,8 +741,7 @@ def load_rules(data: Mapping) -> LoadedRules:
                             qualified_by=kept,
                             status=rule_status, unit=unit,
                             verification=verification,
-                            step_share=(None if parameter["step_share"] is None else
-                                        _decode_expression(parameter["step_share"], f"{name}.step_share")),
+                            step_share=_load_share(parameter["step_share"], f"{name}.step_share"),
                             decay_reading=(None if parameter["decay_reading"] is None
                                            else DecayReading(parameter["decay_reading"])),
                             decay_readings=tuple(_load_reading(item, f"{name}.decay_readings[{i}]")

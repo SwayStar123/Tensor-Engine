@@ -20,7 +20,7 @@ from .capture import Capture
 from .claims.core import claims_computed
 from .errors import DerivationError
 from .calculus import DecayRadius, Optimizer, update_descriptors
-from .decay_reading import DECAY_BOX, DecayReading, DecayRun, Reading, readings, run_record, step_shares
+from .decay_reading import DECAY_BOX, DECAY_HORIZON, DecayReading, DecayRun, Reading, readings, run_record, step_shares
 from .exponents import ONE, Envelope, Mono
 from .linear_filter import Filter
 from .sde import (OPTIMUM_TRANSFER, B, D, CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined,
@@ -115,8 +115,8 @@ class Rule:
     update: tuple | None = field(default=None, kw_only=True, compare=False)  # rendered optimizer (`calculus.update_descriptor`)
     # by coefficient with a value, how it is verified (`verification.statuses`); None: not rendered by `parameterize`
     verification: Mapping[str, Verification] | None = field(default=None, kw_only=True, compare=False)
-    # one copy's step over what it stores at its uses (`decay_reading.step_shares`); None: not stepped
-    step_share: Mono | Envelope | None = field(default=None, kw_only=True)
+    # one copy's step over what it stores (`decay_reading.step_shares`); None: not stepped
+    step_share: Mono | Envelope | Undetermined | None = field(default=None, kw_only=True)
     # where the step share is below 1 and a run is declared: the reading its weight decay takes (None: undetermined
     # in c, or no run) and both readings with where each holds (`decay_reading.readings`)
     decay_reading: DecayReading | None = field(default=None, kw_only=True)
@@ -241,6 +241,9 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
     if run is not None and radius != DecayRadius.UPDATE.value:
         raise ValueError(f"a declared run chooses between the horizon and fixed-point readings of the update radius; "
                          f"decay_radius {radius!r} is a reading of its own")
+    if run is not None and training is not None:
+        raise ValueError("a declared decay run reads the base recurrence (1 - lr wd)^steps; batch / duration "
+                         "schedules hold lr wd steps, not that retention, so the transferred readings are not derived")
     d = eps_sized_for(d, optimizer)
     rules = {}
     invariant = None        # the exactly scale-invariant parameters, found once where a decay needs them
@@ -280,10 +283,10 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
         transform = optimizer.transform_for(r.param, r.geometry)
         reading, alternatives, decay_box, chosen = None, (), (), ()
         share = shares.get(name)
-        if (share is not None and share != ONE and isinstance(wd, Mono | Envelope) and radius == DecayRadius.UPDATE.value
-                and not coupled_l2 and not transform.weight_relative):
+        lazy = share is not None and share != ONE and isinstance(wd, Mono | Envelope)
+        if lazy and radius == DecayRadius.UPDATE.value and not coupled_l2 and not transform.weight_relative:
             if run is None:
-                decay_box = (DECAY_BOX,)
+                decay_box = (DECAY_BOX, DECAY_HORIZON)
             else:
                 if invariant is None:
                     from .rescaling import scale_invariant      # rescaling imports this module
@@ -326,11 +329,14 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
             if tangent and invariant is None:
                 from .rescaling import scale_invariant      # rescaling imports this module
                 invariant = scale_invariant(d.graph, optimizer)
-            if tangent and name in invariant:       # decided at this use: `decay_tangent_momentum` proves it
+            # the fixed-point reading's coherent learned part has K_a ~ 2 / (1 - a): `DECAY_FIXED_POINT` replaces both
+            coherent = reading is DecayReading.FIXED_POINT
+            if tangent and name in invariant and not coherent:     # decided at this use: `decay_tangent_momentum`
                 decided += (Decided(DECAY_EQUILIBRIUM_TANGENT.name, Decision.DERIVED,
                                     "decay_tangent_momentum: a one-pole linear step on an exactly scale-invariant "
                                     "weight"),)
-            decay = (DECAY_STEP_STATIONARITY,) + (() if tangent and name in invariant else (DECAY_EQUILIBRIUM,))
+            equilibrium = () if coherent or (tangent and name in invariant) else (DECAY_EQUILIBRIUM,)
+            decay = (DECAY_STEP_STATIONARITY,) + equilibrium
         rules[name] = Rule(name, _shape(r.param), alpha, init, lr, eps, wd, beta1, beta2,
                            assumes=tuple(dict.fromkeys(scheduled + stated + decay + decay_box + unit_base)),
                            decided=decided,

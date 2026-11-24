@@ -10,15 +10,17 @@ import torch
 
 from tensor_engine import (ADAM, SGD, DerivationError, Mono, derive, derive_for, export_rules, load_rules,
                            parameterize)
-from tensor_engine.decay_reading import (DECAY_BOX, DECAY_FIXED_POINT, DecayReading, DecayRun, readings,
-                                         step_shares)
+from tensor_engine.assumptions import DECAY_EQUILIBRIUM
+from tensor_engine.decay_reading import (DECAY_BOX, DECAY_FIXED_POINT, DECAY_HORIZON, DecayReading, DecayRun,
+                                         holds_at, readings, step_shares)
+from tensor_engine.exponents import mono_min
 from tensor_engine.exponents import ONE
 from tensor_engine.model_zoo.models import deep_transformer
 from tensor_engine.sde import Undetermined
 from tensor_engine.torch_bridge import param_groups
 from tensor_engine.validate import _ratios
 from tests import references as ref
-from tests.derivation_grid import GRAPHS
+from tests.derivation_grid import GRAPHS, MATCHED_SCALE
 
 HALF = Mono.of(depth="-1/2")
 # runs on either side of the horizon reading's edge at base lr 1e-2 (c = 0.04, 1, 40), the last declared coherent
@@ -153,15 +155,6 @@ def test_param_groups_render_a_chosen_reading_only_within_its_range():
             groups(2.0, wd, steps)
 
 
-def test_a_reading_on_two_axes_holds_on_their_joint_ray():
-    """Within the range along each axis alone, outside it on the joint ray: rho (ln X + ln Y) passes the threshold."""
-    _, reading, both, _ = readings("g", ONE, Mono.of(depth="-1/2", heads="-1/2"), RUNS[2], False)
-    fixed = next(r for r in both if r.reading is reading)
-    alone = fixed.holds[0].crossover ** 0.75
-    assert fixed.outside({"depth": alone}) is None and fixed.outside({"heads": alone}) is None
-    assert fixed.outside({"depth": alone, "heads": alone}) is not None
-
-
 def test_a_long_horizon_saturates_instead_of_overflowing():
     wd, reading, both, _ = readings("g", ONE, HALF, DecayRun(1e-3, 0.1, 1e7, coherent=True), False)
     assert reading is DecayReading.FIXED_POINT and both[0].holds[0].crossover == math.inf
@@ -211,28 +204,6 @@ def test_fixed_point_reading_is_completeps_alpha_half_decay():
     assert {rules[name].decay_reading for _, name in disputed} == {DecayReading.FIXED_POINT}
 
 
-def test_unequal_rates_hold_on_the_joint_ray_even_where_one_axis_saturates():
-    """A slow axis's crossover past the float range must not hide the fast axis's finite one."""
-    run = DecayRun(1e-3, 0.1, 2e5, coherent=True)
-    _, reading, both, _ = readings("g", ONE, Mono.of(depth=-1, heads="-1/200"), run, False)
-    fixed = next(r for r in both if r.reading is reading)
-    crossings = {c.axis: c.crossover for c in fixed.holds}
-    assert crossings["heads"] == math.inf and math.isfinite(crossings["depth"])
-    assert fixed.outside({"depth": 2 * crossings["depth"]}) is not None
-    assert fixed.outside({"depth": crossings["depth"] / 2}) is None
-
-
-def test_the_horizon_reading_fails_below_its_edge_on_a_smaller_model():
-    """Under the horizon reading a smaller model's larger step share lifts the box above the remnant: a run just
-    inside the edge at the base is outside it at half the depth."""
-    wd, steps = 0.5, 1000
-    edge = -math.expm1(-math.log1p(wd) / steps) / wd
-    wd_rule, reading, both, _ = readings("g", ONE, HALF, DecayRun(edge * 0.999, wd, steps), False)
-    horizon = next(r for r in both if r.reading is reading)
-    assert reading is DecayReading.HORIZON and horizon.outside({"depth": 1.0}) is None
-    assert horizon.outside({"depth": 0.5}) is not None
-
-
 def test_coherence_alone_decides_past_the_edge():
     plain, coherent = (readings("g", ONE, HALF, DecayRun(1e-2, 10, 400, coherent=flag), False)[1] for flag in
                        (False, True))
@@ -245,3 +216,56 @@ def test_param_groups_refuse_an_infeasible_decay_step():
     with pytest.raises(DerivationError, match="lr \\* weight_decay"):
         param_groups({name: torch.zeros(2, requires_grad=True)}, {name: rule}, _ratios("depth", 1e-3), run.lr, 1e-8,
                      base_betas=(0.9, 0.99), base_weight_decay=run.weight_decay, base_steps=run.steps)
+
+
+def test_the_range_reads_the_actual_share_and_recurrence():
+    """An envelope share min(X^-1, Y^-1) at X = Y = 2 is 1/2, not the per-axis product 1/4: the coherent fixed-point
+    group at base lr 0.1, wd 1, 20 steps renders lr wd 0.05, retention 0.95^20 below its box's share 1 - q, so it holds;
+    the horizon reading at the same share holds where the remnant still leads (2 steps), and the fixed-point one fails
+    where its decay has not acted (lr wd 0.005)."""
+    share = Mono.of(depth=-1)
+    envelope = mono_min([share, Mono.of(heads=-1)]).value({"depth": 2.0, "heads": 2.0})
+    assert envelope == 0.5
+    assert holds_at(DecayReading.FIXED_POINT, envelope, 0.1, 0.1, 0.5, 20)
+    assert holds_at(DecayReading.HORIZON, envelope, 0.1, 0.1, 1.0, 2)
+    assert not holds_at(DecayReading.FIXED_POINT, 0.05, 0.1, 0.1, 0.05, 20)
+
+
+def test_the_fixed_point_reading_drops_the_equilibrium_premise():
+    """A coherent learned part has K_a ~ 2 / (1 - a): the fixed-point reading states its own premise instead of
+    `decay equilibrium`; the horizon reading keeps it, with its objective stated."""
+    large, small = _lazy(RUNS[2]), _lazy(RUNS[0])
+    assert all(DECAY_FIXED_POINT in r.assumes and DECAY_EQUILIBRIUM not in r.assumes for r in large.values())
+    assert all(DECAY_HORIZON in r.assumes and DECAY_EQUILIBRIUM in r.assumes for r in small.values())
+
+
+def test_coherent_must_be_a_bool():
+    with pytest.raises(TypeError, match="bool"):
+        DecayRun(1e-2, 10, 400, coherent="false")
+
+
+def test_a_run_is_refused_beside_batch_and_duration_schedules():
+    with pytest.raises(ValueError, match="schedules"):
+        parameterize(_derived("deep_alpha_half"), ADAM, training=MATCHED_SCALE, run=RUNS[0])
+
+
+def test_unequal_tied_shares_and_an_unled_forward_are_undetermined():
+    """One decay coefficient cannot serve uses with unequal shares (a tied embedding read as its readout); a use whose
+    forward does not carry the parameter's own init has no stored scale to read the share against."""
+    tied = step_shares(_derived("deep_modern_tied_pos"))["embed"]
+    assert isinstance(tied, Undetermined) and "unequal" in tied.reason
+    unled = [s for s in step_shares(_derived("deep_normalized_alpha_half")).values() if isinstance(s, Undetermined)]
+    assert unled and all("does not carry its own init" in s.reason for s in unled)
+    rules = parameterize(_derived("deep_modern_tied_pos"), ADAM, run=RUNS[2])
+    assert isinstance(rules["embed"].weight_decay, Undetermined)
+    assert parameterize(_derived("deep_modern_tied_pos"), ADAM, run=RUNS[0])["embed"].decay_reading \
+        is DecayReading.HORIZON
+
+
+def test_a_nonzero_bias_added_to_a_larger_input_reads_its_own_stored_scale():
+    """y = x + b with x = Theta(1): the share is b's step over b's init, not over y."""
+    d = _derived("mlp2_unitbias")
+    shares = step_shares(d)
+    for name in ("b_in", "b_h1", "b_out"):
+        assert d.params[name].sigma is not None
+        assert shares[name] == d.params[name].mu - d.params[name].sigma, name
