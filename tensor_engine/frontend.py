@@ -2224,6 +2224,7 @@ def _explicit_broadcast_ranks(gm: fx.GraphModule, record: Mapping[str, Any]) -> 
         with gm.graph.inserting_before(node):
             for _ in range(missing):
                 operand = gm.graph.call_method("unsqueeze", (operand, 0))
+                operand.meta["broadcast_rank"] = True       # its batch must meet the other's batch
         node.args = tuple(operand if x is shorter else x for x in node.args[:2]) + node.args[2:]
         rewritten = True
     if rewritten:
@@ -5678,6 +5679,10 @@ class _Builder:
         """Expose differently aligned metadata-only axes before torch broadcasts two graph tensors."""
         sources = n.args[:2]
         shapes = [self.shapes(source) for source in sources]
+        batches = {len(value.axes) - k for value in (a, b) for k, axis in enumerate(value.axes) if axis.role == "batch"}
+        if len(batches) > 1 and any(isinstance(x, fx.Node) and x.meta.get("broadcast_rank") for x in sources):
+            raise FrontendError(f"{n.name}: the operands' batch axes do not align (the broadcast pairs one's samples "
+                                "with another axis of the other)")
         if any(len(left) != len(right) for left, right in zip(*shapes)):
             shorter, longer = sorted((a, b), key=lambda value: len(value.axes))
             if (all(axis.role != "batch" for axis in shorter.axes)
