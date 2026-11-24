@@ -499,14 +499,15 @@ class NullCheck:
     measurement's (axis, ratios, step), all a reuse (`_cancellations`) must match."""
     residues: Mapping[tuple[str, str, int], float] = field(default_factory=lambda: MappingProxyType({}))
     seeds: tuple[int, ...] = ()
-    run: tuple = ()
+    run: tuple[str, tuple[float, ...], int] | tuple[()] = ()
 
 
-def _cancellations(residues: dict, seeds: tuple[int, ...], run: tuple, rerun: Callable[[], "Executed"],
-                   earlier: NullCheck | None) -> NullCheck:
+def _cancellations(residues: dict, seeds: tuple[int, ...], run: tuple[str, tuple[float, ...], int],
+                   rerun: Callable[[], "Executed"], earlier: NullCheck | None) -> NullCheck:
     """``residues`` (`_live_blocks`, over the ``seeds`` run at every ratio) checked to be cancellations in float64: as
-    run, else ``earlier``'s check of the same blocks and ``run`` (axis, ratios, step), else by ``rerun`` (re-measured there at the first seed alone); a
-    residue above `NULL_RESIDUE` is a block the derivation wrongly calls null, and raises."""
+    run, else ``earlier``'s check of the same blocks and ``run`` (axis, ratios, step), else by ``rerun``
+    (re-measured there at the first seed alone); a residue above `NULL_RESIDUE` is a block the derivation wrongly
+    calls null, and raises."""
     if not residues:
         return NullCheck()
     dtype = torch.get_default_dtype()
@@ -953,11 +954,11 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     x = np.log(np.array(ratios, dtype=float))
     if positions.get(axis) != 0:   # the executed (rounded) positions, in units of the axis
         x = np.log(np.array([executed[r] for r in ratios], dtype=float)) / float(positions.get(axis))
+    rerun = partial(measure, graph, optimizer, axis, ratios, base, base_depth, seq=seq, batch=batch, base_lr=base_lr,
+                    base_eps=base_eps, base_betas=base_betas, seeds=1, derivation=d, positions=positions, gauge=gauge,
+                    edit_rules=edit_rules, step=step, seed_offset=seed_offset, init_law=init_law)
     checked = _cancellations(residues, tuple(range(seed_offset, seed_offset + seeds)), (axis, tuple(ratios), step),
-                             lambda: measure(
-        graph, optimizer, axis, ratios, base, base_depth, seq=seq, batch=batch, base_lr=base_lr, base_eps=base_eps,
-        base_betas=base_betas, seeds=1, derivation=d, positions=positions, gauge=gauge, edit_rules=edit_rules,
-        step=step, seed_offset=seed_offset, init_law=init_law)[3], nulls)
+                             lambda: rerun()[3], nulls)
     return d, rules, out, Executed(tuple(x), first, checked, _varying(pooled))
 
 
@@ -1577,11 +1578,11 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
         _MULTIPLIERS.clear()
         _MULTIPLIERS.update(previous_multipliers)
     first = optimizer if steps == 1 and len(rows) == 1 else None
+    rerun = partial(_module_measure, build, example, traced, d, rules, optimizer, axis, ratios, base_lr=base_lr,
+                    base_eps=base_eps, base_betas=base_betas, seeds=1, steps=1, device=device,  # init: one step
+                    stack_sizes=stack_sizes, first_seed=first_seed, init_law=init_law)
     nulls = _cancellations(residues, tuple(range(first_seed, first_seed + seeds)), (axis, tuple(ratios), 1),
-                           lambda: _module_measure(
-        build, example, traced, d, rules, optimizer, axis, ratios, base_lr=base_lr, base_eps=base_eps,  # init: 1 step
-        base_betas=base_betas, seeds=1, steps=1, device=device, stack_sizes=stack_sizes, first_seed=first_seed,
-        init_law=init_law)[1], None)
+                           lambda: rerun()[1], None)
     return out, Executed(tuple(np.log(np.array(ratios, dtype=float))), first, nulls, _varying(pooled))
 
 
