@@ -1,0 +1,159 @@
+GPT-6
+
+**proved** · An exact replacement for the token-space eigendecomposition is possible. It does not, by itself, make arm (d) runnable. The registered proxy has a third blocker: at the smallest virtual width, the first dense Llama query projection fills its conditioning basis with overwhelming probability under the declared Gaussian and token laws. The engine then refuses a subsequent application, including the required replay at \(c=0\). A law-preserving factorization preserves that refusal.
+
+**proved** · At a fixed virtual width and stencil, the same kurtosis premise gives a sharper Fieller interval that can be finite from **132 replicas**, down from 284. Twelve replicas cannot guarantee a finite interval under that premise. A 12-replica certificate is possible with a separately proved variance envelope, and its required size is explicit below. The current particle and step terms also need changes before the final width-limit interval can be called finite-sample certified.
+
+**proved** · I read the checkout at `035cf3515` and made no edits. The numerical results below are arithmetic evaluations of formulas, with no engine run, tests, build, Lean, or training. GPT-6 is the model identifier available to me. The serving variant is unavailable in this session.
+
+## 1. Exact conditioning
+
+**proved** · A product conditions on prior applications of **the same matrix in the same direction**. `LimitModel.grown` flattens the outer axes into columns, and its VJP calls the opposite direction. At the demo’s first query projection these columns are the \(2\cdot256\cdot32=16{,}384\) joint step and held-out token positions. The two batches run together, with zero backward seed on the held-out rows. `Tape` supplies differentiation and axis-aware parity. `Slices` carries fixed-axis support and provenance. Neither implies independence between token columns. [program.py](/D:/wt/kappa-ro/tensor_engine/tp/program.py:1061) · [tape.py](/D:/wt/kappa-ro/tensor_engine/tp/tape.py:189) · [slices.py](/D:/wt/kappa-ro/tensor_engine/tp/slices.py:12) · [kappa.py](/D:/wt/kappa-ro/tensor_engine/tp/kappa.py:473)
+
+**proved** · Write \(X\in\mathbb R^{n\times m}\) for the new inputs after per-column RMS normalization, \(B\) for the \(s\) stored input directions, \(Y\) for their stored Gaussian leaves, and \(L\) for the Cholesky factor of the stored parity-masked Gram. The code computes
+\[
+F=X/\sqrt n,\qquad
+g=\operatorname{mask}(B^\top X/n),\qquad
+A=L^{-1}g,\qquad H=F^\top F-A^\top A.
+\]
+The conditional mean is \(YL^{-\top}A\). Each output coordinate gets independent Gaussian innovation with covariance \(\nu H_{>\epsilon}\), where \(\nu\) includes the covariance factor and the transpose aspect ratio, and \(H_{>\epsilon}\) retains eigenvalues above `_residual_tolerance`. The result is rescaled by the original column RMS. `_Basis.extend` uses the same residual eigenspace, with its additional room rule, to append input and leaf directions and border \(L\). The repeat branch reuses a stored Gaussian leaf when its equality checks pass. The \(Z\)-dot term is a separate regression on opposite-direction Gaussian leaves and pre-opposite-direction controls. It masks the right-hand-side moments, solves with its own Cholesky factor, drops the control coefficients from the correction, and contracts the live coefficients with the corresponding opposite-direction inputs. Its parity, dependencies and refusal propagation matter to subsequent products. [gaussian.py](/D:/wt/kappa-ro/tensor_engine/tp/gaussian.py:145) · [gaussian.py](/D:/wt/kappa-ro/tensor_engine/tp/gaussian.py:299)
+
+**proved** · Factor the residual in the smaller of its column space and its row-factor space. For \(n+s<m\), use
+\[
+D=\begin{bmatrix}F\\A\end{bmatrix},\quad
+D^\top=QT,\quad J=\operatorname{diag}(I_n,-I_s),\quad
+C=TJT^\top .
+\]
+Here \(Q\) has orthonormal columns. Since \(H=QCQ^\top\), diagonalize \(C\) once and lift its retained eigenvectors, \(U=QU_C\). The omitted orthogonal complement has eigenvalue zero. With the **same** original noise array \(N\), the innovation is
+\[
+(NU)\operatorname{diag}\bigl(\sqrt{\nu\lambda}\bigr)U^\top.
+\]
+This is the old principal-root action in exact arithmetic. It preserves common random numbers across stencils, widths, models and groups when their original streams were coupled. For a standalone run, one may instead draw an independent \(n_{\rm out}\)-by-\(\operatorname{rank}U\) standard normal array and multiply it by \(\operatorname{diag}(\sqrt{\nu\lambda})U^\top\). This preserves the conditional law of that run. It generally changes the coupling between runs. The same factorization replaces the residual eigensolve inside `_regression`, with no change to its moment masks or coefficient solves. [gaussian.py](/D:/wt/kappa-ro/tensor_engine/tp/gaussian.py:306)
+
+**proved** · There are two useful specializations. On a fresh application use \(FF^\top\) when \(n<m\), lifting positive eigenvectors by \(F^\top u/\sqrt\lambda\). When the stored Gram and the cross-moments are ordinary empirical moments, \(H=F_\perp^\top F_\perp\), with \(F_\perp\) the feature-space orthogonal residual. This avoids forming a difference of nearly equal Grams. In a full-rank positive-definite block with a certified lower eigenvalue above the cutoff, Cholesky is a valid **sampling** factor. The basis update still has to preserve the old spectral policy, or prove that its changes of basis leave later cutoffs and metadata invariant. Cholesky alone cannot implement the general path. For example, a stored Gram with diagonal 1 and off-diagonal \(0.9\), and a masked cross-moment \(g=(1,0)^\top\) for a unit-RMS new column, gives \(H=1-1/(1-0.9^2)<0\). Mixed parity can retain the old cross-moment and mask just one of the new ones.
+
+**proved** · Repeated normalized columns can be collapsed exactly using an orthonormal incidence matrix. If a distinct column occurs \(d\) times, place \(1/\sqrt d\) at its occurrences in the incidence column and keep the representative with weight \(\sqrt d\) in the reduced factor. Both \(F\) and \(A\) obey this aliasing. Take the cutoff from the original column norms. This applies to repeated IDs before position- or context-dependent operations. A sequence boundary or causal mask does not zero an inner product between feature vectors from two sequences. A block or Kronecker factorization requires an actual orthogonality or separation identity that also survives the Schur subtraction.
+
+**proved** · The exact-arithmetic equivalence follows application by application. The lifted eigenpairs give the same retained root, basis extension and bordered Cholesky factor. Induct on the two families’ histories, preserving the repeat branch, the regression state and the stream position. For isolated eigenvalues, a sign change in a stored direction is a simultaneous sign change of its input, leaf and associated coefficients. For a repeated positive eigenvalue, keep the dense reference’s basis convention via fallback. An arbitrary rotation can change a later regression cutoff because that cutoff uses the largest **column** moment. In float64 use a numerical ambiguity band and retain the reference path for cutoff, room, and eigenvector ambiguities. This is a real-arithmetic identity and a differential-testing plan for float64.
+
+### Costs and the proxy obstruction
+
+**proved** · With \(k=\min(m,n+s)\), the signed-factor path uses \(O(mk^2+k^3)\) factorization work and \(O(mk+k^2)\) workspace. Explicit thin QR is about \(4mk^2\) flops when \(k\ll m\), including forming \(Q\). Cross-moments, triangular solves and the conditional mean cost about \(2nsm+2s^2m+2n_{\rm out}sm\). Applying the original noise through \(r\) retained directions costs about \(4n_{\rm out}mr\). Basis and leaf appends have the same matrix-multiply scaling in their retained rank. For \(k\) close to \(m\), select the dense path or a proved specialization. The dense path should also share one eigendecomposition between `sqrt_psd` and `_Basis.extend`.
+
+**numerical** · The registered trace uses base stream width **256**. `Layout.vsize` multiplies the base dimension by the virtual width. For the dense Llama query projection the feature counts and leading work scales are therefore as follows. Gram counts are for a symmetric rank-\(k\) update. The eigensolve column gives the cubic scale, with solver-dependent constants. [plan.py](/D:/wt/kappa-ro/experiments/demos/plan.py:29) · [sweep.py](/D:/wt/kappa-ro/experiments/release/sweep.py:300) · [tape.py](/D:/wt/kappa-ro/tensor_engine/tp/tape.py:318) · [llama.py](/D:/wt/kappa-ro/experiments/models/llama.py:31)
+
+| Virtual width | Feature count \(n\) | One float64 \(n\times m\) array | Smaller fresh Gram | Cubic eigensolve scale |
+|---:|---:|---:|---:|---:|
+| 32 | 8,192 | 1 GiB | \(1.10\times10^{12}\) flops | \(0.550\times10^{12}\) |
+| 64 | 16,384 | 2 GiB | \(4.40\times10^{12}\) flops | \(4.40\times10^{12}\) |
+| 128 | 32,768 | 4 GiB | \(8.80\times10^{12}\) flops | \(4.40\times10^{12}\) |
+
+**proved** · Thus a cost estimate using 32, 64 or 128 as the feature rank would understate the work on this trace. A generic new dense input and its materialized output alone cost \(\Omega(m(n+n_{\rm out}))\) to read and write. This does not imply a cubic lower bound or a wall-clock bound.
+
+**proved** · There is a stronger obstruction specific to the current engine. The source’s first `wq` sees a row-wise RMS normalization of Gaussian token embeddings, before RoPE. The same ID supplies the same direction, and distinct IDs supply independent Gaussian directions under the engine’s initialization law. `DataLaw.zipf` skews the **targets** and leaves the input IDs uniform on 50,304 IDs. On the first application the forward basis is empty. At \(v=32\) its \(n=8192\) directions are all retained when the smallest nonzero eigenvalue of this normalized Gram exceeds `PINV_RTOL`. On the next application, `GrownMatrix.act` checks the filled basis before conditioning. Hence even a perfect repeat at \(c=0\) carries the refusal to the logits. The dense source alone suffices to block the ratios that need its `FirstStep`s. [llama.py](/D:/wt/kappa-ro/experiments/models/llama.py:151) · [assumptions.py](/D:/wt/kappa-ro/tensor_engine/assumptions.py:1993) · [program.py](/D:/wt/kappa-ro/tensor_engine/tp/program.py:290) · [kappa.py](/D:/wt/kappa-ro/tensor_engine/tp/kappa.py:563)
+
+**proved** · The cutoff can be included in this argument. Let \(D_{\rm ids}\) be the number of distinct joint IDs. Bounded differences gives
+\[
+\Pr(D_{\rm ids}<13000)\le
+\exp\!\left[-2\bigl(\mathbb E D_{\rm ids}-13000\bigr)^2/m\right].
+\]
+On the complementary event select 13,000 distinct columns, written as an \(n\times13000\) standard Gaussian matrix \(G\) before normalization. The normalized feature Gram has smallest eigenvalue at least \(\sigma_{\min}(G)^2/\max_i\|G_i\|^2\). Extra columns add a positive semidefinite matrix. For the singular-value bound, use a \(1/2\)-net to bound \(\|G\|_2\le T=5\sqrt{13000}\). Then a \(\delta/T\)-net, with \(\delta=4\sqrt{n\,10^{-9}}\), witnesses \(\|G^\top u\|\le2\delta\) if \(\sigma_{\min}(G)\le\delta\). For a fixed unit \(u\), \(\|G^\top u\|^2\) is \(\chi^2_{13000}\). The chi-square tail bounds and a union bound over the net and column norms establish \(\sigma_{\min}(G)>\delta\), \(\max_i\|G_i\|\le 2\sqrt n\), except on the below failure events. This yields a smallest eigenvalue above \(4\,\texttt{PINV_RTOL}\).
+
+**numerical** · \(\mathbb E D_{\rm ids}=13{,}983.53\). The occupancy failure bound is \(e^{-118.08}\). The operator-norm, column-norm and small-singular-value bounds are below \(e^{-9000},e^{-6600},e^{-9800}\), respectively. These bounds concern the declared IID law and exact arithmetic.
+
+**proved** · For that first obstruction, the rank condition is \(n>r_{\rm retained}\) before the replay. A worst-case guarantee using token count alone is \(256(V/2)>2B P\). With \(V=64,P=32\), that gives **\(B\le127\)** for each batch. With \(B=256,P=32\), it gives **even \(V\ge130\)**. These are minimal worst-case changes for this one rank check. With duplicate IDs fewer coordinates can suffice. The full schedule must also pass every subsequent same-direction and regression rank check. A sufficient bound is to keep each side’s coordinate count above the sum of the admitted block ranks at the relevant prefix, counting the regression controls and opposite leaves where applicable. Actual spans can give a smaller bound. The inputs supplied give no minimum for the complete schedule. Reducing the step batch changes the update law, especially for Adam. Reducing only the held-out batch preserves the population held-out mean for a fixed update in a sequence-separable model, while changing the finite-particle estimator and its bias. Increasing virtual width preserves the intended width-limit target and requires a new particle-bias bound at the chosen widths.
+
+**proved** · Reuse is most valuable across groups at the **same replica and width**. Cache a spectrum for identical normalized inputs and identical conditioning geometry, for example the first Q/K/V applications with empty bases. Keep their innovations separate. Across group stencils, fork identical initialization and backward state only when the readout law, cotangents, update state and random history agree. Fork the Gaussian histories along with the parameter state. Between products the Cholesky bordering already reuses the old basis. Between steps a proved low-rank input change gives a low-rank Gram update by expanding \((F+\Delta F)^\top(F+\Delta F)\). Nonlinear downstream activations generally need new factors. Across independent replicas reuse layout, masks and workspaces. Across widths share appropriate random coordinates and layout metadata, with new numerical factors for the changed sampled inputs.
+
+## 2. A sharper certificate under kurtosis 9
+
+**proved** · Use an independent pilot to set the production stencil policy, or run an identical per-replica pilot procedure on every seed. The current `_group` uses the first production seed to set a shared step, and that seed also runs the pilot’s extra forwards. The IID proof does not apply to that collection as written. With a frozen external pilot, condition on it, exclude its rows from production, and keep each complete model-and-width tuple independent of other production tuples. A refusal can suppress the certificate. Resampling until a replica succeeds requires a separate argument for the resulting conditional estimand. [kappa.py](/D:/wt/kappa-ro/tensor_engine/tp/kappa.py:614) · [kappa.py](/D:/wt/kappa-ro/tensor_engine/tp/kappa.py:803)
+
+**proved** · Keep the shipped two-replica kernel. Write \(Q_\rho=U-\rho W\), with \(U=B_{g,i}A_{h,j}\), \(W=B_{h,i}A_{g,j}\) and \(i\ne j\). At the true fixed-width, step-extrapolated ratio, \(\mathbb E Q_\rho=0\). Use \(m_K=\lfloor R/2\rfloor\) disjoint kernels and \(n_D=\lfloor m_K/2\rfloor\) disjoint differences. If \(Q_\rho\) has variance \(\sigma^2>0\) and kurtosis at most \(\kappa_4\), then \(D=(Q_\rho-Q'_\rho)^2/(2\sigma^2)\) has mean 1 and second moment at most \(C=(\kappa_4+3)/2\). For \(t\ge0\),
+\[
+\mathbb E e^{-tD}\le 1-\frac1C+\frac{e^{-tC}}C .
+\]
+The quadratic interpolating \(e^{-tx}\) at zero and tangent to it at \(C\) majorizes it on \(x\ge0\), by the sign of the Hermite interpolation remainder. Its quadratic coefficient is nonnegative. Taking expectations gives the bound, with equality for a variable supported on \(\{0,C\}\) with mean 1. Chernoff optimization now gives
+\[
+\Pr(S_\rho\le a\sigma^2)
+\le \exp\!\left[-n_D\,{\rm KL}\!\left(\operatorname{Ber}(a/C)\,\|\,\operatorname{Ber}(1/C)\right)\right],
+\qquad 0\le a<1 ,
+\]
+where \(S_\rho\) is the mean of the squared differences divided by two.
+
+**proved** · Choose \(a>0\) by setting that bound to \(\alpha_v\). With mean-event budget \(\alpha_m\), invert
+\[
+(\bar U-\rho\bar W)^2
+ \le K_R(s_{uu}-2\rho s_{uw}+\rho^2s_{ww}),\qquad
+K_R=\frac1a\sqrt{\frac{\kappa_4+3(m_K-1)}{m_K^3\alpha_m}} .
+\]
+The sample mean’s fourth moment and Markov give the mean event. Combining it with \(\sigma^2\le S_\rho/a\) gives coverage at least \(1-\alpha_m-\alpha_v\). At zero variance the true estimating equation is zero almost surely. The same quadratic inversion and pole checks as in `fieller` apply. This proves coverage for the fixed-width ratio as defined by the stencil and the frozen pilot. [kappa.py](/D:/wt/kappa-ro/tensor_engine/tp/kappa.py:881)
+
+**proved** · Use all replica pairs without pretending that they are independent. Average the old moments over a fixed collection of permutations of the production tuples, or over all permutations. Jensen preserves the fourth-moment bound for the averaged kernel mean and the exponential bound for the averaged \(S_\rho\). With all permutations, the mean uses all ordered pairs and the difference matrix uses pairs of kernels on four distinct indices. Both can be computed in \(O(R^2)\) by summing each edge’s product against the total edge sum, subtracting the edges incident to either endpoint and correcting their double subtraction. This removes dependence on one arbitrary matching at negligible TP cost. The coverage proof still uses \(m_K,n_D\).
+
+**numerical** · With \(\kappa_4=9\) and the existing \(\alpha_m=\alpha_v=0.0027\), \(C=6\). A positive \(a\) first exists at \(n_D=33\), hence \(R=132\). The old formula first permits it at \(R=284\). The P306 gate requires \(\tfrac12\log_2(U/L)\le\tau\) for final ratio endpoints \(L,U>0\). The \(\kappa_{\rm lcb},\kappa_{\rm ucb}\) in P306’s formula are bounds on **B’s loss curvature**. They give \(0.25\) octave as the ceiling on \(\tau\). At that ceiling \(U/L\le\sqrt2\), and an additive interval symmetric about its estimate can spend at most 17.16% of the estimate on its half-width. [arm_d.py](/D:/wt/kappa-ro/experiments/demos/arm_d.py:36) · [arm_d.py](/D:/wt/kappa-ro/experiments/demos/arm_d.py:155)
+
+**numerical** · The following is a design calculation for a constant positive denominator, no bias allowance, and kernel standard deviation estimated by the difference statistic. In production use the full quadratic and the actual \(\tau\).
+
+| Replicas \(R\) | Multiplier on \(\sqrt{S_\rho}\) | Largest \(\sqrt{S_\rho}/|\bar U|\) at 0.25 octave |
+|---:|---:|---:|
+| 132 | 14.03 | 1.22% |
+| 144 | 4.67 | 3.68% |
+| 160 | 2.92 | 5.87% |
+| 192 | 1.85 | 9.29% |
+| 224 | 1.41 | 12.13% |
+
+**proved** · There is a sample-size obstruction independent of this particular inversion. Set \(A_g=A_h=B_h=1\), and take \(B_g=1+LZ\) with \(Z\sim\operatorname{Ber}(p)\) and \(p=(1-\sqrt{2/3})/2\). The centered kernel has kurtosis \(1/[p(1-p)]-3=9\) for every \(L>0\). Expose the same \(Z\) across widths and stencils, and make all controls uninformative about it. On the all-ones sample, the ratio \(1+pL\) can be arbitrarily large. Any deterministic procedure returning a finite upper endpoint on that sample misses for some \(L\) with probability at least \((1-p)^R\). This is **31.51% at \(R=12\)**. It takes at least **55** replicas to get that event below the current Monte Carlo miss budget \(0.0054\). This lower bound applies to what follows from the kurtosis premise alone. Also, no finite \(R\) guarantees the octave width uniformly under that premise. Even unit-variance Gaussian numerator kernels with means \(x\) and \(2x\) have arbitrarily close finite-sample laws as \(x\downarrow0\), while the two positive ratios differ by an octave.
+
+### A route to 12 production replicas
+
+**proved** · The missing information can be supplied by a deterministic covariance envelope for \((U,W)\), say \(\operatorname{Cov}(U,W)\preceq M\). Use \(S_\rho=(1,-\rho)M(1,-\rho)^\top\) in the quadratic and drop the \(1/a\) factor. The variance event is then free. With \(m_K=6\), \(\kappa_4=9\), and the entire Monte Carlo budget \(0.0054\) on the mean event, the half-width multiplier is **2.130**. In the constant-denominator example the certified kernel standard-deviation envelope must be at most **8.06%** of \(|\bar U|\), before any bias allowance. With just finite second moments and the same known envelope, Chebyshev also certifies the interval, with multiplier \(1/\sqrt{m_K\alpha_m}\). This trades the kurtosis premise for stronger information about scale. A pilot estimate of \(M\) alone supplies no such guarantee.
+
+**proved** · There is a concrete way to construct and reduce this envelope. Put \(b=(B_g,B_h)\), \(a=(A_h,A_g)\) and \(D_\rho=\operatorname{diag}(1,-\rho)\). The two factors in the kernel use independent replica tuples, so
+\[
+\operatorname{Var}(b^\top D_\rho a)
+=(D_\rho\mu_a)^\top\Sigma_b(D_\rho\mu_a)
+ +(D_\rho\mu_b)^\top\Sigma_a(D_\rho\mu_b)
+ +\operatorname{tr}(D_\rho\Sigma_aD_\rho\Sigma_b).
+\]
+This exposes which cross-model covariances and which marginal bounds are needed. Use fixed analytic controls or fit coefficients on a separate pilot. Subtract \(\beta(C-\mathbb EC)\) from the relevant replica components, with a proved \(\mathbb EC\). The exact histogram controls in `_controls` are available immediately. A tractable analytic program on the same data and random inputs can be a further control if its **own** expectation is known. The SGD row-kernel formula supplies an instance where its hypotheses apply. An analytic limit with a different expectation from the finite-width control requires its own correction. Leave-one-out fitting gives unbiased adjusted means and dependent rows, which is insufficient for the IID Fieller calculation. [kappa.py](/D:/wt/kappa-ro/tensor_engine/tp/kappa.py:273) · [kappa.py](/D:/wt/kappa-ro/tensor_engine/tp/kappa.py:670)
+
+**proved** · Share batches and semantically corresponding draws across models and widths. A nested feature stream can share coordinates by key while preserving each marginal, including across different tensor shapes. Keying streams by name alone does not establish that a flattened tensor at one width is the prefix of the right tensor at another width. Average antithetic draws within one independent replica block. For equal marginal variances this leaves variance \((\operatorname{Var}F+\operatorname{Cov}(F,F_{\rm anti}))/2\), and removes the part odd under the involution. For fixed strata of known probabilities \(p_j\), use the weighted conditional means, whose scalar variance is \(\sum_j p_j^2\sigma_j^2/n_j\). Exact conditional expectation is the stronger version wherever available. The current calculator already integrates held-out targets and integrates step targets for linear updates. A further exact integration can use Gaussian moments for a conditional polynomial, including the joint product used for the two readout halves. Nonlinear Adam steps and normalizers require their own conditional integral or bound. These operations preserve the mean. The kurtosis bound must be established for the **new** centered kernel or replaced by a certified envelope. A reduction in variance alone does not bound standardized kurtosis. [program.py](/D:/wt/kappa-ro/tensor_engine/tp/program.py:208) · [kappa.py](/D:/wt/kappa-ro/tensor_engine/tp/kappa.py:294)
+
+**heuristic** · The highest-value first envelope to work on is the paired, control-adjusted residual for matched groups, with the same probe data at all three widths. Whether the envelope fits 8.06%, or the tighter allowance after bias and multiplicity, is unknown for this export. The 132-replica method has a proved coverage level and gives a fallback with no known-scale premise. Neither result establishes an affordable replica count for every real match.
+
+## 3. Certify the width-limit quantity
+
+**proved** · The old Fieller result covers the finite-width, step-extrapolated ratio under its sampling premise. The shipped widening uses Student-\(t\) approximations on delta-method influences and control-adjusted rows. Those terms do not furnish a finite-sample guarantee. There is also an identification gap under the literal particle assumption. For \(v\in\{32,64,128\}\),
+\[
+f(v)=r+D(1-32/v)(1-64/v)(1-128/v)
+\]
+agrees with the constant \(r\) at all three widths and tends to \(r+D\). Its remainder at 128 has magnitude \(|D|/8\), below its second-order term’s magnitude \(7|D|/8\). The stated bound on the remainder at \(2V\), in terms of the *true* second-order coefficient, therefore does not justify bounding it with the coefficient fitted from three observations. Even infinitely many replicas at those widths cannot close this gap under that premise. [assumptions.py](/D:/wt/kappa-ro/tensor_engine/assumptions.py:695) · [kappa.py](/D:/wt/kappa-ro/tensor_engine/tp/kappa.py:722)
+
+**proved** · A complete conditional certificate can use the following construction.
+
+1. **proved** · Form a joint finite-sample region for the production means at the three widths, including the absolute stencil differences needed for a step bound. For example, if the full paired vector has a certified covariance envelope \(M_0\) of rank \(d\), use the ellipsoid
+   \[
+   R(\bar x-\mu)^\top M_0^+(\bar x-\mu)\le d/\alpha
+   \]
+   in the range of \(M_0\). Its coverage follows by taking the expectation of the quadratic form and applying Markov. Certified directional bounds can give a smaller region. Including the paired width contrasts in the same region preserves their covariance.
+2. **proved** · For each \(A\) and \(B\) at each width, apply the pointwise stencil expansion premise to the actual coefficients, including any readout correction covered by that premise. Bound the mean derivative error by the corresponding upper bound on \(\mathbb E|(x_{h/2}-x_h)/3|\) times the `_step_bound` factor. Then propagate the widened coefficient region through the exact four-mean ratio map. Refuse where the positive denominators cannot be certified. This avoids linearizing the ratio’s step error. An exact derivative program could remove this step allowance after proving it differentiates the intended conditioned law.
+3. **proved** · Let \(r_0,r_1,r_2\) be the resulting derivative ratios at \(V/2,V,2V\). Prove or explicitly assume an observable remainder bound. One precise premise that implements the intended extrapolation is
+   \[
+   \left|r_\infty-\left(\tfrac13r_0-2r_1+\tfrac83r_2\right)\right|
+   \le |r_0-3r_1+2r_2|/6 .
+   \]
+   A proved absolute remainder bound can replace the right side. Project the full joint region through this inequality and take outward bounds. The linear combination on the left cancels the \(1/v\) and \(1/v^2\) terms. The inequality is extra information about the remainder. It must be re-established when changing the particle law or operating point.
+4. **proved** · Apply the geometric midpoint only after the final positive interval passes \(\tfrac12\log_2(U/L)\le\tau\). Fix the error budget over the matched ratios and any scheduled replica-count looks in advance, or use a valid sequential procedure. The error budget is charged per tested ratio, including each match in a multi-match group. Shared replicas do not invalidate a union bound. Theorem S still requires its rate-rescaling and persistence premises. A transfer claim at the finite proxy additionally needs a bound on the finite-width gap if that gap is included in the claim. [arm_d.py](/D:/wt/kappa-ro/experiments/demos/arm_d.py:93) · [cross_arch_conversion.md](/D:/wt/kappa-ro/docs/research/cross_arch_conversion.md:16)
+
+## 4. Engine plan and verification
+
+- **proved** · In `tp/gaussian.py`, give `_apply_unit` and `_regression` one shared residual-factor routine with signed thin QR, a fresh row-Gram route, and a dense fallback. Make `_residual_tolerance` use column sums of squares directly. Have `_Basis.extend` consume the retained eigenpairs and keep `_Family`’s history, cholesky updates, repeat and metadata semantics. Keep the original noise action for the coupled production path. Preserve the `GrownMatrix.act` guard. Add rank reporting at that guard so the export distinguishes numerical cost from refusal. In `tp/program.py` and `tp/kappa.py`, share verified common prefixes and fork mutable state before stencils. Use `tp/slices.py` or the graph’s lookup provenance to carry proved aliasing. No change to `Tape`’s differentiation or parity semantics is required.
+
+- **proved** · In `tp/kappa.py`, split pilot from production in `_group`, implement the all-pair moment option in `_kernels`, and replace the variance multiplier in `fieller` with the KL inversion. Allow an analytic variance envelope as a separate, stated certification path. Keep sampling, step and particle evidence in `Ratio` until the final interval is projected. Update the export and `arm_d.replicas` to distinguish design calculations from certified intervals and to record the confidence spending. Report a width-limit interval as certified only when its widening has the corresponding evidence.
+
+- **proved** · The conditioning differential should compare the dense principal-root action and the compressed action using **the same noise**, then follow a short adaptive tape through forward, transpose, repeated input, \(Z\)-dot regression and another forward. Include rank deficiency, a parity-masked indefinite residual, alias multiplicities, \(\nu\ne1\), cutoff and room ties, and an identical saturated refusal. Compare logits and stencil rows as well as provenance, dependency and refusal metadata. For the reduced-noise variant use a conditional Gaussian moment and cross-covariance check against the dense reference, with the null calibrated at the tested dimension and draw count. A deliberately deleted positive direction or an omitted parity mask must fail that check.
+
+- **proved** · The interval null should drive the shipped `_kernels` and `fieller` entry points with correlated source and target tuples and known ratios. Include proportional kernels, noisy denominators, truncation to a positive interval, and a two-point law at kurtosis 9. At each registered \(R\) and confidence allocation, report unconditional miscoverage with a predeclared binomial acceptance bound. Treat refusal as no exclusion for coverage, and report the finite and octave-pass rates separately. A premise-violating control with \(p=0.01\) in the rare-spike example has kurtosis about 98. At \(R=132\), its all-constant sample occurs about 26.5% of the time. If the algorithm returns the corresponding point interval, it misses the true ratio on that event. A second control with a known ratio outside the octave band checks power under the valid premise.
+
+**proved** · The conclusion for the registered operating point is a refusal for the dense source under the existing particle guard, even with exact fast conditioning and unlimited replica compute. The minimal worst-case changes above clear its first rank check. A full release certificate requires a rank-feasible schedule, a sampling interval that passes the actual curvature gate, and a defensible width remainder. The sharper kurtosis-only interval and the 12-replica variance-envelope interval give concrete ways to certify the sampling term once those conditions are met.
