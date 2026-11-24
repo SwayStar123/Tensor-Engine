@@ -140,8 +140,8 @@ def log_error(match):
 
 
 def replicas(match, runs, tau):
-    """The replica count at which `log_error` fits τ, the se scaled as 1/√R from its ``runs`` replicas (the rounding
-    bound held): R ≥ runs (SES se / (r (1 − 2^−τ) − rounding))², inf where the rounding alone reaches it. A plug-in
+    """The replica count at which `log_error` fits τ, the se scaled as 1/√R from its ``runs`` replicas (the estimated
+    rounding held): R ≥ runs (SES se / (r (1 − 2^−τ) − rounding))², inf where the rounding alone reaches it. A plug-in
     design from the export, not a guarantee."""
     room = match["ratio"] * (1 - 2.0 ** -tau) - match["ratio_rounding"]
     return math.ceil(runs * (SES * match["ratio_se"] / room) ** 2) if room > 0 else math.inf
@@ -171,7 +171,9 @@ def _wide(pair, tau):
         return []
     return [f"κ ratio estimate wider than the loss budget: τ = {tau:.3g} octave{limit} at {pair['replicas']} replicas "
             "(estimated, not certified: `arm_d.TOLERANCE_STATED`); " + "; ".join(
-                f"{h} off by up to {found['log_error']:.3g} octave, ~{found['replicas']} replicas would fit it (plug-in)"
+                f"{h} off by up to {found['log_error']:.3g} octave, " + (
+                    f"~{found['replicas']} replicas would fit it (plug-in)" if math.isfinite(found['replicas'])
+                    else "no replica count fits it (its estimated rounding alone exceeds τ)")
                 for h, found in wide.items())]
 
 

@@ -59,7 +59,7 @@ from ..param_geometry import param_geometry
 from ..primitives import of
 from ..primitives.base import PARAM
 from ..primitives.linear import executes_plain_linear, summed_side
-from ..primitives.reshape import _row_major_kept
+from ..primitives.reshape import row_major_kept
 from ..solve import upstream_params
 from ..validate import expected_loss, mean_loss
 from .compare import ZERO_TOL
@@ -324,7 +324,7 @@ class _Classes:
 
     def cross(self, r: torch.Tensor, s: torch.Tensor, r_beta: torch.Tensor, s_beta: torch.Tensor) -> torch.Tensor:
         """A bound on the curvature's bilinear part at deviations bounded by ``r`` (f, ``r_beta`` its beta) and ``s``
-        (g, ``s_beta``): every coefficient taken absolute (`_rounding`)."""
+        (g, ``s_beta``): every coefficient taken absolute (`_replica`'s estimated rounding of b)."""
         k = self.classes
         if self.labels is None:
             return (abs(1 - self.pi2) * r[:, 1] * s[:, 1] + abs(self.pi2 - 1 / k) * r[:, 0] * s[:, 0]).mean() / k
@@ -591,14 +591,15 @@ def _batch_local(graph) -> bool:
     """Whether each example's values read that example's alone: no statistic sums over the batch
     (`Reduction.couples_examples`), and every executed regroup carries the batch axis whole from its input's recorded
     layout (a permutation moves it; a row-major regroup keeps it only as an unchanged leading or trailing axis,
-    `reshape._row_major_kept`; a select does not index it)."""
+    `reshape.row_major_kept`; a select does not index it). Conservative: a regroup of an unrecorded layout, or of an
+    inferred batch extent, is not proved local, so its replicas take the pilot path."""
     for op in graph.ops:
         if any(isinstance(v, Reduction) and v.couples_examples for v in op.attrs.values()):
             return False
         before = op.inputs[0].physical_layout if op.inputs else None
         if "physical_shape" in op.attrs and (before is None or not any(
                 before[i] == "batch" == op.attrs["physical_shape"][j]
-                for i, j in _row_major_kept(tuple(before), tuple(op.attrs["physical_shape"])))):
+                for i, j in row_major_kept(tuple(before), tuple(op.attrs["physical_shape"])))):
             return False
         if "physical_index" in op.attrs and (before is None or
                                              before[op.attrs["physical_index"][0] % len(before)] == "batch"):
@@ -679,8 +680,8 @@ class _Replica:
 def _replica(line: _Line, step: float, radial: bool) -> _Replica:
     """The run's a and b at h and h / 2: fdot by central differences of the reduced logits per half, a of the halves'
     mean, b of their product (`_Classes`), after checking that the forward at c = 0 gives the init (vanishing) logits;
-    ``radial``: b_perp reads 2 ||zdot||^2 / n (`_radial`). Refused where the limit could not determine something, or
-    where a stencil's estimated rounding is not below `RESOLUTION` of its signal."""
+    ``radial``: b_perp reads 2 ||zdot||^2 / n (`_perp` not structurally 0). Refused where the limit could not
+    determine something, or where a stencil's estimated rounding is not below `RESOLUTION` of its signal."""
     limit, classes = line.limit, line.readout.classes
     _checked(step)
     if _rms(line.forward(0.0)) > 0:
@@ -730,12 +731,10 @@ def _run(model, group: str, rules: dict, optimizer, betas, virtual: int, seed: i
         return _Replica([0.0] * 4, [0.0] * 4, tuple(dict.fromkeys(s for _, s in line.limit.stated)), step, 0.0,
                         (0.0, 0.0), (0.0, 0.0))
     forward, readout = line.forward, line.readout
-    op = model.graph.tensors[readout.op.output.name].producer
-    replica = _replica(line, _within(line, _pilot(lambda c: forward(c).mean(0))) if step is None else step,
-                       _radial(model, group, op))
+    perp = _perp(model, group, model.graph.tensors[readout.op.output.name].producer, readout.classes)
+    replica = _replica(line, _within(line, _pilot(lambda c: forward(c).mean(0))) if step is None else step, perp != 0)
     del line
     gc.collect()
-    perp = _perp(model, group, op, readout.classes)
     replica.row = [x + perp * replica.radial[i // 2] if i % 2 else x for i, x in enumerate(replica.row)]
     replica.rounding = [x + abs(perp) * replica.radial_rounding[i // 2] if i % 2 else x
                         for i, x in enumerate(replica.rounding)]
@@ -822,7 +821,9 @@ class _Box:
 
 def _enclosed(f, m: torch.Tensor, r: torch.Tensor) -> float:
     """The largest |f(m + d) - f(m)| over |d| <= ``r`` entrywise that an outward-rounded interval evaluation of the
-    rational function ``f`` of replica means encloses; refused where the box reaches a zero denominator."""
+    rational function ``f`` of replica means encloses (0 for no box); refused where the box reaches a zero denominator."""
+    if not bool(r.any()):
+        return 0.0
     value = float(f(m))
     box = f([_Box(a - b, a + b) for a, b in zip(m.tolist(), r.tolist())])
     return max(box.hi - value, value - box.lo)
@@ -1059,14 +1060,15 @@ def ratio(source: FirstStep | Unbounded, target: FirstStep | Unbounded) -> Ratio
     """kappa_source / kappa_target on the replicas the two first steps share (the same seeds and V: common random
     numbers wherever the models' draws coincide, `LimitModel.stream`, and the same probe batches where their inputs
     do; the pairing is valid regardless, only its gain depends on the overlap), adjusted by both sides' controls
-    (`_adjusted`). The bound is the ratio's own at 2V, as kappa's (`_group`; its particle bias uncertified,
-    `KAPPA_PARTICLE_BIAS`): its t-quantile se, its O(1/R) delta-method bias, and the h^2 term the
+    (`_adjusted`). Its interval is an approximate, model-based one at 2V, as kappa's (`_group`; the particle bias
+    uncertified, `KAPPA_PARTICLE_BIAS`): its t-quantile se, its O(1/R) delta-method bias, the h^2 term the
     extrapolation of R_h = kappa_source,h / kappa_target,h removed with its paired se, widened by its remainder
-    (`_step_bound` at the larger reach, `KAPPA_STEP_EXPANSION` for R_h), each term's shift over the adjusted means'
-    estimated rounding box (`FirstStep.rounding`, `_enclosed`): an approximate, model-based interval at 2V. A side whose own kappa is `Unbounded` still pairs if its kappa at each width is bounded
-    away from 0 by its Monte Carlo, second-order, step and rounding terms: R's delta method then holds and R_h has no
-    pole from a vanishing kappa_target,h nearer than the stencil's. Undetermined where a paired stencil mean is not
-    positive, a side is not so bounded, or the bound reaches the ratio."""
+    (`_step_bound` at the larger reach, `KAPPA_STEP_EXPANSION` for R_h), and each term's shift over the adjusted means'
+    estimated rounding box (`FirstStep.rounding`, `_enclosed`). A side whose own kappa is `Unbounded` still pairs if
+    its kappa at each width is away from 0 by its Monte Carlo, second-order, step and rounding terms: R's delta method
+    then holds and R_h has no pole from a vanishing kappa_target,h nearer than the stencil's. Undetermined where a
+    paired stencil mean is not positive, a side is not so, an error box reaches a zero denominator, or the interval
+    reaches 0."""
     source, target = (s.estimate if isinstance(s, Unbounded) else s for s in (source, target))
     if any(s.doubling is not None and s.doubling > 1 for s in (source, target)):
         return Undetermined("a side's particle error does not halve per doubling of V (`FIXED_EPS_PARTICLES`): "
@@ -1106,9 +1108,9 @@ def ratio(source: FirstStep | Unbounded, target: FirstStep | Unbounded) -> Ratio
         value, psi, second = _delta(lambda m: at(m, last), y)
         step_error, psi_step, _ = _delta(step, y)
         steps = _step_bound(abs(step_error) + shift(step) + z * _se(psi_step), reach)
+        error = z * _se(psi) + abs(second) + steps + shift(lambda m: at(m, last))
     except LimitRefusal as e:
         return Undetermined(f"paired: {e}")
-    error = z * _se(psi) + abs(second) + steps + shift(lambda m: at(m, last))
     if not error < value:
         return Undetermined(f"paired: the ratio {value:.4g} is within its error bound {error:.3g} of 0 (se "
                             f"{_se(psi):.2g}, second-order bias {second:.2g}, step term {steps:.2g})")

@@ -234,7 +234,7 @@ def _synthetic_rows(calls, shift=0.0, live=True, rounding=0.0):
     """A `kappa._seed_row` stand-in: per seed three controls of mean 0, the same on both sides (so the target's copies
     are deduplicated): the first scales the source's b (sd 0.3), the second the target's, the third pure noise;
     all reported 0 unless ``live``. Each side's a and b at h and h/2 with means 1 and ``scale``, independent noise sd
-    0.05 and rounding bounds ``rounding``; ``calls`` records (group, seed, step); a pilot replica's step depends on its
+    0.05 and estimated rounding ``rounding``; ``calls`` records (group, seed, step); a pilot replica's step depends on its
     seed."""
     def seed_row(model, group, optimizer, betas, batch, seq_len, data, virtual, seed, step):
         scale = {"g": 1.0, "h": 2.0}[group]
@@ -467,23 +467,23 @@ def test_the_leave_one_out_adjustment_carries_each_replicas_rounding_exactly():
 
 
 def _regrouped(mixed: bool) -> Graph:
-    """Embedding -> its executed (batch, position, H) permuted to (position, batch, H) -> (``mixed``) reshaped to
-    (batch, position, H) without un-permuting, so rows mix examples -> tanh -> a spherical readout."""
+    """Embedding -> its executed (batch, position, H) permuted to (position, batch, H) -> reshaped to (batch, position,
+    H) without un-permuting (``mixed``: rows mix examples), else permuted back -> tanh -> a spherical readout."""
     from tensor_engine.primitives.reshape import Reshape
     g = Graph()
     d = g.dim("d_model", width=1)
     p = g.reshape(g.linear(g.input("tokens", g.dim("vocab")), d, "embed"), (d,), "perm", order=(1, 0, 2))
-    if mixed:
-        p = g._op(Reshape.kind, (p,), (d,), "back", physical_shape=("batch", ("input", "tokens", 1), d),
-                  source_batch_axis=1)
+    p = (g._op(Reshape.kind, (p,), (d,), "back", physical_shape=("batch", ("input", "tokens", 1), d),
+               source_batch_axis=1) if mixed else g.reshape(p, (d,), "back", order=(1, 0, 2)))
     g.loss(g.linear(g.norm(g.act(p, "tanh", name="h"), "sphere", gain=False, eps=0.0), g.dim("classes"), "W"))
     return g
 
 
 def test_a_regroup_mixing_examples_is_not_batch_local_and_its_replica_is_no_zero_row():
-    """Locality is proved from the graph (`_batch_local`), not from the ids: a permutation keeps each example's rows;
-    reshaping the permuted (position, batch, H) storage back to (batch, position, H) mixes the step row's tokens into
-    the held-out row, so at held-out ids disjoint from the step's `_unread` does not claim the zero stratum."""
+    """Locality is proved from the graph (`_batch_local`), not from the ids: permuting and permuting back keeps each
+    example's rows (the zero stratum at held-out ids disjoint from the step's); reshaping the permuted (position, batch,
+    H) storage back to (batch, position, H) mixes the step row's tokens into the held-out row, so at the same ids
+    `_unread` does not claim it."""
     assert kappa._batch_local(_regrouped(False)) and not kappa._batch_local(_regrouped(True))
     base = {"vocab": 512, "d_model": 4, "classes": 8}
     model = _model(_regrouped(True), ADAM, base)
@@ -492,14 +492,16 @@ def test_a_regroup_mixing_examples_is_not_batch_local_and_its_replica_is_no_zero
         gen = torch.Generator().manual_seed(seed)
         return [set(kappa.probe(model.graph, base, 1, 2, PROBE["data"], gen)[0].flatten().tolist()) for _ in range(2)]
     seed = next(s for s in range(100) if not ids(s)[0] & ids(s)[1])
+    unread = []
     with pytest.MonkeyPatch.context() as patch:
-        unread = []
         patch.setattr(kappa, "_unread", lambda *args, f=kappa._unread: unread.append(f(*args)) or unread[-1])
-        try:
-            kappa._seed_row(model, "embed", ADAM, DEFAULT_BETAS, 1, 2, PROBE["data"], 8, seed, None)
-        except LimitRefusal:
-            pass
-    assert unread == [False], unread
+        for mixed in (False, True):         # the permutation alone is the positive control
+            try:
+                kappa._seed_row(_model(_regrouped(mixed), ADAM, base), "embed", ADAM, DEFAULT_BETAS, 1, 2,
+                                PROBE["data"], 8, seed, None)
+            except LimitRefusal:
+                pass
+    assert unread == [True, False], unread
 
 
 def test_the_ratio_estimates_se_is_calibrated_with_active_controls_at_r_12(monkeypatch):
