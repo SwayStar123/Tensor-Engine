@@ -3250,6 +3250,9 @@ class _Builder:
                      if isinstance(value, tuple) and value and isinstance(value[0], str))
         paths.extend(re.sub(r"\[['\"]?([^'\"\]]+)['\"]?\]", r".\1", path.removeprefix("L['self']."))
                      for path in tuple(paths) if path.startswith("L['self']"))
+        # a child read through its parent's `_modules` (a parent overriding `__getattr__`, e.g. diffusers' ModelMixin)
+        paths.extend(path.replace(".__dict__._modules.", ".") for path in tuple(paths)
+                     if ".__dict__._modules." in path)
         return paths
 
     def stack_of(self, node) -> str | None:
