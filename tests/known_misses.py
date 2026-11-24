@@ -634,12 +634,11 @@ MISSES: tuple[Miss, ...] = (
 
 MISSES += (
     Miss("arm d inputs", "regeneration",
-         "not run: past 14 GB of a 15 GB VM at kappa's first forward; arm_d_inputs.json predates #354 (its 123 groups "
-         "hold the removed 'classes per particle' refusal)",
-         "#354 runs kappa at the proxy: the probe's one-hot tokens (2 x 256 x 32 rows x 50304) take ~10 GB beyond the "
-         "~10 GB resident",
-         "pool task eba33f6e (kappa / arm (d) lead): a gather in place of the one-hot, arm_d_inputs.json regenerated on "
-         "a large VM"),
+         "not run: killed at ~13 GB (a 15 GB VM) at kappa's first norm; arm_d_inputs.json predates #354 (its 123 "
+         "groups hold the removed 'classes per particle' refusal)",
+         "#354 runs kappa at the proxy: lookups gather (no one-hot), but each activation part is 16384 rows x 8192 "
+         "virtual width in float64 (~1 GB), held for the backward",
+         "pool task eba33f6e (kappa / arm (d) lead): arm_d_inputs.json regenerated on a large VM"),
     # test_unit_gauge_trains_the_mup_gauge_at_its_own_base_constants: unit scaling's op constants need every init moment
     Miss("unit gauge refusals", "deepseek", "refused: no init moment for the mHC reads (`TorchModel.unpredicted`)",
          "`predict` carries (RMS, correlation across positions) only, not second moments along a fixed axis: the first "
