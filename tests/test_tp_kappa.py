@@ -96,7 +96,6 @@ def test_the_ratio_estimate_fixes_step_and_controls_on_an_independent_pilot(monk
     side's first pilot replica picks the step every later run uses, and the production rows are adjusted by
     coefficients fitted on the pilot only (recomputed here); the value is the 2V ratio of Richardson means."""
     calls = []
-    monkeypatch.setattr(kappa, "_seed_row", _synthetic_rows(calls))
     shifted = []
     monkeypatch.setattr(kappa, "_seed_row", _synthetic_rows(shifted))
     kappa.estimate(_TINY, _TINY, "g", "h", ADAM, betas=DEFAULT_BETAS, batch=1, seq_len=4, data=DataLaw(), replicas=12,
