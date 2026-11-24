@@ -243,6 +243,13 @@ class Reach:
         return Fraction(c.power) / self.coefficient, self.coefficient * (c.leading - c.dropped)
 
 
+def one_side(reached: Iterable[Reach]) -> str | None:
+    """`LOWERS` or `RAISES` where every reach of a row is an identity crossover moving its slope that way (a dropped
+    term that only fades: a finite-size bias of one sign), else None."""
+    directions = {r.direction if r.crossover.kind == "identity" else MIXED for r in reached}
+    return directions.pop() if len(directions) == 1 and MIXED not in directions else None
+
+
 def probe(carried: set, tensor: str, quantity: str, share: Fraction, counts: tuple[BaseCount, ...],
           axis: str = "t") -> Callable:
     """`claims.core.shifted`'s shift of op ``tensor``'s ``quantity`` rule's readings that carry a crossover in

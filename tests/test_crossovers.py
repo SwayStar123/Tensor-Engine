@@ -237,6 +237,14 @@ def test_reach_reads_the_direction_off_the_probes():
                                                                "under others")
 
 
+def test_one_side_is_the_direction_every_identity_reach_shares():
+    """A row's crossovers give its finite-size bias a sign only where every reach is an identity's moving it one way."""
+    c = next(iter(derive_for(head(), ADAM).crossovers["delta", "head"]))
+    lowers, raises = Reach(c, LOWERS, 1), Reach(c, RAISES, Fraction(-1, 2))
+    mixed, bound = Reach(c, MIXED, None, "both ways"), Reach(replace(c, kind="bound"), LOWERS, 1)
+    assert crossover_module.one_side([lowers, lowers]) == LOWERS and crossover_module.one_side([raises]) == RAISES
+    assert {crossover_module.one_side(r) for r in ([], [lowers, raises], [lowers, mixed], [lowers, bound])} == {None}
+
 def test_reach_marks_a_tie_where_only_one_small_probe_moves_the_row():
     """Only one small probe moving the row is a tie (`PATH_MIX`): a part not reading the claim ties with one reading
     it, and the coefficient is the moving side's. Equal sides that both move are no tie, and neither is a reach without

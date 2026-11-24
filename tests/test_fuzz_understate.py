@@ -3,6 +3,7 @@ null, a deterministic hunt on fixed seeds with its pipeline stages checked, and 
 false-positive rates and pipeline rate on the conformance cases at the confirmation window (`CONFIRM_SPAN`)."""
 import dataclasses
 import json
+import math
 import os
 import random
 
@@ -15,7 +16,7 @@ from experiments.fuzz.graphs import OPTIMIZERS, Recipe, build, measure_kwargs, r
 from experiments.fuzz.ops import random_ops_recipe
 from experiments.fuzz.shrink import shrink_recipe
 from experiments.fuzz.understate import CONFIRMATION, Finding
-from tensor_engine import provenance
+from tensor_engine import provenance, validate
 from tensor_engine.bounds import LOWER, UPPER
 from tests.test_fuzz_gate import RATIOS, SEEDS as LAST_LOOK, slope, synthetic
 
@@ -412,12 +413,29 @@ def test_the_band_is_the_one_calibration_selects():
     assert reselected == CONFIRMATION, reselected
 
 
+def raised(s: gate.SlopeStat, by: float) -> gate.SlopeStat:
+    """``s`` with its slope raised by ``by``: an under-statement of ``by`` planted in its measurement."""
+    power = validate._POWER.get(s.quantity, 1)
+    return dataclasses.replace(s, values=tuple(tuple(v * math.exp(power * by * x) for v, x in zip(seed, s.x))
+                                               for seed in s.values))
+
+
 @pytest.mark.slow
-def test_held_out_false_positive_rates_are_below_the_ceiling_at_fresh_seeds():
+def test_held_out_false_positive_rates_are_below_the_ceiling_and_a_planted_under_statement_fires():
+    """The held-out null runs at fresh seeds fire each side at most `gate.admitted` times; raising the slope of each
+    run's most precise point prediction by twice the band fires it ``under`` in every run."""
     rates = understate.held_out_rates(CONFIRMATION, understate.CONFIRM_SPAN)
+    fired = {n: [str(v) for v in CONFIRMATION.judge(s) if v.verdict in ("under", "over")]
+             for n, s in rates["stats"].items()}
     for side in ("under", "over"):
-        assert rates[side]["runs"][0] <= gate.admitted(rates[side]["runs"][1]), (side, rates[side])
+        assert rates[side]["runs"][0] <= gate.admitted(rates[side]["runs"][1]), (side, rates[side], fired)
     assert not rates["left_out"], rates["left_out"]
+    for name, stats in rates["stats"].items():
+        verdicts = CONFIRMATION.judge(stats)
+        i = min((i for i, s in enumerate(stats) if s.reason is None and s.side is None),
+                key=lambda i: verdicts[i].half_width)
+        planted = [raised(s, 2 * CONFIRMATION.tolerance) if j == i else s for j, s in enumerate(stats)]
+        assert CONFIRMATION.judge(planted)[i].verdict == "under", (name, stats[i].key, verdicts[i])
 
 
 @pytest.mark.slow
@@ -554,7 +572,7 @@ def known(seed: int, mechanism: str, *entries) -> dict:
 
 ALONG, OVER, _ = MECHANISMS        # copies read alike: no live entry (seed 35 W3 fixed by 82ffe0997)
 KNOWN_FAST = known(175, ALONG, ("delta", "W11", 1), ("delta", "W11", 3), ("delta", "sum12", 1), ("delta", "sum12", 3),
-                   ("param", "W11", 1))
+                   ("param", "W11", 1), ("delta", "W_out15", 1), ("delta", "W_out15", 3))
 KNOWN_OPS = {
     **known(2, OVER, ("delta", "W5", 1), ("delta", "sum6", 1)),
     **known(27, ALONG, ("delta", "W7", 1), ("delta", "W7", 3), ("delta", "reshape11", 1), ("delta", "reshape11", 3),

@@ -166,12 +166,13 @@ def window_runs(kinds: Sequence[str], span: float, seed_offset: int = 0) -> list
 
 def _window_task(args) -> dict[str, list[SlopeStat]]:
     kind, span, seed_offset, judge = args
-    return {r.name: r.trusted_slopes(judge) for r in window_runs([kind], span, seed_offset)}
+    return {r.name: r.trusted_slopes(judge) for r in gate.null(window_runs([kind], span, seed_offset))}
 
 
 def window_stats(kinds: Sequence[str], span: float, seed_offset: int = 0, judge: gate.Gate | None = None,
                  workers: int = 2) -> dict[str, list[SlopeStat]]:
-    """{run name: its stats (documented deviations removed)} of ``kinds`` at the window; sequential with a ``judge``."""
+    """{run name: its stats (documented deviations removed)} of the null runs (`gate.null`) of ``kinds`` at the window;
+    sequential with a ``judge``."""
     stats: dict[str, list[SlopeStat]] = {}
     for part in run._map(_window_task, [(k, span, seed_offset, judge) for k in kinds], workers):
         stats |= part
@@ -179,7 +180,7 @@ def window_stats(kinds: Sequence[str], span: float, seed_offset: int = 0, judge:
 
 
 def _provenance(span: float, left_out: dict[str, str]) -> str:
-    return (f"calibrate(closed=growth, shrinkage) on the runs of split()[0] at seeds 0..{gate.LOOKS[-1] - 1}, "
+    return (f"calibrate(closed=growth, shrinkage) on the null runs of split()[0] at seeds 0..{gate.LOOKS[-1] - 1}, "
             f"ratios to {span}x, gradient scale {run.GRADIENT_SCALE}"
             + "".join(f"; left out {name}: {why}" for name, why in left_out.items()))
 
@@ -207,20 +208,21 @@ def reselect(span: float, workers: int = 2) -> OneSided:
 def held_out_rates(judge: OneSided, span: float, seed_offset: int = gate.LOOKS[-1], workers: int = 2) -> dict:
     """{"under": rates, "over": rates} (`gate.rates`) of the held-out conformance runs firing each verdict, run
     sequentially at fresh seeds on the window to ``span`` at the conformance cases' own settings (not the fuzzed
-    graphs'), and "left_out": the `unmeasurable` ones."""
+    graphs'), "left_out": the `unmeasurable` ones, and "stats": the others' measurements."""
     measured = window_stats(gate.split()[1], span, seed_offset, judge, workers)
     left_out = unmeasurable(measured)
-    verdicts = {n: judge.judge(s) for n, s in measured.items() if n not in left_out}
+    stats = {n: s for n, s in measured.items() if n not in left_out}
+    verdicts = {n: judge.judge(s) for n, s in stats.items()}
     return {side: gate.rates({n: any(v.verdict == side for v in vs) for n, vs in verdicts.items()})
-            for side in ("under", "over")} | {"left_out": left_out}
+            for side in ("under", "over")} | {"left_out": left_out, "stats": stats}
 
 
 # `reselect(CONFIRM_SPAN)`, checked by tests/test_fuzz_understate.py.
 _POOL_ZERO = "delta W_in: unexpected zero RMS"
-CONFIRMATION = OneSided(0.24, gate.ALPHA, _provenance(CONFIRM_SPAN, {"pool/compression/adam": _POOL_ZERO,
+CONFIRMATION = OneSided(0.08, gate.ALPHA, _provenance(CONFIRM_SPAN, {"pool/compression/adam": _POOL_ZERO,
                                                                     "pool/compression/muon": _POOL_ZERO}),
                         frozenset({"depth", "experts", "groups", "width"}), optimizers=frozenset({"adam", "muon"}),
-                        over_tolerance=0.19)
+                        over_tolerance=0.09)
 
 
 class BudgetError(ValueError):
@@ -482,7 +484,7 @@ def _pipeline_task(args) -> dict[str, list[dict]]:
     kind, seed_offset, judge = args
     wide = {r.name: r for r in window_runs([kind], CONFIRM_SPAN, CONFIRM_OFFSET)}
     out = {}
-    for r in window_runs([kind], gate.SPAN, seed_offset):
+    for r in gate.null(window_runs([kind], gate.SPAN, seed_offset)):
         screened = [f for f in judge.judge(r.trusted_slopes(judge)) if f.candidate]
         if not screened:
             out[r.name] = []
