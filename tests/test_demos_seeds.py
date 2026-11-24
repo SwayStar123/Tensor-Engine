@@ -4,6 +4,7 @@ from fractions import Fraction
 import hashlib
 import json
 import math
+import shutil
 from unittest import mock
 
 import numpy as np
@@ -221,3 +222,49 @@ def test_seed_designs_block_is_current():
     assert data["results"].keys() == set(seed_design.DESIGNS) and all(
         laws.keys() == set(power.LAWS) for laws in data["results"].values())
     assert all(math.isfinite(laws[name]["null"]["bound"]) for laws in data["results"].values() for name in power.LAWS)
+
+
+@pytest.fixture(scope="module")
+def checkout(tmp_path_factory):
+    """A copy of the code `seed_design.inputs` reads, to edit."""
+    root = tmp_path_factory.mktemp("checkout")
+    shutil.copytree(seed_design.ROOT / "tensor_engine", root / "tensor_engine",
+                    ignore=lambda _, names: [n for n in names if n == "__pycache__" or "." in n and not n.endswith(".py")])
+    for path in (*seed_design.SOURCES, "experiments/demos/predictions.json"):
+        (root / path).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(seed_design.ROOT / path, root / path)
+    return root
+
+
+def _touched(root, key):
+    """``inputs(root)`` after a comment is added to the first line of the definition ``key`` ("path:name")."""
+    path, name = key.rsplit(":", 1)
+    file = root / path
+    original = file.read_text(encoding="utf-8")
+    lines = original.split("\n")
+    first = next(i for i, line in enumerate(lines) if line.startswith((f"def {name}(", f"class {name}", f"{name} =", f"{name}:")))
+    lines[first] += "  # edited"
+    file.write_text("\n".join(lines), encoding="utf-8")
+    try:
+        return seed_design.inputs(root)
+    finally:
+        file.write_text(original, encoding="utf-8")
+
+
+def test_inputs_cover_the_reached_definitions_of_validate_and_nothing_else_of_it(checkout):
+    """The simulation reads `validate.t_isf` only, so an edit to it moves the key and an edit to another function of
+    validate.py does not."""
+    before = seed_design.inputs(checkout)
+    assert [key for key in before if key.startswith("tensor_engine/validate.py")] == ["tensor_engine/validate.py:t_isf"]
+    assert _touched(checkout, "tensor_engine/validate.py:Deviation") == before
+    reached = _touched(checkout, "tensor_engine/validate.py:t_isf")
+    assert {key for key in before if before[key] != reached[key]} == {"tensor_engine/validate.py:t_isf"}
+
+
+def test_an_edit_to_any_reached_definition_moves_the_key(checkout):
+    before = seed_design.inputs(checkout)
+    reached = [key for key in before if key.startswith("tensor_engine/")]
+    assert len(reached) > 1
+    for key in reached:
+        after = _touched(checkout, key)
+        assert {k for k in before if before[k] != after[k]} == {key}, key
