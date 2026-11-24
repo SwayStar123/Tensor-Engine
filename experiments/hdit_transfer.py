@@ -18,7 +18,7 @@ import math
 import statistics
 import sys
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from functools import cache
 from pathlib import Path
 from typing import NamedTuple
@@ -38,7 +38,7 @@ from experiments.hf_transfer import (BETAS, COLORS, EPS, LOG2_STEP, MARKERS, SEE
                                      ordinary_groups, paired_design, paired_line, plan, read_protocol, seed1_grid,
                                      seed_shift_line, seed_shifts, spawn_pool, transfer_indices, transfer_table,
                                      tree_hash, tuned_row, verdict_text, width_role, write_atomic)
-from tensor_engine import format_table
+from tensor_engine import DerivationError, format_table
 
 AXES = tuple(BASES)                         # a condition is the tuple of these four values, in this order
 WIDTH_AXES = (0, 1)                         # indices of the width axes in a condition
@@ -113,6 +113,7 @@ class Point(NamedTuple):
 
 
 Runs = dict[tuple, dict]                    # (arm, *condition) -> {(k, seed): run record}
+Refused = dict[tuple, str]                  # condition -> why the engine refuses its setup there (never the proxy)
 
 
 # ---------------------------------------------------------------- conditions, budget and schedule (pure)
@@ -180,25 +181,34 @@ def centres(runs: Runs, p: Protocol, sweep: str, arm: str) -> tuple[dict[tuple, 
     return grid_centres(list(xs), lambda a, b: abs(xs[a] - xs[b]), p, lambda c: losses(runs, arm, c))
 
 
-def sweep_points(runs: Runs, p: Protocol, b: Budget, sweep: str) -> list[Point]:
-    """Points the schedule can run now, earlier conditions first; muP's proxy runs are SP's, never scheduled."""
+def runs_at(arm: str, cond: tuple, p: Protocol, refused: Refused) -> bool:
+    """Whether the schedule runs `arm` at `cond`: muP's proxy runs are SP's; the engine never runs where refused."""
+    return not (arm == "mup" and cond == p.proxy or arm == "engine" and cond in refused)
+
+
+def sweep_points(runs: Runs, p: Protocol, b: Budget, sweep: str, refused: Refused) -> list[Point]:
+    """Points the schedule can run now, earlier conditions first (`runs_at`)."""
     arms = SWEEPS[sweep].arms
     starts = {arm: centres(runs, p, sweep, arm)[0] for arm in arms}
     points = []
     for cond in conditions(p, sweep):
         for arm in arms:
-            if starts[arm][cond] is not None and not (arm == "mup" and cond == p.proxy):
+            if starts[arm][cond] is not None and runs_at(arm, cond, p, refused):
                 missing, _ = plan(losses(runs, arm, cond), starts[arm][cond], p, arm_seeds(b, arm))
                 points += [Point(arm, cond, k, s) for k, s in missing]
     return points
 
 
-def sweep_fits(runs: Runs, p: Protocol, b: Budget, sweep: str) -> dict[str, list[Fit]]:
-    """Each arm's fits, in `conditions` order; a condition with no centre (see `centres`) is undetermined."""
+def sweep_fits(runs: Runs, p: Protocol, b: Budget, sweep: str, refused: Refused) -> dict[str, list[Fit]]:
+    """Each arm's fits, in `conditions` order; a condition with no centre (see `centres`) is undetermined, an engine
+    condition the engine refuses is "refused"."""
     out = {}
     for arm in SWEEPS[sweep].arms:
         starts, dead = centres(runs, p, sweep, arm)
-        out[arm] = arm_fits(conditions(p, sweep), starts, dead, lambda c: losses(runs, arm, c), p, arm_seeds(b, arm))
+        seeds = arm_seeds(b, arm)
+        fits = arm_fits(conditions(p, sweep), starts, dead, lambda c: losses(runs, arm, c), p, seeds)
+        out[arm] = [Fit([], None, None, "refused", [None] * len(seeds)) if arm == "engine" and c in refused else f
+                    for c, f in zip(conditions(p, sweep), fits)]
     return out
 
 
@@ -226,11 +236,12 @@ def claim_indices(fits: dict[str, list[Fit]]) -> dict[str, dict[str, int | None]
     return {"transfer": transfer_indices(fits), "tuned": {arm: f[-1].best for arm, f in fits.items()}}
 
 
-def transfer_points(runs: Runs, p: Protocol, b: Budget, sweep: str, d: dict) -> list[Point]:
-    """Seeds of every claim's points at the sweep's target that have not run yet."""
+def transfer_points(runs: Runs, p: Protocol, b: Budget, sweep: str, d: dict, refused: Refused) -> list[Point]:
+    """Seeds of every claim's points at the sweep's target that have not run yet (`runs_at`)."""
     cond, arms = target(p, sweep), SWEEPS[sweep].arms
-    ks = claim_indices(sweep_fits(runs, p, b, sweep))
-    sides = dict.fromkeys(side for pair in CLAIMS.values() for side in pair if side[1] in arms)
+    ks = claim_indices(sweep_fits(runs, p, b, sweep, refused))
+    sides = dict.fromkeys(side for pair in CLAIMS.values() for side in pair
+                          if side[1] in arms and runs_at(side[1], cond, p, refused))
     points = [Point(arm, cond, ks[table][arm], s) for table, arm in sides if ks[table][arm] is not None
               for s in claim_seeds(p, b, d, table, arm) or () if (ks[table][arm], s) not in runs.get((arm, *cond), {})]
     return list(dict.fromkeys(points))
@@ -246,6 +257,7 @@ class Derived(NamedTuple):
     rules: dict
     factors: dict
     report: str                             # engine.txt: what the sweep rests on
+    refused: Refused = {}                   # refused.json: the protocol's conditions the engine refuses (`refusals`)
 
 
 class Setup(NamedTuple):
@@ -270,9 +282,11 @@ def trace_engine(p: Protocol):
 
 
 def derive_engine(p: Protocol) -> Derived:
-    """Derive once (about 90 s for four axes); refuses issues, undetermined rules and rules AdamW cannot execute."""
+    """Derive once (about 90 s for four axes); refuses issues, undetermined rules, rules AdamW cannot execute and an
+    engine that refuses its setup at the proxy."""
     traced, derivation, rules = hdit_engine(engine_bases(p))
     check_adamw_executable(rules)
+    refused = refusals(p, Setup(traced, derivation.factors, rules))
     stated = "\n".join(f"- {item}" for item in derivation.stated)
     coupled = "\n".join(f"- {name}: {how.text()}" for name, how in derivation.coupled.items()) or "-"
     unchecked = "\n".join(f"- {note.text()}" for note in derivation.joint_optimality_unchecked) or "-"
@@ -281,7 +295,33 @@ def derive_engine(p: Protocol) -> Derived:
     axes = ", ".join(f"{axis} {value}" for axis, value in traced.bases.items())
     bodies = (axes, init, stated, coupled, unchecked, factors, format_table(rules))
     report = "\n\n".join(f"{header}\n{body}" for header, body in zip(REPORT_SECTIONS, bodies)) + "\n"
-    return Derived(rules, derivation.factors, report)
+    return Derived(rules, derivation.factors, report, refused)
+
+
+def refusals(p: Protocol, setup: Setup) -> Refused:
+    """The engine's refusal (a `DerivationError` from `engine_groups`, on a meta-device build) at each condition of the
+    protocol's sweeps; a condition that moves an axis the engine did not trace is left to `engine_groups`' own error."""
+    refused = {}
+    for cond in dict.fromkeys(c for sweep in p.sweeps for c in conditions(p, sweep)):
+        if untraced(p, setup.traced, cond):
+            continue
+        with torch.device("meta"):
+            net = build_hdit(*cond)
+        try:
+            engine_groups(replace(p, device="meta"), setup, net, cond, 1.0)
+        except DerivationError as error:
+            refused[cond] = f"{type(error).__name__}: {error}"
+    if p.proxy in refused:
+        raise RuntimeError(f"the engine refuses its setup at the proxy {p.proxy}: {refused[p.proxy]}")
+    return refused
+
+
+def refused_text(refused: Refused) -> str:
+    return json.dumps([{"condition": list(cond), "reason": why} for cond, why in refused.items()], indent=1)
+
+
+def read_refused(out: Path) -> Refused:
+    return {tuple(entry["condition"]): entry["reason"] for entry in json.loads((out / "refused.json").read_text())}
 
 
 def report_sections(report: str) -> dict[str, str]:
@@ -319,14 +359,18 @@ def engine_check(out) -> str:
     return "\n".join(lines)
 
 
+def untraced(p: Protocol, traced, cond: tuple) -> list[str]:
+    """The axes `cond` moves from the proxy that the engine did not trace."""
+    return [axis for axis, v, base in zip(AXES, cond, p.proxy) if axis not in traced.bases and v != base]
+
+
 def engine_groups(p: Protocol, setup: Setup, net: nn.Module, cond: tuple, lr: float) -> list[dict]:
     """The rules' init and multipliers (on the CPU), then `net` moved to `p.device` and its AdamW groups at `cond`;
     1-D tensors do not decay (the matched policy)."""
     traced, factors, rules = setup
     scale = {axis: v for axis, v in zip(AXES, cond) if axis in traced.bases}
-    untraced = [axis for axis, v, base in zip(AXES, cond, p.proxy) if axis not in traced.bases and v != base]
-    if untraced:
-        raise ValueError(f"the engine did not trace {untraced}, which differ from the proxy in {cond}")
+    if moved := untraced(p, traced, cond):
+        raise ValueError(f"the engine did not trace {moved}, which differ from the proxy in {cond}")
     traced.init_(net, rules, scale)
     traced.apply_multipliers(net, rules, scale, factors=factors)
     net.to(p.device)
@@ -524,7 +568,7 @@ def write_budget(out: Path, runs: Runs, p: Protocol) -> Budget:
 PHASES = ("proxy", "sweeps", "looks", "transfer")
 
 
-def phase_points(phase: str, runs: Runs, p: Protocol, b: Budget | None = None) -> list[Point]:
+def phase_points(phase: str, runs: Runs, p: Protocol, refused: Refused, b: Budget | None = None) -> list[Point]:
     """Points the schedule can run now in `phase` (after "proxy", `b` is the budget): the proxy's seed-1 grids, every
     sweep's schedule, κ's looks, then the claims' points; each phase is complete before the next."""
     if phase == "proxy":
@@ -532,36 +576,42 @@ def phase_points(phase: str, runs: Runs, p: Protocol, b: Budget | None = None) -
     if phase == "looks":
         return look_points(runs, p)
     if phase == "sweeps":
-        return list(dict.fromkeys(point for sweep in p.sweeps for point in sweep_points(runs, p, b, sweep)))
+        return list(dict.fromkeys(point for sweep in p.sweeps for point in sweep_points(runs, p, b, sweep, refused)))
     d = design(runs, p)
-    return list(dict.fromkeys(point for sweep in p.sweeps for point in transfer_points(runs, p, b, sweep, d)))
+    return list(dict.fromkeys(point for sweep in p.sweeps
+                              for point in transfer_points(runs, p, b, sweep, d, refused)))
 
 
 def execute(pool, p: Protocol, out, root, derived: Derived) -> None:
     """The proxy's seed-1 grids, the budget, every protocol sweep's schedule, κ's looks, then the claims' points, on
-    `pool`; run files already in `out` are reused."""
+    `pool`, never at a condition the engine refuses (refused.json); run files already in `out` are reused."""
     out = Path(out)
     (out / "runs").mkdir(parents=True, exist_ok=True)
     write_once(out / "protocol.json", json.dumps(asdict(p), indent=1))
     write_once(out / "engine.txt", derived.report)
+    refused = derived.refused
+    write_once(out / "refused.json", refused_text(refused))
+    for cond, why in refused.items():
+        print(f"engine at {cond}: refused, not run ({why})", flush=True)
     runs = load_runs(out, p)
     tree = tree_hash()
     check_trees(runs, tree)
     job = lambda point: (p, str(root), derived.rules, derived.factors, str(out), point, tree)  # noqa: E731
-    drive(pool, runs, lambda: phase_points("proxy", runs, p), execute_job, job, "proxy grid", run_key)
+    drive(pool, runs, lambda: phase_points("proxy", runs, p, refused), execute_job, job, "proxy grid", run_key)
     budget = write_budget(out, runs, p)
-    drive(pool, runs, lambda: phase_points("sweeps", runs, p, budget), execute_job, job, "sweeps", run_key)
+    drive(pool, runs, lambda: phase_points("sweeps", runs, p, refused, budget), execute_job, job, "sweeps", run_key)
     for sweep in p.sweeps:
         for arm in SWEEPS[sweep].arms:
             if dead := sorted(centres(runs, p, sweep, arm)[1]):
                 print(f"{sweep} {arm}: no finite seed-1 loss to centre {dead}: undetermined, not run", flush=True)
-        skipped = [arm for arm, k in transfer_indices(sweep_fits(runs, p, budget, sweep)).items() if k is None]
+        skipped = [arm for arm, k in transfer_indices(sweep_fits(runs, p, budget, sweep, refused)).items() if k is None]
         if skipped:
             print(f"{sweep}: proxy optimum undetermined for {skipped}: no transfer runs for them", flush=True)
-    drive(pool, runs, lambda: phase_points("looks", runs, p, budget), execute_job, job, "looks", run_key)
+    drive(pool, runs, lambda: phase_points("looks", runs, p, refused, budget), execute_job, job, "looks", run_key)
     if (why := design(runs, p)["why"]) is not None:
         print(f"paired claims: {why}", flush=True)
-    drive(pool, runs, lambda: phase_points("transfer", runs, p, budget), execute_job, job, "transfer", run_key)
+    drive(pool, runs, lambda: phase_points("transfer", runs, p, refused, budget), execute_job, job, "transfer",
+          run_key)
 
 
 def run(p: Protocol, out, root, workers: int = 4) -> None:
@@ -606,16 +656,21 @@ def proxy_spread(runs: Runs, p: Protocol, b: Budget) -> dict:
     return {"seed_optima": arms, "sd": sd, "noisy_proxy": noisy}
 
 
-def analyze_sweep(runs: Runs, p: Protocol, b: Budget, sweep: str, noisy_proxy: bool | None, d: dict) -> dict:
+def analyze_sweep(runs: Runs, p: Protocol, b: Budget, sweep: str, noisy_proxy: bool | None, d: dict,
+                  refused: Refused) -> dict:
+    """The sweep's fits, slopes and claims; an engine arm the engine refuses at some condition has no verdict
+    (`pass` None, why "refused") and lists each refused condition with its reason."""
     xs = coordinates(p, sweep)
     axis = list(xs.values())
-    fits = sweep_fits(runs, p, b, sweep)
+    fits = sweep_fits(runs, p, b, sweep, refused)
+    here = [{"condition": list(c), "reason": refused[c]} for c in xs if c in refused]
     arms = {arm: arm_stats(axis, f) for arm, f in fits.items()}
     if SWEEPS[sweep].width:                    # the slope without the below-proxy condition
         above = [i for i, x in enumerate(axis) if x >= 0]
         for arm, stats in arms.items():
             stats["above_proxy"] = arm_stats([axis[i] for i in above], [fits[arm][i] for i in above])["slope"]
-    out = {"conditions": [list(c) for c in xs], "x": axis, "arms": arms, "engine": engine_verdict(arms["engine"]),
+    verdict = {"pass": None, "why": "refused"} if here else engine_verdict(arms["engine"])
+    out = {"conditions": [list(c) for c in xs], "x": axis, "arms": arms, "engine": verdict, "refused": here,
            "noisy_proxy": noisy_proxy,
            "complete": all(f.why != "incomplete" for arm_fits in fits.values() for f in arm_fits),
            **transfer_summary(runs, p, b, sweep, fits, d)}
@@ -626,9 +681,10 @@ def analyze_sweep(runs: Runs, p: Protocol, b: Budget, sweep: str, noisy_proxy: b
 
 def overall(sweeps: dict) -> dict:
     """'Transfers along every axis and pair': False as soon as a complete sweep's engine verdict fails, else None (no
-    verdict passes: `hf_transfer.UNDECIDED`)."""
+    verdict passes: `hf_transfer.UNDECIDED`; a sweep the engine refuses has none)."""
     failing = [name for name, s in sweeps.items() if s["complete"] and s["engine"]["pass"] is False]
     return {"transfers_along_every_axis_and_pair": False if failing else None, "failing": failing,
+            "refused": [name for name, s in sweeps.items() if s["refused"]],
             "incomplete": [name for name in SWEEPS if name not in sweeps or not sweeps[name]["complete"]]}
 
 
@@ -639,9 +695,10 @@ def analyze(out) -> dict:
     b = read_budget(out)
     runs = load_runs(out, p)
     check_trees(runs)
+    refused = read_refused(out)
     spread = proxy_spread(runs, p, b)
     d = design(runs, p)
-    sweeps = {sweep: analyze_sweep(runs, p, b, sweep, spread["noisy_proxy"], d) for sweep in p.sweeps}
+    sweeps = {sweep: analyze_sweep(runs, p, b, sweep, spread["noisy_proxy"], d, refused) for sweep in p.sweeps}
     trees = sorted({r["code"]["tree"] for rs in runs.values() for r in rs.values()})
     summary = {"budget": asdict(b), "engine_tree": trees[0] if trees else None, "proxy": spread, "design": d,
                "sweeps": sweeps, "overall": overall(sweeps)}
@@ -684,6 +741,7 @@ def format_summary(summary: dict) -> str:
                   "Slopes: octaves per doubling, descriptive", ""]
         lines.append(f"Engine verdict: {verdict_text(s['engine'])}{' [noisy proxy]' if s['noisy_proxy'] else ''}"
                      + ("" if s["complete"] else "; sweep incomplete"))
+        lines += [f"Engine refused at {r['condition']}, not run: {r['reason']}" for r in s["refused"]]
         lines += ["", f"Transfer at target {s['target']} (test loss):", "", *transfer_table(s), ""]
         lines += [claim_line(name, c) for name, c in s["claims"].items()]
         shifts = ", ".join(f"{arm} {fmt(x)}" for arm, x in s["shift"].items())
@@ -694,18 +752,18 @@ def format_summary(summary: dict) -> str:
         lines += [seed_shift_line(arm, c) for arm, c in s["seed_shift"].items()]
     o = summary["overall"]
     lines += ["", f"Transfers along every axis and pair: {o['transfers_along_every_axis_and_pair']}",
-              f"Failing: {o['failing']}", f"Incomplete: {o['incomplete']}"]
+              f"Failing: {o['failing']}", f"Engine refused: {o['refused']}", f"Incomplete: {o['incomplete']}"]
     return "\n".join(lines)
 
 
 # ---------------------------------------------------------------- plots
 
-def plot_sweep(p: Protocol, b: Budget, runs: Runs, sweep: str, loss_axes, opt_ax) -> None:
+def plot_sweep(p: Protocol, b: Budget, runs: Runs, sweep: str, refused: Refused, loss_axes, opt_ax) -> None:
     """One sweep: a val-loss panel per condition and the optimum curve."""
     xs = coordinates(p, sweep)
     ordered = sorted(xs, key=xs.get)
     grown = SWEEPS[sweep].axes
-    fits = sweep_fits(runs, p, b, sweep)
+    fits = sweep_fits(runs, p, b, sweep, refused)
     for arm in SWEEPS[sweep].arms:
         style = {"color": COLORS[arm], "marker": MARKERS[arm]}
         seeds = arm_seeds(b, arm)
@@ -759,8 +817,9 @@ def plot(out) -> list[Path]:
     opt_fig, opt_axes = plt.subplots(math.ceil(len(p.sweeps) / side), side, figsize=(4.2 * side, 3.4 * side),
                                      squeeze=False, constrained_layout=True)
     flat = [ax for row in opt_axes for ax in row]
+    refused = read_refused(out)
     for row, sweep in enumerate(p.sweeps):
-        plot_sweep(p, b, runs, sweep, loss_axes[row], flat[row])
+        plot_sweep(p, b, runs, sweep, refused, loss_axes[row], flat[row])
     for ax in flat[len(p.sweeps):]:
         ax.set_visible(False)
     loss_axes[0][0].legend(fontsize=7)
