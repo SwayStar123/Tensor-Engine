@@ -68,19 +68,21 @@ def _gradients(d, axis: str) -> dict[tuple[str, str], Bound]:
            "unattained claim reading (`attainment.Unattained`), a sum over copies read coherent as a bound "
            "(`provenance.coherent_copy_sums`) or passes a weight that is exactly zero at init, or the attained part's "
            "envelope is incomparable with it (read unattained)")
-    return ({("grad", name): Bound(UPPER, why) for name in tensors if not _independence_reading(d, name, axis)}
+    zero = {n for n, p in d.graph.params.items() if p.zero_init}
+    uncounted = unattained_paths(d.graph, d.assumptions, zero).uncounted if tensors else frozenset()
+    return ({("grad", name): Bound(UPPER, why) for name in tensors
+             if not _independence_reading(d, name, axis, uncounted)}
             | {("param", name): Bound(UPPER, why) for name in weak})
 
 
-def _independence_reading(d, name: str, axis: str) -> bool:
+def _independence_reading(d, name: str, axis: str, uncounted: frozenset[tuple[int, int]]) -> bool:
     """Whether the unattained gradient of ``name`` is no bound along ``axis``: each reader's own gradient is attained
     and reads it by unattained claims over counts (`_unattained_counts`) whose sums the gradient scale discounts along
-    the axis (`rules.gradient_common`: sqrt(count) at init), and by no other unattained source (`solve.unattained_paths`:
-    an upper-only term, a coherent copy sum, a weight zero at init). That is the rule's stated independence reading,
-    below the claim's bound (the full count), so two-sided; where no count is discounted the reading is the bound."""
+    the axis (`rules.gradient_common`: sqrt(count) at init), and by no other unattained source (``uncounted``,
+    `solve.unattained_paths`: an upper-only term, a coherent copy sum, a weight zero at init). That is the rule's stated
+    independence reading, below the claim's bound (the full count), so two-sided; where no count is discounted the
+    reading is the bound."""
     readers = [(op, i) for op in d.graph.ops for i, t in enumerate(op.inputs) if t.name == name]
-    zero = {n for n, p in d.graph.params.items() if p.zero_init}
-    uncounted = unattained_paths(d.graph, d.assumptions, zero)[4]
     return bool(readers) and all(
         op.output.name not in d.unattained_grads[1] and (id(op), i) not in uncounted
         and (counts := _unattained_counts(d.graph, op, i))

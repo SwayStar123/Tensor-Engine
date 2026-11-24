@@ -32,6 +32,7 @@ _SHIFT: ContextVar[Callable | None] = ContextVar("claim_shift", default=None)
 
 
 _GRADIENT_OF: ContextVar[int | None] = ContextVar("gradient_of", default=None)
+_REQUIRING: ContextVar[bool] = ContextVar("requiring", default=False)
 _ATTRIBUTION: ContextVar[Any] = ContextVar("claim_attribution", default=None)
 
 
@@ -233,6 +234,24 @@ def effect_regimes():
     finally:
         if token is not None:
             _USED.reset(token)
+
+
+@contextmanager
+def requiring():
+    """The readings inside are a requirement's: they reach no returned term, so their claims are held out of
+    `claims_used` (their regimes are logged) and `requirement_read` holds (`attainment.Unattained` reads none)."""
+    token = _REQUIRING.set(True)
+    try:
+        with held_readings() as (regimes, _):
+            yield
+        log_regimes(regimes)
+    finally:
+        _REQUIRING.reset(token)
+
+
+def requirement_read() -> bool:
+    """Whether a `requiring` block is open."""
+    return _REQUIRING.get()
 
 
 def log_regimes(held) -> None:

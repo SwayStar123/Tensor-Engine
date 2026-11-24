@@ -10,7 +10,7 @@ from typing import Any, Callable
 
 from .. import claims as claims_package
 from .. import rules
-from ..claims.core import effect_regimes, gradient_of, held_readings, log_held, read_under
+from ..claims.core import effect_regimes, gradient_of, held_readings, log_held, read_under, requiring
 from ..errors import DerivationError
 from ..exponents import ONE
 from . import (walk, Absent, Acting, And, Attr, Case, Cat, Change, Claim, Cond, DeviatingAlong, Deviation, Do, Each,
@@ -347,7 +347,8 @@ def _eval_Ref(node, env) -> list:
 
 @_effect
 def _eval_Require(node, env) -> list:
-    terms = evaluate(node.e, env)
+    with requiring():
+        terms = evaluate(node.e, env)
     if terms:
         why = node.why.format(kind=env.op.kind, name=env.op.output.name)
         bound = _one(evaluate(node.bound, env), "requirement bound")

@@ -13,7 +13,7 @@ from ..errors import DerivationError
 from ..graph import Graph, Op
 from ..primitives.base import sign_symmetric_draw
 from ..rules import CHANGE_CHANNELS, NOISE_CHANNELS
-from .core import Bounds, attributing, unlogged
+from .core import Bounds, attributing, requirement_read, unlogged
 from .positivity import READINGS, STRUCTURAL, SYMMETRIC_READS
 
 # the variables naming an op input's scale (x) or change (dx); a noise channel's (`solve`: ``"N" + channel``, per tensor
@@ -161,29 +161,34 @@ def gated(key: tuple, value: tuple[str, str], holds: Callable[[], frozenset[str]
     return value
 
 
-_SYMBOL = re.compile(r"(?:\d+(?:/\d+)?\*)?(?:dx|x|dev)(.+)")     # a role's input symbol, its name (`Symbolic._role`)
+_NAME = r"\d+|_\w+"         # an input's name in a role (`input_names`: a position or a slot)
+_SYMBOL = re.compile(rf"(?:\d+(?:/\d+)?\*)?(?:dx|dev|x)({_NAME})")       # an input's symbol, coefficient first
+_IN_SLOT = re.compile(rf"in({_NAME})")       # a backward role's result slot, `in<name>: `
+
+
+def _in_slot(role: str) -> str | None:
+    """The input a role's ``in<name>: `` slot names, None for a role without one."""
+    slot, sep, _ = role.partition(": ")
+    match = _IN_SLOT.fullmatch(slot) if sep else None
+    return None if match is None else match[1]
 
 
 def _names_operands(op: Op, role: str) -> bool:
-    """Whether every input a role (its prefix stripped) names is one of op's operands: a row of another configuration
-    (an absent slot) names one op lacks."""
-    names = operand_names(op)
-    slot, sep, body = role.partition(": ")
-    if not sep:
-        slot, body = "", role
-    if slot.startswith("in") and slot[2:] not in names:
+    """Whether a role (its prefix stripped) names only op's inputs (its slot) and operands (its symbols): a row of
+    another configuration (an absent slot) names one op lacks."""
+    slot = _in_slot(role)
+    if slot is not None and slot not in input_names(op):
         return False
-    return all(m is None or m[1] in names for m in map(_SYMBOL.fullmatch, re.split(r"[+-]", body)))
+    names = operand_names(op)
+    return all(m is None or m[1] in names for m in map(_SYMBOL.fullmatch, re.split(r"[+-]", role.rpartition(": ")[2])))
 
 
 class Unattained:
-    """Where a graph's claim readings are not attained: a claim with `Claim.unattained` where the op says so
-    (`Primitive.unattained_inputs`), an UPPER one (`Claim.bounds`) at each term whose ATTAINS entries at the op (its
-    role prefix, the reading's direction), `gated` on ``structure()``, include an upper_only one (a conditional one is
-    attained, its premise stated: `positivity.READINGS`), or that has
-    none while another term has (an equal-valued alternative of a listed term, or not returned: no lower bound). A claim
-    with no entry there reaches no returned term (a branch, a requirement: the table lists every returned term's
-    sources, `tests/test_claims_positivity.py`)."""
+    """Where a graph's claim readings are not attained. A claim with `Claim.unattained`: where the op says so
+    (`Primitive.unattained_inputs`). An UPPER claim (`Claim.bounds`): at each term whose ATTAINS entries at the op (its
+    role prefix, the reading's direction), `gated` on ``structure()``, include an upper_only one; a conditional entry is
+    attained, its premise stated (`positivity.READINGS`). A term with no entry while another term has one reads
+    unattained (conservative: an equal-valued alternative of a listed term, or one with no lower bound)."""
 
     def __init__(self, graph: Graph, structure: Callable[[], InitStructure]):
         self.graph, self.structure = graph, structure
@@ -193,15 +198,16 @@ class Unattained:
 
     def upper(self, claim, op: Op, direction: str) -> frozenset[Key]:
         """The unattained keys of an UPPER claim's reading at op, an unlisted term's with role None (none for a claim
-        with `Claim.unattained`)."""
-        if claim.bounds is not Bounds.UPPER or claim.unattained:
-            return frozenset()
+        with `Claim.unattained`); a reading no term of which has an entry raises."""
+        if claim.bounds is not Bounds.UPPER or claim.unattained or not claim.terms or requirement_read():
+            return frozenset()          # no term read, or a requirement's: it reaches no result
         prefix = role_prefix(op)
         rows = {i: [(key, value) for key, value in self.rows.get((op.kind, direction, claim.name, i), ())
                     if key.role.startswith(prefix) and _names_operands(op, key.role[len(prefix):])]
                 for i in claim.term_indices or range(len(claim.terms))}
         if not any(rows.values()):
-            return frozenset()
+            raise DerivationError(f"{op.output.name}: {op.kind}'s {direction} rule reads {claim.name}, an upper bound "
+                                  "with no positivity.ATTAINS entry there")
         out = set()
         for i, listed in rows.items():
             if not listed:
@@ -223,7 +229,7 @@ class Unattained:
                 if direction != "backward" or key.role is None:
                     found |= every
                 else:
-                    found.add(names.index(key.role[len(role_prefix(op)):].split(": ", 1)[0].removeprefix("in")))
+                    found.add(names.index(_in_slot(key.role[len(role_prefix(op)):])))
         return frozenset(found)
 
     def terms(self, claim, op: Op, direction: str) -> frozenset[int]:
@@ -307,7 +313,8 @@ class InitStructure:
     def readings(self) -> tuple:
         """What attained entries rest on (`positivity.READINGS`): stated where some op of the entry's kind and role
         prefix (an activation's function) meets all of its structural conditions and its input does not discharge it
-        (`positivity.SYMMETRIC_READS`)."""
+        (`positivity.SYMMETRIC_READS`). Charged per op kind meeting the conditions, whether or not a result reads the
+        row (conservative)."""
         facts = measurable.analyse(self.graph, dict.fromkeys(self.zero, "zero"))
         return tuple(dict.fromkeys(
             reading for key, reading in READINGS.items()

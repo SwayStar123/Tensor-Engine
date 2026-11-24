@@ -4,9 +4,9 @@ The act rules return the input's exponent ([x] forward, [g] backward) as an UPPE
 `act_backward`: |tanh z| <= |z|, |phi'| <= c). This area proves the matching LOWER bounds (the rules' terms are
 attained, with explicit constants; leaky ReLU's deterministically, from a slope bounded away from 0), the
 two-sided rational brackets the coefficient certificates can use as atoms, and the positivity of the Gaussian-process
-kernel recursion. Every statement is about the executed activations (`Ops.tanhAct`, `Ops.silu`, `Ops.sigmoid`, `Ops.relu` and the backward maps `Ops.*Vjp`, `formal/TensorEngine/Ops/
-Elementwise.lean`; exact GELU `Ops.gelu` = x Phi(x) and `Ops.geluVjp`, `formal/TensorEngine/Ops/Gelu.lean`) and Gaussians
-are Mathlib's `gaussianReal`.
+kernel recursion. Every statement is about the executed activations (`Ops.tanhAct`, `Ops.silu`, `Ops.sigmoid`,
+`Ops.relu` and the backward maps `Ops.*Vjp`, `formal/TensorEngine/Ops/Elementwise.lean`; exact GELU `Ops.gelu` =
+x Phi(x) and `Ops.geluVjp`, `formal/TensorEngine/Ops/Gelu.lean`) and Gaussians are Mathlib's `gaussianReal`.
 
 `gaussian_bracket(kind, a, b)` computes, in exact `Fraction` arithmetic, a rational enclosure of the moment
 `kind` over every variance v in [a, b] that `bracket_ok` accepts; `bracket_ok` mirrors Lean's

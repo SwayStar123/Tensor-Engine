@@ -1386,12 +1386,20 @@ def _paired(key, how: str) -> bool:
             and (lower in _PAIRED or key[4].split(':')[0] in _PAIRED_FUNCTIONS.get(lower, ())))
 
 
+def tie_readings(entries: dict) -> dict:
+    """The READINGS of ``entries``' tie rows (`TIES_CONDITIONAL`): attained under `NONCANCELLING_CHANGE_TERMS`."""
+    return {key: NONCANCELLING_CHANGE_TERMS for key, how in entries.items() if how == TIES_CONDITIONAL}
+
+
 READINGS = {('residual', 'forward', 'normalized_residual_forward', 0, '1'): INIT_STREAM_BRANCH_ORTHOGONALITY,
-            **{key: SYMMETRIC_ACT_INPUT for key, how in ATTAINS.items() if _paired(key, how)}}
-# the pairings proved for every symmetric law (relu6's reads E z^4 = 3 v^2, a Gaussian's): their reading is discharged
-# at a use whose input is odd under a certified flip (`attainment.InitStructure.readings`, `measurable.symmetric_input`)
+            **{key: SYMMETRIC_ACT_INPUT for key, how in ATTAINS.items() if _paired(key, how)}, **tie_readings(ATTAINS)}
+# the pairings proved for every symmetric law: their reading is discharged at a use whose input is odd under a certified
+# flip (`attainment.InitStructure.readings`, `measurable.symmetric_input`); relu6's forward (E z^4 = 3 v^2) and the
+# backward pairings (relu's P(z > 0) = 1/2: no atom at 0) are proved for gaussianReal 0 v only, so stay stated
+_GAUSSIAN_ONLY = frozenset(f'lower: {claim.name}' for claim in (ACT_RELU6_LOWER, ACT_BACKWARD_LOWER,
+                                                                ACT_GELU_BACKWARD_LOWER))
 SYMMETRIC_READS = frozenset(key for key, reading in READINGS.items() if reading is SYMMETRIC_ACT_INPUT
-                            and ATTAINS[key] != f'lower: {ACT_RELU6_LOWER.name}')
+                            and ATTAINS[key] not in _GAUSSIAN_ONLY)
 
 # conditional: "<lower-bound claim> given <stated premises, joined by '; '>", attained only under that premise (unchecked)
 ATTAIN_KINDS = ("exact", "lower", "conditional", "upper_only")

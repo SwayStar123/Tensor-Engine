@@ -34,7 +34,6 @@ Regenerate after editing a claim:  python -m tensor_engine.claims --write
 from __future__ import annotations
 
 from pathlib import Path
-from ..assumptions import NONCANCELLING_CHANGE_TERMS
 
 from . import (act_lower, adam_limit, attention, calculus, coefficients, composition, elementwise, gaussian, limits,
                linear, muon_limit, nonsmooth, norm, pairing, positivity, programs, rates, rulecheck, schedules, solver,
@@ -243,9 +242,7 @@ CLAIMS = {c.name: c for m in AREAS.values() for c in m.CLAIMS}
 # an area may classify the terms its primitives' rules return (`positivity.ATTAINS`, the attainment bookkeeping)
 for _m in AREAS.values():
     positivity.ATTAINS.update(getattr(_m, "ATTAINS_ENTRIES", {}))
-# a tie row is attained under the non-cancellation premise, stated where an op reading it is (`InitStructure.readings`)
-positivity.READINGS.update({key: NONCANCELLING_CHANGE_TERMS for key, how in positivity.ATTAINS.items()
-                            if how == positivity.TIES_CONDITIONAL})
+    positivity.READINGS.update(positivity.tie_readings(getattr(_m, "ATTAINS_ENTRIES", {})))
 if len(CLAIMS) != sum(len(m.CLAIMS) for m in AREAS.values()):
     raise RuntimeError("two claims share a name")
 

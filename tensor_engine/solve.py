@@ -1131,21 +1131,29 @@ def unattained_gradients(graph: Graph, a: Assumptions, zero: set[str]) -> tuple[
     update (`Param.mu`) is not attained at its scale: no attained path reaches them (`unattained_paths`). The solve
     reads this; an evaluation also refines it by order (`_attained_by_order`: an attained path below the bound's order
     does not attain it)."""
-    weak, unattained, *_ = unattained_paths(graph, a, zero)
-    return set(weak), set(unattained)
+    paths = unattained_paths(graph, a, zero)
+    return set(paths.weak), set(paths.tensors)
 
 
-def unattained_paths(graph: Graph, a: Assumptions, zero: set[str]) -> tuple:
-    """(parameters and tensors no attained path reaches, the unattained edges (id(op), input index), the unattained
-    uses by output name, the edges unattained or gradient-free for a reason other than a `Claim.unattained` claim).
-    An edge (consumer, input) is unattained where the consumer's backward result for that input
-    reads an unattained claim (`attainment.Unattained.inputs`) or a sum over copies read coherent as a bound
-    (`provenance.coherent_copy_sums`: an expand's input); a use where its `param_activation` reads either (a
-    broadcast parameter's own gradient). A gradient is reached by an attained path if some path from the loss to it
-    passes no unattained edge. Which claims a rule reads does not depend on the scale values, so they are evaluated at
-    O(1). An UPPER claim's unattained terms cut the inputs their roles name; a primitive that reads a `Claim.unattained`
-    claim for one input only says so in `Primitive.unattained_inputs`. Once per graph, assumptions (`rule_memo.token`),
-    zero set and enclosing `provenance.memoized` zero set (the copy sums' verdicts read it) within a `rule_memo` scope."""
+class UnattainedPaths(NamedTuple):
+    """`unattained_paths`' result."""
+    weak: frozenset[str]                    # parameters no attained path reaches
+    tensors: frozenset[Tensor]              # tensors no attained path reaches
+    edges: frozenset[tuple[int, int]]       # unattained edges (id(op), input index)
+    uses: frozenset[str]                    # unattained uses, by output name
+    uncounted: frozenset[tuple[int, int]]   # edges unattained or gradient-free other than by a `Claim.unattained` claim
+
+
+def unattained_paths(graph: Graph, a: Assumptions, zero: set[str]) -> UnattainedPaths:
+    """Where no attained path reaches (`UnattainedPaths`). An edge (consumer, input) is unattained where the consumer's
+    backward result for that input reads an unattained claim (`attainment.Unattained.inputs`) or a sum over copies read
+    coherent as a bound (`provenance.coherent_copy_sums`: an expand's input); a use where its `param_activation` reads
+    either (a broadcast parameter's own gradient). A gradient is reached by an attained path if some path from the loss
+    to it passes no unattained edge. Which claims a rule reads does not depend on the scale values, so they are
+    evaluated at O(1). An UPPER claim's unattained terms cut the inputs their roles name; a primitive that reads a
+    `Claim.unattained` claim for one input only says so in `Primitive.unattained_inputs`. Once per graph, assumptions
+    (`rule_memo.token`), zero set and enclosing `provenance.memoized` zero set (the copy sums' verdicts read it) within
+    a `rule_memo` scope."""
     from .provenance import memoized_state, zero_params     # the copy sums' verdicts read the enclosing zero set
     same, state = rule_memo.token(a), memoized_state()
     held = zero_params(graph, {} if state is None else state["init"])
@@ -1153,7 +1161,7 @@ def unattained_paths(graph: Graph, a: Assumptions, zero: set[str]) -> tuple:
                           lambda: _unattained_paths_of(graph, a, zero))
 
 
-def _unattained_paths_of(graph: Graph, a: Assumptions, zero: set[str]) -> tuple:
+def _unattained_paths_of(graph: Graph, a: Assumptions, zero: set[str]) -> UnattainedPaths:
     attained: set[Tensor] = set(graph.loss_inputs)
     strong: set[str] = set()
     edges: set[tuple[int, int]] = set()
@@ -1184,8 +1192,9 @@ def _unattained_paths_of(graph: Graph, a: Assumptions, zero: set[str]) -> tuple:
                 uses.add(op.output.name)
             elif op.output in attained:
                 strong.add(op.param.name)
-    return (frozenset(graph.params) - strong, frozenset(t for t in graph.tensors.values() if t not in attained),
-            frozenset(edges), frozenset(uses), frozenset(uncounted))
+    return UnattainedPaths(frozenset(graph.params) - strong,
+                           frozenset(t for t in graph.tensors.values() if t not in attained), frozenset(edges),
+                           frozenset(uses), frozenset(uncounted))
 
 
 def _attained_by_order(graph: Graph, grad: dict, uses: dict, acts: dict, scales: dict, ctx, symmetry,
@@ -1195,7 +1204,8 @@ def _attained_by_order(graph: Graph, grad: dict, uses: dict, acts: dict, scales:
     on every axis: a bounded or unattained path of at least an attained one's order sets the reading, which is then an
     upper bound. Incomparable envelopes read unattained (the conservative side)."""
     weak, unattained = unattained_gradients(graph, ctx.assumptions, zero)     # the structural sets, refined here
-    _, _, edges, cut, _ = unattained_paths(graph, ctx.assumptions, zero)
+    paths = unattained_paths(graph, ctx.assumptions, zero)
+    edges, cut = paths.edges, paths.uses
     if not edges and not cut:           # every path attained: nothing to refine
         return weak, unattained
     scratch = _EvalContext(graph, ctx.assumptions, ctx.factors, like=ctx)

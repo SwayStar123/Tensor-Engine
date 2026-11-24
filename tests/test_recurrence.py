@@ -42,6 +42,7 @@ from tensor_engine.validate import (ERROR_RATE, SMALL_SIZES, Check, Deviation, e
                                     expected_quantities, fired, measure, measured, off, powered_seeds, stale)
 
 from tests.known_misses import listed
+from tests.patching import register_activation
 from tests.slope_null import expected_miss
 
 from .slope_checks import ratio_check, slope_check
@@ -301,9 +302,9 @@ def test_bounded_decay_certificate_excludes_nan():
 def test_certified_decay_gap_rejects_growing_memory(monkeypatch, transforms):
     base = ACTIVATIONS["bounded_decay"]
     contraction = Float32Contraction(0.5)
-    monkeypatch.setitem(ACTIVATIONS, "certified_decay", replace(
+    register_activation(monkeypatch, "certified_decay", replace(
         base, torch=contraction.wrap(lambda x: torch.ones_like(x)), numpy=lambda x: 0.5 * base.numpy(x),
-        derivative_at_zero=0.0))
+        derivative_at_zero=0.0), "bounded_decay")
     gate = ACTIVATIONS["certified_decay"].torch(torch.tensor([-100.0, 0.0, 100.0]))
     assert torch.all(gate <= 0.5)
     direct = derive_for(_kda_graph(memory=Mono.of(seq=1), erase=False, decay_fn="certified_decay"), ADAM).issues
@@ -317,7 +318,7 @@ def test_contraction_certificate_is_enforced_and_only_value_preserving_ops_carry
     base = ACTIVATIONS["bounded_decay"]
     contraction = Float32Contraction(0.5)
     certified = replace(base, torch=contraction.wrap(lambda x: torch.ones_like(x)))
-    monkeypatch.setitem(ACTIVATIONS, "certified_decay", certified)
+    register_activation(monkeypatch, "certified_decay", certified, "bounded_decay")
     assert torch.equal(certified.torch(torch.tensor([-1.0, 1.0])), torch.tensor([0.5, 0.5]))
     direct = derive_for(_kda_graph(memory=Mono.of(seq=1), erase=False, decay_fn="certified_decay"), ADAM).issues
     assert direct == ["o: delta_rule declares growing memory seq next to a decay gate whose primitive rule "
