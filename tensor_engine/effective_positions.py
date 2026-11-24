@@ -39,6 +39,8 @@ POISSON_WINDOW = 10.0   # Poisson window (in sd, plus as many counts): dropped m
 PAIRS = 128             # (t, m) nodes per pass of the Poissonized evaluation
 THREADS = 4             # passes run at once
 TINY = 1e-280           # a node whose largest id's factor is below it contributes nothing (the product is below it)
+DRAWS = 256             # seeded id-count draws of the successor closure's expectation over the counts
+SIGMAS = 4              # its error estimate: this many standard errors of the draws' mean
 
 SIGN_LAW = Stated(
     "Gaussian sign response",
@@ -292,7 +294,7 @@ def _law(p, name: str) -> np.ndarray:
 
 
 def collisions(batch: int, seq_len: int, tokens: Sequence[float] | None = None, *, vocab: int | None = None,
-               targets: Sequence[float] | None = None) -> EffectivePositions:
+               targets: Sequence[float] | None = None, successors=None) -> EffectivePositions:
     """P_eff of a read whose input is a function of its own use's token id alone (i.i.d. standard Gaussian coordinates
     across ids, e.g. a first block reading a normalised embedding), over T = batch x seq_len uses with i.i.d. ids of
     unigram law ``tokens`` (None: uniform over ``vocab``) and Gaussian cotangents: white plus a mean shared through the
@@ -310,7 +312,8 @@ def collisions(batch: int, seq_len: int, tokens: Sequence[float] | None = None, 
     E[Z_v^2/Q] >= E[Z^2 / (c_v Z^2 + T - c_v)].
     Above EXACT_BUDGET the value is an uncertified estimate (`EffectivePositions.certified`): the bracket's midpoint,
     read as the bracket, or with a shared mean `_poissonized`'s, which decides nothing. A point-mass target law
-    (sigma^2 = 0) shares the whole cotangent: D_v = c_v M, the ratio sum c^3 / sum c^2 given the counts."""
+    (sigma^2 = 0) shares the whole cotangent: D_v = c_v M, the ratio sum c^3 / sum c^2 given the counts.
+    ``successors``: targets depending on the id, by `_successor_closure` (needs ``targets``)."""
     if not all(isinstance(x, int) and x >= 1 for x in (batch, seq_len)):
         raise ValueError(f"batch {batch!r} and seq_len {seq_len!r} must be positive ints")
     total = batch * seq_len
@@ -325,6 +328,9 @@ def collisions(batch: int, seq_len: int, tokens: Sequence[float] | None = None, 
         p = _law(tokens, "tokens")
         probs, counts = np.unique(p[p > 0], return_counts=True)
         law = f"token ids of a given unigram law over {p.size} ids"
+    if successors is not None:
+        return _successor_closure(batch, seq_len, np.full(vocab, 1 / vocab) if tokens is None else p, targets,
+                                  successors, law)
     beta, white = 0.0, 1.0
     cotangents = "cotangents independent equal-variance Gaussians across uses"
     if targets is not None:
@@ -375,6 +381,82 @@ def collisions(batch: int, seq_len: int, tokens: Sequence[float] | None = None, 
     stated = (read, Stated("token law", law), INDEPENDENT_TOKENS, SIGN_LAW, Stated("collision P_eff method", method))
     return EffectivePositions(float(inverse), stated, float(error), (lower, upper) if bracketed else None,
                               total == 1 or cost <= EXACT_BUDGET, IdScope(vocab or p.size, total), bounded=True)
+
+
+def _successor_closure(batch: int, seq_len: int, p: np.ndarray, targets, successors, law: str) -> EffectivePositions:
+    """`collisions` with targets depending on the id: (input u, next y) pairs i.i.d. from p(u) q(y|u), q(.|u) the
+    rows of ``successors`` (sparse, ids x classes) on its nonzero rows (the head), every other id (the tail) the
+    targets' marginal minus the head's share, renormalised. Given the batch's pair counts N the ids' summed cotangents
+    are exactly D = N H g (g a Gaussian readout row, H the centring), D ~ N(0, N H N'). The closure replaces that
+    mixture over N given the id counts c by one Gaussian of its covariance Sigma(c) = C(K - 1/V)C + C(1 - beta),
+    K_uv = sum_y q(y|u) q(y|v), beta = diag K: with K - 1/V of rank one (targets independent of the ids) it is
+    `collisions`' law. E over c by DRAWS seeded multinomial draws, each exactly: the tail's ids with equal counts
+    share one coordinate (the rest are white modes), then the Laplace integral in Sigma's eigenbasis."""
+    if targets is None:
+        raise ValueError("successors need the targets' marginal law, which sets the tail's successors")
+    q = _law(targets, "targets")
+    table = sparse.csr_matrix(successors, dtype=float)
+    if table.shape != (p.size, q.size) or not np.isfinite(table.data).all() or (table.data < 0).any():
+        raise ValueError(f"successors must be a nonnegative {p.size} x {q.size} (ids x classes) table")
+    head = np.flatnonzero(table.getnnz(1))
+    rows = table[head]
+    if not head.size or np.abs(np.asarray(rows.sum(1)).ravel() - 1).max() > 1e-9:
+        raise ValueError("every nonzero successor row must be a probability vector (and one must be given)")
+    tail = 1 - math.fsum(p[head])
+    residual = q - rows.T @ p[head]
+    if residual.min() < -1e-9 or (tail <= 1e-12 and np.abs(residual).max() > 1e-9):
+        raise ValueError("the successor rows put more mass on a class than the targets' marginal law")
+    r = np.clip(residual, 0, None) / tail if tail > 1e-12 else np.zeros(q.size)
+    kernel = np.zeros((head.size + 1, head.size + 1))   # K - 1/V on the head's ids and the tail's shared law
+    kernel[:-1, :-1] = (rows @ rows.T).toarray()
+    kernel[:-1, -1] = kernel[-1, :-1] = rows @ r
+    kernel[-1, -1] = r @ r
+    collision = np.diag(kernel).copy()
+    kernel -= 1 / q.size
+    total = batch * seq_len
+    is_tail = np.ones(p.size, bool)
+    is_tail[head] = False
+    rng = np.random.default_rng(0)
+    values, errors = [], []
+    for c in rng.multinomial(total, p, size=DRAWS):
+        k, n = np.unique(c[is_tail & (c > 0)], return_counts=True)
+        scale = np.concatenate([c[head], k * np.sqrt(n)]).astype(float)
+        index = np.concatenate([np.arange(head.size), np.full(k.size, head.size)])
+        weight = np.concatenate([c[head], k]).astype(float)
+        sigma = scale[:, None] * kernel[np.ix_(index, index)] * scale + np.diag(weight * (1 - collision[index]))
+        lam, u = np.linalg.eigh(sigma)
+        lam = np.concatenate([np.clip(lam, 0, None), k * (1 - collision[-1])])
+        a = np.concatenate([(u * u).T @ weight, k]) * lam
+        mult = np.concatenate([np.ones(weight.size), n - 1])
+
+        def evaluate(t):
+            q_t = 1 + 2 * t[:, None] * lam
+            base = np.exp(-0.5 * (mult * np.log(q_t)).sum(1))
+            return base * (mult * a / q_t).sum(1), c.max() * base      # tail: sum c D^2 <= c_max Q
+        value, error = _laplace(evaluate, float(mult @ a), float(mult @ lam))
+        values.append(value)
+        errors.append(error)
+    values = np.array(values)
+    error = (SIGMAS * values.std(ddof=1) / math.sqrt(DRAWS) + max(errors)) / total
+    read = Stated("token-collision read",
+                  "applied only where its scope holds by structure (`effective_positions._lookup`, `IdScope`, "
+                  "Gaussian input by `Primitive.law`); stated: cotangents of a cross-entropy readout at init (uniform "
+                  f"softmax, Gaussian readout row) over {q.size} classes, targets drawn per use from a successor law "
+                  f"of its id: a declared table on {head.size} ids, the other ids' (mass {tail:.6g}) the targets' "
+                  "marginal minus the table's share")
+    method = Stated("collision P_eff method",
+                    "closure (approximation): given the id counts c, the ids' summed cotangents taken Gaussian with "
+                    "covariance C(K - 1/V)C + C(1 - beta) (exact covariance; the law given c is a Gaussian mixture "
+                    "over which successors the uses drew, D ~ N(0, N H N') given the pair counts N, and its departure "
+                    "from one Gaussian is not estimated: it read P_eff 0.3% high on a Zipf-64 law with one shared "
+                    f"successor law at T = 65,536, nil on its rotation); E over c by {DRAWS} seeded count draws, "
+                    f"each by the Laplace integral; estimated error {error:.2g} on 1/P_eff ({SIGMAS} standard errors "
+                    "of the draws plus the largest quadrature estimate) against the closure; an uncertified "
+                    "estimate, advisory: it decides no side")
+    return EffectivePositions(float(values.mean() / total),
+                              (read, Stated("token law", f"{law}, T = {batch} x {seq_len} = {total} uses"),
+                               INDEPENDENT_TOKENS, SIGN_LAW, method),
+                              float(error), certified=False, scope=IdScope(p.size, total), bounded=True)
 
 
 def _exact(total: int, probs: np.ndarray, counts: np.ndarray, beta: float, white: float) -> tuple[float, float]:

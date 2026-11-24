@@ -3,6 +3,19 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-24 — Targets depending on the id: the successor closure
+
+With successors q(y|u), given the pair counts N the ids' summed cotangents are exactly D = N H g ~ N(0, N H N'); over
+N given the id counts c its covariance is C(K − 1/V)C + C(1 − β), K_uv = Σ_y q(y|u) q(y|v). `collisions(...,
+successors=)` takes D Gaussian with that covariance (the closure; K − 1/V of rank one is the unigram-target law),
+a declared table on a head of ids, the tail pooled; E over c by seeded count draws, uncertified.
+
+- The referee's Zipf-64 β_v pair (T = 65,536): closure 5.335 / 6.289; the i.i.d.-pair law (exact given N, 3 seeds of
+  300 draws) 5.317(2) / 6.286(2); the unigram law 5.33 / 5.64. The table separates the pair.
+- The closure is not exact for targets independent of the ids: there, and so in `collisions(..., targets=)`, P_eff
+  reads 0.3% high (5.334 against 5.317), from replacing a Gaussian mixture over N by one Gaussian.
+- Not run: the demo-batch acceptance (38.55 ± 0.14 on a FineWeb table) needs the corpus.
+
 ## 2026-11-24 — A shared target mean sets the collision P_eff at real batch sizes
 
 A referee (FineWeb, 256 x 1024 tokens, real unigram table) measured P_eff 41.6 ± 1.1 for a lookup read where

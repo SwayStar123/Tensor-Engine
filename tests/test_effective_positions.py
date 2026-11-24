@@ -271,6 +271,80 @@ def test_ratio_of_expectations_misses_the_shared_mean(demo_shape):
     assert abs(ratio - r.inverse) > 100 * r.error and abs(ratio - r.inverse) > 0.1 * r.inverse
 
 
+def _independent_successors(head, ids, q):
+    """A successor table whose rows on the first ``head`` ids are the targets' law ``q`` (targets independent of the
+    ids)."""
+    table = np.zeros((ids, len(q)))
+    table[:head] = q
+    return table
+
+
+@pytest.mark.parametrize("batch,seq,head", [(1, 64, 5), (2, 256, 5), (4, 1024, 16)])
+def test_independent_successors_are_collisions(batch, seq, head):
+    """Targets independent of the ids: K - 1/V is rank one, the closure is `collisions`' shared-mean law, so the two
+    agree within their stated errors (a head of 5 of 16 ids with the tail pooled, and every id in the head)."""
+    p, q = _zipf(16), _zipf(8)
+    plain = ep.collisions(batch, seq, list(p), targets=list(q))
+    closure = ep.collisions(batch, seq, list(p), targets=list(q), successors=_independent_successors(head, 16, q))
+    assert _method(closure).startswith("closure (approximation)") and not closure.certified and closure.span is None
+    assert closure.scope == plain.scope and closure.bounded
+    assert abs(closure.inverse - plain.inverse) <= closure.error + plain.error
+    assert closure.error < 0.05 * closure.inverse
+
+
+# Referee pair (`HARD_crossover_demo_2.d/estimand.py` B): P_eff over three seeds of its Monte Carlo (out/estimand_B.out)
+REFEREE_PAIR = {"shared": (5.314, 5.322, 5.314), "rotated": (6.282, 6.292, 6.310)}
+
+
+def test_successors_separate_the_referee_pair():
+    """Zipf(1.1) ids and successors over V = 64, T = 65,536: every id with the same successor law ('shared') or its own
+    rotation of it ('rotated'), the per-id collision beta_v equal in both. The closure lands within the referee's
+    band (+-0.01) plus its stated error on both members; the unigram law on the targets' marginal reads the rotated
+    member 10% low (5.64), so it does not separate the pair, while the closure does."""
+    v = 64
+    p = 1 / np.arange(1, v + 1) ** 1.1
+    p /= p.sum()
+    laws = {"shared": np.tile(p, (v, 1)), "rotated": np.stack([np.roll(p, u) for u in range(v)])}
+    closure, unigram = {}, {}
+    for name, q in laws.items():
+        closure[name] = ep.collisions(64, 1024, list(p), targets=list(p @ q), successors=q)
+        unigram[name] = ep.collisions(64, 1024, list(p), targets=list(p @ q))
+        error = closure[name].error / closure[name].inverse ** 2          # on P_eff
+        assert abs(closure[name].value - np.mean(REFEREE_PAIR[name])) <= 0.01 + error, name
+    assert unigram["shared"].value == pytest.approx(5.33, abs=0.01)
+    assert unigram["rotated"].value == pytest.approx(5.64, abs=0.01)
+    assert np.mean(REFEREE_PAIR["rotated"]) - unigram["rotated"].value > 0.6
+    referee_gap = np.mean(REFEREE_PAIR["rotated"]) - np.mean(REFEREE_PAIR["shared"])
+    closure_gap = closure["rotated"].value - closure["shared"].value
+    assert abs(closure_gap - referee_gap) <= 0.02 + sum(r.error / r.inverse ** 2 for r in closure.values())
+
+
+def test_successor_closure_raw_draws():
+    """A declared table on 3 of 10 ids, the tail's successors the targets' marginal minus the table's share, T = 12:
+    the closure's value against raw draws of its declared law (multinomial counts, D ~ N(0, C(K - 1/V)C + C(1 - beta))
+    over all 10 ids, the tail's rows its pooled law), 200,000 draws, 4 standard errors plus the stated error."""
+    rng = np.random.default_rng(3)
+    ids, classes, head = 10, 6, [0, 2, 5]
+    p = rng.dirichlet(np.ones(ids))
+    rows = rng.dirichlet(0.5 * np.ones(classes), size=len(head))
+    pooled = rng.dirichlet(np.ones(classes))
+    tail = 1 - p[head].sum()
+    targets = p[head] @ rows + tail * pooled
+    table = np.zeros((ids, classes))
+    table[head] = rows
+    r = ep.collisions(3, 4, list(p), targets=list(targets), successors=table)
+    full = np.tile(pooled, (ids, 1))
+    full[head] = rows
+    kernel = full @ full.T
+    c = rng.multinomial(12, p, size=200_000).astype(float)
+    sigma = c[:, :, None] * (kernel - 1 / classes) * c[:, None, :] + np.einsum("ni,ij->nij", c * (1 - np.diag(kernel)),
+                                                                                np.eye(ids))
+    d = np.einsum("nij,nj->ni", np.linalg.cholesky(sigma + 1e-12 * np.eye(ids)), rng.normal(size=c.shape))
+    x = (c * d * d).sum(1) / (d * d).sum(1) / 12
+    assert abs(r.inverse - x.mean()) < 4 * x.std() / math.sqrt(len(x)) + r.error
+    assert r.scope == ep.IdScope(ids, 12)
+
+
 def test_from_kernels_population_matches_quadrature():
     """Population S with N(0, I) cotangent rows: the row mean estimates gaussian(S); seeded draw, 4 standard errors."""
     rng = np.random.default_rng(0)
@@ -334,6 +408,11 @@ def test_declared():
     lambda: ep.collisions(2, 4, vocab=0),
     lambda: ep.collisions(2, 4, vocab=8, targets=[1.0]),                    # one class: every cotangent zero
     lambda: ep.collisions(2, 4, vocab=8, targets=[0.6, 0.6]),
+    lambda: ep.collisions(1, 4, vocab=2, successors=[[0.5, 0.5], [0.5, 0.5]]),       # no targets for the tail
+    lambda: ep.collisions(1, 4, vocab=2, targets=[0.5, 0.5], successors=[[1.0, 0.0, 0.0]]),        # shape
+    lambda: ep.collisions(1, 4, vocab=2, targets=[0.5, 0.5], successors=[[0.6, 0.6], [0.0, 0.0]]),  # row sum
+    lambda: ep.collisions(1, 4, vocab=2, targets=[0.5, 0.5], successors=[[0.0, 0.0], [0.0, 0.0]]),  # no row
+    lambda: ep.collisions(1, 4, vocab=2, targets=[0.9, 0.1], successors=[[0.0, 1.0], [0.0, 0.0]]),  # above marginal
     lambda: ep.from_kernels(np.eye(3), np.ones((4, 2))),
     lambda: ep.from_kernels(np.eye(3), np.zeros((3, 2))),
     lambda: ep.from_kernels(np.eye(3), np.ones((3, 2)), coordinates=1),
