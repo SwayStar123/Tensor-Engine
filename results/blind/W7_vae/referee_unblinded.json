@@ -1,0 +1,136 @@
+{
+ "cells": [
+  {
+   "id": "encoder.inp.weight|eps_init|width",
+   "verdict": "A",
+   "correct": "-3/2",
+   "confidence": "high",
+   "measured": "-1.49 +- 0.01 at init (drifts to -0.98 +- 0.02 by step 30)",
+   "why": "At init delta_mu and delta_logvar are ~n^-1/2 and reach the encoder body through 1/n head weights, so the per-entry gradient is n^-3/2. B's -1 is the trained-regime scale, which has its own cell.",
+   "engine": "-1",
+   "blind": "-3/2",
+   "winner": "blind"
+  },
+  {
+   "id": "encoder.inp.bias|eps_init|width",
+   "verdict": "A",
+   "correct": "-3/2",
+   "confidence": "high",
+   "measured": "-1.48 +- 0.03 at init (-1.03 +- 0.03 by step 30)",
+   "why": "The bias gradient is the stream backward signal, n^-1/2 (latent delta at init) times 1/n (head weights). The measured init slope is -3/2; -1 only appears after about 30 steps.",
+   "engine": "-1",
+   "blind": "-3/2",
+   "winner": "blind"
+  },
+  {
+   "id": "encoder.blocks.*.norm.weight|eps_init|width",
+   "verdict": "A",
+   "correct": "-3/2",
+   "confidence": "high",
+   "measured": "-1.50 +- 0.02 at init (-1.05 +- 0.02 by step 30)",
+   "why": "The block LayerNorm gain sees the same n^-3/2 backward signal, passed through fc2/fc1 at preserved scale, times Theta(1) forward activations. The init measurement matches A and excludes B.",
+   "engine": "-1",
+   "blind": "-3/2",
+   "winner": "blind"
+  },
+  {
+   "id": "encoder.blocks.*.norm.bias|eps_init|width",
+   "verdict": "A",
+   "correct": "-3/2",
+   "confidence": "high",
+   "measured": "-1.49 +- 0.02 at init (-1.07 +- 0.02 by step 30)",
+   "why": "Same backward scale as the gain: n^-1/2 latent delta times 1/n head weights. B's -1 equals the agreed eps_trained value, not the init one.",
+   "engine": "-1",
+   "blind": "-3/2",
+   "winner": "blind"
+  },
+  {
+   "id": "encoder.blocks.*.fc1.weight|eps_init|width",
+   "verdict": "A",
+   "correct": "-3/2",
+   "confidence": "high",
+   "measured": "-1.50 +- 0.01 at init (-1.01 +- 0.02 by step 30)",
+   "why": "The gradient is delta_pre1 (n^-3/2, after scale-preserving backprop through fc2) times the Theta(1) LayerNorm output. The measured init slope is -1.50.",
+   "engine": "-1",
+   "blind": "-3/2",
+   "winner": "blind"
+  },
+  {
+   "id": "encoder.blocks.*.fc1.bias|eps_init|width",
+   "verdict": "A",
+   "correct": "-3/2",
+   "confidence": "high",
+   "measured": "-1.50 +- 0.02 at init (-1.03 +- 0.02 by step 30)",
+   "why": "The bias gradient equals delta_pre1 ~ n^-3/2 at init. B's -1 requires Theta(1) latent deltas, which only hold after training.",
+   "engine": "-1",
+   "blind": "-3/2",
+   "winner": "blind"
+  },
+  {
+   "id": "encoder.blocks.*.fc2.weight|eps_init|width",
+   "verdict": "A",
+   "correct": "-3/2",
+   "confidence": "high",
+   "measured": "-1.49 +- 0.02 at init (-1.03 +- 0.02 by step 30)",
+   "why": "The gradient is the stream delta (n^-3/2) times the Theta(1) relu activation. The init slope matches A; the drift to -1 is the trained reading.",
+   "engine": "-1",
+   "blind": "-3/2",
+   "winner": "blind"
+  },
+  {
+   "id": "encoder.blocks.*.fc2.bias|eps_init|width",
+   "verdict": "A",
+   "correct": "-3/2",
+   "confidence": "high",
+   "measured": "-1.48 +- 0.03 at init (-1.05 +- 0.03 by step 30)",
+   "why": "The bias gradient is the stream delta, n^-3/2 at init. It is consistent with the agreed mu eps_init of -1/2 plus one factor of 1/n from the head weights.",
+   "engine": "-1",
+   "blind": "-3/2",
+   "winner": "blind"
+  },
+  {
+   "id": "encoder.norm.weight|eps_init|width",
+   "verdict": "A",
+   "correct": "-3/2",
+   "confidence": "high",
+   "measured": "-1.58 +- 0.02 at init (slightly steeper than -3/2, pre-asymptotic; -0.99 +- 0.02 by step 30)",
+   "why": "The final LayerNorm gain's gradient is W_head^T delta (n^-1 times n^-1/2) times the Theta(1) normalised stream. The init slope is near -3/2 and far from -1.",
+   "engine": "-1",
+   "blind": "-3/2",
+   "winner": "blind"
+  },
+  {
+   "id": "encoder.norm.bias|eps_init|width",
+   "verdict": "A",
+   "correct": "-3/2",
+   "confidence": "high",
+   "measured": "-1.49 +- 0.04 at init (-1.06 +- 0.03 by step 30)",
+   "why": "The gradient is W_mu^T delta_mu + W_lv^T delta_lv ~ n^-3/2 at init. B's -1 is the agreed eps_trained value.",
+   "engine": "-1",
+   "blind": "-3/2",
+   "winner": "blind"
+  },
+  {
+   "id": "encoder.logvar.weight|eps_init|width",
+   "verdict": "A",
+   "correct": "-1/2",
+   "confidence": "high",
+   "measured": "-0.48 +- 0.02 at init (-0.04 +- 0.02 by step 30)",
+   "why": "delta_logvar at init is (e^logvar - 1)/2 plus the unaligned decoder term, both ~n^-1/2, times Theta(1) h. This matches the agreed mu head eps_init of -1/2, measured at -0.51 in the same run.",
+   "engine": "0",
+   "blind": "-1/2",
+   "winner": "blind"
+  },
+  {
+   "id": "encoder.logvar.bias|eps_init|width",
+   "verdict": "A",
+   "correct": "-1/2",
+   "confidence": "high",
+   "measured": "-0.52 +- 0.04 at init (-0.05 +- 0.04 by step 30)",
+   "why": "The bias gradient is delta_logvar ~ n^-1/2 at init, since logvar and the decoder Jacobian both vanish as n^-1/2. B's 0 is the trained-regime value.",
+   "engine": "0",
+   "blind": "-1/2",
+   "winner": "blind"
+  }
+ ]
+}

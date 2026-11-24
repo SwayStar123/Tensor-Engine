@@ -1,0 +1,17 @@
+[
+ {
+  "id": "head.weight:init_std:depth",
+  "true": "0",
+  "planted": "1/2"
+ },
+ {
+  "id": "head.bias:lr:width",
+  "true": "0",
+  "planted": "1/2"
+ },
+ {
+  "id": "blocks.*.mixer.conv_x.bias:eps_trained:depth",
+  "true": "-1",
+  "planted": "-3/2"
+ }
+]

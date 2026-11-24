@@ -1,0 +1,17 @@
+[
+ {
+  "id": "y_embedder.weight:init_std:depth",
+  "true": "0",
+  "planted": "1/2"
+ },
+ {
+  "id": "final_layer.linear.bias:lr:depth",
+  "true": "0",
+  "planted": "-1/2"
+ },
+ {
+  "id": "blocks.*.attn.mha.out_proj.bias:one_minus_beta1:duration",
+  "true": "-1",
+  "planted": "-1/2"
+ }
+]

@@ -1,0 +1,5548 @@
+{
+ "cells": [
+  {
+   "id": "x_embedder.weight:init_std:width",
+   "param_or_knob": "x_embedder.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "x_embedder.weight:init_std:depth",
+   "param_or_knob": "x_embedder.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "x_embedder.weight:init_std:batch",
+   "param_or_knob": "x_embedder.weight",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "x_embedder.weight:init_std:duration",
+   "param_or_knob": "x_embedder.weight",
+   "coefficient": "init_std",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "x_embedder.weight:lr:width",
+   "param_or_knob": "x_embedder.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "x_embedder.weight:lr:depth",
+   "param_or_knob": "x_embedder.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "x_embedder.weight:lr:batch",
+   "param_or_knob": "x_embedder.weight",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "x_embedder.weight:lr:duration",
+   "param_or_knob": "x_embedder.weight",
+   "coefficient": "lr",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "x_embedder.weight:eps_init:width",
+   "param_or_knob": "x_embedder.weight",
+   "coefficient": "eps_init",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "x_embedder.weight:eps_init:depth",
+   "param_or_knob": "x_embedder.weight",
+   "coefficient": "eps_init",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "x_embedder.weight:eps_init:batch",
+   "param_or_knob": "x_embedder.weight",
+   "coefficient": "eps_init",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "x_embedder.weight:eps_init:duration",
+   "param_or_knob": "x_embedder.weight",
+   "coefficient": "eps_init",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "x_embedder.weight:eps_trained:width",
+   "param_or_knob": "x_embedder.weight",
+   "coefficient": "eps_trained",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "x_embedder.weight:eps_trained:depth",
+   "param_or_knob": "x_embedder.weight",
+   "coefficient": "eps_trained",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "x_embedder.weight:eps_trained:batch",
+   "param_or_knob": "x_embedder.weight",
+   "coefficient": "eps_trained",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "x_embedder.weight:eps_trained:duration",
+   "param_or_knob": "x_embedder.weight",
+   "coefficient": "eps_trained",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "x_embedder.weight:wd:width",
+   "param_or_knob": "x_embedder.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "x_embedder.weight:wd:depth",
+   "param_or_knob": "x_embedder.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "x_embedder.weight:wd:batch",
+   "param_or_knob": "x_embedder.weight",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "x_embedder.weight:wd:duration",
+   "param_or_knob": "x_embedder.weight",
+   "coefficient": "wd",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "x_embedder.weight:one_minus_beta1:width",
+   "param_or_knob": "x_embedder.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "x_embedder.weight:one_minus_beta1:depth",
+   "param_or_knob": "x_embedder.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "x_embedder.weight:one_minus_beta1:batch",
+   "param_or_knob": "x_embedder.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "x_embedder.weight:one_minus_beta1:duration",
+   "param_or_knob": "x_embedder.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "x_embedder.weight:one_minus_beta2:width",
+   "param_or_knob": "x_embedder.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "x_embedder.weight:one_minus_beta2:depth",
+   "param_or_knob": "x_embedder.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "x_embedder.weight:one_minus_beta2:batch",
+   "param_or_knob": "x_embedder.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "x_embedder.weight:one_minus_beta2:duration",
+   "param_or_knob": "x_embedder.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "x_embedder.bias:init_std:width",
+   "param_or_knob": "x_embedder.bias",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "x_embedder.bias:init_std:depth",
+   "param_or_knob": "x_embedder.bias",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "x_embedder.bias:init_std:batch",
+   "param_or_knob": "x_embedder.bias",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "x_embedder.bias:init_std:duration",
+   "param_or_knob": "x_embedder.bias",
+   "coefficient": "init_std",
+   "axis": "duration",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "x_embedder.bias:lr:width",
+   "param_or_knob": "x_embedder.bias",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "x_embedder.bias:lr:depth",
+   "param_or_knob": "x_embedder.bias",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "x_embedder.bias:lr:batch",
+   "param_or_knob": "x_embedder.bias",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "x_embedder.bias:lr:duration",
+   "param_or_knob": "x_embedder.bias",
+   "coefficient": "lr",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "x_embedder.bias:eps_init:width",
+   "param_or_knob": "x_embedder.bias",
+   "coefficient": "eps_init",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "x_embedder.bias:eps_init:depth",
+   "param_or_knob": "x_embedder.bias",
+   "coefficient": "eps_init",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "x_embedder.bias:eps_init:batch",
+   "param_or_knob": "x_embedder.bias",
+   "coefficient": "eps_init",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "x_embedder.bias:eps_init:duration",
+   "param_or_knob": "x_embedder.bias",
+   "coefficient": "eps_init",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "x_embedder.bias:eps_trained:width",
+   "param_or_knob": "x_embedder.bias",
+   "coefficient": "eps_trained",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "x_embedder.bias:eps_trained:depth",
+   "param_or_knob": "x_embedder.bias",
+   "coefficient": "eps_trained",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "x_embedder.bias:eps_trained:batch",
+   "param_or_knob": "x_embedder.bias",
+   "coefficient": "eps_trained",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "x_embedder.bias:eps_trained:duration",
+   "param_or_knob": "x_embedder.bias",
+   "coefficient": "eps_trained",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "x_embedder.bias:wd:width",
+   "param_or_knob": "x_embedder.bias",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "x_embedder.bias:wd:depth",
+   "param_or_knob": "x_embedder.bias",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "x_embedder.bias:wd:batch",
+   "param_or_knob": "x_embedder.bias",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "x_embedder.bias:wd:duration",
+   "param_or_knob": "x_embedder.bias",
+   "coefficient": "wd",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "x_embedder.bias:one_minus_beta1:width",
+   "param_or_knob": "x_embedder.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "x_embedder.bias:one_minus_beta1:depth",
+   "param_or_knob": "x_embedder.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "x_embedder.bias:one_minus_beta1:batch",
+   "param_or_knob": "x_embedder.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "x_embedder.bias:one_minus_beta1:duration",
+   "param_or_knob": "x_embedder.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "x_embedder.bias:one_minus_beta2:width",
+   "param_or_knob": "x_embedder.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "x_embedder.bias:one_minus_beta2:depth",
+   "param_or_knob": "x_embedder.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "x_embedder.bias:one_minus_beta2:batch",
+   "param_or_knob": "x_embedder.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "x_embedder.bias:one_minus_beta2:duration",
+   "param_or_knob": "x_embedder.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "pos_embed:init_std:width",
+   "param_or_knob": "pos_embed",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "n/a",
+   "blind": "n/a",
+   "status": "NA_BOTH"
+  },
+  {
+   "id": "pos_embed:init_std:depth",
+   "param_or_knob": "pos_embed",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "n/a",
+   "blind": "n/a",
+   "status": "NA_BOTH"
+  },
+  {
+   "id": "pos_embed:init_std:batch",
+   "param_or_knob": "pos_embed",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "n/a",
+   "blind": "n/a",
+   "status": "NA_BOTH"
+  },
+  {
+   "id": "pos_embed:init_std:duration",
+   "param_or_knob": "pos_embed",
+   "coefficient": "init_std",
+   "axis": "duration",
+   "engine": "n/a",
+   "blind": "n/a",
+   "status": "NA_BOTH"
+  },
+  {
+   "id": "pos_embed:lr:width",
+   "param_or_knob": "pos_embed",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "n/a",
+   "blind": "n/a",
+   "status": "NA_BOTH"
+  },
+  {
+   "id": "pos_embed:lr:depth",
+   "param_or_knob": "pos_embed",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "n/a",
+   "blind": "n/a",
+   "status": "NA_BOTH"
+  },
+  {
+   "id": "pos_embed:lr:batch",
+   "param_or_knob": "pos_embed",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "n/a",
+   "blind": "n/a",
+   "status": "NA_BOTH"
+  },
+  {
+   "id": "pos_embed:lr:duration",
+   "param_or_knob": "pos_embed",
+   "coefficient": "lr",
+   "axis": "duration",
+   "engine": "n/a",
+   "blind": "n/a",
+   "status": "NA_BOTH"
+  },
+  {
+   "id": "pos_embed:eps_init:width",
+   "param_or_knob": "pos_embed",
+   "coefficient": "eps_init",
+   "axis": "width",
+   "engine": "n/a",
+   "blind": "n/a",
+   "status": "NA_BOTH"
+  },
+  {
+   "id": "pos_embed:eps_init:depth",
+   "param_or_knob": "pos_embed",
+   "coefficient": "eps_init",
+   "axis": "depth",
+   "engine": "n/a",
+   "blind": "n/a",
+   "status": "NA_BOTH"
+  },
+  {
+   "id": "pos_embed:eps_init:batch",
+   "param_or_knob": "pos_embed",
+   "coefficient": "eps_init",
+   "axis": "batch",
+   "engine": "n/a",
+   "blind": "n/a",
+   "status": "NA_BOTH"
+  },
+  {
+   "id": "pos_embed:eps_init:duration",
+   "param_or_knob": "pos_embed",
+   "coefficient": "eps_init",
+   "axis": "duration",
+   "engine": "n/a",
+   "blind": "n/a",
+   "status": "NA_BOTH"
+  },
+  {
+   "id": "pos_embed:eps_trained:width",
+   "param_or_knob": "pos_embed",
+   "coefficient": "eps_trained",
+   "axis": "width",
+   "engine": "n/a",
+   "blind": "n/a",
+   "status": "NA_BOTH"
+  },
+  {
+   "id": "pos_embed:eps_trained:depth",
+   "param_or_knob": "pos_embed",
+   "coefficient": "eps_trained",
+   "axis": "depth",
+   "engine": "n/a",
+   "blind": "n/a",
+   "status": "NA_BOTH"
+  },
+  {
+   "id": "pos_embed:eps_trained:batch",
+   "param_or_knob": "pos_embed",
+   "coefficient": "eps_trained",
+   "axis": "batch",
+   "engine": "n/a",
+   "blind": "n/a",
+   "status": "NA_BOTH"
+  },
+  {
+   "id": "pos_embed:eps_trained:duration",
+   "param_or_knob": "pos_embed",
+   "coefficient": "eps_trained",
+   "axis": "duration",
+   "engine": "n/a",
+   "blind": "n/a",
+   "status": "NA_BOTH"
+  },
+  {
+   "id": "pos_embed:wd:width",
+   "param_or_knob": "pos_embed",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "n/a",
+   "blind": "n/a",
+   "status": "NA_BOTH"
+  },
+  {
+   "id": "pos_embed:wd:depth",
+   "param_or_knob": "pos_embed",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "n/a",
+   "blind": "n/a",
+   "status": "NA_BOTH"
+  },
+  {
+   "id": "pos_embed:wd:batch",
+   "param_or_knob": "pos_embed",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "n/a",
+   "blind": "n/a",
+   "status": "NA_BOTH"
+  },
+  {
+   "id": "pos_embed:wd:duration",
+   "param_or_knob": "pos_embed",
+   "coefficient": "wd",
+   "axis": "duration",
+   "engine": "n/a",
+   "blind": "n/a",
+   "status": "NA_BOTH"
+  },
+  {
+   "id": "pos_embed:one_minus_beta1:width",
+   "param_or_knob": "pos_embed",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "n/a",
+   "blind": "n/a",
+   "status": "NA_BOTH"
+  },
+  {
+   "id": "pos_embed:one_minus_beta1:depth",
+   "param_or_knob": "pos_embed",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "n/a",
+   "blind": "n/a",
+   "status": "NA_BOTH"
+  },
+  {
+   "id": "pos_embed:one_minus_beta1:batch",
+   "param_or_knob": "pos_embed",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "n/a",
+   "blind": "n/a",
+   "status": "NA_BOTH"
+  },
+  {
+   "id": "pos_embed:one_minus_beta1:duration",
+   "param_or_knob": "pos_embed",
+   "coefficient": "one_minus_beta1",
+   "axis": "duration",
+   "engine": "n/a",
+   "blind": "n/a",
+   "status": "NA_BOTH"
+  },
+  {
+   "id": "pos_embed:one_minus_beta2:width",
+   "param_or_knob": "pos_embed",
+   "coefficient": "one_minus_beta2",
+   "axis": "width",
+   "engine": "n/a",
+   "blind": "n/a",
+   "status": "NA_BOTH"
+  },
+  {
+   "id": "pos_embed:one_minus_beta2:depth",
+   "param_or_knob": "pos_embed",
+   "coefficient": "one_minus_beta2",
+   "axis": "depth",
+   "engine": "n/a",
+   "blind": "n/a",
+   "status": "NA_BOTH"
+  },
+  {
+   "id": "pos_embed:one_minus_beta2:batch",
+   "param_or_knob": "pos_embed",
+   "coefficient": "one_minus_beta2",
+   "axis": "batch",
+   "engine": "n/a",
+   "blind": "n/a",
+   "status": "NA_BOTH"
+  },
+  {
+   "id": "pos_embed:one_minus_beta2:duration",
+   "param_or_knob": "pos_embed",
+   "coefficient": "one_minus_beta2",
+   "axis": "duration",
+   "engine": "n/a",
+   "blind": "n/a",
+   "status": "NA_BOTH"
+  },
+  {
+   "id": "t_embedder.mlp.0.weight:init_std:width",
+   "param_or_knob": "t_embedder.mlp.0.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.0.weight:init_std:depth",
+   "param_or_knob": "t_embedder.mlp.0.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.0.weight:init_std:batch",
+   "param_or_knob": "t_embedder.mlp.0.weight",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.0.weight:init_std:duration",
+   "param_or_knob": "t_embedder.mlp.0.weight",
+   "coefficient": "init_std",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.0.weight:lr:width",
+   "param_or_knob": "t_embedder.mlp.0.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.0.weight:lr:depth",
+   "param_or_knob": "t_embedder.mlp.0.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.0.weight:lr:batch",
+   "param_or_knob": "t_embedder.mlp.0.weight",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.0.weight:lr:duration",
+   "param_or_knob": "t_embedder.mlp.0.weight",
+   "coefficient": "lr",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.0.weight:eps_init:width",
+   "param_or_knob": "t_embedder.mlp.0.weight",
+   "coefficient": "eps_init",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.0.weight:eps_init:depth",
+   "param_or_knob": "t_embedder.mlp.0.weight",
+   "coefficient": "eps_init",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.0.weight:eps_init:batch",
+   "param_or_knob": "t_embedder.mlp.0.weight",
+   "coefficient": "eps_init",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.0.weight:eps_init:duration",
+   "param_or_knob": "t_embedder.mlp.0.weight",
+   "coefficient": "eps_init",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.0.weight:eps_trained:width",
+   "param_or_knob": "t_embedder.mlp.0.weight",
+   "coefficient": "eps_trained",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.0.weight:eps_trained:depth",
+   "param_or_knob": "t_embedder.mlp.0.weight",
+   "coefficient": "eps_trained",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.0.weight:eps_trained:batch",
+   "param_or_knob": "t_embedder.mlp.0.weight",
+   "coefficient": "eps_trained",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.0.weight:eps_trained:duration",
+   "param_or_knob": "t_embedder.mlp.0.weight",
+   "coefficient": "eps_trained",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.0.weight:wd:width",
+   "param_or_knob": "t_embedder.mlp.0.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.0.weight:wd:depth",
+   "param_or_knob": "t_embedder.mlp.0.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.0.weight:wd:batch",
+   "param_or_knob": "t_embedder.mlp.0.weight",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.0.weight:wd:duration",
+   "param_or_knob": "t_embedder.mlp.0.weight",
+   "coefficient": "wd",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.0.weight:one_minus_beta1:width",
+   "param_or_knob": "t_embedder.mlp.0.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.0.weight:one_minus_beta1:depth",
+   "param_or_knob": "t_embedder.mlp.0.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.0.weight:one_minus_beta1:batch",
+   "param_or_knob": "t_embedder.mlp.0.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.0.weight:one_minus_beta1:duration",
+   "param_or_knob": "t_embedder.mlp.0.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.0.weight:one_minus_beta2:width",
+   "param_or_knob": "t_embedder.mlp.0.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.0.weight:one_minus_beta2:depth",
+   "param_or_knob": "t_embedder.mlp.0.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.0.weight:one_minus_beta2:batch",
+   "param_or_knob": "t_embedder.mlp.0.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.0.weight:one_minus_beta2:duration",
+   "param_or_knob": "t_embedder.mlp.0.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.0.bias:init_std:width",
+   "param_or_knob": "t_embedder.mlp.0.bias",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.0.bias:init_std:depth",
+   "param_or_knob": "t_embedder.mlp.0.bias",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.0.bias:init_std:batch",
+   "param_or_knob": "t_embedder.mlp.0.bias",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.0.bias:init_std:duration",
+   "param_or_knob": "t_embedder.mlp.0.bias",
+   "coefficient": "init_std",
+   "axis": "duration",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.0.bias:lr:width",
+   "param_or_knob": "t_embedder.mlp.0.bias",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.0.bias:lr:depth",
+   "param_or_knob": "t_embedder.mlp.0.bias",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.0.bias:lr:batch",
+   "param_or_knob": "t_embedder.mlp.0.bias",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.0.bias:lr:duration",
+   "param_or_knob": "t_embedder.mlp.0.bias",
+   "coefficient": "lr",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.0.bias:eps_init:width",
+   "param_or_knob": "t_embedder.mlp.0.bias",
+   "coefficient": "eps_init",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.0.bias:eps_init:depth",
+   "param_or_knob": "t_embedder.mlp.0.bias",
+   "coefficient": "eps_init",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.0.bias:eps_init:batch",
+   "param_or_knob": "t_embedder.mlp.0.bias",
+   "coefficient": "eps_init",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.0.bias:eps_init:duration",
+   "param_or_knob": "t_embedder.mlp.0.bias",
+   "coefficient": "eps_init",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.0.bias:eps_trained:width",
+   "param_or_knob": "t_embedder.mlp.0.bias",
+   "coefficient": "eps_trained",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.0.bias:eps_trained:depth",
+   "param_or_knob": "t_embedder.mlp.0.bias",
+   "coefficient": "eps_trained",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.0.bias:eps_trained:batch",
+   "param_or_knob": "t_embedder.mlp.0.bias",
+   "coefficient": "eps_trained",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.0.bias:eps_trained:duration",
+   "param_or_knob": "t_embedder.mlp.0.bias",
+   "coefficient": "eps_trained",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.0.bias:wd:width",
+   "param_or_knob": "t_embedder.mlp.0.bias",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.0.bias:wd:depth",
+   "param_or_knob": "t_embedder.mlp.0.bias",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.0.bias:wd:batch",
+   "param_or_knob": "t_embedder.mlp.0.bias",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.0.bias:wd:duration",
+   "param_or_knob": "t_embedder.mlp.0.bias",
+   "coefficient": "wd",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.0.bias:one_minus_beta1:width",
+   "param_or_knob": "t_embedder.mlp.0.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.0.bias:one_minus_beta1:depth",
+   "param_or_knob": "t_embedder.mlp.0.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.0.bias:one_minus_beta1:batch",
+   "param_or_knob": "t_embedder.mlp.0.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.0.bias:one_minus_beta1:duration",
+   "param_or_knob": "t_embedder.mlp.0.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.0.bias:one_minus_beta2:width",
+   "param_or_knob": "t_embedder.mlp.0.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.0.bias:one_minus_beta2:depth",
+   "param_or_knob": "t_embedder.mlp.0.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.0.bias:one_minus_beta2:batch",
+   "param_or_knob": "t_embedder.mlp.0.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.0.bias:one_minus_beta2:duration",
+   "param_or_knob": "t_embedder.mlp.0.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.2.weight:init_std:width",
+   "param_or_knob": "t_embedder.mlp.2.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.2.weight:init_std:depth",
+   "param_or_knob": "t_embedder.mlp.2.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.2.weight:init_std:batch",
+   "param_or_knob": "t_embedder.mlp.2.weight",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.2.weight:init_std:duration",
+   "param_or_knob": "t_embedder.mlp.2.weight",
+   "coefficient": "init_std",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.2.weight:lr:width",
+   "param_or_knob": "t_embedder.mlp.2.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.2.weight:lr:depth",
+   "param_or_knob": "t_embedder.mlp.2.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.2.weight:lr:batch",
+   "param_or_knob": "t_embedder.mlp.2.weight",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.2.weight:lr:duration",
+   "param_or_knob": "t_embedder.mlp.2.weight",
+   "coefficient": "lr",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.2.weight:eps_init:width",
+   "param_or_knob": "t_embedder.mlp.2.weight",
+   "coefficient": "eps_init",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.2.weight:eps_init:depth",
+   "param_or_knob": "t_embedder.mlp.2.weight",
+   "coefficient": "eps_init",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.2.weight:eps_init:batch",
+   "param_or_knob": "t_embedder.mlp.2.weight",
+   "coefficient": "eps_init",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.2.weight:eps_init:duration",
+   "param_or_knob": "t_embedder.mlp.2.weight",
+   "coefficient": "eps_init",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.2.weight:eps_trained:width",
+   "param_or_knob": "t_embedder.mlp.2.weight",
+   "coefficient": "eps_trained",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.2.weight:eps_trained:depth",
+   "param_or_knob": "t_embedder.mlp.2.weight",
+   "coefficient": "eps_trained",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.2.weight:eps_trained:batch",
+   "param_or_knob": "t_embedder.mlp.2.weight",
+   "coefficient": "eps_trained",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.2.weight:eps_trained:duration",
+   "param_or_knob": "t_embedder.mlp.2.weight",
+   "coefficient": "eps_trained",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.2.weight:wd:width",
+   "param_or_knob": "t_embedder.mlp.2.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.2.weight:wd:depth",
+   "param_or_knob": "t_embedder.mlp.2.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.2.weight:wd:batch",
+   "param_or_knob": "t_embedder.mlp.2.weight",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.2.weight:wd:duration",
+   "param_or_knob": "t_embedder.mlp.2.weight",
+   "coefficient": "wd",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.2.weight:one_minus_beta1:width",
+   "param_or_knob": "t_embedder.mlp.2.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.2.weight:one_minus_beta1:depth",
+   "param_or_knob": "t_embedder.mlp.2.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.2.weight:one_minus_beta1:batch",
+   "param_or_knob": "t_embedder.mlp.2.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.2.weight:one_minus_beta1:duration",
+   "param_or_knob": "t_embedder.mlp.2.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.2.weight:one_minus_beta2:width",
+   "param_or_knob": "t_embedder.mlp.2.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.2.weight:one_minus_beta2:depth",
+   "param_or_knob": "t_embedder.mlp.2.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.2.weight:one_minus_beta2:batch",
+   "param_or_knob": "t_embedder.mlp.2.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.2.weight:one_minus_beta2:duration",
+   "param_or_knob": "t_embedder.mlp.2.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.2.bias:init_std:width",
+   "param_or_knob": "t_embedder.mlp.2.bias",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.2.bias:init_std:depth",
+   "param_or_knob": "t_embedder.mlp.2.bias",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.2.bias:init_std:batch",
+   "param_or_knob": "t_embedder.mlp.2.bias",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.2.bias:init_std:duration",
+   "param_or_knob": "t_embedder.mlp.2.bias",
+   "coefficient": "init_std",
+   "axis": "duration",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.2.bias:lr:width",
+   "param_or_knob": "t_embedder.mlp.2.bias",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.2.bias:lr:depth",
+   "param_or_knob": "t_embedder.mlp.2.bias",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.2.bias:lr:batch",
+   "param_or_knob": "t_embedder.mlp.2.bias",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.2.bias:lr:duration",
+   "param_or_knob": "t_embedder.mlp.2.bias",
+   "coefficient": "lr",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.2.bias:eps_init:width",
+   "param_or_knob": "t_embedder.mlp.2.bias",
+   "coefficient": "eps_init",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.2.bias:eps_init:depth",
+   "param_or_knob": "t_embedder.mlp.2.bias",
+   "coefficient": "eps_init",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.2.bias:eps_init:batch",
+   "param_or_knob": "t_embedder.mlp.2.bias",
+   "coefficient": "eps_init",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.2.bias:eps_init:duration",
+   "param_or_knob": "t_embedder.mlp.2.bias",
+   "coefficient": "eps_init",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.2.bias:eps_trained:width",
+   "param_or_knob": "t_embedder.mlp.2.bias",
+   "coefficient": "eps_trained",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.2.bias:eps_trained:depth",
+   "param_or_knob": "t_embedder.mlp.2.bias",
+   "coefficient": "eps_trained",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.2.bias:eps_trained:batch",
+   "param_or_knob": "t_embedder.mlp.2.bias",
+   "coefficient": "eps_trained",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.2.bias:eps_trained:duration",
+   "param_or_knob": "t_embedder.mlp.2.bias",
+   "coefficient": "eps_trained",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.2.bias:wd:width",
+   "param_or_knob": "t_embedder.mlp.2.bias",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.2.bias:wd:depth",
+   "param_or_knob": "t_embedder.mlp.2.bias",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.2.bias:wd:batch",
+   "param_or_knob": "t_embedder.mlp.2.bias",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.2.bias:wd:duration",
+   "param_or_knob": "t_embedder.mlp.2.bias",
+   "coefficient": "wd",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.2.bias:one_minus_beta1:width",
+   "param_or_knob": "t_embedder.mlp.2.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.2.bias:one_minus_beta1:depth",
+   "param_or_knob": "t_embedder.mlp.2.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.2.bias:one_minus_beta1:batch",
+   "param_or_knob": "t_embedder.mlp.2.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.2.bias:one_minus_beta1:duration",
+   "param_or_knob": "t_embedder.mlp.2.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.2.bias:one_minus_beta2:width",
+   "param_or_knob": "t_embedder.mlp.2.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.2.bias:one_minus_beta2:depth",
+   "param_or_knob": "t_embedder.mlp.2.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.2.bias:one_minus_beta2:batch",
+   "param_or_knob": "t_embedder.mlp.2.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "t_embedder.mlp.2.bias:one_minus_beta2:duration",
+   "param_or_knob": "t_embedder.mlp.2.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "y_embedder.weight:init_std:width",
+   "param_or_knob": "y_embedder.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "y_embedder.weight:init_std:depth",
+   "param_or_knob": "y_embedder.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "y_embedder.weight:init_std:batch",
+   "param_or_knob": "y_embedder.weight",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "y_embedder.weight:init_std:duration",
+   "param_or_knob": "y_embedder.weight",
+   "coefficient": "init_std",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "y_embedder.weight:lr:width",
+   "param_or_knob": "y_embedder.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "y_embedder.weight:lr:depth",
+   "param_or_knob": "y_embedder.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "y_embedder.weight:lr:batch",
+   "param_or_knob": "y_embedder.weight",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "y_embedder.weight:lr:duration",
+   "param_or_knob": "y_embedder.weight",
+   "coefficient": "lr",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "y_embedder.weight:eps_init:width",
+   "param_or_knob": "y_embedder.weight",
+   "coefficient": "eps_init",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "y_embedder.weight:eps_init:depth",
+   "param_or_knob": "y_embedder.weight",
+   "coefficient": "eps_init",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "y_embedder.weight:eps_init:batch",
+   "param_or_knob": "y_embedder.weight",
+   "coefficient": "eps_init",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "y_embedder.weight:eps_init:duration",
+   "param_or_knob": "y_embedder.weight",
+   "coefficient": "eps_init",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "y_embedder.weight:eps_trained:width",
+   "param_or_knob": "y_embedder.weight",
+   "coefficient": "eps_trained",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "y_embedder.weight:eps_trained:depth",
+   "param_or_knob": "y_embedder.weight",
+   "coefficient": "eps_trained",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "y_embedder.weight:eps_trained:batch",
+   "param_or_knob": "y_embedder.weight",
+   "coefficient": "eps_trained",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "y_embedder.weight:eps_trained:duration",
+   "param_or_knob": "y_embedder.weight",
+   "coefficient": "eps_trained",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "y_embedder.weight:wd:width",
+   "param_or_knob": "y_embedder.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "y_embedder.weight:wd:depth",
+   "param_or_knob": "y_embedder.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "y_embedder.weight:wd:batch",
+   "param_or_knob": "y_embedder.weight",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "y_embedder.weight:wd:duration",
+   "param_or_knob": "y_embedder.weight",
+   "coefficient": "wd",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "y_embedder.weight:one_minus_beta1:width",
+   "param_or_knob": "y_embedder.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "y_embedder.weight:one_minus_beta1:depth",
+   "param_or_knob": "y_embedder.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "y_embedder.weight:one_minus_beta1:batch",
+   "param_or_knob": "y_embedder.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "y_embedder.weight:one_minus_beta1:duration",
+   "param_or_knob": "y_embedder.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "y_embedder.weight:one_minus_beta2:width",
+   "param_or_knob": "y_embedder.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "y_embedder.weight:one_minus_beta2:depth",
+   "param_or_knob": "y_embedder.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "y_embedder.weight:one_minus_beta2:batch",
+   "param_or_knob": "y_embedder.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "y_embedder.weight:one_minus_beta2:duration",
+   "param_or_knob": "y_embedder.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.adaLN_modulation.1.weight:init_std:width",
+   "param_or_knob": "blocks.*.adaLN_modulation.1.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.adaLN_modulation.1.weight:init_std:depth",
+   "param_or_knob": "blocks.*.adaLN_modulation.1.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.adaLN_modulation.1.weight:init_std:batch",
+   "param_or_knob": "blocks.*.adaLN_modulation.1.weight",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.adaLN_modulation.1.weight:init_std:duration",
+   "param_or_knob": "blocks.*.adaLN_modulation.1.weight",
+   "coefficient": "init_std",
+   "axis": "duration",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.adaLN_modulation.1.weight:lr:width",
+   "param_or_knob": "blocks.*.adaLN_modulation.1.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.adaLN_modulation.1.weight:lr:depth",
+   "param_or_knob": "blocks.*.adaLN_modulation.1.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.adaLN_modulation.1.weight:lr:batch",
+   "param_or_knob": "blocks.*.adaLN_modulation.1.weight",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.adaLN_modulation.1.weight:lr:duration",
+   "param_or_knob": "blocks.*.adaLN_modulation.1.weight",
+   "coefficient": "lr",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.adaLN_modulation.1.weight:eps_init:width",
+   "param_or_knob": "blocks.*.adaLN_modulation.1.weight",
+   "coefficient": "eps_init",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.adaLN_modulation.1.weight:eps_init:depth",
+   "param_or_knob": "blocks.*.adaLN_modulation.1.weight",
+   "coefficient": "eps_init",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.adaLN_modulation.1.weight:eps_init:batch",
+   "param_or_knob": "blocks.*.adaLN_modulation.1.weight",
+   "coefficient": "eps_init",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.adaLN_modulation.1.weight:eps_init:duration",
+   "param_or_knob": "blocks.*.adaLN_modulation.1.weight",
+   "coefficient": "eps_init",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.adaLN_modulation.1.weight:eps_trained:width",
+   "param_or_knob": "blocks.*.adaLN_modulation.1.weight",
+   "coefficient": "eps_trained",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.adaLN_modulation.1.weight:eps_trained:depth",
+   "param_or_knob": "blocks.*.adaLN_modulation.1.weight",
+   "coefficient": "eps_trained",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.adaLN_modulation.1.weight:eps_trained:batch",
+   "param_or_knob": "blocks.*.adaLN_modulation.1.weight",
+   "coefficient": "eps_trained",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.adaLN_modulation.1.weight:eps_trained:duration",
+   "param_or_knob": "blocks.*.adaLN_modulation.1.weight",
+   "coefficient": "eps_trained",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.adaLN_modulation.1.weight:wd:width",
+   "param_or_knob": "blocks.*.adaLN_modulation.1.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.adaLN_modulation.1.weight:wd:depth",
+   "param_or_knob": "blocks.*.adaLN_modulation.1.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.adaLN_modulation.1.weight:wd:batch",
+   "param_or_knob": "blocks.*.adaLN_modulation.1.weight",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.adaLN_modulation.1.weight:wd:duration",
+   "param_or_knob": "blocks.*.adaLN_modulation.1.weight",
+   "coefficient": "wd",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.adaLN_modulation.1.weight:one_minus_beta1:width",
+   "param_or_knob": "blocks.*.adaLN_modulation.1.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.adaLN_modulation.1.weight:one_minus_beta1:depth",
+   "param_or_knob": "blocks.*.adaLN_modulation.1.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.adaLN_modulation.1.weight:one_minus_beta1:batch",
+   "param_or_knob": "blocks.*.adaLN_modulation.1.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.adaLN_modulation.1.weight:one_minus_beta1:duration",
+   "param_or_knob": "blocks.*.adaLN_modulation.1.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.adaLN_modulation.1.weight:one_minus_beta2:width",
+   "param_or_knob": "blocks.*.adaLN_modulation.1.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.adaLN_modulation.1.weight:one_minus_beta2:depth",
+   "param_or_knob": "blocks.*.adaLN_modulation.1.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.adaLN_modulation.1.weight:one_minus_beta2:batch",
+   "param_or_knob": "blocks.*.adaLN_modulation.1.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.adaLN_modulation.1.weight:one_minus_beta2:duration",
+   "param_or_knob": "blocks.*.adaLN_modulation.1.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.adaLN_modulation.1.bias:init_std:width",
+   "param_or_knob": "blocks.*.adaLN_modulation.1.bias",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.adaLN_modulation.1.bias:init_std:depth",
+   "param_or_knob": "blocks.*.adaLN_modulation.1.bias",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.adaLN_modulation.1.bias:init_std:batch",
+   "param_or_knob": "blocks.*.adaLN_modulation.1.bias",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.adaLN_modulation.1.bias:init_std:duration",
+   "param_or_knob": "blocks.*.adaLN_modulation.1.bias",
+   "coefficient": "init_std",
+   "axis": "duration",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.adaLN_modulation.1.bias:lr:width",
+   "param_or_knob": "blocks.*.adaLN_modulation.1.bias",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.adaLN_modulation.1.bias:lr:depth",
+   "param_or_knob": "blocks.*.adaLN_modulation.1.bias",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.adaLN_modulation.1.bias:lr:batch",
+   "param_or_knob": "blocks.*.adaLN_modulation.1.bias",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.adaLN_modulation.1.bias:lr:duration",
+   "param_or_knob": "blocks.*.adaLN_modulation.1.bias",
+   "coefficient": "lr",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.adaLN_modulation.1.bias:eps_init:width",
+   "param_or_knob": "blocks.*.adaLN_modulation.1.bias",
+   "coefficient": "eps_init",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.adaLN_modulation.1.bias:eps_init:depth",
+   "param_or_knob": "blocks.*.adaLN_modulation.1.bias",
+   "coefficient": "eps_init",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.adaLN_modulation.1.bias:eps_init:batch",
+   "param_or_knob": "blocks.*.adaLN_modulation.1.bias",
+   "coefficient": "eps_init",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.adaLN_modulation.1.bias:eps_init:duration",
+   "param_or_knob": "blocks.*.adaLN_modulation.1.bias",
+   "coefficient": "eps_init",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.adaLN_modulation.1.bias:eps_trained:width",
+   "param_or_knob": "blocks.*.adaLN_modulation.1.bias",
+   "coefficient": "eps_trained",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.adaLN_modulation.1.bias:eps_trained:depth",
+   "param_or_knob": "blocks.*.adaLN_modulation.1.bias",
+   "coefficient": "eps_trained",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.adaLN_modulation.1.bias:eps_trained:batch",
+   "param_or_knob": "blocks.*.adaLN_modulation.1.bias",
+   "coefficient": "eps_trained",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.adaLN_modulation.1.bias:eps_trained:duration",
+   "param_or_knob": "blocks.*.adaLN_modulation.1.bias",
+   "coefficient": "eps_trained",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.adaLN_modulation.1.bias:wd:width",
+   "param_or_knob": "blocks.*.adaLN_modulation.1.bias",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.adaLN_modulation.1.bias:wd:depth",
+   "param_or_knob": "blocks.*.adaLN_modulation.1.bias",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.adaLN_modulation.1.bias:wd:batch",
+   "param_or_knob": "blocks.*.adaLN_modulation.1.bias",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.adaLN_modulation.1.bias:wd:duration",
+   "param_or_knob": "blocks.*.adaLN_modulation.1.bias",
+   "coefficient": "wd",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.adaLN_modulation.1.bias:one_minus_beta1:width",
+   "param_or_knob": "blocks.*.adaLN_modulation.1.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.adaLN_modulation.1.bias:one_minus_beta1:depth",
+   "param_or_knob": "blocks.*.adaLN_modulation.1.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.adaLN_modulation.1.bias:one_minus_beta1:batch",
+   "param_or_knob": "blocks.*.adaLN_modulation.1.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.adaLN_modulation.1.bias:one_minus_beta1:duration",
+   "param_or_knob": "blocks.*.adaLN_modulation.1.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.adaLN_modulation.1.bias:one_minus_beta2:width",
+   "param_or_knob": "blocks.*.adaLN_modulation.1.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.adaLN_modulation.1.bias:one_minus_beta2:depth",
+   "param_or_knob": "blocks.*.adaLN_modulation.1.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.adaLN_modulation.1.bias:one_minus_beta2:batch",
+   "param_or_knob": "blocks.*.adaLN_modulation.1.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.adaLN_modulation.1.bias:one_minus_beta2:duration",
+   "param_or_knob": "blocks.*.adaLN_modulation.1.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.in_proj_weight:init_std:width",
+   "param_or_knob": "blocks.*.attn.mha.in_proj_weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "-3/4",
+   "blind": "-3/4",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.in_proj_weight:init_std:depth",
+   "param_or_knob": "blocks.*.attn.mha.in_proj_weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.in_proj_weight:init_std:batch",
+   "param_or_knob": "blocks.*.attn.mha.in_proj_weight",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.in_proj_weight:init_std:duration",
+   "param_or_knob": "blocks.*.attn.mha.in_proj_weight",
+   "coefficient": "init_std",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.in_proj_weight:lr:width",
+   "param_or_knob": "blocks.*.attn.mha.in_proj_weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "-5/4",
+   "blind": "-5/4",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.in_proj_weight:lr:depth",
+   "param_or_knob": "blocks.*.attn.mha.in_proj_weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.in_proj_weight:lr:batch",
+   "param_or_knob": "blocks.*.attn.mha.in_proj_weight",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.in_proj_weight:lr:duration",
+   "param_or_knob": "blocks.*.attn.mha.in_proj_weight",
+   "coefficient": "lr",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.in_proj_weight:eps_init:width",
+   "param_or_knob": "blocks.*.attn.mha.in_proj_weight",
+   "coefficient": "eps_init",
+   "axis": "width",
+   "engine": "-3/4",
+   "blind": "-3/4",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.in_proj_weight:eps_init:depth",
+   "param_or_knob": "blocks.*.attn.mha.in_proj_weight",
+   "coefficient": "eps_init",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.in_proj_weight:eps_init:batch",
+   "param_or_knob": "blocks.*.attn.mha.in_proj_weight",
+   "coefficient": "eps_init",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.in_proj_weight:eps_init:duration",
+   "param_or_knob": "blocks.*.attn.mha.in_proj_weight",
+   "coefficient": "eps_init",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.in_proj_weight:eps_trained:width",
+   "param_or_knob": "blocks.*.attn.mha.in_proj_weight",
+   "coefficient": "eps_trained",
+   "axis": "width",
+   "engine": "-3/4",
+   "blind": "-3/4",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.in_proj_weight:eps_trained:depth",
+   "param_or_knob": "blocks.*.attn.mha.in_proj_weight",
+   "coefficient": "eps_trained",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.in_proj_weight:eps_trained:batch",
+   "param_or_knob": "blocks.*.attn.mha.in_proj_weight",
+   "coefficient": "eps_trained",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.in_proj_weight:eps_trained:duration",
+   "param_or_knob": "blocks.*.attn.mha.in_proj_weight",
+   "coefficient": "eps_trained",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.in_proj_weight:wd:width",
+   "param_or_knob": "blocks.*.attn.mha.in_proj_weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "5/4",
+   "blind": "5/4",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.in_proj_weight:wd:depth",
+   "param_or_knob": "blocks.*.attn.mha.in_proj_weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.in_proj_weight:wd:batch",
+   "param_or_knob": "blocks.*.attn.mha.in_proj_weight",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.in_proj_weight:wd:duration",
+   "param_or_knob": "blocks.*.attn.mha.in_proj_weight",
+   "coefficient": "wd",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.in_proj_weight:one_minus_beta1:width",
+   "param_or_knob": "blocks.*.attn.mha.in_proj_weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.in_proj_weight:one_minus_beta1:depth",
+   "param_or_knob": "blocks.*.attn.mha.in_proj_weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.in_proj_weight:one_minus_beta1:batch",
+   "param_or_knob": "blocks.*.attn.mha.in_proj_weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.in_proj_weight:one_minus_beta1:duration",
+   "param_or_knob": "blocks.*.attn.mha.in_proj_weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.in_proj_weight:one_minus_beta2:width",
+   "param_or_knob": "blocks.*.attn.mha.in_proj_weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.in_proj_weight:one_minus_beta2:depth",
+   "param_or_knob": "blocks.*.attn.mha.in_proj_weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.in_proj_weight:one_minus_beta2:batch",
+   "param_or_knob": "blocks.*.attn.mha.in_proj_weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.in_proj_weight:one_minus_beta2:duration",
+   "param_or_knob": "blocks.*.attn.mha.in_proj_weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.in_proj_bias:init_std:width",
+   "param_or_knob": "blocks.*.attn.mha.in_proj_bias",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.in_proj_bias:init_std:depth",
+   "param_or_knob": "blocks.*.attn.mha.in_proj_bias",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.in_proj_bias:init_std:batch",
+   "param_or_knob": "blocks.*.attn.mha.in_proj_bias",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.in_proj_bias:init_std:duration",
+   "param_or_knob": "blocks.*.attn.mha.in_proj_bias",
+   "coefficient": "init_std",
+   "axis": "duration",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.in_proj_bias:lr:width",
+   "param_or_knob": "blocks.*.attn.mha.in_proj_bias",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "-1/4",
+   "blind": "-1/4",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.in_proj_bias:lr:depth",
+   "param_or_knob": "blocks.*.attn.mha.in_proj_bias",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.in_proj_bias:lr:batch",
+   "param_or_knob": "blocks.*.attn.mha.in_proj_bias",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.in_proj_bias:lr:duration",
+   "param_or_knob": "blocks.*.attn.mha.in_proj_bias",
+   "coefficient": "lr",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.in_proj_bias:eps_init:width",
+   "param_or_knob": "blocks.*.attn.mha.in_proj_bias",
+   "coefficient": "eps_init",
+   "axis": "width",
+   "engine": "-3/4",
+   "blind": "-3/4",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.in_proj_bias:eps_init:depth",
+   "param_or_knob": "blocks.*.attn.mha.in_proj_bias",
+   "coefficient": "eps_init",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.in_proj_bias:eps_init:batch",
+   "param_or_knob": "blocks.*.attn.mha.in_proj_bias",
+   "coefficient": "eps_init",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.in_proj_bias:eps_init:duration",
+   "param_or_knob": "blocks.*.attn.mha.in_proj_bias",
+   "coefficient": "eps_init",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.in_proj_bias:eps_trained:width",
+   "param_or_knob": "blocks.*.attn.mha.in_proj_bias",
+   "coefficient": "eps_trained",
+   "axis": "width",
+   "engine": "-3/4",
+   "blind": "-3/4",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.in_proj_bias:eps_trained:depth",
+   "param_or_knob": "blocks.*.attn.mha.in_proj_bias",
+   "coefficient": "eps_trained",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.in_proj_bias:eps_trained:batch",
+   "param_or_knob": "blocks.*.attn.mha.in_proj_bias",
+   "coefficient": "eps_trained",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.in_proj_bias:eps_trained:duration",
+   "param_or_knob": "blocks.*.attn.mha.in_proj_bias",
+   "coefficient": "eps_trained",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.in_proj_bias:wd:width",
+   "param_or_knob": "blocks.*.attn.mha.in_proj_bias",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "1/4",
+   "blind": "1/4",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.in_proj_bias:wd:depth",
+   "param_or_knob": "blocks.*.attn.mha.in_proj_bias",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.in_proj_bias:wd:batch",
+   "param_or_knob": "blocks.*.attn.mha.in_proj_bias",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.in_proj_bias:wd:duration",
+   "param_or_knob": "blocks.*.attn.mha.in_proj_bias",
+   "coefficient": "wd",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.in_proj_bias:one_minus_beta1:width",
+   "param_or_knob": "blocks.*.attn.mha.in_proj_bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.in_proj_bias:one_minus_beta1:depth",
+   "param_or_knob": "blocks.*.attn.mha.in_proj_bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.in_proj_bias:one_minus_beta1:batch",
+   "param_or_knob": "blocks.*.attn.mha.in_proj_bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.in_proj_bias:one_minus_beta1:duration",
+   "param_or_knob": "blocks.*.attn.mha.in_proj_bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.in_proj_bias:one_minus_beta2:width",
+   "param_or_knob": "blocks.*.attn.mha.in_proj_bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.in_proj_bias:one_minus_beta2:depth",
+   "param_or_knob": "blocks.*.attn.mha.in_proj_bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.in_proj_bias:one_minus_beta2:batch",
+   "param_or_knob": "blocks.*.attn.mha.in_proj_bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.in_proj_bias:one_minus_beta2:duration",
+   "param_or_knob": "blocks.*.attn.mha.in_proj_bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.out_proj.weight:init_std:width",
+   "param_or_knob": "blocks.*.attn.mha.out_proj.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "-1/4",
+   "blind": "-1/4",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.out_proj.weight:init_std:depth",
+   "param_or_knob": "blocks.*.attn.mha.out_proj.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.out_proj.weight:init_std:batch",
+   "param_or_knob": "blocks.*.attn.mha.out_proj.weight",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.out_proj.weight:init_std:duration",
+   "param_or_knob": "blocks.*.attn.mha.out_proj.weight",
+   "coefficient": "init_std",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.out_proj.weight:lr:width",
+   "param_or_knob": "blocks.*.attn.mha.out_proj.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "-3/4",
+   "blind": "-3/4",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.out_proj.weight:lr:depth",
+   "param_or_knob": "blocks.*.attn.mha.out_proj.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.out_proj.weight:lr:batch",
+   "param_or_knob": "blocks.*.attn.mha.out_proj.weight",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.out_proj.weight:lr:duration",
+   "param_or_knob": "blocks.*.attn.mha.out_proj.weight",
+   "coefficient": "lr",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.out_proj.weight:eps_init:width",
+   "param_or_knob": "blocks.*.attn.mha.out_proj.weight",
+   "coefficient": "eps_init",
+   "axis": "width",
+   "engine": "-5/4",
+   "blind": "-5/4",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.out_proj.weight:eps_init:depth",
+   "param_or_knob": "blocks.*.attn.mha.out_proj.weight",
+   "coefficient": "eps_init",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.out_proj.weight:eps_init:batch",
+   "param_or_knob": "blocks.*.attn.mha.out_proj.weight",
+   "coefficient": "eps_init",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.out_proj.weight:eps_init:duration",
+   "param_or_knob": "blocks.*.attn.mha.out_proj.weight",
+   "coefficient": "eps_init",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.out_proj.weight:eps_trained:width",
+   "param_or_knob": "blocks.*.attn.mha.out_proj.weight",
+   "coefficient": "eps_trained",
+   "axis": "width",
+   "engine": "-5/4",
+   "blind": "-5/4",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.out_proj.weight:eps_trained:depth",
+   "param_or_knob": "blocks.*.attn.mha.out_proj.weight",
+   "coefficient": "eps_trained",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.out_proj.weight:eps_trained:batch",
+   "param_or_knob": "blocks.*.attn.mha.out_proj.weight",
+   "coefficient": "eps_trained",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.out_proj.weight:eps_trained:duration",
+   "param_or_knob": "blocks.*.attn.mha.out_proj.weight",
+   "coefficient": "eps_trained",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.out_proj.weight:wd:width",
+   "param_or_knob": "blocks.*.attn.mha.out_proj.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "3/4",
+   "blind": "3/4",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.out_proj.weight:wd:depth",
+   "param_or_knob": "blocks.*.attn.mha.out_proj.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.out_proj.weight:wd:batch",
+   "param_or_knob": "blocks.*.attn.mha.out_proj.weight",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.out_proj.weight:wd:duration",
+   "param_or_knob": "blocks.*.attn.mha.out_proj.weight",
+   "coefficient": "wd",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.out_proj.weight:one_minus_beta1:width",
+   "param_or_knob": "blocks.*.attn.mha.out_proj.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.out_proj.weight:one_minus_beta1:depth",
+   "param_or_knob": "blocks.*.attn.mha.out_proj.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.out_proj.weight:one_minus_beta1:batch",
+   "param_or_knob": "blocks.*.attn.mha.out_proj.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.out_proj.weight:one_minus_beta1:duration",
+   "param_or_knob": "blocks.*.attn.mha.out_proj.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.out_proj.weight:one_minus_beta2:width",
+   "param_or_knob": "blocks.*.attn.mha.out_proj.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.out_proj.weight:one_minus_beta2:depth",
+   "param_or_knob": "blocks.*.attn.mha.out_proj.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.out_proj.weight:one_minus_beta2:batch",
+   "param_or_knob": "blocks.*.attn.mha.out_proj.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.out_proj.weight:one_minus_beta2:duration",
+   "param_or_knob": "blocks.*.attn.mha.out_proj.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.out_proj.bias:init_std:width",
+   "param_or_knob": "blocks.*.attn.mha.out_proj.bias",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.out_proj.bias:init_std:depth",
+   "param_or_knob": "blocks.*.attn.mha.out_proj.bias",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.out_proj.bias:init_std:batch",
+   "param_or_knob": "blocks.*.attn.mha.out_proj.bias",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.out_proj.bias:init_std:duration",
+   "param_or_knob": "blocks.*.attn.mha.out_proj.bias",
+   "coefficient": "init_std",
+   "axis": "duration",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.out_proj.bias:lr:width",
+   "param_or_knob": "blocks.*.attn.mha.out_proj.bias",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.out_proj.bias:lr:depth",
+   "param_or_knob": "blocks.*.attn.mha.out_proj.bias",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.out_proj.bias:lr:batch",
+   "param_or_knob": "blocks.*.attn.mha.out_proj.bias",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.out_proj.bias:lr:duration",
+   "param_or_knob": "blocks.*.attn.mha.out_proj.bias",
+   "coefficient": "lr",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.out_proj.bias:eps_init:width",
+   "param_or_knob": "blocks.*.attn.mha.out_proj.bias",
+   "coefficient": "eps_init",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.out_proj.bias:eps_init:depth",
+   "param_or_knob": "blocks.*.attn.mha.out_proj.bias",
+   "coefficient": "eps_init",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.out_proj.bias:eps_init:batch",
+   "param_or_knob": "blocks.*.attn.mha.out_proj.bias",
+   "coefficient": "eps_init",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.out_proj.bias:eps_init:duration",
+   "param_or_knob": "blocks.*.attn.mha.out_proj.bias",
+   "coefficient": "eps_init",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.out_proj.bias:eps_trained:width",
+   "param_or_knob": "blocks.*.attn.mha.out_proj.bias",
+   "coefficient": "eps_trained",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.out_proj.bias:eps_trained:depth",
+   "param_or_knob": "blocks.*.attn.mha.out_proj.bias",
+   "coefficient": "eps_trained",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.out_proj.bias:eps_trained:batch",
+   "param_or_knob": "blocks.*.attn.mha.out_proj.bias",
+   "coefficient": "eps_trained",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.out_proj.bias:eps_trained:duration",
+   "param_or_knob": "blocks.*.attn.mha.out_proj.bias",
+   "coefficient": "eps_trained",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.out_proj.bias:wd:width",
+   "param_or_knob": "blocks.*.attn.mha.out_proj.bias",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.out_proj.bias:wd:depth",
+   "param_or_knob": "blocks.*.attn.mha.out_proj.bias",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.out_proj.bias:wd:batch",
+   "param_or_knob": "blocks.*.attn.mha.out_proj.bias",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.out_proj.bias:wd:duration",
+   "param_or_knob": "blocks.*.attn.mha.out_proj.bias",
+   "coefficient": "wd",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.out_proj.bias:one_minus_beta1:width",
+   "param_or_knob": "blocks.*.attn.mha.out_proj.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.out_proj.bias:one_minus_beta1:depth",
+   "param_or_knob": "blocks.*.attn.mha.out_proj.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.out_proj.bias:one_minus_beta1:batch",
+   "param_or_knob": "blocks.*.attn.mha.out_proj.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.out_proj.bias:one_minus_beta1:duration",
+   "param_or_knob": "blocks.*.attn.mha.out_proj.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.out_proj.bias:one_minus_beta2:width",
+   "param_or_knob": "blocks.*.attn.mha.out_proj.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.out_proj.bias:one_minus_beta2:depth",
+   "param_or_knob": "blocks.*.attn.mha.out_proj.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.out_proj.bias:one_minus_beta2:batch",
+   "param_or_knob": "blocks.*.attn.mha.out_proj.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.attn.mha.out_proj.bias:one_minus_beta2:duration",
+   "param_or_knob": "blocks.*.attn.mha.out_proj.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.weight:init_std:width",
+   "param_or_knob": "blocks.*.mlp.fc1.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.weight:init_std:depth",
+   "param_or_knob": "blocks.*.mlp.fc1.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.weight:init_std:batch",
+   "param_or_knob": "blocks.*.mlp.fc1.weight",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.weight:init_std:duration",
+   "param_or_knob": "blocks.*.mlp.fc1.weight",
+   "coefficient": "init_std",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.weight:lr:width",
+   "param_or_knob": "blocks.*.mlp.fc1.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.weight:lr:depth",
+   "param_or_knob": "blocks.*.mlp.fc1.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.weight:lr:batch",
+   "param_or_knob": "blocks.*.mlp.fc1.weight",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.weight:lr:duration",
+   "param_or_knob": "blocks.*.mlp.fc1.weight",
+   "coefficient": "lr",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.weight:eps_init:width",
+   "param_or_knob": "blocks.*.mlp.fc1.weight",
+   "coefficient": "eps_init",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.weight:eps_init:depth",
+   "param_or_knob": "blocks.*.mlp.fc1.weight",
+   "coefficient": "eps_init",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.weight:eps_init:batch",
+   "param_or_knob": "blocks.*.mlp.fc1.weight",
+   "coefficient": "eps_init",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.weight:eps_init:duration",
+   "param_or_knob": "blocks.*.mlp.fc1.weight",
+   "coefficient": "eps_init",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.weight:eps_trained:width",
+   "param_or_knob": "blocks.*.mlp.fc1.weight",
+   "coefficient": "eps_trained",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.weight:eps_trained:depth",
+   "param_or_knob": "blocks.*.mlp.fc1.weight",
+   "coefficient": "eps_trained",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.weight:eps_trained:batch",
+   "param_or_knob": "blocks.*.mlp.fc1.weight",
+   "coefficient": "eps_trained",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.weight:eps_trained:duration",
+   "param_or_knob": "blocks.*.mlp.fc1.weight",
+   "coefficient": "eps_trained",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.weight:wd:width",
+   "param_or_knob": "blocks.*.mlp.fc1.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.weight:wd:depth",
+   "param_or_knob": "blocks.*.mlp.fc1.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.weight:wd:batch",
+   "param_or_knob": "blocks.*.mlp.fc1.weight",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.weight:wd:duration",
+   "param_or_knob": "blocks.*.mlp.fc1.weight",
+   "coefficient": "wd",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.weight:one_minus_beta1:width",
+   "param_or_knob": "blocks.*.mlp.fc1.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.weight:one_minus_beta1:depth",
+   "param_or_knob": "blocks.*.mlp.fc1.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.weight:one_minus_beta1:batch",
+   "param_or_knob": "blocks.*.mlp.fc1.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.weight:one_minus_beta1:duration",
+   "param_or_knob": "blocks.*.mlp.fc1.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.weight:one_minus_beta2:width",
+   "param_or_knob": "blocks.*.mlp.fc1.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.weight:one_minus_beta2:depth",
+   "param_or_knob": "blocks.*.mlp.fc1.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.weight:one_minus_beta2:batch",
+   "param_or_knob": "blocks.*.mlp.fc1.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.weight:one_minus_beta2:duration",
+   "param_or_knob": "blocks.*.mlp.fc1.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.bias:init_std:width",
+   "param_or_knob": "blocks.*.mlp.fc1.bias",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.bias:init_std:depth",
+   "param_or_knob": "blocks.*.mlp.fc1.bias",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.bias:init_std:batch",
+   "param_or_knob": "blocks.*.mlp.fc1.bias",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.bias:init_std:duration",
+   "param_or_knob": "blocks.*.mlp.fc1.bias",
+   "coefficient": "init_std",
+   "axis": "duration",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.bias:lr:width",
+   "param_or_knob": "blocks.*.mlp.fc1.bias",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.bias:lr:depth",
+   "param_or_knob": "blocks.*.mlp.fc1.bias",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.bias:lr:batch",
+   "param_or_knob": "blocks.*.mlp.fc1.bias",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.bias:lr:duration",
+   "param_or_knob": "blocks.*.mlp.fc1.bias",
+   "coefficient": "lr",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.bias:eps_init:width",
+   "param_or_knob": "blocks.*.mlp.fc1.bias",
+   "coefficient": "eps_init",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.bias:eps_init:depth",
+   "param_or_knob": "blocks.*.mlp.fc1.bias",
+   "coefficient": "eps_init",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.bias:eps_init:batch",
+   "param_or_knob": "blocks.*.mlp.fc1.bias",
+   "coefficient": "eps_init",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.bias:eps_init:duration",
+   "param_or_knob": "blocks.*.mlp.fc1.bias",
+   "coefficient": "eps_init",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.bias:eps_trained:width",
+   "param_or_knob": "blocks.*.mlp.fc1.bias",
+   "coefficient": "eps_trained",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.bias:eps_trained:depth",
+   "param_or_knob": "blocks.*.mlp.fc1.bias",
+   "coefficient": "eps_trained",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.bias:eps_trained:batch",
+   "param_or_knob": "blocks.*.mlp.fc1.bias",
+   "coefficient": "eps_trained",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.bias:eps_trained:duration",
+   "param_or_knob": "blocks.*.mlp.fc1.bias",
+   "coefficient": "eps_trained",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.bias:wd:width",
+   "param_or_knob": "blocks.*.mlp.fc1.bias",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.bias:wd:depth",
+   "param_or_knob": "blocks.*.mlp.fc1.bias",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.bias:wd:batch",
+   "param_or_knob": "blocks.*.mlp.fc1.bias",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.bias:wd:duration",
+   "param_or_knob": "blocks.*.mlp.fc1.bias",
+   "coefficient": "wd",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.bias:one_minus_beta1:width",
+   "param_or_knob": "blocks.*.mlp.fc1.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.bias:one_minus_beta1:depth",
+   "param_or_knob": "blocks.*.mlp.fc1.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.bias:one_minus_beta1:batch",
+   "param_or_knob": "blocks.*.mlp.fc1.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.bias:one_minus_beta1:duration",
+   "param_or_knob": "blocks.*.mlp.fc1.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.bias:one_minus_beta2:width",
+   "param_or_knob": "blocks.*.mlp.fc1.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.bias:one_minus_beta2:depth",
+   "param_or_knob": "blocks.*.mlp.fc1.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.bias:one_minus_beta2:batch",
+   "param_or_knob": "blocks.*.mlp.fc1.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc1.bias:one_minus_beta2:duration",
+   "param_or_knob": "blocks.*.mlp.fc1.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.weight:init_std:width",
+   "param_or_knob": "blocks.*.mlp.fc2.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.weight:init_std:depth",
+   "param_or_knob": "blocks.*.mlp.fc2.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.weight:init_std:batch",
+   "param_or_knob": "blocks.*.mlp.fc2.weight",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.weight:init_std:duration",
+   "param_or_knob": "blocks.*.mlp.fc2.weight",
+   "coefficient": "init_std",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.weight:lr:width",
+   "param_or_knob": "blocks.*.mlp.fc2.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.weight:lr:depth",
+   "param_or_knob": "blocks.*.mlp.fc2.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.weight:lr:batch",
+   "param_or_knob": "blocks.*.mlp.fc2.weight",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.weight:lr:duration",
+   "param_or_knob": "blocks.*.mlp.fc2.weight",
+   "coefficient": "lr",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.weight:eps_init:width",
+   "param_or_knob": "blocks.*.mlp.fc2.weight",
+   "coefficient": "eps_init",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.weight:eps_init:depth",
+   "param_or_knob": "blocks.*.mlp.fc2.weight",
+   "coefficient": "eps_init",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.weight:eps_init:batch",
+   "param_or_knob": "blocks.*.mlp.fc2.weight",
+   "coefficient": "eps_init",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.weight:eps_init:duration",
+   "param_or_knob": "blocks.*.mlp.fc2.weight",
+   "coefficient": "eps_init",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.weight:eps_trained:width",
+   "param_or_knob": "blocks.*.mlp.fc2.weight",
+   "coefficient": "eps_trained",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.weight:eps_trained:depth",
+   "param_or_knob": "blocks.*.mlp.fc2.weight",
+   "coefficient": "eps_trained",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.weight:eps_trained:batch",
+   "param_or_knob": "blocks.*.mlp.fc2.weight",
+   "coefficient": "eps_trained",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.weight:eps_trained:duration",
+   "param_or_knob": "blocks.*.mlp.fc2.weight",
+   "coefficient": "eps_trained",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.weight:wd:width",
+   "param_or_knob": "blocks.*.mlp.fc2.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.weight:wd:depth",
+   "param_or_knob": "blocks.*.mlp.fc2.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.weight:wd:batch",
+   "param_or_knob": "blocks.*.mlp.fc2.weight",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.weight:wd:duration",
+   "param_or_knob": "blocks.*.mlp.fc2.weight",
+   "coefficient": "wd",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.weight:one_minus_beta1:width",
+   "param_or_knob": "blocks.*.mlp.fc2.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.weight:one_minus_beta1:depth",
+   "param_or_knob": "blocks.*.mlp.fc2.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.weight:one_minus_beta1:batch",
+   "param_or_knob": "blocks.*.mlp.fc2.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.weight:one_minus_beta1:duration",
+   "param_or_knob": "blocks.*.mlp.fc2.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.weight:one_minus_beta2:width",
+   "param_or_knob": "blocks.*.mlp.fc2.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.weight:one_minus_beta2:depth",
+   "param_or_knob": "blocks.*.mlp.fc2.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.weight:one_minus_beta2:batch",
+   "param_or_knob": "blocks.*.mlp.fc2.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.weight:one_minus_beta2:duration",
+   "param_or_knob": "blocks.*.mlp.fc2.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.bias:init_std:width",
+   "param_or_knob": "blocks.*.mlp.fc2.bias",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.bias:init_std:depth",
+   "param_or_knob": "blocks.*.mlp.fc2.bias",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.bias:init_std:batch",
+   "param_or_knob": "blocks.*.mlp.fc2.bias",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.bias:init_std:duration",
+   "param_or_knob": "blocks.*.mlp.fc2.bias",
+   "coefficient": "init_std",
+   "axis": "duration",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.bias:lr:width",
+   "param_or_knob": "blocks.*.mlp.fc2.bias",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.bias:lr:depth",
+   "param_or_knob": "blocks.*.mlp.fc2.bias",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.bias:lr:batch",
+   "param_or_knob": "blocks.*.mlp.fc2.bias",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.bias:lr:duration",
+   "param_or_knob": "blocks.*.mlp.fc2.bias",
+   "coefficient": "lr",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.bias:eps_init:width",
+   "param_or_knob": "blocks.*.mlp.fc2.bias",
+   "coefficient": "eps_init",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.bias:eps_init:depth",
+   "param_or_knob": "blocks.*.mlp.fc2.bias",
+   "coefficient": "eps_init",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.bias:eps_init:batch",
+   "param_or_knob": "blocks.*.mlp.fc2.bias",
+   "coefficient": "eps_init",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.bias:eps_init:duration",
+   "param_or_knob": "blocks.*.mlp.fc2.bias",
+   "coefficient": "eps_init",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.bias:eps_trained:width",
+   "param_or_knob": "blocks.*.mlp.fc2.bias",
+   "coefficient": "eps_trained",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.bias:eps_trained:depth",
+   "param_or_knob": "blocks.*.mlp.fc2.bias",
+   "coefficient": "eps_trained",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.bias:eps_trained:batch",
+   "param_or_knob": "blocks.*.mlp.fc2.bias",
+   "coefficient": "eps_trained",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.bias:eps_trained:duration",
+   "param_or_knob": "blocks.*.mlp.fc2.bias",
+   "coefficient": "eps_trained",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.bias:wd:width",
+   "param_or_knob": "blocks.*.mlp.fc2.bias",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.bias:wd:depth",
+   "param_or_knob": "blocks.*.mlp.fc2.bias",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.bias:wd:batch",
+   "param_or_knob": "blocks.*.mlp.fc2.bias",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.bias:wd:duration",
+   "param_or_knob": "blocks.*.mlp.fc2.bias",
+   "coefficient": "wd",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.bias:one_minus_beta1:width",
+   "param_or_knob": "blocks.*.mlp.fc2.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.bias:one_minus_beta1:depth",
+   "param_or_knob": "blocks.*.mlp.fc2.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.bias:one_minus_beta1:batch",
+   "param_or_knob": "blocks.*.mlp.fc2.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.bias:one_minus_beta1:duration",
+   "param_or_knob": "blocks.*.mlp.fc2.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.bias:one_minus_beta2:width",
+   "param_or_knob": "blocks.*.mlp.fc2.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.bias:one_minus_beta2:depth",
+   "param_or_knob": "blocks.*.mlp.fc2.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.bias:one_minus_beta2:batch",
+   "param_or_knob": "blocks.*.mlp.fc2.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "blocks.*.mlp.fc2.bias:one_minus_beta2:duration",
+   "param_or_knob": "blocks.*.mlp.fc2.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.adaLN_modulation.1.weight:init_std:width",
+   "param_or_knob": "final_layer.adaLN_modulation.1.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.adaLN_modulation.1.weight:init_std:depth",
+   "param_or_knob": "final_layer.adaLN_modulation.1.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.adaLN_modulation.1.weight:init_std:batch",
+   "param_or_knob": "final_layer.adaLN_modulation.1.weight",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.adaLN_modulation.1.weight:init_std:duration",
+   "param_or_knob": "final_layer.adaLN_modulation.1.weight",
+   "coefficient": "init_std",
+   "axis": "duration",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.adaLN_modulation.1.weight:lr:width",
+   "param_or_knob": "final_layer.adaLN_modulation.1.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.adaLN_modulation.1.weight:lr:depth",
+   "param_or_knob": "final_layer.adaLN_modulation.1.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.adaLN_modulation.1.weight:lr:batch",
+   "param_or_knob": "final_layer.adaLN_modulation.1.weight",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.adaLN_modulation.1.weight:lr:duration",
+   "param_or_knob": "final_layer.adaLN_modulation.1.weight",
+   "coefficient": "lr",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.adaLN_modulation.1.weight:eps_init:width",
+   "param_or_knob": "final_layer.adaLN_modulation.1.weight",
+   "coefficient": "eps_init",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.adaLN_modulation.1.weight:eps_init:depth",
+   "param_or_knob": "final_layer.adaLN_modulation.1.weight",
+   "coefficient": "eps_init",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.adaLN_modulation.1.weight:eps_init:batch",
+   "param_or_knob": "final_layer.adaLN_modulation.1.weight",
+   "coefficient": "eps_init",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.adaLN_modulation.1.weight:eps_init:duration",
+   "param_or_knob": "final_layer.adaLN_modulation.1.weight",
+   "coefficient": "eps_init",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.adaLN_modulation.1.weight:eps_trained:width",
+   "param_or_knob": "final_layer.adaLN_modulation.1.weight",
+   "coefficient": "eps_trained",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.adaLN_modulation.1.weight:eps_trained:depth",
+   "param_or_knob": "final_layer.adaLN_modulation.1.weight",
+   "coefficient": "eps_trained",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.adaLN_modulation.1.weight:eps_trained:batch",
+   "param_or_knob": "final_layer.adaLN_modulation.1.weight",
+   "coefficient": "eps_trained",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.adaLN_modulation.1.weight:eps_trained:duration",
+   "param_or_knob": "final_layer.adaLN_modulation.1.weight",
+   "coefficient": "eps_trained",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.adaLN_modulation.1.weight:wd:width",
+   "param_or_knob": "final_layer.adaLN_modulation.1.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.adaLN_modulation.1.weight:wd:depth",
+   "param_or_knob": "final_layer.adaLN_modulation.1.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.adaLN_modulation.1.weight:wd:batch",
+   "param_or_knob": "final_layer.adaLN_modulation.1.weight",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.adaLN_modulation.1.weight:wd:duration",
+   "param_or_knob": "final_layer.adaLN_modulation.1.weight",
+   "coefficient": "wd",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.adaLN_modulation.1.weight:one_minus_beta1:width",
+   "param_or_knob": "final_layer.adaLN_modulation.1.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.adaLN_modulation.1.weight:one_minus_beta1:depth",
+   "param_or_knob": "final_layer.adaLN_modulation.1.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.adaLN_modulation.1.weight:one_minus_beta1:batch",
+   "param_or_knob": "final_layer.adaLN_modulation.1.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.adaLN_modulation.1.weight:one_minus_beta1:duration",
+   "param_or_knob": "final_layer.adaLN_modulation.1.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.adaLN_modulation.1.weight:one_minus_beta2:width",
+   "param_or_knob": "final_layer.adaLN_modulation.1.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.adaLN_modulation.1.weight:one_minus_beta2:depth",
+   "param_or_knob": "final_layer.adaLN_modulation.1.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.adaLN_modulation.1.weight:one_minus_beta2:batch",
+   "param_or_knob": "final_layer.adaLN_modulation.1.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.adaLN_modulation.1.weight:one_minus_beta2:duration",
+   "param_or_knob": "final_layer.adaLN_modulation.1.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.adaLN_modulation.1.bias:init_std:width",
+   "param_or_knob": "final_layer.adaLN_modulation.1.bias",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.adaLN_modulation.1.bias:init_std:depth",
+   "param_or_knob": "final_layer.adaLN_modulation.1.bias",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.adaLN_modulation.1.bias:init_std:batch",
+   "param_or_knob": "final_layer.adaLN_modulation.1.bias",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.adaLN_modulation.1.bias:init_std:duration",
+   "param_or_knob": "final_layer.adaLN_modulation.1.bias",
+   "coefficient": "init_std",
+   "axis": "duration",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.adaLN_modulation.1.bias:lr:width",
+   "param_or_knob": "final_layer.adaLN_modulation.1.bias",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.adaLN_modulation.1.bias:lr:depth",
+   "param_or_knob": "final_layer.adaLN_modulation.1.bias",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.adaLN_modulation.1.bias:lr:batch",
+   "param_or_knob": "final_layer.adaLN_modulation.1.bias",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.adaLN_modulation.1.bias:lr:duration",
+   "param_or_knob": "final_layer.adaLN_modulation.1.bias",
+   "coefficient": "lr",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.adaLN_modulation.1.bias:eps_init:width",
+   "param_or_knob": "final_layer.adaLN_modulation.1.bias",
+   "coefficient": "eps_init",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.adaLN_modulation.1.bias:eps_init:depth",
+   "param_or_knob": "final_layer.adaLN_modulation.1.bias",
+   "coefficient": "eps_init",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.adaLN_modulation.1.bias:eps_init:batch",
+   "param_or_knob": "final_layer.adaLN_modulation.1.bias",
+   "coefficient": "eps_init",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.adaLN_modulation.1.bias:eps_init:duration",
+   "param_or_knob": "final_layer.adaLN_modulation.1.bias",
+   "coefficient": "eps_init",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.adaLN_modulation.1.bias:eps_trained:width",
+   "param_or_knob": "final_layer.adaLN_modulation.1.bias",
+   "coefficient": "eps_trained",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.adaLN_modulation.1.bias:eps_trained:depth",
+   "param_or_knob": "final_layer.adaLN_modulation.1.bias",
+   "coefficient": "eps_trained",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.adaLN_modulation.1.bias:eps_trained:batch",
+   "param_or_knob": "final_layer.adaLN_modulation.1.bias",
+   "coefficient": "eps_trained",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.adaLN_modulation.1.bias:eps_trained:duration",
+   "param_or_knob": "final_layer.adaLN_modulation.1.bias",
+   "coefficient": "eps_trained",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.adaLN_modulation.1.bias:wd:width",
+   "param_or_knob": "final_layer.adaLN_modulation.1.bias",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.adaLN_modulation.1.bias:wd:depth",
+   "param_or_knob": "final_layer.adaLN_modulation.1.bias",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.adaLN_modulation.1.bias:wd:batch",
+   "param_or_knob": "final_layer.adaLN_modulation.1.bias",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.adaLN_modulation.1.bias:wd:duration",
+   "param_or_knob": "final_layer.adaLN_modulation.1.bias",
+   "coefficient": "wd",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.adaLN_modulation.1.bias:one_minus_beta1:width",
+   "param_or_knob": "final_layer.adaLN_modulation.1.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.adaLN_modulation.1.bias:one_minus_beta1:depth",
+   "param_or_knob": "final_layer.adaLN_modulation.1.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.adaLN_modulation.1.bias:one_minus_beta1:batch",
+   "param_or_knob": "final_layer.adaLN_modulation.1.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.adaLN_modulation.1.bias:one_minus_beta1:duration",
+   "param_or_knob": "final_layer.adaLN_modulation.1.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.adaLN_modulation.1.bias:one_minus_beta2:width",
+   "param_or_knob": "final_layer.adaLN_modulation.1.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.adaLN_modulation.1.bias:one_minus_beta2:depth",
+   "param_or_knob": "final_layer.adaLN_modulation.1.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.adaLN_modulation.1.bias:one_minus_beta2:batch",
+   "param_or_knob": "final_layer.adaLN_modulation.1.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.adaLN_modulation.1.bias:one_minus_beta2:duration",
+   "param_or_knob": "final_layer.adaLN_modulation.1.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.linear.weight:init_std:width",
+   "param_or_knob": "final_layer.linear.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.linear.weight:init_std:depth",
+   "param_or_knob": "final_layer.linear.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.linear.weight:init_std:batch",
+   "param_or_knob": "final_layer.linear.weight",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.linear.weight:init_std:duration",
+   "param_or_knob": "final_layer.linear.weight",
+   "coefficient": "init_std",
+   "axis": "duration",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.linear.weight:lr:width",
+   "param_or_knob": "final_layer.linear.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.linear.weight:lr:depth",
+   "param_or_knob": "final_layer.linear.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.linear.weight:lr:batch",
+   "param_or_knob": "final_layer.linear.weight",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.linear.weight:lr:duration",
+   "param_or_knob": "final_layer.linear.weight",
+   "coefficient": "lr",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.linear.weight:eps_init:width",
+   "param_or_knob": "final_layer.linear.weight",
+   "coefficient": "eps_init",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.linear.weight:eps_init:depth",
+   "param_or_knob": "final_layer.linear.weight",
+   "coefficient": "eps_init",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.linear.weight:eps_init:batch",
+   "param_or_knob": "final_layer.linear.weight",
+   "coefficient": "eps_init",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.linear.weight:eps_init:duration",
+   "param_or_knob": "final_layer.linear.weight",
+   "coefficient": "eps_init",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.linear.weight:eps_trained:width",
+   "param_or_knob": "final_layer.linear.weight",
+   "coefficient": "eps_trained",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.linear.weight:eps_trained:depth",
+   "param_or_knob": "final_layer.linear.weight",
+   "coefficient": "eps_trained",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.linear.weight:eps_trained:batch",
+   "param_or_knob": "final_layer.linear.weight",
+   "coefficient": "eps_trained",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.linear.weight:eps_trained:duration",
+   "param_or_knob": "final_layer.linear.weight",
+   "coefficient": "eps_trained",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.linear.weight:wd:width",
+   "param_or_knob": "final_layer.linear.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.linear.weight:wd:depth",
+   "param_or_knob": "final_layer.linear.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.linear.weight:wd:batch",
+   "param_or_knob": "final_layer.linear.weight",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.linear.weight:wd:duration",
+   "param_or_knob": "final_layer.linear.weight",
+   "coefficient": "wd",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.linear.weight:one_minus_beta1:width",
+   "param_or_knob": "final_layer.linear.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.linear.weight:one_minus_beta1:depth",
+   "param_or_knob": "final_layer.linear.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.linear.weight:one_minus_beta1:batch",
+   "param_or_knob": "final_layer.linear.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.linear.weight:one_minus_beta1:duration",
+   "param_or_knob": "final_layer.linear.weight",
+   "coefficient": "one_minus_beta1",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.linear.weight:one_minus_beta2:width",
+   "param_or_knob": "final_layer.linear.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.linear.weight:one_minus_beta2:depth",
+   "param_or_knob": "final_layer.linear.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.linear.weight:one_minus_beta2:batch",
+   "param_or_knob": "final_layer.linear.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.linear.weight:one_minus_beta2:duration",
+   "param_or_knob": "final_layer.linear.weight",
+   "coefficient": "one_minus_beta2",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.linear.bias:init_std:width",
+   "param_or_knob": "final_layer.linear.bias",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.linear.bias:init_std:depth",
+   "param_or_knob": "final_layer.linear.bias",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.linear.bias:init_std:batch",
+   "param_or_knob": "final_layer.linear.bias",
+   "coefficient": "init_std",
+   "axis": "batch",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.linear.bias:init_std:duration",
+   "param_or_knob": "final_layer.linear.bias",
+   "coefficient": "init_std",
+   "axis": "duration",
+   "engine": "zero",
+   "blind": "zero",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.linear.bias:lr:width",
+   "param_or_knob": "final_layer.linear.bias",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.linear.bias:lr:depth",
+   "param_or_knob": "final_layer.linear.bias",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.linear.bias:lr:batch",
+   "param_or_knob": "final_layer.linear.bias",
+   "coefficient": "lr",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.linear.bias:lr:duration",
+   "param_or_knob": "final_layer.linear.bias",
+   "coefficient": "lr",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.linear.bias:eps_init:width",
+   "param_or_knob": "final_layer.linear.bias",
+   "coefficient": "eps_init",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.linear.bias:eps_init:depth",
+   "param_or_knob": "final_layer.linear.bias",
+   "coefficient": "eps_init",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.linear.bias:eps_init:batch",
+   "param_or_knob": "final_layer.linear.bias",
+   "coefficient": "eps_init",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.linear.bias:eps_init:duration",
+   "param_or_knob": "final_layer.linear.bias",
+   "coefficient": "eps_init",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.linear.bias:eps_trained:width",
+   "param_or_knob": "final_layer.linear.bias",
+   "coefficient": "eps_trained",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.linear.bias:eps_trained:depth",
+   "param_or_knob": "final_layer.linear.bias",
+   "coefficient": "eps_trained",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.linear.bias:eps_trained:batch",
+   "param_or_knob": "final_layer.linear.bias",
+   "coefficient": "eps_trained",
+   "axis": "batch",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.linear.bias:eps_trained:duration",
+   "param_or_knob": "final_layer.linear.bias",
+   "coefficient": "eps_trained",
+   "axis": "duration",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.linear.bias:wd:width",
+   "param_or_knob": "final_layer.linear.bias",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.linear.bias:wd:depth",
+   "param_or_knob": "final_layer.linear.bias",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.linear.bias:wd:batch",
+   "param_or_knob": "final_layer.linear.bias",
+   "coefficient": "wd",
+   "axis": "batch",
+   "engine": "1/2",
+   "blind": "1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.linear.bias:wd:duration",
+   "param_or_knob": "final_layer.linear.bias",
+   "coefficient": "wd",
+   "axis": "duration",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.linear.bias:one_minus_beta1:width",
+   "param_or_knob": "final_layer.linear.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.linear.bias:one_minus_beta1:depth",
+   "param_or_knob": "final_layer.linear.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.linear.bias:one_minus_beta1:batch",
+   "param_or_knob": "final_layer.linear.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.linear.bias:one_minus_beta1:duration",
+   "param_or_knob": "final_layer.linear.bias",
+   "coefficient": "one_minus_beta1",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.linear.bias:one_minus_beta2:width",
+   "param_or_knob": "final_layer.linear.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.linear.bias:one_minus_beta2:depth",
+   "param_or_knob": "final_layer.linear.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.linear.bias:one_minus_beta2:batch",
+   "param_or_knob": "final_layer.linear.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "batch",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "final_layer.linear.bias:one_minus_beta2:duration",
+   "param_or_knob": "final_layer.linear.bias",
+   "coefficient": "one_minus_beta2",
+   "axis": "duration",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  }
+ ]
+}

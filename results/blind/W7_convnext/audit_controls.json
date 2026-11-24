@@ -1,0 +1,19 @@
+{
+ "controls": [
+  {
+   "id": "stages.1.*.dwconv.weight:init_std:width",
+   "true": "0",
+   "planted": "-1/2"
+  },
+  {
+   "id": "stages.1.*.pwconv1.bias:lr:width",
+   "true": "0",
+   "planted": "1/2"
+  },
+  {
+   "id": "stages.1.*.pwconv2.bias:wd:width",
+   "true": "0",
+   "planted": "-1/2"
+  }
+ ]
+}

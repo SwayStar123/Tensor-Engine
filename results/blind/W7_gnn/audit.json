@@ -1,0 +1,224 @@
+{
+ "cells": [
+  {
+   "id": "node_encoder.weight:lr:width",
+   "claimed": "-1/2",
+   "verdict": "FALSIFIED",
+   "supported": "0",
+   "measured": "one-step dh -0.49+-0.01, dlogit -0.45+-0.08 under claim; +0.01+-0.01 / +0.04+-0.08 with exponent 0",
+   "confidence": "high",
+   "why": "Fan-in is fixed at 4, so an Adam step moves h by Theta(lr) and the claimed n^-1/2 makes the encoder's influence on h and logits vanish. Exponent 0 keeps the one-step effect constant and training stays stable, matching the claim's own edge_encoder lr of 0.",
+   "control": true
+  },
+  {
+   "id": "node_encoder.bias:eps_init:width",
+   "claimed": "-1/2",
+   "verdict": "FALSIFIED",
+   "supported": "-1",
+   "measured": "|g| at init -0.85+-0.09 (n 32-512), -1.04+-0.08 (n 128-2048); ratio to receiver.weight |g| -0.04+-0.03",
+   "confidence": "high",
+   "why": "The bias gradient is the summed dL/dh, which is already 1/n at init because of the 1/n readout init. It scales exactly like the other hidden gradients whose eps is claimed -1, with no init/trained difference.",
+   "control": true
+  },
+  {
+   "id": "node_encoder.bias:eps_trained:width",
+   "claimed": "-1",
+   "verdict": "HOLDS",
+   "supported": "-1",
+   "measured": "sqrt(vhat) -1.07+-0.08; -0.95+-0.04 to n=2048",
+   "confidence": "high",
+   "why": "After 40 steps the second-moment scale follows 1/n. This separates cleanly from -1/2.",
+   "control": false
+  },
+  {
+   "id": "layers.*.message_in.edge.weight:init_std:width",
+   "claimed": "-1",
+   "verdict": "FALSIFIED",
+   "supported": "-1/2",
+   "measured": "edge/receiver term ratio at init -0.51+-0.02 under claim vs -0.01+-0.02 at -1/2; edge_encoder one-step dlogit at init -0.48+-0.04 vs +0.05+-0.04",
+   "confidence": "medium",
+   "why": "e is an ordinary hidden vector with Theta(1) coordinates, so the standard 1/sqrt(n) init is stable, and at -1/2 training stays stable with edge/receiver flat. Init -1 makes the edge path and the edge encoder's influence on the output vanish at init, which violates maximal update for edge_encoder (only the stability criterion alone would allow the smaller init).",
+   "control": true
+  },
+  {
+   "id": "edge_encoder.weight:eps_init:width",
+   "claimed": "-1",
+   "verdict": "FALSIFIED",
+   "supported": "-3/2 (under the claimed edge-block init; -1 if that init is -1/2)",
+   "measured": "-1.46+-0.10 (n 32-512), -1.51+-0.10 (n 128-2048); -0.94+-0.10 with edge-block init -1/2",
+   "confidence": "high",
+   "why": "Under the claimed 1/n edge-block init, the gradient reaching e is W_e^T delta, about n^-1/2 times 1/n. The claimed -1 holds only with the 1/sqrt(n) edge-block init, so the claimed set is internally inconsistent.",
+   "control": false
+  },
+  {
+   "id": "edge_encoder.weight:eps_trained:width",
+   "claimed": "-1",
+   "verdict": "INCONCLUSIVE",
+   "supported": "-1 (theory, once aligned) / -3/2 (measured under claimed init)",
+   "measured": "sqrt(vhat) -1.56+-0.11; |g| after 40 steps -1.32+-0.21 and -1.17+-0.23 (wide); -1.09+-0.10 with edge-block init -1/2",
+   "confidence": "low",
+   "why": "Theory says aligned updates of W_e restore a 1/n gradient, but within the trainable horizon the measured slope sits between -1 and -3/2 under the claimed init. Longer runs interpolate the tiny batch, so the gradients collapse to zero and are unusable.",
+   "control": false
+  },
+  {
+   "id": "edge_encoder.weight:eps_init:depth",
+   "claimed": "-1/2",
+   "verdict": "HOLDS",
+   "supported": "-1/2",
+   "measured": "-0.51+-0.04 (L 8-128, normalised by |dL/dy|); -0.44+-0.02 over all L",
+   "confidence": "high",
+   "why": "Each of the L independent layers adds a random ~1/(nL) contribution to e's gradient, giving L^-1/2 at init. This separates from both 0 and -1.",
+   "control": false
+  },
+  {
+   "id": "edge_encoder.weight:lr:width",
+   "claimed": "0",
+   "verdict": "HOLDS",
+   "supported": "0",
+   "measured": "one-step de +0.00+-0.01 at init and trained",
+   "confidence": "high",
+   "why": "Fixed fan-in of 3 means the change in e is Theta(lr). The vanishing logit effect seen under the claim comes from the edge-block init, not from this lr.",
+   "control": false
+  },
+  {
+   "id": "layers.*.update.2.weight:init_std:depth",
+   "claimed": "-1",
+   "verdict": "HOLDS",
+   "supported": "-1",
+   "measured": "block increment at init -1.03+-0.03",
+   "confidence": "high",
+   "why": "Each block's residual increment scales as 1/L, as criterion 3 requires. The -1/2 alternative would give -0.5.",
+   "control": false
+  },
+  {
+   "id": "layers.*.update.2.weight:lr:depth",
+   "claimed": "-1",
+   "verdict": "HOLDS",
+   "supported": "-1",
+   "measured": "one-step block change -1.03+-0.05 (init), -1.10+-0.08 (trained)",
+   "confidence": "high",
+   "why": "The block's change through its own output weight is Theta(1/L). Exponent 0 would give Theta(1) per block.",
+   "control": false
+  },
+  {
+   "id": "layers.*.update.2.bias:lr:depth",
+   "claimed": "-1",
+   "verdict": "HOLDS",
+   "supported": "-1",
+   "measured": "-1.00+-0.00",
+   "confidence": "high",
+   "why": "The bias writes directly into the stream, so its lr must carry the 1/L factor. Measured exactly.",
+   "control": false
+  },
+  {
+   "id": "layers.*.update.2.weight:eps_init:depth",
+   "claimed": "0",
+   "verdict": "HOLDS",
+   "supported": "0",
+   "measured": "normalised |g| flat, 0.16 -> 0.24 over L 2-128",
+   "confidence": "medium",
+   "why": "Its gradient is hidden activation times the stream gradient, and both are depth-independent once the dL/dy drift is removed. The -1 alternative is clearly excluded.",
+   "control": false
+  },
+  {
+   "id": "layers.*.message_in.receiver.weight:lr:width",
+   "claimed": "-1",
+   "verdict": "HOLDS",
+   "supported": "-1",
+   "measured": "dout -0.03+-0.01, dlogit +0.09+-0.06 (init); -0.02+-0.02 / +0.05+-0.13 (trained)",
+   "confidence": "high",
+   "why": "The aligned update of an n x n hidden matrix gives Theta(lr*n), so lr ~ 1/n keeps the effect constant. Exponent -1/2 would make it grow as n^1/2.",
+   "control": false
+  },
+  {
+   "id": "layers.*.message_in.receiver.weight:lr:depth",
+   "claimed": "0",
+   "verdict": "HOLDS",
+   "supported": "0",
+   "measured": "dout +0.01+-0.01, dblock -0.99+-0.04 (init); -0.01 / -0.98+-0.07 (trained)",
+   "confidence": "high",
+   "why": "Features inside the block move by Theta(1) while the block's stream contribution moves by Theta(1/L), so the parameter learns without going lazy. Exponent -1 would make it lazy.",
+   "control": false
+  },
+  {
+   "id": "layers.*.message_in.sender.weight:eps_init:depth",
+   "claimed": "-1",
+   "verdict": "HOLDS",
+   "supported": "-1",
+   "measured": "-0.99+-0.08 (L 2-64); update.0 |g| times L flat over L 2-128",
+   "confidence": "high",
+   "why": "Internal gradients carry the 1/L of the block's output weight. The raw L>=8 slope (-1.19) is the shared dL/dy drift, which disappears after normalisation.",
+   "control": false
+  },
+  {
+   "id": "layers.*.norm.weight:eps_trained:depth",
+   "claimed": "-1",
+   "verdict": "HOLDS",
+   "supported": "-1",
+   "measured": "sqrt(vhat) -1.00+-0.07",
+   "confidence": "high",
+   "why": "The LN gain gradient is the gradient at x, which is ~1/(nL) inside the block. Matches.",
+   "control": false
+  },
+  {
+   "id": "layers.*.norm.weight:lr:width",
+   "claimed": "0",
+   "verdict": "HOLDS",
+   "supported": "0",
+   "measured": "dout +0.00, dlogit +0.10+-0.06 (init), +0.02+-0.11 (trained)",
+   "confidence": "medium",
+   "why": "A gain step changes x by Theta(lr) per coordinate, and its logit effect is width-flat. This is distinct from the +-1/2 alternatives.",
+   "control": false
+  },
+  {
+   "id": "layers.*.update.0.weight:wd:width",
+   "claimed": "1",
+   "verdict": "HOLDS",
+   "supported": "1",
+   "measured": "decay/update ratio -0.01+-0.02",
+   "confidence": "high",
+   "why": "Decay effect is lr*wd*Theta(1) against an update effect of Theta(1) with lr ~ 1/n, so wd ~ n. wd exponent 0 would give a ratio slope of -1.",
+   "control": false
+  },
+  {
+   "id": "layers.*.update.2.weight:wd:depth",
+   "claimed": "1",
+   "verdict": "HOLDS",
+   "supported": "1",
+   "measured": "decay/update ratio +0.01+-0.02",
+   "confidence": "high",
+   "why": "Both effects are ~1/L, but lr carries 1/L, so wd needs L. Measured flat.",
+   "control": false
+  },
+  {
+   "id": "layers.*.update.2.bias:wd:depth",
+   "claimed": "1",
+   "verdict": "HOLDS",
+   "supported": "1",
+   "measured": "+0.01+-0.03",
+   "confidence": "medium",
+   "why": "Same balance as the weight: the bias is ~1/L and its lr ~1/L. Ratio flat.",
+   "control": false
+  },
+  {
+   "id": "readout.2.weight:init_std:width",
+   "claimed": "-1",
+   "verdict": "HOLDS",
+   "supported": "-1",
+   "measured": "hidden-param one-step dlogit ~0 under claim; +0.53 to +0.63 with init -1/2",
+   "confidence": "high",
+   "why": "With a 1/sqrt(n) readout, Adam-normalised hidden updates aligned with the readout make the logits grow as n^1/2, violating stability. The 1/n init removes this.",
+   "control": false
+  },
+  {
+   "id": "readout.2.weight:eps_init:width",
+   "claimed": "0",
+   "verdict": "HOLDS",
+   "supported": "0",
+   "measured": "+0.05+-0.09 (sqrt(vhat) -0.04+-0.06)",
+   "confidence": "high",
+   "why": "Its gradient is dL/dy times Theta(1) hidden activations. Width-independent.",
+   "control": false
+  }
+ ]
+}

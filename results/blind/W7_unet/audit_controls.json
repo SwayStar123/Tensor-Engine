@@ -1,0 +1,17 @@
+[
+ {
+  "id": "mid_res2.emb.weight|init_std|width",
+  "true": "-1/2",
+  "planted": "0"
+ },
+ {
+  "id": "down.1.blocks.*.res.conv2.weight|lr|depth",
+  "true": "-1",
+  "planted": "-1/2"
+ },
+ {
+  "id": "down.0.blocks.*.conv1.bias|eps_trained|width",
+  "true": "-1",
+  "planted": "-1/2"
+ }
+]

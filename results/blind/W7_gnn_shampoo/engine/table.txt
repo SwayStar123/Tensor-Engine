@@ -1,0 +1,24 @@
+param                                shape      multiplier  init std       lr        eps            wd        1-beta1  1-beta2
+-----------------------------------  ---------  ----------  -------------  --------  -------------  --------  -------  -------
+node_encoder.weight                  n32 x f4   1           1              n^(1/2)   n^-1           n^(-1/2)  1        1
+node_encoder.bias                    n32        1           0              1         n^-1           1         1        1
+edge_encoder.weight                  n32 x f3   1           1              n^(1/2)   L^-1 n^-1      n^(-1/2)  1        1
+edge_encoder.bias                    n32        1           0              1         L^(-1/2) n^-1  1         1        1
+layers.0.norm.weight                 n32        1           1              1         L^-1 n^-1      1         1        1
+layers.0.norm.bias                   n32        1           0              1         L^-1 n^-1      1         1        1
+layers.0.message_in.receiver.weight  n32 x n32  1           n^(-1/2)       1         L^-2           1         1        1
+layers.0.message_in.receiver.bias    n32        1           0              1         L^-1 n^-1      1         1        1
+layers.0.message_in.sender.weight    n32 x n32  1           n^(-1/2)       1         L^-2           1         1        1
+layers.0.message_in.edge.weight      n32 x n32  1           n^(-1/2)       1         L^-2           1         1        1
+layers.0.message_out.weight          n32 x n32  1           n^(-1/2)       1         L^-2           1         1        1
+layers.0.message_out.bias            n32        1           0              1         L^-1 n^-1      1         1        1
+layers.0.update.0.weight             n32 x n64  1           n^(-1/2)       1         L^-2           1         1        1
+layers.0.update.0.bias               n32        1           0              1         L^-1 n^-1      1         1        1
+layers.0.update.2.weight             n32 x n32  1           L^-1 n^(-1/2)  L^-1      1              L         1        1
+layers.0.update.2.bias               n32        1           0              L^-1      n^-1           L         1        1
+norm.weight                          n32        1           1              1         n^-1           1         1        1
+norm.bias                            n32        1           0              1         n^-1           1         1        1
+readout.0.weight                     n32 x n32  1           n^(-1/2)       1         1              1         1        1
+readout.0.bias                       n32        1           0              1         n^-1           1         1        1
+readout.2.weight                     f1 x n32   1           n^-1           n^(-1/2)  n              n^(1/2)   1        1
+readout.2.bias                       f1         1           0              1         1              1         1        1
