@@ -49,6 +49,13 @@ def test_a_stack_level_score_bias_is_not_taken_for_the_residual_stream():
     assert rendered(manual) == rendered(sdpa)
 
 
+def test_a_stack_level_table_read_by_every_block_is_one_tensor_along_depth():
+    """A parameter no block owns but every block reads (T5's relative bias) is shared across depth; the embedding and the
+    final norm, outside the blocks' ops, are not."""
+    traced = trace(lambda width, depth: T5(width, depth, causal=False), t5_example, None, T5_LAYOUTS, axes=AXES)
+    assert traced.graph.depth_tied == {"encoder.relative_attention_bias.weight", "decoder.relative_attention_bias.weight"}
+
+
 def test_the_case_with_its_causal_mask_on_the_scores_is_refused_by_its_reason():
     with pytest.raises(FrontendError, match="unsupported op masked_fill"):
         trace(lambda width, depth: T5(width, depth, manual=True), t5_example, None, T5_LAYOUTS, axes=AXES)

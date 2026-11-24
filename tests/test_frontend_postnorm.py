@@ -12,7 +12,7 @@ from tensor_engine.roles import blocks
 from tensor_engine.validate import module_conformance, off, powered_seeds
 from tests.test_module_conformance import MODULE_SIZES
 
-DEPTH_SEEDS = powered_seeds(24)     # the power rule's need at these sizes (`Check.seeds_needed`, measured at 18 seeds)
+DEPTH_SEEDS = powered_seeds(24)     # the largest `Check.seeds_needed` at these sizes (the decay rows, at 18 seeds)
 
 
 class Branch(nn.Module):
