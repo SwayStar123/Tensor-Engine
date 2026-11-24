@@ -63,31 +63,34 @@ def _sliced_axis(index, rank: int) -> tuple[int, slice] | None:
 
 
 def slice_writes_as_cat(gm: fx.GraphModule, record: Mapping[str, Any]) -> bool:
-    """Rewrite a fresh tensor filled by ``copy_`` of same-shaped sources into slices tiling one axis, read only after
-    its last write, to ``torch.cat`` of the sources (e.g. keys written as an unrotated and a rotated part). Returns
-    whether it rewrote."""
+    """Rewrite a fresh tensor filled by ``copy_`` of same-shaped tensors into slices tiling one axis, read only after
+    its last write, to ``torch.cat`` of the sources (e.g. keys written as an unrotated and a rotated part); refuse any
+    other ``copy_`` into a slice of a fresh tensor. Returns whether it rewrote."""
     position = {node: k for k, node in enumerate(gm.graph.nodes)}
     rewritten = False
     for fresh in [node for node in gm.graph.nodes if op_key(node) in FRESH]:
         shape = tuple(record[fresh.name].shape)
-        writes, reads = [], []
+        writes, reads, copied = [], [], False
         for user in fresh.users:
             (write,) = user.users if op_key(user) == "getitem" and len(user.users) == 1 else (None,)
+            copied |= write is not None and op_key(write) == "copy_"
             cut = _sliced_axis(user.args[1], len(shape)) if write is not None else None
             if cut is not None and op_key(write) == "copy_" and write.args[0] is user and len(write.args) == 2 \
-                    and not write.kwargs and not write.users \
+                    and not write.kwargs and not write.users and isinstance(write.args[1], fx.Node) \
                     and tuple(record[write.args[1].name].shape) == tuple(record[user.name].shape):
                 writes.append((cut, write))
             else:
                 reads.append(user)
         axes = {axis for (axis, _), _ in writes}
-        if not writes or len(axes) != 1 or any(position[read] < max(position[w] for _, w in writes) for read in reads):
+        spans = sorted(((cut.indices(shape[axis])[:2], write) for (axis, cut), write in writes), key=lambda s: s[0])
+        if not writes or len(axes) != 1 or any(position[read] < max(position[w] for _, w in writes) for read in reads) \
+                or [start for (start, _), _ in spans] != [0, *(stop for (_, stop), _ in spans[:-1])] \
+                or spans[-1][0][1] != shape[min(axes)]:
+            if copied:
+                raise FrontendError(f"{fresh.name}: slices of a fresh tensor written by copy_ trace only as copies of "
+                                    "same-shaped tensors tiling one axis, read after the last write (their torch.cat)")
             continue
         (axis,) = axes
-        spans = sorted((cut.indices(shape[axis])[:2], write) for (_, cut), write in writes)
-        if [start for (start, _), _ in spans] != [0, *(stop for (_, stop), _ in spans[:-1])] \
-                or spans[-1][0][1] != shape[axis]:
-            continue
         last = max((write for _, write in writes), key=position.get)
         with gm.graph.inserting_after(last):
             joined = gm.graph.call_function(torch.cat, ([write.args[1] for _, write in spans], axis - len(shape)))

@@ -213,8 +213,36 @@ def test_slices_written_with_an_overlap_are_not_a_concatenation():
         keys[..., :5].copy_(torch.cat([key, shared[..., :1]], dim=-1))
         keys[..., 4:].copy_(shared)
         return keys
-    with pytest.raises(FrontendError, match="new_empty"):
+    with pytest.raises(FrontendError) as error:
         _latent_rules(overlapping)
+    assert str(error.value) == SLICE_WRITES
+
+
+def _scalar_written(key, shared):
+    keys = key.new_empty(*key.shape[:-1], 8)
+    keys[..., :4].copy_(1.0)
+    keys[..., 4:].copy_(shared)
+    return keys
+
+
+def _written_twice(key, shared):
+    keys = key.new_empty(*key.shape[:-1], 8)
+    keys[..., :4].copy_(key)
+    keys[..., :4].copy_(key * 2)
+    keys[..., 4:].copy_(shared)
+    return keys
+
+
+SLICE_WRITES = ("keys: slices of a fresh tensor written by copy_ trace only as copies of same-shaped tensors "
+                "tiling one axis, read after the last write (their torch.cat)")
+
+
+@pytest.mark.parametrize("join", [_scalar_written, _written_twice])
+def test_slice_writes_that_are_no_tiling_by_tensors_reject(join):
+    """A scalar source or a span written twice is no concatenation."""
+    with pytest.raises(FrontendError) as error:
+        _latent_rules(join)
+    assert str(error.value) == SLICE_WRITES
 
 
 def test_one_element_buffer_is_a_scalar_constant():

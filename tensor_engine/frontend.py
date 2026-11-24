@@ -664,8 +664,9 @@ class Traced:
     # module path -> the training flag that selects its traced function (BatchNorm: batch or running statistics)
     held_modes: dict[str, bool] = field(default_factory=dict)
     use_names: dict[str, str] = field(default_factory=dict)  # a linear use's output -> the torch name it reads
-    # engine name -> the base build's value of each module buffer the graph loads from outside every stack
-    buffers: dict[str, torch.Tensor] = field(default_factory=dict)
+    # engine name -> (the base build's value before any forward, each axis' extent: fixed, a graph dim's name, or None
+    # growing as no dim) of each module buffer the graph loads from outside every stack
+    buffers: dict[str, tuple[torch.Tensor, tuple[int | str | None, ...]]] = field(default_factory=dict)
 
     def _unstacked_name(self, torch_name: str) -> str:
         torch_name = original_parameter_name(torch_name)
@@ -1181,6 +1182,7 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
         build_with_keywords = True
     base = {a: v[0] for a, v in axes.items()}
     built = {None: call(base)} | {a: call({**base, a: v[1]}) for a, v in axes.items()}
+    initial = {name: value.detach().clone() for name, value in built[None].named_buffers(remove_duplicate=False)}
     probes = {"the base build": built[None]} | {f"the {a}={v[1]} build": built[a] for a, v in axes.items()}
     path, module = next(((path, module) for model in built.values() for path, module in model.named_modules()
                          if parametrize.is_parametrized(module)), (None, None))
@@ -1264,9 +1266,9 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     builder.result.stored_shapes = {builder.result.engine_name(name): tuple(p.shape)
                                     for name, p in models[0].named_parameters(remove_duplicate=False)}
     loaded = {op.attrs["buffer"] for op in builder.g.ops if "buffer" in op.attrs and "buffer_family" not in op.attrs}
-    builder.result.buffers = {engine: value.detach().clone()
-                              for name, value in models[0].named_buffers(remove_duplicate=False)
-                              if (engine := builder.result.engine_name(name)) in loaded
+    builder.result.buffers = {engine: (initial[name], builder.extents(
+                                  [dict(model.named_buffers(remove_duplicate=False))[name].shape for model in models]))
+                              for name in initial if (engine := builder.result.engine_name(name)) in loaded
                               and stack_member(outside, name) is None}
     stack_bases = {axis: 1 for axis in stacks.values()}
     extra_bases = dict(scale_bases or {})
@@ -3352,6 +3354,12 @@ class _Builder:
         self.dims[sizes] = d
         self.traced.base_sizes[name] = sizes[0]
         return d
+
+    def extents(self, shapes: list[torch.Size]) -> tuple[int | str | None, ...]:
+        """Each axis of a tensor of these per-build ``shapes``: its fixed extent, else the name of the dim it grows as
+        (None: none)."""
+        return tuple(sizes[0] if len(set(sizes)) == 1 else self.dims[sizes].name if sizes in self.dims else None
+                     for sizes in zip(*shapes))
 
     def split_blocks(self, sizes: tuple[int, ...]) -> str:
         """Why an axis of the current node with these ``sizes`` is refused where every read of it splits it into blocks

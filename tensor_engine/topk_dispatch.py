@@ -1,18 +1,15 @@
 """Top-k dispatch written with index ops (e.g. transformers' gathered-matrix experts), rewritten to dense member
 evaluations (`grouped_linear`) and the `route` primitive.
 
-A top-k over the scores' last axis (the members) gives each token t (a position of the scores) k slots s = t k + j,
-with token t(s) = s // k, member e(s) = indices[t, j] and weight w(s) = values[t, j], or the scores gathered there (over
-eps plus the selected weights' sum: normalize; times a constant: scale). The ranked tensor may be the scores plus a
-fixed selection bias (a tensor of the module, one entry per member), masked to -inf where a mask certified empty
-(`_Region.empty`) holds: e.g. a group-limited selection over a single group. Each tensor the region derives from the
+A top-k over the scores' last axis (the members) gives each token t k slots s = t k + j: token t(s) = s // k, member
+e(s) = indices[t, j], weight w(s) = values[t, j] or the scores gathered there (over eps plus the selected weights' sum:
+normalize; times a constant: scale). The ranked tensor may be the scores plus a fixed selection bias, masked to -inf by
+a mask certified empty (`_Region.empty`, e.g. a group-limited selection over one group). Each tensor derived from the
 selection is certified as a slot tensor: row r holds a slot quantity at slot p(r), p a composition of sort permutations
-and their inverses (a sort's indices, gathers by them, scatters into a fresh tensor, the argsort of a permutation). Rows
-gathered from tokens, x[t(p(r))], through row-wise ops and member matrices W[e(p(r))] hold f(x_t; theta_e) at slot
-p(r); weighted by w(p(r)) and summed over each token's k slots they are route(scores, f(x; theta) for every member, k).
-The rewrite evaluates every member densely: the same function, executed against the module by the trace's graph check.
-A region the index algebra cannot certify rejects, an op with no known semantics on slot rows (e.g. a library's grouped
-matmul) included.
+and their inverses. Rows gathered from tokens through row-wise ops and member matrices W[e(p(r))] hold f(x_t; theta_e);
+weighted by w and summed over each token's k slots they are route(scores, f(x; theta) for every member, k), which the
+rewrite evaluates densely (checked against the module by the trace's graph check). A region the index algebra cannot
+certify rejects, an op with no known semantics on slot rows (e.g. a library's grouped matmul) included.
 """
 from __future__ import annotations
 
@@ -199,6 +196,10 @@ class _Region:
             if isinstance(root, fx.Node) and root.op == "get_attr" and isinstance(scores, fx.Node) \
                     and self.shape(scores) == self.shape(ranked) and set(self.shape(bias)[:-1]) <= {1} \
                     and self.shape(bias)[-1:] == (self.members,):
+                if self.parameter(root):
+                    raise self.reject(ranked, "a selection bias that is a module parameter: the route neither executes "
+                                              "nor trains its bias (a buffer that is zero at every build is read as "
+                                              "one)")
                 if self.record[bias.name].any():
                     raise self.reject(ranked, "a selection bias with nonzero entries: the engine graph's route does "
                                               "not execute its bias, so the trace cannot check the selection")
@@ -207,8 +208,10 @@ class _Region:
         return ranked, None
 
     def empty(self, mask) -> bool:
-        """Whether ``mask`` is false everywhere whatever the input: the negation of a `full` one."""
-        if op_key(mask) in ("invert", "logical_not", "bitwise_not") and self.full(tensor_input(mask)):
+        """Whether ``mask`` is false everywhere whatever the input: the negation of a `full` one, which fixes it at this
+        build, false everywhere as recorded (a cast or the target's dtype may zero the scattered constant)."""
+        if op_key(mask) in ("invert", "logical_not", "bitwise_not") and self.full(tensor_input(mask)) \
+                and not self.record[mask.name].any():
             self.owned.add(mask)
             return True
         return False

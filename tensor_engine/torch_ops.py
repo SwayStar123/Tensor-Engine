@@ -187,7 +187,7 @@ def route(scores: torch.Tensor, values: torch.Tensor, k: int, normalize: bool = 
           bias: torch.Tensor | None = None, index: torch.Tensor | None = None, eps: float = 0.0) -> torch.Tensor:
     """Top-k routing: scores (..., N), values (..., N, *d). Per position the k members with the largest
     ``scores + bias`` (the bias, if any, changes the selection only and gets no gradient); their weights are the
-    scores (divided by ``eps`` plus their sum if ``normalize``) times ``scale``; out (..., *d) = sum of weight x value over them."""
+    scores (over ``eps`` plus their sum if ``normalize``) times ``scale``; out (..., *d) = sum of weight x value."""
     lead = scores.dim() - 1
     flat = values.reshape(*values.shape[:lead + 1], -1)                      # (..., N, D)
     if index is None:

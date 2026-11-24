@@ -632,6 +632,41 @@ def test_a_tied_head_is_read_under_its_other_name():
     assert [(f.kind, f.params) for f in lint(traced) if f.kind == "dead"] == [("dead", ("spare.weight",))]
 
 
+class _Shifted(nn.Module):
+    """A map plus a module buffer that grows with the width (``write``: the forward also scales it in place)."""
+
+    def __init__(self, width, write=False):
+        super().__init__()
+        self.fc, self.head = nn.Linear(8, width, bias=False), nn.Linear(width, 2, bias=False)
+        self.register_buffer("shift", torch.ones(width))
+        self.write = write
+
+    def forward(self, x):
+        y = self.head(torch.tanh(self.fc(x) + self.shift))
+        if self.write:
+            self.shift.mul_(2.0)
+        return y
+
+
+def _shifted(write=False):
+    return trace(lambda width: _Shifted(width, write), lambda model: (torch.randn(2, 8),), widths=(4, 8),
+                 layouts={"x": "BF"})
+
+
+@pytest.mark.parametrize("write", [False, True])
+def test_a_loaded_buffer_is_held_at_its_base_value_and_shape_only(write):
+    """The trace holds the loaded buffer as built, before any forward wrote it, and its extent (the width's dim): lint
+    runs liveness with it at the base sizes and reports it unchecked at a width whose buffer it does not hold."""
+    traced = _shifted(write)
+    (value, extents), = traced.buffers.values()
+    assert torch.equal(value, torch.ones(4)) and extents == (traced.graph.params["fc.weight"].shape[0].name,)
+    assert [f.kind for f in lint(traced)] == []
+    (unchecked,) = [f for f in lint(traced, sizes={extents[0]: 8})]
+    assert unchecked.kind == "unchecked" and unchecked.reason == (
+        "liveness: the module buffer 'shift' is held at the trace's base shape (4,), not at its shape (8,) at these "
+        "sizes")
+
+
 def test_positions_exceed_every_block():
     """Blocks of 16 positions are complete at the default executed length, so no pooled branch looks dead."""
     assert [f for f in lint(window_blocks_graph(), sizes={"d": 16, "block": 16, "half": 2}) if f.kind == "dead"] == []

@@ -323,9 +323,8 @@ ALIGNED_ROUTED_PRODUCT = Stated(
 
 NORMALIZER_EPS = Stated(
     "normaliser eps",
-    "a constant eps > 0 added to the selected scores' sum S (w = s / (S + eps)) is read as negligible: the rules read "
-    "w = s / S, off by the factor S / (S + eps), which keeps every exponent while S does not vanish below eps along "
-    "an axis",
+    "a constant eps > 0 in w = s / (S + eps), S the selected scores' sum, is read as negligible (w = s / S): exact in "
+    "every exponent while S stays above eps",
     consequence=("route_normalizer",))
 
 SELECTION_BIAS = Stated(

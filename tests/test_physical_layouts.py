@@ -551,3 +551,42 @@ def test_features_unfolded_into_positions_derive_the_token_output_rules(spelling
         _rules(lambda w: Unpatchify(w, "tokens"), IMAGES, {"x": "BCHW"})
     for size in (10, 12):
         _check_at(Unpatchify(8, spelling), (torch.randn(2, 3, size, size),), traced)
+
+
+class FeaturePermute(nn.Module):
+    """An NHWC map whose features, split as (2, C / 2), are permuted (``across``: the 2-axis in front of the positions;
+    ``swap``: the two feature axes swapped) and then summed over the 2-axis (``sum``) or gated and permuted back
+    (``back``); ``plain`` spells each without the permutation."""
+
+    def __init__(self, width, mode, spelling):
+        super().__init__()
+        self.mode, self.spelling = mode, spelling
+        self.patch = nn.Conv2d(3, width, 2, stride=2, bias=False)
+        self.fc = nn.Linear(width // 2 if mode == "sum" else width, width, bias=False)
+        self.head = nn.Linear(width, 4, bias=False)
+
+    def forward(self, x):
+        h = self.patch(x).permute(0, 2, 3, 1)
+        b, hh, ww, c = h.shape
+        split = h.reshape(b, hh, ww, 2, c // 2)
+        order, axis = {"across": ((0, 3, 1, 2, 4), 1), "swap": ((0, 1, 2, 4, 3), 4), "plain": (None, 3)}[self.spelling]
+        moved = split if order is None else split.permute(*order)
+        if self.mode == "sum":
+            h = moved.sum(axis)
+        else:
+            gated = F.gelu(moved) * moved
+            h = (gated if order is None else gated.permute(*(order.index(k) for k in range(5)))).reshape(b, hh, ww, c)
+        return self.head(self.fc(h).mean((1, 2)))
+
+
+@pytest.mark.parametrize("mode", ["sum", "back"])
+@pytest.mark.parametrize("spelling", ["across", "swap"])
+def test_feature_axes_permuted_in_a_physical_layout_derive_the_unpermuted_rules(mode, spelling):
+    """A feature axis moved across the positions, or two unequal feature axes swapped, executes the model's entries
+    (the graph check, at other image sizes too) and derives the rules of the same map without the permutation."""
+    from tests.test_frontend_reach import _check_at
+    traced = trace(lambda w: FeaturePermute(w, mode, spelling), IMAGES, (8, 16), {"x": "BCHW"})
+    assert _rules(lambda w: FeaturePermute(w, mode, spelling), IMAGES, {"x": "BCHW"}) == \
+        _rules(lambda w: FeaturePermute(w, mode, "plain"), IMAGES, {"x": "BCHW"})
+    for size in (10, 12):
+        _check_at(FeaturePermute(8, mode, spelling), (torch.randn(2, 3, size, size),), traced)

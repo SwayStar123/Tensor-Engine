@@ -357,6 +357,75 @@ def test_selection_among_fewer_groups_than_there_are_rejects():
                                "route rule"
 
 
+class _GroupMask(_MoE):
+    """`_MoE`'s grouped selection whose group mask is written as ``mask`` says: ``int`` scatters 0.5 into integer zeros,
+    ``cast`` casts the scattered 0.5 to an integer (both all zero, so every member is masked), ``grows`` has one group
+    per 8 of width (one at the base build only)."""
+
+    def __init__(self, width, mask):
+        super().__init__(width, members=4, k=1, variant="grouped", groups=width // 8 if mask == "grows" else 1)
+        self.mask = mask
+
+    def select_in_groups(self, scores):
+        biased = scores + self.bias
+        size = self.members // self.groups
+        chosen = torch.topk(biased.view(-1, self.groups, size).amax(-1), k=1, dim=-1)[1]
+        group_mask = torch.zeros_like(chosen if self.mask == "int" else biased[:, :self.groups])
+        group_mask.scatter_(1, chosen, 0.5 if self.mask in ("int", "cast") else 1.0)
+        if self.mask == "cast":
+            group_mask = group_mask.to(torch.long)
+        allowed = group_mask.unsqueeze(-1).expand(-1, self.groups, size).reshape(-1, self.members)
+        members = torch.topk(biased.masked_fill(~allowed.bool(), float("-inf")), k=self.k, dim=-1)[1]
+        return scores.gather(1, members), members
+
+
+@pytest.mark.parametrize("mask", ["int", "cast", "grows"])
+def test_group_mask_not_empty_at_every_build_rejects(mask):
+    """A mask is dropped only where each build's recorded mask is false everywhere: a constant the target's dtype or a
+    cast zeroes, or one group at the base build only, restricts the selection."""
+    with pytest.raises(FrontendError) as error:
+        trace(lambda width: _GroupMask(width, mask), TOKENS, (8, 16), {"tokens": "BT"})
+    assert str(error.value).startswith("masked_fill: top-k dispatch from topk_1: a selection restricted to the "
+                                       "members a mask allows")
+
+
+class _ParameterBias(_MoE):
+    """`_MoE`'s biased selection with a zero-initialised trainable selection bias."""
+
+    def __init__(self, width):
+        super().__init__(width, variant="biased")
+        del self.bias
+        self.bias = nn.Parameter(torch.zeros(self.members))
+
+
+def test_selection_bias_parameter_rejects():
+    with pytest.raises(FrontendError) as error:
+        trace(_ParameterBias, TOKENS, (8, 16), {"tokens": "BT"})
+    assert str(error.value) == "add: top-k dispatch from topk: a selection bias that is a module parameter: the " \
+                               "route neither executes nor trains its bias (a buffer that is zero at every build is " \
+                               "read as one)"
+
+
+def test_zero_selection_bias_buffer_is_a_stated_route_bias():
+    traced = _trace(variant="biased")
+    (routed,) = [op for op in traced.graph.ops if op.kind == "route"]
+    assert routed.attrs["selection_bias"] and "selection bias" in _derived(traced)[2]
+
+
+class _GrowingBias(_MoE):
+    """`_MoE`'s biased selection whose buffer bias is zero at the base build only."""
+
+    def __init__(self, width):
+        super().__init__(width, variant="biased")
+        self.bias.fill_(0.0 if width == 8 else 0.5)
+
+
+def test_selection_bias_nonzero_at_another_build_rejects():
+    with pytest.raises(FrontendError) as error:
+        trace(_GrowingBias, TOKENS, (8, 16), {"tokens": "BT"})
+    assert str(error.value).startswith("add: top-k dispatch from topk: a selection bias with nonzero entries")
+
+
 class _Selection(nn.Module):
     """A top-k with the given arguments over (tokens, members) router scores, its values summed into the output."""
 
