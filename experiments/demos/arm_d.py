@@ -35,8 +35,7 @@ TOLERANCE_STATED = (
     "width-limit ratio by more than its width",
     "budget Δ = κ_lcb h²/8 (`verdicts.tolerance`) and Σ_C k_h ≤ κ_ucb, B's global-lr curvature bounds "
     "(`plan.curvature_interval`, each one-sided at `verdicts.LEVEL`, jointly at 1 − 2 LEVEL): τ = (h/2)√(κ_lcb/κ_ucb); "
-    "from the export alone "
-    "τ = h/2, an upper limit",
+    "from the export alone τ = h/2, an upper limit",
     "Σ_C k_h ≤ the global-lr curvature: no cross-term between groups in log constants and every group convex",
     "exact centres: A's fitted optima and Theorem S land on B's optima",
 )
@@ -124,8 +123,8 @@ def power(pair, seeds, alpha=None, r=FAVOURABLE_R):
     """The power of a one-sided paired t test (`verdicts.LEVEL`, ``seeds`` − 1 df) to see d0 below b when the
     conversion is right, at noise ratio r = σ/(κh²) (h = `verdicts.STEP`): quadratic loss in log2 lr with Σ_C k_h ≤ κ
     (`TOLERANCE_STATED`), whose largest gain over the `moves` m_h is κ max_h m_h²/2 (the whole sum on the farthest
-    moved): under that premise a pair this rejects is vacuous whatever the split. Against a paired sd √2σ (seed pairing cancels the common
-    shift)."""
+    moved): under that premise a pair this rejects is vacuous whatever the split. Against a paired sd √2σ (seed
+    pairing cancels the common shift)."""
     gain = max(m * m for m in moves(pair, alpha).values()) / (2 * math.sqrt(2) * r * verdicts.STEP**2)
     df = seeds - 1
     return float(stats.nct.sf(stats.t.isf(verdicts.LEVEL, df), df, gain * math.sqrt(seeds)))
