@@ -14,7 +14,7 @@ from tensor_engine.frontend import FrontendError
 from tensor_engine.rescaling import STREAM, gauges
 from tests.cached import cache
 from tests.test_community_model_corpus import require_pinned
-from tests.test_lint import dead_whole, rounding_bounds
+from tests.test_lint import assert_directions_hold, dead_whole, rounding_bounds
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
@@ -35,13 +35,15 @@ TIMM_DEAD = ("dead", (QKV_BIAS,), cancelled("layer 0: n24 [8-15], layer 1: n24 [
 GROUP_SCORES = ("group_scores: top-k dispatch from topk: the sum over each token's selected members is not of rows "
                 "weighted by the top-k values")
 SD3_ATTN = "model.transformer_blocks.0.attn."
-SD3_QK = tuple(SD3_ATTN + f"{p}.{s}" for p in ("add_k_proj", "add_q_proj", "to_k", "to_q") for s in ("bias", "weight"))
+SD3_QK = tuple(SD3_ATTN + f"{p}.{s}" for p in ("add_k_proj", "to_k", "to_q") for s in ("bias", "weight"))
+# the one block is the last: its attention keeps the image tokens only, which the text queries never reach
+SD3_READOUT = ("never reaches the loss (all of it): spatial_transform 'hidden_states_8'@0 reads only axis 1 [0-15] of "
+               "19 of input 0")
 SD3 = [
-    # the position table is a module buffer: no dead finding is checked (the real-model test below shows one missed)
-    ("unchecked", (), "liveness: the graph loads module buffers ['model.pos_embed.pos_embed']"),
-    # one block: the text stream is read through parameter-free norms only
+    *(("dead", (SD3_ATTN + f"add_q_proj.{s}",), SD3_READOUT) for s in ("bias", "weight")),
+    # the text stream is read through parameter-free norms only
     ("gauge", ("model.context_embedder.bias", "model.context_embedder.weight")),
-    # the fixed 1/sqrt(head dim) of a growing head carried by both streams' q and k, n^(-1/4) each
+    # the fixed 1/sqrt(head dim) of a growing head carried by the live q and k of both streams, n^(-1/4) each
     ("gauge", SD3_QK, "fixed multipliers 'hidden_states_5_scores' = n^(-1/2) (derived n^-1)"),
     ("gauge", SD3_QK),                                                      # q against k, both streams together
     ("gauge", tuple(SD3_ATTN + p for p in ("add_v_proj.bias", "add_v_proj.weight", "to_out.0.weight", "to_v.bias",
@@ -276,21 +278,35 @@ def test_vit_key_bias_leaves_the_logits_unchanged_up_to_rounding(name):
 
 @pytest.mark.slow
 def test_sd3_last_block_text_queries_get_no_gradient_on_the_real_model():
-    """What sd3's unchecked liveness leaves unreported: the last block keeps only the image tokens of its joint
-    attention, so on the real 2-block model in float64 its text queries (add_q_proj) get exactly no gradient; the first
-    block's, and the last block's text keys (the controls), do."""
+    """sd3's dead finding on the real model in float64: with 2 blocks exactly the last block's text queries (add_q_proj)
+    get no gradient, the first block's and the last block's text keys (the controls) do; the demo's 1-block build has
+    only that last block, so its add_q_proj is the dead one."""
     require_pinned("diffusers")
-    assert EXPECTED["sd3_cropped_table"][0][0] == "unchecked"       # once lint checks it, this is its dead finding
-    torch.manual_seed(0)
-    model = CASES["sd3_cropped_table"].build(WIDTHS[-1], 2).double()
-    output = model(torch.randn(3, 4, 8, 8, dtype=torch.float64), torch.randn(3, 3, 8, dtype=torch.float64),
-                   torch.randn(3, 8, dtype=torch.float64), torch.tensor([1.0, 2.0, 3.0], dtype=torch.float64))
-    (output * torch.randn_like(output)).sum().backward()
-    largest = {name: 0.0 if p.grad is None else p.grad.abs().max().item() for name, p in model.named_parameters()}
     attention = "model.transformer_blocks.{}.attn.{}.{}"
-    for part in ("weight", "bias"):
-        assert largest[attention.format(1, "add_q_proj", part)] == 0
-        assert largest[attention.format(0, "add_q_proj", part)] > 1e-6
-        assert largest[attention.format(1, "add_k_proj", part)] > 1e-6
-    assert [name for name, value in largest.items() if value == 0] == [
-        attention.format(1, "add_q_proj", part) for part in ("weight", "bias")]
+    for depth in (1, 2):
+        torch.manual_seed(0)
+        model = CASES["sd3_cropped_table"].build(WIDTHS[-1], depth).double()
+        output = model(torch.randn(3, 4, 8, 8, dtype=torch.float64), torch.randn(3, 3, 8, dtype=torch.float64),
+                       torch.randn(3, 8, dtype=torch.float64), torch.tensor([1.0, 2.0, 3.0], dtype=torch.float64))
+        (output * torch.randn_like(output)).sum().backward()
+        largest = {name: 0.0 if p.grad is None else p.grad.abs().max().item() for name, p in model.named_parameters()}
+        assert [name for name, value in largest.items() if value == 0] == [
+            attention.format(depth - 1, "add_q_proj", part) for part in ("weight", "bias")]
+        assert all(largest[attention.format(layer, "add_k_proj", part)] > 1e-6
+                   for layer in range(depth) for part in ("weight", "bias"))
+    assert largest[attention.format(0, "add_q_proj", "weight")] > 1e-6
+
+
+@pytest.mark.slow
+def test_sd3_gauge_directions_leave_the_real_output_invariant():
+    """Every direction lint reports for sd3 (the text stream against its norm, q against k, v against to_out), applied
+    with c = 2 to the real model in float64 with its LayerNorms' eps at 0 (the context gauge rests on eps dominance),
+    leaves the output exactly unchanged; one parameter of a direction alone does not."""
+    require_pinned("diffusers")
+    torch.manual_seed(0)
+    case = CASES["sd3_cropped_table"]
+    model = case.build(WIDTHS[-1])
+    for module in model.modules():
+        if isinstance(module, torch.nn.LayerNorm):
+            module.eps = 0.0
+    assert_directions_hold(traced("sd3_cropped_table"), model, tuple(x.double() for x in case.example(model)))
