@@ -189,7 +189,9 @@ CHECKS = {"norm_eps_dominance": ("norm eps dominance",), "dense_gradient_support
           "full_rank_gradient": ("full_rank_gradient",), "capped_rank_gradient": ("capped_rank_gradient",),
           "rank_one_gradient": ("rank_one_gradient",), "dense_rank_one_factor": ("dense rank-one factor",),
           "row_block_saturation": ("row-block Newton-Schulz saturation",),
-          "orthogonal_linear_branch": ("orthogonal linear Newton-Schulz branch",)}
+          "orthogonal_linear_branch": ("orthogonal linear Newton-Schulz branch",),
+          "damping_above_roundoff": ("damping_above_roundoff",), "normal_range": ("normal-range storage",),
+          "gradient_free_slice": ("gradient-free slice",)}
 
 _SUPPLIED = object()    # `Irreducible`'s builder's token (`supplied`): no other code builds one
 

@@ -11,7 +11,7 @@ from functools import partial
 
 from . import lineage, solve
 from .assumptions import (Assumptions, GradientScale, NotDerived, NotMaximal, Stated, entry_name, held, name_fields,
-                          with_held, Unverifiable, Unverifiable)
+                          with_held, Unverifiable)
 from .calculus import ManifoldPer, RowBlocks
 from .exponents import ONE, Envelope, Mono, Scale, is_mono, mono_max
 from .graph import Graph, Op, Tensor
@@ -102,7 +102,7 @@ GRADIENT_FREE_SLICE = Stated(
     "gradient-free slice",
     "A row slice of a fused parameter whose gradient is identically zero (stop-gradient, unread) takes no step: it is "
     "left out of the row-block comparison and stays at its init; the others' steps read their own slices.",
-                             unverifiable=Unverifiable.LIMIT)
+    check="gradient_free_slice")
 
 
 @dataclass

@@ -9,15 +9,18 @@ from tensor_engine import ADAM, SHAMPOO, derive_for
 from tensor_engine.assumptions import CHECKS, DataLaw
 from tensor_engine.model_zoo import models as M
 from tensor_engine.primitives import of
+from tensor_engine.formats import E4M3
 from tensor_engine.torch_model import GraphModel
 from tensor_engine.validate import (ShippedModel, block_second_moment, bounded_radial_share, buffers_coincide,
-                                    capped_rank_gradient, dense_gradient_support, dense_rank_one_factor,
-                                    fixed_norm_group_entries, full_rank_gradient, loss_reads_all, norm_eps_dominance,
+                                    capped_rank_gradient, damping_above_roundoff, dense_gradient_support,
+                                    dense_rank_one_factor, fixed_norm_group_entries, full_rank_gradient,
+                                    gradient_free_slice, loss_reads_all, norm_eps_dominance, normal_range,
                                     orthogonal_linear_branch, rank_one_gradient, regular_parameter_map,
                                     row_block_saturation, spread_attention, uniform_ids, unreached_parameter,
                                     use_sum_noncancellation)
 from tests import test_dense_gradient_support_check as support
 from tests import test_exact_base_build_check as exact
+from tests import test_first_step_check as first_step
 from tests import test_gradient_checks as grad
 from tests import test_gradient_spectrum_check as spectrum
 from tests import test_init_uncorrelated_check as uncorrelated
@@ -122,6 +125,19 @@ def _slice_scaled(monkeypatch):
     return row_block_saturation(spectrum.banded(1e-4)), {"W_f"}
 
 
+def _float32_eigenbasis(monkeypatch):
+    return damping_above_roundoff(first_step.soap_mlp(), dtype=torch.float32), first_step.MATRICES
+
+
+def _e4m3_overflow(monkeypatch):
+    model, noise = first_step.adam_mlp(E4M3, base_lr=1e3)
+    return normal_range(model, noise), set(noise)
+
+
+def _decayed_detached_slice(monkeypatch):
+    return gradient_free_slice(first_step.detached(ADAM, module=False, base_weight_decay=0.1)), {"qkv.weight"}
+
+
 # check -> (monkeypatch -> (its reading of the planted model, the planted sites)), and whether it can refute
 PLANTED = {"norm_eps_dominance": (_eps_above_the_moment, True), "dense_gradient_support": (_structural_zero, True),
            "bounded_radial_share": (_magnitude_only_consumer, True), "uniform_ids": (_zipf_tokens, True),
@@ -137,7 +153,9 @@ PLANTED = {"norm_eps_dominance": (_eps_above_the_moment, True), "dense_gradient_
            "full_rank_gradient": (_confined_input, True), "capped_rank_gradient": (_input_frame, True),
            "rank_one_gradient": (_two_terms, True), "dense_rank_one_factor": (_relu_zeros, True),
            # any base build below a^(2K) ~ 2.4e5 refutes it by arithmetic (s_1 / ||G||_F >= r^-1/2)
-           "orthogonal_linear_branch": (_rank_below_the_branch, True), "row_block_saturation": (_slice_scaled, True)}
+           "orthogonal_linear_branch": (_rank_below_the_branch, True), "row_block_saturation": (_slice_scaled, True),
+           "damping_above_roundoff": (_float32_eigenbasis, True), "normal_range": (_e4m3_overflow, True),
+           "gradient_free_slice": (_decayed_detached_slice, True)}
 
 
 def test_every_check_has_a_planted_violation():
