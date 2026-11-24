@@ -10,11 +10,11 @@ import pytest
 
 from tensor_engine import ADAM, Mono, derive_for
 from tensor_engine.errors import DerivationError
-from tensor_engine.roles import IDENTITY, NORMALISER
 from tensor_engine.graph import DENSE, Count, Graph, Reduction
 from tensor_engine.linting import lint
 from tensor_engine.primitives import PRIMITIVES, of
 from tensor_engine.primitives.stream_map import conformance_graph
+from tensor_engine.roles import IDENTITY, NORMALISER
 from tensor_engine.validate import SMALL_SIZES, conformance, expected_quantities, fired, measured, off
 from tests.test_conformance import _shifted
 

@@ -1,7 +1,7 @@
 """stream_map: the stream that is its input 0 continues at its input 1, a map of it applied in every block.
 
-``x = N(x + f(x))``: post-norm (N a norm with a gain and a bias), nGPT's trailing normalisation. The stream stays one stream:
-the adds that follow update it and the map's ops lie in its repeated block (`roles.blocks`).
+``x = N(x + f(x))``: post-norm (N a norm with a gain and a bias), nGPT's trailing normalisation. The stream stays one
+stream: the adds that follow update it and the map's ops lie in its repeated block (`roles.blocks`).
 
 Read as the residual ``x + (N(x) - x)``, whose branch the exponents cannot form (a difference of equal scales): the
 map keeps the stream's scale (required both ways), a stream change passes through it once, and the changes its own
