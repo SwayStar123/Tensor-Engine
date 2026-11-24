@@ -179,7 +179,7 @@ def _reading(target: Stated, margins=None, unmeasured=None, partial=None, failur
              sites=("op",)) -> validate.CheckReading:
     """A `STUB` reading binding ``sites`` to ``target`` (as moved to `STUB`)."""
     return validate.CheckReading(STUB, dict.fromkeys(sites, (_stubbed(target),)), margins or {}, unmeasured or {},
-                                 partial or {}, failures or {}, tested)
+                                 partial or {}, failures or {}, tested=tested)
 
 
 def _stub_check(monkeypatch, result):

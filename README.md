@@ -33,8 +33,7 @@ Licence: Apache-2.0 (`LICENSE`, `NOTICE`).
 ## Scaling rules in plain language
 
 What the engine assumes (modelling choices are `Assumptions` fields; the stated assumptions a derivation read are in
-`Derivation.stated`, each with the `validate` check that tests it on the user's model or, `Stated.unverifiable`, why
-no finite check can: a limit, every input, all of training, or an idealised law):
+`Derivation.stated`, each with its check on the user's model or why none can exist, `Stated.unverifiable`):
 
 1. **At init, a weight and its input are independent.** A sum of n independent terms grows like √n (CLT).
 2. **Training aligns.** A gradient is a sum of outer products of the backward signal with the layer's inputs, so an

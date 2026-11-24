@@ -1603,6 +1603,7 @@ class CheckReading:
     ``margins``: per site, each seed's or one over the seeds (a premise holds where every margin is at least 1);
     ``unmeasured``: the sites it could not read (at some seed), and why; ``partial``: measured sites some of whose
     sampled rows it could not read, and why; ``failures``: where a refuted site fails, when the check says;
+    ``excluded``: rows a statement takes out of the premise at a measured site (read under it instead), and how many;
     ``tested``: its margins are a statistical test's, so one at least 1 is a non-rejection, not a read that held. A
     site given no margin is unmeasured. Read-only once built."""
     check: PremiseCheck
@@ -1611,6 +1612,7 @@ class CheckReading:
     unmeasured: Mapping[str, str] = field(default_factory=dict)
     partial: Mapping[str, str] = field(default_factory=dict)
     failures: Mapping[str, str] = field(default_factory=dict)
+    excluded: Mapping[str, str] = field(default_factory=dict)
     tested: bool = False
 
     def __post_init__(self):
@@ -1620,12 +1622,13 @@ class CheckReading:
         if wrong := [site for site, items in premises.items()
                      if not items or any(s.check != self.check for s in items)]:
             raise ValueError(f"{self.check}: sites {wrong} name no premise of this check")
-        if stray := sorted({*self.margins, *self.unmeasured, *self.partial, *self.failures} - premises.keys()):
+        if stray := sorted({*self.margins, *self.unmeasured, *self.partial, *self.failures, *self.excluded}
+                           - premises.keys()):
             raise ValueError(f"{self.check}: sites {stray} are read but bound to no premise")
         margins = {site: tuple(found) for site, found in self.margins.items() if found}
         unread = {site: "no observation" for site in premises if site not in margins and site not in self.unmeasured}
         frozen = {"premises": premises, "margins": margins, "unmeasured": {**self.unmeasured, **unread},
-                  "partial": dict(self.partial), "failures": dict(self.failures)}
+                  "partial": dict(self.partial), "failures": dict(self.failures), "excluded": dict(self.excluded)}
         for name, value in frozen.items():
             object.__setattr__(self, name, MappingProxyType(value))
         if unrefuted := sorted(self.failures.keys() - set(self.refuted)):
@@ -1667,7 +1670,7 @@ class CheckReading:
         def at(mapping):
             return {site: value for site, value in mapping.items() if site in premises}
         return CheckReading(self.check, premises, at(self.margins), at(self.unmeasured), at(self.partial),
-                            at(self.failures), self.tested)
+                            at(self.failures), at(self.excluded), self.tested)
 
 
 NO_COPY = "the model holds no copy of it (zero at init, its op dropped)"     # an empty stored copy list's reason

@@ -151,7 +151,7 @@ def describe(found: dict[str, tuple[Stated, list[str]]], model: str, runs: dict[
             if run is not None:
                 v = run.verdict
                 entry.update(refuted=list(v.refuted), unmeasured=dict(v.unmeasured), partial=dict(v.partial),
-                             failures=dict(v.failures), not_rejected=[site for site, outcome in v.outcomes.items()
+                             failures=dict(v.failures), excluded=dict(v.excluded), not_rejected=[site for site, outcome in v.outcomes.items()
                                                                       if outcome is Outcome.NOT_REJECTED])
     return out
 

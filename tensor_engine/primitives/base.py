@@ -39,7 +39,8 @@ import contextvars
 
 
 def mapped_parameter(map_, value: float | None) -> tuple[float, float]:
-    """A retained parameter map's value and derivative at the effective engine initialization."""
+    """A retained parameter map's value and derivative at its parameter's entries ``value`` (`init_start`; None:
+    zero)."""
     import torch
     with torch.inference_mode(False), torch.enable_grad():
         source = torch.full(map_.source_shape, 0.0 if value is None else float(value),
@@ -786,6 +787,13 @@ class Primitive:
         order, entry counts); None: not derived (the normaliser's backward is refused)."""
         return None
 
+    def vanishing_rows(self, op: Op, ctx=None) -> float:
+        """How many leading positions (the executed axis after the batch) of the output have rows whose norm has a
+        density at zero at init (vanishing order 1, `vanishing_order`) at ``ctx``'s sizes, or at every build without
+        one: a normaliser reading them is eps-attenuated on a fixed share of them at every size (`EPS_ATTENUATED_ROWS`);
+        math.inf: every position. Default none."""
+        return 0
+
     def radial_inputs(self, op: Op, orders, threshold: float) -> tuple[int, ...]:
         """Input slots along which a change moves the output by O(|output|) on every position where the output's
         vanishing order (`vanishing_order`) may be at most ``threshold``: a normaliser reading the output stays analytic
@@ -1523,11 +1531,23 @@ def own_sum(inexact: str | None = None) -> OwnGains:
 MOVES_COORDINATES = "its output's coordinates are not its input's, which the own rows' are read at"
 
 
+def init_start(op: Op, ctx) -> float | None:
+    """A constant-init parameter's entries at init as its op reads them, before any map: its base entry (`_constant`)
+    times its init scale and multiplier; None: a zero init."""
+    scale = ctx.init_scale(op)
+    return None if scale is None else _constant(op) * scale * ctx.multiplier(op)
+
+
+def _constant(op: Op) -> float:
+    """A constant-param primitive's base entry: a value-mapped parameter's traced constant (`Param.constant`), else
+    one."""
+    return 1.0 if op.param.constant is None else op.param.constant
+
+
 def init_value(op: Op, ctx) -> float:
-    """The effective value of a constant-init parameter's entries at init (gains start at their scale; 0 at a zero
-    init), through its parameter map."""
-    value = ctx.init_scale(op)
-    value = None if value is None else value * ctx.multiplier(op)
+    """The effective value of a constant-init parameter's entries at init (`init_start`; 0 at a zero init), through
+    its parameter map."""
+    value = init_start(op, ctx)
     if "parameter_map" in op.attrs:
         value, _ = mapped_parameter(op.attrs["parameter_map"], value)
     return 0.0 if value is None else value
@@ -1578,10 +1598,10 @@ def refuse_unknown_gain(op: Op) -> None:
 
 
 def constant_start(op: Op, shape, scale, ctx):
-    """A constant-param primitive's start: ones times ``scale``, or, under a traced "normal" law, `draw`n at that
-    RMS."""
+    """A constant-param primitive's start: its base entry (`_constant`) times ``scale``, or, under a traced "normal"
+    law, `draw`n at that RMS."""
     import torch
-    return draw(op, shape, scale, ctx) if op.param.init_law == "normal" else torch.ones(shape) * scale
+    return draw(op, shape, scale, ctx) if op.param.init_law == "normal" else torch.full(shape, _constant(op) * scale)
 
 
 def base_std(op: Op, ctx) -> float:

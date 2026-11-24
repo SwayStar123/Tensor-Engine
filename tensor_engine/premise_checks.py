@@ -14,10 +14,10 @@ import torch
 from scipy import stats
 
 from . import provenance, roles
-from .assumptions import (BOUNDED_RADIAL_SHARE, DENSE_GRADIENT_SUPPORT, EXACT_CANCELLATION, FIXED_NORM_GROUP_ENTRIES,
-                          LOSS_INVARIANT_PARAMETER, NORM_EPS_DOMINANCE, SPREAD_ATTENTION, UNCORRELATED_COPY_GRADIENTS,
-                          UNCORRELATED_TERMS, UNIFORM_IDS, UNREACHED_PARAMETER, USE_POSITIONS, USE_SUM_NONCANCELLATION,
-                          ZERO_PRODUCTS, Check, GradientScale, Stated)
+from .assumptions import (BOUNDED_RADIAL_SHARE, DENSE_GRADIENT_SUPPORT, EPS_ATTENUATED_ROWS, EXACT_CANCELLATION,
+                          FIXED_NORM_GROUP_ENTRIES, LOSS_INVARIANT_PARAMETER, NORM_EPS_DOMINANCE, SPREAD_ATTENTION,
+                          UNCORRELATED_COPY_GRADIENTS, UNCORRELATED_TERMS, UNIFORM_IDS, UNREACHED_PARAMETER,
+                          USE_POSITIONS, USE_SUM_NONCANCELLATION, ZERO_PRODUCTS, Check, GradientScale, Stated)
 from .calculus import (BLOCK_SECOND_MOMENT, CAPPED_RANK_GRADIENT, DAMPING_ABOVE_ROUNDOFF, FULL_RANK_GRADIENT,
                        RANK_ONE_GRADIENT, Transform)
 from .claims.updates import NEWTON_SCHULZ_BAND
@@ -29,8 +29,8 @@ from .lipschitz import feature_axes, features_last, layout_of
 from .liveness import LOSS_READS_ALL, Liveness
 from .newton_schulz import NEWTON_SCHULZ_LINEAR_GAIN, ORTHOGONAL_LINEAR_BRANCH, ROW_BLOCK_SATURATION
 from .onset import onset
-from .param_geometry import LOOKUP_ENCODINGS, is_lookup_input
-from .parts import GRADIENT_FREE_SLICE, gradient_free_slices, slices_of
+from .param_geometry import LOOKUP_ENCODINGS, is_lookup_input, slice_bounds
+from .parts import GRADIENT_FREE_SLICE, LOSS_INVARIANT_SLICE, gradient_free_parts, slices_of
 from .precision.rounding import NORMAL_RANGE, rounding_noise
 from .primitives import of
 from .primitives.base import OUTPUT, PARAM, Sums, UndeclaredSums, weights_logits
@@ -59,11 +59,14 @@ def checks(check: Check) -> Callable:
     return bind
 
 
-def _smallest_ratio(op, executions) -> tuple[float, int, int] | str:
+def _smallest_ratio(op, executions, attenuated: bool) -> tuple[float, int, int, int] | str:
     """(the smallest ratio of a read row's normalising moment to its epsilon over ``executions`` of ``op``, inf for a
     zero epsilon; the rows sampled; those not read: a moment at most the statistic's rounding floor, exactly zero for
-    an uncentred one), or why there is none (a non-finite epsilon). A non-finite moment raises."""
-    ratios, rows, zero = [], 0, 0
+    an uncentred one; with ``attenuated`` (it states `EPS_ATTENUATED_ROWS`), those at the leading positions its input's
+    producer declares vanishing, `norm.attenuated_rows`), or why there is none (a non-finite epsilon). A non-finite
+    moment raises."""
+    from .primitives.norm import attenuated_rows
+    ratios, rows, zero, excluded = [], 0, 0, 0
     for xs, w, ctx in executions:
         try:
             found = of(op).eps_statistic(op, xs, w, ctx)
@@ -77,46 +80,56 @@ def _smallest_ratio(op, executions) -> tuple[float, int, int] | str:
             return f"a non-finite epsilon {eps}"
         if not torch.isfinite(moment).all():
             raise FloatingPointError(f"{op.output.name}: a non-finite row moment at init")
-        read = moment > floor
-        rows += moment.numel()
-        zero += int((~read).sum())
+        vanishing = torch.zeros_like(moment, dtype=torch.bool)
+        if attenuated and (lead := attenuated_rows(op, ctx)):  # the executed axis after the batch holds the positions
+            vanishing[:, :min(lead, moment.shape[1])] = True
+        excluded += int(vanishing.sum())
+        read = (moment > floor) & ~vanishing
+        rows += moment.numel() - int(vanishing.sum())
+        zero += int(((moment <= floor) & ~vanishing).sum())
         if read.any():
             ratios.append(math.inf if eps == 0 else (moment[read].min() / eps).item())
     if not ratios:
         return "no row with a moment above its rounding floor executed"
-    return min(ratios), rows, zero
+    return min(ratios), rows, zero, excluded
 
 
 @checks(NORM_EPS_DOMINANCE.check)
 def norm_eps_dominance(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
     """`assumptions.NORM_EPS_DOMINANCE` checked at init: per op stating it, each seed's smallest ratio of a sampled
     row's normalising moment to its epsilon (`_smallest_ratio`; the claim's eps <= ms holds at 1); an op whose
-    sampled rows include zero ones (data-dependent: not the claim's) is partial; one whose inputs as executed are no
+    sampled rows include zero ones (data-dependent: not the claim's) is partial; rows read under
+    `EPS_ATTENUATED_ROWS` are left out and counted (``excluded``); one whose inputs as executed are no
     evidence about the user's data (`model.undeclared`) is unmeasured. It validates; it sets no coefficient."""
     d = model.derivation
     premises = _op_premises(d, NORM_EPS_DOMINANCE.check)
     stating = list(premises)
     unmeasured = {op.output.name: why for op in stating if (why := model.undeclared(op)) is not None}
     ops = [op for op in stating if op.output.name not in unmeasured]
+    attenuated = [op for op in ops if EPS_ATTENUATED_ROWS in of(op).stated(op, d.assumptions)]
     margins: dict[str, list[float]] = {op.output.name: [] for op in ops}
     zero_rows = {op.output.name: [0, 0] for op in ops}
+    excluded = {op.output.name: 0 for op in ops}
     for seed in range(first_seed, first_seed + seeds) if ops else ():
         executed = _executions(model, ops, seed)
         if unread := [op.output.name for op in ops if op not in executed]:
             raise ValueError(f"{type(model).__name__}.executions returned nothing for {', '.join(unread)}")
         for op in ops:
             found = executed[op]
-            reading = found if isinstance(found, str) else _smallest_ratio(op, found)
+            reading = found if isinstance(found, str) else _smallest_ratio(op, found, op in attenuated)
             if isinstance(reading, str):
                 unmeasured.setdefault(op.output.name, reading)
             else:
-                ratio, rows, zero = reading
+                ratio, rows, zero, left = reading
                 margins[op.output.name].append(ratio)
+                excluded[op.output.name] += left
                 zero_rows[op.output.name][0] += zero
                 zero_rows[op.output.name][1] += rows
     partial = {name: f"{zero} of {rows} sampled rows have a zero moment (at most its rounding floor)"
                for name, (zero, rows) in zero_rows.items() if zero}
-    return CheckReading(NORM_EPS_DOMINANCE.check, _named(premises), margins, unmeasured, partial)
+    left = {name: f"{count} rows at the leading positions its input's producer declares vanishing, read under "
+                  f"{EPS_ATTENUATED_ROWS.name!r}" for name, count in excluded.items() if count}
+    return CheckReading(NORM_EPS_DOMINANCE.check, _named(premises), margins, unmeasured, partial, excluded=left)
 
 
 
@@ -205,6 +218,37 @@ def _support(found: GradientPass, low: GradientPass, name: str, lookups, cotange
     return {label: (nonzero[label], reached[label]) for label in nonzero}
 
 
+def _dead_mask(param, rows: tuple, shape, transposed: bool = False) -> torch.Tensor | str:
+    """The coordinates of a stored copy of ``param`` (of ``shape``; ``transposed``: a matrix stored (fan-in, fan-out))
+    in its ``rows`` (fractions of its out dims, row-major: `Derivation.dead_rows`), or why they are not located."""
+    shape = tuple(shape)[::-1] if transposed else tuple(shape)
+    if transposed and len(shape) != 2 or len(shape) != len(param.shape):
+        return f"its {len(shape)} stored axes are not the parameter's {len(param.shape)}"
+    at = param.shape.index(param.out_dims[0])
+    if tuple(param.shape[at:at + len(param.out_dims)]) != tuple(param.out_dims):
+        return "its rows are not contiguous stored axes"
+    size = math.prod(shape[at:at + len(param.out_dims)])
+    mask = torch.zeros(math.prod(shape[:at]), size, math.prod(shape[at + len(param.out_dims):]), dtype=torch.bool)
+    for part in rows:
+        lo, hi = slice_bounds(part, size, f"{param.name}: ")
+        mask[:, lo:hi] = True
+    mask = mask.reshape(shape)
+    return mask.T if transposed else mask
+
+
+def _without_dead(param, rows: tuple, support: dict, transposed: bool) -> dict | str:
+    """`_support`'s reading with the coordinates in ``param``'s dead ``rows`` (`_dead_mask`) not required."""
+    if not rows:
+        return support
+    out = {}
+    for label, (seen, required) in support.items():
+        dead = _dead_mask(param, rows, seen.shape, transposed)
+        if isinstance(dead, str):
+            return f"{label}: {dead}"
+        out[label] = seen, required & ~dead
+    return out
+
+
 def _zero_inputs(executed: Mapping, reading: Mapping) -> str | None:
     """Why the dense graph inputs the ops of ``reading`` (op -> those inputs' indices) read in their ``executed``
     executions are not shown free of exact zeros; None: they are."""
@@ -260,20 +304,22 @@ def _deciding(required: int, missing: int, rate: float, level: float, read: int)
 @checks(DENSE_GRADIENT_SUPPORT.check)
 def dense_gradient_support(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
     """`assumptions.DENSE_GRADIENT_SUPPORT` checked at init (`_dense_support`)."""
-    return _dense_support(model, DENSE_GRADIENT_SUPPORT, seeds, first_seed)
+    return _dense_support(model, DENSE_GRADIENT_SUPPORT, seeds, first_seed, model.derivation.dead_rows)
 
 
 
 @checks(BLOCK_SECOND_MOMENT.check)
 def block_second_moment(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
     """`calculus.BLOCK_SECOND_MOMENT` checked at init: each Adam-mini block's coordinates, as `_dense_support`."""
-    return _dense_support(model, BLOCK_SECOND_MOMENT, seeds, first_seed)
+    return _dense_support(model, BLOCK_SECOND_MOMENT, seeds, first_seed, {})
 
 
 
-def _dense_support(model: ShippedModel | UserModule, stated: Stated, seeds: int, first_seed: int) -> CheckReading:
+def _dense_support(model: ShippedModel | UserModule, stated: Stated, seeds: int, first_seed: int,
+                   dead: Mapping) -> CheckReading:
     """``stated`` read as a dense gradient support at init: per parameter stating it, the coordinates of its stored
-    copies witnessed nonzero at some seed (`_support`) must cover the required ones. Law-free: a witness stands against
+    copies witnessed nonzero at some seed (`_support`) must cover the required ones (none in its ``dead`` rows, which
+    neither the seeds nor liveness's proof read: `_without_dead`, `_proof`). Law-free: a witness stands against
     a structural zero under every input law; a seed whose dense inputs hold exact zeros (`_zero_inputs`) is read only
     where they are declared data, a zero there being possibly the data's (``stated``'s remainder). A
     refutation needs a proof: liveness (`Liveness.proved`: the derived demand, or an exact invariance) shows
@@ -307,6 +353,8 @@ def _dense_support(model: ShippedModel | UserModule, stated: Stated, seeds: int,
             if name in unmeasured:
                 continue
             support = _support(found, low, name, lookups.get(name, ()), cotangents)
+            if not isinstance(support, str):
+                support = _without_dead(d.graph.params[name], dead.get(name, ()), support, name in model.transposed)
             if isinstance(support, str):
                 unmeasured[name] = support
                 continue
@@ -325,7 +373,7 @@ def _dense_support(model: ShippedModel | UserModule, stated: Stated, seeds: int,
     unread = [name for name in params if name in unmeasured]
     live = model.live() if unread or any(((r > 0) & (z == r)).any() for r, z in flat.values()) else None
     for name in unread:             # a proof refutes whatever the seeds read
-        if (proof := _proof(live, name)) is not None:
+        if (proof := _proof(live, d.graph.params[name], dead.get(name, ()))) is not None:
             margins[name] = (1 - proof[0] / proof[1],)
             failures[name] = proof[2]
     for name, (reads, zeros) in flat.items():
@@ -339,7 +387,7 @@ def _dense_support(model: ShippedModel | UserModule, stated: Stated, seeds: int,
             seen = (f"{missing} of {required} required coordinates zero at every seed (first: {label} at "
                     f"{tuple(at[0].tolist())}), on {model.inputs_read}"
                     + ("" if zero_inputs is None else f", declared data; {zero_inputs}"))
-        proof = _proof(live, name)
+        proof = _proof(live, d.graph.params[name], dead.get(name, ()))
         if proof is not None and _contradicted(live, counts[name], proof[0], missing, name in lookups):
             raise AssertionError(f"{name}: the seeds witness nonzero coordinates liveness proves dead ({proof[2]})")
         if proof is not None:       # a proof refutes whatever the seeds showed
@@ -373,12 +421,15 @@ def _contradicted(live: Liveness, counts: Mapping, dead: int, missing: int, look
                for label in shared for reads, zeros in [counts[label]])
 
 
-def _proof(live: Liveness | str | None, name: str) -> tuple[int, int, str] | None:
-    """How many of parameter ``name``'s coordinates (over its copies) ``live`` proves dead, of how many, and which and
-    why; None: none (or no liveness run: ``live`` None or why not)."""
+def _proof(live: Liveness | str | None, param, rows: tuple) -> tuple[int, int, str] | None:
+    """How many of ``param``'s coordinates (over its copies) ``live`` proves dead outside its derived dead ``rows``
+    (`_dead_mask`), of how many, and which and why; None: none (or no liveness run: ``live`` None or why not)."""
     if not isinstance(live, Liveness):
         return None
-    masks = {key: live.proved(key) for key in live.params if key.rsplit("__", 1)[0] == name}
+    masks = {key: live.proved(key) for key in live.params if key.rsplit("__", 1)[0] == param.name}
+    if rows:
+        masks = {key: mask & ~dead if isinstance(dead := _dead_mask(param, rows, mask.shape), torch.Tensor) else mask
+                 for key, mask in masks.items()}
     dead = {key: int(mask.sum()) for key, mask in masks.items()}
     if not any(dead.values()):
         return None
@@ -1356,6 +1407,46 @@ def loss_invariant_parameter(model: ShippedModel | UserModule, *, seeds: int = 3
 
 
 
+@checks(LOSS_INVARIANT_SLICE.check)
+def loss_invariant_slice(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
+    """`parts.LOSS_INVARIANT_SLICE` checked at init: per parameter stating it, no entry of its loss gradient in the
+    rows the derivation derives dead (`_dead_mask`) witnessed nonzero at any seed (`_support`'s witness); exact. An
+    invariance resting on other premises (the cross-entropy's shift, a normaliser's eps dominance) is unmeasured, as
+    in `loss_invariant_parameter`; one resting on none is the graph's own, so a module's surrogate loss reads it."""
+    d = model.derivation
+    premises = _param_premises(d, LOSS_INVARIANT_SLICE.check)
+    names = list(premises)
+    slices = slices_of(d.graph)
+    relied = {slices.parts[part].param: found for part, found in gradient_free_parts(slices).items() if found}
+    unmeasured = {name: f"its invariance rests on {', '.join(s.name for s in relied[name])}, whose residue its "
+                        "gradient carries" for name in names if name in relied}
+    unmeasured |= {name: "its dead rows are not located" for name in names
+                   if name not in d.dead_rows and name not in unmeasured}
+    params = [name for name in names if name not in unmeasured]
+    margins: dict[str, list[float]] = {name: [] for name in params}
+    failures = {}
+    for seed in range(first_seed, first_seed + seeds) if params else ():
+        high, low = (model.gradients([], params, seed, dtype) for dtype in (torch.float64, torch.float32))
+        for name in params:
+            support = _support(high, low, name, (), None)
+            dead = support if isinstance(support, str) else {
+                label: _dead_mask(d.graph.params[name], d.dead_rows[name], seen.shape, name in model.transposed)
+                for label, (seen, _) in support.items()}
+            if missing := dead if isinstance(dead, str) else next((m for m in dead.values() if isinstance(m, str)),
+                                                                   None):
+                unmeasured.setdefault(name, missing)
+                continue
+            if not any(mask.any() for mask in dead.values()):
+                unmeasured.setdefault(name, "no stored entry lies in its dead rows")
+                continue
+            seen = sum(int((support[label][0] & mask).sum()) for label, mask in dead.items())
+            margins[name].append(_exact(not seen)[0])
+            if seen:
+                failures.setdefault(name, f"seed {seed}: {seen} entries of its dead rows' loss gradient witnessed "
+                                          "nonzero")
+    return CheckReading(LOSS_INVARIANT_SLICE.check, premises, margins, unmeasured, failures=failures)
+
+
 def _regular(stored: torch.Tensor, factor: torch.Tensor, parameter_map) -> str | None:
     """Why one layer's value-mapped parameter breaks its premise at init (None: it holds): its entries one constant
     c, its executed multiplier ``factor`` one, f and f' finite and nonzero at c (`primitives.base.mapped_parameter`)."""
@@ -1622,14 +1713,17 @@ def _spectrum_check(model: ShippedModel | UserModule, stated: Stated, seeds: int
     return CheckReading(stated.check, premises, margins, unmeasured, failures=failures)
 
 
-def _rank_reach(full: bool) -> Callable:
-    """The reading of a gradient reaching its counted rank: min(fan_in, fan_out) (``full``; unmeasured where its
-    distinct input rows T fall below the fans, the premise's R >= fans not instantiated), else min(T, fans); margin
-    the singular values witnessed (`_rounding_ratios`) over it."""
+def _rank_reach(model: ShippedModel | UserModule, full: bool) -> Callable:
+    """The reading of a gradient reaching its counted rank: min(fan_in, fan_out), a centred side one below its size
+    (`ParamGeometry.centred`) (``full``; unmeasured where its distinct input rows T fall below the fans, the premise's
+    R >= fans not instantiated), else min(T, fans); margin the singular values witnessed (`_rounding_ratios`) over
+    it."""
     def read(name, copies, counted):
+        centred = model.derivation.params[name].geometry.centred
+        side = None if centred is None else centred[0]
         worst = (math.inf, "")
         for label, high, low in copies:
-            fans, t = min(high.shape), counted[label]
+            fans, t = min(high.shape[0] - (side == "out"), high.shape[1] - (side == "in")), counted[label]
             if full and t < fans:
                 return (f"{label}: {t} distinct input rows per step at the base build, below its fans' {fans}: "
                         "the full rank is out of reach there")
@@ -1646,7 +1740,7 @@ def _rank_reach(full: bool) -> Callable:
 @checks(FULL_RANK_GRADIENT.check)
 def full_rank_gradient(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
     """`calculus.FULL_RANK_GRADIENT` checked at init (`_rank_reach`)."""
-    return _spectrum_check(model, FULL_RANK_GRADIENT, seeds, first_seed, _rank_reach(True), terms=True)
+    return _spectrum_check(model, FULL_RANK_GRADIENT, seeds, first_seed, _rank_reach(model, True), terms=True)
 
 
 
@@ -1654,7 +1748,7 @@ def full_rank_gradient(model: ShippedModel | UserModule, *, seeds: int = 3, firs
 def capped_rank_gradient(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
     """`calculus.CAPPED_RANK_GRADIENT` checked at init (`_rank_reach`): a cap's base value is unspecified, so the
     reading is the largest counted rank the executed counts allow."""
-    return _spectrum_check(model, CAPPED_RANK_GRADIENT, seeds, first_seed, _rank_reach(False), terms=True)
+    return _spectrum_check(model, CAPPED_RANK_GRADIENT, seeds, first_seed, _rank_reach(model, False), terms=True)
 
 
 
@@ -1903,7 +1997,7 @@ def _free_slice_margin(graph, name: str, readers: Sequence[str], copies: list[St
                        ) -> str | tuple[float, str | None]:
     """Exact (`_exact`): the rows of parameter ``name``'s declared gradient-free slices ``readers`` (`_slice_rows`;
     each stacked member's, `EngineOptimizer.members`) unchanged by the step. Gradient-free is the graph's proof
-    (`parts.gradient_free_slices`), so a copy no gradient reaches holds it there; an executed gradient nonzero on
+    (`parts.gradient_free_parts`, exact), so a copy no gradient reaches holds it there; an executed gradient nonzero on
     those rows contradicts it and refutes."""
     moved = carrying = 0
     for copy in copies:
@@ -1931,7 +2025,10 @@ def gradient_free_slice(model: ShippedModel | UserModule, *, seeds: int = 3, fir
     gradient-free slices. Exact: a gradient-free row takes no update at all."""
     d = model.derivation
     undecayed = replace(model, stepping=replace(model.stepping, base_weight_decay=None))
-    free = gradient_free_slices(d)
+    slices, free = slices_of(d.graph), {}
+    for part, relied in gradient_free_parts(slices).items():
+        if relied is None:          # an exact zero: `GRADIENT_FREE_SLICE`'s; a loss invariance is `loss_invariant_slice`'s
+            free.setdefault(slices.parts[part].param, []).append(slices.parts[part].reader)
 
     def measure(name, copies):
         return _free_slice_margin(d.graph, name, free[name], copies) if name in free else \

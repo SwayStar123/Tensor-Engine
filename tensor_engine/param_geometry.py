@@ -301,7 +301,10 @@ class ParamGeometry:
     that rank too; ``input_drifts``: some bounded use's inputs depend on trained parameters (`input_set.drifting`).
     ``routed``: each use's `Share` of the positions selecting a routed member of a stack (None: not routed,
     `member_share`). ``base_*``: those counts at the trace's base build (None: unknown). ``norm``: its `ParamNorm`
-    (None only for a geometry built by hand)."""
+    (None only for a geometry built by hand). ``centred``: the stored side ("in" / "out") every gradient term's
+    backward factor is orthogonal to the all-ones vector on, every use's output being read only up to one shift per
+    position (`onset.invariances`: `FEATURES`, a cross-entropy's logits, a LayerNorm's input), so its rank is at most
+    that side's size minus one, and what that rests on (None: no such side)."""
     fan_in: Mono
     fan_out: Mono
     input_norm: str = "RMS"
@@ -318,6 +321,7 @@ class ParamGeometry:
     gradient_support: str | None = None
     lookup_side: str | None = None
     class_readout_side: str | None = None
+    centred: tuple[str, tuple[Stated, ...]] | None = None
 
     @property
     def class_readout(self) -> bool:
@@ -463,9 +467,12 @@ def _tied_layers(graph: Graph, streams: list[str], varies: bool, terms: tuple[Mo
 def param_geometry(graph: Graph) -> dict[str, ParamGeometry]:
     """Every parameter's `ParamGeometry`."""
     from .input_set import distinct_inputs, drifting, use_bound
+    from .onset import eps_dominated, invariances       # cycle: onset imports this module
     from .primitives import of
+    from .primitives.base import FEATURES
     from .roles import containing, layer_varying
     distinct, moving = distinct_inputs(graph), drifting(graph)
+    shifted = invariances(graph, dominated=eps_dominated(graph))
     held = containing(graph)
     # class logits: a loss input's lone feature dim, not a pairwise score (`validate._objective`)
     class_logits = {t for t in graph.loss_inputs if len(t.dims) == 1
@@ -483,6 +490,7 @@ def param_geometry(graph: Graph) -> dict[str, ParamGeometry]:
     supports: dict[str, list] = {}        # only gradient-contributing applications' primitive declarations
     lookup_sides: dict[str, str] = {}
     readout_sides: dict[str, str] = {}
+    centred: dict[str, list] = {}         # per parameter: each use's side its output's per-position shift centres
     for op in graph.ops:
         p = op.param
         if p is None:
@@ -502,6 +510,13 @@ def param_geometry(graph: Graph) -> dict[str, ParamGeometry]:
             continue
         support = primitive.gradient_support(op)
         supports.setdefault(name, []).append(support)
+        side = None
+        if matrix and FEATURES in shifted.kinds[op.output.name]:
+            side = "out" if stored and op.output.dims == p.out_dims else "in" if (
+                not stored and op.output.dims == p.in_dims) else None
+            if side and _base(p.out_dims if side == "out" else p.in_dims) == 1:
+                side = None         # one entry: the shift is its every change, an invariance, not a rank cap
+        centred.setdefault(name, []).append(side and (side, tuple(shifted.relies[op.output.name])))
         count = op.attrs.get("uses", ONE)
         if not ONE.le(count):
             raise ValueError(
@@ -532,8 +547,17 @@ def param_geometry(graph: Graph) -> dict[str, ParamGeometry]:
                                   _param_norm(p, applications), None if None in bounds else tuple(bounds),
                                   _base(p.in_dims), _base(p.out_dims), base_uses, tuple(routed.get(name, ())),
                                   drifts.get(name, False),
-                                  _support(supports.get(name, ())), lookup_side, readout_sides.get(name))
+                                  _support(supports.get(name, ())), lookup_side, readout_sides.get(name),
+                                  _centred(centred.get(name, [None])))
     return out
+
+
+def _centred(uses: list) -> tuple[str, tuple[Stated, ...]] | None:
+    """`ParamGeometry.centred` from each use's (side, what it rests on): one side every use centres, else None."""
+    sides = {use and use[0] for use in uses}
+    if len(sides) != 1 or None in sides:
+        return None
+    return sides.pop(), tuple(dict.fromkeys(s for _, rests in uses for s in rests))
 
 
 # ----- predicates on geometry (what presets assign by) ----------------------------------------------------------

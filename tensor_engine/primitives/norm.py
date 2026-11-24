@@ -9,8 +9,8 @@ from typing import Literal, get_args
 
 from .. import lineage, provenance, rulelang, rules
 from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, DELTA_RULE_ROWS, FIXED_EPS_PARTICLES,
-                           FIXED_NORM_GROUP_ENTRIES, LAYER_NORM_UNCORRELATED, NORM_EPS_DOMINANCE, NORMALISER_TAIL,
-                           SHARED_BATCH_MEAN, UNCORRELATED_COPY_GRADIENTS, Coherence, Stated, Unverifiable)
+                           EPS_ATTENUATED_ROWS, FIXED_NORM_GROUP_ENTRIES, LAYER_NORM_UNCORRELATED, NORM_EPS_DOMINANCE,
+                           NORMALISER_TAIL, SHARED_BATCH_MEAN, UNCORRELATED_COPY_GRADIENTS, Coherence, Stated, Unverifiable)
 from ..capture import Law
 from ..claims import CENTRED_MEAN_SQUARE
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal
@@ -24,8 +24,8 @@ from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, UPDATE, Absent, Cat, Flag,
 from ..rulelang import semantics
 from .base import (ANY, FEATURES, MAPS, PARAM, POSITION, POSITION_WISE, SCALE, Accumulation, Dependence, OwnGains,
                    PositionMap, GatedStatistic, Primitive, per_entry_support, Sums, UnsupportedFirstStepError,
-                   backward_sum, constant_start, gradient_formed, mapped_parameter, passes, refuse_unknown_gain,
-                   rescaled, unknown_value, weight_gradient, param_axes, same_axes, suffix_axes)
+                   backward_sum, constant_start, gradient_formed, init_start, mapped_parameter, passes,
+                   refuse_unknown_gain, rescaled, unknown_value, weight_gradient, param_axes, same_axes, suffix_axes)
 
 NORM_PROFILE_FLOOR = Stated(
     "normalisation's profile floor",
@@ -133,6 +133,17 @@ Kind = Literal["rms", "l2", "layer"]
 KINDS = get_args(Kind)
 
 
+def attenuated_rows(op, ctx=None) -> float:
+    """How many leading positions of a feature-wise normaliser's input its producer declares vanishing
+    (`Primitive.vanishing_rows`, at ``ctx``'s sizes), where its eps is positive: those rows are read under
+    `EPS_ATTENUATED_ROWS`."""
+    from . import of
+    producer = op.inputs[0].producer
+    if producer is None or not all(isinstance(e, Dim) for e in op.attrs["over"].extents) or not _eps(op) > 0:
+        return 0
+    return of(producer).vanishing_rows(producer, ctx)
+
+
 class Norm(Primitive):
     kind = "norm"
     first_step_profile = MAPS  # `Stat.profile`: its projection adds a floor to every coordinate
@@ -207,7 +218,8 @@ class Norm(Primitive):
     def stated(self, op, assumptions=None):
         centred = op.attrs.get("norm_kind", "rms") == "layer"     # its backward also annihilates the constant exactly
         return (tuple(a for a in super().stated(op, assumptions) if not centred or a is not BOUNDED_RADIAL_SHARE)
-                + ((LAYER_NORM_UNCORRELATED, BOUNDED_CENTRED_SHARE) if centred else ()))
+                + ((LAYER_NORM_UNCORRELATED, BOUNDED_CENTRED_SHARE) if centred else ())
+                + ((EPS_ATTENUATED_ROWS,) if attenuated_rows(op) else ()))
 
     def group_entries(self, op, graph):
         return (op.attrs["over"], _needed_entries(op)) if undeclared_fixed_extent(op, graph) else None
@@ -511,9 +523,7 @@ class Norm(Primitive):
         else:
             denominator = n * ms + eps if kind == "l2" else ms + eps
             attenuation = math.sqrt(ms / denominator) if ms else 0.0
-        parameter_gain = ctx.init_scale(op) if op.param is not None else 1.0
-        if parameter_gain is not None and op.param is not None:
-            parameter_gain *= ctx.multiplier(op)
+        parameter_gain = init_start(op, ctx) if op.param is not None else 1.0
         if op.param is not None and "parameter_map" in op.attrs:
             parameter_gain, _ = mapped_parameter(op.attrs["parameter_map"], parameter_gain)
         parameter_gain = 0.0 if parameter_gain is None else parameter_gain
@@ -541,9 +551,7 @@ class Norm(Primitive):
         r = ms / (ms + eps)
         fixed_gain = abs(op.attrs.get("constant_gain", 1.0))
         parameter_map = op.attrs.get("parameter_map")
-        init_gain = ctx.init_scale(op) if op.param is not None else 1.0
-        if init_gain is not None and op.param is not None:
-            init_gain *= ctx.multiplier(op)
+        init_gain = init_start(op, ctx) if op.param is not None else 1.0
         init_gain = 0.0 if init_gain is None else init_gain
         mapped_gain, map_derivative = (mapped_parameter(parameter_map, init_gain)
                                        if parameter_map is not None else (init_gain, 1.0))

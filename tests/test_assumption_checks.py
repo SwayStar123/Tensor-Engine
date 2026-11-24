@@ -5,6 +5,7 @@ for a check that can only show its premise, left unconfirmed) at exactly the pla
 fails here. A check no feasible build can pass says so (`NO_CLEAN_CASE`) in place of a clean control."""
 import math
 import re
+from fractions import Fraction
 
 import numpy as np
 import pytest
@@ -21,7 +22,7 @@ from tensor_engine.formats import BF16, E4M3
 from tensor_engine.liveness import LOSS_READS_ALL
 from tensor_engine.model_zoo import models as M
 from tensor_engine.newton_schulz import NEWTON_SCHULZ_LINEAR_GAIN, ORTHOGONAL_LINEAR_BRANCH, ROW_BLOCK_SATURATION
-from tensor_engine.parts import GRADIENT_FREE_SLICE, gradient_free_slices
+from tensor_engine.parts import GRADIENT_FREE_SLICE, LOSS_INVARIANT_SLICE, gradient_free_parts, slices_of
 from tensor_engine.precision.rounding import NORMAL_RANGE, rounding_noise
 from tensor_engine.primitives import of
 from tensor_engine.primitives.base import Sums, UndeclaredSums
@@ -40,9 +41,10 @@ from tensor_engine.validate import Outcome, ShippedModel, Stepped, Stepping
 from tensor_engine.premise_checks import (block_second_moment, bounded_radial_share, buffers_coincide,
                                           capped_rank_gradient, damping_above_roundoff, dense_gradient_support,
                                           dense_rank_one_factor, fixed_norm_group_entries, full_rank_gradient,
-                                          gradient_free_slice, loss_reads_all, norm_eps_dominance, normal_range,
-                                          orthogonal_linear_branch, rank_one_gradient, regular_parameter_map,
-                                          row_block_saturation, spread_attention, uncorrelated_coordinates,
+                                          gradient_free_slice, loss_invariant_slice, loss_reads_all,
+                                          norm_eps_dominance, normal_range, orthogonal_linear_branch,
+                                          rank_one_gradient, regular_parameter_map, row_block_saturation,
+                                          spread_attention, uncorrelated_coordinates,
                                           uncorrelated_copy_gradients, uncorrelated_writes, uniform_ids,
                                           unreached_parameter, use_sum_noncancellation)
 from tests import test_dense_gradient_support_check as support
@@ -68,7 +70,19 @@ def _norm_eps(value):
 
 
 def _structural_zero(monkeypatch):
-    return dense_gradient_support(shipped(fused_attention_graph(), FUSED_SIZES)), {"b_qkv"}
+    """A fused map's unread fourth part: dead in both W_qkv and b_qkv, rows no slice reads, so none derived dead."""
+    graph = fused_attention_graph(parts=4)
+    return dense_gradient_support(shipped(graph, {**FUSED_SIZES, "fused": 16})), {"W_qkv", "b_qkv"}
+
+
+def _invariant_slice(rows):
+    """The fused qkv bias's derived dead rows (its key third), or ``rows`` planted in their place."""
+    def reading(monkeypatch):
+        model = shipped(fused_attention_graph(), FUSED_SIZES)
+        if rows is not None:
+            model.derivation.dead_rows = {"b_qkv": rows}
+        return loss_invariant_slice(model), {"b_qkv"}
+    return reading
 
 
 def _dense_support(monkeypatch):
@@ -138,8 +152,10 @@ def _side(reads):
     return lambda monkeypatch: (unreached_parameter(exact.side_module(reads=reads)), {"side.weight"})
 
 
-def _map(f):
-    return lambda monkeypatch: (regular_parameter_map(maps.mapped(f, 0.0)[1]), {"mul"})
+def _map(constant):
+    """cos(g - 1) traced at g = 0 (f' = sin 1), its graph's constant ``constant`` (None: the traced one)."""
+    return lambda monkeypatch: (regular_parameter_map(maps.mapped(lambda g: torch.cos(g - 1), 0.0, constant)[1]),
+                                {"mul"})
 
 
 def _dead_block_slice(monkeypatch):
@@ -229,7 +245,7 @@ PLANTED = {
     premise_checks.loss_invariant_parameter: (
         lambda monkeypatch: premises.gain_before_norm(100.0, monkeypatch),
         lambda monkeypatch: premises.gain_before_norm(None, monkeypatch), True),
-    regular_parameter_map: (_map(lambda g: torch.cos(g - 1)), _map(lambda g: 1 + g), True),
+    regular_parameter_map: (_map(1.0), _map(None), True),          # f' = 0 at one
     premise_checks.use_positions: (lambda monkeypatch: premises.pairwise_use(4),
                                    lambda monkeypatch: premises.pairwise_use(1), True),
     block_second_moment: (_dead_block_slice, _dense_blocks, True),
@@ -246,6 +262,9 @@ PLANTED = {
     # a sphere of one radius per matrix rescales the free rows; decoupled decay is set aside (its own rule's)
     gradient_free_slice: (_detached_slice(Sphere(ADAM)), _detached_slice(ADAM, base_weight_decay=0.1), True),
     premise_checks.exact_zero_products: (_zero_products(torch.float16), _zero_products(None), True),
+    # the query third planted as dead: its gradient is witnessed nonzero
+    loss_invariant_slice: (_invariant_slice(((Fraction(0), Fraction(1, 3)),)), _invariant_slice(None),
+                           True),
 }
 
 
@@ -421,6 +440,8 @@ BINDINGS = {
     NORMAL_RANGE: (normal_range, lambda: first_step.adam_mlp(BF16)[0], _rounding_records),
     GRADIENT_FREE_SLICE: (gradient_free_slice, lambda: first_step.detached(ADAM, module=False), _stated_on_params),
     ZERO_PRODUCTS: (premise_checks.exact_zero_products, _readout_zero_products, _stated_on_params),
+    LOSS_INVARIANT_SLICE: (loss_invariant_slice, lambda: shipped(fused_attention_graph(), FUSED_SIZES),
+                           _stated_on_params),
 }
 
 
@@ -442,7 +463,7 @@ def _checked_statements() -> set[str]:
 
 
 def test_every_checked_statement_has_a_binding():
-    assert {_name(p) for p in BINDINGS} == _checked_statements() and len(BINDINGS) == 32
+    assert {_name(p) for p in BINDINGS} == _checked_statements() and len(BINDINGS) == 33
 
 
 @pytest.mark.parametrize("premise", BINDINGS, ids=_name)
@@ -528,7 +549,10 @@ def test_rotation_freedom_within_repeated_singular_values_is_not_read():
 def test_the_gradient_free_slice_is_read_on_its_declared_rows():
     model = first_step.detached(ADAM, module=False)
     d = model.derivation
-    (name, readers), = gradient_free_slices(d).items()
+    slices = slices_of(d.graph)
+    (part, relied), = gradient_free_parts(slices).items()
+    name, readers = slices.parts[part].param, [slices.parts[part].reader]
+    assert relied is None
     copies = model.step([name], 0, None)[name]
     assert premise_checks._free_slice_margin(d.graph, name, readers, copies) == (math.inf, None)
     carried = [c._replace(grad=torch.ones_like(c.before)) for c in copies]
