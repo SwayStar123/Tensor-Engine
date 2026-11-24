@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from .. import provenance, rulelang, rules
 from ..assumptions import (NORMALIZED_STREAM_TRANSPORT, NORM_EPS_DOMINANCE, UNCORRELATED_COPY_GRADIENTS, Coherence,
-                           Stated, Unverifiable)
+                           Stated, Unverifiable, beside)
 from ..capture import factor_scale, join, join_scaled, leading_indices, renormalized
 from ..crossover import BaseCount
 from ..errors import FirstStepRefused, UnsupportedMeasurementError
@@ -38,12 +38,18 @@ def _floored_end(branch):
     return any(_floored_end(op.inputs[i]) for i in primitive.value_preserving_inputs(op))
 
 
+UNCORRELATED_WRITES_IN_TRAINING = Stated(
+    "normalised-stream writes uncorrelated in training",
+    "the writes stay uncorrelated with the stream on the rows and inputs the init check does not sample and over "
+    "training, which sets the forgetting length; writes aligned with the stream forget over 1/c, so the declared "
+    "length is then an upper bound", unverifiable=Unverifiable.TRAINING)
 UNCORRELATED_WRITES = Stated(
     "normalised-stream writes uncorrelated",
     "a normalised (nGPT) stream's writes b are uncorrelated with the stream x they are interpolated with (independent "
     "random branches at init), so renormalising (1 - c) x + c b restores the -c x shrink to first order and the stream "
-    "forgets its past over 1/c^2 blocks (at most the depth); writes aligned with the stream forget over 1/c, so the "
-    "declared length is then an upper bound", unverifiable=Unverifiable.TRAINING)
+    "forgets its past over 1/c^2 blocks (at most the depth). Checked at init at the base build on the sampled rows: "
+    "the writes' mean cosine with the stream is within its sign-flip null (`validate.uncorrelated_writes`)",
+    check="uncorrelated_writes", remainder=UNCORRELATED_WRITES_IN_TRAINING)
 
 STREAM, BRANCH, DEPTH, NORMALIZED = Input(0), Input(1), Attr("depth"), Flag("normalized")
 # the multiplier of the branch: the fixed / free factor, times the learned step of a normalised (nGPT) residual
@@ -177,7 +183,7 @@ class Residual(Primitive):
         if memory is None or not (ONE.le(inverse) and (memory / 2).le(gain) and gain.le(memory)):
             undeclared(self.kind, f"a normalised stream with interpolation weight {-inverse} over {depth} blocks, "
                                   f"its writes {gain} times smaller than it: no sum of comparable terms")
-        stated = (UNCORRELATED_WRITES, NORMALIZED_STREAM_TRANSPORT)
+        stated = beside((UNCORRELATED_WRITES, NORMALIZED_STREAM_TRANSPORT))
         sums = (Accumulation("depth", memory, gain, stated),
                 Accumulation("mean square", size, rules.aligned_gain(size, Coherence.ALIGNED)))
         if d.grad.get(op.output.name) is not None:
