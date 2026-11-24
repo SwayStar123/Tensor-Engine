@@ -850,7 +850,7 @@ class Traced:
             raise FrontendError(f"{path or 'model'}: torch parametrizations are not traced; check and set up a freshly "
                                 "built target (apply_multipliers registers its own after the check)")
         # grad mode as the trace's builds ran (init_ runs under no_grad, which Dynamo records); the caller's RNG kept
-        with _fixed_rng(0), torch.enable_grad():
+        with _fixed_rng(0), torch.inference_mode(False), torch.enable_grad():
             gm = _symbolic_trace(_unshared(model), self.forward.example(model), use_export=self.forward.use_export)
         block_of = functools.partial(node_block, self.stack_outside)
         index = {node: k for k, node in enumerate(gm.graph.nodes)}

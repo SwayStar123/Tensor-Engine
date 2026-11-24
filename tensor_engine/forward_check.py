@@ -95,7 +95,7 @@ class Law:
         reading tolerance, up to a rounded extent's rounding)."""
         scales = [self.scale(point, points[0]) for point in (*points, target)]
         if all(isinstance(v, numbers.Integral) for v in self.values):
-            return isinstance(actual, numbers.Integral) and rounds_power_law((*self.values, actual), scales)
+            return float(actual).is_integer() and rounds_power_law((*self.values, actual), scales)
         exact = self.values[0] * math.prod((target[axis] / points[0][axis]) ** float(e)
                                            for axis, e in self.exponents.items() if axis not in self.rounded)
         return any(math.isclose(actual, exact * math.prod(factors), rel_tol=1e-6) for factors in
@@ -194,11 +194,17 @@ def _relative(form, encode: Callable[[Ref], Ref]):
     return form
 
 
+def _reads(form) -> list[int]:
+    if isinstance(form, Ref):
+        return [form.index]
+    return [k for item in form for k in _reads(item)] if isinstance(form, tuple) else []
+
+
 def _same_block(first, other, stream: tuple[Ref, Ref]) -> bool:
     """Whether a later block's form is its stack's first block's, the first block's stream input read as the later
     block's (``stream``: the two, as each block's form reads them)."""
-    if (first, other) == stream:
-        return True
+    if first == stream[0]:
+        return other == stream[1]
     if isinstance(first, tuple) and isinstance(other, tuple) and len(first) == len(other):
         return all(_same_block(a, b, stream) for a, b in zip(first, other))
     return first == other
@@ -240,6 +246,9 @@ def check(forward: TracedForward, target: list[Entry], streams: Mapping[tuple[st
             return Ref("back", (order[block] - order[read], position[ref.index]))
         return Ref("out", folded[ref.index])
 
+    last = {block[0]: block for block in members}     # each stack's last block
+    points = list(forward.points)
+    entered: dict[str, Ref] = {}       # per stack, where a later block's stream comes from
     for k, entry in enumerate(target):
         base = forward.entries[folded[k]]
         stack = entry.block and entry.block[0]
@@ -247,14 +256,18 @@ def check(forward: TracedForward, target: list[Entry], streams: Mapping[tuple[st
             first = target[counterpart[k]]
             stream = tuple(block_ref(block, Ref("node", streams[block])) if block in streams else None
                            for block in (first.block, entry.block))
-            same = _same_block(_relative(first.form, lambda ref: block_ref(first.block, ref)),
-                               _relative(entry.form, lambda ref: block_ref(entry.block, ref)), stream)
-        else:
-            same = _relative(entry.form, lambda ref: Ref("node", folded[ref.index])) == base.form
+            entry_in = stream[1]        # a later block's stream: one fixed node of the block before it
+            same = (stream == (None, None) or None not in stream and entry_in.kind == "back"
+                    and entry_in.index[0] == 1 and entered.setdefault(stack, entry_in) == entry_in) \
+                and _same_block(_relative(first.form, lambda ref: block_ref(first.block, ref)),
+                                _relative(entry.form, lambda ref: block_ref(entry.block, ref)), stream)
+        else:       # read from outside a stack, it is its last block
+            same = _relative(entry.form, lambda ref: Ref("node", folded[ref.index])) == base.form and all(
+                (read := target[r].block) is None or read in (entry.block, last[read[0]]) for r in _reads(entry.form))
         if not same or (entry.op, entry.target, stack) != (base.op, base.target, base.block and base.block[0]):
             refuse(f"{entry.described()} runs where the trace has {base.described()}")
         for slot, (actual, law) in enumerate(zip(entry.numbers, forward.laws[folded[k]])):
-            if law is not None and not law.holds(actual, list(forward.points), scale):
+            if law is not None and not law.holds(actual, points, scale):
                 traced = "; ".join(f"{axis} = {', '.join(f'{v:g}' for v in sorted({p[axis] for p in forward.points}))}"
                                    for axis in forward.points[0])
                 predicted = law.values[0] * law.scale(scale, forward.points[0])

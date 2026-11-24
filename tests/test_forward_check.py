@@ -138,34 +138,42 @@ class Shared(nn.Module):
 
 
 class SharedInput(nn.Module):
-    """Every block reads the stream and a shared stem tensor; past two blocks a swapped forward reads the stream in the
-    shared tensor's place."""
+    """Every block reads the stream and a shared stem tensor. Past two blocks the wiring may differ: a block reads the
+    stream in the shared tensor's place ("swap") or the stack's input as its stream ("parallel"), or the head reads the
+    second block ("middle")."""
 
-    def __init__(self, width, depth, swap):
+    def __init__(self, width, depth, wiring):
         super().__init__()
         self.stem, self.bias = nn.Conv2d(3, width, 3, padding=1), nn.Conv2d(3, width, 1)
         self.head = nn.Conv2d(width, 3, 3, padding=1)
         self.blocks = nn.ModuleList(Shared(width) for _ in range(depth))
-        self.swap = swap
+        self.wiring = wiring
 
     def forward(self, x):
         h, bias = self.stem(x), self.bias(x)
+        outputs = []
         for layer, block in enumerate(self.blocks):
-            h = block(h, h if self.swap and layer >= 2 else bias)
-        return self.head(h)
+            late = layer >= 2
+            stream = outputs[0] if late and self.wiring == "parallel" else h
+            outputs.append(h := block(stream, h if late and self.wiring == "swap" else bias))
+        return self.head(outputs[1] if len(outputs) > 2 and self.wiring == "middle" else h)
 
 
-@pytest.mark.parametrize("swap", [False, True])
-def test_a_later_block_reads_the_shared_input_where_the_traced_block_does(swap):
-    traced = trace(lambda width, depth: SharedInput(width, depth, swap), lambda _: (torch.randn(2, 3, 8, 8),), None,
+@pytest.mark.parametrize("wiring, match", [
+    ("serial", None),
+    ("swap", r"add_4 \(_operator\.add of add_3\) runs where the trace has add \(_operator\.add of stem, bias\)"),
+    ("parallel", r"add_4 \(_operator\.add of add_1, bias\) runs where the trace has add \(_operator\.add of stem, "
+                 r"bias\)"),
+    ("middle", r"head \(head of add_3\) runs where the trace has head \(head of add_1\)")])
+def test_later_blocks_and_the_head_are_wired_as_the_traced_block(wiring, match):
+    traced = trace(lambda width, depth: SharedInput(width, depth, wiring), lambda _: (torch.randn(2, 3, 8, 8),), None,
                    {"x": "BCHW"}, axes={"width": (8, 16), "depth": (1, 2)})
     derivation, rules = _rules(traced)
-    model, scale = SharedInput(32, 4, swap), {"width": 32, "depth": 4}
-    if swap:
-        _refused_unchanged(traced, derivation, rules, model, scale,
-                           r"add_4 \(_operator\.add of add_3\) runs where the trace has add \(_operator\.add of stem, bias\)")
-    else:
+    model, scale = SharedInput(32, 4, wiring), {"width": 32, "depth": 4}
+    if match is None:
         _trains(traced, derivation, rules, model, scale)
+    else:
+        _refused_unchanged(traced, derivation, rules, model, scale, match)
 
 
 class Policy(nn.Module):

@@ -2,7 +2,6 @@
 
 import argparse
 from collections import Counter
-from contextlib import contextmanager
 from dataclasses import replace
 from fractions import Fraction
 from functools import cache
@@ -34,7 +33,7 @@ from tensor_engine.validate import (STACK_RATIOS, Check, HeldSelection, _change,
 from ..looks import look_level, look_schedule
 from ..quantiles import f_isf, iv_precision, t_isf
 from . import design
-from .arms import _builders, _engine_key, build, engine, engine_conformance, predicted
+from .arms import _builders, _engine_key, build, engine, engine_conformance, predicted, reference_executors
 from .config import RunConfig
 from .train import _sync, _write_durable, git_commit, git_edits, training_loss
 
@@ -199,24 +198,10 @@ def gated_positions(cfg, traced):
     return {name: _structural_position(traced, at, name) for name in names}
 
 
-@contextmanager
-def _without_indexer_kl(model):
-    """The indexer KL off: a side term of the training loss whose data-dependent branch FX cannot trace; it changes no
-    value of the forward."""
-    computing = [module for module in model.modules() if getattr(module, "compute_indexer_loss", False)]
-    for module in computing:
-        module.compute_indexer_loss = False
-    try:
-        yield
-    finally:
-        for module in computing:
-            module.compute_indexer_loss = True
-
-
 def _record(model, inputs, stacks, positions):
     """(the values at ``positions`` of one eval-mode pass, the number of `objective` values it executed)."""
     model.eval()
-    with torch.no_grad(), _without_indexer_kl(model):
+    with torch.no_grad(), reference_executors(model):
         recorder = _ModuleRecorder(model, (inputs,), stacks,
                                    frozenset(at for at, role in positions.values() if role is not None))
         recorder.run(inputs)

@@ -95,16 +95,17 @@ def initialize(cfg, model):
 
 @contextlib.contextmanager
 def reference_executors(model):
-    """``model`` running the traced function inside: its reference paths (`_fast_switch`) and no indexer auxiliary loss
-    (PROTOCOL.md: the trace runs without it), as engine setup checks its forward (`Traced.check_forward`); as it was
-    after."""
+    """``model`` running the traced function inside, as it was after: its reference paths (`_fast_switch`; the fast ones
+    rest on `assert_fast_matches_reference`) and no indexer KL, a side term of the training loss whose data-dependent
+    branch FX cannot trace and which changes no value of the forward (PROTOCOL.md). Engine setup checks this forward
+    (`Traced.check_forward`)."""
     switches = [(module, switch[0], getattr(module, switch[0])) for module in model.modules()
                 if (switch := _fast_switch(module)) is not None]
     switches += [(module, "compute_indexer_loss", module.compute_indexer_loss) for module in model.modules()
                  if hasattr(module, "compute_indexer_loss")]
-    for module, attribute, _ in switches:
-        setattr(module, attribute, False)
     try:
+        for module, attribute, _ in switches:
+            setattr(module, attribute, False)
         yield
     finally:
         for module, attribute, value in switches:
