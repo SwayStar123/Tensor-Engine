@@ -262,6 +262,7 @@ class Invariances(NamedTuple):
     null: dict[str, bool]                       # per parameter, whether the loss ignores its complete gradient
     null_uses: frozenset[str]                   # the outputs of the parameter uses structurally zero on their own
     reliance: dict[str, dict[Stated, None]]     # per parameter, the assumptions its invariance rests on
+    relies: dict[str, dict[Stated, None]]       # per tensor, the assumptions its invariances rest on
 
 
 def invariances(graph: Graph, copies: dict[str, frozenset[int]] | None = None,
@@ -307,7 +308,7 @@ def invariances(graph: Graph, copies: dict[str, frozenset[int]] | None = None,
                 null_uses.add(op.output.name)
     for name, kinds in uses.items():
         kinds_of.setdefault(name, _joined(kinds))
-    return Invariances(kinds_of, null, frozenset(null_uses), reliance)
+    return Invariances(kinds_of, null, frozenset(null_uses), reliance, relies)
 
 
 def loss_invariance(t) -> frozenset:

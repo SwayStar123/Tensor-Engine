@@ -19,6 +19,7 @@ three seeds.
 """
 from __future__ import annotations
 
+import dataclasses
 import functools
 import math
 from fractions import Fraction as F
@@ -28,10 +29,10 @@ import pytest
 import torch
 
 from tensor_engine import Graph, Mono, MultiplierFree, derive_for, format_table, parameterize
-from tensor_engine.assumptions import NOMINAL_SHAPE_RMS, ExactRank, Structure
-from tensor_engine.calculus import (CAPPED_RANK_GRADIENT, FLAT_SPECTRUM, LAG_LIFT, MUON, RANK_READING, Chain,
-                                    Elementwise, Grafted, Identity, Kronecker, MemoryClass, MemoryClocks, Momentum,
-                                    Orthogonal, Rotated, read_rank)
+from tensor_engine.assumptions import CROSS_ENTROPY_SHIFT, NOMINAL_SHAPE_RMS, ExactRank, Structure
+from tensor_engine.calculus import (CAPPED_RANK_GRADIENT, FLAT_SPECTRUM, FULL_RANK_GRADIENT, LAG_LIFT, MUON,
+                                    RANK_READING, Chain, Elementwise, Grafted, Identity, Kronecker, MemoryClass,
+                                    MemoryClocks, Momentum, Orthogonal, Rotated, read_rank)
 from tensor_engine.capture import Law
 from tensor_engine.claims import MUON_RANK_CAP, NEWTON_SCHULZ_BAND
 from tensor_engine.exponents import ONE
@@ -42,6 +43,7 @@ from tensor_engine.newton_schulz import (NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, ORT
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.sde import TrainingScale
 from tensor_engine.update_norms import RANK_ONE_GRADIENT, UnitRMS
+from tensor_engine.validate import ShippedModel, full_rank_gradient
 from tensor_engine.model_zoo import models as M
 from .rank_counts import with_base_counts
 from . import slope_null
@@ -49,10 +51,12 @@ from .known_misses import listed
 from .slope_null import SETS, Mean, log_slope
 from .tp_checks import GAIN, linear_cubic, linear_quintic
 from .tp_models import dense_tanh_mlp
+from .derivation_grid import BASE as GRID_BASE, _rank_graph
 
 D = torch.float64
 AUTO = Chain(Orthogonal(rank="auto"), "muon")
 ONE_RANK = Chain(Orthogonal(rank="one"), "muon")
+SHAMPOO_AUTO = Chain(Kronecker(rank="auto"))
 SEEDS = (0, 1, 2)
 DELTA, LO, HI = (float(MUON_RANK_CAP.value(k)) for k in ("delta", "lo", "hi"))
 
@@ -129,6 +133,48 @@ def test_auto_resolves_to_the_uses_growing_slower_than_the_fans_and_full_faster(
         Orthogonal(rank="auto").resolved(param_geometry(M.deep_transformer())["W_o"])
     with pytest.raises(ValueError):
         Orthogonal(rank="best")
+
+
+def _centred_graph(tail: str | None):
+    """dense 8 -> W (64, width) -> tanh -> head (8 classes), every use counted 256 at the base; ``tail``: "layer" a
+    LayerNorm between W and the tanh, "softcap" a tanh after the logits."""
+    g = Graph()
+    x = g.input("x", g.dim("in", base_size=8), encoding="dense")
+    h = g.linear(x, g.dim("d", width=1, base_size=64), "W", base_uses=256)
+    h = g.norm(h, "ln", gain=False, kind="layer") if tail == "layer" else h
+    logits = g.linear(g.act(h, "tanh", name="h"), g.dim("out", base_size=8), "head", base_uses=256)
+    g.loss(g.act(logits, "tanh", name="capped") if tail == "softcap" else logits)
+    return g
+
+
+def test_a_centred_side_caps_the_counted_rank_one_below_its_size():
+    """Every term of a gradient whose use's output the loss reads only up to one shift per position (`FEATURES`:
+    softmax-minus-onehot rows sum to zero over classes; a LayerNorm's centring) is orthogonal to the all-ones vector
+    there: r <= min(C - 1, d, R), resting on what the shift rests on (the cross-entropy's; not it for a LayerNorm's).
+    A softcap after the logits passes no shift: no cap."""
+    plain, layer, capped = (param_geometry(_centred_graph(tail)) for tail in (None, "layer", "softcap"))
+    assert plain["head"].centred == ("out", (CROSS_ENTROPY_SHIFT,)) and plain["W"].centred is None
+    assert layer["W"].centred[0] == "out" and CROSS_ENTROPY_SHIFT not in layer["W"].centred[1]
+    assert capped["head"].centred is None
+    assert read_rank(plain["head"], None).base == 7 and read_rank(capped["head"], None).base == 8
+
+    def fan_out(geometry):
+        return next(t.base for t in read_rank(geometry, None).terms if t.input == "fan_out")
+    assert (fan_out(layer["W"]), fan_out(plain["W"])) == (63, 64)
+    assert CROSS_ENTROPY_SHIFT in read_rank(plain["head"], None).premises
+
+
+def test_the_full_rank_check_reads_the_centred_cap_on_the_shipped_model():
+    """Shampoo on the rank models' cross-entropy head (8 classes): full-rank premise stated, the counted rank C - 1 =
+    7, which every seed's gradient reaches; uncentred, the same gradients refute a counted rank of 8."""
+    graph = _rank_graph("dense", 8, Mono.of(seq=1))
+    d = derive_for(graph, SHAMPOO_AUTO)
+    assert {FULL_RANK_GRADIENT, CROSS_ENTROPY_SHIFT} <= set(d.param_stated["head"])
+    found = full_rank_gradient(ShippedModel(d, SHAMPOO_AUTO, GRID_BASE))
+    assert "head" not in found.refuted and found.margins["head"] == (1.0, 1.0, 1.0)
+    d.params["head"].geometry = dataclasses.replace(d.params["head"].geometry, centred=None)
+    found = full_rank_gradient(ShippedModel(d, SHAMPOO_AUTO, GRID_BASE))
+    assert found.refuted == ("head",) and found.margins["head"] == (7 / 8,) * 3
 
 
 @pytest.mark.parametrize("uses,momentum,rank,structure", [

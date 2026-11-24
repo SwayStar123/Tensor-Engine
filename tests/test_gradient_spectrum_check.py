@@ -82,11 +82,14 @@ def test_full_rank_confirms_where_the_fans_are_in_reach_and_a_confined_input_ref
     assert planted.failures["W_out"] == "W_out__0: 4 of its counted rank 8 singular values above their rounding"
 
 
-def test_a_cross_entropy_readout_whose_classes_are_its_smaller_fan_misses_one_rank():
-    """A finding, not a tolerance: the loss gradient at the logits sums to zero over the classes (softmax minus a
-    one-hot), so the readout's gradient has rank at most classes - 1 at every size."""
-    found = full_rank_gradient(_shipped(_dense_mlp(), SHAMPOO, WIDE))
-    assert found.refuted == ("W_out",) and found.margins["W_out"] == (7 / 8,) * 3
+def test_a_cross_entropy_readout_whose_classes_are_its_smaller_fan_reaches_classes_minus_one():
+    """The loss gradient at the logits sums to zero over the classes (softmax minus a one-hot), so the readout's
+    gradient has rank at most classes - 1 at every size: the derivation reads that cap (`ParamGeometry.centred`) and
+    the check counts it, so the premise confirms at C - 1 = 7."""
+    model = _shipped(_dense_mlp(), SHAMPOO, WIDE)
+    assert model.derivation.params["W_out"].geometry.centred[0] == "out"
+    found = full_rank_gradient(model)
+    assert "W_out" not in found.refuted and found.margins["W_out"] == (1.0,) * 3
 
 
 def test_a_fixed_input_frame_caps_the_rank_of_the_matrix_reading_it():

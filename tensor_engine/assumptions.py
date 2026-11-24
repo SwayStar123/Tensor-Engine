@@ -198,7 +198,7 @@ CHECKS = {"norm_eps_dominance": ("norm eps dominance",), "dense_gradient_support
           "row_block_saturation": ("row-block Newton-Schulz saturation",),
           "orthogonal_linear_branch": ("orthogonal linear Newton-Schulz branch",),
           "damping_above_roundoff": ("damping_above_roundoff",), "normal_range": ("normal-range storage",),
-          "gradient_free_slice": ("gradient-free slice",)}
+          "gradient_free_slice": ("gradient-free slice",), "loss_invariant_slice": ("loss-invariant slice",)}
 
 _SUPPLIED = object()    # `Irreducible`'s builder's token (`supplied`): no other code builds one
 
@@ -1251,8 +1251,9 @@ DENSE_GRADIENT_SUPPORT_BEYOND_SAMPLE = Stated(
 DENSE_GRADIENT_SUPPORT = Stated(
     "dense gradient support",
     "at init on the base build, no coordinate of the parameter's gradient (for a column lookup, of the columns its "
-    "ids reach) is structurally zero through the graph: on inputs with no exactly zero entry, each is nonzero beyond "
-    "its rounding at some seed.",
+    "ids reach) outside the rows the derivation derives dead (`Derivation.dead_rows`: a gradient-free row slice) is "
+    "structurally zero through the graph: on inputs with no exactly zero entry, each is nonzero beyond its rounding at "
+    "some seed.",
     check="dense_gradient_support",
     remainder=DENSE_GRADIENT_SUPPORT_BEYOND_SAMPLE)
 

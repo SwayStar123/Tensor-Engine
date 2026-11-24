@@ -2,6 +2,8 @@
 control: the registry covers `assumptions.CHECKS` exactly; each entry's planted model must be refuted (or, for a check
 that can only show its premise, left unconfirmed) at exactly the planted sites, and its clean model confirmed with
 every clean site read, so a check that always refutes (or never confirms) fails here."""
+from fractions import Fraction
+
 import numpy as np
 import pytest
 import torch
@@ -15,8 +17,8 @@ from tensor_engine.torch_model import GraphModel
 from tensor_engine.validate import (ShippedModel, block_second_moment, bounded_radial_share, buffers_coincide,
                                     capped_rank_gradient, damping_above_roundoff, dense_gradient_support,
                                     dense_rank_one_factor, fixed_norm_group_entries, full_rank_gradient,
-                                    gradient_free_slice, loss_reads_all, norm_eps_dominance, normal_range,
-                                    orthogonal_linear_branch, rank_one_gradient, regular_parameter_map,
+                                    gradient_free_slice, loss_invariant_slice, loss_reads_all, norm_eps_dominance,
+                                    normal_range, orthogonal_linear_branch, rank_one_gradient, regular_parameter_map,
                                     row_block_saturation, spread_attention, uncorrelated_coordinates,
                                     uncorrelated_copy_gradients, uncorrelated_writes, uniform_ids, unreached_parameter,
                                     use_sum_noncancellation)
@@ -41,7 +43,19 @@ def _norm_eps(value):
 
 
 def _structural_zero(monkeypatch):
-    return dense_gradient_support(grad._shipped(fused_attention_graph(), grad.FUSED_SIZES)), {"b_qkv"}
+    """A fused map's unread fourth part: dead in both W_qkv and b_qkv, rows no slice reads, so none derived dead."""
+    graph = fused_attention_graph(parts=4)
+    return dense_gradient_support(grad._shipped(graph, {**grad.FUSED_SIZES, "fused": 16})), {"W_qkv", "b_qkv"}
+
+
+def _invariant_slice(rows):
+    """The fused qkv bias's derived dead rows (its key third), or ``rows`` planted in their place."""
+    def reading(monkeypatch):
+        model = grad._shipped(fused_attention_graph(), grad.FUSED_SIZES)
+        if rows is not None:
+            model.derivation.dead_rows = {"b_qkv": rows}
+        return loss_invariant_slice(model), {"b_qkv"}
+    return reading
 
 
 def _dense_support(monkeypatch):
@@ -226,6 +240,8 @@ PLANTED = {
     "normal_range": (_stored_range(E4M3, base_lr=1e3), _stored_range(BF16), True),
     # a sphere of one radius per matrix rescales the free rows; decoupled decay is set aside (its own rule's)
     "gradient_free_slice": (_detached_slice(Sphere(ADAM)), _detached_slice(ADAM, base_weight_decay=0.1), True),
+    # the query third planted as dead: its gradient is witnessed nonzero
+    "loss_invariant_slice": (_invariant_slice(((Fraction(0), Fraction(1, 3)),)), _invariant_slice(None), True),
     "exact_zero_products": (_zero_products(torch.float16), _zero_products(None), True),
 }
 

@@ -1588,7 +1588,8 @@ FULL_RANK_GRADIENT_BEYOND_SAMPLE = Stated(
 FULL_RANK_GRADIENT = Stated(
     "full_rank_gradient",
     "at init on the base build, wherever a gradient's distinct input rows per step reach both fans, its singular "
-    "values above their rounding number min(fan_in, fan_out).", gradient_rank=True, counted_rank=True,
+    "values above their rounding number min(fan_in, fan_out), a centred side one below its size "
+    "(`ParamGeometry.centred`).", gradient_rank=True, counted_rank=True,
     check="full_rank_gradient", remainder=FULL_RANK_GRADIENT_BEYOND_SAMPLE)
 CAPPED_RANK_GRADIENT_BEYOND_SAMPLE = Stated(
     "capped_rank_gradient beyond the sample",
@@ -1598,7 +1599,8 @@ CAPPED_RANK_GRADIENT_BEYOND_SAMPLE = Stated(
 CAPPED_RANK_GRADIENT = Stated(
     "capped_rank_gradient",
     "at init on the base build, each gradient's singular values above their rounding number min(T, fan_in, fan_out), "
-    "T its distinct input rows per step: it reaches every counted rank the executed counts allow.",
+    "T its distinct input rows per step, a centred side one below its size (`ParamGeometry.centred`): it reaches every "
+    "counted rank the executed counts allow.",
     gradient_rank=True, counted_rank=True, check="capped_rank_gradient", remainder=CAPPED_RANK_GRADIENT_BEYOND_SAMPLE)
 RANK_ONE_GRADIENT_BEYOND_SAMPLE = Stated(
     "rank_one_gradient beyond the sample",
@@ -1871,6 +1873,7 @@ def read_rank(geometry: ParamGeometry, lifted_by: Transform | None) -> RankReadi
             rank = "one"
     derived = tuple((axis, size.get(axis)) for axis in axes)
     crossings = tuple(c for axis, term in limits for c in _crossings(axis, term, terms))
+    premises += _centred_premises(geometry, terms, limits)
     return RankReading(rank, size, min(count.base for count in terms), limits, crossings, (*premises, LAG_LIFT),
                        lifted_by, tuple(terms), derived, geometry.input_set is not None and geometry.input_drifts)
 
@@ -1886,12 +1889,34 @@ def _limit(terms, axis: str | None) -> BaseCount:
     return min(tied, key=lambda c: (not all(c.size.le(o.size) for o in tied), c.input not in ("uses", "input_set")))
 
 
+def _fans(geometry: ParamGeometry) -> tuple[BaseCount, BaseCount]:
+    """The fan terms of r: a centred side (`ParamGeometry.centred`) one below its size, every term's backward factor
+    orthogonal to the all-ones vector there."""
+    side = None if geometry.centred is None else geometry.centred[0]
+
+    def fan(what, size, base, centred):
+        return (BaseCount(what[0], f"{what[1]} less the all-ones direction its backward is orthogonal to", size,
+                          None if base is None else base - 1) if centred else BaseCount(*what, size, base))
+    return (fan(("fan_in", "read fan-in"), geometry.read_fan_in, geometry.base_read_fan_in, side == "in"),
+            fan(("fan_out", "fan-out"), geometry.fan_out, geometry.base_fan_out, side == "out"))
+
+
+def _centred_premises(geometry: ParamGeometry, terms, limits) -> tuple[Stated, ...]:
+    """What a centred fan rests on (`ParamGeometry.centred`), where it binds the rank: r's term at the base or in a
+    limit."""
+    if geometry.centred is None:
+        return ()
+    fan = f"fan_{geometry.centred[0]}"
+    base = min(count.base for count in terms)
+    binding = [term for _, term in limits] + [count for count in terms if count.base == base]
+    return geometry.centred[1] if any(term.input == fan for term in binding) else ()
+
+
 def _rank_terms(geometry: ParamGeometry) -> tuple[list[BaseCount], tuple[Stated, ...]]:
-    """The terms of r = min(R, b_in, b_out) (`read_rank`; R first, then the distinct-input cap last) and what R rests
-    on (`_outer_products`); refused where a base is unknown."""
+    """The terms of r = min(R, b_in, b_out) (`read_rank`; R first, then the distinct-input cap last; a centred fan
+    one below its size, `_fans`) and what R rests on (`_outer_products`); refused where a base is unknown."""
     uses, premises = _outer_products(geometry)
-    terms = [uses, BaseCount("fan_in", "read fan-in", geometry.read_fan_in, geometry.base_read_fan_in),
-             BaseCount("fan_out", "fan-out", geometry.fan_out, geometry.base_fan_out)]
+    terms = [uses, *_fans(geometry)]
     if (input_set := geometry.input_set) is not None:
         terms.append(BaseCount("input_set", "distinct inputs per step (summed over its uses)", *input_set))
     unknown = [count.what for count in terms if count.base is None]
@@ -1907,8 +1932,7 @@ def full_rank_reading(geometry: ParamGeometry) -> RankReading | None:
     along an axis or a ray (or at the base, with no axis); else r = min(fans) holds along each axis above where V last
     meets the fan that is smaller there (`_crossings`; past step one a drifting V only rises). None without V or a
     base: the premise is then only stated."""
-    fans = (BaseCount("fan_in", "read fan-in", geometry.read_fan_in, geometry.base_read_fan_in),
-            BaseCount("fan_out", "fan-out", geometry.fan_out, geometry.base_fan_out))
+    fans = _fans(geometry)
     if geometry.input_set is None or None in (geometry.input_set[1], *(fan.base for fan in fans)):
         return None
     cap = BaseCount("input_set", "distinct inputs per step (summed over its uses)", *geometry.input_set)
@@ -1931,7 +1955,8 @@ def full_rank_reading(geometry: ParamGeometry) -> RankReading | None:
                               "rank='auto' (read off the graph) or the rank")
     limits = tuple((axis, _limit(fans, axis)) for axis in axes)
     crossings = tuple(c for axis, fan in limits for c in _crossings(axis, fan, terms))
-    return RankReading("full", r, min(count.base for count in terms), limits, crossings, (FULL_RANK_GRADIENT,), None,
+    return RankReading("full", r, min(count.base for count in terms), limits, crossings,
+                       (FULL_RANK_GRADIENT, *_centred_premises(geometry, fans, limits)), None,
                        terms, tuple((axis, r.get(axis)) for axis in axes), geometry.input_drifts)
 
 

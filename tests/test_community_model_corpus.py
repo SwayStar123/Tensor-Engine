@@ -18,7 +18,7 @@ from tensor_engine.assumptions import NotDerived, NotMaximal
 from tensor_engine.errors import FrontendError
 from tensor_engine.exponents import Mono
 from tensor_engine.frontend import runtime_mask_reason, trace
-from tensor_engine.parts import sliced
+from tensor_engine.parts import LOSS_INVARIANT_SLICE, sliced
 from tensor_engine.primitives import of
 from tensor_engine.rescaling import placements
 from tests.cached import cache
@@ -489,19 +489,26 @@ def test_attention_projections_bind_every_slice(name, fused):
 
 
 @pytest.mark.slow
-def test_gpt2_key_bias_slice_is_proved_dead_on_the_module():
-    """`UserModule.live` executes GPT-2 at its example's shapes (the position axis no FX node records): softmax's shift
-    invariance proves the key third of c_attn.bias dead, so the dense check refutes it, resting on exact cancellation."""
-    case = next(case for case in CASES if case.name == "hf_gpt2")
+@pytest.mark.parametrize("name, bias", [("hf_gpt2", "model.transformer.h.0.attn.c_attn.bias"),
+                                        ("timm_vit", "model.blocks.0.attn.qkv.bias")])
+def test_fused_key_bias_slice_is_derived_dead_on_the_module(name, bias):
+    """`UserModule.live` executes the module at its example's shapes (the position axis no FX node records): softmax's
+    shift invariance proves the key third of the fused qkv bias dead, which the derivation derives too
+    (`Derivation.dead_rows`, `parts.LOSS_INVARIANT_SLICE`): the dense check confirms on the other rows, and the key
+    rows' gradient is witnessed nowhere above its rounding."""
+    case = next(case for case in CASES if case.name == name)
     require_pinned(case.package)
     traced = traced_case(case.name)
-    module = validate.UserModule(case.build, case.example, traced, *_adam_rules(case.name), inputs_are_data=True)
-    bias = "model.transformer.h.0.attn.c_attn.bias"
+    derivation, rules = _adam_rules(case.name)
+    module = validate.UserModule(case.build, case.example, traced, derivation, rules, inputs_are_data=True)
     live = module.live()
     third = live.params[f"{bias}__0"].numel() // 3
     assert live.proved(f"{bias}__0").nonzero().flatten().tolist() == list(range(third, 2 * third))
+    assert derivation.dead_rows == {bias: ((Fraction(1, 3), Fraction(2, 3)),)}
+    assert LOSS_INVARIANT_SLICE in derivation.param_stated[bias]
     found = validate.dense_gradient_support(module, seeds=3)
-    assert bias in found.refuted and found.failures[bias].endswith("assumes: exact cancellation")
+    assert bias in found.margins and bias not in found.refuted and bias not in found.partial
+    assert validate.loss_invariant_slice(module, seeds=3).confirmed
 
 
 @pytest.mark.slow

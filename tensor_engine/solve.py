@@ -420,6 +420,8 @@ class Derivation(DesiderataReport):
     source: Graph | None = None
     unstepped: dict[str, tuple[Stated, ...]] = field(default_factory=dict)
     unreached: frozenset[str] = frozenset()     # the unstepped parameters no loss reaches
+    # per parameter, the rows of its gradient-free row slices, as fractions of its rows (`parts.dead_rows`)
+    dead_rows: dict[str, tuple[tuple[Fraction, Fraction], ...]] = field(default_factory=dict)
     # the init scales it was given, per parameter (pretrained, ``init``, a fixed constant): `_derive_with`'s ``fixed``
     given_inits: dict[str, Mono] = field(default_factory=dict)
     # the (sigma, mu, grown) scales and free multipliers the derivation was evaluated at, per parameter: what
@@ -3858,6 +3860,7 @@ def _derive_stepped(full: Graph, stepped: tuple, assumptions: Assumptions, init_
                 decide(derivation, GRADIENT_CUT_PARAMETER, Decision.DERIVED,
                        f"{name}: every gradient path is cut by the graph's structure (`onset.gradient_cut`)")
             slices = parts.slices_of(graph)
+            derivation.dead_rows = parts.dead_rows(graph, slices)
             steps = parts.RowBlockSteps() if optimizer is None else parts.row_block_steps(derivation, optimizer, slices)
             derivation.row_steps = None if optimizer is None else (optimizer, steps)
             below, unchecked = parts.check(derivation, slices, steps.shifts)

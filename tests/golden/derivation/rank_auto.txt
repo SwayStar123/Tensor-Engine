@@ -1,7 +1,7 @@
 === rank auto dense R=16 (fixed) / muon
   read W_in: rank=full base=8 limits={'width': 'fan_in'} derived=1 mu=1 stated=['rank reading', 'lag lift']
   read W: rank=fixed base=16 limits={'width': 'uses'} derived=1 mu=n^-1 stated=['rank reading', 'lag lift']
-  read head: rank=full base=8 limits={'width': 'fan_out'} derived=1 mu=n^-1 stated=['rank reading', 'lag lift']
+  read head: rank=full base=7 limits={'width': 'fan_out'} derived=1 mu=n^-1 stated=['rank reading', 'shift-invariant loss', 'lag lift']
   update_ranks=[('W', 'fixed')]
   crossover W delta: rank reading's term 1 along width crosses its leading 0 at 34.97x the base width (set by read fan-in = 64, uses per step (batch x positions, summed over its uses) = 16; constant 139.9; its terms are alternatives, past step one)
 param  shape    multiplier  init std  lr        eps       wd        1-beta1  1-beta2
@@ -12,7 +12,7 @@ head   out x d  1           n^-1      n^(-1/2)  n^(1/2)   n^(1/2)   1        1
 === rank auto dense R=16 (fixed) / shampoo
   read W_in: rank=full base=8 limits={'width': 'fan_in'} derived=1 mu=1 stated=['rank reading', 'lag lift']
   read W: rank=fixed base=16 limits={'width': 'uses'} derived=1 mu=n^-1 stated=['rank reading', 'lag lift']
-  read head: rank=full base=8 limits={'width': 'fan_out'} derived=1 mu=n^-1 stated=['rank reading', 'lag lift']
+  read head: rank=full base=7 limits={'width': 'fan_out'} derived=1 mu=n^-1 stated=['rank reading', 'shift-invariant loss', 'lag lift']
   update_ranks=[('W', 'fixed')]
   crossover W delta: rank reading's term 1 along width crosses its leading 0 at unknown (set by read fan-in = 64, uses per step (batch x positions, summed over its uses) = 16; constant unit, not derived; its terms are alternatives, past step one)
 param  shape    multiplier  init std  lr        eps   wd        1-beta1  1-beta2
@@ -23,7 +23,7 @@ head   out x d  1           n^-1      n^(-1/2)  n     n^(1/2)   1        1
 === rank auto dense R=256 (fixed) / muon
   read W_in: rank=full base=8 limits={'width': 'fan_in'} derived=1 mu=1 stated=['rank reading', 'lag lift']
   read W: rank=fixed base=64 limits={'width': 'uses'} derived=1 mu=n^-1 stated=['rank reading', 'lag lift']
-  read head: rank=full base=8 limits={'width': 'fan_out'} derived=1 mu=n^-1 stated=['rank reading', 'lag lift']
+  read head: rank=full base=7 limits={'width': 'fan_out'} derived=1 mu=n^-1 stated=['rank reading', 'shift-invariant loss', 'lag lift']
   update_ranks=[('W', 'fixed')]
   crossover W delta: rank reading's term 1 along width crosses its leading 0 at 4x the base width (set by read fan-in = 64, uses per step (batch x positions, summed over its uses) = 256; constant 1; its terms are alternatives, step one)
   crossover W delta: rank reading's term 1 along width crosses its leading 0 at 171.1x the base width (set by read fan-in = 64, uses per step (batch x positions, summed over its uses) = 256; constant 42.76; its terms are alternatives, past step one)
@@ -35,7 +35,7 @@ head   out x d  1           n^-1      n^(-1/2)  n^(1/2)   n^(1/2)   1        1
 === rank auto dense R=256 (fixed) / shampoo
   read W_in: rank=full base=8 limits={'width': 'fan_in'} derived=1 mu=1 stated=['rank reading', 'lag lift']
   read W: rank=fixed base=64 limits={'width': 'uses'} derived=1 mu=n^-1 stated=['rank reading', 'lag lift']
-  read head: rank=full base=8 limits={'width': 'fan_out'} derived=1 mu=n^-1 stated=['rank reading', 'lag lift']
+  read head: rank=full base=7 limits={'width': 'fan_out'} derived=1 mu=n^-1 stated=['rank reading', 'shift-invariant loss', 'lag lift']
   update_ranks=[('W', 'fixed')]
   crossover W delta: rank reading's term 1 along width crosses its leading 0 at 4x the base width (set by read fan-in = 64, uses per step (batch x positions, summed over its uses) = 256; constant 1; its terms are alternatives, step one)
   crossover W delta: rank reading's term 1 along width crosses its leading 0 at unknown (set by read fan-in = 64, uses per step (batch x positions, summed over its uses) = 256; constant unit, not derived; its terms are alternatives, past step one)
@@ -47,7 +47,7 @@ head   out x d  1           n^-1      n^(-1/2)  n     n^(1/2)   1        1
 === rank auto dense R=8 (width^2) / muon
   read W_in: rank=full base=8 limits={'width': 'fan_in'} derived=1 mu=1 stated=['rank reading', 'lag lift']
   read W: rank=full base=8 limits={'width': 'fan_in'} derived=n mu=n^(-1/2) stated=['rank reading', 'lag lift']
-  read head: rank=full base=8 limits={'width': 'fan_out'} derived=1 mu=n^-1 stated=['rank reading', 'lag lift']
+  read head: rank=full base=7 limits={'width': 'fan_out'} derived=1 mu=n^-1 stated=['rank reading', 'shift-invariant loss', 'lag lift']
   update_ranks=[]
   crossover W delta: rank reading's term 2 along width crosses its leading 1 at 8x the base width (set by uses per step (batch x positions, summed over its uses) = 8, read fan-in = 64; constant 1; its terms are alternatives)
 param  shape    multiplier  init std  lr        eps       wd        1-beta1  1-beta2
@@ -58,12 +58,12 @@ head   out x d  1           n^-1      n^(-1/2)  n^(1/2)   n^(1/2)   1        1
 === rank auto dense R=8 (width^2) / shampoo
   read W_in: rank=full base=8 limits={'width': 'fan_in'} derived=1 mu=1 stated=['rank reading', 'lag lift']
   read W: rank=full base=8 limits={'width': 'fan_in'} derived=n mu=n^(-1/2) stated=['rank reading', 'lag lift']
-  read head: rank=full base=8 limits={'width': 'fan_out'} derived=1 mu=n^-1 stated=['rank reading', 'lag lift']
+  read head: rank=full base=7 limits={'width': 'fan_out'} derived=1 mu=n^-1 stated=['rank reading', 'shift-invariant loss', 'lag lift']
   update_ranks=[]
   crossover W_in delta: rank reading's term 2 along width crosses its leading 0 at unknown (set by uses per step (batch x positions, summed over its uses) = 8, read fan-in = 8; constant unit, not derived; its terms are alternatives, past step one)
   crossover W delta: rank reading's term 2 along width crosses its leading 1 at 8x the base width (set by uses per step (batch x positions, summed over its uses) = 8, read fan-in = 64; constant 1; its terms are alternatives, step one)
   crossover W delta: rank reading's term 2 along width crosses its leading 1 at unknown (set by uses per step (batch x positions, summed over its uses) = 8, read fan-in = 64; constant unit, not derived; its terms are alternatives, past step one)
-  crossover head delta: rank reading's term 2 along width crosses its leading 0 at unknown (set by uses per step (batch x positions, summed over its uses) = 8, fan-out = 8; constant unit, not derived; its terms are alternatives, past step one)
+  crossover head delta: rank reading's term 2 along width crosses its leading 0 at unknown (set by uses per step (batch x positions, summed over its uses) = 8, fan-out less the all-ones direction its backward is orthogonal to = 7; constant unit, not derived; its terms are alternatives, past step one)
 param  shape    multiplier  init std  lr        eps   wd        1-beta1  1-beta2
 -----  -------  ----------  --------  --------  ----  --------  -------  -------
 W_in   d x in   1           1         n^(1/2)   n^-1  n^(-1/2)  1        1
@@ -72,7 +72,7 @@ head   out x d  1           n^-1      n^(-1/2)  n     n^(1/2)   1        1
 === rank auto dense R=8 (seq) / muon
   read W_in: rank=full base=8 limits={'seq': 'fan_in', 'width': 'fan_in'} derived=1 mu=1 stated=['rank reading', 'lag lift']
   read W: rank=exactly min(seq, n) base=8 limits={'seq': 'fan_in', 'width': 'uses'} derived=1 mu=min(seq^(1/2) n^-1, n^(-1/2)) stated=['rank reading', 'lag lift']
-  read head: rank=full base=8 limits={'seq': 'fan_out', 'width': 'fan_out'} derived=1 mu=n^-1 stated=['rank reading', 'lag lift']
+  read head: rank=full base=7 limits={'seq': 'fan_out', 'width': 'fan_out'} derived=1 mu=n^-1 stated=['rank reading', 'shift-invariant loss', 'lag lift']
   update_ranks=[('W', 'exactly min(seq, n)')]
   crossover W delta: rank reading's term 1 along seq crosses its leading 0 at 8x the base seq (set by uses per step (batch x positions, summed over its uses) = 8, read fan-in = 64; constant 1; its terms are alternatives)
   crossover W delta: rank reading's term 1 along width crosses its leading 0 at 8.524x the base width (set by read fan-in = 64, uses per step (batch x positions, summed over its uses) = 8; constant 68.19; its terms are alternatives, past step one)
@@ -84,13 +84,13 @@ head   out x d  1           n^-1      n^(-1/2)  n^(1/2)   n^(1/2)   1        1
 === rank auto dense R=8 (seq) / shampoo
   read W_in: rank=full base=8 limits={'seq': 'fan_in', 'width': 'fan_in'} derived=1 mu=1 stated=['rank reading', 'lag lift']
   read W: rank=exactly min(seq, n) base=8 limits={'seq': 'fan_in', 'width': 'uses'} derived=1 mu=min(seq^(1/2) n^-1, n^(-1/2)) stated=['rank reading', 'lag lift']
-  read head: rank=full base=8 limits={'seq': 'fan_out', 'width': 'fan_out'} derived=1 mu=n^-1 stated=['rank reading', 'lag lift']
+  read head: rank=full base=7 limits={'seq': 'fan_out', 'width': 'fan_out'} derived=1 mu=n^-1 stated=['rank reading', 'shift-invariant loss', 'lag lift']
   update_ranks=[('W', 'exactly min(seq, n)')]
   crossover W_in delta: rank reading's term 1 along seq crosses its leading 0 at unknown (set by uses per step (batch x positions, summed over its uses) = 8, read fan-in = 8; constant unit, not derived; its terms are alternatives, past step one)
   crossover W delta: rank reading's term 1 along seq crosses its leading 0 at 8x the base seq (set by uses per step (batch x positions, summed over its uses) = 8, read fan-in = 64; constant 1; its terms are alternatives, step one)
   crossover W delta: rank reading's term 1 along seq crosses its leading 0 at unknown (set by uses per step (batch x positions, summed over its uses) = 8, read fan-in = 64; constant unit, not derived; its terms are alternatives, past step one)
   crossover W delta: rank reading's term 1 along width crosses its leading 0 at unknown (set by read fan-in = 64, uses per step (batch x positions, summed over its uses) = 8; constant unit, not derived; its terms are alternatives, past step one)
-  crossover head delta: rank reading's term 1 along seq crosses its leading 0 at unknown (set by uses per step (batch x positions, summed over its uses) = 8, fan-out = 8; constant unit, not derived; its terms are alternatives, past step one)
+  crossover head delta: rank reading's term 1 along seq crosses its leading 0 at unknown (set by uses per step (batch x positions, summed over its uses) = 8, fan-out less the all-ones direction its backward is orthogonal to = 7; constant unit, not derived; its terms are alternatives, past step one)
 param  shape    multiplier  init std  lr        eps                wd        1-beta1  1-beta2
 -----  -------  ----------  --------  --------  -----------------  --------  -------  -------
 W_in   d x in   1           1         n^(1/2)   n^-1               n^(-1/2)  1        1
@@ -99,7 +99,7 @@ head   out x d  1           n^-1      n^(-1/2)  n                  n^(1/2)   1  
 === rank auto vocab16 R=1024 (batch) / muon
   read W_in: rank=fixed base=16 limits={'batch': 'input_set', 'width': 'input_set'} derived=1 mu=1 stated=['rank reading', 'lag lift']
   read W: rank=fixed base=16 limits={'batch': 'input_set', 'width': 'input_set'} derived=1 mu=n^-1 stated=['rank reading', 'lag lift', 'input set drift']
-  read head: rank=full base=8 limits={'batch': 'fan_out', 'width': 'fan_out'} derived=1 mu=n^-1 stated=['rank reading', 'lag lift', 'input set drift']
+  read head: rank=full base=7 limits={'batch': 'fan_out', 'width': 'fan_out'} derived=1 mu=n^-1 stated=['rank reading', 'shift-invariant loss', 'lag lift', 'input set drift']
   update_ranks=[('W_in', 'fixed'), ('W', 'fixed')]
   crossover W delta: rank reading's term 1 along batch crosses its leading 0 at unknown (set by uses per step (batch x positions, summed over its uses) = 1024, distinct inputs per step (summed over its uses) = 16; constant unit, not derived; its terms are alternatives, past step one)
   crossover W delta: rank reading's term 1 along width crosses its leading 0 at unknown (set by read fan-in = 64, distinct inputs per step (summed over its uses) = 16; constant unit, not derived; its terms are alternatives, past step one)
@@ -111,9 +111,9 @@ head   out x d    1           n^-1      n^(-1/2)  n^(1/2)   n^(1/2)   1        1
 === rank auto vocab16 R=1024 (batch) / shampoo
   read W_in: rank=fixed base=16 limits={'batch': 'input_set', 'width': 'input_set'} derived=1 mu=1 stated=['rank reading', 'lag lift']
   read W: rank=fixed base=16 limits={'batch': 'input_set', 'width': 'input_set'} derived=1 mu=n^-1 stated=['rank reading', 'lag lift', 'input set drift']
-  read head: rank=full base=8 limits={'batch': 'fan_out', 'width': 'fan_out'} derived=1 mu=n^-1 stated=['rank reading', 'lag lift', 'input set drift']
+  read head: rank=full base=7 limits={'batch': 'fan_out', 'width': 'fan_out'} derived=1 mu=n^-1 stated=['rank reading', 'shift-invariant loss', 'lag lift', 'input set drift']
   update_ranks=[('W_in', 'fixed'), ('W', 'fixed')]
-  crossover head delta: rank reading's term 1 along batch crosses its leading 0 at unknown (set by uses per step (batch x positions, summed over its uses) = 1024, fan-out = 8; constant unit, not derived; its terms are alternatives, past step one)
+  crossover head delta: rank reading's term 1 along batch crosses its leading 0 at unknown (set by uses per step (batch x positions, summed over its uses) = 1024, fan-out less the all-ones direction its backward is orthogonal to = 7; constant unit, not derived; its terms are alternatives, past step one)
   crossover W_in delta: rank reading's term 1 along batch crosses its leading 0 at unknown (set by uses per step (batch x positions, summed over its uses) = 1024, distinct inputs per step (summed over its uses) = 16; constant unit, not derived; its terms are alternatives, past step one)
   crossover W delta: rank reading's term 1 along batch crosses its leading 0 at unknown (set by uses per step (batch x positions, summed over its uses) = 1024, distinct inputs per step (summed over its uses) = 16; constant unit, not derived; its terms are alternatives, past step one)
   crossover W delta: rank reading's term 1 along width crosses its leading 0 at unknown (set by read fan-in = 64, distinct inputs per step (summed over its uses) = 16; constant unit, not derived; its terms are alternatives, past step one)
@@ -125,7 +125,7 @@ head   out x d    1           n^-1      n^(-1/2)  n     n^(1/2)   1        1
 === rank auto vocab256 R=1024 (batch) / muon
   read W_in: rank=fixed base=64 limits={'batch': 'fan_out', 'width': 'input_set'} derived=1 mu=1 stated=['rank reading', 'lag lift']
   read W: rank=fixed base=64 limits={'batch': 'fan_in', 'width': 'input_set'} derived=1 mu=n^-1 stated=['rank reading', 'lag lift', 'input set drift']
-  read head: rank=full base=8 limits={'batch': 'fan_out', 'width': 'fan_out'} derived=1 mu=n^-1 stated=['rank reading', 'lag lift', 'input set drift']
+  read head: rank=full base=7 limits={'batch': 'fan_out', 'width': 'fan_out'} derived=1 mu=n^-1 stated=['rank reading', 'shift-invariant loss', 'lag lift', 'input set drift']
   update_ranks=[('W_in', 'fixed'), ('W', 'fixed')]
   crossover W_in delta: rank reading's term 1 along width crosses its leading 0 at 4x the base width (set by fan-out = 64, distinct inputs per step (summed over its uses) = 256; constant 1; its terms are alternatives)
   crossover W delta: rank reading's term 1 along width crosses its leading 0 at 4x the base width (set by read fan-in = 64, distinct inputs per step (summed over its uses) = 256; constant 1; its terms are alternatives, step one)
@@ -138,9 +138,9 @@ head   out x d    1           n^-1      n^(-1/2)  n^(1/2)   n^(1/2)   1        1
 === rank auto vocab256 R=1024 (batch) / shampoo
   read W_in: rank=fixed base=64 limits={'batch': 'fan_out', 'width': 'input_set'} derived=1 mu=1 stated=['rank reading', 'lag lift']
   read W: rank=fixed base=64 limits={'batch': 'fan_in', 'width': 'input_set'} derived=1 mu=n^-1 stated=['rank reading', 'lag lift', 'input set drift']
-  read head: rank=full base=8 limits={'batch': 'fan_out', 'width': 'fan_out'} derived=1 mu=n^-1 stated=['rank reading', 'lag lift', 'input set drift']
+  read head: rank=full base=7 limits={'batch': 'fan_out', 'width': 'fan_out'} derived=1 mu=n^-1 stated=['rank reading', 'shift-invariant loss', 'lag lift', 'input set drift']
   update_ranks=[('W_in', 'fixed'), ('W', 'fixed')]
-  crossover head delta: rank reading's term 1 along batch crosses its leading 0 at unknown (set by uses per step (batch x positions, summed over its uses) = 1024, fan-out = 8; constant unit, not derived; its terms are alternatives, past step one)
+  crossover head delta: rank reading's term 1 along batch crosses its leading 0 at unknown (set by uses per step (batch x positions, summed over its uses) = 1024, fan-out less the all-ones direction its backward is orthogonal to = 7; constant unit, not derived; its terms are alternatives, past step one)
   crossover W_in delta: rank reading's term 1 along batch crosses its leading 0 at unknown (set by uses per step (batch x positions, summed over its uses) = 1024, fan-out = 64; constant unit, not derived; its terms are alternatives, past step one)
   crossover W_in delta: rank reading's term 1 along width crosses its leading 0 at 4x the base width (set by fan-out = 64, distinct inputs per step (summed over its uses) = 256; constant 1; its terms are alternatives)
   crossover W delta: rank reading's term 1 along batch crosses its leading 0 at unknown (set by uses per step (batch x positions, summed over its uses) = 1024, read fan-in = 64; constant unit, not derived; its terms are alternatives, past step one)

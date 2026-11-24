@@ -10,11 +10,12 @@ from fractions import Fraction
 from functools import partial
 
 from . import lineage, solve
-from .assumptions import (Assumptions, GradientScale, NotDerived, NotMaximal, Stated, entry_name, held, name_fields,
-                          with_held, Unverifiable)
+from .assumptions import (EXACT_CANCELLATION, LOSS_INVARIANT_PARAMETER_BEYOND_SAMPLE, Assumptions, GradientScale,
+                          NotDerived, NotMaximal, Stated, entry_name, held, name_fields, with_held, Unverifiable)
 from .calculus import ManifoldPer, RowBlocks
 from .exponents import ONE, Envelope, Mono, Scale, is_mono, mono_max
 from .graph import Graph, Op, Tensor
+from .lineage import whole
 from .newton_schulz import ROW_BLOCK_SATURATION
 from .primitives import of
 from .provenance import ReadRegimes, backward_regimes_at, init_provenance, scoped, zero_set
@@ -107,6 +108,15 @@ GRADIENT_FREE_SLICE = Stated(
     "set aside: a whole-matrix retraction moving it violates this); the others' steps read their own slices.",
     check="gradient_free_slice")
 
+LOSS_INVARIANT_SLICE = Stated(
+    "loss-invariant slice",
+    "A row slice of a fused parameter the loss is invariant to (`onset.invariances` on the split graph: a fused qkv "
+    "bias's key slice, a shift of every score in a row, which the softmax removes) has a gradient zero up to rounding: "
+    "its rows are derived dead (`Derivation.dead_rows`), outside the dense-support premise and the row-block "
+    "comparison; its step is its rounding residue's, which moves no output (`exact cancellation` under a step not "
+    "linear in the gradient). Checked at init: no entry of its rows' loss gradient is witnessed above its rounding.",
+    check="loss_invariant_slice", remainder=LOSS_INVARIANT_PARAMETER_BEYOND_SAMPLE)
+
 
 @dataclass
 class RowBlockSteps:
@@ -136,9 +146,12 @@ def row_block_steps(d, optimizer, slices: Slices | None = None) -> RowBlockSteps
             "parameter's rule, which holds when their gradients have one scale: an exponent along the scaling axes, "
             "which no finite build fixes (and its slices are not located to be read).", unverifiable=Unverifiable.LIMIT)
         _state(steps, statement, [s.param for s in unchecked])
-    free = [slices.parts[name].param for name, grad in _gradients_by_slice(d, slices, None).items() if grad is None]
-    if free := [name for name in free if name in steps_of]:
-        _state(steps, GRADIENT_FREE_SLICE, free)
+    for name, relied in gradient_free_parts(slices).items():
+        if (r := d.params.get(slices.parts[name].param)) is None or r.mu is None:
+            continue
+        cancels = () if relied is None or optimizer.gradient_linear(r.param, r.geometry) else (EXACT_CANCELLATION,)
+        for statement in (GRADIENT_FREE_SLICE,) if relied is None else (LOSS_INVARIANT_SLICE, *relied, *cancels):
+            _state(steps, statement, [r.param.name])
     shared = [s.param for s in trained if steps_of[s.param].row_blocks is RowBlocks.EQUAL] + [
         s.param for s in coupled if steps_of[s.param].row_blocks not in (RowBlocks.OWN, RowBlocks.POOLED)]
     for name, by_reader in _slice_gradients(d, optimizer, slices, {s.param for s in coupled if s.reason is None}, steps):
@@ -237,11 +250,51 @@ def _state(steps: RowBlockSteps, statement: Stated, params: list[str]) -> None:
         steps.param_stated[name] = tuple(dict.fromkeys(steps.param_stated.get(name, ()) + (statement,)))
 
 
-def _gradients_by_slice(d, slices: Slices, gradient_scale: GradientScale | None) -> dict[str, Mono | None]:
-    """Each slice's gradient at ``d``'s point on the split graph (at ``gradient_scale`` if given); None where it is
-    identically zero (no gradient reaches it). Refused (`solve.Unsettled`) where the split graph's evaluation does not
-    settle."""
-    return {} if slices.graph is None else _by_slice(slices, _split_evaluation(d, slices, gradient_scale))
+def gradient_free_parts(slices: Slices) -> dict[str, tuple[Stated, ...] | None]:
+    """Each trainable slice no gradient reaches on the split graph (`onset.gradient_free`, or unread): None where its
+    zero is exact (unread, or cut: `onset.gradient_cut`), else what the loss's invariance to it rests on."""
+    g = slices.graph
+    if g is None:
+        return {}
+    from .onset import eps_dominated, gradient_cut, gradient_free, invariances, loss_read     # cycle: onset imports solve
+    unread = set(g.params) - loss_read(g)
+    free = [name for name in slices.parts if g.params[name].trainable and name in gradient_free(g) | unread]
+    exact = unread | gradient_cut(g)
+    reliance = invariances(g, dominated=eps_dominated(g)).reliance if set(free) - exact else {}
+    return {name: None if name in exact else tuple(reliance.get(name, ())) for name in free}
+
+
+def dead_rows(graph: Graph, slices: Slices) -> dict[str, tuple[tuple[Fraction, Fraction], ...]]:
+    """Per parameter, the rows of its gradient-free slices (`gradient_free_parts`) as fractions of its rows (its out
+    dims, row-major), where its root's lineage locates the slice's (`_rows`); a part whose rows are not its root's
+    (another out dims) or not located is left out."""
+    free = gradient_free_parts(slices)
+    if not free:
+        return {}
+    read = init_provenance(graph).lineage
+    roots = {s.param: graph.params[s.param].out_dims for s in slices.found if s.reason is None}
+    found: dict[str, tuple] = {}
+    for name in free:
+        part = slices.parts[name]
+        root = next(r for r in roots if f"{r}@{part.reader}" in slices.parts)
+        rows = _rows(read[part.reader].get(root))
+        if rows is not None and graph.params[part.param].out_dims == roots[root]:
+            found[part.param] = found.get(part.param, ()) + (rows,)
+    return found
+
+
+def _rows(pieces) -> tuple[Fraction, Fraction] | None:
+    """The rows of its source one own piece covering a slice reads, as a fraction of them: a contiguous block of its
+    frame (partial on the leading axis only, `lineage.regrouped`'s); None if not one such piece."""
+    if pieces is None or len(pieces) != 1:
+        return None
+    (p,) = pieces
+    if not p.own or p.axes is not None or p.repeats or p.frame.gathered or p.region != whole(p.region):
+        return None
+    if not p.image or p.image[1:] != whole(p.frame.dims[1:]):
+        return None
+    (i0, i1), (b0, b1) = p.image[0], p.frame.block
+    return b0 + i0 * (b1 - b0), b0 + i1 * (b1 - b0)
 
 
 def _split_evaluation(d, slices: Slices, gradient_scale: GradientScale | None) -> solve.Derivation:
@@ -256,7 +309,7 @@ def _by_slice(slices: Slices, at: solve.Derivation) -> dict[str, Mono | None]:
 
 
 def slice_gradients(d, gradient_scale: GradientScale | None = None, slices: Slices | None = None):
-    """Each sliced parameter's slices' gradients (`_gradients_by_slice`), and ``regimes(params)``: the backward regimes
+    """Each sliced parameter's slices' gradients (`_by_slice`), and ``regimes(params)``: the backward regimes
     the slices of ``params`` rest on (`_split_regimes`)."""
     slices = slices or slices_of(d.graph)
     if slices.graph is None:

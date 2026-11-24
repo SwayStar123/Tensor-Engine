@@ -4,6 +4,7 @@ default models, refutes exactly the sites a structural zero or a magnitude-only 
 and on a user's module), and stays inside its null: chance zeros are never refuted, an exactly radial gradient sits
 below its rounding floor and a random one far above it."""
 from dataclasses import dataclass
+from fractions import Fraction
 from typing import Callable
 
 import numpy as np
@@ -91,14 +92,19 @@ def _zero_hidden_unit(model):
     model.params["W_out__0"].select(_hidden_side(model, "W_out"), 0).zero_()
 
 
-def test_a_structurally_zero_backward_is_refuted_exactly_there():
-    """A fused qkv bias: its key slice moves every score of a row alike, which softmax removes, so its gradient is zero
-    at every seed and liveness's invariance pass proves it dead: refuted, on the bias alone."""
-    found = dense_gradient_support(_shipped(fused_attention_graph(), FUSED_SIZES), seeds=SEEDS)
-    assert found.refuted == ("b_qkv",) and not found.partial and not found.unmeasured
+def test_rows_the_derivation_derives_dead_are_not_required():
+    """A fused qkv bias: its key slice moves every score of a row alike, which softmax removes. The derivation derives
+    those rows dead (`Derivation.dead_rows`), exactly the coordinates liveness's invariance pass proves dead, so the
+    premise covers the other rows and confirms; with the rows left underived, the same proof refutes it."""
+    model = _shipped(fused_attention_graph(), FUSED_SIZES)
     third = FUSED_SIZES["fused"] // 3
-    assert found.margins["b_qkv"] == (1 - third / FUSED_SIZES["fused"],)
-    assert found.failures["b_qkv"].startswith(f"{third} of {FUSED_SIZES['fused']} required coordinates")
+    assert model.derivation.dead_rows == {"b_qkv": ((Fraction(1, 3), Fraction(2, 3)),)}
+    assert model.live().proved("b_qkv__0").nonzero().flatten().tolist() == list(range(third, 2 * third))
+    found = dense_gradient_support(model, seeds=SEEDS)
+    assert found.confirmed and found.margins["b_qkv"] == (1.0,) and not found.failures
+    model.derivation.dead_rows = {}
+    found = dense_gradient_support(model, seeds=SEEDS)
+    assert found.refuted == ("b_qkv",) and found.margins["b_qkv"] == (1 - third / FUSED_SIZES["fused"],)
     assert f"liveness proves {third} of {FUSED_SIZES['fused']} coordinates dead" in found.failures["b_qkv"]
     assert found.failures["b_qkv"].endswith("is invariant to its changes); assumes: exact cancellation")
 
