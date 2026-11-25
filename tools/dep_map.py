@@ -2,6 +2,7 @@
 
     python tools/dep_map.py record --out MAP.json.gz [-j N] [--part I/K]     # then: merge PART ... --out MAP
     python tools/dep_map.py select MAP [--workers N]
+    python tools/dep_map.py upload MAP | fetch --out MAP     # the R2 bucket's `dep-maps/<commit>.json.gz`
 
 `record` (clean tree; the map is keyed by HEAD; no narrowing arguments: the full suite at `--replicas full`) first
 collects every test file as a full run's worker does (`collection`) and flags the modules whose collection changes
@@ -16,15 +17,16 @@ names), asked only whether and what they are (`probed`) or listed (name digests)
 a package's at its own import is the environment's, any other on everything. The map also holds each file's exit
 status; `map_select` reads it; a MAP named *.gz is compressed. A map whose commit is not an ancestor of HEAD within
 `MAX_BEHIND` first-parent commits selects everything: a test failing at a map's commit is always selected, so a miss
-lasts until the next recording.
+lasts until the next recording. `fetch` gets the newest stored map among those commits (`tools.lean_cache.Store`).
 
 Assumed: test files are order-independent at run time (a file's outcome in a full run equals its outcome alone after
 the flagged imports; e.g. a session fixture's value one file fills and another reads is not seen); a collection's side
 effects outside `fingerprint` (inside third-party objects, a module registering into `tests.cached`) do not reach other
 files; outside the repository, only what `environment` digests (interpreter, platform, distributions, `lake`, the
-thread share, PYTHONHASHSEED, TE_*) matters; repository files read without an `open` audit event (C readers such as
-mmap or safetensors) are unchanged; an outcome does not depend on line numbers of code it does not read as text, nor
-on a path's times, owner or permissions but the executable bit; the checkout is reached by its own path.
+thread share, PYTHONHASHSEED, TE_*) matters, GPU / CUDA availability included; repository files read without an `open`
+audit event (C readers such as mmap or safetensors) and the stats of `os.scandir` entries are unchanged; an outcome does
+not depend on line numbers of code it does not read as text, nor on a path's times, owner or permissions but the
+executable bit; the checkout is reached by its own path.
 """
 import argparse
 import ast
@@ -66,10 +68,11 @@ from tools import test_select  # noqa: E402
 # a change to these selects every test file: the map's recorder and reader, the pins, pytest's configuration, and the
 # suite's configuration with what it reaches only in a train (xdist, `--shard`, `--select-from-map`), not in a recording
 EVERYTHING = frozenset({  # test-select: paths compared, not run
-    "tools/__init__.py", "tools/dep_map.py", "tools/test_select.py", "tests/requirements-corpus.txt", "pyproject.toml",
+    "tools/dep_map.py", "tools/test_select.py", "tests/requirements-corpus.txt", "pyproject.toml",
     "pytest.ini", ".pytest.ini", "pytest.toml", ".pytest.toml", "tox.ini", "setup.cfg", "tests/conftest.py",
     "tests/prebuild.py", "tests/prebuild_watchdog.py", "tests/child_process.py", "tests/disk_cache.py"})
 MAX_BEHIND = 20     # first-parent commits from a map's commit to HEAD beyond which `map_select` selects everything
+STORED = "dep-maps/"    # the bucket's maps, `<commit>.json.gz`
 MACHINERY = tuple(str(Path(module.__file__).parent) + os.sep for module in (pytest, pluggy, _pytest))
 OWN = "tools/dep_map.py"
 TEST_FILE = re.compile(r"tests/test_\w+\.py")
@@ -83,6 +86,9 @@ ATOMS = frozenset({int, float, complex, str, bytes, bool, type(None), Fraction})
 # boundary clears each; clearing one only makes it recompute)
 REGISTRIES = frozenset({("tests/cached.py", "_caches")})
 WRITE_FLAGS = os.O_WRONLY | os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_TRUNC
+# audit events changing a path (`os.replace` and `os.unlink` raise "os.rename" and "os.remove"): (event, path arguments)
+CHANGES = {"os.rename": 2, "os.remove": 1, "os.rmdir": 1, "os.mkdir": 1, "shutil.rmtree": 1, "os.truncate": 1,
+           "os.chmod": 1}
 # the standard library's callers of `os.stat` that answer only whether and what a path is (`probed`)
 KIND_QUERIES = frozenset({"exists", "lexists", "_lexists", "isfile", "isdir", "islink", "ismount", "isjunction",
                           "is_file", "is_dir", "is_symlink", "is_mount", "is_junction", "realpath"})
@@ -150,6 +156,9 @@ class Recorder:
         self.running = False    # pytest's own reads, probes and listings before its test loop decide collection
         self.tops = {path.stem if path.suffix == ".py" else path.name  # test-select: names only
                      for path in ROOT.iterdir() if path.suffix == ".py" or (path / "__init__.py").exists()}
+        for module in list(sys.modules.values()):     # imported before recording (by this script): their `<module>` ran
+            if (file := repository_file(getattr(module, "__file__", None))) not in (None, OWN):
+                self.found["functions"].add(f"{file}:<module>")
         events = sys.monitoring.events
         self.tool = next(tool for tool in (4, 3, 5) if sys.monitoring.get_tool(tool) is None)
         sys.monitoring.use_tool_id(self.tool, "dep map")
@@ -280,6 +289,10 @@ class Recorder:
                 self.found["everything"].add("reads git metadata")
             write = any(c in mode for c in "wax+") if mode else bool(flags & WRITE_FLAGS)
             self.found["written" if write else "opened"].add(file)
+        elif event in CHANGES:
+            for path in args[:CHANGES[event]]:
+                if (file := self.path(path)) is not None and not self.machinery():
+                    self.found["written"].add(file)
         elif event in ("os.listdir", "os.scandir"):     # the import system's finding modules: `imports` covers it
             if (sys._getframe(1).f_code.co_filename != IMPORTER and not self.machinery()
                     and (file := self.path("." if args[0] is None else args[0])) is not None):
@@ -657,6 +670,7 @@ def weighted_parts(files: list[str], count: int) -> list[list[str]]:
 def record(out: str, jobs: int, workers: int, part: str | None, files: list[str] | None):
     if git(ROOT, "status", "--porcelain", "--untracked-files=no"):
         sys.exit("dep_map record: needs a clean tree (the map is keyed by HEAD)")
+    status = git(ROOT, "status", "--porcelain")
     if part is not None:
         index, count = map(int, part.split("/"))
         files = weighted_parts(test_files(), count)[index - 1]
@@ -682,6 +696,8 @@ def record(out: str, jobs: int, workers: int, part: str | None, files: list[str]
             recorded = dict(pool.map(run, files))
         again = written_or_seen(recorded)
         recorded |= dict(map(run, again))
+    if git(ROOT, "status", "--porcelain") != status:
+        sys.exit(f"dep_map record: the tests changed the tree, no map written:\n{git(ROOT, 'status', '--porcelain')}")
     head = {"commit": git(ROOT, "rev-parse", "HEAD").strip(), "environment": environment(workers), "collection": found,
             "files": recorded}
     write_map(out, head | ({"part": part} if part else {}) | ({"sample": True} if sample else {}))
@@ -702,6 +718,30 @@ def merge(maps: list[dict], root: Path = ROOT) -> dict:
     return merged
 
 
+def newest(stored: set[str], root: Path = ROOT) -> str | None:
+    """The newest of the ``stored`` commits among HEAD's last `MAX_BEHIND` first-parent commits (HEAD's included)."""
+    recent = git(root, "rev-list", "--first-parent", f"--max-count={MAX_BEHIND + 1}", "HEAD").split()
+    return next((commit for commit in recent if commit in stored), None)
+
+
+def upload(path: str):
+    from tools.lean_cache import Store
+    found = read_map(path)
+    if found.get("part") or found.get("sample"):
+        sys.exit("dep_map upload: only a whole map")
+    Store().put(f"{STORED}{found['commit']}.json.gz", gzip.compress(json.dumps(found).encode()))
+
+
+def fetch(out: str):
+    from tools.lean_cache import Store
+    store = Store()
+    stored = {key.removeprefix(STORED).removesuffix(".json.gz") for key, *_ in store.list(STORED)}
+    if (commit := newest(stored)) is None:
+        sys.exit(f"dep_map fetch: no stored map among HEAD's last {MAX_BEHIND} first-parent commits: run everything")
+    write_map(out, json.loads(gzip.decompress(store.get(f"{STORED}{commit}.json.gz").data)))
+    print(f"the map of {commit}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
@@ -714,6 +754,8 @@ def main():
     selecting = commands.add_parser("select", help="the test files a change since the map's commit reaches")
     selecting.add_argument("map")
     selecting.add_argument("--workers", type=int, default=4, help="the run's xdist workers (0: serial)")
+    commands.add_parser("upload", help="store a whole map in the bucket").add_argument("map")
+    commands.add_parser("fetch", help="the newest stored map HEAD may use").add_argument("--out", required=True)
     merging = commands.add_parser("merge", help="the whole map from the parts of one recording")
     merging.add_argument("parts", nargs="+")
     merging.add_argument("--out", required=True)
@@ -729,6 +771,10 @@ def main():
         for test, reason in selected.items():
             print(f"{test}  {reason}")
         print(f"{len(selected)} of {len(test_files())} test files")
+    elif options.command == "upload":
+        upload(options.map)
+    elif options.command == "fetch":
+        fetch(options.out)
     elif options.command == "merge":
         write_map(options.out, merge([read_map(path) for path in options.parts]))
     elif options.command == "collection":

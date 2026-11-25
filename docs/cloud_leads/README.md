@@ -237,7 +237,8 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
   added test file in full (slow tests included, `--replicas reduced`), at the final head; paste the real summary lines,
   with the header's `frontier replicas:` line, into the PR. An integration train runs, at its final head, the test files
   the newest master dependency map selects (`--select-from-map MAP`, default `--replicas full`; it selects everything
-  when the map is more than 20 first-parent commits behind). The nightly master run (which records the map) and a task
+  when the map is not an ancestor of the train's head or more than 20 first-parent commits behind; `python
+  tools/dep_map.py fetch --out MAP` gets the newest). The nightly master run (which records the map) and a task
   whose file says so, or that changes a frontier replica, run the full suite (`python -m pytest -n auto --dist
   loadfile`). README "Running the tests" has the rule.
   Install the pinned corpus packages first (`pip install -r tests/requirements-corpus.txt`): other versions fail

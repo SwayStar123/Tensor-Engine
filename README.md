@@ -570,7 +570,8 @@ python -m pytest -n 4 --dist loadfile --write-file-times \
 
 An integration train runs, on its frozen merged head, the test files the newest master dependency map selects (all
 markers; below): the commands below with `--select-from-map MAP` in place of `--write-file-times` and
-`--expect-failure`. The nightly run on master runs the full suite and records the map (below). The selection is
+`--expect-failure`, where MAP is what `python tools/dep_map.py fetch --out MAP` gets from the R2 bucket (the module
+cache's, below). The nightly run on master runs the full suite, records the map and uploads it (below). The selection is
 everything when the map's commit is not an ancestor of the train's head within 20 first-parent commits (`MAX_BEHIND`),
 so such a train runs the full suite; a test failing at a map's commit is always selected, so a miss the stated
 assumptions let through lasts until the next map, and at most 20 master commits. The full suite runs as twelve machines
@@ -614,25 +615,17 @@ modules together, and conftest reaches the corpus builder). `tools/test_select.p
 preflight before committing an incoming squash (the working tree's changes): of the test files the incoming change
 reaches, those it or the train since BASE touched (a doc or golden edit reaches every test, so then every touched one).
 
-`PYTHONHASHSEED=0 TE_REQUIRE_LEAN=1 python tools/dep_map.py record --out MAP.json.gz -j N --workers 4`, with `lake` on
-PATH and `--workers` the train's `-n`, records the dependency map of the full suite on a clean tree (on K machines:
-`--part I/K` each, then `python tools/dep_map.py merge PART... --out MAP`). A collection pass first flags the test
-modules whose collection changes shared state; then every test file runs alone in a fresh interpreter (after those
-flagged imports; the files that wrote a repository path, or saw one, again one at a time), which records from its start
-the functions it ran, the modules it imported or tried to, the repository paths it read, stat'd, checked or listed
-(with what it saw, ignored files included), the processes it started (any but `lake` / `lean`, the shared builds and a
-package's own import makes it depend on everything), and its exit status. `--select-from-map MAP` collects every test
-file and deselects all but those `python tools/dep_map.py select MAP --workers N` lists with a reason: new, changed or
-not passing at the map's commit; ran a function whose body changed, or any code of a module changed otherwise; saw a
-path that now differs; tried a module name now added; or everything, when the map is off HEAD or too far behind (above),
-the environment differs (interpreter, platform, distributions, `lake` on PATH, the worker thread share, PYTHONHASHSEED,
-TE_*), a conftest.py or `__init__.py` on the test files' path is added or deleted, the collection's side effects (rerun
-at selection, ~1.5 min) changed, or a file of `EVERYTHING` changed: `tools/__init__.py`, `tools/dep_map.py`,
-`tools/test_select.py`, `pyproject.toml`, pytest's configuration files, `tests/requirements-corpus.txt`, and
-`tests/conftest.py` with the helpers it runs only in a train (xdist, `--shard`, the selection): `tests/prebuild.py`,
-`tests/prebuild_watchdog.py`, `tests/child_process.py`, `tests/disk_cache.py`. The rule's assumptions are in
-`tools/dep_map.py`; `tools/dep_map_mutation.py` checks it against injected faults (source, missed-module and read-file
-mutants).
+The dependency map (`tools/dep_map.py`, whose docstring has what it records, the selection rule and its assumptions):
+
+```bash
+PYTHONHASHSEED=0 TE_REQUIRE_LEAN=1 python tools/dep_map.py record --out MAP.json.gz -j N --workers 4   # lake on PATH
+python tools/dep_map.py upload MAP.json.gz            # nightly, on master: the R2 bucket's dep-maps/<commit>.json.gz
+python tools/dep_map.py fetch --out MAP.json.gz       # the newest stored map among HEAD's last 20 first-parent commits
+python tools/dep_map.py select MAP.json.gz --workers 4   # the files --select-from-map MAP.json.gz runs, with reasons
+```
+
+`--workers` is the train's `-n`; on K machines, `record --part I/K` each, then `merge PART... --out MAP`.
+`tools/dep_map_mutation.py` checks the rule against injected faults.
 
 The Lean proofs need Lean 4.34.1 and Mathlib v4.34.1. Build them with `cd formal && lake build`. The Lean tests run
 when `lake` is on PATH and are skipped otherwise, and the summary prints `lean skips: N`. `TE_REQUIRE_LEAN=1` aborts

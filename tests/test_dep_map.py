@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 import tests.conftest
-from tools.dep_map import MAX_BEHIND, ROOT, map_select, merge, read_map, written_or_seen
+from tools.dep_map import MAX_BEHIND, ROOT, map_select, merge, newest, read_map, written_or_seen
 
 CONFTEST = '''
     import pytest
@@ -115,15 +115,20 @@ def git(root, *args):
                           capture_output=True, text=True).stdout
 
 
-@pytest.fixture(scope="module")
-def repository(tmp_path_factory):
-    """The repository, committed (with an ignored input), and its map recorded by the driver, two files at once."""
-    root = tmp_path_factory.mktemp("repo")
-    for rel, text in {**FILES, "ignored/input.txt": "1\n"}.items():
+def built(root, files):
+    """``files`` and the copied tools in ``root``."""
+    for rel, text in files.items():
         (root / rel).parent.mkdir(parents=True, exist_ok=True)
         (root / rel).write_text(textwrap.dedent(text))
     for rel in COPIED:
         shutil.copy(ROOT / rel, root / rel)
+    return root
+
+
+@pytest.fixture(scope="module")
+def repository(tmp_path_factory):
+    """The repository, committed (with an ignored input), and its map recorded by the driver, two files at once."""
+    root = built(tmp_path_factory.mktemp("repo"), {**FILES, "ignored/input.txt": "1\n"})
     git(root, "init", "-q")
     git(root, "add", ".")
     git(root, "commit", "-qm", "base")
@@ -200,10 +205,12 @@ def test_each_dependency_selects_its_files_and_nothing_else(changed, files, expe
     {"tools/test_select.py": (ROOT / "tools/test_select.py").read_text() + "\n# x\n"},
     {"tests/conftest.py": textwrap.dedent(CONFTEST).replace('reason="gate"', 'reason="other"')},
     {"tests/child_process.py": (ROOT / "tests/child_process.py").read_text() + "\n# x\n"},
+    {"tests/__init__.py": "X = 1\n"},
     {"conftest.py": "import pytest\n"},
     {"__init__.py": ""},
     {"pkg/side.py": "from pkg import cfg\ncfg.OTHER = 1\nX = 1\n"},
-], ids=["selector", "conftest-hook-body", "train-only-helper", "new-root-conftest", "new-root-package",
+], ids=["selector", "conftest-hook-body", "train-only-helper", "imported-before-recording",
+        "new-root-conftest", "new-root-package",
         "new-import-side-effect"])
 def test_these_changes_select_everything(changed, files):
     assert changed(files).keys() == {*TESTS}
@@ -224,11 +231,7 @@ def test_the_collection_pass_flags_a_module_whose_import_changes_shared_state(tm
              "tests/test_nested.py": "from pkg import cfg\ncfg.SET['mode'] = 'z'\n",
              "tests/test_raising.py": "from pkg import cfg\ncfg.SET['other'] = 1\nraise ImportError('late')\n",
              "tests/test_plain.py": "from pkg import cfg\n"}
-    for rel, text in files.items():
-        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
-        (tmp_path / rel).write_text(text)
-    for rel in COPIED:
-        shutil.copy(ROOT / rel, tmp_path / rel)
+    built(tmp_path, files)
     subprocess.run([sys.executable, "tools/dep_map.py", "collection", "out.json"], cwd=tmp_path, check=True)
     assert json.loads((tmp_path / "out.json").read_text())["flagged"] == {
         "tests/test_flag.py": ["globals of pkg/cfg.py"], "tests/test_global.py": ["globals of pkg/cfg.py"],
@@ -256,8 +259,10 @@ def test_a_map_off_head_or_too_far_behind_selects_everything(repository):
         for _ in range(MAX_BEHIND):
             git(repository, "commit", "-q", "--allow-empty", "-m", "later")
         assert map_select(found, 4, repository).keys() == ALWAYS
+        assert newest({found["commit"], foreign}, repository) == found["commit"]
         git(repository, "commit", "-q", "--allow-empty", "-m", "one too many")
         assert map_select(found, 4, repository).keys() == {*TESTS}
+        assert newest({found["commit"], foreign}, repository) is None
     finally:
         git(repository, "checkout", "-q", branch)
         git(repository, "branch", "-qD", "later")
@@ -275,6 +280,26 @@ def test_parts_merge_into_the_whole_map_and_a_missing_part_is_refused(repository
     assert map_select(whole, 4, repository).keys() == ALWAYS
     with pytest.raises(ValueError, match="not the parts"):
         merge(parts[:1], repository)
+
+
+def test_a_rename_is_a_write_and_a_recording_that_changes_the_tree_is_refused(tmp_path):
+    files = {"tests/__init__.py": "", "tools/__init__.py": "", "data/a.txt": "1\n",
+             "tests/test_move.py": "import os\n\n\ndef test_move():\n    os.replace('data/a.txt', 'data/b.txt')\n"
+                                   "    os.replace('data/b.txt', 'data/a.txt')\n",
+             "tests/test_dirty.py": "import os\n\n\ndef test_dirty():\n    os.remove('data/a.txt')\n"}
+    root = built(tmp_path / "repo", files)
+    git(root, "init", "-q")
+    git(root, "add", ".")
+    git(root, "commit", "-qm", "base")
+
+    def record(test):
+        return subprocess.run([sys.executable, "tools/dep_map.py", "record", "--out", "../map.json", "--files", test],
+                              cwd=root, capture_output=True, text=True)
+    assert "the tests changed the tree" in record("tests/test_dirty.py").stderr
+    git(root, "checkout", "--", ".")
+    assert record("tests/test_move.py").returncode == 0
+    assert read_map(tmp_path / "map.json")["files"]["tests/test_move.py"]["written"] == ["data/a.txt",
+                                                                                                 "data/b.txt"]
 
 
 def test_the_writers_and_what_saw_their_paths_are_recorded_again_alone():
