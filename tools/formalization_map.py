@@ -874,6 +874,17 @@ ASSUMPTION_DISPOSITIONS = {
     "common part of copy sum at " + PREFIX_MARK: ("conditional modelling assumption — a structural, necessary but "
                                                   "not sufficient criterion (`provenance.copy_common`) reads a sum "
                                                   "over copies as coherent; the common part's size is not derived"),
+    "common part of depth copies at " + PREFIX_MARK: ("conditional modelling assumption, an upper bound — a depth-tied "
+                                                      "parameter's L gradient contributions read coherent once a draw "
+                                                      "their mean zero rests on trains (`provenance.depth_copy_sums`); "
+                                                      "the common part's size is not derived"),
+    "identical depth copies at " + PREFIX_MARK: ("conditional modelling assumption — a depth-tied parameter's L "
+                                                 "gradient contributions are identical (`roles.tied_gradient_means`) "
+                                                 "given the stream's cotangent shares the identity path's part at "
+                                                 "every write; not proved"),
+    "independent depth copies at " + PREFIX_MARK: ("width-limit approximation — mean-zero depth copies "
+                                                   "(`roles.tied_gradient_means`) read as uncorrelated, a CLT sum; "
+                                                   "finite width leaves correlations through the shared stream"),
     "coherent copies at " + PREFIX_MARK: ("upper bound or user declaration — a sum over copies not derived identical "
                                           "read coherent: where neither identical nor mean-zero copies are "
                                           "derived, or given (`Assumptions.init_coherent`; "
