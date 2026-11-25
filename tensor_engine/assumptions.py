@@ -1089,6 +1089,20 @@ CROSS_ENTROPY_SHIFT = Stated(
     "keys (`validate._objective`), so it ignores a shift the same at every class (key): logsumexp. A parameter whose "
     "gradient is zero only through that shift is live under another loss (MSE, BCE, a z-loss).")
 
+MODULE_LOSS_PROBE = Stated(
+    "module loss probe",
+    "`module_conformance` reads a module's logits against a class-centred Gaussian cotangent (`validate._cotangent`): "
+    "the derivation's loss seed for a fixed-class, shift-invariant objective (`CROSS_ENTROPY_SHIFT`), O(1) per entry. "
+    "A tensor or parameter the loss ignores only through the class shift is left unmeasured; under another objective "
+    "(MSE) it is live. Until the declared objective's law is read (todo P0.10.2 'Declared objectives'), the checks rest "
+    "on this one.")
+
+GROWING_CLASS_PROBE = Stated(
+    "growing classes under the probe",
+    "A loss input's class count grows along the measured axis: the probe's O(1) seed per entry is the derivation's "
+    "convention, not a cross-entropy's, whose seed per entry is C^-1/2 over C classes; the checks hold for the "
+    "convention's objective only.")
+
 LOSS_INVARIANT_PARAMETER = Stated(
     "loss-invariant parameter",
     "The gradient is identically zero wherever defined (`onset.invariant_params`: a key bias before a softmax, a "

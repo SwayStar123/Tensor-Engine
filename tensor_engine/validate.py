@@ -38,8 +38,9 @@ import torch.nn.functional as F
 from scipy import stats
 
 from . import roles
-from .assumptions import (BOUNDED_RADIAL_SHARE, CHECKS, DENSE_GRADIENT_SUPPORT, EXACT_CANCELLATION, NORM_EPS_DOMINANCE,
-                          SPREAD_ATTENTION, UNIFORM_IDS, USE_SUM_NONCANCELLATION, GradientScale, Stated)
+from .assumptions import (BOUNDED_RADIAL_SHARE, CHECKS, DENSE_GRADIENT_SUPPORT, EXACT_CANCELLATION, GROWING_CLASS_PROBE,
+                          MODULE_LOSS_PROBE, NORM_EPS_DOMINANCE, SPREAD_ATTENTION, UNIFORM_IDS,
+                          USE_SUM_NONCANCELLATION, GradientScale, Stated)
 from .bounds import LOWER, UNDETERMINED, UPPER, Bound, _merged, bounds, rank_one_lifts
 from .calculus import Optimizer
 from .errors import REFUSALS, DerivationError, FrontendError, UnsupportedMeasurementError
@@ -47,8 +48,8 @@ from .exponents import ONE, Mono, is_mono, mono_max
 from .init_law import InitLaw
 from .lipschitz import layout_of
 from .liveness import Liveness, Unexecuted, executed, liveness
-from .onset import (gradient_tracked, init_forward, invariant_layers, null_blocks, onset, zero_init_params,
-                    zero_init_reads)
+from .onset import (gradient_tracked, init_forward, invariant_layers, loss_ignored, null_blocks, onset,
+                    zero_init_params, zero_init_reads)
 from .param_geometry import LOOKUP_ENCODINGS, ParamGeometry, is_lookup_input
 from .parameterization import Gauge, MultiplierFree, parameterize
 from .primitives import of
@@ -698,7 +699,8 @@ def _cotangent(shape, roles: tuple[str, ...], index: int) -> torch.Tensor:
     two sizes share reads one value, common random numbers across the ratios), from `torch.initial_seed`, which
     `_module_measure` sets before the build (a module reseeding the global generator moves it); centred where the
     cross-entropy ignores a shift (`onset.loss_invariance`: one feature dim of several classes; several feature dims
-    have none, one class is read live, as the derivation's seed)."""
+    have none, one class is read live, as the derivation's seed). A probe for a fixed-class shift-invariant objective
+    only (`MODULE_LOSS_PROBE`, stated on every module check)."""
     h = torch.full(tuple(shape), _signed(torch.initial_seed() * 1_000_003 + index), dtype=torch.int64)
     for axis, size in enumerate(shape):
         h = _mix(h ^ torch.arange(size).view(*(-1 if k == axis else 1 for k in range(len(shape)))))
@@ -2243,9 +2245,16 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
             unchecked[q, name] = ("its gradient is float rounding residue (its `signal` finding fails)" if name in residue
                                   else "its gradient under the measured loss (the outputs' sum) is rounding residue: "
                                        "its outputs cancel under that sum, so no slope of it is measured")
+        ignored = {("grad", name) for name in loss_ignored(derivation.graph)} & set(data[executed_ratios[0]])
+        unchecked |= dict.fromkeys(ignored, f"the loss ignores it under `{MODULE_LOSS_PROBE.name}` (the class shift a "
+                                            "fixed-class shift-invariant objective ignores): live under another one")
+        dropped |= ignored
         data = {ratio: {key: v for key, v in by_key.items() if key not in dropped} for ratio, by_key in data.items()}
-        result[axis] = _checks(derivation.graph, derivation, rules, axis, executed_ratios, data, gradient_scale,
-                               executed, step=steps, forward_step=1)
+        probe = (MODULE_LOSS_PROBE,) + ((GROWING_CLASS_PROBE,) if any(
+            len(t.dims) == 1 and t.dims[0].size.get(axis) for t in derivation.graph.loss_inputs) else ())
+        result[axis] = [replace(c, stated=c.stated + probe) if isinstance(c, Check) else c
+                        for c in _checks(derivation.graph, derivation, rules, axis, executed_ratios, data,
+                                         gradient_scale, executed, step=steps, forward_step=1)]
         eps, unchecked_eps = _eps_checks(derivation, rules, optimizer, axis, executed_ratios, result[axis],
                                          compared)
         result[axis] += eps + [Finding("signal", name, f"float64 / float32 gradient RMS {outputs:.2g}", (

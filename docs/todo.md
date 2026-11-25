@@ -394,6 +394,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     use-count skip for inputs coinciding at init (`roles.init_coincident`, as `validate.measure`'s).
 - **P0.10.2 Conformance on the user's module.** DeepSeek's misses fixed at their roots (task 38), not by gate changes.
   → `research/library.md` "P0.10.2"
+  - Declared objectives: once #441 lands, the module loss reads each loss input's declared objective
+    (`objectives.law` / `seed`) in place of `_cotangent`'s fixed-class probe (`MODULE_LOSS_PROBE`).
   - Muon's unsplit-router refusal resolved by the selected-row bound sqrt(N / k) (`SELECTED_RMS`, findings 2026-11-19).
   - Router selected rows, open: a routed-output tensor's delta row now carries the selected reading while
     `validate` measures all its entries (measure the route's selected entries, or keep the row one-sided); the

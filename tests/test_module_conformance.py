@@ -11,6 +11,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from tensor_engine import ADAM, Mono, derive, derive_for, parameterize
+from tensor_engine.assumptions import GROWING_CLASS_PROBE, MODULE_LOSS_PROBE
 from tensor_engine.errors import FrontendError, UnsupportedMeasurementError
 from tensor_engine.frontend import Traced, _Builder, _MULTIPLIERS, canonical_graph, multiplier, stack_stream, trace
 from tensor_engine.fused_reference import (KEY_SHARED, MASKED, OPERAND_SHARED, PROBS, REFERENCES, SCORES, SUBTRAHEND,
@@ -1046,6 +1047,55 @@ def test_the_module_loss_cotangent_reads_one_value_per_entry_at_every_size():
     n = large.numel()          # standard errors of a unit Gaussian's sample moments: 1, sqrt(2), sqrt(96) over sqrt(n)
     assert abs(large.mean().item()) <= Z / math.sqrt(n) and abs(large.var().item() - 1) <= Z * math.sqrt(2 / n)
     assert abs((large ** 4).mean().item() - 3) <= Z * math.sqrt(96 / n)
+
+
+class ChannelShift(nn.Module):
+    """Logits plus one per-example scalar added to every class (a width-wide readout expanded over the classes)."""
+
+    def __init__(self, width, classes=8):
+        super().__init__()
+        self.classes = classes
+        self.up, self.head = nn.Linear(16, width, bias=False), nn.Linear(width, classes, bias=False)
+        self.shift = nn.Linear(width, 1, bias=False)
+
+    def forward(self, x):
+        h = torch.relu(self.up(x))
+        return self.head(h) + self.shift(h).expand(-1, self.classes)
+
+
+def _shift_conformance(build):
+    example = lambda model: (torch.randn(4, 16),)  # noqa: E731
+    traced = trace(build, example, (16, 32), {"x": "BF"})
+    derivation = derive_for(traced.graph, ADAM)
+    return derivation, module_conformance(build, example, traced, derivation, parameterize(derivation, ADAM), ADAM,
+                                          seeds=3)
+
+
+def test_a_scalar_added_to_every_class_is_not_read_as_a_silent_zero():
+    """The probe's centring cancels a shift the same at every class, as the cross-entropy does, so the shift's readout
+    has a zero gradient there but a live one under an uncentred cotangent (an MSE's). The derivation leaves it
+    unstepped (`LOSS_INVARIANT_PARAMETER`); conformance leaves its gradient unmeasured naming the probe's premise, which
+    every check states (`MODULE_LOSS_PROBE`)."""
+    model = ChannelShift(16).double()
+    logits = model(torch.randn(4, 16, dtype=torch.float64))
+    centred = _cotangent(logits.shape, ("batch", "feat"), 0)
+    row_mean = torch.randn(4, 1, generator=torch.Generator().manual_seed(0), dtype=torch.float64)
+    for c, zero in ((centred, True), (centred + row_mean, False)):
+        (grad,) = torch.autograd.grad((logits * c).sum(), model.shift.weight, retain_graph=True)
+        assert (grad.norm().item() < 1e-12) is zero, grad.norm()
+    derivation, result = _shift_conformance(ChannelShift)
+    assert "shift.weight" in derivation.unstepped
+    assert MODULE_LOSS_PROBE.name in result.unchecked["width"][("grad", "shift.weight")]
+    checks = [c for c in result["width"] if not isinstance(c, Finding)]
+    assert checks and all(MODULE_LOSS_PROBE in c.stated and GROWING_CLASS_PROBE not in c.stated for c in checks)
+
+
+def test_a_class_count_growing_along_the_axis_is_scoped_to_the_probe():
+    """Classes as wide as the model: a cross-entropy's seed per entry would be C^-1/2, not the probe's O(1), so every
+    check states the scope (`GROWING_CLASS_PROBE`)."""
+    _, result = _shift_conformance(lambda width: ChannelShift(width, classes=width))
+    checks = [c for c in result["width"] if not isinstance(c, Finding)]
+    assert checks and all({MODULE_LOSS_PROBE, GROWING_CLASS_PROBE} <= set(c.stated) for c in checks)
 
 
 class FlatScores(nn.Module):
