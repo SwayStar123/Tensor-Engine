@@ -15,6 +15,7 @@ import torch
 from tensor_engine import ADAM, ADAM_MINI, MUON, SHAMPOO, Sphere, derive, derive_for, premise_checks
 from tensor_engine.assumptions import (BOUNDED_CENTRED_SHARE, DECAY_STEP_STATIONARITY, ZERO_PRODUCTS, Assumptions,
                                        Check, DataLaw, Propagation)
+from tensor_engine import calculus
 from tensor_engine.calculus import Chain, Elementwise, Grafted, Orthogonal, Rotated
 from tensor_engine.claims.attainment import InitStructure
 from tensor_engine.copies import computed
@@ -1101,3 +1102,13 @@ def test_a_first_step_check_leaves_a_parameter_without_a_first_update_unmeasured
                                                 "step 2)")
     else:
         assert "mid.up" not in reading.unmeasured and min(reading.margins["mid.up"]) >= 1
+
+
+def test_a_first_step_read_registers_no_transform():
+    """Replaying a group's step records its transform's inputs on a copy of it, not on a minted subclass (every
+    `Transform` subclass registers in `calculus._TRANSFORMS`, which the transform registries read)."""
+    model = shipped(M.readout_into_stack(zero_writes=False), {"a": 32, "b": 32, "f": 64, "in": 8, "out": 8},
+                    {"mid": 2}, optimizer=MUON)
+    registered = list(calculus._TRANSFORMS)
+    reading = premise_checks.saturated_newton_schulz_branch(model)
+    assert reading.margins["mid.up"] and calculus._TRANSFORMS == registered

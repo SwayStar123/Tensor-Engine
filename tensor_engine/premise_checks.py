@@ -1903,13 +1903,12 @@ def router_own_descent(model: ShippedModel | UserModule, *, seeds: int = 3, firs
 
 def _recording(owner: Transform, log: list) -> Transform:
     """``owner`` executing as itself, appending each call's (gradient, weight, betas, eps) to ``log``."""
-    kind = type(owner)
+    recording = replace(owner)    # an instance attribute, not a subclass: subclasses register as transforms
 
-    def execute(self, g, state, t, betas, eps, *, weight=None):
+    def execute(g, state, t, betas, eps, *, weight=None):
         log.append((g, weight, betas, eps))
-        return kind.execute(self, g, state, t, betas, eps, weight=weight)
-    recording = object.__new__(type(f"Recording{kind.__name__}", (kind,), {"execute": execute}))
-    recording.__dict__.update(owner.__dict__)
+        return type(owner).execute(recording, g, state, t, betas, eps, weight=weight)
+    object.__setattr__(recording, "execute", execute)
     return recording
 
 
