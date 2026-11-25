@@ -125,7 +125,8 @@ recorded run, so the check replays what the coefficients rest on; `Traced.reads`
   the rules read them, and the primitive member a setting selects; FX-visible operations, their wiring and arguments;
   every registered block run once; the globals the module's code names directly.
 - Refused: module and tensor hooks, tensors on the meta device, a reading with no power law over the probes, a
-  rounded extent the target holds differently at two places the probes read it.
+  rounded extent the target holds differently at two places the probes read it (unrelated places can coincide at
+  tiny probe widths, a false refusal: trace wider probes).
 - Premise, not checked: Python side effects the forward reaches transitively, state behind closures or a fingerprint
   cannot encode (a slotted callback receiver's), writes to storage a class shares, branches on parameter values or on
   input shapes other than the example's (the slotted receiver and class storage are strict-xfail plants in

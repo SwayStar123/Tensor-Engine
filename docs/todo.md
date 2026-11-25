@@ -515,6 +515,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
+- **Stack-wide weight tying (ALBERT-style).** One tensor read by every block of a stack is refused at trace time
+  (`_check_parameter_sharing`: the tie set grows with depth). It is a legitimate depth-tied parameter: derive its
+  update as the sum of L block uses (its depth exponents from the tie), and let the sharing check elide block indices
+  in the tie set itself.
 - **P0.14 Primitive facts as abstract interpretations.** Stage 2: one dataflow driver, each analysis a domain; migrate
   index maps and vanishing order first (a `Jet` through forward and the executed pullback, replacing
   `Act.vanishing_order`'s float grid of zeros and slopes): a top distinct from "all read", sound transfer through
