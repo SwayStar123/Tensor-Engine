@@ -915,14 +915,14 @@ def init_forward(derivation) -> dict[str, Scale | None]:
     return {t: None if exact[t] else v for t, v in forward.items()}
 
 
-def init_reading(derivation):
-    """``derivation``'s forward, gradient and parameter-gradient rows under `GradientScale.INIT` with each
+def init_reading(derivation, gradient_scale=GradientScale.INIT):
+    """``derivation``'s forward, gradient and parameter-gradient rows under ``gradient_scale`` with each
     `zero_init_params` one exactly zero (`_zeroed`), each the limit zeta -> infinity (`_vanishing`; None where it
     vanishes). Unlike `init_forward` it keeps the trained parameters' grown parts and the derivation's requirement
     verdicts: it reads the derivation's claims at init, not the literal init state. Raises `NoLimit` where a row has
     none."""
     zero = zero_init_params(derivation)
-    a = replace(derivation.assumptions, gradient_scale=GradientScale.INIT)
+    a = replace(derivation.assumptions, gradient_scale=gradient_scale)
     if not zero and a == derivation.assumptions:
         return derivation
     at, axes = _zeroed(derivation, derivation.scales, zero)

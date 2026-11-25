@@ -1242,7 +1242,8 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
     grads, gradient_regimes = gradient_reading(d, gradient_scale, executed.first_pass)
     first = d       # after a step a zero-init parameter is read at its grown size, as every trained one
     if executed.first_pass:     # measured at init whatever the gradient scale: zero-init parameters zero
-        first = grads if GradientScale(gradient_scale) == GradientScale.INIT else init_reading(d)
+        first = (grads if GradientScale(gradient_scale) == GradientScale.INIT
+                 else init_reading(d, d.assumptions.gradient_scale))     # a forward reads no gradient scale
     derived, d = d, held_reading(d)
     x = np.array(executed.x)
     structural_zero = _structural_zeros(graph)
