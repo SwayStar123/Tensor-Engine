@@ -67,17 +67,23 @@ def _gram(x):
     return (torch.einsum("np...,nq...->pq", x, x) / (x.shape[0] * x[0, 0].numel())).numpy()
 
 
-def _rounding(keys):
-    """The relative rounding of a row's sum of ``keys`` squared weights, each computed to a few ulps: all a row without
-    spread (one visible key, score RMS 0) has."""
-    return (keys + 2) * np.finfo(float).eps
+def _rounding(samples, keys):
+    """The relative rounding of the mean over ``samples`` of a row's sum of ``keys`` squared weights, each computed to
+    a few ulps: all a row without spread (one visible key, score RMS 0) has."""
+    return (samples + keys + 2) * np.finfo(float).eps
+
+
+def _within(predicted, measured, rtol):
+    """Each entry of ``predicted`` within its own ``rtol`` of ``measured``."""
+    excess = np.abs(predicted - measured) / (rtol * np.abs(measured))
+    assert np.all(excess <= 1), f"{np.max(excess):.3g} bands off at {np.argmax(excess)}"
 
 
 def _energy_rtol(weights, tests):
     """Per-query rtol of the mean over the independent samples of ``weights`` (samples, queries, keys) of E Sum p^2, against
     the row law's tables (`TABLE_SPREAD`)."""
     rows = (weights ** 2).sum(-1)
-    return TABLE_SPREAD * np.array([bands.mean_rel(column, tests) for column in rows.T]) + _rounding(weights.shape[-1])
+    return TABLE_SPREAD * np.array([bands.mean_rel(column, tests) for column in rows.T]) + _rounding(*weights.shape[::2])
 
 
 def _overlap_rtol(weights, tests):
@@ -90,7 +96,7 @@ def _overlap_rtol(weights, tests):
     rtol = np.zeros((queries, queries))
     for t, u in zip(*np.nonzero(~np.eye(queries, dtype=bool))):
         rtol[t, u] = TABLE_SPREAD * 2 * bands.mean_rel(linear[:, t, u], tests)
-    return rtol + _rounding(weights.shape[-1])
+    return rtol + _rounding(*weights.shape[::2])
 
 
 def _sampled_tests(queries):
@@ -171,7 +177,7 @@ def test_a_part_shared_by_every_key_cancels(mask):
                                   classes=classes)
     weights = p.detach().numpy()
     energy = (weights ** 2).sum(-1).mean(0)
-    np.testing.assert_allclose(weight_moments(visible, row_rms)[0], energy, rtol=_energy_rtol(weights, queries))
+    _within(weight_moments(visible, row_rms)[0], energy, _energy_rtol(weights, queries))
     _assert_close(centred.query(lam), dq)
     uncentred = build_score_rows(visible, sigma, SOFTMAX_BACKWARD_SECOND_MOMENT.formula)
     assert not np.allclose(weight_moments(visible, sigma)[0], energy, rtol=0.05)
@@ -206,10 +212,10 @@ def test_attend_transports_with_constant_keys_match_the_executed_weights(name):
                       between.numpy() / (2 * SAMPLES))
         energy, overlap, _ = weight_moments(visible, score_rms, constant=constant)
         weights, tests = p.numpy(), _sampled_tests(queries)
-        np.testing.assert_allclose(energy, (weights ** 2).sum(-1).mean(0), rtol=_energy_rtol(weights, tests))
+        _within(energy, (weights ** 2).sum(-1).mean(0), _energy_rtol(weights, tests))
         mean = weights.mean(0)
         off = ~np.eye(queries, dtype=bool)
-        np.testing.assert_allclose(overlap[off], (mean @ mean.T)[off], rtol=_overlap_rtol(weights, tests)[off])
+        _within(overlap[off], (mean @ mean.T)[off], _overlap_rtol(weights, tests)[off])
 
 
 def test_a_sink_is_a_dropped_constant_slot():
@@ -221,10 +227,10 @@ def test_a_sink_is_a_dropped_constant_slot():
         p = _weights(visible, np.zeros(4, dtype=bool), score_rms, torch.Generator().manual_seed(2), sink=0.7)[1]
     energy, overlap, _ = weight_moments(visible, score_rms, sink=0.7)
     weights, tests = p.numpy(), _sampled_tests(4)
-    np.testing.assert_allclose(energy, (weights ** 2).sum(-1).mean(0), rtol=_energy_rtol(weights, tests))
+    _within(energy, (weights ** 2).sum(-1).mean(0), _energy_rtol(weights, tests))
     mean = weights.mean(0)
     off = ~np.eye(4, dtype=bool)
-    np.testing.assert_allclose(overlap[off], (mean @ mean.T)[off], rtol=_overlap_rtol(weights, tests)[off])
+    _within(overlap[off], (mean @ mean.T)[off], _overlap_rtol(weights, tests)[off])
 
 
 def test_contract_classifies_operand_positions_by_their_variance():

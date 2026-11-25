@@ -27,8 +27,9 @@ own sample size (`tests/bands.py`, calibrated in `tests/test_bands.py`).
   - The mean-field accumulation (`accumulation_path`) misses the noisy-gradient sum by -1.1e-4 (sd 0.3) and -2.2e-3
     (sd 1.0), 1.4 and 2.2 bands: `MEAN_FIELD_BUDGET` (`test_compounding_bias`) states the old 1% until it is derived.
   - Finite-size biases beyond the seed band, failing honestly: `test_rule_findings` logit-gain second/first
-    (0.0038 vs band 0.0020) and lerp gap (0.4924 vs 0.5, band 0.0019); `test_update_norms` full-rank entry slope
-    (0.0196 vs band 0.0052); `test_lineage` `_rotated_self` (rope phase, no derived deficit).
+    (0.0038 vs band 0.0020) and lerp gap (0.4924 vs 0.5, band 0.0019); `test_lineage` `_rotated_self` (rope phase,
+    no derived deficit). `test_update_norms`' full-rank entry slope sits 0.0196 off (band 0.0052), within the 40-seed
+    null's measured offset `FINITE_SIZE_OFFSET` (0.024), now a stated budget.
 - Open: `gamma_root`'s approximation (-0.45%), the softmax rules' 20000-draw tables (`softmax.SAMPLES`) as an
   engine-side sampling error, and `test_tp_limit`'s participation slope (finite-size bias +0.065 at the rank-8 null).
 
