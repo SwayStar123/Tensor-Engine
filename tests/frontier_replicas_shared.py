@@ -101,6 +101,17 @@ def module_names(model, tier):
     return frozenset(t.engine_name(n) for n, _ in rep.build(**rep.defaults).named_parameters())
 
 
+def _loaded_buffers(t, net) -> dict:
+    """The module buffers ``t``'s graph loads, as `liveness.executed` takes them: the replica ``net``'s own, each equal
+    across its layers."""
+    loaded = {op.attrs["buffer"] for op in t.graph.ops if "buffer" in op.attrs and "buffer_family" not in op.attrs}
+    held = {}
+    for name, value in net.named_buffers():
+        if t.engine_name(name) in loaded:
+            assert torch.equal(held.setdefault(t.engine_name(name), value), value)
+    return {name: (value, tuple(value.shape)) for name, value in held.items()}
+
+
 def _layer_kinds(params):
     """(prefix, layer index) -> (prefix, the layer's parameter suffixes, its rank among the layers of that kind)."""
     suffixes = {}
@@ -407,10 +418,10 @@ def define_tests(namespace):
         loss) and K3's first query of block 0 (a softmax over one source)."""
         from tensor_engine.liveness import executed, liveness
         t, rep = traced(model, replica_tier), registry(replica_tier)[model]
-        engine, inputs = executed(t.graph, t.base_sizes, depth=1)
-        live = liveness(engine, inputs=inputs, roots={t.graph.return_inputs[0].name: True})
         torch.manual_seed(0)
         net = rep.build(**{axis: values[0] for axis, values in rep.trace_axes.items()})
+        engine, inputs = executed(t.graph, t.base_sizes, depth=1, buffers=_loaded_buffers(t, net))
+        live = liveness(engine, inputs=inputs, roots={t.graph.return_inputs[0].name: True})
         with torch.no_grad():
             for p in net.parameters():
                 p.add_(0.02 * torch.randn_like(p))                  # off any special (zero, unit) init
@@ -428,7 +439,9 @@ def define_tests(namespace):
         from tensor_engine.liveness import executed, liveness
         t = traced(model, replica_tier)
         assert len(t.graph.loss_inputs) > len(t.graph.return_inputs)        # the indexers' objectives
-        engine, inputs = executed(t.graph, t.base_sizes, depth=2)
+        rep = registry(replica_tier)[model]
+        net = rep.build(**{axis: values[0] for axis, values in rep.trace_axes.items()})
+        engine, inputs = executed(t.graph, t.base_sizes, depth=2, buffers=_loaded_buffers(t, net))
         assert sorted(liveness(engine, inputs=inputs).dead) == []
 
     def test_mhc_replicas_first_block_read_and_mixing_gates_are_null_by_copy_symmetry(model, prefix, replica_tier):
