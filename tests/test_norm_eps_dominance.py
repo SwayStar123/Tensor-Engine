@@ -1176,7 +1176,7 @@ def test_a_streams_base_value_is_only_bounded_below_by_its_starts():
     assert all(p.excludes({"width": 2}) for rule in parameterize(d, ADAM).values() for p in rule.past_crossover
                if p.tensor == "pre")
     (branch,) = _branch(d)
-    assert "is above its epsilon" in branch.statement and "s: not derived" in branch.statement
+    assert "is above its epsilon" in branch.statement and "s: at least 0.0001" in branch.statement
     rms = [[_rms(_rows(backward_pass(
         d.graph, ADAM, _base_sizes(d, 1), {"width": ratio}, batch=4, seq=4, seed=seed, base_depth={"s": 4}, data=None,
         derivation=d, init_independent_of=("depth",))[-2]["pre"][1:]).detach()) for seed in range(SEEDS)]
