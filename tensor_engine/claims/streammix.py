@@ -502,6 +502,10 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
     ("sinkhorn", "forward", "sinkhorn_executed", 1, "1"): "lower: sinkhorn_executed",
     ("sinkhorn", "delta", "sinkhorn_step_derivative", 0, "dx0"): _SINKHORN,
     ("sinkhorn", "backward", "sinkhorn_step_derivative", 0, "in0: g"): _SINKHORN,
+    # the copy rule's source-constant part (`Sinkhorn.copy_backward`): the column defect's sensitivity times g
+    ("sinkhorn", "backward", "sinkhorn_executed", 0, "in0: g"):
+        ("upper_only: sinkhorn_executed bounds the column defect's change by eps / m^2 times the pre-final column "
+         "sums' change, not below (a logit change along a column's own scaling leaves the defect fixed)"),
     # ----- hyper_residual: X' = mix(M, X) + s c (x) b -----
     ("hyper_residual", "forward", "passthrough", 0, "x0"):
         ("upper_only: column-substochastic transport has no proved lower forward order (a column defect leaks the "

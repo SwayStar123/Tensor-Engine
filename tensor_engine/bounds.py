@@ -9,7 +9,7 @@ axis, or:
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from fractions import Fraction
 
 from . import primitives, roles
@@ -29,6 +29,7 @@ class Bound:
     why: str
     stated: Stated | None = None    # the assumption whose failure the open side allows
     floor: Mono | None = None       # an UPPER bound's attained part, its rest shown smaller: a lower bound (or None)
+    lift: Fraction | None = None    # a rank-one first step's largest gain change along the axis (`rank_one_lifts`)
 
 
 def bounds(d, grads, axis: str, first_step) -> dict[tuple[str, str], Bound]:
@@ -47,15 +48,26 @@ def bounds(d, grads, axis: str, first_step) -> dict[tuple[str, str], Bound]:
 
 
 def _merged(key, a: Bound, b: Bound) -> Bound:
-    """One bound from two on the same side, their reasons joined; opposite sides, or two different assumptions or
-    floors, raise."""
+    """One bound from two on the same side, their reasons joined; two different assumptions or floors raise. A rank-one
+    lift on an UPPER bound's quantity moves the rule it bounds by the lift: a raising (LOWER) lift leaves the measured at
+    most ``lift`` above the exponent (UPPER, witnessed parts only rising: its floor kept), a lowering one below it (its
+    floor, which the lift may lower, dropped). Other opposite sides raise."""
+    lifted = a if a.lift is not None else b if b.lift is not None else None
+    if lifted is not None:
+        other = b if lifted is a else a
+        if other.side != UPPER or other.lift is not None:
+            raise DerivationError(f"{key}: two lifts or a lift on a lower bound ({a.why}; {b.why})")
+        raising = lifted.lift > 0
+        a, b = other, Bound(UPPER, lifted.why, lifted.stated, other.floor if raising else None, lifted.lift)
+        if not raising:
+            a = replace(a, floor=None)
     if a.side != b.side:
         raise DerivationError(f"{key}: bounded on both sides ({a.why}; {b.why})")
     for field in ("stated", "floor"):
         if None not in (getattr(a, field), getattr(b, field)) and getattr(a, field) != getattr(b, field):
             raise DerivationError(f"{key}: two {field}s ({getattr(a, field)}; {getattr(b, field)})")
     return Bound(a.side, f"{a.why}; {b.why}", a.stated if a.stated is not None else b.stated,
-                 a.floor if a.floor is not None else b.floor)
+                 a.floor if a.floor is not None else b.floor, b.lift if lifted is not None else None)
 
 
 def forward_reach(graph, marks) -> dict[str, tuple]:
@@ -203,8 +215,9 @@ def _rank_one_lift(d, axis: str, optimizer) -> dict[tuple[str, str], Bound]:
             raise UnsupportedMeasurementError(f"{name}: rank-one steps shift its upstream gains in opposite directions along {axis}")
         readings = (optimizer.rank_reading(d.params[p].param, d.params[p].geometry) for p, _ in marks)
         premises = next((reading.premises for reading in readings if reading is not None and reading.premises), ())
+        side = sides.pop()
         found["delta", name] = Bound(
-            sides.pop(), "a rank-one first step changes the resolved update gain of "
-                         f"{', '.join(f'{p} by {value}' for p, value in marks)} along {axis}",
-            premises[0] if premises else None)
+            side, "a rank-one first step changes the resolved update gain of "
+                  f"{', '.join(f'{p} by {value}' for p, value in marks)} along {axis}",
+            premises[0] if premises else None, lift=(max if side == LOWER else min)(value for _, value in marks))
     return found

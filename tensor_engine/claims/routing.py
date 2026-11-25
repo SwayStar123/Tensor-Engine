@@ -536,6 +536,12 @@ def _grouped_entries() -> dict:
                                                      ("propagation_split", 1))]
     emitted = {("grouped", "delta", c, i, role): ATTAINS[("linear", "delta", c, i, role.split(": ", 1)[1])]
                for role, terms in GROUPED_EMITTED.items() for c, i in terms}
+    # a member table read by a one-hot input (a lookup; no gradient reaches the ids); its shared emission as a member's
+    keys += [key[1:] for key in ATTAINS if key[0] == "linear" and key[2] in ("linear_lookup", "linear_lookup_rows")
+             and key[1] != "backward"]
+    emitted |= {("grouped", "delta", "linear_lookup", 0, f"emit shared: {role}"):
+                ATTAINS[("linear", "delta", "linear_lookup", 0, role)]
+                for role in ("dx0+factor+gain+sigma", "dx0+factor+gain+grown")}
     return {("grouped", *key): ATTAINS[("linear", *key)] for key in keys} | emitted
 
 

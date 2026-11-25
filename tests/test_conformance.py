@@ -27,7 +27,7 @@ from tensor_engine import measurable, solve, validate
 from tensor_engine.calculus import (ADAM, MUON, SGD, Assignment, Chain, Manifold, Orthogonal, Stiefel,
                                     executed_transforms)
 from tensor_engine.param_geometry import is_matrix, is_vector
-from tensor_engine.bounds import LOWER, UPPER, Bound, rank_one_lifts
+from tensor_engine.bounds import LOWER, UPPER, Bound, bounds, rank_one_lifts
 from tensor_engine import primitives
 from tensor_engine.primitives import PRIMITIVES, forward_homogeneity_certificates, of
 from tensor_engine.primitives.act import range_claims
@@ -1606,7 +1606,6 @@ def test_a_multi_stream_mixing_s_own_gradient_is_an_upper_bound_where_its_readin
     bounded nowhere; a mix weight's (A) wherever the write's branch input is cut (its training reading, the coherent
     weighted sum: an upper_only row), as its only path runs through the branch."""
     from tensor_engine.assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE
-    from tensor_engine.bounds import bounds
     from tensor_engine.claims import COEFFICIENT_GRADIENT
     from tensor_engine.primitives.hyper_residual import conformance_graph
     from tensor_engine.solve import unattained_paths
@@ -2024,6 +2023,28 @@ def _unexplained(label, baseline, base_d, checks, d, allowance) -> str | None:
     return None
 
 
+def _rule_outputs(kind, rule, graph) -> set[tuple[str, str]]:
+    """The (quantity, name) a ``rule`` of every ``kind`` op of ``graph`` returns: its output's change, its inputs'
+    gradients, its parameter's gradient (a forward has no bound type: none)."""
+    ops = [op for op in graph.ops if op.kind == kind]
+    if rule == "delta":
+        return {("delta", op.output.name) for op in ops}
+    if rule == "backward":
+        return {("grad", t.name) for op in ops for t in op.inputs}
+    if rule == "param_activation":
+        return {("param", op.param.name) for op in ops if op.param is not None}
+    return set()
+
+
+def _loosened(kind, rule, sign, axis, base_d) -> set[tuple[str, str]]:
+    """The quantities a shifted rule returns where every one is, in the unmutated derivation, a bound open on the
+    shift's side (an upper bound raised, a lower one lowered: still a bound, so no measurement can refute it, nor
+    what the solve derives from it); empty where one is not."""
+    found, side = bounds(base_d, base_d, axis, None), UPPER if sign > 0 else LOWER
+    outputs = _rule_outputs(kind, rule, base_d.graph)
+    return outputs if outputs and all(key in found and found[key].side == side for key in outputs) else set()
+
+
 def _mutation_verdict(kind, rule, sign, axis, allowance, baseline, measure):
     """Whether this run detects the shifted rule, and any unexplained silence. Bypass the separately tested
     homogeneity guard on certified forward rules so the numerical detector runs."""
@@ -2040,7 +2061,10 @@ def _mutation_verdict(kind, rule, sign, axis, allowance, baseline, measure):
     if validate.fired(checks, allowance):
         return True, None
     label = f"{kind} {rule} {sign:+d}/2"
-    return False, _unexplained(label, base_checks, base_d, checks, d, allowance)
+    reason = _unexplained(label, base_checks, base_d, checks, d, allowance)
+    if reason is not None and _loosened(kind, rule, sign, axis, base_d):
+        return False, None      # it only loosens bounds the unmutated derivation already gives on its side
+    return False, reason
 
 
 def _assert_mutation_seen(kind, rule, sign, verdicts):

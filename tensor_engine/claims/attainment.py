@@ -517,11 +517,13 @@ class Symbolic:
         return v + Mono.of(**{axis: 1})
 
     def run(self, op: Op, direction: str, channel: str | None, a, params, present: tuple, sign: int = 1,
-            deviation_axis: str | None = None, deviating: dict | None = None) -> list[Attributed] | None:
+            deviation_axis: str | None = None, deviating: dict | None = None,
+            copy: bool = False) -> list[Attributed] | None:
         """The attributed terms of one rule call (None: a configuration the rule refuses). ``params``: symbolic
         `rules.ParamScales` (`sym`) or None; ``present``: which input changes are live; ``sign``: the changes' power;
         ``deviation_axis``: the copy axis of a deviation call (`copies`); ``deviating``: (input index, axis) -> whether
-        that input is an exact copy along the axis, for the inputs on a copy flow."""
+        that input is an exact copy along the axis, for the inputs on a copy flow; ``copy``: a backward call runs the
+        copy rule (`_copy`)."""
         if self.running:
             raise DerivationError("Symbolic.run is not reentrant")
         self.log, self.running = _Log(), True
@@ -537,6 +539,9 @@ class Symbolic:
                 elif direction == "delta":
                     out = [("", t) for t in rules.delta(op, operand_xs, dxs, params, ctx)]
                     out += [(f"emit {c}: ", t) for c, t in ctx.emitted]
+                elif direction == "backward" and copy:
+                    out = [(f"in{name}: ", t) for name, t in zip(names, self._copy(op, xs, g, params, a), strict=True)
+                           for t in t]
                 elif direction == "backward":
                     out = [(f"in{name}: ", t) for name, t in
                            zip(names, rules.backward(op, xs, g, params, sym("factor"), a), strict=True)]
@@ -555,6 +560,18 @@ class Symbolic:
                 # a passthrough term is its own reading: one instance per slot and role, shared with no other term
                 found.append(Attributed(slot, role, term, t, factors, instances or frozenset({f"passthrough {role}"})))
         return found
+
+    @staticmethod
+    def _copy(op: Op, xs: list, g: Mono, params, a) -> list[list]:
+        """Each input's gradient and centered parts under op's copy rule (`rules.copy_backward`), every dim of op's
+        tensors a copy axis, the inputs' deviations their symbols, the output's centered part g, unit numeric scales."""
+        from ..copies import OpSymmetry
+        axes = tuple(frozenset(d.name for d in t.dims) for t in op.inputs)
+        out_axes = frozenset(d.name for d in op.output.dims)
+        devs = tuple(dict.fromkeys(a, sym(f"dev{name}")) for a, name in zip(axes, input_names(op)))
+        state = OpSymmetry(axes, devs, out_axes, {}, sym("y"), dict.fromkeys(out_axes, g), {}, frozenset())
+        grads, centered = rules.copy_backward(op, xs, g, params, sym("factor"), a, {}, state)
+        return [[t for t in (grad, *parts.values()) if t is not None] for grad, parts in zip(grads, centered)]
 
     def _role(self, t: Mono, signs: dict) -> str:
         parts = []

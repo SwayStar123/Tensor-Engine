@@ -18,6 +18,7 @@ from tests.cached import copied
 from tests.tp_models import attention_graph
 from tensor_engine.exponents import ONE
 from tensor_engine.claims.attainment import attains_table
+from tensor_engine.claims.positivity import READINGS
 from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.primitives.base import Primitive
 from tensor_engine import rules
@@ -274,7 +275,7 @@ def _softmax_graph() -> Graph:
     ("pool", lambda: PRIMITIVES["pool"].conformance_case().graph(),
      (("logits", True, True, True), ("positional bias", True, False, False))),
     ("sink_softmax", lambda: PRIMITIVES["sink_softmax"].conformance_case().graph(),
-     (("input", True, True, True), ("sink logit", True, False, False))),
+     (("input", True, True, True), ("sink logit", True, True, True))),
     ("delta_rule", lambda: PRIMITIVES["delta_rule"].conformance_case().graph(),
      (("decay", True, True, True), ("key length", False, True, True), ("write strength", False, True, True))),
     ("sinkhorn", lambda: PRIMITIVES["sinkhorn"].conformance_case().graph(), (("input", True, True, True),)),
@@ -282,7 +283,7 @@ def _softmax_graph() -> Graph:
 def test_every_regime_primitive_declares_its_reads(kind, graph, reads):
     """A zero-init parameter read (a pool's positional bias, a sink logit) is read at its update, unattained where its
     gradient is an upper bound (`Derivation.unattained_grads`: it passes an upper_only backward row,
-    `_PARAMETER_READ_CUTS`)."""
+    `_PARAMETER_READ_CUTS`); a sink logit's gradient passes a conditional row (`_parameter_read_cut`): attained."""
     d = derive_for(graph(), ADAM)
     found = [r for r in d.reads if r.kind == kind]
     assert {(r.what, r.saturates, r.attained, r.enforced) for r in found} == set(reads)
@@ -305,24 +306,34 @@ def test_regime_declarations_drive_the_runtime_reads():
             assert actual == expected, op.kind
 
 
-# the upper_only backward row each zero-init parameter read's gradient passes: its update is not attained
+# the backward row each zero-init parameter read's gradient passes: upper_only (its update is not attained) or
+# conditional (attained, its reading stated: the attention probabilities' mean term, `positivity.READINGS`)
 _PARAMETER_READ_CUTS = {"pool": ("pool", "backward", "block_softmax_derivative", 0, "in1: g+x0"),
                         "sink_softmax": ("attend", "backward", "attend_backward_probs", 0, "in0: g+x1")}
+
+
+def _parameter_read_cut(kind, d) -> bool:
+    """Whether kind's read row is upper_only; a conditional row's reading is stated by ``d``."""
+    how = attains_table()[_PARAMETER_READ_CUTS[kind]][0]
+    assert how in ("upper_only", "conditional")
+    if how == "conditional":
+        assert READINGS[_PARAMETER_READ_CUTS[kind]] in d.stated
+    return how == "upper_only"
 
 
 @pytest.mark.parametrize("kind, what", [("pool", "positional bias"), ("sink_softmax", "sink logit")])
 @pytest.mark.parametrize("sigma", [None, "random"])
 def test_a_parameter_read_is_reported_where_it_vanishes_and_unknown_where_it_is_theta_1(kind, what, sigma):
     """The op's own parameter (a pool's positional bias, a sink logit) is read against an O(1) scale: scaled to vanish
-    with width in init and update it is reported. At Theta(1) it is unknown, not reported: the graph declares it zero
-    init (a sigma is ignored), and its update's gradient passes an upper_only backward row, so the update is only an
-    upper bound."""
-    assert attains_table()[_PARAMETER_READ_CUTS[kind]][0] == "upper_only"
+    with width in init and update it is reported. At Theta(1) a pool's is unknown, not reported: the graph declares it
+    zero init (a sigma is ignored), and its update's gradient passes an upper_only backward row, so the update is only
+    an upper bound. A sink logit's passes a conditional row: its Theta(1) read is met."""
     g = PRIMITIVES[kind].conformance_case().graph()
     d = derive_for(g, ADAM)
+    cut = _parameter_read_cut(kind, d)
     (read,) = [r for r in d.reads if r.what == what][:1]
     name = read.tensor
-    assert name in d.unattained_grads[0]
+    assert (name in d.unattained_grads[0]) == cut
 
     def regimes(scale):
         scales = dict(d.scales)
@@ -333,24 +344,25 @@ def test_a_parameter_read_is_reported_where_it_vanishes_and_unknown_where_it_is_
     assert ray == {"width": 1}
     assert any(f"reads its {what} {name} below" in issue for issue in e.degenerate_issues())
     ray, e = regimes(ONE)
-    assert ray == "unknown" and not any(name in issue for issue in e.degenerate_issues())
+    assert ray == ("unknown" if cut else None) and not any(name in issue for issue in e.degenerate_issues())
 
 
 @pytest.mark.parametrize("kind, what", [("pool", "positional bias"), ("sink_softmax", "sink logit")])
 def test_a_pretrained_zero_init_parameter_is_read_at_its_grown_size(kind, what):
     """A zero-init parameter trained, then frozen as pretrained, has no init and no update but a grown part: that is its
-    read, attained iff its pretraining updates were. Here their gradient passes an upper_only backward row, so the
-    read is an upper bound: unknown, not enforced."""
-    assert attains_table()[_PARAMETER_READ_CUTS[kind]][0] == "upper_only"
+    read, attained iff its pretraining updates were. A pool's gradient passes an upper_only backward row, so the
+    read is an upper bound: unknown, not enforced; a sink logit's a conditional one: its read is its grown part,
+    enforced and met."""
     g = PRIMITIVES[kind].conformance_case().graph()
     name = next(r.tensor for r in derive_for(g, ADAM).reads if r.what == what)
     g.freeze(name, pretrained=True)
     d = derive_for(g, ADAM)
+    cut = _parameter_read_cut(kind, d)
     (read,) = [r for r in d.reads if r.what == what and r.tensor == name]
     assert d.scales[name].sigma is None and d.scales[name].mu is None and d.scales[name].grown is not None
-    assert name in d.unattained_grads[0]
-    assert (read.forward is not None, read.change is not None, read.enforced) == (False, False, False)
-    assert d.regimes()[read] == "unknown"
+    assert (name in d.unattained_grads[0]) == cut
+    assert (read.forward is not None, read.change is not None, read.enforced) == (not cut, False, not cut)
+    assert d.regimes()[read] == ("unknown" if cut else None)
     assert d.unmet() == {}
 
 
@@ -462,9 +474,11 @@ def _weak(graph):
     return weak_params, {t.name for t in weak_tensors}
 
 
-# upper_only ATTAINS rows beside the Sinkhorn's that cut mHC gradients: a norm gain's own gradient (its coherent term may
-# cancel), the stream sum's coherent backward into the block output (training alignment), and a bias's update term
+# upper_only ATTAINS rows beside the Sinkhorn's that cut mHC gradients: the stream sum's coherent backward into the block
+# output (training alignment) and a bias's update term. A norm gain's own gradient is witnessed by its noise term (exact)
+# beside its coherent one (which may cancel)
 NORM_GAIN_GRADIENT = ("norm", "param_activation", "gain_param_gradient", 0, "1")
+NORM_GAIN_NOISE = ("norm", "param_activation", "gain_param_gradient", 1, "1")
 STREAM_SUM_COHERENT = ("hyper_residual", "backward", "weighted_sum_coherent", 0, "in3: factor+g+x2")
 BIAS_UPDATE = ("bias", "delta", "add_bound", 1, "mu")
 
@@ -482,17 +496,20 @@ def test_a_grown_bias_behind_an_unattained_gradient_does_not_attain_its_read(mon
     where the loss is invariant to the projection by copy symmetry), and the mixing is reached by no other path: the
     logits projection and its zero-init bias have no attained gradient, so the bias's grown size is no attained
     alternative of the Sinkhorn read; the mixing's own gradient is unattained too (`COEFFICIENT_GRADIENT.unattained`).
-    The norm gains' and the block's gradients are upper bounds by their own rows (`NORM_GAIN_GRADIENT`,
-    `STREAM_SUM_COHERENT`), so the pre map's read is unknown too; with those rows exempted, only the Sinkhorn's remain."""
+    The block's gradient is an upper bound by its own row (`STREAM_SUM_COHERENT`), so the pre map's read is unknown
+    too, and the block's norm gain is weak below it; the final norm's gain gradient is witnessed by its exact noise term
+    (`NORM_GAIN_NOISE`, beside the upper_only coherent `NORM_GAIN_GRADIENT`). With the block's row exempted, only the
+    Sinkhorn's remain."""
     from tensor_engine.primitives.hyper_residual import conformance_graph
+    assert [attains_table()[key][0] for key in (NORM_GAIN_GRADIENT, NORM_GAIN_NOISE)] == ["upper_only", "exact"]
     g = conformance_graph()
-    assert _weak(g) == ({"S_res", "W_res", "S_pre", "W_pre", "W_up", "W_down", "ln", "ln_f"},
+    assert _weak(g) == ({"S_res", "W_res", "S_pre", "W_pre", "W_up", "W_down", "ln"},
                         {"B", "S_res", "W_res", "A", "S_pre", "W_pre", "W_up", "W_down", "act", "ln", "read"})
     attained = {(read.op, read.tensor): read.attained for read in derive_for(g, ADAM).reads}
     assert attained == {("xh", "stream"): True, ("A", "S_pre"): False, ("C", "S_post"): True, ("B", "S_res"): False,
                         ("ln", "read"): True, ("xf", "res"): True, ("head_pre", "S_head_pre"): True,
                         ("ln_f", "collapse"): True}
-    _exempt(monkeypatch, NORM_GAIN_GRADIENT, STREAM_SUM_COHERENT)
+    _exempt(monkeypatch, STREAM_SUM_COHERENT)
     assert _weak(conformance_graph()) == ({"S_res", "W_res"}, {"B", "S_res", "W_res"})
 
 
@@ -518,22 +535,21 @@ def test_attained_changes_stop_where_the_gradient_is_unattained(monkeypatch):
     assert read.attained and regime is None
 
 
-def test_a_sinkhorn_never_attains_its_upstream_updates(monkeypatch):
+def test_a_sinkhorn_never_attains_its_upstream_updates():
     """`SINKHORN_STEP_DERIVATIVE` is an upper bound whose lower bound is unproved (copies are one known failure, the
     projection's row / column gauge shifts another): an ordinary consumer, no copied stream, still leaves the logits'
     parameter weak, so a zero-init bias's grown size is no attained alternative of the read through it. (The norm's
-    gain is weak by its own row, `NORM_GAIN_GRADIENT`.)"""
+    gain gradient is witnessed by its exact noise term, `NORM_GAIN_NOISE`: not weak.)"""
     g = Graph()
     vocab, d, n, m = g.dim("vocab"), g.dim("d", width=1), g.dim("n"), g.dim("m", width=1)
     x = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln0", gain=False)
     logits = g.bias(g.linear(x, (n, n), "W_res"), "S_res")
     weights = g.sinkhorn(logits, n, n, "B")
     g.loss(g.linear(g.norm(g.mix(weights, g.linear(x, (n, n, m), "W_x"), (n, n), "read"), "ln"), vocab, "head"))
-    assert _weak(g) == ({"S_res", "W_res", "ln"}, {"S_res", "W_res"})
+    assert attains_table()[NORM_GAIN_NOISE][0] == "exact"
+    assert _weak(g) == ({"S_res", "W_res"}, {"S_res", "W_res"})
     (read,) = [read for read in derive_for(g, ADAM).reads if read.kind == "sinkhorn"]
     assert not read.attained
-    _exempt(monkeypatch, NORM_GAIN_GRADIENT)
-    assert _weak(g) == ({"S_res", "W_res"}, {"S_res", "W_res"})
 
 
 def _two_branches() -> Graph:
@@ -602,7 +618,9 @@ def test_a_wholly_unattained_change_does_not_borrow_the_larger_unattained_term(m
     x = g.input("x", fixed)
     merged = g.add(g.linear(x, width, "W_a"), g.linear(x, width, "W_b"), "merged")
     g.loss(g.linear(g.act(merged, "tanh", "act"), fixed, "W_out"))
-    monkeypatch.setattr(solve, "unattained_gradients", lambda *args: ({"W_a"}, set()))
+    none = frozenset()      # W_a's gradient unattained structurally and at every order (`_attained_by_order` reads both)
+    monkeypatch.setattr(solve, "unattained_paths", lambda *args: solve.UnattainedPaths(
+        frozenset({"W_a"}), none, frozenset({"W_a"}), none, none, none, none, none, none))
     d = evaluate(g, {"W_a": ParamScales(-N, ONE), "W_b": ParamScales(-N, -N), "W_out": ParamScales(-N, -N)})
     (read,) = d.reads
     assert d.delta["merged"] == ONE and d.attained_delta["merged"] == -N

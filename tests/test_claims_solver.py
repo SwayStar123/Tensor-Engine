@@ -323,8 +323,10 @@ example : pruningCheck pruningBaseRows selectedRowLp selectedRowTrace = false :=
 
 
 def test_pruning_renderer_rejects_a_broken_ordered_trace():
-    """Omitted, mispositioned, or genuinely retargeted generated rewrites cannot render a certificate."""
-    call = next(call for call in certificates("MlpSgd")[2] if call.pruning and call.pruning.steps)
+    """Omitted, mispositioned, or genuinely retargeted generated rewrites cannot render a certificate: the first pruned
+    solve of the certified derivations, and an alternative's rewrite in a two-stage stack (the certified ones prune
+    no alternative)."""
+    call = next(call for name in CERTIFIED for call in certificates(name)[2] if call.pruning and call.pruning.steps)
     pruning = call.pruning
     assert pruning is not None
     omitted = dataclasses.replace(pruning, steps=pruning.steps[:-1])
@@ -336,7 +338,9 @@ def test_pruning_renderer_rejects_a_broken_ordered_trace():
         sc._lean_pruning(0, dataclasses.replace(call, pruning=dataclasses.replace(
             pruning, steps=(misplaced, *pruning.steps[1:]))))
 
-    call = next(call for call in certificates("DeepTransformerAdam")[2]
+    from tensor_engine import ADAM, derive_for
+    from tensor_engine.model_zoo.models import two_stage_stack
+    call = next(call for call in sc.capture(lambda: derive_for(two_stage_stack(), ADAM))
                 if call.pruning and any(step.kind == "alternative" for step in call.pruning.steps))
     pruning = call.pruning
     assert pruning is not None

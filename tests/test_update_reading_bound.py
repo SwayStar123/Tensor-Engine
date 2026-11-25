@@ -10,7 +10,8 @@ from tensor_engine.assumptions import Structure
 from tensor_engine.exponents import ONE
 from tensor_engine.rules import update_gains
 from tensor_engine.bounds import UPPER
-from tensor_engine.validate import Deviation, conformance, expect, fired, off, stale
+from tensor_engine.claims.attainment import attains_table
+from tensor_engine.validate import Deviation, conformance, expect, fired, off
 
 
 n = Mono.of(width=1)
@@ -61,12 +62,16 @@ def test_of_the_update_readings_only_a_misdeclared_one_oversizes_the_step():
     read with the default are width-independent (within seed noise, slopes -0.1 to 0.07 over ten seed sets). Read with a
     declared P_eff ~ width (`Graph(positions=...)`, the sign reading under `derive_for`) they grow like n^1/2: too
     large, beyond the gate. Steps whose positions do grow with width, read with the default, shrink: where the default's
-    alignment fails it under-learns (a stated deviation on the open side, which must be seen). The paired differences
+    alignment fails it under-learns, within the derived upper bound relu's Lipschitz change gives: the gate does not
+    fire on it and the stated deviation on that side is refused as derived. The paired differences
     over the ten seed sets: misdeclared 0.42 to 0.43 above the default, unaligned 0.11 to 0.30 below it."""
     assert off([_change(_run(ONE, ONE))], READING_SIZES) == []
     misdeclared = _run(n, ONE)
     assert str(_change(misdeclared)) in fired(misdeclared, READING_SIZES)
     unaligned = _run(ONE, n)
-    assert str(_change(unaligned)) in fired(unaligned, READING_SIZES)        # undeclared, the gate fires on it too
-    declared = expect([_change(unaligned)], [UNALIGNED], "width")
-    assert off(declared, READING_SIZES) == [] and stale([declared], [UNALIGNED], READING_SIZES) == []
+    # relu's change is its Lipschitz bound (an upper_only row): the derived bound is open on the under-learning side
+    assert attains_table()[("act", "delta", "act_lipschitz", 0, "relu: dx0")][0] == "upper_only"
+    assert _change(unaligned).bound.side == UPPER and str(_change(unaligned)) not in fired(unaligned, READING_SIZES)
+    with pytest.raises(ValueError, match="the derivation marks it"):     # the stated deviation is now derived
+        expect([_change(unaligned)], [UNALIGNED], "width")
+    assert off([_change(unaligned)], READING_SIZES) == []

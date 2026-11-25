@@ -1409,7 +1409,8 @@ def test_an_unattained_flip_term_keeps_the_attained_change_below_it(monkeypatch)
     attained update, so its silu read is nondegenerate. The second route's own change has no attained part here: its
     experts' silu change is a Lipschitz bound (`SILU_CHANGE`) and its router's gradient an upper bound
     (`ROUTER_GRADIENT`), whose read then rests on its init alone and conflicts with stability; with those rows
-    attained, that change keeps its attained part and nothing conflicts."""
+    attained, that change keeps its attained part and nothing conflicts. The first router's change keeps the
+    witnessed part of its typed split (its map on the embedding's attained change), so its read is met uncancelled."""
     d = derive_for(_stacked_moe(), ADAM)
     assert "route margin" in {s.name for s in d.stated}
     assert d.attained_delta.get("routed1") is None
@@ -1417,8 +1418,10 @@ def test_an_unattained_flip_term_keeps_the_attained_change_below_it(monkeypatch)
     (read,) = [r for r in d.reads if r.tensor == "view1"]
     assert read.attained_scale(d) == Mono()
     assert {"router0", "router1"} <= d.unattained_grads[0]
-    assert {item.why for c in d.desiderata_conflicts.values() for item in c.conflict.desiderata} >= {
-        "router0 is Theta(1) in training (read by scores0)"}
+    conflicts = {item.why for c in d.desiderata_conflicts.values() for item in c.conflict.desiderata}
+    assert "router1 is Theta(1) in training (read by scores1)" in conflicts
+    assert "router0 is Theta(1) in training (read by scores0)" not in conflicts
+    assert ("scores0", "router0") in {(r.op, r.tensor) for r in solve._uncancelled_reads(d)}
     _exempt(monkeypatch, SILU_CHANGE, ROUTER_GRADIENT)
     d = derive_for(_stacked_moe(), ADAM)
     # the second route's own change, partly unattained below the first flip, keeps its attained part (master: none)
@@ -1434,15 +1437,19 @@ def test_an_attained_change_with_an_unattained_part_is_read_uncancelled_unless_t
     rest: decided where the rest is strictly smaller, stated otherwise (the experts' maps below the first flip, where
     the unattained part is bounded only by the whole change). The routes' own changes have no attained part here (their
     routers' gradients are upper bounds, `ROUTER_GRADIENT`, and their experts' silu changes Lipschitz bounds,
-    `SILU_CHANGE`), so their tanh reads are not met through one and are neither decided nor stated."""
+    `SILU_CHANGE`) but the first route's experts' own change through its weights (`route_forward`'s members' term),
+    which its typed split witnesses; neither tanh read is met through it, so neither is decided nor stated. The first
+    router's read is met through its map on the embedding's attained change: stated."""
     d = derive_for(_stacked_moe(squashed=True), ADAM)
     first, second = ([r for r in d.reads if r.tensor == name] for name in ("routed0", "routed1"))
     assert {"router0", "router1"} <= d.unattained_grads[0]
-    assert first[0].change is None and not Mono().le(d.forward["routed0"] + first[0].gain)
+    assert {str(t) for t in first[0].change.terms} == {f"A{c}[down0] + F[scores0]" for c in ("shared", "local")}
+    assert not Mono().le(d.forward["routed0"] + first[0].gain) and d.regimes()[first[0]] == "unknown"
     assert second[0].change is None and d.regimes()[second[0]] == "unknown"
-    assert d.attained_delta.get("routed0") is d.attained_delta.get("routed1") is None
+    assert d.attained_delta.get("routed1") is None and d.attained_delta["routed0"] == d.forward["routed0"]
     uncancelled = solve._uncancelled_reads(d)
-    assert {(r.op, r.tensor) for r in uncancelled} == {("hidden0", "view0"), ("hidden1", "view1")}
+    assert {(r.op, r.tensor) for r in uncancelled} == {("hidden0", "view0"), ("hidden1", "view1"),
+                                                       ("scores0", "router0")}
     (stated,) = [s for s in d.stated if s.name == "attained change not cancelled"]
     assert stated == attained_change_uncancelled([f"{r.tensor} (read by {r.op})" for r in uncancelled]
                                                  + [f"{name} (non-lazy)" for name in d.uncancelled_non_lazy()])

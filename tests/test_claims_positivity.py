@@ -35,6 +35,7 @@ from tensor_engine.claims import (ADD_FORWARD, ATTEND_MEAN_PLUS_NOISE, CLAIMS, C
 from tensor_engine.activations import ACTIVATIONS
 from tensor_engine.assumptions import BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE
 from tensor_engine.claims import attainment
+from tensor_engine.claims.core import Bounds
 from tensor_engine.nondegeneracy import witnesses
 from tensor_engine.onset import DegenerateInit, zero_at_init
 from tensor_engine.provenance import memoized
@@ -264,11 +265,11 @@ def _default_assumptions(graph, defaults):
     return defaults[graph]
 
 
-def rule_keys(ops, defaults=None) -> dict:
+def rule_keys(ops, defaults=None, copy: bool = False) -> dict:
     """Every (op kind, direction, source, term index, role) the rules return on these (op, graph) pairs, with an example op;
     the assumptions resolve on the op's graph (once per graph). A term through an unattained claim's unlisted key
     (upper_only: `attainment.Table`) needs only that factor's keys: its other factors decide nothing
-    (`attainment.settled`)."""
+    (`attainment.settled`). ``copy``: the backward calls under the ops' copy rules (`Symbolic.run`'s ``copy``) alone."""
     defaults = {} if defaults is None else defaults
     keys, resolved, symbolic, table = {}, {}, attainment.Symbolic(), attainment.attains_table()
     for op, graph in ops:
@@ -293,10 +294,12 @@ def rule_keys(ops, defaults=None) -> dict:
                     noisy = channel in rules.NOISE_CHANNELS
                     a_call = rules.noise_assumptions(a, rules.Channel(channel)) if noisy else a
                     call = (direction, channel, sign, present, a_call, p)
-                    if call in calls:
+                    if call in calls or (copy and direction != "backward"):
                         continue
                     calls.add(call)
-                    for found in _deviation_variants(symbolic, op, direction, channel, a_call, p, present, sign):
+                    runs = ([symbolic.run(op, direction, channel, a_call, p, present, sign, copy=True) or []] if copy
+                            else _deviation_variants(symbolic, op, direction, channel, a_call, p, present, sign))
+                    for found in runs:
                         for f in found:
                             factors = [tuple(attainment.Key(op.kind, direction, source, index, f.role)
                                              for source, index in factor) for factor in f.factors]
@@ -372,6 +375,18 @@ def _grouped_softmax() -> Graph:
 
 
 GRAPHS.append(_grouped_softmax)
+
+
+def _grouped_lookup() -> Graph:
+    """A stack of lookup tables, one per member, read by a token input (`linear_lookup_rows`: a row's gradient share)."""
+    g = Graph()
+    experts = g.dim("experts", base_size=8)
+    values = g.grouped(g.input("x", g.dim("vocab")), experts, g.dim("width", width=1), "W")
+    g.loss(g.route(g.input("scores", experts, encoding="dense"), values, experts, g.dim("top", base_size=2), "routed"))
+    return g
+
+
+GRAPHS.append(_grouped_lookup)
 
 
 def _coherent_sums() -> Graph:
@@ -733,6 +748,23 @@ def returned():
     return rule_keys(distinct_ops(ops, defaults), defaults)
 
 
+@pytest.fixture(scope="module")
+def copy_returned():
+    defaults = {}
+    ops = ((op, graph) for graph in (make() for make in GRAPHS) for op in graph.ops)
+    return rule_keys(distinct_ops(ops, defaults), defaults, copy=True)
+
+
+def test_every_upper_claim_term_a_copy_rule_reads_has_an_entry(copy_returned):
+    """A copy rule (`Primitive.copy_backward`) reading an UPPER claim's term has an ATTAINS entry for it at its op kind
+    (`Unattained.upper` raises without one); its roles may be the copy rule's own (centered parts)."""
+    table = attainment.attains_table()
+    listed = {key[:4] for key in table}
+    missing = sorted({k[:4] for k in copy_returned if k[2] != "passthrough"
+                      and CLAIMS[k[2]].bounds is Bounds.UPPER and k[:4] not in listed})
+    assert not missing, f"UPPER claim terms a copy rule reads without an ATTAINS entry: {missing}"
+
+
 def test_every_returned_term_is_attributed(returned):
     bad = sorted(k for k in returned if k[2] == "UNATTRIBUTED")
     assert not bad, f"terms the instrumentation cannot attribute (extend it): {bad}"
@@ -754,8 +786,8 @@ def test_an_unattained_claim_defaults_only_where_its_term_is_classified_upper_on
     assert ("mix", "backward", "coefficient_gradient", 1, "in0: new") not in table
 
 
-def test_attains_has_no_stale_entries(returned):
-    stale = sorted(k for k in ATTAINS if k not in returned)
+def test_attains_has_no_stale_entries(returned, copy_returned):
+    stale = sorted(k for k in ATTAINS if k not in returned and k not in copy_returned)
     assert not stale, f"ATTAINS entries no rule returns: {stale}"
 
 

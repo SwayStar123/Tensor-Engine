@@ -215,7 +215,8 @@ class Check:
 
     def band(self, allowance: float) -> tuple[float, float]:
         """The error's (low, high) at a finite-size ``allowance``, before the margin: shifted by a deviation's offset,
-        widened to its cap on its side, open on a one-sided gate's side."""
+        widened to its cap on its side, open on a one-sided gate's side (an upper bound's closed side raised by its
+        raising lift, `bounds._merged`)."""
         self._require_calibrated()
         dev = self.expected
         if dev is not None and dev.offset is not None:
@@ -224,7 +225,8 @@ class Check:
             if dev.cap < allowance:
                 raise ValueError(f"deviation {dev.quantity} {dev.name}: cap {dev.cap} below the allowance {allowance}")
             return (-dev.cap, allowance) if dev.side == UPPER else (-allowance, dev.cap)
-        return (-math.inf if self.side == UPPER else -allowance, math.inf if self.side == LOWER else allowance)
+        raised = max(self.bound.lift or 0, 0) if self.side == UPPER and self.bound is not None else 0
+        return (-math.inf if self.side == UPPER else -allowance, math.inf if self.side == LOWER else allowance + raised)
 
     def margin(self, level: float, seeds: int | None = None) -> float:
         """k se at ``seeds`` (default: the check's), k the Student-t quantile at ``level`` with share n - 1 degrees of
@@ -1213,8 +1215,8 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
         bound, floor = one_sided.get(key), None
         if bound is not None and bound.floor is not None:
             floor = engine_slope(bound.floor, axis, ratios)
-            if floor >= engine:
-                bound, floor = None, None       # its attained part leads over these ratios: two-sided here
+            if floor >= engine:     # its attained part leads over these ratios: two-sided here, but for a raising lift
+                bound, floor = None if bound.lift is None else replace(bound, side=LOWER, floor=None), None
         stated = d.stated + (gradient_regimes if quantity in ("grad", "param") else ())
         checks.append(Check(quantity, name, engine, f.slope, f.se, len(seeds[0]), bound, floor,
                             stated=tuple(dict.fromkeys(stated)), share=f.share, pooled=varying))
