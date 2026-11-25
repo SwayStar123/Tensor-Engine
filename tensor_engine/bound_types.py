@@ -291,10 +291,10 @@ def _independence_counts(d, name: str, uncounted: frozenset[tuple[int, int]]) ->
 
 def _unattained_counts(graph, op: Op, i: int) -> tuple[Mono, ...]:
     """The counts (`Claim.counts`) of the unattained claims ``op``'s backward rule reads for input ``i`` where they fail
-    (`Primitive.unattained_inputs`); none where one of them has no count or the op has no rule set."""
+    (`Primitive.unattained_inputs`); none where one of them has no count or the op has no backward rule for input i."""
     from . import claims, primitives, rulelang
     primitive = primitives.of(op)
-    if primitive.rule_set is None:
+    if primitive.rule_set is None or i >= len(primitive.rule_set.backward):
         return ()
     counts = []
     for node in rulelang.walk(primitive.rule_set.backward[i]):
