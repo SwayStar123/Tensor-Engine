@@ -1019,6 +1019,16 @@ def one_thread():
         yield
 
 
+@pytest.fixture
+def tiny_registry(monkeypatch):
+    """For a module that opts in with `pytestmark`: the trainer admits the tiny configs no release phase registers
+    (`tests.test_release_train.TINY`) and authorizes every other config for real."""
+    from experiments.release import train
+    from tests.test_release_train import TINY
+    real = train.authorize
+    monkeypatch.setattr(train, "authorize", lambda config, root: None if config["name"] in TINY else real(config, root))
+
+
 @pytest.fixture(autouse=True)
 def _marked_torch_threads(request):
     """`@pytest.mark.torch_threads(n)` on a test, or `pytestmark` on a module: that test runs with n threads. Any test's

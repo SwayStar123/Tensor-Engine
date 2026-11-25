@@ -71,14 +71,7 @@ def _write_data(root, *, seq=128, windows=40):
 
 TINY = set()    # the names of the configs `_tiny_config` built
 REAL_AUTHORIZE = train.authorize
-
-
-@pytest.fixture(autouse=True)
-def tiny_registry(monkeypatch):
-    """The trainer checks train tiny configs no release phase registers: their own registry admits exactly those
-    (`TINY`), the real one (`train.authorize`) every other config."""
-    monkeypatch.setattr(train, "authorize",
-                        lambda config, root: None if config["name"] in TINY else REAL_AUTHORIZE(config, root))
+pytestmark = pytest.mark.usefixtures("tiny_registry")    # the trainer checks train tiny configs no phase registers
 
 
 def _tiny_config(root, name, arch="llama", arm="engine", **changes):

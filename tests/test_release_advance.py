@@ -228,7 +228,7 @@ def test_retuned_transfer_qualifies_only_at_its_registered_best_point_and_withou
     off_best = {**grid[3], "seed": 2}    # level with (a) away from the best point: no registered run
     _write(tmp_path / "far", [{**off_best, "name": sweep.run_name(off_best)}], lambda c: _own(2))
     assert not sweep.qualifying_transfers(sweep._results(tmp_path / "far" / "runs"))
-    chooser = _exploratory(tmp_path / "chooser", proxy, far, retuned=far)
+    _exploratory(tmp_path / "chooser", proxy, far, retuned=far)
     _write(tmp_path / "chooser", [c for c in grid if c["log2_lr"] == grid[2]["log2_lr"]], lambda c: _own(1) - 9.0)
     assert not sweep.qualifying_transfers(sweep._results(tmp_path / "chooser" / "runs"))    # seed 1 chose, never counts
 

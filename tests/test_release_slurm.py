@@ -20,8 +20,9 @@ from experiments.release import advance, analyze, check_env, gates, sweep
 from experiments.release.pack import commands, outcome
 from tests.release_fixtures import planted_result, write_planted, write_run
 from tests.test_release_tools import _stage2_fixture
-from tests.test_release_train import TINY, _records, _tiny_config, _write_data, tiny_registry  # noqa: F401 (autouse)
+from tests.test_release_train import TINY, _records, _tiny_config, _write_data
 
+pytestmark = pytest.mark.usefixtures("tiny_registry")    # the trainer admits the tiny configs `_tiny_config` built
 ROOT = Path(__file__).parents[1]
 SLURM = ROOT / "experiments" / "release" / "slurm"
 
