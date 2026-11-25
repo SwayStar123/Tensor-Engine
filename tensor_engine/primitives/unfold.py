@@ -1,6 +1,7 @@
 """Fixed sliding-window gathers over physical position axes."""
 from __future__ import annotations
 
+from ..objectives import CROSS_ENTROPY
 from .. import provenance, rulelang
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..graph import Dim
@@ -157,5 +158,5 @@ def conformance_graph():
     tokens = g.reshape(windows, windows.dims, "tokens", order=(0, 3, 1, 2))
     tokens.layout = ("batch", ONE, width, taps)
     averaged = g.position_reduce(tokens, "mean", keepdim=True)
-    g.loss(g.linear(averaged, g.dim("out"), "W_out"))
+    g.loss(g.linear(averaged, g.dim("out"), "W_out"), CROSS_ENTROPY)
     return g

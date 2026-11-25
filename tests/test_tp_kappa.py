@@ -1,4 +1,5 @@
 """Kappa's first-step estimates, refusal paths, and statistical controls."""
+from tensor_engine.objectives import CROSS_ENTROPY
 import math
 from dataclasses import replace
 from fractions import Fraction
@@ -114,7 +115,7 @@ def test_uniform_targets_with_an_input_dependent_init_prediction_reach_the_execu
     g = Graph()
     x, out = g.input("x", g.dim("in")), g.dim("out")
     h = g.act(g.linear(x, g.dim("hidden", width=1), "W_in"), "tanh")
-    g.loss(g.add(g.linear(h, out, "Z", zero_init=True), g.linear(x, out, "F"), "sum"))
+    g.loss(g.add(g.linear(h, out, "Z", zero_init=True), g.linear(x, out, "F"), "sum"), CROSS_ENTROPY)
     g.freeze("F")
     model = _model(g, SGD, MLP_BASE)
     found = first_steps(model, SGD, **PROBE, replicas=2)
@@ -164,7 +165,7 @@ def test_a_normaliser_of_a_vanishing_input_is_refused():
     g = Graph()
     d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
     h = g.act(g.linear(g.input("x", d_in), n, "W_in"), "tanh")
-    g.loss(g.linear(g.norm(g.linear(h, n, "Z", zero_init=True), "nz"), d_out, "W_out"))
+    g.loss(g.linear(g.norm(g.linear(h, n, "Z", zero_init=True), "nz"), d_out, "W_out"), CROSS_ENTROPY)
     found = first_steps(_model(g, ADAM, MLP_BASE), ADAM, **PROBE, groups={"Z"})
     assert refused(found["Z"]) == ("nz@0: its mean square is zero at init (its input is exactly zero): along a step its "
                                    "singularity in c sits at the eps scale, below what the logits resolve, and the step "
@@ -252,7 +253,7 @@ def _delta_readout(eps: float = 1e-12) -> Graph:
     q, k = (g.norm(g.linear(h, (heads, dk), f"W_{n}"), n, gain=False, over=(dk,), kind="l2") for n in "qk")
     o = g.norm(g.delta_rule(q, k, g.linear(h, (heads, dv), "W_v"), None, None, "o"), "on", gain=False, over=(dv,),
                eps=eps)
-    g.loss(readout(g, g.reshape(o, (g.dim("hv", width=1),), "merge"), g.dim("out"), "W_out"))
+    g.loss(readout(g, g.reshape(o, (g.dim("hv", width=1),), "merge"), g.dim("out"), "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -414,7 +415,7 @@ def test_in_a_repeated_block_a_parameter_after_the_refused_norm_is_refused_too()
                eps=0.0)
     h = g.residual(h, g.linear(g.reshape(o, (g.dim("hv", width=1),), "merge"), d, "W_m"), "res",
                    scale=Mono.of(depth=-1))
-    g.loss(readout(g, h, g.dim("out"), "W_out"))
+    g.loss(readout(g, h, g.dim("out"), "W_out"), CROSS_ENTROPY)
     base = {"in": 8, "d": 16, "heads": 4, "dk": 8, "dv": 8, "hv": 32, "out": 8}
     derivation = derive_for(g, ADAM)
     model = GraphModel(g, derivation, parameterize(derivation, ADAM), Shape(base, _ratios_of({"width": 1.0}),
@@ -440,7 +441,7 @@ def test_a_width_coordinate_on_a_kink_at_init_is_refused_and_a_relu_hidden_layer
     x, n, out = g.input("x", g.dim("in")), g.dim("hidden", width=1), g.dim("out")
     h = g.act(g.linear(x, n, "W_in"), "tanh", name="h")
     y = g.act(g.offset(g.linear(h, n, "Z", zero_init=True), "z3", value=3.0), "hardswish", name="y")
-    g.loss(readout(g, g.add(g.linear(y, n, "W"), g.linear(h, n, "W_h"), "sum"), out, "W_out"))
+    g.loss(readout(g, g.add(g.linear(y, n, "W"), g.linear(h, n, "W_h"), "sum"), out, "W_out"), CROSS_ENTROPY)
     found = first_steps(_model(g, ADAM, MLP_BASE), ADAM, **PROBE, replicas=2, groups={"Z"})
     assert found["Z"].reason.startswith("no admissible step: at c = "), found["Z"]
     assert "the smooth region of y@0 (reach inf)" in found["Z"].reason, found["Z"]
@@ -463,7 +464,7 @@ def test_a_top_k_selection_the_step_moves_is_refused_and_a_step_leaving_the_scor
     scores = g.act(g.linear(h, experts, "A"), "sigmoid", name="s")
     routed = g.route(scores, g.linear(x, (experts, n), "V"), experts, top, "routed")
     routed = g.scale(routed, Mono.of(), base_factor=0.01)
-    g.loss(readout(g, g.add(h, routed, "sum"), out, "W_out"))
+    g.loss(readout(g, g.add(h, routed, "sum"), out, "W_out"), CROSS_ENTROPY)
     found = first_steps(_model(g, ADAM, {**MLP_BASE, "experts": 4, "topk": 2}), ADAM, **CONSTANT_PROBE, replicas=2,
                         groups={"A", "V"})
     assert refused(found["A"]).startswith(f"routed: {UNTRACKED} A__0 (updated)"), found["A"]
@@ -475,7 +476,7 @@ def _tanh_norm(kind: str, eps: float, factor: float = 1.0, clamp: bool = False) 
     g = Graph()
     h = g.act(g.linear(g.input("x", g.dim("in")), g.dim("hidden", width=1), "W_in"), "tanh")
     h = h if factor == 1 else g.scale(h, Mono.of(), base_factor=factor)
-    g.loss(readout(g, g.norm(h, "n", gain=False, kind=kind, eps=eps, clamp=clamp), g.dim("out"), "W"))
+    g.loss(readout(g, g.norm(h, "n", gain=False, kind=kind, eps=eps, clamp=clamp), g.dim("out"), "W"), CROSS_ENTROPY)
     return g
 
 
@@ -510,7 +511,7 @@ def test_an_l2_norm_with_a_zero_row_no_step_moves_refuses_no_group_for_it():
     h = g.act(g.linear(x, n, "W_in"), "tanh", name="h")
     d = g.add(g.rope(h, "r", over=n), g.scale(h, Mono.of(), base_factor=-1.0), "d")
     g.loss(readout(g, g.add(g.linear(g.norm(d, "n", gain=False, kind="l2"), n, "W"), g.linear(h, n, "W_h"), "sum"),
-                   out, "W_out"))
+                   out, "W_out"), CROSS_ENTROPY)
     found = first_steps(_model(g, ADAM, MLP_BASE), ADAM, **PROBE, replicas=2)
     assert all(_not_crossing(f) for f in found.values()), found
 
@@ -745,7 +746,7 @@ def test_the_limit_readout_reduces_classes_across_the_old_particle_cutoff():
         g = Graph()
         h = g.act(g.linear(g.input("x", g.dim("in")), g.dim("hidden", width=width), "W_in"), "tanh")
         logits = readout(g, h, g.dim("out"), "W_out")
-        g.loss(g.scale(logits, Mono.of(), base_factor=2.0) if scaled else logits)
+        g.loss(g.scale(logits, Mono.of(), base_factor=2.0) if scaled else logits, CROSS_ENTROPY)
         return g
 
     for classes in (8, 16):

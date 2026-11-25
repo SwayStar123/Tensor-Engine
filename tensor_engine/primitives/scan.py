@@ -1,6 +1,7 @@
 """Causal prefix scans along one physical axis of fixed extent: a prefix sum (cumsum) and a prefix product (cumprod)."""
 from __future__ import annotations
 
+from ..objectives import CROSS_ENTROPY
 from .. import provenance, rulelang
 from ..assumptions import Stated
 from ..exponents import ONE, is_mono
@@ -182,6 +183,6 @@ def conformance_graph():
     decays = g.scan(g.act(h, "sigmoid", "gate"), "cumprod_positions", "prod", 1)
     grid = g.linear(h, (width, state), "W_grid")
     over_state = g.scan(grid, "cumsum_state", "sum", 3)
-    g.loss(g.linear(g.add(over_positions, decays, "both"), out, "W_out"))
+    g.loss(g.linear(g.add(over_positions, decays, "both"), out, "W_out"), CROSS_ENTROPY)
     g.loss(g.linear(over_state, out, "W_state"))
     return g

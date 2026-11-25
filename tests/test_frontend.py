@@ -212,7 +212,7 @@ def test_position_index_first_step_matches_the_executed_step(positions):
         def forward(self, x):
             return self.output(torch.tanh(self.inp(x))[:, positions, :])
 
-    traced = trace(Selection, lambda m: (torch.ones(2, 4, 6),), (8, 16), {"x": "BTF"})
+    traced = trace(Selection, lambda m: (torch.ones(2, 4, 6),), (8, 16), {"x": "BTF"}, objective=CROSS_ENTROPY)
     base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
     sc = predict(traced.graph, ADAM, base, {}, 4, 4)
     check(sc, measure(traced.graph, ADAM, base, {}, 4, 4, 200), {"inp.weight", "output.weight"}, 0.15)
@@ -9694,7 +9694,7 @@ def test_traced_input_extents_reach_attention_predictions_and_first_step():
 
         traced = trace(Attention, lambda model: (torch.randn(2, query_len, model.head.in_features),
                                                  torch.randn(2, source_len, 2 * model.head.in_features)),
-                       (8, 16), {"q": "BTF", "source": "BTF"})
+                       (8, 16), {"q": "BTF", "source": "BTF"}, objective=CROSS_ENTROPY)
         derivation = derive_for(traced.graph, ADAM)
         base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
         return traced, GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
@@ -9751,7 +9751,7 @@ def test_multihead_attention_appended_zero_keys_have_first_step_constants(option
 
     traced = trace(Attention, lambda model: (torch.randn(2, 4, model.head.in_features),
                                              torch.randn(2, 6, 2 * model.head.in_features)),
-                   (8, 16), {"q": "BTF", "source": "BTF"})
+                   (8, 16), {"q": "BTF", "source": "BTF"}, objective=CROSS_ENTROPY)
     derivation = derive_for(traced.graph, ADAM)
     base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
     model = GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
@@ -9852,7 +9852,7 @@ def test_shared_key_projection_merge_keeps_unequal_source_extent():
 
     traced = trace(Attention, lambda model: (torch.randn(2, 5, model.q.in_features),
                                              torch.randn(2, 3, model.q.in_features)),
-                   (8, 16), {"x": "BTF", "source": "BTF"})
+                   (8, 16), {"x": "BTF", "source": "BTF"}, objective=CROSS_ENTROPY)
     derivation = derive_for(traced.graph, ADAM)
     model = GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
                        Shape(traced.base_sizes, traced.ratios({"width": 8}), {}))
@@ -9879,7 +9879,7 @@ def test_a_query_read_from_an_attention_over_the_shared_key_refuses_its_first_st
 
     traced = trace(Attention, lambda model: (torch.randn(2, 5, model.q.in_features),
                                              torch.randn(2, 3, model.q.in_features)),
-                   (8, 16), {"x": "BTF", "source": "BTF"})
+                   (8, 16), {"x": "BTF", "source": "BTF"}, objective=CROSS_ENTROPY)
     derivation = derive_for(traced.graph, ADAM)
     model = GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
                        Shape(traced.base_sizes, traced.ratios({"width": 8}), {}))

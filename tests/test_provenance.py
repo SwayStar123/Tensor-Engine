@@ -423,7 +423,7 @@ def shared_code_sum(read: str, tied: bool = True) -> Graph:
     z = g.linear(g.act(g.linear(x, n, "V0"), "relu", name="h0"), code, "W")
     a = g.linear(g.linear(x, code, "V1"), n, "Wa", shared="W")
     b = g.linear(g.linear(x, code, "V2"), n, "Wb", shared="W" if tied else None)
-    g.loss(g.add(z, READS[read](g, a, b, x, code), "logits"))
+    g.loss(g.add(z, READS[read](g, a, b, x, code), "logits"), CROSS_ENTROPY)
     return g
 
 
@@ -453,7 +453,7 @@ def head_scores(merged: bool) -> Graph:
     if merged:
         q, k = g.reshape(q, (d,), "q"), g.reshape(k, (d,), "k")
     s = g.contract(q, k, (d,) if merged else (heads, hd), "s")
-    g.loss(g.attend(g.softmax(s, "probs"), g.linear(x, code, "Vv"), "o"))
+    g.loss(g.attend(g.softmax(s, "probs"), g.linear(x, code, "Vv"), "o"), CROSS_ENTROPY)
     return g
 
 

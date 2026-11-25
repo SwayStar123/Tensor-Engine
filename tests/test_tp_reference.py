@@ -1,5 +1,6 @@
 """`limit_reference`: the caller's derivation against the Tensor Programs limit, its rows those of `tp.compare`, what is
 out of its reach, and a planted fault it must catch."""
+from tensor_engine.objectives import CROSS_ENTROPY
 import copy
 import math
 from dataclasses import replace
@@ -98,7 +99,7 @@ def test_tied_spatial_maxima_reference_runs_through_training(kind, optimizer):
     pooled = graph.spatial_pool(spatial, "pool", config)
     tokens = graph.reshape(pooled, pooled.dims, "tokens")
     tokens.producer.attrs.update(physical_shape=("batch", 1, width), source_batch_axis=0)
-    graph.loss(graph.linear(tokens, graph.dim("out"), "W_out"))
+    graph.loss(graph.linear(tokens, graph.dim("out"), "W_out"), CROSS_ENTROPY)
     base = {"in": 16, "width": 16, "out": 8}
     d = derive_in_limit_regime(graph, optimizer, base)
     result = run(d, base, **CHEAP)
@@ -120,7 +121,7 @@ def test_executed_and_clamped_norm_reference_rows_are_compares(variant):
     clamped = "clamped" in variant
     h = graph.norm(h, "norm", over=over, kind="l2" if clamped else "layer", clamp=clamped,
                    eps=100.0 if clamped else 1e-5)
-    graph.loss(graph.linear(h, graph.dim("out"), "W_out"))
+    graph.loss(graph.linear(h, graph.dim("out"), "W_out"), CROSS_ENTROPY)
     base = {"in": 4, "width": 4, "out": 3}
     d = derive_for(graph, SGD)
     result = run(d, base, **CHEAP)
@@ -149,7 +150,7 @@ def fixed_scan_graph():
     h = g.linear(x, g.dim("width", width=1), "W_in")
     g.loss(g.linear(g.add(g.scan(h, "cumsum_positions", "sum", 1), g.scan(g.act(h, "sigmoid", "gate"),
                                                                        "cumprod_positions", "prod", 1), "both"),
-                    g.dim("out"), "W_out"))
+                    g.dim("out"), "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -255,7 +256,7 @@ def test_live_unstepped_parameter_needs_no_transform_limit():
     g = Graph()
     x = g.input("x", g.dim("in"), encoding="dense")
     h = g.linear(x, g.dim("hidden"), "W_in")
-    g.loss(g.linear(h, g.dim("out"), "W_out"))
+    g.loss(g.linear(h, g.dim("out"), "W_out"), CROSS_ENTROPY)
     optimizer = Assignment([(lambda p, _: p.name == "W_in", LION, None),
                             (lambda p, _: True, SGD, None)], "unstepped-lion")
     d = derive_for(g, optimizer)
@@ -317,7 +318,7 @@ def test_unstepped_parameter_under_every_base_optimizer(base_optimizer, tied):
     h = g.linear(g.linear(g.input("x", g.dim("in"), encoding="dense"), hidden, "W_in"), hidden, "W_h")
     if tied:
         h = g.linear(h, hidden, "W_h2", shared="W_h")
-    g.loss(g.linear(h, g.dim("out"), "W_out"))
+    g.loss(g.linear(h, g.dim("out"), "W_out"), CROSS_ENTROPY)
     optimizer = Assignment([(lambda p, _: p.name == "W_h", LION, None), (lambda p, _: True, base_optimizer, None)],
                            "unstepped-lion")
     d = derive_for(g, optimizer)
@@ -349,7 +350,7 @@ def routed_graph(mono: bool, normalize: bool):
     values = g.grouped(x, experts, d_model, "W_expert")
     routed = g.route(scores, values, experts, top, "routed", normalize=normalize,
                      **({"top_base_size": 2} if mono else {}))
-    g.loss(g.linear(routed, g.dim("out"), "unembed"))
+    g.loss(g.linear(routed, g.dim("out"), "unembed"), CROSS_ENTROPY)
     return g
 
 
@@ -402,7 +403,7 @@ def test_fixed_score_maps_reference_rows_are_compares(kind):
             scores = g.reshape(scores, scores.dims, "viewed")
         probabilities = g.softmax(scores, "probabilities", mask="none")
         h = g.reshape(g.attend(probabilities, v, "attended"), (n,), "merged")
-    g.loss(g.linear(h, classes, "readout"))
+    g.loss(g.linear(h, classes, "readout"), CROSS_ENTROPY)
     d = derive_in_limit_regime(g, SGD, base)
     result = run(d, base, **CHEAP)
     assert_rows_are_compares(result, reference_rows(d, base, **CHEAP))
@@ -735,7 +736,7 @@ def scalar_gate(broadcast: bool = True, final_norm: bool = True) -> Graph:
     if broadcast:
         gate = g.expand(g.reshape(gate, (), "scalar"), (d,), "gate_d", new=(0,))
     res = g.add(h, g.mul(gate, g.linear(h, d, "W_f"), "gated"), "res")
-    g.loss(g.linear(g.norm(res, "ln_f") if final_norm else res, out, "head"))
+    g.loss(g.linear(g.norm(res, "ln_f") if final_norm else res, out, "head"), CROSS_ENTROPY)
     return g
 
 
@@ -1106,7 +1107,7 @@ def test_a_rope_buffer_requires_a_provider_and_accepts_a_declared_family():
     g = Graph(positions=Mono.of(positions=1))
     d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
     h = g.rope(g.linear(g.input("x", d_in), n, "W_in"), "rotated", over=n, buffer="inv_freq")
-    g.loss(g.linear(h, d_out, "W_out"))
+    g.loss(g.linear(h, d_out, "W_out"), CROSS_ENTROPY)
     d, base = derive_for(g, ADAM), {"in": 8, "hidden": 16, "out": 8}
     refusal = _refusal(d, base)
     assert (refusal.kind, refusal.triage) == ("LimitRefusal", UNSUPPORTED)
@@ -1132,7 +1133,7 @@ def test_fixed_buffer_reference_rows_match_compare(kind):
         y.producer.attrs.update(buffer="table", physical_rank=3, buffer_axis=2, table_divide=True)
         table = torch.linspace(0.5, 1.5, 6)
     hidden = graph.linear(y, graph.dim("hidden", width=1), "W_in")
-    graph.loss(graph.linear(hidden, graph.dim("out"), "W_out"))
+    graph.loss(graph.linear(hidden, graph.dim("out"), "W_out"), CROSS_ENTROPY)
     d, base = derive_for(graph, SGD), {"in": 6, "hidden": 8, "out": 3}
     buffers = {"table": table}
     result = run(d, base, buffers=buffers, **CHEAP)
@@ -1169,7 +1170,7 @@ def test_a_parameter_that_does_not_reach_the_loss_is_left_out_of_the_limit():
     d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
     h = g.act(g.linear(g.input("x", d_in), n, "W_in"), "relu")
     g.linear(h, n, "W_dead")
-    g.loss(g.linear(h, d_out, "W_out"))
+    g.loss(g.linear(h, d_out, "W_out"), CROSS_ENTROPY)
     d = derive_for(g, ADAM)
     assert "parameter W_dead does not reach the loss" in d.issues and d.unreached == {"W_dead"}
     assert parameterize(d, ADAM)["W_dead"].lr is None
@@ -1186,7 +1187,7 @@ def _tied_norm(eps: float):
     h = g.linear(g.input("tokens", vocab), d, "embed", scale=Mono.of(width=Fraction(1, 2)))
     y = g.act(g.linear(g.norm(h, "ln", gain=False, eps=eps), d, "W"), "relu", name="y")
     g.loss(g.linear(g.norm(y, "ln_f", gain=False, eps=eps), vocab, "head", shared="embed", scale=None,
-                    free_axes=("width",)))
+                    free_axes=("width",)), CROSS_ENTROPY)
     return derive_for(g, ADAM, init={"embed": Mono.of(width=-1)})
 
 
@@ -1316,7 +1317,7 @@ def test_spatial_pool_inside_a_depth_stack_reference_runs_through_training(kind,
     tokens.producer.attrs.update(physical_shape=("batch", 1, d_ff), source_batch_axis=0)
     branch = graph.linear(graph.act(tokens, "relu", name="act"), d, "W_b")
     out = graph.residual(stream, branch, "res")
-    graph.loss(graph.linear(graph.norm(out, "ln_f"), graph.dim("out"), "W_out"))
+    graph.loss(graph.linear(graph.norm(out, "ln_f"), graph.dim("out"), "W_out"), CROSS_ENTROPY)
     base = {"in": 16, "d_model": 16, "d_ff": 16, "out": 8}
     d = derive_in_limit_regime(graph, optimizer, base, base_depth={"stream": 2})
     result = run(d, base, base_depth={"stream": 2}, **CHEAP)
@@ -1343,7 +1344,7 @@ def test_spatial_unfold_inside_a_depth_stack_reference_runs_through_training(opt
     averaged = graph.position_reduce(tokens, "mean", keepdim=True)
     branch = graph.linear(graph.act(averaged, "relu", name="act"), d, "W_b")
     out = graph.residual(stream, branch, "res")
-    graph.loss(graph.linear(graph.norm(out, "ln_f"), graph.dim("out"), "W_out"))
+    graph.loss(graph.linear(graph.norm(out, "ln_f"), graph.dim("out"), "W_out"), CROSS_ENTROPY)
     base = {"in": 16, "d_model": 16, "d_ff": 16, "taps": 4, "out": 8}
     d = derive_in_limit_regime(graph, optimizer, base, base_depth={"stream": 2})
     result = run(d, base, base_depth={"stream": 2}, **CHEAP)

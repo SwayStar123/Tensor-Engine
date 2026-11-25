@@ -403,7 +403,7 @@ def fused_attention_graph(bias: bool = True, key_readout: bool = False, parts: i
     k = g.act(k, "identity", "k_norm")
     attended = g.attend(g.softmax(g.contract(q, k, over=head_dim, name="scores"), "probs"), v, "attended")
     y = g.linear(g.reshape(attended, (d,), "merge"), out, "W_out")
-    g.loss(g.add(y, g.linear(flat[1], out, "W_read"), "both") if key_readout else y)
+    g.loss(g.add(y, g.linear(flat[1], out, "W_read"), "both") if key_readout else y, CROSS_ENTROPY)
     return g
 
 

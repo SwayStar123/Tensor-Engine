@@ -1,5 +1,6 @@
 """The Tensor Programs limit calculator (`tensor_engine.tp`): its machinery against explicit finite
 computations, its limit against finite-width training, and its verdicts on the engine's exponents."""
+from tensor_engine.objectives import CROSS_ENTROPY
 import copy
 from collections import Counter
 import functools
@@ -1069,7 +1070,7 @@ def _clamped_l2_graph(over_width: bool, clamp: bool = True, zero_init: bool = Fa
     y = g.linear(h, d_out, "W_out")
     if not over_width:
         y = g.norm(y, "nrm", gain=False, kind="l2", eps=100.0 if clamp else 0.0, clamp=clamp)
-    g.loss(y)
+    g.loss(y, CROSS_ENTROPY)
     return g
 
 
@@ -1206,7 +1207,7 @@ def test_tp_limit_trains_a_norm_over_executed_axes(kind):
     d_in, n = g.dim("in"), g.dim("hidden", width=1)
     h = g.linear(g.input("x", d_in), n, "W_in")
     over = Reduction.of(g, (Count(Mono.of(batch=1), "batch"), Count(g.seq)), "nrm", ((0, 1), 3))
-    g.loss(g.linear(g.norm(h, "nrm", gain=False, kind=kind, over=over), g.dim("out"), "W_out"))
+    g.loss(g.linear(g.norm(h, "nrm", gain=False, kind=kind, over=over), g.dim("out"), "W_out"), CROSS_ENTROPY)
     d = derive_for(g, SGD)
     model = LimitModel(g, d, parameterize(d, SGD), SGD, MLP_BASE, base_lr=0.5, virtual=32, seed=0)
     trace = model.train(TOKENS, TARGETS, 1)

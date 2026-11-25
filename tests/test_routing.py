@@ -761,7 +761,7 @@ def _gated_copies() -> Graph:
     h = g.norm(g.mix(g.act(g.linear(xh, (n,), "W_pre"), "sigmoid", name="A"), X, n, "read"), "ln")
     scores = g.act(g.linear(xh, n, "router", shared="W_pre"), "sigmoid", "scores")
     routed = g.route(scores, g.grouped(h, n, width, "expert"), n, g.dim("top", base_size=2), "routed")
-    g.loss(g.linear(g.add(routed, h, "out"), vocab, "head"))
+    g.loss(g.linear(g.add(routed, h, "out"), vocab, "head"), CROSS_ENTROPY)
     return g
 
 
@@ -1509,7 +1509,7 @@ class _BiasedRouterMoE(route_flips.MoE):
 def _traced_derivation(model, optimizer=ADAM):
     """``model`` (a `route_flips.MoE` class) traced at widths 32, 64, and its derivation."""
     traced = trace(model, route_flips.example, (32, 64), {"x": "BTF"},
-                   scale_bases={"batch": route_flips.BATCH, "tokens": route_flips.BASE_TOKENS})
+                   scale_bases={"batch": route_flips.BATCH, "tokens": route_flips.BASE_TOKENS}, objective=CROSS_ENTROPY)
     return traced, derive_for(traced.graph, optimizer)
 
 
@@ -3044,7 +3044,7 @@ def _identity_values_moe() -> Graph:
     routed = g.route(scores, values, experts, topk, "routed")
     shared = g.linear(g.act(g.linear(x, shared_ff, "W_shared_up"), "softplus", "shared_h"), d, "W_shared_down")
     h = g.add(h, g.add(routed, shared, "moe"), "res")
-    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"), CROSS_ENTROPY)
     return g
 
 
@@ -3063,7 +3063,7 @@ def _upstream_only_moe() -> Graph:
     up = g.grouped(x, experts, ff, "W_up")
     values = g.grouped(g.mul(gate, up, "glu"), experts, d, "W_down")
     routed = g.route(scores, values, experts, topk, "routed")
-    g.loss(g.linear(g.norm(g.add(h, routed, "res"), "ln_f"), vocab, "unembed"))
+    g.loss(g.linear(g.norm(g.add(h, routed, "res"), "ln_f"), vocab, "unembed"), CROSS_ENTROPY)
     g.freeze(*(name for name in g.params if name != "W_pre"))
     return g
 

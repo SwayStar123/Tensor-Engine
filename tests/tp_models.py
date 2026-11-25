@@ -2,6 +2,7 @@
 (`tensor_engine.tp`, `tensor_engine.provenance`, experiments/tp_*.py).
 
 """
+from tensor_engine.objectives import CROSS_ENTROPY
 from fractions import Fraction
 
 from tensor_engine import Graph, Mono
@@ -13,7 +14,7 @@ def mlp_zero_readout() -> Graph:
     d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
     h = g.act(g.linear(g.input("x", d_in), n, "W_in"), "relu", name="h0")
     h = g.act(g.linear(h, n, "W_h1"), "relu", name="h1")
-    g.loss(g.linear(h, d_out, "W_out", zero_init=True))
+    g.loss(g.linear(h, d_out, "W_out", zero_init=True), CROSS_ENTROPY)
     return g
 
 
@@ -25,7 +26,7 @@ def dense_tanh_mlp(hidden_bias: bool = False) -> Graph:
     h = g.act(g.linear(g.input("x", d_in, encoding="dense"), n, "W_in"), "tanh", name="h0")
     h = g.linear(h, n, "W_h1")
     h = g.act(g.bias(h, "b_h1") if hidden_bias else h, "tanh", name="h1")
-    g.loss(g.linear(h, d_out, "W_out"))
+    g.loss(g.linear(h, d_out, "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -77,7 +78,7 @@ def attention_graph(shared_qk: bool = False, zero_out: bool = False, scale_heads
     h = g.add(h, g.linear(g.reshape(o, (d,), "merge"), d, "W_o", zero_init=zero_out), "res_attn")
     m = g.norm(h, "ln_mlp")
     h = g.add(h, g.linear(g.act(g.linear(m, d_ff, "W_up"), "gelu", name="act"), d, "W_down"), "res_mlp")
-    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"), CROSS_ENTROPY)
     return g
 
 
@@ -89,7 +90,7 @@ def mlp_unequal_sides() -> Graph:
     h = g.act(g.linear(g.input("x", d_in), n, "W_in"), "tanh", name="h0")
     h = g.act(g.linear(h, (a, b), "W_up"), "tanh", name="h1")
     h = g.act(g.linear(h, n, "W_down"), "tanh", name="h2")
-    g.loss(g.linear(h, d_out, "W_out"))
+    g.loss(g.linear(h, d_out, "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -143,7 +144,7 @@ def tied_through_projection() -> Graph:
     vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
     e = g.linear(g.input("tokens", vocab), d, "embed")
     h = g.act(g.linear(e, d, "W_proj"), "gelu", name="h")
-    g.loss(g.linear(h, vocab, "unembed", shared="embed", scale=None, free_axes=("width",)))
+    g.loss(g.linear(h, vocab, "unembed", shared="embed", scale=None, free_axes=("width",)), CROSS_ENTROPY)
     return g
 
 
@@ -233,7 +234,7 @@ def diluted_tied_head(block_scale: Mono | None = None) -> Graph:
     h = g.linear(g.input("tokens", vocab), d, "embed", scale=Mono.of(width=Fraction(1, 2)))
     y = g.linear(g.act(g.linear(g.norm(h, "ln", gain=False), d, "W"), "relu", name="a"), d, "W2",
                  **({} if block_scale is None else {"scale": block_scale}))
-    g.loss(g.linear(g.norm(g.add(h, y, "s"), "ln_f", gain=False), vocab, "head", shared="embed"))
+    g.loss(g.linear(g.norm(g.add(h, y, "s"), "ln_f", gain=False), vocab, "head", shared="embed"), CROSS_ENTROPY)
     return g
 
 

@@ -1,6 +1,7 @@
 """`roles.shares`, `roles.factor_chains` and `cross_arch.architecture_part`: shares and chains on graphs whose answer is
 known by construction, role matching between small models, and the exported kappas' refusals and exposures (kappa's own
 checks: `tests/test_tp_kappa.py`)."""
+from tensor_engine.objectives import CROSS_ENTROPY
 from fractions import Fraction
 
 import pytest
@@ -34,7 +35,7 @@ def _readout(added: bool = False, second: bool = False, factor: float | None = N
     y = g.bias(y, "b") if added else y
     if second:
         y = g.concat([y, g.linear(x, out, "W2")], (g.dim("both"),), "both")
-    g.loss(y)
+    g.loss(y, CROSS_ENTROPY)
     return g
 
 
@@ -49,7 +50,7 @@ def _dense_twin(stream: bool) -> Graph:
     h = g.stream(h, "stream", depth=Mono.of(depth=1)) if stream else h
     branch = g.linear(g.act(g.linear(g.norm(h, "ln"), ff, "W_up"), "relu", name="act"), d, "W_down")
     h = g.residual(h, branch, "res") if stream else g.add(h, branch, "res")
-    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "head"))
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "head"), CROSS_ENTROPY)
     return g
 
 
@@ -202,7 +203,7 @@ def _projections(output: bool, tanh_values: bool = False) -> Graph:
     q, k, v = (g.linear(a, (heads, head_dim), f"W_{c}") for c in "qkv")
     v = g.act(v, "tanh") if tanh_values else v
     o = g.reshape(g.attend(g.softmax(g.contract(q, k, over=head_dim, name="s", scale=None), "p"), v, "at"), (d,), "m")
-    g.loss(g.linear(g.linear(o, d, "W_o") if output else o, vocab, "head"))
+    g.loss(g.linear(g.linear(o, d, "W_o") if output else o, vocab, "head"), CROSS_ENTROPY)
     return g
 
 
@@ -237,7 +238,7 @@ def _delta_block(low_rank: bool, gated_mlp: bool) -> Graph:
     up = g.act(g.linear(m, ff, "W_up"), "relu", name="act")
     hidden = g.mul(up, g.linear(m, ff, "W_gate"), "glu") if gated_mlp else up
     h = g.residual(h, g.linear(hidden, d, "W_down"), "res_mlp")
-    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "head"))
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "head"), CROSS_ENTROPY)
     return g
 
 
@@ -279,7 +280,7 @@ def _gated_blocks(order: list[str], layers: int) -> Graph:
             else:
                 write = g.linear(g.act(g.linear(x, ff, f"x_up{layer}"), "relu"), d, f"x_down{layer}")
             h = g.add(h, write, f"r_{kind}{layer}")
-    g.loss(g.linear(g.norm(h, "lnf"), vocab, "head"))
+    g.loss(g.linear(g.norm(h, "lnf"), vocab, "head"), CROSS_ENTROPY)
     return g
 
 
@@ -336,7 +337,7 @@ def _mixer_and_mlp(mixer_gate: str, gated_mlp: bool) -> Graph:
     else:
         u = g.act(g.linear(x, ff, "W_up"), "relu")
     h = g.add(h, g.linear(u, d, "W_down"), "r_mlp")
-    g.loss(g.linear(g.norm(h, "lnf"), vocab, "head"))
+    g.loss(g.linear(g.norm(h, "lnf"), vocab, "head"), CROSS_ENTROPY)
     return g
 
 
@@ -382,7 +383,7 @@ def test_an_activation_before_the_loss_is_a_difference():
         g = Graph()
         y = g.linear(g.act(g.linear(g.input("x", g.dim("in")), g.dim("hidden", width=1), "W_in"), "relu"),
                      g.dim("out"), "W")
-        g.loss(g.act(y, act) if act else y)
+        g.loss(g.act(y, act) if act else y, CROSS_ENTROPY)
         return g
     part = _part(readout(None), readout("tanh"), {"in": 8, "hidden": 32, "out": 8}, batch=4, seq_len=1)
     assert part.groups["W"].agreement == "embedded path"
@@ -398,7 +399,7 @@ def test_a_product_inserted_on_an_embedded_path_is_a_difference():
         x, n, out = g.input("x", g.dim("in")), g.dim("hidden", width=1), g.dim("out")
         h = g.act(g.linear(x, n, "W_in"), "relu")
         y = g.linear(h, out, "G" if gated else "W")
-        g.loss(g.mul(g.linear(x, out, "P"), g.act(y, "sigmoid"), "gated") if gated else y)
+        g.loss(g.mul(g.linear(x, out, "P"), g.act(y, "sigmoid"), "gated") if gated else y, CROSS_ENTROPY)
         return g
     part = _part(readout(False), readout(True), {"in": 8, "hidden": 32, "out": 8}, batch=4, seq_len=1)
     gate = part.groups["G"]
@@ -491,7 +492,7 @@ def test_a_topk_keymask_reports_matching_and_exposure_with_kappa_refused():
         g.freeze("W_s")
         masked = g.keymask(scores, "masked", "topk", count=2, selector=selector)
         out = g.attend(g.softmax(masked, "probs", mask="none"), v, "attended")
-        g.loss(g.linear(out, classes, "W_out"))
+        g.loss(g.linear(out, classes, "W_out"), CROSS_ENTROPY)
         return g
 
     base = {"features": 8, "width": 8, "head": 4, "classes": 3}
@@ -541,7 +542,7 @@ def test_a_zero_initialised_group_read_through_tanh_reports_every_group():
     g = Graph()
     n = g.dim("hidden", width=1)
     h = g.act(g.linear(g.input("x", g.dim("in")), n, "W_in"), "tanh")
-    g.loss(g.linear(g.act(g.linear(h, n, "Z", zero_init=True), "tanh"), g.dim("out"), "W_out"))
+    g.loss(g.linear(g.act(g.linear(h, n, "Z", zero_init=True), "tanh"), g.dim("out"), "W_out"), CROSS_ENTROPY)
     part = _part(g, g, {"in": 8, "hidden": 16, "out": 8}, seq_len=1)
     assert list(part.groups) == ["W_in", "Z", "W_out"]
     flat = Undetermined("its first step does not move the logits at leading order (a -> 0 in the limit)")

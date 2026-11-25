@@ -3,6 +3,7 @@ sign-flip null fires at the level on independent symmetric contributions and not
 cancelling uses (alternating, or odd zero-mean contributions) are not shown aligned (partial, never refuted), on the
 shipped model and on a user's module, in its recorded layout; repeated data is pooled once; undeclared data and a
 surrogate loss are unmeasured, and the remainder is stated beside it."""
+from tensor_engine.objectives import CROSS_ENTROPY
 import math
 
 import numpy as np
@@ -66,7 +67,7 @@ def _dense_mlp(act: str) -> Graph:
     """Dense x -> W_in -> act -> W_out, every use counted per position (a count growing along seq)."""
     g = Graph(uses=Mono.of(seq=1))
     d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
-    g.loss(g.linear(g.act(g.linear(g.input("x", d_in, encoding="dense"), n, "W_in"), act, name="h"), d_out, "W_out"))
+    g.loss(g.linear(g.act(g.linear(g.input("x", d_in, encoding="dense"), n, "W_in"), act, name="h"), d_out, "W_out"), CROSS_ENTROPY)
     return g
 
 

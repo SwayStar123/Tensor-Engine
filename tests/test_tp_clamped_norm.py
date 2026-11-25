@@ -2,6 +2,7 @@
 on the rows the clamp binds, x / ||x|| on the rest, each exact; and of any normaliser over a fixed statistic
 (`norm._tail_guard`): eps-free, refused over at most 4 entries, where its gradient's mean square or that mean square's
 particle estimate reads a divergent moment of the input's law near 0; with eps kept, stated."""
+from tensor_engine.objectives import CROSS_ENTROPY
 from fractions import Fraction
 from types import SimpleNamespace
 
@@ -27,7 +28,7 @@ def heads_graph(clamp: bool = True, zero_init: bool = False, gain: bool = False,
     heads, dk, hv = g.dim("heads", width=1), g.dim("dk"), g.dim("hv", width=1)
     h = g.linear(g.input("x", g.dim("in"), encoding="dense"), (heads, dk), "W_q", zero_init=zero_init)
     q = g.norm(h, "q", gain=gain, over=(dk,), kind="l2", clamp=clamp, eps=eps)
-    g.loss(g.linear(g.reshape(q, (hv,), "merge"), g.dim("out"), "W_out"))
+    g.loss(g.linear(g.reshape(q, (hv,), "merge"), g.dim("out"), "W_out"), CROSS_ENTROPY)
     return g
 
 

@@ -1,4 +1,5 @@
 """Graphs and first-step probes shared by the kappa tests."""
+from tensor_engine.objectives import CROSS_ENTROPY
 import math
 
 from tensor_engine import Graph, Mono, architecture_part, derive_for, parameterize
@@ -28,7 +29,7 @@ def mlp(sphere: bool = True) -> Graph:
     d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
     h = g.act(g.linear(g.input("x", d_in), n, "W_in"), "tanh", name="h0")
     h = g.act(g.linear(h, n, "W_h"), "tanh", name="h1")
-    g.loss(readout(g, h, d_out, "W_out") if sphere else g.linear(h, d_out, "W_out"))
+    g.loss(readout(g, h, d_out, "W_out") if sphere else g.linear(h, d_out, "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -92,7 +93,7 @@ def _constant_layer_norm(control: float | None, level: float = 1.0) -> Graph:
     if control is not None:
         inner = g.add(inner, h if control == 1 else g.scale(h, Mono.of(), base_factor=control), "ezh")
     ln = g.norm(inner, "ln", gain=False, kind="layer", eps=1e-12)
-    g.loss(g.linear(ln, g.dim("out"), "W") if control is None else readout(g, ln, g.dim("out"), "W"))
+    g.loss(g.linear(ln, g.dim("out"), "W") if control is None else readout(g, ln, g.dim("out"), "W"), CROSS_ENTROPY)
     return g
 
 

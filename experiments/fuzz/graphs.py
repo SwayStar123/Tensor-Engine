@@ -12,10 +12,10 @@ import json
 import math
 import random
 import re
-from dataclasses import asdict, dataclass, field, replace
+from dataclasses import asdict, dataclass, field, fields, replace
 from fractions import Fraction
 
-from tensor_engine import Graph, Mono
+from tensor_engine import CROSS_ENTROPY, Graph, Mono, Objective
 from tensor_engine.activations import ACTIVATIONS as ACTIVATION_TABLE
 from tensor_engine.calculus import ADAM, LION, MUON, SGD
 from tensor_engine.errors import REFUSALS as TYPED_REFUSALS
@@ -34,7 +34,7 @@ INIT_INDEPENDENT_OF = ("depth",)
 # escaping `build` or a derivation is a crash, not a rejection.
 REFUSALS = (ValueError, *TYPED_REFUSALS)
 # reserved keys tagging an encoded reference, dim name or monomial (a one-key dict with one of them is never plain data)
-REF, PARAM, DIM, MONO = "$ref", "$param", "$dim", "$mono"
+REF, PARAM, DIM, MONO, OBJECTIVE = "$ref", "$param", "$dim", "$mono", "$objective"
 REF_KINDS = (REF, PARAM)    # REF: step i's value; PARAM: the name of the parameter step i's op uses
 
 
@@ -185,6 +185,8 @@ def _decode(v, values: list, graph: Graph, at: int):
             return graph.dims[v[DIM]]
         if set(v) == {MONO}:
             return Mono.from_dict(v[MONO])
+        if set(v) == {OBJECTIVE}:
+            return Objective(**v[OBJECTIVE])
         return {k: _decode(x, values, graph, at) for k, x in v.items()}
     if isinstance(v, tuple):
         return tuple(_decode(x, values, graph, at) for x in v)
@@ -318,6 +320,8 @@ def _encode(v):
         return {DIM: v.name}
     if isinstance(v, Mono):
         return {MONO: {a: str(p) for a, p in v.powers}}
+    if isinstance(v, Objective):
+        return {OBJECTIVE: {item.name: getattr(v, item.name) for item in fields(v)}}
     if isinstance(v, (list, tuple)):
         return tuple(_encode(x) for x in v)
     if isinstance(v, dict):
@@ -589,9 +593,9 @@ def _readout(w: Writer, h: Value, D: DimRef, ctx) -> None:
     final = h if ctx.normalized_end else w("norm", h, w.name("ln_f"))
     if ctx.vocab is not None and w.p(0.3):   # tied to the embedding, used transposed with a derived multiplier
         w("loss", w("linear", final, ctx.vocab, w.name("unembed"), shared=ctx.embed, scale=None,
-                    free_axes=("width",)))
+                    free_axes=("width",)), CROSS_ENTROPY)
     else:
-        w("loss", w("linear", final, ctx.vocab or w.dim("classes", 8), w.name("W_out")))
+        w("loss", w("linear", final, ctx.vocab or w.dim("classes", 8), w.name("W_out")), CROSS_ENTROPY)
 
 
 def _pool(w: Writer, h: Value, D: DimRef, ctx) -> None:

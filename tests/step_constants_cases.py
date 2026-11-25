@@ -175,7 +175,7 @@ def _selection_graph(index, between="tanh"):
     h = g.slice(h, (width,), "selected", position_index=(1, index))
     if between == "selected tanh":
         h = g.act(h, "tanh", name="act")
-    g.loss(g.linear(h, g.dim("classes"), "W_out"))
+    g.loss(g.linear(h, g.dim("classes"), "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -279,7 +279,7 @@ def test_a_feature_concat_of_parts_of_different_scale_is_refused():
     width = g.dim("width")
     h = g.linear(g.input("x", g.dim("in"), encoding="dense"), width, "W_in")
     joined = g.concat([h, g.act(h, "tanh", name="act")], (g.dim("both"),), "both")
-    g.loss(g.linear(joined, g.dim("classes"), "W_out"))
+    g.loss(g.linear(joined, g.dim("classes"), "W_out"), CROSS_ENTROPY)
     with pytest.raises(FirstStepRefused, match="concat.*feature parts of mean squares"):
         predict(g, ADAM, {"in": 8, "width": 8, "both": 16, "classes": 3}, {}, 2, 3)
 
@@ -297,7 +297,7 @@ def test_pairwise_key_concat_fails_before_using_query_positions_as_key_positions
     scores = g.concat([s1, s2], (), "scores", along="positions")
     values = g.concat([v1, v2], (head,), "values", along="positions")
     attended = g.attend(g.softmax(scores, "probs", mask="none"), values, "attended")
-    g.loss(g.linear(attended, classes, "W_out"))
+    g.loss(g.linear(attended, classes, "W_out"), CROSS_ENTROPY)
     d = derive_for(g, ADAM, init_independent_of=("depth",))
     model = GraphModel(g, d, parameterize(d, ADAM), Shape({"source": 4, "head": 4, "classes": 3}, {}, {}))
     logits, _ = model(None, inputs={"x": torch.randn(2, 3, 4)})
@@ -326,7 +326,7 @@ def _keymasked_attention(mode, **keymask):
     masked = g.keymask(score, "masked", mode, **keymask)
     probs = g.softmax(masked, "probs", mask="none")
     attended = g.attend(probs, g.linear(h, head_dim, "W_v"), "attended")
-    g.loss(g.linear(attended, classes, "W_out"))
+    g.loss(g.linear(attended, classes, "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -387,7 +387,7 @@ def test_scores_joined_along_keys_are_rejected():
     probs = g.softmax(g.concat(parts, (), "scores", along="positions"), "probs", mask="none")
     values = g.concat([g.linear(h, head, f"W_v{i}", zero_init=i == 1) for i in range(2)], (head,), "values",
                       along="positions")
-    g.loss(g.linear(g.attend(probs, values, "attended"), classes, "W_out"))
+    g.loss(g.linear(g.attend(probs, values, "attended"), classes, "W_out"), CROSS_ENTROPY)
     with pytest.raises(DerivationError, match=r"scores joined along keys from several parts"):
         predict(g, ADAM, {"positions": 4, "width": 8, "head": 4, "classes": 3}, {"width": 1}, 2, 4)
 
@@ -407,7 +407,7 @@ def _rectangular_attention(cap=False, query_extent=None, keys=6):
     if cap:
         scores = g.act(scores, "tanh", "capped")
     probs = g.softmax(scores, "probs", mask="none", key_count=count)
-    g.loss(g.linear(g.attend(probs, g.linear(memory, head, "W_v"), "attended", key_count=count), classes, "W_out"))
+    g.loss(g.linear(g.attend(probs, g.linear(memory, head, "W_v"), "attended", key_count=count), classes, "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -520,7 +520,7 @@ def test_first_step_runs_through_attention_layer_norm_and_an_activation():
     h = graph.residual(h, graph.linear(graph.reshape(o, (d,), "merge"), d, "W_o"), "res_attn")
     u = graph.act(graph.linear(graph.norm(h, "ln_mlp", kind="layer"), d_ff, "W_up"), "relu", name="act")
     h = graph.residual(h, graph.linear(u, d, "W_down"), "res_mlp")
-    graph.loss(graph.linear(graph.norm(h, "ln_f", kind="layer"), vocab, "unembed"))
+    graph.loss(graph.linear(graph.norm(h, "ln_f", kind="layer"), vocab, "unembed"), CROSS_ENTROPY)
     base = {"vocab": 64, "d_model": 64, "heads": 4, "head_dim": 16, "d_ff": 256}
     derivation = derive_for(graph, ADAM)
     torch.manual_seed(0)
@@ -719,7 +719,7 @@ def _attention_graph(mask="causal", lookup=False, layers=1, keys=None, window=No
     logits = g.linear(x, classes, "W_out")
     if readout_scale != 1.0:
         logits = g.scale(logits, Mono(), "logits", base_factor=readout_scale)
-    g.loss(logits)
+    g.loss(logits, CROSS_ENTROPY)
     return g
 
 
@@ -1030,7 +1030,7 @@ def test_position_wise_ops_pass_the_score_classes_on(monkeypatch):
         probs = g.softmax(scores, "probs", mask="none", key_count=count)
         if drop:
             probs = g.dropout(probs, 0.1, name="dropped")
-        g.loss(g.linear(g.attend(probs, v, "attended", key_count=count), classes, "W_out"))
+        g.loss(g.linear(g.attend(probs, v, "attended", key_count=count), classes, "W_out"), CROSS_ENTROPY)
         return g
 
     def first_step(scale, drop):
@@ -1062,7 +1062,7 @@ def test_each_depth_instance_carries_its_own_score_classes():
     x = g.stream(g.input("x", width, encoding="dense"), "stream", depth=Mono.of(depth=1))
     scores = g.contract(g.linear(x, head, "W_q"), g.linear(x, head, "W_k"), over=head, name="scores")
     attended = g.attend(g.softmax(scores, "probs", mask="none"), g.linear(x, head, "W_v"), "attended")
-    g.loss(g.linear(g.residual(x, g.linear(attended, width, "W_o"), "write", scale=Mono()), classes, "W_out"))
+    g.loss(g.linear(g.residual(x, g.linear(attended, width, "W_o"), "write", scale=Mono()), classes, "W_out"), CROSS_ENTROPY)
     d = derive_for(g, ADAM)
     model = GraphModel(g, d, parameterize(d, ADAM), Shape(ATTENTION_BASE, {"depth": 1, "width": 1}, {"stream": 2}))
     result = step_constants(model, ADAM, batch=4, seq_len=4, betas=DEFAULT_BETAS)
@@ -1089,7 +1089,7 @@ def test_scores_read_by_two_softmaxes_merge_without_row_moments():
         scores = g.contract(g.linear(x, head, "W_q"), k, over=head, name="scores", key_count=count)
         read = [g.linear(g.attend(g.softmax(scores, f"p{i}", mask="none", key_count=count), v, f"a{i}",
                                   key_count=count), classes, f"W_out{i}") for i in range(2)]
-        g.loss(g.add(*read, "summed"))
+        g.loss(g.add(*read, "summed"), CROSS_ENTROPY)
         return g
     assert INDEPENDENT_ROWS in predict(graph(False), ADAM, ATTENTION_BASE, {"width": 1}, 4, 4).stated
     with pytest.raises(DerivationError, match=r"no softmax row moments \(.*several readers' gradients merged\)"):
@@ -1245,7 +1245,7 @@ def test_weights_read_by_two_attends_merge_the_values_key_covariances(monkeypatc
             values = g.dim("values", width=1)
             dense = g.linear(g.input("y", width, encoding="dense"), values, "W_v2")
             logits = g.add(logits, g.linear(g.attend(probs, dense, "attended2"), classes, "W_out2"), "sum")
-        g.loss(logits)
+        g.loss(logits, CROSS_ENTROPY)
         return g
     seen = []
 
@@ -1274,7 +1274,7 @@ def test_an_elementwise_map_of_the_scores_drops_the_softmax_row_structure():
     x = g.input("x", width, encoding="dense")
     q, k, v = (g.linear(x, head, name) for name in ("W_q", "W_k", "W_v"))
     capped = g.act(g.contract(q, k, over=head, name="scores"), "tanh", "capped")
-    g.loss(g.linear(g.attend(g.softmax(capped, "probs", mask="causal"), v, "attended"), classes, "W_out"))
+    g.loss(g.linear(g.attend(g.softmax(capped, "probs", mask="causal"), v, "attended"), classes, "W_out"), CROSS_ENTROPY)
     from tensor_engine.primitives.contract import INDEPENDENT_ROWS
     from tensor_engine.primitives.softmax import SCORE_ROWS
     result = predict(g, ADAM, ATTENTION_BASE, {}, 4, 4)
@@ -2052,7 +2052,7 @@ def test_a_random_bias_adds_its_shared_part_to_the_first_step_statistics():
     graph = Graph()
     feats, d, out = graph.dim("feats"), graph.dim("d", width=1), graph.dim("out")
     h = graph.act(graph.linear(graph.input("f", feats, encoding="dense"), d, "W"), "relu", name="a")
-    graph.loss(graph.linear(graph.bias(h, "b", zero_init=False), out, "head"))
+    graph.loss(graph.linear(graph.bias(h, "b", zero_init=False), out, "head"), CROSS_ENTROPY)
     d_ = derive_for(graph, ADAM)
     torch.manual_seed(0)
     model = GraphModel(graph, d_, parameterize(d_, ADAM), Shape({"feats": 64, "d": 4096, "out": 8}, {"width": 1.0}, {}))
@@ -2599,7 +2599,7 @@ def _chain(cut=False, detached=False):
     if detached:
         pre.producer.attrs["parameter_detached"] = True
     h = g.act(pre, "tanh", "h")
-    g.loss(g.linear(g.stop_gradient(h, "cut") if cut else h, g.dim("out"), "W_out"))
+    g.loss(g.linear(g.stop_gradient(h, "cut") if cut else h, g.dim("out"), "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -2608,14 +2608,14 @@ def _expanded():
     g = Graph()
     n = g.dim("n", width=1)
     x = g.expand(g.linear(g.input("tok", g.dim("vocab")), n, "E"), (g.dim("copies", width=1), n), "x_c", new=(0,))
-    g.loss(g.linear(g.act(x, "tanh", "t"), g.dim("out"), "W_out"))
+    g.loss(g.linear(g.act(x, "tanh", "t"), g.dim("out"), "W_out"), CROSS_ENTROPY)
     return g
 
 
 def _rotated():
     g = Graph()
     hd = g.dim("hd", width=1)
-    g.loss(g.linear(g.rope(g.linear(g.input("x", g.dim("in")), hd, "W_q"), "q_rope", over=hd), g.dim("out"), "W_out"))
+    g.loss(g.linear(g.rope(g.linear(g.input("x", g.dim("in")), hd, "W_q"), "q_rope", over=hd), g.dim("out"), "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -2623,7 +2623,7 @@ def _convolved():
     g = Graph(seq=Mono.of(width=0))
     d = g.dim("d", width=1)
     g.loss(g.linear(g.shortconv(g.linear(g.input("x", g.dim("in")), d, "W_in"), g.dim("kernel", base_size=3), "conv"),
-                    g.dim("out"), "W_out"))
+                    g.dim("out"), "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -2631,7 +2631,7 @@ def _mixed():
     g = Graph()
     n, d = g.dim("n"), g.dim("d", width=1)
     x = g.input("x", d)
-    g.loss(g.linear(g.mix(g.linear(x, n, "W_w"), g.linear(x, (n, d), "W_v"), n, "mixed"), g.dim("out"), "W_out"))
+    g.loss(g.linear(g.mix(g.linear(x, n, "W_w"), g.linear(x, (n, d), "W_v"), n, "mixed"), g.dim("out"), "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -2751,9 +2751,9 @@ def _contract_head(readout=False):
     head = g.dim("head", width=1)
     x = g.input("x", g.dim("in"), encoding="dense")
     if readout:
-        g.loss(g.linear(x, g.dim("out"), "W_out"))
+        g.loss(g.linear(x, g.dim("out"), "W_out"), CROSS_ENTROPY)
         return g
-    g.loss(g.act(g.contract(g.linear(x, head, "W_a"), g.linear(x, head, "W_b"), over=head, name="s"), "tanh", "t"))
+    g.loss(g.act(g.contract(g.linear(x, head, "W_a"), g.linear(x, head, "W_b"), over=head, name="s"), "tanh", "t"), CROSS_ENTROPY)
     return g
 
 

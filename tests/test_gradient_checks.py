@@ -3,6 +3,7 @@
 default models, refutes exactly the sites a structural zero or a magnitude-only consumer breaks (on the shipped model
 and on a user's module), and stays inside its null: chance zeros are never refuted, an exactly radial gradient sits
 below its rounding floor and a random one far above it."""
+from tensor_engine.objectives import CROSS_ENTROPY
 from dataclasses import dataclass
 from typing import Callable
 
@@ -76,7 +77,7 @@ def _dense_mlp(act: str = "tanh", radial: bool = False) -> Graph:
     d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
     h = g.linear(g.input("x", d_in, encoding="dense"), n, "W_in")
     h = g.mul(y := g.norm(h, "norm"), y, "square") if radial else g.act(h, act, name="h")
-    g.loss(g.linear(h, d_out, "W_out"))
+    g.loss(g.linear(h, d_out, "W_out"), CROSS_ENTROPY)
     return g
 
 

@@ -1,4 +1,5 @@
 """mHC first-step predictions and float64 execution checks at hashed seeds."""
+from tensor_engine.objectives import CROSS_ENTROPY
 import math
 
 import numpy as np
@@ -58,7 +59,7 @@ def _offset_act():
     g = Graph()
     i, h, o = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
     z = g.offset(g.linear(g.input("x", i, encoding="dense"), h, "W1"), "sh", value=1.0)
-    g.loss(g.linear(g.act(z, "tanh", name="a"), o, "W2"))
+    g.loss(g.linear(g.act(z, "tanh", name="a"), o, "W2"), CROSS_ENTROPY)
     return g
 
 
@@ -95,7 +96,7 @@ def _written(whole, gate_fn="sigmoid", streams="n", through=None, random_bias=Fa
                   "write")
     if through is not None:
         write = through(g, write, e)
-    g.loss(g.linear(g.norm(write, "ny", gain=False, over=write.dims if whole else (d,)), vocab, "head"))
+    g.loss(g.linear(g.norm(write, "ny", gain=False, over=write.dims if whole else (d,)), vocab, "head"), CROSS_ENTROPY)
     return g
 
 
@@ -146,7 +147,7 @@ def _summed_sigmoids(shift):
     a, first, second = (g.act(g.linear(e, d, f"W_{k}"), "sigmoid", name=f"s_{k}") for k in ("a", "s1", "s2"))
     if shift:
         first = g.offset(first, "shift", value=shift)
-    g.loss(g.linear(g.norm(g.add(g.add(a, first, "a1"), second, "a2"), "ln", gain=False), vocab, "head"))
+    g.loss(g.linear(g.norm(g.add(g.add(a, first, "a1"), second, "a2"), "ln", gain=False), vocab, "head"), CROSS_ENTROPY)
     return g
 
 
@@ -158,7 +159,7 @@ def _zero_mean_read(gate_fn=None):
     gate = g.linear(g.norm(x, "xh", gain=False), (n,), "W_pre")
     if gate_fn is not None:
         gate = g.act(gate, gate_fn, name="A")
-    g.loss(g.linear(g.norm(g.mix(gate, x, n, "read"), "ln", gain=False), vocab, "head"))
+    g.loss(g.linear(g.norm(g.mix(gate, x, n, "read"), "ln", gain=False), vocab, "head"), CROSS_ENTROPY)
     return g
 
 
@@ -210,7 +211,7 @@ def _norm_stack():
     vocab, d, f = g.dim("vocab"), g.dim("d", width=1), g.dim("d_ff", width=1)
     h = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln_in")
     h = g.linear(g.act(g.linear(h, f, "W_up"), "gelu", name="up"), d, "W_down")
-    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "head"))
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "head"), CROSS_ENTROPY)
     return g
 
 
@@ -242,7 +243,7 @@ def _written_shared(shift):
     z = g.scale(g.bias(g.linear(e, (n,), "W_post"), "S_post"), ONE, name="sharp", base_factor=4.0)
     write = g.mul(g.expand(g.act(z, "sigmoid", name="C"), (n, d), "Cx", new=(1,)),
                   g.expand(g.linear(e, d, "W_b"), (n, d), "bx", new=(0,)), "write")
-    g.loss(g.linear(g.norm(write, "ny", gain=False, over=write.dims), vocab, "head"))
+    g.loss(g.linear(g.norm(write, "ny", gain=False, over=write.dims), vocab, "head"), CROSS_ENTROPY)
     return g
 
 

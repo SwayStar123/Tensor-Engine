@@ -627,7 +627,7 @@ def _shared_pair(shared: bool):
     a = g.linear(g.linear(x, d, "E1"), d, "W")
     b = g.linear(g.linear(x, d, "E2"), d, "W2", **({"shared": "W"} if shared else {}))
     g.contract(a, b, over=d, name="score", scale=ONE)
-    g.loss(g.linear(g.add(a, b, "ab"), c, "head"))
+    g.loss(g.linear(g.add(a, b, "ab"), c, "head"), CROSS_ENTROPY)
     der = derive_for(g, SGD)
     return g, der, parameterize(der, SGD), SGD
 
@@ -742,7 +742,7 @@ def test_an_unseen_tokens_logits_after_a_step_have_no_sampled_mean(rows):
     vocab, d, c = g.dim("vocab"), g.dim("d", width=1), g.dim("classes")
     h = g.act(g.linear(g.input("tok", vocab), d, "E"), "tanh", name="h0")
     h = g.act(g.linear(h, d, "W"), "tanh", name="h1")
-    g.loss(g.linear(h, c, "head"))
+    g.loss(g.linear(h, c, "head"), CROSS_ENTROPY)
     der = derive_for(g, SGD)
     rules = parameterize(der, SGD)
     for seed in range(3):
@@ -779,7 +779,7 @@ def _self_scores(via: str) -> Graph:
     s = g.contract(h, h, over=d, name="s")
     selector = {"direct": s, "add": g.add(s, s, "sum"), "offset": g.offset(s, "shifted", value=1.0),
                 "softmax": g.softmax(s, "p", mask="none")}[via]
-    g.loss(g.keymask(s, "kept", "topk", selector=selector, count=2))
+    g.loss(g.keymask(s, "kept", "topk", selector=selector, count=2), CROSS_ENTROPY)
     return g
 
 
@@ -849,7 +849,7 @@ def test_a_trained_runs_selection_reports_unproved_coordinate_covariance(virtual
     feats, d, out = g.dim("feats"), g.dim("d", width=1), g.dim("out")
     h = g.linear(g.input("x", feats, encoding="dense"), d, "W")
     s = g.contract(h, h, over=d, name="s")
-    g.loss(g.keymask(s, "kept", "topk", selector=s, count=2))
+    g.loss(g.keymask(s, "kept", "topk", selector=s, count=2), CROSS_ENTROPY)
     g.loss(g.linear(g.act(h, "tanh", name="a"), out, "head"))
     g.freeze("W")
     der = derive_for(g, SGD)
@@ -1062,7 +1062,7 @@ def test_an_exactly_zero_gradient_through_a_refused_factor_is_refused():
     g = Graph()
     x, d, sel = _scores_refused(g)
     h = g.linear(x, d, "W")
-    g.loss(g.mul(sel, g.contract(h, h, over=d, name="c"), "prod"))
+    g.loss(g.mul(sel, g.contract(h, h, over=d, name="c"), "prod"), CROSS_ENTROPY)
     der = derive_for(g, SGD)
     tok = torch.zeros(1, 4, dtype=torch.long)
     rows = compare(g, der, parameterize(der, SGD), SGD, {"feats": 4, "d": 1}, tok, tok, 1, base_lr=0.02, virtual=64,

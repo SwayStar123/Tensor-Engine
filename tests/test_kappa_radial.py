@@ -10,6 +10,7 @@ at finite n (findings 2026-11-19). Few step rows keep that share small. A mutant
 Calibrated on three further seed sets per K: the upper side sat within -1.0 to 1.7 standard errors, W within 1.6, the
 mutant 139 to 565 below.
 """
+from tensor_engine.objectives import CROSS_ENTROPY
 import math
 from dataclasses import replace
 
@@ -125,7 +126,7 @@ def test_a_moving_readout_input_off_any_sphere_refuses_b_perp():
     g = Graph()
     n = g.dim("hidden", width=1)
     h = g.act(g.linear(g.input("x", g.dim("in")), n, "W_in"), "tanh")
-    g.loss(g.linear(g.act(g.linear(h, n, "W"), "tanh"), g.dim("out"), "out"))
+    g.loss(g.linear(g.act(g.linear(h, n, "W"), "tanh"), g.dim("out"), "out"), CROSS_ENTROPY)
     derivation = derive_for(g, ADAM)
     m = GraphModel(g, derivation, parameterize(derivation, ADAM),
                    Shape({"in": 8, "hidden": 16, "out": 8}, _ratios_of({"width": 1.0}), {}))

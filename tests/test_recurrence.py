@@ -1570,7 +1570,7 @@ def _self_query_graph(same: bool) -> Graph:
     k = g.norm(g.linear(h, (heads, dk), "W_k"), "k", gain=False, over=(dk,), kind="l2")
     q = k if same else g.norm(g.linear(h, (heads, dk), "W_q"), "q", gain=False, over=(dk,), kind="l2")
     o = g.delta_rule(q, k, v, None, beta, "o")
-    g.loss(g.linear(g.reshape(o, (hv,), "merge"), out, "W_out"))
+    g.loss(g.linear(g.reshape(o, (hv,), "merge"), out, "W_out"), CROSS_ENTROPY)
     return g
 
 

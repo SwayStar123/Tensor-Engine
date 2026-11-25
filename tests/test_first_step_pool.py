@@ -5,6 +5,7 @@ pooled positions, plain, overlapped and with a positional bias, at random and at
 The values and the logits are maps of independent inputs, or (``shared``) maps of one input h = W_in x, whose logit
 map's gradient energy carries the derived factor F (`pool._shared_input`).
 """
+from tensor_engine.objectives import CROSS_ENTROPY
 import functools
 
 import numpy as np
@@ -57,7 +58,7 @@ def pool_graph(overlap=False, bias=False, zero_logits=False, shared=False, rando
     values, logits = g.linear(h, wide, "W_v"), g.linear(source, wide, "W_z", zero_init=zero_logits)
     pooled = g.pool(values, logits, g.dim("block"), "pooled", overlap=overlap, out=(d,), bias=bias,
                     zero_init=not random_bias)
-    g.loss(g.linear(pooled, g.dim("classes"), "W_out"))
+    g.loss(g.linear(pooled, g.dim("classes"), "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -213,7 +214,7 @@ def chain_graph(widths, overlap, logit_scale=0.0):
     if logit_scale:
         logits.producer.attrs["base_factor"] = logit_scale
     pooled = g.pool(values, logits, g.dim("block"), "pooled", overlap=overlap, out=(d,), bias=False)
-    g.loss(g.linear(pooled, g.dim("classes"), "W_out"))
+    g.loss(g.linear(pooled, g.dim("classes"), "W_out"), CROSS_ENTROPY)
     return g
 
 

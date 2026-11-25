@@ -20,6 +20,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
 
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import lineage, provenance
 from tensor_engine.primitives import bias, feature_reduce, norm
 from tensor_engine.primitives.base import Primitive
@@ -73,7 +74,7 @@ def _copy_axis(w):
     a, b, c = (w.dim(n, 8, width=1) for n in "abc")
     u = w("expand", w("linear", _embedded(w, vocab), a, "W_in"), (c, a), "u", new=(0,))
     rows = w("linear", u, b, "W", over=(a,))
-    w("loss", w("linear", w("feature_reduce", rows, (c,), (b,), "summed", "sum", (2,), False), vocab, "head"))
+    w("loss", w("linear", w("feature_reduce", rows, (c,), (b,), "summed", "sum", (2,), False), vocab, "head"), CROSS_ENTROPY)
 
 
 def _bias_lineage_reread_only(self, op, ins, sweep):
@@ -92,7 +93,7 @@ def _broadcast_bias(w):
     """summed[b] = sum_c (z[c, b] + B[b]) = sum_c z[c, b] + C B[b]: one random bias along c, coherent."""
     vocab, b, c = w.dim("vocab", 16), w.dim("b", 8, width=1), w.dim("c", 8, width=1)
     y = w("bias", w("linear", _embedded(w, vocab), (c, b), "W_in"), "B", dims=(b,), zero_init=False)
-    w("loss", w("linear", w("feature_reduce", y, (c,), (b,), "summed", "sum", (2,), False), vocab, "head"))
+    w("loss", w("linear", w("feature_reduce", y, (c,), (b,), "summed", "sum", (2,), False), vocab, "head"), CROSS_ENTROPY)
 
 
 _NORM_LINEAGE = norm.Norm.lineage
@@ -116,7 +117,7 @@ def _rotated_normed_copies(w):
     u = w("expand", w("linear", _embedded(w, vocab), h, "W_u"), (c, h), "u", new=(0,))
     normed = w("norm", w("rope", u, "ru", over=h), "n", gain=False, over=(h,))
     rows = w("linear", normed, b, "W", over=(h,))
-    w("loss", w("linear", w("feature_reduce", rows, (c,), (b,), "summed", "sum", (2,), False), vocab, "head"))
+    w("loss", w("linear", w("feature_reduce", rows, (c,), (b,), "summed", "sum", (2,), False), vocab, "head"), CROSS_ENTROPY)
 
 
 def _no_contract_copies():
@@ -135,7 +136,7 @@ def _contracted_copies(w):
     vocab, a, c = w.dim("vocab", 16), w.dim("a", 8, width=1), w.dim("c", 8, width=1)
     x = _embedded(w, vocab)
     u, v = (w("expand", w("linear", x, a, f"W_{m}"), (a, c), m, new=(1,)) for m in "uv")
-    w("loss", w("linear", w("contract", u, v, c, "summed"), vocab, "head"))
+    w("loss", w("linear", w("contract", u, v, c, "summed"), vocab, "head"), CROSS_ENTROPY)
 
 
 # ----- a summed axis read as the first axis holding its dim (465006fc2, fdad9b5d2) --------------------------------
@@ -162,7 +163,7 @@ def _second_axis_copies(w):
     n = w.dim("n", 8, width=1)
     h = w("expand", w("linear", w("input", "x", (w.dim("in", 8, exact=True),), "dense"), n, "W"), (n, n), "h",
           new=(1,))
-    w("loss", w("feature_reduce", h, (n,), (n,), "s", "mean", (3,), False), "sum")
+    w("loss", w("feature_reduce", h, (n,), (n,), "s", "mean", (3,), False), CROSS_ENTROPY)
 
 
 # ----- a data mean of a non-odd map read as a CLT sum (#242) ------------------------------------------------------
@@ -181,7 +182,7 @@ def _relu_data_mean(w):
     """summed[b] = mean_c relu(x[c, b]) of dense data: E relu(x), Theta(1)."""
     b, c = w.dim("b", 4), w.dim("c", 8, width=1)
     y = w("act", w("input", "x", (c, b), "dense"), "relu", "y")
-    w("loss", w("linear", w("feature_reduce", y, (c,), (b,), "summed", "mean", (2,), False), w.dim("o", 4), "head"))
+    w("loss", w("linear", w("feature_reduce", y, (c,), (b,), "summed", "mean", (2,), False), w.dim("o", 4), "head"), CROSS_ENTROPY)
 
 
 # ----- where each bug fires: positional patterns on a built graph (op kinds, edges, axis positions, dim growth, never

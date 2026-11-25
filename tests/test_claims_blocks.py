@@ -60,6 +60,7 @@ scan); this file validates what they say against executed torch programs, the TP
 from __future__ import annotations
 
 
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.primitives.softmax import causal_softmax, mean_sum_p2
 from tensor_engine.primitives.attend import attend
 
@@ -589,7 +590,7 @@ def _expansion_mlp():
     h = g.act(g.linear(h, d_model, "W_emb"), "relu", name="h0")
     h = g.act(g.linear(h, d_ff, "W_up"), "relu", name="h1")           # d_ff = 4 d_model: a 4n x n matrix
     h = g.act(g.linear(h, d_model, "W_down"), "relu", name="h2")      # n x 4n
-    g.loss(g.linear(h, d_out, "W_out"))
+    g.loss(g.linear(h, d_out, "W_out"), CROSS_ENTROPY)
     return g
 
 

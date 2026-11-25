@@ -1,4 +1,5 @@
 """Kappa conformance and its planted learning-rate control at width ratio 16."""
+from tensor_engine.objectives import CROSS_ENTROPY
 import math
 from dataclasses import replace
 
@@ -28,7 +29,7 @@ def test_a_layer_norm_after_a_nonzero_mean_activation_matches_the_executed_first
     7x (SGD): the limit's E[a] and kappa lie within their bounds of the executed ones at width ratio 16."""
     g = Graph()
     s = g.act(g.linear(g.input("x", g.dim("in")), g.dim("hidden", width=1), "W_in"), "sigmoid", name="sg")
-    g.loss(readout(g, g.norm(s, "ln", gain=False, kind="layer", eps=0.3), g.dim("out"), "W"))
+    g.loss(readout(g, g.norm(s, "ln", gain=False, kind="layer", eps=0.3), g.dim("out"), "W"), CROSS_ENTROPY)
     found = limit(g, optimizer, MLP_BASE, "W", REPLICAS)
     model = _model(g, optimizer, MLP_BASE, 16.0)
     run = executed(model, optimizer, "W", **PROBE, seeds=range(64))

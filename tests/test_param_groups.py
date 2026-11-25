@@ -1,4 +1,5 @@
 """One param-group builder (`torch_bridge.param_groups`) for engine graphs and traced nn.Modules alike."""
+from tensor_engine.objectives import CROSS_ENTROPY
 from fractions import Fraction
 
 import pytest
@@ -276,7 +277,7 @@ def test_base_eps_is_required_where_the_rule_scales_eps():
 
 def test_absolute_batch_and_duration_targets_apply_sde_factors():
     base = {"batch": 8, "tokens": 1_000}
-    t = trace(MLP, lambda m: (torch.randn(2, 32),), (32, 64), {"x": "BF"}, scale_bases=base)
+    t = trace(MLP, lambda m: (torch.randn(2, 32),), (32, 64), {"x": "BF"}, scale_bases=base, objective=CROSS_ENTROPY)
     rules = parameterize(derive_for(t.graph, ADAM), ADAM, training=MATCHED_SCALE)
     model = MLP(64)
     scale = {"width": 64, "batch": 32, "tokens": 8_000}
@@ -292,7 +293,7 @@ def test_absolute_batch_and_duration_targets_apply_sde_factors():
 
 def test_target_scale_rejects_missing_and_unknown_axes():
     t = trace(MLP, lambda m: (torch.randn(2, 32),), (32, 64), {"x": "BF"},
-              scale_bases={"batch": 8, "tokens": 1_000})
+              scale_bases={"batch": 8, "tokens": 1_000}, objective=CROSS_ENTROPY)
     rules = parameterize(derive_for(t.graph, ADAM), ADAM, training=MATCHED_SCALE)
     model = MLP(64)
     with pytest.raises(ValueError, match="missing scaling axis 'tokens'"):

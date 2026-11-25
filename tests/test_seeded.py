@@ -152,7 +152,7 @@ def _linear_chain(stop: bool = False):
     d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
     h = g.linear(g.input("x", d_in), n, "W_1")
     h = g.linear(g.stop_gradient(h) if stop else h, n, "W_2")
-    g.loss(g.linear(h, d_out, "W_3"))
+    g.loss(g.linear(h, d_out, "W_3"), CROSS_ENTROPY)
     return g
 
 

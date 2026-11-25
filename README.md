@@ -81,7 +81,7 @@ Trace a model at two widths, derive its coefficients and the assumptions they re
 ```python
 import torch
 from torch import nn
-from tensor_engine import ADAM, EngineOptimizer, derive_for, format_table, parameterize, trace
+from tensor_engine import ADAM, MSE, EngineOptimizer, derive_for, format_table, parameterize, trace
 
 class MLP(nn.Module):
     def __init__(self, width):
@@ -94,7 +94,7 @@ class MLP(nn.Module):
         return self.head(torch.tanh(self.fc2(torch.tanh(self.fc1(x)))))
 
 example = lambda model: (torch.randn(2, 8),)
-traced = trace(MLP, example, widths=(4, 8), layouts={"x": "BF"})
+traced = trace(MLP, example, widths=(4, 8), layouts={"x": "BF"}, objective=MSE)   # the loss below
 derivation = derive_for(traced.graph, ADAM)
 rules = parameterize(derivation, ADAM)
 print(format_table(rules))                      # init std, multiplier, lr, eps, wd, betas per parameter
@@ -152,13 +152,13 @@ For a hand-built IR, the same path starts with a `Graph`:
 
 <!-- package-check: no-torch hand-built-ir -->
 ```python
-from tensor_engine import ADAM, Graph, derive_for, format_table, parameterize
+from tensor_engine import ADAM, CROSS_ENTROPY, Graph, derive_for, format_table, parameterize
 
 graph = Graph()
 d_in, width, d_out = graph.dim("in"), graph.dim("hidden", width=1), graph.dim("out")
 hidden = graph.act(graph.linear(graph.input("x", d_in), width, "W_in"), "relu")
 hidden = graph.act(graph.linear(hidden, width, "W_h"), "relu")
-graph.loss(graph.linear(hidden, d_out, "W_out"))
+graph.loss(graph.linear(hidden, d_out, "W_out"), CROSS_ENTROPY)
 print(format_table(parameterize(derive_for(graph, ADAM), ADAM)))
 ```
 

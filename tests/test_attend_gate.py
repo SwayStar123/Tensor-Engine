@@ -7,6 +7,7 @@ against the executed attention output's row mean square over inits: under mu-P i
 independent factor per head), with head_dim growing (1/d scores vanish) and after a soft MoE whose fixed-size router
 draw reaches the stream only as vanishing-logit weights; 1/sqrt(head_dim) scores at standard q / k init with head_dim
 growing (the negative control), the fixed-size bottleneck and the shared biases keep a Theta(1) relative spread."""
+from tensor_engine.objectives import CROSS_ENTROPY
 from dataclasses import replace
 from fractions import Fraction
 
@@ -89,7 +90,7 @@ def attention(g: Graph, q, k, v, h, scale: Mono | None, final_norm: bool) -> Gra
     scores = g.contract(q, k, over=head_dim, name="scores", **fixed)
     o = g.reshape(g.attend(g.softmax(scores, "probs"), v, "attn"), (d,), "merge")
     h = g.add(h, g.linear(o, d, "W_o"), "res")
-    g.loss(g.linear(g.norm(h, "ln_f") if final_norm else h, vocab, "unembed"))
+    g.loss(g.linear(g.norm(h, "ln_f") if final_norm else h, vocab, "unembed"), CROSS_ENTROPY)
     return g
 
 

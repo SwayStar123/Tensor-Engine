@@ -4,6 +4,7 @@ point, its statement is dropped and the coefficients stay; where a step is not d
 trajectory under the order points' rules is the midpoint's moved by the exchange, bit for bit at power-of-two shifts;
 the exchanged points' rules trained through `GraphModel` and `EngineOptimizer` give one loss trajectory where the
 certificate fires, and part where it is refused (a clip that binds, one eps damping quantities of two grades)."""
+from tensor_engine.objectives import CROSS_ENTROPY
 import inspect
 import itertools
 import subprocess
@@ -50,7 +51,7 @@ def qk():
     q, k = (g.linear(a, (heads, head_dim), f"W_{c}") for c in "qk")
     o = g.reshape(g.attend(g.softmax(g.contract(q, k, over=head_dim, name="scores"), "probs"),
                            g.linear(a, (heads, head_dim), "W_v"), "attn"), (d,), "merge")
-    g.loss(g.linear(g.norm(g.add(h, g.linear(o, d, "W_o"), "res"), "ln_f"), vocab, "unembed"))
+    g.loss(g.linear(g.norm(g.add(h, g.linear(o, d, "W_o"), "res"), "ln_f"), vocab, "unembed"), CROSS_ENTROPY)
     return g
 
 
