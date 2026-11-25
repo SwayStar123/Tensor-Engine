@@ -3645,7 +3645,7 @@ def gradient_coefficients(d: Derivation, optimizer, geometry, name: str) -> tupl
     lr = not optimizer.transform_for(p, geometry[name]).gradient_free_step
     decay = (lr and optimizer.weight_decay(r, ONE) is not None) or optimizer.gradient_coupled_l2_for(p, geometry[name])
     return (("lr",) if lr else ()) + (("weight_decay",) if decay else ()) + (
-        ("eps",) if optimizer.eps(r, ONE) is not None else ())
+        ("eps",) if optimizer.has_eps(p, geometry[name]) else ())
 
 
 def _state_one_sided_gradients(d: Derivation, optimizer, geometry) -> None:

@@ -405,9 +405,9 @@ def attained_change_uncancelled(uses) -> Stated:
 
 def consumer_sum_noncancellation(sums) -> Stated:
     """Gradients summed over several consumers with no witness of attainment (`solve._state_consumer_sums`); ``sums``:
-    a description of each, in graph order."""
+    a description of each, sorted (independent of op order, as `attained_change_uncancelled`)."""
     return Stated("consumer-sum noncancellation",
-                  f"{'; '.join(sums)}: each tensor's gradient sums its consumers' contributions and is read at "
+                  f"{'; '.join(sorted(sums))}: each tensor's gradient sums its consumers' contributions and is read at "
                   "the largest of them; no witness shows the sum attained (one consumer, one contribution strictly above "
                   "the others on every axis, `noncancel_strict_dominance`, or at init every contribution but one through "
                   "its own fresh sign-symmetric weight, `fresh_weight_conditioning_sum`), so the reading assumes the "
