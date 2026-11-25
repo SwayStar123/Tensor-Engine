@@ -1456,21 +1456,18 @@ def _state_restored(model: nn.Module):
     """Each module's registered buffers, parameters and submodules as they were: a None slot (a lazy cache) None again,
     a name registered during the run removed, a reassigned one put back, each initialised tensor's value and shape
     restored (running statistics, route state, a ``max_norm`` table renormalised in place; through `.data`, no version
-    bump). Kept as the run left them: the qualified names the caller adds to the yielded set (what a traced graph
-    reads), plain attributes, and a lazy module materialised in place (its class change is not undone)."""
-    slots = [(prefix, store, dict(store)) for prefix, module in model.named_modules()
+    bump). Kept as the run left them: plain attributes, and a lazy module materialised in place (its class change is not
+    undone)."""
+    slots = [(store, dict(store)) for module in model.modules()
              for store in (module._buffers, module._parameters, module._modules)]
-    values = [(tensor, tensor.detach().clone()) for *_, saved in slots for tensor in saved.values()
+    values = [(tensor, tensor.detach().clone()) for _, saved in slots for tensor in saved.values()
               if isinstance(tensor, torch.Tensor) and not isinstance(tensor, UninitializedTensorMixin)]
-    kept: set[str] = set()
     try:
-        yield kept
+        yield
     finally:
-        for prefix, store, saved in slots:
-            current = dict(store)
+        for store, saved in slots:
             store.clear()
             store.update(saved)
-            store.update({name: value for name, value in current.items() if child_path(prefix, name) in kept})
         for tensor, value in values:
             if tensor.shape == value.shape:
                 tensor.data.copy_(value)        # the same storage: views of it stay views
@@ -2158,12 +2155,6 @@ def _symbolic_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = Fals
     return einsums_as_matmul(_fx_trace(m, inputs, use_export=use_export, leaf_modules=leaf_modules), inputs)
 
 
-def _read_names(graph: fx.Graph) -> set[str]:
-    """The module attributes ``graph`` reads (get_attr and call_module targets) and the modules on their paths."""
-    targets = [node.target.split(".") for node in graph.nodes if node.op in ("get_attr", "call_module")]
-    return {".".join(atoms[:k]) for atoms in targets for k in range(1, len(atoms) + 1)}
-
-
 def _unregistered(graph: fx.Graph) -> fx.Graph:
     """``graph`` without fx's ``is_wrapped`` marks: for each, every recompile's code calls ``fx.wrap``, which adds that
     code's globals to fx's process-wide patch table for good, and every later trace patches them all."""
@@ -2182,7 +2173,7 @@ class _UntracedForward(torch.fx.proxy.TraceError):
 def _fx_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = False,
               leaf_modules: tuple[str, ...] = ()) -> fx.GraphModule:
     """FX trace, using Dynamo's Python-level graph when symbolic shape control flow prevents it; ``m``'s state as it
-    was (`_state_restored`), but for what the graph reads."""
+    was (`_state_restored`), the graph module holding what the traced forward made and the graph reads."""
     class ModuleTracer(fx.Tracer):
         def is_leaf_module(self, module, path):     # a torch.nn module without a rule: traced through its forward
             return path in leaf_modules or super().is_leaf_module(module, path) and _module_rule(module) is not None
@@ -2207,11 +2198,10 @@ def _fx_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = False,
         generators = _global_generators()        # not a user torch.Generator or CUDA's
         states = [get() for get, _ in generators]
         try:
-            with _state_restored(m) as kept:
-                graph = _unregistered(tracer.trace(m))
-                kept.update(_read_names(graph))
+            with _state_restored(m):     # the graph module copies what the graph reads before ``m`` is restored
+                gm = fx.GraphModule(m, _unregistered(tracer.trace(m)))
             if _fingerprint([get() for get, _ in generators]) == _fingerprint(states):
-                return narrows_as_slices(stacks_as_cat(fx.GraphModule(m, graph)))
+                return narrows_as_slices(stacks_as_cat(gm))
             symbolic_error = "the forward drew random numbers in Python, which the graph would fix"
         except FX_TRACE_ERRORS as error:
             symbolic_error = error

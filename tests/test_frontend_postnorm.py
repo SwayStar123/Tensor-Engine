@@ -1,4 +1,6 @@
 """A post-norm block (``x = LN(x + f(x))`` twice) traces as one residual stream whose norms map it."""
+import copy
+
 import pytest
 import torch
 import torch.nn.functional as F
@@ -584,8 +586,7 @@ def test_the_export_path_undoes_the_forwards_cache():
 
 
 class LateBlock(PostNormBlock):
-    """Registers a buffer on its first call and reads it: the traced graph reads that buffer (fx cannot call a
-    submodule registered mid-trace: its module paths are fixed when tracing starts)."""
+    """Registers a buffer on its first call and reads it (fx cannot call a submodule registered mid-trace)."""
     def __init__(self, width):
         super().__init__(width)
         self.width = width
@@ -596,13 +597,44 @@ class LateBlock(PostNormBlock):
         return super().forward(x * self.late)
 
 
-def test_a_buffer_the_forward_registers_and_the_graph_reads_is_kept(monkeypatch):
-    """fx's graph reads the buffer its traced forward registered: the module keeps it and the graph runs."""
+class RebindingBlock(LateBlock):
+    """Rebinds a registered buffer to a new tensor and reads it."""
+    def __init__(self, width):
+        super().__init__(width)
+        self.register_buffer("scale", torch.ones(width))
+
+    def forward(self, x):
+        self.scale = torch.full((self.width,), 3.0)
+        return PostNormBlock.forward(self, x * self.scale)
+
+
+class CacheReadingBlock(LateBlock):
+    """Fills a buffer registered as None and reads it."""
+    def __init__(self, width):
+        super().__init__(width)
+        self.register_buffer("cache", None)
+
+    def forward(self, x):
+        if self.cache is None:
+            self.cache = torch.full((self.width,), 2.0)
+        return PostNormBlock.forward(self, x * self.cache)
+
+
+@pytest.mark.parametrize("block, name, before, made", [(LateBlock, "late", None, 2.0),
+                                                       (RebindingBlock, "scale", 1.0, 3.0),
+                                                       (CacheReadingBlock, "cache", None, 2.0)])
+def test_what_the_traced_forward_makes_and_the_graph_reads_is_the_graph_modules_alone(block, name, before, made,
+                                                                                         monkeypatch):
+    """fx's path: the module's slot is as it was, the graph module carries the forward's tensor, runs as eager does."""
     monkeypatch.setattr(torch._dynamo, "export", lambda *args, **kwargs: pytest.fail("Dynamo export path"))
-    model = stack(LateBlock)(16, 1)
-    inputs = example(model)
+    model = stack(block)(16, 1)
+    twin, inputs = copy.deepcopy(model), example(model)
+    original = model.blocks[0]._buffers.get(name)
     gm = _fx_trace(model, inputs)
-    assert "late" in model.blocks[0]._buffers and torch.equal(gm(*inputs), model(*inputs))
+    assert model.blocks[0]._buffers.get(name) is original
+    assert original is None if before is None else torch.equal(original, torch.full((16,), before))
+    assert torch.equal(gm.get_buffer(f"blocks.0.{name}"), torch.full((16,), made))
+    assert torch.equal(gm(*inputs), twin(*inputs))
 
 
 class DriftingBlock(PostNormBlock):
