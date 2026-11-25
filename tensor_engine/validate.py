@@ -1406,6 +1406,7 @@ class _ModuleRecorder(torch.fx.Interpreter):
         stacks = traced.stack_outside
         self.reference_positions = reference_positions
         self.values = {}
+        self.recorded = set()       # ids of the node values in ``values`` (which keeps them alive)
         self.ids = {}
         self.objectives = []        # nodes marked `objective`: auxiliary loss terms (the graph's loss inputs)
         self.returned = []          # the nodes the module returns
@@ -1547,11 +1548,14 @@ class _ModuleRecorder(torch.fx.Interpreter):
         if isinstance(value, torch.Tensor) and value.is_floating_point():
             if node in self.stream_inputs.values() and not value.requires_grad and torch.is_grad_enabled():
                 value = value.detach().requires_grad_().clone()    # a stream's gradient is read where it enters
-            elif any(value is self.env.get(a) for a in node.all_input_nodes):
-                value = value.view_as(value)    # an op returning its input (eval dropout): its own gradient, not x's
+            elif id(value) in self.recorded:
+                # a recorded tensor again (eval dropout's input, a returned container's element): its own gradient
+                # (GraphModel keeps the alias in eval: its liveness check reads it)
+                value = value.view_as(value)
             if value.requires_grad:
                 value.retain_grad()
             self.values[node.name] = value
+            self.recorded.add(id(value))
         elif isinstance(value, torch.Tensor) and not value.is_complex():
             self.ids[node.name] = value
         return value
@@ -1711,7 +1715,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
     roles_at = {base_positions[node]: roles for node, roles in traced.loss_roles.items()}
     counted = counted_uses(d, optimizer, rank_one_lifts(d, axis, optimizer) if steps == 1 else {})
     eps = None                  # base_eps / T at the first ratio's build, then held (as `measure`'s base seq)
-    out, rows, unchecked, signal, unmatched = {}, set(), {}, {}, set()
+    out, rows, unchecked, signal, unmatched, literal_zeros = {}, set(), {}, {}, set(), set()
     flags, residues, pooled = _null_flags(d, 1), {}, {}        # the gradients are read at init
     zero = _structural_zeros(d.graph)
     previous_multipliers = dict(_MULTIPLIERS)
@@ -1853,12 +1857,24 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                             raise ValueError(f"{name}: depth-stack recording changed across the optimizer step")
                         if ("delta", name) not in traced.unobservable:
                             change = _rms([_change(x, y) for x, y in zip(xs, before[name])])
+                            if position[0] == "stream" and len(xs) == 1 and zero("delta", name):
+                                # one block: the pooled row is the literal start alone, which onset predicts unmoved
+                                if change != 0:
+                                    raise ValueError(f"delta {name}: its literal start moved ({change:.3g}) though "
+                                                     "onset predicts it unchanged")
+                                literal_zeros.add(("delta", name))
+                                continue
                             acc.setdefault(("delta", name), []).append(change)
                             pooled.setdefault(("delta", name), set()).add((ratio, len(xs)))
             out[ratio] = {key: tuple(v) for key, v in acc.items()}
     finally:
         _MULTIPLIERS.clear()
         _MULTIPLIERS.update(previous_multipliers)
+    for key in literal_zeros:
+        for by_key in out.values():
+            by_key.pop(key, None)
+        unchecked[key] = (f"at one block the stream row is its literal start alone, exactly zero as onset predicts, "
+                          f"not a typical layer's change: the row has no slope along {axis}")
     first = optimizer if steps == 1 and len(rows) == 1 else None
     # residue at some size: the smallest over the sizes (`module_conformance` measures at least three)
     signal = {name: tuple(map(min, *(by_name[name] for by_name in signal.values())))

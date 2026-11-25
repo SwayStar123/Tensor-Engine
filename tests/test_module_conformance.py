@@ -1,5 +1,6 @@
 """Conformance of rules on ordinary frontend modules, rather than GraphModel."""
 import math
+import operator
 from copy import deepcopy
 from dataclasses import replace
 from functools import partial
@@ -11,6 +12,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from tensor_engine import ADAM, Mono, derive, derive_for, parameterize
+from tensor_engine.assumptions import GradientScale
 from tensor_engine.errors import FrontendError, UnsupportedMeasurementError
 from tensor_engine.frontend import Traced, _Builder, _MULTIPLIERS, canonical_graph, multiplier, stack_stream, trace
 from tensor_engine.fused_reference import (KEY_SHARED, MASKED, OPERAND_SHARED, PROBS, REFERENCES, SCORES, SUBTRAHEND,
@@ -18,10 +20,11 @@ from tensor_engine.fused_reference import (KEY_SHARED, MASKED, OPERAND_SHARED, P
                                            usable_roles)
 from tensor_engine.fx_ops import node_argument
 from tensor_engine.graph import Graph
-from tensor_engine.torch_optim import EngineOptimizer
-from tensor_engine.validate import (BASE_EPS, HeldSelection, ModuleConformance, _change, _corresponds,
+from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
+from tensor_engine.validate import (BASE_EPS, HeldSelection, ModuleConformance, _change, _checks, _corresponds,
                                     _ModuleRecorder, _module_measure, _node_layout, _node_positions, _rms,
-                                    expected_quantities, fired, measured, module_conformance, off, powered_seeds)
+                                    _structural_zeros, expected_quantities, fired, measured, module_conformance, off,
+                                    powered_seeds)
 from tensor_engine.model_zoo.torch_models import GPT
 from tensor_engine.primitives.keymask import keymask, objective
 
@@ -1641,6 +1644,51 @@ def test_an_op_returning_its_input_has_its_own_gradient_measured_not_its_inputs(
     assert drops and off(drops, MODULE_SIZES) == []
 
 
+def _returned(x):       # an opaque call returning its input tensor
+    return x
+
+
+def _packed(x):         # an opaque call returning its input tensor in a container
+    return (x,)
+
+
+torch.fx.wrap("_returned")
+torch.fx.wrap("_packed")
+
+
+def _direct(x):
+    return 2 * x + 3 * _returned(x)
+
+
+def _contained(x):
+    return 2 * x + 3 * _packed(x)[0]
+
+
+def _chained(x):
+    y = _returned(x)
+    return 2 * x + 3 * y + 5 * _returned(y)
+
+
+def _siblings(x):
+    return 2 * x + 3 * _returned(x) + 5 * _returned(x)
+
+
+@pytest.mark.parametrize("forward,cotangents", [(_direct, [5, 3]), (_contained, [5, 3]), (_chained, [10, 8, 5]),
+                                                (_siblings, [10, 3, 5])], ids=["direct", "container", "chained",
+                                                                                "siblings"])
+def test_every_recorded_pass_through_has_the_gradient_of_its_own_uses(forward, cotangents):
+    """Under loss sum(out), the input's and each pass-through's (in graph order) recorded gradient is the sum of the
+    coefficients of its own uses and of the pass-throughs of it."""
+    module = torch.fx.symbolic_trace(forward)
+    x = torch.randn(3, 4, requires_grad=True)
+    recorder = _ModuleRecorder(module, Traced(Graph(), {}))
+    recorder.run(x).sum().backward()
+    passed = [node.name for node in module.graph.nodes if node.target in (_returned, operator.getitem)]
+    grads = [recorder.values[name].grad for name in ["x", *passed]]
+    for grad, cotangent in zip(grads, cotangents, strict=True):
+        assert torch.equal(grad, torch.full_like(x, cotangent))
+
+
 class GainlessPreNormBlock(nn.Module):
     def __init__(self, width):
         super().__init__()
@@ -1674,3 +1722,40 @@ def test_a_gainless_pre_norm_stack_conforms_along_depth():
     norms = {op.output.name for op in traced.graph.ops if op.kind == "norm"}
     assert [c for c in checks["depth"] if c.quantity == "delta" and c.name in norms]
     assert off(checks["depth"], MODULE_SIZES) == []
+
+
+class FrozenEmbeddingPreNormStack(PreNormStack):
+    def __init__(self, width, depth):
+        super().__init__(width, depth)
+        self.embed = nn.Embedding(32, width).requires_grad_(False)
+        self.head = nn.Linear(width, 8, bias=False)
+
+    def forward(self, ids):
+        return self.head(super().forward(self.embed(ids)))
+
+
+def test_a_frozen_stream_start_is_its_one_block_rows_exact_zero_and_deeper_rows_pool_the_moved_blocks():
+    """`test_conformance`'s frozen stream input, on a module: the stream row pools every block's input, so at one block
+    it is the literal start alone, exactly zero as onset predicts, and its delta row is left unchecked with why; deeper
+    builds pool the later blocks' moved inputs, and every expected row is measured."""
+    example = lambda model: (torch.randint(0, 32, (4, 6)),)  # noqa: E731
+    traced = trace(FrozenEmbeddingPreNormStack, example, None, {"ids": "BT"},
+                   axes={"width": (16, 32), "depth": (1, 2)})
+    derivation = derive_for(traced.graph, ADAM)
+    rules, stream = parameterize(derivation, ADAM), stack_stream("blocks")
+    assert _structural_zeros(derivation.graph)("delta", stream)
+
+    def run(ratios):
+        return _module_measure(FrozenEmbeddingPreNormStack, example, traced, derivation, rules, ADAM, "depth", ratios,
+                               base_lr=1e-3, base_eps=BASE_EPS, base_betas=DEFAULT_BETAS, seeds=1, steps=1,
+                               device="cpu", stack_sizes={"depth": 1})
+
+    data, executed, unchecked, _ = run((1, 2, 4))
+    assert all(("delta", stream) not in by_key for by_key in data.values())
+    assert "literal start alone" in unchecked["delta", stream]
+    checks = _checks(derivation.graph, derivation, rules, "depth", (1, 2, 4), data, GradientScale.INIT, executed,
+                     step=1)
+    assert expected_quantities(derivation.graph) <= measured(checks)
+    assert {("forward", stream), ("grad", stream)} <= measured(checks) & executed.varying     # pooled
+    deeper = run((2, 4, 8))[0]
+    assert all(by_key["delta", stream][0] > 0 for by_key in deeper.values())
