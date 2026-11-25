@@ -39,6 +39,22 @@ def constants(base: dict) -> dict:
             "eps": base["eps"]}
 
 
+def coincidences(ids_step, y_step, ids_held, y_held, k: int) -> dict:
+    """Per held position the counts of: its input id among the step inputs (n_in); with its own target (real text),
+    its target among the step targets (n_tgt), its target among the step inputs (n_ti), its input among the step
+    targets (n_it) and its (input, target) bigram among the step positions' (n_bg)."""
+    i_s, t_s, i_h = ids_step.reshape(-1), y_step.reshape(-1), ids_held.reshape(-1)
+    of_in, of_t = torch.bincount(i_s, minlength=k), torch.bincount(t_s, minlength=k)
+    out = {"n_in": of_in[i_h]}
+    if y_held is not None:
+        t_h = y_held.reshape(-1)
+        pairs, n = torch.unique(i_s * k + t_s, return_counts=True)
+        key = i_h * k + t_h
+        pos = torch.searchsorted(pairs, key).clamp_max(len(pairs) - 1)
+        out.update(n_tgt=of_t[t_h], n_ti=of_in[t_h], n_it=of_t[i_h], n_bg=torch.where(pairs[pos] == key, n[pos], 0))
+    return out
+
+
 def evaluate(ids_step, y_step, ids_held, law, recursion, const, gen, norm_samples=4000, y_held=None):
     """Per held token: a_out, b_out, a_norm, b_norm_coh, b_perp; and diagnostics."""
     k = len(law)
@@ -54,9 +70,10 @@ def evaluate(ids_step, y_step, ids_held, law, recursion, const, gen, norm_sample
                                         const["lam_decay"], const["eps"], kt_aa, norm_samples, gen, held)
     info.update(out=d_o, norm=d_n, total_s=time.time() - t0,
                 maxrss_mb=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024)
-    count = torch.bincount(ids_step.reshape(-1), minlength=k)[ids_held.reshape(-1)]
     pos = torch.arange(ids_held.shape[1]).repeat(ids_held.shape[0])
-    return {"a_out": a_o, "b_out": b_o, "a_norm": a_n, "b_norm_coh": b_c, "b_perp": b_p, "count": count,
+    strata = coincidences(ids_step, y_step, ids_held, y_held, k)
+    count = strata.pop("n_in")
+    return {**strata, "a_out": a_o, "b_out": b_o, "a_norm": a_n, "b_norm_coh": b_c, "b_perp": b_p, "count": count,
             "pos": pos}, info
 
 
@@ -95,9 +112,9 @@ def main():
             ids_step, y_step, ids_held = draw(a.rows), draw(a.rows), draw(a.held)
         res, info = evaluate(ids_step, y_step, ids_held, law, recursion, const,
                              gen if a.rep == 0 else torch.Generator().manual_seed(10 ** 6 * a.rep + seed), y_held=y_held)
-        np.savez(out / f"batch_{seed}.npz", **{k: v.numpy() for k, v in res.items()})
+        np.savez(out / f"batch_{seed}.npz", perp_fixed=np.array(1), **{k: v.numpy() for k, v in res.items()})
         (out / f"batch_{seed}.json").write_text(json.dumps(info, indent=1))
-        m = {k: float(v.double().mean()) for k, v in res.items() if k not in ("count", "pos")}
+        m = {k: float(v.double().mean()) for k, v in res.items() if k not in ("count", "pos") and not k.startswith("n_")}
         print(f"seed {seed}: " + " ".join(f"{k} {v:.6g}" for k, v in m.items()) + f"  ({info['total_s']:.0f} s)",
               flush=True)
 
