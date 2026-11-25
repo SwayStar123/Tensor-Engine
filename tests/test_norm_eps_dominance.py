@@ -14,7 +14,7 @@ from tensor_engine import ADAM, LION, SGD, derive, derive_for, parameterize, rol
 from tensor_engine.assumptions import CHECKS, FLOOR_SIDES, Rung, floor_attained
 from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.exponents import ONE, Mono
-from tensor_engine.frontend import trace
+from tensor_engine.frontend import canonical_graph, trace
 from tensor_engine.graph import Graph
 from tensor_engine.model_zoo.models import deep_transformer
 from tensor_engine.primitives import PRIMITIVES, depth_read, of
@@ -405,7 +405,7 @@ def test_the_recorded_stream_is_each_blocks_input(depth):
     build, example, traced, _ = _pre_norm_stack("rms_small_multiplier")
     model = build(32, depth)
     inputs = example(model)
-    recorder = _ModuleRecorder(model, inputs, traced.stack_outside)
+    recorder = _ModuleRecorder(canonical_graph(model, inputs)[0], traced)
     recorder.run(*inputs)
     entering = []
     for block in model.blocks:
@@ -1679,7 +1679,7 @@ def test_disjoint_upstream_intervals_leave_no_supported_region():
     assert _inside(1.0, None, "above") is None
 
 
-# ----- O22: base values through streams and centred writes -----
+# ----- O24: base values through streams and centred writes -----
 
 def _centred_stream(write_source: str) -> Graph:
     """tokens -> embed (fresh) -> a stream whose block writes ``write_source``: "fresh" W(gelu(s)), "zero" a

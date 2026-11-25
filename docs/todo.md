@@ -95,16 +95,44 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   as tests, and the release checklist. Owner actions: licence, PyPI, the public push. → `cloud_leads/135.md`
 - **R5 The review queue.** Open: #189 → #201 → #208 (fixing), #238 (merging master), #233 + exact κ (final merge),
   #241 (after #233), share-bound / #226, #161, #166, #180, #182, #198, #199, #202, #203, #204, #209, #232, #235.
+- **R6 Finite-width sign crossover (P300), open after the engine side.** Declared P_eff, `finite_width.declare` /
+  `report` done (findings 2026-11-23). Open:
+  - Validate / release checks compare change rows with the finite law through `finite_width.declare`.
+  - A joint input / cotangent law past a token-mixing op (`wo`, deeper blocks: crossover undetermined now; the
+    collision count applies only where the read's input is an odd position-wise map of one token lookup), and a joint
+    update law for tied / shared parameters: the theory init kernels read deeper blocks 1.1-1.7x, `wo` 1.3-1.5x, the
+    head 2.3x too high (findings 2026-11-23).
+    Causes: `attend`, `mul` and `rope` drop `Uses.spread_within/across`, so the shared-direction share decays with
+    depth; key / value cotangent kernels through attention are not derived; `Coherence.sign_action` carries the logit
+    Jacobian mixing and the finite-n term, so it is not the own-output 1/P_eff.
+  - `step_constants` refuses the dense release model: `Expand.first_step` gates GQA's fixed-ratio kv-head repeat
+    conservatively (`GatedStatistic` at blocks.0.mlp_norm) although the head count grows.
+  - Measured P_eff drifts with width at small token counts and for `wo` (GQA) and `w2`: one population P_eff per read
+    cannot carry it.
+  - The damping u derived from the rule's eps (declared now; damped Adam has no default).
+  - The Identity / SGD meeting, after P300 items 1-2.
+  - The demo registers its drift.
+  - A tighter collision bracket for heavily skewed laws at large T.
+  - The collision law's same-target remainder beyond the shared target mean (findings 2026-11-24): ~5% at 256
+    sequences, larger below ~16.
 - **Opportunities (owner, 2026-11-15): refusals, caps and stated limits are research targets, not endpoints.**
   Re-scan with the `find-opportunities` skill. Each item is owned by a lead; drop it only when done.
   - **O0 Arm (d) κ precision.** (a) exact a_h by a deterministic kernel recursion (`cl-kappa-exact-a`); (b) shared
     random draws across architectures, control variates, Rao–Blackwellised elementwise parts, per-row handling of the
     delta rule's ε-dominated position-0 rows (`cl-kappa-variance`); (c) b_h's recursion (P77, gpt-6-pro).
+  - **Certified κ for arm (d)** (future work; arm (d) runs on estimated κ, owner 2026-11-24). Needs a derived
+    width-limit remainder bound in place of `KAPPA_PARTICLE_BIAS`'s comparison (P410 §6.4), the sampling interval of
+    #430, an operating point past the hybrids' gate saturation (1 sequence at V = 64, P411), freed stencil values and a fast
+    `ShortConv.limit`.
   - **O1 Under-statement fuzzer** (built). Open: route findings 2026-11-16 (1)–(5); `contract_of_copies`' and
     `first_matching_axis`' triggers never arose; the shrink predicate is the screen; SGD uncalibrated, depth and more
-    arch seeds not hunted; no null on random graphs; the under band 0.24 was set by `depth_push` / `depth_stack`
-    (excess along depth under the old mixture-unit rule): recalibrate under the state reading. Engine defects hit: `validate._checks` crashes on a dead parameter; a
-    fixed-position `contract` into a `residual` crashes the executor; a live broadcast bias refuses (ops seed 55).
+    arch seeds not hunted; no null on random graphs; the top-k softmax's n^-1/2 logit term (a derived
+    -0.12 slope bias, findings 2026-11-24) has no crossover, so the held-out over rate sits at its ceiling (2 of 20).
+    Next: a two-term claim for the route's selected weights (1/N and the order statistic times the logit scale), its
+    Lean identity, rulelang and goldens, so the gates read its range. Muon's router change sits ~0.12 below its
+    derived range: a positions crossover for Muon's tested-use action (findings 2026-11-24). Engine defects hit:
+    `validate._checks` crashes on a dead parameter; a fixed-position `contract` into a `residual` crashes the executor;
+    a live broadcast bias refuses (ops seed 55).
   - **O2 Derive, don't refuse.** mHC sigmoid-gated norm statistics (quadrature over the gate law); attention gating
     (the TP route); MoE at depth 4 (the share iteration's jump at its envelope limit, bounded on #251; the cap
     guards non-termination until O14); coupled atlases past `PARAMETRIC_REGION_BUDGET` (14 on master); the TP
@@ -131,7 +159,24 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     check in `residual` / `hyper_residual` (mHC-gated lead); an executed check isolating the push's summed per-step
     change; AbsInt `depth_read_state`; why the derived gauge degenerates the
     AttnRes norms after the reads (the stream gauge could move the branch's L^-1 onto the start); the early blocks'
-    forward under a read whose scale the loss sees (`EARLY_READS`).
+    forward under a read whose scale the loss sees (`EARLY_READS`); behind a norm `logit_read` (the forward dual of
+    the query's gradient) still reads the state, a bound where the gradient reads the writes' sum; a query's exactly
+    zero first-step gradient under zero-initialised last maps is not in `DepthRead.backward_zero`; the early blocks'
+    queries are read at the representative's writes, up to (L / l)^1/2 over (findings 2026-11-23); the keys' mean
+    term of a read at the state is a bound (state × n^1/2, over where the start dominates: exact needs the writes'
+    sum as the rule's own variable) and its crossover's constant behind a norm (2) is read at 1; the fuzz gate
+    leaves every documented deviation out whole: judge one with a derived offset around engine + offset at the run's
+    ratios (the cases' deviations built for given ratios), which needs the AttnRes attention reads' consumer gradients
+    derived first (an attention branch's backward gain and its positions' dependent gradients: `query_moments` reads
+    the forward gain, up to 3x low at block 0; `read_out` at width 32, 64 -> 128 blocks, sits 0.14 above, the keys'
+    moment exact there); executed and open (findings 2026-11-23): a query of a read the loss sees is measured at the earliest block (flat) but derived at the representative's n; under Muon
+    block 0's read changes drift above L^-1 with depth (-0.55 by 64 blocks); random queries' forward reads
+    measure L^-1/2 for L^-1 across the graph; depth-tied writes' queries are bounded, not exact (the rule cannot
+    see the stream's tying).
+    - ρ = 0 end (findings 2026-11-21): referee items 2, 3, 6 of `HARD_rho_dynamics` (state what the ρ = 0 assertion
+      contradicts under a scale-invariant step, record it in `tests/references.py`, the `DEPTH_COHERENCE` clause).
+  - **O7c Lookup rows' crossover.** `linear_lookup_rows` (share against the one-use floor) has no base count, so a
+    token table's executed gradient row is undetermined: needs the share's base and the uses per example at the base.
   - **O8 Unowned soundness backlog.** Unattributed failed requirements.
   - **O9 The routed product's correlation.** ρ is derived in three regimes at P = 1 (findings 2026-11-16; no rule
     reads it). Open:
@@ -199,12 +244,16 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     y = s (Σ_i w_i) x, E y² = s² E[(Σ w)²] E x² (w reads x through a fresh map), but the reads after a
     `hyper_residual` see x 1 + post ⊗ F and the indexer's head sums relu of a shared key: a copy rule alone unblocks
     nothing. Route: carry `along.Along` through `predict`, as `mix.mixed_stream` does for first steps.
-  - **O21 Floored divisors past their crossover (CTO, 2026-11-24).** The rule reads the branch its base moment
+  - **O21 The replica's lr misses along width (findings 2026-11-23).** The decoder router's use changes like
+    n^(-0.43 ± 0.02) against 0 (8 seeds, widths 64 .. 256); the derived sign-coherence crossover gives -0.30. The seven
+    mHC alpha uses change like n^-0.40 .. n^-0.51 against 0: a small alpha_0 is a hypothesis, the amplitudes and the
+    crossover's place are not derived. All eight cells are listed misses (`tests/known_misses.py`).
+  - **O23 Floored divisors past their crossover (CTO, 2026-11-24).** The rule reads the branch its base moment
     selects; past its crossover coefficients are undetermined (`Rule.past_crossover`, the limit a diagnostic). The
     limit row in the LP moved the moment its branch was chosen from (`readout_into_stack` diverged). Next:
     self-consistent piecewise selection (solve per branch with its condition as a constraint, keep the consistent
     solution), then the eps-dominated Lean theorems for the norm's forward, change, backward and gain gradient.
-  - **O22 A floored norm's lower-side base value (CTO, 2026-11-24/25).** Done: base values through copies, regroups,
+  - **O24 A floored norm's lower-side base value (CTO, 2026-11-24/25).** Done: base values through copies, regroups,
     streams and sums with a centred write (`centred_write`: zero, or odd in a fresh untied draw; `keeps_stream_moment`),
     and a LayerNorm's centred moment over centred uncorrelated entries (E var = (1 - 1/n) E m); the stack-audit and
     HDiT norms' locations are derived. Open: (a) the mHC stream (`hyper_residual` has no `keeps_stream_moment`; with
@@ -221,6 +270,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Now: the library path and the release
 
+- **Checker follow-ups (findings 2026-11-24).** hyper_residual's depth `grad` rows (−1.71 to −1.73) still pool block
+  0, a tensor null no derivation gives. A varying-copy row's mean-square reading runs above its level: 1.05-1.4x at
+  0.001 on the few-entry law, 1.65x (1.9x at 1.25e-4) under a shared seed scale of log-sd 1 at 48 seeds; measure that
+  spread on the depth rows. `seeds_needed` holds Kish's share fixed in n, though it falls with n under a seed scale.
 - **Totality classifier, latent holes (#243 review; no shipped claim hits them).** An alias in an equation's codomain
   is not unfolded; `indexBinder` runs before the proof-carrying tests (a function into `Fin m` skips them); library
   classes such as `[Unique (Fin n)]` read as domains; an unused compound binder (`Fin n × ℝ`) is not an index.
@@ -304,14 +357,16 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   values' maps −0.47 at B T = 4096). Derive the offset from the derivation (the per-loss-position gradient's common
   part and P_eff) and gate every case by it.
 - **Theory-fuzzer follow-ups.** → `research/theory_fuzzer.md` "Open after task 77"; then validator V2 (V3, V5 fixed
-  and V4 open in task 81) and fuzzer calibration (two-sided 0.18 from master's calibration; on v43 the bands
-  re-select at 0.49 and over 0.54: find the run that moved, findings 2026-11-22).
+  and V4 open in task 81). Fuzzer calibration: at 36fae2e the bands re-select as stored on the gate's own code
+  (0.16; the 0.49 / 0.54 of findings 2026-11-22 do not reproduce); with crossover ranges and null runs, (0.09, 0.09)
+  and 0.14 (findings 2026-11-24).
   - the fuzzer skips exp's sub-Gaussian branch (a tanh precedes every on-range activation) until the gate reads its
     crossover.
-  - candidate: seed 30 after task 80's registry change (sin and gelu blocks, a probe on the detached trunk), delta
-    `W_probe_out` −0.33 ± 0.09 vs 0 under Adam / width (band 0.18); not shrunk.
 - **P0.10.3 Frontend reach.** The largest gap between "any architecture" and what traces today.
   → `research/library.md` "Reach roadmap" and "P0.10.3"
+  - the metamorphic suite's open pairs (`tests/metamorphic_known.json`; findings 2026-11-23 "Metamorphic
+    rewrites"): ops on the stream and between blocks, interleaved feature stacks, LayerNorm-form bias init,
+    width + fixed fused rows, a concat slice straddling its parts;
   - data masks (runtime padding, packed documents): needs a visible-count law stated as an input;
   - MoE as libraries write it (grouped_mm, per-expert biases, capacity, stacked expert weights);
   - norms over batch / group axes (BatchNorm / GroupNorm init, first step, TP limit, unit-scaling constants);
@@ -327,13 +382,20 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     `validate` measures all its entries (measure the route's selected entries, or keep the row one-sided); the
     bound is unattained at isotropic init for P > min(fan_in, N) (no `NotMaximal` raised: record it from the rank
     reading); the grown backward (`per-block grown action`) keeps the spread reading.
+  - Coverage (`coverage`, `validate.verify`, findings 2026-11-23), open: post-norm depth rules (P420 B1: #421); a
+    trained-regime check (every cell is an init or first-step observation); known misses: vitmoe's own steps along
+    depth (lead c412647d; a reconstruction conforms), the replica's width misses (O21); the GQA score change's
+    small-width miss (zoo Llama); isolate the quantities left consistent (a masked init's effect on
+    its use, eps against the statistic it is added to, decay at its equilibrium radius); a zero-init class's decay (a
+    second-step check); `verify` does not run the `UserModule` assumption checks; refused: a declared SOAP spread,
+    nGPT's plain-torch trace.
 - **P0.10 Library open ends** (10.1 graph equals model, 10.6–10.10, the intro's KeyError and constant-init refusals;
   architecture lint, index-level liveness, gauge directions, Modula follow-ups).
   → `research/library.md`
   - Unit execution on the traced path (findings 2026-11-20), open: `GraphModel`'s `unit` flag is still separate from its
-    rules' gauge (read it from `Rule.unit`); `module_conformance` passes no `seq_len`, so it refuses a unit gauge's rules;
-    whether unit scaling should render eps per group (P152's factor E) is an experiment, not a rule yet; Llama's
-    unit constants need init statistics for RoPE's fixed tables (`scale` refuses them).
+    rules' gauge (read it from `Rule.unit`); whether unit scaling should render eps per group (P152's factor E) is an
+    experiment, not a rule yet; Llama's unit constants need init statistics for RoPE's fixed tables (`scale` refuses
+    them).
 - **Pooled first steps (task 134).** Carry `function_space` templates across position extents. Extend the joint Gram
   law to other input and cotangent laws, bound the independent-reading errors and resolve `expected_l1`'s one-use kurtosis.
 - **Attention query Gram.** Bound the random-score and readout-cotangent errors.
@@ -441,11 +503,19 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - γ ≈ 0.33 vs the weak-force ½ (task 93): neither p23 explanation excluded; needs noise-free q and ~40 seeds: P1.7;
   - a moving-parameter weak limit for concrete chains (p9 / p15's local-to-global lemma needs derived defects): P0.11;
   - the critical batch from the per-state invariants (p11).
+  - `dominant eps` is stated, not checked: a corner check (as two-moment dominance) needs eps / sigma at the base
+    and a stated dominance margin (findings 2026-11-23).
 - **gpt-6-pro.** Prompts only from the fuzzer's Q1 / Q2 and task 72's remaining AbsInt obligations, one lemma per
   message, dependency-ordered, prior results as givens.
 
 ## Next: engine theory and correctness
 
+- **Decay readings (2026-11-24, `decay_reading`).** An undeclared run keeps the horizon reading with `decay horizon`
+  stated (owner decision). Open: the fixed-point arm's loss optimum on a coherent task and c = 40 at enough steps; a
+  decay run beside batch / duration schedules (refused: the schedules hold lr wd steps, not (1 - lr wd)^steps); step
+  shares for unled forwards (nGPT's lerp steps) and unequal tied uses (refused); the post-norm radius rows with a loss
+  floor; MoE W_down's step share along granularity (measured slope -0.10 against derived -1/2: a listed known miss).
+  MSSP, Bordelon, AdamW-wd, HyperP and Kosson decay records need anchored excerpts in their paper notes first.
 - **Vehicles lost with the broadcast-stack over-read (2026-11-19).** Read on the stacked rows, MoE expert inputs are
   no contractions, and no graph tried (fixed or growing top-k, experts narrowing as granularity^-1 or ^-2, 1-3 blocks,
   shared experts, sliced inputs) gives two solver paths a case: `solve.under_read`'s BOUNDED pin (with its negative
@@ -655,6 +725,20 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     projection's gap-0 slices miss the base rule by ~0.1 along depth; `validate` cannot measure an embedding under
     Balanced. SOAP (eigenbasis rotation) and HyperP (tangent projection) couple rows: no share. V4.1's own step on
     the projection is `UnitRMS`, which declares none: forward the inner's `row_blocks` for `scalar_multiple` wrappers.
+  - the mixing's own gradient (findings 2026-11-24) is bounded, not derived. Its value in consensus: max(the
+    source-centred part, `copy_backward`'s; the write's gradient times the write, summed over this and the later
+    blocks: orthogonal at init, L^-1/2, coherent in training, L^0), L^-1 in the last blocks before the stream's end
+    (a later stack's mixing, not degree 0, keeps the sum running: V4.1's last encoder block reads L^-1/2).
+    Missing: a claim for <M, dM> = <X', g'> − c · dc with its Lean proof; the degree-0 premise read off every later
+    reader's `Primitive.rescaling` (a finite-eps norm is degree 0 only approximately); the later stacks' writes in
+    the sum; the cotangent's consensus; a last-block reading (the typical layer has none); an executed gate (middle
+    and last block, L^0 and L^-1 as detectors, depths past 2..8). The mark is `upper` where the reading is the full
+    count's Cauchy-Schwarz bound (depth; every axis in the training reading), two-sided under
+    `COEFFICIENT_GRADIENT_INDEPENDENCE` along the feature count's axes at init (`bounds._independence_reading`: no
+    bound covers aligned features there). Still bounded without evidence: the training reading, a fixed-depth stack
+    on streams apart. The solve's weak sets stay per edge. `_independence_reading` reads only a reader's counted
+    claims: a reader also unattained otherwise (a zero-at-init weight, a coherent copy sum) would read two-sided;
+    a weak parameter (`unattained_grads[0]`) stays upper on every axis.
   - stream least fixed points (task 98; gradients too since 2026-11-19, `fixpoint` rule and Bekić in Lean): a jump
     (DeepSeek-V4.1's mHC gain (n/L)^(1/2) under a cap) has no scale and no least scale bound; its exact form is a
     value per relatively open cell of the ray cone, which every downstream rule and LP would have to carry (findings
@@ -779,6 +863,11 @@ Detail: `formalization.md` "Open work by todo item", one heading per number.
   cloud workers can't validate it; consider tolerance-based comparison for float rows.
 
 ## Open questions (not tasks yet)
+
+Decay coherence (2026-11-24): derive whether a group's learned part is a coherent mean step over 1 / (lr wd) steps
+(K_a, `step_correlation`), to replace the user's `DecayRun.coherent`. `depth_law.RunCoherence` cannot supply it: its
+rho_T is the writes' coherence across blocks at the tuning horizon, asserted (`RUN_DEPTH_COHERENCE`), not a weight's
+coherence over its own decay memory.
 
 Grown-map near identity (findings 2026-11-10): Bai–Yin / sign-operator asymptotics, init factors and the sandwiched
 gate term on one event over depths. Matrix optimizers

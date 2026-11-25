@@ -412,9 +412,11 @@ def _sweep(graph: Graph, optimizer, sites=()) -> tuple[list, list[Form], dict[st
 def _projected(graph: Graph, names: list, constraints: list[Form], ignored: Iterable[str]) -> tuple[list, set[str]]:
     """The reduced basis of the constraints' kernel with the parameters the loss ignores at every value
     (`onset.invariant_params` finite and exact, and ``ignored``) projected out (any value of theirs keeps a direction
-    exact), and those parameters."""
-    basis = kernel([[form.get(p, Fraction(0)) for p in names] for form in constraints if form], len(names))
+    exact), and those parameters. A constraint on them alone is dropped: an ignored parameter's pin (it is untrained) would pin
+    what it is tied to."""
     projected_out = set(ignored) | invariant_params(graph, finite=True, exact=True)
+    basis = kernel([[form.get(p, Fraction(0)) for p in names] for form in constraints
+                    if form and not set(form) <= projected_out], len(names))
     reduced, pivots = rref([[0 if p in projected_out else x for p, x in zip(names, v)] for v in basis], len(names))
     return reduced[:len(pivots)], projected_out
 

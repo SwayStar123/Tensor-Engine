@@ -1558,7 +1558,7 @@ def test_the_trainer_waits_as_long_as_the_probe_for_the_slowest_rank_to_trace(mo
 
 def test_deepseek_refuses_its_width_targets_until_its_mhc_stream_moment_is_derived(tmp_path):
     """DeepSeek-V4.1's kv, c and global kv norms read the mHC stream, whose base value needs the hyper-residual
-    updates' moments (`keeps_stream_moment`, todo O22): their eps-free ends are underived, so a width target past the
+    updates' moments (`keeps_stream_moment`, todo O24): their eps-free ends are underived, so a width target past the
     base build refuses rather than apply a coefficient whose branch is not established there."""
     cfg, _ = _tiny_config(tmp_path, "deepseek-refusal", "deepseek", width=128)
     _, _, rules = arms.engine(cfg)

@@ -254,7 +254,7 @@ def test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers(kind,
     assert ("embed.weight" in weak) == (not enough)
     assert (norm.inputs[0] in tensors) == (not enough)
     assert "head.weight" not in weak and norm.output not in tensors
-    bounds = _gradients(d)
+    bounds = _gradients(d, "width")
     for key in (("param", "embed.weight"), ("grad", norm.inputs[0].name)):
         if enough:
             assert key not in bounds
@@ -271,7 +271,7 @@ def test_an_independent_attained_path_keeps_the_upstream_update_attained(kind, e
     d = derive_for(graph, ADAM)
     assert norm_backward_status(graph, d.assumptions) == "upper_only"
     assert "embed.weight" not in unattained_gradients(graph, d.assumptions, set())[0]
-    assert ("param", "embed.weight") not in _gradients(d)
+    assert ("param", "embed.weight") not in _gradients(d, "width")
     assert d.attained_own["embed.weight"] is not None
 
 

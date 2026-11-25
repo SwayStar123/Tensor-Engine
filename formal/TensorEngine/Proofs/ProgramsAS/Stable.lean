@@ -8,10 +8,11 @@
    (`avg_diff_sq_le`). The proof is written once for inputs and moments that also read width-dependent scalars
    c n → c₀ (`scalar_close_I`, `scalar_master_I`: (scalars, moments) is one coefficient vector, `joinS`); without
    scalars it gives `frozen_close_I` and `netsorGenM_master_stable_I`. The claims are `netsor_moment_master_stable_as`
-   and `netsor_initial_scalars`. -/
-import TensorEngine.Proofs.ProgramsAS.Cor
+   (`StableCor`) and `netsor_initial_scalars` (`Scalar`). -/
+import Mathlib.Probability.ProductMeasure
 import TensorEngine.Proofs.Programs.Rate.Frozen
 import TensorEngine.Proofs.Programs.Rate.Stab
+import TensorEngine.Proofs.ProgramsAS.ScalarDefs
 import TensorEngine.Proofs.ProgramsAS.StableCalc
 
 open MeasureTheory Filter Topology
@@ -355,14 +356,5 @@ theorem netsorGenM_master_stable_I :
     tendsto_const_nhds (fun k hk => stableLipAt_noScalar (hφS k hk)) fun b hb => stableLipAt_noScalar (hψS b hb)
 
 end Frozen
-
-
-/-- **NETSOR⊤+ with Lipschitz-stable nonlinearities, no rank hypothesis, almost surely at rate n⁻².** -/
-theorem netsor_moment_master_stable_as : TensorEngine.netsor_moment_master_stable_as_identity := by
-  intro M mat tr σ φ ψ K hφ hψ
-  obtain ⟨h1, h2⟩ := netsorGenM_master_stable_I mat tr σ rateIdeal_invSqRate hφ hψ
-  exact ⟨⟨fun f L hf ε hε => h1 f L hf ε hε, fun b hb ε hε => h2 b hb ε hε⟩, fun P W hW hlaw =>
-    ⟨fun f L hf => ae_tendsto_of_invSq (μ := fun n => matsLaw M n) (h1 f L hf) P W hW hlaw,
-      ae_all_tendsto_of_invSq (K := K) (μ := fun n => matsLaw M n) h2 P W hW hlaw⟩⟩
 
 end TensorEngine.ProgramsAS

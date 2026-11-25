@@ -210,6 +210,7 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
              base_eps: float | None = None,
              factors: Mapping[str, Mono | Envelope] | None = None, base_weight_decay: float | None = None,
              *, base_betas: tuple[float, float], numeric_scales: Mapping[tuple[str, str], tuple[Mono, str]],
+             base_steps: float | None = None,
              init_law: InitLaw | str = InitLaw.GAUSSIAN,
              premises: Mapping[str, tuple[Stated, ...]], derivation=None, seq_len: int | None = None) -> Generated:
     """Render a traced model's initialization, multipliers, numeric constants, and optimizer groups at one shape.
@@ -262,7 +263,8 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
 
     groups = [{k: v for k, v in group.items() if k != "params"}
               for group in traced.param_groups(model, rules, scale, base_lr, base_eps,
-                                               base_weight_decay=base_weight_decay, base_betas=base_betas)]
+                                               base_weight_decay=base_weight_decay, base_betas=base_betas,
+                                               base_steps=base_steps)]
 
     note = f"scale {dict(scale)}"
     owners, trainable = {}, {}      # coefficient owner by torch parameter, marker or free module name

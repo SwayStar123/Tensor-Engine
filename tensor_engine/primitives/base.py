@@ -386,6 +386,19 @@ class DepthShare:
     change_reading: str             # the bound the change sum is
 
 
+@dataclass(frozen=True)
+class DepthScales:
+    """The scales `Primitive.depth_share` reads, where no derivation holds them yet (`solve.read_states`); a
+    `Derivation` carries the same fields."""
+    assumptions: object
+    forward: dict
+    delta: dict
+    params: dict
+    factors: dict
+    write_means: dict
+    buffered_means: dict
+
+
 class _DepthReading:
     """A partial rule context for `Primitive.depth_rules`: the shared channel, assumptions and factor (the rest raises)."""
 
@@ -512,6 +525,13 @@ class Primitive:
     def certificates(self, op: Op) -> dict:
         """The readings of `stated` a fact of `measurable` discharges at this use: reading -> query(facts, op)."""
         return {}
+
+    def state_projection(self, op: Op, i: int) -> tuple[tuple[int, ...], Stated] | None:
+        """Where its output is the direction of the state of the history stream at input ``i`` (a re-weighting of its
+        entries) and the loss ignores that output's scale, its own parameter's gradient is orthogonal to the state: the
+        inputs whose sources that projection removes, read at the stream's writes' depth sum (`solve.state_reads`),
+        and what this rests on. None: its output is not the state's direction."""
+        return None
 
     def base_counts(self, op: Op, graph) -> tuple:
         """The counts its rules pass to claims (`crossover.BaseCount`), with their values at the trace's base build
@@ -1355,15 +1375,14 @@ def undeclared(kind: str, sums: str):
     raise UndeclaredSums(f"{kind}: accumulation of {sums} is not declared")
 
 
-def weight_gradient(op: Op, d: Derivation, effective: Mono, share: Mono = ONE, within: Mono = ONE,
+def weight_gradient(op: Op, d: Derivation, effective: Mono, share: Mono = ONE,
                     spans: Mono | None = None) -> Accumulation:
     """A weight gradient's sum over its hard per-step count, the batch times `sequence_uses`, times ``share`` (<= 1:
     the fraction of those terms one entry's gradient reads nonzero; the others add exact zeros) and a routed use's own
-    k / N (``support_over``), times ``within`` terms per use (e.g. the sources a query reads; a use's terms aligned in
-    training). P_eff (``effective`` <= uses) sets only its coherence: independent over batch x P_eff in training (over
-    all the terms when there are fewer), over every term at init (claims.EQUICORRELATED_SUM). ``spans``, where the
-    primitive's rule gives it: the hard uses the parameter multiplies at once (a gain's statistic slots), which the hard
-    count, not the nonzero share, must cover."""
+    k / N (``support_over``). P_eff (``effective`` <= uses) sets only its coherence: independent over batch x P_eff in
+    training (over all the terms when there are fewer), over every term at init (claims.EQUICORRELATED_SUM). ``spans``,
+    where the primitive's rule gives it: the hard uses the parameter multiplies at once (a gain's statistic slots),
+    which the hard count, not the nonzero share, must cover."""
     uses = op.attrs.get("uses", ONE)
     if not effective.le(uses):
         raise ValueError(f"{op.output.name}: P_eff {effective} exceeds the hard use count {uses}; declare the graph's "
@@ -1377,7 +1396,7 @@ def weight_gradient(op: Op, d: Derivation, effective: Mono, share: Mono = ONE, w
     if spans is not None and not spans.le(batch + sequence_uses(op)):
         raise ValueError(f"{op.output.name}: the weight gradient sums {batch + sequence_uses(op)} hard terms, fewer "
                          f"than the {spans} batch / position slots its statistic spans; declare the uses")
-    count, pooled = batch + sequence_uses(op) + share + within, batch + effective
+    count, pooled = batch + sequence_uses(op) + share, batch + effective
     # the fewer of the two on each ray: piecewise where they are incomparable (e.g. a lookup's growing copies and vocab)
     independent = count if d.assumptions.gradient_scale == GradientScale.INIT else mono_min([count, pooled])
     trained = independent != count

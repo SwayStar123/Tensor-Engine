@@ -396,13 +396,33 @@ def block_null(graph: Graph, zero: Iterable[str] = ()) -> frozenset[str]:
 
 def cancelled(graph: Graph, zero: Iterable[str] = ()) -> frozenset[str]:
     """Parameters whose gradient is zero by a cancellation, not a product with an exact zero: the loss's invariance,
-    at every block's copies included (`invariant_params`, `_blocks` with the parameters `zero_params` zero; a zero
-    tensor's own copies are left out, its consumers' kept: an invariance at a zero is a zero product)."""
+    at every block's copies included (`_block_invariances`)."""
+    return frozenset(p for found in _block_invariances(graph, zero) for p, null in found.null.items() if null)
+
+
+def _block_invariances(graph: Graph, zero: Iterable[str]) -> list[Invariances]:
+    """Per block of `_blocks` (the parameters `zero_params` zero), the loss's invariances at its copies (a zero tensor's
+    own copies left out, its consumers' kept: an invariance at a zero is a zero product)."""
+    zero = frozenset(zero)
+
     def compute():
         pzero = dict.fromkeys(graph.params, False) | dict.fromkeys(zero_params(graph, zero), True)
-        return frozenset().union(*(invariant_params(graph, {t: c for t, c in copies.items() if not zeros[t]}, zero)
-                                   for zeros, copies in _blocks(graph, pzero)))
-    return rule_memo.once(("cancelled", graph, frozenset(zero)), graph, compute)
+        dominated = eps_dominated(graph, zero)
+        return [invariances(graph, {t: c for t, c in copies.items() if not zeros[t]}, dominated)
+                for zeros, copies in _blocks(graph, pzero)]
+    return rule_memo.once(("block invariances", graph, zero), graph, compute)
+
+
+def null_blocks(graph: Graph, zero: Iterable[str] = ()) -> dict[tuple[str, str], tuple[bool, ...]]:
+    """Per `block_null` parameter used only in a stream's block, not depth-tied (one copy per block): whether its init
+    gradient cancels at each block's copies (`_block_invariances`), the last standing for every later block. Keyed as
+    its "param" row. In floats a rounding residue."""
+    # parameters only: a tensor's invariance at copies can zero only its gradient's tangent part (mHC's B: live)
+    found, inside = _block_invariances(graph, zero), roles.containing(graph)
+    outside = {op.param.name for op in graph.ops if op.param is not None and id(op) not in inside}
+    flags = {("param", p): tuple(f.null.get(p, False) for f in found)
+             for p in block_null(graph, zero) - outside - graph.depth_tied}
+    return {key: null for key, null in flags.items() if not all(null)}
 
 
 class Ignored(NamedTuple):
