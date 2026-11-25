@@ -570,12 +570,12 @@ python -m pytest -n 4 --dist loadfile --write-file-times \
 
 An integration train runs, on its frozen merged head, the test files the newest master dependency map selects (all
 markers; below): the commands below with `--select-from-map MAP` in place of `--write-file-times` and
-`--expect-failure`, where MAP is what `python tools/dep_map.py fetch --out MAP` gets from the R2 bucket (the module
-cache's, below). The nightly run on master runs the full suite, records the map and uploads it (below). The selection is
-everything when the map's commit is not an ancestor of the train's head within 20 first-parent commits (`MAX_BEHIND`),
-so such a train runs the full suite; a test failing at a map's commit is always selected, so a miss the stated
-assumptions let through lasts until the next map, and at most 20 master commits. The full suite runs as twelve machines
-(I = 1, ..., 12), each after `python tools/lean_cache.py build` (warm cache):
+`--expect-failure`, where MAP is what `python tools/dep_map_store.py fetch --out MAP` gets from the R2 bucket (the
+module cache's, below). The nightly run on master runs the full suite, records the map and uploads it (below). The
+selection is everything when the map's commit is not an ancestor of the train's head within 20 first-parent commits
+(`MAX_BEHIND`), so such a train runs the full suite; a test failing at a map's commit is always selected, so a miss the
+stated assumptions let through lasts until the next map, and at most 20 master commits. The full suite runs as twelve
+machines (I = 1, ..., 12), each after `python tools/lean_cache.py build` (warm cache):
 
 ```bash
 PYTHONHASHSEED=0 TE_REQUIRE_LEAN=1 python -m pytest --shard I/12 -n 4 --dist loadfile --basetemp=<dir> \
@@ -619,8 +619,8 @@ The dependency map (`tools/dep_map.py`, whose docstring has what it records, the
 
 ```bash
 PYTHONHASHSEED=0 TE_REQUIRE_LEAN=1 python tools/dep_map.py record --out MAP.json.gz -j N --workers 4   # lake on PATH
-python tools/dep_map.py upload MAP.json.gz            # nightly, on master: the R2 bucket's dep-maps/<commit>.json.gz
-python tools/dep_map.py fetch --out MAP.json.gz       # the newest stored map among HEAD's last 20 first-parent commits
+python tools/dep_map_store.py upload MAP.json.gz        # nightly, on master: the bucket's dep-maps/<commit>.json.gz
+python tools/dep_map_store.py fetch --out MAP.json.gz   # the newest stored map at most 20 first-parent commits back
 python tools/dep_map.py select MAP.json.gz --workers 4   # the files --select-from-map MAP.json.gz runs, with reasons
 ```
 

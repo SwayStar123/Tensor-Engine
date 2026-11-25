@@ -2,7 +2,6 @@
 
     python tools/dep_map.py record --out MAP.json.gz [-j N] [--part I/K]     # then: merge PART ... --out MAP
     python tools/dep_map.py select MAP [--workers N]
-    python tools/dep_map.py upload MAP | fetch --out MAP     # the R2 bucket's `dep-maps/<commit>.json.gz`
 
 `record` (clean tree; the map is keyed by HEAD; no narrowing arguments: the full suite at `--replicas full`) first
 collects every test file as a full run's worker does (`collection`) and flags the modules whose collection changes
@@ -17,7 +16,7 @@ names), asked only whether and what they are (`probed`) or listed (name digests)
 a package's at its own import is the environment's, any other on everything. The map also holds each file's exit
 status; `map_select` reads it; a MAP named *.gz is compressed. A map whose commit is not an ancestor of HEAD within
 `MAX_BEHIND` first-parent commits selects everything: a test failing at a map's commit is always selected, so a miss
-lasts until the next recording. `fetch` gets the newest stored map among those commits (`tools.lean_cache.Store`).
+lasts until the next recording. `tools/dep_map_store.py` keeps maps in the R2 bucket and fetches the newest (`newest`).
 
 Assumed: test files are order-independent at run time (a file's outcome in a full run equals its outcome alone after
 the flagged imports; e.g. a session fixture's value one file fills and another reads is not seen); a collection's side
@@ -72,7 +71,6 @@ EVERYTHING = frozenset({  # test-select: paths compared, not run
     "pytest.ini", ".pytest.ini", "pytest.toml", ".pytest.toml", "tox.ini", "setup.cfg", "tests/conftest.py",
     "tests/prebuild.py", "tests/prebuild_watchdog.py", "tests/child_process.py", "tests/disk_cache.py"})
 MAX_BEHIND = 20     # first-parent commits from a map's commit to HEAD beyond which `map_select` selects everything
-STORED = "dep-maps/"    # the bucket's maps, `<commit>.json.gz`
 MACHINERY = tuple(str(Path(module.__file__).parent) + os.sep for module in (pytest, pluggy, _pytest))
 OWN = "tools/dep_map.py"
 TEST_FILE = re.compile(r"tests/test_\w+\.py")
@@ -724,24 +722,6 @@ def newest(stored: set[str], root: Path = ROOT) -> str | None:
     return next((commit for commit in recent if commit in stored), None)
 
 
-def upload(path: str):
-    from tools.lean_cache import Store
-    found = read_map(path)
-    if found.get("part") or found.get("sample"):
-        sys.exit("dep_map upload: only a whole map")
-    Store().put(f"{STORED}{found['commit']}.json.gz", gzip.compress(json.dumps(found).encode()))
-
-
-def fetch(out: str):
-    from tools.lean_cache import Store
-    store = Store()
-    stored = {key.removeprefix(STORED).removesuffix(".json.gz") for key, *_ in store.list(STORED)}
-    if (commit := newest(stored)) is None:
-        sys.exit(f"dep_map fetch: no stored map among HEAD's last {MAX_BEHIND} first-parent commits: run everything")
-    write_map(out, json.loads(gzip.decompress(store.get(f"{STORED}{commit}.json.gz").data)))
-    print(f"the map of {commit}")
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
@@ -754,8 +734,6 @@ def main():
     selecting = commands.add_parser("select", help="the test files a change since the map's commit reaches")
     selecting.add_argument("map")
     selecting.add_argument("--workers", type=int, default=4, help="the run's xdist workers (0: serial)")
-    commands.add_parser("upload", help="store a whole map in the bucket").add_argument("map")
-    commands.add_parser("fetch", help="the newest stored map HEAD may use").add_argument("--out", required=True)
     merging = commands.add_parser("merge", help="the whole map from the parts of one recording")
     merging.add_argument("parts", nargs="+")
     merging.add_argument("--out", required=True)
@@ -771,10 +749,6 @@ def main():
         for test, reason in selected.items():
             print(f"{test}  {reason}")
         print(f"{len(selected)} of {len(test_files())} test files")
-    elif options.command == "upload":
-        upload(options.map)
-    elif options.command == "fetch":
-        fetch(options.out)
     elif options.command == "merge":
         write_map(options.out, merge([read_map(path) for path in options.parts]))
     elif options.command == "collection":
