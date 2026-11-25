@@ -28,6 +28,7 @@ import contextlib
 import functools
 import sys
 import types
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -257,20 +258,20 @@ class BranchRecorder:
             mon.register_callback(self._tool, event, None)
         mon.free_tool_id(self._tool)
 
-    def _on_branch(self, code, offset, destination):
+    def _on_branch(self, code, offset, destination) -> None:
         if self._depth:
             self._branches.add((code, offset, destination))
 
-    def _on_start(self, code, offset):
+    def _on_start(self, code, offset) -> None:
         if self._depth:
             self._entered.add((code.co_filename, code.co_qualname))
 
-    def _on_handled(self, code, offset, exception):
+    def _on_handled(self, code, offset, exception) -> None:
         if self._depth and code in self._watched:
             self._handled.add((code, offset))
 
     @contextlib.contextmanager
-    def window(self):
+    def window(self) -> Iterator[None]:
         """Branches (and entered functions) count while inside."""
         self._depth += 1
         try:
@@ -362,7 +363,7 @@ _current: BranchRecorder | None = None
 
 
 @contextlib.contextmanager
-def window():
+def window() -> Iterator[None]:
     """The branches run inside count for the active recorder (`BranchRecorder` as a context manager); nothing if none."""
     if _current is None:
         yield

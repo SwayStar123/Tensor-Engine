@@ -86,7 +86,7 @@ class Finding(Verdict):
     up_half_width: float | None = None
 
     @property
-    def candidate(self) -> bool:
+    def candidate(self) -> Fired:
         """Whether the quantity may be under-stated: it diverged, or its under side fired or is open with growth + h
         above the band at its own deciding look."""
         return self.verdict == "diverged" or (self.up is not False and self.up_deviation is not None
@@ -290,15 +290,15 @@ def above_floor(fails: Callable[[Recipe], bool], recipe: Recipe, axis: str) -> C
     their start in ``recipe``, if smaller): the shrink never leaves the sizes the band was calibrated at."""
     floor, start = calibrated_floor(axis), {d.name: d.base for d in recipe.dims}
 
-    def held(candidate: Recipe) -> bool:
+    def held(candidate: Recipe) -> Fired:
         return all(d.base >= min(floor, start[d.name]) for d in candidate.dims
                    if d.base is not None and Fraction(dict(d.axes).get(axis, 0)) > 0) and fails(candidate)
     return held
 
 
-def still_under(quantity: str, kind: str | None, step: int, optimizer: str, axis: str):
+def still_under(quantity: str, kind: str | None, step: int, optimizer: str, axis: str) -> Callable[[Recipe], bool]:
     """Whether a recipe still screens a candidate on (quantity, op kind of the tensor, step)."""
-    def fails(recipe: Recipe) -> bool:
+    def fails(recipe: Recipe) -> Fired:
         if axis not in recipe_axes(recipe):
             return False
         kinds = op_kinds(build(recipe))
@@ -458,7 +458,7 @@ def hunt(seeds, out: Path, *, generators: Sequence[str] = ("arch", "ops"),
     (each stage resumable, one JSON line per task); with ``plant`` (a `controls.CONTROLS` name) every stage runs under
     it. With ``isolate`` (the CLI's default) each task runs in a disposable process with a deadline of ``seconds``
     (`isolated`); a lost or timed-out task is recorded, not retried."""
-    def run_tasks(fn, tasks, head):
+    def run_tasks(fn, tasks, head) -> Iterator[dict]:
         return isolated(fn, tasks, head, workers, seconds) if isolate else run._map(fn, tasks, workers)
 
     out.mkdir(parents=True, exist_ok=True)

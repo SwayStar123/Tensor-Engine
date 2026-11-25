@@ -13,7 +13,7 @@ from __future__ import annotations
 import argparse
 import random
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -21,11 +21,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
 
 from tensor_engine import lineage, provenance
-from tensor_engine.checks import Fired
+from tensor_engine.checks import Fired, Record
 from tensor_engine.primitives import bias, feature_reduce, norm
 from tensor_engine.primitives.base import Primitive
 
-from .graphs import OPTIMIZERS, REFUSALS, Recipe, Writer, build, measure_kwargs
+from .graphs import OPTIMIZERS, REFUSALS, Recipe, Value, Writer, build, measure_kwargs
 
 
 @dataclass(frozen=True)
@@ -41,7 +41,7 @@ class Control:
 
 
 @contextmanager
-def _replaced(owner, attr: str, value):
+def _replaced(owner, attr: str, value) -> Iterator[None]:
     original = getattr(owner, attr)
     setattr(owner, attr, value)
     try:
@@ -56,19 +56,19 @@ def _recipe(write) -> Recipe:
     return Recipe(tuple(w.dims), tuple(w.steps), batch=4, seq_len=2)
 
 
-def _embedded(w, vocab):
+def _embedded(w, vocab) -> Value:
     return w("linear", w("input", "tokens", (vocab,), "one_hot"), w.dim("d", 8), "embed")
 
 
 # ----- a copy axis read as a CLT sum (#230, #239) --------------------------------------------------------------------
 
-def _no_copy_axes():
+def _no_copy_axes() -> AbstractContextManager:
     """Pre-#230 `Linear.lineage`: one weight applied along an axis of its input reads distinct entries along it
     (`provenance.correlated` always False)."""
     return _replaced(provenance, "correlated", lambda t, parity, shared, out: False)
 
 
-def _copy_axis(w):
+def _copy_axis(w) -> None:
     """summed[b] = sum_c W u_c, u_c = W_in embed copied along c: C W u, coherent."""
     vocab = w.dim("vocab", 16)
     a, b, c = (w.dim(n, 8, width=1) for n in "abc")
@@ -77,7 +77,7 @@ def _copy_axis(w):
     w("loss", w("linear", w("feature_reduce", rows, (c,), (b,), "summed", "sum", (2,), False), vocab, "head"))
 
 
-def _bias_lineage_reread_only(self, op, ins, sweep):
+def _bias_lineage_reread_only(self, op, ins, sweep) -> dict:
     """Pre-#239 `Bias.lineage`: a drawn bias is a source only where another read sees its entries."""
     read = Primitive.lineage(self, op, ins, sweep)
     if not bias._reread_draw(op, sweep):
@@ -85,11 +85,11 @@ def _bias_lineage_reread_only(self, op, ins, sweep):
     return lineage.merged([read, lineage.source(op.param.name, op.output.dims)])
 
 
-def _no_broadcast_bias_copies():
+def _no_broadcast_bias_copies() -> AbstractContextManager:
     return _replaced(bias.Bias, "lineage", _bias_lineage_reread_only)
 
 
-def _broadcast_bias(w):
+def _broadcast_bias(w) -> None:
     """summed[b] = sum_c (z[c, b] + B[b]) = sum_c z[c, b] + C B[b]: one random bias along c, coherent."""
     vocab, b, c = w.dim("vocab", 16), w.dim("b", 8, width=1), w.dim("c", 8, width=1)
     y = w("bias", w("linear", _embedded(w, vocab), (c, b), "W_in"), "B", dims=(b,), zero_init=False)
@@ -99,7 +99,7 @@ def _broadcast_bias(w):
 _NORM_LINEAGE = norm.Norm.lineage
 
 
-def _norm_lineage_hiding(self, op, ins, sweep):
+def _norm_lineage_hiding(self, op, ins, sweep) -> dict:
     """Pre-#239 `Norm.lineage`: a fixed-group rms norm's output reads a spread input only through its norm, which hides
     the input's repetition (faithful for spread pieces, where the bug was; rope's paired pieces are spread here too)."""
     if norm._feature_group(op) == "fixed" and op.attrs.get("norm_kind", "rms") != "layer":
@@ -107,11 +107,11 @@ def _norm_lineage_hiding(self, op, ins, sweep):
     return _NORM_LINEAGE(self, op, ins, sweep)
 
 
-def _fixed_norm_hides_copies():
+def _fixed_norm_hides_copies() -> AbstractContextManager:
     return _replaced(norm.Norm, "lineage", _norm_lineage_hiding)
 
 
-def _rotated_normed_copies(w):
+def _rotated_normed_copies(w) -> None:
     """Copies along c of a map to a fixed head h, rotated and rms-normed over h, one W along c, summed over c."""
     vocab, h, b, c = w.dim("vocab", 16), w.dim("h", 4), w.dim("b", 8, width=1), w.dim("c", 8, width=1)
     u = w("expand", w("linear", _embedded(w, vocab), h, "W_u"), (c, h), "u", new=(0,))
@@ -120,18 +120,18 @@ def _rotated_normed_copies(w):
     w("loss", w("linear", w("feature_reduce", rows, (c,), (b,), "summed", "sum", (2,), False), vocab, "head"))
 
 
-def _no_contract_copies():
+def _no_contract_copies() -> AbstractContextManager:
     """Pre-#239 `Contract.init_parity`: no source is dropped as repeated along a product's summed dim (now in
     `provenance.product_coherence`, which a mix's parity reads too)."""
     coherence = provenance.product_coherence
 
-    def blind(*args, **kwargs):
+    def blind(*args, **kwargs) -> tuple:
         with _replaced(lineage, "repeated_along", lambda *a, **k: frozenset()):
             return coherence(*args, **kwargs)
     return _replaced(provenance, "product_coherence", blind)
 
 
-def _contracted_copies(w):
+def _contracted_copies(w) -> None:
     """summed[a] = sum_c u[a] v[a] = C u[a] v[a]: u, v maps of the embedding copied along c, contracted over c."""
     vocab, a, c = w.dim("vocab", 16), w.dim("a", 8, width=1), w.dim("c", 8, width=1)
     x = _embedded(w, vocab)
@@ -141,24 +141,24 @@ def _contracted_copies(w):
 
 # ----- a summed axis read as the first axis holding its dim (465006fc2, fdad9b5d2) --------------------------------
 
-def _first_matching_axes(prim, op, i, key):
+def _first_matching_axes(prim, op, i, key) -> tuple[int, ...]:
     """Pre-465006fc2 axes of ``key``'s dims: the first axis of input ``i`` holding each dim."""
     return tuple(op.inputs[i].dims.index(dim) for dim in op.attrs[key])
 
 
-def _first_matching_grown(prim, op, i, key):
+def _first_matching_grown(prim, op, i, key) -> tuple[int, ...]:
     return tuple(k for k in _first_matching_axes(prim, op, i, key) if provenance.grows((op.inputs[i].dims[k],)))
 
 
 @contextmanager
-def _first_matching_axis():
+def _first_matching_axis() -> Iterator[None]:
     """`feature_reduce` reads its summed axes as the first axis holding each dim, not from `axis_links`."""
     with _replaced(feature_reduce, "attr_axes", _first_matching_axes), \
             _replaced(feature_reduce, "grown_attr_axes", _first_matching_grown):
         yield
 
 
-def _second_axis_copies(w):
+def _second_axis_copies(w) -> None:
     """s[i] = mean_j h[i, j], h[i, j] = (W x)_i copied along j: coherent; read along i (the first n), a CLT mean."""
     n = w.dim("n", 8, width=1)
     h = w("expand", w("linear", w("input", "x", (w.dim("in", 8, exact=True),), "dense"), n, "W"), (n, n), "h",
@@ -168,17 +168,17 @@ def _second_axis_copies(w):
 
 # ----- a data mean of a non-odd map read as a CLT sum (#242) ------------------------------------------------------
 
-def _data_means_odd(t, out):
+def _data_means_odd(t, out) -> tuple[str, list[str]]:
     """Pre-#242 `provenance.feature_mean`: a graph input's entries never share a mean."""
     read = sorted(out.lineage[t.name].keys() - out.inputs)
     return (provenance.UNDECIDED, read) if read and not provenance.zero_mean(t.name, out) else (provenance.ZERO, [])
 
 
-def _no_data_means():
+def _no_data_means() -> AbstractContextManager:
     return _replaced(provenance, "feature_mean", _data_means_odd)
 
 
-def _relu_data_mean(w):
+def _relu_data_mean(w) -> None:
     """summed[b] = mean_c relu(x[c, b]) of dense data: E relu(x), Theta(1)."""
     b, c = w.dim("b", 4), w.dim("c", 8, width=1)
     y = w("act", w("input", "x", (c, b), "dense"), "relu", "y")
@@ -377,7 +377,7 @@ CONTROLS = (
 
 # ----- detection in a planted hunt --------------------------------------------------------------------------------
 
-def detected(planted: tuple, unplanted: tuple) -> set[tuple]:
+def detected(planted: tuple, unplanted: tuple) -> Record:
     """A planted hunt's detections: its confirmed groups (`understate.confirmed` of (records, confirmations)) on seeds
     the unplanted hunt also screened, where that hunt did not confirm them."""
     from . import understate  # imported on use: understate imports this module

@@ -257,13 +257,13 @@ def test_a_mutant_is_restored_on_exit():
     assert "forward" not in vars(PRIMITIVES["act"]) and PRIMITIVES["act"].forward == before
 
 
-def test_an_error_that_is_not_the_engines_refusal_propagates():
-    m, run = mutants.Mutant("act", "forward", Fraction(1, 2)), mutants.config("mlp", "adam")
+def test_an_error_that_is_not_the_engines_refusal_propagates(monkeypatch):
+    def failing(*args, **kwargs):
+        raise RuntimeError("not a refusal")
+    monkeypatch.setattr(gate, "slopes", failing)
     with pytest.raises(RuntimeError, match="not a refusal"):
-        try:
-            raise RuntimeError("not a refusal")
-        except RuntimeError as error:
-            mutants._rejected(m, run, error)
+        mutants.recover(mutants.Mutant("act", "forward", Fraction(1, 2)), mutants.config("mlp", "adam"), CALIBRATED,
+                        frozenset())
 
 
 def test_power_counts_only_observable_mutants_and_reports_the_detection_limit():

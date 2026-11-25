@@ -13,7 +13,7 @@ from torch import nn
 
 from tensor_engine import ADAM, Mono, derive, parameterize
 from tensor_engine.errors import FrontendError
-from tensor_engine.frontend import Axis, checked_key_count, trace
+from tensor_engine.frontend import Axis, _Builder, _data_dependent_branch, checked_key_count, trace
 from tensor_engine.model_zoo.torch_models import MLP
 from tensor_engine.parameterization import UnitInit
 from tensor_engine.torch_model import GraphModel
@@ -21,7 +21,6 @@ from tests.plants import Plant
 from tests.test_codegen import FrozenHidden, MappedGain, mapped_setup
 from tests.test_embedding_max_norm import TOKENS as TABLE_TOKENS, Table, _trace as _table_trace
 from tests.test_frontend import SCENARIOS, MaybeUnused, _tabled
-from tests.test_frontend_reach import _scalar_trace
 from tests.test_frontend_refusals import TOKENS, _Stacked
 from tests.test_frontend_third_build import _trace as _hidden_trace
 from tests.test_generality_audit_frontend import TOKENS as PAIRED_TOKENS, _TiedNorms
@@ -178,6 +177,28 @@ def _key_count(key_sizes: tuple):
     return checked_key_count(SimpleNamespace(name="scores"), Axis("pos"), Axis("pos"), (4, 4, 4), key_sizes)
 
 
+def _drift(rms: list[float]):
+    """A feature map's RMS measured in the base build and one built along the width, on the same data."""
+    return _Builder.rms_exponent_drift(SimpleNamespace(build_axes=["width"]), rms)
+
+
+class _Branch(MLP):
+    """An MLP whose forward branches on its input's values."""
+    def forward(self, x):
+        return super().forward(x) if x.sum() > 0 else x
+
+
+@functools.cache
+def _export_error(module) -> Exception:
+    """What Dynamo's export of ``module`` at width 16 raised (an MLP's two-input forward called with one input is not a
+    branch)."""
+    try:
+        torch._dynamo.export(module(16), aten_graph=False)(torch.randn(2, 32))
+    except Exception as error:      # the export's failure is the case
+        return error
+    raise AssertionError(f"{module.__name__} exported")
+
+
 PLANTS = {
     "tensor_engine.frontend:_check_graph": tuple(Plant(fault=fault, clean=_mlp, raises=FrontendError)
                                                  for fault in (*GRAPH_CHECK_FAULTS, _forward_without_inputs)),
@@ -205,8 +226,10 @@ PLANTS = {
         for how in RETURNS if how != "sequential"),
     "tensor_engine.frontend:checked_key_count": Plant(
         fault=lambda: _key_count((6, 6, 6)), clean=lambda: _key_count((4, 4, 4)), raises=FrontendError),
-    "tensor_engine.frontend:_Builder.rms_exponent_drift": Plant(
-        fault=lambda: _scalar_trace(lambda self, sig: sig[:, None] * torch.arange(self.width).float()[None]),
-        clean=lambda: _scalar_trace(lambda self, sig: (1 + sig)[:, None] * torch.ones(self.width)[None]),
-        raises=FrontendError),
+    "tensor_engine.frontend:_Builder.rms_exponent_drift": (
+        Plant(fault=lambda: _drift([1.0, 1.015]), clean=lambda: _drift([1.0, 1 + 1e-8])),
+        Plant(fault=lambda: _drift([0.0, 1.0]), clean=lambda: _drift([0.0, 0.0]))),
+    "tensor_engine.frontend:_data_dependent_branch": Plant(
+        fault=lambda: _data_dependent_branch(_export_error(_Branch)),
+        clean=lambda: _data_dependent_branch(_export_error(_TwoInputs))),
 }

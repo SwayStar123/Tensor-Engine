@@ -17,10 +17,10 @@ from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.frontend import multiplier, trace
 from tensor_engine.model_zoo.models import mlp, slow_stream
 from tensor_engine.parameterization import MultiplierFree, UnitInit, coefficient_premises, refusal, unit_rules
-from tensor_engine.rules_data import base_gains
+from tensor_engine.rules_data import LINKS, _load_verification, base_gains
 from tensor_engine.sde import TrainingScale, horizon_bound_record
 from tensor_engine.torch_bridge import param_groups
-from tensor_engine.verification import failed
+from tensor_engine.verification import Level, failed
 from tests.plants import Plant
 from tests.test_batch_duration import ranged
 from tests.test_codegen import TOKENS as GPT_TOKENS, MarkerGPT
@@ -220,6 +220,12 @@ def _gains(drop: str | None):
     return base_gains(graph, {dim.name: 8 for dim in graph.dims.values() if dim.name != drop})
 
 
+def _verification(level: str, undetermined: bool = False, **found):
+    """A coefficient's loaded verification at ``level`` with the links ``found`` (each a list of names)."""
+    links = {link: [] for link in LINKS} | found
+    return _load_verification(level, links, "fc1.weight", undetermined=undetermined)
+
+
 PLANTS = {
     "tensor_engine.codegen:generate": (
         *(Plant(fault=fault, clean=_generated, raises=error) for fault, error in GENERATE_FAULTS),
@@ -242,6 +248,15 @@ PLANTS = {
                                                    for fault in EXPORT_FAULTS),
     "tensor_engine.rules_data:load_rules": tuple(
         Plant(fault=lambda damage=damage: _loaded(damage), clean=_loaded, raises=ValueError) for damage in LOAD_FAULTS),
+    "tensor_engine.rules_data:_load_verification": (
+        Plant(fault=lambda: _verification("conformance-failed", misses=["planted miss"]),
+              clean=lambda: _verification("proved"), fired=lambda v: v.level is Level.CONFORMANCE_FAILED,
+              silent=lambda v: v.level is Level.PROVED),
+        *(Plant(fault=fault, clean=lambda: _verification("proved"), raises=ValueError) for fault in (
+            lambda: _load_verification("proved", {link: [] for link in LINKS[1:]}, "fc1.weight"),
+            lambda: _verification("bogus"),
+            lambda: _verification("proved", misses=["planted miss"]),
+            lambda: _verification("proved", undetermined=True)))),
     "tensor_engine.rules_data:base_gains": Plant(
         fault=lambda: _gains("hidden"), clean=lambda: _gains(None), raises=ValueError),
 }

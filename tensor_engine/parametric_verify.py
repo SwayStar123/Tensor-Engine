@@ -83,35 +83,64 @@ def _certificate_outcome(certificate: FamilyCertificate):
     return "finite", certificate.stage_values
 
 
+def _check_family_part(family: ParametricFamily, rows, pins, where: str, inherited_pins: set[int]) -> list[str]:
+    """The problems of one part's ``rows`` and ``pins`` (``inherited_pins``: the variables pinned outside it)."""
+    problems = []
+    if any(variable < 0 or variable >= len(family.names)
+           for row in rows for variable in row.form):
+        problems.append(f"{where}row refers to an absent variable")
+    if any(pin.variable < 0 or pin.variable >= len(family.names) for pin in pins):
+        problems.append(f"{where}pin refers to an absent variable")
+    forms = [row.bound for row in rows] + [pin.value for pin in pins]
+    if any(isinstance(form, tuple) and len(form[1]) != len(family.parameters) for form in forms):
+        problems.append(f"{where}affine form has the wrong parameter dimension")
+    variables = [pin.variable for pin in pins]
+    if len(set(variables)) != len(variables) or any(v in inherited_pins for v in variables):
+        problems.append(f"{where}family pins a variable more than once")
+    return problems
+
+
 def _family_structure_problems(family: ParametricFamily) -> list[str]:
     """Validate every row and pin before a certificate can index its primal."""
-    k = len(family.parameters)
-    problems = []
-
-    def check(rows, pins, where, inherited_pins):
-        if any(variable < 0 or variable >= len(family.names)
-               for row in rows for variable in row.form):
-            problems.append(f"{where}row refers to an absent variable")
-        if any(pin.variable < 0 or pin.variable >= len(family.names) for pin in pins):
-            problems.append(f"{where}pin refers to an absent variable")
-        forms = [row.bound for row in rows] + [pin.value for pin in pins]
-        if any(isinstance(form, tuple) and len(form[1]) != k for form in forms):
-            problems.append(f"{where}affine form has the wrong parameter dimension")
-        variables = [pin.variable for pin in pins]
-        if len(set(variables)) != len(variables) or any(v in inherited_pins for v in variables):
-            problems.append(f"{where}family pins a variable more than once")
-
     base_pins = {pin.variable for pin in family.pins}
-    check(family.rows, family.pins, "", set())
+    problems = _check_family_part(family, family.rows, family.pins, "", set())
     prior_groups: set[int] = set()
     for group_index, group in enumerate(family.disjunctions):
         group_pins: set[int] = set()
         for branch_index, branch in enumerate(group):
-            check(branch.rows, branch.pins,
-                  f"disjunction {group_index} branch {branch_index}: ",
-                  base_pins | prior_groups)
+            problems += _check_family_part(family, branch.rows, branch.pins,
+                                           f"disjunction {group_index} branch {branch_index}: ",
+                                           base_pins | prior_groups)
             group_pins.update(pin.variable for pin in branch.pins)
         prior_groups.update(group_pins)
+    return problems
+
+
+def _check_certificate(certificate: FamilyCertificate, dimensions: int, where: str) -> list[str]:
+    """The problems of ``certificate``'s region forms, and of its inner and losing ones."""
+    forms = (certificate.region.nonnegative + certificate.region.positive
+             + certificate.region.equal)
+    problems = [f"{where}affine form has the wrong parameter dimension"] if any(
+        len(form[1]) != dimensions for form in forms) else []
+    if isinstance(certificate, DisjunctiveCertificate):
+        problems += _check_certificate(certificate.certificate, dimensions, where + "inner certificate: ")
+        for index, losing in enumerate(certificate.losing):
+            problems += _check_certificate(losing, dimensions, where + f"losing certificate {index}: ")
+    return problems
+
+
+def _check_tree(node: AtlasTree, dimensions: int, where: str) -> list[str]:
+    """The problems of the split tree under ``node``."""
+    if isinstance(node, AtlasEmpty):
+        return []
+    if isinstance(node, AtlasLeaf):
+        return [] if type(node.certificate) is int else [f"{where}: split-tree leaf certificate is not an integer"]
+    if not isinstance(node, AtlasSplit):
+        return [f"{where}: split-tree node has invalid type"]
+    problems = [f"{where}: split-tree form has the wrong parameter dimension"] if len(
+        node.form[1]) != dimensions else []
+    for side in ("negative", "equal", "positive"):
+        problems += _check_tree(getattr(node, side), dimensions, f"{where}/{side}")
     return problems
 
 
@@ -119,39 +148,10 @@ def _atlas_structure_problems(
         atlas: ParametricAtlas | Sequence[RegionalCertificate], dimensions: int) -> list[str]:
     """Validate parameter-space forms before any feasibility query."""
     certificates = atlas.regions if isinstance(atlas, ParametricAtlas) else tuple(atlas)
-    problems = []
-
-    def check_certificate(certificate: FamilyCertificate, where: str) -> None:
-        forms = (certificate.region.nonnegative + certificate.region.positive
-                 + certificate.region.equal)
-        if any(len(form[1]) != dimensions for form in forms):
-            problems.append(f"{where}affine form has the wrong parameter dimension")
-        if isinstance(certificate, DisjunctiveCertificate):
-            check_certificate(certificate.certificate, where + "inner certificate: ")
-            for index, losing in enumerate(certificate.losing):
-                check_certificate(losing, where + f"losing certificate {index}: ")
-
-    for index, certificate in enumerate(certificates):
-        check_certificate(certificate, f"region {index}: ")
-
-    def check_tree(node: AtlasTree, where: str) -> None:
-        if isinstance(node, AtlasEmpty):
-            return
-        if isinstance(node, AtlasLeaf):
-            if type(node.certificate) is not int:
-                problems.append(f"{where}: split-tree leaf certificate is not an integer")
-            return
-        if not isinstance(node, AtlasSplit):
-            problems.append(f"{where}: split-tree node has invalid type")
-            return
-        if len(node.form[1]) != dimensions:
-            problems.append(f"{where}: split-tree form has the wrong parameter dimension")
-        check_tree(node.negative, where + "/negative")
-        check_tree(node.equal, where + "/equal")
-        check_tree(node.positive, where + "/positive")
-
+    problems = [problem for index, certificate in enumerate(certificates)
+                for problem in _check_certificate(certificate, dimensions, f"region {index}: ")]
     if isinstance(atlas, ParametricAtlas):
-        check_tree(atlas.tree, "root")
+        problems += _check_tree(atlas.tree, dimensions, "root")
     return problems
 
 

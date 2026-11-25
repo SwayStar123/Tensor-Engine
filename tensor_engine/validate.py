@@ -30,7 +30,7 @@ from fractions import Fraction
 from contextlib import contextmanager
 from functools import cache, cached_property, partial
 from types import MappingProxyType
-from typing import Callable, Mapping, NamedTuple, Sequence
+from typing import Callable, Iterator, Mapping, NamedTuple, Sequence
 
 import numpy as np
 import torch
@@ -39,11 +39,13 @@ from scipy import stats
 
 from . import roles
 from .assumptions import (BOUNDED_RADIAL_SHARE, CHECKS, DENSE_GRADIENT_SUPPORT, EXACT_CANCELLATION, NORM_EPS_DOMINANCE,
-                          SPREAD_ATTENTION, UNIFORM_IDS, USE_SUM_NONCANCELLATION, GradientScale, Stated)
+                          SPREAD_ATTENTION, UNIFORM_IDS, USE_SUM_NONCANCELLATION, GradientScale, SpectralProbe, Stated)
 from .bounds import LOWER, UPPER, Bound, bounds, rank_one_lifts
 from .calculus import Optimizer
+from .checks import Fired, Passed
 from .errors import UnsupportedMeasurementError
 from .exponents import ONE, Mono, is_mono
+from .graph import Graph
 from .init_law import InitLaw
 from .lipschitz import layout_of
 from .liveness import Liveness, Unexecuted, executed, liveness
@@ -86,24 +88,24 @@ class HeldSelection:
     def __init__(self):
         self.masks, self.calls, self.first_pass, self.scope = [], 0, None, None
 
-    def __enter__(self):
+    def __enter__(self) -> HeldSelection:
         self.scope = selection_chooser(self.mask)
         self.scope.__enter__()
         return self
 
-    def __exit__(self, *exc):
+    def __exit__(self, *exc) -> None:
         self.scope.__exit__(*exc)
         if exc[0] is None:
             self.rewind()
 
-    def rewind(self):
+    def rewind(self) -> None:
         if self.first_pass is None:
             self.first_pass = self.calls
         elif self.calls != self.first_pass:
             raise RuntimeError(f"a pass made {self.calls} top-k selections, the first pass {self.first_pass}")
         self.calls = 0
 
-    def mask(self, draw):
+    def mask(self, draw) -> torch.Tensor:
         if self.calls == len(self.masks):
             if self.first_pass is not None:
                 raise RuntimeError("a pass made more top-k selections than the first pass")
@@ -162,7 +164,7 @@ class Deviation:
     cap: float | None = None
     derived: bool = False       # its offset computed from the derivation: a prediction, else a known miss
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         if self.side not in (UPPER, LOWER):
             raise ValueError(f"deviation {self.quantity} {self.name}: side {self.side!r}, not {UPPER!r} or {LOWER!r}")
         if self.derived and self.offset is None:
@@ -275,7 +277,7 @@ class Check:
             return f"{self}: below its attained floor {self.floor:+.2f}"
         return None
 
-    def seen(self, allowance: float, level: float) -> bool:
+    def seen(self, allowance: float, level: float) -> Fired:
         """Whether the check is powered at ``level`` (`seeds_needed`) and its point estimate beyond ``allowance`` on the
         open side: an underpowered run sees nothing."""
         self._require_calibrated()
@@ -443,7 +445,7 @@ def _rms(xs, likes=None) -> float:
     return math.sqrt(float(np.mean([ms(x, y) for x, y in zip(xs, xs if likes is None else likes)])))
 
 
-def _change(after, before):
+def _change(after, before) -> torch.Tensor:
     """``after - before`` with -inf where either is -inf (`_rms` leaves those out): a key mask's masked scores do not
     move, and ``-inf - -inf`` would be NaN. (Other -inf tensors are left out the same way.)"""
     masked = torch.isneginf(after) | torch.isneginf(before)
@@ -481,7 +483,7 @@ def _classes(graph, shape: Shape) -> int:
     return shape.size(graph, logits.dims[0].name)
 
 
-def _objective(t, y, targets, batch: int):
+def _objective(t, y, targets, batch: int) -> torch.Tensor:
     """The loss of one loss input ``t`` (executed value ``y``), summed over positions and averaged over the batch:
     cross-entropy over its classes (its one feature dim) against ``targets`` (uniform random classes, drawn now if
     None; the first positions if ``y`` has fewer, e.g. after a `pool`), or, for a pairwise (batch, queries, keys,
@@ -505,7 +507,7 @@ def _objective(t, y, targets, batch: int):
     return F.cross_entropy(y.reshape(-1, y.shape[-1]), targets.reshape(-1), reduction="sum") / batch
 
 
-def _expected_objective(t, y, law: torch.Tensor, batch: int):
+def _expected_objective(t, y, law: torch.Tensor, batch: int) -> torch.Tensor:
     """`_objective` integrated exactly over its target, which the data law draws independently of the inputs: a class
     cross-entropy against ``law`` (over the first ``len(law)`` classes), a pairwise one against a uniform visible key."""
     if y.dim() == 3 + len(t.dims):
@@ -529,7 +531,7 @@ def _loss_positions(t, y, batch: int) -> int:
     return y.shape[1] if lead == 3 else math.prod(y.shape[:lead]) // batch
 
 
-def _mean(graph, logits, batch: int, objective):
+def _mean(graph, logits, batch: int, objective) -> torch.Tensor:
     """The sum of every loss input's ``objective`` over the loss inputs' common position count T (`_loss_positions`),
     so the step averages each parameter's uses (`rules.param_activation`). Loss inputs of different position counts
     raise: the T that rescales tensor gradients to the summed loss's would be ambiguous."""
@@ -540,17 +542,17 @@ def _mean(graph, logits, batch: int, objective):
     return sum(objective(t, y) for t, y in zip(graph.loss_inputs, logits)) / counts.pop()
 
 
-def mean_loss(graph, logits, targets, batch: int):
+def mean_loss(graph, logits, targets, batch: int) -> torch.Tensor:
     """The mean loss (`_mean`) of every loss input's `_objective`."""
     return _mean(graph, logits, batch, lambda t, y: _objective(t, y, targets, batch))
 
 
-def expected_loss(graph, logits, law: torch.Tensor, batch: int):
+def expected_loss(graph, logits, law: torch.Tensor, batch: int) -> torch.Tensor:
     """`mean_loss` with each objective's target integrated exactly (`_expected_objective`; ``law`` the targets')."""
     return _mean(graph, logits, batch, lambda t, y: _expected_objective(t, y, law, batch))
 
 
-def at_measurement(graph, base: Mapping[str, int], base_depth: Mapping[str, int], *, batch: int, seq: int):
+def at_measurement(graph, base: Mapping[str, int], base_depth: Mapping[str, int], *, batch: int, seq: int) -> Graph:
     """A copy of ``graph`` with a measurement's base counts declared: each dim's ``base`` size (a fixed dim's exact
     extent must agree), each route's exposure re-derived at them (`route.rebase_routes`), each stream's ``base_depth``
     blocks, each matrix use's outer-product terms per step (its input's executed lead entries, `_lead_entries`, times
@@ -580,7 +582,7 @@ def _lead_entries(graph, x, batch: int, seq: int) -> int | None:
     lead (non-feature) axes, each its stored integer extent (`_stored_lead`) or else "batch" ``batch``, the sequence
     (`Graph.seq`) ``seq``, a traced input's axis its recorded base extent, a dim its base size, an exact extent itself.
     None where an axis has no count at the base, or for pairwise scores whose keys have their own count expression."""
-    from .graph import Dim, Graph, count_value
+    from .graph import Dim, count_value
     from .primitives.base import pairwise_contractions
     if x.physical_layout is None:       # GraphModel's documented default (`torch_model`, `lipschitz.layout_of`)
         if any(of(op).position_map(op).changes for op in Graph.upstream_ops((x,))):
@@ -593,7 +595,7 @@ def _lead_entries(graph, x, batch: int, seq: int) -> int | None:
     if lead is None:
         return None
 
-    def size_of(axis):
+    def size_of(axis) -> int | None:
         if isinstance(axis, str) and axis == "batch":
             return batch
         if is_mono(axis) and axis == graph.seq:
@@ -606,7 +608,7 @@ def _lead_entries(graph, x, batch: int, seq: int) -> int | None:
             return graph.position_extents[axis[1:]][0]      # a traced input's axis: its base extent
         return None
 
-    def leaf(atom):
+    def leaf(atom) -> int:
         if (size := size_of(atom)) is None:
             raise _Uncounted
         return size
@@ -675,7 +677,7 @@ def _expected_uses(counted: dict[str, ParamGeometry], ratios: Mapping[str, float
 
 def _repeats(value, seen) -> bool:
     """Whether ``value`` (a tensor or array, or a tuple of them) equals one of ``seen`` exactly, shape included."""
-    def same(a, b):
+    def same(a, b) -> bool:
         if isinstance(a, tuple):
             return len(a) == len(b) and all(map(same, a, b))
         return a.shape == b.shape and bool((a == b).all())
@@ -755,7 +757,8 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
             seeds: int = 3, assumptions=None,
             init_independent_of=("depth",), derivation: Derivation | None = None, positions: Mono = ONE,
             gauge: Gauge = MultiplierFree(), edit_rules: Callable[[dict], dict] | None = None, step: int = 1,
-            seed_offset: int = 0, init_law: InitLaw | str = InitLaw.GAUSSIAN):
+            seed_offset: int = 0,
+            init_law: InitLaw | str = InitLaw.GAUSSIAN) -> tuple[Derivation, dict, dict, Executed]:
     """Per ratio along ``axis``: every quantity at each seed (an RMS; a parameter gradient's mean square, `_POWER`).
     Returns (derivation, rules, {ratio: {(quantity, name): (value per seed, ...)}}, `Executed`).
 
@@ -805,7 +808,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
             opt = EngineOptimizer(param_groups(model, base_lr, base_eps / seq, optimizer=optimizer,
                                                base_betas=base_betas))
 
-            def batch_and_targets():
+            def batch_and_targets() -> tuple:
                 inputs = _inputs(graph, shape, batch, T)
                 targets = torch.randint(0, _classes(graph, shape), (batch, T)) if single else None
                 return inputs, targets
@@ -1111,7 +1114,7 @@ class _ModuleRecorder(torch.fx.Interpreter):
                                               "the count rescaling tensor gradients to the summed loss is ambiguous")
         return rows.pop()
 
-    def loss(self, roles_at):
+    def loss(self, roles_at) -> torch.Tensor:
         """The mean loss (`mean_loss`'s convention) over the batch and positions (`rows`) of the summed returned values
         plus every auxiliary objective's visible entries (O(1) sensitivity each, as the graph puts them among its loss
         inputs); a mask's -inf scores carry no loss."""
@@ -1164,7 +1167,7 @@ class _ModuleRecorder(torch.fx.Interpreter):
         finally:
             self.env = recorded
 
-    def run_reference(self, node):
+    def run_reference(self, node) -> object:
         run = REFERENCES[node.op, node.target].run
         args, kwargs = self.fetch_args_kwargs_from_env(node)
         self.check_reference(node, run, args, kwargs)
@@ -1175,12 +1178,12 @@ class _ModuleRecorder(torch.fx.Interpreter):
             self.values[node.name, role] = x
         return value
 
-    def check_reference(self, node, run, args, kwargs):
+    def check_reference(self, node, run, args, kwargs) -> None:
         """Check the reference equals the fused op in value and in one random-cotangent vector-Jacobian product, on
         float64 copies."""
         leaves = []
 
-        def double(x):
+        def double(x) -> object:
             if isinstance(x, torch.Tensor) and x.is_floating_point():
                 leaves.append(x.detach().double().requires_grad_())
                 return leaves[-1]
@@ -1198,7 +1201,7 @@ class _ModuleRecorder(torch.fx.Interpreter):
             torch.testing.assert_close(got, want, msg=lambda message, what=what: (
                 f"{node.name}: the reference path's {what} differs from the fused op's: {message}"))
 
-    def run_node(self, node):
+    def run_node(self, node) -> object:
         value = (self.run_reference(node) if self.positions[node.name] in self.reference_positions
                  else super().run_node(node))
         if node.target is objective:
@@ -1221,14 +1224,14 @@ class _ModuleRecorder(torch.fx.Interpreter):
         return value
 
 
-def _block_of(node, stacks):
+def _block_of(node, stacks) -> tuple | None:
     """(stack, block) of the repeated block FX ``node`` lies in, None outside every block (``stacks``:
     `Traced.stack_outside`)."""
     return next((member for path in node.meta.get("nn_module_stack", {})
                  if (member := stack_member(stacks, path)) is not None), None)
 
 
-def _node_positions(gm, stacks):
+def _node_positions(gm, stacks) -> dict:
     """Structural FX positions: outside-stack order, or order within each repeated block (``stacks``:
     `Traced.stack_outside`)."""
     positions, outside, block_counts, block_ops = {}, 0, {}, {}
@@ -1264,7 +1267,7 @@ def _recorded_nodes(recorder, name, position) -> list[str]:
     return selected
 
 
-def _recorded_values(recorder, name, position, role=None):
+def _recorded_values(recorder, name, position, role=None) -> list:
     """Floating values at one structural position, across every repeated block: the nodes' values, or with ``role``
     their reference path's intermediate of that role; at a stack's stream, the value entering each block."""
     selected = _recorded_nodes(recorder, name, position)
@@ -1278,7 +1281,7 @@ def _recorded_values(recorder, name, position, role=None):
     return [recorder.values[node] for node in selected]
 
 
-def _structural_position(traced, base_positions, name):
+def _structural_position(traced, base_positions, name) -> tuple:
     """(where engine tensor ``name`` is recorded, its role on its node's reference path or None): its stack's stream,
     or its traced FX node's structural position (``base_positions``: `_node_positions` of the base build)."""
     prefix = next((prefix for prefix in traced.stacks if stack_stream(prefix) == name), None)
@@ -1294,7 +1297,7 @@ def _structural_position(traced, base_positions, name):
 
 
 def _initialised(model, example: Callable, traced, d: Derivation, rules, scale: Mapping[str, float], device,
-                 init_law: InitLaw | str):
+                 init_law: InitLaw | str) -> tuple:
     """The user's ``model`` at ``scale`` initialised by ``rules`` with its multipliers set, and its example inputs."""
     set_multiplier_values({name: d.factors[name].value(traced.ratios(scale))
                            for name in traced.multiplier_names if name in d.graph.tensors})
@@ -1306,13 +1309,13 @@ def _initialised(model, example: Callable, traced, d: Derivation, rules, scale: 
 def _module_measure(build: Callable, example: Callable, traced, d: Derivation, rules, optimizer, axis: str,
                     ratios, *, base_lr: float, base_eps: float, base_betas: tuple[float, float], seeds: int,
                     steps: int, device, stack_sizes: Mapping[str, int], first_seed: int = 0,
-                    init_law: InitLaw | str = InitLaw.GAUSSIAN):
+                    init_law: InitLaw | str = InitLaw.GAUSSIAN) -> tuple[dict, Executed]:
     """Measure one scaling axis on fresh instances of the user's module, the other stack axes at ``stack_sizes``:
     `measure`'s data and `Executed`."""
     base = {name: traced.bases[name] for name in traced.build_axes}
     fixed_scale = {name: value for name, value in traced.bases.items() if name not in traced.build_axes}
 
-    def build_at(values):
+    def build_at(values) -> torch.nn.Module:
         return build(**values) if traced.build_with_keywords else build(values["width"])
 
     base_model = build_at(base)
@@ -1369,7 +1372,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                         stepper.run(*inputs)
                         stepper.loss(roles_at).backward()
                         if counted:
-                            def input_values(t):
+                            def input_values(t) -> list:
                                 position, role = _structural_position(traced, base_positions, t.name)
                                 return _recorded_values(stepper, t.name, position, role)
 
@@ -1483,6 +1486,8 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
         hidden = missing & set(traced.unobservable)
         if missing - hidden or (hidden and not allow_unobservable):
             raise UnsupportedMeasurementError(f"{axis}: module measurement missing {sorted(missing)}")
+        if not result[axis]:
+            raise ValueError(f"{axis}: module conformance produced no checks")
         result.unobservable += [
             Unobservable(axis, quantity, name, derivation.graph.tensors[name].producer.kind,
                          traced.unobservable[quantity, name])
@@ -1531,7 +1536,7 @@ def compare(graph, derivation: Derivation, axis: str, ratios, data, rules=None, 
                    step=step)
 
 
-def _structural_zeros(graph):
+def _structural_zeros(graph) -> Callable[[str, str], bool]:
     """Whether onset predicts a measurement identically zero at the first step."""
     o = onset(graph, strict=False)
     first = {"forward": lambda n: o.nonzero[n] != 0, "grad": lambda n: o.grad[n] != 1,
@@ -1602,7 +1607,7 @@ class CheckReading:
     partial: Mapping[str, str] = field(default_factory=dict)
     failures: Mapping[str, str] = field(default_factory=dict)
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         empty = {name: "no observation" for name, found in self.margins.items() if not found}
         frozen = {"margins": {name: tuple(found) for name, found in self.margins.items() if found},
                   "unmeasured": {**self.unmeasured, **empty}, "partial": dict(self.partial),
@@ -1621,7 +1626,7 @@ class CheckReading:
                      if any(not margin >= 1 for margin in found))       # a NaN margin refutes
 
     @property
-    def confirmed(self) -> bool:
+    def confirmed(self) -> Passed:
         """Some op measured, every op on every sampled row, none refuted: the assumption holds on this model."""
         return bool(self.margins) and not self.refuted and not self.unmeasured and not self.partial
 
@@ -1722,7 +1727,7 @@ class ShippedModel:
 
     def executions(self, ops, seed: int) -> dict:
         """Per op of ``ops``: its executions at ``seed``, (inputs, used parameter, ctx) each, or why none is read."""
-        def forward(model, inputs):
+        def forward(model, inputs) -> None:
             with torch.no_grad():
                 model(None, inputs=inputs)
         taped = self._taped(seed, forward)
@@ -1737,7 +1742,7 @@ class ShippedModel:
         `GraphModel.execute`; a parameter's stored copies are the model's, one per layer (one for a depth-tied one)."""
         graph, drawn = self.derivation.graph, {}
 
-        def run(model, inputs):
+        def run(model, inputs) -> None:
             drawn.update(inputs)
             _record_pass(graph, model, inputs, batch=self.batch, seq=self.seq, data=self.data)
         taped = self._taped(seed, run, dtype)
@@ -1812,7 +1817,7 @@ class UserModule:
                 found[name] = f"{read[0]}: {kept[read[0]]}"
         return found
 
-    def _build(self):
+    def _build(self) -> torch.nn.Module:
         base = {name: self.traced.bases[name] for name in self.traced.build_axes}
         return self.build(**base) if self.traced.build_with_keywords else self.build(base["width"])
 
@@ -1844,7 +1849,7 @@ class UserModule:
             found.append((position, layout))
         return found
 
-    def _recorded(self, seed: int, backward: bool, dtype: torch.dtype | None = None):
+    def _recorded(self, seed: int, backward: bool, dtype: torch.dtype | None = None) -> tuple | str:
         """(a fresh instance at ``seed`` run on its example, cast to ``dtype`` (None: as built), its recorder, the
         marker multipliers it ran with); with ``backward`` the mean loss's backward has run (`_ModuleRecorder.loss`;
         why not, where its loss is not located) and every node keeps its value (`_ModuleRecorder.rerun`)."""
@@ -1969,7 +1974,7 @@ def _executed(x: torch.Tensor, layout: tuple[int, ...]) -> torch.Tensor:
 
 
 @contextmanager
-def _held_multipliers(values: Mapping | None = None):
+def _held_multipliers(values: Mapping | None = None) -> Iterator[None]:
     """Within it the marker multipliers are ``values`` (None: as they are); restored on leaving."""
     previous = dict(_MULTIPLIERS)
     if values is not None:
@@ -1993,7 +1998,6 @@ def _rerun(recorder, multipliers, names, layouts, xs) -> torch.Tensor:
 def _executed_upstream(graph, op) -> list:
     """``op`` and the ops its inputs are computed from at any executed block: a repeated block's ops count upstream of
     the stream it writes (`roles.blocks`), so of whatever reads that stream or the block's tensors."""
-    from .graph import Graph
     found = {id(o): o for o in (op, *Graph.upstream_ops(tuple(op.inputs)))}
     pending = list(roles.blocks(graph).values())
     while reached := [b for b in pending if id(b.stream) in {id(t) for o in found.values() for t in o.inputs}
@@ -2162,7 +2166,7 @@ def _deciding(required: int, missing: int, rate: float, level: float, read: int)
     if rate >= 1:
         return "no number of seeds decides"
 
-    def decides(s):
+    def decides(s) -> bool:
         return _chance_tail(np.full(required, s), rate, missing) < level
     lo, hi = read, read + 1
     while not decides(hi):
@@ -2259,7 +2263,7 @@ def dense_gradient_support(model: ShippedModel | UserModule, *, seeds: int = 3, 
     return CheckReading(margins, unmeasured, partial, failures)
 
 
-def _contradicted(live: Liveness, counts: Mapping, dead: int, missing: int, lookup: bool) -> bool:
+def _contradicted(live: Liveness, counts: Mapping, dead: int, missing: int, lookup: bool) -> Fired:
     """Whether a coordinate ``live`` proves dead was witnessed nonzero: per stored copy where its label is a liveness
     key (the shipped model's), among the required coordinates; else (a module's labels) by count, a necessary check
     only (more proved than zero at every seed), except for a lookup, which requires only the columns its seeds reach."""
@@ -2565,7 +2569,7 @@ def _unit_axes(op, grad: torch.Tensor) -> tuple[int, tuple[int, ...]] | str:
         axis not in op.output.dims or axis not in op.param.shape))
 
 
-def _unit_cotangents(grad: torch.Tensor, axes: tuple[int, tuple[int, ...]], example: int):
+def _unit_cotangents(grad: torch.Tensor, axes: tuple[int, tuple[int, ...]], example: int) -> Iterator[torch.Tensor]:
     """Lazily, one cotangent per unit of example ``example``: ``grad`` masked to one entry of each unit axis
     (``axes``: `_unit_axes`); the units of every example partition it."""
     at_example, units = axes
@@ -2614,7 +2618,7 @@ def coherence_p_values(grams: Sequence, draws: int = NULL_DRAWS) -> tuple[float,
     it."""
     grams = [np.asarray(g, dtype=np.float64) for g in grams]
 
-    def draw(rng, n):
+    def draw(rng, n) -> np.ndarray:
         return sum(((signs := rng.choice((-1.0, 1.0), (n, len(g)))) @ g * signs).sum(-1) for g in grams)
     return _p_values(sum(g.sum() for g in grams), draw, sum(len(g) for g in grams), draws)
 
@@ -2734,7 +2738,7 @@ def _set_rng_states(states: tuple) -> None:
 
 def _model_and_inputs(graph, optimizer, base: dict, ratios: Mapping, *, batch: int, seq: int, seed: int,
                       base_depth: dict | None, data, derivation: Derivation | None, init_independent_of,
-                      init_law: InitLaw | str = InitLaw.GAUSSIAN):
+                      init_law: InitLaw | str = InitLaw.GAUSSIAN) -> tuple:
     """The shipped model (`GraphModel`, float64) at one shape, seeded, and a random batch from ``data``'s laws."""
     d = derivation or derive_for(graph, optimizer, init_independent_of=init_independent_of)
     shape = Shape(base, _ratios_of(ratios), base_depth or {})
@@ -2743,7 +2747,7 @@ def _model_and_inputs(graph, optimizer, base: dict, ratios: Mapping, *, batch: i
     return model, draw_inputs(model, batch, seq, data)
 
 
-def _record_pass(graph, model, inputs, *, batch: int, seq: int, data):
+def _record_pass(graph, model, inputs, *, batch: int, seq: int, data) -> tuple:
     """One recorded forward and backward pass on random targets (``data``'s laws; the mean loss, `mean_loss`):
     (logits, recording, loss input), the recording holding every activation with its gradient."""
     (logits,), rec = model(None, record=True, retain_grad=True, inputs=inputs)
@@ -2754,7 +2758,7 @@ def _record_pass(graph, model, inputs, *, batch: int, seq: int, data):
 
 def backward_pass(graph, optimizer, base: dict, ratios: Mapping, *, batch: int, seq: int, seed: int,
                    base_depth: dict | None, data, derivation: Derivation | None, init_independent_of,
-                   init_law: InitLaw | str = InitLaw.GAUSSIAN):
+                   init_law: InitLaw | str = InitLaw.GAUSSIAN) -> tuple:
     """`_model_and_inputs` and one `_record_pass`: (model, inputs, logits, recording, loss input)."""
     model, inputs = _model_and_inputs(graph, optimizer, base, ratios, batch=batch, seq=seq, seed=seed,
                                       base_depth=base_depth, data=data, derivation=derivation,
@@ -2814,7 +2818,7 @@ def measure_signals_batched(graph, optimizer, base: dict, ratios: Mapping, *, ba
     targets = torch.stack([t for _, _, t in drawn])
     probes = {(name, layer): torch.zeros(len(drawn), *shape, dtype=torch.float64) for name, layer, shape in signals}
 
-    def loss(params, inputs, targets, probes):
+    def loss(params, inputs, targets, probes) -> torch.Tensor:
         model.probes = probes
         (logits,), _ = torch.func.functional_call(model, params, (None,), {"inputs": inputs})
         return mean_loss(graph, [logits], targets, batch)
@@ -2830,17 +2834,16 @@ def measure_signals_batched(graph, optimizer, base: dict, ratios: Mapping, *, ba
 
 def measure_spectra(graph, optimizer, base: dict, ratios: Mapping, *, batch: int, seq: int, seed: int = 0,
                     base_depth: dict | None = None, data=None, derivation: Derivation | None = None,
-                    init_independent_of=("depth",)):
+                    init_independent_of=("depth",)) -> SpectralProbe:
     """The probe of `assumptions.SpectralProbe`: one forward and backward pass of the shipped model (`GraphModel`,
     float64, the loss of `measure_first_step`), recording for every tensor with a position axis the eigenvalues of the
     second-moment matrix of its feature vectors over the batch's uses (activations, and loss gradients with respect to
     them), for the tensors with at most as many features as the batch has uses."""
-    from .assumptions import SpectralProbe
     _, _, _, rec, _ = backward_pass(graph, optimizer, base, ratios, batch=batch, seq=seq, seed=seed,
                                         base_depth=base_depth, data=data, derivation=derivation,
                                         init_independent_of=init_independent_of)
 
-    def eigenvalues(x):
+    def eigenvalues(x) -> np.ndarray | None:
         """None when the batch has fewer uses than features: the sample covariance then has zero eigenvalues that the
         population's need not (the spectrum is not identified), and the engine keeps the flat default."""
         flat = x.detach().reshape(batch * seq, -1)
@@ -2883,7 +2886,7 @@ def measure_first_step(graph, optimizer, base: dict, ratios: Mapping, *, batch: 
     keys = {key: p for key, p in model.params.items() if p.grad is not None}
     grads = {key: p.grad.detach().clone() for key, p in keys.items()}
 
-    def step(active):
+    def step(active) -> tuple:
         saved = {key: p.detach().clone() for key, p in keys.items()}
         pgroups = param_groups(model, eta, base_eps, optimizer=optimizer, base_betas=base_betas)
         for g in pgroups:

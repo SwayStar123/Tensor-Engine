@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, n
 from . import analyze
 from experiments import verdicts
 from tensor_engine.assumptions import GAUSSIAN_DRIFT_SEEDS
-from tensor_engine.checks import Passed
+from tensor_engine.checks import Passed, Record
 from . import sweep
 from .arms import TUNED_ROLES
 from .coord import ARCHS, ARMS, LOOKS, QUANTITIES, UNSOUND_REPORTED, WIDTHS, look_schedule, on_gpu
@@ -23,7 +23,7 @@ from .data import Order
 from .train import NO_EDITS, digest, next_logged
 
 
-def _log(row):
+def _log(row) -> list[dict]:
     path = row.get("path")
     log = Path(path) / "log.jsonl" if path else None
     if not log or not log.exists():
@@ -35,7 +35,7 @@ def _log(row):
 RESUME_KEYS = ("kind", "step", "split", "tokens", "loss", "indexer_loss", "lr_scale", "grad_norm", "clipped")
 
 
-def _resume_records(run):
+def _resume_records(run) -> list[dict]:
     return [
         {key: event[key] for key in RESUME_KEYS if key in event}
         for event in _log(run)
@@ -43,7 +43,7 @@ def _resume_records(run):
     ]
 
 
-def _resume_status(runs):
+def _resume_status(runs) -> Record:
     by_name = {row.get("name"): row for row in runs}
     for arch in ("llama", "deepseek"):
         for mode in ("det", "bf16"):
@@ -73,7 +73,7 @@ def _resume_status(runs):
     return "PASS", "all records agree"
 
 
-def _environment(path):
+def _environment(path) -> Record:
     if not path.exists():
         return "MISSING"
     payload = json.loads(path.read_text())
@@ -99,7 +99,7 @@ def _environment(path):
     return "PASS" if required else "FAIL"
 
 
-def _resumed_exactly(events, stop_index, steps):
+def _resumed_exactly(events, stop_index, steps) -> Passed:
     """The stop checkpoint at ``events[stop_index]`` was followed by a restart of the same Slurm job, one restart later,
     that resumed from the stop step and logged its first record at the next logged step."""
     stop = events[stop_index]["step"]
@@ -122,7 +122,7 @@ def _resumed_exactly(events, stop_index, steps):
     return bool(trains) and trains[0].get("step") == next_logged(stop, steps)
 
 
-def _requeue(runs):
+def _requeue(runs) -> Record:
     rows = [row for row in runs if row.get("name") == "requeue-llama"]
     if not rows:
         return "MISSING"
@@ -147,7 +147,7 @@ def _requeue(runs):
 BENCH_VARIANTS = ("small", "medium")    # Stage 1b calibrates the pilot's and MEDIUM's shapes in one submission
 
 
-def _bench_calibration(runs):
+def _bench_calibration(runs) -> Record:
     bench = [row for row in runs if row.get("bench") is True]
     if not bench:
         return "MISSING", {}, ""
@@ -202,7 +202,7 @@ def _bench_calibration(runs):
     return "PASS", selected, ""
 
 
-def _data_order(runs):
+def _data_order(runs) -> Record:
     probes = [row for row in runs if row.get("name") == "requeue-llama"]
     if len(probes) != 1:
         return "MISSING"
@@ -223,7 +223,7 @@ def _data_order(runs):
     return "PASS" if valid else "FAIL"
 
 
-def _parity(parity_rows, reference):
+def _parity(parity_rows, reference) -> Record:
     """Gate 2.2: the parity run's test loss below the GPT-2 reference, on the same number of test tokens."""
     if len(parity_rows) != 1:
         return "FAIL", f"; {len(parity_rows)} parity runs"
@@ -235,7 +235,7 @@ def _parity(parity_rows, reference):
     return ("PASS" if analyze.measured_loss(parity_rows[0], "test_loss") < reference["test_loss"] else "FAIL"), ""
 
 
-def _combine(statuses, bad):
+def _combine(statuses, bad) -> Record:
     """One gate from its per-architecture statuses: FAIL beats MISSING beats ``bad`` beats PASS."""
     for status in ("FAIL", "MISSING", bad):
         if status in statuses:
@@ -243,7 +243,7 @@ def _combine(statuses, bad):
     return "PASS"
 
 
-def _target_gates(runs):
+def _target_gates(runs) -> Record:
     """Gates 2.3 and 2.4 as ((status, detail), (status, detail)): the paired tests at each architecture's Δ and seed
     count n, on seeds 2..n + 1. An architecture whose P data leave Δ or n undetermined, or a target arm with two runs of one
     seed, fails both; one still missing P runs for them, or a compared arm's seeds, is missing."""
@@ -295,7 +295,7 @@ def _target_gates(runs):
     )
 
 
-def _arm21(runs, arch, arm):
+def _arm21(runs, arch, arm) -> Record:
     """One arm's gate-2.1 decision as (status, note, its `analyze.drift_walk`): the walk over the registered looks
     (`verdicts.DRIFT_LOOKS`; per look the compared seeds on each W width's seed-1 block, a compared seed's divergence
     there a missing loss, a complete width whose seed-mean interpolant has no interior minimum failing); the Engine's
@@ -318,7 +318,7 @@ def _arm21(runs, arch, arm):
     return walk.status, note, walk
 
 
-def _gate21(runs):
+def _gate21(runs) -> Record:
     """Gate 2.1 as (status, detail): `_arm21` per architecture and arm; an arm that fails fails the architecture even
     while the other's runs are missing (MISSING)."""
     decided = {(arch, arm): _arm21(runs, arch, arm) for arch in ("llama", "deepseek") for arm in ("engine", "sp")}
@@ -326,7 +326,7 @@ def _gate21(runs):
     return _combine(statuses, "FAIL"), "".join(f"; {note}" for _, note, _ in decided.values())
 
 
-def _stage2(runs, root):
+def _stage2(runs, root) -> Record:
     duplicate = len(runs) != len(
         {
             (
@@ -373,7 +373,7 @@ def _stage2(runs, root):
     checked_curves = 0
     for key, values in curves.items():
 
-        def coordinate(row):
+        def coordinate(row) -> float:
             return math.log2(row["role_lr"][key[7]]) if key[7] else row["log2_lr"]
 
         by_lr = {}
@@ -439,20 +439,7 @@ def _stage2(runs, root):
         required.extend(("X-role", arch, None, role) for role in TUNED_ROLES)
     required.append(("X-retuned", "deepseek", None, None))
 
-    def present(item):
-        kind, arch, value, detail = item
-        if kind in ("W", "L"):
-            index = 3 if kind == "W" else 4
-            return any(key[0] == kind and key[1] == arch and key[2] == value and key[index] == detail for key in landscape_keys)
-        if kind in ("P", "T"):
-            return any(key[0] == kind and key[1] == arch and key[2] == value for key in landscape_keys)
-        if kind == "D":
-            return any(key[0] == "D" and key[1] == arch and key[2] == value and key[10] == detail for key in landscape_keys)
-        if kind == "X-role":
-            return any(key[0] == "X" and key[1] == arch and key[7] == detail for key in landscape_keys)
-        return any(key[0] == "X" and key[1] == arch and key[9] == "llama-retuned" for key in landscape_keys)
-
-    coverage = all(present(item) for item in required)
+    coverage = all(_present(item, landscape_keys) for item in required)
     stability = (
         "MISSING"
         if not checked_curves or not complete or not coverage
@@ -484,7 +471,23 @@ def _stage2(runs, root):
     ]
 
 
-def _tiny_runs(runs, root):
+def _present(item, landscape_keys) -> Passed:
+    """Whether a curve of the required ``item`` (kind, arch, arm or None, its width, depth, factor or role) is among
+    ``landscape_keys`` (`_stage2`'s curve keys)."""
+    kind, arch, value, detail = item
+    if kind in ("W", "L"):
+        index = 3 if kind == "W" else 4
+        return any(key[0] == kind and key[1] == arch and key[2] == value and key[index] == detail for key in landscape_keys)
+    if kind in ("P", "T"):
+        return any(key[0] == kind and key[1] == arch and key[2] == value for key in landscape_keys)
+    if kind == "D":
+        return any(key[0] == "D" and key[1] == arch and key[2] == value and key[10] == detail for key in landscape_keys)
+    if kind == "X-role":
+        return any(key[0] == "X" and key[1] == arch and key[7] == detail for key in landscape_keys)
+    return any(key[0] == "X" and key[1] == arch and key[9] == "llama-retuned" for key in landscape_keys)
+
+
+def _tiny_runs(runs, root) -> tuple[list[dict], set[str]]:
     """The planned tiny-landscape runs; the gpuresume pairs share their stage and widths but are not landscapes."""
     planned = {row["name"] for row in sweep.generate("small", "smoke", "tiny", root / "absent")}
     return [row for row in runs if row.get("name") in planned], planned
@@ -508,7 +511,7 @@ def coord_passed(result) -> Passed:
                     for row in rows))
 
 
-def _coord_result(directory, arch):
+def _coord_result(directory, arch) -> Record:
     """``arch``'s coord JSON, None while its chain has not finished, or a failed result with its ``reason``: one not
     run from a committed checkout without uncommitted edits (`train.git_edits` of an empty diff), at ``arch``'s
     registered looks (`coord.LOOKS`) and widths (`coord.WIDTHS`), or not the registered gate on a GPU (PROTOCOL 1a.1
@@ -534,7 +537,7 @@ def _coord_result(directory, arch):
     return result
 
 
-def gate_rows(stage, root, runs, output):
+def gate_rows(stage, root, runs, output) -> Record:
     """The gate table for ``stage``; ``output`` holds the plots written before gating."""
     root = Path(root)
     failed = [row for row in runs if row.get("finished") is not True and row.get("diverged") is None]
@@ -621,7 +624,7 @@ def gate_rows(stage, root, runs, output):
     raise ValueError(f"unknown stage {stage}")
 
 
-def collect(stage, root):
+def collect(stage, root) -> Path:
     root = Path(root)
     output = root / "collect" / stage
     if output.exists():
@@ -691,7 +694,7 @@ def collect(stage, root):
     return output
 
 
-def main(argv=None):
+def main(argv=None) -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--stage", choices=("1a", "1b", "2", "3"), required=True)
     parser.add_argument("--root", default=None)

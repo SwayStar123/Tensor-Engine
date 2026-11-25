@@ -10,14 +10,22 @@ from tests.primcheck_replay import OPS
 
 RULE = {(known.FILE, "last_statement_if")}
 
+NOT_CHECKS = {
+    "tests.branch_coverage:_inside": "whether an instruction's position lies in a source span: a geometry helper",
+    "tests.branch_coverage:BranchRecorder._operand": "whether a jump lands on an operand of its own condition: a "
+                                                     "geometry helper of `arms`",
+}
 
-def _branches(*arguments) -> str | None:
-    """`unreviewed` after `known.last_statement_if` ran on each of ``arguments``, nothing reviewed."""
+
+def _branches(*arguments, reviewed: bool = False) -> str | None:
+    """`unreviewed` after `known.last_statement_if` ran on each of ``arguments``, every arm not taken reviewed or
+    none."""
     with BranchRecorder([known], RULE) as recorder:
         for x in arguments:
             with window():
                 known.last_statement_if(x)
-    return unreviewed(recorder.arms(), {})
+    arms = recorder.arms()
+    return unreviewed(arms, {arm.key for arm, taken in arms if not taken} if reviewed else set())
 
 
 GAIN, BIAS = OPS + "gainMul", OPS + "biasAdd"
@@ -31,6 +39,13 @@ def _certificate(*axioms: str) -> dict:
     """``biasAdd u v = gainMul u v`` proved with ``axioms``."""
     return {"name": "certificate", "kind": "theorem", "body": [], "axioms": list(axioms),
             "statement": {"equation": {"lhs": BIAS, "rhs": [GAIN], "refusal": None}}}
+
+
+def _refused_certificate() -> dict:
+    """`_certificate` whose equation the export refused to read."""
+    certificate = _certificate(*sorted(ALLOWED_AXIOMS))
+    certificate["statement"]["equation"]["refusal"] = "unsupported_statement"
+    return certificate
 
 
 def _dump(*, axioms: tuple[str, ...] = ()) -> dict:
@@ -71,13 +86,17 @@ def _corrupted(corrupt) -> dict:
 
 
 PLANTS = {
-    "tests.branch_coverage:unreviewed": Plant(lambda: _branches(1), lambda: _branches(0, 1)),
+    "tests.branch_coverage:unreviewed": (Plant(lambda: _branches(1), lambda: _branches(0, 1)),
+                                         Plant(lambda: _branches(1), lambda: _branches(1, reviewed=True))),
     "tests.primcheck_audit:checked_witnesses": tuple(
         Plant(lambda corrupt=corrupt: checked_witnesses(_corrupted(corrupt)), lambda: checked_witnesses(_dump()),
               raises=AssertionError) for corrupt in CORRUPTIONS.values()),
-    "tests.primcheck_audit:certificate_refusal": Plant(
-        lambda: certificate_refusal(_certificate("sorryAx"), {GAIN}),
-        lambda: certificate_refusal(_certificate(*sorted(ALLOWED_AXIOMS)), {GAIN})),
+    "tests.primcheck_audit:certificate_refusal": tuple(
+        Plant(fault, lambda: certificate_refusal(_certificate(*sorted(ALLOWED_AXIOMS)), {GAIN})) for fault in (
+            lambda: certificate_refusal(_certificate("sorryAx"), {GAIN}),
+            lambda: certificate_refusal(_certificate("Classical.choice", "Foreign.axiom"), {GAIN}),
+            lambda: certificate_refusal(_certificate(*sorted(ALLOWED_AXIOMS)), set()),
+            lambda: certificate_refusal(_refused_certificate(), {GAIN}))),
     "tests.primcheck_audit:coverage_failure": Plant(lambda: coverage_failure([_dump(axioms=("sorryAx",))]),
                                                     lambda: coverage_failure([_dump()])),
 }
