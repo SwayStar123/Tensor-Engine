@@ -176,11 +176,13 @@ def test_prompts_name_the_sha_the_shard_and_the_tier_setup(capsys):
     prompts = capsys.readouterr().out.split("\n\n")
     assert len(prompts) == 3
     for index, prompt in enumerate(prompts, 1):
-        assert f"git fetch origin train && git checkout --detach abc123 && sh tools/bootstrap.sh --lean && " \
-               f"python tools/shard_run.py run {index}/3 --tier full" in prompt
+        assert f"git fetch origin train && git checkout --detach abc123 && sh tools/bootstrap.sh --lean." in prompt
+        assert f"setsid nohup python tools/shard_run.py run {index}/3 --tier full > /tmp/shard_run.log 2>&1 " \
+               "< /dev/null &" in prompt
+        assert "until [ -f /tmp/shard_run.done ]" in prompt
         assert "never regenerate tests/golden/execution.txt" in prompt
     shard_run.main(["prompts", "--shards", "1", "--tier", "fast", "--ref", "train", "--sha", "abc123"])
-    assert "sh tools/bootstrap.sh &&" in capsys.readouterr().out
+    assert "sh tools/bootstrap.sh." in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("tier", ["fast", "full"])
@@ -292,6 +294,7 @@ def test_a_run_without_usable_junit_still_yields_a_failing_result_with_the_outpu
 
 
 def patch_run(monkeypatch, tmp_path, code, output):
+    monkeypatch.setattr(shard_run, "MARKER", tmp_path / "done")
     monkeypatch.setattr(shard_run, "collected_ids", lambda tier, shard: ALL)
     monkeypatch.setattr(shard_run, "stream", lambda argv, env: (code, output))
     monkeypatch.setattr(shard_run, "table_rows", lambda: {"file_times": {}, "file_memory": {}, "tables_written": False})
@@ -301,11 +304,13 @@ def patch_run(monkeypatch, tmp_path, code, output):
 
 def test_run_uploads_a_failing_result_when_pytest_leaves_no_junit(tmp_path, monkeypatch, capsys):
     patch_run(monkeypatch, tmp_path, 4, "ERROR: usage")
+    assert not shard_run.MARKER.exists()
     assert shard_run.main(["run", "1/2", "--tier", "fast", "--store", str(tmp_path / "store")]) == 4
     key = shard_run.result_key(head(), "fast", 1, 2)
     uploaded = json.loads(DirStore(tmp_path / "store").get(key))
     assert uploaded["exit_code"] == 4 and "ERROR: usage" in uploaded["output_tail"] and uploaded["ran"] == []
     assert "JUNIT PROBLEM: no junit.xml" in capsys.readouterr().out
+    assert shard_run.MARKER.read_text() == "4"
 
 
 def test_run_fails_when_the_upload_does(tmp_path, monkeypatch):
@@ -317,6 +322,16 @@ def test_run_fails_when_the_upload_does(tmp_path, monkeypatch):
     monkeypatch.setattr(shard_run, "open_store", lambda directory: Broken())
     with pytest.raises(OSError, match="bucket down"):
         shard_run.main(["run", "1/2", "--tier", "fast"])
+    assert shard_run.MARKER.read_text() == "1"
+
+
+def test_run_writes_a_zero_marker_after_a_successful_run(tmp_path, monkeypatch):
+    patch_run(monkeypatch, tmp_path, 0, "=== 1 passed in 0.1s ===")
+    monkeypatch.setattr(shard_run, "build_result", lambda *args: {
+        **fake_result("s", 1, 2, ALL), "failures": [], "junit_problem": None, "output_tail": "", "tables_written": False,
+        "ran": ALL})
+    assert shard_run.main(["run", "1/2", "--tier", "fast", "--store", str(tmp_path / "store")]) == 0
+    assert shard_run.MARKER.read_text() == "0"
 
 
 def test_changed_rows_keep_new_and_changed_rows_only():

@@ -32,6 +32,8 @@ SUMMARY = re.compile(r"^=+ (.+ in [\d.]+s.*?) =+$", re.M)
 LEAN_SKIPS = re.compile(r"^lean skips: \d+$", re.M)
 ADDRESS = re.compile(r" at 0x[0-9a-fA-F]+")
 SERIAL_LIMIT = 8        # more failed ids than this rerun on all cores
+MARKER = Path("/tmp/shard_run.done")     # `run` writes its exit code here when it ends
+LOG = "/tmp/shard_run.log"
 TAIL = 3000             # characters of output kept when a run leaves no junit
 
 
@@ -205,6 +207,17 @@ def run_argv(tier, shard, cores, tmp):
 
 
 def run(args):
+    """Run the shard; the marker file holds the exit code as its last act, whatever the outcome."""
+    MARKER.unlink(missing_ok=True)
+    code = 1
+    try:
+        code = run_shard(args)
+        return code
+    finally:
+        MARKER.write_text(str(code))
+
+
+def run_shard(args):
     sha, tier = git("rev-parse", "HEAD"), args.tier
     if tier == "full" and (code := subprocess.run([sys.executable, "tools/lean_cache.py", "build"], cwd=ROOT).returncode):
         return code
@@ -390,12 +403,13 @@ def rerun(args):
 def shard_prompt(index, args, sha):
     bootstrap = "sh tools/bootstrap.sh" + (" --lean" if args.tier == "full" else "")
     return (f"You are shard {index}/{args.shards} of a {args.tier}-tier test run at commit {sha}. In the Tensor-Engine "
-            f"checkout run exactly: git fetch origin {args.ref} && git checkout --detach {sha} && {bootstrap} && "
-            f"python tools/shard_run.py run {index}/{args.shards} --tier {args.tier}. Run each command in the "
-            "foreground, and if one is moved to the background wait for it in a foreground loop until it ends. Never "
-            "kill a process you did not start, never edit code, never regenerate tests/golden/execution.txt. When it "
-            "ends, reply with the printed report from '=== SHARD REPORT ===' through its 'local copy' line, verbatim, "
-            "then any error the command printed after it, and nothing else.")
+            f"checkout run in the foreground: git fetch origin {args.ref} && git checkout --detach {sha} && "
+            f"{bootstrap}. Then start the run fully detached (a tool timeout must not kill it): setsid nohup python "
+            f"tools/shard_run.py run {index}/{args.shards} --tier {args.tier} > {LOG} 2>&1 < /dev/null & "
+            f"Then wait with foreground calls of `timeout 240 sh -c 'until [ -f {MARKER} ]; do sleep 10; done'`, "
+            f"repeating until {MARKER} exists (it holds the exit code). Never kill a process you did not start, never "
+            "edit code, never regenerate tests/golden/execution.txt. Then cat the log and reply with the text from "
+            "'=== SHARD REPORT ===' through its 'local copy' line verbatim, then any error after it, and nothing else.")
 
 
 def prompts(args):
