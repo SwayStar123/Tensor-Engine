@@ -45,7 +45,7 @@ from .assumptions import (BOUNDED_RADIAL_SHARE, CHECKS, DENSE_GRADIENT_SUPPORT, 
                           SMALL_POLAR_RETRACTION, SPREAD_ATTENTION, UNIFORM_IDS, USE_SUM_NONCANCELLATION,
                           GradientScale, Stated)
 from .bounds import LOWER, UPPER, Bound, _merged, bounds, rank_one_lifts
-from .calculus import Optimizer, has_setting, step_one_rank
+from .calculus import Manifold, Optimizer, Stiefel, has_setting, step_degree, step_one_rank
 from .errors import REFUSALS, FrontendError, UnsupportedMeasurementError
 from .exponents import ONE, Mono, is_mono, mono_max
 from .init_law import InitLaw
@@ -241,7 +241,7 @@ class Check:
 
     def band(self, allowance: float) -> tuple[float, float]:
         """The error's (low, high) at a finite-size ``allowance``, before the margin: shifted by a deviation's offset,
-        widened to its cap on its side, open on a one-sided gate's side."""
+        widened to its cap on its side, open on a one-sided gate's side, widened by a bound's slack on its closed one."""
         self._require_calibrated()
         dev = self.expected
         if dev is not None and dev.offset is not None:
@@ -250,7 +250,9 @@ class Check:
             if dev.cap < allowance:
                 raise ValueError(f"deviation {dev.quantity} {dev.name}: cap {dev.cap} below the allowance {allowance}")
             return (-dev.cap, allowance) if dev.side == UPPER else (-allowance, dev.cap)
-        return (-math.inf if self.side == UPPER else -allowance, math.inf if self.side == LOWER else allowance)
+        slack = self.bound.slack if dev is None and self.bound is not None else 0.0
+        return (-math.inf if self.side == UPPER else -allowance - slack,
+                math.inf if self.side == LOWER else allowance + slack)
 
     def margin(self, level: float, seeds: int | None = None) -> float:
         """k se at ``seeds`` (default: the check's), k the Student-t quantile at ``level`` with share n - 1 degrees of
@@ -567,10 +569,10 @@ def _pooled(name: str, by_block: Mapping[int, float], flags, residues: dict, ear
 
 
 def _retraction_share(group: dict, p: torch.Tensor, before: torch.Tensor) -> float | None:
-    """A sphere group's largest step over its radius before its retraction (a row's, per row), at the gradient ``p``
-    holds: the executed lr for a normalised step (lr x radius by construction), else the raw step replayed off the
-    sphere. None off a sphere or for a tangent step."""
-    if not group["sphere"] or group["step"] == "tangent":
+    """A radially retracted sphere group's largest step over its radius before its retraction (a row's, per row), at
+    the gradient ``p`` holds: the executed lr for a normalised step (lr x radius by construction), else the raw step
+    replayed off the sphere. None for any other group (off a sphere, a tangent step, a Stiefel retraction)."""
+    if not group["sphere"] or group["step"] == "tangent" or group["constraint"] is not None:
         return None
     if group["step"] == "normalized":
         return group["lr"]
@@ -1091,7 +1093,9 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
 
 
 def _by_ratio(found: Mapping[str, Mapping[float, float]], ratios) -> Mapping[str, tuple[float, ...]]:
-    """Per class, its values in ratio order (`Executed.retraction`)."""
+    """Per class, its values in ratio order (`Executed.retraction`); a class measured at only some ratios raises."""
+    if missing := {name: sorted(set(ratios) - by.keys()) for name, by in found.items() if by.keys() != set(ratios)}:
+        raise ValueError(f"retraction shares missing at ratios {missing}")
     return MappingProxyType({name: tuple(by[ratio] for ratio in ratios) for name, by in found.items()})
 
 
@@ -1129,7 +1133,8 @@ class Executed:
     nulls: NullCheck = field(default_factory=NullCheck)     # the blocks left out of pooled rows as null
     # the rows whose seed value pools a count of block copies that changes across the ratios (`seed_slopes`)
     varying: frozenset[tuple[str, str]] = frozenset()
-    # per sphere class, at each ratio its largest first step over its radius before the retraction (`_retraction_share`)
+    # per radially retracted class, at each ratio its largest first step over its radius before that retraction
+    # (`_retraction_share`)
     retraction: Mapping[str, tuple[float, ...]] = field(default_factory=lambda: MappingProxyType({}))
 
 
@@ -2200,22 +2205,18 @@ def _eps_checks(d: Derivation, rules, optimizer, axis: str, ratios, checks, comp
 
 def _update_checks(d: Derivation, rules, axis: str, ratios, data, checks, grads: Derivation,
                    executed: Executed) -> list:
-    """Each stepped class's first stored displacement, made effective by its multiplier (so the lr and multiplier
-    coefficients share it, `coverage.READS`), against `first_update` at ``grads``' first gradient. A step whose entry
-    reads its gradient (rate: slope per unit of the gradient's) is read net of its "param" check's measured error, seed
-    by seed: exact for an entry homogeneous in the gradient, so that check's bound, a reading of the gradient, leaves
-    the step two-sided. Upper bounds: an eps outgrowing what it damps at the first gradient; a retraction (convex:
-    exact; a sphere's radial projection: within (1 - rho)^-1/2 of the step at a pre-retraction share rho of the
-    radius, undetermined where that excess's slope over the ratios exceeds `SMALL_SIZES`; Stiefel: stated,
-    `SMALL_POLAR_RETRACTION`). Undetermined: an undetermined step, a lookup whose read share moves along the axis, a
-    moment clock scaling along it over a zero-state filter, a first-step rank crossover. A predicted step measured
-    zero fails."""
+    """Each stepped class's first stored displacement, made effective by its multiplier (shared by the lr and multiplier
+    cells, `coverage.READS`), against `first_update` at ``grads``' first gradient. Premises: a step of gradient degree e
+    (`calculus.step_degree`) is read net of e times its "param" check's measured error, seed by seed, exact for an
+    entry homogeneous in the gradient (so that check's bound, a reading of the gradient, does not carry over); an eps
+    outgrowing what it damps at the first gradient, or a retraction, only lowers the step (upper bounds; a Stiefel
+    one's excess stated, `SMALL_POLAR_RETRACTION`). Undetermined where the first step's law is not derived."""
     optimizer, x = executed.first_step, np.array(executed.x)
     rows = sorted({n for q, n in data[ratios[0]] if q == "update"})
     if rows and optimizer is None:
         raise ValueError(f"update rows {rows}: measured at no first step (`Executed.first_step`)")
     by_key = {(c.quantity, c.name): c for c in checks}
-    zero, ray = _structural_zeros(d.graph), Mono.of(**{axis: 1})
+    zero = _structural_zeros(d.graph)
     weights = (x - x.mean()) / ((x - x.mean()) ** 2).sum()      # a least-squares slope's weight on each ratio
     out = []
     for name in rows:
@@ -2232,7 +2233,6 @@ def _update_checks(d: Derivation, rules, axis: str, ratios, data, checks, grads:
         alpha, g1 = rule.multiplier, grads.params[name].grad
         u = first_update(d, name, optimizer, alpha, g1)
         transform = optimizer.transform_for(r.param, r.geometry)
-        entry = partial(optimizer.step_entry, r, alpha, first=True)
         offset, why, bound, stated = -engine_slope(alpha, axis, ratios), [], None, d.stated
         if isinstance(u, Undetermined):
             why.append(f"its first step is {u}")
@@ -2245,9 +2245,10 @@ def _update_checks(d: Derivation, rules, axis: str, ratios, data, checks, grads:
                 and transform.zero_state_term(DEFAULT_BETAS) is not None):
             why.append("its 1 - beta1 scales along the axis and its filter starts from a zero state: the first tap's "
                        "share of the stationary gain is not derived")
+        manifold = optimizer.manifold_for(r.param, r.geometry)
         if not isinstance(u, Undetermined):
-            rate = engine_slope(entry(g1 + ray), axis, ratios) - engine_slope(entry(g1), axis, ratios)
-            if abs(rate) > SLOPE_ROUNDING:
+            rate = float(step_degree(transform, manifold))
+            if rate:
                 c = by_key.get(("param", name))
                 if c is None or c.undetermined is not None:
                     why.append("its step reads its gradient, which has no exponent here: "
@@ -2266,25 +2267,31 @@ def _update_checks(d: Derivation, rules, axis: str, ratios, data, checks, grads:
                              > engine_slope(optimizer.eps(replace(r, eps_gradient=g1), alpha), axis, ratios)):
             bound = Bound(UPPER, f"its eps {eps} outgrows the quantity it damps at the first gradient {g1}: the step "
                                  "falls below its undamped size")
-        manifold = optimizer.manifold_for(r.param, r.geometry)
+        # each retraction bounds the displacement pointwise, at every ratio; its slope bound, like the convex one's, rests
+        # on the deficit below the step keeping its asymptotic order along the axis (no lower bound where w_i < 0)
         if manifold is not None and manifold.step != "tangent":     # a tangent step's retraction is second order
             if manifold.nonexpansive_retraction:
                 retracted = Bound(UPPER, "its retraction projects onto a convex set holding the weight: no farther "
                                          "than the step")
-            elif manifold.constraint == "stiefel":
+            elif isinstance(manifold, Stiefel):
                 retracted = Bound(UPPER, "its polar retraction drops the step's normal part", SMALL_POLAR_RETRACTION)
-            else:
-                # |P(W + D) - W| <= |D| / sqrt(1 - rho) for the radial projection P, rho = |D| / r: the closed side's
-                # excess, a log-RMS in [0, -log(1 - rho) / 2] at each ratio, moves the slope by at most its positive part
-                shares = np.array(executed.retraction.get(name, [math.inf] * len(ratios)))
-                excess = float(weights.clip(min=0) @ (-np.log1p(-shares) / 2)) if (shares < 1).all() else math.inf
-                if excess > SMALL_SIZES:
+            elif isinstance(manifold, Manifold):
+                # |P(W + D) - W| <= |D| / sqrt(1 - rho) for the radial projection P, rho = |D| / r: an excess in log-RMS
+                # in [0, -log(1 - rho) / 2] at each ratio, which moves the slope up by at most its positive-weight part
+                shares = np.array(executed.retraction.get(name, [math.inf]))     # inf: not measured (`compare`)
+                if (shares < 1).all():
+                    slack = float(weights.clip(min=0) @ (-np.log1p(-shares) / 2))
+                    retracted = Bound(UPPER, f"its radial retraction drops the step's radial part (its excess over the "
+                                             f"step, at pre-retraction shares {shares.max():.2g} of the radius, at "
+                                             f"most {slack:.2g} in slope)", slack=slack)
+                else:
                     why.append(f"its pre-retraction step reaches {shares.max():.2g} of its radius: the radial "
-                               f"projection's excess over the step moves its slope by up to {excess:.2g}, beyond the "
-                               f"allowance {SMALL_SIZES}")
-                retracted = Bound(UPPER, "its radial retraction drops the step's radial part (excess over the step "
-                                         f"at most {excess:.2g} in slope)")
-            bound = retracted if bound is None else _merged(key, bound, retracted)
+                               "projection's excess over the step is not bounded")
+                    retracted = None
+            else:
+                raise ValueError(f"{name}: no first-step reading of a {type(manifold).__name__} retraction")
+            if retracted is not None:
+                bound = retracted if bound is None else _merged(key, bound, retracted)
         f = fit(x, seeds, _POWER["update"], varying=varying, offset=offset)
         if why:
             out.append(Check(*key, math.nan, f.slope, f.se, len(seeds[0]), share=f.share, undetermined="; ".join(why)))

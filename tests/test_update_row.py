@@ -1,5 +1,6 @@
 """The first-step displacement row ("update", `validate._update_checks`) and the own row read at the first step: a
 wrong learning rate shows in the class it is planted on, by the plant, on both executors."""
+import math
 from dataclasses import replace
 from functools import cache
 
@@ -17,6 +18,7 @@ from tensor_engine.model_zoo.models import mlp, parallel_block
 from tensor_engine.solve import derive_for
 from tensor_engine.verification import Outcome
 from tensor_engine import validate
+from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
 from tensor_engine.validate import (SMALL_SIZES, conformance, engine_slope, expected_quantities, first_scales,
                                     first_update, measured, module_conformance, own_change, param_uses)
 
@@ -181,6 +183,59 @@ def test_a_planted_multiplier_fails_the_multiplier_cells_update_reading():
     assert check.error - _rows(_module("sgd")[2])["update", MODULE_HIDDEN].error == pytest.approx(moved[1], abs=1e-4)
     cell = coverage(derivation, rules, result, ("width",))[MODULE_HIDDEN]["multiplier"]["width"]
     assert cell.status is Outcome.FAILED and f"fails: {check}" in cell.reason
+
+
+def test_a_planted_multiplier_moves_adams_update_row_by_the_derived_shift():
+    """Adam's sign step does not read the multiplier (degree 0): the row moves by the multiplier itself, within its
+    seeds' spread (the gradient's eps share moves with it)."""
+    derivation, rules, result = _module("adam", 1, "multiplier")
+    planted, correct = (_rows(r)["update", MODULE_HIDDEN] for r in (result, _module("adam")[2]))
+    moved = _Shifts(derivation, rules, "width", result.ratios["width"]).moved(MODULE_HIDDEN, "multiplier", "update",
+                                                                              MODULE_HIDDEN)
+    assert abs(planted.error - correct.error - moved[1]) <= 3 * math.hypot(planted.se, correct.se)
+
+
+@pytest.mark.parametrize("per", ["matrix", "row"])
+def test_the_radial_retraction_moves_a_first_step_no_farther_than_its_proved_bound(per):
+    """An executed raw first step on a sphere: the retracted displacement is within |D| / sqrt(1 - rho) of the weight,
+    rho the pre-retraction step over the radius (`validate._retraction_share`, per row on a row sphere)."""
+    torch.manual_seed(0)
+    weight = torch.nn.Parameter(torch.randn(32, 16) / 4)
+    weight.grad = torch.randn(32, 16)
+    before = weight.detach().clone()
+    opt = EngineOptimizer([{"params": [weight], "lr": 0.02, "betas": DEFAULT_BETAS, "eps": 1e-8, "direction": "adam",
+                            "sphere": True, "step": "raw", "per": per}])
+    rho = validate._retraction_share(opt.param_groups[0], weight, before)
+    opt.step()
+    norms = (lambda t: t.norm(dim=1)) if per == "row" else (lambda t: t.norm())
+    assert 0 < rho < 1
+    assert (norms(weight.detach() - before) <= rho * norms(before) / math.sqrt(1 - rho) * (1 + 1e-6)).all()
+
+
+def _raw_sphere(base_lr: float, sign: int = 0) -> dict:
+    checks = conformance(mlp(), Sphere(ADAM, step="raw"), "width", **{**KWARGS, "base_lr": base_lr},
+                         edit_rules=_planted(HIDDEN, sign))
+    return {(c.quantity, c.name): c for c in checks}
+
+
+@pytest.mark.parametrize("base_lr", [1e-3, 0.15])
+def test_a_raw_sphere_row_is_widened_by_its_retraction_excess(base_lr):
+    """A raw step on a sphere: the update row is an upper bound widened by its measured retraction excess (`Bound.slack`)
+    and passes, at a small step and at one whose excess is a sizable share of the allowance."""
+    correct = _raw_sphere(base_lr)
+    check = correct["update", HIDDEN]
+    assert check.side == UPPER and 0 < check.bound.slack
+    assert check.failure(SMALL_SIZES, _level(correct.values())) is None
+
+
+def test_a_planted_lr_fails_a_small_raw_sphere_step():
+    """At a small pre-retraction share the excess is negligible: a larger lr fails the closed side."""
+    planted = _raw_sphere(1e-3, 1)
+    assert planted["update", HIDDEN].failure(SMALL_SIZES, _level(planted.values())) is not None
+
+
+def test_a_raw_sphere_step_reaching_its_radius_is_undetermined():
+    assert "excess over the step is not bounded" in _raw_sphere(0.3)["update", HIDDEN].undetermined
 
 
 def test_own_reads_first_step_mu():
