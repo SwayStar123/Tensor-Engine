@@ -85,11 +85,11 @@ def refusal(cfg):
 
 
 def _estimate(found):
-    """A match's κ_g/κ_h estimate at full precision (the tolerance reads it) with its standard error, or why it is
-    undetermined."""
+    """A match's κ_g/κ_h estimate at full precision (the tolerance reads it) with its standard error and estimated
+    rounding, or why it is undetermined."""
     if isinstance(found, Undetermined):
-        return {"ratio": None, "ratio_se": None, "ratio_why": found.reason}
-    return {"ratio": found.value, "ratio_se": found.se, "ratio_why": None}
+        return {"ratio": None, "ratio_se": None, "ratio_rounding": None, "ratio_why": found.reason}
+    return {"ratio": found.value, "ratio_se": found.se, "ratio_rounding": found.rounding, "ratio_why": None}
 
 
 def _exposure(model, group):
