@@ -549,7 +549,8 @@ def traced_case(module, example, layouts, axes, seq: int, prepare=None, evaluati
     def make():
         from tensor_engine import trace
 
-        traced = trace(lambda **sizes: module(**sizes).train(not evaluating), example, None, layouts, axes=axes)
+        traced = trace(lambda **sizes: module(**sizes).train(not evaluating), example, None, layouts, axes=axes,
+                       loss_reduction="sum")
         scale = {name: high for name, (_, high) in axes.items()}
         torch.manual_seed(0)
         built = module(**scale).double().train(not evaluating)

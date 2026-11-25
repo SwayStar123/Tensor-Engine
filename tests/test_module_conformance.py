@@ -1026,7 +1026,8 @@ def test_user_module_conformance_rejects_unequal_stack_blocks():
 @pytest.mark.slow
 def test_user_module_conformance_measures_depth_stream_and_detects_wrong_multiplier():
     example = lambda model: (torch.randn(2, 4, model.blocks[0].proj.in_features),)  # noqa: E731
-    traced = trace(ReluStack, example, None, {"x": "BTF"}, axes={"width": (8, 16), "depth": (1, 2)})
+    traced = trace(ReluStack, example, None, {"x": "BTF"}, axes={"width": (8, 16), "depth": (1, 2)},
+                   loss_reduction="sum")
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
     checks = module_conformance(ReluStack, example, traced, derivation, rules, ADAM,
@@ -1048,8 +1049,9 @@ def test_a_marker_in_a_depth_stack_derives_and_executes_its_depth_exponent():
     example = lambda model: (torch.randn(2, 4, model.blocks[0].proj.in_features),)  # noqa: E731
     marked = partial(ReluStack, block=MarkedReluBlock)
     axes = {"width": (8, 16), "depth": (1, 2)}
-    traced = trace(marked, example, None, {"x": "BTF"}, axes=axes)
-    plain = parameterize(derive(trace(ReluStack, example, None, {"x": "BTF"}, axes=axes).graph), ADAM)
+    traced = trace(marked, example, None, {"x": "BTF"}, axes=axes, loss_reduction="sum")
+    plain = parameterize(derive(trace(ReluStack, example, None, {"x": "BTF"}, axes=axes, loss_reduction="sum").graph),
+                       ADAM)
     derivation = derive(traced.graph, init_independent_of=("depth",))
     rules = parameterize(derivation, ADAM)
     factor, proj = derivation.factors["branch"], rules["blocks.0.proj.weight"]
@@ -1161,7 +1163,8 @@ class RootPreNormStack(nn.Module):
 @pytest.mark.slow
 def test_module_conformance_measures_a_stack_at_the_model_root_along_depth():
     example = lambda model: (torch.randn(2, 4, model.inp.in_features),)  # noqa: E731
-    traced = trace(RootPreNormStack, example, None, {"x": "BTF"}, axes={"width": (8, 16), "depth": (1, 2)})
+    traced = trace(RootPreNormStack, example, None, {"x": "BTF"}, axes={"width": (8, 16), "depth": (1, 2)},
+                   loss_reduction="sum")
     assert traced.stacks == {"": "depth"} and stack_stream("") in traced.graph.tensors
     derivation = derive(traced.graph)
     checks = module_conformance(RootPreNormStack, example, traced, derivation, parameterize(derivation, ADAM), ADAM,

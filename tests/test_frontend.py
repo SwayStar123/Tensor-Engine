@@ -1305,9 +1305,9 @@ def test_shape_assert_uses_export_fallback_and_matches_fx_graph():
 
     example = lambda m: (torch.randn(2, 3, 4),)  # noqa: E731
     torch.manual_seed(3)
-    exported = trace(AssertLength, example, (8, 16), {"x": "BTF"})
+    exported = trace(AssertLength, example, (8, 16), {"x": "BTF"}, loss_reduction="sum")
     torch.manual_seed(3)
-    symbolic = trace(lambda width: AssertLength(width, False), example, (8, 16), {"x": "BTF"})
+    symbolic = trace(lambda width: AssertLength(width, False), example, (8, 16), {"x": "BTF"}, loss_reduction="sum")
     def structure(traced):
         return [(op.kind, tuple(x.name for x in op.inputs), op.output.name,
                  tuple(dim.name for dim in op.output.dims), None if op.param is None else op.param.name,
