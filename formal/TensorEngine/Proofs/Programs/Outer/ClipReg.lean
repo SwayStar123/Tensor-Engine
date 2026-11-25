@@ -3,7 +3,8 @@
    arrays are controlled by the G-var gaps and the kernel gaps when one kernel is globally Lipschitz
    (`vn_reg_sub_le`: registers of a Lipschitz kernel are Lipschitz in Euclidean norm); with a bounded kernel they
    are bounded (`abs_reg_le`). -/
-import TensorEngine.Proofs.Programs.ClipMom.Lip
+import Mathlib.Algebra.Order.Star.Real
+import TensorEngine.Proofs.Programs.ClipMom.Profile
 import TensorEngine.Proofs.Programs.Outer.Lang
 import TensorEngine.Proofs.Programs.Outer.Vstat
 

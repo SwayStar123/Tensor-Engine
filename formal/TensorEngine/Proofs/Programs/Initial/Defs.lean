@@ -52,6 +52,13 @@ def ivLaw (M n : ℕ) (μ : Fin d → ℝ) (S : Matrix (Fin d) (Fin d) ℝ) :
     Measure ((Fin n → Fin d → ℝ) × (Idx M n → ℝ)) :=
   (Measure.pi fun _ : Fin n => ivRow μ S).prod (matsLaw M n)
 
+instance (M n : ℕ) (μ : Fin d → ℝ) (S : Matrix (Fin d) (Fin d) ℝ) : IsProbabilityMeasure (ivLaw M n μ S) := by
+  haveI : IsProbabilityMeasure (ivRow μ S) := by
+    unfold ivRow
+    exact (Measure.isProbabilityMeasure_map_iff (WithLp.measurable_ofLp 2 (Fin d → ℝ)).aemeasurable).2 inferInstance
+  unfold ivLaw
+  infer_instance
+
 /-! ### The encoding -/
 
 /-- Instruction k < d uses the fresh matrix M + k; instruction d + k uses `mat k`. -/

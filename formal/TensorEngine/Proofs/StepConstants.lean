@@ -85,7 +85,8 @@ theorem readout_coherence_identity_holds : readout_coherence_identity := by
   exact StepConstants.wishart_moments W hW hind A hA
 
 theorem quintic_divided_difference_identity_holds : quintic_divided_difference_identity := by
-  refine ⟨fun a b c p hp D C h0 hs k => ?_, fun x => rfl⟩
-  exact StepConstants.quintic_divided_difference a b c p hp D C h0 hs k
+  refine ⟨fun a b c p hp D C h0 hs k => ?_, fun x => ?_⟩
+  · exact StepConstants.quintic_divided_difference a b c p hp D C h0 hs k
+  · norm_num [Updates.nsPoly] <;> ring
 
 end TensorEngine

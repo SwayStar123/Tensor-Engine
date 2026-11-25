@@ -863,9 +863,9 @@ NETSOR_MOMENT_ZDOT_STEIN = Claim(
                "φ_a(m; ·) is differentiable in the row, c*_tk = E[∂res_k/∂ξ_t] (multivariate Stein, "
                "`Programs.stein_stdPi_pl`; the row map is differentiable, `Programs.GenX.differentiable_stGM`). The "
                "derivative is TOTAL in ξ_t: it follows ξ_t through every later G-var (all later uses of t's class via "
-               "the Cholesky coefficients, and the Ż terms of later uses). Rewriting Σ_t c*_tk dir_t as Yang's "
-               "Σ_j E[∂res_k/∂Ẑ_j] x̃^j (the triangular change of variables Ẑ = L* ξ within t's class) is linear "
-               "algebra and is not formalized; nor is the identification with Yang's definition of ∂/∂Ẑ. GIA at "
+               "the Cholesky coefficients, and the Ż terms of later uses). Yang's expected-partial formula in "
+               "the Gaussian hats is proved by `netsor_zdot_identification` for square programs and "
+               "`cdc_plus_zdot_derivative` at real width ratios. GIA at "
                "(t, k): c*_tk = 0 when res_k does not depend on ξ_t (`Programs.GenX.zdotGM_eq_zero_of_indep`). "
                "Excludes non-differentiable φ (relu) in (2)."),
     terms=(),
