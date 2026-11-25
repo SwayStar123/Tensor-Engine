@@ -1050,32 +1050,38 @@ def test_the_module_loss_cotangent_reads_one_value_per_entry_at_every_size():
 
 
 class ChannelShift(nn.Module):
-    """Logits plus one per-example scalar added to every class (a width-wide readout expanded over the classes)."""
+    """Logits plus one per-example scalar added to every class (a width-wide readout expanded over the classes);
+    ``split``: the classes laid out over two feature dims."""
 
-    def __init__(self, width, classes=8):
+    def __init__(self, width, classes=8, split=False):
         super().__init__()
-        self.classes = classes
+        self.classes, self.split = classes, split
         self.up, self.head = nn.Linear(16, width, bias=False), nn.Linear(width, classes, bias=False)
         self.shift = nn.Linear(width, 1, bias=False)
 
     def forward(self, x):
         h = torch.relu(self.up(x))
-        return self.head(h) + self.shift(h).expand(-1, self.classes)
+        logits = self.head(h) + self.shift(h).expand(-1, self.classes)
+        return logits.view(x.shape[0], 2, -1) if self.split else logits
 
 
 def _shift_conformance(build):
     example = lambda model: (torch.randn(4, 16),)  # noqa: E731
     traced = trace(build, example, (16, 32), {"x": "BF"})
     derivation = derive_for(traced.graph, ADAM)
-    return derivation, module_conformance(build, example, traced, derivation, parameterize(derivation, ADAM), ADAM,
-                                          seeds=3)
+    result = module_conformance(build, example, traced, derivation, parameterize(derivation, ADAM), ADAM, seeds=3)
+    return derivation, result, [c for c in result["width"] if not isinstance(c, Finding)]
+
+
+def _reads_gradient(c) -> bool:
+    return c.quantity not in ("forward", "init")
 
 
 def test_a_scalar_added_to_every_class_is_not_read_as_a_silent_zero():
     """The probe's centring cancels a shift the same at every class, as the cross-entropy does, so the shift's readout
     has a zero gradient there but a live one under an uncentred cotangent (an MSE's). The derivation leaves it
     unstepped (`LOSS_INVARIANT_PARAMETER`); conformance leaves its gradient unmeasured naming the probe's premise, which
-    every check states (`MODULE_LOSS_PROBE`)."""
+    the rows reading the centred gradient state (`MODULE_LOSS_PROBE`), the forward and init rows not."""
     model = ChannelShift(16).double()
     logits = model(torch.randn(4, 16, dtype=torch.float64))
     centred = _cotangent(logits.shape, ("batch", "feat"), 0)
@@ -1083,19 +1089,28 @@ def test_a_scalar_added_to_every_class_is_not_read_as_a_silent_zero():
     for c, zero in ((centred, True), (centred + row_mean, False)):
         (grad,) = torch.autograd.grad((logits * c).sum(), model.shift.weight, retain_graph=True)
         assert (grad.norm().item() < 1e-12) is zero, grad.norm()
-    derivation, result = _shift_conformance(ChannelShift)
+    derivation, result, checks = _shift_conformance(ChannelShift)
     assert "shift.weight" in derivation.unstepped
     assert MODULE_LOSS_PROBE.name in result.unchecked["width"][("grad", "shift.weight")]
-    checks = [c for c in result["width"] if not isinstance(c, Finding)]
-    assert checks and all(MODULE_LOSS_PROBE in c.stated and GROWING_CLASS_PROBE not in c.stated for c in checks)
+    assert {_reads_gradient(c) for c in checks} == {True, False}
+    assert all((MODULE_LOSS_PROBE in c.stated) is _reads_gradient(c) and GROWING_CLASS_PROBE not in c.stated
+               for c in checks)
 
 
-def test_a_class_count_growing_along_the_axis_is_scoped_to_the_probe():
-    """Classes as wide as the model: a cross-entropy's seed per entry would be C^-1/2, not the probe's O(1), so every
-    check states the scope (`GROWING_CLASS_PROBE`)."""
-    _, result = _shift_conformance(lambda width: ChannelShift(width, classes=width))
-    checks = [c for c in result["width"] if not isinstance(c, Finding)]
-    assert checks and all({MODULE_LOSS_PROBE, GROWING_CLASS_PROBE} <= set(c.stated) for c in checks)
+def test_a_module_whose_loss_input_is_not_centred_states_no_probe():
+    """One class: `_cotangent` does not centre, so no check rests on the probe."""
+    _, _, checks = _shift_conformance(lambda width: ChannelShift(width, classes=1))
+    assert checks and not any({MODULE_LOSS_PROBE, GROWING_CLASS_PROBE} & set(c.stated) for c in checks)
+
+
+@pytest.mark.parametrize("split", [False, True], ids=["one-dim", "two-dims"])
+def test_a_class_count_growing_along_the_axis_is_scoped_to_the_probe(split):
+    """Classes as wide as the model, on one feature dim or two: a cross-entropy's seed per entry would be C^-1/2, not
+    the probe's O(1), so every check states the scope (`GROWING_CLASS_PROBE`); the centring premise only where
+    `_cotangent` centres (one feature dim) and the row reads the gradient."""
+    _, _, checks = _shift_conformance(lambda width: ChannelShift(width, classes=width, split=split))
+    assert checks and all(GROWING_CLASS_PROBE in c.stated for c in checks)
+    assert all((MODULE_LOSS_PROBE in c.stated) is (not split and _reads_gradient(c)) for c in checks)
 
 
 class FlatScores(nn.Module):

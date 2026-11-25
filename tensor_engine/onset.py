@@ -328,9 +328,9 @@ def loss_scale_invariant(graph: Graph) -> frozenset[str]:
         t for t, kinds in invariances(graph, dominated=eps_dominated(graph)).kinds.items() if kinds & {SCALE, ANY}))
 
 
-def loss_upstream(graph: Graph) -> frozenset[str]:
-    """Tensors some forward path carries to the loss."""
-    upstream = {t.name for t in graph.loss_inputs}
+def loss_upstream(graph: Graph, inputs: Iterable | None = None) -> frozenset[str]:
+    """Tensors some forward path carries to the loss (to ``inputs``, some of its loss inputs, if given)."""
+    upstream = {t.name for t in (graph.loss_inputs if inputs is None else inputs)}
     for op in reversed(graph.ops):
         if op.output.name in upstream:
             upstream.update(t.name for t in op.inputs)

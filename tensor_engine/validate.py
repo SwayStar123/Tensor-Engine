@@ -48,8 +48,8 @@ from .exponents import ONE, Mono, is_mono, mono_max
 from .init_law import InitLaw
 from .lipschitz import layout_of
 from .liveness import Liveness, Unexecuted, executed, liveness
-from .onset import (gradient_tracked, init_forward, invariant_layers, loss_ignored, null_blocks, onset,
-                    zero_init_params, zero_init_reads)
+from .onset import (gradient_tracked, init_forward, invariant_layers, loss_ignored, loss_upstream, null_blocks,
+                    onset, zero_init_params, zero_init_reads)
 from .param_geometry import LOOKUP_ENCODINGS, ParamGeometry, is_lookup_input
 from .parameterization import Gauge, MultiplierFree, parameterize
 from .primitives import of
@@ -708,7 +708,7 @@ def _cotangent(shape, roles: tuple[str, ...], index: int) -> torch.Tensor:
     `_module_measure` sets before the build (a module reseeding the global generator moves it); centred where the
     cross-entropy ignores a shift (`onset.loss_invariance`: one feature dim of several classes; several feature dims
     have none, one class is read live, as the derivation's seed). A probe for a fixed-class shift-invariant objective
-    only (`MODULE_LOSS_PROBE`, stated on every module check)."""
+    only (`MODULE_LOSS_PROBE`, stated on the checks it reaches, `_probed`)."""
     h = torch.full(tuple(shape), _signed(torch.initial_seed() * 1_000_003 + index), dtype=torch.int64)
     for axis, size in enumerate(shape):
         h = _mix(h ^ torch.arange(size).view(*(-1 if k == axis else 1 for k in range(len(shape)))))
@@ -716,6 +716,23 @@ def _cotangent(shape, roles: tuple[str, ...], index: int) -> torch.Tensor:
     c = (-2 * u.log()).sqrt() * torch.cos(2 * math.pi * v)
     feats = [k for k, role in enumerate(roles) if role == "feat"]
     return c - c.mean(feats[0], keepdim=True) if len(feats) == 1 and shape[feats[0]] > 1 else c
+
+
+def _probed(graph, axis: str) -> Callable[[Check], tuple[Stated, ...]]:
+    """The probe premises a module check rests on: `MODULE_LOSS_PROBE` where `_cotangent` centres (a loss input of one
+    feature dim of several classes) and the row reads that input's gradient (a gradient or parameter row upstream of
+    it, or any change row: a step reads every gradient); `GROWING_CLASS_PROBE` too where a loss input's feature dim
+    grows along ``axis``."""
+    centred = [t for t in graph.loss_inputs if len(t.dims) == 1 and t.dims[0].base_size != 1]
+    upstream = loss_upstream(graph, centred)
+    params = {op.param.name for op in graph.ops if op.param is not None and op.output.name in upstream}
+    growing = (GROWING_CLASS_PROBE,) if any(d.size.get(axis) for t in graph.loss_inputs for d in t.dims) else ()
+
+    def premises(c: Check) -> tuple[Stated, ...]:
+        reads = (c.name in upstream if c.quantity == "grad" else c.name in params if c.quantity == "param"
+                 else c.quantity not in ("forward", "init"))
+        return ((MODULE_LOSS_PROBE,) if centred and reads else ()) + growing
+    return premises
 
 
 def _returned_loss(x, roles: tuple[str, ...], index: int):
@@ -2253,14 +2270,14 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
             unchecked[q, name] = ("its gradient is float rounding residue (its `signal` finding fails)" if name in residue
                                   else "its gradient under the measured loss (the outputs' sum) is rounding residue: "
                                        "its outputs cancel under that sum, so no slope of it is measured")
-        ignored = {("grad", name) for name in loss_ignored(derivation.graph)} & set(data[executed_ratios[0]])
+        ignored = ({("grad", name) for name in loss_ignored(derivation.graph, zero_init_params(derivation))}
+                   & set(data[executed_ratios[0]]))
         unchecked |= dict.fromkeys(ignored, f"the loss ignores it under `{MODULE_LOSS_PROBE.name}` (the class shift a "
                                             "fixed-class shift-invariant objective ignores): live under another one")
         dropped |= ignored
         data = {ratio: {key: v for key, v in by_key.items() if key not in dropped} for ratio, by_key in data.items()}
-        probe = (MODULE_LOSS_PROBE,) + ((GROWING_CLASS_PROBE,) if any(
-            len(t.dims) == 1 and t.dims[0].size.get(axis) for t in derivation.graph.loss_inputs) else ())
-        result[axis] = [replace(c, stated=c.stated + probe) if isinstance(c, Check) else c
+        probed = _probed(derivation.graph, axis)
+        result[axis] = [replace(c, stated=c.stated + probed(c)) if isinstance(c, Check) else c
                         for c in _checks(derivation.graph, derivation, rules, axis, executed_ratios, data,
                                          gradient_scale, executed, step=steps, forward_step=1)]
         eps, unchecked_eps = _eps_checks(derivation, rules, optimizer, axis, executed_ratios, result[axis],
