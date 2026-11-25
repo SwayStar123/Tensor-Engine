@@ -112,11 +112,11 @@ None. Derivation of the $\beta_3$ scheduler: [L:481-504] (Section 4.2). Reparame
 ### 9a. Errors, typos, inconsistencies in the paper
 
 - VERIFIED (typo): Algorithm `alg:ademamix` line "Apply bias corrections" writes $\hat\nu_1^{(t)}\leftarrow\nu_1^{(t)}/(1-\beta_2^t)$ [L:328]; only $\nu$ is defined [L:327, L:300] (no $\nu_1$).
-- VERIFIED (arithmetic): [L:405] says 770k vs 1.5M iterations reach the same loss with "$51\%$ fewer tokens (an economy of $96$M tokens)". With batch 128 and 1024 tokens ($131{,}072$ tokens/step) [L:378]: $770k/1.5M=51.3\%$ of the baseline's tokens, i.e. $48.7\%$ fewer; the saving is $730k\times131{,}072\approx95.7$B tokens, i.e. $96$B, not $96$M.
+- VERIFIED (arithmetic): [L:405] says 770k vs 1.5M iterations reach the same loss with "$51\%$ fewer tokens (an economy of $96$M tokens)". With batch 128 and 1024 tokens ($131{,}072$ tokens/step) [L:378]: $770k/1.5M=51.3\%$ of the baseline's tokens, i.e. $48.7\%$ fewer; the saving is $730k\times131{,}072\approx95.7$B tokens, i.e. $96$B, not $96$M (audit ademamix-9a-2, arXiv 2409.03137v2).
 - VERIFIED (inconsistent captions): the 2D toy example starts at $x^{(0)}=(0.3,1.5)$ in the text [L:1130] and at $[0.3,-1.5]$ in the figure caption [L:1142].
-- SUSPECTED: the schedulers divide by $T_\alpha$, $T_{\beta_3}$ [L:309-310], but the paper uses $T_{\alpha,\beta_3}=0$ when resuming from AdamW [L:798] and the code defaults are `T_alpha=0, T_beta3=0` [L:536-537]; at $T=0$ the formulas are undefined and the convention ($\alpha^{(t)}=\alpha$, $\beta_3^{(t)}=\beta_3$ at $T=0$) is not stated in the formulas.
+- AMBIGUITY: the schedulers divide by $T_\alpha$, $T_{\beta_3}$ [L:309-310], but the paper uses $T_{\alpha,\beta_3}=0$ when resuming from AdamW [L:798] and the code defaults are `T_alpha=0, T_beta3=0` [L:536-537]; at $T=0$ the formulas are undefined and the convention ($\alpha^{(t)}=\alpha$, $\beta_3^{(t)}=\beta_3$ at $T=0$) is not stated in the formulas.
 - VERIFIED (typo in code skeleton): the Optax state is declared with field `count_m2` [L:613] but `init_fn` builds it with `count_mu2=` [L:649]; `update_fn` reads `state.count_m2` [L:657].
-- SUSPECTED: after a switch the text says to replace $t$ by $t-t_{switch}$ in the scheduler equations [L:411]; it does not say whether bias correction of $m_1,\nu$ also restarts (the Optax skeleton keeps two clocks, `count` for bias correction and `count_m2` for the schedulers [L:662-664]).
+- AMBIGUITY: after a switch the text says to replace $t$ by $t-t_{switch}$ in the scheduler equations [L:411]; it does not say whether bias correction of $m_1,\nu$ also restarts (the Optax skeleton keeps two clocks, `count` for bias correction and `count_m2` for the schedulers [L:662-664]).
 - The symbol $\alpha$ is reused for Lion's interpolation weight [L:1407], unrelated to AdEMAMix's $\alpha$ (notation only).
 
 ### 9b. Discrepancies with our files

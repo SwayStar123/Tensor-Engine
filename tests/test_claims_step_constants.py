@@ -12,21 +12,24 @@ from tensor_engine.primitives.softmax import causal_softmax
 from tensor_engine.primitives.softmax import build_score_rows, mean_sum_p2
 
 import math
+from dataclasses import replace
 from fractions import Fraction
 
 import numpy as np
 import pytest
 import mpmath as mp
 import torch
+from sympy import Float, Rational
 
 from tensor_engine import step_constants as sc
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.claims import (SOFTMAX_BACKWARD_SECOND_MOMENT, STEP_FIRST_ORDER_GAIN, STEP_FUNCTION_SPACE_SIGN,
                                   STEP_GAIN_GAUSSIAN, STEP_GAUSSIAN_ATOMS, STEP_NORM_MEAN)
-from tensor_engine.claims.step_constants import CLAIMS, SIGN_MEAN, ConstClaim, Exact
+from tensor_engine.claims.core import claims_computed
+from tensor_engine.claims.step_constants import CLAIMS, QUINTIC_DIVIDED_DIFFERENCE, SIGN_MEAN, ConstClaim, Exact
 from tensor_engine.newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, orthogonalise
 from tensor_engine.calculus import Elementwise
-from tests.patching import patch_claim
+from tests.patching import patch_claim, with_constants
 from tensor_engine import ADAM, derive_for, parameterize
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.validate import _ratios_of
@@ -60,10 +63,10 @@ def test_every_claim_is_a_const_claim_with_lean_text_for_each_constant():
 def test_the_quintic_is_the_executed_one_and_its_five_step_value_is_enclosed():
     a, b, c = (STEP_FIRST_ORDER_GAIN.value(n) for n in ("ns_a", "ns_b", "ns_c"))
     assert (float(a), float(b), float(c)) == tuple(NEWTON_SCHULZ)
-    from tensor_engine.claims.step_constants import QUINTIC_DIVIDED_DIFFERENCE
-    for text in (STEP_FIRST_ORDER_GAIN.lean_identity, QUINTIC_DIVIDED_DIFFERENCE.lean_identity):
-        for decimal in ("3.4445", "-4.7750", "2.0315"):
-            assert decimal in text
+    for name, decimal in (("ns_a", "3.4445"), ("ns_b", "-4.7750"), ("ns_c", "2.0315")):
+        assert decimal in STEP_FIRST_ORDER_GAIN.lean_identity
+        assert "{k_" + name + "}" in QUINTIC_DIVIDED_DIFFERENCE.lean_identity
+        assert QUINTIC_DIVIDED_DIFFERENCE.value(name) == Fraction(decimal)
     t = Fraction(1)
     for _ in range(NEWTON_SCHULZ_STEPS):
         t = a * t + b * t ** 3 + c * t ** 5
@@ -410,7 +413,7 @@ def test_the_partial_divergence_of_the_executed_quintic(shape):
     assert np.abs(v @ np.diag(c) @ v.T - numeric).max() < 1e-5
 
 
-@pytest.mark.parametrize("steps", [1, 3, 5])
+@pytest.mark.parametrize("steps", [0, 1, 3, 5])
 @pytest.mark.parametrize("a,b,c,s,t", [
     (3.4445, -4.7750, 2.0315, 0.2, 0.7),
     (1.25, 0.3, -0.08, 0.4, 1.1),
@@ -418,10 +421,8 @@ def test_the_partial_divergence_of_the_executed_quintic(shape):
     (-0.7, 0.2, 0.04, 1.3, 1.3),
     (3.4445, -4.7750, 2.0315, 0.0, 0.0),
 ])
-def test_quintic_divided_difference_matches_the_lean_identity_branches(a, b, c, s, t, steps):
+def test_quintic_divided_difference_matches_the_lean_identity_branches(monkeypatch, a, b, c, s, t, steps):
     """The executable recurrence is each branch of the generated Lean identity for the composed quintic."""
-    from tensor_engine.claims.step_constants import QUINTIC_DIVIDED_DIFFERENCE
-
     fa, fb, fc, fs, ft = map(Fraction, (a, b, c, s, t))     # the floats' exact values: the closed forms stay exact
 
     def power(x):
@@ -442,15 +443,73 @@ def test_quintic_divided_difference_matches_the_lean_identity_branches(a, b, c, 
         expected = (power(fs) + fs * derivative(fs)) / (2 * fs)
     else:
         expected = (ft * power(ft) - fs * power(fs)) / (ft ** 2 - fs ** 2)
-    got = QUINTIC_DIVIDED_DIFFERENCE.formula(a, b, c, steps, s, t)
+    claim = with_constants(QUINTIC_DIVIDED_DIFFERENCE, ns_a=a, ns_b=b, ns_c=c)
+    monkeypatch.setattr(sc, "QUINTIC_DIVIDED_DIFFERENCE", claim)
+    got = sc.ns_divided_difference(steps, s, t)
     assert got == pytest.approx(float(expected), rel=1e-14, abs=1e-14)
 
 
-def test_quintic_divided_difference_rejects_opposite_inputs():
-    from tensor_engine.claims.step_constants import QUINTIC_DIVIDED_DIFFERENCE
+def _evaluate_quintic(steps, s, t):
+    return QUINTIC_DIVIDED_DIFFERENCE.evaluate(steps=steps, s=s, t=t)
 
-    with pytest.raises(ValueError, match="opposite inputs"):
-        QUINTIC_DIVIDED_DIFFERENCE.formula(1.0, 0.5, 0.1, 2, 0.4, -0.4)
+
+@pytest.fixture(params=[sc.ns_divided_difference, _evaluate_quintic])
+def quintic_read(request):
+    return request.param
+
+
+@pytest.mark.parametrize("steps,s,t,reason", [
+    (2, 1, -1, "opposite inputs"),
+    (2, 2, -2, "opposite inputs"),
+    (2, Fraction(1, 10 ** 400), -Fraction(1, 10 ** 400), "opposite inputs"),
+    (1, Rational(1, 2), -0.5, "opposite inputs"),
+    (-1, 1, 2, "nonnegative integer step count"),
+    (1.0, 0.0, 0.0, "nonnegative integer step count"),
+    (True, 0.0, 0.0, "nonnegative integer step count"),
+    (np.timedelta64(1, "ns"), 0.0, 0.0, "nonnegative integer step count"),
+    (0, float("nan"), 0.0, "finite real inputs"),
+    (0, 0.0, float("inf"), "finite real inputs"),
+    (0, -float("inf"), 0.0, "finite real inputs"),
+    (0, 0.0, 1j, "finite real inputs"),
+    (0, Float("0.5"), 0.0, "exact ratios for s and t"),
+    (0, np.timedelta64(1, "ns"), 0.0, "finite real inputs"),
+    (600, 0.0, 0.0, "finite result"),
+    (1, 1e100, 0.0, "finite result"),
+])
+def test_quintic_refuses_invalid_reads_without_recording_them(quintic_read, steps, s, t, reason):
+    with claims_computed() as computed:
+        with pytest.raises(ValueError, match=reason):
+            quintic_read(steps, s, t)
+    assert computed == set()
+
+
+@pytest.mark.parametrize("name,value", [("ns_a", float("nan")), ("ns_b", float("inf")), ("ns_c", 1j)])
+def test_quintic_refuses_invalid_coefficients_without_recording_them(name, value):
+    constants = dict(QUINTIC_DIVIDED_DIFFERENCE.constants)
+    constants[name] = value
+    claim = replace(QUINTIC_DIVIDED_DIFFERENCE, constants=tuple(constants.items()))
+    with claims_computed() as computed:
+        with pytest.raises(ValueError, match="finite real inputs"):
+            claim.evaluate(steps=0, s=0.0, t=0.0)
+    assert computed == set()
+
+
+def test_quintic_records_its_successful_zero_spectrum_read(quintic_read):
+    with claims_computed() as computed:
+        assert quintic_read(np.int64(1), 0.0, 0.0) == NEWTON_SCHULZ[0]
+    assert computed == {"quintic_divided_difference"}
+
+
+def test_ns_divided_difference_uses_nonwrapping_integer_powers():
+    s = 2 ** 16
+    assert sc.ns_divided_difference(1, np.int64(s), 0) == sc.ns_divided_difference(1, s, 0)
+
+
+def test_ns_divided_difference_skips_overflowing_unused_iterate():
+    a, b, c = NEWTON_SCHULZ
+    s = 1e65
+    expected = a + b * s ** 2 + c * s ** 4
+    assert sc.ns_divided_difference(1, s, 0.0) == pytest.approx(expected)
 
 
 def test_divergence_has_the_repeated_singular_value_limit():
@@ -472,8 +531,6 @@ def test_divergence_rejects_a_nonzero_map_at_a_zero_singular_value():
 
 def test_executed_quintic_repeated_spectrum_reads_the_claim(monkeypatch):
     """The actual normalized five-step map composes the proved repeated-positive scalar operation."""
-    from tensor_engine.claims.step_constants import QUINTIC_DIVIDED_DIFFERENCE
-
     g = np.diag([2.0, 2.0, 2.0])
     f = lambda t: np.array([sc.ns_iterate(5, float(x)) for x in t])
     df = lambda t: np.array([sc.ns_derivative(5, float(x)) for x in t])
@@ -486,14 +543,26 @@ def test_executed_quintic_repeated_spectrum_reads_the_claim(monkeypatch):
         return np.abs(v @ np.diag(c) @ v.T - np.einsum("ijil->jl", jac)).max()
 
     assert error() < 1e-10
-    original = QUINTIC_DIVIDED_DIFFERENCE.formula
+    original = QUINTIC_DIVIDED_DIFFERENCE.evaluator
+
+    def shifted(constants, **inputs):
+        return original(constants, **inputs) + (0.25 if inputs["s"] == inputs["t"] else 0.0)
+
     changed = ConstClaim(**{**QUINTIC_DIVIDED_DIFFERENCE.__dict__,
-                            "formula": lambda a, b, c, steps, s, t: (
-                                original(a, b, c, steps, s, t) + 0.25
-                                if s == t else original(a, b, c, steps, s, t)
-                            )})
+                            "evaluator": shifted})
     patch_claim(monkeypatch, sc, "QUINTIC_DIVIDED_DIFFERENCE", changed)
     assert error() > 1e-3
+
+
+def test_muon_spectrum_response_reads_the_quintic_in_stein_divergence():
+    from tensor_engine.use_kernels import Uses, coherence
+
+    uses = Uses(np.eye(2), 0.0)
+    x = sc.Stat(1.0)
+    law = sc.GradientLaw(2, sc.dense_columns(2, 2, x), 1.0, x, 2, x=x, coherence=coherence(uses, uses, batch=1))
+    with claims_computed() as computed:
+        sc.muon_spectrum_response(law)
+    assert QUINTIC_DIVIDED_DIFFERENCE.name in computed
 
 
 def test_coherence_ratios_are_stated_only_when_a_factor_reads_them():

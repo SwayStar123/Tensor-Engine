@@ -80,7 +80,7 @@ H_{ℓ+1} = H_ℓ + L^{-2α} σ² E φ(h)². For ReLU: H_L = (1 + σ²L^{-2α}/2
 - SignGD-with-decay: ΔW φ(h) = −η[(1/Z)⊙g φᵀ]φ − ηλ h^{ℓ+1}; h^{ℓ+1} = Θ(1). With η = η_base L^{α−1}/N,
   the appendix and table agree on λ = Θ_{N,L}(N), with no depth correction (`docs/papers/completep.md:210`).
 - Weight decay is set in practice by holding τ_EMA = 1/(η_base λ_base n_steps) fixed (Wang & Aitchison), with
-  τ_EMA = 0.1407 found near-optimal for all parameterizations.
+  τ_EMA = 0.1407 found near-optimal for all parameterizations (the caption says it "seems slightly off" for μP and α=1, `docs/papers/completep.md:185`).
 
 ### AdamW ε (App E.4) — "ε must match the gradient scale"
 - Gradient moment scalings: hidden (residual blocks) m_t, √v_t ~ L^{-α} N^{-1}; embedding/readout ~ N^{-1} (with
@@ -126,7 +126,7 @@ H_{ℓ+1} = H_ℓ + L^{-2α} σ² E φ(h)². For ReLU: H_L = (1 + σ²L^{-2α}/2
    backward-signal scale, where backward signal inside a block is N^{-1}·L^{-α}).
 5. **Vector parameters** (bias, LN gain): contraction dim is not width ⇒ no LLN factor N; LR gets only the depth
    factor.
-6. **Weight decay rule**: coupled λ scales as 1/η_width-part to keep η·λ constant in width; no depth factor.
+6. **Weight decay rule**: coupled λ scales as 1/η_width-part (η·λ constant in width); no depth factor, so η·λ ~ L^(α-1): decay and update are matched "on the same scale" (`docs/papers/completep.md:154`).
 7. **Laziness check** (optional diagnostic): compare order of first- vs second-order Taylor terms of block output in
    L — selects α = 1.
 8. The output multiplier/LR/init/ε form must respect the Adam symmetry (multiplier c ≡ init×c², LR×c, ε×c).

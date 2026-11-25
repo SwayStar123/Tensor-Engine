@@ -19,6 +19,7 @@ from .claims import (ADAM_CLOCK_BOUND, ADAM_HORIZON_BOUND,
                      SDE_MOMENT_CANDIDATE, SDE_STEP_DIFFUSION, SDE_STEP_RMS, SDE_STEPS, SDE_TRANSFORM_RESPONSE)
 from .errors import DerivationError, UnsupportedMeasurementError, reraise_prefixed
 from .exponents import Mono, is_mono
+from .grades import MARK
 from .symbolic_betas import Gaps, Lead, NotEvaluated, VanishingLead, as_gaps, depends_on, lead
 from .graph import Graph
 
@@ -140,6 +141,42 @@ def asserted_duration_exponent(gamma: Fraction, matched: Fraction) -> Stated:
     )
 
 
+CO_SCALED_EPS = "co-scaled eps"
+DOMINANT_EPS = "dominant eps"
+
+
+def eps_premise(data: TransformRuleData, dominant: bool) -> Stated:
+    """The premise of an emitted eps, read off the step's records: co-scaled, eps's gradient degree is its damped
+    quantities'; dominant, the power at which eps enters the step once it replaces them (as ``schedule`` reads it)."""
+    if dominant:
+        (power,) = data.output.without(data.damping, MARK).powers_of(MARK)
+        enters = Mono.of(eps=power)
+        return Stated(
+            DOMINANT_EPS,
+            "eps dominates every damped quantity it is added to over the whole transfer range and run (binding "
+            "wherever that quantity is largest over the range; not checked), so it replaces them and enters the step "
+            f"as {enters}: an lr rule, where one is derived, fixes only lr * {enters} (a constant eps is a gauge).")
+    degrees = sorted({grade.gradient for quantity in data.damping for grade in quantity.grades})
+    if len(degrees) == 1:
+        exact = "exactly" if data.transform.covariant else "to leading order (the step is not exactly covariant)"
+        identity = (f"eps scales as the quantities it is added to (gradient degree {degrees[0]}): rescaling the "
+                    f"gradient stream g -> c g with eps -> {Mono.of(c=degrees[0])} eps scales the step by "
+                    f"{Mono.of(c=data.output.grade.gradient)}, {exact}")
+    else:
+        identity = (f"eps is added to quantities of gradient degrees {', '.join(map(str, degrees))}: no rescaling of "
+                    "eps keeps the step's form, and it tracks the smallest of their scales")
+    return Stated(
+        CO_SCALED_EPS,
+        f"{identity}. A batch or duration change is not an exact gradient rescaling (a mean gradient A gives an RMS "
+        "sqrt(A^2 + sigma^2 / B)): eps at this scale, with this schedule's lr and steps, rests on the response "
+        "premises stated with it. The damped quantities are filter averages of the gradient statistics over the "
+        "path the run visits, not the current state's values. Assumed, not derived: on a noise-dominated scale and "
+        "a fixed problem those path averages carry no D power beyond their filter clocks' (the run stays "
+        "noise-dominated and its noise scale does not move with D; false where the noise falls with the loss). "
+        "Under that assumption this eps keeps its size relative to them along duration; it is not proved a "
+        "final-loss optimum.")
+
+
 _MATCHED_HORIZON_IS = "the matched horizon is gamma_D = "
 
 
@@ -198,9 +235,9 @@ SLOW_MEMORY_RESPONSE = Stated(
     "slow-memory OU limit",
     "The filter clocks scale with the horizon (1 - beta_i = c_i B/D) and the bias-corrected state converges jointly "
     "with the parameters from its zero init, entrance included (equations: findings 2026-11-10); proved on paper for "
-    "Adam (e >= 0, 0/0 read as 0) under Lipschitz F, bounded elliptic Lipschitz Sigma^1/2 and uniform fourth moments "
-    "(P47 1), for sign with Sigma_ii >= lambda > 0 (external derivation P47 item 1, refereed); assumed for other "
-    "readouts.",
+    "Adam with eps co-scaled (fixed e >= 0, 0/0 read as 0) under Lipschitz F, bounded elliptic Lipschitz Sigma^1/2 "
+    "and uniform fourth moments (P47 1), for sign with Sigma_ii >= lambda > 0 (external derivation P47 item 1, "
+    "refereed); assumed for other readouts (a dominant eps's linear one included).",
 )
 CENTRED_RESPONSE_SUSCEPTIBILITY = Stated(
     "centred response with nonzero susceptibility",
@@ -1259,20 +1296,8 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     if data.transform.weight_relative and not scale.displacement.le(Mono()) and not moment_error:
         moment_error = (f"transform {name}: its weight-relative step reads RMS(W) at the init's scale, but the "
                         f"displacement {scale.displacement} may outgrow it (`RELATIVE_WEIGHT_SCALE`)")
-    lr = (SDE_HORIZON_RESPONSE.exponent(horizon=horizon, response=m, displacement=scale.displacement)[0]
-          if not moment_error else Mono())
-    # a joint drift-diffusion match sets the batch power; its tokens power is the asserted duration exponent
     joint_match = not (moment_error or declared_response or drift_only)
-    shift = Mono()
-    unasserted = None       # why the factors reading gamma_D are undetermined; eps, decoupled decay and betas do not
-    if joint_match:
-        effective = lr + gain - scale.displacement
-        if scale.duration_exponent is None:
-            unasserted = Undetermined(_unasserted_duration(effective, tokens))
-            lr = unasserted
-        else:
-            shift = tokens * (scale.duration_exponent - effective.get("tokens"))
-            lr = lr + shift
+    unasserted = None
     if moment_error:
         unknown = Undetermined(moment_error)
         lr = decay = unknown
@@ -1280,6 +1305,16 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
         decoupled = unknown
         coupled_l2 = unknown if parameter_scale is not None else None
     else:
+        lr_inputs = dict(horizon=horizon, response=m, displacement=scale.displacement)
+        shift = Mono()
+        lr = SDE_HORIZON_RESPONSE.exponent(**lr_inputs, duration_shift=shift)[0]
+        if joint_match:
+            effective = lr + gain - scale.displacement
+            if scale.duration_exponent is None:
+                lr = unasserted = Undetermined(_unasserted_duration(effective, tokens))
+            else:
+                shift = tokens * (scale.duration_exponent - effective.get("tokens"))
+                lr = SDE_HORIZON_RESPONSE.exponent(**lr_inputs, duration_shift=shift)[0]
         trained = _trained_scale(scale.displacement, zero_init)
         decoupled = trained if isinstance(trained, Undetermined) else SDE_DECAY_DISPLACEMENT.exponent(
             horizon=horizon, displacement=scale.displacement, trained=trained)[0]
@@ -1321,6 +1356,8 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
             coupled_l2 = unknown if coupled_l2 is not None else None
         else:
             assumptions.append(cap)
+    if damping is not None and not isinstance(eps, Undetermined):
+        assumptions.append(eps_premise(data, dominant=eps_response is EpsilonResponse.FIXED_DOMINANT))
     if shared and not isinstance(eps, Undetermined):
         assumptions.append(SHARED_DAMPING)
     if joint_match and scale.duration_exponent is not None and is_mono(lr):
