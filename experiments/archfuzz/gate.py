@@ -42,11 +42,11 @@ _ZERO = re.compile(r"(\w+) (\S+): (unexpected zero RMS|a seed's RMS is zero).* a
 
 class ZeroRow(Exception):
     """A measured row that is exactly zero where the derivation predicts a size: no slope exists (`validate._checks`
-    raises it as a plain error). ``every``: zero at every size and seed, not at some."""
+    raises it as a plain error). ``mean``: some size's mean over the seeds is zero, not one seed's value alone."""
 
-    def __init__(self, quantity: str, name: str, axis: str, every: bool):
-        super().__init__(f"{quantity} {name}: exactly zero along {axis} ({'every' if every else 'some'} seed)")
-        self.quantity, self.name, self.axis, self.every = quantity, name, axis, every
+    def __init__(self, quantity: str, name: str, axis: str, mean: bool):
+        super().__init__(f"{quantity} {name}: exactly zero along {axis} ({'a seed mean' if mean else 'a seed'})")
+        self.quantity, self.name, self.axis, self.mean = quantity, name, axis, mean
 
 
 class Look(dict):

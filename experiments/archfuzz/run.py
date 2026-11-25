@@ -160,7 +160,7 @@ def optimizer_outcome(case, traced, name: str, *, edit: Callable | None = None,
         along = "depth" if zero.axis in traced.stacks.values() else zero.axis
         row = f"{zero.quantity}:{_op(derivation.graph, zero.quantity, zero.name)}:{along}"
         return {"kind": "zero_row", "stage": stage, "detail": str(zero),
-                "signature": f"zero_row:{row}:{'every' if zero.every else 'some'} seed"}
+                "signature": f"zero_row:{row}:{'mean' if zero.mean else 'seed'}"}
     except Exception as error:
         return failed(stage, error)
     return outcome
@@ -178,10 +178,10 @@ def stages(send: Callable, spec_json: str, optimizers: tuple[str, ...], referee:
                                       **referee)))
 
 
-def cut(ended: str, stage: str) -> dict:
+def cut(ended: str, stage: str, limit: float = LIMIT) -> dict:
     """The outcome of the stage a child was in when it was stopped or died."""
     if ended == "timeout":
-        return {"kind": "timeout", "stage": stage, "signature": f"timeout:{stage}", "detail": f"over {LIMIT} s"}
+        return {"kind": "timeout", "stage": stage, "signature": f"timeout:{stage}", "detail": f"over {limit} s"}
     return {"kind": "crash", "stage": stage, "signature": f"crash:{stage}:the process died", "detail": "no exception"}
 
 

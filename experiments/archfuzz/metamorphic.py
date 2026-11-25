@@ -69,7 +69,8 @@ def established(original, rewritten, transfer: Callable) -> tuple[str | None, di
         with torch.no_grad():
             mapping = transfer(a, b)
         images = {n for others in mapping.values() for n in others}
-        if set(mapping) != set(dict(a.named_parameters())) or images != set(dict(b.named_parameters())):
+        if (set(mapping) != set(dict(a.named_parameters())) or images != set(dict(b.named_parameters()))
+                or not all(mapping.values())):
             return f"at {size}: the transfer leaves a parameter of one writing unmapped", mapping
         for draw in range(INPUTS):
             torch.manual_seed(draw)
@@ -190,17 +191,22 @@ def _one_sided(stage: str, original: dict, rewritten: dict, name: str) -> dict:
             "detail": " | ".join(o.get("detail", "ok") for o in (original, rewritten))}
 
 
-def compare(case, original: tuple, rewrite, plant: Callable | None = None) -> dict:
-    """One rewrite's record against the ``original`` writing of ``case`` (`writing`); ``plant`` mutates the rewritten
-    side's rendered rules (a planted control)."""
+def proof(case, rewrite) -> tuple[str | None, dict, object]:
+    """`established` for a rewrite of ``case``: why not (None: it is), the correspondence and the rewritten case."""
+    try:
+        native = synth.case(rewrite.spec)
+        return *established(case, native, rewrite.transfer), native
+    except Exception as error:      # a transfer that does not fit its modules is the generator's bug too
+        return f"{type(error).__name__}: {error}", {}, None
+
+
+def compare(case, original: tuple, rewrite, plant: Callable | None = None, proved: tuple | None = None) -> dict:
+    """One rewrite's record against the ``original`` writing of ``case`` (`writing`). ``proved``: its `proof`, if
+    already established; ``plant`` mutates the rewritten side's rendered rules (a planted control)."""
     outcome, traced, rules = original
     record = {"rewrite": rewrite.name, "rewritten": synth.to_json(rewrite.spec),
               "constructs": [f"rewrite:{rewrite.name}"], "optimizers": {}}
-    try:
-        native = synth.case(rewrite.spec)
-        why, mapping = established(case, native, rewrite.transfer)
-    except Exception as error:      # a transfer that does not fit its modules is the generator's bug too
-        why, mapping = f"{type(error).__name__}: {error}", {}
+    why, mapping, native = proved or proof(case, rewrite)
     if why is not None:
         record["model"] = {"kind": "crash", "stage": "synth", "signature": f"not_equivalent:{rewrite.name}",
                            "detail": f"the rewrite is not established as the same function: {why}"}
@@ -237,13 +243,15 @@ def records(send: Callable, spec_json: str, optimizers: tuple[str, ...], only: s
     chosen = [r for r in first.values() if only in (None, r.name)]
     if not chosen:
         return
-    send((run.STAGE, "original"))
     case = synth.case(spec)
+    send((run.STAGE, "establish"))
+    proofs = [proof(case, rewrite) for rewrite in chosen]       # before anything is traced or derived
+    send((run.STAGE, "original"))
     original = writing(case, optimizers)
-    for rewrite in chosen:
+    for rewrite, proved in zip(chosen, proofs):
         send((run.STAGE, rewrite.name))
         try:
-            send((rewrite.name, compare(case, original, rewrite)))
+            send((rewrite.name, compare(case, original, rewrite, proved=proved)))
         except Exception as error:
             send((rewrite.name, {"rewrite": rewrite.name, "constructs": [f"rewrite:{rewrite.name}"],
                                  "model": run.failed("compare", error), "optimizers": {}}))
@@ -256,8 +264,8 @@ def of_spec(spec, optimizers, only: str | None = None) -> list[dict]:
     found = [value for key, value in messages if key != run.STAGE]
     if ended is not None:
         stage = next((value for key, value in reversed(messages) if key == run.STAGE), "rewrites")
-        found.append({"rewrite": stage, "constructs": [f"rewrite:{stage}"], "model": run.cut(ended, "compare"),
-                      "optimizers": {}})
+        found.append({"rewrite": stage, "constructs": [f"rewrite:{stage}"],
+                      "model": run.cut(ended, "compare", LIMIT), "optimizers": {}})
     return found
 
 

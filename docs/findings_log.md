@@ -15,7 +15,8 @@ seeds each. The unit is one architecture under every optimizer, judged by the de
 band (0.25 to 0.5). No selection unit fires at any candidate, so the band is the least candidate, 0.25 (the engine's
 stated allowance: the selection does not move it). Holdout: 0 of 60 fire, at most 4.9% at 95%. It covers width and
 depth and five optimizers; SOAP and Shampoo have no judged null run, and heads / hidden / experts axes no unit: the
-fuzzer judges neither. Planted exponents on passing modules: init ±½ fires 17 / 20, ±1 10 / 10; lr ±½ 7 / 19, ±1
+fuzzer judges neither. Only 10 units have a depth axis (the bound pools both axes), and a drifting verdict has no
+null rate of its own. Planted exponents on passing modules: init ±½ fires 17 / 20, ±1 10 / 10; lr ±½ 7 / 19, ±1
 17 / 31 (one parameter's lr rarely leads a measured change: an lr referee is a separate task).
 
 **Coverage** (712 modules, seeds 0–711). Traced 603 (27 fail the frontend's graph check, 75 are refused, 7 crash).
@@ -34,7 +35,7 @@ cause, and the unjudged runs hide their own.
 - ReLU MLP on an un-normed residual: forward −0.5 (12);
 - normalised-stream layers: gradients +0.5 to +1.0 in a stack (8), −0.45 before a residual MLP (4);
 - exactly zero first steps, raised by `validate._checks` as a ValueError: a conv before BatchNorm under SGD (13), a
-  zero-init gate before BatchNorm (6);
+  zero-init gate before BatchNorm (6); 91 runs in all;
 - `KeyError: 'blocks.stream'` tracing nn.MultiheadAttention in a stack (7).
 Fixed here: the recorder read a pass-through's gradient (nn.Identity, eval dropout) on the tensor it returns, skip
 path included; a view now gives the node its own. The earlier "dropout along depth" bucket was that artefact.
@@ -43,15 +44,15 @@ path included; a view now gives the node its own. The earlier "dropout along dep
 first established as one function (every traced size, three inputs, outputs and mapped gradients, every parameter
 mapped) and traced at one init law (the original's, carried over); none fails. A rule difference counts only where
 the optimizer's executed step commutes with the rewrite.
-- nn.MultiheadAttention vs hand-written, 9 of 26: `in_proj_weight` eps n^-3/4 vs the fused `qkv` n^-5/4 under Adam
+- nn.MultiheadAttention vs hand-written, 9 of the 20 pairs compared: `in_proj_weight` eps n^-3/4 vs the fused `qkv` n^-5/4 under Adam
   (blind wave 7's bug; listed with its field and parameter).
-- fused vs separate qkv, 5 of 34: the output projection's init, lr, eps and decay differ under Adam and SGD (listed);
+- fused vs separate qkv, 5 of the 21 compared: the output projection's init, lr, eps and decay differ under Adam and SGD (listed);
   under Muon and Shampoo the steps do not commute, so nothing is required.
-- Linear as a kernel-1 Conv1d on tokens: 59 of 68 fail the graph check (cannot run the op, or output off by O(1));
+- Linear as a kernel-1 Conv1d on tokens: 59 of 61 traced originals fail the graph check (cannot run the op, or output off by O(1));
   listed apart, a layout defect.
 - concat-then-linear as a sum: one failed solver certificate on the sum only (listed).
-No difference for functional norms (205), nn.Sequential (222), `x @ W.T` (87), swapped products (132), reshape +
-permute heads (61), einsum scores (24), chunk vs split (21), a 1×1 conv as a Linear (8).
+No difference in the pairs compared: functional norms (154), nn.Sequential (170), `x @ W.T` (73), swapped products
+(91), reshape + permute heads (38), einsum scores (16), chunk vs split (17), a 1×1 conv as a Linear (5).
 
 ## 2026-11-22 — The fuzzer's two-sided band re-pinned to the calibrated 0.18; on train v43 both bands re-select far wider
 

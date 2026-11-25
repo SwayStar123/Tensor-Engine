@@ -57,10 +57,10 @@ REPROS: dict[str, tuple[str, str | None, str | None]] = {
         _module("image", _residual(_piece("glu")), axes=("width", "hidden"), mid="pool", bias=True), "muon", None),
     "ReLU MLP on an un-normed residual, forward along width": (
         _module("series", _residual(_piece("mlp", bias=True)), axes=("width", "hidden")), "adam", None),
-    "normalised-stream stack, gradients along width": (
+    "normalised-stream stack": (
         _module("tokens", _residual(_piece("linear"), style="sphere"), axes=DEEP, width=16, pool="last",
                 head_bias=True, positions=True), "adam", None),
-    "normalised-stream layer before a residual MLP, gradients along width": (
+    "normalised-stream layer before a residual MLP": (
         _module("patches", _residual(_piece("linear"), style="sphere"), _residual(_piece("mlp", zero=True))),
         "adam", None),
     "conv before BatchNorm, zero first step": (
@@ -252,7 +252,7 @@ def test_an_exactly_zero_row_is_told_apart_from_a_slope_and_from_a_crash():
                       {"width": (2, 4, 8)})
     traced = trace(case.build, case.example, None, case.layouts, axes=case.axes)
     outcome = run.optimizer_outcome(case, traced, "sgd")
-    assert (outcome["kind"], outcome["signature"]) == ("zero_row", "zero_row:delta:linear:width:every seed"), outcome
+    assert (outcome["kind"], outcome["signature"]) == ("zero_row", "zero_row:delta:linear:width:mean"), outcome
 
 
 def test_a_run_under_an_optimizer_the_null_does_not_cover_is_reported_uncalibrated(monkeypatch):
@@ -361,7 +361,7 @@ def test_coverage_counts_each_stage_and_names_why_a_run_was_not_judged():
     runs = {"adam": {"kind": "pass", "stage": "gate", "checks": 6, "ungated": 1, "unobservable": 3},
             "soap": {"kind": "refusal", "stage": "measure",
                      "signature": "refusal:measure:UnsupportedMeasurementError:<n>: use-count: x"},
-            "sgd": {"kind": "zero_row", "stage": "measure", "signature": "zero_row:delta:linear:width:every seed"},
+            "sgd": {"kind": "zero_row", "stage": "measure", "signature": "zero_row:delta:linear:width:mean"},
             "muon": {"kind": "refusal", "stage": "derive", "signature": "refusal:derive:CertificateValidationError:x"},
             "lion": {"kind": "skipped", "stage": "derive"}}
     records = [{"seed": 0, "constructs": [], "model": ok, "optimizers": runs},
@@ -370,6 +370,8 @@ def test_coverage_counts_each_stage_and_names_why_a_run_was_not_judged():
     assert "| adam | 2 | 1 | 1 | 1 | 1 | 1 | 0 | 0 |" in table and "| muon | 2 | 1 | 0 | 0 | 0 | 0 | 0 | 0 |" in table
     assert "| soap | 2 | 1 | 1 | 1 | 0 | 0 | 0 | 0 |" in table and "| lion | 2 | 1 | 0 | 0 | 0 | 0 | 1 | 0 |" in table
     why = report.causes(records)
+    records[1]["optimizers"] = {"adam": {"kind": "crash", "stage": "synth", "signature": "not_equivalent:r"}}
+    assert "| other | 0 | 1 |" in report.causes(records)
     for line in ("| frontend graph check fails | 1 | 0 |", "| solver certificate fails | 0 | 1 |",
                  "| use counts unsupported | 0 | 1 |", "| exactly zero row | 0 | 1 |"):
         assert line in why

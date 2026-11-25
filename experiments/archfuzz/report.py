@@ -21,7 +21,8 @@ from . import run
 # one of those only if nothing of it was judged
 CLASSES = ("crash", "miss", "mismatch", "asymmetry", "zero_row", "timeout", "drifting", "noncommuting", "split",
            "underpowered", "finite_size", "pass", "uncalibrated", "refusal", "skipped")
-JUDGED = ("pass", "miss", "drifting", "finite_size", "underpowered")     # the referee's verdicts
+# the verdicts: the referee's, and a rewrite comparison's
+JUDGED = ("pass", "miss", "drifting", "finite_size", "underpowered", "mismatch", "split", "noncommuting")
 STAGES = ("derive", "rules", "measure", "gate")
 # why a run was not judged: (label, the signature prefix it is recognised by), the first match
 CAUSES = (("frontend graph check fails", "refusal:trace:FrontendError:graph check"),
@@ -30,7 +31,7 @@ CAUSES = (("frontend graph check fails", "refusal:trace:FrontendError:graph chec
           ("derivation refusal", "refusal:derive:"), ("rules refusal", "refusal:rules:"),
           ("use counts unsupported", "refusal:measure:UnsupportedMeasurementError:<n>: use-count"),
           ("measurement refusal", "refusal:measure:"), ("exactly zero row", "zero_row:"), ("timeout", "timeout:"),
-          ("crash", "crash:"))
+          ("crash", "crash:"), ("other", ""))
 
 
 def module_class(record: dict) -> str:

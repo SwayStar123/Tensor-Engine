@@ -84,8 +84,9 @@ def test_a_rewrite_is_another_spec_of_its_class_that_round_trips():
             assert "->" in rewrite.name and synth.case(rewrite.spec).axes == synth.case(spec).axes
 
 
-@pytest.mark.parametrize("name", sorted(_rewrites(range(120))))
-def test_every_class_of_rewrite_is_established_as_the_same_function(name):
-    seed, rewrite = _rewrites(range(120))[name]
-    why, _ = metamorphic.established(synth.case(synth.sample(seed)), synth.case(rewrite.spec), rewrite.transfer)
-    assert why is None, why
+def test_every_class_of_rewrite_is_established_as_the_same_function():
+    found = _rewrites(range(120))
+    assert len(found) > 8
+    for name, (seed, rewrite) in found.items():
+        case = synth.case(synth.sample(seed))
+        assert metamorphic.established(case, synth.case(rewrite.spec), rewrite.transfer)[0] is None, name
