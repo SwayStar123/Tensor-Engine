@@ -154,7 +154,8 @@ HEADS = {"last": lambda x, x0: x, "skip": lambda x, x0: x - x0}    # what the he
 
 
 def stack(before="none", body="norm", head="last"):
-    """embedding -> ``before`` -> blocks ``x + proj(body(x))`` -> the head reading ``head``."""
+    """embedding -> ``before`` -> blocks ``x + proj(body(x))`` (or "views": two writes, the second reading the first
+    as the difference of two views) -> the head reading ``head``."""
     class Block(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -164,6 +165,9 @@ def stack(before="none", body="norm", head="last"):
             self.register_buffer("mask", torch.arange(6)[:, None] % 2 == 0)
 
         def forward(self, x):
+            if body == "views":     # two views of the stream: x_k+1 - x_k is the first write
+                y = x + self.proj(self.norm(x))
+                return y + self.inner(y - x)
             return x + self.proj(BODIES[body](self, x))
 
     class Stack(nn.Module):
@@ -236,33 +240,47 @@ def test_a_product_with_an_exact_zero_carries_nothing():
     assert derivation.carried_reads == {"pre": "stream"} and derivation.met == {}
 
 
+def test_a_zero_init_writer_before_the_stream_seeds_nothing():
+    """``pre(W0 e)`` with W0 zero-initialised: W0's output is exactly zero at init (`init_zero`), so ``pre``'s own
+    update reads no scale of it; ``pre`` (and the sum after it) rest on W0's growth (not whole): none carried."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    embedded = g.linear(g.input("tokens", vocab), d, "embed")
+    fed = g.add(g.linear(g.linear(embedded, d, "W0", zero_init=True), d, "pre"),
+                g.linear(g.input("aux", g.dim("aux")), d, "side"), "x0")
+    h = g.stream(fed, "stream", depth=Mono.of(depth=1))
+    g.loss(g.linear(g.residual(h, g.linear(g.norm(h, "n", gain=False), d, "W"), "res"), vocab, "unembed"))
+    derivation = derive_for(g, ADAM)
+    assert derivation.carried_reads == {} and derivation.met == {}
+
+
 EMBED, STREAM = "parameter embed.weight", "stream blocks.stream"
-# (before, body, head) -> where copies of one source's change meet, at the op and every row below it (op -> sources),
-# and the rules marked: the non_lazy-bound parameters upstream of such a row
+# (before, body, head) -> where copies of one source's change meet, at the op and every row below it: op -> sources
 MEETINGS = {
-    ("none", "difference", "last"): ({"sub": (STREAM, EMBED)}, {"embed.weight"}),
-    ("none", "again", "last"): ({"sub": (STREAM, EMBED), "add": (STREAM, EMBED)}, {"embed.weight"}),
-    ("none", "square", "last"): ({"mul": (STREAM, EMBED)}, {"embed.weight"}),
-    ("difference", "norm", "last"): ({"sub": (EMBED,), "blocks_0_norm": (EMBED,)}, {"embed.weight"}),
-    ("relu_difference", "norm", "last"): ({"sub": (EMBED,), "blocks_0_norm": (EMBED,)}, {"embed.weight"}),
-    ("tied", "norm", "last"): ({"sub": (EMBED,), "blocks_0_norm": (EMBED,)}, {"embed.weight"}),
-    ("none", "norm", "skip"): ({"sub": (EMBED,)}, {"blocks.0.proj.weight"}),
-    ("none", "concat", "last"): ({}, set()),
-    ("none", "norm", "last"): ({}, set()),
+    ("none", "difference", "last"): {"sub": (STREAM, EMBED)},
+    ("none", "again", "last"): {"sub": (STREAM, EMBED), "add": (STREAM, EMBED)},
+    ("none", "square", "last"): {"mul": (STREAM, EMBED)},
+    ("none", "views", "last"): {"sub": (STREAM, EMBED)},
+    ("difference", "norm", "last"): {"sub": (EMBED,), "blocks_0_norm": (EMBED,)},
+    ("relu_difference", "norm", "last"): {"sub": (EMBED,), "blocks_0_norm": (EMBED,)},
+    ("tied", "norm", "last"): {"sub": (EMBED,), "blocks_0_norm": (EMBED,)},
+    ("none", "norm", "skip"): {"sub": (EMBED,)},
+    ("none", "concat", "last"): {},
+    ("none", "norm", "last"): {},
 }
 
 
 @pytest.mark.parametrize("case", MEETINGS)
-def test_where_copies_of_one_change_meet_the_rules_they_bind_are_left_unresolved(case):
-    """Copies can cancel where they meet (a sum or a product; before the stream, in a block, a tied table, x_L - x_0;
-    a met output meets again): those rows read no lower bound, and the rules they can bind carry an issue naming the
-    premise; the head's never does."""
+def test_where_copies_of_one_change_meet_every_rule_is_left_unresolved(case):
+    """Copies can cancel where they meet (a sum or a product; before the stream, in a block, a tied table, two views
+    of the stream, x_L - x_0; a met output meets again): those rows read no lower bound, so the non_lazy-bound rules
+    upstream rest on it and, through the LP, every rule; each carries the issue naming the premise."""
     derivation = derive_for(stack(*case), ADAM)
-    met, marked = MEETINGS[case]
-    assert derivation.met == met
+    assert derivation.met == MEETINGS[case]
     rules = parameterize(derivation, ADAM)
-    assert {name for name, rule in rules.items() if any("change copies not cancelling" in issue
-                                                        for issue in rule.verification["init_std"].issues)} == marked
+    flagged = [any("change copies not cancelling" in issue for issue in rule.verification["init_std"].issues)
+               for rule in rules.values() if "init_std" in rule.verification]
+    assert flagged and all(flagged) if derivation.met else not any(flagged)
 
 
 @pytest.mark.parametrize("before", ["scale", "roll", "linear"])

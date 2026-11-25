@@ -87,11 +87,10 @@ from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE
                           PEAK_STEP_ONSET, RANDOM_READER_CLT, RETRACTED_UPDATE_OPERATOR, SGD_PEAK,
                           TRAINED_DEPTH_COHERENCE, UNDERIVED_DEPTH_SUM, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER,
                           USE_POSITIONS, USE_SUM_NONCANCELLATION, ZERO_PRODUCTS, Beta, Checked, Coherence, Decided,
-                          Decision, ExactRank, GradientScale, NotDerived, NotMaximal, Propagation, ScopedNotDerived,
-                          Stated, Structure, Verdict, attained_change_uncancelled, attained_divisors, beside,
-                          entry_name, held, joint_rule, name_fields, nested_share, non_lazy_tensors,
-                          nondegenerate_reads, one_sided_gradient_coefficients, previous_solve_fixed_point,
-                          readout_coherence, with_held)
+                          Decision, ExactRank, GradientScale, NotDerived, NotMaximal, Propagation, Stated, Structure,
+                          Verdict, attained_change_uncancelled, attained_divisors, beside, entry_name, held,
+                          joint_rule, name_fields, nested_share, non_lazy_tensors, nondegenerate_reads,
+                          one_sided_gradient_coefficients, previous_solve_fixed_point, readout_coherence, with_held)
 from .errors import (BoundedCopySum, CaseSplitLimitError, CertificateValidationError, DerivationError,
                      ScaleTooComplex)
 from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Scale, Var, axes_carried, carries_axis, exact_key,
@@ -1322,16 +1321,15 @@ def _state_uncancelled(graph: Graph, d: Derivation, non_lazy: bool) -> None:
         d.param_stated[name] = d.param_stated.get(name, ()) + (statement,)
 
 
-def _unresolved_meetings(d: Derivation) -> list[ScopedNotDerived]:
-    """Where copies of one change meet (`Derivation.met`) they can cancel, so that row reads no lower bound of it. The
-    rules it can bind are marked: which rows bound a rule is not recorded, so every non_lazy-bound parameter upstream
-    of it (an over-approximation)."""
+def _unresolved_meetings(d: Derivation) -> list[NotDerived]:
+    """Where copies of one change meet (`Derivation.met`) they can cancel, so that row reads no lower bound of it: the
+    non_lazy-bound parameters upstream of it rest on the withheld bound, and through the LP every rule does."""
     bound = set(d.bound.get("non_lazy", ()))
     found = []
     for name, sources in d.met.items():
         params = sorted(bound & {op.param.name for op in Graph.upstream_ops((d.graph.tensors[name],)) if op.param})
         if params:
-            found.append(ScopedNotDerived(
+            found.append(NotDerived(
                 f"unresolved: {', '.join(params)}, bound by {name}'s non-lazy row: copies of the change of "
                 f"{', '.join(sources)} meet there and may cancel (premise: change copies not cancelling)",
                 tuple(params)))
@@ -1694,6 +1692,9 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                 reads.append(Read(out.name, op.kind, t.name, read.what, read.saturates, read.gain,
                                   t.name not in ctx.bounded, False, ratio=True, diagnostic=read.diagnostic))
         at_exact = None                      # the change terms at the inputs' exact scales, for the desiderata
+        # the inputs' exact scales an attained change reads: none for one exactly zero at init (`init_zero`: a zero
+        # op's output, a zero-init writer's), whose exact form is only a bound
+        nonzero = {t: None if init_zero[t] else exact[t] for t in op.inputs}
         # (and for a parameter feeding an identity stream's start, in both builds: `carried_of`)
         if (with_desiderata or out in seeds) and not _in_stream(op):
             at_exact = terms
@@ -1709,7 +1710,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                 count = len(ctx.minimums)
                 at_exact = _delta_terms(op, operand_xs, change, live.get(name), frozen.get(name), scratch)
                 assert len(ctx.minimums) == count, "the exact-scale terms introduced a minimum of their own"
-            if out in seeds and op.param is not None and whole and None not in exact_inputs:
+            if out in seeds and op.param is not None and whole and None not in nonzero.values():
                 # its own update's change alone: what its inputs' changes build reads their bounds
                 carried_of[out] = _Carried((f"parameter {name}",), {
                     c: at_exact[c] if c in (Channel.SHARED, Channel.LOCAL) else [] for c in CHANNELS}, ())
@@ -1717,7 +1718,6 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
         learns = non_lazy and not _in_stream(op) and attained
         has_change = any(terms.values())       # (an op that never changes carries none)
         if learns and whole and op.param is None and id(op) not in maps and has_change:
-            nonzero = {t: None if init_zero[t] else exact[t] for t in op.inputs}    # (a zero input: no scale read)
             carried = _carry(op, operand_xs, carried_of, ctx, nonzero)
             if carried is not None:
                 carried_of[out] = carried
@@ -1747,7 +1747,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             ctx.le(prop, ONE, f"stream {stream}'s init-map change is O(1) per step", RowSource("bound", prop_var))
             ctx.le(grown, ONE, f"stream {stream}'s grown-map change is O(1) per step", RowSource("bound", grown_var))
             if out in starts and claims_ok and op.param is None:
-                start = _carry(op, operand_xs, carried_of, ctx, exact) or _Carried((), {}, ())
+                start = _carry(op, operand_xs, carried_of, ctx, nonzero) or _Carried((), {}, ())
                 # every view of the stream carries it as the stream's variables take it: init-map change in Sprop
                 carried_of[out] = _Carried((f"stream {out.name}", *start.sources), {
                     **{c: [] for c in CHANNELS}, Channel.PROP: start.change.get(Channel.PROP, []),
@@ -8101,11 +8101,11 @@ class _Carried(NamedTuple):
 
 
 def _carry(op: Op, xs: list, carried_of: dict[Tensor, _Carried], ctx, exact: dict) -> _Carried | None:
-    """``op``'s attained change from its operands' (`carried_of`), by its rule at exact scales (`_attained_runs`; an
-    exactly zero input has none, so a product with it carries nothing). Every view of an identity stream is its start
-    plus the blocks' writes, so the start's change reaches it whole. Two copies of one source's change can cancel where
-    an op sums them (`Primitive.sums_operands`: ``h - h``) or multiplies them (``x * (1 / x)``), and no other op is
-    shown not to, but one placing its operands in disjoint slots (`Primitive.joins_operands`): withheld, met."""
+    """``op``'s attained change from its operands' (`carried_of`), by its rule at the scales ``exact`` (none for an
+    exactly zero input, so a product with it carries nothing; `_attained_runs`). Every view of an identity stream is
+    its start plus the blocks' writes, so the start's change reaches it whole. Where two operands carry one source, at
+    any op but one placing its operands in disjoint slots (`Primitive.joins_operands`), that source's copies may cancel
+    (``h - h``, ``x * (1 / x)``): withheld and met."""
     reads = [carried_of[t] for t in rules.operands(op) if t in carried_of]
     if not reads:
         return None
