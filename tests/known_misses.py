@@ -63,6 +63,8 @@ _KDA_GATE = ("the decay gate's JOINT change: f_down's own step passes its 'finit
              "upstream change read through init f_down fall like n^-1/2 at step 1 (diagnosis section 4)")
 _WRONG_EXPONENT = ("no explanation or candidate cause (the init reading equals the training one here): a candidate "
                    "wrong exponent (diagnosis section 7)")
+_ENGINE_BUG_TODO = ("candidate engine bugs, with the DeepSeek premises lead (session 84705abf); todo R4 'Release "
+                    "readiness'")
 _V41_CHANGES = ("undiagnosed: joint change rows offset about -1/2 (mHC and compressed-attention projections, their "
                 "products, the logits: not the head's own step, a passing 'finite law' row); most likely the sign "
                 "step's crossover and init-vanishing parts, as in KDA's gate; not measured (diagnosis section 7)")
@@ -204,7 +206,7 @@ _RELEASE = (
         ('width', 'finite law', 'blocks.3.mixer.wv.weight -> blocks.3.mixer.wv.weight'):
             "slope -0.29 se 0.002 against the law's -0.29: needs ~28 seeds",
     }),
-    ("deepseek_v41", "release conformance", _WRONG_EXPONENT, _RELEASE_TODO, "miss", {
+    ("deepseek_v41", "release conformance", _WRONG_EXPONENT, _ENGINE_BUG_TODO, "miss", {
         ('depth', 'grad', 'sinkhorn_2'): 'slope -0.45 se 0.023 against +0.00',
         ('depth', 'grad', 'sinkhorn_3'): 'slope -0.43 se 0.023 against +0.00',
         ('depth', 'param', 'enc.0.attn.hc.alpha_pre'): 'slope -1.05 se 0.109 against -2.00',
