@@ -1397,6 +1397,7 @@ class LimitModel:
                                   for k, p in self.params.items() if p.refused or k in self.update_refused})
             for v in values.values():
                 v.clear()
+        record(t)       # a run stopped by `Saturated`: the products of the last update and forward
         self.tape.clear()
         trace.resolution = self.resolution
         unreached = take_unreached()

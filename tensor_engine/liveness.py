@@ -14,12 +14,13 @@ every executed axis (batch, positions, keys, entries, features, heads, groups, e
 A parameter entry is also dead (up to rounding) when the loss is invariant to its changes: the same pass carries, per
 invariance kind, the entries a change of that kind must leave unchanged, mapped through each op's demand (`_demand`)
 at the output kinds its invariance rule turns that change into (`_covers`; the contract in `Primitive.invariance`),
-exact ones to every change only (`primitives.base.exact`: never a positive rescaling, which a sign flip breaks and a
-norm's eps bends), so live otherwise.
+exact ones only (`Primitive.unpremised`: a norm's scale invariance with eps > 0 leaves an eps-sized gradient, so
+live).
 Floats: an index-structure zero is exact (finite values); a cancellation is not (`EXACT_CANCELLATION`). A cancelled
 verdict of one op's definition (`structural`: x / x) is read live, conservatively; a declared invariance is an identity
 of the whole loss, so its entries are dead up to rounding, which `lint` reports as redundant unless the identity holds
-of small changes only (`LOCAL`: a second pass without those, `Liveness.local`)."""
+of small changes only (`LOCAL`, or a positive rescaling, `primitives.base.signed`: a second pass without those,
+`Liveness.local`)."""
 from __future__ import annotations
 
 import functools
@@ -36,7 +37,7 @@ from .exponents import ONE
 from .graph import Dim
 from .parameterization import Rule, Status
 from .primitives import of
-from .primitives.base import ALL, ANY, LOCAL, exact, passes
+from .primitives.base import ALL, ANY, LOCAL, passes, signed
 from .primitives.dependence import Step, varying
 from .torch_model import GraphModel, Shape
 from .torch_ops import selection_chooser
@@ -119,11 +120,15 @@ MODES = (False, True)    # whether only the invariances under every finite chang
 def _covers(op, finite: bool) -> list[dict[str, frozenset | None]]:
     """Per operand (the inputs, then the parameter): per kind of its changes (for the parameter, any change), the output
     kinds such a change is one of (`Primitive.derived_invariance` at each single output kind, exact only:
-    `primitives.base.exact`, and ``finite``: none `LOCAL`; always ANY, a change that only the output's undemanded
-    entries see), or None if the output does not change at all."""
+    `Primitive.unpremised`, and ``finite``: none `LOCAL` nor a positive rescaling, `signed`; always ANY, a change that
+    only the output's undemanded entries see), or None if the output does not change at all."""
     rule, blank = of(op), [frozenset()] * len(op.inputs)
-    held = {out: [passes(out) if finite and LOCAL in k else k for k in exact(rule.derived_invariance(op, out, blank))]
-            for out in (frozenset(), *(frozenset({kind}) for kind in ALL))}
+
+    def kinds(out):
+        found = rule.unpremised(op, out, rule.derived_invariance(op, out, blank))
+        return [passes(out) if LOCAL in k else k for k in signed(found)] if finite else found
+
+    held = {out: kinds(out) for out in (frozenset(), *(frozenset({kind}) for kind in ALL))}
     unchanged, single = held[frozenset()], {kind: held[frozenset({kind})] for kind in ALL}
     slots = [CHANGES] * len(op.inputs) + [(ANY,)] * (op.param is not None)
     return [{k: None if k in unchanged[slot] else frozenset({ANY} | {o for o in ALL if k in single[o][slot]})

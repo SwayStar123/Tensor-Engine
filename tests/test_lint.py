@@ -685,6 +685,8 @@ def test_a_gain_before_a_norm_is_never_redundant(vector, eps):
         (dead,) = [f for f in found if "scale" in f.params]
         assert dead.kind == "dead" and dead.fix.startswith("freeze it")
         assert (NORM_EPS_DOMINANCE in dead.assumes) == (eps > 0)
+        # eps 0: a positive rescaling is exact, so liveness reads it as local (invariant to sign-keeping changes only)
+        assert dead.reason.endswith("is invariant to its small changes only") == (eps == 0)
 
 
 def test_a_bias_before_a_top1_route_is_not_redundant():
@@ -705,6 +707,7 @@ def test_a_bias_before_a_top1_route_is_not_redundant():
     assert bias.kind == "dead" and bias.reason == ("gets no gradient from the loss (all of it): route 'routed'@0 is "
                                                    "invariant to its small changes only")
     assert bias.fix.startswith("freeze it: a finite change of it changes route 'routed'@0's output")
+    assert bias.assumes == (EXACT_CANCELLATION,) and "up to rounding" in bias.scaling
 
 
 class FusedAttention(nn.Module):

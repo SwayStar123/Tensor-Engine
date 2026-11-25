@@ -151,7 +151,7 @@ def dead(model, optimizer, rules, sizes=None, seq: int | None = None) -> tuple[l
         alive[name] = alive.get(name, False) or bool(mask.any())
         # an entry invariant to small changes only (a finite change matters) is dead, never redundant
         invariant = live.invariant.get(key, torch.zeros_like(mask))
-        local = invariant & live.local.get(key, torch.zeros_like(mask))
+        local = live.local.get(key, torch.zeros_like(mask))      # a part of ``invariant``
         for where, dead_mask, kinds, into in ((dead_where, ~mask & ~invariant | local, set(CUTS) - {"invariant"}, cuts),
                                               (redundant_where, invariant & ~local, {"invariant"}, redundant_cuts)):
             if not dead_mask.any():
@@ -170,9 +170,11 @@ def dead(model, optimizer, rules, sizes=None, seq: int | None = None) -> tuple[l
         ordered = sorted(cuts[name], key=str)
         fix = "; ".join(dict.fromkeys(FIXES[cut.kind].format(op=cut.op) for cut in ordered))
         effects = [e for e in dict.fromkeys(EFFECTS.values()) if e in {EFFECTS[cut.kind] for cut in ordered}]
+        local = any(cut.kind == "local" for cut in ordered)      # a declared invariance's zero: up to rounding
         found.append(Finding("dead", (name,), f"{' or '.join(effects)} ({locate(name, per_layer)}): "
-                             f"{'; '.join(map(str, ordered))}", "an exact zero gradient by structure at the executed "
-                             "sizes", fix))
+                             f"{'; '.join(map(str, ordered))}", ("a zero gradient by a declared invariance (up to rounding)"
+                                                                 if local else "an exact zero gradient by structure")
+                             + " at the executed sizes", fix, (EXACT_CANCELLATION,) if local else ()))
     for name, per_layer in redundant_where.items():
         part = " (a slice of a fused parameter: unfuse it and drop that slice)" if alive[name] else ""
         found.append(Finding(
@@ -190,7 +192,7 @@ def _unstepped(derivation, named: set[str], ran: bool) -> list[Finding]:
     re-selects). Where liveness did not run (``ran``), one the loss ignores whatever its values is redundant
     (`onset.invariant_params`, ``finite``), not dead."""
     from .onset import invariant_params
-    finite = frozenset() if ran else invariant_params(derivation.source, finite=True)
+    finite = frozenset() if ran else invariant_params(derivation.source, finite=True, every=True)
     return [Finding("redundant" if name in finite else "dead", (name,),
                     "the derivation does not step it: " + "; ".join(s.name for s in why),
                     "no optimizer step: it keeps its init",
