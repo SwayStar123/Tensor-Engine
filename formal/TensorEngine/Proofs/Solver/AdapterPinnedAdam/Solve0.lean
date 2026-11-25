@@ -191,6 +191,85 @@ def lp0 : Certificate where
     ⟨61, [(9, 1), (33, 1), (57, 1), (75, 1), (87, 1), (110, 1), (112, 1), (160, 1)]⟩  -- max mu[W_down_B] = 0
   ]
 
+namespace lp0.col
+
+abbrev «Aprop_grown[W_up]» : ℕ := 0
+abbrev «Aprop_grown[W_up_A]» : ℕ := 1
+abbrev «Aprop_grown[W_up_B]» : ℕ := 2
+abbrev «Aprop_grown[W_up_sum]» : ℕ := 3
+abbrev «Ashared[W_down_B]» : ℕ := 4
+abbrev «Ashared[W_down_sum]» : ℕ := 5
+abbrev «Ashared[W_up_B]» : ℕ := 6
+abbrev «Ashared[W_up_sum]» : ℕ := 7
+abbrev «Dlocal[W_down]» : ℕ := 8
+abbrev «Dlocal[W_down_A]» : ℕ := 9
+abbrev «Dlocal[W_down_B]» : ℕ := 10
+abbrev «Dlocal[W_down_sum]» : ℕ := 11
+abbrev «Dprop[W_down]» : ℕ := 12
+abbrev «Dprop[W_down_A]» : ℕ := 13
+abbrev «Dprop[W_down_sum]» : ℕ := 14
+abbrev «Dprop[W_up]» : ℕ := 15
+abbrev «Dprop[W_up_A]» : ℕ := 16
+abbrev «Dprop[W_up_sum]» : ℕ := 17
+abbrev «Dprop[ln]» : ℕ := 18
+abbrev «Dprop[ln_f]» : ℕ := 19
+abbrev «Dprop[u]» : ℕ := 20
+abbrev «Dprop[unembed]» : ℕ := 21
+abbrev «Dprop_grown[W_down]» : ℕ := 22
+abbrev «Dprop_grown[W_down_A]» : ℕ := 23
+abbrev «Dprop_grown[W_down_B]» : ℕ := 24
+abbrev «Dprop_grown[W_down_sum]» : ℕ := 25
+abbrev «Dprop_grown[W_up]» : ℕ := 26
+abbrev «Dprop_grown[W_up_A]» : ℕ := 27
+abbrev «Dprop_grown[W_up_B]» : ℕ := 28
+abbrev «Dprop_grown[W_up_sum]» : ℕ := 29
+abbrev «Dprop_grown[ln]» : ℕ := 30
+abbrev «Dprop_grown[ln_f]» : ℕ := 31
+abbrev «Dprop_grown[u]» : ℕ := 32
+abbrev «Dprop_grown[unembed]» : ℕ := 33
+abbrev «Dshared[W_down]» : ℕ := 34
+abbrev «Dshared[W_down_A]» : ℕ := 35
+abbrev «Dshared[W_down_B]» : ℕ := 36
+abbrev «Dshared[W_down_sum]» : ℕ := 37
+abbrev «Dshared[W_up_A]» : ℕ := 38
+abbrev «Dshared[W_up_B]» : ℕ := 39
+abbrev «Dshared[W_up_sum]» : ℕ := 40
+abbrev «Dshared[u]» : ℕ := 41
+abbrev «F[W_down]» : ℕ := 42
+abbrev «F[W_down_A]» : ℕ := 43
+abbrev «F[W_down_B]» : ℕ := 44
+abbrev «F[W_down_sum]» : ℕ := 45
+abbrev «F[W_up]» : ℕ := 46
+abbrev «F[W_up_A]» : ℕ := 47
+abbrev «F[W_up_B]» : ℕ := 48
+abbrev «F[W_up_sum]» : ℕ := 49
+abbrev «F[embed]» : ℕ := 50
+abbrev «F[ln]» : ℕ := 51
+abbrev «F[ln_f]» : ℕ := 52
+abbrev «F[res]» : ℕ := 53
+abbrev «F[stream]» : ℕ := 54
+abbrev «F[u]» : ℕ := 55
+abbrev «F[unembed]» : ℕ := 56
+abbrev «S[stream]» : ℕ := 57
+abbrev «Sprop[stream]» : ℕ := 58
+abbrev «alpha[res]» : ℕ := 59
+abbrev «mu[W_down_A]» : ℕ := 60
+abbrev «mu[W_down_B]» : ℕ := 61
+abbrev «mu[W_up_A]» : ℕ := 62
+abbrev «mu[W_up_B]» : ℕ := 63
+abbrev «sigma[W_down]» : ℕ := 64
+abbrev «sigma[W_down_A]» : ℕ := 65
+abbrev «sigma[W_up]» : ℕ := 66
+abbrev «sigma[W_up_A]» : ℕ := 67
+abbrev «sigma[embed]» : ℕ := 68
+abbrev «sigma[unembed]» : ℕ := 69
+
+end lp0.col
+
+set_option maxRecDepth 100000 in
+/-- Each `lp0.col` constant is its name's index in `lp0.names`. -/
+theorem lp0.col_idxOf : [lp0.col.«Aprop_grown[W_up]», lp0.col.«Aprop_grown[W_up_A]», lp0.col.«Aprop_grown[W_up_B]», lp0.col.«Aprop_grown[W_up_sum]», lp0.col.«Ashared[W_down_B]», lp0.col.«Ashared[W_down_sum]», lp0.col.«Ashared[W_up_B]», lp0.col.«Ashared[W_up_sum]», lp0.col.«Dlocal[W_down]», lp0.col.«Dlocal[W_down_A]», lp0.col.«Dlocal[W_down_B]», lp0.col.«Dlocal[W_down_sum]», lp0.col.«Dprop[W_down]», lp0.col.«Dprop[W_down_A]», lp0.col.«Dprop[W_down_sum]», lp0.col.«Dprop[W_up]», lp0.col.«Dprop[W_up_A]», lp0.col.«Dprop[W_up_sum]», lp0.col.«Dprop[ln]», lp0.col.«Dprop[ln_f]», lp0.col.«Dprop[u]», lp0.col.«Dprop[unembed]», lp0.col.«Dprop_grown[W_down]», lp0.col.«Dprop_grown[W_down_A]», lp0.col.«Dprop_grown[W_down_B]», lp0.col.«Dprop_grown[W_down_sum]», lp0.col.«Dprop_grown[W_up]», lp0.col.«Dprop_grown[W_up_A]», lp0.col.«Dprop_grown[W_up_B]», lp0.col.«Dprop_grown[W_up_sum]», lp0.col.«Dprop_grown[ln]», lp0.col.«Dprop_grown[ln_f]», lp0.col.«Dprop_grown[u]», lp0.col.«Dprop_grown[unembed]», lp0.col.«Dshared[W_down]», lp0.col.«Dshared[W_down_A]», lp0.col.«Dshared[W_down_B]», lp0.col.«Dshared[W_down_sum]», lp0.col.«Dshared[W_up_A]», lp0.col.«Dshared[W_up_B]», lp0.col.«Dshared[W_up_sum]», lp0.col.«Dshared[u]», lp0.col.«F[W_down]», lp0.col.«F[W_down_A]», lp0.col.«F[W_down_B]», lp0.col.«F[W_down_sum]», lp0.col.«F[W_up]», lp0.col.«F[W_up_A]», lp0.col.«F[W_up_B]», lp0.col.«F[W_up_sum]», lp0.col.«F[embed]», lp0.col.«F[ln]», lp0.col.«F[ln_f]», lp0.col.«F[res]», lp0.col.«F[stream]», lp0.col.«F[u]», lp0.col.«F[unembed]», lp0.col.«S[stream]», lp0.col.«Sprop[stream]», lp0.col.«alpha[res]», lp0.col.«mu[W_down_A]», lp0.col.«mu[W_down_B]», lp0.col.«mu[W_up_A]», lp0.col.«mu[W_up_B]», lp0.col.«sigma[W_down]», lp0.col.«sigma[W_down_A]», lp0.col.«sigma[W_up]», lp0.col.«sigma[W_up_A]», lp0.col.«sigma[embed]», lp0.col.«sigma[unembed]»] = ["Aprop_grown[W_up]", "Aprop_grown[W_up_A]", "Aprop_grown[W_up_B]", "Aprop_grown[W_up_sum]", "Ashared[W_down_B]", "Ashared[W_down_sum]", "Ashared[W_up_B]", "Ashared[W_up_sum]", "Dlocal[W_down]", "Dlocal[W_down_A]", "Dlocal[W_down_B]", "Dlocal[W_down_sum]", "Dprop[W_down]", "Dprop[W_down_A]", "Dprop[W_down_sum]", "Dprop[W_up]", "Dprop[W_up_A]", "Dprop[W_up_sum]", "Dprop[ln]", "Dprop[ln_f]", "Dprop[u]", "Dprop[unembed]", "Dprop_grown[W_down]", "Dprop_grown[W_down_A]", "Dprop_grown[W_down_B]", "Dprop_grown[W_down_sum]", "Dprop_grown[W_up]", "Dprop_grown[W_up_A]", "Dprop_grown[W_up_B]", "Dprop_grown[W_up_sum]", "Dprop_grown[ln]", "Dprop_grown[ln_f]", "Dprop_grown[u]", "Dprop_grown[unembed]", "Dshared[W_down]", "Dshared[W_down_A]", "Dshared[W_down_B]", "Dshared[W_down_sum]", "Dshared[W_up_A]", "Dshared[W_up_B]", "Dshared[W_up_sum]", "Dshared[u]", "F[W_down]", "F[W_down_A]", "F[W_down_B]", "F[W_down_sum]", "F[W_up]", "F[W_up_A]", "F[W_up_B]", "F[W_up_sum]", "F[embed]", "F[ln]", "F[ln_f]", "F[res]", "F[stream]", "F[u]", "F[unembed]", "S[stream]", "Sprop[stream]", "alpha[res]", "mu[W_down_A]", "mu[W_down_B]", "mu[W_up_A]", "mu[W_up_B]", "sigma[W_down]", "sigma[W_down_A]", "sigma[W_up]", "sigma[W_up_A]", "sigma[embed]", "sigma[unembed]"].map lp0.names.idxOf := by decide +kernel
+
 def pruningBase0 : List Row := [⟨[(50, (-1)), (68, 1)], 0⟩, ⟨[(50, (-1))], 0⟩, ⟨[(50, 1)], 0⟩, ⟨[(50, 1), (54, (-1))], 0⟩, ⟨[(54, 1)], 0⟩, ⟨[(58, 1)], 0⟩, ⟨[(57, 1)], 0⟩, ⟨[(51, (-1))], 0⟩, ⟨[(51, 1)], 0⟩, ⟨[(18, (-1)), (58, 1)], 0⟩, ⟨[(18, 1)], 0⟩, ⟨[(30, (-1)), (57, 1)], 0⟩, ⟨[(30, 1)], 0⟩, ⟨[(47, (-1)), (51, 1), (67, 1)], 0⟩, ⟨[(47, 1)], 0⟩, ⟨[(38, (-1)), (51, 1), (62, 1)], 0⟩, ⟨[(38, 1)], 0⟩, ⟨[(16, (-1)), (18, 1), (67, 1)], 0⟩, ⟨[(16, (-1)), (30, 1), (67, 1)], 0⟩, ⟨[(16, 1)], 0⟩, ⟨[(27, (-1)), (30, 1), (62, 1)], 0⟩, ⟨[(18, 1), (27, (-1)), (62, 1)], 0⟩, ⟨[(27, 1)], 0⟩, ⟨[(1, (-1)), (30, 1), (62, 1)], 0⟩, ⟨[(1, (-1)), (18, 1), (62, 1)], 0⟩, ⟨[(1, 1)], 0⟩, ⟨[(46, (-1)), (51, 1), (66, 1)], 0⟩, ⟨[(46, (-1)), (51, 1)], 0⟩, ⟨[(46, 1)], 0⟩, ⟨[(15, (-1)), (18, 1), (66, 1)], 0⟩, ⟨[(15, (-1)), (30, 1), (66, 1)], 0⟩, ⟨[(15, 1)], 0⟩, ⟨[(26, (-1)), (30, 1)], 0⟩, ⟨[(18, 1), (26, (-1))], 0⟩, ⟨[(26, 1)], 0⟩, ⟨[(0, (-1)), (30, 1)], 0⟩, ⟨[(0, (-1)), (18, 1)], 0⟩, ⟨[(0, 1)], 0⟩, ⟨[(47, 1), (48, (-1)), (63, 1)], 0⟩, ⟨[(48, 1)], 0⟩, ⟨[(39, (-1)), (47, 1), (63, 1)], 0⟩, ⟨[(38, 1), (39, (-1)), (63, 1)], 0⟩, ⟨[(39, 1)], 0⟩, ⟨[(27, 1), (28, (-1)), (63, 1)], 0⟩, ⟨[(16, 1), (28, (-1)), (63, 1)], 0⟩, ⟨[(28, 1)], 0⟩, ⟨[(6, (-1)), (47, 1), (63, 1)], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(1, 1), (2, (-1)), (63, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(46, 1), (49, (-1))], 0⟩, ⟨[(48, 1), (49, (-1))], 0⟩, ⟨[(49, 1)], 0⟩, ⟨[(39, 1), (40, (-1))], 0⟩, ⟨[(40, 1)], 0⟩, ⟨[(15, 1), (17, (-1))], 0⟩, ⟨[(17, 1)], 0⟩, ⟨[(26, 1), (29, (-1))], 0⟩, ⟨[(28, 1), (29, (-1))], 0⟩, ⟨[(29, 1)], 0⟩, ⟨[(6, 1), (7, (-1))], 0⟩, ⟨[(7, 1)], 0⟩, ⟨[(0, 1), (3, (-1))], 0⟩, ⟨[(2, 1), (3, (-1))], 0⟩, ⟨[(3, 1)], 0⟩, ⟨[(49, 1)], 0⟩, ⟨[(49, 1), (55, (-1))], 0⟩, ⟨[(55, 1)], 0⟩, ⟨[(40, 1)], 0⟩, ⟨[(17, 1)], 0⟩, ⟨[(29, 1)], 0⟩, ⟨[(40, 1), (41, (-1))], 0⟩, ⟨[(41, 1)], 0⟩, ⟨[(17, 1), (20, (-1))], 0⟩, ⟨[(20, 1)], 0⟩, ⟨[(29, 1), (32, (-1))], 0⟩, ⟨[(32, 1)], 0⟩, ⟨[(43, (-1)), (55, 1), (65, 1)], 0⟩, ⟨[(43, 1)], 0⟩, ⟨[(35, (-1)), (55, 1), (60, 1)], 0⟩, ⟨[(35, (-1)), (41, 1), (60, 1)], 0⟩, ⟨[(35, 1)], 0⟩, ⟨[(9, (-1)), (41, 1), (65, 1)], 0⟩, ⟨[(9, 1)], 0⟩, ⟨[(13, (-1)), (20, 1), (65, 1)], 0⟩, ⟨[(13, (-1)), (32, 1), (65, 1)], 0⟩, ⟨[(13, 1)], 0⟩, ⟨[(23, (-1)), (32, 1), (60, 1)], 0⟩, ⟨[(20, 1), (23, (-1)), (60, 1)], 0⟩, ⟨[(23, 1)], 0⟩, ⟨[(42, (-1)), (55, 1), (64, 1)], 0⟩, ⟨[(42, (-1)), (55, 1)], 0⟩, ⟨[(42, 1)], 0⟩, ⟨[(34, (-1)), (41, 1)], 0⟩, ⟨[(34, 1)], 0⟩, ⟨[(8, (-1)), (41, 1), (64, 1)], 0⟩, ⟨[(8, 1)], 0⟩, ⟨[(12, (-1)), (20, 1), (64, 1)], 0⟩, ⟨[(12, (-1)), (32, 1), (64, 1)], 0⟩, ⟨[(12, 1)], 0⟩, ⟨[(22, (-1)), (32, 1)], 0⟩, ⟨[(20, 1), (22, (-1))], 0⟩, ⟨[(22, 1)], 0⟩, ⟨[(43, 1), (44, (-1)), (61, 1)], 0⟩, ⟨[(44, 1)], 0⟩, ⟨[(36, (-1)), (43, 1), (61, 1)], 0⟩, ⟨[(35, 1), (36, (-1)), (61, 1)], 0⟩, ⟨[(36, 1)], 0⟩, ⟨[(9, 1), (10, (-1)), (61, 1)], 0⟩, ⟨[(10, 1)], 0⟩, ⟨[(23, 1), (24, (-1)), (61, 1)], 0⟩, ⟨[(13, 1), (24, (-1)), (61, 1)], 0⟩, ⟨[(24, 1)], 0⟩, ⟨[(4, (-1)), (43, 1), (61, 1)], 0⟩, ⟨[(4, 1)], 0⟩, ⟨[(42, 1), (45, (-1))], 0⟩, ⟨[(44, 1), (45, (-1))], 0⟩, ⟨[(45, 1)], 0⟩, ⟨[(34, 1), (37, (-1))], 0⟩, ⟨[(36, 1), (37, (-1))], 0⟩, ⟨[(37, 1)], 0⟩, ⟨[(8, 1), (11, (-1))], 0⟩, ⟨[(10, 1), (11, (-1))], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(12, 1), (14, (-1))], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[(22, 1), (25, (-1))], 0⟩, ⟨[(24, 1), (25, (-1))], 0⟩, ⟨[(25, 1)], 0⟩, ⟨[(4, 1), (5, (-1))], 0⟩, ⟨[(5, 1)], 0⟩, ⟨[(45, 1), (54, (-1)), (59, 1)], (-1/2)⟩, ⟨[(53, (-1)), (54, 1)], 0⟩, ⟨[(53, 1)], 0⟩, ⟨[(25, 1), (57, (-1)), (59, 1)], (-1)⟩, ⟨[], 0⟩, ⟨[(14, 1), (58, (-1)), (59, 1)], (-1/2)⟩, ⟨[], 0⟩, ⟨[], 0⟩, ⟨[(25, 1), (57, (-1)), (59, 1)], (-1)⟩, ⟨[(37, 1), (57, (-1)), (59, 1)], (-1)⟩, ⟨[(11, 1), (57, (-1)), (59, 1)], (-1)⟩, ⟨[(58, 1)], 0⟩, ⟨[(57, 1)], 0⟩, ⟨[(52, (-1))], 0⟩, ⟨[(52, 1)], 0⟩, ⟨[(19, (-1)), (58, 1)], 0⟩, ⟨[(19, 1)], 0⟩, ⟨[(31, (-1)), (57, 1)], 0⟩, ⟨[(31, 1)], 0⟩, ⟨[(52, 1), (56, (-1)), (69, 1)], 0⟩, ⟨[(52, 1), (56, (-1))], 0⟩, ⟨[(56, 1)], 0⟩, ⟨[(19, 1), (21, (-1)), (69, 1)], 0⟩, ⟨[(21, (-1)), (31, 1), (69, 1)], 0⟩, ⟨[(21, 1)], 0⟩, ⟨[(31, 1), (33, (-1))], 0⟩, ⟨[(19, 1), (33, (-1))], 0⟩, ⟨[(33, 1)], 0⟩, ⟨[(50, (-1)), (54, 1)], 0⟩]
 
 def pruning0 : PruningTrace where

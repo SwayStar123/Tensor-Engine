@@ -95,6 +95,45 @@ def lp0 : Certificate where
     ⟨26, [(11, 1), (62, 1), (63, 1), (68, 1)]⟩  -- max mu[v] = 0
   ]
 
+namespace lp0.col
+
+abbrev «Ashared[W]» : ℕ := 0
+abbrev «Ashared[v]» : ℕ := 1
+abbrev «Dprop[W]» : ℕ := 2
+abbrev «Dprop[a]» : ℕ := 3
+abbrev «Dprop[ln]» : ℕ := 4
+abbrev «Dprop[v]» : ℕ := 5
+abbrev «Dprop_grown[W]» : ℕ := 6
+abbrev «Dprop_grown[a]» : ℕ := 7
+abbrev «Dprop_grown[ln]» : ℕ := 8
+abbrev «Dprop_grown[v]» : ℕ := 9
+abbrev «Dshared[U]» : ℕ := 10
+abbrev «Dshared[W]» : ℕ := 11
+abbrev «Dshared[v]» : ℕ := 12
+abbrev «F[U]» : ℕ := 13
+abbrev «F[W]» : ℕ := 14
+abbrev «F[a]» : ℕ := 15
+abbrev «F[ln]» : ℕ := 16
+abbrev «F[res]» : ℕ := 17
+abbrev «F[stream]» : ℕ := 18
+abbrev «F[v]» : ℕ := 19
+abbrev «M[ln:prop]» : ℕ := 20
+abbrev «M[ln:prop_grown]» : ℕ := 21
+abbrev «S[stream]» : ℕ := 22
+abbrev «Sprop[stream]» : ℕ := 23
+abbrev «mu[U]» : ℕ := 24
+abbrev «mu[W]» : ℕ := 25
+abbrev «mu[v]» : ℕ := 26
+abbrev «sigma[U]» : ℕ := 27
+abbrev «sigma[W]» : ℕ := 28
+abbrev «sigma[v]» : ℕ := 29
+
+end lp0.col
+
+set_option maxRecDepth 100000 in
+/-- Each `lp0.col` constant is its name's index in `lp0.names`. -/
+theorem lp0.col_idxOf : [lp0.col.«Ashared[W]», lp0.col.«Ashared[v]», lp0.col.«Dprop[W]», lp0.col.«Dprop[a]», lp0.col.«Dprop[ln]», lp0.col.«Dprop[v]», lp0.col.«Dprop_grown[W]», lp0.col.«Dprop_grown[a]», lp0.col.«Dprop_grown[ln]», lp0.col.«Dprop_grown[v]», lp0.col.«Dshared[U]», lp0.col.«Dshared[W]», lp0.col.«Dshared[v]», lp0.col.«F[U]», lp0.col.«F[W]», lp0.col.«F[a]», lp0.col.«F[ln]», lp0.col.«F[res]», lp0.col.«F[stream]», lp0.col.«F[v]», lp0.col.«M[ln:prop]», lp0.col.«M[ln:prop_grown]», lp0.col.«S[stream]», lp0.col.«Sprop[stream]», lp0.col.«mu[U]», lp0.col.«mu[W]», lp0.col.«mu[v]», lp0.col.«sigma[U]», lp0.col.«sigma[W]», lp0.col.«sigma[v]»] = ["Ashared[W]", "Ashared[v]", "Dprop[W]", "Dprop[a]", "Dprop[ln]", "Dprop[v]", "Dprop_grown[W]", "Dprop_grown[a]", "Dprop_grown[ln]", "Dprop_grown[v]", "Dshared[U]", "Dshared[W]", "Dshared[v]", "F[U]", "F[W]", "F[a]", "F[ln]", "F[res]", "F[stream]", "F[v]", "M[ln:prop]", "M[ln:prop_grown]", "S[stream]", "Sprop[stream]", "mu[U]", "mu[W]", "mu[v]", "sigma[U]", "sigma[W]", "sigma[v]"].map lp0.names.idxOf := by decide +kernel
+
 def pruningBase0 : List Row := [⟨[(13, (-1)), (27, 1)], 0⟩, ⟨[(13, 1)], 0⟩, ⟨[(10, (-1)), (24, 1)], 0⟩, ⟨[(10, 1)], 0⟩, ⟨[(13, 1), (18, (-1))], 0⟩, ⟨[(18, 1)], 0⟩, ⟨[(10, 1), (22, (-1))], 0⟩, ⟨[(23, 1)], 0⟩, ⟨[(22, 1)], 0⟩, ⟨[(16, (-1))], 0⟩, ⟨[(16, 1)], 0⟩, ⟨[(20, 1), (23, (-1)), (27, 1)], 0⟩, ⟨[(20, 1)], 0⟩, ⟨[(21, 1), (22, (-1)), (27, 1)], 0⟩, ⟨[(21, 1)], 0⟩, ⟨[(4, (-1)), (20, 1)], 0⟩, ⟨[(4, 1)], 0⟩, ⟨[(8, (-1)), (21, 1)], 0⟩, ⟨[(8, 1)], 0⟩, ⟨[(16, 1)], 0⟩, ⟨[], 0⟩, ⟨[(15, (-1)), (16, 1)], 0⟩, ⟨[(15, 1)], 0⟩, ⟨[(4, 1)], 0⟩, ⟨[(8, 1)], 0⟩, ⟨[(3, (-1)), (4, 1)], 0⟩, ⟨[(3, 1)], 0⟩, ⟨[(7, (-1)), (8, 1)], 0⟩, ⟨[(7, 1)], 0⟩, ⟨[(14, (-1)), (15, 1), (28, 1)], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[(11, (-1)), (15, 1), (25, 1)], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(2, (-1)), (3, 1), (28, 1)], 0⟩, ⟨[(2, (-1)), (7, 1), (28, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(6, (-1)), (7, 1), (25, 1)], 0⟩, ⟨[(3, 1), (6, (-1)), (25, 1)], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(0, (-1)), (15, 1), (25, 1)], 0⟩, ⟨[(0, 1)], 0⟩, ⟨[(14, 1), (27, (-1))], 0⟩, ⟨[(27, (-1)), (28, 1)], 0⟩, ⟨[(17, (-1)), (18, 1)], 0⟩, ⟨[(17, 1)], 0⟩, ⟨[(6, 1), (22, (-1))], (-1/2)⟩, ⟨[], 0⟩, ⟨[(2, 1), (23, (-1))], 0⟩, ⟨[], 0⟩, ⟨[], 0⟩, ⟨[(6, 1), (22, (-1))], (-1/2)⟩, ⟨[(11, 1), (22, (-1))], (-1/2)⟩, ⟨[(23, 1)], 0⟩, ⟨[(22, 1)], 0⟩, ⟨[(17, 1), (19, (-1)), (29, 1)], 0⟩, ⟨[(19, 1)], 0⟩, ⟨[(12, (-1)), (17, 1), (26, 1)], 0⟩, ⟨[(12, 1)], 0⟩, ⟨[(5, (-1)), (23, 1), (29, 1)], 0⟩, ⟨[(5, (-1)), (22, 1), (29, 1)], 0⟩, ⟨[(5, 1)], 0⟩, ⟨[(9, (-1)), (22, 1), (26, 1)], 0⟩, ⟨[(9, (-1)), (23, 1), (26, 1)], 0⟩, ⟨[(9, 1)], 0⟩, ⟨[(1, (-1)), (17, 1), (26, 1)], 0⟩, ⟨[(1, 1)], 0⟩]
 
 def pruning0 : PruningTrace where

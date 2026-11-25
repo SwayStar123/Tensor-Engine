@@ -138,14 +138,17 @@ theorem orbit_sigma (s t : ℝ) :
     sigma (u0.orbit [s, t]) 0 = sigma solution 0 - s ∧
     sigma (u0.orbit [s, t]) 1 = sigma solution 1 - t ∧
     sigma (u0.orbit [s, t]) 2 = sigma solution 2 + s + t := by
-  have hin : matrixColumn "sigma" 0 = 33 := by decide
-  have hhidden : matrixColumn "sigma" 1 = 32 := by decide
-  have hout : matrixColumn "sigma" 2 = 34 := by decide
+  have hin : matrixColumn "sigma" 0 = lp0.col.«sigma[W_in]» := by decide
+  have hhidden : matrixColumn "sigma" 1 = lp0.col.«sigma[W_h1]» := by decide
+  have hout : matrixColumn "sigma" 2 = lp0.col.«sigma[W_out]» := by decide
   simp only [sigma, orbit_apply, hin, hhidden, hout]
   change
-    (solution 33 + t * ((0 : ℚ) : ℝ) + s * ((-1 : ℚ) : ℝ) = solution 33 - s) ∧
-    (solution 32 + t * ((-1 : ℚ) : ℝ) + s * ((0 : ℚ) : ℝ) = solution 32 - t) ∧
-    (solution 34 + t * ((1 : ℚ) : ℝ) + s * ((1 : ℚ) : ℝ) = solution 34 + s + t)
+    (solution lp0.col.«sigma[W_in]» + t * ((0 : ℚ) : ℝ) + s * ((-1 : ℚ) : ℝ) =
+      solution lp0.col.«sigma[W_in]» - s) ∧
+    (solution lp0.col.«sigma[W_h1]» + t * ((-1 : ℚ) : ℝ) + s * ((0 : ℚ) : ℝ) =
+      solution lp0.col.«sigma[W_h1]» - t) ∧
+    (solution lp0.col.«sigma[W_out]» + t * ((1 : ℚ) : ℝ) + s * ((1 : ℚ) : ℝ) =
+      solution lp0.col.«sigma[W_out]» + s + t)
   refine ⟨?_, ?_, ?_⟩ <;>
     simp only [Rat.cast_neg, Rat.cast_zero, Rat.cast_one, mul_zero, mul_one, add_zero] <;> ring1
 
@@ -184,18 +187,18 @@ def smallerReadout (δ : ℝ) : ℕ → ℝ := lowerReadout solution δ
 /-- The two shifted coordinates contribute their combined coefficient to each row. -/
 private theorem evalR_smallerReadout (f : Form) (δ : ℝ) :
     evalR f (smallerReadout δ) =
-      evalR f solution - δ * ((coeffOn f 34 + coeffOn f 20 : ℚ) : ℝ) := by
-  have hs : matrixColumn "sigma" 2 = 34 := by decide +kernel
-  have hf : column "F[W_out]" = 20 := by decide +kernel
-  let y : ℕ → ℝ := fun k => if k = 34 then solution k - δ else solution k
-  have hfirst := evalR_shift f solution y 34 (by
+      evalR f solution - δ * ((coeffOn f lp0.col.«sigma[W_out]» + coeffOn f lp0.col.«F[W_out]» : ℚ) : ℝ) := by
+  have hs : matrixColumn "sigma" 2 = lp0.col.«sigma[W_out]» := by decide +kernel
+  have hf : column "F[W_out]" = lp0.col.«F[W_out]» := by decide +kernel
+  let y : ℕ → ℝ := fun k => if k = lp0.col.«sigma[W_out]» then solution k - δ else solution k
+  have hfirst := evalR_shift f solution y lp0.col.«sigma[W_out]» (by
     intro e _
-    by_cases he : e.1 = 34
+    by_cases he : e.1 = lp0.col.«sigma[W_out]»
     · exact Or.inl he
     · exact Or.inr (by simp [y, he]))
-  have hsecond := evalR_shift f y (smallerReadout δ) 20 (by
+  have hsecond := evalR_shift f y (smallerReadout δ) lp0.col.«F[W_out]» (by
     intro e _
-    by_cases he : e.1 = 20
+    by_cases he : e.1 = lp0.col.«F[W_out]»
     · exact Or.inl he
     · exact Or.inr (by simp [smallerReadout, lowerReadout, hs, hf, y, he]))
   rw [hsecond, hfirst]
@@ -203,7 +206,8 @@ private theorem evalR_smallerReadout (f : Form) (δ : ℝ) :
 
 /-- Check that a row holds at the certificate point and can only decrease along the ray. -/
 private def smallerReadoutRowOk (r : Row) : Bool :=
-  searchHoldsAt r lp0.at && decide (0 ≤ coeffOn r.form 34 + coeffOn r.form 20)
+  searchHoldsAt r lp0.at &&
+    decide (0 ≤ coeffOn r.form lp0.col.«sigma[W_out]» + coeffOn r.form lp0.col.«F[W_out]»)
 
 set_option maxRecDepth 4096 in
 theorem smallerReadout_feasible {δ : ℝ} (hδ : 0 ≤ δ) :
@@ -217,7 +221,7 @@ theorem smallerReadout_feasible {δ : ℝ} (hδ : 0 ≤ δ) :
       change evalR r.form (fun k => (lp0.at k : ℝ)) ≤ (r.bound : ℝ)
       rw [evalR_cast]
       exact Rat.cast_le.mpr hr.1
-    have hslope : 0 ≤ ((coeffOn r.form 34 + coeffOn r.form 20 : ℚ) : ℝ) :=
+    have hslope : 0 ≤ ((coeffOn r.form lp0.col.«sigma[W_out]» + coeffOn r.form lp0.col.«F[W_out]» : ℚ) : ℝ) :=
       Rat.cast_nonneg.mpr hr.2
     rw [evalR_smallerReadout]
     exact (sub_le_self _ (mul_nonneg hδ hslope)).trans hbase
