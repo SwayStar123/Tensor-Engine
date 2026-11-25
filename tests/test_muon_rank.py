@@ -228,7 +228,7 @@ def test_auto_equals_the_regime_it_reads(base_uses, explicit):
     assert RANK_READING in a.stated
     for name in readings.keys() - lookups - exact:
         assert {RANK_READING, LAG_LIFT} <= set(a.param_stated[name])
-        own = [x for x in a.param_stated[name] if x not in (RANK_READING, LAG_LIFT)]
+        own = [x for x in a.param_stated[name] if x not in (RANK_READING, RANK_READING.remainder, LAG_LIFT)]
         # a declared rank's premise (rank one, or a capped rank, and its remainder) is the reading's RANK_READING /
         # LAG_LIFT here
         premises = (RANK_ONE_GRADIENT, CAPPED_RANK_GRADIENT)
