@@ -99,6 +99,49 @@ def count_value(expr: CountExpr, leaf) -> int:
     raise ValueError(f"unknown count expression {expr!r}")
 
 
+class _Unfixed(Exception):
+    """A count expression's leaf with no value at every shape."""
+
+
+def exact_count(expr: CountExpr) -> int | None:
+    """``expr``'s value where it is the same at every shape (`count_value` over fixed dims only); None where it reads a
+    graph input's axis, the sequence length, the batch or a growing dim."""
+    def leaf(value):
+        if isinstance(value, Dim) and value.extent is not None:
+            return value.extent
+        raise _Unfixed
+    try:
+        return count_value(expr, leaf)
+    except _Unfixed:
+        return None
+
+
+def least_count(expr: CountExpr) -> int:
+    """A lower bound on ``expr`` at every shape: its sums and products of fixed values, any other leaf a count >= 0."""
+    if isinstance(expr, tuple) and expr[0] in ("add", "mul"):
+        bounds = [least_count(arg) for arg in expr[1:]]
+        return sum(bounds) if expr[0] == "add" else math.prod(bounds)
+    exact = exact_count(expr)
+    return 0 if exact is None else exact
+
+
+def selected_positions(selector) -> range | None:
+    """The positions an integer or slice ``selector`` picks out of an axis of unknown extent, a negative one counted
+    from the end, those past the extent included (a slice clamps them away); None where the extent can move them (a
+    stride counted from the end) or the bounds are not literal."""
+    bounds = (selector.start, selector.stop, selector.step) if isinstance(selector, slice) else (selector,)
+    if not all(bound is None or (isinstance(bound, int) and not isinstance(bound, bool)) for bound in bounds):
+        return None
+    if not isinstance(selector, slice):
+        return range(selector, selector + 1)
+    start, stop, step = selector.start, selector.stop, 1 if selector.step is None else selector.step
+    if step > 0 and (start is None or start >= 0) and stop is not None and stop >= 0:
+        return range(start or 0, stop, step)
+    if step == 1 and start is not None and start < 0 and (stop is None or stop < 0):    # counted from the end
+        return range(start, 0 if stop is None else stop)
+    return None
+
+
 @dataclass(frozen=True)
 class Count:
     """A reduced batch or position axis: how its count scales and its exact count ``expr`` at a shape."""
@@ -337,6 +380,21 @@ def _unreserved(what: str, axes) -> None:
         raise ValueError(f"{what}: axes {reserved} use a prefix the engine reserves for its own axes")
 
 
+def batch_factor(count: Mono, recorded: Mono | None, where: str) -> Mono:
+    """The batch factor of a hard use count: ``recorded`` where `Graph.along` merged the batch into another axis (it
+    cannot be told apart after), else the count's batch^0 (a builder's per-example count) or batch^1 (a trace's)."""
+    if recorded is not None:
+        return recorded
+    if count.get("batch") not in (0, 1):
+        raise DerivationError(f"{where}: uses {count} scales with batch^{count.get('batch')}, not as the batch")
+    return Mono.of(batch=count.get("batch"))
+
+
+def use_batch(op: Op) -> Mono:
+    """The batch factor of a parameter use's hard count (`batch_factor`, recorded by `Graph.along` as ``use_batch``)."""
+    return batch_factor(op.attrs.get("uses", ONE), op.attrs.get("use_batch"), op.output.name)
+
+
 _CANONICAL = weakref.WeakKeyDictionary()      # graph -> (its content key, its `Graph.canonical_classes`)
 
 
@@ -358,6 +416,7 @@ class Graph:
         self.seq = seq
         self.positions = positions
         self.uses = uses
+        self.batch = Mono.of(batch=1)       # the batch's scale in the graph's axes (`along` maps it)
         self.dims: dict[str, Dim] = {}
         self.params: dict[str, Param] = {}
         self.tensors: dict[str, Tensor] = {}
@@ -611,6 +670,7 @@ class Graph:
     def along(self, rates: dict[str, Fraction], axis: str = "t") -> "Graph":
         """A copy in which the given axes grow together at these rates (log-sizes proportional to
         them) as a single axis: every scale m becomes axis^(sum of rate * m's exponents)."""
+        from .primitives.base import rederive_positions
         _unreserved("along", (axis,))
 
         def mapped(m: Mono) -> Mono:
@@ -623,7 +683,7 @@ class Graph:
             return tuple(map(mapped_entry, entry)) if isinstance(entry, tuple) else entry
 
         g = copy.deepcopy(self)
-        g.seq, g.positions, g.uses = mapped(g.seq), mapped(g.positions), mapped(g.uses)
+        g.seq, g.positions, g.uses, g.batch = mapped(g.seq), mapped(g.positions), mapped(g.uses), mapped(g.batch)
         g.position_extents = {key: (base, None if scale is None else mapped(scale))
                               for key, (base, scale) in g.position_extents.items()}
         for d in g.dims.values():
@@ -632,6 +692,8 @@ class Graph:
             if tensor.layout is not None:
                 tensor.layout = mapped_entry(tensor.layout)
         for op in g.ops:
+            if is_mono(op.attrs.get("uses")):
+                op.attrs["use_batch"] = use_batch(op)       # mapped below with the uses it is a factor of
             for key, value in op.attrs.items():
                 if is_mono(value):
                     op.attrs[key] = mapped(value)
@@ -642,6 +704,7 @@ class Graph:
             if op.own_pairs is not None:
                 own = op.own_pairs
                 op.own_pairs = own._replace(keys=mapped(own.keys), queries=mapped(own.queries))
+        rederive_positions(g)
         return g
 
     def reaching(self) -> "Graph":
