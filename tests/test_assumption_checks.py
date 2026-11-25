@@ -11,14 +11,17 @@ from fractions import Fraction
 import numpy as np
 import pytest
 import torch
+from scipy.linalg import hadamard
 
 from tensor_engine import ADAM, ADAM_MINI, MUON, SHAMPOO, Sphere, derive, derive_for, premise_checks
 from tensor_engine.assumptions import (BOUNDED_CENTRED_SHARE, DECAY_STEP_STATIONARITY, NORM_EPS_DOMINANCE,
                                        ZERO_PRODUCTS, Assumptions, Check, DataLaw, Propagation)
 from tensor_engine import calculus
+from tensor_engine import finite_width as fw
 from tensor_engine.calculus import Chain, Elementwise, Grafted, Orthogonal, Rotated
 from tensor_engine.claims.attainment import InitStructure
 from tensor_engine.copies import computed
+from tensor_engine.effective_positions import declared
 from tensor_engine.exponents import Mono
 from tensor_engine.filter_transforms import ADEMAMIX, AdEMAMix
 from tensor_engine.formats import BF16, E4M3
@@ -64,7 +67,7 @@ from tests import test_structural_premise_checks as premises
 from tests import test_uncorrelated_terms_check as terms
 from tests import test_use_sum_noncancellation as use_sum
 from tests.derivation_grid import BASE, STACK, _rank_graph
-from tests.premise_fixtures import FUSED_SIZES, MLP, Drawn, anisotropic, dense_mlp, shipped
+from tests.premise_fixtures import FUSED_SIZES, MLP, Drawn, Edited, anisotropic, dense_mlp, shipped
 from tests.test_claims_positivity import _act, _divided
 from tests.test_lineage import _over_two
 from tests.test_liveness import fused_attention_graph
@@ -512,6 +515,77 @@ def _drawn(law):
         Drawn(model.derivation, ADAM, MLP, inputs_are_data=True, law=law)), {"x"})
 
 
+def selected(index, taps: bool = False) -> Graph:
+    """Dense x -> W_in -> its positions selected by the fixed table ``index`` -> (with ``taps``, a 2-tap short
+    convolution) -> W_out."""
+    g = Graph()
+    width = g.dim("width", width=1)
+    picked = g.slice(g.linear(g.input("x", g.dim("feats"), encoding="dense"), width, "W_in"), (width,), "picked",
+                     position_index=(1, index))
+    g.loss(g.linear(g.shortconv(picked, g.dim("kernel"), "conv") if taps else picked, g.dim("out"), "W_out"))
+    return g
+
+
+SELECTED = {"feats": 8, "width": 16, "out": 8, "kernel": 2}
+
+
+def opposed_taps(model):
+    """Taps (1, -1): the second output position reads its copy less the first's, so the first copy's gradient carries
+    the second's negated and the scatter cancels them."""
+    for key, p in model.params.items():
+        if key.rsplit("__", 1)[0] == "conv":
+            p.copy_(torch.tensor([1.0, -1.0], dtype=p.dtype).expand_as(p))
+
+
+def selection(planted: bool) -> ShippedModel:
+    """Planted: [0, 0] read by `opposed_taps`; clean: [0, 2, 0] read position-wise, its copies' gradients from
+    independent targets."""
+    return (shipped(selected([0, 0], taps=True), SELECTED, inputs_are_data=True, edit=opposed_taps) if planted else
+            shipped(selected([0, 2, 0]), SELECTED, inputs_are_data=True))
+
+
+def sign_reads(vocab: int) -> Graph:
+    """Dense x (32 features) -> W1 -> d (64) -> head -> ``vocab``, 64 uses per step: W1 reads Gaussian data."""
+    g = Graph()
+    features, d = g.dim("features", width=1, base_size=32), g.dim("d", width=1, base_size=64)
+    h = g.linear(g.input("x", features, encoding="dense"), d, "W1", base_uses=64)
+    g.loss(g.linear(h, g.dim("vocab", base_size=vocab), "head", base_uses=64))
+    return g
+
+
+def sign_read(vocab: int = 50, damping: float = 0.0, edit=None, **kwargs) -> ShippedModel:
+    """`sign_reads` under Adam on declared data, W1's step-one law declared at a P_eff and ``damping``
+    (`finite_width.declare`), its parameters edited by ``edit`` (`Edited`)."""
+    d = fw.declare(derive_for(sign_reads(vocab), ADAM), ADAM, {"W1": declared(40.0, "a test's declared P_eff")},
+                   damping=damping)
+    return Edited(d, ADAM, inputs_are_data=True, edit=edit or (lambda model: None), **kwargs)
+
+
+def coupled_head(model):
+    """The head at 30 times its init: its saturated softmax over 2 classes makes W1's cotangents a function of its
+    inputs, which gives the gradient a mean across examples."""
+    model.params["head__0"].mul_(30.0)
+
+
+def signed(planted: bool) -> ShippedModel:
+    """Planted: `coupled_head` at 16 examples; clean: the head at its init over 50 classes."""
+    return sign_read(2, edit=coupled_head, batch=16) if planted else sign_read()
+
+
+def hadamard_head(model):
+    """The head's columns 64 zero-sum columns of a 128 Hadamard matrix at its init's sd: each logit's cotangent enters
+    every row of W1 at one size, so W1's rows share one gradient variance."""
+    head = model.params["head__0"]
+    head.copy_(torch.from_numpy(hadamard(128)[:, 1:65]).to(head.dtype) * head.std())
+
+
+def damped(u: float) -> ShippedModel:
+    """`sign_read` at 128 classes with `hadamard_head`, eps half the rms of W1's gradient at a seed no check reads, u
+    declared: 0.5 matches it."""
+    probe = sign_read(128, edit=hadamard_head).step(["W1"], 1000)["W1"][0].grad
+    return sign_read(128, u, edit=hadamard_head, stepping=Stepping(base_eps=0.5 * float(probe.square().mean().sqrt())))
+
+
 # check function -> (its planted violation, its clean control: monkeypatch -> (its reading, the sites)), whether it
 # can refute
 PLANTED = {
@@ -590,6 +664,13 @@ PLANTED = {
         lambda monkeypatch: (premise_checks.writes_across_blocks(two_block_streams(copied_blocks)), {"res"}),
         lambda monkeypatch: (premise_checks.writes_across_blocks(two_block_streams()), {"res"}), True),
     premise_checks.gaussian_inputs: (_drawn(anisotropic), _drawn(lambda name, x: x), True),
+    premise_checks.selection_noncancellation: (
+        lambda monkeypatch: (premise_checks.selection_noncancellation(selection(True)), {"picked"}),
+        lambda monkeypatch: (premise_checks.selection_noncancellation(selection(False)), {"picked"}), True),
+    premise_checks.sign_response: (lambda monkeypatch: (premise_checks.sign_response(signed(True)), {"W1"}),
+                                   lambda monkeypatch: (premise_checks.sign_response(signed(False)), {"W1"}), True),
+    premise_checks.declared_damping: (lambda monkeypatch: (premise_checks.declared_damping(damped(1.0)), {"W1"}),
+                                      lambda monkeypatch: (premise_checks.declared_damping(damped(0.5)), {"W1"}), True),
 }
 
 # the checks no build feasible at test size can pass, and why (their clean control is None in `PLANTED`)
@@ -745,6 +826,12 @@ def _input_laws(model, check):
         (site, s) for site, s in constants.input_stated.items() if s.check == check)
 
 
+def _on_crossovers(model, check):
+    """The reads whose declared first-step crossovers rest on it (`finite_width.declare`)."""
+    return _by_site((c.tensor, s) for found in model.derivation.crossovers.values() for c in found for s in c.under
+                    if s.check == check)
+
+
 def reading_sites(d, check: Check) -> dict[str, set[str]]:
     """The ops derivation ``d``'s attainment readings state a premise of ``check`` at (`InitStructure.readings`)."""
     readings = InitStructure(d.graph, *zero_at_init(d.graph, zero_scale_params(d))).readings()
@@ -858,6 +945,10 @@ BINDINGS = {
     premise_checks.gaussian_inputs.check: (
         (lambda: shipped(dense_mlp(), MLP, inputs_are_data=True), _either(_input_laws, _by_rules)),
         (lambda: shipped(gates.graph("head"), gates.BASE, {}, inputs_are_data=True), _either(_input_laws, _by_rules))),
+    premise_checks.selection_noncancellation.check: (
+        (lambda: selection(False), _by_rules),),
+    premise_checks.sign_response.check: ((lambda: signed(False), _on_crossovers),),
+    premise_checks.declared_damping.check: ((lambda: sign_read(damping=0.5), _on_crossovers),),
 }
 
 

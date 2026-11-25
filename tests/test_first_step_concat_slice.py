@@ -371,4 +371,4 @@ def test_a_repeated_position_selection_states_that_its_scatter_accumulates(index
     expected = torch.zeros_like(x).index_add_(1, torch.tensor(index) % 3, gate)
     torch.testing.assert_close(x.grad, expected)
     picked.producer.attrs["position_index"] = (1, [0, 2, 1])
-    assert set(d.stated) - {REPEATED_SELECTION} == set(derive_for(graph, SGD).stated)    # nothing else moves
+    assert set(d.stated) - {REPEATED_SELECTION, REPEATED_SELECTION.remainder} == set(derive_for(graph, SGD).stated)

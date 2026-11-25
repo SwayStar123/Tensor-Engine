@@ -22,21 +22,45 @@ from typing import ClassVar, NamedTuple
 from scipy import integrate
 
 from . import primitives, provenance
-from .assumptions import Stated, Unverifiable
+from .assumptions import Check, Stated, Unverifiable, beside
 from .claims import SIGN_UPDATE_COHERENCE
 from .crossover import BaseCount, Crossover
-from .effective_positions import EffectivePositions
+from .effective_positions import SIGN_RESPONSE, EffectivePositions
 from .errors import DerivationError
 
+FIRST_STEP_SIGN_LAW_PAST_INIT = Stated(
+    "first-step sign action law past init",
+    "The step-one law's count fixed along the axis; advisory past step one (P_eff not derived past init, P300 T1); no "
+    "error bound for non-Gaussian inputs. P_eff and the meeting fan do not determine the width drift of the "
+    "loss-optimal lr: they fix step one's action, not the optimum (a referee's counterexample: a two-group toy on its "
+    "plateau whose optimum drifts).", unverifiable=Unverifiable.LIMIT)
 FIRST_STEP_SIGN_LAW = Stated(
     "first-step sign action law",
     "A conditional prediction of step one: a sign or first-step Adam update's action on its own input is its "
     "conditionally Gaussian law at init (`finite_width.SignAction`) at the declared input law's certified P_eff (or "
-    "bracket), fixed along the axis, and the declared damping u = eps / sqrt(Var G), one value for every row. "
-    "Advisory past step one (P_eff not derived past init, P300 T1); no error bound for non-Gaussian inputs. P_eff and "
-    "the meeting fan do not determine the width drift of the loss-optimal lr: they fix step one's action, not the "
-    "optimum (a referee's counterexample: a two-group toy on its plateau whose optimum drifts).",
-    unverifiable=Unverifiable.IDEALISED)
+    "bracket) and the declared damping. Its init premises, Gaussian input coordinates and cotangents independent of "
+    "the inputs, are checked as `effective_positions.SIGN_LAW`'s (`premise_checks.sign_response`).",
+    check=SIGN_RESPONSE, remainder=FIRST_STEP_SIGN_LAW_PAST_INIT)
+
+DECLARED_DAMPING = Check("declared_damping")
+DAMPING_ALONG_AXIS = Stated(
+    "declared damping along the axis",
+    "The declared u is eps / sqrt(Var G) of every row at every size along the axis (the law reads it fixed there), "
+    "and on the inputs, rows and seeds the base-build check does not read.", unverifiable=Unverifiable.LIMIT)
+
+
+def damping_premise(u: float) -> Stated:
+    """The declared damping ``u`` as `SignAction.stated` states it; `damping_of` reads it back."""
+    return Stated("declared damping", f"u = {float(u)!r} = eps / sqrt(Var G) of each row's gradient entries at init, "
+                  "one value for every row (its entries' mean square about the law's zero mean): checked on the "
+                  "first step at the base build (`premise_checks.declared_damping`).",
+                  check=DECLARED_DAMPING, remainder=DAMPING_ALONG_AXIS)
+
+
+def damping_of(stated: Stated) -> float:
+    """The u a `damping_premise` states."""
+    return float(stated.statement.split(" = ", 2)[1])
+
 
 BEFORE, AFTER, UNDETERMINED_SIDE = "before", "after", "undetermined side"
 
@@ -127,8 +151,7 @@ class SignAction:
 
     @property
     def stated(self) -> tuple[Stated, ...]:
-        return self.positions.stated + (FIRST_STEP_SIGN_LAW, Stated("declared damping", f"u = {self.damping:g}",
-                                                                              unverifiable=Unverifiable.UNSAMPLED))
+        return beside(self.positions.stated + (FIRST_STEP_SIGN_LAW, damping_premise(self.damping)))
 
     def misses(self, graph, op, init: dict) -> str | None:
         """Why the law is not derived for the read ``op`` at init ``init`` (`EffectivePositions.misses`), or None."""

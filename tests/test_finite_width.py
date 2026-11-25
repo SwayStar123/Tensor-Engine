@@ -11,7 +11,6 @@ from scipy import integrate
 
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, export_rules, load_rules, parameterize
 from tensor_engine import finite_width as fw
-from tensor_engine.assumptions import Stated
 from tensor_engine.calculus import ADAM_MINI, Assignment, Elementwise, SecondMoment
 from tensor_engine.claims import SIGN_UPDATE_COHERENCE
 from tensor_engine.effective_positions import SIGN_LAW, EffectivePositions, collisions, declared, from_kernels, gaussian
@@ -466,7 +465,8 @@ def test_declare_records_the_supplied_damping():
     for u in (0.0, 0.5):
         read = fw.declare(d, ADAM, declared(40.0, "a test's declared P_eff"), damping=u)
         first = {c for found in read.crossovers.values() for c in found if c.exact}
-        assert first and all(Stated("declared damping", f"u = {u:g}") in c.under for c in first)
+        assert first and all(fw.damping_premise(u) in c.under and fw.damping_of(fw.damping_premise(u)) == u
+                             for c in first)
         assert all(fw.FIRST_STEP_SIGN_LAW in c.under for c in first)
         (r,) = (x for x in fw.report(d, ADAM, declared(40.0, "x"), "width", (1,), damping=u) if x.tensor == "W1")
         assert f"damping u = {u:g}" in str(r)
