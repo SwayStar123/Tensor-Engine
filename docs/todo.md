@@ -521,6 +521,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **Unattributed failed requirements.** A held crossed init reads only `Derivation.violations`; the unit-scale check,
   primitives' `issues` (rope's), `_across_issues`, `_buffer_issues` and gradient rules' checks reach `issues` with no
   row. A case-split row failing at a held per-axis product: no instance known.
+- **Router inits held on a work budget.** With every init whose dims cross the axes floated, the DeepSeek replicas'
+  router atlas exhausts `PARAMETRIC_REGION_BUDGET` before the coupled derivation is evaluated (master evaluated it and
+  it failed): same held inits and coefficients, but the reason is a budget, not a derived failure.
 - **Absorptions no primitive declares.** lerp of equal operands, attend over values equal at every key and a one-entry
   RMSNorm (sign(x), off a sign flip) leave their output still, but `absorption` reads its change as Theta(1): an
   over-estimate, and the desiderata name them open, not failed (they are always stated). Reproducers:

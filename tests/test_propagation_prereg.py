@@ -50,9 +50,8 @@ MUON_HELD = "the routers' crossed inits are held as under Adam (#348)"
 # the experts' sign updates outgrow their tested gain (`solve._grown_operator_issues`, task 114a), and the atlas of the
 # floated inits is not certified within its budget, so the routers' crossed inits are held (`Checked.HELD`); master's
 # capped-share issues are gone (the uses are read coarsened, and stated)
-GROWN_AND_HELD = ("the experts' grown maps uncertified and the routers' crossed inits held (`MOE_ISSUES`; "
-                  "master's V4 derivation gives them too, re-run 2026-11-15; its frontier issue tests fail on both "
-                  "replicas, their expectations predating them)")
+GROWN_AND_HELD = ("the experts' grown maps uncertified and the routers' crossed inits held (`MOE_ISSUES`; held on the "
+                  "floated atlas's work budget, before the coupled derivation is evaluated)")
 
 # The K3 rows were last regenerated on 2026-10-16 (b253b86d); the reduced replica, bisected over master's engine
 # commits, gives no issue at #109, the held inits from ed320f8b on and the grown maps from #190 on, the same at #251's
