@@ -264,21 +264,22 @@ def _radial(model, group: str, op: Op) -> bool:
                        "d^2/dc^2 ||z||^2, so the finite-vocabulary term b_perp (`KAPPA_LIMIT_READOUT`), is not derived")
 
 
-def _perp(model, group: str, op: Op, classes: _Classes) -> float:
+def _perp(model, group: str, op: Op, classes: _Classes, optimizer) -> float:
     """b_perp per unit of d^2/dc^2 (||z||^2 / n) (`_Replica.radial`) at the model's own shape (`KAPPA_LIMIT_READOUT`):
     the readout's self-terms, which the halves' product (`_Line._halves`) drops, (K - 1) v n / (2K), v the readout's
-    entry variance, n its growing fan-in; 0 where `_radial` reads nothing. Exact where z's coordinate j moves by a
-    gain's step of a W-free square (a sign-like entrywise step: E[zdot_j^2 W_j^T H0 W_j] = v (K - 1) / K E zdot_j^2);
-    refused where the step's square reads W: a linear step (integrated targets) or a producer of fan-in above 1."""
+    entry variance, n its growing fan-in; 0 where `_radial` reads nothing. Exact where z's coordinate j moves by one
+    entry of a sign step (`Optimizer.column_response` 0), whose square does not read W: E[zdot_j^2 W_j^T H0 W_j] =
+    v (K - 1) / K E zdot_j^2; refused for any other step and for a producer of fan-in above 1."""
     if not _radial(model, group, op):
         return 0.0
     producer = op.inputs[0].producer
+    p = producer.param
     fan = math.prod(math.inf if Layout.grows(d) else model.shape.size(model.graph, d.name)
-                    for d in producer.param.in_dims)
-    if classes.labels is None or fan != 1:
-        raise LimitRefusal(f"its b_perp reads the readout's self-terms E[zdot_j^2 W_j^T H0 W_j], derived for a gain under "
-                           f"a sign-like step only (here: {'a linear step' if classes.labels is None else f'fan-in {fan}'}"
-                           "), where zdot_j^2 does not read W")
+                    for d in (p.out_dims if producer.attrs.get("transpose") else p.in_dims))
+    response = optimizer.column_response(p, param_geometry(model.graph)[p.name])
+    if response != 0 or fan != 1:
+        raise LimitRefusal(f"its b_perp reads the readout's self-terms E[zdot_j^2 W_j^T H0 W_j], derived for one "
+                           f"entry of a sign step per coordinate only (here column response {response}, fan-in {fan})")
     k = classes.classes
     fan_in = op.param.out_dims if op.attrs.get("transpose") else op.param.in_dims
     n = math.prod(model.shape.size(model.graph, dim.name) for dim in fan_in if Layout.grows(dim))
@@ -623,7 +624,7 @@ def _run(model, group: str, rules: dict, optimizer, betas, virtual: int, seed: i
     replica = _replica(line, _pilot(lambda c: forward(c).mean(0)) if step is None else step)
     del line
     gc.collect()
-    perp = _perp(model, group, model.graph.tensors[readout.op.output.name].producer, readout.classes)
+    perp = _perp(model, group, model.graph.tensors[readout.op.output.name].producer, readout.classes, optimizer)
     replica.row = [x + perp * replica.radial[i // 2] if i % 2 else x for i, x in enumerate(replica.row)]
     return replica
 

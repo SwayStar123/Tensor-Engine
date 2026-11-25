@@ -9,7 +9,8 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 halves' product drops every self-term j = k, and under a sign-like step ż_j² does not read W, so the dropped part is
 E[ż_j² W_jᵀH0W_j] = v(K−1)/K·E ż_j² exactly, D-free: b_⊥ = (K−1)v/(2K)·∂²_c‖z‖² (the 2026-11-19 executed reading). A
 referee Monte Carlo (K = 64..512, n = 32..256, D = 4..64) meets (K−1) − b_coh/n; a linear step (ż_j² reads |g|) and a
-producer of fan-in above 1 depart from it and now refuse. At the dense proxy (D ≈ 3400) b_norm rises 7.3%.
+producer of fan-in above 1 depart from it and now refuse (so does any step other than sign, `column_response`). At
+the dense proxy (D ≈ 3400, K = 50304) b_norm rises by (K−1)/(K−1−D) − 1 = 7.25%.
 
 ## 2026-11-24 — #426's zoo Llama rope-path and BERT attention-gradient misses were the training reading
 
