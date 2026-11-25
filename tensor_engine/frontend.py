@@ -1162,8 +1162,8 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     ``probe_loss`` enables finite-size P_eff diagnostics for the supplied examples and loss.
 
     The first returned tensor is the loss boundary (`Graph.loss`) under ``objective`` (`objectives.Objective`, e.g.
-    CROSS_ENTROPY): what the module traces of it is derived (a returned value without feature axes is its own loss,
-    law "value"; a mean or sum over every axis, the batch's included, sets its reductions) and must agree.
+    CROSS_ENTROPY): what the module traces of it is derived (a mean or sum over every axis, the batch's included, is
+    its own loss, law "value", and its reductions) and must agree.
 
     The trace runs under `_fixed_rng`: each parameter's base init std (the user's base constant) is the sample std of
     one seed-0 draw (relative error about 1/sqrt(2 numel)), the same in every process. The base build is redrawn under
@@ -6801,10 +6801,9 @@ class _Builder:
             "value", operation if "feat" in roles else None, operation if "pos" in roles else None, operation))
 
     def boundary_objective(self, value: Value) -> Objective:
-        """The returned loss boundary's objective: `trace`'s, with what the module traces of it (a value without
-        feature axes is its own loss; a traced objective's reductions) filled in; a disagreement raises."""
-        traced = (value.objective if value.kind == "objective" else
-                  Objective("value") if not value.tensor.dims else Objective())
+        """The returned loss boundary's objective: `trace`'s, with what the module traces of it (a reduction over every
+        axis, the batch's included: its loss and reductions) filled in; a disagreement raises."""
+        traced = value.objective if value.kind == "objective" else Objective()
         declared, merged = self.objective or Objective(), {}
         for item in fields(Objective):
             mine, theirs = getattr(declared, item.name), getattr(traced, item.name)

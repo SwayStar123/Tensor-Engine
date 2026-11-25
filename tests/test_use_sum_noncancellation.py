@@ -124,8 +124,8 @@ def _module(positions: str, layout: str = "BTF", fixed: bool = False, logits: bo
         if positions == "alternating":
             x = x * torch.tensor([(-1.0) ** t for t in range(model.seq)]).view(1, -1, 1)
         return ((x.transpose(0, 1) if layout == "TBF" else x).contiguous(),)
-    # per-position losses (their traced value) or outputs, both meaned over the growing positions
-    objective = CROSS_ENTROPY if logits else Objective(positions="mean", batch="mean")
+    # outputs, or their per-position losses: both meaned over the growing positions
+    objective = CROSS_ENTROPY if logits else Objective("value", None, "mean", "mean")
     traced = trace(build, example, None, {"x": layout}, axes={"width": (16, 32), "seq": (8, 16)}, objective=objective)
     d = derive_for(traced.graph, ADAM)
     return UserModule(build, example, traced, d, parameterize(d, ADAM), inputs_are_data=True)

@@ -186,17 +186,16 @@ def test_an_undeclared_batch_reduction_is_refused_by_batch_rules():
         parameter_schedules(derive_for(graph, SGD), SGD, MATCHED)
 
 
-def test_a_traced_objective_takes_no_feature_reduction_or_class_law():
-    """A boundary without feature entries is its own loss: traced, its law is "value"; built, a feature reduction or
-    a law over classes or targets has nothing to read."""
-    with pytest.raises(FrontendError, match="declares law 'mse', the module traces 'value'"):
+def test_a_boundary_without_feature_entries_takes_no_feature_mean():
+    """A dimless boundary (a per-example loss, or a scalar prediction) has no feature entries to mean over; only a
+    reduction over the batch tells a traced loss (law "value") from a prediction, so a dimless return's law is the
+    caller's to declare."""
+    with pytest.raises(FrontendError, match="no feature entries to mean over"):
         _derived(lambda width: _SquaredError(width, lambda e: e.mean(-1)), _SquaredError, MSE)
-    graph = Graph()
-    scalar = graph.feature_reduce(graph.input("x", graph.dim("in"), encoding="dense"), (graph.dims["in"],), (),
-                                  "mean_x", "mean", (2,), False)
-    for objective in (MSE, Objective(features="mean")):
-        with pytest.raises(ValueError, match="no feature entries"):
-            graph.loss(scalar, objective)
+    traced = _derived(lambda width: _SquaredError(width, lambda e: e.mean(-1)), _SquaredError,
+                      Objective("value", None, "mean", "mean"))[0]
+    (t,) = traced.graph.loss_inputs
+    assert not t.dims and traced.graph.objectives[t].law == "value"
 
 
 def test_a_tensor_is_one_boundary():

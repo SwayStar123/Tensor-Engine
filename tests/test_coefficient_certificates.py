@@ -43,7 +43,7 @@ def test_general_entry_point_accepts_a_derivation_optimizer_and_gauge_without_re
     feature, hidden, output = graph.dim("feature"), graph.dim("channel", width=1), graph.dim("result")
     value = graph.linear(graph.input("sample", feature), hidden, "quartz")
     value = graph.bias(graph.act(value, "silu", name="curve"), "topaz")
-    graph.loss(graph.linear(value, output, "ember"))
+    graph.loss(graph.linear(value, output, "ember"), CROSS_ENTROPY)
     spec = CertificateDerivation(
         "ArbitraryLabel", "an unregistered graph", lambda: derive_for(graph, SGD), SGD, UnitInit())
     description, derivation, targets, certificate = certify(spec)
@@ -495,7 +495,7 @@ def test_sgd_norm_gain_coefficient():
     graph = Graph()
     feature, hidden, output = graph.dim("feature"), graph.dim("channel", width=1), graph.dim("result")
     h = graph.norm(graph.linear(graph.input("sample", feature), hidden, "first"), "gain")
-    graph.loss(graph.linear(h, output, "last"))
+    graph.loss(graph.linear(h, output, "last"), CROSS_ENTROPY)
     _, d, tgts, _ = certify(CertificateDerivation("GainMlp", "gain", lambda: derive_for(graph, SGD), SGD,
                                                   MultiplierFree()))
     check(d, tgts, "gain")
@@ -918,7 +918,7 @@ def test_residual_reading_is_gaussian_only_with_a_centred_branch():
                      depth=Mono.of(depth=1))
         b = g.linear(g.norm(h, "ln"), d, "W_b")
         h = g.residual(h, g.act(b, branch_act, name="br") if branch_act else b, "res")
-        g.loss(g.linear(g.act(h, "gelu", name="out_act"), tok, "unembed"))
+        g.loss(g.linear(g.act(h, "gelu", name="out_act"), tok, "unembed"), CROSS_ENTROPY)
         return g
     for branch_act, law in ((None, "gaussian"), ("relu", "other")):
         d = derive_for(build(branch_act), ADAM)
@@ -1150,7 +1150,7 @@ def test_graph_depth_merge_propagates_its_finite_domain_through_activation():
     activated = graph.act(preactivation, "relu", name="activation")
     stream = graph.stream(activated, "stream", Mono())
     merged = graph.residual(stream, stream, "merged", scale=Mono.of(depth=-1))
-    graph.loss(graph.linear(merged, classes, "read", free_axes=("width",)))
+    graph.loss(graph.linear(merged, classes, "read", free_axes=("width",)), CROSS_ENTROPY)
     derivation = derive_for(graph, SGD)
     cfg = cc.Config(graph, derivation, parameterize(derivation, SGD, UnitInit()))
     forward = cc.forward_readings(cfg)
@@ -1192,8 +1192,8 @@ def test_independent_single_use_weights_sum_without_cancellation_and_reuse_does_
         left = graph.linear(hidden, classes, "left", free_axes=("width",))
         right = graph.linear(hidden, classes, "right", shared="left" if shared else None,
                              free_axes=("width",))
-        graph.loss(left)
-        graph.loss(right)
+        graph.loss(left, CROSS_ENTROPY)
+        graph.loss(right, CROSS_ENTROPY)
         derivation = derive_for(graph, SGD)
         cfg = cc.Config(graph, derivation, parameterize(derivation, SGD, UnitInit()))
         forward = cc.forward_readings(cfg)
@@ -1237,7 +1237,7 @@ def test_fresh_unequal_depth_branches_separate_lower_bound_from_supremum():
     left = graph.linear(hidden, classes, "left", free_axes=("width",))
     right = graph.linear(hidden, classes, "right", free_axes=("width",))
     left_stream = graph.stream(left, "left_stream", Mono())
-    graph.loss(graph.residual(left_stream, right, "merged", scale=Mono.of(depth=Fraction(-1, 2))))
+    graph.loss(graph.residual(left_stream, right, "merged", scale=Mono.of(depth=Fraction(-1, 2))), CROSS_ENTROPY)
     derivation = derive_for(graph, SGD)
     # Pin one valid init reading below the derived envelope so the graph exercises unequal depth exponents.
     derivation.params["right"].sigma -= Mono.of(depth=Fraction(1, 2))
@@ -1284,8 +1284,8 @@ def test_a_sequentially_tied_weight_is_not_fresh_noise():
     first = graph.linear(hidden, width, "shared")
     second = graph.linear(first, width, "shared_again", shared="shared")
     classes = graph.dim("classes")
-    graph.loss(graph.linear(first, classes, "read", free_axes=("width",)))
-    graph.loss(graph.linear(second, classes, "read_again", shared="read", free_axes=("width",)))
+    graph.loss(graph.linear(first, classes, "read", free_axes=("width",)), CROSS_ENTROPY)
+    graph.loss(graph.linear(second, classes, "read_again", shared="read", free_axes=("width",)), CROSS_ENTROPY)
     reading = _backward_for(graph, SGD)
     assert isinstance(reading[first.name], cc.Unavailable)
     assert "none dominating" in reading[first.name].reason
@@ -1300,8 +1300,8 @@ def test_a_weight_used_on_two_branches_is_not_fresh_noise():
     left = graph.linear(hidden, width, "shared")
     right = graph.linear(hidden, width, "shared_again", shared="shared")
     classes = graph.dim("classes")
-    graph.loss(graph.linear(left, classes, "read", free_axes=("width",)))
-    graph.loss(graph.linear(right, classes, "read_again", shared="read", free_axes=("width",)))
+    graph.loss(graph.linear(left, classes, "read", free_axes=("width",)), CROSS_ENTROPY)
+    graph.loss(graph.linear(right, classes, "read_again", shared="read", free_axes=("width",)), CROSS_ENTROPY)
     reading = _backward_for(graph, SGD)
     assert isinstance(reading[hidden.name], cc.Unavailable)
     assert "none dominating" in reading[hidden.name].reason
@@ -1316,7 +1316,7 @@ def test_one_backward_contribution_feeding_both_parts_is_not_fresh_noise():
     hidden = graph.linear(graph.input("token", width), width, "input")
     stream = graph.stream(hidden, "stream", Mono())
     doubled = graph.residual(stream, stream, "doubled", scale=Mono())
-    graph.loss(graph.linear(doubled, classes, "output", free_axes=("width",)))
+    graph.loss(graph.linear(doubled, classes, "output", free_axes=("width",)), CROSS_ENTROPY)
     reading = _backward_for(graph, SGD)
     assert isinstance(reading[stream.name], cc.Unavailable)
     assert "none dominating" in reading[stream.name].reason

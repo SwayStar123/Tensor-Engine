@@ -478,17 +478,15 @@ class Graph:
     def loss(self, logits: Tensor, objective: Objective | None = None) -> None:
         """Mark ``logits`` as a loss boundary, read under ``objective`` (`objectives.Objective`: its law and its
         reductions over features, positions and batch; None: nothing declared, refused wherever a reader needs a
-        field)."""
-        from .primitives.base import pairwise_contractions, read_pairs
+        field). Each reader checks the law against the boundary's dims (a cross-entropy reads one class dim)."""
+        from .primitives.base import read_pairs
         objective = Objective() if objective is None else objective
         if not isinstance(objective, Objective):
             raise ValueError(f"{logits.name}: a loss objective is an `Objective`, not {objective!r}")
         if logits in self.objectives:
             raise ValueError(f"{logits.name} is already a loss boundary: one objective per tensor")
-        if not logits.dims and not pairwise_contractions(logits) and (
-                objective.features is not None or objective.law in ("cross_entropy", "mse")):
-            raise ValueError(f"{logits.name} has no feature entries: its traced reductions are the objective's, "
-                             "declare neither a feature reduction nor a law over classes or targets")
+        if not logits.dims and objective.features == "mean":
+            raise ValueError(f"{logits.name} has no feature entries to mean over (a traced mean's twin)")
         self.loss_inputs.append(logits)
         self.objectives[logits] = objective
         read_pairs(logits)

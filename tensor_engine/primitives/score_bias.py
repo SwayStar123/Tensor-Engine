@@ -9,6 +9,7 @@ constants at the traced length (they are not a law over a growing position axis)
 """
 from __future__ import annotations
 
+from ..objectives import CROSS_ENTROPY
 from ..errors import DerivationError, LimitRefusal
 from ..graph import DENSE, Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
@@ -149,5 +150,6 @@ def conformance_graph() -> Graph:
     scores = g.contract(q, k, over=head_dim, name="scores", scale=None, free_axes=("width",))
     index = [[min(query - key, 3) if key <= query else -1 for key in range(SEQ)] for query in range(SEQ)]
     biased = g.score_bias(scores, "biased", buckets, index, (heads,), zero_init=False, param_name="rel")
-    g.loss(g.linear(g.reshape(g.attend(g.softmax(biased, "probs"), v, "attn"), (d,), "merge"), classes, "W_o"))
+    g.loss(g.linear(g.reshape(g.attend(g.softmax(biased, "probs"), v, "attn"), (d,), "merge"), classes, "W_o"),
+           CROSS_ENTROPY)
     return g

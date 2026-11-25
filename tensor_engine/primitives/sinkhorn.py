@@ -7,6 +7,7 @@ from dataclasses import replace
 
 import numpy as np
 
+from ..objectives import CROSS_ENTROPY
 from .. import provenance, rulelang, rules
 from ..capture import Law
 from ..assumptions import Stated
@@ -482,5 +483,5 @@ def _conformance_graph() -> Graph:
     x = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln", gain=False)
     b = g.sinkhorn(g.linear(x, (n, n), "W_logits"), n, n, "B", eps=0)
     y = g.mix(b, g.linear(x, (n, n, m), "W_v"), (n, n), "read")
-    g.loss(g.linear(g.norm(y, "ln_y", gain=False), vocab, "head"))
+    g.loss(g.linear(g.norm(y, "ln_y", gain=False), vocab, "head"), CROSS_ENTROPY)
     return g
