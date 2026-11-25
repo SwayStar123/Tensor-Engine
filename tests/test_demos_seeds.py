@@ -194,25 +194,26 @@ def test_render_writes_one_row_per_design_and_its_ranges_between_its_markers():
     other = {"f=0.5": {"power": 1.0, "seeds": 8.0}, "f=1.0": {"power": 0.9, "seeds": 12.0},
              "null": {"size": 0.03, "bound": 0.07, "draws": 290, "untested": 0, "unconditional": 0.02, "seeds": 20.0}}
     first, *rest = power.LAWS
-    data = {"reps": 10, "seed": 3, "results": {"fixed": {first: other, **dict.fromkeys(rest, cell)},
+    data = {"reps": 10, "seed": 3, "environment": {"numpy": "9.9", "blas": "openblas 1"}, "results": {"fixed": {first: other, **dict.fromkeys(rest, cell)},
                                                "equal": dict.fromkeys(power.LAWS, cell)}}
     lines = seed_design.render(data).split("\n")
     assert lines[0] == seed_design.BLOCK[0] and lines[-1] == seed_design.BLOCK[1] and lines[-2] == ""
-    assert lines[2].startswith("10 draws per law and drift, seed 3.")
-    assert lines[4:6] == ["| design | " + " | ".join(power.LAWS) + " |", "|---" * (len(power.LAWS) + 1) + "|"]
+    assert lines[2] == "Numbers generated on numpy 9.9; blas openblas 1."
+    assert lines[4].startswith("10 draws per law and drift, seed 3.")
+    assert lines[6:8] == ["| design | " + " | ".join(power.LAWS) + " |", "|---" * (len(power.LAWS) + 1) + "|"]
     shown = "0.99 / 9.0 ; 0.50 / 30.0 ; 0.012 [0.046] (0.011; 4) / 40.0"
-    assert lines[6:8] == [f"| fixed | {' | '.join(['1.00 / 8.0 ; 0.90 / 12.0 ; 0.030 [0.070] (0.020; 0) / 20.0',
+    assert lines[8:10] == [f"| fixed | {' | '.join(['1.00 / 8.0 ; 0.90 / 12.0 ; 0.030 [0.070] (0.020; 0) / 20.0',
                                                    *[shown] * len(rest)])} |",
                           f"| equal | {' | '.join([shown] * len(power.LAWS))} |"]
-    assert lines[8:-2] == [
+    assert lines[10:-2] == [
         "", "Ranges over the laws:", "",
         "- fixed: power 0.50–0.90 at f = 1, 0.99–1.00 at f = 0.5; seeds 12.0–30.0 / 8.0–9.0; size ≤ 0.030 [bound ≤ 0.070]",
         "- equal: power 0.50–0.50 at f = 1, 0.99–0.99 at f = 0.5; seeds 30.0–30.0 / 9.0–9.0; size ≤ 0.012 [bound ≤ 0.046]"]
 
 
 def test_seed_designs_block_is_current():
-    """seed_designs.json was computed from the current code and predictions (`seed_design.inputs`), and PROTOCOL.md's
-    seed-design block renders it."""
+    """seed_designs.json's code key is the current one (`seed_design.inputs`: on any machine, whatever its numerics), and
+    PROTOCOL.md's seed-design block renders it."""
     if not seed_design.RESULTS.exists():
         raise FileNotFoundError(f"{seed_design.RESULTS} is missing: python -m experiments.demos.seed_design run")
     data = json.loads(seed_design.RESULTS.read_text(encoding="utf-8"))
@@ -262,23 +263,64 @@ def test_a_change_to_gate_2_1s_thresholds_through_the_claims_makes_the_key_stale
     before = Fraction(_run(root, PROBE).strip())
     _edit(mutated, path, old, new)
     assert Fraction(_run(mutated, PROBE).strip()) == before / 2
-    assert seed_design.inputs(mutated)["files"][path] != key["files"][path]
+    assert seed_design.inputs(mutated)[path] != key[path]
     assert seed_design.inputs(mutated) != key
 
 
 def test_a_change_to_a_module_the_generator_does_not_import_leaves_the_key(checkout, tmp_path):
     root, key = checkout
     unimported = "experiments/coord_check_axes.py"
-    assert unimported not in key["files"] and (root / unimported).exists()
+    assert unimported not in key and (root / unimported).exists()
     mutated = tmp_path / "mutated"
     shutil.copytree(root, mutated)
     _edit(mutated, unimported, "from __future__ import annotations", "from __future__ import annotations\nEDITED = 1")
     assert seed_design.inputs(mutated) == key
 
 
-def test_a_changed_numpy_version_makes_the_key_stale(checkout, monkeypatch):
-    root, key = checkout
-    monkeypatch.setattr(seed_design, "loaded", lambda _: [str(root / path) for path in key["files"]])
-    assert seed_design.inputs(root) == key
-    monkeypatch.setattr(np, "__version__", "0.0.0")
-    assert seed_design.inputs(root)["environment"]["numpy"] == "0.0.0" and seed_design.inputs(root) != key
+@pytest.fixture
+def recorded(tmp_path, monkeypatch):
+    """seed_design pointed at copies of its results and PROTOCOL, with the generator's file list stubbed to the
+    recorded one (no subprocess), and an environment unlike this one recorded."""
+    committed = json.loads(seed_design.RESULTS.read_text(encoding="utf-8"))
+    data = {**committed, "environment": {"numpy": "0.0.0"}}
+    results, protocol = tmp_path / "seed_designs.json", tmp_path / "PROTOCOL.md"
+    results.write_text(json.dumps(data), encoding="utf-8")
+    protocol.write_text(predictions.PROTOCOL.read_text(encoding="utf-8").replace(
+        seed_design.render(committed), seed_design.render(data)), encoding="utf-8")
+    monkeypatch.setattr(seed_design, "RESULTS", results)
+    monkeypatch.setattr(predictions, "PROTOCOL", protocol)
+    monkeypatch.setattr(seed_design, "loaded", lambda _: [str(seed_design.ROOT / path) for path in data["inputs"]])
+    return data, results
+
+
+def test_a_different_environment_does_not_fail_the_freshness_check(recorded):
+    """The recorded environment names where the numbers were generated; the check is on the code key only."""
+    assert seed_design.environment() != recorded[0]["environment"]
+    assert seed_design.main(["check"]) == 0
+
+
+def test_generate_refuses_numbers_from_another_environment_unless_it_is_the_reference(recorded, monkeypatch):
+    data, results = recorded
+    monkeypatch.setattr(seed_design, "run", lambda *_: {**data, "environment": seed_design.environment()})
+    with pytest.raises(SystemExit, match="refusing to write numbers"):
+        seed_design.main(["generate"])
+    assert json.loads(results.read_text(encoding="utf-8")) == data
+    assert seed_design.main(["generate", "--reference"]) == 0
+    assert json.loads(results.read_text(encoding="utf-8"))["environment"] == seed_design.environment()
+
+
+def test_generate_on_the_recorded_environment_writes(recorded, monkeypatch):
+    data, results = recorded
+    monkeypatch.setattr(seed_design, "environment", lambda: data["environment"])
+    monkeypatch.setattr(seed_design, "run", lambda *_: {**data, "seed": 99})
+    assert seed_design.main(["generate"]) == 0
+    assert json.loads(results.read_text(encoding="utf-8"))["seed"] == 99
+
+
+def test_rekey_rewrites_the_code_key_only(recorded):
+    data, results = recorded
+    results.write_text(json.dumps({**data, "inputs": {"stale.py": "0"}}), encoding="utf-8")
+    assert seed_design.main(["check"]) == 1
+    assert seed_design.main(["rekey"]) == 0
+    assert json.loads(results.read_text(encoding="utf-8")) == data
+    assert seed_design.main(["check"]) == 0
