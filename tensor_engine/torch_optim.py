@@ -56,26 +56,34 @@ def _onto(vector: torch.Tensor, radius: torch.Tensor, norms: torch.Tensor) -> to
 
 
 def _polar(m: torch.Tensor) -> torch.Tensor:
-    """The polar factor U V^T of a full-rank matrix, rounded once to its dtype. Newton-Schulz X <- X (3I - X^T X) / 2 in
-    float64 keeps U and V and moves each singular value in (0, 1] to 1: by a factor >= 11/8 below 1/2, then d = s^2 - 1
-    -> -d^2 (3 - d) / 4; from X0 = M / sqrt(||M^T M||_inf) (singular values <= 1, the largest >= k^-1/4 for a k x k
-    Gram). Matmuls only: LAPACK's SVD (gesdd) fails, or silently returns wrong factors, on a Stiefel point's clustered
-    spectrum. It stops one step after ||X^T X - I||_inf <= sqrt(eps), so every |d| <= eps; past the steps that bound
-    gives relative singular values above max(m, n) eps (`newton_schulz.polar`'s cut), it raises: no unique factor."""
+    """U V^T of M, rounded once to its dtype, by Newton-Schulz X <- X (3I - X^T X) / 2 in float64: it keeps U and V, and
+    is matmuls only (LAPACK's SVD fails, or silently returns wrong factors, on a Stiefel point's clustered spectrum).
+    From X0 = M / sqrt(||M^T M||_inf) every singular value is in (0, 1], the largest >= k^-1/4 (k x k Gram), and one
+    below 1/2 grows by >= 11/8 a step; +8: the quadratic phase from s >= 1/2 (d = s^2 - 1 -> -d^2 (3 - d) / 4) and the
+    stopping step, one after ||X^T X - I||_inf <= sqrt(eps), where every |d| <= eps. Refused: a non-finite or zero M,
+    and one with s_min <= u ||M||_F (u its dtype's unit roundoff; float64 svdvals, LAPACK's values-only path): within
+    its own rounding of a rank-deficient matrix (Weyl), so the stored values determine no polar factor."""
+    if not m.isfinite().all():
+        raise UnsupportedMeasurementError(f"stiefel retraction: a non-finite {tuple(m.shape)} matrix")
+    s = torch.linalg.svdvals(m.double())
+    if not s.max() > 0:
+        raise UnsupportedMeasurementError(f"stiefel retraction: a zero {tuple(m.shape)} matrix")
+    if s.min() <= torch.finfo(m.dtype).eps / 2 * s.norm():
+        raise UnsupportedMeasurementError(f"stiefel retraction: a {tuple(m.shape)} matrix within its rounding of rank "
+                                          "deficiency has no unique polar factor")
     tall = m.shape[0] >= m.shape[1]
     x = (m if tall else m.T).double()
-    eye = torch.eye(x.shape[1], dtype=x.dtype)
+    eye = torch.eye(x.shape[1], dtype=x.dtype, device=x.device)
     x = x / (x.T @ x).abs().sum(1).max().sqrt()
     eps = torch.finfo(x.dtype).eps
-    steps = math.ceil(math.log(0.5 * x.shape[1] ** 0.25 / (max(x.shape) * eps)) / math.log(11 / 8)) + 8
+    steps = math.ceil(math.log(0.5 * x.shape[1] ** 0.25 * (s.max() / s.min()).item()) / math.log(11 / 8)) + 8
     for _ in range(steps):
         gram = x.T @ x
         done = (gram - eye).abs().sum(1).max() <= math.sqrt(eps)
         x = x @ (3 * eye - gram) / 2
         if done:
             return (x if tall else x.T).to(m.dtype)
-    raise UnsupportedMeasurementError(f"stiefel retraction: a {tuple(m.shape)} matrix of rank below its float "
-                                      "tolerance has no unique polar factor")
+    raise UnsupportedMeasurementError(f"stiefel retraction: Newton-Schulz did not converge in {steps} steps")
 
 
 def update_config(optimizer: Optimizer, param, geometry, side: str = "in") -> dict:

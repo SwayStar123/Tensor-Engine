@@ -387,6 +387,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     routed experts, Muon granularity router), AdaMuon own rows. Tangent-step update rows are undetermined on
     `TANGENT_STEP` (its LMO share at a first step's rank-one gradient, ≈ n^-1/4 on the sphere, is not derived).
     Stiefel retraction stated (`SMALL_POLAR_RETRACTION`): derivable from the polar perturbation bound.
+    `newton_schulz.polar` (Muon's exact polar, float32) runs LAPACK's full SVD, which fails or returns wrong factors on
+    clustered nonzero spectra (MKL single-thread gesdd; the Stiefel retraction's cause); unseen on its rank-1..16 or
+    Gaussian inputs, and the Stiefel Newton-Schulz cannot share its rank cut (zeroing sub-cut directions needs vectors).
     Refused on the release Llama proxy: Muon (fixed-beta stationary response), SOAP / Shampoo (`tok.weight` lag lift).
     The fuzz gates judge only their calibrated quantities (`experiments/fuzz/gate.QUANTITIES`); the archfuzz gate
     (#464) crashes on `validate.Finding` rows and its SOAP / Shampoo refusal count predates #426.
