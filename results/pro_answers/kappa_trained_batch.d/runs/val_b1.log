@@ -1,0 +1,7 @@
+out.weight seed 2: a engine(2V) 8.1063 (V 8.443, V/2 8.8239) mine 8.3903 | b engine 59.755 (V 61.845) mine 58.883
+out.weight seed 3: a engine(2V) 14.416 (V 14.651, V/2 13.363) mine 13.704 | b engine 65.625 (V 68.706) mine 62.418
+out.weight seed 4: a engine(2V) 8.4019 (V 8.4889, V/2 6.3266) mine 7.9694 | b engine 67.538 (V 68.841) mine 65.712
+norm.weight seed 2: a engine(2V) 0.017386 (V 0.022886, V/2 0.014702) mine 0.017287 | b engine 0.3294 (V 0.3283) mine 0.32893
+norm.weight seed 3: a engine(2V) 0.039676 (V 0.029423, V/2 0.034356) mine 0.038508 | b engine 0.33067 (V 0.33035) mine 0.33061
+norm.weight seed 4: a engine(2V) 0.016874 (V 0.01745, V/2 0.008519) mine 0.013 | b engine 0.32972 (V 0.32891) mine 0.32923
+engine 237 s, mine 3 s
