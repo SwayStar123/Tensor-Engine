@@ -11,8 +11,10 @@ from unittest import mock
 
 import numpy as np
 import pytest
+import torch
+from torch import nn
 
-from tensor_engine import ADAM, MUON, SGD, Assumptions, Graph, Mono, derive_for, parameterize, solve
+from tensor_engine import ADAM, MUON, SGD, Assumptions, Graph, Mono, derive_for, parameterize, solve, trace
 from tensor_engine import desiderata as desiderata_module, onset
 from tensor_engine.solve import evaluate
 from tensor_engine.assumptions import CROSS_ENTROPY_SHIFT, DESIDERATA, Coherence, Decision
@@ -741,6 +743,56 @@ def test_enforcement_changes_a_derivation_the_order_made_lazy_where_the_desidera
     assert set(off.lazy()) >= {"W_in", "h0", "W_h1", "h1"} and on.lazy() == {}
     assert on.enforced == {"non_lazy": ("width",)}
     assert on.issues == [] and on.params["W_out"].mu == Mono.of(width=F(-1, 2)) and off.params["W_out"].mu == Mono.of(width=-1)
+
+
+class _Merge(nn.Module):
+    """``x + merge(cat([x, relu(side(x))]))``, or (``summed``) the merge's two column blocks as two maps added."""
+
+    def __init__(self, d, summed):
+        super().__init__()
+        self.summed, self.side = summed, nn.Linear(d, d)
+        if summed:
+            self.merge_x, self.merge_side = nn.Linear(d, d, bias=False), nn.Linear(d, d, bias=False)
+        else:
+            self.merge = nn.Linear(2 * d, d, bias=False)
+
+    def forward(self, x):
+        side = torch.relu(self.side(x))
+        return x + (self.merge_x(x) + self.merge_side(side) if self.summed else self.merge(torch.cat([x, side], -1)))
+
+
+class _Patches(nn.Module):
+    """Image patches (a biased strided conv) as tokens, the merge blocks, the tokens' mean read out."""
+
+    def __init__(self, width, depth, summed):
+        super().__init__()
+        self.stem = nn.Module()
+        self.stem.embed = nn.Conv2d(3, width, 2, stride=2)
+        self.blocks = nn.ModuleList(_Merge(width, summed) for _ in range(depth))
+        self.head = nn.Linear(width, 2, bias=False)
+
+    def forward(self, x):
+        x = self.stem.embed(x).flatten(2).transpose(1, 2)
+        for block in self.blocks:
+            x = block(x)
+        return self.head(x.mean(1))
+
+
+def test_a_parameterless_ops_change_through_grown_maps_counts_toward_its_non_laziness():
+    """The non-lazy desideratum on a parameterless op (the head's token mean) reads all its inherited change, through
+    grown maps too (`Derivation.lazy`'s total). The merge written as two added maps, whose x map the order leaves lazy
+    along depth, then gets the concatenated writing's stem rules, not a stream start shrunk to the stream's init-map
+    change (L^-1/2, whose stem bias rule the sampled-rule certificate check refused)."""
+    def rules(summed):
+        traced = trace(lambda width, depth: _Patches(width, depth, summed), lambda m: (torch.randn(4, 3, 8, 8),),
+                       None, {"x": "BCHW"}, axes={"width": (8, 16), "depth": (1, 2)})
+        return parameterize(derive_for(traced.graph, ADAM), ADAM)
+
+    concatenated, summed = rules(False), rules(True)
+    for name in ("stem.embed.weight", "stem.embed.bias"):
+        assert (summed[name].init_std, summed[name].multiplier, summed[name].lr) == (
+            concatenated[name].init_std, concatenated[name].multiplier, concatenated[name].lr)
+    assert (summed["stem.embed.weight"].init_std.get("depth"), summed["stem.embed.bias"].lr.get("depth")) == (0, 0)
 
 
 def test_pruning_drops_only_what_changes_no_feasible_point():
