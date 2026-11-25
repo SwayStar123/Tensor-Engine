@@ -32,6 +32,7 @@ CONFTEST = '''
         return fix.make()
 '''
 FILES = {
+    ".gitignore": "__pycache__/\n",
     "tests/__init__.py": "",
     "tools/__init__.py": "",
     "pkg/__init__.py": "",

@@ -37,7 +37,7 @@ SESSION = "session"
 LEAN = frozenset({"lake", "lean"})
 SCHEDULING = frozenset({"tests/file_times.json", "tests/file_memory.json"})    # read by the session only to place files
 SPAWNS = frozenset({"os.system", "os.exec", "os.posix_spawn", "os.spawn", "os.fork", "os.forkpty", "pty.spawn"})
-IMPORTER = "<frozen importlib._bootstrap_external>"     # the import system reading a module or writing its bytecode
+IMPORTER = "<frozen importlib._bootstrap_external>"     # the import system finding, reading or caching a module
 WRITE_FLAGS = os.O_WRONLY | os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_TRUNC
 IMPORT_SYSTEM = frozenset({"__builtins__", "__loader__", "__spec__", "__path__"})     # module globals it maintains
 FIELDS = ("functions", "imports", "opened", "written", "probed", "listed", "trees", "everything", "uses")
@@ -304,8 +304,9 @@ class Recorder:
                 self.add("everything", "reads git metadata")
             write = any(c in mode for c in "wax+") if mode else bool(flags & WRITE_FLAGS)
             self.add("written" if write else "opened", file)
-        elif event in ("os.listdir", "os.scandir"):
-            if self.context().kind != "session" and (file := self.path("." if args[0] is None else args[0])) is not None:
+        elif event in ("os.listdir", "os.scandir"):     # the import system's finding modules: `imports` covers it
+            if (self.context().kind != "session" and sys._getframe(1).f_code.co_filename != IMPORTER
+                    and (file := self.path("." if args[0] is None else args[0])) is not None):
                 self.add("listed", file)
         elif event == "subprocess.Popen":
             executable, command = args[0], args[1]
