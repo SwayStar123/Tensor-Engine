@@ -6,6 +6,7 @@ import operator
 import random
 import re
 from fractions import Fraction
+from types import SimpleNamespace
 
 import numpy
 import pytest
@@ -13,15 +14,21 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from tensor_engine import Mono, derive
+from tensor_engine import ADAM, Mono, derive, derive_for, parameterize
 from tensor_engine.assumptions import LOADED_COMPARISON_SDS, bounded_data, subgaussian_input
 from tensor_engine.errors import FrontendError
-from tensor_engine.frontend import _check_graph, _exact_record, _symbolic_trace, trace
+from tensor_engine.frontend import (_canonical_rms_norms, _check_graph, _exact_record, _record, _symbolic_trace,
+                                    node_block, trace)
+from tensor_engine.fx_rewrites import (canonical_activations, explicit_equation, narrows_as_slices, stacks_as_cat,
+                                       summed_stacks_promote_nothing)
 from tensor_engine.graph import Count, Dim
 from tensor_engine.primitives.act import range_claims
+from tensor_engine.primitives.concat import Concat
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.primitives.rope import rotary
+from tensor_engine.validate import _node_positions
 from tests.cached import cache
+from tests.metamorphic import COMPARED
 
 TOKENS = lambda m: (torch.randn(2, 4, m.width),)  # noqa: E731
 
@@ -188,6 +195,76 @@ def test_hand_written_tanh_gelu_is_its_activation():
         return y * 0.5 * (torch.tanh(inner) + 1.0)
     traced = _trace(body)
     assert [op.attrs["fn"] for op in traced.graph.ops if op.kind == "act"] == ["gelu_tanh"]
+
+
+class _HandWrittenBlock(nn.Module):
+    """A residual block with a hand-written RMS norm and tanh GELU (both rewritten by the canonical graph)."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.fc = nn.Linear(width, width, bias=False)
+
+    def forward(self, x):
+        y = x * torch.rsqrt(x.pow(2).mean(-1, keepdim=True) + 1e-6)
+        y = self.fc(y)
+        return x + 0.5 * y * (1.0 + torch.tanh(math.sqrt(2.0 / math.pi) * (y + 0.044715 * torch.pow(y, 3.0))))
+
+
+class _HandWrittenStack(nn.Module):
+    def __init__(self, depth, width=8):
+        super().__init__()
+        self.blocks = nn.ModuleList(_HandWrittenBlock(width) for _ in range(depth))
+        self.out = nn.Linear(width, 3, bias=False)
+
+    def forward(self, x):
+        for block in self.blocks:
+            x = block(x)
+        return self.out(x)
+
+
+def test_rewritten_nodes_keep_their_block():
+    """The norm and activation a rewrite inserts stay in their block: outside the stack each build has the same nodes,
+    so the returned value's structural position is the same at every depth (P420 gemma: conformance refused it)."""
+    outside = []
+    for depth in (1, 3):
+        x = (torch.randn(2, 4, 8),)
+        gm = _symbolic_trace(_HandWrittenStack(depth), x)
+        canonical_activations(gm)
+        _canonical_rms_norms(gm, _record(gm, x))
+        rewritten = [n for n in gm.graph.nodes if n.target in (F.rms_norm, F.gelu)]
+        assert all(node_block(n, {"blocks": frozenset()}) is not None for n in rewritten)
+        assert len(rewritten) == 2 * depth
+        positions = _node_positions(gm, {"blocks": frozenset()})
+        outside.append([n.op for n in gm.graph.nodes if positions[n.name][0] == "outside"])
+    assert outside[0] == outside[1]
+
+
+class _ConstantBlock(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.fc = nn.Linear(width, width, bias=False)
+
+    def forward(self, x):
+        return x + self.fc(x) * torch.tensor(0.5)
+
+
+class _ConstantStack(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.blocks = nn.ModuleList(_ConstantBlock(8) for _ in range(2))
+
+    def forward(self, x):
+        for block in self.blocks:
+            x = block(x)
+        return x
+
+
+def test_blocks_lifting_a_tensor_constant_each_have_one_structure():
+    """The tracer names each block's lifted constant apart (``_tensor_constant0``, ``1``): one structural op."""
+    gm = _symbolic_trace(_ConstantStack(), (torch.randn(2, 8),))
+    assert len({n.target for n in gm.graph.nodes if n.op == "get_attr" and "constant" in n.target}) == 2
+    positions = _node_positions(gm, {"blocks": frozenset()})
+    assert [p for p in positions.values() if p[0] == "stack"].count(("stack", "blocks", 0)) == 2
 
 
 @pytest.mark.parametrize("shared", [True, False])
@@ -826,7 +903,7 @@ class _GroupedStack(nn.Module):
 
 # Finite-size allowance (`validate.off`): widths 32-128 through a 3x3 conv, a group norm and a pooled head, the pooled
 # map's subleading terms; and the seeds giving every check k se within it (`validate.off`'s power rule)
-GROUP_NORM_SIZES, GROUP_NORM_SEEDS = 0.15, 72
+GROUP_NORM_SIZES, GROUP_NORM_SEEDS = 0.15, 80
 
 
 @cache
@@ -1988,10 +2065,9 @@ def test_einsum_lowerings_keep_the_users_node_names():
     ("btf,of->bt", "sums label 'o' of one operand alone"),
     ("btf,tf->b", "lowered to one matmul: one contracted label"),
     ("btf,tf->bt", "lowered to one matmul: one contracted label"),
-    ("...f,of->...o", "needs an explicit output and no ellipsis"),
     ("btt,of->bto", "repeats a label in one operand"),
     ("btf,of->btfo", "an einsum with no contracted label (an outer product) is modelled only as rope's angle table"),
-], ids=["reduction", "two_contracted", "matrix_vector", "ellipsis", "diagonal", "outer"])
+], ids=["reduction", "two_contracted", "matrix_vector", "diagonal", "outer"])
 def test_einsum_outside_one_batched_matmul_is_refused(equation, reason):
     class Einsum(nn.Module):
         def __init__(self, width):
@@ -2005,3 +2081,190 @@ def test_einsum_outside_one_batched_matmul_is_refused(equation, reason):
 
     with pytest.raises(FrontendError, match=re.escape(reason)):
         trace(Einsum, TOKENS, (8, 16), {"x": "BTF"})
+
+
+@pytest.mark.parametrize("equation, shapes", [
+    ("...i,oi->...o", [(2, 3, 4), (5, 4)]), ("bij,bjk", [(2, 3, 4), (2, 4, 5)]), ("Bi,iA", [(3, 4), (4, 5)]),
+    ("...ij,...jk->...ik", [(6, 2, 3, 4), (2, 4, 5)]), ("b...d,bd->b...", [(2, 3, 4, 5), (2, 5)]),
+    ("i...", [(3, 4, 5)]),
+])
+def test_an_einsum_spelt_out_computes_the_same(equation, shapes):
+    operands = [torch.randn(*shape) for shape in shapes]
+    explicit = explicit_equation(equation, [len(shape) for shape in shapes])
+    assert "." not in explicit and "->" in explicit
+    torch.testing.assert_close(torch.einsum(explicit, *operands), torch.einsum(equation, *operands))
+
+
+class _Forms(nn.Module):
+    """One projection read through ``form``: the plain form, or the same function written another way."""
+
+    def __init__(self, width, form):
+        super().__init__()
+        self.width, self.form, self.a, self.b = width, form, nn.Linear(width, width), nn.Linear(width, width)
+        self.c = nn.Linear(width // 2, width)
+
+    def forward(self, x):
+        h, width = self.a(x), self.width
+        if self.form == "einsum":
+            h = torch.einsum("...i,oi->...o", h, self.b.weight)
+        elif self.form == "linear":
+            h = F.linear(h, self.b.weight)
+        elif self.form == "narrow":
+            h = self.c(torch.narrow(self.b(h), -1, -width // 2, width // 2))
+        elif self.form == "slice":
+            h = self.c(self.b(h)[..., width // 2:])
+        elif self.form == "unflatten":
+            h = self.b(h).unflatten(-1, (-1, 4)).flatten(-2)
+        elif self.form == "view":
+            h = self.b(h).view(*h.shape[:-1], -1, 4).flatten(-2)
+        elif self.form == "stack_sum":
+            h = torch.stack([h, self.b(h)]).sum(0)
+        else:
+            h = h + self.b(h)
+        return h
+
+
+@pytest.mark.parametrize("form, plain", [("einsum", "linear"), ("narrow", "slice"), ("unflatten", "view"),
+                                         ("stack_sum", "add")])
+def test_an_equivalent_form_gets_the_plain_forms_rules(form, plain):
+    rules = [parameterize(derive_for(trace(lambda w, f=f: _Forms(w, f), TOKENS, (8, 16), {"x": "BTF"}).graph, ADAM),
+                          ADAM) for f in (form, plain)]
+    fields = lambda r: {k: [str(getattr(rule, f)) for f in COMPARED] + [rule.role.role_key]  # noqa: E731
+                        for k, rule in r.items()}
+    assert fields(rules[0]) == fields(rules[1])
+
+
+class _Pieces(nn.Module):
+    """Two projections read directly, or split back out of their concat (``form``); their gradients differ in scale."""
+
+    def __init__(self, width, form):
+        super().__init__()
+        self.width, self.form, self.a, self.b, self.c = width, form, *(nn.Linear(width, width) for _ in range(3))
+        self.a4, self.b4, self.up = nn.Linear(width, 4), nn.Linear(width, 4), nn.Linear(4, width)
+
+    def forward(self, x):
+        u, v = self.a(x), self.b(x)
+        if self.form == "split":
+            u, v = torch.cat([u, v], -1).split(self.width, -1)
+        elif self.form == "slice":
+            u, v = torch.cat([u, v], -1)[..., :self.width], torch.cat([u, v], dim=2)[:, :, self.width:]
+        elif self.form == "chunk":
+            u, v = torch.cat([u, v], -1).chunk(2, -1)
+        elif self.form == "tensor_split":
+            u, v = torch.tensor_split(torch.cat([u, v], -1), 2, dim=-1)
+        elif self.form == "keywords":
+            pieces = torch.cat(tensors=[u, v], dim=-1).split(self.width, dim=-1)
+            u, v = pieces[0], pieces[-1]
+        elif self.form == "operand_written":      # the concat copied u before u is written
+            joined = torch.cat([u, v], -1)
+            u.mul_(2)
+            u = u + joined[..., :self.width]
+        elif self.form == "promoted":             # torch.cat promotes u to v's float64
+            u, v = (p.float() for p in torch.cat([u, v.double()], -1).split(self.width, -1))
+        elif self.form == "runtime_split":        # the first operand at the example's 4 positions only
+            u, v = torch.cat([self.a4(x), self.b4(x)], -1).split(x.size(1), -1)
+            u, v = self.up(u), self.up(v)
+        elif self.form == "empty":
+            u, v = torch.cat([u, torch.zeros(0), v], -1).split(self.width, -1)
+        elif self.form == "straddling":
+            u = torch.cat([u, v], -1)[..., self.width // 2:self.width // 2 + self.width]
+        elif self.form == "base_width_cut":       # the first operand at the base width only
+            u = u * torch.cat([u, v], -1)[..., :8].mean(-1, keepdim=True)
+        elif self.form == "positions":            # the first operand at the example's 4 positions only
+            u = torch.cat([u, v], 1)[:, :4]
+        elif self.form == "in_place":             # writes the concat's storage, not u's
+            p = torch.cat([u, v], -1)[..., :self.width]
+            p.mul_(2)
+            u = u + p
+        return self.c(u * v.mean(-1, keepdim=True))    # v's gradient averaged over its features
+
+
+def _concats(form):
+    return any(op.kind == "concat" for op in trace(lambda w: _Pieces(w, form), TOKENS, (8, 16), {"x": "BTF"}).graph.ops)
+
+
+@pytest.mark.parametrize("form", ["split", "slice", "chunk", "tensor_split", "keywords", "empty"])
+def test_a_concat_split_back_into_its_parts_gets_the_parts_rules(form):
+    assert not _concats(form)
+    rules = [parameterize(derive_for(trace(lambda w, f=f: _Pieces(w, f), TOKENS, (8, 16), {"x": "BTF"}).graph, ADAM),
+                          ADAM) for f in (form, "direct")]
+    fields = lambda r: {k: [str(getattr(rule, f)) for f in COMPARED] for k, rule in r.items()}  # noqa: E731
+    assert fields(rules[0]) == fields(rules[1])
+
+
+@pytest.mark.parametrize("form, refusal", [("straddling", None), ("positions", None),
+                                           ("base_width_cut", "the slice keeps a different part of its axis"),
+                                           ("in_place", "writes in place while another node reads it"),
+                                           ("operand_written", "writes in place while another node reads it"),
+                                           ("promoted", "unsupported op double"), ("runtime_split", None)])
+def test_a_concat_piece_is_kept_unless_it_is_one_operand_in_every_build(form, refusal):
+    """A piece straddling the operands, a cut of positions and a split at a runtime size (both fixed by the example,
+    not the build) keep their concat;
+    a piece matching an operand at the base width only, a piece or an operand written in place, and a promoting concat
+    are refused, not rewritten."""
+    if refusal is None:
+        assert _concats(form)
+    else:
+        with pytest.raises(FrontendError, match=refusal):
+            _concats(form)
+
+
+def _recorded(gm, *inputs):
+    """Each node's value on ``inputs``."""
+    values = {}
+
+    class Recorder(torch.fx.Interpreter):
+        def run_node(self, n):
+            values[n.name] = super().run_node(n)
+            return values[n.name]
+
+    Recorder(gm).run(*inputs)
+    return values
+
+
+@pytest.mark.parametrize("dtype, parts", [(torch.float32, (200.0, 100.0)), (torch.float64, (200.0, 100.0)),
+                                          (torch.uint8, (200, 100)), (torch.float16, (65504.0, 65504.0, -65504.0)),
+                                          (torch.bfloat16, (1.0, 2.0 ** -8, 2.0 ** -8))])
+def test_a_stack_sum_is_an_addition_only_where_it_promotes_nothing(dtype, parts):
+    """uint8 200 + 100 wraps to 44 while the stack's sum promotes to int64 (300); fp16 65504 + 65504 - 65504
+    overflows to inf while the sum accumulates in float32 (65504): the additions a stack's sum is written as are
+    refused unless the sum accumulates in its parts' own dtype."""
+    def sum_of_stack(*xs):
+        return torch.stack(list(xs)).sum(0)
+
+    values = [torch.tensor([v], dtype=dtype) for v in parts]
+    gm = stacks_as_cat(torch.fx.symbolic_trace((lambda a, b: torch.stack([a, b]).sum(0)) if len(parts) == 2 else
+                                               (lambda a, b, c: torch.stack([a, b, c]).sum(0))))
+    if dtype in (torch.float32, torch.float64):
+        summed_stacks_promote_nothing(gm, _recorded(gm, *values))
+        assert torch.equal(gm(*values), sum_of_stack(*values))
+    else:
+        with pytest.raises(FrontendError, match=rf"the sum of a stack of \['{dtype}'\] parts promotes or accumulates"):
+            summed_stacks_promote_nothing(gm, _recorded(gm, *values))
+
+
+@pytest.mark.parametrize("start, length, refused", [(1, "traced", False), (-2, "traced", True), ("traced", 2, True)])
+def test_a_narrow_with_a_traced_bound_is_a_slice_from_a_literal_start(start, length, refused):
+    """A traced length from a literal start of 0 or more is the slice x[start:start + length]; a traced start, or a
+    negative one (whose slice end would be the axis end, not start + length), is refused."""
+    def bound(value, n):
+        return n if value == "traced" else value
+
+    gm = torch.fx.symbolic_trace(lambda x, n: torch.narrow(x, -1, bound(start, n), bound(length, n)))
+    if refused:
+        with pytest.raises(FrontendError, match="traced start or length needs a literal start of 0 or more"):
+            narrows_as_slices(gm)
+        return
+    x = torch.arange(6.0)
+    torch.testing.assert_close(narrows_as_slices(gm)(x, 3), x[1:4])
+
+
+@pytest.mark.parametrize("axis, layout", [(1, ("batch", ("add", 4, 3), "f")), (-2, ("batch", ("add", 4, 3), "f")),
+                                          (2, None), (3, None), (-4, None)])
+def test_a_position_concat_layout_reads_its_physical_axis(axis, layout):
+    """The parts' extents add along the executed axis, negative as torch.cat takes it; the feature axis or one beyond
+    the layout has none."""
+    part = lambda extent: SimpleNamespace(physical_layout=("batch", extent, "f"))  # noqa: E731
+    op = SimpleNamespace(attrs={"along": "positions", "physical_axis": axis}, inputs=[part(4), part(3)],
+                         output=SimpleNamespace(dims=("f",)))
+    assert Concat().output_layout(op) == layout
