@@ -50,7 +50,7 @@ def _init_width(g):
 @pytest.mark.parametrize("act, how", [("relu6", "upper_only"), ("relu", "lower")])
 def test_an_independence_reading_needs_every_other_cut_of_its_reader_counted(act, how):
     """The mixing B's gradient reads `COEFFICIENT_GRADIENT` (counted, discounted at init along width: two-sided there,
-    `bounds._independence_reading`). A second reader of B whose backward entry is upper_only (relu6's `act_backward`)
+    `bound_types._independence_counts`). A second reader of B whose backward entry is upper_only (relu6's `act_backward`)
     cuts it by an uncounted source, so the reading is an upper bound; an attained one (relu's) leaves it two-sided."""
     assert ("grad", "B") not in _init_width(conformance_graph())
     assert attains_table()[("act", "backward", "act_backward", 0, f"{act}: in0: g")][0] == how

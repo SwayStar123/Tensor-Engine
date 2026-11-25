@@ -1,14 +1,7 @@
 """Which derived exponents are one-sided bounds along an axis, on which side, and what each rests on.
 
-A derived exponent is a two-sided prediction unless the rule that produced it took a bound the derivation does not
-claim attained. Three such places, all read from the derivation's structure:
-  * an unattained claim reading (`attainment.Unattained`): a change resting on it above its attained part
-    (`Derivation.attained_delta`) and a gradient no attained backward path reaches at its order
-    (`Derivation.unattained_grads`) are upper bounds, the gradient only along the axes on which its reading is the
-    claim's bound (`_independence_reading`);
-  * a coherent depth sum: along an axis its block count grows on, a residual stream's change whose grown channel (the
-    blocks' updates and grown maps, summed aligned over the L blocks, `rules.depth_coherence`) exceeds its independent
-    channel is the triangle inequality's upper bound; that it is attained is `GROWN_MAP_ATTAINMENT`;
+A derived exponent is a two-sided prediction unless its bound type (`bound_types.quantity_types`) is UPPER along the
+axis, or:
   * a first step (no history) of a matrix with one declared outer-product use (`ParamGeometry.uses`: batch x sequence x
     broadcast copies x the layers a depth-tied one runs in, a rank-one gradient): where its rank-one total gain
     differs from its resolved gain it moves above or below its rule by that ratio; its output's change and every
@@ -19,13 +12,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 from fractions import Fraction
 
-from . import claims, primitives, roles, rulelang
-from .assumptions import GROWN_MAP_ATTAINMENT, Stated, Structure
+from . import primitives, roles
+from .assumptions import Stated, Structure
+from .bound_types import quantity_types
 from .errors import DerivationError, UnsupportedMeasurementError
 from .exponents import ONE, Mono, mono_max
-from .rules import Channel, gradient_common, update_gains
+from .rules import update_gains
 from .sde import Undetermined
-from .solve import unattained_below, unattained_paths
 
 UPPER, LOWER = "upper", "lower"     # the measured slope may fall below / rise above the exponent
 
@@ -39,14 +32,17 @@ class Bound:
 
 
 def bounds(d, grads, axis: str, first_step) -> dict[tuple[str, str], Bound]:
-    """(quantity, name) -> its `Bound` along ``axis``: the exponents that are one-sided there, changes of ``d`` and
-    gradients of ``grads`` (``d`` at the gradient scale compared). ``first_step``: the executed optimizer where the
-    update compared is the first (None: a later one)."""
+    """(quantity, name) -> its `Bound` along ``axis``: the exponents that are one-sided there, read off the bound types
+    (`bound_types.quantity_types`) of the changes of ``d`` and the gradients of ``grads`` (``d`` at the gradient scale
+    compared), and a first step's rank-one lift. ``first_step``: the executed optimizer where the update compared is
+    the first (None: a later one)."""
+    typed = {**quantity_types(d, ("delta",)), **quantity_types(grads, ("grad", "param"))}
     found: dict[tuple[str, str], Bound] = {}
-    for more in (_gradients(grads, axis), _depth_sums(d, axis), _unattained(d, axis),
-                 _rank_one_lift(d, axis, first_step) if first_step is not None else {}):
-        for key, bound in more.items():
-            found[key] = _merged(key, found[key], bound) if key in found else bound
+    more = [(key, Bound(UPPER, t.why, t.given, t.floor(axis))) for key, types in typed.items() for t in types
+            if t.upper(axis)]
+    more += list(_rank_one_lift(d, axis, first_step).items()) if first_step is not None else []
+    for key, bound in more:
+        found[key] = _merged(key, found[key], bound) if key in found else bound
     return found
 
 
@@ -60,82 +56,6 @@ def _merged(key, a: Bound, b: Bound) -> Bound:
             raise DerivationError(f"{key}: two {field}s ({getattr(a, field)}; {getattr(b, field)})")
     return Bound(a.side, f"{a.why}; {b.why}", a.stated if a.stated is not None else b.stated,
                  a.floor if a.floor is not None else b.floor)
-
-
-def _gradients(d, axis: str) -> dict[tuple[str, str], Bound]:
-    weak, tensors = d.unattained_grads      # one set for every axis; a tensor's reading along one may be no bound
-    why = ("no attained backward path reaches its order (`solve._attained_by_order`): each path of it rests on an "
-           "unattained claim reading (`attainment.Unattained`), a sum over copies read coherent as a bound "
-           "(`provenance.coherent_copy_sums`) or passes a weight that is exactly zero at init, or the attained part's "
-           "envelope is incomparable with it (read unattained)")
-    zero = {n for n, p in d.graph.params.items() if p.zero_init}
-    uncounted = unattained_paths(d.graph, d.assumptions, zero).uncounted if tensors else frozenset()
-    return ({("grad", name): Bound(UPPER, why) for name in tensors
-             if not _independence_reading(d, name, axis, uncounted)}
-            | {("param", name): Bound(UPPER, why) for name in weak})
-
-
-def _independence_reading(d, name: str, axis: str, uncounted: frozenset[tuple[int, int]]) -> bool:
-    """Whether the unattained gradient of ``name`` is no bound along ``axis``: each reader's own gradient is attained
-    and reads it by unattained claims over counts (`_unattained_counts`) whose sums the gradient scale discounts along
-    the axis (`rules.gradient_common`: sqrt(count) at init), and by no other unattained source (``uncounted``,
-    `solve.unattained_paths`: an upper-only term, a coherent copy sum, a weight zero at init). That is the rule's stated
-    independence reading, below the claim's bound (the full count), so two-sided; where no count is discounted the
-    reading is the bound."""
-    readers = [(op, i) for op in d.graph.ops for i, t in enumerate(op.inputs) if t.name == name]
-    return bool(readers) and all(
-        op.output.name not in d.unattained_grads[1] and (id(op), i) not in uncounted
-        and (counts := _unattained_counts(d.graph, op, i))
-        and all(gradient_common(count, d.assumptions).get(axis) != 0 for count in counts) for op, i in readers)
-
-
-def _unattained_counts(graph, op, i: int) -> tuple[Mono, ...]:
-    """The counts (`Claim.counts`) of the unattained claims ``op``'s backward rule reads for input ``i`` where they fail
-    (`Primitive.unattained_inputs`); none where one of them has no count or the op has no rule set."""
-    primitive = primitives.of(op)
-    if primitive.rule_set is None:
-        return ()
-    counts = []
-    for node in rulelang.walk(primitive.rule_set.backward[i]):
-        if not isinstance(node, rulelang.Claim):
-            continue
-        claim = getattr(claims, node.name)
-        if claim.unattained and i in primitive.unattained_inputs(op, claim, graph):
-            if not claim.counts:
-                return ()
-            counts += [rulelang.semantics.quantity(e, op) for arg, e in node.args if arg in claim.counts]
-    return tuple(counts)
-
-
-def _unattained(d, axis: str) -> dict[tuple[str, str], Bound]:
-    out = {}
-    for name, delta in d.delta.items():
-        if delta is None:
-            continue
-        floor = d.attained_delta.get(name)
-        if floor is None or floor.get(axis) < delta.get(axis):
-            # the attained part is a floor only where its unattained rest is shown smaller (no cancellation)
-            out["delta", name] = Bound(UPPER, "its change rests on an unattained claim or update above its attained "
-                                              "part (`Derivation.attained_delta`)",
-                                       floor=floor if unattained_below(d, name, axis) else None)
-    return out
-
-
-def _depth_sums(d, axis: str) -> dict[tuple[str, str], Bound]:
-    out = {}
-    for op in d.graph.ops:
-        if primitives.of(op).stream_role != "update":
-            continue
-        start = d.graph.stream_of(op.output)
-        if primitives.of(start.producer).stream_depth(start.producer).get(axis) <= 0:
-            continue        # the depth sum's count does not grow along the axis
-        channels = d.streams.get(start.name, {})
-        grown, independent = channels.get(Channel.PROP_GROWN), channels.get(Channel.PROP)
-        if grown is not None and (independent is None or independent.get(axis) < grown.get(axis)):
-            out["delta", op.output.name] = Bound(
-                UPPER, "the stream's change is its blocks' grown channel summed aligned over depth (`rules."
-                       "depth_coherence`), the triangle inequality's bound", GROWN_MAP_ATTAINMENT)
-    return out
 
 
 def forward_reach(graph, marks) -> dict[str, tuple]:

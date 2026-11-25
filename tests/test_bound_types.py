@@ -48,9 +48,12 @@ def _upper_terms(op, graph, a, table):
     return found
 
 
-@pytest.mark.xfail(strict=True, reason="tags reach only `Claim.exponent` reads of UPPER claims (`Unattained.upper`): "
-                   "not an EXACT claim's upper_only rows (typing them moves transformer, moe and hourglass exponents, "
-                   "held for the rows' Stated mapping), a helper's `coef` / `value` reads, nor passthrough rows")
+@pytest.mark.xfail(strict=True, reason="tags reach only `Claim.exponent` reads of UPPER claims (`Unattained.terms`). "
+                   "Untagged: an EXACT claim's upper_only rows (typing them moves transformer, moe and hourglass "
+                   "exponents, held for the rows' Stated mapping), among them those a helper reads by `coef` / `value` "
+                   "(aligned_ / independent_update_action, linear_init_forward, equicorrelated_sum: a Fraction carries "
+                   "no tag; no UPPER claim is read so); passthrough rows; mix's weight gradient, read under "
+                   "COEFFICIENT_GRADIENT_INDEPENDENCE")
 def test_no_upper_only_term_is_read_witnessed():
     """Every term an upper_only row types (at its op, gated on the op's structure) carries an upper-only tag, over every
     op signature of the positivity graphs at their default assumptions: the typed run never reads it as a lower
@@ -99,3 +102,38 @@ def test_a_lower_bound_row_is_built_only_from_witnessed_terms():
     assert lower([upper], "x read") is None and lower([upper, ONE], "x read").terms == (ONE,)
     witness = lower([ONE], "x read")
     assert Desideratum("non_lazy", (Affine(ONE),), "x read", witness=witness).witness is witness
+    with pytest.raises(DerivationError, match="witnessed terms"):
+        Desideratum("imposed_scale", (Affine(ONE),), "x imposed")
+
+
+def test_a_divisor_is_one_witnessed_term():
+    """A negative read takes a tensor's exact scale only from `bound_types.Divisors`, which holds one witnessed term
+    (`lower`); an upper-only exact form is not stored (the read falls back to a held or previous-solve value)."""
+    from tensor_engine.bound_types import Divisors, lower, typed
+    from tensor_engine.errors import DerivationError
+    from tensor_engine.exponents import ONE, Affine, Mono
+    divisors = Divisors()
+    with pytest.raises(DerivationError, match="one witnessed term"):
+        divisors["x"] = Affine(ONE)
+    with pytest.raises(DerivationError, match="one witnessed term"):
+        divisors["x"] = lower([ONE, Mono.of(width=1)], "divisor x")
+    assert lower(typed([ONE], True), "divisor x") is None
+    divisors["x"] = lower(typed([ONE], False), "divisor x")
+    assert divisors["x"].terms == (ONE,)
+
+
+def test_a_quantity_is_two_sided_only_where_its_type_is_exact():
+    """`bound_types.QuantityType`, what `bounds.bounds` reads: UPPER along an axis where the witnessed part falls short
+    of the value (a floor where the upper-only rest is shown below it), not along an axis a depth sum's count does not
+    grow on, nor along one the gradient scale discounts every counted unattained reading on."""
+    from fractions import Fraction
+    from tensor_engine.bound_types import QuantityType
+    from tensor_engine.exponents import ONE, Mono
+    n = Mono.of(width=1)
+    change = QuantityType(n, ONE, "change", rest=-n)
+    assert change.upper("width") and change.floor("width") == ONE and not change.upper("depth")
+    assert QuantityType(n, ONE, "change", rest=n).floor("width") is None
+    depth_sum = QuantityType(n, None, "depth sum", rest=n, count=Mono.of(depth=1))
+    assert not depth_sum.upper("width") and depth_sum.upper("depth") and depth_sum.floor("depth") is None
+    counted = QuantityType(n, None, "gradient", discounted=(Mono.of(width=Fraction(-1, 2)),))
+    assert not counted.upper("width") and counted.upper("depth")

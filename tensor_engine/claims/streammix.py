@@ -93,7 +93,7 @@ COEFFICIENT_GRADIENT = Claim(
                 "one constant, that sum over the stream count: orthogonal over blocks at init (L^-1/2 below the "
                 "exponent along depth, L^-1 in the last blocks; measured), coherent in training. Not a rule "
                 "(docs/todo.md). The bound is the full count: a reading discounted to sqrt(count) (init) is the "
-                "independence reading, no bound along an axis the count grows on (`bounds._independence_reading`). "
+                "independence reading, no bound along an axis the count grows on (`bound_types._independence_counts`). "
                 "Where a use fails is its primitive's `unattained_inputs`"),
     lean_identity=PROBABILITY + """
   (K : ℕ) (s σ : ℝ) (g μ : Fin K → ℝ) (ξ : Fin K → Ω → ℝ),

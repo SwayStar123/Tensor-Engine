@@ -8,7 +8,8 @@ from .bound_types import Lowered
 from .exponents import ONE, Affine, Mono, Var, freed, is_mono, mono_max, ray_label, sweeping, witness
 from .errors import CaseSplitLimitError, DerivationError
 
-WITNESSED = ("nondegenerate", "non_lazy")      # the families whose alternatives are lower bounds (`Desideratum.witness`)
+# the families whose alternatives are lower bounds (`Desideratum.witness`)
+WITNESSED = ("nondegenerate", "non_lazy", "imposed_scale")
 
 
 @dataclass(frozen=True)
@@ -20,8 +21,10 @@ class Read:
     what: str                   # its role in the rule ("input", "logits", ...)
     saturates: bool             # above that scale the op saturates (else it is scale-free there, as a norm)
     gain: Mono                  # the op reads the input times this (`rules._regime`)
-    forward_attained: bool      # the input's forward scale rests on attained claims
-    change_attained: bool       # the input's change scale rests on attained claims
+    # the input's forward and change scales' witnessed terms (`bound_types.lower`), None if upper-only: what the read
+    # rests on, not what it is (one per op, input and role)
+    forward: Lowered | None = field(compare=False, repr=False)
+    change: Lowered | None = field(compare=False, repr=False)
     parameter: bool = False     # the read is the op's own parameter (``tensor`` its name): its init scale and update
     ratio: bool = False         # the read is the tensor's init scale over its trained scale (``gain`` applied)
     diagnostic: bool = False    # report separately from derivation failures
@@ -31,8 +34,8 @@ class Read:
 
     @property
     def attained(self) -> bool:
-        """Whether at least one trained-scale alternative is attained."""
-        return self.forward_attained or self.change_attained
+        """Whether at least one trained-scale alternative is witnessed."""
+        return self.forward is not None or self.change is not None
 
     @property
     def enforced(self) -> bool:
@@ -56,17 +59,17 @@ class Read:
     def attained_scale(self, derivation):
         """The read's envelope of alternatives known to be attained, including its gain."""
         if self.ratio:
-            return self.scale(derivation) if self.forward_attained else None
+            return self.scale(derivation) if self.forward is not None else None
         alternatives = []
         if self.parameter:
             s = derivation.scales[self.tensor]
             init = s.sigma if s.sigma is not None else (s.grown if s.mu is None else None)
-            alternatives += [v for v, attained in ((init, self.forward_attained), (s.mu, self.change_attained))
-                             if attained and v is not None]
+            alternatives += [v for v, witness in ((init, self.forward), (s.mu, self.change))
+                             if witness is not None and v is not None]
             return mono_max(alternatives) + self.gain if alternatives else None
-        if self.forward_attained:
+        if self.forward is not None:
             alternatives.append(derivation.forward[self.tensor])
-        if self.change_attained and derivation.attained_delta.get(self.tensor) is not None:
+        if self.change is not None and derivation.attained_delta.get(self.tensor) is not None:
             alternatives.append(derivation.attained_delta[self.tensor])
         return mono_max(alternatives) + self.gain if alternatives else None
 

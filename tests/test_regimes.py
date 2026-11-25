@@ -215,7 +215,7 @@ def _late_norm_read():
 def test_an_attained_theta_1_change_makes_a_vanishing_forward_nondegenerate():
     assert _rays(derive_for(_norm_on(None), ADAM)) == {("ln", "W_in"): None}
     late, read = _late_norm_read()
-    assert (read.forward_attained, read.change_attained) == (True, True)
+    assert (read.forward is not None, read.change is not None) == (True, True)
     assert late.regimes()[read] is None and late.degenerate() == {} and _degenerate(late) == []
 
 
@@ -230,14 +230,14 @@ def test_an_unattained_theta_1_change_makes_a_vanishing_forward_unknown():
     assert attains_table()[("act", "delta", "act_lipschitz", 0, "tanh: dx0")][0] == "upper_only"
     (read,) = [r for r in late.reads if r.op == "ln"]
     assert late.forward["act"] == -N and late.delta["act"] == ONE and late.attained_delta.get("act") is None
-    assert (read.forward_attained, read.change_attained) == (True, False)
+    assert (read.forward is not None, read.change is not None) == (True, False)
     assert late.regimes()[read] == "unknown" and _degenerate(late) == [] and late.degenerate() == {}
 
 
 def test_a_read_without_an_attained_alternative_is_explicitly_unknown():
     d = evaluate(_norm_on(None), {"W_in": ParamScales(-N, ONE), "ln": ParamScales(ONE, ONE),
                                 "W_out": ParamScales(-N, -N)})
-    d.reads = (replace(d.reads[0], forward_attained=False, change_attained=False),)
+    d.reads = (replace(d.reads[0], forward=None, change=None),)
     (read,) = d.reads
     assert d.regimes()[read] == "unknown"
     assert d.degenerate_issues() == []
@@ -246,7 +246,7 @@ def test_a_read_without_an_attained_alternative_is_explicitly_unknown():
 def test_an_attained_theta_1_alternative_is_nondegenerate():
     d = evaluate(_act_on("gelu", ONE), {"W_in": ParamScales(ONE, -N), "W_out": ParamScales(-N, -N)})
     (read,) = d.reads
-    assert (read.forward_attained, read.change_attained) == (True, True)
+    assert (read.forward is not None, read.change is not None) == (True, True)
     assert d.regimes()[read] is None
     assert d.degenerate() == {}
 
@@ -349,7 +349,7 @@ def test_a_pretrained_zero_init_parameter_is_read_at_its_grown_size(kind, what):
     (read,) = [r for r in d.reads if r.what == what and r.tensor == name]
     assert d.scales[name].sigma is None and d.scales[name].mu is None and d.scales[name].grown is not None
     assert name in d.unattained_grads[0]
-    assert (read.forward_attained, read.change_attained, read.enforced) == (False, False, False)
+    assert (read.forward is not None, read.change is not None, read.enforced) == (False, False, False)
     assert d.regimes()[read] == "unknown"
     assert d.unmet() == {}
 
@@ -587,7 +587,7 @@ def test_a_change_with_mixed_attained_and_unattained_contributions_keeps_the_att
         monkeypatch.setattr(solve, "unattained_gradients", lambda *args: (set(weak), set()))
         d = evaluate(g, scales)
         (read,) = d.reads
-        return d.forward["merged"], read.change_attained, d.regimes()[read]
+        return d.forward["merged"], read.change is not None, d.regimes()[read]
     assert verdict({"W_a"}) == (-N, True, None)
     assert verdict({"W_a", "W_b"}) == (-N, False, "unknown")
     assert verdict(set()) == (-N, True, None)

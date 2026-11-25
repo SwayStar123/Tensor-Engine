@@ -1069,7 +1069,7 @@ def test_head_sum_over_pair_scores_derives_and_executes(monkeypatch):
     g = _indexer_graph()
     d = derive_for(g, ADAM)
     read = next(read for read in d.reads if read.op == "probs")
-    assert (read.forward_attained, read.change_attained) == (True, False) and d.regimes()[read] == "unknown"
+    assert (read.forward is not None, read.change is not None) == (True, False) and d.regimes()[read] == "unknown"
     assert set(d.unmet()) == {"conflict", "nondegenerate"}
     assert attainment.attains_table()[SCORE_GRADIENT][0] == "upper_only"
     with monkeypatch.context() as patch:

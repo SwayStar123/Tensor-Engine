@@ -1,6 +1,6 @@
 """Bound types: a rule's result split into the part its claim readings witness (a lower bound, `lo`) and the part that
 rests on an upper-only reading (`attainment.Unattained.terms`), by re-running the rule with each such claim term tagged
-by a fresh axis (`claims.core.shifted`)."""
+by a fresh axis (`claims.core.shifted`); and a derived quantity's type per axis (`quantity_types`), what `bounds` reads."""
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
@@ -22,6 +22,16 @@ def _scale(term):
 
 def marked(term) -> bool:
     return carries_axis(_scale(term), UPPER_MARK)
+
+
+def upper_only(term):
+    """``term`` typed upper-only (tagged, as `typed_run` tags a claim term): `lower` drops it."""
+    return term + Mono.of(**{UPPER_MARK: 1})
+
+
+def typed(terms: Iterable, upper: bool) -> list:
+    """``terms`` typed upper-only where ``upper``, else as they are."""
+    return [upper_only(t) for t in terms] if upper else list(terms)
 
 
 def unmarked(term):
@@ -130,6 +140,16 @@ class Lowered:
             raise DerivationError(f"{self.use}: a lower bound is built only by `bound_types.lower`")
 
 
+class Divisors(dict):
+    """Tensor name -> its exact affine forward scale as one witnessed term (`lower`): what a negative read takes
+    (`solve._LPContext.read_values`); any other value raises."""
+
+    def __setitem__(self, name: str, value: Lowered):
+        if not isinstance(value, Lowered) or len(value.terms) != 1:
+            raise DerivationError(f"divisor {name}: an exact scale is one witnessed term (`bound_types.lower`)")
+        super().__setitem__(name, value)
+
+
 def lower(terms: Iterable, use: str, required: bool = False) -> Lowered | None:
     """The witnessed terms among ``terms`` (an upper-only tag, `typed_run`, marks the others) as one consumer's lower
     bound; None where none is, or a `DerivationError` where the consumer ``required`` one."""
@@ -139,3 +159,130 @@ def lower(terms: Iterable, use: str, required: bool = False) -> Lowered | None:
             raise DerivationError(f"{use}: no witnessed lower bound")
         return None
     return Lowered(kept, use, _BUILT)
+
+
+@dataclass(frozen=True)
+class QuantityType:
+    """A derived exponent's bound type (`quantity_types`): along an axis EXACT (two-sided) where its witnessed part
+    ``lo`` reaches its value ``hi``, UPPER where it falls short or none is witnessed. ``count``: UPPER only along the
+    axes it grows on (a depth sum's block count); ``discounted``: EXACT along the axes each of these grows or shrinks on
+    (the gradient scale's discount of a counted `Claim.unattained` reading, `rules.gradient_common`: its independence
+    reading, below the claim's bound); ``rest``: the upper-only part, a floor's condition; ``given``: the assumption
+    whose failure the open side allows."""
+    hi: Mono | None
+    lo: Mono | None
+    why: str
+    given: object = None
+    rest: Mono | None = None
+    count: Mono | None = None
+    discounted: tuple[Mono, ...] = ()
+
+    def upper(self, axis: str) -> bool:
+        if self.count is not None and self.count.get(axis) <= 0:
+            return False
+        if self.discounted and all(m.get(axis) != 0 for m in self.discounted):
+            return False
+        return self.lo is None or self.lo.get(axis) < self.hi.get(axis)
+
+    def floor(self, axis: str) -> Mono | None:
+        """The witnessed part where the upper-only rest is shown strictly below it along ``axis`` (so it cannot cancel
+        the leading term), else None."""
+        if self.rest is None:
+            return self.lo
+        return self.lo if self.lo is not None and self.rest.get(axis) < self.lo.get(axis) else None
+
+
+_UNREACHED = ("no attained backward path reaches its order (`solve._attained_by_order`): each path of it rests on an "
+              "unattained claim reading (`attainment.Unattained`), a sum over copies read coherent as a bound "
+              "(`provenance.coherent_copy_sums`) or passes a weight that is exactly zero at init, or the attained "
+              "part's envelope is incomparable with it (read unattained)")
+
+
+def quantity_types(d, quantities: Iterable[str]) -> dict[tuple[str, str], tuple[QuantityType, ...]]:
+    """(quantity, name) -> the bound types of a derivation's ``quantities`` ("delta", "grad", "param") that are not
+    EXACT on every axis: a change above its attained part (`Derivation.attained_delta`) or a residual stream's change
+    summed aligned over depth; a gradient or a parameter's gradient no attained path reaches (`Derivation.
+    unattained_grads`)."""
+    found: dict[tuple[str, str], tuple[QuantityType, ...]] = {}
+    if "delta" in quantities:
+        for key, t in [*_depth_sums(d), *_changes(d)]:
+            found[key] = found.get(key, ()) + (t,)
+    found.update({key: (t,) for key, t in _gradients(d, quantities)})
+    return found
+
+
+def _changes(d):
+    for name, delta in d.delta.items():
+        if delta is not None and (d.attained_delta.get(name) != delta or d.unattained_delta.get(name) is not None):
+            yield ("delta", name), QuantityType(delta, d.attained_delta.get(name),
+                                                "its change rests on an unattained claim or update above its attained "
+                                                "part (`Derivation.attained_delta`)", rest=d.unattained_delta.get(name))
+
+
+def _depth_sums(d):
+    from . import primitives
+    from .assumptions import GROWN_MAP_ATTAINMENT
+    from .rules import Channel
+    for op in d.graph.ops:
+        if primitives.of(op).stream_role != "update":
+            continue
+        start = d.graph.stream_of(op.output)
+        channels = d.streams.get(start.name, {})
+        grown = channels.get(Channel.PROP_GROWN)
+        if grown is not None:
+            yield ("delta", op.output.name), QuantityType(
+                grown, channels.get(Channel.PROP), "the stream's change is its blocks' grown channel summed aligned over "
+                "depth (`rules.depth_coherence`), the triangle inequality's bound", GROWN_MAP_ATTAINMENT, rest=grown,
+                count=primitives.of(start.producer).stream_depth(start.producer))
+
+
+def _gradients(d, quantities):
+    from .rules import gradient_common
+    from .solve import unattained_paths
+    weak, tensors = d.unattained_grads
+    if "grad" in quantities and tensors:
+        zero = {n for n, p in d.graph.params.items() if p.zero_init}
+        uncounted = unattained_paths(d.graph, d.assumptions, zero).uncounted
+        for name in sorted(tensors):
+            counts = _independence_counts(d, name, uncounted)
+            yield ("grad", name), QuantityType(d.grad.get(name), None, _UNREACHED, discounted=tuple(
+                gradient_common(count, d.assumptions) for count in counts))
+    if "param" in quantities:
+        for name in sorted(weak):
+            yield ("param", name), QuantityType(r.grad if (r := d.params.get(name)) else None, None, _UNREACHED)
+
+
+def _independence_counts(d, name: str, uncounted: frozenset[tuple[int, int]]) -> tuple[Mono, ...]:
+    """The counts of the unattained claims ``name``'s readers read it by, where those are its only cut: each reader's
+    own gradient is attained, and it reads ``name`` by unattained claims over counts (`_unattained_counts`) and by no
+    other unattained source (``uncounted``, `solve.unattained_paths`: an upper-only term, a coherent copy sum, a weight
+    zero at init). Along an axis the gradient scale discounts every count on (`rules.gradient_common`: sqrt(count) at
+    init) the gradient is the rule's stated independence reading, below the claim's bound (the full count): EXACT.
+    None (an empty tuple) where a reader fails that."""
+    readers = [(op, i) for op in d.graph.ops for i, t in enumerate(op.inputs) if t.name == name]
+    counts = []
+    for op, i in readers:
+        if (op.output.name in d.unattained_grads[1] or (id(op), i) in uncounted
+                or not (found := _unattained_counts(d.graph, op, i))):
+            return ()
+        counts += found
+    return tuple(counts)
+
+
+def _unattained_counts(graph, op: Op, i: int) -> tuple[Mono, ...]:
+    """The counts (`Claim.counts`) of the unattained claims ``op``'s backward rule reads for input ``i`` where they fail
+    (`Primitive.unattained_inputs`); none where one of them has no count or the op has no rule set."""
+    from . import claims, primitives, rulelang
+    primitive = primitives.of(op)
+    if primitive.rule_set is None:
+        return ()
+    counts = []
+    for node in rulelang.walk(primitive.rule_set.backward[i]):
+        if not isinstance(node, rulelang.Claim):
+            continue
+        claim = getattr(claims, node.name)
+        if claim.unattained and i in primitive.unattained_inputs(op, claim, graph):
+            if not claim.counts:
+                return ()
+            counts += [rulelang.semantics.quantity(e, op) for arg, e in node.args if arg in claim.counts]
+    return tuple(counts)
