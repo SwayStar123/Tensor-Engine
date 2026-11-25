@@ -51,8 +51,8 @@ def test_concat_then_linear_written_as_a_sum_derives_the_concats_rules():
     assert {name: o["kind"] for name, o in record["optimizers"].items()} == dict.fromkeys(OPTIMIZERS, "pass"), record
 
 
-@pytest.mark.xfail(strict=True, reason="lead 3a058f61 (fuzzer misses), todo 'Architecture fuzzer': first-step "
-                                       "crossovers between a change rule's alternatives are not recorded")
+@pytest.mark.xfail(strict=True, reason="no crossover is derived between a change rule's own-update and propagated "
+                                       "terms at fixed counts (lead 3a058f61, todo 'Architecture fuzzer')")
 def test_the_relu_mlp_with_a_fixed_hidden_width_passes_the_referee():
     """The ReLU MLP fixture under Adam along width (referee seeds 0..). Its forward rows pass since the first pass reads
     zero-init parameters at zero (`onset.init_reading`); the first-step changes of up and down still measure about

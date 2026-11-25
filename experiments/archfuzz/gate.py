@@ -19,7 +19,8 @@ from dataclasses import dataclass
 
 from tensor_engine import ADAFACTOR, ADAM, LION, MUON, SGD, SHAMPOO, SOAP
 from tensor_engine.errors import UnsupportedMeasurementError
-from tensor_engine.validate import Check, Finding as Deterministic, module_conformance, n_tests, t_isf
+from tensor_engine import validate
+from tensor_engine.validate import Check, module_conformance, n_tests, t_isf
 
 ALPHA = 0.05        # the level of one run's test (a module under one optimizer, every axis)
 PILOT = 4
@@ -47,6 +48,14 @@ class ZeroRow(Exception):
     def __init__(self, quantity: str, name: str, axis: str, mean: bool):
         super().__init__(f"{quantity} {name}: exactly zero along {axis} ({'a seed mean' if mean else 'a seed'})")
         self.quantity, self.name, self.axis, self.mean = quantity, name, axis, mean
+
+
+class DeterministicMiss(Exception):
+    """A deterministic check (`validate.Finding`) that fails: a miss without a slope. ``first``: (axis, finding)."""
+
+    def __init__(self, failed: list[tuple[str, validate.Finding]]):
+        super().__init__("; ".join(f"{axis} {f}" for axis, f in failed))
+        self.first = failed[0]
 
 
 class Look(dict):
@@ -96,7 +105,7 @@ def gated(checks: Mapping[Key, Check]) -> dict[Key, Check]:
 
 def measure(case, traced, derivation, rules, optimizer, *, seeds: int, first_seed: int, scale: int = 1) -> Look:
     """One `module_conformance` run at ``case.ratios`` times ``scale``; an exactly zero row raises `ZeroRow`, a failed
-    deterministic check an `UnsupportedMeasurementError`."""
+    deterministic check `DeterministicMiss`."""
     ratios = {axis: tuple(scale * r for r in rs) for axis, rs in case.ratios.items()}
     try:
         result = module_conformance(case.build, case.example, traced, derivation, rules, optimizer, ratios=ratios,
@@ -108,9 +117,9 @@ def measure(case, traced, derivation, rules, optimizer, *, seeds: int, first_see
         quantity, name, form, axis = zero.groups()
         raise ZeroRow(quantity, name, axis, form.startswith("unexpected")) from error
     checks = [(axis, c) for axis, cs in result.items() for c in cs]
-    if failed := [f"{axis} {c}" for axis, c in checks if isinstance(c, Deterministic) and c.failed]:
-        raise UnsupportedMeasurementError("deterministic checks fail: " + "; ".join(failed))
-    look = Look({(axis, c.quantity, c.name): c for axis, c in checks if not isinstance(c, Deterministic)})
+    if failed := [(axis, c) for axis, c in checks if isinstance(c, validate.Finding) and c.failed]:
+        raise DeterministicMiss(failed)
+    look = Look({(axis, c.quantity, c.name): c for axis, c in checks if not isinstance(c, validate.Finding)})
     look.unobservable = tuple((u.axis, u.quantity, u.name) for u in result.unobservable)
     return look
 

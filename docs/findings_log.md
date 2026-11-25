@@ -5,20 +5,14 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-11-25 — Fuzzer buckets: two coefficient bugs from one stale non-lazy row; the forward misses were the grown reading
 
-The five unowned archfuzz buckets on train v44 (`tests/test_archfuzz_fixtures.py`), each over three referee seeds:
-- **Coefficients wrong (fixed):** `solve._build_rows`' non-lazy row for an op without own change terms read only its
-  init-map change, not the grown-map part `Derivation.lazy` counts (predates `PROP_GROWN`). Along depth it shrank the
-  stream's start: stem init L^-1/2 instead of 1 (with eps L^-1/2 on the branch and head without a final norm) for a
-  Linear written as a kernel-1 Conv1d between transposes in a stacked block, and the stem bias mu certified -1/2 vs
-  rendered 0 for a concat merge written as two summed projections. Both writings now derive equal rules.
-- **Referee artefacts (fixed in `validate`):** the first pass was compared with zero-init parameters at their grown
-  size (ReLU MLP at a fixed hidden width with zero biases: relu n^-1/2 at init, read 1); a decay or step reaching the
-  loss only through a zero-init weight was not a structural zero. Engine: a zero-init weight's input edge is now an
-  unattained path, so the gradient upstream of a normalised stream before a zero-init branch is a bound.
-- **Frontend (fixed):** the graph check drew dropout masks in each side's memory order; Conv1d layouts were closed by #425.
-- **Open (strict xfails):** first-step changes whose own-update and propagated terms cross near 10-60x the base
-  width at fixed counts (no crossover between rule alternatives is derived); a readout's first step reads a
-  zero-init branch's input at init. Exponents are right asymptotically.
+The five unowned archfuzz buckets on train v44, over three referee seeds each:
+- Wrong coefficients: the non-lazy row of an op without own change terms read only its init-map change, not the
+  grown-map part `Derivation.lazy` counts. Along depth it set the stem init to L^-1/2 (not 1) for a Linear written
+  as a kernel-1 Conv1d in a stacked block, and refused a concat merge written as two summed projections.
+- Referee artefacts: first-pass rows were read with zero-init parameters at their grown size; a decay reaching the
+  loss only through a zero-init weight was not a structural zero. Graph check: dropout masks followed memory order.
+- Open (strict xfails): first-step change rows whose own-update and propagated terms cross at fixed counts, and a
+  readout's first step behind a zero-init branch. Their exponents hold asymptotically.
 
 ## 2026-11-24 — #426's zoo Llama rope-path and BERT attention-gradient misses were the training reading
 

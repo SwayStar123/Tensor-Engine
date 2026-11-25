@@ -106,7 +106,7 @@ def _root(findings, order: dict[str, int]):
 
 def _op(graph, quantity: str, name: str) -> str:
     """The op kind producing a tensor, or using a parameter."""
-    if quantity == "param":
+    if quantity == "param" or name not in graph.tensors:
         return "+".join(sorted({use.kind for use in param_uses(graph, name)}))
     return graph.tensors[name].producer.kind
 
@@ -159,6 +159,11 @@ def optimizer_outcome(case, traced, name: str, *, edit: Callable | None = None,
             outcome["signature"] = signature(traced, derivation, verdict.of(verdict.kind), verdict.kind)
         if name not in gate.CALIBRATED_OPTIMIZERS:
             outcome |= {"kind": "uncalibrated", "verdict": verdict.kind}
+    except gate.DeterministicMiss as miss:
+        axis, finding = miss.first
+        along = "depth" if axis in traced.stacks.values() else axis
+        return {"kind": "miss", "stage": "gate", "detail": str(miss), "signature":
+                f"miss:{finding.quantity}:{_op(derivation.graph, finding.quantity, finding.name)}:{along}:deterministic"}
     except gate.ZeroRow as zero:
         along = "depth" if zero.axis in traced.stacks.values() else zero.axis
         row = f"{zero.quantity}:{_op(derivation.graph, zero.quantity, zero.name)}:{along}"
