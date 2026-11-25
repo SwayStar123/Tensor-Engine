@@ -101,13 +101,13 @@ class Recorder:
         self.building = False
         self.state = State(self)
         self.controller = not hasattr(config, "workerinput")
-        self.parts = out.with_name(out.name + ".parts")
+        self.part_dir = out.with_name(out.name + ".parts")
         if self.controller:
             self.head = self.git("rev-parse", "HEAD").strip()
             if self.git("status", "--porcelain", "--untracked-files=no"):
                 raise pytest.UsageError("--dep-map needs a clean tree: the map is keyed by the commit it measures")
-            shutil.rmtree(self.parts, ignore_errors=True)
-            self.parts.mkdir(parents=True)
+            shutil.rmtree(self.part_dir, ignore_errors=True)
+            self.part_dir.mkdir(parents=True)
         self.install()
 
     def git(self, *args) -> str:
@@ -476,13 +476,13 @@ class Recorder:
                 "taint": {holder: sorted(writers) for holder, writers in self.taint.items()},
                 "preloaded": self.preloaded, "complete": complete}
         name = self.config.workerinput["workerid"] if not self.controller else "controller"
-        (self.parts / f"{name}.json").write_text(json.dumps(part))
+        (self.part_dir / f"{name}.json").write_text(json.dumps(part))
         if self.controller:
-            parts = [json.loads(path.read_text()) for path in sorted(self.parts.glob("*.json"))]
+            parts = [json.loads(path.read_text()) for path in sorted(self.part_dir.glob("*.json"))]
             head = {"commit": self.head, "environment": test_select.environment(),
                     "replicas": self.config.getoption("replicas", "full")}
             self.out.write_text(json.dumps(test_select.merge([head | part for part in parts])))
-            shutil.rmtree(self.parts)
+            shutil.rmtree(self.part_dir)
 
 
 def fixture_context(fixturedef) -> str:
