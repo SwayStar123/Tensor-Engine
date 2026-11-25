@@ -40,24 +40,35 @@ def _width_checks(model, example, layout, optimizer):
     return checks["width"]
 
 
-def _delta_rows(model, example, layout, optimizer, names):
+class PoweredMiss(Exception):
+    """An intended delta row failing below its exponent with power: the one failure each strict xfail admits."""
+
+
+def _powered_miss(model, example, layout, optimizer, names):
+    """Raise `PoweredMiss` where one of the delta rows ``names`` fails below its exponent at `BAND` (`gate`'s level);
+    any other outcome (a row missing, undetermined or underpowered, a failure above) is a hard error."""
     rows = [c for c in _width_checks(model, example, layout, optimizer) if c.quantity == "delta" and c.name in names]
     assert {c.name for c in rows} == names
-    return rows
+    level = validate.ERROR_RATE / validate.n_tests(rows)
+    for c in rows:
+        assert c.undetermined is None, c
+        assert c.seeds_needed(BAND, level) is None, f"{c}: underpowered"
+    failing = [c for c in rows if c.failure(BAND, level) is not None]
+    assert all(c.error < 0 for c in failing), failing
+    if failing:
+        raise PoweredMiss("; ".join(map(str, failing)))
 
 
 @pytest.mark.slow
-@pytest.mark.xfail(strict=True, reason="fix lead 1976ea9b (attention, GLU, first step); todo 'Fixed position counts "
-                   "in crossovers': the pool's position count delays the W0·dx vs dW·x0 crossover to width ~2000, "
-                   "which the engine reads at a unit constant")
+@pytest.mark.xfail(strict=True, raises=PoweredMiss, reason="fix lead 1976ea9b (attention, GLU, first step); todo "
+                   "'Fixed position counts in crossovers': the pool's position count delays the W0·dx vs dW·x0 "
+                   "crossover to width ~2000, which the engine reads at a unit constant")
 def test_glu_at_a_fixed_hidden_width_conforms_in_its_delta_rows_along_width():
-    rows = _delta_rows(_Glu, (4, 3, 8, 8), "BCHW", MUON, {"up.weight", "mul", "down.weight"})
-    assert validate.off(rows, BAND) == []
+    _powered_miss(_Glu, (4, 3, 8, 8), "BCHW", MUON, {"up.weight", "mul", "down.weight"})
 
 
 @pytest.mark.slow
-@pytest.mark.xfail(strict=True, reason="fix lead 1976ea9b; todo 'Architecture fuzzer': ReLU MLP (fixed hidden) "
-                   "first-step delta rows -0.4 vs 0 at the referee's widths")
+@pytest.mark.xfail(strict=True, raises=PoweredMiss, reason="fix lead 1976ea9b; todo 'Architecture fuzzer': ReLU MLP "
+                   "(fixed hidden) first-step delta rows -0.4 vs 0 at the referee's widths")
 def test_relu_mlp_at_a_fixed_hidden_width_conforms_in_its_delta_rows_along_width():
-    rows = _delta_rows(_ReluResidual, (4, 12, 8), "BCT", ADAM, {"up.weight", "down.weight"})
-    assert validate.off(rows, BAND) == []
+    _powered_miss(_ReluResidual, (4, 12, 8), "BCT", ADAM, {"up.weight", "down.weight"})
