@@ -420,7 +420,7 @@ def per_entry_support(op: Op, declared: frozenset[str] = frozenset()) -> str | N
     matrix, a bias, a per-entry map): "full" for an ungrouped parameter whose attributes are all known, the primitive's
     ``declared`` ones or the shared annotations; None for anything else (a slice of a larger stored parameter, a routed
     member's, a silent op's, an attribute not yet read)."""
-    known = {"uses", "parameter_detached", "absorbed"} | declared
+    known = {"uses", "use_batch", "parameter_detached", "absorbed"} | declared
     return "full" if set(op.attrs) <= known and not op.param.group_dims else None
 
 
@@ -1362,7 +1362,7 @@ def weight_gradient(op: Op, d: Derivation, effective: Mono, share: Mono = ONE,
         share = share + op.attrs["support"] - over.size
     if not share.le(ONE):
         raise ValueError(f"{op.output.name}: a share {share} of the uses that grows")
-    batch = Mono.of(batch=1)
+    batch = d.graph.batch
     if spans is not None and not spans.le(batch + sequence_uses(op)):
         raise ValueError(f"{op.output.name}: the weight gradient sums {batch + sequence_uses(op)} hard terms, fewer "
                          f"than the {spans} batch / position slots its statistic spans; declare the uses")

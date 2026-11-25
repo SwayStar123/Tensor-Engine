@@ -453,15 +453,8 @@ def test_flat_product_does_not_depend_on_the_rank(rank, fi, fo):
     o = Orthogonal(rank=rank)
     entry = o.entry(ONE, fi, fo)
     gains = rules.update_gains(fi, fo, "flat", rank=o.cap)
-    entries = entry.terms if hasattr(entry, "terms") else (entry,)
     # the entry is the min over the readings (an Envelope when the rank cap is unordered with the fans); the gain's
     # terms are the max: pair each reading with its own gain
-    assert len(gains) >= 1
-    target = (fi - fo) / 2
-    cap = o.cap
-    full = fi.min(fo)
-    ranks = [full] if cap is None else ([cap] if cap.le(full) else [full] if full.le(cap) else [full, cap])
-    for r in ranks:
-        e = (r - fi - fo) / 2
-        g = fi - r / 2
-        assert e + g == target
+    entries = entry.terms if hasattr(entry, "terms") else (entry,)
+    assert len(entries) == len(gains) >= 1
+    assert all(e + g == (fi - fo) / 2 for e, g in zip(entries, gains, strict=True))

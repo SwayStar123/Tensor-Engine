@@ -21,7 +21,6 @@ class Site:
         return self.rule, self.path, self.scope, self.anchor
 
 
-BUG_TEST = '#460: the computed `entries` is never checked'
 CLASS_EDGE = 'reached only through the class-name edge: the rule builds the object, a test runs it'
 COUNT_PROPERTY = 'the count is the property (a single refusal; executes under the graph check)'
 DEAD_TODO = 'todo: dead code (reached from no live code)'
@@ -60,13 +59,11 @@ RULE_KEY = 'a rule-table key (a primitive kind), not a parameter name'
 SAME_TEXT = 'same text, but `_conformance_graph` is a different module-level graph in each file'
 STAR = 'todo: explicit re-exports (a star import blinds the resolver)'
 STEERING = 'steers which rows the exact solve takes; the point is re-verified exactly, a miss raises'
-SYMBOLIC_RUN = '#460: catches ValueError too, so a bug reads as an empty attribution'
 TERM_CONSTANTS = '#451: `Claim.term_constants` typed float (Lean reads Fraction(c)); should be Fraction'
 TEST_DUP = 'todo: deduplicate test helpers (`--rule duplicate-function --list`)'
 UNUSED = '#452: unused import or local'
 UNUSED_TEST_IMPORT = 'todo: unused test import (surfaced when the tests F401 ignore was dropped)'
 VARS_VALUE = '#443: reads module setting values through vars(), not only their names; values go through the view'
-WRONG_FALLBACK = "#460: an op without `positions` gets Mono(), not the graph's positions"
 ZOO = "model-zoo user models: each file is a self-contained copy of the user's code"
 
 
@@ -315,8 +312,6 @@ DEFECTS: tuple[Site, ...] = (
     Site('attrs-default', 'tensor_engine/primitives/route.py', 'refresh_routed_support',
          "op.attrs.setdefault('support_spreads', (SPREAD_ROUTING,))", 1, NEW_ATTR),
     Site('attrs-default', 'tensor_engine/provenance.py', 'reread_params', "op.attrs.get('param_slice')", 1, NEW_ATTR),
-    Site('attrs-default', 'tensor_engine/seeded.py', 'reductions', "op.attrs.get('positions', Mono())", 1,
-         WRONG_FALLBACK),
     Site('bare-tolerance', 'tests/step_constants_cases.py',
          'test_a_random_bias_adds_its_shared_part_to_the_first_step_statistics',
          'pytest.approx(y.pow(4).mean().item() / y.pow(2).mean().item() ** 2, rel=0.05)', 1, MC_TOL),
@@ -1540,8 +1535,6 @@ DEFECTS: tuple[Site, ...] = (
          'Local variable `_` is assigned to but never used', 1, DUMMY),
     Site('ruff-F841', 'tests/test_claims_positivity.py', 'test_an_aliased_input_keeps_its_slots_symbol',
          'Local variable `_` is assigned to but never used', 1, DUMMY),
-    Site('ruff-F841', 'tests/test_claims_update_actions.py', 'test_flat_product_does_not_depend_on_the_rank',
-         'Local variable `entries` is assigned to but never used', 1, BUG_TEST),
     Site('ruff-F841', 'tests/test_delta_mixers.py', 'test_module_conformance_along_width_at_the_release_tolerance',
          'Local variable `_` is assigned to but never used', 1, DUMMY),
     Site('ruff-F841', 'tests/test_desiderata.py', 'test_alternative_projection_preserves_root_failure_order',
@@ -1665,6 +1658,4 @@ DEFECTS: tuple[Site, ...] = (
     Site('star-import', 'tensor_engine/claims/__init__.py', '<module>', 'from .vardim_pl import *', 1, STAR),
     Site('star-import', 'tensor_engine/claims/__init__.py', '<module>', 'from .vardim_poincare import *', 1, STAR),
     Site('star-import', 'tensor_engine/claims/__init__.py', '<module>', 'from .vardim_uniform import *', 1, STAR),
-    Site('swallow-except', 'tensor_engine/claims/attainment.py', 'Symbolic.run',
-         'except (DerivationError, ValueError): return None', 1, SYMBOLIC_RUN),
 )

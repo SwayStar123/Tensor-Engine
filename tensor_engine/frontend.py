@@ -4466,7 +4466,7 @@ class _Builder:
         out = self.dim(*self.sizes(n, -1))
         y = self.param_linear(x.tensor, out, f"{path}.weight", mod.weight, n.name)
         if mod.bias is not None:
-            y = self.param_bias(n, y, f"{path}.bias", mod.bias)
+            y = self.param_bias(n, y, f"{path}.bias", mod.bias, n.name, -1)
         return replace(x, tensor=y, axes=x.axes[:-1] + [Axis("feat", out)])
 
     def unfold_module(self, n, x: Value, mod, path: str) -> Value:
@@ -4533,7 +4533,7 @@ class _Builder:
             spatial["groups"] = groups
         convolution.attrs["spatial"] = spatial
         if mod.bias is not None:
-            unbiased, y = y, self.param_bias(n, y, f"{path}.bias", mod.bias)
+            unbiased, y = y, self.param_bias(n, y, f"{path}.bias", mod.bias, n.name, 1)
             y.producer.attrs["channel_axis"] = 1
             if mod.groups != 1 and unbiased.name in self.traced.internal_nodes:     # the same entries, before the bias
                 self.traced.internal_nodes[grouped.name] = self.traced.internal_nodes[unbiased.name]
@@ -4627,14 +4627,14 @@ class _Builder:
             y = self.g.norm(x.tensor, self.use_name(name, n.name), gain=affine, over=over,
                             gain_dims=gain_dims if affine else None, kind=kind, eps=eps, default_eps=default_eps,
                             param_name=name if affine else None)
+        feature_axes = tuple(i for i, axis in enumerate(x.axes) if axis.role == "feat")
         if affine:
-            feature_axes = tuple(i for i, axis in enumerate(x.axes) if axis.role == "feat")
             y.producer.attrs["uses"] = (y.producer.attrs.get("uses", ONE)
                                         + self.parameter_uses(n.name, feature_axis=feature_axes))
         if batch_norm:
             y.producer.attrs["channel_axis"] = channel
         if getattr(mod, "bias", None) is not None:
-            y = self.param_bias(n, y, f"{path}.bias", mod.bias, dims=gain_dims)
+            y = self.param_bias(n, y, f"{path}.bias", mod.bias, n.name, feature_axes, dims=gain_dims)
             if batch_norm:
                 y.producer.attrs["channel_axis"] = channel
         return replace(x, tensor=y)
@@ -4712,7 +4712,7 @@ class _Builder:
             y.producer.attrs["uses"] = y.producer.attrs.get("uses", ONE) + self.parameter_uses(n.name, feature_axis=1)
             self.parameter_use(y, weight)
         if bias is not None:
-            y = self.parameter_bias(n, y, bias, dims=channels)
+            y = self.parameter_bias(n, y, bias, n.name, 1, dims=channels)
             y.producer.attrs["channel_axis"] = channel
         return replace(x, tensor=y)
 
@@ -4927,7 +4927,7 @@ class _Builder:
                 self.record_param(bias_name, mod.in_proj_bias)
                 if not self.dropped(bias_name):
                     y = self.g.bias(y, f"{n.name}_{label}_in_proj_bias", zero_init=self.is_zero(bias_name),
-                                    param_name=bias_name,
+                                    param_name=bias_name, uses=self.parameter_uses(trace_nodes[i], -1),
                                     param_slice=(Fraction(i, 3), Fraction(i + 1, 3)) if separate else None,
                                     param_dims=(packed,) if separate else None)
             part = (self.g.slice(y, (model_dim,), f"{n.name}_{label}_slice",
@@ -4947,10 +4947,10 @@ class _Builder:
                 parameter_name = self.parameter_owner(f"{n.target}.bias_{label}", parameter)
                 self.record_param(parameter_name, parameter)
                 self.traced.parameter_layouts[parameter_name] = "broadcast"
-                token = self.g.bias(token, self.use_name(parameter_name, f"{n.name}_{label}_bias"), dims=(model_dim,),
-                                    zero_init=self.is_zero(parameter_name), param_name=parameter_name)
                 batch_counts = tuple(shape[0 if mod.batch_first else 1] for shape in self.shapes(n.args[0]))
-                token.producer.attrs["uses"] = self.factor(*batch_counts)
+                token = self.g.bias(token, self.use_name(parameter_name, f"{n.name}_{label}_bias"), dims=(model_dim,),
+                                    zero_init=self.is_zero(parameter_name), param_name=parameter_name,
+                                    uses=self.factor(*batch_counts))
             token = self.g.reshape(token, (heads, head_dim), f"{n.name}_{label}_token_heads")
             extent = axis.runtime_position or self.sizes(n.args[1], 1 if mod.batch_first else 0)[0]
             extent = ("add", extent, 1)
@@ -4977,7 +4977,7 @@ class _Builder:
         out = self.param_linear(merged, model_dim, f"{n.target}.out_proj.weight", mod.out_proj.weight,
                                 n.name + "_out_proj", trace_node=trace_nodes[0])
         if mod.out_proj.bias is not None:
-            out = self.param_bias(n, out, f"{n.target}.out_proj.bias", mod.out_proj.bias)
+            out = self.param_bias(n, out, f"{n.target}.out_proj.bias", mod.out_proj.bias, trace_nodes[0], -1)
         axes = list(x.axes)
         result = Value(out, axes)
         if not mod.batch_first:
@@ -5126,24 +5126,26 @@ class _Builder:
         """A parameter use's op name: the parameter's at its first use, ``node`` at a reuse."""
         return node if param in self.g.params else param
 
-    def param_bias(self, n, y: Tensor, name: str, bias: torch.Tensor, dims: tuple[Dim, ...] | None = None) -> Tensor:
-        """``y`` plus the bias ``name`` node ``n`` fuses; ``y`` is measured on ``n``'s reference path if it has one."""
+    def param_bias(self, n, y: Tensor, name: str, bias: torch.Tensor, node: str, feature_axis: int | tuple[int, ...],
+                   dims: tuple[Dim, ...] | None = None) -> Tensor:
+        """``y`` plus the bias ``name`` node ``n`` fuses, used once per entry of the traced ``node`` outside its feature
+        axes (times its broadcast); ``y`` is measured on ``n``'s reference path if it has one."""
         name = self.parameter_owner(name, bias)
         self.record_param(name, bias)
         if self.dropped(name):
             return y                                    # identically zero: adds nothing
         output = self.g.bias(y, self.use_name(name, f"{y.name}_bias"), dims=dims, zero_init=self.is_zero(name),
-                             param_name=name)
-        output.producer.attrs["uses"] = y.producer.attrs.get("uses", ONE)
+                             param_name=name, uses=self.parameter_uses(node, feature_axis))
         if role := op_roles(n, usable_roles(n)[0]).get(y.producer.kind):
             self.traced.internal_nodes[y.name] = (n.name, role)
         return output
 
-    def parameter_bias(self, n, y: Tensor, value: Value, dims: tuple[Dim, ...] | None = None) -> Tensor:
+    def parameter_bias(self, n, y: Tensor, value: Value, node: str, feature_axis: int | tuple[int, ...],
+                       dims: tuple[Dim, ...] | None = None) -> Tensor:
         """Validate one functional bias use before an identically-zero bias can be erased."""
         if value.parameter_map is not None:
             raise FrontendError(f"{y.name}: parameter map on {value.param!r} is unsupported for bias")
-        output = self.param_bias(n, y, value.param, self.params[0][value.param], dims)
+        output = self.param_bias(n, y, value.param, self.params[0][value.param], node, feature_axis, dims)
         return self.parameter_use(output, value) if output is not y else output
 
     # ----- functions and methods ----------------------------------------------------------------
@@ -5274,7 +5276,8 @@ class _Builder:
             if bias is not None:
                 if bias.kind != "param":
                     raise FrontendError(f"{n1.name}: a fixed layer_norm bias is not supported")
-                output = self.parameter_bias(n1, output, bias, dims=over)
+                output = self.parameter_bias(n1, output, bias, n1.name, tuple(i for i, axis in enumerate(x.axes)
+                                                                               if axis.role == "feat"), dims=over)
             return replace(x, tensor=output)
         if t is F.embedding:
             ids, weight = args[:2]
@@ -5322,7 +5325,8 @@ class _Builder:
             if bias is not None:
                 if bias.kind != "param":
                     raise FrontendError(f"{n1.name}: F.linear bias must be a parameter")
-                y = self.parameter_bias(n1, y, bias, dims=(out,))
+                y = self.parameter_bias(n1, y, bias, n1.name, tuple(i for i, axis in enumerate(x.axes)
+                                                                    if axis.role == "feat"), dims=(out,))
             return replace(x, tensor=y, axes=x.axes[:-1] + [Axis("feat", out)])
         if t is F.normalize:
             x = args[0]
@@ -5891,11 +5895,9 @@ class _Builder:
         self.record_param(p.param, self.params[0][p.param])
         if self.dropped(p.param):
             return x                                    # identically zero: adds nothing
-        output = self.g.bias(x.tensor, self.use_name(p.param, n.name), dims, zero_init=self.is_zero(p.param),
-                             param_name=p.param)
         feature_axes = tuple(i for i, axis in enumerate(x.axes) if axis.role == "feat")
-        output.producer.attrs["uses"] = (output.producer.attrs.get("uses", ONE)
-                                         + self.parameter_uses(n.name, feature_axis=feature_axes))
+        output = self.g.bias(x.tensor, self.use_name(p.param, n.name), dims, zero_init=self.is_zero(p.param),
+                             param_name=p.param, uses=self.parameter_uses(n.name, feature_axis=feature_axes))
         return replace(x, tensor=self.parameter_use(output, p))
 
     def gathered_lookup(self, n, ids_node, name: str, padding_idx, max_norm, scale_grad_by_freq) -> Value:

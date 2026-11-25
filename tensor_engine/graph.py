@@ -337,6 +337,21 @@ def _unreserved(what: str, axes) -> None:
         raise ValueError(f"{what}: axes {reserved} use a prefix the engine reserves for its own axes")
 
 
+def batch_factor(count: Mono, recorded: Mono | None, where: str) -> Mono:
+    """The batch factor of a hard use count: ``recorded`` where `Graph.along` merged the batch into another axis (it
+    cannot be told apart after), else the count's batch^0 (a builder's per-example count) or batch^1 (a trace's)."""
+    if recorded is not None:
+        return recorded
+    if count.get("batch") not in (0, 1):
+        raise DerivationError(f"{where}: uses {count} scales with batch^{count.get('batch')}, not as the batch")
+    return Mono.of(batch=count.get("batch"))
+
+
+def use_batch(op: Op) -> Mono:
+    """The batch factor of a parameter use's hard count (`batch_factor`, recorded by `Graph.along` as ``use_batch``)."""
+    return batch_factor(op.attrs.get("uses", ONE), op.attrs.get("use_batch"), op.output.name)
+
+
 _CANONICAL = weakref.WeakKeyDictionary()      # graph -> (its content key, its `Graph.canonical_classes`)
 
 
@@ -358,6 +373,7 @@ class Graph:
         self.seq = seq
         self.positions = positions
         self.uses = uses
+        self.batch = Mono.of(batch=1)       # the batch's scale in the graph's axes (`along` maps it)
         self.dims: dict[str, Dim] = {}
         self.params: dict[str, Param] = {}
         self.tensors: dict[str, Tensor] = {}
@@ -603,7 +619,7 @@ class Graph:
             return tuple(map(mapped_entry, entry)) if isinstance(entry, tuple) else entry
 
         g = copy.deepcopy(self)
-        g.seq, g.positions, g.uses = mapped(g.seq), mapped(g.positions), mapped(g.uses)
+        g.seq, g.positions, g.uses, g.batch = mapped(g.seq), mapped(g.positions), mapped(g.uses), mapped(g.batch)
         g.position_extents = {key: (base, None if scale is None else mapped(scale))
                               for key, (base, scale) in g.position_extents.items()}
         for d in g.dims.values():
@@ -612,6 +628,8 @@ class Graph:
             if tensor.layout is not None:
                 tensor.layout = mapped_entry(tensor.layout)
         for op in g.ops:
+            if is_mono(op.attrs.get("uses")):
+                op.attrs["use_batch"] = use_batch(op)       # mapped below with the uses it is a factor of
             for key, value in op.attrs.items():
                 if is_mono(value):
                     op.attrs[key] = mapped(value)

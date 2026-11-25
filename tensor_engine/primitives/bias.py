@@ -11,6 +11,7 @@ from ..along import Along, checked_entries, fixed_dims, structured, summand_cosi
 from ..assumptions import UNCORRELATED_COPY_GRADIENTS
 from ..capture import shifted
 from ..errors import DerivationError
+from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, feature_axes, layout_of, no_rule, trailing
 from ..rulelang import COPIES, DX, G, ONE_, UPDATE, X, Else, Need, Var, broadcast_pick, claim, present
@@ -81,8 +82,9 @@ class Bias(Primitive):
     @staticmethod
     def bias(graph: Graph, x: Tensor, name: str, dims: tuple[Dim, ...] | None = None, zero_init: bool = True,
              param_name: str | None = None, param_slice: tuple[Fraction, Fraction] | None = None,
-             param_dims: tuple[Dim, ...] | None = None) -> Tensor:
-        """Add a learned vector, optionally backed by a slice of shared storage."""
+             param_dims: tuple[Dim, ...] | None = None, uses: Mono = ONE) -> Tensor:
+        """Add a learned vector, optionally backed by a slice of shared storage. ``uses``: its hard uses per entry of
+        ``x`` outside the broadcast feature dims (a trace's batch x positions; `Graph._parameter_uses` adds those)."""
         expected = graph._suffix(x, dims)
         stored = expected if param_dims is None else param_dims
         if (param_dims is None) != (param_slice is None):
@@ -95,7 +97,7 @@ class Bias(Primitive):
         p = graph._param(param_name or name, stored, zero_init=zero_init, shared=param_name is not None)
         attrs = {"bias_dims": expected} if param_slice is not None else {}
         return graph._op(Bias.kind, (x,), x.dims, name, param=p, param_slice=param_slice,
-                         uses=graph._parameter_uses(x, expected, name=name), **attrs)
+                         uses=graph._parameter_uses(x, expected, name=name) + uses, **attrs)
 
     @staticmethod
     def _slice_bounds(op, stored_size: int, expected_size: int) -> tuple[int, int]:

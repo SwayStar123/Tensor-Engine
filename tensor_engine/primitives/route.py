@@ -690,6 +690,7 @@ class Route(Primitive):
 
 
 ROUTED_ATTRS = ("support_over", "support", "exposure_scale", "exposure_constant", "support_spreads")
+SELECTION_ATTRS = ROUTED_ATTRS + ("private_input",)      # all `refresh_routed_support` marks a member use with
 
 
 def _exposure(name: str, k: Mono, over: Dim, top_base: int) -> dict:
@@ -731,7 +732,7 @@ def refresh_routed_support(graph: Graph) -> None:
     groups = {op.inputs[0].dims[0] for op in graph.ops if op.kind == Route.kind}
     for op in graph.ops:
         if op.kind != Route.kind and op.attrs.get("support_over") in groups:
-            for attr in ROUTED_ATTRS + ("private_input",):
+            for attr in SELECTION_ATTRS:
                 op.attrs.pop(attr, None)
     for over in groups:
         carried = carried_selections(graph, over)
