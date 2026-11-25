@@ -896,7 +896,7 @@ class Traced:
 
         index = {node: k for k, node in enumerate(gm.graph.nodes)}
         streams = {block: index[node]
-                   for block, node in stream_inputs(gm.graph.nodes, block_of, self.stream_carried).items()}
+                   for block, node in stream_inputs(gm.graph.nodes, block_of, self.forward.probes.traced_carried).items()}
         registered = {prefix: tuple(name for name, block in isolated.get_submodule(prefix)._modules.items()
                                     if block is not None and name not in self.stack_outside[prefix])
                       for prefix in self.stacks}      # every slot, one block object in two included
@@ -1388,14 +1388,20 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     traced_targets = tuple(node.target for node in gms[0].graph.nodes)
     records = [_canonical(gm, m, inputs) for gm, m, inputs in zip(gms, models, examples)]
     exact_records = [_exact_record(gm, inputs) for gm, inputs in zip(gms, examples)]
-    carried = {}        # in the canonical graph the builder reads and the module measurements execute
+    # where a deeper build's blocks carry the stream: in its trace as `Traced.check_forward` reads a target's, and in
+    # the canonical graph the builder reads and the module measurements execute
+    traced_carried, carried = {}, {}
     for a in dict.fromkeys(found.values()):
         with _fixed_rng(3):
             inputs = example(built[a])
-        deeper, _ = canonical_graph(built[a], inputs, use_export=use_export)
+        with torch.enable_grad():
+            deeper = _symbolic_trace(built[a], inputs, use_export=use_export)
+        traced_carried |= stream_positions(deeper.graph.nodes, lambda n: node_block(n, outside))
+        _canonical(deeper, built[a], inputs)
         carried |= stream_positions(deeper.graph.nodes, lambda n: node_block(n, outside))
     probes = Probes(dict(axes), models, gms, records, exact_records, dict(layouts), dict(free or {}), dict(stacks),
-                    outside, dict(redraw.named_parameters(remove_duplicate=False)), pretrained, traced_targets, carried)
+                    outside, dict(redraw.named_parameters(remove_duplicate=False)), pretrained, traced_targets,
+                    traced_carried, carried)
     builder = probes.built(models, gms, records, exact_records)
     builder.result.build_axes = tuple(base)
     builder.result.use_export = use_export
@@ -2147,7 +2153,8 @@ class Probes:
     redraw: dict
     pretrained: object
     traced_targets: tuple        # the base build's node targets before the rewrites (`entries`' order)
-    carried: dict                # where each stack's blocks carry the stream, from a deeper build (`stream_positions`)
+    traced_carried: dict         # where a deeper build's blocks carry the stream, before the rewrites (`stream_positions`)
+    carried: dict                # the same after the rewrites
 
     @functools.cached_property
     def dtype(self) -> torch.dtype | None:

@@ -753,3 +753,40 @@ def test_the_read_log_holds_each_reading_with_its_probe_values_and_law():
     assert ("norm.eps", (1e-05, 1e-05, 1e-05), Law((1e-05, 1e-05, 1e-05), {}, {})) in eps
     assert ("leaky_relu kwargs.negative_slope", (0.1, 0.1, 0.1), Law((0.1, 0.1, 0.1), {}, {})) in slope
     assert ("inp", (16, 32, 64), Law((16, 32, 64), {"width": Fraction(1)}, {})) in eps
+
+
+class MatmulBlock(nn.Module):
+    """A residual block whose parameter matmul the trace rewrites to a linear (`parameter_matmuls_as_linear`)."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.w = nn.Parameter(torch.randn(width, width) / width ** 0.5)
+
+    def forward(self, h):
+        return h + F.relu(h @ self.w.T)
+
+
+class MatmulStack(nn.Module):
+    def __init__(self, width, depth):
+        super().__init__()
+        self.inp, self.out = nn.Linear(8, width), nn.Linear(width, 8)
+        self.blocks = nn.ModuleList(MatmulBlock(width) for _ in range(depth))
+
+    def forward(self, x):
+        h = self.inp(x)
+        for block in self.blocks:
+            h = block(h)
+        return self.out(h)
+
+
+@pytest.mark.parametrize("depth", [1, 4])
+def test_a_target_whose_blocks_the_trace_rewrites_finds_its_stream_where_the_deeper_build_carries_it(depth):
+    """A one-block target shows no carried position itself: it takes the deeper build's, read in the trace's own
+    spelling (before `parameter_matmuls_as_linear`), not the canonical graph's."""
+    traced = trace(MatmulStack, lambda _: (torch.randn(4, 8),), None, {"x": "BF"},
+                   axes={"width": (16, 32), "depth": (1, 2)})
+    derivation, rules = _rules(traced)
+    model, scale = MatmulStack(64, depth), {"width": 64, "depth": depth}
+    for step in SETUP:
+        _setup(traced, derivation, rules, model, scale, step)
+    assert traced.checked[model][1] == {"blocks": tuple(str(k) for k in range(depth))}

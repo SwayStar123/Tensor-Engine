@@ -840,7 +840,7 @@ def _projection_values(cls, name):
     passes = {}     # per measured instance (one per width; the base build's records have no gradient): its passes
     for module, grad, training, output in captured:
         passes.setdefault(module, []).append((grad, training, output))
-    # the measured instances' (not the gradient signal's copies, which never step): probe, step, after
+    # the instances that step (not the probe-only ones): probe, step, after
     return traced, values, [(next(x for grad, training, x in run if grad and not training),
                              next(x for grad, training, x in run if grad and training), run[-1][2])
                             for run in passes.values() if any(grad and training for grad, training, _ in run)]
