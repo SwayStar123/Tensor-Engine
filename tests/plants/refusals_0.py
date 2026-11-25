@@ -682,20 +682,6 @@ def _mlp():
     return traced, parameterize(derive(traced.graph), ADAM)
 
 
-class _Forgetting(dict):
-    """Recorded bases whose keys are gone after their first read: the only way past `Traced.ratios`' earlier checks to
-    its last (no scale passing them names an axis without a base)."""
-
-    def __iter__(self):
-        keys, self.read = ([] if getattr(self, "read", False) else list(super().__iter__())), True
-        return iter(keys)
-
-
-def _forgotten_ratios():
-    traced = _mlp()[0]
-    return replace(traced, bases=_Forgetting(traced.bases)).ratios(SCALE, {"width"})
-
-
 def _built_sizes(stored=None, shape=(32, 32)):
     """`Traced._built_sizes` of fc2's weight at twice its width, its traced storage replaced by ``stored``."""
     traced = _mlp()[0]
@@ -1128,9 +1114,8 @@ PLANTS = {
         (lambda: _module_tracer().trace(_Holding(_Branch(16))),
          lambda: _module_tracer().trace(_Holding(nn.GRU(4, 4, batch_first=True)))),
         lambda: _module_tracer().trace(_Holding(_linear())), raises=fx.proxy.TraceError),
-    "tensor_engine.frontend:Traced.ratios": (
-        *_guards(lambda scale: _mlp()[0].ratios(scale), (SCALE,), [({"width": -1},), ({"ghost": 1.0},), ({},)]),
-        Plant(_forgotten_ratios, lambda: _mlp()[0].ratios(SCALE), raises=ValueError)),
+    "tensor_engine.frontend:Traced.ratios": _guards(lambda scale: _mlp()[0].ratios(scale), (SCALE,),
+                                                     [({"width": -1},), ({"ghost": 1.0},), ({},)]),
     "tensor_engine.frontend:Traced._built_sizes": _guards(
         _built_sizes, (), [((7, 16),), ((4, 4, 16), (4, 4, 32))], raises=FrontendError),
     "tensor_engine.frontend:Traced.engine_model": _guards(_engine_model, (False,), [(True,)]),

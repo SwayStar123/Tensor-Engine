@@ -714,9 +714,6 @@ class Traced:
         missing = sorted(required - set(scale))
         if missing:
             raise ValueError(f"missing scaling axis {missing[0]!r}; scale needs a target for each of {sorted(required)}")
-        unavailable = sorted(required - set(self.bases))
-        if unavailable:
-            raise ValueError(f"scaling axis {unavailable[0]!r} has no base value recorded by the trace")
         return {axis: value / self.bases[axis] for axis, value in scale.items()}
 
     @staticmethod
@@ -4254,6 +4251,8 @@ class _Builder:
 
     def linear_module(self, n, x: Value, mod, path: str) -> Value:
         """`nn.Linear` over the last (feature) axis."""
+        if not x.axes:
+            raise FrontendError(f"{path}: nn.Linear on a constant (a buffer or literal) has no traced feature axis")
         if x.axes[-1].role == "pos":
             raise FrontendError(TOKEN_MIXING.format(f"{path}: nn.Linear over a position axis"))
         if [a.role for a in x.axes].count("feat") != 1 or x.axes[-1].role != "feat":

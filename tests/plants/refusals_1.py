@@ -445,6 +445,7 @@ FRONTEND = {
         _net(lambda m, x: m.e(x), lambda w: {"e": nn.Embedding(10, w, padding_idx=_by_width(0, 1)(w))}, "BT"),
         _net(lambda m, x: m.e(x), lambda w: {"e": nn.Embedding(10, w, sparse=True, scale_grad_by_freq=True)}, "BT")]),
     "linear_module": (LINEAR, [
+        _net(lambda m, x: x + m.fc(m.eye).sum(0), lambda w: {"fc": nn.Linear(4, w), "eye": torch.eye(4)}),
         _net(lambda m, x: m.fc(x.transpose(1, 2)), lambda w: {"fc": nn.Linear(5, w)}),
         _net(lambda m, x: m.fc(x.view(2, 5, 2, m.width // 2)), lambda w: {"fc": nn.Linear(w // 2, w)})]),
     "unfold_module": (_net(lambda m, x: m.unfold(x), lambda w: {"unfold": nn.Unfold(2)}, "BFHW"), [
