@@ -7,16 +7,16 @@
 collects every test file as a full run's worker does (`collection`) and flags the modules whose collection changes
 shared state (`fingerprint`). Then it runs each file as `pytest FILE -p no:xdist` in a child, with a worker's thread
 share, its own temp dir and `DISK_CACHE_ROOT`, importing the flagged modules in collection order around its own (then
-the files that wrote a repository path, and those that saw one, again one at a time). The child records from its
-start, so everything that process does belongs to that file: the functions it ran (file and qualified name,
-`sys.monitoring`; a module's import runs its `<module>`), the module names it imported or tried to (`missed`: not
-loaded; for one added later), the repository paths it opened, stat'd or `os.access`ed (content digests; a directory's
-names), asked only whether and what they are (`probed`) or listed (name digests), and the processes it started: a
-`lake` / `lean` one depends on `formal/`, a `tests.disk_cache` build on its entry's key sources (the cache's contract),
-a package's at its own import is the environment's, any other on everything. The map also holds each file's exit
-status; `map_select` reads it; a MAP named *.gz is compressed. A map whose commit is not an ancestor of HEAD within
-`MAX_BEHIND` first-parent commits selects everything: a test failing at a map's commit is always selected, so a miss
-lasts until the next recording. `tools/dep_map_store.py` keeps maps in the R2 bucket and fetches the newest (`newest`).
+the files that wrote a repository path, and those that saw one, again one at a time). The child records from its start,
+so everything that process does belongs to that file: the functions it ran (file and qualified name, `sys.monitoring`; a
+module's import runs its `<module>`), the module names it imported or tried to (`missed`: not loaded; for one added
+later), the repository paths it opened, or stat'd or `os.access`ed as files (content digests), asked only whether and
+what they are or stat'd as directories (`probed`) or listed (name digests), and the processes it started: a `lake` /
+`lean` one depends on `formal/`, a `tests.disk_cache` build on its entry's key sources (the cache's contract), a
+package's at its own import is the environment's, any other on everything. The map also holds each file's exit status;
+`map_select` reads it; a MAP named *.gz is compressed. A map whose commit is not an ancestor of HEAD within `MAX_BEHIND`
+first-parent commits selects everything: a test failing at a map's commit is always selected, so a miss lasts until the
+next recording. `tools/dep_map_store.py` keeps maps in the R2 bucket and fetches the newest (`newest`).
 
 Assumed: test files are order-independent at run time (a file's outcome in a full run equals its outcome alone after
 the flagged imports; e.g. a session fixture's value one file fills and another reads is not seen); a collection's side
@@ -50,6 +50,7 @@ import tempfile
 import time
 import types
 import warnings
+from stat import S_ISDIR
 from fractions import Fraction
 from pathlib import Path, PurePosixPath
 
@@ -71,6 +72,7 @@ EVERYTHING = frozenset({  # test-select: paths compared, not run
     "pytest.ini", ".pytest.ini", "pytest.toml", ".pytest.toml", "tox.ini", "setup.cfg", "tests/conftest.py",
     "tests/prebuild.py", "tests/prebuild_watchdog.py", "tests/child_process.py", "tests/disk_cache.py"})
 MAX_BEHIND = 20     # first-parent commits from a map's commit to HEAD beyond which `map_select` selects everything
+STAT = os.stat     # unrecorded
 MACHINERY = tuple(str(Path(module.__file__).parent) + os.sep for module in (pytest, pluggy, _pytest))
 OWN = "tools/dep_map.py"
 TEST_FILE = re.compile(r"tests/test_\w+\.py")
@@ -120,7 +122,7 @@ def environment(workers: int) -> str:
 
 def digest(path: Path, kind: str) -> str:
     """What a test saw of a path: a file's bytes and executable bit ("opened"), its kind ("probed"), a directory's
-    names ("listed"; "opened" too: a directory's stat follows them)."""
+    names ("listed", or "opened" by a reader)."""
     if not path.exists():
         return "absent"
     if kind == "probed":
@@ -244,9 +246,16 @@ class Recorder:
     def probing(self, original):
         def stat(path, *args, **kwargs):
             if self.recording and (file := self.path(path)) is not None and not self.machinery():
-                self.found["probed" if self.kind_query() else "opened"].add(file)
+                self.found["probed" if self.kind_query() or self.directory(file) else "opened"].add(file)
             return original(path, *args, **kwargs)
         return stat
+
+    def directory(self, file: str) -> bool:
+        """A directory's stat tells its kind and times only (its names are a listing's)."""
+        try:
+            return S_ISDIR(STAT(ROOT / file).st_mode)
+        except OSError:
+            return False
 
     @staticmethod
     def kind_query() -> bool:

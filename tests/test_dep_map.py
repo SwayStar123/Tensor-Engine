@@ -109,7 +109,7 @@ FILES = {
     "tests/test_findspec.py": "import importlib.util\n\n\ndef test_findspec():\n"
                               "    assert importlib.util.find_spec('pkg.maybe') is None\n",
     "tests/test_stat.py": "import os\n\n\ndef test_stat():\n"
-                          "    assert os.stat('data/sized.txt').st_size == 2\n"
+                          "    assert os.stat('data').st_mode and os.stat('data/sized.txt').st_size == 2\n"
                           "    assert os.access('data/sized.txt', os.R_OK)\n",
     "tests/test_exists.py": "import os\n\n\ndef test_exists():\n    assert os.path.exists('data/table.txt')\n",
 }
