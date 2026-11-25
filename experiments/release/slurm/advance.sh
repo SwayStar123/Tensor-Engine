@@ -31,13 +31,13 @@ if [[ -n ${SLURM_JOB_ID:-} ]]; then    # inside the follow-up nobody watches the
 fi
 source "$repo/experiments/release/slurm/env.sh"
 source "$repo/experiments/release/slurm/preflight.sh"
-# the gate table (experiments/release/gates.py): the gates this stage needs passed, its approval, no input still unbuilt
+# the gate table (experiments/release/gates.py): the gates this stage needs passed, its approval, Stage 1b's calibration,
+# no input still unbuilt
 if ! refusal=$("${release_python[@]}" -m experiments.release.gates --launch "$variant" --root "$RELEASE_ROOT" 2>&1); then
     echo "$refusal" >&2
     $dry || exit 1
     echo "dry run: the plan below would not launch" >&2
 fi
-[[ -f $RELEASE_ROOT/calibration/micro.json ]] || { echo "no $RELEASE_ROOT/calibration/micro.json: run bash experiments/release/slurm/stage1b.sh, then collect --stage 1b" >&2; exit 1; }
 log=$RELEASE_ROOT/advance/log.jsonl
 mkdir -p "$RELEASE_ROOT/advance"
 active=()

@@ -1021,19 +1021,24 @@ def test_regret_look_against_a_diverging_rival_null(look, p):
 
 
 @pytest.mark.parametrize("look", [0, len(verdicts.DRIFT_LOOKS) - 1])
-def test_regret_look_against_a_correlated_finish_null(look):
-    """The estimand conditions on c and g both finishing. Here g's finishing is correlated with the paired difference
-    (g diverges, p = 0.2, exactly when the seed's latent z is high, and d = c − g rises with z), centred so that
-    E[d | both finish] is exactly Δ: the null's edge. The pass rate stays at most the look's level."""
+@pytest.mark.parametrize(("tail", "inflation"), [("high", 1), ("low", 1.5)])
+def test_regret_look_sensitivity_to_a_finish_correlated_with_the_difference(look, tail, inflation):
+    """A sensitivity check, not the guarantee: the exact t level assumes Gaussian paired differences conditional on c
+    and g both finishing. Here g diverges (p = 0.2) exactly when the seed's latent z is in one tail and d = c − g rises
+    with z, so the conditional law is a truncated Gaussian, centred so E[d | both finish] is exactly Δ (the null's
+    edge). With the high tail truncated the pass rate stays within the look's level; with the low tail it exceeds it,
+    by at most 1.5 times (PROTOCOL "Gate 2.1, transfer regret" reports the rates)."""
     seeds, level = verdicts.DRIFT_LOOKS[look], look_level(LEVEL, look)
-    rng = np.random.default_rng(look + 7)
-    cut = stats.norm.ppf(0.8)
-    shift = -stats.norm.pdf(cut) / stats.norm.cdf(cut)    # E[z | z ≤ cut]
-    passed, draws = 0, 4000
+    rng = np.random.default_rng(look + 7 + 10 * (tail == "low"))
+    cut = stats.norm.ppf(0.8 if tail == "high" else 0.2)
+    kept = stats.norm.cdf(cut) if tail == "high" else stats.norm.sf(cut)
+    shift = (-1 if tail == "high" else 1) * stats.norm.pdf(cut) / kept    # E[z | z kept]
+    passed, draws = 0, 40000
     for _ in range(draws):
         z = rng.standard_normal(seeds)
         noise = 0.5 * rng.standard_normal(seeds)
+        out = z > cut if tail == "high" else z < cut
         carried = {seed: 2.0 for seed in range(seeds)}
-        rival = {seed: INF if z[seed] > cut else 2.0 - (1.0 + (z[seed] - shift) + noise[seed]) for seed in range(seeds)}
+        rival = {seed: INF if out[seed] else 2.0 - (1.0 + (z[seed] - shift) + noise[seed]) for seed in range(seeds)}
         passed += verdicts.regret_look([(carried, {0.5: rival}), (carried, {})], 1.0, look)["shown"]
-    assert passed / draws <= binomial_interval(level, draws)[1]
+    assert passed / draws <= binomial_interval(inflation * level, draws)[1]

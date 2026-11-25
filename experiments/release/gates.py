@@ -157,11 +157,26 @@ def _step(runs, root, variant):
     return Input("no step-conformance evidence")
 
 
+PARITY_VARIANTS = tuple(variant for variant, spec in sweep.PROTOCOL["variants"].items() if spec["parity"])
+PER_RUN = ("name", "micro_seqs", "stop_at_step", "ckpt_minutes")    # config fields a run sets apart from its recipe
+
+
+def _registered_parity(row):
+    """Whether ``row`` (a config, or a result holding its config's fields) is gate 2.2's registered run: every field of
+    `sweep.parity_config` but the `PER_RUN` ones."""
+    for recipe in map(sweep.parity_config, PARITY_VARIANTS):
+        keys = [key for key in recipe if key not in PER_RUN]
+        if json.dumps([row.get(key) for key in keys], sort_keys=True) == json.dumps([recipe[key] for key in keys],
+                                                                                   sort_keys=True):    # tuples as saved
+            return True
+    return False
+
+
 def _parity(runs, root, variant):
-    """The parity run's terminal result, its test-eval records and the reference."""
-    rows = [row for row in runs if row.get("stage") == "parity"]
+    """The registered parity run's (`_registered_parity`) terminal result, its test-eval records and the reference."""
+    rows = [row for row in runs if row.get("stage") == "parity" and _registered_parity(row)]
     if not rows or not all(analyze.terminal(row) for row in rows):
-        return Input("no finished or diverged parity run")
+        return Input("no finished or diverged run of the registered parity recipe")
     path = Path(root) / "gpt2_reference.json"
     if not path.exists():
         return Input("no gpt2_reference.json")
@@ -211,8 +226,9 @@ def _grids(runs, root, variant):
 
 
 def _compared(labels):
-    """The input of seeds 2..n + 1 of the Engine and of each target arm ``labels(variant)`` names: per architecture
-    {label: {seed: test loss}} (or the reason the arms are invalid), and the tuned grids that diverged everywhere."""
+    """The input of the confirmation seeds (`sweep.confirmation_seeds`) of the Engine and of each target arm
+    ``labels(variant)`` names, only those read: per architecture {label: {seed: test loss}} (or the reason a declared
+    arm is invalid), and the tuned grids that diverged everywhere."""
     def compared(runs, root, variant):
         designs, waiting = _designs(runs)
         if waiting:
@@ -221,19 +237,20 @@ def _compared(labels):
         for arch, design in designs.items():
             if not isinstance(design, dict):
                 continue
+            declared = ["engine", *labels(variant)]
             try:
-                arms = analyze.target_losses(runs, arch, variant)
-            except ValueError as error:    # a seed with two runs: the verdict fails it
+                arms = analyze.target_losses(runs, arch, variant, declared)
+            except ValueError as error:    # a declared arm's seed with two runs: the verdict fails it
                 found[arch] = str(error)
                 continue
-            seeds, lost = {}, []
-            for label in ["engine", *labels(variant)]:
-                seeds[label] = analyze.compared_seeds(arms.get(label, {}), design["seeds"])
+            seeds, lost, compared = {}, [], sweep.confirmation_seeds(design["seeds"])
+            for label in declared:
+                seeds[label] = analyze.compared_seeds(arms[label], compared)
                 if seeds[label] is None:
                     if label in analyze.TARGET_GRIDS and analyze.tuned_best(runs, arch, label, variant) == []:
                         lost.append(label)    # every registered seed-1 point diverged: no baseline
                     else:
-                        missing = missing or f"{arch} {label}: seeds 2..{design['seeds'] + 1} not all reported"
+                        missing = missing or f"{arch} {label}: seeds {compared[0]}..{compared[-1]} not all reported"
             found[arch] = (seeds, lost)
         return Input(missing, found)
     return compared
@@ -326,9 +343,10 @@ def _decide22(found, variant):
         return [Component("parity", "FAIL", f"{len(rows)} parity runs")]
     if not tests[0]:
         return [Component("parity", "FAIL", "the parity log has no test eval record")]
-    if tests[0][-1]["tokens"] != reference["tokens"]:
-        return [Component("parity", "FAIL", f"parity evaluated {tests[0][-1]['tokens']} test tokens, the reference "
-                                            f"{reference['tokens']}")]
+    if tests[0][-1]["tokens"] != reference["tokens"] or tests[0][-1].get("data") != reference.get("data"):
+        return [Component("parity", "FAIL", f"parity evaluated {tests[0][-1]['tokens']} test tokens of split "
+                                            f"{tests[0][-1].get('data')}, the reference {reference['tokens']} of "
+                                            f"{reference.get('data')}")]
     loss = analyze.measured_loss(rows[0], "test_loss")
     return [Component("parity", "PASS" if loss < reference["test_loss"] else "FAIL",
                       f"test loss {loss:.4g} vs the reference {reference['test_loss']:.4g}")]
@@ -350,9 +368,9 @@ def _paired(found, key, comparisons, failure):
             components.append(Component(f"{arch} target", "FAIL", compared))
             continue
         seeds, lost = compared
-        count = design["seeds"]
+        confirmation = sweep.confirmation_seeds(design["seeds"])
         for name, label in comparisons:
-            title = f"{arch} Engine vs {name}, seeds 2..{count + 1}"
+            title = f"{arch} Engine vs {name}, seeds {confirmation[0]}..{confirmation[-1]}"
             if label in lost:
                 components.append(Component(title, "FAIL", "every registered seed-1 point diverged: no baseline"))
                 continue
@@ -402,6 +420,9 @@ def verdicts_of(variant, runs, root):
 
 # ---- landscapes: gate 2.5's input ----
 
+LANDSCAPES = ("W", "L", "D", "P")    # curves with a registered grid, an extension and seeds 1..3 at best ± 1
+
+
 class Curve(NamedTuple):
     """A curve gate 2.5 requires."""
     label: str
@@ -411,6 +432,7 @@ class Curve(NamedTuple):
     kind: str           # "W" / "L" / "P" / "D" (best ± 1 at seeds 1..3), "T" (a target-like grid), "X" (a role scan)
     arch: str
     arm: str
+    compared: Any = None    # a "T" curve's compared seeds at its best, from the seed count
 
 
 def _required(runs, variant):
@@ -448,52 +470,68 @@ def _required(runs, variant):
         for label in analyze.tuned_grids(variant):
             arm = sweep.TARGET_GRID_ARMS[label]
             curves.append(Curve(f"T {arch} {label}", rows_of("T", arch, arm, transfer_source=("", "")), lr,
-                           grid(lambda arch=arch, label=label: sweep.target_grid(runs, arch, label, variant)), "T", arch, arm))
-        for role in TUNED_ROLES:
-            curves.append(Curve(f"X {arch} {role} scan", rows_of("X", arch, "engine", scan_role=(role, "")),
-                           lambda row, role=role: math.log2(row["role_lr"][role]), list(sweep.ROLE_OCTAVES), "X", arch, "engine"))
+                           grid(lambda arch=arch, label=label: sweep.target_grid(runs, arch, label, variant)), "T", arch, arm,
+                           sweep.confirmation_seeds))
+        fixed = grid(lambda arch=arch: sweep.fitted_role_lrs(runs, arch))
+        for index, role in enumerate(TUNED_ROLES):
+            if isinstance(fixed, str) or index > len(fixed):    # P's lr or an earlier role's multiplier not known yet
+                curves.append(Curve(f"X {arch} {role} scan", None, None, fixed if isinstance(fixed, str) else
+                                    f"the {TUNED_ROLES[len(fixed)]} scan is incomplete", "X", arch, "engine"))
+                continue
+            match = sweep.role_scan(arch, role, sweep.proxy_lr(runs, arch), dict(list(fixed.items())[:index]))
+            curves.append(Curve(f"X {arch} {role} scan", match, lambda row, role=role: math.log2(row["role_lr"][role]),
+                                list(sweep.ROLE_OCTAVES), "X", arch, "engine"))
     curves.append(Curve("X deepseek llama-retuned", rows_of("X", "deepseek", "engine", transfer_source=("llama-retuned", "")),
-                   lr, grid(lambda: sweep.half_grid(sweep.proxy_lr(runs, "llama"), sweep.XTRANSFER_POINTS)), "T", "deepseek", "engine"))
+                   lr, grid(lambda: sweep.half_grid(sweep.proxy_lr(runs, "llama"), sweep.XTRANSFER_POINTS)), "T", "deepseek",
+                   "engine", sweep.exploratory_seeds))
     return curves
 
 
 def landscapes(runs, variant):
     """Gate 2.5's input as (missing reason or None, stable), on terminal runs (`analyze.terminal`) at registered
-    coordinates only: every required curve (`_required`, by identity: the β control is not the Engine's curve) holds a
-    terminal seed-1 run at each registered point, its extension included where seed 1's best is a grid edge, and is
-    complete around its seed-1 best (W / L / D / P: seeds 1..3 at best ± 1; T and the retuned transfer: the compared
-    seeds 2..n + 1 at the best); the single-lr exploratory curves hold their seeds. Stable: every required curve's seed-1 best is
-    interior with finite neighbours, and its seed-averaged curve has a finite interior minimum."""
+    coordinates only: every required curve (`_required`, by identity: the β control is not the Engine's curve, a role
+    scan's earlier roles at their fits) holds a terminal seed-1 run at each registered point, its extension included
+    where seed 1's best is a grid edge (derived once the grid is complete), and is complete around its seed-1 best
+    where its phases run seeds (W / L / D / P: seeds 1..3 at best ± 1, gate 2.1's arms within seed 1's finite block;
+    T and the retuned transfer: their compared seeds at the best); the single-lr exploratory curves hold their seeds.
+    Stable: every required curve's seed-1 best is interior with finite neighbours, and its seed-averaged curve has a
+    finite interior minimum."""
     terminal = [row for row in runs if analyze.terminal(row)]
     try:
         counts = {arch: analyze.arch_seed_count(terminal, arch) for arch in ARCHS}
     except ValueError as error:    # Pending or undetermined: the seeded curves cannot be complete
         return f"the paired seed counts: {error}", True
     stable = True
-    for label, match, coordinate, grid, kind, arch, arm in _required(terminal, variant):
+    for label, match, coordinate, grid, kind, arch, arm, compared in _required(terminal, variant):
         if isinstance(grid, str):
             return f"{label}: {grid}", stable
         rows = [row for row in terminal if match(row)]
         first = [row for row in rows if row["seed"] == 1]
-        if kind in ("W", "L", "D", "P"):
-            grid = [*grid, *sweep.extension_lrs(kind, arch, arm, first)]
         if not set(grid) <= {coordinate(row) for row in first}:
             return f"{label}: a registered seed-1 point has no terminal run", stable
-        by_point, seeds = defaultdict(list), defaultdict(set)
+        if kind in LANDSCAPES:    # the grid complete: its extension, if any, is registered too
+            grid = sweep.registered_lrs(kind, arch, arm, first)
+            if not set(grid) <= {coordinate(row) for row in first}:
+                return f"{label}: its extension has no terminal seed-1 run", stable
+        by_point, seeds, losses = defaultdict(list), defaultdict(set), {}
         for row in rows:
             if coordinate(row) in grid:
                 by_point[coordinate(row)].append(analyze.measured_loss(row))
                 seeds[row["seed"]].add(coordinate(row))
+                if row["seed"] == 1:
+                    losses[coordinate(row)] = analyze.measured_loss(row)
         xs = sorted(by_point)
         try:
-            best = xs.index(analyze.best_lr([row for row in first if coordinate(row) in grid], coordinate))
+            best = analyze.finite_min([losses[x] for x in xs], label)
         except ValueError:    # every seed-1 run diverged: no finite minimum
             stable = False
             continue
-        if kind in ("W", "L", "D", "P"):    # the seeds phase: seeds 1..3 at best ± 1
+        if kind in LANDSCAPES:    # the seeds phase: seeds 1..3 at best ± 1 (gate 2.1's arms: within seed 1's finite block)
             needed, around = sweep.PROTOCOL["seeds"], set(xs[max(0, best - 1): best + 2])
-        elif kind == "T":    # a target-seeds-like phase: the compared seeds 2..n + 1 at the best
-            needed, around = range(2, counts[arch] + 2), {xs[best]}
+            if kind == "W" and arm in sweep.W_COMPARED_ARMS:
+                around &= set(sweep.finite_block(xs, [losses[x] for x in xs]))
+        elif kind == "T":    # a target-seeds-like phase: the compared seeds at the best
+            needed, around = compared(counts[arch]), {xs[best]}
         else:    # a role scan: seed 1 only
             needed, around = (), set()
         if not all(seeds[seed] >= around for seed in needed):
@@ -502,7 +540,7 @@ def landscapes(runs, variant):
         stable &= best not in (0, len(xs) - 1)
         stable &= all(math.isfinite(ys[index]) for index in range(max(0, best - 1), min(len(ys), best + 2)))
         stable &= analyze.interior_minimum(ys) is not None
-    compared = range(2, counts["deepseek"] + 2)
+    compared = sweep.exploratory_seeds(counts["deepseek"])
     for arch, source, needed in (("llama", "own", sweep.PROTOCOL["seeds"]), ("deepseek", "own", compared),
                                  ("deepseek", "llama-zero", compared)):
         seeds = {row["seed"] for row in terminal if row.get("stage") == "X" and row.get("arch") == arch
@@ -532,7 +570,7 @@ def _stage_verdicts(root, stage):
 
 def launch(variant, root):
     """Why ``variant``'s stage cannot launch, or None: a required gate not passed (an accepted FLAG counts), the
-    approval file absent, or a gate it decides with an input not built."""
+    approval file or Stage 1b's micro-batch calibration absent, or a gate it decides with an input not built."""
     stage, root = STAGES[variant], Path(root)
     if stage.requires:
         source = STAGES[stage.after].collect
@@ -556,6 +594,9 @@ def launch(variant, root):
             return f"Stage {stage.collect} requires every Stage {source} gate to PASS, not {unpassed}{hint}"
     if stage.approval and not (root / stage.approval).exists():
         return f"Stage {stage.collect} requires explicit approval: touch {root / stage.approval}"
+    calibration = sweep.calibration(root)[0]
+    if not calibration.exists():
+        return f"no {calibration}: run bash experiments/release/slurm/stage1b.sh, then collect --stage 1b"
     pending = [f"gate {number}: {GATES[number].pending}" for number in stage.decides if GATES[number].pending]
     return f"no launch: {'; '.join(pending)}" if pending else None
 
@@ -575,15 +616,49 @@ def seed_acceptance(root, variant):
             f"accept them with: {accept}, then rerun {STAGES[variant].script} --retry")
 
 
+REGISTERED_PHASES = {"T": ("target", "target-seeds"), "XT": ("xtarget",)}    # the phases a T / XT run must come from
+
+
+def _identity(config):
+    return analyze.ExperimentIdentity.from_row({"config": config}), config["seed"], config["log2_lr"]
+
+
+def _unregistered(config, root, variant):
+    """Why ``config`` is no run ``variant`` registers now, or None: Stage 1b's micro-batch for its shape; a T / XT run
+    one `sweep.generate` writes in its `REGISTERED_PHASES` (the seed counts, P's and W's optima, XT's qualification);
+    an X run at its phases' seeds."""
+    if config["stage"] in sweep.CALIBRATED_STAGES:
+        path, calibration = sweep.calibration(root)
+        if (calibration or {}).get(sweep.shape_key(config)) != config["micro_seqs"]:
+            return f"{config['name']}: micro_seqs {config['micro_seqs']} is not {path}'s for its shape"
+    if config["stage"] in REGISTERED_PHASES:
+        identity, reasons = _identity(config), []
+        for phase in REGISTERED_PHASES[config["stage"]]:
+            try:
+                if identity in map(_identity, sweep.generate(variant, config["stage"], phase, Path(root) / "runs")):
+                    return None
+            except ValueError as error:    # not derivable yet (or XT not qualified)
+                reasons.append(f"{phase}: {error}")
+        return f"{config['name']} is no registered {config['stage']} run{''.join(f'; {r}' for r in reasons)}"
+    if config["stage"] == "X":
+        seeds = (sweep.PROTOCOL["seeds"] if config["arch"] == "llama" else
+                 (1, *sweep.exploratory_seeds(sweep.seed_counts(variant, Path(root) / "runs")["deepseek"])))
+        if config["seed"] not in seeds:
+            return f"{config['name']}: seed {config['seed']} is none of the exploratory arm's seeds {list(seeds)}"
+    return None
+
+
 def authorize(config, root):
     """Why the run ``config`` (the very config to be executed) may not be listed or trained, or None. Run before any
     side effect. A `GATED_STAGES` run needs a variant it belongs to (`sweep.in_variant`; the parity run: those that
-    run it; P, D and X runs are shared) that may launch (`launch`), and a `SEEDED_STAGES` run the seed counts'
-    approval."""
+    run it; P, D and X runs are shared) that may launch (`launch`), the seed counts' approval for a `SEEDED_STAGES`
+    run, and to be a run that variant registers (`_unregistered`)."""
     if config["stage"] not in GATED_STAGES:
         return None
     if config["stage"] == "parity":
-        variants = [variant for variant in STAGES if sweep.PROTOCOL["variants"][variant]["parity"]]
+        variants = [variant for variant in STAGES if variant in PARITY_VARIANTS]
+        if not _registered_parity(config):
+            return f"{config['name']} is not the registered parity recipe (sweep.parity_config)"
     else:
         variants = [variant for variant in STAGES if sweep.in_variant(variant, config)]
     reasons = []
@@ -594,6 +669,7 @@ def authorize(config, root):
                 reason = seed_acceptance(root, variant)
             except ValueError as error:    # no seed counts yet
                 reason = f"target: {error}"
+        reason = reason or _unregistered(config, root, variant)
         if reason is None:
             return None
         reasons.append(reason)

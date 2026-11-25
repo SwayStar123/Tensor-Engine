@@ -277,7 +277,7 @@ def test_xtransfer_seeds_run_at_the_retuned_best_and_none_after_a_fully_diverged
 
 def test_xtarget_is_one_run_of_the_qualifying_transfer(tmp_path):
     (run,) = _xtarget(tmp_path, _transfer_rows(DELTA / 4))
-    assert (run["stage"], run["transfer_source"], run["log2_lr"], run["seed"], run["role_lr"]) == ("XT", "llama-zero", -8.0, 1, {"in": 2.0})
+    assert (run["stage"], run["transfer_source"], run["log2_lr"], run["seed"], run["role_lr"]) == ("XT", "llama-zero", -8.0, *sweep.confirmation_seeds(1), {"in": 2.0})
     w, d = sweep._shape("T", "deepseek", "small")[0]
     engine = sweep.base_config("small", "T", "deepseek", "engine", w, d, -8.0, 1)
     assert {key: run[key] for key in ("width", "depth", "batch_seqs", "tokens", "reference")} == {
@@ -316,12 +316,12 @@ def test_target_sp_followup_adds_the_best_point_seeds_up_to_the_derived_count(tm
     for arch, count in counts.items():
         runs = [c for c in grid if c["arch"] == arch]
         assert sorted(c["seed"] for c in runs if c["arm"] == "engine" and not c["engine_hold_betas"] and not c["transfer_source"]) == (
-            [1] * sweep.TARGET_GRID_POINTS + list(range(2, count + 2)))    # the retuned Engine's seed-1 grid
-        assert sorted(c["seed"] for c in runs if c["engine_hold_betas"]) == list(range(2, count + 2))    # paired with the engine's, seed 1 only chooses
+            [1] * sweep.TARGET_GRID_POINTS + list(sweep.confirmation_seeds(count)))    # the retuned Engine's seed-1 grid
+        assert sorted(c["seed"] for c in runs if c["engine_hold_betas"]) == list(sweep.confirmation_seeds(count))    # paired with the engine's, seed 1 only chooses
     _finish(tmp_path, grid)
     followup = sweep.generate("small", "T", "target-seeds", tmp_path / "runs")
     assert sorted((row["arch"], row["seed"]) for row in followup) == sorted(
-        (arch, seed) for arch, count in counts.items() for seed in range(2, count + 2)
+        (arch, seed) for arch, count in counts.items() for seed in sweep.confirmation_seeds(count)
     )
     for row in followup:
         source = [config for config in grid if config["arch"] == row["arch"] and config["arm"] == "sp" and config["seed"] == 1 and not config.get("transfer_source")]
@@ -335,7 +335,7 @@ def test_target_sp_followup_adds_the_best_point_seeds_up_to_the_derived_count(tm
         write_run(tmp_path, config, finished=True, val_loss=(config["log2_lr"] - best) ** 2, test_loss=1.0)
     retuned = [row for row in sweep.generate("small", "T", "target-seeds", tmp_path / "runs") if row["arm"] == "engine"]
     assert sorted((row["arch"], row["log2_lr"], row["seed"]) for row in retuned) == [
-        ("llama", best, seed) for seed in range(2, counts["llama"] + 2)]
+        ("llama", best, seed) for seed in sweep.confirmation_seeds(counts["llama"])]
 
 
 def test_the_target_phase_waits_for_the_users_acceptance_of_the_derived_seed_counts(tmp_path, monkeypatch):
@@ -361,7 +361,7 @@ def test_the_target_phase_waits_for_the_users_acceptance_of_the_derived_seed_cou
     assert (state, due.key) == ("submit", "target")
     assert sorted(c["seed"] for c in advance.expected(due, "small", tmp_path) if c["arch"] == "llama" and c["arm"] == "engine"
                   and not c["engine_hold_betas"] and not c["transfer_source"]) == (
-        [1] * sweep.TARGET_GRID_POINTS + list(range(2, counts["llama"] + 2)))
+        [1] * sweep.TARGET_GRID_POINTS + list(sweep.confirmation_seeds(counts["llama"])))
 
 
 @pytest.mark.parametrize("variant", ["small", "medium"])

@@ -238,13 +238,13 @@ def _arm21(runs, arch, arm):
 
 CRITERIA = {    # each Stage 2 gate's title and criterion; its inputs and prerequisites are `gates.GATES`
     "2.1": ("width transfer",
-            "both parts: the Engine's finite-loss regret of carrying the proxy width's seed-1 lr below Δ at every wider "
+            "both parts: the Engine's jointly finished mean regret of carrying the proxy width's seed-1 lr below Δ at every wider "
             "W width with no carried divergence (paired t against each rival of seed 1's block, intersection-union, "
-            f"one-sided 0.05; seeds 2..n + 1 at the registered looks n = {verdicts.DRIFT_LOOKS}, look k spending "
+            f"one-sided 0.05; W seeds 2..n + 1 at the registered looks n = {verdicts.DRIFT_LOOKS}, look k spending "
             "2^-(k+1)), and step conformance; the slopes reported, not tested (PROTOCOL 2.1)"),
-    "2.2": ("parity", "parity test loss below GPT-2 reference"),
+    "2.2": ("parity", "the registered parity run's test loss below GPT-2 reference's on the same test windows"),
     "2.3": ("transfer", "Engine not worse than tuned SP nor, in small and medium, the retuned Engine by Δ (paired "
-            "one-sided t, seeds 2..n + 1; level 0.05 given Δ, ≤ 0.10 with Δ's bound); Δ and n per architecture from P"),
+            "one-sided t, the n confirmation seeds, disjoint from P's; level 0.05 given Δ, ≤ 0.10 with Δ's bound); Δ and n per architecture from P"),
     "2.4": ("beta control", "the β control better than the Engine (Engine not non-inferior to it by Δ) is flagged to "
             "the user before MEDIUM"),
     "2.5": ("stability", "every registered curve at its registered points: finite neighbour seeds, interior minima"),

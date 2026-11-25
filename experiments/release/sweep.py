@@ -128,11 +128,9 @@ def array_throttles(jobs):
     return throttles
 
 
-def _calibration():
-    root = Path(
-        os.environ.get("RELEASE_ROOT", Path(__file__).parents[2] / "results/release")
-    )
-    path = root / "calibration" / "micro.json"
+def calibration(root):
+    """(Stage 1b's micro-batch calibration file under the release ``root``, its {shape: micro_seqs} or None)."""
+    path = Path(root) / "calibration" / "micro.json"
     return path, json.loads(path.read_text()) if path.exists() else None
 
 
@@ -142,6 +140,20 @@ TARGET_GRID_ARMS = {"tuned sp": "sp", "retuned engine": "engine"}    # the arm e
 TARGET_GRID_POINTS = 5    # tuned SP's and the retuned Engine's target grids; gate 2.3 waits for every seed-1 point
 RETUNED_VARIANTS = ("small", "medium")    # the variants whose target runs the retuned Engine (owner, 2026-11-24)
 TARGET_TRANSFER_ARMS = ("sp", "mup")    # the arms that train once at the proxy's lr (seed 1)
+
+
+P_SEEDS = range(1, 2 + verdicts.LOOKS[-1])    # every seed P can run: seed 1's grid, seeds 2 and 3, the κ looks'
+
+
+def confirmation_seeds(count):
+    """T's and XT's ``count`` confirmation seeds, disjoint from `P_SEEDS`: n, chosen from P's runs, is a fixed design for
+    them."""
+    return range(P_SEEDS.stop, P_SEEDS.stop + count)
+
+
+def exploratory_seeds(count):
+    """The exploratory arm's ``count`` compared seeds at P's shape (seed 1 chose its points)."""
+    return range(2, count + 2)
 
 
 def kappa_seeds(look):
@@ -163,7 +175,7 @@ def w_look_seeds(walks, rows, arch, arm):
 
 
 def target_runs(count, variant):
-    """The ``variant``'s T runs at ``count`` compared seeds (2..count + 1; phases target and target-seeds): tuned SP's
+    """The ``variant``'s T runs at ``count`` compared seeds (`confirmation_seeds`; phases target and target-seeds): tuned SP's
     grid and its seeds at the best point, in `RETUNED_VARIANTS` the retuned Engine's too (its seeds counted as if its
     best left P's lr), the Engine and its β control at every seed, one transfer per arm."""
     grids = 2 if variant in RETUNED_VARIANTS else 1
@@ -174,13 +186,32 @@ def half_grid(center: float, points: int) -> list[float]:
     return [center + 0.5 * (i - points // 2) for i in range(points)]
 
 
+def stage_grid(stage, arch, arm):
+    """A W / L / D / P curve's registered seed-1 grid."""
+    return half_grid(PROTOCOL["centres"][arch][arm], PROTOCOL["grid_points"][stage])
+
+
 def extension_lrs(stage, arch, arm, curve):
-    """The lrs of the one extension of a seed-1 ``curve``: two beyond the grid edge its grid-only best point sits on."""
-    grid = half_grid(PROTOCOL["centres"][arch][arm], PROTOCOL["grid_points"][stage])
+    """The lrs of the one extension of a seed-1 ``curve``: two beyond the grid edge its grid-only best point sits on;
+    ValueError when every grid point diverged. Read only once the grid is complete."""
+    grid = stage_grid(stage, arch, arm)
     optimum = analyze.best_lr([r for r in curve if r["log2_lr"] in grid])
     if optimum == grid[0]:
         return [grid[0] - 1, grid[0] - 0.5]
     return [grid[-1] + 0.5, grid[-1] + 1] if optimum == grid[-1] else []
+
+
+def registered_lrs(stage, arch, arm, curve):
+    """A W / L / D / P curve's registered lrs: its grid, plus the extension once seed 1's grid is complete in ``curve``
+    and not all diverged."""
+    grid = stage_grid(stage, arch, arm)
+    first = [r for r in curve if r["seed"] == 1 and analyze.terminal(r)]
+    if not set(grid) <= {r["log2_lr"] for r in first}:
+        return grid
+    try:
+        return [*grid, *extension_lrs(stage, arch, arm, first)]
+    except ValueError:    # every grid point diverged: no extension
+        return grid
 
 
 def finite_block(lrs, losses):
@@ -430,15 +461,14 @@ def target_grid(rows, arch, label, variant):
 
 
 def target_sp_center(rows, arch, target_params):
-    """The W SP optima's linear fit of log2 lr* vs log2 non-embedding params, at ``target_params``."""
+    """The W SP optima's linear fit of log2 lr* vs log2 non-embedding params, at ``target_params``, on each width's
+    registered points (grid and extension) only."""
     grouped = {}
     for r in rows:
-        if (
-            r.get("stage") == "W"
-            and r.get("arch") == arch
-            and r.get("arm") == "sp"
-        ):
+        if r.get("stage") == "W" and r.get("arch") == arch and r.get("arm") == "sp":
             grouped.setdefault(r["width"], []).append(r)
+    grouped = {width: [r for r in values if r["log2_lr"] in registered_lrs("W", arch, "sp", values)]
+               for width, values in grouped.items()}
     points = []
     for width, values in grouped.items():
         by_lr = {}
@@ -463,25 +493,30 @@ def target_sp_center(rows, arch, target_params):
     return round(2 * (slope * math.log2(target_params) + intercept)) / 2
 
 
+def role_scan(arch, role, lr, fixed):
+    """The predicate of a registered point of ``arch``'s scan of ``role``: seed 1 at P's lr ``lr``, the earlier roles at
+    their fitted multipliers ``fixed`` and no other, ``role`` at one of `ROLE_OCTAVES`."""
+    multipliers = {2.0**octave for octave in ROLE_OCTAVES}
+
+    def match(row):
+        scanned = row.get("role_lr", {})
+        return (row.get("stage") == "X" and row.get("arch") == arch and row.get("arm") == "engine"
+                and row.get("scan_role") == role and row["seed"] == 1 and row["log2_lr"] == lr
+                and scanned.get(role) in multipliers and scanned == {**fixed, role: scanned[role]})
+    return match
+
+
 def fitted_role_lrs(rows, arch):
-    role_lrs = {}
+    """Each role's fitted multiplier, in `TUNED_ROLES` order, up to the first scan without a terminal run at every
+    registered point (`role_scan`)."""
+    role_lrs, lr = {}, proxy_lr(rows, arch)
     for role in TUNED_ROLES:
-        candidates = [
-            row
-            for row in rows
-            if row.get("stage") == "X"
-            and row.get("arch") == arch
-            and row.get("scan_role") == role
-            and all(
-                row.get("role_lr", {}).get(done) == role_lrs[done] for done in role_lrs
-            )
-        ]
-        if not candidates:
-            break
+        candidates = [row for row in rows if role_scan(arch, role, lr, role_lrs)(row) and analyze.terminal(row)]
         by_multiplier = {}
         for row in candidates:
-            multiplier = row["role_lr"][role]
-            by_multiplier.setdefault(multiplier, []).append(analyze.measured_loss(row))
+            by_multiplier.setdefault(row["role_lr"][role], []).append(analyze.measured_loss(row))
+        if len(by_multiplier) < len(ROLE_OCTAVES):
+            break
         xs = sorted(math.log2(value) for value in by_multiplier)
         ys = [sum(by_multiplier[2**x]) / len(by_multiplier[2**x]) for x in xs]
         best = xs[analyze.finite_min(ys, f"{arch} {role} role scan")]
@@ -510,13 +545,14 @@ def qualifying_transfers(rows):
     design = analyze.arch_design(rows, "deepseek")
     delta, count = design["delta"], design["seeds"]
     runs = [row for row in rows if row.get("stage") == "X" and row.get("arch") == "deepseek"]
-    own = analyze.compared_seeds(analyze.seed_losses([row for row in runs if row.get("transfer_source") == "own"]), count)
+    own = analyze.compared_seeds(analyze.seed_losses([row for row in runs if row.get("transfer_source") == "own"]),
+                                 exploratory_seeds(count))
     if own is None:
         return []
     qualifying = []
     for source in ("llama-zero", "llama-retuned"):
         point = analyze.transfer_point([row for row in runs if row.get("transfer_source") == source], source)
-        losses = analyze.compared_seeds(analyze.seed_losses(point), count)
+        losses = analyze.compared_seeds(analyze.seed_losses(point), exploratory_seeds(count))
         if losses is not None and verdicts.non_inferior(losses, own, delta):
             qualifying.append(point)
     return qualifying
@@ -637,6 +673,10 @@ def compute_table():
     return "\n".join(lines)
 
 
+PHASES = ("tiny", "gpuresume", "grid", "extend", "seeds", "w-seeds", "kappa-seeds", "target", "target-seeds", "parity",
+          "requeue", "smoke", "bench", "xroles", "xfinal", "xtransfer", "xtransfer-seeds", "xtarget")    # `generate`'s
+
+
 def generate(variant, stage, phase, results):
     arms = stage_arms(stage)
     rows = [row for row in _results(results) if in_variant(variant, row)]
@@ -729,7 +769,12 @@ def generate(variant, stage, phase, results):
                 and r.get("stage") == stage
                 and r.get("seed") == 1
             ]
+            registered = registered_lrs(stage, key[0], key[1], curve)
+            curve = [r for r in curve if r["log2_lr"] in registered]    # off-grid rows are no part of a curve
             if phase == "extend":    # decided by the grid alone: at most one extension, whatever it finds
+                grid = stage_grid(stage, key[0], key[1])
+                if not set(grid) <= {r["log2_lr"] for r in curve if analyze.terminal(r)}:
+                    raise ValueError(f"{stage} {key[:4]}: seed 1's grid is incomplete")
                 chosen = extension_lrs(stage, key[0], key[1], curve)
                 run_seeds = [1]
             elif stage == "W" and key[1] in W_COMPARED_ARMS:    # gate 2.1's compared seeds: seed 1's finite grid
@@ -764,7 +809,7 @@ def generate(variant, stage, phase, results):
             for label in analyze.tuned_grids(variant):
                 for lr in target_grid(rows, arch, label, variant):
                     configs.append(base_config(variant, "T", arch, TARGET_GRID_ARMS[label], w, d, lr, 1))
-            for seed in range(2, count + 2):
+            for seed in confirmation_seeds(count):
                 configs.append(
                     base_config(variant, "T", arch, "engine", w, d, engine_lr, seed)
                 )
@@ -788,7 +833,7 @@ def generate(variant, stage, phase, results):
             if best["tuned sp"] is None:
                 raise ValueError(f"every run diverged: {arch} target SP grid")
             w, d = _shape("T", arch, variant)[0]
-            for seed in range(2, analyze.arch_seed_count(rows, arch) + 2):
+            for seed in confirmation_seeds(analyze.arch_seed_count(rows, arch)):
                 configs.append(base_config(variant, "T", arch, "sp", w, d, best["tuned sp"], seed))
                 if best.get("retuned engine") not in (None, proxy_lr(rows, arch)):    # else the Engine's own seeds
                     configs.append(base_config(variant, "T", arch, "engine", w, d, best["retuned engine"], seed))
@@ -898,7 +943,7 @@ def generate(variant, stage, phase, results):
     elif phase == "xfinal":
         for arch in ("llama", "deepseek"):
             w, d = PROTOCOL["proxy"][arch]
-            seeds = range(2, analyze.arch_seed_count(rows, "deepseek") + 2) if arch == "deepseek" else PROTOCOL["seeds"]
+            seeds = exploratory_seeds(analyze.arch_seed_count(rows, "deepseek")) if arch == "deepseek" else PROTOCOL["seeds"]
             for seed in seeds:
                 c = base_config(
                     variant,
@@ -924,7 +969,7 @@ def generate(variant, stage, phase, results):
             ("llama-retuned", half_grid(center, XTRANSFER_POINTS)),
         ):
             for lr in lrs:
-                for seed in range(2, count + 2) if source == "llama-zero" else (1,):
+                for seed in exploratory_seeds(count) if source == "llama-zero" else (1,):
                     c = base_config(
                         variant, "X", "deepseek", "engine", w, d, lr, seed
                     )
@@ -949,7 +994,7 @@ def generate(variant, stage, phase, results):
         point = analyze.best_point(candidates)
         if not point:    # the source does not qualify, as in xtarget
             print("xtransfer-seeds: no runs, the retuned grid diverged at every point", file=sys.stderr)
-        for seed in range(2, count + 2) if point else ():
+        for seed in exploratory_seeds(count) if point else ():
             c = base_config(
                 variant, "X", "deepseek", "engine", w, d, point[0]["log2_lr"], seed
             )
@@ -964,21 +1009,22 @@ def generate(variant, stage, phase, results):
             raise ValueError("no transfer is within Δ of DeepSeek's own constants: xtarget is not due")
         chosen = min(qualifying, key=compared_val_mean)[0]    # val selects
         w, d = _shape("T", "deepseek", variant)[0]
-        c = base_config(variant, "XT", "deepseek", "engine", w, d, chosen["log2_lr"], 1)
+        (seed,) = confirmation_seeds(1)
+        c = base_config(variant, "XT", "deepseek", "engine", w, d, chosen["log2_lr"], seed)
         c.update(transfer_source=chosen["transfer_source"], role_lr=chosen["role_lr"])
         configs.append(c)
     else:
         raise ValueError(f"unsupported phase {phase}")
-    calibration_path, calibration = _calibration()
+    calibration_path, shapes = calibration(Path(results).parent)    # the release root whose runs ``results`` holds
     for c in configs:
-        if calibration is not None and c["stage"] in CALIBRATED_STAGES:
+        if shapes is not None and c["stage"] in CALIBRATED_STAGES:
             key = shape_key(c)
-            if key not in calibration:
+            if key not in shapes:
                 raise ValueError(
                     f"{calibration_path} lacks shape {key} required by {c['stage']} "
                     f"{c['arch']} d{c['width']} L{c['depth']}"
                 )
-            c["micro_seqs"] = calibration[key]
+            c["micro_seqs"] = shapes[key]
         c.setdefault("stop_at_step", None)
         c.setdefault("role_lr", {})
         if not c["name"]:
@@ -998,29 +1044,7 @@ def main(argv=None):
     p.add_argument("--compute-table", action="store_true", help="print PROTOCOL.md's Compute table and exit")
     p.add_argument("--variant", choices=PROTOCOL["variants"])
     p.add_argument("--stage", nargs="+")
-    p.add_argument(
-        "--phase",
-        choices=(
-            "grid",
-            "seeds",
-            "kappa-seeds",
-            "extend",
-            "target",
-            "target-seeds",
-            "smoke",
-            "bench",
-            "parity",
-            "tiny",
-            "gpuresume",
-            "requeue",
-            "xroles",
-            "xfinal",
-            "xtransfer",
-            "xtransfer-seeds",
-            "xtarget",
-        ),
-    )
-    p.add_argument("--results")
+    p.add_argument("--phase", choices=PHASES)
     a = p.parse_args(argv)
     if a.compute_table:
         print(compute_table())
@@ -1032,13 +1056,13 @@ def main(argv=None):
         os.environ.get("RELEASE_ROOT", Path(__file__).parents[2] / "results/release")
     ).resolve()
     from . import gates    # the gate table imports this module
-    calibration_path, calibration = _calibration()
+    calibration_path, shapes = calibration(root)
     for stage in a.stage:
-        configs = generate(a.variant, stage, a.phase, a.results or root / "runs")
+        configs = generate(a.variant, stage, a.phase, root / "runs")
         if refusal := next(filter(None, (gates.authorize(c, root) for c in configs)), None):
             sys.exit(f"no {stage} {a.phase} task list: {refusal}")
         for c in configs:
-            calibrated = calibration is not None and c["stage"] in CALIBRATED_STAGES
+            calibrated = shapes is not None and c["stage"] in CALIBRATED_STAGES
             print(f"{c['name']}: micro_seqs={c['micro_seqs']} ({calibration_path if calibrated else 'estimate'})")
         out = root / "configs" / a.variant / stage
         out.mkdir(parents=True, exist_ok=True)

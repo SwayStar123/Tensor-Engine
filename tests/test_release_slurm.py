@@ -16,9 +16,10 @@ from pathlib import Path
 import pytest
 
 from experiments.p06_jupiter import staged_inputs
-from experiments.release import advance, check_env, gates, sweep
+from experiments.release import advance, analyze, check_env, gates, sweep
 from experiments.release.pack import commands, outcome
-from tests.release_fixtures import write_planted
+from tests.release_fixtures import planted_result, write_planted, write_run
+from tests.test_release_tools import _stage2_fixture
 from tests.test_release_train import _records, _tiny_config, _write_data
 
 ROOT = Path(__file__).parents[1]
@@ -217,19 +218,56 @@ def test_run_sbatch_requeues_on_the_trainers_marker_not_on_torchruns_exit_code(
     assert not (run / "REQUEUE").exists()
 
 
-def test_run_sbatch_refuses_an_unauthorized_run_before_any_side_effect(cluster, tmp_path):
-    """A W config while gate 2.1's step input is not built: `gates --authorize` refuses it before the run directory or
-    srun (the stub srun would leave a marker)."""
-    config = sweep.base_config("small", "W", "llama", "engine", 256, 8, -8.0, 2)
-    config["name"] = sweep.run_name(config)
-    path = tmp_path / "w.json"
+def _refused_configs(root, case):
+    """A config `authorize` refuses in ``root`` for ``case``, with what the refusal names."""
+    if case == "pending":    # gate 2.1's step input is not built
+        _calibrate(root)
+        return sweep.generate("small", "W", "grid", root / "runs")[0], f"no launch: gate 2.1: {gates.STEP_PENDING}"
+    if case == "uncalibrated":    # a micro-batch Stage 1b did not calibrate for its shape
+        _calibrate(root)
+        config = sweep.generate("small", "W", "grid", root / "runs")[0]
+        return {**config, "micro_seqs": 2 * config["micro_seqs"]}, "calibration/micro.json's for its shape"
+    _stage2_fixture(root)    # P's seed counts and the targets, approved; no exploratory transfer qualified
+    _calibrate(root)
+    counts = sweep.seed_counts("small", root / "runs")
+    (root / "ACCEPT_SEEDS").write_text("".join(f"{arch} {count}\n" for arch, count in counts.items()))
+    config = sweep.base_config("small", "XT", "deepseek", "engine", *sweep._shape("XT", "deepseek", "small")[0], -8.0,
+                               sweep.confirmation_seeds(1)[0])
+    config = {**config, "name": sweep.run_name(config)}
+    shapes = json.loads((root / "calibration" / "micro.json").read_text())
+    (root / "calibration" / "micro.json").write_text(json.dumps({**shapes, sweep.shape_key(config): config["micro_seqs"]}))
+    return config, "is no registered XT run"
+
+
+@pytest.mark.parametrize("case", ["pending", "uncalibrated", "direct XT"])
+def test_run_sbatch_refuses_an_unauthorized_run_before_any_side_effect(cluster_with_venv, tmp_path, monkeypatch, case):
+    """The shipped run.sbatch and env.sh: `gates --authorize` refuses a config while a gate input is pending, at an
+    uncalibrated micro-batch, or as an XT run no transfer qualified, before the run directory, the caches or srun
+    (the stub srun would leave a marker)."""
+    root = tmp_path / "root"
+    monkeypatch.setenv("RELEASE_ROOT", str(root))
+    if case != "pending":
+        cluster_with_venv["env"]["CLEAR_PENDING"] = "1"
+    config, reason = _refused_configs(root, case)
+    path = tmp_path / "config.json"
     path.write_text(json.dumps(config))
     task_list = tmp_path / "configs.list"
     task_list.write_text(f"{path.as_posix()}\n")
+    before = sorted(root.rglob("*"))
     marker = tmp_path / "srun-ran"
-    result = _run_sbatch(cluster, tmp_path, "run.sbatch", [task_list], SRUN_STUB=f"touch {marker.as_posix()}")
-    assert result.returncode == 1 and f"no launch: gate 2.1: {gates.STEP_PENDING}" in result.stderr
-    assert not marker.exists() and not (tmp_path / "root" / "runs" / config["name"]).exists()
+    result = subprocess.run(
+        [shutil.which("bash"), str(SLURM / "run.sbatch"), str(task_list)], text=True, capture_output=True, cwd=tmp_path,
+        env={**cluster_with_venv["env"], "SLURM_SUBMIT_DIR": str(ROOT), "SLURM_JOB_ID": "5", "SLURM_JOB_NUM_NODES": "2",
+             "SRUN_STUB": f"touch {marker.as_posix()}"},
+    )
+    assert result.returncode == 1 and reason in result.stderr, result.stderr[-2000:]
+    assert not marker.exists() and sorted(root.rglob("*")) == before    # no run directory, no cache
+
+
+def test_sourcing_env_writes_nothing(cluster, tmp_path, module_stub):
+    result = _source_env(cluster, tmp_path, module_stub, "set -eu", "true", SLURM_JOB_ID="5", SLURM_SUBMIT_DIR=str(ROOT))
+    assert result.returncode == 0, result.stderr
+    assert not (tmp_path / "root").exists()
 
 
 def test_run_sbatch_reads_its_line_from_the_arrays_offset(cluster, tmp_path):
@@ -649,6 +687,38 @@ def test_advance_splits_a_phase_beyond_max_array_size_into_arrays_covering_each_
     assert sorted(listed) == sorted(c["name"] for c in expected)    # every run exactly once
     assert _concurrent_nodes(calls) <= sweep.MAX_NODES
     assert "--dependency=afterany:" + ":".join(["4242"] * len(arrays)) in calls[-1]    # the follow-up waits on every one
+
+
+def test_advance_submits_gate_21s_due_later_look_through_the_sweep_cli(cluster_with_venv, launchable, tmp_path, monkeypatch):
+    """The carried lr's test loss alternates ±0.5 over the compared seeds at the target widths: the Engine's regret is
+    not shown at look 0, so look 1 is due. advance.sh generates it with the shipped sweep CLI (phase w-seeds) and
+    submits exactly its runs."""
+    root = tmp_path / "root"
+    monkeypatch.setenv("RELEASE_ROOT", str(root))
+    carried = {}
+    while True:
+        state, due, reason, _ = advance.decide(root, "small")
+        assert state == "submit", reason
+        if due.key.startswith("w-"):
+            break
+        if due.key == "seeds":
+            rows = [row for row in sweep._results(root / "runs") if sweep.in_variant("small", row)]
+            carried = {arch: analyze.carried_lr(rows, arch) for arch in sweep.ARCHS}
+        for config in advance.expected(due, "small", root):
+            result = planted_result(config)
+            if (config["stage"] == "W" and config["arm"] == "engine" and config["seed"] > 1
+                    and config["width"] in analyze.target_widths(config["arch"])
+                    and config["log2_lr"] == carried.get(config["arch"])):
+                result["test_loss"] += 0.5 * (-1) ** config["seed"]
+            write_run(root, config, **result)
+    assert due.key == "w-1" and due.phase == "w-seeds"
+    expected = advance.expected(due, "small", root)
+    assert expected
+    _calibrate(root)
+    result, calls = _login(cluster_with_venv, ["advance.sh", "--variant", "small"])
+    assert result.returncode == 0, result.stderr[-2000:]
+    listed = [name for call in calls if "--array=" in call for name in _listed(call)]
+    assert sorted(listed) == sorted(c["name"] for c in expected)
 
 
 def _queue(cluster_with_venv, tmp_path, ids, elements=None):

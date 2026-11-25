@@ -691,7 +691,8 @@ def main(path):
                 return 3
         if rank == 0:
             for split, (loss, tokens) in evaluations.items():
-                _log(log_path, {"kind": "eval", "step": steps, "split": split, "loss": loss, "tokens": tokens})
+                _log(log_path, {"kind": "eval", "step": steps, "split": split, "loss": loss, "tokens": tokens,
+                                "data": {"val": val, "test": test}[split].identity})
         val_loss, test_loss = evaluations["val"][0], evaluations["test"][0]
         ema_val_loss = ema_test_loss = None
         if ema:

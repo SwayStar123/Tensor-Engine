@@ -1,4 +1,5 @@
 """Memory-mapped token shards and deterministic affine window order."""
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -16,6 +17,8 @@ class Shards:
             raise ValueError(f"unknown split {split!r}")
         self.shards = [np.memmap(self.data_dir / item["file"], dtype="<u2", mode="r")
                        for item in manifest["splits"][split]]
+        # the split's manifest entries (files and their hashes): two evaluations read the same split iff they agree
+        self.identity = hashlib.sha256(json.dumps(manifest["splits"][split], sort_keys=True).encode()).hexdigest()
         self.offsets = np.cumsum([0] + [len(shard) for shard in self.shards])
 
     @property

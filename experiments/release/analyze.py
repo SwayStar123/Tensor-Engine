@@ -152,18 +152,21 @@ def tuned_best(rows, arch, label, variant):
     return best_point(runs)
 
 
-def target_losses(rows, arch, variant):
-    """Test losses {seed: loss} per PROTOCOL target arm of the terminal runs; the tuned grids' (`tuned_grids`) are their
-    best registered point's seeds (none until every registered point is in, or when all diverged: `tuned_best`), the
-    Engine its seeds at P's lr."""
-    arms = {label: [] for label in ("engine", "tuned sp", "sp-transfer", "mup-transfer", "beta control")}
+TARGET_ARMS = ("engine", "tuned sp", "sp-transfer", "mup-transfer", "beta control")    # `target_arm` of T's runs
+
+
+def target_losses(rows, arch, variant, labels):
+    """Test losses {seed: loss} of the terminal runs of each target arm ``labels`` names (`TARGET_ARMS`, `tuned_grids`),
+    only those validated (a seed with two runs: ValueError); the tuned grids' are their best registered point's seeds
+    (none until every registered point is in, or when all diverged: `tuned_best`), the Engine its seeds at P's lr."""
+    arms = {label: [] for label in labels}
     for row in rows:
-        if row.get("stage") == "T" and row.get("arch") == arch and terminal(row):
+        if row.get("stage") == "T" and row.get("arch") == arch and terminal(row) and target_arm(row) in arms:
             arms[target_arm(row)].append(row)
-    if arms["engine"]:
+    if arms.get("engine"):
         carried = sweep.proxy_lr(rows, arch)
         arms["engine"] = [row for row in arms["engine"] if row["log2_lr"] == carried and row["seed"] != 1]
-    for label in tuned_grids(variant):
+    for label in set(labels) & set(tuned_grids(variant)):
         arms[label] = tuned_best(rows, arch, label, variant) or []
     return {label: seed_losses(values, "test_loss") for label, values in arms.items()}
 
@@ -233,17 +236,19 @@ def _w_blocks(runs, arch, arm):
     def prepare(width):
         name = f"{arch} {arm} W d{width}"
         rows = rows_by_width[width]
+        registered = sweep.registered_lrs("W", arch, arm, rows)
         losses, tests = {}, {}
         for row in filter(terminal, rows):    # a crash or OOM is no outcome: its point stays pending
+            if row["seed"] == 1 and row["log2_lr"] not in registered:    # an off-grid seed-1 row is no part of it
+                continue
             if (row["log2_lr"], row["seed"]) in losses:
                 raise ValueError(f"{name}: two runs at log2 lr {row['log2_lr']}, seed {row['seed']}: {row['name']}")
             losses[row["log2_lr"], row["seed"]] = measured_loss(row)
             tests[row["log2_lr"], row["seed"]] = measured_loss(row, "test_loss")
         first = sorted(x for x, seed in losses if seed == 1)
-        registered = sweep.half_grid(sweep.PROTOCOL["centres"][arch][arm], sweep.PROTOCOL["grid_points"]["W"])
-        if not set(registered) <= set(first):
+        if not set(sweep.stage_grid("W", arch, arm)) <= set(first):
             raise Pending(f"{name}: seed 1's grid is incomplete")
-        if not set(sweep.extension_lrs("W", arch, arm, [r for r in rows if r["seed"] == 1 and terminal(r)])) <= set(first):
+        if not set(registered) <= set(first):
             raise Pending(f"{name}: seed 1's best point is a grid edge and its extension has not run")
         block = sweep.finite_block(first, [losses[x, 1] for x in first])
 
@@ -495,10 +500,9 @@ def design_line(arch, design, variant):
             f"σ̂_d {design['spread']:.4g}, n {design['seeds']}, T {hours:.4g} GPU-h")
 
 
-def compared_seeds(losses, count):
-    """``losses`` at seeds 2..count + 1, the registered seeds of a comparison (seed 1 chose a grid point or an anchor, so
-    its loss there is biased), None while one is missing."""
-    seeds = range(2, count + 2)
+def compared_seeds(losses, seeds):
+    """``losses`` at a comparison's registered ``seeds`` (`sweep.confirmation_seeds`, `sweep.exploratory_seeds`: never
+    seed 1, which chose a grid point or an anchor, so its loss there is biased), None while one is missing."""
     return {seed: losses[seed] for seed in seeds} if all(seed in losses for seed in seeds) else None
 
 
@@ -566,18 +570,16 @@ def main(argv=None):
         w = csv.writer(f)
         w.writerow([*ExperimentIdentity.__dataclass_fields__, "log2_lr_optimum"])
         w.writerows(opt)
-    targets, broken = {}, {}
+    lines = ["# Transfer", ""]
     for arch in ("llama", "deepseek"):
-        try:
-            targets[arch] = target_losses(rows, arch, a.variant)
-        except ValueError as error:    # e.g. a duplicate seed: that architecture's line, not a crash
-            broken[arch] = error
-    lines = ["# Transfer", ""] + [f"- {arch}: {error}." for arch, error in broken.items()]
-    for arch, arms in targets.items():
-        lines.extend(
-            f"- {arch} {label}: mean {np.mean(list(values.values())):.6g} over {len(values)} seeds"
-            for label, values in arms.items() if values
-        )
+        for label in [*TARGET_ARMS, *(label for label in tuned_grids(a.variant) if label not in TARGET_ARMS)]:
+            try:
+                values = target_losses(rows, arch, a.variant, [label])[label]
+            except ValueError as error:    # e.g. a duplicate seed: that arm's line, not a crash
+                lines.append(f"- {arch} {label}: {error}.")
+                continue
+            if values:
+                lines.append(f"- {arch} {label}: mean {np.mean(list(values.values())):.6g} over {len(values)} seeds")
     (out / "transfer.md").write_text("\n".join(lines) + "\n")
     target_lines = ["# Gates", "", "## Target results", ""]
     found = gates.record(("2.3", "2.4"), rows, a.root, a.variant)    # the lines render the gates' verdicts alone
@@ -617,14 +619,15 @@ def main(argv=None):
             lines.append(f"- transfer gaps undetermined: {error}.")
         else:
             try:
-                own = compared_seeds(seed_losses([r for r in exploratory if r.get("arch") == "deepseek" and r.get("transfer_source") == "own"]), count)
+                own = compared_seeds(seed_losses([r for r in exploratory if r.get("arch") == "deepseek" and r.get("transfer_source") == "own"]),
+                                     sweep.exploratory_seeds(count))
             except ValueError as error:
                 lines.append(f"- own: {error}.")
             else:
                 for source in ("llama-zero", "llama-retuned"):
                     runs = [r for r in exploratory if r.get("stage") == "X" and r.get("arch") == "deepseek" and r.get("transfer_source") == source]
                     try:
-                        transferred = compared_seeds(seed_losses(transfer_point(runs, source)), count)
+                        transferred = compared_seeds(seed_losses(transfer_point(runs, source)), sweep.exploratory_seeds(count))
                     except ValueError as error:
                         lines.append(f"- {source}: {error}.")
                         continue

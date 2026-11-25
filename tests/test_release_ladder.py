@@ -18,7 +18,8 @@ def _finish(root, config):
         result.update(finished=False, diverged=17, val_loss=None, test_loss=None)
     events = []
     if config["stage"] == "parity":
-        events.append({"kind": "eval", "step": 100, "split": "test", "loss": result["test_loss"], "tokens": PARITY_TOKENS})
+        events.append({"kind": "eval", "step": 100, "split": "test", "loss": result["test_loss"], "tokens": PARITY_TOKENS,
+                       "data": "test split"})
     write_run(root, config, events, **result)
 
 
@@ -66,7 +67,7 @@ def _gates(summary):
 def test_small_then_medium_ladder_in_one_root_gates_each_variant(tmp_path, monkeypatch):
     monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))    # no calibration: the estimated micro-batches
     monkeypatch.setattr(analyze, "plot_landscapes", lambda _rows, _output: None)    # gating does not read the plots
-    (tmp_path / "gpt2_reference.json").write_text(json.dumps({"test_loss": 5.0, "tokens": PARITY_TOKENS}))
+    (tmp_path / "gpt2_reference.json").write_text(json.dumps({"test_loss": 5.0, "tokens": PARITY_TOKENS, "data": "test split"}))
     planned, stops = {}, []
     small = _climb(tmp_path, "small", planned, stops)
     medium = _climb(tmp_path, "medium", planned, stops)
@@ -81,7 +82,7 @@ def test_small_then_medium_ladder_in_one_root_gates_each_variant(tmp_path, monke
     ds = counts["deepseek"]
     target = {
         "target": sum(2 * sweep.TARGET_GRID_POINTS + 2 * count + len(sweep.TARGET_TRANSFER_ARMS) for count in counts.values()),
-        "target-seeds": sum(counts.values()),    # seeds 2..n + 1 at tuned SP's best point; the retuned Engine's is P's lr
+        "target-seeds": sum(counts.values()),    # the confirmation seeds at tuned SP's best point; the retuned Engine's is P's lr
     }
     # the GPU-hours formula counts them, and the retuned Engine's seeds as if its best moved
     assert sum(target.values()) + sum(counts.values()) == sum(sweep.target_runs(count, "small") for count in counts.values())

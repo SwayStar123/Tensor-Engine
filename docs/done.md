@@ -2066,3 +2066,4 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Rank reading in the limit (2026-11-20, P157 bug class 1):** `rank="auto"` reads min(R, b_in, b_out) as its limit's
   term, the finite-size side reported as an "above" crossover; Llama wk / wv Shampoo eps L^-2 (was n^-1 L^-2).
 - **Release gate 2.1 on transfer regret (2026-11-24).** The Engine passes on the held-out regret of carrying the proxy width's lr (paired, intersection-union over the target grid, sequential looks); the drift slope is a diagnostic. Gate 2.3 adds the retuned Engine at the target.
+- **Release gates bound to their registered evidence (2026-11-25).** `gates.authorize` covers the calibration, the registered T / XT / X / parity runs and runs before env.sh writes anything; T and XT confirm on seeds disjoint from P's; curves, parity and target arms are read by registered identity.
