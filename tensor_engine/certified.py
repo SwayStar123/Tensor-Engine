@@ -271,7 +271,13 @@ def _product_log(terms: list[Term]) -> Callable[[Arithmetic], Interval]:
     return log
 
 
-def _exact_product(terms: list[Term]) -> Fraction | None:
+def enclosure(terms: list[Term]) -> Callable[[Arithmetic], Interval]:
+    """prod x^g as an interval at each precision (an `Arithmetic` value function, `nearest` / `sign`)."""
+    log = _product_log(terms)
+    return lambda a: a.exp(log(a))
+
+
+def exact_product(terms: list[Term]) -> Fraction | None:
     """prod x^g where every factor is rational within ROOT_BUDGET (`exact_power`); None otherwise."""
     out = Fraction(1)
     for x, g in terms:
@@ -294,7 +300,7 @@ def product(terms: list[Term]) -> float:
     where every factor is rational, else `rounded` with a midpoint tie decided by `product_is_one`; ValueError past
     the float range or where undecided. Domain: at most TERMS factors, x of at most OPERAND_BITS bits, g's numerator
     and denominator at most 2^EXPONENT_BITS, |log2 of the product| at most SPAN_BITS."""
-    if (exact := _exact_product(terms)) is not None:
+    if (exact := exact_product(terms)) is not None:
         return _nearest_float(exact)
     return rounded(_product_log(terms), lambda m: product_is_one([*terms, (m, Fraction(-1))]))
 
@@ -304,7 +310,7 @@ def bound(terms: list[Term], up: bool) -> float:
     """prod x^g rounded up or toward 0 (`directed`), exact where the value is a float; past the float range inf up and
     the largest float down (domain: `product`). Comparisons of a float with it are then exact: no float lies between
     the value and it."""
-    if (exact := _exact_product(terms)) is not None:
+    if (exact := exact_product(terms)) is not None:
         return _toward(exact, up)
     log = _product_log(terms)
     return directed(lambda a: a.exp(log(a)), up, lambda f: product_is_one([*terms, (f, Fraction(-1))]))
@@ -322,7 +328,7 @@ def _floor(terms: list[Term]) -> int:
     """The largest integer at most prod x^g: exact where the factors are rational, else bisected by `sign_of_log`
     between the ends of the value's interval, taken at the precision where they lie within a few integers (domain:
     `product`)."""
-    if (exact := _exact_product(terms)) is not None:
+    if (exact := exact_product(terms)) is not None:
         return math.floor(exact)
     log = _product_log(terms)
     for a in _precisions():
@@ -354,7 +360,7 @@ def floor_ceil(terms: list[Term]) -> tuple[int, int]:
 
 def one_minus(terms: list[Term]) -> float:
     """1 - prod x^g rounded once (`nearest`; domain: `product`), a midpoint tie decided by `product_is_one`."""
-    if (exact := _exact_product(terms)) is not None:
+    if (exact := exact_product(terms)) is not None:
         return _nearest_float(1 - exact)
     if product_is_one(terms):       # exactly 0, which intervals cannot round (its two signed zeros differ)
         return 0.0

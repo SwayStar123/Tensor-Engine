@@ -114,8 +114,9 @@ def product(a: Along | None, b: Along | None, size: int) -> Along | None:
 def summed(parts: list[tuple[Along | None, float]], size: int) -> Along | None:
     """The along of a sum of independent tensors (each part: its along and RMS) over the same ``size`` fixed entries:
     second moments add, with the cross terms of their means. The mean ratio and the deterministic case are decided on
-    the exact rationals of the floats (rounded once); a covariance's matrix is summed in floats with the RMS scaled by
-    a common power of 2 (the along is scale-free), so no square underflows or overflows on its own."""
+    the exact rationals of the floats (rounded once); the fluctuations' covariance is summed in floats, apart from the
+    exact squared summed mean, with the RMS scaled by a common power of 2 (the along is scale-free), so no square
+    underflows or overflows on its own."""
     if any(a is None for a, _ in parts):
         return None
     means = [a.mean for a, _ in parts]
@@ -129,10 +130,15 @@ def summed(parts: list[tuple[Along | None, float]], size: int) -> Along | None:
         return Along(math.copysign(1.0, mean), np.zeros((size, size)))     # deterministic parts: so is the sum
     scale = -max(math.frexp(r)[1] for _, r in parts)
     rms = [math.ldexp(r, scale) for _, r in parts]
-    shares = [Fraction(m) * Fraction(r) for m, r in zip(means, rms)]
-    second = sum(r * r * a.second(size) for (a, _), r in zip(parts, rms)) + float(sum(shares) ** 2 - sum(
-        s * s for s in shares))
-    return of_second(second, float(sum(shares)))[1]
+    total = sum(Fraction(m) * Fraction(r) for m, r in zip(means, rms))
+    # the fluctuations and the squared summed mean apart: a small covariance never rides on cancelling mean terms
+    fluctuations = sum(r * r * (float(1 - Fraction(m) ** 2) * np.eye(size) if a.cov is None else a.cov)
+                       for (a, _), m, r in zip(parts, means, rms))
+    ms = Fraction(float(np.mean(np.diag(fluctuations)))) + total ** 2
+    if ms <= 0:
+        return INDEPENDENT
+    mean = certified.times(total, [(ms, Fraction(-1, 2))])
+    return Along(mean, None if size == 1 else fluctuations / float(ms))
 
 
 def _mean_square(parts: list[tuple[Along, float]]) -> Fraction:

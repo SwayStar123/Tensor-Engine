@@ -353,10 +353,13 @@ def test_every_verdict_of_a_solve_is_exact(certifying, memoised):
             outcomes = [_axis(rows, d, order, pins) for d in calls]
         for asked, outcome in zip(calls, outcomes):
             expected = reference if asked == desiderata else lex_reference(rows, (), order, pins)
-            if outcome[0] == "undecided" or outcome[1] == "undecided":
-                verdicts["undecided" if outcome[0] == "undecided" else "conflict undecided", bool(asked)] += 1
+            if outcome[0] == "undecided":
+                verdicts["undecided", bool(asked)] += 1
                 continue
-            assert outcome[0] == expected[0], case
+            assert outcome[0] == expected[0], case      # the verdict first, even where its conflict is undecided
+            if outcome[1] == "undecided":
+                verdicts["conflict undecided", bool(asked)] += 1
+                continue
             verdicts[outcome[0], bool(asked)] += 1
             if outcome[0] == "max":
                 assert outcome[1] == {VARIABLES[i]: v for i, v in expected[1].items()}, case

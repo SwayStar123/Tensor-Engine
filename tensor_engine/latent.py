@@ -25,7 +25,7 @@ from .errors import FirstStepRefused
 from .gaussian_quadrature import normal_stream
 from .step_constants import (GAUSSIAN_ROWS, SCALED_ROWS, Column, GradientLaw, Stat, StepContext, StepRule, gamma_ratio,
                              _unit_diagonal)
-from .use_kernels import Block, Coherence, Uses
+from .use_kernels import Block, Coherence, Template, Uses
 
 LATENT_QUADRATURE = Stated(
     "latent first-step quadrature",
@@ -510,7 +510,7 @@ def mixed_law(laws: Sequence[GradientLaw]) -> GradientLaw:
 
 
 def _blend(values: Sequence, weights: np.ndarray):
-    """The draws' ``values`` (numbers, arrays, `Uses`, `Block`) averaged with ``weights``, field by field."""
+    """The draws' ``values`` (numbers, arrays, `Uses`, `Block`, `Template`) averaged with ``weights``, field by field."""
     if all(v is None for v in values):
         return None
     if any(v is None for v in values):
@@ -518,6 +518,8 @@ def _blend(values: Sequence, weights: np.ndarray):
     head = values[0]
     if isinstance(head, Uses):
         return Uses(*(_blend([getattr(v, f.name) for v in values], weights) for f in fields(Uses)))
+    if isinstance(head, Template):      # its decided trace is linear in the weights: blended alike
+        return Template(*(_blend([getattr(v, f.name) for v in values], weights) for f in fields(Template)))
     if isinstance(head, Block):
         return Block(_blend([v.e for v in values], weights), _blend([v.f for v in values], weights), head.batch)
     out = sum(w * np.asarray(v, dtype=float) for w, v in zip(weights, values))

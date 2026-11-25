@@ -67,7 +67,7 @@ from .along import INDEPENDENT, Along, structured
 from .exponents import ONE, Mono
 from .newton_schulz import NEWTON_SCHULZ_EPS, NEWTON_SCHULZ_STEPS
 from .param_geometry import is_lookup_input
-from .use_kernels import (Coherence, Uses, coherence, cross_shared, dense, draw, equicorrelated, indicator_uses,
+from .use_kernels import (Coherence, Template, Uses, coherence, cross_shared, dense, draw, equicorrelated, indicator_uses,
                           mean_offdiagonal, project)
 from .graph import DENSE, POSITION_INDEX, Tensor
 from .claims import (STEP_FIRST_ORDER_GAIN, STEP_FUNCTION_SPACE_COHERENT, STEP_FUNCTION_SPACE_SIGN, STEP_GAIN_GAUSSIAN,
@@ -799,8 +799,7 @@ class StepResponse:
     # a spectral step: the coherence ratio R of its uses weighted by the map's partial divergence (`stein_shared`; None: the
     # law's own, `use_kernels.Coherence.shared`, which an entrywise step has)
     shared: float | None = None
-    template: object = field(default=None, compare=False, repr=False)   # its S_D M (`use_kernels.Coherence.template`)
-    sm: object = field(default=None, compare=False, repr=False)         # its S_D M
+    template: Template | None = field(default=None, compare=False, repr=False)     # its S_D M for both blocks
 
 
 INHERITED = object()        # a `StepRule` atom its output takes from its inputs (`inherited_atoms`)
@@ -1090,7 +1089,7 @@ def spectral_divergence(g: np.ndarray, f: Callable, df: Callable, normalised: bo
 
 
 def stein_shared(law: GradientLaw, f: Callable, df: Callable, normalised: bool,
-                 divided_difference: Callable | None = None) -> tuple[float | None, tuple]:
+                 divided_difference: Callable | None = None) -> tuple[float | None, Template | None]:
     """The coherence ratio R = K tr((S_D M)^2) / tr(S_D M)^2 of a spectral step's uses (as `use_kernels.Coherence.shared`, with
     the inputs' Gram matrix S replaced by S_D = X^T D X, D the map's partial divergence, `spectral_divergence`): by Stein's
     lemma the mean of the step's output at use q given the loss gradient is Sum_u (x_q^T D x_u) times the Jacobian of use u
@@ -1103,7 +1102,7 @@ def stein_shared(law: GradientLaw, f: Callable, df: Callable, normalised: bool,
     coh = law.coherence
     a, b = _gradient_draw(law, np.random.default_rng(0), spectral=True)
     if b is None or coh is None:
-        return None, (None, None)
+        return None, None
     v, c = spectral_divergence(a @ b.T, f, df, normalised, divided_difference)
     xv = v.T @ b
     s_d = xv.T @ (c[:, None] * xv)
@@ -1111,12 +1110,12 @@ def stein_shared(law: GradientLaw, f: Callable, df: Callable, normalised: bool,
     sm = s_d @ dense(gram, coh.batch)
     tr = float(np.trace(sm))
     if tr <= 0:
-        return None, (None, None)
+        return None, None
     # the signals' data-law covariance Gamma is not applied here (unlike `use_kernels.coherence`): the divergence weights
     # x_q^T D x_u of an orthogonalising map are not positive (D is small, even negative, along the shared directions Gamma
     # would weight), and the gain they would normalise is the spectrum's, not tr(S_D Gamma)
     block = project(sm, coh.batch)
-    return max(float(law.uses * np.sum(sm * sm.T) / tr ** 2), 1.0), (block, block)
+    return max(float(law.uses * np.sum(sm * sm.T) / tr ** 2), 1.0), Template(block, block, tr)
 
 
 def muon_spectrum_response(law: GradientLaw, steps: int = 5) -> StepResponse:
@@ -1130,7 +1129,7 @@ def muon_spectrum_response(law: GradientLaw, steps: int = 5) -> StepResponse:
     shared, template = stein_shared(law, lambda t: np.array([ns_iterate(steps, float(x)) for x in t]),
                                     lambda t: np.array([ns_derivative(steps, float(x)) for x in t]), normalised=True,
                                     divided_difference=lambda s, t: ns_divided_difference(steps, s, t))
-    return StepResponse(gain, math.sqrt(float(np.sum(p ** 2))), shared, *template)
+    return StepResponse(gain, math.sqrt(float(np.sum(p ** 2))), shared, template)
 
 
 def muon_rank_cap_range(law: GradientLaw, steps: int = NEWTON_SCHULZ_STEPS,
@@ -1159,7 +1158,7 @@ def spectral_response(law: GradientLaw, power: float) -> StepResponse:
     gain = float(np.sum(s ** (1 + power)))
     shared, template = stein_shared(law, lambda t: np.maximum(t, 1e-300) ** power,
                                     lambda t: power * np.maximum(t, 1e-300) ** (power - 1), normalised=False)
-    return StepResponse(gain, math.sqrt(float(np.sum(s ** (2 * power)))), shared, *template)
+    return StepResponse(gain, math.sqrt(float(np.sum(s ** (2 * power)))), shared, template)
 
 
 # the largest (rows, cols) a drawn step materialises: the draw, its noise, the executed step and the transform's
@@ -1339,11 +1338,10 @@ class ParamStep:
 
     @property
     def template(self):
-        """The uses' weights S Gamma of its coherent logit change and S M (`use_kernels.Coherence.template`, `sm`; a
-        spectral step's S_D M for both)."""
+        """Its `use_kernels.Template` (`Coherence.template`; a spectral step's S_D M)."""
         if self.response.template is not None:
-            return self.response.template, self.response.sm
-        return (None, None) if self.coherence is None else (self.coherence.template, self.coherence.sm)
+            return self.response.template
+        return None if self.coherence is None else self.coherence.template
 
     def cross_factor(self, other: "ParamStep", uses: float) -> float:
         """The overlap of two parameters' coherent logit changes over their aligned parts: 1 + s s' (R' - 1) with R' the
@@ -1351,14 +1349,15 @@ class ParamStep:
         itself, `shared_factor`."""
         if other is self:
             return self.shared_factor
-        (a, _), (b, b_sm) = self.template, other.template
+        a, b = self.template, other.template
         if a is None or b is None:
             return 1.0
-        if a.e.shape != b.e.shape:          # e.g. a parameter before a pool and one after it, or the pool's bias
-            raise FirstStepRefused(f"{self.name} and {other.name} are used at {len(a.e)} and {len(b.e)} positions: "
+        if a.weights.e.shape != b.weights.e.shape:      # e.g. a parameter before a pool and one after it, or the pool's bias
+            raise FirstStepRefused(f"{self.name} and {other.name} are used at {len(a.weights.e)} and "
+                                   f"{len(b.weights.e)} positions: "
                                    "the overlap of their coherent logit changes needs both templates on the "
                                    "loss's positions, not derived")
-        return 1.0 + self.share * other.share * (cross_shared(a, b, b_sm, uses) - 1.0)
+        return 1.0 + self.share * other.share * (cross_shared(a, b, uses) - 1.0)
 
     @property
     def gain(self) -> float:

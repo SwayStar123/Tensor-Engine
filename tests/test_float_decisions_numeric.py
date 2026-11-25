@@ -26,7 +26,7 @@ from tensor_engine.netsor import MatMul, Nonlin
 from tensor_engine.param_geometry import ParamNorm
 from tensor_engine.precision.stagnation import StepLaw, stall_ratio, unchanged_fraction
 from tensor_engine.sde import CertificateStatus, Exposure, TrainingScale, Undetermined, _fixed_offset_assumption
-from tensor_engine.seeded import momentum_log_growth
+from tensor_engine.seeded import EscapeScaling, momentum_log_growth
 from tensor_engine.step_constants import chi_mean, gamma_ratio, gamma_root_var
 from tensor_engine.unit_ball import UnitBall
 from tensor_engine.tp.nulltest import FIRST_BUDGET, GROWTH, threshold
@@ -175,6 +175,21 @@ def test_a_use_trace_zeroed_in_the_band_is_reported():
     assert found.rounded and USE_TRACE_ROUNDING in stated
 
 
+def test_the_cross_coherence_consumes_the_decided_template_trace():
+    """Review of #451: two positions with a loss-kernel off-diagonal -1 + 2^-51 have tr(S Gamma) = 2^-50, zeroed by the
+    band in `coherence`, yet `cross_shared` reread the raw trace and returned 2^52 into `ParamStep.cross_factor`."""
+    from tensor_engine import use_kernels as K
+    from tensor_engine.step_constants import ParamStep
+    s = Uses(np.ones((2, 2)), 0.0)
+    kernel = Uses(np.array([[1.0, -1 + 2.0 ** -51], [-1 + 2.0 ** -51, 1.0]]), 0.0)
+    found = coherence(s, Uses(np.eye(2), 0.0), 1, gamma=kernel)       # i.i.d. signals, M = I
+    assert found.template.trace == 0.0 and found.rounded
+    weights, sm = found.template.weights, found.template.sm
+    assert 2 * (weights @ K.Block(sm.e.T, sm.f.T, 1)).trace() / weights.trace() ** 2 == 2.0 ** 52   # the raw reread
+    steps = [SimpleNamespace(name=n, share=1.0, template=found.template) for n in "ab"]
+    assert ParamStep.cross_factor(steps[0], steps[1], 2) == 1.0
+
+
 def test_the_float_filter_of_a_use_trace_agrees_with_the_exact_decision(monkeypatch):
     """`_variance` decides by the float trace only where it is past the band by more than its rounding bound; on
     random equicorrelated structures against all-ones, including the sum-zero edge and 2^-60 .. 2^-40 beside it, its
@@ -188,7 +203,7 @@ def test_the_float_filter_of_a_use_trace_agrees_with_the_exact_decision(monkeypa
     def exact_decision(trace, a, b, batch):
         value = (block(a, batch, False, True) @ block(b, batch, False, True)).trace()
         band = (block(a, batch, True, True) @ block(b, batch, True, True)).trace() / 2 ** 48
-        return "refused" if value < -band else (0.0, value != 0) if value <= band else (float(trace), False)
+        return "refused" if value < -band else (0.0, value != 0) if value <= band else (float(value), False)
     fast = 0
     for _ in range(400):
         t, batch = rng.randint(1, 6), rng.randint(1, 9)
@@ -202,7 +217,11 @@ def test_the_float_filter_of_a_use_trace_agrees_with_the_exact_decision(monkeypa
             except ValueError:
                 found = "refused"
             fast += calls == [False, False]
-            assert found == exact_decision(trace, a, b, batch), (t, batch, rho)
+            expected = exact_decision(trace, a, b, batch)
+            if calls == [False, False]:     # past the band by more than the float's rounding: the float value
+                assert expected[0] > 0 and found == (pytest.approx(expected[0], rel=1e-12), False), (t, batch, rho)
+            else:
+                assert found == expected, (t, batch, rho)
     assert fast > 100
 
 
@@ -253,6 +272,40 @@ def test_momentum_log_growth_sign_and_value():
         assert (got > 0) == (expected > 0) and (got == 0) == (expected == 0), (growth, beta, decay)
         assert got == float(expected), (growth, beta, decay)
     assert momentum_log_growth(2.0 ** -60, 0.0, 2.0 ** -60) > 0
+    with pytest.raises(ValueError, match="x >= 0"):       # s < 0: outside the derived law (review: looped to CAP)
+        momentum_log_growth(-3.0, 0.0, 0.5)
+
+
+def test_escape_steps_decide_growth_on_the_exact_coupling():
+    """Review of #451: `EscapeScaling.steps` rounded log1p(coupling) before deciding growth, so at unit ratios with
+    beta = 0 and coupling = lr wd = 0.01 (growth factor exactly 1) it returned ~1.58e19 steps; with irrational factors
+    on that boundary (x = e c = 0.01 / sqrt 2) the decision is a product identity, not an enclosure. Random rational
+    couplings, ratios and decays against mpmath on the exact inputs."""
+    scaling = EscapeScaling(Mono.of(width=-1), Mono(), Mono.of(width=Fraction(-1, 2)), Mono.of(width=-1),
+                            gradient_regimes=())
+    with pytest.raises(ValueError, match="positive finite log growth"):
+        scaling.steps(0.01, 1e-6, {"width": 1}, decay=0.01)
+    irrational = EscapeScaling(Mono.of(width=Fraction(-1, 2)), Mono(), Mono.of(width=Fraction(-1, 2)), Mono(),
+                               gradient_regimes=())
+    with pytest.raises(ValueError, match="positive finite log growth"):     # x = e c = 0.01 / sqrt 2: decided, not looped
+        irrational.steps(0.01, 1e-6, {"width": 2}, decay=0.01)
+    rng = random.Random(11)
+    for _ in range(200):
+        n, coupling, beta = rng.choice((1, 3, 16, 1000)), rng.choice((0.01, 0.3, 10.0 ** rng.uniform(-9, -1))), 0.0
+        decay = rng.choice((coupling, 0.0, rng.uniform(0, 0.5)))       # coupling: d = 0 at n = 1, beta = 0
+        if rng.random() < 0.5:
+            beta = rng.uniform(0, 0.99)
+        with mp.workdps(400):
+            x = mp.mpf(coupling) / n        # mpf of a float is exact
+            e, c = (1 - mp.mpf(beta)) / mp.sqrt(n), mp.mpf(decay) / n
+            y, d = x - e - c, x - e * c
+            lam = mp.log(((1 - e) * (1 - c))) / 2 if y * y + 4 * d < 0 else mp.log1p((y + mp.sqrt(y * y + 4 * d)) / 2)
+        if lam <= 0:
+            with pytest.raises(ValueError, match="positive finite log growth"):
+                scaling.steps(coupling, 1e-6, {"width": n}, beta=beta, decay=decay)
+        else:
+            expected = math.log(1 / 1e-6) / float(lam)
+            assert scaling.steps(coupling, 1e-6, {"width": n}, beta=beta, decay=decay) == expected
 
 
 def test_gamma_ratio_is_accurate_at_large_and_small_shape():
@@ -421,6 +474,30 @@ def test_a_sum_mean_ratio_is_exact_at_extreme_rms():
     for r in (2.0 ** -600, 2.0 ** 600, 1.0):
         found = summed([(Along(0.5, cov), r), (Along(0.5, cov), r)], 2)
         assert abs(found.mean - math.sqrt(0.4)) < 1e-15, r      # means 1/2, 1/2 of RMS r: ratio 1 / sqrt(1 + 3/2)
+
+
+def test_a_sum_keeps_fluctuations_under_cancelling_means():
+    """Review of #451: unit-RMS means 1 and -1 + 2^-53, the second with covariance diagonal 2^-52 and off-diagonal
+    2^-53, normalised to off-diagonal 1.0 (true 0.5): the small covariance was added to the mean terms before they
+    cancelled. Random cancelling sums against exact rationals."""
+    from tensor_engine.along import Along, summed
+    near = -1 + 2.0 ** -53
+    cov = np.array([[2.0 ** -52, 2.0 ** -53], [2.0 ** -53, 2.0 ** -52]])
+    found = summed([(Along(1.0, np.zeros((2, 2))), 1.0), (Along(near, cov), 1.0)], 2)
+    assert found.cov[0, 1] / found.cov[0, 0] == 0.5
+    rng = random.Random(16)
+    for _ in range(200):
+        k = rng.randint(-53, -1)
+        mean = 1 - 2.0 ** k
+        diag, off = (1 - Fraction(mean) ** 2), Fraction(rng.uniform(-1, 1)) * (1 - Fraction(mean) ** 2)
+        cov = np.array([[float(diag), float(off)], [float(off), float(diag)]])
+        found = summed([(Along(1.0), 1.0), (Along(-mean, cov), 1.0)], 2)
+        total = 1 - Fraction(mean)
+        ms = Fraction(float(diag)) + total ** 2
+        with mp.workdps(200):
+            ratio = mp.mpf(total.numerator) / total.denominator / mp.sqrt(mp.mpf(ms.numerator) / ms.denominator)
+        assert found.mean == float(ratio), k
+        assert found.cov[0, 1] == pytest.approx(float(Fraction(float(off)) / ms), rel=1e-15), k
 
 
 def test_the_flush_level_bounds_the_chi_square_quantile():
