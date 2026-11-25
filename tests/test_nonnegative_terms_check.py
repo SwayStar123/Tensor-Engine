@@ -169,6 +169,6 @@ def test_a_fixed_size_mix_of_copies_has_no_predicted_init_rms():
         model.predicted_rms(4, batch=2)
 
 
-def test_no_seed_is_refused():
-    with pytest.raises(ValueError, match="at least 1"):
-        nonnegative_terms(ShippedModel(derive_for(_conformance_graph(), ADAM), ADAM, MIX_BASE, {}), seeds=0)
+def test_fewer_seeds_than_its_power_tracks_are_refused():
+    with pytest.raises(ValueError, match="at least 8"):
+        nonnegative_terms(ShippedModel(derive_for(_conformance_graph(), ADAM), ADAM, MIX_BASE, {}), seeds=7)

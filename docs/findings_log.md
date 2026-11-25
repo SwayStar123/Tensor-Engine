@@ -28,21 +28,19 @@ steps, seed blocks 0 / 8 / 16):
   norms' scale invariance) sums like L^(1/2 - alpha) while the per-copy deviation stays below it. This branch read
   the gradient one-sided where the stream descends from copies; master's #434 (findings 2026-11-24) now reads it
   one-sided on every stream, which covers these rows, and the copy-ancestry rule is dropped. `alpha_pre` (-1.05 against -2) is subleading at
-  depths 2-8: block 0's gradient is exactly zero; slopes steepen to -2.09 / -2.16 at 16-32. Open: a two-stack graph
-  with a projected (uncopied) start misses along depth (several gradients +0.35 over derived), so it is checked along
-  width only.
-- That miss, diagnosed (strict xfail `test_a_two_stack_multi_stream_from_a_projected_start_conforms_along_depth`, 36
-  seeds, L 2-16): the mixings contract the projected start's O(1) stream disagreement to one block's write (0.048 ->
-  0.024 -> 0.011 at L 8 -> 32), the `STREAM_CONSENSUS` contraction, but the deviation flow exists only below an expand,
-  so the engine carries the disagreement unshrunk (xf / head_pre at 0 against about -1); and the stream's RMS falls
-  toward its streams' mean (-0.30 to -0.42) while the summed writes shrink, so every gradient through the normalised
-  readout reads about +0.35 steep. A fix chooses which block's disagreement sets `W_B`'s init and lr: open.
+  depths 2-8: block 0's gradient is exactly zero; slopes steepen to -2.09 / -2.16 at 16-32.
+- A two-stack graph from a projected (uncopied) start misses along depth (36 seeds, L 2-16; 13 rows, now listed in
+  tests/known_misses.py, e.g. `grad dec.W_A` -1.53 for -1, `grad xf` -0.69 for 0): the mixings contract the start's
+  disagreement to one block's write (0.048 -> 0.011 at L 8 -> 32, `STREAM_CONSENSUS`), which the engine, reading no
+  copy flow below a projection, carries unshrunk. A fix chooses which block's disagreement sets `W_B`'s init and lr.
 - `mixed term second moments` is checked at two widths (`premise_checks.term_moments`, base and 4x: per-term RMS
   slope within 0.25 of the derived one); V4.1 unmeasured (its module is located at the base build only). Under #456's
   power rule (inconclusive below 0.8 against a x1.5 alternative) 8 seeds left zoo `multi_stream` and the conformance
   mix inconclusive (power 0.31-0.44): 16 seeds hold there (margins 3.4-8.6). `nonnegative_terms`' power plants the
   alternative (E y^2 = sum E u_i^2 / 1.5) on the seeds' centred cross moments; at the alternative it tracks the
-  simulated rejection rate (0.74 against 0.80 at 8 seeds; it overstates by 0.1-0.17 at 3-4).
+  simulated rejection rate (0.74 against 0.80 at 8 seeds; it overstates by 0.1-0.17 at 3-4). On the V4.1 replica at the
+  merged head (uniform ids declared data, seed blocks 0 / 8 / 16) both are powered and not rejected: the 6 stream
+  mixes at the margin ceiling, the routes' `uncorrelated_terms` at margins 8.4-31; `mix_1` / `mix_5` stay unmeasured.
 
 ## 2026-11-24 — Premise checks refute stated assumptions on zoo models
 

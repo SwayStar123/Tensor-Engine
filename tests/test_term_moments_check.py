@@ -120,6 +120,23 @@ def test_mhc_mixes_do_not_reject_on_declared_data():
     assert found.consistent and set(found.margins) == mixes
 
 
+def test_a_term_zero_at_both_widths_is_not_read(monkeypatch):
+    """One stream's values zero at init: its term is zero at both widths, so it is left unread (partial), not refuted;
+    the other term is read."""
+    d = derive_for(_graph(), ADAM)
+    linear = type(of(next(op for op in d.graph.ops if op.param is not None and op.param.name == "W_v")))
+    init = linear.init
+
+    def zeroed(self, op, shape, scale, ctx):
+        found = init(self, op, shape, scale, ctx)
+        if op.param.name == "W_v":
+            found[1] = 0.0
+        return found
+    monkeypatch.setattr(linear, "init", zeroed)
+    found = term_moments(ShippedModel(d, ADAM, BASE, {}, inputs_are_data=True))
+    assert set(found.outcomes.values()) == {Outcome.PARTIAL} and "1 of 2 terms zero" in found.partial["mix"]
+
+
 def test_a_users_module_is_read_at_its_base_build_only():
     d = derive_for(_graph(), ADAM)
     found = term_moments(UserModule(None, None, None, d, parameterize(d, ADAM), inputs_are_data=True))

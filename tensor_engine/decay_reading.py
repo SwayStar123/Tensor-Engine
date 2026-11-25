@@ -50,7 +50,7 @@ DECAY_FIXED_POINT = Stated(
     "The step share it scales by is the derivation's one-step reading: measured on the shipped path it holds for "
     "residual blocks along depth, not for routed MoE members along granularity (a listed known miss).",
     consequence=("decay_box",),
-    unverifiable=Unverifiable.TRAINING,
+    unverifiable=Unverifiable.LIMIT,
 )
 
 

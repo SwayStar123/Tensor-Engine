@@ -91,7 +91,8 @@ STATE_DIRECTION = Stated(
     "attained only once they have grown to the start's scale and keep a part orthogonal to the read that does not "
     "cancel over the sources (values all along h: the gradient vanishes). A read at block l sees the l writes so "
     "far: read at the representative block's L, the early queries' gradients are over-stated by up to (L / l)^1/2 at "
-    "init (their mean square over the blocks is the representative's up to a constant), L / l in coherent training", unverifiable=Unverifiable.LIMIT)
+    "init (their mean square over the blocks is the representative's up to a constant), L / l in coherent training",
+    unverifiable=Unverifiable.LIMIT)
 
 ORTHOGONAL_KEYS = Stated(
     "near-orthogonal depth keys",
@@ -106,7 +107,8 @@ ORTHOGONAL_KEYS = Stated(
     "the CLT one holding below the crossover. Behind a scale-invariant consumer the start's key doubles the CLT "
     "part (-(g . B) u_0, `STATE_DIRECTION`): n ~ 2 N. An eps sized at this reading (`solve.eps_readings`) is "
     "sized at a bound where the mean term is one. Depth-tied writes W share one key u_w: the gradient is "
-    "(g . W)(u_w - u_0) over n, which the reading bounds (its keys' gain is at least one)", unverifiable=Unverifiable.LIMIT)
+    "(g . W)(u_w - u_0) over n, which the reading bounds (its keys' gain is at least one)",
+    unverifiable=Unverifiable.LIMIT)
 
 
 KEY_EPS = 1e-12             # the keys' RMS normalisation (`source_keys`)

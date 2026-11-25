@@ -35,7 +35,8 @@ FIRST_STEP_SIGN_LAW = Stated(
     "bracket), fixed along the axis, and the declared damping u = eps / sqrt(Var G), one value for every row. "
     "Advisory past step one (P_eff not derived past init, P300 T1); no error bound for non-Gaussian inputs. P_eff and "
     "the meeting fan do not determine the width drift of the loss-optimal lr: they fix step one's action, not the "
-    "optimum (a referee's counterexample: a two-group toy on its plateau whose optimum drifts).", unverifiable=Unverifiable.IDEALISED)
+    "optimum (a referee's counterexample: a two-group toy on its plateau whose optimum drifts).",
+    unverifiable=Unverifiable.LIMIT)
 
 BEFORE, AFTER, UNDETERMINED_SIDE = "before", "after", "undetermined side"
 
@@ -126,7 +127,8 @@ class SignAction:
 
     @property
     def stated(self) -> tuple[Stated, ...]:
-        return self.positions.stated + (FIRST_STEP_SIGN_LAW, Stated("declared damping", f"u = {self.damping:g}", unverifiable=Unverifiable.UNSAMPLED))
+        return self.positions.stated + (FIRST_STEP_SIGN_LAW, Stated("declared damping", f"u = {self.damping:g}",
+        unverifiable=Unverifiable.UNSAMPLED))
 
     def misses(self, graph, op, init: dict) -> str | None:
         """Why the law is not derived for the read ``op`` at init ``init`` (`EffectivePositions.misses`), or None."""

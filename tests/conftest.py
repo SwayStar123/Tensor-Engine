@@ -120,7 +120,7 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_claims_trained_attention.py::test_value_independence_is_one_over_T",
     "test_codegen.py::test_small_gpt_with_depth_and_weight_decay",
     "test_conformance.py::test_a_multi_stream_mixing_s_own_gradient_row_holds_in_execution",
-    "test_conformance.py::test_a_two_stack_multi_stream_from_a_projected_start_conforms_along_depth",
+    "test_conformance.py::test_a_projected_start_two_stack_misses_exactly_its_listed_rows_along_depth",
     "test_conformance.py::test_mlp_width_tangent_step",
     "test_conformance.py::test_primitive_case[feature_softmax-experts-adam]",
     "test_conformance.py::test_primitive_case[feature_softmax-experts-muon]",

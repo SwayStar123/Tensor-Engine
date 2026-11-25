@@ -158,7 +158,8 @@ def eps_premise(data: TransformRuleData, dominant: bool) -> Stated:
             DOMINANT_EPS,
             "eps dominates every damped quantity it is added to over the whole transfer range and run (binding "
             "wherever that quantity is largest over the range; not checked), so it replaces them and enters the step "
-            f"as {enters}: an lr rule, where one is derived, fixes only lr * {enters} (a constant eps is a gauge).", unverifiable=Unverifiable.LIMIT)
+            f"as {enters}: an lr rule, where one is derived, fixes only lr * {enters} (a constant eps is a gauge).",
+            unverifiable=Unverifiable.LIMIT)
     degrees = sorted({grade.gradient for quantity in data.damping for grade in quantity.grades})
     if len(degrees) == 1:
         exact = "exactly" if data.transform.covariant else "to leading order (the step is not exactly covariant)"
@@ -177,7 +178,7 @@ def eps_premise(data: TransformRuleData, dominant: bool) -> Stated:
         "a fixed problem those path averages carry no D power beyond their filter clocks' (the run stays "
         "noise-dominated and its noise scale does not move with D; false where the noise falls with the loss). "
         "Under that assumption this eps keeps its size relative to them along duration; it is not proved a "
-        "final-loss optimum.", unverifiable=Unverifiable.TRAINING)
+        "final-loss optimum.", unverifiable=Unverifiable.LIMIT)
 
 
 _MATCHED_HORIZON_IS = "the matched horizon is gamma_D = "

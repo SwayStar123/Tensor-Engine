@@ -2563,7 +2563,7 @@ class ShippedModel:
         return replace(self, ratios=dict(ratios))
 
     def _taped(self, seed: int, run, dtype: torch.dtype | None = None) -> tuple | str:
-        """(the tape of ``run(model, inputs)`` at the base build at ``seed``, in ``dtype`` (None: float64): (op, layer,
+        """(the tape of ``run(model, inputs)`` at its build at ``seed``, in ``dtype`` (None: float64): (op, layer,
         inputs, output) per execution, the model), or why there is none."""
         built = self._built(seed, dtype)
         if isinstance(built, str):

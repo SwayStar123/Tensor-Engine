@@ -259,12 +259,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 - **Premise checks (PR #456).** Open: the zoo refutations of findings 2026-11-24; `tap gradient independence` (no
   planted violation fires yet); release loss-reading checks need the training objective traced; on DeepSeek V4.1
-  `spread_attention` / `spread_pooling` are unmeasured (the mHC mix reads `embed.weight` at more than one coordinate).
-  A two-stack mHC
-  graph with a projected start misses along depth (strict xfail, owner claude/stated-checks-or-unverifiable lead;
-  findings 2026-11-25): contract a start's disagreement by the mixings, choosing which block sets `W_B`'s init and lr.
-  `term_moments` is unmeasured on a user's module (located at the base build only). V4.1's indexer head sums (`mix_1`,
-  `mix_5`) are unmeasured (no recorded layout for `*_broadcast_source`).
+  `spread_attention` / `spread_pooling` are unmeasured (the mHC mix reads `embed.weight` at more than one coordinate). A
+  two-stack mHC graph with a projected start misses along depth (13 rows in tests/known_misses.py; findings 2026-11-25):
+  contract a start's disagreement by the mixings, choosing which block sets `W_B`'s init and lr. Master's statements
+  labelled in the merge but checkable at init or the first steps: `declared damping`, `repeated selection` (as
+  `use_sum_noncancellation`), `first-step sign action law` and `Gaussian sign response` (Gaussian, independent
+  coordinates: the existing checks). `term_moments` is unmeasured on a user's module (located at the base build only).
+  V4.1's indexer head sums (`mix_1`, `mix_5`) are unmeasured (no recorded layout for `*_broadcast_source`).
 - **Checker follow-ups (findings 2026-11-24).** hyper_residual's depth `grad` rows (−1.71 to −1.73) still pool block
   0, a tensor null no derivation gives. A varying-copy row's mean-square reading runs above its level: 1.05-1.4x at
   0.001 on the few-entry law, 1.65x (1.9x at 1.25e-4) under a shared seed scale of log-sd 1 at 48 seeds; measure that

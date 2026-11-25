@@ -2576,6 +2576,8 @@ def _correlations(x: torch.Tensor) -> tuple[np.ndarray, np.ndarray]:
 def _unread_pairs(live: np.ndarray) -> tuple[str, bool] | None:
     """Why some correlations ``live`` (per execution and block, which coordinates are nonzero over the sampled rows)
     marks are not read, and whether none is (no block holds two nonzero coordinates); None: all are."""
+    if live.shape[-1] < 2:
+        return "fewer than two coordinates: no correlation is read", True
     if live.all():
         return None
     if not (live.sum(-1) >= 2).any():
@@ -2992,6 +2994,9 @@ def uncorrelated_terms(model: ShippedModel | UserModule, *, seeds: int = 8, firs
     return _term_reading(model, UNCORRELATED_TERMS, seeds, first_seed, True, _correlations, correlation_test)
 
 
+NONNEGATIVE_LEAST_SEEDS = 8     # where `negative_term_test`'s power tracks the simulated rejection rate
+
+
 def negative_term_test(moments) -> Randomisation:
     """The `Randomisation` of -sum_sbij M_sbij over the off-diagonal raw cross moments of K terms (``moments``: seed s,
     block b, diagonal kept) under independent sign flips of each seed's terms, one per term over all its blocks
@@ -3024,9 +3029,11 @@ def nonnegative_terms(model: ShippedModel | UserModule, *, seeds: int = 8, first
     """`primitives.mix.NONNEGATIVE_TERMS` checked at init (`_term_reading`, coherent or not): refuted where the terms'
     summed raw cross moments (`_cross_moments`: what E y^2 - s^2 sum_i E u_i^2 adds, not correlations, which weigh
     unequal terms alike) are significantly negative against independent sign-symmetric terms across the seeds
-    (`negative_term_test`)."""
-    if seeds < 1:
-        raise ValueError(f"nonnegative_terms reads at least 1 seed, not {seeds}")
+    (`negative_term_test`). Exact where each term's sign is its own random source's; an approximation where later terms
+    read earlier ones. Its power is an approximation, overstated at few seeds (by 0.1-0.2 at 3-4 seeds in simulation),
+    so it needs at least `NONNEGATIVE_LEAST_SEEDS`. A site of one term has no cross moment: unmeasured."""
+    if seeds < NONNEGATIVE_LEAST_SEEDS:
+        raise ValueError(f"nonnegative_terms reads at least {NONNEGATIVE_LEAST_SEEDS} seeds, not {seeds}")
     return _term_reading(model, NONNEGATIVE_TERMS.check, seeds, first_seed, False, _cross_moments, negative_term_test)
 
 
@@ -3040,7 +3047,7 @@ def slope_margin(errors: np.ndarray, level: float) -> tuple[float, float]:
     """((allowance + k se) / |mean| of the seeds' slope ``errors``, k Student t's 1 - level / 2 quantile: below 1 where
     their mean lies beyond the finite-size allowance `validate.SMALL_SIZES` on either side at ``level``, half per side;
     0 for a non-finite error, inf for a zero mean; its power at ``level`` against a mean `SLOPE_ALTERNATIVE` beyond the
-    allowance at the seeds' own spread, noncentral t)."""
+    allowance at the seeds' own spread, noncentral t). Normal seed means make both exact; an approximation otherwise."""
     if not np.isfinite(errors).all():
         return 0.0, 1.0
     n, sd, mean = len(errors), float(errors.std(ddof=1)), abs(float(errors.mean()))
@@ -3081,7 +3088,8 @@ def term_moments(model: ShippedModel | UserModule, *, seeds: int = 16, first_see
     the product of its operands at their init scales (`derived_factor`, `Derivation.forward`). Margin and power
     `op_margin`, the family's level over the terms read (`_level`); not rejected below `POWER`: inconclusive. Null:
     independent operands at the derived scales, whose seed-mean slope error is 0 up to subleading finite-size terms,
-    which the allowance admits."""
+    which the allowance admits. A term zero at both widths is not read (partial; every term: unmeasured); one zero at
+    one width only refutes."""
     if seeds < 2:
         raise ValueError(f"term_moments compares the seeds' spread: at least 2 seeds, not {seeds}")
     d = model.derivation
@@ -3090,14 +3098,15 @@ def term_moments(model: ShippedModel | UserModule, *, seeds: int = 16, first_see
     grows = any(dim.size.get("width") for dim in d.graph.dims.values())
     sites, unmeasured = {}, {}
     for op in premises:
-        found = wide if isinstance(wide, str) else _located_terms(model, op, False) if grows else (
-            "no dim grows with width: one build")
+        found = ("no dim grows with width: one build" if not grows else wide if isinstance(wide, str)
+                 else _located_terms(model, op, False))
         if isinstance(found, str):
             unmeasured[op.output.name] = found
         else:
             sites[op] = found
     params = sorted({op.param.name for op, (slot, _) in sites.items() if slot == PARAM})
     errors: dict = {op: [] for op in sites}
+    zero: dict = {op: False for op in sites}       # per op, which terms are zero at both widths at some seed
     derived = {op: engine_slope(sum((d.forward[x.name] for x in op.inputs), derived_factor(op, d)), "width", (1, WIDER))
                for op in sites}
     for seed in _seeds(first_seed, seeds, sites):
@@ -3110,8 +3119,14 @@ def term_moments(model: ShippedModel | UserModule, *, seeds: int = 16, first_see
             if why is not None:
                 unmeasured.setdefault(op.output.name, why)
                 continue
+            zero[op] = zero[op] | ((base == 0) & (widened == 0))
             errors[op].append(term_slopes(base, widened) - derived[op])
-    read = {op: np.array(found) for op, found in errors.items() if len(found) > 1}
+    read = {op: np.array(found)[:, ~zero[op]] for op, found in errors.items() if len(found) > 1}
+    partial = {op.output.name: f"{int(zero[op].sum())} of {zero[op].size} terms zero at both widths: not read"
+               for op in read if zero[op].any()}
+    for op in [op for op, e in read.items() if not e.shape[1]]:
+        unmeasured.setdefault(op.output.name, partial.pop(op.output.name))
+        del read[op]
     for op in sites.keys() - read.keys():
         unmeasured.setdefault(op.output.name, f"{len(errors[op])} of {seeds} seeds read: no spread to compare")
     level = _level(sum(e.shape[1] for e in read.values()))
@@ -3121,7 +3136,7 @@ def term_moments(model: ShippedModel | UserModule, *, seeds: int = 16, first_see
         margins[op.output.name] = (margin,)
         if margin >= 1 and power < POWER:
             inconclusive[op.output.name] = _underpowered(power, level)
-    return CheckReading(TERM_MOMENTS.check, _named(premises), margins, unmeasured, tested=True,
+    return CheckReading(TERM_MOMENTS.check, _named(premises), margins, unmeasured, partial, tested=True,
                         inconclusive=inconclusive)
 
 
