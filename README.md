@@ -613,15 +613,18 @@ modules together, and conftest reaches the corpus builder). `tools/test_select.p
 preflight before committing an incoming squash (the working tree's changes): of the test files the incoming change
 reaches, those it or the train since BASE touched (a doc or golden edit reaches every test, so then every touched one).
 
-`python tools/dep_map.py record --out MAP.json.gz -j N [--files ...] [-- PYTEST ARGS]` records the dependency map on a
-clean tree: every test file runs alone in a fresh interpreter, which records from its start the functions it ran, the
-modules it imported, the repository paths it read, checked or listed (with what it saw, ignored files included), the
-processes it started (any but `lake` / `lean` and the shared builds makes it depend on everything), and its exit status
-(`merge` unites the maps of disjoint `--files`). `--select-from-map MAP` collects every test file and deselects all but
-those `python tools/dep_map.py select MAP` lists with a reason: new, changed or not passing at the map's commit; ran a
-function whose body changed, or any code of a module changed otherwise; saw a path that now differs; or everything,
-when the environment or an `EVERYTHING` input changed. The rule assumes test files are order-independent (assumptions
-in `tools/dep_map.py`); `tools/dep_map_mutation.py` checks it against injected faults.
+`python tools/dep_map.py record --out MAP.json.gz -j N` records the dependency map of the full suite on a clean tree
+(on K machines: `--part I/K` each, then `python tools/dep_map.py merge PART... --out MAP`). A collection pass first flags
+the test modules whose collection changes shared state; then every test file runs alone in a fresh interpreter (after
+those flagged imports), which records from its start the functions it ran, the modules it imported, the repository
+paths it read, checked or listed (with what it saw, ignored files included), the processes it started (any but
+`lake` / `lean`, the shared builds and a package's own import makes it depend on everything), and its exit status.
+`--select-from-map MAP` collects every test file and deselects all but those `python tools/dep_map.py select MAP`
+lists with a reason: new, changed or not passing at the map's commit; ran a function whose body changed, or any code of
+a module changed otherwise; saw a path that now differs; or everything, when the environment, an `EVERYTHING` input, a
+conftest or package file on the test files' path, or the collection's side effects (rerun at selection, ~1.5 min)
+changed. The rule's assumptions are in `tools/dep_map.py`; `tools/dep_map_mutation.py` checks it against injected
+faults.
 
 The Lean proofs need Lean 4.34.1 and Mathlib v4.34.1. Build them with `cd formal && lake build`. The Lean tests run
 when `lake` is on PATH and are skipped otherwise, and the summary prints `lean skips: N`. `TE_REQUIRE_LEAN=1` aborts

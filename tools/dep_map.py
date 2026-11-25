@@ -511,20 +511,22 @@ def lazily_exported(package, name: str) -> bool:
 
 
 class Collection:
-    """Around each test module's collection in a full collection: what it changed (`side_effects`), if anything."""
+    """Around each test module's collection in a full collection: what it changed (`side_effects`), if anything. A
+    module's "before" is the previous one's "after": what runs between two modules is counted to the second."""
 
     def __init__(self):
-        self.flagged = {}
+        self.flagged, self.last = {}, None
 
     @pytest.hookimpl(wrapper=True)
     def pytest_make_collect_report(self, collector):
         if not isinstance(collector, pytest.Module):
             return (yield)
-        before = fingerprint()
+        before = self.last or fingerprint()
         try:
             return (yield)
         finally:    # an import that raises or skips after a side effect counts too
-            if changed := side_effects(before, fingerprint()):
+            self.last = fingerprint()
+            if changed := side_effects(before, self.last):
                 self.flagged[repository_file(str(collector.path))] = changed
 
 
@@ -532,7 +534,8 @@ def collection(out: str):
     """Collect every test file as a full run's worker does and name those whose collection changes `fingerprint`:
     each file's recording imports them, in collection order around its own, so it starts from that worker's state."""
     start, plugin = time.monotonic(), Collection()
-    pytest.main(["--collect-only", "-q", "-p", "no:xdist", "-p", "no:cacheprovider", "tests"], plugins=[plugin])
+    pytest.main(["--collect-only", "-q", "-p", "no:xdist", "-p", "no:cacheprovider",  # test-select: test modules
+                 "tests"], plugins=[plugin])
     Path(out).write_text(json.dumps({"seconds": round(time.monotonic() - start, 1), "flagged": plugin.flagged}))
 
 
