@@ -242,6 +242,19 @@ def test_only_a_read_of_its_own_growing_history_sizes_eps_at_the_smallest_layer(
     assert parameterize(d, ADAM)["read_dec"].eps.get("enc") == Fraction(1, 2)
 
 
+def test_eps_reads_the_noise_a_pool_leaves_its_readout():
+    """After a pool the readout's gradient is a mean over B T / r positions: at init its noise, one use's over sqrt(P),
+    sets the gradient along compression (`solve.labelled_eps_readings`), as it does for the parameters the pool's logits
+    centre (`Pool.noise_positions`). Their damped rows are two-sided, carry no deviation, and pass."""
+    from tensor_engine.primitives.pool import Pool
+    case = Pool().conformance_case()
+    checks = case.measure("compression", ADAM)
+    rows = {c.name: c for c in _damped(checks) if c.name in ("W_out", "W_z", "pooled_bias")}
+    assert len(rows) == 3 and all(c.bound is None and c.expected is None for c in rows.values())
+    level = ERROR_RATE / n_tests(checks)
+    assert all(c.failure(case.allowance, level) is None for c in rows.values())
+
+
 def test_an_eps_on_an_upper_bounded_gradient_names_the_claims_it_rests_on():
     """`solve.unattained_reasons`: the parameters only bounded above (`Derivation.unattained_grads`) name unattained
     claims on their own use or downstream of it, as the damped row's undetermined reason does."""

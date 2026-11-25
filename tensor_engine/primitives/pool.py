@@ -163,6 +163,11 @@ class Pool(Primitive):
     def gradient_positions(self, op, graph):
         return graph.positions - semantics.quantity(SIZE, op)          # T / r blocks
 
+    def noise_positions(self, op, graph):
+        """A gradient through the logits, p_j (v_j - out) g, is centred over each block: its mean over the T / r
+        blocks is noise at init (`_through_logits`)."""
+        return dict.fromkeys(_through_logits(graph, op), self.gradient_positions(op, graph))
+
     def sum_rule(self, op, d):
         """Over a block's n slots: the softmax's normaliser (positive terms: aligned), the weighted values (terms the
         spread weight times a value, their gain the forward and change rules': a trained reading once the values,
@@ -415,9 +420,9 @@ class Pool(Primitive):
                                kwargs=(("base", base), ("ratios", (1, 4, 16)), ("seq", 32), ("batch", 8),
                                        ("seeds", 14)),
                                deviations=lambda: tuple(
-                                   Deviation(quantity, name, "lower", pooled, axis="compression", offset=offset,
+                                   Deviation("param", name, "lower", pooled, axis="compression", offset=offset,
                                              derived=True)
-                                   for name, offset in offsets.items() for quantity in ("param", "damped")))
+                                   for name, offset in offsets.items()))     # eps reads the noise itself
 
     # ----- frontend --------------------------------------------------------------------------------------------------
     def traced(self):

@@ -3148,6 +3148,9 @@ def labelled_eps_readings(d: Derivation, optimizer, names: list[str], other: Der
     if not run.bracketed:      # a bracket refused or cut: its readings are not all read
         return None
     slices = parts.slices_of(d.graph)
+    counts = position_counts(d.graph)
+    centred = [(name, positions) for op in d.graph.ops
+               for name, positions in primitives.of(op).noise_positions(op, d.graph).items()]
     from .roles import blocks       # (roles imports the primitives, as this module does)
     layered = [(op, spread) for block in blocks(d.graph).values() for op in block.ops if op.param is not None
                if (spread := primitives.of(op).layer_spread(op, tuple(block.ops), d.graph)) is not None]
@@ -3175,6 +3178,15 @@ def labelled_eps_readings(d: Derivation, optimizer, names: list[str], other: Der
         readings += [EpsReading(step[name], step=k, bracket=bracket)
                      for bracket, steps in (("aligned", run.grad), ("lower", run.lower.grad))
                      for k, step in enumerate(steps, 1) if step[name] is not None]
+        # what the step executes: the readings are one use's coherent part (`rules.param_activation`); its noise, one
+        # use's over sqrt(P) for the P = B x positions it is the mean of independent terms over (a use's, or a group
+        # an op centres it over: `Primitive.noise_positions`), grows where those shrink and sets the gradient there
+        noise = [count.scale * Fraction(-1, 2) for op in d.graph.ops if op.param is not None and op.param.name == name
+                 if (count := absolute(counts.get(op.output.name))) is not None and count.source is None]
+        noise += [positions * Fraction(-1, 2) for centred_name, positions in centred if centred_name == name]
+        readings = [reading if reading.gradient is None else
+                    reading._replace(gradient=mono_max([reading.gradient] + [reading.gradient + n for n in noise]))
+                    for reading in readings]
         # a block parameter's readings at its smallest layer too (`Primitive.layer_spread`): the one eps damps most
         spreads = [spread for op, spread in layered if op.param.name == name]
         found[name] = readings + [reading._replace(gradient=reading.gradient + factor, smallest_layer=premise)
