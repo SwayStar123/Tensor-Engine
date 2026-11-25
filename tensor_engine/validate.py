@@ -1225,9 +1225,9 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
     """Fit measurements (``data``: {ratio: {key: per-seed values}}) and compare them with a derivation (shared by both
     torch executors); each check carries the side on which the derivation's exponent is only a bound (`bounds`).
     ``step``: the last optimizer step the measured change covers (`Derivation.crossed_along`). The measured passes hold
-    the measured step's top-k selections (`HeldSelection`), so the change rows are the derivation's `held_reading`; the
-    gradient and parameter rows read ``d`` itself (the steps before re-select freely, the gradient pass is the first
-    draw)."""
+    the measured step's top-k selections (`HeldSelection`), so the change rows are the derivation's `held_reading` (a
+    first step's at its step-1 updates, `first_updates`); the gradient and parameter rows read ``d`` itself (the steps
+    before re-select freely, the gradient pass is the first draw)."""
     keys = set(data[ratios[0]])
     for ratio in ratios:
         if set(data[ratio]) != keys:
@@ -1235,6 +1235,8 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                              f"ratio {ratio}, missing {keys - set(data[ratio])}, extra {set(data[ratio]) - keys}")
     grads, gradient_regimes = gradient_reading(d, gradient_scale)
     derived, d = d, held_reading(d)
+    # a first step's changes: every update at its step-1 order (`first_updates`), selections held as `held_reading`'s
+    changes = d if executed.first_step is None else reading(derived, first_updates(derived, executed.first_step))
     x = np.array(executed.x)
     structural_zero = _structural_zeros(graph)
     ray = {axis: Fraction(1)}
@@ -1243,7 +1245,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
     crossed = {key: found for source, kinds in ((d, ("forward", "delta")), (grads, ("param",)))
                for key, found in source.crossed_along(axis, ratios, step=step, tolerance=SMALL_SIZES).items()
                if key[0] in kinds}
-    one_sided = bounds(d, grads, axis, executed.first_step)
+    one_sided = bounds(changes, grads, axis, executed.first_step)
     checks = []
     for key in data[ratios[0]]:
         quantity, name = key
@@ -1275,9 +1277,9 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
         elif quantity == "grad":
             m = grads.grad.get(name)
         elif quantity == "delta":
-            m = d.delta.get(name)
+            m = changes.delta.get(name)
         elif quantity in CLASS_QUANTITIES:
-            m = mono_max([d.delta[t.name] for t in graph.loss_inputs if d.delta.get(t.name) is not None])
+            m = mono_max([changes.delta[t.name] for t in graph.loss_inputs if changes.delta.get(t.name) is not None])
         elif quantity == "own":
             try:
                 m, own_bound = own_bounded(derived, name, axis, ratios, executed.first_step)
@@ -1360,25 +1362,27 @@ def own_change(d: Derivation, name: str, axis: str, uses, scales: Mapping | None
     return mono_max([e.delta[t] for t in uses if e.delta.get(t) is not None])
 
 
-def first_update(d: Derivation, name: str, optimizer) -> dict:
-    """``d``'s scales with ``name``'s update at its step-1 order (`onset.orders`): a step linear in the gradient is
-    sized by its init-scale gradient, which can sit below its training-scale one; a scale-invariant step's is its
-    steady one (a no-op). A parameter that never steps keeps its scales; one whose first update comes later refuses."""
-    s = d.scales.get(name)
+def first_updates(d: Derivation, optimizer) -> dict:
+    """``d``'s scales with every update at its step-1 order (`onset.orders`): a step linear in the gradient is sized by
+    its init-scale gradient, which can sit below its training-scale one; a scale-invariant step's is its steady one (a
+    no-op). A parameter that never steps keeps its scales; one whose first update comes later does not step."""
     first = orders(d, optimizer).update[0]
-    if s is None or s.mu is None or name not in first:
-        return d.scales
-    if first[name] is None:
-        raise DerivationError(f"{name}: no update at step 1 (`onset`), so no first-step own change")
-    return d.scales | {name: replace(s, mu=first[name])}
+    return {name: replace(s, mu=first[name]) if s.mu is not None and name in first else s
+            for name, s in d.scales.items()}
 
 
 def own_bounded(d: Derivation, name: str, axis: str, ratios, first_step) -> tuple:
     """(`own_change` at ``name``'s uses, the `Bound` it carries along ``axis``): none where a use leading it over
     ``ratios`` is two-sided, else the leading uses' bounds (`bounds`: unattained claims, depth sums, a first step's
     rank-one lift and activation alignment) merged; opposite sides or an undetermined bound refuse. At a first step
-    (``first_step``) it reads `first_update`."""
-    e = _own_reading(d, name, axis, None if first_step is None else first_update(d, name, first_step))
+    (``first_step``) ``name`` steps by its step-1 update (`first_updates`); one whose first update comes later refuses."""
+    if first_step is None:
+        e = _own_reading(d, name, axis)
+    else:
+        scales = first_updates(d, first_step)
+        if scales[name].mu is None and d.scales[name].mu is not None:
+            raise DerivationError(f"{name}: no update at step 1 (`onset`), so no first-step own change")
+        e = _own_reading(d, name, axis, scales)
     rows = {op.output.name: e.delta[op.output.name] for op in param_uses(d.graph, name)
             if e.delta.get(op.output.name) is not None}
     m = mono_max(list(rows.values()))

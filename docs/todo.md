@@ -343,6 +343,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   break-it shows more carriers (a bias after the pool +0.51, W_in / W_v / W_out with random logits up to +0.4, the
   values' maps −0.47 at B T = 4096). Derive the offset from the derivation (the per-loss-position gradient's common
   part and P_eff) and gate every case by it.
+- **Validator eps degree** (findings 2026-11-25). The validator executes BASE_EPS/T for every optimizer; a degree-2 eps
+  (Adafactor, Kronecker) should use BASE_EPS^degree.
+- **Fixed position counts in crossovers** (findings 2026-11-25). A pool over P independent positions reads its init at
+  P^-1/2 and a coherent change at P^0; no row carries P, so a W0 dx term it lifts above dW x is not seen as a crossover
+  (#464's Muon GLU fixture, delta up).
 - **Theory-fuzzer follow-ups.** → `research/theory_fuzzer.md` "Open after task 77"; then validator V2 (V3, V5 fixed
   and V4 open in task 81). Fuzzer calibration: at 36fae2e the bands re-select as stored on the gate's own code
   (0.16; the 0.49 / 0.54 of findings 2026-11-22 do not reproduce); with crossover ranges and null runs, (0.09, 0.09)

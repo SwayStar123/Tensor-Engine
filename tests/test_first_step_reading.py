@@ -1,6 +1,6 @@
 """A first step's readings (findings 2026-11-25): an activation sum read aligned through a gradient not yet at its
 steady order is an upper bound, its independent reading the floor (`bounds._unbuilt_alignment`), and each parameter
-moves its own output at its step-1 update (`validate.first_update`). The random-architecture fuzzer's attention-scores
+moves its own output at its step-1 update (`validate.first_updates`). The random-architecture fuzzer's attention-scores
 bucket, shrunk: SGD, an un-normed residual attention with d_head growing with the width."""
 from dataclasses import replace
 from functools import cache
@@ -18,8 +18,8 @@ from tensor_engine.model_zoo import torch_models as zoo
 from tensor_engine.onset import orders
 from tensor_engine.provenance import scoped, zero_set
 from tensor_engine.solve import evaluate_resolved
-from tensor_engine.validate import (ERROR_RATE, SMALL_SIZES, engine_slope, first_update, module_conformance, n_tests,
-                                    own_change, param_uses)
+from tensor_engine.validate import (ERROR_RATE, SMALL_SIZES, engine_slope, first_updates, module_conformance, n_tests,
+                                    own_bounded, own_change, param_uses)
 
 SEEDS = 12
 SCORES = ("scaled_dot_product_attention_scores", "scaled_dot_product_attention_probs")
@@ -78,7 +78,7 @@ def test_a_first_step_moves_a_gradient_linear_weights_own_output_at_its_step_one
     for name in ("q.weight", "k.weight"):
         uses = [op.output.name for op in param_uses(derivation.graph, name)]
         first, trained = (engine_slope(own_change(derivation, name, "width", uses, scales), "width", ratios)
-                          for scales in (first_update(derivation, name, SGD), None))
+                          for scales in (first_updates(derivation, SGD), None))
         check = checks["own", name]
         assert check.engine == first < trained, check
         assert check.failure(SMALL_SIZES, level) is None, check
@@ -108,13 +108,16 @@ def test_a_first_step_keeps_changes_with_no_unbuilt_activation_sum_two_sided(bui
 
 
 @pytest.mark.parametrize("optimizer", (SGD, ADAM), ids=lambda o: o.name)
-def test_first_update_reads_the_step_one_update_and_refuses_a_later_onset(optimizer):
+def test_first_updates_reads_the_step_one_update_and_refuses_a_later_onset(optimizer):
     """Off attention: the readout steps at its steady update at step 1 (a no-op), the frozen bias keeps its scales,
-    and fc1 / fc2, whose first gradient comes after the zero readout's first step, refuse a first-step own change."""
+    and fc1 / fc2, whose first gradient comes after the zero readout's first step, do not step at step 1 and refuse a
+    first-step own change."""
     d = derive_for(trace(_zero_head_mlp, lambda model: (torch.randn(4, 32),), (16, 32), {"x": "BF"}).graph, optimizer)
     assert orders(d, optimizer).update[0]["head.weight"] == d.scales["head.weight"].mu
+    first = first_updates(d, optimizer)
     for name in ("head.weight", "fc1.bias"):
-        assert first_update(d, name, optimizer) == d.scales, name
+        assert first[name] == d.scales[name], name
     for name in ("fc1.weight", "fc2.weight"):
+        assert first[name].mu is None, name
         with pytest.raises(DerivationError, match="no update at step 1"):
-            first_update(d, name, optimizer)
+            own_bounded(d, name, "width", (1, 2, 4), optimizer)
