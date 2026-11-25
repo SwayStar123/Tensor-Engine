@@ -23,8 +23,8 @@ from .validate import (DEPARTURE, POWER, SLOPE_ROUNDING, SMALL_SIZES, Finding, M
 
 # coefficient -> the quantities that read it: on a use's output (`ON_USES`) or on the parameter (the rest)
 READS = {"init_std": ("forward", "init"), "multiplier": ("forward", "init", "own", "param"),
-         "lr": ("delta", "own", "step", "signal"), "eps": ("eps", "signal"), "weight_decay": ("decay", "signal"),
-         "one_minus_beta1": (), "one_minus_beta2": ()}
+         "lr": ("delta", "own", "step", "signal", "update"), "eps": ("eps", "signal"),
+         "weight_decay": ("decay", "signal"), "one_minus_beta1": (), "one_minus_beta2": ()}
 ON_USES = frozenset({"forward", "delta"})
 # the parameter scales a coefficient moves (`rules.ParamScales`; a step's grown part moves with it)
 MOVES = {"init_std": ("sigma",), "lr": ("mu", "grown"), "multiplier": ("sigma", "mu", "grown")}
@@ -114,6 +114,11 @@ class _Shifts:
             return {1: ALTERNATIVE, -1: -ALTERNATIVE} if coefficient == "multiplier" else {1: None, -1: None}
         if coefficient not in MOVES:
             return {1: None, -1: None}
+        if quantity == "update":        # mu plus terms that do not read it (`validate.first_update`)
+            mu = self.d.scales[param].mu
+            return {direction: engine_slope(self._scales(param, coefficient, direction)[param].mu, self.axis,
+                                            self.ratios) - engine_slope(mu, self.axis, self.ratios)
+                    for direction in (1, -1)}
         base = self._exponent(param, None, 0, quantity, name)
         return {direction: None if base is None or (found := self._exponent(param, coefficient, direction, quantity,
                                                                               name)) is None else found - base

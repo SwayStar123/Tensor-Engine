@@ -367,7 +367,7 @@ def test_own_carries_its_leading_uses_bound(monkeypatch):
     real = validate.bounds
     monkeypatch.setattr(validate, "bounds", lambda d, grads, axis, first: {**real(d, grads, axis, first),
                                                                            ("delta", use): Bound(UPPER, "planted")})
-    m, bound = own_bounded(derivation, "fc2.weight", "width", (1, 2, 4), None)
+    m, bound, _ = own_bounded(derivation, "fc2.weight", "width", (1, 2, 4), None)
     assert m == own_change(derivation, "fc2.weight", "width", [use]) and bound.side == UPPER and "planted" in bound.why
 
 

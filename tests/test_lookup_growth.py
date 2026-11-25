@@ -117,7 +117,7 @@ def test_executed_lookup_matches_the_derivation_as_vocab_grows(opt):
     whose rule crossover is unplaced (the token table's `linear_lookup_rows`) are undetermined, not compared."""
     checks = conformance(lookup_mlp(positions=True), opt, "width", ratios=(1, 2, 4, 8, 16), base=BASE, batch=2, seq=4,
                          seeds=LOOKUP_SEEDS)
-    assert measured(checks) == expected_quantities(lookup_mlp(positions=True))
+    assert measured(checks) == expected_quantities(lookup_mlp(positions=True), first_step=True)
     by = {(c.quantity, c.name): c for c in checks}
     assert ("forward", "embed") in by and ("delta", "embed") in by and ("delta", "pos_embed") in by
     unplaced = {key for key, found in derive_for(lookup_mlp(positions=True), opt).crossovers.items()
@@ -142,7 +142,7 @@ def test_conformance_sees_the_dense_reading(monkeypatch):
     monkeypatch.setitem(vocabulary.FLAGS, "selects", lambda env: False)      # the rules' fan-in
     checks = conformance(lookup_mlp(), ADAM, "width", ratios=(1, 2, 4, 8, 16), base=BASE, batch=2, seq=4,
                          seeds=LOOKUP_SEEDS)
-    assert measured(checks) == expected_quantities(lookup_mlp())
+    assert measured(checks) == expected_quantities(lookup_mlp(), first_step=True)
     gap = float((lookup - _rules(lookup_mlp(), ADAM)[1]["embed"].init_std).get("width"))
     assert gap == 0.5
     # below the engine by more than the gap less the allowance, plus its margin: gated from below only

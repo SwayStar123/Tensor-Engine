@@ -1354,7 +1354,7 @@ def _deepseek_checks(optimizer):
     base = {"vocab": 512, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 86}
     checks = conformance(deep_transformer(modern=True), optimizer, "width", ratios=(1, 2, 4, 8), base=base,
                          base_depth={"stream": 2}, batch=1, seq=4, seeds=DEEPSEEK_SEEDS, gradient_scale="init")
-    assert measured(checks) == expected_quantities(deep_transformer(modern=True))
+    assert measured(checks) == expected_quantities(deep_transformer(modern=True), first_step=True)
     return checks
 
 

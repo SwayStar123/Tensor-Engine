@@ -190,11 +190,11 @@ def test_full_rank_post_moment_needs_no_rank_one_control(path, full_rank_post_mo
         _, _, data, executed = measure(graph, optimizer, "width", (1, 2, 4), base, {}, **options)
         assert executed.first_step is optimizer
         for values in data.values():
-            assert set(values) == expected_quantities(graph)
+            assert set(values) == expected_quantities(graph, first_step=True)
             assert all(np.isfinite(samples).all() for samples in values.values())
     else:
         checks = conformance(graph, optimizer, "width", (1, 2, 4), base, {}, **options)
-        assert measured(checks) == expected_quantities(graph)
+        assert measured(checks) == expected_quantities(graph, first_step=True)
         assert all(np.isfinite(c.measured) for c in checks)
 
 

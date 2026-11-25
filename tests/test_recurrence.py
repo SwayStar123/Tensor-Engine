@@ -511,7 +511,7 @@ def test_heads_regime_conforms(opt):
     """Kimi K3's regime (heads grow with width, head dim fixed): every forward / gradient / parameter-gradient /
     per-step-change slope within the allowance of the engine (measured with no exceptions)."""
     checks = conformance(_kda_graph(head_dim_grows=False), opt, "width", **HEADS_KWARGS)
-    assert measured(checks) == expected_quantities(_kda_graph(head_dim_grows=False))
+    assert measured(checks) == expected_quantities(_kda_graph(head_dim_grows=False), first_step=True)
     assert off(checks, HEADS_SIZES) == []
 
 
