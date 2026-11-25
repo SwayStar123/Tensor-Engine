@@ -3,6 +3,22 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-25 — #464's fixed-hidden GLU / fixed-rank bottleneck width misses are crossovers and step-one readings, not exponent errors
+
+A fixed h behind a fan-in-n matrix (init n^-1, readout-like) puts its output at n^-1/2 at init, so terms of a
+product's or a linear's change that read that init (a db, W0 dx at CLT) are n^-1/2 with large constants, while the
+derived Θ(1) term is second order in the step (da db), eps-damped, or carries a small module constant (a 0.1 gain). On
+the shipped path (`Traced.init_`, `param_groups`, `EngineOptimizer`), first step, widths up to 4096-32768:
+- Bucket 12 (Adam): delta mul / down -0.7 at widths 16-64 (replicated at seeds 0 / 100 / 200), drifting to -0.4 by
+  1024 at base lr 1e-3; at lr 1e-1 it reaches ~0 from width 128 (the crossover moves as lr^-2: da db against a db).
+- Bucket 8 (Adafactor): base eps 1e-4 on the squared gradient (~1e-6) damps W dx 100x below W0 dx; at eps 1e-12
+  delta gate is flat from 256, mul then as bucket 12.
+- Buckets 5, 16 (Muon): the h x n gradient becomes rank one (sigma_2 / sigma_1 ~ 1/n), the quintic drops the rest (a
+  constant factor, flat from 4096 to 32768); delta gain*y is dominated by dgain y0 ~ n^-1/2 against 0.1 dy.
+- Buckets 27 (seed 557), 42 (seed 591) (SGD, fixed-rank bottleneck): every missing row is an `onset.alignment_params`
+  update (TRAINED_ALIGNMENT); at step one the backward sum over the fixed-fan-in up's transpose is CLT (n^-1/2), as
+  measured. The referee compares the first step with training-scale change rows. Seed 593 now refuses (zero-RMS seed).
+
 ## 2026-11-24 — #426's zoo Llama rope-path and BERT attention-gradient misses were the training reading
 
 At the init reading (#429's `module_conformance` default) they conform at the same seeds (Llama wq -2.11 vs -2, BERT
