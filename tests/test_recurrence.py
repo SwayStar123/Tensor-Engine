@@ -38,7 +38,8 @@ from tensor_engine.rules import aligned_gain, coherent_average_names
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.assumptions import Coherence
-from tensor_engine.validate import (ERROR_RATE, SMALL_SIZES, Check, Deviation, engine_slope, conformance, expect,
+from tensor_engine.validate import (ERROR_RATE, SMALL_SIZES, Check, Deviation, _first_rank_unread, at_measurement,
+                                    engine_slope, conformance, expect,
                                     expected_quantities, fired, measure, measured, off, powered_seeds, stale)
 
 from tests.known_misses import listed
@@ -514,10 +515,14 @@ def test_heads_regime_conforms(opt):
     fan-out of 4 meets those 16 rows inside the ratios (the first step's rank crossover)."""
     checks = conformance(_kda_graph(head_dim_grows=False), opt, "width", **HEADS_KWARGS)
     assert measured(checks) == expected_quantities(_kda_graph(head_dim_grows=False), first_step=True)
-    undetermined = [c for c in checks if c.undetermined is not None]
-    assert all(c.quantity == "own" and "rank_one_lifts" in c.undetermined
-               or c.quantity == "update" and "its first step's rank crossover" in c.undetermined for c in undetermined)
-    assert bool(undetermined) == (opt is MUON)
+    d = derive_for(at_measurement(_kda_graph(head_dim_grows=False), HEADS_KWARGS["base"], {}, batch=1, seq=16), opt,
+                   init_independent_of=("depth",))
+    unread = {n for n, r in d.params.items() if r.mu is not None and _first_rank_unread(d, n, "width", opt)}
+    assert {c.name for c in checks if c.quantity == "own" and c.undetermined is not None} == unread
+    assert all("its first step's rank crossover" in c.undetermined for c in checks
+               if c.quantity == "update" and c.undetermined is not None)
+    assert not [c for c in checks if c.undetermined is not None and c.quantity not in ("own", "update")]
+    assert bool(unread) == (opt is MUON)
     assert off([c for c in checks if c.undetermined is None], HEADS_SIZES) == []
 
 

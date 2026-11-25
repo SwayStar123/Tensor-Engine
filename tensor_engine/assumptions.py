@@ -1887,6 +1887,11 @@ BOUNDED_RADIAL_SHARE_BEYOND_SAMPLE = Stated(
     "orthogonalities the limit is not shown to supply) bounds the share by 1 - prod_w (1 + fan_out_w / fan_in_w)^-1; "
     "a consumer's backward built from its own forward output (a loss on W y) can make it Theta(1), not ~1/n "
     "(measured: tests/test_transpose_bounds.py, width 512)")
+SMALL_POLAR_RETRACTION = Stated(
+    "small polar retraction",
+    "a first step retracted onto a Stiefel manifold (s x polar) moves the weight no farther than the step itself to "
+    "within the conformance allowance: the polar map's excess over the step is second order in the step over s, and is "
+    "not derived (a sphere's radial one is, `validate._update_checks`).")
 BOUNDED_RADIAL_SHARE = Stated(
     "bounded radial share",
     "at init, on the statistics sampled at the base build, the output gradient times the gain is not radial: its part "

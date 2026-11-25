@@ -1426,8 +1426,10 @@ def test_module_conformance_measures_a_stack_at_the_model_root_along_depth():
     traced = trace(RootPreNormStack, example, None, {"x": "BTF"}, axes={"width": (8, 16), "depth": (1, 2)})
     assert traced.stacks == {"": "depth"} and stack_stream("") in traced.graph.tensors
     derivation = derive(traced.graph)
+    # 13 seeds needed: the first-step update and own rows add tests, so each test's share of the level shrinks and its
+    # margin grows; at 12 the input layer's gradient check is underpowered
     checks = module_conformance(RootPreNormStack, example, traced, derivation, parameterize(derivation, ADAM), ADAM,
-                                ratios={"depth": (2, 4, 8)}, seeds=powered_seeds(13))     # 13 needed (input layer)
+                                ratios={"depth": (2, 4, 8)}, seeds=powered_seeds(13))
     assert expected_quantities(traced.graph) <= measured(checks["depth"])
     assert off(checks["depth"], MODULE_SIZES) == []
 

@@ -10,7 +10,7 @@ from torch import nn
 from tensor_engine import ADAFACTOR, Mono, parameterize
 from tensor_engine.bounds import UPPER
 from tensor_engine.calculus import ADAM, LION, MUON, SGD, SHAMPOO, SOAP, Sphere, step_one_rank
-from tensor_engine.coverage import ALTERNATIVE, SIDES, _outcome, _Shifts, identified
+from tensor_engine.coverage import ALTERNATIVE, SIDES, _outcome, _Shifts, coverage, identified
 from tensor_engine.frontend import trace
 from tensor_engine.model_zoo import torch_models as zoo
 from tensor_engine.model_zoo.models import mlp, parallel_block
@@ -27,27 +27,32 @@ HIDDEN, MODULE_HIDDEN = "W_h1", "fc2.weight"
 EXAMPLE = lambda model: (torch.randn(8, 32),)  # noqa: E731
 
 
-def _planted(name: str, sign: int):
-    """An edit of the rendered rules: ``name``'s lr exponent off by ``sign`` / 2 along width."""
+def _planted(name: str, sign: int, coefficient: str = "lr"):
+    """An edit of the rendered rules: ``name``'s ``coefficient`` exponent off by ``sign`` / 2 along width."""
     def edit(rules):
-        return {**rules, name: replace(rules[name], lr=rules[name].lr + Mono.of(width=sign / 2))} if sign else rules
+        moved = getattr(rules[name], coefficient) + Mono.of(width=sign / 2)
+        return {**rules, name: replace(rules[name], **{coefficient: moved})} if sign else rules
     return edit
 
 
 @cache
 def _graph_checks(optimizer: str, sign: int = 0) -> dict:
-    checks = conformance(mlp(), OPTIMIZERS[optimizer], "width", **KWARGS, edit_rules=_planted(HIDDEN, sign))
+    opt = Sphere(ADAM) if optimizer == "sphere" else OPTIMIZERS[optimizer]
+    checks = conformance(mlp(), opt, "width", **KWARGS, edit_rules=_planted(HIDDEN, sign))
     return {(c.quantity, c.name): c for c in checks}
 
 
 @cache
-def _module(optimizer: str, sign: int = 0):
+def _module(optimizer: str, sign: int = 0, coefficient: str = "lr"):
     opt = OPTIMIZERS[optimizer]
     traced = trace(zoo.MLP, EXAMPLE, (16, 32), {"x": "BF"})
     derivation = derive_for(traced.graph, opt)
-    rules = parameterize(derivation, opt)
-    rules = _planted(MODULE_HIDDEN, sign)(rules)
-    return derivation, module_conformance(zoo.MLP, EXAMPLE, traced, derivation, rules, opt, seeds=6)
+    rules = _planted(MODULE_HIDDEN, sign, coefficient)(parameterize(derivation, opt))
+    return derivation, rules, module_conformance(zoo.MLP, EXAMPLE, traced, derivation, rules, opt, seeds=6)
+
+
+def _rows(result) -> dict:
+    return {(c.quantity, c.name): c for c in result["width"]}
 
 
 def _level(checks) -> float:
@@ -55,9 +60,9 @@ def _level(checks) -> float:
 
 
 @pytest.mark.parametrize("optimizer", [*OPTIMIZERS, "sphere"])
-def test_step_entry_inverts_lr(optimizer):
-    """lr is the stored update less `Optimizer.step_entry` at the step's sizing gradient, so the derived first step read
-    there is the update itself wherever the first step runs the rank the rules read. The Muon preset's polar rule
+def test_first_update_at_the_sizing_gradient_is_the_update(optimizer):
+    """The derived first step read at the gradient lr is sized at (`Optimizer.step_gradient`) is the update itself
+    wherever the first step runs the rank the rules read. The Muon preset's polar rule
     reads a full rank (`Orthogonal.assumes`: rank-free lr), which an 8-row first gradient below the fans does not
     have: its first step is smaller (`step_one_rank`)."""
     opt = Sphere(ADAM) if optimizer == "sphere" else OPTIMIZERS[optimizer]
@@ -66,9 +71,7 @@ def test_step_entry_inverts_lr(optimizer):
     stepped = [(name, r) for name, r in d.params.items() if r.mu is not None]
     assert stepped
     for name, r in stepped:
-        alpha, g = Mono(), opt.step_gradient(r)
-        assert opt.lr(r, alpha) == (r.mu - alpha) - opt.step_entry(r, alpha, g)
-        first = first_update(d, name, opt, alpha, g)
+        first = first_update(d, name, opt, Mono(), opt.step_gradient(r))
         transform = opt.transform_for(r.param, r.geometry)
         if r.param.is_matrix and getattr(transform, "rank", None) == "full" and step_one_rank(r.geometry).size \
                 != r.geometry.read_fan_in.min(r.geometry.fan_out):
@@ -95,10 +98,12 @@ def test_planted_lr_fires_update(optimizer, sign):
 @pytest.mark.parametrize("sign", [1, -1])
 @pytest.mark.parametrize("optimizer", ["adam", "sgd", "muon"])
 def test_planted_lr_module_path(optimizer, sign):
-    checks = {(c.quantity, c.name): c for c in _module(optimizer, sign)[1]["width"]}
-    check = checks["update", MODULE_HIDDEN]
-    assert check.failure(SMALL_SIZES, _module(optimizer, sign)[1].level) is not None
-    assert check.error * sign > 0
+    result = _module(optimizer, sign)[2]
+    check = _rows(result)["update", MODULE_HIDDEN]
+    assert check.failure(SMALL_SIZES, result.level) is not None
+    # up to float32 rounding of the stored step
+    assert check.error - _rows(_module(optimizer)[2])["update", MODULE_HIDDEN].error == pytest.approx(sign / 2,
+                                                                                                      abs=1e-4)
 
 
 @pytest.mark.parametrize("optimizer", ["sgd", "adam", "lion", "muon"])
@@ -110,11 +115,10 @@ def test_correct_model_update_passes(optimizer):
     for c in rows:
         assert c.undetermined is None and c.side is None
         assert c.failure(SMALL_SIZES, _level(graph.values())) is None
-    if optimizer != "lion":
-        result = _module(optimizer)[1]
-        for c in result["width"]:
-            if c.quantity == "update":
-                assert c.undetermined is None and c.side is None and c.failure(SMALL_SIZES, result.level) is None
+    result = _module(optimizer)[2]
+    for c in result["width"]:
+        if c.quantity == "update":
+            assert c.undetermined is None and c.side is None and c.failure(SMALL_SIZES, result.level) is None
 
 
 class ZeroHeadMLP(zoo.MLP):
@@ -138,23 +142,45 @@ def test_zero_step_unchecked():
 
 def test_sphere_update_side():
     """On a sphere with normalised steps the retraction drops the step's radial part: a matrix's update row is an
-    upper bound; a vector, off the sphere, stays two-sided."""
-    checks = conformance(mlp(), Sphere(ADAM), "width", **KWARGS)
-    rows = {c.name: c for c in checks if c.quantity == "update"}
+    upper bound (its seeds' share is their own, `effective_share`); a vector, off the sphere, stays two-sided. A larger
+    lr fails the bound; a smaller one is on its open side, unseen by design."""
+    checks = _graph_checks("sphere")
+    rows = {name: c for (q, name), c in checks.items() if q == "update"}
     assert rows[HIDDEN].side == UPPER and "retraction" in rows[HIDDEN].bound.why
+    assert not rows[HIDDEN].pooled and rows[HIDDEN].share == 1.0      # a paired row's `effective_share`
     assert rows["b_h1"].side is None
-    assert all(c.failure(SMALL_SIZES, _level(checks)) is None for c in rows.values())
+    assert all(c.failure(SMALL_SIZES, _level(checks.values())) is None for c in rows.values())
+    larger, smaller = _graph_checks("sphere", 1), _graph_checks("sphere", -1)
+    assert larger["update", HIDDEN].failure(SMALL_SIZES, _level(larger.values())) is not None
+    assert smaller["update", HIDDEN].failure(SMALL_SIZES, _level(smaller.values())) is None
+    assert smaller["update", HIDDEN].error < -SMALL_SIZES
 
 
 def test_coverage_update_identifies_lr():
     """lr moves the update row's derived exponent one for one, so a passing two-sided row closes both lr sides."""
-    derivation, result = _module("adam")
-    shifts = _Shifts(derivation, "width", result.ratios["width"])
+    derivation, rules, result = _module("adam")
+    shifts = _Shifts(derivation, rules, "width", result.ratios["width"])
     moved = shifts.moved(MODULE_HIDDEN, "lr", "update", MODULE_HIDDEN)
     assert moved == pytest.approx({1: ALTERNATIVE, -1: -ALTERNATIVE})
     check = next(c for c in result["width"] if (c.quantity, c.name) == ("update", MODULE_HIDDEN))
     assert identified(check, moved) == set(SIDES)
     assert _outcome(check, result.level) is Outcome.PASSED
+
+
+def test_a_planted_multiplier_fails_the_multiplier_cells_update_reading():
+    """The displacement is made effective by the emitted multiplier, and SGD's stored step moves with the stored
+    gradient the multiplier scales (which the gradient check, read at the emitted multiplier, keeps): a multiplier off
+    by 1/2 moves the update row by the derived shift and charges the multiplier cell, which reads the row with the lr
+    cell (`coverage.READS`)."""
+    derivation, rules, result = _module("sgd", 1, "multiplier")
+    check = _rows(result)["update", MODULE_HIDDEN]
+    assert check.failure(SMALL_SIZES, result.level) is not None
+    moved = _Shifts(derivation, rules, "width", result.ratios["width"]).moved(MODULE_HIDDEN, "multiplier", "update",
+                                                                              MODULE_HIDDEN)
+    # up to float32 rounding of the stored step
+    assert check.error - _rows(_module("sgd")[2])["update", MODULE_HIDDEN].error == pytest.approx(moved[1], abs=1e-4)
+    cell = coverage(derivation, rules, result, ("width",))[MODULE_HIDDEN]["multiplier"]["width"]
+    assert cell.status is Outcome.FAILED and f"fails: {check}" in cell.reason
 
 
 def test_own_reads_first_step_mu():
