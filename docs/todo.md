@@ -208,10 +208,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Now: the library path and the release
 
-- **Plants for the unscanned checks (`tests/test_plants.py` `UNSCANNED`).** The engine's derivation guards (solve,
-  calculus, parts, primitives, tp, ...) and the experiment scripts' preflights define checks with no registered
-  plant; record-valued deciders (`coord.decide`, `verdicts.paired`, `collect._target_gates`) are covered only through
-  their planted scalar parts.
 - **Totality classifier, latent holes (#243 review; no shipped claim hits them).** An alias in an equation's codomain
   is not unfolded; `indexBinder` runs before the proof-carrying tests (a function into `Fin m` skips them); library
   classes such as `[Unique (Fin n)]` read as domains; an unused compound binder (`Fin n × ℝ`) is not an index.
