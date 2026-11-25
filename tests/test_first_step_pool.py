@@ -410,8 +410,8 @@ def test_slot_kurtoses_match_explicit_coefficients_at_unequal_value_variances():
                          keys * logit4.sum(-1).mean() / logit2.sum(-1).mean() ** 2])
     blocks = np.split(p, len(p) // softmax.SAMPLES)     # the rule's table is the stream's first block of the same size
     spread = np.array([kurtoses(block) for block in blocks])
-    prediction_band = [bands.mean(spread[:, i], tests=3) * math.sqrt(len(blocks) + 1) for i in range(3)]
-    np.testing.assert_allclose(predicted_kurt, kurtoses(p), rtol=0, atol=prediction_band)
+    for predicted, expected, draws in zip(predicted_kurt, kurtoses(p), spread.T):
+        assert abs(predicted - expected) <= bands.mean(draws, tests=3) * math.sqrt(len(blocks) + 1)
     with pytest.raises(ValueError, match="constant keys"):
         pool_module._slot_kurtoses(softmax.row_law([[True, True]], 1.0, 2, constant=[False, True]), np.ones(2), kappa)
 

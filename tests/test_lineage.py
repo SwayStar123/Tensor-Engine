@@ -1418,7 +1418,8 @@ def test_a_sum_along_an_axis_one_weight_is_applied_along_follows_its_input_s_cor
     count = g.dims["c"].size.get("width")
     exponent = (derivation.forward["summed"] - derivation.forward["W"]).get("width")
     assert exponent == (count if coherent else count * Fraction(1, 2))
-    _grows_as(8 ** float(exponent), g, derivation, "summed", "W", {"a": 4, "b": 32})
+    noise = math.pi - 1 if coherent and source == "shared_mean" else 0.0     # Var relu(z) / E[relu(z)]^2
+    _grows_as(8 ** float(exponent), g, derivation, "summed", "W", {"a": 4, "b": 32}, noise=noise)
 
 
 def _growth_squares(g, derivation, out: str, ref: str, sizes: dict, const: dict | None, draws: int,
@@ -1448,11 +1449,15 @@ def _growth(g, derivation, out: str, ref: str, sizes: dict, const: dict | None =
 
 
 def _grows_as(expected: float, g, derivation, out: str, ref: str, sizes: dict, const: dict | None = None,
-              draws: int = SEEDS, ratios: tuple = (2, 16)) -> None:
+              draws: int = SEEDS, ratios: tuple = (2, 16), noise: float = 0.0) -> None:
     """The executed growth of rms(out) / rms(ref) is ``expected`` within its band (a ratio of mean squares over
-    the draws, halved for the root) plus the round-off of a ratio of float64 sums over up to 2^20 terms."""
+    the draws, halved for the root) plus the round-off of a ratio of float64 sums over up to 2^20 terms. ``noise``: a
+    coherent sum of C = 16 x ratio terms of mean mu and variance k mu^2 has mean square C^2 mu^2 (1 + k / C), so its
+    growth is ``expected`` times sqrt((1 + k / C) at the last ratio over the first)."""
     small, large = _growth_squares(g, derivation, out, ref, sizes, const, draws, ratios)
     growth = math.sqrt(large.mean() / small.mean())
+    first, last = (16 * ratio for ratio in (ratios[0], ratios[-1]))
+    expected *= math.sqrt((1 + noise / last) / (1 + noise / first))
     rounding = 20 * torch.finfo(torch.float64).eps
     assert abs(growth - expected) <= growth * (bands.ratio_rel(large, small) / 2 + rounding), growth
 
@@ -2106,7 +2111,9 @@ def test_a_mean_over_a_map_of_dense_data_is_coherent_unless_the_map_is_odd(case,
     assert exponent == (0 if coherent else Fraction(-1, 2))
     assert (INDEPENDENT_DATA in derivation.stated) == (not coherent)
     const = {"B": 1.0} if case == "const_bias" else None
-    _grows_as(8 ** float(exponent), g, derivation, "summed", ref, {"b": 4, "o": 4}, const)
+    # the mean's variance over its squared mean for unit Gaussian data: relu(z) of any scale, x^2, x + 1
+    noise = {"relu": math.pi - 1, "shifted_relu": math.pi - 1, "square": 2.0, "const_bias": 1.0}.get(case, 0.0)
+    _grows_as(8 ** float(exponent), g, derivation, "summed", ref, {"b": 4, "o": 4}, const, noise=noise)
 
 
 def test_a_constant_read_as_zero_mean_is_refuted_by_execution(monkeypatch):
