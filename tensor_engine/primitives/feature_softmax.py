@@ -30,7 +30,7 @@ from ..lipschitz import OpBound, const, extent
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Do, If, Require, Var, claim
 from ..rulelang import semantics
 from .base import (ANY, FEATURES, NONNEGATIVE, POSITION, POSITION_WISE, SCALE, Dependence, PositionMap, Primitive, Sums,
-                   attr_axes, coupled_examples, gradient_formed, own_first, passes, same_axes)
+                   attr_axes, coupled_examples, gradient_formed, own_first, passes, same_axes, unmasked)
 from .softmax import SAMPLES, mean_sum_p2, softmax_draws, softmax_sums
 
 SPREAD_MEMBERS = Stated(
@@ -64,7 +64,7 @@ class FeatureSoftmax(Primitive):
     sums = Sums.DECLARED
 
     def position_map(self, op):
-        return PositionMap(changes=True) if "groups" in op.attrs else POSITION_WISE
+        return PositionMap() if "groups" in op.attrs else POSITION_WISE
 
     def own_stated(self, op, assumptions=None):
         # fixed N: its factor is a constant, so only `coupled_examples` remains
@@ -147,6 +147,14 @@ class FeatureSoftmax(Primitive):
         return Dependence(along=tuple((0, a) for a in attr_axes(self, op, 0, "over")))
 
     # ----- structural zeros: weights summing to 1 -------------------------------------------------------------------
+    def divisor_nonzero(self, op, z, step=None):
+        """A row's (or group's) sum of exponentials: nonzero unless all its logits are masked (-inf; an unknown one
+        is taken finite)."""
+        if step is None:
+            return unmasked(op.inputs[0])
+        finite = step.constants[0] != float("-inf")
+        return _in_groups(op, finite) >= 1 if "groups" in op.attrs else finite.any(-1, keepdim=True)
+
     def forward_zero(self, op, z, pz):
         return False
 
@@ -181,8 +189,9 @@ class FeatureSoftmax(Primitive):
         if "groups" in op.attrs:
             out = torch.where(finite, float("nan"), 0.0).to(torch.float64)
             out[finite & (_in_groups(op, finite) == 1)] = 1.0       # a group's lone finite logit
-            return out
-        return softmax_constants(finite, -1)
+        else:
+            out = softmax_constants(finite, -1)
+        return out.where(torch.as_tensor(self.divisor_nonzero(op, [False], step)), float("nan"))
 
     def run(self, op, xs, w, ctx):
         import torch

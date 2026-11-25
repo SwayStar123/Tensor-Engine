@@ -475,7 +475,7 @@ def test_rules_json_round_trip_frontend_models(build, example, layouts):
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
     data = export_rules(derivation, rules, optimizer=ADAM, base_sizes=traced.bases)
-    assert data["schema_version"] == 25
+    assert data["schema_version"] == 26
     assert data["provenance"]["computed"] is False
     assert "derivation_rests_on" in data
     loaded = load_rules(json.loads(json.dumps(data)))
@@ -1028,3 +1028,15 @@ def test_a_malformed_crossover_ratio_is_rejected():
     data["crossovers"][0]["crossovers"][0]["crossover"] = "foo"
     with pytest.raises(ValueError, match="malformed value"):
         load_rules(data)
+
+
+def test_a_crossover_constant_round_trips_as_a_rational():
+    """Schema 23: a crossover's constant is an exact rational ({numerator, denominator}), not a JSON number."""
+    from fractions import Fraction
+
+    from tensor_engine.crossover import Crossover
+    from tensor_engine.rules_data import _crossover, _load_crossover
+    c = Crossover("t", "delta", "width", "c", "identity", Fraction(1), Fraction(0), (), 4.0, 2, Fraction(7, 11), (),
+                  False)
+    data = json.loads(json.dumps(_crossover(c)))
+    assert data["constant"] == {"numerator": 7, "denominator": 11} and _load_crossover(data) == c
