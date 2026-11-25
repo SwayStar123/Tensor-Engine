@@ -164,9 +164,6 @@ def blocks(d: Derivation, optimizer, left: str, right: str,
     curved, `PATH_CURVATURE`)."""
     path = pair_path(d.graph, left, right)
     for name in (left, right):
-        if name not in d.params:
-            why = "it does not reach the loss" if name in d.unreached else "unstepped, zero at init: its op dropped"
-            raise DerivationError(f"{name}: lambda is undetermined: the derivation leaves it out ({why})")
         r = d.params[name]
         if not optimizer.gradient_linear(r.param, r.geometry):
             raise DerivationError(f"{name}: lambda is undetermined: its update is not linear in the gradient, so its "

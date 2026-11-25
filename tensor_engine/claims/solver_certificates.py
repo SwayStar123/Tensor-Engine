@@ -269,10 +269,12 @@ def certify(call: LexSolve, label: str) -> Certificate:
     levels = [Fraction(0)] * len(call.desiderata)
     try:        # the usual case: x* satisfies every desideratum
         plain, plain_whys, disjunctions, reasons = _desiderata_rows(call, index, levels)
-        if not Polyhedron(_exact_rows(call, index) + plain, n).maximize({}, fixed).optimal:
-            raise ValueError("x* violates a desideratum that is a row")
-        _carriers(_exact_rows(call, index) + plain, n, fixed, disjunctions)
-    except ValueError:
+        held = Polyhedron(_exact_rows(call, index) + plain, n).maximize({}, fixed).optimal
+        if held:
+            _carriers(_exact_rows(call, index) + plain, n, fixed, disjunctions)
+    except ValueError:      # no alternative of some desideratum holds at x*
+        held = False
+    if not held:
         levels = _levels(call)
         plain, plain_whys, disjunctions, reasons = _desiderata_rows(call, index, levels)
     rows = _exact_rows(call, index) + plain
