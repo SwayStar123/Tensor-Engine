@@ -248,13 +248,31 @@ def _cast_by_the_write(key, shared):
     return keys
 
 
+def _extent_from_the_input(key, shared):
+    keys = key.new_zeros(*key.shape[:-1], 2 * key.shape[-2])        # 8 at the traced 4 positions, a zero tail past them
+    keys[..., :4].copy_(key)
+    keys[..., 4:8].copy_(shared)
+    return keys
+
+
+def _source_written_between(key, shared):
+    keys, key = key.new_empty(*key.shape[:-1], 8), key.clone()
+    keys[..., :4].copy_(key)
+    key.mul_(2)                                                     # the concatenation would read the doubled keys
+    keys[..., 4:].copy_(shared)
+    return keys
+
+
 SLICE_WRITES = ("keys: slices of a fresh tensor written by copy_ trace only as copies of same-shaped tensors "
-                "tiling one axis, read after the last write (their torch.cat)")
+                "tiling one axis of fixed extent, read after the last write, no source written before it (their "
+                "torch.cat)")
 
 
-@pytest.mark.parametrize("join", [_scalar_written, _written_twice, _slice_read_too, _cast_by_the_write])
+@pytest.mark.parametrize("join", [_scalar_written, _written_twice, _slice_read_too, _cast_by_the_write,
+                                  _extent_from_the_input, _source_written_between])
 def test_slice_writes_that_are_no_tiling_by_tensors_reject(join):
-    """A scalar source, a span written twice, a written slice also read, a source the write casts: no concatenation."""
+    """A scalar source, a span written twice, a written slice also read, a source the write casts, an extent the input
+    sets (tiled at the traced length only), a source written before the last write: no concatenation."""
     with pytest.raises(FrontendError) as error:
         _latent_rules(join)
     assert str(error.value) == SLICE_WRITES

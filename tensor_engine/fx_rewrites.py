@@ -18,7 +18,8 @@ import torch.nn.functional as F
 
 from .activations import ACTIVATIONS, resolve, traced_formulas
 from .errors import FrontendError
-from .fx_ops import ARITHMETIC, IN_PLACE_OPERATORS, node_argument, op_key, overwritten
+from .fx_ops import (ARITHMETIC, IN_PLACE_OPERATORS, fixed_extent, node_argument, op_key, overwritten,
+                     storages)
 
 
 class AugmentedProxy(fx.Proxy):
@@ -63,12 +64,14 @@ def _sliced_axis(index, rank: int) -> tuple[int, slice] | None:
 
 
 def slice_writes_as_cat(gm: fx.GraphModule, record: Mapping[str, Any]) -> bool:
-    """Rewrite a fresh tensor filled by ``copy_`` of same-shaped tensors into slices tiling one axis, read only after
-    its last write, to ``torch.cat`` of the sources (e.g. keys written as an unrotated and a rotated part); refuse any
-    other ``copy_`` into a slice of a fresh tensor. Returns whether it rewrote."""
-    position = {node: k for k, node in enumerate(gm.graph.nodes)}
+    """Rewrite a fresh tensor filled by ``copy_`` of same-shaped tensors into literal slices tiling one axis of fixed
+    extent (`fixed_extent`: they tile it at every input shape), read only after its last write, no source written in
+    between, to ``torch.cat`` of the sources (e.g. keys written as an unrotated and a rotated part); refuse any other
+    ``copy_`` into a slice of a fresh tensor. Returns whether it rewrote."""
+    order = list(gm.graph.nodes)
+    position = {node: k for k, node in enumerate(order)}
     rewritten = False
-    for fresh in [node for node in gm.graph.nodes if op_key(node) in FRESH]:
+    for fresh in [node for node in order if op_key(node) in FRESH]:
         shape = tuple(record[fresh.name].shape)
         writes, reads, copied = [], [], False
         for user in fresh.users:
@@ -84,16 +87,19 @@ def slice_writes_as_cat(gm: fx.GraphModule, record: Mapping[str, Any]) -> bool:
                 reads.append(user)
         axes = {axis for (axis, _), _ in writes}
         spans = sorted(((cut.indices(shape[axis])[:2], write) for (axis, cut), write in writes), key=lambda s: s[0])
-        if not writes or len(axes) != 1 or any(position[read] < max(position[w] for _, w in writes) for read in reads) \
+        end = max((position[write] for _, write in writes), default=0)
+        if not writes or len(axes) != 1 or any(position[read] < end for read in reads) \
                 or [start for (start, _), _ in spans] != [0, *(stop for (_, stop), _ in spans[:-1])] \
-                or spans[-1][0][1] != shape[min(axes)]:
+                or spans[-1][0][1] != shape[min(axes)] or not fixed_extent(fresh, min(axes), record) \
+                or any(later.meta.get("writes", frozenset()) & storages(record[write.args[1].name])
+                       for _, write in writes for later in order[position[write] + 1:end + 1]):
             if copied:
                 raise FrontendError(f"{fresh.name}: slices of a fresh tensor written by copy_ trace only as copies of "
-                                    "same-shaped tensors tiling one axis, read after the last write (their torch.cat)")
+                                    "same-shaped tensors tiling one axis of fixed extent, read after the last write, "
+                                    "no source written before it (their torch.cat)")
             continue
         (axis,) = axes
-        last = max((write for _, write in writes), key=position.get)
-        with gm.graph.inserting_after(last):
+        with gm.graph.inserting_after(order[end]):
             joined = gm.graph.call_function(torch.cat, ([write.args[1] for _, write in spans], axis - len(shape)))
         joined.meta = dict(fresh.meta)
         for read in reads:
