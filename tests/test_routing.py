@@ -80,7 +80,6 @@ from tests import slope_null
 from tests.patching import patch_claim
 from tests.rulecheck_differential_shared import _Context, route_graph
 from tests.cached import cache, copied
-from tests.rank_counts import first_rank_differs
 
 F_ = Fraction
 
@@ -3309,13 +3308,9 @@ def test_granularity_conformance_muon():
     seeds = MUON_GRANULARITY_SEEDS
     d, _, checks = _measured(graph, MUON, "granularity", seeds=seeds, **GRANULARITY)
     assert set(checks) == expected_quantities(graph, first_step=True)
-    # the own changes of the classes whose first step runs another rank than their rules read (`_first_rank_unread`),
-    # and the displacements whose first step's rank reading (`step_one_rank`: the routed share of the uses meets the
-    # read fan-in) the ratios cross
-    unread = {("own", n) for n, r in d.params.items() if r.mu is not None
-              and validate._first_rank_unread(d, n, "granularity", MUON)}
-    assert unread and {n for _, n in unread} == first_rank_differs(d, MUON)     # an independent reading of the ranks
-    unread |= {("update", n) for n, r in d.params.items() if r.mu is not None and r.param.is_matrix
+    # the displacements whose first step's rank reading (`step_one_rank`: the routed share of the uses meets the read
+    # fan-in) the ratios cross
+    unread = {("update", n) for n, r in d.params.items() if r.mu is not None and r.param.is_matrix
                and reads_rank(MUON.transform_for(r.param, r.geometry))
                and any(c.axis == "granularity" and c.applies(1) and c.crossed_by(1, 4, SMALL_SIZES)
                        for c in step_one_rank(r.geometry).crossovers_at(n))}

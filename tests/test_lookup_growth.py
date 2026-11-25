@@ -13,7 +13,7 @@ from tensor_engine.calculus import ADAM, MUON, SGD
 from tensor_engine.geometry import HYPERP
 from tensor_engine.param_geometry import fixed_fan_in, param_geometry
 from tensor_engine.bounds import LOWER, UPPER, Bound
-from tensor_engine.validate import (Deviation, _first_rank_unread, at_measurement, conformance, expect,
+from tensor_engine.validate import (Deviation, at_measurement, conformance, expect,
                                     expected_quantities, measured, fired, off, stale)
 
 from tensor_engine.model_zoo.models import lookup_mlp
@@ -123,15 +123,14 @@ def test_executed_lookup_matches_the_derivation_as_vocab_grows(opt):
     assert ("forward", "embed") in by and ("delta", "embed") in by and ("delta", "pos_embed") in by
     unplaced = {key for key, found in derive_for(lookup_mlp(positions=True), opt).crossovers.items()
                 if key[0] == "param" and any(c.axis == "width" and c.crossover is None for c in found)}
-    # the first-step rows' own grounds (`_update_checks`, `_first_rank_unread`): a lookup whose read share moves along
-    # width, a step reading an unplaced gradient, a first step running another rank than its rules read
+    # the first-step rows' own grounds (`_update_checks`): a lookup whose read share moves along width, a step reading
+    # an unplaced gradient
     d = derive_for(at_measurement(lookup_mlp(positions=True), BASE, {}, batch=2, seq=4), opt,
                    init_independent_of=("depth",))
     moving = {("update", n) for n, r in d.params.items() if r.mu is not None and r.geometry.lookup_only
               and r.geometry.read_fan_in.get("width") != r.geometry.fan_in.get("width")}
     reading = {("update", n) for _, n in unplaced if opt.noise_powers(d.params[n].param, d.params[n].geometry)[0]}
-    unread = {("own", n) for n, r in d.params.items() if r.mu is not None and _first_rank_unread(d, n, "width", opt)}
-    assert {key for key, c in by.items() if c.undetermined is not None} == unplaced | moving | reading | unread
+    assert {key for key, c in by.items() if c.undetermined is not None} == unplaced | moving | reading
     sparse = tuple(dev for dev in SPARSE if ("param", dev.name) not in unplaced)
     checks = expect([c for c in checks if c.undetermined is None], sparse, "width")
     assert [c.name for c in checks if c.expected is not None] == [dev.name for dev in sparse] != []

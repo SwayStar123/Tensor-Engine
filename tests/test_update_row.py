@@ -238,6 +238,22 @@ def test_a_raw_sphere_step_reaching_its_radius_is_undetermined():
     assert "excess over the step is not bounded" in _raw_sphere(0.3)["update", HIDDEN].undetermined
 
 
+def test_a_first_step_below_the_full_rank_moves_the_own_action_by_its_gain():
+    """The Muon preset's polar rule reads a full rank; its 8-row first step runs rank 8 below the fans: a smaller entry
+    (`first_update`) and the flat gain at that rank (`_first_gain`), which the polar step's rank-free change cancels:
+    its own change reads as the rules' and conforms."""
+    graph = validate.at_measurement(mlp(), BASE, {}, batch=8, seq=1)
+    d = derive_for(graph, MUON, init_independent_of=("depth",))
+    alpha = parameterize(d, MUON)[HIDDEN].multiplier
+    uses = [op.output.name for op in param_uses(d.graph, HIDDEN)]
+    scales = first_scales(d, HIDDEN, MUON, alpha, d.params[HIDDEN].grad)
+    assert first_update(d, HIDDEN, MUON, alpha, d.params[HIDDEN].grad) != d.params[HIDDEN].mu
+    assert own_change(d, HIDDEN, "width", uses, scales) == own_change(d, HIDDEN, "width", uses)
+    checks = _graph_checks("muon")
+    own = checks["own", HIDDEN]
+    assert own.undetermined is None and own.failure(SMALL_SIZES, _level(checks.values())) is None
+
+
 def test_own_reads_first_step_mu():
     """At the first step the own change reads the first step's update (`first_scales`): here SGD's query step, sized
     at the training gradient, is read at the init one, which moves its own change's exponent."""

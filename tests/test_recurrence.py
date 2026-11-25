@@ -38,13 +38,11 @@ from tensor_engine.rules import aligned_gain, coherent_average_names
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.assumptions import Coherence
-from tensor_engine.validate import (ERROR_RATE, SMALL_SIZES, Check, Deviation, _first_rank_unread, at_measurement,
-                                    engine_slope, conformance, expect,
+from tensor_engine.validate import (ERROR_RATE, SMALL_SIZES, Check, Deviation, engine_slope, conformance, expect,
                                     expected_quantities, fired, measure, measured, off, powered_seeds, stale)
 
 from tests.known_misses import listed
 from tests.slope_null import expected_miss
-from tests.rank_counts import first_rank_differs
 
 from .slope_checks import ratio_check, slope_check
 
@@ -511,20 +509,13 @@ HEADS_KWARGS = dict(ratios=(1, 4, 16), base={"in": 16, "d": 64, "heads": 4, "dk"
 @pytest.mark.parametrize("opt", [ADAM, MUON], ids=lambda o: o.name)
 def test_heads_regime_conforms(opt):
     """Kimi K3's regime (heads grow with width, head dim fixed): every forward / gradient / parameter-gradient /
-    per-step-change slope within the allowance of the engine. The Muon preset's polar rule reads a full rank its
-    16-row first step lacks, so its matrices' own changes are undetermined (`validate._first_rank_unread`), and a
-    fan-out of 4 meets those 16 rows inside the ratios (the first step's rank crossover)."""
+    per-step-change slope within the allowance of the engine; under Muon a fan-out of 4 meets the first step's 16 rows
+    inside the ratios (the first step's rank crossover), which leaves that displacement undetermined."""
     checks = conformance(_kda_graph(head_dim_grows=False), opt, "width", **HEADS_KWARGS)
     assert measured(checks) == expected_quantities(_kda_graph(head_dim_grows=False), first_step=True)
-    d = derive_for(at_measurement(_kda_graph(head_dim_grows=False), HEADS_KWARGS["base"], {}, batch=1, seq=16), opt,
-                   init_independent_of=("depth",))
-    unread = {n for n, r in d.params.items() if r.mu is not None and _first_rank_unread(d, n, "width", opt)}
-    assert unread == first_rank_differs(d, opt)     # an independent reading of the ranks
-    assert {c.name for c in checks if c.quantity == "own" and c.undetermined is not None} == unread
     assert all("its first step's crossover: " in c.undetermined and "rank reading" in c.undetermined for c in checks
                if c.quantity == "update" and c.undetermined is not None)
-    assert not [c for c in checks if c.undetermined is not None and c.quantity not in ("own", "update")]
-    assert bool(unread) == (opt is MUON)
+    assert not [c for c in checks if c.undetermined is not None and c.quantity != "update"]
     assert off([c for c in checks if c.undetermined is None], HEADS_SIZES) == []
 
 

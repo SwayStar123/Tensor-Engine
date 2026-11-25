@@ -34,7 +34,7 @@ from tensor_engine.update_norms import (ADAMUON, BALANCED_POSITION_SUM, BLOCK_MO
                                         SIGN_SHARED_INPUT, Balanced, Clipped, PostSecondMoment, SignOrthogonal, UnitRMS,
                                         clip_factor, score_clip_factors)
 from tests.patching import patch_claim, with_constants, without_facts
-from tests.rank_counts import first_rank_differs, with_base_counts
+from tests.rank_counts import with_base_counts
 
 from tensor_engine.model_zoo.models import deep_transformer
 
@@ -1349,12 +1349,10 @@ def test_clip_factors_are_empty_without_a_score():
 DEEPSEEK_SIZES, DEEPSEEK_SEEDS = 0.3, 24
 
 
-DEEPSEEK_BASE = {"vocab": 512, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 86}
-
-
 def _deepseek_checks(optimizer):
     from tensor_engine.validate import conformance, expected_quantities, measured
-    checks = conformance(deep_transformer(modern=True), optimizer, "width", ratios=(1, 2, 4, 8), base=DEEPSEEK_BASE,
+    base = {"vocab": 512, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 86}
+    checks = conformance(deep_transformer(modern=True), optimizer, "width", ratios=(1, 2, 4, 8), base=base,
                          base_depth={"stream": 2}, batch=1, seq=4, seeds=DEEPSEEK_SEEDS, gradient_scale="init")
     assert measured(checks) == expected_quantities(deep_transformer(modern=True), first_step=True)
     return checks
@@ -1362,18 +1360,11 @@ def _deepseek_checks(optimizer):
 
 @pytest.mark.slow
 def test_deepseek_v41_assignment_conforms_on_the_transformer():
-    """Width slopes under RMS-matched Muon with balanced lookup columns and class rows conform on every tensor; the own
-    changes of the matrices whose first step runs another rank than their rules read are undetermined
-    (`validate._first_rank_unread`: RMS-matched Muon's shape factor reads its inner full rank)."""
-    from tensor_engine.validate import _first_rank_unread, at_measurement, off
-    checks = _deepseek_checks(DEEPSEEK_V41)
-    d = derive_for(at_measurement(deep_transformer(modern=True), DEEPSEEK_BASE, {"stream": 2}, batch=1, seq=4),
-                   DEEPSEEK_V41, init_independent_of=("depth",))
-    unread = {("own", n) for n, r in d.params.items() if r.mu is not None
-              and _first_rank_unread(d, n, "width", DEEPSEEK_V41)}
-    assert unread and {n for _, n in unread} == first_rank_differs(d, DEEPSEEK_V41)    # an independent rank reading
-    assert {(c.quantity, c.name) for c in checks if c.undetermined is not None} == unread
-    assert off([c for c in checks if c.undetermined is None], DEEPSEEK_SIZES) == []
+    """Width slopes under RMS-matched Muon with balanced lookup columns and class rows conform on every tensor, the
+    first-step rows included (RMS-matched Muon's shape factor reads its inner rank, which its first step runs at the
+    rows per step: `validate.first_update`, `validate._first_gain`)."""
+    from tensor_engine.validate import off
+    assert off(_deepseek_checks(DEEPSEEK_V41), DEEPSEEK_SIZES) == []
 
 
 @pytest.mark.slow

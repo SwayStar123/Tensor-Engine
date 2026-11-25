@@ -57,7 +57,7 @@ from .parameterization import Gauge, MultiplierFree, parameterize
 from .primitives import of
 from .primitives.base import weights_logits
 from .primitives.softmax import plain_rows
-from .rules import reselects
+from .rules import reselects, update_gains
 from .primitives.keymask import objective
 from .provenance import backward_regimes_at, scoped, zero_set
 from .sde import Undetermined
@@ -1392,8 +1392,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
             scales = None if first is None else first_scales(derived, name, first, rules[name].multiplier,
                                                               grads.params[name].grad)
             try:
-                unread = (f"its first update is {scales}" if isinstance(scales, Undetermined) else
-                          None if first is None else _first_rank_unread(derived, name, axis, first))
+                unread = f"its first update is {scales}" if isinstance(scales, Undetermined) else None
                 if unread is None:
                     m, own_bound, own_crossed = own_bounded(derived, name, axis, ratios, first, scales, step=step)
             except UNSOLVED as error:
@@ -1510,23 +1509,31 @@ def first_update(d: Derivation, name: str, optimizer: Optimizer, alpha, gradient
     return r.mu - sized + first
 
 
-def _first_rank_unread(d: Derivation, name: str, axis: str, first_step: Optimizer) -> str | None:
-    """Why ``name``'s own change has no derived first-step action (None: it has one): its first step runs another rank
-    than its rules read (`step_one_rank`: a step entry that differs), whose action gain is derived only for a rank-one
-    step of one use (`bounds.rank_one_lifts`)."""
+def _first_gain(d: Derivation, name: str, optimizer: Optimizer) -> Mono:
+    """The action gain ``name``'s first step adds over its rules' where it runs another rank (`step_one_rank`): the
+    flat step's gain over its counted rank (`rules.update_gains`) at the two ranks; zero where its entry reads none."""
     r = d.params[name]
-    if first_step.step_entry(r, ONE, r.grad, first=True) == first_step.step_entry(r, ONE, r.grad):
-        return None
-    if name in rank_one_lifts(d, axis, first_step):
-        return None
-    return ("its first step runs the rank its counts read, not the one its rules read, and the action gain at that "
-            "rank is derived only for a rank-one step of one use (`bounds.rank_one_lifts`)")
+    if not (r.param.is_matrix and reads_rank(optimizer.transform_for(r.param, r.geometry))):
+        return ONE
+    if (one := step_one_rank(r.geometry)) is None:
+        return ONE
+    first = optimizer.with_settings_for(r.param, r.geometry, moving=True, rank=one.rank).first_step_probe()
+    positions = mono_max([op.attrs.get("action_positions", op.attrs.get("positions")) or ONE
+                          for op in param_uses(d.graph, name)])
+
+    def gain(opt):
+        return mono_max(update_gains(r.geometry.read_fan_in, r.param.fan_out, opt.structure_for(r.param, r.geometry),
+                                     positions=positions, rank=opt.rank_for(r.param, r.geometry)))
+    return gain(first) - gain(optimizer)
 
 
 def first_scales(d: Derivation, name: str, optimizer: Optimizer, alpha, gradient) -> Mapping | Undetermined:
-    """``d.scales`` with ``name``'s update at its first step's (`first_update`): what its own change reads there."""
+    """``d.scales`` with ``name``'s update at its first step's (`first_update`) and, where that step runs another rank
+    than its rules read, the action gain that rank adds (`_first_gain`): what its own change reads there."""
     u = first_update(d, name, optimizer, alpha, gradient)
-    return u if isinstance(u, Undetermined) else {**d.scales, name: replace(d.scales[name], mu=u)}
+    if isinstance(u, Undetermined):
+        return u
+    return {**d.scales, name: replace(d.scales[name], mu=u + _first_gain(d, name, optimizer))}
 
 
 def engine_slope(m, axis, ratios) -> float:
