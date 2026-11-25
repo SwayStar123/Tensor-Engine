@@ -5,9 +5,9 @@ import pytest
 from tensor_engine import ADAM, derive_for, trace
 from tensor_engine.errors import FrontendError
 from tests.cached import cache
-from tests.frontend_cases_split import (DIT_LAYOUTS, MHA_NAMES, ConvAttention, DiTBlock, HeadsAfterConv,
+from tests.frontend_cases_split import (DIT_LAYOUTS, AttentionStack, ConvAttention, DiTBlock, HeadsAfterConv,
                                         LegacyQKVAttention, Unpatchify, conv_example, dit_example, heads_example,
-                                        image_example)
+                                        image_example, timm_name)
 from tests.test_frontend_cases import rendered
 
 WIDTH = {"width": (32, 64)}
@@ -20,7 +20,7 @@ def derived(build, example, layouts):
 @cache
 def dit(modulate, attention):
     rules, factors = rendered(derived(lambda width: DiTBlock(width, modulate, attention), dit_example, DIT_LAYOUTS),
-                              lambda name: MHA_NAMES.get(name, name))
+                              timm_name)
     return rules, factors
 
 
@@ -39,6 +39,20 @@ def test_a_hand_split_fused_qkv_derives_multihead_attentions_rules(modulate):
     `nn.MultiheadAttention`'s packed in_proj, one use per slice: every coefficient (Adam eps at the smallest slice's
     gradient among them) and factor agree."""
     assert dit(modulate, "reshape") == dit(modulate, "mha")
+
+
+def stack(attention):
+    traced = trace(lambda width, depth: AttentionStack(width, depth, attention), image_example, None, {"x": "BCHW"},
+                   axes=WIDTH | {"depth": (1, 2)})
+    return rendered(derive_for(traced.graph, ADAM), timm_name)
+
+
+def test_a_stacks_multihead_attention_reading_the_stream_derives_the_hand_split_rules():
+    """Inside a stack, with the stream itself as query, key and value: every coefficient of every parameter (the
+    packed projection's and the output projection's among them) and every factor agree."""
+    rules, factors = stack("mha")
+    assert {"blocks.0.attn.qkv.weight", "blocks.0.attn.proj.weight"} <= rules.keys()
+    assert (rules, factors) == stack("reshape")
 
 
 def test_heads_split_after_an_unfold_conv_trace_as_per_channel_copies():

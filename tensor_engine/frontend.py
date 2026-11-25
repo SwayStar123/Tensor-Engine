@@ -5124,7 +5124,7 @@ class _Builder:
             raise FrontendError(f"{n.target}: nn.MultiheadAttention attn_mask or is_causal with appended key/value "
                                 "positions requires rectangular mask semantics")
         inputs = [self.val(node) for node in n.args[:3]]
-        trace_nodes = [self.traced.tensor_nodes[value.tensor.name] for value in inputs]
+        trace_nodes = [node.name for node in n.args[:3]]
         expected = ["batch", "pos", "feat"] if mod.batch_first else ["pos", "batch", "feat"]
         if any([axis.role for axis in value.axes] != expected for value in inputs):
             raise FrontendError(f"{n.name}: MultiheadAttention input layouts do not match batch_first")
