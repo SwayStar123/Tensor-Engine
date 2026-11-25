@@ -14,7 +14,8 @@ from scipy import stats
 from experiments.archfuzz import fixtures, gate, metamorphic, null, report, run, shrink, synth
 from tensor_engine import Mono, parameterize, trace
 from tensor_engine.errors import FrontendError
-from tensor_engine.validate import Check
+from tensor_engine.torch_optim import EngineOptimizer
+from tensor_engine.validate import Check, Finding
 
 # quick modules of the calibration run that pass under every judged optimizer and whose rewrites all agree
 SUBSET = (6, 13, 29, 76, 80, 112, 144, 146, 173, 182, 195, 210)
@@ -30,6 +31,22 @@ def _never():
 def test_a_run_without_a_suspect_passes_on_its_pilot_alone():
     verdict = gate.judge(_checks(0.1, seeds=gate.PILOT), _never, _never, 0.25)
     assert verdict.kind == "pass" and verdict.findings == () and verdict.checks == 2
+
+
+def _zero(seeds: int, failed: str | None = "exactly zero") -> gate.Look:
+    look = _checks(0.1, seeds=seeds)
+    look["width", "delta", "z"] = Finding("delta", "z", "RMS [0.0, 0.0]", failed)
+    return look
+
+
+def test_a_failed_deterministic_finding_is_a_miss_only_if_it_fails_again_at_the_confirmation():
+    """No slope suspect needed; no scale-up read; a zero the held-out seeds do not repeat passes."""
+    verdict = gate.judge(_zero(gate.PILOT), lambda: _zero(gate.CONFIRM), _never, 0.25)
+    assert verdict.kind == "miss" and [f.key for f in verdict.of("miss")] == [("width", "delta", "z")]
+    assert (verdict.checks, verdict.ungated) == (2, 1)
+    assert gate.judge(_zero(gate.PILOT), lambda: _checks(0.1), _never, 0.25).kind == "pass"
+    assert gate.judge(_zero(gate.PILOT), lambda: _zero(gate.CONFIRM, None), _never, 0.25).kind == "pass"
+    assert gate.judge(_zero(gate.PILOT, None), _never, _never, 0.25).kind == "pass"
 
 
 def test_a_miss_is_a_suspect_failing_at_both_windows_on_the_same_side():
@@ -169,27 +186,6 @@ def test_the_stage_a_child_was_cut_in_is_a_timeout_or_a_crash_and_the_optimizers
     assert whole == {"model": {"kind": "ok"}, "optimizers": {"adam": {"kind": "pass"}}}
 
 
-class _ZeroStep(torch.nn.Module):
-    """A conv before a BatchNorm, pooled and read out: under SGD its first step measures exactly zero."""
-
-    def __init__(self, width):
-        super().__init__()
-        self.embed = torch.nn.Conv2d(3, width, 3, padding=1, bias=False)
-        self.norm, self.head = torch.nn.BatchNorm2d(width, affine=False), torch.nn.Linear(width, 8, bias=False)
-
-    def forward(self, x):
-        return self.head(self.norm(self.embed(x)).mean((2, 3)))
-
-
-def test_an_exactly_zero_row_is_told_apart_from_a_slope_and_from_a_crash():
-    """`validate` raises a zero row as a plain error; the referee names its quantity, op and axis."""
-    case = synth.Case(_ZeroStep, lambda model: (torch.randn(4, 3, 8, 8),), {"x": "BCHW"}, {"width": (8, 16)},
-                      {"width": (2, 4, 8)})
-    traced = trace(case.build, case.example, None, case.layouts, axes=case.axes)
-    outcome = run.optimizer_outcome(case, traced, "sgd")
-    assert (outcome["kind"], outcome["signature"]) == ("zero_row", "zero_row:delta:linear:width:mean"), outcome
-
-
 def test_a_run_under_an_optimizer_the_null_does_not_cover_is_reported_uncalibrated(monkeypatch):
     """The same run, its optimizer outside the null: labelled uncalibrated, carrying the verdict it gets when covered."""
     case = null.FAMILIES["mlp"][0](16, 8, 4)
@@ -253,7 +249,7 @@ def test_a_null_unit_keeps_each_bands_outcome_and_measures_a_raising_look_once(m
 
     def referee(case, traced, derivation, rules, optimizer, *, band, **rest):
         if band == mid:
-            raise gate.ZeroRow("delta", "h", "width", True)
+            raise gate.ZeroRow("delta", "h", "width")
         return SimpleNamespace(kind="miss" if band == low else "pass")
     monkeypatch.setattr(gate, "referee", referee)
     row = null.unit(task)
@@ -266,7 +262,7 @@ def test_a_null_unit_keeps_each_bands_outcome_and_measures_a_raising_look_once(m
 
     def measure(case, traced, derivation, rules, optimizer, **window):
         calls.append(optimizer.name)
-        raise gate.ZeroRow("delta", "h", "width", True)
+        raise gate.ZeroRow("delta", "h", "width")
     monkeypatch.setattr(gate, "measure", measure)
     row = null.unit(task)
     assert sorted(calls) == sorted(gate.OPTIMIZERS)       # the pilot of each optimizer, once for all six bands
@@ -427,13 +423,17 @@ def _half_power_off(rules):
     return rules
 
 
-def test_the_referee_fires_on_a_planted_control_and_not_on_the_null():
-    """Its detector can fire: a zoo MLP passes under Adam, and misses with a hidden weight's init half a power off."""
+def test_the_referee_fires_on_planted_controls_and_not_on_the_null(monkeypatch):
+    """Its detectors can fire: a zoo MLP passes under Adam, and misses with a hidden weight's init half a power off,
+    or with an optimizer step that moves nothing (its first changes exactly zero)."""
     case = null.FAMILIES["mlp"][0](16, 32, 10)
     traced = trace(case.build, case.example, None, case.layouts, axes=case.axes)
     assert run.optimizer_outcome(case, traced, "adam")["kind"] == "pass"
     planted = run.optimizer_outcome(case, traced, "adam", edit=_half_power_off)
-    assert planted["kind"] == "miss" and planted["signature"] == "miss:forward:bias:width:+0.5", planted
+    assert planted["kind"] == "miss" and planted["signature"] == "miss:forward:linear:width:+0.5", planted
+    monkeypatch.setattr(EngineOptimizer, "step", lambda self: None)
+    still = run.optimizer_outcome(case, traced, "adam")
+    assert still["kind"] == "miss" and still["signature"] == "zero_row:step:linear:width", still
 
 
 def test_a_later_optimizer_reuses_the_looks_its_init_time_suspects_already_have():

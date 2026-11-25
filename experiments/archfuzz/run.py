@@ -6,9 +6,9 @@ optimizer's rules by measurement (`gate.referee`); one JSON line per module.
 
 A record holds an outcome for the model (synth, trace) and for each optimizer (derive, rules, measure, gate): its
 ``kind``, the ``stage`` it ended at and a root-cause ``signature`` that `report` buckets by. Kinds: the referee's
-(pass / miss / drifting / finite_size / underpowered), uncalibrated (an optimizer the null does not cover),
-zero_row (an exactly zero measured row), refusal, crash, timeout and skipped (after a timeout). Each module runs in a
-child process the parent stops when a stage runs over `LIMIT`.
+(pass / miss / drifting / finite_size / underpowered; a miss's signature names a zero row's), uncalibrated (an
+optimizer the null does not cover), zero_row (one seed's measured row exactly zero), refusal, crash, timeout and
+skipped (after a timeout). Each module runs in a child process the parent stops when a stage runs over `LIMIT`.
 """
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, n
 
 from tensor_engine import derive_for, parameterize, trace
 from tensor_engine.errors import DerivationError, FrontendError, LimitRefusal, UnsupportedMeasurementError
-from tensor_engine.validate import param_uses
+from tensor_engine.validate import STEP_QUANTITIES, param_uses
 
 from . import gate, synth
 
@@ -93,9 +93,10 @@ def error_signature(stage: str, error: BaseException) -> tuple[str, str]:
 
 
 def _root(findings, order: dict[str, int]):
-    """The miss the others most plausibly follow from: a forward miss before a gradient's before an update's; the
-    earliest tensor of a forward or update miss, the latest (nearest the loss) of a gradient's."""
-    stage = {"forward": 0, "grad": 1, "param": 1, "delta": 2}
+    """The miss the others most plausibly follow from: an init or forward miss before a gradient's before an
+    update's; the earliest tensor of a forward or update miss, the latest (nearest the loss) of a gradient's."""
+    stage = dict.fromkeys(("init", "forward"), 0) | dict.fromkeys(("grad", "param", "signal", "eps"), 1)
+    stage |= dict.fromkeys(gate.STEPPED, 2)
 
     def rank(f):
         _, quantity, name = f.key
@@ -105,20 +106,28 @@ def _root(findings, order: dict[str, int]):
 
 
 def _op(graph, quantity: str, name: str) -> str:
-    """The op kind producing a tensor, or using a parameter."""
-    if quantity == "param":
+    """The op kind producing a tensor, or using a parameter (its init scale, or a quantity read off its gradient or
+    step)."""
+    if quantity in (*STEP_QUANTITIES, "init"):
         return "+".join(sorted({use.kind for use in param_uses(graph, name)}))
     return graph.tensors[name].producer.kind
 
 
-def signature(traced, derivation, findings, kind: str = "miss") -> str:
-    """A miss's (or a drift's) root cause: the root finding's quantity, the op kind of what it names, whether its axis
-    is a stack's, and its error to the nearest half."""
-    root = _root(findings, {name: i for i, name in enumerate(derivation.graph.tensors)})
-    axis, quantity, name = root.key
+def _row(traced, derivation, axis: str, quantity: str, name: str) -> str:
+    """A measured row by its quantity, the op kind of what it names and whether its axis is a stack's."""
     along = "depth" if axis in traced.stacks.values() else axis
+    return f"{quantity}:{_op(derivation.graph, quantity, name)}:{along}"
+
+
+def signature(traced, derivation, findings, kind: str = "miss") -> str:
+    """A miss's (or a drift's) root cause: the root finding's row (`_row`) and its error to the nearest half; a failed
+    deterministic finding's row alone, as a zero row if it is one."""
+    root = _root(findings, {name: i for i, name in enumerate(derivation.graph.tensors)})
+    row = _row(traced, derivation, *root.key)
+    if isinstance(root, gate.Failed):
+        return f"{'zero_row' if 'zero' in root.reason else 'finding'}:{row}"
     size = "nan" if root.error != root.error else f"{round(2 * root.error) / 2:+.1f}"
-    return f"{kind}:{quantity}:{_op(derivation.graph, quantity, name)}:{along}:{size}"
+    return f"{kind}:{row}:{size}"
 
 
 def failed(stage: str, error: BaseException) -> dict:
@@ -160,10 +169,8 @@ def optimizer_outcome(case, traced, name: str, *, edit: Callable | None = None,
         if name not in gate.CALIBRATED_OPTIMIZERS:
             outcome |= {"kind": "uncalibrated", "verdict": verdict.kind}
     except gate.ZeroRow as zero:
-        along = "depth" if zero.axis in traced.stacks.values() else zero.axis
-        row = f"{zero.quantity}:{_op(derivation.graph, zero.quantity, zero.name)}:{along}"
-        return {"kind": "zero_row", "stage": stage, "detail": str(zero),
-                "signature": f"zero_row:{row}:{'mean' if zero.mean else 'seed'}"}
+        row = _row(traced, derivation, zero.axis, zero.quantity, zero.name)
+        return {"kind": "zero_row", "stage": stage, "detail": str(zero), "signature": f"zero_row:{row}:seed"}
     except Exception as error:
         return failed(stage, error)
     return outcome
