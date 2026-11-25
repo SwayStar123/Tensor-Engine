@@ -2,9 +2,8 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/ActLower.lean. -/
 import Mathlib.Probability.CDF
 import Mathlib.Probability.Distributions.Gaussian.Real
-import TensorEngine.Ops.Elementwise
 import TensorEngine.Ops.ElementwiseVjp
-import TensorEngine.OpsReal.Gates
+import TensorEngine.Ops.Gates
 import TensorEngine.OpsReal.Gelu
 import TensorEngine.Ops.GeluTanh
 import TensorEngine.Proofs.ActLower.CdfCheck
