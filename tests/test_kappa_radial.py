@@ -8,7 +8,8 @@ step (sign: zdot_j^2 does not read W). The engine's E[b] (`kappa._run`, the ship
 matches the executed E[b] (`kappa.executed`) within `Z` standard errors; the previous in-span reading (K - 1 - D), a
 mutant without b_perp and, at K = 8 where it is 1/7 of b_perp, a one-fixed-direction reading (K - 2) miss it.
 Calibrated on three further seed sets per K (engine and executed seeds offset): the match within -1.9 to 1.0 standard
-errors; the in-span reading 15 to 44 below, no b_perp 36 to 652, the (K - 2) reading 5.9 to 7.0 at K = 8.
+errors; the in-span reading 15 to 44 below, no b_perp 52 to 652, the (K - 2) reading 5.9 to 7.0 at K = 8 (keep its
+seeds and replicas: the margin over Z is about 2).
 """
 import math
 from dataclasses import replace
@@ -142,7 +143,7 @@ def test_a_moving_readout_input_off_any_sphere_refuses_b_perp():
 
 def test_a_step_other_than_sign_or_a_wider_producer_refuses_b_perp():
     """Where zdot_j^2 reads W the self-term is not v (K - 1) / K E zdot_j^2: the gain's b_perp under SGD (column response
-    1) and Adafactor (None: factored second moments) refuses, and so does a linear producer of fan-in 8 under Adam."""
+    1) and Adafactor (None: its response is not declared) refuses, and so does a linear producer of fan-in 8 under Adam."""
     classes = kappa._classes(torch.tensor(DataLaw.zipf(64).targets), torch.tensor([0, 1, 2, 3]), 4, False,
                              torch.Generator())
     gain = model(64)
