@@ -2758,7 +2758,7 @@ def _refute(elements, subset: list[int], n: int, pins: dict[int, Fraction], core
         selected = []
         for split in pending:
             row, minimum = min(((row, level(row)) for row in elements[split]), key=lambda item: item[1])
-            if minimum > 1e-9:  # boundary: float — HiGHS candidate proposal (accepted only with an exact point)
+            if minimum > 1e-9:  # boundary: float — HiGHS candidate proposal
                 break
             selected.append(row)
         else:
