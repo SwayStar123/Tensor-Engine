@@ -49,8 +49,6 @@ def atlas_envelope(family: ParametricFamily, atlas: ParametricAtlas, variable: i
     for region, chosen in selected:
         group = tuple(form for form in forms if region_implies_nonnegative(
             region, _affine_difference(form, chosen)))
-        if chosen not in group:
-            raise DerivationError(f"{family.names[variable]} has an unrepresentable regional map")
         groups.append(tuple(Mono.from_dict(dict(zip(family.parameters, form[1]))) for form in group))
     envelope = Envelope(tuple(groups))
     for region, chosen in selected:

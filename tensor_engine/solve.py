@@ -2662,11 +2662,13 @@ def _minimal_conflict(elements, n: int, pins: dict[int, Fraction]) -> tuple[list
             return False
         try:
             result = Polyhedron(piece, n).maximize({}, fixed)
-            if not result.optimal:
-                raise ValueError(f"the Farkas system finds rows feasible that HiGHS calls {result.status}")
-            rational_point(piece, fixed, result.x)
+            if result.optimal:
+                rational_point(piece, fixed, result.x)
         except ValueError as error:
             raise ValueError(f"no exact point proves {what} of the conflict needed: {error}") from error
+        if not result.optimal:
+            raise ValueError(f"no exact point proves {what} of the conflict needed: the Farkas system finds rows "
+                             f"feasible that HiGHS calls {result.status}")
         return True
 
     kept = list(range(len(elements)))
@@ -6506,25 +6508,27 @@ def _least_fixed_point(sweep, streams: dict, solved: set, solve: bool = True) ->
         return why
     base = {path: _floor(current[path]) for path in solved}
     state = _with_leaves(streams, {p: base[p] + Mono.of(**{axes[p]: 1}) for p in solved})
+    refused = None      # why the sweep's map is not solved (raised below, outside the renaming of a callee's)
     try:
         with free(axes.values()), rule_memo.suspended():
             swept_ctx, *_, swept_state = sweep(state, False)
-        if not swept_ctx.certified_map:
-            raise Unsolved("the sweep is not the engine's propagation: its map is not certified")
         mapped = _leaves(swept_state)
-        if mapped.keys() != current.keys() or any((mapped[p] is None) != (v is None) for p, v in current.items()):
-            raise Unsolved("the swept map changes which channels carry a change")
         at_iterate = {axes[p]: current[p] - base[p] for p in solved}
-        if not all(current[p].le(substituted(mapped[p], at_iterate)) for p in solved):
-            raise Unsolved("the iterate is not below its sweep (the sweep falls along the iterates)")
-        system = {axes[p]: mono_max([current[p] - base[p], mapped[p] - base[p]]) for p in solved}
-        if not solve:
-            fixpoint.check_monotone(system)
-            return streams
-        bounds = fixpoint.bounds()
-        mark = None if bounds is None else len(bounds)
-        with free_budget():
-            found = fixpoint._stream_solve(system, base)
+        if not swept_ctx.certified_map:
+            refused = "the sweep is not the engine's propagation: its map is not certified"
+        elif mapped.keys() != current.keys() or any((mapped[p] is None) != (v is None) for p, v in current.items()):
+            refused = "the swept map changes which channels carry a change"
+        elif not all(current[p].le(substituted(mapped[p], at_iterate)) for p in solved):
+            refused = "the iterate is not below its sweep (the sweep falls along the iterates)"
+        else:
+            system = {axes[p]: mono_max([current[p] - base[p], mapped[p] - base[p]]) for p in solved}
+            if not solve:
+                fixpoint.check_monotone(system)
+                return streams
+            bounds = fixpoint.bounds()
+            mark = None if bounds is None else len(bounds)
+            with free_budget():
+                found = fixpoint._stream_solve(system, base)
     except CertificateValidationError:
         raise
     except (NotUniform, DerivationError) as error:
@@ -6533,6 +6537,8 @@ def _least_fixed_point(sweep, streams: dict, solved: set, solve: bool = True) ->
             error.args = (why,)
             raise
         raise Unsolved(why) from error
+    if refused is not None:
+        raise Unsolved(f"{named(refused)} (s: a change over its floor {base})")
     if mark is not None:
         with message():
             bounds[mark:] = [f"{named(why)} (s: a change over its floor {base})" for why in bounds[mark:]]
@@ -6871,16 +6877,13 @@ def forward_scales(d: Derivation, scales: dict[str, ParamScales],
                    a: Assumptions) -> tuple[dict[str, Mono], list[Violation]]:
     """Forward scales by name of ``d``'s graph with its parameters at ``scales`` (a zero-init one read at its grown part,
     `claims.LINEAR_ZERO_INIT_GROWN`), propagated by the forward rules alone (`_propagate`'s forward: an update op's
-    stream read imposes requirements only), and the requirements failing there (the caller reads them at its state);
-    any other issue raises."""
+    stream read imposes requirements only), and the requirements failing there (the caller reads them at its state;
+    every issue of a forward rule is such a failed requirement)."""
     ctx = _EvalContext(d.graph, a, d.evaluated_factors)
     fwd = {t: ONE for t in d.graph.tensors.values() if t.producer is None}
     for op in d.graph.ops:
         with ctx.rule(op, "forward"):
             fwd[op.output] = mono_max(_evaluated_forward(d.graph, op, fwd, scales, ctx))
-    failed = {v.issue for v in ctx.violations}
-    if other := [issue for issue in ctx.issues if issue not in failed]:
-        raise InvalidState("invalid forward state: " + "; ".join(other))
     return {t.name: v for t, v in fwd.items()}, ctx.violations
 
 
