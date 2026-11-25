@@ -36,7 +36,6 @@ from tests.test_tp_primitives import _buffer_limit_model
 from tests.tp_models import tied_depth_writes
 
 NOT_CHECKS = {
-    "tensor_engine.tp.tape:Tape.checkpoint": "a recompute checkpoint of the tape (runs fn unrecorded), not a check",
     "tensor_engine.provenance:capped_share": "builds the bounded note of a share past the cap `solve` decided",
     "tensor_engine.roles:_worst": "combines a sum's parts' rests (unproved over mean zero), deciding nothing",
     "tensor_engine.roles:per_block_copy": "the stream whose blocks hold their own copy of a parameter, or None",

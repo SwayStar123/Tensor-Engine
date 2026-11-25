@@ -40,8 +40,8 @@ LAYER = ("tensor_engine.validate", "tensor_engine.verification", "experiments.ve
 RENDERERS = ("tensor_engine.codegen", "tensor_engine.torch_bridge", "tensor_engine.rules_data",
              "tensor_engine.parameterization")
 VERDICT = re.compile(r"\b(Fired|Passed|Record|CheckReading|Check|ModuleConformance|Recovery|Finding|Verdict|"
-                     r"Verification)\b|^(str|Exception) \| None$")
-NAMED = re.compile(r"^_?check")
+                     r"Verification)\b|^((str|Exception) \| None|None \| (str|Exception)|Optional\[(str|Exception)\])$")
+NAMED = re.compile(r"(^|_)(checks?|checked|verify\w*)(_|$)")
 GUARDS = (ast.Raise, ast.Assert)
 
 # found by the rules above but deciding nothing: why (an area module adds its own `NOT_CHECKS`)
@@ -85,11 +85,17 @@ class Found:
         """Whether a parameter takes `validate.Check`s."""
         args = getattr(self.node, "args", None)
         return args is not None and any(arg.annotation is not None and re.search(r"\bCheck\b", ast.unparse(
-            arg.annotation)) for arg in args.args + args.kwonlyargs)
+            arg.annotation)) for arg in (*args.posonlyargs, *args.args, *args.kwonlyargs, args.vararg, args.kwarg)
+                                    if arg is not None)
 
     def sites(self) -> dict[int, int]:
-        """Every line of a raise or assert of its own body: the line it starts on."""
-        return {line: node.lineno for node in ast.walk(self.node) if isinstance(node, GUARDS)
+        """Every line of a raise or assert of its own body (nested defs are their own checks): the line it starts on."""
+        def walk(node):
+            for child in ast.iter_child_nodes(node):
+                if not isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)):
+                    yield child
+                    yield from walk(child)
+        return {line: node.lineno for node in walk(self.node) if isinstance(node, GUARDS)
                 for line in range(node.lineno, node.end_lineno + 1)}
 
 
@@ -110,8 +116,9 @@ def _defs(path: Path) -> Iterator[Found]:
                 first = child.decorator_list[0].lineno if child.decorator_list else child.lineno
                 yield Found(module, path, prefix + child.name, prefix + child.name, first, child)
                 yield from walk(child, f"{prefix}{child.name}.<locals>.")
-            elif isinstance(child, ast.Assign) and isinstance(child.value, ast.Lambda):
-                for name in (t.id for t in child.targets if isinstance(t, ast.Name) and NAMED.match(t.id)):
+            elif isinstance(child, (ast.Assign, ast.AnnAssign)) and isinstance(child.value, ast.Lambda):
+                targets = child.targets if isinstance(child, ast.Assign) else [child.target]
+                for name in (t.id for t in targets if isinstance(t, ast.Name) and NAMED.search(t.id)):
                     yield Found(module, path, prefix + name, prefix + "<lambda>", child.value.lineno, child.value)
             else:
                 yield from walk(child, prefix)
@@ -125,7 +132,7 @@ def _paths() -> list[Path]:
 
 def _is_check(found: Found) -> bool:
     name = found.qualname.rpartition(".")[2]
-    return bool(NAMED.match(name) or VERDICT.search(found.annotation) or found.judges()
+    return bool(NAMED.search(name) or VERDICT.search(found.annotation) or found.judges()
                 or found.module in LAYER and found.annotation == "bool"
                 or found.module in RENDERERS and "." not in found.qualname and not name.startswith("_")
                 and any(isinstance(node, GUARDS) for node in ast.walk(found.node)))
@@ -202,7 +209,9 @@ class Watch:
 def watched(code) -> Iterator[Watch]:
     mon, watch = sys.monitoring, Watch(code)
     events = mon.events
-    tool = next(t for t in range(6) if mon.get_tool(t) is None)
+    tool = next((t for t in range(6) if mon.get_tool(t) is None), None)
+    if tool is None:
+        raise RuntimeError("every sys.monitoring tool id is in use: the plants cannot watch a call")
     callbacks = {events.PY_START: watch.start, events.PY_RETURN: watch.end("return"),
                  events.PY_UNWIND: watch.end("unwind"), events.RAISE: watch.raised_at,
                  events.RERAISE: watch.raised_at}
@@ -246,13 +255,18 @@ def reading(verdict, annotation: str) -> bool:
 
 
 def _read(plant: Plant, verdict, annotation: str, fire: bool) -> bool:
-    """The fault's reading is whether it fired; the clean case's whether it is silent."""
+    """The fault's reading is whether it fired; the clean case's whether it is silent. A plant's reader only adds to
+    the type's rules: a bool still names its polarity, a clean `CheckReading` is still confirmed."""
+    if annotation == "bool":
+        reading(verdict, annotation)
     if fire:
         return plant.fired(verdict) if plant.fired else reading(verdict, annotation)
+    if isinstance(verdict, CheckReading) and not verdict.confirmed:
+        return False
     if plant.silent:
         return plant.silent(verdict)
     if isinstance(verdict, CheckReading):
-        return verdict.confirmed
+        return True
     fired = plant.fired(verdict) if plant.fired else reading(verdict, annotation)
     return fired if type(fired) is not bool else not fired
 
@@ -311,7 +325,8 @@ def check_problems(found: Found, plants: tuple[Plant, ...]) -> list[str]:
         reached.add(site)
     if VERDICT.search(found.annotation) and all(plant.raises for plant in plants):
         wrong.append("a verdict check without a fault that fires by its verdict")
-    if unplanted := sorted(set(found.sites().values()) - reached):
+    sites = found.sites()
+    if unplanted := sorted(set(sites.values()) - {sites.get(line) for line in reached}):
         wrong.append(f"raises and asserts at lines {unplanted} of {found.path} have no planted fault")
     return wrong
 
