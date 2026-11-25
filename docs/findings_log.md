@@ -6,13 +6,14 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 ## 2026-11-24 — Premise checks refute stated assumptions on zoo models
 
 431 statement sites: 58 checked by 49 premise checks (`premise_checks`), 373 labelled unverifiable. Over 212 zoo models
-(`tools/assumption_reach.py`): 595 held, 20 not rejected, 25 refuted, 1030 unmeasured of 11493. Refuted, unfixed:
-balanced exposure on the MoE grid (a finite vocabulary fixes unequal loads), bounded Sinkhorn logits and orthogonal
+(`tools/assumption_reach.py`): 595 held, 20 not rejected, 21 refuted (4 more were a check bug, fixed), 1030 unmeasured of 11493. Refuted, unfixed:
+balanced exposure on the MoE grid (a finite vocabulary fixes unequal loads), full rank behind unit-bias ReLU on one-hot
+inputs (~6% of units dead at init, every width), bounded Sinkhorn logits and orthogonal
 mixed terms on the mHC stack (copied streams), centred-gradient remainder dominance behind GELU / ReLU, Adafactor's
 clip (first-step RMS 1.01-1.03 > d = 1), AdEMAMix's slow-moment bound at its default and paper betas. Resolved at the
 source: the fused key bias (derived dead), the CE head's rank (C - 1), GDN / KDA first-position rows (read under the
 integrable fallback), a mapped constant's traced value. Release models: nothing refuted; loss-reading checks are
-unmeasured there (the module returns logits).
+unmeasured there (the module returns logits), as is DeepSeek's biased routing (the bias is not recorded).
 
 ## 2026-11-22 — The fuzzer's two-sided band re-pinned to the calibrated 0.18; on train v43 both bands re-select far wider
 
