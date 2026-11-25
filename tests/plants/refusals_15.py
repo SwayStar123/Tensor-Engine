@@ -16,7 +16,9 @@ from tests.plants import Plant
 from tests.test_soundness import PLANTED, _corpus
 
 # fact -> its first planted wrong declaration (kind, `Primitive` attribute, value)
-FAULTS = {fact: (kind, attribute, value) for fact, kind, attribute, value in reversed(PLANTED)}
+FAULTS = {}
+for fact, kind, attribute, value in PLANTED:
+    FAULTS.setdefault(fact, (kind, attribute, value))
 # corpus graphs searched first: the only one executing the planted kind, or the one declaring the fact
 FIRST = {"noise_channel": ("conformance dropout",), "fixed_radius": ("eps-free norms",)}
 

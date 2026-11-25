@@ -106,7 +106,8 @@ SYNTH = {"experiments.archfuzz.synth:_check": guards(synth._check, (BASE,), [(re
 
 # ---- kappa's stencil --------------------------------------------------------------------------------------------
 def _running(saturates: bool) -> float:
-    """`_Line.running` on a forward that saturates a bounded map, or one recording nothing (zero running error)."""
+    """`_Line.running` on a forward that saturates a bounded map, or one recording nothing: a stand-in line, so only
+    its saturation guard is exercised, not the running-error estimate."""
     def forward(tokens, step, inputs):
         if saturates:
             raise Saturated("input grows like r^1")

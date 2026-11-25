@@ -644,7 +644,7 @@ def _tradeoff(other_pivot=False):
 
 
 def _unbeaten(space, *_):
-    """A search reporting x* itself as beating the bound: no point lowers the pivot."""
+    """A search lying that x* itself beats the bound (an upstream bug `_tradeoff` catches): no point lowers the pivot."""
     return uq.Unproved(list(space.x), [float(value) for value in space.x])
 
 
