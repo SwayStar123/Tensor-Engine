@@ -8,17 +8,17 @@ independent batch) at base constant c from init; a_h = -L_h'(0), b_h = L_h''(0) 
 The readout is taken to its width limit before any particle (P115 §1, `KAPPA_LIMIT_READOUT`): the init logits vanish,
 so the residual is r0 = 1/K - e_y and the Hessian H0 = I/K - 1 1^T/K^2, and b = fdot^T H0 fdot (the network-curvature
 term vanishes), plus the finite-K term b_perp of the readout's rows outside the step residuals' span (`_perp`: 0
-behind an eps-free norm of uniform fixed gain, read along the line where the readout's input is affine in c, refused
-otherwise). The class contractions are exact (r_c^T r_d = [c = d] - 1/K, r_c^T H0 r_d = ([c = d] - 1/K) / K); the
-held-out targets are integrated over the data law. A run carries no K-sized array: its readout writes a reduced class
-space (`_classes`) on which every hidden backward is exact. Under a step linear in the gradient (SGD) the step's
-targets are integrated too (two reduced rows); otherwise they are sampled (one row per class of the step's targets and
-one for the rest). b reads fdot's square as the product of two independent particle halves of the readout's fan-in
-(`_Line._halves`): no readout Wishart self-term, so no K / V bias. What stays particle-biased is the hidden law's
-population statistics (normalisers, attention, conditioning): its 1/V series, with K-free coefficients, is read from
-virtual widths V/2, V and 2V (`_particle`, `KAPPA_PARTICLE_BIAS`, Stated). That series assumes a deterministic limit:
-after its own step a fixed-size map shared across heads (KDA's f_down) has a random rank-d Gram, and kappa is then the
-init-averaged E[b] / E[a] over replicas.
+behind an eps-free norm of uniform fixed gain, read along the line where the readout's input is affine in c under a
+pure sign step, refused otherwise). The class contractions are exact (r_c^T r_d = [c = d] - 1/K,
+r_c^T H0 r_d = ([c = d] - 1/K) / K); the held-out targets are integrated over the data law. A run carries no K-sized
+array: its readout writes a reduced class space (`_classes`) on which every hidden backward is exact. Under a step
+linear in the gradient (SGD) the step's targets are integrated too (two reduced rows); otherwise they are sampled (one
+row per class of the step's targets and one for the rest). b reads fdot's square as the product of two independent
+particle halves of the readout's fan-in (`_Line._halves`): no readout Wishart self-term, so no K / V bias. What stays
+particle-biased is the hidden law's population statistics (normalisers, attention, conditioning): its 1/V series, with
+K-free coefficients, is read from virtual widths V/2, V and 2V (`_particle`, `KAPPA_PARTICLE_BIAS`, Stated). That
+series assumes a deterministic limit: after its own step a fixed-size map shared across heads (KDA's f_down) has a
+random rank-d Gram, and kappa is then the init-averaged E[b] / E[a] over replicas.
 
 Every limit update is linear in its lr, so a run steps once at c = 1 and evaluates theta0 + c u (`_Line`) on one
 conditioned sample path. Central differences of the reduced logits at h (`MOVE`) and h/2 give per replica a, b at each
@@ -268,12 +268,21 @@ def _radial(model, group: str, op: Op) -> bool:
                        "d^2/dc^2 ||z||^2, so the finite-vocabulary term b_perp (`KAPPA_LIMIT_READOUT`), is not derived")
 
 
-def _perp(model, group: str, op: Op, classes: _Classes, optimizer) -> float:
+def _damping(limit: LimitModel, group: str) -> str | None:
+    """Why eps enters ``group``'s stepped limit step (`LimitRule.damping` per key); None where it does not."""
+    rule = limit.hyper[group].transform.limit_rule()
+    found = {rule.damping(state) for key, state in limit.state.items() if _name(key) == group} - {None}
+    return "; ".join(sorted(found)) or None
+
+
+def _perp(model, group: str, op: Op, classes: _Classes, optimizer, damping: str | None) -> float:
     """b_perp per unit of d^2/dc^2 (||z||^2 / n) (`_Replica.radial`) at the model's own shape (`KAPPA_LIMIT_READOUT`):
     the readout's self-terms, which the halves' product (`_Line._halves`) drops, (K - 1) v n / (2K), v the readout's
-    entry variance, n its growing fan-in; 0 where `_radial` reads nothing. Exact where z's coordinate j moves by one
-    entry of a sign step (`Optimizer.column_response` 0), whose square does not read W: E[zdot_j^2 W_j^T H0 W_j] =
-    v (K - 1) / K E zdot_j^2; refused for any other step and for a producer of fan-in above 1."""
+    entry variance, n its growing fan-in; 0 where `_radial` reads nothing (z unmoved: no self-term; on a fixed sphere:
+    the stated cancellation, not this factorisation). Exact where z's coordinate j moves by one entry of a pure sign
+    step (`Optimizer.column_response` 0, no ``damping``: `_damping`), whose square does not read W:
+    E[zdot_j^2 W_j^T H0 W_j] = v (K - 1) / K E zdot_j^2; refused for any other step (a retained eps's
+    (|g_j| / (|g_j| + eps))^2 reads W_j) and for a producer of fan-in above 1."""
     if not _radial(model, group, op):
         return 0.0
     producer = op.inputs[0].producer
@@ -284,6 +293,9 @@ def _perp(model, group: str, op: Op, classes: _Classes, optimizer) -> float:
     if response != 0 or fan != 1:
         raise LimitRefusal(f"its b_perp reads the readout's self-terms E[zdot_j^2 W_j^T H0 W_j], derived for one "
                            f"entry of a sign step per coordinate only (here column response {response}, fan-in {fan})")
+    if damping is not None:
+        raise LimitRefusal(f"its b_perp reads the readout's self-terms E[zdot_j^2 W_j^T H0 W_j], derived for a pure "
+                           f"sign step only: {damping}, so zdot_j^2 reads W_j through |g_j|")
     k = classes.classes
     fan_in = op.param.out_dims if op.attrs.get("transpose") else op.param.in_dims
     n = math.prod(model.shape.size(model.graph, dim.name) for dim in fan_in if Layout.grows(dim))
@@ -590,12 +602,14 @@ def _admissible(line: _Line, c: float) -> tuple[torch.Tensor, float]:
 @dataclass
 class _Replica:
     """One run: a and b at h and h / 2 (`_row`), the step h, the stencil's largest rho and what the limit stated;
-    ``radial`` the second differences of ||z||^2 / n at h and h / 2 (`_Line.squared`, `_perp`)."""
+    ``radial`` the second differences of ||z||^2 / n at h and h / 2 (`_Line.squared`), ``perp`` b_perp per unit of
+    them (`_perp`, set by `_run`, which adds it to ``row``'s b)."""
     row: list
     stated: tuple[Stated, ...]
     step: float
     reach: float
     radial: tuple
+    perp: float = 0.0
 
 
 def _replica(line: _Line, step: float) -> _Replica:
@@ -626,10 +640,12 @@ def _run(model, group: str, rules: dict, optimizer, betas, virtual: int, seed: i
     line = _stepped(model, group, rules, optimizer, betas, virtual, seed, data, *batches, run)
     forward, readout = line.forward, line.readout
     replica = _replica(line, _pilot(lambda c: forward(c).mean(0)) if step is None else step)
+    damping = _damping(line.limit, group)
     del line
     gc.collect()
-    perp = _perp(model, group, model.graph.tensors[readout.op.output.name].producer, readout.classes, optimizer)
-    replica.row = [x + perp * replica.radial[i // 2] if i % 2 else x for i, x in enumerate(replica.row)]
+    replica.perp = _perp(model, group, model.graph.tensors[readout.op.output.name].producer, readout.classes,
+                         optimizer, damping)
+    replica.row = [x + replica.perp * replica.radial[i // 2] if i % 2 else x for i, x in enumerate(replica.row)]
     return replica
 
 

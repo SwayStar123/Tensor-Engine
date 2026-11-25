@@ -4,12 +4,20 @@ readout's entries of variance 1/n^2: init logits of std n^-1/2).
 
 b_perp = (K - 1) v / (2K) d^2/dc^2 ||z||^2 (the readout's self-terms, which the halves' product drops) is exactly 0 for
 W (behind the norm) and out (z fixed), and the closed form (K - 1) v n eta^2 / K for the norm's gain under Adam's first
-step (sign: zdot_j^2 does not read W). The engine's E[b] (`kappa._run`, the shipped replica path at one virtual width)
-matches the executed E[b] (`kappa.executed`) within `Z` standard errors; the previous in-span reading (K - 1 - D), a
-mutant without b_perp and, at K = 8 where it is 1/7 of b_perp, a one-fixed-direction reading (K - 2) miss it.
-Calibrated on three further seed sets per K (engine and executed seeds offset): the match within -1.9 to 1.0 standard
-errors; the in-span reading 15 to 44 below, no b_perp 52 to 652, the (K - 2) reading 5.9 to 7.0 at K = 8 (keep its
-seeds and replicas: the margin over Z is about 2).
+step at eps 0 (a pure sign: zdot_j^2 does not read W; a retained eps refuses). The engine's E[b] (`kappa._run`, the
+shipped replica path at one virtual width) matches the executed E[b] (`kappa.executed`) within `Z` standard errors; the
+previous in-span reading (K - 1 - D), a mutant without b_perp and, at K = 8 where it is 1/7 of b_perp, a
+one-fixed-direction reading (K - 2) miss it. Calibrated (at the default eps 1e-12, its share of the step ~1e-9) on
+three further seed sets s = 1, 2, 3: engine replica seeds and executed seeds each offset by 100000 s (K = 8: 512
+replicas, 1024 executed seeds; else 96, 512). The engine and executed rows are independent seed streams (different
+generators), so z = (executed - engine) / hypot of their se's, per set s = 1 / 2 / 3:
+  K = 8:   match -1.47 / -0.77 / -1.94, (K - 2) +6.3 / +7.0 / +5.9, in-span +43.5 / +44.0 / +43.2,
+           none +52.9 / +53.7 / +53.0
+  K = 64:  match +0.00 / +0.30 / +1.00, (K - 2) +2.5 / +2.6 / +3.3, in-span +24.0 / +24.1 / +23.9,
+           none +154.9 / +144.7 / +147.4
+  K = 512: match +0.71 / -0.49 / -0.55, (K - 2) +2.0 / +0.7 / +0.7, in-span +16.8 / +15.5 / +15.6,
+           none +648.6 / +632.4 / +652.1
+(keep K = 8's seeds and replicas: its (K - 2) margin over Z is about 2; (K - 2) is asserted at K = 8 only).
 """
 import math
 from dataclasses import replace
@@ -33,6 +41,7 @@ SEEDS = 512             # executed seeds
 REPLICAS = 96           # engine replicas (`SMALL_K_*` at K = 8, where the one-direction reading is b_perp / 7)
 SMALL_K_REPLICAS, SMALL_K_SEEDS = 512, 1024
 VIRTUAL = 32
+SIGN = kappa.Run(eps=0.0)       # Adam's first step a pure sign: the engine's eps rule holds eps at its gradient's scale
 
 
 def graph() -> Graph:
@@ -51,8 +60,8 @@ def model(k: int) -> GraphModel:
                       Shape({"in": 8, "hidden": 1, "out": k}, _ratios_of({"width": float(WIDTH)}), {}))
 
 
-def probe(k: int) -> dict:
-    return {"betas": DEFAULT_BETAS, "batch": BATCH, "seq_len": SEQ, "data": DataLaw.zipf(k), "run": kappa.Run()}
+def probe(k: int, run: kappa.Run = SIGN) -> dict:
+    return {"betas": DEFAULT_BETAS, "batch": BATCH, "seq_len": SEQ, "data": DataLaw.zipf(k), "run": run}
 
 
 def engine(m: GraphModel, group: str, k: int, replicas: int = REPLICAS) -> list[tuple[float, float, int]]:
@@ -63,13 +72,12 @@ def engine(m: GraphModel, group: str, k: int, replicas: int = REPLICAS) -> list[
     for seed in range(replicas):
         gen = torch.Generator().manual_seed(seed)
         batches = [kappa.probe(m.graph, m.shape.base, BATCH, SEQ, data, gen) for _ in range(2)]
-        replica = kappa._run(m, group, rules, ADAM, DEFAULT_BETAS, VIRTUAL, seed, data, batches, step, kappa.Run())
+        replica = kappa._run(m, group, rules, ADAM, DEFAULT_BETAS, VIRTUAL, seed, data, batches, step, SIGN)
         step = replica.step
         classes = kappa._classes(torch.tensor(data.targets), batches[0][1], BATCH * SEQ, False, torch.Generator())
-        perp = kappa._perp(m, group, m.graph.tensors[m.graph.loss_inputs[0].name].producer, classes, ADAM)
         b = (4 * replica.row[3] - replica.row[1]) / 3
-        out.append((b, perp * (4 * replica.radial[1] - replica.radial[0]) / 3, len(classes.labels), replica.radial,
-                    replica.step))
+        out.append((b, replica.perp * (4 * replica.radial[1] - replica.radial[0]) / 3, len(classes.labels),
+                    replica.radial, replica.step))
     return out
 
 
@@ -81,7 +89,7 @@ def mean_se(x) -> tuple[float, float]:
 @pytest.mark.parametrize("k", [8, 64, 512])
 def test_the_norm_gains_b_perp_is_its_closed_form_and_matches_the_executed_b(k):
     """norm.weight: b_perp per replica is (K - 1) sigma^2 eta^2 / (K n) (sigma^2 = n^2 v, eta its lr) to rounding
-    (sign: Adam's first step to its eps share) and most of b; the executed E[b] matches the engine's within Z
+    (Adam's first step at eps 0: sign) and most of b; the executed E[b] matches the engine's within Z
     standard errors, and the in-span reading (K - 1 - D), a mutant without b_perp and, at K = 8, the one-direction
     reading (K - 2) miss it."""
     m = model(k)
@@ -89,7 +97,6 @@ def test_the_norm_gains_b_perp_is_its_closed_form_and_matches_the_executed_b(k):
     sigma2, eta = WIDTH ** 2 * m.weight_std(op) ** 2, m.rules["norm"].lr.value(m.shape.ratios)
     rows = engine(m, "norm", k, SMALL_K_REPLICAS if k == 8 else REPLICAS)
     for _, perp, _, radial, _ in rows:
-        # Adam's first step is g / (|g| + eps): sign to its eps share eps / |g| (~1e-9 here)
         assert radial == pytest.approx((2 * eta ** 2,) * 2, rel=1e-6)
         assert perp == pytest.approx((k - 1) * sigma2 * eta ** 2 / (k * WIDTH), rel=1e-6)
     found = kappa.executed(m, ADAM, "norm", **probe(k), seeds=range(SMALL_K_SEEDS if k == 8 else SEEDS))
@@ -150,11 +157,22 @@ def test_a_step_other_than_sign_or_a_wider_producer_refuses_b_perp():
     op = gain.graph.tensors[gain.graph.loss_inputs[0].name].producer
     for optimizer, response in ((SGD, "1"), (ADAFACTOR, "None")):
         with pytest.raises(kappa.LimitRefusal, match=f"column response {response}"):
-            kappa._perp(gain, "norm", op, classes, optimizer)
+            kappa._perp(gain, "norm", op, classes, optimizer, None)
     g = Graph()
     g.loss(g.linear(g.linear(g.input("x", g.dim("in")), g.dim("hidden", width=1), "W"), g.dim("out"), "out"))
     derivation = derive_for(g, ADAM)
     wide = GraphModel(g, derivation, parameterize(derivation, ADAM),
                       Shape({"in": 8, "hidden": 1, "out": 64}, _ratios_of({"width": float(WIDTH)}), {}))
     with pytest.raises(kappa.LimitRefusal, match="fan-in 8"):
-        kappa._perp(wide, "W", wide.graph.tensors[wide.graph.loss_inputs[0].name].producer, classes, ADAM)
+        kappa._perp(wide, "W", wide.graph.tensors[wide.graph.loss_inputs[0].name].producer, classes, ADAM, None)
+
+
+def test_a_retained_eps_refuses_the_gains_b_perp():
+    """At the default eps the engine's eps rule holds Adam's eps at the gain gradient's width scale: the step
+    g / (|g| + eps) is damped, its square reads W_j through |g_j|, so `first_steps` refuses the gain's kappa naming
+    the regime (at eps 0 it is derived: the test above)."""
+    found = kappa.first_steps(model(64), ADAM, **probe(64, kappa.Run()), replicas=2, virtual=VIRTUAL,
+                              groups={"norm"})["norm"]
+    assert found.reason == ("its b_perp reads the readout's self-terms E[zdot_j^2 W_j^T H0 W_j], derived for a pure "
+                            "sign step only: Adam's eps (r^-1) is held at its gradient's width scale (r^-1): the step "
+                            "is damped, so zdot_j^2 reads W_j through |g_j|"), found

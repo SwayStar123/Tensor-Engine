@@ -326,7 +326,7 @@ ASSUMPTION_DISPOSITIONS = {
                         "not derived",
     "kappa limit readout": "transfer reading, approximation, stated — `tp.kappa` reads the readout in its width limit "
                            "(the logits' own curvature vanishing is given); the finite-K term b_perp is 0 behind a "
-                           "fixed-gain producer, read for an input affine in the step, refused otherwise",
+                           "fixed-gain producer, read for an input affine in a pure sign step, refused otherwise",
     "kappa sampling normal": "estimator premise, stated — `tp.kappa`'s replica means are read within a Student-t "
                              "quantile of their expectations, as if the replicas were normal (they are skewed)",
     "factorised rate split":"transfer policy, stated — role matching's first-order flat split of one group's rate "
