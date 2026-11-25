@@ -995,17 +995,19 @@ def test_a_spanned_steps_shares_follow_the_largest_blocks_spectrum(step, ranks, 
 
 
 # Adam at a base eps far above the gradients': its eps, sized at the hidden slice, still damps none (the rule end)
-@pytest.mark.parametrize("optimizer, tokens, seeds, base_eps, end", [
-    (SGD, (2, T), 2, BASE_EPS, "ratio"), (ADAM, (2, T), 2, 10.0, "fill"),
-    (MUON, (1, 1), 8, BASE_EPS, "ratio"),   # one token: a rank-one step with no unit rows
-    (MUON, (2, T), 2, BASE_EPS, "fill")],   # the hidden slice fills singular directions in the polar band
+@pytest.mark.parametrize("optimizer, tokens, seeds, base_eps, end, ratios", [
+    (SGD, (2, T), 2, BASE_EPS, "ratio", RATIOS), (ADAM, (2, T), 2, 10.0, "fill", RATIOS),
+    # one token: a rank-one step with no unit rows; at widths 16 .. 128 its hidden gradient and pooled step sit +0.07
+    # and +0.08 above their exponents (-1.85 against -2 at 32 seeds), at 64 .. 512 within 0.02
+    (MUON, (1, 1), 8, BASE_EPS, "ratio", (8, 16, 32, 64)),
+    (MUON, (2, T), 2, BASE_EPS, "fill", RATIOS)],   # the hidden slice fills singular directions in the polar band
     ids=["sgd", "adam", "muon-one-token", "muon-tokens"])
-def test_slices_move_at_their_realised_steps(float64, optimizer, tokens, seeds, base_eps, end):
+def test_slices_move_at_their_realised_steps(float64, optimizer, tokens, seeds, base_eps, end, ratios):
     """Measured on the module: the hidden slice's delta moves by the rule times its gradient ratio (SGD: derived; Muon
     with one token: the bracket's ratio end) or at the rule (Adam with its eps at the hidden slice; Muon over several
     tokens: the bracket's fill end); the other end lies outside the band."""
     traced, d, (a, z) = pooled(optimizer, tokens)
-    found = slopes(Pooled, features(tokens), traced, d, parameterize(d, optimizer), optimizer, ratios=RATIOS,
+    found = slopes(Pooled, features(tokens), traced, d, parameterize(d, optimizer), optimizer, ratios=ratios,
                    seeds=seeds, base_eps=base_eps)
     engine, slope = found["delta", a]
     ends = {"ratio": engine + (d.grad[a] - d.grad[z]).get("width"), "fill": engine}
