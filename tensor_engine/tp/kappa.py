@@ -472,9 +472,11 @@ class _Line:
             return (size.expand(node.shape) * paired.coef.expand(node.shape).abs()).sum().item() / math.prod(grows)
         try:
             limit.forward(tokens, step=1, inputs=inputs)
-            nodes = {id(n): n for e in limit.tape.entries for n in (e.out, *e.inputs) if isinstance(n, Node)
-                     and not (n is e.out and any(n.value is x.value for x in e.inputs))}     # an identity rounds nothing
+            nodes = {id(n): n for e in limit.tape.entries for n in (e.out, *e.inputs) if isinstance(n, Node)}
             nodes.update({id(p): p for p in limit.params.values() if isinstance(p, Node)})
+            for e in limit.tape.entries:        # an identity (a detach) rounds nothing: its input's value object
+                if any(e.out.value is x.value for x in e.inputs):
+                    nodes.pop(id(e.out), None)
             sums = [(e.out, e.inputs, e.sums) for e in limit.tape.entries if e.sums]   # the backward drops entries
             (t,) = limit.graph.loss_inputs
             seed = torch.zeros(limit.values[(t.name, limit._final_layer(t))].shape, dtype=limit.dtype)
@@ -1141,8 +1143,8 @@ def _group(model, h: str, optimizer, betas, batch, seq_len, data, replicas, virt
 
 @dataclass(frozen=True)
 class Unbounded(Undetermined):
-    """kappa undetermined by its own error estimate; ``estimate`` its `FirstStep` (``error`` >= ``kappa``), whose replicas a
-    paired `ratio` may still bound."""
+    """kappa undetermined by its own error estimate; ``estimate`` its `FirstStep` (``error`` >= ``kappa``), whose
+    replicas a paired `ratio` may still resolve."""
     estimate: FirstStep
 
 
@@ -1336,8 +1338,8 @@ def first_steps(model, optimizer, *, betas: tuple[float, float], batch: int, seq
                 replicas: int = REPLICAS, virtual: int = VIRTUAL, seed: int = 0, groups=None,
                 certificates=None) -> dict[str, FirstStep | Undetermined]:
     """Every stepped group's (of ``groups``, default all) `FirstStep` (module docstring) of a `torch_model.GraphModel`
-    rendered for ``optimizer``, or why it is undetermined (`Unbounded`: by its own error estimate, its estimate kept). Adam's eps
-    is what `EngineOptimizer` runs, `DEFAULT_EPS` times the rule's (in the limit: vanishing, held or dominating by its
+    rendered for ``optimizer``, or why it is undetermined (`Unbounded`: by its own error estimate, its estimate kept).
+    Adam's eps is what `EngineOptimizer` runs, `DEFAULT_EPS` times the rule's (in the limit: vanishing, held or dominating by its
     width exponent against the gradient's). ``batch`` x ``seq_len``: the probe batch, drawn from ``data`` per replica;
     uniform targets with class-constant init logits refuse a group (`_NO_GRADIENT`); replica seeds ``seed`` onwards
     (``replicas``, the same at V and 2V), shared by the model's groups. ``certificates``: {group: {"a" or "b": a width

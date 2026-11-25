@@ -24,11 +24,11 @@ from tensor_engine.step_constants import step_constants
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.tp import kappa
-from tensor_engine.tp.tape import Tape
 from tensor_engine.tp.kappa import FirstStep, executed, first_steps
 from tensor_engine.tp.program import LimitModel
 from tensor_engine.tp.select import UNTRACKED
 from tensor_engine.tp.series import Series, Term
+from tensor_engine.tp.tape import Tape
 from tensor_engine.validate import _ratios_of, expected_loss, mean_loss
 from tests.known_misses import listed
 
