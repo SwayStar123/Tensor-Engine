@@ -3,7 +3,7 @@ se carries the Monte Carlo error propagated through the layers) against the real
 4096 under the same law, on B x 32 ids with planted coincidences.
 
     python check_proxy.py gdn|kda B limit [replicates heads]     # writes logs/proxy_limit_<variant>_B<B>.pt
-    python check_proxy.py gdn|kda B <width> [seeds]
+    python check_proxy.py gdn|kda B <width> [seeds [exact]]    # exact: the embedding Gram conditioned on its limit
 """
 import math
 import sys
@@ -50,17 +50,18 @@ print(f"  limit: {reps} replicates x {found['heads']} heads / kv groups per laye
       f"{limit[cross].mean() if B > 1 else float('nan'):.5f}; entry se rms {limit_se[mask].pow(2).mean().sqrt():.2e}")
 for n in () if what == "limit" else (int(what),):
     seeds = int(sys.argv[4]) if len(sys.argv) > 4 else 24
+    exact = len(sys.argv) > 5 and sys.argv[5] == "exact"
     t = time.time()
     errs = []
     for s in range(seeds):
         g = torch.Generator().manual_seed(1000 * n + s)
-        errs.append((finite.proxy_forward(variant, ids, n, g) - limit)[mask])
+        errs.append((finite.proxy_forward(variant, ids, n, g, exact) - limit)[mask])
     e = torch.stack(errs)
     bias, fl = e.mean(0), e - e.mean(0)
     bias_se = (fl.pow(2).sum(0) / (seeds - 1) / seeds + limit_se[mask] ** 2).sqrt()
     z = bias / bias_se
     rms = e.pow(2).mean().sqrt().item()
-    print(f"  n={n}: rms error {rms:.3e} (x sqrt(n) = {rms * math.sqrt(n):.3f}); fluctuation rms x sqrt(n) "
+    print(f"  n={n}{' (exact embedding Gram)' if exact else ''}: rms error {rms:.3e} (x sqrt(n) = {rms * math.sqrt(n):.3f}); fluctuation rms x sqrt(n) "
           f"{fl.pow(2).mean().sqrt().item() * math.sqrt(n):.3f}; bias rms {bias.pow(2).mean().sqrt():.2e}"
           f" (se rms {bias_se.pow(2).mean().sqrt():.2e}), mean z^2 {z.pow(2).mean():.2f} over {z.numel()} entries,"
           f" max |z| {z.abs().max():.2f}; {seeds} seeds {time.time() - t:.0f}s")

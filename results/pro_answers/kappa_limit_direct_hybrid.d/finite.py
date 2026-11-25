@@ -48,12 +48,16 @@ def gram(x):
     return f @ f.T / f.shape[-1]
 
 
-def proxy_forward(variant, ids, n, gen):
+def proxy_forward(variant, ids, n, gen, exact=False):
     """The readout input's Gram of the proxy at width n: embedding rows drawn per distinct id (the table's law, without
-    materialising 50304 rows), blocks at the law, final RMSNorm with gain 1."""
+    materialising 50304 rows), blocks at the law, final RMSNorm with gain 1. ``exact``: the distinct ids' rows
+    conditioned on their Gram being its limit tok_std^2 I (Haar orthogonal rows of norm tok_std sqrt(n))."""
     raw = json.loads((HERE / "law.json").read_text())[variant]
     uniq, inv = torch.unique(ids, return_inverse=True)
-    table = torch.randn(len(uniq), n, generator=gen, dtype=torch.float64) * raw["base_init"]["tok.weight"]
+    if exact:
+        table = exact_input(torch.eye(len(uniq), dtype=torch.float64), n, gen) * raw["base_init"]["tok.weight"]
+    else:
+        table = torch.randn(len(uniq), n, generator=gen, dtype=torch.float64) * raw["base_init"]["tok.weight"]
     x = table[inv]
     with torch.no_grad():
         for i in range(len(raw["mixers"])):
