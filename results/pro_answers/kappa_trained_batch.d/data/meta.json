@@ -1,0 +1,13 @@
+{
+ "files": 8,
+ "row_groups": [
+  0,
+  181,
+  362,
+  543,
+  700
+ ],
+ "documents": 39924,
+ "dropped_val_test": 76,
+ "tokens": 41408972
+}
