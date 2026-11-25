@@ -52,7 +52,10 @@ SUPPORT = {"tensor_engine/solve.py": SOLVE, "tensor_engine/rules.py": "def rule(
            "tensor_engine/sampling.py": "import numpy\ndef draw():\n    return numpy.random.standard_normal(9)[0]\n",
            "tensor_engine/torch_model.py": "import torch\n", BASE: PRIMITIVE,
            "tensor_engine/helpers.py": "from importlib import import_module\nfrom torch.func import grad\n"
-                                       "from fractions import Fraction\nfrom math import gcd\n"}
+                                       "from fractions import Fraction\nfrom math import gcd\n",
+           "tests/slope_null.py": "LEVEL = 0.997\n",
+           "tests/bands.py": "from tests.slope_null import LEVEL\ndef z(tests=1, level=LEVEL):\n    return tests\n"
+                             "def mean(draws, tests=1, level=LEVEL):\n    return z(tests, level)\n"}
 SLOPE = "import torch as th\nfrom torch.autograd import grad\nfrom .base import Primitive\n" \
         "def inner(x):\n    return th.func.grad(x)\ndef middle(x):\n    return inner(x)\n" \
         "def drawn(x):\n    return grad(x, x)\n"
@@ -478,6 +481,11 @@ CASES = [
      "    assert abs(draw() - 1) < bands.mean(xs) / 0.1\n    assert abs(draw() - 1) < bands.mean(xs) ** 0.1\n",
      "from tests import bands\nfrom tensor_engine.sampling import draw\ndef test_x(xs, n):\n"
      "    assert abs(draw() - 1) < bands.mean(xs) / 2 + (xs.var() / n) ** 0.5 * bands.z()\n"),
+    ("bare-tolerance", "tests/test_a.py",             # a band at a hand-picked level
+     "from tests import bands\nfrom tensor_engine.sampling import draw\ndef test_x(xs):\n"
+     "    assert abs(draw() - 1) < bands.mean(xs, level=0.9)\n    assert abs(draw() - 1) < bands.z(1, 0.9) * xs.std()\n",
+     "from tests import bands\nfrom tests.slope_null import LEVEL\nfrom tensor_engine.sampling import draw\n"
+     "def test_x(xs):\n    assert abs(draw() - 1) < bands.mean(xs, level=LEVEL) + bands.mean(xs, 2)\n"),
     ("bare-tolerance", "tests/test_a.py",             # a hand z on a band; a unit conversion of a band is derived
      "from tests import bands\nfrom tensor_engine.sampling import draw\ndef test_x(xs):\n"
      "    assert abs(draw() - 1) < 3 * bands.mean(xs)\n",

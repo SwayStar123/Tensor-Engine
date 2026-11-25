@@ -72,6 +72,7 @@ TIGHT = 1e-4                                      # tolerances at or below this 
 BANDS = "tests.bands."                            # the calibrated bands a statistical tolerance comes from
 BANDED = "banded"                                 # the operator of a factor of a band product (`hand_picked`)
 QUANTILES = {"ppf", "isf", "inv_cdf", "quantile"}  # calls a fractional level is given to
+DECLARED_LEVELS = {"tests.slope_null.LEVEL", "tests.bands.LEVEL"}   # the one level a band may be at
 SPREADS = {"sqrt", "std", "hypot", "sem"}          # calls a standard error comes from
 SPREAD = re.compile(r"(^|_)(se|sd|sem|std|sigma|error|spread)s?\d*($|_)", re.I)
 TOL_KEYS = {"rel", "abs", "rtol", "atol", "rel_tol", "abs_tol"}
@@ -1464,8 +1465,8 @@ def bare(project: Project, src: Source, node, compared: list) -> bool:
 def hand_picked(project: Project, src: Source, node) -> bool:
     """A non-constant tolerance whose own arithmetic sets a number by hand: a fractional literal above TIGHT as a term,
     factor, divisor or exponent other than 1/2; a written factor of a band other than 1/2 (a root); an integer of 2 or
-    more times a standard error (a hand-set z) beside no round-off scale (one at or below TIGHT, finfo); or a
-    fractional level given to a quantile. Engine-stated allowances, a test's own parameters (constants it also
+    more times a standard error (a hand-set z) beside no round-off scale (one at or below TIGHT, finfo); a fractional
+    level given to a quantile; or a band at a level other than the declared one. Engine-stated allowances, a test's own parameters (constants it also
     computes with) and `# budget:` constants citing their finding are operands, not hand-set numbers."""
     terms = list(arithmetic(project, src, node, None, True, set(ast.walk(node))))
     roundoff = any(isinstance(leaf, ast.Attribute) and leaf.attr in ("eps", "epsilon")
@@ -1476,7 +1477,20 @@ def hand_picked(project: Project, src: Source, node) -> bool:
             or op not in (ast.Pow, ast.Div, BANDED) and abs(value) > TIGHT and value != int(value))
         or isinstance(leaf, ast.Call) and call_name(leaf) in QUANTILES
         and any(fractional(a) for a in [*leaf.args, *(k.value for k in leaf.keywords)])
+        or isinstance(leaf, ast.Call) and hand_level(project, s, leaf)
         for s, leaf, value, op, _ in terms)
+
+
+def hand_level(project: Project, src: Source, call: ast.Call) -> bool:
+    """A `tests.bands` call given a level other than the declared `LEVEL` (by keyword or position)."""
+    q = project.qualified(src, call.func) or ""
+    found = project.follow(q) if q.startswith(BANDS) else None
+    if not found or found[1].kind != "def":
+        return False
+    names = [a.arg for a in found[1].node.args.args]
+    given = [k.value for k in call.keywords if k.arg == "level"] + [
+        a for i, a in enumerate(call.args) if i < len(names) and names[i] == "level"]
+    return any(project.qualified(src, g) not in DECLARED_LEVELS for g in given)
 
 
 def hand_z(project: Project, src: Source, node, depth=0) -> bool:
