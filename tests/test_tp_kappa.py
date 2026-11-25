@@ -196,7 +196,7 @@ def test_an_unrecorded_pass_keeping_its_logits_frees_every_other_value_and_chang
     g = Graph()
     vocab, classes, d_model = g.dim("vocab"), g.dim("classes"), g.dim("d_model", width=1)
     h = g.act(g.linear(g.input("tokens", vocab), d_model, "embed"), "tanh", name="h")
-    g.loss(g.linear(g.linear(h, d_model, "W"), classes, "unembed"))
+    g.loss(g.linear(g.linear(h, d_model, "W"), classes, "unembed"), CROSS_ENTROPY)
     d = derive_for(g, ADAM)
     rules = parameterize(d, ADAM)
     tokens = torch.tensor([[3, 7], [7, 20]])
@@ -240,7 +240,7 @@ def test_a_pass_keeping_its_logits_resolves_a_deep_chain_without_recursion():
     y = xs[-1]
     for i, x in enumerate(reversed(xs[:-1])):
         y = g.add(y, x, name=f"skip{i}")
-    g.loss(g.linear(y, g.dim("classes"), "unembed"))
+    g.loss(g.linear(y, g.dim("classes"), "unembed"), CROSS_ENTROPY)
     d = derive_for(g, ADAM)
     limit = LimitModel(g, d, parameterize(d, ADAM), ADAM, {"vocab": 8, "classes": 4, "d_model": 4}, virtual=4)
     tokens = torch.tensor([[1, 2]])
@@ -255,7 +255,8 @@ def test_a_replica_row_is_the_same_bytes_with_its_stencil_passes_pruned(monkeypa
     g = Graph()
     d_model = g.dim("d_model", width=1)
     h = g.shortconv(g.linear(g.input("tokens", g.dim("vocab")), d_model, "W_in"), g.dim("kernel"), "conv")
-    g.loss(g.linear(g.norm(g.act(h, "silu"), "norm", eps=0.0), g.dim("classes"), "out"))      # on a fixed sphere
+    # on a fixed sphere
+    g.loss(g.linear(g.norm(g.act(h, "silu"), "norm", eps=0.0), g.dim("classes"), "out"), CROSS_ENTROPY)
     m = _model(g, ADAM, {"vocab": 8, "d_model": 4, "kernel": 3, "classes": 8})
     group = "W_in"
     rules = {name: r if name == group else replace(r, lr=None) for name, r in m.rules.items()}
@@ -285,7 +286,7 @@ def _frozen_embedding(mixer: str) -> tuple[Graph, dict]:
     vocab, classes, d_model = g.dim("vocab"), g.dim("classes"), g.dim("d_model", width=1)
     h = g.act(g.linear(g.input("tokens", vocab), d_model, "embed"), "tanh", name="h")
     if mixer == "mlp":
-        g.loss(g.linear(g.linear(h, d_model, "W"), classes, "unembed"))
+        g.loss(g.linear(g.linear(h, d_model, "W"), classes, "unembed"), CROSS_ENTROPY)
         return g, {"vocab": 32, "classes": 8, "d_model": 8}
     heads, dk, dv, hv = g.dim("heads", width=1), g.dim("dk"), g.dim("dv"), g.dim("hv", width=1)
     q = g.norm(g.linear(h, (heads, dk), "W_q"), "q", gain=False, over=(dk,), kind="l2")
@@ -293,7 +294,7 @@ def _frozen_embedding(mixer: str) -> tuple[Graph, dict]:
     beta = g.act(g.linear(h, (heads,), "W_beta"), "sigmoid", "beta")
     decay = g.act(g.linear(h, (heads,), "a_proj"), "bounded_decay", "decay")
     o = g.delta_rule(q, k, g.linear(h, (heads, dv), "W_v"), decay, beta, "o")
-    g.loss(g.linear(g.reshape(o, (hv,), "merge"), classes, "unembed"))
+    g.loss(g.linear(g.reshape(o, (hv,), "merge"), classes, "unembed"), CROSS_ENTROPY)
     return g, {"vocab": 32, "classes": 8, "d_model": 8, "heads": 2, "dk": 8, "dv": 8, "hv": 16}
 
 
@@ -365,7 +366,7 @@ def test_a_keyed_stream_draws_a_shared_parameter_alike_whatever_precedes_it():
         h = g.act(g.linear(x, n, "W_in"), "tanh")
         if extra:
             h = g.add(h, g.linear(x, n, "E"), "plus")
-        g.loss(g.linear(h, g.dim("out"), "W_out"))
+        g.loss(g.linear(h, g.dim("out"), "W_out"), CROSS_ENTROPY)
         return g
 
     def draws(extra: bool, seed: int) -> dict:
@@ -486,7 +487,7 @@ def test_a_step_shifting_a_large_near_constant_equally_is_not_refused_for_moving
     s = g.linear(x, one, "S")
     e = g.scale(g.reshape(g.expand(s, (n, one), "copies", new=(0,)), (n,), "e"), Mono.of(), base_factor=1e6)
     g.loss(readout(g, g.add(g.linear(g.norm(e, "ln", gain=False, kind="layer", eps=1e-12), n, "W"),
-                            g.linear(s, n, "R"), "sum"), out, "W_out"))
+                            g.linear(s, n, "R"), "sum"), out, "W_out"), CROSS_ENTROPY)
     found = first_steps(_model(g, ADAM, CONSTANT_BASE), ADAM, **CONSTANT_PROBE, replicas=2, groups={"S"})["S"]
     assert isinstance(found, Undetermined) and found.reason.startswith("a step not linear in the gradient on a "
                                                                        "parameter of no growing dim"), found
@@ -935,7 +936,7 @@ def test_a_nonlinear_step_on_particle_averaged_gradient_entries_is_refused():
         d_in = g.dim("in")
         hidden = g.dim("hidden", width=width)
         h = g.act(g.linear(g.gain(g.input("x", d_in), "A", (d_in,)), hidden, "W_in"), "tanh")
-        g.loss(readout(g, h, g.dim("out"), "W_out"))
+        g.loss(readout(g, h, g.dim("out"), "W_out"), CROSS_ENTROPY)
         return g
     g = graph(1)
     assert kappa._averaged(_model(g, ADAM, MLP_BASE), "A", ADAM)
