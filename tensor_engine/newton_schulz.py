@@ -220,7 +220,8 @@ EXACT_POLAR_SPECTRUM = Stated(
     "the float rank tolerance: ||P(G)||_F^2 = rank G and <G, P(G)> = ||G||_*, exactly, with no flat-spectrum or "
     "saturation premise and no linear branch; the counted rank r = min(R, fan_in, fan_out) is its input G's rank (the "
     "momentum's for Muon, Sign(M)'s under a sign first). The damping eps is inert (P(c G) = P(G) for c > 0): "
-    "undamped, no eps is derived.", unverifiable=Unverifiable.IDEALISED)
+    "undamped, no eps is derived. Identities of the op in real arithmetic: its float execution is the conformance "
+    "tests' to read, not a premise on the user's model.", unverifiable=Unverifiable.IDEALISED)
 
 
 def _quintic_record(seed: Expression) -> Polynomial:
