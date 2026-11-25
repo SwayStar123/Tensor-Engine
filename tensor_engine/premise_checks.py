@@ -33,8 +33,8 @@ from .param_geometry import LOOKUP_ENCODINGS, is_lookup_input, slice_bounds
 from .parts import GRADIENT_FREE_SLICE, LOSS_INVARIANT_SLICE, gradient_free_parts, slices_of
 from .precision.rounding import NORMAL_RANGE, rounding_noise
 from .primitives import of
-from .primitives.base import OUTPUT, PARAM, Sums, UndeclaredSums, weights_logits
-from .primitives.mix import NONNEGATIVE_TERMS
+from .primitives.base import OUTPUT, PARAM, Sums, UndeclaredSums, derived_factor, weights_logits
+from .primitives.mix import NONNEGATIVE_TERMS, TERM_MOMENTS
 from .primitives.residual import UNCORRELATED_WRITES
 from .primitives.softmax import plain_rows
 from .provenance import UNCORRELATED_COORDINATES, scoped, zero_set
@@ -43,8 +43,8 @@ from .sde import TrainingScale
 from .solve import BUFFERS_COINCIDE, Derivation, _buffered_updates, upstream_params
 from .torch_optim import EngineOptimizer
 from .update_norms import DENSE_RANK_ONE_FACTOR
-from .validate import (ERROR_RATE, NO_COPY, CheckReading, GradientPass, ShippedModel, Stepped, Use, UserModule,
-                       _loss_positions, _repeats, t_ppf)
+from .validate import (ERROR_RATE, NO_COPY, SMALL_SIZES, CheckReading, GradientPass, ShippedModel, Stepped, Use,
+                       UserModule, _loss_positions, _repeats, engine_slope, t_ppf)
 
 CHECKS: dict[Check, Callable] = {}      # each premise check's function, bound by `checks`
 
@@ -1170,6 +1170,15 @@ def _executed_terms(found: GradientPass, op, use: Use, slot, axes: tuple[int, ..
         return torch.stack(terms)
 
 
+def _unexecuted(found: GradientPass, op, slot) -> str | None:
+    """Why ``found`` holds no execution of ``op`` to take its terms from (at ``slot``, `Primitive.summed_terms`); None:
+    it does."""
+    uses = found.uses[op]
+    stored = found.stored[op.param.name] if slot == PARAM else None
+    why = next((r for r in (uses, stored) if isinstance(r, str)), None if uses else "not executed")
+    return NO_COPY if why is None and slot == PARAM and not stored else why
+
+
 def _cross_moments(x: torch.Tensor) -> tuple[np.ndarray, np.ndarray]:
     """`_correlations` unnormalised: per block of ``x`` (blocks, rows, K), the raw second-moment matrix over its rows
     of its K coordinates, its diagonal zeroed; per block, which coordinates are nonzero over its rows."""
@@ -1221,15 +1230,10 @@ def _term_reading(model: ShippedModel | UserModule, check: Check, seeds: int, fi
         found = model.gradients(list(sites), params, seed)
         drawn = {}
         for op, (slot, axes) in sites.items():
-            uses = found.uses[op]
-            stored = found.stored[op.param.name] if slot == PARAM else None
-            why = next((r for r in (uses, stored) if isinstance(r, str)), None if uses else "not executed")
-            if why is None and slot == PARAM and not stored:
-                why = NO_COPY
-            if why is not None:
+            if (why := _unexecuted(found, op, slot)) is not None:
                 unmeasured.setdefault(op.output.name, why)
                 continue
-            for use in uses:
+            for use in found.uses[op]:
                 c = _term_blocks(_executed_terms(found, op, use, slot, axes), op.output, read)
                 drawn.setdefault((op.output.name, c[0].shape[-1]), []).append(c)
         for key, found_blocks in drawn.items():
@@ -1277,6 +1281,85 @@ def nonnegative_terms(model: ShippedModel | UserModule, *, seeds: int = 8, first
     return _term_reading(model, NONNEGATIVE_TERMS.check, seeds, first_seed, False, _cross_moments,
                          negative_term_p_value,
                          lambda c: c.shape[0] * (c.shape[-1] - 1))
+
+
+WIDER = 4       # the wider build's width ratio over the base build (`term_moments`)
+
+
+def slope_margin(errors: np.ndarray, level: float, allowance: float = SMALL_SIZES) -> float:
+    """(allowance + k se) / |mean| of the seeds' slope ``errors``, k Student t's 1 - level / 2 quantile: below 1 where
+    their mean lies beyond the finite-size ``allowance`` (`validate.SMALL_SIZES`) on either side at ``level``, half per
+    side; 0 for a non-finite error, inf for a zero mean."""
+    if not np.isfinite(errors).all():
+        return 0.0
+    mean = abs(errors.mean())
+    reach = allowance + t_ppf(1 - level / 2, len(errors) - 1) * errors.std(ddof=1) / math.sqrt(len(errors))
+    return reach / mean if mean > 0 else math.inf
+
+
+def term_slopes(base: np.ndarray, wide: np.ndarray) -> np.ndarray:
+    """Per term, its RMS's log-log slope along width from its mean squares at the base build and at `WIDER` times its
+    width (non-finite where one is zero)."""
+    with np.errstate(divide="ignore", invalid="ignore"):
+        return np.log(wide / base) / (2 * math.log(WIDER))
+
+
+def _term_moments(found: GradientPass, op, slot, axes: tuple[int, ...]) -> np.ndarray | str:
+    """Per term of ``op``'s sum (`_executed_terms`), its mean square over every execution's output entries, or why none
+    is read."""
+    if (why := _unexecuted(found, op, slot)) is not None:
+        return why
+    terms = torch.cat([_executed_terms(found, op, use, slot, axes).double().flatten(1) for use in found.uses[op]], 1)
+    return (terms ** 2).mean(1).cpu().numpy()
+
+
+@checks(TERM_MOMENTS.check)
+def term_moments(model: ShippedModel | UserModule, *, seeds: int = 8, first_seed: int = 0) -> CheckReading:
+    """`primitives.mix.TERM_MOMENTS` checked at init at two widths: per op stating it, each term's mean square
+    (`_term_moments`) at the base build and at `WIDER` times its width (`model.scaled`) gives per seed its RMS slope
+    along width (`term_slopes`), less the derived slope of the statement's term: the op's multiplier times the product
+    of its operands at their init scales (`derived_factor`, `Derivation.forward`). Margin `slope_margin` per term,
+    `ERROR_RATE` split over the terms read, an op's the least of its terms'. Null: independent operands at the derived
+    scales, whose seed-mean slope error is 0 up to subleading finite-size terms, which the allowance admits. Read where
+    the inputs are evidence about the user's data (`model.undeclared`)."""
+    if seeds < 2:
+        raise ValueError(f"term_moments compares the seeds' spread: at least 2 seeds, not {seeds}")
+    d = model.derivation
+    premises = _term_sites(d, TERM_MOMENTS.check)
+    wide = model.scaled({"width": WIDER})
+    grows = any(dim.size.get("width") for dim in d.graph.dims.values())
+    sites, unmeasured = {}, {}
+    for op in premises:
+        located = of(op).summed_terms(op)
+        why = wide if isinstance(wide, str) else None if grows else "no dim grows with width: one build"
+        if why is None and (why := model.undeclared(op)) is None and located is None:
+            why = "its primitive locates no terms (`Primitive.summed_terms`)"
+        if why is None:
+            sites[op] = located
+        else:
+            unmeasured[op.output.name] = why
+    params = sorted({op.param.name for op, (slot, _) in sites.items() if slot == PARAM})
+    errors: dict = {op: [] for op in sites}
+    derived = {op: engine_slope(sum((d.forward[x.name] for x in op.inputs), derived_factor(op, d)), "width", (1, WIDER))
+               for op in sites}
+    for seed in range(first_seed, first_seed + seeds) if sites else ():
+        found = [build.gradients(list(sites), params, seed) for build in (model, wide)]
+        for op, (slot, axes) in sites.items():
+            base, widened = (_term_moments(f, op, slot, axes) for f in found)
+            why = next((m for m in (base, widened) if isinstance(m, str)), None)
+            if why is None and base.shape != widened.shape:
+                why = f"the builds execute {base.size} and {widened.size} terms"
+            if why is not None:
+                unmeasured.setdefault(op.output.name, why)
+                continue
+            errors[op].append(term_slopes(base, widened) - derived[op])
+    read = {op: np.array(found) for op, found in errors.items() if len(found) > 1}
+    for op in sites.keys() - read.keys():
+        unmeasured.setdefault(op.output.name, f"{len(errors[op])} of {seeds} seeds read: no spread to compare")
+    level = ERROR_RATE / max(sum(e.shape[1] for e in read.values()), 1)
+    return CheckReading(TERM_MOMENTS.check, _named(premises),
+                        {op.output.name: (min(slope_margin(e[:, i], level) for i in range(e.shape[1])),)
+                         for op, e in read.items()}, unmeasured, tested=True)
 
 
 # exact reads of the base build at init: a site holds (margin inf) or not (0); no statistic, so no null

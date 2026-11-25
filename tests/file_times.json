@@ -1630,6 +1630,9 @@
  "tests/test_tangent.py": {
   "fast": 12.1
  },
+ "tests/test_term_moments_check.py": {
+  "fast": 6.1
+ },
  "tests/test_test_select.py": {
   "fast": 33.0
  },

@@ -70,12 +70,20 @@ NONNEGATIVE_TERMS = Stated(
     "raw cross moments across independent seeds are not below their sign-flip null "
     "(`premise_checks.nonnegative_terms`)",
     check=Check("nonnegative_terms"), remainder=NONNEGATIVE_TERMS_BEYOND_SAMPLE)
+TERM_MOMENTS_BEYOND_WIDTHS = Stated(
+    "mixed term second moments beyond the two widths",
+    "the widths, rows and inputs the two-width check does not read, and training, keep a fixed-size weighted sum's "
+    "term second moments within width-independent constants of N^(2 (weight + x)): two widths bound a slope within a "
+    "finite-size allowance, not constants uniform in N", unverifiable=Unverifiable.LIMIT)
 TERM_MOMENTS = Stated(
     "mixed term second moments",
     "a weighted sum over bounded summed dims takes each term's second moment E[(w_i x_i)^2] within width-independent "
     "constants of N^(2 (weight + x)), both sides (claims.WEIGHTED_SUM_NONNEGATIVE's uniform-bounds conjunct): the "
     "operands' scales alone do not give it, as two O(1)-RMS operands, each small where the other is large, have a "
-    "product of order N^-1", consequence=("weighted_sum_nonnegative",), unverifiable=Unverifiable.LIMIT)
+    "product of order N^-1. Checked at init at the base build and a wider one on the sampled rows: each term's "
+    "mean-square slope along width is within the finite-size allowance of the derived one "
+    "(`premise_checks.term_moments`)", consequence=("weighted_sum_nonnegative",), check=Check("term_moments"),
+    remainder=TERM_MOMENTS_BEYOND_WIDTHS)
 
 STREAM_MOMENTS = Stated(
     "stream second moments",

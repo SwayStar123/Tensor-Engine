@@ -495,6 +495,7 @@
  "tests/test_structural.py": 1.0,
  "tests/test_symbolic_betas.py": 1.5,
  "tests/test_tangent.py": 1.0,
+ "tests/test_term_moments_check.py": 0.4,
  "tests/test_test_select.py": 1.5,
  "tests/test_tied_head_gauge.py": 0.8,
  "tests/test_tinystories.py": 0.8,

@@ -1753,7 +1753,8 @@ class ShippedModel:
     ``data`` and ``init_law`` are the user's, which the derivation does not record: by default uniform tokens and
     targets (`DataLaw`) and Gaussian entries (the law the init claims are proved for). ``inputs_are_data``: the user
     declares the drawn inputs (standard normal dense entries, ids i.i.d. from ``data``) their data; otherwise a check
-    reads only what does not depend on their law (`law_free`). ``stepping``: how `step` steps it."""
+    reads only what does not depend on their law (`law_free`). ``stepping``: how `step` steps it. ``ratios``: the
+    axis ratios it is built at over the base build (`Shape.ratios`; None: the base build itself)."""
     derivation: Derivation
     optimizer: object
     base: Mapping[str, int] | None = None
@@ -1764,6 +1765,7 @@ class ShippedModel:
     init_law: InitLaw | str = InitLaw.GAUSSIAN
     inputs_are_data: bool = False
     stepping: Stepping = Stepping()
+    ratios: Mapping[str, float] | None = None
     inputs_read = "drawn inputs (standard normal dense entries, ids i.i.d. from the data law)"     # named by a refutation
     transposed = frozenset()    # engine parameters stored as (fan-in, fan-out): none, its layout is the engine's
 
@@ -1778,19 +1780,25 @@ class ShippedModel:
         return base, base_depth
 
     def _built(self, seed: int, dtype: torch.dtype | None = None) -> tuple | str:
-        """(the model at the base build at ``seed`` in ``dtype`` (None: float64), its inputs), or why there is none."""
+        """(the model at its build (``ratios``) at ``seed`` in ``dtype`` (None: float64), its inputs), or why there is
+        none."""
         build = self._base_build()
         if isinstance(build, str):
             return build
         base, base_depth = build
         graph = self.derivation.graph
         independent = self.derivation.derived_with[0] if self.derivation.derived_with else ()
-        model, inputs = _model_and_inputs(graph, self.optimizer, base, {}, batch=self.batch, seq=self.seq, seed=seed,
-                                          base_depth=base_depth, data=self.data, derivation=self.derivation,
-                                          init_independent_of=independent, init_law=self.init_law)
+        model, inputs = _model_and_inputs(graph, self.optimizer, base, self.ratios or {}, batch=self.batch,
+                                          seq=self.seq, seed=seed, base_depth=base_depth, data=self.data,
+                                          derivation=self.derivation, init_independent_of=independent,
+                                          init_law=self.init_law)
         if dtype is not None:
             model, inputs = model.to(dtype), {name: x.to(dtype) for name, x in inputs.items()}
         return model, inputs
+
+    def scaled(self, ratios: Mapping[str, float]) -> ShippedModel:
+        """The model built at axis ``ratios`` over the base build."""
+        return replace(self, ratios=dict(ratios))
 
     def _taped(self, seed: int, run, dtype: torch.dtype | None = None) -> tuple | str:
         """(the tape of ``run(model, inputs)`` at the base build at ``seed``, in ``dtype`` (None: float64): (op, layer,
@@ -1908,7 +1916,8 @@ class ShippedModel:
         """`GraphModel.predicted_rms` at the base build (read after `executions` found one)."""
         base, base_depth = self._base_build()
         d = self.derivation
-        model = GraphModel(d.graph, d, parameterize(d, self.optimizer), Shape(base, _ratios_of({}), base_depth),
+        model = GraphModel(d.graph, d, parameterize(d, self.optimizer), Shape(base, _ratios_of(self.ratios or {}),
+                                                                              base_depth),
                            init_law=self.init_law)
         return model.predicted_rms(seq, batch=batch)
 
@@ -1937,6 +1946,11 @@ class UserModule:
     @property
     def transposed(self) -> set[str]:
         return self.traced.transposed
+
+    def scaled(self, ratios: Mapping[str, float]) -> str:
+        """Why the module is not read at other axis ratios: its reads are bound to its base build (`_located`)."""
+        return ("the module's tensors are located at its base build's FX nodes (`UserModule._located`): no other "
+                "build is read")
 
     def transform(self, name: str):
         """The transform parameter ``name``'s updates run, as its rule records (`Rule.update`)."""

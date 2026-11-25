@@ -703,7 +703,11 @@ ASSUMPTION_DISPOSITIONS = {
                                          "(`premise_checks.nonnegative_terms`) — a fixed-size sum's summed raw cross "
                                          "moments may be negative, and claims.WEIGHTED_SUM_NONNEGATIVE's lower side "
                                          "then fails"),
-    "mixed term second moments": ("conditional modelling assumption — a product's second moment need not follow "
+    "mixed term second moments beyond the two widths": ("conditional modelling assumption — widths, rows, inputs "
+                                                        "and training the two-width check does not read may move a "
+                                                        "product's second moment off its operands' scales"),
+    "mixed term second moments": ("checked at init at the base build and a wider one "
+                                  "(`premise_checks.term_moments`) — a product's second moment need not follow "
                                   "its operands' scales, and claims.WEIGHTED_SUM_NONNEGATIVE's exponent reading "
                                   "then fails"),
     "orthogonal_flat_spectrum": "conditional modelling assumption — an orthogonalised update need not have a flat nonzero spectrum",
