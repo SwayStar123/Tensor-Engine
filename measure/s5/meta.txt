@@ -1,0 +1,7 @@
+start=1795589110 end=1795590192 elapsed=1082
+nproc=4
+MemTotal:       16473316 kB
+exit=0
+=========== 3208 passed, 6 xfailed, 4 warnings in 1079.39s (0:17:59) ===========
+	Maximum resident set size (kbytes): 5007724
+NOTE: --write-file-times errors with -m ('needs a complete run'), and --expect-failure requires it; both dropped. /usr/bin/time installed via apt.
