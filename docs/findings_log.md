@@ -3,6 +3,15 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+
+## 2026-11-25 — Read sets as a dataflow domain: a dropped feature part sends none; `zero` reads no input
+
+Stage 2 A1 of P0.14: `index_maps` pulls the loss's reads back through each op's `index_map` (`dataflow.backward`),
+positions and feature parts alike, with an unknown read (`TOP`) distinct from every position (`ALL`). A feature concat
+read through a slice of p's half (`cat([p, q], -1)[..., :w]`) sent q its O(1) part: q's edge is now read at no feature
+and sends none, so q's eps follows its live n^-1 gradient (measured, two-sided). The oracle's `index_map` probe found
+`zero` declared to read its input wherever its output is read; it reads none. Derivation goldens unchanged.
+
 ## 2026-11-24 — A concrete oracle and review refute primitive declarations and asserting defaults
 
 `tensor_engine.soundness` probes declared primitive facts on each op's own `run` (`tests/test_soundness.py`). Refuted on

@@ -10,8 +10,8 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from tensor_engine import ADAM, derive_for, parameterize, primitives, trace
-from tensor_engine.primitives.base import SOME_POSITIONS
+from tensor_engine import ADAM, derive_for, parameterize, trace
+from tensor_engine.index_maps import ALL, SOME, exactly, pulled
 
 WIDTH, DEPTHS, SEEDS, TOKENS, FEATURES, CLASSES, HEADS, STD, LAYERSCALE = 32, (1, 4, 16), 4, 4, 8, 10, 2, 0.02, 0.1
 TOLERANCE = 0.2
@@ -84,7 +84,7 @@ def slope(points: list[tuple[int, float]]) -> float:
     return sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / sum((x - mx) ** 2 for x in xs)
 
 
-# reads not placed exactly (`SOME_POSITIONS`): their eps the smaller of the direct and branch readings, a bound
+# reads not placed exactly (`index_maps.SOME`): their eps the smaller of the direct and branch readings, a bound
 BOUNDED = {"slice": ("cls",), "but_last": ("emb.weight", "emb.bias")}
 
 
@@ -111,22 +111,21 @@ def test_a_slice_that_may_clamp_places_only_reads_it_cannot_shift():
     graph = trace(lambda width, depth: Model(width, depth, "clamped"), lambda m: (torch.randn(4, TOKENS, FEATURES),),
                   None, {"x": "BTF"}, axes={"width": (32, 64), "depth": (1, 2)}).graph
     (op,) = [op for op in graph.ops if op.attrs.get("position_index") == (1, slice(None, 16))]
-    rule = primitives.of(op)
-    assert rule.read_positions(op, frozenset({-1})) == [SOME_POSITIONS]
-    assert rule.read_positions(op, frozenset({0, 2})) == [frozenset({0, 2})]
+    assert pulled(graph, op, exactly(frozenset({-1}))) == [SOME]
+    assert pulled(graph, op, exactly(frozenset({0, 2}))) == [exactly(frozenset({0, 2}))]
 
 
 @pytest.mark.parametrize("read, selector, reads, placed", [
-    ("strided", slice(-7, None, 2), None, [SOME_POSITIONS]),     # 1 + TOKENS = 5 < 7: the stride shifts
-    ("huge", slice(None, 10 ** 12), frozenset({0}), [frozenset({0})]),     # mapped by index, never listed
-    ("huge", slice(None, 10 ** 12), None, [SOME_POSITIONS]),     # more positions than certainly exist
-    # the stream's count is its residual's, which may broadcast it against its branch: :1 is not placed through it
-    ("slice", slice(None, 1), None, [SOME_POSITIONS])])
-def test_a_slice_the_extent_can_move_is_not_placed_and_none_is_listed(read, selector, reads, placed):
+    ("strided", slice(-7, None, 2), ALL, [SOME]),     # 1 + TOKENS = 5 < 7: the stride shifts
+    ("huge", slice(None, 10 ** 12), exactly(frozenset({0})), [exactly(frozenset({0}))]),     # by index, never listed
+    ("huge", slice(None, 10 ** 12), ALL, [SOME]),     # more positions than certainly exist
+    # the stream's extent is not carried through attention (its branch): :1 is not placed through the residual
+    ("slice", slice(None, 1), ALL, [SOME])])
+def test_a_slice_places_what_the_extent_cannot_move(read, selector, reads, placed):
     graph = trace(lambda width, depth: Model(width, depth, read), lambda m: (torch.randn(4, TOKENS, FEATURES),),
                   None, {"x": "BTF"}, axes={"width": (32, 64), "depth": (1, 2)}).graph
     (op,) = [op for op in graph.ops if op.attrs.get("position_index") == (1, selector)]
-    assert primitives.of(op).read_positions(op, reads) == placed
+    assert pulled(graph, op, reads) == placed
 
 
 
@@ -162,3 +161,46 @@ def test_a_read_not_placed_never_sizes_eps_above_a_heads_live_gradient(own):
             points.append((width, model.p.weight.grad.square().mean().sqrt().item()))
     eps, measured = rules["p.weight"].eps, slope(points)
     assert eps is not None and float(eps.get("width")) < measured + TOLERANCE, (eps, measured)
+
+
+def test_an_identity_read_is_sound_through_a_broadcast():
+    """A position-wise op's input of exactly one position is read whole wherever its output is (it broadcasts); one of
+    the output's extent is read where the output is; one whose extent is not decided reads only what both agree on."""
+    from tensor_engine.index_maps import TOP, Map, Reads, _positions
+    out, wide = exactly(frozenset({2})), ("input", "x", 1)
+    assert _positions(Map(), SOME, ("mul", 1, 1), wide, None, False) == ALL
+    assert _positions(Map(), TOP, ("mul", 1, 1), wide, None, False) == TOP
+    assert _positions(Map(), out, wide, wide, None, False) == out
+    assert _positions(Map(), exactly(frozenset({0, 2})), None, wide, None, False) == Reads(
+        frozenset({0}), frozenset({-1, 0, 2}), True)
+
+
+class FeatureHalves(nn.Module):
+    """cat([p, q], -1)[..., :w].sum(-1) + w^-1 q.sum(-1): q reaches the loss through its sum alone, n^-1 per entry."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.width = width
+        self.p = nn.Linear(FEATURES, width)
+        self.q = nn.Linear(FEATURES, width)
+
+    def forward(self, x):
+        p, q = self.p(x), self.q(x)
+        return torch.cat([p, q], -1)[..., :self.width].sum(-1) + q.sum(-1) / self.width
+
+
+def test_a_feature_part_a_slice_drops_sends_none_and_eps_reads_the_live_gradient():
+    """q's concat part is read at no feature (the slice keeps p's half): its eps is its live n^-1 gradient's, not the
+    dropped part's O(1), two-sided against the measured slope."""
+    traced = trace(FeatureHalves, lambda m: (torch.randn(4, 5, FEATURES),), None, {"x": "BTF"},
+                   axes={"width": (32, 64)})
+    rules = parameterize(derive_for(traced.graph, ADAM), ADAM)
+    points = []
+    for width in (32, 64, 128, 256, 512):
+        for seed in range(SEEDS):
+            torch.manual_seed(seed)
+            model = FeatureHalves(width).double()
+            model(torch.randn(8, 5, FEATURES, dtype=torch.float64)).mean().backward()
+            points.append((width, model.q.weight.grad.square().mean().sqrt().item()))
+    eps, measured = rules["q.weight"].eps, slope(points)
+    assert eps is not None and abs(float(eps.get("width")) - measured) < TOLERANCE, (eps, measured)

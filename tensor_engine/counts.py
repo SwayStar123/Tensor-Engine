@@ -280,6 +280,11 @@ def _memo(graph: Graph) -> _Counted:
     return once(("position counts", graph), graph, lambda: _Counted().extend(graph))
 
 
+def memo_position_counts(graph: Graph) -> dict[str, Positions | None]:
+    """`position_counts`, once per derivation (`rule_memo.once`)."""
+    return _memo(graph).counts
+
+
 def on_sequence(graph: Graph, t) -> bool:
     """Whether ``t`` has exactly the positions of a graph input on the sequence (no layout, or a (batch, `Graph.seq`)
     lead), through ops keeping every positioned input's positions or one input's (`PositionMap.keeps`, `.of`)."""

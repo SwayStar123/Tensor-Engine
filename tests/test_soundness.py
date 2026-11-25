@@ -4,12 +4,14 @@ are calibrated against valid identities and small local violations, and the prob
 from __future__ import annotations
 
 import functools
+from fractions import Fraction
 
 import pytest
 import torch
 
 from tensor_engine import Graph, parameterize, soundness
 from tensor_engine.calculus import ADAM
+from tensor_engine.index_maps import Map
 from tensor_engine.primitives import PRIMITIVES, conformance_cases, of
 from tensor_engine.primitives.base import POSITION_WISE, POSITIVE, PositionMap, rescaled
 from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
@@ -51,6 +53,16 @@ def _one_row_members():
     return g
 
 
+def _feature_halves():
+    """cat([p, q]) along the features, read through the first half (p's): q's part is read at no feature."""
+    g = Graph()
+    d, e, joint, half = (g.dim(name, width=1) for name in ("d", "e", "joint", "half"))
+    x = g.input("x", d, encoding="dense")
+    joined = g.concat([g.linear(x, d, "W_p"), g.linear(x, e, "W_q")], (joint,), "joined")
+    g.loss(g.linear(g.slice(joined, (half,), "first", select={0: (Fraction(0), Fraction(1, 2))}), g.dim("out"), "head"))
+    return g
+
+
 def _corpus():
     """(name, graph builder, base sizes, base depths, positions) of every graph the oracle executes."""
     for name, make in GRAPHS.items():
@@ -62,6 +74,7 @@ def _corpus():
     yield "eps-free norms", _eps_free, {"d": 16, "out": 8}, {}, 8
     yield "sinkhorn eps 0", _gated_mix, {"vocab": 16, "d": 16, "n": 4}, {}, 8
     yield "sinkhorn eps 1e-6", _sinkhorn_eps, {"d": 16, "n": 4, "out": 8}, {}, 8
+    yield "feature halves", _feature_halves, {"d": 8, "e": 8, "joint": 16, "half": 8, "out": 8}, {}, 8
     yield "one-row members", _one_row_members, {"d": 16, "group": 2, "one": 1, "out": 8}, {}, 8
 
 
@@ -177,6 +190,15 @@ PLANTED = [
     ("unit_l2_over", "norm", "unit_l2_over", _plant(None)),                                  # the default's claim
     ("noise_channel", "dropout", "noise_channel", _plant(None)),
     ("constant_param", "linear", "constant_param", True),
+    ("index_map", "stop_gradient", "index_map", _plant(lambda op: [Map()])),           # its gradient reads none
+    ("index_map", "softmax", "index_map", _plant(lambda op: [Map()] * len(op.inputs))),  # a key mixes positions
+    ("index_map", "zero", "index_map", _plant(lambda op: [Map()])),                    # its output reads none
+    ("index_map", "concat", "index_map", _plant(lambda op: [Map(features=(("place", op.output.dims[0], x.dims[0],
+                                                                         Fraction(1, 2) - Fraction(i, 2),
+                                                                         1 - Fraction(i, 2)),), passes=True)
+                                                            for i, x in enumerate(op.inputs)])),     # parts swapped
+    ("index_map", "reshape", "index_map", _plant(lambda op: [Map(features=(("take", op.output.dims[0], op.inputs[0].dims[0],
+                                                                          Fraction(1, 2), Fraction(1)),))])),
     # a vanishing divisor (a zero pattern's: zero input, zero scores) taken as nonzero, read by every zero, constant
     # and change rule of a dividing op
     *((fact, kind, "divisor_nonzero", _plant(True)) for kind in ("norm", "route")
