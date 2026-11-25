@@ -3839,24 +3839,6 @@ def _row_overlap(values, members: int, features: int) -> float | str:
     return max(found)
 
 
-def _patches(op, x: torch.Tensor, size: Callable) -> torch.Tensor:
-    """A convolution's executed input ``x`` (batch, channels, *space) as its rows (rows, groups, slots): per output
-    position and group, its zero-padded patch of the group's channels x kernel slots, executed by
-    `torch_ops.convolution` with an identity weight per group (each group its own block)."""
-    from .graph import Dim
-    from .torch_ops import convolution
-    attrs = {key: size(value) if isinstance(value, Dim) else value for key, value in op.attrs["spatial"].items()}
-    channels, taps, groups = math.prod(map(size, op.inputs[0].dims)), math.prod(attrs["kernel_size"]), attrs.get(
-        "groups", 1)
-    if x.dim() != 2 + len(attrs["kernel_size"]) or x.shape[1] != channels or channels % groups:
-        raise UnsupportedMeasurementError(f"an input of shape {tuple(x.shape)} not (batch, {channels} channels in "
-                                          f"{groups} groups, *space)")
-    slots = channels // groups * taps
-    identity = torch.eye(slots, dtype=torch.float64).reshape(slots, channels // groups, taps).repeat(groups, 1, 1)
-    patches = convolution(x.detach().double(), identity, 1.0, **attrs).movedim(1, -1)
-    return patches.reshape(-1, groups, slots)
-
-
 def _alignment_overlaps(graph, name: str, inputs: Callable, size: Callable) -> tuple[float, ...] | str:
     """Per stored copy of class ``name`` (each execution of an untied block parameter, else one), the largest nu over
     the rows its first update is built from, per block its uses read (`_row_overlap`: the uses reading one block, as a
@@ -3865,29 +3847,28 @@ def _alignment_overlaps(graph, name: str, inputs: Callable, size: Callable) -> t
     by_block: dict[tuple, list] = {}
     for op in param_uses(graph, name):
         primitive = of(op)
-        if op.attrs.get("kernel") is not None:      # a window: its rows are the input's patches
-            try:
-                executed = [_patches(op, x, size) for x in inputs(op)]
-            except (KeyError, UnsupportedMeasurementError) as error:
-                return f"its use {op.output.name}'s patches are not read: {error}"
-            by_block.setdefault(("window", *executed[0].shape[1:]), []).append(executed)
-            continue
-        roles = list(zip(op.param.shape, primitive.param_roles(op)))
-        contracted = [dim for dim, role in roles if role == "in"]
-        x = op.inputs[0]
-        # members the input does not carry read the same rows; further uses (other dims) are rows; a window's rows are
-        # not its input's positions
-        members = [dim for dim, role in roles if role == "diag" and dim in x.dims]
-        read = len(contracted) + len(members)
-        if not primitive.applies_matrix(op) or len(op.inputs) != 1 or further_uses(op) is None \
-                or Counter(x.dims[len(x.dims) - read:]) != Counter(contracted + members) \
-                or Counter(x.dims[len(x.dims) - len(contracted):]) != Counter(contracted):
-            return (f"its use {op.output.name} is not a single-input matrix use contracting its input's trailing dims, "
-                    "members before them (a window): its rows are not read")
+        if not primitive.applies_matrix(op) or len(op.inputs) != 1:
+            return f"its use {op.output.name} is not a single-input matrix use: its rows are not read"
         try:
             executed = inputs(op)
         except (KeyError, UnsupportedMeasurementError) as error:
             return f"its use {op.output.name}'s input is not recorded: {error}"
+        if further_uses(op) is None:        # a window: its rows are the primitive's (`Primitive.first_step_rows`)
+            executed = [primitive.first_step_rows(op, x, size) for x in executed]
+            if reason := next((rows for rows in executed if isinstance(rows, str)), None):
+                return reason
+            by_block.setdefault((("window",), *executed[0].shape[1:]), []).append(executed)
+            continue
+        roles = list(zip(op.param.shape, primitive.param_roles(op)))
+        contracted = [dim for dim, role in roles if role == "in"]
+        x = op.inputs[0]
+        # members the input does not carry read the same rows; further uses (other dims) are rows
+        members = [dim for dim, role in roles if role == "diag" and dim in x.dims]
+        read = len(contracted) + len(members)
+        if Counter(x.dims[len(x.dims) - read:]) != Counter(contracted + members) \
+                or Counter(x.dims[len(x.dims) - len(contracted):]) != Counter(contracted):
+            return (f"its use {op.output.name} does not contract its input's trailing dims, members before them: its "
+                    "rows are not read")
         # a block: the stored axes the use contracts (a transposed read contracts the other side)
         block = tuple(i for i, (_, role) in enumerate(roles) if role == "in")
         by_block.setdefault((block, math.prod(map(size, members)), math.prod(map(size, contracted))), []).append(
@@ -3933,8 +3914,9 @@ def _alignment_verdict(nus: tuple[tuple[float, ...], ...], x, level: float,
             "axis, beyond the allowance")
     decides = "no seed count decides it"
     if shift != allowance:
-        try:    # k exceeds the gap here but at the failure's strict edge, where one more seed decides it
-            decides = f"needs ~{check.seeds_needed(abs(shift - allowance), level) or check.seeds + 1} seeds"
+        try:    # None: k equals the gap, the failure's strict edge
+            needed = check.seeds_needed(abs(shift - allowance), level)
+            decides = f"needs ~{needed} seeds" if needed else f"needs more than {check.seeds} seeds"
         except ValueError as error:     # a gap too small for any representable count: reported
             decides = f"{decides}: {error}"
     return None, (f"its rows' overlaps move its action by {f.slope:+.2f} (se {f.se:.3f}), within {k:.2f} of the "
@@ -3945,7 +3927,8 @@ def aligned_rows(checks: list, executed: Executed, level: float, allowance: floa
     """``checks`` with each own row of a class stating `FIRST_STEP_ALIGNMENT` (`Executed.alignment`), not already
     undetermined, undetermined where its executed first steps refute it at the gate's ``level`` and ``allowance``
     (`_alignment_verdict`) or do not decide it (a use not read, one seed, too few seeds), naming it; and the reading
-    (a row undetermined already, e.g. crossed, unmeasured with its reason)."""
+    (a row undetermined already, e.g. crossed, unmeasured with its reason: the premise is not read there, so the reading
+    is not `CheckReading.confirmed` on a model with a crossing)."""
     closed = {c.name: c.undetermined for c in checks if isinstance(c, Check) and c.quantity == "own" and c.undetermined}
     margins, failures = {}, {}
     unmeasured = {name: f"its own row is undetermined already: {why}" for name, why in closed.items()
@@ -3966,7 +3949,7 @@ def aligned_rows(checks: list, executed: Executed, level: float, allowance: floa
             if why:
                 failures[name] = why
     unread = {name: f"its own change reads `{FIRST_STEP_ALIGNMENT.name}`, undecided on its first steps: {why}"
-              for name, why in unmeasured.items()}
+              for name, why in unmeasured.items() if name not in closed}
     out = [replace(c, engine=math.nan, undetermined=failures.get(c.name) or unread[c.name])
            if isinstance(c, Check) and c.quantity == "own" and c.name not in closed
            and (c.name in failures or c.name in unread) else c for c in checks]

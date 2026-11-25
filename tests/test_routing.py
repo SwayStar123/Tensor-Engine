@@ -79,6 +79,7 @@ from tests import slope_null
 from tests.patching import patch_claim
 from tests.rulecheck_differential_shared import _Context, route_graph
 from tests.cached import cache, copied
+from tests.rank_counts import first_step_crossed
 
 F_ = Fraction
 
@@ -3309,9 +3310,7 @@ def test_granularity_conformance_muon():
     assert set(checks) == expected_quantities(graph, first_step=True)
     # the displacements and own changes whose first step's crossovers (`step_one_rank`: the routed share of the uses
     # meets the read fan-in) the ratios cross
-    crossed = {n for n, r in d.params.items() if r.mu is not None and validate.first_step_crossings(
-        d, n, MUON, "granularity", GRANULARITY["ratios"])}
-    unread = {(q, n) for n in crossed for q in ("update", "own")}
+    unread = first_step_crossed(d, MUON, "granularity", GRANULARITY["ratios"])
     assert {key for key, c in checks.items() if c.undetermined is not None} == unread
     checks = {key: c for key, c in checks.items() if key not in unread}
     rising = [checks.pop(("delta", name)) for name in ("W_router", "scores")]

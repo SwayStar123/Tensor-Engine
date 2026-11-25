@@ -48,6 +48,7 @@ from tensor_engine.solve import derive_for
 from tests.cached import cache, copied
 from tests.conftest import is_slow
 from tests.known_misses import listed
+from tests.rank_counts import first_step_crossed
 from tests.slope_null import LEVEL, POWER, SETS, Mean, expected_miss, log_slope, misses, planned
 
 TRANSFORMER = {"vocab": 512, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 86}
@@ -1846,23 +1847,15 @@ def _case_checks(kind, axis, opt):
     return _case_run(kind, axis, opt)[0]
 
 
-def _first_step_crossed(d, optimizer, axis: str, ratios) -> set:
-    """The update and own rows of the stepped classes whose first step crosses a crossover over ``ratios``
-    (`validate.first_step_crossings`): they have no one exponent there."""
-    return {(q, n) for n, r in d.params.items() if r.mu is not None
-            and validate.first_step_crossings(d, n, optimizer, axis, ratios)
-            for q in ("update", "own")}
-
-
 @pytest.mark.parametrize("kind,axis,opt", _case_ids(), ids=lambda v: str(v))
 def test_primitive_case(kind, axis, opt):
     """The run conforms: no check fails or is underpowered. The only rows without an exponent are the first
-    displacements and own changes whose first step crosses a crossover inside the ratios (`_first_step_crossed`), and
+    displacements and own changes whose first step crosses a crossover inside the ratios (`first_step_crossed`), and
     the own rows whose first steps refute or do not decide `FIRST_STEP_ALIGNMENT` (`validate.aligned_rows`; the
     undecided pinned in `UNDECIDED`)."""
     checks, d = _case_run(kind, axis, opt)
     case = _cases()[kind]
-    crossed = _first_step_crossed(d, _optimizer(opt), axis, dict(case.kwargs).get("ratios", validate.DEFAULT_RATIOS))
+    crossed = first_step_crossed(d, _optimizer(opt), axis, dict(case.kwargs).get("ratios", validate.DEFAULT_RATIOS))
     labels = {c.name: _alignment_label(c) for c in checks if c.quantity == "own" and FIRST_STEP_ALIGNMENT in c.stated}
     unaligned = {("own", name) for name, label in labels.items() if label in ("refuted", "undecided")}
     assert {name for name, label in labels.items() if label == "undecided"} == UNDECIDED.get((kind, axis, opt), set())
@@ -2002,7 +1995,7 @@ def test_routed_experts_run_in_the_fast_tier():
     assert dict(case.kwargs)["seeds"] == ROUTED_FAST_SEEDS
     checks, d = _case_run("route", "experts", "muon")
     own = [dev for dev in case.deviations() if dev.rests_on in checks[0].stated and dev.axis in (None, "experts")]
-    crossed = _first_step_crossed(d, _optimizer("muon"), "experts", dict(case.kwargs)["ratios"])
+    crossed = first_step_crossed(d, _optimizer("muon"), "experts", dict(case.kwargs)["ratios"])
     assert {(c.quantity, c.name) for c in checks if c.undetermined is not None} == crossed
     assert own and gate([c for c in checks if c.undetermined is None], case.allowance) == ([], [])
     assert stale([checks], own, case.allowance) == []

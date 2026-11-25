@@ -43,6 +43,7 @@ from tensor_engine.validate import (ERROR_RATE, SMALL_SIZES, Check, Deviation, e
 
 from tests.known_misses import listed
 from tests.slope_null import expected_miss
+from tests.rank_counts import first_step_crossed
 
 from .slope_checks import ratio_check, slope_check
 
@@ -517,10 +518,12 @@ def test_heads_regime_conforms(opt):
     graph = validate.at_measurement(_kda_graph(head_dim_grows=False), HEADS_KWARGS["base"], {},
                                     batch=HEADS_KWARGS["batch"], seq=HEADS_KWARGS["seq"])
     d = derive_for(graph, opt, init_independent_of=("depth",))
-    crossed = {(q, n) for n, r in d.params.items() if r.mu is not None
-               and validate.first_step_crossings(d, n, opt, "width", HEADS_KWARGS["ratios"]) for q in ("update", "own")}
+    crossed = first_step_crossed(d, opt, "width", HEADS_KWARGS["ratios"])
+    assert bool(crossed) is (opt is MUON)
     assert {(c.quantity, c.name) for c in checks if c.undetermined is not None} == crossed
     assert all("rank reading" in c.undetermined for c in checks if c.undetermined is not None)
+    assert all("its first step's crossover: " in c.undetermined for c in checks
+               if c.quantity == "update" and c.undetermined is not None)
     assert off([c for c in checks if c.undetermined is None], HEADS_SIZES) == []
 
 

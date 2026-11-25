@@ -1257,6 +1257,11 @@ class Primitive:
         """A derived factor's value from its value relative to the base shape."""
         return value
 
+    def first_step_rows(self, op: Op, x, size) -> object:
+        """The rows a windowed use's first update is built from (`validate.FIRST_STEP_ALIGNMENT`): its executed input
+        ``x`` (``size``: dim -> its executed size) as (rows, members, slots) in float64, or why there are none."""
+        return f"{op.kind} reads no first-step rows of its window (`Primitive.first_step_rows`)"
+
     # ----- the infinite-width limit (`tp.program.LimitModel`) ----------------------------------------------------
     def limit(self, op: Op, model, xs: list, layer: int, name: str):
         """The output's tape node from the inputs' (which series operation the op is)."""

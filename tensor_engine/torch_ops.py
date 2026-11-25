@@ -107,6 +107,29 @@ def convolution(x: torch.Tensor, w: torch.Tensor, factor: float, kernel_size: tu
     return convolve(x, weight, stride=stride, padding=padding, dilation=dilation, groups=groups) * factor
 
 
+def convolution_patches(x: torch.Tensor, kernel_size: tuple[int, ...], stride: int | tuple[int, ...] = 1,
+                        padding: int | tuple[int, ...] | str = 0, dilation: int | tuple[int, ...] = 1, groups: int = 1,
+                        padding_mode: str = "zeros",
+                        pre_padding: tuple[int, ...] | None = None) -> torch.Tensor | str:
+    """`convolution`'s input ``x`` (batch, channels, *space) as the rows its weight gradient sums, float64 (rows,
+    groups, channels per group x taps): per output position and group, its padded, strided, dilated patch; or why
+    not (a string padding other than "valid", channels not split by ``groups``)."""
+    rank = len(kernel_size)
+    if isinstance(padding, str) and padding != "valid" or x.shape[1] % groups:
+        return f"padding {padding!r} over {x.shape[1]} channels in {groups} groups is not read"
+    stride, dilation = ((v,) * rank if isinstance(v, int) else tuple(v) for v in (stride, dilation))
+    x = x.detach().double()
+    if padding_mode != "zeros":
+        x = F.pad(x, pre_padding, mode=padding_mode)
+    elif padding not in ("valid", 0):
+        pads = (padding,) * rank if isinstance(padding, int) else tuple(padding)
+        x = F.pad(x, [p for pad in reversed(pads) for p in (pad, pad)])
+    for axis, (k, s, d) in enumerate(zip(kernel_size, stride, dilation)):      # windows of k taps d apart
+        x = x.unfold(2 + axis, d * (k - 1) + 1, s)[..., ::d]
+    # (batch, channels, *positions, *taps) -> (rows, groups, channels per group x taps)
+    return x.movedim(1, 1 + rank).reshape(-1, groups, x.shape[1] // groups * math.prod(kernel_size))
+
+
 class _Embedding(torch.autograd.Function):
     @staticmethod
     def forward(ctx, x, w, factor, padding_idx, scale_grad_by_freq, transpose):
