@@ -68,6 +68,14 @@ def test_a_zero_gain_certifies_zero_only_over_a_nonzero_divisor():
         assert (executed == 0).all(-1).tolist() == zero
 
 
+def test_a_statistic_within_rounding_is_no_evidence():
+    """A known row [0.1] x 3 centres to a rounding residue here but executes as 0 / 0: no zero is certified."""
+    op = next(op for op in _norm(0.0, 3, constant_gain=0.0).ops if op.kind == "norm")
+    row = torch.full((1, 3), 0.1, dtype=torch.float64)
+    assert not (of(op).constants(op, Step(op, None, [(1, 3)], (1, 3), None, [row], None, (None,))) == 0).any()
+    assert bool(torch.nn.functional.layer_norm(row.float(), (3,), eps=0.0).isnan().all())
+
+
 def _route(router: str):
     from tensor_engine.primitives.route import moe_block
     return next(op for op in moe_block(router=router).ops if op.kind == "route")
