@@ -191,21 +191,20 @@ CASES = [
     ("role-from-name", "tensor_engine/a.py",
      "HEAD = 'wte'\ndef f(p):\n    n = str(p.name)\n    return (n, 1) == (HEAD, 1)\n",
      "HEAD = 'steps'\ndef f(p):\n    n = str(p.name)\n    return (n, 1) == (HEAD, 1)\n"),
+    # frontend-direct-read: builder code reaches around the read log only in the agreed exceptions
+    ("frontend-direct-read", "tensor_engine/primitives/norm.py",
+     "def eps(op, mod):\n    return vars(mod)['eps']\n",
+     "def eps(op, mod):\n    return mod.eps\n"),
     ("frontend-direct-read", "tensor_engine/frontend.py",
-     "def linear_module(self, node, mod):\n    return mod.weight\n",
-     "def linear_module(self, node, op):\n    return op.weight\n"),
+     "class _Builder:\n    def f(self, n):\n        return n._kwargs, getattr(n, '_args')\n",
+     "class _Builder:\n    def f(self, n):\n        return n.kwargs, getattr(n, 'args')\n"),
     ("frontend-direct-read", "tensor_engine/frontend.py",
-     "def f(model):\n    for path, m in model.named_modules():\n        keep(m.bias)\n",
-     "def f(table):\n    for path, m in table.items():\n        keep(m.bias)\n"),
-    ("frontend-direct-read", "tensor_engine/frontend.py",
-     "def f(self, path):\n    return getattr(self.modules[path], 'eps', None)\n",
-     "import sys\ndef f(self, path):\n    return getattr(sys.modules[path], 'eps', None)\n"),
-    ("frontend-direct-read", "tensor_engine/frontend.py",
-     "def f(node):\n    return node.args[0], node.kwargs\n",
-     "def f(node):\n    return node.target, node.users\n"),
-    ("frontend-direct-read", "tensor_engine/fx_rewrites.py",
-     "from .fx_ops import node_argument\ndef f(node):\n    return node_argument(node, 'dim', 1)\n",
-     "from .fx_ops import op_key\ndef f(node):\n    return op_key(node)\n"),
+     "class _Builder:\n    def other(self):\n        return self.raw_modules\n",
+     "class _Builder:\n    def __init__(self):\n        self.views = self.raw_modules\n"
+     "def helper(n):\n    return n._args\n"),
+    ("frontend-direct-read", "tensor_engine/primitives/mix.py",
+     "o = object\ndef f(m):\n    return o.__getattribute__(m, 'eps'), m.__dict__\n",
+     "def f(m):\n    return type(m).__name__, m.eps\n"),
     ("handwritten-exponent", "tests/test_a.py",
      "def test_x():\n    d = derive(g)\n    m = Model(d)\n    assert d.rules['w'].lr == Fraction(-1, 2)\n",
      "from tests.references import MUP\ndef test_x():\n    d = derive(g)\n    m = Model(d)\n"
@@ -413,14 +412,9 @@ CASES = [
     ("role-from-name", "tensor_engine/a.py",
      "def f(name):\n    match name:\n        case 'lm_head':\n            return 2\n",
      "def f(name):\n    match name:\n        case 'steps':\n            return 2\n"),
-    # frontend: aliased accessors, getattr reads, module enumeration, frontend files by pattern
-    ("frontend-direct-read", "tensor_engine/frontend.py",
-     "from .fx_ops import node_argument as arg\ndef f(node):\n"
-     "    return arg(node, 'x', 1), getattr(node, 'args'), node._args\n",
-     "from .fx_ops import op_key as key\ndef f(node):\n    return key(node), getattr(node, 'name')\n"),
-    ("frontend-direct-read", "tensor_engine/frontend_extra.py",
-     "def f(model):\n    return model.get_submodule('a'), model.state_dict(), vars(model)\n",
-     "def f(model):\n    return model.get('a'), model.items()\n"),
+    ("frontend-direct-read", "tensor_engine/primitives/act.py",
+     "def install(g):\n    return g._args\n",
+     "def install(g):\n    return g.args\n"),
     # attrs-default: setdefault, `or` defaults, copies of attrs
     ("attrs-default", "tensor_engine/a.py",
      "def f(op):\n    return op.attrs['kind'], op.attrs.setdefault('kind', 'rms'), op.attrs.get('kind') or 'rms'\n",
@@ -584,3 +578,13 @@ def test_allowlist_only_shrinks_against_the_merge_base():
                    for before in [counts(namespace[title])] for k, n in counts(sites).items() if n > before[k])
     assert not grown, "allowlist entries absent from (or above) the merge base's tuple; fix the code instead:\n" + \
         "\n".join(grown)
+
+
+def test_read_log_exceptions_match_builder_code_once_the_read_log_exists():
+    """Each agreed exception names a reach-around the builder makes; vacuous until #443 adds the read log."""
+    if not (code_check.ROOT / code_check.ACCESSOR).exists():
+        return
+    project = code_check.Project(code_check.load(code_check.ROOT))
+    src = project.sources["tensor_engine/frontend.py"]
+    found = {(v.path, ".".join(v.scope.split(".")[:2]), form) for v, form in code_check.read_log_reaches(project, src)}
+    assert set(code_check.READ_LOG_EXCEPTIONS) <= found, "stale read-log exceptions"
