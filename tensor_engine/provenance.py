@@ -1611,6 +1611,9 @@ def built_parts(d) -> list[BuiltPart]:
         if whole is None:
             parts.append(BuiltPart(use.output.name, use.param.name, x.name, None, None))
             continue
+
+        def at_bound(error):     # this use alone is read at the bound
+            return BuiltPart(use.output.name, use.param.name, x.name, whole, whole, settled, str(error))
         try:
             seeds = {}
             for v in graph.ops:
@@ -1655,20 +1658,22 @@ def built_parts(d) -> list[BuiltPart]:
 
             start, refused = ceilings.get(use.output.name, (exponents.MAX_MONOMIALS, None))
             if start < 1:
-                raise refused.with_traceback(None)
+                parts.append(at_bound(refused))
+                continue
             try:
                 ((built_settled, built_change, bounds), truncated), refused, budget = _coarsened(
                     scaled_updates, built_sweep, unscaled, start, refused)
             except (ScaleTooComplex, SearchExhausted) as error:
                 ceilings[use.output.name] = 0, error
-                raise
+                parts.append(at_bound(error))
+                continue
             if refused is not None:
                 ceilings[use.output.name] = budget, refused
                 truncated.append(_coarsened_note(refused, budget))
             built = _size(built_change[x])
             forward, forward_settled, forward_bounds = _built_through_opposite_uses(d, use, ctx, fwd, change)
-        except (ScaleTooComplex, SearchExhausted) as error:     # this use alone is read at the bound
-            parts.append(BuiltPart(use.output.name, use.param.name, x.name, whole, whole, settled, str(error)))
+        except (ScaleTooComplex, SearchExhausted) as error:
+            parts.append(at_bound(error))
             continue
         parts.append(BuiltPart(use.output.name, use.param.name, x.name, whole,
                                mono_max(v for v in (built, forward) if v is not None),

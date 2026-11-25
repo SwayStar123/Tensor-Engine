@@ -241,6 +241,20 @@ def blocks_product(factor: Bound, stack: Stack, ray: Mapping[str, Fraction], lea
                       f"{total_exponent} along {ray_label(ray)}")
 
 
+def _recurrence(stack: Stack) -> tuple[Bound, Bound, Bound, dict[str, Bound]]:
+    """(a, b, the Lipschitz constant, the other sources' constants) of one block's x_(l+1) = a x_l + b, each constant
+    free of x (`_stack_growths`); `_NotDerived` where the block is not such a recurrence."""
+    if stack.entry.also or stack.exit.also or stack.entry.norm != stack.exit.norm:
+        raise _NotDerived("its block's output is not in its stream input's norm and bounds")
+    a, b = _affine(stack.exit.size)
+    sources = dict(stack.exit.sources)
+    lipschitz = sources.pop(LAYER, ZERO)
+    for what, x in (("Lipschitz constant", lipschitz), *((f"constant in {k}", v) for k, v in sources.items())):
+        if not _is_zero(_affine(x)[0]):
+            raise _NotDerived(f"its {what} depends on its stream input's magnitude")
+    return a, b, lipschitz, sources
+
+
 def _stack_growths(stack: Stack, ray: Mapping[str, Fraction], leaf) -> dict[str, Growth]:
     """Growth along ``ray`` of the symbols standing for the stack's last layer. With x_l the magnitude (or a source's
     constant), x_(l+1) = a x_l + b (a, b: one block's, free of x, the same in every layer): x_L is
@@ -248,14 +262,7 @@ def _stack_growths(stack: Stack, ray: Mapping[str, Fraction], leaf) -> dict[str,
     least max(prod a x_0, x_0 + L b, b prod_(l>0) a), the reading: for the product bounded, Theta(x_0 + L b); a block
     parameter's constant is the largest layer's, b prod_(l>j) a, at most (prod a) b and at least the first layer's."""
     try:
-        if stack.entry.also or stack.exit.also or stack.entry.norm != stack.exit.norm:
-            raise _NotDerived("its block's output is not in its stream input's norm and bounds")
-        a, b = _affine(stack.exit.size)
-        sources = dict(stack.exit.sources)
-        lipschitz = sources.pop(LAYER, ZERO)
-        for what, x in (("Lipschitz constant", lipschitz), *((f"constant in {k}", v) for k, v in sources.items())):
-            if not _is_zero(_affine(x)[0]):
-                raise _NotDerived(f"its {what} depends on its stream input's magnitude")
+        a, b, lipschitz, sources = _recurrence(stack)
     except _NotDerived as e:
         return {s: Growth("open", why=f"{stack.name}: {e}; the solution of {STACK_RECURRENCE.name} does not apply")
                 for s in stack.symbols.values()}
