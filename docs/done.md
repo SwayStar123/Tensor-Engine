@@ -2068,3 +2068,4 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **eps is checkable (2026-11-24).** Each eps use goes through `damped.consumed`, which records its operand;
   `EngineOptimizer` holds the uses to the declared quantities, and conformance gates each eps exponent against the
   limiting unit's statistic (findings 2026-11-24).
+- **Blind wave 7 eps classes (2026-11-24).** Eps at init now reads cancelling backward paths' sum (`entrywise_cones`: VAE KL), SOAP's fused-matrix share (`Rotated.row_blocks`) and the unread positions' depth sum (`solve.position_reads`: ViT class-token read); 20 of 21 cells, each repro a regression test.

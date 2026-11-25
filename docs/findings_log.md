@@ -22,6 +22,33 @@ degree too large or too small fails exactly the parameters it moves. Found:
   Their layer 0 sits at roundoff in float32 and shrinks 1e5-1e17x in float64: exact cancellations of identical copies.
 - Variance: the experts' damped slopes correlate 0.2-0.4 with their parameter or tensor gradient slopes (one member
   against a pool), so neither is a control worth its cost; the seed counts stay at the power rule's.
+## 2026-11-24 — Blind wave 7's eps classes: cancelling paths, SOAP's fused share, pre-stack depth
+
+All 21 new engine losses of wave 7 (`cl-blind-w7`, `results/blind/W7_findings/`) were eps cells; 20 move to the
+measured value, each class's repro is a regression test, and no other coefficient of the 13 frozen cases moves.
+- **N1 (vae, 12 cells).** A tensor's gradient was the max over its consumers' contributions, so a small-init head whose
+  two loss paths cancel at u = 0 (the KL's 1 + u − e^u) read Θ(1) at init where the sum is ~u: eps n^-1 on the encoder
+  body, measured n^-3/2. The entrywise ops after a vanishing tensor (`entrywise_cones`) now send it Σ_e d_e(u) g_e,
+  d_e(u) ~ u^k at the first nonzero coefficient of the executed pullback d_e, composed exactly from per-primitive
+  `jet` rules (activations' stated rational Taylor coefficients; a stop-gradient's path carries none); where no rule
+  expands it, or the sweep sums its reads otherwise (a stack's blocks, some positions read), the max is kept and
+  stated (`uncancelled entrywise paths`); a growing scale bounds a cone. A float evaluation was refuted in review:
+  u ((u + 2^53) + 1 − 2^53) rounds its order-0 term away, u u.detach() + u³ reads order 2 for the executed 1.
+  VAE: encoder body n^-3/2, `encoder.logvar.*` n^-1/2, as measured; `u − tanh(u)` reads order 2
+  (n^-2, measured −2.00). Depth, batch and duration factors of these cells are unverified.
+- **N2 (vit_ls_soap, 2 cells).** `Rotated` declared no row-block share, so `solve.eps_readings` sized SOAP's fused qkv
+  eps on its query rows (n^-1/4); two-sided unblocked SOAP's step is G h(GᵀG) under `EIGENBASIS_DIAGONAL_GRADIENT`
+  (`RowBlocks.SPANNED`), its eps the whole matrix's: n^1/4 (measured +0.29). Declared only where that premise is
+  stated: a spread's off-diagonal mass can turn a rank-one gradient's left direction.
+- **N3 (three ViT cases, 6 of 7 cells).** Every position of a tensor carried one gradient scale, so with a class-token
+  read the patch embedding inherited the stream's identity-path L^0, though only the L branch reads (1/L each,
+  independent at init) reach the positions the loss does not read: L^-1/2. The sweep now tracks the positions the loss
+  reads through no branch (`Primitive.read_positions`, `solve.position_reads`) and sweeps the gradient at the others
+  (branch reads summed over the blocks at `_depth_sums`' coherence). `patch_embed.*` eps L^-1/2 (Shampoo's matrix
+  L^-1, measured −1.02); the trained reading, a mean read and `cls_token` stay L^0. Open: Shampoo's `pos_embed`
+  (L^0, measured L^-1 below its top Gram eigenvalue): its read row 0 sets the top, the unread rows the rest, a
+  spectrum the stated `spectrum_sized_eps` (an even spread) does not cover; Muon's and SOAP's same cell agreed at L^0.
+No derivation golden shard, generator or execution golden moves: the grid has none of these structures.
 
 ## 2026-11-22 — The fuzzer's two-sided band re-pinned to the calibrated 0.18; on train v43 both bands re-select far wider
 
