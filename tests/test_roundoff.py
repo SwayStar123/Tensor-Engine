@@ -112,7 +112,7 @@ def verdict(planted=0.0, tie=None, entries=4):
 
     reference = gradient(module)
     difference = (reference - gradient(graph)).abs()
-    runs = {lost: [gradient(module, seed, lost) - gradient(graph, seed, lost) for seed in range(SEEDS)]
+    runs = {lost: [gradient(module, seed, lost) - gradient(graph, seed, lost) for seed in roundoff.seeds(lost)]
             for lost in PRECISIONS}
     return difference, difference / reference.abs(), runs, explained(difference, *runs.values(), entries)
 
@@ -166,7 +166,7 @@ def test_growth_just_inside_the_band_passes_and_just_outside_is_refused(offset, 
 
 def test_null_calibration_over_thousands_of_roundoff_entries():
     """4000 roundoff-only entries: at a per-entry level of 0.1 the growth test refuses its nominal 0.05 (the F law,
-    within 4 binomial sd: 0.063 measured, the fine runs' differences being a few grid steps) and the window at most
+    within 4 binomial sd: 0.057 measured, the fine runs' differences being a few grid steps) and the window at most
     its 0.05; at `FALSE_REFUSAL` over all of them, none is refused."""
     entries, level = 4000, 0.1
     difference, _, runs, verdicts = verdict(entries=entries)

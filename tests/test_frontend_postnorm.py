@@ -489,6 +489,36 @@ def test_the_edge_check_leaves_buffers_and_mode_as_they_were():
     assert model.training and all(block.training for block in model.blocks)
 
 
+class CachingBlock(PostNormBlock):
+    """Fills a buffer registered as None on its first call (a lazy cache) and registers another."""
+    def __init__(self, width):
+        super().__init__(width)
+        self.register_buffer("cache", None)
+
+    def forward(self, x):
+        if self.cache is None:
+            self.cache = torch.ones_like(self.first_norm.weight)
+            self.register_buffer("seen", torch.ones(()))
+        x = self.first_norm(x + self.first(x))
+        return self.second_norm(x + self.second(x))
+
+
+def test_tracing_leaves_a_lazy_cache_unfilled():
+    """Every build trace makes and the caller's own module keep the None cache and no added buffer: the block probe
+    and every trace of the live module restore each registered slot."""
+    built = []
+
+    def build(width, depth):
+        built.append(stack(CachingBlock)(width, depth))
+        return built[-1]
+
+    trace(build, example, None, {"x": "BF"}, axes={"width": (16, 32), "depth": (1, 2)})
+    model = stack(CachingBlock)(16, 2)
+    _block_calls(model, example(model), {"blocks": ("0", "1")})
+    blocks = [block for module in [*built, model] for block in module.blocks]
+    assert blocks and all(block.cache is None and "seen" not in block._buffers for block in blocks)
+
+
 class DriftingBlock(PostNormBlock):
     """`PostNormBlock` whose second branch's gradient is 1 + 1e-7 times the function's (its forward value exact)."""
     def forward(self, x):

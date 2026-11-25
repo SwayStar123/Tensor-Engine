@@ -64,6 +64,12 @@ class Emulated(TorchDispatchMode):
         return torch.where(torch.isfinite(value), rounded, value)
 
 
+def seeds(lost: int) -> range:
+    """The seeds of the runs at ``lost`` bits: disjoint per precision, so the two RMS `band` compares are independent."""
+    start = PRECISIONS.index(lost) * SEEDS
+    return range(start, start + SEEDS)
+
+
 def emulated_gradients(run: Callable[[], list], projection: torch.Tensor, targets: list, seed: int,
                        lost: int) -> tuple:
     """The gradients of ``run()``'s outputs, flattened and projected on ``projection``, for ``targets`` under
@@ -88,7 +94,8 @@ def sigma(fine: list[torch.Tensor], coarse: list[torch.Tensor]) -> torch.Tensor:
 
 
 def band(level: float) -> float:
-    """The growth's two-sided ``level`` band: half log2 of the F(SEEDS, SEEDS) quantile (a ratio of two RMS^2)."""
+    """The growth's two-sided ``level`` band: half log2 of the F(SEEDS, SEEDS) quantile (a ratio of two independent
+    RMS^2, `seeds`)."""
     return 0.5 * math.log2(f.isf(level / 2, SEEDS, SEEDS))
 
 

@@ -1320,8 +1320,9 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
 
 def _block_calls(model: nn.Module, inputs: tuple, members: Mapping[str, tuple[str, ...]]) -> dict[str, list]:
     """Per stack, each call of its blocks in one run of ``model`` on ``inputs`` (forward hooks): the block, the leaves
-    of its arguments, their structure (`_arguments_structure`) and its output. The run leaves the RNG and buffers as
-    they were (`_state_restored`: running statistics, renormalised tables), the module's train or eval mode as it is."""
+    of its arguments, their structure (`_arguments_structure`) and its output. The run leaves the RNG and registered
+    state as they were (`_state_restored`: running statistics, renormalised tables, a lazy cache's None slot), the
+    module's train or eval mode as it is."""
     modules = dict(model.named_modules())
     calls: dict[str, list] = {prefix: [] for prefix in members}
     hooks = [modules[path].register_forward_hook(
@@ -1451,15 +1452,18 @@ def canonical_graph(model: nn.Module, inputs: tuple, *,
 
 @contextlib.contextmanager
 def _state_restored(model: nn.Module):
-    """Each buffer and parameter of ``model`` as it was, the same tensor object (reassigned ones put back), its value
-    restored (running statistics, route state, a ``max_norm`` table renormalised in place); `.data`: no version bump."""
-    saved = [(store, name, tensor, tensor.detach().clone()) for module in model.modules()
-             for store in (module._buffers, module._parameters) for name, tensor in store.items() if tensor is not None]
+    """Each module's registered buffer and parameter slots as they were: a None slot (a lazy cache) None again, a name
+    registered during the run removed, a reassigned tensor put back, each tensor's value restored (running statistics,
+    route state, a ``max_norm`` table renormalised in place; `.data`: no version bump). Plain attributes are not."""
+    slots = [(store, dict(store)) for module in model.modules() for store in (module._buffers, module._parameters)]
+    values = [(tensor, tensor.detach().clone()) for _, saved in slots for tensor in saved.values() if tensor is not None]
     try:
         yield
     finally:
-        for store, name, tensor, value in saved:
-            store[name] = tensor
+        for store, saved in slots:
+            store.clear()
+            store.update(saved)
+        for tensor, value in values:
             tensor.data.copy_(value)
 
 
@@ -1854,7 +1858,7 @@ def _compare_check_gradients(traced: Traced, parameters, engine, module_outputs,
 
         def emulated(projection=projection, differentiated=differentiated):
             return {lost: [run.emulated(projection.detach(), differentiated, seed, lost)
-                           for seed in range(roundoff.SEEDS)] for lost in roundoff.PRECISIONS}
+                           for seed in roundoff.seeds(lost)] for lost in roundoff.PRECISIONS}
 
         gradients = module_gradients_of(False)
         module_gradients = dict(zip((id(parameter) for parameter in differentiated), gradients))
@@ -2160,6 +2164,14 @@ class _UntracedForward(torch.fx.proxy.TraceError):
 
 def _fx_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = False,
               leaf_modules: tuple[str, ...] = ()) -> fx.GraphModule:
+    """`_fx_trace_forward` with ``m``'s state as it was (`_state_restored`: tracing runs its forward, which may fill a
+    cache)."""
+    with _state_restored(m):
+        return _fx_trace_forward(m, inputs, use_export=use_export, leaf_modules=leaf_modules)
+
+
+def _fx_trace_forward(m: nn.Module, inputs: tuple = (), *, use_export: bool = False,
+                      leaf_modules: tuple[str, ...] = ()) -> fx.GraphModule:
     """FX trace, using Dynamo's Python-level graph when symbolic shape control flow prevents it."""
     class ModuleTracer(fx.Tracer):
         def is_leaf_module(self, module, path):     # a torch.nn module without a rule: traced through its forward
