@@ -1,4 +1,7 @@
 # Done
+- **Fuzz gates judge crossover rows beyond their derived range (2026-11-24).** A row crossovers reach is tested past the
+  range their dropped terms add to its slope on the gate's grid (`crossover.slope_shift`); known-miss runs leave both
+  halves (`gate.null`); held-out seeds from 48. Understate (0.08, 0.09), mismatch 0.14 (findings 2026-11-24).
 - **Polar router rows (V4.1 router lead, 2026-11-19).** A flat update on a route's router use is read on the selected
   members at sqrt(N / k) times its all-row gain (`SELECTED_RMS`, Lean), so Muon / Dual / V4.1's own optimizer no longer
   refuse a router whose use carries the selection, nor flat parameters upstream of it; a flat use whose logits have
@@ -2065,3 +2068,45 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **V4.1 replica causality (2026-11-20).** The decoder indexer's top-k could select future positions (blind test P156); masked at every ratio, every frontier replica and release executor checked causal.
 - **Rank reading in the limit (2026-11-20, P157 bug class 1):** `rank="auto"` reads min(R, b_in, b_out) as its limit's
   term, the finite-size side reported as an "above" crossover; Llama wk / wv Shampoo eps L^-2 (was n^-1 L^-2).
+- **Adam eps along batch / duration (2026-11-23).** An emitted eps states its response (`co-scaled eps`,
+  `dominant eps`, generated from the grade records: lr * eps^p, p = -1/2 for eps on g^2); Complete(d)P's eps
+  recorded as a differing assumption (Malladi's rule with kappa = m_B/m_D; theorem in
+  `docs/research/adam_eps_duration.md`); experiment rounds 3-4 (findings 2026-11-23).
+- **G9b VarDim.** Registered P72's profile rates, complete and a.s. convergence, Gaussian forward inputs and both counterexamples.
+- **G9-F2 (task 136, 2026-11-21).** Local VarDim feedback converges in probability at fixed real ratios, with an ε-free RMSNorm/LayerNorm witness. Empirical powers are uniformly tight under local regularity at every normalized ratio in a balanced box.
+- **G10 Gaussian NE⊗OR⊤ (2026-11-22).** Lean proves PL readout convergence in probability, a.s. on the given space,
+  and completely with complete initial scalars. A scalar-copy program refutes completeness from a.s. inputs alone.
+  Empirical W_q remains open.
+- **G10 Gaussian rate (2026-11-22).** Registered complete and a.s. Õ(n^-1/2) rates for scalar readouts and
+  for the distance to coupled iid ket rows. A Gaussian mean witnesses sharpness of the scalar rate.
+
+- **TP4 initial data (task 136, G1, 2026-11-22).** `master_initial_*` covers Gaussian initial vectors with random
+  scalars and continuous parameter-only moments, in probability, a.s. on the given space, or completely.
+
+- **TP3 modes G6 (2026-11-22).** Lean proves PL mean and distinct-row limits with Gaussian inputs, moment feedback
+  and VarDim, plus a.s. conditional means for width-dependent σ-algebras on proportional schedules.
+- **G7/G9 clipping (2026-11-22).** Square `MomBdd` and VarDim feedback share one moment induction. VarDim
+  truncation uses the profile mean-square gap. The explicit `clipErr` claim still uses the separate feedback
+  recursion in `VardimPL/ClipGap` and `VardimPL/ClipError`.
+- **TP gaps G2⁺/G3 (2026-11-22).** Formalised BP-like ⁺ Gaussian limits for PL tests, a.s. at square widths and in
+  probability and integral Lʳ at real ratios. Identified TP3's VarDim Ż with computed moments, including the expected
+  partial formula for differentiable frozen row maps.
+- **TP4b executed dichotomy (2026-11-23).** Proved Thm 2.8.15, Thm 2.8.19 (its "operator only if r > 0" off
+  resonance) and the nonresonant Cor. 2.8.20 for the executed plain Gaussian MLP, with μP and NTP as instances
+  (`tp4b_dich`). The feature-learning half reads a one-example first step; the reused hidden matrix goes through
+  `probe_hidden_transition` (exact Gaussian conditioning plus `Programs.Outer.lawConv_fresh`). The printed
+  resonant slope step fails, the resonant example still has exactly one regime, and the general resonant case is
+  unproved.
+- **Depth query gradient (2026-11-23).** `depth_read`'s query gradient is its read's adjoint: no second count over the sources, and behind a norm the writes' depth sum in place of the state (`Primitive.state_projection`); at init the keys' CLT and mean terms with their crossover on the "param" row (findings 2026-11-23).
+- **Decay readings (2026-11-24).** `Rule.step_share` (one copy's step over what it stores at its uses, derived);
+  for share < 1 a declared `DecayRun` (lr, wd, steps, coherent) picks the horizon or fixed-point reading, each with
+  its size crossovers, or leaves wd undetermined in c; `param_groups` checks the run (`base_steps`) and the range.
+  Share-1 groups unchanged on the whole grid. Radius anomaly diagnosed; loss-optimum validation; claim `decay_box`.
+- **Decay readings, review round (2026-11-24).** Each reading carries its own premises (the fixed point drops
+  `decay equilibrium`); `DecayRun.coherent` a bool, asserted for every group at every size; the step share read
+  against the parameter's own init (unled forwards, unequal tied uses undetermined); the range checked at render on the
+  actual share and recurrence; runs refused beside batch / duration schedules; the share measured on the shipped path
+  (MoE W_down a known miss); validation rerun through the engine's decision, reported descriptively.
+- **Conformance coverage (2026-11-23).** `validate.verify` gives each emitted coefficient a verdict per axis (`coverage`): passed / bounded only through a check that separates it off by 1/2, else consistent, underpowered, failed or unchecked with why; catches P420 B1 and P157; refusals closed (findings 2026-11-23).
+- **Coverage failures diagnosed (2026-11-23).** `module_conformance` compares first-step gradients with the init reading (Llama q / k); a bias before BatchNorm behind a position merge is unstepped; post-norm depth's cause found and #421's gain lr L^-1 validated; coverage cells name their regime (a step coefficient is `onset`, never passed); the replica's mHC alpha and router width misses stay open (findings 2026-11-23).
+- **Finite-width sign crossover (2026-11-23, P300).** `effective_positions` gives a sign step's P_eff (uniform-id collisions exact or bracketed, declared, from init kernels, P300 (9)); `finite_width.declare` reads step one's sign crossover at it (`Transform.action_law`, `Crossover.span`) for lookup reads (the collision count, where the read's input is an odd position-wise map of one token lookup at its id count and T) and caller-supplied input laws, other reads undetermined; `finite_width.report` gives each read's conditional step-one side, lr drift, delivered step and onsets, or why it is undetermined. No rule changes.

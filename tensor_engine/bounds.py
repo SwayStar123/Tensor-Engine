@@ -4,7 +4,8 @@ A derived exponent is a two-sided prediction unless the rule that produced it to
 claim attained. Three such places, all read from the derivation's structure:
   * an unattained claim (`Claim.unattained`): a change resting on it above its attained part
     (`Derivation.attained_delta`) and a gradient no attained backward path reaches at its order
-    (`Derivation.unattained_grads`) are upper bounds;
+    (`Derivation.unattained_grads`) are upper bounds, the gradient only along the axes on which its reading is the
+    claim's bound (`_independence_reading`);
   * a coherent depth sum: along an axis its block count grows on, a residual stream's change whose grown channel (the
     blocks' updates and grown maps, summed aligned over the L blocks, `rules.depth_coherence`) exceeds its independent
     channel is the triangle inequality's upper bound; that it is attained is `GROWN_MAP_ATTAINMENT`;
@@ -18,12 +19,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from fractions import Fraction
 
-from . import primitives, roles
+from . import claims, primitives, roles, rulelang
 from .assumptions import GROWN_MAP_ATTAINMENT, Stated, Structure
 from .errors import DerivationError, UnsupportedMeasurementError
 from .exponents import ONE, Mono, mono_max
 from .primitives.base import use_positions
-from .rules import Channel, update_gains
+from .rules import Channel, gradient_common, update_gains
 from .sde import Undetermined
 from .solve import unattained_below
 
@@ -43,7 +44,7 @@ def bounds(d, grads, axis: str, first_step) -> dict[tuple[str, str], Bound]:
     gradients of ``grads`` (``d`` at the gradient scale compared). ``first_step``: the executed optimizer where the
     update compared is the first (None: a later one)."""
     found: dict[tuple[str, str], Bound] = {}
-    for more in (_gradients(grads), _depth_sums(d, axis), _unattained(d, axis),
+    for more in (_gradients(grads, axis), _depth_sums(d, axis), _unattained(d, axis),
                  _rank_one_lift(d, axis, first_step) if first_step is not None else {}):
         for key, bound in more.items():
             found[key] = _merged(key, found[key], bound) if key in found else bound
@@ -62,14 +63,43 @@ def _merged(key, a: Bound, b: Bound) -> Bound:
                  a.floor if a.floor is not None else b.floor)
 
 
-def _gradients(d) -> dict[tuple[str, str], Bound]:
-    weak, tensors = d.unattained_grads      # one set for every axis: unattained along one, upper along all (todo.md)
+def _gradients(d, axis: str) -> dict[tuple[str, str], Bound]:
+    weak, tensors = d.unattained_grads      # one set for every axis; a tensor's reading along one may be no bound
     why = ("no attained backward path reaches its order (`solve._attained_by_order`): each path of it rests on an "
            "unattained claim (`Claim.unattained`), a sum over copies read coherent as a bound "
            "(`provenance.coherent_copy_sums`) or passes a weight that is exactly zero at init, or the attained part's "
            "envelope is incomparable with it (read unattained)")
-    return ({("grad", name): Bound(UPPER, why) for name in tensors}
+    return ({("grad", name): Bound(UPPER, why) for name in tensors if not _independence_reading(d, name, axis)}
             | {("param", name): Bound(UPPER, why) for name in weak})
+
+
+def _independence_reading(d, name: str, axis: str) -> bool:
+    """Whether the unattained gradient of ``name`` is no bound along ``axis``: each reader's own gradient is attained
+    and reads it by unattained claims over counts (`_unattained_counts`) whose sums the gradient scale discounts along
+    the axis (`rules.gradient_common`: sqrt(count) at init). That is the rule's stated independence reading, below
+    the claim's bound (the full count), so two-sided; where no count is discounted the reading is the bound."""
+    readers = [(op, i) for op in d.graph.ops for i, t in enumerate(op.inputs) if t.name == name]
+    return bool(readers) and all(
+        op.output.name not in d.unattained_grads[1] and (counts := _unattained_counts(d.graph, op, i))
+        and all(gradient_common(count, d.assumptions).get(axis) != 0 for count in counts) for op, i in readers)
+
+
+def _unattained_counts(graph, op, i: int) -> tuple[Mono, ...]:
+    """The counts (`Claim.counts`) of the unattained claims ``op``'s backward rule reads for input ``i`` where they fail
+    (`Primitive.unattained_inputs`); none where one of them has no count or the op has no rule set."""
+    primitive = primitives.of(op)
+    if primitive.rule_set is None:
+        return ()
+    counts = []
+    for node in rulelang.walk(primitive.rule_set.backward[i]):
+        if not isinstance(node, rulelang.Claim):
+            continue
+        claim = getattr(claims, node.name)
+        if claim.unattained and i in primitive.unattained_inputs(op, claim, graph):
+            if not claim.counts:
+                return ()
+            counts += [rulelang.semantics.quantity(e, op) for arg, e in node.args if arg in claim.counts]
+    return tuple(counts)
 
 
 def _unattained(d, axis: str) -> dict[tuple[str, str], Bound]:

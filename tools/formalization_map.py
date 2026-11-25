@@ -95,7 +95,7 @@ from typing import NamedTuple
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from tensor_engine import claim_readers
-from tensor_engine.claims import AREAS, CLAIMS, DEFAULT_LIBRARY, axiom_modules, libraries, proof_stem
+from tensor_engine.claims import AREAS, CLAIMS, DEFAULT_LIBRARY, axiom_modules, libraries, proof_module, proof_stem
 from tensor_engine.claims import credit
 from tensor_engine.claims.core import TERMS_BOUNDS, History
 from tensor_engine.verification import CREDITED
@@ -342,6 +342,13 @@ ASSUMPTION_DISPOSITIONS = {
     "decay equilibrium on a scale-invariant weight": "decided, never stated (`Rule.decided`) — derived where the graph "
     "decides it: an exact one-parameter gauge "
     "and a one-pole linear step at fixed beta (`claims.DECAY_TANGENT_MOMENTUM`)",
+    "decay box": "proved bound, stated reading — the box itself is `claims.DECAY_BOX`; stated is what it caps (a "
+    "step share below 1 under the horizon reading) and that past the remnant the radius carries lr's exponent only for "
+    "a stationary gradient above eps",
+    "decay fixed point": "user-declared premise (`DecayRun.coherent`), not proved — the learned part is a coherent "
+    "mean step over the decay's memory, so the fixed-point reading holds its box",
+    "decay horizon": "default reading, not proved — a group whose step share is below 1 keeps one horizon c = lr wd at "
+    "every size when no run is declared; it holds no radius (the decay box)",
     "decay step stationarity": "conditional modelling assumption, not proved — a decayed weight's update size stays at "
     "its derived scale through training, and 0 < lr wd < 1",
     "first-step coherence ratios": "conditional modelling assumption, not proved: ratio-of-expectations closures and "
@@ -384,6 +391,16 @@ ASSUMPTION_DISPOSITIONS = {
     "coupled L2 force balance": "conditional modelling assumption, not proved: gradient-coupled L2 balances the mean force at the init parameter scale, assumed independent of batch and duration (slow and hybrid memory)",
     "beta clock kept": ("transfer convention — each 1 - beta moves by its declared clock factor, -log beta within "
                         "1/beta of it (claim sde_beta_clock); neither it nor beta^f is proved optimal"),
+    "co-scaled eps": ("transfer convention — eps scales as the damped quantities it is added to, at their gradient "
+                      "degree (the smallest scale where it serves several); a gradient rescaling keeps the step "
+                      "exactly where the transform is covariant (the step's grade records; Adam: claim "
+                      "adam_sde_scale_invariance); along batch and duration it rests on the schedule's stated "
+                      "response premises; noise-dominated on a fixed problem it keeps eps relative to them along "
+                      "duration under the stated assumption that their path averages over the run carry no D power "
+                      "beyond their filter clocks'; not proved a final-loss optimum"),
+    "dominant eps": ("conditional transfer regime — declared by the user, not checked: eps dominates its damped "
+                     "quantities over the whole range (binding where they are largest); a derived lr fixes only lr "
+                     "times eps to the power it enters the step at (read off the records)"),
     "declared transform response": "conditional transfer regime — the transform's linear susceptibility and covariance response are declared, not derived",
     "hybrid two-moment limit": "conditional transfer regime — hybrid memory requires a joint limit of the fixed first-moment filter and the B/D second-moment clock",
     "fixed-memory stationary response": "conditional transfer regime — fixed-memory factors require a stationary averaged response and integrated covariance",
@@ -427,6 +444,9 @@ ASSUMPTION_DISPOSITIONS = {
                               "mean square as exactly k^2 sigma^2 fan-out ms(g) (`Linear.first_step`); measured, "
                               "not proved: the ordered tanh head exceeds it and the identity head's width limit is "
                               "1 + rho (tests/test_backward_chronology.py)"),
+    "repeated selection": ("conditional modelling assumption — a position table repeating a position accumulates "
+                           "its copies' gradients: the injective scatter's exponent is an upper bound (Cauchy-Schwarz "
+                           "over the table's fixed multiplicity), read as attained (the copies do not cancel)"),
     "uncorrelated copy gradients": ("conditional modelling assumption — a copy sum read CLT needs pairwise "
                                     "uncorrelated copies; read where a random weight or data separates them and "
                                     "a readout reads them (`provenance.copy_sums`); identical copies are derived "
@@ -616,6 +636,8 @@ ASSUMPTION_DISPOSITIONS = {
                             "a normaliser over a fixed statistic of a low-order input has finite but uncertified "
                             "particle moments; its error is the replicas' t-interval and the particle bias bound, "
                             "with a variance-doubling detector"),
+    "clamp branch particles": ("limit-calculator assumption, not a derivation rule — a clamp's branch on untracked "
+                               "particle noise, read continuous across its threshold"),
     "delta-rule output rows": ("limit-calculator assumption, not a derivation rule — the TP limit's delta-rule output "
                                "vanishes with order min(t + 1, dk, dv) at position t, and v, beta and a per-head decay "
                                "move it by O(|o|) there (`DeltaRule.radial_inputs`); the densities, injectivity and "
@@ -778,6 +800,9 @@ ASSUMPTION_DISPOSITIONS = {
     "tested-use noncancellation": "conditional modelling assumption — tested inputs can cancel a sign-like update's predicted action",
     "stream-gradient independence": "conditional modelling assumption — the stream gradient can correlate with the write it is summed against; carried by the parameters upstream of the branch (`provenance.backward_regimes`)",
     "tap independence": "conditional modelling assumption — convolution taps can be correlated by the input process",
+    "depth read direction": "conditional modelling assumption — exact at init for uncorrelated entries and a gradient isotropic in the read's complement; an upper reading in training (attained only with a non-cancelling part orthogonal to the read), over-stated at the early blocks",
+    "near-orthogonal depth keys": "conditional modelling assumption — the keys' two terms (claims.PROPAGATION_SPLIT) are exact for independent isotropic keys; the mean term is a bound where one source dominates, and the crossover's constant is read at 1",
+    "underived depth sum": "not derived — a read of a renormalised history stream is read at its state",
     "uncorrelated depth sources": "conditional modelling assumption — depth readouts may share trained directions",
     "trained memory alignment": ("conditional modelling assumption — the Cauchy-Schwarz bound on a growing trained "
                                  "memory sum always holds; its attainment (the sum read aligned) is certified only "
@@ -849,6 +874,41 @@ ASSUMPTION_DISPOSITIONS = {
     "declared P_eff": ("declared modelling input — a sign-like update's effective position count (`rules.update_gains`) "
                        "is the declared positions, not derived from the data; reported with the derivation, nothing "
                        "proves it"),
+    "first-step sign action law": ("conditional modelling assumption, not proved here — a sign read's finite-width "
+                                   "action at its declared input law's P_eff (or bracket) and declared damping is the "
+                                   "conditionally Gaussian law's at init (P300 (8), (10)), a step-one prediction "
+                                   "advisory past step one, without an error bound for non-Gaussian inputs; it "
+                                   "locates where the derived lr exponent is measurable, not the exponent"),
+    "Gaussian sign response": ("conditional modelling assumption, not proved here — a sign or first-step Adam step's "
+                               "P_eff is P300 (8)'s count: conditionally Gaussian input coordinates independent "
+                               "across coordinates, cotangents independent of the inputs, a uniform tested use"),
+    "declared positions law": ("user declaration — a P_eff given with the law it was derived under "
+                               "(`effective_positions.declared`), not checked"),
+    "init kernels": ("declared modelling input — P_eff read from declared init kernels "
+                     "(`effective_positions.from_kernels`); a sample Gram's 1/n self term is removed in expectation, "
+                     "the ratio's bias from the sample trace is not, and one draw's error is not estimated"),
+    "Gaussian uses": ("input law of a computed P_eff — Gaussian inputs of a declared covariance across uses and "
+                      "Gaussian cotangents, by P300 (9)'s quadrature (`effective_positions.gaussian`) with an error "
+                      "estimate, not a bound"),
+    "token law": ("data input — the token ids' unigram law and the batch shape (`effective_positions.collisions`) "
+                  "are not derivable from the graph"),
+    "token-collision read": ("conditional modelling assumption — applied only where its scope holds by structure "
+                             "(`effective_positions._lookup`, `effective_positions.IdScope`, Gaussian input by "
+                             "`Primitive.law`); the cotangents' law (white, a shared target mean, a successor "
+                             "closure, or any law independent of the table for the ceiling) is stated; other reads "
+                             "undetermined"),
+    "declared damping": ("user declaration — the first-step damping u = eps / sqrt(Var G) a sign read's law is read "
+                         "at"),
+    "undetermined finite-width reads": ("record, not an assumption — the reads a declared input's law does not cover "
+                                        "(`finite_width.declare`), each with why; their step-one crossover is "
+                                        "undetermined"),
+    "collision P_eff method": ("numerical method, stated — the collision P_eff's Laplace quadrature with an error "
+                               "estimate, or past `effective_positions.EXACT_BUDGET` the midpoint of a bracket proved "
+                               "in the docstring (trace-ratio upper, Jensen lower), or an uncertified estimate "
+                               "(Poissonized counts, the successor closure) deciding nothing; not in Lean"),
+    "collision P_eff ceiling": ("numerical bound, stated — a lookup read's cotangent-free bracket [1/T, E c_max / T] "
+                                "at init (`effective_positions.ceiling`), E c_max by a union bound on exact binomial "
+                                "tails, proved in the docstring, not in Lean"),
     "declared fixed-memory response exponents": "user declaration — the stationary mean response and integrated covariance exponents are inputs",
     "dense input law": "input law of the first-step constants — independent zero-mean Gaussian coordinates with the stated moments, not derived",
     "drawn first step": ("approximation, no error bound — the executed step on one fixed-seed draw of the gradient's "
@@ -966,7 +1026,8 @@ ASSUMPTION_DISPOSITIONS = {
 OUTSIDE_THE_DERIVATION = frozenset({
     "loss reads every output entry", "probed effective positions",
     "validation-only spectra", "non-lazy tensors", "nondegenerate reads", "independent summed coordinates",
-    "joint buffer law", "normaliser input tail", "fixed-eps particles", "delta-rule output rows",
+    "joint buffer law", "normaliser input tail", "fixed-eps particles", "clamp branch particles",
+    "delta-rule output rows",
     "unsettled built shares", "constant-key rows unconfirmed", "masked-row effects unconfirmed",
     "query cross-row correlation unconfirmed"})
 
@@ -989,6 +1050,7 @@ RESEARCH_AREA_REASONS = {
     "StepShare": "special cases of the step-one attainment, damping-floor and rank-window assumptions (P40); no rule reads them",
     "SignStein": "special cases of the sign-update coherence and noncancellation assumptions (P41); no rule reads them",
     "Programs": "Tensor Programs research semantics, not a shipped rule",
+    "BPLikePlus": "TP2's BP-like NETSOR⊤⁺ master theorem (#398, G2⁺), not a shipped rule",
     "ProgramsAS": "almost-sure forms of the Tensor Programs limits, not a shipped rule",
     "ProgramsMeasurable": ("P76 Thms A/B, the master theorem for Borel polynomially bounded / controlled "
                            "nonlinearities; no rule reads it (all five claims research), not a shipped rule"),
@@ -1002,6 +1064,10 @@ RESEARCH_AREA_REASONS = {
     "Pairing": "update-pairing research, not a shipped rule",
     "Coefficients": "certificate metatheory; the generated per-name modules are credited via CERTIFICATE_BRIDGES",
     "Stability": "program-stability research, not a shipped rule",
+    "TP4bDich": "TP4b abcd stability, dichotomy, NT, clipping and weight-decay limits (#417, #428), not a shipped rule",
+    "TP4bMu": "TP4b μ-limits for entrywise optimizers and their corrections (#414), not a shipped rule",
+    "TPCor": "TP / TP2b GP, NTK and training-limit corollaries (#415), not a shipped rule",
+    "TPRMT": "TP3's matrix laws (semicircle, Marchenko–Pastur, freeness, Jacobian spectra; #411), not a shipped rule",
     "Outer": "TP4b NE⊗OR⊤ master theorem (P73), research toward the Adam / outer-product limits, not a shipped rule",
     "NoRank": "NETSOR⊤+ master-theorem research without rank stability, not a shipped rule",
     "AdamLimit": "optimizer limit research, not a shipped rule",
@@ -1401,8 +1467,9 @@ def file_areas() -> dict[str, str]:
         imports[module] = re.findall(r"^import\s+(\S+)", path.read_text(encoding="utf-8"), re.M)
     owner: dict[str, set[str]] = defaultdict(set)
     stems = {proof_stem(area, library): area for area in AREAS for library in libraries(area)}
-    for stem, area in stems.items():
-        todo, seen = [f"TensorEngine.Proofs.{stem}"], set()
+    proofs = {proof_module(area, library): area for area in AREAS for library in libraries(area)}
+    for module, area in proofs.items():
+        todo, seen = [f"TensorEngine.Proofs.{module}"], set()
         while todo:
             m = todo.pop()
             if m in seen or m not in imports:

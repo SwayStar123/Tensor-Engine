@@ -1,10 +1,5 @@
-/- Clipping moments of NETSOR⊤ programs with an abstract input map (`GenX.gvarsT`), the seed: the matrices are read
-   from the one-class VarDim seed (`toIdx`), so the operator event, its tails and the Poincaré bounds
-   of `VardimReal` apply. The executed op is linear in its input (`act_sub`), bounded by `opMax` in both
-   orientations (`vn_act_le`) and by the Frobenius norm of the seed (`vn_act_sub_le`); the program is row-equivariant
-   when its input map is (`gvarsT_perm`). -/
+/- Square Gaussian seeds, Euclidean column norms and the equivariant NETSOR⊤ evaluator. -/
 import TensorEngine.Proofs.ProgramsModes.Bridge
-import TensorEngine.Proofs.VardimReal.UniformNet
 
 open MeasureTheory Finset
 
@@ -27,9 +22,6 @@ abbrev sLaw (n : ℕ) : Measure (Seed mat tr n) := law (S0 mat tr) (wd n)
 
 /-- The matrices of a seed. -/
 abbrev mats {n : ℕ} (W : Seed mat tr n) : Idx M n → ℝ := toIdx (S0 mat tr) n W
-
-/-- The largest operator norm of the seed's normalised matrices. -/
-abbrev opMax {n : ℕ} (W : Seed mat tr n) : ℝ := opNormMax (S0 mat tr) (wd n) W
 
 /-- Euclidean norm of a vector. -/
 def vn {n : ℕ} (x : Fin n → ℝ) : ℝ := ‖(WithLp.toLp 2 x : EuclideanSpace ℝ (Fin n))‖
@@ -54,10 +46,6 @@ lemma vn_add_le (x y : Fin n → ℝ) : vn (x + y) ≤ vn x + vn y := by
 
 lemma vn_sub_le (x y z : Fin n → ℝ) : vn (x - z) ≤ vn (x - y) + vn (y - z) := by
   simpa using vn_add_le (x - y) (y - z)
-
-lemma vn_neg (x : Fin n → ℝ) : vn (-x) = vn x := by
-  unfold vn
-  rw [WithLp.toLp_neg, norm_neg]
 
 lemma vn_smul (c : ℝ) (x : Fin n → ℝ) : vn (c • x) = |c| * vn x := by
   unfold vn
@@ -115,103 +103,6 @@ lemma vn_const (c : ℝ) : vn (fun _ : Fin n => c) = |c| * Real.sqrt n := by
 end Vn
 
 variable {mat tr}
-
-lemma act_sub {n : ℕ} (Ws : Idx M n → ℝ) (k : ℕ) (x y : Fin n → ℝ) :
-    act mat tr Ws k x - act mat tr Ws k y = act mat tr Ws k (x - y) := by
-  funext i
-  unfold act
-  split_ifs <;> simp only [Ops.linear_apply, Ops.linearT_apply, Pi.sub_apply] <;>
-    rw [← sub_mul, ← sum_sub_distrib] <;> exact congrArg (· * _) (sum_congr rfl fun j _ => by ring)
-
-lemma act_mats_sub {n : ℕ} (W W' : Seed mat tr n) (k : ℕ) (x : Fin n → ℝ) :
-    act mat tr (mats mat tr W) k x - act mat tr (mats mat tr W') k x = act mat tr (mats mat tr (W - W')) k x := by
-  funext i
-  unfold act
-  split_ifs <;> simp only [Ops.linear_apply, Ops.linearT_apply, Pi.sub_apply, blk, mats, toIdx] <;>
-    rw [← sub_mul, ← sum_sub_distrib] <;> exact congrArg (· * _) (sum_congr rfl fun j _ => by ring)
-
-/-- The normalised forward op of a seed matrix is bounded by `opMax`. -/
-lemma linearE_le_opMax {n : ℕ} (W : Seed mat tr n) (w : Fin M) (v : Vec n) :
-    ‖linearE (1 / Real.sqrt n) (blk (mats mat tr W) w) v‖ ≤ opMax mat tr W * ‖v‖ := by
-  have hm : matrixNorm (S0 mat tr) (wd n) W w ≤ opMax mat tr W :=
-    (opNormMax_le_iff _ _ (opNormMax_nonneg _ _ W)).1 le_rfl w
-  rw [linearE_eq_smul, norm_smul, Real.norm_of_nonneg (by positivity)]
-  calc 1 / Real.sqrt n * ‖Comp3.rectCLM (blk (mats mat tr W) w) v‖
-      ≤ 1 / Real.sqrt n * (‖Comp3.rectCLM (blk (mats mat tr W) w)‖ * ‖v‖) := by
-        gcongr
-        exact ContinuousLinearMap.le_opNorm _ _
-    _ = matrixNorm (S0 mat tr) (wd n) W w * ‖v‖ := by
-        show _ = factor (S0 mat tr) (wd n) w * ‖Comp3.rectCLM (matrix (S0 mat tr) W w)‖ * ‖v‖
-        rw [mul_assoc]
-        rfl
-    _ ≤ _ := by gcongr
-
-/-- **Operator bound**: the executed op of a seed, in either orientation, is bounded by `opMax`. -/
-lemma vn_act_le {n : ℕ} (W : Seed mat tr n) (k : ℕ) (x : Fin n → ℝ) :
-    vn (act mat tr (mats mat tr W) k x) ≤ opMax mat tr W * vn x := by
-  unfold act vn
-  split_ifs
-  · exact transpose_operator_bound _ _ (opNormMax_nonneg _ _ W) (linearE_le_opMax W (mat k)) (WithLp.toLp 2 x)
-  · exact linearE_le_opMax W (mat k) (WithLp.toLp 2 x)
-
-/-- Σ_(i,j) A_ij² over one block is at most the squared Frobenius norm of the seed. -/
-lemma sum_blk_sq_le {n : ℕ} (W : Seed mat tr n) (w : Fin M) :
-    ∑ i, ∑ j, blk (mats mat tr W) w i j ^ 2 ≤ ∑ x, W x ^ 2 := by
-  rw [Fintype.sum_sigma]
-  refine (le_of_eq ?_).trans (single_le_sum (f := fun w' => ∑ p : Fin n × Fin n, W ⟨w', p⟩ ^ 2)
-    (fun _ _ => sum_nonneg fun _ _ => sq_nonneg _) (mem_univ w))
-  rw [← Finset.sum_product']
-  rfl
-
-/-- **Frobenius bound**: the executed op of a seed is bounded by its Frobenius norm over √n. -/
-lemma vn_act_fro {n : ℕ} (W : Seed mat tr n) (k : ℕ) (x : Fin n → ℝ) :
-    vn (act mat tr (mats mat tr W) k x) ≤ 1 / Real.sqrt n * Real.sqrt (∑ y, W y ^ 2) * vn x := by
-  set A := blk (mats mat tr W) (mat k)
-  have hrow : ∀ (i : Fin n) (a : Fin n → ℝ), (∑ j, a j * x j) ^ 2 ≤ (∑ j, a j ^ 2) * vn x ^ 2 := fun i a => by
-    rw [vn_sq]
-    exact sum_mul_sq_le_sq_mul_sq _ _ _
-  have hS : ∑ i, ∑ j, A i j ^ 2 ≤ ∑ y, W y ^ 2 := sum_blk_sq_le W (mat k)
-  have hsq : vn (act mat tr (mats mat tr W) k x) ^ 2 ≤ (1 / Real.sqrt n) ^ 2 * (∑ y, W y ^ 2) * vn x ^ 2 := by
-    rw [vn_sq]
-    unfold act
-    split_ifs
-    · calc ∑ i, Ops.linearT (1 / Real.sqrt n) A x i ^ 2
-          = (1 / Real.sqrt n) ^ 2 * ∑ i, (∑ j, A j i * x j) ^ 2 := by
-            simp only [Ops.linearT_apply, mul_pow, ← sum_mul]
-            rw [mul_comm]
-            congr 1
-            refine sum_congr rfl fun i _ => ?_
-            congr 1
-            exact sum_congr rfl fun j _ => mul_comm _ _
-        _ ≤ (1 / Real.sqrt n) ^ 2 * ∑ i, (∑ j, A j i ^ 2) * vn x ^ 2 := by
-            gcongr with i
-            exact hrow i _
-        _ ≤ _ := by
-            rw [← sum_mul, sum_comm, mul_assoc]
-            gcongr
-    · calc ∑ i, Ops.linear (1 / Real.sqrt n) A x i ^ 2
-          = (1 / Real.sqrt n) ^ 2 * ∑ i, (∑ j, A i j * x j) ^ 2 := by
-            simp only [Ops.linear_apply, mul_pow, ← sum_mul]
-            rw [mul_comm]
-        _ ≤ (1 / Real.sqrt n) ^ 2 * ∑ i, (∑ j, A i j ^ 2) * vn x ^ 2 := by
-            gcongr with i
-            exact hrow i _
-        _ ≤ _ := by
-            rw [← sum_mul, mul_assoc]
-            gcongr
-  have h0 : 0 ≤ 1 / Real.sqrt n * Real.sqrt (∑ y, W y ^ 2) * vn x := by
-    have := vn_nonneg x
-    positivity
-  refine (pow_le_pow_iff_left₀ (vn_nonneg _) h0 two_ne_zero).1 ?_
-  rw [mul_pow, mul_pow, Real.sq_sqrt (sum_nonneg fun _ _ => sq_nonneg _)]
-  exact hsq
-
-/-- Changing the seed moves the executed op by at most the Frobenius norm of the change over √n. -/
-lemma vn_act_sub_le {n : ℕ} (W W' : Seed mat tr n) (k : ℕ) (x : Fin n → ℝ) :
-    vn (act mat tr (mats mat tr W) k x - act mat tr (mats mat tr W') k x)
-      ≤ 1 / Real.sqrt n * Real.sqrt (∑ y, (W y - W' y) ^ 2) * vn x := by
-  rw [act_mats_sub]
-  exact vn_act_fro (W - W') k x
 
 /-! ### The executed program -/
 

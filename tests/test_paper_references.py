@@ -411,7 +411,7 @@ CONTENT_CITATIONS = (
         "This is Euler–Maruyama for dΘ_t = −(1/(ησ))(g + λσΘ_t)dt + dW_t with step η² (θ_k ≈ Θ_{kη²})."),
     ContentCitation(
         "docs/papers/complete_d_p.md", _COMPLETE_D_P_NOTE, "From Malladi et al.: 1−β ∝ κ, and ε ∝ σ ∝ κ^{-1/2}."),
-    ContentCitation("docs/papers/complete_d_p.md", _COMPLETE_D_P_NOTE, "init variance × c², LR × c, ε × c."),
+    ContentCitation("docs/papers/complete_d_p.md", _COMPLETE_D_P_NOTE, "init variance × c², LR × c, ε / c."),
     ContentCitation(
         "docs/papers/completep.md", _COMPLETEP_NOTE, "arXiv:2505.01618 (pinned v4; `docs/papers/completep.md:208`)"),
     ContentCitation(

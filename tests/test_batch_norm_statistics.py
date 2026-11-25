@@ -22,8 +22,9 @@ from tensor_engine.step_constants import step_constants
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_ops import norm
 from tensor_engine.torch_optim import DEFAULT_BETAS
+from tensor_engine.validate import CLASS_QUANTITIES
 from tests.cached import cache
-from tests.slope_null import Mean, lowered, predicted, shifted, slopes
+from tests.slope_null import Mean, predicted, shifted, slopes
 
 
 class MLP(nn.Module):
@@ -67,6 +68,15 @@ class Biased(nn.Module):
     def forward(self, x):
         x = self.conv1(x)
         return self.fc(F.relu(self.bn(x if self.between is None else self.between(x))).mean((2, 3)))
+
+
+class Flattened(Biased):
+    """`Biased` with its positions merged (``flatten``) before a BatchNorm1d."""
+    def __init__(self, width):
+        super().__init__(width, nn.BatchNorm1d)
+
+    def forward(self, x):
+        return self.fc(F.relu(self.bn(self.conv1(x).flatten(2))).mean(-1))
 
 
 def _rows(batch):
@@ -205,8 +215,7 @@ def _slopes(case, base, *, wrong=None):
         rules = parameterize(d, ADAM)
         if wrong is not None:
             rules[wrong] = replace(rules[wrong], lr=rules[wrong].lr + WRONG)
-        found, hidden = slopes(build, example, traced, d, rules, ADAM, seeds=1, sets=6, allow_unobservable=True)
-        assert hidden == lowered("bn.weight", "bn2.weight")
+        found = slopes(build, example, traced, d, rules, ADAM, seeds=1, sets=6)
         return traced, d, found
     finally:
         torch.set_default_dtype(previous)
@@ -234,11 +243,15 @@ def test_width_slopes_match_the_engine_under_batch_statistics(case, base):
     must be the derived finite-width term: its weight's W_0 dh part, n^r below the derived change (the MLP readout:
     init n^-1, r = -1/2). Both parts move the output down the loss, so they add: the slope sits below the engine's
     exponent, and the measurements at n and n/4 extrapolated at that rate (offset(n/4) = 4^-r offset(n)) land in the
-    band of the engine's exponent, a test with at least POWER against the exponent the W_0 dh term alone would give."""
+    band of the engine's exponent, a test with at least POWER against the exponent the W_0 dh term alone would give.
+    A class's own step and decay (one-sided: bounded by the whole step's change) do not exceed their bound."""
     traced, d, measured = _slopes(case, base)
     inputs = {t.name for t in traced.graph.tensors.values() if t.producer is None}
     means = {key: (float(engine), Mean.of(values)) for key, (engine, values) in measured.items()
-             if key[1] not in inputs}
+             if key[1] not in inputs and key[0] in ("forward", "grad", "param", "delta")}
+    above = {key: mean for key, (engine, values) in measured.items() if key[0] in CLASS_QUANTITIES
+             and (mean := Mean.of(values)).value > engine and not mean.within(engine)}
+    assert not above, above
     assert {("delta", "bn.bias"), ("grad", "bn2.bias"), ("param", "mid.weight"), ("delta", "mid.weight")} <= set(means)
     misses = {key for key, (engine, mean) in means.items() if not mean.within(engine)}
     if misses:
@@ -273,6 +286,7 @@ CENTRED = {
     "reflect_padded_conv_between": (
         lambda w: Biased(w, between=nn.Conv2d(w, w, 3, padding=1, padding_mode="reflect", bias=False)), (3, 8, 8),
         "BCHW", ("conv1",), True),
+    "merged_positions": (Flattened, (3, 8, 8), "BCHW", ("conv1",), True),
     "padded_conv_between": (lambda w: Biased(w, between=nn.Conv2d(w, w, 3, padding=1, bias=False)), (3, 8, 8),
                             "BCHW", ("conv1",), False),
     "group_norm": (lambda w: Biased(w, norm=lambda c: nn.GroupNorm(2, c)), (3, 8, 8), "BCHW", ("conv1",), False)}
@@ -281,10 +295,10 @@ CENTRED = {
 @pytest.mark.parametrize("case", CENTRED)
 def test_a_shift_a_per_feature_centring_cancels_gets_no_coefficients(case):
     """Blind test P157 (cnn): a conv bias into training-mode BatchNorm, directly or through a map keeping a shift the
-    same at every position (an unpadded or reflect-padded conv), is removed by the norm's one mean per channel: its
-    gradient is structurally zero, its executed fp64 gradient is rounding residue, and the engine gives it no lr, eps or decay, stating
-    why (not the norm's eps premise: centring is exact). The controls keep their coefficients: a zero-padded conv
-    drops taps at the border, a GroupNorm mean spans several channels."""
+    same at every position (an unpadded or reflect-padded conv, a flatten merging the positions), is removed by the
+    norm's one mean per channel: its gradient is structurally zero, its executed fp64 gradient is rounding residue, and
+    the engine gives it no lr, eps or decay, stating why (not the norm's eps premise: centring is exact). The controls
+    keep their coefficients: a zero-padded conv drops taps at the border, a GroupNorm mean spans several channels."""
     build, shape, layout, biases, cancelled = CENTRED[case]
     traced = trace(build, lambda m: (torch.randn(2, *shape),), (32, 64), {"x": layout})
     rules = parameterize(derive_for(traced.graph, ADAM), ADAM)
@@ -303,26 +317,37 @@ def test_a_shift_a_per_feature_centring_cancels_gets_no_coefficients(case):
 
 
 
-def test_a_regroup_onto_positions_stops_a_position_shift():
-    """`Reshape.invariance` passes a shift the same at every position through a feature regroup and an axis order (a
-    head transpose, recorded layout or not), not through a regroup laying features out over positions (a BatchNorm
-    after it keeps the shift) or an order of another length than the recorded layout."""
+def test_a_regroup_passes_a_position_shift_only_carrying_every_feature_axis_whole():
+    """`Reshape.invariance` passes a shift the same at every position through a feature regroup, an axis order (a head
+    transpose, recorded layout or not) and a merge of the positions (each entry keeps its channel), not through a
+    regroup mixing the channel into the positions, by a split or by a row-major regroup to channel-last (the shift then
+    varies over them, and a BatchNorm after it keeps it), or an order of another length than the recorded layout."""
     g = Graph()
-    width = g.dim("width", width=1)
-    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), width, "W")
+    width, x = g.dim("width", width=1), g.input("x", g.dim("in"), encoding="dense")
+
+    def regroup(name, layout, shape=None, **attrs):
+        h = g.linear(x, width, f"W_{name}")
+        h.layout = layout
+        y = g.reshape(h, h.dims, name, **attrs)
+        if shape is not None:
+            y.producer.attrs.update(physical_shape=shape, source_batch_axis=0)
+        return y.producer
+
+    h = g.linear(x, width, "W_heads")
     h.layout = ("batch", width)
-    plain, spatial = g.reshape(h, h.dims, "plain"), g.reshape(h, h.dims, "spatial")
-    spatial.producer.attrs.update(physical_shape=("batch", width, 2, 2), source_batch_axis=0)
-    transposed = g.reshape(h, h.dims, "transposed", order=(1, 0))
-    missized = g.reshape(h, h.dims, "missized", order=(0,))
     heads = g.reshape(h, (g.dim("heads", base_size=2), g.dim("head_dim", width=1)), "heads")
     heads.layout = None                     # an unbind's output, e.g.: canonically (batch, position, heads, head_dim)
-    head_transposed = g.reshape(heads, heads.dims, "head_transposed", order=(0, 2, 1, 3))
-    assert len(of(head_transposed.producer).axis_links(head_transposed.producer)) == 2     # both features kept
-    assert transposed.physical_layout == (width, "batch")
+    head_transposed = g.reshape(heads, heads.dims, "head_transposed", order=(0, 2, 1, 3)).producer
+    assert len(of(head_transposed).axis_links(head_transposed)) == 2     # both features kept
+    ops = {"plain": regroup("plain", ("batch", width)),
+           "transposed": regroup("transposed", ("batch", width), order=(1, 0)),
+           "head_transposed": head_transposed,
+           "merged": regroup("merged", ("batch", width, 2, 2), ("batch", width, 4)),
+           "mixed": regroup("mixed", ("batch", 2, width, 2), ("batch", width, 4)),
+           "channel_last": regroup("channel_last", ("batch", width, 4), ("batch", 4, width)),
+           "missized": regroup("missized", ("batch", width), order=(0,))}
+    assert ops["transposed"].output.physical_layout == (width, "batch")
     shift = frozenset({POSITION})
-
-    def passed(t):
-        return POSITION in of(t.producer).invariance(t.producer, shift, [frozenset()])[0]
-
-    assert [passed(t) for t in (plain, transposed, head_transposed, spatial, missized)] == [True] * 3 + [False] * 2
+    assert {name: POSITION in of(op).invariance(op, shift, [frozenset()])[0] for name, op in ops.items()} == {
+        "plain": True, "transposed": True, "head_transposed": True, "merged": True,
+        "mixed": False, "channel_last": False, "missized": False}
