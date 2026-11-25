@@ -17,7 +17,7 @@ import pytest
 from tensor_engine import Assumptions
 from tests import propagation_cases as P
 from tests.propagation_prereg_shared import (CASE_KEYS, DATA, DERIVED, GROWN_MAP_ISSUE, HELD_INIT_ISSUE, MOE_ISSUES, OLD,
-                                             Issue)
+                                             UNCERTIFIED_INIT_ISSUE, Issue)
 
 # Every leaf changed by the derived reading, grouped by the rule that explains it.
 STOP_GRADIENT = ("a stop-gradient input prevents transpose feedback, so the independent fan-in contraction changes "
@@ -46,10 +46,10 @@ ROUTER_ISSUE = ("degenerate: act {} reads its input {} below its own O(1) scale 
                 "(trained: init scale or change) max(experts^(-1/2) granularity^(-1/2), n^(-1/2)) vanishes there")
 ROUTER_SELECTED = ("a polar router step reads its selected rows (claims.SELECTED_RMS, `POLAR_ROUTER_ROWS`, #336): its mu "
                    "gains experts^-1/2")
-MUON_HELD = "the routers' crossed inits are held as under Adam (the coupled evaluation fails, #348)"
-# the experts' sign updates outgrow their tested gain (`solve._grown_operator_issues`, task 114a), and the coupled
-# derivation fails its evaluation, so the routers' crossed inits are held (`Checked.HELD`); master's capped-share issues
-# are gone (the uses are read coarsened, and stated)
+MUON_HELD = "the routers' crossed inits are held as under Adam (#348)"
+# the experts' sign updates outgrow their tested gain (`solve._grown_operator_issues`, task 114a), and the atlas of the
+# floated inits is not certified within its budget, so the routers' crossed inits are held (`Checked.HELD`); master's
+# capped-share issues are gone (the uses are read coarsened, and stated)
 GROWN_AND_HELD = ("the experts' grown maps uncertified and the routers' crossed inits held (`MOE_ISSUES`; "
                   "master's V4 derivation gives them too, re-run 2026-11-15; its frontier issue tests fail on both "
                   "replicas, their expectations predating them)")
@@ -150,7 +150,7 @@ def _deepseek_changes(version, optimizer):
                                 GROWN_AND_HELD)
     if optimizer == "muon":
         old, new, reason = changes[("issues",)]
-        held = [Issue(pattern, use) for pattern, use in MOE_ISSUES[f"{version}/adam"] if pattern is HELD_INIT_ISSUE]
+        held = [Issue(pattern, use) for pattern, use in MOE_ISSUES[f"{version}/adam"] if pattern is UNCERTIFIED_INIT_ISSUE]
         changes[("issues",)] = (old, new + held, f"{reason}; {MUON_HELD}")
     return changes
 
