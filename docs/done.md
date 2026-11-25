@@ -2137,3 +2137,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   op returning its input is measured through its own view; a stream member's violation is unsound along its stream's
   depth; a stream start's attained change reaches `non_lazy`'s parameter-free fallback, so a gainless pre-norm
   stack's embedding gets init 1 (findings 2026-11-25).
+- **Identity-stream start changes for non_lazy (2026-11-25).** On a stream every update keeps with coefficient 1 and no
+  map, a parameter-free read gets the start's attained exact change, against its own divisor, as a lower bound of S
+  (no-cancellation stated); the gainless pre-norm stack, biased with a last-token head too, gets embedding init 1.
