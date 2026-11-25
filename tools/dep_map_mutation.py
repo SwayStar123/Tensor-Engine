@@ -60,7 +60,7 @@ def failing(tests: list[str], args: list[str]) -> set[str]:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--map", required=True, help="the dependency map, recorded at HEAD")
+    parser.add_argument("--map", required=True, help="the dependency map, recorded at HEAD (of --tests at least)")
     parser.add_argument("--files", nargs="+", required=True, help="source files to mutate (repository-relative)")
     parser.add_argument("--tests", nargs="+", required=True, help="test files to run under each mutant")
     parser.add_argument("--functions", type=int, default=4, help="single-function mutants per file")
@@ -76,7 +76,7 @@ def main() -> None:
         try:
             for where, text in mutants(path, args.functions).items():
                 path.write_text(text, encoding="utf-8")
-                selected = map_select(dep_map, REPO)
+                selected = map_select(dep_map, REPO, sample=True)
                 failed = failing(args.tests, args.pytest_args) - baseline
                 miss = sorted(failed - selected.keys())
                 missed += len(miss)

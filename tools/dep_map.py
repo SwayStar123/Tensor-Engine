@@ -365,16 +365,16 @@ class Change:
         return None
 
 
-def map_select(dep_map: dict, root: Path = ROOT) -> dict[str, str]:
-    """The test files to run on the working tree, each with its reason, by a dependency map measured at its commit
-    (`tools/dep_map.py`): a file that is new, changed or did not pass at the commit; every file when the environment
-    or an `EVERYTHING` input changed; else a file whose record `Change.hit` meets. Refuses a map missing a test file
-    of its commit."""
+def map_select(dep_map: dict, root: Path = ROOT, sample: bool = False) -> dict[str, str]:
+    """The test files to run on the working tree, each with its reason, by a dependency map measured at its commit:
+    a file that is new, changed or did not pass at the commit; every file when the environment or an `EVERYTHING` input
+    changed; else a file whose record `Change.hit` meets. Refuses a map missing a test file of its commit, unless it is
+    a ``sample`` (a mutation check's), whose missing files are selected."""
     commit, files = dep_map["commit"], dep_map["files"]
     measured = {path for path in test_select._git(root, "ls-tree", "--name-only", commit, "tests/")
                 if TEST_FILE.fullmatch(path)}
-    if missing := sorted(measured - files.keys()):
-        raise ValueError(f"the map misses test files of its commit: {missing}")
+    if (missing := sorted(measured - files.keys())) and not sample:
+        raise ValueError(f"the map misses {len(missing)} test files of its commit, e.g. {missing[:3]}")
     tests = test_files(root)
     if dep_map["environment"] != environment():
         return dict.fromkeys(tests, "the environment differs from the map's")
