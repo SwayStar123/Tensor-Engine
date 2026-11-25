@@ -1082,6 +1082,9 @@
  "tests/test_lr_optimum.py": {
   "fast": 0.1
  },
+ "tests/test_lr_power.py": {
+  "fast": 8.7
+ },
  "tests/test_marker_placement.py": {
   "fast": 4.4
  },
@@ -1793,6 +1796,12 @@
  },
  "tests/test_update_reading_bound.py": {
   "fast": 1.9
+ },
+ "tests/test_update_row.py": {
+  "fast": 64.8
+ },
+ "tests/test_use_count_reach.py": {
+  "fast": 22.8
  },
  "tests/test_use_sum_noncancellation.py": {
   "fast": 4.8

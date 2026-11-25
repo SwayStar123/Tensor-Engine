@@ -1,4 +1,11 @@
 # Done
+- **Conformance sees a wrong lr (lr-conformance lead, 2026-11-25).** Per stepped class, an `update` row: the first
+  step's stored displacement against the derivation's first-step update (`validate.first_update`,
+  `Optimizer.step_entry`; the emitted lr never enters), on both executors; the `own` row (one class stepped alone) on
+  the GraphModel path too, at first-step scales. SOAP / Shampoo: conv use counts verified on output positions
+  (`input_set.use_terms`), position tables rebuilt from 1-D ids, routed members' update rows unchecked instead of the
+  module refused. Planted ±½ lr detected 0.89–1.00 → 0.96–1.00 per optimizer; on the release Llama proxy a +½ plant
+  1 / 6 → 8 / 8 (`experiments/lr_power.py`, findings 2026-11-25).
 - **Fuzz gates judge crossover rows beyond their derived range (2026-11-24).** A row crossovers reach is tested past the
   range their dropped terms add to its slope on the gate's grid (`crossover.slope_shift`); known-miss runs leave both
   halves (`gate.null`); held-out seeds from 48. Understate (0.08, 0.09), mismatch 0.14 (findings 2026-11-24).
