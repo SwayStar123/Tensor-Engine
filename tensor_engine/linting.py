@@ -57,9 +57,8 @@ def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), traini
         raise ValueError("lint: the derivation is of another graph")
     rules = failed(parameterize(derivation, optimizer, training=training), conformance)
     found, whole = dead(model, optimizer, rules, sizes, seq)
-    # a graph liveness could not run may have its invariant parameters among them: name none
-    unstepped = [] if any(f.kind == "unchecked" for f in found) else _unstepped(
-        derivation, {p for f in found for p in f.params})
+    ran = not any(f.kind == "unchecked" for f in found)
+    unstepped = _unstepped(derivation, {p for f in found for p in f.params}, ran)
     found += unstepped
     whole |= {p for f in unstepped for p in f.params}     # no step, no drift: nothing to say of them but that
     found += [*_conflicts(derivation), *_vanishing(graph, derivation), *_fading(graph, derivation),
@@ -167,12 +166,17 @@ def dead(model, optimizer, rules, sizes=None, seq: int | None = None) -> tuple[l
     return found, {name for name, live_entry in alive.items() if not live_entry}
 
 
-def _unstepped(derivation, named: set[str]) -> list[Finding]:
+def _unstepped(derivation, named: set[str], ran: bool) -> list[Finding]:
     """The parameters the derivation does not step that no dead or redundant finding names (`Derivation.unstepped`;
     e.g. a router before normalised top-1 weights: the loss is invariant to it only locally, a finite move
-    re-selects)."""
-    return [Finding("dead", (name,), "the derivation does not step it: " + "; ".join(s.name for s in why),
-                    "no optimizer step: it keeps its init", "remove it, or freeze it", why)
+    re-selects). Where liveness did not run (``ran``), one the loss ignores whatever its values is redundant
+    (`onset.invariant_params`, ``finite``), not dead."""
+    from .onset import invariant_params
+    finite = frozenset() if ran else invariant_params(derivation.source, finite=True)
+    return [Finding("redundant" if name in finite else "dead", (name,),
+                    "the derivation does not step it: " + "; ".join(s.name for s in why),
+                    "no optimizer step: it keeps its init", "remove it" if name in finite else "remove it, or freeze it",
+                    why)
             for name, why in sorted(derivation.unstepped.items()) if name not in named]
 
 

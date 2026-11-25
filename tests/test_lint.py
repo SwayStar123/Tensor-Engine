@@ -163,12 +163,22 @@ def test_blocks_fading_with_width():
 
 
 def test_blocks_fading_in_completep():
-    """CompleteP's transformer (biased LayerNorm and linears, squared ReLU) at L^-3/2: each branch's parameters."""
+    """CompleteP's transformer (biased LayerNorm and linears, squared ReLU) at L^-3/2: each branch's parameters but the
+    unstepped key bias, which is redundant (`test_unstepped_invariant_parameter_is_redundant_without_liveness`)."""
     found = _fading(completep_transformer(branch_scale=L32))
     assert [f.params for f in found] == [
         ("W_down", "W_up", "b_down", "b_ln_mlp", "b_up", "ln_mlp"),
-        ("W_k", "W_o", "W_q", "W_v", "b_k", "b_ln_attn", "b_o", "b_q", "b_v", "ln_attn")]
+        ("W_k", "W_o", "W_q", "W_v", "b_ln_attn", "b_o", "b_q", "b_v", "ln_attn")]
     assert all(f.scaling.endswith("L^(-1/2) of the trained stream, vanishing on the ray depth=1") for f in found)
+
+
+def test_unstepped_invariant_parameter_is_redundant_without_liveness():
+    """Where liveness does not execute the graph, the derivation's unstepped parameters are still named: CompleteP's
+    key bias, which the loss ignores whatever its values (softmax over keys), as redundant, and nowhere else."""
+    found = lint(completep_transformer(branch_scale=L32))
+    assert found[0].kind == "unchecked" and found[0].reason.startswith("liveness:")
+    assert [(f.kind, f.reason) for f in found if "b_k" in f.params] == [
+        ("redundant", "the derivation does not step it: loss-invariant parameter")]
 
 
 def test_frozen_writes_fade_without_a_change():
