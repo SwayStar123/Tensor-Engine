@@ -348,6 +348,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **Fixed position counts in crossovers** (findings 2026-11-25). A pool over P independent positions reads its init at
   P^-1/2 and a coherent change at P^0; no row carries P, so a W0 dx term it lifts above dW x is not seen as a crossover
   (#464's Muon GLU fixture, delta up).
+- **Init gradient reading** (findings 2026-11-25). The init gradient reading reads zero-init parameters at grown size;
+  onset step-1 grads are not yet a sound two-sided reference (hyper_residual): #464's ReLU fixture's param down.weight
+  stays open (−1.49 measured, −3/2 at step 1, −1 compared).
+- **Attnres depth-read query at init** (findings 2026-11-25). Its zero-init query's own forward row is skipped in
+  conformance: `init_forward` and `Derivation.forward` give L^-1, measured L^-1/2 (depth_push / depth_stack).
 - **Theory-fuzzer follow-ups.** → `research/theory_fuzzer.md` "Open after task 77"; then validator V2 (V3, V5 fixed
   and V4 open in task 81). Fuzzer calibration: at 36fae2e the bands re-select as stored on the gate's own code
   (0.16; the 0.49 / 0.54 of findings 2026-11-22 do not reproduce); with crossover ranges and null runs, (0.09, 0.09)

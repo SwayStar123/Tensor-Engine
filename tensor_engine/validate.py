@@ -47,7 +47,8 @@ from .exponents import ONE, Mono, is_mono, mono_max
 from .init_law import InitLaw
 from .lipschitz import layout_of
 from .liveness import Liveness, Unexecuted, executed, liveness
-from .onset import gradient_tracked, init_forward, invariant_layers, null_blocks, onset, orders, zero_init_params
+from .onset import (gradient_tracked, init_forward, invariant_layers, null_blocks, onset, orders, zero_init_params,
+                    zero_init_reads)
 from .param_geometry import LOOKUP_ENCODINGS, ParamGeometry, is_lookup_input
 from .parameterization import Gauge, MultiplierFree, parameterize
 from .primitives import of
@@ -1233,20 +1234,23 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
     the measured step's top-k selections (`HeldSelection`), so the change rows are the derivation's `held_reading` (a
     first step's at its step-1 updates, `first_updates`); the gradient and parameter rows read ``d`` itself (the steps
     before re-select freely, the gradient pass is the first draw). ``forward_step``: the step whose pass recorded the
-    forward rows: at 1 (init) the rows downstream of a zero-init parameter are compared with `onset.init_forward` (it
-    zero), not with `Derivation.forward` (its grown size)."""
+    forward rows: at 1 (init) those a zero-init parameter reaches are compared with `onset.init_forward` (it zero),
+    not with `Derivation.forward` (its grown size); their violations and crossovers stay ``d``'s rows' (no init-state
+    evaluation carries any), so a row resting on one is undetermined."""
     keys = set(data[ratios[0]])
     for ratio in ratios:
         if set(data[ratio]) != keys:
             raise ValueError(f"quantities not measured at every ratio {tuple(ratios)} along {axis}: "
                              f"ratio {ratio}, missing {keys - set(data[ratio])}, extra {set(data[ratio]) - keys}")
     grads, gradient_regimes = gradient_reading(d, gradient_scale)
-    at_init = None
-    if forward_step == 1 and any(quantity == "forward" for quantity, _ in keys):    # zero-init parameters are zero
+    # the forward rows a zero-init parameter reaches, read at init with it zero (none after a step: its grown size)
+    reads = zero_init_reads(d) if forward_step == 1 else frozenset()
+    at_init, refused = {}, None
+    if reads & {name for quantity, name in keys if quantity == "forward"}:
         try:
             at_init = init_forward(d)
         except DerivationError as error:
-            at_init = error
+            refused = f"its forward at init does not evaluate: {type(error).__name__}: {error}"
     derived, d = d, held_reading(d)
     changes, unread = d, None
     if executed.first_step is not None:
@@ -1293,12 +1297,12 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
         if quantity == "forward":
             producer = graph.tensors[name].producer if name in graph.tensors else None
             if producer is not None and producer.param is not None and producer.param.zero_init:
-                continue        # by convention the engine reports a zero-init parameter's grown size
-            if isinstance(at_init, DerivationError):
+                continue        # its own use is not compared: `init_forward` misses attnres's depth read (todo)
+            if name in reads and refused:
                 checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), share=f.share,
-                                    undetermined=f"the forward at init does not evaluate: {at_init}"))
+                                    undetermined=refused))
                 continue
-            m = d.forward.get(name) if at_init is None else at_init.get(name)
+            m = at_init.get(name) if name in reads else d.forward.get(name)
         elif quantity == "grad":
             m = grads.grad.get(name)
         elif quantity == "delta":

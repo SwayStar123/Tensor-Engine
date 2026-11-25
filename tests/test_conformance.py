@@ -919,21 +919,46 @@ class _ReluResidual(nn.Module):
 
 def test_forward_at_init_reads_zero_init_biases_at_zero():
     """At a fixed hidden width ``up`` is readout-like along width (init n^-1), so relu(up x + b) is n^-1/2 at init with
-    b zero (PR #464's fixture: -0.54 / -0.47); the derivation's forward reads b at its grown size (n^0). The init rows
-    are compared with `onset.init_forward`, which zeroes it, and pass; against the grown size relu would miss."""
+    b zero (PR #464's fixture: -0.54 / -0.47); the derivation's forward reads b at its grown size. The init rows are
+    compared with `onset.init_forward`, which zeroes it, and pass; against the grown size relu misses."""
     traced = trace(_ReluResidual, lambda model: (torch.randn(4, 12, 8),), None, {"x": "BCT"},
                    axes={"width": (8, 16), "hidden": (16, 32)})
     d = derive_for(traced.graph, ADAM)
     ratios = (2, 4, 8)
-    assert validate.engine_slope(d.forward["relu"], "width", ratios) == 0
-    assert str(init_forward(d)["relu"]) == "min(1, hidden^(1/2) n^(-1/2))"
     checks = validate.module_conformance(_ReluResidual, lambda model: (torch.randn(4, 12, 8),), traced, d,
                                          parameterize(d, ADAM), ADAM, ratios={"width": ratios}, seeds=6, device="cpu",
                                          gradient_scale="init", axes=["width"])
     forward = {c.name: c for c in checks["width"] if c.quantity == "forward"}
-    assert forward["relu"].engine == forward["down.weight"].engine == pytest.approx(-0.5)
+    at_init, grown = (validate.engine_slope(reading["relu"], "width", ratios)
+                      for reading in (init_forward(d), d.forward))
+    assert forward["relu"].engine == at_init != grown
     assert off(list(forward.values()), MLP_SIZES) == []
-    assert replace(forward["relu"], engine=0.0).failure(MLP_SIZES, validate.ERROR_RATE) is not None
+    assert replace(forward["relu"], engine=grown).failure(MLP_SIZES, validate.ERROR_RATE) is not None
+
+
+def _relu_residual_graph() -> Graph:
+    """`_ReluResidual` as a graph: x + W_down relu(W_up x + b_up), b_up zero, the hidden width fixed."""
+    g = Graph()
+    n, ff = g.dim("d", width=1), g.dim("ff")
+    x = g.linear(g.input("x", g.dim("in")), n, "W_in")
+    h = g.act(g.bias(g.linear(x, ff, "W_up"), "b_up", zero_init=True), "relu", name="h")
+    g.loss(g.linear(g.add(x, g.linear(h, n, "W_down")), g.dim("out"), "W_out"))
+    return g
+
+
+@pytest.mark.parametrize("step", [1, 2])
+def test_graph_forward_rows_read_zero_init_biases_at_zero_at_init_only(step):
+    """On the graph path the forward rows of the first step's pass (at init) read b_up at zero, as the module path's;
+    a later step's pass reads `Derivation.forward` (b_up at its grown size)."""
+    d = derive_for(_relu_residual_graph(), ADAM)
+    ratios = (1, 2, 4, 8)
+    checks = conformance(_relu_residual_graph(), ADAM, "width", ratios, base={"in": 8, "d": 16, "ff": 16, "out": 4},
+                         gradient_scale="init", step=step, seeds=6)
+    (check,) = (c for c in checks if (c.quantity, c.name) == ("forward", "h"))
+    reading = init_forward(d) if step == 1 else d.forward
+    assert check.engine == validate.engine_slope(reading["h"], "width", ratios)
+    if step == 1:
+        assert check.failure(MLP_SIZES, validate.ERROR_RATE) is None
 
 
 def _measured_module(build, example, traced, derivation, rules, seeds, ratios):

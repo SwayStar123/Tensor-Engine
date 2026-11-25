@@ -3,6 +3,17 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-25 — #464's ReLU fixture: conformance read zero-init biases at their grown size at init
+
+x + down(relu(up x + b)) at a fixed hidden width: `up` is readout-like along width (init n^-1), b zero, so relu is
+n^-1/2 at init (shipped path, widths 8-1024, three seed sets: -0.497 / -0.508 / -0.492), as `onset.init_forward`
+derives; `validate` compared it with `Derivation.forward` (b at its grown size, n^0). Init forward rows a zero-init
+parameter reaches now read `init_forward`. Open: the init gradient reading has the same convention (down.weight -1.49
+measured, -1 compared); onset's step-1 gradients fit here but overshoot hyper_residual's (n^-1/2 against a measured
+n^-1), so they are not yet its reference (todo). Removing the own-row skip shows attnres's zero-init depth-read query
+measured at L^-1/2 against L^-1 from both readings (todo). The delta rows' -0.4 is a finite-size crossover (per-doubling
+slopes -0.33 to -0.08 over 16-1024, eps-independent).
+
 ## 2026-11-25 — #464's fixed-hidden GLU / fixed-rank bottleneck misses are crossovers and step-one readings
 
 A fixed h behind a fan-in-n matrix (init n^-1) puts its output at n^-1/2 at init: change terms reading it (a db, W0 dx

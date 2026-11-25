@@ -895,9 +895,22 @@ def zero_init_params(derivation) -> frozenset[str]:
     return frozenset(p for p, s in derivation.scales.items() if s.sigma is None and not graph.params[p].pretrained)
 
 
+def zero_init_reads(derivation) -> frozenset[str]:
+    """The tensors computed from a `zero_init_params` one (through a stream's earlier blocks too)."""
+    sources = _zero_sources(derivation.graph, zero_init_params(derivation))
+    return frozenset(t for t, found in sources.items() if found)
+
+
 def init_forward(derivation) -> dict[str, Scale | None]:
     """The forward at init (`_forward_at` with every `zero_init_params` one zero); None where a tensor is exactly zero
-    there (`zero_at_init`). Raises `DerivationError` where the zeta limit has none."""
+    there (`zero_at_init`). Raises `DerivationError` where the zeta limit has none. Memoised on the derivation
+    (`Derivation.orders_memo`)."""
+    if "init forward" not in derivation.orders_memo:
+        derivation.orders_memo["init forward"] = _init_forward(derivation)
+    return derivation.orders_memo["init forward"]
+
+
+def _init_forward(derivation) -> dict[str, Scale | None]:
     graph = derivation.graph
     zero = zero_init_params(derivation)
     trained = derivation.stepped
