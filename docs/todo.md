@@ -212,7 +212,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   (split each); `spread_attention` raises on the DeepSeek V4.1 module (pre-existing). The mHC mixing gradient's one-sided reading
   covers every stream derived from copies (`copies.flows`), also where large per-copy writes may decorrelate them: a
   two-sided reading there needs a bound on the deviation. A two-stack mHC graph with a projected start misses along
-  depth (strict xfail; findings 2026-11-25): contract a start's disagreement by the mixings, choosing which block
+  depth (strict xfail, owner claude/stated-checks-or-unverifiable lead; findings 2026-11-25): contract a start's disagreement by the mixings, choosing which block
   sets `W_B`'s init and lr. `term_moments` is unmeasured on a user's module (located at the base build only). V4.1's indexer head sums (`mix_1`, `mix_5`) are unmeasured
   (no recorded layout for `*_broadcast_source`).
 - **Totality classifier, latent holes (#243 review; no shipped claim hits them).** An alias in an equation's codomain

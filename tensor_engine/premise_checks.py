@@ -1286,15 +1286,20 @@ def nonnegative_terms(model: ShippedModel | UserModule, *, seeds: int = 8, first
 WIDER = 4       # the wider build's width ratio over the base build (`term_moments`)
 
 
-def slope_margin(errors: np.ndarray, level: float, allowance: float = SMALL_SIZES) -> float:
+def slope_margin(errors: np.ndarray, level: float) -> float:
     """(allowance + k se) / |mean| of the seeds' slope ``errors``, k Student t's 1 - level / 2 quantile: below 1 where
-    their mean lies beyond the finite-size ``allowance`` (`validate.SMALL_SIZES`) on either side at ``level``, half per
-    side; 0 for a non-finite error, inf for a zero mean."""
+    their mean lies beyond the finite-size allowance `validate.SMALL_SIZES` on either side at ``level``, half per side;
+    0 for a non-finite error, inf for a zero mean."""
     if not np.isfinite(errors).all():
         return 0.0
     mean = abs(errors.mean())
-    reach = allowance + t_ppf(1 - level / 2, len(errors) - 1) * errors.std(ddof=1) / math.sqrt(len(errors))
+    reach = SMALL_SIZES + t_ppf(1 - level / 2, len(errors) - 1) * errors.std(ddof=1) / math.sqrt(len(errors))
     return reach / mean if mean > 0 else math.inf
+
+
+def op_margin(errors: np.ndarray, level: float) -> float:
+    """An op's margin: the least `slope_margin` over its terms (``errors`` per seed and term)."""
+    return min(slope_margin(errors[:, i], level) for i in range(errors.shape[1]))
 
 
 def term_slopes(base: np.ndarray, wide: np.ndarray) -> np.ndarray:
@@ -1358,7 +1363,7 @@ def term_moments(model: ShippedModel | UserModule, *, seeds: int = 8, first_seed
         unmeasured.setdefault(op.output.name, f"{len(errors[op])} of {seeds} seeds read: no spread to compare")
     level = ERROR_RATE / max(sum(e.shape[1] for e in read.values()), 1)
     return CheckReading(TERM_MOMENTS.check, _named(premises),
-                        {op.output.name: (min(slope_margin(e[:, i], level) for i in range(e.shape[1])),)
+                        {op.output.name: (op_margin(e, level),)
                          for op, e in read.items()}, unmeasured, tested=True)
 
 

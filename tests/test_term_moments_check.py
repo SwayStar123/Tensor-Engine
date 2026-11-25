@@ -10,7 +10,7 @@ import pytest
 from tensor_engine import ADAM, Graph, derive_for, parameterize
 from tensor_engine.assumptions import Rung
 from tensor_engine.model_zoo.models import multi_stream
-from tensor_engine.premise_checks import CHECKS, WIDER, slope_margin, term_moments, term_slopes
+from tensor_engine.premise_checks import CHECKS, WIDER, op_margin, term_moments, term_slopes
 from tensor_engine.primitives import of
 from tensor_engine.primitives.mix import TERM_MOMENTS
 from tensor_engine.validate import ERROR_RATE, SMALL_SIZES, Outcome, ShippedModel, UserModule
@@ -38,7 +38,7 @@ def _errors(rng, shift: float, seeds: int = 8, terms: int = 2, rows: int = 64, w
 
 def _fired(errors: np.ndarray) -> bool:
     """Whether the check's margins refute, the level split over the terms as it splits it."""
-    return min(slope_margin(e, ERROR_RATE / errors.shape[1]) for e in errors.T) < 1
+    return op_margin(errors, ERROR_RATE / errors.shape[1]) < 1
 
 
 def test_the_null_fires_at_most_at_the_level_at_the_allowance_and_always_at_a_planted_slope():
@@ -63,7 +63,7 @@ def _graph() -> Graph:
 
 def _reading(monkeypatch, alternating: bool) -> tuple:
     """(the check's reading of `_graph` at `BASE`, the mix). ``alternating``: tokens of the vocab's two halves embed
-    in the two halves of d, the weights read the second half and the values the first at sqrt(base d / d), so each
+    in the two halves of d, the weights read the first half and the values the second at sqrt(base d / d), so each
     operand keeps an O(1) RMS (one half of the tokens) while their product shrinks as width^-1/2."""
     d = derive_for(_graph(), ADAM)
     linear = type(of(next(op for op in d.graph.ops if op.param is not None and op.param.name == "W_w")))

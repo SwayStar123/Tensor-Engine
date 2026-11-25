@@ -77,8 +77,8 @@ TERM_MOMENTS_BEYOND_WIDTHS = Stated(
     "finite-size allowance, not constants uniform in N", unverifiable=Unverifiable.LIMIT)
 TERM_MOMENTS = Stated(
     "mixed term second moments",
-    "a weighted sum over bounded summed dims takes each term's second moment E[(w_i x_i)^2] within width-independent "
-    "constants of N^(2 (weight + x)), both sides (claims.WEIGHTED_SUM_NONNEGATIVE's uniform-bounds conjunct): the "
+    "a weighted sum over bounded summed dims takes each term's second moment E[(s w_i x_i)^2] within width-independent "
+    "constants of N^(2 (factor + weight + x)), both sides (claims.WEIGHTED_SUM_NONNEGATIVE's uniform-bounds conjunct): the "
     "operands' scales alone do not give it, as two O(1)-RMS operands, each small where the other is large, have a "
     "product of order N^-1. Checked at init at the base build and a wider one on the sampled rows: each term's "
     "mean-square slope along width is within the finite-size allowance of the derived one "
