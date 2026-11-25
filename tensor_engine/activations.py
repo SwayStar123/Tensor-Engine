@@ -307,6 +307,8 @@ class Activation:
             raise ValueError("a zeros claim states zeros the flags do not derive")
         if self.zeros_claim is None:
             object.__setattr__(self, "zeros", derived)
+        if self.zeros and 0.0 in self.zeros and not self.zero_at_zero:
+            raise ValueError("a zero at 0 is the flags' zero_at_zero")
         contraction = getattr(self.torch, "float32_contraction", None)
         if contraction is not None and type(self.torch) is not _CertifiedFloat32Contraction:
             raise TypeError("activation contraction certificates must be created by Float32Contraction.wrap")

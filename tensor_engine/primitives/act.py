@@ -168,7 +168,8 @@ class Act(Primitive):
     def vanishing_order(self, op, orders, n):
         """Entrywise, from the function's real zeros (`Activation.zeros`): infinite where it has none; where 0 is its
         only one and phi ~ x^p there (p its jet's value order; positively homogeneous: 1), the input's order over p;
-        else not derived (a zero interval, as ReLU's, puts mass at 0)."""
+        else not derived (a zero interval, as ReLU's, puts mass at 0). With no real zero, a positive function's approach
+        to 0 at an infinite input (exp's) is the input law's tail's, not the function's: infinite rests on a thin tail."""
         a = ACTIVATIONS[executed(op)]
         if a.zeros == ():
             return math.inf
@@ -177,7 +178,7 @@ class Act(Primitive):
         if a.zeros != (0.0,) or p is None:
             return None
         x = orders.of(op.inputs[0], n)
-        return x if x is None or p == 1 else x / p
+        return x if x is None else x / p
 
     def axis_links(self, op):
         return same_axes(op, [0])

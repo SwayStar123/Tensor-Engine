@@ -564,21 +564,23 @@ def check_jet(site: Site):
     pullback (autograd of `run`: a stop-gradient's zero is checked)."""
     from .jets import DEGREE, Jet
     prim, g = of(site.op), torch.Generator().manual_seed(19)
-    if prim.scalar_function(site.op) is None or len(site.free) != len(site.xs):
+    if prim.scalar_function(site.op) is None:
         return None
+    if len(site.free) != len(site.xs):
+        return Skipped("a fixed input is no polynomial in u")
     found = []
     for _ in range(DRAWS):
         inputs = [(Fraction(0), *(Fraction(int(c), 4) for c in torch.randint(-4, 5, (DEGREE,), generator=g)))
                   for _ in site.xs]
         jet = prim.jet(site.op, [Jet(c, tuple(k * a for k, a in enumerate(c) if k) + (Fraction(0),)) for c in inputs])
         if jet is None:
-            return None
+            return Skipped("its jet rule derives none at these inputs")
         with torch.enable_grad():
             u = torch.tensor(_jet_nodes(), dtype=torch.float64, requires_grad=True)
             out = site.run(tuple(sum(float(a) * u ** k for k, a in enumerate(c)) for c in inputs))
             pullback = torch.autograd.grad(out.sum(), u)[0] if out.requires_grad else torch.zeros_like(u)
-        for name, stated, executed in (("value", jet.value, out), ("pullback", jet.pullback, pullback)):
-            measured = _taylor(executed.detach().numpy())[:DEGREE + 1]
+        for name, stated, actual in (("value", jet.value, out), ("pullback", jet.pullback, pullback)):
+            measured = _taylor(actual.detach().numpy())[:DEGREE + 1]
             scale = 1 + np.abs(measured).max()
             wrong = [k for k, c in enumerate(stated) if c is not None and abs(float(c) - measured[k]) > JET_TOL * scale]
             if wrong:

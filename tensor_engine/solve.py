@@ -8429,7 +8429,7 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
             if (id(op), i) in withheld:     # its direct reading withheld: the unread positions' alone, if any
                 gx = ux
                 cx_of = {a: None if cx is None or gx is None else mono_min([cx, gx]) for a, cx in cxs[i].items()}
-            if gx is None or (id(op), i) in cut:   # none reaches it (e.g. a stopped one), or its cone's exits send it
+            if gx is None or (id(op), i) in cut:   # none reaches it (e.g. a stopped one), or its cone's seeds send it
                 continue
             gains, start = repeated.get((id(op), i), (None, None))
             sent = [gx] if gains is None else [gx + gain for gain in gains]
