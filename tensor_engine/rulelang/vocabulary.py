@@ -125,14 +125,15 @@ def _across_effective_count(env):
 
 
 def fixes_sums(op, index: int, attr: str) -> bool:
-    """Whether input ``index``'s producer fixes its sums over the dim the op records in ``attr`` exactly
-    (`Primitive.fixed_sums`); false if the op records none."""
+    """Whether input ``index``'s producer fixes its sums exactly (`Primitive.fixed_sums`) over the input axis the dim
+    the op records in ``attr`` is linked to (`Primitive.axis_links`); false if the op records none."""
     from ..primitives import of
-    axis = op.attrs.get(attr)
-    if axis is None:
-        return False
+    from ..primitives.base import linked_slots
     producer = op.inputs[index].producer
-    return producer is not None and axis.name in of(producer).fixed_sums(producer)
+    if op.attrs.get(attr) is None or producer is None:
+        return False
+    linked = linked_slots(op, of(op).axis_links(op)).get(("attr", attr, 0), ())
+    return any(s[:2] == ("in", index) and s[2] in of(producer).fixed_sums(producer) for s in linked)
 
 
 def _feature_size(env, index):

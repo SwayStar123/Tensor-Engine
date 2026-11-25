@@ -697,6 +697,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [A concrete oracle and review refute primitive declarations and asserting defaults](findings_log.md#2026-11-24--a-concrete-oracle-and-review-refute-primitive-declarations-and-asserting-defaults)
 - [Random-architecture fuzzing on master: 14 minimal repros; counts are coverage, not a defect rate](findings_log.md#2026-11-25--random-architecture-fuzzing-on-master-14-minimal-repros-counts-are-coverage-not-a-defect-rate)
 - [Float edge cases decided coefficients, crossovers and LP verdicts on master](findings_log.md#2026-11-24--float-edge-cases-decided-coefficients-crossovers-and-lp-verdicts-on-master)
 - [κ's rounding is an estimated component; replica locality is proved from the graph](findings_log.md#2026-11-24--κs-rounding-is-an-estimated-component-replica-locality-is-proved-from-the-graph)

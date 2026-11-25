@@ -27,7 +27,7 @@ from ..rulelang import semantics
 from .base import (ANY, FEATURES, MAPS, PARAM, POSITION, POSITION_WISE, SCALE, Accumulation, Dependence, OwnGains,
                    PositionMap, GatedStatistic, Primitive, per_entry_support, Sums, UnsupportedFirstStepError,
                    backward_sum, constant_start, gradient_formed, mapped_parameter, passes, refuse_unknown_gain,
-                   rescaled, unknown_value, weight_gradient, param_axes, same_axes, suffix_axes)
+                   rescaled, unknown_value, weight_gradient, param_axes, same_axes, suffix_axes, use_positions)
 
 NORM_PROFILE_FLOOR = Stated(
     "normalisation's profile floor",
@@ -307,7 +307,7 @@ class Norm(Primitive):
         if op.param is not None and op.param.trainable:
             slots = sum((e.scale for e in op.attrs["over"].extents if isinstance(e, Count)), Mono())
             # the gain multiplies every slot
-            gradient = weight_gradient(op, d, self.gradient_positions(op, d.graph), spans=slots)
+            gradient = weight_gradient(op, d, use_positions(op, d.graph), spans=slots)
             sums += (gradient,)
         return sums
 
@@ -353,16 +353,44 @@ class Norm(Primitive):
                         None if exact else "its statistic does not concentrate (not one over a growing count of "
                                            "its trailing features)")
 
-    # ----- structural zeros: eps > 0, so a zero input gives a zero output and a finite Jacobian -------------------
+    # ----- structural zeros: over a provably nonzero divisor a zero input gives a zero output and a finite Jacobian -
+    def divisor_nonzero(self, op, z, step=None):
+        """A floor (eps, clamp; per entry, an eps the executed dtype holds above zero), or per entry a known statistic
+        in the executed dtype above its rounding, eps times the row's mean square (assuming a two-pass or Welford
+        kernel, torch's; the executed centring may leave 0 where this one leaves a residue). Zero flags never prove an
+        unfloored one nonzero."""
+        import torch
+        if step is None:
+            return self.floored(op)
+        if self.floored(op) and (op.attrs.get("clamp") or op.attrs.get("default_eps")
+                                 or torch.tensor(op.attrs.get("eps", 1e-12), dtype=step.ctx.dtype) > 0):
+            return True
+
+        def mean(t, axes):
+            return t.mean(axes, keepdim=True)
+        x = step.constants[0].to(step.ctx.dtype)
+        scale = _per_statistic(op, x.pow(2), mean)
+        if op.attrs.get("norm_kind", "rms") == "layer":
+            x = x - _per_statistic(op, x, mean)
+        statistic = _per_statistic(op, x.pow(2), mean)
+        rounding = torch.finfo(step.ctx.dtype).eps * torch.nan_to_num(scale, nan=0.0)
+        return torch.nan_to_num(statistic, nan=0.0) > rounding
+
     def forward_zero(self, op, z, pz):
+        if not self.divisor_nonzero(op, z):
+            return False
         return _centred_single(op) or z[0] or bool(pz) or op.attrs.get("constant_gain", 1.0) == 0
 
     def backward_zero(self, op, z, pz):
         # dx: the gains times a Jacobian nonzero at 0; the gain's gradient: the normalised input times the fixed gain
+        if not self.divisor_nonzero(op, z):
+            return [False], (False if op.param is not None else None)
         fixed_zero = _centred_single(op) or op.attrs.get("constant_gain", 1.0) == 0
         return [bool(pz) or fixed_zero], ((z[0] or fixed_zero) if op.param is not None else None)
 
     def changes(self, op, d, z0, z1, dp, pz0):
+        if not (self.divisor_nonzero(op, z0) and self.divisor_nonzero(op, z1)):
+            return True
         if _centred_single(op) or op.attrs.get("constant_gain", 1.0) == 0:     # constant 0
             return False
         if op.param is None:                # a fixed map of its input
@@ -370,7 +398,7 @@ class Norm(Primitive):
         return (dp and not z1[0]) or (not pz0 and d[0])
 
     def eps_dominated(self, op, z):
-        return z[0]
+        return z[0] and self.floored(op)            # 0 / sqrt(eps); without a floor 0 / 0, set by no eps
 
     def unit_l2_over(self, op):
         over = op.attrs["over"]
@@ -453,8 +481,11 @@ class Norm(Primitive):
 
     def constants(self, op, step):
         import torch
-        zero = _per_statistic(op, step.constants[0] == 0, lambda t, axes: t.all(axes, keepdim=True)) \
-            | _centred_single(op, step.shapes[0]) | (op.attrs.get("constant_gain", 1.0) == 0)
+        # a statistic identically zero (eps-set) or a zero gain, over a divisor provably nonzero there
+        statistic = _per_statistic(op, step.constants[0] == 0, lambda t, axes: t.all(axes, keepdim=True)) \
+            | _centred_single(op, step.shapes[0])
+        nonzero = torch.as_tensor(self.divisor_nonzero(op, [None], step))
+        zero = nonzero & (statistic | (op.attrs.get("constant_gain", 1.0) == 0))
         return torch.where(zero, 0.0, float("nan")).expand(step.out_shape).to(torch.float64)
 
     # ----- execution -----------------------------------------------------------------------------------------------

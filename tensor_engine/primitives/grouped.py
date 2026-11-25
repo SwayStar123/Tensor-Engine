@@ -26,6 +26,7 @@ from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims
 from ..rulelang import NOTHING, G, K, Absent, Cat, Do, Flag, If, Need, Sum, Var, claim
 from . import linear
+from .base import declared_positions
 from .linear import Linear, spatial
 
 MEMBERS = Need(Var("group"), "the parameter's group")
@@ -76,7 +77,7 @@ class Grouped(Linear):
                          shared=param_name is not None)
         return graph._op(Grouped.kind, (x,), (group,) + out, name, param=p, transpose=False, factor=ONE,
                          batched=batched,
-                         positions=graph.positions if positions is None else positions,
+                         **declared_positions(graph, x, positions),
                          uses=graph._parameter_uses(x, x.dims, uses, name, base_uses))
 
     @staticmethod
@@ -89,7 +90,7 @@ class Grouped(Linear):
                          shared=param_name is not None)
         return graph._op(Grouped.kind, (x,), (group, out), name, param=p, transpose=False, factor=ONE,
                          batched=True, kernel=kernel,
-                         positions=graph.positions if positions is None else positions,
+                         **declared_positions(graph, x, positions),
                          uses=graph._parameter_uses(x, x.dims, uses, name, base_uses))
 
     def capture_law(self, op, laws, scales):

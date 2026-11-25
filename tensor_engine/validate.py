@@ -734,11 +734,12 @@ def _lead_entries(graph, x, batch: int, seq: int) -> int | None:
     lead (non-feature) axes, each its stored integer extent (`_stored_lead`) or else "batch" ``batch``, the sequence
     (`Graph.seq`) ``seq``, a traced input's axis its recorded base extent, a dim its base size, an exact extent itself.
     None where an axis has no count at the base, or for pairwise scores whose keys have their own count expression."""
-    from .graph import Dim, Graph, count_value
+    from .counts import on_sequence
+    from .graph import Dim, count_value
     from .primitives.base import pairwise_contractions
     if x.physical_layout is None:       # GraphModel's documented default (`torch_model`, `lipschitz.layout_of`)
-        if any(of(op).position_map(op).changes for op in Graph.upstream_ops((x,))):
-            return None                 # an unrecorded layout after a position change: its count is not the default's
+        if not on_sequence(graph, x):
+            return None                 # not the sequence's own positions (``seq`` executed ones)
         contractions = pairwise_contractions(x)
         if any("position_count" in op.attrs for op in contractions):
             return None

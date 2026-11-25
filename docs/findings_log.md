@@ -3,6 +3,21 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-24 — A concrete oracle and review refute primitive declarations and asserting defaults
+
+`tensor_engine.soundness` probes declared primitive facts on each op's own `run` (`tests/test_soundness.py`). Refuted on
+master 36fae2e31: attend's and contract's inherited "same positions" (cross-attention); SpatialPool's and keymask's
+`affine` (a max pool, a top-k mask); zeros claimed at 0/0 (a normalised route of zero scores, an eps-free norm of a
+zero input or of one centred entry); Sinkhorn's `fixed_sums` by an ambiguous dim name; gates missing for delta_rule,
+pool and keymask. The review of #455 added: a dropped TP fluctuation refused on an unrelated tensor; lead entries read
+off equal count exponents; P_eff scaled by a count ratio (now derived, else `USE_EFFECTIVE_POSITIONS`, stated for
+HDiT's `merge`). Derivation goldens otherwise unchanged. The re-review added: a pool's own bias at P_eff n^-1;
+builders storing the graph's P_eff as a use's own (T after a pool executing T / r); zeros at a normalised route's
+vanishing selected sum and in an eps-free one-entry layer norm's constants; the pool's bias a writer, not a gate; the
+oracle probing only first layers. The final check added: an omitted P_eff fixed before a projection (`Graph.along`)
+and zeros or unchanged outputs certified over an unproven divisor (an eps-free norm's zero gain on a constant row, a
+route's scores moving off a zero sum); every such rule now reads `Primitive.divisor_nonzero`, decided in the executed
+dtype (float32 underflow) and covering softmax rows fully masked, a known row's values winning over a producer's floor.
 ## 2026-11-24 — #426's zoo Llama rope-path and BERT attention-gradient misses were the training reading
 
 At the init reading (#429's `module_conformance` default) they conform at the same seeds (Llama wq -2.11 vs -2, BERT

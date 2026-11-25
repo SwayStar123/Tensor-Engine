@@ -232,7 +232,7 @@ class Reshape(Gather, Primitive):
         # slot axes): each output slot holds entries of one input slot
         attrs, layout = op.attrs, op.inputs[0].physical_layout
         ordered = "order" in attrs and layout is not None and len(attrs["order"]) == len(layout)
-        return PositionMap(gathers=bool({"position_index", "physical_index"} & set(attrs)) or ordered, changes=True)
+        return PositionMap(gathers=bool({"position_index", "physical_index"} & set(attrs)) or ordered)
 
     def output_layout(self, op):
         x = op.inputs[0]

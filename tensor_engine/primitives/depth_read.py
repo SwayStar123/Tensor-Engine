@@ -50,7 +50,7 @@ from ..rulelang import (DX, G, INIT_COHERENT, NOTHING, ONE_, TRAINING, UPDATE, X
 from ..rulelang import semantics
 from . import linear
 from .base import (POSITION_WISE, Accumulation, Dependence, Primitive, Sums, backward_sum, gradient_formed,
-                   product_sum, weight_gradient, same_axes)
+                   product_sum, weight_gradient, same_axes, use_positions, declared_positions)
 from .depth_stack import EARLY_READS, DepthStack, _count_key, stack_depth, stack_start
 
 RANDOM_QUERY = Stated(
@@ -221,7 +221,7 @@ class DepthRead(Primitive):
             sums += (backward_sum("key radial gradient", features, d),)
         if op.param.trainable:
             sums += (backward_sum("query gradient", n, d),
-                     weight_gradient(op, d, self.gradient_positions(op, d.graph)))
+                     weight_gradient(op, d, use_positions(op, d.graph)))
         return sums
 
     def state_projection(self, op, i):
@@ -277,7 +277,7 @@ class DepthRead(Primitive):
         p = graph._param(query or name, stack.dims, zero_init=zero_init)
         inputs = (stack,) if partial is None else (stack, partial)
         return graph._op(DepthRead.kind, inputs, stack.dims, name, param=p,
-                         positions=graph.positions if positions is None else positions,
+                         **declared_positions(graph, stack, positions),
                          uses=graph._parameter_uses(stack, stack.dims, uses, name))
 
     def capture_law(self, op, laws, scales):

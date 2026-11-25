@@ -30,7 +30,7 @@ from ..rulelang import (DX, G, NOTHING, X, Acting, And, Cat, Expr, If, Let, OnTe
 from ..rulelang import semantics
 from . import linear
 from .base import (PARAM, Dependence, OwnGains, PositionMap, Primitive, Sums, backward_sum, gradient_formed,
-                   product_sum, rescaled, weight_gradient, weight_std, same_axes)
+                   product_sum, rescaled, weight_gradient, weight_std, same_axes, use_positions)
 
 TAP_INDEPENDENCE = Stated(
     "tap independence",
@@ -108,7 +108,7 @@ class ShortConv(Primitive):
         if gradient_formed(op, d, 0):
             sums += (backward_sum("window gradient", taps, d),)
         if op.param.trainable:
-            sums += (weight_gradient(op, d, self.gradient_positions(op, d.graph)),)
+            sums += (weight_gradient(op, d, use_positions(op, d.graph)),)
         return sums
 
     def local_along(self, op, dim, index):

@@ -571,13 +571,29 @@ class Route(Primitive):
         return Dependence(((0, 1),), averaged=op.attrs["top"], given_input=True)
 
     # ----- structural zeros: c sum w v; positive weights (normalised: never zero) ----------------------------------
+    # normalised weights s / sum(s) at a zero sum are 0 / 0, NaN when executed: no zero is claimed there
+    def divisor_nonzero(self, op, z, step=None):
+        """s / sum(s) of the selected scores (normalised): per position, known scores all of one sign (a known row's
+        values win), else scores certified positive (`entry_floor`); never unsigned or merely nonnegative ones."""
+        import torch
+        if not op.attrs["normalize"]:
+            return True
+        positive = not z[0] and entry_floor(op.inputs[0]) == POSITIVE
+        if step is None:
+            return positive
+        s = step.constants[0]
+        return torch.where(s.isnan().any(-1), positive, (s > 0).all(-1) | (s < 0).all(-1))
+
     def forward_zero(self, op, z, pz):
-        return z[1] or (not op.attrs["normalize"] and z[0])
+        return self.divisor_nonzero(op, z) and (z[1] or (not op.attrs["normalize"] and z[0]))
 
     def backward_zero(self, op, z, pz):
-        return [z[1], not op.attrs["normalize"] and z[0]], None
+        nonzero = self.divisor_nonzero(op, z)
+        return [nonzero and z[1], nonzero and not op.attrs["normalize"] and z[0]], None
 
     def changes(self, op, d, z0, z1, dp, pz0):
+        if not (self.divisor_nonzero(op, z0) and self.divisor_nonzero(op, z1)):
+            return True
         return (d[0] and not z1[1]) or d[1]                     # dw v1 + w0 dv
 
     def init_parity(self, op, xs, sweep):
@@ -597,11 +613,15 @@ class Route(Primitive):
         return OpBound(("rms", "rms"), (c * v, c * s), c * s * v)
 
     def constants(self, op, step):
+        import torch
         from .dependence import zero_unless
         scores, values = step.nonzero(0), step.nonzero(1)
         lead = scores.dim() - 1
-        terms = scores.reshape(*scores.shape, *[1] * (values.dim() - lead - 1)) & values
-        return zero_unless(terms.any(lead), step.out_shape)
+        rest = [1] * (values.dim() - lead - 1)
+        reached = (scores.reshape(*scores.shape, *rest) & values).any(lead)
+        nonzero = torch.as_tensor(self.divisor_nonzero(op, [False, False], step)).expand(scores.shape[:lead])
+        reached = reached | ~nonzero.reshape(*scores.shape[:lead], *rest)       # s / sum(s) at a zero sum: 0 / 0
+        return zero_unless(reached, step.out_shape)
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):

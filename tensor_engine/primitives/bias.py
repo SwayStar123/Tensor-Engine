@@ -18,7 +18,8 @@ from ..rulelang import COPIES, DX, G, ONE_, UPDATE, X, Else, Need, Var, broadcas
 from .base import (ALL, CARRIES, KEPT, KEYS, MASKED, PARAM, POSITION, POSITION_WISE, RELEASED, SHIFTS, SUBGAUSSIAN,
                    Dependence, Primitive, Sums, Tail, equal, heavier, mix, own_first, pairwise_contractions,
                    param_along, param_axes, passes, per_entry_support, released_zeros_stated, rescaled, same_axes,
-                   scaled_tail, sign_symmetric_draw, stored_std, suffix_axes, weight_gradient, weight_std)
+                   scaled_tail, sign_symmetric_draw, stored_std, suffix_axes, weight_gradient, weight_std,
+                   use_positions)
 from ..netsor import Identity, Outside
 from ..param_geometry import slice_bounds
 
@@ -114,7 +115,7 @@ class Bias(Primitive):
 
     def sum_rule(self, op, d):
         """The weight gradient over its uses (`weight_gradient`), P_eff the graph's positions."""
-        return (weight_gradient(op, d, self.gradient_positions(op, d.graph)),) if op.param.trainable else ()
+        return (weight_gradient(op, d, use_positions(op, d.graph)),) if op.param.trainable else ()
 
     def capture_law(self, op, laws, scales):
         return shifted(laws[0])
