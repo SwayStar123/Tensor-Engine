@@ -140,7 +140,15 @@ def test_the_full_tiers_expected_golden_failure_is_explained_and_not_reported(tm
     monkeypatch.setattr(shard_run, "collected_ids", lambda tier: [shard_run.EXPECTED])
     assert shard_run.main(["collect", "--sha", sha, "--tier", "full", "--shards", "1", "--store",
                            str(tmp_path / "store")]) == 0
-    assert "failures: 0" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "failures: 0" in out and "excluded from failures and base comparison: expected execution-golden failure" in out
+
+
+def test_the_environment_prepends_the_checkout_to_an_existing_pythonpath(monkeypatch, tmp_path):
+    monkeypatch.setenv("PYTHONPATH", "/elsewhere")
+    assert shard_run.environment("fast", tmp_path)["PYTHONPATH"] == f"{tmp_path}{os.pathsep}/elsewhere"
+    monkeypatch.delenv("PYTHONPATH")
+    assert shard_run.environment("fast", tmp_path)["PYTHONPATH"] == str(tmp_path)
 
 
 def test_an_incomplete_base_is_refused_never_classified(tmp_path, monkeypatch, capsys):
@@ -154,8 +162,8 @@ def test_an_incomplete_base_is_refused_never_classified(tmp_path, monkeypatch, c
     store_results(store, "skippedbase", 1, [fake_result("skippedbase", 1, 1, ids, ran=ids[:1])])
     with pytest.raises(SystemExit, match="1 collected ids did not run"):
         shard_run.main(collect_args(tmp_path, sha, 1, "--base", "skippedbase"))
-    shard_run.main(collect_args(tmp_path, sha, 1, "--base", "emptybase"))
-    assert "FAILED t.py::a [base not run]" in capsys.readouterr().out
+    with pytest.raises(SystemExit, match="no base results for emptybase"):
+        shard_run.main(collect_args(tmp_path, sha, 1, "--base", "emptybase"))
 
 
 def test_collect_refuses_a_checkout_at_another_sha(tmp_path):

@@ -88,8 +88,8 @@ def markers(tier):
 
 
 def environment(tier, cwd=ROOT):
-    """The run's env; PYTHONPATH makes ``cwd`` win over the editable install."""
-    return {**os.environ, "PYTHONHASHSEED": "0", "PYTHONPATH": str(cwd),
+    """The run's env; ``cwd`` leads PYTHONPATH, so it wins over the editable install."""
+    return {**os.environ, "PYTHONHASHSEED": "0", "PYTHONPATH": os.pathsep.join([str(cwd), *filter(None, [os.environ.get("PYTHONPATH")])]),
             **({"TE_REQUIRE_LEAN": "1"} if tier == "full" else {})}
 
 
@@ -286,7 +286,7 @@ def load_base(store, sha, tier):
     found = [(int(index), int(count), key) for key in store.keys(f"shard-runs/{sha}/{tier}/")
              if (match := re.search(r"/(\d+)-of-(\d+)\.json$", key)) for index, count in [match.groups()]]
     if not found:
-        return {}, set()
+        sys.exit(f"no base results for {sha}")
     counts = {count for _, count, _ in found}
     if len(counts) != 1 or {index for index, _, _ in found} != set(range(1, max(counts) + 1)):
         sys.exit(f"base {sha} has an incomplete or mixed set of shard results: {sorted(found)}")
@@ -333,6 +333,8 @@ def collect(args):
     print(f"train wall time (max elapsed): {max(elapsed, default=0):.0f}s; summed: {sum(elapsed):.0f}s")
     base_failures, base_ids = load_base(store, args.base, args.tier) if args.base else ({}, set())
     failures = failure_map(found.values())
+    if args.tier == "full":
+        print(f"excluded from failures and base comparison: expected execution-golden failure ({EXPECTED})")
     print(f"failures: {len(failures)}")
     for nodeid, message in failures.items():
         label = f" [{classify(nodeid, message, base_failures, base_ids)}]" if args.base else ""
