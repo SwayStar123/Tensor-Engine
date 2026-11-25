@@ -131,6 +131,6 @@ def test_each_dependency_selects_its_tests_and_nothing_else(changed, files, expe
 
 
 def test_the_selectors_and_the_session_select_everything(changed):
-    every = {f"tests/{name}" for name in FILES if name.startswith("tests/test_")}
+    every = {name for name in FILES if name.startswith("tests/test_")}
     assert changed({"tools/test_select.py": (ROOT / "tools/test_select.py").read_text() + "\n# x\n"}).keys() == every
     assert changed({"tests/conftest.py": textwrap.dedent(CONFTEST) + "\nX = 1\n"}).keys() == every

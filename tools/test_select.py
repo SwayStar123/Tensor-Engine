@@ -529,7 +529,8 @@ def main() -> None:
         return
     if args.map:
         selected = map_select(json.loads(Path(args.map).read_text()))
-        print("\n".join(f"{test}  {reason}" for test, reason in selected.items()))
+        for test, reason in selected.items():
+            print(f"{test}  {reason}")
         print(f"{len(selected)} of {len(Graph().tests())} test files")
         return
     if args.ref is None:
