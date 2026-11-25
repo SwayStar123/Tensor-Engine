@@ -4,6 +4,7 @@ its own parameter (`check`), and one step over the slices moving each by its tra
 from __future__ import annotations
 
 import copy
+import math
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from functools import partial
@@ -436,8 +437,8 @@ def below_maximum(d, found: list[Sliced], shifts: dict[str, dict[str, Scale]] | 
 
 def sliced(graph: Graph) -> list[Sliced]:
     """The parameters whose uses' outputs reach two or more feature slices carrying their rows, each with why it
-    cannot be split by them (`split`), if it cannot; several uses split as one where no two of their slices share a row
-    (nn.MultiheadAttention's packed in_proj)."""
+    cannot be split by them (`split`), if it cannot: its uses (one, or several as nn.MultiheadAttention's packed
+    in_proj) read only through the slices, which read each of its rows exactly once."""
     readers, kept = _readers(graph), _kept(graph)
     roots: dict[str, list[int]] = {}         # each parameter's uses, by index in the ops, most upstream first
     index = {id(op): i for i, op in enumerate(graph.ops)}
@@ -450,8 +451,9 @@ def sliced(graph: Graph) -> list[Sliced]:
             candidates[name] = at
     ways = {name: [path for i in at for path in (_paths(readers, kept, graph.ops[i].output) or ())]
             for name, at in candidates.items()}
+    trees = {name: {id(op) for path in paths for op in path[:-1]} for name, paths in ways.items()}
     # a parameter all of whose uses lie on another's paths to the slices (the bias after a projection) is split with it
-    on_path = {id(op) for paths in ways.values() for path in paths for op in path[:-1]}
+    on_path = set().union(*trees.values())
     found, pending = [], []
     for name, at in candidates.items():
         uses = [graph.ops[i] for i in at]
@@ -461,16 +463,19 @@ def sliced(graph: Graph) -> list[Sliced]:
             found.append(Sliced(name, tuple(at), "its output's features are not its rows"))
         elif any(_paths(readers, kept, op.output) is None for op in uses):
             found.append(Sliced(name, tuple(at), "a reader on the way to its slices mixes rows or reads another input"))
-        elif any(op.param is not None and not all(id(graph.ops[i]) in on_path for i in roots[op.param.name])
+        elif any(op.param is not None and not all(id(graph.ops[i]) in trees[name] for i in roots[op.param.name])
                  for path in ways[name] for op in path[:-1]):
-            found.append(Sliced(name, tuple(at), "a parameter on the way to its slices is also used elsewhere"))
+            # copied per slice, a parameter read also off these paths (elsewhere, another split's) would be untied
+            found.append(Sliced(name, tuple(at), "a parameter on the way to its slices is also used off them"))
         else:
             pending.append(Sliced(name, tuple(at)))
     if pending:
         read = init_provenance(graph).lineage
         for s in pending:
-            disjoint = _disjoint([read[path[-1].output.name].get(s.param) for path in ways[s.param]])
-            found.append(s if disjoint else replace(s, reason="its slices' rows are not known to be disjoint"))
+            # the parameters on its paths are indexed one to one by its rows (`_paths`): read as its rows are
+            reads = [read[path[-1].output.name].get(s.param) for path in ways[s.param]]
+            found.append(replace(s, reason=None if _disjoint(reads) and _covered(reads) else
+                                 "its slices do not read each of its rows exactly once"))
     return found
 
 
@@ -568,6 +573,16 @@ def _disjoint(lineages: list) -> bool:
         return False
     return not any(lineage.read_overlap(p, q) for i, a in enumerate(lineages) for b in lineages[i + 1:]
                    for p in a for q in b)
+
+
+def _covered(lineages: list) -> bool:
+    """Whether disjoint slices read every entry of the source: their read fractions (block times image) sum to one,
+    each read in a frame of its own entries (`lineage.Frame`: none gathered)."""
+    pieces = [p for pieces in lineages for p in pieces]
+    if any(p.frame.gathered for p in pieces):
+        return False
+    return sum((p.frame.block[1] - p.frame.block[0]) * math.prod(hi - lo for lo, hi in lineage.read_entries(p))
+               for p in pieces) == 1
 
 
 def _copy(g: Graph, op: Op, source: Tensor | None, reader: str) -> Op:

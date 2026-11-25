@@ -347,12 +347,16 @@ def test_a_packed_in_proj_is_split_as_the_fused_projection(optimizer):
     assert {s.name for s in fused.stated} <= {s.name for s in mha.stated}
 
 
-@pytest.mark.parametrize("optimizer", [ADAM, SGD, LION], ids=["adam", "sgd", "lion"])
-def test_a_fused_projections_rules_are_the_separate_ones_moved_along_the_value_gauge(optimizer):
+@pytest.mark.parametrize("optimizer, exact", [
+    (SGD, "exact"), (LION, "exact"), (ADAM, "per-entry eps"), (MUON, "row-coupled"), (SHAMPOO, "row-coupled")],
+    ids=["sgd", "lion", "adam", "muon", "shampoo"])
+def test_a_fused_projections_rules_are_the_separate_ones_moved_along_the_value_gauge(optimizer, exact):
     """The fused projection's one init is the separate q and k's (their scores bind it), so its value slice sits below
-    the separate v, and the output projection makes up the difference: the fused rules are the separate ones moved
-    along the separate graph's v / out gauge (`rescaling.gauges`, `rescaling.moved_rule`) by it, q and k unmoved, all
-    others equal, under an entrywise step; the one eps sits at its smallest slice's."""
+    the separate v and the output projection makes up the difference: the fused rules are the separate ones moved
+    along the separate graph's v / out gauge (`rescaling.gauges`, `rescaling.moved_rule`), q and k unmoved, all others
+    equal. Exactly under SGD and Lion; under Adam but for the one per-entry eps, its smallest slice's, which the v
+    slice's moved eps is not; under a row-coupled step (Muon, Shampoo) the whole-matrix eps reads the largest slice
+    and the one step moves each slice at its rule only under `parts.ROW_BLOCK_SPECTRA`."""
     _, separate = derived(lambda w: Packed(w, "separate"), optimizer)
     _, fused = derived(lambda w: Packed(w, "fused"), optimizer)
     a, b = parameterize(separate, optimizer), parameterize(fused, optimizer)
@@ -365,23 +369,30 @@ def test_a_fused_projections_rules_are_the_separate_ones_moved_along_the_value_g
         name: rescaling.moved_rule(a[name], unit * k, optimizer, separate.params[name]) for name, k in direction.items()}
     qkv = _coefficients(b["qkv.weight"])
     eps = [expected[f"{p}.weight"].pop("eps") for p in "qkv"]
-    assert qkv.pop("eps") == (None if eps[0] is None else mono_min(eps))
+    if exact == "exact":
+        assert qkv.pop("eps") == eps[2] is None
+    elif exact == "per-entry eps":
+        assert qkv.pop("eps") == mono_min(eps) != eps[2]
+    else:
+        assert qkv.pop("eps") == mono_max(eps) == eps[2]
     assert all(expected[f"{p}.weight"] == qkv for p in "qkv")
     assert {name: expected[name] for name in b if name != "qkv.weight"} == {
         name: _coefficients(rule) for name, rule in b.items() if name != "qkv.weight"}
+    assert (parts.ROW_BLOCK_SPECTRA in b["qkv.weight"].assumes) is (exact == "row-coupled")
 
 
-def _halved(other: str) -> list:
+def _halved(other: str) -> Graph:
     """W0's two row halves each read by the loss, with ``other``: a second use of W0 read whole ("whole"), unread
-    ("unread") or transposed as a head ("transposed"), or a bias on the halves' way that is also added elsewhere
-    ("bias elsewhere") or nowhere else ("bias")."""
+    ("unread") or transposed as a head ("transposed"); a bias on the halves' way that is also added elsewhere ("bias
+    elsewhere"), nowhere else ("bias") or also to a second projection cut into halves ("tied bias"); or the halves
+    shrunk to their first quarters, leaving gaps ("gapped")."""
     g = Graph()
     vocab, d, rows, half, out = (g.dim("vocab"), g.dim("d", width=1), g.dim("rows", width=1), g.dim("half", width=1),
                                  g.dim("out"))
     x = g.linear(g.input("tokens", vocab), d, "W_in")
-    full = g.linear(x, rows, "W0")
-    if other.startswith("bias"):
-        full = g.bias(full, "b0", param_name="b")
+    projections = [g.linear(x, rows, "W0")] + ([g.linear(x, rows, "W2")] if other == "tied bias" else [])
+    if other.startswith("bias") or other == "tied bias":
+        projections = [g.bias(full, f"b{k}", param_name="b") for k, full in enumerate(projections)]
     if other == "bias elsewhere":
         g.loss(g.linear(g.bias(g.linear(x, rows, "Z"), "b1", param_name="b"), out, "R_b"))
     elif other == "whole":
@@ -390,27 +401,41 @@ def _halved(other: str) -> list:
         g.linear(g.norm(x, "h"), rows, "W1", shared="W0")
     elif other == "transposed":
         g.loss(g.linear(g.linear(x, rows, "Z"), d, "W1", shared="W0", parameter_transpose=True))
-    for i in range(2):
-        cut = g.slice(full, (half,), f"s{i}", select={0: (Fraction(i, 2), Fraction(i + 1, 2))})
-        g.loss(g.linear(cut, out, f"R{i}"))
-    return sliced(g)
+    span = Fraction(1, 4 if other == "gapped" else 2)
+    for k, full in enumerate(projections):
+        for i in range(2):
+            cut = g.slice(full, (half,), f"s{k}{i}", select={0: (Fraction(i, 2), Fraction(i, 2) + span)})
+            g.loss(g.linear(cut, out, f"R{k}{i}"))
+    return g
 
 
 @pytest.mark.parametrize("other, reason", [
     ("whole", "a reader on the way to its slices mixes rows or reads another input"),
     ("unread", "a reader on the way to its slices mixes rows or reads another input"),
     ("transposed", "its output's features are not its rows"),
-    ("bias elsewhere", "a parameter on the way to its slices is also used elsewhere"), ("bias", None)])
+    ("bias elsewhere", "a parameter on the way to its slices is also used off them"), ("bias", None),
+    ("tied bias", "a parameter on the way to its slices is also used off them"),
+    ("gapped", "its slices do not read each of its rows exactly once")])
 def test_a_parameter_with_a_use_off_its_slices_is_not_split(other, reason):
-    """A second use read but not through its slices, or a bias on the slices' way read elsewhere too, keeps the
-    parameter whole; a bias whose every use is on the way is split with it, not on its own."""
-    found = {s.param: s.reason for s in _halved(other)}
+    """A second use read but not through its slices, a bias on the slices' way read elsewhere too or by another split's
+    slices (its copies would untie it), or rows no slice reads keep the parameter whole; a bias whose every use is on
+    the way is split with it, not on its own."""
+    found = {s.param: s.reason for s in sliced(_halved(other))}
     assert found["W0"] == reason
+    assert found.get("W2") == (reason if other == "tied bias" else None)
     assert ("b" in found) is (other == "bias elsewhere")
 
 
-@pytest.mark.parametrize("parts_per_use, reason", [(2, "its slices' rows are not known to be disjoint"), (4, None)],
-                         ids=["common-rows", "disjoint-rows"])
+def test_a_gapped_matrix_keeps_its_whole_matrix_step():
+    """Rows no slice reads are left in the one matrix: a row-coupled step over it (Muon) is read as moving each slice at
+    the rule, stated, not split into slices that drop the gap from its geometry."""
+    d = derive_for(_halved("gapped"), MUON)
+    assert any(s.name == "row-block step unchecked" and "W0" in s.statement for s in d.stated)
+    assert not d.issues
+
+
+@pytest.mark.parametrize("parts_per_use, reason", [
+    (2, "its slices do not read each of its rows exactly once"), (4, None)], ids=["common-rows", "disjoint-rows"])
 def test_several_uses_are_split_only_where_their_slices_rows_are_disjoint(parts_per_use, reason):
     """One matrix applied to two inputs, each output cut into ``parts_per_use`` row slices: reading two of them per use,
     the same two (halves) read every row twice, so it is not split; the first use's two quarters and the second's

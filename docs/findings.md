@@ -100,9 +100,10 @@ log](findings_log.md#2026-11-04--the-theory-fuzzer-finds-two-coefficient-bugs-an
 One exponent per fused parameter is maximal for every slice only where an exchange reconciles them (fused qkv with
 an output projection); otherwise a slice below its maximum is reported, and Muon / Shampoo over unequal slices are
 bracketed, not derived. A fused parameter's one Adam eps is its smallest slice reading, so a slice the exchange moves
-above it (fused qkv's v, above q / k) is damped less, relative to its gradient, than as its own tensor. The delta
-rule's v is a q↔v gauge point; its erasure is derived Θ(1); its memory is min(sequence, decay horizon, erasure
-horizon ~ dk); an erasing scan whose memory grows is refused (its change rules
+above it (fused qkv's v, above q / k) is damped less, relative to its gradient, than as its own tensor. Fused qkv's
+rules are the separate ones moved along the v / out gauge: exactly under SGD and Lion, under Adam but for that eps,
+under Muon / Shampoo only given `parts.ROW_BLOCK_SPECTRA`. The delta rule's v is a q↔v gauge point; its erasure is
+derived Θ(1); its memory is min(sequence, decay horizon, erasure horizon ~ dk); an erasing scan whose memory grows is refused (its change rules
 fail conformance). One-step changes along a sequence tied to width fall ~0.4 below the engine even at fixed memory, not
 by Adam's ε (open); at fixed sequence it does not reach the GDN / KDA width demo beyond KDA's decay chain, whose
 fixed-rank gate agrees with the limit once ε sits at its run's smallest gradient (`solve.size_eps`). Fixed-rank keys'
