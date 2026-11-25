@@ -38,8 +38,8 @@ from tensor_engine.frontend import trace
 from tensor_engine.onset import orders
 from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.graph import Count
-from tensor_engine.assumptions import (UNIFORM_IDS, GradientScale, bounded_input_range, positive_input_floor,
-                                       subgaussian_input)
+from tensor_engine.assumptions import (FIRST_STEP_ALIGNMENT, UNIFORM_IDS, GradientScale, bounded_input_range,
+                                       positive_input_floor, subgaussian_input)
 from tensor_engine.solve import evaluate, evaluate_resolved
 
 from tensor_engine.model_zoo.models import attention_block, deep_transformer, mlp
@@ -1731,15 +1731,14 @@ QUERY_UPDATE = lr_miss("pooled own reads: QUERY_UPDATE's representative block l=
                        "early blocks dominate the pooled mean square (≈ -0.56)")
 SIGN_OVER_POOL = ("pooled_bias own row: its sign step over B·T/r block instances dilutes coherence (B=1 +0.05, B=8 "
                   "-0.28, B=64 -0.45 vs 0)")
-UNALIGNED = "own row is undetermined (first-step alignment refuted)"
 # the diagnosed first-step misses of `test_primitive_case`, by run
 CASE_MISSES = {
     ("depth_push", "depth", "adam"): QUERY_UPDATE,
     ("depth_stack", "depth", "muon"): QUERY_UPDATE,
     ("grouped", "width", "adam"): lr_miss("W_block own row: its declared P_eff is read without its base count, so "
                                           "B·T=128 ≥ fans puts the sign gain in its diluted branch (conforms at "
-                                          f"B·T=2); W_o's {UNALIGNED}"),
-    ("pool", "compression", "adam"): lr_miss(f"{SIGN_OVER_POOL}; W_out's {UNALIGNED}"),
+                                          "B·T=2)"),
+    ("pool", "compression", "adam"): lr_miss(SIGN_OVER_POOL),
     ("pool", "compression", "muon"): lr_miss(SIGN_OVER_POOL),
 }
 
@@ -1852,11 +1851,14 @@ def _first_step_crossed(d, optimizer, axis: str, ratios) -> set:
 @pytest.mark.parametrize("kind,axis,opt", _case_ids(), ids=lambda v: str(v))
 def test_primitive_case(kind, axis, opt):
     """The run conforms: no check fails or is underpowered. The only rows without an exponent are the first
-    displacements and own changes whose first step crosses a crossover inside the ratios (`_first_step_crossed`)."""
+    displacements and own changes whose first step crosses a crossover inside the ratios (`_first_step_crossed`), and
+    the own rows whose first steps refute or do not read `FIRST_STEP_ALIGNMENT` (`validate.aligned_rows`)."""
     checks, d = _case_run(kind, axis, opt)
     case = _cases()[kind]
     crossed = _first_step_crossed(d, _optimizer(opt), axis, dict(case.kwargs).get("ratios", validate.DEFAULT_RATIOS))
-    assert {(c.quantity, c.name) for c in checks if c.undetermined is not None} == crossed
+    unaligned = {(c.quantity, c.name) for c in checks if c.quantity == "own" and FIRST_STEP_ALIGNMENT in c.stated
+                 and c.undetermined and f"`{FIRST_STEP_ALIGNMENT.name}`" in c.undetermined}
+    assert {(c.quantity, c.name) for c in checks if c.undetermined is not None} == crossed | unaligned
     assert gate([c for c in checks if c.undetermined is None], case.allowance) == ([], [])
 
 
