@@ -1,25 +1,30 @@
 """The dependency map: what each test file depends on, measured with every test file in its own fresh interpreter.
 
     python tools/dep_map.py record --out MAP.json.gz [-j N] [--part I/K]     # then: merge PART ... --out MAP
-    python tools/dep_map.py select MAP
+    python tools/dep_map.py select MAP [--workers N]
 
 `record` (clean tree; the map is keyed by HEAD; no narrowing arguments: the full suite at `--replicas full`) first
 collects every test file as a full run's worker does (`collection`) and flags the modules whose collection changes
 shared state (`fingerprint`). Then it runs each file as `pytest FILE -p no:xdist` in a child, with a worker's thread
-share, its own temp dir and `DISK_CACHE_ROOT`, importing the flagged modules in collection order around its own. The
-child records from its start, so everything that process does belongs to that file: the functions it ran (file and
-qualified name, `sys.monitoring`; a module's import runs its `<module>`), the modules it imported (names, for one added
-later), the repository files it opened (content digests), checked (`os.stat`) and listed (name digests), and the
-processes it started: a `lake` / `lean` one depends on `formal/`, a `tests.disk_cache` build on its entry's key sources
-(the cache's contract), a package's at its own import is the environment's, any other on everything. The map also holds
-each file's exit status; `map_select` reads it; a MAP named *.gz is compressed.
+share, its own temp dir and `DISK_CACHE_ROOT`, importing the flagged modules in collection order around its own (then
+the files that wrote a repository path, and those that saw one, again one at a time). The child records from its
+start, so everything that process does belongs to that file: the functions it ran (file and qualified name,
+`sys.monitoring`; a module's import runs its `<module>`), the module names it imported or tried to (`missed`: not
+loaded; for one added later), the repository paths it opened, stat'd or `os.access`ed (content digests; a directory's
+names), asked only whether and what they are (`probed`) or listed (name digests), and the processes it started: a
+`lake` / `lean` one depends on `formal/`, a `tests.disk_cache` build on its entry's key sources (the cache's contract),
+a package's at its own import is the environment's, any other on everything. The map also holds each file's exit
+status; `map_select` reads it; a MAP named *.gz is compressed. A map whose commit is not an ancestor of HEAD within
+`MAX_BEHIND` first-parent commits selects everything: a test failing at a map's commit is always selected, so a miss
+lasts until the next recording.
 
 Assumed: test files are order-independent at run time (a file's outcome in a full run equals its outcome alone after
 the flagged imports; e.g. a session fixture's value one file fills and another reads is not seen); a collection's side
 effects outside `fingerprint` (inside third-party objects, a module registering into `tests.cached`) do not reach other
-files; outside the repository, only what `environment` digests (interpreter, distributions, `lake`, PYTHONHASHSEED,
-TE_*) and files read by C code (not `open`) matter; an outcome does not depend on line numbers of code it does not read
-as text; the checkout is reached by its own path.
+files; outside the repository, only what `environment` digests (interpreter, platform, distributions, `lake`, the
+thread share, PYTHONHASHSEED, TE_*) matters; repository files read without an `open` audit event (C readers such as
+mmap or safetensors) are unchanged; an outcome does not depend on line numbers of code it does not read as text, nor
+on a path's times, owner or permissions but the executable bit; the checkout is reached by its own path.
 """
 import argparse
 import ast
@@ -31,6 +36,7 @@ import gzip
 import hashlib
 import importlib
 import importlib.metadata
+import importlib.util
 import json
 import os
 import platform
@@ -54,12 +60,16 @@ ROOT = Path(__file__).resolve().parents[1]
 if __name__ == "__main__":
     sys.path[0] = str(ROOT)     # this checkout, as `python -m pytest` from it sees it
 
+from tests.child_process import cores  # noqa: E402
 from tools import test_select  # noqa: E402
 
-# a change to these selects every test file: the map's recorder and reader, the pins and pytest's configuration
+# a change to these selects every test file: the map's recorder and reader, the pins, pytest's configuration, and the
+# suite's configuration with what it reaches only in a train (xdist, `--shard`, `--select-from-map`), not in a recording
 EVERYTHING = frozenset({  # test-select: paths compared, not run
     "tools/__init__.py", "tools/dep_map.py", "tools/test_select.py", "tests/requirements-corpus.txt", "pyproject.toml",
-    "pytest.ini", ".pytest.ini", "pytest.toml", ".pytest.toml", "tox.ini", "setup.cfg"})
+    "pytest.ini", ".pytest.ini", "pytest.toml", ".pytest.toml", "tox.ini", "setup.cfg", "tests/conftest.py",
+    "tests/prebuild.py", "tests/prebuild_watchdog.py", "tests/child_process.py", "tests/disk_cache.py"})
+MAX_BEHIND = 20     # first-parent commits from a map's commit to HEAD beyond which `map_select` selects everything
 MACHINERY = tuple(str(Path(module.__file__).parent) + os.sep for module in (pytest, pluggy, _pytest))
 OWN = "tools/dep_map.py"
 TEST_FILE = re.compile(r"tests/test_\w+\.py")
@@ -73,27 +83,39 @@ ATOMS = frozenset({int, float, complex, str, bytes, bool, type(None), Fraction})
 # boundary clears each; clearing one only makes it recompute)
 REGISTRIES = frozenset({("tests/cached.py", "_caches")})
 WRITE_FLAGS = os.O_WRONLY | os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_TRUNC
+# the standard library's callers of `os.stat` that answer only whether and what a path is (`probed`)
+KIND_QUERIES = frozenset({"exists", "lexists", "_lexists", "isfile", "isdir", "islink", "ismount", "isjunction",
+                          "is_file", "is_dir", "is_symlink", "is_mount", "is_junction", "realpath"})
 
 
-def environment() -> str:
+def threads(workers: int) -> str | None:
+    """OMP_NUM_THREADS in a run with ``workers`` xdist workers (0: serial), as conftest sets it: the user's, else a
+    worker's share of the cores."""
+    return os.environ.get("OMP_NUM_THREADS") or (str(max(1, cores() // workers)) if workers else None)
+
+
+def environment(workers: int) -> str:
     """The digest of what a map cannot see: the interpreter and platform, the distributions installed outside the
-    repository, whether `lake` is on PATH, and the variables steering the suite (PYTHONHASHSEED, TE_*)."""
+    repository, whether `lake` is on PATH, the `threads` of a run with ``workers``, and the variables steering the
+    suite (PYTHONHASHSEED, TE_*)."""
     paths = [path for path in sys.path if path and not Path(path).resolve().is_relative_to(ROOT)]
     distributions = sorted({f"{d.metadata['Name']}=={d.version}" for d in importlib.metadata.distributions(path=paths)})
     variables = sorted((k, v) for k, v in os.environ.items() if k == "PYTHONHASHSEED" or k.startswith("TE_"))
-    facts = [sys.version, sys.platform, platform.machine(), shutil.which("lake") is not None, distributions, variables]
+    facts = [sys.version, sys.platform, platform.machine(), platform.processor(), shutil.which("lake") is not None,
+             threads(workers), distributions, variables]
     return hashlib.sha256(json.dumps(facts).encode()).hexdigest()
 
 
 def digest(path: Path, kind: str) -> str:
-    """What a test saw of a path: a file's bytes ("opened"), its kind ("probed"), a directory's names ("listed")."""
+    """What a test saw of a path: a file's bytes and executable bit ("opened"), its kind ("probed"), a directory's
+    names ("listed"; "opened" too: a directory's stat follows them)."""
     if not path.exists():
         return "absent"
     if kind == "probed":
         return "dir" if path.is_dir() else "file"
     if path.is_dir():
         return hashlib.sha256("\0".join(sorted(os.listdir(path))).encode()).hexdigest()  # test-select: names hashed
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    return hashlib.sha256(path.read_bytes() + b"x" * os.access(path, os.X_OK)).hexdigest()
 
 
 def read_map(path) -> dict:
@@ -138,8 +160,9 @@ class Recorder:
         bootstrap = sys.modules["importlib._bootstrap"]
         self.patch(builtins, "__import__", self.import_statements)
         self.patch(bootstrap, "_gcd_import", self.importlib_imports)
-        self.patch(os, "stat", self.probing)
-        self.patch(os, "lstat", self.probing)
+        self.patch(importlib.util, "find_spec", self.finding)
+        for name in ("stat", "lstat", "access"):
+            self.patch(os, name, self.probing)
         import multiprocessing.util
         self.patch(multiprocessing.util, "spawnv_passfds", self.spawning)
 
@@ -166,34 +189,59 @@ class Recorder:
         return None if thrown else sys.monitoring.DISABLE      # a throw cannot be disabled
 
     def touched(self, name, fromlist=()):
+        """After an import or `find_spec` of ``name``, also one that raised: a repository module of such a name, added
+        later, would be found; one under a name that is not loaded (`missed`), too."""
         top = name.partition(".")[0]
         names = [name, *(f"{name}.{item}" for item in fromlist or ())] if top in self.tops else [top]
-        self.found["imports"].update(names)    # a repository module of such a name, added later, would be imported
+        self.found["imports"].update(names)
+        self.found["missed"].update(name for name in names if name not in sys.modules)
 
     def import_statements(self, original):
         resolve = sys.modules["importlib._bootstrap"]._resolve_name
 
         def wrapper(name, globals=None, locals=None, fromlist=(), level=0):
-            module = original(name, globals, locals, fromlist, level)
-            self.touched(resolve(name, (globals or {}).get("__package__") or "", level) if level else name, fromlist)
-            return module
+            try:
+                return original(name, globals, locals, fromlist, level)
+            finally:
+                self.touched(resolve(name, (globals or {}).get("__package__") or "", level) if level else name,
+                             fromlist)
         return wrapper
 
     def importlib_imports(self, original):
         resolve = sys.modules["importlib._bootstrap"]._resolve_name
 
         def wrapper(name, package=None, level=0):
-            module = original(name, package, level)
-            self.touched(resolve(name, package, level) if level else name)
-            return module
+            try:
+                return original(name, package, level)
+            finally:
+                self.touched(resolve(name, package, level) if level else name)
         return wrapper
+
+    def finding(self, original):
+        def find_spec(name, package=None):
+            try:
+                return original(name, package)
+            finally:
+                if not name.startswith(".") or package:
+                    self.touched(importlib.util.resolve_name(name, package))
+        return find_spec
 
     def probing(self, original):
         def stat(path, *args, **kwargs):
             if self.recording and (file := self.path(path)) is not None and not self.machinery():
-                self.found["probed"].add(file)
+                self.found["probed" if self.kind_query() else "opened"].add(file)
             return original(path, *args, **kwargs)
         return stat
+
+    @staticmethod
+    def kind_query() -> bool:
+        """Whether a standard library function answering only a path's kind (`KIND_QUERIES`) made the stat."""
+        frame = sys._getframe(2)
+        while frame is not None and frame.f_code.co_filename.startswith(("<frozen ", STANDARD)):
+            if frame.f_code.co_name in KIND_QUERIES:
+                return True
+            frame = frame.f_back
+        return False
 
     def spawning(self, original):
         def spawn(*args, **kwargs):
@@ -213,7 +261,8 @@ class Recorder:
             file = self.file(frame.f_code.co_filename)
             if file is not None and frame.f_code.co_filename != __file__:
                 return False
-            if file is None and frame.f_code.co_name == "<module>":
+            name = frame.f_code.co_filename     # a real file's: not `exec`'d code
+            if file is None and frame.f_code.co_name == "<module>" and os.path.isabs(name) and os.path.isfile(name):
                 return True
             frame = frame.f_back
         return False
@@ -302,9 +351,8 @@ class Recorder:
     def part(self, status: int) -> dict:
         sys.monitoring.set_events(self.tool, 0)
         self.recording = False
-        found = {kind: sorted(values) for kind, values in self.found.items() if kind in ("functions", "imports",
-                                                                                          "written", "trees",
-                                                                                          "everything")}
+        found = {kind: sorted(values) for kind, values in self.found.items()
+                 if kind in ("functions", "imports", "missed", "written", "trees", "everything")}
         for kind in ("opened", "probed", "listed"):
             found[kind] = {file: digest(ROOT / file, kind) for file in sorted(self.found[kind])}
         return {"status": status, **found}
@@ -385,8 +433,10 @@ class Change:
             for path, seen in record.get(kind, {}).items():
                 if self.digest(path, kind) != seen:
                     return f"{verb} {path or '.'}"
+        missed = set(record.get("missed", ()))
         for name in record.get("imports", ()):
-            if any(name == module or name.startswith(module + ".") for module in self.added):
+            if any(name == module or name.startswith(module + ".") or (name in missed and module.startswith(name + "."))
+                   for module in self.added):
                 return f"imports {name}, now a repository module"
         for entry in record.get("functions", ()):
             file, _, name = entry.partition(":")
@@ -397,12 +447,14 @@ class Change:
         return None
 
 
-def map_select(dep_map: dict, root: Path = ROOT, sample: bool = False) -> dict[str, str]:
-    """The test files to run on the working tree, each with its reason, by a dependency map measured at its commit:
-    a file that is new, changed or did not pass at the commit; every file when the environment, an `EVERYTHING` input,
-    the conftest / package files on the test files' path, or the collection's import side effects (rerun on the working
-    tree) changed; else a file whose record `Change.hit` meets. Refuses a part or a sample map, or one missing a test
-    file of its commit, unless ``sample`` (a mutation check), whose missing files are selected."""
+def map_select(dep_map: dict, workers: int, root: Path = ROOT, sample: bool = False) -> dict[str, str]:
+    """The test files a run with ``workers`` xdist workers runs on the working tree, each with its reason, by a
+    dependency map measured at its commit: a file that is new, changed or did not pass at the commit; every file when
+    the map's commit is not an ancestor of HEAD within `MAX_BEHIND` first-parent commits, or the environment, an
+    `EVERYTHING` file, the set of conftest / package files on the test files' path, or the collection's import side
+    effects (rerun on the working tree) changed; else a file whose record `Change.hit` meets. Refuses a part or a
+    sample map, or one missing a test file of its commit, unless ``sample`` (a mutation check), whose missing files are
+    selected."""
     commit, files = dep_map["commit"], dep_map["files"]
     measured = {path for path in git(root, "ls-tree", "--name-only", commit, "tests/").split()
                 if TEST_FILE.fullmatch(path)}
@@ -410,7 +462,10 @@ def map_select(dep_map: dict, root: Path = ROOT, sample: bool = False) -> dict[s
         raise ValueError(f"not a whole map (part {dep_map.get('part')}, sample {dep_map.get('sample', False)}, "
                          f"{len(measured - files.keys())} test files of its commit missing)")
     tests = test_files(root)
-    if dep_map["environment"] != environment():
+    if subprocess.run(["git", "merge-base", "--is-ancestor", commit, "HEAD"], cwd=root).returncode or int(
+            git(root, "rev-list", "--first-parent", "--count", f"{commit}..HEAD")) > MAX_BEHIND:
+        return dict.fromkeys(tests, f"the map's commit is not among HEAD's last {MAX_BEHIND} first-parent commits")
+    if dep_map["environment"] != environment(workers):
         return dict.fromkeys(tests, "the environment differs from the map's")
     change = Change(commit, root)
     on_path = {parent for test in tests for parent in PurePosixPath(test).parents}     # pytest looks for these there
@@ -576,6 +631,16 @@ def child(out: str, file: str, basetemp: str):
     Path(out).write_text(json.dumps(recorder.part(int(status))))
 
 
+def written_or_seen(records: dict) -> list[str]:
+    """The files that wrote a repository path, and those that saw one or listed or stat'd a directory above one (a
+    concurrent writer may have changed what they saw)."""
+    written = {path for record in records.values() for path in record.get("written", ())}
+    above = {str(parent) if parent.parts else "" for path in written for parent in PurePosixPath(path).parents}
+    return sorted(file for file, record in records.items() if record.get("written")
+                  or any(path in written for kind in ("opened", "probed", "listed") for path in record.get(kind, {}))
+                  or any(path in above for kind in ("opened", "listed") for path in record.get(kind, {})))
+
+
 def weighted_parts(files: list[str], count: int) -> list[list[str]]:
     """``files`` in ``count`` parts of about equal `tests/file_times.json` seconds (longest first, to the lightest)."""
     table = ROOT / "tests/file_times.json"
@@ -597,13 +662,13 @@ def record(out: str, jobs: int, workers: int, part: str | None, files: list[str]
         files = weighted_parts(test_files(), count)[index - 1]
     sample = files is not None and part is None
     files = files or test_files()
-    threads = str(max(1, len(os.sched_getaffinity(0)) // workers))     # a full run's worker's share
-    env = {**os.environ, "OMP_NUM_THREADS": threads}
+    share = threads(workers)
+    env = {**os.environ, **({"OMP_NUM_THREADS": share} if share else {})}
     found = collection_pass(ROOT, env)
     with tempfile.TemporaryDirectory(prefix="dep-map-") as scratch:
         def run(file):
-            work = Path(scratch, file.replace("/", "_"))
-            (work / "cache").mkdir(parents=True)
+            work = Path(tempfile.mkdtemp(prefix=file.replace("/", "_"), dir=scratch))
+            (work / "cache").mkdir()
             out_part = work / "part.json"
             command = [  # test-select: this script
                 sys.executable, __file__, "child", str(out_part), file, str(work / "tmp")]
@@ -615,25 +680,24 @@ def record(out: str, jobs: int, workers: int, part: str | None, files: list[str]
             return file, json.loads(out_part.read_text())
         with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
             recorded = dict(pool.map(run, files))
-    head = {"commit": git(ROOT, "rev-parse", "HEAD").strip(), "environment": environment(), "threads": threads,
-            "collection": found, "files": recorded}
+        again = written_or_seen(recorded)
+        recorded |= dict(map(run, again))
+    head = {"commit": git(ROOT, "rev-parse", "HEAD").strip(), "environment": environment(workers), "collection": found,
+            "files": recorded}
     write_map(out, head | ({"part": part} if part else {}) | ({"sample": True} if sample else {}))
     failing = sorted(file for file, found_ in recorded.items() if found_["status"])
-    writers = sorted(file for file, found_ in recorded.items() if found_.get("written"))
     print(f"collection pass {found['seconds']} s, import side effects: {found['flagged']}")
-    print(f"recorded {len(recorded)} test files; not passing (always selected): {failing}")
-    print(f"writing repository paths (a concurrent file may read them): {writers}")
+    print(f"recorded {len(recorded)} test files; not passing (always selected): {failing}; again alone: {again}")
 
 
 def merge(maps: list[dict], root: Path = ROOT) -> dict:
     """The parts `record --part I/K` wrote, at one commit, into the whole map; refuses missing or mixed parts."""
-    heads = {(m["commit"], m["environment"], m["threads"], json.dumps(m["collection"]["flagged"], sort_keys=True))
-             for m in maps}
+    heads = {(m["commit"], m["environment"], json.dumps(m["collection"]["flagged"], sort_keys=True)) for m in maps}
     if len(heads) != 1:
-        raise ValueError("the parts differ in commit, environment, threads or the collection's import side effects")
+        raise ValueError("the parts differ in commit, environment or the collection's import side effects")
     if sorted(m.get("part", "") for m in maps) != sorted(f"{i}/{len(maps)}" for i in range(1, len(maps) + 1)):
         raise ValueError(f"not the parts 1/K ... K/K of one recording: {[m.get('part') for m in maps]}")
-    merged = {key: maps[0][key] for key in ("commit", "environment", "threads", "collection")}
+    merged = {key: maps[0][key] for key in ("commit", "environment", "collection")}
     merged["files"] = {file: found for m in maps for file, found in sorted(m["files"].items())}
     return merged
 
@@ -649,6 +713,7 @@ def main():
     recording.add_argument("--files", nargs="+", help="a sample of test files (mutation checks only)")
     selecting = commands.add_parser("select", help="the test files a change since the map's commit reaches")
     selecting.add_argument("map")
+    selecting.add_argument("--workers", type=int, default=4, help="the run's xdist workers (0: serial)")
     merging = commands.add_parser("merge", help="the whole map from the parts of one recording")
     merging.add_argument("parts", nargs="+")
     merging.add_argument("--out", required=True)
@@ -660,7 +725,7 @@ def main():
     if options.command == "record":
         record(options.out, options.j, options.workers, options.part, options.files)
     elif options.command == "select":
-        selected = map_select(read_map(options.map))
+        selected = map_select(read_map(options.map), options.workers)
         for test, reason in selected.items():
             print(f"{test}  {reason}")
         print(f"{len(selected)} of {len(test_files())} test files")

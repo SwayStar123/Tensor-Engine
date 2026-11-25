@@ -1,6 +1,8 @@
-"""`tools/dep_map.py` on a small repository: the recording driver (each test file in its own process), and the map rule
-on each way a test file can depend on a change; `--select-from-map` collects every file and deselects."""
+"""`tools/dep_map.py` on a small repository: the recording driver (each test file in its own process), the map rule on
+each way a test file can depend on a change, and the mutation check; `--select-from-map` collects every file and
+deselects, also under xdist."""
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -10,7 +12,7 @@ from pathlib import Path
 import pytest
 
 import tests.conftest
-from tools.dep_map import ROOT, map_select, merge, read_map
+from tools.dep_map import MAX_BEHIND, ROOT, map_select, merge, read_map, written_or_seen
 
 CONFTEST = '''
     import pytest
@@ -53,6 +55,7 @@ FILES = {
                    "    return _C[KEY]\n",
     "pkg/gate.py": "def skip_y():\n    return True\n",
     "data/table.txt": "1\n",
+    "data/sized.txt": "1\n",
     "tests/conftest.py": CONFTEST,
     "tests/test_reads.py": "def test_reads():\n    assert open('data/table.txt').read()\n",
     "tests/test_ignored.py": "def test_ignored():\n    assert open('ignored/input.txt').read()\n",
@@ -93,7 +96,16 @@ FILES = {
     "tests/test_flag_b.py": "from pkg.chk import check\n\n\ndef test_b():\n    assert check()\n",
     "tests/test_flag_z.py": "from pkg import cfg\ncfg.FLAG = True\n\n\ndef test_z():\n    pass\n",
     "tests/test_plain.py": "def test_plain():\n    assert True\n",
+    "tests/test_probe.py": "try:\n    import pkg.optional\nexcept ImportError:\n    pass\n\n\n"
+                           "def test_probe():\n    pass\n",
+    "tests/test_findspec.py": "import importlib.util\n\n\ndef test_findspec():\n"
+                              "    assert importlib.util.find_spec('pkg.maybe') is None\n",
+    "tests/test_stat.py": "import os\n\n\ndef test_stat():\n"
+                          "    assert os.stat('data/sized.txt').st_size == 2\n"
+                          "    assert os.access('data/sized.txt', os.R_OK)\n",
+    "tests/test_exists.py": "import os\n\n\ndef test_exists():\n    assert os.path.exists('data/table.txt')\n",
 }
+COPIED = ("tools/dep_map.py", "tools/test_select.py", "tools/dep_map_mutation.py", "tests/child_process.py")
 TESTS = sorted(name for name in FILES if name.startswith("tests/test_"))
 ALWAYS = {"tests/test_spawn.py", "tests/test_failing.py"}    # an unrecorded process; a failure at the map's commit
 
@@ -110,7 +122,7 @@ def repository(tmp_path_factory):
     for rel, text in {**FILES, "ignored/input.txt": "1\n"}.items():
         (root / rel).parent.mkdir(parents=True, exist_ok=True)
         (root / rel).write_text(textwrap.dedent(text))
-    for rel in ("tools/dep_map.py", "tools/test_select.py"):
+    for rel in COPIED:
         shutil.copy(ROOT / rel, root / rel)
     git(root, "init", "-q")
     git(root, "add", ".")
@@ -132,6 +144,7 @@ def changed(repository):
     """Apply ``{path: text}`` to the working tree, return the selection; the tree is reset afterwards."""
     def change(files):
         for rel, text in files.items():
+            Path(repository, rel).parent.mkdir(parents=True, exist_ok=True)
             Path(repository, rel).write_text(text)
         return selected(repository)
     yield change
@@ -169,10 +182,15 @@ def test_the_driver_maps_every_file_with_its_status_and_no_change_selects_none(r
     ({"pkg/h.py": "def helper():\n    return False\n"}, {"tests/test_flag_b.py"}),
     ({"pkg/h2.py": "def helper():\n    return False\n"}, {"tests/test_nest_b.py"}),
     ({"pkg/h3.py": "def helper():\n    return False\n"}, {"tests/test_lazy_b.py"}),
-], ids=["read-file", "ignored-input", "listed-directory", "cache-and-weak-cache-in-each-file", "linecache-source",
-        "session-fixture-and-getfixturevalue", "conftest-hook", "fixture-value", "module-level", "function-not-run",
-        "comment-only", "own-change", "new-test", "new-module", "another-files-import-side-effect",
-        "nested-side-effect", "lazy-package-monkeypatched"])
+    ({"data/sized.txt": "ab"}, {"tests/test_stat.py"}),
+    ({"pkg/optional.py": "X = 1\n"}, {"tests/test_probe.py"}),
+    ({"pkg/optional/sub.py": "X = 1\n"}, {"tests/test_probe.py"}),
+    ({"pkg/maybe.py": ""}, {"tests/test_findspec.py"}),
+], ids=["read-and-probed-file", "ignored-input", "listed-directory", "cache-and-weak-cache-in-each-file",
+        "linecache-source", "session-fixture-and-getfixturevalue", "conftest-hook", "fixture-value", "module-level",
+        "function-not-run", "comment-only", "own-change", "new-test", "new-module", "another-files-import-side-effect",
+        "nested-side-effect", "lazy-package-monkeypatched", "stat-same-size", "module-at-a-failed-import",
+        "namespace-under-a-failed-import", "module-at-a-missed-find-spec"])
 def test_each_dependency_selects_its_files_and_nothing_else(changed, files, expected):
     found = changed(files)
     assert found.keys() == expected | ALWAYS, found
@@ -180,11 +198,13 @@ def test_each_dependency_selects_its_files_and_nothing_else(changed, files, expe
 
 @pytest.mark.parametrize("files", [
     {"tools/test_select.py": (ROOT / "tools/test_select.py").read_text() + "\n# x\n"},
-    {"tests/conftest.py": textwrap.dedent(CONFTEST) + "\nX = 1\n"},
+    {"tests/conftest.py": textwrap.dedent(CONFTEST).replace('reason="gate"', 'reason="other"')},
+    {"tests/child_process.py": (ROOT / "tests/child_process.py").read_text() + "\n# x\n"},
     {"conftest.py": "import pytest\n"},
     {"__init__.py": ""},
     {"pkg/side.py": "from pkg import cfg\ncfg.OTHER = 1\nX = 1\n"},
-], ids=["selector", "conftest", "new-root-conftest", "new-root-package", "new-import-side-effect"])
+], ids=["selector", "conftest-hook-body", "train-only-helper", "new-root-conftest", "new-root-package",
+        "new-import-side-effect"])
 def test_these_changes_select_everything(changed, files):
     assert changed(files).keys() == {*TESTS}
 
@@ -207,7 +227,7 @@ def test_the_collection_pass_flags_a_module_whose_import_changes_shared_state(tm
     for rel, text in files.items():
         (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / rel).write_text(text)
-    for rel in ("tools/dep_map.py", "tools/test_select.py"):
+    for rel in COPIED:
         shutil.copy(ROOT / rel, tmp_path / rel)
     subprocess.run([sys.executable, "tools/dep_map.py", "collection", "out.json"], cwd=tmp_path, check=True)
     assert json.loads((tmp_path / "out.json").read_text())["flagged"] == {
@@ -218,11 +238,29 @@ def test_the_collection_pass_flags_a_module_whose_import_changes_shared_state(tm
 
 def test_another_environment_selects_everything_and_an_incomplete_map_is_refused(repository):
     found = read_map(repository.parent / "map.json.gz")
-    assert map_select({**found, "environment": "other"}, repository).keys() == {*TESTS}
+    assert map_select({**found, "environment": "other"}, 4, repository).keys() == {*TESTS}
+    assert map_select(found, 2, repository).keys() == {*TESTS}      # another thread share
     for partial in ({**found, "files": {k: v for k, v in found["files"].items() if k != "tests/test_plain.py"}},
                     {**found, "part": "1/2"}, {**found, "sample": True}):
         with pytest.raises(ValueError, match="not a whole map"):
-            map_select(partial, repository)
+            map_select(partial, 4, repository)
+
+
+def test_a_map_off_head_or_too_far_behind_selects_everything(repository):
+    found = read_map(repository.parent / "map.json.gz")
+    foreign = git(repository, "commit-tree", "HEAD^{tree}", "-m", "not an ancestor").strip()
+    assert map_select({**found, "commit": foreign}, 4, repository).keys() == {*TESTS}
+    branch = git(repository, "rev-parse", "--abbrev-ref", "HEAD").strip()
+    git(repository, "checkout", "-qb", "later")
+    try:
+        for _ in range(MAX_BEHIND):
+            git(repository, "commit", "-q", "--allow-empty", "-m", "later")
+        assert map_select(found, 4, repository).keys() == ALWAYS
+        git(repository, "commit", "-q", "--allow-empty", "-m", "one too many")
+        assert map_select(found, 4, repository).keys() == {*TESTS}
+    finally:
+        git(repository, "checkout", "-q", branch)
+        git(repository, "branch", "-qD", "later")
 
 
 def test_parts_merge_into_the_whole_map_and_a_missing_part_is_refused(repository):
@@ -234,17 +272,42 @@ def test_parts_merge_into_the_whole_map_and_a_missing_part_is_refused(repository
     parts = [record("1/2"), record("2/2")]
     whole = merge(parts, repository)
     assert sorted(whole["files"]) == TESTS and "part" not in whole
-    assert map_select(whole, repository).keys() == ALWAYS
+    assert map_select(whole, 4, repository).keys() == ALWAYS
     with pytest.raises(ValueError, match="not the parts"):
         merge(parts[:1], repository)
 
 
-def test_select_from_map_collects_every_file_and_deselects_the_unselected(monkeypatch, tmp_path):
-    """Both files are collected (imported); only the selected one's items run."""
+def test_the_writers_and_what_saw_their_paths_are_recorded_again_alone():
+    """A probe of a directory above a written path sees no write; its listing or stat does."""
+    records = {"tests/test_w.py": {"written": ["out/x.txt"]}, "tests/test_list.py": {"listed": {"out": "h"}},
+               "tests/test_probe.py": {"probed": {"out": "dir", "": "dir"}},
+               "tests/test_read.py": {"opened": {"out/x.txt": "h"}}, "tests/test_other.py": {"opened": {"data/y": "h"}}}
+    assert written_or_seen(records) == ["tests/test_list.py", "tests/test_read.py", "tests/test_w.py"]
+
+
+def test_the_mutation_check_misses_nothing_and_each_kind_of_mutant_fails_a_test(repository):
+    tests_ = ["tests/test_cached_a.py", "tests/test_probe.py", "tests/test_findspec.py", "tests/test_stat.py"]
+    command = [sys.executable, "tools/dep_map_mutation.py", "--map", str(repository.parent / "map.json.gz"),
+               "--files", "pkg/helper.py", "--functions", "1", "--missed", "9", "--data", "9", "--tests", *tests_,
+               "--", "-p", "no:xdist"]
+    done = subprocess.run(command, cwd=repository, capture_output=True, text=True)
+    assert done.returncode == 0 and "missed failures: 0" in done.stdout, done.stdout + done.stderr
+    failing = {label: int(count) for label, count in re.findall(r"^(.*): (\d+) failing, ", done.stdout, re.MULTILINE)}
+    for label in ("pkg/helper.py <module>", "pkg/helper.py helper@2", "added pkg/optional.py", "added pkg/maybe.py",
+                  "appended to data/sized.txt"):
+        assert failing.get(label, 0) > 0, done.stdout
+    assert not git(repository, "status", "--porcelain")
+
+
+@pytest.mark.parametrize("workers", [0, 2])
+def test_select_from_map_collects_every_file_and_deselects_the_unselected(monkeypatch, tmp_path, workers):
+    """Both files are collected (imported); only the selected one's items run, serially and on xdist workers."""
     chosen, other = "tests/test_require_lean.py", "tests/test_markers.py"
     path = tmp_path / "map.json"
     path.write_text(json.dumps({}))
-    monkeypatch.setattr(tests.conftest.dep_map, "map_select", lambda found, root: {chosen: "stub"})
+    given = []
+    monkeypatch.setattr(tests.conftest.dep_map, "map_select",
+                        lambda found, workers_, root: given.append(workers_) or {chosen: "stub"})
     monkeypatch.delenv("PYTEST_ADDOPTS", raising=False)
 
     class Seen:
@@ -256,9 +319,12 @@ def test_select_from_map_collects_every_file_and_deselects_the_unselected(monkey
         def pytest_deselected(self, items):
             self.deselected.update(item.nodeid.split("::", 1)[0] for item in items)
     seen = Seen()
-    code = pytest.main(["-q", "-p", "no:cacheprovider", "-p", "no:xdist", "--select-from-map", str(path), chosen,
-                        other], plugins=[seen])
-    assert (code, seen.ran, seen.deselected) == (pytest.ExitCode.OK, {chosen}, {other})
+    distribution = ["-n", str(workers), "--dist", "loadfile"] if workers else ["-p", "no:xdist"]
+    code = pytest.main(["-q", "-p", "no:cacheprovider", *distribution, f"--basetemp={tmp_path / 'run'}",
+                        "--select-from-map", str(path), chosen, other], plugins=[seen])
+    assert (code, seen.ran, given) == (pytest.ExitCode.OK, {chosen}, [workers])
+    if not workers:     # (xdist does not relay a worker's deselection)
+        assert seen.deselected == {other}
     narrowed = ["-q", "-p", "no:cacheprovider", "-p", "no:xdist", "--select-from-map", str(path),
                 "--replicas", "reduced", chosen]
     assert pytest.main(narrowed) == pytest.ExitCode.USAGE_ERROR

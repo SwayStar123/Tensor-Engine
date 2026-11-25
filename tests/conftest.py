@@ -608,7 +608,7 @@ def map_selection(path, config):
     if config.getoption("replicas") != "full":
         raise pytest.UsageError("--select-from-map: the map is recorded with --replicas full")
     try:
-        return list(dep_map.map_select(dep_map.read_map(path), ROOT))
+        return list(dep_map.map_select(dep_map.read_map(path), len(config.getoption("tx", None) or ()), ROOT))
     except (subprocess.CalledProcessError, ValueError) as error:
         raise pytest.UsageError(f"--select-from-map: {getattr(error, 'stderr', None) or error}") from None
 
