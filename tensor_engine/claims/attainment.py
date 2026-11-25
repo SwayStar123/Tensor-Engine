@@ -539,15 +539,13 @@ class Symbolic:
                 elif direction == "delta":
                     out = [("", t) for t in rules.delta(op, operand_xs, dxs, params, ctx)]
                     out += [(f"emit {c}: ", t) for c, t in ctx.emitted]
-                elif direction == "backward" and copy:
-                    out = [(f"in{name}: ", t) for name, t in zip(names, self._copy(op, xs, g, params, a), strict=True)
-                           for t in t]
                 elif direction == "backward":
-                    grads = rules.backward(op, xs, g, params, sym("factor"), a)
+                    grads = (self._copy(op, xs, g, params, a) if copy else
+                             rules.backward(op, xs, g, params, sym("factor"), a))
                     # a rule lists the leading inputs' gradients; the inputs past them must get none
                     if len(grads) > len(names) or not all(backward_cuts(op)[0][len(grads):]):
                         raise ValueError(f"{op.kind}: backward rule lists {len(grads)} of {len(names)} gradients")
-                    out = [(f"in{name}: ", t) for name, t in zip(names, grads)]
+                    out = [(f"in{name}: ", t) for name, ts in zip(names, grads) for t in (ts if copy else [ts])]
                 else:
                     out = [("", rules.param_activation(op, xs, a, sym("factor")))]
         except DerivationError:
