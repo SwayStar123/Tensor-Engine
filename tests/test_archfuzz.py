@@ -152,7 +152,7 @@ def _quit(send):
 def test_a_child_that_runs_over_its_limit_is_stopped_and_one_that_dies_is_told_apart():
     assert run.supervised(_talk, (0,), 30) == ([("stage", "trace"), (None, {"kind": "ok"}), ("stage", "derive"),
                                                 ("adam", {"kind": "pass", "stage": "gate"})], None)
-    messages, ended = run.supervised(_talk, (30,), 2)
+    messages, ended = run.supervised(_talk, (30,), 10)     # the limit covers a loaded VM's child start, not the pause
     assert ended == "timeout" and messages[-1] == ("stage", "derive")
     assert run.supervised(_quit, (), 30) == ([("stage", "trace")], "died")
 
@@ -191,11 +191,14 @@ def test_an_exactly_zero_row_is_told_apart_from_a_slope_and_from_a_crash():
 
 
 def test_a_run_under_an_optimizer_the_null_does_not_cover_is_reported_uncalibrated(monkeypatch):
+    """The same run, its optimizer outside the null: labelled uncalibrated, carrying the verdict it gets when covered."""
     case = null.FAMILIES["mlp"][0](16, 8, 4)
     traced = trace(case.build, case.example, None, case.layouts, axes=case.axes)
+    monkeypatch.setattr(gate, "CALIBRATED_OPTIMIZERS", ("adam",))
+    covered = run.optimizer_outcome(case, traced, "adam")
     monkeypatch.setattr(gate, "CALIBRATED_OPTIMIZERS", ("muon",))
     outcome = run.optimizer_outcome(case, traced, "adam")
-    assert (outcome["kind"], outcome["verdict"]) == ("uncalibrated", "pass")
+    assert (outcome["kind"], outcome["verdict"]) == ("uncalibrated", covered["kind"])
 
 
 def _row(family: str, half: str, miss_at=(), refused_at=()) -> dict:

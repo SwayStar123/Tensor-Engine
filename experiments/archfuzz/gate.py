@@ -19,7 +19,7 @@ from dataclasses import dataclass
 
 from tensor_engine import ADAFACTOR, ADAM, LION, MUON, SGD, SHAMPOO, SOAP
 from tensor_engine.errors import UnsupportedMeasurementError
-from tensor_engine.validate import Check, module_conformance, n_tests, t_isf
+from tensor_engine.validate import Check, Finding as Deterministic, module_conformance, n_tests, t_isf
 
 ALPHA = 0.05        # the level of one run's test (a module under one optimizer, every axis)
 PILOT = 4
@@ -90,8 +90,9 @@ class Verdict:
 
 
 def gated(checks: Mapping[Key, Check]) -> dict[Key, Check]:
-    return {k: c for k, c in checks.items()
-            if c.undetermined is None and c.uncalibrated is None and k[0] in CALIBRATED_AXES}
+    """The slope checks the gate judges; a deterministic `validate.Finding` (no slope) counts as ungated."""
+    return {k: c for k, c in checks.items() if not isinstance(c, Deterministic)
+            and c.undetermined is None and c.uncalibrated is None and k[0] in CALIBRATED_AXES}
 
 
 def measure(case, traced, derivation, rules, optimizer, *, seeds: int, first_seed: int, scale: int = 1) -> Look:

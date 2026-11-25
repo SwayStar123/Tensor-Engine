@@ -1811,6 +1811,9 @@
   "fast": 1.8,
   "slow": 11.8
  },
+ "tests/test_tp_width.py": {
+  "fast": 137.9
+ },
  "tests/test_transformer_width.py": {
   "fast": 13.1
  },
