@@ -1665,11 +1665,12 @@ class GainlessPreNormStack(nn.Module):
 
 
 def test_a_gainless_pre_norm_stack_conforms_along_depth():
-    """Archfuzz seed 430: with no gain on the norm, non_lazy read a parameter-free op's own change without the grown
-    stream's, so the embedding's init came out L^-1/2 and each norm's change grew like L^1/2 (+0.6 to +0.8)."""
+    """Archfuzz seed 430: a gainless norm's whole change is read by non_lazy, so the norms' changes stay flat in depth."""
     example = lambda model: (torch.randint(0, 32, (4, 6)),)  # noqa: E731
     traced = trace(GainlessPreNormStack, example, None, {"ids": "BT"}, axes={"width": (16, 32), "depth": (1, 2)})
     derivation = derive_for(traced.graph, ADAM)
     checks = module_conformance(GainlessPreNormStack, example, traced, derivation, parameterize(derivation, ADAM),
                                 ADAM, ratios={"depth": (2, 4, 8)}, seeds=MODULE_SEEDS)
+    norms = {op.output.name for op in traced.graph.ops if op.kind == "norm"}
+    assert [c for c in checks["depth"] if c.quantity == "delta" and c.name in norms]
     assert off(checks["depth"], MODULE_SIZES) == []

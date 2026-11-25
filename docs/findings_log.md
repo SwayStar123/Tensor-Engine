@@ -25,12 +25,10 @@ on cl-train-v44 with #421 restored.
 - **A sphere layer before a zero-init MLP** (4, along width): a step-0 crossover the engine's onset orders predict
   (`onset.orders`: n^-1, n^-3/2 at step 0, then the steady init reading); the fuzzer compares with the steady one.
   A referee reading, not a coefficient.
-- **A gainless pre-norm stack** (seed 430, fresh runs; Adam / Lion / Adafactor): its norm's change along depth +0.6 to
-  +0.8 over three seed sets, at widths 16 and 64 alike. `non_lazy` read a parameter-free op's own change as the
-  inherited PROP channel alone, dropping PROP_GROWN, where the embedding's update arrives: the norm's saturated change
-  then capped the embedding's init at L^-1/2, the stream started at L^-1/2 against a Theta(1) change, and the norms'
-  changes grew like L^1/2 below the saturation. With the whole change (as `Derivation.lazy` reads it) the embedding
-  gets init 1; no derivation golden moves.
+- **A gainless pre-norm stack** (seed 430; Adam / Lion / Adafactor): the norm's change along depth +0.6 to +0.8.
+  `non_lazy` read a parameter-free op's own change without PROP_GROWN, so the norm's saturated change capped the
+  embedding's init at L^-1/2. With the whole change (as `Derivation.lazy` reads it) it gets init 1; no golden moves.
+  The shrunk module conforms; on seed 430 itself (pilot, two seed sets) the norm's row falls to +0.28.
 Fresh runs of the 50 seeds of these buckets: the other depth / stream misses are seed 204's Lion param row (single,
 unshrunk) and sphere stacks; most other outcomes are the fuzzer referee's crashes on v44's `validate` (zero first-step
 RMS, KeyErrors outside the engine).
