@@ -344,9 +344,7 @@ def check_linear_inputs(site: Site):
 
 def check_applies_matrix(site: Site):
     """`Primitive.applies_matrix` (derived from `param_roles`): W x, bilinear in input 0 and the parameter, one input
-    entry reaching several output entries of its position through one member's matrix (a gain or a per-channel kernel
-    reaches one): counted over the output's row axes (`axis_links` to a parameter side other than its members'),
-    within one member. A member with one row cannot tell a matrix from a per-entry map."""
+    entry reaching several rows (`axis_links`: output axes on a parameter side, not its members') of one member."""
     op = site.op
     if site.w is None or 0 not in site.free:
         return None
@@ -367,8 +365,8 @@ def check_applies_matrix(site: Site):
     first, bumped = (0,) * x.dim(), x.clone()
     bumped[first] += 1.0 + bumped[first].abs()
     hit = moved(site.run((bumped, *site.xs[1:]), w), out)[(0,) * p]     # the output features at the bumped position
-    rows = sorted({k for link in of(op).axis_links(op) for k in [slot[1] for slot in link if slot[0] == "out"]
-                   if any(slot[0] == "param" and slot[1] != "group_dims" for slot in link)})
+    rows = sorted({slot[1] for link in of(op).axis_links(op) for slot in link if slot[0] == "out"
+                   and any(other[0] == "param" and other[1] != "group_dims" for other in link)})
     reached = int(hit.sum(rows).max()) if rows else int(hit.any())     # within one member: summed over its rows
     applies = _linear_in(site, 0, g) and _linear_in(site, PARAM, g) and reached > 1
     if applies != of(op).applies_matrix(op):
