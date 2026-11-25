@@ -14,8 +14,8 @@ from tensor_engine import crossover
 from tensor_engine.validate import Check
 from tests.result_cache import cached
 
-# the support certificates shared by the run's processes (`result_cache`), installed at collection, before any test
-coord._family_slopes = cached(coord._family_slopes.__wrapped__)
+# the support certificates kept per process as the harness does, shared by the run's processes (`result_cache`)
+coord._family_slopes = cache(cached(coord._family_slopes.__wrapped__))
 
 
 _CHECKS = {"width": [Check("forward", "ok", 0.0, 0.0, 0.0002, 2)]}    # one powered check within the band

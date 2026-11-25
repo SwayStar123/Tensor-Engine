@@ -1,12 +1,15 @@
 """Results of pure computations shared by a run's processes (and later runs on a kept ``DISK_CACHE_ROOT``) through
 `disk_cache.shared` entries, keyed on the function, the canonical pickle of its arguments (`canonical`), the repository
-`sources` and the process `settings`. Cached or not, a call computes on a copy of its arguments with the global RNGs
-seeded and returns a copy of its result (`_fresh`). A call runs uncached while anything could make it compute something
-else than its key says (`intact`); a computation that warns or changes repository state is never stored, and one that
-reads a repository file its key does not cover is an error. Not seen: an attribute of an object other than a module,
-class or built-in container set in place without `pytest.MonkeyPatch` or `unittest.mock`, and a raw edit that only
-binds new names or keys and outlives its test (`snapshot` takes it for a lazy import or a memo)."""
-import contextlib
+`sources` and the process `settings`. Cached or not, a call computes on a copy of its arguments, as the caller's global
+generators stand, and returns a copy of its result (`_fresh`). A call runs uncached while anything could make it compute
+something else than its key says (`intact`); a computation is stored only when a read can stand for it (`_entry`: no
+warning, no draw from or reseeding of a global generator, no repository state changed but by memos), and one that reads
+a repository file its key does not cover is an error. Not seen: an attribute of an object neither a module, a class, a
+container nor a repository-class instance set in place without `pytest.MonkeyPatch` or `unittest.mock`; a raw edit that
+only binds new names or keys and outlives its test (`snapshot` takes it for a lazy import or a memo); a computation that
+draws from a global generator and restores it (`torch.random.fork_rng` without a seed)."""
+import dataclasses
+import decimal
 import functools
 import hashlib
 import inspect
@@ -21,7 +24,6 @@ import types
 import warnings
 import weakref
 from contextvars import ContextVar
-from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
@@ -38,7 +40,7 @@ _UNSET = object()
 _session: tuple | None = None       # (cwd, sys.path) at the first `snapshot`
 _baselines: dict[str, tuple] = {}   # module name -> its `_baseline`
 _opened: list[set] = []     # per running build (innermost last): the repository files it opened to read
-_monkeypatches = weakref.WeakSet()  # every `pytest.MonkeyPatch` made (the fixture's, `MonkeyPatch.context()`'s, pytest's)
+_monkeypatches = weakref.WeakSet()  # every `pytest.MonkeyPatch` made (the fixture's, `context()`'s, pytest's)
 _mocks: list = []   # the `unittest.mock` patchers entered and not exited
 
 
@@ -55,15 +57,16 @@ def _keyed() -> frozenset[Path]:
 
 def settings() -> tuple:
     """The process state a result may read besides its arguments and sources: torch's threads (reduction order),
-    defaults, grad / inference / anomaly / autocast modes, matmul precision, determinism, oneDNN and CPU kernels; numpy's
-    floating-point error handling; mpmath's precisions."""
+    defaults, grad / inference / anomaly / autocast modes, matmul precision, determinism, oneDNN and CPU kernels;
+    numpy's floating-point error handling; mpmath's precisions; decimal's precision and rounding."""
     return (torch.get_num_threads(), str(torch.get_default_dtype()), str(torch.get_default_device()),
             torch.is_grad_enabled(), torch.is_inference_mode_enabled(), torch.is_anomaly_enabled(),
             torch.is_autocast_enabled("cpu"), str(torch.get_autocast_dtype("cpu")),
             torch.get_float32_matmul_precision(), torch.are_deterministic_algorithms_enabled(),
             torch.is_deterministic_algorithms_warn_only_enabled(), torch.backends.mkldnn.enabled,
             torch.backends.mkldnn.deterministic, torch.backends.cpu.get_cpu_capability(),
-            tuple(sorted(np.geterr().items())), mpmath.mp.prec, mpmath.iv.prec)
+            tuple(sorted(np.geterr().items())), mpmath.mp.prec, mpmath.iv.prec, decimal.getcontext().prec,
+            decimal.getcontext().rounding)
 
 
 @functools.cache
@@ -101,6 +104,8 @@ def canonical(obj) -> bytes:
     return buffer.getvalue()
 
 
+
+
 def _modules() -> list:
     """The loaded repository modules but the caches' (their state steers caching, not results)."""
     return [m for m in list(sys.modules.values())
@@ -113,38 +118,61 @@ def _bindings(space) -> dict:
 
 
 def _mutable(values, found: list, seen: set) -> list:
-    """The lists, sets and dicts ``values`` reach through built-in containers (``found`` extended)."""
+    """The dicts, lists and sets (subclasses too) and the attribute dicts of repository dataclass instances (but frozen
+    ones') ``values`` reach through those, tuples and frozensets (``found`` extended). Instances of other repository
+    classes compare by identity: their attributes are machinery (a `bitmask.Registry` interns keys as it goes)."""
     for value in values:
-        if type(value) in (dict, list, set, tuple, frozenset) and id(value) not in seen:
-            seen.add(id(value))
-            if type(value) in (dict, list, set):
-                found.append(value)
-            _mutable((*value.keys(), *value.values()) if type(value) is dict else value, found, seen)
+        if id(value) in seen:
+            continue
+        seen.add(id(value))
+        if isinstance(value, (dict, list, set)):
+            found.append(value)
+            _mutable([*value.keys(), *value.values()] if isinstance(value, dict) else value, found, seen)
+        elif isinstance(value, (tuple, frozenset)):
+            _mutable(value, found, seen)
+        elif _instance(value):
+            if not value.__dataclass_params__.frozen:
+                found.append(vars(value))
+            _mutable(list(vars(value).values()), found, seen)
     return found
 
 
+def _instance(value) -> bool:
+    """Whether ``value`` is an instance with attributes of a dataclass defined in a repository module."""
+    return (dataclasses.is_dataclass(value) and not isinstance(value, type) and hasattr(value, "__dict__")
+            and _repository(getattr(sys.modules.get(type(value).__module__), "__file__", None)))
+
+
 def _copy(holder):
-    return list(holder) if type(holder) is list else set(holder) if type(holder) is set else dict(holder)
+    """What `_holding` compares ``holder`` by: a list's items, a set's by id, a mapping's `_bindings`."""
+    if isinstance(holder, list):
+        return list(holder)
+    if isinstance(holder, set):
+        return {id(item): item for item in holder}
+    return _bindings(holder)
 
 
 def _baseline(module) -> tuple:
-    """(``module``, (holder, its shallow copy) for its namespace, its classes' and the lists, sets and dicts they reach
-    through built-in containers, what `_kept` compares; its context variables but the search-step counter's)."""
+    """(``module``, (holder, `_copy`) for its namespace, its classes' and what they reach (`_mutable`); its context
+    variables but the search-step counter)."""
     spaces = [vars(module), *(vars(v) for v in vars(module).values()
                               if isinstance(v, type) and v.__module__ == module.__name__)]
-    copies = [(space, _bindings(space)) for space in spaces]
-    reached = _mutable([v for _, copy in copies for v in copy.values()], [], set())
+    holders = [*spaces, *_mutable([v for space in spaces for v in _bindings(space).values()], [], set())]
     variables = [v for v in vars(module).values() if isinstance(v, ContextVar) and v is not exponents._STEPS]
-    return module, [*copies, *((holder, _copy(holder)) for holder in reached)], variables
+    return module, [(holder, _copy(holder)) for holder in holders], variables
 
 
-def _extends(now, then) -> bool:
-    """Whether ``now`` still holds every item or binding of ``then`` (its earlier copy), as the same objects."""
-    if type(then) is list:
-        return len(now) >= len(then) and all(map(operator.is_, now, then))
-    if type(then) is set:
-        return then <= now
-    return all(map(_same, map(now.get, then, itertools.repeat(_UNSET)), then.values()))
+def _holding(now, then, grown: bool) -> bool:
+    """Whether ``now`` holds the very objects its `_copy` ``then`` holds (``grown``: a mapping maybe binding more)."""
+    if isinstance(now, list):
+        return len(now) == len(then) and all(map(operator.is_, now, then))
+    if isinstance(now, set):
+        return len(now) == len(then) and all(id(item) in then for item in now)
+    if len(now) == len(then) and now.keys() == then.keys() and all(map(operator.is_, now.values(), then.values())):
+        return True     # (the fast path: the same bindings in the same order)
+    if not all(map(_same, map(now.get, then, itertools.repeat(_UNSET)), then.values())):
+        return False
+    return grown or len(now) - ("__slotnames__" in now) - ("__warningregistry__" in now) == len(then)
 
 
 def _same(found, held) -> bool:
@@ -154,23 +182,9 @@ def _same(found, held) -> bool:
 
 
 def _kept(baseline, grown: bool = False) -> bool:
-    """Whether every holder of a module's `_baseline` holds what it held (``grown``: and maybe more)."""
-    return all(_equal(now, then) or _extends(now, then) and (grown or len(_sized(now)) == len(then))
-               for now, then in baseline[1])
-
-
-def _sized(holder):
-    """``holder`` as `_kept` counts it (a namespace's `_bindings`)."""
-    return holder if type(holder) in (list, set) else _bindings(holder)
-
-
-def _equal(now, then) -> bool:
-    """``now == then`` (each item the same object or an equal one), False where an item's comparison raises (an
-    array's)."""
-    try:
-        return bool(now == then)
-    except Exception:
-        return False
+    """Whether every holder of a module's `_baseline` holds the same objects (``grown``: mappings maybe more: memos,
+    lazy imports)."""
+    return all(_holding(now, then, grown) for now, then in baseline[1])
 
 
 def _patched() -> bool:
@@ -189,7 +203,7 @@ def _holds(patch) -> bool:
 def snapshot(rebase: bool = False) -> None:
     """Unless a patch is held, baseline each loaded repository module that has none, was reloaded, or only grew since
     (a lazy import or export, a memo; ``rebase``: every one). Called at each test's start and right after an `intact`
-    build (``rebase``: the state was its baseline, so what changed is the computation's own)."""
+    build that was stored (``rebase``: the state was its baseline, so what changed is the computation's own memos)."""
     global _session
     if _patched():
         return
@@ -263,38 +277,37 @@ def _audit(event, args) -> None:
 sys.addaudithook(_audit)
 
 
-@contextlib.contextmanager
-def _isolated():
-    """torch's, numpy's and `random`'s global generators seeded with 0 inside, restored after."""
-    states = torch.random.get_rng_state(), np.random.get_state(), random.getstate()
-    torch.manual_seed(0)
-    np.random.seed(0)
-    random.seed(0)
-    try:
-        yield
-    finally:
-        torch.random.set_rng_state(states[0])
-        np.random.set_state(states[1])
-        random.setstate(states[2])
 
 
 def _fresh(fn, arguments: bytes):
-    """``fn`` on a copy of its pickled ``arguments`` with seeded generators (`_isolated`), its result as a copy."""
+    """``fn`` on a copy of its pickled ``arguments``, its result as a copy."""
     args, kwargs = pickle.loads(arguments)
-    with _isolated():
-        return pickle.loads(pickle.dumps(fn(*args, **kwargs)))
+    return pickle.loads(pickle.dumps(fn(*args, **kwargs)))
+
+
+def _generators() -> tuple:
+    return torch.random.get_rng_state(), np.random.get_state(), random.getstate()
+
+
+def _drawn(before, after) -> bool:
+    """Whether a global generator's state differs between the `_generators` readings ``before`` and ``after``."""
+    (torch_before, numpy_before, python_before), (torch_after, numpy_after, python_after) = before, after
+    return (not torch.equal(torch_before, torch_after) or python_before != python_after
+            or numpy_before[0] != numpy_after[0] or not np.array_equal(numpy_before[1], numpy_after[1])
+            or numpy_before[2:] != numpy_after[2:])
 
 
 def _entry(fn, arguments: bytes) -> tuple:
-    """(the entry of ``fn`` on ``arguments``, what this computation gives its own call when that is not the entry). The
-    entry: (the normal-form search steps it took, charged on each read instead of here; its result), or None if it
-    warned at all (whatever the filters: a read then owes no warning; its call computes afresh) or changed repository
-    state other than by binding new names or keys (a log, not a memo: its call returns this computation's)."""
+    """(the entry of ``fn`` on ``arguments``, (its search steps, its result), the warnings it emitted). The entry holds
+    those steps (charged on each read instead of here) and result, or is None where a read could not stand for the
+    computation: it warned (whatever the filters), drew from or reseeded a global generator, or changed repository state
+    but by mappings binding more (a log, not a memo)."""
     args, kwargs = pickle.loads(arguments)
     opened = set()
     _opened.append(opened)
+    before = _generators()
     try:
-        with exponents.unmetered(), _isolated(), warnings.catch_warnings(record=True) as caught:
+        with exponents.unmetered(), warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
             start = exponents._steps()
             result = fn(*args, **kwargs)
@@ -305,15 +318,19 @@ def _entry(fn, arguments: bytes) -> tuple:
     if unkeyed:
         raise RuntimeError(f"the computation read repository files its key does not cover: {unkeyed}")
     disk_cache.check_keyed([getattr(m, "__file__", None) for m in _modules()], _keyed())
-    effects = not all(map(_quiet, _baselines.values()))
-    if caught and effects:
-        raise RuntimeError("the computation both warned and changed repository state: neither replays faithfully")
-    return pickle.dumps(None if caught or effects else (steps, result)), (steps, result) if effects else None
+    stands = not caught and not _drawn(before, _generators()) and all(
+        _kept(held, grown=True) for held in _baselines.values())
+    return pickle.dumps((steps, result) if stands else None), (steps, result), caught
 
 
-def _quiet(baseline) -> bool:
-    """Whether a module's `_baseline` holders changed at most by dicts binding new names or keys (memos, imports)."""
-    return all(_equal(now, then) or type(then) is dict and _extends(now, then) for now, then in baseline[1])
+def _warn(caught) -> None:
+    """Emit recorded warnings again under the caller's filters, each from its module's globals as `warnings.warn`."""
+    for found in caught:
+        module = next((m for m in list(sys.modules.values()) if getattr(m, "__file__", None) == found.filename), None)
+        space = vars(module) if module is not None else None
+        warnings.warn_explicit(found.message, found.category, found.filename, found.lineno,
+                               module=space and space["__name__"],
+                               registry=space and space.setdefault("__warningregistry__", {}), module_globals=space)
 
 
 def cached(fn):
@@ -333,17 +350,18 @@ def cached(fn):
             return _fresh(fn, copy)
         sources_key = disk_cache.source_key("RESULT_CACHE_SOURCE_KEY", sources)
         key = hashlib.sha256(canonical((name, sources_key, settings(), body))).hexdigest()
-
         own = []
 
         def build(temp: Path) -> None:
-            entry, computed = _entry(fn, copy)
+            entry, computed, caught = _entry(fn, copy)
             disk_cache.write(temp, entry)
-            snapshot(rebase=True)
-            own.append(computed)
+            if pickle.loads(entry) is not None:
+                snapshot(rebase=True)   # (else what it changed stays a change: later calls here run uncached)
+            own.append((computed, caught))
         found = pickle.loads(disk_cache.shared(disk_cache.ROOT / "result_cache" / f"{fn.__name__}-{key}.pkl", build))
-        if found is None and own and own[0] is not None:
-            found = pickle.loads(pickle.dumps(own[0]))
+        if found is None and own:       # this call's computation was the build: its result and warnings
+            _warn(own[0][1])
+            found = pickle.loads(pickle.dumps(own[0][0]))
         elif found is None:
             return _fresh(fn, copy)
         exponents._spend(found[0])
@@ -354,7 +372,7 @@ def cached(fn):
 def portable(derivation):
     """``derivation`` as it pickles: its desiderata built (their builder is a closure over the solve), no `orders_memo`
     (keyed on object ids)."""
-    return replace(derivation, desiderata_built=derivation.desiderata, desiderata_builder=None, orders_memo={})
+    return dataclasses.replace(derivation, desiderata_built=derivation.desiderata, desiderata_builder=None, orders_memo={})
 
 
 @cached

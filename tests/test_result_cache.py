@@ -7,7 +7,8 @@ import subprocess
 import sys
 import time
 import warnings
-from collections import deque
+from collections import OrderedDict, deque
+from dataclasses import dataclass
 from pathlib import Path
 from unittest import mock
 
@@ -24,14 +25,22 @@ from tests.result_cache import cached, derived
 from tests.tp_kappa_helpers import mlp
 
 CALLS = deque()     # what the computations here ran on (no built-in container: `intact` reads none of it)
-FACTOR = {"k": 2}
+FACTOR = OrderedDict(k=2)
 OFFSET = 0
 LOG = []
 
 
+@dataclass
+class Knob:
+    shift: int = 0
+
+
+KNOB = Knob()
+
+
 class Scale:
     def apply(self, x):
-        return FACTOR["k"] * x + OFFSET
+        return FACTOR["k"] * x + OFFSET + KNOB.shift
 
 
 class Doubler(Scale):
@@ -60,10 +69,10 @@ def drawn():
 
 
 @cached
-def warned():
+def warned(tag):
     CALLS.append("warned")
     warnings.warn("computed", UserWarning)
-    return 1
+    return tag
 
 
 @cached
@@ -147,6 +156,8 @@ def _started(patcher):
     lambda patcher: patcher.setitem(FACTOR, "k", 3),
     lambda patcher: _assign(sys.modules[__name__], "_scale", lambda x: 3 * x),
     lambda patcher: _assign(sys.modules[__name__], "OFFSET", 3),
+    lambda patcher: _assign(sys.modules[__name__], "OFFSET", 0.0),
+    lambda patcher: _assign(KNOB, "shift", 3),
     lambda patcher: _edit(FACTOR, "k", 3),
     lambda patcher: _assign(Scale, "apply", lambda self, x: 3 * x),
     lambda patcher: _delete(Doubler, "apply", lambda self, x: 3 * x),
@@ -155,7 +166,8 @@ def _started(patcher):
     lambda patcher: patcher.chdir(REPO / "tests"),
     lambda patcher: patcher.syspath_prepend(str(REPO / "tests")),
     lambda patcher: _edit(sys.path, 0, str(REPO / "tests"))],
-    ids=["MonkeyPatch item", "module function rebound", "module constant rebound", "module dict edited",
+    ids=["MonkeyPatch item", "module function rebound", "module constant rebound", "module constant made an equal float",
+         "repository dataclass field set", "module dict edited",
          "method rebound", "subclass gains a method", "mock patch started", "mock dict patch started",
          "MonkeyPatch chdir", "MonkeyPatch sys.path", "sys.path edited"])
 def test_a_patched_computation_is_computed_not_read_or_written(root, patch):
@@ -280,32 +292,30 @@ def test_a_computation_reading_a_repository_file_outside_the_key_is_an_error(roo
     assert len(_entries(root)) == 1
 
 
-def test_global_generators_are_seeded_inside_and_left_as_they_were(root):
-    def states():
-        return torch.random.get_rng_state(), np.random.get_state()[1].copy(), random.getstate()
-    found = []
-    for seed in (1, 2):
+def test_a_call_drawing_from_the_global_generators_computes_from_the_callers_state_each_time(root):
+    def run(read, seed):
         torch.manual_seed(seed)
         np.random.seed(seed)
         random.seed(seed)
-        before = states()
-        found.append(drawn())
-        after = states()
-        assert torch.equal(before[0], after[0]) and (before[1] == after[1]).all() and before[2] == after[2]
-    with mock.patch.dict(os.environ, {"RESULT_CACHE_PROBE": "1"}):
-        found.append(drawn())
-    assert found[0] == found[1] == found[2] and len(_entries(root)) == 1
+        return read(), torch.random.get_rng_state(), np.random.get_state()[1].copy(), random.getstate()
+    for seed in (1, 2, 1):
+        found, plain = run(drawn, seed), run(drawn.__wrapped__, seed)
+        assert found[0] == plain[0] and torch.equal(found[1], plain[1]) and (found[2] == plain[2]).all()
+        assert found[3] == plain[3]
+    assert run(drawn, 1)[0] != run(drawn, 2)[0] and len(_entries(root)) == 1
 
 
-def test_a_call_that_warns_is_computed_each_time_under_the_callers_filters(root):
-    for _ in range(2):
-        with pytest.warns(UserWarning, match="computed"):
-            assert warned() == 1
+def test_a_call_that_warns_warns_under_the_callers_filters_each_time(root):
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         with pytest.raises(UserWarning, match="computed"):
-            warned()
-    assert list(CALLS) == ["warned"] * 4 and len(_entries(root)) == 1   # (the build computed it once more: it warned)
+            warned(1)       # (the build's warning emitted again)
+    for _ in range(2):
+        with pytest.warns(UserWarning, match="computed"):
+            assert warned(1) == 1
+    with pytest.warns(UserWarning, match="computed"):
+        assert warned(2) == 2       # (a build returning its own result)
+    assert list(CALLS) == ["warned"] * 4 and len(_entries(root)) == 2
 
 
 def test_a_call_that_changes_repository_state_computes_once_each_time(root):
