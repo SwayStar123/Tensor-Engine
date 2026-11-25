@@ -840,6 +840,7 @@ ASSUMPTION_DISPOSITIONS = {
                                           "derived, or given (`Assumptions.init_coherent`; "
                                           "`provenance.coherent_copies_stated`)"),
     "data law": "data input of the first-step constants — the token and target laws (`assumptions.DataLaw`) are not derivable from the graph",
+    "squared-error targets": "data input of the first-step constants — a squared error's target law (`DataLaw.target_rms`) is not derivable from the graph",
     "declared Sinkhorn iteration growth": ("declared modelling choice — the iteration count's growth "
                                            "(`assumptions.Assumptions.sinkhorn_defect_decay`) is not checked against "
                                            "the traced count; C and rho < 1 are proved under bounded logits, C n-free "

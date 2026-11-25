@@ -116,10 +116,11 @@ for _ in range(3):
 The base constants (`base_lr`, `base_eps`, ...) are the O(1) numbers the theory leaves open: tune them on a small
 model and reuse them at scale (section 3).
 
-The first returned tensor is the loss boundary (`Graph.loss`). A module returning its objective has its reductions
-traced. An outside loss over a growing feature dim declares how it reduces each position's entries:
-`loss_reduction="mean"` (`MSELoss()`'s default) or `"sum"` (also a fixed count, or cross-entropy over classes).
-Undeclared, `trace` refuses: under SGD a mean over n features needs an lr n / n0 times a sum's.
+The first returned tensor is the loss boundary (`Graph.loss`). A module returning its loss has its law and reductions
+traced (a mean or sum over every axis, the batch's included). An outside loss declares its `Objective`: its law
+(`"cross_entropy"`, `"mse"`, or a supplied cotangent law) and its reduction over features, positions and batch, e.g.
+`trace(..., objective=MSE)` or `CROSS_ENTROPY` (torch's defaults). A field a coefficient reads and nobody declared is
+refused: under SGD a mean over n features needs an lr n / n0 times a sum's.
 
 ### 1. Export the coefficients
 
