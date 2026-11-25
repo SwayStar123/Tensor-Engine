@@ -38,6 +38,7 @@ SCHEDULING = frozenset({"tests/file_times.json", "tests/file_memory.json"})    #
 SPAWNS = frozenset({"os.system", "os.exec", "os.posix_spawn", "os.spawn", "os.fork", "os.forkpty", "pty.spawn"})
 IMPORTER = "<frozen importlib._bootstrap_external>"     # the import system reading a module or writing its bytecode
 WRITE_FLAGS = os.O_WRONLY | os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_TRUNC
+RESET = 2     # parts this many levels below a module's globals are reset between files; one level further, compared
 IMPORT_SYSTEM = frozenset({"__builtins__", "__loader__", "__spec__", "__path__"})     # module globals it maintains
 SETS = (set, weakref.WeakSet)
 SEQUENCES = (list, collections.deque)
@@ -474,26 +475,27 @@ class State:
         self.accept()
 
     def walk(self) -> dict[int, list]:
-        """id -> [object, kind, holder files, depth] of every part of the state."""
-        found = {}
+        """id -> [object, kind, holder files, depth] of every part of the state, to one level past `RESET`."""
+        found, level = {}, []
         for module in list(sys.modules.values()):
             file = self.recorder.file(getattr(module, "__file__", None))
-            if file is None:
-                continue
-            found[id(module)] = [module, "attrs", {file}, 0]
-            for name, value in vars(module).items():
-                if name in IMPORT_SYSTEM:
-                    continue
-                part = kind(value)
-                if part is not None and (part != "class" or value.__module__ == module.__name__):
-                    entry = found.setdefault(id(value), [value, part, set(), 1])
-                    entry[2].add(file)
-        for value, part, holders, depth in list(found.values()):
-            if depth == 1:
-                for inner in values_of(value, part):
-                    inner_part = kind(inner)
-                    if inner_part is not None and inner_part != "class":
-                        found.setdefault(id(inner), [inner, inner_part, set(), 2])[2].update(holders)
+            if file is not None:
+                found[id(module)] = entry = [module, "attrs", {file}, 0]
+                level.append(entry)
+        for depth in range(1, RESET + 2):
+            below, level = level, []
+            for value, part, holders, _ in below:
+                module = value.__name__ if depth == 1 else None
+                items = (item for name, item in vars(value).items() if name not in IMPORT_SYSTEM) if depth == 1 \
+                    else values_of(value, part)
+                for item in items:
+                    inner = kind(item)
+                    if inner is not None and (inner != "class" or module is not None and item.__module__ == module):
+                        entry = found.get(id(item))
+                        if entry is None:
+                            found[id(item)] = entry = [item, inner, set(), depth]
+                            level.append(entry)
+                        entry[2].update(holders)
         return found
 
     def accept(self, keep=()):
@@ -506,7 +508,7 @@ class State:
 
     def same(self, key, kept) -> bool:
         value, part, _, depth, _ = self.parts[key]
-        return same(kept, value, part) if depth < 2 else kept == signature(value, part)
+        return same(kept, value, part) if depth <= RESET else kept == signature(value, part)
 
     def changed(self) -> dict[int, set]:
         """The holders of each part that differs from the reference (a new part is its holder's change)."""
@@ -516,7 +518,7 @@ class State:
         """Reset the changed parts of every module whose change can be reset whole (none one level deep, none
         refusing); the modules whose change stays."""
         changed = self.changed()
-        kept = set().union(*(holders for key, holders in changed.items() if self.parts[key][3] == 2))
+        kept = set().union(*(holders for key, holders in changed.items() if self.parts[key][3] > RESET))
         for key, holders in changed.items():
             value, part, _, depth, contents = self.parts[key]
             if not holders & kept and not reset(value, part, contents):
@@ -545,7 +547,7 @@ def kind(value) -> str | None:
 
 def now(value, part, holders, depth):
     """What a part holds: its contents (to compare and reset), or one level deep its signature (to compare)."""
-    return copy(value, part) if depth < 2 else signature(value, part)
+    return copy(value, part) if depth <= RESET else signature(value, part)
 
 
 def values_of(value, part):
