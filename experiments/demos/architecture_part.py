@@ -40,9 +40,11 @@ TARGET_LAW = ("a stated stand-in on which every kappa depends: targets Zipf (p_i
               "classes, not the proxy corpus's measured law (its counts are not in this checkout)")
 
 
-def data_law(model) -> DataLaw:
-    """`TARGET_LAW`'s Zipf targets over ``model``'s loss classes (uniform targets refuse in `tp.kappa`)."""
-    return DataLaw.zipf(min(model.shape.base[t.dims[-1].name] for t in model.graph.loss_inputs if t.dims))
+def data_law(model, stream=None) -> DataLaw:
+    """``stream``'s next-token windows over ``model``'s loss classes (`DataLaw.stream`), or without one `TARGET_LAW`'s
+    Zipf stand-in (uniform targets refuse in `tp.kappa`)."""
+    classes = min(model.shape.base[t.dims[-1].name] for t in model.graph.loss_inputs if t.dims)
+    return DataLaw.zipf(classes) if stream is None else DataLaw(stream=tuple(map(int, stream)), vocab=classes)
 
 
 def graph_model(cfg):
@@ -65,20 +67,20 @@ def proxy(variant):
     return predictions.proxy_config(variant, seq=predictions.TRACE_SEQ)
 
 
-def _parts(name, configure):
+def _parts(name, configure, stream=None):
     a, b = configs = [configure(variant) for variant in plan.PAIRS[name]]
     if (a.betas, a.batch_seqs, a.seq) != (b.betas, b.batch_seqs, b.seq):
         raise ValueError(f"{name}: A and B differ in betas, batch or sequence")
     models = [graph_model(cfg) for cfg in configs]
     part = architecture_part(*models, ADAM, betas=tuple(b.betas), batch=KAPPA_BATCH, seq_len=b.seq, run=run(b),
-                             data=data_law(models[1]), kappa=False)
+                             data=data_law(models[1], stream), kappa=False)
     return configs, models, part
 
 
-def pair_part(name, configure=proxy):
+def pair_part(name, configure=proxy, stream=None):
     """The pair's `ArchitecturePart` from A to B at their configs (``configure``: variant -> its engine RunConfig), its
-    first steps not run (κ: `_estimate`)."""
-    return _parts(name, configure)[2]
+    first steps not run (κ: `_estimate`), on ``stream`` (`data_law`)."""
+    return _parts(name, configure, stream)[2]
 
 
 def refusal(cfg):
@@ -104,12 +106,12 @@ def _exposure(model, group):
     return exposure.constant * Fraction(exposure.scale.value(model.shape.ratios))
 
 
-def export(name, configure=proxy, replicas=REPLICAS, virtual=VIRTUAL):
+def export(name, configure=proxy, replicas=REPLICAS, virtual=VIRTUAL, stream=None):
     """The pair's arm (d) inputs (`arm_d`'s module doc), JSON-ready; ``replicas`` (and as many pilot replicas) and
-    ``virtual``: each match's `tp.kappa.estimate`."""
-    configs, (source, target), part = _parts(name, configure)
+    ``virtual``: each match's `tp.kappa.estimate`; ``stream``: `data_law`'s."""
+    configs, (source, target), part = _parts(name, configure, stream)
     a, b = plan.PAIRS[name]
-    law = data_law(target)
+    law = data_law(target, stream)
     groups, stated = {}, list(part.stated)
     for group in part.groups.values():
         matches = []
@@ -130,7 +132,8 @@ def export(name, configure=proxy, replicas=REPLICAS, virtual=VIRTUAL):
             "virtual": 2 * virtual, "betas": list(configs[1].betas),
             "engine_arm": {variant: refusal(cfg) for variant, cfg in zip((a, b), configs)}, "stepped": stepped,
             "groups": groups, "unmatched_sources": dict(part.unmatched_sources), "differences": list(part.differences),
-            "target_law": TARGET_LAW, "stated": list(dict.fromkeys(item.name for item in stated))}
+            "target_law": TARGET_LAW if stream is None else law.statements()[0].statement,
+            "stated": list(dict.fromkeys(item.name for item in stated))}
 
 
 def generate(configure=proxy):

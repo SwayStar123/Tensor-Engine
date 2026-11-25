@@ -58,7 +58,8 @@ from typing import TYPE_CHECKING, Callable, Mapping, Sequence
 import numpy as np
 
 from . import constants
-from .assumptions import FIRST_STEP_COHERENCE_RATIOS, GAUSSIAN_BACKWARD_LAW, DataLaw, SpectralProbe, Stated
+from .assumptions import (FIRST_STEP_COHERENCE_RATIOS, GAUSSIAN_BACKWARD_LAW, INDEPENDENT_TOKENS, DataLaw,
+                          SpectralProbe, Stated)
 from . import init_law, measurable
 from .along import INDEPENDENT, Along, structured
 from .exponents import ONE, Mono
@@ -1413,7 +1414,9 @@ class StepConstants:
         betas = Stated("first-step betas",
                        f"base betas={self.betas}, rendered per group by its clock rules; a momentum filter's first "
                        "step reads them")
-        return self.data.statements() + self.rules_stated + ratios + inputs + probes + self.init_stated + (betas,)
+        # a stream's dependence is not modelled here: the constants read its unigram laws as independent
+        data = self.data.statements() + ((INDEPENDENT_TOKENS,) if self.data.stream is not None else ())
+        return data + self.rules_stated + ratios + inputs + probes + self.init_stated + (betas,)
 
     @property
     def uses(self) -> float:
@@ -1486,8 +1489,9 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
     filter's first step depends on them; reported in ``stated``). ``batch``, ``seq_len``: the sequences and positions of the
     batch the mean loss averages over (`torch_model.loss_fn`, as `validate.measure`'s step: the mean over a parameter's
     uses, `rules.param_activation`);
-    ``data``: the data's laws (`assumptions.DataLaw`: the tokens' unigram law and the targets' law, default uniform), a
-    structural input not derivable from the graph; a skewed target law gives every use the same loss gradient, whose shared
+    ``data``: the data's laws (`assumptions.DataLaw`: the tokens' unigram law and the targets' law, default uniform;
+    a stream's exact unigram laws, read as independent, `INDEPENDENT_TOKENS` stated), a structural input not derivable
+    from the graph; a skewed target law gives every use the same loss gradient, whose shared
     part sums coherently. ``probe``: measured covariance spectra of activations and backward signals
     (`assumptions.SpectralProbe`), which spectral transforms read for validation-only diagnostics; default flat.
     Group constants always use the unprobed theory. Dense inputs default to independent zero-mean Gaussian coordinates

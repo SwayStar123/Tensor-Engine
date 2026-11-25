@@ -3432,6 +3432,7 @@ def draw_inputs(model, batch: int, T: int, data=None) -> dict:
     i.i.d. from ``data.tokens`` (uniform by default), position indices as the encoding builds them; one position axis
     each, of its recorded extent at the shape (`Context.input_extents`), else ``T``."""
     from .torch_ops import ENCODINGS
+    _independent(data)
     graph, shape, ctx = model.graph, model.shape, model.ctx
     inputs = {}
     for t in (t for t in graph.tensors.values() if t.producer is None):
@@ -3496,8 +3497,16 @@ def backward_pass(graph, optimizer, base: dict, ratios: Mapping, *, batch: int, 
     return (model, inputs, *_record_pass(graph, model, inputs, batch=batch, seq=seq, data=data))
 
 
+def _independent(data) -> None:
+    """Refuse a `DataLaw` stream: these draws take tokens and targets independently, which a stream's are not."""
+    if data is not None and data.stream is not None:
+        raise UnsupportedMeasurementError("a DataLaw stream's targets are its inputs shifted; this probe draws tokens "
+                                          "and targets independently from laws (`tp.kappa.probe` draws windows)")
+
+
 def draw_targets(data, batch: int, seq: int, classes: int) -> torch.Tensor:
     """Random (batch, seq) targets from ``data.targets`` (uniform over ``classes`` by default)."""
+    _independent(data)
     if data is None or data.targets is None:
         return torch.randint(0, classes, (batch, seq))
     law = torch.as_tensor(data.targets, dtype=torch.float64)

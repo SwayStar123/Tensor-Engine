@@ -287,6 +287,21 @@ def test_negative_control_an_undeclared_target_law_is_stated():
     assert DataLaw.from_counts(tokens=(3, 1), targets=(1, 1)).statements()[0].rung is Rung.IRREDUCIBLE
 
 
+
+def test_a_stream_states_its_windows_and_derives_its_laws_without_independence():
+    from tensor_engine.assumptions import DataLaw, Rung
+    law = DataLaw(stream=(0, 1, 1, 2), vocab=4)
+    assert law.tokens == law.targets == (0.25, 0.5, 0.25, 0.0)      # the stream's unigram law, exactly
+    (stream,) = law.statements()                                     # no `INDEPENDENT_TOKENS`
+    assert stream.name == "data stream" and stream.rung is Rung.IRREDUCIBLE and "shifted" in stream.statement
+    assert replace(law) == law and replace(law, stream=(2, 1, 1, 0)) == DataLaw(stream=(2, 1, 1, 0), vocab=4)
+    for wrong in ({"stream": (0, 4), "vocab": 4}, {"stream": (0,), "vocab": 4}, {"vocab": 4},
+                  {"stream": (0, 1), "vocab": 2, "tokens": (0.25, 0.75)}, {"stream": (0, True), "vocab": 2},
+                  {"stream": (0, 1), "vocab": 2, "targets_filled": True}):
+        with pytest.raises(ValueError, match="DataLaw.stream"):
+            DataLaw(**wrong)
+
+
 FINDINGS_LOG = Path(__file__).resolve().parents[1] / "docs" / "findings_log.md"
 # P42 open §1 (external derivation P42): the hypotheses and quantifiers of the sharp first-step threshold
 SPREAD_THRESHOLD_SCOPE = ("beta > 0", "T = 1", "uniformly over realizable normalised Grams", "|l'(0)| <= 1",

@@ -10,11 +10,12 @@ so the residual is r0 = 1/K - e_y and the Hessian H0 = I/K - 1 1^T/K^2, and b = 
 term vanishes), plus the finite-K term b_perp of the readout's rows outside the step residuals' span (`_perp`: 0
 behind an eps-free norm of uniform fixed gain, read along the line where the readout's input is affine in c, refused
 otherwise). The class contractions are exact (r_c^T r_d = [c = d] - 1/K, r_c^T H0 r_d = ([c = d] - 1/K) / K); the
-held-out targets are integrated over the data law. A run carries no K-sized array: its readout writes a reduced class
-space (`_classes`) on which every hidden backward is exact. Under a step linear in the gradient (SGD) the step's
-targets are integrated too (two reduced rows); otherwise they are sampled (one row per class of the step's targets and
-one for the rest). b reads fdot's square as the product of two independent particle halves of the readout's fan-in
-(`_Line._halves`): no readout Wishart self-term, so no K / V bias. What stays particle-biased is the hidden law's
+held-out targets are integrated over a law's targets, or are a stream's actual next tokens (`DataLaw.stream`: the
+targets the inputs shifted, so dependent on them). A run carries no K-sized array: its readout writes a reduced class
+space (`_classes`) on which every hidden backward is exact. Under a step linear in the gradient (SGD) and a law the
+step's targets are integrated too (two reduced rows); otherwise they are sampled (one row per class of the step's
+targets and one for the rest). b reads fdot's square as the product of two independent particle halves of the readout's
+fan-in (`_Line._halves`): no readout Wishart self-term, so no K / V bias. What stays particle-biased is the hidden law's
 population statistics (normalisers, attention, conditioning): its 1/V series, with K-free coefficients, is read from
 virtual widths V/2, V and 2V (`_particle`, `KAPPA_PARTICLE_BIAS`, Stated). That series assumes a deterministic limit:
 after its own step a fixed-size map shared across heads (KDA's f_down) has a random rank-d Gram, and kappa is then the
@@ -85,9 +86,10 @@ class Run:
 
 
 def _uniform_targets(data: DataLaw) -> bool:
-    """Whether ``data``'s target law is uniform (a random target)."""
+    """Whether ``data``'s targets are a uniform law independent of the inputs (a random target; a stream's are not)."""
     law = data.targets
-    return law is None or all(math.isclose(p, 1 / len(law), rel_tol=0, abs_tol=1e-12) for p in law)
+    return data.stream is None and (law is None or all(math.isclose(p, 1 / len(law), rel_tol=0, abs_tol=1e-12)
+                                                        for p in law))
 
 
 def _class_constant(logits: list[torch.Tensor]) -> bool:
@@ -145,10 +147,19 @@ def _laws(graph, base: dict, data: DataLaw) -> tuple[torch.Tensor, torch.Tensor]
                                                                               _sizes(graph, base)))
 
 
+def _windows(data: DataLaw, sizes: tuple[int, int], batch: int, seq_len: int, gen: torch.Generator) -> torch.Tensor:
+    """``batch`` windows of seq_len + 1 tokens of ``data``'s stream read circularly, at i.i.d. uniform starts."""
+    if sizes != (data.vocab, data.vocab):
+        raise ValueError(f"DataLaw.stream: its vocab {data.vocab} is not the probe's (ids, classes) {sizes}")
+    stream = torch.tensor(data.stream)
+    starts = torch.randint(0, len(stream), (batch, 1), generator=gen)
+    return stream[(starts + torch.arange(seq_len + 1)) % len(stream)]
+
+
 def probe(graph, base: dict, batch: int, seq_len: int, data: DataLaw, gen: torch.Generator):
     """(tokens, targets, dense inputs) of one probe batch: ids from the tokens' law below every id-encoded input's size,
     standard normal dense inputs (`reference.limit_data`'s), targets from the targets' law over the smallest loss
-    input's classes (`_sizes`)."""
+    input's classes (`_sizes`); under a stream, tokens and targets a window's (`_windows`), the targets shifted."""
     inputs = [t for t in graph.tensors.values() if t.producer is None]
 
     def draw(law, size: int, what: str) -> torch.Tensor:
@@ -159,10 +170,11 @@ def probe(graph, base: dict, batch: int, seq_len: int, data: DataLaw, gen: torch
         return torch.multinomial(torch.tensor(law, dtype=torch.float64), batch * seq_len, True,
                                  generator=gen).reshape(batch, seq_len)
     ids, classes = _sizes(graph, base)
-    tokens = draw(data.tokens, ids, "tokens")
+    windows = None if data.stream is None else _windows(data, (ids, classes), batch, seq_len, gen)
+    tokens = draw(data.tokens, ids, "tokens") if windows is None else windows[:, :-1]
     dense = {t.name: torch.randn(batch, seq_len, *(base[d.name] for d in t.dims), generator=gen, dtype=torch.float64)
              for t in inputs if ENCODINGS[t.encoding].build is None}
-    targets = draw(data.targets, classes, "targets")
+    targets = draw(data.targets, classes, "targets") if windows is None else windows[:, 1:]
     return tokens, targets, dense
 
 
@@ -313,14 +325,16 @@ class _Classes:
     pi2: float          # ||pi||^2 of the targets' law
     classes: int        # K
     labels: torch.Tensor | None     # sampled: the training classes C (D of them); None: integrated (SGD)
-    pi: torch.Tensor | None         # sampled: pi on C
+    held: torch.Tensor | None       # sampled: the held-out targets' law on C, a stream's per row (one-hot), else pi's
     rest: bool                      # sampled: a last row stands for the K - D classes outside C
 
     def gain(self, f: torch.Tensor, beta: torch.Tensor) -> torch.Tensor:
-        """a = sum_a v_a (pi - 1/K)^T fdot_a, the held-out targets integrated."""
+        """a = sum_a v_a (q_a - 1/K)^T fdot_a, q_a the held-out row's target law (`held`; integrated: pi): a target
+        outside C reads 0 on the shifted fdot (the rest's alpha, `_shifted`)."""
         if self.labels is None:
             return -(self.pi2 - 1 / self.classes) * f[:, 0].mean()
-        return (self._shifted(f, beta) @ (self.pi - 1 / self.classes)).mean()
+        x = self._shifted(f, beta)
+        return ((x * self.held).sum(1) - x.sum(1) / self.classes).mean()
 
     def curvature(self, f: torch.Tensor, g: torch.Tensor, beta_f: torch.Tensor, beta_g: torch.Tensor) -> torch.Tensor:
         """b = sum_a v_a fdot_a^T H0 fdot_a, H0 = I/K - 1 1^T / K^2, its square read as the product of ``f`` and ``g``,
@@ -342,8 +356,8 @@ class _Classes:
         return f[:, :d] - alpha[:, None]
 
 
-def _classes(law: torch.Tensor, targets: torch.Tensor, rows: int, integrated: bool,
-             gen: torch.Generator) -> _Classes:
+def _classes(law: torch.Tensor, targets: torch.Tensor, rows: int, integrated: bool, gen: torch.Generator,
+             held: torch.Tensor | None = None) -> _Classes:
     """A replica's reduced class space. The readout's rows on it are i.i.d. Gaussians (an orthonormal reduction of the
     untied readout's K rows), its backward exact: step row i seeds W^T r_(c_i) / N, r_c = 1/K - e_c.
 
@@ -353,7 +367,8 @@ def _classes(law: torch.Tensor, targets: torch.Tensor, rows: int, integrated: bo
       (||pi||^2 - 1/K) (sum_i q_i k_ai)^2] (P115 §4.2 with the labels' expectation).
     - sampled (any other step, whose hidden law depends on the targets' equality pattern): one row per class c of the
       step's targets C (seed (1/K - [c = c_i]) / N) and, where D = |C| < K, one for the rest, drawn sqrt(K - D) times a
-      row (their sum's law), seeded 1 / (K N) (each rest class's own gradient)."""
+      row (their sum's law), seeded 1 / (K N) (each rest class's own gradient). The held-out targets ``held`` (a
+      stream's) are read one-hot on C; None: integrated over pi."""
     k, pi2 = len(law), float(law @ law)
     y = targets.reshape(-1)
     if integrated:
@@ -362,11 +377,12 @@ def _classes(law: torch.Tensor, targets: torch.Tensor, rows: int, integrated: bo
         return _Classes(seeds, torch.ones(2, dtype=torch.float64), pi2, k, None, None, False)
     labels = torch.unique(y)
     d, rest = len(labels), len(labels) < k
-    onehot = (y[:, None] == labels[None]).to(torch.float64)
-    seeds = torch.cat((1 / k - onehot, torch.full((rows, int(rest)), 1 / k, dtype=torch.float64)), 1) / rows
+    def onehot(x):
+        return (x.reshape(-1, 1) == labels[None]).to(torch.float64)
+    seeds = torch.cat((1 / k - onehot(y), torch.full((rows, int(rest)), 1 / k, dtype=torch.float64)), 1) / rows
     scales = torch.cat((torch.ones(d, dtype=torch.float64), torch.full((int(rest),), math.sqrt(k - d),
                                                                        dtype=torch.float64)))
-    return _Classes(seeds, scales, pi2, k, labels, law[labels], rest)
+    return _Classes(seeds, scales, pi2, k, labels, law[labels][None] if held is None else onehot(held), rest)
 
 
 @dataclass
@@ -518,19 +534,22 @@ def _stepped(model, group: str, rules: dict, optimizer, betas, virtual: int, see
     """A run stepped once at c = 1 on ``step_batch`` in its reduced class space (`_classes`): its `_Line` on
     ``held_out``. Refused where ``group``'s gradient flows back through a tensor whose backward the limit could not
     determine (`LimitModel.refuse_backward`), where the init logits do not vanish (the limit readout's r0 = 1/K - e_y)
-    and under uniform targets (`_NO_GRADIENT`). The two batches run as one (the step seeds the held-out rows 0): a
-    held-out forward after the step would draw its new directions' fresh parts with a kink in c. An id dim runs at the
-    two batches' ids alone (`program.lookup_dims`): exact in law, and alike on both models."""
+    and under uniform targets (`_NO_GRADIENT`). A stream's step targets are sampled, its held-out ones read as drawn.
+    The two batches run as one (the step seeds the held-out rows 0): a held-out forward after the step would draw its
+    new directions' fresh parts with a kink in c. An id dim runs at the two batches' ids alone (`program.lookup_dims`):
+    exact in law, and alike on both models."""
     (tokens, targets, inputs), held = [torch.cat(pair) for pair in zip(step_batch[:2], held_out[:2])] + [
         {name: torch.cat((x, held_out[2][name])) for name, x in step_batch[2].items()}], step_batch[0].shape[0]
     if _uniform_targets(data):
         raise LimitRefusal(_NO_GRADIENT)
     op = _readout(model.graph)
     law = _laws(model.graph, model.shape.base, data)[1]
-    integrated = transform_of(optimizer, model.graph.params[group],
-                              param_geometry(model.graph)[group]).linear
+    stream = data.stream is not None      # targets dependent on the inputs: neither the step's nor held ones integrate
+    integrated = not stream and transform_of(optimizer, model.graph.params[group],
+                                             param_geometry(model.graph)[group]).linear
     rows = step_batch[1].numel()
-    classes = _classes(law, step_batch[1], rows, integrated, keyed(seed, "kappa signs"))
+    classes = _classes(law, step_batch[1], rows, integrated, keyed(seed, "kappa signs"),
+                       held_out[1] if stream else None)
     graph, dim = _reclassed(model.graph, op, len(classes.scales))
     limit = LimitModel(graph, model.derivation, rules, optimizer, {**model.shape.base, dim: len(classes.scales)},
                        dict(model.shape.base_depth), dict(model.shape.ratios), base_lr=1.0, base_eps=run.eps,
@@ -690,16 +709,18 @@ def _histogram(ids: torch.Tensor, law: torch.Tensor) -> torch.Tensor:
 
 def _controls(graph, base: dict, data: DataLaw, batches) -> torch.Tensor:
     """A replica's control variates, statistics of its two probe batches of mean 0 under ``data`` (the batches
-    independent, their entries i.i.d.), where the init gradient's data dependence enters: the step batch's targets along
-    the target law's skew (the mean gradient 1/V - pi), the step and held-out token laws' overlap (which rows the step
-    and the held-out loss share), and the step batch's token dispersion less its multinomial mean (how concentrated the
-    step is)."""
+    independent, every entry's law the declared one), where the init gradient's data dependence enters: the step
+    batch's targets along the target law's skew (the mean gradient 1/V - pi), the step and held-out token laws' overlap
+    (which rows the step and the held-out loss share), and, entries i.i.d. (not a stream's window), the step batch's
+    token dispersion less its multinomial mean (how concentrated the step is)."""
     tokens, targets = _laws(graph, base, data)
     (step_ids, step_targets, _), (held_ids, _, _) = batches
     step, held, target = (_histogram(step_ids, tokens), _histogram(held_ids, tokens),
                           _histogram(step_targets, targets))
-    dispersion = step.pow(2).sum() - (tokens * (1 - tokens)).sum() / step_ids.numel()
-    return torch.stack((target @ (targets - 1 / len(targets)), step @ held, dispersion))
+    controls = [target @ (targets - 1 / len(targets)), step @ held]
+    if data.stream is None:
+        controls.append(step.pow(2).sum() - (tokens * (1 - tokens)).sum() / step_ids.numel())
+    return torch.stack(controls)
 
 
 def _step_bound(term: float, reach: float) -> float:
@@ -1077,10 +1098,10 @@ def executed(model, optimizer, group: str, *, betas: tuple[float, float], batch:
     """`first_steps`' estimator on the executed model at ``model``'s shape (a `torch_model.GraphModel` rebuilt per
     seed in float64, stepped by `torch_optim.EngineOptimizer`): per seed a fresh init, a step batch and a held-out
     batch, ``group`` alone stepped at base constant 1, a and b by central differences at h (`MOVE`, piloted on the
-    first seed and shared, `_pilot`) and h / 2, the held-out loss's target integrated as there (`expected_loss`),
-    kappa Richardson-extrapolated and adjusted by the same controls (`_controls`); refused
-    (`UnsupportedMeasurementError`: the finite network, not the limit) without a quadratic optimum, a step moving the
-    logits, or under uniform targets with class-constant init logits (`_NO_GRADIENT`)."""
+    first seed and shared, `_pilot`) and h / 2, the held-out loss's target integrated as there (`expected_loss`; a
+    stream's the drawn next tokens, `mean_loss`), kappa Richardson-extrapolated and adjusted by the same controls
+    (`_controls`); refused (`UnsupportedMeasurementError`: the finite network, not the limit) without a quadratic
+    optimum, a step moving the logits, or under uniform targets with class-constant init logits (`_NO_GRADIENT`)."""
     from ..torch_model import GraphModel, param_groups
     from ..torch_optim import EngineOptimizer
     rows, controls, h = [], [], None
@@ -1106,6 +1127,8 @@ def executed(model, optimizer, group: str, *, betas: tuple[float, float], batch:
             return net(held_out[0], inputs=held_out[2] or None)[0]
 
         def loss(c: float) -> float:
+            if data.stream is not None:
+                return mean_loss(model.graph, at(c), held_out[1], batch).item()
             return expected_loss(model.graph, at(c), law, batch).item()
         if h is None:
             if _uniform_targets(data) and _class_constant(at(0.0)):

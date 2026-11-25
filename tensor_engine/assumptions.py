@@ -1960,7 +1960,7 @@ UNIFORM_IDS = Stated(
 INDEPENDENT_TOKENS = Stated(
     "independent tokens and targets",
     "token inputs i.i.d. over positions and targets independent of the inputs: the first-step constants' model of the "
-    "data, approximate for text, whose next token depends on its context (`DataLaw`)")
+    "data, approximate for text, whose next token depends on its context (a `DataLaw` stream models it)")
 
 
 @dataclass(frozen=True)
@@ -1970,23 +1970,46 @@ class DataLaw:
 
     ``tokens``: the unigram law of the one-hot token inputs, i.i.d. over positions (None: uniform over the vocabulary).
     ``targets``: the law of the targets, drawn independently of the inputs (None: uniform, a *random target*: every use's
-    cross-entropy gradient is independent of the others'); a skewed law gives every use the same mean gradient 1/V - pi, whose
-    shared part sums coherently across uses (the table of text laws against the random-target one: docs/findings_log.md).
-    Both are independent of the inputs by assumption: a language model's next token depends on its context, which a unigram
-    law does not see, so the measured text law is a bound on how much the target law can matter. ``targets_filled``: the
-    targets' law is the tokens' (`from_counts` without target counts), not declared."""
+    cross-entropy gradient is independent of the others'); a skewed law gives every use the same mean gradient 1/V - pi,
+    whose shared part sums coherently across uses (the table of text laws against the random-target one:
+    docs/findings_log.md). Both independent of the inputs (`INDEPENDENT_TOKENS`). ``targets_filled``: the targets' law
+    is the tokens' (`from_counts` without target counts), not declared.
+
+    ``stream`` (with ``vocab``): next-token prediction, its targets structurally the inputs shifted. A batch row is a
+    window w of seq_len + 1 consecutive tokens of the stream read circularly, its start uniform and i.i.d. across rows:
+    inputs w[:-1], targets w[1:]. Every position's token and target are then exactly the stream's unigram law over
+    ``vocab``, which ``tokens`` and ``targets`` hold (derived, for the readers that model only laws)."""
     tokens: tuple[float, ...] | None = None
     targets: tuple[float, ...] | None = None
     targets_filled: bool = False
-    declares: ClassVar = {"data law": ("tokens", "targets")}    # `supplied`: both laws given decide it
+    stream: tuple[int, ...] | None = field(default=None, repr=False)
+    vocab: int | None = None
+    declares: ClassVar = {"data law": ("tokens", "targets"), "data stream": ("stream", "vocab")}   # `supplied`
 
     def __post_init__(self):
+        if self.stream is not None or self.vocab is not None:
+            self._derive_laws()
         for name in ("tokens", "targets"):
             law = getattr(self, name)
             if law is not None and not (type(law) is tuple and law
                                         and all(type(p) is float and math.isfinite(p) and p >= 0 for p in law)
                                         and math.isclose(math.fsum(law), 1.0, rel_tol=0, abs_tol=1e-9)):
                 raise ValueError(f"DataLaw.{name}: not a probability vector (a tuple of finite nonnegative floats summing to 1)")
+
+    def _derive_laws(self):
+        """A stream's ``tokens`` and ``targets``: its unigram law over ``vocab`` (given ones must equal it)."""
+        stream, vocab = self.stream, self.vocab
+        if not (type(vocab) is int and vocab > 0 and type(stream) is tuple and len(stream) > 1
+                and all(type(t) is int and 0 <= t < vocab for t in stream)):
+            raise ValueError("DataLaw.stream: a tuple of at least two int token ids below an int vocab")
+        counts = [0] * vocab
+        for t in stream:
+            counts[t] += 1
+        law = tuple(c / len(stream) for c in counts)
+        if self.targets_filled or any(given not in (None, law) for given in (self.tokens, self.targets)):
+            raise ValueError("DataLaw.stream: its token and target laws are the stream's own, not given")
+        object.__setattr__(self, "tokens", law)
+        object.__setattr__(self, "targets", law)
 
     @classmethod
     def zipf(cls, classes: int) -> "DataLaw":
@@ -2009,6 +2032,11 @@ class DataLaw:
         """What the constants assume about the data, for the report."""
         def describe(law):
             return "uniform" if law is None else f"a given law (collision probability {sum(p * p for p in law):.3g})"
+        if self.stream is not None:
+            return (supplied(self, Stated("data stream", (
+                f"a token stream of {len(self.stream)} tokens over a vocabulary of {self.vocab} "
+                f"({describe(self.tokens)}), read circularly: each row a window at a uniform start, i.i.d. across "
+                "rows, its targets its inputs shifted by one"))),)
         targets = "the tokens' law (filled in)" if self.targets_filled else describe(self.targets)
         stated = Stated("data law", f"token inputs {describe(self.tokens)}; targets {targets}")
         return (stated if self.targets_filled else supplied(self, stated)), INDEPENDENT_TOKENS
