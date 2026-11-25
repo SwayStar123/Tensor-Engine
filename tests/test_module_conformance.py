@@ -1586,8 +1586,8 @@ class DroppedMLP(nn.Module):
 def test_every_pass_replays_random_draws_and_the_signal_is_unmeasured_where_they_occur(monkeypatch):
     """With every step frozen, a probe or the after-step pass differs from its baseline only through its draws:
     replayed, every change is exactly zero. The gradient signal's two precisions cannot share draws: unmeasured, with
-    why. Each seed's eval and training graphs are checked against the base build. (Traced without dropout: the
-    trace's graph check refuses a forward that draws.)"""
+    why. Each seed's eval and training graphs are checked against the base build. (Traced with the dropout setup
+    checks the measured builds against, without the trace's graph check, which refuses a forward that draws.)"""
     import tensor_engine.validate as validate
     checked, corresponds = [], validate._corresponds
 
@@ -1601,7 +1601,7 @@ def test_every_pass_replays_random_draws_and_the_signal_is_unmeasured_where_they
 
     monkeypatch.setattr(validate, "EngineOptimizer", Frozen)
     monkeypatch.setattr(validate, "_corresponds", spy)
-    traced = trace(DroppedMLP, SDPA_EXAMPLE, (16, 32), {"x": "BTF"})
+    traced = trace(partial(DroppedMLP, p=0.5), SDPA_EXAMPLE, (16, 32), {"x": "BTF"}, check=False)
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
     data, _, unchecked, signal = _module_measure(partial(DroppedMLP, p=0.5), SDPA_EXAMPLE, traced, derivation, rules,
