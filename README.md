@@ -587,6 +587,10 @@ python -m experiments.coord_check --axis depth
 
 `tools/bootstrap.sh [--lean]` sets up a fresh Linux VM and ends with `BOOTSTRAP OK`.
 `tools/golden_diff.py` classifies a derivation-golden change.
+`python -m tools.code_check --list` runs the source checker (CLAUDE.md's rules as AST invariants over resolved names,
+plus pinned ruff); `tests/test_code_check.py` fails on a site beyond `tools/code_check_allow.py` (BENIGN / DEFECTS), on a
+stale entry, and on an entry absent from the merge base's list (needs `origin/master` fetched). The only exemption is a
+`# boundary: float — <reason>` comment on an exact-layer statement or `def` header.
 
 ```bash
 python -m pytest -n 4 --dist loadfile --basetemp=<dir> -m "not slow and not lean"   # fast tier: after every change
@@ -600,6 +604,10 @@ python -m pytest -n 4 --dist loadfile --changed-since master                    
 python -m pytest -n 4 --dist loadfile --write-file-times \
     --expect-failure tests/test_behaviour_dump_execution.py::test_execution_behaviour_matches_golden
 ```
+
+The seed-design freshness test (`test_seed_designs_block_is_current`) is slow-tier: trains run it, and the train lead runs
+`python -m experiments.demos.seed_design rekey` once per train (about 35 min per generation, the generating side cached in
+`results/`). Task PRs never touch `experiments/demos/seed_designs.json`.
 
 An integration train runs the full suite once, on its frozen merged head, as twelve machines (I = 1, ..., 12), each
 after `python tools/lean_cache.py build` (warm cache):

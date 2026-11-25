@@ -21,7 +21,7 @@ from tensor_engine import frozen_reads, solve
 from tensor_engine.claims import FORMAL, solver
 from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.exponents import Affine, Envelope, Var
-from tensor_engine.lp import combination
+from tensor_engine.lp import combination, search_check
 from tensor_engine.model_zoo.models import mlp
 from tests.cached import cache
 from tests.lean_runner import failure, lake, lean_file as check_lean_file, requires_lean
@@ -197,7 +197,7 @@ def test_retained_searches_correspond_to_the_solve_requests(monkeypatch):
     for request, certificate in pairs:
         _assert_search_matches_request(request, certificate)
         assert sc.verify(certificate) == []
-        assert sc.search_check(certificate)
+        assert search_check(certificate)
 
     request, certificate = next((request, certificate) for request, certificate in pairs
                                 if request[0] and request[2] and
@@ -244,7 +244,7 @@ def test_every_advertised_search_collection_is_nondegenerate():
         assert searches, name
         assert all(search.objectives for search in searches), name
         assert any(any(len(alternatives) >= 2 for alternatives in search.disjunctions) for search in searches), name
-        assert all(sc.verify(search) == [] and sc.search_check(search) for search in searches), name
+        assert all(sc.verify(search) == [] and search_check(search) for search in searches), name
         # a rejected search is the emptiness case of `SearchSound`: every leaf of its tree is infeasible
         assert all(leaf.infeasible for search in searches if search.result is None for leaf in leaves(search.tree)), name
     assert any(search.result is None for name in advertised for search in _derivation(name).certificates

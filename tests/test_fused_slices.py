@@ -6,6 +6,7 @@ them by shares the slices' gradient spectra set (`calculus.RowBlocks`). Measured
 import copy
 import math
 from dataclasses import fields, replace
+from fractions import Fraction
 from types import SimpleNamespace
 
 import pytest
@@ -21,7 +22,7 @@ from tests.test_frontend_cases import rendered
 from tensor_engine import ADAM, DUAL, LION, MUON, SGD, SHAMPOO, SOAP, derive_for, lint, parameterize, trace
 from tensor_engine import parts, solve
 from tensor_engine.assumptions import EPS_DAMPED_ONSET, Assumptions, GradientScale, NotDerived, NotMaximal
-from tensor_engine.calculus import Assignment, Chain, Elementwise, Kronecker, Manifold, Orthogonal, RowBlocks
+from tensor_engine.calculus import Assignment, Chain, Elementwise, Kronecker, Manifold, Orthogonal, Rotated, RowBlocks
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import ONE, Mono, mono_max, mono_min
 from tensor_engine.filter_transforms import AdEMAMix, Corrected
@@ -717,7 +718,6 @@ def test_balanced_reports_the_slices_zeroed_in_the_limit(mhc_muon):
 def tied_halves():
     """q and k: disjoint row halves of a depth-tied projection of the normalised stream (`test_lineage`'s CLT case):
     the slices' gradients are max(1, L n^-1) and L, an envelope below a monomial on every ray."""
-    from fractions import Fraction
     from tensor_engine.graph import Graph
     g = Graph()
     vocab, d, d2 = g.dim("vocab"), g.dim("d", width=1), g.dim("d2", width=1)
@@ -821,13 +821,13 @@ def test_an_unsplit_slices_unchecked_step_is_in_its_rule():
 
 @pytest.mark.parametrize("optimizer, why", [
     (Chain(Orthogonal(orthogonaliser=Orthogonaliser.EXACT_POLAR)), "moves by its rule times n^-1 to 1, as far as"),
-    (SHAMPOO, "moves by its rule times n^-1 to 1, as far as"),
-    (SOAP, "declares no share"), (Chain(Balanced(side="out")), "declares no share"),
+    (SHAMPOO, "moves by its rule times n^-1 to 1, as far as"), (SOAP, "moves by its rule times n^-1 to 1, as far as"),
+    (Chain(Balanced(side="out")), "declares no share"),
     (Assignment([(is_vector, ADAM, None), (is_matrix, ADAM, SPHERE)], "sphere"), "manifold's retraction")],
     ids=["exact-polar", "shampoo", "soap", "balanced-out", "sphere"])
 def test_unbalanced_slices_under_a_coupled_step_are_reported(optimizer, why):
-    """Exact polar / Shampoo: the hidden slice moves between its gradient ratio and its own step, set by the pooled
-    slice's gradient spectrum: reported with the bracket. Column balancing and SOAP report an undeclared share, and the
+    """Exact polar / Shampoo / SOAP: the hidden slice moves between its gradient ratio and its own step, set by the
+    pooled slice's gradient spectrum: reported with the bracket. Column balancing reports an undeclared share, and the
     whole-matrix sphere its coupled retraction."""
     _, d, (a, _) = pooled(optimizer)
     (issue,) = row_issues(d)
@@ -911,7 +911,7 @@ def test_row_block_declarations():
     assert Balanced().row_blocks is RowBlocks.THRESHOLD
     assert Balanced(tau=0).row_blocks is RowBlocks.EQUAL
     assert Balanced(side="out").row_blocks is None
-    assert Kronecker(0.5, 0.5).row_blocks is Kronecker(block=(ONE, ONE)).row_blocks is None
+    assert Kronecker("1/2", "1/2").row_blocks is Kronecker(block=(ONE, ONE)).row_blocks is None
     assert {m: Elementwise(moment=m).row_blocks for m in ("entry", "rows", "factored", "columns")} == {
         "entry": RowBlocks.OWN, "rows": RowBlocks.OWN, "factored": RowBlocks.OWN, "columns": RowBlocks.POOLED}
     assert Corrected(Orthogonal()).row_blocks is RowBlocks.SPANNED_BAND
@@ -1012,7 +1012,6 @@ def bottlenecked_halves():
     """A fused [W_a; W_b] over a fixed-rank code c = f_down h, whose gradient at init is n^-1/2 below its trained
     Theta(1): a's rows reach the loss through a normaliser, b's through a growing layer. b's init-scale gradient is
     n^-1/2 below a's and below the whole matrix's, b's trained one is a's."""
-    from fractions import Fraction
     from tensor_engine.graph import Graph
     g = Graph()
     vocab, d, rank, half, out = g.dim("vocab"), g.dim("d", width=1), g.dim("rank"), g.dim("half"), g.dim("out")
@@ -1090,3 +1089,61 @@ def test_a_detached_slice_has_no_step_and_is_stated(optimizer):
         read = [g for scale in GradientScale for g in parts.slice_gradients(d, scale)[0]["qkv.weight"] if g is not None]
         assert read and all(d.params["qkv.weight"].eps_gradient.le(g) for g in read)
         assert EPS_DAMPED_ONSET not in d.param_stated["qkv.weight"]
+
+
+class FusedBlock(nn.Module):
+    """One pre-norm attention block with a fused qkv (rows q, k, v) and a head on token 0."""
+
+    def __init__(self, width=32):
+        super().__init__()
+        self.inp = nn.Linear(8, width)
+        self.norm = nn.LayerNorm(width)
+        self.qkv = nn.Linear(width, 3 * width)
+        self.proj = nn.Linear(width, width)
+        self.head = nn.Linear(width, 10)
+        for linear in (self.inp, self.qkv, self.proj, self.head):
+            nn.init.normal_(linear.weight, 0.0, 0.02)
+            nn.init.zeros_(linear.bias)
+
+    def forward(self, x):
+        h = self.inp(x)
+        b, t, d = h.shape
+        q, k, v = self.qkv(self.norm(h)).reshape(b, t, 3, HEADS, d // HEADS).permute(2, 0, 3, 1, 4).unbind(0)
+        y = F.scaled_dot_product_attention(q, k, v).transpose(1, 2).reshape(b, t, d)
+        return self.head((h + self.proj(y))[:, 0])
+
+
+def test_soap_sizes_a_fused_matrixs_eps_on_its_whole_gradient():
+    """SOAP's sqrt(v) at step 1 is the stacked gradient's singular values (`Rotated.row_blocks`: spanned), which the
+    value rows set, not the query rows' n^-1/2 smaller gradient: the derived eps tracks them (blind wave 7, N2)."""
+    batch, tokens, widths, seeds = 4, 5, (32, 64, 128, 256), 4
+    traced = trace(FusedBlock, lambda model: (torch.randn(batch, tokens, 8),), None, {"x": "BTF"},
+                   axes={"width": (32, 64)})
+    rules = parameterize(derive_for(traced.graph, SOAP), SOAP)
+    init = {name: float(rules[name].init_std.get("width"))
+            for name in ("inp.weight", "qkv.weight", "proj.weight", "head.weight")}
+    points = []
+    for width in widths:
+        for seed in range(seeds):
+            torch.manual_seed(seed)
+            model = FusedBlock(width).double()
+            with torch.no_grad():
+                for name, exponent in init.items():
+                    model.get_parameter(name).normal_(0.0, 0.02 * (width / 32) ** exponent)
+            x = torch.randn(batch, tokens, 8, dtype=torch.float64)
+            F.cross_entropy(model(x), torch.randint(10, (batch,))).backward()
+            singular = torch.linalg.svdvals(model.qkv.weight.grad)[:batch * tokens]     # rank: one per token use
+            points.append((width, singular.square().mean().sqrt().item()))
+    (measured, _), cov = np.polyfit(np.log([w for w, _ in points]), np.log([s for _, s in points]), 1, cov=True)
+    assert cov[0, 0] ** 0.5 < 0.05      # the band (the blind repro's) is five standard errors
+    assert abs(measured - float(rules["qkv.weight"].eps.get("width"))) <= 0.25, (rules["qkv.weight"].eps, measured)
+
+
+@pytest.mark.parametrize("soap, spanned", [(Rotated(), True), (Rotated(rank="one"), True),
+                                           (Rotated(rank="one", spread=Fraction(1, 2)), False),
+                                           (Rotated(left=False, rank="one"), False)],
+                         ids=["flat", "rank-one", "rank-one-spread", "one-sided"])
+def test_soap_declares_the_spanned_share_only_under_its_diagonal_premise(soap, spanned):
+    """G h(G^T G) needs G diagonal in its statistics' eigenbases: a spread's off-diagonal mass (or one side) can turn
+    a rank-one gradient's left direction, so those read per row slice (`RowBlocks` undeclared)."""
+    assert (soap.row_blocks is RowBlocks.SPANNED) is spanned

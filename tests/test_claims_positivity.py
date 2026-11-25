@@ -1227,3 +1227,18 @@ def test_solver_reads_the_normalized_residual_as_attained_only_where_derived():
     assert "attained divisors" not in derived and "init stream/branch orthogonality" in derived
     assert "forward scales of W_down," in tied["attained divisors"]
     assert "init stream/branch orthogonality" not in tied
+
+
+def test_a_backward_rule_lists_only_its_uncut_inputs_gradients(monkeypatch):
+    """`Symbolic.run` reads a backward rule's gradients for the leading inputs; the inputs past them must be ones the
+    primitive declares cut (`backward_cuts`): stop_gradient's none, else a rule that drops a live input's is a bug."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    x = g.input("x", d)
+    y = g.stop_gradient(x)
+    g.loss(g.linear(y, d, "w"))
+    a = resolve_assumptions(g, Assumptions())
+    assert attainment.Symbolic().run(y.producer, "backward", None, a, None, (True,)) == []
+    monkeypatch.setattr(attainment, "backward_cuts", lambda op: ([False], None))
+    with pytest.raises(ValueError, match="lists 0 of 1 gradients"):
+        attainment.Symbolic().run(y.producer, "backward", None, a, None, (True,))

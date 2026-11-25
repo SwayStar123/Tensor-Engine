@@ -370,8 +370,8 @@ class OnCopies(Cond):
 
 @dataclass(frozen=True, eq=False)
 class FixedSums(Cond):
-    """Input ``input``'s producer fixes its sums over the axis recorded in attribute ``axis`` exactly
-    (`Primitive.fixed_sums`); false if the op records no such axis."""
+    """Input ``input``'s producer fixes its sums exactly (`Primitive.fixed_sums`) over the input axis the dim in
+    attribute ``axis`` is linked to (`Primitive.axis_links`); false if the op records no such dim."""
     input: int
     axis: str
 

@@ -516,8 +516,9 @@ def test_a_gain_rescaling_a_norms_whole_input_gets_no_optimizer_coefficients(pla
 
 def test_a_zero_init_scalar_gain_before_a_norm_is_not_invariant():
     """At zero the norm's input is zero, its eps sets the output and the gain's gradient is not zero: no invariance
-    (onset only: the gain's rules need a random init, so a zero-init gain is not derived)."""
-    graph = _gain_before_norm(GAIN_PLACEMENTS["direct"])(lambda d: ())
+    (onset only: the gain's rules need a random init, so a zero-init gain is not derived). An eps-free norm of a zero
+    input is 0 / 0, set by no eps (`tests/test_divisor_zeros.py`)."""
+    graph = _gain_before_norm(GAIN_PLACEMENTS["direct"], eps=1e-5)(lambda d: ())
     assert "s" in nd.onset(graph).unused and "s" not in nd.onset(graph, zero=["s"]).unused
 
 
