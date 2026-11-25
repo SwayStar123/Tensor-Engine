@@ -50,7 +50,9 @@ SUPPORT = {"tensor_engine/solve.py": SOLVE, "tensor_engine/rules.py": "def rule(
            "tensor_engine/exponents.py": f"class Mono:\n    pass\ndef ratio(x):  {MARK}\n    return x / 2\n",
            "tensor_engine/tolerances.py": "TOL = 1e-9\nSTEPS = 8\n", "tensor_engine/liveness.py": "import torch\n",
            "tensor_engine/sampling.py": "import numpy\ndef draw():\n    return numpy.random.standard_normal(9)[0]\n",
-           "tensor_engine/torch_model.py": "import torch\n", BASE: PRIMITIVE}
+           "tensor_engine/torch_model.py": "import torch\n", BASE: PRIMITIVE,
+           "tensor_engine/helpers.py": "from importlib import import_module\nfrom torch.func import grad\n"
+                                       "from fractions import Fraction\nfrom math import gcd\n"}
 SLOPE = "import torch as th\nfrom torch.autograd import grad\nfrom .base import Primitive\n" \
         "def inner(x):\n    return th.func.grad(x)\ndef middle(x):\n    return inner(x)\n" \
         "def drawn(x):\n    return grad(x, x)\n"
@@ -452,6 +454,41 @@ CASES = [
     ("derivation-imports-execution", "tensor_engine/exponents.py",     # an execution module's submodules too
      "from .validate.core import check\n",
      "from .validation_rules import check\n"),
+    # re-exports through a helper module keep their external target
+    ("dynamic-import", "tensor_engine/a.py",
+     "from .helpers import import_module\nA = import_module('numpy')\n",
+     "from .helpers import gcd\nA = gcd(4, 6)\n"),
+    ("numeric-in-derivation", "tensor_engine/primitives/act.py",
+     "from ..helpers import grad\nfrom .base import Primitive\nclass Act(Primitive):\n"
+     "    def forward(self, op, xs):\n        return grad(xs)\n",
+     "from ..helpers import grad\nfrom .base import Primitive\nclass Act(Primitive):\n"
+     "    def run(self, op, xs, w, ctx):\n        return grad(xs)\n"),
+    ("mixed-boundary", "tensor_engine/exponents.py",
+     f"from . import helpers\ndef f(x):  {MARK}\n    return helpers.Fraction(x) * 0.5\n",
+     f"from . import helpers\ndef f(x):  {MARK}\n    return helpers.gcd(x, 2) * 0.5\n"),
+    # super() is the next class in the MRO, not the override
+    ("numeric-in-derivation", "tensor_engine/primitives/act.py",
+     SLOPE + "class Base(Primitive):\n    def work(self, xs):\n        return inner(xs)\n"
+     "class Act(Base):\n    def work(self, xs):\n        return xs\n    def forward(self, op, xs):\n"
+     "        return super().work(xs)\n",
+     SLOPE + "class Base(Primitive):\n    def work(self, xs):\n        return xs\n"
+     "class Act(Base):\n    def work(self, xs):\n        return inner(xs)\n    def forward(self, op, xs):\n"
+     "        return super().work(xs)\n"),
+    # the TYPE_CHECKING guard is resolved, not trusted by spelling
+    ("derivation-imports-execution", "tensor_engine/exponents.py",
+     "from typing import TYPE_CHECKING\nTYPE_CHECKING = True\nif TYPE_CHECKING:\n    import torch\n"
+     "CHECKING = True\nif CHECKING:\n    import torch\n",
+     "import typing\nfrom typing import TYPE_CHECKING as CHECKING\nGUARD = typing.TYPE_CHECKING\nif CHECKING:\n"
+     "    import torch\nif GUARD:\n    import torch\nif typing.TYPE_CHECKING:\n    import torch\n"),
+    ("derivation-imports-execution", "tensor_engine/exponents.py",
+     "TYPE_CHECKING = True\nif TYPE_CHECKING:\n    import torch\n",
+     "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    import torch\nTYPE_CHECKING = True\n"),
+    # attrs copies: the union either way round, dict(**attrs), a merged literal
+    ("attrs-default", "tensor_engine/a.py",
+     "def f(op, d):\n    return (op.attrs['kind'], ({'kind': 'rms'} | op.attrs).get('kind', 'rms'),\n"
+     "            dict(**op.attrs).get('kind', 1), {**d, **op.attrs}.get('kind', 2))\n",
+     "def f(op, d):\n    return (op.attrs['kind'], ({'kind': 'rms'} | op.inputs).get('kind', 'rms'),\n"
+     "            {**d}.get('kind', 2))\n"),
 ]
 DUPLICATE = """
 from . import rules

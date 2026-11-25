@@ -190,7 +190,7 @@ class Source:
         if kind:
             return self._scoped(node, scope, kind, fn, stmt, runtime)
         self._binds(node, parent, scope, runtime)
-        typing_test = isinstance(node, ast.If) and type_checking(node.test)
+        typing_test = isinstance(node, ast.If) and self.type_checking(node.test, scope)
         for name, value in ast.iter_fields(node):
             for child in value if isinstance(value, list) else [value]:
                 if isinstance(child, ast.AST):
@@ -301,6 +301,32 @@ class Source:
             scope = next(s for s in parents(scope.parent) if s.kind == "function")
         scope.bindings[name].append(Binding(scope, node, kind, value, target))
 
+    def type_checking(self, test, scope) -> str | None:
+        """``"if"`` for ``if TYPE_CHECKING:``, ``"not"`` for ``if not TYPE_CHECKING:``, the guard resolved."""
+        if isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not):
+            return "not" if self.guard(test.operand, scope) else None
+        return "if" if self.guard(test, scope) else None
+
+    def guard(self, node, scope, depth=0) -> bool:
+        """``node`` is `typing.TYPE_CHECKING` (by import, ``typing.`` attribute, or a name bound to one), as bound
+        so far: a rebinding before the test makes it ambiguous, so not a guard."""
+        if isinstance(node, ast.Attribute):
+            return node.attr == "TYPE_CHECKING" and self.bound(node.value, scope) in (
+                {"import": "typing"}, {"import": "typing_extensions"})
+        b = self.bound(node, scope) if depth < 8 else None
+        return b in ({"import": "typing.TYPE_CHECKING"}, {"import": "typing_extensions.TYPE_CHECKING"}) or (
+            b is not None and "assign" in b and self.guard(b["assign"], scope, depth + 1))
+
+    def bound(self, node, scope) -> dict | None:
+        """The one binding a name has so far in ``scope`` or its parents: ``{"import": target}`` or
+        ``{"assign": value}``."""
+        if not isinstance(node, ast.Name):
+            return None
+        found = next((s.bindings[node.id] for s in parents(scope) if node.id in s.bindings), [])
+        if len(found) != 1 or found[0].kind not in ("import", "assign"):
+            return None
+        return {"import": found[0].target} if found[0].kind == "import" else {"assign": found[0].value}
+
     def stem(self, node: ast.ImportFrom) -> str:
         """The module an import-from reads, relative imports resolved against the package."""
         if not node.level:
@@ -392,13 +418,6 @@ def all_args(args: ast.arguments) -> list[ast.arg]:
     return [*args.posonlyargs, *args.args, *filter(None, [args.vararg]), *args.kwonlyargs, *filter(None, [args.kwarg])]
 
 
-def type_checking(test) -> str | None:
-    """``"if"`` for ``if TYPE_CHECKING:``, ``"not"`` for ``if not TYPE_CHECKING:``."""
-    if isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not):
-        return "not" if dotted(test.operand).endswith("TYPE_CHECKING") else None
-    return "if" if dotted(test).endswith("TYPE_CHECKING") else None
-
-
 def module_name(path: str) -> str:
     return path[:-3].replace("/", ".").removesuffix(".__init__")
 
@@ -488,7 +507,7 @@ class Project:
                 if hit and hit[1].kind == "assign" and isinstance(hit[1].value, (ast.Name, ast.Attribute)):
                     out |= self.candidates(hit[0], hit[1].value, depth + 1)
                 else:
-                    out.add("?" if base == "?" else f"{base}.{node.attr}")
+                    out.add("?" if base == "?" else self.reexported(f"{base}.{node.attr}"))
             return out
         if isinstance(node, ast.NamedExpr):
             return self.candidates(src, node.value, depth + 1)
@@ -503,7 +522,7 @@ class Project:
             if b.kind == "import":
                 hit = self.follow(b.target)
                 aliased = hit and hit[1].kind == "assign" and isinstance(hit[1].value, (ast.Name, ast.Attribute))
-                out |= self.candidates(hit[0], hit[1].value, depth + 1) if aliased else {b.target}
+                out |= self.candidates(hit[0], hit[1].value, depth + 1) if aliased else {self.reexported(b.target)}
             elif b.kind in ("def", "class") and b.scope.kind == "module":
                 out.add(f"{src.module}.{node.id}")
             elif b.kind == "assign" and isinstance(b.value, (ast.Name, ast.Attribute)):
@@ -516,6 +535,16 @@ class Project:
         """The one fully-qualified name a chain denotes: ``th.autograd.grad`` -> ``torch.autograd.grad``."""
         found = self.candidates(src, node)
         return next(iter(found)) if len(found) == 1 and "?" not in found else None
+
+    def reexported(self, qual: str, depth=0) -> str:
+        """``qual`` with re-exports followed to the module that binds it, outside the project too:
+        ``helpers.grad`` after ``from torch.func import grad`` in helpers -> ``torch.func.grad``."""
+        parts = qual.split(".")
+        k = next((k for k in range(len(parts) - 1, 0, -1) if ".".join(parts[:k]) in self.modules), None)
+        found = self.modules[".".join(parts[:k])].root.bindings.get(parts[k], []) if k else []
+        if depth > 8 or len(found) != 1 or found[0].kind != "import":
+            return qual
+        return self.reexported(".".join([found[0].target, *parts[k + 1:]]), depth + 1)
 
     def follow(self, qual: str, depth=0) -> tuple[Source, Binding] | None:
         """The module-level (or class-member) binding a fully-qualified name reaches, through re-exports."""
@@ -644,9 +673,11 @@ class Project:
 
     def attribute_targets(self, src, node: ast.Attribute, cls, this) -> set:
         receiver = node.value
+        if isinstance(receiver, ast.Call) and call_name(receiver) == "super" and cls is not None:
+            return {self.inherited(src, cls, node.attr)}
         own = isinstance(receiver, ast.Name) and receiver.id == this or isinstance(receiver, ast.Call) and (
-            call_name(receiver) == "super" or call_name(receiver) == "type" and receiver.args
-            and isinstance(receiver.args[0], ast.Name) and receiver.args[0].id == this)
+            call_name(receiver) == "type" and receiver.args and isinstance(receiver.args[0], ast.Name)
+            and receiver.args[0].id == this)
         if own and cls is not None:
             return {self.method(src, cls, node.attr)}
         if isinstance(receiver, ast.Call) and call_name(receiver) == "of":
@@ -661,6 +692,10 @@ class Project:
         found = src.own[cls].bindings.get(name, [])
         if found and found[0].kind == "def":
             return found[0].node
+        return self.inherited(src, cls, name, depth)
+
+    def inherited(self, src, cls: ast.ClassDef, name: str, depth=0):
+        """``name`` on the first of ``cls``'s bases (resolved) that defines it: what ``super().name`` calls."""
         for base in cls.bases if depth < 8 else ():
             hit = self.definition(src, base)
             if isinstance(hit, ast.ClassDef):
@@ -737,14 +772,16 @@ def live_raises(project: Project, src: Source, nodes) -> list[ast.Raise]:
 
 
 def attrs_receiver(project: Project, src: Source, node) -> bool:
-    """``<x>.attrs`` itself, or a copy of it: ``dict(<x>.attrs)``, ``{**<x>.attrs}``, ``<x>.attrs | {...}``."""
+    """``<x>.attrs`` itself, or a copy holding it: ``dict(<x>.attrs)``, ``dict(**<x>.attrs)``, ``{**a, **<x>.attrs}``,
+    ``<x>.attrs | {...}`` / ``{...} | <x>.attrs``."""
     node = project.origin(src, node)
-    if isinstance(node, ast.Call) and project.qualified(src, node.func) == "builtins.dict" and len(node.args) == 1:
-        return attrs_receiver(project, src, node.args[0])
-    if isinstance(node, ast.Dict) and node.keys and node.keys[0] is None:
-        return attrs_receiver(project, src, node.values[0])
+    if isinstance(node, ast.Call) and project.qualified(src, node.func) == "builtins.dict":
+        return any(attrs_receiver(project, src, a) for a in [*node.args, *(k.value for k in node.keywords
+                                                                            if k.arg is None)])
+    if isinstance(node, ast.Dict):
+        return any(attrs_receiver(project, src, v) for k, v in zip(node.keys, node.values) if k is None)
     if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
-        return attrs_receiver(project, src, node.left)
+        return attrs_receiver(project, src, node.left) or attrs_receiver(project, src, node.right)
     return dotted(node).endswith("attrs")
 
 
