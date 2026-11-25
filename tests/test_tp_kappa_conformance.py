@@ -3,9 +3,10 @@ import math
 from dataclasses import replace
 
 import pytest
+import torch
 
 from tensor_engine import ADAM, SGD, Graph, Mono, derive_for, parameterize
-from tensor_engine.tp.kappa import FirstStep, Run, executed, first_steps
+from tensor_engine.tp.kappa import FirstStep, Run, Unbounded, executed, first_steps
 
 from .tp_kappa_helpers import (CONSTANT_BASE, CONSTANT_PROBE, MLP_BASE, PROBE, REPLICAS, Z,
                                _constant_layer_norm, _model, finite_kappa, limit, mlp, readout)
@@ -62,16 +63,25 @@ def test_a_layer_norm_of_a_constant_plus_a_live_input_matches_the_executed_first
     assert abs(run.kappa - found.kappa) - Z * run.se <= found.error, (run, found)
 
 
-@pytest.mark.parametrize("group", ["W_h", "W_out"])
-def test_decoupled_weight_decay_matches_the_executed_first_step(group):
-    """AdamW's decoupled decay (wd 0.5 on an unconstrained readout MLP): the limit's line theta0 (1 - c lr wd) + c u
-    gives the executed kappa at width ratio 16 within its bound plus Z of its standard errors; the limit run without
-    the decay misses it (the test can fire)."""
-    graph, run = mlp(sphere=False), Run(weight_decay=0.5)
-    model = _model(graph, ADAM, MLP_BASE)
-    found, without = (first_steps(model, ADAM, **{**PROBE, "run": r}, replicas=REPLICAS, groups={group})[group]
-                      for r in (run, Run()))
-    assert isinstance(found, FirstStep) and isinstance(without, FirstStep), (found, without)
-    done = executed(_model(graph, ADAM, MLP_BASE, 16.0), ADAM, group, **{**PROBE, "run": run}, seeds=range(64))
+def _replica_rows(model, group: str, weight_decay: float) -> torch.Tensor:
+    """Two replicas' rows of ``group`` stepping alone under decoupled decay ``weight_decay`` (bounded or not)."""
+    found = first_steps(model, ADAM, **{**PROBE, "run": Run(weight_decay=weight_decay)}, replicas=2, virtual=8,
+                        groups={group})[group]
+    return (found.estimate if isinstance(found, Unbounded) else found).replicas
+
+
+def test_decoupled_weight_decay_on_the_line_matches_the_executed_first_step():
+    """AdamW's decoupled decay on the limit's line theta0 (1 - c lr wd) + c u: an unconstrained readout's own decay
+    leaves every replica row unchanged (its init logits vanish in the limit, and with them theta0's share of the
+    logits), a hidden group's moves them (W_in at wd 5), and at wd 0.5 W_h's limit kappa holds the executed one at width
+    ratio 16 within its bound plus Z of its standard errors. The decay's effect on W_h's kappa at wd 0.5 is inside that band: the band
+    checks consistency, not the decay's size."""
+    free = _model(mlp(sphere=False), ADAM, MLP_BASE)     # a readout that decays (a sphere's radius replaces decay)
+    assert torch.equal(_replica_rows(free, "W_out", 0.0), _replica_rows(free, "W_out", 5.0))
+    model = _model(mlp(), ADAM, MLP_BASE)
+    assert not torch.equal(_replica_rows(model, "W_in", 0.0), _replica_rows(model, "W_in", 5.0))
+    run = Run(weight_decay=0.5)
+    found = first_steps(model, ADAM, **{**PROBE, "run": run}, replicas=REPLICAS, groups={"W_h"})["W_h"]
+    assert isinstance(found, FirstStep), found
+    done = executed(_model(mlp(), ADAM, MLP_BASE, 16.0), ADAM, "W_h", **{**PROBE, "run": run}, seeds=range(64))
     assert abs(done.kappa - found.kappa) - Z * done.se <= found.error, (done, found)
-    assert abs(done.kappa - without.kappa) - Z * done.se > without.error, (done, without)

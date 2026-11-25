@@ -61,7 +61,7 @@ def engine(m: GraphModel, group: str, k: int) -> list[tuple[float, float, int]]:
     for seed in range(REPLICAS):
         gen = torch.Generator().manual_seed(seed)
         batches = [kappa.probe(m.graph, m.shape.base, BATCH, SEQ, data, gen) for _ in range(2)]
-        replica = kappa._run(m, group, rules, ADAM, DEFAULT_BETAS, VIRTUAL, seed, data, batches, step)
+        replica = kappa._run(m, group, rules, ADAM, DEFAULT_BETAS, VIRTUAL, seed, data, batches, step, kappa.Run())
         step = replica.step
         classes = kappa._classes(torch.tensor(data.targets), batches[0][1], BATCH * SEQ, False, torch.Generator())
         perp = kappa._perp(m, group, m.graph.tensors[m.graph.loss_inputs[0].name].producer, classes)

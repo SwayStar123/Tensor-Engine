@@ -80,7 +80,7 @@ def _synthetic_rows(calls, shift=0.0, live=True):
     all reported 0 unless ``live``. Each side's a
     and b at h and h/2 with means 1 and ``scale`` and independent noise sd 0.05; ``calls`` records (group, seed,
     step); a pilot replica's step depends on its seed."""
-    def seed_row(model, group, optimizer, betas, batch, seq_len, data, virtual, seed, step):
+    def seed_row(model, group, optimizer, betas, batch, seq_len, data, run, virtual, seed, step):
         scale = {"g": 1.0, "h": 2.0}[group]
         rng = np.random.default_rng([seed, int(scale)])
         c = np.random.default_rng(seed).normal(size=3)
@@ -109,8 +109,8 @@ def test_the_ratio_estimate_fixes_step_and_controls_on_an_independent_pilot(monk
     assert [step for _, _, step in calls] == [None, None] + [0.01] * 46    # seed 0's step, 0.01 · (1 + 0)
     rows, controls = [], []
     for seed in range(24):
-        a, ca = _synthetic_rows([])(None, "g", None, None, None, None, None, None, seed, 0.01)
-        b, cb = _synthetic_rows([])(None, "h", None, None, None, None, None, None, seed, 0.01)
+        a, ca = _synthetic_rows([])(None, "g", None, None, None, None, None, None, None, seed, 0.01)
+        b, cb = _synthetic_rows([])(None, "h", None, None, None, None, None, None, None, seed, 0.01)
         rows.append(a.row + b.row)
         controls.append(torch.cat((ca, cb)))
     x, c = torch.tensor(rows, dtype=torch.float64), torch.stack(controls)
@@ -131,7 +131,7 @@ def test_the_ratio_estimates_se_is_calibrated_with_active_controls_at_r_12(monke
     def run(offset, live=True, reuse=False):
         rows = _synthetic_rows([], live=live)
         def seed_row(*args):
-            return rows(*args[:8], offset + (args[8] - offset) % 12 if reuse else args[8], args[9])
+            return rows(*args[:9], offset + (args[9] - offset) % 12 if reuse else args[9], args[10])
         monkeypatch.setattr(kappa, "_seed_row", seed_row)
         return kappa.estimate(_TINY, _TINY, "g", "h", ADAM, betas=DEFAULT_BETAS, batch=1, seq_len=4, data=DataLaw(),
                               run=kappa.Run(), replicas=12, pilot=12, virtual=8, seed=offset)
@@ -264,7 +264,7 @@ def test_a_replica_row_is_the_same_bytes_with_its_stencil_passes_pruned(monkeypa
     def replica():
         gen = torch.Generator().manual_seed(0)
         batches = [kappa.probe(m.graph, m.shape.base, 2, SEQ, data, gen) for _ in range(2)]
-        r = kappa._run(m, group, rules, ADAM, DEFAULT_BETAS, 8, 0, data, batches, None)
+        r = kappa._run(m, group, rules, ADAM, DEFAULT_BETAS, 8, 0, data, batches, None, kappa.Run())
         return [*r.row, *r.radial, r.step, r.reach]
     forward, kept = LimitModel.forward, []
 
@@ -424,7 +424,8 @@ def test_the_first_order_gain_matches_the_step_constants_across_groups(monkeypat
     monkeypatch.setattr(kappa, "_perp", lambda *args: 0.0)
     model = _model(mlp(sphere=False), SGD, MLP_BASE)
     found = first_steps(model, SGD, **PROBE, replicas=REPLICAS)
-    constants = step_constants(_model(mlp(sphere=False), SGD, MLP_BASE, width=64.0), SGD, **PROBE)
+    constants = step_constants(_model(mlp(sphere=False), SGD, MLP_BASE, width=64.0), SGD,
+                               **{k: v for k, v in PROBE.items() if k != "run"})
     gain = {name: constants.function_space({name})["gain"] for name in found}
     known, missed = listed("kappa first-order gain"), {}
     for name in ("W_in", "W_h"):
@@ -991,7 +992,7 @@ def test_a_group_bounds_kappa_by_its_extrapolated_means_from_the_same_seeds_at_e
     seen, screened = [], []
     stated = () if doubling_score is None else (FIXED_EPS_PARTICLES,)
 
-    def run(model, group, rules, optimizer, betas, virtual, seed, data, batches, step):
+    def run(model, group, rules, optimizer, betas, virtual, seed, data, batches, step, trained):
         seen.append((virtual, seed))
         u, w = torch.rand(2, generator=torch.Generator().manual_seed(seed + virtual), dtype=torch.float64).tolist()
         a, b, h = 1 + 0.3 * u, 2 + 0.5 * w, 0.3
@@ -1005,7 +1006,8 @@ def test_a_group_bounds_kappa_by_its_extrapolated_means_from_the_same_seeds_at_e
     monkeypatch.setattr(kappa, "_run", run)
     monkeypatch.setattr(kappa, "_controls", lambda *args: torch.zeros(3, dtype=torch.float64))
     monkeypatch.setattr(kappa, "_doubling", screen)
-    found = kappa._group(_model(mlp(), SGD, MLP_BASE), "W_h", SGD, DEFAULT_BETAS, BATCH, SEQ, PROBE["data"], 6, 8, 3)
+    found = kappa._group(_model(mlp(), SGD, MLP_BASE), "W_h", SGD, DEFAULT_BETAS, BATCH, SEQ, PROBE["data"], kappa.Run(), 6,
+                         8, 3)
     assert seen == [(v, s) for v in (4, 8, 16) for s in range(3, 9)]
     if doubling_score == 2.0:
         assert isinstance(found, kappa.Unbounded) and "does not halve per doubling" in found.reason, found
@@ -1040,7 +1042,7 @@ def test_the_limit_readout_reduces_classes_across_the_old_particle_cutoff():
         gen = torch.Generator().manual_seed(0)
         batches = [kappa.probe(model.graph, model.shape.base, 2, 2, data, gen) for _ in range(2)]
         rules = {n: r if n == "W_out" else replace(r, lr=None) for n, r in model.rules.items()}
-        line = kappa._stepped(model, "W_out", rules, SGD, DEFAULT_BETAS, 2, 0, data, *batches)
+        line = kappa._stepped(model, "W_out", rules, SGD, DEFAULT_BETAS, 2, 0, data, *batches, kappa.Run())
         assert line.readout.classes.classes == classes
         assert line.forward(0.0).shape == (2, 4, 2)
     with pytest.raises(LimitRefusal, match="not a plain linear readout's output"):
@@ -1060,7 +1062,7 @@ def test_a_run_at_a_full_vocabulary_holds_no_class_sized_array(optimizer):
     gen = torch.Generator().manual_seed(0)
     batches = [kappa.probe(model.graph, model.shape.base, BATCH, SEQ, data, gen) for _ in range(2)]
     rules = {n: r if n == "W_h" else replace(r, lr=None) for n, r in model.rules.items()}
-    line = kappa._stepped(model, "W_h", rules, optimizer, DEFAULT_BETAS, 4, 0, data, *batches)
+    line = kappa._stepped(model, "W_h", rules, optimizer, DEFAULT_BETAS, 4, 0, data, *batches, kappa.Run())
     classes = 2 if optimizer is SGD else len(torch.unique(batches[0][1])) + 1
     shapes = [n.shape for n in line.limit.params.values() if hasattr(n, "shape")]
     shapes += [n.shape for n in line.limit.values.values()]
@@ -1092,7 +1094,8 @@ def test_the_integrated_curvature_matches_the_exact_kernels_over_replicas():
                                scales=torch.ones(rows, dtype=torch.float64)) if unit else c
             kappa._classes = reduced
             try:
-                lines.append(kappa._stepped(model, "W_out", rules, SGD, DEFAULT_BETAS, 64, seed, PROBE["data"], *batches))
+                lines.append(kappa._stepped(model, "W_out", rules, SGD, DEFAULT_BETAS, 64, seed, PROBE["data"], *batches,
+                                            kappa.Run()))
             finally:
                 kappa._classes = classes
         f_unit, f = ((line.forward(1e-3) - line.forward(-1e-3)) / 2e-3 for line in lines)
