@@ -7,6 +7,7 @@ import torch
 from tensor_engine import ADAM, Graph, derive_for, parameterize
 from tensor_engine.claims.attainment import attains_table
 from tensor_engine.torch_model import GraphModel, Shape
+from tests.slope_null import SETS, Mean, log_slope
 
 WIDTHS = (64, 256, 1024)
 SHIFT = -8.0            # P(N(0, O(1)) > 8) ~ 1e-15: relu6' vanishes on the input's whole support
@@ -21,8 +22,8 @@ def relu6_net() -> Graph:
     return g
 
 
-def grad_rms(graph, derivation, width: int, shift: float | None) -> dict[str, float]:
-    torch.manual_seed(0)
+def grad_rms(graph, derivation, width: int, shift: float | None, seed: int = 0) -> dict[str, float]:
+    torch.manual_seed(seed)
     shape = Shape({"in": 8, "hidden": WIDTHS[0], "out": 4}, {"width": width / WIDTHS[0]}, {})
     model = GraphModel(graph, derivation, parameterize(derivation, ADAM), shape).double()
     if shift is not None:
@@ -45,7 +46,8 @@ def test_the_engine_flags_the_gradients_a_vanishing_derivative_kills():
     killed = {w: grad_rms(g, d, w, SHIFT) for w in WIDTHS}
     for name in ("W",):
         predicted = np.array([d.grad[name].value({"width": w / WIDTHS[0]}) for w in WIDTHS])
-        # the reading is the unshifted network's (its measured slope matches), the shifted one is far below it
-        slope = np.polyfit(np.log(WIDTHS), np.log([reference[w][name] for w in WIDTHS]), 1)[0]
-        assert abs(slope - np.polyfit(np.log(WIDTHS), np.log(predicted), 1)[0]) < 0.2
+        # the reading is the unshifted network's (its measured slope, over seed sets, matches), the shifted one is far
+        # below it
+        measured = [log_slope(WIDTHS, [grad_rms(g, d, w, None, seed)[name] for w in WIDTHS]) for seed in range(SETS)]
+        assert Mean.of(measured).conforms(log_slope(WIDTHS, predicted))
         assert all(killed[w][name] < 1e-6 * predicted[i] * reference[WIDTHS[0]][name] for i, w in enumerate(WIDTHS))

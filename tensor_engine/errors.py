@@ -28,6 +28,10 @@ class BoundedCopySum(DerivationError):
         self.params = params
 
 
+class TermCount(ValueError):
+    """A rule read a term count (one term, term i of n, a scale or argument of several) its inputs do not have."""
+
+
 class SearchExhausted(Exception):
     """A normal-form search past its step budget (`exponents.search_budget`). Not a `DerivationError`: no derivation
     step reads it as a refusal of its own; only the reader that set the budget catches it."""

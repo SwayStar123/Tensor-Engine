@@ -10,7 +10,7 @@ from typing import NamedTuple
 from .assumptions import UNREACHED_GRADIENT
 from .claims.attainment import Unattained
 from .claims.core import shifted
-from .errors import DerivationError
+from .errors import DerivationError, TermCount
 from .exponents import Affine, Mono, axes_carried, carries_axis, mono_max, mono_min, representation, without_axes
 from .graph import Op
 
@@ -104,7 +104,7 @@ def typed_run(unattained: Unattained, op: Op, direction: str, run: Callable[[], 
         try:
             with shifted(tagging(unattained, op, direction, power, issued)):
                 out = run()
-        except ValueError:      # the tags split terms the rule reads as one (a term count): they moved its result
+        except TermCount:      # the tags split terms the rule reads as one: they moved its result
             return None
         if {k: [unmarked(t) for t in v] for k, v in out.items()} != plain:
             return None

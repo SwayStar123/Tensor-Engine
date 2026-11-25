@@ -11,7 +11,7 @@ from typing import Any, Callable
 from .. import claims as claims_package
 from .. import rules
 from ..claims.core import effect_regimes, gradient_of, held_readings, log_held, read_under, requiring
-from ..errors import DerivationError
+from ..errors import DerivationError, TermCount
 from ..exponents import ONE
 from . import (walk, Absent, Acting, And, Attr, Case, Cat, Change, Claim, Cond, DeviatingAlong, Deviation, Do, Each,
                EffectiveCount, Else, Emit, Expr, Fail, FixedSums, Flag, If, Input, Item, Le, Let, MaxOf, Need, Not,
@@ -69,7 +69,7 @@ def _record(node, env, arm: str) -> None:
 
 def _one(terms: list, what: str):
     if len(terms) != 1:
-        raise ValueError(f"{what}: expected one term, got {len(terms)}")
+        raise TermCount(f"{what}: expected one term, got {len(terms)}")
     return terms[0]
 
 
@@ -95,7 +95,7 @@ def _claim_combinations(node: Claim, env) -> tuple:
     args = [(name, evaluate(e, env)) for name, e in node.args]
     for name, terms in args:
         if len(terms) > 1 and any(coef < 0 for term in c.terms for arg, coef in term if arg == name):   # not a read
-            raise ValueError(f"claim {node.name}: argument {name} has {len(terms)} terms and a negative coefficient")
+            raise TermCount(f"claim {node.name}: argument {name} has {len(terms)} terms and a negative coefficient")
     return c, _combinations(args)
 
 
@@ -253,7 +253,7 @@ def _eval_Scale(node, env) -> list:
 def _scaled(terms: list, claim, name: str, term: int | None) -> list:
     k = claim.value(name) if term is None else claim.coef(term, name)
     if k < 0 and len(terms) > 1:
-        raise ValueError(f"a negative scale of {len(terms)} terms")
+        raise TermCount(f"a negative scale of {len(terms)} terms")
     return [t * k for t in terms]
 
 
@@ -302,7 +302,7 @@ def _eval_Claim(node, env) -> list:
 def _eval_Term(node, env) -> list:
     terms = evaluate(node.e, env)
     if len(terms) <= node.index or (node.count is not None and len(terms) != node.count):
-        raise ValueError(f"term {node.index} of {len(terms)} (expected {node.count})")
+        raise TermCount(f"term {node.index} of {len(terms)} (expected {node.count})")
     return [terms[node.index]]
 
 

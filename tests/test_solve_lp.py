@@ -231,9 +231,9 @@ def test_memo_returns_copies():
 def test_memo_hit_on_an_infeasible_solve_names_its_own_rows(with_desideratum):
     """Two infeasible solves of the same expressions under different reasons, in one memo: each conflict names the
     rows of its own call, not those of the first."""
-    from tensor_engine.desiderata import Desideratum
-    desiderata = (witnessed("non_lazy", (Affine(Mono.of(width=-5), ((B, F(1)),)), Affine(Mono.of(width=-6), ((B, F(1)),))),
-                              "b <= 5 or b <= 6"),) if with_desideratum else ()
+    desiderata = (witnessed("non_lazy", (Affine(Mono.of(width=-5), ((B, F(1)),)),
+                                         Affine(Mono.of(width=-6), ((B, F(1)),))), "b <= 5 or b <= 6"),
+                  ) if with_desideratum else ()
     token = solve._solve_memo.set({})
     try:
         conflicts = []
@@ -253,10 +253,10 @@ def test_case_split_keeps_no_node_certificate_and_its_memo_keys_share_their_part
     (`_certify_branches` certifies a returned search); the nodes' memo keys share one variables, order and pins tuple
     (`_shared`) and their certificates the exact rows, reasons and names: a split's memory does not grow with copies
     of what its nodes repeat."""
-    from tensor_engine.desiderata import Desideratum, enforce
+    from tensor_engine.desiderata import enforce
     rows = _rows([({A: 1, B: 1}, 1), ({A: -1}, 0), ({B: -1}, 0)])
     either = witnessed("non_lazy", (Affine(Mono.of(width=F(1, 2)), ((B, F(-1)),)),
-                                      Affine(Mono.of(width=F(0)), ((A, F(1)),))), "b >= 1/2 or a <= 0")
+                                    Affine(Mono.of(width=F(0)), ((A, F(1)),))), "b >= 1/2 or a <= 0")
     memo, certificates = {}, []
     memo_token, token = solve._solve_memo.set(memo), solve._solve_certificates.set(certificates)
     try:
