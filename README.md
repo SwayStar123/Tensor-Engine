@@ -116,7 +116,8 @@ for _ in range(3):
 The base constants (`base_lr`, `base_eps`, ...) are the O(1) numbers the theory leaves open: tune them on a small
 model and reuse them at scale (section 3). Each value has one anchor:
 - optimizer values (lr, eps, weight decay, betas) are the base constants at `reference`, the build they were tuned at:
-  `param_groups` returns base × F(scale) / F(reference);
+  `param_groups` returns base × F(scale) / F(reference) (for a beta, its complement: 1 - beta = (1 - base beta) ×
+  F(scale) / F(reference));
 - init stds start from each parameter's init recorded at the traced build, numeric op constants from the op's
   traced attribute (e.g. an attention scale), gauge multipliers and derived factors from 1; each moves by
   F(scale) / F(traced build).

@@ -611,7 +611,7 @@ def param_groups(model: GraphModel, base_lr: float, base_eps: float | None = Non
     return bridge_param_groups(model.params, model.rules, model.shape.ratios, base_lr, base_eps, optimizer=optimizer,
                                graph=model.graph, engine_name=lambda key: key.rsplit("__", 1)[0],
                                base_weight_decay=base_weight_decay, base_betas=base_betas, base_steps=base_steps,
-                               evaluate=lambda value, ratios, what, base: value.value(ratios, base))
+                               moving=lambda value, ratios, what: value)
 
 
 def loss_fn(logits: list[torch.Tensor], targets: torch.Tensor) -> torch.Tensor:

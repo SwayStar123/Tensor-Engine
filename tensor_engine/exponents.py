@@ -664,11 +664,11 @@ def without_axes(x: Scale, prefix: str) -> Scale:
                         for g in _groups(x)))
 
 
-def moved(x: Scale, ratios: Mapping[str, float | Fraction], what: str, scale: float | Fraction = 1) -> float:
-    """``scale`` times the factor ``x`` moves by between two builds (``ratios``: each axis's end / start size, read
-    exactly) whatever its branches' O(1) constants: the one every monomial of its normal form moves by, compared in
-    exact arithmetic (a common factor pulls through every min and max), rounded once (`Mono.value`). Refused
-    (`OpenBranchConstants`) where two differ."""
+def joint(x: Scale, ratios: Mapping[str, float | Fraction], what: str) -> Mono:
+    """A monomial of ``x`` that moves by ``x``'s factor between two builds (``ratios``: each axis's end / start size,
+    read exactly) whatever its branches' O(1) constants: every monomial of its normal form moves by the same factor,
+    compared in exact arithmetic (a common factor pulls through every min and max). Refused (`OpenBranchConstants`)
+    where two differ."""
     exact = {}
     for axis in sorted(x.axes):      # read, not listed: a mapping may give unlisted axes (`torch_model.AxisRatios`)
         try:
@@ -678,11 +678,17 @@ def moved(x: Scale, ratios: Mapping[str, float | Fraction], what: str, scale: fl
     first, *others = (m for g in _groups(x) for m in g)
     if any(not _same_factor(first, m, exact) for m in others):
         factors = [m.value(ratios) for g in _groups(x) for m in g]
+        shown = {axis: str(ratio) for axis, ratio in ratios.items()}
         raise OpenBranchConstants(f"{what} = {x}: its branches move by different factors ({min(factors):.6g} to "
-                                  f"{max(factors):.6g}) at size ratios { {a: str(r) for a, r in ratios.items()} }, so its factor rests on their "
-                                  "relative constants, which the theory leaves open; move along builds where every "
-                                  "branch scales alike")
-    return first.value(ratios, scale)
+                                  f"{max(factors):.6g}) at size ratios {shown}, so its factor rests on their relative "
+                                  "constants, which the theory leaves open; move along builds where every branch "
+                                  "scales alike")
+    return first
+
+
+def moved(x: Scale, ratios: Mapping[str, float | Fraction], what: str, scale: float | Fraction = 1) -> float:
+    """``scale`` times the factor ``x`` moves by (`joint`), rounded once (`Mono.value`)."""
+    return joint(x, ratios, what).value(ratios, scale)
 
 
 def _same_factor(a: Mono, b: Mono, ratios: Mapping[str, Fraction]) -> bool:
