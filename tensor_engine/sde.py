@@ -498,12 +498,12 @@ def _filter_power_sums(transform: Transform | TransformRuleData, betas) -> tuple
     return None if None in sums else sums
 
 
-def momentum_filter_tau(transform: Transform | TransformRuleData, betas) -> float:  # boundary: float — a report
+def momentum_filter_tau(transform: Transform | TransformRuleData, betas) -> float:
     """S3/S2^(3/2), S_p = sum_k |h_k|^p, for the filter returned by a transform."""
     if (sums := _filter_power_sums(transform, betas)) is not None:
         return certified.product([(sums[0], Fraction(1)), (sums[1], Fraction(-3, 2))])
     filt = transform.momentum_filter(betas)
-    return filt.power_sum(3) / filt.power_sum(2) ** 1.5
+    return filt.power_sum(3) / filt.power_sum(2) ** 1.5  # boundary: float — executed filter statistic
 
 
 def _claim_names(claims) -> str:

@@ -319,7 +319,8 @@ def test_a_sum_of_deterministic_parts_is_deterministic():
 
 def test_a_summand_is_oblique_exactly_where_its_cross_term_is_nonzero():
     """Master: parts (mean 0.5, RMS 2) and (mean 1e-17, RMS 1) read the first summand as not oblique ((1 + 1e-17) - 1
-    rounds to 0); the cross term m_i r_i sum_{j != i} m_j r_j is decided exactly."""
+    rounds to 0); the cross term m_i r_i sum_{j != i} m_j r_j is decided exactly, and cos^2 rounded once from the
+    exact moments (master: float, refused only past 1 + 1e-9)."""
     from tensor_engine.along import Along, summand_cosines
     rng = random.Random(10)
     for _ in range(1000):
@@ -330,3 +331,7 @@ def test_a_summand_is_oblique_exactly_where_its_cross_term_is_nonzero():
             continue
         found = summand_cosines(parts)
         assert [oblique for _, oblique in found] == [s * (sum(shares) - s) != 0 for s in shares], parts
+        squares = [Fraction(r) ** 2 for _, r in parts]       # cos^2 against the exact moments, rounded once
+        ms = sum(q * (1 - Fraction(a.mean) ** 2) for q, (a, _) in zip(squares, parts)) + sum(shares) ** 2
+        assert [c for c, _ in found] == [float((q + s * (sum(shares) - s)) ** 2 / (q * ms))
+                                          for q, s in zip(squares, shares)], parts

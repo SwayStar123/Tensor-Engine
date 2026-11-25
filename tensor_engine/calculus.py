@@ -2581,7 +2581,7 @@ class Kronecker(Transform):
         vals, vecs = torch.linalg.eigh(stat + eps * eye)
         return (vecs * vals.clamp_min(eps).pow(-power)) @ vecs.T
 
-    def execute(self, g, state, t, betas, eps, *, weight=None):  # boundary: float — executed inverse roots
+    def execute(self, g, state, t, betas, eps, *, weight=None):
         self._executed()
         import torch
 
@@ -2597,8 +2597,8 @@ class Kronecker(Transform):
         m_correction = _bias_correction(state, "m", b1)
         working = working_dtype(self.formed, g.dtype)
         if (t - 1) % self.every == 0:
-            state["PL"] = self.inverse_root((state["L"] / stat_correction).to(working), float(self.e_left), eps)
-            state["PR"] = self.inverse_root((state["R"] / stat_correction).to(working), float(self.e_right), eps)
+            state["PL"] = self.inverse_root((state["L"] / stat_correction).to(working), float(self.e_left), eps)  # boundary: float — executed inverse roots
+            state["PR"] = self.inverse_root((state["R"] / stat_correction).to(working), float(self.e_right), eps)  # boundary: float — executed inverse roots
         return (state["PL"] @ (state["m"] / m_correction).to(working) @ state["PR"]).to(g.dtype)
 
     def first_step(self, law, betas):
@@ -2612,7 +2612,7 @@ class Kronecker(Transform):
         if self.block is not None:
             raise FirstStepRefused("first-step coefficients of blocked Shampoo: each block has its own gradient spectrum")
         from .step_constants import spectral_response
-        return spectral_response(law, float(1 - 2 * self._powers))
+        return spectral_response(law, float(1 - 2 * self._powers))  # boundary: float — numeric first-step constants
 
     def momentum_filter(self, betas):
         return Filter.ema(betas[0])     # a non-executed variant's is declared (`DECLARED_MOMENTUM_FILTER`)

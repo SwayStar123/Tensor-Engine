@@ -141,20 +141,21 @@ def summand_cosines(parts: list[tuple[Along | None, float]]) -> list[tuple[float
     nonzero, so y's direction is not x_i's plus an orthogonal part. cos^2 None where a cross term is not derived."""
     from .errors import FirstStepRefused
     means = [None if a is None else a.mean for a, _ in parts]
-    if sum(m is None or m != 0.0 for m in means) <= 1:
-        ms = sum(r * r for _, r in parts)
-        return [(r * r / ms if ms > 0 else 0.0, False) for _, r in parts]
+    squares = [Fraction(r) ** 2 for _, r in parts]          # exact throughout, rounded once per cos^2
+    if sum(m is None or m != 0 for m in means) <= 1:
+        ms = sum(squares)
+        return [(float(square / ms) if ms > 0 else 0.0, False) for square in squares]
     if None in means:
         return [(None, False)] * len(parts)
-    shares = [Fraction(m) * Fraction(r) for m, (_, r) in zip(means, parts)]     # exact: a cross term's zero decides
+    shares = [Fraction(m) * Fraction(r) for m, (_, r) in zip(means, parts)]
     total = sum(shares)
-    ms = sum_rms(parts) ** 2
+    ms = sum(square * (1 - Fraction(m) ** 2) for square, m in zip(squares, means)) + total ** 2
     out = []
-    for share, (_, r) in zip(shares, parts):
-        cross = float(share * (total - share))
-        cosine = (r * r + cross) ** 2 / (r * r * ms) if r > 0 and ms > 0 else 0.0
-        if cosine > 1.0 + 1e-9:         # Cauchy-Schwarz: a correlation of independent summands with their sum
-            raise FirstStepRefused(f"a summand's squared cosine with its sum is {cosine:.6g} > 1: the summands' "
-                                   "derived moments are inconsistent")
-        out.append((min(cosine, 1.0), share * (total - share) != 0))
+    for share, square in zip(shares, squares):
+        cross = share * (total - share)
+        cosine = (square + cross) ** 2 / (square * ms) if square > 0 and ms > 0 else Fraction(0)
+        if cosine > 1:          # Cauchy-Schwarz: a correlation of independent summands with their sum
+            raise FirstStepRefused(f"a summand's squared cosine with its sum is {float(cosine):.6g} > 1: the "
+                                   "summands' derived moments are inconsistent")
+        out.append((float(cosine), cross != 0))
     return out
