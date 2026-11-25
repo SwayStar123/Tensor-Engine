@@ -440,8 +440,8 @@ class Act(Primitive):
             # (g o f'(x)) . x = g . f(x) for a positively homogeneous f, whose f'^2 and x^2 are independent (f' reads
             # the sign): the share is kept exactly, its lost direction now f(x)'s (oblique) unless f is the identity;
             # another activation's share is not derived
-            if g.radial == 1.0:
-                return {"radial": 1.0, "oblique": False}
+            if not g.projected:
+                return {}
             if activation.scale != "homogeneous":
                 return {"radial": None}
             return {"radial": g.radial, "oblique": g.oblique or not activation.preserves_values}

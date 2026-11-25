@@ -169,9 +169,13 @@ class Stat:
     # its entries' second moments over its fixed-size feature axes (`along.Along`; None: not derived, possibly correlated)
     along: Along | None = field(default=Along(), compare=False, repr=False)
     # a gradient's: E (g . x)^2 / E g^2 per unit vector x along its forward tensor (1: independent of it; 0: orthogonal
-    # to it at every use, as a normalisation's input gradient; None: not derived); ``oblique``: that share came from a
-    # summand split with a cross term of means, so its lost direction is not the tensor's own (`summand_gradient`)
+    # to it at every use, as a normalisation's input gradient; None: not derived). ``projected``: a computed or
+    # underived share (a direction removed upstream, or the share reweighted); False: exactly 1 by structure, which
+    # rules branch on, never on the share's value (`UNPROJECTED`); radial None and ``oblique`` imply projected.
+    # ``oblique``: that share came from a summand split with a cross term of means, so its lost direction is not the
+    # tensor's own (`summand_gradient`)
     radial: float | None = 1.0
+    projected: bool = False
     oblique: bool = False
     # its rows' per-use mean square carries per-use random factors (`varies`) shared along its growing axes or weighing
     # a fixed number of streams: over any group the statistic's relative variance is not small at the shape, so a
@@ -238,14 +242,18 @@ def with_profile(stat: Stat, ms: np.ndarray) -> Stat:
     return replace(scaled(stat, math.sqrt(mean)), profile=None if flat else profile)
 
 
+# a gradient whose radial share is exactly 1 by structure (`Stat.projected`)
+UNPROJECTED = {"radial": 1.0, "projected": False, "oblique": False}
+
+
 def summand_gradient(g: Stat, cosine: tuple[float | None, bool]) -> Stat:
     """``g`` handed to one summand of its forward tensor (``cosine``: its squared cosine with the sum and whether the
     split is oblique, `along.summand_cosines`): g's lost radial share times that cosine. Not derived (None) where either
     is not, or where g's share already came from an oblique split: its lost direction is then not its tensor's, and a
     radial share does not record which it is."""
     value, oblique = cosine
-    if g.radial == 1.0:
-        return replace(g, oblique=False)
+    if not g.projected:
+        return g
     if g.radial is None or value is None or g.oblique:
         return replace(g, radial=None)
     return replace(g, radial=1.0 - (1.0 - g.radial) * value, oblique=oblique)
@@ -288,7 +296,7 @@ def mixed_gaussian(sc: "StepContext", to, g: Stat, ms: float, fan_in: float | No
     (`haar_inv_width`), else Gaussian."""
     # the map's input gradient: coupling is read at uniform weights only, W_z zero there
     out = gaussian_read(sc, to, replace(g, rms=math.sqrt(max(ms, 0.0)), mixed=True, score_rows=None, key_uses=None,
-                                        along=INDEPENDENT, radial=1.0, profile=None, coupled=None))
+                                        along=INDEPENDENT, profile=None, coupled=None, **UNPROJECTED))
     if fan_in is None:
         return out
     w = (wishart_inv_width(g.inv_width, fan_in) if orthogonal_rows is None
@@ -1675,7 +1683,7 @@ def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataL
             for i, gi in zip(ins, rules_[iid].backward(g) if g.profile is None else _profiled(op, g, rules_[iid], sc)):
                 if i is not None:
                     grads[i].append(gi if rules_[iid].structured else
-                                    replace(gi, along=None if structured(g.along) else INDEPENDENT, radial=1.0))
+                                    replace(gi, along=None if structured(g.along) else INDEPENDENT, **UNPROJECTED))
         return totals[::-1]
     totals = sweep(seed)
     # the Jacobian's Gram matrix across uses is the backward structure of an i.i.d. loss gradient; it differs from the signals'
@@ -1858,6 +1866,16 @@ def _correlated(stat: Stat) -> Stat:
     return replace(stat, rho=stat.uses.mean, rho_across=stat.uses.across_mean)
 
 
+def _merged_radial(parts: Sequence[Stat], energy: Sequence[float], total: float) -> float | None:
+    """The merged paths' radial share: 1 minus their lost energy e (1 - q) over ``total``, the sum of every e in order,
+    an unprojected path's loss exactly 0. In [0, 1] in floats for shares in [0, 1]: each lost term rounds to at most its
+    e, and a float sum is monotone in its terms, so the losses' sum is at most ``total`` (equal when every path is
+    orthogonal: share exactly 0) and at least 0 (exactly 0 with no projected path: share exactly 1)."""
+    if any(p.radial is None for p in parts):
+        return None
+    return 1.0 - sum(e * (1.0 - p.radial) if p.projected else 0.0 for p, e in zip(parts, energy)) / total
+
+
 def _total(parts: list[Stat]) -> Stat:
     """The gradient of a tensor read by several ops: independent paths add in mean square (a single path keeps its mean absolute
     value, several are read as Gaussian); the use correlations, the Jacobian sharing and its anisotropy are the energy-weighted
@@ -1865,11 +1883,8 @@ def _total(parts: list[Stat]) -> Stat:
     average out)."""
     if not parts:
         return Stat(0.0)
-
-    def alone(p):           # a share kept whole has no lost direction to be oblique (as the merge reads it)
-        return p if p.radial != 1.0 else replace(p, oblique=False)
     if len(parts) == 1:
-        return alone(parts[0])
+        return parts[0]
     energy = [p.rms ** 2 for p in parts]
     total = sum(energy)
     active = [(p, e) for p, e in zip(parts, energy) if e > 0]
@@ -1881,7 +1896,7 @@ def _total(parts: list[Stat]) -> Stat:
     if total == 0:
         return Stat(0.0, positions=positions)
     if len(active) == 1:
-        return alone(active[0][0])
+        return active[0][0]
     if any(p.coupled is not None for p, _ in active):
         raise FirstStepRefused("a gradient correlated with its map's input (`Stat.coupled`) merged with other paths: "
                                "their joint law with that input is not derived")
@@ -1905,9 +1920,8 @@ def _total(parts: list[Stat]) -> Stat:
                sum(wi * p.share for wi, p in zip(w, active_parts)), any(p.mixed for p in active_parts),
                sum(wi * p.inv_width for wi, p in zip(w, active_parts)), positions=positions,
                loss_kernel=loss_kernel, key_uses=key_uses, along=_merged_along(active_parts, w),
-               radial=None if any(p.radial is None for p in active_parts)
-               else sum(wi * p.radial for wi, p in zip(w, active_parts)),
-               oblique=any(p.oblique and p.radial != 1.0 for p in active_parts))
+               radial=_merged_radial(active_parts, active_energy, total),
+               projected=any(p.projected for p in active_parts), oblique=any(p.oblique for p in active_parts))
     profiles = [p.profile for p in active_parts if p.profile is not None]
     if not profiles:
         return out

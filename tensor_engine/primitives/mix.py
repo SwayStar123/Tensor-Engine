@@ -73,7 +73,7 @@ def mixed_stream(sc, op, w, x, over: int, targets: int, rest: int, scale: float)
     """y[t, r] = scale sum_o w[o, t] x[o, r] from second moments (`STREAM_MOMENTS`): w over (over, targets) and x over
     (over) carry their `along.Along`, x's ``rest`` other coordinates are independent. Returns the output's `Stat` and
     the backward map g -> (dw, dx); ``op`` is the op its refusals name."""
-    from ..step_constants import Stat, _correlation, inherited_atoms, product_stat, scaled, varies
+    from ..step_constants import UNPROJECTED, Stat, _correlation, inherited_atoms, product_stat, scaled, varies
     from ..use_kernels import Uses
     mw, mx = w.along.mean, x.along.mean
     w2 = w.along.second(over * targets).reshape(over, targets, over, targets)
@@ -122,7 +122,7 @@ def mixed_stream(sc, op, w, x, over: int, targets: int, rest: int, scale: float)
             raise UnsupportedFirstStepError(op.kind, op, "a gradient whose orthogonality to the weighted sum (a later "
                                             "normalisation's, through summands of underived means or per group) is not "
                                             "derived")
-        if g.oblique and g.radial != 1.0:
+        if g.oblique:
             raise UnsupportedFirstStepError(op.kind, op, "a gradient whose orthogonality was lost along another "
                                             "direction than the weighted sum (`Stat.oblique`): its share along it is "
                                             "not derived")
@@ -140,9 +140,9 @@ def mixed_stream(sc, op, w, x, over: int, targets: int, rest: int, scale: float)
         energy = rest * targets / (rest * targets - (2 * a - a * a) * shared / trace)     # g's energy over h's
         ms_w, dw_along = of_second(dw2, 0.0)
         dw = product_stat(sc, op.inputs[0], g, replace(x, rms=x.rms * math.sqrt(energy * ms_w)), rest)
-        return (replace(scaled(dw, abs(scale)), along=dw_along, radial=1.0),
+        return (replace(scaled(dw, abs(scale)), along=dw_along, **UNPROJECTED),
                 replace(scaled(dx, abs(scale)), along=dx_along,
-                        radial=g.radial if over == 1 or g.radial == 1.0 else None))
+                        radial=g.radial if over == 1 or not g.projected else None))
     return out, backward
 
 

@@ -50,12 +50,10 @@ NEW_TOL = 'todo: calibrated tolerance bands; a hand-picked band on a value drawn
 NOQA_REEXPORT = 'a re-export or a side-effect import (registration / import order), formerly `noqa`'
 OPTIONAL_ATTR = 'optional for this op kind: some builders omit the key'
 PROBE = 'a probe whose failure has one documented meaning (None / False / skip)'
-RADIAL = "#457: `radial` sentinel compared after `step_constants._total`'s float-weighted merge"
 RANK = 'todo: an undeclared `rank` field read by duck typing (declare it on `Transform`)'
 RANK_TOL = 'todo: calibrated tolerance bands; a numerical-rank threshold'
 REACHED = 'todo: a rule method reaches a measurement (confirm the path or cut it)'
 REPORT = 'a report value formatted for people, not an exact quantity'
-ROUNDOFF = '#457: compares a quantity round-off can leave off its exact value'
 ROUNDOFF451 = '#451: compares a quantity round-off can leave nonzero'
 ROUND_TOL = 'todo: calibrated tolerance bands; a float32 round-off band'
 RULE_KEY = 'a rule-table key (a primitive kind), not a parameter name'
@@ -1306,20 +1304,6 @@ DEFECTS: tuple[Site, ...] = (
     Site('duplicate-function', 'tests/tp_helpers.py', '_moment', 'def _moment', 1, TEST_DUP),
     Site('duplicate-function', 'tests/tp_models.py', 'lora_stack.adapted', 'def adapted', 1, TEST_DUP),
     Site('float-equality', 'tensor_engine/along.py', 'summand_cosines', 'cross != 0.0', 1, ROUNDOFF451),
-    Site('float-equality', 'tensor_engine/latent.py', '_through', 'g.radial == 1.0', 1, RADIAL),
-    Site('float-equality', 'tensor_engine/primitives/act.py', 'Act.first_step.radial', 'g.radial == 1.0', 1, RADIAL),
-    Site('float-equality', 'tensor_engine/primitives/expand.py', 'Expand.first_step.backward', 'g.radial != 1.0', 1,
-         RADIAL),
-    Site('float-equality', 'tensor_engine/primitives/mix.py', 'mixed_stream.backward', 'g.radial != 1.0', 1, RADIAL),
-    Site('float-equality', 'tensor_engine/primitives/mix.py', 'mixed_stream.backward', 'g.radial == 1.0', 1, RADIAL),
-    Site('float-equality', 'tensor_engine/primitives/mul.py', 'Mul.first_step.backward', 'g.radial == 1.0', 1, RADIAL),
-    Site('float-equality', 'tensor_engine/primitives/norm.py', 'Norm._radial_share', 'g.radial == 1.0', 1, RADIAL),
-    Site('float-equality', 'tensor_engine/primitives/sinkhorn.py', 'Sinkhorn.first_step.backward', 'ms == 0.0', 1,
-         ROUNDOFF),
-    Site('float-equality', 'tensor_engine/rescaling.py', 'absorbed', 'c != 1.0', 1, ROUNDOFF),
-    Site('float-equality', 'tensor_engine/step_constants.py', '_total', 'p.radial != 1.0', 1, RADIAL),
-    Site('float-equality', 'tensor_engine/step_constants.py', '_total.alone', 'p.radial != 1.0', 1, RADIAL),
-    Site('float-equality', 'tensor_engine/step_constants.py', 'summand_gradient', 'g.radial == 1.0', 1, RADIAL),
     Site('float-in-exact', 'tensor_engine/calculus.py', '<module>', '0.25', 2, KRONECKER),
     Site('float-in-exact', 'tensor_engine/calculus.py', '<module>', '0.5', 2, KRONECKER),
     Site('float-in-exact', 'tensor_engine/calculus.py', 'Kronecker', '0.25', 2, KRONECKER),

@@ -1033,7 +1033,7 @@ class Traced:
                 uses.setdefault(op.param.name, []).append(op)
 
         def factor(op: Op, layer: int) -> float:
-            return engine.base_multiplier[op] * constants.get((op, layer), 1.0)
+            return engine.base_multiplier[op] * float(constants.get((op, layer), 1))
 
         out, members = {}, None
         for stored_name, _ in model.named_parameters(remove_duplicate=False):

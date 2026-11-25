@@ -24,8 +24,8 @@ from .along import INDEPENDENT, Along, fluctuation, of_second, rounded
 from .assumptions import Stated
 from .errors import FirstStepRefused
 from .gaussian_quadrature import normal_stream
-from .step_constants import (GAUSSIAN_ROWS, SCALED_ROWS, Column, GradientLaw, Stat, StepContext, StepRule,
-                             _unit_diagonal)
+from .step_constants import (GAUSSIAN_ROWS, SCALED_ROWS, UNPROJECTED, Column, GradientLaw, Stat, StepContext,
+                             StepRule, _unit_diagonal)
 from .use_kernels import Block, Coherence, Uses
 
 LATENT_QUADRATURE = Stated(
@@ -242,11 +242,11 @@ def _through(g: Stat, cotangent: np.ndarray, jacobian: np.ndarray, zero: np.ndar
     ms = float(v.mean())
     common = dict(profile=None, score_rows=None, key_uses=None)
     if ms <= 0.0:
-        return replace(g, rms=0.0, abs_mean=0.0, along=INDEPENDENT, radial=1.0, **common)
+        return replace(g, rms=0.0, abs_mean=0.0, along=INDEPENDENT, **UNPROJECTED, **common)
     return replace(g, rms=g.rms * math.sqrt(ms), abs_mean=g.abs * float(np.sqrt(v).mean() / np.sqrt(u).mean()),
                    kurt=g.kurt * float((v * v).mean()) / ms ** 2 / float((u * u).mean()),
                    along=Along(0.0, cov / ms) if len(v) > 1 else INDEPENDENT,
-                   radial=1.0 if g.radial == 1.0 else None, **common)
+                   radial=None if g.projected else g.radial, **common)
 
 
 def valued(value: np.ndarray, like: Stat, sc: StepContext, dims) -> Stat:
