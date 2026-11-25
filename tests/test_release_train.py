@@ -71,7 +71,17 @@ def _write_data(root, *, seq=128, windows=40):
 
 TINY = set()    # the names of the configs `_tiny_config` built
 REAL_AUTHORIZE = train.authorize
-pytestmark = pytest.mark.usefixtures("tiny_registry")    # the trainer checks train tiny configs no phase registers
+
+
+@pytest.fixture
+def tiny_registry(monkeypatch):
+    """For a module that opts in with `pytestmark`: the trainer admits the tiny configs no release phase registers
+    (`TINY`) and authorizes every other config for real."""
+    monkeypatch.setattr(train, "authorize",
+                        lambda config, root: None if config["name"] in TINY else REAL_AUTHORIZE(config, root))
+
+
+pytestmark = pytest.mark.usefixtures(tiny_registry.__name__)    # the trainer checks train tiny configs no phase registers
 
 
 def _tiny_config(root, name, arch="llama", arm="engine", **changes):

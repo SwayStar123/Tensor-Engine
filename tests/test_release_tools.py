@@ -38,10 +38,10 @@ from experiments.release.data import Order, Shards, manifest_identity
 from experiments.release.train import NO_EDITS, digest, main as train_main
 from tests import release_fixtures
 from tests.release_fixtures import due_looks, planted_optimum, planted_result, write_planted, write_run
-from tests.test_release_train import REAL_AUTHORIZE, _tiny_config, _write_data
+from tests.test_release_train import REAL_AUTHORIZE, _tiny_config, _write_data, tiny_registry
 
 CONFIG_FIELDS = {field.name for field in dataclasses.fields(RunConfig)}
-pytestmark = pytest.mark.usefixtures("one_thread", "tiny_registry")    # tiny models: one thread; their own registry
+pytestmark = pytest.mark.usefixtures("one_thread", tiny_registry.__name__)    # tiny models: one thread; their own registry
 
 
 @pytest.fixture(autouse=True)
