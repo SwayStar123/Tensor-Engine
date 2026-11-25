@@ -36,7 +36,6 @@ from __future__ import annotations
 
 import copy
 import functools
-import gc
 import math
 from itertools import product
 from dataclasses import dataclass, field, replace
@@ -573,10 +572,10 @@ def _run(model, group: str, rules: dict, optimizer, betas, virtual: int, seed: i
          step: float | None) -> _Replica:
     """One replica (the step ``step``, or the pilot's): its run is released on return, so no two are alive at once."""
     line = _stepped(model, group, rules, optimizer, betas, virtual, seed, data, *batches)
-    forward, readout = line.forward, line.readout
-    replica = _replica(line, _pilot(lambda c: forward(c).mean(0)) if step is None else step)
+    readout = line.readout
+    replica = _replica(line, _pilot(lambda c: line.forward(c).mean(0)) if step is None else step)
+    line.limit.ctx = None       # its bound methods would keep the run in a cycle
     del line
-    gc.collect()
     perp = _perp(model, group, model.graph.tensors[readout.op.output.name].producer, readout.classes)
     replica.row = [x + perp * replica.radial[i // 2] if i % 2 else x for i, x in enumerate(replica.row)]
     return replica
