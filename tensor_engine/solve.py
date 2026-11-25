@@ -7253,7 +7253,10 @@ def _tied_stated(graph: Graph, a: Assumptions) -> tuple:
                                  "write shares the part the identity path carries from the loss: the L gradient "
                                  "contributions add coherently (L)"))
         elif c.common and training:
-            stated.append(_copy_stated(c.site))
+            stated.append(Stated(f"common part of depth copies at {c.site}", "each layer's gradient contribution, odd "
+                                 "at init in its layer's own draws, gains a part common to every layer once those draws "
+                                 "train (their updates are built from the cotangent every layer shares): read coherent "
+                                 "(L) at the training gradient scale, an upper bound (the part's size is not derived)"))
         else:
             stated.append(Stated(f"independent depth copies at {c.site}", "the L layers' gradient contributions, each "
                                  "mean zero (odd in its layer's own sign-symmetric draw), are read as uncorrelated: a "
@@ -7290,10 +7293,15 @@ def _copies_stated(a: Assumptions) -> tuple:
 
 def _coherent_copies_param_stated(graph: Graph, a: Assumptions) -> dict[str, tuple[Stated, ...]]:
     """`provenance.coherent_copies_stated` for each parameter whose gradient reads such a sum
-    (`provenance.copy_sum_readers`)."""
+    (`provenance.copy_sum_readers`), or sums its uses over depth at a bound (`_depth_copy_sums`): its gradient, and the
+    lr or eps sized from it, rest on the bound."""
     result: dict[str, tuple[Stated, ...]] = {}
     for c in coherent_copy_sums(graph, a):
         for name in copy_sum_readers(graph, c.site):
+            result[name] = result.get(name, ()) + (coherent_copies_stated(c),)
+    for c in _depth_copy_sums(graph, a):
+        if c.bound is not None:
+            name = graph.tensors[c.site].producer.param.name
             result[name] = result.get(name, ()) + (coherent_copies_stated(c),)
     return result
 

@@ -1973,13 +1973,11 @@ def copy_sums(graph: Graph) -> list[CopySum]:
 
 
 def depth_copy_sums(graph: Graph) -> list[tuple[CopySum, tuple[str, ...]]]:
-    """The sums over depth of a parameter shared by the L layers of its stream's block (`Graph.tie_depth`): its uses
-    there are L copies of one parameter, read as `copy_sums` reads copies (`roles.tied_gradient_means`): identical, or
-    mean zero at init (a layer's own sign-symmetric draw), else coherent as an upper bound (``bound``). ``common``:
-    a trainable weight on or after the use (`_trained_after`) moves with the stream's cotangent every layer shares.
-    Each with the block's stream updates' names. Not among `copy_sums`: those are indexed by summed feature dims
-    (`Assumptions.init_coherent`) and read by a primitive's own backward rule; a depth sum has no dim and is read where
-    the parameter's uses are summed (`solve._param_uses`)."""
+    """A depth-tied parameter's L uses in its block (`Graph.tie_depth`) as copies of one parameter
+    (`roles.tied_gradient_means`): identical; mean zero at init, odd in the layer's own draws, with a common part once
+    one of them trains (its update is built from the cotangent every layer shares); else coherent, an upper bound
+    (``bound``). With the block's stream updates. Not among `copy_sums`, which are indexed by summed feature dims and
+    read by an op's own backward rule: a depth sum is read where the uses are summed (`solve._param_uses`)."""
     from .primitives import of
     from .roles import WHOLE, ZERO_MEAN, blocks, tied_gradient_means
 
@@ -1989,12 +1987,12 @@ def depth_copy_sums(graph: Graph) -> list[tuple[CopySum, tuple[str, ...]]]:
             depth = of(block.stream.producer).stream_depth(block.stream.producer)
             updates = tuple(op.output.name for op in block.updates)
             for op in (op for op in block.ops if op.output.name in means):
-                m = means[op.output.name]
+                m, odd = means[op.output.name]
                 bound = None if m in (WHOLE, ZERO_MEAN) else (
                     f"the L layers' contributions to {op.param.name}'s gradient at {op.output.name} are neither "
                     f"identical nor of mean zero at init ({m.rest}): their common part's size is not derived")
-                out.append((CopySum(op.output.name, depth, (), m == WHOLE, m != WHOLE and _trained_after(graph, op),
-                                    bound=bound), updates))
+                common = m == ZERO_MEAN and any(graph.params[k].trainable for k in odd)
+                out.append((CopySum(op.output.name, depth, (), m == WHOLE, common, bound=bound), updates))
         return out
     return cached(("depth copy sums",), graph, compute)
 
