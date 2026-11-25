@@ -197,7 +197,8 @@ def test_a_class_the_loss_ignores_fails_its_step_coefficients_through_the_gate()
     derivation = derive_for(traced.graph, ADAM)
     rules = parameterize(derivation, ADAM)
     assert rules["side.weight"].lr is not None
-    result = module_conformance(SharedInput, example, traced, derivation, rules, ADAM, seeds=3)
+    # 6 seeds confirm fc.weight's first-step alignment premise (3 leave it undecided, its own row undetermined)
+    result = module_conformance(SharedInput, example, traced, derivation, rules, ADAM, seeds=6)
     signal = dict(result.signal["width"])
     assert max(signal.pop("side.weight")) < SIGNAL_FLOOR / 1e3, result.signal
     assert all(abs(r - 1) < 1e-3 for ratios in signal.values() for r in ratios), signal
