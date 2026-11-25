@@ -1,0 +1,6 @@
+n 512 seeds 64 (97 s)
+  V'_v finite vs joint: [3] 2.3201/2.3213 (-0.05%)  [7] 3.5920/3.5845 (+0.21%)  [30] 2.1897/2.1369 (+2.47%)  [42] 1.1158/1.1228 (-0.62%)
+  independent xi: a 0.016515 (-1.22%) b 0.00013658 (-0.04%)  |x - x_joint| / |x_joint| 1.183%
+  shared xi: a 0.050202 (+200.25%) b 0.00051804 (+279.17%)  |x - x_joint| / |x_joint| 164.239%
+  se of the seed mean (8 batches): V' 1.45% 0.96% 1.09% 1.54%  a 0.91%  b 1.03%
+  claim 1, rms normalised primal x tangent cross Gram per layer (emb, blocks 1-4, final norm), x sqrt(n): 0.996 1.028 1.032 1.036 1.040 1.035

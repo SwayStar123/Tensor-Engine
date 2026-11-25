@@ -1,0 +1,20 @@
+n 256 seeds 400 (205 s)
+  V'_v finite vs joint: [3] 2.3360/2.3213 (+0.63%)  [7] 3.5603/3.5845 (-0.67%)  [30] 2.1123/2.1369 (-1.15%)  [42] 1.1304/1.1228 (+0.68%)
+  independent xi: a 0.016466 (-1.52%) b 0.0001366 (-0.02%)  |x - x_joint| / |x_joint| 0.815%
+  shared xi: a 0.051009 (+205.08%) b 0.0005148 (+276.80%)  |x - x_joint| / |x_joint| 163.491%
+  claim 1, rms normalised primal x tangent cross Gram per layer (emb, blocks 1-4, final norm), x sqrt(n): 1.000 1.028 1.033 1.037 1.042 1.037
+n 512 seeds 200 (306 s)
+  V'_v finite vs joint: [3] 2.3141/2.3213 (-0.31%)  [7] 3.5698/3.5845 (-0.41%)  [30] 2.1719/2.1369 (+1.64%)  [42] 1.1130/1.1228 (-0.87%)
+  independent xi: a 0.016583 (-0.82%) b 0.00013636 (-0.20%)  |x - x_joint| / |x_joint| 0.873%
+  shared xi: a 0.05005 (+199.34%) b 0.0005055 (+269.98%)  |x - x_joint| / |x_joint| 162.187%
+  claim 1, rms normalised primal x tangent cross Gram per layer (emb, blocks 1-4, final norm), x sqrt(n): 0.997 1.027 1.031 1.036 1.041 1.036
+n 1024 seeds 100 (590 s)
+  V'_v finite vs joint: [3] 2.3065/2.3213 (-0.64%)  [7] 3.5750/3.5845 (-0.27%)  [30] 2.1086/2.1369 (-1.32%)  [42] 1.1186/1.1228 (-0.37%)
+  independent xi: a 0.016753 (+0.19%) b 0.00013532 (-0.96%)  |x - x_joint| / |x_joint| 0.770%
+  shared xi: a 0.051715 (+209.30%) b 0.00051599 (+277.67%)  |x - x_joint| / |x_joint| 163.976%
+  claim 1, rms normalised primal x tangent cross Gram per layer (emb, blocks 1-4, final norm), x sqrt(n): 0.999 1.027 1.032 1.035 1.040 1.035
+n 2048 seeds 30 (761 s)
+  V'_v finite vs joint: [3] 2.3269/2.3213 (+0.24%)  [7] 3.5454/3.5845 (-1.09%)  [30] 2.1540/2.1369 (+0.80%)  [42] 1.1209/1.1228 (-0.17%)
+  independent xi: a 0.016686 (-0.21%) b 0.00013698 (+0.26%)  |x - x_joint| / |x_joint| 0.679%
+  shared xi: a 0.051864 (+210.19%) b 0.00052592 (+284.93%)  |x - x_joint| / |x_joint| 165.559%
+  claim 1, rms normalised primal x tangent cross Gram per layer (emb, blocks 1-4, final norm), x sqrt(n): 1.010 1.028 1.032 1.034 1.042 1.037

@@ -1,0 +1,6 @@
+/usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+joint 256,256,4096 seed 1: a 0.01672 b 0.000136626 V'[3] 2.3213 V'[7] 3.5845 V'[30] 2.1369 V'[42] 1.1228 (21 s)
+/usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+joint 256,256,4096 seed 2: a 0.0166651 b 0.000136423 V'[3] 2.3223 V'[7] 3.5861 V'[30] 2.1365 V'[42] 1.1278 (22 s)
