@@ -389,18 +389,18 @@ def tied_gradient_means(graph: Graph) -> dict[str, tuple[_Mean, frozenset[str]]]
     (read as sharing the part the identity path carries from the loss to every write), J_l the Jacobian from the use's
     output to that write (`_jacobian_mean`); the inputs the gradient reads (`_gradient_reads`) as `_block_means`
     reads them, per-layer buffers read as differing. WHOLE: c_l is the same in every layer (J and every read input
-    identical); ZERO_MEAN: odd in a layer's own sign-symmetric draws, returned with it (J odd in one on the path,
-    linear in the cotangent whatever the rule; or J identical and the gradient multilinear in the read inputs, exactly
-    one odd, in the draws its parity is odd under); else not derived (``rest`` says why)."""
+    identical); ZERO_MEAN: odd in a layer's own sign-symmetric draws, or zero at init, returned with what makes it so
+    (J odd in a draw on the path, linear in the cotangent whatever the rule; or J identical and the gradient
+    multilinear in the read inputs, exactly one mean zero, `_odd_input`); else not derived (``rest`` says why)."""
     from .provenance import cached, init_provenance      # cycle: provenance reads the roles
 
     def compute():
-        out, parity = {}, init_provenance(graph).parity
+        out, found = {}, init_provenance(graph)
         for block in blocks(graph).values():
             means, (local, draws) = _block_means(graph, block, True), _local_draws(graph, block)
             for op in block.ops:
                 if op.param is not None and op.param.name in graph.depth_tied:
-                    out[op.output.name] = _contribution_mean(graph, block, op, means, draws, local, parity)
+                    out[op.output.name] = _contribution_mean(graph, block, op, means, draws, local, found)
         return out
     return cached(("tied gradient means",), graph, compute)
 
@@ -412,7 +412,7 @@ def _gradient_reads(op: Op) -> list[int]:
 
 
 def _contribution_mean(graph: Graph, block: Block, use: Op, means: dict[int, _Mean], draws: set[str],
-                       local: set[str], parity: dict) -> tuple[_Mean, frozenset[str]]:
+                       local: set[str], found) -> tuple[_Mean, frozenset[str]]:
     """`tied_gradient_means` of one use: its Jacobian's mean at the writes it reaches, then its contribution's."""
     jac, at_writes = {id(use.output): (WHOLE, frozenset())}, []
     for op in block.ops[block.ops.index(use) + 1:]:
@@ -442,10 +442,32 @@ def _contribution_mean(graph: Graph, block: Block, use: Op, means: dict[int, _Me
     linear = of(use).linear_inputs(use)
     if j == WHOLE and "param" in linear and set(reads) <= set(linear) and sorted(
             xs, key=lambda x: x == WHOLE) == [ZERO_MEAN] + [WHOLE] * (len(xs) - 1):
-        return ZERO_MEAN, frozenset(k for i in reads for k in local if parity[use.inputs[i].name].get(k) == -1)
+        return _odd_input(graph, block, next(use.inputs[i] for i, x in zip(reads, xs) if x == ZERO_MEAN), local, found)
     whys = [m.rest for m in (j, *xs) if m.rest not in (None, MEAN_ZERO)]
     return _Mean(False, "; ".join(dict.fromkeys(whys)) or f"{use.kind} {use.output.name}: its gradient's mean over "
                  "the blocks is not derived from its Jacobian's and its read inputs'"), frozenset()
+
+
+def _odd_input(graph: Graph, block: Block, x: Tensor, local: set[str], found) -> tuple[_Mean, frozenset[str]]:
+    """A read input mean zero at init (`_block_means`), with what makes it so: the layer's own sign-symmetric draws its
+    parity is odd under and the parameters zero at init it is computed from (a common part once one of them trains);
+    a fresh noise draw alone (none); else, zero only through frozen zero parameters, not derived."""
+    upstream, todo = set(), [x]
+    inside = {id(op.output): op for op in block.ops}
+    while todo:
+        op = inside.get(id(todo.pop()))
+        if op is not None and id(op) not in upstream:
+            upstream.add(id(op))
+            todo += op.inputs
+    ops = [op for op in block.ops if id(op) in upstream]
+    odd = {k for k in local if found.parity[x.name].get(k) == -1}
+    zeros = {op.param.name for op in ops if op.param is not None and op.param.name in found.zero - graph.depth_tied}
+    if odd or any(graph.params[z].trainable for z in zeros):
+        return ZERO_MEAN, frozenset(odd | zeros)
+    if not zeros and any(of(op).noise_channel(op) is not None for op in ops):
+        return ZERO_MEAN, frozenset()
+    return _Mean(False, f"{x.name} is zero at init only through the frozen {', '.join(sorted(zeros)) or 'nothing'}: "
+                 "not shown mean zero"), frozenset()
 
 
 def _same_in_every_block(op: Op, graph: Graph) -> bool:

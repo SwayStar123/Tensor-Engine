@@ -1974,8 +1974,9 @@ def copy_sums(graph: Graph) -> list[CopySum]:
 
 def depth_copy_sums(graph: Graph) -> list[tuple[CopySum, tuple[str, ...]]]:
     """A depth-tied parameter's L uses in its block (`Graph.tie_depth`) as copies of one parameter
-    (`roles.tied_gradient_means`): identical; mean zero at init, odd in the layer's own draws, with a common part once
-    one of them trains (its update is built from the cotangent every layer shares); else coherent, an upper bound
+    (`roles.tied_gradient_means`): identical; mean zero at init, odd in the layer's own draws or zero through its zero
+    parameters, with a common part once one of them trains (its update is built from the cotangent every layer
+    shares); else coherent, an upper bound
     (``bound``). With the block's stream updates. Not among `copy_sums`, which are indexed by summed feature dims and
     read by an op's own backward rule: a depth sum is read where the uses are summed (`solve._param_uses`)."""
     from .primitives import of

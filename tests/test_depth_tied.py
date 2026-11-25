@@ -983,16 +983,20 @@ def test_an_evaluation_of_buffered_writes_states_their_attainment_premise():
 SHARED = {"bias": "b", "gain": "s"}     # kind -> the parameter shared across depth in `_shared_parameter_stack`
 SHARED_DEPTHS = (2, 4, 8, 16)
 SHARED_STEPS = 2        # Adam steps of the trained weights before the trained reading is measured
-# kind, frozen weights -> (identical copies, a training-built common part): s is odd in W_l, so only W_l's training
-# builds a part common to the layers; the readout's moves only the cotangent they share
-SHARED_CASES = {("bias", ()): (True, False), ("bias", ("W",)): (True, False), ("bias", ("head",)): (True, False),
-                ("gain", ()): (False, True), ("gain", ("W",)): (False, False), ("gain", ("head",)): (False, True)}
+# kind, frozen weights, zero-init weights -> (identical copies, a training-built common part): s is odd in W_l (or zero
+# with a zero-init W_l), so only W_l's training builds a part common to the layers; the readout's moves only the
+# cotangent they share
+SHARED_CASES = {("bias", (), ()): (True, False), ("bias", ("W",), ()): (True, False),
+                ("bias", ("head",), ()): (True, False), ("bias", (), ("W",)): (True, False),
+                ("gain", (), ()): (False, True), ("gain", ("W",), ()): (False, False),
+                ("gain", ("head",), ()): (False, True), ("gain", (), ("W",)): (False, True)}
 
 
-def _shared_parameter_stack(kind: str, tied: bool = True, frozen: tuple[str, ...] = ()) -> Graph:
+def _shared_parameter_stack(kind: str, tied: bool = True, frozen: tuple[str, ...] = (),
+                            zero: tuple[str, ...] = ()) -> Graph:
     """h + L^-1 (W_l norm(h) + b) ("bias": b added on the identity path) or h + L^-1 s * W_l norm(h) ("gain": s
     multiplying the layer's own projection), each layer's W_l its own, b or s shared across depth where ``tied``,
-    ``frozen`` held at their init."""
+    ``frozen`` held at their init, ``zero`` initialised at zero."""
     g = Graph()
     vocab, d = g.dim("vocab"), g.dim("d", width=1)
     h = g.stream(g.linear(g.input("tokens", vocab), d, "embed"), "stream", depth=Mono.of(depth=1))
@@ -1002,6 +1006,8 @@ def _shared_parameter_stack(kind: str, tied: bool = True, frozen: tuple[str, ...
     if tied:
         g.tie_depth(SHARED[kind])
     g.freeze(*frozen)
+    for name in zero:
+        g.params[name].zero_init = True
     return g
 
 
@@ -1009,31 +1015,33 @@ def _at_scale(graph: Graph, scale: GradientScale):
     return derive_for(graph, ADAM, Assumptions(gradient_scale=scale))
 
 
-def _shared_gain(kind: str, frozen: tuple[str, ...], scale: GradientScale) -> Mono:
+def _shared_gain(kind: str, frozen: tuple[str, ...], zero: tuple[str, ...], scale: GradientScale) -> Mono:
     """The engine's gain of the shared parameter's gradient sum over depth at ``scale`` (`solve._tied_gradient_gains`)."""
     from tensor_engine.solve import _tied_gradient_gains
-    g = _shared_parameter_stack(kind, frozen=frozen)
+    g = _shared_parameter_stack(kind, frozen=frozen, zero=zero)
     return _tied_gradient_gains(g, _at_scale(g, scale).assumptions)[SHARED[kind]]
 
 
-@pytest.mark.parametrize("kind, frozen", list(SHARED_CASES))
-def test_a_shared_parameters_gradient_adds_over_depth_as_its_copies_do(kind, frozen):
+@pytest.mark.parametrize("kind, frozen, zero", list(SHARED_CASES))
+def test_a_shared_parameters_gradient_adds_over_depth_as_its_copies_do(kind, frozen, zero):
     """b's use reads no input and its write reaches the stream unweighted, so every layer's contribution is the stream's
     cotangent, which the identity path carries alike to every write: identical copies, coherent (L). s multiplies each
     layer's own projection, odd in W_l: mean zero at init, a CLT sum (sqrt L), and at the training scale too unless W_l
-    trains, whose update, built from the cotangent the layers share, gives them a common part (coherent). The gain is
-    the shared gradient's over one layer's (the untied graph's)."""
+    trains, whose update, built from the cotangent the layers share, gives them a common part (coherent); a zero-init
+    W_l likewise, its value being that update. The gain is the shared gradient's over one layer's (the untied
+    graph's)."""
     from tensor_engine import provenance
     from tensor_engine.exponents import mono_max
-    identical, common = SHARED_CASES[kind, frozen]
-    tied, untied = _shared_parameter_stack(kind, frozen=frozen), _shared_parameter_stack(kind, False, frozen)
+    identical, common = SHARED_CASES[kind, frozen, zero]
+    tied, untied = _shared_parameter_stack(kind, frozen=frozen, zero=zero), _shared_parameter_stack(kind, False, frozen,
+                                                                                                    zero)
     (c, updates), = provenance.depth_copy_sums(tied)
     assert (c.site, c.identical, c.common, c.bound, updates) == (SHARED[kind], identical, common, None, ("res",))
     for scale in GradientScale:
         how = "aligned" if identical or common and scale == GradientScale.TRAINING else "independent"
         d, u = _at_scale(tied, scale), _at_scale(untied, scale)
-        assert _shared_gain(kind, frozen, scale) == mono_max(rules.sum_gains(Mono.of(depth=1), how))
-        assert d.params[SHARED[kind]].grad == u.params[SHARED[kind]].grad + _shared_gain(kind, frozen, scale)
+        assert _shared_gain(kind, frozen, zero, scale) == mono_max(rules.sum_gains(Mono.of(depth=1), how))
+        assert d.params[SHARED[kind]].grad == u.params[SHARED[kind]].grad + _shared_gain(kind, frozen, zero, scale)
 
 
 def test_a_shared_gain_reading_the_stream_is_read_coherent_as_a_bound_and_stated():
@@ -1061,14 +1069,15 @@ def test_a_shared_gain_reading_the_stream_is_read_coherent_as_a_bound_and_stated
 
 
 @functools.cache
-def _shared_executor(kind: str, frozen: tuple[str, ...]):
+def _shared_executor(kind: str, frozen: tuple[str, ...], zero: tuple[str, ...]):
     from tensor_engine import parameterize
-    graph = _shared_parameter_stack(kind, frozen=frozen)
+    graph = _shared_parameter_stack(kind, frozen=frozen, zero=zero)
     d = derive_for(graph, ADAM)
     return graph, d, parameterize(d, ADAM)
 
 
-def _shared_contribution_gains(kind: str, frozen: tuple[str, ...], depth: int, seed: int) -> list[float]:
+def _shared_contribution_gains(kind: str, frozen: tuple[str, ...], zero: tuple[str, ...], depth: int,
+                               seed: int) -> list[float]:
     """On the executor (`GraphModel`, `EngineOptimizer` at the derived rules), the tied stack with b's or s's lr held
     at zero: |its gradient| (checked to be the sum of the L layers' contributions, read off each layer's recorded use)
     over the RMS of those contributions, at init and after `SHARED_STEPS` Adam steps of the trained weights."""
@@ -1076,7 +1085,7 @@ def _shared_contribution_gains(kind: str, frozen: tuple[str, ...], depth: int, s
     from tensor_engine.torch_model import GraphModel, Shape, param_groups
     from tensor_engine.torch_optim import EngineOptimizer
     from tensor_engine.validate import BASE_EPS, DEFAULT_BETAS, _classes, _inputs, _ratios, mean_loss
-    graph, d, rules_ = _shared_executor(kind, frozen)
+    graph, d, rules_ = _shared_executor(kind, frozen, zero)
     use = graph.tensors[SHARED[kind]].producer
     torch.manual_seed(seed)
     shape = Shape({"vocab": 32, "d": 256}, _ratios("depth", depth / SHARED_DEPTHS[0]), {"stream": SHARED_DEPTHS[0]})
@@ -1102,20 +1111,23 @@ def _shared_contribution_gains(kind: str, frozen: tuple[str, ...], depth: int, s
     return [out[0], out[-1]]
 
 
-@pytest.mark.parametrize("kind, frozen", list(SHARED_CASES))
-def test_measured_shared_parameter_gradient_gains_are_the_derived_ones(kind, frozen):
+@pytest.mark.parametrize("kind, frozen, zero", list(SHARED_CASES))
+def test_measured_shared_parameter_gradient_gains_are_the_derived_ones(kind, frozen, zero):
     """The shared parameter's gradient over one layer's contribution at L = 2 .. 16, at init and after training steps:
     each last slope along depth passes the conformance gate at the engine's gain at that gradient scale (`validate.gate`
     at its finite-size allowance: a coherent sum is L (1 - O(1/L))) and rejects the competing reading (the other
-    coherence's gain) with power."""
+    coherence's gain) with power. A gain behind a zero-init W_l has an exactly zero gradient at init: its trained
+    reading alone is measured."""
     from tensor_engine.exponents import mono_max
     from tensor_engine.validate import SMALL_SIZES, Check, gate
-    runs = [[[_shared_contribution_gains(kind, frozen, depth, SEEDS_PER_SET * k + s) for s in range(SEEDS_PER_SET)]
-             for depth in SHARED_DEPTHS] for k in range(SETS)]
+    runs = [[[_shared_contribution_gains(kind, frozen, zero, depth, SEEDS_PER_SET * k + s)
+              for s in range(SEEDS_PER_SET)] for depth in SHARED_DEPTHS] for k in range(SETS)]
     for i, scale in enumerate((GradientScale.INIT, GradientScale.TRAINING)):
+        if scale == GradientScale.INIT and kind == "gain" and zero:
+            continue
         curves = [[sum(seed[i] for seed in at) / SEEDS_PER_SET for at in run] for run in runs]
         last = slope_null.windows(curves, SHARED_DEPTHS)[-1]
-        derived = float(_shared_gain(kind, frozen, scale).get("depth"))
+        derived = float(_shared_gain(kind, frozen, zero, scale).get("depth"))
         other, = {float(mono_max(rules.sum_gains(Mono.of(depth=1), how)).get("depth"))
                   for how in ("aligned", "independent")} - {derived}
         assert last.rejects(other, at=derived), (scale, last, derived, other)

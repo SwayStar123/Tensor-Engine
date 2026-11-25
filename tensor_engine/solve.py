@@ -7253,15 +7253,16 @@ def _tied_stated(graph: Graph, a: Assumptions) -> tuple:
                                  "write shares the part the identity path carries from the loss: the L gradient "
                                  "contributions add coherently (L)"))
         elif c.common and training:
-            stated.append(Stated(f"common part of depth copies at {c.site}", "each layer's gradient contribution, odd "
-                                 "at init in its layer's own draws, gains a part common to every layer once those draws "
-                                 "train (their updates are built from the cotangent every layer shares): read coherent "
-                                 "(L) at the training gradient scale, an upper bound (the part's size is not derived)"))
+            stated.append(Stated(f"common part of depth copies at {c.site}", "each layer's gradient contribution, mean "
+                                 "zero at init through its layer's own draws or zero parameters, gains a part common to "
+                                 "every layer once one of those trains (its update is built from the cotangent every "
+                                 "layer shares): read coherent (L) at the training gradient scale, an upper bound (the "
+                                 "part's size is not derived)"))
         else:
             stated.append(Stated(f"independent depth copies at {c.site}", "the L layers' gradient contributions, each "
-                                 "mean zero (odd in its layer's own sign-symmetric draw), are read as uncorrelated: a "
-                                 "CLT sum (sqrt L), exact in the width limit only (finite width leaves correlations "
-                                 "through the shared stream)"))
+                                 "mean zero (through its layer's own draws, none of them trained, or fresh noise), are "
+                                 "read as uncorrelated: a CLT sum (sqrt L), exact in the width limit only (finite width "
+                                 "leaves correlations through the shared stream)"))
     names = [n for n in roles.depth_tied_streams(graph) if a.depth_tied]
     if names:
         stated.append(Stated("depth-tied blocks", f"stream {', '.join(names)}: the layers share every weight, and their "
