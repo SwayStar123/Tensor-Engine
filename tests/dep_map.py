@@ -38,6 +38,7 @@ SCHEDULING = frozenset({"tests/file_times.json", "tests/file_memory.json"})    #
 SPAWNS = frozenset({"os.system", "os.exec", "os.posix_spawn", "os.spawn", "os.fork", "os.forkpty", "pty.spawn"})
 IMPORTER = "<frozen importlib._bootstrap_external>"     # the import system reading a module or writing its bytecode
 WRITE_FLAGS = os.O_WRONLY | os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_TRUNC
+IMPORT_SYSTEM = frozenset({"__builtins__", "__loader__", "__spec__", "__path__"})     # module globals it maintains
 SETS = (set, weakref.WeakSet)
 SEQUENCES = (list, collections.deque)
 STATELESS = (types.ModuleType, types.FunctionType, types.BuiltinFunctionType, types.MethodType, type)
@@ -343,8 +344,7 @@ class Recorder:
         outer = next((s for s in self.stack if s.kind == "window"), None)
         if segment.kind == "file":
             self.clear_caches()
-            for holders in self.state.restore():
-                self.taint_holders(holders, segment.name)
+            self.taint_holders(self.state.restore(), segment.name)
         elif outer is not None and segment.kind == "window":
             outer.nested.add(segment.writer)
         else:
@@ -479,7 +479,9 @@ class State:
             if file is None:
                 continue
             found[id(module)] = [module, "attrs", {file}, 0]
-            for value in vars(module).values():
+            for name, value in vars(module).items():
+                if name in IMPORT_SYSTEM:
+                    continue
                 part = kind(value)
                 if part is not None and (part != "class" or value.__module__ == module.__name__):
                     entry = found.setdefault(id(value), [value, part, set(), 1])
@@ -501,15 +503,17 @@ class State:
         return {key: holders for key, (value, part, holders, depth, kept) in self.parts.items()
                 if not (same(kept, value, part) if depth < 2 else kept == signature(value, part))}
 
-    def restore(self) -> list[set]:
-        """Reset the changed parts; the holders of each part that cannot be reset (one level deep, or refusing)."""
-        unrestored = []
-        for key, holders in self.changed().items():
-            value, part, _, depth, kept = self.parts[key]
-            if depth == 2 or not reset(value, part, kept):
-                unrestored.append(holders)
+    def restore(self) -> set[str]:
+        """Reset the changed parts of every module whose change can be reset whole (none one level deep, none
+        refusing); the modules whose change stays."""
+        changed = self.changed()
+        kept = set().union(*(holders for key, holders in changed.items() if self.parts[key][3] == 2))
+        for key, holders in changed.items():
+            value, part, _, depth, contents = self.parts[key]
+            if not holders & kept and not reset(value, part, contents):
+                kept |= holders
         self.accept()
-        return unrestored
+        return kept
 
 
 @functools.cache
