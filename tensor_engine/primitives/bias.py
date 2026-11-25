@@ -14,7 +14,7 @@ from ..errors import DerivationError
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, feature_axes, layout_of, no_rule, trailing
 from ..rulelang import COPIES, DX, G, ONE_, UPDATE, X, Else, Need, Var, broadcast_pick, claim, present
-from .base import (ALL, CARRIES, KEPT, KEYS, MASKED, PARAM, POSITION, POSITION_WISE, RELEASED, SHIFTS, SUBGAUSSIAN,
+from .base import (ALL, CARRIES, FEATURES, KEPT, KEYS, MASKED, PARAM, POSITION, POSITION_WISE, RELEASED, SHIFTS, SUBGAUSSIAN,
                    Dependence, Primitive, Sums, Tail, equal, heavier, mix, own_first, pairwise_contractions,
                    param_along, param_axes, passes, per_entry_support, released_zeros_stated, rescaled, same_axes,
                    scaled_tail, sign_symmetric_draw, stored_std, suffix_axes, weight_gradient, weight_std)
@@ -171,7 +171,7 @@ class Bias(Primitive):
         # bias (indexed by a suffix of the output's dims) covers exactly when it has dims
         key_constant = implicit_keys or not op.attrs.get("bias_dims", op.param.out_dims)
         invisible = POSITION in out or (KEYS in out and key_constant)
-        return [passes(out, SHIFTS), ALL if invisible else passes(out)]
+        return [passes(out, SHIFTS | {FEATURES}), ALL if invisible else passes(out)]
 
     def forward_zero(self, op, z, pz):
         return z[0] and pz

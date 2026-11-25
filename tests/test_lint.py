@@ -11,7 +11,8 @@ import torch
 from torch import nn
 
 from tensor_engine import ADAM, Chain, Elementwise, Graph, Mono, TrainingScale, derive_for, lint, linting, trace
-from tensor_engine.assumptions import EXACT_CANCELLATION, NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE, Coherence
+from tensor_engine.assumptions import CROSS_ENTROPY_SHIFT, EXACT_CANCELLATION, NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE, Coherence
+from tensor_engine.calculus import SHAMPOO
 from tensor_engine.claims import HYPER_DEPTH_BOUND, HYPER_DEPTH_SUM_COHERENT, MUL_DELTA, RESIDUAL_DEPTH_BOUND
 from tensor_engine.exponents import ONE, mono_max
 from tensor_engine.findings import KINDS
@@ -921,3 +922,33 @@ def test_an_order_the_probe_cannot_check_is_an_unchecked_finding(monkeypatch):
     (found,) = [f for f in lint(pair("contract"), ADAM) if f.kind == "unchecked"]
     assert found.params == ("U", "W") and "order choice unchecked: U, W: " in found.reason
     assert "case split" in found.reason
+
+
+def _classifier(classes: int, tail: str | None = None, biased: bool = False):
+    """dense 8 -> W (64) -> tanh -> head (``classes``), every use counted 256; ``tail`` "softcap": a tanh after the
+    logits; ``biased``: a bias on the logits."""
+    g = Graph()
+    h = g.linear(g.input("x", g.dim("in", base_size=8), encoding="dense"), g.dim("d", width=1, base_size=64), "W",
+                 base_uses=256)
+    logits = g.linear(g.act(h, "tanh", name="h"), g.dim("out", base_size=classes), "head", base_uses=256)
+    logits = g.bias(logits, "b") if biased else logits
+    g.loss(g.act(logits, "tanh", name="capped") if tail == "softcap" else logits)
+    return g
+
+
+def _ranks(graph, optimizer):
+    return [f for f in lint(graph, optimizer) if f.kind == "gradient_rank"]
+
+
+def test_a_cross_entropy_head_of_few_classes_has_rank_classes_minus_one_under_a_rank_reading_step():
+    (found,) = _ranks(_classifier(3), SHAMPOO)
+    assert found.params == ("head",) and "= 2, one below the 3" in found.reason
+    assert CROSS_ENTROPY_SHIFT in found.assumes
+    assert not _ranks(_classifier(3), ADAM)     # no step reads the rank
+    (biased,) = _ranks(_classifier(3, biased=True), SHAMPOO)    # a bias passes the shift to the matrix's output
+    assert biased.params == ("head",) and "= 2, one below the 3" in biased.reason
+
+
+def test_no_gradient_rank_finding_where_the_cap_does_not_bind_or_the_shift_does_not_reach_the_matrix():
+    assert not _ranks(_classifier(128), SHAMPOO)                # fan-in 64 binds
+    assert not _ranks(_classifier(3, "softcap"), SHAMPOO)       # the shift does not pass the tanh

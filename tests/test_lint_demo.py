@@ -9,7 +9,8 @@ import pytest
 import torch
 
 from experiments.lint_demo import CASES, WIDTHS, causal_lm, traced
-from tensor_engine import ADAM, derive_for, lint
+from tensor_engine import ADAM, derive_for, lint, trace
+from tensor_engine.calculus import SHAMPOO
 from tensor_engine.frontend import FrontendError
 from tensor_engine.rescaling import STREAM, gauges
 from tests.cached import cache
@@ -127,6 +128,16 @@ PACKAGES = {"hf": "transformers", "timm": "timm", "sd3": "diffusers"}
 def _llama_case():
     model = traced("hf_llama")
     return model, derive_for(model.graph, ADAM)
+
+
+@pytest.mark.slow
+def test_vit_classifier_rank_under_shampoo():
+    """3 classes: the cross-entropy's per-position shift caps the classifier's rank at 2 (the batch of 4 reaches 3)."""
+    require_pinned("transformers")
+    case = CASES["hf_vit"]
+    model = trace(case.build, lambda _: (torch.randn(4, 3, 8, 8),), layouts=case.layouts, **case.options)
+    (found,) = [f for f in lint(model, SHAMPOO) if f.kind == "gradient_rank"]
+    assert found.params == ("model.classifier.weight",) and "= 2, one below the 3" in found.reason
 
 
 @pytest.mark.slow

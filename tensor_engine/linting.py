@@ -13,7 +13,8 @@ restores (`rescaling.gauges`), fixed multipliers whose difference from the deriv
 other parameters (`rescaling.placements`), the order choices the derivation states (`_order_choices`: a selection among
 orders no rescaling or automorphism relates, an order not checked), and coefficients the theory leaves undetermined
 (`parameterize`; the structures it does not derive, which `Derivation.issues` carries as `NotDerived`: a norm ball
-against a weight manifold or a binding radius, a tied use the step overdrives); then, given a run's number formats, the
+against a weight manifold or a binding radius, a tied use the step overdrives), the gradient ranks a loss shift
+invariance lowers where the step reads a counted rank (`_gradient_rank`); then, given a run's number formats, the
 precision analyses' findings (`precision.lint`).
 """
 from __future__ import annotations
@@ -59,7 +60,7 @@ def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), traini
               *_lazy(graph, derivation), *_seeded(derivation, optimizer, rules), *_starved(graph, rules, training),
               *_not_maximal(derivation), *_gauges(graph, optimizer, derivation, rules, whole),
               *_placements(derivation, optimizer, whole), *_order_choices(derivation), *_undetermined(rules),
-              *_not_derived(derivation), *_conformance(rules)]
+              *_not_derived(derivation), *_gradient_rank(derivation, optimizer), *_conformance(rules)]
     # a parameter dead whole is reported as dead, and named by no other finding; one naming only such is dropped
     live = [(f, f if f.kind == "dead" else replace(f, params=tuple(p for p in f.params if p not in whole)))
             for f in found]
@@ -414,6 +415,30 @@ def _undetermined(rules) -> list[Finding]:
     return [Finding("undetermined", tuple(sorted(names)), f"{coefficient}: {reason}", "not determined by the theory",
                     "state the assumption the reason names (`Assumptions`, `TrainingScale`)")
             for (coefficient, reason), names in by_reason.items()]
+
+
+def _gradient_rank(derivation, optimizer) -> list[Finding]:
+    """Matrices whose counted gradient rank a centred side lowers (`ParamGeometry.centred`, `calculus.read_rank`):
+    informational, the rules read it."""
+    found = []
+    for name, r in derivation.params.items():
+        reading = optimizer.rank_reading(r.param, r.geometry)
+        if reading is None or r.geometry.centred is None:
+            continue
+        side, rests = r.geometry.centred
+        uncentred = min(t.base + (t.input == f"fan_{side}") for t in reading.terms)
+        if reading.base >= uncentred:
+            continue    # another term binds: the centring does not lower the rank
+        terms = ", ".join(f"{t.what} {t.base}" for t in reading.terms)
+        found.append(Finding(
+            "gradient_rank", (name,),
+            f"the loss reads its output only up to a per-position shift along its {side} side (`ParamGeometry.centred`): "
+            f"every gradient term is orthogonal to the all-ones vector there, so its rank is at most min({terms}) = "
+            f"{reading.base}, one below the {uncentred} uncentred",
+            f"rank {reading.size} ({reading.base} at the base build); {optimizer.name}'s counted rank reads it",
+            f"none needed: the rules read it; a full-rank premise on this gradient holds at {reading.base}, not "
+            f"{uncentred}", tuple(rests)))
+    return found
 
 
 def _conformance(rules) -> list[Finding]:
