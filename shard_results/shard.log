@@ -1,0 +1,89 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+testpaths: tests
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [3044 items]
+
+........................................................................ [  2%]
+........................................................................ [  4%]
+........................................................................ [  7%]
+........................................................................ [  9%]
+........................................................................ [ 11%]
+........................................................................ [ 14%]
+............................................................xxxx........ [ 16%]
+........................................................................ [ 18%]
+........................................................................ [ 21%]
+........................................................................ [ 23%]
+.........xx............................................................. [ 26%]
+........................................................................ [ 28%]
+........................................................................ [ 30%]
+........................................................................ [ 33%]
+........................................................................ [ 35%]
+........................................................................ [ 37%]
+........................................................................ [ 40%]
+........................................................................ [ 42%]
+........................................................................ [ 44%]
+........................................................................ [ 47%]
+...............................x........................................ [ 49%]
+........................................................................ [ 52%]
+..........................x............................................. [ 54%]
+........................................................................ [ 56%]
+........................................................................ [ 59%]
+........................................................................ [ 61%]
+........................................................................ [ 63%]
+........................................................................ [ 66%]
+........................................................................ [ 68%]
+........................................................................ [ 70%]
+........................................................................ [ 73%]
+........................................................................ [ 75%]
+........................................................................ [ 78%]
+........................................................................ [ 80%]
+........................................................................ [ 82%]
+........................................................................ [ 85%]
+........................................................................ [ 87%]
+........................................................................ [ 89%]
+........................................................................ [ 92%]
+........................................................................ [ 94%]
+........................................................................ [ 96%]
+........................................................................ [ 99%]
+....................                                                     [100%]--write-file-times: written, expected failures: ['tests/test_behaviour_dump_execution.py::test_execution_behaviour_matches_golden']
+
+=============================== warnings summary ===============================
+tests/test_provenance.py::test_a_round_trip_through_a_fixed_side_reads_the_limits_forward_order[linear-sgd-tied]
+tests/test_claims_sinkhorn_sensitivity.py::test_log_sensitivity_bound[1e-06-1-0.25-2]
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+tests/test_frontend_refusals.py::test_softmax_without_a_dim_is_refused[False]
+tests/test_frontend_refusals.py::test_softmax_without_a_dim_is_refused[False]
+tests/test_frontend_refusals.py::test_softmax_without_a_dim_is_refused[False]
+tests/test_frontend_refusals.py::test_softmax_without_a_dim_is_refused[True]
+  /usr/local/lib/python3.13/site-packages/torch/fx/interpreter.py:377: UserWarning: Implicit dimension choice for softmax has been deprecated. Change the call to include dim=X as an argument.
+    return target(*args, **kwargs)
+
+tests/test_frontend_refusals.py::test_softmax_without_a_dim_is_refused[False]
+tests/test_frontend_refusals.py::test_softmax_without_a_dim_is_refused[True]
+  /home/user/Tensor-Engine/tensor_engine/frontend.py:1839: UserWarning: Implicit dimension choice for softmax has been deprecated. Change the call to include dim=X as an argument.
+    result = func(*args, **kwargs)
+
+tests/test_frontend_refusals.py::test_softmax_without_a_dim_is_refused[True]
+  /usr/local/lib/python3.13/site-packages/torch/_dynamo/utils.py:4415: UserWarning: Implicit dimension choice for softmax has been deprecated. Change the call to include dim=X as an argument.
+    return node.target(*args, **kwargs)  # type: ignore[operator]
+
+tests/test_frontend_refusals.py::test_softmax_without_a_dim_is_refused[True]
+  <eval_with_key>.7187:20: UserWarning: Implicit dimension choice for softmax has been deprecated. Change the call to include dim=X as an argument.
+
+tests/test_frontend_refusals.py::test_softmax_without_a_dim_is_refused[True]
+  <eval_with_key>.7192:20: UserWarning: Implicit dimension choice for softmax has been deprecated. Change the call to include dim=X as an argument.
+
+tests/test_frontend_refusals.py::test_softmax_without_a_dim_is_refused[True]
+  <eval_with_key>.7197:20: UserWarning: Implicit dimension choice for softmax has been deprecated. Change the call to include dim=X as an argument.
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 0
+========== 3036 passed, 8 xfailed, 12 warnings in 3859.24s (1:04:19) ===========
