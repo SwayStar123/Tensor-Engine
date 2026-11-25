@@ -413,7 +413,8 @@ def _cancelling(offset: float | None) -> Graph:
 @pytest.mark.parametrize("offset", [1e8, 1e10, 1e12, 1e13, 1e14, 1e16])
 def test_the_rounding_estimate_sees_an_upstream_cancellation_or_refuses_it(offset):
     """`KAPPA_ROUNDING_ESTIMATE` sees the whole forward: through relu(u + offset) - offset the replica at the clean
-    model's step moves a and b off the clean ones, and each estimate covers that move within 200 times (the final
+    model's step moves a and b off the clean ones, and each estimate covers that move within 1000 times (the running
+    error is a first-order worst-case sum; the final
     readout's 1e-10 share alone was 70-170 times below it at 1e8); from 1e12 the stencil no longer resolves the logits'
     change (the noise against `RESOLUTION`, or from 1e14 a window held in one rounding cell, ECnoise's blind spot) and
     refuses. Control: the clean model passes with estimates below 1e-8 of a and b."""
@@ -426,7 +427,26 @@ def test_the_rounding_estimate_sees_an_upstream_cancellation_or_refuses_it(offse
         return
     lossy, _ = kappa._seed_row(_model(_cancelling(offset), ADAM, MLP_BASE), "W", *probe, clean.step)
     moved = [abs(x - y) for x, y in zip(clean.row, lossy.row)]
-    assert all(0 < m <= r <= 200 * m for m, r in zip(moved, lossy.rounding)), (moved, lossy.rounding)
+    assert all(0 < m <= r <= 1000 * m for m, r in zip(moved, lossy.rounding)), (moved, lossy.rounding)
+
+
+def test_a_branch_rounded_away_behind_a_skip_is_seen_by_the_running_error_and_refused():
+    """u + (relu(u + 2^48) - 2^48): the branch rounds to 0 at every c the stencil and ECnoise read, so the logits' slope
+    is half the true one; the running error (`_Line.running`) reads the branch's own |u + 2^48| and the stencil refuses
+    (here also seen as the sum's 2^-4 steps). Control: without the branch it passes."""
+    def skip(offset):
+        g = Graph()
+        n = g.dim("hidden", width=1)
+        u = g.linear(g.act(g.linear(g.input("x", g.dim("in")), n, "W_in"), "tanh", name="h"), n, "W")
+        if offset is not None:
+            u = g.add(u, g.offset(g.act(g.offset(u, "up", value=offset), "relu", name="r"), "down", value=-offset), "s")
+        g.loss(readout(g, g.act(u, "tanh", name="t"), g.dim("out"), "R"))
+        return g
+    probe = (ADAM, *(PROBE[k] for k in ("betas", "batch", "seq_len", "data")), 8, 0)
+    clean, _ = kappa._seed_row(_model(skip(None), ADAM, MLP_BASE), "W", *probe, None)
+    assert all(0 < r < 1e-8 * abs(x) for r, x in zip(clean.rounding, clean.row)), clean
+    with pytest.raises(LimitRefusal, match="does not resolve the logits' change"):
+        kappa._seed_row(_model(skip(2.0 ** 48), ADAM, MLP_BASE), "W", *probe, clean.step)
 
 
 def test_the_estimators_rational_maps_are_enclosed_over_their_error_box():

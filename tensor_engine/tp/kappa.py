@@ -24,10 +24,10 @@ Every limit update is linear in its lr, so a run steps once at c = 1 and evaluat
 conditioned sample path. Central differences of the reduced logits at h (`MOVE`, shrunk into its rules' smooth regions:
 `_within`) and h/2 give per replica a, b at each step; the replicas are adjusted by control variates of known mean 0
 (`_controls`, leave-one-out coefficients: `_adjusted`); E[a] and E[b] are Richardson-extrapolated in the step and
-each bounded at 2V (`_bounded`: t-quantile se under `KAPPA_SAMPLING_NORMAL`, removed h^2 term widened by its remainder
-under `KAPPA_STEP_EXPANSION`, rounding), and kappa = E[b] / E[a] by P115 (92):
-|kappa-bar - kappa| <= (e_b + |kappa-bar| e_a) / (E[a] - e_a), refused (`Unbounded`) unless E[a] > e_a and the bound
-is below kappa. A stencil reaching a rule's nearest singularity in c
+each given an error estimate at 2V (`_bounded`: t-quantile se under `KAPPA_SAMPLING_NORMAL`, removed h^2 term widened
+by its remainder under `KAPPA_STEP_EXPANSION`, and the estimated rounding, `KAPPA_ROUNDING_ESTIMATE`), and kappa =
+E[b] / E[a] with P115 (92)'s error estimate (e_b + |kappa-bar| e_a) / (E[a] - e_a), refused (`Unbounded`) unless
+E[a] > e_a and that estimate is below kappa. A stencil reaching a rule's nearest singularity in c
 (`LimitModel.smooth_reach`, rho = |c| / R at 1) or moving the statistic of one degenerate at init
 (`LimitModel.degenerate_at_init`) refuses. Under `FIXED_EPS_PARTICLES`, `_doubling` screens the paired replicas for
 particle variance halving per doubling of V. Two models' kappas run on the same seeds draw every source they share
@@ -428,11 +428,14 @@ class _Line:
         self.keep = {limit._key(readout.op.inputs[0], readout.layer, None),
                      *((t.name, limit._final_layer(t)) for t in limit.graph.loss_inputs)}
 
-    def forward(self, c: float) -> torch.Tensor:
+    def _at(self, c: float) -> None:
         for key in self.explicit:
             self.limit.params[key].value = with_init(self.limit.param_init[key], self.limit.moves[key].scale(c))
         for m, updates in self.grown:
             m.updates = [_Scaled(u, c) for u in updates] if c else []
+
+    def forward(self, c: float) -> torch.Tensor:
+        self._at(c)
         tokens, _, inputs = self.joint
         try:
             self.limit.forward(tokens, step=1, inputs=inputs, keep=self.keep)
@@ -440,6 +443,37 @@ class _Line:
             raise LimitRefusal(f"its first step saturates a bounded map: {e}") from None
         _logits(self.limit)
         return self._halves(self.limit.params[self.readout.key].value)
+
+    def running(self, c: float) -> float:
+        """The held-out logits' float64 rounding at c, per entry (RMS): Linnainmaa's first-order running error (1976;
+        Higham, Accuracy and Stability, ch. 3) of y = <s, logits>, s a fixed +-1 seed over the held-out entries:
+        u sum |dy / dv| |v| over every value v the forward computes (its leading coefficients, a growing axis's
+        particles read as one coordinate each), from one recorded forward and its backward (`Tape.backward`), over
+        sqrt(entries). It reaches every op's rounding, a branch the forward rounds away included."""
+        limit = self.limit
+        self._at(c)
+        tokens, targets, inputs = self.joint
+        limit.tape.clear()
+        limit.tape.recording = True
+        try:
+            limit.forward(tokens, step=1, inputs=inputs)
+            (t,) = limit.graph.loss_inputs
+            seed = torch.zeros(limit.values[(t.name, limit._final_layer(t))].shape, dtype=limit.dtype)
+            held = seed[self.held:]
+            held.copy_(2.0 * torch.randint(0, 2, held.shape, generator=torch.Generator().manual_seed(0)) - 1)
+            limit.backward(targets, loss_grads={t.name: seed})
+            total = 0.0
+            for node in (*limit.values.values(), *(p for p in limit.params.values() if isinstance(p, Node))):
+                g = node.cotangent()
+                if g is None or node.value.lead is None or g.lead is None:
+                    continue
+                particles = math.prod(n for d, n in zip(node.axes, node.shape) if isinstance(d, Dim) and Layout.grows(d))
+                total += (node.value.terms[node.value.lead].coef.abs()
+                          * g.terms[g.lead].coef.abs()).sum().item() / particles
+        finally:
+            limit.tape.clear()
+            limit.tape.recording = False
+        return torch.finfo(limit.dtype).eps / 2 * total / math.sqrt(held.numel())
 
     def update_part(self) -> tuple[torch.Tensor, torch.Tensor]:
         """Per half, the rest row's own update times the readout's input at the last forward (0 without a rest row or
@@ -682,23 +716,30 @@ class _Replica:
 def _replica(line: _Line, step: float, radial: bool) -> _Replica:
     """The run's a and b at h and h / 2: fdot by central differences of the reduced logits per half, a of the halves'
     mean, b of their product (`_Classes`), after checking that the forward at c = 0 gives the init (vanishing) logits;
-    ``radial``: b_perp reads 2 ||zdot||^2 / n (`_perp` nonzero; at 0 the stencil it scales is skipped). Refused where
-    the limit could not determine something, or where a stencil's estimated rounding is not below `RESOLUTION` of its
-    signal."""
+    ``radial``: b_perp reads 2 ||zdot||^2 / n (`_perp` nonzero; at 0 the stencil it scales is skipped). Each stencil's
+    rounding is estimated (`KAPPA_ROUNDING_ESTIMATE`): per entry the larger of the final readout's share and
+    sqrt(2) / 2c times the larger of the logits' ECnoise level (`_noise`) and their running error (`_Line.running`),
+    both read at h (after every stencil forward: the running error's backward reads nothing a stencil does) and reused
+    at h / 2. Refused where the limit could not determine something, or where a stencil's estimate is not below
+    `RESOLUTION` of its signal."""
     limit, classes = line.limit, line.readout.classes
     _checked(step)
     if _rms(line.forward(0.0)) > 0:
         raise LimitRefusal("the forward at the init parameters does not reproduce the init logits (a random op draws "
                        "afresh): the loss is not a smooth function of c")
     beta, beta_rounding = line.update_part()
-    row, rounding, radials, radial_rounding, reach = [], [], [], [], 0.0
+    stencils, reach = [], 0.0
     for c in (step, step / 2):
         (plus, r_plus, e_plus, (z_plus, ez_plus)), (minus, r_minus, e_minus, (z_minus, ez_minus)) = [
             (*_admissible(line, s), line.resolution(), line.held_input() if radial else (0.0, 0.0)) for s in (c, -c)]
-        if c == step:       # read at h, reused at h / 2
+        if c == step:
             noise, noise_z = _noise(line, c, plus - minus, z_plus - z_minus if radial else None)
-        f = (plus - minus) / (2 * c)       # each end's noise independent: sqrt(2) noise / 2c
-        e = torch.clamp((e_plus + e_minus) / (2 * c), min=math.sqrt(2) * noise / (2 * c))
+        stencils.append((c, plus - minus, e_plus + e_minus, z_plus - z_minus, ez_plus + ez_minus))
+        reach = max(reach, r_plus, r_minus)
+    noise = max(noise, line.running(step))
+    row, rounding, radials, radial_rounding = [], [], [], []
+    for c, change, e, z_change, ez in stencils:       # each end's noise independent: sqrt(2) noise / 2c
+        f, e = change / (2 * c), torch.clamp(e / (2 * c), min=math.sqrt(2) * noise / (2 * c))
         _resolved(f, e, c, "logits")
         row += [classes.gain(f.mean(0), beta.mean(0)).item(), classes.curvature(f[0], f[1], beta[0], beta[1]).item()]
         rounding += [  # a is linear in (f, beta), b bilinear in its halves: first order plus b's cross term, exact
@@ -706,15 +747,13 @@ def _replica(line: _Line, step: float, radial: bool) -> _Replica:
             _first_order(lambda f, beta: classes.curvature(f[0], f[1], beta[0], beta[1]), (f, beta), (e, beta_rounding))
             + classes.cross(e[0], e[1], beta_rounding[0], beta_rounding[1]).item()]
         if radial:      # 2 ||zdot + d||^2 - 2 ||zdot||^2 = 4 <zdot, d> + 2 ||d||^2 over |d| <= e: exact, no difference
-            zdot = (z_plus - z_minus) / (2 * c)
-            ez = torch.clamp((ez_plus + ez_minus) / (2 * c), min=math.sqrt(2) * noise_z / (2 * c))
+            zdot, ez = z_change / (2 * c), torch.clamp(ez / (2 * c), min=math.sqrt(2) * noise_z / (2 * c))
             _resolved(zdot, ez, c, "readout input")
             radials.append(2 * line.squared(zdot * zdot))
             radial_rounding.append(4 * line.squared(zdot.abs() * ez) + 2 * line.squared(ez * ez))
         else:
             radials.append(0.0)
             radial_rounding.append(0.0)
-        reach = max(reach, r_plus, r_minus)
     unreached = take_unreached()
     if unreached:
         raise LimitRefusal("; ".join(f"a damping regime starts only beyond width ratio {x:g}" for x in unreached))
@@ -726,8 +765,8 @@ def _noise(line: _Line, c: float, change: torch.Tensor, input_change: torch.Tens
     """The computed held-out logits' (and, given the readout input's stencil ``input_change``, its) noise level near c,
     by ECnoise (Moré and Wild 2011): from the order-k differences of the forward at c (1 + j `NOISE_STEP`), j = 0..k
     (k = `NOISE_ORDER`; k + 1 forwards), sqrt(gamma_k mean (Delta^k)^2), gamma_k = (k!)^2 / (2k)!, pooled over the
-    entries (an RMS floor, not each entry's). A conservative ceiling: the smooth part's k-th difference, of order
-    (c NOISE_STEP)^k, is read as noise too. Refused where the entries whose k + 1 values are equal (one rounding cell
+    entries (an RMS floor, not each entry's): an estimate derived from ECnoise at a fixed order, the smooth part's
+    k-th difference, of order (c NOISE_STEP)^k, read as noise too. Refused where the entries whose k + 1 values are equal (one rounding cell
     holds the window: quantised output, ECnoise's blind spot) carry over `RESOLUTION` of the stencil ``change``."""
     logits, inputs = [], []
     for j in range(NOISE_ORDER + 1):
