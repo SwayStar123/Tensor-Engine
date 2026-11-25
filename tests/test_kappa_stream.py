@@ -114,3 +114,6 @@ def test_a_stream_whose_tokens_determine_the_next_moves_the_held_out_gain_and_an
     for data, apart in ((PERIODIC, True), (iid, False)):
         stream, law = _limit(ADAM, data, "unembed"), _limit(ADAM, _independent(data), "unembed", 2000)
         assert (abs(stream.a - law.a) > Z * math.hypot(stream.a_se, law.a_se)) is apart, (stream, law)
+        m = stream.replicas.mean(0)     # per stratum the weight and the 2V contributions, summing to a, b
+        assert stream.strata[:, 0].sum().item() == pytest.approx(1, abs=1e-12) and law.strata is None
+        assert stream.strata[:, 1:].sum(0).tolist() == pytest.approx([(4 * m[10] - m[8]) / 3, (4 * m[11] - m[9]) / 3])

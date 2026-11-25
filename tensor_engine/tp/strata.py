@@ -226,11 +226,12 @@ def cells(step_tokens: torch.Tensor, step_targets: torch.Tensor, held_tokens: to
     return torch.as_tensor(_bin(BIGRAMS, n_bg.numpy()) * len(INPUTS) + _bin(INPUTS, n_in.numpy()))
 
 
-def pseudo(rows: list[torch.Tensor], strata: list[torch.Tensor], weight: np.ndarray) -> tuple[torch.Tensor, float]:
+def pseudo(rows: list[torch.Tensor], strata: list[torch.Tensor],
+           weight: np.ndarray) -> tuple[torch.Tensor, float, torch.Tensor]:
     """(per replica its influence row sum_s w_s (R / n_s)(T_rs - n_rs m_s) + sum_s w_s m_s, whose replica mean is the
     post-stratified estimate: m_s the pooled mean of stratum s over the R replicas' held positions ``rows`` (positions
     x columns) labelled ``strata``, n_s its pooled count, n_rs and T_rs replica r's count and row sum in it; the
-    weight collapsed from empty strata, `collapsed`)."""
+    weight collapsed from empty strata, `collapsed`; per stratum its contribution w_s m_s, strata x columns)."""
     w = torch.as_tensor(weight.reshape(-1)).clone()
     labels = torch.cat(strata)
     count = torch.bincount(labels, minlength=len(w)).to(torch.float64)
@@ -245,5 +246,7 @@ def pseudo(rows: list[torch.Tensor], strata: list[torch.Tensor], weight: np.ndar
     total = torch.zeros(len(w), rows[0].shape[1], dtype=rows[0].dtype).index_add_(0, labels, torch.cat(rows))
     mean = total / count.clamp(min=1)[:, None]
     scale = torch.where(count > 0, w / count.clamp(min=1), torch.zeros_like(w)) * len(rows)
-    estimate = (w[:, None] * mean).sum(0)
-    return torch.stack([(scale[s][:, None] * (x - mean[s])).sum(0) + estimate for x, s in zip(rows, strata)]), moved
+    parts = w[:, None] * mean
+    estimate = parts.sum(0)
+    return (torch.stack([(scale[s][:, None] * (x - mean[s])).sum(0) + estimate for x, s in zip(rows, strata)]), moved,
+            parts)

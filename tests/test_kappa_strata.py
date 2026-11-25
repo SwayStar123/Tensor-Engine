@@ -99,9 +99,10 @@ def test_the_pseudo_rows_mean_is_the_post_stratified_estimate_and_empty_strata_c
     weight[0, 0], weight[0, 2], weight[1, 1] = 0.5, 0.3, 0.2       # [0, 2] never sampled: onto [0, 0], its row's
     rows = [torch.tensor([[1.0], [3.0]], dtype=torch.float64), torch.tensor([[5.0]], dtype=torch.float64)]
     labels = [torch.tensor([0, len(strata.INPUTS) + 1]), torch.tensor([0])]
-    found, moved = strata.pseudo(rows, labels, weight)
+    found, moved, parts = strata.pseudo(rows, labels, weight)
     assert moved == pytest.approx(0.3)
     assert found.mean(0).item() == pytest.approx(0.8 * (1 + 5) / 2 + 0.2 * 3)
+    assert parts.sum(0).item() == pytest.approx(found.mean(0).item()) and parts[2].item() == 0     # collapsed
     with pytest.raises(ValueError, match="recorded stream"):
         strata.weights(DataLaw(stream=DataLaw(stream=BURSTY, vocab=3).stream.record, vocab=3), 3, 2)
     with pytest.raises(ValueError, match="windows of 7 pairs"):
@@ -118,7 +119,7 @@ def test_the_pseudo_rows_are_the_delta_method_influence_of_the_post_stratified_m
     labels = [live[torch.randint(0, 4, (int(torch.randint(3, 9, (1,), generator=gen)),), generator=gen)]
               for _ in range(40)]
     rows = [torch.randn(len(s), 2, generator=gen, dtype=torch.float64) + s[:, None] for s in labels]
-    found, moved = strata.pseudo(rows, labels, weight)
+    found, moved, parts = strata.pseudo(rows, labels, weight)
     w = torch.as_tensor(weight.reshape(-1))[live]
     counts = torch.stack([(s[:, None] == live).sum(0) for s in labels]).to(torch.float64)
     totals = torch.stack([(s[:, None] == live).to(torch.float64).T @ x for x, s in zip(rows, labels)])

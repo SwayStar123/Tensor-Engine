@@ -113,7 +113,9 @@ class FirstStep:
     the limit's value rests on; ``reach`` the stencil's largest rho (`_step_bound`); ``seeds`` the replica seeds and
     ``virtual`` V, ``replicas`` per replica (rows, in seed order; stratified under a stream, `_pooled`) a and b at h
     and h / 2 at V/2, V and 2V, ``controls`` its control variates (`_controls`): what `ratio` pairs across models;
-    ``doubling`` the detector's reading under `FIXED_EPS_PARTICLES`."""
+    ``doubling`` the detector's reading under `FIXED_EPS_PARTICLES`; ``strata`` under a stream per stratum (`tp.strata`)
+    its exact weight and its contributions to a and b at 2V before control variates (Richardson in the step; they sum
+    to the replicas' post-stratified a and b), None under a law."""
     kappa: float
     se: float
     a: float
@@ -132,6 +134,7 @@ class FirstStep:
     replicas: torch.Tensor = field(compare=False)     # their summaries above compare
     controls: torch.Tensor = field(compare=False)
     doubling: float | None = None
+    strata: torch.Tensor | None = field(default=None, compare=False)
 
 
 def _sizes(graph, base: dict) -> tuple[int, int]:
@@ -691,14 +694,18 @@ def _run(model, group: str, rules: dict, optimizer, betas, virtual: int, seed: i
     return replica
 
 
-def _pooled(rows: list[torch.Tensor], batches: list, data: DataLaw) -> tuple[torch.Tensor, tuple[Stated, ...]]:
+def _pooled(rows: list[torch.Tensor], batches: list, data: DataLaw) -> tuple[torch.Tensor, tuple[Stated, ...],
+                                                                             torch.Tensor | None]:
     """Per replica the row whose replica mean estimates E[row]: its held positions' ``rows`` averaged under a law, or,
-    under a stream, post-stratified on its (step, held-out) ``batches`` with the strata's exact weights (`tp.strata`)."""
+    under a stream, post-stratified on its (step, held-out) ``batches`` with the strata's exact weights (`tp.strata`);
+    under a stream also per stratum its weight and its contribution to each column (strata x (1 + columns))."""
     if data.stream is None:
-        return torch.stack([x.mean(0) for x in rows]), ()
+        return torch.stack([x.mean(0) for x in rows]), (), None
     labels = [strata.cells(*step[:2], *held[:2], data.vocab) for step, held in batches]
-    found, moved = strata.pseudo(rows, labels, strata.weights(data, *batches[0][0][0].shape)[0])
-    return found, (strata.STREAM_STRATA,) + ((strata.collapsed(moved),) if moved else ())
+    weight = strata.weights(data, *batches[0][0][0].shape)[0]
+    found, moved, parts = strata.pseudo(rows, labels, weight)
+    by_stratum = torch.cat([torch.as_tensor(weight.reshape(-1, 1), dtype=parts.dtype), parts], 1)
+    return found, (strata.STREAM_STRATA,) + ((strata.collapsed(moved),) if moved else ()), by_stratum
 
 
 def _richardson(m: torch.Tensor) -> torch.Tensor:
@@ -905,7 +912,7 @@ def _group(model, h: str, optimizer, betas, batch, seq_len, data, run, replicas,
         blocks.append([replica.row for replica in runs])
         reach = max(reach, *(r.reach for r in runs))
         stated += [s for replica in runs for s in replica.stated]
-    x, pooled = _pooled([torch.cat(rows, 1) for rows in zip(*blocks)], drawn, data)
+    x, pooled, by_stratum = _pooled([torch.cat(rows, 1) for rows in zip(*blocks)], drawn, data)
     c = torch.stack([_controls(model.graph, model.shape.base, data, batches) for batches in drawn])
     stated += pooled
     y = _adjusted(x, c)
@@ -922,8 +929,10 @@ def _group(model, h: str, optimizer, betas, batch, seq_len, data, run, replicas,
                                   KAPPA_PARTICLE_BIAS, KAPPA_SAMPLING_NORMAL, *_entries_stated(model))))
     error = (e_b + abs(kappa) * e_a) / (a - e_a) if a > e_a else math.inf      # P115 (92)
     doubling = _doubling(x) if FIXED_EPS_PARTICLES in stated else None
+    parts = None if by_stratum is None else torch.stack(
+        [by_stratum[:, 0], *((4 * by_stratum[:, 11 + i] - by_stratum[:, 9 + i]) / 3 for i in (0, 1))], 1)
     found = FirstStep(kappa, _se(psi), a, a_se, e_a, b, b_se, e_b, bias, step_error, error, stated, reach, seeds,
-                      virtual, x, c, doubling)
+                      virtual, x, c, doubling, parts)
     if doubling is not None and doubling > 1:
         return Unbounded(f"its particle error does not halve per doubling of V (`FIXED_EPS_PARTICLES`): the paired "
                          f"replicas' mean log variance ratio leaves [log 2, log 4] by {doubling:.3g} times its "
@@ -1042,8 +1051,8 @@ def _rows(sides, optimizer, settings, virtual, seeds, steps):
             stated += replica.stated
         controls.append(torch.cat(control))
     pooled = [_pooled(*map(list, zip(*side)), settings[3]) for side in found]
-    stated += [s for _, more in pooled for s in more]
-    return torch.cat([x for x, _ in pooled], 1), torch.stack(controls), steps, stated
+    stated += [s for _, more, _ in pooled for s in more]
+    return torch.cat([x for x, _, _ in pooled], 1), torch.stack(controls), steps, stated
 
 
 def _coefficients(x: torch.Tensor, controls: torch.Tensor) -> tuple[list[int], torch.Tensor]:
@@ -1208,7 +1217,7 @@ def executed(model, optimizer, group: str, *, betas: tuple[float, float], batch:
             plus, minus = loss(c), loss(-c)
             row += [(minus - plus) / (2 * c), (plus - 2 * zero + minus) / c ** 2]
         rows.append(torch.stack(row, 1))
-    x, _ = _pooled(rows, drawn, data)
+    x, _, _ = _pooled(rows, drawn, data)
     y = _adjusted(x, torch.stack([_controls(model.graph, model.shape.base, data, batches) for batches in drawn]))
     try:
         _quadratic(y)
