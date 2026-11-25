@@ -586,6 +586,10 @@ python -m experiments.coord_check --axis depth
 
 `tools/bootstrap.sh [--lean]` sets up a fresh Linux VM and ends with `BOOTSTRAP OK`.
 `tools/golden_diff.py` classifies a derivation-golden change.
+`python -m tools.code_check --list` runs the source checker (CLAUDE.md's rules as AST invariants over resolved names,
+plus pinned ruff); `tests/test_code_check.py` fails on a site beyond `tools/code_check_allow.py` (BENIGN / DEFECTS), on a
+stale entry, and on an entry absent from the merge base's list (needs `origin/master` fetched). The only exemption is a
+`# boundary: float — <reason>` comment on an exact-layer statement or `def` header.
 
 ```bash
 python -m pytest -n 4 --dist loadfile --basetemp=<dir> -m "not slow and not lean"   # fast tier: after every change

@@ -126,6 +126,7 @@
  "tests/test_claims_vardim.py": 1.6,
  "tests/test_claims_vardim_pl.py": 3.3,
  "tests/test_claims_vardim_real.py": 2.2,
+ "tests/test_code_check.py": 2.2,
  "tests/test_codegen.py": 1.0,
  "tests/test_coefficient_certificates.py": 1.5,
  "tests/test_coherence.py": 1.0,

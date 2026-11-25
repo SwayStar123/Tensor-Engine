@@ -160,6 +160,26 @@ values alive through the logits' lazy noise closures. Now: init forward 295 → 
 9.5 → 6.3 GB at the first stepped forward; dense V/2 B = 2 13.1 → 9.8 GB, its row bit-identical. Rank: the gates'
 4·v-particle side fills at 2·B·P columns (both probe batches), so B = 2 saturates at V/2 (P410 counted B·P); B = 1
 refuses on the q/k L2 normalisers (selection noise not tracked through a Gaussian product). V = 64 runs out of 15 GB.
+## 2026-11-24 — A static checker for the recurring review classes: calibrated precision and the real bugs it found
+
+`tools/code_check.py` (run by `tests/test_code_check.py`, allowlist `tools/code_check_allow.py`). Opus classifiers read
+every flagged site, or a random sample of 30-45, as real or benign; rules were refined until the flags were mostly real.
+Final precision (real / classified): attrs-default 32/37; duplicate-function 15/17; dead-code 2/2; ruff F401 8/8 and
+F841 ~15/17; numeric-in-derivation 1/3 (the other 2 are measurement hooks declared in base.py's rule region);
+float-in-exact ~23/51 left unmarked after 206 sites were marked `# boundary: float`; float-equality 13/34;
+bare-tolerance ~16/21 (estimated after refinement, from a 30-site sample); handwritten-exponent 1/1 (the first version
+flagged 2/45); count-only-test 1/4; swallow-except 1/12; getattr-default 1/1 (the first version flagged 0/42). Clean,
+so the rules only guard against regressions: bare-except, broad-except (all 11 `except Exception` re-raise),
+role-from-name, derivation-imports-execution, unconditional-skip, xfail-not-strict, semicolon.
+Real defects, open unless noted:
+- `step_constants._total` merged radial paths to 0.9999999999999999 (~14% of merges), flipping `radial == 1.0` (fixed).
+- `Act.vanishing_order` reads zeros and f'(0) off a float grid (1e-3 slope cut): numerics in a rule.
+- Kronecker / Shampoo exponents are floats rationalised two ways; claims' `term_constants` are floats read via Fraction.
+- frontend `param_bias` overwrites a bias's `uses` with ONE when the preceding norm has no gain.
+- `seeded.reductions` gives an op without `positions` `Mono()`; `bounds.py:180` re-derives P_eff by hand.
+- `attainment.Symbolic.run` catches `ValueError`: a bug reads as an empty attribution.
+- Round-off in float-equality guards at `along.py:155`, `sinkhorn.py:322`, `rescaling.py:136`.
+- About 120 hand-picked tolerances on Monte Carlo statistics.
 
 ## 2026-11-22 — The fuzzer's two-sided band re-pinned to the calibrated 0.18; on train v43 both bands re-select far wider
 

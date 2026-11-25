@@ -213,7 +213,7 @@ def _complete_point(rows, n, fixed: dict[int, Fraction]) -> list[Fraction]:
     # the auxiliary variables are upper bounds: take them as small as allowed (a vertex, simple rationals); where some
     # has no row bounding it below there is no smallest point, and any feasible one serves
     poly = Polyhedron(rows, n)
-    result = poly.maximize({i: -1.0 for i in range(n) if i not in fixed}, fixed)
+    result = poly.maximize({i: -1.0 for i in range(n) if i not in fixed}, fixed)  # boundary: float — HiGHS objective handoff
     if result.status == "unbounded":
         result = poly.maximize({}, fixed)
     if not result.optimal:
@@ -222,7 +222,7 @@ def _complete_point(rows, n, fixed: dict[int, Fraction]) -> list[Fraction]:
     if _feasible(rows, x):
         return x
     # rounding broke a row: recompute the free coordinates exactly from the rows tight at the float vertex
-    slack = [float(bound) - sum(float(c) * result.x[i] for i, c in form.items()) for form, bound in rows]
+    slack = [float(bound) - sum(float(c) * result.x[i] for i, c in form.items()) for form, bound in rows]  # boundary: float — HiGHS point read back
     tight = [row for row, s in zip(rows, slack) if abs(s) < TOL]
     free = [i for i in range(n) if i not in fixed]
     eqs = [({i: c for i, c in form.items() if i not in fixed},
@@ -236,12 +236,12 @@ def _complete_point(rows, n, fixed: dict[int, Fraction]) -> list[Fraction]:
     return x
 
 
-def exact_dual(poly: Polyhedron, fixed: dict[int, Fraction], form: dict[int, Fraction],
-               extra: list[Row] = ()) -> dict[int, Fraction] | None:
+def exact_dual(poly: Polyhedron, fixed: dict[int, Fraction],
+               form: dict[int, Fraction], extra: list[Row] = ()) -> dict[int, Fraction] | None:
     """Multipliers y >= 0 (by row, ``extra`` rows after the polyhedron's) bounding ``form`` over the rows with the fixed
     variables fixed: HiGHS's, made exact by `lp.exact_dual`. None: the form is unbounded above (or the rows
     infeasible)."""
-    result = poly.maximize({i: float(c) for i, c in form.items()}, fixed, extra)
+    result = poly.maximize({i: float(c) for i, c in form.items()}, fixed, extra)  # boundary: float — HiGHS objective handoff
     if not result.optimal:
         return None
     return lp_exact_dual(poly.rows + list(extra), fixed, form, result.dual)

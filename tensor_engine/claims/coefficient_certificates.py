@@ -482,7 +482,7 @@ def interval(e: Expr, box: dict[str, tuple]) -> tuple | None:
 def _sqrt_denominator(x: Fraction, digits: int = SQRT_DIGITS) -> int:
     """A power of ten d with sqrt(x) d about 10^SQRT_DIGITS: a relative resolution, so a tiny argument keeps its digits."""
     binary_exponent = x.numerator.bit_length() - x.denominator.bit_length() if x > 0 else 0
-    exponent = math.floor(binary_exponent * math.log10(2) / 2)
+    exponent = math.floor(binary_exponent * math.log10(2) / 2)  # boundary: float — precision estimate only
     return 10 ** max(digits - exponent, 0)
 
 
@@ -547,7 +547,7 @@ def annotate(e: Expr, box: dict[str, tuple]) -> Expr:
     return (kind,) + tuple(annotate(x, box) for x in e[1:])
 
 
-def value(e: Expr, point: dict[str, float]) -> float:
+def value(e: Expr, point: dict[str, float]) -> float:  # boundary: float — float report values
     """Float value at a point (for the report and the tests; never an input to a certificate)."""
     kind = e[0]
     if kind == "lit":
@@ -615,7 +615,7 @@ def claim_enclosure(e: Expr, point: dict[str, tuple]) -> tuple:
 
 
 @lru_cache(maxsize=None)
-def _moment_value(kind: str, v: float) -> float:
+def _moment_value(kind: str, v: float) -> float:  # boundary: float — float report values
     """A Gaussian activation moment at variance v by Gauss-Hermite quadrature (the report's float values only)."""
     from ..gaussian_quadrature import normal_nodes
     from ..torch_ops import ACTIVATIONS
@@ -646,7 +646,7 @@ def _decimal_exponent(q: Fraction) -> int:
     """floor(log10 |q|) for q != 0, exact and without floats, so a quantity beyond the float range is fine: the bit
     lengths estimate it to within one, and exact comparisons settle it."""
     a = abs(q)
-    e = math.floor((a.numerator.bit_length() - a.denominator.bit_length()) * math.log10(2))
+    e = math.floor((a.numerator.bit_length() - a.denominator.bit_length()) * math.log10(2))  # boundary: float — estimate, corrected exactly
     while Fraction(10) ** (e + 1) <= a:
         e += 1
     while Fraction(10) ** e > a:

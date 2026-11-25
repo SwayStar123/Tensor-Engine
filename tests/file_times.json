@@ -416,6 +416,9 @@
  "tests/test_claims_vardim_real.py": {
   "fast": 7.5
  },
+ "tests/test_code_check.py": {
+  "fast": 75.6
+ },
  "tests/test_codegen.py": {
   "fast": 17.0,
   "slow": 3.0
