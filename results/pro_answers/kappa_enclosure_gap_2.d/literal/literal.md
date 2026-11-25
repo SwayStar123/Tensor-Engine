@@ -10,7 +10,7 @@ any size; `validate.py`, `change.py`, `lam.py`, `singular.py` with their `.log` 
 | The literal display with Z2 = (Z^τ − Z) + Z2^τ (Price on the smoothed Z; no C^^{-1}) | **PROVED** (Prop. P(ii)) for every τ ∈ (0, 1]; pathwise bound on G of order ρτ + ρ²/τ with constants independent of C^ (they exist; not computed); not of degree 2 |
 | Price applied to Z itself gives a pointwise Z2 | **REFUTED as a route** (Lemma S, Prop. P(iv)): the derivative has a surface term on the bracket zero sets; the smoothed functional has pathwise size ρ²/τ and L^p norm ≳ ρ² τ^{-(1-1/p)} for every p > 1 |
 | Exponent of the τ-smoothing route | **PROVED**: ρ^{3/2} for the pathwise bound (attained, at τ = ρ^{1/2}); in mean, at fixed θ, θ^{4/5} ρ^{9/5} up to a logarithm (under H2); never c2 ρ² pathwise |
-| Moment obstruction at \|k_a\| → 0 ("what would also settle it") | **None** (PROVED): inverse norms leave moments of order < 64/3 (transport) and < 16 (Price, fixed τ) finite; what fails for Price on Z is every order p > 1 as τ → 0, by concentration on {bracket = 0} |
+| Moment obstruction at \|k_a\| → 0 ("what would also settle it") | **None** (PROVED): inverse norms leave moments of order < 64/3 (transport) and < 64/6 (Price on the smoothed Z, fixed τ; corrected by the referee from 16) finite; what fails for Price on Z is every order p > 1 as τ → 0, by concentration on {bracket = 0} |
 | A constant independent of C^ for Z2^T, for any velocity field, or from pathwise gradient bounds of Z alone | **REFUTED** (Prop. U2: at least c λ_min^{-1/2}) |
 | Numerics | **NUMERICAL** (§4): the change is second order (|change|/ρ² ≤ 0.24 on generic C^, ≤ 2.3 on the degenerate families); E Z2^T exceeds the largest corner change by ×44 to ×225; at the reference operating points E Z2^T + θ L2 is ×2.7 to ×29 below A3(b)'s θ (E Z²)^{1/2} |
 
@@ -112,8 +112,10 @@ r* := max_a r_a and ξ_τ := (2/H) Σ_h [3 + (3/2)(r*² + τ) + 6ρ + ρ P (p_{h
     E_{C_s} Z ≤ E_{C^} Z + E_{C^} gap_τ + E_{C^} Z2^τ + θ(α) (E_{C^} (Z2^τ)²)^{1/2}.
 
 So the display of Lemma G2 holds with Z2 := gap_τ + Z2^τ for every τ (no C^^{-1}; third derivatives of A).
-(iii) There are constants c_i > 0 depending only on (T, D, H) with Z2^τ ≤ ρ² (1+ρ) (c_1 + c_2/τ) Π(r, p) on U, Π a
-polynomial of degree 4 in the inverse norms with at most the square of each; so E (Z2^τ)^p < ∞ for p < 16 at fixed τ.
+(iii) (Corrected after the referee's counterexample `referee/t10_literal_p3.log`; the first version claimed degree 4
+and p < 16.) There are constants c_i > 0 depending only on (T, D, H) with Z2^τ ≤ ρ² (1+ρ) (c_1 + c_2/τ) Π(r, p) on U,
+Π a polynomial of degree ≤ 6 in the inverse norms with at most the cube of each vector (the cubes occur in the 1/τ
+part only); so E (Z2^τ)^p < ∞ uniformly in C for p < 64/6 at fixed τ (for a fixed nonsingular C for p < 64/3).
 (iv) At a regular zero x_0 ∈ U of one bracket (exactly one bracket φ vanishes at x_0, and ψ(x_0) Q_Δ(∇φ(x_0)) ≠ 0
 for some Δ in the box; ψ > 0 its coefficient in Z): gap_τ(x_0) ≥ ψ(x_0) τ, Z2^τ(x_0) ≥ |ψ Q_Δ(∇φ)|(x_0)/(2τ) − c, and
 for every p ≥ 1 and small τ, ‖Z2^τ‖_{L^p(γ_C)} ≥ c_p τ^{-(1−1/p)} with c_p > 0 (depending on C, x_0).
@@ -129,14 +131,16 @@ Sum the two copies and average the heads. NUMERICAL: max over samples of gap_τ/
 (ii) On U every building block (A, g, D, m, n, B) is of the form |k_a|^{-j} |q_u|^{-l} Ψ(k̂, q̂) with Ψ smooth on the
 compact product of spheres (j, l ∈ {0, 1}); a derivative in k_a (q_u) maps this class to itself with j (l) raised
 by one, and a_τ has bounded derivatives. Hence Z^τ ∈ C^∞(U) and its derivatives of order ≤ 2 are bounded by
-c(τ) times a polynomial of degree ≤ 4 in the inverse norms, which is in L²(γ_C) for every correlation matrix C
-(Hölder and E|k|^{-8} < ∞ for D = 64 > 8), uniformly in C. Lemma R (codimension D = 64 ≥ 5) applied to
+c(τ) times a polynomial of degree ≤ 6 in the inverse norms, which is in L²(γ_C) for every correlation matrix C
+(Hölder and E|k|^{-12} < ∞ for D = 64 > 12), uniformly in C. Lemma R (codimension D = 64 ≥ 5) applied to
 Σ_s = C_s ⊗ I gives E_{C_s} Z^τ − E_{C^} Z^τ = ∫_0^s E_{C_t} L_Δ Z^τ dt ≤ sup_t E_{C_t} Z2^τ. Then Z ≤ Z^τ on the left,
 E_{C^} Z^τ = E_{C^} Z + E_{C^} gap_τ on the right, and Lemma χ.
 (iii) In L_Δ Z^τ each factor is differentiated at most twice; only a_τ'' is unbounded in τ, by 1/τ, and it occurs
 linearly (each mixed second derivative of a product of a_τ's contains at most one a_τ''). Z^τ carries one factor
-e_ab and (1 + ρ)-bounded coefficients; the outer sum another e. The mixed derivative ∇_a ∇_b, a ≠ b, raises the
-inverse power of each position vector by at most one above that of Z (≤ 1 each, total 2).
+e_ab and (1 + ρ)-bounded coefficients; the outer sum another e. In the regular part the mixed derivative ∇_a ∇_b,
+a ≠ b, raises the inverse power of each position vector by at most one above that of Z (≤ 1 each, total 2). The
+chain-rule term a_τ''(γ) <∇_{k_a}γ, ∇_{k_b}γ> of a bracket γ = <g_ua, g_vb> has ∇_{k_a}γ ~ r_a² r_b and ∇_{k_b}γ ~ r_a r_b²,
+i.e. r_a³ r_b³/τ: degree 6 with the cube of each (the referee's scaling test: factors c⁻⁶ exactly).
 (iv) gap_τ ≥ ψ (a_τ(φ) − |φ|) = ψτ at x_0 (the other differences are ≥ 0). The term (1/2) a_τ''(φ) ψ Q_Δ(∇φ) of
 L_Δ Z^τ equals ψ Q_Δ(∇φ)/(2τ) at x_0; all other terms are bounded uniformly in τ ≤ 1 near x_0 (they contain a_τ,
 a_τ' of every bracket and a_τ'' only of brackets that do not vanish near x_0, where a_τ''(x) ≤ τ²/|x|³). On
@@ -159,8 +163,8 @@ in G; the second is a derivation under an H2-type hypothesis with NUMERICAL supp
 - No limit functional: as τ → 0, Z2^τ is bounded in L¹ (under H2) and unbounded in every L^p, p > 1. A Z2 obtained
   from Price on Z is a measure with a part carried by the bracket zero sets, not a function with a second moment.
 - Moment orders, as the problem's last paragraph asks: no singularity at |k_a| → 0 obstructs. For fixed τ the
-  Price functional has every moment of order < 16 (uniformly in C; for a fixed nonsingular C even < 32, since no
-  single inverse norm exceeds the square), the transport functional of §2 every moment of order < 64/3. What fails
+  Price functional of the smoothed Z has every moment of order < 64/6 (uniformly in C; for a fixed nonsingular C
+  < 64/3, since no single inverse norm exceeds the cube; corrected from 16 / 32), the transport functional of §2 every moment of order < 64/3. What fails
   for the Price-on-Z functional is every order p > 1 as τ → 0, at rate τ^{-(1−1/p)} (order 2: τ^{-1/2}), by
   concentration on {bracket = 0}.
 - Price on Z needs third derivatives of A (Z already contains g, D), whereas the lemma's description
@@ -510,7 +514,7 @@ Entry (1,3), the τ-family (n = 12000; `singular_B.log`):
 - The route suggested in the problem (Price on Z, τ → 0) cannot give the literal statement: **PROVED** (surface
   term; pathwise exponent 3/2; θ^{4/5} ρ^{9/5} in mean at fixed θ; no L^p limit for p > 1).
 - "No such Z2 exists because of a singularity at |k_a| → 0": **REFUTED** as a mechanism; all inverse-norm moments
-  needed are finite (< 16, < 64/3).
+  needed are finite (< 64/6 for the smoothed Price functional, < 64/3 for transport).
 - A C^-independent c2 is impossible for transport-type functionals and for any argument using only pathwise
   gradient bounds of Z (**PROVED**, U2).
 - Not verified: the constants c_1, c_2 of Prop. P(iii) (existence only); hypothesis H2 for the brackets of Z (the

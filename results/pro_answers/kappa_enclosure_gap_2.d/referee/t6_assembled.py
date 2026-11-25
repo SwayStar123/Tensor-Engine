@@ -119,7 +119,15 @@ def run(Ch, C1, e, tag, gen, NZ=4000, NL=1500000, batch=20000):
         ok2 &= abs(Im[u, v].item()) <= EZ1[u, v].item() + Sv / 2
         print(f"   ({u},{v})  {Rv:.5f} ({Rse[u, v].item():.5f})   {Sv / 2:.5f}         {St[u, v].item() / 2:.5f}          "
               f"{Eh[u, v].item() / 2:.5f}       {Sv / 2 / max(Rv, 1e-12):9.1f}    {abs(Im[u, v].item()):.5f}  {EZ1[u, v].item():.5f}  {EZ1[u, v].item() + Sv / 2:.5f}")
-    allok = bool(((Rm.abs() <= S / 2 + 4 * Rse) & (Im.abs() <= EZ1 + S / 2 + 4 * Rse)).all())
+    # 1e-12: rounding floor (at a first position of a row F_uu = 1 exactly and the bound is exactly 0, but the computed
+    # increment is ~1e-16); 4 Rse: Monte Carlo allowance
+    okm = (Rm.abs() <= S / 2 + 4 * Rse + 1e-12) & (Im.abs() <= EZ1 + S / 2 + 4 * Rse + 1e-12)
+    allok = bool(okm.all())
+    for (u, v) in (~okm).nonzero().tolist():
+        print(f"   FAILING ENTRY ({u},{v}): |R| {Rm[u, v].abs().item():.3e} S/2 {S[u, v].item() / 2:.3e} |I| {Im[u, v].abs().item():.3e} "
+              f"EZ1 {EZ1[u, v].item():.3e} Rse {Rse[u, v].item():.3e}")
+    strict = (~((Rm.abs() <= S / 2 + 4 * Rse) & (Im.abs() <= EZ1 + S / 2 + 4 * Rse))).nonzero().tolist()
+    print(f"  entries failing without the 1e-12 rounding floor: {[(u, v, float(Im[u, v].abs()), float(EZ1[u, v] + S[u, v] / 2)) for u, v in strict]}")
     print(f"  all entries: |R| <= S/2 and |I| <= EZ1 + S/2: {allok};  E Z2 by s: " +
           ", ".join(f"s={s}: {out[s][0][0].max().item():.5f} (sqrt E Z2^2 {out[s][1].max().item():.5f})" for s in out))
     kshare = (out[0.0][0][3] / out[0.0][0][0].clamp_min(1e-300)).max().item()

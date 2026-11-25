@@ -125,3 +125,16 @@ for ρ < 0.14.
   (keys), 0.145 (queries) over 60 configurations × 64 draws × 4 entries, RANDOM draws only (no ascent: weak); (iv) on
   G at D = 64, H = 4, r = 4: max Z2^T / claimed bound = 0.017. Verdict L-T: SURVIVES [P structure, N constants by
   random search only].
+
+## Addendum 2 (runs of the frozen phase-1 scripts that finished after phase 2 had started; no script was changed)
+
+- `t3_majorant_s3` (r = 4, D = 4, H = 1; 155 ascents), `t3_majorant_s5` (r = 3, D = 16, H = 1; 198 ascents): no ratio above
+  1. Over all four runs (550 ascents): total 0.941 (rho/fast), 0.996 (entry/tight); K 0.9957; Q 0.9943; per head and
+  family QQ 0.99992, QK 0.908, Qδ 1.0000000000; diagnostics K degree-2 part 0.994, degree-3 part 0.997.
+- `t4_normonly_s3` (r = 4, D = 4, H = 2): max Z2^K/(★K) 0.458, Z2^Q/(★★) 0.538. Over the three runs: 0.585 and 0.634.
+- `t6_assembled_sing.log` (C' singular, C'₀₁ = 1, ρ = 1.02): all entries hold; E_{C_s} Z2 = 44.6, 52.6, 83.3 at
+  s = 0, ½, 1 (finite at the singular end); max(|h| − Z2) = 3e-17.
+- `t6_assembled_const` (ρ = 0.081, constant radii): first run printed "all entries: False" (`_const_run1.log`); the only
+  failing entry is (2,2), where F_uu = 1 identically, the bound is exactly 0 and the computed increment is 1.1e-16.
+  Rerun with a 1e-12 rounding floor (the only change to the script): all entries hold; S/2 is 18–44 % of E Z1.
+- Correction to row C2: β ≤ α' ≤ α < 1 holds automatically; no extra hypothesis is needed.
