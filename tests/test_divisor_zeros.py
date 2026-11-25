@@ -1,6 +1,7 @@
 """Zero and epsilon rules of the ops that divide (norm, normalised residual, normalised route) agree with their executed
 divisor: an identically zero statistic over a floor is eps-set, over no floor 0 / 0 (no zero claimed), a zero branch
-over a nonzero stream is neither, and a sum of scores not certified positive may vanish."""
+over a nonzero stream is neither, a sum of scores not certified positive may vanish, a fully masked softmax row is
+0 / 0, and each is decided in the executed dtype."""
 import types
 
 import torch
@@ -92,6 +93,15 @@ def test_the_divisor_is_decided_in_the_executed_dtype():
     for dtype, zero in ((torch.float64, True), (torch.float32, False)):
         assert bool((of(op).constants(op, _step(op, [row], (1, 2), dtype)) == 0).all()) is zero
         assert bool((0.0 * torch.nn.functional.layer_norm(row.to(dtype), (2,), eps=0.0) == 0).all()) is zero
+
+
+def test_an_eps_the_executed_dtype_cannot_hold_is_no_floor():
+    """eps = 1e-50 underflows in float32: a zero row's norm executes as 0 / 0 there, eps-set to 0 in float64."""
+    op = next(op for op in _norm(1e-50, 2).ops if op.kind == "norm")
+    row = torch.zeros(1, 2, dtype=torch.float64)
+    for dtype, zero in ((torch.float64, True), (torch.float32, False)):
+        assert bool((of(op).constants(op, _step(op, [row], (1, 2), dtype)) == 0).all()) is zero
+        assert bool((torch.nn.functional.layer_norm(row.to(dtype), (2,), eps=1e-50) == 0).all()) is zero
 
 
 def test_a_known_zero_score_row_wins_over_a_positive_floor():

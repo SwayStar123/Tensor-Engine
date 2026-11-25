@@ -354,12 +354,16 @@ class Norm(Primitive):
 
     # ----- structural zeros: over a provably nonzero divisor a zero input gives a zero output and a finite Jacobian -
     def divisor_nonzero(self, op, z, step=None):
-        """A floor (eps, clamp), or per entry a known statistic, computed in the executed dtype, above its rounding
-        (eps times the row's mean square: the executed centring may leave 0 where this one leaves a residue); zero
-        flags never prove an unfloored one nonzero."""
+        """A floor (eps, clamp; per entry, an eps the executed dtype holds above zero), or per entry a known statistic
+        in the executed dtype above its rounding, eps times the row's mean square (assuming a two-pass or Welford
+        kernel, torch's; the executed centring may leave 0 where this one leaves a residue). Zero flags never prove an
+        unfloored one nonzero."""
         import torch
-        if step is None or self.floored(op):
+        if step is None:
             return self.floored(op)
+        if self.floored(op) and (op.attrs.get("clamp") or op.attrs.get("default_eps")
+                                 or torch.tensor(op.attrs.get("eps", 1e-12), dtype=step.ctx.dtype) > 0):
+            return True
 
         def mean(t, axes):
             return t.mean(axes, keepdim=True)

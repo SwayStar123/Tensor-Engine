@@ -152,7 +152,8 @@ class Softmax(Primitive):
         return [passes(out) | ({KEYS} if shifts else set())]
 
     def divisor_nonzero(self, op, z, step=None):
-        """A row's sum of exponentials: nonzero unless every key it reads is masked (-inf), e.g. a fully padded row."""
+        """A row's sum of exponentials: nonzero unless every key it reads is masked (-inf), e.g. a fully padded row
+        (an unknown logit is taken finite: -inf is a structural constant)."""
         if step is None:
             return unmasked(op.inputs[0])
         return readable(_mask(op), step.constants[0]).any(2, keepdim=True)

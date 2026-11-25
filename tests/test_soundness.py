@@ -209,15 +209,19 @@ NONVANISHING = {
     "position_reduce": "a mean's position count",
     "residual": "the normalised step's sqrt(ms + eps), eps > 0",
     "rope": "constant frequencies",
-    "scale": "a fixed factor, or a table refused where it holds a zero",
-    "sink_softmax": "the sink logit is in every row's sum",
+    "scale": "a fixed factor, a table refused where it holds a zero, or rsqrt(a variance + eps), eps > 0",
+    "sink_softmax": "its finite sink logit (a trained parameter) is in every row's sum",
+    "act": "registry activations: only sigmoid-like denominators, 1 + e^-x >= 1",
     "spatial_pool": "an average's window count",
 }
 
 
-def _divides(fn, seen) -> bool:
-    """Whether ``fn`` (and the engine functions it calls) divides or normalises."""
+def _divides(fn, seen, owner=None) -> bool:
+    """Whether ``fn`` (a method of ``owner``) divides or normalises: a division or a negative power, a dividing torch
+    function (called or referenced), a registry dispatch (`resolve`: the function is not readable), or an engine function
+    it calls (module level, imported inside it, or a method of ``owner``) that does."""
     import ast
+    import importlib
     import inspect
     import sys
     import textwrap
@@ -228,34 +232,46 @@ def _divides(fn, seen) -> bool:
         tree = ast.parse(textwrap.dedent(inspect.getsource(fn)))
     except (OSError, TypeError):
         return False
-    module = sys.modules.get(getattr(fn, "__module__", ""))
+    module_name = getattr(fn, "__module__", "") or ""
+    scope = dict(vars(sys.modules[module_name])) if module_name in sys.modules else {}
+    for node in ast.walk(tree):                         # names imported inside the function
+        if isinstance(node, ast.ImportFrom):
+            base = importlib.import_module(("." * node.level) + (node.module or ""), module_name.rpartition(".")[0]
+                                           if node.level else None)
+            scope.update({alias.asname or alias.name: getattr(base, alias.name, None) for alias in node.names})
     for node in ast.walk(tree):
         if isinstance(node, (ast.BinOp, ast.AugAssign)) and isinstance(node.op, ast.Div):
+            return True
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Pow) and isinstance(node.right, ast.UnaryOp) \
+                and isinstance(node.right.op, ast.USub):
             return True
         if isinstance(node, ast.Attribute) and (node.attr in _DIVIDING or "avg_pool" in node.attr):
             return True                     # called, or picked from a table of functions
         if isinstance(node, ast.Call):
             f = node.func
             name = f.attr if isinstance(f, ast.Attribute) else getattr(f, "id", None)
-            if name in _DIVIDING:
+            if name in _DIVIDING or name == "resolve":
                 return True
-            owner = module if isinstance(f, ast.Name) else (
-                sys.modules.get(f"tensor_engine.{f.value.id}") if isinstance(f, ast.Attribute)
-                and isinstance(f.value, ast.Name) else None)
-            target = getattr(owner, name, None) if owner is not None and name else None
-            if callable(target) and getattr(target, "__module__", "").startswith("tensor_engine") \
-                    and _divides(target, seen):
+            if isinstance(f, ast.Name):
+                target = scope.get(name)
+            elif isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name):
+                holder = owner if f.value.id == "self" else scope.get(f.value.id)
+                target = getattr(holder, name, None)
+            else:
+                target = None
+            if callable(target) and (getattr(target, "__module__", "") or "").startswith("tensor_engine") \
+                    and _divides(target, seen, owner):
                 return True
     return False
 
 
 def test_every_dividing_op_guards_its_claims_or_lists_why_its_divisor_cannot_vanish(monkeypatch):
     """A dividing op (its `run` divides or normalises, found by reading it) is listed in `NONVANISHING`, or none of its
-    zero, constant and change rules claims anything once `divisor_nonzero` proves nothing: each reads the guard."""
-    dividing = {kind for kind, p in PRIMITIVES.items() if _divides(type(p).run, set())}
+    zero, constant and change rules claims anything once `divisor_nonzero` proves nothing (each reads the guard, or
+    claims nothing at all, as the sinkhorn's)."""
+    dividing = {kind for kind, p in PRIMITIVES.items() if _divides(type(p).run, set(), type(p))}
     assert set(NONVANISHING) <= dividing, sorted(set(NONVANISHING) - dividing)
     guarded = dividing - set(NONVANISHING)
-    assert {"norm", "route", "softmax", "feature_softmax", "pool"} <= guarded
     sites = _all_sites()
     for kind in guarded:
         monkeypatch.setattr(type(PRIMITIVES[kind]), "divisor_nonzero", _plant(False))

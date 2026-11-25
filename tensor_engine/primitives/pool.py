@@ -231,7 +231,7 @@ class Pool(Primitive):
 
     # ----- structural zeros: sum_j w_j v_j, w = softmax(z + B) is never zero ------------------------------------------
     def divisor_nonzero(self, op, z, step=None):
-        """A block's softmax sum: nonzero unless all its logits are masked (-inf)."""
+        """A block's softmax sum: nonzero unless all its logits are masked (-inf; an unknown one is taken finite)."""
         if step is None:
             return unmasked(op.inputs[1])
         return _slots(op, step)[3].any(2)

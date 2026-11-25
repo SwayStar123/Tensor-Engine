@@ -148,7 +148,8 @@ class FeatureSoftmax(Primitive):
 
     # ----- structural zeros: weights summing to 1 -------------------------------------------------------------------
     def divisor_nonzero(self, op, z, step=None):
-        """A row's (or group's) sum of exponentials: nonzero unless all its logits are masked (-inf)."""
+        """A row's (or group's) sum of exponentials: nonzero unless all its logits are masked (-inf; an unknown one
+        is taken finite)."""
         if step is None:
             return unmasked(op.inputs[0])
         finite = step.constants[0] != float("-inf")
