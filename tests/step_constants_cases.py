@@ -1367,7 +1367,8 @@ def test_auxiliary_stats_keep_the_source_position_extent():
         base_std={},
         unit=True,
     )
-    sc = StepContext(ctx, batch=2, seq_len=3, tracked=frozenset(), law="cross_entropy")   # a lerp reads the population
+    # a lerp reads the population gradient: its law and seed
+    sc = StepContext(ctx, batch=2, seq_len=3, tracked=frozenset(), law="cross_entropy", loss_seed=1.0)
     within = equicorrelated(5, 0.25)
     across = np.full((5, 5), 0.1)
     source_uses = Uses(within, across)
