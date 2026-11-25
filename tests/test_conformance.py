@@ -2279,7 +2279,7 @@ def _grown_branch_checks() -> dict:
 
 def test_a_forward_led_by_a_zero_init_weights_grown_part_is_compared_at_init():
     """The derived forward of y is W_down's grown branch, n^0; measured at init y = h, so the referee compares
-    `onset.init_forward`'s n^-1/2, and the readout's n^-1 below it, which the measurement attains."""
+    `onset.init_reading`'s n^-1/2, and the readout's n^-1 below it, which the measurement attains."""
     checks = [_grown_branch_checks()["forward", name] for name in ("y", "W_out")]
     assert [c.engine for c in checks] == pytest.approx([-0.5, -1.0])
     assert off(checks, MLP_SIZES) == []

@@ -1543,6 +1543,23 @@ def test_graph_check_draws_dropout_masks_independently_of_the_input_strides():
     assert tables[0] == tables[1]
 
 
+@pytest.mark.parametrize("drop", [
+    lambda x: F.dropout(x, 0.5), lambda x: F.dropout(x, 0.5, inplace=True), lambda x: F.dropout1d(x, 0.5),
+    lambda x: F.alpha_dropout(x, 0.5, True), lambda x: torch.dropout(input=x, p=0.5, train=True),
+    lambda x: torch.alpha_dropout_(x, 0.5, True)])
+def test_row_major_dropout_draws_a_strided_inputs_mask_as_its_contiguous_copys(drop):
+    """The dropout family draws over the input's row-major copy, its input given by keyword or written in place."""
+    from tensor_engine.frontend import _RowMajorDropout
+
+    x = torch.randn(2, 6, 5).transpose(1, 2)
+    torch.manual_seed(0)
+    expected = drop(x.contiguous())
+    torch.manual_seed(0)
+    with _RowMajorDropout():
+        found = drop(x)
+    assert torch.equal(found, expected)
+
+
 def test_graph_check_enables_autograd_and_checks_constant_and_random_projections(monkeypatch):
     from tensor_engine.torch_model import GraphModel
 

@@ -645,11 +645,12 @@ def _step_changes(graph: Graph, pz0: dict[str, bool], z0: dict[str, bool], z1: d
                          lambda x, previous, start, ops: x or any(previous[r.output.name] for r in ops))
 
 
-def changed_alone(graph: Graph, param: str, zero: Iterable[str] = ()) -> dict[str, bool]:
-    """Which tensors a first step moving ``param`` alone changes, every other parameter at its init (a class's own
+def changed_alone(graph: Graph, param: str, zero: Iterable[str] = ()) -> frozenset[str]:
+    """The tensors a first step moving ``param`` alone changes, every other parameter at its init (a class's own
     step, or its decay, as `validate` probes it); a zero-initialised ``param`` is nonzero after it."""
     pz0 = dict.fromkeys(graph.params, False) | dict.fromkeys(zero_params(graph, zero), True)
-    return _step_changes(graph, pz0, _zeros(graph, pz0), _zeros(graph, pz0 | {param: False}), {param})
+    changes = _step_changes(graph, pz0, _zeros(graph, pz0), _zeros(graph, pz0 | {param: False}), {param})
+    return frozenset(t for t, changed in changes.items() if changed)
 
 
 QUANTITIES = ("grad", "update", "tensor_grad", "delta")
@@ -873,17 +874,13 @@ def _exceeds_in_limit(excess: Scale, zetas: set[str]) -> bool:
 
 
 def _forward_at(derivation, now: dict, a, zero: set[str], live: set[str]) -> dict[str, Scale]:
-    """Forward scales at a state: each parameter at ``now``, those in ``zero`` exactly zero, which no exponent is: each
-    is read at its steady grown part times zeta^-1 on a fresh axis of its own, and every ``live`` tensor (nonzero at the
-    state) is the limit zeta -> infinity of its forward (`_vanishing`; a rule's comparison is read on every ray, the
-    zetas' included; requirements are read in that limit too). A tensor still zero keeps its forward at the steady
-    grown parts (zeta at rate 0), the bound the steady forward reads it at, where its requirements must hold as well:
-    its own gradient and change rows are masked by its onset; a rule multiplying by it over-reads the step (orders stay
-    above); one dividing by it (a norm of a zero input) is `Onset.eps_dominated`."""
-    zetas = {p: f"zero[{p}]" for p in zero}
-    axes = set(zetas.values())
-    at = {p: replace(s, grown=derivation.scales[p].grown - Mono.from_dict({zetas[p]: 1})) if p in zero else s
-          for p, s in now.items()}
+    """Forward scales at a state: each parameter at ``now``, those in ``zero`` exactly zero (`_zeroed`), and every
+    ``live`` tensor (nonzero at the state) is the limit zeta -> infinity of its forward (`_vanishing`; a rule's
+    comparison is read on every ray, the zetas' included; requirements are read in that limit too). A tensor still zero
+    keeps its forward at the steady grown parts (zeta at rate 0), the bound the steady forward reads it at, where its
+    requirements must hold as well: its own gradient and change rows are masked by its onset; a rule multiplying by it
+    over-reads the step (orders stay above); one dividing by it (a norm of a zero input) is `Onset.eps_dominated`."""
+    at, axes = _zeroed(derivation, now, zero)
     forward, violations = forward_scales(derivation, at, a)
     failed = [v.issue for v in violations if _exceeds_in_limit(v.excess, axes)
               or v.tensor not in live and not _at_rate_zero(v.excess, axes).le(ONE)]
@@ -906,8 +903,8 @@ def zero_init_params(derivation) -> frozenset[str]:
 
 
 def init_forward(derivation) -> dict[str, Scale | None]:
-    """The forward at init (`_forward_at` with every `zero_init_params` one zero); None where a tensor is exactly zero
-    there (`zero_at_init`). Raises `DerivationError` where the zeta limit has none."""
+    """The forward at init (`_forward_at` with every `zero_init_params` one zero and no trained one grown); None where a
+    tensor is exactly zero there (`zero_at_init`). Raises `DerivationError` where the zeta limit has none."""
     graph = derivation.graph
     zero = zero_init_params(derivation)
     trained = derivation.stepped
@@ -919,26 +916,32 @@ def init_forward(derivation) -> dict[str, Scale | None]:
 
 
 def init_reading(derivation):
-    """``derivation``'s forward, gradient and parameter-gradient rows at init under `GradientScale.INIT`: each
-    `zero_init_params` one exactly zero (its grown part times zeta^-1 on a fresh axis of its own), each row its limit
-    zeta -> infinity (`_vanishing`; None where it vanishes: exactly zero at init). Raises `NoLimit` where a row has
+    """``derivation``'s forward, gradient and parameter-gradient rows under `GradientScale.INIT` with each
+    `zero_init_params` one exactly zero (`_zeroed`), each the limit zeta -> infinity (`_vanishing`; None where it
+    vanishes). Unlike `init_forward` it keeps the trained parameters' grown parts and the derivation's requirement
+    verdicts: it reads the derivation's claims at init, not the literal init state. Raises `NoLimit` where a row has
     none."""
     zero = zero_init_params(derivation)
     a = replace(derivation.assumptions, gradient_scale=GradientScale.INIT)
     if not zero and a == derivation.assumptions:
         return derivation
-    zetas = {p: f"zero[{p}]" for p in zero}
-    at = {p: replace(s, grown=s.grown - Mono.from_dict({zetas[p]: 1})) if p in zero else s
-          for p, s in derivation.scales.items()}
+    at, axes = _zeroed(derivation, derivation.scales, zero)
     with provenance.scoped(provenance.zero_set(derivation)):
         e = evaluate_resolved(derivation.graph, at, a, derivation.evaluated_factors)
-    axes = set(zetas.values())
 
     def limit(v):
         return None if v is None else _vanishing(v, axes)[0]
     return replace(e, forward={t: limit(v) for t, v in e.forward.items()},
                    grad={t: limit(v) for t, v in e.grad.items()},
                    params={p: replace(r, grad=limit(r.grad)) for p, r in e.params.items()})
+
+
+def _zeroed(derivation, now: dict, zero: Collection[str]) -> tuple[dict, set[str]]:
+    """``now`` with each parameter in ``zero`` exactly zero, which no exponent is: its steady grown part times zeta^-1
+    on a fresh axis of its own; and those axes."""
+    zetas = {p: f"zero[{p}]" for p in zero}
+    return ({p: replace(s, grown=derivation.scales[p].grown - Mono.from_dict({zetas[p]: 1})) if p in zero else s
+             for p, s in now.items()}, set(zetas.values()))
 
 
 def orders(derivation, optimizer, damping: bool = True, reading=None, peak: dict[str, Scale] | None = None) -> Orders:
