@@ -1487,7 +1487,7 @@ def test_a_group_bounds_kappa_by_its_extrapolated_means_from_the_same_seeds_at_e
         u, w = torch.rand(2, generator=torch.Generator().manual_seed(seed + virtual), dtype=torch.float64).tolist()
         a, b, h = 1 + 0.3 * u, 2 + 0.5 * w, 0.3
         row = torch.tensor([[a + 3 * h * h, b + 5 * h * h, a + 0.75 * h * h, b + 1.25 * h * h]], dtype=torch.float64)
-        return kappa._Replica(row, [0.0] * 4, stated, h, 0.0, (0.0, 0.0), (0.0, 0.0))
+        return kappa._Replica(row, torch.zeros_like(row), stated, h, 0.0, (0.0, 0.0), (0.0, 0.0))
 
     def screen(x):
         screened.append(x)
