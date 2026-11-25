@@ -13,8 +13,8 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, ADAM_MINI, MUON, SHAMPOO, Sphere, derive, derive_for, premise_checks
-from tensor_engine.assumptions import (BOUNDED_CENTRED_SHARE, DECAY_STEP_STATIONARITY, ZERO_PRODUCTS, Assumptions,
-                                       Check, DataLaw, Propagation)
+from tensor_engine.assumptions import (BOUNDED_CENTRED_SHARE, DECAY_STEP_STATIONARITY, NORM_EPS_DOMINANCE,
+                                       ZERO_PRODUCTS, Assumptions, Check, DataLaw, Propagation)
 from tensor_engine import calculus
 from tensor_engine.calculus import Chain, Elementwise, Grafted, Orthogonal, Rotated
 from tensor_engine.claims.attainment import InitStructure
@@ -50,7 +50,7 @@ from tensor_engine.solve import COPY_COMMON_PREFIX, upstream_params
 from tensor_engine.torch_model import GraphModel
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.update_norms import ADAFACTOR, NORMUON, Clipped
-from tensor_engine.validate import Outcome, ShippedModel, Stepped, Stepping
+from tensor_engine.validate import CheckReading, GradientPass, Outcome, ShippedModel, Stepped, Stepping, UserModule
 from tests import test_delta_rule_gate_laws as gates
 from tests import test_dense_gradient_support_check as support
 from tests import test_exact_base_build_check as exact
@@ -908,6 +908,97 @@ def test_a_value_mapped_op_with_no_layer_read_is_unmeasured(monkeypatch):
     assert found.premises and set(found.outcomes.values()) == {Outcome.UNMEASURED} and not found.margins
 
 
+def _reading_nothing(monkeypatch):
+    """Every executed read of either model kind returns nothing: no execution, use, stored copy, layer, buffer or
+    returned tensor."""
+    def none(self, ops, seed, *args, **kwargs):
+        return {op: [] for op in ops}
+
+    def no_pass(self, ops, params, seed, *args, **kwargs):
+        return GradientPass({op: [] for op in ops}, {name: [] for name in params})
+
+    def no_copies(self, params, seed, *args, **kwargs):
+        return {name: [] for name in params}
+    run = UserModule.run
+    for kind in (ShippedModel, UserModule):
+        for name, read in (("executions", none), ("parameters", none), ("buffers", none), ("gradients", no_pass),
+                           ("step", no_copies)):
+            monkeypatch.setattr(kind, name, read)
+    monkeypatch.setattr(UserModule, "run", lambda self, seed, edit=None: (
+        found if isinstance(found := run(self, seed, edit), str) else (found[0], ())))
+
+
+@pytest.mark.parametrize("check, case", [(check, i) for check, cases in BINDINGS.items() for i in range(len(cases))],
+                         ids=lambda found: found.name if isinstance(found, Check) else str(found))
+def test_a_check_that_reads_nothing_never_passes(check, case, monkeypatch):
+    """Each check on a model stating its premises whose every executed read returns nothing: no site held or not
+    rejected (`CheckReading`: margins resting on no observation leave their site unmeasured)."""
+    model = BINDINGS[check][case][0]()
+    _reading_nothing(monkeypatch)
+    reading = premise_checks.CHECKS[check](model)
+    assert reading.premises and not {Outcome.HELD, Outcome.NOT_REJECTED} & set(reading.outcomes.values())
+
+
+def test_margins_resting_on_no_observation_leave_their_site_unmeasured():
+    premises = {"norm": (NORM_EPS_DOMINANCE,)}
+    found = CheckReading(NORM_EPS_DOMINANCE.check, premises, {"norm": (math.inf,)}, reads={"norm": 0})
+    assert found.outcomes == {"norm": Outcome.UNMEASURED}
+    assert found.unmeasured == {"norm": "its margins rest on no observation"}
+    with pytest.raises(ValueError, match="without the observations they rest on"):
+        CheckReading(NORM_EPS_DOMINANCE.check, premises, {"norm": (2.0,)})
+
+
+def test_a_route_whose_every_position_changes_its_selection_is_unmeasured(monkeypatch):
+    def all_changed(op, before, after):
+        return torch.zeros(0, 2, dtype=torch.float64), 0
+    monkeypatch.setattr(premise_checks, "descent_products", all_changed)
+    found = premise_checks.router_own_descent(init_routed(2))
+    assert found.outcomes == {"routed": Outcome.UNMEASURED}
+    assert found.unmeasured == {"routed": "every sampled position changes its selection over the step: none is read"}
+
+
+def test_a_sphere_read_over_no_step_is_unmeasured():
+    model = shipped(spectrum._branch(), spectrum.BRANCH, {"stream": 1}, optimizer=RAW_ROW_SPHERE)
+    found = premise_checks.sphere_iterates_on_radius(model, steps=0)
+    assert set(found.outcomes.values()) == {Outcome.UNMEASURED}
+    assert set(found.unmeasured.values()) == {"no iterate is read over 0 steps"}
+
+
+def test_an_unread_copy_keeps_what_a_read_one_refutes():
+    def measure(copy):
+        return "not read" if copy == "unread" else (0.5, f"{copy} fails")
+    assert premise_checks._least(["unread", "read"], measure) == (0.5, "read fails", 1)
+    assert premise_checks._least(["read", "unread"], measure) == (0.5, "read fails", 1)
+    assert premise_checks._least(["unread", "read"], lambda c: measure(c) if c == "unread" else (2.0, None)) == \
+        "not read"
+    zero = torch.zeros(2)
+    reading = premise_checks._stepped_reading(SteppedOnce([_copy(zero), _copy(zero, torch.ones(2))]),
+                                              ZERO_PRODUCTS.check, {"w": (ZERO_PRODUCTS,)},
+                                              lambda _, copies: premise_checks._zero_product_margin(copies), seeds=1,
+                                              first_seed=0)
+    assert reading.outcomes == {"w": Outcome.REFUTED}
+    assert reading.failures == {"w": "seed 0: w: its loss gradient is not exactly zero"}
+
+
+def test_an_unread_seed_keeps_what_the_others_refute(monkeypatch):
+    grams, calls = premise_checks._copy_grams, []
+
+    def first_unread(found, op, axes):
+        calls.append(op)
+        return "not read at this seed" if len(calls) == 1 else grams(found, op, axes)
+    monkeypatch.setattr(premise_checks, "_copy_grams", first_unread)
+    found = uncorrelated_copy_gradients(uncorrelated.tied_copies_model(monkeypatch))
+    assert found.outcomes == {"w": Outcome.REFUTED} and "not read at this seed" in found.unmeasured["w"]
+
+
+def test_a_mapped_constant_off_the_traced_one_refutes():
+    """f(g) = 1 + g, the module's gain 0.5 where the trace recorded 0: f and f' are regular at 0.5, but the derivation
+    reads the map at the traced constant."""
+    found = regular_parameter_map(maps.mapped(lambda g: 1 + g, 0.5, 0.0)[0])
+    assert set(found.outcomes.values()) == {Outcome.REFUTED}
+    assert set(found.failures.values()) == {"its entries are 0.5, not the traced constant 0"}
+
+
 def test_the_forward_reads_run_no_backward(monkeypatch):
     """`use_positions` and `uncorrelated_terms` read executed values only: with a backward pass refused, both still
     read their clean controls."""
@@ -942,10 +1033,10 @@ class SteppedOnce:
 def test_a_non_finite_stepped_value_or_state_refutes():
     nan = torch.tensor([1.0, float("nan")])
     zero = torch.zeros(2)
-    assert premise_checks._normal_margin([_copy(nan)], BF16) == (0.0, "w: a stepped value is not finite")
+    assert premise_checks._normal_margin([_copy(nan)], BF16) == (0.0, "w: a stepped value is not finite", 1)
     assert premise_checks._zero_product_margin([_copy(zero, zero, {"exp_avg_sq": nan})]) == (
-        0.0, "w: its optimizer state is not finite")
-    assert premise_checks._zero_product_margin([_copy(zero, zero, {"exp_avg_sq": zero})]) == (math.inf, None)
+        0.0, "w: its optimizer state is not finite", 1)
+    assert premise_checks._zero_product_margin([_copy(zero, zero, {"exp_avg_sq": zero})]) == (math.inf, None, 1)
     for stated, copy, measure, why in (
             (NORMAL_RANGE, _copy(nan), lambda copies: premise_checks._normal_margin(copies, BF16),
              "a stepped value is not finite"),
@@ -964,8 +1055,8 @@ def test_a_tangent_share_at_its_floor_holds():
 
     def share(fraction):
         return _copy(grad, grad, {"tangent_share": fraction * 1e-10, "tangent_rounding": 1e-10})
-    assert premise_checks._tangent_margin([share(1.0)]) == (1.0, None)
-    margin, why = premise_checks._tangent_margin([share(1.0), share(0.5)])
+    assert premise_checks._tangent_margin([share(1.0)]) == (1.0, None, 1)
+    margin, why, _ = premise_checks._tangent_margin([share(1.0), share(0.5)])
     assert margin == 0.5 and why.startswith("w: tangent share 5e-11 below its floor")
 
 
@@ -985,9 +1076,9 @@ def _eigenbasis_copy(singular_values):
 def test_rotation_freedom_within_repeated_singular_values_is_not_read():
     """Distinct singular values: every off-diagonal rotated entry is roundoff, read and held. A repeated pair: its
     eigenspace has no unique basis, so its off-diagonal block is not read (partial), never refuted."""
-    distinct, note = premise_checks._roundoff_margin([_eigenbasis_copy([3.0, 2.0, 1.0])])
+    distinct, note, _ = premise_checks._roundoff_margin([_eigenbasis_copy([3.0, 2.0, 1.0])])
     assert distinct > 1e3 and note is None
-    repeated, note = premise_checks._roundoff_margin([_eigenbasis_copy([3.0, 1.0, 1.0])])
+    repeated, note, _ = premise_checks._roundoff_margin([_eigenbasis_copy([3.0, 1.0, 1.0])])
     assert repeated > 1e3 and note.startswith("2 of 6 off-diagonal entries lie within unresolved clusters")
 
 
@@ -1001,9 +1092,9 @@ def test_the_gradient_free_slice_is_read_on_its_declared_rows():
     name, readers = slices.parts[part].param, [slices.parts[part].reader]
     assert relied is None
     copies = model.step([name], 0, None)[name]
-    assert premise_checks._free_slice_margin(d.graph, name, readers, copies) == (math.inf, None)
+    assert premise_checks._free_slice_margin(d.graph, name, readers, copies) == (math.inf, None, len(copies))
     carried = [c._replace(grad=torch.ones_like(c.before)) for c in copies]
-    margin, why = premise_checks._free_slice_margin(d.graph, name, readers, carried)
+    margin, why, _ = premise_checks._free_slice_margin(d.graph, name, readers, carried)
     assert margin == 0 and why.endswith("rows of its declared gradient-free slices carry an executed gradient")
     unreached = [c._replace(grad=None) for c in copies]
     assert premise_checks._free_slice_margin(d.graph, name, readers, unreached) == (

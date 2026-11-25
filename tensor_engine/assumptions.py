@@ -862,8 +862,8 @@ UNCORRELATED_COPY_GRADIENTS = Stated(
     "`provenance.copy_sums`), are read pairwise uncorrelated, so their sum is K s^2. Identical copies are derived "
     "coherent, K^2 s^2 (the Cauchy-Schwarz bound, attained), and do not rest on it; separated ones no readout reads "
     "are read coherent, a stated upper bound (an expand's), or with their mean (a broadcast parameter's). Checked at "
-    "init at the base build on the declared data and loss: ||sum_k g_k||^2 / sum_k ||g_k||^2 is within its sign-flip "
-    "null on either side.",
+    "init at the base build on the declared data and loss: ||sum_k g_k||^2 / sum_k ||g_k||^2 - 1 has mean 0 over the "
+    "seeds (`premise_checks.mean_test`).",
     consequence=("broadcast_backward_sum", "gain_param_gradient", "convex_mean_plus_noise"),
     check=Check("uncorrelated_copy_gradients"), remainder=UNCORRELATED_COPY_GRADIENTS_BEYOND_SAMPLE
 )
@@ -1625,8 +1625,8 @@ USE_SUM_NONCANCELLATION_BEYOND_SAMPLE = Stated(
 USE_SUM_NONCANCELLATION = Stated(
     "use-sum noncancellation",
     "at init at the base build, on the declared data and loss, a parameter's gradient contributions from its uses "
-    "within each example (positions, broadcast copies and ops, pooled) are positively aligned beyond independent "
-    "sign-symmetric contributions: ||sum_u g_u||^2 / sum_u ||g_u||^2 exceeds its sign-flip null. Short-range "
+    "within each example (positions, broadcast copies and ops, pooled) are positively aligned: "
+    "||sum_u g_u||^2 / sum_u ||g_u||^2 - 1 has a positive mean over the seeds (`premise_checks.mean_test`). Short-range "
     "correlated or weakly shared contributions pass it; a fixed coherent fraction is the remainder's.",
     check=Check("use_sum_noncancellation"),
     remainder=USE_SUM_NONCANCELLATION_BEYOND_SAMPLE)

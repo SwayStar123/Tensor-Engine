@@ -28,8 +28,8 @@ FIXED_MIXING_BEYOND_SAMPLE = Stated(
 FIXED_MIXING = Stated(
     "mixing independent of the writes",
     "at init on the base build, the blocks' writes c b are uncorrelated across blocks: the seeds' mean cosine of two "
-    "blocks' writes is sign-symmetric about 0 (`premise_checks.block_write_cosine`). The mixing's dependence on the "
-    "stream, training and other depths are the remainder's.", check=Check("writes_across_blocks"),
+    "blocks' writes has mean 0 (`premise_checks.block_write_cosine`, `premise_checks.mean_test`). The mixing's "
+    "dependence on the stream, training and other depths are the remainder's.", check=Check("writes_across_blocks"),
     remainder=FIXED_MIXING_BEYOND_SAMPLE)
 
 STREAM_GRADIENT_INDEPENDENCE = Stated(

@@ -4,7 +4,8 @@ and each trial reads exactly its sites, powered; its planted violation fires at 
 binomial quantile at confidence 1 - ERROR_RATE / (the tests here), this file's own family. Each premise is read where
 it is stated: at init, or over the first steps (`common_copy_part`). A check with several statistics calibrates each:
 the dense inputs' law (`premise_checks.LAW_TESTS`) each statistic's null on its own and its alternative on the shipped
-path."""
+path. Each seed-statistic test's size is simulated at its check's default seeds: `mean_test` under skewed zero-mean
+laws within its bounds, the sign-flip test under the symmetric laws its premise states."""
 import math
 import zlib
 from dataclasses import dataclass
@@ -20,9 +21,9 @@ from tensor_engine.assumptions import DataLaw
 from tensor_engine.graph import Graph
 from tensor_engine.model_zoo import models as M
 from tensor_engine.premise_checks import (ALTERNATIVE, LAW_TESTS, POWER, block_second_moment, dense_gradient_support,
-                                          gaussian_inputs, law_test, spread_attention, uncorrelated_coordinates,
-                                          uncorrelated_copy_gradients, uncorrelated_writes, uniform_ids,
-                                          use_sum_noncancellation)
+                                          gaussian_inputs, law_test, mean_test, sign_flip_test, spread_attention,
+                                          uncorrelated_coordinates, uncorrelated_copy_gradients, uncorrelated_writes,
+                                          uniform_ids, use_sum_noncancellation)
 from tensor_engine.primitives import of
 from tensor_engine.validate import BATCH, ERROR_RATE, SEQ, CheckReading, Outcome, ShippedModel
 from tests import test_assumption_checks as planted
@@ -177,7 +178,25 @@ CASES = {
                                 lambda mp: _gains(ADAM_MINI, _off_units), _beyond_chance, 400),
 }
 POWERED = [statistic for statistic in LAW_TESTS if statistic != "anisotropy"]     # anisotropy's is `CASES`'
-CONFIDENCE = 1 - ERROR_RATE / (2 * len(CASES) + len(LAW_TESTS) + len(POWERED))
+# per check reading its seeds by `mean_test`: its sides and a seed's bounds (a copy excess's: two executions of two
+# copies; a coherence's: 16 units per example)
+MEAN_SITES = {"uncorrelated_writes": (2, (-1.0, 1.0)), "writes_across_blocks": (2, (-1.0, 1.0)),
+              "uncorrelated_copy_gradients": (2, (-2.0, 2.0)), "common_copy_part": (1, (-2.0, 2.0)),
+              "use_sum_noncancellation": (1, (-1.0, 15.0))}
+# zero-mean laws on [-0.9, 0.9], in units of a seed's lower bound: a two-point one (+0.1 w.p. 0.9, -0.9 otherwise),
+# a centred Beta(2, 5), and their mirrors
+SKEWED = {"two-point": lambda rng, shape: np.where(rng.random(shape) < 0.9, 0.1, -0.9),
+          "mirrored two-point": lambda rng, shape: np.where(rng.random(shape) < 0.9, -0.1, 0.9),
+          "beta": lambda rng, shape: rng.beta(2, 5, shape) - 2 / 7,
+          "mirrored beta": lambda rng, shape: 2 / 7 - rng.beta(2, 5, shape)}
+SYMMETRIC = {"rademacher": lambda rng, shape: rng.choice((-1.0, 1.0), shape),
+             "two-point mixture": lambda rng, shape: rng.choice((-0.9, -0.1, 0.1, 0.9), shape,
+                                                                p=(0.05, 0.45, 0.45, 0.05)),
+             "laplace": lambda rng, shape: rng.laplace(size=shape)}
+SIZE_LEVELS = (ERROR_RATE, ERROR_RATE / 4)
+SIZE_TRIALS = 4000
+CONFIDENCE = 1 - ERROR_RATE / (2 * len(CASES) + len(LAW_TESTS) + len(POWERED)
+                               + len(SIZE_LEVELS) * (len(MEAN_SITES) * len(SKEWED) + len(SYMMETRIC)))
 
 
 def _trials(case: Case, model, trials: int) -> int:
@@ -213,6 +232,32 @@ def test_each_input_law_statistic_rejects_its_null_within_its_level(statistic):
     rng = np.random.default_rng(0)
     fired = sum(law_test(rng.standard_normal(shape), statistic).p_value(level) < level for _ in range(NULL_TRIALS))
     assert fired <= stats.binom.ppf(CONFIDENCE, NULL_TRIALS, level)
+
+
+@pytest.mark.parametrize("site, law", [(site, law) for site in MEAN_SITES for law in SKEWED])
+def test_each_mean_test_keeps_its_level_under_skewed_zero_mean_seeds(site, law):
+    """`mean_test` at its check's default seeds on i.i.d. zero-mean seeds within its bounds: fired at most within
+    the binomial bound of each level."""
+    sides, (lower, upper) = MEAN_SITES[site]
+    seeds = getattr(premise_checks, site).__kwdefaults__["seeds"]
+    rng = np.random.default_rng(zlib.crc32(f"{site} {law}".encode()))
+    for level in SIZE_LEVELS:
+        drawn = -lower * SKEWED[law](rng, (SIZE_TRIALS, seeds))
+        fired = sum(mean_test(v, [(lower, upper)] * seeds, [0.0] * seeds, sides).p_value(level) < level
+                    for v in drawn)
+        assert fired <= stats.binom.ppf(CONFIDENCE, SIZE_TRIALS, level)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("law", SYMMETRIC)
+def test_the_sign_flip_test_keeps_its_level_under_the_symmetric_laws_its_premise_states(law):
+    """`symmetric_act_input`'s two-sided sign-flip test at its default seeds on i.i.d. symmetric seeds."""
+    seeds = premise_checks.symmetric_act_input.__kwdefaults__["seeds"]
+    rng = np.random.default_rng(zlib.crc32(law.encode()))
+    for level in SIZE_LEVELS:
+        drawn = SYMMETRIC[law](rng, (SIZE_TRIALS, seeds))
+        fired = sum(sign_flip_test(v, [0.0] * seeds, 2).p_value(level) < level for v in drawn)
+        assert fired <= stats.binom.ppf(CONFIDENCE, SIZE_TRIALS, level)
 
 
 @pytest.mark.slow

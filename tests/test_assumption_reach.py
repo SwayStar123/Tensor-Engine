@@ -179,7 +179,8 @@ def _reading(target: Stated, margins=None, unmeasured=None, partial=None, failur
              sites=("op",), inconclusive=None) -> validate.CheckReading:
     """A `STUB` reading binding ``sites`` to ``target`` (as moved to `STUB`)."""
     return validate.CheckReading(STUB, dict.fromkeys(sites, (_stubbed(target),)), margins or {}, unmeasured or {},
-                                 partial or {}, failures or {}, tested=tested, inconclusive=inconclusive or {})
+                                 partial or {}, failures or {}, tested=tested, inconclusive=inconclusive or {},
+                                 reads={site: len(found) for site, found in (margins or {}).items()})
 
 
 def _stub_check(monkeypatch, result):
@@ -211,7 +212,7 @@ def test_a_checkable_assumption_counts_checked_only_where_its_check_held(monkeyp
             (_reading(target, {"op": (2.0,)}, tested=True, inconclusive={"op": "power 0.3"}), "inconclusive", 0),
             (_reading(target, {"op": (0.5,)}, tested=True, inconclusive={"op": "power 0.3"}), "refuted", 0),
             (_reading(target, sites=()), "unmeasured", 0),
-            (validate.CheckReading(STUB, {"op": (other,)}, {"op": (2.0,)}), "unmeasured", 0),
+            (validate.CheckReading(STUB, {"op": (other,)}, {"op": (2.0,)}, reads={"op": 1}), "unmeasured", 0),
             (_reading(target, {"op": (2.0, 2.0)}), "checked", 1)):
         stub = _stub_check(monkeypatch, result)
         after = reach.assess(moved, moved_rules, MODEL, {target.name: _run(stub, target)})

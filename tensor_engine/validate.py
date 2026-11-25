@@ -2359,8 +2359,9 @@ class CheckReading:
     ``excluded``: rows a statement takes out of the premise at a measured site (read under it instead), and how many;
     ``tested``: its margins are a statistical test's, so one at least 1 is a non-rejection, not a read that held;
     ``inconclusive``: sites a test read whose non-rejection is below its stated power (`premise_checks.POWER`), and
-    why. A site given
-    no margin is unmeasured. Read-only once built."""
+    why; ``reads``: per site given margins, the observations they rest on (rows, positions, entries, copies, groups or
+    a test's units, over its seeds), required. A site given no margin, or margins resting on no observation, is
+    unmeasured: a check that read nothing cannot pass. Read-only once built."""
     check: PremiseCheck
     premises: Mapping[str, tuple[Stated, ...]]
     margins: Mapping[str, tuple[float, ...]] = field(default_factory=dict)
@@ -2370,6 +2371,7 @@ class CheckReading:
     excluded: Mapping[str, str] = field(default_factory=dict)
     tested: bool = False
     inconclusive: Mapping[str, str] = field(default_factory=dict)
+    reads: Mapping[str, int] = field(default_factory=dict)
 
     def __post_init__(self):
         if not isinstance(self.check, PremiseCheck):
@@ -2379,24 +2381,22 @@ class CheckReading:
                      if not items or any(s.check != self.check for s in items)]:
             raise ValueError(f"{self.check}: sites {wrong} name no premise of this check")
         if stray := sorted({*self.margins, *self.unmeasured, *self.partial, *self.failures, *self.excluded,
-                            *self.inconclusive} - premises.keys()):
+                            *self.inconclusive, *self.reads} - premises.keys()):
             raise ValueError(f"{self.check}: sites {stray} are read but bound to no premise")
         margins = {site: tuple(found) for site, found in self.margins.items() if found}
-        unread = {site: "no observation" for site in premises if site not in margins and site not in self.unmeasured}
+        if uncounted := sorted(margins.keys() - self.reads.keys()):
+            raise ValueError(f"{self.check}: margins at {uncounted} without the observations they rest on")
+        unread = {site: "no observation" if site not in margins else "its margins rest on no observation"
+                  for site in premises if (site not in margins or not self.reads[site]) and site not in self.unmeasured}
         frozen = {"premises": premises, "margins": margins, "unmeasured": {**self.unmeasured, **unread},
                   "partial": dict(self.partial), "failures": dict(self.failures), "excluded": dict(self.excluded),
-                  "inconclusive": dict(self.inconclusive)}
+                  "inconclusive": dict(self.inconclusive), "reads": dict(self.reads)}
         for name, value in frozen.items():
             object.__setattr__(self, name, MappingProxyType(value))
         if unrefuted := sorted(self.failures.keys() - set(self.refuted)):
             raise ValueError(f"{self.check}: failures at {unrefuted}, which no margin refutes")
         if untested := sorted(self.inconclusive.keys() - margins.keys()):
             raise ValueError(f"{self.check}: inconclusive at {untested}, which no test read")
-
-    @property
-    def observations(self) -> int:
-        """The margins read, over sites and seeds."""
-        return sum(map(len, self.margins.values()))
 
     @property
     def refuted(self) -> tuple[str, ...]:
@@ -2430,7 +2430,7 @@ class CheckReading:
         def at(mapping):
             return {site: value for site, value in mapping.items() if site in premises}
         return CheckReading(self.check, premises, at(self.margins), at(self.unmeasured), at(self.partial),
-                            at(self.failures), at(self.excluded), self.tested, at(self.inconclusive))
+                            at(self.failures), at(self.excluded), self.tested, at(self.inconclusive), at(self.reads))
 
 
 NO_COPY = "the model holds no copy of it (zero at init, its op dropped)"     # an empty stored copy list's reason
