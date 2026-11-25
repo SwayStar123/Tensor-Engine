@@ -31,6 +31,8 @@ own sample size (`tests/bands.py`, calibrated in `tests/test_bands.py`).
     the band), the budget `LOGIT_FINITE_WIDTH` (0.005; old literal 0.05); the lerp gap (0.4924 vs 0.5, band 0.0019)
     is -0.001 at hidden 256..2048 (band 0.0036), now measured there. `test_update_norms`' full-rank entry slope sits
     0.0196 off (band 0.0052), within the 40-seed null's measured offset `FINITE_SIZE_OFFSET` (0.024), now a budget.
+    `test_copy_sum`'s per-copy weight gradient (a K + b K^2): slope 0.92 at ratios 4..64, 0.98 at 16..256, now
+    measured there.
   - Derived finite-C excesses: `_rotated_self`'s RoPE Gram (the coherent part shrinks by the mean cos of the pair
     angles; growth 2.624 predicted, 2.593 measured, the old prediction 2.828) and a relu shared mean over C B terms
     (excess (pi - 1) / (C B), pi^2 - 1 for a product of two: 63.93 predicted and measured vs 64).

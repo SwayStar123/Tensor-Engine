@@ -1366,7 +1366,7 @@ def test_moe_train_step_limit():
     independent; the trained router's selection frequency of expert 0 converges to its limit (k/N by exchangeability)."""
     ds, df, N, k, eta, ystar, m = 1, 2, 4, 2, 0.8, 1.5, 700
     f1s, freqs = [], []
-    for s in range(12):
+    for s in range(48):
         _, r0, _, _, _, _, r1, _, _, f1 = _moe_train_run(ds, df, N, k, m, eta, ystar, gen(900 + s))
         f1s.append(f1)
         sel1 = torch.zeros_like(r1).scatter(-1, r1.topk(k, dim=-1).indices, 1.0)

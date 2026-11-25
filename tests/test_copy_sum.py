@@ -97,17 +97,17 @@ def _differing_copies(readout: bool) -> Graph:
 
 
 def _executed_growth(graph: Graph, at: Assumptions | None, rules=None, target: bool = True, of: str = "E",
-                     tests: int = 1) -> tuple[float, float]:
+                     tests: int = 1, ratios: tuple[int, int] = (4, 64)) -> tuple[float, float]:
     """The width slope of the gradient RMS of ``of`` and its band (E: at its output; a broadcast parameter: its own;
     GraphModel float64; loss |y - t|^2 / 2 summed over the loss inputs, t a fixed Gaussian target over y's last dim, alike in
-    every copy, or zero; a dense input "d" standard Gaussian) between ratios 4 and 64, the RMS over eight seeds at each;
+    every copy, or zero; a dense input "d" standard Gaussian) between ``ratios``, the RMS over eight seeds at each;
     run at the derivation under ``at``, or with ``rules`` and no derivation. The band is the delta method's on the ratio
     of the two mean squares (``tests``: the bands asserted in the calling test)."""
     d = None if rules is not None else derive_for(graph, SGD, at)
     rules = rules if rules is not None else parameterize(d, SGD)
     base = {"vocab": 8, "n": 16, "copies": 2, "h": 16, "out": 8}
     rms = []
-    for ratio in (4, 64):
+    for ratio in ratios:
         runs = []
         for seed in range(8):
             torch.manual_seed(seed)
@@ -120,8 +120,9 @@ def _executed_growth(graph: Graph, at: Assumptions | None, rules=None, target: b
             grad = rec[of][0].grad if of == "E" else dict(model.named_parameters())[f"params.{of}__0"].grad
             runs.append(float(grad.pow(2).mean()))
         rms.append(runs)
-    slope = 0.5 * np.log(np.mean(rms[1]) / np.mean(rms[0])) / np.log(16)
-    return float(slope), 0.5 / np.log(16) * bands.ratio_rel(rms[1], rms[0], tests)
+    span = np.log(ratios[1] / ratios[0])
+    slope = 0.5 * np.log(np.mean(rms[1]) / np.mean(rms[0])) / span
+    return float(slope), 0.5 / span * bands.ratio_rel(rms[1], rms[0], tests)
 
 
 @pytest.mark.parametrize("separated", [None, *SEPARATIONS])
@@ -330,14 +331,15 @@ def test_a_per_copy_weight_the_loss_reads_through_does_not_separate_the_copies_e
     too: its Stein term, summed over W_c's growing output, is common to the copies and coherent over them; no readout
     follows: read coherent, a stated upper bound (n^1 for E's gradient), not CLT (n^1/2). Executed with the readout
     control's rules for E and W_c (the same fans) and a zero target (the loss gradient all logit-dependent): E's
-    gradient grows like the coherent sum, slope 0.94 between ratios 4 and 64 (0.78 with a Gaussian target, whose
-    logit-independent part adds the CLT term a K beside the common b K^2)."""
+    gradient grows like the coherent sum: its mean square a K + b K^2 reaches slope 1 from below (local slopes 0.88,
+    0.97, 0.99 over ratios 4..256), so it is measured between 16 and 256 (0.98; 0.92 between 4 and 64)."""
     control = derive_for(_identical_copies(separated="readout"), SGD, Assumptions(gradient_scale="init"))
     rules = parameterize(control, SGD)
     graph = _identical_copies(separated="direct")
     d = derive_for(graph, SGD, Assumptions(gradient_scale="init"))
     assert "coherent copies at x_c" in {s.name for s in d.stated} and d.grad["E"] == Mono.of(width=1)
-    slope, band = _executed_growth(graph, None, {name: rules[name] for name in ("E", "W_c")}, target=False)
+    slope, band = _executed_growth(graph, None, {name: rules[name] for name in ("E", "W_c")}, target=False,
+                                   ratios=(16, 256))
     assert slope == pytest.approx(1, abs=band), slope
 
 
