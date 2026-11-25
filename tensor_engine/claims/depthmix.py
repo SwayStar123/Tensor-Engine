@@ -89,6 +89,7 @@ def _logit_roles(part: str, emitted: str) -> tuple[str, ...]:
 
 _QUERY_ROLES = _logit_roles("mu", "prop_grown")[:4] + _logit_roles("grown", "prop_grown")
 _SIGMA_ROLES = _logit_roles("sigma", "prop")
+_KEYED = 'gain-gain+gain+x0'      # the entries' sum over the sources' CLT gain times the keys' and the features' gains
 ATTAINS_ENTRIES = {
     ('depth_stack', 'forward', 'passthrough', 0, 'x0'): 'exact',
     ('depth_stack', 'delta', 'passthrough', 0, 'dx0'): 'exact',
@@ -121,14 +122,20 @@ ATTAINS_ENTRIES = {
        for role in _QUERY_ROLES + _SIGMA_ROLES},
     ('depth_read', 'backward', 'depthmix_uniform_weights', 0, 'in0: g'): 'exact',
     ('depth_read', 'backward', 'depthmix_uniform_weights', 0, 'in1: g'): 'exact',
-    ('depth_read', 'param_activation', 'equicorrelated_sum', 0, 'gain+gain+x0'):
-        "upper_only: coherent sums over the features and the sources need the query's gradient terms not to cancel",
-    ('depth_read', 'param_activation', 'equicorrelated_sum', 0, 'gain+gain+x1'):
-        "upper_only: coherent sums over the features and the sources need the query's gradient terms not to cancel",
-    ('depth_read', 'param_activation', 'equicorrelated_sum', 1, 'gain+gain+x0'): 'exact',
+    **{('depth_read', 'param_activation', 'equicorrelated_sum', 0, role):
+       "upper_only: the aligned (training) sum over the features needs the query's gradient terms not to cancel"
+       for role in ('gain+x0', 'gain+x1')},
+    # at init, at the scale the solver reads the stack at (`depth_read.STATE_DIRECTION`): exact on condition of
+    # uncorrelated sources and g independent of them; the entries (`_KEYED`) through the keys' own terms
+    # (`depth_read.KEYS`, `depth_read.ORTHOGONAL_KEYS`), the partial sum as one source
+    ('depth_read', 'param_activation', 'equicorrelated_sum', 1, 'gain+x1'): 'exact',
+    **{('depth_read', 'param_activation', 'equicorrelated_sum', term, _KEYED): 'exact' for term in (0, 1)},
+    ('depth_read', 'param_activation', 'propagation_split', 1, _KEYED): 'exact',
+    ('depth_read', 'param_activation', 'propagation_split', 0, _KEYED):
+        ("upper_only: the keys' mean term is read at the sources' CLT sum times n^1/2, their l1 sum only for "
+         "comparable sources (a bound where one dominates: a read at the state, its start)"),
     **{('depth_read', 'param_activation', 'depthmix_uniform_weights', 0, role): 'exact'
-       for role in ('gain+gain+x0', 'gain+gain+x1')},
-    ('depth_read', 'param_activation', 'equicorrelated_sum', 1, 'gain+gain+x1'): 'exact',
+       for role in ('gain+x0', 'gain+x1', _KEYED)},
 }
 
 # the claims, exported by name from `tensor_engine.claims`

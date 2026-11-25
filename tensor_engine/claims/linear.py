@@ -107,7 +107,8 @@ LINEAR_LOOKUP = Claim(
     bounds=Bounds.EXACT,
     used_by=("primitives.linear.read_fans (linear whose input is a one-hot graph input, `param_geometry.is_lookup_input`: a "
              "column lookup, e.g. an embedding or a position table): its sum over fan-in has ONE nonzero term, so every "
-             "rule that sums over the fan-in (init, update, grown part) reads it at fan-in 1"),
+             "rule that sums over the fan-in (init, update, grown part) reads it at fan-in 1; a whole-matrix reading (the "
+             "gradient's counted rank, `solve._rank_floor_crossovers`) reads the parameter's fans, not the use's"),
     statement=("A one-hot input x = e_J (x_j = 1 at the selected index J, else 0; token ids, position indices) "
                "through the executed linear map (`Ops.linear`: y_i = (sum_j W_ij x_j) * k with the fused factor k) "
                "selects one column, exactly: y_i = k W_iJ, for every W (so also for an update dW and a grown W + dW: "

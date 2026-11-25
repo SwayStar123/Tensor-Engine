@@ -2418,6 +2418,7 @@ def test_held_selection_replays_a_routes_first_draw(configuration):
 def test_module_conformance_holds_each_route_selection_fixed_through_the_measured_step(monkeypatch):
     from tensor_engine.frontend import trace
     from tensor_engine.validate import HeldSelection, module_conformance
+    from tests.test_module_conformance import held_passes
     example = lambda m: (torch.randint(0, 64, (2, 8)),)  # noqa: E731
     build = lambda width: MoE(width)  # noqa: E731
     traced = trace(build, example, None, {"idx": "BT"}, axes={"width": (32, 64)})
@@ -2431,12 +2432,12 @@ def test_module_conformance_holds_each_route_selection_fixed_through_the_measure
         return used
 
     monkeypatch.setattr(HeldSelection, "mask", spy)
-    module_conformance(build, example, traced, derivation, parameterize(derivation, ADAM), ADAM, seeds=1)
-    assert len(draws) == 3 * 3                                      # probe, step, after for each of three ratios
+    rules = parameterize(derivation, ADAM)
+    module_conformance(build, example, traced, derivation, rules, ADAM, seeds=1)
     moved = False
-    for probe, step, after in (draws[i:i + 3] for i in range(0, len(draws), 3)):
-        assert (step[0] == probe[0]).all() and (after[0] == probe[0]).all()
-        moved |= bool((step[1] != probe[0]).any() or (after[1] != probe[0]).any())
+    for probe, *held in held_passes(draws, rules):
+        assert all((later[0] == probe[0]).all() for later in held)
+        moved |= any(bool((later[1] != probe[0]).any()) for later in held)
     assert moved, "no selection moved: the test would not tell holding from redrawing"
 
 

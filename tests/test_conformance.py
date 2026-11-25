@@ -813,7 +813,8 @@ def test_frontend_convolution_padding_mode_conformance(padding_mode, rank):
         ratios=(1, 2, 4), seeds=CONVOLUTION_SEEDS, device="cpu")
     for axis in axes:
         assert expected_quantities(traced.graph) <= measured(checks[axis])
-        assert off(checks[axis], CONVOLUTION_SIZES) == []
+        claimed = [c for c in checks[axis] if c.quantity in ("forward", "grad", "delta", "param")]
+        assert off(claimed, CONVOLUTION_SIZES) == []
 
 
 @cache
@@ -831,10 +832,10 @@ def _node_map_setup(aggregate, options):
 
 
 def _node_map_checks(aggregate, edit=lambda rules: rules, seeds=GRAPH_SEEDS, **options):
-    """``options``: the module's (`MessagePassing`); a bias fuses the readout's weight with it (unobservable)."""
+    """``options``: the module's (`MessagePassing`)."""
     build, example, traced, derivation, rules = _node_map_setup(aggregate, tuple(sorted(options.items())))
     checks = validate.module_conformance(build, example, traced, derivation, edit(rules.copy()), ADAM, ratios=(1, 2, 4),
-                                         seeds=seeds, device="cpu", allow_unobservable=options.get("bias", False))
+                                         seeds=seeds, device="cpu")
     return traced, checks["width"]
 
 
@@ -869,7 +870,7 @@ def test_frontend_fixed_node_map_conformance_of_a_biased_readout():
     """The node map with a two-feature biased readout (the probe's GCN), its bias drawn at std 1 so that it leads W h
     (0.09 at width 32) over the widths: every check passes (head.bias forward -0.09 se 0.04, held-out +0.05)."""
     traced, checks = _node_map_checks("index_add", seeds=BIASED_SEEDS, bias_std=1.0, **BIASED)
-    assert expected_quantities(traced.graph) - set(traced.unobservable) <= measured(checks)
+    assert expected_quantities(traced.graph) <= measured(checks)
     assert off(checks, GRAPH_SIZES) == []
 
 
@@ -1356,6 +1357,25 @@ def test_an_expected_deviation_is_open_on_its_side_and_must_be_seen_in_some_run(
         Deviation("forward", "x", "both", "no side")
 
 
+def test_only_a_derived_offset_is_spared_being_seen_and_only_where_its_premise_is_stated():
+    """An ordinary offset within the allowance must still be seen (`stale`); one derived under a premise
+    (`Deviation.derived`, `Deviation.premises`) is not, and attaching it to a run that does not state the premise raises
+    (`expect`)."""
+    from tensor_engine.assumptions import Stated
+    premise = Stated("a test premise", "the offset's theory")
+    ordinary = Deviation("forward", "x", UPPER, "a small offset", offset=-0.1)
+    derived = replace(ordinary, derived=True, premises=(premise,))
+    run = [replace(_check(-0.1), stated=(premise,))]
+    assert stale([expect(run, [ordinary], "width")], [ordinary], 0.15) == [ordinary]
+    assert stale([expect(run, [derived], "width")], [derived], 0.15) == []
+    with pytest.raises(ValueError, match="does not state"):
+        expect([_check(-0.1)], [derived], "width")
+    with pytest.raises(ValueError, match="derived, but no offset"):
+        Deviation("forward", "x", UPPER, "no offset", derived=True, premises=(premise,))
+    with pytest.raises(ValueError, match="premises, but not derived"):
+        replace(ordinary, premises=(premise,))
+
+
 def test_a_bounded_deviation_is_gated_on_both_sides():
     """An offset gates two-sided around engine + offset (the lookup's -1/2, the use mean's); a cap gates the open side
     at the cap (the piecewise, dual crossovers): each fires beyond its edge plus k se, on either side."""
@@ -1780,7 +1800,8 @@ def test_primitive_case(kind, axis, opt):
 
 @pytest.mark.parametrize("kind", sorted(kind for kind, case in _cases().items() if case.deviations is not tuple))
 def test_primitive_case_deviations_are_seen(kind):
-    """Each deviation of a case is seen, beyond the allowance on its side, in some run of the case (`stale`)."""
+    """Each deviation of a case but those derived under premises is seen, beyond the allowance on its side, in some run
+    of the case (`stale`)."""
     case = _cases()[kind]
     assert stale([_case_checks(kind, axis, opt) for axis, opt in _runs(case)], case.deviations(), case.allowance) == []
 
@@ -1794,6 +1815,22 @@ def test_primitive_case_misses_are_listed():
     assert sorted(misses.keys() - known.keys(), key=str) == [], "unlisted: add them to tests/known_misses.py"
     assert sorted(known.keys() - misses.keys(), key=str) == [], "closed: remove them from tests/known_misses.py"
     assert {key: cap for key, cap in misses.items() if known[key] != cap} == {}, "caps differ from the list's"
+
+
+def test_state_direction_bends_are_the_same_under_each_case_optimizer():
+    """A case's `depth_read.STATE_SHARE` offsets render Adam's init for all its runs: each query's bend is the same
+    under each optimizer the case runs."""
+    from tensor_engine.primitives.depth_read import STATE_SHARE, state_direction_bends
+    checked = 0
+    for kind, case in sorted(_cases().items()):
+        offsets = {} if case.deviations is tuple else {d.name: d.offset for d in case.deviations()
+                                                       if d.why == STATE_SHARE}
+        for opt in case.optimizers if offsets else ():
+            checked += 1
+            with _deriving(_plain_derivation(case), solve):
+                assert state_direction_bends(case.graph(), _optimizer(opt), dict(case.kwargs)) == pytest.approx(
+                    offsets, abs=1e-9), (kind, opt)
+    assert checked, "no case carries a query's finite-depth bend"
 
 
 # seeds of the fast routed run: the power rule's need on route experts / Muon

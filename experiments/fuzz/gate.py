@@ -7,12 +7,13 @@ over the ratios (a crossover), is kept with its reason.
 Null: the engine's exponent is the asymptotic slope; errors are seed noise and finite-size bias. The statistic is each
 seed's slope over every ratio (`validate.seed_slopes`, over `validate.Executed`'s abscissa, among the seeds of a look)
 minus the engine's (`estimates`), paired within the seed (one model and batch per seed and ratio), its seed mean judged
-with a Student-t interval (`validate.seed_df`). Finite-size bias is handled by span, not by a model of it: the ratios
-cover at least `SPAN` (`extended`), where a bias decaying with size weighs little in the slope, and the band absorbs
-what remains.
-Verdicts (h the half-width; |X| is X's size on the side a derived bound closes, `SlopeStat.closed`): mismatch
-(|X| - h > tolerance, or an unpredicted zero RMS), diverged (non-finite or negative RMS; a fire like mismatch), agree
-(|X| + h <= tolerance), unresolved (straddles the band's edge), unobservable (no slope).
+with a Student-t interval (`validate.seed_df`). Finite-size bias: the ratios cover at least `SPAN` (`extended`), where a
+bias decaying with size weighs little in the slope; where crossovers reach a row, X is measured from the range their
+dropped terms can move its slope by on the gate's grid (`_shift`; none derived: unresolved on that side); the band
+absorbs the rest. Verdicts (h the half-width; |X| is X's size beyond that range on the side a derived bound closes,
+`SlopeStat.closed`): mismatch (|X| - h > tolerance, or an unpredicted zero RMS), diverged (non-finite or negative RMS;
+a fire like mismatch), agree (|X| + h <= tolerance), unresolved (straddles the band's edge, or beyond an underived
+range), unobservable (no slope).
 
 Sequential seeds: a run is measured in seed blocks up to `LOOKS` (cumulative counts) and stops at the first look at
 which no quantity is unresolved; a quantity's verdict is the one of its first resolving look. Error accounting:
@@ -42,8 +43,8 @@ import torch
 from scipy.stats import beta, binom
 from scipy.stats import t as student
 
-from tensor_engine import validate
-from tensor_engine.bounds import UPPER
+from tensor_engine import crossover, validate
+from tensor_engine.bounds import LOWER, UPPER
 from tensor_engine.primitives import conformance_cases
 from tensor_engine.solve import derive_for
 
@@ -54,6 +55,8 @@ STEPS = (1, 3)          # the measured updates: forward, gradients and the chang
 LOOKS = (8, 16, 24)     # the cumulative seed counts a run is judged at (`slopes`, `Gate.judge`)
 SPAN = 16               # a conformance run's ratios span at least this (`case_runs`)
 BAND_STEP = 0.01        # the band is an excess rounded up to this step
+# held-out seeds start here: past calibration's (0..LOOKS[-1]) and the next block, which shaped the crossover reading
+HELD_OUT = 2 * LOOKS[-1]
 FIRES = ("mismatch", "diverged")
 _MEASURE = inspect.signature(validate.measure).parameters
 
@@ -65,7 +68,9 @@ class SlopeStat:
     engine's slope over the ratios (`validate._checks`). ``reason``: why there is no slope (then ``values`` is empty);
     ``failed``: the verdict that measurement failure is (`FIRES`), None if it is unobservable. ``side``: the side a
     derived bound leaves open (`validate.Check.side`; None: a point prediction); an upper bound's attained floor
-    (`Check.floor`) is not gated here, nor by `validate` on fuzzed graphs: a collapse below it agrees (docs/todo.md)."""
+    (`Check.floor`) is not gated here, nor by `validate` on fuzzed graphs: a collapse below it agrees (docs/todo.md).
+    ``shift``: the (low, high) range the derivation's crossovers add to the slope on these ratios (`_shift`); an
+    infinite end leaves that side unresolved."""
     quantity: str
     name: str
     step: int
@@ -79,6 +84,7 @@ class SlopeStat:
     side: str | None = None
     optimizer: str | None = None
     varying: bool = False       # its seed value pools a copy count changing across the ratios (`validate.Executed`)
+    shift: tuple[float, float] = (0.0, 0.0)
 
     @property
     def key(self) -> tuple[str, str, int]:
@@ -106,10 +112,27 @@ class SlopeStat:
         return validate.seed_slopes(np.array(self.x), np.array(self.values[:seeds]).T,
                                     validate._POWER.get(self.quantity, 1), varying=self.varying)
 
-    def closed(self, deviation: float) -> float:
-        """A mean deviation's size on the side the engine's exponent closes: both for a point prediction, above it for
-        an upper bound, below it for a lower one."""
-        return abs(deviation) if self.side is None else deviation if self.side == UPPER else -deviation
+    def closed(self, deviation: float) -> tuple[float, ...]:
+        """A mean deviation's size beyond the crossovers' range (`shift`) on each side the exponent closes: both for a
+        point prediction, above it for an upper bound, below it for a lower one; NaN where that side is unresolved."""
+        above, below = beyond(deviation - self.shift[1]), beyond(self.shift[0] - deviation)
+        return {None: (above, below), UPPER: (above,), LOWER: (below,)}[self.side]
+
+
+def beyond(size: float) -> float:
+    """A size past a range's end; NaN past an infinite (unresolved) end."""
+    return size if math.isfinite(size) else math.nan
+
+
+def decide(sizes: Sequence[float], h: float, band: float) -> bool | None:
+    """At one look: True if a side's size fires (size - h > band), False if every side agrees (size + h <= band, none
+    unresolved), else None."""
+    known = [v for v in sizes if not math.isnan(v)]
+    if known and max(known) - h > band:
+        return True
+    if len(known) == len(sizes) and max(known, default=-math.inf) + h <= band:
+        return False
+    return None
 
 
 def _clean(graph, data: dict) -> tuple[dict, dict]:
@@ -138,9 +161,9 @@ def _skipped(graph, key) -> str:
 @dataclass(frozen=True)
 class _Block:
     """One block of seeds measured at one step: {key: per-seed values per ratio (seeds x ratios)}, {key: the engine's
-    slope and its bound's open side}, the log abscissa, the rejected quantities ({key: (verdict, reason)}), the ones
-    `_checks` left out or has no exponent for ({key: reason}), its checked null blocks and its rows pooling a varying
-    copy count (`validate.Executed`)."""
+    slope, its bound's open side and its crossovers' range (`_shift`)}, the log abscissa, the rejected quantities
+    ({key: (verdict, reason)}), the ones `_checks` left out or has no exponent for ({key: reason}), its checked null
+    blocks and its rows pooling a varying copy count (`validate.Executed`)."""
     seeds: int
     values: dict
     engine: dict
@@ -151,7 +174,17 @@ class _Block:
     varying: frozenset
 
 
-def _measure_block(graph, d, optimizer, axis, ratios, seeds: range, step, gradient_scale, measure_kwargs,
+def _shift(reached, ratios, x) -> tuple[float, float]:
+    """The range the row's crossovers add to its slope over the gate's grid (`crossover.slope_shift`); where none is
+    derived, infinite on each side they move it to: there the row is unresolved."""
+    found = crossover.slope_shift(reached, ratios, x)
+    if found is not None:
+        return found
+    directions = {r.direction for r in reached}
+    return -math.inf if directions != {crossover.RAISES} else 0.0, math.inf if directions != {crossover.LOWERS} else 0.0
+
+
+def _measure_block(graph, d, reached, optimizer, axis, ratios, seeds: range, step, gradient_scale, measure_kwargs,
                    nulls=None) -> _Block:
     """``nulls``: the first block's checked null blocks at this step (`validate.measure`), not re-measured."""
     _, rules, data, executed = validate.measure(graph, optimizer, axis, ratios, **{
@@ -164,8 +197,9 @@ def _measure_block(graph, d, optimizer, axis, ratios, seeds: range, step, gradie
     values = {key: tuple(zip(*(data[r][key] for r in ratios))) for key in compared}
     skipped = {key: checks[key].undetermined if key in checks else _skipped(graph, key)
                for key in data[ratios[0]] if key not in compared}
-    return _Block(len(seeds), values, {key: (checks[key].engine, checks[key].side) for key in compared}, executed.x,
-                  rejected, skipped, executed.nulls, executed.varying)
+    judged = {key: (checks[key].engine, checks[key].side, _shift(reached.get(key, ()), ratios, executed.x))
+              for key in compared}
+    return _Block(len(seeds), values, judged, executed.x, rejected, skipped, executed.nulls, executed.varying)
 
 
 def _stats(blocks: list[_Block], step: int, ratios, axis, optimizer: str) -> list[SlopeStat]:
@@ -181,10 +215,10 @@ def _stats(blocks: list[_Block], step: int, ratios, axis, optimizer: str) -> lis
         if step > 1 and key[0] != "delta":
             continue
         if key in compared:
-            engine, side = blocks[0].engine[key]
+            engine, side, shift = blocks[0].engine[key]
             out.append(SlopeStat(*key, step, ratios, blocks[0].x, engine,
                                  tuple(v for b in blocks for v in b.values[key]), axis=axis, side=side,
-                                 optimizer=optimizer, varying=key in blocks[0].varying))
+                                 optimizer=optimizer, varying=key in blocks[0].varying, shift=shift))
         else:
             failed, reason = rejected.get(key) or (None, skipped[key])
             out.append(SlopeStat(*key, step, ratios, blocks[0].x, None, (), reason, failed, axis, optimizer=optimizer))
@@ -212,12 +246,13 @@ def slopes(graph_factory: Callable, optimizer, axis: str, *, ratios: Sequence[fl
     ratios = tuple(ratios)
     base, base_depth = base or {}, base_depth or {}
     graph, d = judged(graph_factory(), optimizer, base, base_depth, **measure_kwargs)
+    reached = validate.held_reading(d).crossover_reach(axis)     # the change rows `_checks` compares are held ones
     measure_kwargs = {**measure_kwargs, "base": base, "base_depth": base_depth}
     measured: dict[int, list[_Block]] = {step: [] for step in steps}
     for lo, hi in pairwise((0, *looks)):
         for step in steps:
             first = measured[step][0].nulls if measured[step] else None
-            measured[step].append(_measure_block(graph, d, optimizer, axis, ratios,
+            measured[step].append(_measure_block(graph, d, reached, optimizer, axis, ratios,
                                                  range(seed_offset + lo, seed_offset + hi), step, gradient_scale,
                                                  measure_kwargs, first))
         stats = [s for step in steps for s in _stats(measured[step], step, ratios, axis, optimizer.name)]
@@ -330,8 +365,7 @@ class Gate:
                            self.tolerance, s.reason, calibrated)
         for n, x, share in _looks(s, self.looks):
             dev, h = float(np.mean(x)), half_width(x, level, share)
-            verdict = ("mismatch" if s.closed(dev) - h > self.tolerance else
-                       "agree" if s.closed(dev) + h <= self.tolerance else "unresolved")
+            verdict = {True: "mismatch", False: "agree", None: "unresolved"}[decide(s.closed(dev), h, self.tolerance)]
             if verdict != "unresolved":
                 break
         return Verdict(s.quantity, s.name, s.step, verdict, s.engine, s.measured, dev, h, self.tolerance,
@@ -356,11 +390,11 @@ def _quantile(level: float, df: float) -> float:
 
 
 def excess(stats: Iterable[SlopeStat], alpha: float = ALPHA, looks: Sequence[int] = LOOKS,
-           closed: Callable[[SlopeStat, float], float] = SlopeStat.closed) -> float:
-    """The least band at which the sequential procedure fires no quantity of the run, infinite if a measurement
-    failed; ``closed`` is a mean deviation's size on the side that fires (-inf: it cannot). A quantity fires at band b
-    iff some look k has closed(X_k) - h_k > b and no earlier look agreed (closed(X_j) + h_j <= b), so its excess is
-    max_k min(closed(X_k) - h_k, min_{j<k} closed(X_j) + h_j)."""
+           closed: Callable[[SlopeStat, float], tuple[float, ...]] = SlopeStat.closed) -> float:
+    """The least band at which the sequential procedure (`decide`) fires no quantity of the run, infinite if a
+    measurement failed; ``closed`` gives a mean deviation's sizes on the sides that can fire (NaN: unresolved). A
+    quantity fires at band b iff some look k has max(known sizes) - h_k > b and no earlier look agreed (every size known
+    and max + h_j <= b), so its excess is max_k min(fire_k, min_{j<k} agree_j)."""
     stats = list(stats)
     if any(s.failed is not None for s in stats):
         return math.inf
@@ -370,9 +404,11 @@ def excess(stats: Iterable[SlopeStat], alpha: float = ALPHA, looks: Sequence[int
     for s in stats:
         agreed = math.inf
         for _, x, share in _looks(s, looks):
-            dev, h = closed(s, float(np.mean(x))), half_width(x, level, share)
-            out = max(out, min(dev - h, agreed))
-            agreed = min(agreed, dev + h)
+            sizes, h = closed(s, float(np.mean(x))), half_width(x, level, share)
+            known = [v for v in sizes if not math.isnan(v)]
+            out = max(out, min(max(known, default=-math.inf) - h, agreed))
+            if len(known) == len(sizes):
+                agreed = min(agreed, max(known, default=-math.inf) + h)
     return out
 
 
@@ -387,7 +423,7 @@ def select_band(excesses: Iterable[float], alpha: float = ALPHA) -> float:
 
 
 def calibrate(runs: dict[str, list[SlopeStat]], alpha: float = ALPHA, looks: Sequence[int] = LOOKS,
-              closed: Callable[[SlopeStat, float], float] = SlopeStat.closed) -> Gate:
+              closed: Callable[[SlopeStat, float], tuple[float, ...]] = SlopeStat.closed) -> Gate:
     """The band `select_band` picks on ``runs`` ({run name: its stats at every look}), calibrated on their axes and
     optimizers."""
     band = select_band((excess(stats, alpha, looks, closed) for stats in runs.values()), alpha)
@@ -426,7 +462,7 @@ def fires(gate: Gate, stats: Iterable[SlopeStat]) -> bool:
 
 
 # `calibrate` on `calibration_runs`, re-selected by tests/test_fuzz_gate.py.
-CALIBRATED = Gate(0.16, ALPHA,
+CALIBRATED = Gate(0.14, ALPHA,
                   f"calibrate() on the runs of split()[0] without a known miss at seeds 0..{LOOKS[-1] - 1}",
                   frozenset({"compression", "depth", "experts", "groups", "width"}),
                   optimizers=frozenset({"adam", "muon"}))
@@ -496,9 +532,14 @@ def _hash(kind: str) -> bytes:
     return hashlib.sha256(kind.encode()).digest()
 
 
+def null(runs: Iterable[Run]) -> list[Run]:
+    """``runs`` without a known engine miss (`Run.miss`): the null every band is calibrated and tested on."""
+    return [r for r in runs if r.miss is None]
+
+
 def calibration_runs() -> list[Run]:
-    """The calibration half's runs (`split`) without a known engine miss (`Run.miss`): `CALIBRATED`'s."""
-    return [r for r in case_runs(split()[0]) if r.miss is None]
+    """The calibration half's null runs (`split`): `CALIBRATED`'s."""
+    return null(case_runs(split()[0]))
 
 
 def split() -> tuple[list[str], list[str]]:

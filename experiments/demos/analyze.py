@@ -34,23 +34,10 @@ def width_verdicts(rows):
 
 
 def margin(rows, variant):
-    """Δ = κ_lcb h²/8 (`verdicts.tolerance`) of ``variant``: κ_lcb the one-sided 0.95 lower bound on the curvature from
-    its Engine cell's `plan.fixed_seeds` at the proxy, at seed 1's best ± 1 (`verdicts.curvature_bound`); None without a
-    positive bound, or where the compared seeds' block lacks a neighbour of the best (seed 1 diverged there)."""
-    lrs, values = plan.curve(rows, variant, "engine", plan.PROXY)
-    i = plan.best(values, f"{variant} engine proxy seed 1")
-    anchor = lrs[i - 1:i + 2]
-    if not set(anchor) <= set(plan.block(rows, variant, "engine", plan.PROXY)):
-        return None
-    found = plan.losses(rows, variant, "engine", plan.PROXY)
-    seeds = plan.fixed_seeds("engine")
-    if missing := [(lr, seed) for seed in seeds for lr in anchor if (lr, seed) not in found]:
-        raise verdicts.Pending(f"{variant}: Δ lacks runs (lr, seed) {missing}", missing)
-    table = [[found[lr, seed] for lr in anchor] for seed in seeds]
-    if not all(math.isfinite(x) for row in table for x in row):
-        return None
-    bound = verdicts.curvature_bound(table, verdicts.LEVEL)[1]
-    return verdicts.tolerance(bound) if bound > 0 else None
+    """Δ = κ_lcb h²/8 (`verdicts.tolerance`) of ``variant``, κ_lcb from `plan.curvature_interval`; None without a
+    positive bound or an interval."""
+    interval = plan.curvature_interval(rows, variant)
+    return verdicts.tolerance(interval[0]) if interval is not None and interval[0] > 0 else None
 
 
 def headline(rows):
@@ -118,27 +105,35 @@ def cross_costs(rows):
 
 
 def arm_d_verdicts(rows):
-    """Per exported pair that can fire (`arm_d.blockers`): arm (d)'s verdict (`arm_d.verdict`) and per converted group
-    log₂(c_B,h / c*_B,h); "undetermined" where a scan or the d1 grid diverged or a scan's optimum lies beyond its grid;
-    `verdicts.Pending` while a run is absent."""
-    out = {}
+    """Per exported pair that can fire (`plan.arm_d_blockers`): arm (d)'s verdict (`arm_d.verdict`), per converted
+    group log₂(c_B,h / c*_B,h) and the groups where it exceeds the runs' τ (reported: an error beyond the estimated
+    band, a displaced centre, either scan's vertex error, or a non-additive loss); "undetermined" where a scan or the d1
+    grid diverged or a scan's optimum lies beyond its grid; `verdicts.Pending` while a run is absent."""
+    out, pending = {}, []
     for name, pair in arm_d.inputs().items():
-        if arm_d.blockers(pair, len(plan.ARM_D_SEEDS)):
-            continue
         try:
+            blocked, tau = plan.arm_d_blockers(rows, pair)
+            if blocked:
+                continue
             planned = plan.arm_d_plan(rows, pair)
+            if planned["missing"]:
+                raise verdicts.Pending(f"arm (d) {name} lacks {len(planned['missing'])} runs", planned["missing"])
+        except verdicts.Pending as wait:
+            pending.append(wait)
+            continue
         except (plan.Diverged, plan.BeyondGrid) as undetermined:
             out[name] = {"verdict": "undetermined", "why": str(undetermined)}
             continue
-        if planned["missing"]:
-            raise verdicts.Pending(f"arm (d) {name} lacks {len(planned['missing'])} runs", planned["missing"])
         found = {row["name"]: plan.loss(row) for row in rows if row["stage"] == "armd"}
         runs = planned["runs"]
         records = {s: {**{label: found[runs[label][s]["name"]] for label in ("a", "b", "d0", "d1")},
                        "replaced": {h: found[runs["replaced"][h, s]["name"]] for h in pair["stepped"][pair["B"]]}}
                    for s in plan.ARM_D_SEEDS}
-        out[name] = {**arm_d.verdict(records, set(arm_d.unconverted(pair))),
-                     "signature": {h: c - planned["optima"][h] for h, c in planned["conversion"].items()}}
+        signature = {h: c - planned["optima"][h] for h, c in planned["conversion"].items()}
+        out[name] = {**arm_d.verdict(records, set(arm_d.unconverted(pair))), "signature": signature,
+                     "beyond τ": sorted(h for h, x in signature.items() if abs(x) > tau)}
+    if pending:
+        raise verdicts.Pending("; ".join(map(str, pending)), [m for wait in pending for m in wait.missing])
     return out
 
 
@@ -170,7 +165,8 @@ def _cost_lines(rows):
 def _arm_d_lines(rows):
     return [f"| {name} | " + " | ".join(str(result.get(key, result.get("why"))) for key in
                                         ("verdict", "secondary", "I_b", "D - S", "D - H", "D1"))
-            + f" | {result.get('signature', '')} |" for name, result in arm_d_verdicts(rows).items()]
+            + f" | {result.get('signature', '')} | {result.get('beyond τ', '')} |"
+            for name, result in arm_d_verdicts(rows).items()]
 
 
 def report(root):
@@ -183,7 +179,8 @@ def report(root):
     lines = _section(lines + ["", "| hybrid | dense → own proxy optimum (octaves) | cost of dense's base lr, per width |",
                               "|---|---|---|"], lambda: _cost_lines(rows))
     lines = _section(lines + ["", "| arm (d) pair | verdict | secondary | I_b | D − S | D − H | D1 | "
-                              "log₂(c_B,h / c*_B,h) |", "|---|---|---|---|---|---|---|---|"], lambda: _arm_d_lines(rows))
+                              "log₂(c_B,h / c*_B,h) | beyond τ |", "|---|---|---|---|---|---|---|---|---|"],
+                     lambda: _arm_d_lines(rows))
     return "\n".join(lines)
 
 

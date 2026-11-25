@@ -79,9 +79,9 @@ asymptotically iid. "Adam ε must match the gradient scale of that tensor" (Yang
   General principle: **a parameter shared (broadcast) across a width-scaling axis gets its gradient summed over that
   axis** — the engine must track broadcast axes.
 - **Unembedding reparameterization (B.3)**: For Adam, a forward multiplier c is equivalent (up to precision) to
-  init variance × c², LR × c, ε × c. CompleteP's 1/m_N output multiplier is converted to init var ×m_N^{-2} and LR
+  init variance × c², LR × c, ε / c. CompleteP's 1/m_N output multiplier is converted to init var ×m_N^{-2} and LR
   ×m_N^{-1}; ε is *not* changed because in the multiplier-free form the unembedding gradient is Θ(1) ⇒ ε Θ(1).
-  (CompleteP's ε_base for unembedding with its multiplier would have needed ε ∝ 1/m_N — "derived incorrectly".)
+  (CompleteP's ε_base for unembedding with its multiplier would have needed ε ∝ 1/m_N — Complete(d)P: "derived incorrectly"; CompleteP's appendix had ε ∝ 1/N, only its v2-v3 table was wrong.)
   Motivation: removes the explicit logit multiplier so fused/Cut-Cross-Entropy kernels can be used.
 
 ### Depth
@@ -109,6 +109,8 @@ iterations ∝ m_D/m_B). From Malladi et al.: 1−β ∝ κ, and ε ∝ σ ∝ �
   transfer). Combining that with the batch rule to re-express any (B, D) gives the table factor √(m_B/m_D) on η and λ,
   √(m_D/m_B) on ε, m_B/m_D on 1−β, iterations ∝ m_D/m_B.
 - Net effect at fixed batch and ρ× tokens: η, λ ×ρ^{-1/2}; ε ×ρ^{1/2}; 1−β ×ρ^{-1}.
+- The η, ε, β and step factors are Malladi's batch rule with κ = m_B/m_D; the ε factor differs from the engine's along
+  D (`adam_eps_duration.md`).
 
 ### Per-module factorization (Eq. 3)
 log ψ_{m,ℓ}(T,N,L,B) = log ψ_type(m) + log ψ_depth(ℓ) + log ψ_SDE(T,B) + log CP_m(N,L), for ψ ∈ {η, λ, ε, 1−β1,
@@ -133,8 +135,8 @@ new depth by linear interpolation in ℓ/L (justified as discretization of a con
 2. **Gradient-scale tracker per tensor** = (forward input RMS) ⊗ (backward signal RMS) with LLN summation over any
    axis the parameter is broadcast over (bias over tokens is not width; QK-norm gain over heads *is* width). ε := that
    gradient scale.
-3. **Adam multiplier equivalence**: (multiplier c) ≡ (init std × c, LR × c, ε × c) — so the engine can move between
-   gauges (with/without output multiplier) and must move ε consistently. This is exactly where CompleteP erred.
+3. **Adam multiplier equivalence**: (multiplier c) ≡ (init std × c, LR × c, ε / c) — so the engine can move between
+   gauges (with/without output multiplier) and must move ε consistently. This is where CompleteP v2-v3's table had a typo (appendix right; fixed in v4).
 4. **Optimizer-dynamics layer (SDE)**, independent of architecture: given noise model σ ∝ B^{-1/2}, find exponents
    of (η, λ, ε, 1−β, steps) keeping the SDE (drift/diffusion/horizon) invariant; separately encode the AdamW
    implementation (coupled vs decoupled decay) since that changes m_λ.
@@ -170,8 +172,9 @@ new depth by linear interpolation in ℓ/L (justified as discretization of a con
 - **vs "How to Set the LR for Large-Scale Pre-training"**: that paper applies this exact table to Qwen3-MoE at 12B/500B
   tokens and finds the fitted (non-transfer) LR beats μTransfer, and that per-module LR tuning gives no gain at scale
   (opposite of this paper's per-module finding). Possible confounders: WSD vs cosine, MoE, QK-norm balancing modules.
-- **vs preconditioned-optimizer paper**: that paper finds independent WD (per-step shrink η·λ) should scale as
-  1/width under compute-optimal training. Here, per-step shrink for hidden matrices is η·λ ∝ (m_N^{-1}·√(m_B/m_D))·
+- **vs preconditioned-optimizer paper** (`docs/papers/precond_transfer.md:28, 131-133`): that paper finds independent
+  WD should scale as 1/width under compute-optimal training (empirical; it never writes the update equation, so the
+  comparison below is conditional on our reading of its decay convention). Here, per-step shrink for hidden matrices is η·λ ∝ (m_N^{-1}·√(m_B/m_D))·
   (m_N·√(m_B/m_D)) = m_B/m_D, i.e. total shrink over training (steps ∝ m_D/m_B) is constant = constant τ_EMA.
   The two agree when tokens ∝ width at fixed batch (the regime of their experiments); they diverge when width and
   tokens are decoupled (Complete(d)P says width alone should not change η·λ; the 1/width rule says it should).

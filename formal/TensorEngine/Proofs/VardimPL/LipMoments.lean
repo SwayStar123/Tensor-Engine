@@ -1,7 +1,4 @@
-/- p7c §3, Lemma `lipschitz_program_uniform_moments` for the shipped evaluator with moment feedback (no initial
-   arrays, so `e ≡ 1` and the swap term vanishes): width-uniform `L^{2a}` bounds on every executed coordinate and on
-   the empirical `2a`-th moment, an explicit constant times `(1+Λ)^k`, `Λ = max(L, √R Lm)` (`Λ = L` without moment
-   feedback, `Lm = 0`). -/
+/- P71 coordinate moment bounds for Lipschitz feedback on balanced profiles, with explicit constants. -/
 import TensorEngine.Proofs.VardimPL.Bridge
 import TensorEngine.Proofs.VardimPL.Energy
 import TensorEngine.Proofs.VardimReal.UniformMoments
@@ -100,44 +97,6 @@ theorem eLpNorm_outVec_le (P : FeedbackLipProgram S T L Lm)
     ring
   all_goals positivity
 
-/-- p7c (3.4)–(3.5), empirical form: `E[(1/n) Σ_i |h_i^k|^{2a}] ≤ (lipMoment R J B a k · (1+Λ)^k)^{2a}`. -/
-theorem lintegral_empMoment_le (P : FeedbackLipProgram S T L Lm)
-    (hb : ∀ k < T, |S.σ k * S.φ k 0 0| ≤ B ∧ |S.ψ k 0 0| ≤ B)
-    (hB : Balanced N R ν) (hJ : (S.M : ℝ) ≤ J) (hJ1 : 1 ≤ J) {k : ℕ} (hk : k < T) {a : ℕ} (ha : 1 ≤ a) :
-    ∫⁻ W, ENNReal.ofReal (empMoment S N W k (2 * a)) ∂law S N ≤
-      ENNReal.ofReal ((lipMoment R J B a k * (1 + max L (Real.sqrt R * Lm)) ^ k) ^ (2 * a)) := by
-  have hL := P.L_nonneg
-  have hB0 : 0 ≤ B := (abs_nonneg _).trans (hb k hk).1
-  have hK := Kstar_nonneg R J
-  have hM0 : 0 ≤ lipMoment R J B a k * (1 + max L (Real.sqrt R * Lm)) ^ k := by
-    unfold lipMoment
-    positivity
-  set n := N (S.outputClass k)
-  have hn0 : (0 : ℝ) < n := by exact_mod_cast hB.pos (S.outputClass k)
-  have hn : (n : ℝ≥0∞) ≠ 0 := by exact_mod_cast hn0.ne'
-  have hm : ∀ i : Fin n, Measurable fun W => outVec S N W k i := fun i => by
-    simpa only [← outVec_apply S _ hk i] using
-      (continuous_execute_feedback S N (fun _ hj => P.continuous_input hj)
-    (fun _ hb => P.continuous_moment hb) T le_rfl ⟨k, hk⟩ i).measurable
-  have hpt : ∀ W, ENNReal.ofReal (empMoment S N W k (2 * a)) =
-      (∑ i, ‖outVec S N W k i‖ₑ ^ (2 * a)) * (n : ℝ≥0∞)⁻¹ := fun W => by
-    rw [empMoment, div_eq_mul_inv, ENNReal.ofReal_mul (sum_nonneg fun i _ => by positivity),
-      ENNReal.ofReal_sum_of_nonneg (fun i _ => by positivity), ENNReal.ofReal_inv_of_pos hn0,
-      ENNReal.ofReal_natCast]
-    simp_rw [Real.enorm_eq_ofReal_abs, ENNReal.ofReal_pow (abs_nonneg _)]
-  simp_rw [hpt]
-  rw [lintegral_mul_const' _ _ (ENNReal.inv_ne_top.2 hn),
-    lintegral_finsetSum _ fun i _ => (hm i).enorm.pow_const _]
-  calc (∑ i, ∫⁻ W, ‖outVec S N W k i‖ₑ ^ (2 * a) ∂law S N) * (n : ℝ≥0∞)⁻¹
-      ≤ (∑ _i : Fin n, ENNReal.ofReal (lipMoment R J B a k * (1 + max L (Real.sqrt R * Lm)) ^ k) ^ (2 * a)) *
-          (n : ℝ≥0∞)⁻¹ := by
-        gcongr with i _
-        exact lintegral_enorm_pow_le (hm i) (by omega) (eLpNorm_outVec_le S P hb hB hJ hJ1 hk ha i)
-    _ = ENNReal.ofReal ((lipMoment R J B a k * (1 + max L (Real.sqrt R * Lm)) ^ k) ^ (2 * a)) := by
-        rw [sum_const, card_univ, Fintype.card_fin, nsmul_eq_mul, mul_comm, ← mul_assoc,
-          ENNReal.inv_mul_cancel hn (ENNReal.natCast_ne_top n), one_mul, ENNReal.ofReal_pow hM0]
-
 #print axioms eLpNorm_outVec_le
-#print axioms lintegral_empMoment_le
 
 end TensorEngine.VardimReal
