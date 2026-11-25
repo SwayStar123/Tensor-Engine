@@ -37,7 +37,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 
 from . import exponents, rule_memo
-from ._parametric_affine import _memoised_feasibility, _strict_feasible, mutable_lp_state_active
+from ._parametric_affine import _memoised_feasibility, _strict_point, mutable_lp_state_active
 from .claims import FIXPOINT_BEKIC, FIXPOINT_LEAST_CANDIDATE
 from .errors import DerivationError, ScaleTooComplex
 from .exponents import ONE, Mono, NotUniform, Scale, _groups, exact_key, message, mono_max, mono_min, ray_label
@@ -384,8 +384,8 @@ class _Cells:
                     (tuple(Fraction(-1) for _ in axes), Fraction(-1), False)]
         self.signs: list[tuple[int, ...]] = []
         self._rows_of: dict[tuple[int, ...], list] = {}       # each cell's rows
-        with _memoised_feasibility():
-            self._split(list(self.keys), simplex, ())
+        with _memoised_feasibility():       # the simplex's barycentre is in it
+            self._split(list(self.keys), simplex, (), tuple(Fraction(1, len(axes)) for _ in axes))
 
     def _key(self, f: Mono) -> tuple[tuple[Fraction, ...] | None, int]:
         """(``f``'s direction scaled to a first nonzero entry of 1, the sign of that entry); (None, 0) for zero."""
@@ -397,21 +397,29 @@ class _Cells:
 
     @staticmethod
     def _rows(key: tuple[Fraction, ...], sign: int) -> list:
-        """``key`` . r has ``sign`` (as `_strict_feasible` rows: form . r <= bound, strict or not)."""
+        """``key`` . r has ``sign`` (as `_strict_point` rows: form . r <= bound, strict or not)."""
         negated = tuple(-x for x in key)
         if sign == 0:
             return [(key, Fraction(0), False), (negated, Fraction(0), False)]
         return [(key if sign < 0 else negated, Fraction(0), True)]
 
-    def _split(self, keys: list, rows: list, sign: tuple[int, ...]) -> None:
+    def _split(self, keys: list, rows: list, sign: tuple[int, ...], point: tuple[Fraction, ...]) -> None:
+        """The cells within ``rows`` (``point`` is in them), split by the keys from the ``sign``'s length on."""
         if len(sign) == len(keys):
             self.signs.append(sign)
             self._rows_of[sign] = rows
             return
+        key = keys[len(sign)]
+        at = sum(a * x for a, x in zip(key, point))
+        side = (at > 0) - (at < 0)
+        found = {side: point}
+        for s in ((0, -side) if side else (-1, 1)):
+            found[s] = _strict_point(rows + self._rows(key, s))
+            if found[s] is None and s == 0:
+                break       # convex, with no point on the key's hyperplane: none on its other side
         for s in (-1, 0, 1):
-            more = rows + self._rows(keys[len(sign)], s)
-            if _strict_feasible(more):
-                self._split(keys, more, sign + (s,))
+            if found.get(s) is not None:
+                self._split(keys, rows + self._rows(key, s), sign + (s,), found[s])
 
     def sign(self, sign: tuple[int, ...], f: Mono) -> int:
         """The sign of ``f`` on the cell ``sign`` (its key is one of the arrangement's)."""
@@ -438,7 +446,7 @@ class _Cells:
         n = len(self.axes)
         lp_rows = [({i: c for i, c in enumerate(form) if c} | ({n: Fraction(1)} if strict else {}), bound)
                    for form, bound, strict in rows]
-        lp_rows += [({n: Fraction(-1)}, Fraction(0)), ({n: Fraction(1)}, Fraction(1))]  # as in _strict_feasible
+        lp_rows += [({n: Fraction(-1)}, Fraction(0)), ({n: Fraction(1)}, Fraction(1))]  # as in _strict_point
         result = Polyhedron(lp_rows, n + 1).maximize({n: 1.0})
         if result.x is None:
             raise RuntimeError("a feasible cell has no margin LP point")
